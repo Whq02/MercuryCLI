@@ -1,0 +1,25 @@
+const TRUNCATE_THRESHOLD = 10000
+const KEEP_EACH_SIDE = 500
+
+type Truncated = { newInput: string, newPastedContents: Map<int, configSchema.PastedContent> }
+
+function maybeTruncateInput(text: string, pastes: Map<int, configSchema.PastedContent>): Truncated {
+  if (text.length <= TRUNCATE_THRESHOLD) {
+    return { newInput: text, newPastedContents: pastes }
+  }
+  let nextId = 1
+  for (const key of pastes.keys()) {
+    nextId = max(nextId, key + 1)
+  }
+  const head = text.slice(0, KEEP_EACH_SIDE)
+  const middle = text.slice(KEEP_EACH_SIDE, text.length - KEEP_EACH_SIDE)
+  const tail = text.slice(text.length - KEEP_EACH_SIDE)
+  const numLines = promptHistory.getPastedTextRefNumLines(middle)
+  const placeholder = `[...Truncated text #${nextId} +${numLines} lines...]`
+  let newPastedContents: Map<int, configSchema.PastedContent> = new Map()
+  for (const [key, paste] of pastes) {
+    newPastedContents.set(key, paste)
+  }
+  newPastedContents.set(nextId, { id: nextId, type: "text", content: middle })
+  return { newInput: `${head}${placeholder}${tail}`, newPastedContents }
+}

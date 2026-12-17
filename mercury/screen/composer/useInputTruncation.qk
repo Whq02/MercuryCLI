@@ -1,0 +1,13 @@
+function useInputTruncation(c: composer.Composer): composer.Composer {
+  if (c.input.text == "") {
+    return { ...c, truncated: false }
+  }
+  if (c.truncated) {
+    return c
+  }
+  const cut = inputTruncation.maybeTruncateInput(c.input.text, c.pastedContents)
+  if (cut.newInput == c.input.text) {
+    return c
+  }
+  return { ...c, truncated: true, pastedContents: cut.newPastedContents, input: { ...c.input, text: cut.newInput, at: cut.newInput.length, goal: -1 } }
+}

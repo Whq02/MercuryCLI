@@ -1,3 +1,5 @@
+type Line = { text: string, pastedContents: Map<int, configSchema.PastedContent> }
+
 const CREWMATE_SEND_MS = 6000
 const CREWMATE_COMMAND_RECEIPT_MS = 8000
 
@@ -42,11 +44,12 @@ function delivered(mut state: AppStateStore.AppState, targetTaskId: string, payl
   notifyCrewmate(state, `${crewmateWords.operatorLinePlate(targetName)} ${taken}`, false, CREWMATE_SEND_MS)
 }
 
-function submit(mut state: AppStateStore.AppState, text: string, fromKeybinding: bool): string | null {
+function submit(mut state: AppStateStore.AppState, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>): string | null {
   const targetTaskId = selectors.composerTargetTaskId(state)
-  if (targetTaskId == null || sessionLine(text)) {
-    return text
+  if (targetTaskId == null || sessionLine(line)) {
+    return line
   }
+  const text = promptHistory.expandPastedTextRefs(line, pastedContents)
   const composerCrewmate = useCrewmateView.useComposerCrewmate(state)
   const targetName = composerCrewmate != null && composerCrewmate.taskId == targetTaskId ? composerCrewmate.name : targetTaskId
   const viewedCrewmate = useCrewmateView.useViewedCrewmate(state)
@@ -56,13 +59,13 @@ function submit(mut state: AppStateStore.AppState, text: string, fromKeybinding:
   switch (intent.kind) {
     case "unknown-command":
       notifyCrewmate(state, processSlashCommand.unknownCommandLine(intent.bareName, list), true, CREWMATE_SEND_MS)
-      restoreDraft(state, text)
+      restoreDraft(state, line)
       return null
     case "session-command":
-      return text
+      return line
     case "agent-command":
       if (intent.command.name == "model" || intent.command.name == "effort") {
-        return text
+        return line
       }
       if (commandCrewmate == null) {
         notifyCrewmate(state, crewmateWords.crewmateCommandUnreachableWords(targetName, commands.getCommandName(intent.command)), true, CREWMATE_COMMAND_RECEIPT_MS)
@@ -78,5 +81,5 @@ function submit(mut state: AppStateStore.AppState, text: string, fromKeybinding:
       deliverCrewmateLine(state, targetTaskId, text)
       return null
   }
-  return text
+  return line
 }

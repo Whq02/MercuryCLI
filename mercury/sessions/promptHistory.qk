@@ -79,6 +79,10 @@ door function addToHistory(command: configSchema.HistoryEntry, now: int) {
   retryAt = 0
 }
 
+door function keepPaste(hash: string, content: string) {
+  unstored.push({ hash, content })
+}
+
 function recordLine(record: HistoryRecord): string {
   let pastes: Map<string, json.Value> = new Map()
   const stored = record.pastedContents

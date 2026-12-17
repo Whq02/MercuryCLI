@@ -77,9 +77,8 @@ function key(c: composer.Composer, k: keys.Key): Keyed {
   if (k.name == "escape") {
     return { composer: consumed, done: true }
   }
-  if ((k.name == "text" && !k.ctrl && !k.alt) || k.name == "paste") {
-    const typed = k.name == "paste" ? composer.expandTabs(k.text) : k.text
-    return { composer: composer.changed(consumed, input.insert(input.remove(c.input, own[0], own[1], false), typed)), done: true }
+  if (k.name == "text" && !k.ctrl && !k.alt) {
+    return { composer: composer.changed(consumed, input.insert(input.remove(c.input, own[0], own[1], false), k.text)), done: true }
   }
   if (bare && (k.name == "up" || k.name == "down" || k.name == "home" || k.name == "end" || k.name == "pageup" || k.name == "pagedown")) {
     return { composer: consumed, done: false }

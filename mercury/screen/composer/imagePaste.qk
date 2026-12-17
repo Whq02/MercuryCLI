@@ -1,0 +1,15 @@
+failure NotYet { asked: string }
+
+const PASTE_THRESHOLD = 800
+
+function hasImageInClipboard(): bool fails NotYet {
+  fail NotYet { asked: "asking the clipboard whether it holds an image" }
+}
+
+function getImageFromClipboard(): string fails NotYet {
+  fail NotYet { asked: "reading an image from the clipboard" }
+}
+
+function tryReadImageFromPath(path: string): string fails NotYet {
+  fail NotYet { asked: `reading the image at ${path}` }
+}

@@ -1,0 +1,87 @@
+type Allocated = { composer: composer.Composer, id: int }
+
+function scanText(text: string, highest: int): int {
+  let most = highest
+  for (const reference of promptHistory.parseReferences(text)) {
+    most = max(most, reference.id)
+  }
+  return most
+}
+
+function highestHistoryReferenceId(history: dialog.Turn[]): int {
+  let highest = 0
+  for (const turn of history) {
+    if (turn.role != "user" && turn.role != "assistant") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind == "text") {
+        highest = scanText(part.text, highest)
+      }
+    }
+  }
+  return highest
+}
+
+function allocatePasteId(c: composer.Composer): Allocated {
+  let used: Map<int, bool> = new Map()
+  for (const reference of promptHistory.parseReferences(c.input.text)) {
+    used.set(reference.id, true)
+  }
+  for (const key of c.pastedContents.keys()) {
+    used.set(key, true)
+  }
+  let candidate = max(1, c.nextPasteId)
+  while (used.has(candidate)) {
+    candidate += 1
+  }
+  return { composer: { ...c, nextPasteId: candidate + 1 }, id: candidate }
+}
+
+function insertAtCursor(c: composer.Composer, text: string): composer.Composer {
+  const currentText = c.input.text
+  const range = composerSelection.range(c)
+  let head = ""
+  let tail = ""
+  if (range != null) {
+    const start = max(0, min(range[0], currentText.length))
+    const end = max(start, min(range[1], currentText.length))
+    head = currentText.slice(0, start)
+    tail = currentText.slice(end)
+  } else {
+    const clamped = max(0, min(c.input.at, currentText.length))
+    head = currentText.slice(0, clamped)
+    tail = currentText.slice(clamped)
+  }
+  const needsSpace = range == null && tail.length == 0 && head.length > 0 && !input.blank(head.charCodeAt(head.length - 1)) && text.length > 0 && !input.blank(text.charCodeAt(0))
+  const payload = needsSpace ? ` ${text}` : text
+  return { ...c, selection: composerSelection.idle(), input: { ...c.input, text: head + payload + tail, at: (head + payload).length, goal: -1 } }
+}
+
+function insertAtomic(c: composer.Composer, text: string): composer.Composer {
+  return insertAtCursor(c, text)
+}
+
+function handleImageError(c: composer.Composer, message: string, now: int): composer.Composer {
+  return { ...c, notice: { text: message, until: now + 10000, color: "warning" } }
+}
+
+function handleTextPaste(c: composer.Composer, raw: string, rows: int): composer.Composer {
+  const stored = composerText.stripControls(composerDocument.normalizePastedLines(raw))
+  const display = composerText.expandTabs(stored)
+  const lineCount = promptHistory.getPastedTextRefNumLines(display)
+  if (c.input.text == "" && lineCount == 0 && display.length <= imagePaste.PASTE_THRESHOLD && inputModes.getModeFromInput(display) == "bash") {
+    const remainder = inputModes.getValueFromInput(display)
+    return { ...c, mode: "bash", help: false, input: { ...c.input, text: remainder, at: remainder.length, goal: -1 } }
+  }
+  const maxLines = min(2, max(1, rows - 10))
+  if (display.length > imagePaste.PASTE_THRESHOLD || lineCount + 1 > maxLines) {
+    const allocated = allocatePasteId(c)
+    const contentHash = pasteStore.hashPastedText(stored)
+    promptHistory.keepPaste(contentHash, stored)
+    let pastes = allocated.composer.pastedContents
+    pastes.set(allocated.id, { id: allocated.id, type: "text", content: stored, contentHash })
+    return insertAtomic({ ...allocated.composer, pastedContents: pastes }, promptHistory.formatPastedTextRef(allocated.id, lineCount))
+  }
+  return insertAtomic(c, display)
+}

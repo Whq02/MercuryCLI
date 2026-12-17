@@ -16,9 +16,9 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: ma
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool }
 
-type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string }
+type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string, pastedContents?: Map<int, configSchema.PastedContent> }
 
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
 
@@ -477,7 +477,18 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
     if (act.kind == "board") {
       boarded(crew.boardLines())
     }
-    const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? obeyed(act.text, chatting) : commanded(chatting, act.text)
+    let words = act.text
+    const pastes = act.pastedContents
+    if (act.kind == "submit" && pastes != null && pastes.size > 0) {
+      const resolved = promptHistory.resolvePastedContents(promptHistory.historyHome(), act.text, pastes)
+      if (resolved.missing.length > 0) {
+        handedBack(act.text, pastes, promptHistory.pasteUnavailableLine(resolved.missing[0]), clock.now())
+        repaint(clock.now())
+        continue
+      }
+      words = promptHistory.expandPastedTextRefs(act.text, resolved.pastedContents)
+    }
+    const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? obeyed(words, chatting) : commanded(chatting, words)
     if (ran == "close") {
       end()
       promptHistory.settle(clock.now())
@@ -487,8 +498,8 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
       repaint(clock.now())
       continue
     }
-    began(act.text, act.kind == "submit", clock.now())
-    const alive = act.kind == "board" ? sent(chatting.target, chatting.selector, allowCommands, chatting, act.text, [dialog.text(act.text)]) : entered(chatting.target, chatting.selector, allowCommands, chatting, act.text)
+    began(words, act.kind == "submit", clock.now())
+    const alive = act.kind == "board" ? sent(chatting.target, chatting.selector, allowCommands, chatting, words, [dialog.text(words)]) : entered(chatting.target, chatting.selector, allowCommands, chatting, words)
     if (!alive) {
       screen.error(end())
       return 70
@@ -657,6 +668,7 @@ function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState 
   state.fold = past.fold
   state.tokenWarning = TokenWarning.ofConversation(past.history, selector)
   state.sent = conversation.sent(record).filter(line => !crew.posted(line))
+  state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.usage = providerUsage.activeSourceUsage(selector)
@@ -929,9 +941,19 @@ door function taken(): Act {
   if (app.lines.length == 0) {
     return { kind: "none", text: "" }
   }
-  const text = app.lines[0]
+  const line = app.lines[0]
   app.lines = app.lines.slice(1)
-  return { kind: "submit", text }
+  return { kind: "submit", text: line.text, pastedContents: line.pastedContents }
+}
+
+door function handedBack(text: string, pastedContents: Map<int, configSchema.PastedContent>, words: string, now: int) {
+  if (app != null) {
+    if (app.state.composer.input.text == "") {
+      app.state.composer.input = input.insert(input.clear(app.state.composer.input), text)
+      app.state.composer.pastedContents = pastedContents
+    }
+    app.state.composer.notice = { text: words, until: now + RECEIPT, color: "warning" }
+  }
 }
 
 door function relay(event: dialog.Event): bool uses screen, clock {
@@ -1273,11 +1295,15 @@ function advance(mut s: Screen, bytes: string, now: int): int uses screen {
 }
 
 function queued(mut s: Screen, line: string, fromKeybinding: bool) {
+  queuedWith(s, line, fromKeybinding, new Map())
+}
+
+function queuedWith(mut s: Screen, line: string, fromKeybinding: bool, pastedContents: Map<int, configSchema.PastedContent>) {
   let state = s.state
-  const forward = useComposerSubmit.submit(state, line, fromKeybinding)
+  const forward = useComposerSubmit.submit(state, line, fromKeybinding, pastedContents)
   s.state = state
   if (forward != null) {
-    s.lines.push(forward)
+    s.lines.push({ text: forward, pastedContents })
   }
 }
 
@@ -1443,7 +1469,7 @@ function press(mut s: Screen, bytes: string, now: int) {
     s.state.composer = pressed.composer
     switch (pressed.act) {
       case "submit":
-        queued(s, pressed.text, false)
+        queuedWith(s, pressed.text, false, pressed.pastedContents ?? new Map())
       case "close":
         s.closing = true
       case "interrupt":

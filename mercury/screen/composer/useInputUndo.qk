@@ -1,4 +1,4 @@
-type InputUndoEntry = { text: string, cursorOffset: int }
+type InputUndoEntry = { text: string, cursorOffset: int, pastedContents: Map<int, configSchema.PastedContent> }
 
 type Buffer = { undoStack: InputUndoEntry[], redoStack: InputUndoEntry[], lastPushTime: int }
 
@@ -16,18 +16,18 @@ function pushBounded(stack: InputUndoEntry[], entry: InputUndoEntry): InputUndoE
   return grown.length > UNDO_BUFFER_SIZE ? grown.slice(grown.length - UNDO_BUFFER_SIZE) : grown
 }
 
-function pushToBuffer(b: Buffer, text: string, cursorOffset: int, now: int): Buffer {
+function pushToBuffer(b: Buffer, text: string, cursorOffset: int, pastedContents: Map<int, configSchema.PastedContent>, now: int): Buffer {
   if (b.lastPushTime >= 0 && now - b.lastPushTime < UNDO_DEBOUNCE_MS) {
     return { ...b, lastPushTime: now }
   }
   if (b.undoStack.length > 0 && b.undoStack[b.undoStack.length - 1].text == text) {
     return { ...b, redoStack: [] }
   }
-  return { undoStack: pushBounded(b.undoStack, { text, cursorOffset }), redoStack: [], lastPushTime: now }
+  return { undoStack: pushBounded(b.undoStack, { text, cursorOffset, pastedContents }), redoStack: [], lastPushTime: now }
 }
 
-function pushAtomic(b: Buffer, text: string, cursorOffset: int): Buffer {
-  return { undoStack: pushBounded(b.undoStack, { text, cursorOffset }), redoStack: [], lastPushTime: -1 }
+function pushAtomic(b: Buffer, text: string, cursorOffset: int, pastedContents: Map<int, configSchema.PastedContent>): Buffer {
+  return { undoStack: pushBounded(b.undoStack, { text, cursorOffset, pastedContents }), redoStack: [], lastPushTime: -1 }
 }
 
 function undo(b: Buffer, current: InputUndoEntry): Restored {

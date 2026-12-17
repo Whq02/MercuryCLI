@@ -1,0 +1,38 @@
+type ShelfItemKind = "file" | "image" | "selection" | "large-paste" | "artifact" | "session-ref" | "resource"
+
+type ShelfItem = { id: string, kind: ShelfItemKind, ref: string, label: string, state: "ready" | "missing" | "too-large", bytes?: int, lines?: int }
+
+type ComposerDocument = { v: int, scope: string, body: string, items: ShelfItem[] }
+
+type ShelfInput = { kind: ShelfItemKind, ref: string, label: string, state?: "ready" | "missing" | "too-large", bytes?: int, lines?: int }
+
+const HEX = "0123456789abcdef"
+
+function mintItemId(): string uses random {
+  let id = "csi-"
+  for (const b of random.bytes(6)) {
+    id += HEX[b >> 4]
+    id += HEX[b & 15]
+  }
+  return id
+}
+
+function createComposerDocument(scope: string): ComposerDocument {
+  return { v: 1, scope, body: "", items: [] }
+}
+
+function normalizePastedLines(raw: string): string {
+  return wrap.plain(raw.split("\r\n").join("\n").split("\r").join("\n"))
+}
+
+function normalizePastedInput(raw: string): string {
+  return normalizePastedLines(raw).split("\t").join("    ")
+}
+
+function addShelfItem(doc: ComposerDocument, item: ShelfInput): ComposerDocument uses random {
+  const pureRefKinds: ShelfItemKind[] = ["file", "artifact", "session-ref", "resource"]
+  if (pureRefKinds.includes(item.kind) && doc.items.some(i => i.kind == item.kind && i.ref == item.ref)) {
+    return doc
+  }
+  return { ...doc, items: [...doc.items, { id: mintItemId(), kind: item.kind, ref: item.ref, label: item.label, state: item.state ?? "ready", bytes: item.bytes, lines: item.lines }] }
+}

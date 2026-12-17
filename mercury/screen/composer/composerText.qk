@@ -1,0 +1,21 @@
+function expandTabs(value: string): string {
+  return value.includes("\t") ? value.split("\t").join("    ") : value
+}
+
+function stripControls(value: string): string {
+  let out = ""
+  for (const ch of wrap.plain(value)) {
+    const point = ch.codePointAt(0)
+    if (point >= 128 && point <= 159) {
+      continue
+    }
+    if (point < 32 && point != 9 && point != 10) {
+      continue
+    }
+    if (point == 127) {
+      continue
+    }
+    out += ch
+  }
+  return out
+}
