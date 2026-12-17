@@ -1,5 +1,6 @@
 const OPTION_LIST = "low|medium|high|xhigh|max|auto"
 const EFFORT_ENV_VAR = "MERCURY_EFFORT_LEVEL"
+const SESSION_BIRTH_EFFORT = "high"
 const HELP_TOKENS = ["help", "-h", "--help"]
 const INFO_TOKENS = ["", "status", "current"]
 
@@ -90,7 +91,8 @@ function saved(): string uses files, shell {
 }
 
 function session(): string uses files, shell {
-  return modelEffort.sessionEffort(saved(), modelEffort.describeEffortEnvOverride())
+  const stored = saved()
+  return modelEffort.sessionEffort(stored == "" ? SESSION_BIRTH_EFFORT : stored, modelEffort.describeEffortEnvOverride())
 }
 
 function opened(chatting: chat.Chatting): bool uses files, shell, screen, secrets {
