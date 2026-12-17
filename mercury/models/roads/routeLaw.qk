@@ -27,11 +27,6 @@ const PROVIDER_DISPLAY_NAMES = {
   bedrock: "Amazon Bedrock"
 }
 
-const SIGN_IN_FAMILIES = [
-  "anthropic", "openai", "zai", "moonshot", "deepseek", "xai", "meta", "openrouter", "gemini", "huggingface", "mistral", "nous", "zen",
-  "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"
-]
-
 function providerDisplayName(route: string): string {
   return PROVIDER_DISPLAY_NAMES.get(route) ?? route
 }

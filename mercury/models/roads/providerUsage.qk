@@ -354,17 +354,140 @@ function keyUsage(provider: string): ActiveSourceUsage {
   }
 }
 
-function openaiSubscriptionUsage(): ActiveSourceUsage {
+const OPENAI_CREDITS_NOT_READ_WORDS = "credits not read yet \u{2014} /usage samples the usage endpoint"
+
+function usageWindowLabel(windowMinutes: float | null): string {
+  if (windowMinutes == null) {
+    return "win"
+  }
+  if (windowMinutes >= 8640.0) {
+    return "wk"
+  }
+  if (windowMinutes >= 1440.0) {
+    return `${Math.round(windowMinutes / 1440.0)}d`
+  }
+  if (windowMinutes >= 60.0) {
+    return `${Math.round(windowMinutes / 60.0)}h`
+  }
+  return `${Math.round(windowMinutes)}m`
+}
+
+function groupedDigits(digits: string): string {
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return out
+}
+
+function compactFigure(value: float): string {
+  const units = ["k", "m", "b", "t"]
+  let unit = 0
+  let scaled = value / 1000.0
+  while (unit < units.length - 1 && Math.floor(scaled * 10.0 + 0.5) >= 10000) {
+    scaled = scaled / 1000.0
+    unit += 1
+  }
+  const tenths = Math.floor(scaled * 10.0 + 0.5)
+  return `${tenths / 10}${tenths % 10 == 0 ? "" : `.${tenths % 10}`}${units[unit]}`
+}
+
+function openaiBalanceWords(balance: string): Figure {
+  const dot = balance.indexOf(".")
+  const display = dot < 0 ? groupedDigits(balance) : `${groupedDigits(balance.slice(0, dot))}${balance.slice(dot)}`
+  const value = parseFloat(balance)
+  return { display, compact: value >= 1000.0 && value < 9007199254740992.0 ? compactFigure(value) : display }
+}
+
+function openaiWindowViews(observed: openaiLimitState.OpenaiObservedUsage): UsageWindowView[] {
+  let bands: openaiLimitState.OpenaiObservedWindow[] = []
+  for (const band of [observed.primary, observed.secondary]) {
+    if (band != null && band.usedPct != null) {
+      bands.push(band)
+    }
+  }
+  bands.sort((a, b) => {
+    const first = a.windowMinutes ?? 0.0
+    const second = b.windowMinutes ?? 0.0
+    return first < second ? -1 : (first > second ? 1 : 0)
+  })
+  let views: UsageWindowView[] = []
+  for (const band of bands) {
+    const label = usageWindowLabel(band.windowMinutes)
+    const source: usageFreshness.UsageFeed = band.source ?? "headers"
+    const horizon = usageFreshness.usageFreshHorizonMs(source)
+    const resets = band.resetsAtMs
+    views.push({ key: label, label, state: "live", usedPct: band.usedPct, resetsAtMs: resets, observedAtMs: band.observedAtMs, source, freshForMs: resets != null ? min(horizon, resets - band.observedAtMs - 1) : horizon })
+  }
+  return views
+}
+
+function openaiSubscriptionCredits(credits: openaiLimitState.OpenaiObservedCredits | null): UsageCreditsView {
+  if (credits == null) {
+    return { state: "unreported", reason: "not stated on this reply yet", compact: "not stated yet" }
+  }
+  const source: usageFreshness.UsageFeed = credits.source ?? "headers"
+  const freshForMs = usageFreshness.usageFreshHorizonMs(source)
+  if (credits.unlimited) {
+    return { state: "reported", display: "unlimited", compact: "unlimited", source, observedAtMs: credits.observedAtMs, freshForMs }
+  }
+  const balance = credits.balance
+  if (balance != null) {
+    const words = openaiBalanceWords(balance)
+    return { state: "reported", display: words.display, compact: words.compact, source, observedAtMs: credits.observedAtMs, freshForMs }
+  }
+  return {
+    state: "unreported",
+    reason: credits.hasCredits ? "balance not stated on this reply" : "no credits on this plan",
+    compact: credits.hasCredits ? "not stated" : "none on this plan",
+    source,
+    observedAtMs: credits.observedAtMs,
+    freshForMs
+  }
+}
+
+function openaiCreditsCarry(credits: openaiLimitState.OpenaiObservedCredits | null): UsageCarryView {
+  if (credits == null) {
+    return { state: "unstated", display: OPENAI_CREDITS_NOT_READ_WORDS, compact: "credits not read yet" }
+  }
+  const source: usageFreshness.UsageFeed = credits.source ?? "headers"
+  const freshForMs = usageFreshness.usageFreshHorizonMs(source)
+  if (credits.unlimited) {
+    return { state: "carries", display: "on credits \u{b7} unlimited", compact: "on credits unlimited", source, observedAtMs: credits.observedAtMs, freshForMs }
+  }
+  if (!credits.hasCredits) {
+    return { state: "nothing", display: `no credits \u{2014} ${CARRY_NOTHING_TAIL}`, compact: "no credits", source, observedAtMs: credits.observedAtMs, freshForMs }
+  }
+  const stated = credits.balance
+  if (stated == null) {
+    return { state: "carries", display: "on credits \u{2014} the balance is not stated", compact: "on credits", source, observedAtMs: credits.observedAtMs, freshForMs }
+  }
+  const balance = openaiBalanceWords(stated)
+  return { state: "carries", display: `on credits \u{b7} ${balance.display} left`, compact: `on credits ${balance.compact}`, source, observedAtMs: credits.observedAtMs, freshForMs }
+}
+
+function openaiSubscriptionUsage(): ActiveSourceUsage uses files, shell {
+  const observed = openaiLimitState.openaiObservedUsage()
+  const windows = openaiWindowViews(observed)
+  const file = openaiAccounts.readAuthFile()
+  const note = openaiUsageState.openaiUsageReaderNote()
   return {
     provider: "openai",
     sourceKind: "subscription-oauth",
     label: "OpenAI usage",
-    identity: openaiAccounts.label(""),
+    identity: file.email ?? openaiAccounts.label(file.planType ?? ""),
     shape: "subscription-windows",
-    windows: [],
+    windows,
     pools: [],
+    credits: openaiSubscriptionCredits(observed.credits),
+    carry: openaiCreditsCarry(observed.credits),
     spend: noSpend(),
-    absence: usageFreshness.NO_USAGE_READ_WORDS
+    readerNote: note,
+    readerNoteCompact: note,
+    absence: windows.length == 0 && openaiLimitState.openaiWindowsRead(observed) ? usageFreshness.NO_WINDOWS_STATED : null
   }
 }
 
@@ -376,7 +499,7 @@ door function held(name: string): bool uses secrets {
   }
 }
 
-door function usageForProvider(provider: string, model: string): ActiveSourceUsage uses secrets {
+door function usageForProvider(provider: string, model: string): ActiveSourceUsage uses files, shell, secrets {
   if (provider == "anthropic" && oauthLifecycle.subscribed()) {
     return anthropicSubscriptionUsage(model)
   }
@@ -391,7 +514,7 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   return absent(provider)
 }
 
-door function providerFamilyPresences(families: string[], model: string): ProviderFamilyPresence[] uses secrets {
+door function providerFamilyPresences(families: string[], model: string): ProviderFamilyPresence[] uses files, shell, secrets {
   let presences: ProviderFamilyPresence[] = []
   for (const id of families) {
     let stored = false
@@ -402,7 +525,7 @@ door function providerFamilyPresences(families: string[], model: string): Provid
     if (id == "anthropic" && held(oauthLifecycle.ACCESS)) {
       subscription = "Claude subscription"
     } else if (id == "openai" && openaiAccounts.subscriptionConnected()) {
-      subscription = openaiAccounts.label("")
+      subscription = openaiAccounts.label(openaiAccounts.readAuthFile().planType ?? "")
     }
     const key: string | null = stored ? `${routeLaw.providerDisplayName(id)} API key` : null
     presences.push({ id, usage: usageForProvider(id, model), subscriptionLabel: subscription, keyLabel: key })
@@ -410,7 +533,7 @@ door function providerFamilyPresences(families: string[], model: string): Provid
   return presences
 }
 
-door function activeSourceUsage(model: string): ActiveSourceUsage uses secrets {
+door function activeSourceUsage(model: string): ActiveSourceUsage uses files, shell, secrets {
   const target = route.pick(model)
   if (target == null) {
     return absent("unrecognised")
@@ -429,11 +552,11 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses secrets {
   return keyUsage(provider)
 }
 
-function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason): bool uses network, secrets, clock {
-  if (reason != "operator" && routeLaw.declaredRouteOf(model) != "anthropic") {
-    return false
-  }
-  return anthropicUsageState.refreshAnthropicUsage(reason)
+function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason): bool uses files, shell, network, secrets, clock {
+  const family = routeLaw.declaredRouteOf(model)
+  const anthropic = (reason != "open" || family == "anthropic") && anthropicUsageState.refreshAnthropicUsage(reason)
+  const openai = (reason != "open" || family == "openai") && openaiUsageState.refreshOpenaiUsage(reason)
+  return anthropic || openai
 }
 
 function windowFacts(w: UsageWindowView): usageFreshness.UsageFreshnessFacts {

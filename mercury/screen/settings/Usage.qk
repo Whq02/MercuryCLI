@@ -129,11 +129,65 @@ function line(state: AppStateStore.AppState): string {
   return usageLine.usagePopupLine(providerUsage.absent("unrecognised"), subscriptions, state.now)
 }
 
+const USAGE_HINT = "\u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} esc or click outside closes"
+
+function showingError(state: AppStateStore.AppState): bool {
+  for (const family of state.usageFamilies) {
+    if (family.id == "anthropic" && family.usage.sourceKind == "subscription-oauth") {
+      return !anthropicUsageState.reading() && anthropicUsageState.anthropicUsageReaderNote(state.now, false) != null
+    }
+  }
+  return false
+}
+
+function folded(request: settingsPopup.SettingsPopupRequest, total: int, rows: int): settingsPopup.Window {
+  return settingsPopup.settingsPopupWindow(request.position, parseInt(request.note) ?? 0, total, rows)
+}
+
 function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
-  return { rows: UsageFull(state, geometry.inner, geometry.rowBudget, request.position), line: line(state) }
+  if (!geometry.compact) {
+    return { rows: UsageFull(state, geometry.inner, geometry.rowBudget, request.position), line: line(state), hint: USAGE_HINT }
+  }
+  const lines = usageCompact.usageCompactLines(plan(state), state.zone, state.now)
+  const rows = max(0, geometry.rowBudget)
+  const view = folded(request, lines.length, rows)
+  return {
+    rows: usageCompact.UsageCompact(lines, view.cursor, view.offset, geometry.inner, rows),
+    line: line(state),
+    hint: USAGE_HINT,
+    marker: rows > 0 ? settingsPopup.settingsPopupMarker(view.cursor + 1, lines.length) : null
+  }
+}
+
+function foldedPress(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  const total = usageCompact.usageCompactLines(plan(state), state.zone, state.now).length
+  const rows = max(0, geometry.rowBudget)
+  const view = folded(request, total, rows)
+  let cursor = view.cursor
+  switch (key.name) {
+    case "up":
+      cursor -= 1
+    case "down":
+      cursor += 1
+    case "pageup":
+      cursor -= max(1, rows)
+    case "pagedown":
+      cursor += max(1, rows)
+    default:
+      return { position: view.cursor, note: `${view.offset}` }
+  }
+  const next = settingsPopup.settingsPopupWindow(cursor, view.offset, total, rows)
+  return { position: next.cursor, note: `${next.offset}` }
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  if (key.name == "text" && key.text == "r" && !key.ctrl && !key.alt && showingError(state)) {
+    anthropicUsageState.want("operator")
+    return { position: request.position }
+  }
+  if (geometry.compact) {
+    return foldedPress(request, state, geometry, key)
+  }
   const l = layout(state, max(1, geometry.inner), geometry.rowBudget)
   const view = windowOf(l, request.position)
   if (key.name == "up") {

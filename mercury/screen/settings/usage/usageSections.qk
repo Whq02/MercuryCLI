@@ -1,7 +1,6 @@
 function OpenaiUsageSection(family: providerUsage.ProviderFamilyPresence, look: usageLines.Look): string[] {
   const usage = family.usage
   const sub = family.subscriptionLabel
-  const subscribed = usage.sourceKind == "subscription-oauth"
   let rows = [style.paint("OpenAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, look), "", usageLines.SlotHeading("Subscription", look.tok)]
   if (sub == null) {
     for (const row of usageLines.dim(usageLines.absentSlotLine("/logins openai adds a ChatGPT account"), look)) {
@@ -11,13 +10,34 @@ function OpenaiUsageSection(family: providerUsage.ProviderFamilyPresence, look: 
     for (const row of usageLines.dim(sub, look)) {
       rows.push(row)
     }
-    const absence = usage.absence
-    if (subscribed && absence != null) {
-      for (const row of usageLines.dim(absence, look)) {
+    const windows = providerUsage.openaiWindowViews(openaiLimitState.openaiObservedUsage())
+    for (const w of windows) {
+      for (const row of usageLines.ObservedWindowMeter(w, w.label == "wk" ? "Current week" : `Window (${w.label})`, look)) {
         rows.push(row)
       }
     }
-    for (const row of usageLines.SlotSpend(subscribed, usage.spend, false, look)) {
+    const absence = usage.absence
+    if (windows.length == 0) {
+      const unread = usage.shape == "subscription-windows" && absence != null && absence != ""
+        ? absence
+        : "no usage signal observed yet \u{2014} this tab reads the ChatGPT usage endpoint; GPT replies also update the meter."
+      for (const row of usageLines.dim(unread, look)) {
+        rows.push(row)
+      }
+    }
+    const note = openaiUsageState.openaiUsageReaderNote()
+    if (note != null) {
+      for (const row of usageLines.dim(note, look)) {
+        rows.push(row)
+      }
+    }
+    const full = usageLines.fullWindowLine(usage, look.now)
+    if (full != null) {
+      for (const row of usageLines.dim(full, look)) {
+        rows.push(row)
+      }
+    }
+    for (const row of usageLines.SlotSpend(usage.sourceKind == "subscription-oauth", usage.spend, false, look)) {
       rows.push(row)
     }
   }

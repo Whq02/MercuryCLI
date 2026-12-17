@@ -1,0 +1,213 @@
+type OpenaiObservedWindow = { usedPct?: float, windowMinutes?: float, resetsAtMs?: int, observedAtMs: int, source?: usageFreshness.UsageFeed }
+
+type OpenaiObservedCredits = { hasCredits: bool, unlimited: bool, balance?: string, observedAtMs: int, source?: usageFreshness.UsageFeed }
+
+type OpenaiObservedUsage = { windowsAtMs?: int, primary?: OpenaiObservedWindow, secondary?: OpenaiObservedWindow, credits?: OpenaiObservedCredits }
+
+type Band = { stated: bool, valid: bool, window: OpenaiObservedWindow | null }
+
+let observedUsage: OpenaiObservedUsage = {}
+
+function finite(f: float): bool {
+  return !Number.isNaN(f) && !Number.isNaN(f - f)
+}
+
+function finiteNumber(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    const whole: float = value.int
+    return whole
+  }
+  if (value.kind == "decimal") {
+    const read = parseFloat(value.literal)
+    return finite(read) ? read : null
+  }
+  return null
+}
+
+function figure(text: string): bool {
+  let digits = 0
+  let dots = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c == 46) {
+      dots += 1
+      if (dots > 1 || digits == 0) {
+        return false
+      }
+      digits = 0
+    } else if (c >= 48 && c <= 57) {
+      digits += 1
+    } else {
+      return false
+    }
+  }
+  return digits > 0
+}
+
+function decodeOpenaiCredits(hasCredits: bool | null, unlimited: bool | null, balance: string | null, observedAtMs: int, source: usageFreshness.UsageFeed): OpenaiObservedCredits | null {
+  if (hasCredits == null || unlimited == null) {
+    return null
+  }
+  const stated = balance == null ? "" : balance.trim()
+  const figured: string | null = figure(stated) ? stated : null
+  return { hasCredits, unlimited, balance: figured, observedAtMs, source }
+}
+
+function flag(value: json.Value): bool | null {
+  return value != null && value.kind == "bool" ? value.bool : null
+}
+
+function word(value: json.Value): string | null {
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function endpointBand(raw: json.Value, observedAtMs: int): Band {
+  if (raw == null) {
+    return { stated: false, valid: true, window: null }
+  }
+  const used = finiteNumber(wirecore.at(raw, "used_percent"))
+  if (raw.kind != "map" || used == null || used < 0.0 || used > 100.0) {
+    return { stated: true, valid: false, window: null }
+  }
+  const seconds = finiteNumber(wirecore.at(raw, "limit_window_seconds"))
+  const reset = finiteNumber(wirecore.at(raw, "reset_at"))
+  const windowMinutes: float | null = seconds != null && seconds > 0.0 ? seconds / 60.0 : null
+  const resetsAtMs: int | null = reset != null && reset > 0.0 ? Math.round(reset * 1000.0) : null
+  return { stated: true, valid: true, window: { usedPct: used, windowMinutes, resetsAtMs, observedAtMs, source: "endpoint" } }
+}
+
+function adoptedBand(held: OpenaiObservedWindow | null, incoming: OpenaiObservedWindow | null, stamp: int | null, previous: int): Band {
+  const latest = max(previous, held == null ? -1 : held.observedAtMs)
+  if (incoming == null) {
+    return stamp != null && stamp > latest ? { stated: true, valid: true, window: null } : { stated: false, valid: true, window: held }
+  }
+  const at = incoming.observedAtMs
+  if (at <= latest) {
+    return { stated: false, valid: true, window: held }
+  }
+  const used = incoming.usedPct
+  if (used != null && (!finite(used) || used < 0.0 || used > 100.0)) {
+    return { stated: false, valid: false, window: held }
+  }
+  const stated = incoming.windowMinutes
+  const minutes: float | null = stated != null && finite(stated) && stated > 0.0 ? stated : null
+  const reset = incoming.resetsAtMs
+  if (used == null || (used == 0.0 && minutes == null && (reset == null || reset <= at))) {
+    const bare: OpenaiObservedWindow | null = stamp != null && at <= stamp ? null : { observedAtMs: at, source: "headers" }
+    return { stated: true, valid: true, window: bare }
+  }
+  return { stated: true, valid: true, window: { usedPct: used, windowMinutes: minutes, resetsAtMs: reset, observedAtMs: at, source: incoming.source } }
+}
+
+door function adoptOpenaiObservedUsage(record: OpenaiObservedUsage): bool {
+  const stamp = record.windowsAtMs
+  const previous = observedUsage.windowsAtMs ?? -1
+  const newerSet = stamp != null && stamp > previous
+  const primary = adoptedBand(observedUsage.primary, record.primary, stamp, previous)
+  const secondary = adoptedBand(observedUsage.secondary, record.secondary, stamp, previous)
+  if (!primary.valid || !secondary.valid) {
+    return false
+  }
+  let credits = observedUsage.credits
+  let moved = newerSet || primary.stated || secondary.stated
+  const credit = record.credits
+  if (credit != null && (credits == null || credits.observedAtMs < credit.observedAtMs)) {
+    credits = credit
+    moved = true
+  }
+  if (moved) {
+    const windowsAtMs: int | null = newerSet ? stamp : observedUsage.windowsAtMs
+    observedUsage = { windowsAtMs, primary: primary.window, secondary: secondary.window, credits }
+  }
+  return moved
+}
+
+function recordOpenaiUsageResponse(text: string, observedAtMs: int): bool {
+  const body = wirecore.parse(text)
+  if (body == null || body.kind != "map") {
+    return false
+  }
+  const stated = body.map.has("rate_limit")
+  const raw = wirecore.at(body, "credits")
+  const credits = decodeOpenaiCredits(flag(wirecore.at(raw, "has_credits")), flag(wirecore.at(raw, "unlimited")), word(wirecore.at(raw, "balance")), observedAtMs, "endpoint")
+  const limits = wirecore.at(body, "rate_limit")
+  if ((!stated && credits == null) || (limits != null && limits.kind != "map")) {
+    return false
+  }
+  const primary = endpointBand(wirecore.at(limits, "primary_window"), observedAtMs)
+  const secondary = endpointBand(wirecore.at(limits, "secondary_window"), observedAtMs)
+  if (!primary.valid || !secondary.valid) {
+    return false
+  }
+  const windowsAtMs: int | null = stated ? observedAtMs : null
+  adoptOpenaiObservedUsage({ windowsAtMs, primary: primary.window, secondary: secondary.window, credits })
+  return true
+}
+
+function headerNumber(headers: Map<string, string>, name: string): float | null {
+  const raw = headers.get(name)
+  if (raw == null || raw.trim() == "") {
+    return null
+  }
+  const value = parseFloat(raw.trim())
+  return finite(value) ? value : null
+}
+
+function headerFlag(headers: Map<string, string>, name: string): bool | null {
+  const raw = headers.get(name)
+  if (raw == null) {
+    return null
+  }
+  const lower = raw.toLowerCase()
+  if (lower == "1" || lower == "true") {
+    return true
+  }
+  return lower == "0" || lower == "false" ? false : null
+}
+
+function headerBand(headers: Map<string, string>, band: string, observedAtMs: int): Band {
+  if (headers.get(`x-codex-${band}-used-percent`) == null) {
+    return { stated: false, valid: true, window: null }
+  }
+  const used = headerNumber(headers, `x-codex-${band}-used-percent`)
+  if (used == null || used < 0.0 || used > 100.0) {
+    return { stated: true, valid: false, window: null }
+  }
+  const minutes = headerNumber(headers, `x-codex-${band}-window-minutes`)
+  const after = headerNumber(headers, `x-codex-${band}-reset-after-seconds`)
+  const at = headerNumber(headers, `x-codex-${band}-reset-at`)
+  let resetsAtMs: int | null = null
+  if (at != null && at > 0.0) {
+    resetsAtMs = Math.round(at * 1000.0)
+  } else if (after != null && after >= 0.0) {
+    resetsAtMs = observedAtMs + Math.round(after * 1000.0)
+  }
+  const windowMinutes: float | null = minutes != null && minutes > 0.0 ? minutes : null
+  return { stated: true, valid: true, window: { usedPct: used, windowMinutes, resetsAtMs, observedAtMs, source: "headers" } }
+}
+
+function recordOpenaiRateHeaders(headers: Map<string, string>, observedAtMs: int): bool {
+  const primary = headerBand(headers, "primary", observedAtMs)
+  const secondary = headerBand(headers, "secondary", observedAtMs)
+  if (!primary.valid || !secondary.valid) {
+    return false
+  }
+  const credits = decodeOpenaiCredits(headerFlag(headers, "x-codex-credits-has-credits"), headerFlag(headers, "x-codex-credits-unlimited"), headers.get("x-codex-credits-balance"), observedAtMs, "headers")
+  const windowsAtMs: int | null = primary.window != null && secondary.window != null ? observedAtMs : null
+  return adoptOpenaiObservedUsage({ windowsAtMs, primary: primary.window, secondary: secondary.window, credits })
+}
+
+door function openaiObservedUsage(): OpenaiObservedUsage {
+  return observedUsage
+}
+
+door function forgetOpenaiSubscription() {
+  observedUsage = {}
+}
+
+function openaiWindowsRead(usage: OpenaiObservedUsage): bool {
+  return usage.windowsAtMs != null || usage.primary != null || usage.secondary != null
+}
