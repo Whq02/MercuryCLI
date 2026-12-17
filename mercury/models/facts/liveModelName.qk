@@ -1,0 +1,722 @@
+const EFFORT_SUFFIX_ORDER = ["low", "medium", "high", "xhigh", "max"]
+
+const CARRIERS = ["google", "openrouter", "nous", "orcarouter", "melious", "groq", "cerebras", "fireworks", "zen", "together", "local", "hf", "devin", "bedrock", "models"]
+
+const CLAUDE_FAMILIES = ["opus", "sonnet", "haiku", "fable", "mythos"]
+
+type ModelVariantSuffix = { base: string, kind: "effort" | "tiered-effort" | "tiered" | "sonar", effort?: string }
+
+type Ranked = { base: string, rank: int }
+
+type Paren = { at: int, word: string }
+
+type Named = { value: string, label: string, descriptionForModel?: string }
+
+type Sibling = { row: modelPickerChoice.ModelChoice, idx: int, rank: int }
+
+function effortLabel(level: string): string {
+  switch (level) {
+    case "low": return "Low"
+    case "medium": return "Medium"
+    case "high": return "High"
+    case "xhigh": return "XHigh"
+    case "max": return "Max"
+  }
+  return level
+}
+
+function effortSynonym(word: string): string | null {
+  switch (word) {
+    case "low": return "low"
+    case "medium", "med": return "medium"
+    case "high": return "high"
+    case "xhigh", "x-high", "extra high", "extra-high": return "xhigh"
+    case "max": return "max"
+  }
+  return null
+}
+
+function brandWord(lower: string): string | null {
+  switch (lower) {
+    case "ai": return "AI"
+    case "awq": return "AWQ"
+    case "deepseek": return "DeepSeek"
+    case "fp4": return "FP4"
+    case "fp8": return "FP8"
+    case "gguf": return "GGUF"
+    case "glm": return "GLM"
+    case "gpt": return "GPT"
+    case "it": return "IT"
+    case "llm": return "LLM"
+    case "minimax": return "MiniMax"
+    case "moe": return "MoE"
+    case "nvfp4": return "NVFP4"
+    case "ocr": return "OCR"
+    case "openai": return "OpenAI"
+    case "oss": return "OSS"
+    case "qvq": return "QvQ"
+    case "qwen": return "Qwen"
+    case "qwq": return "QwQ"
+    case "swe": return "SWE"
+    case "tts": return "TTS"
+    case "vl": return "VL"
+    case "xai": return "xAI"
+  }
+  return null
+}
+
+function digit(c: int): bool {
+  return c >= 48 && c <= 57
+}
+
+function letter(c: int): bool {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+function wordChar(c: int): bool {
+  return digit(c) || letter(c) || c == 95
+}
+
+function space(c: int): bool {
+  return (c >= 9 && c <= 13) || c == 32
+}
+
+function spaced(text: string): bool {
+  for (let i = 0; i < text.length; i += 1) {
+    if (space(text.charCodeAt(i))) {
+      return true
+    }
+  }
+  return text.includes("\u{a0}")
+}
+
+function effortSuffixLabel(level: string): string {
+  const key = effortSynonym(level.trim().toLowerCase())
+  return key == null ? level.trim() : effortLabel(key)
+}
+
+function stripContextTag(s: string): string {
+  if (!s.endsWith("]")) {
+    return s
+  }
+  const open = s.lastIndexOf("[")
+  if (open < 0) {
+    return s
+  }
+  const inner = s.slice(open + 1, s.length - 1).toLowerCase()
+  if (inner == "served") {
+    return s.slice(0, open)
+  }
+  if (inner.length < 2 || !inner.endsWith("m")) {
+    return s
+  }
+  for (let i = 0; i < inner.length - 1; i += 1) {
+    if (!digit(inner.charCodeAt(i))) {
+      return s
+    }
+  }
+  return s.slice(0, open)
+}
+
+function stripCompat(s: string): string {
+  if (!s.toLowerCase().startsWith("compat/")) {
+    return s
+  }
+  const next = s.indexOf("/", 7)
+  return next > 7 ? s.slice(next + 1) : s
+}
+
+function carrierCut(s: string): int {
+  const lower = s.toLowerCase()
+  for (const carrier of CARRIERS) {
+    if (lower.startsWith(`${carrier}/`)) {
+      return carrier.length + 1
+    }
+  }
+  return 0
+}
+
+function stripFireworks(s: string): string {
+  const lower = s.toLowerCase()
+  if (!lower.startsWith("accounts/")) {
+    return s
+  }
+  const next = s.indexOf("/", 9)
+  if (next <= 9) {
+    return s
+  }
+  const rest = lower.slice(next + 1)
+  if (rest.startsWith("models/")) {
+    return s.slice(next + 8)
+  }
+  if (rest.startsWith("routers/")) {
+    return s.slice(next + 9)
+  }
+  return s
+}
+
+function stripModelCarrierPrefix(id: string): string {
+  let s = stripCompat(stripContextTag(id.trim()))
+  let cut = carrierCut(s)
+  while (cut > 0) {
+    s = s.slice(cut)
+    cut = carrierCut(s)
+  }
+  return stripFireworks(s)
+}
+
+function stripFlavor(s: string): string {
+  const colon = s.indexOf(":", s.lastIndexOf("/") + 1)
+  return colon >= 0 && colon < s.length - 1 ? s.slice(0, colon) : s
+}
+
+function parseModelVariantSuffix(id: string): ModelVariantSuffix | null {
+  const bare = stripFlavor(stripModelCarrierPrefix(id))
+  const lower = bare.toLowerCase()
+  const dash = lower.lastIndexOf("-")
+  if (dash < 0) {
+    return null
+  }
+  const tail = lower.slice(dash + 1)
+  const head = bare.slice(0, dash)
+  if (EFFORT_SUFFIX_ORDER.includes(tail)) {
+    if (head.toLowerCase().endsWith("-tiered")) {
+      return { base: head.slice(0, head.length - 7), kind: "tiered-effort", effort: tail }
+    }
+    return { base: head, kind: "effort", effort: tail }
+  }
+  if (tail == "tiered") {
+    return { base: head, kind: "tiered" }
+  }
+  if (tail == "sonar") {
+    return { base: head, kind: "sonar" }
+  }
+  return null
+}
+
+function isRawIdLike(id: string, candidate: string): bool {
+  const clean = candidate.trim()
+  if (clean == "") {
+    return true
+  }
+  const raw = id.trim()
+  const untagged = stripContextTag(raw)
+  const bare = stripModelCarrierPrefix(id)
+  if (clean == raw || clean == untagged || clean == bare) {
+    return true
+  }
+  if (clean.includes("/") && untagged.endsWith(`/${clean}`)) {
+    return true
+  }
+  if (spaced(clean)) {
+    return false
+  }
+  const tail = bare.includes("/") ? bare.slice(bare.lastIndexOf("/") + 1) : bare
+  return clean == tail && (clean.includes("-") || clean.includes("_") || clean.includes("/"))
+}
+
+function effortParen(name: string): Paren | null {
+  const trimmed = name.trimEnd()
+  if (!trimmed.endsWith(")")) {
+    return null
+  }
+  const open = trimmed.lastIndexOf("(")
+  if (open < 0) {
+    return null
+  }
+  const word = trimmed.slice(open + 1, trimmed.length - 1).toLowerCase()
+  if (effortSynonym(word) == null) {
+    return null
+  }
+  let at = open
+  while (at > 0 && space(trimmed.charCodeAt(at - 1))) {
+    at -= 1
+  }
+  return { at, word }
+}
+
+function normalizeEffortParenthetical(name: string): string {
+  const paren = effortParen(name)
+  return paren == null ? name : `${name.slice(0, paren.at)} (${effortSuffixLabel(paren.word)})`
+}
+
+function hasWord(text: string, word: string): bool {
+  const lower = text.toLowerCase()
+  const want = word.toLowerCase()
+  let at = lower.indexOf(want)
+  while (at >= 0) {
+    const end = at + want.length
+    if ((at == 0 || !wordChar(lower.charCodeAt(at - 1))) && (end >= lower.length || !wordChar(lower.charCodeAt(end)))) {
+      return true
+    }
+    at = lower.indexOf(want, at + 1)
+  }
+  return false
+}
+
+function applyVariantQualifiers(id: string, name: string): string {
+  const variant = parseModelVariantSuffix(id)
+  if (variant == null) {
+    return name
+  }
+  const out = normalizeEffortParenthetical(name)
+  const paren = effortParen(out)
+  const effort = variant.effort
+  if (variant.kind == "tiered-effort" && effort != null) {
+    const label = effortLabel(effort)
+    if (!hasWord(out, "tiered")) {
+      return paren != null ? `${out.slice(0, paren.at)} Tiered (${label})` : `${out} Tiered (${label})`
+    }
+    return paren == null ? `${out} (${label})` : out
+  }
+  if (variant.kind == "tiered" && !hasWord(out, "tiered")) {
+    return `${out} Tiered`
+  }
+  if (variant.kind == "sonar" && !hasWord(out, "sonar")) {
+    return `${out} Sonar`
+  }
+  if (variant.kind == "effort" && effort != null) {
+    const label = effortLabel(effort)
+    if (paren == null && !hasWord(out, label)) {
+      return `${out} (${label})`
+    }
+  }
+  return out
+}
+
+function numberEnd(s: string, from: int): int {
+  let i = from
+  while (i < s.length && digit(s.charCodeAt(i))) {
+    i += 1
+  }
+  if (i == from) {
+    return -1
+  }
+  if (i + 1 < s.length && s[i] == "." && digit(s.charCodeAt(i + 1))) {
+    i += 1
+    while (i < s.length && digit(s.charCodeAt(i))) {
+      i += 1
+    }
+  }
+  return i
+}
+
+function oSeries(lower: string): bool {
+  if (!lower.startsWith("o") || lower.length < 2 || !digit(lower.charCodeAt(1))) {
+    return false
+  }
+  for (let i = 1; i < lower.length; i += 1) {
+    const c = lower.charCodeAt(i)
+    if (!digit(c) && !letter(c) && c != 46) {
+      return false
+    }
+  }
+  return true
+}
+
+function formatToken(token: string): string {
+  if (token == "") {
+    return ""
+  }
+  const lower = token.toLowerCase()
+  const brand = brandWord(lower)
+  if (brand != null) {
+    return brand
+  }
+  if (oSeries(lower)) {
+    return `o${token.slice(1).toLowerCase()}`
+  }
+  const plain = numberEnd(lower, 0)
+  if (plain == lower.length - 1 && "bkmgt".includes(lower[plain])) {
+    return token.toUpperCase()
+  }
+  if ("vkrma".includes(lower[0]) && lower.length > 1 && numberEnd(lower, 1) == lower.length) {
+    return token.toUpperCase()
+  }
+  if (lower.startsWith("qwen") && lower.length > 4 && digit(lower.charCodeAt(4))) {
+    return `Qwen${token.slice(4)}`
+  }
+  if (plain == lower.length || (plain == lower.length - 1 && letter(lower.charCodeAt(plain)))) {
+    return token
+  }
+  return token.charAt(0).toUpperCase() + token.slice(1)
+}
+
+function dottedPoints(raw: string): string {
+  let out = ""
+  let i = 0
+  while (i < raw.length) {
+    if (i + 2 < raw.length && digit(raw.charCodeAt(i)) && (raw[i + 1] == "p" || raw[i + 1] == "P") && digit(raw.charCodeAt(i + 2))) {
+      out += `${raw[i]}.${raw[i + 2]}`
+      i += 3
+    } else {
+      out += raw[i]
+      i += 1
+    }
+  }
+  return out
+}
+
+function dottedClaude(base: string): string {
+  const lower = base.toLowerCase()
+  for (const family of CLAUDE_FAMILIES) {
+    const head = `claude-${family}-`
+    if (!lower.startsWith(head)) {
+      continue
+    }
+    let major = head.length
+    while (major < base.length && digit(base.charCodeAt(major))) {
+      major += 1
+    }
+    if (major == head.length || major >= base.length || base[major] != "-") {
+      return base
+    }
+    let minor = major + 1
+    while (minor < base.length && digit(base.charCodeAt(minor))) {
+      minor += 1
+    }
+    if (minor == major + 1 || (minor < base.length && base[minor] != "-")) {
+      return base
+    }
+    return `${base.slice(0, major)}.${base.slice(major + 1)}`
+  }
+  return base
+}
+
+function slugTokens(base: string): string[] {
+  let tokens: string[] = []
+  let current = ""
+  for (let i = 0; i < base.length; i += 1) {
+    if (base[i] == "-" || base[i] == "_") {
+      if (current != "") {
+        tokens.push(current)
+      }
+      current = ""
+    } else {
+      current += base[i]
+    }
+  }
+  if (current != "") {
+    tokens.push(current)
+  }
+  return tokens
+}
+
+function formatBaseSlug(rawBase: string): string {
+  const rawTokens = slugTokens(dottedClaude(dottedPoints(rawBase)))
+  let words: string[] = []
+  let idx = 0
+  while (idx < rawTokens.length) {
+    const cur = rawTokens[idx]
+    const lower = cur.toLowerCase()
+    const next = idx + 1 < rawTokens.length ? rawTokens[idx + 1] : ""
+    if (lower == "flash" && next.toLowerCase() == "lite" && rawTokens[0].toLowerCase() == "gemini") {
+      words.push("Flash-Lite")
+      idx += 2
+    } else if ((lower == "gpt" || lower == "glm") && next != "" && digit(next.charCodeAt(0))) {
+      words.push(`${cur.toUpperCase()}-${next}`)
+      idx += 2
+    } else {
+      words.push(formatToken(cur))
+      idx += 1
+    }
+  }
+  return words.join(" ")
+}
+
+function formatModelSlug(bare: string): string {
+  const colonIdx = bare.indexOf(":")
+  const main = colonIdx >= 0 ? bare.slice(0, colonIdx) : bare
+  const flavor = colonIdx >= 0 ? bare.slice(colonIdx + 1).trim() : ""
+  const modelPart = main.includes("/") ? main.slice(main.lastIndexOf("/") + 1) : main
+  const variant = parseModelVariantSuffix(modelPart)
+  const baseText = formatBaseSlug(variant == null ? modelPart : variant.base)
+  let out = baseText
+  if (variant != null) {
+    const effort = variant.effort
+    if (variant.kind == "tiered-effort" && effort != null) {
+      out = `${baseText} Tiered (${effortLabel(effort)})`
+    } else if (variant.kind == "effort" && effort != null) {
+      out = `${baseText} (${effortLabel(effort)})`
+    } else if (variant.kind == "tiered") {
+      out = `${baseText} Tiered`
+    } else if (variant.kind == "sonar") {
+      out = `${baseText} Sonar`
+    }
+  }
+  if (flavor != "") {
+    out = `${out} (${formatBaseSlug(flavor)})`
+  }
+  return out.trim()
+}
+
+function deriveLiveModelName(id: string, providerDisplayName: string | null): string {
+  const trimmedId = id.trim()
+  if (providerDisplayName != null && !isRawIdLike(trimmedId, providerDisplayName)) {
+    const qualified = applyVariantQualifiers(trimmedId, providerDisplayName.trim())
+    if (qualified.trim() != "" && qualified.trim() != trimmedId) {
+      return qualified
+    }
+  }
+  const derived = formatModelSlug(stripModelCarrierPrefix(trimmedId))
+  if (derived != "" && derived != trimmedId) {
+    return derived
+  }
+  return `Model ${trimmedId}`
+}
+
+function vendorNamed(desc: string): string | null {
+  const lead = "the vendor names it \""
+  const at = desc.indexOf(lead)
+  if (at < 0) {
+    return null
+  }
+  const end = desc.indexOf("\"", at + lead.length)
+  if (end <= at + lead.length) {
+    return null
+  }
+  return desc.slice(at + lead.length, end).trim()
+}
+
+function providerDisplayNameFromOption(opt: Named): string | null {
+  if (!isRawIdLike(opt.value, opt.label)) {
+    return opt.label.trim()
+  }
+  const desc = opt.descriptionForModel
+  if (desc == null || desc == "") {
+    return null
+  }
+  const vendor = vendorNamed(desc)
+  if (vendor != null && vendor != "" && !isRawIdLike(opt.value, vendor)) {
+    return vendor
+  }
+  for (const id of [opt.value.trim(), stripModelCarrierPrefix(opt.value)]) {
+    const at = desc.indexOf(` (${id})`)
+    if (at > 0) {
+      const head = desc.slice(0, at).trim()
+      if (!head.includes("\n") && !isRawIdLike(opt.value, head)) {
+        return head
+      }
+    }
+  }
+  return null
+}
+
+function variantSortRank(id: string): Ranked | null {
+  const variant = parseModelVariantSuffix(stripModelCarrierPrefix(id).toLowerCase())
+  if (variant == null) {
+    return null
+  }
+  const effort = variant.effort
+  const effortIdx = effort == null ? -1 : EFFORT_SUFFIX_ORDER.indexOf(effort)
+  const base = variant.base.toLowerCase()
+  switch (variant.kind) {
+    case "effort":
+      return { base, rank: 1 + effortIdx }
+    case "tiered":
+      return { base, rank: 10 }
+    case "tiered-effort":
+      return { base, rank: 11 + effortIdx }
+    case "sonar":
+      return { base, rank: 20 }
+  }
+}
+
+function orderVariantSiblings(rows: modelPickerChoice.ModelChoice[], namedByTheUser: (id: string) => bool): modelPickerChoice.ModelChoice[] {
+  let groupsByBase: Map<string, int[]> = new Map()
+  let bases: string[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]
+    if (!modelPickerGroups.isModelRow(row) || namedByTheUser(row.id)) {
+      continue
+    }
+    const info = variantSortRank(row.id)
+    if (info == null) {
+      continue
+    }
+    let list = groupsByBase.get(info.base) ?? []
+    if (list.length == 0) {
+      bases.push(info.base)
+    }
+    list.push(i)
+    groupsByBase.set(info.base, list)
+  }
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]
+    if (!modelPickerGroups.isModelRow(row) || namedByTheUser(row.id)) {
+      continue
+    }
+    const bare = stripModelCarrierPrefix(row.id).toLowerCase()
+    let list = groupsByBase.get(bare)
+    if (list != null && variantSortRank(row.id) == null) {
+      list.push(i)
+      groupsByBase.set(bare, list)
+    }
+  }
+  let multiBases: Map<string, modelPickerChoice.ModelChoice[]> = new Map()
+  let claimed: Map<int, bool> = new Map()
+  let anchorAt: Map<int, string> = new Map()
+  for (const base of bases) {
+    const indices = (groupsByBase.get(base) ?? []).sorted()
+    if (indices.length < 2) {
+      continue
+    }
+    anchorAt.set(indices[0], base)
+    let siblings: Sibling[] = []
+    for (const idx of indices) {
+      claimed.set(idx, true)
+      siblings.push({ row: rows[idx], idx, rank: variantSortRank(rows[idx].id)?.rank ?? 0 })
+    }
+    multiBases.set(base, siblings.sorted((a, b) => a.rank != b.rank ? a.rank - b.rank : a.idx - b.idx).map(item => item.row))
+  }
+  if (multiBases.size == 0) {
+    return rows
+  }
+  let out: modelPickerChoice.ModelChoice[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const anchor = anchorAt.get(i)
+    if (anchor != null) {
+      for (const row of multiBases.get(anchor) ?? []) {
+        out.push(row)
+      }
+    } else if (!(claimed.get(i) ?? false)) {
+      out.push(rows[i])
+    }
+  }
+  return out
+}
+
+function idTokens(text: string): string[] {
+  let tokens: string[] = []
+  let current = ""
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] == "-" || text[i] == "_" || text[i] == "/" || text[i] == ":") {
+      if (current != "") {
+        tokens.push(current)
+      }
+      current = ""
+    } else {
+      current += text[i]
+    }
+  }
+  if (current != "") {
+    tokens.push(current)
+  }
+  return tokens
+}
+
+function distinguishingTag(id: string, peers: string[]): string {
+  const bare = stripModelCarrierPrefix(id)
+  const peerBares = peers.map(peer => stripModelCarrierPrefix(peer))
+  const slashIdx = bare.indexOf("/")
+  if (slashIdx > 0) {
+    let orgs: string[] = []
+    for (const peer of peerBares) {
+      const org = peer.includes("/") ? peer.slice(0, peer.indexOf("/")) : ""
+      if (!orgs.includes(org)) {
+        orgs.push(org)
+      }
+    }
+    if (orgs.length == peers.length) {
+      return bare.slice(0, slashIdx)
+    }
+  }
+  const peerTokenSets = peerBares.map(peer => idTokens(peer.toLowerCase()))
+  const uniqueTokens = idTokens(bare).filter(token => !peerTokenSets.every(set => set.includes(token.toLowerCase())))
+  return uniqueTokens.length > 0 ? uniqueTokens.join("-") : bare
+}
+
+function disambiguateBucket(rows: modelPickerChoice.ModelChoice[], namedByTheUser: (id: string) => bool): modelPickerChoice.ModelChoice[] {
+  let out = rows
+  let byName: Map<string, int[]> = new Map()
+  let names: string[] = []
+  for (let i = 0; i < out.length; i += 1) {
+    const row = out[i]
+    if (!modelPickerGroups.isModelRow(row) || namedByTheUser(row.id)) {
+      continue
+    }
+    const key = row.name.trim().toLowerCase()
+    let list = byName.get(key) ?? []
+    if (list.length == 0) {
+      names.push(key)
+    }
+    list.push(i)
+    byName.set(key, list)
+  }
+  for (const name of names) {
+    const indices = byName.get(name) ?? []
+    if (indices.length < 2) {
+      continue
+    }
+    let distinctIds: string[] = []
+    for (const idx of indices) {
+      const lower = out[idx].id.toLowerCase()
+      if (!distinctIds.includes(lower)) {
+        distinctIds.push(lower)
+      }
+    }
+    if (distinctIds.length < 2) {
+      continue
+    }
+    for (const idx of indices) {
+      out[idx] = { ...out[idx], name: deriveLiveModelName(out[idx].id, null) }
+    }
+    let stillTied: Map<string, int[]> = new Map()
+    let tiedNames: string[] = []
+    for (const idx of indices) {
+      const key = out[idx].name.trim().toLowerCase()
+      let list = stillTied.get(key) ?? []
+      if (list.length == 0) {
+        tiedNames.push(key)
+      }
+      list.push(idx)
+      stillTied.set(key, list)
+    }
+    for (const tiedName of tiedNames) {
+      const tied = stillTied.get(tiedName) ?? []
+      if (tied.length < 2) {
+        continue
+      }
+      const peerIds = tied.map(idx => out[idx].id)
+      const proposed = tied.map(idx => `${out[idx].name} (${distinguishingTag(out[idx].id, peerIds)})`)
+      let seen: string[] = []
+      for (const candidate of proposed) {
+        if (!seen.includes(candidate.toLowerCase())) {
+          seen.push(candidate.toLowerCase())
+        }
+      }
+      const unique = seen.length == tied.length
+      for (let k = 0; k < tied.length; k += 1) {
+        const idx = tied[k]
+        const candidate = unique ? proposed[k] : `${out[idx].name} [${stripModelCarrierPrefix(out[idx].id)}]`
+        out[idx] = { ...out[idx], name: candidate != out[idx].id ? candidate : `${candidate} (variant)` }
+      }
+    }
+  }
+  return out
+}
+
+function normalizePickerRows(rows: modelPickerChoice.ModelChoice[], namedByTheUser: (id: string) => bool): modelPickerChoice.ModelChoice[] {
+  let result: modelPickerChoice.ModelChoice[] = []
+  let buckets: Map<string, int[]> = new Map()
+  let keys: string[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]
+    result.push(modelPickerGroups.isModelRow(row) && !namedByTheUser(row.id) ? { ...row, name: deriveLiveModelName(row.id, row.name) } : row)
+    const key = `${row.group}\u{0}${row.door ?? ""}`
+    let list = buckets.get(key) ?? []
+    if (list.length == 0) {
+      keys.push(key)
+    }
+    list.push(i)
+    buckets.set(key, list)
+  }
+  for (const key of keys) {
+    const indices = buckets.get(key) ?? []
+    const normalized = disambiguateBucket(orderVariantSiblings(indices.map(idx => result[idx]), namedByTheUser), namedByTheUser)
+    for (let k = 0; k < indices.length; k += 1) {
+      result[indices[k]] = normalized[k]
+    }
+  }
+  return result
+}
