@@ -56,7 +56,7 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allow
   return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
 }
 
-door function guarded(part: dialog.Part, allowed: bool): dialog.Part uses files, shell, screen {
+door function guarded(part: dialog.Part, allowed: bool): dialog.Part uses files, shell, screen, clock {
   const order = tools.order(part, "command") catch (e) {
     return dialog.result(part.id, e.why, true)
   }
@@ -662,6 +662,7 @@ function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.Acti
   s.state.usage = usage
   s.state.live = streamToScreen.ended(s.state.live)
   s.state.busy = false
+  s.stopping = false
   s.previous = compositor.start()
   paint(s, now)
 }

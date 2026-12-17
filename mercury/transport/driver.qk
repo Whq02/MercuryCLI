@@ -195,6 +195,10 @@ function accepts(wire: string, format: string): bool {
 }
 
 function next(mut s: Stream): dialog.Event[] uses clock, network, random {
+  return within(s, 0)
+}
+
+function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, random {
   if (s.done) {
     return []
   }
@@ -207,7 +211,7 @@ function next(mut s: Stream): dialog.Event[] uses clock, network, random {
   if (socket != null) {
     return listen(s, socket)
   }
-  const p = pull(s)
+  const p = pull(s, cap)
   if (!s.head && p.status != "") {
     s.head = true
     const fault = wirefault.http(p.code, p.retry, clock.now())
@@ -237,7 +241,7 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
   let size = first.body.length
   let done = first.done
   while (!done && size < REFUSAL) {
-    const p = pull(s)
+    const p = pull(s, 0)
     parts.push(String.fromCharCode(...p.body))
     size += p.body.length
     done = p.done
@@ -365,18 +369,18 @@ function feed(mut s: Stream, e: events.Event): dialog.Event[] {
   return []
 }
 
-function pull(mut s: Stream): Pull uses clock, network {
+function pull(mut s: Stream, cap: int): Pull uses clock, network {
   const tls = s.tls
   if (tls != null) {
     let c = tls
-    const body = secureio.next(c)
+    const body = secureio.within(c, cap)
     s.tls = c
     return view(body, c.messages, c.status, c.done, c.error, c.http)
   }
   const loop = s.loop
   if (loop != null) {
     let c = loop
-    const body = loophttp.next(c)
+    const body = loophttp.within(c, cap)
     s.loop = c
     return view(body, c.messages, c.status, c.done, c.error, c.http)
   }

@@ -3,6 +3,7 @@ type Connection = {
   host: string,
   idle: int,
   began: int,
+  heard: int,
   deadline: int,
   http: httpwire.Response,
   stream: events.Stream,
@@ -28,6 +29,7 @@ function request(port: int, method: string, path: string, headers: Map<string, s
     host: `${HOST}:${port}`,
     idle: limit,
     began: network.now(),
+    heard: network.now(),
     deadline: 0,
     http: httpwire.start(),
     stream: events.start(),
@@ -63,28 +65,42 @@ function request(port: int, method: string, path: string, headers: Map<string, s
 }
 
 function next(mut c: Connection): int[] uses network {
+  return within(c, 0)
+}
+
+function within(mut c: Connection, cap: int): int[] uses network {
   c.messages = []
   let body: int[] = []
   let r = c.http
   let stream = c.stream
   const shown = c.status
   const streaming = shown != "" && httpwire.streaming(r)
-  while (!c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
+  const end = network.now() + cap
+  let waiting = true
+  while (waiting && !c.done && body.length == 0 && c.messages.length == 0 && c.status == shown) {
     const now = network.now()
     const left = c.deadline < now ? 0 : c.deadline - now
-    let wait = streaming ? c.idle : c.began + c.idle - now
+    const quiet = now > c.heard ? now - c.heard : 0
+    let wait = streaming ? c.idle - quiet : c.began + c.idle - now
     if (c.deadline != 0 && left < wait) {
       wait = left
     }
+    const glance = cap < 1 ? 0 : end > now ? end - now : 1
+    const patient = glance > 0 && glance < wait
     let wire: int[] = []
     try {
-      wire = network.receive(c.fd, RECEIVE, wait)
+      wire = network.receive(c.fd, RECEIVE, patient ? glance : wait)
+      c.heard = network.now()
     } catch (e: network.TimedOut) {
-      stop(c, "timeout", `${c.host} timed out before the response completed`)
+      if (patient) {
+        waiting = false
+      } else {
+        stop(c, "timeout", `${c.host} timed out before the response completed`)
+      }
     } catch (e: network.Closed) {
       stop(c, "closed", `${c.host} reset the connection before the response completed`)
     }
-    if (!c.done) {
+    if (waiting && !c.done) {
       body = deliver(c, r, stream, wire)
     }
   }
