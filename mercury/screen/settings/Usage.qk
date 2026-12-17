@@ -1,0 +1,130 @@
+type Layout = { plan: usagePlan.UsageSection[], bands: usagePlan.UsageSection[][], cards: string[][][], heights: int[], columns: usageCompact.Columns, footerRows: int, capacity: int }
+
+function families(state: AppStateStore.AppState): providerUsage.ProviderFamilyPresence[] {
+  const sessionFamily = routeLaw.declaredRouteOf(state.model)
+  let live: providerUsage.ProviderFamilyPresence[] = []
+  for (const family of state.usageFamilies) {
+    const spend = family.id == sessionFamily ? providerUsageSpend.spendForRoute(state.history) : providerUsage.noSpend()
+    if (family.id == "anthropic" && family.usage.sourceKind == "subscription-oauth") {
+      live.push({ ...family, usage: { ...providerUsage.anthropicSubscriptionUsage(state.model), spend, readerNote: anthropicUsageState.anthropicUsageReaderNote(state.now, false) } })
+    } else {
+      live.push({ ...family, usage: { ...family.usage, spend } })
+    }
+  }
+  return live
+}
+
+function plan(state: AppStateStore.AppState): usagePlan.UsageSection[] {
+  return usagePlan.orderUsageSections(usagePlan.usageSectionPlan(families(state)), routeLaw.declaredRouteOf(state.model))
+}
+
+function layout(state: AppStateStore.AppState, width: int, rowBudget: int): Layout {
+  const sections = plan(state)
+  const columns = usageCompact.usageColumns(width, sections.length)
+  const look: usageLines.Look = { colW: columns.colW, meterW: columns.meterW, zone: state.zone, now: state.now, tok: useMercuryTokens.tokens() }
+  let bands: usagePlan.UsageSection[][] = []
+  let cards: string[][][] = []
+  let heights: int[] = []
+  for (let start = 0; start < sections.length; start += columns.perRow) {
+    const band = sections.slice(start, start + columns.perRow)
+    let drawn: string[][] = []
+    let height = 1
+    for (const section of band) {
+      const card = section.kind == "anthropic"
+        ? anthropicSection.AnthropicUsageSection(section.family, anthropicUsageState.reading(), anthropicUsageState.isServerWait(), look)
+        : usageSections.EngineUsageSection(section, look)
+      drawn.push(card)
+      height = max(height, card.length)
+    }
+    bands.push(band)
+    cards.push(drawn)
+    heights.push(height)
+  }
+  const body = usageCompact.usageBodyRows(rowBudget)
+  return { plan: sections, bands, cards, heights, columns, footerRows: body.footerRows, capacity: body.capacity }
+}
+
+function windowOf(l: Layout, position: int): usageCompact.Window {
+  let bands: usageCompact.Band[] = []
+  for (let index = 0; index < l.bands.length; index += 1) {
+    bands.push({ height: l.heights[index], count: l.bands[index].length })
+  }
+  return usageCompact.usageWindow(bands, l.capacity, position)
+}
+
+function totalRows(l: Layout): int {
+  let total = -1
+  for (const height of l.heights) {
+    total += height + 1
+  }
+  return total
+}
+
+function moreLine(l: Layout, view: usageCompact.Window): string {
+  let above = 0
+  let bandTop = 0
+  for (let bandIndex = 0; bandIndex < l.bands.length; bandIndex += 1) {
+    for (const card of l.cards[bandIndex]) {
+      if (bandTop + max(1, card.length) <= view.offset) {
+        above += 1
+      }
+    }
+    bandTop += l.heights[bandIndex] + 1
+  }
+  let below: string[] = []
+  for (const band of l.bands.slice(view.endBand)) {
+    for (const section of band) {
+      below.push(section.title.endsWith(" usage") ? section.title.slice(0, section.title.length - 6) : section.title)
+    }
+  }
+  let parts: string[] = []
+  if (above > 0) {
+    parts.push(`\u{2191} ${above} more`)
+  }
+  if (below.length > 0) {
+    parts.push(`\u{2193} ${below.length} more \u{b7} ${below.join(" \u{b7} ")}`)
+  }
+  return parts.join(" \u{b7} ")
+}
+
+function UsageFull(state: AppStateStore.AppState, width: int, rowBudget: int, position: int): string[] {
+  const columns = max(1, width)
+  const l = layout(state, columns, rowBudget)
+  const view = windowOf(l, position)
+  let content: string[] = []
+  for (let bandIndex = 0; bandIndex < l.bands.length; bandIndex += 1) {
+    if (bandIndex > 0) {
+      content.push("")
+    }
+    const band = l.cards[bandIndex]
+    let beside: string[][] = []
+    for (let index = 0; index < band.length; index += 1) {
+      beside.push(compositor.block(band[index], l.columns.colW + (index < band.length - 1 ? l.columns.gap : 0), l.heights[bandIndex]))
+    }
+    for (const row of compositor.beside(beside)) {
+      content.push(row)
+    }
+  }
+  let rows = compositor.block(content.slice(view.offset, view.offset + view.height), columns, l.capacity)
+  if (l.footerRows > 0) {
+    rows.push(style.paint(wrap.clip(moreLine(l, view), columns, "\u{2026}"), { ...style.plain(), dim: true }))
+  }
+  return rows
+}
+
+function line(state: AppStateStore.AppState): string {
+  const live = families(state)
+  let subscriptions = 0
+  for (const family of live) {
+    if (family.usage.sourceKind == "subscription-oauth") {
+      subscriptions += 1
+    }
+  }
+  const sessionFamily = routeLaw.declaredRouteOf(state.model)
+  for (const family of live) {
+    if (family.id == sessionFamily) {
+      return usageLine.usagePopupLine(family.usage, subscriptions, state.now)
+    }
+  }
+  return usageLine.usagePopupLine(providerUsage.absent("unrecognised"), subscriptions, state.now)
+}

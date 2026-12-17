@@ -1,0 +1,16 @@
+const PARTIAL_RAMP = [" ", "\u{258f}", "\u{258e}", "\u{258d}", "\u{258c}", "\u{258b}", "\u{258a}", "\u{2589}", "\u{2588}"]
+
+function ProgressBar(ratio: float, width: int, fillColor: int, emptyColor: int): string {
+  const safeWidth = max(0, width)
+  const clamped = ratio < 0.0 ? 0.0 : (ratio > 1.0 ? 1.0 : ratio)
+  const span: float = safeWidth
+  const cells = clamped * span
+  const full = Math.floor(cells)
+  let bar = repeat("\u{2588}", full).join("")
+  if (full < safeWidth) {
+    const whole: float = full
+    bar += PARTIAL_RAMP[min(8, Math.floor((cells - whole) * 9.0))]
+    bar += repeat(" ", max(0, safeWidth - full - 1)).join("")
+  }
+  return style.paint(bar, { ...color.ink(fillColor), bg: { kind: "rgb", value: emptyColor } })
+}

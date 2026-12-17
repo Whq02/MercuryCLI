@@ -82,6 +82,14 @@ door function anthropicUsageReaderNote(now: int, compact: bool): string | null {
   return `${failedWords(failure)} \u{b7} ${retryWords(retryAtMs, now)}`
 }
 
+door function isServerWait(): bool {
+  return failure != null && failure.kind == "http" && failure.status == 429
+}
+
+door function reading(): bool {
+  return inFlight || wanted == "operator"
+}
+
 door function want(reason: Reason) {
   if (wanted != "operator" && wanted != "sign-in") {
     wanted = reason

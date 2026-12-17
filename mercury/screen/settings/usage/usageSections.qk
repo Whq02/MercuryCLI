@@ -1,0 +1,60 @@
+function OpenaiUsageSection(family: providerUsage.ProviderFamilyPresence, look: usageLines.Look): string[] {
+  const usage = family.usage
+  const sub = family.subscriptionLabel
+  const subscribed = usage.sourceKind == "subscription-oauth"
+  let rows = [style.paint("OpenAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, look), "", usageLines.SlotHeading("Subscription", look.tok)]
+  if (sub == null) {
+    for (const row of usageLines.dim(usageLines.absentSlotLine("/logins openai adds a ChatGPT account"), look)) {
+      rows.push(row)
+    }
+  } else {
+    for (const row of usageLines.dim(sub, look)) {
+      rows.push(row)
+    }
+    const absence = usage.absence
+    if (subscribed && absence != null) {
+      for (const row of usageLines.dim(absence, look)) {
+        rows.push(row)
+      }
+    }
+    for (const row of usageLines.SlotSpend(subscribed, usage.spend, false, look)) {
+      rows.push(row)
+    }
+  }
+  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", usage.spend, usage.shape == "api-spend" ? usage.absence : null, look)) {
+    rows.push(row)
+  }
+  return rows
+}
+
+function EngineUsageSection(section: usagePlan.UsageSection, look: usageLines.Look): string[] {
+  const usage = section.family.usage
+  if (section.id == "openai" && usagePlan.credentialed(section)) {
+    return OpenaiUsageSection(section.family, look)
+  }
+  let rows = [style.paint(section.title, { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, look)]
+  if (!usagePlan.credentialed(section)) {
+    for (const row of usageLines.dim(`not connected \u{2014} ${section.connect}.`, look)) {
+      rows.push(row)
+    }
+    return rows
+  }
+  rows.push("")
+  rows.push(usageLines.SlotHeading("Subscription", look.tok))
+  for (const row of usageLines.dim(usageLines.absentSlotLine("this family connects by API key"), look)) {
+    rows.push(row)
+  }
+  for (const row of usageLines.ApiKeySlot(section.family.keyLabel, true, usage.spend, null, look)) {
+    rows.push(row)
+  }
+  const note = usage.readerNote
+  if (note != null) {
+    for (const row of usageLines.dim(note, look)) {
+      rows.push(row)
+    }
+  }
+  for (const row of usageLines.dim(usage.absence ?? section.limitsNote, look)) {
+    rows.push(row)
+  }
+  return rows
+}

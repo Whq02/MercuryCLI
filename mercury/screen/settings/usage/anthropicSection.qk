@@ -1,0 +1,60 @@
+function subscription(family: providerUsage.ProviderFamilyPresence, loading: bool, wait: bool, look: usageLines.Look): string[] {
+  const usage = family.usage
+  if (usage.sourceKind != "subscription-oauth") {
+    const stored = family.subscriptionLabel
+    return usageLines.dim(stored != null ? `${stored}\n${usageLines.INACTIVE_SLOT_LINE}` : usageLines.absentSlotLine("/logins anthropic connects a subscription account"), look)
+  }
+  if (loading) {
+    return usageLines.dim("loading usage\u{2026}", look)
+  }
+  const note = usage.readerNote
+  if (note != null) {
+    const hint = `${KeyboardShortcutHint.KeyboardShortcutHint("r", "retry", false)} \u{b7} ${KeyboardShortcutHint.KeyboardShortcutHint("esc", "cancel", false)}`
+    return [...wrap.lines(color.paint(note, wait ? look.tok.warning : look.tok.failure), look.colW), ...usageLines.dim(hint, look)]
+  }
+  const windows = usage.windows.filter(w => w.state == "live")
+  const pools = usage.pools.filter(w => w.state == "live")
+  if (windows.length == 0 && pools.length == 0) {
+    return usageLines.dim(usage.absence ?? usageFreshness.NO_USAGE_READ_WORDS, look)
+  }
+  let rows: string[] = []
+  for (const key of ["5h", "7d"]) {
+    for (const w of windows) {
+      if (w.key == key) {
+        for (const row of usageLines.ObservedWindowMeter(w, key == "5h" ? "Current session" : "Current week (all models)", look)) {
+          rows.push(row)
+        }
+      }
+    }
+  }
+  for (const w of pools) {
+    for (const row of usageLines.ObservedWindowMeter(w, `Current week (${w.label})`, look)) {
+      rows.push(row)
+    }
+  }
+  const full = usageLines.fullWindowLine(usage, look.now)
+  if (full != null) {
+    for (const row of usageLines.dim(full, look)) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function AnthropicUsageSection(family: providerUsage.ProviderFamilyPresence, loading: bool, wait: bool, look: usageLines.Look): string[] {
+  const usage = family.usage
+  const subscriber = usage.sourceKind == "subscription-oauth"
+  let rows = [style.paint("Anthropic usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, look), "", usageLines.SlotHeading("Subscription", look.tok)]
+  for (const row of subscription(family, loading, wait, look)) {
+    rows.push(row)
+  }
+  if (subscriber) {
+    for (const row of usageLines.SlotSpend(true, usage.spend, false, look)) {
+      rows.push(row)
+    }
+  }
+  for (const row of usageLines.ApiKeySlot(family.keyLabel, usage.sourceKind == "api-key", usage.spend, usage.absence, look)) {
+    rows.push(row)
+  }
+  return rows
+}

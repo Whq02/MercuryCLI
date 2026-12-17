@@ -1,0 +1,156 @@
+type Columns = { perRow: int, colW: int, meterW: int, gap: int }
+
+type Band = { height: int, count: int }
+
+type View = { offset: int, height: int, endBand: int }
+
+type Window = { offset: int, height: int, endBand: int, previous: int, next: int }
+
+type BodyRows = { footerRows: int, capacity: int }
+
+type UsageCompactLine = { text: string, heading: bool }
+
+function usageColumns(width: int, count: int): Columns {
+  const inner = max(1, width)
+  const perRow = inner >= 120 ? max(1, min(3, count)) : 1
+  const gap = 4
+  const colW = max(1, (inner - gap * (perRow - 1)) / perRow)
+  return { perRow, colW, meterW: max(1, colW - (perRow > 1 ? 4 : 2)), gap }
+}
+
+function viewAt(bands: Band[], starts: int[], rows: int, offset: int): View {
+  let height = 0
+  let count = 0
+  let endBand = 0
+  for (let index = 0; index < bands.length; index += 1) {
+    const band = bands[index]
+    const bottom = starts[index] + max(1, band.height)
+    if (bottom <= offset) {
+      endBand = index + 1
+      continue
+    }
+    if (count + band.count > 6 || rows == 0) {
+      break
+    }
+    const needed = bottom - offset
+    if (count > 0 && needed > rows) {
+      break
+    }
+    height = min(rows, needed)
+    count += band.count
+    endBand = index + 1
+    if (needed >= rows) {
+      break
+    }
+  }
+  return { offset, height, endBand }
+}
+
+function usageWindow(bands: Band[], capacity: int, position: int): Window {
+  const rows = max(0, capacity)
+  let starts: int[] = []
+  let end = 0
+  for (const band of bands) {
+    starts.push(end)
+    end += max(1, band.height) + 1
+  }
+  let current = viewAt(bands, starts, rows, 0)
+  let previous = 0
+  let next = 0
+  const target = max(0, position)
+  let settled = false
+  for (let index = 0; index < bands.length && rows > 0 && !settled; index += 1) {
+    const start = starts[index]
+    const last = start + max(0, bands[index].height - rows)
+    for (let offset = start; offset <= last && !settled; offset += 1) {
+      if (offset > target) {
+        next = offset
+        settled = true
+      } else {
+        previous = current.offset
+        current = viewAt(bands, starts, rows, offset)
+        next = offset
+        settled = offset + current.height >= end - 1
+      }
+    }
+  }
+  return { offset: current.offset, height: current.height, endBand: current.endBand, previous, next }
+}
+
+function usageBodyRows(budget: int): BodyRows {
+  const rows = max(0, budget)
+  const footerRows = rows > 1 ? 1 : 0
+  return { footerRows, capacity: rows - footerRows }
+}
+
+function compactWindowLine(w: providerUsage.UsageWindowView, title: string, zone: localtime.Zone): string | null {
+  const used = w.usedPct
+  if (used == null) {
+    return null
+  }
+  const reset = usageLines.resetLineOf(w.resetsAtMs, zone)
+  return `  ${title} \u{b7} ${Math.floor(used)}%${reset != null ? ` \u{b7} ${reset}` : ""}`
+}
+
+function usageCompactLines(plan: usagePlan.UsageSection[], zone: localtime.Zone, now: int): UsageCompactLine[] {
+  let lines: UsageCompactLine[] = []
+  for (const section of plan) {
+    const usage = section.family.usage
+    lines.push({ text: `${section.title} \u{b7} ${usageLines.providerIdentitySentence(usage)}`, heading: true })
+    if (!usagePlan.credentialed(section)) {
+      continue
+    }
+    let windows: string[] = []
+    if (section.id == "anthropic") {
+      for (const w of usage.windows.filter(w => w.state == "live")) {
+        const line = compactWindowLine(w, w.key == "5h" ? "Current session" : (w.key == "7d" ? "Current week (all models)" : `Window (${w.label})`), zone)
+        if (line != null) {
+          windows.push(line)
+        }
+      }
+      for (const w of usage.pools.filter(w => w.state == "live")) {
+        const line = compactWindowLine(w, `Current week (${w.label})`, zone)
+        if (line != null) {
+          windows.push(line)
+        }
+      }
+    } else {
+      for (const w of usage.windows) {
+        const line = compactWindowLine(w, w.label == "wk" ? "Current week" : (w.label == "7d" ? "Current week (7d)" : `Window (${w.label})`), zone)
+        if (line != null) {
+          windows.push(line)
+        }
+      }
+    }
+    for (const line of windows) {
+      lines.push({ text: line, heading: false })
+    }
+    const absence = usage.absence
+    if (windows.length == 0 && usage.shape == "subscription-windows" && absence != null) {
+      lines.push({ text: `  ${absence}`, heading: false })
+    }
+    const credits = usageLines.usageCreditsLine(usage.credits, now)
+    if (credits != null) {
+      lines.push({ text: `  ${credits}`, heading: false })
+    }
+    const full = usageLines.fullWindowLine(usage, now)
+    if (full != null) {
+      lines.push({ text: `  ${full}`, heading: false })
+    }
+  }
+  return lines
+}
+
+function UsageCompact(lines: UsageCompactLine[], cursor: int, offset: int, width: int, rowBudget: int): string[] {
+  const tokens = useMercuryTokens.tokens()
+  const columns = max(1, width)
+  let rows: string[] = []
+  for (let at = offset; at < min(lines.length, offset + max(0, rowBudget)); at += 1) {
+    const line = lines[at]
+    const current = at == cursor
+    const text = wrap.clip(`${current ? `${glyphs.GLYPH.chevronRight} ` : "  "}${line.text}`, columns, "\u{2026}")
+    const ink = current ? color.ink(tokens.textPrimary) : (line.heading ? style.plain() : color.ink(tokens.textSecondary))
+    rows.push(style.paint(text, { ...ink, bold: line.heading }))
+  }
+  return rows
+}

@@ -1,0 +1,163 @@
+const WARN_PCT = 70
+const ERROR_PCT = 90
+const FULL_BAR_MIN_WIDTH = 62
+const FULL_BAR_WIDTH = 50
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+const INACTIVE_SLOT_LINE = "not the active billing source this session"
+
+const SESSION_SPEND_LABEL = "This session"
+
+type Look = { colW: int, meterW: int, zone: localtime.Zone, now: int, tok: mercuryTokens.Tokens }
+
+function dim(text: string, look: Look): string[] {
+  return wrap.lines(text, look.colW).map(line => style.paint(line, { ...style.plain(), dim: true }))
+}
+
+function fillFor(pct: int, tok: mercuryTokens.Tokens): int {
+  if (pct >= ERROR_PCT) {
+    return tok.failure
+  }
+  if (pct >= WARN_PCT) {
+    return tok.warning
+  }
+  return tok.success
+}
+
+function resetLineOf(resetsAtMs: int | null, zone: localtime.Zone): string | null {
+  if (resetsAtMs == null) {
+    return null
+  }
+  const at = dates.civil(localtime.local(zone, resetsAtMs))
+  if (at == null) {
+    return null
+  }
+  const hour = at.hour % 12 == 0 ? 12 : at.hour % 12
+  return `resets ${MONTHS[at.month - 1]} ${at.day}, ${at.year}, ${hour}:${at.minute < 10 ? "0" : ""}${at.minute} ${at.hour < 12 ? "AM" : "PM"}`
+}
+
+function Meter(title: string, usedPct: float, resetsAtMs: int | null, subtext: string | null, look: Look): string[] {
+  const pct = Math.floor(usedPct)
+  const available = max(1, min(look.meterW, 80))
+  const barWidth = available >= FULL_BAR_MIN_WIDTH ? FULL_BAR_WIDTH : available
+  const fill = fillFor(pct, look.tok)
+  const head = pct >= WARN_PCT
+    ? color.bold(`${title} `, fill) + color.paint(`\u{b7} ${pct}%`, fill)
+    : style.paint(`${title} `, { ...style.plain(), bold: true }) + `\u{b7} ${pct}%`
+  const share: float = pct
+  let rows = ["", ...wrap.lines(head, look.colW), ProgressBar.ProgressBar(share / 100.0, barWidth, fill, look.tok.surface2)]
+  if (subtext != null) {
+    for (const row of dim(subtext, look)) {
+      rows.push(row)
+    }
+  }
+  const reset = resetLineOf(resetsAtMs, look.zone)
+  if (reset != null) {
+    for (const row of dim(reset, look)) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function SlotHeading(text: string, tok: mercuryTokens.Tokens): string {
+  return color.bold(text, tok.textSecondary)
+}
+
+function providerIdentitySentence(usage: providerUsage.ActiveSourceUsage): string {
+  return usage.identity.includes("@") ? `Signed in as ${usage.identity}` : usage.identity
+}
+
+function usageCreditsLine(credits: providerUsage.UsageCreditsView | null, now: int): string | null {
+  if (credits == null) {
+    return null
+  }
+  if (credits.state == "unreported") {
+    return `credits: ${credits.reason ?? providerUsage.CREDITS_UNREPORTED_WORDS}`
+  }
+  const words = usageFreshness.usageSourceWords({ source: credits.source, observedAtMs: credits.observedAtMs, freshForMs: credits.freshForMs }, now)
+  return `credits: ${credits.display ?? ""}${words != null ? ` \u{b7} ${words}` : ""}`
+}
+
+function IdentityLine(usage: providerUsage.ActiveSourceUsage, look: Look): string[] {
+  let rows = [style.paint(wrap.clip(providerIdentitySentence(usage), look.colW, "\u{2026}"), { ...style.plain(), dim: true })]
+  const credits = usageCreditsLine(usage.credits, look.now)
+  if (credits != null) {
+    for (const row of dim(credits, look)) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function grouped(n: int): string {
+  const digits = `${n}`
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return out
+}
+
+function tokensLine(label: string, spend: providerUsage.ProviderSessionSpend, withCost: bool): string {
+  return `${label}: ${grouped(spend.inputTokens)} input \u{b7} ${grouped(spend.outputTokens)} output tokens${withCost ? ` \u{b7} ${spendSpelling.formatLaneSpend(spend)}` : ""}`
+}
+
+function SlotSpend(active: bool, spend: providerUsage.ProviderSessionSpend, withCost: bool, look: Look): string[] {
+  if (!active) {
+    return dim(INACTIVE_SLOT_LINE, look)
+  }
+  return dim(spend.models == 0 ? `${SESSION_SPEND_LABEL}: 0 tokens.` : tokensLine(SESSION_SPEND_LABEL, spend, withCost), look)
+}
+
+function absentSlotLine(route: string): string {
+  return `none \u{2014} ${route} \u{b7} n/a`
+}
+
+function ApiKeySlot(presentLabel: string | null, isActive: bool, spend: providerUsage.ProviderSessionSpend, note: string | null, look: Look): string[] {
+  let rows = ["", SlotHeading("API key", look.tok)]
+  if (presentLabel == null) {
+    for (const row of dim(absentSlotLine("a pasted key attaches one"), look)) {
+      rows.push(row)
+    }
+    return rows
+  }
+  for (const row of dim(presentLabel, look)) {
+    rows.push(row)
+  }
+  for (const row of SlotSpend(isActive, spend, true, look)) {
+    rows.push(row)
+  }
+  if (isActive && note != null) {
+    for (const row of dim(note, look)) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
+function carryTail(usage: providerUsage.ActiveSourceUsage, now: int): string {
+  const carry = usage.carry
+  if (carry == null) {
+    return ""
+  }
+  const facts: usageFreshness.UsageFreshnessFacts = { source: carry.source, observedAtMs: carry.observedAtMs, freshForMs: carry.freshForMs }
+  const age = usageFreshness.usageFreshness(facts, now).state == "stale" ? usageFreshness.usageAgeWords(facts, now) : null
+  return ` \u{b7} ${carry.display}${age != null ? ` \u{b7} ${age}` : ""}`
+}
+
+function fullWindowLine(usage: providerUsage.ActiveSourceUsage, now: int): string | null {
+  return providerUsage.usageWindowReached(usage, now) == "full" ? `A usage window reads 100%${carryTail(usage, now)}.` : null
+}
+
+function ObservedWindowMeter(w: providerUsage.UsageWindowView, title: string, look: Look): string[] {
+  const used = w.usedPct
+  if (used == null) {
+    return []
+  }
+  return Meter(title, used, w.resetsAtMs, usageFreshness.usageSourceWords(providerUsage.windowFacts(w), look.now), look)
+}

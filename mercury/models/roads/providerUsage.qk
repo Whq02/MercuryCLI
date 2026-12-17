@@ -59,6 +59,8 @@ type ActiveSourceUsage = {
   whyNot?: string
 }
 
+type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, subscriptionLabel?: string, keyLabel?: string }
+
 const NO_ACCOUNT_WORDS = "no account"
 
 const API_KEY_USAGE_ABSENCE_NOTE = "no usage endpoint is read for an API key on this lane \u{2014} the provider console is the view"
@@ -352,9 +354,34 @@ function keyUsage(provider: string): ActiveSourceUsage {
   }
 }
 
+function openaiSubscriptionUsage(): ActiveSourceUsage {
+  return {
+    provider: "openai",
+    sourceKind: "subscription-oauth",
+    label: "OpenAI usage",
+    identity: openaiAccounts.label(""),
+    shape: "subscription-windows",
+    windows: [],
+    pools: [],
+    spend: noSpend(),
+    absence: usageFreshness.NO_USAGE_READ_WORDS
+  }
+}
+
+door function held(name: string): bool uses secrets {
+  try {
+    return secrets.get(name) != null
+  } catch {
+    return false
+  }
+}
+
 door function usageForProvider(provider: string, model: string): ActiveSourceUsage uses secrets {
   if (provider == "anthropic" && oauthLifecycle.subscribed()) {
     return anthropicSubscriptionUsage(model)
+  }
+  if (provider == "openai" && openaiAccounts.subscribed()) {
+    return openaiSubscriptionUsage()
   }
   for (const row of route.ACCOUNTS) {
     if (row[1] == provider && keyed(row[0])) {
@@ -362,6 +389,25 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
     }
   }
   return absent(provider)
+}
+
+door function providerFamilyPresences(families: string[], model: string): ProviderFamilyPresence[] uses secrets {
+  let presences: ProviderFamilyPresence[] = []
+  for (const id of families) {
+    let stored = false
+    for (const row of route.ACCOUNTS) {
+      stored = stored || (row[1] == id && keyed(row[0]))
+    }
+    let subscription: string | null = null
+    if (id == "anthropic" && held(oauthLifecycle.ACCESS)) {
+      subscription = "Claude subscription"
+    } else if (id == "openai" && openaiAccounts.subscriptionConnected()) {
+      subscription = openaiAccounts.label("")
+    }
+    const key: string | null = stored ? `${routeLaw.providerDisplayName(id)} API key` : null
+    presences.push({ id, usage: usageForProvider(id, model), subscriptionLabel: subscription, keyLabel: key })
+  }
+  return presences
 }
 
 door function activeSourceUsage(model: string): ActiveSourceUsage uses secrets {
@@ -373,6 +419,9 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses secrets {
   if (provider == "anthropic" && oauthLifecycle.subscribed()) {
     return anthropicSubscriptionUsage(target.model)
   }
+  if (provider == "openai" && openaiAccounts.subscribed()) {
+    return openaiSubscriptionUsage()
+  }
   const account = route.account(target)
   if (account == null || !keyed(account)) {
     return absent(provider)
@@ -381,8 +430,7 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses secrets {
 }
 
 function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason): bool uses network, secrets, clock {
-  const target = route.pick(model)
-  if (target == null || target.family != "anthropic") {
+  if (reason != "operator" && routeLaw.declaredRouteOf(model) != "anthropic") {
     return false
   }
   return anthropicUsageState.refreshAnthropicUsage(reason)
