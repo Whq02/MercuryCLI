@@ -1,0 +1,26 @@
+type KimiThinkingRule = "always-on" | "opt-in"
+
+type KimiDisplayPin = {
+  id: string,
+  displayName: string,
+  observedAt: string,
+  source?: string,
+  retirement?: string,
+  contextWindow?: int,
+  outputMax?: int,
+  efforts?: string[],
+  defaultEffort?: string,
+  thinking?: KimiThinkingRule,
+  costInPerMtok?: float,
+  costOutPerMtok?: float,
+  cachedInPerMtok?: float
+}
+
+const KIMI_DISPLAY_PINS: KimiDisplayPin[] = [
+  { id: "kimi-k3.1-pro", displayName: "Kimi K3.1 Pro", observedAt: "2026-12-12", source: "https://platform.kimi.ai/docs/pricing/chat", contextWindow: 1048576, outputMax: 1048576, efforts: ["low", "high", "max"], defaultEffort: "max", thinking: "always-on", costInPerMtok: 2.0, costOutPerMtok: 10.0, cachedInPerMtok: 0.2 },
+  { id: "kimi-k3", displayName: "Kimi K3", observedAt: "2026-12-09", source: "https://platform.kimi.ai/docs/pricing/chat", contextWindow: 1048576, outputMax: 1048576, efforts: ["low", "high", "max"], defaultEffort: "max", thinking: "always-on", costInPerMtok: 3.0, costOutPerMtok: 15.0, cachedInPerMtok: 0.3 },
+  { id: "kimi-k3.1-pro-highspeed", displayName: "Kimi K3.1 Pro Highspeed", observedAt: "2026-12-09", source: "https://platform.kimi.ai/docs/pricing/chat", contextWindow: 1048576, outputMax: 1048576, efforts: ["low", "high", "max"], defaultEffort: "max", thinking: "always-on", costInPerMtok: 4.0, costOutPerMtok: 20.0, cachedInPerMtok: 0.2 },
+  { id: "kimi-k2.7-code", displayName: "Kimi K2.7 Code", observedAt: "2026-12-12", retirement: "late December 2026", source: "https://platform.kimi.ai/docs/pricing/chat", contextWindow: 262144, thinking: "always-on", costInPerMtok: 0.95, costOutPerMtok: 4.0, cachedInPerMtok: 0.19 },
+  { id: "kimi-k2.7-code-highspeed", displayName: "Kimi K2.7 Code Highspeed", observedAt: "2026-12-12", retirement: "late December 2026", source: "https://platform.kimi.ai/docs/pricing/chat", contextWindow: 262144, thinking: "always-on", costInPerMtok: 1.9, costOutPerMtok: 8.0, cachedInPerMtok: 0.38 },
+  { id: "kimi-k2.6", displayName: "Kimi K2.6", observedAt: "2026-12-12", retirement: "late December 2026", source: "https://platform.kimi.ai/docs/pricing/chat", contextWindow: 262144, thinking: "opt-in", costInPerMtok: 0.95, costOutPerMtok: 4.0, cachedInPerMtok: 0.16 }
+]

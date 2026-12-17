@@ -1,0 +1,16 @@
+type DeepseekDisplayPin = {
+  id: string,
+  displayName: string,
+  observedAt: string,
+  contextWindow?: int,
+  outputMax?: int,
+  images?: bool,
+  costInPerMtok?: float,
+  costOutPerMtok?: float,
+  cachedInPerMtok?: float
+}
+
+const DEEPSEEK_DISPLAY_PINS: DeepseekDisplayPin[] = [
+  { id: "deepseek-v4-pro", displayName: "DeepSeek V4 Pro", observedAt: "2026-10-31", contextWindow: 1048576, outputMax: 393216, images: false, costInPerMtok: 1.32, costOutPerMtok: 3.96, cachedInPerMtok: 0.044 },
+  { id: "deepseek-flash", displayName: "DeepSeek V4.1 Flash", observedAt: "2026-10-31", contextWindow: 1048576, outputMax: 393216, images: true, costInPerMtok: 0.3, costOutPerMtok: 1.2, cachedInPerMtok: 0.006 }
+]

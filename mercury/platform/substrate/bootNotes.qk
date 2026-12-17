@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function addBootNote(kind: string, text: string) fails NotYet {
+  fail NotYet { asked: `the boot note (${kind}) ${text}` }
+}

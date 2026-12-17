@@ -102,6 +102,8 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
       return titleCommand.call(args, chatting)
     case "rules":
       return rulesCommand.call(chatting)
+    case "caching":
+      return caching.call()
     case "usage":
       return usageCommand.call(command, chatting)
     case "permissions":

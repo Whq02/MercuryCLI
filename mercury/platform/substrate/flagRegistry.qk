@@ -2,9 +2,9 @@ type FlagKind = "default-on" | "opt-in" | "value"
 
 type FlagSpec = { env: string, kind: FlagKind, summary: string, off: string }
 
-type SwitchFlag = "MERCURY_GLOB_HIDDEN" | "MERCURY_COMPACT" | "MERCURY_AUTO_COMPACT" | "MERCURY_CACHE_CLOCK" | "MERCURY_CACHE_DIAGNOSTICS" | "MERCURY_PROMPT_CACHING" | "MERCURY_PROMPT_CACHING_OPUS" | "MERCURY_PROMPT_CACHING_SONNET" | "MERCURY_MC_DIGEST"
+type SwitchFlag = "MERCURY_GLOB_HIDDEN" | "MERCURY_COMPACT" | "MERCURY_AUTO_COMPACT" | "MERCURY_CACHE_CLOCK" | "MERCURY_CACHE_DIAGNOSTICS" | "MERCURY_PROMPT_CACHING" | "MERCURY_PROMPT_CACHING_OPUS" | "MERCURY_PROMPT_CACHING_SONNET" | "MERCURY_MC_DIGEST" | "MERCURY_ENTER_MENU"
 
-type Flag = "MERCURY_GLOB_HIDDEN" | "MERCURY_GREP_RANKED" | "MERCURY_COMPACT" | "MERCURY_AUTO_COMPACT" | "MERCURY_COMPACT_KEEP_TAIL" | "MERCURY_CTX_COMPACTION" | "MERCURY_CACHE_CLOCK" | "MERCURY_CACHE_TTL" | "MERCURY_CACHE_DIAGNOSTICS" | "MERCURY_DAEMON_PERMISSION_MODE" | "MERCURY_DEFAULT_OPUS_MODEL" | "MERCURY_DEFAULT_SONNET_MODEL" | "MERCURY_PREFIX_RECORD_RETENTION_DAYS" | "MERCURY_PROMPT_CACHING" | "MERCURY_PROMPT_CACHING_OPUS" | "MERCURY_PROMPT_CACHING_SONNET" | "MERCURY_MC_DIGEST" | "MERCURY_TIME_BASED_MC" | "MERCURY_SUBSTRATE" | "MERCURY_THINKING_BUDGET" | "MERCURY_THINKING_DISPLAY" | "MERCURY_DISABLE_1M_CONTEXT" | "MERCURY_SM_COMPACT"
+type Flag = "MERCURY_GLOB_HIDDEN" | "MERCURY_GREP_RANKED" | "MERCURY_COMPACT" | "MERCURY_AUTO_COMPACT" | "MERCURY_COMPACT_KEEP_TAIL" | "MERCURY_CTX_COMPACTION" | "MERCURY_CACHE_CLOCK" | "MERCURY_CACHE_TTL" | "MERCURY_CACHE_DIAGNOSTICS" | "MERCURY_DAEMON_PERMISSION_MODE" | "MERCURY_DEFAULT_OPUS_MODEL" | "MERCURY_DEFAULT_SONNET_MODEL" | "MERCURY_PREFIX_RECORD_RETENTION_DAYS" | "MERCURY_PROMPT_CACHING" | "MERCURY_PROMPT_CACHING_OPUS" | "MERCURY_PROMPT_CACHING_SONNET" | "MERCURY_MC_DIGEST" | "MERCURY_TIME_BASED_MC" | "MERCURY_SUBSTRATE" | "MERCURY_THINKING_BUDGET" | "MERCURY_THINKING_DISPLAY" | "MERCURY_DISABLE_1M_CONTEXT" | "MERCURY_SM_COMPACT" | "MERCURY_ENTER_MENU"
 
 const FLAG_REGISTRY: FlagSpec[] = [
   { env: "MERCURY_GLOB_HIDDEN", kind: "default-on", summary: "Glob searches hidden files (--hidden) \u{2014} the shipped default; =0 skips dotfiles", off: "=0 \u{21d2} ripgrep runs without --hidden (dotfiles skipped)" },
@@ -18,6 +18,7 @@ const FLAG_REGISTRY: FlagSpec[] = [
   { env: "MERCURY_DAEMON_PERMISSION_MODE", kind: "value", summary: "permission posture stamped onto every daemon-spawned child (default|implement|flow|dontAsk|sovereign; any other value falls back to the seat default); when SET it overrides any per-spec seat default", off: "unset \u{21d2} default for EVERY daemon child with no saved or carried posture \u{2014} the bare no-flag boot; =flow, =implement, =dontAsk select a posture, =sovereign the bypass launch" },
   { env: "MERCURY_DEFAULT_OPUS_MODEL", kind: "value", summary: "the model id served for the opus tier", off: "unset \u{21d2} the built-in tier default" },
   { env: "MERCURY_DEFAULT_SONNET_MODEL", kind: "value", summary: "the model id served for the sonnet tier", off: "unset \u{21d2} the built-in tier default" },
+  { env: "MERCURY_ENTER_MENU", kind: "default-on", summary: "apply the enter-screen menu\u{2019}s saved boot-env file (<config-home>/boot-env.json) early in main() \u{2014} anti-smuggled (registry-row keys only, per-row value validation), explicit real env ALWAYS wins. Consent lives at the call site: the file exists only if the operator saved it from the menu; this flag is only the kill", off: "'0' \u{21d2} the file is ignored entirely (byte-identical boot; no-file is also byte-identical)" },
   { env: "MERCURY_MC_DIGEST", kind: "default-on", summary: "shape-only microcompact digest (zero-content-leak by construction)", off: "=0 \u{2192} the byte-exact bare placeholder" },
   { env: "MERCURY_PREFIX_RECORD_RETENTION_DAYS", kind: "value", summary: "the preserved-thinking prefix record's retention: at an interactive boot, a record under <config home>/sessions/<session id>/prefix-ledger.json older than this many days is removed, its folder with it when nothing else is left there; a record whose transcript no longer exists is removed at any age; a live session's record \u{2014} this process's, a registered interactive process's, a daemon-hosted session's \u{2014} is never touched; a whole number of days at or above 1, anything else reads as unset", off: "unset \u{21d2} 30 (thirty days)" },
   { env: "MERCURY_PROMPT_CACHING", kind: "default-on", summary: "prompt caching on the Anthropic family; =0 sends no cache-control marks", off: "=0 no prompt caching" },
@@ -31,10 +32,15 @@ const FLAG_REGISTRY: FlagSpec[] = [
   { env: "MERCURY_DISABLE_1M_CONTEXT", kind: "opt-in", summary: "refuse the 1M-context beta everywhere (truthy): the beta header is never attached and the wide window never advertised; also part of the tool-schema cache key", off: "unset \u{21d2} 1M context attaches where eligible" }
 ]
 
+function held(env: string): string | null uses shell {
+  const real = shell.env(env)
+  return real != null ? real : startupMenu.bootEnvValue(env)
+}
+
 function flagEnv(env: Flag): string | null uses shell {
-  return shell.env(env)
+  return held(env)
 }
 
 function flagEnabled(env: SwitchFlag): bool uses shell {
-  return !flagOff.flagReadsOff(shell.env(env))
+  return !flagOff.flagReadsOff(held(env))
 }

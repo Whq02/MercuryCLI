@@ -404,6 +404,9 @@ function obeyed(order: string, mut chatting: Chatting): processSlashCommand.Answ
   if (order.startsWith(ExportDialog.ORDER)) {
     return exportCommand.obey(order.slice(ExportDialog.ORDER.length), chatting)
   }
+  if (order.startsWith(caching.ORDER)) {
+    return caching.obey(order.slice(caching.ORDER.length))
+  }
   return rulesCommand.obey(order.slice(RulesView.ORDER.length), chatting)
 }
 

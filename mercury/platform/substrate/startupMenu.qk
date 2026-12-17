@@ -1,0 +1,276 @@
+const BOOT_ENV_VERSION = 1
+const HEX = "0123456789abcdef"
+
+type MenuRow = { env: string, label: string, group: string, kind: "toggle" | "enum" | "string", options: string[], defaultLabel: string, summary: string }
+
+type MenuChoice = { value: string | null, label: string }
+
+type EnvPin = { spelling: string, value: string }
+
+type BootEnvRead = { ok: bool, env: Map<string, string>, reason: string }
+
+type BootEnvWrite = { ok: bool, reason: string }
+
+type BootDefaultsProfileV1 = { version: int, savedAt: string, env: Map<string, string>, revision: int, digest: string, receipt: string }
+
+type BootDefaultsRead = { ok: bool, profile: BootDefaultsProfileV1 | null, reason: string }
+
+type Applied = { env: string, value: string }
+
+type Refused = { key: string, reason: string }
+
+type BootEnvApplyResult = { applied: Applied[], envWins: string[], refused: Refused[], retired: string[] }
+
+const COMMAND_SETTINGS_ROWS: MenuRow[] = [
+  {
+    env: "MERCURY_CACHE_TTL",
+    label: "Anthropic prompt-cache TTL pin",
+    group: "command:/caching",
+    kind: "enum",
+    options: ["5m", "1h"],
+    defaultLabel: "adaptive",
+    summary: "how long Anthropic keeps your conversation cached between prompts \u{2014} Anthropic calls only; adaptive picks for you; set from /caching"
+  }
+]
+
+let applied: Map<string, string> = new Map()
+
+function allSettingRows(): MenuRow[] {
+  return COMMAND_SETTINGS_ROWS
+}
+
+function menuRowChoices(row: MenuRow): MenuChoice[] {
+  let choices: MenuChoice[] = [{ value: null, label: `default (${row.defaultLabel})` }]
+  for (const v of row.options) {
+    choices.push({ value: v, label: row.kind == "toggle" ? (v == "0" ? "off" : "on") : v })
+  }
+  return choices
+}
+
+function offers(row: MenuRow, value: string): bool {
+  return menuRowChoices(row).some(choice => choice.value == value)
+}
+
+function bootEnvPath(): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : paths.join(gitRoot.style(), home, "boot-env.json")
+}
+
+function realEnvPin(rowEnv: string): EnvPin | null uses shell {
+  const value = shell.env(rowEnv)
+  return value == null ? null : { spelling: rowEnv, value }
+}
+
+function shapeOf(text: string): BootEnvRead {
+  try {
+    const value = json.parse(text)
+    const version = wirecore.at(value, "version")
+    const env = wirecore.at(value, "env")
+    if (value == null || value.kind != "map" || version == null || version.kind != "int" || version.int != BOOT_ENV_VERSION || env == null || env.kind != "map") {
+      return { ok: false, env: new Map(), reason: `expected {version:${BOOT_ENV_VERSION}, env:{\u{2026}}}` }
+    }
+    let out: Map<string, string> = new Map()
+    for (const key of env.map.keys()) {
+      const held = env.map.get(key)
+      if (held != null && held.kind == "string") {
+        out.set(key, held.string)
+      }
+    }
+    return { ok: true, env: out, reason: "" }
+  } catch (e: json.BadJson) {
+    return { ok: false, env: new Map(), reason: `not valid JSON at byte ${e.at}` }
+  }
+}
+
+function readBootEnvChoicesStrict(path: string): BootEnvRead uses files {
+  try {
+    return shapeOf(files.read(path))
+  } catch (e: NotFound) {
+    return { ok: true, env: new Map(), reason: "" }
+  } catch (e: Denied) {
+    return { ok: false, env: new Map(), reason: `Denied: ${e.path}` }
+  }
+}
+
+function profileDigestOf(env: Map<string, string>): string {
+  let lines: string[] = []
+  for (const key of [...env.keys()].sort()) {
+    lines.push(`${key}=${env.get(key) ?? ""}`)
+  }
+  const digest = shash256.digest(lines.join("\n").bytes())
+  let hex = ""
+  for (const byte of digest) {
+    hex += HEX[byte >> 4]
+    hex += HEX[byte & 15]
+  }
+  return hex
+}
+
+function readBootDefaultsProfileStrict(path: string): BootDefaultsRead uses files {
+  try {
+    const text = files.read(path)
+    const shape = shapeOf(text)
+    if (!shape.ok) {
+      return { ok: false, profile: null, reason: shape.reason }
+    }
+    const value = json.parse(text)
+    const savedAt = wirecore.at(value, "savedAt")
+    const revision = wirecore.at(value, "revision")
+    const digest = wirecore.at(value, "digest")
+    const receipt = wirecore.at(value, "receipt")
+    return {
+      ok: true,
+      profile: {
+        version: BOOT_ENV_VERSION,
+        savedAt: savedAt != null && savedAt.kind == "string" ? savedAt.string : "",
+        env: shape.env,
+        revision: revision != null && revision.kind == "int" ? revision.int : 0,
+        digest: digest != null && digest.kind == "string" && digest.string.length > 0 ? digest.string : profileDigestOf(shape.env),
+        receipt: receipt != null && receipt.kind == "string" ? receipt.string : ""
+      },
+      reason: ""
+    }
+  } catch (e: NotFound) {
+    return { ok: true, profile: null, reason: "" }
+  } catch (e: Denied) {
+    return { ok: false, profile: null, reason: `Denied: ${e.path}` }
+  } catch (e: json.BadJson) {
+    return { ok: false, profile: null, reason: `not valid JSON at byte ${e.at}` }
+  }
+}
+
+function profileText(profile: BootDefaultsProfileV1): string {
+  let lines = ["{", `  "version": ${profile.version},`, `  "savedAt": ${wirecore.quote(profile.savedAt)},`]
+  const keys = [...profile.env.keys()]
+  if (keys.length == 0) {
+    lines.push("  \"env\": {},")
+  } else {
+    lines.push("  \"env\": {")
+    for (let i = 0; i < keys.length; i += 1) {
+      lines.push(`    ${wirecore.quote(keys[i])}: ${wirecore.quote(profile.env.get(keys[i]) ?? "")}${i + 1 < keys.length ? "," : ""}`)
+    }
+    lines.push("  },")
+  }
+  lines.push(`  "revision": ${profile.revision},`)
+  lines.push(`  "digest": ${wirecore.quote(profile.digest)},`)
+  lines.push(`  "receipt": ${wirecore.quote(profile.receipt)}`)
+  lines.push("}")
+  return `${lines.join("\n")}\n`
+}
+
+function saveBootDefaultsProfile(env: Map<string, string>, path: string): BootEnvWrite uses files, clock {
+  for (const key of env.keys()) {
+    const row = allSettingRows().find(r => r.env == key)
+    if (row == null) {
+      return { ok: false, reason: `${key} is not a registered setting row` }
+    }
+    const value = env.get(key) ?? ""
+    if (!offers(row, value)) {
+      return { ok: false, reason: `value ${wirecore.quote(value)} not among ${row.env}'s declared choices` }
+    }
+  }
+  const prior = readBootDefaultsProfileStrict(path)
+  if (!prior.ok) {
+    return { ok: false, reason: `could not be read (${prior.reason})` }
+  }
+  const previous = prior.profile
+  const revision = (previous == null ? 0 : previous.revision) + 1
+  const profile: BootDefaultsProfileV1 = {
+    version: BOOT_ENV_VERSION,
+    savedAt: dates.format(clock.now()) ?? "",
+    env,
+    revision,
+    digest: profileDigestOf(env),
+    receipt: `Saved as future defaults \u{b7} applies to sessions created after revision ${revision} \u{b7} existing sessions unchanged`
+  }
+  try {
+    files.write(path, profileText(profile))
+    return { ok: true, reason: "" }
+  } catch (e: NotFound) {
+    return { ok: false, reason: `NotFound: ${e.path}` }
+  } catch (e: Denied) {
+    return { ok: false, reason: `Denied: ${e.path}` }
+  }
+}
+
+function writeBootEnvChoice(envKey: string, value: string | null, path: string): BootEnvWrite uses files, clock {
+  const row = allSettingRows().find(r => r.env == envKey)
+  if (row == null) {
+    return { ok: false, reason: `${envKey} is not a registered setting row` }
+  }
+  if (value != null && !offers(row, value)) {
+    return { ok: false, reason: `value ${wirecore.quote(value)} not among the row's declared choices` }
+  }
+  const prior = readBootEnvChoicesStrict(path)
+  if (!prior.ok) {
+    return { ok: false, reason: `could not be read (${prior.reason})` }
+  }
+  let env: Map<string, string> = new Map()
+  for (const r of allSettingRows()) {
+    const saved = prior.env.get(r.env)
+    if (saved != null && offers(r, saved) && r.env != row.env) {
+      env.set(r.env, saved)
+    }
+  }
+  if (value != null) {
+    env.set(row.env, value)
+  }
+  return saveBootDefaultsProfile(env, path)
+}
+
+door function bootEnvValue(env: string): string | null {
+  return applied.get(env)
+}
+
+door function keep(values: Map<string, string>) {
+  applied = values
+}
+
+function surfaced(result: BootEnvApplyResult, path: string): BootEnvApplyResult {
+  for (const r of result.refused) {
+    try {
+      bootNotes.addBootNote("warn", `boot-env refused ${r.key} \u{2014} ${r.reason} \u{b7} ${path}`)
+    } catch (e: bootNotes.NotYet) {
+    }
+  }
+  return result
+}
+
+function applyBootMenuEnv(): BootEnvApplyResult | null uses files, shell {
+  const path = bootEnvPath()
+  if (path == null || !flagRegistry.flagEnabled("MERCURY_ENTER_MENU")) {
+    return null
+  }
+  let result: BootEnvApplyResult = { applied: [], envWins: [], refused: [], retired: [] }
+  let text = ""
+  try {
+    text = files.read(path)
+  } catch (e: NotFound) {
+    return null
+  } catch (e: Denied) {
+    result.refused.push({ key: "(file)", reason: `could not be read (Denied: ${e.path})` })
+    return surfaced(result, path)
+  }
+  const shape = shapeOf(text)
+  if (!shape.ok) {
+    result.refused.push({ key: "(file)", reason: shape.reason })
+    return surfaced(result, path)
+  }
+  let values: Map<string, string> = new Map()
+  for (const key of shape.env.keys()) {
+    const row = allSettingRows().find(r => r.env == key)
+    const value = shape.env.get(key) ?? ""
+    if (row == null) {
+      result.refused.push({ key, reason: "not a startup-menu row (anti-smuggling: unregistered keys are never applied)" })
+    } else if (!offers(row, value)) {
+      result.refused.push({ key, reason: `value ${wirecore.quote(value)} not among the row's declared choices` })
+    } else if (shell.env(row.env) != null) {
+      result.envWins.push(row.env)
+    } else {
+      values.set(row.env, value)
+      result.applied.push({ env: row.env, value })
+    }
+  }
+  keep(values)
+  return surfaced(result, path)
+}

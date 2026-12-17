@@ -1,0 +1,265 @@
+const VIEW = "caching"
+const WIDTH = 110
+const ROWS = 30
+const ORDER = "caching "
+const SUBTITLE = "every family's prompt-caching truth"
+const FOOTER = "\u{2191}\u{2193} family \u{b7} pgup/pgdn page \u{b7} \u{21b5}/space/\u{2190}\u{2192} turn the dial where a row has one \u{b7} esc close"
+const TTL_ENV = "MERCURY_CACHE_TTL"
+const NOTHING_RECORDED = "no caching mechanism recorded \u{2014} nothing to adjust"
+const CONSENT = "1h doubles every cache write \u{2014} the saved choice is the consent"
+
+type FamilyCachingRow = { route: string, lines: string[], dial: bool }
+
+type Pinned = { displayName: string, observedAt: string, costInPerMtok: float | null, cachedInPerMtok: float | null }
+
+type Held = { rows: FamilyCachingRow[], saved: string, pinSpelling: string, pinValue: string, readError: string, receipt: string, note: string }
+
+type Turned = { position: int, value: string }
+
+function shortest(x: float): string {
+  const text = `${x}`
+  if (!text.includes(".")) {
+    return text
+  }
+  let end = text.length
+  while (text.charCodeAt(end - 1) == 48) {
+    end -= 1
+  }
+  return text.charCodeAt(end - 1) == 46 ? text.slice(0, end - 1) : text.slice(0, end)
+}
+
+function pinnedCacheHitLines(pins: Pinned[]): string[] | null {
+  const withCache = pins.filter(p => p.cachedInPerMtok != null)
+  if (withCache.length == 0) {
+    return null
+  }
+  let lines = [`automatic on the provider side \u{2014} recorded cache-hit input pricing (observed ${withCache[0].observedAt}):`]
+  for (const p of withCache) {
+    const cached = p.cachedInPerMtok ?? 0.0
+    const cost = p.costInPerMtok
+    lines.push(cost != null ? `${p.displayName}: $${shortest(cached)}/M cache-hit vs $${shortest(cost)}/M miss` : `${p.displayName}: $${shortest(cached)}/M cache-hit`)
+  }
+  return lines
+}
+
+function deepseekPinned(): Pinned[] {
+  let pins: Pinned[] = []
+  for (const p of deepseekPins.DEEPSEEK_DISPLAY_PINS) {
+    pins.push({ displayName: p.displayName, observedAt: p.observedAt, costInPerMtok: p.costInPerMtok, cachedInPerMtok: p.cachedInPerMtok })
+  }
+  return pins
+}
+
+function kimiPinned(): Pinned[] {
+  let pins: Pinned[] = []
+  for (const p of kimiPins.KIMI_DISPLAY_PINS) {
+    pins.push({ displayName: p.displayName, observedAt: p.observedAt, costInPerMtok: p.costInPerMtok, cachedInPerMtok: p.cachedInPerMtok })
+  }
+  return pins
+}
+
+function familyRows(openaiKeeps12h: bool): FamilyCachingRow[] {
+  const cost = cacheClockCore.CACHE_COST
+  return [
+    {
+      route: "anthropic",
+      dial: true,
+      lines: [
+        "how long Anthropic keeps your conversation cached between prompts \u{2014} Anthropic calls only",
+        "adaptive picks per session from how you actually work \u{b7} 1h is explicit billing consent",
+        `cache economy: reads ${shortest(cost.read)}\u{d7} input price \u{b7} 5m writes ${shortest(cost.write5m)}\u{d7} \u{b7} 1h writes ${shortest(cost.write1h)}\u{d7}`
+      ]
+    },
+    {
+      route: "openai",
+      dial: false,
+      lines: [
+        "automatic for prompts \u{2265}1,024 tokens \u{2014} no code changes",
+        openaiKeeps12h ? "GPT-5.6+ with an API key: shared prefix marked, kept 12h (routing.openai.promptCacheTtl) \u{b7} writes 2.5\u{d7}" : "GPT-5.6+ with an API key: shared prefix marked, kept 30m \u{b7} routing.openai.promptCacheTtl 12h keeps it 12h",
+        "cached input 0.1\u{d7} (GPT-6.3 Astra, 6.2 Astra/Sol and 6.1 Sol/Terra: 0.05\u{d7}) \u{b7} GPT-5.6+ cache writes 1.25\u{d7} for 30m, 2.5\u{d7} for 12h (observed 2026-12-12)"
+      ]
+    },
+    {
+      route: "gemini",
+      dial: false,
+      lines: [
+        "context caching, Google's own mechanism (observed 2026-08-24):",
+        "implicit caching automatic on Gemini 2.5+ \u{b7} minimum 2,048\u{2013}4,096 tokens by model",
+        "explicit cache objects exist for manual reuse \u{b7} savings pass on automatically"
+      ]
+    },
+    { route: "deepseek", dial: false, lines: pinnedCacheHitLines(deepseekPinned()) ?? [NOTHING_RECORDED] },
+    { route: "moonshot", dial: false, lines: pinnedCacheHitLines(kimiPinned()) ?? [NOTHING_RECORDED] },
+    { route: "zai", dial: false, lines: ["no caching mechanism recorded for GLM \u{2014} nothing to adjust"] },
+    { route: "openrouter", dial: false, lines: ["GPT-6.3 Astra: Mercury marks shared instructions on Chat and Responses. The provider sets the cache lifetime."] },
+    { route: "zen", dial: false, lines: ["GPT-6.3 Astra: Mercury sends reusable instructions first. Zen decides what to cache."] },
+    { route: "openai-compat", dial: false, lines: ["the operator-named endpoint decides \u{2014} nothing recorded, nothing to adjust here"] },
+    { route: "huggingface", dial: false, lines: [NOTHING_RECORDED] },
+    { route: "local", dial: false, lines: ["your own server \u{2014} no API-side prompt caching to tune"] }
+  ]
+}
+
+function ttlRow(): startupMenu.MenuRow {
+  return startupMenu.COMMAND_SETTINGS_ROWS[0]
+}
+
+function kept(h: Held): string {
+  return json.stringify(h)
+}
+
+function turnedText(turned: Turned): string {
+  return json.stringify(turned)
+}
+
+function held(note: string): Held {
+  const h: Held = json.parse(note) catch {
+    return { rows: [], saved: "", pinSpelling: "", pinValue: "", readError: "", receipt: "", note: "" }
+  }
+  return h
+}
+
+function active(h: Held, choice: startupMenu.MenuChoice): bool {
+  const current = h.pinSpelling != "" ? h.pinValue : h.saved
+  return (choice.value ?? "") == current
+}
+
+function block(h: Held, row: FamilyCachingRow, focused: bool, inner: int, tokens: mercuryTokens.Tokens): string[] {
+  const name = `${focused ? "\u{25b8}" : " "} ${routeLaw.providerDisplayName(row.route)}`
+  let title = focused ? color.bold(name, tokens.accent) : color.paint(name, tokens.textPrimary)
+  if (row.dial) {
+    title += "  "
+    const choices = startupMenu.menuRowChoices(ttlRow())
+    for (let i = 0; i < choices.length; i += 1) {
+      title += i > 0 ? color.paint(" \u{b7} ", tokens.textInstruction) : ""
+      title += active(h, choices[i]) ? color.bold(choices[i].label, tokens.accent) : color.paint(choices[i].label, tokens.textInstruction)
+    }
+    if (h.pinSpelling != "") {
+      title += color.paint(" (env-pinned)", tokens.warning)
+    }
+  }
+  let lines = [title]
+  for (const line of row.lines) {
+    for (const part of wrap.flowed(line, max(1, inner - 3))) {
+      lines.push(`   ${color.paint(part, tokens.textInstruction)}`)
+    }
+  }
+  if (row.dial && h.receipt != "") {
+    for (const part of wrap.flowed(h.receipt, max(1, inner - 3))) {
+      lines.push(`   ${color.paint(part, tokens.success)}`)
+    }
+  }
+  const warned = h.note != "" ? h.note : h.readError
+  if (row.dial && warned != "") {
+    for (const part of wrap.flowed(warned, max(1, inner - 3))) {
+      lines.push(`   ${color.paint(part, tokens.warning)}`)
+    }
+  }
+  return InteractiveRow.InteractiveRow(lines, inner, InteractiveRow.row(focused, false), "", tokens)
+}
+
+function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const tokens = useMercuryTokens.tokens()
+  const h = held(request.note)
+  let rows: string[] = []
+  let start = 0
+  for (let i = 0; i < h.rows.length; i += 1) {
+    if (i == request.position) {
+      start = rows.length
+    }
+    for (const line of block(h, h.rows[i], i == request.position, geometry.inner, tokens)) {
+      rows.push(line)
+    }
+  }
+  if ((h.pinSpelling != "" ? h.pinValue : h.saved) == "1h") {
+    rows.push(color.paint(CONSENT, tokens.textInstruction))
+  }
+  const from = max(0, min(start, rows.length - geometry.rowBudget))
+  return { rows: rows.slice(from, from + geometry.rowBudget), line: SUBTITLE, hint: FOOTER }
+}
+
+function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  const h = held(request.note)
+  const last = max(0, h.rows.length - 1)
+  const at = min(max(0, request.position), last)
+  if (key.name == "escape") {
+    return { position: at, close: true }
+  }
+  if (key.name == "up" || key.name == "down") {
+    return { position: min(max(0, at + (key.name == "up" ? -1 : 1)), last) }
+  }
+  if (key.name == "pageup" || key.name == "pagedown") {
+    const page = max(1, geometry.rowBudget / 4)
+    return { position: min(max(0, at + (key.name == "pageup" ? -page : page)), last) }
+  }
+  const forward = key.name == "enter" || key.name == "right" || (key.name == "text" && !key.ctrl && !key.alt && key.text == " ")
+  if ((!forward && key.name != "left") || h.rows.length == 0 || !h.rows[at].dial) {
+    return { position: at }
+  }
+  if (h.pinSpelling != "") {
+    return { position: at, note: kept({ ...h, note: `pinned by the environment (${h.pinSpelling}=${h.pinValue}) \u{2014} explicit env always wins; unset it to dial from here` }) }
+  }
+  const choices = startupMenu.menuRowChoices(ttlRow())
+  let current = 0
+  for (let i = 0; i < choices.length; i += 1) {
+    if ((choices[i].value ?? "") == h.saved) {
+      current = i
+    }
+  }
+  const next = choices[(current + (forward ? 1 : -1) + choices.length) % choices.length]
+  state.order = `${ORDER}${turnedText({ position: at, value: next.value ?? "" })}`
+  return { position: at }
+}
+
+function opened(position: int, receipt: string, note: string): settingsPopup.SettingsPopupRequest uses files, shell {
+  const path = startupMenu.bootEnvPath()
+  const read: startupMenu.BootEnvRead = path == null ? { ok: true, env: new Map(), reason: "" } : startupMenu.readBootEnvChoicesStrict(path)
+  const pin = startupMenu.realEnvPin(TTL_ENV)
+  const keeps = wirecore.text(wirecore.at(wirecore.at(settings.getInitialSettings(), "routing"), "openai"), "promptCacheTtl") == "12h"
+  const h: Held = {
+    rows: familyRows(keeps),
+    saved: read.ok ? read.env.get(TTL_ENV) ?? "" : "",
+    pinSpelling: pin == null ? "" : pin.spelling,
+    pinValue: pin == null ? "" : pin.value,
+    readError: read.ok ? "" : `could not be read (${read.reason})`,
+    receipt,
+    note
+  }
+  return { ...settingsPopup.request(VIEW, SUBTITLE, FOOTER, WIDTH, ROWS), position, note: kept(h) }
+}
+
+function obey(order: string): processSlashCommand.Answer uses files, shell, clock {
+  const turned: Turned = json.parse(order) catch {
+    return "done"
+  }
+  const path = startupMenu.bootEnvPath()
+  if (path == null) {
+    chat.popup(opened(turned.position, "", "no home folder is set"))
+    return "done"
+  }
+  const written = startupMenu.writeBootEnvChoice(TTL_ENV, turned.value == "" ? null : turned.value, path)
+  if (!written.ok) {
+    chat.popup(opened(turned.position, "", written.reason))
+    return "done"
+  }
+  const profile = startupMenu.readBootDefaultsProfileStrict(path)
+  const kept = profile.profile
+  chat.popup(opened(turned.position, kept == null ? "" : kept.receipt, profile.ok ? "" : `could not be read (${profile.reason})`))
+  return "done"
+}
+
+function call(): processSlashCommand.Answer uses files, shell, screen {
+  const request = opened(0, "", "")
+  if (!chat.popup(request)) {
+    const h = held(request.note)
+    let lines: string[] = []
+    for (const row of h.rows) {
+      const choices = row.dial ? `  ${startupMenu.menuRowChoices(ttlRow()).map(choice => active(h, choice) ? `[${choice.label}]` : choice.label).join(" \u{b7} ")}${h.pinSpelling != "" ? " (env-pinned)" : ""}` : ""
+      lines.push(`${routeLaw.providerDisplayName(row.route)}${choices}`)
+      for (const line of row.lines) {
+        lines.push(`   ${line}`)
+      }
+    }
+    chat.show(`${lines.join("\n")}\n`)
+  }
+  return "done"
+}

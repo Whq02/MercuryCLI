@@ -5,6 +5,7 @@ type CommandScope = "session" | "agent"
 type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool, scope?: CommandScope }
 
 const COMMANDS: Command[] = [
+  { type: "local-jsx", name: "caching", aliases: [], description: "Prompt caching \u{2014} every family's truth, and the TTL dial where a provider offers one", argumentHint: "", immediate: false, isHidden: false },
   { type: "local", name: "clear", aliases: ["reset", "new"], description: "Start fresh \u{2014} drop this conversation and reclaim its context", argumentHint: "", immediate: false, isHidden: false },
   { type: "local", name: "compact", aliases: [], description: "Compact the conversation \u{2014} /compact [instructions for summarization]", argumentHint: "[instructions for summarization]", immediate: false, isHidden: false, scope: "agent" },
   { type: "local-jsx", name: "crewmates", aliases: [], description: "Crew \u{2014} the session's crewmates live; on or off flips whether this session may spawn them", argumentHint: "[on|off]", immediate: false, isHidden: false },
