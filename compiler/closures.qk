@@ -212,6 +212,9 @@ function entry(t: schema.Tree, b: schema.Table, id: int, held: int[]): schema.Pi
   const argc = params.length + 1
   const size = ast.home(t, id)
   let p = lower.piece(ARROW + String(id), argc, size > argc ? size : argc)
+  if (t.lines.length > 0) {
+    dwarf.mark(t, p, t.nodes[id].tok)
+  }
   for (let k = 0; k < argc; k += 1) {
     ilist.load(p, k)
   }
