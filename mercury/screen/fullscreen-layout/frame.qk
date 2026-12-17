@@ -16,7 +16,7 @@ function cards(labels: string[], width: int): string[] {
 
 function lanes(state: AppStateStore.AppState, width: int, height: int): string[] {
   const drawn = HelmLanesRail.rows(state, width, height) catch {
-    return cards(["workbench", "next", "files", "phone"], width)
+    return cards(state.chrome.vitals ? ["workbench", "next", "files", "phone"] : ["workbench", "next", "files", "phone", "usage", "health"], width)
   }
   return drawn
 }
@@ -60,7 +60,9 @@ function bottom(state: AppStateStore.AppState, columns: int, rows: int): compose
 
 function centre(a: Args, width: int, height: int): string[] {
   if (!a.cockpit) {
-    return compositor.block(transcript(a.state, width, height), width, height)
+    const band = a.isCompact ? CompactIdentityBand.rows(a.state, width, a.rows) : []
+    const room = max(0, height - band.length)
+    return [...compositor.block(band, width, min(band.length, height)), ...compositor.block(transcript(a.state, width, room), width, room)]
   }
   const inner = max(0, height - 2)
   const drawn = transcript(a.state, max(1, width - 4), inner)
@@ -69,7 +71,7 @@ function centre(a: Args, width: int, height: int): string[] {
 }
 
 function fullscreenFrame(a: Args): compositor.Frame {
-  const band = MercuryFrame.rows(a.state, a.columns)
+  const band = MercuryFrame.rows(a.state, a.columns, a.rows, a.isCompact)
   const below = bottom(a.state, a.columns, a.rows)
   const foot = [...band, ...below.rows]
   const height = max(0, a.rows - foot.length)

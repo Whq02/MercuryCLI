@@ -1,0 +1,82 @@
+type PermissionMode = "default" | "apollo" | "implement" | "sovereign" | "dontAsk" | "flow"
+
+type ModeColorKey = "text" | "permission" | "autoAccept" | "error" | "warning" | "success"
+
+function modeBypassesPermissions(mode: PermissionMode): bool {
+  return mode == "sovereign"
+}
+
+function permissionModeFromString(str: string): PermissionMode {
+  return str is PermissionMode ? str : "default"
+}
+
+function isDefaultMode(mode: PermissionMode | null): bool {
+  return mode == null || mode == "default"
+}
+
+function permissionModeTitle(mode: PermissionMode): string {
+  switch (mode) {
+    case "default":
+      return "Default"
+    case "apollo":
+      return "Apollo Mode"
+    case "implement":
+      return "Implement Mode"
+    case "sovereign":
+      return "Sovereign Mode"
+    case "dontAsk":
+      return "Don't Ask"
+    case "flow":
+      return "Flow"
+  }
+}
+
+function permissionModeSymbol(mode: PermissionMode): string {
+  switch (mode) {
+    case "default":
+      return glyphs.GLYPH.modeDefault
+    case "apollo":
+      return glyphs.GLYPH.modeApollo
+    case "implement":
+      return glyphs.GLYPH.modeImplement
+    case "sovereign":
+      return glyphs.GLYPH.modeSovereign
+    case "dontAsk":
+      return glyphs.GLYPH.modeDontAsk
+    case "flow":
+      return glyphs.GLYPH.modeFlow
+  }
+}
+
+function getModeColor(mode: PermissionMode): ModeColorKey {
+  switch (mode) {
+    case "default":
+      return "text"
+    case "apollo":
+      return "permission"
+    case "implement":
+      return "autoAccept"
+    case "sovereign":
+    case "dontAsk":
+      return "error"
+    case "flow":
+      return "success"
+  }
+}
+
+function modeColorOf(mode: PermissionMode, theme: themeTheme.Theme): int {
+  switch (getModeColor(mode)) {
+    case "text":
+      return theme.text
+    case "permission":
+      return theme.permission
+    case "autoAccept":
+      return theme.autoAccept
+    case "error":
+      return theme.error
+    case "warning":
+      return theme.warning
+    case "success":
+      return theme.success
+  }
+}

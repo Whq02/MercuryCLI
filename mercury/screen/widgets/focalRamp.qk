@@ -1,0 +1,53 @@
+type RampSegment = { text: string, color: int }
+
+function sampleAt(stops: int[], num: int, den: int): int {
+  const last = stops.length - 1
+  if (num <= 0) {
+    return stops[0]
+  }
+  if (num >= last * den) {
+    return stops[last]
+  }
+  const i = num / den
+  const rest = num % den
+  if (rest == 0) {
+    return stops[i]
+  }
+  const exact = mercuryTokens.blend(stops[i], stops[i + 1], rest, den)
+  if (exact >= 0) {
+    return exact
+  }
+  const share: float = rest
+  return mercuryTokens.mixAt(stops[i], stops[i + 1], share / den)
+}
+
+function rampSegments(text: string, stops: int[], offsetCells: int, totalCells: int): RampSegment[] {
+  if (text.length == 0 || stops.length == 0) {
+    return []
+  }
+  if (stops.length == 1) {
+    return [{ text, color: stops[0] }]
+  }
+  const total = cells.width(text)
+  if (total == 0) {
+    return [{ text, color: stops[0] }]
+  }
+  const span = totalCells > 0 ? totalCells : offsetCells + total
+  let segments: RampSegment[] = []
+  let col = 0
+  let at = 0
+  while (at < text.length) {
+    const end = grapheme.next(text, at)
+    const w = cells.cluster(text, at, end)
+    const color = sampleAt(stops, (2 * (offsetCells + col) + w) * (stops.length - 1), 2 * span)
+    const piece = text.slice(at, end)
+    if (segments.length > 0 && segments[segments.length - 1].color == color) {
+      segments[segments.length - 1].text += piece
+    } else {
+      segments.push({ text: piece, color })
+    }
+    col += w
+    at = end
+  }
+  return segments
+}

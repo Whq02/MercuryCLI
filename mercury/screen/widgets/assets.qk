@@ -1,0 +1,8 @@
+function Wordmark(version: string): string {
+  const t = useMercuryTokens.tokens()
+  let out = ""
+  for (const s of focalRamp.rampSegments("Mercury", t.focalRamp, 0, 0)) {
+    out += color.bold(s.text, s.color)
+  }
+  return version == "" ? out : out + color.paint(` v${version}`, t.textMuted)
+}

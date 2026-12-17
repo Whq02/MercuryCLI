@@ -1,5 +1,3 @@
-type PermissionMode = "default" | "apollo" | "implement" | "sovereign" | "dontAsk" | "flow"
-
 type AppState = {
   model: string,
   effort: string,
@@ -8,7 +6,9 @@ type AppState = {
   user: string,
   system: string,
   depth: style.Depth,
-  permissionMode: PermissionMode,
+  critterShown: bool,
+  contextUsedPct: int | null,
+  permissionMode: permissionMode.PermissionMode,
   busy: bool,
   status: string,
   now: int,
@@ -30,6 +30,8 @@ function getDefaultAppState(): AppState {
     user: "",
     system: "",
     depth: "rgb",
+    critterShown: false,
+    contextUsedPct: null,
     permissionMode: "default",
     busy: false,
     status: "",

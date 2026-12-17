@@ -1,0 +1,54 @@
+function operatorTurns(history: dialog.Turn[]): int {
+  let turns = 0
+  for (const turn of history) {
+    if (turn.role == "user" && turn.parts.some(part => part.kind == "text")) {
+      turns += 1
+    }
+  }
+  return turns
+}
+
+function contextPercentLabel(usedPct: int | null): string {
+  return usedPct == null ? "\u{2014}" : `${usedPct}%`
+}
+
+function modelFacts(state: AppStateStore.AppState, tok: mercuryTokens.Tokens): string {
+  const used = state.contextUsedPct
+  const ctxColor = used != null && used >= 90 ? tok.failure : used != null && used >= 75 ? tok.warning : tok.textSecondary
+  const effort = state.effort == "" ? "" : color.paint(` \u{b7} effort ${state.effort}`, tok.textSecondary)
+  return color.paint(state.model == "" ? "model unreported" : state.model, tok.textSecondary) + effort + color.paint(" \u{b7} ctx ", tok.textMuted) + color.paint(contextPercentLabel(used), ctxColor)
+}
+
+function placeFacts(state: AppStateStore.AppState, tok: mercuryTokens.Tokens): string {
+  const dir = color.paint(pathLabel.pathTailLabel(state.folder), tok.textPrimary)
+  return state.branch == "" ? dir : dir + color.paint(` ${glyphs.branchChip(state.branch)}`, tok.textMuted)
+}
+
+function identityLine(state: AppStateStore.AppState, tok: mercuryTokens.Tokens, tail: string, columns: int): string {
+  const idle = !state.busy
+  const head = color.paint(`${glyphs.GLYPH.spark} `, tok.accent) + assets.Wordmark("") + (idle ? color.paint(" \u{b7} ", tok.textMuted) : "")
+  const rest = (idle ? color.paint("ready", tok.success) : "") + tail
+  return head + wrap.clip(rest, max(0, columns - wrap.width(head)), "\u{2026}")
+}
+
+function rows(state: AppStateStore.AppState, columns: int, rows: int): string[] {
+  const form = geometry.compactBandForm(columns, rows, state.critterShown)
+  if (form == "none") {
+    return []
+  }
+  const tok = useMercuryTokens.tokens()
+  const dot = color.paint(" \u{b7} ", tok.textMuted)
+  const rule = color.paint(repeat("\u{2500}", max(0, columns)).join(""), tok.borderStrong)
+  if (form == "line") {
+    return [identityLine(state, tok, dot + modelFacts(state, tok) + dot + placeFacts(state, tok), columns), rule]
+  }
+  const turns = operatorTurns(state.history)
+  const counted = turns > 0 ? dot + color.paint(glyphs.GLYPH.turns, tok.textMuted) + color.paint(String(turns), tok.textSecondary) : ""
+  const room = max(0, columns - 3)
+  return [
+    "   " + identityLine(state, tok, dot + modelFacts(state, tok), room),
+    "   " + wrap.clip(placeFacts(state, tok) + counted, room, "\u{2026}"),
+    "",
+    rule
+  ]
+}

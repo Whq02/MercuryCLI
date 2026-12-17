@@ -6,19 +6,20 @@ const COCKPIT_EXIT_HYST_COLS = 3
 
 type ChromeMode = "inline" | "deck-strip" | "cockpit"
 
-type Latch = { cockpit: bool, bothRails: bool }
+type Latch = { cockpit: bool, bothRails: bool, vitals: bool }
 
 type Chrome = { chrome: ChromeMode, isCompact: bool, zen: bool }
 
 type LayoutTier = { columns: int, rows: int, showFrameQuota: bool, numberOnlyGauges: bool, show7dGauge: bool, branchMax: int, deckTwoCol: bool, fleetSideBySide: bool }
 
 function start(): Latch {
-  return { cockpit: false, bothRails: false }
+  return { cockpit: false, bothRails: false, vitals: false }
 }
 
 function latched(held: Latch, columns: int, rows: int): Latch {
   const cockpit = rows >= LAYOUT_BREAKPOINTS.cockpitMinRows && columns >= LAYOUT_BREAKPOINTS.cockpitMin - (held.cockpit ? COCKPIT_EXIT_HYST_COLS : 0)
-  return { cockpit, bothRails: helmGeometry.bothRails(columns, held.bothRails) }
+  const bothRails = helmGeometry.bothRails(columns, held.bothRails)
+  return { cockpit, bothRails, vitals: cockpit && helmGeometry.railPlan(columns, bothRails).vitals }
 }
 
 function layoutChromeLive(held: Latch): Chrome {

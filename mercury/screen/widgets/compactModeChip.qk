@@ -1,0 +1,11 @@
+type CompactModeChip = { text: string, tone: "bypass" | "mode", modeColor: permissionMode.ModeColorKey }
+
+function compactModeChip(mode: permissionMode.PermissionMode | null): CompactModeChip | null {
+  if (mode == null || permissionMode.isDefaultMode(mode)) {
+    return null
+  }
+  if (mode == "sovereign") {
+    return { text: `${permissionMode.permissionModeSymbol(mode)} sovereign \u{b7} auto-approved`, tone: "bypass", modeColor: permissionMode.getModeColor(mode) }
+  }
+  return { text: `${permissionMode.permissionModeSymbol(mode)} ${permissionMode.permissionModeTitle(mode).toLowerCase()}`, tone: "mode", modeColor: permissionMode.getModeColor(mode) }
+}

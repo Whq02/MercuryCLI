@@ -1,0 +1,132 @@
+type Part = { id: string, text: string, priority: int }
+
+type CompactBandForm = "dock" | "line" | "none"
+
+type CompactFrameBudget = {
+  columns: int,
+  availableRows: int,
+  summaryRows: int,
+  modelRows: int,
+  activityRows: int,
+  footerRows: int,
+  noticeRows: int,
+  transcriptMinRows: int,
+  composerBorderRows: int,
+  composerBorderColumns: int,
+  inputPrefixColumns: int,
+  inputColumns: int,
+  editorPoolRows: int,
+  bottomMaxRows: int
+}
+
+const CR_COLS = 13
+
+const SQUARE_DOCK_ART_LINES = 3
+
+const COMPACT_BAND_DOCK_MIN_ROWS = 20
+
+const COMPACT_BAND_LINE_MIN_ROWS = 14
+
+const COMPACT_BAND_CRITTER_MIN_COLUMNS = 28
+
+function innerWidth(total: int, border: bool, paddingX: int, marginX: int): int {
+  return max(0, total - (border ? 2 : 0) - 2 * paddingX - 2 * marginX)
+}
+
+function packHints(segments: string[], budget: int, sep: string): string {
+  if (budget <= 0) {
+    return ""
+  }
+  let out = ""
+  let dropped = false
+  for (const seg of segments) {
+    if (seg.length == 0) {
+      continue
+    }
+    const candidate = out.length == 0 ? seg : out + sep + seg
+    if (wrap.width(candidate) > budget) {
+      dropped = true
+      break
+    }
+    out = candidate
+  }
+  if (dropped && out.length > 0 && wrap.width(out) + 2 <= budget) {
+    return out + " \u{2026}"
+  }
+  return out
+}
+
+function shedToFit(parts: Part[], budget: int, sep: string): Part[] {
+  let kept = parts
+  while (kept.length > 0 && wrap.width(kept.map(p => p.text).join(sep)) > budget) {
+    let drop = 0
+    for (let i = 1; i < kept.length; i += 1) {
+      if (kept[i].priority <= kept[drop].priority) {
+        drop = i
+      }
+    }
+    kept = [...kept.slice(0, drop), ...kept.slice(drop + 1)]
+  }
+  return kept
+}
+
+function cockpitBottomSlotReserve(termRows: int): int {
+  return (termRows + 1) / 2 + 12
+}
+
+function compactBandForm(columns: int, rows: int, critterShown: bool): CompactBandForm {
+  if (rows < COMPACT_BAND_LINE_MIN_ROWS) {
+    return "none"
+  }
+  if (!critterShown || rows < COMPACT_BAND_DOCK_MIN_ROWS || columns < COMPACT_BAND_CRITTER_MIN_COLUMNS) {
+    return "line"
+  }
+  return "dock"
+}
+
+function compactBandRows(columns: int, rows: int, critterShown: bool): int {
+  switch (compactBandForm(columns, rows, critterShown)) {
+    case "dock":
+      return SQUARE_DOCK_ART_LINES + 1
+    case "line":
+      return 2
+    case "none":
+      return 0
+  }
+}
+
+function compactFrameBudget(columns: int, availableRows: int, activityRequested: bool, noticeRequested: int): CompactFrameBudget {
+  const width = max(0, columns)
+  const rows = max(0, availableRows)
+  let left = max(0, rows - 1)
+  const noticeRows = max(0, min(left, noticeRequested))
+  left -= noticeRows
+  const summaryRows = left > 0 ? 1 : 0
+  left -= summaryRows
+  const modelRows = left > 0 ? 1 : 0
+  left -= modelRows
+  const activityRows = activityRequested && left > 0 ? 1 : 0
+  left -= activityRows
+  const transcriptMinRows = left > 0 ? 1 : 0
+  left -= transcriptMinRows
+  const composerBorderRows = rows >= composerFloor.COMPOSER_BORDER_SHED_ROWS && width >= 3 && left >= 2 ? 2 : 0
+  left -= composerBorderRows
+  const interior = max(0, width - composerBorderRows)
+  const inputPrefixColumns = min(2, max(0, interior - 1))
+  return {
+    columns: width,
+    availableRows: rows,
+    summaryRows,
+    modelRows,
+    activityRows,
+    footerRows: 0,
+    noticeRows,
+    transcriptMinRows,
+    composerBorderRows,
+    composerBorderColumns: composerBorderRows,
+    inputPrefixColumns,
+    inputColumns: max(0, interior - inputPrefixColumns),
+    editorPoolRows: rows > 0 ? 1 + left : 0,
+    bottomMaxRows: rows - transcriptMinRows
+  }
+}

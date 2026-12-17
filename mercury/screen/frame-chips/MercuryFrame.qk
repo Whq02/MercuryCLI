@@ -1,48 +1,50 @@
-type Seal = { title: string, symbol: string }
-
-function seal(mode: AppStateStore.PermissionMode): Seal {
-  switch (mode) {
-    case "default":
-      return { title: "Default", symbol: glyphs.GLYPH.modeDefault }
-    case "apollo":
-      return { title: "Apollo Mode", symbol: glyphs.GLYPH.modeApollo }
-    case "implement":
-      return { title: "Implement Mode", symbol: glyphs.GLYPH.modeImplement }
-    case "sovereign":
-      return { title: "Sovereign Mode", symbol: glyphs.GLYPH.modeSovereign }
-    case "dontAsk":
-      return { title: "Don't Ask", symbol: glyphs.GLYPH.modeDontAsk }
-    case "flow":
-      return { title: "Flow", symbol: glyphs.GLYPH.modeFlow }
-  }
-}
-
-function modeColor(mode: AppStateStore.PermissionMode, tok: mercuryTokens.Tokens): int {
-  switch (mode) {
-    case "default":
-      return tok.textPrimary
-    case "apollo":
-      return tok.accent
-    case "implement":
-      return tok.warning
-    case "sovereign":
-    case "dontAsk":
-      return tok.failure
-    case "flow":
-      return tok.success
-  }
-}
-
-function rows(state: AppStateStore.AppState, width: int): string[] {
-  const mode = state.permissionMode
-  if (mode == "default") {
+function modeBand(mode: permissionMode.PermissionMode, width: int): string[] {
+  if (permissionMode.isDefaultMode(mode)) {
     return []
   }
   const tok = useMercuryTokens.tokens()
-  const made = seal(mode)
-  const words = `${made.symbol} ${made.title.toLowerCase()} on`
+  const words = `${permissionMode.permissionModeSymbol(mode)} ${permissionMode.permissionModeTitle(mode).toLowerCase()} on`
   const line = mode == "sovereign"
     ? color.bold(`${words} \u{2014} all tool calls auto-approved`, tok.failure)
-    : color.paint(words, modeColor(mode, tok)) + color.paint(" (shift+tab to cycle)", tok.textMuted)
+    : color.paint(words, permissionMode.modeColorOf(mode, useMercuryTokens.theme())) + color.paint(" (shift+tab to cycle)", tok.textMuted)
   return [" " + wrap.clip(line, max(0, width - 2), "\u{2026}")]
+}
+
+function compact(state: AppStateStore.AppState, columns: int, rows: int): string[] {
+  const band = geometry.compactBandRows(columns, rows, state.critterShown)
+  if (geometry.compactFrameBudget(columns, max(0, rows - band), state.busy, 0).modelRows == 0) {
+    return []
+  }
+  const tok = useMercuryTokens.tokens()
+  const chip = compactModeChip.compactModeChip(state.permissionMode)
+  let parts: geometry.Part[] = []
+  if (chip != null) {
+    parts.push({ id: "mode", text: chip.text, priority: 4 })
+  }
+  if (band == 0) {
+    parts.push({ id: "model", text: glyphs.truncateToWidth(state.model == "" ? "model unreported" : state.model, columns), priority: 2 })
+    parts.push({ id: "ctx", text: `ctx ${CompactIdentityBand.contextPercentLabel(state.contextUsedPct)}`, priority: 1 })
+  }
+  const chosen = geometry.shedToFit(parts, columns, " \u{b7} ")
+  if (chosen.length == 0) {
+    return []
+  }
+  let line = ""
+  for (const part of chosen) {
+    if (line != "") {
+      line += color.paint(" \u{b7} ", tok.textMuted)
+    }
+    if (part.id == "mode" && chip != null) {
+      line += color.paint(part.text, chip.tone == "bypass" ? tok.failure : permissionMode.modeColorOf(state.permissionMode, useMercuryTokens.theme()))
+    } else if (part.id == "model") {
+      line += color.paint(part.text, tok.textSecondary)
+    } else {
+      line += color.paint(part.text, tok.textMuted)
+    }
+  }
+  return [line]
+}
+
+function rows(state: AppStateStore.AppState, columns: int, rows: int, isCompact: bool): string[] {
+  return isCompact ? compact(state, columns, rows) : modeBand(state.permissionMode, columns)
 }

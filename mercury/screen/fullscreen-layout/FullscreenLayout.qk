@@ -2,7 +2,7 @@ function screen(state: AppStateStore.AppState, columns: int, rows: int): composi
   const held = useLayoutTier.latched(state.chrome, columns, rows)
   const chrome = useLayoutTier.layoutChromeLive(held)
   const cockpit = chrome.chrome == "cockpit"
-  return frame.fullscreenFrame({ state, columns, rows, cockpit, isCompact: chrome.isCompact, plan: helmGeometry.railPlan(columns, held.bothRails) })
+  return frame.fullscreenFrame({ state: { ...state, chrome: held }, columns, rows, cockpit, isCompact: chrome.isCompact, plan: helmGeometry.railPlan(columns, held.bothRails) })
 }
 
 function size(): int[] uses shell {
