@@ -1,0 +1,156 @@
+const DEFAULT_HEAD_LIMIT = 250
+const DEFAULT_PER_FILE_MATCHES = 25
+
+type Count = { given: bool, text: string, whole: int }
+
+type Input = {
+  pattern: string, path: string, glob: string, output_mode: string,
+  before: Count, after: Count, around: Count, context: Count,
+  numbered: bool, caseless: bool, type: string, head_limit: Count, offset: Count, multiline: bool, literal: bool
+}
+
+type Output = {
+  mode: string, numFiles: int, filenames: string[], content: string, numLines: int, numMatches: int,
+  limited: bool, appliedLimit: int, appliedOffset: int, incomplete: string, engine: string, withheld: string, cappedFiles: string[]
+}
+
+type Page = { items: string[], start: int, limited: bool, appliedLimit: int, appliedOffset: int }
+
+function absent(): Count {
+  return { given: false, text: "", whole: 0 }
+}
+
+function semanticNumber(args: Map<string, json.Value>, name: string): Count fails tools.Refused {
+  const value = args.get(name)
+  if (value == null) {
+    return absent()
+  }
+  if (value.kind == "int") {
+    return { given: true, text: `${value.int}`, whole: value.int }
+  }
+  let literal = ""
+  if (value.kind == "decimal") {
+    literal = value.literal
+  } else if (value.kind == "string" && numeric(value.string)) {
+    literal = value.string
+  } else {
+    fail tools.Refused { why: prompts.asWhole(name) }
+  }
+  const read = parseNumber(literal)
+  if (read == null) {
+    fail tools.Refused { why: prompts.asWhole(name) }
+  }
+  const down = Math.trunc(read)
+  return { given: true, text: down == read ? `${down}` : `${read}`, whole: down }
+}
+
+function numeric(text: string): bool {
+  let i = text.startsWith("-") ? 1 : 0
+  const first = i
+  while (i < text.length && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) {
+    i += 1
+  }
+  if (i == first) {
+    return false
+  }
+  if (i == text.length) {
+    return true
+  }
+  if (text.charCodeAt(i) != 46) {
+    return false
+  }
+  i += 1
+  const fraction = i
+  while (i < text.length && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) {
+    i += 1
+  }
+  return i > fraction && i == text.length
+}
+
+function semanticBoolean(args: Map<string, json.Value>, name: string, otherwise: bool): bool fails tools.Refused {
+  const value = args.get(name)
+  if (value == null) {
+    return otherwise
+  }
+  if (value.kind == "bool") {
+    return value.bool
+  }
+  if (value.kind == "string" && (value.string == "true" || value.string == "false")) {
+    return value.string == "true"
+  }
+  fail tools.Refused { why: prompts.asBool(name) }
+}
+
+function optional(args: Map<string, json.Value>, name: string): string fails tools.Refused {
+  return args.has(name) ? tools.field(args, name) : ""
+}
+
+function read(given: json.Value): Input fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const args = given.map
+  for (const key of args.keys()) {
+    if (!["pattern", "path", "glob", "output_mode", "-B", "-A", "-C", "context", "-n", "-i", "type", "head_limit", "offset", "multiline", "literal"].includes(key)) {
+      fail tools.Refused { why: prompts.FIELDS }
+    }
+  }
+  const mode = optional(args, "output_mode")
+  if (mode != "" && mode != "content" && mode != "files_with_matches" && mode != "count") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  return {
+    pattern: tools.field(args, "pattern"), path: optional(args, "path"), glob: optional(args, "glob"), output_mode: mode,
+    before: semanticNumber(args, "-B"), after: semanticNumber(args, "-A"), around: semanticNumber(args, "-C"), context: semanticNumber(args, "context"),
+    numbered: semanticBoolean(args, "-n", true), caseless: semanticBoolean(args, "-i", false), type: optional(args, "type"),
+    head_limit: semanticNumber(args, "head_limit"), offset: semanticNumber(args, "offset"),
+    multiline: semanticBoolean(args, "multiline", false), literal: semanticBoolean(args, "literal", false)
+  }
+}
+
+function paginate(items: string[], headLimit: Count, offset: Count): Page {
+  const capped = !(headLimit.given && headLimit.whole == 0)
+  const limit = headLimit.given ? headLimit.whole : DEFAULT_HEAD_LIMIT
+  const rawOffset = offset.given && offset.whole > 0 ? offset.whole : 0
+  const start = rawOffset < items.length ? rawOffset : items.length
+  const rest = items.slice(start)
+  if (capped && rest.length > limit) {
+    return { items: rest.slice(0, limit), start, limited: true, appliedLimit: limit, appliedOffset: rawOffset }
+  }
+  return { items: rest, start, limited: false, appliedLimit: 0, appliedOffset: rawOffset }
+}
+
+function blank(mode: string): Output {
+  return { mode, numFiles: 0, filenames: [], content: "", numLines: 0, numMatches: 0, limited: false, appliedLimit: 0, appliedOffset: 0, incomplete: "", engine: "", withheld: "", cappedFiles: [] }
+}
+
+function mapGrepResultToBlock(output: Output): string {
+  const note = prompts.paginationNote(output.limited, output.appliedLimit, output.appliedOffset)
+  let text = ""
+  if (output.mode == "content") {
+    const trimmed = note.trim()
+    text = output.content != "" ? (trimmed != "" ? `${output.content}\n${trimmed}` : output.content) : prompts.NO_MATCHES_FOUND
+    if (output.cappedFiles.length > 0) {
+      text += `\n${prompts.cappedMatches(DEFAULT_PER_FILE_MATCHES, output.cappedFiles)}`
+    }
+  } else if (output.mode == "count") {
+    const body = output.content != "" ? output.content : prompts.NO_MATCHES_FOUND
+    const summary = prompts.countSummary(output.numMatches, output.numFiles)
+    text = `${body}\n${output.limited ? prompts.pageMore(output.appliedOffset, summary, note) : `${summary}${note}`}`
+  } else if (output.numFiles == 0) {
+    text = prompts.NO_FILES_FOUND
+  } else {
+    const header = output.limited ? prompts.pageMore(output.appliedOffset, prompts.filesOf(output.numFiles), note) : prompts.foundFiles(output.numFiles, note)
+    text = `${header}\n${output.filenames.join("\n")}`
+  }
+  if (output.engine != "") {
+    text += `\n${prompts.bracketed(output.engine)}`
+  }
+  if (output.withheld != "") {
+    text += `\n${prompts.bracketed(output.withheld)}`
+  }
+  if (output.incomplete != "") {
+    text += `\n${prompts.incompleteSearch(output.incomplete)}`
+  }
+  return text
+}

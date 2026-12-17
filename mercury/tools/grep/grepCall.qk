@@ -1,0 +1,529 @@
+const VCS_EXCLUDED_DIRECTORIES = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"]
+
+type Engine = { answer: ripgrep.RipgrepAnswer, engine: string }
+
+type Capped = { lines: string[], capped: string[] }
+
+type Lead = { size: int, mark: string, line: int }
+
+function leading(rest: string): Lead | null {
+  let i = 0
+  let line = 0
+  while (i < rest.length && rest.charCodeAt(i) >= 48 && rest.charCodeAt(i) <= 57) {
+    line = line * 10 + rest.charCodeAt(i) - 48
+    i += 1
+  }
+  if (i == 0 || i >= rest.length || (rest[i] != ":" && rest[i] != "-")) {
+    return null
+  }
+  return { size: i + 1, mark: rest[i], line }
+}
+
+function restoreSeparator(file: string, rest: string, numbered: bool): string {
+  const number = leading(rest)
+  if (number == null) {
+    return `${file}:${rest}`
+  }
+  return numbered ? `${file}${number.mark}${rest}` : `${file}${number.mark}${rest.slice(number.size)}`
+}
+
+function withoutDeniedFiles(lines: string[], mode: string, seat: string): string[] uses files, shell {
+  let verdicts: Map<string, bool> = new Map()
+  let kept: string[] = []
+  for (const line of lines) {
+    if (mode == "content" && line == "--") {
+      if (kept.length > 0 && kept[kept.length - 1] != "--") {
+        kept.push(line)
+      }
+      continue
+    }
+    const nul = line.indexOf("\0")
+    let file = ""
+    if (mode == "files_with_matches") {
+      file = line
+    } else if (nul != -1) {
+      file = line.slice(0, nul)
+    } else if (mode == "count" && counted(line)) {
+      file = line.slice(0, line.lastIndexOf(":"))
+    }
+    if (file != "" && rules.active()) {
+      let verdict = verdicts.get(file)
+      if (verdict == null) {
+        verdict = tools.unreadable(file, seat)
+        verdicts.set(file, verdict)
+      }
+      if (verdict) {
+        continue
+      }
+    }
+    kept.push(line)
+  }
+  if (mode == "content" && kept.length > 0 && kept[kept.length - 1] == "--") {
+    kept.pop()
+  }
+  return kept
+}
+
+function counted(line: string): bool {
+  const colon = line.lastIndexOf(":")
+  return colon >= 0 && digits(line.slice(colon + 1))
+}
+
+function digits(text: string): bool {
+  if (text == "") {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) < 48 || text.charCodeAt(i) > 57) {
+      return false
+    }
+  }
+  return true
+}
+
+function prefixSplitIndex(line: string, last: bool): int {
+  const drive = line.length > 2 && line[1] == ":" && (line[2] == "\\" || line[2] == "/") && (line.charCodeAt(0) | 32) >= 97 && (line.charCodeAt(0) | 32) <= 122
+  return last ? line.lastIndexOf(":") : line.indexOf(":", drive ? 2 : 0)
+}
+
+function relativizePrefixed(line: string, last: bool, base: string): string uses files {
+  const index = prefixSplitIndex(line, last)
+  if (index == -1) {
+    return line
+  }
+  return `${filesPath.toRelativePath(line.slice(0, index), base)}${line.slice(index)}`
+}
+
+function sharedPrefix(first: string, second: string): string {
+  const limit = first.length < second.length ? first.length : second.length
+  let end = 0
+  while (end < limit && first.charCodeAt(end) == second.charCodeAt(end)) {
+    end += 1
+  }
+  return first.slice(0, end)
+}
+
+function relativizeContentLines(lines: string[], from: int, count: int, base: string): string[] uses files {
+  let relativized: string[] = []
+  let shared = ""
+  let groupEnd = from
+  for (let at = from; at < from + count; at += 1) {
+    const line = lines[at]
+    if (line == "--") {
+      relativized.push(line)
+      continue
+    }
+    if (at >= groupEnd) {
+      let groupStart = at
+      while (groupStart > 0 && lines[groupStart - 1] != "--") {
+        groupStart -= 1
+      }
+      groupEnd = at + 1
+      while (groupEnd < lines.length && lines[groupEnd] != "--") {
+        groupEnd += 1
+      }
+      shared = lines[groupStart]
+      for (let index = groupStart + 1; index < groupEnd; index += 1) {
+        shared = sharedPrefix(shared, lines[index])
+      }
+    }
+    const isContext = shared != "" && line.startsWith(shared) && line.charAt(shared.length) == "-"
+    relativized.push(isContext ? `${filesPath.toRelativePath(shared, base)}${line.slice(shared.length)}` : relativizePrefixed(line, false, base))
+  }
+  return relativized
+}
+
+function quoteTolerantPattern(pattern: string): string {
+  if (!pattern.includes("'") && !pattern.includes("\"")) {
+    return pattern
+  }
+  let out = ""
+  let depth = 0
+  let i = 0
+  while (i < pattern.length) {
+    const char = pattern[i]
+    if (char == "\\") {
+      out += char + (i + 1 < pattern.length ? pattern[i + 1] : "")
+      i += 2
+      continue
+    }
+    if (depth > 0) {
+      if (char == "[") {
+        depth += 1
+      } else if (char == "]") {
+        depth -= 1
+      }
+      out += char
+      i += 1
+      continue
+    }
+    if (char == "[") {
+      depth = 1
+      out += char
+      if (i + 1 < pattern.length && pattern[i + 1] == "^") {
+        out += "^"
+        i += 1
+      }
+      if (i + 1 < pattern.length && pattern[i + 1] == "]") {
+        out += "]"
+        i += 1
+      }
+      i += 1
+      continue
+    }
+    out += char == "'" ? "['\u{2018}\u{2019}]" : char == "\"" ? "[\"\u{201c}\u{201d}]" : char
+    i += 1
+  }
+  return out
+}
+
+function pcreOnlyConstruct(pattern: string): string {
+  let lookaround = false
+  let backreference = false
+  let depth = 0
+  let i = 0
+  while (i < pattern.length) {
+    const char = pattern[i]
+    if (char == "\\") {
+      const next = i + 1 < pattern.length ? pattern[i + 1] : ""
+      if (depth == 0 && next >= "1" && next <= "9") {
+        backreference = true
+      }
+      i += 2
+      continue
+    }
+    if (depth > 0) {
+      if (char == "[") {
+        depth += 1
+      } else if (char == "]") {
+        depth -= 1
+      }
+      i += 1
+      continue
+    }
+    if (char == "[") {
+      depth = 1
+      if (i + 1 < pattern.length && pattern[i + 1] == "^") {
+        i += 1
+      }
+      if (i + 1 < pattern.length && pattern[i + 1] == "]") {
+        i += 1
+      }
+      i += 1
+      continue
+    }
+    if (char == "(" && i + 1 < pattern.length && pattern[i + 1] == "?") {
+      const third = i + 2 < pattern.length ? pattern[i + 2] : ""
+      const fourth = i + 3 < pattern.length ? pattern[i + 3] : ""
+      if (third == "=" || third == "!" || third == "<" && (fourth == "=" || fourth == "!")) {
+        lookaround = true
+      }
+    }
+    i += 1
+  }
+  if (lookaround && backreference) {
+    return "lookaround and a backreference"
+  }
+  return lookaround ? "lookaround" : backreference ? "a backreference" : ""
+}
+
+function rewriteWithoutPcre2(construct: string): string {
+  if (construct == "lookaround") {
+    return prompts.LOOKAROUND_REWRITE
+  }
+  if (construct == "a backreference") {
+    return prompts.BACKREFERENCE_REWRITE
+  }
+  return `${prompts.LOOKAROUND_REWRITE}; ${prompts.BACKREFERENCE_REWRITE}`
+}
+
+function numberOf(count: GrepTool.Count, otherwise: int): int {
+  return count.given ? count.whole : otherwise
+}
+
+function buildArgs(input: GrepTool.Input, searchRoot: string): string[] uses files {
+  const mode = input.output_mode == "" ? "files_with_matches" : input.output_mode
+  let args: string[] = ["--hidden", ...documentSearch.documentTypeArgs()]
+  for (const dir of VCS_EXCLUDED_DIRECTORIES) {
+    args.push("--glob")
+    args.push(`!${dir}`)
+  }
+  args.push("--max-columns")
+  args.push("500")
+  if (input.multiline) {
+    args.push("-U")
+    args.push("--multiline-dotall")
+  }
+  if (input.literal) {
+    args.push("-F")
+  }
+  if (input.caseless) {
+    args.push("-i")
+  }
+  if (mode == "files_with_matches") {
+    args.push("-l")
+  }
+  if (mode == "count") {
+    args.push("--count-matches")
+  }
+  if (mode == "content") {
+    args.push("--null")
+    args.push("-n")
+    args.push("--with-filename")
+    if (input.context.given) {
+      args.push("-C")
+      args.push(input.context.text)
+    } else if (input.around.given) {
+      args.push("-C")
+      args.push(input.around.text)
+    } else {
+      if (input.before.given) {
+        args.push("-B")
+        args.push(input.before.text)
+      }
+      if (input.after.given) {
+        args.push("-A")
+        args.push(input.after.text)
+      }
+    }
+  }
+  const pattern = input.literal ? input.pattern : quoteTolerantPattern(input.pattern)
+  if (pattern.startsWith("-")) {
+    args.push("-e")
+  }
+  args.push(pattern)
+  if (input.type != "") {
+    args.push("--type")
+    args.push(input.type)
+  }
+  if (input.glob != "") {
+    let patterns: string[] = []
+    let anchored = true
+    for (const each of globPattern.splitGrepGlobField(input.glob)) {
+      for (const value of globPattern.resolveSearchGlob(each, searchRoot, true)) {
+        patterns.push(value)
+        anchored = anchored && (value.startsWith("!") || value.includes("/"))
+      }
+    }
+    const depth = anchored ? globPattern.globSearchDepth(patterns) : null
+    if (depth != null) {
+      args.push("--max-depth")
+      args.push(`${depth}`)
+    }
+    for (const value of patterns) {
+      args.push("--glob")
+      args.push(value)
+    }
+  }
+  return args
+}
+
+function answerWithPcre2Fallback(pattern: string, args: string[], searchRoot: string, seat: string): Engine uses files, shell, clock fails tools.Refused {
+  try {
+    return { answer: ripgrep.ripGrepAnswer(args, searchRoot, 0, seat), engine: "" }
+  } catch (e: ripgrep.RipgrepUsageError) {
+    const construct = e.diagnostic.toLowerCase().includes("regex parse error") ? pcreOnlyConstruct(pattern) : ""
+    if (construct == "") {
+      fail tools.Refused { why: prompts.ripgrepRejected(e.diagnostic) }
+    }
+    try {
+      return { answer: ripgrep.ripGrepAnswer(["--pcre2", ...args], searchRoot, 0, seat), engine: prompts.matchedWithPcre2(construct) }
+    } catch (again: ripgrep.RipgrepUsageError) {
+      if (!again.diagnostic.toLowerCase().includes("pcre2 is not available")) {
+        fail tools.Refused { why: prompts.ripgrepRejected(again.diagnostic) }
+      }
+      fail tools.Refused { why: prompts.ripgrepRejected(prompts.noPcre2(e.diagnostic, construct, rewriteWithoutPcre2(construct))) }
+    } catch (again: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
+      fail tools.Refused { why: again.message }
+    }
+  } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
+    fail tools.Refused { why: e.message }
+  }
+}
+
+function capContentMatches(lines: string[], afterSpan: int, cap: int): Capped {
+  let kept: string[] = []
+  let matchesByFile: Map<string, int> = new Map()
+  let lastShownMatchLine: Map<string, int> = new Map()
+  let capped: string[] = []
+  let pendingSeparator = false
+  for (const line of lines) {
+    if (line == "--") {
+      if (kept.length > 0) {
+        pendingSeparator = true
+      }
+      continue
+    }
+    const nul = line.indexOf("\0")
+    let parsed: Lead | null = null
+    if (nul != -1) {
+      parsed = leading(line.slice(nul + 1))
+    }
+    let keep = true
+    if (parsed != null) {
+      const file = line.slice(0, nul)
+      const count = matchesByFile.get(file) ?? 0
+      if (parsed.mark == ":") {
+        matchesByFile.set(file, count + 1)
+        if (count + 1 <= cap) {
+          lastShownMatchLine.set(file, parsed.line)
+        } else {
+          keep = false
+          if (!capped.includes(file)) {
+            capped.push(file)
+          }
+        }
+      } else if (count >= cap) {
+        const last = lastShownMatchLine.get(file)
+        keep = last != null && parsed.line > last && parsed.line <= last + afterSpan
+      }
+    }
+    if (keep) {
+      if (pendingSeparator) {
+        kept.push("--")
+        pendingSeparator = false
+      }
+      kept.push(line)
+    }
+  }
+  return { lines: kept, capped }
+}
+
+function validateGrepInput(input: GrepTool.Input, seat: string): string uses files, shell fails tools.Refused {
+  const cwd = filesCwd.getCwd(seat)
+  if (input.path == "") {
+    return cwd
+  }
+  const control = filesPath.controlCharacterPathRefusal(input.path)
+  if (control != null) {
+    fail tools.Refused { why: control }
+  }
+  const expanded = filesPath.expandPath(input.path, cwd)
+  if (!filesFile.pathExists(expanded)) {
+    let suggestion = filesFile.suggestPathUnderCwd(input.path, cwd)
+    if (suggestion == "") {
+      suggestion = filesFile.findSimilarFile(expanded)
+    }
+    fail tools.Refused { why: prompts.pathDoesNotExist(input.path, cwd, suggestion) }
+  }
+  return expanded
+}
+
+function grepCall(input: GrepTool.Input, seat: string): GrepTool.Output uses files, shell, clock fails tools.Refused {
+  const searchRoot = validateGrepInput(input, seat)
+  tools.searchable(searchRoot, seat)
+  const base = filesCwd.getCwd(seat)
+  const mode = input.output_mode == "" ? "files_with_matches" : input.output_mode
+  const args = buildArgs(input, searchRoot)
+  const searchPattern = input.literal ? input.pattern : quoteTolerantPattern(input.pattern)
+  const isDirectory = globPattern.kindOf(searchRoot) == "folder"
+  let nativeArgs = args.slice()
+  for (const ext of documentText.SEARCHABLE_DOCUMENT_EXTENSIONS) {
+    nativeArgs.push("--iglob")
+    nativeArgs.push(`!*.${ext}`)
+  }
+  let native: Engine = { answer: { lines: [], complete: true, reason: null }, engine: "" }
+  if (!documentText.isSearchableDocument(searchRoot)) {
+    native = answerWithPcre2Fallback(input.pattern, nativeArgs, searchRoot, seat)
+  }
+  let docs: documentSearch.Found = { lines: [], paths: [], note: "" }
+  try {
+    docs = documentSearch.searchDocuments(searchRoot, args, searchPattern, isDirectory, seat)
+  } catch (e: ripgrep.RipgrepUsageError) {
+    fail tools.Refused { why: prompts.ripgrepRejected(e.diagnostic) }
+  }
+  let out = GrepTool.blank(mode)
+  out.engine = native.engine
+  out.incomplete = native.answer.complete ? "" : native.answer.reason ?? prompts.SEARCH_DID_NOT_FINISH
+  out.withheld = docs.note
+  const lines = withoutDeniedFiles([...native.answer.lines, ...docs.lines], mode, seat)
+  const numbered = input.numbered
+  if (mode == "content") {
+    const afterSpan = input.context.given ? input.context.whole : input.around.given ? input.around.whole : numberOf(input.after, 0)
+    const cappedResult = !input.head_limit.given && isDirectory ? capContentMatches(lines, afterSpan, GrepTool.DEFAULT_PER_FILE_MATCHES) : { lines, capped: [] }
+    let rawFiles: string[] = []
+    let formattedLines: string[] = []
+    for (const line of cappedResult.lines) {
+      const nul = line.indexOf("\0")
+      if (nul == -1) {
+        rawFiles.push("")
+        formattedLines.push(line)
+      } else {
+        const file = line.slice(0, nul)
+        rawFiles.push(file)
+        formattedLines.push(restoreSeparator(file, line.slice(nul + 1), numbered))
+      }
+    }
+    const page = GrepTool.paginate(formattedLines, input.head_limit, input.offset)
+    const beforeSpan = numberOf(input.before, 0)
+    const contextSpan = input.context.given ? input.context.whole : input.around.given ? input.around.whole : beforeSpan > numberOf(input.after, 0) ? beforeSpan : numberOf(input.after, 0)
+    let visibleLines: string[] = []
+    if (contextSpan > 0) {
+      visibleLines = relativizeContentLines(formattedLines, page.start, page.items.length, base)
+    } else {
+      for (const line of page.items) {
+        visibleLines.push(relativizePrefixed(line, false, base))
+      }
+    }
+    if (cappedResult.capped.length > 0) {
+      for (let index = page.start; index < page.start + page.items.length; index += 1) {
+        const file = rawFiles[index]
+        if (file != "" && cappedResult.capped.includes(file)) {
+          const shown = filesPath.toRelativePath(file, base)
+          if (!out.cappedFiles.includes(shown)) {
+            out.cappedFiles.push(shown)
+          }
+        }
+      }
+    }
+    out.content = visibleLines.join("\n")
+    out.numLines = visibleLines.length
+    out.limited = page.limited
+    out.appliedLimit = page.appliedLimit
+    out.appliedOffset = page.appliedOffset
+    return out
+  }
+  if (mode == "count") {
+    const page = GrepTool.paginate(lines, input.head_limit, input.offset)
+    let rendered: string[] = []
+    for (const line of page.items) {
+      if (digits(line)) {
+        out.numMatches += parseInt(line) ?? 0
+        out.numFiles += 1
+        rendered.push(line)
+        continue
+      }
+      const split = prefixSplitIndex(line, true)
+      if (split != -1 && digits(line.slice(split + 1))) {
+        out.numMatches += parseInt(line.slice(split + 1)) ?? 0
+        out.numFiles += 1
+        rendered.push(`${filesPath.toRelativePath(line.slice(0, split), base)}:${line.slice(split + 1)}`)
+        continue
+      }
+      rendered.push(line)
+    }
+    out.content = rendered.join("\n")
+    out.limited = page.limited
+    out.appliedLimit = page.appliedLimit
+    out.appliedOffset = page.appliedOffset
+    return out
+  }
+  let stamps: Map<string, int> = new Map()
+  for (const file of lines) {
+    try {
+      stamps.set(file, files.stat(file).modified)
+    } catch (e: NotFound | Denied) {
+      stamps.set(file, 0)
+    }
+  }
+  const sorted = lines.sorted((a, b) => (stamps.get(a) ?? 0) != (stamps.get(b) ?? 0) ? ((stamps.get(b) ?? 0) > (stamps.get(a) ?? 0) ? 1 : -1) : a < b ? -1 : a > b ? 1 : 0)
+  const page = GrepTool.paginate(sorted, input.head_limit, input.offset)
+  for (const file of page.items) {
+    out.filenames.push(filesPath.toRelativePath(file, base))
+  }
+  out.numFiles = out.filenames.length
+  out.limited = page.limited
+  out.appliedLimit = page.appliedLimit
+  out.appliedOffset = page.appliedOffset
+  return out
+}

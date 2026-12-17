@@ -1,0 +1,16 @@
+failure NotYet { asked: string }
+
+const SEARCHABLE_DOCUMENT_EXTENSIONS = ["pdf", "docx", "pptx", "xlsx", "odt", "ods", "odp", "epub", "rtf"]
+
+function isSearchableDocument(path: string): bool {
+  const dot = path.lastIndexOf(".")
+  const slash = path.lastIndexOf("/") > path.lastIndexOf("\\") ? path.lastIndexOf("/") : path.lastIndexOf("\\")
+  if (dot <= slash + 1) {
+    return false
+  }
+  return SEARCHABLE_DOCUMENT_EXTENSIONS.includes(path.slice(dot + 1).toLowerCase())
+}
+
+function extractDocumentText(path: string): string fails NotYet {
+  fail NotYet { asked: `the text of the document ${path}` }
+}

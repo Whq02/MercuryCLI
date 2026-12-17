@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function rankedSearch(pattern: string, root: string): string fails NotYet {
+  fail NotYet { asked: `the ranked search for ${pattern} under ${root}` }
+}

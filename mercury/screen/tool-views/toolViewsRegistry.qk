@@ -23,7 +23,7 @@ function userFacingName(name: string, input: json.Value): string {
       return "Write"
     case "replace":
       return field(input, "old") == "" ? "Create" : "Update"
-    case "search":
+    case "Grep", "Glob":
       return "Search"
     case "debug":
       return "Debug"
@@ -54,9 +54,9 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
     }
     case "read", "write", "replace":
       return wrap.plain(field(input, "path"))
-    case "search": {
+    case "Grep", "Glob": {
       const path = field(input, "path")
-      const text = wrap.plain(field(input, "text"))
+      const text = wrap.plain(field(input, "pattern"))
       return path == "" ? text : text + style.paint(` in ${wrap.plain(path)}`, style.role("dim"))
     }
   }
@@ -78,15 +78,25 @@ function lineCount(text: string): int {
   return lines[lines.length - 1] == "" ? lines.length - 1 : lines.length
 }
 
-function matches(result: string): int {
+function found(name: string, result: string): string {
+  const first = result.split("\n")[0]
+  if (first == prompts.NO_FILES_FOUND) {
+    return "Found 0 files"
+  }
+  if (first == prompts.NO_MATCHES_FOUND) {
+    return "Found 0 lines"
+  }
+  if (name == "Grep" && (first.startsWith("Found ") || first.startsWith("First page: ") || first.startsWith("This page: "))) {
+    const cut = first.indexOf(" (")
+    return cut < 0 ? first : first.slice(0, cut)
+  }
   let count = 0
   for (const line of result.split("\n")) {
-    const colon = line.indexOf(":")
-    if (colon > 0 && line.indexOf(": ", colon + 1) > colon) {
+    if (line != "" && !line.startsWith("(") && !line.startsWith("\u{b7} ") && line != "--") {
       count += 1
     }
   }
-  return count
+  return `Found ${count} ${name == "Glob" ? (count == 1 ? "file" : "files") : (count == 1 ? "line" : "lines")}`
 }
 
 function summarizeToolResult(name: string, result: string): string {
@@ -106,10 +116,8 @@ function summarizeToolResult(name: string, result: string): string {
       const n = lineCount(result)
       return `Read ${n} line${n == 1 ? "" : "s"}`
     }
-    case "search": {
-      const n = matches(result)
-      return `Found ${n} line${n == 1 ? "" : "s"}`
-    }
+    case "Grep", "Glob":
+      return found(name, result)
   }
   return ""
 }
@@ -124,9 +132,9 @@ function toolVerbFor(name: string, input: json.Value): string {
       const path = field(input, "path")
       return path == "" ? "Reading" : `Reading ${clip(tail(path))}`
     }
-    case "search": {
-      const text = field(input, "text")
-      return text == "" ? "Searching" : `Searching ${clip(text)}`
+    case "Grep", "Glob": {
+      const text = field(input, "pattern")
+      return text == "" ? "Searching" : `Searching for ${clip(text)}`
     }
     case "replace": {
       const path = field(input, "path")

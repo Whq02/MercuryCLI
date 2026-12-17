@@ -308,7 +308,7 @@ function kind(name: string): string {
     case "replace":
     case "apply":
       return "edit"
-    case "search":
+    case "Grep", "Glob":
       return "search"
     case "changes":
       return "read"

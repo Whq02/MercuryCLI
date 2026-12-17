@@ -4,7 +4,7 @@ function seat(name: string, home: string): string {
   return `${SYSTEM} You are seat ${name} of a crew that main leads, working at the same time as the other seats. Your copy of the project is ${home}/${name}/work: your file paths are relative to this copy and your commands start there. Change nothing outside it. Lines posted to you arrive as user messages. End each turn with a short report of what you did and what is unresolved: it is posted to main.`
 }
 
-function offered(longest: int, matches: int, debugging: int, year: int): dialog.Tool[] {
+function offered(longest: int, debugging: int, year: int): dialog.Tool[] {
   return [
     { name: "quick", description: "Build a Quicksilver program from its text and run it in the project folder, answering its status, stdout and stderr, or why it did not build. It is one file with `function main(): int uses screen`; main may use the screen, clock, random, files, shell and network doors, as a program of the user's own does. It is stopped once timeoutMs milliseconds have passed.", schema: `{"type":"object","properties":{"program":{"type":"string","minLength":1},"timeoutMs":{"type":"integer","minimum":1,"maximum":${longest}}},"required":["program","timeoutMs"],"additionalProperties":false}` },
     { name: "read", description: "Read a text file. path is absolute, or relative to the project folder; ~ is the user's home folder.", schema: '{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}' },
@@ -15,7 +15,8 @@ function offered(longest: int, matches: int, debugging: int, year: int): dialog.
     { name: "copy", description: "Copy the project into .crew/NAME/work, a private copy to edit and build in without touching the project. Names that start with a dot are not copied.", schema: '{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"}},"required":["name"],"additionalProperties":false}' },
     { name: "changes", description: "Show what changed in .crew/NAME/work since copy NAME made it, as a unified patch.", schema: '{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"}},"required":["name"],"additionalProperties":false}' },
     { name: "apply", description: "Bring every change made in .crew/NAME/work into the project. Each change must still fit the project's file, or nothing is written.", schema: '{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"}},"required":["name"],"additionalProperties":false}' },
-    { name: "search", description: `List the lines that contain text, taken literally, as path:line: text. path is one file, or a folder searched all the way down; "." is the whole project. Names that start with a dot, binary files and links are skipped. The list stops at ${matches} lines.`, schema: '{"type":"object","properties":{"text":{"type":"string","minLength":1},"path":{"type":"string"}},"required":["text","path"],"additionalProperties":false}' },
+    { name: "Grep", description: 'Searches file contents with ripgrep and returns the matching paths, lines or counts. PDFs and office, EPUB and RTF documents are searched as their extracted text, with page or section labels.', schema: '{"type":"object","properties":{"pattern":{"type":"string","description":"The ripgrep regular expression to search for; lookaround and backreferences fall back to PCRE2"},"path":{"description":"The file or directory to search; the current working directory when omitted.","type":"string"},"glob":{"description":"Search only files matching this glob (rg --glob)","type":"string"},"output_mode":{"description":"What comes back: \\"files_with_matches\\" (the default) lists the paths that match, declarations and documents among them; \\"content\\" prints each matching line with its path — the mode for reading or counting call sites; \\"count\\" tallies matches per file.","type":"string","enum":["content","files_with_matches","count"]},"-B":{"description":"Context lines printed before each hit (rg -B; \\"content\\" mode only).","type":"number"},"-A":{"description":"Context lines printed after each hit (rg -A; \\"content\\" mode only).","type":"number"},"-C":{"description":"Context lines printed both sides of each hit (rg -C; \\"content\\" mode only).","type":"number"},"context":{"description":"Same as -C.","type":"number"},"-n":{"description":"Prefix output with line numbers (rg -n; \\"content\\" mode only). On by default.","type":"boolean"},"-i":{"description":"Match case-insensitively (rg -i)","type":"boolean"},"type":{"description":"Search only one file type (rg --type): js, py, rust, go and the like.","type":"string"},"head_limit":{"description":"Cap the output at the first N lines/entries (default 250); applies in every output mode; 0 lifts the cap.","type":"number"},"offset":{"description":"Skip this many lines/entries before the head_limit window applies (paging). Default 0.","type":"number"},"multiline":{"description":"Let patterns span line boundaries, with . matching newlines (rg -U --multiline-dotall). Off by default.","type":"boolean"},"literal":{"description":"Match the pattern as exact text, not a regex (rg -F). Off by default.","type":"boolean"}},"required":["pattern"],"additionalProperties":false}' },
+    { name: "Glob", description: 'Finds files by glob pattern and returns the matching paths, newest modification first. Ignore files apply; the result ends with a count of the matches they hid, and naming an ignored folder as the path searches inside it.', schema: '{"type":"object","properties":{"pattern":{"type":"string","description":"The glob expression files must match"},"path":{"description":"The directory to search; the current working directory when omitted.","type":"string"}},"required":["pattern"],"additionalProperties":false}' },
     { name: "video", description: "Make a video from a text prompt with MiniMax's hosted model and save it as a new MP4 file in the project. An existing path is refused, never replaced. Pass prompt and path, and if you like seconds (4 to 15, else 6), ratio (else 16:9), resolution (else 768P) and audio (else true). It waits for the video, which takes minutes, and answers the path, its size and the task. To get a task ID without waiting, set wait to false instead of passing path. Pass task and path alone to fetch it later, or task and cancel true to cancel while queued. If it finishes during cancellation, MiniMax may delete it.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"},"seconds":{"type":"integer","minimum":4,"maximum":15},"ratio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4","21:9"]},"resolution":{"type":"string","enum":["480P","768P","2K"]},"audio":{"type":"boolean"},"task":{"type":"string","minLength":1},"cancel":{"type":"boolean"},"wait":{"type":"boolean"}},"additionalProperties":false}' },
     { name: "shell", description: "Run a shell command in the project folder and answer its status, stdout and stderr. It is stopped once timeoutMs milliseconds have passed.", schema: `{"type":"object","properties":{"command":{"type":"string"},"timeoutMs":{"type":"integer","minimum":1,"maximum":${longest}}},"required":["command","timeoutMs"],"additionalProperties":false}` },
     { name: "image", description: "Make one image from a text prompt with this chat's provider and save it in the project. Choose a new path: an existing file is refused, never replaced. The path's ending chooses the format: .png, .jpg, .jpeg or .webp, as far as the provider draws it.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"}},"required":["prompt","path"],"additionalProperties":false}' }
@@ -264,21 +265,147 @@ function twoOld(path: string, first: int, second: int): string {
   return `${path} contains old on lines ${first} and ${second}: pass more of the text around it`
 }
 
-const ONE_LINE = "pass text as one line to look for"
-
-function unreadablePath(path: string): string {
-  return `nothing readable at ${path}`
+function plural(n: int, word: string, pluralWord: string): string {
+  return n == 1 ? word : pluralWord
 }
 
-function match(path: string, line: int, text: string): string {
-  return `${path}:${line}: ${text}`
+function grouped(n: int): string {
+  const digits = `${n}`
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return out
 }
 
-function stoppedAt(matches: int): string {
-  return `stopped at ${matches} lines`
+const NO_MATCHES_FOUND = "No matches found"
+
+const NO_FILES_FOUND = "No files found"
+
+function pageWord(appliedOffset: int): string {
+  return appliedOffset > 0 ? "This page" : "First page"
 }
 
-const NO_LINE = "no line contains it"
+function paginationNote(limited: bool, appliedLimit: int, appliedOffset: int): string {
+  let parts: string[] = []
+  if (limited) {
+    parts.push(`first ${appliedLimit} results`)
+  }
+  if (appliedOffset > 0) {
+    parts.push(`offset ${appliedOffset}`)
+  }
+  if (parts.length == 0) {
+    return ""
+  }
+  return ` (showing ${parts.join(", ")} \u{2014} use offset to paginate)`
+}
+
+function cappedMatches(most: int, files: string[]): string {
+  return `More than ${most} matches in ${files.join(", ")}; pass path: ${json.stringify({ kind: "string", string: files[0] })} to see that file, or head_limit: 0 for all matches.`
+}
+
+function countSummary(matches: int, files: int): string {
+  return `${matches} ${plural(matches, "match", "matches")} across ${files} ${plural(files, "file", "files")}`
+}
+
+function pageMore(appliedOffset: int, summary: string, note: string): string {
+  return `${pageWord(appliedOffset)}: ${summary}; more exist${note}`
+}
+
+function foundFiles(files: int, note: string): string {
+  return `Found ${files} ${plural(files, "file", "files")}${note}`
+}
+
+function filesOf(files: int): string {
+  return `${files} ${plural(files, "file", "files")}`
+}
+
+function bracketed(note: string): string {
+  return `(${note})`
+}
+
+function incompleteSearch(reason: string): string {
+  return `(INCOMPLETE SEARCH \u{2014} ${reason})`
+}
+
+const SEARCH_DID_NOT_FINISH = "the search did not finish"
+
+function ripgrepRejected(diagnostic: string): string {
+  return `ripgrep rejected the search: ${diagnostic}`
+}
+
+function matchedWithPcre2(construct: string): string {
+  return `matched with PCRE2: the pattern uses ${construct}`
+}
+
+const LOOKAROUND_REWRITE = "use \\b word boundaries instead of lookaround ((?<![A-Za-z])system(?![A-Za-z]) becomes \\bsystem\\b)"
+
+const BACKREFERENCE_REWRITE = "spell the repeated text out instead of a backreference ((foo)\\1 becomes foofoo), or search for the group alone and check the repeat in the lines it returns"
+
+function noPcre2(diagnostic: string, construct: string, rewrite: string): string {
+  return `${diagnostic} \u{2014} this ripgrep build has no PCRE2, so ${construct} cannot run: ${rewrite}`
+}
+
+const FILE_NOT_FOUND_CWD_NOTE = "Note: your current working directory is"
+
+function pathDoesNotExist(path: string, cwd: string, suggestion: string): string {
+  return `Path does not exist: ${path}. ${FILE_NOT_FOUND_CWD_NOTE} ${cwd}.${suggestion == "" ? "" : ` Did you mean ${suggestion}?`}`
+}
+
+function directoryDoesNotExist(path: string, cwd: string, suggestion: string): string {
+  return `Directory does not exist: ${path}. ${FILE_NOT_FOUND_CWD_NOTE} ${cwd}.${suggestion == "" ? "" : ` Did you mean ${suggestion}?`}`
+}
+
+function notDirectory(path: string): string {
+  return `Path is not a directory: ${path}`
+}
+
+const GLOB_TRUNCATED = "(Results are truncated to a sample spread across top-level folders, each newest first. Consider using a more specific path or pattern.)"
+
+function ignoredPathsLine(ignored: int): string {
+  return `\u{b7} ${grouped(ignored)} ${ignored == 1 ? "path" : "paths"} under ignore rules not listed`
+}
+
+function documentsCovered(covered: int, candidates: int): string {
+  return `Document search covered ${covered} of ${candidates} files; narrow path or glob to search the rest.`
+}
+
+const DOCUMENT_DISCOVERY_UNFINISHED = "Document discovery did not finish; narrow path or glob."
+
+function documentsSkipped(skipped: int): string {
+  return `${skipped} document${skipped == 1 ? "" : "s"} skipped because extraction or Read permission was unavailable.`
+}
+
+function rankedDocumentRefusal(path: string): string {
+  return `output_mode "ranked" ranks text files, and ${path} is a document: search its text with a pattern in another mode.`
+}
+
+function searchEngineFailed(code: int, said: string): string {
+  return `the search engine failed (exit ${code}): ${said} \u{2014} this answer is INCOMPLETE`
+}
+
+const NO_DIAGNOSTIC = "no diagnostic"
+
+const SEARCH_INTERRUPTED = "The search was interrupted before it finished."
+
+function searchTimedOut(seconds: int): string {
+  return `The search timed out after ${seconds} seconds. Files may have matched, but the walk did not finish \u{2014} narrow the path or the pattern and try again.`
+}
+
+function searchTimedOutPartial(seconds: int, kept: int): string {
+  return `the search timed out after ${seconds} seconds \u{2014} the walk did not finish, so this answer is PARTIAL (${kept} line(s) kept); narrow the path or the pattern`
+}
+
+function searchInterruptedPartial(kept: int): string {
+  return `the search was interrupted before it finished, so this answer is PARTIAL (${kept} line(s) kept)`
+}
+
+function searchOverflowed(megabytes: int, kept: int): string {
+  return `the search output exceeded the ${megabytes}MB cap \u{2014} results beyond it were dropped, so this answer is PARTIAL (${kept} line(s) kept); narrow the path or the pattern`
+}
 
 function output(code: int, stdout: string, stderr: string): string {
   return `status ${code}\nstdout:\n${stdout}\nstderr:\n${stderr}`

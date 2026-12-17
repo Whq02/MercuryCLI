@@ -1,0 +1,69 @@
+const DEFAULT_RESULT_LIMIT = 100
+
+type Input = { pattern: string, path: string }
+
+function read(given: json.Value): Input fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const args = given.map
+  for (const key of args.keys()) {
+    if (key != "pattern" && key != "path") {
+      fail tools.Refused { why: prompts.FIELDS }
+    }
+  }
+  return { pattern: tools.field(args, "pattern"), path: args.has("path") ? tools.field(args, "path") : "" }
+}
+
+function searchRootFor(input: Input, cwd: string): string uses files, shell {
+  if (input.path != "") {
+    return filesPath.expandPath(input.path, cwd)
+  }
+  if (paths.isAbsolute(filesPath.style(), input.pattern)) {
+    const baseDir = globPattern.extractGlobBaseDirectory(input.pattern)[0]
+    if (baseDir != "") {
+      return baseDir
+    }
+  }
+  return cwd
+}
+
+function validateInput(input: Input, cwd: string) uses files, shell fails tools.Refused {
+  if (filesPath.hasNulByte(input.pattern)) {
+    fail tools.Refused { why: prompts.NUL_PATH_MESSAGE }
+  }
+  if (input.path == "") {
+    return
+  }
+  const control = filesPath.controlCharacterPathRefusal(input.path)
+  if (control != null) {
+    fail tools.Refused { why: control }
+  }
+  const kind = globPattern.kindOf(filesPath.expandPath(input.path, cwd))
+  if (kind == "") {
+    fail tools.Refused { why: prompts.directoryDoesNotExist(input.path, cwd, filesFile.suggestPathUnderCwd(input.path, cwd)) }
+  }
+  if (kind != "folder") {
+    fail tools.Refused { why: prompts.notDirectory(input.path) }
+  }
+}
+
+function globCall(input: Input, seat: string): string uses files, shell, clock fails tools.Refused {
+  const cwd = filesCwd.getCwd(seat)
+  validateInput(input, cwd)
+  const root = searchRootFor(input, cwd)
+  tools.searchable(root, seat)
+  const found = globSearch.glob(input.pattern, root, DEFAULT_RESULT_LIMIT, 0, seat)
+  let filenames: string[] = []
+  for (const file of found.files) {
+    filenames.push(filesPath.toRelativePath(file, cwd))
+  }
+  let content = filenames.length == 0 ? prompts.NO_FILES_FOUND : filenames.join("\n") + (found.truncated ? `\n${prompts.GLOB_TRUNCATED}` : "")
+  if (found.ignored > 0) {
+    content += `\n${prompts.ignoredPathsLine(found.ignored)}`
+  }
+  if (found.incomplete != "") {
+    content += `\n${prompts.incompleteSearch(found.incomplete)}`
+  }
+  return content
+}

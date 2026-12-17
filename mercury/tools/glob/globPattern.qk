@@ -1,0 +1,198 @@
+function normalizeGlobPattern(pattern: string): string uses files {
+  return files.system() == "windows" ? pattern.split("\\").join("/") : pattern
+}
+
+function blank(c: int): bool {
+  return c == 32 || c >= 9 && c <= 13
+}
+
+function splitGrepGlobField(field: string): string[] uses files {
+  let values: string[] = []
+  let at = 0
+  while (at < field.length) {
+    while (at < field.length && blank(field.charCodeAt(at))) {
+      at += 1
+    }
+    let end = at
+    while (end < field.length && !blank(field.charCodeAt(end))) {
+      end += 1
+    }
+    if (end > at) {
+      const token = field.slice(at, end)
+      if (token.includes("{") && token.includes("}")) {
+        values.push(normalizeGlobPattern(token))
+      } else {
+        for (const piece of token.split(",")) {
+          if (piece != "") {
+            values.push(normalizeGlobPattern(piece))
+          }
+        }
+      }
+    }
+    at = end
+  }
+  return values
+}
+
+function magic(part: string): bool {
+  return part.includes("*") || part.includes("?") || part.includes("{") || part.includes("\\")
+}
+
+function kindOf(path: string): string uses files {
+  try {
+    return files.stat(path).kind
+  } catch (e: NotFound | Denied) {
+    return ""
+  }
+}
+
+function join(folder: string, name: string): string {
+  if (name == "") {
+    return folder
+  }
+  return folder.endsWith("/") ? folder + name : `${folder}/${name}`
+}
+
+function globSync(pattern: string, root: string): string[] uses files {
+  const loose = files.system() != "linux"
+  let found: string[] = [""]
+  for (const part of pattern.split("/")) {
+    if (part == "" || part == ".") {
+      continue
+    }
+    let next: string[] = []
+    const wild = magic(part) || part.includes("[")
+    const compiled = glob.compile(loose ? part.toLowerCase() : part, { braces: true, dot: false })
+    for (const folder of found) {
+      const here = join(root, folder)
+      if (!wild) {
+        if (kindOf(join(here, part)) != "") {
+          next.push(folder == "" ? part : `${folder}/${part}`)
+        }
+        continue
+      }
+      let entries: files.Entry[] = []
+      try {
+        entries = files.list(here)
+      } catch (e: NotFound | Denied) {
+        entries = []
+      }
+      for (const entry of entries) {
+        if (compiled.error == "" && glob.matches(compiled, loose ? entry.name.toLowerCase() : entry.name, 0, true)) {
+          next.push(folder == "" ? entry.name : `${folder}/${entry.name}`)
+        }
+      }
+    }
+    found = next
+    if (found.length == 0) {
+      return []
+    }
+  }
+  return found.length == 1 && found[0] == "" ? [] : found
+}
+
+function resolveSearchGlob(pattern: string, root: string, intoMixed: bool): string[] uses files {
+  if (pattern.startsWith("!")) {
+    return [pattern]
+  }
+  let parts = pattern.split("/")
+  let prefix = root
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]
+    if (magic(part)) {
+      break
+    }
+    prefix = join(prefix, part)
+    if (part.includes("[")) {
+      if (kindOf(prefix) == "") {
+        break
+      }
+      parts[i] = part.split("[").join("\0").split("]").join("[]]").split("\0").join("[[]")
+    }
+  }
+  const escaped = parts.join("/")
+  if (escaped.includes("**")) {
+    return [escaped]
+  }
+  const matches = globSync(escaped, root)
+  let directories = 0
+  for (const path of matches) {
+    if (kindOf(join(root, path)) == "folder") {
+      directories += 1
+    }
+  }
+  if (directories == 0 || (!intoMixed && directories < matches.length)) {
+    return [escaped]
+  }
+  const recursive = `${escaped.endsWith("/") ? escaped.slice(0, escaped.length - 1) : escaped}/**`
+  return directories == matches.length ? [recursive] : [escaped, recursive]
+}
+
+function globSearchDepth(patterns: string[]): int | null {
+  let positive: string[] = []
+  for (const pattern of patterns) {
+    if (!pattern.startsWith("!")) {
+      if (pattern.includes("**")) {
+        return null
+      }
+      positive.push(pattern)
+    }
+  }
+  if (positive.length == 0) {
+    return null
+  }
+  let deepest = 0
+  for (const pattern of positive) {
+    let depth = 1
+    let starts: int[] = []
+    let tops: int[] = []
+    const relative = pattern.startsWith("./") ? pattern.slice(2) : pattern.startsWith("/") ? pattern.slice(1) : pattern
+    let i = 0
+    while (i < relative.length) {
+      const c = relative[i]
+      if (c == "\\") {
+        i += 1
+      } else if (c == "{") {
+        starts.push(depth)
+        tops.push(depth)
+      } else if (c == "," && starts.length > 0) {
+        const last = starts.length - 1
+        tops[last] = tops[last] > depth ? tops[last] : depth
+        depth = starts[last]
+      } else if (c == "}" && starts.length > 0) {
+        const top = tops.pop() ?? depth
+        starts.pop()
+        depth = depth > top ? depth : top
+      } else if (c == "/") {
+        depth += 1
+      }
+      i += 1
+    }
+    deepest = depth > deepest ? depth : deepest
+  }
+  return deepest
+}
+
+function extractGlobBaseDirectory(pattern: string): string[] uses files {
+  let meta = -1
+  for (let i = 0; i < pattern.length && meta < 0; i += 1) {
+    const c = pattern[i]
+    if (c == "*" || c == "?" || c == "[" || c == "{") {
+      meta = i
+    }
+  }
+  const staticPrefix = meta < 0 ? pattern : pattern.slice(0, meta)
+  const windows = files.system() == "windows"
+  let sepIndex = staticPrefix.lastIndexOf("/")
+  if (windows && staticPrefix.lastIndexOf("\\") > sepIndex) {
+    sepIndex = staticPrefix.lastIndexOf("\\")
+  }
+  if (sepIndex < 0) {
+    return [meta < 0 ? paths.dirname(windows ? "windows" : "posix", pattern) : "", pattern]
+  }
+  if (sepIndex == 0) {
+    return [pattern.slice(0, 1), pattern.slice(1)]
+  }
+  const base = pattern.slice(0, sepIndex)
+  return [windows && base.length == 2 && base.endsWith(":") ? base + "\\" : base, pattern.slice(sepIndex + 1)]
+}

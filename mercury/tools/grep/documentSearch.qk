@@ -1,0 +1,98 @@
+const MAX_DOCUMENTS = 20
+
+type Found = { lines: string[], paths: string[], note: string }
+
+function documentTypeArgs(): string[] {
+  let args: string[] = []
+  for (const ext of documentText.SEARCHABLE_DOCUMENT_EXTENSIONS) {
+    args.push("--type-add")
+    args.push(`${ext}:*.${ext}`)
+  }
+  return args
+}
+
+function discoveryArgs(args: string[], pattern: string): string[] {
+  let result = ["--files", ...documentTypeArgs()]
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (arg == "--glob" || arg == "--iglob" || arg == "--type" || arg == "--max-depth") {
+      result.push(arg)
+      i += 1
+      result.push(args[i])
+    } else if (arg == "--hidden") {
+      result.push(arg)
+    } else if (arg == "-e" || arg == "--max-columns" || arg == "-B" || arg == "-A" || arg == "-C") {
+      i += 1
+    } else if (arg == pattern) {
+      i += 1
+      continue
+    }
+    i += 1
+  }
+  return result
+}
+
+function listsDocuments(discovery: string[]): bool {
+  let typed = false
+  let i = 0
+  while (i < discovery.length) {
+    const arg = discovery[i]
+    if (arg == "--type") {
+      i += 1
+      const named = discovery[i]
+      if (named == "all" || documentText.SEARCHABLE_DOCUMENT_EXTENSIONS.includes(named)) {
+        return true
+      }
+      typed = true
+    } else if (arg == "--glob" || arg == "--iglob") {
+      i += 1
+      if (!discovery[i].startsWith("!")) {
+        return true
+      }
+    } else if (arg == "--type-add" || arg == "--max-depth") {
+      i += 1
+    }
+    i += 1
+  }
+  return !typed
+}
+
+function searchDocuments(root: string, args: string[], pattern: string, directory: bool, seat: string): Found uses files, shell, clock fails ripgrep.RipgrepUsageError {
+  const discovery = discoveryArgs(args, pattern)
+  if (directory ? !listsDocuments(discovery) : !documentText.isSearchableDocument(root)) {
+    return { lines: [], paths: [], note: "" }
+  }
+  let listed: ripgrep.RipgrepAnswer = { lines: [], complete: false, reason: null }
+  try {
+    listed = ripgrep.ripGrepAnswer(discovery, root, 0, seat)
+  } catch (e: ripgrep.RipgrepTimeoutError | ripgrep.RipgrepAbortError) {
+    listed = { lines: [], complete: false, reason: null }
+  }
+  let candidates: string[] = []
+  for (const path of listed.lines) {
+    if (documentText.isSearchableDocument(path)) {
+      candidates.push(path)
+    }
+  }
+  candidates.sort()
+  let skipped = 0
+  for (const path of candidates.slice(0, MAX_DOCUMENTS)) {
+    try {
+      documentText.extractDocumentText(path)
+    } catch (e: documentText.NotYet) {
+      skipped += 1
+    }
+  }
+  let notes: string[] = []
+  if (candidates.length > MAX_DOCUMENTS) {
+    notes.push(prompts.documentsCovered(MAX_DOCUMENTS, candidates.length))
+  }
+  if (!listed.complete) {
+    notes.push(prompts.DOCUMENT_DISCOVERY_UNFINISHED)
+  }
+  if (skipped > 0) {
+    notes.push(prompts.documentsSkipped(skipped))
+  }
+  return { lines: [], paths: candidates, note: notes.join(" ") }
+}

@@ -1,0 +1,48 @@
+function stem(name: string): string {
+  const dot = name.lastIndexOf(".")
+  return dot <= 0 ? name : name.slice(0, dot)
+}
+
+function findSimilarFile(filePath: string): string uses files {
+  const system = filesPath.style()
+  const dir = paths.dirname(system, filePath)
+  const base = paths.basename(system, filePath)
+  const name = stem(base)
+  try {
+    for (const entry of files.list(dir == "" ? "." : dir)) {
+      if (entry.name != base && stem(entry.name) == name) {
+        return entry.name
+      }
+    }
+  } catch (e: NotFound | Denied) {
+    return ""
+  }
+  return ""
+}
+
+function outside(system: paths.Style, path: string | null): bool {
+  return path == null || path == ".." || path.startsWith("../") || path.startsWith("..\\") || paths.isAbsolute(system, path)
+}
+
+function pathExists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function suggestPathUnderCwd(requestedPath: string, cwd: string): string uses files, shell {
+  const system = filesPath.style()
+  const requested = filesPath.expandPath(requestedPath, cwd)
+  if (!pathExists(paths.dirname(system, requested))) {
+    return ""
+  }
+  const underParent = paths.relative(system, paths.dirname(system, cwd), requested)
+  if (underParent == null || underParent == "" || underParent == "." || outside(system, underParent) || !outside(system, paths.relative(system, cwd, requested))) {
+    return ""
+  }
+  const candidate = paths.join(system, cwd, underParent)
+  return pathExists(candidate) ? candidate : ""
+}

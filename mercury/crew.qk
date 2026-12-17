@@ -29,7 +29,7 @@ let recorded = ""
 function kit(): dialog.Tool[] {
   let offered: dialog.Tool[] = []
   for (const tool of tools.catalogue()) {
-    if (tool.name == "read" || tool.name == "write" || tool.name == "replace" || tool.name == "search" || tool.name == "shell") {
+    if (tool.name == "read" || tool.name == "write" || tool.name == "replace" || tool.name == "Grep" || tool.name == "Glob" || tool.name == "shell") {
       offered.push(tool)
     }
   }
@@ -52,9 +52,6 @@ function local(part: dialog.Part, name: string): dialog.Part uses files {
       const command = tools.field(args, "command")
       const enter = files.system() == "windows" ? `cd /d .crew\\${name}\\work && ` : `cd ${root} || exit 1\n`
       args.set("command", { kind: "string", string: enter + command })
-    } else if (part.name == "search") {
-      const here = tools.place(tools.field(args, "path"))
-      args.set("path", { kind: "string", string: here == "" ? root : `${root}/${here}` })
     } else {
       return part
     }
@@ -351,7 +348,7 @@ function activity(call: dialog.Part): string {
   if (given.kind != "map") {
     return call.name
   }
-  const word = given.map.get(call.name == "shell" ? "command" : call.name == "search" ? "text" : call.name == "post" ? "to" : "path")
+  const word = given.map.get(call.name == "shell" ? "command" : call.name == "Grep" || call.name == "Glob" ? "pattern" : call.name == "post" ? "to" : "path")
   return word == null || word.kind != "string" || word.string == "" ? call.name : brief(`${call.name} ${word.string}`)
 }
 

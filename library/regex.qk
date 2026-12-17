@@ -147,6 +147,17 @@ function prepare(p: regexprog.Program, names: string[]): Regex {
 }
 
 function find(mut re: Regex, text: string, from: int): Match | null {
+  fresh(re)
+  return seek(re, text, from)
+}
+
+function fresh(mut re: Regex) {
+  for (let k = 0; k < re.heads.length; k += 1) {
+    re.spots[k] = -2
+  }
+}
+
+function seek(mut re: Regex, text: string, from: int): Match | null {
   if (from < 0 || from > text.length || re.anchored && from > 0) {
     return null
   }
@@ -168,8 +179,9 @@ function all(mut re: Regex, text: string): Match[] {
   let out: Match[] = []
   let at = 0
   let last = -1
+  fresh(re)
   while (at <= text.length) {
-    const m = find(re, text, at)
+    const m = seek(re, text, at)
     if (m == null) {
       return out
     }
@@ -185,6 +197,7 @@ function all(mut re: Regex, text: string): Match[] {
 }
 
 function test(mut re: Regex, text: string): bool {
+  fresh(re)
   const end = scan(re, text, 0, re.anchored ? re.start : re.search)
   if (end == -2) {
     return pike(re, text, 0) != null
@@ -197,6 +210,7 @@ function lines(mut re: Regex, text: string, most: int): int[] {
   const n = text.length
   const newline = "\n"
   let at = 0
+  fresh(re)
   while (at < n && out.length < most) {
     let hit = scan(re, text, at, re.anchored ? re.start : re.search)
     if (hit == -2 || hit >= 0 && !re.bound) {
@@ -258,9 +272,6 @@ function scan(mut re: Regex, text: string, from: int, seed: int): int {
   let origin = -1
   let strikes = 0
   let resetAt = from
-  for (let k = 0; k < re.heads.length; k += 1) {
-    re.spots[k] = -2
-  }
   while (true) {
     if (re.quiet[state] == 1) {
       if (re.leap) {

@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function normaliseForMatch(text: string): string fails NotYet {
+  fail NotYet { asked: `the NFKC form of ${text.length} bytes of text` }
+}

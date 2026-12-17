@@ -1,5 +1,4 @@
 const LIMIT = 100000
-const MATCHES = 200
 const LONGEST = 10m
 const GLANCE = 100
 
@@ -10,10 +9,10 @@ type Order = { command: string, limit: int }
 type Reach = { path: string, shown: string, bound: string | null, linked: bool }
 
 function catalogue(): dialog.Tool[] {
-  return prompts.offered(LONGEST, MATCHES, debug.LONGEST, schedule.YEAR)
+  return prompts.offered(LONGEST, debug.LONGEST, schedule.YEAR)
 }
 
-function invoke(part: dialog.Part, seat: string): dialog.Part uses files, shell {
+function invoke(part: dialog.Part, seat: string): dialog.Part uses files, shell, clock {
   try {
     return dialog.result(part.id, fileCall(part, seat), false)
   } catch (e: Refused) {
@@ -23,11 +22,11 @@ function invoke(part: dialog.Part, seat: string): dialog.Part uses files, shell 
   }
 }
 
-door function fileCall(part: dialog.Part, seat: string): string uses files, shell fails Refused | json.BadJson {
+door function fileCall(part: dialog.Part, seat: string): string uses files, shell, clock fails Refused | json.BadJson {
   return cut(run(part.name, json.parse(part.text), seat))
 }
 
-function run(name: string, given: json.Value, seat: string): string uses files, shell fails Refused {
+function run(name: string, given: json.Value, seat: string): string uses files, shell, clock fails Refused {
   switch (name) {
     case "read":
       return text(judged("read", reach(field(only(given, 1), "path"), seat)))
@@ -41,8 +40,10 @@ function run(name: string, given: json.Value, seat: string): string uses files, 
       return worktree.changes(only(given, 1))
     case "apply":
       return worktree.apply(only(given, 1))
-    case "search":
-      return seek(only(given, 2))
+    case "Grep":
+      return GrepTool.mapGrepResultToBlock(grepCall.grepCall(GrepTool.read(given), seat))
+    case "Glob":
+      return GlobTool.globCall(GlobTool.read(given), seat)
     case "schedule":
       return schedule.call(given)
   }
@@ -268,59 +269,15 @@ function replace(args: Map<string, json.Value>, seat: string): string uses files
   }
 }
 
-function seek(args: Map<string, json.Value>): string uses files fails Refused {
-  const needle = field(args, "text")
-  const given = field(args, "path")
-  const root = place(given)
-  if (needle == "" || needle.indexOf("\n") >= 0) {
-    fail Refused { why: prompts.ONE_LINE }
-  }
-  let found: string[] = []
-  if (!folder(root, needle, found) && !lines(root, needle, found)) {
-    fail Refused { why: prompts.unreadablePath(given) }
-  }
-  if (found.length == MATCHES) {
-    found.push(prompts.stoppedAt(MATCHES))
-  }
-  return found.length == 0 ? prompts.NO_LINE : found.join("\n")
+function unreadable(file: string, seat: string): bool uses files, shell {
+  const at = reach(file, seat)
+  return at.linked || rules.judge("read", at.bound ?? at.path) != ""
 }
 
-function folder(path: string, needle: string, mut found: string[]): bool uses files {
-  try {
-    for (const entry of files.listIn(".", path)) {
-      if (found.length < MATCHES && !entry.name.startsWith(".")) {
-        const child = path == "" ? entry.name : `${path}/${entry.name}`
-        if (entry.kind == "folder") {
-          folder(child, needle, found)
-        } else if (entry.kind == "file") {
-          lines(child, needle, found)
-        }
-      }
-    }
-    return true
-  } catch (e: NotFound | Denied) {
-    return false
-  }
-}
-
-function lines(path: string, needle: string, mut found: string[]): bool uses files {
-  if (rules.judge("read", path) != "") {
-    return true
-  }
-  try {
-    const body = content(path)
-    if (body.indexOf(needle) >= 0 && body.indexOf("\0") < 0) {
-      let row = 0
-      for (const line of body.split("\n")) {
-        row += 1
-        if (found.length < MATCHES && line.indexOf(needle) >= 0) {
-          found.push(prompts.match(path, row, line))
-        }
-      }
-    }
-    return true
-  } catch (e: Refused) {
-    return false
+function searchable(root: string, seat: string) uses files, shell fails Refused {
+  const at = reach(root, seat)
+  if (at.linked) {
+    fail Refused { why: prompts.cannotRead(at.shown) }
   }
 }
 

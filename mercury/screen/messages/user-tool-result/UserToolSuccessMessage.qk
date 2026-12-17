@@ -19,7 +19,7 @@ function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.The
       return EditUpdatedMessage.EditUpdatedMessage(theme, toolViewsRegistry.field(input, "path"), hunksOf(input), !verbose, width)
     case "write":
       return toolViewsWrite.CreateResult(tok, toolViewsRegistry.field(input, "path"), toolViewsRegistry.field(input, "text"), verbose, width)
-    case "read", "search": {
+    case "read", "Grep", "Glob": {
       const head = MessageResponse.MessageResponse(toolViewsRegistry.summarizeToolResult(call.name, result), width, 1)
       return [...head, ...OutputLine.OutputLine(result, true, -1, width).map(row => `  ${row}`)]
     }
