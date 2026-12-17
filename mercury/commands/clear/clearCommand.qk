@@ -1,11 +1,20 @@
-function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
-  const now = clock.now()
+function fresh(mut chatting: chat.Chatting, now: int): bool uses files, shell, screen, secrets {
+  const record = chatting.kept.record
+  const title = conversation.past(record).title
   if (!conversation.cleared(chatting.kept, now)) {
-    chatting.status = 1
-    return "done"
+    return false
   }
+  lineage.close(chatting.kept.status, title, now)
+  lineage.join(record, now, chatting.selector, false, "", now)
   chatting.pending = null
   chat.entitled("")
-  chat.renewed(conversation.history(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), now)
+  chat.renewed(conversation.history(record), providerUsage.activeSourceUsage(chatting.selector), now)
+  return true
+}
+
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+  if (!fresh(chatting, clock.now())) {
+    chatting.status = 1
+  }
   return "done"
 }

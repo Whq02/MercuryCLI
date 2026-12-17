@@ -1,0 +1,161 @@
+const FOLDER = ".quicksilver"
+const LINEAGE = ".quicksilver/lineage"
+const LEDGER = ".quicksilver/lineage/ledger.jsonl"
+const REQUEST_KEPT_BYTES = 800
+
+type Engine = { model: string, at: int }
+
+type Handoff = { text: string, at: int, workedAfter: bool }
+
+type Entry = {
+  ordinal: int,
+  sessionId: string,
+  startedAt: int,
+  endedAt: int | null,
+  askedAt: int | null,
+  engines: Engine[],
+  outcome: string | null,
+  ending: string | null,
+  title: string | null,
+  request: string | null,
+  handoff: Handoff | null
+}
+
+function readLedger(): Entry[] uses files {
+  const text = files.read(LEDGER) catch {
+    return []
+  }
+  let order: string[] = []
+  let found: Map<string, Entry> = new Map()
+  for (const line of text.split("\n")) {
+    if (line.trim() == "") {
+      continue
+    }
+    const entry: Entry = json.parse(line) catch {
+      continue
+    }
+    if (entry.ordinal < 1 || entry.sessionId == "") {
+      continue
+    }
+    if (!found.has(entry.sessionId)) {
+      order.push(entry.sessionId)
+    }
+    found.set(entry.sessionId, entry)
+  }
+  let entries: Entry[] = []
+  for (const id of order) {
+    const entry = found.get(id)
+    if (entry != null) {
+      entries.push(entry)
+    }
+  }
+  return entries
+}
+
+function ledgerEntryOf(entries: Entry[], sessionId: string): Entry | null {
+  for (const entry of entries) {
+    if (entry.sessionId == sessionId) {
+      return entry
+    }
+  }
+  return null
+}
+
+function appendLine(entry: Entry): bool uses files {
+  for (const path of [FOLDER, LINEAGE]) {
+    try {
+      files.mkdir(path)
+    } catch (e: NotFound | Denied) {
+      continue
+    }
+  }
+  try {
+    files.append(LEDGER, `${json.stringify(entry)}\n`)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function openEntry(sessionId: string, model: string, asked: bool, now: int): bool uses files {
+  const entries = readLedger()
+  const existing = ledgerEntryOf(entries, sessionId)
+  if (existing == null) {
+    return appendLine({ ordinal: entries.length + 1, sessionId, startedAt: now, endedAt: null, askedAt: asked ? now : null, engines: [{ model, at: now }], outcome: null, ending: null, title: null, request: null, handoff: null })
+  }
+  const same = existing.engines.length > 0 && existing.engines[existing.engines.length - 1].model == model
+  return appendLine({ ...existing, endedAt: null, outcome: null, askedAt: existing.askedAt == null && asked ? now : existing.askedAt, engines: same ? existing.engines : [...existing.engines, { model, at: now }] })
+}
+
+function recordAsked(sessionId: string, now: int): bool uses files {
+  const entry = ledgerEntryOf(readLedger(), sessionId)
+  if (entry == null) {
+    return false
+  }
+  const handoff = entry.handoff
+  let next = entry
+  if (handoff != null && !handoff.workedAfter) {
+    next = { ...next, handoff: { text: handoff.text, at: handoff.at, workedAfter: true } }
+  } else if (entry.askedAt != null) {
+    return true
+  }
+  if (entry.askedAt == null) {
+    next = { ...next, askedAt: now }
+  }
+  return appendLine(next)
+}
+
+function recordHandoff(sessionId: string, text: string, now: int): bool uses files {
+  const entry = ledgerEntryOf(readLedger(), sessionId)
+  if (entry == null || text.trim() == "") {
+    return false
+  }
+  if (!appendLine({ ...entry, handoff: { text, at: now, workedAfter: false } })) {
+    return false
+  }
+  const kept = ledgerEntryOf(readLedger(), sessionId)
+  if (kept == null) {
+    return false
+  }
+  const handoff = kept.handoff
+  return handoff != null && handoff.text == text
+}
+
+function closeEntry(sessionId: string, outcome: string, ending: string | null, title: string, request: string | null, now: int): bool uses files {
+  const entry = ledgerEntryOf(readLedger(), sessionId)
+  if (entry == null) {
+    return false
+  }
+  const asked = request == null ? entry.request : request.length > REQUEST_KEPT_BYTES ? request.slice(0, utf8.start(request, REQUEST_KEPT_BYTES)) : request
+  return appendLine({ ...entry, endedAt: now, outcome, ending: ending ?? entry.ending, title: title == "" ? entry.title : title, request: asked })
+}
+
+function lastThatAsked(entries: Entry[], sessionId: string): Entry | null {
+  const own = ledgerEntryOf(entries, sessionId)
+  let last: Entry | null = null
+  for (const entry of entries) {
+    if (entry.sessionId != sessionId && (own == null || entry.ordinal < own.ordinal) && entry.askedAt != null) {
+      last = entry
+    }
+  }
+  return last
+}
+
+function noteGivenBy(last: Entry | null): Handoff | null {
+  if (last == null) {
+    return null
+  }
+  const handoff = last.handoff
+  return handoff != null && !handoff.workedAfter ? handoff : null
+}
+
+function previousNote(entries: Entry[], sessionId: string): string | null {
+  let text: string | null = null
+  for (const entry of entries) {
+    const handoff = entry.handoff
+    if (entry.sessionId != sessionId && handoff != null) {
+      text = handoff.text
+    }
+  }
+  return text
+}

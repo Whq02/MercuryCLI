@@ -1,0 +1,93 @@
+const WRITING_THE_NOTE = "Writing a note for the next session"
+const NO_RECORD = "No note was kept: this session keeps no record of itself."
+const NOTHING_ASKED = "No note was kept: nothing has been asked in this session yet."
+const STOPPED = "No note was kept: stopped before it was written."
+const NONE_GIVEN = "No note was kept: the model gave none."
+const NOT_WRITTEN = "No note was kept: it could not be written to the record of this project."
+const HANDOFF_TURNS = 2
+
+function inThousands(n: int): string {
+  const digits = `${n}`
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits.slice(i, i + 1)
+  }
+  return out
+}
+
+function characters(text: string): int {
+  let count = 0
+  for (const _ of text) {
+    count += 1
+  }
+  return count
+}
+
+function unkept(mut chatting: chat.Chatting, history: dialog.Turn[], line: string): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+  chatting.status = 1
+  chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
+  chat.note(line)
+  return "done"
+}
+
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const record = chatting.kept.record
+  const session = lineage.own()
+  if (session == null) {
+    chat.note(NO_RECORD)
+    return "done"
+  }
+  if (session.askedAt == null) {
+    chat.note(NOTHING_ASKED)
+    return "done"
+  }
+  const history = conversation.history(record)
+  chat.working(WRITING_THE_NOTE, clock.now())
+  const request = chat.offered(chatting)
+  const ask: dialog.Turn = { role: "user", parts: [dialog.text(prompts.HANDOFF_ASK)] }
+  const asking: dialog.Request = { ...request, history: [...history, ask], effort: modelEffort.resolveEffortTruth(chatting.target, "low").wire }
+  const first = sideQuestion.ask(chatting.target, asking, prompts.HANDOFF_TOOLS, HANDOFF_TURNS)
+  if (chat.stopped()) {
+    return unkept(chatting, history, STOPPED)
+  }
+  if (first.reply.fault != null || first.text.trim() == "") {
+    return unkept(chatting, history, NONE_GIVEN)
+  }
+  let text = first.text
+  const measure = handoffNovelty.measureNovelty(text, lineage.previousNote())
+  if (measure.reask) {
+    const again: dialog.Request = { ...asking, history: [...asking.history, ...first.asked, { role: "assistant", parts: first.reply.parts }, { role: "user", parts: [dialog.text(handoffNovelty.handoffReask(measure))] }] }
+    const second = sideQuestion.ask(chatting.target, again, prompts.HANDOFF_TOOLS, HANDOFF_TURNS)
+    if (chat.stopped()) {
+      return unkept(chatting, history, STOPPED)
+    }
+    if (second.reply.fault == null && second.text.trim() != "") {
+      text = second.text
+    }
+  }
+  const size = characters(text)
+  if (size > prompts.HANDOFF_TEXT_CAP) {
+    return unkept(chatting, history, `No note was kept: it was ${inThousands(size)} characters, and a note is kept exactly as written only up to ${inThousands(prompts.HANDOFF_TEXT_CAP)}.`)
+  }
+  const now = clock.now()
+  if (!lineage.noted(text, now)) {
+    return unkept(chatting, history, NOT_WRITTEN)
+  }
+  if (!chat.screened()) {
+    chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), now)
+    chat.show(text)
+    return "done"
+  }
+  if (!clearCommand.fresh(chatting, now)) {
+    return unkept(chatting, history, "The note is kept. A fresh session could not start, so this one stays.")
+  }
+  const given = lineage.noteGivenLine(now)
+  if (given != null) {
+    chat.show(`${style.paint(given, style.role("dim"))}\n`)
+  }
+  chat.note(`Note kept for the next session (${inThousands(size)} characters).`)
+  return "done"
+}
