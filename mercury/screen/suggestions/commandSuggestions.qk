@@ -259,3 +259,49 @@ function findSlashCommandPositions(text: string): Position[] {
   }
   return positions
 }
+
+type MidInputSlashCommand = { token: string, startPos: int, partialCommand: string }
+
+type BestMatch = { suffix: string, fullCommand: string }
+
+function blankByte(c: int): bool {
+  return c == 32 || (c >= 9 && c <= 13)
+}
+
+function findMidInputSlashCommand(input: string, cursorOffset: int): MidInputSlashCommand | null {
+  let start = cursorOffset
+  while (start > 0) {
+    const c = input.charCodeAt(start - 1)
+    if (!commandNameByte(c, false)) {
+      break
+    }
+    start -= 1
+  }
+  if (start < 2 || input.charCodeAt(start - 1) != 47 || !blankByte(input.charCodeAt(start - 2))) {
+    return null
+  }
+  const slashPos = start - 1
+  let end = cursorOffset
+  while (end < input.length && !blankByte(input.charCodeAt(end))) {
+    end += 1
+  }
+  const token = input.slice(slashPos, end)
+  if (cursorOffset > slashPos + token.length) {
+    return null
+  }
+  return { token, startPos: slashPos, partialCommand: input.slice(start, cursorOffset) }
+}
+
+function getBestCommandMatch(partialCommand: string, list: commands.Command[]): BestMatch | null {
+  if (partialCommand == "") {
+    return null
+  }
+  const lowerPartial = partialCommand.toLowerCase()
+  for (const suggestion of generateCommandSuggestions(`/${partialCommand}`, list)) {
+    const fullCommand = suggestion.name
+    if (fullCommand.toLowerCase().startsWith(lowerPartial) && fullCommand.length > partialCommand.length) {
+      return { suffix: fullCommand.slice(partialCommand.length), fullCommand }
+    }
+  }
+  return null
+}

@@ -1,6 +1,6 @@
 type State = { selected: int, navigated: bool, dismissedFor: string | null }
 
-type Shown = { suggestions: commandSuggestions.CommandSuggestionItem[], argumentHint: string, files: fileSuggestions.SuggestionItem[] }
+type Shown = { suggestions: commandSuggestions.CommandSuggestionItem[], argumentHint: string, files: fileSuggestions.SuggestionItem[], ghost: textInput.InlineGhostText | null }
 
 type Replaced = { text: string, at: int }
 
@@ -11,17 +11,73 @@ function start(): State {
 }
 
 function nothing(): Shown {
-  return { suggestions: [], argumentHint: "", files: [] }
+  return { suggestions: [], argumentHint: "", files: [], ghost: null }
 }
 
-function shown(state: State, input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string, now: int): Shown {
+function promptGhostOf(mode: textInput.InputMode, input: string, cursorOffset: int): textInput.InlineGhostText | null {
+  if (mode != "prompt") {
+    return null
+  }
+  const midCommand = commandSuggestions.findMidInputSlashCommand(input, cursorOffset)
+  if (midCommand == null) {
+    return null
+  }
+  const best = commandSuggestions.getBestCommandMatch(midCommand.partialCommand, commands.builtinCommands())
+  if (best == null) {
+    return null
+  }
+  return { text: best.suffix, fullCommand: best.fullCommand, insertPosition: midCommand.startPos + 1 + midCommand.partialCommand.length }
+}
+
+function shellGhostOf(input: string, now: int): textInput.InlineGhostText | null {
+  if (input.trim() == "") {
+    return null
+  }
+  const match = shellHistoryCompletion.getShellHistoryCompletion(input, now)
+  return match == null ? null : { text: match.suffix, fullCommand: match.fullCommand, insertPosition: input.length }
+}
+
+function shown(state: State, input: string, cursor: int, mode: textInput.InputMode, windows: bool, home: string, now: int, seats: helmLanesModelTypes.CrewSeat[]): Shown {
   if (state.dismissedFor == input) {
     return nothing()
+  }
+  const ghost = promptGhostOf(mode, input, cursor)
+  if (ghost != null) {
+    return { ...nothing(), ghost }
+  }
+  if (mode == "bash") {
+    return { ...nothing(), ghost: shellGhostOf(input, now) }
+  }
+  const agents = typeaheadLadder.ladderMentions(input, cursor, seats)
+  if (agents.length > 0) {
+    return { ...nothing(), files: agents }
   }
   if (typeaheadLadder.handlesCommands(input, cursor, mode)) {
     return typeaheadLadder.ladderCommands(input, cursor, mode, commands.builtinCommands())
   }
   return { ...nothing(), files: typeaheadLadder.ladderPaths(input, cursor, mode, windows, home, now) }
+}
+
+function acceptGhost(input: string, cursor: int, mode: textInput.InputMode, ghost: textInput.InlineGhostText): Replaced | null {
+  if (mode == "bash") {
+    return { text: ghost.fullCommand, at: ghost.fullCommand.length }
+  }
+  const midCommand = commandSuggestions.findMidInputSlashCommand(input, cursor)
+  if (midCommand == null) {
+    return null
+  }
+  const before = input.slice(0, midCommand.startPos)
+  const after = input.slice(midCommand.startPos + 1 + midCommand.partialCommand.length)
+  const replaced = `${before}/${ghost.fullCommand} `
+  return { text: replaced + after, at: replaced.length }
+}
+
+function acceptCrewmate(input: string, cursor: int, suggestion: fileSuggestions.SuggestionItem): Replaced | null {
+  const start = typeaheadLadder.mentionStart(input, cursor)
+  if (start < 0) {
+    return null
+  }
+  return { text: input.slice(0, start) + suggestion.displayText + " " + input.slice(cursor), at: start + suggestion.displayText.length + 1 }
 }
 
 function findLongestCommonPrefix(suggestions: fileSuggestions.SuggestionItem[]): string {

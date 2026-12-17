@@ -27,6 +27,7 @@ function facts(state: AppStateStore.AppState): composer.Facts {
     tokenWarning: state.tokenWarning,
     motion: motionGovernor.idleMotionLevel(state.motion, "glyphs", state.pointer.focused),
     reducedMotion: state.motion.reducedMotion,
+    seats: state.crew,
     selected: selection.held(state.pointer.selection) || composerSelection.text(state.composer) != ""
   }
 }

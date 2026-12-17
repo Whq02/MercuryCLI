@@ -1,0 +1,42 @@
+const CORPUS_TTL_MS = 60000
+const CORPUS_CAP = 50
+
+type ShellHistoryMatch = { fullCommand: string, suffix: string }
+
+let corpus: string[] = []
+let cachedAt = -1
+
+door function getCorpus(now: int): string[] {
+  if (cachedAt >= 0 && now - cachedAt < CORPUS_TTL_MS) {
+    return corpus
+  }
+  let commands: string[] = []
+  for (const entry of promptHistory.getHistory()) {
+    if (!entry.display.startsWith("!")) {
+      continue
+    }
+    const command = entry.display.slice(1).trim()
+    if (command.length == 0 || commands.includes(command)) {
+      continue
+    }
+    commands.push(command)
+    if (commands.length >= CORPUS_CAP) {
+      break
+    }
+  }
+  corpus = commands
+  cachedAt = now
+  return commands
+}
+
+function getShellHistoryCompletion(input: string, now: int): ShellHistoryMatch | null {
+  if (input.length < 2 || input.trim() == "") {
+    return null
+  }
+  for (const command of getCorpus(now)) {
+    if (command.startsWith(input) && command != input) {
+      return { fullCommand: command, suffix: command.slice(input.length) }
+    }
+  }
+  return null
+}

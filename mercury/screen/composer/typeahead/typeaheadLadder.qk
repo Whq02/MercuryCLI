@@ -32,3 +32,55 @@ function ladderPaths(input: string, cursor: int, mode: textInput.InputMode, wind
   const search = typeaheadTokens.extractSearchToken(token)
   return pathCompletion.isPathLikeToken(search) ? pathCompletion.getPathCompletions(search, pathCompletion.DEFAULT_MAX_RESULTS, windows, home, now) : unifiedSuggestions.generateUnifiedSuggestions(search, false, windows, home)
 }
+
+function mentionByte(c: int): bool {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95 || c == 45
+}
+
+function mentionStart(input: string, cursor: int): int {
+  let at = cursor
+  while (at > 0 && mentionByte(input.charCodeAt(at - 1))) {
+    at -= 1
+  }
+  if (at == 0 || input.charCodeAt(at - 1) != 64) {
+    return -1
+  }
+  const start = at - 1
+  if (start > 0 && !commandSuggestions.blankByte(input.charCodeAt(start - 1))) {
+    return -1
+  }
+  return start
+}
+
+function seatStatus(seat: helmLanesModelTypes.CrewSeat): string {
+  switch (seat.state) {
+    case "running":
+      return "running"
+    case "failed":
+      return "failed"
+    case "stopped":
+      return "killed"
+    default:
+      return "completed"
+  }
+}
+
+function ladderMentions(input: string, cursor: int, seats: helmLanesModelTypes.CrewSeat[]): fileSuggestions.SuggestionItem[] {
+  const start = mentionStart(input, cursor)
+  if (start < 0) {
+    return []
+  }
+  const query = input.slice(start + 1, cursor).toLowerCase()
+  let seen: string[] = []
+  let items: fileSuggestions.SuggestionItem[] = []
+  for (const seat of seats) {
+    if (seen.includes(seat.name)) {
+      continue
+    }
+    seen.push(seat.name)
+    if (seat.name.toLowerCase().startsWith(query)) {
+      items.push({ id: `dm-${seat.name}`, displayText: `@${seat.name}`, description: `send a message \u{b7} ${seatStatus(seat)}` })
+    }
+  }
+  return items
+}

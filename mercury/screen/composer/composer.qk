@@ -4,7 +4,7 @@ const CLEARED_NOTIFICATION_MS = 1500
 const EDIT_HISTORY_NOTIFICATION_MS = 2000
 const DANGLING_NOTICE_MS = 8000
 
-type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, crew: string, now: int, system: string, home: string, compact: bool, crewmate: useCrewmateModel.CrewmateIdentity | null, viewingCrewmateName: string, redirected: bool, viewedLive: bool | null, tokenWarning: TokenWarning.Line | null, motion: string, reducedMotion: bool, selected: bool }
+type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, crew: string, now: int, system: string, home: string, compact: bool, crewmate: useCrewmateModel.CrewmateIdentity | null, viewingCrewmateName: string, redirected: bool, viewedLive: bool | null, tokenWarning: TokenWarning.Line | null, motion: string, reducedMotion: bool, seats: helmLanesModelTypes.CrewSeat[], selected: bool }
 
 type Raised = { top: int, rows: int }
 
@@ -26,10 +26,14 @@ function suggested(c: Composer, facts: Facts): useTypeahead.Shown {
   if (c.recall.historyIndex != 0 || c.search.searching) {
     return useTypeahead.nothing()
   }
-  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now)
+  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode, facts.system == "windows", facts.home, facts.now, facts.seats)
 }
 
 function completed(c: Composer, files: fileSuggestions.SuggestionItem[], index: int, viaEnter: bool): Composer {
+  if (files[index].id.startsWith("dm-")) {
+    const mention = useTypeahead.acceptCrewmate(c.input.text, c.input.at, files[index])
+    return mention == null ? { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } } : { ...c, input: { ...c.input, text: mention.text, at: mention.at, goal: -1 }, typeahead: useTypeahead.start() }
+  }
   const indexed = files[index].id.startsWith("file-")
   const replaced = indexed ? useTypeahead.acceptFile(c.input.text, c.input.at, files, files[index], c.mode, viaEnter) : useTypeahead.acceptDirectory(c.input.text, c.input.at, files[index])
   if (replaced == null) {
@@ -51,7 +55,7 @@ function view(c: Composer, facts: Facts, width: int, height: int): View {
     return { rows: [...lead, ...surface.rows], row: lead.length + surface.row, column: surface.column, overlay: [], raised: { top: lead.length, rows: surface.rows.length } }
   }
   const shown = suggested(c, facts)
-  const body = composerView.composerView(c, facts, width, height, shown.argumentHint)
+  const body = composerView.composerView(c, facts, width, height, shown.argumentHint, shown.ghost)
   const overlay = shown.files.length > 0 ? ComposerFooterSuggestions.UnifiedSuggestions(shown.files, useTypeahead.selectedOf(c.typeahead, shown.files.length), width) : ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions, useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width)
   return { rows: [...lead, ...body.rows], row: covered(c) || c.search.searching || c.input.text == "" ? -1 : lead.length + body.row, column: body.column, overlay, raised: null }
 }
@@ -344,6 +348,13 @@ function keyed(c: Composer, key: keys.Key, bound: string, facts: Facts, columns:
   const listed = suggested(c, facts)
   const suggestions = listed.suggestions
   const count = max(suggestions.length, listed.files.length)
+  const ghost = listed.ghost
+  if (ghost != null && count == 0 && key.name == "tab" && !key.shift) {
+    const taken = useTypeahead.acceptGhost(c.input.text, c.input.at, c.mode, ghost)
+    if (taken != null) {
+      return edited({ ...c, input: { ...c.input, text: taken.text, at: taken.at, goal: -1 }, typeahead: useTypeahead.start() })
+    }
+  }
   if (count > 0) {
     if (key.name == "escape") {
       return edited({ ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } })
