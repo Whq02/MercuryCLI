@@ -1,26 +1,30 @@
-type Look = "lineStart" | "lineEnd" | "textStart" | "textEnd" | "word" | "notWord"
+type Look = "lineStart" | "lineEnd" | "textStart" | "textEnd" | "word" | "notWord" | "wordStart" | "wordEnd" | "wordStartHalf" | "wordEndHalf"
 
 type Node =
   | { kind: "empty" }
   | { kind: "text", text: string }
   | { kind: "class", ranges: int[] }
-  | { kind: "look", look: Look }
+  | { kind: "look", look: Look, wide: bool }
   | { kind: "group", index: int, inner: Node }
   | { kind: "repeat", min: int, max: int, greedy: bool, inner: Node }
   | { kind: "concat", items: Node[] }
   | { kind: "either", items: Node[] }
+  | { kind: "around", behind: bool, negated: bool, inner: Node }
+  | { kind: "atomic", inner: Node }
+  | { kind: "back", index: int, name: string, fold: bool }
+  | { kind: "keep" }
 
 type Parsed = { root: Node, names: string[] }
 
 type BadPattern = { at: int, reason: string }
 
-type Frame = { items: Node[], branches: Node[], at: int, index: int, flags: int, ready: int }
+type Frame = { items: Node[], branches: Node[], at: int, index: int, flags: int, ready: int, mode: int }
 
 type Level = { at: int, negated: bool, loose: int[], fixed: int[], left: int[], op: string }
 
 type Member = { code: int, last: int, ranges: int[] }
 
-type Parser = { pattern: string, at: int, flags: int, frames: Frame[], names: string[], pairs: int[], trios: int[] }
+type Parser = { pattern: string, at: int, flags: int, frames: Frame[], names: string[], word: int[], numbered: int[], wanted: string[], asked: int[] }
 
 const CASELESS = 1
 const LINES = 2
@@ -28,14 +32,22 @@ const DOTALL = 4
 const SPACED = 8
 const LAZY = 16
 const GREP = 32
+const UNICODE = 64
+const LINEAR = 128
+const GROUP = 0
+const ATOMIC = 1
+const AHEAD = 2
+const NOT_AHEAD = 3
+const BEHIND = 4
+const NOT_BEHIND = 5
 const DEPTH = 100
 const MOST = 1000
 const LAST = 0x10ffff
 
 function parse(pattern: string, flags: string): Parsed fails BadPattern {
-  let p: Parser = { pattern: pattern, at: 0, flags: 0, frames: [frame(0, 0, 0)], names: [""], pairs: [], trios: [] }
+  let p: Parser = { pattern: pattern, at: 0, flags: 0, frames: [frame(0, 0, 0, GROUP)], names: [""], word: [], numbered: [], wanted: [], asked: [] }
   for (let i = 0; i < flags.length; i += 1) {
-    const bit = flags[i] == "l" ? GREP : letter(flags[i])
+    const bit = flags[i] == "l" ? GREP : flags[i] == "t" ? LINEAR : letter(flags[i])
     if (bit == 0) fail BadPattern { at: 0, reason: `unknown flag ${flags[i]}` }
     p.flags = p.flags | bit
   }
@@ -49,11 +61,17 @@ function parse(pattern: string, flags: string): Parsed fails BadPattern {
   }
   const top = p.frames.length - 1
   if (top > 0) fail BadPattern { at: p.frames[top].at, reason: "unclosed group" }
+  for (let k = 0; k < p.numbered.length; k += 2) {
+    if (p.numbered[k] >= p.names.length) fail BadPattern { at: p.numbered[k + 1], reason: "reference to a group that does not exist" }
+  }
+  for (let k = 0; k < p.wanted.length; k += 1) {
+    if (p.names.indexOf(p.wanted[k]) < 0) fail BadPattern { at: p.asked[k], reason: "reference to a group name that does not exist" }
+  }
   return { root: choice(p.frames[0].branches, sequence(p.frames[0].items)), names: p.names }
 }
 
-function frame(at: int, index: int, flags: int): Frame {
-  return { items: [], branches: [], at: at, index: index, flags: flags, ready: 0 }
+function frame(at: int, index: int, flags: int, mode: int): Frame {
+  return { items: [], branches: [], at: at, index: index, flags: flags, ready: 0, mode: mode }
 }
 
 function step(mut p: Parser) fails BadPattern {
@@ -104,12 +122,45 @@ function open(mut p: Parser) fails BadPattern {
   let index = p.names.length
   let flags = p.flags
   const text = p.pattern
-  if (text.startsWith("?=", p.at) || text.startsWith("?!", p.at) || text.startsWith("?<=", p.at) || text.startsWith("?<!", p.at)) {
+  let mode = GROUP
+  if (text.startsWith("?#", p.at)) {
+    const end = text.indexOf(")", p.at)
+    if (end < 0) fail BadPattern { at: start, reason: "unclosed group" }
+    p.at = end + 1
+    return
+  }
+  if (text.startsWith("?(", p.at)) fail BadPattern { at: start, reason: "conditional groups are not supported" }
+  if (text.startsWith("?P>", p.at) || text.startsWith("?&", p.at) || text.startsWith("?R)", p.at) || p.at + 1 < text.length && text[p.at] == "?" && (digit(text.charCodeAt(p.at + 1)) || (text[p.at + 1] == "-" || text[p.at + 1] == "+") && p.at + 2 < text.length && digit(text.charCodeAt(p.at + 2)))) {
+    fail BadPattern { at: start, reason: "recursion is not supported" }
+  }
+  const linear = (p.flags & LINEAR) != 0
+  if (linear && (text.startsWith("?=", p.at) || text.startsWith("?!", p.at) || text.startsWith("?<=", p.at) || text.startsWith("?<!", p.at))) {
     fail BadPattern { at: start, reason: "look-around is not supported" }
   }
-  if (text.startsWith("?P<", p.at) || text.startsWith("?<", p.at)) {
+  if (linear && text.startsWith("?>", p.at)) fail BadPattern { at: start, reason: "atomic groups are not supported" }
+  if (text.startsWith("?P=", p.at)) {
+    if (linear) fail BadPattern { at: start, reason: "backreferences are not supported" }
+    p.at += 3
+    const name = named(p, ")")
+    reference(p, start, name)
+    return
+  }
+  if (text.startsWith("?=", p.at) || text.startsWith("?!", p.at) || text.startsWith("?>", p.at)) {
+    mode = text[p.at + 1] == "=" ? AHEAD : text[p.at + 1] == "!" ? NOT_AHEAD : ATOMIC
+    p.at += 2
+    index = 0
+  } else if (text.startsWith("?<=", p.at) || text.startsWith("?<!", p.at)) {
+    mode = text[p.at + 2] == "=" ? BEHIND : NOT_BEHIND
+    p.at += 3
+    index = 0
+  } else if (text.startsWith("?P<", p.at) || text.startsWith("?<", p.at) || text.startsWith("?'", p.at)) {
+    const quote = text[p.at + 1] == "'"
     p.at += text[p.at + 1] == "P" ? 3 : 2
-    p.names.push(named(p))
+    const name = named(p, quote ? "'" : ">")
+    for (const other of p.names) {
+      if (other == name) fail BadPattern { at: start, reason: "duplicate group name" }
+    }
+    p.names.push(name)
   } else if (text.startsWith("?", p.at)) {
     p.at += 1
     index = 0
@@ -125,8 +176,14 @@ function open(mut p: Parser) fails BadPattern {
   } else {
     p.names.push("")
   }
-  p.frames.push(frame(start, index, p.flags))
+  p.frames.push(frame(start, index, p.flags, mode))
   p.flags = flags
+}
+
+function reference(mut p: Parser, start: int, name: string) {
+  p.wanted.push(name)
+  p.asked.push(start)
+  push(p, { kind: "back", index: -1, name: name, fold: (p.flags & CASELESS) != 0 })
 }
 
 function close(mut p: Parser) fails BadPattern {
@@ -137,12 +194,18 @@ function close(mut p: Parser) fails BadPattern {
   p.frames.pop()
   const node = choice(f.branches, sequence(f.items))
   p.flags = f.flags
-  push(p, f.index > 0 ? { kind: "group", index: f.index, inner: node } : node)
+  if (f.mode == ATOMIC) {
+    push(p, { kind: "atomic", inner: node })
+  } else if (f.mode != GROUP) {
+    push(p, { kind: "around", behind: f.mode == BEHIND || f.mode == NOT_BEHIND, negated: f.mode == NOT_AHEAD || f.mode == NOT_BEHIND, inner: node })
+  } else {
+    push(p, f.index > 0 ? { kind: "group", index: f.index, inner: node } : node)
+  }
 }
 
-function named(mut p: Parser): string fails BadPattern {
+function named(mut p: Parser, close: string): string fails BadPattern {
   const from = p.at
-  while (p.at < p.pattern.length && p.pattern[p.at] != ">") {
+  while (p.at < p.pattern.length && p.pattern[p.at] != close) {
     const c = p.pattern.charCodeAt(p.at)
     const word = alpha(c) || c == 95 || (p.at > from && (digit(c) || c == 46 || c == 91 || c == 93))
     if (!word) fail BadPattern { at: p.at, reason: "invalid group name" }
@@ -151,9 +214,6 @@ function named(mut p: Parser): string fails BadPattern {
   if (p.at >= p.pattern.length) fail BadPattern { at: from, reason: "unclosed group name" }
   if (p.at == from) fail BadPattern { at: from, reason: "empty group name" }
   const name = p.pattern.slice(from, p.at)
-  for (const other of p.names) {
-    if (other == name) fail BadPattern { at: from, reason: "duplicate group name" }
-  }
   p.at += 1
   return name
 }
@@ -191,14 +251,13 @@ function letter(c: string): int {
     case "s": return DOTALL
     case "x": return SPACED
     case "U": return LAZY
+    case "u": return UNICODE
   }
   return 0
 }
 
 function target(p: Parser, start: int) fails BadPattern {
-  const ready = p.frames[p.frames.length - 1].ready
-  if (ready == 0) fail BadPattern { at: start, reason: "repetition operator missing expression" }
-  if (ready == 2) fail BadPattern { at: start, reason: "nested repetition operator" }
+  if (p.frames[p.frames.length - 1].ready == 0) fail BadPattern { at: start, reason: "repetition operator missing expression" }
 }
 
 function counted(mut p: Parser) fails BadPattern {
@@ -242,16 +301,21 @@ function blank(mut p: Parser) {
 
 function repeat(mut p: Parser, min: int, max: int) {
   let greedy = (p.flags & LAZY) == 0
+  let possessive = false
   if (p.at < p.pattern.length && p.pattern[p.at] == "?") {
     greedy = !greedy
+    p.at += 1
+  } else if (p.at < p.pattern.length && p.pattern[p.at] == "+" && (p.flags & LINEAR) == 0) {
+    possessive = true
     p.at += 1
   }
   const top = p.frames.length - 1
   const last = p.frames[top].items[p.frames[top].items.length - 1]
   p.frames[top].items.pop()
-  p.frames[top].ready = 2
   if ((min == 1 && max == 1) || last.kind == "empty") {
     p.frames[top].items.push(last)
+  } else if (possessive) {
+    p.frames[top].items.push({ kind: "atomic", inner: { kind: "repeat", min: min, max: max, greedy: true, inner: last } })
   } else {
     p.frames[top].items.push({ kind: "repeat", min: min, max: max, greedy: greedy, inner: last })
   }
@@ -300,28 +364,115 @@ function choice(branches: Node[], last: Node): Node {
 }
 
 function anchor(line: bool, end: bool): Node {
-  if (line && end) return { kind: "look", look: "lineEnd" }
-  if (line) return { kind: "look", look: "lineStart" }
-  if (end) return { kind: "look", look: "textEnd" }
-  return { kind: "look", look: "textStart" }
+  if (line && end) return { kind: "look", look: "lineEnd", wide: false }
+  if (line) return { kind: "look", look: "lineStart", wide: false }
+  if (end) return { kind: "look", look: "textEnd", wide: false }
+  return { kind: "look", look: "textStart", wide: false }
 }
 
 function escape(mut p: Parser): Node fails BadPattern {
   const start = p.at
-  const c = start + 1 < p.pattern.length ? p.pattern[start + 1] : ""
-  if (c == "b" && p.pattern.startsWith("{", start + 2) && start + 3 < p.pattern.length && (p.pattern.charCodeAt(start + 3) | 32) >= 97 && (p.pattern.charCodeAt(start + 3) | 32) <= 122) {
-    fail BadPattern { at: start, reason: "\\b{...} is not supported" }
+  const text = p.pattern
+  const c = start + 1 < text.length ? text[start + 1] : ""
+  const wide = (p.flags & UNICODE) != 0
+  if (c == "b" && text.startsWith("{", start + 2) && start + 3 < text.length && alpha(text.charCodeAt(start + 3))) {
+    const end = text.indexOf("}", start)
+    const name = end < 0 ? "" : text.slice(start + 3, end)
+    p.at = end + 1
+    if (name == "start") return { kind: "look", look: "wordStart", wide: wide }
+    if (name == "end") return { kind: "look", look: "wordEnd", wide: wide }
+    if (name == "start-half") return { kind: "look", look: "wordStartHalf", wide: wide }
+    if (name == "end-half") return { kind: "look", look: "wordEndHalf", wide: wide }
+    fail BadPattern { at: start, reason: "unknown word boundary" }
   }
-  if (c == "<" || c == ">") fail BadPattern { at: start, reason: "\\< and \\> are not supported" }
-  if (c == "b" || c == "B" || c == "A" || c == "z") {
+  if (c == "b" || c == "B" || c == "<" || c == ">" || c == "A" || c == "z" || c == "Z" || c == "K") {
     p.at = start + 2
-    if (c == "b") return { kind: "look", look: "word" }
-    if (c == "B") return { kind: "look", look: "notWord" }
-    return anchor((p.flags & GREP) != 0, c == "z")
+    if (c == "b") return { kind: "look", look: "word", wide: wide }
+    if (c == "B") return { kind: "look", look: "notWord", wide: wide }
+    if (c == "<") return { kind: "look", look: "wordStart", wide: wide }
+    if (c == ">") return { kind: "look", look: "wordEnd", wide: wide }
+    if ((c == "K" || c == "Z") && (p.flags & LINEAR) != 0) fail BadPattern { at: start, reason: `\\${c} is not supported` }
+    if (c == "K") return { kind: "keep" }
+    if (c == "Z" && (p.flags & GREP) == 0) {
+      const last: Node = { kind: "concat", items: [{ kind: "repeat", min: 0, max: 1, greedy: true, inner: { kind: "text", text: "\n" } }, anchor(false, true)] }
+      return { kind: "around", behind: false, negated: false, inner: last }
+    }
+    return anchor((p.flags & GREP) != 0, c != "A")
+  }
+  if (c == "X" || c == "G") fail BadPattern { at: start, reason: `\\${c} is not supported` }
+  if (c == "R") {
+    p.at = start + 2
+    const breaks = classNode(p, [10, 13, 0x85, 0x85, 0x2028, 0x2029])
+    if ((p.flags & GREP) != 0) return breaks
+    const either: Node = { kind: "either", items: [{ kind: "text", text: "\r\n" }, breaks] }
+    return (p.flags & LINEAR) != 0 ? either : { kind: "atomic", inner: either }
+  }
+  if (c == "Q") {
+    const end = text.indexOf("\\E", start + 2)
+    const stop = end < 0 ? text.length : end
+    let last: Node = { kind: "empty" }
+    p.at = start + 2
+    while (p.at < stop) {
+      if (last.kind != "empty") push(p, last)
+      last = literal(p)
+    }
+    p.at = end < 0 ? stop : stop + 2
+    return last
+  }
+  const numeral = c.length == 1 && digit(text.charCodeAt(start + 1)) && c != "0"
+  if ((c == "k" || c == "g" || numeral) && (p.flags & LINEAR) != 0) fail BadPattern { at: start, reason: "backreferences are not supported" }
+  if (c == "k" || c == "g") {
+    return backward(p, start)
+  }
+  if (numeral) {
+    p.at = start + 1
+    let n = 0
+    while (p.at < text.length && digit(text.charCodeAt(p.at)) && n < 100000) {
+      n = n * 10 + text.charCodeAt(p.at) - 48
+      p.at += 1
+    }
+    return numbered(p, start, n)
   }
   const m = escaped(p)
   if (m.code < 0) return classNode(p, m.ranges)
   return character(p, m.code, encode(m.code))
+}
+
+function numbered(mut p: Parser, start: int, n: int): Node {
+  p.numbered.push(n)
+  p.numbered.push(start)
+  return { kind: "back", index: n, name: "", fold: (p.flags & CASELESS) != 0 }
+}
+
+function backward(mut p: Parser, start: int): Node fails BadPattern {
+  const text = p.pattern
+  const open = start + 2 < text.length ? text[start + 2] : ""
+  const close = open == "{" ? "}" : open == "<" ? ">" : open == "'" ? "'" : ""
+  const subroutine = text[start + 1] == "g" && close != "" && close != "}"
+  if (subroutine) fail BadPattern { at: start, reason: "recursion is not supported" }
+  if (close == "" && text[start + 1] == "k") fail BadPattern { at: start, reason: "unknown escape" }
+  p.at = close == "" ? start + 2 : start + 3
+  const relative = p.at < text.length && text[p.at] == "-"
+  if (relative) p.at += 1
+  if (p.at < text.length && digit(text.charCodeAt(p.at)) && text[start + 1] == "g") {
+    let n = 0
+    while (p.at < text.length && digit(text.charCodeAt(p.at)) && n < 100000) {
+      n = n * 10 + text.charCodeAt(p.at) - 48
+      p.at += 1
+    }
+    if (close != "") {
+      if (p.at >= text.length || text[p.at] != close) fail BadPattern { at: start, reason: "unclosed group reference" }
+      p.at += 1
+    }
+    const index = relative ? p.names.length - n : n
+    if (index < 1) fail BadPattern { at: start, reason: "reference to a group that does not exist" }
+    return numbered(p, start, index)
+  }
+  if (relative || close == "") fail BadPattern { at: start, reason: "unknown escape" }
+  const name = named(p, close)
+  p.wanted.push(name)
+  p.asked.push(start)
+  return { kind: "back", index: -1, name: name, fold: (p.flags & CASELESS) != 0 }
 }
 
 function escaped(mut p: Parser): Member fails BadPattern {
@@ -330,12 +481,17 @@ function escaped(mut p: Parser): Member fails BadPattern {
   const c = p.pattern.charCodeAt(start + 1)
   p.at = start + 2
   switch (p.pattern[start + 1]) {
-    case "d": return perl(ascii("digit"), false)
-    case "D": return perl(ascii("digit"), true)
-    case "s": return perl(ascii("space"), false)
-    case "S": return perl(ascii("space"), true)
-    case "w": return perl(ascii("word"), false)
-    case "W": return perl(ascii("word"), true)
+    case "d": return perl(p, "digit", false)
+    case "D": return perl(p, "digit", true)
+    case "s": return perl(p, "space", false)
+    case "S": return perl(p, "space", true)
+    case "w": return perl(p, "word", false)
+    case "W": return perl(p, "word", true)
+    case "h": return { code: -1, last: -1, ranges: blanks() }
+    case "H": return { code: -1, last: -1, ranges: negate(blanks()) }
+    case "N": return { code: -1, last: -1, ranges: [0, 9, 11, LAST] }
+    case "e": return scalar(27)
+    case "0": return scalar(octal(p))
     case "a": return scalar(7)
     case "f": return scalar(12)
     case "t": return scalar(9)
@@ -345,16 +501,68 @@ function escaped(mut p: Parser): Member fails BadPattern {
     case "x": return scalar(hex(p, start, 2))
     case "u": return scalar(hex(p, start, 4))
     case "U": return scalar(hex(p, start, 8))
-    case "p":
-    case "P": fail BadPattern { at: start, reason: "Unicode classes are not supported" }
+    case "p": return property(p, start, false)
+    case "P": return property(p, start, true)
   }
-  if (digit(c)) fail BadPattern { at: start, reason: "backreferences are not supported" }
   if (c < 128 && !digit(c) && !alpha(c) && c != 60 && c != 62) return scalar(c)
   fail BadPattern { at: start, reason: "unknown escape" }
 }
 
-function perl(set: int[], negated: bool): Member {
+function perl(mut p: Parser, name: string, negated: bool): Member {
+  let set = ascii(name)
+  if ((p.flags & UNICODE) != 0) {
+    if (name == "word" && p.word.length == 0) p.word = regexunicode.word()
+    set = name == "word" ? p.word : name == "digit" ? regexunicode.digit() : regexunicode.space()
+  }
   return { code: -1, last: -1, ranges: negated ? negate(set) : set }
+}
+
+function blanks(): int[] {
+  return [9, 9, 32, 32, 0xa0, 0xa0, 0x1680, 0x1680, 0x180e, 0x180e, 0x2000, 0x200a, 0x202f, 0x202f, 0x205f, 0x205f, 0x3000, 0x3000]
+}
+
+function octal(mut p: Parser): int {
+  let n = 0
+  let seen = 0
+  while (seen < 2 && p.at < p.pattern.length && p.pattern.charCodeAt(p.at) >= 48 && p.pattern.charCodeAt(p.at) <= 55) {
+    n = n * 8 + p.pattern.charCodeAt(p.at) - 48
+    p.at += 1
+    seen += 1
+  }
+  return n
+}
+
+function property(mut p: Parser, start: int, negated: bool): Member fails BadPattern {
+  const text = p.pattern
+  if (p.at >= text.length) fail BadPattern { at: start, reason: "incomplete escape" }
+  let name = text[p.at]
+  let flipped = negated
+  if (name == "{") {
+    const end = text.indexOf("}", p.at)
+    if (end < 0) fail BadPattern { at: start, reason: "unclosed Unicode class" }
+    name = text.slice(p.at + 1, end)
+    p.at = end + 1
+    if (name.startsWith("^")) {
+      flipped = !flipped
+      name = name.slice(1)
+    }
+  } else {
+    p.at += runeSize(text, p.at)
+  }
+  let cut = name.indexOf("!=")
+  let width = 2
+  if (cut >= 0) {
+    flipped = !flipped
+  } else {
+    cut = name.indexOf("=")
+    width = 1
+    if (cut < 0) cut = name.indexOf(":")
+  }
+  const found = cut < 0 ? regexunicode.named(name) : regexunicode.valued(name.slice(0, cut), name.slice(cut + width))
+  if (found == null) fail BadPattern { at: start, reason: "Unicode property not found" }
+  let set = canonical(found)
+  if ((p.flags & CASELESS) != 0) set = fold(set)
+  return { code: -1, last: -1, ranges: flipped ? negate(set) : set }
 }
 
 function scalar(code: int): Member {
@@ -410,7 +618,7 @@ function literal(mut p: Parser): Node {
 function character(mut p: Parser, code: int, bytes: string): Node {
   if (code == 10 && (p.flags & GREP) != 0) return { kind: "class", ranges: [] }
   if ((p.flags & CASELESS) != 0) {
-    const set = fold(p, [code, code])
+    const set = fold([code, code])
     if (set.length > 2 || set[0] != set[1]) return { kind: "class", ranges: set }
   }
   return { kind: "text", text: bytes }
@@ -527,7 +735,7 @@ function posix(mut p: Parser): int[] {
   let set = ascii(p.pattern.slice(p.at + (negated ? 3 : 2), end))
   if (set.length == 0) return []
   p.at = end + 2
-  if ((p.flags & CASELESS) != 0) set = fold(p, set)
+  if ((p.flags & CASELESS) != 0) set = fold(set)
   return negated ? negate(set) : set
 }
 
@@ -553,7 +761,7 @@ function ascii(name: string): int[] {
 
 function collect(mut p: Parser, level: Level): int[] {
   let set = canonical(level.loose)
-  if ((p.flags & CASELESS) != 0) set = fold(p, set)
+  if ((p.flags & CASELESS) != 0) set = fold(set)
   return canonical(join(set, level.fixed))
 }
 
@@ -650,28 +858,36 @@ function negate(set: int[]): int[] {
   return intersect(out, [0, 0xd7ff, 0xe000, LAST])
 }
 
-function fold(mut p: Parser, set: int[]): int[] {
-  if (p.pairs.length == 0) {
-    p.pairs = pairs()
-    p.trios = trios()
-  }
+function fold(set: int[]): int[] {
   let out = set
   for (let i = 0; i < set.length; i += 2) {
-    for (let k = 0; k < p.pairs.length; k += 4) {
-      if (set[i + 1] >= p.pairs[k] && set[i] <= p.pairs[k + 1] + p.pairs[k + 2]) partners(out, set[i], set[i + 1], p.pairs[k], p.pairs[k + 1], p.pairs[k + 2], p.pairs[k + 3])
+    for (let k = 0; k < TWINS.length; k += 4) {
+      if (set[i + 1] >= TWINS[k] && set[i] <= TWINS[k + 1] + TWINS[k + 2]) partners(out, set[i], set[i + 1], TWINS[k], TWINS[k + 1], TWINS[k + 2], TWINS[k + 3])
     }
-    for (let k = 0; k < p.trios.length; k += 4) {
+    for (let k = 0; k < TRIOS.length; k += 4) {
       let hit = false
-      for (let j = k; j < k + 4; j += 1) hit = hit || (p.trios[j] >= set[i] && p.trios[j] <= set[i + 1])
+      for (let j = k; j < k + 4; j += 1) hit = hit || (TRIOS[j] >= set[i] && TRIOS[j] <= set[i + 1])
       for (let j = k; j < k + 4 && hit; j += 1) {
-        if (p.trios[j] >= 0) {
-          out.push(p.trios[j])
-          out.push(p.trios[j])
+        if (TRIOS[j] >= 0) {
+          out.push(TRIOS[j])
+          out.push(TRIOS[j])
         }
       }
     }
   }
   return canonical(out)
+}
+
+function simple(code: int): int {
+  if (code < 128) return code >= 97 && code <= 122 ? code - 32 : code
+  for (let k = 0; k < TWINS.length; k += 4) {
+    const lower = code - TWINS[k + 2]
+    if (lower >= TWINS[k] && lower <= TWINS[k + 1] && (lower - TWINS[k]) % TWINS[k + 3] == 0) return lower
+  }
+  for (let k = 0; k < TRIOS.length; k += 4) {
+    if (code == TRIOS[k + 1] || code == TRIOS[k + 2] || code == TRIOS[k + 3]) return TRIOS[k]
+  }
+  return code
 }
 
 function partners(mut out: int[], lo: int, hi: int, first: int, last: int, delta: int, stride: int) {
@@ -733,8 +949,7 @@ function space(mut p: Parser) {
   p.at = skip(p, p.at)
 }
 
-function pairs(): int[] {
-  return [
+const TWINS = [
     65, 74, 32, 1, 76, 82, 32, 1, 84, 90, 32, 1, 192, 196, 32, 1, 198, 214, 32, 1, 216, 222, 32, 1, 223, 223, 7615, 1, 255, 255, 121, 1,
     256, 302, 1, 2, 306, 310, 1, 2, 313, 327, 1, 2, 330, 374, 1, 2, 377, 381, 1, 2, 384, 384, 195, 1, 385, 385, 210, 1, 386, 388, 1, 2,
     390, 390, 206, 1, 391, 391, 1, 1, 393, 394, 205, 1, 395, 395, 1, 1, 398, 398, 79, 1, 399, 399, 202, 1, 400, 400, 203, 1, 401, 401, 1, 1,
@@ -760,13 +975,10 @@ function pairs(): int[] {
     42931, 42931, 928, 1, 42932, 42946, 1, 2, 42951, 42953, 1, 2, 42956, 42970, 1, 2, 42997, 42997, 1, 1, 64261, 64261, 1, 1, 65313, 65338, 32, 1, 66560, 66599, 40, 1,
     66736, 66771, 40, 1, 66928, 66938, 39, 1, 66940, 66954, 39, 1, 66956, 66962, 39, 1, 66964, 66965, 39, 1, 68736, 68786, 64, 1, 68944, 68965, 32, 1, 71840, 71871, 32, 1,
     93760, 93791, 32, 1, 93856, 93880, 27, 1, 125184, 125217, 34, 1
-  ]
-}
+]
 
-function trios(): int[] {
-  return [
+const TRIOS = [
     75, 107, 8490, -1, 83, 115, 383, -1, 181, 924, 956, -1, 197, 229, 8491, -1, 452, 453, 454, -1, 455, 456, 457, -1, 458, 459, 460, -1, 497, 498, 499, -1, 837, 921, 953, 8126,
     914, 946, 976, -1, 917, 949, 1013, -1, 920, 952, 977, 1012, 922, 954, 1008, -1, 928, 960, 982, -1, 929, 961, 1009, -1, 931, 962, 963, -1, 934, 966, 981, -1, 937, 969, 8486, -1,
     1042, 1074, 7296, -1, 1044, 1076, 7297, -1, 1054, 1086, 7298, -1, 1057, 1089, 7299, -1, 1058, 1090, 7300, 7301, 1066, 1098, 7302, -1, 1122, 1123, 7303, -1, 7304, 42570, 42571, -1, 7776, 7777, 7835, -1
-  ]
-}
+]

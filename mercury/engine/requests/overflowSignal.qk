@@ -34,7 +34,7 @@ type Measured = { tokens: int, window: int }
 type Fault = { family: string, status: int | null, code: string, message: string, measured: Measured | null }
 
 function found(pattern: string, text: string): regex.Match | null {
-  let re = regex.compile(pattern, "i") catch {
+  const re = regex.compile(pattern, "i") catch {
     return null
   }
   return regex.find(re, text, 0)

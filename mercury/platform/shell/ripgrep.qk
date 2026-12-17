@@ -310,18 +310,18 @@ function kinds(o: Options): glob.Pattern[] fails Exit {
   return found
 }
 
-function compiled(o: Options): regex.Regex fails Exit {
-  if (o.pcre2) {
-    fail Exit { stderr: "rg: PCRE2 is not available in this build of ripgrep" }
-  }
+function compiled(o: Options): regexscan.Scanner fails Exit {
   const source = o.files ? "" : o.fixed ? regex.escape(o.pattern) : o.pattern
-  const flags = (o.multiline ? (o.dotall ? "ms" : "m") : "l") + (o.caseless ? "i" : "")
+  const flags = (o.multiline ? (o.dotall ? "ms" : "m") : "l") + (o.caseless ? "i" : "") + (o.pcre2 ? "u" : "tu")
   try {
-    if (!o.multiline && newlined(regexparse.parse(source, o.caseless ? "mi" : "m").root)) {
+    if (!o.multiline && !o.pcre2 && newlined(regexparse.parse(source, o.caseless ? "tumi" : "tum").root)) {
       fail Exit { stderr: "rg: the literal \"\\n\" is not allowed in a regex\n\nConsider enabling multiline mode with the --multiline flag (or -U for short).\nWhen multiline mode is enabled, new line characters can be matched." }
     }
-    return regex.compile(source, flags)
+    return regexscan.start(regex.compile(source, flags))
   } catch (e: regexparse.BadPattern) {
+    if (o.pcre2) {
+      fail Exit { stderr: `rg: PCRE2: error compiling pattern at offset ${e.at}: ${e.reason}` }
+    }
     const shown = `(?:${source})`
     const column = e.reason == "unclosed group" ? unclosed(source) : e.at + 3
     fail Exit { stderr: `rg: regex parse error:\n    ${shown}\n    ${repeat(" ", column).join("")}${carets(source, e.at, e.reason)}\nerror: ${worded(e.reason)}` }
@@ -396,7 +396,7 @@ function newlined(node: regexparse.Node): bool {
   return false
 }
 
-function walk(mut run: Run, mut re: regex.Regex, root: string) uses files, shell, clock fails Exit {
+function walk(mut run: Run, mut re: regexscan.Scanner, root: string) uses files, shell, clock fails Exit {
   const o = run.opts
   if (!o.noIgnore) {
     run.global = globalIgnore()
@@ -693,7 +693,7 @@ function emit(mut run: Run, line: string) {
   run.out.push(line)
 }
 
-function file(mut run: Run, mut re: regex.Regex, path: string, explicit: bool) uses files, clock {
+function file(mut run: Run, mut re: regexscan.Scanner, path: string, explicit: bool) uses files, clock {
   const o = run.opts
   let head = ""
   try {
@@ -805,10 +805,10 @@ function matched(mut run: Run, mut st: Stream, path: string, text: string, hit: 
   st.found += 1
 }
 
-function window(mut run: Run, mut re: regex.Regex, mut st: Stream, path: string, text: string, own: int, end: int, last: bool) {
+function window(mut run: Run, mut re: regexscan.Scanner, mut st: Stream, path: string, text: string, own: int, end: int, last: bool) {
   const o = run.opts
   if (o.list) {
-    const starts = regex.lines(re, text, 1)
+    const starts = regexscan.lines(re, text, 1)
     if (starts.length > 0 && starts[0] < end) {
       st.found = 1
       st.done = true
@@ -817,14 +817,14 @@ function window(mut run: Run, mut re: regex.Regex, mut st: Stream, path: string,
   }
   if (o.count) {
     const top = last && text != "" && !text.endsWith("\n") ? end + 1 : end
-    for (const m of regex.all(re, text)) {
+    for (const m of regexscan.all(re, text)) {
       if (m.start >= own && m.start < top) {
         st.found += 1
       }
     }
     return
   }
-  for (const hit of regex.lines(re, text, EVERY)) {
+  for (const hit of regexscan.lines(re, text, EVERY)) {
     if (hit >= end || st.done) {
       break
     }
@@ -846,7 +846,7 @@ function tallied(mut run: Run, path: string, count: int) {
   }
 }
 
-function streamed(mut run: Run, mut re: regex.Regex, path: string, head: string) uses files, clock {
+function streamed(mut run: Run, mut re: regexscan.Scanner, path: string, head: string) uses files, clock {
   const o = run.opts
   let st = fresh()
   let text = head
@@ -943,11 +943,11 @@ function converted(text: string): string {
   return text.split("\0").join("\n")
 }
 
-function whole(mut run: Run, mut re: regex.Regex, path: string, text: string) {
+function whole(mut run: Run, mut re: regexscan.Scanner, path: string, text: string) {
   const o = run.opts
   const nul = text.indexOf("\0")
   if (o.list) {
-    if (regex.test(re, converted(text))) {
+    if (regexscan.test(re, converted(text))) {
       emit(run, path)
     }
     return
@@ -956,7 +956,7 @@ function whole(mut run: Run, mut re: regex.Regex, path: string, text: string) {
     const flat = converted(text)
     const top = flat.endsWith("\n") ? flat.length : flat.length + 1
     let count = 0
-    for (const m of regex.all(re, flat)) {
+    for (const m of regexscan.all(re, flat)) {
       if (m.start < top) {
         count += 1
       }
@@ -968,7 +968,7 @@ function whole(mut run: Run, mut re: regex.Regex, path: string, text: string) {
   filled(fills, text, 0, 0, nul, true)
   let st = fresh()
   window(run, re, st, path, text, 0, fills.term, false)
-  const later = regex.test(re, converted(text.slice(fills.term)))
+  const later = regexscan.test(re, converted(text.slice(fills.term)))
   if (st.found > 0 || later) {
     if (later && st.last > 0 && (o.before > 0 || o.after > 0)) {
       emit(run, "--")
@@ -977,12 +977,12 @@ function whole(mut run: Run, mut re: regex.Regex, path: string, text: string) {
   }
 }
 
-function spanned(mut run: Run, mut re: regex.Regex, path: string, text: string, explicit: bool) {
+function spanned(mut run: Run, mut re: regexscan.Scanner, path: string, text: string, explicit: bool) {
   const o = run.opts
   const nul = text.indexOf("\0")
   const early = explicit && nul >= 0 && nul < BUFFER
   let found: regex.Match[] = []
-  for (const m of regex.all(re, text)) {
+  for (const m of regexscan.all(re, text)) {
     if (m.start < text.length || m.end > m.start || !text.endsWith("\n") && text != "") {
       found.push(m)
     }

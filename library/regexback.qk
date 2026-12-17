@@ -1,0 +1,1088 @@
+const MATCH = 0
+const BYTE = 1
+const SET = 2
+const ANY = 3
+const ALL = 4
+const TEXT = 5
+const SPLIT = 6
+const JUMP = 7
+const LOOK = 8
+const BACK = 9
+const ENTER = 10
+const LEAVE = 11
+const STAR = 12
+const ZERO = 13
+const LOOP = 14
+const NEXT = 15
+const MARK = 16
+const SAME = 17
+const CLOSE = 18
+const KEEP = 19
+const MOVED = 20
+const REVERSE = 32
+const BYTE_BACK = 33
+const SET_BACK = 34
+const ANY_BACK = 35
+const ALL_BACK = 36
+const TEXT_BACK = 37
+const BACK_BACK = 41
+const STAR_BACK = 44
+const CLOSE_BACK = 50
+
+const GREEDY = 0
+const LAZY = 1
+const POSSESSIVE = 2
+
+const POSITIVE = 0
+const NEGATIVE = 1
+const ATOMIC = 2
+
+const ALT = 0
+const CAP = 1
+const PAIR = 2
+const REG = 3
+const REP = 4
+const LATE = 5
+const MARKER = 6
+const DEAD = 7
+const REP_BACK = 8
+const LATE_BACK = 9
+
+const NONE = 0
+const FOUND = 1
+const SPENT = 2
+
+type Program = {
+  code: int[],
+  texts: string[],
+  sets: int[],
+  slots: int,
+  registers: int,
+  first: int[],
+  prefix: string,
+  needle: string,
+  anchored: bool,
+  words: int[]
+}
+
+type Run = { stack: int[], caps: int[], registers: int[], work: int }
+
+type Build = { code: int[], texts: string[], sets: int[], registers: int, names: string[], wide: bool, linear: bool }
+
+function compile(node: regexparse.Node, names: string[]): Program {
+  let b: Build = { code: [], texts: [], sets: [], registers: 0, names: names, wide: false, linear: regexprog.takes(node) }
+  emit(b, node, false)
+  b.code.push(MATCH)
+  let first = [0, 0, 0, 0]
+  const open = starts(node, first)
+  const f = regexprog.facts(node, false)
+  return {
+    code: b.code,
+    texts: b.texts,
+    sets: b.sets,
+    slots: 2 * names.length,
+    registers: b.registers,
+    first: open ? [] : first,
+    prefix: f.prefix,
+    needle: f.prefix.length > 0 ? "" : regexprog.pick(f),
+    anchored: pinned(node),
+    words: b.wide ? regexunicode.word() : []
+  }
+}
+
+function emit(mut b: Build, node: regexparse.Node, reverse: bool) {
+  const turn = reverse ? REVERSE : 0
+  switch (node.kind) {
+    case "empty":
+      return
+    case "text": {
+      if (node.text.length == 1) {
+        b.code.push(BYTE + turn, node.text.charCodeAt(0))
+      } else {
+        b.code.push(TEXT + turn, b.texts.length)
+        b.texts.push(node.text)
+      }
+    }
+    case "class":
+      set(b, node.ranges, turn)
+    case "look": {
+      b.wide = b.wide || node.wide
+      b.code.push(LOOK, regexprog.code(node.look, node.wide))
+    }
+    case "group": {
+      const register = b.registers
+      b.registers += 1
+      b.code.push(MARK, register)
+      emit(b, node.inner, reverse)
+      b.code.push(CLOSE + turn, node.index, register)
+    }
+    case "repeat":
+      repeated(b, node.inner, node.min, node.max, node.greedy ? GREEDY : LAZY, reverse)
+    case "concat":
+      chain(b, node.items, reverse)
+    case "either":
+      either(b, node.items, reverse)
+    case "around": {
+      b.code.push(ENTER, node.negated ? NEGATIVE : POSITIVE, 0)
+      const exit = b.code.length - 1
+      emit(b, node.inner, node.behind)
+      b.code.push(LEAVE)
+      b.code[exit] = b.code.length
+    }
+    case "atomic": {
+      const inner = node.inner
+      if (inner.kind == "repeat" && single(inner.inner)) {
+        repeated(b, inner.inner, inner.min, inner.max, POSSESSIVE, reverse)
+      } else {
+        b.code.push(ENTER, ATOMIC, 0)
+        emit(b, inner, reverse)
+        b.code.push(LEAVE)
+      }
+    }
+    case "back": {
+      const index = node.index >= 0 ? node.index : b.names.indexOf(node.name)
+      b.code.push(BACK + turn, index, node.fold ? 1 : 0)
+    }
+    case "keep":
+      b.code.push(KEEP)
+  }
+}
+
+function set(mut b: Build, ranges: int[], turn: int) {
+  if (ranges.length == 6 && ranges[0] == 0 && ranges[1] == 9 && ranges[2] == 11 && ranges[3] == 0xd7ff && ranges[4] == 0xe000 && ranges[5] == 0x10ffff) {
+    b.code.push(ANY + turn)
+    return
+  }
+  if (ranges.length == 4 && ranges[0] == 0 && ranges[1] == 0xd7ff && ranges[2] == 0xe000 && ranges[3] == 0x10ffff) {
+    b.code.push(ALL + turn)
+    return
+  }
+  let low = 0
+  let high = 0
+  for (let i = 0; i < ranges.length && ranges[i] < 128; i += 2) {
+    for (let c = ranges[i]; c <= ranges[i + 1] && c < 128; c += 1) {
+      if (c < 64) {
+        low = low | (1 << c)
+      } else {
+        high = high | (1 << (c - 64))
+      }
+    }
+  }
+  b.code.push(SET + turn, low, high, b.sets.length, ranges.length / 2)
+  for (const bound of ranges) {
+    b.sets.push(bound)
+  }
+}
+
+function single(node: regexparse.Node): bool {
+  return node.kind == "class" || node.kind == "text" && node.text.length == 1
+}
+
+function chain(mut b: Build, items: regexparse.Node[], reverse: bool) {
+  let star = -1
+  for (let k = 0; k < items.length; k += 1) {
+    const item = items[reverse ? items.length - 1 - k : k]
+    const at = b.code.length
+    emit(b, item, reverse)
+    if (star >= 0 && at < b.code.length) {
+      if (b.code[at] == BYTE) {
+        b.code[star + 4] = b.code[at + 1]
+      } else if (b.code[at] == TEXT) {
+        b.code[star + 4] = b.texts[b.code[at + 1]].charCodeAt(0)
+      }
+    }
+    if (at < b.code.length) {
+      star = !reverse && item.kind == "repeat" && b.code[at] == STAR ? at : -1
+    }
+  }
+}
+
+function either(mut b: Build, items: regexparse.Node[], reverse: bool) {
+  let exits: int[] = []
+  for (let k = 0; k + 1 < items.length; k += 1) {
+    b.code.push(SPLIT, b.code.length + 3, 0)
+    const next = b.code.length - 1
+    emit(b, items[k], reverse)
+    b.code.push(JUMP, 0)
+    exits.push(b.code.length - 1)
+    b.code[next] = b.code.length
+  }
+  emit(b, items[items.length - 1], reverse)
+  for (const exit of exits) {
+    b.code[exit] = b.code.length
+  }
+}
+
+function repeated(mut b: Build, inner: regexparse.Node, min: int, max: int, mode: int, reverse: bool) {
+  if (max == 0) {
+    return
+  }
+  if (single(inner)) {
+    b.code.push(STAR + (reverse ? REVERSE : 0), mode, min, max, -1)
+    emit(b, inner, reverse)
+    return
+  }
+  if (min == 1 && max == 1) {
+    emit(b, inner, reverse)
+    return
+  }
+  if (min > 1 && max < 0) {
+    repeated(b, inner, min - 1, min - 1, mode, reverse)
+    repeated(b, inner, 1, -1, mode, reverse)
+    return
+  }
+  const greedy = mode == GREEDY
+  const guard = regexprog.nullable(inner) ? b.registers : -1
+  if (guard >= 0) {
+    b.registers += 1
+  }
+  if (min == 0 && max == 1) {
+    const fork = branch(b, greedy)
+    emit(b, inner, reverse)
+    b.code[fork] = b.code.length
+    return
+  }
+  if (max < 0 && guard >= 0 && b.linear) {
+    const fork = min == 0 ? branch(b, greedy) : -1
+    const first = body(b, inner, guard, reverse)
+    const head = b.code.length
+    const again = branch(b, greedy)
+    b.code.push(MARK, guard)
+    emit(b, inner, reverse)
+    b.code.push(MOVED, guard, JUMP, head)
+    b.code[first] = b.code.length
+    b.code[again] = b.code.length
+    if (fork >= 0) {
+      b.code[fork] = b.code.length
+    }
+    return
+  }
+  if (max < 0) {
+    let fork = -1
+    const head = b.code.length
+    if (min == 0) {
+      fork = branch(b, greedy)
+    }
+    const escapes = body(b, inner, guard, reverse)
+    if (min == 0) {
+      b.code.push(JUMP, head)
+    } else {
+      b.code.push(SPLIT, greedy ? head : b.code.length + 3, greedy ? b.code.length + 3 : head)
+    }
+    if (fork >= 0) {
+      b.code[fork] = b.code.length
+    }
+    if (escapes >= 0) {
+      b.code[escapes] = b.code.length
+    }
+    return
+  }
+  const counter = b.registers
+  b.registers += 1
+  b.code.push(ZERO, counter)
+  const head = b.code.length
+  b.code.push(LOOP, counter, min, max, greedy ? 1 : 0, 0)
+  const escapes = body(b, inner, guard, reverse)
+  b.code.push(NEXT, counter, head)
+  b.code[head + 5] = b.code.length
+  if (escapes >= 0) {
+    b.code[escapes] = b.code.length
+  }
+}
+
+function branch(mut b: Build, greedy: bool): int {
+  const into = b.code.length + 3
+  b.code.push(SPLIT, greedy ? into : 0, greedy ? 0 : into)
+  return b.code.length - (greedy ? 1 : 2)
+}
+
+function body(mut b: Build, inner: regexparse.Node, guard: int, reverse: bool): int {
+  if (guard < 0) {
+    emit(b, inner, reverse)
+    return -1
+  }
+  b.code.push(MARK, guard)
+  emit(b, inner, reverse)
+  b.code.push(SAME, guard, 0)
+  return b.code.length - 1
+}
+
+function starts(node: regexparse.Node, mut first: int[]): bool {
+  switch (node.kind) {
+    case "text": {
+      lead(first, node.text.charCodeAt(0), node.text.charCodeAt(0))
+      return false
+    }
+    case "class": {
+      for (let i = 0; i < node.ranges.length; i += 2) {
+        lead(first, head(node.ranges[i]), head(node.ranges[i + 1]))
+      }
+      return false
+    }
+    case "group":
+      return starts(node.inner, first)
+    case "atomic":
+      return starts(node.inner, first)
+    case "repeat": {
+      const open = starts(node.inner, first)
+      return open || node.min == 0
+    }
+    case "concat": {
+      for (const item of node.items) {
+        if (!starts(item, first)) {
+          return false
+        }
+      }
+      return true
+    }
+    case "either": {
+      let open = false
+      for (const item of node.items) {
+        if (starts(item, first)) {
+          open = true
+        }
+      }
+      return open
+    }
+    case "back": {
+      lead(first, 0, 255)
+      return true
+    }
+    default:
+      return true
+  }
+}
+
+function lead(mut first: int[], low: int, high: int) {
+  for (let c = low; c <= high; c += 1) {
+    first[c >> 6] = first[c >> 6] | (1 << (c & 63))
+  }
+}
+
+function head(code: int): int {
+  if (code < 0x80) {
+    return code
+  }
+  if (code < 0x800) {
+    return 0xc0 | (code >> 6)
+  }
+  return code < 0x10000 ? 0xe0 | (code >> 12) : 0xf0 | (code >> 18)
+}
+
+function pinned(node: regexparse.Node): bool {
+  switch (node.kind) {
+    case "look":
+      return node.look == "textStart"
+    case "group":
+      return pinned(node.inner)
+    case "atomic":
+      return pinned(node.inner)
+    case "concat":
+      return pinned(node.items[0])
+    default:
+      return false
+  }
+}
+
+function search(p: Program, mut r: Run, text: string, from: int, budget: int): int {
+  const n = text.length
+  if (from < 0 || from > n || p.anchored && from > 0) {
+    return NONE
+  }
+  for (let k = 0; k < p.slots; k += 1) {
+    r.caps[k] = -1
+  }
+  r.work = 0
+  let at = from
+  let held = -1
+  while (at <= n) {
+    if (p.prefix.length > 0) {
+      at = text.indexOf(p.prefix, at)
+      if (at < 0) {
+        return NONE
+      }
+    } else {
+      if (p.needle.length > 0 && held < at) {
+        held = text.indexOf(p.needle, at)
+        if (held < 0) {
+          return NONE
+        }
+      }
+      if (p.first.length > 0) {
+        while (at < n && !starter(p.first, text.charCodeAt(at))) {
+          at += 1
+        }
+        if (at == n) {
+          return NONE
+        }
+      }
+    }
+    const state = attempt(p, r, text, at, budget)
+    if (state != NONE || p.anchored) {
+      return state
+    }
+    at += 1
+    while (at < n && (text.charCodeAt(at) & 0xc0) == 0x80) {
+      at += 1
+    }
+  }
+  return NONE
+}
+
+function start(p: Program): Run {
+  return { stack: [], caps: repeat(-1, p.slots), registers: repeat(0, p.registers), work: 0 }
+}
+
+function taken(p: Program, r: Run): regex.Match {
+  return { start: r.caps[0], end: r.caps[1], groups: r.caps.slice(0, p.slots) }
+}
+
+function all(p: Program, mut r: Run, text: string, budget: int): regex.Match[] | null {
+  let out: regex.Match[] = []
+  let at = 0
+  let last = -1
+  while (at <= text.length) {
+    const state = search(p, r, text, at, budget)
+    if (state == SPENT) {
+      return null
+    }
+    if (state == NONE) {
+      return out
+    }
+    if (r.caps[1] == r.caps[0] && r.caps[0] == last) {
+      at += 1
+      while (at < text.length && (text.charCodeAt(at) & 0xc0) == 0x80) {
+        at += 1
+      }
+    } else {
+      out.push(taken(p, r))
+      last = r.caps[1]
+      at = r.caps[1]
+    }
+  }
+  return out
+}
+
+function lines(p: Program, mut r: Run, text: string, most: int): int[] {
+  let out: int[] = []
+  const n = text.length
+  let at = 0
+  while (at < n && out.length < most && search(p, r, text, at, 0) == FOUND) {
+    let first = r.caps[0]
+    while (first > at && text.charCodeAt(first - 1) != 10) {
+      first -= 1
+    }
+    if (first == n) {
+      return out
+    }
+    out.push(first)
+    const next = text.indexOf("\n", r.caps[0])
+    if (next < 0 || p.anchored) {
+      return out
+    }
+    at = next + 1
+  }
+  return out
+}
+
+function starter(first: int[], c: int): bool {
+  return ((first[c >> 6] >> (c & 63)) & 1) == 1
+}
+
+function attempt(p: Program, mut r: Run, text: string, start: int, budget: int): int {
+  const n = text.length
+  let pc = 0
+  let pos = start
+  let top = 0
+  r.caps[0] = start
+  while (true) {
+    let alive = true
+    const op = p.code[pc]
+    switch (op) {
+      case BYTE: {
+        if (pos < n && text.charCodeAt(pos) == p.code[pc + 1]) {
+          pos += 1
+          pc += 2
+        } else {
+          alive = false
+        }
+      }
+      case SET: {
+        const next = forward(p, text, pos, pc)
+        alive = next >= 0
+        pos = next
+        pc += 5
+      }
+      case ANY, ALL: {
+        const next = forward(p, text, pos, pc)
+        alive = next >= 0
+        pos = next
+        pc += 1
+      }
+      case TEXT: {
+        const literal = p.texts[p.code[pc + 1]]
+        alive = text.startsWith(literal, pos)
+        pos += literal.length
+        pc += 2
+      }
+      case SPLIT: {
+        top = push(r, top, (p.code[pc + 2] << 4) | ALT, pos, 0)
+        pc = p.code[pc + 1]
+      }
+      case JUMP:
+        pc = p.code[pc + 1]
+      case LOOK: {
+        alive = holds(p, text, pos, p.code[pc + 1])
+        pc += 2
+      }
+      case MARK: {
+        const register = p.code[pc + 1]
+        top = push(r, top, (register << 4) | REG, r.registers[register], 0)
+        r.registers[register] = pos
+        pc += 2
+      }
+      case CLOSE: {
+        const group = p.code[pc + 1]
+        top = push(r, top, (group << 4) | PAIR, r.caps[2 * group], r.caps[2 * group + 1])
+        r.caps[2 * group] = r.registers[p.code[pc + 2]]
+        r.caps[2 * group + 1] = pos
+        pc += 3
+      }
+      case STAR: {
+        const mode = p.code[pc + 1]
+        const most = p.code[pc + 3]
+        const unit = pc + 5
+        let low = pos
+        for (let k = 0; k < p.code[pc + 2] && low >= 0; k += 1) {
+          low = forward(p, text, low, unit)
+        }
+        if (low < 0) {
+          alive = false
+        } else if (mode == LAZY) {
+          if (most < 0 || p.code[pc + 2] < most) {
+            top = push(r, top, (pc << 4) | LATE, low, p.code[pc + 2])
+          }
+          pos = low
+          pc = unit + width(p.code[unit])
+        } else {
+          const end = span(p, text, low, unit, most < 0 ? -1 : most - p.code[pc + 2])
+          r.work += end - low
+          if (mode == GREEDY && end > low) {
+            top = push(r, top, (pc << 4) | REP, low, end)
+          }
+          pos = end
+          pc = unit + width(p.code[unit])
+        }
+      }
+      case ZERO: {
+        const register = p.code[pc + 1]
+        top = push(r, top, (register << 4) | REG, r.registers[register], 0)
+        r.registers[register] = 0
+        pc += 2
+      }
+      case LOOP: {
+        const count = r.registers[p.code[pc + 1]]
+        if (count < p.code[pc + 2]) {
+          pc += 6
+        } else if (p.code[pc + 3] >= 0 && count >= p.code[pc + 3]) {
+          pc = p.code[pc + 5]
+        } else if (p.code[pc + 4] == 1) {
+          top = push(r, top, (p.code[pc + 5] << 4) | ALT, pos, 0)
+          pc += 6
+        } else {
+          top = push(r, top, ((pc + 6) << 4) | ALT, pos, 0)
+          pc = p.code[pc + 5]
+        }
+      }
+      case NEXT: {
+        const register = p.code[pc + 1]
+        top = push(r, top, (register << 4) | REG, r.registers[register], 0)
+        r.registers[register] += 1
+        pc = p.code[pc + 2]
+      }
+      case SAME:
+        pc = r.registers[p.code[pc + 1]] == pos ? p.code[pc + 2] : pc + 3
+      case MOVED: {
+        alive = r.registers[p.code[pc + 1]] != pos
+        pc += 2
+      }
+      case BACK: {
+        const next = echo(text, pos, r.caps[2 * p.code[pc + 1]], r.caps[2 * p.code[pc + 1] + 1], p.code[pc + 2] == 1)
+        alive = next >= 0
+        pos = next
+        pc += 3
+      }
+      case ENTER: {
+        top = push(r, top, (((p.code[pc + 2] << 2) | p.code[pc + 1]) << 4) | MARKER, pos, 0)
+        pc += 3
+      }
+      case LEAVE: {
+        let at = top - 3
+        while ((r.stack[at] & 15) != MARKER) {
+          at -= 3
+        }
+        const kind = (r.stack[at] >> 4) & 3
+        if (kind == NEGATIVE) {
+          while (top > at) {
+            top -= 3
+            undo(r, top)
+          }
+          alive = false
+        } else {
+          for (let k = at; k < top; k += 3) {
+            const frame = r.stack[k] & 15
+            if (frame != CAP && frame != PAIR && frame != REG) {
+              r.stack[k] = DEAD
+            }
+          }
+          if (kind == POSITIVE) {
+            pos = r.stack[at + 1]
+          }
+          pc += 1
+        }
+      }
+      case KEEP: {
+        top = push(r, top, CAP, r.caps[0], 0)
+        r.caps[0] = pos
+        pc += 1
+      }
+      case MATCH: {
+        r.caps[1] = pos
+        return FOUND
+      }
+      case BYTE_BACK, SET_BACK, ANY_BACK, ALL_BACK: {
+        const next = backward(p, text, pos, pc)
+        alive = next >= 0
+        pos = next
+        pc += width(op)
+      }
+      case TEXT_BACK: {
+        const literal = p.texts[p.code[pc + 1]]
+        pos -= literal.length
+        alive = pos >= 0 && text.startsWith(literal, pos)
+        pc += 2
+      }
+      case CLOSE_BACK: {
+        const group = p.code[pc + 1]
+        top = push(r, top, (group << 4) | PAIR, r.caps[2 * group], r.caps[2 * group + 1])
+        r.caps[2 * group] = pos
+        r.caps[2 * group + 1] = r.registers[p.code[pc + 2]]
+        pc += 3
+      }
+      case BACK_BACK: {
+        const next = echoBack(text, pos, r.caps[2 * p.code[pc + 1]], r.caps[2 * p.code[pc + 1] + 1], p.code[pc + 2] == 1)
+        alive = next >= 0
+        pos = next
+        pc += 3
+      }
+      case STAR_BACK: {
+        const mode = p.code[pc + 1]
+        const most = p.code[pc + 3]
+        const unit = pc + 5
+        let high = pos
+        for (let k = 0; k < p.code[pc + 2] && high >= 0; k += 1) {
+          high = backward(p, text, high, unit)
+        }
+        if (high < 0) {
+          alive = false
+        } else if (mode == LAZY) {
+          if (most < 0 || p.code[pc + 2] < most) {
+            top = push(r, top, (pc << 4) | LATE_BACK, high, p.code[pc + 2])
+          }
+          pos = high
+          pc = unit + width(p.code[unit])
+        } else {
+          let end = high
+          let count = p.code[pc + 2]
+          let next = backward(p, text, end, unit)
+          while (next >= 0 && (most < 0 || count < most)) {
+            end = next
+            count += 1
+            next = backward(p, text, end, unit)
+          }
+          r.work += high - end
+          if (mode == GREEDY && end < high) {
+            top = push(r, top, (pc << 4) | REP_BACK, high, end)
+          }
+          pos = end
+          pc = unit + width(p.code[unit])
+        }
+      }
+    }
+    while (!alive) {
+      if (top == 0) {
+        return NONE
+      }
+      top -= 3
+      const frame = r.stack[top] & 15
+      const value = r.stack[top] >> 4
+      if (frame == ALT) {
+        pc = value
+        pos = r.stack[top + 1]
+        alive = true
+      } else if (frame == REP) {
+        const low = r.stack[top + 1]
+        const after = p.code[value + 4]
+        const unit = value + 5
+        let at = retreat(text, r.stack[top + 2], p.code[unit] == BYTE)
+        while (at > low && after >= 0 && text.charCodeAt(at) != after) {
+          at = retreat(text, at, p.code[unit] == BYTE)
+        }
+        if (at > low) {
+          r.stack[top + 2] = at
+          top += 3
+        }
+        pos = at
+        pc = unit + width(p.code[unit])
+        alive = true
+      } else if (frame == LATE) {
+        const most = p.code[value + 3]
+        const after = p.code[value + 4]
+        const unit = value + 5
+        let count = r.stack[top + 2] + 1
+        let at = forward(p, text, r.stack[top + 1], unit)
+        while (at >= 0 && at < n && after >= 0 && text.charCodeAt(at) != after && (most < 0 || count < most)) {
+          at = forward(p, text, at, unit)
+          count += 1
+        }
+        if (at >= 0) {
+          if (most < 0 || count < most) {
+            r.stack[top + 1] = at
+            r.stack[top + 2] = count
+            top += 3
+          }
+          pos = at
+          pc = unit + width(p.code[unit])
+          alive = true
+        }
+      } else if (frame == MARKER) {
+        if ((value & 3) == NEGATIVE) {
+          pos = r.stack[top + 1]
+          pc = value >> 2
+          alive = true
+        }
+      } else if (frame == REP_BACK) {
+        const unit = value + 5
+        const at = advance(text, r.stack[top + 2], p.code[unit] == BYTE_BACK)
+        if (at < r.stack[top + 1]) {
+          r.stack[top + 2] = at
+          top += 3
+        }
+        pos = at
+        pc = unit + width(p.code[unit])
+        alive = true
+      } else if (frame == LATE_BACK) {
+        const most = p.code[value + 3]
+        const unit = value + 5
+        const at = backward(p, text, r.stack[top + 1], unit)
+        if (at >= 0) {
+          if (most < 0 || r.stack[top + 2] + 1 < most) {
+            r.stack[top + 1] = at
+            r.stack[top + 2] += 1
+            top += 3
+          }
+          pos = at
+          pc = unit + width(p.code[unit])
+          alive = true
+        }
+      } else {
+        undo(r, top)
+      }
+      if (alive) {
+        r.work += 1
+        if (budget > 0 && r.work > budget) {
+          return SPENT
+        }
+      }
+    }
+  }
+  return NONE
+}
+
+function push(mut r: Run, top: int, head: int, a: int, b: int): int {
+  if (top + 3 > r.stack.length) {
+    r.stack.push(0, 0, 0)
+  }
+  r.stack[top] = head
+  r.stack[top + 1] = a
+  r.stack[top + 2] = b
+  return top + 3
+}
+
+function undo(mut r: Run, top: int) {
+  const frame = r.stack[top] & 15
+  const value = r.stack[top] >> 4
+  if (frame == PAIR) {
+    r.caps[2 * value] = r.stack[top + 1]
+    r.caps[2 * value + 1] = r.stack[top + 2]
+  } else if (frame == REG) {
+    r.registers[value] = r.stack[top + 1]
+  } else if (frame == CAP) {
+    r.caps[value] = r.stack[top + 1]
+  }
+}
+
+function width(op: int): int {
+  const plain = op >= REVERSE ? op - REVERSE : op
+  return plain == SET ? 5 : plain == BYTE ? 2 : 1
+}
+
+function forward(p: Program, text: string, pos: int, at: int): int {
+  if (pos >= text.length) {
+    return -1
+  }
+  const op = p.code[at]
+  const c = text.charCodeAt(pos)
+  if (op == BYTE) {
+    return c == p.code[at + 1] ? pos + 1 : -1
+  }
+  if (c < 128) {
+    if (op == SET) {
+      return bit(p, at, c) ? pos + 1 : -1
+    }
+    return op == ANY && c == 10 ? -1 : pos + 1
+  }
+  const found = scalar(text, pos)
+  if (found < 0 || op == SET && !within(p.sets, p.code[at + 3], p.code[at + 4], found >> 3)) {
+    return -1
+  }
+  return pos + (found & 7)
+}
+
+function backward(p: Program, text: string, pos: int, at: int): int {
+  if (pos <= 0) {
+    return -1
+  }
+  const op = p.code[at] - REVERSE
+  const c = text.charCodeAt(pos - 1)
+  if (op == BYTE) {
+    return c == p.code[at + 1] ? pos - 1 : -1
+  }
+  if (c < 128) {
+    if (op == SET) {
+      return bit(p, at, c) ? pos - 1 : -1
+    }
+    return op == ANY && c == 10 ? -1 : pos - 1
+  }
+  const found = previous(text, pos)
+  if (found < 0 || op == SET && !within(p.sets, p.code[at + 3], p.code[at + 4], found >> 3)) {
+    return -1
+  }
+  return pos - (found & 7)
+}
+
+function span(p: Program, text: string, from: int, at: int, most: int): int {
+  const n = text.length
+  const op = p.code[at]
+  let pos = from
+  let left = most
+  if (op == BYTE) {
+    const c = p.code[at + 1]
+    while (pos < n && left != 0 && text.charCodeAt(pos) == c) {
+      pos += 1
+      left -= 1
+    }
+    return pos
+  }
+  while (pos < n && left != 0) {
+    const c = text.charCodeAt(pos)
+    let next = pos + 1
+    if (c >= 128) {
+      next = forward(p, text, pos, at)
+    } else if (op == SET ? !bit(p, at, c) : op == ANY && c == 10) {
+      next = -1
+    }
+    if (next < 0) {
+      return pos
+    }
+    pos = next
+    left -= 1
+  }
+  return pos
+}
+
+function bit(p: Program, at: int, c: int): bool {
+  return c < 64 ? ((p.code[at + 1] >> c) & 1) == 1 : ((p.code[at + 2] >> (c - 64)) & 1) == 1
+}
+
+function within(sets: int[], from: int, count: int, code: int): bool {
+  let low = 0
+  let high = count
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (sets[from + 2 * middle + 1] < code) {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  return low < count && sets[from + 2 * low] <= code
+}
+
+function member(set: int[], found: int): bool {
+  return found >= 0 && within(set, 0, set.length / 2, found >> 3)
+}
+
+function retreat(text: string, at: int, byte: bool): int {
+  let pos = at - 1
+  while (!byte && pos > 0 && (text.charCodeAt(pos) & 0xc0) == 0x80) {
+    pos -= 1
+  }
+  return pos
+}
+
+function advance(text: string, at: int, byte: bool): int {
+  let pos = at + 1
+  while (!byte && pos < text.length && (text.charCodeAt(pos) & 0xc0) == 0x80) {
+    pos += 1
+  }
+  return pos
+}
+
+function scalar(text: string, at: int): int {
+  const n = text.length
+  const a = text.charCodeAt(at)
+  if (a < 0x80) {
+    return (a << 3) | 1
+  }
+  if (a < 0xc2 || a > 0xf4 || at + 1 >= n) {
+    return -1
+  }
+  const b = text.charCodeAt(at + 1)
+  if (a < 0xe0) {
+    return (b & 0xc0) == 0x80 ? ((((a & 0x1f) << 6) | (b & 0x3f)) << 3) | 2 : -1
+  }
+  if (at + 2 >= n) {
+    return -1
+  }
+  const c = text.charCodeAt(at + 2)
+  if (a < 0xf0) {
+    if (b < (a == 0xe0 ? 0xa0 : 0x80) || b > (a == 0xed ? 0x9f : 0xbf) || (c & 0xc0) != 0x80) {
+      return -1
+    }
+    return ((((a & 0x0f) << 12) | ((b & 0x3f) << 6) | (c & 0x3f)) << 3) | 3
+  }
+  if (at + 3 >= n) {
+    return -1
+  }
+  const d = text.charCodeAt(at + 3)
+  if (b < (a == 0xf0 ? 0x90 : 0x80) || b > (a == 0xf4 ? 0x8f : 0xbf) || (c & 0xc0) != 0x80 || (d & 0xc0) != 0x80) {
+    return -1
+  }
+  return ((((a & 0x07) << 18) | ((b & 0x3f) << 12) | ((c & 0x3f) << 6) | (d & 0x3f)) << 3) | 4
+}
+
+function previous(text: string, at: int): int {
+  if (at <= 0) {
+    return -1
+  }
+  let from = at - 1
+  while (from > 0 && at - from < 4 && (text.charCodeAt(from) & 0xc0) == 0x80) {
+    from -= 1
+  }
+  const found = scalar(text, from)
+  return found >= 0 && from + (found & 7) == at ? found : -1
+}
+
+function holds(p: Program, text: string, pos: int, look: int): bool {
+  const n = text.length
+  if (look == regexprog.LINE_START) {
+    return pos == 0 || text.charCodeAt(pos - 1) == 10
+  }
+  if (look == regexprog.LINE_END) {
+    return pos == n || text.charCodeAt(pos) == 10
+  }
+  if (look == regexprog.TEXT_START) {
+    return pos == 0
+  }
+  if (look == regexprog.TEXT_END) {
+    return pos == n
+  }
+  const wide = look >= regexprog.WIDE
+  const before = pos > 0 && wordy(p, text.charCodeAt(pos - 1), wide ? previous(text, pos) : -1)
+  const after = pos < n && wordy(p, text.charCodeAt(pos), wide ? scalar(text, pos) : -1)
+  return regexprog.border(wide ? look - regexprog.WIDE : look, before, after)
+}
+
+function wordy(p: Program, c: int, found: int): bool {
+  if (c < 128) {
+    return c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95
+  }
+  return member(p.words, found)
+}
+
+function echo(text: string, pos: int, from: int, to: int, fold: bool): int {
+  if (from < 0 || to < from) {
+    return -1
+  }
+  if (!fold) {
+    if (pos + to - from > text.length) {
+      return -1
+    }
+    for (let k = 0; k < to - from; k += 1) {
+      if (text.charCodeAt(pos + k) != text.charCodeAt(from + k)) {
+        return -1
+      }
+    }
+    return pos + to - from
+  }
+  let at = pos
+  let k = from
+  while (k < to) {
+    const want = scalar(text, k)
+    const have = at < text.length ? scalar(text, at) : -1
+    if (want < 0 || have < 0 || regexparse.simple(want >> 3) != regexparse.simple(have >> 3)) {
+      return -1
+    }
+    k += want & 7
+    at += have & 7
+  }
+  return at
+}
+
+function echoBack(text: string, pos: int, from: int, to: int, fold: bool): int {
+  if (from < 0 || to < from) {
+    return -1
+  }
+  if (!fold) {
+    if (pos - (to - from) < 0) {
+      return -1
+    }
+    for (let k = 1; k <= to - from; k += 1) {
+      if (text.charCodeAt(pos - k) != text.charCodeAt(to - k)) {
+        return -1
+      }
+    }
+    return pos - (to - from)
+  }
+  let at = pos
+  let k = to
+  while (k > from) {
+    const want = previous(text, k)
+    const have = previous(text, at)
+    if (want < 0 || have < 0 || regexparse.simple(want >> 3) != regexparse.simple(have >> 3)) {
+      return -1
+    }
+    k -= want & 7
+    at -= have & 7
+  }
+  return at
+}
+
+function possible(p: Program, text: string, from: int): bool {
+  if (p.prefix.length > 0) {
+    return text.indexOf(p.prefix, from) >= 0
+  }
+  if (p.needle.length > 0 && text.indexOf(p.needle, from) < 0) {
+    return false
+  }
+  if (p.first.length == 0) {
+    return true
+  }
+  for (let at = from < 0 ? 0 : from; at < text.length; at += 1) {
+    if (starter(p.first, text.charCodeAt(at))) {
+      return true
+    }
+  }
+  return false
+}

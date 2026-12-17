@@ -11,6 +11,11 @@ const TEXT_START = 2
 const TEXT_END = 3
 const WORD = 4
 const NOT_WORD = 5
+const WORD_START = 6
+const WORD_END = 7
+const WORD_START_HALF = 8
+const WORD_END_HALF = 9
+const WIDE = 16
 
 const LIMIT = 100000
 const CAP = 255
@@ -48,6 +53,27 @@ function compile(node: regexparse.Node): Program fails TooBig {
   return p
 }
 
+function takes(node: regexparse.Node): bool {
+  switch (node.kind) {
+    case "empty", "text", "class", "look":
+      return true
+    case "group":
+      return takes(node.inner)
+    case "repeat":
+      return takes(node.inner)
+    case "concat", "either": {
+      for (const item of node.items) {
+        if (!takes(item)) {
+          return false
+        }
+      }
+      return true
+    }
+    default:
+      return false
+  }
+}
+
 function piece(mut b: Build, node: regexparse.Node): Frag fails TooBig {
   switch (node.kind) {
     case "empty":
@@ -57,15 +83,17 @@ function piece(mut b: Build, node: regexparse.Node): Frag fails TooBig {
     case "class":
       return scalars(b, node.ranges)
     case "look":
-      return look(b, node.look)
+      return look(b, node.look, node.wide)
     case "group":
       return group(b, node.index, node.inner)
     case "repeat":
       return repeat(b, node.inner, node.min, node.max, node.greedy)
     case "concat":
       return chain(b, node.items)
-    default:
+    case "either":
       return either(b, node.items)
+    default:
+      return hole(b)
   }
 }
 
@@ -106,13 +134,34 @@ function text(mut b: Build, literal: string): Frag fails TooBig {
   return { start: first, end: end }
 }
 
-function look(mut b: Build, kind: regexparse.Look): Frag {
-  const code = assertion(kind)
-  b.lines = b.lines || code == LINE_START || code == LINE_END
-  b.words = b.words || code == WORD || code == NOT_WORD
+function look(mut b: Build, kind: regexparse.Look, wide: bool): Frag {
+  const plain = assertion(kind)
+  b.lines = b.lines || plain == LINE_START || plain == LINE_END
+  b.words = b.words || plain >= WORD
   const end = state(b, EMPTY, -1, 0)
-  const start = state(b, LOOK, end, code)
+  const start = state(b, LOOK, end, code(kind, wide))
   return { start: start, end: end }
+}
+
+function code(kind: regexparse.Look, wide: bool): int {
+  const plain = assertion(kind)
+  return wide && plain >= WORD ? plain + WIDE : plain
+}
+
+function border(look: int, before: bool, after: bool): bool {
+  if (look == WORD) {
+    return before != after
+  }
+  if (look == NOT_WORD) {
+    return before == after
+  }
+  if (look == WORD_START) {
+    return !before && after
+  }
+  if (look == WORD_END) {
+    return before && !after
+  }
+  return look == WORD_START_HALF ? !before : !after
 }
 
 function assertion(kind: regexparse.Look): int {
@@ -129,6 +178,14 @@ function assertion(kind: regexparse.Look): int {
       return WORD
     case "notWord":
       return NOT_WORD
+    case "wordStart":
+      return WORD_START
+    case "wordEnd":
+      return WORD_END
+    case "wordStartHalf":
+      return WORD_START_HALF
+    case "wordEndHalf":
+      return WORD_END_HALF
   }
 }
 
@@ -264,13 +321,17 @@ function nullable(node: regexparse.Node): bool {
         }
       }
       return true
-    default:
+    case "either":
       for (const item of node.items) {
         if (nullable(item)) {
           return true
         }
       }
       return false
+    case "atomic":
+      return nullable(node.inner)
+    default:
+      return true
   }
 }
 
@@ -570,8 +631,14 @@ function facts(node: regexparse.Node, fold: bool): Facts {
         f = follow(f, facts(item, fold))
       }
       return f
-    default:
+    case "either":
       return choice(node.items, fold)
+    case "atomic":
+      return facts(node.inner, fold)
+    case "back":
+      return loose("", "", "")
+    default:
+      return known("")
   }
 }
 

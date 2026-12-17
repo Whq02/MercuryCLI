@@ -24,9 +24,9 @@ function truncate(text: string): string {
 }
 
 function transcriptExport(history: dialog.Turn[], id: string, cwd: string, model: string): TranscriptExport fails regexparse.BadPattern | regexprog.TooBig {
-  let { key, prefixed, bearer, url, assignment } = redactSecrets.createSecretRedactor()
+  const redactor = redactSecrets.createSecretRedactor()
   function redacted(text: string): string {
-    return redactSecrets.redact(key, prefixed, bearer, url, assignment, text)
+    return redactSecrets.redact(redactor, text)
   }
   let results: Map<string, string> = new Map()
   let paired: Map<string, bool> = new Map()
@@ -164,8 +164,7 @@ function extractFirstPrompt(history: dialog.Turn[]): string fails regexparse.Bad
         break
       }
     }
-    let { key, prefixed, bearer, url, assignment } = redactSecrets.createSecretRedactor()
-    const firstLine = redactSecrets.redact(key, prefixed, bearer, url, assignment, text).split("\n")[0].trim()
+    const firstLine = redactSecrets.redact(redactSecrets.createSecretRedactor(), text).split("\n")[0].trim()
     const points = utf8.decode(firstLine) catch {
       return ""
     }

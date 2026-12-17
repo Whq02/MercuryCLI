@@ -150,7 +150,7 @@ function ignorePatterns(dirs: string[]): regex.Regex[] uses files {
   return patterns
 }
 
-function surviving(paths: string[], mut patterns: regex.Regex[]): string[] {
+function surviving(paths: string[], patterns: regex.Regex[]): string[] {
   if (patterns.length == 0) {
     return paths
   }
@@ -158,9 +158,7 @@ function surviving(paths: string[], mut patterns: regex.Regex[]): string[] {
   for (const path of paths) {
     let ignored = false
     for (let i = 0; i < patterns.length && !ignored; i += 1) {
-      let re = patterns[i]
-      ignored = regex.test(re, path)
-      patterns[i] = re
+      ignored = regex.test(patterns[i], path)
     }
     if (!ignored) {
       out.push(path)

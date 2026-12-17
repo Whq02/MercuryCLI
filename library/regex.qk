@@ -1,233 +1,137 @@
 type Match = { start: int, end: int, groups: int[] }
 
-type Regex = {
-  caps: int[],
-  temp: int[],
-  seen: int[],
-  stack: int[],
-  pcs: int[],
-  lens: int[],
-  mark: int,
-  best: int[],
-  spots: int[],
-  pending: int[],
-  npending: int,
-  stamp: int[],
-  gen: int,
-  fresh: int[],
-  nfresh: int,
-  trans: int[],
-  kernels: int[],
-  table: int[],
-  where: int[],
-  ends: int[],
-  quiet: int[],
-  states: int,
-  used: int,
-  entries: int[],
-  epoch: int,
-  low: int,
-  kinds: int[],
-  xs: int[],
-  ys: int[],
-  lows: int[],
-  highs: int[],
-  targets: int[],
-  start: int,
-  search: int,
-  slots: int,
-  names: string[],
-  needle: string,
-  heads: string[],
-  fold: bool,
-  lead: bool,
-  shift: string,
-  mask: int,
-  bound: bool,
-  anchored: bool,
-  rooted: bool,
-  skipping: bool,
-  leap: bool
-}
+type Regex = { names: string[], program: regexprog.Program | null, back: regexback.Program }
 
-const START = 1
-const NEWLINE = 2
-const WORD = 4
-const END = 8
-const ROW = 256
-const LIMIT = 2048
-const SPACE = 4096
-const ROOM = 1048576
+const PATIENCE = 16
+const GRACE = 4096
 
 function compile(pattern: string, flags: string): Regex fails regexparse.BadPattern | regexprog.TooBig {
   const parsed = regexparse.parse(pattern, flags)
-  return prepare(regexprog.compile(parsed.root), parsed.names)
+  let program: regexprog.Program | null = null
+  if (regexprog.takes(parsed.root)) {
+    program = regexprog.compile(parsed.root)
+  }
+  return { names: parsed.names, program: program, back: regexback.compile(parsed.root, parsed.names) }
 }
 
-function prepare(p: regexprog.Program, names: string[]): Regex {
-  const count = p.kinds.length
-  const loop = p.kinds[p.search] == regexprog.SPLIT ? p.ys[p.search] : -1
-  let mask = 0
-  let bound = true
-  for (let s = 0; s < count; s += 1) {
-    if (p.kinds[s] == regexprog.LOOK) {
-      const look = p.ys[s]
-      if (look == regexprog.LINE_START) {
-        mask = mask | START | NEWLINE
-      } else if (look == regexprog.TEXT_START) {
-        mask = mask | START
-      } else if (look == regexprog.WORD || look == regexprog.NOT_WORD) {
-        mask = mask | WORD
-      }
-    } else if (p.kinds[s] == regexprog.BYTES && s != loop) {
-      for (let t = p.xs[s]; t < p.ys[s]; t += 1) {
-        if (p.lows[t] <= 10 && 10 <= p.highs[t]) {
-          bound = false
-        }
-      }
-    }
-  }
-  const needle = p.needle.length > 255 ? p.needle.slice(0, 255) : p.needle
-  const narrow = needle.length > 0 && (p.lead || bound)
-  let heads: string[] = []
-  if (!narrow) {
-    heads = prefixes(p)
-  }
-  const skipping = narrow || heads.length > 0
-  const rooted = pinned(p, regexprog.LINE_START)
-  return {
-    caps: [],
-    temp: filled(p.slots, -1),
-    seen: filled(count, 0),
-    stack: filled(3 * count + 3, 0),
-    pcs: [],
-    lens: [0, 0],
-    mark: 0,
-    best: filled(p.slots, -1),
-    spots: filled(heads.length, -2),
-    pending: filled(count, 0),
-    npending: 0,
-    stamp: filled(count, 0),
-    gen: 0,
-    fresh: filled(count, 0),
-    nfresh: 0,
-    trans: [],
-    kernels: [],
-    table: filled(SPACE, 0),
-    where: [],
-    ends: [],
-    quiet: [],
-    states: 0,
-    used: 0,
-    entries: filled(16, -1),
-    epoch: 0,
-    low: 0,
-    kinds: p.kinds,
-    xs: p.xs,
-    ys: p.ys,
-    lows: p.lows,
-    highs: p.highs,
-    targets: p.targets,
-    start: p.start,
-    search: p.search,
-    slots: p.slots,
-    names: names,
-    needle: needle,
-    heads: heads,
-    fold: p.fold,
-    lead: p.lead || heads.length > 0,
-    shift: p.fold ? shifts(needle) : "",
-    mask: mask,
-    bound: bound,
-    anchored: pinned(p, regexprog.TEXT_START),
-    rooted: rooted,
-    skipping: skipping,
-    leap: skipping || rooted
-  }
+function test(re: Regex, text: string): bool {
+  return regexback.possible(re.back, text, 0) && arena tested(re, text)
 }
 
-function find(mut re: Regex, text: string, from: int): Match | null {
-  fresh(re)
-  return seek(re, text, from)
-}
-
-function fresh(mut re: Regex) {
-  for (let k = 0; k < re.heads.length; k += 1) {
-    re.spots[k] = -2
+function tested(re: Regex, text: string): bool {
+  let r = regexback.start(re.back)
+  const state = regexback.search(re.back, r, text, 0, patience(re, text))
+  if (state != regexback.SPENT) {
+    return state == regexback.FOUND
   }
+  let s = regexscan.start(re)
+  return regexscan.test(s, text)
 }
 
-function seek(mut re: Regex, text: string, from: int): Match | null {
-  if (from < 0 || from > text.length || re.anchored && from > 0) {
+function patience(re: Regex, text: string): int {
+  return re.program == null ? 0 : PATIENCE * text.length + GRACE
+}
+
+function find(re: Regex, text: string, from: int): Match | null {
+  if (!regexback.possible(re.back, text, from)) {
     return null
   }
-  const end = scan(re, text, from, re.anchored ? re.start : re.search)
-  if (end == -1) {
-    return null
-  }
-  let low = from
-  if (end >= 0) {
-    low = re.low
-    if (re.bound) {
-      low = home(text, end, low)
-    }
-  }
-  return pike(re, text, low)
+  return arena found(re, text, from)
 }
 
-function all(mut re: Regex, text: string): Match[] {
-  let out: Match[] = []
+function found(re: Regex, text: string, from: int): Match | null {
+  let r = regexback.start(re.back)
+  const state = regexback.search(re.back, r, text, from, patience(re, text))
+  if (state != regexback.SPENT) {
+    return state == regexback.FOUND ? regexback.taken(re.back, r) : null
+  }
+  let s = regexscan.start(re)
+  return regexscan.find(s, text, from)
+}
+
+function all(re: Regex, text: string): Match[] {
+  if (!regexback.possible(re.back, text, 0)) {
+    return []
+  }
+  return arena every(re, text)
+}
+
+function every(re: Regex, text: string): Match[] {
+  let r = regexback.start(re.back)
+  const matches = regexback.all(re.back, r, text, patience(re, text))
+  if (matches != null) {
+    return matches
+  }
+  let s = regexscan.start(re)
+  return regexscan.all(s, text)
+}
+
+function replace(re: Regex, text: string, put: string): string {
+  const matches = all(re, text)
+  if (matches.length == 0) {
+    return text
+  }
+  let parts: string[] = []
   let at = 0
-  let last = -1
-  fresh(re)
-  while (at <= text.length) {
-    const m = seek(re, text, at)
-    if (m == null) {
-      return out
+  for (const m of matches) {
+    parts.push(text.slice(at, m.start))
+    parts.push(expand(re, m, text, put))
+    at = m.end
+  }
+  parts.push(text.slice(at))
+  return parts.join("")
+}
+
+function expand(re: Regex, m: Match, text: string, put: string): string {
+  let parts: string[] = []
+  let from = 0
+  let i = put.indexOf("$")
+  while (i >= 0 && i + 1 < put.length) {
+    const c = put.charCodeAt(i + 1)
+    let size = 0
+    let piece = ""
+    if (c == 36) {
+      size = 2
+      piece = "$"
+    } else if (c == 38) {
+      size = 2
+      piece = text.slice(m.start, m.end)
+    } else if (c >= 48 && c <= 57) {
+      const next = i + 2 < put.length ? put.charCodeAt(i + 2) : 0
+      const two = next >= 48 && next <= 57 ? (c - 48) * 10 + next - 48 : 0
+      const k = two > 0 && 2 * two < m.groups.length ? two : c - 48
+      if (k > 0 && 2 * k < m.groups.length) {
+        size = k == two ? 3 : 2
+        piece = group(m, text, k) ?? ""
+      }
+    } else if (c == 60) {
+      const close = put.indexOf(">", i)
+      if (close > 0 && re.names.indexOf(put.slice(i + 2, close)) > 0) {
+        size = close + 1 - i
+        piece = named(re, m, text, put.slice(i + 2, close)) ?? ""
+      }
     }
-    if (m.end == m.start && m.start == last) {
-      at = forward(text, at)
-    } else {
-      out.push(m)
-      last = m.end
+    if (size > 0) {
+      parts.push(put.slice(from, i))
+      parts.push(piece)
+      from = i + size
+    }
+    i = put.indexOf("$", i + (size > 0 ? size : 1))
+  }
+  parts.push(put.slice(from))
+  return parts.join("")
+}
+
+function split(re: Regex, text: string): string[] {
+  let out: string[] = []
+  let at = 0
+  for (const m of all(re, text)) {
+    if (m.start < text.length && m.end != at) {
+      out.push(text.slice(at, m.start))
       at = m.end
     }
   }
-  return out
-}
-
-function test(mut re: Regex, text: string): bool {
-  fresh(re)
-  const end = scan(re, text, 0, re.anchored ? re.start : re.search)
-  if (end == -2) {
-    return pike(re, text, 0) != null
-  }
-  return end >= 0
-}
-
-function lines(mut re: Regex, text: string, most: int): int[] {
-  let out: int[] = []
-  const n = text.length
-  const newline = "\n"
-  let at = 0
-  fresh(re)
-  while (at < n && out.length < most) {
-    let hit = scan(re, text, at, re.anchored ? re.start : re.search)
-    if (hit == -2 || hit >= 0 && !re.bound) {
-      const m = pike(re, text, hit == -2 ? at : re.low)
-      hit = m == null ? -1 : m.start
-    }
-    const first = hit < 0 ? n : home(text, hit, at)
-    if (first == n) {
-      return out
-    }
-    out.push(first)
-    const next = text.indexOf(newline, hit)
-    if (next < 0 || re.anchored) {
-      return out
-    }
-    at = next + 1
-  }
+  out.push(text.slice(at))
   return out
 }
 
@@ -260,549 +164,4 @@ function escape(text: string): string {
   }
   parts.push(text.slice(from, text.length))
   return parts.join("")
-}
-
-function scan(mut re: Regex, text: string, from: int, seed: int): int {
-  const n = text.length
-  const newline = "\n"
-  let i = from
-  let state = enter(re, seed, before(text, i))
-  let low = from
-  let cand = -1
-  let origin = -1
-  let strikes = 0
-  let resetAt = from
-  while (true) {
-    if (re.quiet[state] == 1) {
-      if (re.leap) {
-        let j = i
-        if (re.rooted && j > 0 && text.charCodeAt(j - 1) != 10) {
-          j = text.indexOf(newline, j) + 1
-          if (j == 0) {
-            return -1
-          }
-        }
-        if (re.skipping) {
-          if (cand < j) {
-            cand = locate(re, text, j)
-            if (cand < 0) {
-              return -1
-            }
-            origin = re.lead ? cand : home(text, cand, j)
-          }
-          if (origin > j) {
-            j = origin
-          }
-        }
-        if (j > i) {
-          i = j
-          state = enter(re, re.search, before(text, i))
-        }
-      }
-      low = i
-    }
-    let row = state * ROW
-    let v = 0
-    while (i < n) {
-      v = re.trans[row + text.charCodeAt(i)]
-      if (v < 0) {
-        break
-      }
-      row = v
-      i += 1
-    }
-    if (i >= n) {
-      if (final(re, row / ROW)) {
-        re.low = low
-        return n
-      }
-      return -1
-    }
-    if (v == -1) {
-      const epoch = re.epoch
-      v = compute(re, row / ROW, text.charCodeAt(i))
-      if (re.epoch != epoch) {
-        if (i - resetAt < 8 * LIMIT) {
-          strikes += 1
-          if (strikes > 2) {
-            return -2
-          }
-        }
-        resetAt = i
-      }
-    }
-    i += 1
-    if (v >= 0) {
-      state = v / ROW
-    } else {
-      const code = -2 - v
-      if ((code & 1) == 1) {
-        re.low = low
-        return i - 1
-      }
-      state = code >> 1
-      if (re.quiet[state] == 2) {
-        return -1
-      }
-    }
-  }
-  return -1
-}
-
-function enter(mut re: Regex, seed: int, flags: int): int {
-  const f = flags & re.mask
-  const slot = (seed == re.search ? 8 : 0) + f
-  if (re.entries[slot] < 0) {
-    re.gen += 1
-    re.stamp[seed] = re.gen
-    re.fresh[0] = seed
-    re.nfresh = 1
-    re.entries[slot] = intern(re, f)
-  }
-  return re.entries[slot]
-}
-
-function compute(mut re: Regex, state: int, c: int): int {
-  const flags = kind(c)
-  const idle = re.quiet[state] == 1
-  const matched = closure(re, re.where[state], flags)
-  re.gen += 1
-  re.nfresh = 0
-  for (let k = 0; k < re.npending; k += 1) {
-    const g = step(re, re.pending[k], c)
-    if (g >= 0 && re.stamp[g] != re.gen) {
-      re.stamp[g] = re.gen
-      re.fresh[re.nfresh] = g
-      re.nfresh += 1
-    }
-  }
-  const epoch = re.epoch
-  const target = intern(re, flags & re.mask)
-  const quiet = re.quiet[target]
-  let v = target * ROW
-  if (matched || quiet == 2 || quiet == 1 && (re.leap || !re.bound && !idle)) {
-    v = -2 - target * 2 - (matched ? 1 : 0)
-  }
-  if (epoch == re.epoch) {
-    re.trans[state * ROW + c] = v
-  }
-  return v
-}
-
-function closure(mut re: Regex, at: int, after: int): bool {
-  const prior = re.kernels[at]
-  const size = re.kernels[at + 1]
-  re.mark += 1
-  re.npending = 0
-  let matched = false
-  let top = 0
-  for (let k = 0; k < size; k += 1) {
-    re.stack[top] = re.kernels[at + 2 + k]
-    top += 1
-  }
-  while (top > 0) {
-    top -= 1
-    let s = re.stack[top]
-    while (re.seen[s] != re.mark) {
-      re.seen[s] = re.mark
-      const op = re.kinds[s]
-      if (op == regexprog.BYTES) {
-        re.pending[re.npending] = s
-        re.npending += 1
-      } else if (op == regexprog.MATCH) {
-        matched = true
-      } else if (op == regexprog.SPLIT) {
-        re.stack[top] = re.ys[s]
-        top += 1
-        s = re.xs[s]
-      } else if (op == regexprog.SAVE || holds(re.ys[s], prior, after)) {
-        s = re.xs[s]
-      }
-    }
-  }
-  return matched
-}
-
-function final(mut re: Regex, state: int): bool {
-  if (re.ends[state] < 0) {
-    const matched = closure(re, re.where[state], END)
-    re.ends[state] = matched ? 1 : 0
-  }
-  return re.ends[state] == 1
-}
-
-function intern(mut re: Regex, flags: int): int {
-  let h = flags * 0x9E3779B1 + re.nfresh
-  for (let k = 0; k < re.nfresh; k += 1) {
-    h += (re.fresh[k] + 1) * 0x85EBCA77
-  }
-  let slot = (h ^ (h >> 15)) & (SPACE - 1)
-  while (re.table[slot] != 0) {
-    const s = re.table[slot] - 1
-    const at = re.where[s]
-    if (re.kernels[at] == flags && re.kernels[at + 1] == re.nfresh && same(re, at + 2)) {
-      return s
-    }
-    slot = (slot + 1) & (SPACE - 1)
-  }
-  if (re.states == LIMIT || re.used + re.nfresh + 2 > ROOM) {
-    reset(re)
-    return intern(re, flags)
-  }
-  const s = re.states
-  const at = re.used
-  re.states = s + 1
-  re.used = at + 2 + re.nfresh
-  while (re.kernels.length < re.used) {
-    re.kernels.push(0)
-  }
-  re.kernels[at] = flags
-  re.kernels[at + 1] = re.nfresh
-  for (let k = 0; k < re.nfresh; k += 1) {
-    re.kernels[at + 2 + k] = re.fresh[k]
-  }
-  if (s == re.where.length) {
-    re.where.push(at)
-    re.ends.push(-1)
-    re.quiet.push(0)
-    for (let c = 0; c < ROW; c += 1) {
-      re.trans.push(-1)
-    }
-  } else {
-    re.where[s] = at
-    re.ends[s] = -1
-    for (let c = 0; c < ROW; c += 1) {
-      re.trans[s * ROW + c] = -1
-    }
-  }
-  re.quiet[s] = 0
-  if (re.nfresh == 0) {
-    re.quiet[s] = 2
-  } else if (re.nfresh == 1 && re.fresh[0] == re.search) {
-    re.quiet[s] = 1
-  }
-  re.table[slot] = s + 1
-  return s
-}
-
-function same(re: Regex, at: int): bool {
-  for (let k = 0; k < re.nfresh; k += 1) {
-    if (re.stamp[re.kernels[at + k]] != re.gen) {
-      return false
-    }
-  }
-  return true
-}
-
-function reset(mut re: Regex) {
-  for (let k = 0; k < SPACE; k += 1) {
-    re.table[k] = 0
-  }
-  for (let k = 0; k < 16; k += 1) {
-    re.entries[k] = -1
-  }
-  re.states = 0
-  re.used = 0
-  re.epoch += 1
-}
-
-function locate(mut re: Regex, text: string, from: int): int {
-  if (re.heads.length > 0) {
-    let best = -1
-    for (let k = 0; k < re.heads.length; k += 1) {
-      if (re.spots[k] != -1 && re.spots[k] < from) {
-        re.spots[k] = text.indexOf(re.heads[k], from)
-      }
-      if (re.spots[k] >= 0 && (best < 0 || re.spots[k] < best)) {
-        best = re.spots[k]
-      }
-    }
-    return best
-  }
-  if (!re.fold) {
-    return text.indexOf(re.needle, from)
-  }
-  const needle = re.needle
-  const shift = re.shift
-  const m = needle.length
-  const last = needle.charCodeAt(m - 1)
-  const n = text.length
-  let i = from + m - 1
-  while (i < n) {
-    let c = text.charCodeAt(i)
-    if (c >= 65 && c <= 90) {
-      c += 32
-    }
-    if (c == last && folded(needle, text, i + 1 - m)) {
-      return i + 1 - m
-    }
-    i += shift.charCodeAt(c)
-  }
-  return -1
-}
-
-function folded(needle: string, text: string, at: int): bool {
-  for (let k = 0; k < needle.length; k += 1) {
-    let c = text.charCodeAt(at + k)
-    if (c >= 65 && c <= 90) {
-      c += 32
-    }
-    if (c != needle.charCodeAt(k)) {
-      return false
-    }
-  }
-  return true
-}
-
-function pike(mut re: Regex, text: string, from: int): Match | null {
-  const n = text.length
-  const slots = re.slots
-  for (let j = 0; j < slots; j += 1) {
-    re.temp[j] = -1
-  }
-  re.lens[0] = 0
-  re.lens[1] = 0
-  re.mark += 1
-  add(re, 0, re.anchored ? re.start : re.search, from, before(text, from), after(text, from))
-  let half = 0
-  let found = false
-  let i = from
-  while (re.lens[half] > 0) {
-    const other = 1 - half
-    re.lens[other] = 0
-    re.mark += 1
-    const c = i < n ? text.charCodeAt(i) : -1
-    const prior = c < 0 ? 0 : kind(c)
-    const next = after(text, i + 1)
-    for (let k = 0; k < re.lens[half]; k += 1) {
-      const at = 2 * k + half
-      const s = re.pcs[at]
-      if (re.kinds[s] == regexprog.MATCH) {
-        for (let j = 0; j < slots; j += 1) {
-          re.best[j] = re.caps[at * slots + j]
-        }
-        found = true
-        break
-      }
-      const g = c < 0 ? -1 : step(re, s, c)
-      if (g >= 0) {
-        for (let j = 0; j < slots; j += 1) {
-          re.temp[j] = re.caps[at * slots + j]
-        }
-        add(re, other, g, i + 1, prior, next)
-      }
-    }
-    if (i >= n) {
-      break
-    }
-    half = other
-    i += 1
-  }
-  if (!found) {
-    return null
-  }
-  let groups: int[] = []
-  for (let j = 0; j < slots; j += 1) {
-    groups.push(re.best[j])
-  }
-  return { start: groups[0], end: groups[1], groups: groups }
-}
-
-function add(mut re: Regex, half: int, first: int, pos: int, prior: int, next: int) {
-  re.stack[0] = first
-  let top = 1
-  while (top > 0) {
-    top -= 1
-    let s = re.stack[top]
-    if (s < 0) {
-      top -= 1
-      re.temp[-1 - s] = re.stack[top]
-    }
-    while (s >= 0 && re.seen[s] != re.mark) {
-      re.seen[s] = re.mark
-      const op = re.kinds[s]
-      if (op == regexprog.BYTES || op == regexprog.MATCH) {
-        keep(re, half, s)
-      } else if (op == regexprog.SPLIT) {
-        re.stack[top] = re.ys[s]
-        top += 1
-        s = re.xs[s]
-      } else if (op == regexprog.SAVE) {
-        const slot = re.ys[s]
-        re.stack[top] = re.temp[slot]
-        re.stack[top + 1] = -1 - slot
-        top += 2
-        re.temp[slot] = pos
-        s = re.xs[s]
-      } else if (holds(re.ys[s], prior, next)) {
-        s = re.xs[s]
-      }
-    }
-  }
-}
-
-function keep(mut re: Regex, half: int, s: int) {
-  const at = 2 * re.lens[half] + half
-  if (at >= re.pcs.length) {
-    re.pcs.push(0)
-    re.pcs.push(0)
-    for (let j = 0; j < 2 * re.slots; j += 1) {
-      re.caps.push(-1)
-    }
-  }
-  re.pcs[at] = s
-  for (let j = 0; j < re.slots; j += 1) {
-    re.caps[at * re.slots + j] = re.temp[j]
-  }
-  re.lens[half] += 1
-}
-
-function step(re: Regex, s: int, c: int): int {
-  for (let t = re.xs[s]; t < re.ys[s]; t += 1) {
-    if (c < re.lows[t]) {
-      return -1
-    }
-    if (c <= re.highs[t]) {
-      return re.targets[t]
-    }
-  }
-  return -1
-}
-
-function holds(look: int, prior: int, next: int): bool {
-  if (look == regexprog.LINE_START) {
-    return (prior & (START | NEWLINE)) != 0
-  }
-  if (look == regexprog.LINE_END) {
-    return (next & (END | NEWLINE)) != 0
-  }
-  if (look == regexprog.TEXT_START) {
-    return (prior & START) != 0
-  }
-  if (look == regexprog.TEXT_END) {
-    return (next & END) != 0
-  }
-  const edge = ((prior & WORD) != 0) != ((next & WORD) != 0)
-  return look == regexprog.WORD ? edge : !edge
-}
-
-function kind(c: int): int {
-  if (c == 10) {
-    return NEWLINE
-  }
-  if (c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95) {
-    return WORD
-  }
-  return 0
-}
-
-function before(text: string, at: int): int {
-  return at == 0 ? START : kind(text.charCodeAt(at - 1))
-}
-
-function after(text: string, at: int): int {
-  return at >= text.length ? END : kind(text.charCodeAt(at))
-}
-
-function home(text: string, at: int, floor: int): int {
-  let s = at
-  while (s > floor && text.charCodeAt(s - 1) != 10) {
-    s -= 1
-  }
-  return s
-}
-
-function forward(text: string, at: int): int {
-  let k = at + 1
-  while (k < text.length && (text.charCodeAt(k) & 192) == 128) {
-    k += 1
-  }
-  return k
-}
-
-function pinned(p: regexprog.Program, look: int): bool {
-  let seen = filled(p.kinds.length, 0)
-  let stack: int[] = [p.start]
-  while (stack.length > 0) {
-    const s = stack[stack.length - 1]
-    stack.pop()
-    if (seen[s] == 0) {
-      seen[s] = 1
-      const op = p.kinds[s]
-      if (op == regexprog.BYTES || op == regexprog.MATCH) {
-        return false
-      }
-      if (op == regexprog.SPLIT) {
-        stack.push(p.ys[s])
-        stack.push(p.xs[s])
-      } else if (op == regexprog.SAVE || op == regexprog.LOOK && p.ys[s] != regexprog.TEXT_START && p.ys[s] != look) {
-        stack.push(p.xs[s])
-      }
-    }
-  }
-  return true
-}
-
-function prefixes(p: regexprog.Program): string[] {
-  let out: string[] = []
-  let seen = filled(p.kinds.length, 0)
-  let stack: int[] = [p.start]
-  while (stack.length > 0) {
-    const s = stack[stack.length - 1]
-    stack.pop()
-    if (seen[s] == 0) {
-      seen[s] = 1
-      const op = p.kinds[s]
-      if (op == regexprog.MATCH) {
-        return []
-      }
-      if (op == regexprog.SPLIT) {
-        stack.push(p.ys[s])
-        stack.push(p.xs[s])
-      } else if (op != regexprog.BYTES) {
-        stack.push(p.xs[s])
-      } else {
-        const word = literal(p, s)
-        if (word.length == 0 || out.length == 8) {
-          return []
-        }
-        out.push(word)
-      }
-    }
-  }
-  return out
-}
-
-function literal(p: regexprog.Program, first: int): string {
-  let parts: string[] = []
-  let s = first
-  while (parts.length < 255 && p.kinds[s] == regexprog.BYTES && p.ys[s] == p.xs[s] + 1 && p.lows[p.xs[s]] == p.highs[p.xs[s]]) {
-    parts.push(String.fromCharCode(p.lows[p.xs[s]]))
-    s = p.targets[p.xs[s]]
-    while (p.kinds[s] == regexprog.SAVE || p.kinds[s] == regexprog.LOOK) {
-      s = p.xs[s]
-    }
-  }
-  return parts.join("")
-}
-
-function shifts(needle: string): string {
-  const m = needle.length
-  let table = filled(256, m)
-  for (let k = 0; k + 1 < m; k += 1) {
-    table[needle.charCodeAt(k)] = m - 1 - k
-  }
-  let parts: string[] = []
-  for (const shift of table) {
-    parts.push(String.fromCharCode(shift))
-  }
-  return parts.join("")
-}
-
-function filled(n: int, value: int): int[] {
-  let out: int[] = []
-  for (let i = 0; i < n; i += 1) {
-    out.push(value)
-  }
-  return out
 }

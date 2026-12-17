@@ -19,7 +19,7 @@ function answerText(reply: dialog.Reply): string {
 }
 
 function says(pattern: string, text: string): bool {
-  let re = regex.compile(pattern, "i") catch {
+  const re = regex.compile(pattern, "i") catch {
     return false
   }
   return regex.test(re, text)
@@ -132,10 +132,10 @@ function summarySaysNothing(body: string): bool {
   if (!hasWords(body)) {
     return true
   }
-  let title = regex.compile(titlePattern(), "i") catch {
+  const title = regex.compile(titlePattern(), "i") catch {
     return false
   }
-  let placeholder = regex.compile(`^\\s*${PLACEHOLDER}`, "") catch {
+  const placeholder = regex.compile(`^\\s*${PLACEHOLDER}`, "") catch {
     return false
   }
   for (const line of plain(body).split("\n")) {
@@ -146,7 +146,7 @@ function summarySaysNothing(body: string): bool {
   return true
 }
 
-function withoutPreface(mut preface: regex.Regex, text: string): string {
+function withoutPreface(preface: regex.Regex, text: string): string {
   const found = regex.find(preface, text, 0)
   return found == null ? text : text.slice(found.end)
 }
@@ -175,10 +175,10 @@ function sentences(body: string): string[] {
 
 function summaryRefusesInProse(text: string): bool {
   const body = plain(text)
-  let preface = regex.compile(REFUSAL_PREFACE, "i") catch {
+  const preface = regex.compile(REFUSAL_PREFACE, "i") catch {
     return false
   }
-  let opening = regex.compile(`^(?:${INABILITY}\\s+(?:${SUMMARY_OBJECT}|${HELP_OBJECT})|${NO_SUMMARY})`, "i") catch {
+  const opening = regex.compile(`^(?:${INABILITY}\\s+(?:${SUMMARY_OBJECT}|${HELP_OBJECT})|${NO_SUMMARY})`, "i") catch {
     return false
   }
   if (regex.test(opening, withoutPreface(preface, body))) {
@@ -187,7 +187,7 @@ function summaryRefusesInProse(text: string): bool {
   if (body.length >= HEDGED_REFUSAL_CEILING) {
     return false
   }
-  let sentence = regex.compile(`^(?:${INABILITY}\\s+${SUMMARY_OBJECT}|${NO_SUMMARY})`, "i") catch {
+  const sentence = regex.compile(`^(?:${INABILITY}\\s+${SUMMARY_OBJECT}|${NO_SUMMARY})`, "i") catch {
     return false
   }
   for (const each of sentences(body)) {
