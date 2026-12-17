@@ -18,7 +18,9 @@ vendor/js-debug
 vendor/node
 vendor/python
 vendor/brush
-vendor/bash
+vendor/bash/*
+!vendor/bash/archive
+vendor/bash/archive/msys2
 vendor/voice
 vendor/whisper
 vendor/whisper-models

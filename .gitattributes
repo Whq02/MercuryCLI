@@ -27,5 +27,6 @@ vendor/document-licences/** -text
 vendor/python-licences/** -text
 vendor/grammar-licences/** -text
 vendor/libatomic-licences/** -text
+vendor/bash/archive/** -text
 src/models/hosts/all.ts merge=union
 src/models/sign-in/slot/all.ts merge=union
