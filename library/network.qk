@@ -14,6 +14,8 @@ type Held =
 
 type Target = { secure: bool, host: string, port: int, path: string }
 
+type Parked = { cut: linecut.Cut, live: Held | null }
+
 const LIMIT = 300000
 const CONNECT = 30000
 
@@ -57,9 +59,8 @@ door function stream(r: Request): Stream uses network fails Unreachable | TimedO
   const id = mint()
   if (!h.ended) {
     adopt(h, network.kept(wire(h)))
-    held.set(id, h)
   }
-  cuts.set(id, cut)
+  lodge(id, h, cut)
   return { status, headers, lines: { id, fd: h.fd, frame: "" } }
 }
 
@@ -239,49 +240,65 @@ door function moved(id: int, at: int) {
 }
 
 door function line(id: int, fd: int): string | null uses network fails TimedOut | Closed {
-  const kept = cuts.get(id)
-  if (kept == null) {
+  const parked = unlodge(id)
+  if (parked == null) {
     fail Closed { fd }
   }
-  let cut = kept
-  cuts.delete(id)
+  let cut = parked.cut
   let got = linecut.take(cut)
-  const live = held.get(id)
-  if (got == null && live != null) {
-    let h = live
-    held.delete(id)
-    adopt(h, network.taken(wire(h)))
-    while (got == null && !h.ended) {
-      const bytes = pull(h)
-      if (bytes.length > 0) {
-        if (!linecut.add(cut, bytes)) {
-          release(h)
-          fail Closed { fd }
-        }
-        got = linecut.take(cut)
+  const live = parked.live
+  if (live == null || got != null) {
+    lodge(id, live, cut)
+    return got
+  }
+  let h = live
+  adopt(h, network.taken(wire(h)))
+  while (got == null && !h.ended) {
+    const bytes = pull(h)
+    if (bytes.length > 0) {
+      if (!linecut.add(cut, bytes)) {
+        release(h)
+        fail Closed { fd }
       }
-    }
-    if (!h.ended) {
-      adopt(h, network.kept(wire(h)))
-      held.set(id, h)
+      got = linecut.take(cut)
     }
   }
-  if (got == null) {
-    got = linecut.rest(cut)
+  if (!h.ended) {
+    adopt(h, network.kept(wire(h)))
   }
-  cuts.set(id, cut)
-  return got
+  lodge(id, h, cut)
+  return got == null ? linecut.rest(cut) : got
 }
 
 door function shut(id: int) uses network {
-  cuts.delete(id)
-  const kept = held.get(id)
-  if (kept != null) {
-    let h = kept
-    held.delete(id)
+  const parked = unlodge(id)
+  if (parked == null) {
+    return
+  }
+  const live = parked.live
+  if (live != null) {
+    let h = live
     adopt(h, network.taken(wire(h)))
     release(h)
   }
+}
+
+door function lodge(id: int, live: Held | null, cut: linecut.Cut) {
+  if (live != null && !live.ended) {
+    held.set(id, live)
+  }
+  cuts.set(id, cut)
+}
+
+door function unlodge(id: int): Parked | null {
+  const cut = cuts.get(id)
+  if (cut == null) {
+    return null
+  }
+  const live = held.get(id)
+  cuts.delete(id)
+  held.delete(id)
+  return { cut, live }
 }
 
 function release(h: Held) uses network {
