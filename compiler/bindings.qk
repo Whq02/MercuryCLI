@@ -272,6 +272,46 @@ function symbol(mut t: schema.Tree, mut b: schema.Table, id: int, key: string): 
   return decl
 }
 
+function alias(door: string, name: string): string {
+  switch (door + "." + name) {
+    case "screen.log":
+    case "screen.println":
+    case "screen.info":
+    case "screen.show":
+      return "print"
+    case "screen.warn":
+      return "error"
+    case "files.readFile":
+    case "files.readText":
+    case "files.load":
+    case "files.open":
+      return "read"
+    case "files.writeFile":
+    case "files.writeText":
+    case "files.save":
+      return "write"
+    case "files.delete":
+    case "files.unlink":
+      return "remove"
+    case "files.readdir":
+    case "files.readDir":
+    case "files.listDir":
+      return "list"
+    case "clock.time":
+    case "clock.date":
+    case "clock.millis":
+      return "now"
+    case "clock.wait":
+    case "clock.delay":
+      return "sleep"
+    case "shell.exec":
+    case "shell.execute":
+    case "shell.spawn":
+      return "run"
+  }
+  return ""
+}
+
 function stray(t: schema.Tree, word: string): string {
   let near = ""
   let best = 3
@@ -356,6 +396,10 @@ function distance(a: string, b: string): int {
 function foreign(key: string): string {
   const dot = key.indexOf(".")
   const name = key.slice(dot + 1, key.length)
+  const meant = alias(key.slice(0, dot), name)
+  if (meant != "") {
+    return `write ${key.slice(0, dot)}.${meant}: ${key.slice(0, dot)} has no ${name}`
+  }
   if (key.slice(0, dot) == "math") {
     switch (name) {
       case "abs": return `write x < 0 ? -x : x: there is no Math.abs`
