@@ -7,6 +7,15 @@ function landedWords(account: openaiCatalogue.OpenaiAccount): string {
   return `GPT catalogue unavailable \u{2014} \u{21b5} retries \u{b7} /logins shows readiness${failed != null && failed != "" ? ` (${failed})` : ""}`
 }
 
+const KEY_ROADS = [["groq", "Groq"]]
+
+function keyRoadRefreshed(lane: string, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
+  switch (lane) {
+    case "groq": return groqCatalogue.refreshGroqCatalogue(true, now)
+  }
+  return "idle"
+}
+
 function refreshing(announce: bool): int uses files, shell, screen, network, clock, secrets {
   for (const door of anthropicCatalogue.anthropicDoors()) {
     const before = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
@@ -26,6 +35,13 @@ function refreshing(announce: bool): int uses files, shell, screen, network, clo
     const changed = moved && before != null && before.models.length > 0 && after != null && after.lastError == null && openaiCatalogue.byPriority(before.models) != openaiCatalogue.byPriority(after.models)
     if (moved || announce) {
       mercuryModel.refit(announce ? landedWords(account) : changed ? "GPT \u{2014} the live list changed; rows updated" : null)
+      chat.repaint(clock.now())
+    }
+  }
+  for (const road of KEY_ROADS) {
+    const outcome = keyRoadRefreshed(road[0], clock.now())
+    if (outcome != "idle") {
+      mercuryModel.refit(outcome == "changed" ? `${road[1]} \u{2014} the live list changed; rows updated` : null)
       chat.repaint(clock.now())
     }
   }

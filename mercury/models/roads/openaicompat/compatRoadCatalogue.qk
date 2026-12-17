@@ -1,0 +1,89 @@
+const ROAD_CATALOGUE_TTL_MS = 300000
+const ROAD_FETCH_TIMEOUT_MS = 15000
+
+type Reading = { fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string, tally: int }
+
+type Body = { parsed: json.Value, status: int, error: string }
+
+type Source = { kind: "live" | "pins" | "unread", count: int, tally: int, fetchedAtMs: int }
+
+type Row = { id: string, displayName: string, observedAt: string, contextWindow?: int, listedLive: bool }
+
+type Rows = { rows: Row[], source: Source }
+
+type Refreshed = "idle" | "read" | "changed"
+
+let readings: Map<string, Reading> = new Map()
+
+function refusalWords(name: string, status: int): string {
+  return status == 401 || status == 403 ? `${name} models endpoint refused the credential (HTTP ${status})` : `${name} models endpoint returned HTTP ${status}`
+}
+
+door function answered(lane: string, url: string): fetchDeadline.Answered uses files, shell, network, secrets {
+  const key = provider.credential(lane) catch {
+    return { status: 0, body: "", error: "no credential attached", headers: new Map() }
+  }
+  return fetchDeadline.fetchWithProviderDeadline(lane, ROAD_FETCH_TIMEOUT_MS, "GET", url, { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+}
+
+function fetchRoadModelsBody(lane: string, name: string, url: string): Body uses files, shell, network, secrets {
+  const got = answered(lane, url)
+  if (got.status == 0) {
+    return { parsed: null, status: 0, error: got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error) }
+  }
+  if (got.status < 200 || got.status > 299) {
+    return { parsed: null, status: got.status, error: refusalWords(name, got.status) }
+  }
+  const parsed = wirecore.parse(got.body)
+  if (parsed == null) {
+    return { parsed: null, status: got.status, error: catalogueBody.MODELS_ENDPOINT_NOT_JSON }
+  }
+  return { parsed, status: got.status, error: "" }
+}
+
+door function reading(lane: string): Reading | null {
+  return readings.get(lane)
+}
+
+door function due(lane: string, force: bool, now: int): bool {
+  const cached = readings.get(lane)
+  if (cached == null || force) {
+    return true
+  }
+  return now - (cached.lastAttemptAtMs ?? cached.fetchedAtMs) >= ROAD_CATALOGUE_TTL_MS
+}
+
+door function landed(lane: string, tally: int, now: int) {
+  readings.set(lane, { fetchedAtMs: now, tally })
+}
+
+door function failed(lane: string, error: string, status: int, now: int): bool {
+  const cached = readings.get(lane)
+  const refused = status == 401 || status == 403
+  readings.set(lane, { fetchedAtMs: refused ? 0 : (cached?.fetchedAtMs ?? 0), lastAttemptAtMs: now, lastError: error, tally: cached?.tally ?? 0 })
+  return refused
+}
+
+door function forget() {
+  readings = new Map()
+}
+
+function unread(): Source {
+  return { kind: "unread", count: 0, tally: 0, fetchedAtMs: 0 }
+}
+
+function pins(): Source {
+  return { kind: "pins", count: 0, tally: 0, fetchedAtMs: 0 }
+}
+
+function live(count: int, tally: int, fetchedAtMs: int): Source {
+  return { kind: "live", count, tally, fetchedAtMs }
+}
+
+function day(ms: int): string {
+  return cacheClock.iso(ms).slice(0, 10)
+}
+
+function ordered(a: string, b: string): int {
+  return a < b ? -1 : a > b ? 1 : 0
+}

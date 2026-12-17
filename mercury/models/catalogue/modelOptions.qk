@@ -74,7 +74,13 @@ type Served = { id: string, displayName: string }
 
 type KeyLanePin = { id: string, displayName: string, observedAt: string, contextWindow?: int, listedLive?: bool, servedAs?: Served, liveUnknown?: bool }
 
-type KeyLane = { group: string, providerName: string, provider: string, connectHint: string, connectLabel?: string, engineWords?: string }
+type KeyLaneEmpty = { label: string, description: string, descriptionForModel?: string }
+
+type KeyLane = { group: string, providerName: string, provider: string, connectHint: string, connectLabel?: string, engineWords?: string, empty?: KeyLaneEmpty }
+
+type KeyLaneListState = { kind: "live" | "pin" | "unread", count: int, reading: bool, error?: string }
+
+type KeyLaneRead = { pins: KeyLanePin[], state?: KeyLaneListState }
 
 type Custom = { value: string, name: string, description: string, disabled: string[] }
 
@@ -388,9 +394,22 @@ function keyConnectValue(provider: string): string {
   return `${KEY_CONNECT_PREFIX}${provider}`
 }
 
-function keyLaneGroupRows(lane: KeyLane, keyPresent: bool, pins: KeyLanePin[]): ModelOption[] {
+function keyLaneGroupRows(lane: KeyLane, keyPresent: bool, pins: KeyLanePin[], listState: KeyLaneListState | null): ModelOption[] {
   const engineWords = lane.engineWords ?? "the native chat-completions engine"
   const name = lane.providerName
+  if (keyPresent && pins.length == 0 && listState != null && listState.kind == "unread") {
+    const error = listState.error ?? "the last read failed"
+    return [{
+      value: keyConnectValue(lane.provider),
+      label: listState.reading ? `${name} \u{2014} reading model list\u{2026}` : `${name} \u{2014} list unavailable`,
+      description: listState.reading ? "rows appear when the account's model list lands \u{2014} \u{21b5} reads it again" : `model list unavailable: ${error} \u{2014} \u{21b5} retries now`,
+      descriptionForModel: listState.reading
+        ? `The ${name} account is signed in and its live model list is being read; no ${name} model is selectable until the list lands.`
+        : `The ${name} account is signed in but its live model list could not be read (${error}); no ${name} model is selectable until a read lands.`,
+      group: lane.group,
+      unavailable: listState.reading ? null : `model list unavailable \u{2014} ${error}`
+    }]
+  }
   if (keyPresent) {
     return [...pins.filter(pin => !(pin.liveUnknown ?? false)), ...pins.filter(pin => pin.liveUnknown ?? false)].map(pin => {
       const unknown = pin.liveUnknown ?? false
@@ -434,46 +453,63 @@ function keyLanes(): KeyLane[] {
     { group: ZAI_MODEL_GROUP, providerName: "Z.AI", provider: "zai", connectHint: "\u{21b5} opens /logins zai (Z.AI API key: general or GLM Coding Plan; or set ZAI_API_KEY)" },
     { group: MOONSHOT_MODEL_GROUP, providerName: "Moonshot", provider: "moonshot", connectHint: "\u{21b5} opens /logins moonshot (Kimi device-code sign-in, or a Moonshot API key) \u{2014} MOONSHOT_API_KEY works too", connectLabel: "sign in with Kimi or attach a key" },
     { group: DEEPSEEK_MODEL_GROUP, providerName: "DeepSeek", provider: "deepseek", connectHint: "\u{21b5} opens /logins deepseek (a DeepSeek API key) \u{2014} DEEPSEEK_API_KEY works too" },
-    { group: XAI_MODEL_GROUP, providerName: "xAI", provider: "xai", connectHint: "opens /logins xai (an xAI API key) \u{2014} XAI_API_KEY works too" },
-    { group: META_MODEL_GROUP, providerName: "Meta", provider: "meta", connectHint: "opens /logins meta (Muse Code sign-in or API key) \u{2014} MODEL_API_KEY works too" },
-    { group: MISTRAL_MODEL_GROUP, providerName: "Mistral", provider: "mistral", connectHint: "opens /logins mistral (a Mistral API key) \u{2014} MISTRAL_API_KEY works too" },
-    { group: ZEN_MODEL_GROUP, providerName: "OpenCode Zen", provider: "zen", connectHint: "opens /logins zen (an OpenCode Zen API key from opencode.ai/auth) \u{2014} OPENCODE_API_KEY works too", engineWords: "the OpenCode Zen gateway" },
-    { group: MINIMAX_MODEL_GROUP, providerName: "MiniMax", provider: "minimax", connectHint: "opens /logins minimax (a MiniMax API key or M Plan API key) \u{2014} MINIMAX_API_KEY works too" },
-    { group: TOGETHER_MODEL_GROUP, providerName: "Together AI", provider: "together", connectHint: "opens /logins together (a Together AI API key) \u{2014} TOGETHER_API_KEY works too", engineWords: "the Together AI gateway" },
-    { group: COHERE_MODEL_GROUP, providerName: "Cohere", provider: "cohere", connectHint: "opens /logins cohere (a Cohere API key) \u{2014} COHERE_API_KEY works too" },
-    { group: GROQ_MODEL_GROUP, providerName: "Groq", provider: "groq", connectHint: "opens /logins groq (GROQ_API_KEY works too)", engineWords: "the Groq text models" },
-    { group: MELIOUS_MODEL_GROUP, providerName: "Melious AI", provider: "melious", connectHint: "opens /logins melious (MELIOUS_API_KEY works too)", engineWords: "the Melious AI chat models" },
-    { group: ORCAROUTER_MODEL_GROUP, providerName: "OrcaRouter", provider: "orcarouter", connectHint: "opens /logins orcarouter (ORCAROUTER_API_KEY works too)", engineWords: "the OrcaRouter gateway" },
-    { group: CEREBRAS_MODEL_GROUP, providerName: "Cerebras", provider: "cerebras", connectHint: "opens /logins cerebras (CEREBRAS_API_KEY works too)", engineWords: "the Cerebras text models" },
-    { group: FIREWORKS_MODEL_GROUP, providerName: "Fireworks", provider: "fireworks", connectHint: "opens /logins fireworks (FIREWORKS_API_KEY works too)", engineWords: "the Fireworks text models" },
+    { group: XAI_MODEL_GROUP, providerName: "xAI", provider: "xai", connectHint: "opens /logins xai (an xAI API key) \u{2014} XAI_API_KEY works too", empty: { label: "xAI \u{2014} no chat models listed", description: "the account's live list serves no supported chat model \u{2014} /logins xai checks the key", descriptionForModel: "The xAI account returned a successful empty chat-model list; no model is selectable." } },
+    { group: META_MODEL_GROUP, providerName: "Meta", provider: "meta", connectHint: "opens /logins meta (Muse Code sign-in or API key) \u{2014} MODEL_API_KEY works too", empty: { label: "Meta \u{2014} no Muse Spark models listed", description: "the account's live list serves no supported chat model \u{2014} /logins meta checks the key", descriptionForModel: "The Meta account returned an empty Muse Spark list; no model is selectable." } },
+    { group: MISTRAL_MODEL_GROUP, providerName: "Mistral", provider: "mistral", connectHint: "opens /logins mistral (a Mistral API key) \u{2014} MISTRAL_API_KEY works too", empty: { label: "Mistral \u{2014} no chat models listed", description: "the account's live list serves no supported chat model \u{2014} /logins mistral checks the key", descriptionForModel: "The Mistral account returned an empty chat-model list; no model is selectable." } },
+    { group: ZEN_MODEL_GROUP, providerName: "OpenCode Zen", provider: "zen", connectHint: "opens /logins zen (an OpenCode Zen API key from opencode.ai/auth) \u{2014} OPENCODE_API_KEY works too", engineWords: "the OpenCode Zen gateway", empty: { label: "OpenCode Zen \u{2014} no models listed", description: "the gateway's live list serves no model this road lists \u{2014} /logins zen checks the key", descriptionForModel: "The OpenCode Zen gateway returned an empty list for this road; no Zen model is selectable." } },
+    { group: MINIMAX_MODEL_GROUP, providerName: "MiniMax", provider: "minimax", connectHint: "opens /logins minimax (a MiniMax API key or M Plan API key) \u{2014} MINIMAX_API_KEY works too", empty: { label: "MiniMax \u{2014} no models listed", description: "the account's live list serves no text model \u{2014} /logins minimax checks the key", descriptionForModel: "The MiniMax account returned an empty model list; no MiniMax model is selectable." } },
+    { group: TOGETHER_MODEL_GROUP, providerName: "Together AI", provider: "together", connectHint: "opens /logins together (a Together AI API key) \u{2014} TOGETHER_API_KEY works too", engineWords: "the Together AI gateway", empty: { label: "Together AI \u{2014} no models listed", description: "the gateway's live list serves no chat model \u{2014} /logins together checks the key", descriptionForModel: "The Together AI account returned an empty model list; no Together AI model is selectable." } },
+    { group: COHERE_MODEL_GROUP, providerName: "Cohere", provider: "cohere", connectHint: "opens /logins cohere (a Cohere API key) \u{2014} COHERE_API_KEY works too", empty: { label: "Cohere \u{2014} no models listed", description: "the account's live list serves no chat model \u{2014} /logins cohere checks the key", descriptionForModel: "The Cohere account returned an empty model list; no Cohere model is selectable." } },
+    { group: GROQ_MODEL_GROUP, providerName: "Groq", provider: "groq", connectHint: "opens /logins groq (GROQ_API_KEY works too)", engineWords: "the Groq text models", empty: { label: "Groq \u{2014} no models listed", description: "the live list serves no text model \u{2014} /logins groq checks the key", descriptionForModel: "The Groq account returned an empty text model list; no Groq model is selectable." } },
+    { group: MELIOUS_MODEL_GROUP, providerName: "Melious AI", provider: "melious", connectHint: "opens /logins melious (MELIOUS_API_KEY works too)", engineWords: "the Melious AI chat models", empty: { label: "Melious AI \u{2014} no models listed", description: "/logins melious checks the key" } },
+    { group: ORCAROUTER_MODEL_GROUP, providerName: "OrcaRouter", provider: "orcarouter", connectHint: "opens /logins orcarouter (ORCAROUTER_API_KEY works too)", engineWords: "the OrcaRouter gateway", empty: { label: "OrcaRouter \u{2014} no models listed", description: "the live list serves no text model \u{2014} /logins orcarouter checks the key", descriptionForModel: "The OrcaRouter account returned an empty text model list; no OrcaRouter model is selectable." } },
+    { group: CEREBRAS_MODEL_GROUP, providerName: "Cerebras", provider: "cerebras", connectHint: "opens /logins cerebras (CEREBRAS_API_KEY works too)", engineWords: "the Cerebras text models", empty: { label: "Cerebras \u{2014} no models listed", description: "the live list serves no text model \u{2014} /logins cerebras checks the key", descriptionForModel: "The Cerebras account returned an empty text model list; no Cerebras model is selectable." } },
+    { group: FIREWORKS_MODEL_GROUP, providerName: "Fireworks", provider: "fireworks", connectHint: "opens /logins fireworks (FIREWORKS_API_KEY works too)", engineWords: "the Fireworks text models", empty: { label: "Fireworks \u{2014} no models listed", description: "the live list serves no text model \u{2014} /logins fireworks checks the key", descriptionForModel: "The Fireworks account returned an empty text model list; no Fireworks model is selectable." } },
     { group: QWEN_MODEL_GROUP, providerName: "Qwen", provider: "qwen", connectHint: "opens /logins qwen (a QwenCloud or Model Studio API key) \u{2014} DASHSCOPE_API_KEY works too" },
-    { group: DEVIN_MODEL_GROUP, providerName: "Devin", provider: "devin", connectHint: "opens /logins devin (WINDSURF_API_KEY works too)", connectLabel: "sign in", engineWords: "Devin's own model server" },
+    { group: DEVIN_MODEL_GROUP, providerName: "Devin", provider: "devin", connectHint: "opens /logins devin (WINDSURF_API_KEY works too)", connectLabel: "sign in", engineWords: "Devin's own model server", empty: { label: "Devin \u{2014} no models listed", description: "the live list serves no model \u{2014} /logins devin signs in again", descriptionForModel: "The Devin account returned an empty model list; no Devin model is selectable." } },
     { group: BEDROCK_MODEL_GROUP, providerName: "Amazon Bedrock", provider: "bedrock", connectHint: "opens /logins bedrock (AWS_BEARER_TOKEN_BEDROCK works too)", engineWords: "Amazon Bedrock's chat completions endpoint" }
   ]
 }
 
-function keyLanePins(provider: string, credentialed: bool): KeyLanePin[] fails xaiCatalogue.NotYet | metaCatalogue.NotYet | mistralCatalogue.NotYet | zenCatalogue.NotYet | minimaxCatalogue.NotYet | togetherCatalogue.NotYet | cohereCatalogue.NotYet | groqCatalogue.NotYet | meliousCatalogue.NotYet | orcarouterCatalogue.NotYet | cerebrasCatalogue.NotYet | fireworksCatalogue.NotYet | qwenCatalogue.NotYet | devinCatalogue.NotYet | moonshotCatalogue.NotYet {
-  switch (provider) {
-    case "zai": return zaiCatalogue.zaiCatalogueRows()
-    case "moonshot": return moonshotCatalogue.moonshotCatalogueRows(credentialed)
-    case "deepseek": return deepseekCatalogue.deepseekCatalogueRows()
-    case "xai": return xaiCatalogue.xaiCatalogueRows(credentialed)
-    case "meta": return metaCatalogue.metaCatalogueRows(credentialed)
-    case "mistral": return mistralCatalogue.mistralCatalogueRows(credentialed)
-    case "zen": return zenCatalogue.zenCatalogueRows(credentialed)
-    case "minimax": return minimaxCatalogue.minimaxCatalogueRows(credentialed)
-    case "together": return togetherCatalogue.togetherCatalogueRows(credentialed)
-    case "cohere": return cohereCatalogue.cohereCatalogueRows(credentialed)
-    case "groq": return groqCatalogue.groqCatalogueRows(credentialed)
-    case "melious": return meliousCatalogue.meliousCatalogueRows(credentialed)
-    case "orcarouter": return orcarouterCatalogue.orcarouterCatalogueRows(credentialed)
-    case "cerebras": return cerebrasCatalogue.cerebrasCatalogueRows(credentialed)
-    case "fireworks": return fireworksCatalogue.fireworksCatalogueRows(credentialed)
-    case "qwen": return qwenCatalogue.qwenCatalogueRows(credentialed)
-    case "devin": return devinCatalogue.devinCatalogueRows(credentialed)
-    case "bedrock": return bedrockCatalogue.bedrockCatalogueRows()
+function pinOf(row: compatRoadCatalogue.Row, unknown: bool): KeyLanePin {
+  return { id: row.id, displayName: row.displayName, observedAt: row.observedAt, contextWindow: row.contextWindow, listedLive: row.listedLive, liveUnknown: unknown ? true : null }
+}
+
+function listStateOf(source: compatRoadCatalogue.Source, failed: string | null): KeyLaneListState {
+  if (source.kind == "live") {
+    return { kind: "live", count: source.count, reading: false }
   }
-  return []
+  if (source.kind == "pins") {
+    return { kind: "pin", count: 0, reading: false }
+  }
+  return { kind: "unread", count: 0, reading: failed == null, error: failed }
+}
+
+function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails xaiCatalogue.NotYet | metaCatalogue.NotYet | mistralCatalogue.NotYet | zenCatalogue.NotYet | minimaxCatalogue.NotYet | togetherCatalogue.NotYet | cohereCatalogue.NotYet | meliousCatalogue.NotYet | orcarouterCatalogue.NotYet | cerebrasCatalogue.NotYet | fireworksCatalogue.NotYet | qwenCatalogue.NotYet | devinCatalogue.NotYet | moonshotCatalogue.NotYet {
+  switch (provider) {
+    case "zai": return { pins: zaiCatalogue.zaiCatalogueRows() }
+    case "moonshot": return { pins: moonshotCatalogue.moonshotCatalogueRows(credentialed) }
+    case "deepseek": return { pins: deepseekCatalogue.deepseekCatalogueRows() }
+    case "xai": return { pins: xaiCatalogue.xaiCatalogueRows(credentialed) }
+    case "meta": return { pins: metaCatalogue.metaCatalogueRows(credentialed) }
+    case "mistral": return { pins: mistralCatalogue.mistralCatalogueRows(credentialed) }
+    case "zen": return { pins: zenCatalogue.zenCatalogueRows(credentialed) }
+    case "minimax": return { pins: minimaxCatalogue.minimaxCatalogueRows(credentialed) }
+    case "together": return { pins: togetherCatalogue.togetherCatalogueRows(credentialed) }
+    case "cohere": return { pins: cohereCatalogue.cohereCatalogueRows(credentialed) }
+    case "groq":
+      const groq = groqCatalogue.groqCatalogueRows()
+      const groqRead = groqCatalogue.getCachedGroqCatalogue()
+      return { pins: groq.rows.map(row => pinOf(row, groqPins.groqDisplayPin(row.id) == null)), state: listStateOf(groq.source, groqRead?.lastError) }
+    case "melious": return { pins: meliousCatalogue.meliousCatalogueRows(credentialed) }
+    case "orcarouter": return { pins: orcarouterCatalogue.orcarouterCatalogueRows(credentialed) }
+    case "cerebras": return { pins: cerebrasCatalogue.cerebrasCatalogueRows(credentialed) }
+    case "fireworks": return { pins: fireworksCatalogue.fireworksCatalogueRows(credentialed) }
+    case "qwen": return { pins: qwenCatalogue.qwenCatalogueRows(credentialed) }
+    case "devin": return { pins: devinCatalogue.devinCatalogueRows(credentialed) }
+    case "bedrock": return { pins: bedrockCatalogue.bedrockCatalogueRows(), state: { kind: "pin", count: 0, reading: false } }
+  }
+  return { pins: [] }
 }
 
 function keyLaneProviderRows(): ModelOption[] {
@@ -481,7 +517,14 @@ function keyLaneProviderRows(): ModelOption[] {
   for (const lane of keyLanes()) {
     const credentialed = accountSlots.credentialed(lane.provider)
     try {
-      for (const row of keyLaneGroupRows(lane, credentialed, keyLanePins(lane.provider, credentialed))) {
+      const read = keyLaneRead(lane.provider, credentialed)
+      const state = read.state
+      const empty = lane.empty
+      if (empty != null && credentialed && read.pins.length == 0 && state != null && state.kind == "live") {
+        out.push({ value: keyConnectValue(lane.provider), label: empty.label, description: empty.description, descriptionForModel: empty.descriptionForModel, group: lane.group })
+        continue
+      }
+      for (const row of keyLaneGroupRows(lane, credentialed, read.pins, state)) {
         out.push(row)
       }
     } catch {

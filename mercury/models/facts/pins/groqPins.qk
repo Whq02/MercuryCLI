@@ -1,0 +1,67 @@
+const GROQ_OBSERVED_AT = "2026-12-09"
+const GROQ_MODEL_PREFIX = "groq/"
+const GROQ_OTHER_LINES = ["whisper", "orpheus", "playai-tts", "prompt-guard", "llama-guard", "gpt-oss-safeguard"]
+
+type GroqDisplayPin = {
+  id: string,
+  displayName: string,
+  contextWindow: int,
+  outputMax: int,
+  costInPerMtok?: float,
+  costOutPerMtok?: float,
+  cachedInPerMtok?: float,
+  reasoning: "included" | "parsed" | "none",
+  efforts: string[],
+  images: bool,
+  listedOnly?: bool
+}
+
+const GROQ_DISPLAY_PINS: GroqDisplayPin[] = [
+  { contextWindow: 131_072, images: false, outputMax: 65_536, reasoning: "included", efforts: ["low", "medium", "high"], id: "openai/gpt-oss-120b", displayName: "GPT OSS 120B", costInPerMtok: 0.33, costOutPerMtok: 0.71, cachedInPerMtok: 0.17 },
+  { contextWindow: 131_072, images: false, outputMax: 65_536, reasoning: "included", efforts: ["low", "medium", "high"], id: "openai/gpt-oss-20b", displayName: "GPT OSS 20B", costInPerMtok: 0.17, costOutPerMtok: 0.36, cachedInPerMtok: 0.09 },
+  { contextWindow: 131_072, images: true, id: "qwen/qwen3.8-27b", displayName: "Qwen 3.8 27B", outputMax: 16_384, reasoning: "parsed", efforts: ["none", "low", "medium", "high"], costInPerMtok: 0.8, costOutPerMtok: 4 },
+  { contextWindow: 196_608, images: false, id: "minimaxai/minimax-m2.7", displayName: "MiniMax M2.7", outputMax: 131_072, reasoning: "parsed", efforts: [] },
+  { contextWindow: 131_072, images: true, id: "meta-models/muse-spark-open", displayName: "Muse Spark Open", outputMax: 131_072, reasoning: "parsed", efforts: ["low", "medium", "high", "xhigh"] },
+  { contextWindow: 131_072, images: false, id: "llama-3.3-70b-versatile", displayName: "Llama 3.3 70B", outputMax: 32_768, reasoning: "none", efforts: [], listedOnly: true },
+  { contextWindow: 131_072, images: false, id: "llama-3.1-8b-instant", displayName: "Llama 3.1 8B", outputMax: 131_072, reasoning: "none", efforts: [], listedOnly: true }
+]
+
+function groqUnlistedPins(): GroqDisplayPin[] {
+  return GROQ_DISPLAY_PINS.filter(pin => !(pin.listedOnly ?? false))
+}
+
+function isGroqModelId(model: string): bool {
+  return model.trim().toLowerCase().startsWith(GROQ_MODEL_PREFIX)
+}
+
+function groqWireId(model: string): string {
+  const trimmed = builtInModelTable.stripContextAnnotations(model.trim())
+  return isGroqModelId(trimmed) ? trimmed.slice(GROQ_MODEL_PREFIX.length) : trimmed
+}
+
+function groqQualifiedId(id: string): string {
+  return `${GROQ_MODEL_PREFIX}${groqWireId(id)}`
+}
+
+function isGroqTextModelId(model: string): bool {
+  const id = groqWireId(model)
+  return routeLaw.slugs(id, 1, 2) && !routeLaw.names(id, GROQ_OTHER_LINES) && !id.toLowerCase().startsWith("canopylabs/")
+}
+
+function groqDisplayPin(id: string): GroqDisplayPin | null {
+  const wire = groqWireId(id).toLowerCase()
+  return GROQ_DISPLAY_PINS.find(pin => pin.id == wire)
+}
+
+function groqUnlistedPin(id: string): GroqDisplayPin | null {
+  const wire = groqWireId(id).toLowerCase()
+  return groqUnlistedPins().find(pin => pin.id == wire)
+}
+
+function groqDisplayName(id: string): string {
+  return groqDisplayPin(id)?.displayName ?? liveModelName.deriveLiveModelName(id, null)
+}
+
+function groqEffortVocabulary(id: string): string[] {
+  return groqDisplayPin(id)?.efforts ?? []
+}

@@ -1,0 +1,131 @@
+const MODELS_ENDPOINT_NOT_JSON = "the models endpoint answered a body that is not JSON"
+const SERVICE_WORDS_MAX = 240
+const EMPTY_CATALOGUE = "This account's model list is empty. Use /model to refresh it."
+const KEY_WORDS = ["api key", "api_key", "api-key", "apikey", "access token", "token expired", "credential", "unauthorized", "unauthorised", "authentication", "login fail", "secret key"]
+
+type ServiceWords = { code?: string, message?: string }
+
+type CatalogueState = "unread" | "pins" | "live" | "empty"
+
+function str(value: json.Value): string | null {
+  if (value == null || value.kind != "string" || value.string.trim() == "") {
+    return null
+  }
+  return value.string.trim()
+}
+
+function amount(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    const exact: float = value.int
+    return exact
+  }
+  if (value.kind == "decimal") {
+    return parseNumber(value.literal)
+  }
+  return null
+}
+
+function whole(value: json.Value): int | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return value.int
+  }
+  if (value.kind == "decimal") {
+    const read = parseNumber(value.literal)
+    if (read != null && !isNaN(read)) {
+      return Math.floor(read)
+    }
+  }
+  return null
+}
+
+function positive(row: json.Value, key: string): int | null {
+  const read = whole(wirecore.at(row, key))
+  return read != null && read > 0 ? read : null
+}
+
+function since(row: json.Value, key: string): int {
+  const read = whole(wirecore.at(row, key))
+  return read != null && read >= 0 ? read : 0
+}
+
+function flag(row: json.Value, key: string): bool | null {
+  const found = wirecore.at(row, key)
+  if (found == null || found.kind != "bool") {
+    return null
+  }
+  return found.bool
+}
+
+function denied(row: json.Value, key: string): bool {
+  const found = wirecore.at(row, key)
+  return found != null && found.kind == "bool" && !found.bool
+}
+
+function price(value: json.Value): float | null {
+  if (value != null && value.kind == "string") {
+    if (value.string.trim() == "") {
+      return null
+    }
+    const read = parseNumber(value.string.trim())
+    return read != null && !isNaN(read) && read >= 0 ? read : null
+  }
+  const read = amount(value)
+  return read != null && read >= 0 ? read : null
+}
+
+function serviceWordsOf(body: json.Value): ServiceWords {
+  if (body == null || body.kind != "map") {
+    return {}
+  }
+  const error = wirecore.at(body, "error")
+  const base = wirecore.at(body, "base_resp")
+  let codeValue = wirecore.at(error, "code")
+  for (const next of [wirecore.at(error, "type"), wirecore.at(body, "code"), wirecore.at(base, "status_code")]) {
+    if (codeValue == null) {
+      codeValue = next
+    }
+  }
+  let code = str(codeValue)
+  if (code == null && codeValue != null && codeValue.kind == "int") {
+    code = String(codeValue.int)
+  }
+  let message = str(wirecore.at(error, "message"))
+  for (const next of [wirecore.at(body, "message"), wirecore.at(body, "error"), wirecore.at(body, "msg"), wirecore.at(body, "detail"), wirecore.at(body, "error_description"), wirecore.at(base, "status_msg")]) {
+    if (message == null) {
+      message = str(next)
+    }
+  }
+  if (message != null && message.length > SERVICE_WORDS_MAX) {
+    message = `${message.slice(0, SERVICE_WORDS_MAX)}\u{2026}`
+  }
+  return { code, message }
+}
+
+function wordsNameTheKey(words: ServiceWords): bool {
+  const text = `${words.code ?? ""} ${words.message ?? ""}`.toLowerCase()
+  return KEY_WORDS.some(word => text.includes(word))
+}
+
+function modelsEndpointUnreachable(error: string): string {
+  return `the models endpoint could not be reached (${error})`
+}
+
+function catalogueState(fetchedAtMs: int, models: int, lastError: string | null): CatalogueState {
+  if (fetchedAtMs > 0) {
+    return models == 0 ? "empty" : "live"
+  }
+  return lastError != null && lastError != "" && !lastError.includes("refused the credential") ? "pins" : "unread"
+}
+
+function checkCatalogueRows(family: string, listed: bool, raw: int, decoded: int): string {
+  if (listed && (raw == 0 || decoded > 0)) {
+    return ""
+  }
+  return `${family} model list could not be read: ${listed ? "no listed row could be read" : "no model array was returned"}`
+}

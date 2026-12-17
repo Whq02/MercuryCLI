@@ -35,3 +35,39 @@ function declaredRouteOf(model: string): string | null {
   const target = route.pick(model)
   return target == null ? null : target.family
 }
+
+function qualifiedWireId(model: string): string {
+  const trimmed = model.trim()
+  const lowered = trimmed.toLowerCase()
+  for (const space of idSpaces.providerIdSpaces()) {
+    const prefix = space.qualifiedPrefix
+    if (prefix != null && lowered.startsWith(prefix)) {
+      return trimmed.slice(prefix.length)
+    }
+  }
+  return trimmed
+}
+
+function slug(text: string): bool {
+  if (text == "") {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    const word = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+    if (!word && (i == 0 || (c != 46 && c != 95 && c != 45))) {
+      return false
+    }
+  }
+  return true
+}
+
+function slugs(text: string, least: int, most: int): bool {
+  const parts = text.split("/")
+  return parts.length >= least && parts.length <= most && parts.every(part => slug(part))
+}
+
+function names(text: string, words: string[]): bool {
+  const lowered = text.toLowerCase()
+  return words.some(word => lowered.includes(word))
+}
