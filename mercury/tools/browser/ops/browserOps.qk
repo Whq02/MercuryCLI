@@ -1,0 +1,177 @@
+type OpRun = { input: opsSchema.Input, tab: string, sessionAtEntry: int, crashedAtEntry: bool }
+
+type OpDone = { result: string, outcome: string }
+
+function noSession(w: sessionShapes.World, tab: string): OpDone {
+  return { result: failures.noSessionWords(w, tab), outcome: "failed" }
+}
+
+function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed | readOps.NotYet | sessionOps.NotYet | sessionAttach.NotYet | browserInstall.NotYet | pointerOps.NotYet | typeOp.NotYet | viewportOps.NotYet | upload.NotYet | browserEmulation.NotYet {
+  const input = run.input
+  const op = run.crashedAtEntry && !failures.CRASH_OPEN_OPS.includes(input.op) ? "crashed" : input.op
+  switch (op) {
+    case "crashed":
+      return { result: failures.crashedWords(w, run.sessionAtEntry, input.tab != null, null), outcome: "failed" }
+    case "status":
+      return readOps.statusOp(w, run)
+    case "open":
+      return navigateOps.openOp(w, run)
+    case "attach":
+      return sessionOps.attachOp(run)
+    case "click", "scroll", "select", "hover", "press": {
+      const s = owners.activeSession(w, run.tab)
+      if (s < 0) {
+        return noSession(w, run.tab)
+      }
+      if (op == "press" && !opsSchema.PRESS_KEYS.includes(input.key ?? "")) {
+        return { result: prompts.browserPressRefused(input.key ?? "", opsSchema.PRESS_KEYS), outcome: "failed" }
+      }
+      return pointerOps.clickOp(op)
+    }
+    case "upload": {
+      const s = owners.activeSession(w, run.tab)
+      if (s < 0) {
+        return noSession(w, run.tab)
+      }
+      return upload.sendUpload(input.selector ?? "")
+    }
+    case "type": {
+      const s = owners.activeSession(w, run.tab)
+      if (s < 0) {
+        return noSession(w, run.tab)
+      }
+      return typeOp.typeOp(op)
+    }
+    case "waitFor": {
+      const s = owners.activeSession(w, run.tab)
+      if (s < 0) {
+        return noSession(w, run.tab)
+      }
+      const deadline = opsTargets.actDeadline(input)
+      const t0 = clock.now()
+      const selector = input.selector
+      const text = input.text
+      const waited = selector != null && selector != "" ? prompts.browserWaitedSelector(selector) : text != null ? prompts.browserWaitedText(page.preview(text, 40)) : prompts.BROWSER_WAITED_NAVIGATION
+      return navigateOps.waitForOp(w, s, run, deadline, t0, waited)
+    }
+    case "back": {
+      const s = owners.activeSession(w, run.tab)
+      if (s < 0) {
+        return noSession(w, run.tab)
+      }
+      return navigateOps.backOp(w, s, run)
+    }
+    case "reload": {
+      const s = owners.activeSession(w, run.tab)
+      if (s < 0) {
+        return noSession(w, run.tab)
+      }
+      return navigateOps.reloadOp(w, s, run)
+    }
+    case "provision":
+      return sessionOps.provisionOp(run)
+    case "viewport": {
+      const s = owners.activeSession(w, run.tab)
+      if (s < 0) {
+        return noSession(w, run.tab)
+      }
+      return viewportOps.viewportOp(op)
+    }
+    case "devices": {
+      const names = browserEmulation.deviceNames()
+      return { result: prompts.browserDevices(names), outcome: "no-change" }
+    }
+    case "extract": {
+      const s = owners.activeSession(w, run.tab)
+      if (s < 0) {
+        return noSession(w, run.tab)
+      }
+      return readOps.extractOp(w, s, run, input.selector ?? "body")
+    }
+    case "console": {
+      const s = owners.activeSession(w, run.tab)
+      if (s < 0) {
+        return noSession(w, run.tab)
+      }
+      return readOps.consoleOp(w, s, run)
+    }
+    case "info": {
+      const s = owners.activeSession(w, run.tab)
+      if (s < 0) {
+        return noSession(w, run.tab)
+      }
+      const here = page.url(w, s)
+      const origin = owners.originOf(here)
+      let approval = ""
+      if (origin.startsWith("http")) {
+        approval = owners.originApproved(w, origin) ? prompts.BROWSER_APPROVED : owners.sessionAttached(w, s) ? prompts.BROWSER_NOT_APPROVED_READS : prompts.BROWSER_NOT_APPROVED_ACTS
+      } else if (sessionShapes.isBrowserErrorPage(here)) {
+        approval = ` (${page.errorPageWords(w, s)})`
+      }
+      const at = page.where(w, s)
+      let active: string[] = []
+      if (at.p >= 0) {
+        active = browserEmulation.emulationLines(w, at.h, at.p)
+      }
+      return readOps.infoOp(w, s, origin, approval, active)
+    }
+    case "screenshot": {
+      const s = owners.activeSession(w, run.tab)
+      if (s < 0) {
+        return noSession(w, run.tab)
+      }
+      const host = owners.parseUrl(page.url(w, s))
+      return readOps.screenshotOp(browserSession.screenshotPath(input.label ?? (host == null ? "" : host.host)))
+    }
+    case "download": {
+      const id = input.downloadId
+      if (id != null && id != "") {
+        const at = browserTransfers.at(w, id)
+        if (at < 0) {
+          return { result: prompts.browserNoDownload(id, w.transfers.list.length), outcome: "failed" }
+        }
+        if (w.transfers.list[at].state == "pending") {
+          return sessionOps.downloadOp(id)
+        }
+        const state = w.transfers.list[at].state
+        return { result: prompts.browserDownloadLine(downloads.transferWords(w, at)), outcome: state == "failed" ? "failed" : state == "complete" ? "succeeded" : "no-change" }
+      }
+      return { result: downloadList(w, input), outcome: "no-change" }
+    }
+    case "close":
+      return sessionOps.closeOp(w, run)
+  }
+  return { result: prompts.browserNoOp(op), outcome: "failed" }
+}
+
+function downloadList(mut w: sessionShapes.World, input: opsSchema.Input): string uses clock {
+  const all = w.transfers.list.length
+  if (all == 0) {
+    return prompts.BROWSER_DOWNLOADS_NONE
+  }
+  const offset = Math.floor(input.offset ?? 0.0)
+  const first = offset < 0 ? 0 : offset > all ? all : offset
+  const asked = Math.floor(input.limit ?? 50.0)
+  const count = asked < 1 ? 1 : asked
+  let complete = 0
+  let pending = 0
+  let failed = 0
+  for (const t of w.transfers.list) {
+    if (t.state == "complete") {
+      complete += 1
+    } else if (t.state == "pending") {
+      pending += 1
+    } else {
+      failed += 1
+    }
+  }
+  let lines: string[] = [prompts.browserDownloadsHead(all, complete, pending, failed, first)]
+  const end = first + count < all ? first + count : all
+  for (let i = first; i < end; i += 1) {
+    lines.push(prompts.browserDownloadsRow(w.transfers.list[i].tab, downloads.transferWords(w, i)))
+  }
+  if (end < all) {
+    lines.push(prompts.browserDownloadsMore(all - end, end))
+  }
+  return lines.join("\n")
+}

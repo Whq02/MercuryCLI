@@ -1,0 +1,206 @@
+type Letter = { serial: int, owner: string, body: string }
+
+type Posted = { serial: int, alive: bool }
+
+type Census = { owner: string, lane: string, url: string | null, live: bool }
+
+const IDLE_STEP = 40
+
+let letters: Letter[] = []
+let replies: Map<int, string> = new Map()
+let enlisted: string[] = []
+let halts: string[] = []
+let census: Census[] = []
+let profiles: Map<string, string> = new Map()
+let serials = 0
+
+door function post(owner: string, body: string): Posted {
+  serials += 1
+  letters.push({ serial: serials, owner, body })
+  return { serial: serials, alive: enlisted.includes(owner) }
+}
+
+door function take(owner: string): Letter | null {
+  for (let i = 0; i < letters.length; i += 1) {
+    if (letters[i].owner == owner) {
+      const found = letters[i]
+      let kept: Letter[] = []
+      for (let k = 0; k < letters.length; k += 1) {
+        if (k != i) {
+          kept.push(letters[k])
+        }
+      }
+      letters = kept
+      return found
+    }
+  }
+  return null
+}
+
+door function answer(serial: int, body: string) {
+  replies.set(serial, body)
+}
+
+door function collect(serial: int): string | null {
+  const body = replies.get(serial)
+  if (body != null) {
+    replies.delete(serial)
+  }
+  return body
+}
+
+door function enlist(owner: string): bool {
+  if (enlisted.includes(owner)) {
+    return false
+  }
+  enlisted.push(owner)
+  return true
+}
+
+door function halt(owner: string) {
+  if (!halts.includes(owner)) {
+    halts.push(owner)
+  }
+}
+
+door function unhalt(owner: string) {
+  let kept: string[] = []
+  for (const o of halts) {
+    if (o != owner) {
+      kept.push(o)
+    }
+  }
+  halts = kept
+}
+
+door function halting(owner: string): bool {
+  return halts.includes(owner)
+}
+
+door function report(row: Census) {
+  let kept: Census[] = []
+  for (const c of census) {
+    if (c.owner != row.owner) {
+      kept.push(c)
+    }
+  }
+  if (row.live) {
+    kept.push(row)
+  }
+  census = kept
+}
+
+door function rows(): Census[] {
+  return census
+}
+
+door function holdProfile(owner: string, dir: string) {
+  profiles.set(dir, owner)
+}
+
+door function releaseProfile(owner: string, dir: string) {
+  const held = profiles.get(dir)
+  if (held != null && held == owner) {
+    profiles.delete(dir)
+  }
+}
+
+door function profileHeldElsewhere(owner: string, dir: string): bool {
+  const held = profiles.get(dir)
+  return held != null && held != owner
+}
+
+door function summon(owner: string, lane: string): int uses files, network, shell, clock, random, secrets {
+  return jobs.kept(spawn run(owner, lane))
+}
+
+function liveBrowserSessionCensus(): Census[] {
+  return rows()
+}
+
+function run(owner: string, lane: string): int uses files, network, shell, clock, random, secrets {
+  if (!enlist(owner)) {
+    return 0
+  }
+  let w = sessionShapes.world(owner, lane)
+  while (true) {
+    const letter = take(owner)
+    if (letter != null) {
+      unhalt(owner)
+      w.halted = false
+      owners.compact(w)
+      const reply = BrowserTool.serve(w, letter.body)
+      owners.compact(w)
+      answer(letter.serial, reply)
+      reportWorld(w)
+    } else {
+      idle(w)
+    }
+  }
+  return 0
+}
+
+function reportWorld(w: sessionShapes.World) {
+  let live = false
+  for (const hold of w.holds) {
+    if (hold.connected && !hold.gone) {
+      live = true
+    }
+  }
+  let url: string | null = null
+  const t = owners.activeSession(w, sessionShapes.MAIN_TAB)
+  const shown = t >= 0 ? t : owners.liveTabs(w) > 0 ? owners.browserTabs(w)[0] : -1
+  if (live && shown >= 0) {
+    const h = owners.holdOf(w, shown)
+    const p = h < 0 ? -1 : cdpPage.pageAt(w, h, w.tabs[shown].target)
+    if (p >= 0) {
+      url = w.holds[h].pages[p].url
+    }
+  }
+  report({ owner: w.owner, lane: w.lane, url, live: live || w.launching })
+}
+
+function idle(mut w: sessionShapes.World) uses files, network, shell, clock, random {
+  let live: int[] = []
+  for (let h = 0; h < w.holds.length; h += 1) {
+    if (w.holds[h].connected && !w.holds[h].gone) {
+      live.push(h)
+    }
+  }
+  if (live.length == 0) {
+    clock.sleep(IDLE_STEP)
+  } else {
+    const step = IDLE_STEP / live.length
+    for (const h of live) {
+      if (h < w.holds.length && w.holds[h].connected) {
+        cdp.pump(w, h, clock.now() + (step < 5 ? 5 : step))
+      }
+    }
+  }
+  owners.reapDeadHolds(w)
+  if (w.idleDue != 0 && clock.now() >= w.idleDue) {
+    owners.idleLapse(w)
+    reportWorld(w)
+  }
+  owners.compact(w)
+}
+
+function ask(owner: string, lane: string, body: string, seat: string): string uses files, network, shell, clock, random, secrets {
+  const posted = post(owner, body)
+  if (!posted.alive) {
+    summon(owner, lane)
+  }
+  let halted = false
+  while (true) {
+    const reply = collect(posted.serial)
+    if (reply != null) {
+      return reply
+    }
+    if (!halted && crew.halted(seat)) {
+      halt(owner)
+      halted = true
+    }
+    clock.sleep(5)
+  }
+  return ""
+}

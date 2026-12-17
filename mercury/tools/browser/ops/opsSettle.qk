@@ -1,0 +1,208 @@
+type ActMarks = { at: int, ringMark: int, popups: int, downloads: int, url: string }
+
+const LANDED_STEP_MS = 50
+
+function wiringOf(w: sessionShapes.World, t: int): sessionShapes.Wiring | null {
+  const at = page.where(w, t)
+  if (at.p < 0) {
+    return null
+  }
+  return w.holds[at.h].pages[at.p].wiring
+}
+
+function markAct(mut w: sessionShapes.World, t: int): ActMarks uses clock {
+  const at = page.where(w, t)
+  if (at.p >= 0) {
+    w.holds[at.h].pages[at.p].wiring.navWatch.frames = 0
+  }
+  const wired = wiringOf(w, t)
+  return { at: clock.now(), ringMark: wired == null ? 0 : wired.consoleRing.length, popups: wired == null ? 0 : wired.popups.count, downloads: wired == null ? 0 : wired.downloads.count, url: page.url(w, t) }
+}
+
+function pending(w: sessionShapes.World, t: int, frames: bool): bool {
+  const wired = wiringOf(w, t)
+  if (wired == null) {
+    return false
+  }
+  return wired.navWatch.pendingUrl != null || frames && wired.navWatch.frames > 0
+}
+
+function pumpTab(mut w: sessionShapes.World, t: int, until: int) uses files, network, shell, clock, random fails cdp.Halted {
+  const h = owners.holdOf(w, t)
+  if (h < 0) {
+    clock.sleep(until - clock.now() < 20 ? 1 : 20)
+    return
+  }
+  if (browserActor.halting(w.owner)) {
+    w.halted = true
+    fail cdp.Halted
+  }
+  cdp.pump(w, h, until)
+}
+
+function navigationQuiet(mut w: sessionShapes.World, t: int, until: int, frames: bool) uses files, network, shell, clock, random fails cdp.Halted {
+  while (pending(w, t, frames) && clock.now() < until) {
+    const step = clock.now() + 50
+    pumpTab(w, t, step < until ? step : until)
+  }
+}
+
+function navigationLanded(mut w: sessionShapes.World, t: int, until: int, parsed: bool) uses files, network, shell, clock, random fails cdp.Halted | cdp.Protocol | cdpPage.Thrown {
+  navigationQuiet(w, t, until, false)
+  if (pending(w, t, false)) {
+    return
+  }
+  while (clock.now() < until) {
+    const at = page.where(w, t)
+    if (at.p < 0) {
+      return
+    }
+    try {
+      const state = cdpPage.evaluate(w, at.h, at.target, cdpPage.mainFrame(w, at.h, at.p), "main", "() => document.readyState", [], true, until)
+      const ready = cdp.text(state, "value")
+      if (ready == "complete" || parsed && ready == "interactive") {
+        return
+      }
+    } catch (e: cdpPage.Detached) {
+      return
+    } catch (e: cdp.Protocol) {
+      if (clock.now() >= until) {
+        return
+      }
+      fail e
+    }
+    const step = clock.now() + LANDED_STEP_MS
+    pumpTab(w, t, step < until ? step : until)
+  }
+}
+
+function settleAfterAct(mut w: sessionShapes.World, t: int, deadline: int, marks: ActMarks) uses files, network, shell, clock, random fails cdp.Halted {
+  const wired = wiringOf(w, t)
+  if (wired != null && wired.popups.count == marks.popups && !sessionNavigation.popupInFlight(w, t)) {
+    const at = page.where(w, t)
+    const until = clock.now() + 1000
+    if (at.p >= 0) {
+      try {
+        cdpPage.evaluate(w, at.h, at.target, cdpPage.mainFrame(w, at.h, at.p), "main", "() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)))", [], true, until)
+      } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+      }
+    }
+  }
+  sessionNavigation.popupsSettled(w, t)
+  navigationQuiet(w, t, clock.now() + deadline, true)
+  const after = wiringOf(w, t)
+  if (after != null && after.navWatch.abortedAt >= marks.at && after.downloads.count == marks.downloads) {
+    const until = clock.now() + 1000
+    while (clock.now() < until) {
+      const now = wiringOf(w, t)
+      if (now == null || now.downloads.count != marks.downloads) {
+        break
+      }
+      pumpTab(w, t, clock.now() + 50 < until ? clock.now() + 50 : until)
+    }
+  }
+  const last = wiringOf(w, t)
+  if (last != null && last.downloads.count > marks.downloads) {
+    const notice = last.downloads.last
+    if (notice != null) {
+      const until = clock.now() + 1000
+      while (clock.now() < until && !noticeDone(w, t)) {
+        pumpTab(w, t, clock.now() + 50 < until ? clock.now() + 50 : until)
+      }
+    }
+  }
+}
+
+function noticeDone(w: sessionShapes.World, t: int): bool {
+  const wired = wiringOf(w, t)
+  if (wired == null) {
+    return true
+  }
+  const notice = wired.downloads.last
+  if (notice == null) {
+    return true
+  }
+  if (notice.transfer != "") {
+    const at = browserTransfers.at(w, notice.transfer)
+    return at < 0 || w.transfers.list[at].state != "pending"
+  }
+  return notice.done
+}
+
+function errorPageSettled(mut w: sessionShapes.World, t: int) uses files, network, shell, clock, random fails cdp.Halted {
+  const wired = wiringOf(w, t)
+  if (wired == null || wired.navFailure == null || sessionShapes.isBrowserErrorPage(page.url(w, t))) {
+    return
+  }
+  const mark = wired.nav.seq
+  const until = clock.now() + 1000
+  while (clock.now() < until) {
+    const now = wiringOf(w, t)
+    if (now == null || now.nav.seq != mark || now.navWatch.pendingUrl == null && sessionShapes.isBrowserErrorPage(page.url(w, t))) {
+      return
+    }
+    pumpTab(w, t, clock.now() + 50 < until ? clock.now() + 50 : until)
+  }
+}
+
+function firstRequestWords(w: sessionShapes.World, t: int): string {
+  return prompts.browserFirstRequest(w.tabs[t].tab)
+}
+
+function popupWords(mut w: sessionShapes.World, t: int, since: int): string uses files, network, shell, clock, random fails cdp.Halted {
+  sessionNavigation.popupsSettled(w, t)
+  const wired = wiringOf(w, t)
+  if (wired == null) {
+    return ""
+  }
+  const fresh = wired.popups.count - since
+  if (fresh <= 0) {
+    return ""
+  }
+  let notes: string[] = []
+  const log = wired.popups.log
+  const from = log.length - fresh < 0 ? 0 : log.length - fresh
+  for (const popup of log.slice(from)) {
+    const name = popup.tab
+    const kept = name == null ? -1 : owners.activeSession(w, name)
+    if (kept < 0) {
+      notes.push(prompts.browserPopupGone(popup.url, name))
+      continue
+    }
+    const origin = owners.originOf(page.url(w, kept))
+    notes.push(prompts.browserPopupKept(w.tabs[kept].tab, page.pageWhere(w, kept), origin.startsWith("http") && !owners.originApproved(w, origin)))
+    const at = page.where(w, kept)
+    if (at.p >= 0 && w.holds[at.h].pages[at.p].kit.firstRequestUnarmed) {
+      notes.push(firstRequestWords(w, kept))
+    }
+  }
+  let out = ""
+  for (const n of notes) {
+    out += prompts.browserNote(n)
+  }
+  return out
+}
+
+function actConsequences(mut w: sessionShapes.World, t: int, marks: ActMarks): string uses clock {
+  const wired = wiringOf(w, t)
+  if (wired == null) {
+    return ""
+  }
+  let notes: string[] = []
+  const notice = wired.downloads.last
+  if (wired.downloads.count > marks.downloads && notice != null) {
+    notes.push(prompts.browserLinkIs(downloads.downloadWords(w, notice)))
+  }
+  const ring = wired.consoleRing
+  const from = marks.ringMark < ring.length ? marks.ringMark : ring.length
+  for (const entry of ring.slice(from)) {
+    if (entry.kind == "dialog") {
+      notes.push(prompts.browserDialogNote(entry.text))
+    }
+  }
+  let out = ""
+  for (const n of notes) {
+    out += prompts.browserNote(n)
+  }
+  return out
+}

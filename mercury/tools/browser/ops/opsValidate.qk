@@ -1,0 +1,115 @@
+function validateBrowserInput(asked: opsSchema.Input): string uses shell {
+  if (!opsSchema.browserToolEnabled()) {
+    return prompts.BROWSER_DISABLED
+  }
+  if (asked.op == "download") {
+    let given = 0
+    for (const value of [asked.downloadId, asked.url, asked.selector]) {
+      if (value != null && value != "") {
+        given += 1
+      }
+    }
+    if (given > 1) {
+      return prompts.BROWSER_DOWNLOAD_ONE_OF
+    }
+  }
+  if (asked.op == browserWords.ATTACH_OP) {
+    const endpoint = sessionAttach.parseAttachEndpoint(asked.endpoint)
+    if (endpoint.kind == "refused") {
+      return endpoint.refusal
+    }
+  }
+  if (asked.endpoint != null && asked.op != browserWords.ATTACH_OP) {
+    return prompts.BROWSER_ENDPOINT_NEEDS_ATTACH
+  }
+  const input = downloads.downloadAct(asked)
+  const tab = input.tab
+  if (tab != null && (tab.trim() == "" || tab != tab.trim() || tab.includes("\r") || tab.includes("\n"))) {
+    return prompts.BROWSER_TAB_ONE_LINE
+  }
+  if ((input.persist ?? false) && input.op != "open") {
+    return prompts.BROWSER_PERSIST_NEEDS_OPEN
+  }
+  const downloadId = asked.downloadId
+  if (downloadId != null && downloadId != "" && asked.op != "download") {
+    return prompts.BROWSER_DOWNLOAD_ID_NEEDS_DOWNLOAD
+  }
+  const files = asked.files
+  if (files != null && files.length > 0 && asked.op != "upload") {
+    return prompts.BROWSER_FILES_NEED_UPLOAD
+  }
+  if (asked.op == "upload" && (asked.selector == null || asked.selector == "" || files == null)) {
+    return prompts.BROWSER_UPLOAD_NEEDS
+  }
+  const url = input.url
+  if (input.op == "open" && !(url == null && input.tab != null) && (url == null || url == "" || !webUrl(url))) {
+    return failures.openSchemeRefusal(url)
+  }
+  const selector = input.selector
+  const hasSelector = selector != null && selector != ""
+  if (opsSchema.frameGiven(input) && (!["click", "type", "scroll", "waitFor", "select", "hover", "extract", "screenshot", "upload"].includes(input.op) || ["click", "scroll", "screenshot"].includes(input.op) && !hasSelector || input.op == "waitFor" && !hasSelector && input.text == null)) {
+    return prompts.BROWSER_FRAME_NEEDS
+  }
+  if ((input.force ?? false) && (input.op != "click" || !hasSelector)) {
+    return prompts.BROWSER_FORCE_NEEDS
+  }
+  if (input.op == "click" && !hasSelector && !(input.x != null && input.y != null)) {
+    return prompts.BROWSER_CLICK_NEEDS
+  }
+  const secretRef = input.secretRef
+  if (input.op == "type" && secretRef != null) {
+    if (input.text != null) {
+      return prompts.BROWSER_TEXT_OR_SECRET
+    }
+    if (!hasSelector) {
+      return prompts.BROWSER_SECRET_NEEDS_SELECTOR
+    }
+    if (!browserSecrets.secretRefShaped(secretRef)) {
+      return prompts.browserSecretGrammar("secretRef", secretRef)
+    }
+  }
+  if (input.op == "type" && secretRef == null && input.text == null) {
+    return prompts.BROWSER_TYPE_NEEDS
+  }
+  if (input.op == "type" && (input.clear ?? false) && !hasSelector) {
+    return prompts.BROWSER_CLEAR_NEEDS
+  }
+  if (input.op == "scroll" && !hasSelector && input.dy == null) {
+    return prompts.BROWSER_SCROLL_NEEDS
+  }
+  if (input.op == "waitFor" && selector != null && input.text != null) {
+    return prompts.BROWSER_WAIT_ONE_OF
+  }
+  if (input.op == "waitFor" && input.state != null && selector == null) {
+    return prompts.BROWSER_STATE_NEEDS_SELECTOR
+  }
+  const values = input.values
+  if (input.op == "select" && (!hasSelector || values == null || values.length == 0)) {
+    return prompts.BROWSER_SELECT_NEEDS
+  }
+  const key = input.key
+  if (input.op == "press" && (key == null || key == "" || !opsSchema.PRESS_KEYS.includes(key))) {
+    return prompts.browserPressAllowlist(opsSchema.PRESS_KEYS)
+  }
+  if (input.op == "hover" && !hasSelector) {
+    return prompts.BROWSER_HOVER_NEEDS
+  }
+  if (input.emulationGiven) {
+    if (input.op != "viewport") {
+      return prompts.BROWSER_EMULATION_NEEDS_VIEWPORT
+    }
+    try {
+      browserEmulation.parseEmulation(input.emulation)
+    } catch (e: browserEmulation.NotYet) {
+      return prompts.browserNotYet(input.op)
+    }
+  }
+  if (input.op == "viewport" && !input.emulationGiven && (input.width == null || input.height == null)) {
+    return prompts.BROWSER_VIEWPORT_NEEDS
+  }
+  return ""
+}
+
+function webUrl(url: string): bool {
+  return url.startsWith("http://") || url.startsWith("https://")
+}

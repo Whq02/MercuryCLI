@@ -1,0 +1,11 @@
+failure NotYet { asked: string }
+
+type UploadMember = { path: string, size: int }
+
+type UploadSource = { given: string, path: string, folder: bool, members: UploadMember[] }
+
+type Resolved = { sources: UploadSource[], refusal: string }
+
+function resolveUploadSources(given: string[]): Resolved fails NotYet {
+  fail NotYet { asked: `the upload of ${given.join(", ")}` }
+}

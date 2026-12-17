@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function viewportOp(op: string): browserOps.OpDone fails NotYet {
+  fail NotYet { asked: `the ${op} op` }
+}

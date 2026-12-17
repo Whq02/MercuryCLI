@@ -17,6 +17,7 @@ function offered(longest: int, debugging: int, year: int, shellDefault: int, she
     { name: "apply", description: "Bring every change made in .crew/NAME/work into the project. Each change must still fit the project's file, or nothing is written.", schema: '{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"}},"required":["name"],"additionalProperties":false}' },
     { name: "Grep", description: 'Searches file contents with ripgrep and returns the matching paths, lines or counts. PDFs and office, EPUB and RTF documents are searched as their extracted text, with page or section labels.', schema: '{"type":"object","properties":{"pattern":{"type":"string","description":"The ripgrep regular expression to search for; lookaround and backreferences fall back to PCRE2"},"path":{"description":"The file or directory to search; the current working directory when omitted.","type":"string"},"glob":{"description":"Search only files matching this glob (rg --glob)","type":"string"},"output_mode":{"description":"What comes back: \\"files_with_matches\\" (the default) lists the paths that match, declarations and documents among them; \\"content\\" prints each matching line with its path — the mode for reading or counting call sites; \\"count\\" tallies matches per file.","type":"string","enum":["content","files_with_matches","count"]},"-B":{"description":"Context lines printed before each hit (rg -B; \\"content\\" mode only).","type":"number"},"-A":{"description":"Context lines printed after each hit (rg -A; \\"content\\" mode only).","type":"number"},"-C":{"description":"Context lines printed both sides of each hit (rg -C; \\"content\\" mode only).","type":"number"},"context":{"description":"Same as -C.","type":"number"},"-n":{"description":"Prefix output with line numbers (rg -n; \\"content\\" mode only). On by default.","type":"boolean"},"-i":{"description":"Match case-insensitively (rg -i)","type":"boolean"},"type":{"description":"Search only one file type (rg --type): js, py, rust, go and the like.","type":"string"},"head_limit":{"description":"Cap the output at the first N lines/entries (default 250); applies in every output mode; 0 lifts the cap.","type":"number"},"offset":{"description":"Skip this many lines/entries before the head_limit window applies (paging). Default 0.","type":"number"},"multiline":{"description":"Let patterns span line boundaries, with . matching newlines (rg -U --multiline-dotall). Off by default.","type":"boolean"},"literal":{"description":"Match the pattern as exact text, not a regex (rg -F). Off by default.","type":"boolean"}},"required":["pattern"],"additionalProperties":false}' },
     { name: "Glob", description: 'Finds files by glob pattern and returns the matching paths, newest modification first. Ignore files apply; the result ends with a count of the matches they hid, and naming an ignored folder as the path searches inside it.', schema: '{"type":"object","properties":{"pattern":{"type":"string","description":"The glob expression files must match"},"path":{"description":"The directory to search; the current working directory when omitted.","type":"string"}},"required":["pattern"],"additionalProperties":false}' },
+    { name: "Browser", description: BROWSER_DESCRIPTION, schema: BROWSER_SCHEMA },
     { name: "video", description: "Make a video from a text prompt with MiniMax's hosted model and save it as a new MP4 file in the project. An existing path is refused, never replaced. Pass prompt and path, and if you like seconds (4 to 15, else 6), ratio (else 16:9), resolution (else 768P) and audio (else true). It waits for the video, which takes minutes, and answers the path, its size and the task. To get a task ID without waiting, set wait to false instead of passing path. Pass task and path alone to fetch it later, or task and cancel true to cancel while queued. If it finishes during cancellation, MiniMax may delete it.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"},"seconds":{"type":"integer","minimum":4,"maximum":15},"ratio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4","21:9"]},"resolution":{"type":"string","enum":["480P","768P","2K"]},"audio":{"type":"boolean"},"task":{"type":"string","minLength":1},"cancel":{"type":"boolean"},"wait":{"type":"boolean"}},"additionalProperties":false}' },
     { name: "Bash", description: `Runs one shell command and returns its output, stdout and stderr merged in the order written. The output comes back to you; the operator sees at most a folded preview.\n\nUp to ${shellOutput} characters come back inline; a longer output is saved to a file, and the result carries its path with about 4000 characters from its start and end. A non-zero exit comes back as an error ending \`Exited with code N\`, except exit 1 when the last command is grep, rg, find, diff, cmp, pgrep, test, \`[\`, which or \`command -v\`: a result labelled with what the exit means, such as \`no matches found (exit code 1)\`.\n\nIn the main conversation the working directory persists between calls (a crewmate's does not); shell variables, functions and options never do, and no call carries the aliases, functions or options of your profile (bash) in this session.`, schema: `{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"command":{"type":"string","description":"The command to execute"},"timeout":{"description":"Milliseconds the call waits (default ${shellDefault}, max ${shellMax}). When it passes, the command moves to the background and keeps running, and the result names the task id TaskStop takes; a \`sleep\`-first command is killed instead.","type":"number"},"description":{"description":"A few words naming what the command does, shown to the operator.","type":"string"},"run_in_background":{"description":"Start the command and return at once with a task id and an output file. A notice with its exit code reaches you when it ends; the command is stopped when the run that started it ends.","type":"boolean"}},"required":["command"],"additionalProperties":false}` },
     { name: "TaskStop", description: 'Stops a running background task by id and reports whether the stop landed. A task that has already finished is not an error: the answer says how and when it ended and where its output file is, and nothing is stopped.', schema: '{"type":"object","properties":{"task_id":{"description":"The id of the background task to stop","type":"string"},"shell_id":{"description":"Deprecated: use task_id instead. The id of the background shell to stop.","type":"string"}},"additionalProperties":false}' },
@@ -952,6 +953,899 @@ function wholeRange(name: string, least: int, most: int): string {
 
 function asStrings(name: string): string {
   return `pass ${name} as a list of strings`
+}
+
+const BROWSER_DESCRIPTION = "Drive one isolated browser session per agent through the bundled driver. Returns page observations, action results and screenshots. Opening a new origin or first acting on a crossed-to origin asks; reads never ask. attach joins the user's own Chromium, where an origin's first read asks too. Grants belong to this agent and end with its session."
+
+const BROWSER_SCHEMA = "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"status\",\"open\",\"attach\",\"click\",\"type\",\"scroll\",\"waitFor\",\"back\",\"reload\",\"select\",\"press\",\"hover\",\"viewport\",\"devices\",\"provision\",\"extract\",\"console\",\"info\",\"screenshot\",\"upload\",\"download\",\"close\"],\"description\":\"Browser operation.\"},\"tab\":{\"description\":\"Named tab (default main)\",\"type\":\"string\"},\"url\":{\"description\":\"open: http/https URL\",\"type\":\"string\"},\"endpoint\":{\"description\":\"attach: http://127.0.0.1:<port> or http://localhost:<port> (or the ws:// address under it) of a Chromium the user started with remote debugging on\",\"type\":\"string\"},\"persist\":{\"description\":\"open: no idle close\",\"type\":\"boolean\"},\"waitUntil\":{\"description\":\"open/reload: default load\",\"type\":\"string\",\"enum\":[\"domcontentloaded\",\"load\",\"networkidle2\"]},\"selector\":{\"description\":\"CSS, aria/<name>[role=\\\"<role>\\\"] (exact name), text/<substring>, xpath/<expr>, or host >>> inner across shadow roots (omit: type uses focus, extract uses page)\",\"type\":\"string\"},\"frame\":{\"description\":\"Frame index from extract (0 = main) or unique URL substring. Acts use that frame origin, including secret fills.\",\"anyOf\":[{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991},{\"type\":\"string\",\"minLength\":1}]},\"force\":{\"description\":\"click: DOM click to a covered selector target.\",\"type\":\"boolean\"},\"x\":{\"description\":\"click: viewport x (with y; selector wins if both)\",\"type\":\"number\"},\"y\":{\"description\":\"click: viewport y (with x)\",\"type\":\"number\"},\"text\":{\"description\":\"type: characters \u{b7} waitFor: page text\",\"type\":\"string\"},\"secretRef\":{\"description\":\"type: operator-registered UPPER_SNAKE secret name, with selector. Credential fields require this instead of text; value stays out of the conversation, and each secret-and-origin pairing needs separate approval.\",\"type\":\"string\"},\"clear\":{\"description\":\"type: clear selector target first\",\"type\":\"boolean\"},\"enter\":{\"description\":\"type: press Enter after\",\"type\":\"boolean\"},\"dy\":{\"description\":\"scroll: pixel delta (+down) when no selector\",\"type\":\"number\"},\"timeoutMs\":{\"description\":\"waitFor/selector deadline in ms (default 10000, cap 30000)\",\"type\":\"number\"},\"state\":{\"description\":\"waitFor selector: default visible\",\"type\":\"string\",\"enum\":[\"visible\",\"attached\",\"hidden\"]},\"mode\":{\"description\":\"extract: default text (innerText); tree = accessibility tree\",\"type\":\"string\",\"enum\":[\"text\",\"tree\"]},\"values\":{\"description\":\"select: option values (visible-label fallback; multi only on <select multiple>)\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"key\":{\"description\":\"press: Enter, Escape, Tab, ArrowUp/Down/Left/Right, Backspace, Delete, Home, End, PageUp, PageDown (use type for printable chars)\",\"type\":\"string\"},\"modifiers\":{\"description\":\"press: held modifiers\",\"type\":\"array\",\"items\":{\"type\":\"string\",\"enum\":[\"Shift\",\"Control\",\"Alt\",\"Meta\"]}},\"buildId\":{\"description\":\"provision: Chrome-for-Testing build (default stable)\",\"type\":\"string\"},\"width\":{\"description\":\"viewport: CSS px (320\u{2013}3840)\",\"type\":\"number\"},\"height\":{\"description\":\"viewport: CSS px (240\u{2013}2160)\",\"type\":\"number\"},\"deviceScaleFactor\":{\"description\":\"viewport: scale 1\u{2013}3\",\"type\":\"number\"},\"emulation\":{\"description\":\"viewport: overrides; omitted stays, null clears, reset restores launch defaults\",\"type\":\"object\",\"properties\":{},\"additionalProperties\":{}},\"offset\":{\"description\":\"extract: text window char offset\",\"type\":\"number\"},\"limit\":{\"description\":\"console: last N entries (default 50)\",\"type\":\"number\"},\"fullPage\":{\"description\":\"screenshot: full scroll height (default viewport)\",\"type\":\"boolean\"},\"downloadId\":{\"description\":\"download: wait for this one\",\"type\":\"string\"},\"files\":{\"description\":\"upload: local paths; [] clears the input\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"label\":{\"description\":\"screenshot: filename hint\",\"type\":\"string\"}},\"required\":[\"op\"],\"additionalProperties\":false}"
+
+const BROWSER_MANUAL_HEAD = "<system-reminder>\n# Tool manual: Browser"
+
+function browserManual(navigationSeconds: int, emulationFields: string, extractCap: int, ringCap: int, protocolSeconds: int, closeSeconds: int, cap: int | null): string {
+  const capped = cap == null ? "" : `Cap: ${cap} child browsers per session plus a reserved lead slot; `
+  return `${BROWSER_MANUAL_HEAD}
+
+## Operations
+status reports browser resolution (operator pin, then managed Chrome-for-Testing), versions, session state and open tabs without launching. Installed browsers are not launched.
+attach joins a Chromium the user started with remote debugging on (endpoint, loopback only) and lists its tabs (tab-1, tab-2 and so on); there open adds a tab, download with url or selector is refused, and close detaches: that browser and the user's tabs stay open, tabs opened here are closed.
+open launches on first use and navigates (${navigationSeconds}s deadline). tab picks the page an op uses: main unless named, a new name opens another, without url a blank one; persist keeps it past the idle lease.
+click checks actionability; a tab that an act opens is kept and named in the answer (popup, popup-2).
+type focuses a selector target (editable inputs, textarea, contenteditable).
+waitFor watches a selector, case-insensitive whitespace-normalized text, or navigation when neither is given (returns immediately if navigation already finished during the prior act).
+viewport resizes the surface (initial 1280\u{d7}800); a plain resize keeps an active device. Its emulation, kept by the page until reset with sizes as given, takes ${emulationFields}; devices lists the names.
+back, reload, scroll, select, press and hover act on history or elements; info reports URL, title, approval state and emulation.
+extract returns ${extractCap}-char windows of text or indented role/name/state rows, including iframe content and frame indices/URLs.
+console returns a ${ringCap}-entry ring of logs, page/HTTP/request errors, navigation dividers and dialogs (dialogs auto-dismiss; beforeunload auto-accepts).
+screenshot saves a PNG artifact and attaches an image when supported.
+upload sets files (local paths; an empty list clears) on a file input, a control that opens a file chooser or a drop zone, by selector; each file meets Read's decision, the page its origin's act approval; the answer says what the page holds.
+download with url or selector opens or clicks and waits timeoutMs for a file to begin, with downloadId waits for that transfer (call again to go on), alone lists them; a download is saved in the session scratchpad when an act starts it (named in that answer) or it begins later on a tab that was clicked, typed in, selected, pressed or given download (named in the next answer there).
+close ends the session, or with tab that tab alone (${protocolSeconds}s protocol deadline; ${closeSeconds}s close bound). provision asks before installing Chrome-for-Testing.
+
+## Targeting
+Selector actions wait for visibility; scoped extract waits for attachment (reads hidden content). Frame click, scroll and screenshot require selectors; coordinate clicks stay in the main viewport.
+
+## Session lifetime
+${capped}5 minutes idle closes a browser (active ops do not expire; completion renews the lease; tabs opened with persist stay).
+</system-reminder>`
+}
+
+const BROWSER_EMULATION_FIELD_WORDS = "device (a name from devices), userAgent, mobile, touch, landscape, timezone, locale, cpuSlowdown, network (slow3g, fast3g, slow4g, fast4g or {download, upload, latency} in bytes/s and ms), offline, geolocation {latitude, longitude, accuracy}, colorScheme (dark, light, no-preference), reducedMotion, headers (every request, including other origins), credentials {username, password or secret (a registered name)}, reset"
+
+const BROWSER_APPROVAL_RULE_LINE = "approvals: an origin you approve is driven for the session (every page on it); pages it links or redirects to are read without asking and the first act on one asks; a new origin opened by address asks by name"
+
+const BROWSER_ATTACH_SEES = "Mercury will see the titles and addresses of that browser's open tabs"
+
+const BROWSER_ATTACH_SCOPE_WORDS = "It is your own browser, signed in as you. Each site asks again before Mercury first reads it or acts on it, and close detaches without closing the browser or your tabs."
+
+const BROWSER_ATTACHED_RULE_LINE = "approvals: this is the user's own browser \u{2014} an origin you approve is read and driven for the session; every other origin asks before its first read and its first act"
+
+const BROWSER_INSTALLED_NOT_DRIVEN = "not launched: it is your app; the tool drives Chrome for Testing"
+
+const BROWSER_EXITED = "is gone (its browser process exited)"
+const BROWSER_IDLE_ENDED = "was closed after 5 minutes idle"
+const BROWSER_SELF_CLOSED = "closed itself (window.close)"
+const BROWSER_MOVE_FAILED = "was closed for its move to another browser, which then failed"
+const BROWSER_RESTARTED = "was closed when its browser restarted in another window mode"
+const BROWSER_IDLE_DETACHED = "was let go after 5 minutes idle (its browser stays open)"
+const BROWSER_CLOSED_IN_BROWSER = "was closed in its browser"
+
+const BROWSER_REJECT_MESSAGE = "The operator declined this tool call; it was not run and nothing was changed. Do not try to reach the same effect by another route. If the task cannot continue without this action, stop and say plainly what was not run and why the task needs it, then wait for the operator."
+
+function browserAutoReject(tool: string): string {
+  return `Permission to use ${tool} has been denied: this session cannot show the operator a consent card, so the action was not run. The operator can allow it with a permission rule for ${tool}, or by running the session interactively and approving it there. Do not try to reach the same effect by another route. If the task cannot continue without this action, stop and say plainly what was not run and why the task needs it, then wait for the operator.`
+}
+
+function browserConsentQuestion(message: string, reason: string): string {
+  return `${message}${reason == "" ? "" : `\n${reason}`}\ny allows, anything else refuses:`
+}
+
+function browserNotYet(what: string): string {
+  return `not built here yet: ${what}`
+}
+
+function browserIssues(lines: string[]): string {
+  return `Browser failed (${lines.length == 1 ? "issue" : "issues"}):\n${lines.join("\n")}`
+}
+
+function browserMissing(name: string): string {
+  return `The required parameter \`${name}\` is missing`
+}
+
+function browserExpectsType(name: string, expected: string, received: string): string {
+  return `Parameter \`${name}\` expects type ${expected}, got ${received}`
+}
+
+function browserOneOf(name: string, values: string[]): string {
+  let quoted: string[] = []
+  for (const v of values) {
+    quoted.push(`"${v}"`)
+  }
+  return `Parameter \`${name}\` must be one of: ${quoted.join(", ")}`
+}
+
+function browserUnexpected(name: string): string {
+  return `The parameter \`${name}\` was not expected`
+}
+
+function browserInvalidInput(name: string): string {
+  return `The parameter \`${name}\` is invalid: Invalid input`
+}
+
+const BROWSER_DISABLED = "the Browser tool is disabled (MERCURY_BROWSER=0)"
+const BROWSER_DOWNLOAD_ONE_OF = "download takes one of downloadId, url or selector"
+const BROWSER_ENDPOINT_NEEDS_ATTACH = "endpoint requires op attach"
+const BROWSER_TAB_ONE_LINE = "tab takes a name on one line with no space around it"
+const BROWSER_PERSIST_NEEDS_OPEN = "persist requires op open"
+const BROWSER_DOWNLOAD_ID_NEEDS_DOWNLOAD = "downloadId requires op download"
+const BROWSER_FILES_NEED_UPLOAD = "files requires op upload"
+const BROWSER_UPLOAD_NEEDS = "upload requires selector and files (an empty list clears a file input)"
+const BROWSER_FRAME_NEEDS = "frame requires a selector act/read, a type target, or a selector/text wait"
+const BROWSER_FORCE_NEEDS = "force requires click with a selector"
+const BROWSER_CLICK_NEEDS = "click requires selector, or both x and y"
+const BROWSER_TEXT_OR_SECRET = "type takes text OR secretRef, never both"
+const BROWSER_SECRET_NEEDS_SELECTOR = "secretRef requires an explicit selector target (secrets are never aimed at \"whatever is focused\")"
+const BROWSER_TYPE_NEEDS = "type requires text (the characters to type) or secretRef"
+const BROWSER_CLEAR_NEEDS = "clear requires a selector target"
+const BROWSER_SCROLL_NEEDS = "scroll requires selector or dy"
+const BROWSER_WAIT_ONE_OF = "waitFor takes selector OR text (or neither, meaning navigation)"
+const BROWSER_STATE_NEEDS_SELECTOR = "waitFor state requires a selector (visibility states describe an element)"
+const BROWSER_SELECT_NEEDS = "select requires selector and values (option values, or visible labels as the fallback)"
+const BROWSER_HOVER_NEEDS = "hover requires selector"
+const BROWSER_EMULATION_NEEDS_VIEWPORT = "emulation requires op viewport"
+const BROWSER_VIEWPORT_NEEDS = "viewport requires width and height (CSS px)"
+
+function browserSecretGrammar(field: string, ref: string): string {
+  return `${field} "${ref}" does not match the name grammar (UPPER_SNAKE, letter-led, up to 64 chars)`
+}
+
+function browserPressAllowlist(keys: string[]): string {
+  return `press takes a key from the allowlist [${keys.join(", ")}] \u{2014} printable characters go through op:"type" (where credential fields refuse)`
+}
+
+function browserPressRefused(key: string, keys: string[]): string {
+  return `press refused: "${key}" is not in the key allowlist [${keys.join(", ")}] \u{2014} printable characters go through op:"type" (where credential fields refuse)`
+}
+
+function browserNoScheme(url: string): string {
+  return `open requires an http(s) url \u{2014} "${url}" has no scheme`
+}
+
+const BROWSER_FILE_SCHEME = "open requires an http(s) url \u{2014} serve the folder first (the Service tool or a loopback server); file:// is not supported"
+
+function browserOtherScheme(scheme: string): string {
+  return `open requires an http(s) url \u{2014} ${scheme}: is not a web scheme this tool opens (${scheme}:// is not supported; the browser's own pages and non-web protocols stay closed)`
+}
+
+const BROWSER_NO_SESSION = "no open session \u{2014} use op:\"open\" first"
+const BROWSER_GONE = "the browser is gone (its process exited) \u{2014} op:\"open\" starts a new one"
+
+function browserNoTab(tab: string, ended: string | null, open: string[]): string {
+  return `${ended == null ? `no tab ${tab}` : `tab ${tab} ${ended}`} \u{2014} op:"open" with tab:"${tab}" opens it; open: ${open.join(", ")}`
+}
+
+function browserNotClickable(op: string): string {
+  return `${op} refused: the target is not a clickable element. Use op:"scroll" to bring it into view or op:"waitFor" until the route settles, then extract the page again.`
+}
+
+function browserBlocked(op: string, policy: string | null): string {
+  return `${op} refused: the browser blocked this request${policy == null ? " and did not report which policy" : ` under its ${policy} policy`}. Use op:"console" for the request details; ask the operator before changing browser policy.`
+}
+
+function browserAuthCredentials(op: string, message: string): string {
+  return `${op} failed: ${message} \u{2014} the site asks for basic credentials: op:"viewport" with emulation.credentials sets them, then op:"reload"`
+}
+
+function browserProtocolTimeout(op: string, seconds: int): string {
+  return `${op}: the browser did not answer within ${seconds}s \u{2014} its process may be gone; op:"close" ends the session, op:"open" starts a new one`
+}
+
+function browserGoneMidOp(op: string): string {
+  return `${op}: the browser is gone (its process exited mid-op) \u{2014} op:"open" starts a new one`
+}
+
+function browserCrashed(op: string | null, named: bool, tab: string): string {
+  const doing = op == null ? "" : `${op}: `
+  const mid = op == null ? "" : " mid-op"
+  return `${doing}${named ? `tab ${tab}` : "the page"} crashed (its process exited${mid}) \u{2014} op:"reload" loads it again with its form values and script state gone; op:"close"${named ? ` with tab:"${tab}" drops it` : " ends the session"}`
+}
+
+const BROWSER_RECOVERED_NOTE = "\n  note: the page had crashed and this is a fresh load: form values and script state are gone; history, cookies and stored data stay"
+
+function browserInterrupted(op: string): string {
+  return `${op} interrupted by the operator \u{2014} the wait was released, nothing further was done`
+}
+
+function browserOpFailed(op: string, message: string): string {
+  return `${op} failed: ${message}`
+}
+
+function browserRefusedBy(op: string, reason: string): string {
+  return `${op} refused: ${reason}`
+}
+
+function browserNote(text: string): string {
+  return `\n  note: ${text}`
+}
+
+function browserNoteLine(text: string): string {
+  return `note: ${text}`
+}
+
+function browserTabNotOpen(tab: string): string {
+  return `\n  note: tab ${tab} is not open`
+}
+
+function browserTabStays(tab: string, where: string): string {
+  return `\n  note: tab ${tab} stays open at ${where}`
+}
+
+function browserLateDownload(fresh: bool, words: string): string {
+  return `${fresh ? "the page started a download" : "a download began after the last act"} \u{2014} ${words}`
+}
+
+function browserFirstRequest(tab: string): string {
+  return `tab ${tab}: its first request was not armed with the presented browser identity; the page stayed open`
+}
+
+function browserNoOp(op: string): string {
+  return `${op} failed: no such op`
+}
+
+const BROWSER_DRIVER_LINE = "driver: built in (DevTools protocol over loopback)"
+
+function browserResolution(source: string, label: string, version: string, executable: string): string {
+  return `resolution: ${source} \u{2014} ${label}${version == "" ? "" : ` (${version})`}\n  executable: ${executable}`
+}
+
+function browserUnavailable(note: string, remedies: string[]): string {
+  let lines: string[] = [`resolution: UNAVAILABLE \u{2014} ${note}`]
+  for (const r of remedies) {
+    lines.push(`  remedy: ${r}`)
+  }
+  return lines.join("\n")
+}
+
+function browserInstalled(found: string[], notDriven: string): string {
+  return found.length > 0 ? `installed: ${found.join(" \u{b7} ")} \u{2014} ${notDriven}` : "installed: none found at the standard locations"
+}
+
+function browserManagedEntry(buildId: string, megabytes: string): string {
+  return `Chrome for Testing ${buildId} (${megabytes} MB)`
+}
+
+function browserManagedCache(entries: string[], first: string): string {
+  return entries.length > 0 ? `managed cache: ${entries.join(" \u{b7} ")} \u{2014} remove one with /browser remove ${first}` : "managed cache: empty \u{2014} /browser install is the explicit consented download path"
+}
+
+function browserAttachedLine(endpoint: string, product: string): string {
+  return `attached: ${endpoint}${product == "" ? "" : ` (${product})`} \u{2014} the user's own browser; op:"close" detaches and leaves it open`
+}
+
+function browserViewportFact(width: int, height: int): string {
+  return width < 0 ? "viewport undefinedxundefined" : `viewport ${width}x${height}`
+}
+
+function browserSessionOpen(url: string, width: int, height: int, crashed: bool): string {
+  const size = width < 0 ? "undefinedxundefined" : `${width}x${height}`
+  return `session: OPEN at ${url} (viewport ${size}${crashed ? "; crashed" : ""})`
+}
+
+const BROWSER_SESSION_NONE = "session: none"
+
+function browserSessionTabs(count: int, from: int): string {
+  return `session: OPEN \u{2014} ${count} tab${count == 1 ? "" : "s"}${from > 0 ? `, from ${from}` : ""}`
+}
+
+function browserMoreTabs(left: int, next: int): string {
+  return `  \u{2026} ${left} more \u{2014} continue with offset: ${next}`
+}
+
+function browserTabLine(tab: string, where: string, title: string, serial: int, viewport: string, device: string, persist: bool, crashed: bool): string {
+  let facts: string[] = [`page ${serial}`]
+  if (viewport != "") {
+    facts.push(viewport)
+  }
+  if (device != "") {
+    facts.push(`device ${device}`)
+  }
+  facts.push(persist ? "persist" : "idle lease")
+  if (crashed) {
+    facts.push("crashed")
+  }
+  return `${tab}: ${where}${title == "" ? "" : ` \u{2014} ${title}`} (${facts.join("; ")})`
+}
+
+const BROWSER_SANDBOX_DOWNGRADED = "  sandbox: DISABLED (running as uid 0 \u{2014} container mode; --no-sandbox appended)"
+
+function browserApprovedOrigins(grants: string[]): string {
+  return `approved origins (this session): ${grants.join(" \u{b7} ")}`
+}
+
+function browserOtherSessions(lanes: string[], cap: int | null): string {
+  return `other live sessions: ${lanes.length} (${lanes.join(", ")}); ${cap == null ? "" : `cap: ${cap} children per parent session, plus the lead slot; `}idle lease: 5 minutes; grants never cross owners`
+}
+
+const BROWSER_EMPTY_TREE = "(empty accessibility tree)"
+
+function browserAriaToken(name: string, role: string): string {
+  return `  \u{2192} aria/${name}[role="${role}"]`
+}
+
+const BROWSER_FRAME_BELOW = "  (frame content below: use frame with its index or URL substring to target it)"
+
+function browserExtractWhole(header: string, length: int, body: string): string {
+  return `${header} \u{2014} ${length} chars\n${body}`
+}
+
+function browserExtractWindow(header: string, start: int, end: int, length: int, cap: int, window: string): string {
+  return `${header} \u{2014} chars ${start}-${end} of ${length}${end < length ? `, TRUNCATED to ${cap} (continue with offset: ${end}, or narrow with selector)` : ""}\n${window}`
+}
+
+function browserExtractHeader(text: bool, scope: string, where: string): string {
+  return `extract ${text ? "text" : "tree"} (${scope}) at ${where}`
+}
+
+function browserExtractNavigating(navigating: string): string {
+  return `extract failed: the page is ${navigating}`
+}
+
+const BROWSER_PAGE_GONE = "the page is gone"
+
+function browserFrameMatched(frame: string, matched: int): string {
+  return `frame ${frame} matched ${matched} child frames; extract lists their indices and URLs`
+}
+
+function browserFrames(parts: string[]): string {
+  return `\nFrames: ${parts.join("; ")}`
+}
+
+function browserLayerNote(element: string, words: string): string {
+  return `\n  note: a layer covers most of the viewport: ${element}${words == "" ? "" : ` ${words}`}`
+}
+
+const BROWSER_ERROR_PAGE = "the browser's own error page \u{2014} the site did not load"
+
+function browserErrorPageAt(errorText: string, url: string): string {
+  return `the browser's own error page \u{2014} ${errorText} at ${url}; the site did not load`
+}
+
+const BROWSER_DETAIL_CREDENTIALS = "; the site asks for basic credentials (op:\"viewport\" with emulation.credentials sets them)"
+
+function browserDetailStatus(status: int): string {
+  return `; the server answered ${status >= 400 ? `HTTP ${status}` : "an HTTP error status"} with no page body`
+}
+
+const BROWSER_DETAIL_DOWN = "; the server is down or refusing connections"
+
+function browserFailedNavigation(op: string, failure: string, wanted: string, url: string, detail: string): string {
+  return `${op} failed: ${failure != "" ? failure : `${wanted} did not load`} \u{2014} the browser shows its own error page (${url}), not the site${detail}`
+}
+
+function browserNavigating(pending: string, deadline: int, waitFor: bool, url: string): string {
+  return `navigating to ${pending}, which had not arrived when the ${deadline}ms deadline passed \u{2014} a page answers no read until its navigation ends (${waitFor ? "op:\"waitFor\" with a timeoutMs waits for it to land" : "the same call with a longer timeoutMs waits for it"}; op:"open" elsewhere leaves it for sure; op:"reload" loads ${url} again, and a page that sends itself on each time it loads will do so again)`
+}
+
+const BROWSER_WINDOW_SIZE = "viewport: the browser window's own size"
+
+function browserViewport(width: int, height: int, scale: string, mobile: bool, touch: bool, landscape: bool): string {
+  const size = width < 0 ? "undefinedxundefined" : `${width}x${height}`
+  return `viewport: ${size}${scale == "" ? "" : ` @${scale}x`}${mobile ? " mobile" : ""}${touch ? " touch" : ""}${landscape ? " landscape" : ""}`
+}
+
+function browserBytes(amount: string, unit: string): string {
+  return `${amount} ${unit}`
+}
+
+function browserUnavailableOpen(note: string): string {
+  return `browser unavailable: ${note}\n  Report this block to the operator or use op:"provision" \u{2014} do NOT hand-build a browser harness.`
+}
+
+function browserSessionRefused(note: string): string {
+  return `browser session refused: ${note}`
+}
+
+function browserLease(tab: string, persist: bool): string {
+  return `\n  note: tab ${tab} ${persist ? "is kept past the 5-minute idle lease, until op:\"close\" or the session ends" : "closes with the 5-minute idle lease again"}`
+}
+
+function browserOpenBlank(tab: string, source: string, label: string, lease: string): string {
+  return `open: tab ${tab} is a blank page (${source}: ${label})${lease}`
+}
+
+function browserOpenStays(tab: string, where: string, lease: string): string {
+  return `open: tab ${tab} stays at ${where} \u{2014} no url, nothing was loaded${lease}`
+}
+
+function browserOpenDownloadFailed(url: string, words: string): string {
+  return `open failed: ${url} is ${words}`
+}
+
+function browserOpenDownload(url: string, words: string, where: string): string {
+  return `open: ${url} is ${words}\n  note: the tab stays at ${where}`
+}
+
+function browserHttpStatus(status: int, text: string): string {
+  return ` \u{2014} HTTP ${status} ${text}`
+}
+
+function browserOpenStillNavigating(url: string, navigating: string): string {
+  return `open failed: ${url} loaded and is now ${navigating}`
+}
+
+function browserCensus(chars: int, errors: int): string {
+  return `\n  page: ${chars} chars of body text${errors > 0 ? `, ${errors} page error(s) \u{2014} op:"console" reads them` : ""}${chars == 0 ? " (the app may still be rendering \u{2014} waitFor a selector or text)" : ""}`
+}
+
+function browserLanded(origin: string, approved: bool): string {
+  return `\n  note: landed on ${origin} (a redirect crossed origins${approved ? "" : " \u{2014} acts there will ask"})`
+}
+
+function browserOpened(url: string, statusBit: string, title: string, source: string, label: string, crossed: string, census: string, layer: string, lease: string, recovered: string): string {
+  return `open: ${url}${statusBit} \u{2014} ${title} (${source}: ${label})${crossed}${census}${layer}${lease}${recovered}`
+}
+
+function browserChildFrameHolds(index: int, url: string): string {
+  return `; child frame ${index} (${url}) holds it (set frame to wait there)`
+}
+
+const BROWSER_TEXT_HIDDEN = "; the page holds it in content that is not rendered (extract with a selector reads hidden content)"
+
+function browserStillVisible(selector: string, deadline: int): string {
+  return `${selector} is still present and visible after the ${deadline}ms deadline`
+}
+
+function browserWaitStateFailed(state: string, where: string, stood: string): string {
+  return ` (${state}) failed at ${where}: ${stood}`
+}
+
+function browserWaitTextFailed(where: string, deadline: int, elsewhere: string): string {
+  return ` failed at ${where}: not in the page's rendered text within the ${deadline}ms deadline${elsewhere}`
+}
+
+function browserWaitNavigationFailed(deadline: int, where: string): string {
+  return ` failed: no navigation within the ${deadline}ms deadline; the tab stayed at ${where}`
+}
+
+function browserWaitedSelector(selector: string): string {
+  return `selector ${selector}`
+}
+
+function browserWaitedText(text: string): string {
+  return `text "${text}"`
+}
+
+const BROWSER_WAITED_NAVIGATION = "navigation"
+
+function browserWaitFor(waited: string): string {
+  return `waitFor ${waited}`
+}
+
+const BROWSER_HIDDEN_GONE = "hidden/gone"
+const BROWSER_PRESENT_VISIBLE = "present and visible"
+const BROWSER_PRESENT_ATTACHED = "present (attached)"
+
+function browserWaitSelector(selector: string, state: string, ms: int, where: string): string {
+  return `waitFor selector ${selector}: ${state} after ${ms}ms at ${where}`
+}
+
+function browserWaitText(text: string, ms: int, where: string): string {
+  return `waitFor text "${text}": present after ${ms}ms at ${where}`
+}
+
+function browserWaitNavigationPending(navigating: string): string {
+  return `waitFor navigation failed: the page is ${navigating}`
+}
+
+function browserWaitLanded(url: string, ms: int): string {
+  return `waitFor navigation: landed ${url} after ${ms}ms`
+}
+
+function browserWaitAlready(where: string, ms: int): string {
+  return `waitFor navigation: already landed at ${where} (${ms}ms \u{2014} the navigation completed during the previous act)`
+}
+
+const BROWSER_BACK_NONE = "back: no earlier history entry"
+const BROWSER_THE_EARLIER_PAGE = "the earlier page"
+
+function browserBack(url: string, status: int, title: string, how: string): string {
+  const origin = how == "fragment" ? " (the same page, only its fragment changed; the server was not asked)" : how == "restored" ? " (restored from the browser's cache; the server was not asked)" : how == "cache" ? " (served from the browser's cache; the server was not asked)" : ""
+  return `back: ${url}${status < 0 ? "" : ` [${status}]`} \u{2014} ${title}${origin}`
+}
+
+function browserReloadStillNavigating(url: string, navigating: string): string {
+  return `reload failed: ${url} loaded and is now ${navigating}`
+}
+
+function browserReloaded(url: string, statusBit: string, title: string, recovered: string): string {
+  return `reload: ${url}${statusBit} \u{2014} ${title}${recovered}`
+}
+
+function browserConsoleEmpty(cap: int): string {
+  return `console: empty (the ring keeps the last ${cap} console/net/dialog entries)`
+}
+
+function browserConsoleHead(shown: int, total: int, cap: int): string {
+  return `console: last ${shown} of ${total} entries (console+net+dialog ring, cap ${cap})`
+}
+
+function browserInfoUrl(url: string): string {
+  return `url: ${url}`
+}
+
+function browserInfoTitle(title: string): string {
+  return `title: ${title}`
+}
+
+function browserInfoTitleNavigating(pending: string): string {
+  return `title: not read \u{2014} the page is navigating to ${pending}, and a page answers no read until its navigation ends`
+}
+
+function browserInfoOrigin(origin: string, approval: string): string {
+  return `origin: ${origin}${approval}`
+}
+
+const BROWSER_EMULATION_HEAD = "emulation:"
+const BROWSER_APPROVED = " (approved this session)"
+const BROWSER_NOT_APPROVED_READS = " (NOT approved \u{2014} reads and acts will ask)"
+const BROWSER_NOT_APPROVED_ACTS = " (NOT approved \u{2014} acts will ask)"
+
+function browserDevices(names: string[]): string {
+  return `devices: ${names.length} profiles \u{2014} pass one as emulation.device with op:"viewport"\n${names.join(", ")}`
+}
+
+function browserProvisioned(buildId: string, megabytes: string, executable: string): string {
+  return `provisioned Chrome for Testing ${buildId} \u{2014} ${megabytes} MB on disk\n  ${executable}\n  remove any time: /browser remove ${buildId}`
+}
+
+function browserNoTabOpen(tab: string, open: string[]): string {
+  return `no tab ${tab} \u{2014} open: ${open.join(", ")}`
+}
+
+function browserTabLetGo(tab: string, open: string[]): string {
+  return `tab ${tab} let go: it stays open in its browser \u{2014} open: ${open.join(", ")}`
+}
+
+function browserTabClosed(tab: string, open: string[]): string {
+  return `tab ${tab} closed \u{2014} open: ${open.join(", ")}`
+}
+
+function browserSeveral(closed: string[]): string {
+  return `, ${closed.length} tabs: ${closed.join(", ")}`
+}
+
+function browserDetached(endpoint: string, ours: int): string {
+  return `detached from ${endpoint}: that browser and its user's tabs stay open${ours == 0 ? "" : `; ${ours} tab${ours == 1 ? "" : "s"} opened here ${ours == 1 ? "was" : "were"} closed`} (origin approvals wiped)`
+}
+
+function browserSessionClosed(several: string): string {
+  return `session closed (browser reaped${several}; origin approvals wiped)`
+}
+
+function browserSessionKilled(seconds: int, several: string): string {
+  return `session closed \u{2014} the browser did not answer within ${seconds}s and its process was ended (origin approvals wiped${several})`
+}
+
+function browserSessionUnfinished(seconds: int, several: string): string {
+  return `session closed \u{2014} the browser did not finish quitting within ${seconds}s and its process was ended (origin approvals wiped${several})`
+}
+
+const BROWSER_ALREADY_GONE = "closed (the browser was already gone)"
+const BROWSER_NO_OPEN_SESSION = "no open session"
+
+function browserFramesDiagnosis(count: int, urls: string): string {
+  return `; ${count} child frame(s) present (${urls}); set frame to an index from extract or a unique URL substring`
+}
+
+function browserOtherPage(op: string, tab: string): string {
+  return `${op} refused: tab ${tab} holds another page than the one the permission check saw \u{2014} nothing done; re-issue to act on the page that is there now`
+}
+
+function browserOtherFrame(op: string): string {
+  return `${op} refused: the frame is another one than the permission check saw \u{2014} nothing done; re-issue to act on the frame that is there now`
+}
+
+function browserMoved(op: string, judged: string, live: string): string {
+  return `${op} refused: the page moved from ${judged} to ${live} between the permission check and the act \u{2014} nothing done; re-issue to ask for the new origin`
+}
+
+function browserControls(element: string, expanded: string): string {
+  return `; ${element}${expanded == "" ? "" : ` [aria-expanded="${expanded}"]`} controls it`
+}
+
+function browserHiddenBy(element: string, how: string, opens: string): string {
+  return `; hidden by ${element} (${how})${opens}`
+}
+
+function browserNeverVisible(selector: string, deadline: int, hidden: string, layer: string): string {
+  return `${selector} is present but never became visible within the ${deadline}ms deadline (hidden or zero-sized \u{2014} acts need a visible target; waitFor state:"attached" can read its arrival)${hidden}${layer}`
+}
+
+function browserFramedTarget(selector: string, frameUrl: string): string {
+  return `${selector} lives inside a child frame (${frameUrl}); set frame to its index from extract or a unique URL substring`
+}
+
+function browserUnanswered(selector: string, deadline: int, look: int): string {
+  return `${selector} did not become visible within the ${deadline}ms deadline, and the page did not answer within ${look}ms when asked whether it is there (its script may be busy)`
+}
+
+function browserInShadow(host: string, selector: string): string {
+  return `; it is inside the shadow root of ${host}: the selector ">>> ${selector}" reaches it`
+}
+
+function browserNoElement(selector: string, deadline: int, absentNote: string, where: string, layer: string): string {
+  return `no element for selector ${selector} within the ${deadline}ms deadline${absentNote}${where}${layer}`
+}
+
+function browserNoElementPlain(selector: string, deadline: int): string {
+  return `no element for selector ${selector} within the ${deadline}ms deadline`
+}
+
+function browserPopupGone(url: string, tab: string | null): string {
+  return tab == null ? `the page opened a new tab (${url}) that could not be kept; it was closed. op:"open" that URL follows it (a new origin will ask).` : `the page opened a new tab (${url}), kept as tab ${tab}, which has closed since`
+}
+
+function browserPopupKept(tab: string, where: string, unapproved: bool): string {
+  return `the page opened a new tab \u{2014} kept as tab ${tab} at ${where}${unapproved ? " (its origin is not approved: acts there will ask)" : ""}; pass tab:"${tab}" to use it`
+}
+
+function browserLinkIs(words: string): string {
+  return `the link is ${words}`
+}
+
+function browserDialogNote(text: string): string {
+  return `the page opened a dialog: ${text}`
+}
+
+function browserTransferComplete(path: string, size: string, declared: string, name: string, url: string, sha256: string, id: string): string {
+  return `saved to ${path} (${size}, ${declared == "" ? "type unknown" : declared}, suggested name ${name}, from ${url}, sha256 ${sha256}) \u{2014} download ${id}, in the session scratchpad`
+}
+
+function browserTransferFailed(id: string, failure: string, name: string, url: string): string {
+  return `download ${id} failed: ${failure} (${name} from ${url})`
+}
+
+function browserTransferArriving(id: string, received: string, total: string, name: string, url: string, idle: int): string {
+  return `download ${id} is still arriving (${received}${total == "" ? "" : ` of ${total}`} of ${name} from ${url}${idle >= 5 ? `; no new bytes for ${idle} s` : ""}) \u{2014} op:"download" with downloadId:"${id}" waits for it`
+}
+
+function browserADownload(words: string): string {
+  return `a download \u{2014} ${words}`
+}
+
+function browserSavesAs(name: string): string {
+  return `saves as ${name}`
+}
+
+function browserADownloadNotFollowed(facts: string): string {
+  return `a download (${facts}) \u{2014} downloads are not followed here; fetch the file with WebFetch or Bash instead`
+}
+
+function browserNoDownload(id: string, count: int): string {
+  return `no download ${id} \u{2014} op:"download" without downloadId lists the ${count} of this session`
+}
+
+function browserDownloadLine(words: string): string {
+  return `download: ${words}`
+}
+
+const BROWSER_DOWNLOADS_NONE = "downloads: none \u{2014} a download that an act starts is saved in the session scratchpad and named in that act\u{2019}s answer"
+
+function browserDownloadsHead(all: int, complete: int, pending: int, failed: int, from: int): string {
+  return `downloads: ${all} (${complete} complete, ${pending} arriving, ${failed} failed)${from > 0 ? `, from ${from}` : ""}`
+}
+
+function browserDownloadsRow(tab: string, words: string): string {
+  return `  tab ${tab}: ${words}`
+}
+
+function browserDownloadsMore(left: int, next: int): string {
+  return `  \u{2026} ${left} more \u{2014} continue with offset: ${next}`
+}
+
+function browserNavigated(url: string): string {
+  return `navigated to ${url}`
+}
+
+function browserNetFailed(method: string, url: string, errorText: string, kind: string): string {
+  return `${method} ${url} FAILED ${errorText} (${kind})`
+}
+
+function browserNetStatus(method: string, url: string, status: int, kind: string): string {
+  return `${method} ${url} ${status} (${kind})`
+}
+
+function browserPolicyRefused(url: string, reason: string): string {
+  return `${url} refused by browser policy: ${reason}`
+}
+
+function browserDialogCaptured(kind: string, message: string): string {
+  const verb = kind == "beforeunload" ? "accepted" : "dismissed"
+  const saw = kind == "confirm" ? " (the page received false)" : kind == "prompt" ? " (the page received null)" : ""
+  return `${kind}("${message}") auto-${verb}${saw} \u{2014} the page was blocked on it`
+}
+
+const BROWSER_CRASH_CAPTURED = "the page crashed (its process exited); op:\"reload\" loads it again"
+
+function browserDownloadDenied(name: string, url: string): string {
+  return `the page asked to download ${name} (${url}) \u{2014} denied: downloads are not followed here`
+}
+
+function browserDownloadNotSaved(name: string, url: string): string {
+  return `the page asked to download ${name} (${url}) \u{2014} not saved: no act of this agent started it; op:"download" with url (the page\u{2019}s address) or selector (what starts it) saves it`
+}
+
+function browserDownloadSaving(id: string, name: string, url: string): string {
+  return `download ${id}: ${name} (${url}) is being saved in the session scratchpad`
+}
+
+function browserDownloadInNewTab(name: string, url: string): string {
+  return `the page asked to download ${name} (${url}) in a new tab \u{2014} denied: downloads are not followed here`
+}
+
+function browserPopupOpenedBy(op: string, tab: string): string {
+  return `opened by ${op} on tab ${tab}`
+}
+
+function browserPopupCaptured(url: string, tab: string | null): string {
+  return tab == null ? `the page opened a new tab: ${url} \u{2014} closed unadopted (no act opened it; op:"open" follows it)` : `the page opened a new tab: ${url} \u{2014} kept as tab ${tab}`
+}
+
+function browserPopupAttached(url: string, tab: string | null): string {
+  return tab == null ? `the page opened a new tab: ${url} \u{2014} it has closed since` : `the page opened a new tab: ${url} \u{2014} it stays open in its browser: tab ${tab}`
+}
+
+function browserSentWords(headers: bool, credentials: bool, username: string): string {
+  let parts: string[] = []
+  if (headers) {
+    parts.push("extra headers sent on every request, including other origins")
+  }
+  if (credentials) {
+    parts.push(`basic credentials for ${username}`)
+  }
+  return parts.join(" and ")
+}
+
+function browserActWith(words: string): string {
+  return ` with ${words == "" ? "emulation" : words}`
+}
+
+function browserPoint(x: float, y: float): string {
+  return `(${x}, ${y})`
+}
+
+function browserBy(dy: float): string {
+  return `by ${dy}`
+}
+
+function browserActSecret(secret: string, selector: string): string {
+  return ` secret ${secret} into ${selector == "" ? "(focused element)" : selector}`
+}
+
+function browserActChars(chars: int, selector: string): string {
+  return ` ${chars} chars into ${selector == "" ? "(focused element)" : selector}`
+}
+
+function browserActUpload(what: string, selector: string): string {
+  return ` ${what} to ${selector}`
+}
+
+function browserFileCount(n: int): string {
+  return n == 1 ? "1 file" : `${n} files`
+}
+
+const BROWSER_PROVISION_ASK = "Browser provision: download Chrome for Testing"
+
+function browserAttachAsk(address: string, sees: string): string {
+  return `Browser attach: ${address} \u{2014} ${sees}`
+}
+
+function browserAttachedDownload(endpoint: string): string {
+  return `download refused: ${endpoint} is an attached browser and saves its downloads itself, where its user set them to go \u{2014} nothing was opened or clicked; op:"close" detaches, and the isolated browser follows downloads`
+}
+
+function browserInTab(tab: string): string {
+  return ` in tab ${tab}`
+}
+
+function browserOpenAttachedAsk(url: string, inTab: string, target: string, endpoint: string): string {
+  return `Browser open: ${url == "" ? "(no url)" : url}${inTab} \u{2014} first visit to ${target} this session, in your attached browser (${endpoint}), where you are signed in`
+}
+
+function browserOpenAttachedReason(target: string): string {
+  return `${target} opens in your own browser, signed in as you. Yes approves it for this session; every other origin asks before its first read and its first act.`
+}
+
+function browserOpenAsk(url: string, inTab: string, target: string): string {
+  return `Browser open: ${url == "" ? "(no url)" : url}${inTab} \u{2014} first visit to ${target} this session (drives a real headless browser)`
+}
+
+function browserSecretNonWeb(origin: string): string {
+  return `secret fills only land on real web origins \u{2014} the page is ${origin} content`
+}
+
+function browserCredentialsNonWeb(origin: string): string {
+  return `credentials answer a real web origin only \u{2014} the page is ${origin} content`
+}
+
+function browserSecretAsk(secret: string, origin: string, inTab: string, selector: string): string {
+  return `Browser fill secret ${secret} into ${origin}${inTab} (target ${selector}) \u{2014} the value never enters the conversation; approve exactly this secret-origin pairing`
+}
+
+function browserCredentialsAsk(origin: string, inTab: string, secret: string, username: string, headers: bool): string {
+  return `Browser answer basic authentication on ${origin}${inTab} with secret ${secret} as ${username}${headers ? "; extra headers sent on every request, including other origins" : ""} \u{2014} the value never enters the conversation; approve exactly this secret-origin pairing`
+}
+
+function browserNonWebAttachedAsk(op: string, detail: string, origin: string, inTab: string): string {
+  return `Browser ${op}${detail} on a NON-WEB page (${origin})${inTab} of your attached browser \u{2014} it asks every time`
+}
+
+function browserNonWebAsk(op: string, detail: string, origin: string, inTab: string): string {
+  return `Browser ${op}${detail} on a NON-WEB page (${origin})${inTab} \u{2014} page-conjured content, not an approved web origin`
+}
+
+function browserViewportWith(origin: string, inTab: string, words: string): string {
+  return `Browser viewport on ${origin}${inTab} with ${words}`
+}
+
+function browserActOn(op: string, detail: string, origin: string, inTab: string): string {
+  return `Browser ${op}${detail} on ${origin}${inTab}`
+}
+
+function browserAttachedActAsk(act: string, acting: bool): string {
+  return `${act} \u{2014} a tab of your attached browser, signed in as you; ${acting ? "first act" : "first read"} there, not yet approved this session`
+}
+
+function browserCrossedAsk(act: string, unloaded: bool): string {
+  return `${act} \u{2014} ${unloaded ? "its address did not load" : "reached by navigation"}, not yet approved this session`
+}
+
+function browserPinMissing(pin: string): string {
+  return `MERCURY_BROWSER_PATH is set to ${pin}, which does not exist`
+}
+
+const BROWSER_PIN_REMEDY = "fix or unset MERCURY_BROWSER_PATH"
+const BROWSER_PIN_LABEL = "operator pin"
+
+function browserManagedLabel(buildId: string): string {
+  return `Chrome for Testing ${buildId}`
+}
+
+const BROWSER_NO_MANAGED = "no managed browser \u{2014} your installed apps are never launched; /browser install downloads Chrome for Testing once with your consent"
+
+const BROWSER_REMEDY_PROVISION = "op:\"provision\" \u{2014} a consented download of a Chrome-for-Testing build into the managed cache (the ask names the build and disk cost; /browser install is the same road by hand)"
+
+const BROWSER_REMEDY_INSTALL = "/browser install \u{2014} the operator's one-time consent step; a headless request cannot approve the download"
+
+function browserAtCapacity(live: int, cap: int, lanes: string): string {
+  return `${live} of ${cap} child browser sessions are live in this parent session (${lanes}); the lead has a separate slot. Close a finished session with op:"close", wait for its 5-minute idle lease to expire, or raise MERCURY_BROWSER_MAX_SESSIONS.`
+}
+
+const BROWSER_TORN_DOWN = "the owner was torn down while its browser launch was in flight \u{2014} the child was closed, nothing is open"
+
+function browserMetadataRefused(host: string): string {
+  return `Cloud metadata destination ${host} is refused in every permission mode.`
+}
+
+function browserProfileUnmade(dir: string): string {
+  return `the browser profile folder ${dir} could not be made`
+}
+
+function browserNotStarted(executable: string, code: int): string {
+  return `Failed to launch the browser process: ${executable} did not start (code ${code})`
+}
+
+function browserLaunchFailed(executable: string, said: string): string {
+  return `Failed to launch the browser process! ${executable}\n${said}\n\nTROUBLESHOOTING: https://pptr.dev/troubleshooting\n`
+}
+
+function browserLaunchTimeout(ms: int): string {
+  return `Timed out after ${ms} ms while waiting for the WS endpoint URL to appear in stdout!`
+}
+
+function browserNoDevtools(error: string): string {
+  return `the browser did not take the DevTools connection: ${error}`
+}
+
+function browserLacksLibraries(count: int, named: string, more: string, line: string): string {
+  return `the browser did not start \u{2014} this machine lacks ${count} shared ${count == 1 ? "library" : "libraries"} it loads: ${named}${more}${line}`
+}
+
+function browserOperatorRuns(root: bool, aptGet: string): string {
+  return `the operator runs: ${root ? "" : "sudo "}apt-get ${aptGet}`
+}
+
+const BROWSER_NO_PACKAGE_LIST = "\n  apt holds no package list on this machine, so the same call names the packages to install only after "
+
+function browserLacksUnzip(beside: string, line: string): string {
+  return `this machine lacks unzip, which unpacks the browser's archive${beside}${line}`
+}
+
+function browserUnzipLibraries(libraries: int): string {
+  return libraries == 0 ? "" : `, and ${libraries} ${libraries == 1 ? "package" : "packages"} of libraries the browser loads`
+}
+
+function browserAndMore(count: int): string {
+  return ` and ${count} more`
 }
 
 const BREAKPOINTS = "pass breakpoints as a list of { path, line }"

@@ -1,0 +1,35 @@
+function screenshotPath(label: string): string uses files, shell, clock {
+  const sep = files.system() == "windows" ? "\\" : "/"
+  const dir = `${settings.home() ?? "."}${sep}browser-shots`
+  browserTransfers.makeFolders(dir)
+  let safe = ""
+  let run = false
+  for (const piece of label) {
+    const c = piece.charCodeAt(0)
+    const kept = piece.length == 1 && (c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95 || c == 45)
+    if (kept) {
+      safe += piece
+      run = false
+    } else if (!run) {
+      safe += "-"
+      run = true
+    }
+  }
+  safe = safe.slice(0, 40)
+  return `${dir}${sep}${clock.now()}-${safe == "" ? "shot" : safe}.png`
+}
+
+function approvalScopeWords(origin: string): string[] {
+  return [
+    `Yes approves ${origin} for this session: Mercury drives any page on it without asking again.`,
+    "Pages it links or redirects to are read (text, tree, console, screenshots) without asking; the first act on one asks.",
+    "A new origin opened by address is asked by name."
+  ]
+}
+
+function crossingScopeWords(origin: string): string[] {
+  return [
+    `Mercury has already read this page \u{2014} reads never ask; this is the first act on ${origin}.`,
+    `Yes approves ${origin} for this session, as a first visit would.`
+  ]
+}

@@ -1,0 +1,37 @@
+failure NotYet { asked: string }
+
+function provisionOp(run: browserOps.OpRun): browserOps.OpDone fails browserInstall.NotYet {
+  const installed = browserInstall.installManagedBrowser(run.input.buildId ?? browserInstall.planBrowserInstall(null).buildId)
+  return { result: prompts.browserProvisioned(installed.buildId, page.bytesMegabytes(installed.sizeBytes), installed.executablePath), outcome: "succeeded" }
+}
+
+function downloadOp(id: string): browserOps.OpDone fails NotYet {
+  fail NotYet { asked: `waiting for download ${id}` }
+}
+
+function attachOp(run: browserOps.OpRun): browserOps.OpDone fails sessionAttach.NotYet {
+  const endpoint = sessionAttach.parseAttachEndpoint(run.input.endpoint)
+  if (endpoint.kind == "refused") {
+    return { result: endpoint.refusal, outcome: "failed" }
+  }
+  return { result: sessionAttach.attachBrowserSession(endpoint), outcome: "succeeded" }
+}
+
+function closeOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random {
+  const attached = owners.attachedBrowser(w)
+  const ours = attached == null ? 0 : attached.opened.length
+  const endpoint = attached == null ? "" : attached.endpoint
+  const closed = sessionLaunch.closeBrowserSessionDetailed(w, run.input.tab)
+  if (closed.open.length > 0) {
+    if (closed.closed.length == 0) {
+      return { result: prompts.browserNoTabOpen(run.tab, closed.open), outcome: "no-change" }
+    }
+    return { result: closed.outcome == "detached" ? prompts.browserTabLetGo(run.tab, closed.open) : prompts.browserTabClosed(run.tab, closed.open), outcome: "succeeded" }
+  }
+  const several = closed.closed.length > 1 ? prompts.browserSeveral(closed.closed) : ""
+  if (closed.outcome == "detached" && attached != null) {
+    return { result: prompts.browserDetached(endpoint, ours), outcome: "succeeded" }
+  }
+  const result = closed.outcome == "closed" ? prompts.browserSessionClosed(several) : closed.outcome == "killed" ? prompts.browserSessionKilled(sessionShapes.BROWSER_CLOSE_BOUND_MS / 1000, several) : closed.outcome == "unfinished" ? prompts.browserSessionUnfinished(sessionShapes.BROWSER_FINISH_BOUND_MS / 1000, several) : closed.outcome == "gone" ? prompts.BROWSER_ALREADY_GONE : prompts.BROWSER_NO_OPEN_SESSION
+  return { result, outcome: closed.outcome == "none" ? "no-change" : "succeeded" }
+}

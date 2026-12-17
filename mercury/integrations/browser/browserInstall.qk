@@ -1,0 +1,29 @@
+failure NotYet { asked: string }
+
+type InstallPlan = { buildId: string, cacheDir: string, pinned: bool, downloadBytes: int, consentLine: string }
+
+type InstallResult = { buildId: string, executablePath: string, sizeBytes: int }
+
+function downloadSizeWords(bytes: int, pinned: bool): string {
+  if (bytes >= 0) {
+    const size: float = bytes
+    return `a ${Math.round(size / 1048576)} MB download`
+  }
+  return pinned ? "download size not checked for a pinned build" : "download size unknown (the archive did not answer a size)"
+}
+
+function installPlanLines(plan: InstallPlan): string[] {
+  return [
+    `Chrome for Testing ${plan.buildId} (${plan.pinned ? "pinned build" : "current stable"}) \u{2014} ${downloadSizeWords(plan.downloadBytes, plan.pinned)}`,
+    `It unpacks to roughly twice that on disk, under ${plan.cacheDir}`,
+    `Remove any time with /browser remove ${plan.buildId}`
+  ]
+}
+
+function planBrowserInstall(pinnedBuildId: string | null): InstallPlan fails NotYet {
+  fail NotYet { asked: `planning the Chrome for Testing install${pinnedBuildId == null ? "" : ` of ${pinnedBuildId}`}` }
+}
+
+function installManagedBrowser(buildId: string): InstallResult fails NotYet {
+  fail NotYet { asked: `installing Chrome for Testing ${buildId}` }
+}

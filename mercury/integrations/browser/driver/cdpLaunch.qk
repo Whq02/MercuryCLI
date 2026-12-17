@@ -1,0 +1,227 @@
+failure LaunchFailed { message: string }
+
+type Launched = { child: int, wire: cdpSocket.Wire, tempDir: string, logFile: string }
+
+const LAUNCH_TIMEOUT = 30000
+
+const DEFAULT_ARGS = [
+  "--allow-pre-commit-input",
+  "--disable-background-networking",
+  "--disable-background-timer-throttling",
+  "--disable-backgrounding-occluded-windows",
+  "--disable-breakpad",
+  "--disable-client-side-phishing-detection",
+  "--disable-component-extensions-with-background-pages",
+  "--disable-crash-reporter",
+  "--disable-default-apps",
+  "--disable-dev-shm-usage",
+  "--disable-hang-monitor",
+  "--disable-infobars",
+  "--disable-ipc-flooding-protection",
+  "--disable-popup-blocking",
+  "--disable-prompt-on-repost",
+  "--disable-renderer-backgrounding",
+  "--disable-search-engine-choice-screen",
+  "--disable-sync",
+  "--enable-automation",
+  "--export-tagged-pdf",
+  "--force-color-profile=srgb",
+  "--generate-pdf-document-outline",
+  "--metrics-recording-only",
+  "--no-first-run",
+  "--password-store=basic",
+  "--use-mock-keychain"
+]
+
+const DISABLED_FEATURES = ["Translate", "AcceptCHFrame", "MediaRouter", "OptimizationHints", "WebUIReloadButton", "WebUIOmniboxPopup", "WebUIOmniboxAimPopup", "ProcessPerSiteUpToMainFrameThreshold", "IsolateSandboxedIframes"]
+
+function features(args: string[], flag: string): string[] {
+  let out: string[] = []
+  for (const arg of args) {
+    if (arg.startsWith(`${flag}=`)) {
+      for (const name of arg.slice(flag.length + 1).split(",")) {
+        if (name.trim() != "") {
+          out.push(name.trim())
+        }
+      }
+    }
+  }
+  return out
+}
+
+function argumentsFor(args: string[], ignored: string[], userDataDir: string | null, headless: bool): string[] {
+  const userDisabled = features(args, "--disable-features")
+  const userEnabled = features(args, "--enable-features")
+  let rest: string[] = []
+  for (const arg of args) {
+    if (!arg.startsWith("--disable-features") && !arg.startsWith("--enable-features")) {
+      rest.push(arg)
+    }
+  }
+  let enabled: string[] = ["PdfOopif"]
+  for (const name of userEnabled) {
+    enabled.push(name)
+  }
+  let disabled: string[] = []
+  for (const name of DISABLED_FEATURES.concat(userDisabled)) {
+    if (!enabled.includes(name)) {
+      disabled.push(name)
+    }
+  }
+  let all: string[] = []
+  for (const arg of DEFAULT_ARGS) {
+    all.push(arg)
+  }
+  all.push(`--disable-features=${disabled.join(",")}`)
+  all.push(`--enable-features=${enabled.join(",")}`)
+  if (userDataDir != null) {
+    all.push(`--user-data-dir=${userDataDir}`)
+  }
+  if (headless) {
+    all.push("--headless=new")
+    all.push("--hide-scrollbars")
+    all.push("--mute-audio")
+  }
+  all.push("--disable-extensions")
+  let dashed = true
+  for (const arg of rest) {
+    if (!arg.startsWith("-")) {
+      dashed = false
+    }
+  }
+  if (dashed) {
+    all.push("about:blank")
+  }
+  for (const arg of rest) {
+    all.push(arg)
+  }
+  let kept: string[] = []
+  for (const arg of all) {
+    if (!ignored.includes(arg)) {
+      kept.push(arg)
+    }
+  }
+  return kept
+}
+
+function shellQuote(text: string): string {
+  return `'${text.split("'").join("'\\''")}'`
+}
+
+function windowsQuote(text: string): string {
+  return `"${text.split("\"").join("\\\"")}"`
+}
+
+function tempRoot(): string uses files, shell {
+  if (files.system() == "windows") {
+    return shell.env("TEMP") ?? "."
+  }
+  const tmp = shell.env("TMPDIR")
+  if (tmp == null || tmp == "") {
+    return "/tmp"
+  }
+  return tmp.endsWith("/") ? tmp.slice(0, tmp.length - 1) : tmp
+}
+
+function suffix(): string uses random {
+  const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+  let out = ""
+  for (const b of random.bytes(6)) {
+    out += letters[b % letters.length]
+  }
+  return out
+}
+
+function launch(executable: string, args: string[], ignored: string[], userDataDir: string | null, headless: bool): Launched uses files, network, shell, clock, random fails LaunchFailed {
+  const root = tempRoot()
+  const windows = files.system() == "windows"
+  const separator = windows ? "\\" : "/"
+  let tempDir = ""
+  let dataDir = userDataDir
+  if (dataDir == null) {
+    tempDir = `${root}${separator}${owners.TEMP_PROFILE_PREFIX}${suffix()}`
+    try {
+      files.mkdir(tempDir)
+    } catch (e: files.NotFound | files.Denied) {
+      fail LaunchFailed { message: prompts.browserProfileUnmade(tempDir) }
+    }
+    dataDir = tempDir
+  }
+  const portFile = `${dataDir}${separator}DevToolsActivePort`
+  try {
+    files.remove(portFile)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  const logFile = `${root}${separator}quicksilver_chrome_log-${suffix()}`
+  let full = argumentsFor(args, ignored, userDataDir, headless)
+  full.push("--remote-debugging-port=0")
+  if (userDataDir == null) {
+    full.push(`--user-data-dir=${tempDir}`)
+  }
+  let quoted: string[] = []
+  for (const arg of full) {
+    quoted.push(windows ? windowsQuote(arg) : shellQuote(arg))
+  }
+  const command = windows ? `${windowsQuote(executable)} ${quoted.join(" ")} >NUL 2>${windowsQuote(logFile)}` : `exec ${shellQuote(executable)} ${quoted.join(" ")} >/dev/null 2>${shellQuote(logFile)}`
+  let child = -1
+  try {
+    child = shell.start(command)
+  } catch (e: shell.NotStarted) {
+    owners.removeTree(tempDir)
+    fail LaunchFailed { message: prompts.browserNotStarted(executable, e.code) }
+  }
+  const began = clock.now()
+  let port = ""
+  while (port == "") {
+    try {
+      const text = files.read(portFile)
+      if (text.indexOf("\n") > 0) {
+        port = text
+      }
+    } catch (e: files.NotFound | files.Denied) {
+    }
+    if (port != "") {
+      break
+    }
+    const done = shell.wait(child, 1)
+    if (done != null) {
+      const said = logOf(logFile)
+      owners.removeTree(tempDir)
+      removeQuietly(logFile)
+      fail LaunchFailed { message: prompts.browserLaunchFailed(executable, said) }
+    }
+    if (clock.now() - began > LAUNCH_TIMEOUT) {
+      shell.stop(child)
+      owners.removeTree(tempDir)
+      removeQuietly(logFile)
+      fail LaunchFailed { message: prompts.browserLaunchTimeout(LAUNCH_TIMEOUT) }
+    }
+    clock.sleep(20)
+  }
+  const lines = port.split("\n")
+  const number = parseInt(lines[0].trim())
+  const wire = cdpSocket.open(number ?? 0, lines[1].trim(), LAUNCH_TIMEOUT)
+  if (!wire.open) {
+    shell.stop(child)
+    owners.removeTree(tempDir)
+    removeQuietly(logFile)
+    fail LaunchFailed { message: prompts.browserNoDevtools(wire.error) }
+  }
+  return { child, wire, tempDir, logFile }
+}
+
+function logOf(path: string): string uses files {
+  try {
+    const text = files.read(path)
+    return text.length > 4000 ? text.slice(text.length - 4000) : text
+  } catch (e: files.NotFound | files.Denied) {
+    return ""
+  }
+}
+
+function removeQuietly(path: string) uses files {
+  try {
+    files.remove(path)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+}

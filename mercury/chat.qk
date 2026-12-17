@@ -60,6 +60,9 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allow
         if (part.name == "video") {
           return video.call(part, target)
         }
+        if (part.name == "Browser") {
+          return BrowserTool.call(part, allowed, seat)
+        }
         return tools.invoke(part, seat)
       } catch (e: Interrupted) {
         return dialog.result(part.id, prompts.interrupted(tool.name), true)
@@ -298,6 +301,9 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
             const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : invoke(part, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target, request.seat ?? "")
             crew.finished(session.crew, result)
             results.push(result)
+            if (part.name == "Browser" && !BrowserTool.manualIn(request.history, results)) {
+              results.push(BrowserTool.manual())
+            }
           }
         }
       }

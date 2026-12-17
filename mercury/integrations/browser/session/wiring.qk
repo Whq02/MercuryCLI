@@ -1,0 +1,743 @@
+function redactUrl(url: string): string {
+  if (url.length >= 5 && url.slice(0, 5).toLowerCase() == "data:") {
+    const comma = url.indexOf(",")
+    if (comma != -1 && comma < url.length - 1) {
+      return `${url.slice(0, comma + 1)}\u{2026} [${utf16Length(url) - utf16Length(url.slice(0, comma + 1))} chars]`
+    }
+  }
+  const q = url.indexOf("?")
+  return q == -1 ? url : `${url.slice(0, q)}?\u{2026}`
+}
+
+function utf16Length(text: string): int {
+  let n = 0
+  for (const piece of text) {
+    n += piece.length == 4 ? 2 : 1
+  }
+  return n
+}
+
+function capture(mut w: sessionShapes.World, h: int, p: int, kind: string, text: string) uses clock {
+  const length = utf16Length(text)
+  const bounded = length > sessionShapes.CONSOLE_ENTRY_CAP ? `${slice16(text, sessionShapes.CONSOLE_ENTRY_CAP)}\u{2026} [+${length - sessionShapes.CONSOLE_ENTRY_CAP} chars]` : text
+  w.holds[h].pages[p].wiring.consoleRing.push({ at: clock.now(), kind, text: bounded })
+  if (w.holds[h].pages[p].wiring.consoleRing.length > sessionShapes.CONSOLE_RING_CAP) {
+    w.holds[h].pages[p].wiring.consoleRing = w.holds[h].pages[p].wiring.consoleRing.slice(1)
+  }
+}
+
+function slice16(text: string, units: int): string {
+  let n = 0
+  let at = 0
+  for (const piece of text) {
+    const size = piece.length == 4 ? 2 : 1
+    if (n + size > units) {
+      return text.slice(0, at)
+    }
+    n += size
+    at += piece.length
+  }
+  return text
+}
+
+function tabOf(w: sessionShapes.World, h: int, target: string): int {
+  const id = w.holds[h].id
+  for (let i = 0; i < w.tabs.length; i += 1) {
+    if (w.tabs[i].hold == id && w.tabs[i].target == target && !w.tabs[i].left) {
+      return i
+    }
+  }
+  return -1
+}
+
+function sessionAlive(w: sessionShapes.World, h: int, session: string): bool {
+  return cdpPage.pageOfSession(w, h, session) >= 0
+}
+
+function event(mut w: sessionShapes.World, h: int, method: string, session: string, params: json.Value) uses files, network, shell, clock, random {
+  if (session == "") {
+    browserEvent(w, h, method, params)
+    return
+  }
+  const p = cdpPage.pageOfSession(w, h, session)
+  if (p < 0) {
+    return
+  }
+  if (method == "Target.attachedToTarget") {
+    births.childAttached(w, h, p, session, params)
+    return
+  }
+  if (method == "Target.detachedFromTarget") {
+    births.childDetached(w, h, p, cdp.text(params, "sessionId"))
+    return
+  }
+  const target = w.holds[h].pages[p].target
+  const main = cdpPage.mainFrame(w, h, p)
+  const navigated = method == "Page.frameNavigated" && cdp.text(cdp.field(params, "frame"), "parentId") == "" || method == "Page.navigatedWithinDocument" && cdp.text(params, "frameId") == main
+  if (method == "Network.requestWillBeSent" && cdp.field(params, "redirectResponse") != null) {
+    redirected(w, h, p, params)
+  }
+  let failed: sessionShapes.Request | null = null
+  if (method == "Network.loadingFailed") {
+    failed = requestOf(w, h, p, cdp.text(params, "requestId"))
+  }
+  let finished: sessionShapes.Request | null = null
+  if (method == "Network.loadingFinished") {
+    finished = requestOf(w, h, p, cdp.text(params, "requestId"))
+  }
+  cdpPage.applyEvent(w, h, p, method, session, params)
+  listenProtocol(w, h, p, method, params)
+  if (w.holds[h].downloads == null && (method == "Browser.downloadWillBegin" || method == "Browser.downloadProgress")) {
+    listenDownloads(w, h, p, method, params)
+  }
+  births.observed(w, h, p, method, params)
+  const at = cdpPage.pageAt(w, h, target)
+  if (at < 0) {
+    return
+  }
+  if (w.holds[h].pages[at].birth != null) {
+    births.birthEvent(w, h, at, method, params, navigated)
+    return
+  }
+  const t = tabOf(w, h, target)
+  if (t < 0) {
+    return
+  }
+  listenPage(w, h, at, t, method, session, params, navigated, failed, finished)
+}
+
+function requestOf(w: sessionShapes.World, h: int, p: int, id: string): sessionShapes.Request | null {
+  const at = cdpPage.requestAt(w, h, p, id)
+  if (at < 0) {
+    return null
+  }
+  return w.holds[h].pages[p].requests[at]
+}
+
+function redirected(mut w: sessionShapes.World, h: int, p: int, params: json.Value) uses files, network, shell, clock, random {
+  const before = requestOf(w, h, p, cdp.text(params, "requestId"))
+  if (before == null) {
+    return
+  }
+  const target = w.holds[h].pages[p].target
+  const t = tabOf(w, h, target)
+  if (t < 0 || w.holds[h].pages[p].birth != null) {
+    return
+  }
+  const response = cdp.field(params, "redirectResponse")
+  const status = cdp.whole(response, "status")
+  if (status >= 400) {
+    capture(w, h, p, "net", prompts.browserNetStatus(before.method, redactUrl(cdp.text(response, "url")), status, resourceType(before.type)))
+  }
+  if (isMainNavigation(w, h, p, before)) {
+    settleNav(w, h, p)
+  } else if (before.navigation) {
+    settleFrame(w, h, p)
+  }
+}
+
+function resourceType(kind: string): string {
+  return kind == "" ? "other" : kind.toLowerCase()
+}
+
+function isMainNavigation(w: sessionShapes.World, h: int, p: int, request: sessionShapes.Request): bool {
+  return request.navigation && request.frame == cdpPage.mainFrame(w, h, p)
+}
+
+function settleNav(mut w: sessionShapes.World, h: int, p: int) {
+  w.holds[h].pages[p].wiring.navWatch.pendingUrl = null
+}
+
+function settleFrame(mut w: sessionShapes.World, h: int, p: int) {
+  const frames = w.holds[h].pages[p].wiring.navWatch.frames
+  w.holds[h].pages[p].wiring.navWatch.frames = frames > 0 ? frames - 1 : 0
+}
+
+function browserEvent(mut w: sessionShapes.World, h: int, method: string, params: json.Value) uses files, network, shell, clock, random {
+  switch (method) {
+    case "Target.attachedToTarget": {
+      births.pageAttached(w, h, params)
+    }
+    case "Target.detachedFromTarget": {
+      births.pageDetached(w, h, cdp.text(params, "sessionId"))
+    }
+    case "Target.targetDestroyed": {
+      pageClosed(w, h, cdp.text(params, "targetId"))
+    }
+    case "Target.targetCrashed": {
+      const p = cdpPage.pageAt(w, h, cdp.text(params, "targetId"))
+      if (p >= 0) {
+        crashed(w, h, p)
+      }
+    }
+    case "Browser.downloadWillBegin": {
+      downloadBegan(w, h, params)
+    }
+    case "Browser.downloadProgress": {
+      downloadMoved(w, h, params)
+    }
+  }
+}
+
+function pageClosed(mut w: sessionShapes.World, h: int, target: string) uses files, network, shell, clock, random {
+  const p = cdpPage.pageAt(w, h, target)
+  if (p < 0) {
+    return
+  }
+  if (w.holds[h].pages[p].birth != null) {
+    births.birthGone(w, h, p)
+    return
+  }
+  w.holds[h].pages[p].closed = true
+  const t = tabOf(w, h, target)
+  if (t >= 0) {
+    owners.tabClosed(w, t)
+  }
+  const at = cdpPage.pageAt(w, h, target)
+  if (at >= 0 && tabOf(w, h, target) < 0) {
+    owners.dropPage(w, h, target)
+  }
+}
+
+function crashed(mut w: sessionShapes.World, h: int, p: int) uses clock {
+  w.holds[h].pages[p].crashed = true
+  const t = tabOf(w, h, w.holds[h].pages[p].target)
+  if (t >= 0 && !w.tabs[t].crashed) {
+    w.tabs[t].crashed = true
+    capture(w, h, p, "crash", prompts.BROWSER_CRASH_CAPTURED)
+  }
+}
+
+function answered(mut w: sessionShapes.World, h: int, id: int, response: json.Value) uses files, network, shell, clock, random {
+  for (let i = 0; i < w.holds[h].waits.length; i += 1) {
+    if (w.holds[h].waits[i].id == id) {
+      const wait = w.holds[h].waits[i]
+      let kept: sessionShapes.Wait[] = []
+      for (const x of w.holds[h].waits) {
+        if (x.id != id) {
+          kept.push(x)
+        }
+      }
+      w.holds[h].waits = kept
+      const p = cdpPage.pageAt(w, h, wait.target)
+      if (p < 0) {
+        return
+      }
+      switch (wait.kind) {
+        case "tree":
+          births.frameTree(w, h, p, cdp.field(cdp.field(response, "result"), "frameTree"), wait.session)
+        case "console":
+          consoleValue(w, h, p, id, response)
+      }
+      return
+    }
+  }
+}
+
+function waitFor(mut w: sessionShapes.World, h: int, id: int, kind: string, target: string, session: string) {
+  w.holds[h].waits.push({ id, kind, target, session })
+}
+
+function disconnected(mut w: sessionShapes.World, h: int) uses files, network, shell, clock, random {
+  owners.holdGone(w, h, prompts.BROWSER_EXITED)
+}
+
+function listenProtocol(mut w: sessionShapes.World, h: int, p: int, method: string, params: json.Value) uses clock {
+  if (method == "Network.responseReceived" && cdp.text(params, "type") == "Document") {
+    const response = cdp.field(params, "response")
+    docResponse(w, h, p, redactUrl(cdp.text(response, "url")), cdpPage.header(cdp.field(response, "headers"), "content-type"))
+  } else if (method == "Network.loadingFailed" && cdp.text(params, "blockedReason") != "") {
+    const request = requestOf(w, h, p, cdp.text(params, "requestId"))
+    if (request != null) {
+      const url = request.url.split("?")[0]
+      const reason = cdp.text(params, "blockedReason")
+      let kept: sessionShapes.PolicyBlock[] = []
+      for (const b of w.holds[h].pages[p].wiring.policyBlocks) {
+        if (b.url != url) {
+          kept.push(b)
+        }
+      }
+      kept.push({ url, reason, at: clock.now() })
+      w.holds[h].pages[p].wiring.policyBlocks = kept.length > sessionShapes.CONSOLE_RING_CAP ? kept.slice(1) : kept
+      capture(w, h, p, "net", prompts.browserPolicyRefused(url, reason))
+    }
+  }
+}
+
+function docResponse(mut w: sessionShapes.World, h: int, p: int, url: string, declared: string | null) {
+  let kept: sessionShapes.DocResponse[] = []
+  for (const d of w.holds[h].pages[p].wiring.docResponses) {
+    if (d.url != url) {
+      kept.push(d)
+    }
+  }
+  kept.push({ url, type: declared })
+  w.holds[h].pages[p].wiring.docResponses = kept.length > 32 ? kept.slice(1) : kept
+}
+
+function docType(w: sessionShapes.World, h: int, p: int, url: string): string | null {
+  for (const d of w.holds[h].pages[p].wiring.docResponses) {
+    if (d.url == url) {
+      return d.type
+    }
+  }
+  return null
+}
+
+function listenPage(mut w: sessionShapes.World, h: int, p: int, t: int, method: string, session: string, params: json.Value, navigated: bool, failed: sessionShapes.Request | null, finished: sessionShapes.Request | null) uses files, network, shell, clock, random {
+  if (navigated) {
+    framenavigated(w, h, p, t)
+  }
+  switch (method) {
+    case "Page.windowOpen": {
+      w.holds[h].pages[p].opening = cdp.text(params, "url")
+    }
+    case "Network.requestWillBeSent": {
+      const request = requestOf(w, h, p, cdp.text(params, "requestId"))
+      if (request != null) {
+        if (isMainNavigation(w, h, p, request)) {
+          w.holds[h].pages[p].wiring.navWatch.pendingUrl = redactUrl(request.url)
+        } else if (request.navigation) {
+          w.holds[h].pages[p].wiring.navWatch.frames += 1
+        }
+      }
+    }
+    case "Network.loadingFinished": {
+      if (finished != null) {
+        if (isMainNavigation(w, h, p, finished)) {
+          settleNav(w, h, p)
+        } else if (finished.navigation) {
+          settleFrame(w, h, p)
+        }
+      }
+    }
+    case "Network.loadingFailed": {
+      if (failed != null) {
+        requestFailed(w, h, p, failed, cdp.text(params, "errorText"))
+      }
+    }
+    case "Network.responseReceived": {
+      const request = requestOf(w, h, p, cdp.text(params, "requestId"))
+      const response = cdp.field(params, "response")
+      if (request != null) {
+        if (isMainNavigation(w, h, p, request)) {
+          docResponse(w, h, p, redactUrl(cdp.text(response, "url")), cdpPage.header(cdp.field(response, "headers"), "content-type"))
+        }
+        const status = cdp.whole(response, "status")
+        if (status >= 400) {
+          capture(w, h, p, "net", prompts.browserNetStatus(request.method, redactUrl(cdp.text(response, "url")), status, resourceType(request.type)))
+        }
+      }
+    }
+    case "Runtime.consoleAPICalled": {
+      consoleCalled(w, h, p, params)
+    }
+    case "Log.entryAdded": {
+      const entry = cdp.field(params, "entry")
+      if (cdp.text(entry, "source") != "worker") {
+        const url = cdp.text(entry, "url")
+        const level = cdp.text(entry, "level")
+        said(w, h, p, level == "warning" ? "warn" : level, `${cdp.text(entry, "text")}${url == "" ? "" : ` @ ${redactUrl(url)}:${cdp.whole(entry, "lineNumber")}`}`, w.holds[h].pages[p].shown)
+      }
+    }
+    case "Runtime.exceptionThrown": {
+      capture(w, h, p, "pageerror", pageError(cdp.field(params, "exceptionDetails")))
+    }
+    case "Page.javascriptDialogOpening": {
+      const kind = cdp.text(params, "type")
+      capture(w, h, p, "dialog", prompts.browserDialogCaptured(kind, cdp.text(params, "message")))
+      cdp.post(w, h, session, "Page.handleJavaScriptDialog", `{"accept":${kind == "beforeunload"}}`)
+    }
+    case "Inspector.targetCrashed": {
+      crashed(w, h, p)
+    }
+  }
+}
+
+function framenavigated(mut w: sessionShapes.World, h: int, p: int, t: int) uses clock {
+  forgetClicked(w, t)
+  w.holds[h].pages[p].wiring.navWatch.frames = 0
+  w.holds[h].pages[p].wiring.nav.seq += 1
+  const url = w.holds[h].pages[p].url
+  if (url.toLowerCase().startsWith("http:") || url.toLowerCase().startsWith("https:")) {
+    w.holds[h].pages[p].wiring.nav.web += 1
+  }
+  if (!sessionShapes.isBrowserErrorPage(url)) {
+    w.holds[h].pages[p].wiring.navFailure = null
+  }
+  settleNav(w, h, p)
+  const landed = owners.originOf(url)
+  if (w.holds[h].attached != null && landed != w.holds[h].pages[p].shown) {
+    w.holds[h].pages[p].wiring.consoleRing = []
+  }
+  w.holds[h].pages[p].shown = landed
+  capture(w, h, p, "nav", prompts.browserNavigated(redactUrl(url)))
+}
+
+function requestFailed(mut w: sessionShapes.World, h: int, p: int, request: sessionShapes.Request, chromeText: string) uses clock {
+  let relay: string | null = null
+  if (chromeText != "net::ERR_ABORTED") {
+    relay = metadataProxy.relayFailureFor(w.holds[h].proxy, request.url)
+  }
+  const errorText = relay == null ? chromeText : `net::${metadataProxy.chromeNetErrorFor(relay)}`
+  if (isMainNavigation(w, h, p, request)) {
+    if (errorText == "net::ERR_ABORTED") {
+      w.holds[h].pages[p].wiring.navWatch.abortedAt = clock.now()
+    } else {
+      w.holds[h].pages[p].wiring.navFailure = { url: redactUrl(request.url), errorText, at: clock.now() }
+    }
+    settleNav(w, h, p)
+  } else if (request.navigation) {
+    if (errorText == "net::ERR_ABORTED") {
+      w.holds[h].pages[p].wiring.navWatch.abortedAt = clock.now()
+    }
+    settleFrame(w, h, p)
+  }
+  capture(w, h, p, "net", prompts.browserNetFailed(request.method, redactUrl(request.url), errorText, resourceType(request.type)))
+}
+
+function said(mut w: sessionShapes.World, h: int, p: int, kind: string, text: string, from: string) uses clock {
+  if (w.holds[h].attached == null || from == w.holds[h].pages[p].shown) {
+    capture(w, h, p, kind, text)
+  }
+}
+
+function consoleCalled(mut w: sessionShapes.World, h: int, p: int, params: json.Value) uses clock, network, random {
+  const called = cdp.text(params, "type")
+  const kind = called == "warning" ? "warn" : called
+  const args = cdp.list(params, "args")
+  const frames = cdp.list(cdp.field(params, "stackTrace"), "callFrames")
+  let where = ""
+  if (frames.length > 0 && cdp.text(frames[0], "url") != "") {
+    where = ` @ ${redactUrl(cdp.text(frames[0], "url"))}:${cdp.whole(frames[0], "lineNumber")}`
+  }
+  let tokens: string[] = []
+  for (const arg of args) {
+    tokens.push(cdp.text(arg, "objectId") != "" ? referenceText(arg) : primitiveText(arg))
+  }
+  const text = tokens.join(" ")
+  const shown = w.holds[h].pages[p].shown
+  if (args.length == 0) {
+    said(w, h, p, kind, `${text}${where}`, shown)
+    return
+  }
+  let parts: string[] = []
+  let asked: int[] = []
+  let unserializable = false
+  for (const arg of args) {
+    const object = cdp.text(arg, "objectId")
+    if (object == "") {
+      const rendered = primitiveJson(arg)
+      if (rendered == null) {
+        unserializable = true
+        parts.push("")
+      } else {
+        parts.push(rendered)
+      }
+      asked.push(-1)
+    } else {
+      const session = w.holds[h].pages[p].session
+      const id = cdp.post(w, h, session, "Runtime.callFunctionOn", `{"functionDeclaration":"function () { return this; }","objectId":${cdp.quote(object)},"returnByValue":true,"awaitPromise":true}`)
+      waitFor(w, h, id, "console", w.holds[h].pages[p].target, session)
+      parts.push("")
+      asked.push(id)
+    }
+  }
+  if (unserializable) {
+    said(w, h, p, kind, `${text}${where}`, shown)
+    return
+  }
+  w.holds[h].pages[p].consoleWaits.push({ kind, parts, asked, where, text, shown })
+  finishConsole(w, h, p)
+}
+
+function consoleValue(mut w: sessionShapes.World, h: int, p: int, id: int, response: json.Value) uses clock {
+  for (let i = 0; i < w.holds[h].pages[p].consoleWaits.length; i += 1) {
+    const asked = w.holds[h].pages[p].consoleWaits[i].asked
+    for (let k = 0; k < asked.length; k += 1) {
+      if (asked[k] == id) {
+        const result = cdp.field(cdp.field(response, "result"), "result")
+        const failed = cdp.field(response, "error") != null || cdp.field(cdp.field(response, "result"), "exceptionDetails") != null
+        const held = result != null && result.kind == "map" && result.map.has("value")
+        const value = cdp.field(result, "value")
+        w.holds[h].pages[p].consoleWaits[i].parts[k] = failed || !held ? "<unserializable>" : value != null && value.kind == "string" ? value.string : json.stringify(value)
+        w.holds[h].pages[p].consoleWaits[i].asked[k] = -1
+      }
+    }
+  }
+  finishConsole(w, h, p)
+}
+
+function finishConsole(mut w: sessionShapes.World, h: int, p: int) uses clock {
+  while (w.holds[h].pages[p].consoleWaits.length > 0) {
+    const first = w.holds[h].pages[p].consoleWaits[0]
+    for (const id of first.asked) {
+      if (id != -1) {
+        return
+      }
+    }
+    w.holds[h].pages[p].consoleWaits = w.holds[h].pages[p].consoleWaits.slice(1)
+    const rendered = first.parts.join(" ")
+    said(w, h, p, first.kind, `${rendered.trim() != "" ? rendered : first.text}${first.where}`, first.shown)
+  }
+}
+
+function primitiveText(arg: json.Value): string {
+  const unserializable = cdp.text(arg, "unserializableValue")
+  if (unserializable != "") {
+    if (cdp.text(arg, "type") == "bigint" && unserializable.endsWith("n")) {
+      return unserializable.slice(0, unserializable.length - 1)
+    }
+    return unserializable == "-0" ? "0" : unserializable
+  }
+  const value = cdp.field(arg, "value")
+  if (value == null) {
+    return ""
+  }
+  if (value.kind == "string") {
+    return value.string
+  }
+  return json.stringify(value)
+}
+
+function primitiveJson(arg: json.Value): string | null {
+  const unserializable = cdp.text(arg, "unserializableValue")
+  if (unserializable != "") {
+    if (cdp.text(arg, "type") == "bigint") {
+      return null
+    }
+    return unserializable == "-0" ? "0" : "null"
+  }
+  const value = cdp.field(arg, "value")
+  if (value == null) {
+    return cdp.text(arg, "type") == "undefined" ? "<unserializable>" : "null"
+  }
+  if (value.kind == "string") {
+    return value.string
+  }
+  return json.stringify(value)
+}
+
+function referenceText(arg: json.Value): string {
+  const description = cdp.text(arg, "description")
+  const subtype = cdp.text(arg, "subtype")
+  if (subtype == "error" && description != "") {
+    const newline = description.indexOf("\n")
+    return newline == -1 ? description : description.slice(0, newline)
+  }
+  return `[${subtype != "" ? subtype : cdp.text(arg, "type")} ${cdp.text(arg, "className")}]`
+}
+
+function pageError(details: json.Value): string {
+  const exception = cdp.field(details, "exception")
+  if (exception == null) {
+    return withStack(cdp.text(details, "text"), details)
+  }
+  if ((cdp.text(exception, "type") != "object" || cdp.text(exception, "subtype") != "error") && cdp.text(exception, "objectId") == "") {
+    return primitiveText(exception)
+  }
+  const frames = cdp.list(cdp.field(details, "stackTrace"), "callFrames")
+  let lines = cdp.text(exception, "description").split("\n    at ")
+  const size = frames.length < lines.length - 1 ? frames.length : lines.length - 1
+  if (size > 0) {
+    lines = lines.slice(0, lines.length - size)
+  }
+  const name = cdp.text(exception, "className")
+  let message = lines.join("\n")
+  if (name != "" && message.startsWith(`${name}: `)) {
+    message = message.slice(name.length + 2)
+  }
+  return withStack(message, details)
+}
+
+function withStack(message: string, details: json.Value): string {
+  const header = message.split("\n")
+  let stack: string[] = header.slice(1)
+  for (const frame of cdp.list(cdp.field(details, "stackTrace"), "callFrames")) {
+    const name = cdp.text(frame, "functionName")
+    stack.push(`at ${name == "" ? "<anonymous>" : name} (${cdp.text(frame, "url")}:${cdp.whole(frame, "lineNumber") + 1}:${cdp.whole(frame, "columnNumber") + 1})`)
+  }
+  let shown: string[] = []
+  for (const line of stack.slice(0, 3)) {
+    if (line.trim() != "") {
+      shown.push(line.trim())
+    }
+  }
+  return `${message}${shown.length > 0 ? ` | ${shown.join(" | ")}` : ""}`
+}
+
+function forgetClicked(mut w: sessionShapes.World, t: int) {
+  w.tabs[t].clicked = null
+}
+
+function tabSession(mut w: sessionShapes.World, h: int, tab: string, target: string): int {
+  w.pages += 1
+  w.tabs.push({ tab, serial: w.pages, persist: false, openedBy: null, crashed: false, acting: 0, actOp: "", touched: false, left: false, hold: w.holds[h].id, target, cursor: { x: 160.0, y: 120.0 }, clicked: null })
+  return w.tabs.length - 1
+}
+
+function popupTabName(mut w: sessionShapes.World): string {
+  while (true) {
+    w.popups += 1
+    const name = w.popups == 1 ? "popup" : `popup-${w.popups}`
+    if (owners.activeSession(w, name) < 0) {
+      return name
+    }
+  }
+  return "popup"
+}
+
+function downloadNotice(mut w: sessionShapes.World, h: int, p: int, params: json.Value): sessionShapes.DownloadNotice uses clock {
+  const url = redactUrl(cdp.text(params, "url"))
+  const notice: sessionShapes.DownloadNotice = { guid: cdp.text(params, "guid"), url, filename: cdp.text(params, "suggestedFilename"), bytes: -1, type: docType(w, h, p, url), at: clock.now(), done: false, transfer: "" }
+  w.holds[h].pages[p].wiring.downloads.count += 1
+  w.holds[h].pages[p].wiring.downloads.last = notice
+  return notice
+}
+
+function listenDownloads(mut w: sessionShapes.World, h: int, p: int, method: string, params: json.Value) uses clock {
+  if (method == "Browser.downloadWillBegin") {
+    const notice = downloadNotice(w, h, p, params)
+    capture(w, h, p, "download", prompts.browserDownloadDenied(notice.filename, notice.url))
+  } else if (method == "Browser.downloadProgress") {
+    const last = w.holds[h].pages[p].wiring.downloads.last
+    if (last == null || last.guid != cdp.text(params, "guid")) {
+      return
+    }
+    let notice = last
+    const total = cdp.whole(params, "totalBytes")
+    if (total > 0) {
+      notice.bytes = total
+    }
+    if (notice.type == null) {
+      notice.type = docType(w, h, p, notice.url)
+    }
+    if (cdp.text(params, "state") != "inProgress") {
+      notice.done = true
+    }
+    w.holds[h].pages[p].wiring.downloads.last = notice
+  }
+}
+
+function downloadBegan(mut w: sessionShapes.World, h: int, params: json.Value) uses files, network, shell, clock, random {
+  const frame = cdp.text(params, "frameId")
+  const guid = cdp.text(params, "guid")
+  let tab = -1
+  for (let t = 0; t < w.tabs.length; t += 1) {
+    if (w.tabs[t].hold == w.holds[h].id && !w.tabs[t].left) {
+      const p = cdpPage.pageAt(w, h, w.tabs[t].target)
+      if (p >= 0 && cdpPage.frameAt(w, h, p, frame) >= 0) {
+        tab = t
+      }
+    }
+  }
+  const born = tab < 0 ? cdpPage.pageAt(w, h, frame) : -1
+  let birth: sessionShapes.Birth | null = null
+  if (born >= 0) {
+    birth = w.holds[h].pages[born].birth
+  }
+  let opener: string | null = null
+  if (birth != null) {
+    opener = birth.opener
+  }
+  const actor = tab >= 0 ? tab : opener == null ? -1 : owners.activeSession(w, opener)
+  const page = actor < 0 ? -1 : cdpPage.pageAt(w, h, w.tabs[actor].target)
+  const inAct = tab >= 0 ? w.tabs[tab].acting > 0 : birth != null && birth.keep
+  const touched = tab >= 0 && w.tabs[tab].touched
+  const downloads = w.holds[h].downloads
+  if (actor < 0 || page < 0 || downloads == null || !(inAct || touched)) {
+    w.holds[h].unwanted.push(guid)
+    cdp.post(w, h, "", "Browser.cancelDownload", `{"guid":${cdp.quote(guid)}}`)
+    const words = prompts.browserDownloadNotSaved(cdp.text(params, "suggestedFilename"), redactUrl(cdp.text(params, "url")))
+    if (page >= 0) {
+      capture(w, h, page, "download", words)
+      w.holds[h].pages[page].wiring.downloads.late.push({ transfer: "", words })
+    }
+    return
+  }
+  browserTransfers.makeFolders(downloads.home)
+  let notice = downloadNotice(w, h, page, params)
+  const id = browserTransfers.beginTransfer(w, guid, w.tabs[actor].tab, notice.url, notice.filename, notice.type, downloads.home)
+  notice.transfer = id
+  w.holds[h].pages[page].wiring.downloads.last = notice
+  w.holds[h].arriving.push({ guid, tab: w.tabs[actor].tab })
+  capture(w, h, page, "download", prompts.browserDownloadSaving(id, notice.filename, notice.url))
+  w.holds[h].pages[page].wiring.downloads.late.push({ transfer: id, words: "" })
+}
+
+function downloadMoved(mut w: sessionShapes.World, h: int, params: json.Value) uses files, network, shell, clock, random {
+  const guid = cdp.text(params, "guid")
+  const state = cdp.text(params, "state")
+  const downloads = w.holds[h].downloads
+  if (w.holds[h].unwanted.includes(guid) && state != "inProgress" && downloads != null) {
+    let kept: string[] = []
+    for (const g of w.holds[h].unwanted) {
+      if (g != guid) {
+        kept.push(g)
+      }
+    }
+    w.holds[h].unwanted = kept
+    browserTransfers.removeQuietly(`${downloads.home}/incoming/${guid}`)
+    return
+  }
+  let tab = ""
+  for (const a of w.holds[h].arriving) {
+    if (a.guid == guid) {
+      tab = a.tab
+    }
+  }
+  if (tab == "") {
+    return
+  }
+  const t = owners.activeSession(w, tab)
+  const p = t < 0 ? -1 : cdpPage.pageAt(w, h, w.tabs[t].target)
+  const total = cdp.whole(params, "totalBytes")
+  if (p >= 0) {
+    const last = w.holds[h].pages[p].wiring.downloads.last
+    if (last != null && last.guid == guid) {
+      let notice = last
+      if (total > 0) {
+        notice.bytes = total
+      }
+      if (notice.type == null) {
+        notice.type = docType(w, h, p, notice.url)
+      }
+      const at = browserTransfers.at(w, notice.transfer)
+      if (at >= 0 && w.transfers.list[at].type == null) {
+        w.transfers.list[at].type = notice.type
+      }
+      if (state != "inProgress") {
+        notice.done = true
+      }
+      w.holds[h].pages[p].wiring.downloads.last = notice
+    }
+  }
+  browserTransfers.moveTransfer(w, guid, state, cdp.whole(params, "receivedBytes"), total)
+  if (state == "inProgress") {
+    return
+  }
+  let kept: sessionShapes.Arriving[] = []
+  for (const a of w.holds[h].arriving) {
+    if (a.guid != guid) {
+      kept.push(a)
+    }
+  }
+  w.holds[h].arriving = kept
+  let tabs = 0
+  for (const x of w.tabs) {
+    if (x.hold == w.holds[h].id) {
+      tabs += 1
+    }
+  }
+  if (tabs == 0 && w.holds[h].creating == 0 && kept.length == 0 && !w.launching) {
+    owners.closeHoldNetwork(w, h)
+    owners.closeChild(w, h)
+    owners.dropHold(w, h)
+  }
+}
+
+function downloadInNewTab(mut w: sessionShapes.World, h: int, p: int, download: sessionShapes.DownloadNotice) uses clock {
+  w.holds[h].pages[p].wiring.downloads.count += 1
+  w.holds[h].pages[p].wiring.downloads.last = download
+  capture(w, h, p, "download", prompts.browserDownloadInNewTab(download.filename, download.url))
+}

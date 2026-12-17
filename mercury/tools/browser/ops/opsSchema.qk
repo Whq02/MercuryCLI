@@ -1,0 +1,244 @@
+failure Invalid { lines: string[] }
+
+type Input = {
+  op: string, tab: string | null, url: string | null, endpoint: string | null, persist: bool | null, waitUntil: string | null, selector: string | null,
+  frameIndex: int, frameText: string | null, force: bool | null, x: float | null, y: float | null, text: string | null, secretRef: string | null, clear: bool | null,
+  enter: bool | null, dy: float | null, timeoutMs: float | null, state: string | null, mode: string | null, values: string[] | null, key: string | null,
+  modifiers: string[] | null, buildId: string | null, width: float | null, height: float | null, deviceScaleFactor: float | null, emulation: json.Value,
+  emulationGiven: bool, offset: float | null, limit: float | null, fullPage: bool | null, downloadId: string | null, files: string[] | null, label: string | null
+}
+
+type Output = { op: string, result: string, outcome: string, imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null }
+
+const OPS = ["status", "open", "attach", "click", "type", "scroll", "waitFor", "back", "reload", "select", "press", "hover", "viewport", "devices", "provision", "extract", "console", "info", "screenshot", "upload", "download", "close"]
+
+const ACT_OPS = ["open", "click", "type", "scroll", "back", "reload", "select", "press", "hover", "upload"]
+
+const FRONT_OPS = ["click", "type", "scroll", "back", "reload", "select", "press", "hover", "screenshot", "upload"]
+
+const TABLESS_OPS = ["status", "devices", "provision", "download", "attach"]
+
+const ATTACHED_ASK_OPS = ["waitFor", "viewport", "extract", "console", "screenshot"]
+
+const TOUCH_OPS = ["click", "type", "select", "press", "upload"]
+
+const PRESS_KEYS = ["Enter", "Escape", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown"]
+
+const TEXT_INPUT_TYPES = ["", "text", "search", "url", "tel", "email", "number", "password", "date", "datetime-local", "month", "week", "time"]
+
+const EXTRACT_CAP = 15000
+const WAIT_DEFAULT_MS = 10000
+const WAIT_CAP_MS = 30000
+
+const FIELD_NAMES = ["op", "tab", "url", "endpoint", "persist", "waitUntil", "selector", "frame", "force", "x", "y", "text", "secretRef", "clear", "enter", "dy", "timeoutMs", "state", "mode", "values", "key", "modifiers", "buildId", "width", "height", "deviceScaleFactor", "emulation", "offset", "limit", "fullPage", "downloadId", "files", "label"]
+
+function browserToolEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_BROWSER")
+}
+
+function kindOf(v: json.Value): string {
+  if (v == null) {
+    return "null"
+  }
+  switch (v.kind) {
+    case "bool":
+      return "boolean"
+    case "int", "decimal":
+      return "number"
+    case "string":
+      return "string"
+    case "list":
+      return "array"
+  }
+  return "object"
+}
+
+function blank(op: string): Input {
+  return {
+    op, tab: null, url: null, endpoint: null, persist: null, waitUntil: null, selector: null, frameIndex: -1, frameText: null, force: null, x: null, y: null,
+    text: null, secretRef: null, clear: null, enter: null, dy: null, timeoutMs: null, state: null, mode: null, values: null, key: null, modifiers: null,
+    buildId: null, width: null, height: null, deviceScaleFactor: null, emulation: null, emulationGiven: false, offset: null, limit: null, fullPage: null,
+    downloadId: null, files: null, label: null
+  }
+}
+
+function number(v: json.Value): float | null {
+  if (v != null && v.kind == "int") {
+    return 0.0 + v.int
+  }
+  if (v != null && v.kind == "decimal") {
+    const read = parseNumber(v.literal)
+    return read
+  }
+  return null
+}
+
+function read(given: json.Value): Input fails Invalid {
+  if (given == null || given.kind != "map") {
+    fail Invalid { lines: [prompts.browserExpectsType("", "object", kindOf(given))] }
+  }
+  const args = given.map
+  let lines: string[] = []
+  let input = blank("")
+  for (const key of FIELD_NAMES) {
+    const v = args.get(key)
+    if (!args.has(key)) {
+      if (key == "op") {
+        lines.push(prompts.browserMissing("op"))
+      }
+      continue
+    }
+    switch (key) {
+      case "op", "waitUntil", "state", "mode": {
+        const allowed = key == "op" ? OPS : key == "waitUntil" ? ["domcontentloaded", "load", "networkidle2"] : key == "state" ? ["visible", "attached", "hidden"] : ["text", "tree"]
+        if (v == null || v.kind != "string" || !allowed.includes(v.string)) {
+          lines.push(prompts.browserOneOf(key, allowed))
+        } else if (key == "op") {
+          input.op = v.string
+        } else if (key == "waitUntil") {
+          input.waitUntil = v.string
+        } else if (key == "state") {
+          input.state = v.string
+        } else {
+          input.mode = v.string
+        }
+      }
+      case "tab", "url", "endpoint", "selector", "text", "secretRef", "key", "buildId", "downloadId", "label": {
+        if (v == null || v.kind != "string") {
+          lines.push(prompts.browserExpectsType(key, "string", kindOf(v)))
+        } else {
+          switch (key) {
+            case "tab":
+              input.tab = v.string
+            case "url":
+              input.url = v.string
+            case "endpoint":
+              input.endpoint = v.string
+            case "selector":
+              input.selector = v.string
+            case "text":
+              input.text = v.string
+            case "secretRef":
+              input.secretRef = v.string
+            case "key":
+              input.key = v.string
+            case "buildId":
+              input.buildId = v.string
+            case "downloadId":
+              input.downloadId = v.string
+            case "label":
+              input.label = v.string
+          }
+        }
+      }
+      case "persist", "force", "clear", "enter", "fullPage": {
+        if (v == null || v.kind != "bool") {
+          lines.push(prompts.browserExpectsType(key, "boolean", kindOf(v)))
+        } else {
+          switch (key) {
+            case "persist":
+              input.persist = v.bool
+            case "force":
+              input.force = v.bool
+            case "clear":
+              input.clear = v.bool
+            case "enter":
+              input.enter = v.bool
+            case "fullPage":
+              input.fullPage = v.bool
+          }
+        }
+      }
+      case "x", "y", "dy", "timeoutMs", "width", "height", "deviceScaleFactor", "offset", "limit": {
+        const n = number(v)
+        if (n == null) {
+          lines.push(prompts.browserExpectsType(key, "number", kindOf(v)))
+        } else {
+          switch (key) {
+            case "x":
+              input.x = n
+            case "y":
+              input.y = n
+            case "dy":
+              input.dy = n
+            case "timeoutMs":
+              input.timeoutMs = n
+            case "width":
+              input.width = n
+            case "height":
+              input.height = n
+            case "deviceScaleFactor":
+              input.deviceScaleFactor = n
+            case "offset":
+              input.offset = n
+            case "limit":
+              input.limit = n
+          }
+        }
+      }
+      case "frame": {
+        if (v != null && v.kind == "int" && v.int >= 0 && v.int <= 9007199254740991) {
+          input.frameIndex = v.int
+        } else if (v != null && v.kind == "string" && v.string != "") {
+          input.frameText = v.string
+        } else {
+          lines.push(prompts.browserInvalidInput("frame"))
+        }
+      }
+      case "values", "files", "modifiers": {
+        if (v == null || v.kind != "list") {
+          lines.push(prompts.browserExpectsType(key, "array", kindOf(v)))
+        } else {
+          let items: string[] = []
+          let i = 0
+          for (const item of v.list) {
+            if (key == "modifiers" && (item == null || item.kind != "string" || !["Shift", "Control", "Alt", "Meta"].includes(item.string))) {
+              lines.push(prompts.browserOneOf(`modifiers.${i}`, ["Shift", "Control", "Alt", "Meta"]))
+            } else if (item == null || item.kind != "string") {
+              lines.push(prompts.browserExpectsType(`${key}.${i}`, "string", kindOf(item)))
+            } else {
+              items.push(item.string)
+            }
+            i += 1
+          }
+          if (key == "values") {
+            input.values = items
+          } else if (key == "files") {
+            input.files = items
+          } else {
+            input.modifiers = items
+          }
+        }
+      }
+      case "emulation": {
+        if (v == null || v.kind != "map") {
+          lines.push(prompts.browserExpectsType(key, "object", kindOf(v)))
+        } else {
+          input.emulation = v
+          input.emulationGiven = true
+        }
+      }
+    }
+  }
+  for (const key of args.keys()) {
+    if (!FIELD_NAMES.includes(key)) {
+      lines.push(prompts.browserUnexpected(key))
+    }
+  }
+  if (lines.length > 0) {
+    fail Invalid { lines }
+  }
+  return input
+}
+
+function frameGiven(input: Input): bool {
+  return input.frameIndex >= 0 || input.frameText != null
+}
+
+function frameJson(input: Input): string {
+  const text = input.frameText
+  if (text != null) {
+    return cdp.quote(text)
+  }
+  return input.frameIndex >= 0 ? `${input.frameIndex}` : "null"
+}

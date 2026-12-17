@@ -1,0 +1,16 @@
+function browserSessionCap(): int | null uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_BROWSER_MAX_SESSIONS")
+  if (raw == null || raw.trim() == "") {
+    return null
+  }
+  const text = raw.trim()
+  let end = 0
+  if (end < text.length && (text[end] == "-" || text[end] == "+")) {
+    end += 1
+  }
+  while (end < text.length && text.charCodeAt(end) >= 48 && text.charCodeAt(end) <= 57) {
+    end += 1
+  }
+  const parsed = parseInt(text.slice(0, end))
+  return parsed != null && parsed > 0 ? parsed : null
+}

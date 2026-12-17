@@ -1,0 +1,127 @@
+function leftForHost(origins: string[], url: string): bool {
+  const parsed = owners.parseUrl(url)
+  if (parsed == null) {
+    return true
+  }
+  for (const origin of origins) {
+    const o = owners.parseUrl(origin)
+    if (o != null && o.host == parsed.host) {
+      return true
+    }
+  }
+  return false
+}
+
+function firstNavigation(mut w: sessionShapes.World, t: int, url: string, waitUntil: string, timeoutMs: int): cdpPage.Response | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.NavigationTimeout {
+  const h = owners.holdOf(w, t)
+  const target = w.tabs[t].target
+  const arrivals = w.holds[h].launchArrivals
+  w.holds[h].launchArrivals = null
+  if (arrivals == null || arrivals.origins == null || !arrivals.madeProfile) {
+    return cdpPage.goto(w, h, target, url, waitUntil, timeoutMs)
+  }
+  const proxy = w.holds[h].proxy
+  const p = cdpPage.pageAt(w, h, target)
+  const pagesBefore = w.holds[h].pages[p].wiring.nav.web
+  const downloadsBefore = w.holds[h].pages[p].wiring.downloads.count
+  const lower = url.toLowerCase()
+  const web = lower.startsWith("http:") || lower.startsWith("https:")
+  let starts = 1
+  while (true) {
+    const last = starts >= sessionShapes.FIRST_NAVIGATION_STARTS
+    const startedAt = clock.now()
+    let x = cdpPage.watching(w, h, target, waitUntil, timeoutMs)
+    const silence = web && !last ? startedAt + sessionShapes.FIRST_NAVIGATION_SILENCE_MS : x.until
+    try {
+      const page = cdpPage.pageAt(w, h, target)
+      const answer = cdpPage.bounded(w, h, w.holds[h].pages[page].session, "Page.navigate", `{"url":${cdp.quote(url)},"frameId":${cdp.quote(x.frame)}}`, x)
+      const errorText = cdp.text(answer, "errorText")
+      if (errorText != "" && errorText != "net::ERR_HTTP_RESPONSE_CODE_FAILURE") {
+        fail cdp.Protocol { method: "Page.navigate", message: `${errorText} at ${url}` }
+      }
+      x.newDocumentOnly = cdp.text(answer, "loaderId") != ""
+      const whole = x.until
+      x.until = silence < whole ? silence : whole
+      try {
+        return cdpPage.watch(w, h, x)
+      } catch (e: cdpPage.NavigationTimeout) {
+        if (clock.now() >= whole || !underWay(w, h, target, pagesBefore, downloadsBefore, proxy, url)) {
+          if (clock.now() >= whole || last) {
+            fail e
+          }
+        } else {
+          x.until = whole
+          return cdpPage.watch(w, h, x)
+        }
+      }
+    } catch (e: cdp.Protocol) {
+      if (last || !e.message.includes("net::ERR_ABORTED") || underWay(w, h, target, pagesBefore, downloadsBefore, proxy, url)) {
+        fail e
+      }
+      if (starts > 1) {
+        while (clock.now() < startedAt + sessionShapes.FIRST_NAVIGATION_SILENCE_MS) {
+          if (browserActor.halting(w.owner)) {
+            w.halted = true
+            fail cdp.Halted
+          }
+          cdp.pump(w, h, clock.now() + 50)
+        }
+        if (underWay(w, h, target, pagesBefore, downloadsBefore, proxy, url)) {
+          fail e
+        }
+      }
+    }
+    starts += 1
+  }
+  return null
+}
+
+function underWay(w: sessionShapes.World, h: int, target: string, pagesBefore: int, downloadsBefore: int, proxy: int, url: string): bool {
+  const p = cdpPage.pageAt(w, h, target)
+  if (p < 0) {
+    return true
+  }
+  return w.holds[h].pages[p].wiring.nav.web > pagesBefore || w.holds[h].pages[p].wiring.downloads.count > downloadsBefore || leftForHost(metadataProxy.arrivals(proxy), url)
+}
+
+function popupInFlight(w: sessionShapes.World, t: int): bool {
+  return births.pending(w, w.tabs[t].tab)
+}
+
+function popupsSettled(mut w: sessionShapes.World, t: int) uses files, network, shell, clock, random {
+  const deadline = clock.now() + sessionShapes.POPUP_SETTLE_MS
+  const tab = w.tabs[t].tab
+  while (births.pending(w, tab) && clock.now() < deadline) {
+    const h = owners.holdOf(w, t)
+    if (h < 0) {
+      return
+    }
+    cdp.pump(w, h, clock.now() + 50)
+  }
+}
+
+function bringTabToFront(mut w: sessionShapes.World, t: int) uses files, network, shell, clock, random {
+  const h = owners.holdOf(w, t)
+  if (h < 0 || w.holds[h].front == w.tabs[t].tab) {
+    return
+  }
+  const p = cdpPage.pageAt(w, h, w.tabs[t].target)
+  if (p < 0) {
+    return
+  }
+  let painting = false
+  if (w.holds[h].attached != null) {
+    try {
+      cdp.call(w, h, w.holds[h].pages[p].session, "Emulation.setFocusEmulationEnabled", `{"enabled":true}`)
+      painting = true
+    } catch (e: cdp.Protocol | cdp.Halted) {
+    }
+  }
+  if (!painting) {
+    try {
+      cdp.call(w, h, w.holds[h].pages[p].session, "Page.bringToFront", "{}")
+    } catch (e: cdp.Protocol | cdp.Halted) {
+    }
+  }
+  owners.takeFront(w, t)
+}

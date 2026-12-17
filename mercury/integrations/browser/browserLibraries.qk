@@ -1,0 +1,178 @@
+type Package = { name: string, installed: bool }
+
+type Offered = { offered: Package[], absent: string[] }
+
+const PROBE_TIMEOUT_MS = 5000
+const NAMED_LIBRARIES_CAP = 40
+const NO_ARCHIVER = "no zip archiver is available"
+const APT_LISTS = "/var/lib/apt/lists"
+
+const DEBIAN_PACKAGES = [
+  ["libglib-2.0.so.0", "libglib2.0-0"], ["libgobject-2.0.so.0", "libglib2.0-0"], ["libgio-2.0.so.0", "libglib2.0-0"], ["libnspr4.so", "libnspr4"],
+  ["libnss3.so", "libnss3"], ["libnssutil3.so", "libnss3"], ["libsmime3.so", "libnss3"], ["libatk-1.0.so.0", "libatk1.0-0"],
+  ["libatk-bridge-2.0.so.0", "libatk-bridge2.0-0"], ["libatspi.so.0", "libatspi2.0-0"], ["libdbus-1.so.3", "libdbus-1-3"], ["libcups.so.2", "libcups2"],
+  ["libexpat.so.1", "libexpat1"], ["libxcb.so.1", "libxcb1"], ["libxkbcommon.so.0", "libxkbcommon0"], ["libasound.so.2", "libasound2"],
+  ["libgbm.so.1", "libgbm1"], ["libX11.so.6", "libx11-6"], ["libXext.so.6", "libxext6"], ["libcairo.so.2", "libcairo2"],
+  ["libpango-1.0.so.0", "libpango-1.0-0"], ["libudev.so.1", "libudev1"], ["libXcomposite.so.1", "libxcomposite1"], ["libXdamage.so.1", "libxdamage1"],
+  ["libXfixes.so.3", "libxfixes3"], ["libXrandr.so.2", "libxrandr2"]
+]
+
+function packageOf(soname: string): string | null {
+  for (const pair of DEBIAN_PACKAGES) {
+    if (pair[0] == soname) {
+      return pair[1]
+    }
+  }
+  return null
+}
+
+function libraryName(text: string): bool {
+  if (text.length < 1 || text.length > 80) {
+    return false
+  }
+  for (const c of text.bytes()) {
+    if (!(c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 46 || c == 95 || c == 43 || c == 45)) {
+      return false
+    }
+  }
+  return true
+}
+
+function runProbe(command: string): string uses shell {
+  try {
+    return shell.run(command, PROBE_TIMEOUT_MS).stdout
+  } catch (e: shell.TimedOut) {
+    return ""
+  }
+}
+
+function aptPackagesFor(packages: string[]): Offered uses shell {
+  if (packages.length == 0) {
+    return { offered: [], absent: [] }
+  }
+  let asked: string[] = ["apt"]
+  for (const name of packages) {
+    asked.push(`${name}t64`)
+    asked.push(name)
+  }
+  const answer = runProbe(`apt-cache policy ${asked.join(" ")}`)
+  let offered: Map<string, bool> = new Map()
+  const lines = answer.split("\n")
+  for (let i = 0; i + 2 < lines.length; i += 1) {
+    const head = lines[i]
+    if (head.endsWith(":") && !head.startsWith(" ") && lines[i + 1].startsWith("  Installed: ") && lines[i + 2].startsWith("  Candidate: ")) {
+      const candidate = lines[i + 2].slice(13)
+      if (candidate != "(none)") {
+        offered.set(head.slice(0, head.length - 1), lines[i + 1].slice(13) != "(none)")
+      }
+    }
+  }
+  let picks: Package[] = []
+  let absent: string[] = []
+  for (const name of packages) {
+    const pick = offered.has(`${name}t64`) ? `${name}t64` : offered.has(name) ? name : ""
+    if (pick == "") {
+      absent.push(name)
+    } else {
+      picks.push({ name: pick, installed: offered.get(pick) ?? false })
+    }
+  }
+  return { offered: picks, absent: offered.get("apt") ?? false ? absent : [] }
+}
+
+function operatorRuns(aptGet: string): string uses shell {
+  return prompts.browserOperatorRuns(runProbe("id -u").trim() == "0", aptGet)
+}
+
+function updateLine(unknownToApt: bool): string uses files, shell {
+  if (!unknownToApt) {
+    return ""
+  }
+  try {
+    for (const entry of files.list(APT_LISTS)) {
+      if (entry.name.includes("_Packages")) {
+        return ""
+      }
+    }
+    return `${prompts.BROWSER_NO_PACKAGE_LIST}${operatorRuns("update")}`
+  } catch (e: files.NotFound | files.Denied) {
+    return ""
+  }
+}
+
+function missingLibraryWords(failure: string, executablePath: string): string | null uses files, shell {
+  if (files.system() != "linux") {
+    return null
+  }
+  const marker = "error while loading shared libraries: "
+  const at = failure.indexOf(marker)
+  if (at < 0) {
+    return null
+  }
+  const rest = failure.slice(at + marker.length)
+  const colon = rest.indexOf(":")
+  const refused = colon < 0 ? "" : rest.slice(0, colon)
+  if (!libraryName(refused)) {
+    return null
+  }
+  let listed: string[] = []
+  for (const line of runProbe(`ldd ${owners.shellQuoted(executablePath)}`).split("\n")) {
+    const trimmed = line.trim()
+    if (trimmed.endsWith(" => not found")) {
+      const name = trimmed.slice(0, trimmed.length - 13)
+      if (libraryName(name) && !listed.includes(name)) {
+        listed.push(name)
+      }
+    }
+  }
+  const missing = listed.length > 0 ? listed : [refused]
+  const named = missing.slice(0, NAMED_LIBRARIES_CAP).join(", ")
+  const more = missing.length > NAMED_LIBRARIES_CAP ? prompts.browserAndMore(missing.length - NAMED_LIBRARIES_CAP) : ""
+  let wanted: string[] = []
+  for (const soname of missing) {
+    const pkg = packageOf(soname)
+    if (pkg != null && !wanted.includes(pkg)) {
+      wanted.push(pkg)
+    }
+  }
+  const apt = aptPackagesFor(wanted)
+  let lacking: string[] = []
+  for (const pkg of apt.offered) {
+    if (!pkg.installed) {
+      lacking.push(pkg.name)
+    }
+  }
+  const line = lacking.length == 0 ? updateLine(apt.absent.length > 0) : `\n  ${operatorRuns(`install ${lacking.join(" ")}`)}`
+  return prompts.browserLacksLibraries(missing.length, named, more, line)
+}
+
+function launchFailure(message: string, executablePath: string): string uses files, shell {
+  return missingLibraryWords(message, executablePath) ?? message
+}
+
+function missingArchiverWords(failure: string): string | null uses files, shell {
+  if (files.system() != "linux" || !failure.includes(NO_ARCHIVER)) {
+    return null
+  }
+  let wanted: string[] = ["unzip"]
+  for (const pair of DEBIAN_PACKAGES) {
+    if (!wanted.includes(pair[1])) {
+      wanted.push(pair[1])
+    }
+  }
+  const apt = aptPackagesFor(wanted)
+  let lacking: string[] = []
+  for (const pkg of apt.offered) {
+    if (!pkg.installed) {
+      lacking.push(pkg.name)
+    }
+  }
+  if (lacking.length == 0 || lacking[0] != "unzip") {
+    return prompts.browserLacksUnzip("", updateLine(apt.absent.length > 0 && apt.absent[0] == "unzip"))
+  }
+  return prompts.browserLacksUnzip(prompts.browserUnzipLibraries(lacking.length - 1), `\n  ${operatorRuns(`install ${lacking.join(" ")}`)}`)
+}
+
+function installFailure(message: string): string uses files, shell {
+  return missingArchiverWords(message) ?? message
+}

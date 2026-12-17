@@ -1,0 +1,1 @@
+const NETWORK_PRESET_NAMES = ["slow3g", "fast3g", "slow4g", "fast4g"]

@@ -1,0 +1,793 @@
+type Url = { scheme: string, username: string, password: string, host: string, port: string, path: string, query: string, fragment: string }
+
+type CloseOutcome = "closed" | "killed" | "unfinished" | "gone" | "detached"
+
+const TEMP_PROFILE_PREFIX = "quicksilver_dev_chrome_profile-"
+
+function clearIdleLease(mut w: sessionShapes.World) {
+  w.idleDue = 0
+}
+
+function armIdleLease(mut w: sessionShapes.World) uses clock {
+  clearIdleLease(w)
+  if (w.disposed || w.activeCalls > 0 || w.launching || liveTabs(w) == 0) {
+    return
+  }
+  w.idleDue = clock.now() + sessionShapes.BROWSER_IDLE_MS
+}
+
+function idleLapse(mut w: sessionShapes.World) uses files, network, shell, clock, random {
+  w.idleDue = 0
+  if (w.activeCalls > 0 || w.launching || liveTabs(w) == 0) {
+    return
+  }
+  if (browserTransfers.pendingWithin(w, sessionShapes.BROWSER_IDLE_MS)) {
+    armIdleLease(w)
+    return
+  }
+  let ids: int[] = []
+  for (const hold of w.holds) {
+    ids.push(hold.id)
+  }
+  for (const id of ids) {
+    const h = cdp.hold(w, id)
+    if (h < 0) {
+      continue
+    }
+    let leaving: string[] = []
+    let all = 0
+    for (const t of w.tabs) {
+      if (t.hold == id && !t.left) {
+        all += 1
+        if (!t.persist) {
+          leaving.push(t.tab)
+        }
+      }
+    }
+    const lapsed = w.holds[h].attached == null ? prompts.BROWSER_IDLE_ENDED : prompts.BROWSER_IDLE_DETACHED
+    if (leaving.length == all) {
+      holdGone(w, h, lapsed)
+      endHold(w, cdp.hold(w, id))
+      continue
+    }
+    for (const name of leaving) {
+      const t = activeSession(w, name)
+      if (t >= 0) {
+        noteEnded(w, name, lapsed)
+        leaveHold(w, t, false)
+      }
+    }
+  }
+}
+
+function beginBrowserActivity(mut w: sessionShapes.World) {
+  clearIdleLease(w)
+  w.activeCalls += 1
+}
+
+function endBrowserActivity(mut w: sessionShapes.World) uses clock {
+  w.activeCalls -= 1
+  armIdleLease(w)
+}
+
+function tempProfileDirOf(w: sessionShapes.World, h: int): string | null {
+  const dir = w.holds[h].tempDir
+  if (dir == "") {
+    return null
+  }
+  return dir
+}
+
+function shellQuoted(text: string): string uses files {
+  if (files.system() == "windows") {
+    return `"${text.split("\"").join("\\\"")}"`
+  }
+  return `'${text.split("'").join("'\\''")}'`
+}
+
+function removeTree(path: string) uses files, shell {
+  if (path == "") {
+    return
+  }
+  if (files.system() == "windows") {
+    shell.run(`rmdir /s /q ${shellQuoted(path)}`)
+  } else {
+    shell.run(`rm -rf ${shellQuoted(path)}`)
+  }
+}
+
+function removeTempProfile(mut w: sessionShapes.World, h: int) uses files, shell {
+  const dir = w.holds[h].tempDir
+  removeTree(dir)
+  w.holds[h].tempDir = ""
+  if (w.holds[h].logFile != "") {
+    try {
+      files.remove(w.holds[h].logFile)
+    } catch (e: files.NotFound | files.Denied) {
+    }
+    w.holds[h].logFile = ""
+  }
+}
+
+function childExited(w: sessionShapes.World, h: int): bool uses shell {
+  const child = w.holds[h].child
+  if (child < 0) {
+    return true
+  }
+  try {
+    const done = shell.wait(child, 1)
+    return done != null
+  } catch (e: shell.Closed) {
+    return true
+  }
+}
+
+function endChild(mut w: sessionShapes.World, h: int) uses files, network, shell {
+  if (w.holds[h].child >= 0) {
+    shell.stop(w.holds[h].child)
+    w.holds[h].child = -1
+  }
+  let wire = w.holds[h].wire
+  cdpSocket.gone(wire, "")
+  w.holds[h].wire = wire
+  w.holds[h].connected = false
+  removeTempProfile(w, h)
+}
+
+function childGone(w: sessionShapes.World, h: int): bool uses shell {
+  return !w.holds[h].connected || childExited(w, h)
+}
+
+function closeChild(mut w: sessionShapes.World, h: int): CloseOutcome uses files, network, shell, clock, random {
+  if (childGone(w, h)) {
+    endChild(w, h)
+    return "gone"
+  }
+  cdp.post(w, h, "", "Browser.close", "{}")
+  const began = clock.now()
+  while (w.holds[h].connected && clock.now() - began < sessionShapes.BROWSER_CLOSE_BOUND_MS) {
+    cdp.pump(w, h, clock.now() + 50)
+  }
+  const quitting = !w.holds[h].connected
+  if (!quitting) {
+    endChild(w, h)
+    return "killed"
+  }
+  while (!childExited(w, h)) {
+    if (clock.now() - began >= sessionShapes.BROWSER_FINISH_BOUND_MS) {
+      endChild(w, h)
+      return "unfinished"
+    }
+    clock.sleep(50)
+  }
+  w.holds[h].child = -1
+  removeTempProfile(w, h)
+  return "closed"
+}
+
+function closePage(mut w: sessionShapes.World, h: int, target: string) uses files, network, shell, clock, random {
+  try {
+    cdp.callWithin(w, h, "", "Target.closeTarget", `{"targetId":${cdp.quote(target)}}`, sessionShapes.BROWSER_CLOSE_BOUND_MS)
+  } catch (e: cdp.Protocol | cdp.Halted) {
+  }
+  dropPage(w, h, target)
+}
+
+function dropPage(mut w: sessionShapes.World, h: int, target: string) {
+  if (h < 0 || h >= w.holds.length) {
+    return
+  }
+  for (let p = 0; p < w.holds[h].pages.length; p += 1) {
+    if (w.holds[h].pages[p].target == target) {
+      w.holds[h].pages[p].closed = true
+      w.holds[h].pages[p].birth = null
+    }
+  }
+}
+
+function liveTabs(w: sessionShapes.World): int {
+  let n = 0
+  for (const t of w.tabs) {
+    if (!t.left) {
+      n += 1
+    }
+  }
+  return n
+}
+
+function compact(mut w: sessionShapes.World) {
+  let tabs: sessionShapes.Tab[] = []
+  for (const t of w.tabs) {
+    if (!t.left) {
+      tabs.push(t)
+    }
+  }
+  w.tabs = tabs
+  let holds: sessionShapes.Hold[] = []
+  for (const hold of w.holds) {
+    if (!hold.gone) {
+      holds.push(hold)
+    }
+  }
+  w.holds = holds
+  for (let h = 0; h < w.holds.length; h += 1) {
+    let pages: sessionShapes.Page[] = []
+    for (const page of w.holds[h].pages) {
+      const birth = page.birth
+      if (!page.closed || birth != null && birth.died > 0) {
+        pages.push(page)
+      }
+    }
+    w.holds[h].pages = pages
+  }
+}
+
+function endHold(mut w: sessionShapes.World, h: int): CloseOutcome uses files, network, shell, clock, random {
+  if (h < 0) {
+    return "gone"
+  }
+  const attached = w.holds[h].attached
+  if (attached == null) {
+    const outcome = closeChild(w, h)
+    dropHold(w, h)
+    return outcome
+  }
+  if (!w.holds[h].connected) {
+    dropHold(w, h)
+    return "gone"
+  }
+  for (const target of attached.opened) {
+    closePage(w, h, target)
+  }
+  let wire = w.holds[h].wire
+  cdpSocket.close(wire)
+  w.holds[h].wire = wire
+  w.holds[h].connected = false
+  dropHold(w, h)
+  return "detached"
+}
+
+function dropHold(mut w: sessionShapes.World, h: int) uses files, network, shell, clock, random {
+  if (h < 0 || h >= w.holds.length) {
+    return
+  }
+  metadataProxy.close(w.holds[h].proxy)
+  browserTransfers.sweepDownloads(w, h)
+  w.holds[h].gone = true
+  w.holds[h].connected = false
+}
+
+function parseUrl(raw: string): Url | null {
+  let text = raw
+  while (text.length > 0 && text.charCodeAt(0) <= 32) {
+    text = text.slice(1)
+  }
+  while (text.length > 0 && text.charCodeAt(text.length - 1) <= 32) {
+    text = text.slice(0, text.length - 1)
+  }
+  let colon = -1
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    const letter = c >= 65 && c <= 90 || c >= 97 && c <= 122
+    if (c == 58) {
+      colon = i
+      break
+    }
+    if (!(letter || i > 0 && (c >= 48 && c <= 57 || c == 43 || c == 45 || c == 46))) {
+      return null
+    }
+  }
+  if (colon <= 0) {
+    return null
+  }
+  const scheme = text.slice(0, colon).toLowerCase()
+  let rest = text.slice(colon + 1)
+  let fragment = ""
+  const hash = rest.indexOf("#")
+  if (hash >= 0) {
+    fragment = rest.slice(hash + 1)
+    rest = rest.slice(0, hash)
+  }
+  const special = scheme == "http" || scheme == "https" || scheme == "ws" || scheme == "wss" || scheme == "ftp" || scheme == "file"
+  if (!special) {
+    let query = ""
+    const q = rest.indexOf("?")
+    if (q >= 0) {
+      query = rest.slice(q + 1)
+      rest = rest.slice(0, q)
+    }
+    if (rest.startsWith("//")) {
+      const after = rest.slice(2)
+      let end = after.length
+      for (let i = 0; i < after.length; i += 1) {
+        if (after[i] == "/") {
+          end = i
+          break
+        }
+      }
+      return { scheme, username: "", password: "", host: after.slice(0, end).toLowerCase(), port: "", path: after.slice(end), query, fragment }
+    }
+    return { scheme, username: "", password: "", host: "", port: "", path: rest, query, fragment }
+  }
+  let i = 0
+  while (i < rest.length && (rest[i] == "/" || rest[i] == "\\")) {
+    i += 1
+  }
+  rest = rest.slice(i)
+  let end = rest.length
+  for (let k = 0; k < rest.length; k += 1) {
+    const c = rest[k]
+    if (c == "/" || c == "\\" || c == "?") {
+      end = k
+      break
+    }
+  }
+  let authority = rest.slice(0, end)
+  let tail = rest.slice(end)
+  let username = ""
+  let password = ""
+  const at = authority.lastIndexOf("@")
+  if (at >= 0) {
+    const info = authority.slice(0, at)
+    authority = authority.slice(at + 1)
+    const split = info.indexOf(":")
+    username = split >= 0 ? info.slice(0, split) : info
+    password = split >= 0 ? info.slice(split + 1) : ""
+  }
+  let host = authority
+  let port = ""
+  if (authority.startsWith("[")) {
+    const close = authority.indexOf("]")
+    if (close < 0) {
+      return null
+    }
+    host = authority.slice(0, close + 1).toLowerCase()
+    const after = authority.slice(close + 1)
+    if (after.startsWith(":")) {
+      port = after.slice(1)
+    } else if (after != "") {
+      return null
+    }
+  } else {
+    const split = authority.lastIndexOf(":")
+    if (split >= 0) {
+      host = authority.slice(0, split)
+      port = authority.slice(split + 1)
+    }
+    host = domainToAscii(host)
+    if (host == "!") {
+      return null
+    }
+  }
+  if (port != "") {
+    for (const c of port.bytes()) {
+      if (c < 48 || c > 57) {
+        return null
+      }
+    }
+    const n = parseInt(port)
+    if (n == null || n > 65535) {
+      return null
+    }
+    port = `${n}`
+    if (scheme == "http" && n == 80 || scheme == "https" && n == 443 || scheme == "ws" && n == 80 || scheme == "wss" && n == 443 || scheme == "ftp" && n == 21) {
+      port = ""
+    }
+  }
+  if (host == "" && scheme != "file") {
+    return null
+  }
+  let query = ""
+  const q = tail.indexOf("?")
+  if (q >= 0) {
+    query = tail.slice(q + 1)
+    tail = tail.slice(0, q)
+  }
+  const path = tail == "" ? "/" : tail.split("\\").join("/")
+  return { scheme, username, password, host, port, path, query, fragment }
+}
+
+function domainToAscii(host: string): string {
+  let lowered = ""
+  let ascii = true
+  for (const c of host.bytes()) {
+    if (c > 127) {
+      ascii = false
+    }
+  }
+  if (ascii) {
+    for (const c of host.bytes()) {
+      if (c == 32 || c == 35 || c == 37 && false || c == 47 || c == 60 || c == 62 || c == 63 || c == 64 || c == 91 || c == 92 || c == 93 || c == 94 || c == 124) {
+        return "!"
+      }
+    }
+    lowered = host.toLowerCase()
+    return lowered
+  }
+  let labels: string[] = []
+  for (const label of host.split(".")) {
+    let plain = true
+    for (const c of label.bytes()) {
+      if (c > 127) {
+        plain = false
+      }
+    }
+    labels.push(plain ? label.toLowerCase() : `xn--${punycode(lowerScalars(label))}`)
+  }
+  return labels.join(".")
+}
+
+function lowerScalars(label: string): int[] {
+  let out: int[] = []
+  for (const piece of label) {
+    const c = piece.codePointAt(0)
+    out.push(c >= 65 && c <= 90 ? c + 32 : c >= 0xc0 && c <= 0xde && c != 0xd7 ? c + 32 : c)
+  }
+  return out
+}
+
+function punycode(points: int[]): string {
+  const base = 36
+  const tmin = 1
+  const tmax = 26
+  const skew = 38
+  const damp = 700
+  let n = 128
+  let delta = 0
+  let bias = 72
+  let out = ""
+  for (const c of points) {
+    if (c < 128) {
+      out += fromCharCode(c)
+    }
+  }
+  const basic = out.length
+  let handled = basic
+  if (basic > 0) {
+    out += "-"
+  }
+  while (handled < points.length) {
+    let m = 2147483647
+    for (const c of points) {
+      if (c >= n && c < m) {
+        m = c
+      }
+    }
+    delta += (m - n) * (handled + 1)
+    n = m
+    for (const c of points) {
+      if (c < n) {
+        delta += 1
+      }
+      if (c == n) {
+        let q = delta
+        let k = base
+        while (true) {
+          const t = k <= bias ? tmin : k >= bias + tmax ? tmax : k - bias
+          if (q < t) {
+            break
+          }
+          out += digit(t + (q - t) % (base - t))
+          q = (q - t) / (base - t)
+          k += base
+        }
+        out += digit(q)
+        bias = adapt(delta, handled + 1, handled == basic, base, tmin, tmax, skew, damp)
+        delta = 0
+        handled += 1
+      }
+    }
+    delta += 1
+    n += 1
+  }
+  return out
+}
+
+function digit(d: int): string {
+  return d < 26 ? fromCharCode(97 + d) : fromCharCode(22 + d)
+}
+
+function adapt(delta: int, points: int, first: bool, base: int, tmin: int, tmax: int, skew: int, damp: int): int {
+  let d = first ? delta / damp : delta / 2
+  d += d / points
+  let k = 0
+  while (d > (base - tmin) * tmax / 2) {
+    d = d / (base - tmin)
+    k += base
+  }
+  return k + (base - tmin + 1) * d / (d + skew)
+}
+
+function originOf(url: string): string {
+  const u = parseUrl(url)
+  if (u == null) {
+    return "unparseable:"
+  }
+  if (u.scheme == "http" || u.scheme == "https") {
+    return `${u.scheme}://${u.host}${u.port == "" ? "" : `:${u.port}`}`
+  }
+  return `${u.scheme}:`
+}
+
+function noteCheckedActOrigin(mut w: sessionShapes.World, op: string, origin: string, bound: sessionShapes.CheckedTarget | null) {
+  w.checkedActOrigin = { op, origin, bound }
+}
+
+function consumeCheckedActOrigin(mut w: sessionShapes.World, op: string): sessionShapes.CheckedAct | null {
+  const held = w.checkedActOrigin
+  w.checkedActOrigin = null
+  return held != null && held.op == op ? held : null
+}
+
+function noteEmulatedPage(mut w: sessionShapes.World, page: string | null, tab: string) {
+  let kept: sessionShapes.Emulated[] = []
+  for (const e of w.emulated) {
+    if (e.tab != tab) {
+      kept.push(e)
+    }
+  }
+  if (page != null) {
+    kept.push({ tab, page })
+  }
+  w.emulated = kept
+}
+
+function emulatedPageOf(w: sessionShapes.World, tab: string): string | null {
+  for (const e of w.emulated) {
+    if (e.tab == tab) {
+      return e.page
+    }
+  }
+  return null
+}
+
+function originApproved(w: sessionShapes.World, origin: string): bool {
+  return w.approvedOrigins.includes(origin)
+}
+
+function approveWebOrigin(mut w: sessionShapes.World, url: string) {
+  const origin = originOf(url)
+  if (origin.startsWith("http") && !w.approvedOrigins.includes(origin)) {
+    w.approvedOrigins.push(origin)
+  }
+}
+
+function approvedOriginList(w: sessionShapes.World): string[] {
+  return w.approvedOrigins
+}
+
+function closeHoldNetwork(w: sessionShapes.World, h: int) uses network {
+  metadataProxy.close(w.holds[h].proxy)
+}
+
+function noteEnded(mut w: sessionShapes.World, tab: string, reason: string) {
+  forgetEnded(w, tab)
+  w.ended.push({ tab, reason })
+  if (w.ended.length > sessionShapes.ENDED_TABS_KEPT) {
+    w.ended = w.ended.slice(1)
+  }
+}
+
+function forgetEnded(mut w: sessionShapes.World, tab: string) {
+  let kept: sessionShapes.Ended[] = []
+  for (const e of w.ended) {
+    if (e.tab != tab) {
+      kept.push(e)
+    }
+  }
+  w.ended = kept
+}
+
+function sessionOver(mut w: sessionShapes.World, gone: bool) uses clock {
+  clearIdleLease(w)
+  w.approvedOrigins = []
+  w.approvedSecretPairings = []
+  w.checkedActOrigin = null
+  w.ended = []
+  w.popups = 0
+  if (gone) {
+    w.goneAt = clock.now()
+  }
+}
+
+function holdGone(mut w: sessionShapes.World, h: int, reason: string) uses files, network, shell, clock, random {
+  if (h < 0 || h >= w.holds.length) {
+    return
+  }
+  const id = w.holds[h].id
+  closeHoldNetwork(w, h)
+  browserTransfers.endDownloads(w, h)
+  for (let t = 0; t < w.tabs.length; t += 1) {
+    if (w.tabs[t].hold == id && !w.tabs[t].left) {
+      w.tabs[t].left = true
+      noteEnded(w, w.tabs[t].tab, reason)
+    }
+  }
+  const attached = w.holds[h].attached
+  if (liveTabs(w) == 0) {
+    sessionOver(w, attached == null || reason == prompts.BROWSER_EXITED)
+  }
+  if (reason == prompts.BROWSER_EXITED) {
+    endChild(w, h)
+    dropHold(w, h)
+  }
+}
+
+function reapDeadHolds(mut w: sessionShapes.World) uses files, network, shell, clock, random {
+  for (let i = 0; i < w.holds.length; i += 1) {
+    if (!w.holds[i].gone && !w.holds[i].connected) {
+      holdGone(w, i, prompts.BROWSER_EXITED)
+    }
+  }
+}
+
+function holdOf(w: sessionShapes.World, t: int): int {
+  return cdp.hold(w, w.tabs[t].hold)
+}
+
+function takeFront(mut w: sessionShapes.World, t: int) uses network, random {
+  const h = holdOf(w, t)
+  if (h < 0) {
+    return
+  }
+  const covered = w.holds[h].front
+  w.holds[h].front = w.tabs[t].tab
+  if (w.holds[h].attached != null || covered == "" || covered == w.tabs[t].tab) {
+    return
+  }
+  const c = activeSession(w, covered)
+  if (c < 0) {
+    return
+  }
+  const p = cdpPage.pageAt(w, h, w.tabs[c].target)
+  if (p >= 0) {
+    cdp.post(w, h, w.holds[h].pages[p].session, "Emulation.setFocusEmulationEnabled", `{"enabled":true}`)
+  }
+}
+
+function leaveHold(mut w: sessionShapes.World, t: int, moved: bool): CloseOutcome uses files, network, shell, clock, random {
+  const h = holdOf(w, t)
+  const name = w.tabs[t].tab
+  const target = w.tabs[t].target
+  removeTab(w, t)
+  if (h < 0) {
+    return "gone"
+  }
+  if (w.holds[h].front == name) {
+    w.holds[h].front = ""
+  }
+  let left = 0
+  const id = w.holds[h].id
+  for (const other of w.tabs) {
+    if (other.hold == id && !other.left) {
+      left += 1
+    }
+  }
+  if (left == 0 && w.holds[h].creating == 0) {
+    if (moved && w.holds[h].arriving.length > 0) {
+      return "closed"
+    }
+    closeHoldNetwork(w, h)
+    browserTransfers.endDownloads(w, h)
+    return endHold(w, h)
+  }
+  const attached = w.holds[h].attached
+  if (attached != null) {
+    if (!attached.opened.includes(target)) {
+      return "detached"
+    }
+    let a = attached
+    let opened: string[] = []
+    for (const o of a.opened) {
+      if (o != target) {
+        opened.push(o)
+      }
+    }
+    a.opened = opened
+    w.holds[h].attached = a
+  }
+  closePage(w, h, target)
+  return "closed"
+}
+
+function removeTab(mut w: sessionShapes.World, t: int) {
+  w.tabs[t].left = true
+}
+
+function tabClosed(mut w: sessionShapes.World, t: int) uses files, network, shell, clock, random {
+  if (w.tabs[t].left) {
+    return
+  }
+  const h = holdOf(w, t)
+  if (h < 0 || childGone(w, h)) {
+    holdGone(w, h, prompts.BROWSER_EXITED)
+    return
+  }
+  const name = w.tabs[t].tab
+  noteEnded(w, name, w.holds[h].attached == null ? prompts.BROWSER_SELF_CLOSED : prompts.BROWSER_CLOSED_IN_BROWSER)
+  leaveHold(w, t, false)
+  if (liveTabs(w) == 0 && !w.launching) {
+    sessionOver(w, false)
+  }
+}
+
+function attachedBrowser(w: sessionShapes.World): sessionShapes.AttachedBrowser | null {
+  for (const hold of w.holds) {
+    const attached = hold.attached
+    if (attached != null && hold.connected) {
+      return attached
+    }
+  }
+  return null
+}
+
+function sessionAttached(w: sessionShapes.World, t: int): bool {
+  const h = holdOf(w, t)
+  return h >= 0 && w.holds[h].attached != null
+}
+
+function activeSession(w: sessionShapes.World, tab: string): int {
+  for (let i = 0; i < w.tabs.length; i += 1) {
+    if (w.tabs[i].tab == tab && !w.tabs[i].left) {
+      return i
+    }
+  }
+  return -1
+}
+
+function browserTabs(w: sessionShapes.World): int[] {
+  let out: int[] = []
+  for (let i = 0; i < w.tabs.length; i += 1) {
+    if (!w.tabs[i].left) {
+      out.push(i)
+    }
+  }
+  return out
+}
+
+function endedTab(w: sessionShapes.World, tab: string): string | null {
+  for (const e of w.ended) {
+    if (e.tab == tab) {
+      return e.reason
+    }
+  }
+  return null
+}
+
+function sessionGoneAt(w: sessionShapes.World): int {
+  return liveTabs(w) == 0 ? w.goneAt : 0
+}
+
+function secretPairingKey(ref: string, origin: string): string {
+  return `${ref}@${origin}`
+}
+
+function secretPairingApproved(w: sessionShapes.World, ref: string, origin: string): bool {
+  return w.approvedSecretPairings.includes(secretPairingKey(ref, origin))
+}
+
+function approveSecretPairing(mut w: sessionShapes.World, ref: string, origin: string) {
+  if (origin.startsWith("http") && !secretPairingApproved(w, ref, origin)) {
+    w.approvedSecretPairings.push(secretPairingKey(ref, origin))
+  }
+}
+
+function disposeBrowserOwner(mut w: sessionShapes.World) uses files, network, shell, clock, random {
+  w.disposed = true
+  w.emulated = []
+  clearIdleLease(w)
+  w.approvedOrigins = []
+  w.approvedSecretPairings = []
+  w.checkedActOrigin = null
+  for (let t = 0; t < w.tabs.length; t += 1) {
+    w.tabs[t].left = true
+  }
+  for (let h = 0; h < w.holds.length; h += 1) {
+    if (!w.holds[h].gone) {
+      closeHoldNetwork(w, h)
+      browserTransfers.endDownloads(w, h)
+      endHold(w, h)
+    }
+  }
+  compact(w)
+}

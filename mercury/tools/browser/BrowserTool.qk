@@ -1,0 +1,88 @@
+type Letter = { kind: string, input: opsSchema.Input }
+
+function owner(seat: string): string {
+  return seat == "" ? "main" : seat
+}
+
+function call(part: dialog.Part, allowed: bool, seat: string): dialog.Part uses files, network, shell, screen, clock, random, secrets {
+  let given: json.Value = null
+  try {
+    given = json.parse(part.text)
+  } catch (e: json.BadJson) {
+    return dialog.result(part.id, prompts.unreadable(e.at), true)
+  }
+  let asked = opsSchema.blank("status")
+  try {
+    asked = opsSchema.read(given)
+  } catch (e: opsSchema.Invalid) {
+    return dialog.result(part.id, prompts.toolUseError(prompts.browserIssues(e.lines)), true)
+  }
+  const refusal = opsValidate.validateBrowserInput(asked)
+  if (refusal != "") {
+    return dialog.result(part.id, prompts.toolUseError(refusal), true)
+  }
+  const who = owner(seat)
+  if (!allowed) {
+    const checked = browserActor.ask(who, who, json.stringify({ kind: "check", input: asked }), seat)
+    const decision = json.parse<opsPermissions.Decision>(checked) catch {
+      return dialog.result(part.id, prompts.browserNoOp(asked.op), true)
+    }
+    if (decision.behavior == "deny") {
+      return dialog.result(part.id, decision.message, true)
+    }
+    if (decision.behavior == "ask") {
+      const answer = consent(decision.message, decision.reason)
+      if (answer != "") {
+        return dialog.result(part.id, answer, true)
+      }
+    }
+  }
+  const reply = browserActor.ask(who, who, json.stringify({ kind: "op", input: asked }), seat)
+  const out = json.parse<opsSchema.Output>(reply) catch {
+    return dialog.result(part.id, prompts.browserNoOp(asked.op), true)
+  }
+  return dialog.result(part.id, out.result, out.outcome == "failed")
+}
+
+function consent(message: string, reason: string): string uses screen {
+  if (!screen.canAsk()) {
+    return prompts.browserAutoReject(namesBrowser.BROWSER_TOOL_NAME)
+  }
+  const away = chat.suspend()
+  screen.error(prompts.browserConsentQuestion(message, reason))
+  const reply = screen.readLine()
+  if (away) {
+    chat.resume()
+  }
+  return reply == "y" || reply == "yes" ? "" : prompts.BROWSER_REJECT_MESSAGE
+}
+
+function serve(mut w: sessionShapes.World, body: string): string uses files, network, shell, clock, random, secrets {
+  const letter = json.parse<Letter>(body) catch {
+    return browserCall.output("status", prompts.browserNoOp("?"), "failed")
+  }
+  if (letter.kind == "check") {
+    return json.stringify(opsPermissions.checkBrowserPermissions(w, letter.input))
+  }
+  return browserCall.call(w, letter.input)
+}
+
+function manualIn(history: dialog.Turn[], results: dialog.Part[]): bool {
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.text.startsWith(prompts.BROWSER_MANUAL_HEAD)) {
+        return true
+      }
+    }
+  }
+  for (const part of results) {
+    if (part.kind == "text" && part.text.startsWith(prompts.BROWSER_MANUAL_HEAD)) {
+      return true
+    }
+  }
+  return false
+}
+
+function manual(): dialog.Part uses shell {
+  return dialog.text(prompts.browserManual(sessionShapes.NAVIGATION_CAP_MS / 1000, prompts.BROWSER_EMULATION_FIELD_WORDS, opsSchema.EXTRACT_CAP, sessionShapes.CONSOLE_RING_CAP, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS / 1000, sessionShapes.BROWSER_CLOSE_BOUND_MS / 1000, sessionCap.browserSessionCap()))
+}

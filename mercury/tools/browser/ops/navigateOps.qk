@@ -1,0 +1,384 @@
+const PAGE_HOLDS_TEXT = `function pageHoldsText(needle, rendered) {
+    const norm = (x) => x.replace(/\\s+/g, ' ').trim().toLowerCase();
+    return norm((rendered ? document.body?.innerText : document.body?.textContent) ?? '').includes(norm(needle));
+}`
+
+const OWN_TIMEOUT_FIRST_MS = 100
+const TEXT_STEP_MS = 100
+
+type Read = { done: bool, value: int }
+
+function bodyChars(mut w: sessionShapes.World, t: int, frame: string, until: int): Read uses files, network, shell, clock, random fails cdp.Halted {
+  const at = page.where(w, t)
+  if (at.p < 0) {
+    return { done: true, value: -1 }
+  }
+  const fn = `() => { const body = document.querySelector('body'); if (!body) throw new Error('failed to find element matching selector "body"'); return (${page.DEEP_TEXT_OF})(body).trim().length; }`
+  try {
+    const got = cdpPage.evaluate(w, at.h, at.target, frame == "" ? cdpPage.mainFrame(w, at.h, at.p) : frame, "main", fn, [], true, until)
+    return { done: true, value: cdp.whole(got, "value") }
+  } catch (e: cdp.Protocol) {
+    if (e.message.includes("timed out") && clock.now() >= until) {
+      return { done: false, value: -1 }
+    }
+    return { done: true, value: -1 }
+  } catch (e: cdpPage.Detached | cdpPage.Thrown) {
+    return { done: true, value: -1 }
+  }
+}
+
+function unlessNavigatingChars(mut w: sessionShapes.World, t: int, until: int): Read uses files, network, shell, clock, random fails cdp.Halted {
+  const first = bodyChars(w, t, "", until > clock.now() ? until : clock.now() + 1)
+  if (first.done) {
+    return first
+  }
+  if (opsSettle.pending(w, t, false)) {
+    return first
+  }
+  return bodyChars(w, t, "", clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+}
+
+function openOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed {
+  const input = run.input
+  const url = input.url
+  if (url != null) {
+    const refusal = metadataProxy.metadataRefusal(url)
+    if (refusal != "") {
+      fail failures.Failed { message: refusal }
+    }
+  }
+  let target: string | null = null
+  if (url != null) {
+    target = owners.originOf(url)
+  }
+  const held = target == null ? run.sessionAtEntry : -1
+  let s = held
+  if (held < 0) {
+    const ensured = sessionLaunch.ensureBrowserSession(w, { origin: target, headless: null, tab: run.tab, births: true, downloads: null })
+    if (ensured.tab < 0) {
+      return { result: ensured.state == "unavailable" ? prompts.browserUnavailableOpen(ensured.note) : prompts.browserSessionRefused(ensured.note), outcome: "failed" }
+    }
+    s = ensured.tab
+  }
+  const persist = input.persist
+  if (persist != null) {
+    w.tabs[s].persist = persist
+  }
+  if (url != null) {
+    browserCall.acting(w, run, s)
+  }
+  const lease = persist == null ? "" : prompts.browserLease(run.tab, persist)
+  sessionNavigation.bringTabToFront(w, s)
+  const h = owners.holdOf(w, s)
+  const resolution = w.holds[h].resolution
+  if (url == null) {
+    return {
+      result: held < 0 ? prompts.browserOpenBlank(run.tab, resolution.source, resolution.label, lease) : prompts.browserOpenStays(run.tab, page.pageWhere(w, s), lease),
+      outcome: held < 0 || persist != null ? "succeeded" : "no-change"
+    }
+  }
+  const p = cdpPage.pageAt(w, h, w.tabs[s].target)
+  w.holds[h].pages[p].wiring.nav.seen = w.holds[h].pages[p].wiring.nav.seq
+  const ringMark = w.holds[h].pages[p].wiring.consoleRing.length
+  const openMarks = opsSettle.markAct(w, s)
+  const timeout = input.timeoutMs ?? 30000.0
+  const navDeadline = clampMs(timeout, 1000, sessionShapes.NAVIGATION_CAP_MS)
+  let response: cdpPage.Response | null = null
+  try {
+    response = sessionNavigation.firstNavigation(w, s, url, input.waitUntil ?? "load", navDeadline)
+  } catch (e: cdp.Protocol) {
+    if (!e.message.includes("net::ERR_ABORTED")) {
+      opsSettle.errorPageSettled(w, s)
+      fail cdp.Protocol { method: e.method, message: relayNamedFailure(w, s, url, e.message) }
+    }
+    opsSettle.settleAfterAct(w, s, 1000, openMarks)
+    const wired = opsSettle.wiringOf(w, s)
+    let notice: sessionShapes.DownloadNotice | null = null
+    if (wired != null) {
+      notice = wired.downloads.last
+    }
+    if (wired == null || wired.downloads.count == openMarks.downloads || notice == null) {
+      fail e
+    }
+    const arrived = notice.transfer == "" ? -1 : browserTransfers.at(w, notice.transfer)
+    if (arrived < 0 || w.transfers.list[arrived].state == "failed") {
+      return { result: prompts.browserOpenDownloadFailed(url, downloads.downloadWords(w, notice)), outcome: "failed" }
+    }
+    owners.approveWebOrigin(w, url)
+    return { result: prompts.browserOpenDownload(url, downloads.downloadWords(w, notice), page.pageWhere(w, s)), outcome: "succeeded" }
+  }
+  w.tabs[s].touched = false
+  owners.approveWebOrigin(w, url)
+  const status = response == null ? -1 : response.status
+  let statusBit = ""
+  if (response != null) {
+    statusBit = response.status >= 400 ? prompts.browserHttpStatus(response.status, response.statusText) : ` [${response.status}]`
+  }
+  const until = openMarks.at + navDeadline
+  const early = unlessNavigatingChars(w, s, until)
+  const moved = !early.done || early.value < 0 || opsSettle.pending(w, s, false)
+  if (moved) {
+    opsSettle.navigationLanded(w, s, until, input.waitUntil == "domcontentloaded")
+  }
+  let read = early
+  if (moved) {
+    read = opsSettle.pending(w, s, false) ? { done: false, value: -1 } : unlessNavigatingChars(w, s, until)
+  }
+  if (!read.done) {
+    return { result: prompts.browserOpenStillNavigating(url, page.navigatingWords(w, s, navDeadline, "the same call")), outcome: "failed" }
+  }
+  if (sessionShapes.isBrowserErrorPage(page.url(w, s))) {
+    return { result: page.failedNavigationWords("open", w, s, url, status), outcome: "failed" }
+  }
+  const landed = owners.originOf(page.url(w, s))
+  const wired = opsSettle.wiringOf(w, s)
+  let errs = 0
+  if (wired != null) {
+    const ring = wired.consoleRing
+    for (const entry of ring.slice(ringMark < ring.length ? ringMark : ring.length)) {
+      if (entry.kind == "pageerror") {
+        errs += 1
+      }
+    }
+  }
+  const census = read.value < 0 ? "" : prompts.browserCensus(read.value, errs)
+  const face = page.titleAndLayerNote(w, s)
+  const crossed = landed != target && landed.startsWith("http") ? prompts.browserLanded(landed, owners.originApproved(w, landed)) : ""
+  const recovered = run.crashedAtEntry && s == run.sessionAtEntry ? prompts.BROWSER_RECOVERED_NOTE : ""
+  if (s == run.sessionAtEntry) {
+    w.tabs[s].crashed = false
+  }
+  return { result: prompts.browserOpened(page.url(w, s), statusBit, face.title, resolution.source, resolution.label, crossed, census, face.layer, lease, recovered), outcome: "succeeded" }
+}
+
+function clampMs(value: float, low: int, high: int): int {
+  const n = Math.floor(value)
+  return n < low ? low : n > high ? high : n
+}
+
+function relayNamedFailure(w: sessionShapes.World, t: int, url: string, message: string): string {
+  const at = page.where(w, t)
+  let last: sessionShapes.NavFailure | null = null
+  if (at.p >= 0) {
+    last = w.holds[at.h].pages[at.p].wiring.navFailure
+  }
+  if (last == null || !message.startsWith("net::ERR_") || !message.includes(" at ")) {
+    return message
+  }
+  const q = url.indexOf("?")
+  const spelled = q == -1 ? url : `${url.slice(0, q)}?\u{2026}`
+  if (last.url != spelled || message.startsWith(`${last.errorText} at `)) {
+    return message
+  }
+  return `${last.errorText} at ${url}`
+}
+
+function flat(text: string): string {
+  let out = ""
+  let space = false
+  for (const piece of text.trim()) {
+    const c = piece.charCodeAt(0)
+    if (piece.length == 1 && (c == 32 || c >= 9 && c <= 13)) {
+      space = true
+    } else {
+      if (space && out != "") {
+        out += " "
+      }
+      space = false
+      out += piece
+    }
+  }
+  return out.toLowerCase()
+}
+
+function rendersText(mut w: sessionShapes.World, t: int, frame: string, needle: string, until: int): bool uses files, network, shell, clock, random fails cdp.Halted {
+  const at = page.where(w, t)
+  if (at.p < 0) {
+    return false
+  }
+  const fn = `() => { const body = document.querySelector('body'); if (!body) throw new Error('failed to find element matching selector "body"'); return (${page.DEEP_TEXT_OF})(body); }`
+  try {
+    const got = cdpPage.evaluate(w, at.h, at.target, frame, "main", fn, [], true, until)
+    return flat(cdp.text(got, "value")).includes(flat(needle))
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    return false
+  }
+}
+
+function holdsText(mut w: sessionShapes.World, t: int, frame: string, needle: string, rendered: bool, until: int): bool uses files, network, shell, clock, random fails cdp.Halted {
+  const at = page.where(w, t)
+  if (at.p < 0) {
+    return false
+  }
+  try {
+    const got = cdpPage.evaluate(w, at.h, at.target, frame, "main", PAGE_HOLDS_TEXT, [cdpPage.value(cdp.quote(needle)), cdpPage.value(rendered ? "true" : "false")], true, until)
+    return cdp.flag(got, "value")
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    return false
+  }
+}
+
+function textShows(mut w: sessionShapes.World, t: int, frame: string, needle: string, deadline: int): bool uses files, network, shell, clock, random fails cdp.Halted {
+  const until = clock.now() + deadline
+  while (true) {
+    const asked = clock.now()
+    if (holdsText(w, t, frame, needle, true, until) || rendersText(w, t, frame, needle, until)) {
+      return true
+    }
+    const now = clock.now()
+    if (now >= until) {
+      return false
+    }
+    const step = 4 * (now - asked) > TEXT_STEP_MS ? 4 * (now - asked) : TEXT_STEP_MS
+    const pause = now + (until - now < step ? until - now : step)
+    while (clock.now() < pause) {
+      opsSettle.pumpTab(w, t, pause)
+    }
+  }
+  return false
+}
+
+function textElsewhere(mut w: sessionShapes.World, t: int, needle: string, input: opsSchema.Input): string uses files, network, shell, clock, random fails cdp.Halted | failures.Failed {
+  let children: string[] = []
+  if (!opsSchema.frameGiven(input)) {
+    children = page.childFrames(w, t)
+  }
+  const at = page.where(w, t)
+  for (let i = 0; i < children.length; i += 1) {
+    const address = at.p < 0 ? "" : cdpPage.frameUrl(w, at.h, at.p, children[i])
+    if (owners.sessionAttached(w, t) && !owners.originApproved(w, owners.originOf(address))) {
+      continue
+    }
+    if (rendersText(w, t, children[i], needle, clock.now() + page.MISS_LOOK_MS)) {
+      return prompts.browserChildFrameHolds(i + 1, address.split("?")[0])
+    }
+  }
+  const frame = page.targetSurface(w, t, input)
+  if (holdsText(w, t, frame, needle, false, clock.now() + page.MISS_LOOK_MS)) {
+    return prompts.BROWSER_TEXT_HIDDEN
+  }
+  return ""
+}
+
+function waitMissWords(mut w: sessionShapes.World, t: int, input: opsSchema.Input, deadline: int): string uses files, network, shell, clock, random fails cdp.Halted | failures.Failed {
+  const where = page.pageWhere(w, t)
+  const selector = input.selector
+  if (selector != null && selector != "") {
+    const state = input.state ?? "visible"
+    const stood = state == "hidden" ? prompts.browserStillVisible(selector, deadline) : opsTargets.selectorMissWords(w, t, selector, deadline, input, state, "")
+    return prompts.browserWaitStateFailed(state, where, stood)
+  }
+  const text = input.text
+  if (text != null) {
+    return prompts.browserWaitTextFailed(where, deadline, textElsewhere(w, t, text, input))
+  }
+  return prompts.browserWaitNavigationFailed(deadline, where)
+}
+
+function waitForOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, deadline: int, t0: int, waited: string): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed {
+  const input = run.input
+  const selector = input.selector
+  const text = input.text
+  try {
+    if (selector != null && selector != "") {
+      const state = input.state ?? "visible"
+      const frame = page.targetSurface(w, s, input)
+      const at = page.where(w, s)
+      cdpQuery.waitForSelector(w, at.h, at.target, frame, selector, state, deadline)
+      const landedState = state == "hidden" ? prompts.BROWSER_HIDDEN_GONE : state == "visible" ? prompts.BROWSER_PRESENT_VISIBLE : prompts.BROWSER_PRESENT_ATTACHED
+      return { result: prompts.browserWaitSelector(selector, landedState, clock.now() - t0, page.pageWhere(w, s)), outcome: "succeeded" }
+    }
+    if (text != null) {
+      if (!textShows(w, s, page.targetSurface(w, s, input), text, deadline)) {
+        return { result: `${prompts.browserWaitFor(waited)}${waitMissWords(w, s, input, deadline)}`, outcome: "failed" }
+      }
+      return { result: prompts.browserWaitText(page.preview(text, 40), clock.now() - t0, page.pageWhere(w, s)), outcome: "succeeded" }
+    }
+    const wired = opsSettle.wiringOf(w, s)
+    if (wired != null && wired.navWatch.pendingUrl != null) {
+      opsSettle.navigationLanded(w, s, t0 + deadline, true)
+      if (opsSettle.pending(w, s, false)) {
+        return { result: prompts.browserWaitNavigationPending(page.navigatingWords(w, s, deadline, "the same call")), outcome: "failed" }
+      }
+      return { result: prompts.browserWaitLanded(page.url(w, s), clock.now() - t0), outcome: "succeeded" }
+    }
+    if (wired != null && wired.nav.seq > wired.nav.seen) {
+      const until = clock.now() + deadline
+      while (clock.now() < until) {
+        const at = page.where(w, s)
+        if (at.p < 0) {
+          break
+        }
+        try {
+          const state = cdpPage.evaluate(w, at.h, at.target, cdpPage.mainFrame(w, at.h, at.p), "main", "() => document.readyState", [], true, until)
+          if (cdp.text(state, "value") != "loading") {
+            break
+          }
+        } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+          break
+        }
+        opsSettle.pumpTab(w, s, clock.now() + 16)
+      }
+      return { result: prompts.browserWaitAlready(page.pageWhere(w, s), clock.now() - t0), outcome: "succeeded" }
+    }
+    const at = page.where(w, s)
+    cdpPage.waitNavigation(w, at.h, at.target, "domcontentloaded", deadline)
+    return { result: prompts.browserWaitLanded(page.url(w, s), clock.now() - t0), outcome: "succeeded" }
+  } catch (e: cdpQuery.WaitTimeout | cdpPage.NavigationTimeout) {
+    return { result: `${prompts.browserWaitFor(waited)}${waitMissWords(w, s, input, deadline)}`, outcome: "failed" }
+  }
+}
+
+function backOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | failures.Failed {
+  const gate = opsTargets.actOriginGate(w, s, run.input)
+  if (gate != "") {
+    return { result: gate, outcome: "failed" }
+  }
+  const at = page.where(w, s)
+  w.holds[at.h].pages[at.p].wiring.nav.seen = w.holds[at.h].pages[at.p].wiring.nav.seq
+  const before = page.url(w, s)
+  const response = cdpPage.goBack(w, at.h, at.target, "domcontentloaded", 15000)
+  const after = page.url(w, s)
+  if (response == null && after == before) {
+    return { result: prompts.BROWSER_BACK_NONE, outcome: "no-change" }
+  }
+  if (sessionShapes.isBrowserErrorPage(after)) {
+    return { result: page.failedNavigationWords("back", w, s, prompts.BROWSER_THE_EARLIER_PAGE, response == null ? -1 : response.status), outcome: "failed" }
+  }
+  const sameDocument = response == null && after.split("#")[0] == before.split("#")[0]
+  const how = response == null ? sameDocument ? "fragment" : "restored" : response.fromCache ? "cache" : ""
+  return { result: prompts.browserBack(after, response == null ? -1 : response.status, page.titleOf(w, s, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS), how), outcome: "succeeded" }
+}
+
+function reloadOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | failures.Failed {
+  const input = run.input
+  const gate = opsTargets.actOriginGate(w, s, input)
+  if (gate != "") {
+    return { result: gate, outcome: "failed" }
+  }
+  const at = page.where(w, s)
+  w.holds[at.h].pages[at.p].wiring.nav.seen = w.holds[at.h].pages[at.p].wiring.nav.seq
+  const failedBefore = w.holds[at.h].pages[at.p].wiring.navFailure
+  const reloading = failedBefore == null ? page.url(w, s) : failedBefore.url
+  const reloadDeadline = clampMs(input.timeoutMs ?? 30000.0, 1000, sessionShapes.NAVIGATION_CAP_MS)
+  let response: cdpPage.Response | null = null
+  try {
+    response = cdpPage.reload(w, at.h, at.target, input.waitUntil ?? "load", reloadDeadline)
+  } catch (e: cdpPage.NavigationTimeout) {
+    const wired = opsSettle.wiringOf(w, s)
+    if (wired == null || wired.nav.seq == wired.nav.seen || wired.navWatch.pendingUrl == null) {
+      fail e
+    }
+    return { result: prompts.browserReloadStillNavigating(page.url(w, s), page.navigatingWords(w, s, reloadDeadline, "waitFor")), outcome: "failed" }
+  }
+  if (sessionShapes.isBrowserErrorPage(page.url(w, s))) {
+    return { result: page.failedNavigationWords("reload", w, s, reloading, response == null ? -1 : response.status), outcome: "failed" }
+  }
+  let statusBit = ""
+  if (response != null) {
+    statusBit = response.status >= 400 ? prompts.browserHttpStatus(response.status, response.statusText) : ` [${response.status}]`
+  }
+  const recovered = run.crashedAtEntry ? prompts.BROWSER_RECOVERED_NOTE : ""
+  w.tabs[s].crashed = false
+  return { result: prompts.browserReloaded(page.url(w, s), statusBit, page.titleOf(w, s, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS), recovered), outcome: "succeeded" }
+}

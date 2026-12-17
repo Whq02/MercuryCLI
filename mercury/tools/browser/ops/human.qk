@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function humanMoveTo(x: float, y: float): string fails NotYet {
+  fail NotYet { asked: `moving the pointer to ${x}, ${y}` }
+}

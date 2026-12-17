@@ -1,0 +1,24 @@
+function browserEmulationSends(input: opsSchema.Input): bool {
+  const emulation = input.emulation
+  if (emulation == null || emulation.kind != "map") {
+    return false
+  }
+  const headers = emulation.map.get("headers")
+  const credentials = emulation.map.get("credentials")
+  return headers != null || credentials != null
+}
+
+function browserDownloadActs(input: opsSchema.Input): bool {
+  const id = input.downloadId
+  if (input.op != "download" || id != null && id != "") {
+    return false
+  }
+  const url = input.url
+  const selector = input.selector
+  return url != null && url != "" || selector != null && selector != ""
+}
+
+function isReadOnly(input: opsSchema.Input): bool {
+  const op = input.op
+  return op == "status" || op == "waitFor" || op == "extract" || op == "console" || op == "info" || op == "viewport" && !browserEmulationSends(input) || op == "devices" || op == "download" && !browserDownloadActs(input)
+}

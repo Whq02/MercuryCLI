@@ -1,0 +1,634 @@
+type RelayFailure = { target: string, code: string, at: int }
+
+type Proxy = { id: int, port: int, listener: int, closed: bool, refusals: int, last: string, failures: RelayFailure[], arrivals: string[], open: int[], finished: int[] }
+
+const HEAD_LIMIT = 65536
+const CONNECT_LIMIT = 30000
+const SLICE = 65536
+const FAILURE_FRESH = 15000
+
+let proxies: Proxy[] = []
+let serial = 0
+
+door function register(port: int, listener: int): int {
+  serial += 1
+  proxies.push({ id: serial, port, listener, closed: false, refusals: 0, last: "", failures: [], arrivals: [], open: [], finished: [] })
+  return serial
+}
+
+door function closing(id: int): bool {
+  for (const p of proxies) {
+    if (p.id == id) {
+      return p.closed
+    }
+  }
+  return true
+}
+
+door function portOf(id: int): int {
+  for (const p of proxies) {
+    if (p.id == id) {
+      return p.port
+    }
+  }
+  return 0
+}
+
+door function refused(id: int, reason: string) {
+  for (let i = 0; i < proxies.length; i += 1) {
+    if (proxies[i].id == id) {
+      proxies[i].refusals += 1
+      proxies[i].last = reason
+    }
+  }
+}
+
+door function refusal(id: int): sessionShapes.NetworkRefusal {
+  for (const p of proxies) {
+    if (p.id == id) {
+      let last: string | null = null
+      if (p.refusals > 0) {
+        last = p.last
+      }
+      return { count: p.refusals, last }
+    }
+  }
+  return { count: 0, last: null }
+}
+
+door function unreachable(id: int, target: string, code: string, at: int) {
+  for (let i = 0; i < proxies.length; i += 1) {
+    if (proxies[i].id == id) {
+      let kept: RelayFailure[] = []
+      for (const f of proxies[i].failures) {
+        if (f.target != target) {
+          kept.push(f)
+        }
+      }
+      kept.push({ target, code, at })
+      proxies[i].failures = kept.length > 32 ? kept.slice(1) : kept
+    }
+  }
+}
+
+door function failures(id: int): RelayFailure[] {
+  for (const p of proxies) {
+    if (p.id == id) {
+      return p.failures
+    }
+  }
+  return []
+}
+
+door function arrived(id: int, origin: string) {
+  for (let i = 0; i < proxies.length; i += 1) {
+    if (proxies[i].id == id && !proxies[i].arrivals.includes(origin)) {
+      proxies[i].arrivals.push(origin)
+    }
+  }
+}
+
+door function arrivals(id: int): string[] {
+  for (const p of proxies) {
+    if (p.id == id) {
+      return p.arrivals
+    }
+  }
+  return []
+}
+
+door function track(id: int, fd: int): bool {
+  for (let i = 0; i < proxies.length; i += 1) {
+    if (proxies[i].id == id) {
+      if (proxies[i].closed) {
+        return false
+      }
+      proxies[i].open.push(fd)
+      return true
+    }
+  }
+  return false
+}
+
+door function release(id: int, fd: int): bool {
+  for (let i = 0; i < proxies.length; i += 1) {
+    if (proxies[i].id == id) {
+      if (!proxies[i].open.includes(fd)) {
+        return false
+      }
+      let kept: int[] = []
+      for (const f of proxies[i].open) {
+        if (f != fd) {
+          kept.push(f)
+        }
+      }
+      proxies[i].open = kept
+      return true
+    }
+  }
+  return false
+}
+
+door function finish(id: int, handler: int) {
+  for (let i = 0; i < proxies.length; i += 1) {
+    if (proxies[i].id == id) {
+      proxies[i].finished.push(handler)
+    }
+  }
+}
+
+door function finishedHandlers(id: int): int[] {
+  for (let i = 0; i < proxies.length; i += 1) {
+    if (proxies[i].id == id) {
+      const done = proxies[i].finished
+      proxies[i].finished = []
+      return done
+    }
+  }
+  return []
+}
+
+door function shut(id: int): int[] {
+  for (let i = 0; i < proxies.length; i += 1) {
+    if (proxies[i].id == id) {
+      proxies[i].closed = true
+      const open = proxies[i].open
+      const listener = proxies[i].listener
+      proxies[i].open = []
+      proxies[i].listener = -1
+      return listener < 0 ? open : [listener, ...open]
+    }
+  }
+  return []
+}
+
+door function forget(id: int) {
+  let kept: Proxy[] = []
+  for (const p of proxies) {
+    if (p.id != id) {
+      kept.push(p)
+    }
+  }
+  proxies = kept
+}
+
+door function keep(id: int, listener: int): int uses network, clock {
+  return jobs.kept(spawn serve(id, listener))
+}
+
+function chromeNetErrorFor(code: string): string {
+  switch (code) {
+    case "ECONNREFUSED":
+      return "ERR_CONNECTION_REFUSED"
+    case "ECONNRESET":
+      return "ERR_CONNECTION_RESET"
+    case "ECONNABORTED":
+      return "ERR_CONNECTION_ABORTED"
+    case "ETIMEDOUT":
+      return "ERR_CONNECTION_TIMED_OUT"
+    case "EHOSTUNREACH", "ENETUNREACH":
+      return "ERR_ADDRESS_UNREACHABLE"
+    case "ENOTFOUND", "EAI_AGAIN":
+      return "ERR_NAME_NOT_RESOLVED"
+    case "EPIPE":
+      return "ERR_CONNECTION_ABORTED"
+  }
+  return "ERR_CONNECTION_FAILED"
+}
+
+function startMetadataProxy(): int uses network, clock, random {
+  let tries = 0
+  while (tries < 64) {
+    const draw = random.bytes(2)
+    const port = 20000 + ((draw[0] << 8 | draw[1]) % 40000)
+    try {
+      const listener = network.listen("127.0.0.1", port)
+      const id = register(port, listener)
+      keep(id, listener)
+      return id
+    } catch (e: network.Taken) {
+      tries += 1
+    }
+  }
+  return -1
+}
+
+function close(id: int) uses network {
+  if (id < 0) {
+    return
+  }
+  for (const fd of shut(id)) {
+    network.close(fd)
+  }
+}
+
+function relayFailureFor(id: int, url: string): string | null uses clock {
+  if (id < 0) {
+    return null
+  }
+  const origin = owners.originOf(url)
+  if (origin == "unparseable:") {
+    return null
+  }
+  let hit: RelayFailure | null = null
+  for (const f of failures(id)) {
+    if (f.target == url) {
+      hit = f
+    }
+  }
+  if (hit == null) {
+    for (const f of failures(id)) {
+      if (f.target == origin) {
+        hit = f
+      }
+    }
+  }
+  if (hit == null || clock.now() - hit.at > FAILURE_FRESH) {
+    return null
+  }
+  return hit.code
+}
+
+function serve(id: int, listener: int): int uses network, clock {
+  let handlers: Job<int>[] = []
+  let ids: int[] = []
+  let next = 0
+  while (!closing(id)) {
+    try {
+      const fd = network.accept(listener, 250)
+      if (!track(id, fd)) {
+        network.close(fd)
+      } else {
+        next += 1
+        ids.push(next)
+        handlers.push(spawn handle(id, fd, next))
+      }
+    } catch (e: network.TimedOut) {
+    } catch (e: network.Closed) {
+      break
+    }
+    const done = finishedHandlers(id)
+    if (done.length > 0) {
+      let keptJobs: Job<int>[] = []
+      let keptIds: int[] = []
+      for (let i = 0; i < handlers.length; i += 1) {
+        if (done.includes(ids[i])) {
+          await handlers[i]
+        } else {
+          keptJobs.push(handlers[i])
+          keptIds.push(ids[i])
+        }
+      }
+      handlers = keptJobs
+      ids = keptIds
+    }
+  }
+  for (const fd of shut(id)) {
+    network.close(fd)
+  }
+  for (const job of handlers) {
+    await job
+  }
+  forget(id)
+  return 0
+}
+
+type Head = { method: string, target: string, version: string, lines: string[], rest: int[], ok: bool }
+
+function readHead(fd: int): Head uses network {
+  let buffer: int[] = []
+  let text = ""
+  while (text.indexOf("\r\n\r\n") < 0) {
+    if (buffer.length > HEAD_LIMIT) {
+      return { method: "", target: "", version: "", lines: [], rest: [], ok: false }
+    }
+    try {
+      const got = network.receive(fd, SLICE, CONNECT_LIMIT)
+      if (got.length == 0) {
+        return { method: "", target: "", version: "", lines: [], rest: [], ok: false }
+      }
+      for (const b of got) {
+        buffer.push(b)
+      }
+      text += String.fromCharCode(...got)
+    } catch (e: network.TimedOut | network.Closed) {
+      return { method: "", target: "", version: "", lines: [], rest: [], ok: false }
+    }
+  }
+  const end = text.indexOf("\r\n\r\n")
+  const lines = text.slice(0, end).split("\r\n")
+  const first = lines[0].split(" ")
+  if (first.length < 3) {
+    return { method: "", target: "", version: "", lines: [], rest: [], ok: false }
+  }
+  return { method: first[0], target: first[1], version: first[2], lines: lines.slice(1), rest: buffer.slice(end + 4), ok: true }
+}
+
+function handle(id: int, fd: int, handler: int): int uses network, clock {
+  const head = readHead(fd)
+  if (head.ok) {
+    if (head.method == "CONNECT") {
+      tunnel(id, fd, head)
+    } else {
+      forward(id, fd, head)
+    }
+  }
+  hangUp(id, fd)
+  finish(id, handler)
+  return 0
+}
+
+function hangUp(id: int, fd: int) uses network {
+  if (release(id, fd)) {
+    network.close(fd)
+  }
+}
+
+function destination(host: string): string {
+  const bare = bareHost(host)
+  if (metadataHost(bare)) {
+    return prompts.browserMetadataRefused(bare)
+  }
+  return ""
+}
+
+function bareHost(host: string): string {
+  let h = host.toLowerCase()
+  if (h.startsWith("[") && h.endsWith("]")) {
+    h = h.slice(1, h.length - 1)
+  }
+  if (h.endsWith(".")) {
+    h = h.slice(0, h.length - 1)
+  }
+  return h
+}
+
+function metadataHost(host: string): bool {
+  if (host == "metadata.google.internal" || host == "metadata.goog") {
+    return true
+  }
+  const v4 = ipv4(host)
+  if (v4 != null) {
+    return v4[0] == 169 && v4[1] == 254 || v4[0] == 100 && v4[1] == 100 && v4[2] == 100 && v4[3] == 200
+  }
+  const v6 = ipv6(host)
+  if (v6 == null) {
+    return false
+  }
+  const fd00ec2 = v6[0] == 0xfd00 && v6[1] == 0x0ec2 && v6[2] == 0 && v6[3] == 0 && v6[4] == 0 && v6[5] == 0 && v6[6] == 0 && v6[7] == 0x0254
+  const head = v6[0] == 0 && v6[1] == 0 && v6[2] == 0 && v6[3] == 0 && v6[4] == 0
+  const nat64 = v6[0] == 0x64 && v6[1] == 0xff9b && v6[2] == 0 && v6[3] == 0 && v6[4] == 0 && v6[5] == 0
+  const mapped = head && v6[5] == 0xffff
+  const compat = head && v6[5] == 0
+  const translated = v6[0] == 0 && v6[1] == 0 && v6[2] == 0 && v6[3] == 0 && v6[4] == 0xffff && v6[5] == 0
+  const link = v6[6] == 0xa9fe
+  const alibaba = v6[6] == 0x6464 && v6[7] == 0x64c8
+  return fd00ec2 || (compat || nat64 || translated) && link || (compat || nat64 || translated) && alibaba || mapped && (link || alibaba)
+}
+
+function ipv4(host: string): int[] | null {
+  const parts = host.split(".")
+  if (parts.length != 4) {
+    return null
+  }
+  let out: int[] = []
+  for (const part of parts) {
+    if (part == "" || part.length > 3) {
+      return null
+    }
+    for (const c of part.bytes()) {
+      if (c < 48 || c > 57) {
+        return null
+      }
+    }
+    const n = parseInt(part)
+    if (n == null || n > 255) {
+      return null
+    }
+    out.push(n)
+  }
+  return out
+}
+
+function ipv6(host: string): int[] | null {
+  if (!host.includes(":")) {
+    return null
+  }
+  let text = host
+  let tail: int[] = []
+  const lastColon = text.lastIndexOf(":")
+  const lastPart = text.slice(lastColon + 1)
+  if (lastPart.includes(".")) {
+    const v4 = ipv4(lastPart)
+    if (v4 == null) {
+      return null
+    }
+    tail = [v4[0] << 8 | v4[1], v4[2] << 8 | v4[3]]
+    text = `${text.slice(0, lastColon + 1)}0:0`
+  }
+  const halves = text.split("::")
+  if (halves.length > 2) {
+    return null
+  }
+  let left: string[] = []
+  if (halves[0] != "") {
+    left = halves[0].split(":")
+  }
+  let right: string[] = []
+  if (halves.length == 2 && halves[1] != "") {
+    right = halves[1].split(":")
+  }
+  let words: int[] = []
+  for (const part of left) {
+    const n = parseInt(part, 16)
+    if (n == null || part.length > 4 || part == "") {
+      return null
+    }
+    words.push(n)
+  }
+  let back: int[] = []
+  for (const part of right) {
+    const n = parseInt(part, 16)
+    if (n == null || part.length > 4 || part == "") {
+      return null
+    }
+    back.push(n)
+  }
+  if (halves.length == 2) {
+    const fill = 8 - words.length - back.length
+    if (fill < 0) {
+      return null
+    }
+    for (let i = 0; i < fill; i += 1) {
+      words.push(0)
+    }
+  }
+  for (const n of back) {
+    words.push(n)
+  }
+  if (tail.length == 2) {
+    if (words.length != 8) {
+      return null
+    }
+    words = words.slice(0, 6).concat(tail)
+  }
+  return words.length == 8 ? words : null
+}
+
+function refuse(id: int, fd: int, reason: string, connect: bool) uses network {
+  refused(id, reason)
+  const body = reason.bytes()
+  const head = connect ? `HTTP/1.1 403 Forbidden\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n` : `HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n`
+  try {
+    network.send(fd, head.bytes().concat(body))
+  } catch (e: network.Closed) {
+  }
+}
+
+function hostPort(authority: string, port: int): Endpoint {
+  if (authority.startsWith("[")) {
+    const close = authority.indexOf("]")
+    const host = close < 0 ? authority : authority.slice(0, close + 1)
+    const after = close < 0 ? "" : authority.slice(close + 1)
+    let n: int | null = null
+    if (after.startsWith(":")) {
+      n = parseInt(after.slice(1))
+    }
+    return { host, port: n ?? port }
+  }
+  const colon = authority.lastIndexOf(":")
+  if (colon < 0) {
+    return { host: authority, port }
+  }
+  const n = parseInt(authority.slice(colon + 1))
+  return { host: authority.slice(0, colon), port: n ?? port }
+}
+
+type Endpoint = { host: string, port: int }
+
+function dial(id: int, target: string, at: Endpoint): int uses network, clock {
+  const host = bareHost(at.host)
+  try {
+    return network.open(host, at.port, CONNECT_LIMIT)
+  } catch (e: network.TimedOut) {
+    unreachable(id, target, "ETIMEDOUT", clock.now())
+  } catch (e: network.Unreachable) {
+    unreachable(id, target, ipv4(host) != null || ipv6(host) != null || host == "localhost" ? "ECONNREFUSED" : "EUNKNOWN", clock.now())
+  }
+  return -1
+}
+
+function tunnel(id: int, fd: int, head: Head) uses network, clock {
+  const at = hostPort(head.target, 443)
+  const origin = at.port == 443 ? `https://${at.host.toLowerCase()}` : `https://${at.host.toLowerCase()}:${at.port}`
+  arrived(id, origin)
+  const refusal = destination(at.host)
+  if (refusal != "") {
+    refuse(id, fd, refusal, true)
+    return
+  }
+  if (closing(id)) {
+    return
+  }
+  const up = dial(id, origin, at)
+  if (up < 0) {
+    return
+  }
+  if (!track(id, up)) {
+    network.close(up)
+    return
+  }
+  try {
+    network.send(fd, "HTTP/1.1 200 Connection Established\r\n\r\n".bytes())
+    if (head.rest.length > 0) {
+      network.send(up, head.rest)
+    }
+  } catch (e: network.Closed) {
+    hangUp(id, up)
+    return
+  }
+  relay(id, fd, up)
+}
+
+function forward(id: int, fd: int, head: Head) uses network, clock {
+  const parsed = owners.parseUrl(head.target)
+  const origin = parsed == null ? "null" : owners.originOf(head.target)
+  arrived(id, origin)
+  let upgrade = false
+  for (const line of head.lines) {
+    if (line.toLowerCase().startsWith("upgrade:")) {
+      upgrade = true
+    }
+  }
+  if (parsed == null || parsed.scheme != "http" && !(upgrade && parsed.scheme == "ws")) {
+    refuse(id, fd, upgrade ? "The browser upgrade target is not an HTTP or WebSocket URL." : "The browser proxy accepts HTTP requests or HTTPS tunnels only.", false)
+    return
+  }
+  const refusal = destination(parsed.host)
+  if (refusal != "") {
+    refuse(id, fd, refusal, false)
+    return
+  }
+  if (closing(id)) {
+    return
+  }
+  const at: Endpoint = { host: parsed.host, port: parsed.port == "" ? 80 : parseInt(parsed.port) ?? 80 }
+  const up = dial(id, head.target, at)
+  if (up < 0) {
+    return
+  }
+  if (!track(id, up)) {
+    network.close(up)
+    return
+  }
+  let lines: string[] = [`${head.method} ${parsed.path}${parsed.query == "" ? "" : `?${parsed.query}`} ${head.version}`]
+  for (const line of head.lines) {
+    const lower = line.toLowerCase()
+    if (lower.startsWith("proxy-") || !upgrade && lower.startsWith("connection:")) {
+      continue
+    }
+    lines.push(line)
+  }
+  if (!upgrade) {
+    lines.push("Connection: close")
+  }
+  try {
+    network.send(up, `${lines.join("\r\n")}\r\n\r\n`.bytes().concat(head.rest))
+  } catch (e: network.Closed) {
+    hangUp(id, up)
+    return
+  }
+  relay(id, fd, up)
+}
+
+function relay(id: int, down: int, up: int) uses network, clock {
+  const back = spawn pipe(id, up, down)
+  pipe(id, down, up)
+  await back
+}
+
+function pipe(id: int, from: int, to: int): int uses network, clock {
+  while (!closing(id)) {
+    try {
+      const got = network.receive(from, SLICE, 600000)
+      if (got.length == 0) {
+        break
+      }
+      network.send(to, got)
+    } catch (e: network.TimedOut) {
+    } catch (e: network.Closed) {
+      break
+    }
+  }
+  hangUp(id, from)
+  hangUp(id, to)
+  return 0
+}
+
+function metadataRefusal(url: string): string {
+  const parsed = owners.parseUrl(url)
+  if (parsed == null) {
+    return ""
+  }
+  return destination(parsed.host)
+}

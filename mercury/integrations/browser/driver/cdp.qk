@@ -1,0 +1,173 @@
+failure Protocol { method: string, message: string }
+
+failure Halted
+
+const SLICE = 100
+
+function hold(w: sessionShapes.World, id: int): int {
+  for (let i = 0; i < w.holds.length; i += 1) {
+    if (w.holds[i].id == id && !w.holds[i].gone) {
+      return i
+    }
+  }
+  return -1
+}
+
+function post(mut w: sessionShapes.World, h: int, session: string, method: string, params: string): int uses network, random {
+  const id = w.holds[h].seq
+  w.holds[h].seq += 1
+  if (!w.holds[h].connected) {
+    return id
+  }
+  const tail = session == "" ? "" : `,"sessionId":${quote(session)}`
+  let wire = w.holds[h].wire
+  cdpSocket.send(wire, `{"id":${id},"method":${quote(method)},"params":${params}${tail}}`)
+  w.holds[h].wire = wire
+  if (!wire.open) {
+    w.holds[h].connected = false
+  }
+  return id
+}
+
+function call(mut w: sessionShapes.World, h: int, session: string, method: string, params: string): json.Value uses files, network, shell, clock, random fails Protocol | Halted {
+  return callWithin(w, h, session, method, params, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+}
+
+function callWithin(mut w: sessionShapes.World, h: int, session: string, method: string, params: string, limitMs: int): json.Value uses files, network, shell, clock, random fails Protocol | Halted {
+  if (h < 0 || h >= w.holds.length || !w.holds[h].connected) {
+    fail Protocol { method, message: `Protocol error (${method}): Connection closed.` }
+  }
+  const holdId = w.holds[h].id
+  const id = post(w, h, session, method, params)
+  const until = clock.now() + limitMs
+  while (true) {
+    const at = hold(w, holdId)
+    if (at < 0 || !w.holds[at].connected) {
+      fail Protocol { method, message: `Protocol error (${method}): Connection closed.` }
+    }
+    if (session != "" && !wiring.sessionAlive(w, at, session)) {
+      fail Protocol { method, message: `Protocol error (${method}): Session closed. Most likely the page has been closed.` }
+    }
+    const now = clock.now()
+    if (now >= until) {
+      fail Protocol { method, message: `${method} timed out. Increase the 'protocolTimeout' setting in launch/connect calls for a higher timeout if needed.` }
+    }
+    if (browserActor.halting(w.owner)) {
+      w.halted = true
+      fail Halted
+    }
+    const got = pumpFor(w, at, now + SLICE < until ? now + SLICE : until, id)
+    if (got != null) {
+      const error = field(got, "error")
+      if (error != null) {
+        const message = text(error, "message")
+        const data = text(error, "data")
+        fail Protocol { method, message: `Protocol error (${method}): ${message}${data == "" ? "" : ` ${data}`}` }
+      }
+      return field(got, "result")
+    }
+  }
+  return null
+}
+
+function pump(mut w: sessionShapes.World, h: int, until: int) uses files, network, shell, clock, random {
+  pumpFor(w, h, until, -1)
+}
+
+function pumpFor(mut w: sessionShapes.World, h: int, until: int, awaited: int): json.Value uses files, network, shell, clock, random {
+  const holdId = w.holds[h].id
+  let wire = w.holds[h].wire
+  const messages = cdpSocket.poll(wire, until)
+  w.holds[h].wire = wire
+  if (!wire.open) {
+    w.holds[h].connected = false
+  }
+  let answer: json.Value = null
+  for (const m of messages) {
+    const v = json.parse(m) catch {
+      continue
+    }
+    const at = hold(w, holdId)
+    if (at < 0) {
+      return answer
+    }
+    const id = field(v, "id")
+    if (id != null && id.kind == "int") {
+      if (id.int == awaited) {
+        answer = v
+      } else {
+        wiring.answered(w, at, id.int, v)
+      }
+    } else {
+      wiring.event(w, at, text(v, "method"), text(v, "sessionId"), field(v, "params"))
+    }
+  }
+  const at = hold(w, holdId)
+  if (at >= 0 && !w.holds[at].connected) {
+    wiring.disconnected(w, at)
+  } else if (at >= 0) {
+    births.tick(w, at)
+  }
+  return answer
+}
+
+function field(v: json.Value, key: string): json.Value {
+  if (v != null && v.kind == "map") {
+    const found = v.map.get(key)
+    if (found != null) {
+      return found
+    }
+  }
+  return null
+}
+
+function text(v: json.Value, key: string): string {
+  const found = field(v, key)
+  return found != null && found.kind == "string" ? found.string : ""
+}
+
+function maybe(v: json.Value, key: string): string | null {
+  const found = field(v, key)
+  return found != null && found.kind == "string" ? found.string : null
+}
+
+function whole(v: json.Value, key: string): int {
+  const found = field(v, key)
+  if (found != null && found.kind == "int") {
+    return found.int
+  }
+  if (found != null && found.kind == "decimal") {
+    const read = parseFloat(found.literal)
+    return isNaN(read) ? 0 : Math.trunc(read)
+  }
+  return 0
+}
+
+function number(v: json.Value, key: string): float {
+  const found = field(v, key)
+  if (found != null && found.kind == "int") {
+    return 0.0 + found.int
+  }
+  if (found != null && found.kind == "decimal") {
+    return parseFloat(found.literal)
+  }
+  return 0.0
+}
+
+function flag(v: json.Value, key: string): bool {
+  const found = field(v, key)
+  return found != null && found.kind == "bool" && found.bool
+}
+
+function list(v: json.Value, key: string): json.Value[] {
+  const found = field(v, key)
+  return found != null && found.kind == "list" ? found.list : []
+}
+
+function quote(s: string): string {
+  return wirecore.quote(s)
+}
+
+function floatText(n: float): string {
+  return `${n}`
+}

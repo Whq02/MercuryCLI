@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function sendUpload(selector: string): browserOps.OpDone fails NotYet {
+  fail NotYet { asked: `the upload to ${selector}` }
+}

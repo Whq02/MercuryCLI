@@ -1,0 +1,234 @@
+const HIDDEN_WORDS = `el => {
+    const above = (node) => node.assignedSlot ?? node.parentElement ?? (node.getRootNode() instanceof ShadowRoot ? node.getRootNode().host : null);
+    const part = (node) => ({ tag: node.tagName.toLowerCase(), id: node.id, cls: typeof node.className === 'string' ? node.className : '' });
+    let hider = null;
+    let how = '';
+    for (let cur = el; cur !== null && hider === null; cur = above(cur)) {
+        if (getComputedStyle(cur).display !== 'none')
+            continue;
+        hider = cur;
+        how = cur.hasAttribute('hidden') ? 'the hidden attribute' : 'display:none';
+    }
+    if (hider === null && getComputedStyle(el).visibility !== 'visible') {
+        hider = el;
+        how = \`visibility:\${getComputedStyle(el).visibility}\`;
+        for (let cur = above(el); cur !== null && getComputedStyle(cur).visibility !== 'visible'; cur = above(cur))
+            hider = cur;
+    }
+    if (hider === null) {
+        const box = el.getBoundingClientRect();
+        if (box.width > 0 && box.height > 0)
+            return null;
+        hider = el;
+        how = 'zero-sized';
+    }
+    let control = null;
+    for (let cur = el; cur !== null && control === null; cur = cur === hider ? null : above(cur)) {
+        if (cur.id !== '')
+            control = document.querySelector(\`[aria-controls~="\${CSS.escape(cur.id)}"]\`);
+    }
+    return { hider: part(hider), how, control: control === null ? null : { ...part(control), expanded: control.getAttribute('aria-expanded') } };
+}`
+
+const SHADOW_HOST_OF = `wanted => {
+    const within = (scope) => {
+        for (const el of scope.querySelectorAll('*')) {
+            const shadow = el.shadowRoot;
+            if (shadow === null)
+                continue;
+            if (shadow.querySelector(wanted) !== null)
+                return { tag: el.tagName.toLowerCase(), id: el.id, cls: typeof el.className === 'string' ? el.className : '' };
+            const deeper = within(shadow);
+            if (deeper !== null)
+                return deeper;
+        }
+        return null;
+    };
+    return within(document);
+}`
+
+type Found = { object: string, frame: string }
+
+function framesDiagnosis(w: sessionShapes.World, t: int): string {
+  const at = page.where(w, t)
+  if (at.p < 0) {
+    return ""
+  }
+  const children = cdpPage.childFrames(w, at.h, at.p)
+  if (children.length == 0) {
+    return ""
+  }
+  let urls: string[] = []
+  for (const child of children.slice(0, 3)) {
+    urls.push(cdpPage.frameUrl(w, at.h, at.p, child).split("?")[0])
+  }
+  return prompts.browserFramesDiagnosis(children.length, urls.join(", "))
+}
+
+function checkedTarget(w: sessionShapes.World, t: int, frame: string): sessionShapes.CheckedTarget {
+  const at = page.where(w, t)
+  const main = at.p < 0 ? "" : cdpPage.mainFrame(w, at.h, at.p)
+  let held: string | null = null
+  if (frame != main) {
+    held = frame
+  }
+  return { tab: w.tabs[t].tab, page: w.tabs[t].target, frame: held }
+}
+
+function replacedSinceCheck(op: string, w: sessionShapes.World, t: int, bound: sessionShapes.CheckedTarget | null, frame: string): string {
+  if (bound == null || bound.tab != w.tabs[t].tab) {
+    return ""
+  }
+  if (bound.page != w.tabs[t].target) {
+    return prompts.browserOtherPage(op, w.tabs[t].tab)
+  }
+  const at = page.where(w, t)
+  const main = at.p < 0 ? "" : cdpPage.mainFrame(w, at.h, at.p)
+  let now: string | null = null
+  if (frame != main) {
+    now = frame
+  }
+  if (bound.frame != now) {
+    return prompts.browserOtherFrame(op)
+  }
+  return ""
+}
+
+function actOriginGate(mut w: sessionShapes.World, t: int, input: opsSchema.Input): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const op = input.op
+  const checked = owners.consumeCheckedActOrigin(w, op)
+  const live = page.targetOrigin(w, t, input)
+  let bound: sessionShapes.CheckedTarget | null = null
+  if (checked != null) {
+    bound = checked.bound
+  }
+  const replaced = replacedSinceCheck(op, w, t, bound, page.targetSurface(w, t, input))
+  if (replaced != "") {
+    return replaced
+  }
+  let judged: string | null = null
+  if (checked != null && (bound == null || bound.tab == w.tabs[t].tab)) {
+    judged = checked.origin
+  }
+  if (judged != null && judged != live) {
+    return prompts.browserMoved(op, judged, live)
+  }
+  if (judged == null && owners.sessionAttached(w, t) && live.startsWith("http") && !owners.originApproved(w, live)) {
+    return opsSchema.frameGiven(input) ? prompts.browserOtherFrame(op) : prompts.browserOtherPage(op, w.tabs[t].tab)
+  }
+  owners.approveWebOrigin(w, judged ?? live)
+  return ""
+}
+
+function actDeadline(input: opsSchema.Input): int {
+  const asked = input.timeoutMs ?? 10000.0
+  const n = Math.floor(asked)
+  return n < 250 ? 250 : n > opsSchema.WAIT_CAP_MS ? opsSchema.WAIT_CAP_MS : n
+}
+
+function framedOnly(mut w: sessionShapes.World, t: int, selector: string): string uses files, network, shell, clock, random fails cdp.Halted {
+  const at = page.where(w, t)
+  if (at.p < 0) {
+    return ""
+  }
+  const children = cdpPage.childFrames(w, at.h, at.p)
+  if (children.length == 0) {
+    return ""
+  }
+  try {
+    const top = cdpQuery.query(w, at.h, at.target, cdpPage.mainFrame(w, at.h, at.p), "main", "", selector, clock.now() + page.MISS_LOOK_MS)
+    if (top != null) {
+      return ""
+    }
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    return ""
+  }
+  for (const child of children) {
+    try {
+      const found = cdpQuery.query(w, at.h, at.target, child, "main", "", selector, clock.now() + page.MISS_LOOK_MS)
+      if (found != null) {
+        return cdpPage.frameUrl(w, at.h, at.p, child).split("?")[0]
+      }
+    } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    }
+  }
+  return ""
+}
+
+function hiddenWords(mut w: sessionShapes.World, t: int, frame: string, object: string): string uses files, network, shell, clock, random fails cdp.Halted {
+  const at = page.where(w, t)
+  try {
+    const session = cdpPage.frameSession(w, at.h, at.p, frame)
+    const got = cdpPage.onObject(w, at.h, session, object, HIDDEN_WORDS, [cdpPage.handle(object)], true, clock.now() + page.MISS_LOOK_MS)
+    const read = cdp.field(got, "value")
+    if (read == null) {
+      return ""
+    }
+    const hider = cdp.field(read, "hider")
+    const control = cdp.field(read, "control")
+    const expanded = control == null ? "" : cdp.text(control, "expanded")
+    const opens = control == null ? "" : prompts.browserControls(page.elementName(cdp.text(control, "tag"), cdp.text(control, "id"), cdp.text(control, "cls")), expanded == "true" || expanded == "false" ? expanded : "")
+    return prompts.browserHiddenBy(page.elementName(cdp.text(hider, "tag"), cdp.text(hider, "id"), cdp.text(hider, "cls")), cdp.text(read, "how"), opens)
+  } catch (e: cdp.Protocol | cdpPage.Thrown) {
+    return ""
+  }
+}
+
+function shadowHostOf(mut w: sessionShapes.World, t: int, selector: string, frame: string): string uses files, network, shell, clock, random fails cdp.Halted {
+  const at = page.where(w, t)
+  try {
+    const got = cdpPage.evaluate(w, at.h, at.target, frame, "main", SHADOW_HOST_OF, [cdpPage.value(cdp.quote(selector))], true, clock.now() + page.MISS_LOOK_MS)
+    const host = cdp.field(got, "value")
+    if (host == null) {
+      return ""
+    }
+    return page.elementName(cdp.text(host, "tag"), cdp.text(host, "id"), cdp.text(host, "cls"))
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    return ""
+  }
+}
+
+function selectorMissWords(mut w: sessionShapes.World, t: int, selector: string, deadline: int, input: opsSchema.Input, watched: string, absentNote: string): string uses files, network, shell, clock, random fails cdp.Halted | failures.Failed {
+  const frame = page.targetSurface(w, t, input)
+  const at = page.where(w, t)
+  let attached = "absent"
+  if (watched == "visible") {
+    try {
+      const found = cdpQuery.query(w, at.h, at.target, frame, "main", "", selector, clock.now() + page.MISS_LOOK_MS)
+      if (found != null) {
+        attached = hiddenWords(w, t, frame, found)
+      }
+    } catch (e: cdp.Protocol) {
+      attached = e.message.includes("timed out") ? "unanswered" : "absent"
+    } catch (e: cdpPage.Detached | cdpPage.Thrown) {
+    }
+  }
+  const framed = opsSchema.frameGiven(input) ? "" : framedOnly(w, t, selector)
+  const layer = page.coveringLayerNote(w, t)
+  const host = shadowHostOf(w, t, selector, frame)
+  if (attached != "absent" && attached != "unanswered") {
+    return prompts.browserNeverVisible(selector, deadline, attached, layer)
+  }
+  if (framed != "") {
+    return prompts.browserFramedTarget(selector, framed)
+  }
+  if (attached == "unanswered") {
+    return prompts.browserUnanswered(selector, deadline, page.MISS_LOOK_MS)
+  }
+  const where = host == "" ? framesDiagnosis(w, t) : prompts.browserInShadow(host, selector)
+  return prompts.browserNoElement(selector, deadline, absentNote, where, layer)
+}
+
+function resolveReadTarget(mut w: sessionShapes.World, t: int, selector: string, deadline: int, input: opsSchema.Input): Found uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const frame = page.targetSurface(w, t, input)
+  const at = page.where(w, t)
+  try {
+    const found = cdpQuery.waitForSelector(w, at.h, at.target, frame, selector, "attached", deadline)
+    if (found == null) {
+      fail failures.Failed { message: prompts.browserNoElementPlain(selector, deadline) }
+    }
+    return { object: found, frame }
+  } catch (e: cdpQuery.WaitTimeout) {
+    fail failures.Failed { message: selectorMissWords(w, t, selector, deadline, input, "attached", "") }
+  }
+}

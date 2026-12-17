@@ -1,0 +1,652 @@
+const FIRST_HINTS = ["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform"]
+
+const DEFAULT_VIEWPORT: sessionShapes.Viewport = { width: 1280, height: 800, deviceScaleFactor: 1.0, isMobile: false, hasTouch: false, isLandscape: false }
+
+function quoted(value: string): string {
+  return `"${value.split("\\").join("\\\\").split("\"").join("\\\"")}"`
+}
+
+function brands(list: sessionShapes.BrandVersion[]): string {
+  let out: string[] = []
+  for (const entry of list) {
+    out.push(`${quoted(entry.brand)};v=${quoted(entry.version)}`)
+  }
+  return out.join(", ")
+}
+
+function hintHeaders(identity: sessionShapes.PageIdentity): sessionShapes.Header[] | null {
+  const meta = identity.userAgentMetadata
+  if (meta == null) {
+    return null
+  }
+  return [
+    { name: "sec-ch-ua", value: brands(meta.brands) },
+    { name: "sec-ch-ua-mobile", value: meta.mobile ? "?1" : "?0" },
+    { name: "sec-ch-ua-platform", value: quoted(meta.platform) },
+    { name: "sec-ch-ua-platform-version", value: quoted(meta.platformVersion) },
+    { name: "sec-ch-ua-arch", value: quoted(meta.architecture) },
+    { name: "sec-ch-ua-bitness", value: quoted(meta.bitness) },
+    { name: "sec-ch-ua-model", value: quoted(meta.model) },
+    { name: "sec-ch-ua-full-version", value: quoted(meta.fullVersion) },
+    { name: "sec-ch-ua-full-version-list", value: brands(meta.fullVersionList) },
+    { name: "sec-ch-ua-wow64", value: meta.wow64 ? "?1" : "?0" }
+  ]
+}
+
+function hint(hints: sessionShapes.Header[] | null, name: string): string | null {
+  if (hints == null) {
+    return null
+  }
+  for (const h of hints) {
+    if (h.name == name) {
+      return h.value
+    }
+  }
+  return null
+}
+
+function identityJson(identity: sessionShapes.PageIdentity): string {
+  const meta = identity.userAgentMetadata
+  const base = `"userAgent":${cdp.quote(identity.userAgent)},"acceptLanguage":${cdp.quote(identity.acceptLanguage)},"platform":${cdp.quote(identity.platform)}`
+  if (meta == null) {
+    return `{${base}}`
+  }
+  return `{${base},"userAgentMetadata":{"brands":${brandList(meta.brands)},"fullVersionList":${brandList(meta.fullVersionList)},"fullVersion":${cdp.quote(meta.fullVersion)},"platform":${cdp.quote(meta.platform)},"platformVersion":${cdp.quote(meta.platformVersion)},"architecture":${cdp.quote(meta.architecture)},"bitness":${cdp.quote(meta.bitness)},"model":${cdp.quote(meta.model)},"mobile":${meta.mobile},"wow64":${meta.wow64}}}`
+}
+
+function brandList(list: sessionShapes.BrandVersion[]): string {
+  let out: string[] = []
+  for (const b of list) {
+    out.push(`{"brand":${cdp.quote(b.brand)},"version":${cdp.quote(b.version)}}`)
+  }
+  return `[${out.join(",")}]`
+}
+
+function headersJson(headers: sessionShapes.Header[]): string {
+  let out: string[] = []
+  for (const h of headers) {
+    out.push(`${cdp.quote(h.name)}:${cdp.quote(h.value)}`)
+  }
+  return `{${out.join(",")}}`
+}
+
+function takesHints(url: string): bool {
+  const parsed = owners.parseUrl(url)
+  if (parsed == null) {
+    return false
+  }
+  if (parsed.scheme == "https") {
+    return true
+  }
+  if (parsed.scheme != "http") {
+    return false
+  }
+  let host = parsed.host
+  if (host.endsWith(".")) {
+    host = host.slice(0, host.length - 1)
+  }
+  return host == "localhost" || host.endsWith(".localhost") || loopbackLiteral(host) || host == "[::1]"
+}
+
+function loopbackLiteral(host: string): bool {
+  const parts = host.split(".")
+  if (parts.length != 4 || parts[0] != "127") {
+    return false
+  }
+  for (const part of parts) {
+    if (part == "" || parseInt(part) == null) {
+      return false
+    }
+  }
+  return true
+}
+
+function presentedOf(kit: sessionShapes.PageKit): sessionShapes.PagePresented {
+  const presented = kit.presented
+  if (presented != null) {
+    return presented
+  }
+  const born = kit.born
+  if (born != null) {
+    return born
+  }
+  return { identity: kit.identity, languages: kit.languages, timeZone: kit.timeZone, locale: null, headers: null, touch: false }
+}
+
+function presentToFrame(mut w: sessionShapes.World, h: int, session: string, kit: sessionShapes.PageKit, born: bool) uses network, random {
+  const presented = presentedOf(kit)
+  const identity = presented.identity
+  if (identity != null) {
+    cdp.post(w, h, session, "Emulation.setUserAgentOverride", identityJson(identity))
+  }
+  if (presented.touch || !born) {
+    cdp.post(w, h, session, "Emulation.setTouchEmulationEnabled", `{"enabled":${presented.touch}}`)
+  }
+}
+
+function presentToFrames(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+  const kit = w.holds[h].pages[p].kit
+  for (const frame of kit.frames) {
+    presentToFrame(w, h, frame.session, kit, false)
+  }
+}
+
+function sessionOfFrame(w: sessionShapes.World, h: int, p: int, frame: string): string {
+  let at = frame
+  while (at != "") {
+    for (const held of w.holds[h].pages[p].kit.frames) {
+      if (held.target == at) {
+        return held.session
+      }
+    }
+    const f = cdpPage.frameAt(w, h, p, at)
+    at = f < 0 ? "" : w.holds[h].pages[p].frames[f].parent
+  }
+  return w.holds[h].pages[p].kit.session
+}
+
+function watchFrames(mut w: sessionShapes.World, h: int, session: string) uses network, random {
+  cdp.post(w, h, session, "Target.setAutoAttach", `{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true,"filter":[{"type":"iframe","exclude":false}]}`)
+}
+
+function childAttached(mut w: sessionShapes.World, h: int, p: int, parent: string, params: json.Value) uses files, network, shell, clock, random {
+  const session = cdp.text(params, "sessionId")
+  const info = cdp.field(params, "targetInfo")
+  if (cdp.text(info, "type") != "iframe") {
+    cdp.post(w, h, parent, "Target.detachFromTarget", `{"sessionId":${cdp.quote(session)}}`)
+    return
+  }
+  const target = cdp.text(info, "targetId")
+  w.holds[h].pages[p].kit.frames.push({ session, parent, target })
+  const kit = w.holds[h].pages[p].kit
+  presentToFrame(w, h, session, kit, true)
+  cdpPage.arm(w, h, session, true)
+  const id = cdp.post(w, h, session, "Page.getFrameTree", "{}")
+  wiring.waitFor(w, h, id, "tree", w.holds[h].pages[p].target, session)
+  cdp.post(w, h, session, "Page.addScriptToEvaluateOnNewDocument", `{"source":${cdp.quote(stealth.stealthSource(presentedOf(kit).languages))}}`)
+  watchFrames(w, h, session)
+  cdp.post(w, h, session, "Runtime.runIfWaitingForDebugger", "{}")
+}
+
+function childDetached(mut w: sessionShapes.World, h: int, p: int, session: string) {
+  let gone: string[] = [session]
+  while (gone.length > 0) {
+    const id = gone.pop() ?? ""
+    let kept: sessionShapes.FrameSession[] = []
+    for (const held of w.holds[h].pages[p].kit.frames) {
+      if (held.session == id) {
+        continue
+      }
+      if (held.parent == id) {
+        gone.push(held.session)
+      }
+      kept.push(held)
+    }
+    w.holds[h].pages[p].kit.frames = kept
+  }
+}
+
+function frameTree(mut w: sessionShapes.World, h: int, p: int, tree: json.Value, session: string) {
+  const frame = cdp.field(tree, "frame")
+  const id = cdp.text(frame, "id")
+  if (id == "") {
+    return
+  }
+  const at = cdpPage.ensureFrame(w, h, p, id, cdp.text(frame, "parentId"), session)
+  if (w.holds[h].pages[p].frames[at].url == "") {
+    w.holds[h].pages[p].frames[at].url = `${cdp.text(frame, "url")}${cdp.text(frame, "urlFragment")}`
+    w.holds[h].pages[p].frames[at].name = cdp.text(frame, "name")
+    if (cdp.text(frame, "parentId") == "") {
+      w.holds[h].pages[p].url = w.holds[h].pages[p].frames[at].url
+    }
+  }
+  for (const child of cdp.list(tree, "childFrames")) {
+    frameTree(w, h, p, child, session)
+  }
+  if (cdp.text(frame, "parentId") == "") {
+    const birth = w.holds[h].pages[p].birth
+    if (birth != null && !birth.ready) {
+      let b = birth
+      b.ready = true
+      w.holds[h].pages[p].birth = b
+    }
+  }
+}
+
+function newPage(mut w: sessionShapes.World, h: int, target: string, session: string, url: string, kit: sessionShapes.PageKit, birth: sessionShapes.Birth | null): int {
+  w.holds[h].pages.push({
+    target, session, url, frames: [{ id: target, parent: "", url, name: "", loader: "", events: [], started: false, session }], contexts: [], requests: [], viewport: null,
+    closed: false, crashed: false, kit, wiring: sessionShapes.newWiring(), birth, observe: null, mend: null, opening: null, consoleWaits: [], shown: "", emulation: null
+  })
+  return w.holds[h].pages.length - 1
+}
+
+function initPage(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+  const session = w.holds[h].pages[p].session
+  cdpPage.arm(w, h, session, false)
+  const id = cdp.post(w, h, session, "Page.getFrameTree", "{}")
+  wiring.waitFor(w, h, id, "tree", w.holds[h].pages[p].target, session)
+  cdpPage.viewport(w, h, p, DEFAULT_VIEWPORT)
+}
+
+function pageAttached(mut w: sessionShapes.World, h: int, params: json.Value) uses files, network, shell, clock, random {
+  const info = cdp.field(params, "targetInfo")
+  const session = cdp.text(params, "sessionId")
+  if (cdp.text(info, "type") != "page") {
+    return
+  }
+  if (cdpPage.pageAt(w, h, cdp.text(info, "targetId")) >= 0) {
+    cdp.post(w, h, "", "Target.detachFromTarget", `{"sessionId":${cdp.quote(session)}}`)
+    return
+  }
+  if (!cdp.flag(params, "waitingForDebugger")) {
+    cdp.post(w, h, "", "Target.detachFromTarget", `{"sessionId":${cdp.quote(session)}}`)
+    return
+  }
+  bornPage(w, h, session, info)
+}
+
+function openerTab(w: sessionShapes.World, h: int, opener: string): int {
+  if (opener == "") {
+    return -1
+  }
+  return wiring.tabOf(w, h, opener)
+}
+
+function bornPage(mut w: sessionShapes.World, h: int, session: string, info: json.Value) uses files, network, shell, clock, random {
+  const target = cdp.text(info, "targetId")
+  const openerId = cdp.text(info, "openerId")
+  const opener = openerTab(w, h, openerId)
+  const openerPage = opener < 0 ? -1 : cdpPage.pageAt(w, h, w.tabs[opener].target)
+  let inherited: sessionShapes.PagePresented | null = null
+  if (openerPage >= 0) {
+    inherited = w.holds[h].pages[openerPage].kit.presented
+  }
+  const presented = inherited ?? w.holds[h].baseline
+  const kit: sessionShapes.PageKit = { session, identity: w.holds[h].baseline.identity, languages: w.holds[h].baseline.languages, timeZone: w.holds[h].baseline.timeZone, presented: null, born: inherited, fetchHeld: false, firstRequestUnarmed: false, frames: [] }
+  const keep = opener >= 0 && w.tabs[opener].acting > 0
+  let openerName: string | null = null
+  if (opener >= 0) {
+    openerName = w.tabs[opener].tab
+  }
+  const birth: sessionShapes.Birth = { opener: openerName, keep, posted: false, ready: false, due: 0, waited: false, died: 0, watching: true }
+  const p = newPage(w, h, target, session, cdp.text(info, "url"), kit, birth)
+  let opening: string | null = null
+  if (openerPage >= 0) {
+    opening = w.holds[h].pages[openerPage].opening
+    w.holds[h].pages[openerPage].opening = null
+  }
+  const identity = presented.identity
+  let hints: sessionShapes.Header[] | null = null
+  if (identity != null && opening != null && takesHints(opening)) {
+    hints = hintHeaders(identity)
+  }
+  let armed: sessionShapes.Header[] = []
+  if (hints != null) {
+    for (const name of FIRST_HINTS) {
+      armed.push({ name, value: hint(hints, name) ?? "" })
+    }
+  }
+  initPage(w, h, p)
+  if (identity != null) {
+    cdp.post(w, h, session, "Emulation.setUserAgentOverride", identityJson(identity))
+  }
+  cdp.post(w, h, session, "Emulation.setTimezoneOverride", `{"timezoneId":${cdp.quote(presented.timeZone)}}`)
+  const locale = presented.locale
+  if (locale != null) {
+    cdp.post(w, h, session, "Emulation.setLocaleOverride", `{"locale":${cdp.quote(locale)}}`)
+  }
+  cdp.post(w, h, session, "Emulation.setAutomationOverride", `{"enabled":false}`)
+  cdp.post(w, h, session, "Page.enable", "{}")
+  cdp.post(w, h, session, "Page.addScriptToEvaluateOnNewDocument", `{"source":${cdp.quote(stealth.stealthSource(presented.languages))}}`)
+  cdp.post(w, h, session, "Network.enable", "{}")
+  const own = presented.headers
+  if (own != null || hints != null) {
+    let merged: sessionShapes.Header[] = armed
+    for (const header of own ?? []) {
+      merged.push(header)
+    }
+    cdp.post(w, h, session, "Network.setExtraHTTPHeaders", `{"headers":${headersJson(merged)}}`)
+  }
+  if (w.holds[h].downloads == null) {
+    cdp.post(w, h, session, "Browser.setDownloadBehavior", `{"behavior":"deny","eventsEnabled":true}`)
+  }
+  w.holds[h].pages[p].observe = { first: null, early: [], done: identity == null }
+  if (openerId != "" && identity != null) {
+    let mended: sessionShapes.Header[] | null = null
+    if (hints != null) {
+      mended = own ?? []
+    }
+    mendFirstRequest(w, h, p, hints, mended)
+  }
+  watchFrames(w, h, session)
+  cdp.post(w, h, session, "Runtime.runIfWaitingForDebugger", "{}")
+  if (openerId != "" && opener < 0) {
+    cdp.post(w, h, "", "Target.closeTarget", `{"targetId":${cdp.quote(target)}}`)
+    dropBirth(w, h, target)
+  }
+}
+
+function dropBirth(mut w: sessionShapes.World, h: int, target: string) {
+  owners.dropPage(w, h, target)
+}
+
+function mendFirstRequest(mut w: sessionShapes.World, h: int, p: int, hints: sessionShapes.Header[] | null, own: sessionShapes.Header[] | null) uses network, random {
+  w.holds[h].pages[p].mend = { armed: own != null, own, hints: hints ?? [] }
+  cdp.post(w, h, w.holds[h].pages[p].session, "Fetch.enable", `{"patterns":[{"resourceType":"Document","requestStage":"Request"}]}`)
+}
+
+function disarm(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+  const mend = w.holds[h].pages[p].mend
+  if (mend == null || !mend.armed) {
+    return
+  }
+  let m = mend
+  m.armed = false
+  w.holds[h].pages[p].mend = m
+  cdp.post(w, h, w.holds[h].pages[p].session, "Network.setExtraHTTPHeaders", `{"headers":${headersJson(m.own ?? [])}}`)
+}
+
+function observed(mut w: sessionShapes.World, h: int, p: int, method: string, params: json.Value) uses network, random {
+  const mend = w.holds[h].pages[p].mend
+  if (mend != null) {
+    if (method == "Fetch.requestPaused") {
+      mended(w, h, p, params)
+    } else if (method == "Page.frameNavigated" && cdp.text(cdp.field(params, "frame"), "parentId") == "") {
+      disarm(w, h, p)
+      w.holds[h].pages[p].mend = null
+      if (!w.holds[h].pages[p].kit.fetchHeld) {
+        cdp.post(w, h, w.holds[h].pages[p].session, "Fetch.disable", "{}")
+      }
+    }
+  }
+  const observe = w.holds[h].pages[p].observe
+  if (observe == null || observe.done) {
+    return
+  }
+  let o = observe
+  if (method == "Network.requestWillBeSent") {
+    if (o.first == null && cdp.text(params, "type") == "Document" && cdp.text(params, "frameId") == w.holds[h].pages[p].target) {
+      const id = cdp.text(params, "requestId")
+      o.first = id
+      for (const early of o.early) {
+        if (early.request == id) {
+          inspect(w, h, p, early.headers)
+          return
+        }
+      }
+    }
+  } else if (method == "Network.requestWillBeSentExtraInfo") {
+    const id = cdp.text(params, "requestId")
+    if (o.first == id) {
+      inspect(w, h, p, cdp.field(params, "headers"))
+      return
+    }
+    if (o.first == null) {
+      o.early.push({ request: id, headers: cdp.field(params, "headers") })
+    }
+  }
+  w.holds[h].pages[p].observe = o
+}
+
+function inspect(mut w: sessionShapes.World, h: int, p: int, headers: json.Value) {
+  const kit = w.holds[h].pages[p].kit
+  const identity = presentedOf(kit).identity
+  if (identity != null) {
+    const hints = hintHeaders(identity)
+    let unarmed = false
+    let agent: string | null = null
+    if (headers != null && headers.kind == "map") {
+      for (const name of headers.map.keys()) {
+        const value = headers.map.get(name)
+        const said = value == null ? "" : value.kind == "string" ? value.string : json.stringify(value)
+        const lower = name.toLowerCase()
+        if (lower == "user-agent") {
+          agent = said
+        }
+        if (lower.startsWith("sec-ch-ua")) {
+          const wanted = hint(hints, lower)
+          if (hints == null || wanted != null && wanted != said) {
+            unarmed = true
+          }
+        }
+      }
+    }
+    w.holds[h].pages[p].kit.firstRequestUnarmed = agent != identity.userAgent || unarmed
+  }
+  w.holds[h].pages[p].observe = { first: null, early: [], done: true }
+}
+
+function mended(mut w: sessionShapes.World, h: int, p: int, params: json.Value) uses network, random {
+  const request = cdp.field(params, "request")
+  const birth = w.holds[h].pages[p].birth
+  if (cdp.text(request, "method") != "GET" && birth != null) {
+    let b = birth
+    b.posted = true
+    w.holds[h].pages[p].birth = b
+  }
+  const mend = w.holds[h].pages[p].mend
+  let hints: sessionShapes.Header[] | null = null
+  if (mend != null && mend.hints.length > 0) {
+    hints = mend.hints
+  }
+  const stray = mend != null && mend.armed && !takesHints(cdp.text(request, "url"))
+  disarm(w, h, p)
+  let moved = false
+  let out: string[] = []
+  const headers = cdp.field(request, "headers")
+  if (headers != null && headers.kind == "map") {
+    for (const name of headers.map.keys()) {
+      const raw = headers.map.get(name)
+      const value = raw == null ? "" : raw.kind == "string" ? raw.string : json.stringify(raw)
+      const lower = name.toLowerCase()
+      let wanted: string | null = value
+      if (lower.startsWith("sec-ch-ua")) {
+        if (hints == null || stray && FIRST_HINTS.includes(lower)) {
+          wanted = null
+        } else {
+          wanted = hint(hints, lower) ?? value
+        }
+      }
+      if (wanted != value) {
+        moved = true
+      }
+      if (wanted != null) {
+        out.push(`{"name":${cdp.quote(name)},"value":${cdp.quote(wanted)}}`)
+      }
+    }
+  }
+  const tail = moved ? `,"headers":[${out.join(",")}]` : ""
+  cdp.post(w, h, w.holds[h].pages[p].session, "Fetch.continueRequest", `{"requestId":${cdp.quote(cdp.text(params, "requestId"))}${tail}}`)
+}
+
+function birthEvent(mut w: sessionShapes.World, h: int, p: int, method: string, params: json.Value, navigated: bool) uses files, network, shell, clock, random {
+  if (method == "Network.loadingFailed") {
+    const at = cdpPage.requestAt(w, h, p, cdp.text(params, "requestId"))
+    if (at >= 0) {
+      const entry = w.holds[h].pages[p].requests[at]
+      if (entry.type == "Document" && entry.frame == w.holds[h].pages[p].target) {
+        const chromeText = cdp.text(params, "errorText")
+        let relay: string | null = null
+        if (chromeText != "net::ERR_ABORTED") {
+          relay = metadataProxy.relayFailureFor(w.holds[h].proxy, entry.url)
+        }
+        const errorText = relay == null ? chromeText : `net::${metadataProxy.chromeNetErrorFor(relay)}`
+        if (errorText == "net::ERR_ABORTED") {
+          w.holds[h].pages[p].wiring.navWatch.abortedAt = clock.now()
+        } else {
+          w.holds[h].pages[p].wiring.navFailure = { url: wiring.redactUrl(entry.url), errorText, at: clock.now() }
+        }
+        wiring.capture(w, h, p, "net", prompts.browserNetFailed(entry.method, wiring.redactUrl(entry.url), errorText, "document"))
+      }
+    }
+  }
+  if (method == "Page.frameNavigated" && navigated) {
+    w.holds[h].pages[p].wiring.nav.seq += 1
+    const url = w.holds[h].pages[p].url
+    if (url.toLowerCase().startsWith("http:") || url.toLowerCase().startsWith("https:")) {
+      w.holds[h].pages[p].wiring.nav.web += 1
+    }
+    if (!sessionShapes.isBrowserErrorPage(url)) {
+      w.holds[h].pages[p].wiring.navFailure = null
+    }
+    wiring.capture(w, h, p, "nav", prompts.browserNavigated(wiring.redactUrl(url)))
+  }
+}
+
+function watchBirths(mut w: sessionShapes.World, h: int, downloads: sessionShapes.DownloadHome | null) uses files, network, shell, clock, random {
+  try {
+    cdp.call(w, h, "", "Target.setAutoAttach", `{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true,"filter":[{"type":"page","exclude":false}]}`)
+  } catch (e: cdp.Protocol) {
+    return
+  } catch (e: cdp.Halted) {
+    return
+  }
+  w.holds[h].watched = true
+  if (downloads == null) {
+    return
+  }
+  try {
+    cdp.call(w, h, "", "Browser.setDownloadBehavior", `{"behavior":"allowAndName","downloadPath":${cdp.quote(`${downloads.home}/incoming`)},"eventsEnabled":true}`)
+    w.holds[h].downloads = downloads
+  } catch (e: cdp.Protocol) {
+  } catch (e: cdp.Halted) {
+  }
+}
+
+function pageDetached(mut w: sessionShapes.World, h: int, session: string) uses files, network, shell, clock, random {
+  for (let p = 0; p < w.holds[h].pages.length; p += 1) {
+    if (w.holds[h].pages[p].session == session) {
+      if (w.holds[h].pages[p].birth != null) {
+        birthGone(w, h, p)
+      } else {
+        wiring.pageClosed(w, h, w.holds[h].pages[p].target)
+      }
+      return
+    }
+  }
+}
+
+function birthGone(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random {
+  const birth = w.holds[h].pages[p].birth
+  if (birth == null) {
+    return
+  }
+  const target = w.holds[h].pages[p].target
+  const opener = birth.opener
+  let download: sessionShapes.DownloadNotice | null = null
+  if (w.holds[h].downloads == null) {
+    download = w.holds[h].pages[p].wiring.downloads.last
+  }
+  if (download != null && opener != null) {
+    const t = owners.activeSession(w, opener)
+    if (t >= 0) {
+      const op = cdpPage.pageAt(w, h, w.tabs[t].target)
+      if (op >= 0) {
+        wiring.downloadInNewTab(w, h, op, download)
+      }
+    }
+  }
+  if (w.holds[h].downloads == null || !birth.keep) {
+    dropBirth(w, h, target)
+    return
+  }
+  let b = birth
+  b.died = clock.now() + 250
+  w.holds[h].pages[p].birth = b
+  w.holds[h].pages[p].closed = true
+}
+
+function tick(mut w: sessionShapes.World, h: int) uses files, network, shell, clock, random {
+  const now = clock.now()
+  let i = 0
+  while (i < w.holds[h].pages.length) {
+    const birth = w.holds[h].pages[i].birth
+    const target = w.holds[h].pages[i].target
+    if (birth != null && birth.died > 0 && now >= birth.died) {
+      dropBirth(w, h, target)
+      continue
+    }
+    if (birth != null && birth.died == 0 && birth.opener != null && birth.ready) {
+      if (birth.due == 0) {
+        const url = w.holds[h].pages[i].url
+        let b = birth
+        b.due = url == "" || url == "about:blank" ? now + 300 : now
+        w.holds[h].pages[i].birth = b
+      } else if (now >= birth.due) {
+        popup(w, h, i)
+        if (cdpPage.pageAt(w, h, target) == i) {
+          i += 1
+        }
+        continue
+      }
+    }
+    i += 1
+  }
+}
+
+function popup(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random {
+  const birth = w.holds[h].pages[p].birth
+  if (birth == null) {
+    return
+  }
+  const target = w.holds[h].pages[p].target
+  const openerName = birth.opener ?? ""
+  const t = owners.activeSession(w, openerName)
+  if (t < 0) {
+    cdp.post(w, h, "", "Target.closeTarget", `{"targetId":${cdp.quote(target)}}`)
+    dropBirth(w, h, target)
+    return
+  }
+  const openerPage = cdpPage.pageAt(w, h, w.tabs[t].target)
+  const url = w.holds[h].pages[p].url
+  const blank = url == "" || url == "about:blank"
+  if (w.holds[h].attached != null) {
+    sessionAttach.adoptPopup(w, h, p, t)
+    return
+  }
+  let download: sessionShapes.DownloadNotice | null = null
+  if (w.holds[h].downloads == null && blank) {
+    download = w.holds[h].pages[p].wiring.downloads.last
+  }
+  let name: string | null = null
+  if (birth.keep && download == null && !w.tabs[t].left && !w.disposed && !w.holds[h].pages[p].closed) {
+    const chosen = wiring.popupTabName(w)
+    name = chosen
+    w.holds[h].pages[p].birth = null
+    const kept = wiring.tabSession(w, h, chosen, target)
+    w.tabs[kept].openedBy = { tab: w.tabs[t].tab, op: w.tabs[t].actOp, posted: birth.posted }
+    w.tabs[kept].touched = true
+    owners.takeFront(w, kept)
+    owners.forgetEnded(w, chosen)
+    wiring.capture(w, h, p, "popup", prompts.browserPopupOpenedBy(w.tabs[t].actOp, w.tabs[t].tab))
+  }
+  if (download != null && openerPage >= 0) {
+    wiring.downloadInNewTab(w, h, openerPage, download)
+  } else if (openerPage >= 0) {
+    const shown = wiring.redactUrl(blank && url == "" ? "(unknown)" : url == "" ? "(unknown)" : url)
+    w.holds[h].pages[openerPage].wiring.popups.count += 1
+    w.holds[h].pages[openerPage].wiring.popups.last = shown
+    w.holds[h].pages[openerPage].wiring.popups.log.push({ url: shown, tab: name })
+    if (w.holds[h].pages[openerPage].wiring.popups.log.length > sessionShapes.POPUP_NOTES_KEPT) {
+      w.holds[h].pages[openerPage].wiring.popups.log = w.holds[h].pages[openerPage].wiring.popups.log.slice(1)
+    }
+    wiring.capture(w, h, openerPage, "popup", prompts.browserPopupCaptured(shown, name))
+  }
+  if (name == null) {
+    cdp.post(w, h, "", "Target.closeTarget", `{"targetId":${cdp.quote(target)}}`)
+    dropBirth(w, h, target)
+  }
+}
+
+function pending(w: sessionShapes.World, tab: string): bool {
+  for (const hold of w.holds) {
+    for (const page of hold.pages) {
+      const birth = page.birth
+      if (birth != null && birth.opener == tab && birth.keep) {
+        return true
+      }
+    }
+  }
+  return false
+}

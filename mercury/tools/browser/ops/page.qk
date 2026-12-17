@@ -1,0 +1,561 @@
+const DEEP_TEXT_OF = `function deepTextOf(root) {
+    const own = root.innerText ?? '';
+    const parts = [];
+    const seen = new Set();
+    const rendered = (node, ownerEl) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+            if ((node.textContent ?? '').trim() === '' || getComputedStyle(ownerEl).visibility !== 'visible')
+                return false;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return range.getClientRects().length > 0;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE)
+            return false;
+        const el = node;
+        if (el.getClientRects().length > 0)
+            return true;
+        return getComputedStyle(el).display === 'contents' && Array.from(el.childNodes).some(child => rendered(child, el));
+    };
+    const visitHost = (el, scopeRange) => {
+        const shadow = el.shadowRoot;
+        if (!(shadow instanceof ShadowRoot) || seen.has(shadow))
+            return;
+        const nodes = Array.from(shadow.childNodes).filter(n => n.nodeType === Node.ELEMENT_NODE || n.nodeType === Node.TEXT_NODE);
+        if (nodes.length === 0 || nodes.some(n => scopeRange.isPointInRange(n, 0)))
+            return;
+        seen.add(shadow);
+        const text = nodes
+            .map(n => !rendered(n, el)
+            ? ''
+            : n.nodeType === Node.TEXT_NODE
+                ? (n.textContent ?? '').trim()
+                : (n.innerText ?? ''))
+            .filter(chunk => chunk.trim() !== '')
+            .join('\\n')
+            .trim();
+        const tag = \`\${el.tagName.toLowerCase()}\${el.id ? \`#\${el.id}\` : ''}\`;
+        if (text !== '')
+            parts.push(\`[shadow root of \${tag}]\\n\${text}\`);
+        walk(shadow);
+    };
+    const walk = (scope) => {
+        const scopeRange = document.createRange();
+        scopeRange.selectNodeContents(scope);
+        if (scope instanceof Element)
+            visitHost(scope, scopeRange);
+        for (const el of Array.from(scope.querySelectorAll('*')))
+            visitHost(el, scopeRange);
+    };
+    walk(root);
+    if (parts.length === 0)
+        return own;
+    const head = own.trim();
+    return head === '' ? parts.join('\\n') : \`\${head}\\n\${parts.join('\\n')}\`;
+}`
+
+const TITLE_AND_LAYER_IN = `function titleAndLayerIn(roots) {
+    const above = (el) => el.assignedSlot ?? el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? el.getRootNode().host : null);
+    const held = new Map();
+    for (let i = 1; i <= 5; i++) {
+        for (let j = 1; j <= 5; j++) {
+            const stack = document.elementsFromPoint((innerWidth * i) / 6, (innerHeight * j) / 6);
+            let root = null;
+            for (let cur = stack[0] ?? null; cur !== null && cur !== document.body && cur !== document.documentElement; cur = above(cur)) {
+                if (getComputedStyle(cur).position === 'fixed' || cur.matches(roots))
+                    root = cur;
+            }
+            const over = root;
+            if (over === null)
+                continue;
+            const seen = held.get(over) ?? { points: 0, overPage: false };
+            held.set(over, { points: seen.points + 1, overPage: seen.overPage || stack.some(el => el !== document.body && el !== document.documentElement && !over.contains(el)) });
+        }
+    }
+    const most = [...held].sort((a, b) => b[1].points - a[1].points)[0];
+    if (most === undefined || most[1].points <= 12 || !most[1].overPage)
+        return { title: document.title, layer: null };
+    const el = most[0];
+    return { title: document.title, layer: { tag: el.tagName.toLowerCase(), id: el.id, cls: typeof el.className === 'string' ? el.className : '', words: (el.innerText ?? '').replace(/\\s+/g, ' ').trim().slice(0, 400) } };
+}`
+
+const MISS_LOOK_MS = 1000
+const LAYER_ROOT = "dialog, [role=\"dialog\"], [role=\"alertdialog\"], [aria-modal=\"true\"]"
+const PAGE_WORDS_CAP = 80
+
+const ACTIONABLE_ROLES = ["button", "link", "textbox", "searchbox", "checkbox", "radio", "combobox", "listbox", "option", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "switch", "slider", "spinbutton"]
+
+type Where = { h: int, p: int, target: string }
+
+type LayerSeen = { tag: string, id: string, cls: string, words: string }
+
+type Face = { title: string, layer: string }
+
+function where(w: sessionShapes.World, t: int): Where {
+  const h = owners.holdOf(w, t)
+  const p = h < 0 ? -1 : cdpPage.pageAt(w, h, w.tabs[t].target)
+  return { h, p, target: w.tabs[t].target }
+}
+
+function viewportOf(w: sessionShapes.World, at: Where): sessionShapes.Viewport | null {
+  if (at.p < 0) {
+    return null
+  }
+  return w.holds[at.h].pages[at.p].viewport
+}
+
+function navFailureOf(w: sessionShapes.World, at: Where): sessionShapes.NavFailure | null {
+  if (at.p < 0) {
+    return null
+  }
+  return w.holds[at.h].pages[at.p].wiring.navFailure
+}
+
+function url(w: sessionShapes.World, t: int): string {
+  const at = where(w, t)
+  return at.p < 0 ? "" : w.holds[at.h].pages[at.p].url
+}
+
+function localClock(at: int): string uses files, shell {
+  const zone = localtime.load()
+  const civil = dates.civil(localtime.local(zone, at))
+  if (civil == null) {
+    return ""
+  }
+  return `${two(civil.hour)}:${two(civil.minute)}:${two(civil.second)}.${three(civil.milli)}`
+}
+
+function two(n: int): string {
+  return n < 10 ? `0${n}` : `${n}`
+}
+
+function three(n: int): string {
+  return n < 10 ? `00${n}` : n < 100 ? `0${n}` : `${n}`
+}
+
+function preview(text: string, cap: int): string {
+  return wiring.utf16Length(text) > cap ? `${wiring.slice16(text, cap)}\u{2026}` : text
+}
+
+function pageWords(text: string): string {
+  let out = ""
+  let run = false
+  for (const piece of text) {
+    const c = piece.codePointAt(0)
+    const control = c <= 0x1f || c >= 0x7f && c <= 0x9f || c == 0x2028 || c == 0x2029
+    if (control) {
+      if (!run) {
+        out += " "
+        run = true
+      }
+    } else {
+      out += piece
+      run = false
+    }
+  }
+  return preview(out, PAGE_WORDS_CAP)
+}
+
+function elementName(tag: string, id: string, cls: string): string {
+  let classes: string[] = []
+  for (const part of cls.split(" ")) {
+    const trimmed = part.trim()
+    if (trimmed != "" && classes.length < 2) {
+      classes.push(trimmed)
+    }
+  }
+  const joined = classes.join(".")
+  return pageWords(`${tag}${id == "" ? "" : `#${id}`}${joined == "" ? "" : `.${joined}`}`)
+}
+
+function titleOf(mut w: sessionShapes.World, t: int, limit: int): string uses files, network, shell, clock, random {
+  const at = where(w, t)
+  if (at.p < 0) {
+    return ""
+  }
+  try {
+    const got = cdpPage.evaluate(w, at.h, at.target, cdpPage.mainFrame(w, at.h, at.p), "utility", "() => document.title", [], true, clock.now() + limit)
+    return cdp.text(got, "value")
+  } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown) {
+    return ""
+  }
+}
+
+function tabLine(mut w: sessionShapes.World, t: int): string uses files, network, shell, clock, random {
+  const title = w.tabs[t].crashed ? "" : titleOf(w, t, 1000)
+  const at = where(w, t)
+  let viewport = ""
+  let device = ""
+  if (at.p >= 0) {
+    const vp = w.holds[at.h].pages[at.p].viewport
+    if (vp != null) {
+      viewport = prompts.browserViewportFact(vp.width, vp.height)
+    } else if (!owners.sessionAttached(w, t)) {
+      viewport = prompts.browserViewportFact(-1, -1)
+    }
+    const held = browserEmulation.heldDevice(w, at.h, at.p)
+    if (held != null) {
+      device = held.device ?? ""
+    }
+  }
+  return prompts.browserTabLine(w.tabs[t].tab, pageWhere(w, t), title, w.tabs[t].serial, viewport, device, w.tabs[t].persist, w.tabs[t].crashed)
+}
+
+function statusReport(mut w: sessionShapes.World, input: opsSchema.Input): string uses files, network, shell, clock, random {
+  let lines: string[] = [prompts.BROWSER_DRIVER_LINE]
+  const resolution = browserResolver.resolveBrowser()
+  const ok = resolution.ok
+  const missing = resolution.unavailable
+  if (ok != null) {
+    lines.push(prompts.browserResolution(ok.source, ok.label, browserResolver.browserVersionOf(ok.executablePath) ?? "", ok.executablePath))
+  } else if (missing != null) {
+    lines.push(prompts.browserUnavailable(missing.note, missing.remedies))
+  }
+  let installed: string[] = []
+  for (const b of browserResolver.detectInstalledBrowsers()) {
+    installed.push(`${b.label} (${b.executablePath})`)
+  }
+  lines.push(prompts.browserInstalled(installed, prompts.BROWSER_INSTALLED_NOT_DRIVEN))
+  let managed: string[] = []
+  let first = ""
+  for (const m of browserResolver.listManagedBrowsers()) {
+    if (first == "") {
+      first = m.buildId
+    }
+    managed.push(prompts.browserManagedEntry(m.buildId, bytesMegabytes(m.sizeBytes)))
+  }
+  lines.push(prompts.browserManagedCache(managed, first))
+  sessionAttach.refreshAttachedTabs(w)
+  const attached = owners.attachedBrowser(w)
+  if (attached != null) {
+    lines.push(prompts.browserAttachedLine(attached.endpoint, attached.product))
+  }
+  const tabs = owners.browserTabs(w)
+  const live = attached == null && tabs.length == 1 && w.tabs[tabs[0]].tab == sessionShapes.MAIN_TAB ? tabs[0] : -1
+  if (tabs.length == 0 || live >= 0) {
+    if (live >= 0) {
+      const at = where(w, live)
+      const vp = viewportOf(w, at)
+      lines.push(prompts.browserSessionOpen(url(w, live), vp == null ? -1 : vp.width, vp == null ? -1 : vp.height, w.tabs[live].crashed))
+    } else {
+      lines.push(prompts.BROWSER_SESSION_NONE)
+    }
+  } else {
+    const offset = input.offset ?? 0.0
+    const limit = input.limit ?? 50.0
+    const start = clamp(Math.floor(offset), 0, tabs.length)
+    const count = Math.floor(limit) < 1 ? 1 : Math.floor(limit)
+    const shown = tabs.slice(start, start + count)
+    lines.push(prompts.browserSessionTabs(tabs.length, start))
+    for (const t of shown) {
+      lines.push(`  ${tabLine(w, t)}`)
+    }
+    if (start + shown.length < tabs.length) {
+      lines.push(prompts.browserMoreTabs(tabs.length - start - shown.length, start + shown.length))
+    }
+  }
+  let sandbox = false
+  for (const t of tabs) {
+    const h = owners.holdOf(w, t)
+    if (h >= 0 && w.holds[h].sandboxDowngraded) {
+      sandbox = true
+    }
+  }
+  if (sandbox) {
+    lines.push(prompts.BROWSER_SANDBOX_DOWNGRADED)
+  }
+  const grants = owners.approvedOriginList(w)
+  if (grants.length > 0) {
+    lines.push(prompts.browserApprovedOrigins(grants))
+  }
+  lines.push(attached == null ? prompts.BROWSER_APPROVAL_RULE_LINE : prompts.BROWSER_ATTACHED_RULE_LINE)
+  let others: string[] = []
+  for (const row of browserActor.liveBrowserSessionCensus()) {
+    if (row.owner != w.owner) {
+      others.push(row.lane)
+    }
+  }
+  if (others.length > 0) {
+    lines.push(prompts.browserOtherSessions(others, sessionCap.browserSessionCap()))
+  }
+  return lines.join("\n")
+}
+
+function clamp(n: int, low: int, high: int): int {
+  return n < low ? low : n > high ? high : n
+}
+
+function serializeAxTree(node: cdpAccessibility.Serialized | null): string {
+  if (node == null) {
+    return prompts.BROWSER_EMPTY_TREE
+  }
+  let lines: string[] = []
+  walkAx(node, 0, false, lines)
+  return lines.join("\n")
+}
+
+function walkAx(n: cdpAccessibility.Serialized, depth: int, framed: bool, mut lines: string[]) {
+  let head: string[] = []
+  if (n.role != "") {
+    head.push(n.role)
+  }
+  if (n.name != "") {
+    head.push(cdp.quote(n.name))
+  }
+  let state: string[] = []
+  if (n.value != "") {
+    state.push(`value=${cdp.quote(n.value)}`)
+  }
+  if (n.checked != "") {
+    state.push(`checked=${n.checked}`)
+  }
+  if (n.disabled) {
+    state.push("disabled")
+  }
+  if (n.focused) {
+    state.push("focused")
+  }
+  const isFrame = n.role == "Iframe"
+  let token = ""
+  if (!framed && n.name != "" && ACTIONABLE_ROLES.includes(n.role) && !n.name.includes("\"") && !n.name.includes("[") && !n.name.includes("]")) {
+    token = prompts.browserAriaToken(n.name, n.role)
+  } else if (isFrame) {
+    token = prompts.BROWSER_FRAME_BELOW
+  }
+  let indent = ""
+  for (let i = 0; i < depth; i += 1) {
+    indent += "  "
+  }
+  lines.push(`${indent}${head.join(" ")}${state.length > 0 ? ` [${state.join(" ")}]` : ""}${token}`)
+  for (const child of n.children) {
+    walkAx(child, depth + 1, framed || isFrame, lines)
+  }
+}
+
+function capExtract(header: string, body: string, offset: float): string {
+  const clean = body.trim()
+  const length = wiring.utf16Length(clean)
+  const start = clamp(Math.floor(offset), 0, length)
+  if (start == 0 && length <= opsSchema.EXTRACT_CAP) {
+    return prompts.browserExtractWhole(header, length, clean)
+  }
+  const window = sliceUnits(clean, start, start + opsSchema.EXTRACT_CAP)
+  const end = start + wiring.utf16Length(window)
+  return prompts.browserExtractWindow(header, start, end, length, opsSchema.EXTRACT_CAP, window)
+}
+
+function sliceUnits(text: string, from: int, to: int): string {
+  let n = 0
+  let a = -1
+  let b = text.length
+  let at = 0
+  for (const piece of text) {
+    if (a < 0 && n >= from) {
+      a = at
+    }
+    const size = piece.length == 4 ? 2 : 1
+    if (n + size > to) {
+      b = at
+      break
+    }
+    n += size
+    at += piece.length
+  }
+  if (a < 0) {
+    return ""
+  }
+  return text.slice(a, b)
+}
+
+function childFrames(w: sessionShapes.World, t: int): string[] {
+  const at = where(w, t)
+  if (at.p < 0) {
+    return []
+  }
+  return cdpPage.childFrames(w, at.h, at.p)
+}
+
+function targetSurface(w: sessionShapes.World, t: int, input: opsSchema.Input): string fails failures.Failed {
+  const at = where(w, t)
+  if (at.p < 0) {
+    fail failures.Failed { message: prompts.BROWSER_PAGE_GONE }
+  }
+  if (!opsSchema.frameGiven(input) || input.frameIndex == 0) {
+    return cdpPage.mainFrame(w, at.h, at.p)
+  }
+  const children = cdpPage.childFrames(w, at.h, at.p)
+  let matches: string[] = []
+  for (let i = 0; i < children.length; i += 1) {
+    const text = input.frameText
+    if (text != null) {
+      if (cdpPage.frameUrl(w, at.h, at.p, children[i]).includes(text)) {
+        matches.push(children[i])
+      }
+    } else if (i + 1 == input.frameIndex) {
+      matches.push(children[i])
+    }
+  }
+  if (matches.length != 1) {
+    fail failures.Failed { message: prompts.browserFrameMatched(opsSchema.frameJson(input), matches.length) }
+  }
+  return matches[0]
+}
+
+function surfaceOrigin(mut w: sessionShapes.World, t: int, frame: string): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const at = where(w, t)
+  if (frame == cdpPage.mainFrame(w, at.h, at.p)) {
+    return owners.originOf(url(w, t))
+  }
+  const got = cdpPage.evaluate(w, at.h, at.target, frame, "utility", "() => window.origin", [], true, clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+  const origin = cdp.text(got, "value")
+  return origin == "null" ? "opaque:" : owners.originOf(origin)
+}
+
+function targetOrigin(mut w: sessionShapes.World, t: int, input: opsSchema.Input): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  return surfaceOrigin(w, t, targetSurface(w, t, input))
+}
+
+function sendOrigin(w: sessionShapes.World, t: int): string {
+  const here = owners.originOf(url(w, t))
+  const at = where(w, t)
+  const failed = navFailureOf(w, at)
+  return here.startsWith("http") || failed == null ? here : owners.originOf(failed.url)
+}
+
+function frameListing(w: sessionShapes.World, t: int): string {
+  const at = where(w, t)
+  if (at.p < 0) {
+    return ""
+  }
+  const frames = cdpPage.childFrames(w, at.h, at.p)
+  if (frames.length == 0) {
+    return ""
+  }
+  let parts: string[] = []
+  for (let i = 0; i < frames.length; i += 1) {
+    const address = cdpPage.frameUrl(w, at.h, at.p, frames[i])
+    const shown = owners.sessionAttached(w, t) && !owners.originApproved(w, owners.originOf(address)) ? address.split("?")[0].split("#")[0] : address
+    parts.push(`${i + 1} = ${shown}`)
+  }
+  return prompts.browserFrames(parts)
+}
+
+function layerOf(mut w: sessionShapes.World, t: int, world: string): Face | null uses files, network, shell, clock, random {
+  const at = where(w, t)
+  if (at.p < 0) {
+    return null
+  }
+  try {
+    const got = cdpPage.evaluate(w, at.h, at.target, cdpPage.mainFrame(w, at.h, at.p), world, TITLE_AND_LAYER_IN, [cdpPage.value(cdp.quote(LAYER_ROOT))], true, clock.now() + MISS_LOOK_MS)
+    const value = cdp.field(got, "value")
+    const layer = cdp.field(value, "layer")
+    if (layer == null) {
+      return { title: cdp.text(value, "title"), layer: "" }
+    }
+    return { title: cdp.text(value, "title"), layer: layerNote(cdp.text(layer, "tag"), cdp.text(layer, "id"), cdp.text(layer, "cls"), cdp.text(layer, "words")) }
+  } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown) {
+    return null
+  }
+}
+
+function layerNote(tag: string, id: string, cls: string, words: string): string {
+  return prompts.browserLayerNote(elementName(tag, id, cls), words == "" ? "" : cdp.quote(pageWords(words)))
+}
+
+function coveringLayerNote(mut w: sessionShapes.World, t: int): string uses files, network, shell, clock, random {
+  const seen = layerOf(w, t, "main")
+  return seen == null ? "" : seen.layer
+}
+
+function titleAndLayerNote(mut w: sessionShapes.World, t: int): Face uses files, network, shell, clock, random {
+  const seen = layerOf(w, t, "utility")
+  if (seen != null) {
+    return seen
+  }
+  return { title: titleOf(w, t, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS), layer: "" }
+}
+
+function errorPageWords(w: sessionShapes.World, t: int): string {
+  const at = where(w, t)
+  const failed = navFailureOf(w, at)
+  return failed == null ? prompts.BROWSER_ERROR_PAGE : prompts.browserErrorPageAt(failed.errorText, failed.url)
+}
+
+function pageWhere(w: sessionShapes.World, t: int): string {
+  const here = url(w, t)
+  return sessionShapes.isBrowserErrorPage(here) ? `${here} (${errorPageWords(w, t)})` : here
+}
+
+function failedNavigationWords(op: string, w: sessionShapes.World, t: int, wanted: string, status: int): string {
+  const at = where(w, t)
+  const failed = navFailureOf(w, at)
+  let detail = ""
+  if (failed != null) {
+    if (failed.errorText == "net::ERR_INVALID_AUTH_CREDENTIALS") {
+      detail = prompts.BROWSER_DETAIL_CREDENTIALS
+    } else if (failed.errorText == "net::ERR_HTTP_RESPONSE_CODE_FAILURE") {
+      detail = prompts.browserDetailStatus(status)
+    } else if (["net::ERR_CONNECTION_REFUSED", "net::ERR_CONNECTION_TIMED_OUT", "net::ERR_ADDRESS_UNREACHABLE"].includes(failed.errorText)) {
+      detail = prompts.BROWSER_DETAIL_DOWN
+    }
+  }
+  return prompts.browserFailedNavigation(op, failed == null ? "" : `${failed.errorText} at ${failed.url}`, wanted, url(w, t), detail)
+}
+
+function navigatingWords(w: sessionShapes.World, t: int, deadline: int, waits: string): string {
+  const at = where(w, t)
+  let pending: string | null = null
+  if (at.p >= 0) {
+    pending = w.holds[at.h].pages[at.p].wiring.navWatch.pendingUrl
+  }
+  return prompts.browserNavigating(pending ?? "", deadline, waits == "waitFor", url(w, t))
+}
+
+function viewportWords(w: sessionShapes.World, t: int): string {
+  const at = where(w, t)
+  const vp = viewportOf(w, at)
+  if (vp == null && owners.sessionAttached(w, t)) {
+    return prompts.BROWSER_WINDOW_SIZE
+  }
+  if (vp == null) {
+    return prompts.browserViewport(-1, -1, "", false, false, false)
+  }
+  return prompts.browserViewport(vp.width, vp.height, vp.deviceScaleFactor == 0.0 ? "" : `${vp.deviceScaleFactor}`, vp.isMobile, vp.hasTouch, vp.isLandscape)
+}
+
+function fixed(x: float, digits: int): string {
+  let scale = 1
+  for (let i = 0; i < digits; i += 1) {
+    scale *= 10
+  }
+  const scaled = Math.round(x * scale)
+  const whole = scaled / scale
+  const part = scaled % scale
+  if (digits == 0) {
+    return `${scaled}`
+  }
+  let fraction = `${part < 0 ? -part : part}`
+  while (fraction.length < digits) {
+    fraction = `0${fraction}`
+  }
+  return `${whole}.${fraction}`
+}
+
+function bytesMegabytes(n: int): string {
+  const size: float = n
+  return fixed(size / 1048576, 0)
+}
+
+function bytesWords(n: int): string {
+  const size: float = n
+  if (n < 1024) {
+    return prompts.browserBytes(`${n}`, "bytes")
+  }
+  if (n < 1048576) {
+    return prompts.browserBytes(fixed(size / 1024, n < 10240 ? 1 : 0), "KB")
+  }
+  if (n < 1073741824) {
+    return prompts.browserBytes(fixed(size / 1048576, n < 10485760 ? 1 : 0), "MB")
+  }
+  return prompts.browserBytes(fixed(size / 1073741824, 1), "GB")
+}

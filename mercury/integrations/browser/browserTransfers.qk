@@ -1,0 +1,247 @@
+failure NotYet { asked: string }
+
+type Transfer = {
+  id: string, guid: string, tab: string, url: string, name: string, type: string | null, state: "pending" | "complete" | "failed", received: int, total: int,
+  path: string | null, bytes: int, sha256: string | null, failure: string | null, startedAt: int, movedAt: int, home: string, landing: bool, named: bool
+}
+
+type TransferBook = { list: Transfer[], count: int }
+
+const MAX_SAFE_NAME_BYTES = 200
+
+function newTransferBook(): TransferBook {
+  return { list: [], count: 0 }
+}
+
+function beginTransfer(mut w: sessionShapes.World, guid: string, tab: string, url: string, name: string, declared: string | null, home: string): string uses files, clock {
+  w.transfers.count += 1
+  let id = `d${w.transfers.count}`
+  while (exists(`${home}/${id}`)) {
+    w.transfers.count += 1
+    id = `d${w.transfers.count}`
+  }
+  w.transfers.list.push({ id, guid, tab, url, name, type: declared, state: "pending", received: 0, total: -1, path: null, bytes: -1, sha256: null, failure: null, startedAt: clock.now(), movedAt: clock.now(), home, landing: false, named: false })
+  return id
+}
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: files.NotFound) {
+    return false
+  } catch (e: files.Denied) {
+    return true
+  }
+}
+
+function at(w: sessionShapes.World, id: string): int {
+  for (let i = 0; i < w.transfers.list.length; i += 1) {
+    if (w.transfers.list[i].id == id) {
+      return i
+    }
+  }
+  return -1
+}
+
+function reserved(name: string): bool {
+  const lower = name.toLowerCase()
+  for (const device of ["con", "prn", "aux", "nul"]) {
+    if (lower == device || lower.startsWith(`${device}.`)) {
+      return true
+    }
+  }
+  for (const device of ["com", "lpt"]) {
+    if (lower.startsWith(device) && lower.length >= 4) {
+      const rest = lower.slice(3)
+      for (const digit of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "\u{b9}", "\u{b2}", "\u{b3}"]) {
+        if (rest == digit || rest.startsWith(`${digit}.`)) {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+function boundBytes(text: string, most: int): string {
+  let out = ""
+  for (const piece of text) {
+    if (out.length + piece.length > most) {
+      return out
+    }
+    out += piece
+  }
+  return out
+}
+
+function trimEnd(text: string, chars: string): string {
+  let end = text.length
+  while (end > 0 && chars.includes(text[end - 1])) {
+    end -= 1
+  }
+  return text.slice(0, end)
+}
+
+function safeName(name: string): string {
+  let clean = ""
+  for (const piece of name) {
+    const c = piece.charCodeAt(0)
+    clean += piece.length == 1 && (c < 32 || c == 127 || "\\/:*?\"<>|".includes(piece)) ? "_" : piece
+  }
+  let start = 0
+  while (start < clean.length && clean[start] == " ") {
+    start += 1
+  }
+  clean = trimEnd(clean.slice(start), " .")
+  if (clean == "" || clean == "." || clean == "..") {
+    return "download"
+  }
+  if (reserved(clean)) {
+    clean = `_${clean}`
+  }
+  if (clean.length <= MAX_SAFE_NAME_BYTES) {
+    return clean
+  }
+  const dot = clean.lastIndexOf(".")
+  const ext = dot > 0 && clean.length - dot <= 32 ? clean.slice(dot) : ""
+  const stem = trimEnd(boundBytes(ext == "" ? clean : clean.slice(0, dot), MAX_SAFE_NAME_BYTES - ext.length), " .")
+  const joined = `${stem == "" ? "download" : stem}${ext}`
+  return reserved(joined) ? `_${boundBytes(joined, MAX_SAFE_NAME_BYTES - 1)}` : joined
+}
+
+function moveTransfer(mut w: sessionShapes.World, guid: string, state: string, received: int, total: int) uses files, shell, clock {
+  let i = -1
+  for (let k = 0; k < w.transfers.list.length; k += 1) {
+    if (w.transfers.list[k].guid == guid && w.transfers.list[k].state == "pending") {
+      i = k
+    }
+  }
+  if (i < 0 || w.transfers.list[i].landing) {
+    return
+  }
+  if (received > w.transfers.list[i].received) {
+    w.transfers.list[i].movedAt = clock.now()
+  }
+  w.transfers.list[i].received = received
+  if (total > 0) {
+    w.transfers.list[i].total = total
+  }
+  if (state == "inProgress") {
+    return
+  }
+  if (state == "canceled") {
+    failTransfer(w, i, "the browser stopped it before the file was whole")
+    return
+  }
+  w.transfers.list[i].landing = true
+  publish(w, i)
+}
+
+function publish(mut w: sessionShapes.World, i: int) uses files, shell {
+  const held = w.transfers.list[i]
+  const source = `${held.home}/incoming/${held.guid}`
+  const dir = `${held.home}/${held.id}`
+  const target = `${dir}/${safeName(held.name)}`
+  try {
+    makeFolders(held.home)
+    files.mkdir(dir)
+    if (exists(target)) {
+      fail files.Denied { path: `refusing to overwrite existing destination ${target}` }
+    }
+    files.rename(source, target)
+    w.transfers.list[i].bytes = files.stat(target).size
+    w.transfers.list[i].sha256 = digestOf(target)
+    w.transfers.list[i].path = target
+    w.transfers.list[i].state = "complete"
+  } catch (e: files.NotFound | files.Denied) {
+    removeQuietly(source)
+    w.transfers.list[i].failure = `the bytes arrived but the file could not be put in place: ${e.path}`
+    w.transfers.list[i].state = "failed"
+  } catch (e: NotYet) {
+    w.transfers.list[i].failure = `the bytes arrived but the file could not be put in place: ${e.asked} is not built yet`
+    w.transfers.list[i].state = "failed"
+  }
+}
+
+function digestOf(path: string): string fails NotYet {
+  fail NotYet { asked: `the sha256 of ${path}` }
+}
+
+function makeFolders(path: string) uses files {
+  try {
+    files.mkdir(path)
+  } catch (e: files.Denied) {
+  } catch (e: files.NotFound) {
+    const cut = path.lastIndexOf("/")
+    if (cut > 0) {
+      makeFolders(path.slice(0, cut))
+      try {
+        files.mkdir(path)
+      } catch (e: files.NotFound | files.Denied) {
+      }
+    }
+  }
+}
+
+function removeQuietly(path: string) uses files {
+  try {
+    files.remove(path)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+}
+
+function failTransfer(mut w: sessionShapes.World, i: int, reason: string) uses files {
+  if (w.transfers.list[i].landing) {
+    return
+  }
+  w.transfers.list[i].landing = true
+  w.transfers.list[i].failure = reason
+  w.transfers.list[i].state = "failed"
+  removeQuietly(`${w.transfers.list[i].home}/incoming/${w.transfers.list[i].guid}`)
+}
+
+function endTransfers(mut w: sessionShapes.World, guids: string[], reason: string) uses files {
+  for (let i = 0; i < w.transfers.list.length; i += 1) {
+    if (w.transfers.list[i].state == "pending" && guids.includes(w.transfers.list[i].guid)) {
+      failTransfer(w, i, reason)
+    }
+  }
+}
+
+function endDownloads(mut w: sessionShapes.World, h: int) uses files {
+  let guids: string[] = []
+  for (const a of w.holds[h].arriving) {
+    guids.push(a.guid)
+  }
+  endTransfers(w, guids, "its browser closed before the file was whole")
+}
+
+function sweepDownloads(mut w: sessionShapes.World, h: int) uses files, shell {
+  const downloads = w.holds[h].downloads
+  if (downloads == null || w.holds.length > 1 || w.launching) {
+    return
+  }
+  for (const t of w.transfers.list) {
+    if (t.state == "pending") {
+      return
+    }
+  }
+  if (downloads.staging != "") {
+    owners.removeTree(downloads.staging)
+  }
+  owners.removeTree(`${downloads.home}/incoming`)
+  try {
+    files.remove(downloads.home)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+}
+
+function pendingWithin(w: sessionShapes.World, ms: int): bool uses clock {
+  for (const t of w.transfers.list) {
+    if (t.state == "pending" && clock.now() - t.movedAt < ms) {
+      return true
+    }
+  }
+  return false
+}

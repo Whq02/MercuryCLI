@@ -1,0 +1,40 @@
+failure NotYet { asked: string }
+
+type Held = { device: string | null }
+
+function parseEmulation(raw: json.Value): string fails NotYet {
+  fail NotYet { asked: `the emulation ${json.stringify(raw)}` }
+}
+
+function deviceNames(): string[] fails NotYet {
+  fail NotYet { asked: "the device profiles" }
+}
+
+function carryEmulation(from: string, to: string): string fails NotYet {
+  fail NotYet { asked: `carrying the emulation of ${from} to ${to}` }
+}
+
+function heldDevice(w: sessionShapes.World, h: int, p: int): Held | null {
+  const held = w.holds[h].pages[p].emulation
+  if (held == null) {
+    return null
+  }
+  return { device: held.device }
+}
+
+function emulationActive(w: sessionShapes.World, h: int, p: int): bool {
+  return w.holds[h].pages[p].emulation != null
+}
+
+function emulationLines(w: sessionShapes.World, h: int, p: int): string[] {
+  const held = w.holds[h].pages[p].emulation
+  if (held == null) {
+    return []
+  }
+  return held.lines
+}
+
+function emulationSummary(w: sessionShapes.World, h: int, p: int): string {
+  const held = w.holds[h].pages[p].emulation
+  return held == null ? "" : held.summary
+}

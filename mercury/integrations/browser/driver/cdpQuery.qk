@@ -1,0 +1,609 @@
+const INJECTED = `"use strict";var g=Object.defineProperty;var X=Object.getOwnPropertyDescriptor;var Y=Object.getOwnPropertyNames;var G=Object.prototype.hasOwnProperty;var l=(t,e)=>{for(var r in e)g(t,r,{get:e[r],enumerable:!0})},J=(t,e,r,o)=>{if(e&&typeof e=="object"||typeof e=="function")for(let n of Y(e))!G.call(t,n)&&n!==r&&g(t,n,{get:()=>e[n],enumerable:!(o=X(e,n))||o.enumerable});return t};var z=t=>J(g({},"__esModule",{value:!0}),t);var Se={};l(Se,{default:()=>Te});module.exports=z(Se);var b=class extends Error{constructor(e,r){super(e,r),this.name=this.constructor.name}get[Symbol.toStringTag](){return this.constructor.name}},p=class extends b{};var c=class t{static create(e){return new t(e)}static async race(e){let r=new Set;try{let o=e.map(n=>n instanceof t?(n.#s&&r.add(n),n.valueOrThrow()):n);return await Promise.race(o)}finally{for(let o of r)o.reject(new Error("Timeout cleared"))}}#e=!1;#r=!1;#t;#o;#n=new Promise(e=>{this.#o=e});#s;#l;constructor(e){e&&e.timeout>0&&(this.#l=new p(e.message),this.#s=setTimeout(()=>{this.reject(this.#l)},e.timeout))}#i(e){clearTimeout(this.#s),this.#t=e,this.#o()}resolve(e){this.#r||this.#e||(this.#e=!0,this.#i(e))}reject(e){this.#r||this.#e||(this.#r=!0,this.#i(e))}resolved(){return this.#e}finished(){return this.#e||this.#r}value(){return this.#t}#a;valueOrThrow(){return this.#a||(this.#a=(async()=>{if(await this.#n,this.#r)throw this.#t;return this.#t})()),this.#a}};var W=new Map,F=t=>{let e=W.get(t);return e||(e=new Function(\`return \${t}\`)(),W.set(t,e),e)};var E={};l(E,{ariaQuerySelector:()=>K,ariaQuerySelectorAll:()=>x});var K=(t,e)=>globalThis.__ariaQuerySelector(t,e),x=async function*(t,e){yield*await globalThis.__ariaQuerySelectorAll(t,e)};var v={};l(v,{cssQuerySelector:()=>Z,cssQuerySelectorAll:()=>ee});var Z=(t,e)=>t.querySelector(e),ee=function(t,e){return t.querySelectorAll(e)};var A={};l(A,{CustomQuerySelectorRegistry:()=>y,customQuerySelectors:()=>P});var y=class{#e=new Map;register(e,r){if(!r.queryOne&&r.queryAll){let o=r.queryAll;r.queryOne=(n,i)=>{for(let s of o(n,i))return s;return null}}else if(r.queryOne&&!r.queryAll){let o=r.queryOne;r.queryAll=(n,i)=>{let s=o(n,i);return s?[s]:[]}}else if(!r.queryOne||!r.queryAll)throw new Error("At least one query method must be defined.");this.#e.set(e,{querySelector:r.queryOne,querySelectorAll:r.queryAll})}unregister(e){this.#e.delete(e)}get(e){return this.#e.get(e)}clear(){this.#e.clear()}},P=new y;var R={};l(R,{pierceQuerySelector:()=>te,pierceQuerySelectorAll:()=>re});var te=(t,e)=>{let r=null,o=n=>{let i=document.createTreeWalker(n,NodeFilter.SHOW_ELEMENT);do{let s=i.currentNode;s.shadowRoot&&o(s.shadowRoot),!(s instanceof ShadowRoot)&&s!==n&&!r&&s.matches(e)&&(r=s)}while(!r&&i.nextNode())};return t instanceof Document&&(t=t.documentElement),o(t),r},re=(t,e)=>{let r=[],o=n=>{let i=document.createTreeWalker(n,NodeFilter.SHOW_ELEMENT);do{let s=i.currentNode;s.shadowRoot&&o(s.shadowRoot),!(s instanceof ShadowRoot)&&s!==n&&s.matches(e)&&r.push(s)}while(i.nextNode())};return t instanceof Document&&(t=t.documentElement),o(t),r};var u=(t,e)=>{if(!t)throw new Error(e)};var oe={childList:!0,subtree:!0,attributes:!0};function ne(t){return t.nodeType===Node.ELEMENT_NODE||t.nodeType===Node.DOCUMENT_FRAGMENT_NODE}function se(t){return t.parentNode??t.host??null}function ie(t,e){let r=t,o;for(;o=se(r);){if(e.has(o))return!0;r=o}return!1}var w=class{#e;#r;#t;#o=new WeakSet;#n;constructor(e,r){this.#e=e,this.#r=r}async start(){let e=this.#n=c.create(),r=await this.#e();if(r){e.resolve(r);return}this.#o=new WeakSet,this.#t=new MutationObserver(async o=>{this.#l(o);let n=await this.#e();n&&(e.resolve(n),await this.stop())}),this.#s(this.#r)}#s(e){!this.#t||this.#o.has(e)||(this.#o.add(e),this.#t.observe(e,oe),this.#i(e))}#l(e){let r=new Set;for(let o of e)for(let n of o.addedNodes)ne(n)&&r.add(n);for(let o of r)ie(o,r)||this.#i(o)}#i(e){let r=document.createTreeWalker(e,NodeFilter.SHOW_ELEMENT);do{let{shadowRoot:o}=r.currentNode;o&&this.#s(o)}while(r.nextNode())}async stop(){u(this.#n,"Polling never started."),this.#n.finished()||this.#n.reject(new Error("Polling stopped")),this.#t&&(this.#t.disconnect(),this.#t=void 0)}result(){return u(this.#n,"Polling never started."),this.#n.valueOrThrow()}},N=class{#e;#r;constructor(e){this.#e=e}async start(){let e=this.#r=c.create(),r=await this.#e();if(r){e.resolve(r);return}let o=async()=>{if(e.finished())return;let n=await this.#e();if(!n){window.requestAnimationFrame(o);return}e.resolve(n),await this.stop()};window.requestAnimationFrame(o)}async stop(){u(this.#r,"Polling never started."),this.#r.finished()||this.#r.reject(new Error("Polling stopped"))}result(){return u(this.#r,"Polling never started."),this.#r.valueOrThrow()}},T=class{#e;#r;#t;#o;constructor(e,r){this.#e=e,this.#r=r}async start(){let e=this.#o=c.create(),r=await this.#e();if(r){e.resolve(r);return}this.#t=setInterval(async()=>{let o=await this.#e();o&&(e.resolve(o),await this.stop())},this.#r)}async stop(){u(this.#o,"Polling never started."),this.#o.finished()||this.#o.reject(new Error("Polling stopped")),this.#t&&(clearInterval(this.#t),this.#t=void 0)}result(){return u(this.#o,"Polling never started."),this.#o.valueOrThrow()}};var L={};l(L,{PCombinator:()=>V,pQuerySelector:()=>we,pQuerySelectorAll:()=>B});var a=class{static async*map(e,r){for await(let o of e)yield await r(o)}static async*flatMap(e,r){for await(let o of e)yield*r(o)}static async collect(e){let r=[];for await(let o of e)r.push(o);return r}static async first(e){for await(let r of e)return r}};var C={};l(C,{textQuerySelectorAll:()=>m});var le=new Set(["checkbox","image","radio"]),ae=t=>t instanceof HTMLSelectElement||t instanceof HTMLTextAreaElement||t instanceof HTMLInputElement&&!le.has(t.type),ce=new Set(["SCRIPT","STYLE"]),f=t=>!ce.has(t.nodeName)&&!document.head?.contains(t),O=new WeakMap,H=t=>{for(;t;)O.delete(t),t instanceof ShadowRoot?t=t.host:t=t.parentNode},j=new WeakSet,I,ue=()=>{let t=globalThis.MutationObserver;if(!t)throw new Error("MutationObserver is not available in this environment.");return I||(I=new t(e=>{for(let r of e)H(r.target)})),I},d=t=>{let e=O.get(t);if(e||(e={full:"",immediate:[]},!f(t)))return e;let r="";if(ae(t))e.full=t.value,e.immediate.push(t.value),t.addEventListener("input",o=>{H(o.target)},{once:!0,capture:!0});else{for(let o=t.firstChild;o;o=o.nextSibling){if(o.nodeType===Node.TEXT_NODE){e.full+=o.nodeValue??"",r+=o.nodeValue??"";continue}r&&e.immediate.push(r),r="",o.nodeType===Node.ELEMENT_NODE&&(e.full+=d(o).full)}r&&e.immediate.push(r),t instanceof Element&&t.shadowRoot&&(e.full+=d(t.shadowRoot).full),j.has(t)||(ue().observe(t,{childList:!0,characterData:!0,subtree:!0}),j.add(t))}return O.set(t,e),e};var m=function*(t,e){let r=!1;for(let o of t.childNodes)if(o instanceof Element&&f(o)){let n;o.shadowRoot?n=m(o.shadowRoot,e):n=m(o,e);for(let i of n)yield i,r=!0}r||t instanceof Element&&f(t)&&d(t).full.includes(e)&&(yield t)};var k={};l(k,{checkVisibility:()=>fe,pierce:()=>S,pierceAll:()=>M});var de=["hidden","collapse"],fe=(t,e)=>{if(!t)return e===!1;if(e===void 0)return t;let r=t.nodeType===Node.TEXT_NODE?t.parentElement:t;if(!r)return e===!1;let o=window.getComputedStyle(r),n=o&&!de.includes(o.visibility)&&!me(r);return e===n?t:!1};function me(t){let e=t.getBoundingClientRect();return e.width===0||e.height===0}var he=t=>"shadowRoot"in t&&t.shadowRoot instanceof ShadowRoot;function*S(t){he(t)?yield t.shadowRoot:yield t}function*M(t){t=S(t).next().value,yield t;let e=[document.createTreeWalker(t,NodeFilter.SHOW_ELEMENT)];for(let r of e){let o;for(;o=r.nextNode();)o.shadowRoot&&(yield o.shadowRoot,e.push(document.createTreeWalker(o.shadowRoot,NodeFilter.SHOW_ELEMENT)))}}var _={};l(_,{xpathQuerySelectorAll:()=>D});var D=function*(t,e,r=-1){let n=(t.ownerDocument||document).evaluate(e,t,null,XPathResult.ORDERED_NODE_ITERATOR_TYPE),i=[],s;for(;(s=n.iterateNext())&&(i.push(s),!(r&&i.length===r)););for(let h=0;h<i.length;h++)s=i[h],yield s,i[h]=null};var pe=/[-\\w\\P{ASCII}*]/u,V=(r=>(r.Descendent=">>>",r.Child=">>>>",r))(V||{}),U=t=>"querySelectorAll"in t,q=class{#e;#r=[];#t=void 0;elements;constructor(e,r){this.elements=[e],this.#e=r,this.#o()}async run(){for(typeof this.#t=="string"&&this.#t.trimStart()===":scope"&&this.#o();this.#t!==void 0;this.#o()){let e=this.#t;typeof e=="string"?e[0]&&pe.test(e[0])?this.elements=a.flatMap(this.elements,async function*(r){U(r)&&(yield*r.querySelectorAll(e))}):this.elements=a.flatMap(this.elements,async function*(r){if(!r.parentElement){if(!U(r))return;yield*r.querySelectorAll(e);return}let o=0;for(let n of r.parentElement.children)if(++o,n===r)break;yield*r.parentElement.querySelectorAll(\`:scope>:nth-child(\${o})\${e}\`)}):this.elements=a.flatMap(this.elements,async function*(r){switch(e.name){case"text":yield*m(r,e.value);break;case"xpath":yield*D(r,e.value);break;case"aria":yield*x(r,e.value);break;default:let o=P.get(e.name);if(!o)throw new Error(\`Unknown selector type: \${e.name}\`);yield*o.querySelectorAll(r,e.value)}})}}#o(){if(this.#r.length!==0){this.#t=this.#r.shift();return}if(this.#e.length===0){this.#t=void 0;return}let e=this.#e.shift();switch(e){case">>>>":{this.elements=a.flatMap(this.elements,S),this.#o();break}case">>>":{this.elements=a.flatMap(this.elements,M),this.#o();break}default:this.#r=e,this.#o();break}}},Q=class{#e=new WeakMap;calculate(e,r=[]){if(e===null)return r;e instanceof ShadowRoot&&(e=e.host);let o=this.#e.get(e);if(o)return[...o,...r];let n=0;for(let s=e.previousSibling;s;s=s.previousSibling)++n;let i=this.calculate(e.parentNode,[n]);return this.#e.set(e,i),[...i,...r]}},$=(t,e)=>{if(t.length+e.length===0)return 0;let[r=-1,...o]=t,[n=-1,...i]=e;return r===n?$(o,i):r<n?-1:1},ye=async function*(t){let e=new Set;for await(let o of t)e.add(o);let r=new Q;yield*[...e.values()].map(o=>[o,r.calculate(o)]).sort(([,o],[,n])=>$(o,n)).map(([o])=>o)},B=function(t,e){let r=JSON.parse(e);if(r.some(o=>{let n=0;return o.some(i=>(typeof i=="string"?++n:n=0,n>1))}))throw new Error("Multiple deep combinators found in sequence.");return ye(a.flatMap(r,o=>{let n=new q(t,o);return n.run(),n.elements}))},we=async function(t,e){for await(let r of B(t,e))return r;return null};var Ne=Object.freeze({...E,...A,...R,...L,...C,...k,..._,...v,Deferred:c,createFunction:F,createTextContent:d,IntervalPoller:T,isSuitableNodeForTextMatching:f,MutationPoller:w,RAFPoller:N}),Te=Ne;`
+
+const PREPARE = `(() => {
+var TOKENS = {
+  attribute: /\\[\\s*(?:(?<namespace>\\*|[-\\w\\P{ASCII}]*)\\|)?(?<name>[-\\w\\P{ASCII}]+)\\s*(?:(?<operator>\\W?=)\\s*(?<value>.+?)\\s*(\\s(?<caseSensitive>[iIsS]))?\\s*)?\\]/gu,
+  id: /#(?<name>[-\\w\\P{ASCII}]+)/gu,
+  class: /\\.(?<name>[-\\w\\P{ASCII}]+)/gu,
+  comma: /\\s*,\\s*/g,
+  combinator: /\\s*[\\s>+~]\\s*/g,
+  "pseudo-element": /::(?<name>[-\\w\\P{ASCII}]+)(?:\\((?<argument>¶*)\\))?/gu,
+  "pseudo-class": /:(?<name>[-\\w\\P{ASCII}]+)(?:\\((?<argument>¶*)\\))?/gu,
+  universal: /(?:(?<namespace>\\*|[-\\w\\P{ASCII}]*)\\|)?\\*/gu,
+  type: /(?:(?<namespace>\\*|[-\\w\\P{ASCII}]*)\\|)?(?<name>[-\\w\\P{ASCII}]+)/gu
+  // this must be last
+};
+var TRIM_TOKENS = /* @__PURE__ */ new Set(["combinator", "comma"]);
+var getArgumentPatternByType = (type) => {
+  switch (type) {
+    case "pseudo-element":
+    case "pseudo-class":
+      return new RegExp(TOKENS[type].source.replace("(?<argument>\\xB6*)", "(?<argument>.*)"), "gu");
+    default:
+      return TOKENS[type];
+  }
+};
+function gobbleParens(text, offset) {
+  let nesting = 0;
+  let result = "";
+  for (; offset < text.length; offset++) {
+    const char = text[offset];
+    switch (char) {
+      case "(":
+        ++nesting;
+        break;
+      case ")":
+        --nesting;
+        break;
+    }
+    result += char;
+    if (nesting === 0) {
+      return result;
+    }
+  }
+  return result;
+}
+function tokenizeBy(text, grammar = TOKENS) {
+  if (!text) {
+    return [];
+  }
+  const tokens = [text];
+  for (const [type, pattern] of Object.entries(grammar)) {
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      if (typeof token !== "string") {
+        continue;
+      }
+      pattern.lastIndex = 0;
+      const match = pattern.exec(token);
+      if (!match) {
+        continue;
+      }
+      const from = match.index - 1;
+      const args = [];
+      const content = match[0];
+      const before = token.slice(0, from + 1);
+      if (before) {
+        args.push(before);
+      }
+      args.push({
+        ...match.groups,
+        type,
+        content
+      });
+      const after = token.slice(from + content.length + 1);
+      if (after) {
+        args.push(after);
+      }
+      tokens.splice(i, 1, ...args);
+    }
+  }
+  let offset = 0;
+  for (const token of tokens) {
+    switch (typeof token) {
+      case "string":
+        throw new Error(\`Unexpected sequence \${token} found at index \${offset}\`);
+      case "object":
+        offset += token.content.length;
+        token.pos = [offset - token.content.length, offset];
+        if (TRIM_TOKENS.has(token.type)) {
+          token.content = token.content.trim() || " ";
+        }
+        break;
+    }
+  }
+  return tokens;
+}
+var STRING_PATTERN = /(['"])([^\\\\\\n]*?)\\1/g;
+var ESCAPE_PATTERN = /\\\\./g;
+function tokenize(selector, grammar = TOKENS) {
+  selector = selector.trim();
+  if (selector === "") {
+    return [];
+  }
+  const replacements = [];
+  selector = selector.replace(ESCAPE_PATTERN, (value, offset) => {
+    replacements.push({ value, offset });
+    return "\\uE000".repeat(value.length);
+  });
+  selector = selector.replace(STRING_PATTERN, (value, quote, content, offset) => {
+    replacements.push({ value, offset });
+    return \`\${quote}\${"\\uE001".repeat(content.length)}\${quote}\`;
+  });
+  {
+    let pos = 0;
+    let offset;
+    while ((offset = selector.indexOf("(", pos)) > -1) {
+      const value = gobbleParens(selector, offset);
+      replacements.push({ value, offset });
+      selector = \`\${selector.substring(0, offset)}(\${"\\xB6".repeat(value.length - 2)})\${selector.substring(offset + value.length)}\`;
+      pos = offset + value.length;
+    }
+  }
+  const tokens = tokenizeBy(selector, grammar);
+  const changedTokens = /* @__PURE__ */ new Set();
+  for (const replacement of replacements.reverse()) {
+    for (const token of tokens) {
+      const { offset, value } = replacement;
+      if (!(token.pos[0] <= offset && offset + value.length <= token.pos[1])) {
+        continue;
+      }
+      const { content } = token;
+      const tokenOffset = offset - token.pos[0];
+      token.content = content.slice(0, tokenOffset) + value + content.slice(tokenOffset + value.length);
+      if (token.content !== content) {
+        changedTokens.add(token);
+      }
+    }
+  }
+  for (const token of changedTokens) {
+    const pattern = getArgumentPatternByType(token.type);
+    if (!pattern) {
+      throw new Error(\`Unknown token type: \${token.type}\`);
+    }
+    pattern.lastIndex = 0;
+    const match = pattern.exec(token.content);
+    if (!match) {
+      throw new Error(\`Unable to parse content for \${token.type}: \${token.content}\`);
+    }
+    Object.assign(token, match.groups);
+  }
+  return tokens;
+}
+function stringify(listOrNode) {
+  if (Array.isArray(listOrNode)) {
+    return listOrNode.map((token) => token.content).join("");
+  }
+  switch (listOrNode.type) {
+    case "list":
+      return listOrNode.list.map(stringify).join(",");
+    case "relative":
+      return listOrNode.combinator + stringify(listOrNode.right);
+    case "complex":
+      return stringify(listOrNode.left) + listOrNode.combinator + stringify(listOrNode.right);
+    case "compound":
+      return listOrNode.list.map(stringify).join("");
+    default:
+      return listOrNode.content;
+  }
+}
+TOKENS['nesting'] = /&/g;
+TOKENS['combinator'] = /\\s*(>>>>?|[\\s>+~])\\s*/g;
+const ESCAPE_REGEXP = /\\\\[\\s\\S]/g;
+const unquote = (text) => {
+  if (text.length <= 1) {
+    return text;
+  }
+  if ((text[0] === '"' || text[0] === "'") && text.endsWith(text[0])) {
+    text = text.slice(1, -1);
+  }
+  return text.replace(ESCAPE_REGEXP, match => {
+    return match[1];
+  });
+};
+function parsePSelectors(selector) {
+  let isPureCSS = true;
+  let hasAria = false;
+  let hasPseudoClasses = false;
+  const tokens = tokenize(selector);
+  if (tokens.length === 0) {
+    return [[], isPureCSS, hasPseudoClasses, false];
+  }
+  let compoundSelector = [];
+  let complexSelector = [compoundSelector];
+  const selectors = [complexSelector];
+  const storage = [];
+  for (const token of tokens) {
+    switch (token.type) {
+      case 'combinator':
+        switch (token.content) {
+          case '>>>':
+            isPureCSS = false;
+            if (storage.length) {
+              compoundSelector.push(stringify(storage));
+              storage.splice(0);
+            }
+            compoundSelector = [];
+            complexSelector.push('>>>');
+            complexSelector.push(compoundSelector);
+            continue;
+          case '>>>>':
+            isPureCSS = false;
+            if (storage.length) {
+              compoundSelector.push(stringify(storage));
+              storage.splice(0);
+            }
+            compoundSelector = [];
+            complexSelector.push('>>>>');
+            complexSelector.push(compoundSelector);
+            continue;
+        }
+        break;
+      case 'pseudo-element':
+        if (!token.name.startsWith('-p-')) {
+          break;
+        }
+        isPureCSS = false;
+        if (storage.length) {
+          compoundSelector.push(stringify(storage));
+          storage.splice(0);
+        }
+        const name = token.name.slice(3);
+        if (name === 'aria') {
+          hasAria = true;
+        }
+        compoundSelector.push({ name, value: unquote(token.argument ?? '') });
+        continue;
+      case 'pseudo-class':
+        hasPseudoClasses = true;
+        break;
+      case 'comma':
+        if (storage.length) {
+          compoundSelector.push(stringify(storage));
+          storage.splice(0);
+        }
+        compoundSelector = [];
+        complexSelector = [compoundSelector];
+        selectors.push(complexSelector);
+        continue;
+    }
+    storage.push(token);
+  }
+  if (storage.length) {
+    compoundSelector.push(stringify(storage));
+  }
+  return [selectors, isPureCSS, hasPseudoClasses, hasAria];
+}
+return (selector) => {
+  for (const name of ['aria', 'pierce', 'xpath', 'text']) {
+    for (const separator of ['=', '/']) {
+      const prefix = \`\${name}\${separator}\`;
+      if (selector.startsWith(prefix)) {
+        return { name, selector: selector.slice(prefix.length), polling: name === 'aria' ? 'raf' : 'mutation' };
+      }
+    }
+  }
+  try {
+    const [pSelector, isPureCSS, hasPseudoClasses, hasAria] = parsePSelectors(selector);
+    if (isPureCSS) {
+      return { name: 'css', selector, polling: hasPseudoClasses ? 'raf' : 'mutation' };
+    }
+    return { name: 'p', selector: JSON.stringify(pSelector), polling: hasAria ? 'raf' : 'mutation' };
+  } catch {
+    return { name: 'css', selector, polling: 'mutation' };
+  }
+};
+})()`
+
+const FIND = `async (util, root, selector) => {
+  const prepared = util.prepare(selector);
+  const node = root ?? document;
+  switch (prepared.name) {
+    case 'css':
+      return util.cssQuerySelector(node, prepared.selector);
+    case 'p':
+      return await util.pQuerySelector(node, prepared.selector);
+    case 'pierce':
+      return util.pierceQuerySelector(node, prepared.selector);
+    case 'xpath':
+      for (const result of util.xpathQuerySelectorAll(node, prepared.selector, 1)) {
+        return result;
+      }
+      return null;
+    case 'text':
+      for (const result of util.textQuerySelectorAll(node, prepared.selector)) {
+        return result;
+      }
+      return null;
+  }
+  return null;
+}`
+
+const WAIT = `async (util, root, selector, visible, ms) => {
+  const prepared = util.prepare(selector);
+  const find = async () => {
+    const node = root ?? document;
+    switch (prepared.name) {
+      case 'css':
+        return util.cssQuerySelector(node, prepared.selector);
+      case 'p':
+        return await util.pQuerySelector(node, prepared.selector);
+      case 'pierce':
+        return util.pierceQuerySelector(node, prepared.selector);
+      case 'xpath':
+        for (const result of util.xpathQuerySelectorAll(node, prepared.selector, 1)) {
+          return result;
+        }
+        return null;
+      case 'text':
+        for (const result of util.textQuerySelectorAll(node, prepared.selector)) {
+          return result;
+        }
+        return null;
+    }
+    return null;
+  };
+  const check = async () => util.checkVisibility(await find(), visible === null ? undefined : visible);
+  const polling = visible === true || visible === false ? 'raf' : prepared.polling;
+  const poller = polling === 'raf' ? new util.RAFPoller(check) : new util.MutationPoller(check, root ?? document);
+  await poller.start();
+  let timer;
+  const late = new Promise(resolve => { timer = setTimeout(() => resolve('__quicksilver_wait_timeout__'), ms); });
+  try {
+    return await Promise.race([poller.result(), late]);
+  } finally {
+    clearTimeout(timer);
+    await poller.stop().catch(() => {});
+  }
+}`
+
+const VISIBLE = `(element, util, visibility) => Boolean(util.checkVisibility(element, visibility))`
+
+const TIMEOUT_MARK = "__quicksilver_wait_timeout__"
+
+failure WaitTimeout { message: string }
+
+function utilSource(): string {
+  return `(() => {
+const module = {};
+${INJECTED}
+const util = module.exports.default;
+return Object.freeze({ ...util, prepare: ${PREPARE} });
+})()`
+}
+
+function utilOf(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, until: int): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
+  const at = cdpPage.waitContext(w, h, target, frame, world, until)
+  const p = cdpPage.pageAt(w, h, target)
+  const context = w.holds[h].pages[p].contexts[at]
+  if (context.util != "") {
+    return context.util
+  }
+  const left = until - clock.now()
+  const made = cdp.callWithin(w, h, context.session, "Runtime.evaluate", `{"expression":${cdp.quote(utilSource())},"contextId":${context.id},"returnByValue":false,"awaitPromise":true,"objectGroup":"util"}`, left < 1000 ? 1000 : left)
+  const object = cdp.text(cdp.field(made, "result"), "objectId")
+  const q = cdpPage.pageAt(w, h, target)
+  for (let i = 0; i < w.holds[h].pages[q].contexts.length; i += 1) {
+    if (w.holds[h].pages[q].contexts[i].id == context.id && w.holds[h].pages[q].contexts[i].session == context.session) {
+      w.holds[h].pages[q].contexts[i].util = object
+    }
+  }
+  return object
+}
+
+function aria(selector: string): bool {
+  return selector.startsWith("aria/") || selector.startsWith("aria=")
+}
+
+type Aria = { name: string | null, role: string | null }
+
+function parseAria(selector: string): Aria fails cdp.Protocol {
+  if (selector.length > 10000) {
+    fail cdp.Protocol { method: "aria", message: `Selector ${selector} is too long` }
+  }
+  let rest = ""
+  let name: string | null = null
+  let role: string | null = null
+  let i = 0
+  while (i < selector.length) {
+    if (selector[i] == "[") {
+      let j = i + 1
+      while (j < selector.length && (selector[j] == " " || selector[j] == "\t")) {
+        j += 1
+      }
+      const start = j
+      while (j < selector.length && word(selector.charCodeAt(j))) {
+        j += 1
+      }
+      const attribute = selector.slice(start, j)
+      while (j < selector.length && (selector[j] == " " || selector[j] == "\t")) {
+        j += 1
+      }
+      if (attribute != "" && j < selector.length && selector[j] == "=") {
+        j += 1
+        while (j < selector.length && (selector[j] == " " || selector[j] == "\t")) {
+          j += 1
+        }
+        if (j < selector.length && (selector[j] == "\"" || selector[j] == "'")) {
+          const quote = selector[j]
+          const valueStart = j + 1
+          let k = valueStart
+          if (k < selector.length && selector[k] == "\\" && k + 2 < selector.length && selector[k + 2] == quote) {
+            k += 2
+          } else {
+            while (k < selector.length && selector[k] != quote) {
+              k += 1
+            }
+          }
+          if (k < selector.length) {
+            let close = k + 1
+            while (close < selector.length && (selector[close] == " " || selector[close] == "\t")) {
+              close += 1
+            }
+            if (close < selector.length && selector[close] == "]") {
+              const value = selector.slice(valueStart, k)
+              if (attribute != "name" && attribute != "role") {
+                fail cdp.Protocol { method: "aria", message: `Unknown aria attribute "${attribute}" in selector` }
+              }
+              if (attribute == "name") {
+                name = value
+              } else {
+                role = value
+              }
+              i = close + 1
+              continue
+            }
+          }
+        }
+      }
+    }
+    rest += selector[i]
+    i += 1
+  }
+  if (rest != "" && name == null) {
+    name = rest
+  }
+  return { name, role }
+}
+
+function word(c: int): bool {
+  return c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 95
+}
+
+function documentOf(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, until: int): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const got = cdpPage.evaluate(w, h, target, frame, world, "() => document", [], false, until)
+  return cdp.text(got, "objectId")
+}
+
+function ariaAll(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, root: string, selector: string, until: int): string[] uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const parsed = parseAria(selector.slice(5))
+  const base = root == "" ? documentOf(w, h, target, frame, world, until) : root
+  const p = cdpPage.pageAt(w, h, target)
+  const session = cdpPage.frameSession(w, h, p, frame)
+  const name = parsed.name
+  const role = parsed.role
+  let params = `"objectId":${cdp.quote(base)}`
+  if (name != null) {
+    params = `${params},"accessibleName":${cdp.quote(name)}`
+  }
+  if (role != null) {
+    params = `${params},"role":${cdp.quote(role)}`
+  }
+  const left = until - clock.now()
+  const answer = cdp.callWithin(w, h, session, "Accessibility.queryAXTree", `{${params}}`, left < 1000 ? 1000 : left)
+  const at = cdpPage.waitContext(w, h, target, frame, world, until)
+  const q = cdpPage.pageAt(w, h, target)
+  const context = w.holds[h].pages[q].contexts[at]
+  let out: string[] = []
+  for (const node of cdp.list(answer, "nodes")) {
+    const kind = cdp.text(cdp.field(node, "role"), "value")
+    if (cdp.flag(node, "ignored") || kind == "" || kind == "StaticText" || kind == "InlineTextBox") {
+      continue
+    }
+    const backend = cdp.whole(node, "backendDOMNodeId")
+    const resolved = cdp.callWithin(w, h, context.session, "DOM.resolveNode", `{"backendNodeId":${backend},"executionContextId":${context.id},"objectGroup":"op"}`, left < 1000 ? 1000 : left)
+    out.push(cdp.text(cdp.field(resolved, "object"), "objectId"))
+  }
+  return out
+}
+
+function query(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, root: string, selector: string, until: int): string | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  if (aria(selector)) {
+    const all = ariaAll(w, h, target, frame, world, root, selector, until)
+    if (all.length == 0) {
+      return null
+    }
+    return all[0]
+  }
+  const util = utilOf(w, h, target, frame, world, until)
+  const found = cdpPage.evaluate(w, h, target, frame, world, FIND, [cdpPage.handle(util), root == "" ? cdpPage.value("null") : cdpPage.handle(root), cdpPage.value(cdp.quote(selector))], false, until)
+  const object = cdp.text(found, "objectId")
+  if (object == "") {
+    return null
+  }
+  return object
+}
+
+function visible(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, object: string, visibility: bool, until: int): bool uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const util = utilOf(w, h, target, frame, world, until)
+  const p = cdpPage.pageAt(w, h, target)
+  const session = cdpPage.frameSession(w, h, p, frame)
+  const got = cdpPage.onObject(w, h, session, object, VISIBLE, [cdpPage.handle(object), cdpPage.handle(util), cdpPage.value(visibility ? "true" : "false")], true, until)
+  return cdp.flag(got, "value")
+}
+
+function transfer(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, world: string, until: int): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
+  const p = cdpPage.pageAt(w, h, target)
+  const session = cdpPage.frameSession(w, h, p, frame)
+  const left = until - clock.now()
+  const described = cdp.callWithin(w, h, session, "DOM.describeNode", `{"objectId":${cdp.quote(object)}}`, left < 1000 ? 1000 : left)
+  const backend = cdp.whole(cdp.field(described, "node"), "backendNodeId")
+  const at = cdpPage.waitContext(w, h, target, frame, world, until)
+  const q = cdpPage.pageAt(w, h, target)
+  const context = w.holds[h].pages[q].contexts[at]
+  const resolved = cdp.callWithin(w, h, context.session, "DOM.resolveNode", `{"backendNodeId":${backend},"executionContextId":${context.id},"objectGroup":"op"}`, left < 1000 ? 1000 : left)
+  return cdp.text(cdp.field(resolved, "object"), "objectId")
+}
+
+function waitForSelector(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string, state: string, timeoutMs: int): string | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | WaitTimeout {
+  const until = clock.now() + timeoutMs
+  const visibility = state == "visible" ? "true" : state == "hidden" ? "false" : "null"
+  if (aria(selector)) {
+    return ariaWait(w, h, target, frame, selector, state, until, timeoutMs)
+  }
+  while (true) {
+    const left = until - clock.now()
+    if (left <= 0) {
+      fail WaitTimeout { message: `Waiting for selector \`${selector}\` failed: Waiting failed: ${timeoutMs}ms exceeded` }
+    }
+    const util = utilOf(w, h, target, frame, "utility", until)
+    try {
+      const got = cdpPage.evaluate(w, h, target, frame, "utility", WAIT, [cdpPage.handle(util), cdpPage.value("null"), cdpPage.value(cdp.quote(selector)), cdpPage.value(visibility), cdpPage.value(`${left}`)], false, until + 1000)
+      const marked = cdp.field(got, "value")
+      if (marked != null && marked.kind == "string" && marked.string == TIMEOUT_MARK) {
+        fail WaitTimeout { message: `Waiting for selector \`${selector}\` failed: Waiting failed: ${timeoutMs}ms exceeded` }
+      }
+      const object = cdp.text(got, "objectId")
+      if (object == "" || cdp.text(got, "subtype") != "node") {
+        return null
+      }
+      return transfer(w, h, target, frame, object, "main", until + 1000)
+    } catch (e: cdp.Protocol) {
+      if (e.message.includes("timed out") && clock.now() >= until) {
+        fail WaitTimeout { message: `Waiting for selector \`${selector}\` failed: Waiting failed: ${timeoutMs}ms exceeded` }
+      }
+      fail e
+    }
+  }
+  return null
+}
+
+function ariaWait(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string, state: string, until: int, timeoutMs: int): string | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | WaitTimeout {
+  while (true) {
+    const found = ariaAll(w, h, target, frame, "utility", "", selector, until)
+    if (state == "hidden") {
+      if (found.length == 0) {
+        return null
+      }
+      if (visible(w, h, target, frame, "utility", found[0], false, until)) {
+        return transfer(w, h, target, frame, found[0], "main", until + 1000)
+      }
+    } else if (found.length > 0 && (state != "visible" || visible(w, h, target, frame, "utility", found[0], true, until))) {
+      return transfer(w, h, target, frame, found[0], "main", until + 1000)
+    }
+    if (clock.now() >= until) {
+      fail WaitTimeout { message: `Waiting for selector \`${selector}\` failed: Waiting failed: ${timeoutMs}ms exceeded` }
+    }
+    if (browserActor.halting(w.owner)) {
+      w.halted = true
+      fail cdp.Halted
+    }
+    cdp.pump(w, h, clock.now() + 16)
+  }
+  return null
+}
+
+function locate(mut w: sessionShapes.World, h: int, target: string, frame: string, selector: string, timeoutMs: int): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | WaitTimeout {
+  const until = clock.now() + timeoutMs
+  while (true) {
+    const left = until - clock.now()
+    if (left <= 0) {
+      fail WaitTimeout { message: `Timed out after waiting ${timeoutMs}ms` }
+    }
+    const found = waitForSelector(w, h, target, frame, selector, "attached", left) catch (e: WaitTimeout) {
+      fail WaitTimeout { message: `Timed out after waiting ${timeoutMs}ms` }
+    }
+    if (found != null && visible(w, h, target, frame, "main", found, true, until + 1000)) {
+      return found
+    }
+    const pause = clock.now() + 100
+    while (clock.now() < pause) {
+      if (browserActor.halting(w.owner)) {
+        w.halted = true
+        fail cdp.Halted
+      }
+      cdp.pump(w, h, pause)
+    }
+  }
+  return ""
+}

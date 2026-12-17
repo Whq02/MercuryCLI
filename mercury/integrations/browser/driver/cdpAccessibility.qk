@@ -1,0 +1,313 @@
+type Node = {
+  id: string, role: string, name: string, hasName: bool, value: string, hasValue: bool, description: string, ignored: bool, backend: int, children: int[],
+  richlyEditable: bool, editable: bool, focusable: bool, hidden: bool, busy: bool, modal: bool, live: string, roledescription: string, errormessage: bool, details: bool,
+  checked: string, disabled: bool, focused: bool, hasChecked: bool, hasDisabled: bool, hasFocused: bool
+}
+
+type Serialized = { role: string, name: string, value: string, checked: string, disabled: bool, focused: bool, children: Serialized[] }
+
+type Tree = { nodes: Node[], focusableChild: int[] }
+
+function propertyValue(v: json.Value): string {
+  const value = cdp.field(v, "value")
+  if (value == null) {
+    return ""
+  }
+  if (value.kind == "string") {
+    return value.string
+  }
+  if (value.kind == "bool") {
+    return value.bool ? "true" : "false"
+  }
+  return json.stringify(value)
+}
+
+function truthy(v: json.Value): bool {
+  const value = cdp.field(v, "value")
+  if (value == null) {
+    return false
+  }
+  if (value.kind == "bool") {
+    return value.bool
+  }
+  if (value.kind == "string") {
+    return value.string != ""
+  }
+  if (value.kind == "int") {
+    return value.int != 0
+  }
+  return true
+}
+
+function nodeOf(payload: json.Value): Node {
+  const role = cdp.field(payload, "role")
+  const name = cdp.field(payload, "name")
+  const value = cdp.field(payload, "value")
+  const description = cdp.field(payload, "description")
+  let node: Node = {
+    id: cdp.text(payload, "nodeId"), role: role == null ? "Unknown" : propertyValue(role), name: name == null ? "" : propertyValue(name), hasName: name != null,
+    value: value == null ? "" : propertyValue(value), hasValue: value != null, description: description == null ? "" : propertyValue(description),
+    ignored: cdp.flag(payload, "ignored"), backend: cdp.whole(payload, "backendDOMNodeId"), children: [], richlyEditable: false, editable: false, focusable: false,
+    hidden: false, busy: false, modal: false, live: "", roledescription: "", errormessage: false, details: false, checked: "", disabled: false, focused: false,
+    hasChecked: false, hasDisabled: false, hasFocused: false
+  }
+  for (const property of cdp.list(payload, "properties")) {
+    const key = cdp.text(property, "name")
+    const v = cdp.field(property, "value")
+    switch (key) {
+      case "editable": {
+        node.richlyEditable = propertyValue(v) == "richtext"
+        node.editable = true
+      }
+      case "focusable":
+        node.focusable = truthy(v)
+      case "hidden":
+        node.hidden = truthy(v)
+      case "busy":
+        node.busy = truthy(v)
+      case "live":
+        node.live = propertyValue(v)
+      case "modal":
+        node.modal = truthy(v)
+      case "roledescription":
+        node.roledescription = propertyValue(v)
+      case "errormessage":
+        node.errormessage = true
+      case "details":
+        node.details = true
+    }
+    switch (key.toLowerCase()) {
+      case "checked": {
+        node.hasChecked = true
+        const said = propertyValue(v)
+        node.checked = said == "mixed" ? "mixed" : said == "true" ? "true" : "false"
+      }
+      case "disabled": {
+        node.hasDisabled = true
+        node.disabled = truthy(v)
+      }
+      case "focused": {
+        node.hasFocused = true
+        node.focused = truthy(v)
+      }
+    }
+  }
+  return node
+}
+
+function build(payloads: json.Value[]): Tree {
+  let nodes: Node[] = []
+  let index: Map<string, int> = new Map()
+  for (const payload of payloads) {
+    const node = nodeOf(payload)
+    if (!index.has(node.id)) {
+      index.set(node.id, nodes.length)
+      nodes.push(node)
+    }
+  }
+  for (let i = 0; i < payloads.length && i < nodes.length; i += 1) {
+    const at = index.get(cdp.text(payloads[i], "nodeId")) ?? -1
+    if (at < 0) {
+      continue
+    }
+    for (const child of cdp.list(payloads[i], "childIds")) {
+      if (child != null && child.kind == "string") {
+        const c = index.get(child.string)
+        if (c != null) {
+          nodes[at].children.push(c)
+        }
+      }
+    }
+  }
+  return { nodes, focusableChild: repeat(-1, nodes.length) }
+}
+
+function plainTextField(n: Node): bool {
+  if (n.richlyEditable) {
+    return false
+  }
+  if (n.editable) {
+    return true
+  }
+  return n.role == "textbox" || n.role == "searchbox"
+}
+
+function textOnly(n: Node): bool {
+  return n.role == "LineBreak" || n.role == "text" || n.role == "InlineTextBox" || n.role == "StaticText"
+}
+
+function hasFocusableChild(mut t: Tree, i: int): bool {
+  if (t.focusableChild[i] < 0) {
+    t.focusableChild[i] = 0
+    for (const c of t.nodes[i].children) {
+      if (t.nodes[c].focusable || hasFocusableChild(t, c)) {
+        t.focusableChild[i] = 1
+        break
+      }
+    }
+  }
+  return t.focusableChild[i] == 1
+}
+
+function leaf(mut t: Tree, i: int): bool {
+  const n = t.nodes[i]
+  if (n.children.length == 0) {
+    return true
+  }
+  if (plainTextField(n) || textOnly(n)) {
+    return true
+  }
+  switch (n.role) {
+    case "doc-cover", "graphics-symbol", "img", "image", "Meter", "scrollbar", "slider", "separator", "progressbar":
+      return true
+  }
+  if (hasFocusableChild(t, i)) {
+    return false
+  }
+  return n.role == "heading" && n.name != ""
+}
+
+function control(role: string): bool {
+  switch (role) {
+    case "button", "checkbox", "ColorWell", "combobox", "DisclosureTriangle", "listbox", "menu", "menubar", "menuitem", "menuitemcheckbox", "menuitemradio", "radio", "scrollbar", "searchbox", "slider", "spinbutton", "switch", "tab", "textbox", "tree", "treeitem":
+      return true
+  }
+  return false
+}
+
+function landmark(role: string): bool {
+  switch (role) {
+    case "banner", "complementary", "contentinfo", "form", "main", "navigation", "region", "search":
+      return true
+  }
+  return false
+}
+
+function interesting(mut t: Tree, i: int, insideControl: bool): bool {
+  const n = t.nodes[i]
+  if (n.role == "Ignored" || n.hidden || n.ignored) {
+    return false
+  }
+  if (landmark(n.role)) {
+    return true
+  }
+  if (n.focusable || n.richlyEditable || n.busy || n.live != "" && n.live != "off" || n.modal || n.errormessage || n.details || n.roledescription != "") {
+    return true
+  }
+  if (control(n.role)) {
+    return true
+  }
+  if (insideControl) {
+    return false
+  }
+  return leaf(t, i) && (n.name != "" || n.description != "")
+}
+
+function collect(mut t: Tree, i: int, insideControl: bool, framed: int[], mut out: bool[]) {
+  if (interesting(t, i, insideControl) || framed.includes(i)) {
+    out[i] = true
+  }
+  if (leaf(t, i)) {
+    return
+  }
+  const inside = insideControl || control(t.nodes[i].role)
+  for (const c of t.nodes[i].children) {
+    collect(t, c, inside, framed, out)
+  }
+}
+
+function serialize(t: Tree, i: int, keep: bool[], filtered: bool, frames: Map<int, Serialized>): Serialized[] {
+  let children: Serialized[] = []
+  for (const c of t.nodes[i].children) {
+    for (const s of serialize(t, c, keep, filtered, frames)) {
+      children.push(s)
+    }
+  }
+  if (filtered && !keep[i]) {
+    return children
+  }
+  const n = t.nodes[i]
+  const framedSnapshot = frames.get(i)
+  if (framedSnapshot != null) {
+    children.push(framedSnapshot)
+  }
+  return [{
+    role: n.role, name: n.name, value: n.hasValue ? n.value : "", checked: n.hasChecked ? n.checked : "",
+    disabled: n.hasDisabled && n.disabled, focused: n.role != "RootWebArea" && n.hasFocused && n.focused, children
+  }]
+}
+
+function find(t: Tree, i: int, backend: int): int {
+  if (t.nodes[i].backend == backend) {
+    return i
+  }
+  for (const c of t.nodes[i].children) {
+    const found = find(t, c, backend)
+    if (found >= 0) {
+      return found
+    }
+  }
+  return -1
+}
+
+function snapshot(mut w: sessionShapes.World, h: int, target: string, frame: string, includeIframes: bool, rootBackend: int, until: int): Serialized | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const p = cdpPage.pageAt(w, h, target)
+  if (p < 0) {
+    fail cdp.Protocol { method: "Accessibility.getFullAXTree", message: "Protocol error (Accessibility.getFullAXTree): Session closed. Most likely the page has been closed." }
+  }
+  const session = cdpPage.frameSession(w, h, p, frame)
+  const left = until - clock.now()
+  const answer = cdp.callWithin(w, h, session, "Accessibility.getFullAXTree", `{"frameId":${cdp.quote(frame)}}`, left < 1000 ? 1000 : left)
+  let t = build(cdp.list(answer, "nodes"))
+  if (t.nodes.length == 0) {
+    return null
+  }
+  let frames: Map<int, Serialized> = new Map()
+  let framed: int[] = []
+  if (includeIframes) {
+    for (let i = 0; i < t.nodes.length; i += 1) {
+      if (t.nodes[i].role == "Iframe" && t.nodes[i].backend != 0) {
+        const child = contentFrame(w, h, target, frame, t.nodes[i].backend, until)
+        if (child != "") {
+          try {
+            const inner = snapshot(w, h, target, child, includeIframes, 0, until)
+            if (inner != null) {
+              frames.set(i, inner)
+              framed.push(i)
+            }
+          } catch (e: cdp.Protocol) {
+          }
+        }
+      }
+    }
+  }
+  let needle = 0
+  if (rootBackend != 0) {
+    needle = find(t, 0, rootBackend)
+    if (needle < 0) {
+      return null
+    }
+  }
+  let keep: bool[] = repeat(false, t.nodes.length)
+  collect(t, 0, false, framed, keep)
+  const out = serialize(t, needle, keep, true, frames)
+  if (out.length == 0) {
+    return null
+  }
+  return out[0]
+}
+
+function contentFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, backend: int, until: int): string uses files, network, shell, clock, random {
+  const p = cdpPage.pageAt(w, h, target)
+  if (p < 0) {
+    return ""
+  }
+  const session = cdpPage.frameSession(w, h, p, frame)
+  const left = until - clock.now()
+  try {
+    const described = cdp.callWithin(w, h, session, "DOM.describeNode", `{"backendNodeId":${backend}}`, left < 1000 ? 1000 : left)
+    return cdp.text(cdp.field(described, "node"), "frameId")
+  } catch (e: cdp.Protocol | cdp.Halted) {
+    return ""
+  }
+}

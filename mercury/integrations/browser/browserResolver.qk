@@ -1,0 +1,248 @@
+type FamilyLocations = { family: string, label: string, darwin: string[], linuxBinaries: string[], win32: string[] }
+
+type InstalledBrowser = { family: string, label: string, executablePath: string }
+
+type ManagedBrowser = { buildId: string, executablePath: string, sizeBytes: int }
+
+type Unavailable = { note: string, remedies: string[], pinned: bool }
+
+type Resolved = { ok: sessionShapes.Resolution | null, unavailable: Unavailable | null }
+
+const FAMILIES: FamilyLocations[] = [
+  { family: "chrome", label: "Google Chrome", darwin: ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"], linuxBinaries: ["google-chrome", "google-chrome-stable"], win32: ["C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"] },
+  { family: "edge", label: "Microsoft Edge", darwin: ["/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"], linuxBinaries: ["microsoft-edge", "microsoft-edge-stable"], win32: ["C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe", "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"] },
+  { family: "chromium", label: "Chromium", darwin: ["/Applications/Chromium.app/Contents/MacOS/Chromium"], linuxBinaries: ["chromium", "chromium-browser"], win32: [] },
+  { family: "brave", label: "Brave", darwin: ["/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"], linuxBinaries: ["brave-browser", "brave"], win32: ["C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe"] }
+]
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+}
+
+function which(binary: string): string | null uses files, shell {
+  if (files.system() == "windows") {
+    return null
+  }
+  try {
+    const found = shell.run(`command -v ${owners.shellQuoted(binary)}`, 5000)
+    const path = found.stdout.trim()
+    return found.code == 0 && path.startsWith("/") ? path : null
+  } catch (e: shell.TimedOut) {
+    return null
+  }
+}
+
+function detectInstalledBrowsers(): InstalledBrowser[] uses files, shell {
+  const system = files.system()
+  let found: InstalledBrowser[] = []
+  for (const fam of FAMILIES) {
+    if (system == "linux") {
+      for (const bin of fam.linuxBinaries) {
+        const p = which(bin)
+        if (p != null) {
+          found.push({ family: fam.family, label: fam.label, executablePath: p })
+          break
+        }
+      }
+    } else {
+      for (const p of system == "macos" ? fam.darwin : fam.win32) {
+        if (exists(p)) {
+          found.push({ family: fam.family, label: fam.label, executablePath: p })
+          break
+        }
+      }
+    }
+  }
+  return found
+}
+
+function separator(): string uses files {
+  return files.system() == "windows" ? "\\" : "/"
+}
+
+function browserCacheDir(): string uses files, shell {
+  return `${settings.home() ?? "."}${separator()}browsers`
+}
+
+function browserPlanDir(): string uses files, shell {
+  return browserCacheDir()
+}
+
+function chromeForTestingRelativePaths(): string[] uses files {
+  const system = files.system()
+  if (system == "macos") {
+    return ["chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing", "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"]
+  }
+  if (system == "windows") {
+    return ["chrome-win64\\chrome.exe", "chrome-win32\\chrome.exe"]
+  }
+  return ["chrome-linux64/chrome", "chrome-linux-arm64/chrome"]
+}
+
+function computedRelativePath(platform: string): string | null {
+  switch (platform) {
+    case "mac_arm":
+      return "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+    case "mac":
+      return "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+    case "linux":
+      return "chrome-linux64/chrome"
+    case "linux_arm":
+      return "chrome-linux-arm64/chrome"
+    case "win64":
+      return "chrome-win64\\chrome.exe"
+    case "win32":
+      return "chrome-win32\\chrome.exe"
+  }
+  return null
+}
+
+function buildIdOf(entry: string): string {
+  let i = 0
+  while (i < entry.length) {
+    const c = entry.charCodeAt(i)
+    if (!(c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 95)) {
+      break
+    }
+    i += 1
+  }
+  return i > 0 && i < entry.length && entry[i] == "-" ? entry.slice(i + 1) : entry
+}
+
+function findChromeExecutable(entry: string, dir: string): string | null uses files {
+  const sep = separator()
+  const dash = entry.indexOf("-")
+  if (dash > 0) {
+    const relative = computedRelativePath(entry.slice(0, dash))
+    if (relative != null) {
+      const derived = `${dir}${sep}${relative}`
+      if (exists(derived)) {
+        return derived
+      }
+    }
+  }
+  for (const relative of chromeForTestingRelativePaths()) {
+    const p = `${dir}${sep}${relative}`
+    if (exists(p)) {
+      return p
+    }
+  }
+  return null
+}
+
+function listManagedBrowsers(): ManagedBrowser[] uses files, shell {
+  const sep = separator()
+  const root = `${browserCacheDir()}${sep}chrome`
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(root)
+  } catch (e: files.NotFound | files.Denied) {
+    return []
+  }
+  let out: ManagedBrowser[] = []
+  for (const entry of entries) {
+    if (entry.kind != "folder") {
+      continue
+    }
+    const dir = `${root}${sep}${entry.name}`
+    const exe = findChromeExecutable(entry.name, dir)
+    if (exe == null) {
+      continue
+    }
+    out.push({ buildId: buildIdOf(entry.name), executablePath: exe, sizeBytes: dirSizeBytes(dir) })
+  }
+  return out.sort((a, b) => compareBuildIdsDesc(a.buildId, b.buildId))
+}
+
+function compareBuildIdsDesc(a: string, b: string): int {
+  const as = a.split(".")
+  const bs = b.split(".")
+  const n = as.length > bs.length ? as.length : bs.length
+  for (let i = 0; i < n; i += 1) {
+    const av = i < as.length ? parseInt(as[i]) ?? -1 : -1
+    const bv = i < bs.length ? parseInt(bs[i]) ?? -1 : -1
+    if (av != bv) {
+      return bv - av
+    }
+  }
+  return 0
+}
+
+function dirSizeBytes(dir: string): int uses files {
+  const sep = separator()
+  let total = 0
+  let stack: string[] = [dir]
+  while (stack.length > 0) {
+    const cur = stack.pop() ?? ""
+    let entries: files.Entry[] = []
+    try {
+      entries = files.list(cur)
+    } catch (e: files.NotFound | files.Denied) {
+      continue
+    }
+    for (const e of entries) {
+      const p = `${cur}${sep}${e.name}`
+      if (e.kind == "folder") {
+        stack.push(p)
+      } else if (e.kind == "file") {
+        try {
+          total += files.stat(p).size
+        } catch (x: files.NotFound | files.Denied) {
+        }
+      }
+    }
+  }
+  return total
+}
+
+function removeManagedBrowser(buildId: string): bool uses files, shell {
+  const sep = separator()
+  const root = `${browserCacheDir()}${sep}chrome`
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(root)
+  } catch (e: files.NotFound | files.Denied) {
+    return false
+  }
+  for (const entry of entries) {
+    if (entry.kind == "folder" && entry.name.endsWith(`-${buildId}`)) {
+      owners.removeTree(`${root}${sep}${entry.name}`)
+      return true
+    }
+  }
+  return false
+}
+
+function resolveBrowser(): Resolved uses files, shell {
+  const pin = flagRegistry.flagEnv("MERCURY_BROWSER_PATH")
+  if (pin != null && pin != "") {
+    if (exists(pin)) {
+      return { ok: { state: "ok", source: "operator-pin", family: "chrome", label: prompts.BROWSER_PIN_LABEL, executablePath: pin, buildId: "" }, unavailable: null }
+    }
+    return { ok: null, unavailable: { note: prompts.browserPinMissing(pin), remedies: [prompts.BROWSER_PIN_REMEDY], pinned: true } }
+  }
+  const managed = listManagedBrowsers()
+  if (managed.length > 0) {
+    const newest = managed[0]
+    return { ok: { state: "ok", source: "managed-cache", family: "chrome-for-testing", label: prompts.browserManagedLabel(newest.buildId), executablePath: newest.executablePath, buildId: newest.buildId }, unavailable: null }
+  }
+  return {
+    ok: null,
+    unavailable: { note: prompts.BROWSER_NO_MANAGED, remedies: [prompts.BROWSER_REMEDY_PROVISION, prompts.BROWSER_REMEDY_INSTALL], pinned: false }
+  }
+}
+
+function browserVersionOf(executablePath: string): string | null uses files, shell {
+  try {
+    const out = shell.run(`${owners.shellQuoted(executablePath)} --version`, 5000)
+    const text = out.stdout.trim()
+    return out.code == 0 && text != "" ? text : null
+  } catch (e: shell.TimedOut) {
+    return null
+  }
+}

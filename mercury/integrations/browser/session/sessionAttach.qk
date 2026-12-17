@@ -1,0 +1,115 @@
+failure NotYet { asked: string }
+
+type AttachEndpoint = { kind: string, address: string, refusal: string }
+
+const ATTACH_FORMS = "http://127.0.0.1:<port> or http://localhost:<port>, or the ws:// address under it"
+const ATTACH_START = "start the browser with --remote-debugging-port=<port> and a --user-data-dir of its own"
+
+function refused(refusal: string): AttachEndpoint {
+  return { kind: "refused", address: "", refusal }
+}
+
+function parseAttachEndpoint(raw: string | null): AttachEndpoint {
+  if (raw == null || raw.trim() == "") {
+    return refused(`attach requires endpoint: ${ATTACH_FORMS}`)
+  }
+  const url = owners.parseUrl(raw.trim())
+  if (url == null) {
+    return refused(`attach refused: "${raw}" is not an address \u{2014} endpoint is ${ATTACH_FORMS}`)
+  }
+  const kind = url.scheme == "http" ? "http" : url.scheme == "ws" ? "ws" : ""
+  if (kind == "") {
+    return refused(`attach refused: a debugging port answers http or ws, not ${url.scheme} \u{2014} endpoint is ${ATTACH_FORMS}`)
+  }
+  if (url.host != "127.0.0.1" && url.host != "localhost") {
+    return refused(`attach refused: ${url.host} is not this machine \u{2014} a debugging port hands over the whole browser with every signed-in session in it, so Mercury attaches on loopback only: ${ATTACH_FORMS}`)
+  }
+  if (url.username != "" || url.password != "") {
+    return refused(`attach refused: a debugging port takes no credentials \u{2014} endpoint is ${ATTACH_FORMS}`)
+  }
+  if (url.port == "") {
+    return refused(`attach refused: "${raw}" names no port \u{2014} endpoint is ${ATTACH_FORMS}`)
+  }
+  if (kind == "http") {
+    return { kind, address: `http://${url.host}:${url.port}`, refusal: "" }
+  }
+  if (!url.path.startsWith("/devtools/browser/")) {
+    return refused(`attach refused: the ws:// address of a browser ends in /devtools/browser/<id> \u{2014} "${raw}" does not`)
+  }
+  return { kind, address: `ws://${url.host}:${url.port}${url.path}`, refusal: "" }
+}
+
+function attachBrowserSession(endpoint: AttachEndpoint): string fails NotYet {
+  fail NotYet { asked: `attaching to ${endpoint.address}` }
+}
+
+function refreshAttachedTabs(mut w: sessionShapes.World) uses files, network, shell, clock, random {
+  for (let h = 0; h < w.holds.length; h += 1) {
+    const attached = w.holds[h].attached
+    if (attached != null && w.holds[h].connected && !w.holds[h].gone) {
+      adoptPages(w, h)
+    }
+  }
+}
+
+function adoptPages(mut w: sessionShapes.World, h: int): int uses files, network, shell, clock, random {
+  let adopted = 0
+  for (let p = 0; p < w.holds[h].pages.length; p += 1) {
+    if (!w.holds[h].pages[p].closed && w.holds[h].pages[p].birth == null) {
+      adoptAttachedPage(w, h, p)
+      adopted += 1
+    }
+  }
+  return adopted
+}
+
+function armAttachedPage(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+  cdp.post(w, h, w.holds[h].pages[p].session, "Network.enable", "{}")
+}
+
+function adoptAttachedPage(mut w: sessionShapes.World, h: int, p: int): int uses network, random {
+  const target = w.holds[h].pages[p].target
+  const known = wiring.tabOf(w, h, target)
+  if (known >= 0) {
+    return known
+  }
+  let a = w.holds[h].attached ?? { endpoint: "", product: "", opened: [], adopted: 0, opensBehind: false }
+  a.adopted += 1
+  let name = `tab-${a.adopted}`
+  while (owners.activeSession(w, name) >= 0) {
+    a.adopted += 1
+    name = `tab-${a.adopted}`
+  }
+  w.holds[h].attached = a
+  const t = wiring.tabSession(w, h, name, target)
+  owners.forgetEnded(w, name)
+  armAttachedPage(w, h, p)
+  return t
+}
+
+function adoptPopup(mut w: sessionShapes.World, h: int, p: int, t: int) uses files, network, shell, clock, random {
+  const url = w.holds[h].pages[p].url
+  const target = w.holds[h].pages[p].target
+  const openerTarget = w.tabs[t].target
+  w.holds[h].pages[p].birth = null
+  const kept = w.tabs[t].left || w.disposed || w.holds[h].pages[p].closed ? -1 : adoptAttachedPage(w, h, p)
+  const opener = cdpPage.pageAt(w, h, openerTarget)
+  if (opener < 0) {
+    return
+  }
+  const shown = wiring.redactUrl(url == "" ? "(unknown)" : url)
+  let keptName: string | null = null
+  if (kept >= 0) {
+    keptName = w.tabs[kept].tab
+  }
+  w.holds[h].pages[opener].wiring.popups.count += 1
+  w.holds[h].pages[opener].wiring.popups.last = shown
+  w.holds[h].pages[opener].wiring.popups.log.push({ url: shown, tab: keptName })
+  if (w.holds[h].pages[opener].wiring.popups.log.length > sessionShapes.POPUP_NOTES_KEPT) {
+    w.holds[h].pages[opener].wiring.popups.log = w.holds[h].pages[opener].wiring.popups.log.slice(1)
+  }
+  wiring.capture(w, h, opener, "popup", prompts.browserPopupAttached(shown, keptName))
+  if (kept < 0) {
+    owners.dropPage(w, h, target)
+  }
+}

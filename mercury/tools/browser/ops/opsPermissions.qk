@@ -1,0 +1,162 @@
+type Decision = { behavior: string, message: string, reason: string }
+
+type Sent = { words: string, headers: bool, username: string, secretRef: string | null }
+
+function allow(): Decision {
+  return { behavior: "allow", message: "", reason: "" }
+}
+
+function sentByEmulation(input: opsSchema.Input): Sent | null {
+  const emulation = input.emulation
+  if (emulation == null || emulation.kind != "map") {
+    return null
+  }
+  const headers = emulation.map.get("headers") != null
+  const credentials = emulation.map.get("credentials")
+  const hasCredentials = credentials != null
+  if (!headers && !hasCredentials) {
+    return null
+  }
+  const username = credentials == null ? "" : cdp.text(credentials, "username")
+  let secret: string | null = null
+  if (credentials != null) {
+    secret = cdp.maybe(credentials, "secret")
+  }
+  return { words: prompts.browserSentWords(headers, hasCredentials, username), headers, username, secretRef: secret }
+}
+
+function sendsByEmulation(input: opsSchema.Input): bool {
+  return sentByEmulation(input) != null
+}
+
+function actDetail(input: opsSchema.Input): string {
+  const selector = input.selector
+  switch (input.op) {
+    case "viewport": {
+      const sent = sentByEmulation(input)
+      return prompts.browserActWith(sent == null ? "" : sent.words)
+    }
+    case "click":
+      return ` ${selector ?? prompts.browserPoint(input.x ?? 0.0, input.y ?? 0.0)}`
+    case "type": {
+      const secret = input.secretRef
+      if (secret != null) {
+        return prompts.browserActSecret(secret, selector ?? "")
+      }
+      return prompts.browserActChars(wiring.utf16Length(input.text ?? ""), selector ?? "")
+    }
+    case "scroll":
+      return ` ${selector ?? prompts.browserBy(input.dy ?? 0.0)}`
+    case "select":
+      return ` ${selector ?? ""} \u{2190} [${(input.values ?? []).join(", ")}]`
+    case "press": {
+      let keys = input.modifiers ?? []
+      const key = input.key ?? ""
+      if (key != "") {
+        keys.push(key)
+      }
+      return ` ${keys.join("+")}`
+    }
+    case "hover":
+      return ` ${selector ?? ""}`
+    case "upload": {
+      const files = input.files ?? []
+      return prompts.browserActUpload(files.length == 1 ? files[0] : prompts.browserFileCount(files.length), selector ?? "")
+    }
+  }
+  return ""
+}
+
+function checkBrowserPermissions(mut w: sessionShapes.World, asked: opsSchema.Input): Decision uses files, network, shell, clock, random {
+  const input = downloads.downloadAct(asked)
+  const url = input.url
+  if (url != null) {
+    const refused = metadataProxy.metadataRefusal(url)
+    if (refused != "") {
+      return { behavior: "deny", message: refused, reason: refused }
+    }
+  }
+  if (input.op == "provision") {
+    return { behavior: "ask", message: prompts.BROWSER_PROVISION_ASK, reason: "" }
+  }
+  const attached = owners.attachedBrowser(w)
+  if (input.op == browserWords.ATTACH_OP) {
+    const endpoint = sessionAttach.parseAttachEndpoint(input.endpoint)
+    if (endpoint.kind == "refused") {
+      return { behavior: "deny", message: endpoint.refusal, reason: endpoint.refusal }
+    }
+    if (attached != null && attached.endpoint == endpoint.address) {
+      return allow()
+    }
+    return { behavior: "ask", message: prompts.browserAttachAsk(endpoint.address, prompts.BROWSER_ATTACH_SEES), reason: prompts.BROWSER_ATTACH_SCOPE_WORDS }
+  }
+  if (attached != null && downloads.downloadVia(asked) != "") {
+    const refusal = prompts.browserAttachedDownload(attached.endpoint)
+    return { behavior: "deny", message: refusal, reason: refusal }
+  }
+  let sent: Sent | null = null
+  if (input.op == "viewport") {
+    sent = sentByEmulation(input)
+  }
+  if (!opsSchema.ACT_OPS.includes(input.op) && sent == null && !(attached != null && opsSchema.ATTACHED_ASK_OPS.includes(input.op))) {
+    return allow()
+  }
+  const tab = input.tab
+  const inTab = tab == null ? "" : prompts.browserInTab(tab)
+  if (input.op == "open") {
+    const target = owners.originOf(url ?? "")
+    if (!target.startsWith("http") || owners.originApproved(w, target)) {
+      return allow()
+    }
+    if (attached != null) {
+      return { behavior: "ask", message: prompts.browserOpenAttachedAsk(url ?? "", inTab, target, attached.endpoint), reason: prompts.browserOpenAttachedReason(target) }
+    }
+    return { behavior: "ask", message: prompts.browserOpenAsk(url ?? "", inTab, target), reason: "" }
+  }
+  const s = owners.activeSession(w, tab ?? sessionShapes.MAIN_TAB)
+  if (s < 0 || w.tabs[s].crashed && !failures.CRASH_OPEN_OPS.includes(input.op)) {
+    return allow()
+  }
+  let origin = ""
+  let frame = ""
+  try {
+    origin = sent == null ? page.targetOrigin(w, s, input) : page.sendOrigin(w, s)
+    frame = sent == null ? page.targetSurface(w, s, input) : cdpPage.mainFrame(w, page.where(w, s).h, page.where(w, s).p)
+  } catch (e: cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed) {
+    return allow()
+  }
+  const bound = opsTargets.checkedTarget(w, s, frame)
+  let secret: string | null = null
+  if (input.op == "type") {
+    secret = input.secretRef
+  } else if (sent != null) {
+    secret = sent.secretRef
+  }
+  if (secret != null) {
+    if (!origin.startsWith("http")) {
+      return { behavior: "deny", message: input.op == "type" ? prompts.browserSecretNonWeb(origin) : prompts.browserCredentialsNonWeb(origin), reason: "" }
+    }
+    owners.noteCheckedActOrigin(w, input.op, origin, bound)
+    if (owners.secretPairingApproved(w, secret, origin)) {
+      return allow()
+    }
+    return { behavior: "ask", message: input.op == "type" ? prompts.browserSecretAsk(secret, origin, inTab, input.selector ?? "") : prompts.browserCredentialsAsk(origin, inTab, secret, sent == null ? "" : sent.username, sent != null && sent.headers), reason: "" }
+  }
+  if (origin.startsWith("http") && owners.originApproved(w, origin)) {
+    owners.noteCheckedActOrigin(w, input.op, origin, bound)
+    return allow()
+  }
+  owners.noteCheckedActOrigin(w, input.op, origin, bound)
+  if (!origin.startsWith("http")) {
+    if (origin == "about:" || origin == "chrome-error:") {
+      return allow()
+    }
+    return { behavior: "ask", message: attached != null ? prompts.browserNonWebAttachedAsk(input.op, actDetail(input), origin, inTab) : prompts.browserNonWebAsk(input.op, actDetail(input), origin, inTab), reason: "" }
+  }
+  const act = sent != null && sent.headers ? prompts.browserViewportWith(origin, inTab, sent.words) : prompts.browserActOn(input.op, actDetail(input), origin, inTab)
+  if (attached != null) {
+    return { behavior: "ask", message: prompts.browserAttachedActAsk(act, opsSchema.ACT_OPS.includes(input.op) || sent != null), reason: "" }
+  }
+  const unloaded = sent != null && !owners.originOf(page.url(w, s)).startsWith("http")
+  return { behavior: "ask", message: prompts.browserCrossedAsk(act, unloaded), reason: "" }
+}

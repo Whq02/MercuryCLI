@@ -1,0 +1,602 @@
+failure Thrown { message: string }
+
+failure Detached { message: string }
+
+failure NavigationTimeout { message: string }
+
+const UTILITY_WORLD = "__mercury_utility_world__"
+const REQUESTS_KEPT = 300
+
+function pageAt(w: sessionShapes.World, h: int, target: string): int {
+  if (h < 0 || h >= w.holds.length) {
+    return -1
+  }
+  const pages = w.holds[h].pages
+  for (let i = 0; i < pages.length; i += 1) {
+    if (pages[i].target == target && !pages[i].closed) {
+      return i
+    }
+  }
+  return -1
+}
+
+function pageOfSession(w: sessionShapes.World, h: int, session: string): int {
+  const pages = w.holds[h].pages
+  for (let i = 0; i < pages.length; i += 1) {
+    if (pages[i].closed) {
+      continue
+    }
+    if (pages[i].session == session) {
+      return i
+    }
+    for (const f of pages[i].kit.frames) {
+      if (f.session == session) {
+        return i
+      }
+    }
+  }
+  return -1
+}
+
+function frameAt(w: sessionShapes.World, h: int, p: int, id: string): int {
+  const frames = w.holds[h].pages[p].frames
+  for (let i = 0; i < frames.length; i += 1) {
+    if (frames[i].id == id) {
+      return i
+    }
+  }
+  return -1
+}
+
+function mainFrame(w: sessionShapes.World, h: int, p: int): string {
+  for (const f of w.holds[h].pages[p].frames) {
+    if (f.parent == "") {
+      return f.id
+    }
+  }
+  return w.holds[h].pages[p].target
+}
+
+function children(w: sessionShapes.World, h: int, p: int, id: string): string[] {
+  let out: string[] = []
+  for (const f of w.holds[h].pages[p].frames) {
+    if (f.parent == id) {
+      out.push(f.id)
+    }
+  }
+  return out
+}
+
+function childFrames(w: sessionShapes.World, h: int, p: int): string[] {
+  let out: string[] = []
+  collect(w, h, p, mainFrame(w, h, p), out)
+  return out.slice(1)
+}
+
+function collect(w: sessionShapes.World, h: int, p: int, id: string, mut out: string[]) {
+  out.push(id)
+  for (const child of children(w, h, p, id)) {
+    collect(w, h, p, child, out)
+  }
+}
+
+function frameUrl(w: sessionShapes.World, h: int, p: int, id: string): string {
+  const f = frameAt(w, h, p, id)
+  return f < 0 ? "" : w.holds[h].pages[p].frames[f].url
+}
+
+function frameSession(w: sessionShapes.World, h: int, p: int, id: string): string {
+  const f = frameAt(w, h, p, id)
+  if (f < 0 || w.holds[h].pages[p].frames[f].session == "") {
+    return w.holds[h].pages[p].session
+  }
+  return w.holds[h].pages[p].frames[f].session
+}
+
+function ensureFrame(mut w: sessionShapes.World, h: int, p: int, id: string, parent: string, session: string): int {
+  const at = frameAt(w, h, p, id)
+  if (at >= 0) {
+    if (session != "") {
+      w.holds[h].pages[p].frames[at].session = session
+    }
+    if (parent != "" && w.holds[h].pages[p].frames[at].parent == "") {
+      w.holds[h].pages[p].frames[at].parent = parent
+    }
+    return at
+  }
+  w.holds[h].pages[p].frames.push({ id, parent, url: "", name: "", loader: "", events: [], started: false, session })
+  return w.holds[h].pages[p].frames.length - 1
+}
+
+function removeFrame(mut w: sessionShapes.World, h: int, p: int, id: string) {
+  for (const child of children(w, h, p, id)) {
+    removeFrame(w, h, p, child)
+  }
+  const at = frameAt(w, h, p, id)
+  if (at >= 0) {
+    let kept: sessionShapes.Frame[] = []
+    for (const f of w.holds[h].pages[p].frames) {
+      if (f.id != id) {
+        kept.push(f)
+      }
+    }
+    w.holds[h].pages[p].frames = kept
+  }
+  let contexts: sessionShapes.Context[] = []
+  for (const c of w.holds[h].pages[p].contexts) {
+    if (c.frame != id) {
+      contexts.push(c)
+    }
+  }
+  w.holds[h].pages[p].contexts = contexts
+}
+
+function applyEvent(mut w: sessionShapes.World, h: int, p: int, method: string, session: string, params: json.Value) {
+  switch (method) {
+    case "Page.frameAttached": {
+      ensureFrame(w, h, p, cdp.text(params, "frameId"), cdp.text(params, "parentFrameId"), session)
+    }
+    case "Page.frameNavigated": {
+      const frame = cdp.field(params, "frame")
+      const id = cdp.text(frame, "id")
+      const parent = cdp.text(frame, "parentId")
+      if (parent == "") {
+        for (const child of children(w, h, p, id)) {
+          removeFrame(w, h, p, child)
+        }
+      }
+      const at = ensureFrame(w, h, p, id, parent, session)
+      w.holds[h].pages[p].frames[at].name = cdp.text(frame, "name")
+      w.holds[h].pages[p].frames[at].url = `${cdp.text(frame, "url")}${cdp.text(frame, "urlFragment")}`
+      if (parent == "") {
+        w.holds[h].pages[p].url = w.holds[h].pages[p].frames[at].url
+      }
+    }
+    case "Page.navigatedWithinDocument": {
+      const at = frameAt(w, h, p, cdp.text(params, "frameId"))
+      if (at >= 0) {
+        w.holds[h].pages[p].frames[at].url = cdp.text(params, "url")
+        if (w.holds[h].pages[p].frames[at].parent == "") {
+          w.holds[h].pages[p].url = cdp.text(params, "url")
+        }
+      }
+    }
+    case "Page.frameDetached": {
+      if (cdp.text(params, "reason") != "swap") {
+        removeFrame(w, h, p, cdp.text(params, "frameId"))
+      }
+    }
+    case "Page.lifecycleEvent": {
+      const at = frameAt(w, h, p, cdp.text(params, "frameId"))
+      if (at >= 0) {
+        const name = cdp.text(params, "name")
+        if (name == "init") {
+          w.holds[h].pages[p].frames[at].loader = cdp.text(params, "loaderId")
+          w.holds[h].pages[p].frames[at].events = []
+        }
+        w.holds[h].pages[p].frames[at].events.push(name)
+      }
+    }
+    case "Page.frameStartedLoading": {
+      const at = frameAt(w, h, p, cdp.text(params, "frameId"))
+      if (at >= 0) {
+        w.holds[h].pages[p].frames[at].started = true
+      }
+    }
+    case "Page.frameStoppedLoading": {
+      const at = frameAt(w, h, p, cdp.text(params, "frameId"))
+      if (at >= 0) {
+        w.holds[h].pages[p].frames[at].events.push("DOMContentLoaded")
+        w.holds[h].pages[p].frames[at].events.push("load")
+      }
+    }
+    case "Runtime.executionContextCreated": {
+      const context = cdp.field(params, "context")
+      const aux = cdp.field(context, "auxData")
+      const frame = cdp.text(aux, "frameId")
+      if (frame != "") {
+        const name = cdp.text(context, "name")
+        const world = cdp.flag(aux, "isDefault") ? "main" : name == UTILITY_WORLD ? "utility" : name
+        let kept: sessionShapes.Context[] = []
+        for (const c of w.holds[h].pages[p].contexts) {
+          if (!(c.frame == frame && c.world == world)) {
+            kept.push(c)
+          }
+        }
+        kept.push({ id: cdp.whole(context, "id"), frame, world, session, util: "" })
+        w.holds[h].pages[p].contexts = kept
+      }
+    }
+    case "Runtime.executionContextDestroyed": {
+      const id = cdp.whole(params, "executionContextId")
+      let kept: sessionShapes.Context[] = []
+      for (const c of w.holds[h].pages[p].contexts) {
+        if (!(c.id == id && c.session == session)) {
+          kept.push(c)
+        }
+      }
+      w.holds[h].pages[p].contexts = kept
+    }
+    case "Runtime.executionContextsCleared": {
+      let kept: sessionShapes.Context[] = []
+      for (const c of w.holds[h].pages[p].contexts) {
+        if (c.session != session) {
+          kept.push(c)
+        }
+      }
+      w.holds[h].pages[p].contexts = kept
+    }
+    case "Network.requestWillBeSent": {
+      const request = cdp.field(params, "request")
+      const id = cdp.text(params, "requestId")
+      const kind = cdp.text(params, "type")
+      const entry: sessionShapes.Request = {
+        id, frame: cdp.text(params, "frameId"), loader: cdp.text(params, "loaderId"), url: cdp.text(request, "url"), method: cdp.text(request, "method"),
+        type: kind, navigation: id == cdp.text(params, "loaderId") && kind == "Document", status: 0, statusText: "", fromCache: false, contentType: null, done: false, failure: ""
+      }
+      const at = requestAt(w, h, p, id)
+      if (at >= 0) {
+        w.holds[h].pages[p].requests[at] = entry
+      } else {
+        w.holds[h].pages[p].requests.push(entry)
+        if (w.holds[h].pages[p].requests.length > REQUESTS_KEPT) {
+          w.holds[h].pages[p].requests = w.holds[h].pages[p].requests.slice(1)
+        }
+      }
+    }
+    case "Network.requestServedFromCache": {
+      const at = requestAt(w, h, p, cdp.text(params, "requestId"))
+      if (at >= 0) {
+        w.holds[h].pages[p].requests[at].fromCache = true
+      }
+    }
+    case "Network.responseReceived": {
+      const at = requestAt(w, h, p, cdp.text(params, "requestId"))
+      if (at >= 0) {
+        const response = cdp.field(params, "response")
+        w.holds[h].pages[p].requests[at].status = cdp.whole(response, "status")
+        if (w.holds[h].pages[p].requests[at].statusText == "") {
+          w.holds[h].pages[p].requests[at].statusText = cdp.text(response, "statusText")
+        }
+        if (cdp.flag(response, "fromDiskCache") || cdp.flag(response, "fromPrefetchCache")) {
+          w.holds[h].pages[p].requests[at].fromCache = true
+        }
+        w.holds[h].pages[p].requests[at].contentType = header(cdp.field(response, "headers"), "content-type")
+      }
+    }
+    case "Network.responseReceivedExtraInfo": {
+      const at = requestAt(w, h, p, cdp.text(params, "requestId"))
+      const said = statusLine(cdp.text(params, "headersText"))
+      if (at >= 0 && said != "") {
+        w.holds[h].pages[p].requests[at].statusText = said
+      }
+    }
+    case "Network.loadingFinished": {
+      const at = requestAt(w, h, p, cdp.text(params, "requestId"))
+      if (at >= 0) {
+        w.holds[h].pages[p].requests[at].done = true
+      }
+    }
+    case "Network.loadingFailed": {
+      const at = requestAt(w, h, p, cdp.text(params, "requestId"))
+      if (at >= 0) {
+        w.holds[h].pages[p].requests[at].done = true
+        w.holds[h].pages[p].requests[at].failure = cdp.text(params, "errorText")
+      }
+    }
+    case "Inspector.targetCrashed": {
+      w.holds[h].pages[p].crashed = true
+    }
+  }
+}
+
+function header(headers: json.Value, name: string): string | null {
+  if (headers != null && headers.kind == "map") {
+    for (const key of headers.map.keys()) {
+      if (key.toLowerCase() == name) {
+        const value = headers.map.get(key)
+        if (value != null && value.kind == "string") {
+          return value.string
+        }
+      }
+    }
+  }
+  return null
+}
+
+function statusLine(text: string): string {
+  const first = text.split("\r\n")[0]
+  const parts = first.split(" ")
+  if (parts.length < 3 || !parts[0].startsWith("HTTP/")) {
+    return ""
+  }
+  return parts.slice(2).join(" ")
+}
+
+function requestAt(w: sessionShapes.World, h: int, p: int, id: string): int {
+  const requests = w.holds[h].pages[p].requests
+  for (let i = requests.length - 1; i >= 0; i -= 1) {
+    if (requests[i].id == id) {
+      return i
+    }
+  }
+  return -1
+}
+
+function arm(mut w: sessionShapes.World, h: int, session: string, frame: bool) uses network, random {
+  cdp.post(w, h, session, "Network.enable", "{}")
+  cdp.post(w, h, session, "Page.enable", "{}")
+  cdp.post(w, h, session, "Page.getFrameTree", "{}")
+  cdp.post(w, h, session, "Page.setLifecycleEventsEnabled", `{"enabled":true}`)
+  cdp.post(w, h, session, "Runtime.enable", "{}")
+  cdp.post(w, h, session, "Page.addScriptToEvaluateOnNewDocument", `{"source":"//# sourceURL=pptr:internal","worldName":${cdp.quote(UTILITY_WORLD)}}`)
+  if (!frame) {
+    cdp.post(w, h, session, "Performance.enable", "{}")
+    cdp.post(w, h, session, "Log.enable", "{}")
+    cdp.post(w, h, session, "WebMCP.enable", "{}")
+  }
+}
+
+function isolate(mut w: sessionShapes.World, h: int, p: int, frame: string) uses network, random {
+  cdp.post(w, h, frameSession(w, h, p, frame), "Page.createIsolatedWorld", `{"frameId":${cdp.quote(frame)},"worldName":${cdp.quote(UTILITY_WORLD)},"grantUniveralAccess":true}`)
+}
+
+function viewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShapes.Viewport) uses network, random {
+  const session = w.holds[h].pages[p].session
+  const orientation = v.isLandscape ? `{"angle":90,"type":"landscapePrimary"}` : `{"angle":0,"type":"portraitPrimary"}`
+  cdp.post(w, h, session, "Emulation.setDeviceMetricsOverride", `{"mobile":${v.isMobile},"width":${v.width},"height":${v.height},"deviceScaleFactor":${v.deviceScaleFactor},"screenOrientation":${orientation}}`)
+  cdp.post(w, h, session, "Emulation.setTouchEmulationEnabled", `{"enabled":${v.hasTouch}}`)
+  w.holds[h].pages[p].viewport = v
+}
+
+function contextOf(w: sessionShapes.World, h: int, p: int, frame: string, world: string): int {
+  const contexts = w.holds[h].pages[p].contexts
+  for (let i = 0; i < contexts.length; i += 1) {
+    if (contexts[i].frame == frame && contexts[i].world == world) {
+      return i
+    }
+  }
+  return -1
+}
+
+function waitContext(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, until: int): int uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached {
+  let asked = false
+  while (true) {
+    const p = pageAt(w, h, target)
+    if (p < 0) {
+      fail Detached { message: "Execution context is not available in detached frame (are you trying to evaluate?)" }
+    }
+    if (frameAt(w, h, p, frame) < 0) {
+      fail Detached { message: `Attempted to use detached Frame '${frame}'.` }
+    }
+    const at = contextOf(w, h, p, frame, world)
+    if (at >= 0) {
+      return at
+    }
+    if (world == "utility" && !asked) {
+      isolate(w, h, p, frame)
+      asked = true
+    }
+    if (clock.now() >= until) {
+      fail cdp.Protocol { method: "Runtime.callFunctionOn", message: `Waiting failed: execution context of frame ${frame} did not appear` }
+    }
+    if (browserActor.halting(w.owner)) {
+      w.halted = true
+      fail cdp.Halted
+    }
+    cdp.pump(w, h, clock.now() + 50)
+  }
+  return -1
+}
+
+function value(arg: string): string {
+  return `{"value":${arg}}`
+}
+
+function handle(object: string): string {
+  return `{"objectId":${cdp.quote(object)}}`
+}
+
+function evaluate(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | Thrown {
+  let tries = 0
+  while (true) {
+    const at = waitContext(w, h, target, frame, world, until)
+    const p = pageAt(w, h, target)
+    const context = w.holds[h].pages[p].contexts[at]
+    const call = `{"functionDeclaration":${cdp.quote(fn)},"executionContextId":${context.id},"arguments":[${args.join(",")}],"returnByValue":${byValue},"awaitPromise":true,"userGesture":true,"objectGroup":"op"}`
+    const left = until - clock.now()
+    try {
+      const got = cdp.callWithin(w, h, context.session, "Runtime.callFunctionOn", call, left < 1000 ? 1000 : left)
+      const thrown = cdp.field(got, "exceptionDetails")
+      if (thrown != null) {
+        fail Thrown { message: exceptionText(thrown) }
+      }
+      return cdp.field(got, "result")
+    } catch (e: cdp.Protocol) {
+      tries += 1
+      const destroyed = e.message.includes("Execution context was destroyed") || e.message.includes("Cannot find context with specified id")
+      if (!destroyed || tries > 20 || clock.now() >= until) {
+        fail e
+      }
+      forget(w, h, target, context.id)
+    }
+  }
+  return null
+}
+
+function forget(mut w: sessionShapes.World, h: int, target: string, id: int) {
+  const p = pageAt(w, h, target)
+  if (p < 0) {
+    return
+  }
+  let kept: sessionShapes.Context[] = []
+  for (const c of w.holds[h].pages[p].contexts) {
+    if (c.id != id) {
+      kept.push(c)
+    }
+  }
+  w.holds[h].pages[p].contexts = kept
+}
+
+function exceptionText(details: json.Value): string {
+  const exception = cdp.field(details, "exception")
+  const description = cdp.text(exception, "description")
+  if (description != "") {
+    return description.split("\n")[0]
+  }
+  const value = cdp.field(exception, "value")
+  if (value != null && value.kind == "string") {
+    return value.string
+  }
+  return cdp.text(details, "text")
+}
+
+function onObject(mut w: sessionShapes.World, h: int, session: string, object: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Thrown {
+  const call = `{"functionDeclaration":${cdp.quote(fn)},"objectId":${cdp.quote(object)},"arguments":[${args.join(",")}],"returnByValue":${byValue},"awaitPromise":true,"userGesture":true}`
+  const left = until - clock.now()
+  const got = cdp.callWithin(w, h, session, "Runtime.callFunctionOn", call, left < 1000 ? 1000 : left)
+  const thrown = cdp.field(got, "exceptionDetails")
+  if (thrown != null) {
+    fail Thrown { message: exceptionText(thrown) }
+  }
+  return cdp.field(got, "result")
+}
+
+function lifecycleNames(waitUntil: string): string[] {
+  switch (waitUntil) {
+    case "domcontentloaded":
+      return ["DOMContentLoaded"]
+    case "networkidle0":
+      return ["networkIdle"]
+    case "networkidle2":
+      return ["networkAlmostIdle"]
+  }
+  return ["load"]
+}
+
+function lifecycleDone(w: sessionShapes.World, h: int, p: int, frame: string, expected: string[]): bool {
+  const f = frameAt(w, h, p, frame)
+  if (f < 0) {
+    return false
+  }
+  for (const name of expected) {
+    if (!w.holds[h].pages[p].frames[f].events.includes(name)) {
+      return false
+    }
+  }
+  for (const child of children(w, h, p, frame)) {
+    const c = frameAt(w, h, p, child)
+    if (c >= 0 && w.holds[h].pages[p].frames[c].started && !lifecycleDone(w, h, p, child, expected)) {
+      return false
+    }
+  }
+  return true
+}
+
+type Response = { status: int, statusText: string, fromCache: bool, url: string }
+
+function navigationResponse(w: sessionShapes.World, h: int, p: int, request: string): Response | null {
+  if (request == "") {
+    return null
+  }
+  const at = requestAt(w, h, p, request)
+  if (at < 0 || w.holds[h].pages[p].requests[at].status == 0) {
+    return null
+  }
+  const r = w.holds[h].pages[p].requests[at]
+  return { status: r.status, statusText: r.statusText, fromCache: r.fromCache, url: r.url }
+}
+
+function loaderOf(w: sessionShapes.World, h: int, p: int, frame: string): string {
+  const f = frameAt(w, h, p, frame)
+  return f < 0 ? "" : w.holds[h].pages[p].frames[f].loader
+}
+
+type Watch = { target: string, frame: string, initial: string, mark: int, newDocumentOnly: bool, expected: string[], until: int, timeoutMs: int }
+
+function watching(w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Watch uses clock {
+  const p = pageAt(w, h, target)
+  const frame = mainFrame(w, h, p)
+  return { target, frame, initial: loaderOf(w, h, p, frame), mark: w.holds[h].pages[p].wiring.nav.seq, newDocumentOnly: false, expected: lifecycleNames(waitUntil), until: clock.now() + timeoutMs, timeoutMs }
+}
+
+function watch(mut w: sessionShapes.World, h: int, x: Watch): Response | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
+  while (true) {
+    const p = pageAt(w, h, x.target)
+    if (p < 0 || frameAt(w, h, p, x.frame) < 0) {
+      fail Detached { message: "Navigating frame was detached" }
+    }
+    if (!w.holds[h].connected) {
+      fail cdp.Protocol { method: "Page.navigate", message: "Protocol error (Page.navigate): Connection closed." }
+    }
+    if (lifecycleDone(w, h, p, x.frame, x.expected)) {
+      const now = loaderOf(w, h, p, x.frame)
+      if (now != x.initial) {
+        return navigationResponse(w, h, p, now)
+      }
+      if (!x.newDocumentOnly && w.holds[h].pages[p].wiring.nav.seq > x.mark) {
+        return null
+      }
+    }
+    const left = x.until - clock.now()
+    if (left <= 0) {
+      fail NavigationTimeout { message: `Navigation timeout of ${x.timeoutMs} ms exceeded` }
+    }
+    if (browserActor.halting(w.owner)) {
+      w.halted = true
+      fail cdp.Halted
+    }
+    cdp.pump(w, h, clock.now() + (left < 100 ? left : 100))
+  }
+  return null
+}
+
+function bounded(mut w: sessionShapes.World, h: int, session: string, method: string, params: string, x: Watch): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | NavigationTimeout {
+  const left = x.until - clock.now()
+  try {
+    return cdp.callWithin(w, h, session, method, params, left < 1 ? 1 : left)
+  } catch (e: cdp.Protocol) {
+    if (clock.now() >= x.until && e.message.includes("timed out")) {
+      fail NavigationTimeout { message: `Navigation timeout of ${x.timeoutMs} ms exceeded` }
+    }
+    fail e
+  }
+}
+
+function goto(mut w: sessionShapes.World, h: int, target: string, url: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
+  let x = watching(w, h, target, waitUntil, timeoutMs)
+  const p = pageAt(w, h, target)
+  const answer = bounded(w, h, w.holds[h].pages[p].session, "Page.navigate", `{"url":${cdp.quote(url)},"frameId":${cdp.quote(x.frame)}}`, x)
+  const errorText = cdp.text(answer, "errorText")
+  if (errorText != "" && errorText != "net::ERR_HTTP_RESPONSE_CODE_FAILURE") {
+    fail cdp.Protocol { method: "Page.navigate", message: `${errorText} at ${url}` }
+  }
+  x.newDocumentOnly = cdp.text(answer, "loaderId") != ""
+  return watch(w, h, x)
+}
+
+function waitNavigation(mut w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
+  return watch(w, h, watching(w, h, target, waitUntil, timeoutMs))
+}
+
+function reload(mut w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
+  let x = watching(w, h, target, waitUntil, timeoutMs)
+  x.newDocumentOnly = true
+  const p = pageAt(w, h, target)
+  bounded(w, h, w.holds[h].pages[p].session, "Page.reload", "{}", x)
+  return watch(w, h, x)
+}
+
+function goBack(mut w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
+  const p = pageAt(w, h, target)
+  const session = w.holds[h].pages[p].session
+  const history = cdp.call(w, h, session, "Page.getNavigationHistory", "{}")
+  const index = cdp.whole(history, "currentIndex")
+  const entries = cdp.list(history, "entries")
+  if (index - 1 < 0 || index - 1 >= entries.length) {
+    return null
+  }
+  const x = watching(w, h, target, waitUntil, timeoutMs)
+  bounded(w, h, session, "Page.navigateToHistoryEntry", `{"entryId":${cdp.whole(entries[index - 1], "id")}}`, x)
+  return watch(w, h, x)
+}

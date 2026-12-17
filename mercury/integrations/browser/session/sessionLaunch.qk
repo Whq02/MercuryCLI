@@ -1,0 +1,575 @@
+type LaunchArgs = { launchArgs: string[], sandboxDowngraded: bool }
+
+type Closed = { outcome: string, closed: string[], open: string[] }
+
+const IGNORED_DEFAULTS = ["--enable-automation", "--disable-extensions", "--disable-default-apps", "--disable-component-extensions-with-background-pages"]
+
+function refused(state: string, note: string): sessionShapes.Ensured {
+  return { tab: -1, state, note }
+}
+
+function browserProfileDirForOrigin(w: sessionShapes.World, urlOrOrigin: string): string | null uses files, shell {
+  if (urlOrOrigin.trim() == "") {
+    return null
+  }
+  for (const c of urlOrOrigin.bytes()) {
+    if (c == 32 || c == 9 || c == 10 || c == 13 || c == 12 || c == 11 || c == 59 || c == 34 || c == 39 || c == 92) {
+      return null
+    }
+  }
+  const origin = owners.originOf(urlOrOrigin)
+  if (!origin.startsWith("http://") && !origin.startsWith("https://")) {
+    return null
+  }
+  const u = owners.parseUrl(origin)
+  if (u == null || owners.originOf(origin) != origin || u.host == "" || u.host.includes("..")) {
+    return null
+  }
+  const scheme = u.scheme == "https" ? "https" : "http"
+  let host = ""
+  let run = false
+  for (const piece of u.host.toLowerCase()) {
+    const c = piece.charCodeAt(0)
+    const kept = piece.length == 1 && (c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 46 || c == 45)
+    if (kept) {
+      host += piece
+      run = false
+    } else if (!run) {
+      host += "_"
+      run = true
+    }
+  }
+  while (host.startsWith(".")) {
+    host = host.slice(1)
+  }
+  while (host.endsWith(".")) {
+    host = host.slice(0, host.length - 1)
+  }
+  if (host == "") {
+    return null
+  }
+  const port = u.port == "" ? "" : `-${u.port}`
+  const slug = `${scheme}-${host}${port}`.slice(0, 100)
+  const sep = files.system() == "windows" ? "\\" : "/"
+  const root = `${settings.home() ?? "."}${sep}browser-profiles`
+  let candidate = `${root}${sep}${slug}`
+  if (browserActor.profileHeldElsewhere(w.owner, candidate)) {
+    let lane = ""
+    let dashed = false
+    for (const piece of w.lane) {
+      const c = piece.charCodeAt(0)
+      const kept = piece.length == 1 && (c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95 || c == 45)
+      if (kept) {
+        lane += piece
+        dashed = false
+      } else if (!dashed) {
+        lane += "_"
+        dashed = true
+      }
+    }
+    lane = lane.slice(0, 32)
+    candidate = `${root}${sep}${slug}--${lane == "" ? "lane" : lane}`
+  }
+  return candidate
+}
+
+function readyProfileDir(w: sessionShapes.World, profileDir: string, downloads: bool) uses files, shell {
+  const sep = files.system() == "windows" ? "\\" : "/"
+  const root = profileDir.slice(0, profileDir.lastIndexOf(sep))
+  browserTransfers.makeFolders(profileDir)
+  if (files.system() != "windows") {
+    shell.run(`chmod 700 ${owners.shellQuoted(root)} ${owners.shellQuoted(profileDir)}`)
+  }
+  if (browserActor.profileHeldElsewhere(w.owner, profileDir)) {
+    return
+  }
+  for (const lock of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
+    browserTransfers.removeQuietly(`${profileDir}${sep}${lock}`)
+  }
+  let earlier = ["Sessions", "Sessions_Encrypted", "Current Session", "Current Tabs", "Last Session", "Last Tabs"]
+  if (downloads) {
+    for (const name of ["History", "History-journal", "History-wal", "History-shm"]) {
+      earlier.push(name)
+    }
+  }
+  for (const name of earlier) {
+    owners.removeTree(`${profileDir}${sep}Default${sep}${name}`)
+  }
+}
+
+function launchArgsFor(port: int, primary: string): LaunchArgs uses files, shell {
+  let launchArgs = [
+    `--proxy-server=http://127.0.0.1:${port}`,
+    "--proxy-bypass-list=<-loopback>",
+    "--disable-quic",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-component-update",
+    "--disable-features=Translate",
+    "--disable-dev-shm-usage",
+    "--disable-blink-features=AutomationControlled",
+    "--window-size=1280,800",
+    `--lang=${primary}`
+  ]
+  let downgraded = false
+  if (files.system() == "linux") {
+    try {
+      downgraded = shell.run("id -u", 5000).stdout.trim() == "0"
+    } catch (e: shell.TimedOut) {
+    }
+  }
+  if (downgraded) {
+    launchArgs.push("--no-sandbox")
+  }
+  return { launchArgs, sandboxDowngraded: downgraded }
+}
+
+function identityOf(resolution: sessionShapes.Resolution, versionStr: string, cleanUa: string, hostLang: stealth.Languages): sessionShapes.PageIdentity uses files {
+  let fullVersion = resolution.buildId
+  if (fullVersion == "") {
+    fullVersion = dotted(versionStr)
+  }
+  if (fullVersion == "") {
+    const at = cleanUa.indexOf("Chrome/")
+    fullVersion = at < 0 ? "" : dotted(cleanUa.slice(at + 7))
+  }
+  if (fullVersion == "") {
+    fullVersion = "155.0.0.0"
+  }
+  const majorPart = fullVersion.split(".")[0]
+  const major = majorPart == "" ? "155" : majorPart
+  const system = files.system()
+  const isMac = cleanUa.includes("Macintosh") || system == "macos"
+  const isWin = !isMac && (cleanUa.includes("Windows") || system == "windows")
+  const navigatorPlatform = stealth.resolveNavigatorPlatform(cleanUa)
+  const chPlatform = isMac ? "macOS" : isWin ? "Windows" : "Linux"
+  let chPlatformVersion = isMac ? "10.15.7" : isWin ? "10.0.0" : "6.5.0"
+  if (isMac) {
+    const at = cleanUa.indexOf("Mac OS X ")
+    if (at >= 0) {
+      let end = at + 9
+      while (end < cleanUa.length && (cleanUa.charCodeAt(end) >= 48 && cleanUa.charCodeAt(end) <= 57 || cleanUa[end] == "_")) {
+        end += 1
+      }
+      if (end > at + 9) {
+        chPlatformVersion = cleanUa.slice(at + 9, end).split("_").join(".")
+      }
+    }
+  }
+  const architecture = files.target().endsWith("arm64") ? "arm" : "x86"
+  return {
+    userAgent: cleanUa,
+    acceptLanguage: hostLang.acceptLanguage,
+    platform: navigatorPlatform,
+    userAgentMetadata: {
+      brands: [{ brand: "Not(A:Brand", version: "24" }, { brand: "Chromium", version: major }, { brand: "Google Chrome", version: major }],
+      fullVersionList: [{ brand: "Not(A:Brand", version: "24.0.0.0" }, { brand: "Chromium", version: fullVersion }, { brand: "Google Chrome", version: fullVersion }],
+      fullVersion, platform: chPlatform, platformVersion: chPlatformVersion, architecture, bitness: "64", model: "", mobile: false, wow64: false
+    }
+  }
+}
+
+function dotted(text: string): string {
+  let i = 0
+  while (i < text.length) {
+    let j = i
+    let groups = 0
+    let ok = true
+    while (groups < 4) {
+      const start = j
+      while (j < text.length && text.charCodeAt(j) >= 48 && text.charCodeAt(j) <= 57) {
+        j += 1
+      }
+      if (j == start) {
+        ok = false
+        break
+      }
+      groups += 1
+      if (groups < 4) {
+        if (j < text.length && text[j] == ".") {
+          j += 1
+        } else {
+          ok = false
+          break
+        }
+      }
+    }
+    if (ok) {
+      return text.slice(i, j)
+    }
+    i += 1
+  }
+  return ""
+}
+
+function ensureBrowserSession(mut w: sessionShapes.World, opts: sessionShapes.EnsureBrowserSessionOptions): sessionShapes.Ensured uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  const tab = opts.tab
+  const origin = opts.origin
+  let wantedOrigin: string | null = null
+  if (origin != null && origin.startsWith("http")) {
+    wantedOrigin = owners.originOf(origin)
+  }
+  const held = owners.activeSession(w, tab)
+  if (held >= 0) {
+    const h = owners.holdOf(w, held)
+    if (h >= 0 && w.holds[h].connected) {
+      const stays = w.holds[h].attached != null
+      const headless = opts.headless
+      const sameHeadless = stays || headless == null || w.holds[h].headless == headless
+      const sameOrigin = stays || wantedOrigin == null || w.holds[h].profileOrigin == wantedOrigin
+      if (sameHeadless && sameOrigin) {
+        owners.armIdleLease(w)
+        return { tab: held, state: "", note: "" }
+      }
+    }
+  }
+  return placeTab(w, tab, opts)
+}
+
+function newHoldPage(mut w: sessionShapes.World, h: int): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  w.holds[h].creating += 1
+  const holdId = w.holds[h].id
+  let made = ""
+  try {
+    const attached = w.holds[h].attached
+    const background = attached != null && attached.opensBehind
+    const result = cdp.call(w, h, "", "Target.createTarget", `{"url":"about:blank"${background ? ",\"background\":true" : ""}}`)
+    made = cdp.text(result, "targetId")
+    const until = clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
+    while (true) {
+      const at = cdp.hold(w, holdId)
+      if (at < 0) {
+        fail cdp.Protocol { method: "Target.createTarget", message: "Protocol error (Target.createTarget): Connection closed." }
+      }
+      const p = cdpPage.pageAt(w, at, made)
+      if (p >= 0) {
+        break
+      }
+      if (clock.now() >= until) {
+        fail cdp.Protocol { method: "Target.createTarget", message: "Target.createTarget timed out. Increase the 'protocolTimeout' setting in launch/connect calls for a higher timeout if needed." }
+      }
+      if (!w.holds[at].watched) {
+        armLate(w, at, made)
+        break
+      }
+      cdp.pump(w, at, clock.now() + 50)
+    }
+    const at = cdp.hold(w, holdId)
+    const p = cdpPage.pageAt(w, at, made)
+    if (attachedOf(w, at)) {
+      let a = w.holds[at].attached ?? { endpoint: "", product: "", opened: [], adopted: 0, opensBehind: false }
+      a.opened.push(made)
+      w.holds[at].attached = a
+    }
+    if (p >= 0) {
+      w.holds[at].pages[p].birth = null
+    }
+  } catch (e: cdp.Protocol | cdp.Halted) {
+    const at = cdp.hold(w, holdId)
+    if (at >= 0) {
+      w.holds[at].creating -= 1
+      if (made != "") {
+        owners.closePage(w, at, made)
+      }
+    }
+    fail e
+  }
+  const at = cdp.hold(w, holdId)
+  if (at >= 0) {
+    w.holds[at].creating -= 1
+  }
+  return made
+}
+
+function attachedOf(w: sessionShapes.World, h: int): bool {
+  return h >= 0 && w.holds[h].attached != null
+}
+
+function armLate(mut w: sessionShapes.World, h: int, target: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const attachedTo = cdp.call(w, h, "", "Target.attachToTarget", `{"targetId":${cdp.quote(target)},"flatten":true}`)
+  const session = cdp.text(attachedTo, "sessionId")
+  const baseline = w.holds[h].baseline
+  const kit: sessionShapes.PageKit = { session, identity: baseline.identity, languages: baseline.languages, timeZone: baseline.timeZone, presented: null, born: null, fetchHeld: false, firstRequestUnarmed: false, frames: [] }
+  const p = births.newPage(w, h, target, session, "about:blank", kit, null)
+  births.initPage(w, h, p)
+  stealth.prepareDocuments(w, h, p, baseline.languages)
+  cdp.post(w, h, session, "Network.enable", "{}")
+  if (w.holds[h].downloads == null) {
+    cdp.post(w, h, session, "Browser.setDownloadBehavior", `{"behavior":"deny","eventsEnabled":true}`)
+  }
+  cdp.post(w, h, session, "Emulation.setAutomationOverride", `{"enabled":false}`)
+  if (baseline.timeZone != "") {
+    cdp.post(w, h, session, "Emulation.setTimezoneOverride", `{"timezoneId":${cdp.quote(baseline.timeZone)}}`)
+  }
+  const identity = baseline.identity
+  if (identity != null) {
+    cdp.post(w, h, session, "Emulation.setUserAgentOverride", births.identityJson(identity))
+  }
+  if (w.holds[h].birthsAsked) {
+    births.watchFrames(w, h, session)
+  }
+  cdp.post(w, h, session, "Runtime.runIfWaitingForDebugger", "{}")
+}
+
+function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.EnsureBrowserSessionOptions): sessionShapes.Ensured uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
+  owners.reapDeadHolds(w)
+  const origin = opts.origin
+  let profileOrigin: string | null = null
+  if (origin != null && origin.startsWith("http")) {
+    profileOrigin = owners.originOf(origin)
+  }
+  const headless = opts.headless ?? true
+  let home = -1
+  for (let i = 0; i < w.holds.length; i += 1) {
+    const hold = w.holds[i]
+    if (home < 0 && !hold.gone && hold.connected && (hold.attached != null || hold.profileOrigin == profileOrigin && hold.headless == headless)) {
+      home = i
+    }
+  }
+  let resolution: sessionShapes.Resolution | null = null
+  if (home < 0) {
+    const cap = sessionCap.browserSessionCap()
+    if (cap != null && w.lane != "main") {
+      let others: string[] = []
+      for (const row of browserActor.liveBrowserSessionCensus()) {
+        if (row.owner != w.owner && row.lane != "main") {
+          others.push(row.lane)
+        }
+      }
+      if (others.length >= cap) {
+        return refused("at-capacity", prompts.browserAtCapacity(others.length, cap, others.join(", ")))
+      }
+    }
+    const found = browserResolver.resolveBrowser()
+    const missing = found.unavailable
+    if (missing != null) {
+      return refused("unavailable", `${missing.note} \u{2014} ${missing.remedies.join("; ")}`)
+    }
+    resolution = found.ok
+  }
+  const moving = owners.activeSession(w, tab)
+  const movingName = moving >= 0 ? w.tabs[moving].tab : ""
+  w.launching = true
+  let landed = -1
+  let proxy = -1
+  let launchedHold = -1
+  let strayHold = -1
+  let strayTarget = ""
+  try {
+    if (moving >= 0) {
+      owners.leaveHold(w, moving, true)
+    }
+    let h = -1
+    let target = ""
+    if (home >= 0) {
+      h = home
+      target = newHoldPage(w, h)
+      strayHold = w.holds[h].id
+      strayTarget = target
+    } else {
+      const chosen = resolution ?? { state: "ok", source: "", family: "", label: "", executablePath: "", buildId: "" }
+      proxy = metadataProxy.startMetadataProxy()
+      const hostLang = stealth.resolveHostLanguages()
+      const hostTimeZone = stealth.resolveHostTimeZone()
+      let profileDir: string | null = null
+      if (profileOrigin != null) {
+        profileDir = browserProfileDirForOrigin(w, profileOrigin)
+      }
+      const madeProfile = profileDir == null || !browserResolver.exists(profileDir)
+      if (profileDir != null) {
+        for (let i = 0; i < w.holds.length; i += 1) {
+          if (!w.holds[i].gone && w.holds[i].profileDir == profileDir) {
+            owners.holdGone(w, i, prompts.BROWSER_RESTARTED)
+            owners.closeChild(w, i)
+            owners.dropHold(w, i)
+          }
+        }
+        readyProfileDir(w, profileDir, opts.downloads != null)
+      }
+      const args = launchArgsFor(metadataProxy.portOf(proxy), hostLang.primary)
+      const launched = cdpLaunch.launch(chosen.executablePath, args.launchArgs, IGNORED_DEFAULTS, profileDir, headless) catch (e: cdpLaunch.LaunchFailed) {
+        metadataProxy.close(proxy)
+        proxy = -1
+        fail cdp.Protocol { method: "launch", message: browserLibraries.launchFailure(e.message, chosen.executablePath) }
+      }
+      const id = w.nextHold
+      w.nextHold += 1
+      w.holds.push({
+        id, wire: launched.wire, seq: 1, child: launched.child, connected: true, gone: false, attached: null, resolution: chosen,
+        sandboxDowngraded: args.sandboxDowngraded, profileOrigin, profileDir, tempDir: launched.tempDir, logFile: launched.logFile, headless,
+        proxy, networkRefusal: { count: 0, last: null }, baseline: { identity: null, languages: hostLang.languages, timeZone: hostTimeZone, locale: null, headers: null, touch: false },
+        pages: [], front: "", watched: false, birthsAsked: opts.births, downloads: null, arriving: [], unwanted: [], launchArrivals: { origins: [], madeProfile },
+        creating: 0, product: "", userAgent: "", waits: [], frameTrees: []
+      })
+      h = w.holds.length - 1
+      launchedHold = id
+      if (profileDir != null) {
+        browserActor.holdProfile(w.owner, profileDir)
+      }
+      cdp.call(w, h, "", "Browser.setDownloadBehavior", `{"behavior":"deny"}`)
+      cdp.call(w, h, "", "Target.setDiscoverTargets", `{"discover":true}`)
+      const version = cdp.call(w, h, "", "Browser.getVersion", "{}")
+      w.holds[h].product = cdp.text(version, "product")
+      w.holds[h].userAgent = cdp.text(version, "userAgent")
+      const targets = cdp.call(w, h, "", "Target.getTargets", "{}")
+      for (const info of cdp.list(targets, "targetInfos")) {
+        if (target == "" && cdp.text(info, "type") == "page") {
+          target = cdp.text(info, "targetId")
+        }
+      }
+      if (target == "") {
+        const created = cdp.call(w, h, "", "Target.createTarget", `{"url":"about:blank"}`)
+        target = cdp.text(created, "targetId")
+      }
+      const attachedTo = cdp.call(w, h, "", "Target.attachToTarget", `{"targetId":${cdp.quote(target)},"flatten":true}`)
+      const session = cdp.text(attachedTo, "sessionId")
+      const kit: sessionShapes.PageKit = { session, identity: null, languages: hostLang.languages, timeZone: hostTimeZone, presented: null, born: null, fetchHeld: false, firstRequestUnarmed: false, frames: [] }
+      const p = births.newPage(w, h, target, session, "about:blank", kit, null)
+      births.initPage(w, h, p)
+      stealth.prepareDocuments(w, h, p, hostLang.languages)
+      cdp.post(w, h, session, "Network.enable", "{}")
+      if (opts.downloads == null || !opts.births) {
+        cdp.post(w, h, session, "Browser.setDownloadBehavior", `{"behavior":"deny","eventsEnabled":true}`)
+      }
+      cdp.post(w, h, session, "Emulation.setAutomationOverride", `{"enabled":false}`)
+      if (hostTimeZone != "") {
+        cdp.post(w, h, session, "Emulation.setTimezoneOverride", `{"timezoneId":${cdp.quote(hostTimeZone)}}`)
+      }
+      const cleanUa = w.holds[h].userAgent.split("HeadlessChrome/").join("Chrome/")
+      if (cleanUa != "") {
+        const identity = identityOf(chosen, w.holds[h].product, cleanUa, hostLang)
+        w.holds[h].pages[p].kit.identity = identity
+        w.holds[h].baseline.identity = identity
+        cdp.post(w, h, session, "Emulation.setUserAgentOverride", births.identityJson(identity))
+      }
+      cdp.post(w, h, session, "Runtime.runIfWaitingForDebugger", "{}")
+    }
+    const t = wiring.tabSession(w, h, tab, target)
+    if (home < 0) {
+      const p = cdpPage.pageAt(w, h, target)
+      cdp.call(w, h, w.holds[h].pages[p].session, "Page.bringToFront", "{}")
+      if (opts.births) {
+        births.watchBirths(w, h, opts.downloads)
+        births.watchFrames(w, h, w.holds[h].pages[p].session)
+      }
+      if (w.holds[h].downloads == null && opts.downloads != null && opts.births) {
+        cdp.post(w, h, w.holds[h].pages[p].session, "Browser.setDownloadBehavior", `{"behavior":"deny","eventsEnabled":true}`)
+      }
+    }
+    if (w.disposed) {
+      finishPlacing(w, -1, movingName)
+      return refused("torn-down", prompts.BROWSER_TORN_DOWN)
+    }
+    w.goneAt = 0
+    if (w.holds[h].attached == null) {
+      owners.takeFront(w, t)
+    }
+    owners.forgetEnded(w, tab)
+    landed = t
+    strayHold = -1
+    launchedHold = -1
+  } catch (e: cdp.Protocol | cdp.Halted) {
+    cleanup(w, launchedHold, strayHold, strayTarget, proxy)
+    finishPlacing(w, landed, movingName)
+    fail e
+  }
+  finishPlacing(w, landed, movingName)
+  return { tab: landed, state: "", note: "" }
+}
+
+function cleanup(mut w: sessionShapes.World, launchedHold: int, strayHold: int, strayTarget: string, proxy: int) uses files, network, shell, clock, random {
+  if (launchedHold >= 0) {
+    const h = cdp.hold(w, launchedHold)
+    if (h >= 0) {
+      owners.closeChild(w, h)
+      owners.dropHold(w, h)
+    }
+  } else if (proxy >= 0) {
+    metadataProxy.close(proxy)
+  }
+  if (strayHold >= 0 && strayTarget != "") {
+    const h = cdp.hold(w, strayHold)
+    if (h >= 0) {
+      owners.closePage(w, h, strayTarget)
+    }
+  }
+}
+
+function finishPlacing(mut w: sessionShapes.World, landed: int, moving: string) uses clock {
+  w.launching = false
+  owners.armIdleLease(w)
+  if (landed < 0 && moving != "" && owners.liveTabs(w) > 0) {
+    owners.noteEnded(w, moving, prompts.BROWSER_MOVE_FAILED)
+  }
+  if (owners.liveTabs(w) == 0) {
+    w.approvedOrigins = []
+    w.approvedSecretPairings = []
+  }
+}
+
+function closeBrowserSession(mut w: sessionShapes.World): bool uses files, network, shell, clock, random {
+  return closeBrowserSessionDetailed(w, null).outcome != "none"
+}
+
+function closeBrowserSessionDetailed(mut w: sessionShapes.World, tab: string | null): Closed uses files, network, shell, clock, random {
+  owners.clearIdleLease(w)
+  if (tab == null) {
+    w.emulated = []
+  } else {
+    owners.noteEmulatedPage(w, null, tab)
+  }
+  if (tab != null && owners.liveTabs(w) > 0) {
+    const t = owners.activeSession(w, tab)
+    if (t < 0 || owners.liveTabs(w) > 1) {
+      let outcome = "none"
+      if (t >= 0) {
+        owners.forgetEnded(w, tab)
+        outcome = owners.leaveHold(w, t, false)
+      }
+      owners.armIdleLease(w)
+      let open: string[] = []
+      for (const i of owners.browserTabs(w)) {
+        open.push(w.tabs[i].tab)
+      }
+      let closed: string[] = []
+      if (t >= 0) {
+        closed.push(tab)
+      }
+      return { outcome, closed, open }
+    }
+  }
+  if (owners.liveTabs(w) == 0) {
+    if (w.goneAt == 0) {
+      return { outcome: "none", closed: [], open: [] }
+    }
+    w.goneAt = 0
+    return { outcome: "gone", closed: [], open: [] }
+  }
+  let closed: string[] = []
+  for (const i of owners.browserTabs(w)) {
+    closed.push(w.tabs[i].tab)
+    w.tabs[i].left = true
+  }
+  let outcomes: string[] = []
+  for (let h = 0; h < w.holds.length; h += 1) {
+    if (!w.holds[h].gone) {
+      owners.closeHoldNetwork(w, h)
+      browserTransfers.endDownloads(w, h)
+      const dir = w.holds[h].profileDir
+      if (dir != null) {
+        browserActor.releaseProfile(w.owner, dir)
+      }
+      outcomes.push(owners.endHold(w, h))
+    }
+  }
+  w.ended = []
+  w.emulated = []
+  w.popups = 0
+  w.goneAt = 0
+  w.approvedOrigins = []
+  w.approvedSecretPairings = []
+  w.checkedActOrigin = null
+  owners.clearIdleLease(w)
+  const outcome = outcomes.includes("killed") ? "killed" : outcomes.includes("unfinished") ? "unfinished" : outcomes.includes("closed") ? "closed" : outcomes.includes("detached") ? "detached" : "gone"
+  return { outcome, closed, open: [] }
+}
