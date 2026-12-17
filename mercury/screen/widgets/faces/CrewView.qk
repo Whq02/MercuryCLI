@@ -11,22 +11,35 @@ const CREW_STOP_WINDOW_MS = 2000
 const CREW_EMPTY_LINE = "no crewmates running"
 const CREW_EMPTY_DOOR = "ask the chat to delegate work"
 
-type Held = { card: string, armed: string, at: int, said: string }
+type Held = { card: string, armed: string, at: int, said: string, on: string }
 
 function held(note: string): Held {
   const parts = note.split("\n")
-  if (parts.length < 4) {
-    return { card: "", armed: "", at: 0, said: "" }
+  if (parts.length < 5) {
+    return { card: "", armed: "", at: 0, said: "", on: "" }
   }
-  return { card: parts[0], armed: parts[1], at: parseInt(parts[2]) ?? 0, said: parts[3] }
+  return { card: parts[0], armed: parts[1], at: parseInt(parts[2]) ?? 0, said: parts[3], on: parts[4] }
 }
 
 function kept(h: Held): string {
-  return [h.card, h.armed, `${h.at}`, h.said].join("\n")
+  return [h.card, h.armed, `${h.at}`, h.said, h.on].join("\n")
+}
+
+function cursorOf(seats: helmLanesModelTypes.CrewSeat[], h: Held, position: int): int {
+  for (let i = 0; i < seats.length; i += 1) {
+    if (seats[i].name == h.on) {
+      return i
+    }
+  }
+  return min(max(0, position), max(0, seats.length - 1))
 }
 
 function alive(seat: helmLanesModelTypes.CrewSeat): bool {
   return seat.state == "running" || seat.state == "idle"
+}
+
+function crewmatesOf(seats: helmLanesModelTypes.CrewSeat[]): helmLanesModelTypes.CrewSeat[] {
+  return seats.sorted((a, b) => alive(a) != alive(b) ? (alive(a) ? -1 : 1) : (a.began != b.began ? b.began - a.began : (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0))))
 }
 
 function crewCountLabel(seats: helmLanesModelTypes.CrewSeat[]): string {
@@ -176,7 +189,7 @@ function framed(center: widgetsComponents.Center, rows: string[], geometry: sett
 function body(asked: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const tok = useMercuryTokens.tokens()
   const width = max(1, min(geometry.width - 4, ROW_MOST))
-  const seats = state.crew
+  const seats = crewmatesOf(state.crew)
   const h = held(asked.note)
   const open = found(seats, h.card)
   if (open != null) {
@@ -187,7 +200,7 @@ function body(asked: settingsPopup.SettingsPopupRequest, state: AppStateStore.Ap
     }
     return { rows: framed(center, ["", ...RosterWorkDetail(open, h, state.now, width, tok)], geometry, tok) }
   }
-  const at = min(max(0, asked.position), max(0, seats.length - 1))
+  const at = cursorOf(seats, h, asked.position)
   const selected: helmLanesModelTypes.CrewSeat | null = seats.length == 0 ? null : seats[at]
   const armed = selected != null && crewStopArmed(h, selected.name, state.now)
   const guide = seats.length == 0 ? ["esc close"] : ["\u{2191}\u{2193} move", "pgup/pgdn page", "\u{21b5} open", ...doorKeys(selected), "esc close"]
@@ -199,23 +212,25 @@ function body(asked: settingsPopup.SettingsPopupRequest, state: AppStateStore.Ap
 }
 
 function press(asked: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
-  const seats = state.crew
+  const seats = crewmatesOf(state.crew)
   const last = max(0, seats.length - 1)
-  const at = min(max(0, asked.position), last)
   const h = held(asked.note)
+  const at = cursorOf(seats, h, asked.position)
+  const on = seats.length == 0 ? "" : seats[at].name
   const open = found(seats, h.card)
   if (key.name == "escape") {
-    return open == null ? { position: at, close: true } : { position: at, note: kept({ card: "", armed: "", at: 0, said: "" }) }
+    return open == null ? { position: at, close: true } : { position: at, note: kept({ card: "", armed: "", at: 0, said: "", on }) }
   }
   if (open == null) {
     const page = max(1, geometry.rowBudget + 2 - CHROME_ROWS - 3)
     const notch = Messages.notch(key)
     const step = key.name == "up" ? -1 : key.name == "down" ? 1 : key.name == "pageup" ? 0 - page : key.name == "pagedown" ? page : key.name == "home" ? 0 - last : key.name == "end" ? last : 0 - notch
-    if (step != 0) {
-      return { position: min(max(0, at + step), last), note: kept({ ...h, card: "", armed: "", at: 0 }) }
+    if (step != 0 && seats.length > 0) {
+      const next = min(max(0, at + step), last)
+      return { position: next, note: kept({ ...h, card: "", armed: "", at: 0, on: seats[next].name }) }
     }
     if (key.name == "enter" && seats.length > 0) {
-      return { position: at, note: kept({ card: seats[at].name, armed: "", at: 0, said: "" }) }
+      return { position: at, note: kept({ card: on, armed: "", at: 0, said: "", on }) }
     }
   }
   const target: helmLanesModelTypes.CrewSeat | null = open != null ? open : seats.length == 0 ? null : seats[at]
@@ -224,17 +239,17 @@ function press(asked: settingsPopup.SettingsPopupRequest, mut state: AppStateSto
   }
   if (key.text == "x" && alive(target)) {
     if (!crewStopArmed(h, target.name, state.now)) {
-      return { position: at, note: kept({ ...h, armed: target.name, at: state.now, said: "" }) }
+      return { position: at, note: kept({ ...h, armed: target.name, at: state.now, said: "", on }) }
     }
     state.crewOrders.push(`stop ${target.name}`)
-    return { position: at, note: kept({ ...h, armed: "", at: 0, said: "" }) }
+    return { position: at, note: kept({ ...h, armed: "", at: 0, said: "", on }) }
   }
   if (key.text == "c") {
     if (alive(target)) {
-      return { position: at, note: kept({ ...h, armed: "", at: 0, said: `${target.name} is running \u{2014} x x stops it; only a finished row clears` }) }
+      return { position: at, note: kept({ ...h, armed: "", at: 0, said: `${target.name} is running \u{2014} x x stops it; only a finished row clears`, on }) }
     }
     state.crewOrders.push(`clear ${target.name}`)
-    return { position: min(at, max(0, last - 1)), note: kept({ card: "", armed: "", at: 0, said: `${target.name} cleared \u{2014} its copy and board stay in .crew/${target.name}` }) }
+    return { position: min(at, max(0, last - 1)), note: kept({ card: "", armed: "", at: 0, said: `${target.name} cleared \u{2014} its copy and board stay in .crew/${target.name}`, on: "" }) }
   }
   return { position: at }
 }
