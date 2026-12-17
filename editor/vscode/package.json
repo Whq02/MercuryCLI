@@ -36,6 +36,19 @@
           "column": 3,
           "message": 4
         }
+      },
+      {
+        "name": "quick-file",
+        "owner": "quick",
+        "source": "quick",
+        "fileLocation": ["autoDetect", "${workspaceFolder}"],
+        "severity": "error",
+        "pattern": {
+          "regexp": "^((?:[A-Za-z]:)?[^:]+\\.qk): (.*)$",
+          "kind": "file",
+          "file": 1,
+          "message": 2
+        }
       }
     ],
     "keybindings": [

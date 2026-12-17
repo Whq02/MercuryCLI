@@ -11,7 +11,7 @@ esac
 mkdir -p "$extensions" "$user"
 rm -rf "$extensions"/quicksilver.quicksilver-*
 ln -s "$here/editor/vscode" "$extensions/quicksilver.quicksilver-$(sed -n 's/^  "version": "\(.*\)",$/\1/p' editor/vscode/package.json)"
-task='    { "label": "quickls --check", "type": "process", "command": "'$here'/.mercury/bin/quickls", "args": ["--check", "${file}"], "options": { "cwd": "${fileWorkspaceFolder}" }, "problemMatcher": "$quick", "presentation": { "reveal": "never", "echo": false, "showReuseMessage": false, "clear": true }, "runOptions": { "instancePolicy": "terminateOldest" } }'
+task='    { "label": "quickls --check", "type": "process", "command": "'$here'/.mercury/bin/quickls", "args": ["--check", "${file}"], "options": { "cwd": "${fileWorkspaceFolder}" }, "problemMatcher": ["$quick", "$quick-file"], "presentation": { "reveal": "never", "echo": false, "showReuseMessage": false, "clear": true }, "runOptions": { "instancePolicy": "terminateOldest" } }'
 tasks=$user/tasks.json
 if [ ! -f "$tasks" ]; then
     printf '{\n  "version": "2.0.0",\n  "tasks": [\n%s\n  ]\n}\n' "$task" > "$tasks"
