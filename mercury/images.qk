@@ -112,33 +112,33 @@ door function make(part: dialog.Part, chat: route.Target): string uses files, sc
   const path = tools.target(tools.field(args, "path"))
   const kind = format(path)
   if (prompt == "" || kind == "") {
-    fail tools.Refused { why: prompt == "" ? "pass a prompt that says what to draw" : `end path in .png, .jpg, .jpeg or .webp, not ${path}` }
+    fail tools.Refused { why: prompt == "" ? prompts.NO_PROMPT : prompts.imageEnding(path) }
   }
   tools.vacant(path)
   const target = road(chat)
   if (target == null) {
-    fail tools.Refused { why: `${chat.family} at ${chat.host} gives no images through Mercury yet; choose a model from ${offered()}, or a local server that answers /v1/images/generations` }
+    fail tools.Refused { why: prompts.noImages(chat.family, chat.host, offered()) }
   }
   const kinds = drawn(target.wire)
   if (!kinds.includes(kind)) {
-    fail tools.Refused { why: `${target.model} draws only ${kinds.map((k) => k == "jpeg" ? ".jpg or .jpeg" : `.${k}`).join(" or ")}, not ${path}` }
+    fail tools.Refused { why: prompts.drawsOnly(target.model, kinds, path) }
   }
   screen.error(`image: ${target.model} at ${target.host}, ${kind}`)
   const sent = body(target, prompt, kind)
-  const reply = wirecore.parse(hosted.checked(hosted.call(chat, target, "POST", target.path, "application/json", sent, DEADLINE, LARGEST), " No image was saved."))
+  const reply = wirecore.parse(hosted.checked(hosted.call(chat, target, "POST", target.path, "application/json", sent, DEADLINE, LARGEST), prompts.NO_IMAGE_SAVED))
   const picture = target.wire == "interactions" ? stepped(reply) : target.wire == "dashscope" ? chosen(reply) : target.wire == "conversations" ? talked(reply) : target.wire == "invoke" || target.wire == "venice" ? invoked(reply) : target.wire == "siliconflow" ? linked(reply) : listed(reply)
   const bytes = wirebase64.decode(picture.encoded)
-  const data = bytes != null ? joined(bytes) : picture.url != "" ? download(target, picture.url) : picture.file != "" ? hosted.checked(hosted.call(chat, target, "GET", `/v1/files/${picture.file}/content`, "application/json", "", DEADLINE, LARGEST), " No image was saved.") : ""
+  const data = bytes != null ? joined(bytes) : picture.url != "" ? download(target, picture.url) : picture.file != "" ? hosted.checked(hosted.call(chat, target, "GET", `/v1/files/${picture.file}/content`, "application/json", "", DEADLINE, LARGEST), prompts.NO_IMAGE_SAVED) : ""
   if (data == "") {
-    fail tools.Refused { why: `The provider's answer held no image.${picture.said} No image was saved.` }
+    fail tools.Refused { why: prompts.heldNoImage(picture.said) }
   }
   const media = imagefile.media(data)
   if (media != `image/${kind}`) {
-    fail tools.Refused { why: `The provider gave ${media == "" ? "bytes that are no PNG, JPEG or WebP" : media}, not the ${kind} that ${path} names. No image was saved.` }
+    fail tools.Refused { why: prompts.wrongImage(media, kind, path) }
   }
   tools.create(path, data)
   screen.error(`image: saved ${path}, ${data.length} bytes`)
-  return `saved ${path}: ${media}, ${data.length} bytes, made by ${target.model}${picture.revised == "" ? "" : `\nThe provider drew it from: ${picture.revised}`}`
+  return prompts.savedImage(path, media, data.length, target.model, picture.revised)
 }
 
 function listed(reply: json.Value): Picture {
@@ -226,7 +226,7 @@ function joined(bytes: int[]): string {
 function download(target: route.Target, url: string): string uses network, clock fails tools.Refused {
   const answer = hosted.fetch(target, url, DEADLINE, LARGEST)
   if (answer == null) {
-    fail tools.Refused { why: "The provider gave its image only at an address that is not https on port 443, which Mercury does not fetch. No image was saved." }
+    fail tools.Refused { why: prompts.IMAGE_ADDRESS }
   }
-  return hosted.checked(answer, " No image was saved.")
+  return hosted.checked(answer, prompts.NO_IMAGE_SAVED)
 }

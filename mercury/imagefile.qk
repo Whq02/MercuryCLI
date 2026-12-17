@@ -1,7 +1,7 @@
 function media(data: string): string fails tools.Refused {
   const kind = tools.media(data)
   if (kind == "image/png" && !png(data) || kind == "image/jpeg" && !jpeg(data) || kind == "image/webp" && !webp(data)) {
-    fail tools.Refused { why: `The provider gave an incomplete ${kind} file. No image was saved.` }
+    fail tools.Refused { why: prompts.incomplete(kind) }
   }
   return kind
 }

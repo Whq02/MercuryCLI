@@ -3,7 +3,7 @@ type Answer = { status: int, retry: string, body: string, fault: string }
 door function call(chat: route.Target, target: route.Target, method: string, path: string, kind: string, sent: string, limitMs: int, most: int): Answer uses network, secrets fails tools.Refused {
   if (target.auth == "none") {
     if (chat.family != "local" || chat.host != "127.0.0.1" || chat.auth != "none" || target.port != chat.port) {
-      fail tools.Refused { why: "A local media request must use the local chat's own endpoint." }
+      fail tools.Refused { why: prompts.LOCAL_MEDIA }
     }
     let plain: Map<string, string> = new Map()
     plain.set("content-type", kind)
@@ -11,11 +11,11 @@ door function call(chat: route.Target, target: route.Target, method: string, pat
     return near(c, most)
   }
   if (target.host != chat.host || target.port != chat.port || target.family != chat.family) {
-    fail tools.Refused { why: `Mercury sends the key for ${chat.host} to no other host, and not to ${target.host}.` }
+    fail tools.Refused { why: prompts.otherHost(chat.host, target.host) }
   }
   const id = route.account(chat)
   if (id == null) {
-    fail tools.Refused { why: `Mercury keeps no sign-in for ${chat.host}.` }
+    fail tools.Refused { why: prompts.noSignIn(chat.host) }
   }
   let signed: Map<string, string> = new Map()
   signed.set("content-type", kind)
@@ -83,7 +83,7 @@ function far(mut c: secureio.Connection, most: int): Answer uses network {
 
 function whole(r: httpwire.Response, parts: string[], size: int, most: int, fault: string): Answer {
   const retry = r.headers.get("retry-after")
-  return { status: r.code, retry: retry == null ? "" : retry, body: parts.join(""), fault: size > most ? `the answer is larger than ${most / 1048576} MiB` : fault }
+  return { status: r.code, retry: retry == null ? "" : retry, body: parts.join(""), fault: size > most ? prompts.larger(most / 1048576) : fault }
 }
 
 function checked(answer: Answer, after: string): string uses clock fails tools.Refused {
@@ -94,8 +94,7 @@ function checked(answer: Answer, after: string): string uses clock fails tools.R
   if (refusal != null) {
     const reply = wirecore.parse(answer.body)
     const problem = wirecore.at(reply, "error")
-    const wait = refusal.retryMs < 0 ? "" : ` Retry after ${refusal.retryMs} ms.`
-    fail tools.Refused { why: `${refusal.message}${said(problem == null ? reply : problem)}${wait}${answer.status == 401 || answer.status == 403 ? " Sign in again." : ""}` }
+    fail tools.Refused { why: prompts.answered(refusal.message, said(problem == null ? reply : problem), refusal.retryMs, answer.status == 401 || answer.status == 403) }
   }
   return answer.body
 }
@@ -111,5 +110,5 @@ function said(problem: json.Value): string {
 }
 
 function quoted(words: string): string {
-  return words == "" ? "" : ` It said: ${words}${words.endsWith(".") ? "" : "."}`
+  return words == "" ? "" : prompts.itSaid(words)
 }

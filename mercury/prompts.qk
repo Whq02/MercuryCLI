@@ -418,3 +418,185 @@ function cancelled(id: string): string {
 function noCount(): string {
   return `${schedule.COUNT} holds no count of schedules`
 }
+
+const NO_PROMPT = "pass a prompt that says what to draw"
+
+function imageEnding(path: string): string {
+  return `end path in .png, .jpg, .jpeg or .webp, not ${path}`
+}
+
+function noImages(family: string, host: string, offered: string): string {
+  return `${family} at ${host} gives no images through Mercury yet; choose a model from ${offered}, or a local server that answers /v1/images/generations`
+}
+
+function drawsOnly(model: string, kinds: string[], path: string): string {
+  return `${model} draws only ${kinds.map((k) => k == "jpeg" ? ".jpg or .jpeg" : `.${k}`).join(" or ")}, not ${path}`
+}
+
+const NO_IMAGE_SAVED = " No image was saved."
+
+function heldNoImage(said: string): string {
+  return `The provider's answer held no image.${said} No image was saved.`
+}
+
+function wrongImage(media: string, kind: string, path: string): string {
+  return `The provider gave ${media == "" ? "bytes that are no PNG, JPEG or WebP" : media}, not the ${kind} that ${path} names. No image was saved.`
+}
+
+function incomplete(kind: string): string {
+  return `The provider gave an incomplete ${kind} file. No image was saved.`
+}
+
+const IMAGE_ADDRESS = "The provider gave its image only at an address that is not https on port 443, which Mercury does not fetch. No image was saved."
+
+function savedImage(path: string, media: string, bytes: int, model: string, revised: string): string {
+  return `saved ${path}: ${media}, ${bytes} bytes, made by ${model}${revised == "" ? "" : `\nThe provider drew it from: ${revised}`}`
+}
+
+const LOCAL_MEDIA = "A local media request must use the local chat's own endpoint."
+
+function otherHost(host: string, other: string): string {
+  return `Mercury sends the key for ${host} to no other host, and not to ${other}.`
+}
+
+function noSignIn(host: string): string {
+  return `Mercury keeps no sign-in for ${host}.`
+}
+
+function larger(mebibytes: int): string {
+  return `the answer is larger than ${mebibytes} MiB`
+}
+
+function answered(refusal: string, said: string, retryMs: int, signIn: bool): string {
+  return `${refusal}${said}${retryMs < 0 ? "" : ` Retry after ${retryMs} ms.`}${signIn ? " Sign in again." : ""}`
+}
+
+function itSaid(words: string): string {
+  return ` It said: ${words}${words.endsWith(".") ? "" : "."}`
+}
+
+function cancelCut(task: string): string {
+  return `Cancellation of video task ${task} was interrupted. Its outcome is unknown. No request was repeated.`
+}
+
+const VIDEO_CUT = "The video request was cut off before MiniMax answered it, so whether a task started is unknown. It was not sent again."
+
+function submitted(task: string): string {
+  return `Submitted video task ${task}. Call video with task and path to save it, or task and cancel true to cancel while queued.`
+}
+
+const VIDEO_OBJECT = "pass one JSON object with the fields the video tool lists"
+
+function videoField(name: string): string {
+  return `the video tool takes no field ${name}`
+}
+
+const TASK_ALONE = "pass only task and path to wait, or only task and cancel true to cancel"
+
+const CANCEL_TASK = "pass cancel true only with a task ID"
+
+const NO_WAIT_PATH = "omit path when wait is false; pass a path later with the task ID"
+
+const VIDEO_PROMPT = "pass prompt, what the video should show"
+
+const SECONDS = "pass seconds from 4 to 15"
+
+function ratios(allowed: string[]): string {
+  return `pass ratio as one of ${allowed.join(", ")}`
+}
+
+function resolutions(allowed: string[]): string {
+  return `pass resolution as one of ${allowed.join(", ")}`
+}
+
+function asWhole(name: string): string {
+  return `pass ${name} as a whole number`
+}
+
+function asBool(name: string): string {
+  return `pass ${name} as true or false`
+}
+
+const VIDEO_PATH = "pass path, the .mp4 file in the project to save the video as"
+
+function videoEnding(path: string): string {
+  return `end path in .mp4, not ${path}`
+}
+
+const NO_TASK_ID = "MiniMax answered without a task ID. It is not known whether the task started."
+
+const TASK_ID = "pass the video task ID MiniMax gave"
+
+function madeBut(task: string, problem: string): string {
+  return `Video ${task} is made, but ${problem}. Call video with task ${task} and a path to fetch it again.`
+}
+
+function savedVideo(path: string, bytes: int, model: string, task: string): string {
+  return `saved ${path}: video/mp4, ${bytes} bytes, made by ${model} as task ${task}`
+}
+
+function couldNotMake(task: string, problem: string): string {
+  return `MiniMax could not make video ${task}: ${problem}`
+}
+
+function wasCancelled(task: string): string {
+  return `Video task ${task} was cancelled, so there is no video to save.`
+}
+
+function unknownStatus(task: string, status: string): string {
+  return `MiniMax gave video task ${task} the status ${status}, which this tool does not know.`
+}
+
+function stoppedWaiting(minutes: int, status: string, task: string, path: string): string {
+  return `Stopped waiting after ${minutes} minutes, last status ${status == "" ? "unknown" : status}. Call video with task ${task} and path ${path} to keep waiting.`
+}
+
+const OTHER_TASK = "MiniMax answered for a different task."
+
+function noStatus(task: string): string {
+  return `MiniMax answered without the status of video task ${task}.`
+}
+
+function notQueued(task: string, status: string): string {
+  return `Only a queued task can be cancelled. Video task ${task} has status ${status}. No cancellation was sent.`
+}
+
+function unconfirmedId(task: string): string {
+  return `MiniMax did not confirm the task ID for cancellation of ${task}.`
+}
+
+function deleted(task: string): string {
+  return `Video task ${task} finished before MiniMax could cancel it. MiniMax deleted the finished task.`
+}
+
+function unconfirmed(task: string): string {
+  return `MiniMax did not confirm cancellation of video task ${task}.`
+}
+
+function cancelledVideo(task: string): string {
+  return `Cancelled video task ${task}.`
+}
+
+function waitAgain(why: string, task: string, path: string): string {
+  return `${why} Call video with task ${task} and path ${path} to wait for it again.`
+}
+
+function reason(message: string, code: string): string {
+  return message == "" ? "MiniMax gave no reason" : code == "" ? message : `${message} (${code})`
+}
+
+const NOT_OBJECT = "MiniMax's answer is not a JSON object."
+
+const NO_ADDRESS = "MiniMax gave no download address"
+
+const FOREIGN_ADDRESS = "MiniMax gave it an address this tool does not fetch"
+
+function downloadFailed(fault: string): string {
+  return `its download failed: ${fault}`
+}
+
+function downloadStatus(status: int): string {
+  return `its download answered HTTP ${status}`
+}
+
+const NOT_MP4 = "its download is not an MP4 video"
