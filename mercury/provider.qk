@@ -89,13 +89,13 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   }
   let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(request, target, headers, DEADLINE, sender)
   let newline = false
-  while (!stream.done && !acp.stopped()) {
+  while (!stream.done && !acp.stopped() && !chat.stopped()) {
     const batch = driver.next(stream)
     if (!show) {
       continue
     }
     for (const event of batch) {
-      if (event.kind == "text" && event.text != "" && !acp.relay(event.text)) {
+      if (!chat.relay(event) && event.kind == "text" && event.text != "" && !acp.relay(event.text)) {
         display(event.text)
         newline = !event.text.endsWith("\n")
       }

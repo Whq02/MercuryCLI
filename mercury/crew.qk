@@ -117,7 +117,7 @@ function call(part: dialog.Part, offered: dialog.Tool[], mut session: chat.Sessi
 function attempt(part: dialog.Part, offered: dialog.Tool[], mut crew: Crew): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   for (const tool of offered) {
     if (part.name == tool.name) {
-      screen.error(`> ${who(crew)}: ${part.name}`)
+      chat.say(`> ${who(crew)}: ${part.name}`)
       try {
         return dialog.result(part.id, act(part.name, json.parse(part.text), crew), false)
       } catch (e: tools.Refused) {
@@ -129,7 +129,7 @@ function attempt(part: dialog.Part, offered: dialog.Tool[], mut crew: Crew): dia
       }
     }
   }
-  screen.error(`> ${who(crew)}: unknown tool`)
+  chat.say(`> ${who(crew)}: unknown tool`)
   return dialog.result(part.id, "No tool by that name was offered.", true)
 }
 
@@ -250,7 +250,7 @@ function close() uses files, shell, screen, network, clock, random, secrets {
     try {
       stop(name)
     } catch (e: tools.Refused) {
-      screen.error(`seat ${name}: ${e.why}`)
+      chat.say(`seat ${name}: ${e.why}`)
     }
   }
 }
@@ -387,12 +387,12 @@ function seat(target: route.Target, selector: string, name: string, allowed: boo
       try {
         status = chat.answer(target, request, session, allowed)
       } catch (e) {
-        screen.error(`seat ${name}: its turn stopped`)
+        chat.say(`seat ${name}: its turn stopped`)
       }
       try {
         mailbox.write({ from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: report(request, status) })
       } catch (e: Interrupted) {
-        screen.error(`seat ${name}: its report was interrupted`)
+        chat.say(`seat ${name}: its report was interrupted`)
       }
     }
     if (stopping) {
