@@ -10,7 +10,18 @@ const LOST_TURN = "This request was in flight when the chat stopped"
 
 const LOST_REQUEST = "The request was: "
 
+function isTurnCutRow(parts: dialog.Part[]): bool {
+  if (parts.length == 0) {
+    return false
+  }
+  const first = parts[0]
+  return first.kind == "text" && turnCut.isTurnCutText(first.text)
+}
+
 function textOf(parts: dialog.Part[]): string | null {
+  if (isTurnCutRow(parts)) {
+    return null
+  }
   let out: string[] = []
   for (const part of parts) {
     if (part.kind == "result") {
