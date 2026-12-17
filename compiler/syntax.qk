@@ -49,6 +49,9 @@ function stray(t: schema.Tree): string {
   if (here == "!" && t.cursor > 0 && kind(t) == tokenkind.PUNCT) {
     return "remove the !: test the value != null first, or put ?? and a fallback after it"
   }
+  if ((here == "++" || here == "--") && ((t.tokens[t.cursor + 1] >> 24) & 7) == tokenkind.ID) {
+    return `write ${at(t, t.cursor + 1)} ${here == "++" ? "+=" : "-="} 1 on its own line`
+  }
   if (here == "as" || here == "satisfies") {
     return `remove ${here} and the type after it: a value keeps the type it was given, and there are no casts`
   }

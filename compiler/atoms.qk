@@ -26,7 +26,8 @@ function primary(mut t: schema.Tree, code: int): int {
     const list = code == lex.LB
     return ast.branch(t, list ? tag.LIST_LIT : tag.RECORD_LIT, tok, items(t, list ? lex.RB : lex.RC, -1))
   }
-  diag.bad(t, tok, "write an expression here")
+  const instead = syntax.stray(t)
+  diag.bad(t, tok, instead != "" ? instead : "write an expression here")
   return -1
 }
 
