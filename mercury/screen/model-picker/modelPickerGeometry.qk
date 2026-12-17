@@ -96,7 +96,7 @@ function nameOf(listed: modelPickerChoice.ModelChoice[], id: string, fallback: s
   return listed.find(m => m.id == id)?.name ?? fallback
 }
 
-function pickerGeometry(a: GeometryArgs): Geometry fails localWindow.NotYet {
+function pickerGeometry(a: GeometryArgs): Geometry {
   const cardWidth = a.inner - 4
   const tagWidth = max(1, a.inner - ROW_PAD_RIGHT - TAG_LEAD)
   const focused = a.focusedModel
@@ -122,7 +122,10 @@ function pickerGeometry(a: GeometryArgs): Geometry fails localWindow.NotYet {
   let localWindowLine: string | null = null
   const local = a.focusedLocal
   if (local != null) {
-    localWindowLine = localWindow.localWindowChoiceLine(local, a.inner >= 90, a.windowTyping)
+    try {
+      localWindowLine = localWindow.localWindowChoiceLine(local, a.inner >= 90, a.windowTyping)
+    } catch (e: localWindow.NotYet) {
+    }
   }
   const noticeInk = localWindowLine != null && localWindow.localWindowNoticeKind(localWindowLine) == "warning" ? a.tokens.warning : a.tokens.failureText
   let noticeLines: string[] = []

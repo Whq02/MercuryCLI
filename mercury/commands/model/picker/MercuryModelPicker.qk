@@ -450,7 +450,7 @@ function refreshed(state: State, before: Props, after: Props, slot: Slot): State
   return next
 }
 
-function geometryOf(props: Props, state: State, v: View, tokens: mercuryTokens.Tokens): modelPickerGeometry.Geometry fails localWindow.NotYet {
+function geometryOf(props: Props, state: State, v: View, tokens: mercuryTokens.Tokens): modelPickerGeometry.Geometry {
   return modelPickerGeometry.pickerGeometry({
     inner: v.inner,
     lines: v.lines,
@@ -550,7 +550,7 @@ function noticeRow(line: string, plain: int, ink: int, spanned: bool): string {
   return color.paint(line.slice(0, span.start), plain) + color.paint(line.slice(span.start, span.end), ink) + color.paint(line.slice(span.end), plain)
 }
 
-function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Tokens): Drawn fails engineRows.NotYet | localWindow.NotYet {
+function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Tokens): Drawn fails engineRows.NotYet {
   const v = derive(props, state, slot)
   const g = geometryOf(props, state, v, tokens)
   const a = lineArgs(state, v, g, tokens)

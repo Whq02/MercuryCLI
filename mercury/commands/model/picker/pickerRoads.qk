@@ -50,6 +50,11 @@ function refreshing(announce: bool): int uses files, shell, screen, network, clo
       chat.repaint(clock.now())
     }
   }
+  const before = localCatalogue.localDiscoverySummary()
+  if (localDiscovery.refreshLocalDiscovery(true, clock.now())) {
+    mercuryModel.refit(before.models > 0 ? "Local \u{2014} the live list changed; rows updated" : null)
+    chat.repaint(clock.now())
+  }
   for (const road of KEY_ROADS) {
     const outcome = keyRoadRefreshed(road[0], clock.now())
     if (outcome != "idle") {

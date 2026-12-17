@@ -161,5 +161,7 @@ function providerHeadingsOf(identityShown: bool): Map<string, modelPickerGroups.
   headings.set(huggingfaceCatalogue.HUGGINGFACE_MODEL_GROUP, doorHeading("huggingface", huggingfaceCatalogue.signedOutReason(), identityShown))
   headings.set(nousCatalogue.NOUS_MODEL_GROUP, doorHeading("nous", nousCatalogue.signedOutReason(), identityShown))
   headings.set(modelOptions.COMPAT_MODEL_GROUP, readyHeading("openai-compat", identityShown))
+  const local = localCatalogue.localDiscoverySummary()
+  headings.set(localCatalogue.LOCAL_MODEL_GROUP, local.servers > 0 ? { name: nameOf("local"), doors: [{ door: local.labels.join(" \u{b7} ") }] } : { name: nameOf("local"), doors: [], reason: "no local server answered" })
   return headings
 }
