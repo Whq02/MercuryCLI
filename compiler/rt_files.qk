@@ -21,6 +21,41 @@ function read(h: int, path: int): int {
   return text
 }
 
+function part(h: int, path: int, at: int, most: int): int {
+  if (at < 0 || most < 0) {
+    return REFUSED
+  }
+  const size = rt_heap.alloc(h, 8)
+  store(size, -1)
+  const fd = rt_fileops.plain(path) ? rt_ospath.reading(h, path, size) : -2
+  if (fd < 0) {
+    return fd
+  }
+  const placed = rt_os.seek(fd, at)
+  const text = placed < 0 ? placed : upto(h, fd, most)
+  rt_os.close(fd)
+  return text
+}
+
+function upto(h: int, fd: int, most: int): int {
+  let room = most < CHUNK ? most : CHUNK
+  let text = rt_text.make(h, room)
+  let size = 0
+  let got = 1
+  while (got > 0 && size < most) {
+    if (size == room) {
+      const wider = room * 2 < most ? room * 2 : most
+      text = rt_heap.resize(h, text, layout.TEXT + room + 1, layout.TEXT + wider + 1)
+      room = wider
+    }
+    got = rt_os.read(fd, text + layout.TEXT + size, room - size)
+    size += got > 0 ? got : 0
+  }
+  store(text + layout.LENGTH, size)
+  rt_heap.trim(h, text, layout.TEXT + room + 1, layout.TEXT + size + 1)
+  return got < 0 ? got : text
+}
+
 function raw(h: int, path: int): int {
   const fd = rt_fileops.plain(path) ? rt_os.openRead(path + layout.TEXT) : -2
   return fd < 0 ? fd : drain(h, fd)

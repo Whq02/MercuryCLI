@@ -271,6 +271,7 @@ function retrying(n: int, a: int, b: int, c: int, d: int): int {
 const LOCK = 0x200049
 const SYNC = 0x53004b
 const TRUNCATE = 0x2e004d
+const SEEK = 0x3e0008
 const JOURNAL = 0x80442
 const EXCLUSIVE = 6
 
@@ -284,6 +285,10 @@ function settle(fd: int, done: int): int {
 
 function jobSync(fd: int): int {
   return retrying(SYNC, fd, 0, 0, 0)
+}
+
+function seek(fd: int, at: int): int {
+  return retrying(SEEK, fd, at, 0, 0)
 }
 
 function jobTrim(fd: int, size: int): int {

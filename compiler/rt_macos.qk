@@ -223,6 +223,10 @@ function jobSync(fd: int): int {
   return retry(92, fd, 51, 0) == 0 ? 0 : retry(95, fd, 0, 0)
 }
 
+function seek(fd: int, at: int): int {
+  return linux(retry(199, fd, at, 0))
+}
+
 function jobTrim(fd: int, size: int): int {
   return retry(201, fd, size, 0)
 }

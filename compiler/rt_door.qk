@@ -123,6 +123,8 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_screen.rows(h)
     case 59:
       return rt_fileops.stat(h, a)
+    case 60:
+      return rt_files.part(h, a, load(b), load(b + 8))
   }
   return rt_fail.stop(1)
 }
