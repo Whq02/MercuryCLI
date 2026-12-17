@@ -1,9 +1,5 @@
 function main(args: string[]): int uses files, screen, shell, clock fails NotFound | Denied {
   const runtime = files.catalog()
-  if (args.length == 1 && args[0] == "--lsp") {
-    const host = targets.choose(files.target())
-    return host == null ? 1 : langserver.serve(runtime, host)
-  }
   if (make.asked(args)) {
     return make.run(args, runtime)
   }
@@ -35,8 +31,7 @@ function main(args: string[]): int uses files, screen, shell, clock fails NotFou
     return 1
   }
   const target = flags.indexOf("--debug") >= 0 ? targets.debugging(chosen) : chosen
-  const around = check && args.length == first + 3 && args[first + 1] == "--around"
-  const sources = around ? sourceset.files(".", args[first + 2]) : args.slice(first + 1, args.length)
+  const sources = args.slice(first + 1, args.length)
   const counting = flags.indexOf("--copies") >= 0
   const carrying = flags.indexOf("--carry") >= 0
   const built = build.program(sources, new Map(), target, runtime, true, carrying, check, counting, meter)
