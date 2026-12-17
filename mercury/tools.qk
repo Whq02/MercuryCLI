@@ -7,13 +7,15 @@ type Refused = { why: string }
 
 type Order = { command: string, limit: int }
 
+type Reach = { path: string, shown: string, bound: string | null, linked: bool }
+
 function catalogue(): dialog.Tool[] {
   return prompts.offered(LONGEST, MATCHES, debug.LONGEST, schedule.YEAR)
 }
 
-function invoke(part: dialog.Part): dialog.Part uses files {
+function invoke(part: dialog.Part, seat: string): dialog.Part uses files, shell {
   try {
-    return dialog.result(part.id, fileCall(part), false)
+    return dialog.result(part.id, fileCall(part, seat), false)
   } catch (e: Refused) {
     return dialog.result(part.id, cut(e.why), true)
   } catch (e: json.BadJson) {
@@ -21,18 +23,18 @@ function invoke(part: dialog.Part): dialog.Part uses files {
   }
 }
 
-door function fileCall(part: dialog.Part): string uses files fails Refused | json.BadJson {
-  return cut(run(part.name, json.parse(part.text)))
+door function fileCall(part: dialog.Part, seat: string): string uses files, shell fails Refused | json.BadJson {
+  return cut(run(part.name, json.parse(part.text), seat))
 }
 
-function run(name: string, given: json.Value): string uses files fails Refused {
+function run(name: string, given: json.Value, seat: string): string uses files, shell fails Refused {
   switch (name) {
     case "read":
-      return content(narrow("read", file(field(only(given, 1), "path"))))
+      return text(judged("read", reach(field(only(given, 1), "path"), seat)))
     case "write":
-      return write(only(given, 2))
+      return write(only(given, 2), seat)
     case "replace":
-      return replace(only(given, 3))
+      return replace(only(given, 3), seat)
     case "copy":
       return worktree.make(only(given, 1))
     case "changes":
@@ -151,23 +153,118 @@ function save(path: string, body: string) uses files fails Refused {
   }
 }
 
-function write(args: Map<string, json.Value>): string uses files fails Refused {
-  const path = target(field(args, "path"))
-  const body = field(args, "text")
-  worktree.parents(path)
-  save(path, body)
-  return prompts.wrote(body.length, path)
+function reach(given: string, seat: string): Reach uses files, shell {
+  const base = filesCwd.getCwd(seat)
+  const path = filesPath.expandPath(given, base)
+  const shown = filesPath.toRelativePath(path, base)
+  if (!rules.active()) {
+    return { path, shown, bound: null, linked: false }
+  }
+  const bound = filesCwd.inside(path)
+  return { path, shown, bound, linked: bound == null && !linkless(path) }
 }
 
-function replace(args: Map<string, json.Value>): string uses files fails Refused {
-  const path = target(field(args, "path"))
+function linkless(path: string): bool uses files {
+  const system = filesPath.style()
+  const parsed = paths.parse(system, path)
+  let at = parsed.root
+  for (const name of parsed.names) {
+    let entries: files.Entry[] = []
+    try {
+      entries = files.list(at)
+    } catch (e: NotFound) {
+      return true
+    } catch (e: Denied) {
+      return false
+    }
+    const want = filenames.fold(name)
+    for (const entry of entries) {
+      if (entry.kind == "link" && filenames.fold(entry.name) == want) {
+        return false
+      }
+    }
+    at = paths.join(system, at, name)
+  }
+  return true
+}
+
+function judged(verb: string, at: Reach): Reach fails Refused {
+  const refusal = rules.judge(verb, at.bound ?? at.path)
+  if (refusal != "") {
+    fail Refused { why: refusal }
+  }
+  if (at.linked) {
+    fail Refused { why: verb == "read" ? prompts.cannotRead(at.shown) : prompts.cannotWrite(at.shown) }
+  }
+  return at
+}
+
+function text(at: Reach): string uses files fails Refused {
+  const bound = at.bound
   try {
-    save(path, edit.replace(content(path), field(args, "old"), field(args, "new")))
-    return prompts.replaced(path)
+    return bound == null ? files.read(at.path) : files.readIn(".", bound)
+  } catch (e: NotFound) {
+    fail Refused { why: prompts.noFile(at.shown) }
+  } catch (e: Denied) {
+    fail Refused { why: prompts.cannotRead(at.shown) }
+  }
+}
+
+function put(at: Reach, body: string) uses files fails Refused {
+  const bound = at.bound
+  if (bound != null) {
+    worktree.parents(bound)
+    save(bound, body)
+    return
+  }
+  try {
+    files.write(at.path, body)
+  } catch (e: NotFound) {
+    parents(paths.dirname(filesPath.style(), at.path))
+    try {
+      files.write(at.path, body)
+    } catch (e: NotFound) {
+      fail Refused { why: prompts.noFolder(at.shown) }
+    } catch (e: Denied) {
+      fail Refused { why: prompts.cannotWrite(at.shown) }
+    }
+  } catch (e: Denied) {
+    fail Refused { why: prompts.cannotWrite(at.shown) }
+  }
+}
+
+function parents(path: string) uses files {
+  try {
+    files.mkdir(path)
+  } catch (e: Denied) {
+  } catch (e: NotFound) {
+    const above = paths.dirname(filesPath.style(), path)
+    if (above != path && above != "") {
+      parents(above)
+      try {
+        files.mkdir(path)
+      } catch (e: NotFound | Denied) {
+      }
+    }
+  }
+}
+
+function write(args: Map<string, json.Value>, seat: string): string uses files, shell fails Refused {
+  const at = judged("write", reach(field(args, "path"), seat))
+  const body = field(args, "text")
+  put(at, body)
+  return prompts.wrote(body.length, at.shown)
+}
+
+function replace(args: Map<string, json.Value>, seat: string): string uses files, shell fails Refused {
+  const at = judged("write", reach(field(args, "path"), seat))
+  try {
+    put(at, edit.replace(text(at), field(args, "old"), field(args, "new")))
+    return prompts.replaced(at.shown)
   } catch (e: edit.NoMatch) {
-    fail Refused { why: prompts.noOld(path) }
+    fail Refused { why: prompts.noOld(at.shown) }
   } catch (e: edit.Ambiguous) {
-    fail Refused { why: prompts.twoOld(path, e.first, e.second) }
+    fail Refused { why: prompts.twoOld(at.shown, e.first, e.second) }
   }
 }
 
@@ -250,7 +347,7 @@ function execute(id: string, given: Order, confined: bool, seat: string): dialog
     return dialog.result(id, unread, true)
   }
   try {
-    return watched(id, shell.start(given.command, { env: new Map(), confine: confined }), given.limit, seat)
+    return watched(id, shell.start(given.command, { confine: confined }), given.limit, seat)
   } catch (e: shell.NotStarted) {
     return dialog.result(id, prompts.NOT_STARTED, true)
   }

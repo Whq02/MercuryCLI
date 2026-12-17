@@ -1,4 +1,4 @@
-const HANDED = ["screen", "clock", "random"]
+const HANDED = ["screen", "clock", "random", "files", "shell", "network"]
 
 function call(part: dialog.Part, confined: bool): dialog.Part uses files, shell, clock {
   const order = tools.order(part, "program") catch (e) {
@@ -52,7 +52,7 @@ function make(image: string, text: string, target: schema.Target): string uses f
   let given: Map<string, string> = new Map()
   given.set("main.qk", text)
   const built = build.program(["main.qk"], given, target, files.runtime(), false, false, false, false, times.start(false))
-  if (built.lacks != "" && build.fromTree(built.lacks)) {
+  if (built.lacks != "" && build.fromTree(built.lacks) && !HANDED.includes(built.lacks)) {
     return refused(built.lacks)
   }
   if (built.error != "") {

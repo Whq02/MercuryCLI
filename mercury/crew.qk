@@ -41,9 +41,8 @@ function local(part: dialog.Part, name: string): dialog.Part uses files {
       const command = tools.field(args, "command")
       const enter = files.system() == "windows" ? `cd /d .crew\\${name}\\work && ` : `cd ${root} || exit 1\n`
       args.set("command", { kind: "string", string: enter + command })
-    } else if (part.name == "read" || part.name == "write" || part.name == "replace" || part.name == "search") {
-      const path = tools.field(args, "path")
-      const here = part.name == "search" ? tools.place(path) : tools.file(path)
+    } else if (part.name == "search") {
+      const here = tools.place(tools.field(args, "path"))
       args.set("path", { kind: "string", string: here == "" ? root : `${root}/${here}` })
     } else {
       return part
