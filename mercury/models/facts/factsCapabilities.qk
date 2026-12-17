@@ -12,6 +12,14 @@ function getCanonicalName(id: string): string {
   return lowered
 }
 
+function is1mContextDisabled(): bool uses shell {
+  return envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DISABLE_1M_CONTEXT"))
+}
+
+function has1mContext(model: string, disabled: bool): bool {
+  return !disabled && model.toLowerCase().includes("[1m]")
+}
+
 function modelIsNatively1M(model: string): bool {
   const target = route.pick(model)
   if (target == null || target.family != "anthropic") {

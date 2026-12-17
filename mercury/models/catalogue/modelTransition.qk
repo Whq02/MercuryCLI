@@ -1,0 +1,130 @@
+type Pending = { setting: string | null }
+
+type ModelTransitionReceipt = {
+  previous: string | null,
+  requested: string | null,
+  applied: string | null,
+  resolution: "applied" | "cancelled-pending",
+  boundary: "idle" | "turn-boundary",
+  crossProvider: bool,
+  cacheDisposition: "none" | "keyed-sections-recompute-once"
+}
+
+type TransitionStateSlice = { engineModel: string | null, engineModelForSession: string | null, pendingModelSwitch: Pending | null, lastModelTransition?: ModelTransitionReceipt }
+
+type SettledSelection =
+  | { kind: "no-op" }
+  | { kind: "cancelled-pending", patch: TransitionStateSlice, receipt: ModelTransitionReceipt }
+  | { kind: "queued", patch: TransitionStateSlice, crossProvider: bool }
+  | { kind: "applied", patch: TransitionStateSlice, receipt: ModelTransitionReceipt }
+
+type Boundary = { patch: TransitionStateSlice, receipt: ModelTransitionReceipt }
+
+type SeatReceiptState = "applied" | "queued" | "no-op" | "refused"
+
+type TransitionDispositionClass = "carried-exact" | "tool-results-exact" | "thinking-continuity-reset" | "stateless-replay-reset" | "image-degraded" | "unknown-block-degraded"
+
+const MEANINGFUL_LOSS_CLASSES: TransitionDispositionClass[] = ["thinking-continuity-reset", "stateless-replay-reset", "image-degraded", "unknown-block-degraded"]
+
+type TransitionPlanItem = { ref: string, disposition: TransitionDispositionClass, detail?: string }
+
+type TransitionWindowSource = "operator" | "live-current" | "static-pin" | "capability" | "fallback" | "suffix-1m" | "beta-header"
+
+type TransitionWindowFact = { count: int, countSource: "usage" | "estimate", countModel?: string, window: int, inputLimit?: bool, windowSource: TransitionWindowSource, limit: int, fits: bool }
+
+type TransitionPlan = {
+  v: int,
+  planDigest: string,
+  from: string | null,
+  to: string | null,
+  crossProvider: bool,
+  targetRoute: string,
+  sourceRevision: string,
+  capabilityEpoch: string,
+  counts: Map<string, int>,
+  items: TransitionPlanItem[],
+  itemsTruncated: bool,
+  window?: TransitionWindowFact,
+  needsChoice: bool,
+  computedAt: int
+}
+
+type Current = { sourceRevision: string, capabilityEpoch: string }
+
+type Confirmed = { ok: bool, reason: "" | "stale-source" | "stale-capability" }
+
+function providerFamilyOfSetting(setting: string | null): string {
+  const resolved = engineModel.parseUserSpecifiedModel(setting ?? "best")
+  return routeLaw.declaredRouteOf(resolved) ?? "unrecognised"
+}
+
+function resolvedOf(setting: string | null): string | null {
+  if (setting == null) {
+    return null
+  }
+  return engineModel.parseUserSpecifiedModel(setting)
+}
+
+function currentOf(prev: TransitionStateSlice): string | null {
+  const session = prev.engineModelForSession
+  if (session != null) {
+    return session
+  }
+  return prev.engineModel
+}
+
+function settleModelSelection(prev: TransitionStateSlice, next: string | null, turnActive: bool, boundary: "idle" | "turn-boundary"): SettledSelection {
+  const current = currentOf(prev)
+  const pending = prev.pendingModelSwitch
+  if (resolvedOf(current) == resolvedOf(next)) {
+    if (pending != null) {
+      const receipt: ModelTransitionReceipt = { previous: current, requested: pending.setting, applied: current, resolution: "cancelled-pending", boundary, crossProvider: false, cacheDisposition: "none" }
+      return { kind: "cancelled-pending", patch: { ...prev, pendingModelSwitch: null, lastModelTransition: receipt }, receipt }
+    }
+    return { kind: "no-op" }
+  }
+  const crossProvider = providerFamilyOfSetting(current) != providerFamilyOfSetting(next)
+  if (turnActive) {
+    return { kind: "queued", patch: { ...prev, pendingModelSwitch: { setting: next } }, crossProvider }
+  }
+  const receipt: ModelTransitionReceipt = { previous: current, requested: next, applied: next, resolution: "applied", boundary, crossProvider, cacheDisposition: "keyed-sections-recompute-once" }
+  return { kind: "applied", patch: { engineModel: next, engineModelForSession: null, pendingModelSwitch: null, lastModelTransition: receipt }, receipt }
+}
+
+function settlePendingAtBoundary(prev: TransitionStateSlice): Boundary | null {
+  const pending = prev.pendingModelSwitch
+  if (pending == null) {
+    return null
+  }
+  const next = pending.setting
+  const current = currentOf(prev)
+  const receipt: ModelTransitionReceipt = { previous: current, requested: next, applied: next, resolution: "applied", boundary: "turn-boundary", crossProvider: providerFamilyOfSetting(current) != providerFamilyOfSetting(next), cacheDisposition: "keyed-sections-recompute-once" }
+  return { patch: { engineModel: next, engineModelForSession: null, pendingModelSwitch: null, lastModelTransition: receipt }, receipt }
+}
+
+function crossProviderNote(next: string | null): string {
+  const family = providerFamilyOfSetting(next)
+  if (family == "openai") {
+    return " \u{b7} cross-provider: turns move to the native OpenAI Responses transport (history replays statelessly; Anthropic thinking never round-trips)"
+  }
+  if (family == "zai") {
+    return " \u{b7} cross-provider: turns move to the native Z.AI transport"
+  }
+  if (family == "anthropic") {
+    return " \u{b7} cross-provider: turns return to the Anthropic transport"
+  }
+  if (family == "unrecognised") {
+    return " \u{b7} cross-provider: the transport changes with it"
+  }
+  return ` \u{b7} cross-provider: turns move to the ${routeLaw.providerDisplayName(family)} transport`
+}
+
+function confirmTransitionPlan(plan: TransitionPlan, current: Current): Confirmed {
+  if (plan.sourceRevision != current.sourceRevision) {
+    return { ok: false, reason: "stale-source" }
+  }
+  if (plan.capabilityEpoch != current.capabilityEpoch) {
+    return { ok: false, reason: "stale-capability" }
+  }
+  return { ok: true, reason: "" }
+}

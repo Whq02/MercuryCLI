@@ -1,0 +1,7 @@
+const LOCAL_SETUP_COMMAND = "/localsetup"
+const LOCAL_SETUP_OFFER = "or /localsetup sets one up"
+const LOCAL_SETUP_PICKER_OFFER = "no local server \u{b7} /localsetup sets one up"
+const LOCAL_SETUP_CHOOSE_TITLE = "choose the model"
+const LOCAL_SETUP_PULL_TITLE = "pull the model"
+const LOCAL_SETUP_CHOOSE_LINE = "\u{2191}\u{2193} then \u{21b5} \u{b7} nothing is pre-chosen"
+const LOCAL_SETUP_CURSOR = "\u{203a}"

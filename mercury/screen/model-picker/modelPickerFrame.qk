@@ -1,0 +1,97 @@
+type Published = { legend: string, line: string, filter: string }
+
+function fitClauses(text: string, width: int): string {
+  if (wrap.width(text) <= width) {
+    return text
+  }
+  const clauses = text.split(" \u{b7} ")
+  for (let count = clauses.length - 1; count > 0; count -= 1) {
+    const kept = `${clauses.slice(0, count).join(" \u{b7} ")} \u{2026}`
+    if (wrap.width(kept) <= width) {
+      return kept
+    }
+  }
+  return glyphs.truncateToWidth(text, width)
+}
+
+function useFramedFolds(frame: modelPickerChoice.PickerFrame): Map<string, modelPickerGroups.FoldState> {
+  let folds: Map<string, modelPickerGroups.FoldState> = new Map()
+  const folded = frame.folded ?? []
+  for (const group of frame.groups) {
+    folds.set(group, folded.includes(group) ? "folded" : "top")
+  }
+  return folds
+}
+
+function useFramePublish(frame: modelPickerChoice.PickerFrame, focusedLine: modelPickerGroups.PickerLine | null, headings: Map<string, modelPickerGroups.ProviderHeading> | null, filterFocus: bool, filtering: bool, filter: string): Published {
+  let heading: modelPickerFooter.FramedHeading | null = null
+  let enter: string | null = null
+  let more = false
+  let line = ""
+  if (focusedLine != null) {
+    switch (focusedLine.kind) {
+      case "heading":
+        let own: modelPickerGroups.ProviderHeading | null = null
+        if (headings != null) {
+          own = headings.get(focusedLine.group)
+        }
+        let actWords: string | null = null
+        if (own != null) {
+          const act = own.act
+          if (act != null) {
+            actWords = act.words
+          }
+        }
+        heading = { fold: focusedLine.fold == "folded" ? "folded" : "open", act: actWords }
+        line = modelPickerGroups.headingWords(own, focusedLine.group, modelPickerRenderLine.counts(focusedLine.live, focusedLine.matched, focusedLine.total), null)
+      case "row":
+        enter = focusedLine.row.enter
+        line = focusedLine.row.tag != "" ? focusedLine.row.tag : focusedLine.row.name
+      case "more":
+        more = true
+        line = modelPickerGroups.moreLineWords(focusedLine.hidden, focusedLine.reach)
+      case "door":
+    }
+  }
+  let chords: string[] = []
+  const held = frame.chords
+  if (held != null) {
+    for (const [chord, answer] of held) {
+      chords.push(`${chord} ${answer.words}`)
+    }
+  }
+  return {
+    legend: modelPickerFooter.framedPickerLegend({ words: frame.words, enter, heading, more, filterFocus, filtering, chords }),
+    line: fitClauses(line, frame.width),
+    filter
+  }
+}
+
+function FramedPickerBody(frame: modelPickerChoice.PickerFrame, inner: int, filter: string, filterFocus: bool, accent: int, compact: bool, markersOn: bool, win: paneWindow.PaneWindow, pinned: string[], slack: int, body: string[]): string[] {
+  let rows = [menuFold.MenuFilterLine(filterFocus, truncate.truncateStartToWidth(filter, inner - 2), filterFocus ? frame.words.searching : frame.words.search, accent, mercuryPalette.FAINT, mercuryPalette.IVORY, inner, modelPickerRenderLine.FILTER_ACTION)]
+  if (!compact) {
+    rows.push("")
+  }
+  const note = frame.note
+  if (note != null) {
+    for (const line of BootHealthScreen.wrapPlain(note, inner)) {
+      rows.push(color.paint(line, mercuryPalette.FAINT))
+    }
+  }
+  if (markersOn && win.above > 0) {
+    rows.push(color.paint(`  \u{2191} ${win.above} more`, mercuryPalette.FAINT))
+  }
+  for (const row of pinned) {
+    rows.push(row)
+  }
+  for (const row of body) {
+    rows.push(row)
+  }
+  for (const _ of range(slack)) {
+    rows.push("")
+  }
+  if (markersOn && win.below > 0) {
+    rows.push(color.paint(`  \u{2193} ${win.below} more`, mercuryPalette.FAINT))
+  }
+  return rows.map(row => compositor.fit(row, inner))
+}

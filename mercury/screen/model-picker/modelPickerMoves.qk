@@ -1,0 +1,153 @@
+function settle(mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props, lines: modelPickerGroups.PickerLine[], n: int) {
+  s.cursor = n
+  s.ctxNotice = null
+  s.windowTyping = null
+  s.stopConfirm = null
+  const row = MercuryModelPicker.rowAt(lines, n)
+  if (row != null) {
+    s.context1m = MercuryModelPicker.ctxStateOf(props, row.id)
+  }
+}
+
+function selectRow(mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props, v: MercuryModelPicker.View, n: int) {
+  settle(s, props, v.lines, n)
+}
+
+function landOn(mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props, next: modelPickerGroups.PickerLine[], preferKey: string | null, fallbackGroup: string | null) {
+  let at = -1
+  if (preferKey != null) {
+    for (let index = 0; index < next.length; index += 1) {
+      const line = next[index]
+      if (line.kind == "row" && line.key == preferKey) {
+        at = index
+        break
+      }
+    }
+  }
+  if (at < 0 && fallbackGroup != null) {
+    at = modelPickerGroups.headingIndexOf(next, fallbackGroup)
+  }
+  if (at < 0) {
+    at = modelPickerGroups.firstRowIndex(next, 0)
+  }
+  if (at < 0) {
+    at = max(0, modelPickerGroups.firstStop(next))
+  }
+  settle(s, props, next, at)
+}
+
+function setFilterText(mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props, v: MercuryModelPicker.View, text: string) {
+  const next = modelPickerGroups.composePickerLines(v.groups, s.folds, text, v.full)
+  s.filter = text
+  const focused = v.focusedModel
+  let keep: string | null = null
+  if (focused != null) {
+    keep = modelPickerGroups.rowKey(focused)
+  }
+  landOn(s, props, next, text.trim() == "" && keep == null ? v.currentKey : keep, null)
+}
+
+function setFold(mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props, v: MercuryModelPicker.View, group: string, fold: modelPickerGroups.FoldState, keep: string | null, reveal: bool) {
+  s.folds.set(group, fold)
+  const next = modelPickerGroups.composePickerLines(v.groups, s.folds, s.filter, v.full)
+  const own = v.groups.find(candidate => candidate.group == group)
+  let prefer = keep
+  if (keep == null && fold != "folded" && own != null && (reveal || modelPickerGroups.isCuratedGroup(own))) {
+    for (const line of next) {
+      if (line.kind == "row" && line.row.group == group && !v.lines.some(seen => seen.kind == "row" && seen.key == line.key)) {
+        prefer = line.key
+        break
+      }
+    }
+  }
+  landOn(s, props, next, prefer, group)
+}
+
+function stepWindow(mut s: MercuryModelPicker.State, window: engineRows.EngineWindow, step: int) {
+  if (window.rungs.length == 0) {
+    return
+  }
+  const at = window.rungs.indexOf(window.at)
+  const next = window.rungs[max(0, min(window.rungs.length - 1, (at < 0 ? 0 : at) + step))]
+  if (next == window.at) {
+    return
+  }
+  s.engineWindows.set(window.repo, next)
+  s.stopConfirm = null
+}
+
+function engineEnter(m: modelPickerChoice.ModelChoice, mut events: MercuryModelPicker.Event[]) {
+  const engine = m.engine
+  if (engine == null) {
+    return
+  }
+  const enter = engine.keys.enter
+  if (enter == null) {
+    return
+  }
+  const act = enter.act
+  if (act.kind == "switch") {
+    events.push({ kind: "select", id: act.id })
+  } else {
+    events.push({ kind: "engine", act })
+  }
+}
+
+function groupHidden(v: MercuryModelPicker.View, group: string): bool {
+  return v.lines.some(line => line.kind == "more" && line.group == group)
+}
+
+function commitCurrent(mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props, v: MercuryModelPicker.View, mut events: MercuryModelPicker.Event[]) {
+  const line = MercuryModelPicker.lineAt(v.lines, v.i)
+  if (line == null) {
+    return
+  }
+  switch (line.kind) {
+    case "heading":
+      const headings = v.headings
+      let act: modelPickerGroups.HeadingAct | null = null
+      if (headings != null) {
+        const heading = headings.get(line.group)
+        if (heading != null) {
+          act = heading.act
+        }
+      }
+      if (act != null) {
+        events.push({ kind: "select", id: act.value })
+        return
+      }
+      if (v.filtering) {
+        return
+      }
+      setFold(s, props, v, line.group, line.fold == "folded" ? "top" : "folded", null, false)
+    case "more":
+      setFold(s, props, v, line.group, "full", null, true)
+    case "door":
+      return
+    case "row":
+      const m = line.row
+      if (m.engine != null) {
+        engineEnter(m, events)
+        return
+      }
+      if (!props.selects) {
+        return
+      }
+      if ((m.gated ?? false) || (m.pending ?? false)) {
+        const why = m.gatedReason ?? ""
+        if (why != "") {
+          s.ctxNotice = (m.pending ?? false) ? why : `${why} \u{2014} not selectable`
+        }
+        return
+      }
+      const p = m.id
+      if (p != "" && modelOptions.focusedOptionSupports1m(p)) {
+        const base = modelOptions.stripContext1m(p)
+        events.push({ kind: "select", id: s.context1m == factsCapabilities.has1mContext(p, props.no1m) ? m.id : (s.context1m ? modelOptions.withContext1m(base) : base), door: m.door })
+      } else if (p != "" && gptPins.parseGptModelId(p) != null && v.focusedGptToggle) {
+        events.push({ kind: "select", id: s.context1m ? m.id : gptPins.withGptServedWindowSuffix(m.id), door: m.door })
+      } else {
+        events.push({ kind: "select", id: m.id, door: m.door })
+      }
+  }
+}

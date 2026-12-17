@@ -53,3 +53,7 @@ function stateStyleOf(t: mercuryTokens.Tokens, state: cockpitTypes.SnapshotState
 function gaugeColorOf(t: mercuryTokens.Tokens, pct: int): int {
   return pct < 80 ? t.success : pct < 95 ? t.warning : t.failure
 }
+
+function gaugeColor(pct: int): int {
+  return pct < 80 ? mercuryPalette.TEAL : pct < 95 ? mercuryPalette.AMBER : mercuryPalette.CRIMSON
+}

@@ -1,0 +1,62 @@
+type ProviderIdSpace = {
+  route: string,
+  qualifiedPrefix?: string,
+  heldIds?: string[],
+  barePrefixes?: string[],
+  bareAliases?: string[],
+  bareModelIds?: string[],
+  innerGrammar?: "segments-2" | "segments-1-or-2" | "named"
+}
+
+const COMPAT_MODEL_PREFIX = "compat/"
+
+const MISTRAL_HOSTED_DEEPSEEK_IDS = ["deepseek-v4-1-flash-1017"]
+
+function providerIdSpaces(): ProviderIdSpace[] {
+  return [
+    { route: "openai-compat", qualifiedPrefix: "compat/", innerGrammar: "named" },
+    { route: "openrouter", qualifiedPrefix: "openrouter/", innerGrammar: "segments-2" },
+    { route: "huggingface", qualifiedPrefix: "huggingface/", innerGrammar: "segments-2" },
+    { route: "local", qualifiedPrefix: "local/", innerGrammar: "named" },
+    { route: "zai", barePrefixes: ["glm-"], bareAliases: ["glm"] },
+    { route: "openai", barePrefixes: ["gpt-"], bareAliases: ["gpt"] },
+    { route: "moonshot", barePrefixes: ["kimi-", "moonshot-"], bareAliases: ["kimi"] },
+    { route: "deepseek", barePrefixes: ["deepseek-"], bareAliases: ["deepseek"] },
+    { route: "xai", barePrefixes: ["grok-"], bareAliases: ["grok"] },
+    { route: "meta", barePrefixes: ["muse-"], bareAliases: ["muse"] },
+    { route: "gemini", qualifiedPrefix: "google/", innerGrammar: "named", barePrefixes: ["gemini-"], bareAliases: ["gemini"] },
+    { route: "mistral", barePrefixes: ["mistral-", "ministral-", "codestral-", "zai-glm-"], bareAliases: ["mistral"], bareModelIds: MISTRAL_HOSTED_DEEPSEEK_IDS },
+    { route: "nous", qualifiedPrefix: "nous/", innerGrammar: "segments-2" },
+    { route: "together", qualifiedPrefix: "together/", innerGrammar: "segments-2" },
+    { route: "minimax", barePrefixes: ["minimax-"], bareAliases: ["minimax"] },
+    { route: "cohere", barePrefixes: ["command-", "north-", "c4ai-aya-", "tiny-aya-"], bareAliases: ["cohere"] },
+    { route: "groq", qualifiedPrefix: "groq/", innerGrammar: "named" },
+    { route: "melious", qualifiedPrefix: "melious/", innerGrammar: "named" },
+    { route: "orcarouter", qualifiedPrefix: "orcarouter/", innerGrammar: "segments-1-or-2" },
+    { route: "cerebras", qualifiedPrefix: "cerebras/", innerGrammar: "named" },
+    { route: "fireworks", qualifiedPrefix: "fireworks/", innerGrammar: "named" },
+    { route: "qwen", barePrefixes: ["qwen-", "qwen4", "qwen3", "qwen2", "qwq-", "qvq-"], bareAliases: ["qwen"] },
+    { route: "devin", qualifiedPrefix: "devin/", innerGrammar: "named" },
+    { route: "bedrock", qualifiedPrefix: "bedrock/", innerGrammar: "named", heldIds: bedrockPins.bedrockQualifiedIds() },
+    { route: "zen", qualifiedPrefix: "zen/", innerGrammar: "named" }
+  ]
+}
+
+function qualifiedIdSpaceOf(model: string): ProviderIdSpace | null {
+  const lowered = model.trim().toLowerCase()
+  for (const space of providerIdSpaces()) {
+    const prefix = space.qualifiedPrefix
+    if (prefix == null || !lowered.startsWith(prefix)) {
+      continue
+    }
+    const held = space.heldIds
+    if (held == null || held.includes(builtInModelTable.stripContextAnnotations(lowered)) || providers.isFirstPartyAnthropicBaseUrl()) {
+      return space
+    }
+  }
+  return null
+}
+
+function isCarrierShapedId(model: string): bool {
+  return model.includes("/") || qualifiedIdSpaceOf(model) != null
+}

@@ -1,0 +1,719 @@
+type Mark = { serving: bool, refused: string }
+
+type Props = {
+  models: modelPickerChoice.ModelChoice[],
+  current: string,
+  ctxPct: int | null,
+  efforts: string[],
+  effort: string,
+  selects: bool,
+  notice: string | null,
+  pendingNext: string | null,
+  headings: Map<string, modelPickerGroups.ProviderHeading> | null,
+  topGroup: string | null,
+  expand: Map<string, modelPickerChoice.ModelChoice[]> | null,
+  initialFilter: string,
+  engine: engineRows.EnginePickerFacts | null,
+  recentAt: Map<string, int> | null,
+  hint: string | null,
+  frame: modelPickerChoice.PickerFrame | null,
+  gpt: Map<string, modelPickerFocus.GptWindow>,
+  no1m: bool
+}
+
+type State = {
+  engineWindows: Map<string, int>,
+  engineRowMarks: Map<string, Mark>,
+  stopConfirm: string | null,
+  folds: Map<string, modelPickerGroups.FoldState>,
+  filter: string,
+  filterFocus: bool,
+  cursor: int,
+  ctxNotice: string | null,
+  engineSeat: string | null,
+  context1m: bool,
+  windowTyping: string | null,
+  windowStamp: int,
+  touched: bool
+}
+
+type Slot = { rows: int, columns: int, width: int | null }
+
+type Event =
+  | { kind: "select", id: string, door?: string }
+  | { kind: "close" }
+  | { kind: "effort", level: string }
+  | { kind: "engine", act: engineRows.EngineAct }
+  | { kind: "window", model: string, setting: localWindow.LocalWindowSetting | null }
+  | { kind: "truth", server: compatWire.LocalServerKind }
+
+type View = {
+  currentRow: string,
+  listed: modelPickerChoice.ModelChoice[],
+  headings: Map<string, modelPickerGroups.ProviderHeading> | null,
+  groups: modelPickerGroups.PickerGroup[],
+  full: Map<string, modelPickerChoice.ModelChoice[]>,
+  top: string | null,
+  currentKey: string | null,
+  pendingKey: string | null,
+  filtering: bool,
+  lines: modelPickerGroups.PickerLine[],
+  framed: bool,
+  panelWidth: int,
+  inner: int,
+  columns: modelPickerGroups.PickerColumns,
+  narrowId: bool,
+  availRows: int,
+  compact: bool,
+  shedMeters: bool,
+  landing: int,
+  i: int,
+  focusedModel: modelPickerChoice.ModelChoice | null,
+  hasEffort: bool,
+  ei: int,
+  focusedSupports1m: bool,
+  focusedGptWindow: modelPickerFocus.GptWindow | null,
+  focusedGptToggle: bool,
+  focusedLocal: localDiscovery.LocalModelRecord | null,
+  focusedLocalCycles: bool,
+  localOffer: bool,
+  focusedNative1m: bool
+}
+
+type Drawn = { rows: string[], width: int }
+
+type Pressed = { state: State, events: Event[] }
+
+function bar(pct: int, width: int): string {
+  const share: float = pct
+  const f = max(0, min(width, Math.round(share / 100 * width)))
+  return repeat("\u{2588}", f).join("") + repeat("\u{2591}", width - f).join("")
+}
+
+function withEngineRows(given: modelPickerChoice.ModelChoice[], rows: modelPickerChoice.ModelChoice[]): modelPickerChoice.ModelChoice[] {
+  let after = 0
+  for (let index = 0; index < given.length; index += 1) {
+    if (given[index].group == localCatalogue.LOCAL_MODEL_GROUP) {
+      after = index + 1
+    }
+  }
+  return after == 0 ? [...given, ...rows] : [...given.slice(0, after), ...rows, ...given.slice(after)]
+}
+
+function seatGroup(candidates: modelPickerGroups.PickerGroup[], currentRow: string): string | null {
+  for (const group of candidates) {
+    if (group.group == localCatalogue.LOCAL_MODEL_GROUP && group.rows.some(row => row.id == currentRow && row.engine != null && !(row.action ?? false))) {
+      return group.group
+    }
+  }
+  return null
+}
+
+function lineAt(lines: modelPickerGroups.PickerLine[], index: int): modelPickerGroups.PickerLine | null {
+  if (index < 0 || index >= lines.length) {
+    return null
+  }
+  return lines[index]
+}
+
+function rowAt(lines: modelPickerGroups.PickerLine[], index: int): modelPickerChoice.ModelChoice | null {
+  const line = lineAt(lines, index)
+  if (line == null || line.kind != "row") {
+    return null
+  }
+  return line.row
+}
+
+function stopKey(line: modelPickerGroups.PickerLine | null): string | null {
+  if (line == null) {
+    return null
+  }
+  switch (line.kind) {
+    case "row":
+      return line.key
+    case "heading":
+      return `heading:${line.group}`
+    case "more":
+      return `more:${line.group}`
+    case "door":
+      return null
+  }
+}
+
+function keyOfId(listed: modelPickerChoice.ModelChoice[], groups: modelPickerGroups.PickerGroup[], full: Map<string, modelPickerChoice.ModelChoice[]>, id: string): string | null {
+  const own = listed.find(m => m.id == id && modelPickerGroups.isModelRow(m))
+  if (own != null) {
+    return modelPickerGroups.rowKey(own)
+  }
+  for (const group of groups) {
+    if (group.door == null) {
+      continue
+    }
+    const deep = (full.get(group.group) ?? []).find(m => m.id == id)
+    if (deep != null) {
+      return modelPickerGroups.rowKey(deep)
+    }
+  }
+  return null
+}
+
+function ctxStateOf(props: Props, p: string | null): bool {
+  if (p == null || props.frame != null) {
+    return false
+  }
+  if (gptPins.parseGptModelId(p) != null) {
+    return !(gptPins.hasGptServedWindowSuffix(props.current) && gptPins.stripGptServedWindowSuffix(props.current) == p)
+  }
+  return factsCapabilities.has1mContext(p, props.no1m) || modelOptions.focusedOptionSupports1m(p)
+}
+
+function engineUi(state: State, currentRow: string): engineRows.EnginePickerUi {
+  return { current: currentRow, windows: state.engineWindows, confirmStop: state.stopConfirm }
+}
+
+function listedOf(props: Props, state: State, currentRow: string): modelPickerChoice.ModelChoice[] fails engineRows.NotYet {
+  const engine = props.engine
+  if (engine == null) {
+    return props.models
+  }
+  return withEngineRows(props.models, engineRows.enginePickerRows(engine, engineUi(state, currentRow)))
+}
+
+function headingsOf(props: Props, listed: modelPickerChoice.ModelChoice[]): Map<string, modelPickerGroups.ProviderHeading> | null fails engineRows.NotYet {
+  if (props.engine == null) {
+    return props.headings
+  }
+  let headings: Map<string, modelPickerGroups.ProviderHeading> = props.headings ?? new Map()
+  headings.set(localCatalogue.LOCAL_MODEL_GROUP, engineRows.localHeadingWithEngine(headings.get(localCatalogue.LOCAL_MODEL_GROUP), listed, localsetupWords.LOCAL_SETUP_PICKER_OFFER))
+  return headings
+}
+
+function groupsOf(props: Props, listed: modelPickerChoice.ModelChoice[], currentRow: string): modelPickerGroups.PickerGroup[] {
+  const grouped = modelPickerGroups.groupPickerRows(listed)
+  const frame = props.frame
+  if (frame != null) {
+    let out: modelPickerGroups.PickerGroup[] = []
+    for (const group of frame.groups) {
+      out.push(grouped.find(entry => entry.group == group) ?? { group, rows: [], doors: [] })
+    }
+    return out
+  }
+  if (props.engine == null) {
+    return grouped
+  }
+  let lead = seatGroup(grouped, currentRow)
+  if (lead == null) {
+    lead = props.topGroup
+  }
+  return modelPickerGroups.orderPickerGroups(grouped, { top: lead, recentAt: props.recentAt })
+}
+
+function fullRowsOf(props: Props, groups: modelPickerGroups.PickerGroup[]): Map<string, modelPickerChoice.ModelChoice[]> {
+  let full: Map<string, modelPickerChoice.ModelChoice[]> = new Map()
+  const expand = props.expand
+  for (const group of groups) {
+    if (group.door != null) {
+      full.set(group.group, expand == null ? [] : expand.get(group.group) ?? [])
+    }
+  }
+  return full
+}
+
+function landingOf(props: Props, lines: modelPickerGroups.PickerLine[], currentKey: string | null): int {
+  const frame = props.frame
+  const landingKey = frame == null ? currentKey : frame.landing
+  if (landingKey != null) {
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index]
+      if (line.kind == "row" ? line.key == landingKey : frame != null && line.kind == "heading" && `heading:${line.group}` == landingKey) {
+        return index
+      }
+    }
+  }
+  const first = modelPickerGroups.firstRowIndex(lines, 0)
+  return first >= 0 ? first : max(0, modelPickerGroups.firstStop(lines))
+}
+
+function settled(lines: modelPickerGroups.PickerLine[], cursor: int): int {
+  let i = min(cursor, max(0, lines.length - 1))
+  if (!modelPickerGroups.stopAt(lines, i)) {
+    const down = modelPickerGroups.nextStop(lines, i, 1)
+    i = down != i ? down : modelPickerGroups.nextStop(lines, i, -1)
+  }
+  return i
+}
+
+function derive(props: Props, state: State, slot: Slot): View fails engineRows.NotYet {
+  const currentRow = gptPins.stripGptServedWindowSuffix(props.current)
+  const listed = listedOf(props, state, currentRow)
+  const headings = headingsOf(props, listed)
+  const groups = groupsOf(props, listed, currentRow)
+  const full = fullRowsOf(props, groups)
+  let top = seatGroup(groups, currentRow)
+  if (top == null) {
+    top = props.topGroup
+  }
+  if (top == null && groups.length > 0) {
+    top = groups[0].group
+  }
+  const currentKey = keyOfId(listed, groups, full, currentRow)
+  const pendingNext = props.pendingNext
+  let pendingKey: string | null = null
+  if (pendingNext != null) {
+    pendingKey = keyOfId(listed, groups, full, pendingNext)
+  }
+  const filtering = state.filter.trim() != ""
+  const lines = modelPickerGroups.composePickerLines(groups, state.folds, state.filter, full)
+  const frame = props.frame
+  const framed = frame != null
+  const panelWidth = min(slot.width ?? slot.columns, geometry.panelWidth(slot.columns, modelPickerGroups.MODEL_PICKER_PANEL_CAP, modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, modelPickerGroups.MODEL_PICKER_PANEL_MIN))
+  const inner = frame == null ? panelWidth - 4 : frame.width
+  let columns = frame == null ? modelPickerGroups.pickerColumns(inner - 4) : frame.columns
+  const narrowId = columns.id < 20
+  if (frame == null && slot.rows < 20 && narrowId) {
+    columns.id = max(0, columns.id - 1)
+  }
+  const availRows = frame == null ? slot.rows : frame.rows
+  const compact = frame == null ? availRows < 20 : availRows < modelPickerGeometry.FRAMED_COMPACT_BELOW_ROWS
+  const i = settled(lines, state.cursor)
+  const focusedModel = rowAt(lines, i)
+  const hasEffort = props.efforts.length > 0
+  const focusedSupports1m = !framed && focusedModel != null && modelOptions.focusedOptionSupports1m(focusedModel.id)
+  const gpt = modelPickerFocus.focusedGptFacts(focusedModel, props.gpt)
+  let focusedLocal: localDiscovery.LocalModelRecord | null = null
+  if (!framed && focusedModel != null && focusedModel.engine == null && modelPickerGroups.isModelRow(focusedModel) && localCatalogue.isLocalModelId(focusedModel.id)) {
+    focusedLocal = localCatalogue.localRecordFor(focusedModel.id)
+  }
+  let focusedLocalCycles = false
+  if (focusedLocal != null) {
+    const application = localWindow.localWindowApplication(focusedLocal)
+    focusedLocalCycles = application == "request" || application == "load"
+  }
+  let focusedNative1m = false
+  if (focusedModel != null && focusedModel.id != "" && !framed && !focusedSupports1m && gpt.focusedGptWindow == null) {
+    focusedNative1m = factsCapabilities.getContextWindowForModel(engineModel.parseUserSpecifiedModel(modelOptions.stripContext1m(focusedModel.id))) >= 1000000
+  }
+  return {
+    currentRow,
+    listed,
+    headings,
+    groups,
+    full,
+    top,
+    currentKey,
+    pendingKey,
+    filtering,
+    lines,
+    framed,
+    panelWidth,
+    inner,
+    columns,
+    narrowId,
+    availRows,
+    compact,
+    shedMeters: availRows < 13,
+    landing: landingOf(props, lines, currentKey),
+    i,
+    focusedModel,
+    hasEffort,
+    ei: hasEffort ? max(0, props.efforts.indexOf(props.effort)) : 0,
+    focusedSupports1m,
+    focusedGptWindow: gpt.focusedGptWindow,
+    focusedGptToggle: gpt.focusedGptToggle,
+    focusedLocal,
+    focusedLocalCycles,
+    localOffer: !filtering && headings != null && headings.get(localCatalogue.LOCAL_MODEL_GROUP)?.reason != null && !groups.some(group => group.group == localCatalogue.LOCAL_MODEL_GROUP),
+    focusedNative1m
+  }
+}
+
+function marked(props: Props, state: State): State {
+  const engine = props.engine
+  if (engine == null) {
+    return state
+  }
+  let next = state
+  let marks: Map<string, Mark> = new Map()
+  for (const row of engine.rows) {
+    const act = engine.acts.get(row.repo)
+    const serving = row.state == "serving"
+    let refused = ""
+    if (act != null && act.phase == "refused") {
+      const window = act.window
+      const asked = act.asked
+      refused = `${window == null ? "" : `${window}`}:${asked == null ? "" : `${asked}`}:${act.line}`
+    }
+    marks.set(row.repo, { serving, refused })
+    const prev = state.engineRowMarks.get(row.repo)
+    if (prev != null && ((prev.serving && !serving) || (refused != "" && prev.refused != refused))) {
+      next.engineWindows.delete(row.repo)
+    }
+  }
+  next.engineRowMarks = marks
+  return next
+}
+
+function open(props: Props, slot: Slot): State fails engineRows.NotYet {
+  const frame = props.frame
+  let state: State = {
+    engineWindows: new Map(),
+    engineRowMarks: new Map(),
+    stopConfirm: null,
+    folds: new Map(),
+    filter: props.initialFilter,
+    filterFocus: props.initialFilter != "",
+    cursor: 0,
+    ctxNotice: null,
+    engineSeat: null,
+    context1m: false,
+    windowTyping: null,
+    windowStamp: 0,
+    touched: false
+  }
+  state = marked(props, state)
+  const bare = derive(props, state, slot)
+  if (frame != null) {
+    state.folds = modelPickerFrame.useFramedFolds(frame)
+  } else {
+    let initial = modelPickerGroups.initialPickerFolds(bare.groups, bare.top, bare.currentKey, [])
+    const currentKey = bare.currentKey
+    for (const group of bare.groups) {
+      if (group.door == null || group.rows.some(m => modelPickerGroups.rowKey(m) == currentKey)) {
+        continue
+      }
+      if ((bare.full.get(group.group) ?? []).some(m => modelPickerGroups.rowKey(m) == currentKey)) {
+        initial.set(group.group, "full")
+      }
+    }
+    state.folds = initial
+  }
+  const folded = derive(props, state, slot)
+  state.cursor = folded.landing
+  const landed = derive(props, state, slot)
+  state.context1m = ctxStateOf(props, landed.focusedModel?.id)
+  state.engineSeat = seatGroup(landed.groups, landed.currentRow)
+  return state
+}
+
+function refreshed(state: State, before: Props, after: Props, slot: Slot): State fails engineRows.NotYet {
+  const prior = derive(before, state, slot)
+  let next = marked(after, state)
+  const was = before.frame
+  const now = after.frame
+  if (now != null) {
+    const seen: Map<string, modelPickerGroups.FoldState> = was == null ? new Map() : modelPickerFrame.useFramedFolds(was)
+    for (const [group, fold] of modelPickerFrame.useFramedFolds(now)) {
+      if (seen.get(group) != fold) {
+        next.folds.set(group, fold)
+      }
+    }
+  }
+  let view = derive(after, next, slot)
+  if (prior.lines != view.lines) {
+    if (view.framed && !next.touched) {
+      next.cursor = view.landing
+    } else if (prior.listed != view.listed) {
+      const priorLine = lineAt(prior.lines, min(state.cursor, max(0, prior.lines.length - 1)))
+      const priorKey = stopKey(priorLine)
+      let moved = -1
+      if (priorKey != null) {
+        for (let index = 0; index < view.lines.length; index += 1) {
+          if (stopKey(view.lines[index]) == priorKey) {
+            moved = index
+            break
+          }
+        }
+      }
+      let i = view.i
+      if (view.filtering && (priorLine == null || priorLine.kind != "row" || moved < 0)) {
+        const first = modelPickerGroups.firstRowIndex(view.lines, 0)
+        if (first >= 0) {
+          i = first
+        }
+      } else if (moved >= 0) {
+        i = moved
+      }
+      next.cursor = i
+      const landed = rowAt(view.lines, i)
+      if (next.ctxNotice != null && priorLine != null && priorLine.kind == "row" && (priorLine.row.pending ?? false) && !(landed != null && (landed.pending ?? false))) {
+        next.ctxNotice = null
+      }
+    }
+    view = derive(after, next, slot)
+  }
+  const seatNow = seatGroup(view.groups, view.currentRow)
+  if (seatNow != null && seatNow != next.engineSeat) {
+    next.engineSeat = seatNow
+    if (!next.touched) {
+      for (const [group, fold] of modelPickerGroups.initialPickerFolds(view.groups.filter(group => group.group == seatNow), seatNow, view.currentKey, [])) {
+        next.folds.set(group, fold)
+      }
+      const lines = modelPickerGroups.composePickerLines(view.groups, next.folds, next.filter, view.full)
+      for (let index = 0; index < lines.length; index += 1) {
+        const line = lines[index]
+        if (line.kind == "row" && line.key == view.currentKey) {
+          next.cursor = index
+          break
+        }
+      }
+    }
+  }
+  return next
+}
+
+function geometryOf(props: Props, state: State, v: View, tokens: mercuryTokens.Tokens): modelPickerGeometry.Geometry fails localWindow.NotYet {
+  return modelPickerGeometry.pickerGeometry({
+    inner: v.inner,
+    lines: v.lines,
+    compact: v.compact,
+    i: v.i,
+    focusedModel: v.focusedModel,
+    listed: v.listed,
+    currentRow: v.currentRow,
+    current: props.current,
+    pendingNext: props.pendingNext,
+    focusedLocal: v.focusedLocal,
+    windowTyping: state.windowTyping,
+    tokens,
+    ctxNotice: state.ctxNotice,
+    notice: props.notice,
+    shedMeters: v.shedMeters,
+    hasEffort: v.hasEffort,
+    efforts: props.efforts,
+    effort: props.effort,
+    availRows: v.availRows,
+    localOffer: v.localOffer,
+    totalLines: v.lines.length,
+    framed: v.framed,
+    framedNote: props.frame?.note
+  })
+}
+
+function footerOf(state: State, v: View): string {
+  const focusedLine = lineAt(v.lines, v.i)
+  const focused = v.focusedModel
+  let keys: modelPickerFooter.ModelPickerFooterKeys | null = null
+  const engine = focused?.engine
+  if (engine != null) {
+    const enter = engine.keys.enter
+    const stop = engine.keys.stop
+    let action: string | null = null
+    if (enter != null) {
+      action = enter.words
+    } else if (stop != null) {
+      action = stop.words
+    }
+    let stopWords: string | null = null
+    if (stop != null && action != stop.words) {
+      stopWords = stop.words
+    }
+    keys = { action, window: engine.keys.window != null, stop: stopWords, legend: engine.keys.legend }
+  }
+  let heading: modelPickerFooter.ModelPickerFooterHeading | null = null
+  if (focusedLine != null && focusedLine.kind == "heading") {
+    heading = { fold: focusedLine.fold == "folded" ? "folded" : "open" }
+  }
+  return modelPickerFooter.modelPickerFooter({
+    gated: focused != null && (focused.gated ?? false),
+    pending: focused != null && (focused.pending ?? false),
+    enableFlag: focused?.enableFlag,
+    heading,
+    more: focusedLine != null && focusedLine.kind == "more",
+    filterFocus: state.filterFocus,
+    filtering: v.filtering,
+    keys
+  }, v.inner)
+}
+
+function lineArgs(state: State, v: View, g: modelPickerGeometry.Geometry, tokens: mercuryTokens.Tokens): modelPickerRenderLine.LineArgs {
+  let listed: string[] = []
+  for (const line of v.lines) {
+    if (line.kind == "row") {
+      listed.push(line.row.id)
+    }
+  }
+  return {
+    i: v.i,
+    headings: v.headings,
+    inner: v.inner,
+    accent: tokens.accent,
+    tokens,
+    compact: v.compact,
+    narrowId: v.narrowId,
+    cardWidth: g.cardWidth,
+    tagWidth: g.tagWidth,
+    currentKey: v.currentKey,
+    pendingKey: v.pendingKey,
+    focusedSupports1m: v.focusedSupports1m,
+    focusedGptToggle: v.focusedGptToggle,
+    context1m: state.context1m,
+    columns: v.columns,
+    listed,
+    framed: v.framed
+  }
+}
+
+function noticeRow(line: string, plain: int, ink: int, spanned: bool): string {
+  const span = spanned ? localWindow.localWindowRefusalSpan(line) : null
+  if (span == null) {
+    return color.paint(line, plain)
+  }
+  return color.paint(line.slice(0, span.start), plain) + color.paint(line.slice(span.start, span.end), ink) + color.paint(line.slice(span.end), plain)
+}
+
+function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Tokens): Drawn fails engineRows.NotYet | localWindow.NotYet {
+  const v = derive(props, state, slot)
+  const g = geometryOf(props, state, v, tokens)
+  const a = lineArgs(state, v, g, tokens)
+  const faint = mercuryPalette.FAINT
+  let pinned: string[] = []
+  if (g.pinnedHeading >= 0) {
+    pinned = modelPickerRenderLine.renderLine(a, v.lines[g.pinnedHeading], g.pinnedHeading)
+  }
+  let body: string[] = []
+  for (let idx = g.win.start; idx < g.win.end; idx += 1) {
+    for (const row of modelPickerRenderLine.renderLine(a, v.lines[idx], idx)) {
+      body.push(row)
+    }
+  }
+  const frame = props.frame
+  if (frame != null) {
+    return { rows: modelPickerFrame.FramedPickerBody(frame, v.inner, state.filter, state.filterFocus, tokens.accent, v.compact, g.markersOn, g.win, pinned, g.slack, body), width: v.inner }
+  }
+  let matched = 0
+  for (const line of v.lines) {
+    if (line.kind == "heading") {
+      matched += line.matched ?? 0
+    }
+  }
+  const subtitle = v.filtering ? modelPickerGroups.matchWords(matched, modelPickerGroups.pickerReachTotal(v.groups, v.full)) : ""
+  let rows = [
+    wrap.clip(widgetsComponents.ProductLockup("model", subtitle, " \u{b7} ", true, tokens), v.inner, "\u{2026}"),
+    menuFold.MenuFilterLine(state.filterFocus, truncate.truncateStartToWidth(state.filter, v.inner - 2), state.filterFocus ? modelPickerGroups.MODEL_PICKER_SEARCH_PLACEHOLDER : modelPickerGroups.MODEL_PICKER_FILTER_PLACEHOLDER, tokens.accent, faint, mercuryPalette.IVORY, v.inner, modelPickerRenderLine.FILTER_ACTION)
+  ]
+  if (!v.compact) {
+    rows.push("")
+  }
+  const pendingLine = g.pendingLine
+  if (pendingLine != null) {
+    for (const row of wrap.lines(pendingLine.map(part => color.paint(part.text, part.color)).join(""), max(1, v.inner))) {
+      rows.push(row)
+    }
+  }
+  if (g.markersOn && g.win.above > 0) {
+    rows.push(color.paint(`  \u{2191} ${g.win.above} more`, faint))
+  }
+  for (const row of pinned) {
+    rows.push(row)
+  }
+  for (const row of body) {
+    rows.push(row)
+  }
+  for (const _ of range(g.slack)) {
+    rows.push("")
+  }
+  if (g.markersOn && g.win.below > 0) {
+    rows.push(color.paint(`  \u{2193} ${g.win.below} more`, faint))
+  }
+  if (v.localOffer) {
+    let name = modelPickerGroups.providerNameOfGroup(localCatalogue.LOCAL_MODEL_GROUP)
+    const headings = v.headings
+    if (headings != null) {
+      name = headings.get(localCatalogue.LOCAL_MODEL_GROUP)?.name ?? name
+    }
+    rows.push(wrap.clip(color.paint(menuFold.FOLD_OPEN_LEAD, faint) + color.bold(name, tokens.info) + color.paint(` \u{b7} ${localsetupWords.LOCAL_SETUP_PICKER_OFFER}`, faint), v.inner, "\u{2026}"))
+  }
+  if (!v.compact) {
+    rows.push("")
+  }
+  if (!v.shedMeters) {
+    const pct = props.ctxPct
+    rows.push(wrap.clip(color.paint("context ", faint) + (pct == null ? color.paint("\u{2014}", faint) : color.paint(bar(pct, 12), widgetsTheme.gaugeColor(pct)) + color.paint(` ${pct}%`, mercuryPalette.SAND)), v.inner, "\u{2026}"))
+  }
+  if (v.hasEffort && !g.shedEffort) {
+    rows.push(wrap.clip(v.compact
+      ? color.paint("effort  ", faint) + color.bold(`[${props.effort}]`, tokens.accent) + color.paint(` ${modelPickerGroups.MODEL_PICKER_EFFORT_WORDS}`, faint)
+      : EffortStrip.EffortStrip(props.efforts, props.effort, tokens.accent, faint) + color.paint(`\u{b7} ${modelPickerGroups.MODEL_PICKER_EFFORT_WORDS}`, faint), v.inner, "\u{2026}"))
+  }
+  const plain = g.reasonLines != null && state.ctxNotice == null ? faint : tokens.info
+  const spanned = g.localWindowLine != null && state.ctxNotice == null && g.reasonLines == null
+  for (const line of g.noticeLines) {
+    rows.push(wrap.clip(noticeRow(line, plain, g.noticeInk, spanned), v.inner, "\u{2026}"))
+  }
+  const hint = props.hint
+  rows.push(color.paint(wrap.clip(hint ?? footerOf(state, v), v.inner, "\u{2026}"), faint))
+  if (!g.shedPageHint && hint == null) {
+    rows.push(color.paint(wrap.clip(popupList.POPUP_PAGE_HINT, v.inner, "\u{2026}"), faint))
+  }
+  return { rows: compositor.box(rows, v.panelWidth, rows.length + 2, color.ink(tokens.borderStrong), 1), width: v.panelWidth }
+}
+
+function truthWanted(v: View): compatWire.LocalServerKind | null {
+  const local = v.focusedLocal
+  if (local == null || !v.focusedLocalCycles || local.geometry == null) {
+    return null
+  }
+  return local.server
+}
+
+function localKey(v: View): string {
+  const local = v.focusedLocal
+  return local == null ? "" : `${local.server}/${local.id}`
+}
+
+function landed(props: Props, before: View, mut state: State, mut events: Event[], slot: Slot) fails engineRows.NotYet {
+  const after = derive(props, state, slot)
+  if (after.framed && !state.touched && before.lines != after.lines) {
+    state.cursor = after.landing
+  }
+  const server = truthWanted(after)
+  if (server != null && localKey(after) != localKey(before)) {
+    events.push({ kind: "truth", server })
+  }
+}
+
+function press(props: Props, state: State, key: keys.Key, pressedOutside: bool, slot: Slot, tokens: mercuryTokens.Tokens): Pressed fails engineRows.NotYet | localWindow.NotYet {
+  let s = state
+  s.touched = true
+  const v = derive(props, s, slot)
+  let events: Event[] = []
+  const k = modelPickerKeys.decoded(key, pressedOutside)
+  const pages = state.windowTyping == null
+  const handled = modelPickerKeys.engineKeys(k, s, v, events)
+    || modelPickerKeys.windowTypingKeys(k, s, v, events)
+    || (v.framed && modelPickerKeys.frameChordKeys(k, props, events))
+    || modelPickerKeys.navigationKeys(k, s, props, v, events)
+    || (!v.framed && modelPickerKeys.chordKeys(k, s, props, v, events))
+  if (!handled) {
+    modelPickerKeys.filterKeys(k, s, props, v)
+    if (pages) {
+      const g = geometryOf(props, state, v, tokens)
+      const target = popupList.usePopupListPaging(key, v.i, v.lines.length, g.win.end - g.win.start)
+      if (target != null) {
+        modelPickerMoves.selectRow(s, props, v, modelPickerGroups.stopAt(v.lines, target) ? target : modelPickerGroups.nextStop(v.lines, target, target > v.i ? 1 : -1))
+      }
+    }
+  }
+  landed(props, v, s, events, slot)
+  return { state: s, events }
+}
+
+function clicked(props: Props, state: State, action: string, slot: Slot): Pressed fails engineRows.NotYet {
+  let s = state
+  const v = derive(props, s, slot)
+  let events: Event[] = []
+  if (action == "filter") {
+    s.filterFocus = true
+  } else if (action.startsWith("row ")) {
+    const idx = parseInt(action.slice(4)) ?? -1
+    if (idx >= 0 && idx < v.lines.length) {
+      if (idx == v.i) {
+        modelPickerMoves.commitCurrent(s, props, v, events)
+      } else {
+        modelPickerMoves.selectRow(s, props, v, idx)
+      }
+    }
+  }
+  landed(props, v, s, events, slot)
+  return { state: s, events }
+}

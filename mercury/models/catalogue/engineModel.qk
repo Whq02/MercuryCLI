@@ -134,13 +134,21 @@ function getDefaultOpusModel(): string uses shell {
 }
 
 function parseUserSpecifiedModel(input: string): string {
+  return parseUserSpecifiedModelCore(input, true)
+}
+
+function parseUserSpecifiedModelRaw(input: string): string {
+  return parseUserSpecifiedModelCore(input, false)
+}
+
+function parseUserSpecifiedModelCore(input: string, catalogueFold: bool): string {
   const bare = normalizeModelStringForAPI(input.trim()).trim()
   const reattach = hasContext1mSuffix(input.trim()) ? CONTEXT_SUFFIX : ""
   const alias = ALIASES.get(bare.toLowerCase())
   if (alias != null) {
     return `${alias}${reattach}`
   }
-  if (route.pick(bare) == null) {
+  if (catalogueFold && route.pick(bare) == null) {
     const resolved = modelSpellingFold.resolveCatalogueSpelling(bare)
     if (resolved != null) {
       return `${resolved}${reattach}`

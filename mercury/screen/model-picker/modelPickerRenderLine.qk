@@ -1,0 +1,176 @@
+const ROW_ACTION = "model row"
+const FILTER_ACTION = "model filter"
+
+type LineArgs = {
+  i: int,
+  headings: Map<string, modelPickerGroups.ProviderHeading> | null,
+  inner: int,
+  accent: int,
+  tokens: mercuryTokens.Tokens,
+  compact: bool,
+  narrowId: bool,
+  cardWidth: int,
+  tagWidth: int,
+  currentKey: string | null,
+  pendingKey: string | null,
+  focusedSupports1m: bool,
+  focusedGptToggle: bool,
+  context1m: bool,
+  columns: modelPickerGroups.PickerColumns,
+  listed: string[],
+  framed: bool
+}
+
+type StateWord = { word: string, color: int }
+
+type IdState = { id: string, state: string }
+
+function cell(text: string, width: int): string {
+  return width <= 2 ? "" : `${glyphs.padTo(text, width - 2)}  `
+}
+
+function idAndState(id: string, state: string, columns: modelPickerGroups.PickerColumns, spare: int, listed: string[]): IdState {
+  const widths = modelPickerGroups.pickerIdSpan(columns, glyphs.displayWidth(id), glyphs.displayWidth(state), spare)
+  return { id: cell(modelPickerGroups.pickerIdText(id, widths.id - 2, listed), widths.id), state: state == "" ? repeat(" ", widths.state).join("") : cell(state, widths.state) }
+}
+
+function stateWordOf(a: LineArgs, m: modelPickerChoice.ModelChoice, key: string): StateWord {
+  if (a.currentKey != null && key == a.currentKey) {
+    return { word: modelPickerGroups.MODEL_PICKER_CURRENT, color: mercuryPalette.TEAL }
+  }
+  if (a.pendingKey != null && key == a.pendingKey) {
+    return { word: "next", color: mercuryPalette.AMBER }
+  }
+  if (m.gated ?? false) {
+    return { word: modelPickerGroups.MODEL_PICKER_UNAVAILABLE, color: mercuryPalette.SAND }
+  }
+  return { word: "", color: mercuryPalette.FAINT }
+}
+
+function spareOf(a: LineArgs, cells: modelPickerGroups.PickerColumns): int {
+  return max(0, cells.tail - (a.compact ? 1 : 0))
+}
+
+function action(idx: int): string {
+  return `${ROW_ACTION} ${idx}`
+}
+
+function counts(live: int, matched: int | null, total: int | null): modelPickerGroups.Counts {
+  if (matched == null) {
+    return { live }
+  }
+  return { live, matched, total: total ?? 0 }
+}
+
+function lead(a: LineArgs, on: bool, off: string): string {
+  return color.paint(on ? `${glyphs.GLYPH.prompt} ` : off, on ? a.accent : mercuryPalette.FAINT)
+}
+
+function headingOf(a: LineArgs, group: string): modelPickerGroups.ProviderHeading | null {
+  const headings = a.headings
+  if (headings == null) {
+    return null
+  }
+  return headings.get(group)
+}
+
+function padded(text: string, left: int, width: int): string {
+  return repeat(" ", left).join("") + wrap.clip(text, max(0, width - left - modelPickerGeometry.ROW_PAD_RIGHT), "\u{2026}")
+}
+
+function renderLine(a: LineArgs, line: modelPickerGroups.PickerLine, idx: int): string[] {
+  const on = idx == a.i
+  switch (line.kind) {
+    case "heading":
+      const heading = headingOf(a, line.group)
+      const words = modelPickerGroups.headingWords(heading, line.group, counts(line.live, line.matched, line.total), a.inner - 2)
+      const cut = words.indexOf(" \u{b7} ")
+      const name = cut < 0 ? words : words.slice(0, cut)
+      const rest = cut < 0 ? "" : words.slice(cut)
+      const head = lead(a, on, line.fold == "folded" ? menuFold.FOLD_CLOSED_LEAD : menuFold.FOLD_OPEN_LEAD) + color.bold(name, a.tokens.info) + color.paint(rest, mercuryPalette.FAINT)
+      return InteractiveRow.InteractiveRow([wrap.clip(head, a.inner, "\u{2026}")], a.inner, InteractiveRow.row(on, false), action(idx), a.tokens)
+    case "door":
+      const door = (headingOf(a, line.group)?.doors ?? []).find(candidate => candidate.door == line.door)
+      return [color.paint(wrap.clip(`  ${modelPickerGroups.doorWords(door ?? { door: line.door }, counts(line.live, line.matched, line.total), a.inner - 2)}`, a.inner, "\u{2026}"), a.tokens.textSecondary)]
+    case "more":
+      const more = lead(a, on, "  ") + color.paint(modelPickerGroups.moreLineWords(line.hidden, line.reach), mercuryPalette.FAINT)
+      return InteractiveRow.InteractiveRow([wrap.clip(more, a.inner, "\u{2026}")], a.inner, InteractiveRow.row(on, false), action(idx), a.tokens)
+    case "row":
+      return renderRow(a, line.row, line.key, idx, on)
+  }
+}
+
+function renderRow(a: LineArgs, m: modelPickerChoice.ModelChoice, key: string, idx: int, on: bool): string[] {
+  const engine = m.engine
+  if (engine != null) {
+    let cells = modelPickerGroups.pickerCellColumns(a.inner - 4)
+    if (a.compact && a.narrowId) {
+      cells.id = max(0, cells.id - 1)
+    }
+    const memory = glyphs.truncateToWidth(engine.memory?.text ?? "", cells.tail)
+    const state = engine.state
+    const shown = idAndState(m.id, state == null ? "" : state.text, cells, memory == "" ? spareOf(a, cells) : 0, a.listed)
+    let text = lead(a, on, "  ")
+    if (m.action ?? false) {
+      text += color.bold(m.name, mercuryPalette.IVORY)
+      const words = engine.words
+      if (words != null) {
+        text += color.paint(` \u{2014} ${words}`, mercuryPalette.FAINT)
+      }
+      if (state != null) {
+        text += color.paint(`  ${state.text}`, RowCard.cardInk(state.tone, a.tokens, a.accent))
+      }
+    } else {
+      text += color.bold(cell(m.name, cells.alias), mercuryPalette.IVORY) + color.paint(shown.id, mercuryPalette.FAINT)
+      text += color.paint(shown.state, RowCard.cardInk(state == null ? "faint" : state.tone, a.tokens, a.accent))
+      text += color.paint(cell(m.ctx, cells.ctx), mercuryPalette.FAINT)
+      text += color.paint(memory, RowCard.cardInk(engine.memory?.tone ?? "faint", a.tokens, a.accent))
+    }
+    const left = a.compact ? 2 : 0
+    let rows = [padded(text, left, a.inner)]
+    if (on && !a.compact) {
+      for (const row of RowCard.RowCard(engineRows.card(engine.card, a.cardWidth), a.tokens, a.accent, max(0, a.inner - left - 2 - modelPickerGeometry.ROW_PAD_RIGHT))) {
+        rows.push(`${repeat(" ", left + 2).join("")}${row}`)
+      }
+    }
+    return InteractiveRow.InteractiveRow(rows, a.inner, InteractiveRow.row(on, false), action(idx), a.tokens)
+  }
+  const cells = m.cells
+  if (cells != null) {
+    const dim = cells.dim ?? false
+    const text = lead(a, on, "  ") +
+      color.bold(cell(m.name, a.columns.alias), dim ? mercuryPalette.FAINT : mercuryPalette.IVORY) +
+      color.paint(cell(cells.id.text, a.columns.id), cellInk(a, cells.id, dim, "faint")) +
+      color.paint(cell(cells.state.text, a.columns.state), cellInk(a, cells.state, dim, "secondary")) +
+      color.paint(cell(m.ctx, a.columns.ctx), mercuryPalette.FAINT) +
+      color.paint(glyphs.truncateToWidth(cells.tail.text, a.columns.tail), cellInk(a, cells.tail, dim, "ivory"))
+    return InteractiveRow.InteractiveRow([padded(text, 0, a.inner)], a.inner, InteractiveRow.row(on, false), action(idx), a.tokens)
+  }
+  const stated = stateWordOf(a, m, key)
+  const model = modelPickerGroups.isModelRow(m)
+  const aliased = modelPickerGroups.hasAlias(m)
+  const gated = m.gated ?? false
+  const pending = m.pending ?? false
+  let text = lead(a, on, "  ")
+  if (model) {
+    const ctxText = on && (a.focusedSupports1m || a.focusedGptToggle) ? (a.context1m ? (m.ctx1m ?? m.ctx) : (m.ctxBase ?? m.ctx)) : m.ctx
+    const tail = !aliased ? glyphs.truncateToWidth(modelPickerGroups.MODEL_PICKER_NO_ALIAS, a.columns.tail) : ""
+    const shown = idAndState(m.id, stated.word, a.columns, tail == "" ? spareOf(a, a.columns) : 0, a.listed)
+    text += color.bold(cell(aliased ? m.name : "\u{2014}", a.columns.alias), gated ? mercuryPalette.SAND : pending ? mercuryPalette.FAINT : aliased ? mercuryPalette.IVORY : mercuryPalette.FAINT)
+    text += color.paint(shown.id, mercuryPalette.FAINT) + color.paint(shown.state, stated.color) + color.paint(cell(ctxText, a.columns.ctx), mercuryPalette.FAINT) + color.paint(tail, a.tokens.info)
+  } else {
+    text += color.bold(m.name, gated ? mercuryPalette.SAND : pending ? mercuryPalette.FAINT : mercuryPalette.IVORY)
+  }
+  const left = a.compact && !a.framed ? 2 : 0
+  let rows = [padded(text, left, a.inner)]
+  if (on && !a.compact && !a.framed && m.tag != "") {
+    for (const row of wrap.lines(m.tag, a.tagWidth)) {
+      rows.push(`${repeat(" ", left + modelPickerGeometry.TAG_LEAD).join("")}${color.paint(row, mercuryPalette.SAND)}`)
+    }
+  }
+  return InteractiveRow.InteractiveRow(rows, a.inner, InteractiveRow.row(on, gated || pending), action(idx), a.tokens)
+}
+
+function cellInk(a: LineArgs, own: modelPickerChoice.PickerCell, dim: bool, tone: RowCard.CardTone): int {
+  return RowCard.cardInk(own.tone ?? (dim ? "faint" : tone), a.tokens, a.accent)
+}

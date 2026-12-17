@@ -1,0 +1,265 @@
+type PickerKeys = { key: keys.Key, input: string, rowAxis: navSemantics.NavAction | null, pressedOutside: bool }
+
+function decoded(key: keys.Key, pressedOutside: bool): PickerKeys {
+  return {
+    key,
+    input: modelPickerGroups.typedText(key),
+    rowAxis: navSemantics.decodeNavKey(key, { orientation: "vertical", hierarchy: true, leftCloses: false, spaceToggles: false, pageKeys: false, tabFocus: true }),
+    pressedOutside
+  }
+}
+
+function chordOf(k: PickerKeys): string {
+  return k.key.ctrl && !k.key.alt ? k.input : ""
+}
+
+function frameChordKeys(k: PickerKeys, props: MercuryModelPicker.Props, mut events: MercuryModelPicker.Event[]): bool {
+  const chords = props.frame?.chords
+  if (chords == null || !k.key.ctrl || k.key.alt) {
+    return false
+  }
+  const act = chords.get(`ctrl+${k.input}`)
+  if (act == null) {
+    return false
+  }
+  if (props.selects) {
+    events.push({ kind: "select", id: act.value })
+  }
+  return true
+}
+
+function engineKeys(k: PickerKeys, mut s: MercuryModelPicker.State, v: MercuryModelPicker.View, mut events: MercuryModelPicker.Event[]): bool {
+  if (k.rowAxis == "cancel" && s.stopConfirm != null) {
+    s.stopConfirm = null
+    return true
+  }
+  const engine = v.focusedModel?.engine
+  if (engine == null) {
+    return false
+  }
+  const window = engine.keys.window
+  if ((k.rowAxis == "enterChild" || k.rowAxis == "leaveChild") && !s.filterFocus && window != null) {
+    modelPickerMoves.stepWindow(s, window, k.rowAxis == "enterChild" ? 1 : -1)
+    return true
+  }
+  if (chordOf(k) == modelPickerGroups.MODEL_PICKER_CONTEXT_CHORD_KEY) {
+    if (window != null) {
+      modelPickerMoves.stepWindow(s, window, 1)
+    }
+    return true
+  }
+  const stop = engine.keys.stop
+  if (!s.filterFocus && !k.key.ctrl && !k.key.alt && k.input == "s" && stop != null) {
+    const act = stop.act
+    const repo = act.kind == "stop" ? act.row.repo : ""
+    if (stop.confirm && s.stopConfirm != repo) {
+      s.stopConfirm = repo
+      return true
+    }
+    s.stopConfirm = null
+    events.push({ kind: "engine", act })
+    return true
+  }
+  return false
+}
+
+function windowDigit(input: string): bool {
+  return input.length == 1 && ((input >= "0" && input <= "9") || input == "k" || input == "K")
+}
+
+function windowTypingKeys(k: PickerKeys, mut s: MercuryModelPicker.State, v: MercuryModelPicker.View, mut events: MercuryModelPicker.Event[]): bool {
+  const typing = s.windowTyping
+  if (typing == null) {
+    return false
+  }
+  if (k.rowAxis == "cancel") {
+    s.windowTyping = null
+    return true
+  }
+  if (k.rowAxis == "activate") {
+    const parsed = localWindow.parseLocalWindowSetting(typing)
+    const focused = v.focusedModel
+    if (parsed != null && v.focusedLocal != null && focused != null) {
+      events.push({ kind: "window", model: focused.id, setting: parsed })
+      s.windowStamp += 1
+    }
+    s.windowTyping = null
+    return true
+  }
+  if (k.key.name == "backspace" || k.key.name == "delete") {
+    s.windowTyping = typing.slice(0, grapheme.previous(typing, typing.length))
+    return true
+  }
+  if (windowDigit(k.input) && !k.key.ctrl && !k.key.alt) {
+    s.windowTyping = `${typing}${k.input.toLowerCase()}`
+  }
+  return true
+}
+
+function searchKeys(k: PickerKeys, mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props, v: MercuryModelPicker.View): bool {
+  if (k.rowAxis == "cancel" && s.filter != "" && !k.pressedOutside) {
+    modelPickerMoves.setFilterText(s, props, v, "")
+    return true
+  }
+  if (k.rowAxis == "focusNext" || k.rowAxis == "focusPrevious") {
+    s.filterFocus = !s.filterFocus
+    return true
+  }
+  return false
+}
+
+function navigationKeys(k: PickerKeys, mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props, v: MercuryModelPicker.View, mut events: MercuryModelPicker.Event[]): bool {
+  if (searchKeys(k, s, props, v)) {
+    return true
+  }
+  const rowAxis = k.rowAxis
+  if (rowAxis == "cancel") {
+    events.push({ kind: "close" })
+    return true
+  }
+  if (rowAxis == "moveNext") {
+    modelPickerMoves.selectRow(s, props, v, modelPickerGroups.nextStop(v.lines, v.i, 1))
+    return true
+  }
+  if (rowAxis == "movePrevious") {
+    modelPickerMoves.selectRow(s, props, v, modelPickerGroups.nextStop(v.lines, v.i, -1))
+    return true
+  }
+  if (rowAxis == "first") {
+    modelPickerMoves.selectRow(s, props, v, max(0, modelPickerGroups.firstStop(v.lines)))
+    return true
+  }
+  if (rowAxis == "last") {
+    modelPickerMoves.selectRow(s, props, v, modelPickerGroups.lastStop(v.lines))
+    return true
+  }
+  if (rowAxis == "activate") {
+    modelPickerMoves.commitCurrent(s, props, v, events)
+    return true
+  }
+  if (rowAxis == "enterChild" || rowAxis == "leaveChild") {
+    if (v.filtering) {
+      return true
+    }
+    const line = MercuryModelPicker.lineAt(v.lines, v.i)
+    if (line == null || line.kind == "door") {
+      return true
+    }
+    if (line.kind == "more") {
+      modelPickerMoves.setFold(s, props, v, line.group, rowAxis == "enterChild" ? "full" : "folded", null, true)
+      return true
+    }
+    const group = line.kind == "row" ? line.row.group : line.group
+    const fold = s.folds.get(group) ?? "top"
+    if (rowAxis == "leaveChild") {
+      if (line.kind == "row") {
+        modelPickerMoves.selectRow(s, props, v, modelPickerGroups.headingIndexOf(v.lines, group))
+      } else if (fold != "folded") {
+        modelPickerMoves.setFold(s, props, v, group, "folded", null, false)
+      }
+      return true
+    }
+    const next = modelPickerGroups.cyclePickerFold(fold, "open", modelPickerMoves.groupHidden(v, group))
+    if (next != fold) {
+      let keep: string | null = null
+      if (line.kind == "row") {
+        keep = line.key
+      }
+      modelPickerMoves.setFold(s, props, v, group, next, keep, false)
+    } else if (line.kind == "heading") {
+      modelPickerMoves.selectRow(s, props, v, modelPickerGroups.firstRowIndex(v.lines, v.i))
+    }
+    return true
+  }
+  return false
+}
+
+function chordKeys(k: PickerKeys, mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props, v: MercuryModelPicker.View, mut events: MercuryModelPicker.Event[]): bool fails localWindow.NotYet {
+  const chord = chordOf(k)
+  if (chord == modelPickerGroups.MODEL_PICKER_EFFORT_CHORD_KEY && v.hasEffort) {
+    events.push({ kind: "effort", level: props.efforts[(v.ei + 1) % props.efforts.length] })
+    return true
+  }
+  if (chord != modelPickerGroups.MODEL_PICKER_CONTEXT_CHORD_KEY) {
+    return false
+  }
+  const words = modelPickerGroups.MODEL_PICKER_CONTEXT_CHORD
+  if (v.focusedSupports1m) {
+    s.context1m = !s.context1m
+    return true
+  }
+  const gpt = v.focusedGptWindow
+  if (gpt != null) {
+    const ceiling = gpt.ceiling
+    if (ceiling == null) {
+      s.ctxNotice = `${modelPickerChoice.fmtCtx(gpt.served, false)} ctx \u{b7} no alternate window`
+      return true
+    }
+    const big = !s.context1m
+    s.context1m = big
+    s.ctxNotice = big
+      ? `${modelPickerChoice.fmtCtx(ceiling, false)} ctx active \u{b7} default ${modelPickerChoice.fmtCtx(gpt.served, false)} \u{b7} ${words} toggles`
+      : `${modelPickerChoice.fmtCtx(gpt.served, false)} ctx active \u{b7} max ${modelPickerChoice.fmtCtx(ceiling, false)} \u{b7} ${words} toggles`
+    return true
+  }
+  if (v.focusedNative1m) {
+    s.ctxNotice = "1M ctx \u{b7} no alternate window"
+    return true
+  }
+  const focused = v.focusedModel
+  const local = v.focusedLocal
+  if (local != null && v.focusedLocalCycles && focused != null) {
+    s.ctxNotice = null
+    const current = localWindow.localWindowSettingOf(local)
+    if (current != null && current.kind == "max") {
+      s.windowTyping = ""
+      return true
+    }
+    let next: localWindow.LocalWindowSetting | null = null
+    if (current == null || localWindow.isLocalWindowChoice(current)) {
+      next = localWindow.nextLocalWindowSetting(current, 1)
+    }
+    events.push({ kind: "window", model: focused.id, setting: next })
+    s.windowStamp += 1
+    return true
+  }
+  if (focused != null && modelPickerGroups.isModelRow(focused) && localCatalogue.isLocalModelId(focused.id)) {
+    s.ctxNotice = localCatalogue.localPickerWindowNotice(focused.id)
+    return true
+  }
+  if (focused != null && modelPickerGroups.isModelRow(focused)) {
+    s.ctxNotice = focused.ctx != "" ? `${focused.ctx} \u{b7} stated by the provider \u{b7} not a toggle` : "context window unknown \u{b7} the provider states none \u{b7} not a toggle"
+    return true
+  }
+  if (focused != null) {
+    s.ctxNotice = focused.choice ?? `${focused.name} \u{b7} not a model \u{b7} no context window`
+    return true
+  }
+  const line = MercuryModelPicker.lineAt(v.lines, v.i)
+  if (line != null && line.kind == "heading") {
+    s.ctxNotice = "no context window on a provider heading \u{b7} \u{2193} reaches its rows"
+    return true
+  }
+  return false
+}
+
+function filterKeys(k: PickerKeys, mut s: MercuryModelPicker.State, props: MercuryModelPicker.Props, v: MercuryModelPicker.View) {
+  if (s.filterFocus) {
+    if (k.key.name == "backspace" || k.key.name == "delete") {
+      modelPickerMoves.setFilterText(s, props, v, s.filter.slice(0, grapheme.previous(s.filter, s.filter.length)))
+      return
+    }
+    if (k.input.length > 0 && !k.key.ctrl && !k.key.alt) {
+      modelPickerMoves.setFilterText(s, props, v, s.filter + k.input)
+    }
+    return
+  }
+  if (k.input == "/" && !k.key.ctrl && !k.key.alt) {
+    s.filterFocus = true
+    return
+  }
+  if (modelPickerGroups.isSearchCharacter(k.key)) {
+    s.filterFocus = true
+    modelPickerMoves.setFilterText(s, props, v, s.filter + k.input)
+  }
+}

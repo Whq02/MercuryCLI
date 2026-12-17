@@ -1,0 +1,21 @@
+function wrapPlain(text: string, width: int): string[] {
+  let out: string[] = []
+  let line = ""
+  for (const word of helmLanesModel.words(text)) {
+    if (word == "") {
+      continue
+    }
+    if (line == "") {
+      line = word
+    } else if (modelPickerFooter.units(line) + 1 + modelPickerFooter.units(word) <= width) {
+      line += ` ${word}`
+    } else {
+      out.push(line)
+      line = word
+    }
+  }
+  if (line != "") {
+    out.push(line)
+  }
+  return out.length > 0 ? out : [""]
+}

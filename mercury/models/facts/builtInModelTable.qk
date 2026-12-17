@@ -1,0 +1,289 @@
+type ModelConfig = { key: string, firstParty: string, canonical?: string, released?: string, observedAt?: string, source?: string }
+
+type ModelFamily = "fable" | "opus" | "sonnet" | "haiku"
+
+type FirstPartyGeneration = { family: ModelFamily, generation: string, stem: string, spelled: string }
+
+type Found = { start: int, end: int, word: string, generation: string }
+
+const ALL_MODEL_CONFIGS: ModelConfig[] = [
+  { key: "haiku45", firstParty: "claude-haiku-4-5-20251001", canonical: "claude-haiku-4-5" },
+  { key: "haiku55", firstParty: "claude-haiku-5-5" },
+  { key: "sonnet45", firstParty: "claude-sonnet-4-5-20250929", canonical: "claude-sonnet-4-5" },
+  { key: "sonnet46", firstParty: "claude-sonnet-4-6" },
+  { key: "sonnet5", firstParty: "claude-sonnet-5" },
+  { key: "sonnet55", firstParty: "claude-sonnet-5-5" },
+  { key: "opus41", firstParty: "claude-opus-4-1-20250805", canonical: "claude-opus-4-1", released: "2025-08-05" },
+  { key: "opus45", firstParty: "claude-opus-4-5-20251101", canonical: "claude-opus-4-5", released: "2025-11-24" },
+  { key: "opus46", firstParty: "claude-opus-4-6", released: "2026-02-05" },
+  { key: "opus47", firstParty: "claude-opus-4-7", canonical: "claude-opus-4-6", released: "2026-04-16" },
+  { key: "opus48", firstParty: "claude-opus-4-8", canonical: "claude-opus-4-6", released: "2026-05-28" },
+  { key: "opus5", firstParty: "claude-opus-5", released: "2026-07-24" },
+  { key: "opus55", firstParty: "claude-opus-5-5", released: "2026-09-22" },
+  { key: "fable5", firstParty: "claude-fable-5", released: "2026-06-09" },
+  { key: "fable51", firstParty: "claude-fable-5-1", released: "2026-09-01" },
+  { key: "fable52", firstParty: "claude-fable-5-2", released: "2026-11-09" },
+  { key: "mythos5", firstParty: "claude-mythos-5", canonical: "claude-fable-5", released: "2026-06-09" },
+  { key: "mythos51", firstParty: "claude-mythos-5-1", canonical: "claude-fable-5-1", released: "2026-09-01", observedAt: "2026-10-25", source: "https://platform.claude.com/docs/en/models/mythos-5-1/overview" },
+  { key: "mythos52", firstParty: "claude-mythos-5-2", canonical: "claude-fable-5-2", released: "2026-11-09", observedAt: "2026-11-09", source: "https://platform.claude.com/docs/en/models/mythos-5-2/overview" }
+]
+
+const FAMILIES: ModelFamily[] = ["fable", "opus", "sonnet", "haiku"]
+
+const FAMILY_GENERATIONS: Map<string, string[]> = {
+  fable: ["fable52", "fable51", "fable5"],
+  opus: ["opus55", "opus5", "opus48", "opus47", "opus46"],
+  sonnet: ["sonnet55", "sonnet5", "sonnet46"],
+  haiku: ["haiku55", "haiku45"]
+}
+
+function configOf(key: string): ModelConfig | null {
+  return ALL_MODEL_CONFIGS.find(config => config.key == key)
+}
+
+function firstPartyOf(key: string): string {
+  return configOf(key)?.firstParty ?? key
+}
+
+function newestGenerationKey(family: ModelFamily): string {
+  return FAMILY_GENERATIONS[family][0]
+}
+
+function previousGenerationKeys(family: ModelFamily): string[] {
+  return FAMILY_GENERATIONS[family].slice(1)
+}
+
+function canonicalModelIds(): string[] {
+  return ALL_MODEL_CONFIGS.map(config => config.firstParty)
+}
+
+function canonicalIdToKey(id: string): string | null {
+  return ALL_MODEL_CONFIGS.find(config => config.firstParty == id)?.key
+}
+
+function digitAt(text: string, at: int): bool {
+  return at < text.length && text.charCodeAt(at) >= 48 && text.charCodeAt(at) <= 57
+}
+
+function letterAt(text: string, at: int): bool {
+  return at < text.length && text.charCodeAt(at) >= 97 && text.charCodeAt(at) <= 122
+}
+
+function familyWordOf(id: string): string | null {
+  if (!id.startsWith("claude-")) {
+    return null
+  }
+  let end = 7
+  while (letterAt(id, end)) {
+    end += 1
+  }
+  return end > 7 && end < id.length && id[end] == "-" && digitAt(id, end + 1) ? id.slice(7, end) : null
+}
+
+function isFamily(word: string): word is ModelFamily {
+  return word == "fable" || word == "opus" || word == "sonnet" || word == "haiku"
+}
+
+function mirrorFamilyOf(word: string): ModelFamily | null {
+  for (const config of ALL_MODEL_CONFIGS) {
+    const canonical = config.canonical
+    if (canonical == null || familyWordOf(config.firstParty) != word) {
+      continue
+    }
+    const target = familyWordOf(canonical)
+    if (target != null && target != word && isFamily(target)) {
+      return target
+    }
+  }
+  return null
+}
+
+function isMirrorFamilyWord(word: string): bool {
+  return mirrorFamilyOf(word) != null
+}
+
+function mirrorTwinOf(id: string): string | null {
+  const lowered = id.trim().toLowerCase()
+  const config = ALL_MODEL_CONFIGS.find(candidate => candidate.firstParty == lowered)
+  if (config == null) {
+    return null
+  }
+  const canonical = config.canonical
+  if (canonical == null) {
+    return null
+  }
+  const word = familyWordOf(config.firstParty)
+  return word != null && mirrorFamilyOf(word) != null ? canonical : null
+}
+
+function declaredMirrorsNewestFirst(): string[] {
+  let out: string[] = []
+  for (const family of FAMILIES) {
+    for (const key of FAMILY_GENERATIONS[family]) {
+      const twin = firstPartyOf(key)
+      for (const id of canonicalModelIds()) {
+        if (mirrorTwinOf(id) == twin) {
+          out.push(id)
+        }
+      }
+    }
+  }
+  return out
+}
+
+function firstPartyFamilyWords(): string[] {
+  let words: string[] = ["fable", "opus", "sonnet", "haiku"]
+  for (const config of ALL_MODEL_CONFIGS) {
+    const word = familyWordOf(config.firstParty)
+    if (word != null && !words.includes(word) && mirrorFamilyOf(word) != null) {
+      words.push(word)
+    }
+  }
+  return words
+}
+
+function declaredStem(id: string): string | null {
+  for (const config of ALL_MODEL_CONFIGS) {
+    const canonical = config.canonical ?? config.firstParty
+    if (config.firstParty == id || canonical == id) {
+      return canonical
+    }
+  }
+  return null
+}
+
+function stripContextAnnotations(text: string): string {
+  let out = ""
+  let from = 0
+  let at = text.indexOf("[")
+  while (at >= 0) {
+    const close = text.indexOf("]", at + 1)
+    if (close < 0) {
+      break
+    }
+    const inner = text.slice(at + 1, close).toLowerCase()
+    let window = inner.length >= 2 && inner.endsWith("m")
+    for (let i = 0; window && i < inner.length - 1; i += 1) {
+      window = digitAt(inner, i)
+    }
+    if (window || inner == "served") {
+      out += text.slice(from, at)
+      from = close + 1
+      at = text.indexOf("[", from)
+    } else {
+      at = text.indexOf("[", at + 1)
+    }
+  }
+  return out + text.slice(from)
+}
+
+function ahead(text: string, at: int): bool {
+  if (at >= text.length) {
+    return true
+  }
+  if (text[at] != "-") {
+    return !digitAt(text, at)
+  }
+  if (letterAt(text, at + 1)) {
+    return true
+  }
+  for (let i = 1; i <= 8; i += 1) {
+    if (!digitAt(text, at + i)) {
+      return false
+    }
+  }
+  return !digitAt(text, at + 9)
+}
+
+function tail(text: string, at: int): int {
+  if (at < text.length && (text[at] == "." || text[at] == "-")) {
+    for (const digits of [2, 1]) {
+      if (digitAt(text, at + 1) && (digits == 1 || digitAt(text, at + 2))) {
+        const end = tail(text, at + 1 + digits)
+        if (end >= 0) {
+          return end
+        }
+      }
+    }
+  }
+  return ahead(text, at) ? at : -1
+}
+
+function findGeneration(lowered: string): Found | null {
+  const words = firstPartyFamilyWords()
+  for (let lead = 0; lead <= lowered.length; lead += 1) {
+    if (lead > 0 && (letterAt(lowered, lead - 1) || digitAt(lowered, lead - 1))) {
+      continue
+    }
+    for (const prefix of ["claude-", ""]) {
+      if (!lowered.startsWith(prefix, lead)) {
+        continue
+      }
+      const from = lead + prefix.length
+      for (const word of words) {
+        if (!lowered.startsWith(`${word}-`, from)) {
+          continue
+        }
+        const digits = from + word.length + 1
+        for (const count of [2, 1]) {
+          if (digitAt(lowered, digits) && (count == 1 || digitAt(lowered, digits + 1))) {
+            const end = tail(lowered, digits + count)
+            if (end >= 0) {
+              return { start: lead == 0 ? 0 : lead - 1, end, word, generation: lowered.slice(digits, end) }
+            }
+          }
+        }
+      }
+    }
+  }
+  return null
+}
+
+function parseFirstPartyGeneration(id: string): FirstPartyGeneration | null {
+  const lowered = stripContextAnnotations(id.trim().toLowerCase())
+  if (lowered.includes("/")) {
+    return null
+  }
+  const match = findGeneration(lowered)
+  if (match == null) {
+    return null
+  }
+  const word = match.word
+  const mirrored = mirrorFamilyOf(word)
+  const family: ModelFamily | null = mirrored != null ? mirrored : isFamily(word) ? word : null
+  if (family == null) {
+    return null
+  }
+  const generation = match.generation.split(".").join("-")
+  return { family, generation, stem: `claude-${family}-${generation}`, spelled: `claude-${word}-${generation}` }
+}
+
+function familyHeadOf(id: string): string | null {
+  const parsed = parseFirstPartyGeneration(id)
+  if (parsed == null) {
+    return null
+  }
+  if (declaredStem(parsed.stem) != null) {
+    return null
+  }
+  return newestGenerationKey(parsed.family)
+}
+
+function familyDefaultsModel(id: string): string {
+  const head = familyHeadOf(id)
+  if (head != null) {
+    return firstPartyOf(head)
+  }
+  if (id.includes("/")) {
+    return id
+  }
+  const match = findGeneration(id.toLowerCase())
+  if (match == null) {
+    return id
+  }
+  let spelled = ""
+  for (let i = match.start; i < match.end; i += 1) {
+    spelled += id[i] == "." && i > 0 && digitAt(id, i - 1) && digitAt(id, i + 1) ? "-" : id[i]
+  }
+  return id.slice(0, match.start) + spelled + id.slice(match.end)
+}

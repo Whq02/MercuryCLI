@@ -1,0 +1,91 @@
+const MODEL_USE_LEDGER_FILE = ".model-use.json"
+
+type ModelUseRecord = { at: int, model: string, door?: string }
+
+function familyNamed(name: string): bool {
+  if (name.length == 0 || name.length > 32 || name.charCodeAt(0) < 97 || name.charCodeAt(0) > 122) {
+    return false
+  }
+  for (let i = 1; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45)) {
+      return false
+    }
+  }
+  return true
+}
+
+function decodeLedger(raw: json.Value): Map<string, ModelUseRecord> {
+  let ledger: Map<string, ModelUseRecord> = new Map()
+  const source = wirecore.at(raw, "uses")
+  if (source == null || source.kind != "map") {
+    return ledger
+  }
+  for (const [family, value] of source.map) {
+    if (!familyNamed(family) || value == null || value.kind != "map") {
+      continue
+    }
+    const at = wirecore.at(value, "at")
+    const model = wirecore.text(value, "model")
+    if (at == null || at.kind != "int" || at.int <= 0 || model == "") {
+      continue
+    }
+    const door = wirecore.text(value, "door")
+    ledger.set(family, door == "" ? { at: at.int, model } : { at: at.int, model, door })
+  }
+  return ledger
+}
+
+function modelUseLedgerPath(): string | null uses files, shell {
+  const home = settings.home()
+  if (home == null) {
+    return null
+  }
+  return files.system() == "windows" ? `${home}\\${MODEL_USE_LEDGER_FILE}` : `${home}/${MODEL_USE_LEDGER_FILE}`
+}
+
+function readModelUseLedger(): Map<string, ModelUseRecord> uses files, shell {
+  const path = modelUseLedgerPath()
+  if (path == null) {
+    return new Map()
+  }
+  try {
+    return decodeLedger(json.parse(files.read(path)))
+  } catch {
+    return new Map()
+  }
+}
+
+function recordModelUse(family: string, model: string, door: string | null, now: int): bool uses files, shell {
+  const name = family.trim().toLowerCase()
+  const path = modelUseLedgerPath()
+  const home = settings.home()
+  if (!familyNamed(name) || model.trim() == "" || path == null || home == null) {
+    return false
+  }
+  let ledger = readModelUseLedger()
+  ledger.set(name, door == null || door == "" ? { at: now, model } : { at: now, model, door })
+  let rows: Map<string, json.Value> = new Map()
+  for (const [key, record] of ledger) {
+    let row: Map<string, json.Value> = { at: { kind: "int", int: record.at }, model: { kind: "string", string: record.model } }
+    const through = record.door
+    if (through != null) {
+      row.set("door", { kind: "string", string: through })
+    }
+    rows.set(key, { kind: "map", map: row })
+  }
+  const whole: Map<string, json.Value> = { uses: { kind: "map", map: rows } }
+  const body = json.stringify({ kind: "map", map: whole })
+  try {
+    files.write(path, body)
+    return true
+  } catch (e: Denied | NotFound) {
+  }
+  try {
+    files.mkdir(home)
+    files.write(path, body)
+    return true
+  } catch (e: Denied | NotFound) {
+    return false
+  }
+}

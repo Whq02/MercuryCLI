@@ -1,0 +1,3 @@
+function isFirstPartyAnthropicBaseUrl(): bool {
+  return route.resolve("anthropic", "claude-haiku-5-5")?.host == "api.anthropic.com"
+}

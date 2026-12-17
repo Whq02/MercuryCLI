@@ -1,0 +1,26 @@
+type GptWindow = { served: int, ceiling?: int, observed?: string }
+
+type GptFacts = { focusedGptWindow: GptWindow | null, focusedGptToggle: bool }
+
+function gptWindowOf(id: string, live: int | null, ceiling: int | null): GptWindow | null {
+  if (id == "" || gptPins.parseGptModelId(id) == null) {
+    return null
+  }
+  const pin = gptPins.gptDisplayPin(id)
+  let served = live
+  if (served == null && pin != null) {
+    served = pin.contextWindow
+  }
+  if (served == null) {
+    return null
+  }
+  return { served, ceiling: ceiling != null && ceiling > served ? ceiling : null, observed: live == null && pin != null ? pin.observedAt : null }
+}
+
+function focusedGptFacts(focusedModel: modelPickerChoice.ModelChoice | null, windows: Map<string, GptWindow>): GptFacts {
+  let focusedGptWindow: GptWindow | null = null
+  if (focusedModel != null) {
+    focusedGptWindow = windows.get(focusedModel.id)
+  }
+  return { focusedGptWindow, focusedGptToggle: focusedGptWindow != null && focusedGptWindow.ceiling != null }
+}

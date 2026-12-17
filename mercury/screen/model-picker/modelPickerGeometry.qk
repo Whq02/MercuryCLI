@@ -1,0 +1,167 @@
+const ROW_PAD_RIGHT = 1
+const TAG_LEAD = 2
+const FRAMED_COMPACT_BELOW_ROWS = 16
+
+type Part = { text: string, color: int }
+
+type Measure = { lines: modelPickerGroups.PickerLine[], i: int, framed: bool, compact: bool, cardWidth: int, tagWidth: int, markersOn: bool, pinnedOn: bool }
+
+type GeometryArgs = {
+  inner: int,
+  lines: modelPickerGroups.PickerLine[],
+  compact: bool,
+  i: int,
+  focusedModel: modelPickerChoice.ModelChoice | null,
+  listed: modelPickerChoice.ModelChoice[],
+  currentRow: string,
+  current: string,
+  pendingNext: string | null,
+  focusedLocal: localDiscovery.LocalModelRecord | null,
+  windowTyping: string | null,
+  tokens: mercuryTokens.Tokens,
+  ctxNotice: string | null,
+  notice: string | null,
+  shedMeters: bool,
+  hasEffort: bool,
+  efforts: string[],
+  effort: string,
+  availRows: int,
+  localOffer: bool,
+  totalLines: int,
+  framed: bool,
+  framedNote: string | null
+}
+
+type Geometry = {
+  cardWidth: int,
+  tagWidth: int,
+  reasonLines: string[] | null,
+  pendingLine: Part[] | null,
+  localWindowLine: string | null,
+  noticeInk: int,
+  noticeLines: string[],
+  shedPageHint: bool,
+  shedEffort: bool,
+  paintBudget: int,
+  markersOn: bool,
+  pinnedHeading: int,
+  slack: int,
+  win: paneWindow.PaneWindow
+}
+
+function painted(text: string, width: int): int {
+  return max(1, wrap.lines(text, max(1, width)).length)
+}
+
+function linePaint(m: Measure, idx: int): int {
+  if (idx < 0 || idx >= m.lines.length) {
+    return 0
+  }
+  const line = m.lines[idx]
+  if (line.kind != "row") {
+    return 1
+  }
+  if (m.framed || m.compact || idx != m.i) {
+    return 1
+  }
+  const engine = line.row.engine
+  if (engine != null) {
+    return 1 + engineRows.card(engine.card, m.cardWidth).length
+  }
+  const tag = line.row.tag
+  return tag == "" ? 1 : 1 + painted(tag, m.tagWidth)
+}
+
+function headingAbove(m: Measure, w: paneWindow.PaneWindow): int {
+  if (!m.pinnedOn || w.above == 0 || w.start >= m.lines.length) {
+    return -1
+  }
+  const first = m.lines[w.start]
+  if (first.kind == "heading") {
+    return -1
+  }
+  const at = modelPickerGroups.headingIndexOf(m.lines, first.kind == "row" ? first.row.group : first.group)
+  return at >= 0 && at < w.start ? at : -1
+}
+
+function windowPaint(m: Measure, w: paneWindow.PaneWindow): int {
+  let sum = (m.markersOn && w.above > 0 ? 1 : 0) + (m.markersOn && w.below > 0 ? 1 : 0) + (headingAbove(m, w) >= 0 ? 1 : 0)
+  for (let idx = w.start; idx < w.end; idx += 1) {
+    sum += linePaint(m, idx)
+  }
+  return sum
+}
+
+function nameOf(listed: modelPickerChoice.ModelChoice[], id: string, fallback: string): string {
+  return listed.find(m => m.id == id)?.name ?? fallback
+}
+
+function pickerGeometry(a: GeometryArgs): Geometry fails localWindow.NotYet {
+  const cardWidth = a.inner - 4
+  const tagWidth = max(1, a.inner - ROW_PAD_RIGHT - TAG_LEAD)
+  const focused = a.focusedModel
+  let reasonLines: string[] | null = null
+  if (focused != null && ((focused.gated ?? false) || (focused.pending ?? false))) {
+    const why = focused.gatedReason ?? ""
+    if (why != "") {
+      reasonLines = BootHealthScreen.wrapPlain((focused.pending ?? false) ? `${focused.id} \u{b7} ${why}` : `${focused.id} \u{b7} ${why} \u{2014} not selectable`, a.inner)
+    }
+  }
+  let pendingLine: Part[] | null = null
+  const next = a.pendingNext
+  if (next != null && next != "") {
+    pendingLine = [
+      { text: "current ", color: mercuryPalette.FAINT },
+      { text: nameOf(a.listed, a.currentRow, a.current), color: mercuryPalette.TEAL },
+      { text: " \u{b7} ", color: mercuryPalette.FAINT },
+      { text: `${glyphs.GLYPH.pending} next `, color: mercuryPalette.AMBER },
+      { text: nameOf(a.listed, next, next), color: mercuryPalette.AMBER },
+      { text: " \u{b7} applies when the turn settles", color: mercuryPalette.FAINT }
+    ]
+  }
+  let localWindowLine: string | null = null
+  const local = a.focusedLocal
+  if (local != null) {
+    localWindowLine = localWindow.localWindowChoiceLine(local, a.inner >= 90, a.windowTyping)
+  }
+  const noticeInk = localWindowLine != null && localWindow.localWindowNoticeKind(localWindowLine) == "warning" ? a.tokens.warning : a.tokens.failureText
+  let noticeLines: string[] = []
+  const ctxNotice = a.ctxNotice
+  const notice = a.notice
+  if (!a.compact) {
+    if (ctxNotice != null && ctxNotice != "") {
+      noticeLines = BootHealthScreen.wrapPlain(ctxNotice, a.inner)
+    } else if (reasonLines != null) {
+      noticeLines = reasonLines
+    } else {
+      if (localWindowLine != null) {
+        noticeLines = BootHealthScreen.wrapPlain(localWindowLine, a.inner)
+      }
+      if (notice != null && notice != "") {
+        for (const line of BootHealthScreen.wrapPlain(notice, a.inner)) {
+          noticeLines.push(line)
+        }
+      }
+    }
+  }
+  const note = a.framedNote
+  let pendingRows = 0
+  if (pendingLine != null) {
+    pendingRows = painted(pendingLine.map(part => part.text).join(""), a.inner)
+  }
+  const chromeBase = a.framed
+    ? 1 + (a.compact ? 0 : 1) + (note != null && note != "" ? BootHealthScreen.wrapPlain(note, a.inner).length : 0)
+    : 2 + 1 + (a.compact ? 0 : 2) + (a.shedMeters ? 0 : 1) + 2 + pendingRows + noticeLines.length + (a.localOffer ? 1 : 0)
+  const effortPaint = !a.framed && a.hasEffort ? (a.compact ? 1 : painted(EffortStrip.effortStripText(a.efforts, a.effort), a.inner)) : 0
+  const shedPageHint = a.framed || (a.compact && a.availRows - chromeBase - 1 - effortPaint < 4)
+  const chromePaint = chromeBase + (shedPageHint ? 0 : 1)
+  const shedEffort = a.compact && effortPaint > 0 && a.availRows - chromePaint - effortPaint < 4
+  const room = a.availRows - chromePaint - (shedEffort ? 0 : effortPaint)
+  const paintBudget = max(1, room)
+  const m: Measure = { lines: a.lines, i: a.i, framed: a.framed, compact: a.compact, cardWidth, tagWidth, markersOn: room >= 3, pinnedOn: room >= 4 }
+  const total = a.totalLines
+  const cursor = a.i
+  const win = paneWindow.fitMeasuredWindow(total, paintBudget, span => paneWindow.paneWindow(total, cursor, span), w => windowPaint(m, w))
+  const slack = win.above > 0 || win.below > 0 ? max(0, paintBudget - windowPaint(m, win)) : 0
+  return { cardWidth, tagWidth, reasonLines, pendingLine, localWindowLine, noticeInk, noticeLines, shedPageHint, shedEffort, paintBudget, markersOn: m.markersOn, pinnedHeading: headingAbove(m, win), slack, win }
+}

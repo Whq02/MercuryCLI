@@ -15,3 +15,32 @@ function getModelOptions(): ModelOption[] {
   }
   return options
 }
+
+function withContext1m(value: string): string {
+  if (value.toLowerCase().endsWith("[1m]")) {
+    return value
+  }
+  return `${value}[1m]`
+}
+
+function stripContext1m(value: string): string {
+  let out = ""
+  let from = 0
+  const lower = value.toLowerCase()
+  let at = lower.indexOf("[1m]")
+  while (at >= 0) {
+    out += value.slice(from, at)
+    from = at + 4
+    at = lower.indexOf("[1m]", from)
+  }
+  return out + value.slice(from)
+}
+
+function focusedOptionSupports1m(value: string): bool {
+  if (idSpaces.isCarrierShapedId(value)) {
+    return false
+  }
+  const resolved = engineModel.parseUserSpecifiedModelRaw(stripContext1m(value))
+  const generation = builtInModelTable.parseFirstPartyGeneration(builtInModelTable.familyDefaultsModel(resolved))?.stem
+  return generation == "claude-opus-4-6" || generation == "claude-sonnet-4-6"
+}
