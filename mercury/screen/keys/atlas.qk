@@ -1,4 +1,158 @@
+const LETTERS = "abcdefghijklmnopqrstuvwxyz"
+
+type AtlasState = "bound" | "disabled" | "unbound"
+
+type AtlasOrigin = "default" | "user"
+
+type AtlasShadow = { action: string | null, context: string, origin: AtlasOrigin }
+
+type Collision = { chord: string, action: string | null }
+
+type AtlasRow = { action: string | null, description: string, context: string, chord: string, origin: AtlasOrigin, state: AtlasState, shadowed: AtlasShadow[], reserved: reservedShortcuts.ReservedShortcut | null, reason: string, delivery: delivery.ChordDelivery | null, collidesWith: Collision | null }
+
 type ActionAffordance = { kind: "bound" | "disabled" | "unbound", chord: string, reason: string }
+
+type LookupOutcome = "match" | "unbound" | "none" | "chord_started" | "chord_cancelled"
+
+type LookupReport = { outcome: LookupOutcome, chord: string, action: string, description: string, context: string, candidates: AtlasShadow[], reserved: reservedShortcuts.ReservedShortcut | null, verdict: string }
+
+type Entry = { index: int, binding: keysTypes.ParsedBinding, chord: string, canonical: string }
+
+type Classed = { key: string, chord: string, action: string | null }
+
+function describeAction(action: string | null): string {
+  if (action == null) {
+    return "disabled \u{2014} the keystroke is not claimed"
+  }
+  if (action.startsWith("command:")) {
+    return `Run /${action.slice(8)}`
+  }
+  const meta = actionGraph.metaOf(action)
+  return meta != null ? meta.description : `${action} \u{2014} not in the Action Graph`
+}
+
+function reservedFor(chord: string, reserved: reservedShortcuts.ReservedShortcut[]): reservedShortcuts.ReservedShortcut | null {
+  const norm = reservedShortcuts.normalizeKeyForComparison(chord)
+  return reserved.find(r => reservedShortcuts.normalizeKeyForComparison(r.key) == norm)
+}
+
+function extendedKeysSupportedNow(): bool {
+  return false
+}
+
+function nameOf(action: string | null): string {
+  return action == null ? "null" : action
+}
+
+function order(a: AtlasRow, b: AtlasRow): int {
+  for (const [x, y] of [[a.context, b.context], [nameOf(a.action), nameOf(b.action)], [a.chord, b.chord]]) {
+    const lx = x.toLowerCase()
+    const ly = y.toLowerCase()
+    if (lx != ly) {
+      return lx < ly ? -1 : 1
+    }
+    if (x != y) {
+      return x < y ? 1 : -1
+    }
+  }
+  return 0
+}
+
+function buildAtlas(bindings: keysTypes.ParsedBinding[], defaultCount: int, system: string): AtlasRow[] {
+  const reserved = reservedShortcuts.getReservedShortcuts(system)
+  const platform = shortcutFormat.platformOf(system)
+  const extendedKeys = extendedKeysSupportedNow()
+  let groups: Map<string, Entry[]> = new Map()
+  for (let index = 0; index < bindings.length; index += 1) {
+    const binding = bindings[index]
+    const chord = keysParser.chordToDisplayString(binding.chord, platform)
+    const key = `${binding.context}\x00${chord}`
+    let bucket = groups.get(key) ?? []
+    bucket.push({ index, binding, chord, canonical: keysParser.chordToString(binding.chord) })
+    groups.set(key, bucket)
+  }
+  let rows: AtlasRow[] = []
+  let reachable: string[] = []
+  let classed: Classed[] = []
+  for (const [, entries] of groups) {
+    const winner = entries[entries.length - 1]
+    const action = winner.binding.action
+    if (action != null && !reachable.includes(action)) {
+      reachable.push(action)
+    }
+    let shadowed: AtlasShadow[] = []
+    for (let i = 0; i < entries.length - 1; i += 1) {
+      shadowed.push({ action: entries[i].binding.action, context: entries[i].binding.context, origin: entries[i].index >= defaultCount ? "user" : "default" })
+    }
+    rows.push({ action, description: describeAction(action), context: winner.binding.context, chord: winner.chord, origin: winner.index >= defaultCount ? "user" : "default", state: action == null ? "disabled" : "bound", shadowed, reserved: reservedFor(winner.chord, reserved), reason: "", delivery: delivery.classifyChordDelivery(winner.canonical, extendedKeys), collidesWith: null })
+    if (action != null && reservedShortcuts.words(winner.canonical).length == 1) {
+      const cls = delivery.legacyByteClass(winner.canonical)
+      if (cls != null) {
+        classed.push({ key: `${winner.binding.context} ${cls}`, chord: winner.chord, action })
+      }
+    }
+  }
+  if (!extendedKeys) {
+    for (let r = 0; r < rows.length; r += 1) {
+      const row = rows[r]
+      const status = row.delivery?.status
+      if (status != "aliases-to") {
+        continue
+      }
+      const mine = classed.find(e => e.chord == row.chord && e.action == row.action)
+      if (mine == null) {
+        continue
+      }
+      const list = classed.filter(e => e.key == mine.key)
+      let actions: string[] = []
+      for (const e of list) {
+        const name = nameOf(e.action)
+        if (!actions.includes(name)) {
+          actions.push(name)
+        }
+      }
+      if (list.length < 2 || actions.length < 2) {
+        continue
+      }
+      const sibling = list.find(e => !(e.chord == mine.chord && e.action == mine.action))
+      if (sibling != null) {
+        rows[r] = { ...row, collidesWith: { chord: sibling.chord, action: sibling.action } }
+      }
+    }
+  }
+  for (const meta of actionGraph.ACTION_GRAPH) {
+    if (reachable.includes(meta.action)) {
+      continue
+    }
+    const removedBy = rows.find(r => r.state == "disabled" && r.shadowed.some(s => s.action == meta.action))
+    const context = removedBy != null ? removedBy.context : (meta.contexts.length > 0 ? meta.contexts[0] : "Global")
+    const reason = removedBy != null ? `your configuration unbinds ${removedBy.chord} in ${removedBy.context}` : (meta.rebindOnly != "" ? meta.rebindOnly : "ships without a default binding")
+    rows.push({ action: meta.action, description: meta.description, context, chord: "", origin: removedBy != null ? "user" : "default", state: "unbound", shadowed: [], reserved: null, reason, delivery: null, collidesWith: null })
+  }
+  rows.sort(order)
+  return rows
+}
+
+function atlasMatches(row: AtlasRow, query: string): bool {
+  const q = query.trim().toLowerCase()
+  if (q == "") {
+    return true
+  }
+  const id = nameOf(row.action).toLowerCase()
+  if (row.action == null) {
+    return `${row.description} ${row.context} ${row.chord}`.toLowerCase().includes(q)
+  }
+  let qi = 0
+  for (let i = 0; i < id.length && qi < q.length; i += 1) {
+    if (id[i] == q[qi]) {
+      qi += 1
+    }
+  }
+  if (qi == q.length) {
+    return true
+  }
+  return `${row.description} ${row.context} ${row.chord}`.toLowerCase().includes(q)
+}
 
 function actionAffordance(action: string, context: string, bindings: keysTypes.ParsedBinding[], platform: keysParser.DisplayPlatform): ActionAffordance {
   let own: keysTypes.ParsedBinding | null = null
@@ -23,4 +177,99 @@ function actionAffordance(action: string, context: string, bindings: keysTypes.P
     return { kind: "disabled", chord, reason: taken == null ? "your configuration unbinds this chord" : `your configuration gives ${chord} to ${taken}` }
   }
   return { kind: "bound", chord, reason: "" }
+}
+
+function describeKeystroke(key: keys.Key, platform: keysParser.DisplayPlatform): string {
+  let parts: string[] = []
+  if (key.ctrl) {
+    parts.push("ctrl")
+  }
+  if (key.alt) {
+    parts.push(platform == "macos" ? "opt" : "alt")
+  }
+  if (key.shift) {
+    parts.push("shift")
+  }
+  const named = match (key.name) {
+    "escape" => "Esc",
+    "enter" => "Enter",
+    "tab" => "tab",
+    "backspace" => "Backspace",
+    "delete" => "Delete",
+    "up" => "\u{2191}",
+    "down" => "\u{2193}",
+    "left" => "\u{2190}",
+    "right" => "\u{2192}",
+    "pageup" => "PageUp",
+    "pagedown" => "PageDown",
+    "home" => "Home",
+    "end" => "End",
+    _ => key.text == " " ? "Space" : key.text
+  }
+  parts.push(named)
+  return parts.join("+")
+}
+
+function explainResolution(key: keys.Key, contexts: string[], bindings: keysTypes.ParsedBinding[], pending: keysTypes.ParsedKeystroke[], result: keysResolver.ChordResolveResult, defaultCount: int, passesThroughToEditor: bool, system: string): LookupReport {
+  const reserved = reservedShortcuts.getReservedShortcuts(system)
+  const platform = shortcutFormat.platformOf(system)
+  const pressed = keysResolver.chordOf(key, pending)
+  let candidates: AtlasShadow[] = []
+  let winner: keysTypes.ParsedBinding | null = null
+  for (let i = 0; i < bindings.length; i += 1) {
+    const binding = bindings[i]
+    if (pressed != null && contexts.includes(binding.context) && binding.chord.length == pressed.length && keysResolver.startsWithChord(binding.chord, pressed)) {
+      candidates.push({ action: binding.action, context: binding.context, origin: i >= defaultCount ? "user" : "default" })
+      winner = binding
+    }
+  }
+  let chord = ""
+  if (result.type == "chord_started") {
+    chord = keysParser.chordToDisplayString(result.pending, platform)
+  } else if (winner != null) {
+    chord = keysParser.chordToDisplayString(winner.chord, platform)
+  } else if (pending.length > 0) {
+    chord = `${keysParser.chordToDisplayString(pending, platform)} \u{2026}`
+  } else {
+    chord = describeKeystroke(key, platform)
+  }
+  const action = result.type == "match" ? result.action : ""
+  const verdict = match (result.type) {
+    "match" => `${action} \u{2014} ${describeAction(action)}`,
+    "unbound" => passesThroughToEditor ? "disabled here \u{2014} the keystroke types into the editor instead" : "disabled here \u{2014} the keystroke is masked and reaches nothing",
+    "chord_started" => "chord prefix \u{2014} waiting for the next keystroke",
+    "chord_cancelled" => "chord cancelled \u{2014} the prefix was dropped",
+    "none" => passesThroughToEditor ? "no binding here \u{2014} the keystroke belongs to the editor" : "no binding here"
+  }
+  return { outcome: result.type, chord, action, description: action == "" ? "" : describeAction(action), context: winner == null ? "" : winner.context, candidates, reserved: reservedFor(chord, reserved), verdict }
+}
+
+function suggestFreeChords(bindings: keysTypes.ParsedBinding[], context: string, limit: int, system: string): string[] {
+  let taken: string[] = []
+  for (const binding of bindings) {
+    if (binding.context != context && binding.context != "Global") {
+      continue
+    }
+    taken.push(reservedShortcuts.normalizeKeyForComparison(keysParser.chordToString(binding.chord)))
+  }
+  for (const r of reservedShortcuts.getReservedShortcuts(system)) {
+    taken.push(reservedShortcuts.normalizeKeyForComparison(r.key))
+  }
+  let pool: string[] = []
+  for (let i = 0; i < LETTERS.length; i += 1) {
+    pool.push(`alt+${LETTERS[i]}`)
+  }
+  for (let i = 0; i < LETTERS.length; i += 1) {
+    pool.push(`ctrl+x ${LETTERS[i]}`)
+  }
+  let out: string[] = []
+  for (const candidate of pool) {
+    if (out.length >= limit) {
+      break
+    }
+    if (!taken.includes(reservedShortcuts.normalizeKeyForComparison(candidate))) {
+      out.push(candidate)
+    }
+  }
+  return out
 }

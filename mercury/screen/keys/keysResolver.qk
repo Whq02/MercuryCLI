@@ -80,3 +80,11 @@ function getBindingDisplayText(action: string, context: string, bindings: keysTy
   }
   return found == null ? null : keysParser.chordToDisplayString(found.chord, platform)
 }
+
+function matchingBindings(key: keys.Key, activeContexts: string[], bindings: keysTypes.ParsedBinding[], pending: keysTypes.ParsedKeystroke[]): keysTypes.ParsedBinding[] {
+  const chord = chordOf(key, pending)
+  if (chord == null) {
+    return []
+  }
+  return bindings.filter(b => activeContexts.includes(b.context) && b.chord.length == chord.length && startsWithChord(b.chord, chord))
+}

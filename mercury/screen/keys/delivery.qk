@@ -1,0 +1,54 @@
+type ChordDeliveryStatus = "deliverable" | "aliases-to" | "unverified"
+
+type ChordDelivery = { status: ChordDeliveryStatus, sibling: string, reason: string }
+
+function letterAfter(c: string, prefix: string): string {
+  if (!c.startsWith(prefix) || c.length != prefix.length + 1) {
+    return ""
+  }
+  const code = c.charCodeAt(prefix.length)
+  return code >= 97 && code <= 122 ? c.slice(prefix.length) : ""
+}
+
+function legacyByteClass(segment: string): string | null {
+  const c = segment.toLowerCase().trim()
+  const shifted = letterAfter(c, "ctrl+shift+")
+  if (shifted != "") {
+    return `C0:${shifted}`
+  }
+  const plain = letterAfter(c, "ctrl+")
+  if (plain != "") {
+    return `C0:${plain}`
+  }
+  if (c == "tab") {
+    return "C0:i"
+  }
+  if (c == "enter" || c == "return") {
+    return "C0:m"
+  }
+  if (c == "escape" || c == "esc") {
+    return "C0:["
+  }
+  return null
+}
+
+function legacyArrivalOf(segment: string): string | null {
+  const shifted = letterAfter(segment.toLowerCase().trim(), "ctrl+shift+")
+  return shifted == "" ? null : `ctrl+${shifted}`
+}
+
+function classifyChordDelivery(canonicalChord: string, extendedKeys: bool): ChordDelivery {
+  const segments = reservedShortcuts.words(canonicalChord.trim())
+  for (const segment of segments) {
+    const arrival = legacyArrivalOf(segment)
+    if (arrival == null) {
+      continue
+    }
+    if (extendedKeys) {
+      return { status: "deliverable", sibling: "", reason: "extended-keys terminal (identity-declared or probe-proved)" }
+    }
+    const at = canonicalChord.indexOf(segment)
+    return { status: "aliases-to", sibling: segments.length == 1 ? arrival : canonicalChord.slice(0, at) + arrival + canonicalChord.slice(at + segment.length), reason: `legacy wire collapses ${segment} onto ${arrival} (same C0 byte)` }
+  }
+  return { status: "deliverable", sibling: "", reason: "plain chord \u{2014} every protocol delivers it" }
+}
