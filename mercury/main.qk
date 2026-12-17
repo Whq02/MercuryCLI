@@ -229,7 +229,7 @@ function signIn(args: string[]): int uses files, shell, screen, network, clock, 
   return args.length == 3 ? browser.signIn(args[1], args[2] == "--device") : signin.choose(args[1])
 }
 
-function talk(args: string[], remote: bool, request: Launch): int uses files, shell, screen, network, clock, random, secrets {
+function talk(args: string[], remote: bool, request: Launch): int uses files, shell, screen, network, clock, random, secrets, memory {
   const valid = remote ? args.length == 3 : args.length == 4 || args.length == 5
   if (!valid || args[1] == "") { return invalid() }
   const target = endpoint(args)

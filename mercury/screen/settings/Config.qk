@@ -235,7 +235,7 @@ function clicked(mut state: AppStateStore.AppState, rest: string) {
   }
 }
 
-function settled(found: Drained) uses files, shell, screen {
+function settled(found: Drained) uses files, shell, screen, memory {
   const failure = useConfigWrites.applied(found.writes)
   if (failure != "") {
     chat.note(failure)
@@ -251,15 +251,15 @@ function settled(found: Drained) uses files, shell, screen {
   }
 }
 
-function obey() uses files, shell, screen {
+function obey() uses files, shell, screen, memory {
   settled(drained())
 }
 
-door function watch(): int uses files, shell, screen, clock {
+door function watch(): int uses files, shell, screen, clock, memory {
   return jobs.kept(spawn watching())
 }
 
-function watching(): int uses files, shell, screen, clock {
+function watching(): int uses files, shell, screen, clock, memory {
   while (isOpen() && chat.alive()) {
     clock.sleep(WATCH_MS)
     if (!chat.popupOpen(VIEW)) {

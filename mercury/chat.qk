@@ -407,7 +407,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
   return kept == null ? 70 : kept.status
 }
 
-function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets {
+function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   const opened = conversation.open(target, selector, allowCommands, record, setting)
   if (opened == null) {
     return 70
@@ -428,7 +428,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   return status
 }
 
-function lined(allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets {
+function lined(allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets, memory {
   while (true) {
     if (screen.isTerminal()) {
       screen.write("> ")
@@ -447,7 +447,7 @@ function lined(allowCommands: bool, mut chatting: Chatting): int uses files, she
   }
 }
 
-function obeyed(order: string, mut chatting: Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+function obeyed(order: string, mut chatting: Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
   if (order == mercuryModel.ORDER) {
     return mercuryModel.obey(chatting)
   }
@@ -467,14 +467,14 @@ function obeyed(order: string, mut chatting: Chatting): processSlashCommand.Answ
   return rulesCommand.obey(order.slice(RulesView.ORDER.length), chatting)
 }
 
-function commanded(mut chatting: Chatting, line: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+function commanded(mut chatting: Chatting, line: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
   if (written(line) || line == "/image" || line.startsWith("/image ") || line == "/voice" || line.startsWith("/voice ") || line == "/speak" || line.startsWith("/speak ")) {
     return "raw"
   }
   return processSlashCommand.processSlashCommand(line, chatting)
 }
 
-function shown(allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets {
+function shown(allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets, memory {
   useMercuryTokens.loadTheme()
   derived.loadCopyOnSelect()
   promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())

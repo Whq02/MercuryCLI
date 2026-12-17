@@ -149,7 +149,8 @@ function direct(): string[] {
     "0 jobs.taken(int): job call rt_handles.takeJob",
     "0 memory.limit(): int call rt_heap.limit",
     "0 memory.limit.timed(int): void call rt_heap.limited",
-    "0 memory.used(): int call rt_heap.used"
+    "0 memory.used(): int call rt_heap.used",
+    "0 memory.installed(): int call rt_os.installed"
   ]
 }
 

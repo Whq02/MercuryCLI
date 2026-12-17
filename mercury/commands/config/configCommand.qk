@@ -1,4 +1,4 @@
-function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, shell, secrets {
+function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, shell, secrets, memory {
   const model = chatting.target.model
   const route = chatting.target.family
   const past = conversation.past(chatting.kept.record)
@@ -11,11 +11,12 @@ function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, she
     folder: configLayout.configPopupFolder(),
     assistantTurn: past.history.some(turn => turn.role == "assistant"),
     initialThinking: thinking.shouldEnableThinkingByDefault(),
-    thinking: configRowFacts.thinkingRowApplicability(model, route)
+    thinking: configRowFacts.thinkingRowApplicability(model, route),
+    memory: memoryLimit.facts()
   }
 }
 
-function call(command: commands.Command, chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+function call(command: commands.Command, chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets, memory {
   const stored = settings.getInitialSettings()
   let config: Map<string, json.Value> = new Map()
   if (stored != null && stored.kind == "map") {

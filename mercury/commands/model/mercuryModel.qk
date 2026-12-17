@@ -303,12 +303,12 @@ function applySelection(now: Held, mut chatting: chat.Chatting, value: string, i
   done(applied.words)
 }
 
-function routed(road: pickerSelect.Routed, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+function routed(road: pickerSelect.Routed, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
   done(road.words)
   return road.run == "" ? "done" : processSlashCommand.processSlashCommand(road.run, chatting)
 }
 
-function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: string | null): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: string | null): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
   if (modelOptions.isCatalogueDoorRow(id)) {
     return "done"
   }
@@ -357,7 +357,7 @@ function handleEffort(now: Held, mut chatting: chat.Chatting, mode: string) uses
   shown(mode, `Effort set to ${mode}${kept.sentence}`)
 }
 
-function confirmed(now: Held, confirm: Confirm, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+function confirmed(now: Held, confirm: Confirm, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
   const verdict = transitionPreview.reconfirmTransitionPlan(confirm.plan, conversation.history(chatting.kept.record), clock.now())
   const fresh = verdict.freshPlan
   if (!verdict.ok && fresh != null) {
@@ -373,7 +373,7 @@ function confirmed(now: Held, confirm: Confirm, mut chatting: chat.Chatting): pr
   return "done"
 }
 
-function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
   const now = view()
   if (now == null) {
     return "done"

@@ -15,7 +15,20 @@ function configEngineRows(kit: configItems.ConfigRowKit): configItems.SettingsIt
   }
   items.push({ ...configItems.item("thinking", "Thinking", "thinking reasoning think reason extended", "boolean", applicability.applies ? configItems.boolValue(on, tokens) : color.paint(applicability.naText, tokens.textSecondary)), setByYou: settings.valueAt(kit.config, ["engine", "reasoning"]) != null, warning })
   items.push({ ...configItems.item("toolOutput", "Tool output", "", "enum", kit.verbose ? "full" : "compact"), setByYou: kit.verbose })
+  items.push(memoryRow(kit))
   return items
+}
+
+function memoryRow(kit: configItems.ConfigRowKit): configItems.SettingsItem {
+  const known = kit.facts.memory
+  const search = "memory limit cap ram out of memory"
+  const outside = memoryLimit.bytes(known.outside)
+  if (outside != null) {
+    return { ...configItems.item("memoryLimit", "Memory limit", search, "info", memoryLimit.words(outside) + color.paint(" \u{b7} QUICKSILVER_MEMORY", kit.tokens.textSecondary)), warning: "QUICKSILVER_MEMORY in the environment outranks this setting" }
+  }
+  const limit = memoryLimit.chosen(settings.valueAt(kit.config, ["engine", "memoryLimit"]))
+  const value = limit == null ? "auto" + color.paint(` \u{b7} ${memoryLimit.words(known.installed)}`, kit.tokens.textSecondary) : memoryLimit.words(limit)
+  return { ...configItems.item("memoryLimit", "Memory limit", search, "enum", value), setByYou: limit != null, warning: "stops Mercury past this much memory \u{b7} auto is this machine's" }
 }
 
 function changeEngine(id: string, direction: int, mut s: Config.ConfigState): bool {
@@ -36,6 +49,11 @@ function changeEngine(id: string, direction: int, mut s: Config.ConfigState): bo
       s.undo.push({ source: "app", path: ["verbose"], previous: s.verbose })
       s.verbose = level == "full"
       useConfigWrites.recordToggle(s, "toolOutput", `set tool output to ${level}`)
+      return true
+    case "memoryLimit":
+      const limit = memoryLimit.beside(memoryLimit.chosen(settings.valueAt(s.config, ["engine", "memoryLimit"])), direction, s.facts.memory)
+      useConfigWrites.writeSource(s, "userSettings", ["engine", "memoryLimit"], limit == null ? null : limit == 0 ? "off" : `${limit / memoryLimit.GB}GB`)
+      useConfigWrites.recordSet(s, "memoryLimit", `set memory limit to ${limit == null ? "auto" : memoryLimit.words(limit)}`)
       return true
   }
   return false

@@ -1,11 +1,14 @@
 const MOST = 0x1000000000000
+const GB = 0x40000000
+const RUNGS = [1, 2, 4, 8, 16, 32, 64, 128, 256]
 
-function stated(): string uses files, shell {
-  const value = wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "memoryLimit")
+type Facts = { installed: int, used: int, outside: string }
+
+function chosen(value: json.Value): int | null {
   if (value != null && value.kind == "int") {
-    return `${value.int}`
+    return bytes(`${value.int}`)
   }
-  return value != null && value.kind == "string" ? value.string : ""
+  return value != null && value.kind == "string" ? bytes(value.string) : null
 }
 
 function bytes(text: string): int | null {
@@ -35,8 +38,39 @@ function bytes(text: string): int | null {
 }
 
 function apply() uses files, shell, memory {
-  const wanted = bytes(stated())
-  if (wanted != null) {
-    memory.limit(wanted)
+  const wanted = chosen(wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "memoryLimit"))
+  memory.limit(wanted ?? memory.installed())
+}
+
+function facts(): Facts uses shell, memory {
+  return { installed: memory.installed(), used: memory.used(), outside: shell.env("QUICKSILVER_MEMORY") ?? "" }
+}
+
+function words(limit: int): string {
+  if (limit == 0) {
+    return "off"
   }
+  return limit % GB == 0 ? `${limit / GB} GB` : limit % 0x100000 == 0 ? `${limit >> 20} MB` : `${limit} bytes`
+}
+
+function beside(current: int | null, direction: int, known: Facts): int | null {
+  let steps: int[] = [-1]
+  for (const rung of RUNGS) {
+    if (rung * GB >= known.used * 2) {
+      steps.push(rung * GB)
+    }
+  }
+  steps.push(0)
+  const here = current ?? -1
+  let at = steps.indexOf(here)
+  if (at < 0) {
+    at = direction > 0 ? 0 : steps.length - 1
+    for (let i = 1; i < steps.length - 1; i += 1) {
+      if (direction > 0 ? steps[i] < here : steps[i] > here && at == steps.length - 1) {
+        at = i
+      }
+    }
+  }
+  const next = steps[(at + direction + steps.length) % steps.length]
+  return next < 0 ? null : next
 }

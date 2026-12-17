@@ -45,7 +45,7 @@ function captured(args: string): Answer uses files, shell, screen {
   return "done"
 }
 
-function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets {
+function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets, memory {
   const parsed = slashCommandParsing.parseSlashCommand(input)
   if (parsed == null) {
     return "raw"
@@ -62,7 +62,7 @@ function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer
   return call(command, parsed.args, chatting)
 }
 
-function call(command: commands.Command, args: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets {
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets, memory {
   chatting.status = 0
   const seat = chat.addressed()
   if (seat != "" && args.trim() != "" && (command.name == "model" || command.name == "effort")) {

@@ -35,7 +35,7 @@ function writeFailed(error: string): string {
   return `that change did not save \u{2014} user settings write failed: ${error}`
 }
 
-function effect(write: Write) uses files, shell, screen {
+function effect(write: Write) uses files, shell, screen, memory {
   const path = write.path
   const value = write.value
   if (path.length == 2 && path[0] == "view" && path[1] == "zen") {
@@ -47,12 +47,15 @@ function effect(write: Write) uses files, shell, screen {
   if (path.length == 1 && path[0] == "copyOnSelect") {
     derived.noteCopyOnSelect(value == null || value.kind != "bool" || value.bool)
   }
+  if (path.length == 2 && path[0] == "engine" && path[1] == "memoryLimit") {
+    memoryLimit.apply()
+  }
   if (path.length == 1 && path[0] == "theme") {
     useMercuryTokens.chooseTheme(value != null && value.kind == "string" ? value.string : "")
   }
 }
 
-function applied(writes: Write[]): string uses files, shell, screen {
+function applied(writes: Write[]): string uses files, shell, screen, memory {
   for (const write of writes) {
     const error = settings.updateSettingsAt(write.path, write.value, write.prune)
     if (error != "") {
