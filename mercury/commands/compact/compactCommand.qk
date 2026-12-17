@@ -38,7 +38,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   }
   const request: dialog.Request = { ...chat.offered(chatting), effort: modelEffort.resolveEffortTruth(chatting.target, chatting.effort).wire }
   const seated = autoFoldWindow.seated(chatting.selector)
-  const fixed = summariserFit.estimateFixedRequestTokens(request)
+  const fixed = summariserFit.fixedRequestTokens(history, request)
   const meter = foldMeasure.createFoldMeter(history, [], fixed)
   const ceiling = autoFoldWindow.getAutoFoldThreshold(seated)
   const refold = projection.isRefold(history)

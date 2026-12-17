@@ -129,7 +129,7 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
     return notFolded(priorFailures, null, forced ? foldBreakerText(a.nonInteractive) : null)
   }
   const s = autoFoldWindow.seated(a.selector)
-  const fixedTokens = summariserFit.estimateFixedRequestTokens(a.request)
+  const fixedTokens = summariserFit.fixedRequestTokens(a.head, a.request)
   let shouldFold = forced
   let measuredRawTokenCount: int | null = null
   let heldByFixedMaterial = false

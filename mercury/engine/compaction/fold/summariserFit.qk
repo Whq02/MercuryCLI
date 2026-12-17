@@ -11,6 +11,13 @@ function estimateFixedRequestTokens(request: dialog.Request): int {
   return contextCommand.rough(dialog.instructions(request)) + contextCommand.toolTokens(request.tools)
 }
 
+function fixedRequestTokens(history: dialog.Turn[], request: dialog.Request): int {
+  const gauge = requestGauge.readRequestGauge(history, request.model) catch (e: requestGauge.NotYet) {
+    return estimateFixedRequestTokens(request)
+  }
+  return gauge == null ? estimateFixedRequestTokens(request) : gauge.fixed.tokens
+}
+
 function summariserFitFor(seated: autoFoldWindow.Seated, fixedTokens: int, promptText: string, conversationTokens: int): SummariserFit {
   const holding = autoFoldWindow.windowHolding(seated, conversationTokens)
   const reserveTokens = max(0, holding.window - holding.effective)

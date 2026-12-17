@@ -93,7 +93,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     fail foldLimits.Failed { message: foldLimits.ERROR_MESSAGE_NOT_ENOUGH_MESSAGES, cause: "error" }
   }
   const seated = autoFoldWindow.seated(input.selector)
-  const fixed = summariserFit.estimateFixedRequestTokens(input.request)
+  const fixed = summariserFit.fixedRequestTokens(history, input.request)
   const meter = foldMeasure.createFoldMeter(history, input.carry, fixed)
   const preFoldTokenCount = meter.context
   const overflow = input.overflow

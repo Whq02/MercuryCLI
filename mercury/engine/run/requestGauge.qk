@@ -1,0 +1,11 @@
+failure NotYet { asked: string }
+
+type RequestGaugeFixed = { digest: string, tokens: int }
+
+type RequestGaugeDensity = { ratio: float, samples: int, residuals: int[] }
+
+type RequestGaugeView = { fixed: RequestGaugeFixed, density: RequestGaugeDensity }
+
+function readRequestGauge(history: dialog.Turn[], model: string): RequestGaugeView | null fails NotYet {
+  fail NotYet { asked: `the request gauge of ${model} over ${history.length} turns: the fixed part's size and the measured ratio of the provider's count to Mercury's` }
+}
