@@ -282,7 +282,7 @@ function run(target: route.Target, id: string, name: string, text: string, allow
     change = `{"type":"diff","path":${where},"oldText":${earlier(inside)},"newText":${wirecore.quote(wirecore.text(given, "text"))}},`
   }
   screen.print(update(session.id, `{"sessionUpdate":"tool_call_update","toolCallId":${ref},"status":"in_progress"}`))
-  const done = chat.invoke(dialog.call(id, name, text), session.request.tools, `model ${session.calls}`, true, target)
+  const done = chat.invoke(dialog.call(id, name, text), session.request.tools, `model ${session.calls}`, true, target, "")
   finish(ref, session, done, change)
   return done
 }

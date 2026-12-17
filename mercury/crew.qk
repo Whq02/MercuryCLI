@@ -13,6 +13,7 @@ let seats: Map<string, int> = new Map()
 let offering = true
 let roster: helmLanesModelTypes.CrewSeat[] = []
 let faults: Map<string, string> = new Map()
+let halts: Map<string, bool> = new Map()
 
 function kit(): dialog.Tool[] {
   let offered: dialog.Tool[] = []
@@ -119,7 +120,7 @@ function call(part: dialog.Part, offered: dialog.Tool[], mut session: chat.Sessi
 function attempt(part: dialog.Part, offered: dialog.Tool[], mut crew: Crew): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   for (const tool of offered) {
     if (part.name == tool.name) {
-      chat.say(`> ${who(crew)}: ${part.name}`)
+      chat.told(crew.name == LEAD ? "" : crew.name, `> ${who(crew)}: ${part.name}`)
       try {
         return dialog.result(part.id, act(part.name, json.parse(part.text), crew), false)
       } catch (e: tools.Refused) {
@@ -131,7 +132,7 @@ function attempt(part: dialog.Part, offered: dialog.Tool[], mut crew: Crew): dia
       }
     }
   }
-  chat.say(`> ${who(crew)}: unknown tool`)
+  chat.told(crew.name == LEAD ? "" : crew.name, `> ${who(crew)}: unknown tool`)
   return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
 }
 
@@ -192,7 +193,7 @@ function failed(crew: Crew, text: string) uses screen {
   if (crew.name == LEAD) {
     chat.failed(text)
   } else {
-    chat.say(`seat ${crew.name}: ${text}`)
+    chat.told(crew.name, `seat ${crew.name}: ${text}`)
     blame(crew.name, text)
   }
 }
@@ -269,6 +270,7 @@ function obey(order: string) uses files, shell, screen, network, clock, random, 
   if (order.startsWith("clear ")) {
     chat.crewed(cleared(name))
   } else if (order.startsWith("stop ") && held(name)) {
+    halt(name)
     dismiss(name)
   }
 }
@@ -446,6 +448,19 @@ door function held(name: string): bool {
 
 door function hold(name: string, token: int) {
   seats.set(name, token)
+  halts.delete(name)
+}
+
+function halted(seat: string): bool {
+  return seat == "" ? chat.stopped() : halting(seat)
+}
+
+door function halting(seat: string): bool {
+  return halts.has(seat)
+}
+
+door function halt(seat: string) {
+  halts.set(seat, true)
 }
 
 door function drop(name: string): int {
@@ -535,7 +550,7 @@ function line(row: string): Line {
 }
 
 function asked(selector: string, name: string, effort: string): dialog.Request {
-  return { model: selector, instructions: prompts.seat(name, HOME), history: [], tools: kit(), maxOutput: 0, effort }
+  return { model: selector, instructions: prompts.seat(name, HOME), history: [], tools: kit(), maxOutput: 0, effort, seat: name }
 }
 
 function seat(on: callModelRouter.Opened, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
@@ -569,16 +584,18 @@ function seat(on: callModelRouter.Opened, name: string, allowed: bool, start: in
       try {
         status = chat.answer(target, request, session, allowed)
       } catch (e) {
-        chat.say(`seat ${name}: its turn stopped`)
+        chat.told(name, `seat ${name}: its turn stopped`)
       }
       const why = blamed(name)
       const spoken = report(request, status)
       const said = status == 0 || status == 130 || why == "" ? spoken : spoken == prompts.TURN_FAILED ? why : `${spoken}\n${why}`
       chat.crewed(change(name, status == 0 ? { state: "idle", doing: "", last: brief(said) } : status == 130 ? { state: "idle", doing: "", last: INTERRUPTED } : { state: "failed", doing: "", last: brief(why == "" ? said : why) }))
       try {
-        mailbox.write({ from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: said })
+        if (status != 130) {
+          mailbox.write({ from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: said })
+        }
       } catch (e: Interrupted) {
-        chat.say(`seat ${name}: its report was interrupted`)
+        chat.told(name, `seat ${name}: its report was interrupted`)
       }
     }
     if (stopping) {
@@ -589,7 +606,7 @@ function seat(on: callModelRouter.Opened, name: string, allowed: bool, start: in
 
 function goodbye(name: string): int uses files, screen {
   try {
-    mailbox.write({ from: name, to: LEAD, kind: "stopped", text: prompts.seatStopped(name) })
+    mailbox.write({ from: name, to: LEAD, kind: "stopped", text: halting(name) ? prompts.SEAT_INTERRUPTED : prompts.seatStopped(name) })
   } catch (e: Interrupted) {
     return goodbye(name)
   }

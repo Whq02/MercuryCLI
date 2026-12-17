@@ -19,7 +19,7 @@ function call(part: dialog.Part, confined: bool): dialog.Part uses files, shell,
   if (target.system == "macos" && !confined) {
     return launch(part.id, path, order.limit)
   }
-  const answer = tools.execute(part.id, { command: path, limit: order.limit }, confined)
+  const answer = tools.execute(part.id, { command: path, limit: order.limit }, confined, "")
   discard(image)
   return answer
 }

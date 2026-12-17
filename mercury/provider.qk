@@ -129,7 +129,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   }
   let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(request, target, headers, DEADLINE, sender, road)
   let newline = false
-  while (!stream.done && !acp.stopped() && !chat.stopped()) {
+  while (!stream.done && !acp.stopped() && !crew.halted(request.seat ?? "")) {
     const batch = driver.within(stream, GLANCE)
     if (!show) {
       continue

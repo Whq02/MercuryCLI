@@ -244,26 +244,26 @@ function output(id: string, done: shell.Output): dialog.Part {
   return dialog.result(id, cut(prompts.output(done.code, done.stdout, done.stderr)), done.code != 0)
 }
 
-function execute(id: string, given: Order, confined: bool): dialog.Part uses files, shell, clock {
+function execute(id: string, given: Order, confined: bool, seat: string): dialog.Part uses files, shell, clock {
   const unread = files.system() == "windows" ? "" : shellread.refusal(given.command)
   if (unread != "") {
     return dialog.result(id, unread, true)
   }
   try {
-    return watched(id, shell.start(given.command, { env: new Map(), confine: confined }), given.limit)
+    return watched(id, shell.start(given.command, { env: new Map(), confine: confined }), given.limit, seat)
   } catch (e: shell.NotStarted) {
     return dialog.result(id, prompts.NOT_STARTED, true)
   }
 }
 
-function watched(id: string, child: int, limit: int): dialog.Part uses shell, clock {
+function watched(id: string, child: int, limit: int, seat: string): dialog.Part uses shell, clock {
   const began = clock.now()
   let left = limit
   while (left > 0) {
     try {
       return output(id, shell.wait(child, left < GLANCE ? left : GLANCE))
     } catch (e: shell.TimedOut) {
-      if (chat.stopped()) {
+      if (crew.halted(seat)) {
         const seen = gathered(child)
         shell.stop(child)
         return output(id, seen)

@@ -30,10 +30,10 @@ door function confined(): bool {
   return confining
 }
 
-function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allowed: bool, target: route.Target): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allowed: bool, target: route.Target, seat: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   for (const tool of offered) {
     if (part.name == tool.name) {
-      say(`> ${source}: ${tool.name}`)
+      told(seat, `> ${source}: ${tool.name}`)
       try {
         if (part.name == "debug") {
           return debugging(part, allowed)
@@ -42,7 +42,7 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allow
           return quick(part)
         }
         if (part.name == "shell") {
-          return guarded(part, allowed)
+          return guarded(part, allowed, seat)
         }
         if (part.name == "image") {
           return images.invoke(part, target)
@@ -56,24 +56,24 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allow
       }
     }
   }
-  say(`> ${source}: unknown tool`)
+  told(seat, `> ${source}: unknown tool`)
   return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
 }
 
-door function guarded(part: dialog.Part, allowed: bool): dialog.Part uses files, shell, screen, clock {
+door function guarded(part: dialog.Part, allowed: bool, seat: string): dialog.Part uses files, shell, screen, clock {
   const order = tools.order(part, "command") catch (e) {
     return dialog.result(part.id, e.why, true)
   }
   const check = rules.command(order.command)
   if (check.refusal != "") {
-    say(visible(order.command))
+    told(seat, visible(order.command))
     return dialog.result(part.id, check.refusal, true)
   }
-  const refusal = prompt(order.command, allowed || check.granted, files.system())
+  const refusal = prompt(order.command, allowed || check.granted, files.system(), seat)
   if (refusal != "") {
     return dialog.result(part.id, refusal, true)
   }
-  return tools.execute(part.id, order, confined())
+  return tools.execute(part.id, order, confined(), seat)
 }
 
 door function debugging(part: dialog.Part, allowed: bool): dialog.Part uses files, shell, screen {
@@ -81,17 +81,17 @@ door function debugging(part: dialog.Part, allowed: bool): dialog.Part uses file
 }
 
 door function approve(command: string, allowed: bool): string uses screen {
-  return prompt(command, allowed, "")
+  return prompt(command, allowed, "", "")
 }
 
-door function prompt(command: string, allowed: bool, system: string): string uses screen {
+door function prompt(command: string, allowed: bool, system: string, seat: string): string uses screen {
   const shown = visible(command)
   if (allowed || always) {
-    say(shown)
+    told(seat, shown)
     return ""
   }
   if (!screen.canAsk()) {
-    say(shown)
+    told(seat, shown)
     return prompts.NO_TERMINAL
   }
   const away = suspend()
@@ -199,7 +199,7 @@ function direct(line: string, mut request: dialog.Request, mut session: Session,
     return 2
   }
   session.user += 1
-  const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : invoke(part, request.tools, `user ${session.user}`, allowed, target)
+  const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : invoke(part, request.tools, `user ${session.user}`, allowed, target, "")
   request.history.push({ role: "user", parts: [dialog.text(prompts.ranByUser(part.name, part.text, result.failed, result.text))] })
   if (result.failed) {
     say(result.text)
@@ -226,7 +226,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         if (partial.length > 0) {
           request.history.push({ role: "assistant", parts: partial, at: clock.now() })
         }
-        if (stopped()) {
+        if (crew.halted(request.seat ?? "")) {
           request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
           return 130
         }
@@ -236,7 +236,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       }
       request.history.push({ role: "assistant", parts: reply.parts, at: clock.now(), usage: reply.usage })
       crew.replied(session.crew, reply.usage)
-      const halted = stopped()
+      const halted = crew.halted(request.seat ?? "")
       let results: dialog.Part[] = []
       for (const part of reply.parts) {
         if (part.kind == "call") {
@@ -248,7 +248,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
             results.push(input)
           } else {
             crew.running(session.crew, part)
-            const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : invoke(input, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target)
+            const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : invoke(input, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target, request.seat ?? "")
             crew.finished(session.crew, result)
             results.push(result)
           }
@@ -258,7 +258,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         return 0
       }
       request.history.push({ role: "user", parts: results, at: clock.now() })
-      if (halted) {
+      if (halted || crew.halted(request.seat ?? "")) {
         request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE)], at: clock.now() })
         return 130
       }
@@ -786,6 +786,14 @@ door function switched(model: string, effort: string, usage: providerUsage.Activ
     app.state.model = model
     app.state.effort = effort
     app.state.usage = usage
+  }
+}
+
+door function told(seat: string, text: string) uses screen {
+  if (app == null) {
+    screen.error(text)
+  } else if (seat == "") {
+    app.state.status = text
   }
 }
 

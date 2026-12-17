@@ -169,6 +169,8 @@ function lastPost(kind: string, text: string): string {
 
 const NO_SEATS = "no seats"
 
+const SEAT_INTERRUPTED = "interrupted by the operator on its screen"
+
 function seatStopped(name: string): string {
   return `seat ${name} stopped`
 }
