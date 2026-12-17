@@ -7,6 +7,10 @@ type Refused = { why: string }
 
 type Order = { command: string, limit: int }
 
+function catalogue(): dialog.Tool[] {
+  return prompts.offered(LONGEST, MATCHES, debug.LONGEST, schedule.YEAR)
+}
+
 function invoke(part: dialog.Part): dialog.Part uses files {
   try {
     return dialog.result(part.id, fileCall(part), false)
@@ -45,7 +49,7 @@ function run(name: string, given: json.Value): string uses files fails Refused {
 
 function offered(): string {
   let names: string[] = []
-  for (const t of prompts.offered()) {
+  for (const t of catalogue()) {
     names.push(t.name)
   }
   return names.join(", ")
@@ -179,7 +183,7 @@ function seek(args: Map<string, json.Value>): string uses files fails Refused {
     fail Refused { why: prompts.unreadablePath(given) }
   }
   if (found.length == MATCHES) {
-    found.push(prompts.stoppedAt())
+    found.push(prompts.stoppedAt(MATCHES))
   }
   return found.length == 0 ? prompts.NO_LINE : found.join("\n")
 }
@@ -228,7 +232,7 @@ function order(part: dialog.Part, name: string): Order fails Refused {
     const args = only(json.parse(part.text), 2)
     const limit = args.get("timeoutMs")
     if (limit == null || limit.kind != "int" || limit.int < 1 || limit.int > LONGEST) {
-      fail Refused { why: prompts.timeoutRange() }
+      fail Refused { why: prompts.timeoutRange(LONGEST) }
     }
     return { command: field(args, name), limit: limit.int }
   } catch (e: json.BadJson) {

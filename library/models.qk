@@ -154,7 +154,7 @@ door function send(request: dialog.Request): dialog.Reply uses models fails Mode
       fail ModelError { kind: "auth", message: e.why }
     }
   }
-  let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(request, target, headers, DEADLINE, connectwire.empty())
+  let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(request, target, headers, DEADLINE, connectwire.empty(), anthropicClient.keyRoad())
   while (!stream.done) {
     driver.next(stream)
   }
