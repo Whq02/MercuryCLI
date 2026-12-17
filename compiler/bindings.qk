@@ -449,7 +449,7 @@ function foreign(key: string): string {
     case "Number": return `read text with parseInt(s), parseFloat(s) or Number(s): Number gives only Number.isNaN`
     case "Array": return `copy a list with xs.slice(), or make one with repeat(x, n) or range(n): Array gives only Array.isArray`
     case "Error": return `declare a failure of your own, as in type Broken = { message: string }, and fail Broken { message }: there is no Error`
-    case "Promise": return `spawn f(x) gives a Job<T>, and await gives its T: there is no Promise`
+    case "Promise": return `spawn f(x) gives a Job<T>, and await gives its T; for Promise.all, spawn each call into a list of jobs and await each one: there is no Promise`
     case "any":
     case "unknown":
     case "object": return `name the type the value has, or json.Value for any JSON: there is no ${name}`

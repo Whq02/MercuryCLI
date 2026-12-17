@@ -474,6 +474,9 @@ function missing(t: schema.Tree, receiver: int, name: string, ty: int): string {
     case typekey.MAP:
       return `${head}: call get, set, has, delete, keys or values`
   }
+  if (ty == typekey.INT || ty == typekey.FLOAT || ty == typekey.BOOL) {
+    return name == "toFixed" || name == "toPrecision" ? `${head}: write String(${r}), or build the digits from Math.round(${r} * 10) for one place` : `${head}: a ${t.types[ty]} has no methods, so use an operator or pass ${r} to a function`
+  }
   return `${head}: pass ${r} to a function instead, as in ${name}(${r})`
 }
 
@@ -500,7 +503,7 @@ function texts(r: string, name: string): string {
 
 function items(t: schema.Tree, r: string, name: string, ty: int): string {
   switch (name) {
-    case "forEach": return `for (const x of ${r}) and put the arrow's body after it`
+    case "forEach": return `for (const x of ${r}) and put the arrow's body after it, or for (let i = 0; i < ${r}.length; i += 1) when it takes an index too`
     case "findIndex": return `a loop, for (let i = 0; i < ${r}.length; i += 1), that stops at the first match`
     case "shift": return `${r}[0] to read the first, then ${r} = ${r}.slice(1)`
     case "unshift": return `${r} = [x, ...${r}]`

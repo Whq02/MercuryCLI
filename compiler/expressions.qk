@@ -185,6 +185,17 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
   if (jsonform.typed(t, b, id, t.types[actual], t.types[expected])) {
     return true
   }
+  if (t.forms[actual] == typekey.JOB && t.forms[want] == typekey.JOB && jobtypes.result(t.types[actual]) == jobtypes.result(t.types[want])) {
+    let covered = true
+    for (const failure of jobtypes.failures(t.types[actual])) {
+      if (jobtypes.failures(t.types[want]).indexOf(failure) < 0) {
+        covered = false
+      }
+    }
+    if (covered) {
+      return true
+    }
+  }
   if (b.error == "") {
     b.misfit = id
     b.wanted = expected
@@ -209,6 +220,9 @@ function remedy(t: schema.Tree, b: schema.Table, id: int, actual: int, expected:
   }
   if (expected == typekey.BOOL && actual != typekey.BOOL) {
     return ": write a ?? b for a fallback, since && and || take bool outside a condition"
+  }
+  if (t.forms[actual] == typekey.JOB && t.forms[typekey.base(t, expected)] == typekey.JOB) {
+    return ": a job's type names what it fails with, so write " + t.types[actual] + " there"
   }
   if (t.forms[actual] == typekey.JOB) {
     return ": await it first, as in await " + (named ? x : "job")

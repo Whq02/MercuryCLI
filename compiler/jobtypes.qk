@@ -14,7 +14,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (t.forms[found] == typekey.JOB) {
       return typekey.id(t, b, result(t.types[found]))
     }
-    diag.reject(t, b, operand, `await a job, not ${t.types[found]}`)
+    diag.reject(t, b, operand, `await a job, not ${t.types[found]}: a call gives its value directly, so drop the await, or spawn the call first, as in const j = spawn f(x), then await j`)
     return 0
   }
   if (t.nodes[id].kids.length == 2) {
