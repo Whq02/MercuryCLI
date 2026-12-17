@@ -1,0 +1,87 @@
+const CLASS_WORDS = ["default", "gpt", "glm", "kimi", "deepseek", "grok", "compat", "huggingface", "local", "gemini", "openrouter", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock", "meta", "inherit"]
+const QUALIFIED = ["compat/", "huggingface/", "local/", "openrouter/", "nous/", "zen/"]
+const FIRST_PARTY_FAMILY_WORDS = ["fable", "mythos", "opus", "sonnet", "haiku"]
+
+function isModelFamilyWord(word: string): bool {
+  const lowered = word.trim().toLowerCase()
+  if (lowered == "anthropic" || FIRST_PARTY_FAMILY_WORDS.includes(lowered)) {
+    return true
+  }
+  for (const row of route.logins()) {
+    const name = modelaccess.loginName(row[0])
+    const mark = name.indexOf("/")
+    if ((mark < 0 ? name : name.slice(0, mark)) == lowered) {
+      return true
+    }
+  }
+  return false
+}
+
+function reachableModelEntries(): modelNameMatcher.ModelNameEntry[] {
+  let entries: modelNameMatcher.ModelNameEntry[] = []
+  for (const option of modelOptions.getModelOptions()) {
+    entries.push({ id: option.value, name: option.label })
+  }
+  return entries
+}
+
+function entriesOnRoadOf(typed: string): modelNameMatcher.ModelNameEntry[] {
+  const road = route.pick(typed)
+  const entries = reachableModelEntries()
+  if (road == null) {
+    return entries
+  }
+  return entries.filter(entry => (route.pick(entry.id)?.family ?? "") == road.family)
+}
+
+function matchReachableModelName(typed: string): modelNameMatcher.ModelNameMatch | null {
+  const lowered = typed.trim().toLowerCase()
+  if (lowered == "" || modelAliases.isModelAlias(lowered) || isModelFamilyWord(lowered) || CLASS_WORDS.includes(lowered)) {
+    return null
+  }
+  for (const prefix of QUALIFIED) {
+    if (lowered.startsWith(prefix)) {
+      return null
+    }
+  }
+  const window = engineModel.hasContext1mSuffix(lowered) ? typed.trim().slice(typed.trim().length - engineModel.CONTEXT_SUFFIX.length) : ""
+  const bare = typed.trim().slice(0, typed.trim().length - window.length)
+  const matched = modelNameMatcher.matchModelName(bare, entriesOnRoadOf(bare), engineModel.declaredIds())
+  if (window != "" && matched.kind == "exact") {
+    return { kind: "exact", typed: matched.typed, id: `${matched.id}${window}` }
+  }
+  if (window != "" && matched.kind == "match") {
+    return { kind: "match", typed: matched.typed, id: `${matched.id}${window}`, said: `${typed.trim()} \u{2192} ${matched.id}${window}` }
+  }
+  return matched
+}
+
+function labelsOf(ids: string[]): string[] {
+  let names: string[] = []
+  for (const id of ids) {
+    names.push(engineModel.renderModelName(id))
+  }
+  return names
+}
+
+function modelNameAskWords(match: modelNameMatcher.ModelNameMatch): string {
+  if (match.kind == "ambiguous") {
+    const names = labelsOf(match.candidates)
+    const list = names.length <= 2 ? names.join(" or ") : `${names.slice(0, names.length - 1).join(", ")} or ${names[names.length - 1]}`
+    return `'${match.typed}' could be ${list} \u{2014} pick a row below`
+  }
+  if (match.kind == "none") {
+    return match.nearest.length == 0 ? `'${match.typed}' names no listed model \u{2014} pick a row below` : `'${match.typed}' names no listed model (nearest: ${labelsOf(match.nearest).join(" \u{b7} ")}); pick a row below`
+  }
+  return ""
+}
+
+function modelNameHeadlessRefusal(match: modelNameMatcher.ModelNameMatch, flag: string): string {
+  if (match.kind == "ambiguous") {
+    return `${flag} '${match.typed}' could be ${match.candidates.join(" or ")} \u{2014} name one.`
+  }
+  if (match.kind == "none") {
+    return match.nearest.length == 0 ? `${flag} '${match.typed}' names no listed model.` : `${flag} '${match.typed}' names no listed model \u{2014} nearest: ${match.nearest.join(" \u{b7} ")}.`
+  }
+  return ""
+}

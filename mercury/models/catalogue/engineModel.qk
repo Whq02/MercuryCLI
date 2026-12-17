@@ -113,27 +113,22 @@ const ALIASES: Map<string, string> = {
   gpt: "gpt-6.3-astra"
 }
 
+function declaredIds(): string[] {
+  return [...DISPLAY_NAMES.keys()]
+}
+
 function parseUserSpecifiedModel(input: string): string {
-  const trimmed = input.trim()
-  const bare = normalizeModelStringForAPI(trimmed).trim()
-  const lowered = bare.toLowerCase()
-  const alias = ALIASES.get(lowered)
+  const bare = normalizeModelStringForAPI(input.trim()).trim()
+  const reattach = hasContext1mSuffix(input.trim()) ? CONTEXT_SUFFIX : ""
+  const alias = ALIASES.get(bare.toLowerCase())
   if (alias != null) {
-    return alias
+    return `${alias}${reattach}`
   }
-  for (const [id, name] of DISPLAY_NAMES) {
-    if (name.toLowerCase() == lowered) {
-      return id
+  if (route.pick(bare) == null) {
+    const resolved = modelSpellingFold.resolveCatalogueSpelling(bare)
+    if (resolved != null) {
+      return `${resolved}${reattach}`
     }
   }
-  const spelled = lowered.split(" ").join("-")
-  if (gptDisplayName(spelled) != null && lowered.startsWith("gpt")) {
-    return spelled
-  }
-  for (const family of ["fable", "mythos", "opus", "sonnet", "haiku"]) {
-    if (spelled.startsWith(`${family}-`)) {
-      return `claude-${spelled.split(".").join("-")}`
-    }
-  }
-  return bare
+  return input.trim()
 }

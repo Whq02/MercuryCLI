@@ -67,41 +67,48 @@ function setting(target: route.Target, selector: string, allowed: bool): string 
   return target.family == "local" ? `${asking}local ${target.wire} ${target.model} ${target.port}` : `${asking}chat ${selector}`
 }
 
-const ANTHROPIC_ROWS = ["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5", "claude-mythos-5", "claude-opus-5", "claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-4-5", "claude-haiku-4-5"]
-const OPENAI_ROWS = ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6-cyber", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.6-cyber", "gpt-5.5", "gpt-5.5-pro", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2", "gpt-5.2-pro"]
-
-function familyRows(heading: string, ids: string[], signedIn: string, current: string): picker.Row[] {
+function groupRows(heading: string, group: string, signedIn: string, current: string): picker.Row[] {
   let rows = [picker.heading(`\u{2500} ${heading} \u{2500}`)]
-  for (const id of ids) {
-    const target = route.pick(id)
+  for (const option of modelOptions.getModelOptions()) {
+    const target = option.group == group ? route.pick(option.value) : null
     if (target != null) {
       const levels = modelEffort.selectableEffortLevels(target)
       const dial = levels.length == 0 ? "no effort setting" : `effort ${levels[0]}\u{2026}${levels[levels.length - 1]}`
-      const row = picker.item(engineModel.renderModelName(id), `${id} \u{b7} ${dial}${signedIn == "" ? "" : ` \u{b7} ${signedIn}`}`, `/model ${id}`)
-      rows.push(id == current ? { ...row, state: "current" } : row)
+      const row = picker.item(option.label, `${option.value} \u{b7} ${dial}${signedIn == "" ? "" : ` \u{b7} ${signedIn}`}`, `/model ${option.value}`)
+      rows.push(option.value == current ? { ...row, state: "current" } : row)
     }
   }
   return rows
 }
 
-door function signedInWords(family: string): string uses secrets {
-  const target = route.pick(family == "anthropic" ? ANTHROPIC_ROWS[0] : OPENAI_ROWS[0])
-  if (target == null) {
-    return ""
+door function signedInWords(family: string, group: string): string uses secrets {
+  for (const option of modelOptions.getModelOptions()) {
+    const target = option.group == group ? route.pick(option.value) : null
+    if (target != null) {
+      return callModelRouter.signedIn(target) == "" ? "" : `not signed in \u{2014} /logins ${family}`
+    }
   }
-  return callModelRouter.signedIn(target) == "" ? "" : `not signed in \u{2014} /logins ${family}`
+  return ""
 }
 
-function modelPicker(chatting: chat.Chatting): picker.Picker uses secrets {
-  let rows = familyRows("Anthropic", ANTHROPIC_ROWS, signedInWords("anthropic"), chatting.selector)
-  for (const row of familyRows("OpenAI", OPENAI_ROWS, signedInWords("openai"), chatting.selector)) {
+function modelRows(chatting: chat.Chatting): picker.Row[] uses secrets {
+  let rows = groupRows("Anthropic", modelOptions.ANTHROPIC_MODEL_GROUP, signedInWords("anthropic", modelOptions.ANTHROPIC_MODEL_GROUP), chatting.selector)
+  for (const row of groupRows("OpenAI", modelOptions.OPENAI_MODEL_GROUP, signedInWords("openai", modelOptions.OPENAI_MODEL_GROUP), chatting.selector)) {
     rows.push(row)
   }
   if (chatting.target.family == "local") {
     rows.push(picker.heading("\u{2500} this machine \u{2500}"))
     rows.push({ ...picker.item(chatting.target.model, localfamily.name(chatting.target), `/model ${localfamily.name(chatting.target)}`), state: "current" })
   }
-  return picker.at(picker.list("model", readout(current(chatting), chatting.effort), rows), `/model ${chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector}`)
+  return rows
+}
+
+function modelPicker(chatting: chat.Chatting): picker.Picker uses secrets {
+  return picker.at(picker.list("model", readout(current(chatting), chatting.effort), modelRows(chatting)), `/model ${chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector}`)
+}
+
+function modelNameAsk(chatting: chat.Chatting, notice: string, filter: string): picker.Picker uses secrets {
+  return picker.settled({ ...picker.search("model", "Models", modelRows(chatting)), title: notice, query: filter })
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
@@ -118,15 +125,24 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     chat.note(USAGE)
     return "done"
   }
+  const matched = modelNameRoad.matchReachableModelName(trimmed)
+  if (matched != null && (matched.kind == "ambiguous" || matched.kind == "none")) {
+    if (!chat.pick(modelNameAsk(chatting, modelNameRoad.modelNameAskWords(matched), trimmed))) {
+      chatting.status = 1
+      chat.note(modelNameRoad.modelNameHeadlessRefusal(matched, "/model"))
+    }
+    return "done"
+  }
+  const said = matched != null && matched.kind == "match" ? `${matched.said}\n` : ""
   try {
-    const result = settled(current(chatting), callModelRouter.open(trimmed, chatting.effort), chatting.effort)
+    const result = settled(current(chatting), callModelRouter.open(matched != null && (matched.kind == "exact" || matched.kind == "match") ? matched.id : trimmed, chatting.effort), chatting.effort)
     if (result.changed) {
       chatting.target = result.opened.target
       chatting.selector = result.opened.selector
       chatting.kept.setting = setting(chatting.target, chatting.selector, chatting.allowed)
       chat.switched(chatting.selector, result.opened.label, providerUsage.activeSourceUsage(chatting.selector))
     }
-    chat.note(result.message)
+    chat.note(`${said}${result.message}`)
   } catch (e: callModelRouter.Refused) {
     chatting.status = 1
     chat.note(callModelRouter.words(e))

@@ -7,7 +7,8 @@ function declaredRouteOf(model: string): route.Target | null {
 }
 
 function resolve(model: string, effort: string): Opened fails Refused {
-  const selector = engineModel.parseUserSpecifiedModel(model)
+  const matched = modelNameRoad.matchReachableModelName(model)
+  const selector = engineModel.parseUserSpecifiedModel(matched != null && (matched.kind == "exact" || matched.kind == "match") ? matched.id : model)
   const target = route.pick(selector)
   if (target == null) {
     fail Refused { kind: "model", model: model.trim(), effort, login: "" }

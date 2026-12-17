@@ -1,0 +1,17 @@
+const ANTHROPIC_MODEL_GROUP = "Mercury \u{2014} Anthropic models"
+const OPENAI_MODEL_GROUP = "Mercury \u{2014} OpenAI models"
+const ANTHROPIC_ROWS = ["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5", "claude-mythos-5", "claude-opus-5", "claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-4-5", "claude-haiku-4-5"]
+const OPENAI_ROWS = ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6-cyber", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.6-cyber", "gpt-5.5", "gpt-5.5-pro", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2", "gpt-5.2-pro"]
+
+type ModelOption = { value: string, label: string, group: string }
+
+function getModelOptions(): ModelOption[] {
+  let options: ModelOption[] = []
+  for (const id of ANTHROPIC_ROWS) {
+    options.push({ value: id, label: engineModel.renderModelName(id), group: ANTHROPIC_MODEL_GROUP })
+  }
+  for (const id of OPENAI_ROWS) {
+    options.push({ value: id, label: engineModel.renderModelName(id), group: OPENAI_MODEL_GROUP })
+  }
+  return options
+}

@@ -1,0 +1,23 @@
+function foldModelSpelling(value: string): string {
+  let folded = ""
+  for (const ch of value.toLowerCase()) {
+    if (!" \t.-".includes(ch)) {
+      folded += ch
+    }
+  }
+  return folded
+}
+
+function resolveCatalogueSpelling(bare: string): string | null {
+  const want = foldModelSpelling(engineModel.normalizeModelStringForAPI(bare))
+  if (want.length == 0) {
+    return null
+  }
+  let hits: string[] = []
+  for (const row of modelOptions.getModelOptions()) {
+    if ((foldModelSpelling(row.value) == want || foldModelSpelling(row.label) == want) && !hits.includes(row.value)) {
+      hits.push(row.value)
+    }
+  }
+  return hits.length == 1 ? hits[0] : null
+}
