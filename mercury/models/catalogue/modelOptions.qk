@@ -485,14 +485,20 @@ function listStateOf(source: compatRoadCatalogue.Source, failed: string | null):
   return { kind: "unread", count: 0, reading: failed == null, error: failed }
 }
 
-function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails xaiCatalogue.NotYet | metaCatalogue.NotYet | mistralCatalogue.NotYet | zenCatalogue.NotYet | togetherCatalogue.NotYet | meliousCatalogue.NotYet | orcarouterCatalogue.NotYet | qwenCatalogue.NotYet | devinCatalogue.NotYet | moonshotCatalogue.NotYet {
+function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails xaiCatalogue.NotYet | zenCatalogue.NotYet | togetherCatalogue.NotYet | meliousCatalogue.NotYet | orcarouterCatalogue.NotYet | qwenCatalogue.NotYet | devinCatalogue.NotYet | moonshotCatalogue.NotYet {
   switch (provider) {
     case "zai": return { pins: zaiCatalogue.zaiCatalogueRows() }
     case "moonshot": return { pins: moonshotCatalogue.moonshotCatalogueRows(credentialed) }
     case "deepseek": return { pins: deepseekCatalogue.deepseekCatalogueRows() }
     case "xai": return { pins: xaiCatalogue.xaiCatalogueRows(credentialed) }
-    case "meta": return { pins: metaCatalogue.metaCatalogueRows(credentialed) }
-    case "mistral": return { pins: mistralCatalogue.mistralCatalogueRows(credentialed) }
+    case "meta":
+      const meta = metaCatalogue.metaCatalogueRows()
+      const metaRead = metaCatalogue.getCachedMetaCatalogue()
+      return { pins: meta.rows.map(row => pinOf(row, metaPins.metaDisplayPin(row.id) == null)), state: listStateOf(meta.source, metaRead?.lastError) }
+    case "mistral":
+      const mistral = mistralCatalogue.mistralCatalogueRows()
+      const mistralRead = mistralCatalogue.getCachedMistralCatalogue()
+      return { pins: mistral.rows.map(row => pinOf(row, mistralPins.mistralDisplayPin(row.id) == null)), state: listStateOf(mistral.source, mistralRead?.lastError) }
     case "zen": return { pins: zenCatalogue.zenCatalogueRows(credentialed) }
     case "minimax":
       const minimax = minimaxCatalogue.minimaxCatalogueRows()

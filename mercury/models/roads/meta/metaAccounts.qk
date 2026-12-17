@@ -1,0 +1,5 @@
+const META_API_BASE = "https://api.meta.ai/v1"
+
+function metaApiBase(): string {
+  return META_API_BASE
+}
