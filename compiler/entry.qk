@@ -71,7 +71,7 @@ function literal(mut t: schema.Tree, id: int): int {
     t.nodes[id].tag = tag.NONE_LIT
   }
   const kind = t.nodes[id].tag
-  if (kind < tag.INTEGER || kind > tag.MAP_LIT) {
+  if ((kind < tag.INTEGER || kind > tag.MAP_LIT) && kind != tag.FLOAT_LIT) {
     return id
   }
   for (const kid of t.nodes[id].kids) {
