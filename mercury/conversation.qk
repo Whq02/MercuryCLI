@@ -272,7 +272,16 @@ function ended(turn: int, status: int, turns: dialog.Turn[], user: int, model: i
     json.quote(turns[i].role, out)
     out.push(",\"parts\":[")
     parts(turns[i].parts, out)
-    out.push("]}")
+    out.push("]")
+    const at = turns[i].at
+    if (at != null) {
+      out.push(`,"at":${at}`)
+    }
+    const usage = turns[i].usage
+    if (usage != null) {
+      out.push(`,"usage":{"input":${usage.input},"output":${usage.output},"cached":${usage.cached},"reasoning":${usage.reasoning},"total":${usage.total},"written":${usage.written}}`)
+    }
+    out.push("}")
   }
   out.push("]}")
   return out.join("")
