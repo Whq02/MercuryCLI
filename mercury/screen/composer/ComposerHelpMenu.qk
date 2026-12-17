@@ -49,5 +49,9 @@ function ComposerHelpMenu(availableColumns: int, system: string, dimColor: bool,
     }
     out.push(style.paint(wrap.clip(line, max(1, availableColumns), "\u{2026}"), look))
   }
+  if (cockpitActive) {
+    out.push("")
+    out.push(style.paint(wrap.clip("tab \u{2014} focus cockpit rails \u{b7} /help \u{2014} all commands + shortcuts", max(1, availableColumns), "\u{2026}"), look))
+  }
   return out
 }
