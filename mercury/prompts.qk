@@ -281,6 +281,10 @@ function grouped(n: int): string {
   return out
 }
 
+function readFileCall(quoted: string): string {
+  return `read(path: ${quoted})`
+}
+
 function toolUseError(message: string): string {
   return `<tool_use_error>${message}</tool_use_error>`
 }
