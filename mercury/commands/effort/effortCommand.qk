@@ -77,3 +77,23 @@ function wanted(args: string): string | null {
   }
   return effortLadder.normalizeEffortLevelString(lower)
 }
+
+function saved(): string uses files, shell {
+  return effortLadder.normalizeEffortLevelString(settings.text("engine", "effort")) ?? ""
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
+  const want = wanted(args)
+  const model = engineModel.renderModelName(chatting.selector)
+  const trouble = want == null ? "" : settings.updateSettingsForSource("engine", "effort", want == "" ? null : { kind: "string", string: want })
+  const result = executeEffort(args, chatting.effort, chatting.target, model, trouble)
+  if (result.changed) {
+    chatting.effort = result.value
+    const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
+    chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
+  } else if (want != null || !(HELP_TOKENS.includes(args.trim().toLowerCase()) || INFO_TOKENS.includes(args.trim().toLowerCase()))) {
+    chatting.status = 1
+  }
+  chat.note(result.message)
+  return "done"
+}

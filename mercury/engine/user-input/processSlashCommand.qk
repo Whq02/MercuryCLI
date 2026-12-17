@@ -72,7 +72,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "context":
       return unbuilt(command)
     case "effort":
-      return unbuilt(command)
+      return effortCommand.call(args, chatting)
     case "zen":
       return unbuilt(command)
     case "exit":
@@ -84,7 +84,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "keys":
       return unbuilt(command)
     case "model":
-      return unbuilt(command)
+      return modelCommand.call(args, chatting)
     case "title":
       return unbuilt(command)
     case "usage":

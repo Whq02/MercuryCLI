@@ -56,3 +56,40 @@ function settled(current: callModelRouter.Opened, next: callModelRouter.Opened, 
   }
   return { message: `Model set to ${label}${crossProviderNote(current.target, next.target)}${effortParenthetical(next, requested)}`, changed: true, opened: next }
 }
+
+function current(chatting: chat.Chatting): callModelRouter.Opened {
+  const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
+  return { target: chatting.target, selector: chatting.selector, effort: truth.wire, label: truth.supportsEffort ? truth.label : "", adjustedFrom: truth.adjustedFrom }
+}
+
+function setting(target: route.Target, selector: string, allowed: bool): string {
+  const asking = allowed ? "" : "--ask "
+  return target.family == "local" ? `${asking}local ${target.wire} ${target.model} ${target.port}` : `${asking}chat ${selector}`
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
+  const trimmed = args.trim()
+  const lowered = trimmed.toLowerCase()
+  if (trimmed == "" || COMMON_INFO_ARGS.includes(lowered)) {
+    chat.note(trimmed == "" ? `${readout(current(chatting), chatting.effort)} \u{b7} /model <modelName> sets the model` : readout(current(chatting), chatting.effort))
+    return "done"
+  }
+  if (COMMON_HELP_ARGS.includes(lowered)) {
+    chat.note(USAGE)
+    return "done"
+  }
+  try {
+    const result = settled(current(chatting), callModelRouter.open(trimmed, chatting.effort), chatting.effort)
+    if (result.changed) {
+      chatting.target = result.opened.target
+      chatting.selector = result.opened.selector
+      chatting.kept.setting = setting(chatting.target, chatting.selector, chatting.allowed)
+      chat.switched(chatting.selector, result.opened.label, providerUsage.activeSourceUsage(chatting.selector))
+    }
+    chat.note(result.message)
+  } catch (e: callModelRouter.Refused) {
+    chatting.status = 1
+    chat.note(callModelRouter.words(e))
+  }
+  return "done"
+}

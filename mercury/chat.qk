@@ -8,7 +8,7 @@ const NOTICE = 4000
 
 type Session = { user: int, model: int, crew: crew.Crew }
 
-type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null }
+type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
 type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[] }
 
@@ -289,6 +289,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
   const note: conversation.Begin = json.parse(begun)
   let session: Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed) }
   request.history = past.history
+  request.effort = note.effort ?? ""
   const prior = request.history.length
   let status = 0
   if (note.parts.length == 0 && written(note.line)) {
@@ -311,6 +312,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
   if (opened.last == text) {
     return opened.status
   }
+  opened.effort = modelEffort.resolveEffortTruth(target, effortCommand.saved()).wire
   const kept = conversation.run(target, selector, allowCommands, opened, text, [dialog.text(text)])
   crew.close()
   return kept == null ? 70 : kept.status
@@ -321,13 +323,13 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   if (opened == null) {
     return 70
   }
-  let chatting: Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null }
-  const status = begin() ? shown(target, selector, allowCommands, chatting) : lined(target, selector, allowCommands, chatting)
+  let chatting: Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.saved() }
+  const status = begin() ? shown(allowCommands, chatting) : lined(allowCommands, chatting)
   crew.close()
   return status
 }
 
-function lined(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets {
+function lined(allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets {
   while (true) {
     if (screen.isTerminal()) {
       screen.write("> ")
@@ -340,7 +342,7 @@ function lined(target: route.Target, selector: string, allowCommands: bool, mut 
     if (ran == "close") {
       return chatting.status
     }
-    if (ran == "raw" && !entered(target, selector, allowCommands, chatting, line)) {
+    if (ran == "raw" && !entered(chatting.target, chatting.selector, allowCommands, chatting, line)) {
       return 70
     }
   }
@@ -353,8 +355,8 @@ function commanded(mut chatting: Chatting, line: string): processSlashCommand.An
   return processSlashCommand.processSlashCommand(line, chatting)
 }
 
-function shown(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets {
-  dressed(fresh(selector, allowCommands, chatting.kept.record), clock.now())
+function shown(allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets {
+  dressed(fresh(chatting, allowCommands), clock.now())
   watch()
   while (true) {
     const act = await spawn asked()
@@ -368,12 +370,12 @@ function shown(target: route.Target, selector: string, allowCommands: bool, mut 
       continue
     }
     began(act.text, clock.now())
-    const alive = entered(target, selector, allowCommands, chatting, act.text)
+    const alive = entered(chatting.target, chatting.selector, allowCommands, chatting, act.text)
     if (!alive) {
       screen.error(end())
       return 70
     }
-    settled(conversation.history(chatting.kept.record), providerUsage.activeSourceUsage(selector), clock.now())
+    settled(conversation.history(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), clock.now())
   }
 }
 
@@ -449,6 +451,7 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
   }
   if (sending) {
     let kept = chatting.kept
+    kept.effort = modelEffort.resolveEffortTruth(target, chatting.effort).wire
     const next = conversation.run(target, selector, allowCommands, kept, line, parts)
     if (next == null) {
       return false
@@ -459,9 +462,13 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
   return true
 }
 
-function fresh(selector: string, allowCommands: bool, record: string): AppStateStore.AppState uses files, shell, secrets {
+function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState uses files, shell, secrets {
+  const selector = chatting.selector
+  const record = chatting.kept.record
+  const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
   let state = AppStateStore.getDefaultAppState()
   state.model = selector
+  state.effort = truth.supportsEffort ? truth.label : ""
   state.system = files.system()
   state.depth = compositor.depth()
   state.zone = localtime.load()
@@ -611,6 +618,14 @@ door function failed(text: string) uses screen {
     }
     streamToScreen.failed(live, text, asked)
     app.state.live = live
+  }
+}
+
+door function switched(model: string, effort: string, usage: providerUsage.ActiveSourceUsage) {
+  if (app != null) {
+    app.state.model = model
+    app.state.effort = effort
+    app.state.usage = usage
   }
 }
 

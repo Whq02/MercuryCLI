@@ -1,14 +1,14 @@
 type Note =
   | { kind: "chat" }
-  | { kind: "begin", turn: int, build: string, setting: string, line: string, parts: dialog.Part[] }
+  | { kind: "begin", turn: int, build: string, setting: string, line: string, parts: dialog.Part[], effort?: string }
   | { kind: "end", turn: int, status: int, user: int, model: int, turns: dialog.Turn[] }
   | { kind: "lost", turn: int, line: string }
 
-type Begin = { turn: int, line: string, parts: dialog.Part[] }
+type Begin = { turn: int, line: string, parts: dialog.Part[], effort?: string }
 
 type Past = { history: dialog.Turn[], user: int, model: int }
 
-type Kept = { record: string, setting: string, status: int, last: string }
+type Kept = { record: string, setting: string, status: int, last: string, effort: string }
 
 type Read = { text: string, turn: int, status: int, last: string, begun: string, start: int }
 
@@ -17,7 +17,7 @@ function open(target: route.Target, selector: string, allowed: bool, record: str
   if (found == null) {
     return null
   }
-  const kept: Kept = { record: record, setting: setting, status: found.status, last: found.last }
+  const kept: Kept = { record: record, setting: setting, status: found.status, last: found.last, effort: "" }
   const path = `${record}.turn`
   const present = entries(path) catch (e) {
     chat.say("cannot open the record")
@@ -143,7 +143,11 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: Ke
   text("line", line, out)
   out.push(",\"parts\":[")
   parts(given, out)
-  out.push("]}")
+  out.push("]")
+  if (kept.effort != "") {
+    text("effort", kept.effort, out)
+  }
+  out.push("}")
   const begun = out.join("")
   if (!keep(kept.record, begun)) {
     return null

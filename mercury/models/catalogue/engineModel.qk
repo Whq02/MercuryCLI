@@ -19,7 +19,11 @@ const DISPLAY_NAMES: Map<string, string> = {
   "claude-sonnet-4-6": "Sonnet 4.6",
   "claude-sonnet-4-5-20250929": "Sonnet 4.5",
   "claude-haiku-5-5": "Haiku 5.5",
-  "claude-haiku-4-5-20251001": "Haiku 4.5"
+  "claude-haiku-4-5-20251001": "Haiku 4.5",
+  "claude-opus-4-5": "Opus 4.5",
+  "claude-opus-4-1": "Opus 4.1",
+  "claude-sonnet-4-5": "Sonnet 4.5",
+  "claude-haiku-4-5": "Haiku 4.5"
 }
 
 const GPT_PINS: Map<string, string> = {
@@ -125,6 +129,11 @@ function parseUserSpecifiedModel(input: string): string {
   const spelled = lowered.split(" ").join("-")
   if (gptDisplayName(spelled) != null && lowered.startsWith("gpt")) {
     return spelled
+  }
+  for (const family of ["fable", "mythos", "opus", "sonnet", "haiku"]) {
+    if (spelled.startsWith(`${family}-`)) {
+      return `claude-${spelled.split(".").join("-")}`
+    }
   }
   return bare
 }
