@@ -103,8 +103,11 @@ function cannotLaunch(name: string): string {
   return `cannot launch ${name}: its board is not writable`
 }
 
-function launched(name: string, made: string, stepped: string): string {
-  return `launched seat ${name}: ${made} Read your board for its results, and use changes ${name} and apply ${name} to take its work.${stepped == "" ? "" : ` ${stepped}`}`
+function launched(name: string, made: string, stepped: string, woken: bool): string {
+  const results = woken
+    ? `It works while you do. Its result arrives by itself as your next turn after this one ends, so carry on with your own work and do not wait on your board. Use changes ${name} and apply ${name} to take its work.`
+    : `Read your board for its results, and use changes ${name} and apply ${name} to take its work.`
+  return `launched seat ${name}: ${made} ${results}${stepped == "" ? "" : ` ${stepped}`}`
 }
 
 const KIND = "pass kind as ask, answer, result, blocker or correction"

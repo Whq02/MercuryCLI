@@ -323,7 +323,7 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
   const shown = brief(engineModel.renderModelName(on.selector))
   chat.crewed(enrol(name, shown, on.label, brief(task), clock.now()))
   hold(name, begin(on, name, crew.allowed, start))
-  return prompts.launched(name, made, on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.adjustedFrom, shown, on.effort))
+  return prompts.launched(name, made, on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.adjustedFrom, shown, on.effort), chat.screened())
 }
 
 function send(args: Map<string, json.Value>, crew: Crew): string uses files, screen fails tools.Refused {
