@@ -257,7 +257,7 @@ function recall(before: string): Past fails json.BadJson | json.Mismatch {
           past.user = note.user
           past.model = note.model
         case "lost":
-          past.history.push({ role: "user", parts: [dialog.text(`This request was in flight when the chat stopped, and it was interrupted: its outcome is unknown and it was not repeated. Inspect the current state before relying on it. The request was: ${note.line}`)] })
+          past.history.push({ role: "user", parts: [dialog.text(prompts.lost(note.line))] })
       }
     }
   }

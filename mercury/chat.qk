@@ -43,12 +43,12 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allow
         }
         return tools.invoke(part)
       } catch (e: Interrupted) {
-        return dialog.result(part.id, `${tool.name} was interrupted. Outcome unknown. Inspect the current state before deciding what to do next.`, true)
+        return dialog.result(part.id, prompts.interrupted(tool.name), true)
       }
     }
   }
   say(`> ${source}: unknown tool`)
-  return dialog.result(part.id, "No tool by that name was offered.", true)
+  return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
 }
 
 door function guarded(part: dialog.Part, allowed: bool): dialog.Part uses files, shell, screen {
@@ -83,7 +83,7 @@ door function prompt(command: string, allowed: bool, system: string): string use
   }
   if (!screen.canAsk()) {
     say(shown)
-    return "No terminal to ask, so the command did not run. Start quicksilver without --ask to let commands run."
+    return prompts.NO_TERMINAL
   }
   const away = suspend()
   const lines = shown.split("\n").length
@@ -97,7 +97,7 @@ door function prompt(command: string, allowed: bool, system: string): string use
   if (reply == "a") {
     always = true
   } else if (reply != "y") {
-    return "The user refused this command, so it did not run."
+    return prompts.REFUSED
   }
   return ""
 }
@@ -191,9 +191,7 @@ function direct(line: string, mut request: dialog.Request, mut session: Session,
   }
   session.user += 1
   const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : invoke(part, request.tools, `user ${session.user}`, allowed, target)
-  const outcome = result.failed ? "failed" : "succeeded"
-  const body = `Tool run by the user: ${part.name} ${part.text}\nResult (${outcome}):\n${result.text}`
-  request.history.push({ role: "user", parts: [dialog.text(body)] })
+  request.history.push({ role: "user", parts: [dialog.text(prompts.ranByUser(part.name, part.text, result.failed, result.text))] })
   if (result.failed) {
     say(result.text)
     return 1
@@ -235,7 +233,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           session.model += 1
           const input = crew.local(part, session.crew.name)
           if (halted) {
-            results.push(dialog.result(part.id, "The user stopped the turn before this tool ran.", true))
+            results.push(dialog.result(part.id, prompts.STOPPED_BEFORE, true))
           } else if (input.kind == "result") {
             results.push(input)
           } else {

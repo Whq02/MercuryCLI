@@ -107,12 +107,12 @@ function attempt(part: dialog.Part, offered: dialog.Tool[], mut crew: Crew): dia
       } catch (e: json.BadJson) {
         return dialog.result(part.id, tools.unreadable(e.at), true)
       } catch (e: Interrupted) {
-        return dialog.result(part.id, `${part.name} was interrupted. Outcome unknown. Inspect the crew and the boards before deciding what to do next.`, true)
+        return dialog.result(part.id, prompts.crewInterrupted(part.name), true)
       }
     }
   }
   chat.say(`> ${who(crew)}: unknown tool`)
-  return dialog.result(part.id, "No tool by that name was offered.", true)
+  return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
 }
 
 function act(name: string, given: json.Value, mut crew: Crew): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
@@ -134,53 +134,53 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
   const name = worktree.seat(args)
   const task = tools.field(args, "task")
   if (task == "") {
-    fail tools.Refused { why: "give the seat a task" }
+    fail tools.Refused { why: prompts.NO_TASK }
   }
   if (name == LEAD) {
-    fail tools.Refused { why: `${LEAD} is you: name the seat otherwise` }
+    fail tools.Refused { why: prompts.isYou(name) }
   }
   if (held(name)) {
-    fail tools.Refused { why: `seat ${name} is running: post to it, or stop it first` }
+    fail tools.Refused { why: prompts.seatRunning(name) }
   }
   const kept = worktree.present(`${HOME}/${name}/work`)
   if (kept) {
     worktree.existing(name)
   }
-  const made = kept ? `seat ${name} keeps its copy in ${HOME}/${name}/work.` : worktree.make(args)
+  const made = kept ? prompts.keptCopy(name) : worktree.make(args)
   const start = lines(board(name)).length
   if (!mailbox.write({ from: LEAD, to: name, kind: "ask", text: task })) {
-    fail tools.Refused { why: `cannot launch ${name}: its board is not writable` }
+    fail tools.Refused { why: prompts.cannotLaunch(name) }
   }
   hold(name, begin(crew.target, crew.selector, name, crew.allowed, start))
-  return `launched seat ${name}: ${made} Read your board for its results, and use changes ${name} and apply ${name} to take its work.`
+  return prompts.launched(name, made)
 }
 
 function send(args: Map<string, json.Value>, crew: Crew): string uses files, screen fails tools.Refused {
   const to = worktree.checked(tools.field(args, "to"))
   const kind = tools.field(args, "kind")
   if (kind != "ask" && kind != "answer" && kind != "result" && kind != "blocker" && kind != "correction") {
-    fail tools.Refused { why: "pass kind as ask, answer, result, blocker or correction" }
+    fail tools.Refused { why: prompts.KIND }
   }
   if (to == crew.name) {
-    fail tools.Refused { why: "post to main or to another seat, not to yourself" }
+    fail tools.Refused { why: prompts.NOT_YOURSELF }
   }
   if (crew.name == LEAD ? !held(to) : to != LEAD && !open(to)) {
-    fail tools.Refused { why: crew.name == LEAD && open(to) ? ended(to) : `no seat ${to} is running` }
+    fail tools.Refused { why: crew.name == LEAD && open(to) ? prompts.ended(to) : prompts.noSeat(to) }
   }
   const text = tools.field(args, "text")
   if (text == "") {
-    fail tools.Refused { why: "give a message to post" }
+    fail tools.Refused { why: prompts.NO_MESSAGE }
   }
   if (!mailbox.write({ from: crew.name, to, kind, text })) {
-    fail tools.Refused { why: `cannot post to ${to}: its board is not writable` }
+    fail tools.Refused { why: prompts.cannotPost(to) }
   }
-  return `posted to ${to}`
+  return prompts.posted(to)
 }
 
 function read(args: Map<string, json.Value>, mut crew: Crew): string uses files, clock fails tools.Refused {
   const limit = args.get("waitMs")
   if (limit == null || limit.kind != "int" || limit.int < 0 || limit.int > LONGEST) {
-    fail tools.Refused { why: `pass waitMs as a whole number from 0 to ${LONGEST}` }
+    fail tools.Refused { why: prompts.waitRange() }
   }
   let found = lines(board(LEAD))
   if (crew.seen > found.length) {
@@ -202,17 +202,17 @@ function read(args: Map<string, json.Value>, mut crew: Crew): string uses files,
     try {
       files.writeIn(".", `${HOME}/seen`, `${found.length}`)
     } catch (e: NotFound | Denied) {
-      fail tools.Refused { why: "cannot mark the board read" }
+      fail tools.Refused { why: prompts.UNMARKED }
     }
     crew.seen = found.length
   }
-  return shown.length == 0 ? `nothing new after ${waited} ms` : shown.join("\n\n")
+  return shown.length == 0 ? prompts.nothingNew(waited) : shown.join("\n\n")
 }
 
 function stop(name: string): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const token = drop(name)
   if (token < 0) {
-    fail tools.Refused { why: open(name) ? ended(name) : `no seat ${name} is running` }
+    fail tools.Refused { why: open(name) ? prompts.ended(name) : prompts.noSeat(name) }
   }
   let posted = false
   try {
@@ -221,10 +221,7 @@ function stop(name: string): string uses files, shell, screen, network, clock, r
     mailbox.close(name)
   }
   const why = finish(token)
-  if (why != "") {
-    return `stopped seat ${name}: ${why}`
-  }
-  return posted ? `stopped seat ${name}: its copy and board are kept` : `stopped seat ${name}: its stop could not be confirmed on the board`
+  return prompts.stoppedSeat(name, why != "" ? why : posted ? prompts.SEAT_KEPT : prompts.SEAT_UNCONFIRMED)
 }
 
 function close() uses files, shell, screen, network, clock, random, secrets {
@@ -235,10 +232,6 @@ function close() uses files, shell, screen, network, clock, random, secrets {
       chat.say(`seat ${name}: ${e.why}`)
     }
   }
-}
-
-function ended(name: string): string {
-  return `seat ${name} ended with the process that launched it when this chat was picked up: launch it again to go on`
 }
 
 door function held(name: string): bool {
@@ -273,12 +266,12 @@ door function begin(target: route.Target, selector: string, name: string, allowe
 door function finish(token: int): string uses files, shell, screen, network, clock, random, secrets {
   const job: Job<int fails shell.NotStarted> | null = jobs.taken(token)
   if (job == null) {
-    return "it had ended with the process that launched it"
+    return prompts.SEAT_GONE
   }
   try {
     await job
   } catch (e: shell.NotStarted) {
-    return "a command of its could not start"
+    return prompts.SEAT_COMMAND
   }
   return ""
 }
@@ -288,23 +281,23 @@ function status(): string uses files {
   try {
     for (const entry of files.listIn(".", HOME)) {
       if (entry.kind == "folder" && worktree.present(`${HOME}/${entry.name}/work`)) {
-        let last = "nothing yet"
+        let last = prompts.NOTHING_YET
         for (const line of lines(board(LEAD))) {
           if (line.from == entry.name) {
-            last = `${line.kind}: ${line.text}`
+            last = prompts.lastPost(line.kind, line.text)
           }
         }
-        shown.push(`${entry.name} ${held(entry.name) ? "running" : open(entry.name) ? "ended with the process that launched it" : "stopped"}, last posted ${last}`)
+        shown.push(prompts.seatLine(entry.name, held(entry.name) ? prompts.RUNNING : open(entry.name) ? prompts.ENDED : prompts.STOPPED, last))
       }
     }
   } catch (e: NotFound | Denied) {
-    return "no seats"
+    return prompts.NO_SEATS
   }
-  return shown.length == 0 ? "no seats" : shown.join("\n")
+  return shown.length == 0 ? prompts.NO_SEATS : shown.join("\n")
 }
 
 function heard(line: Line): string {
-  return `${line.from} (${line.kind}): ${line.text}`
+  return prompts.heard(line.from, line.kind, line.text)
 }
 
 function quoted(text: string): string {
@@ -393,7 +386,7 @@ function moment(): int uses clock {
 
 function goodbye(name: string): int uses files, screen {
   try {
-    mailbox.write({ from: name, to: LEAD, kind: "stopped", text: `seat ${name} stopped` })
+    mailbox.write({ from: name, to: LEAD, kind: "stopped", text: prompts.seatStopped(name) })
   } catch (e: Interrupted) {
     return goodbye(name)
   }
@@ -413,5 +406,5 @@ function report(request: dialog.Request, status: int): string {
   if (said.length > 0) {
     return said.join("\n")
   }
-  return status == 0 ? "the turn ended without a report" : "the turn failed: the lead's terminal shows why"
+  return status == 0 ? prompts.NO_REPORT : prompts.TURN_FAILED
 }

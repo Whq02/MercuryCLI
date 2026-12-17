@@ -1,5 +1,4 @@
 const READY = '{"protocolVersion":1,"agentCapabilities":{"loadSession":false,"promptCapabilities":{"image":false,"audio":false,"embeddedContext":true},"mcpCapabilities":{"http":false,"sse":false}},"authMethods":[]}'
-const CANCELLED = "The user cancelled the turn, so this call did not run."
 const STOPPED = '{"stopReason":"cancelled"}'
 const OPTIONS = '[{"optionId":"allow-once","name":"Allow once","kind":"allow_once"},{"optionId":"allow-always","name":"Allow every command in this session","kind":"allow_always"},{"optionId":"reject-once","name":"Reject","kind":"reject_once"}]'
 
@@ -215,7 +214,7 @@ function turn(target: route.Target, m: Message, allowed: bool, first: int, mut s
         }
         if (done == null) {
           cancelled = true
-          results.push(dialog.result(part.id, CANCELLED, true))
+          results.push(dialog.result(part.id, prompts.CANCELLED, true))
         } else {
           results.push(done)
         }
@@ -265,13 +264,13 @@ function run(target: route.Target, id: string, name: string, text: string, allow
     }
     const choice = granted ? "allow-once" : permit(ref, session)
     if (choice == "cancelled") {
-      finish(ref, session, dialog.result(id, CANCELLED, true), "")
+      finish(ref, session, dialog.result(id, prompts.CANCELLED, true), "")
       return null
     }
     if (choice == "allow-always") {
       session.always = true
     } else if (choice != "allow-once") {
-      const refused = dialog.result(id, "The user refused this command, so it did not run.", true)
+      const refused = dialog.result(id, prompts.REFUSED, true)
       finish(ref, session, refused, "")
       return refused
     }
