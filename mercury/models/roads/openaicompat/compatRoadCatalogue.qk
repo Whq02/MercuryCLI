@@ -57,6 +57,10 @@ door function landed(lane: string, tally: int, now: int) {
   readings.set(lane, { fetchedAtMs: now, tally })
 }
 
+door function attempted(lane: string, now: int) {
+  readings.set(lane, { fetchedAtMs: 0, lastAttemptAtMs: now, tally: 0 })
+}
+
 door function failed(lane: string, error: string, status: int, now: int): bool {
   const cached = readings.get(lane)
   const refused = status == 401 || status == 403

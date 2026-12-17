@@ -1,0 +1,5 @@
+const DEEPSEEK_API_BASE_URL = "https://api.deepseek.com"
+
+function deepseekApiBase(): string {
+  return DEEPSEEK_API_BASE_URL
+}

@@ -1,5 +1,153 @@
-function floorRows(): modelOptions.KeyLanePin[] {
-  let rows: modelOptions.KeyLanePin[] = []
+type ZaiLiveModel = { id: string, ownedBy?: string, created?: int }
+
+type ZaiCatalogueRow = { id: string, displayName: string, observedAt: string, contextWindow?: int, listedLive: bool, liveUnknown?: bool }
+
+type ZaiCatalogueRows = { rows: ZaiCatalogueRow[], source: compatRoadCatalogue.Source }
+
+type Read = { models: ZaiLiveModel[], error: string, status: int, said?: string }
+
+type Learned = { plan?: zaiAccounts.ZaiApiPlan, read: Read }
+
+type ZaiCatalogueSnapshot = { models: ZaiLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
+
+type Listed = { models: ZaiLiveModel[], error: string, status: int }
+
+let models: ZaiLiveModel[] = []
+
+let learned: zaiAccounts.ZaiApiPlan | null = null
+
+function decodeZaiModel(raw: json.Value): ZaiLiveModel | null {
+  const id = catalogueBody.str(wirecore.at(raw, "id"))
+  if (id == null) {
+    return null
+  }
+  return { id, ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), created: catalogueBody.positive(raw, "created") }
+}
+
+function refusalWords(status: int, refused: bool, where: string, said: string | null): string {
+  return `${refused ? `Z.AI models endpoint refused the credential (HTTP ${status})` : `Z.AI models endpoint returned HTTP ${status}`}${where}${said != null ? ` \u{2014} ${said}` : ""}`
+}
+
+function fetchZaiLiveModels(baseUrl: string): Read uses files, shell, network, secrets {
+  const got = compatRoadCatalogue.answered("zai", `${baseUrl}/models`)
+  if (got.status == 0) {
+    return { models: [], error: got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error), status: 0 }
+  }
+  if (got.status < 200 || got.status > 299) {
+    const words = catalogueBody.serviceWordsOf(wirecore.parse(got.body))
+    const refused = got.status == 401 || got.status == 403 || (got.status == 400 && catalogueBody.wordsNameTheKey(words))
+    let said = words.message
+    if (said == null) {
+      said = words.code
+    }
+    return { models: [], error: refusalWords(got.status, refused, "", said), status: refused ? 401 : got.status, said }
+  }
+  const parsed = wirecore.parse(got.body)
+  if (parsed == null) {
+    return { models: [], error: catalogueBody.MODELS_ENDPOINT_NOT_JSON, status: got.status }
+  }
+  const data = wirecore.at(parsed, "data")
+  if (data == null || data.kind != "list") {
+    return { models: [], error: "Z.AI models endpoint returned no data array", status: got.status }
+  }
+  let taken: string[] = []
+  let read: ZaiLiveModel[] = []
+  for (const raw of data.list) {
+    const model = decodeZaiModel(raw)
+    if (model == null || taken.includes(model.id.toLowerCase())) {
+      continue
+    }
+    taken.push(model.id.toLowerCase())
+    read.push(model)
+  }
+  return { models: read, error: catalogueBody.checkCatalogueRows("zai", true, data.list.length, read.length), status: got.status }
+}
+
+function learnZaiKeyPlan(): Learned uses files, shell, network, secrets {
+  const first = fetchZaiLiveModels(zaiAccounts.zaiApiBase("general"))
+  if (first.error == "") {
+    return { plan: "general", read: first }
+  }
+  if (first.status != 401) {
+    return { read: first }
+  }
+  const second = fetchZaiLiveModels(zaiAccounts.zaiApiBase("coding"))
+  if (second.error == "") {
+    return { plan: "coding", read: second }
+  }
+  if (second.status != 401) {
+    return { read: second }
+  }
+  return { read: { models: [], error: refusalWords(401, true, " on the general base and on the Coding Plan base", first.said), status: 401 } }
+}
+
+door function planned(): zaiAccounts.ZaiApiPlan | null {
+  return learned
+}
+
+door function plan(next: zaiAccounts.ZaiApiPlan | null) {
+  learned = next
+}
+
+door function kept(): ZaiLiveModel[] {
+  return models
+}
+
+door function keep(next: ZaiLiveModel[]): bool {
+  const changed = models != next
+  models = next
+  return changed
+}
+
+function getCachedZaiCatalogue(): ZaiCatalogueSnapshot | null {
+  const reading = compatRoadCatalogue.reading("zai")
+  if (reading == null || !accountSlots.credentialed("zai")) {
+    return null
+  }
+  return { models: kept(), fetchedAtMs: reading.fetchedAtMs, lastAttemptAtMs: reading.lastAttemptAtMs, lastError: reading.lastError }
+}
+
+function refreshZaiCatalogue(force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
+  if (!accountSlots.credentialed("zai") || !compatRoadCatalogue.due("zai", force, now)) {
+    return "idle"
+  }
+  const before = compatRoadCatalogue.reading("zai")
+  const known = planned()
+  let outcome: Learned = { read: { models: [], error: "", status: 0 } }
+  if (known != null) {
+    outcome = { plan: known, read: fetchZaiLiveModels(zaiAccounts.zaiApiBase(known)) }
+  } else {
+    outcome = learnZaiKeyPlan()
+  }
+  let changed = false
+  if (outcome.read.error == "") {
+    plan(outcome.plan)
+    changed = keep(outcome.read.models) && before != null && before.fetchedAtMs > 0
+    if (outcome.plan == "coding" && outcome.read.models.length == 0) {
+      compatRoadCatalogue.attempted("zai", now)
+    } else {
+      compatRoadCatalogue.landed("zai", 0, now)
+    }
+  } else if (compatRoadCatalogue.failed("zai", outcome.read.error, outcome.read.status, now)) {
+    keep([])
+  }
+  catalogueEpoch.bumpCatalogueEpoch()
+  return changed ? "changed" : "read"
+}
+
+function nothingUsable(snapshot: ZaiCatalogueSnapshot | null): bool {
+  return snapshot == null || (snapshot.models.length == 0 && snapshot.lastError != null)
+}
+
+function kickZaiCatalogue(now: int): bool uses files, shell, network, secrets {
+  if (!nothingUsable(getCachedZaiCatalogue())) {
+    return false
+  }
+  return refreshZaiCatalogue(false, now) != "idle"
+}
+
+function floorRows(): ZaiCatalogueRow[] {
+  let rows: ZaiCatalogueRow[] = []
   for (const id of glmPins.GLM_STATIC_FLOOR_IDS) {
     const pin = glmPins.glmDisplayPin(id)
     if (pin != null) {
@@ -9,6 +157,34 @@ function floorRows(): modelOptions.KeyLanePin[] {
   return rows
 }
 
-function zaiCatalogueRows(): modelOptions.KeyLanePin[] {
-  return floorRows()
+function zaiCatalogueRows(): ZaiCatalogueRows {
+  const snapshot = getCachedZaiCatalogue()
+  if (snapshot == null) {
+    return { rows: floorRows(), source: compatRoadCatalogue.pins() }
+  }
+  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
+  if (state == "pins" || state == "unread") {
+    return { rows: floorRows(), source: compatRoadCatalogue.pins() }
+  }
+  const fetchedOn = compatRoadCatalogue.day(snapshot.fetchedAtMs)
+  let rows: ZaiCatalogueRow[] = []
+  let taken: string[] = []
+  for (const model of snapshot.models.sorted((a, b) => (b.created ?? 0) - (a.created ?? 0))) {
+    const id = model.id.toLowerCase()
+    if (taken.includes(id)) {
+      continue
+    }
+    taken.push(id)
+    const pin = glmPins.glmDisplayPin(id)
+    rows.push({ id, displayName: pin?.displayName ?? glmPins.glmDisplayName(id), observedAt: pin?.observedAt ?? fetchedOn, contextWindow: pin?.contextWindow, listedLive: true, liveUnknown: pin == null ? true : null })
+  }
+  return { rows, source: compatRoadCatalogue.live(rows.length, 0, snapshot.fetchedAtMs) }
+}
+
+function zaiCatalogueSourceWords(): string | null {
+  const source = zaiCatalogueRows().source
+  if (source.kind != "live") {
+    return null
+  }
+  return `${source.count} ${source.count == 1 ? "model" : "models"} live`
 }

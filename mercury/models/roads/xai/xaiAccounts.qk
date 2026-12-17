@@ -1,0 +1,5 @@
+const XAI_API_BASE = "https://api.x.ai/v1"
+
+function xaiApiBase(): string {
+  return XAI_API_BASE
+}

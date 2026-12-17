@@ -7,7 +7,7 @@ function landedWords(account: openaiCatalogue.OpenaiAccount): string {
   return `GPT catalogue unavailable \u{2014} \u{21b5} retries \u{b7} /logins shows readiness${failed != null && failed != "" ? ` (${failed})` : ""}`
 }
 
-const KEY_ROADS = [["groq", "Groq"], ["cerebras", "Cerebras"], ["fireworks", "Fireworks"], ["cohere", "Cohere"], ["minimax", "MiniMax"], ["mistral", "Mistral"], ["meta", "Meta"], ["together", "Together AI"], ["melious", "Melious AI"]]
+const KEY_ROADS = [["groq", "Groq"], ["cerebras", "Cerebras"], ["fireworks", "Fireworks"], ["cohere", "Cohere"], ["minimax", "MiniMax"], ["mistral", "Mistral"], ["meta", "Meta"], ["together", "Together AI"], ["melious", "Melious AI"], ["xai", "xAI"], ["deepseek", "DeepSeek"], ["zai", "Z.AI"]]
 
 function keyRoadRefreshed(lane: string, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
   switch (lane) {
@@ -20,6 +20,9 @@ function keyRoadRefreshed(lane: string, now: int): compatRoadCatalogue.Refreshed
     case "meta": return metaCatalogue.refreshMetaCatalogue(true, now)
     case "together": return togetherCatalogue.refreshTogetherCatalogue(true, now)
     case "melious": return meliousCatalogue.refreshMeliousCatalogue(true, now)
+    case "xai": return xaiCatalogue.refreshXaiCatalogue(true, now)
+    case "deepseek": return deepseekCatalogue.refreshDeepseekCatalogue(true, now)
+    case "zai": return zaiCatalogue.refreshZaiCatalogue(true, now)
   }
   return "idle"
 }
