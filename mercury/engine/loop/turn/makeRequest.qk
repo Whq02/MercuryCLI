@@ -50,6 +50,12 @@ function notice(seat: string, text: string, at: int) uses screen {
   }
 }
 
+function gauge(seat: string, model: string, s: autoFoldWindow.Seated, count: int) uses shell {
+  if (seat == "") {
+    chat.gauged(TokenWarning.TokenWarning(count, model, s, windowHold.workingWindow(seat, s, count).foldLine, foldWarningSuppression.getSnapshot()))
+  }
+}
+
 function measureOverflow(signal: overflowSignal.OverflowSignal, history: dialog.Turn[], s: autoFoldWindow.Seated): overflowSignal.OverflowSignal {
   if (signal.measuredTokens != null && signal.measuredWindow != null) {
     return signal
@@ -193,9 +199,6 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
   }
   const count = result != null ? result.truePostFoldTokenCount : max(0, (asked.measuredRawTokenCount ?? messageContextFill.messageContextFill(request.history).tokens) - freed)
   const working = windowHold.workingWindow(seat, seated, count)
-  if (seat == "") {
-    chat.gauged(TokenWarning.TokenWarning(count, request.model, seated, working.foldLine, foldWarningSuppression.getSnapshot()))
-  }
   const headFoldFailed = (asked.consecutiveFailures ?? 0) > (prior == null ? 0 : prior.consecutiveFailures ?? 0)
   if (autoFoldWindow.calculateTokenWarningState(count, seated, null, { kind: "line", tokens: working.foldLine }).level != "blocked") {
     if (headFoldFailed && count >= autoFoldWindow.getBlockingLimit(seated, null)) {
@@ -205,6 +208,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
     if (words != null) {
       notice(seat, words, request.history.length)
     }
+    gauge(seat, request.model, seated, count)
     return "go"
   }
   const limit = count < working.wall ? working.blockingLimit : working.wall
@@ -225,6 +229,7 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
     if (words != null) {
       notice(seat, words, request.history.length)
     }
+    gauge(seat, request.model, seated, count)
     return "go"
   }
   crew.failed(session.crew, overflowRecovery.overflowRefusalText(signal, decision.why, decision.detail, nonInteractive, seated))

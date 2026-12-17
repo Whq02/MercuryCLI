@@ -464,7 +464,9 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
       screen.error(end())
       return 70
     }
-    settled(conversation.history(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), clock.now())
+    const history = conversation.history(chatting.kept.record)
+    gauged(TokenWarning.ofConversation(history, chatting.selector))
+    settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
   }
 }
 
@@ -616,6 +618,7 @@ function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState 
   const past = conversation.past(record)
   state.history = past.history
   state.fold = past.fold
+  state.tokenWarning = TokenWarning.ofConversation(past.history, selector)
   state.sent = conversation.sent(record).filter(line => !crew.posted(line))
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
@@ -909,6 +912,7 @@ door function renewed(past: conversation.Past, usage: providerUsage.ActiveSource
     app.state.notices = []
     app.state.live = streamToScreen.idle()
     app.state.fold = past.fold
+    app.state.tokenWarning = null
     finish(app, past.history, usage, now)
   }
 }
@@ -981,6 +985,9 @@ door function switched(model: string, effort: string, usage: providerUsage.Activ
   if (app != null) {
     if (app.state.model != model) {
       anthropicUsageState.want("open")
+    }
+    if (app.state.model != model) {
+      app.state.tokenWarning = null
     }
     app.state.model = model
     app.state.effort = effort

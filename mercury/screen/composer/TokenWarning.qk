@@ -7,6 +7,15 @@ function upgradeTip(model: string): string {
   return tip == null ? "" : ` \u{b7} ${tip}`
 }
 
+function ofConversation(history: dialog.Turn[], model: string): Line | null uses files, shell {
+  if (history.length == 0) {
+    return null
+  }
+  const s = autoFoldWindow.seated(model)
+  const tokens = messageContextFill.messageContextFill(history).tokens
+  return TokenWarning(tokens, model, s, windowHold.knownFoldLine(s, tokens), foldWarningSuppression.getSnapshot())
+}
+
 function TokenWarning(tokenUsage: int, model: string, s: autoFoldWindow.Seated, foldLine: int | null, suppressed: bool): Line | null uses shell {
   const warning = autoFoldWindow.calculateTokenWarningState(tokenUsage, s, null, foldLine == null ? { kind: "unset" } : { kind: "line", tokens: foldLine })
   if (warning.level == "ok" || suppressed) {
