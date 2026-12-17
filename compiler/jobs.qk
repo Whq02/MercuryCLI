@@ -64,8 +64,8 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     for (let k = 0; k < functions[i].ops.length; k += 1) {
       const word = functions[i].ops[k]
       const at = word >> 8 & 0xffffff
-      if ((word & 127) == opcode.CALL && functions[i].texts[at] == "rt_door.call") {
-        functions[i].texts[at] = "rt_job.door"
+      if ((word & 127) == opcode.CALL) {
+        functions[i].texts[at] = target(opcode.CALL, functions[i].texts[at])
       }
     }
   }
