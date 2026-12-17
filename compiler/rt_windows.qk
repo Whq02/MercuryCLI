@@ -23,6 +23,12 @@ const ADDR_INFO_RESULT = 37
 const ADDR_INFO_CANCEL = 38
 const GET_CONSOLE_MODE = 48
 const SET_CONSOLE_MODE = 49
+const SCREEN_BUFFER = 68
+const READ_CONSOLE = 83
+const PEEK_CONSOLE_INPUT = 84
+const READ_CONSOLE_INPUT = 90
+const OUTPUT_CODE_PAGE = 93
+const SET_OUTPUT_CODE_PAGE = 121
 const CREATE_WIDE_FILE = 54
 const CREATE_DIRECTORY = 55
 const GET_FILE_ATTRIBUTES = 56
@@ -62,6 +68,9 @@ function openRead(path: int): int {
 }
 
 function read(fd: int, ptr: int, size: int): int {
+  if (fd == 0 && typing(heap())) {
+    return typed(heap(), ptr, size)
+  }
   const got = moved(syscall(LREAD, handle(fd), ptr, capped(size), 0, 0, 0))
   if (got == -109) {
     return 0
@@ -71,12 +80,50 @@ function read(fd: int, ptr: int, size: int): int {
 
 function screen(fd: int, saved: int, how: int): int {
   if (how == 0) {
+    store(saved + 8, 0)
     return done(syscall(GET_CONSOLE_MODE, handle(fd), saved, 0, 0, 0, 0))
   }
   if (how == 3) {
-    return -1
+    return raw(fd, saved)
+  }
+  if (how == 2 && load(saved + 8) != 0) {
+    syscall(SET_CONSOLE_MODE, handle(1), load(saved + 8) & 0xffffffff, 0, 0, 0, 0)
+    syscall(SET_OUTPUT_CODE_PAGE, load(saved + 16), 0, 0, 0, 0, 0)
   }
   return done(syscall(SET_CONSOLE_MODE, handle(fd), load(saved) & (how == 1 ? 0xfffffff8 : 0xffffffff), 0, 0, 0, 0))
+}
+
+function raw(fd: int, saved: int): int {
+  const failed = done(syscall(SET_CONSOLE_MODE, handle(fd), load(saved) & 0xffffffb0 | 0x290, 0, 0, 0, 0))
+  const out = handle(1)
+  if (failed == 0 && (syscall(GET_CONSOLE_MODE, out, saved + 8, 0, 0, 0, 0) & 0xffffffff) != 0) {
+    store(saved + 8, load(saved + 8) | 1 << 32)
+    store(saved + 16, syscall(OUTPUT_CODE_PAGE, 0, 0, 0, 0, 0, 0) & 0xffffffff)
+    syscall(SET_CONSOLE_MODE, out, load(saved + 8) & 0xffffffff | 5, 0, 0, 0, 0)
+    syscall(SET_OUTPUT_CODE_PAGE, 65001, 0, 0, 0, 0, 0)
+  }
+  return failed
+}
+
+function typing(h: int): bool {
+  const cell = rt_heap.alloc(h, 8)
+  return (syscall(GET_CONSOLE_MODE, handle(0), cell, 0, 0, 0, 0) & 0xffffffff) != 0 && (load(cell) & 0x202) == 0x200
+}
+
+function typed(h: int, ptr: int, size: int): int {
+  const input = handle(0)
+  const units = size < 6 ? 1 : size / 3 < 1024 ? size / 3 - 1 : 1023
+  const wide = rt_heap.alloc(h, 2 * units + 16)
+  const cell = wide + 2 * units + 8
+  let count = 0
+  while (count == 0 || count <= units && (load8(wide + 2 * count - 1) & 0xfc) == 0xd8) {
+    if ((syscall(READ_CONSOLE, input, wide + 2 * count, count == 0 ? units : 1, cell, 0, 0) & 0xffffffff) == 0) {
+      return failure()
+    }
+    count += load(cell) & 0xffffffff
+  }
+  const got = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, wide, count, ptr, size, 0, 0) & 0xffffffff
+  return got == 0 ? failure() : got
 }
 
 function close(fd: int): int {
@@ -1098,15 +1145,29 @@ function secret(h: int, op: int, dir: int, name: int, value: int): int {
 
 function waiting(h: int): int {
   const input = handle(0)
-  const cell = rt_heap.alloc(h, 8)
+  const cell = rt_heap.alloc(h, 32)
   if ((syscall(PEEK_NAMED_PIPE, input, 0, 0, 0, cell, 0) & 0xffffffff) != 0) {
     return (load(cell) & 0xffffffff) > 0 ? 1 : 0
   }
-  return screen(0, cell, 0) < 0 || (syscall(WAIT, input, 0, 0, 0, 0, 0) & 0xffffffff) == 0 ? 1 : 0
+  if ((syscall(GET_CONSOLE_MODE, input, cell, 0, 0, 0, 0) & 0xffffffff) == 0) {
+    return 1
+  }
+  while ((syscall(PEEK_CONSOLE_INPUT, input, cell, 1, cell + 24, 0, 0) & 0xffffffff) != 0 && (load(cell + 24) & 0xffffffff) != 0) {
+    if ((load(cell) & 0xffff) == 1 && (load(cell + 4) & 0xffffffff) != 0 && (load(cell + 14) & 0xffff) != 0) {
+      return 1
+    }
+    syscall(READ_CONSOLE_INPUT, input, cell, 1, cell + 24, 0, 0)
+  }
+  return 0
 }
 
 function window(h: int): int {
-  return 0
+  const info = rt_heap.alloc(h, 24)
+  if ((syscall(SCREEN_BUFFER, handle(1), info, 0, 0, 0, 0) & 0xffffffff) == 0) {
+    return 0
+  }
+  const box = load(info + 10)
+  return ((box >> 32 & 0xffff) - (box & 0xffff) + 1) << 16 | (box >> 48 & 0xffff) - (box >> 16 & 0xffff) + 1
 }
 
 function guard(h: int, saved: int, leave: int): int {
