@@ -344,7 +344,7 @@ function shown(target: route.Target, selector: string, allowCommands: bool, mut 
       began(act.text, clock.now())
       const alive = entered(target, selector, allowCommands, chatting, act.text)
       if (!alive) {
-        end()
+        screen.error(end())
         return 70
       }
       settled(conversation.history(chatting.kept.record), clock.now())
@@ -455,9 +455,11 @@ door function begin(state: AppStateStore.AppState, now: int): bool uses screen {
   return true
 }
 
-door function end() uses screen {
+door function end(): string uses screen {
+  const last = app == null ? "" : app.state.status
   screen.cooked()
   app = null
+  return last
 }
 
 door function suspend(): bool uses screen {
