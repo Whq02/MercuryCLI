@@ -16,7 +16,7 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: ma
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, stashed: bool }
 
 type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string, pastedContents?: Map<int, configSchema.PastedContent> }
 
@@ -499,6 +499,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
       return chatting.status
     }
     if (ran == "done") {
+      unstashed()
       repaint(clock.now())
       continue
     }
@@ -544,6 +545,9 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       continue
     }
     wait = pass(screen.keys(wait), clock.now())
+    if (stashUsed()) {
+      globalConfig.saveGlobalConfig("hasUsedStash", true)
+    }
     const draft = editing()
     if (draft != null) {
       repaint(clock.now())
@@ -680,6 +684,7 @@ function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState 
   state.tokenWarning = TokenWarning.ofConversation(past.history, selector)
   state.sent = conversation.sent(record).filter(line => !crew.posted(line))
   state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
+  state.composer.hasUsedStash = globalConfig.hasUsedStash()
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.motion = motionGovernor.readMotion()
@@ -717,7 +722,7 @@ door function begin(capture: bool, system: string, xtermJs: bool): bool uses scr
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.focusOn() + mouseCapture.armScrollInput(capture, system))
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, backgrounding: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, backgrounding: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null, stashed: false }
   return true
 }
 
@@ -819,6 +824,20 @@ door function hold(on: bool): bool {
   return true
 }
 
+door function stashUsed(): bool {
+  if (app == null || !app.stashed) {
+    return false
+  }
+  app.stashed = false
+  return true
+}
+
+door function unstashed() {
+  if (app != null) {
+    app.state.composer = useComposerKeybindings.popStash(app.state.composer)
+  }
+}
+
 door function editing(): string | null {
   if (app == null) {
     return null
@@ -830,7 +849,7 @@ door function editing(): string | null {
 
 door function externallyEdited(draft: string, result: promptEditor.EditorResult, now: int) {
   if (app != null) {
-    app.state.composer = composer.externalEdited(app.state.composer, draft, result, now)
+    app.state.composer = useComposerKeybindings.externalEdited(app.state.composer, draft, result, now)
   }
 }
 
@@ -1515,6 +1534,8 @@ function press(mut s: Screen, bytes: string, now: int) {
         s.previous = compositor.start()
       case "externalEditor":
         s.editing = pressed.text
+      case "stashed":
+        s.stashed = true
       case "cycleMode":
         s.state.permissionMode = getNextPermissionMode.cyclePermissionMode(s.state.permissionMode, s.state.sovereignAvailable)
       case "other":

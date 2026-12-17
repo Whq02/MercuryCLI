@@ -13,3 +13,33 @@ function getGlobalConfig(): GlobalConfig uses files, shell {
     compactTailTokens: whole(wirecore.at(stored, "compactTailTokens"))
   }
 }
+
+function hasUsedStash(): bool uses files, shell {
+  const used = wirecore.at(settings.getInitialSettings(), "hasUsedStash")
+  return used != null && used.kind == "bool" && used.bool
+}
+
+function saveGlobalConfig(key: string, value: json.Value): string uses files, shell {
+  const folder = settings.home()
+  const path = settings.settingsPath()
+  if (folder == null || path == null) {
+    return "no home folder is set"
+  }
+  let whole: Map<string, json.Value> = new Map()
+  const kept = settings.getInitialSettings()
+  if (kept != null && kept.kind == "map") {
+    whole = kept.map
+  }
+  whole.set(key, value)
+  const body = `${json.stringify({ kind: "map", map: whole })}\n`
+  try {
+    files.mkdir(folder)
+  } catch {
+  }
+  try {
+    files.write(path, body)
+  } catch (e: Denied | NotFound) {
+    return `cannot write ${path}`
+  }
+  return ""
+}

@@ -16,5 +16,6 @@ function composerView(c: composer.Composer, facts: composer.Facts, columns: int,
   const body = composerInputBody(c, facts, geometry, argumentHint)
   const frame = composerFrame.composerFrame(body.rows, columns, geometry)
   const edge = geometry.bordered ? 1 : 0
-  return { rows: [...frame, ...ComposerFooter.ComposerFooter(c, facts, columns)], row: edge + body.row, column: edge + body.column }
+  const stash = ComposerStashNotice.ComposerStashNotice(c.stash != null && !facts.compact)
+  return { rows: [...frame, ...stash, ...ComposerFooter.ComposerFooter(c, facts, columns)], row: edge + body.row, column: edge + body.column }
 }

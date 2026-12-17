@@ -1,0 +1,38 @@
+const STASH_HINT_PEAK_THRESHOLD = 20
+const STASH_HINT_SHRINK_MAX = 5
+const STASH_HINT_MS = 5000
+
+function pruned(pastes: Map<int, configSchema.PastedContent>, text: string): Map<int, configSchema.PastedContent> {
+  if (pastes.size == 0) {
+    return pastes
+  }
+  let referenced: Map<int, bool> = new Map()
+  for (const ref of promptHistory.parseReferences(text)) {
+    referenced.set(ref.id, true)
+  }
+  let kept: Map<int, configSchema.PastedContent> = new Map()
+  for (const [id, paste] of pastes) {
+    if (referenced.has(id)) {
+      kept.set(id, paste)
+    }
+  }
+  return kept
+}
+
+function onChange(before: composer.Composer, after: composer.Composer, facts: composer.Facts): composer.Composer {
+  const prevText = before.input.text
+  const actual = after.input.text
+  let peak = max(after.peakLength, max(prevText.length, actual.length))
+  const chord = shortcutFormat.getShortcutDisplay("chat:stash", "Chat", "ctrl+s", facts.system)
+  const hint = `${chord} stashes the draft for later`
+  const cleared: composer.Notice = { text: "", until: 0 }
+  let notice = after.notice.text == hint ? cleared : after.notice
+  if (peak >= STASH_HINT_PEAK_THRESHOLD && actual.length <= STASH_HINT_SHRINK_MAX && prevText.length < STASH_HINT_PEAK_THRESHOLD && !after.hasUsedStash) {
+    notice = { text: hint, until: facts.now + STASH_HINT_MS }
+    peak = 0
+  }
+  if (actual.length == 0) {
+    peak = 0
+  }
+  return { ...after, peakLength: peak, notice, pastedContents: pruned(after.pastedContents, actual) }
+}

@@ -18,11 +18,12 @@ function ComposerHelpMenu(availableColumns: int, system: string, dimColor: bool,
   const undoShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:undo", "Chat", "ctrl+_", system))
   const redoShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:redo", "Chat", "ctrl+x ctrl+r", system))
   const cycleModeShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:cycleMode", "Chat", "shift+tab", system))
+  const stashShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:stash", "Chat", "ctrl+s", system))
   const externalEditorShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:externalEditor", "Chat", "ctrl+g", system))
   const modelPickerShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:modelPicker", "Chat", "alt+p", system))
   const groupPrefixes = ["! for shell mode", "/ for commands", "@ for file paths"]
   const groupChat = [viewedLive == null ? "double tap esc to clear input" : viewedLive ? "esc interrupts this crewmate" : "esc closes this view", `${cycleModeShortcut} to cycle the mode`, composerConfig.getNewlineInstructions()]
-  const groupGlobal = [`${paletteShortcut} for command palette`, `${fileOpenShortcut} to open a file`, `${contentSearchShortcut} to search contents`, `${undoShortcut} to undo`, `${redoShortcut} to redo`, `${modelPickerShortcut} to switch model`, `${externalEditorShortcut} to edit in \$EDITOR`, "/keybindings to customize"]
+  const groupGlobal = [`${paletteShortcut} for command palette`, `${fileOpenShortcut} to open a file`, `${contentSearchShortcut} to search contents`, `${undoShortcut} to undo`, `${redoShortcut} to redo`, `${modelPickerShortcut} to switch model`, `${stashShortcut} to stash prompt`, `${externalEditorShortcut} to edit in \$EDITOR`, "/keybindings to customize"]
   const need3 = (fixedWidth ? 24 : widest(groupPrefixes)) + gap + (fixedWidth ? 35 : widest(groupChat)) + gap + widest(groupGlobal)
   const need2 = max(widest(groupPrefixes), widest(groupChat)) + gap + widest(groupGlobal)
   const colCount = availableColumns >= need3 ? 3 : (availableColumns >= need2 ? 2 : 1)

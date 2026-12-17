@@ -1,0 +1,6 @@
+function ComposerStashNotice(hasStash: bool): string[] {
+  if (!hasStash) {
+    return []
+  }
+  return [`  ${ThemedText.dimColor("\u{203a} Stashed (auto-restores after submit)")}`]
+}
