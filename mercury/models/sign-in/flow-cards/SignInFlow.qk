@@ -382,24 +382,30 @@ function wrapped(mut rows: string[], text: string, inner: int, ink: int) {
   }
 }
 
+function listed(geometry: settingsPopup.SettingsPopupGeometry): int {
+  return max(1, geometry.rowBudget - (geometry.compact ? 1 : LIST_CHROME))
+}
+
 function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const tok = useMercuryTokens.tokens()
   const view = shot()
   const inner = max(1, geometry.inner)
   const title = titleOf(view.name)
-  let rows = [style.paint("Sign in", { ...style.plain(), bold: true }), ""]
+  let rows: string[] = geometry.compact ? [] : [style.paint("Sign in", { ...style.plain(), bold: true }), ""]
   if (view.level == "idle") {
     const all = shownRows(view.filter)
     const total = loginCommand.loginFamilyRows().length
-    const capacity = max(1, geometry.rowBudget - LIST_CHROME)
+    const capacity = listed(geometry)
     const end = min(all.length, view.offset + capacity)
-    rows.push(INTRO)
-    rows.push("")
+    if (!geometry.compact) {
+      rows.push(INTRO)
+      rows.push("")
+    }
     for (let i = view.offset; i < end; i += 1) {
       const state = view.states.get(all[i].id) ?? ""
       rows.push(clickable(wrap.clip(chosen(all[i].label, i == view.cursor, tok) + (state == "" ? "" : color.paint(` \u{b7} ${state}`, tok.success)), inner, "\u{2026}"), i))
     }
-    if (end < all.length) {
+    if (end < all.length && !geometry.compact) {
       rows.push(color.paint(`\u{2026}and ${all.length - end} more below`, tok.textMuted))
     }
     const line = view.filter == "" ? color.paint(MODEL_PICKER_FILTER_PLACEHOLDER, tok.textMuted) : color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) + color.paint(view.filter, tok.textPrimary) + color.paint("\u{258c}", tok.textMuted)
@@ -473,5 +479,5 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
 }
 
 function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, now: int): settingsPopup.Pressed {
-  return pressed(key, max(1, geometry.rowBudget - LIST_CHROME), now)
+  return pressed(key, listed(geometry), now)
 }
