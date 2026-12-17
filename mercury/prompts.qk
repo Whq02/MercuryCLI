@@ -777,6 +777,8 @@ function unclear(what: string, at: string): string {
   return `${what} at ${at}`
 }
 
+const LINE_CONTINUATION = "line continuation"
+
 const ARITHMETIC_OR_NESTED = "arithmetic or nested command"
 
 const FUNCTION_DEFINITION = "function definition"
@@ -868,8 +870,6 @@ const CMD_CONTINUATION = "cmd continuation"
 const CMD_EXPANSION = "cmd expansion"
 
 const OPEN_QUOTE = "open double quote"
-
-const LINE_CONTINUATION = "line continuation"
 
 function httpAnswer(code: int, meaning: string): string {
   return `The provider answered HTTP ${code}: ${meaning}.`
