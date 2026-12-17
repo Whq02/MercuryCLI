@@ -1,7 +1,13 @@
 type Facts = { calls: int[], sites: int[], waits: int, names: int[] }
 
-function outside(t: schema.Tree, decl: int): string {
-  return `name ${t.nodes[decl].text} bare, inside a door function of ${bindings.moduleOf(t, decl)}.qk: a top-level let is that file's door memory`
+function outside(t: schema.Tree, decl: int, s: schema.Scope): string {
+  const home = bindings.moduleOf(t, decl)
+  const name = t.nodes[decl].text
+  const fn = t.nodes[s.fn].text
+  if (s.module == home && t.nodes[s.fn].tag == tag.FN && !ast.isDoor(t, s.fn) && fn != "main" && fn.indexOf("[") < 0) {
+    return `write door function ${fn} to name ${name} there: a top-level let is ${home}.qk's door memory, which only its door functions name`
+  }
+  return `read ${name} through a door function of ${home}.qk, as in door function current() { return ${name} }: a top-level let is that file's door memory, which only its door functions name`
 }
 
 function held(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int): int {

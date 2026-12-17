@@ -15,7 +15,7 @@ function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   const stray = kind == tag.MEMBER ? memory.held(t, b, s, id) : -1
   if (stray >= 0) {
-    return refuse(t, b, id, memory.outside(t, stray))
+    return refuse(t, b, id, memory.outside(t, stray, s))
   }
   const owner = reach(t, b, s, t.nodes[id].kids[0], false, "")
   if (owner == 0) {
@@ -84,7 +84,7 @@ function root(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
   }
   const stray = found < 0 ? memory.held(t, b, s, id) : -1
   if (stray >= 0) {
-    return refuse(t, b, id, memory.outside(t, stray))
+    return refuse(t, b, id, memory.outside(t, stray, s))
   }
   return refuse(t, b, id, `change a let name or a mut parameter; ${name} is neither`)
 }

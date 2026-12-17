@@ -243,7 +243,7 @@ function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     return 0
   }
   if (t.nodes[decl].tag == tag.MEMORY) {
-    diag.reject(t, b, id, memory.outside(t, decl))
+    diag.reject(t, b, id, memory.outside(t, decl, s))
     return 0
   }
   if (t.nodes[decl].tag != tag.GLOBAL) {
