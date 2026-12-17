@@ -106,7 +106,7 @@ function crewmateFactsOf(seat: helmLanesModelTypes.CrewSeat): CrewmateFacts {
     status: statusOf(seat),
     state: crewStateOf(seat),
     running,
-    model: word(seat.model),
+    model: word(seat.selector),
     selector: seat.selector,
     tokens: tokensOf(seat),
     toolUses: seat.tools,

@@ -23,6 +23,8 @@ let faults: Map<string, string> = new Map()
 let halts: Map<string, bool> = new Map()
 let cuts: Map<string, bool> = new Map()
 let talks: Map<string, Kept> = new Map()
+let inked: Map<string, int> = new Map()
+let recorded = ""
 
 function kit(): dialog.Tool[] {
   let offered: dialog.Tool[] = []
@@ -207,10 +209,47 @@ door function spent(name: string, input: int, output: int): helmLanesModelTypes.
   return roster
 }
 
-function spoken(crew: Crew, history: dialog.Turn[]) {
+function spoken(crew: Crew, history: dialog.Turn[]) uses files {
   if (crew.name != LEAD && record(crew.name, history)) {
     chat.talked(crew.name, history)
+    const record = attached()
+    if (record == "") {
+      return
+    }
+    const file = crewmateTranscriptReader.crewmateTranscriptFileIn(record, crew.name)
+    for (let i = penned(crew.name, history.length); i < history.length; i += 1) {
+      files.note(file, crewmateTranscriptReader.row(history[i])) catch {
+        return
+      }
+    }
   }
+}
+
+function blank(name: string) uses files {
+  penned(name, 0)
+  const record = attached()
+  if (record == "") {
+    return
+  }
+  try {
+    files.remove(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
+
+door function attach(record: string) {
+  recorded = record
+}
+
+door function attached(): string {
+  return recorded
+}
+
+door function penned(name: string, count: int): int {
+  const had = inked.get(name) ?? 0
+  inked.set(name, count)
+  return min(had, count)
 }
 
 door function record(name: string, history: dialog.Turn[]): bool {
@@ -512,6 +551,7 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
   }
   const shown = brief(engineModel.renderModelName(on.selector))
   keep(name, on, args.has("effort") ? tools.field(args, "effort") : "", crew.allowed, [])
+  blank(name)
   chat.talked(name, [])
   chat.crewed(enrol(name, shown, on.label, on.selector, description, brief(task), clock.now()))
   hold(name, begin(name, start))

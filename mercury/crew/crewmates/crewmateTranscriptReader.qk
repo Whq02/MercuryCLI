@@ -1,0 +1,22 @@
+failure NotYet { asked: string }
+
+function crewmateTranscriptFileIn(record: string, agentId: string): string {
+  return `${record}.${agentId}.seat`
+}
+
+function row(turn: dialog.Turn): string {
+  let out: string[] = ["{\"role\":"]
+  json.quote(turn.role, out)
+  const at = turn.at
+  if (at != null) {
+    out.push(`,"at":${at}`)
+  }
+  out.push(",\"parts\":[")
+  conversation.parts(turn.parts, out)
+  out.push("]}")
+  return out.join("")
+}
+
+function readCrewmateTranscriptFile(file: string): dialog.Turn[] fails NotYet {
+  fail NotYet { asked: `reading a crewmate's transcript back from ${file}` }
+}

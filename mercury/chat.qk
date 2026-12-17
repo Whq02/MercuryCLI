@@ -351,6 +351,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
     return opened.status
   }
   opened.effort = modelEffort.resolveEffortTruth(target, effortCommand.saved()).wire
+  crew.attach(record)
   joined(record, selector)
   lineage.asked(text, clock.now())
   const kept = conversation.run(target, selector, allowCommands, opened, text, [dialog.text(text)])
@@ -365,6 +366,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     return 70
   }
   let chatting: Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.saved() }
+  crew.attach(record)
   joined(record, selector)
   if (begin(mouseCapture.isMouseCaptureEnabled(), files.system(), shell.env("TERM_PROGRAM") == "vscode")) {
     processState.setIsInteractive(true)

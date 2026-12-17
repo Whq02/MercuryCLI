@@ -87,7 +87,7 @@ function railRow(spec: RailSpec, width: int, now: int, tok: mercuryTokens.Tokens
   const budgets = railRowBudgets(width - 2 - (hasGlyph ? 2 : 0), glyphs.displayWidth(spec.name), verb != "" ? glyphs.displayWidth(verb) : 0)
   const verbT = verb != "" && budgets.verb > 0 ? fitRailVerb(verb, budgets.verb) : ""
   const nameT = fitRailName(spec.name, budgets.name)
-  let row = spec.selected ? color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) : (spec.marked ? color.paint(`${glyphs.GLYPH.chevronRight} `, tok.textSecondary) : "  ")
+  let row = spec.selected ? color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) : color.paint(spec.marked ? `${glyphs.GLYPH.chevronRight} ` : "  ", tok.textSecondary)
   if (hasGlyph) {
     row += `${color.paint(live ? workGlyphForTime(now) : spec.glyph, spec.glyphColor)} `
   }

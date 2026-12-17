@@ -212,7 +212,7 @@ function CrewView(state: AppStateStore.AppState, columns: int, termRows: int, bo
   }
   const doorNote = view.doorNote
   if (doorNote != null) {
-    body.push(color.paint(AssistantToolUseMessage.truncateMiddle(`\u{b7} ${doorNote.text}`, columns), doorNote.tone == "warning" ? tokens.warning : tokens.textMuted))
+    body.push(color.paint(wrapText.wrapped(`\u{b7} ${doorNote.text}`, columns, "truncate-middle"), doorNote.tone == "warning" ? tokens.warning : tokens.textMuted))
   }
   const center: widgetsComponents.Center = { view: "crew", subtitle: crewFacts.crewCountLabel(rows.map(row => row.facts)), footer: l.footer, footerWarning: l.armedWarning, captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
   return widgetsComponents.CommandCenter(center, body, boxWidth, termRows, false, tokens)

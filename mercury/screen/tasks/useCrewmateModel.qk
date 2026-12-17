@@ -28,7 +28,7 @@ function useCrewmateIdentity(state: AppStateStore.AppState): CrewmateIdentity | 
     viewed: viewed != null,
     live: useCrewmateView.crewmateLive(crewmate),
     running: crewmate.running,
-    model: model == null ? "model unreported" : model,
+    model: model == null ? "model unreported" : engineModel.renderModelChip(model),
     effort: facts == null ? null : facts.effort,
     next: nextOf(state, crewmate.taskId),
     contextPercent: crewmateContextPercent(crewmate)

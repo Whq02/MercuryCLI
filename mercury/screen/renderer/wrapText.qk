@@ -1,0 +1,40 @@
+const ELLIPSIS = "\u{2026}"
+
+type TruncateParts = { lead: string, ellipsis: bool, trail: string }
+
+function leadingSlice(text: string, width: int): string {
+  return width <= 0 ? "" : wrap.clip(text, width, "")
+}
+
+function trailingSlice(text: string, width: int): string {
+  if (width <= 0) {
+    return ""
+  }
+  return wrap.drop(text, max(0, wrap.width(text) - width))
+}
+
+function truncateParts(text: string, maxWidth: int, wrapType: "truncate-end" | "truncate-middle" | "truncate-start"): TruncateParts | null {
+  if (maxWidth < 1) {
+    return { lead: "", ellipsis: false, trail: "" }
+  }
+  if (maxWidth == 1) {
+    return { lead: "", ellipsis: true, trail: "" }
+  }
+  if (wrap.width(text) <= maxWidth) {
+    return null
+  }
+  const room = maxWidth - 1
+  if (wrapType == "truncate-start") {
+    return { lead: "", ellipsis: true, trail: trailingSlice(text, room) }
+  }
+  if (wrapType == "truncate-middle") {
+    const lead = leadingSlice(text, room / 2)
+    return { lead, ellipsis: true, trail: trailingSlice(text, room - wrap.width(lead)) }
+  }
+  return { lead: leadingSlice(text, room), ellipsis: true, trail: "" }
+}
+
+function wrapped(text: string, maxWidth: int, wrapType: "truncate-end" | "truncate-middle" | "truncate-start"): string {
+  const parts = truncateParts(text, maxWidth, wrapType)
+  return parts == null ? text : parts.lead + (parts.ellipsis ? ELLIPSIS : "") + parts.trail
+}
