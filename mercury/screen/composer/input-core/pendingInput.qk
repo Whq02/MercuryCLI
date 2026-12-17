@@ -1,0 +1,24 @@
+function sanitizeComposerText(raw: string): string {
+  return composerText.stripControls(composerDocument.normalizePastedInput(raw))
+}
+
+function draftOf(c: composer.Composer, now: int): promptDraft.PromptDraft {
+  return { text: c.input.text, cursorOffset: c.input.at, mode: c.mode, pastedContents: c.pastedContents, missingPastes: [], savedAt: now }
+}
+
+function fingerprint(c: composer.Composer): string {
+  let pastes = ""
+  for (const [id, paste] of c.pastedContents) {
+    pastes += `${id}:${paste.type}:${paste.content.length};`
+  }
+  return `${c.mode}\u{0}${c.input.at}\u{0}${pastes}\u{0}${c.input.text}`
+}
+
+function initSession(c: composer.Composer, saved: promptDraft.PromptDraft | null): composer.Composer {
+  if (saved == null) {
+    return c
+  }
+  const value = sanitizeComposerText(saved.text)
+  const at = saved.text == value ? max(0, min(saved.cursorOffset, value.length)) : value.length
+  return { ...c, mode: saved.mode == "bash" ? "bash" : "prompt", pastedContents: saved.pastedContents, input: { ...c.input, text: value, at, goal: -1 } }
+}

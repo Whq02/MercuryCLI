@@ -16,7 +16,9 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: ma
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, stashed: bool, imaging: Imaging | null, clipboardHint: useClipboardImageHint.Hint }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, stashed: bool, imaging: Imaging | null, clipboardHint: useClipboardImageHint.Hint, draft: Drafted }
+
+type Drafted = { seen: string, changedAt: int, saved: string }
 
 type Imaging = { kind: "chord" | "empty" | "paths", text: string }
 
@@ -476,6 +478,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
   useMercuryTokens.loadTheme()
   derived.loadCopyOnSelect()
   promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
+  promptDraft.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   dressed(fresh(chatting, allowCommands), clock.now())
   entitled(conversation.past(chatting.kept.record).title)
   watch()
@@ -504,6 +507,10 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
     }
     const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? obeyed(words, chatting) : commanded(chatting, words)
     if (ran == "close") {
+      const last = draftDue(clock.now(), true)
+      if (last != null) {
+        promptDraft.saveDraft(promptDraft.owner(), last)
+      }
       end()
       promptHistory.settle(clock.now())
       return chatting.status
@@ -771,6 +778,7 @@ function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState 
   state.sent = conversation.sent(record).filter(line => !crew.posted(line))
   state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
   state.composer.hasUsedStash = globalConfig.hasUsedStash()
+  state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()))
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.motion = motionGovernor.readMotion()
@@ -808,13 +816,15 @@ door function begin(capture: bool, system: string, xtermJs: bool): bool uses scr
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.focusOn() + mouseCapture.armScrollInput(capture, system))
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, backgrounding: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null, stashed: false, imaging: null, clipboardHint: useClipboardImageHint.idle() }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, backgrounding: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null, stashed: false, imaging: null, clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" } }
   return true
 }
 
 door function dressed(state: AppStateStore.AppState, now: int) uses screen {
   if (app != null) {
     app.state = state
+    const print = pendingInput.fingerprint(state.composer)
+    app.draft = { seen: print, changedAt: now, saved: print }
     paint(app, now)
   }
 }
@@ -961,6 +971,24 @@ door function textPasted(text: string) {
   }
 }
 
+door function draftDue(now: int, force: bool): promptDraft.PromptDraft | null {
+  if (app == null) {
+    return null
+  }
+  const print = pendingInput.fingerprint(app.state.composer)
+  if (print != app.draft.seen) {
+    app.draft = { ...app.draft, seen: print, changedAt: now }
+    if (!force) {
+      return null
+    }
+  }
+  if (print == app.draft.saved || (!force && now - app.draft.changedAt < promptDraft.SAVE_DEBOUNCE_MS)) {
+    return null
+  }
+  app.draft = { ...app.draft, saved: print }
+  return pendingInput.draftOf(app.state.composer, now)
+}
+
 door function stashUsed(): bool {
   if (app == null || !app.stashed) {
     return false
@@ -1063,6 +1091,10 @@ function indexing(): int uses files, shell, screen, clock {
       repaint(clock.now())
     }
     promptHistory.settle(clock.now())
+    const draft = draftDue(clock.now(), false)
+    if (draft != null) {
+      promptDraft.saveDraft(promptDraft.owner(), draft)
+    }
     clock.sleep(INDEX)
   }
   return 0
