@@ -319,7 +319,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     return 70
   }
   let chatting: Chatting = { kept: opened, status: opened.status, pending: null }
-  const status = begin(fresh(selector, allowCommands, record), clock.now()) ? shown(target, selector, allowCommands, chatting) : lined(target, selector, allowCommands, chatting)
+  const status = begin() ? shown(target, selector, allowCommands, chatting) : lined(target, selector, allowCommands, chatting)
   crew.close()
   return status
 }
@@ -340,6 +340,7 @@ function lined(target: route.Target, selector: string, allowCommands: bool, mut 
 }
 
 function shown(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets {
+  dressed(fresh(selector, allowCommands, chatting.kept.record), clock.now())
   let wait = 0
   while (true) {
     const act = pass(screen.keys(wait), clock.now())
@@ -442,27 +443,44 @@ function fresh(selector: string, allowCommands: bool, record: string): AppStateS
 }
 
 function branch(): string uses files {
-  let head = files.read(".git/HEAD") catch {
-    return ""
+  const head = files.read(".git/HEAD") catch {
+    return linked()
   }
-  if (head.startsWith("gitdir: ")) {
-    head = files.read(`${head.slice(8).trim()}/HEAD`) catch {
-      return ""
-    }
-  }
-  const named = head.trim()
-  return named.startsWith("ref: refs/heads/") ? named.slice(16) : named.slice(0, 7)
+  return headed(head)
 }
 
-door function begin(state: AppStateStore.AppState, now: int): bool uses screen {
+function linked(): string uses files {
+  const pointer = files.read(".git") catch {
+    return ""
+  }
+  if (!pointer.startsWith("gitdir: ")) {
+    return ""
+  }
+  const head = files.read(`${pointer.slice(8).trim()}/HEAD`) catch {
+    return ""
+  }
+  return headed(head)
+}
+
+function headed(head: string): string {
+  const at = head.trim()
+  return at.startsWith("ref: refs/heads/") ? at.slice(16) : at.slice(0, 7)
+}
+
+door function begin(): bool uses screen {
   if (!screen.isTerminal() || !screen.raw(paste.off() + compositor.leave())) {
     return false
   }
   screen.write(compositor.enter() + paste.on())
-  let made: Screen = { state, previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0 }
-  paint(made, now)
-  app = made
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0 }
   return true
+}
+
+door function dressed(state: AppStateStore.AppState, now: int) uses screen {
+  if (app != null) {
+    app.state = state
+    paint(app, now)
+  }
 }
 
 door function end(): string uses screen {
