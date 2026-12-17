@@ -199,6 +199,9 @@ function remedy(t: schema.Tree, b: schema.Table, id: int, actual: int, expected:
   if (t.forms[actual] == typekey.OPTIONAL && t.forms[expected] != typekey.OPTIONAL && (typekey.base(t, actual) == expected || typekey.within(t, b, typekey.base(t, actual), expected))) {
     return named ? `: test ${x} != null first, or write ${x} ?? a fallback` : ": test it against null first, or put ?? and a fallback after it"
   }
+  if (expected == typekey.INT && actual == typekey.FLOAT) {
+    return named ? ": round it with Math.floor(" + x + "), Math.round(" + x + ") or Math.trunc(" + x + ")" : ": round it with Math.floor, Math.round or Math.trunc"
+  }
   if (expected == typekey.STRING && (actual == typekey.INT || actual == typekey.FLOAT || actual == typekey.BOOL)) {
     return named ? ": write String(" + x + "), or ${" + x + "} in a template" : ": wrap it in String(), or put it in a template"
   }
