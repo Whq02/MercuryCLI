@@ -1,5 +1,207 @@
-failure NotYet { asked: string }
+const HUMAN_MOVE_BUDGET_MS = 80
+const HUMAN_CLICK_DWELL_MIN_MS = 18
+const HUMAN_CLICK_DWELL_MAX_MS = 38
+const HUMAN_CLICK_HOLD_MIN_MS = 14
+const HUMAN_CLICK_HOLD_MAX_MS = 32
+const HUMAN_TYPE_BUDGET_MS = 400
 
-function humanMoveTo(x: float, y: float): string fails NotYet {
-  fail NotYet { asked: `moving the pointer to ${x}, ${y}` }
+const SAFE_POINT = `(el, x, y) => {
+        let hit = document.elementFromPoint(x, y)
+        while (hit?.shadowRoot) {
+          const inner = hit.shadowRoot.elementFromPoint(x, y)
+          if (!inner || inner === hit) break
+          hit = inner
+        }
+        return Boolean(hit && (hit === el || el.contains(hit)))
+      }`
+
+function unit(): float uses random {
+  const b = random.bytes(7)
+  const n = (b[0] << 45) | (b[1] << 37) | (b[2] << 29) | (b[3] << 21) | (b[4] << 13) | (b[5] << 5) | (b[6] >> 3)
+  const f: float = n
+  return f / 9007199254740992
+}
+
+function lesser(a: float, b: float): float {
+  return a < b ? a : b
+}
+
+function greater(a: float, b: float): float {
+  return a > b ? a : b
+}
+
+function root(x: float): float {
+  if (x <= 0.0) {
+    return 0.0
+  }
+  let guess = x > 1.0 ? x : 1.0
+  for (let i = 0; i < 128; i += 1) {
+    const next = (guess + x / guess) / 2.0
+    if (next >= guess) {
+      return guess
+    }
+    guess = next
+  }
+  return guess
+}
+
+function hypot(a: float, b: float): float {
+  return root(a * a + b * b)
+}
+
+function log2(x: float): float {
+  let m = x
+  let k = 0.0
+  while (m >= 2.0) {
+    m = m / 2.0
+    k += 1.0
+  }
+  while (m < 1.0 && m > 0.0) {
+    m = m * 2.0
+    k -= 1.0
+  }
+  const z = (m - 1.0) / (m + 1.0)
+  const zz = z * z
+  let term = z
+  let sum = 0.0
+  for (let i = 1; i < 60; i += 2) {
+    const d: float = i
+    sum += term / d
+    term = term * zz
+  }
+  return k + 2.0 * sum / 0.6931471805599453
+}
+
+function humanCursorPath(start: sessionShapes.Point, end: sessionShapes.Point): sessionShapes.Point[] uses random {
+  let origin = start
+  if (hypot(end.x - start.x, end.y - start.y) < 2.0) {
+    origin = { x: greater(2.0, end.x - 18.0), y: greater(2.0, end.y - 12.0) }
+  }
+  const dx = end.x - origin.x
+  const dy = end.y - origin.y
+  const dist = greater(1.0, hypot(dx, dy))
+  const rounded = Math.round(log2(dist / 12.0 + 1.0) * 4.0)
+  const steps = rounded < 8 ? 8 : rounded > 20 ? 20 : rounded
+  const nx = -dy / dist
+  const ny = dx / dist
+  const side = (Math.round(origin.x + end.y) & 1) == 0 ? 1.0 : -1.0
+  const spread = lesser(72.0, greater(6.0, dist * (0.12 + unit() * 0.08))) * side
+  const p1: sessionShapes.Point = { x: origin.x + dx * 0.3 + nx * spread * 0.85, y: origin.y + dy * 0.3 + ny * spread * 0.85 }
+  const p2: sessionShapes.Point = { x: origin.x + dx * 0.72 + nx * spread * 1.05, y: origin.y + dy * 0.72 + ny * spread * 1.05 }
+  let points: sessionShapes.Point[] = []
+  const total: float = steps
+  for (let i = 1; i <= steps; i += 1) {
+    if (i == steps) {
+      points.push({ x: end.x, y: end.y })
+      continue
+    }
+    const at: float = i
+    const t = at / total
+    const u = t * t * (3.0 - 2.0 * t)
+    const mt = 1.0 - u
+    const x = mt * mt * mt * origin.x + 3.0 * mt * mt * u * p1.x + 3.0 * mt * u * u * p2.x + u * u * u * end.x
+    const y = mt * mt * mt * origin.y + 3.0 * mt * mt * u * p1.y + 3.0 * mt * u * u * p2.y + u * u * u * end.y
+    points.push({ x: greater(0.0, x), y: greater(0.0, y) })
+  }
+  return points
+}
+
+function pause(mut w: sessionShapes.World, t: int, ms: int) uses files, network, shell, clock, random fails cdp.Halted {
+  const until = clock.now() + ms
+  while (clock.now() < until) {
+    opsSettle.pumpTab(w, t, until)
+  }
+}
+
+function humanMoveTo(mut w: sessionShapes.World, t: int, to: sessionShapes.Point) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const points = humanCursorPath(w.tabs[t].cursor, to)
+  const share = HUMAN_MOVE_BUDGET_MS / points.length
+  const stepWaitMs = share < 2 ? 2 : share
+  const at = page.where(w, t)
+  for (const pt of points) {
+    cdpInput.mouseMove(w, at.h, at.p, pt.x, pt.y)
+    w.tabs[t].cursor = pt
+    const wait = stepWaitMs + Math.floor((unit() - 0.5) * 2.0)
+    pause(w, t, wait < 1 ? 1 : wait)
+  }
+}
+
+function pickTargetPoint(mut w: sessionShapes.World, t: int, found: opsTargets.Found, until: int): sessionShapes.Point uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const at = page.where(w, t)
+  const base = cdpElement.clickablePoint(w, at.h, at.target, found.frame, found.object, until)
+  let box: cdpElement.Box | null = null
+  try {
+    box = cdpElement.boundingBox(w, at.h, at.target, found.frame, found.object, until)
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+  }
+  if (box == null || box.width < 10.0 || box.height < 10.0) {
+    return base
+  }
+  const jx = base.x + (unit() - 0.5) * lesser(8.0, box.width * 0.2)
+  const jy = base.y + (unit() - 0.5) * lesser(6.0, box.height * 0.2)
+  if (found.frame != cdpPage.mainFrame(w, at.h, at.p)) {
+    return base
+  }
+  let safe = false
+  try {
+    const got = cdpPage.evaluate(w, at.h, at.target, found.frame, "main", SAFE_POINT, [cdpPage.handle(found.object), cdpPage.value(cdp.floatText(jx)), cdpPage.value(cdp.floatText(jy))], true, until)
+    safe = cdp.flag(got, "value")
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+  }
+  if (safe) {
+    return { x: jx, y: jy }
+  }
+  return base
+}
+
+function humanClickPoint(mut w: sessionShapes.World, t: int, x: float, y: float, recheck: opsTargets.Found | null): opsTargets.Refusal uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  humanMoveTo(w, t, { x, y })
+  pause(w, t, HUMAN_CLICK_DWELL_MIN_MS + Math.floor(unit() * (HUMAN_CLICK_DWELL_MAX_MS - HUMAN_CLICK_DWELL_MIN_MS + 1)))
+  if (recheck != null) {
+    const refusal = opsTargets.clickGate(w, t, recheck)
+    if (refusal.words != "") {
+      return refusal
+    }
+  }
+  const at = page.where(w, t)
+  cdpInput.mouseDown(w, at.h, at.p)
+  pause(w, t, HUMAN_CLICK_HOLD_MIN_MS + Math.floor(unit() * (HUMAN_CLICK_HOLD_MAX_MS - HUMAN_CLICK_HOLD_MIN_MS + 1)))
+  cdpInput.mouseUp(w, at.h, at.p)
+  return { words: "", covered: false }
+}
+
+function boundary(c: int): bool {
+  return c >= 9 && c <= 13 || c == 32 || c == 160 || c == 5760 || c >= 8192 && c <= 8202 || c == 8232 || c == 8233 || c == 8239 || c == 8287 || c == 12288 || c == 65279 || c == 46 || c == 44 || c == 59 || c == 33 || c == 63 || c == 45
+}
+
+function humanTypeText(mut w: sessionShapes.World, t: int, text: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  let chars: string[] = []
+  for (const piece of text) {
+    chars.push(piece)
+  }
+  if (chars.length == 0) {
+    return
+  }
+  const share = HUMAN_TYPE_BUDGET_MS / chars.length
+  const maxMeanMs = share < 2 ? 2 : share > 20 ? 20 : share
+  const mean: float = maxMeanMs
+  const floorKey = Math.floor(mean * 0.45)
+  const minKeyMs = floorKey < 1 ? 1 : floorKey
+  const spanMs = maxMeanMs - minKeyMs < 2 ? 2 : maxMeanMs - minKeyMs
+  const half = (spanMs + 1) / 2
+  const at = page.where(w, t)
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i]
+    cdpInput.typeText(w, at.h, at.p, ch)
+    if (i + 1 < chars.length) {
+      const point = ch.codePointAt(0)
+      const boost = boundary(point) ? (half < 8 ? half : 8) : 0
+      const unitCode = point >= 65536 ? 55296 + ((point - 65536) >> 10) : point
+      const wave = (i * 7 + unitCode) % (spanMs + 1)
+      const jitter = Math.floor(unit() * (half < 2 ? 2.0 : 0.0 + half))
+      const paced = minKeyMs + (wave + jitter) / 2 + boost
+      const delayMs = maxMeanMs + boost < paced ? maxMeanMs + boost : paced
+      pause(w, t, delayMs)
+    }
+  }
 }

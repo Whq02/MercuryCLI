@@ -6,7 +6,7 @@ function noSession(w: sessionShapes.World, tab: string): OpDone {
   return { result: failures.noSessionWords(w, tab), outcome: "failed" }
 }
 
-function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed | readOps.NotYet | sessionOps.NotYet | sessionAttach.NotYet | browserInstall.NotYet | pointerOps.NotYet | typeOp.NotYet | viewportOps.NotYet | upload.NotYet | browserEmulation.NotYet {
+function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed | readOps.NotYet | sessionOps.NotYet | sessionAttach.NotYet | browserInstall.NotYet | browserSecrets.NotYet | viewportOps.NotYet | upload.NotYet | browserEmulation.NotYet {
   const input = run.input
   const op = run.crashedAtEntry && !failures.CRASH_OPEN_OPS.includes(input.op) ? "crashed" : input.op
   switch (op) {
@@ -23,24 +23,34 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
       if (s < 0) {
         return noSession(w, run.tab)
       }
-      if (op == "press" && !opsSchema.PRESS_KEYS.includes(input.key ?? "")) {
+      switch (op) {
+        case "click":
+          return pointerOps.clickOp(w, s, run)
+        case "scroll":
+          return pointerOps.scrollOp(w, s, run)
+        case "select":
+          return pointerOps.selectOp(w, s, run)
+        case "hover":
+          return pointerOps.hoverOp(w, s, run)
+      }
+      if (!opsSchema.PRESS_KEYS.includes(input.key ?? "")) {
         return { result: prompts.browserPressRefused(input.key ?? "", opsSchema.PRESS_KEYS), outcome: "failed" }
       }
-      return pointerOps.clickOp(op)
+      return pointerOps.pressOp(w, s, run)
     }
     case "upload": {
       const s = owners.activeSession(w, run.tab)
       if (s < 0) {
         return noSession(w, run.tab)
       }
-      return upload.sendUpload(input.selector ?? "")
+      return pointerOps.uploadOp(w, s, run)
     }
     case "type": {
       const s = owners.activeSession(w, run.tab)
       if (s < 0) {
         return noSession(w, run.tab)
       }
-      return typeOp.typeOp(op)
+      return typeOp.typeOp(w, s, run)
     }
     case "waitFor": {
       const s = owners.activeSession(w, run.tab)

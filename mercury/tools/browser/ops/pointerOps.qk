@@ -1,5 +1,290 @@
-failure NotYet { asked: string }
+const FORCE_CLICK = `el => el.click()`
 
-function clickOp(op: string): browserOps.OpDone fails NotYet {
-  fail NotYet { asked: `the ${op} op` }
+const SCROLL_TO = `el => el.scrollIntoView({ block: 'center' })`
+
+const SCROLL_BY = `delta => window.scrollBy(0, delta)`
+
+const PAINTED = `() => new Promise(r => requestAnimationFrame(() => r(true)))`
+
+const STEADY = `limit =>
+              new Promise(done => {
+                const start = performance.now()
+                let prev = window.scrollY
+                let steady = 0
+                const step = () => {
+                  const now = window.scrollY
+                  steady = now === prev ? steady + 1 : 0
+                  prev = now
+                  if (steady >= 2 || performance.now() - start >= limit) done()
+                  else requestAnimationFrame(step)
+                }
+                requestAnimationFrame(step)
+              })`
+
+const SCROLL_Y = `() => window.scrollY`
+
+const IS_SELECT = `el => el.tagName === 'SELECT'`
+
+const BY_LABEL = `(el, wanted) => {
+      const out = []
+      for (const w of wanted) {
+        for (const o of Array.from(el.options)) {
+          if ((o.label ?? '').trim() === w || (o.textContent ?? '').trim() === w) out.push(o.value)
+        }
+      }
+      return out
+    }`
+
+const OPTIONS = `el =>
+      Array.from(el.options)
+        .map(o => \`\${o.value}="\${(o.label ?? '').trim()}"\`)
+        .join(', ')`
+
+const CHOSEN = `el =>
+      Array.from(el.selectedOptions)
+        .map(o => \`\${o.value} "\${(o.label ?? '').trim()}"\`)
+        .join(', ')`
+
+function seen(mut w: sessionShapes.World, t: int) {
+  const at = page.where(w, t)
+  if (at.p >= 0) {
+    w.holds[at.h].pages[at.p].wiring.nav.seen = w.holds[at.h].pages[at.p].wiring.nav.seq
+  }
+}
+
+function strings(value: json.Value): string[] {
+  let out: string[] = []
+  if (value != null && value.kind == "list") {
+    for (const item of value.list) {
+      if (item != null && item.kind == "string") {
+        out.push(item.string)
+      }
+    }
+  }
+  return out
+}
+
+function listJson(values: string[]): string {
+  let quoted: string[] = []
+  for (const v of values) {
+    quoted.push(cdp.quote(v))
+  }
+  return `[${quoted.join(",")}]`
+}
+
+function clickOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const input = run.input
+  const originGate = opsTargets.actOriginGate(w, s, input)
+  if (originGate != "") {
+    return { result: originGate, outcome: "failed" }
+  }
+  seen(w, s)
+  const marks = opsSettle.markAct(w, s)
+  const deadline = opsTargets.actDeadline(input)
+  let target = ""
+  let waited = ""
+  const selector = input.selector
+  if (selector != null && selector != "") {
+    const handle = opsTargets.resolveActTarget(w, s, selector, deadline, input)
+    const strayed = opsTargets.heldFrameRefusal(w, s, input.op, handle)
+    if (strayed != "") {
+      return { result: strayed, outcome: "failed" }
+    }
+    const at = page.where(w, s)
+    cdpElement.scrollIntoView(w, at.h, at.target, handle.frame, handle.object, opsTargets.protocolUntil())
+    opsTargets.settleBoundingBox(w, s, handle, deadline)
+    const force = input.force ?? false
+    let gate: opsTargets.ClickGate | null = null
+    if (!force) {
+      gate = opsTargets.clickGateWhenClear(w, s, handle, marks.at + deadline)
+    }
+    let refusal: opsTargets.Refusal = { words: "", covered: false }
+    if (gate == null) {
+      refusal = opsTargets.clickGate(w, s, handle)
+    } else if (!gate.clear) {
+      refusal = gate.refusal
+    }
+    if (refusal.words != "" && !(force && refusal.covered)) {
+      const stood = gate == null || gate.clear ? "" : gate.stood
+      return { result: prompts.browserClickRefused(selector, refusal.words, stood, refusal.covered ? page.coveringLayerNote(w, s) : ""), outcome: "failed" }
+    }
+    if (force && refusal.words != "") {
+      opsTargets.onFound(w, s, handle, FORCE_CLICK, [])
+    } else {
+      const pt = human.pickTargetPoint(w, s, handle, opsTargets.protocolUntil())
+      let recheck: opsTargets.Found | null = null
+      if (gate != null && gate.clear && gate.waited != "") {
+        recheck = handle
+      }
+      const atPress = human.humanClickPoint(w, s, pt.x, pt.y, recheck)
+      if (atPress.words != "") {
+        return { result: prompts.browserClickRefusedAtPress(selector, atPress.words, atPress.covered ? page.coveringLayerNote(w, s) : ""), outcome: "failed" }
+      }
+    }
+    opsTargets.rememberClick(w, s, handle)
+    if (gate != null && gate.clear) {
+      waited = gate.waited
+    }
+    target = force && refusal.words != "" ? prompts.browserForcedTarget(selector) : selector
+  } else {
+    const x = input.x ?? 0.0
+    const y = input.y ?? 0.0
+    const vp = page.viewportOf(w, page.where(w, s))
+    if (vp != null && (x < 0.0 || y < 0.0 || x >= 0.0 + vp.width || y >= 0.0 + vp.height)) {
+      return { result: prompts.browserClickOutside(x, y, vp.width, vp.height), outcome: "failed" }
+    }
+    human.humanClickPoint(w, s, x, y, null)
+    target = prompts.browserPoint(x, y)
+  }
+  opsSettle.settleAfterAct(w, s, deadline, marks)
+  const after = page.url(w, s)
+  let result = after == marks.url ? prompts.browserClicked(target, page.pageWhere(w, s)) : prompts.browserClickNavigated(target, page.pageWhere(w, s), marks.url)
+  result += waited
+  result += opsSettle.actConsequences(w, s, marks)
+  return { result, outcome: "succeeded" }
+}
+
+function uploadOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed | upload.NotYet {
+  const input = run.input
+  const originGate = opsTargets.actOriginGate(w, s, input)
+  if (originGate != "") {
+    return { result: originGate, outcome: "failed" }
+  }
+  return upload.sendUpload(input.selector ?? "")
+}
+
+function scrolled(mut w: sessionShapes.World, s: int, handle: opsTargets.Found | null, dy: float, until: int): cdp.Soft uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const at = page.where(w, s)
+  const main = cdpPage.mainFrame(w, at.h, at.p)
+  const moved = handle != null ? cdpPage.evaluateSoft(w, at.h, at.target, handle.frame, "main", SCROLL_TO, [cdpPage.handle(handle.object)], true, until) : cdpPage.evaluateSoft(w, at.h, at.target, main, "main", SCROLL_BY, [cdpPage.value(cdp.floatText(dy))], true, until)
+  if (moved.abandoned) {
+    return moved
+  }
+  const paintLeft = until - clock.now()
+  let painted = false
+  try {
+    const got = cdpPage.evaluateBy(w, at.h, at.target, main, "main", PAINTED, [], true, clock.now() + (paintLeft < 0 ? 0 : paintLeft > 200 ? 200 : paintLeft))
+    painted = cdp.flag(got, "value")
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+  }
+  if (painted) {
+    const left = until - clock.now()
+    const bound = left < 0 ? 0 : left > 3000 ? 3000 : left
+    try {
+      cdpPage.evaluateBy(w, at.h, at.target, main, "main", STEADY, [cdpPage.value(`${bound}`)], true, clock.now() + bound)
+    } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    }
+  }
+  return cdpPage.evaluateSoft(w, at.h, at.target, main, "main", SCROLL_Y, [], true, until)
+}
+
+function scrollOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const input = run.input
+  const originGate = opsTargets.actOriginGate(w, s, input)
+  if (originGate != "") {
+    return { result: originGate, outcome: "failed" }
+  }
+  seen(w, s)
+  const deadline = opsTargets.actDeadline(input)
+  const until = clock.now() + deadline
+  const selector = input.selector
+  let handle: opsTargets.Found | null = null
+  if (selector != null && selector != "") {
+    handle = opsTargets.resolveActTarget(w, s, selector, deadline, input)
+  }
+  const dy = input.dy ?? 0.0
+  const read = scrolled(w, s, handle, dy, until)
+  if (read.abandoned) {
+    return { result: prompts.browserScrollNavigating(page.navigatingWords(w, s, deadline, "waitFor")), outcome: "failed" }
+  }
+  const scrollY = Math.round(cdp.number(read.got, "value"))
+  if (selector != null && selector != "") {
+    return { result: prompts.browserScrolledInto(selector, scrollY, page.pageWhere(w, s)), outcome: "succeeded" }
+  }
+  return { result: prompts.browserScrolledBy(dy, scrollY, page.pageWhere(w, s)), outcome: "succeeded" }
+}
+
+function selectOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const input = run.input
+  const originGate = opsTargets.actOriginGate(w, s, input)
+  if (originGate != "") {
+    return { result: originGate, outcome: "failed" }
+  }
+  seen(w, s)
+  const selector = input.selector ?? ""
+  const values = input.values ?? []
+  const handle = opsTargets.resolveActTarget(w, s, selector, opsTargets.actDeadline(input), input)
+  if (!cdp.flag(opsTargets.onFound(w, s, handle, IS_SELECT, []), "value")) {
+    return { result: prompts.browserSelectNotSelect(selector), outcome: "failed" }
+  }
+  const at = page.where(w, s)
+  let matched = cdpElement.select(w, at.h, at.target, handle.frame, handle.object, values, opsTargets.protocolUntil())
+  let via = prompts.BROWSER_BY_VALUE
+  if (matched.length == 0) {
+    const byLabel = strings(cdp.field(opsTargets.onFound(w, s, handle, BY_LABEL, [cdpPage.value(listJson(values))]), "value"))
+    if (byLabel.length > 0) {
+      matched = cdpElement.select(w, at.h, at.target, handle.frame, handle.object, byLabel, opsTargets.protocolUntil())
+      via = prompts.BROWSER_BY_LABEL
+    }
+  }
+  if (matched.length == 0) {
+    const options = cdp.text(opsTargets.onFound(w, s, handle, OPTIONS, []), "value")
+    return { result: prompts.browserSelectNoMatch(values, selector, options), outcome: "failed" }
+  }
+  const chosen = cdp.text(opsTargets.onFound(w, s, handle, CHOSEN, []), "value")
+  return { result: prompts.browserSelected(selector, via, chosen, page.pageWhere(w, s)), outcome: "succeeded" }
+}
+
+function pressOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const input = run.input
+  const originGate = opsTargets.actOriginGate(w, s, input)
+  if (originGate != "") {
+    return { result: originGate, outcome: "failed" }
+  }
+  seen(w, s)
+  const mods = input.modifiers ?? []
+  const key = input.key ?? ""
+  const pressMarks = opsSettle.markAct(w, s)
+  const at = page.where(w, s)
+  for (const m of mods) {
+    cdpInput.keyDown(w, at.h, at.p, m, true)
+  }
+  try {
+    cdpInput.press(w, at.h, at.p, key)
+  } catch (e: cdp.Protocol | cdp.Halted) {
+    release(w, at.h, at.p, mods)
+    fail e
+  }
+  release(w, at.h, at.p, mods)
+  opsSettle.settleAfterAct(w, s, opsTargets.actDeadline(input), pressMarks)
+  let keys: string[] = []
+  for (const m of mods) {
+    keys.push(m)
+  }
+  keys.push(key)
+  let result = page.url(w, s) == pressMarks.url ? prompts.browserPressed(keys.join("+"), page.pageWhere(w, s)) : prompts.browserPressNavigated(keys.join("+"), page.pageWhere(w, s), pressMarks.url)
+  result += opsSettle.actConsequences(w, s, pressMarks)
+  return { result, outcome: "succeeded" }
+}
+
+function release(mut w: sessionShapes.World, h: int, p: int, mods: string[]) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  for (let i = mods.length - 1; i >= 0; i -= 1) {
+    cdpInput.keyUp(w, h, p, mods[i])
+  }
+}
+
+function hoverOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const input = run.input
+  const originGate = opsTargets.actOriginGate(w, s, input)
+  if (originGate != "") {
+    return { result: originGate, outcome: "failed" }
+  }
+  seen(w, s)
+  const selector = input.selector ?? ""
+  const handle = opsTargets.resolveActTarget(w, s, selector, opsTargets.actDeadline(input), input)
+  const at = page.where(w, s)
+  cdpElement.scrollIntoView(w, at.h, at.target, handle.frame, handle.object, opsTargets.protocolUntil())
+  const hoverPt = human.pickTargetPoint(w, s, handle, opsTargets.protocolUntil())
+  human.humanMoveTo(w, s, hoverPt)
+  return { result: prompts.browserHovered(selector, page.pageWhere(w, s)), outcome: "succeeded" }
 }

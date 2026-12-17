@@ -70,6 +70,54 @@ function callWithin(mut w: sessionShapes.World, h: int, session: string, method:
   return null
 }
 
+type Soft = { got: json.Value, abandoned: bool }
+
+function callSoft(mut w: sessionShapes.World, h: int, session: string, method: string, params: string, soft: int, target: string): Soft uses files, network, shell, clock, random fails Protocol | Halted {
+  if (h < 0 || h >= w.holds.length || !w.holds[h].connected) {
+    fail Protocol { method, message: `Protocol error (${method}): Connection closed.` }
+  }
+  const holdId = w.holds[h].id
+  const id = post(w, h, session, method, params)
+  const until = clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
+  let checked = false
+  while (true) {
+    const at = hold(w, holdId)
+    if (at < 0 || !w.holds[at].connected) {
+      fail Protocol { method, message: `Protocol error (${method}): Connection closed.` }
+    }
+    if (session != "" && !wiring.sessionAlive(w, at, session)) {
+      fail Protocol { method, message: `Protocol error (${method}): Session closed. Most likely the page has been closed.` }
+    }
+    const now = clock.now()
+    if (!checked && now >= soft) {
+      checked = true
+      const p = cdpPage.pageAt(w, at, target)
+      if (p >= 0 && w.holds[at].pages[p].wiring.navWatch.pendingUrl != null) {
+        return { got: null, abandoned: true }
+      }
+    }
+    if (now >= until) {
+      fail Protocol { method, message: `${method} timed out. Increase the 'protocolTimeout' setting in launch/connect calls for a higher timeout if needed.` }
+    }
+    if (browserActor.halting(w.owner)) {
+      w.halted = true
+      fail Halted
+    }
+    const next = !checked && soft < until ? soft : until
+    const got = pumpFor(w, at, now + SLICE < next ? now + SLICE : next, id)
+    if (got != null) {
+      const error = field(got, "error")
+      if (error != null) {
+        const message = text(error, "message")
+        const data = text(error, "data")
+        fail Protocol { method, message: `Protocol error (${method}): ${message}${data == "" ? "" : ` ${data}`}` }
+      }
+      return { got: field(got, "result"), abandoned: false }
+    }
+  }
+  return { got: null, abandoned: false }
+}
+
 function pump(mut w: sessionShapes.World, h: int, until: int) uses files, network, shell, clock, random {
   pumpFor(w, h, until, -1)
 }

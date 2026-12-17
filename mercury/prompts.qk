@@ -1702,11 +1702,11 @@ function browserBy(dy: float): string {
 }
 
 function browserActSecret(secret: string, selector: string): string {
-  return ` secret ${secret} into ${selector == "" ? "(focused element)" : selector}`
+  return ` secret ${secret} into ${selector == "" ? BROWSER_FOCUSED_ELEMENT : selector}`
 }
 
 function browserActChars(chars: int, selector: string): string {
-  return ` ${chars} chars into ${selector == "" ? "(focused element)" : selector}`
+  return ` ${chars} chars into ${selector == "" ? BROWSER_FOCUSED_ELEMENT : selector}`
 }
 
 function browserActUpload(what: string, selector: string): string {
@@ -1850,6 +1850,186 @@ function browserUnzipLibraries(libraries: int): string {
 
 function browserAndMore(count: int): string {
   return ` and ${count} more`
+}
+
+const BROWSER_SHADOW_ROOT_OF = "shadow root of"
+const BROWSER_HOW_ATTRIBUTE = "the hidden attribute"
+const BROWSER_HOW_DISPLAY = "display:none"
+const BROWSER_HOW_ZERO = "zero-sized"
+
+function browserHowVisibility(value: string): string {
+  return `visibility:${value}`
+}
+
+const BROWSER_ACT_AUTO_WAITS = " (the act auto-waits; the element never appeared)"
+const BROWSER_TARGET_DISABLED = "the target is disabled"
+const BROWSER_VIEWPORT_EDGE = "the viewport edge"
+const BROWSER_COVER_ANIMATING = "the cover was animating"
+const BROWSER_COVER_CHANGING = "the cover was changing"
+const BROWSER_COVER_HELD_CLICK = "the last click landed in the cover"
+
+function browserCovered(x: int, y: int, occluder: string): string {
+  return `the click point (${x}, ${y}) is covered by ${occluder}; click the covering element to dismiss it, or scroll the target into view; after reading the overlay, force: true dispatches a DOM click to the target`
+}
+
+function browserClickWaited(ms: int, first: string): string {
+  return `\n  note: the click waited ${ms}ms for ${first}, which covered the target, to leave`
+}
+
+function browserCoverStill(ms: int): string {
+  return ` (watched ${ms}ms: the cover did not move)`
+}
+
+function browserCoverWatched(ms: int, because: string): string {
+  return ` (watched ${ms}ms because ${because}: the target stayed covered)`
+}
+
+function browserNavigatedWhileWaiting(first: string): string {
+  return `the page navigated away while the click waited for ${first} to leave`
+}
+
+function browserClickRefused(selector: string, refusal: string, stood: string, layer: string): string {
+  return `click ${selector} refused: ${refusal} \u{2014} nothing clicked${stood}${layer}`
+}
+
+function browserClickRefusedAtPress(selector: string, refusal: string, layer: string): string {
+  return `click ${selector} refused: ${refusal} \u{2014} nothing clicked (looked at again right before the press)${layer}`
+}
+
+function browserClickOutside(x: float, y: float, width: int, height: int): string {
+  return `click (${x}, ${y}) refused: the point is outside the ${width}x${height} viewport \u{2014} nothing clicked (op:"scroll" brings a target into view; op:"viewport" resizes)`
+}
+
+function browserForcedTarget(selector: string): string {
+  return `${selector} (forced DOM click)`
+}
+
+function browserClicked(target: string, where: string): string {
+  return `click ${target} at ${where}`
+}
+
+function browserClickNavigated(target: string, where: string, from: string): string {
+  return `click ${target} \u{2014} navigated to ${where} (from ${from}; waitFor settles late loads)`
+}
+
+function browserScrollNavigating(navigating: string): string {
+  return `scroll failed: the page is ${navigating}`
+}
+
+function browserScrolledInto(selector: string, scrollY: int, where: string): string {
+  return `scroll: ${selector} into view (scrollY ${scrollY}) at ${where}`
+}
+
+function browserScrolledBy(dy: float, scrollY: int, where: string): string {
+  return `scroll: by ${dy} (scrollY now ${scrollY}) at ${where}`
+}
+
+function browserSelectNotSelect(selector: string): string {
+  return `select refused: ${selector} is not a <select> element \u{2014} op:"type" fills text fields, op:"click" toggles checkboxes`
+}
+
+const BROWSER_BY_VALUE = "value"
+const BROWSER_BY_LABEL = "visible label"
+
+function browserSelectNoMatch(values: string[], selector: string, options: string): string {
+  return `select: no option matched [${values.join(", ")}] on ${selector} \u{2014} options: ${options}`
+}
+
+function browserSelected(selector: string, via: string, chosen: string, where: string): string {
+  return `select ${selector} (by ${via}): now ${chosen} at ${where}`
+}
+
+function browserPressed(keys: string, where: string): string {
+  return `press ${keys} at ${where}`
+}
+
+function browserPressNavigated(keys: string, where: string, from: string): string {
+  return `press ${keys} \u{2014} navigated to ${where} (from ${from})`
+}
+
+function browserHovered(selector: string, where: string): string {
+  return `hover ${selector} at ${where}`
+}
+
+function browserTypeDisabled(selector: string, secret: bool): string {
+  return `type refused: ${selector} is disabled \u{2014} nothing ${secret ? "filled" : "typed"}`
+}
+
+function browserFocusMissed(target: string, holder: string, secret: bool): string {
+  return `type refused: focus did not land on ${target}${holder == "" ? "" : ` \u{2014} ${holder} holds focus instead`}; nothing ${secret ? "filled" : "typed"}`
+}
+
+function browserSecretNotEditable(desc: string, readOnly: bool): string {
+  return `type refused: ${desc} is ${readOnly ? "readOnly" : "not an editable field"} \u{2014} nothing filled`
+}
+
+function browserSecretNotCredential(desc: string): string {
+  return `type refused: secretRef fills only credential-shaped targets, and ${desc} is not one \u{2014} pass text for an ordinary field`
+}
+
+function browserTypeRefused(note: string): string {
+  return `type refused: ${note}`
+}
+
+function browserFillMoved(desc: string): string {
+  return `type refused mid-act: focus moved to ${desc} before the fill \u{2014} nothing filled`
+}
+
+const BROWSER_NOTHING_FOCUSED = "(nothing)"
+const BROWSER_FOCUSED_ELEMENT = "(focused element)"
+
+function browserFilledSecret(ref: string, desc: string, entered: bool, where: string): string {
+  return `type: filled secret ${ref} into ${desc}${entered ? " + Enter" : ""} at ${where}`
+}
+
+function browserTypeNavigating(navigating: string): string {
+  return `type failed: the page is ${navigating}; nothing typed`
+}
+
+function browserNotEditable(target: string): string {
+  return `type refused: ${target} is not an editable field (input/textarea/contenteditable) \u{2014} nothing typed`
+}
+
+function browserCredentialField(desc: string, why: string): string {
+  return `type refused: ${desc} is a credential field (${why}) \u{2014} plain text never types into credential fields; pass secretRef instead (the operator registers the secret out-of-band and the value never enters the conversation)`
+}
+
+function browserReadOnly(desc: string): string {
+  return `type refused: ${desc} is readOnly \u{2014} nothing typed`
+}
+
+function browserFileInput(desc: string): string {
+  return `type refused: ${desc} is a file input \u{2014} op:"upload" with files sets it`
+}
+
+function browserButtonInput(desc: string, kind: string): string {
+  return `type refused: ${desc} is type=${kind} \u{2014} use op:"click" to operate it`
+}
+
+function browserNotTextInput(desc: string, kind: string): string {
+  return `type refused: ${desc} is type=${kind}, not a text-bearing input \u{2014} nothing typed`
+}
+
+function browserCredentialMidAct(desc: string): string {
+  return `type refused mid-act: focus moved to ${desc} \u{2014} a credential field; nothing typed`
+}
+
+const BROWSER_FOCUS_LEFT_FRAME = "type refused mid-act: focus left the target frame; nothing typed"
+
+function browserTyped(chars: int, desc: string, enter: bool, valueLength: int, where: string): string {
+  return `type: ${chars} chars into ${desc}${enter ? " + Enter" : ""}${valueLength < 0 ? "" : ` (value now ${valueLength} chars)`} at ${where}`
+}
+
+function browserCredentialWhy(kind: string, value: string): string {
+  switch (kind) {
+    case "password":
+      return "type=password"
+    case "autocomplete":
+      return `autocomplete=${value}`
+    case "soft":
+      return `name/label matches "${value}"`
+  }
+  return ""
 }
 
 const BREAKPOINTS = "pass breakpoints as a list of { path, line }"

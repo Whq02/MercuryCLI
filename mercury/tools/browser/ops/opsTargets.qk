@@ -3,15 +3,17 @@ const HIDDEN_WORDS = `el => {
     const part = (node) => ({ tag: node.tagName.toLowerCase(), id: node.id, cls: typeof node.className === 'string' ? node.className : '' });
     let hider = null;
     let how = '';
+    let shown = '';
     for (let cur = el; cur !== null && hider === null; cur = above(cur)) {
         if (getComputedStyle(cur).display !== 'none')
             continue;
         hider = cur;
-        how = cur.hasAttribute('hidden') ? 'the hidden attribute' : 'display:none';
+        how = cur.hasAttribute('hidden') ? 'attribute' : 'display';
     }
     if (hider === null && getComputedStyle(el).visibility !== 'visible') {
         hider = el;
-        how = \`visibility:\${getComputedStyle(el).visibility}\`;
+        how = 'visibility';
+        shown = getComputedStyle(el).visibility;
         for (let cur = above(el); cur !== null && getComputedStyle(cur).visibility !== 'visible'; cur = above(cur))
             hider = cur;
     }
@@ -20,14 +22,14 @@ const HIDDEN_WORDS = `el => {
         if (box.width > 0 && box.height > 0)
             return null;
         hider = el;
-        how = 'zero-sized';
+        how = 'zero';
     }
     let control = null;
     for (let cur = el; cur !== null && control === null; cur = cur === hider ? null : above(cur)) {
         if (cur.id !== '')
             control = document.querySelector(\`[aria-controls~="\${CSS.escape(cur.id)}"]\`);
     }
-    return { hider: part(hider), how, control: control === null ? null : { ...part(control), expanded: control.getAttribute('aria-expanded') } };
+    return { hider: part(hider), how, shown, control: control === null ? null : { ...part(control), expanded: control.getAttribute('aria-expanded') } };
 }`
 
 const SHADOW_HOST_OF = `wanted => {
@@ -97,7 +99,7 @@ function replacedSinceCheck(op: string, w: sessionShapes.World, t: int, bound: s
 function actOriginGate(mut w: sessionShapes.World, t: int, input: opsSchema.Input): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const op = input.op
   const checked = owners.consumeCheckedActOrigin(w, op)
-  const live = page.targetOrigin(w, t, input)
+  const live = page.actOrigin(w, t, input)
   let bound: sessionShapes.CheckedTarget | null = null
   if (checked != null) {
     bound = checked.bound
@@ -168,7 +170,9 @@ function hiddenWords(mut w: sessionShapes.World, t: int, frame: string, object: 
     const control = cdp.field(read, "control")
     const expanded = control == null ? "" : cdp.text(control, "expanded")
     const opens = control == null ? "" : prompts.browserControls(page.elementName(cdp.text(control, "tag"), cdp.text(control, "id"), cdp.text(control, "cls")), expanded == "true" || expanded == "false" ? expanded : "")
-    return prompts.browserHiddenBy(page.elementName(cdp.text(hider, "tag"), cdp.text(hider, "id"), cdp.text(hider, "cls")), cdp.text(read, "how"), opens)
+    const how = cdp.text(read, "how")
+    const said = how == "attribute" ? prompts.BROWSER_HOW_ATTRIBUTE : how == "display" ? prompts.BROWSER_HOW_DISPLAY : how == "visibility" ? prompts.browserHowVisibility(cdp.text(read, "shown")) : prompts.BROWSER_HOW_ZERO
+    return prompts.browserHiddenBy(page.elementName(cdp.text(hider, "tag"), cdp.text(hider, "id"), cdp.text(hider, "cls")), said, opens)
   } catch (e: cdp.Protocol | cdpPage.Thrown) {
     return ""
   }
@@ -230,5 +234,343 @@ function resolveReadTarget(mut w: sessionShapes.World, t: int, selector: string,
     return { object: found, frame }
   } catch (e: cdpQuery.WaitTimeout) {
     fail failures.Failed { message: selectorMissWords(w, t, selector, deadline, input, "attached", "") }
+  }
+}
+
+const STABLE_BOX = `async el => {
+      const a = el.getBoundingClientRect()
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(null))))
+      const b = el.getBoundingClientRect()
+      return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+    }`
+
+const ENCLOSING_CONTROL = "button, a, label, summary, [role=\"button\"], [role=\"link\"], [role=\"tab\"], [role=\"menuitem\"], [role=\"option\"]"
+
+const DISABLED = `el => el.disabled === true || el.getAttribute('aria-disabled') === 'true' || el.closest('fieldset:disabled') !== null`
+
+const BORDER = `el => ({ x: el.clientLeft, y: el.clientTop })`
+
+const OCCLUDER = `(el, px, py, allowEnclosing, control) => {
+        let hit = document.elementFromPoint(px, py)
+        while (hit?.shadowRoot) {
+          const inner = hit.shadowRoot.elementFromPoint(px, py)
+          if (!inner || inner === hit) break
+          hit = inner
+        }
+        if (hit && (hit === el || el.contains(hit))) return null
+        if (hit && allowEnclosing && !el.matches(\`\${control}, input, select, textarea\`) && hit.matches(control) && !hit.matches(':disabled, [aria-disabled="true"]')) {
+          let cur = el.assignedSlot ?? el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? el.getRootNode().host : null)
+          while (cur !== null) {
+            if (cur === hit) return null
+            if (cur.matches(\`\${control}, input, select, textarea\`)) break
+            cur = cur.assignedSlot ?? cur.parentElement ?? (cur.getRootNode() instanceof ShadowRoot ? cur.getRootNode().host : null)
+          }
+        }
+        if (!hit) return 'edge'
+        return { tag: hit.tagName.toLowerCase(), id: hit.id, cls: typeof hit.className === 'string' ? hit.className : '' }
+      }`
+
+const COVER_MOTION = `async (_el, px, py, soon) => {
+      const above = (el) => el.assignedSlot ?? el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? el.getRootNode().host : null)
+      const at = () => {
+        let hit = document.elementFromPoint(px, py)
+        while (hit?.shadowRoot) {
+          const inner = hit.shadowRoot.elementFromPoint(px, py)
+          if (!inner || inner === hit) break
+          hit = inner
+        }
+        return hit
+      }
+      const reading = (el) => {
+        const box = el.getBoundingClientRect()
+        let opacity = 1
+        for (let cur = el; cur !== null; cur = above(cur)) opacity *= Number(getComputedStyle(cur).opacity)
+        return [box.x, box.y, box.width, box.height, opacity].join(' ')
+      }
+      const first = at()
+      if (first === null) return { settlesIn: null, drifts: false }
+      let settlesIn = null
+      let steady = false
+      for (let cur = first; cur !== null; cur = above(cur)) {
+        for (const run of cur.getAnimations()) {
+          if (run.playState !== 'running') continue
+          const played = Number(run.currentTime ?? 0)
+          const left = run.playbackRate > 0 ? (Number(run.effect?.getComputedTiming().endTime ?? 0) - played) / run.playbackRate : run.playbackRate < 0 ? played / -run.playbackRate : Infinity
+          if (left > soon) steady = true
+          else settlesIn = Math.max(settlesIn ?? 0, left)
+        }
+      }
+      const before = reading(first)
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(null))))
+      return { settlesIn, drifts: at() !== first || (!steady && settlesIn === null && reading(first) !== before) }
+    }`
+
+const COVER_HOLDS = `(last, target, px, py, roots) => {
+        const above = (el) => el.assignedSlot ?? el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? el.getRootNode().host : null)
+        const line = (el) => {
+          const up = []
+          for (let cur = el; cur !== null; cur = above(cur)) up.push(cur)
+          return up
+        }
+        const layer = (up) =>
+          up.findLast(el => el !== document.body && el !== document.documentElement && (getComputedStyle(el).position === 'fixed' || el.matches(roots)))
+        let hit = document.elementFromPoint(px, py)
+        while (hit?.shadowRoot) {
+          const inner = hit.shadowRoot.elementFromPoint(px, py)
+          if (!inner || inner === hit) break
+          hit = inner
+        }
+        if (hit === null) return false
+        const mine = line(last)
+        const its = line(hit)
+        const shared = layer(mine)
+        const tie = mine.includes(hit) ? hit : its.includes(last) ? last : shared !== undefined && shared === layer(its) ? shared : null
+        return tie !== null && !line(target).includes(tie)
+      }`
+
+const PROBE_EDITABLE = `el => {
+    let active = document.activeElement
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+    if (!active || active === document.body) return null
+    const a = active
+    const tag = a.tagName.toLowerCase()
+    const autocomplete = (a.getAttribute('autocomplete') ?? '').toLowerCase()
+    const held = document.hasFocus() && (el === null || el === active || el.contains(active) || (el.shadowRoot?.contains(active) ?? false))
+    const credAc = ['current-password', 'new-password', 'one-time-code', 'cc-number', 'cc-csc', 'cc-exp'].find(
+      t => autocomplete.includes(t),
+    )
+    const softText = \`\${a.name ?? ''} \${a.id ?? ''} \${a.getAttribute('aria-label') ?? ''}\`
+    const softHit = /pass(word|wd)|otp|totp|2fa|one.?time|secret|api.?key|cvv|cvc|\\bssn\\b|\\bpin\\b/i.exec(softText)?.[0]
+    return {
+      desc: \`\${tag}\${a.id ? \`#\${a.id}\` : ''}\`,
+      tag,
+      type: tag === 'input' ? (a.type ?? '') : '',
+      readOnly: a.readOnly === true,
+      editable: tag === 'input' || tag === 'textarea' || a.isContentEditable,
+      credential: a.type === 'password' || credAc !== undefined || softHit !== undefined,
+      why: a.type === 'password' ? 'password' : credAc !== undefined ? 'autocomplete' : softHit !== undefined ? 'soft' : '',
+      named: credAc !== undefined ? credAc : softHit !== undefined ? softHit : '',
+      held,
+    }
+  }`
+
+const COVER_CLICKED_MS = 5000
+const COVER_SETTLE_MS = 2000
+const COVER_DRIFT_MS = 1000
+const COVER_STEP_MS = 50
+
+type Refusal = { words: string, covered: bool }
+
+type Cover = { hop: Found, x: float, y: float, point: sessionShapes.Point, occluder: string }
+
+type ClickGate = { clear: bool, waited: string, refusal: Refusal, stood: string }
+
+type Motion = { settlesIn: float, settles: bool, drifts: bool }
+
+type Probe = { desc: string, tag: string, kind: string, readOnly: bool, editable: bool, credential: bool, why: string, held: bool }
+
+function protocolUntil(): int uses clock {
+  return clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
+}
+
+function heldFrameRefusal(mut w: sessionShapes.World, t: int, op: string, holder: Found): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  if (!owners.sessionAttached(w, t)) {
+    return ""
+  }
+  const origin = page.heldFrameOrigin(w, t, holder)
+  return origin == "" || !origin.startsWith("http") || owners.originApproved(w, origin) ? "" : prompts.browserOtherFrame(op)
+}
+
+function resolveActTarget(mut w: sessionShapes.World, t: int, selector: string, deadline: int, input: opsSchema.Input): Found uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const frame = page.targetSurface(w, t, input)
+  const framed = opsSchema.frameGiven(input) ? "" : framedOnly(w, t, selector)
+  if (framed != "") {
+    fail failures.Failed { message: prompts.browserFramedTarget(selector, framed) }
+  }
+  const at = page.where(w, t)
+  try {
+    return { object: cdpQuery.locate(w, at.h, at.target, frame, selector, deadline), frame }
+  } catch (e: cdpQuery.WaitTimeout) {
+    fail failures.Failed { message: selectorMissWords(w, t, selector, deadline, input, "visible", prompts.BROWSER_ACT_AUTO_WAITS) }
+  }
+}
+
+function onFound(mut w: sessionShapes.World, t: int, found: Found, fn: string, args: string[]): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const at = page.where(w, t)
+  return cdpElement.onElement(w, at.h, at.target, found.frame, found.object, fn, args, true, protocolUntil())
+}
+
+function settleBoundingBox(mut w: sessionShapes.World, t: int, found: Found, deadline: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const cap = deadline < 2000 ? deadline : 2000
+  const t0 = clock.now()
+  while (true) {
+    const stable = cdp.flag(onFound(w, t, found, STABLE_BOX, []), "value")
+    if (stable || clock.now() - t0 > cap) {
+      return
+    }
+  }
+}
+
+function isDisabledTarget(mut w: sessionShapes.World, t: int, found: Found): bool uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  return cdp.flag(onFound(w, t, found, DISABLED, []), "value")
+}
+
+function coverOf(mut w: sessionShapes.World, t: int, found: Found): Cover | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const at = page.where(w, t)
+  const until = protocolUntil()
+  const point = cdpElement.clickablePoint(w, at.h, at.target, found.frame, found.object, until)
+  let current = found
+  let first = true
+  while (true) {
+    const parent = cdpElement.parentOf(w, at.h, at.target, current.frame)
+    const container = cdpElement.frameElement(w, at.h, at.target, current.frame, until)
+    let boxX = 0.0
+    let boxY = 0.0
+    let borderX = 0.0
+    let borderY = 0.0
+    if (container != "") {
+      const box = cdpElement.boundingBox(w, at.h, at.target, parent, container, until)
+      if (box != null) {
+        boxX = box.x
+        boxY = box.y
+      }
+      const border = cdp.field(cdpElement.onElement(w, at.h, at.target, parent, container, BORDER, [], true, until), "value")
+      borderX = cdp.number(border, "x")
+      borderY = cdp.number(border, "y")
+    }
+    const x = point.x - boxX - borderX
+    const y = point.y - boxY - borderY
+    const got = cdpElement.onElement(w, at.h, at.target, current.frame, current.object, OCCLUDER, [cdpPage.value(cdp.floatText(x)), cdpPage.value(cdp.floatText(y)), cdpPage.value(first ? "true" : "false"), cdpPage.value(cdp.quote(ENCLOSING_CONTROL))], true, until)
+    const occluder = cdp.field(got, "value")
+    if (occluder != null) {
+      const name = occluder.kind == "string" ? prompts.BROWSER_VIEWPORT_EDGE : page.elementName(cdp.text(occluder, "tag"), cdp.text(occluder, "id"), cdp.text(occluder, "cls"))
+      return { hop: current, x, y, point, occluder: name }
+    }
+    if (container == "") {
+      return null
+    }
+    current = { object: container, frame: parent }
+    first = false
+  }
+  return null
+}
+
+function coveredWords(cover: Cover): string {
+  return prompts.browserCovered(Math.round(cover.point.x), Math.round(cover.point.y), cover.occluder)
+}
+
+function clickGate(mut w: sessionShapes.World, t: int, found: Found): Refusal uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  if (isDisabledTarget(w, t, found)) {
+    return { words: prompts.BROWSER_TARGET_DISABLED, covered: false }
+  }
+  const cover = coverOf(w, t, found)
+  if (cover == null) {
+    return { words: "", covered: false }
+  }
+  return { words: coveredWords(cover), covered: true }
+}
+
+function coverMotion(mut w: sessionShapes.World, t: int, cover: Cover): Motion uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const read = cdp.field(onFound(w, t, cover.hop, COVER_MOTION, [cdpPage.value(cdp.floatText(cover.x)), cdpPage.value(cdp.floatText(cover.y)), cdpPage.value(`${COVER_SETTLE_MS}`)]), "value")
+  const settles = cdp.field(read, "settlesIn")
+  return { settlesIn: cdp.number(read, "settlesIn"), settles: settles != null, drifts: cdp.flag(read, "drifts") }
+}
+
+function coverHoldsClick(mut w: sessionShapes.World, t: int, cover: Cover): bool uses files, network, shell, clock, random fails cdp.Halted {
+  const clicked = w.tabs[t].clicked
+  if (clicked == null || clicked.frame != cover.hop.frame || clock.now() >= clicked.at + COVER_CLICKED_MS) {
+    return false
+  }
+  try {
+    return cdp.flag(onFound(w, t, { object: clicked.object, frame: clicked.frame }, COVER_HOLDS, [cdpPage.handle(cover.hop.object), cdpPage.value(cdp.floatText(cover.x)), cdpPage.value(cdp.floatText(cover.y)), cdpPage.value(cdp.quote(page.LAYER_ROOT))]), "value")
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+    return false
+  }
+}
+
+function rememberClick(mut w: sessionShapes.World, t: int, found: Found) uses clock {
+  wiring.forgetClicked(w, t)
+  w.tabs[t].clicked = { object: found.object, frame: found.frame, at: clock.now() }
+}
+
+function clickGateWhenClear(mut w: sessionShapes.World, t: int, found: Found, until: int): ClickGate uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const began = clock.now()
+  const wired = opsSettle.wiringOf(w, t)
+  const seq = wired == null ? 0 : wired.nav.seq
+  let first = ""
+  let watchBy = 0
+  let because = ""
+  while (true) {
+    try {
+      if (isDisabledTarget(w, t, found)) {
+        return { clear: false, waited: "", refusal: { words: prompts.BROWSER_TARGET_DISABLED, covered: false }, stood: "" }
+      }
+      const cover = coverOf(w, t, found)
+      if (cover == null) {
+        return { clear: true, waited: first == "" ? "" : prompts.browserClickWaited(clock.now() - began, first), refusal: { words: "", covered: false }, stood: "" }
+      }
+      if (first == "") {
+        first = cover.occluder
+        const motion = coverMotion(w, t, cover)
+        if (motion.settles) {
+          watchBy = clock.now() + Math.round(motion.settlesIn) + 2 * COVER_STEP_MS
+          because = prompts.BROWSER_COVER_ANIMATING
+        } else if (motion.drifts) {
+          watchBy = clock.now() + COVER_DRIFT_MS
+          because = prompts.BROWSER_COVER_CHANGING
+        }
+      }
+      const held = coverHoldsClick(w, t, cover)
+      if (held) {
+        because = prompts.BROWSER_COVER_HELD_CLICK
+      }
+      const now = clock.now()
+      if (now >= until || !(held || now < watchBy)) {
+        return { clear: false, waited: "", refusal: { words: coveredWords(cover), covered: true }, stood: because == "" ? prompts.browserCoverStill(now - began) : prompts.browserCoverWatched(now - began, because) }
+      }
+      human.pause(w, t, COVER_STEP_MS)
+    } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
+      const now = opsSettle.wiringOf(w, t)
+      if (first != "" && (now == null || now.nav.seq != seq || now.navWatch.pendingUrl != null)) {
+        return { clear: false, waited: "", refusal: { words: prompts.browserNavigatedWhileWaiting(first), covered: false }, stood: "" }
+      }
+      fail e
+    }
+  }
+  return { clear: false, waited: "", refusal: { words: "", covered: false }, stood: "" }
+}
+
+type Probed = { probe: Probe | null, abandoned: bool }
+
+function probeArg(requested: Found | null): string {
+  if (requested == null) {
+    return cdpPage.value("null")
+  }
+  return cdpPage.handle(requested.object)
+}
+
+function probeEditableTarget(mut w: sessionShapes.World, t: int, requested: Found | null, input: opsSchema.Input, until: int): Probe | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const frame = page.targetSurface(w, t, input)
+  const at = page.where(w, t)
+  return probeOf(cdp.field(cdpPage.evaluate(w, at.h, at.target, frame, "main", PROBE_EDITABLE, [probeArg(requested)], true, until), "value"))
+}
+
+function probeSoft(mut w: sessionShapes.World, t: int, requested: Found | null, input: opsSchema.Input, soft: int): Probed uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const frame = page.targetSurface(w, t, input)
+  const at = page.where(w, t)
+  const read = cdpPage.evaluateSoft(w, at.h, at.target, frame, "main", PROBE_EDITABLE, [probeArg(requested)], true, soft)
+  if (read.abandoned) {
+    return { probe: null, abandoned: true }
+  }
+  return { probe: probeOf(cdp.field(read.got, "value")), abandoned: false }
+}
+
+function probeOf(read: json.Value): Probe | null {
+  if (read == null) {
+    return null
+  }
+  return {
+    desc: cdp.text(read, "desc"), tag: cdp.text(read, "tag"), kind: cdp.text(read, "type"), readOnly: cdp.flag(read, "readOnly"), editable: cdp.flag(read, "editable"),
+    credential: cdp.flag(read, "credential"), why: prompts.browserCredentialWhy(cdp.text(read, "why"), cdp.text(read, "named")), held: cdp.flag(read, "held")
   }
 }

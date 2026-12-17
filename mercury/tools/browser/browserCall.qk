@@ -67,7 +67,7 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
   } catch (e: cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed) {
     result = failed(w, input, tab, sessionAtEntry, entryTarget, crashedAtEntry, startedAt, e.message)
     outcome = "failed"
-  } catch (e: readOps.NotYet | sessionOps.NotYet | sessionAttach.NotYet | browserInstall.NotYet | pointerOps.NotYet | typeOp.NotYet | viewportOps.NotYet | upload.NotYet | browserEmulation.NotYet) {
+  } catch (e: readOps.NotYet | sessionOps.NotYet | sessionAttach.NotYet | browserInstall.NotYet | browserSecrets.NotYet | viewportOps.NotYet | upload.NotYet | browserEmulation.NotYet) {
     result = prompts.browserNotYet(input.op)
     outcome = "failed"
   }

@@ -1,4 +1,4 @@
-const DEEP_TEXT_OF = `function deepTextOf(root) {
+const DEEP_TEXT_OF = `function deepTextOf(root, shadowWords) {
     const own = root.innerText ?? '';
     const parts = [];
     const seen = new Set();
@@ -36,7 +36,7 @@ const DEEP_TEXT_OF = `function deepTextOf(root) {
             .trim();
         const tag = \`\${el.tagName.toLowerCase()}\${el.id ? \`#\${el.id}\` : ''}\`;
         if (text !== '')
-            parts.push(\`[shadow root of \${tag}]\\n\${text}\`);
+            parts.push(\`[\${shadowWords} \${tag}]\\n\${text}\`);
         walk(shadow);
     };
     const walk = (scope) => {
@@ -90,6 +90,14 @@ type Where = { h: int, p: int, target: string }
 type LayerSeen = { tag: string, id: string, cls: string, words: string }
 
 type Face = { title: string, layer: string }
+
+function bodyText(tail: string): string {
+  return `(shadowWords) => { const body = document.querySelector('body'); if (!body) throw new Error('failed to find element matching selector "body"'); return (${DEEP_TEXT_OF})(body, shadowWords)${tail}; }`
+}
+
+function shadowWords(): string {
+  return cdpPage.value(cdp.quote(prompts.BROWSER_SHADOW_ROOT_OF))
+}
 
 function where(w: sessionShapes.World, t: int): Where {
   const h = owners.holdOf(w, t)
@@ -413,6 +421,101 @@ function surfaceOrigin(mut w: sessionShapes.World, t: int, frame: string): strin
 
 function targetOrigin(mut w: sessionShapes.World, t: int, input: opsSchema.Input): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   return surfaceOrigin(w, t, targetSurface(w, t, input))
+}
+
+const INNER_FRAME_AT = `(el, at) => {
+      if (at === null) {
+        let active = document.activeElement
+        while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+        return active === el ? { x: 0, y: 0 } : null
+      }
+      let hit = document.elementFromPoint(at.x, at.y)
+      while (hit?.shadowRoot) {
+        const inner = hit.shadowRoot.elementFromPoint(at.x, at.y)
+        if (!inner || inner === hit) break
+        hit = inner
+      }
+      if (hit !== el) return null
+      const box = el.getBoundingClientRect()
+      return { x: at.x - box.x - el.clientLeft, y: at.y - box.y - el.clientTop }
+    }`
+
+const FRAME_CENTER = `el => ({ x: el.clientWidth / 2, y: el.clientHeight / 2 })`
+
+type Landing = { frame: string, point: sessionShapes.Point | null }
+
+function innerFrameAt(mut w: sessionShapes.World, t: int, frame: string, point: sessionShapes.Point | null): Landing | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const at = where(w, t)
+  const until = clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
+  for (const child of cdpPage.children(w, at.h, at.p, frame)) {
+    const holder = cdpElement.frameElement(w, at.h, at.target, child, until)
+    if (holder == "") {
+      continue
+    }
+    const arg = point == null ? cdpPage.value("null") : cdpPage.value(`{"x":${cdp.floatText(point.x)},"y":${cdp.floatText(point.y)}}`)
+    const inside = cdp.field(cdpElement.onElement(w, at.h, at.target, frame, holder, INNER_FRAME_AT, [arg], true, until), "value")
+    if (inside != null) {
+      let next: sessionShapes.Point | null = null
+      if (point != null) {
+        next = { x: cdp.number(inside, "x"), y: cdp.number(inside, "y") }
+      }
+      return { frame: child, point: next }
+    }
+  }
+  return null
+}
+
+function landingOrigin(mut w: sessionShapes.World, t: int, from: Landing): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  let landing = from
+  while (true) {
+    const inner = innerFrameAt(w, t, landing.frame, landing.point)
+    if (inner == null) {
+      break
+    }
+    landing = inner
+  }
+  return surfaceOrigin(w, t, landing.frame)
+}
+
+function heldFrameOrigin(mut w: sessionShapes.World, t: int, holder: opsTargets.Found): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const at = where(w, t)
+  const until = clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
+  const held = cdpElement.contentFrame(w, at.h, at.target, holder.frame, holder.object, until)
+  if (held == "") {
+    return ""
+  }
+  const center = cdp.field(cdpElement.onElement(w, at.h, at.target, holder.frame, holder.object, FRAME_CENTER, [], true, until), "value")
+  return landingOrigin(w, t, { frame: held, point: { x: cdp.number(center, "x"), y: cdp.number(center, "y") } })
+}
+
+function actOrigin(mut w: sessionShapes.World, t: int, input: opsSchema.Input): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  if (!owners.sessionAttached(w, t)) {
+    return targetOrigin(w, t, input)
+  }
+  const selector = input.selector
+  if (input.op == "click" && selector != null && selector != "") {
+    let looked = ""
+    try {
+      const at = where(w, t)
+      const surface = targetSurface(w, t, input)
+      const holder = cdpQuery.query(w, at.h, at.target, surface, "main", "", selector, clock.now() + 1000)
+      if (holder != null) {
+        looked = heldFrameOrigin(w, t, { object: holder, frame: surface })
+      }
+    } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown | failures.Failed) {
+    }
+    return looked != "" ? looked : targetOrigin(w, t, input)
+  }
+  const pointed = input.op == "click"
+  if (opsSchema.frameGiven(input) || !(pointed || input.op == "press")) {
+    return targetOrigin(w, t, input)
+  }
+  const at = where(w, t)
+  let point: sessionShapes.Point | null = null
+  if (pointed) {
+    point = { x: input.x ?? 0.0, y: input.y ?? 0.0 }
+  }
+  return landingOrigin(w, t, { frame: cdpPage.mainFrame(w, at.h, at.p), point })
 }
 
 function sendOrigin(w: sessionShapes.World, t: int): string {

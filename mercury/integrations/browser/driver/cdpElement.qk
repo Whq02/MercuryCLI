@@ -1,0 +1,294 @@
+type Box = { x: float, y: float, width: float, height: float }
+
+type Corner = { left: float, top: float }
+
+const CLIENT_RECTS = `element => {
+      if (!(element instanceof Element)) {
+        return null;
+      }
+      return [...element.getClientRects()].map(rect => {
+        return {x: rect.x, y: rect.y, width: rect.width, height: rect.height};
+      });
+    }`
+
+const PARENT_BOX = `element => {
+        if (element.getClientRects().length === 0) {
+          return null;
+        }
+        const rect = element.getBoundingClientRect();
+        const style = window.getComputedStyle(element);
+        return {
+          left:
+            rect.left +
+            parseInt(style.paddingLeft, 10) +
+            parseInt(style.borderLeftWidth, 10),
+          top:
+            rect.top +
+            parseInt(style.paddingTop, 10) +
+            parseInt(style.borderTopWidth, 10),
+        };
+      }`
+
+const DOCUMENT_SIZE = `() => {
+        return {
+          documentWidth: document.documentElement.clientWidth,
+          documentHeight: document.documentElement.clientHeight,
+        };
+      }`
+
+const BOUNDING_BOX = `element => {
+      if (!(element instanceof Element)) {
+        return null;
+      }
+      if (element.getClientRects().length === 0) {
+        return null;
+      }
+      const rect = element.getBoundingClientRect();
+      return {x: rect.x, y: rect.y, width: rect.width, height: rect.height};
+    }`
+
+const CONNECTED = `async (element) => {
+        if (!element.isConnected) {
+          return 'Node is detached from document';
+        }
+        if (element.nodeType !== Node.ELEMENT_NODE) {
+          return 'Node is not of type HTMLElement';
+        }
+        return;
+      }`
+
+const SCROLL_INTO_VIEW = `async (element) => {
+      element.scrollIntoView({
+        block: 'center',
+        inline: 'center',
+        behavior: 'instant',
+      });
+    }`
+
+const SELECT = `(element, vals) => {
+      const values = new Set(vals);
+      if (!(element instanceof HTMLSelectElement)) {
+        throw new Error('Element is not a <select> element.');
+      }
+      const selectedValues = new Set();
+      if (!element.multiple) {
+        for (const option of element.options) {
+          option.selected = false;
+        }
+        for (const option of element.options) {
+          if (values.has(option.value)) {
+            option.selected = true;
+            selectedValues.add(option.value);
+            break;
+          }
+        }
+      } else {
+        for (const option of element.options) {
+          option.selected = values.has(option.value);
+          if (option.selected) {
+            selectedValues.add(option.value);
+          }
+        }
+      }
+      element.dispatchEvent(new Event('input', {bubbles: true}));
+      element.dispatchEvent(new Event('change', {bubbles: true}));
+      return [...selectedValues.values()];
+    }`
+
+const FOCUS = `element => {
+      if (!(element instanceof HTMLElement)) {
+        throw new Error('Cannot focus non-HTMLElement');
+      }
+      return element.focus();
+    }`
+
+function sessionOf(w: sessionShapes.World, h: int, target: string, frame: string): string fails cdpPage.Detached {
+  const p = cdpPage.pageAt(w, h, target)
+  if (p < 0) {
+    fail cdpPage.Detached { message: "Execution context is not available in detached frame (are you trying to evaluate?)" }
+  }
+  return cdpPage.frameSession(w, h, p, frame)
+}
+
+function parentOf(w: sessionShapes.World, h: int, target: string, frame: string): string {
+  const p = cdpPage.pageAt(w, h, target)
+  if (p < 0) {
+    return ""
+  }
+  const f = cdpPage.frameAt(w, h, p, frame)
+  return f < 0 ? "" : w.holds[h].pages[p].frames[f].parent
+}
+
+function onElement(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  let all: string[] = [cdpPage.handle(object)]
+  for (const arg of args) {
+    all.push(arg)
+  }
+  return cdpPage.onObject(w, h, sessionOf(w, h, target, frame), object, fn, all, byValue, until)
+}
+
+function onIsolated(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const isolated = cdpQuery.transfer(w, h, target, frame, object, "utility", until)
+  return onElement(w, h, target, frame, isolated, fn, args, byValue, until)
+}
+
+function boxesOf(value: json.Value): Box[] {
+  let out: Box[] = []
+  if (value == null || value.kind != "list") {
+    return out
+  }
+  for (const item of value.list) {
+    out.push({ x: cdp.number(item, "x"), y: cdp.number(item, "y"), width: cdp.number(item, "width"), height: cdp.number(item, "height") })
+  }
+  return out
+}
+
+function intersect(mut boxes: Box[], width: float, height: float) {
+  for (let i = 0; i < boxes.length; i += 1) {
+    const box = boxes[i]
+    const wide = box.x >= 0.0 ? lesser(width - box.x, box.width) : lesser(width, box.width + box.x)
+    const tall = box.y >= 0.0 ? lesser(height - box.y, box.height) : lesser(height, box.height + box.y)
+    boxes[i] = { x: greater(box.x, 0.0), y: greater(box.y, 0.0), width: greater(wide, 0.0), height: greater(tall, 0.0) }
+  }
+}
+
+function lesser(a: float, b: float): float {
+  return a < b ? a : b
+}
+
+function greater(a: float, b: float): float {
+  return a > b ? a : b
+}
+
+function intersectWithFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, mut boxes: Box[], until: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const got = cdpPage.evaluate(w, h, target, frame, "utility", DOCUMENT_SIZE, [], true, until)
+  const size = cdp.field(got, "value")
+  intersect(boxes, cdp.number(size, "documentWidth"), cdp.number(size, "documentHeight"))
+}
+
+function frameElement(mut w: sessionShapes.World, h: int, target: string, frame: string, until: int): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
+  const parent = parentOf(w, h, target, frame)
+  if (parent == "") {
+    return ""
+  }
+  const left = until - clock.now()
+  const owner = cdp.callWithin(w, h, sessionOf(w, h, target, parent), "DOM.getFrameOwner", `{"frameId":${cdp.quote(frame)}}`, left < 1000 ? 1000 : left)
+  const at = cdpPage.waitContext(w, h, target, parent, "main", until)
+  const p = cdpPage.pageAt(w, h, target)
+  const context = w.holds[h].pages[p].contexts[at]
+  const resolved = cdp.callWithin(w, h, context.session, "DOM.resolveNode", `{"backendNodeId":${cdp.whole(owner, "backendNodeId")},"executionContextId":${context.id},"objectGroup":"op"}`, left < 1000 ? 1000 : left)
+  return cdp.text(cdp.field(resolved, "object"), "objectId")
+}
+
+function contentFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
+  const left = until - clock.now()
+  const described = cdp.callWithin(w, h, sessionOf(w, h, target, frame), "DOM.describeNode", `{"objectId":${cdp.quote(object)}}`, left < 1000 ? 1000 : left)
+  return cdp.text(cdp.field(described, "node"), "frameId")
+}
+
+function frameCorner(mut w: sessionShapes.World, h: int, target: string, frame: string, until: int): Corner | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const holder = frameElement(w, h, target, frame, until)
+  if (holder == "") {
+    fail cdpPage.Thrown { message: "Unsupported frame type" }
+  }
+  const got = onElement(w, h, target, parentOf(w, h, target, frame), holder, PARENT_BOX, [], true, until)
+  const box = cdp.field(got, "value")
+  if (box == null) {
+    return null
+  }
+  return { left: cdp.number(box, "left"), top: cdp.number(box, "top") }
+}
+
+function clickableBox(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): Box | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const got = onIsolated(w, h, target, frame, object, CLIENT_RECTS, [], true, until)
+  let boxes = boxesOf(cdp.field(got, "value"))
+  if (boxes.length == 0) {
+    return null
+  }
+  intersectWithFrame(w, h, target, frame, boxes, until)
+  let current = frame
+  while (parentOf(w, h, target, current) != "") {
+    const corner = frameCorner(w, h, target, current, until)
+    if (corner == null) {
+      return null
+    }
+    for (let i = 0; i < boxes.length; i += 1) {
+      boxes[i].x += corner.left
+      boxes[i].y += corner.top
+    }
+    current = parentOf(w, h, target, current)
+    intersectWithFrame(w, h, target, current, boxes, until)
+  }
+  for (const box of boxes) {
+    if (box.width >= 1.0 && box.height >= 1.0) {
+      return box
+    }
+  }
+  return null
+}
+
+function clickablePoint(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): sessionShapes.Point uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const box = clickableBox(w, h, target, frame, object, until)
+  if (box == null) {
+    fail cdpPage.Thrown { message: "Node is either not clickable or not an Element" }
+  }
+  return { x: box.x + box.width / 2.0, y: box.y + box.height / 2.0 }
+}
+
+function boundingBox(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): Box | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const got = onIsolated(w, h, target, frame, object, BOUNDING_BOX, [], true, until)
+  const read = cdp.field(got, "value")
+  if (read == null) {
+    return null
+  }
+  let x = cdp.number(read, "x")
+  let y = cdp.number(read, "y")
+  let current = frame
+  while (parentOf(w, h, target, current) != "") {
+    const corner = frameCorner(w, h, target, current, until)
+    if (corner == null) {
+      return null
+    }
+    x += corner.left
+    y += corner.top
+    current = parentOf(w, h, target, current)
+  }
+  return { x, y, width: cdp.number(read, "width"), height: cdp.number(read, "height") }
+}
+
+function scrollIntoView(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  const isolated = cdpQuery.transfer(w, h, target, frame, object, "utility", until)
+  const checked = onElement(w, h, target, frame, isolated, CONNECTED, [], true, until)
+  const error = cdp.text(checked, "value")
+  if (error != "") {
+    fail cdpPage.Thrown { message: error }
+  }
+  const left = until - clock.now()
+  try {
+    cdp.callWithin(w, h, sessionOf(w, h, target, frame), "DOM.scrollIntoViewIfNeeded", `{"objectId":${cdp.quote(isolated)}}`, left < 1000 ? 1000 : left)
+  } catch (e: cdp.Protocol) {
+    onElement(w, h, target, frame, isolated, SCROLL_INTO_VIEW, [], true, until)
+  }
+}
+
+function select(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, values: string[], until: int): string[] uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  let quoted: string[] = []
+  for (const v of values) {
+    quoted.push(cdp.quote(v))
+  }
+  const got = onIsolated(w, h, target, frame, object, SELECT, [cdpPage.value(`[${quoted.join(",")}]`)], true, until)
+  let out: string[] = []
+  const read = cdp.field(got, "value")
+  if (read != null && read.kind == "list") {
+    for (const item of read.list) {
+      if (item != null && item.kind == "string") {
+        out.push(item.string)
+      }
+    }
+  }
+  return out
+}
+
+function focus(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+  onIsolated(w, h, target, frame, object, FOCUS, [], true, until)
+}

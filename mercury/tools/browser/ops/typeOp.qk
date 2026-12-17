@@ -1,5 +1,193 @@
-failure NotYet { asked: string }
+const CLEAR_ACTIVE = `() => {
+      let active = document.activeElement
+      while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+      const el = active
+      if (!el) return
+      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') el.select()
+      else {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const sel = window.getSelection()
+        sel?.removeAllRanges()
+        sel?.addRange(range)
+      }
+    }`
 
-function typeOp(op: string): browserOps.OpDone fails NotYet {
-  fail NotYet { asked: `the ${op} op` }
+const CREDENTIAL_NOW = `() => {
+    let active = document.activeElement
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+    if (!active || active === document.body) return null
+    const a = active
+    const autocomplete = (a.getAttribute('autocomplete') ?? '').toLowerCase()
+    const credAc = ['current-password', 'new-password', 'one-time-code', 'cc-number', 'cc-csc', 'cc-exp'].some(
+      t => autocomplete.includes(t),
+    )
+    const softText = \`\${a.name ?? ''} \${a.id ?? ''} \${a.getAttribute('aria-label') ?? ''}\`
+    const soft = /pass(word|wd)|otp|totp|2fa|one.?time|secret|api.?key|cvv|cvc|\\bssn\\b|\\bpin\\b/i.test(softText)
+    return a.type === 'password' || credAc || soft
+      ? \`\${a.tagName.toLowerCase()}\${a.id ? \`#\${a.id}\` : ''}\`
+      : null
+  }`
+
+const VALUE_LENGTH = `() => {
+      let active = document.activeElement
+      while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+      const el = active
+      return typeof el?.value === 'string' ? el.value.length : null
+    }`
+
+const SECRET_FILL = `(el, origin, value) => {
+        let active = document.activeElement
+        while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
+        if (location.origin !== origin || !el.isConnected || active !== el) return false
+        const field = el
+        if (field.disabled || field.readOnly) return false
+        const prototype = el.tagName === 'INPUT' ? HTMLInputElement.prototype : el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : null
+        if (prototype !== null) {
+          const start = field.selectionStart ?? field.value.length
+          const end = field.selectionEnd ?? start
+          const next = field.value.slice(0, start) + value + field.value.slice(end)
+          Object.getOwnPropertyDescriptor(prototype, 'value').set.call(field, next)
+        } else if (el.isContentEditable) {
+          el.textContent = (el.textContent ?? '') + value
+        } else return false
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText' }))
+        return true
+      }`
+
+function clearActive(mut w: sessionShapes.World, s: int, input: opsSchema.Input) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+  const at = page.where(w, s)
+  cdpPage.evaluate(w, at.h, at.target, page.targetSurface(w, s, input), "main", CLEAR_ACTIVE, [], true, opsTargets.protocolUntil())
+  cdpInput.press(w, at.h, at.p, "Backspace")
+}
+
+function typeOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed | browserSecrets.NotYet {
+  const input = run.input
+  const deadline = opsTargets.actDeadline(input)
+  const until = clock.now() + deadline
+  const originGate = opsTargets.actOriginGate(w, s, input)
+  if (originGate != "") {
+    return { result: originGate, outcome: "failed" }
+  }
+  pointerOps.seen(w, s)
+  const selector = input.selector
+  const secretRef = input.secretRef
+  if (secretRef != null) {
+    const named = selector ?? ""
+    const secretOrigin = page.targetOrigin(w, s, input)
+    const requested = opsTargets.resolveActTarget(w, s, named, deadline, input)
+    if (opsTargets.isDisabledTarget(w, s, requested)) {
+      return { result: prompts.browserTypeDisabled(named, true), outcome: "failed" }
+    }
+    const at = page.where(w, s)
+    cdpElement.focus(w, at.h, at.target, requested.frame, requested.object, opsTargets.protocolUntil())
+    const probe = opsTargets.probeEditableTarget(w, s, requested, input, opsTargets.protocolUntil())
+    if (probe == null || !probe.held) {
+      return { result: prompts.browserFocusMissed(named, probe == null ? "" : probe.desc, true), outcome: "failed" }
+    }
+    if (!probe.editable || probe.readOnly) {
+      return { result: prompts.browserSecretNotEditable(probe.desc, probe.readOnly), outcome: "failed" }
+    }
+    if (!probe.credential) {
+      return { result: prompts.browserSecretNotCredential(probe.desc), outcome: "failed" }
+    }
+    const resolved = browserSecrets.resolveBrowserSecret(secretRef, secretOrigin)
+    if (resolved.state != "ok") {
+      return { result: prompts.browserTypeRefused(resolved.note), outcome: "failed" }
+    }
+    w.call.secretValue = resolved.value
+    w.call.secretRef = secretRef
+    if (input.clear ?? false) {
+      clearActive(w, s, input)
+    }
+    const stillHeld = opsTargets.probeEditableTarget(w, s, requested, input, opsTargets.protocolUntil())
+    if (stillHeld == null || !stillHeld.held) {
+      return { result: prompts.browserFillMoved(stillHeld == null ? prompts.BROWSER_NOTHING_FOCUSED : stillHeld.desc), outcome: "failed" }
+    }
+    const origin = resolved.origin
+    if (origin != null) {
+      const filled = cdp.flag(opsTargets.onFound(w, s, requested, SECRET_FILL, [cdpPage.value(cdp.quote(origin)), cdpPage.value(cdp.quote(resolved.value))]), "value")
+      if (!filled) {
+        return { result: prompts.browserFillMoved(stillHeld.desc), outcome: "failed" }
+      }
+    } else {
+      human.humanTypeText(w, s, resolved.value)
+    }
+    const entered = (input.enter ?? false) && (origin == null || page.targetOrigin(w, s, input) == origin)
+    if (entered) {
+      const now = page.where(w, s)
+      cdpInput.press(w, now.h, now.p, "Enter")
+    }
+    owners.approveSecretPairing(w, secretRef, origin ?? page.targetOrigin(w, s, input))
+    return { result: prompts.browserFilledSecret(secretRef, probe.desc, entered, page.pageWhere(w, s)), outcome: "succeeded" }
+  }
+  const targetName = selector ?? prompts.BROWSER_FOCUSED_ELEMENT
+  let requested: opsTargets.Found | null = null
+  if (selector != null && selector != "") {
+    const found = opsTargets.resolveActTarget(w, s, selector, deadline, input)
+    if (opsTargets.isDisabledTarget(w, s, found)) {
+      return { result: prompts.browserTypeDisabled(selector, false), outcome: "failed" }
+    }
+    const at = page.where(w, s)
+    cdpElement.focus(w, at.h, at.target, found.frame, found.object, opsTargets.protocolUntil())
+    requested = found
+  }
+  const probed = opsTargets.probeSoft(w, s, requested, input, until)
+  if (probed.abandoned) {
+    return { result: prompts.browserTypeNavigating(page.navigatingWords(w, s, deadline, "waitFor")), outcome: "failed" }
+  }
+  const probe = probed.probe
+  if (selector != null && selector != "" && (probe == null || !probe.held)) {
+    return { result: prompts.browserFocusMissed(targetName, probe == null ? "" : probe.desc, false), outcome: "failed" }
+  }
+  if (probe == null || !probe.editable) {
+    return { result: prompts.browserNotEditable(targetName), outcome: "failed" }
+  }
+  if (probe.credential) {
+    return { result: prompts.browserCredentialField(probe.desc, probe.why), outcome: "failed" }
+  }
+  if (probe.readOnly) {
+    return { result: prompts.browserReadOnly(probe.desc), outcome: "failed" }
+  }
+  if (probe.tag == "input" && !opsSchema.TEXT_INPUT_TYPES.includes(probe.kind)) {
+    if (probe.kind == "file") {
+      return { result: prompts.browserFileInput(probe.desc), outcome: "failed" }
+    }
+    if (["checkbox", "radio", "submit", "button", "reset", "image"].includes(probe.kind)) {
+      return { result: prompts.browserButtonInput(probe.desc, probe.kind), outcome: "failed" }
+    }
+    return { result: prompts.browserNotTextInput(probe.desc, probe.kind), outcome: "failed" }
+  }
+  if (input.clear ?? false) {
+    clearActive(w, s, input)
+  }
+  const at = page.where(w, s)
+  const surface = page.targetSurface(w, s, input)
+  const credentialNow = cdp.field(cdpPage.evaluate(w, at.h, at.target, surface, "main", CREDENTIAL_NOW, [], true, opsTargets.protocolUntil()), "value")
+  if (credentialNow != null && credentialNow.kind == "string") {
+    return { result: prompts.browserCredentialMidAct(credentialNow.string), outcome: "failed" }
+  }
+  if (opsSchema.frameGiven(input)) {
+    const again = opsTargets.probeEditableTarget(w, s, requested, input, opsTargets.protocolUntil())
+    if (again == null || !again.held) {
+      return { result: prompts.BROWSER_FOCUS_LEFT_FRAME, outcome: "failed" }
+    }
+  }
+  const text = input.text ?? ""
+  human.humanTypeText(w, s, text)
+  const enter = input.enter ?? false
+  if (enter) {
+    const now = page.where(w, s)
+    cdpInput.press(w, now.h, now.p, "Enter")
+  }
+  let valueLength = -1
+  try {
+    const now = page.where(w, s)
+    const read = cdp.field(cdpPage.evaluate(w, now.h, now.target, page.targetSurface(w, s, input), "main", VALUE_LENGTH, [], true, opsTargets.protocolUntil()), "value")
+    if (read != null && read.kind == "int") {
+      valueLength = read.int
+    }
+  } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown | failures.Failed) {
+  }
+  return { result: prompts.browserTyped(wiring.utf16Length(text), probe.desc, enter, valueLength, page.pageWhere(w, s)), outcome: "succeeded" }
 }

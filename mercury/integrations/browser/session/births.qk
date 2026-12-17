@@ -216,7 +216,8 @@ function frameTree(mut w: sessionShapes.World, h: int, p: int, tree: json.Value,
 function newPage(mut w: sessionShapes.World, h: int, target: string, session: string, url: string, kit: sessionShapes.PageKit, birth: sessionShapes.Birth | null): int {
   w.holds[h].pages.push({
     target, session, url, frames: [{ id: target, parent: "", url, name: "", loader: "", events: [], started: false, session }], contexts: [], requests: [], viewport: null,
-    closed: false, crashed: false, kit, wiring: sessionShapes.newWiring(), birth, observe: null, mend: null, opening: null, consoleWaits: [], shown: "", emulation: null
+    closed: false, crashed: false, kit, wiring: sessionShapes.newWiring(), birth, observe: null, mend: null, opening: null, consoleWaits: [], shown: "", emulation: null,
+    input: { x: 0.0, y: 0.0, buttons: 0, modifiers: 0, pressed: [] }
   })
   return w.holds[h].pages.length - 1
 }

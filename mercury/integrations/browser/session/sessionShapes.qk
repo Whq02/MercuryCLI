@@ -74,7 +74,13 @@ type ConsoleWait = { kind: string, parts: string[], asked: int[], where: string,
 
 type PageEmulation = { device: string | null, lines: string[], summary: string }
 
-type Page = { target: string, session: string, url: string, frames: Frame[], contexts: Context[], requests: Request[], viewport: Viewport | null, closed: bool, crashed: bool, kit: PageKit, wiring: Wiring, birth: Birth | null, observe: FirstRequest | null, mend: Mend | null, opening: string | null, consoleWaits: ConsoleWait[], shown: string, emulation: PageEmulation | null }
+type InputState = { x: float, y: float, buttons: int, modifiers: int, pressed: string[] }
+
+type Page = {
+  target: string, session: string, url: string, frames: Frame[], contexts: Context[], requests: Request[], viewport: Viewport | null, closed: bool, crashed: bool, kit: PageKit,
+  wiring: Wiring, birth: Birth | null, observe: FirstRequest | null, mend: Mend | null, opening: string | null, consoleWaits: ConsoleWait[], shown: string, emulation: PageEmulation | null,
+  input: InputState
+}
 
 type Mend = { armed: bool, own: Header[] | null, hints: Header[] }
 

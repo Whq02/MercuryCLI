@@ -13,9 +13,8 @@ function bodyChars(mut w: sessionShapes.World, t: int, frame: string, until: int
   if (at.p < 0) {
     return { done: true, value: -1 }
   }
-  const fn = `() => { const body = document.querySelector('body'); if (!body) throw new Error('failed to find element matching selector "body"'); return (${page.DEEP_TEXT_OF})(body).trim().length; }`
   try {
-    const got = cdpPage.evaluate(w, at.h, at.target, frame == "" ? cdpPage.mainFrame(w, at.h, at.p) : frame, "main", fn, [], true, until)
+    const got = cdpPage.evaluate(w, at.h, at.target, frame == "" ? cdpPage.mainFrame(w, at.h, at.p) : frame, "main", page.bodyText(".trim().length"), [page.shadowWords()], true, until)
     return { done: true, value: cdp.whole(got, "value") }
   } catch (e: cdp.Protocol) {
     if (e.message.includes("timed out") && clock.now() >= until) {
@@ -196,9 +195,8 @@ function rendersText(mut w: sessionShapes.World, t: int, frame: string, needle: 
   if (at.p < 0) {
     return false
   }
-  const fn = `() => { const body = document.querySelector('body'); if (!body) throw new Error('failed to find element matching selector "body"'); return (${page.DEEP_TEXT_OF})(body); }`
   try {
-    const got = cdpPage.evaluate(w, at.h, at.target, frame, "main", fn, [], true, until)
+    const got = cdpPage.evaluate(w, at.h, at.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, until)
     return flat(cdp.text(got, "value")).includes(flat(needle))
   } catch (e: cdp.Protocol | cdpPage.Detached | cdpPage.Thrown) {
     return false

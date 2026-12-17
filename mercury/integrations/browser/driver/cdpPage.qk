@@ -423,6 +423,56 @@ function handle(object: string): string {
 }
 
 function evaluate(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | Thrown {
+  return evaluating(w, h, target, frame, world, fn, args, byValue, until, 1000)
+}
+
+function evaluateBy(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | Thrown {
+  return evaluating(w, h, target, frame, world, fn, args, byValue, until, 1)
+}
+
+function navigating(w: sessionShapes.World, h: int, target: string): bool {
+  const p = pageAt(w, h, target)
+  return p >= 0 && w.holds[h].pages[p].wiring.navWatch.pendingUrl != null
+}
+
+function evaluateSoft(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, soft: int): cdp.Soft uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | Thrown {
+  let tries = 0
+  while (true) {
+    let at = -1
+    try {
+      at = waitContext(w, h, target, frame, world, soft > clock.now() + 1000 ? soft : clock.now() + 1000)
+    } catch (e: cdp.Protocol) {
+      if (navigating(w, h, target)) {
+        return { got: null, abandoned: true }
+      }
+      at = waitContext(w, h, target, frame, world, clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+    }
+    const p = pageAt(w, h, target)
+    const context = w.holds[h].pages[p].contexts[at]
+    const call = `{"functionDeclaration":${cdp.quote(fn)},"executionContextId":${context.id},"arguments":[${args.join(",")}],"returnByValue":${byValue},"awaitPromise":true,"userGesture":true,"objectGroup":"op"}`
+    try {
+      const answer = cdp.callSoft(w, h, context.session, "Runtime.callFunctionOn", call, soft, target)
+      if (answer.abandoned) {
+        return answer
+      }
+      const thrown = cdp.field(answer.got, "exceptionDetails")
+      if (thrown != null) {
+        fail Thrown { message: exceptionText(thrown) }
+      }
+      return { got: cdp.field(answer.got, "result"), abandoned: false }
+    } catch (e: cdp.Protocol) {
+      tries += 1
+      const destroyed = e.message.includes("Execution context was destroyed") || e.message.includes("Cannot find context with specified id")
+      if (!destroyed || tries > 20) {
+        fail e
+      }
+      forget(w, h, target, context.id)
+    }
+  }
+  return { got: null, abandoned: false }
+}
+
+function evaluating(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, until: int, floor: int): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | Thrown {
   let tries = 0
   while (true) {
     const at = waitContext(w, h, target, frame, world, until)
@@ -431,7 +481,7 @@ function evaluate(mut w: sessionShapes.World, h: int, target: string, frame: str
     const call = `{"functionDeclaration":${cdp.quote(fn)},"executionContextId":${context.id},"arguments":[${args.join(",")}],"returnByValue":${byValue},"awaitPromise":true,"userGesture":true,"objectGroup":"op"}`
     const left = until - clock.now()
     try {
-      const got = cdp.callWithin(w, h, context.session, "Runtime.callFunctionOn", call, left < 1000 ? 1000 : left)
+      const got = cdp.callWithin(w, h, context.session, "Runtime.callFunctionOn", call, left < floor ? floor : left)
       const thrown = cdp.field(got, "exceptionDetails")
       if (thrown != null) {
         fail Thrown { message: exceptionText(thrown) }

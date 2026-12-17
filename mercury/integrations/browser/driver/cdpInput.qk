@@ -1,0 +1,399 @@
+type KeyDefinition = { name: string, keyCode: int, shiftKeyCode: int, key: string, shiftKey: string, code: string, text: string, shiftText: string, location: int }
+
+type KeyDescription = { key: string, keyCode: int, code: string, text: string, location: int }
+
+const KEYS: KeyDefinition[] = [
+  { name: "0", keyCode: 48, shiftKeyCode: 0, key: "0", shiftKey: "", code: "Digit0", text: "", shiftText: "", location: 0 },
+  { name: "1", keyCode: 49, shiftKeyCode: 0, key: "1", shiftKey: "", code: "Digit1", text: "", shiftText: "", location: 0 },
+  { name: "2", keyCode: 50, shiftKeyCode: 0, key: "2", shiftKey: "", code: "Digit2", text: "", shiftText: "", location: 0 },
+  { name: "3", keyCode: 51, shiftKeyCode: 0, key: "3", shiftKey: "", code: "Digit3", text: "", shiftText: "", location: 0 },
+  { name: "4", keyCode: 52, shiftKeyCode: 0, key: "4", shiftKey: "", code: "Digit4", text: "", shiftText: "", location: 0 },
+  { name: "5", keyCode: 53, shiftKeyCode: 0, key: "5", shiftKey: "", code: "Digit5", text: "", shiftText: "", location: 0 },
+  { name: "6", keyCode: 54, shiftKeyCode: 0, key: "6", shiftKey: "", code: "Digit6", text: "", shiftText: "", location: 0 },
+  { name: "7", keyCode: 55, shiftKeyCode: 0, key: "7", shiftKey: "", code: "Digit7", text: "", shiftText: "", location: 0 },
+  { name: "8", keyCode: 56, shiftKeyCode: 0, key: "8", shiftKey: "", code: "Digit8", text: "", shiftText: "", location: 0 },
+  { name: "9", keyCode: 57, shiftKeyCode: 0, key: "9", shiftKey: "", code: "Digit9", text: "", shiftText: "", location: 0 },
+  { name: "Power", keyCode: 0, shiftKeyCode: 0, key: "Power", shiftKey: "", code: "Power", text: "", shiftText: "", location: 0 },
+  { name: "Eject", keyCode: 0, shiftKeyCode: 0, key: "Eject", shiftKey: "", code: "Eject", text: "", shiftText: "", location: 0 },
+  { name: "Abort", keyCode: 3, shiftKeyCode: 0, key: "Cancel", shiftKey: "", code: "Abort", text: "", shiftText: "", location: 0 },
+  { name: "Help", keyCode: 6, shiftKeyCode: 0, key: "Help", shiftKey: "", code: "Help", text: "", shiftText: "", location: 0 },
+  { name: "Backspace", keyCode: 8, shiftKeyCode: 0, key: "Backspace", shiftKey: "", code: "Backspace", text: "", shiftText: "", location: 0 },
+  { name: "Tab", keyCode: 9, shiftKeyCode: 0, key: "Tab", shiftKey: "", code: "Tab", text: "", shiftText: "", location: 0 },
+  { name: "Numpad5", keyCode: 12, shiftKeyCode: 101, key: "Clear", shiftKey: "5", code: "Numpad5", text: "", shiftText: "", location: 3 },
+  { name: "NumpadEnter", keyCode: 13, shiftKeyCode: 0, key: "Enter", shiftKey: "", code: "NumpadEnter", text: "\r", shiftText: "", location: 3 },
+  { name: "Enter", keyCode: 13, shiftKeyCode: 0, key: "Enter", shiftKey: "", code: "Enter", text: "\r", shiftText: "", location: 0 },
+  { name: "\r", keyCode: 13, shiftKeyCode: 0, key: "Enter", shiftKey: "", code: "Enter", text: "\r", shiftText: "", location: 0 },
+  { name: "\n", keyCode: 13, shiftKeyCode: 0, key: "Enter", shiftKey: "", code: "Enter", text: "\r", shiftText: "", location: 0 },
+  { name: "ShiftLeft", keyCode: 16, shiftKeyCode: 0, key: "Shift", shiftKey: "", code: "ShiftLeft", text: "", shiftText: "", location: 1 },
+  { name: "ShiftRight", keyCode: 16, shiftKeyCode: 0, key: "Shift", shiftKey: "", code: "ShiftRight", text: "", shiftText: "", location: 2 },
+  { name: "ControlLeft", keyCode: 17, shiftKeyCode: 0, key: "Control", shiftKey: "", code: "ControlLeft", text: "", shiftText: "", location: 1 },
+  { name: "ControlRight", keyCode: 17, shiftKeyCode: 0, key: "Control", shiftKey: "", code: "ControlRight", text: "", shiftText: "", location: 2 },
+  { name: "AltLeft", keyCode: 18, shiftKeyCode: 0, key: "Alt", shiftKey: "", code: "AltLeft", text: "", shiftText: "", location: 1 },
+  { name: "AltRight", keyCode: 18, shiftKeyCode: 0, key: "Alt", shiftKey: "", code: "AltRight", text: "", shiftText: "", location: 2 },
+  { name: "Pause", keyCode: 19, shiftKeyCode: 0, key: "Pause", shiftKey: "", code: "Pause", text: "", shiftText: "", location: 0 },
+  { name: "CapsLock", keyCode: 20, shiftKeyCode: 0, key: "CapsLock", shiftKey: "", code: "CapsLock", text: "", shiftText: "", location: 0 },
+  { name: "Escape", keyCode: 27, shiftKeyCode: 0, key: "Escape", shiftKey: "", code: "Escape", text: "", shiftText: "", location: 0 },
+  { name: "Convert", keyCode: 28, shiftKeyCode: 0, key: "Convert", shiftKey: "", code: "Convert", text: "", shiftText: "", location: 0 },
+  { name: "NonConvert", keyCode: 29, shiftKeyCode: 0, key: "NonConvert", shiftKey: "", code: "NonConvert", text: "", shiftText: "", location: 0 },
+  { name: "Space", keyCode: 32, shiftKeyCode: 0, key: " ", shiftKey: "", code: "Space", text: "", shiftText: "", location: 0 },
+  { name: "Numpad9", keyCode: 33, shiftKeyCode: 105, key: "PageUp", shiftKey: "9", code: "Numpad9", text: "", shiftText: "", location: 3 },
+  { name: "PageUp", keyCode: 33, shiftKeyCode: 0, key: "PageUp", shiftKey: "", code: "PageUp", text: "", shiftText: "", location: 0 },
+  { name: "Numpad3", keyCode: 34, shiftKeyCode: 99, key: "PageDown", shiftKey: "3", code: "Numpad3", text: "", shiftText: "", location: 3 },
+  { name: "PageDown", keyCode: 34, shiftKeyCode: 0, key: "PageDown", shiftKey: "", code: "PageDown", text: "", shiftText: "", location: 0 },
+  { name: "End", keyCode: 35, shiftKeyCode: 0, key: "End", shiftKey: "", code: "End", text: "", shiftText: "", location: 0 },
+  { name: "Numpad1", keyCode: 35, shiftKeyCode: 97, key: "End", shiftKey: "1", code: "Numpad1", text: "", shiftText: "", location: 3 },
+  { name: "Home", keyCode: 36, shiftKeyCode: 0, key: "Home", shiftKey: "", code: "Home", text: "", shiftText: "", location: 0 },
+  { name: "Numpad7", keyCode: 36, shiftKeyCode: 103, key: "Home", shiftKey: "7", code: "Numpad7", text: "", shiftText: "", location: 3 },
+  { name: "ArrowLeft", keyCode: 37, shiftKeyCode: 0, key: "ArrowLeft", shiftKey: "", code: "ArrowLeft", text: "", shiftText: "", location: 0 },
+  { name: "Numpad4", keyCode: 37, shiftKeyCode: 100, key: "ArrowLeft", shiftKey: "4", code: "Numpad4", text: "", shiftText: "", location: 3 },
+  { name: "Numpad8", keyCode: 38, shiftKeyCode: 104, key: "ArrowUp", shiftKey: "8", code: "Numpad8", text: "", shiftText: "", location: 3 },
+  { name: "ArrowUp", keyCode: 38, shiftKeyCode: 0, key: "ArrowUp", shiftKey: "", code: "ArrowUp", text: "", shiftText: "", location: 0 },
+  { name: "ArrowRight", keyCode: 39, shiftKeyCode: 0, key: "ArrowRight", shiftKey: "", code: "ArrowRight", text: "", shiftText: "", location: 0 },
+  { name: "Numpad6", keyCode: 39, shiftKeyCode: 102, key: "ArrowRight", shiftKey: "6", code: "Numpad6", text: "", shiftText: "", location: 3 },
+  { name: "Numpad2", keyCode: 40, shiftKeyCode: 98, key: "ArrowDown", shiftKey: "2", code: "Numpad2", text: "", shiftText: "", location: 3 },
+  { name: "ArrowDown", keyCode: 40, shiftKeyCode: 0, key: "ArrowDown", shiftKey: "", code: "ArrowDown", text: "", shiftText: "", location: 0 },
+  { name: "Select", keyCode: 41, shiftKeyCode: 0, key: "Select", shiftKey: "", code: "Select", text: "", shiftText: "", location: 0 },
+  { name: "Open", keyCode: 43, shiftKeyCode: 0, key: "Execute", shiftKey: "", code: "Open", text: "", shiftText: "", location: 0 },
+  { name: "PrintScreen", keyCode: 44, shiftKeyCode: 0, key: "PrintScreen", shiftKey: "", code: "PrintScreen", text: "", shiftText: "", location: 0 },
+  { name: "Insert", keyCode: 45, shiftKeyCode: 0, key: "Insert", shiftKey: "", code: "Insert", text: "", shiftText: "", location: 0 },
+  { name: "Numpad0", keyCode: 45, shiftKeyCode: 96, key: "Insert", shiftKey: "0", code: "Numpad0", text: "", shiftText: "", location: 3 },
+  { name: "Delete", keyCode: 46, shiftKeyCode: 0, key: "Delete", shiftKey: "", code: "Delete", text: "", shiftText: "", location: 0 },
+  { name: "NumpadDecimal", keyCode: 46, shiftKeyCode: 110, key: "\u{0000}", shiftKey: ".", code: "NumpadDecimal", text: "", shiftText: "", location: 3 },
+  { name: "Digit0", keyCode: 48, shiftKeyCode: 0, key: "0", shiftKey: ")", code: "Digit0", text: "", shiftText: "", location: 0 },
+  { name: "Digit1", keyCode: 49, shiftKeyCode: 0, key: "1", shiftKey: "!", code: "Digit1", text: "", shiftText: "", location: 0 },
+  { name: "Digit2", keyCode: 50, shiftKeyCode: 0, key: "2", shiftKey: "@", code: "Digit2", text: "", shiftText: "", location: 0 },
+  { name: "Digit3", keyCode: 51, shiftKeyCode: 0, key: "3", shiftKey: "#", code: "Digit3", text: "", shiftText: "", location: 0 },
+  { name: "Digit4", keyCode: 52, shiftKeyCode: 0, key: "4", shiftKey: "$", code: "Digit4", text: "", shiftText: "", location: 0 },
+  { name: "Digit5", keyCode: 53, shiftKeyCode: 0, key: "5", shiftKey: "%", code: "Digit5", text: "", shiftText: "", location: 0 },
+  { name: "Digit6", keyCode: 54, shiftKeyCode: 0, key: "6", shiftKey: "^", code: "Digit6", text: "", shiftText: "", location: 0 },
+  { name: "Digit7", keyCode: 55, shiftKeyCode: 0, key: "7", shiftKey: "&", code: "Digit7", text: "", shiftText: "", location: 0 },
+  { name: "Digit8", keyCode: 56, shiftKeyCode: 0, key: "8", shiftKey: "*", code: "Digit8", text: "", shiftText: "", location: 0 },
+  { name: "Digit9", keyCode: 57, shiftKeyCode: 0, key: "9", shiftKey: "(", code: "Digit9", text: "", shiftText: "", location: 0 },
+  { name: "KeyA", keyCode: 65, shiftKeyCode: 0, key: "a", shiftKey: "A", code: "KeyA", text: "", shiftText: "", location: 0 },
+  { name: "KeyB", keyCode: 66, shiftKeyCode: 0, key: "b", shiftKey: "B", code: "KeyB", text: "", shiftText: "", location: 0 },
+  { name: "KeyC", keyCode: 67, shiftKeyCode: 0, key: "c", shiftKey: "C", code: "KeyC", text: "", shiftText: "", location: 0 },
+  { name: "KeyD", keyCode: 68, shiftKeyCode: 0, key: "d", shiftKey: "D", code: "KeyD", text: "", shiftText: "", location: 0 },
+  { name: "KeyE", keyCode: 69, shiftKeyCode: 0, key: "e", shiftKey: "E", code: "KeyE", text: "", shiftText: "", location: 0 },
+  { name: "KeyF", keyCode: 70, shiftKeyCode: 0, key: "f", shiftKey: "F", code: "KeyF", text: "", shiftText: "", location: 0 },
+  { name: "KeyG", keyCode: 71, shiftKeyCode: 0, key: "g", shiftKey: "G", code: "KeyG", text: "", shiftText: "", location: 0 },
+  { name: "KeyH", keyCode: 72, shiftKeyCode: 0, key: "h", shiftKey: "H", code: "KeyH", text: "", shiftText: "", location: 0 },
+  { name: "KeyI", keyCode: 73, shiftKeyCode: 0, key: "i", shiftKey: "I", code: "KeyI", text: "", shiftText: "", location: 0 },
+  { name: "KeyJ", keyCode: 74, shiftKeyCode: 0, key: "j", shiftKey: "J", code: "KeyJ", text: "", shiftText: "", location: 0 },
+  { name: "KeyK", keyCode: 75, shiftKeyCode: 0, key: "k", shiftKey: "K", code: "KeyK", text: "", shiftText: "", location: 0 },
+  { name: "KeyL", keyCode: 76, shiftKeyCode: 0, key: "l", shiftKey: "L", code: "KeyL", text: "", shiftText: "", location: 0 },
+  { name: "KeyM", keyCode: 77, shiftKeyCode: 0, key: "m", shiftKey: "M", code: "KeyM", text: "", shiftText: "", location: 0 },
+  { name: "KeyN", keyCode: 78, shiftKeyCode: 0, key: "n", shiftKey: "N", code: "KeyN", text: "", shiftText: "", location: 0 },
+  { name: "KeyO", keyCode: 79, shiftKeyCode: 0, key: "o", shiftKey: "O", code: "KeyO", text: "", shiftText: "", location: 0 },
+  { name: "KeyP", keyCode: 80, shiftKeyCode: 0, key: "p", shiftKey: "P", code: "KeyP", text: "", shiftText: "", location: 0 },
+  { name: "KeyQ", keyCode: 81, shiftKeyCode: 0, key: "q", shiftKey: "Q", code: "KeyQ", text: "", shiftText: "", location: 0 },
+  { name: "KeyR", keyCode: 82, shiftKeyCode: 0, key: "r", shiftKey: "R", code: "KeyR", text: "", shiftText: "", location: 0 },
+  { name: "KeyS", keyCode: 83, shiftKeyCode: 0, key: "s", shiftKey: "S", code: "KeyS", text: "", shiftText: "", location: 0 },
+  { name: "KeyT", keyCode: 84, shiftKeyCode: 0, key: "t", shiftKey: "T", code: "KeyT", text: "", shiftText: "", location: 0 },
+  { name: "KeyU", keyCode: 85, shiftKeyCode: 0, key: "u", shiftKey: "U", code: "KeyU", text: "", shiftText: "", location: 0 },
+  { name: "KeyV", keyCode: 86, shiftKeyCode: 0, key: "v", shiftKey: "V", code: "KeyV", text: "", shiftText: "", location: 0 },
+  { name: "KeyW", keyCode: 87, shiftKeyCode: 0, key: "w", shiftKey: "W", code: "KeyW", text: "", shiftText: "", location: 0 },
+  { name: "KeyX", keyCode: 88, shiftKeyCode: 0, key: "x", shiftKey: "X", code: "KeyX", text: "", shiftText: "", location: 0 },
+  { name: "KeyY", keyCode: 89, shiftKeyCode: 0, key: "y", shiftKey: "Y", code: "KeyY", text: "", shiftText: "", location: 0 },
+  { name: "KeyZ", keyCode: 90, shiftKeyCode: 0, key: "z", shiftKey: "Z", code: "KeyZ", text: "", shiftText: "", location: 0 },
+  { name: "MetaLeft", keyCode: 91, shiftKeyCode: 0, key: "Meta", shiftKey: "", code: "MetaLeft", text: "", shiftText: "", location: 1 },
+  { name: "MetaRight", keyCode: 92, shiftKeyCode: 0, key: "Meta", shiftKey: "", code: "MetaRight", text: "", shiftText: "", location: 2 },
+  { name: "ContextMenu", keyCode: 93, shiftKeyCode: 0, key: "ContextMenu", shiftKey: "", code: "ContextMenu", text: "", shiftText: "", location: 0 },
+  { name: "NumpadMultiply", keyCode: 106, shiftKeyCode: 0, key: "*", shiftKey: "", code: "NumpadMultiply", text: "", shiftText: "", location: 3 },
+  { name: "NumpadAdd", keyCode: 107, shiftKeyCode: 0, key: "+", shiftKey: "", code: "NumpadAdd", text: "", shiftText: "", location: 3 },
+  { name: "NumpadSubtract", keyCode: 109, shiftKeyCode: 0, key: "-", shiftKey: "", code: "NumpadSubtract", text: "", shiftText: "", location: 3 },
+  { name: "NumpadDivide", keyCode: 111, shiftKeyCode: 0, key: "/", shiftKey: "", code: "NumpadDivide", text: "", shiftText: "", location: 3 },
+  { name: "F1", keyCode: 112, shiftKeyCode: 0, key: "F1", shiftKey: "", code: "F1", text: "", shiftText: "", location: 0 },
+  { name: "F2", keyCode: 113, shiftKeyCode: 0, key: "F2", shiftKey: "", code: "F2", text: "", shiftText: "", location: 0 },
+  { name: "F3", keyCode: 114, shiftKeyCode: 0, key: "F3", shiftKey: "", code: "F3", text: "", shiftText: "", location: 0 },
+  { name: "F4", keyCode: 115, shiftKeyCode: 0, key: "F4", shiftKey: "", code: "F4", text: "", shiftText: "", location: 0 },
+  { name: "F5", keyCode: 116, shiftKeyCode: 0, key: "F5", shiftKey: "", code: "F5", text: "", shiftText: "", location: 0 },
+  { name: "F6", keyCode: 117, shiftKeyCode: 0, key: "F6", shiftKey: "", code: "F6", text: "", shiftText: "", location: 0 },
+  { name: "F7", keyCode: 118, shiftKeyCode: 0, key: "F7", shiftKey: "", code: "F7", text: "", shiftText: "", location: 0 },
+  { name: "F8", keyCode: 119, shiftKeyCode: 0, key: "F8", shiftKey: "", code: "F8", text: "", shiftText: "", location: 0 },
+  { name: "F9", keyCode: 120, shiftKeyCode: 0, key: "F9", shiftKey: "", code: "F9", text: "", shiftText: "", location: 0 },
+  { name: "F10", keyCode: 121, shiftKeyCode: 0, key: "F10", shiftKey: "", code: "F10", text: "", shiftText: "", location: 0 },
+  { name: "F11", keyCode: 122, shiftKeyCode: 0, key: "F11", shiftKey: "", code: "F11", text: "", shiftText: "", location: 0 },
+  { name: "F12", keyCode: 123, shiftKeyCode: 0, key: "F12", shiftKey: "", code: "F12", text: "", shiftText: "", location: 0 },
+  { name: "F13", keyCode: 124, shiftKeyCode: 0, key: "F13", shiftKey: "", code: "F13", text: "", shiftText: "", location: 0 },
+  { name: "F14", keyCode: 125, shiftKeyCode: 0, key: "F14", shiftKey: "", code: "F14", text: "", shiftText: "", location: 0 },
+  { name: "F15", keyCode: 126, shiftKeyCode: 0, key: "F15", shiftKey: "", code: "F15", text: "", shiftText: "", location: 0 },
+  { name: "F16", keyCode: 127, shiftKeyCode: 0, key: "F16", shiftKey: "", code: "F16", text: "", shiftText: "", location: 0 },
+  { name: "F17", keyCode: 128, shiftKeyCode: 0, key: "F17", shiftKey: "", code: "F17", text: "", shiftText: "", location: 0 },
+  { name: "F18", keyCode: 129, shiftKeyCode: 0, key: "F18", shiftKey: "", code: "F18", text: "", shiftText: "", location: 0 },
+  { name: "F19", keyCode: 130, shiftKeyCode: 0, key: "F19", shiftKey: "", code: "F19", text: "", shiftText: "", location: 0 },
+  { name: "F20", keyCode: 131, shiftKeyCode: 0, key: "F20", shiftKey: "", code: "F20", text: "", shiftText: "", location: 0 },
+  { name: "F21", keyCode: 132, shiftKeyCode: 0, key: "F21", shiftKey: "", code: "F21", text: "", shiftText: "", location: 0 },
+  { name: "F22", keyCode: 133, shiftKeyCode: 0, key: "F22", shiftKey: "", code: "F22", text: "", shiftText: "", location: 0 },
+  { name: "F23", keyCode: 134, shiftKeyCode: 0, key: "F23", shiftKey: "", code: "F23", text: "", shiftText: "", location: 0 },
+  { name: "F24", keyCode: 135, shiftKeyCode: 0, key: "F24", shiftKey: "", code: "F24", text: "", shiftText: "", location: 0 },
+  { name: "NumLock", keyCode: 144, shiftKeyCode: 0, key: "NumLock", shiftKey: "", code: "NumLock", text: "", shiftText: "", location: 0 },
+  { name: "ScrollLock", keyCode: 145, shiftKeyCode: 0, key: "ScrollLock", shiftKey: "", code: "ScrollLock", text: "", shiftText: "", location: 0 },
+  { name: "AudioVolumeMute", keyCode: 173, shiftKeyCode: 0, key: "AudioVolumeMute", shiftKey: "", code: "AudioVolumeMute", text: "", shiftText: "", location: 0 },
+  { name: "AudioVolumeDown", keyCode: 174, shiftKeyCode: 0, key: "AudioVolumeDown", shiftKey: "", code: "AudioVolumeDown", text: "", shiftText: "", location: 0 },
+  { name: "AudioVolumeUp", keyCode: 175, shiftKeyCode: 0, key: "AudioVolumeUp", shiftKey: "", code: "AudioVolumeUp", text: "", shiftText: "", location: 0 },
+  { name: "MediaTrackNext", keyCode: 176, shiftKeyCode: 0, key: "MediaTrackNext", shiftKey: "", code: "MediaTrackNext", text: "", shiftText: "", location: 0 },
+  { name: "MediaTrackPrevious", keyCode: 177, shiftKeyCode: 0, key: "MediaTrackPrevious", shiftKey: "", code: "MediaTrackPrevious", text: "", shiftText: "", location: 0 },
+  { name: "MediaStop", keyCode: 178, shiftKeyCode: 0, key: "MediaStop", shiftKey: "", code: "MediaStop", text: "", shiftText: "", location: 0 },
+  { name: "MediaPlayPause", keyCode: 179, shiftKeyCode: 0, key: "MediaPlayPause", shiftKey: "", code: "MediaPlayPause", text: "", shiftText: "", location: 0 },
+  { name: "Semicolon", keyCode: 186, shiftKeyCode: 0, key: ";", shiftKey: ":", code: "Semicolon", text: "", shiftText: "", location: 0 },
+  { name: "Equal", keyCode: 187, shiftKeyCode: 0, key: "=", shiftKey: "+", code: "Equal", text: "", shiftText: "", location: 0 },
+  { name: "NumpadEqual", keyCode: 187, shiftKeyCode: 0, key: "=", shiftKey: "", code: "NumpadEqual", text: "", shiftText: "", location: 3 },
+  { name: "Comma", keyCode: 188, shiftKeyCode: 0, key: ",", shiftKey: "<", code: "Comma", text: "", shiftText: "", location: 0 },
+  { name: "Minus", keyCode: 189, shiftKeyCode: 0, key: "-", shiftKey: "_", code: "Minus", text: "", shiftText: "", location: 0 },
+  { name: "Period", keyCode: 190, shiftKeyCode: 0, key: ".", shiftKey: ">", code: "Period", text: "", shiftText: "", location: 0 },
+  { name: "Slash", keyCode: 191, shiftKeyCode: 0, key: "/", shiftKey: "?", code: "Slash", text: "", shiftText: "", location: 0 },
+  { name: "Backquote", keyCode: 192, shiftKeyCode: 0, key: "`", shiftKey: "~", code: "Backquote", text: "", shiftText: "", location: 0 },
+  { name: "BracketLeft", keyCode: 219, shiftKeyCode: 0, key: "[", shiftKey: "{", code: "BracketLeft", text: "", shiftText: "", location: 0 },
+  { name: "Backslash", keyCode: 220, shiftKeyCode: 0, key: "\\", shiftKey: "|", code: "Backslash", text: "", shiftText: "", location: 0 },
+  { name: "BracketRight", keyCode: 221, shiftKeyCode: 0, key: "]", shiftKey: "}", code: "BracketRight", text: "", shiftText: "", location: 0 },
+  { name: "Quote", keyCode: 222, shiftKeyCode: 0, key: "'", shiftKey: "\"", code: "Quote", text: "", shiftText: "", location: 0 },
+  { name: "AltGraph", keyCode: 225, shiftKeyCode: 0, key: "AltGraph", shiftKey: "", code: "AltGraph", text: "", shiftText: "", location: 0 },
+  { name: "Props", keyCode: 247, shiftKeyCode: 0, key: "CrSel", shiftKey: "", code: "Props", text: "", shiftText: "", location: 0 },
+  { name: "Cancel", keyCode: 3, shiftKeyCode: 0, key: "Cancel", shiftKey: "", code: "Abort", text: "", shiftText: "", location: 0 },
+  { name: "Clear", keyCode: 12, shiftKeyCode: 0, key: "Clear", shiftKey: "", code: "Numpad5", text: "", shiftText: "", location: 3 },
+  { name: "Shift", keyCode: 16, shiftKeyCode: 0, key: "Shift", shiftKey: "", code: "ShiftLeft", text: "", shiftText: "", location: 1 },
+  { name: "Control", keyCode: 17, shiftKeyCode: 0, key: "Control", shiftKey: "", code: "ControlLeft", text: "", shiftText: "", location: 1 },
+  { name: "Alt", keyCode: 18, shiftKeyCode: 0, key: "Alt", shiftKey: "", code: "AltLeft", text: "", shiftText: "", location: 1 },
+  { name: "Accept", keyCode: 30, shiftKeyCode: 0, key: "Accept", shiftKey: "", code: "", text: "", shiftText: "", location: 0 },
+  { name: "ModeChange", keyCode: 31, shiftKeyCode: 0, key: "ModeChange", shiftKey: "", code: "", text: "", shiftText: "", location: 0 },
+  { name: " ", keyCode: 32, shiftKeyCode: 0, key: " ", shiftKey: "", code: "Space", text: "", shiftText: "", location: 0 },
+  { name: "Print", keyCode: 42, shiftKeyCode: 0, key: "Print", shiftKey: "", code: "", text: "", shiftText: "", location: 0 },
+  { name: "Execute", keyCode: 43, shiftKeyCode: 0, key: "Execute", shiftKey: "", code: "Open", text: "", shiftText: "", location: 0 },
+  { name: "\u{0000}", keyCode: 46, shiftKeyCode: 0, key: "\u{0000}", shiftKey: "", code: "NumpadDecimal", text: "", shiftText: "", location: 3 },
+  { name: "a", keyCode: 65, shiftKeyCode: 0, key: "a", shiftKey: "", code: "KeyA", text: "", shiftText: "", location: 0 },
+  { name: "b", keyCode: 66, shiftKeyCode: 0, key: "b", shiftKey: "", code: "KeyB", text: "", shiftText: "", location: 0 },
+  { name: "c", keyCode: 67, shiftKeyCode: 0, key: "c", shiftKey: "", code: "KeyC", text: "", shiftText: "", location: 0 },
+  { name: "d", keyCode: 68, shiftKeyCode: 0, key: "d", shiftKey: "", code: "KeyD", text: "", shiftText: "", location: 0 },
+  { name: "e", keyCode: 69, shiftKeyCode: 0, key: "e", shiftKey: "", code: "KeyE", text: "", shiftText: "", location: 0 },
+  { name: "f", keyCode: 70, shiftKeyCode: 0, key: "f", shiftKey: "", code: "KeyF", text: "", shiftText: "", location: 0 },
+  { name: "g", keyCode: 71, shiftKeyCode: 0, key: "g", shiftKey: "", code: "KeyG", text: "", shiftText: "", location: 0 },
+  { name: "h", keyCode: 72, shiftKeyCode: 0, key: "h", shiftKey: "", code: "KeyH", text: "", shiftText: "", location: 0 },
+  { name: "i", keyCode: 73, shiftKeyCode: 0, key: "i", shiftKey: "", code: "KeyI", text: "", shiftText: "", location: 0 },
+  { name: "j", keyCode: 74, shiftKeyCode: 0, key: "j", shiftKey: "", code: "KeyJ", text: "", shiftText: "", location: 0 },
+  { name: "k", keyCode: 75, shiftKeyCode: 0, key: "k", shiftKey: "", code: "KeyK", text: "", shiftText: "", location: 0 },
+  { name: "l", keyCode: 76, shiftKeyCode: 0, key: "l", shiftKey: "", code: "KeyL", text: "", shiftText: "", location: 0 },
+  { name: "m", keyCode: 77, shiftKeyCode: 0, key: "m", shiftKey: "", code: "KeyM", text: "", shiftText: "", location: 0 },
+  { name: "n", keyCode: 78, shiftKeyCode: 0, key: "n", shiftKey: "", code: "KeyN", text: "", shiftText: "", location: 0 },
+  { name: "o", keyCode: 79, shiftKeyCode: 0, key: "o", shiftKey: "", code: "KeyO", text: "", shiftText: "", location: 0 },
+  { name: "p", keyCode: 80, shiftKeyCode: 0, key: "p", shiftKey: "", code: "KeyP", text: "", shiftText: "", location: 0 },
+  { name: "q", keyCode: 81, shiftKeyCode: 0, key: "q", shiftKey: "", code: "KeyQ", text: "", shiftText: "", location: 0 },
+  { name: "r", keyCode: 82, shiftKeyCode: 0, key: "r", shiftKey: "", code: "KeyR", text: "", shiftText: "", location: 0 },
+  { name: "s", keyCode: 83, shiftKeyCode: 0, key: "s", shiftKey: "", code: "KeyS", text: "", shiftText: "", location: 0 },
+  { name: "t", keyCode: 84, shiftKeyCode: 0, key: "t", shiftKey: "", code: "KeyT", text: "", shiftText: "", location: 0 },
+  { name: "u", keyCode: 85, shiftKeyCode: 0, key: "u", shiftKey: "", code: "KeyU", text: "", shiftText: "", location: 0 },
+  { name: "v", keyCode: 86, shiftKeyCode: 0, key: "v", shiftKey: "", code: "KeyV", text: "", shiftText: "", location: 0 },
+  { name: "w", keyCode: 87, shiftKeyCode: 0, key: "w", shiftKey: "", code: "KeyW", text: "", shiftText: "", location: 0 },
+  { name: "x", keyCode: 88, shiftKeyCode: 0, key: "x", shiftKey: "", code: "KeyX", text: "", shiftText: "", location: 0 },
+  { name: "y", keyCode: 89, shiftKeyCode: 0, key: "y", shiftKey: "", code: "KeyY", text: "", shiftText: "", location: 0 },
+  { name: "z", keyCode: 90, shiftKeyCode: 0, key: "z", shiftKey: "", code: "KeyZ", text: "", shiftText: "", location: 0 },
+  { name: "Meta", keyCode: 91, shiftKeyCode: 0, key: "Meta", shiftKey: "", code: "MetaLeft", text: "", shiftText: "", location: 1 },
+  { name: "*", keyCode: 106, shiftKeyCode: 0, key: "*", shiftKey: "", code: "NumpadMultiply", text: "", shiftText: "", location: 3 },
+  { name: "+", keyCode: 107, shiftKeyCode: 0, key: "+", shiftKey: "", code: "NumpadAdd", text: "", shiftText: "", location: 3 },
+  { name: "-", keyCode: 109, shiftKeyCode: 0, key: "-", shiftKey: "", code: "NumpadSubtract", text: "", shiftText: "", location: 3 },
+  { name: "/", keyCode: 111, shiftKeyCode: 0, key: "/", shiftKey: "", code: "NumpadDivide", text: "", shiftText: "", location: 3 },
+  { name: ";", keyCode: 186, shiftKeyCode: 0, key: ";", shiftKey: "", code: "Semicolon", text: "", shiftText: "", location: 0 },
+  { name: "=", keyCode: 187, shiftKeyCode: 0, key: "=", shiftKey: "", code: "Equal", text: "", shiftText: "", location: 0 },
+  { name: ",", keyCode: 188, shiftKeyCode: 0, key: ",", shiftKey: "", code: "Comma", text: "", shiftText: "", location: 0 },
+  { name: ".", keyCode: 190, shiftKeyCode: 0, key: ".", shiftKey: "", code: "Period", text: "", shiftText: "", location: 0 },
+  { name: "`", keyCode: 192, shiftKeyCode: 0, key: "`", shiftKey: "", code: "Backquote", text: "", shiftText: "", location: 0 },
+  { name: "[", keyCode: 219, shiftKeyCode: 0, key: "[", shiftKey: "", code: "BracketLeft", text: "", shiftText: "", location: 0 },
+  { name: "\\", keyCode: 220, shiftKeyCode: 0, key: "\\", shiftKey: "", code: "Backslash", text: "", shiftText: "", location: 0 },
+  { name: "]", keyCode: 221, shiftKeyCode: 0, key: "]", shiftKey: "", code: "BracketRight", text: "", shiftText: "", location: 0 },
+  { name: "'", keyCode: 222, shiftKeyCode: 0, key: "'", shiftKey: "", code: "Quote", text: "", shiftText: "", location: 0 },
+  { name: "Attn", keyCode: 246, shiftKeyCode: 0, key: "Attn", shiftKey: "", code: "", text: "", shiftText: "", location: 0 },
+  { name: "CrSel", keyCode: 247, shiftKeyCode: 0, key: "CrSel", shiftKey: "", code: "Props", text: "", shiftText: "", location: 0 },
+  { name: "ExSel", keyCode: 248, shiftKeyCode: 0, key: "ExSel", shiftKey: "", code: "", text: "", shiftText: "", location: 0 },
+  { name: "EraseEof", keyCode: 249, shiftKeyCode: 0, key: "EraseEof", shiftKey: "", code: "", text: "", shiftText: "", location: 0 },
+  { name: "Play", keyCode: 250, shiftKeyCode: 0, key: "Play", shiftKey: "", code: "", text: "", shiftText: "", location: 0 },
+  { name: "ZoomOut", keyCode: 251, shiftKeyCode: 0, key: "ZoomOut", shiftKey: "", code: "", text: "", shiftText: "", location: 0 },
+  { name: ")", keyCode: 48, shiftKeyCode: 0, key: ")", shiftKey: "", code: "Digit0", text: "", shiftText: "", location: 0 },
+  { name: "!", keyCode: 49, shiftKeyCode: 0, key: "!", shiftKey: "", code: "Digit1", text: "", shiftText: "", location: 0 },
+  { name: "@", keyCode: 50, shiftKeyCode: 0, key: "@", shiftKey: "", code: "Digit2", text: "", shiftText: "", location: 0 },
+  { name: "#", keyCode: 51, shiftKeyCode: 0, key: "#", shiftKey: "", code: "Digit3", text: "", shiftText: "", location: 0 },
+  { name: "$", keyCode: 52, shiftKeyCode: 0, key: "$", shiftKey: "", code: "Digit4", text: "", shiftText: "", location: 0 },
+  { name: "%", keyCode: 53, shiftKeyCode: 0, key: "%", shiftKey: "", code: "Digit5", text: "", shiftText: "", location: 0 },
+  { name: "^", keyCode: 54, shiftKeyCode: 0, key: "^", shiftKey: "", code: "Digit6", text: "", shiftText: "", location: 0 },
+  { name: "&", keyCode: 55, shiftKeyCode: 0, key: "&", shiftKey: "", code: "Digit7", text: "", shiftText: "", location: 0 },
+  { name: "(", keyCode: 57, shiftKeyCode: 0, key: "(", shiftKey: "", code: "Digit9", text: "", shiftText: "", location: 0 },
+  { name: "A", keyCode: 65, shiftKeyCode: 0, key: "A", shiftKey: "", code: "KeyA", text: "", shiftText: "", location: 0 },
+  { name: "B", keyCode: 66, shiftKeyCode: 0, key: "B", shiftKey: "", code: "KeyB", text: "", shiftText: "", location: 0 },
+  { name: "C", keyCode: 67, shiftKeyCode: 0, key: "C", shiftKey: "", code: "KeyC", text: "", shiftText: "", location: 0 },
+  { name: "D", keyCode: 68, shiftKeyCode: 0, key: "D", shiftKey: "", code: "KeyD", text: "", shiftText: "", location: 0 },
+  { name: "E", keyCode: 69, shiftKeyCode: 0, key: "E", shiftKey: "", code: "KeyE", text: "", shiftText: "", location: 0 },
+  { name: "F", keyCode: 70, shiftKeyCode: 0, key: "F", shiftKey: "", code: "KeyF", text: "", shiftText: "", location: 0 },
+  { name: "G", keyCode: 71, shiftKeyCode: 0, key: "G", shiftKey: "", code: "KeyG", text: "", shiftText: "", location: 0 },
+  { name: "H", keyCode: 72, shiftKeyCode: 0, key: "H", shiftKey: "", code: "KeyH", text: "", shiftText: "", location: 0 },
+  { name: "I", keyCode: 73, shiftKeyCode: 0, key: "I", shiftKey: "", code: "KeyI", text: "", shiftText: "", location: 0 },
+  { name: "J", keyCode: 74, shiftKeyCode: 0, key: "J", shiftKey: "", code: "KeyJ", text: "", shiftText: "", location: 0 },
+  { name: "K", keyCode: 75, shiftKeyCode: 0, key: "K", shiftKey: "", code: "KeyK", text: "", shiftText: "", location: 0 },
+  { name: "L", keyCode: 76, shiftKeyCode: 0, key: "L", shiftKey: "", code: "KeyL", text: "", shiftText: "", location: 0 },
+  { name: "M", keyCode: 77, shiftKeyCode: 0, key: "M", shiftKey: "", code: "KeyM", text: "", shiftText: "", location: 0 },
+  { name: "N", keyCode: 78, shiftKeyCode: 0, key: "N", shiftKey: "", code: "KeyN", text: "", shiftText: "", location: 0 },
+  { name: "O", keyCode: 79, shiftKeyCode: 0, key: "O", shiftKey: "", code: "KeyO", text: "", shiftText: "", location: 0 },
+  { name: "P", keyCode: 80, shiftKeyCode: 0, key: "P", shiftKey: "", code: "KeyP", text: "", shiftText: "", location: 0 },
+  { name: "Q", keyCode: 81, shiftKeyCode: 0, key: "Q", shiftKey: "", code: "KeyQ", text: "", shiftText: "", location: 0 },
+  { name: "R", keyCode: 82, shiftKeyCode: 0, key: "R", shiftKey: "", code: "KeyR", text: "", shiftText: "", location: 0 },
+  { name: "S", keyCode: 83, shiftKeyCode: 0, key: "S", shiftKey: "", code: "KeyS", text: "", shiftText: "", location: 0 },
+  { name: "T", keyCode: 84, shiftKeyCode: 0, key: "T", shiftKey: "", code: "KeyT", text: "", shiftText: "", location: 0 },
+  { name: "U", keyCode: 85, shiftKeyCode: 0, key: "U", shiftKey: "", code: "KeyU", text: "", shiftText: "", location: 0 },
+  { name: "V", keyCode: 86, shiftKeyCode: 0, key: "V", shiftKey: "", code: "KeyV", text: "", shiftText: "", location: 0 },
+  { name: "W", keyCode: 87, shiftKeyCode: 0, key: "W", shiftKey: "", code: "KeyW", text: "", shiftText: "", location: 0 },
+  { name: "X", keyCode: 88, shiftKeyCode: 0, key: "X", shiftKey: "", code: "KeyX", text: "", shiftText: "", location: 0 },
+  { name: "Y", keyCode: 89, shiftKeyCode: 0, key: "Y", shiftKey: "", code: "KeyY", text: "", shiftText: "", location: 0 },
+  { name: "Z", keyCode: 90, shiftKeyCode: 0, key: "Z", shiftKey: "", code: "KeyZ", text: "", shiftText: "", location: 0 },
+  { name: ":", keyCode: 186, shiftKeyCode: 0, key: ":", shiftKey: "", code: "Semicolon", text: "", shiftText: "", location: 0 },
+  { name: "<", keyCode: 188, shiftKeyCode: 0, key: "<", shiftKey: "", code: "Comma", text: "", shiftText: "", location: 0 },
+  { name: "_", keyCode: 189, shiftKeyCode: 0, key: "_", shiftKey: "", code: "Minus", text: "", shiftText: "", location: 0 },
+  { name: ">", keyCode: 190, shiftKeyCode: 0, key: ">", shiftKey: "", code: "Period", text: "", shiftText: "", location: 0 },
+  { name: "?", keyCode: 191, shiftKeyCode: 0, key: "?", shiftKey: "", code: "Slash", text: "", shiftText: "", location: 0 },
+  { name: "~", keyCode: 192, shiftKeyCode: 0, key: "~", shiftKey: "", code: "Backquote", text: "", shiftText: "", location: 0 },
+  { name: "{", keyCode: 219, shiftKeyCode: 0, key: "{", shiftKey: "", code: "BracketLeft", text: "", shiftText: "", location: 0 },
+  { name: "|", keyCode: 220, shiftKeyCode: 0, key: "|", shiftKey: "", code: "Backslash", text: "", shiftText: "", location: 0 },
+  { name: "}", keyCode: 221, shiftKeyCode: 0, key: "}", shiftKey: "", code: "BracketRight", text: "", shiftText: "", location: 0 },
+  { name: "\"", keyCode: 222, shiftKeyCode: 0, key: "\"", shiftKey: "", code: "Quote", text: "", shiftText: "", location: 0 },
+  { name: "SoftLeft", keyCode: 0, shiftKeyCode: 0, key: "SoftLeft", shiftKey: "", code: "SoftLeft", text: "", shiftText: "", location: 4 },
+  { name: "SoftRight", keyCode: 0, shiftKeyCode: 0, key: "SoftRight", shiftKey: "", code: "SoftRight", text: "", shiftText: "", location: 4 },
+  { name: "Camera", keyCode: 44, shiftKeyCode: 0, key: "Camera", shiftKey: "", code: "Camera", text: "", shiftText: "", location: 4 },
+  { name: "Call", keyCode: 0, shiftKeyCode: 0, key: "Call", shiftKey: "", code: "Call", text: "", shiftText: "", location: 4 },
+  { name: "EndCall", keyCode: 95, shiftKeyCode: 0, key: "EndCall", shiftKey: "", code: "EndCall", text: "", shiftText: "", location: 4 },
+  { name: "VolumeDown", keyCode: 182, shiftKeyCode: 0, key: "VolumeDown", shiftKey: "", code: "VolumeDown", text: "", shiftText: "", location: 4 },
+  { name: "VolumeUp", keyCode: 183, shiftKeyCode: 0, key: "VolumeUp", shiftKey: "", code: "VolumeUp", text: "", shiftText: "", location: 4 }
+]
+
+function definition(name: string): KeyDefinition | null {
+  for (const d of KEYS) {
+    if (d.name == name) {
+      return d
+    }
+  }
+  return null
+}
+
+function modifierBit(key: string): int {
+  switch (key) {
+    case "Alt":
+      return 1
+    case "Control":
+      return 2
+    case "Meta":
+      return 4
+    case "Shift":
+      return 8
+  }
+  return 0
+}
+
+function describe(w: sessionShapes.World, h: int, p: int, name: string): KeyDescription fails cdp.Protocol {
+  const d = definition(name)
+  if (d == null) {
+    fail cdp.Protocol { method: "Input.dispatchKeyEvent", message: `Unknown key: "${name}"` }
+  }
+  const modifiers = w.holds[h].pages[p].input.modifiers
+  const shift = (modifiers & 8) != 0
+  let key = d.key
+  if (shift && d.shiftKey != "") {
+    key = d.shiftKey
+  }
+  let keyCode = d.keyCode
+  if (shift && d.shiftKeyCode != 0) {
+    keyCode = d.shiftKeyCode
+  }
+  let text = key.length == 1 ? key : ""
+  if (d.text != "") {
+    text = d.text
+  }
+  if (shift && d.shiftText != "") {
+    text = d.shiftText
+  }
+  if ((modifiers & 7) != 0) {
+    text = ""
+  }
+  return { key, keyCode, code: d.code, text, location: d.location }
+}
+
+function keyDown(mut w: sessionShapes.World, h: int, p: int, name: string, commands: bool) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const d = describe(w, h, p, name)
+  const autoRepeat = w.holds[h].pages[p].input.pressed.includes(d.code)
+  if (!autoRepeat) {
+    w.holds[h].pages[p].input.pressed.push(d.code)
+  }
+  w.holds[h].pages[p].input.modifiers = w.holds[h].pages[p].input.modifiers | modifierBit(d.key)
+  const modifiers = w.holds[h].pages[p].input.modifiers
+  const listed = commands ? `,"commands":[]` : ""
+  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchKeyEvent", `{"type":${cdp.quote(d.text != "" ? "keyDown" : "rawKeyDown")},"modifiers":${modifiers},"windowsVirtualKeyCode":${d.keyCode},"code":${cdp.quote(d.code)},"key":${cdp.quote(d.key)},"text":${cdp.quote(d.text)},"unmodifiedText":${cdp.quote(d.text)},"autoRepeat":${autoRepeat},"location":${d.location},"isKeypad":${d.location == 3}${listed}}`)
+}
+
+function keyUp(mut w: sessionShapes.World, h: int, p: int, name: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const d = describe(w, h, p, name)
+  w.holds[h].pages[p].input.modifiers = w.holds[h].pages[p].input.modifiers & (15 ^ modifierBit(d.key))
+  let kept: string[] = []
+  for (const code of w.holds[h].pages[p].input.pressed) {
+    if (code != d.code) {
+      kept.push(code)
+    }
+  }
+  w.holds[h].pages[p].input.pressed = kept
+  const modifiers = w.holds[h].pages[p].input.modifiers
+  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchKeyEvent", `{"type":"keyUp","modifiers":${modifiers},"key":${cdp.quote(d.key)},"windowsVirtualKeyCode":${d.keyCode},"code":${cdp.quote(d.code)},"location":${d.location}}`)
+}
+
+function press(mut w: sessionShapes.World, h: int, p: int, name: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  keyDown(w, h, p, name, false)
+  keyUp(w, h, p, name)
+}
+
+function typeText(mut w: sessionShapes.World, h: int, p: int, text: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  for (const char of text) {
+    if (definition(char) != null) {
+      press(w, h, p, char)
+    } else {
+      cdp.call(w, h, w.holds[h].pages[p].session, "Input.insertText", `{"text":${cdp.quote(char)}}`)
+    }
+  }
+}
+
+function buttonOf(buttons: int): string {
+  if ((buttons & 1) != 0) {
+    return "left"
+  }
+  if ((buttons & 2) != 0) {
+    return "right"
+  }
+  if ((buttons & 4) != 0) {
+    return "middle"
+  }
+  if ((buttons & 8) != 0) {
+    return "back"
+  }
+  if ((buttons & 16) != 0) {
+    return "forward"
+  }
+  return "none"
+}
+
+function mouseMove(mut w: sessionShapes.World, h: int, p: int, x: float, y: float) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const state = w.holds[h].pages[p].input
+  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchMouseEvent", `{"type":"mouseMoved","modifiers":${state.modifiers},"buttons":${state.buttons},"button":${cdp.quote(buttonOf(state.buttons))},"x":${cdp.floatText(x)},"y":${cdp.floatText(y)}}`)
+  w.holds[h].pages[p].input.x = x
+  w.holds[h].pages[p].input.y = y
+}
+
+function mouseDown(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const state = w.holds[h].pages[p].input
+  if ((state.buttons & 1) != 0) {
+    fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: "'left' is already pressed." }
+  }
+  const buttons = state.buttons | 1
+  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchMouseEvent", `{"type":"mousePressed","modifiers":${state.modifiers},"clickCount":1,"buttons":${buttons},"button":"left","x":${cdp.floatText(state.x)},"y":${cdp.floatText(state.y)}}`)
+  w.holds[h].pages[p].input.buttons = buttons
+}
+
+function mouseUp(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+  const state = w.holds[h].pages[p].input
+  if ((state.buttons & 1) == 0) {
+    fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: "'left' is not pressed." }
+  }
+  const buttons = state.buttons & 30
+  cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchMouseEvent", `{"type":"mouseReleased","modifiers":${state.modifiers},"clickCount":1,"buttons":${buttons},"button":"left","x":${cdp.floatText(state.x)},"y":${cdp.floatText(state.y)}}`)
+  w.holds[h].pages[p].input.buttons = buttons
+}

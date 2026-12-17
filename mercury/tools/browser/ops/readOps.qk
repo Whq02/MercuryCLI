@@ -32,11 +32,10 @@ function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, sc
         }
         value = page.serializeAxTree(cdpAccessibility.snapshot(w, at.h, at.target, frame, !owners.sessionAttached(w, s), backend, until > clock.now() + 1000 ? until : clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS))
       } else if (root != null) {
-        const got = cdpPage.onObject(w, at.h, cdpPage.frameSession(w, at.h, at.p, root.frame), root.object, page.DEEP_TEXT_OF, [cdpPage.handle(root.object)], true, until > clock.now() + 1000 ? until : clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+        const got = cdpPage.onObject(w, at.h, cdpPage.frameSession(w, at.h, at.p, root.frame), root.object, page.DEEP_TEXT_OF, [cdpPage.handle(root.object), page.shadowWords()], true, until > clock.now() + 1000 ? until : clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
         value = cdp.text(got, "value")
       } else {
-        const fn = `() => { const body = document.querySelector('body'); if (!body) throw new Error('failed to find element matching selector "body"'); return (${page.DEEP_TEXT_OF})(body); }`
-        const got = cdpPage.evaluate(w, at.h, at.target, frame, "main", fn, [], true, until > clock.now() + 1000 ? until : clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+        const got = cdpPage.evaluate(w, at.h, at.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, until > clock.now() + 1000 ? until : clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
         value = cdp.text(got, "value")
       }
       read = true
@@ -52,8 +51,7 @@ function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, sc
           return { result: prompts.browserExtractNavigating(page.navigatingWords(w, s, deadline, "the same call")), outcome: "failed" }
         }
         const at2 = page.where(w, s)
-        const fn = `() => { const body = document.querySelector('body'); if (!body) throw new Error('failed to find element matching selector "body"'); return (${page.DEEP_TEXT_OF})(body); }`
-        const got = cdpPage.evaluate(w, at2.h, at2.target, frame, "main", fn, [], true, clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
+        const got = cdpPage.evaluate(w, at2.h, at2.target, frame, "main", page.bodyText(""), [page.shadowWords()], true, clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
         value = cdp.text(got, "value")
         read = true
       } else {
