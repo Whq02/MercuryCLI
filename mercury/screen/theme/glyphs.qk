@@ -75,7 +75,7 @@ const GLYPH: Glyphs = {
   read: "\u{25cc}",
   handoff: "\u{21c4}",
   trace: "\u{27e1}",
-  spark: "\u{263f}",
+  spark: "\u{25c6}",
   star: "\u{25a3}",
   sparkBright: "\u{25c6}",
   sparkFaint: "\u{25c7}",
