@@ -1,7 +1,7 @@
 function interruptTurnOf(mut state: AppStateStore.AppState) {
   const line = crewFacts.crewStillRunningLine(crewFacts.crewRunning(crewFacts.crewmatesOf(state.crew)).length)
   if (line != null) {
-    state.notices.push({ at: state.history.length, level: "warning", text: line })
+    state.notices.push({ at: state.history.length + 2 * state.live.round, level: "warning", text: line })
   }
 }
 

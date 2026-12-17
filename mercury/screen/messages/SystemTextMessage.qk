@@ -5,5 +5,5 @@ function renderFallbackSystemRow(tok: mercuryTokens.Tokens, level: "info" | "war
   const lead = level == "warning" ? `${glyphs.GLYPH.warn} ` : level == "info" ? `${glyphs.GLYPH.idle} ` : ""
   const text = lead + content.trim()
   const painted = level == "warning" ? color.paint(text, tok.warning) : level == "error" ? color.paint(text, tok.failure) : color.paint(text, useMercuryTokens.theme().inactive)
-  return wrap.flowed(painted, max(20, columns))
+  return wrap.flowed(painted, max(20, columns - 4))
 }

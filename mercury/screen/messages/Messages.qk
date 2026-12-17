@@ -337,9 +337,6 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       }
     }
   }
-  for (let rest = noticed; rest < notices.length; rest += 1) {
-    w.rows.push({ kind: "notice", level: notices[rest].level, text: notices[rest].text })
-  }
   let grouped = 0
   for (const block of live.blocks) {
     if (!verbose && block.kind != "thinking" && block.kind != "text" && launched(block.name, results.get(block.id))) {
@@ -348,6 +345,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   }
   let headed = false
   for (const block of live.blocks) {
+    while (noticed < notices.length && notices[noticed].at <= history.length + 2 * block.round) {
+      w.rows.push({ kind: "notice", level: notices[noticed].level, text: notices[noticed].text })
+      noticed += 1
+    }
     if (block.kind == "thinking") {
       w.rows.push({ kind: "thinking", texts: [block.text], signed: false, redacted: false, live: true })
     } else if (block.kind == "text") {
@@ -366,6 +367,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         enlisted(w, block.text, null)
       }
     }
+  }
+  for (let rest = noticed; rest < notices.length; rest += 1) {
+    w.rows.push({ kind: "notice", level: notices[rest].level, text: notices[rest].text })
   }
   if (live.view != "") {
     w.rows.push({ kind: "view", text: live.view })
