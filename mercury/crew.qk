@@ -5,8 +5,10 @@ const LONGEST = 600000
 
 type Line = { from: string, to: string, kind: string, text: string }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
+type Chosen = { target: route.Target, selector: string, effort: string }
 
 let seats: Map<string, int> = new Map()
+let choosing = false
 
 function kit(): dialog.Tool[] {
   let offered: dialog.Tool[] = []
@@ -50,7 +52,15 @@ function local(part: dialog.Part, name: string): dialog.Part uses files {
 }
 
 function offer(request: dialog.Request): dialog.Request {
-  return { ...request, tools: request.tools.concat(prompts.crewing(LONGEST)) }
+  return { ...request, tools: request.tools.concat(prompts.crewing(LONGEST, chooses())) }
+}
+
+door function choose() {
+  choosing = true
+}
+
+door function chooses(): bool {
+  return choosing
 }
 
 function lead(target: route.Target, selector: string, allowed: bool): Crew uses files {
@@ -118,7 +128,7 @@ function attempt(part: dialog.Part, offered: dialog.Tool[], mut crew: Crew): dia
 function act(name: string, given: json.Value, mut crew: Crew): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   switch (name) {
     case "launch":
-      return launch(tools.only(given, 2), crew)
+      return launch(tools.only(given, 2 + named(given)), crew)
     case "post":
       return send(tools.only(given, 3), crew)
     case "board":
@@ -130,12 +140,36 @@ function act(name: string, given: json.Value, mut crew: Crew): string uses files
   return status()
 }
 
+function named(given: json.Value): int {
+  if (given == null || given.kind != "map" || !chooses()) {
+    return 0
+  }
+  return (given.map.has("model") ? 1 : 0) + (given.map.has("effort") ? 1 : 0)
+}
+
+function chosen(args: Map<string, json.Value>, crew: Crew): Chosen fails tools.Refused {
+  const effort = args.has("effort") ? tools.field(args, "effort") : ""
+  if (args.has("effort") && effort != "low" && effort != "medium" && effort != "high" && effort != "xhigh" && effort != "max") {
+    fail tools.Refused { why: prompts.EFFORT }
+  }
+  if (!args.has("model")) {
+    return { target: crew.target, selector: crew.selector, effort }
+  }
+  const selector = tools.field(args, "model")
+  const target = route.pick(selector)
+  if (target == null) {
+    fail tools.Refused { why: prompts.noModel(selector) }
+  }
+  return { target, selector, effort }
+}
+
 function launch(args: Map<string, json.Value>, mut crew: Crew): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const name = worktree.seat(args)
   const task = tools.field(args, "task")
   if (task == "") {
     fail tools.Refused { why: prompts.NO_TASK }
   }
+  const on = chosen(args, crew)
   if (name == LEAD) {
     fail tools.Refused { why: prompts.isYou(name) }
   }
@@ -151,7 +185,7 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
   if (!mailbox.write({ from: LEAD, to: name, kind: "ask", text: task })) {
     fail tools.Refused { why: prompts.cannotLaunch(name) }
   }
-  hold(name, begin(crew.target, crew.selector, name, crew.allowed, start))
+  hold(name, begin(on, name, crew.allowed, start))
   return prompts.launched(name, made)
 }
 
@@ -259,8 +293,8 @@ door function names(): string[] {
   return found
 }
 
-door function begin(target: route.Target, selector: string, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
-  return jobs.kept(spawn seat(target, selector, name, allowed, start))
+door function begin(on: Chosen, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn seat(on, name, allowed, start))
 }
 
 door function finish(token: int): string uses files, shell, screen, network, clock, random, secrets {
@@ -328,13 +362,14 @@ function line(row: string): Line {
   }
 }
 
-function asked(selector: string, name: string): dialog.Request {
-  return { model: selector, instructions: prompts.seat(name, HOME), history: [], tools: kit(), maxOutput: 0, effort: "" }
+function asked(selector: string, name: string, effort: string): dialog.Request {
+  return { model: selector, instructions: prompts.seat(name, HOME), history: [], tools: kit(), maxOutput: 0, effort }
 }
 
-function seat(target: route.Target, selector: string, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
-  let request = asked(selector, name)
-  let session: chat.Session = { user: 0, model: 0, crew: { name, target, selector, allowed, seen: 0 } }
+function seat(on: Chosen, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
+  const target = on.target
+  let request = asked(on.selector, name, on.effort)
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target, selector: on.selector, allowed, seen: 0 } }
   let seen = start
   while (true) {
     clock.sleep(PAUSE)

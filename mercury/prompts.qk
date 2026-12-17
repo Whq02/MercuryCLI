@@ -22,9 +22,13 @@ function offered(longest: int, matches: int, debugging: int, year: int): dialog.
   ]
 }
 
-function crewing(longest: int): dialog.Tool[] {
+const LAUNCH = "Start seat name on task. It works at the same time as you, in its own copy of the project at .crew/NAME/work, made now, or kept from when it last stopped. Each time it ends a turn, its last words come to your board as a result."
+
+const LAUNCH_ON = "model names the model the seat runs on, as the user names one to start a chat, from any provider the user is signed in to; without model the seat runs on yours. effort is how hard the seat's model thinks: low, medium, high, xhigh or max; without effort it is the model's own."
+
+function crewing(longest: int, choosing: bool): dialog.Tool[] {
   return [
-    { name: "launch", description: "Start seat name on task. It works at the same time as you, in its own copy of the project at .crew/NAME/work, made now, or kept from when it last stopped. Each time it ends a turn, its last words come to your board as a result.", schema: '{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"},"task":{"type":"string","minLength":1}},"required":["name","task"],"additionalProperties":false}' },
+    { name: "launch", description: choosing ? `${LAUNCH} ${LAUNCH_ON}` : LAUNCH, schema: `{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"},"task":{"type":"string","minLength":1}${choosing ? ',"model":{"type":"string","minLength":1},"effort":{"type":"string","enum":["low","medium","high","xhigh","max"]}' : ""}},"required":["name","task"],"additionalProperties":false}` },
     post("a running seat, or main for yourself"),
     { name: "board", description: `Read the lines posted to you since you last read, waiting up to waitMs milliseconds for the first when there are none.`, schema: `{"type":"object","properties":{"waitMs":{"type":"integer","minimum":0,"maximum":${longest}}},"required":["waitMs"],"additionalProperties":false}` },
     { name: "stop", description: "Stop seat name once its turn ends, and wait for it. Its copy and board stay, and launch starts it again.", schema: '{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}' },
@@ -80,6 +84,12 @@ const NO_TASK = "give the seat a task"
 function isYou(name: string): string {
   return `${name} is you: name the seat otherwise`
 }
+
+function noModel(model: string): string {
+  return `no model is named ${model}: name one as the user would to start a chat`
+}
+
+const EFFORT = "pass effort as low, medium, high, xhigh or max"
 
 function seatRunning(name: string): string {
   return `seat ${name} is running: post to it, or stop it first`
