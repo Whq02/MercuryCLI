@@ -220,6 +220,10 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         if (partial.length > 0) {
           request.history.push({ role: "assistant", parts: partial, at: clock.now() })
         }
+        if (stopped()) {
+          request.history.push({ role: "user", parts: [dialog.text(turnCut.INTERRUPT_MESSAGE)], at: clock.now() })
+          return 130
+        }
         const retry = fault.retryMs < 0 ? "" : ` Retry after ${fault.retryMs} ms.`
         say(`${fault.message}${retry}`)
         return 1
@@ -236,7 +240,10 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           } else if (input.kind == "result") {
             results.push(input)
           } else {
-            results.push(crew.owns(part.name) ? crew.call(part, request.tools, session) : invoke(input, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target))
+            running(part)
+            const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : invoke(input, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target)
+            finished(result)
+            results.push(result)
           }
         }
       }
@@ -245,6 +252,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       }
       request.history.push({ role: "user", parts: results, at: clock.now() })
       if (halted) {
+        request.history.push({ role: "user", parts: [dialog.text(turnCut.INTERRUPT_MESSAGE_FOR_TOOL_USE)], at: clock.now() })
         return 130
       }
     } catch (e: Interrupted) {
@@ -517,6 +525,22 @@ door function show(text: string) uses screen {
   }
 }
 
+door function running(call: dialog.Part) {
+  if (app != null) {
+    let live = app.state.live
+    streamToScreen.running(live, call)
+    app.state.live = live
+  }
+}
+
+door function finished(result: dialog.Part) {
+  if (app != null) {
+    let live = app.state.live
+    streamToScreen.finished(live, result)
+    app.state.live = live
+  }
+}
+
 door function began(line: string, now: int) {
   if (app != null) {
     app.state.history.push({ role: "user", parts: [dialog.text(line)], at: now })
@@ -592,7 +616,11 @@ function press(mut s: Screen, bytes: string, now: int) {
         s.closing = true
       case "interrupt":
         s.stopping = true
-      case "edit", "other":
+      case "other":
+        let messages = s.state.messages
+        Messages.press(messages, key, s.rows)
+        s.state.messages = messages
+      case "edit":
     }
   }
 }
