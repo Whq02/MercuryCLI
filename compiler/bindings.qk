@@ -256,10 +256,64 @@ function symbol(mut t: schema.Tree, mut b: schema.Table, id: int, key: string): 
       b.lacks = key.slice(0, dot)
     }
     const instead = foreign(key)
-    diag.reject(t, b, id, instead != "" ? instead : `declare ${key} or fix the spelling: nothing outside the tree can be named`)
+    const other = instead != "" ? instead : elsewhere(b, key, t.nodes[id].tag == tag.NAME || t.nodes[id].tag == tag.TYPE_NAME && t.nodes[id].text.indexOf(".") < 0)
+    diag.reject(t, b, id, other != "" ? other : `declare ${key} or fix the spelling: nothing outside the tree can be named`)
     return -1
   }
   return decl
+}
+
+function elsewhere(b: schema.Table, key: string, bare: bool): string {
+  const dot = key.indexOf(".")
+  const module = key.slice(0, dot)
+  const name = key.slice(dot + 1, key.length)
+  let found: string[] = []
+  let near = ""
+  let best = 3
+  for (const each of b.symbols.keys()) {
+    const cut = each.indexOf(".")
+    const head = each.slice(0, cut)
+    const tail = each.slice(cut + 1, each.length)
+    if (cut > 0 && tail.indexOf(".") < 0 && !head.startsWith("rt_") && head != "faults") {
+      if (tail == name && head != module && found.length < 3) {
+        found.push(each)
+      }
+      const apart = head == module || bare ? distance(name, tail) + (head == module ? 0 : 1) : 3
+      if (apart < best) {
+        best = apart
+        near = each
+      }
+    }
+  }
+  if (near != "") {
+    return `write ${bare && near.startsWith(module + ".") ? near.slice(module.length + 1, near.length) : near}: ${module}.qk declares no ${name}`
+  }
+  if (found.length > 0) {
+    return `write ${found.join(" or ")}: ${module}.qk declares no ${name}`
+  }
+  return ""
+}
+
+function distance(a: string, b: string): int {
+  if (a.length > b.length + 2 || b.length > a.length + 2) {
+    return 3
+  }
+  let row: int[] = []
+  for (let j = 0; j <= b.length; j += 1) {
+    row.push(j)
+  }
+  for (let i = 1; i <= a.length; i += 1) {
+    let previous = row[0]
+    row[0] = i
+    for (let j = 1; j <= b.length; j += 1) {
+      const held = row[j]
+      const swap = a.charCodeAt(i - 1) == b.charCodeAt(j - 1) ? previous : previous + 1
+      const step = row[j] + 1 < row[j - 1] + 1 ? row[j] + 1 : row[j - 1] + 1
+      row[j] = swap < step ? swap : step
+      previous = held
+    }
+  }
+  return row[b.length]
 }
 
 function foreign(key: string): string {
