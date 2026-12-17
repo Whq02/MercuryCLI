@@ -2,7 +2,7 @@ const READ = "@const:"
 
 function table(t: schema.Tree, value: int): bool {
   const kind = t.nodes[value].tag
-  return kind == tag.LIST_LIT || kind == tag.RECORD_LIT || kind == tag.MAP_LIT
+  return kind == tag.LIST_LIT || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.ARROW
 }
 
 function number(mut t: schema.Tree, b: schema.Table) {

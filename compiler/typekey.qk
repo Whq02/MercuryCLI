@@ -11,6 +11,7 @@ const OPTIONAL = -3
 const NAMED = -4
 const FUNCTION = -5
 const JOB = -6
+const ALIAS = "="
 
 type Signature = { params: int[], result: int, doors: string[], failures: int[] }
 
@@ -410,7 +411,7 @@ function qualify(mut t: schema.Tree, mut b: schema.Table, node: int, module: str
     diag.reject(t, b, node, `write a type here: ${qualified} is not one`)
     return 0
   }
-  const made = id(t, b, qualified)
+  const made = t.nodes[decl].target == ALIAS ? qualify(t, b, node, bindings.moduleOf(t, decl), t.nodes[t.nodes[t.nodes[ast.typeDeclArms(t, decl)[0]].kids[1]].kids[0]].text) : id(t, b, qualified)
   return ast.typeDeclNullable(t, decl) ? t.nulls[made] : made
 }
 
@@ -563,7 +564,7 @@ function settle(mut t: schema.Tree, mut b: schema.Table) {
       const site = t.nodes[id].kids[kind == tag.FN ? 1 : 0]
       const text = t.nodes[site].text
       const decl = b.symbols.get(text)
-      const made = decl != null && t.nodes[decl].tag == tag.TYPE_DECL && !ast.typeDeclNullable(t, decl) ? t.nodes[decl].ty : qualify(t, b, site, module, text)
+      const made = decl != null && t.nodes[decl].tag == tag.TYPE_DECL && !ast.typeDeclNullable(t, decl) && t.nodes[decl].target != ALIAS ? t.nodes[decl].ty : qualify(t, b, site, module, text)
       t.nodes[id].ty = made
     }
   }

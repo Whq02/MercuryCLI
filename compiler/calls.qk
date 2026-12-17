@@ -65,6 +65,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   if (decl < 0) {
     return 0
   }
+  if (t.nodes[decl].tag == tag.GLOBAL && t.nodes[id].text == "") {
+    return closures.call(t, b, s, id)
+  }
   if (t.nodes[decl].tag != tag.FN) {
     diag.reject(t, b, callee, "call a function, " + syntax.named(module, name) + " is not one")
     return 0

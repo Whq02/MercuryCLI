@@ -248,8 +248,11 @@ function resolve(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   }
   if (t.nodes[decl].tag != tag.GLOBAL) {
     const kind = t.nodes[decl].tag
+    if (kind == tag.FN || kind == tag.GENERIC && t.nodes[t.nodes[decl].kids[0]].tag == tag.FN) {
+      return -1 - decl
+    }
     const whole = syntax.named(space, name)
-    diag.reject(t, b, id, kind == tag.FN || kind == tag.GENERIC ? `call ${whole} with its arguments, or wrap it in an arrow, as in (x) => ${whole}(x): a function is not a value here` : kind == tag.TYPE_DECL ? `build a value of type ${whole} and use that: a type is not a value` : `${whole} is not a value`)
+    diag.reject(t, b, id, kind == tag.TYPE_DECL ? `build a value of type ${whole} and use that: a type is not a value` : `${whole} is not a value`)
     return 0
   }
   t.nodes[id].ref = decl

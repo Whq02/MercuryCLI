@@ -17,6 +17,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       const local = scopes.local(t, s, ast.key(t, id))
       if (local < 0) {
         actual = bindings.resolve(t, b, s, id)
+        if (actual < 0) {
+          actual = closures.reference(t, b, s, id, -1 - actual, expected)
+        }
       } else {
         t.nodes[id].ref = local
         if ((t.nodes[local].m & 16) == 0) {
@@ -36,6 +39,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       }
     case tag.MEMBER:
       actual = records.member(t, b, s, id, false)
+      if (actual < 0) {
+        actual = closures.reference(t, b, s, id, -1 - actual, expected)
+      }
     case tag.CALL:
       const start = b.needed.length
       actual = calls.infer(t, b, s, id, expected)
@@ -183,6 +189,9 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
     return true
   }
   if (jsonform.typed(t, b, id, t.types[actual], t.types[expected])) {
+    return true
+  }
+  if (closures.fits(t, actual, want)) {
     return true
   }
   if (t.forms[actual] == typekey.JOB && t.forms[want] == typekey.JOB && jobtypes.result(t.types[actual]) == jobtypes.result(t.types[want])) {

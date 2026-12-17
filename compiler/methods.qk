@@ -454,6 +454,10 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         return apply(t, b, s, id, name, [], builtin.ENTRIES, ty)
     }
   }
+  const called = closures.method(t, b, s, id, ty)
+  if (called != 0 || b.error != "") {
+    return called
+  }
   diag.reject(t, b, id, missing(t, t.nodes[t.nodes[id].kids[0]].kids[0], name, ty))
   return typekey.VOID
 }

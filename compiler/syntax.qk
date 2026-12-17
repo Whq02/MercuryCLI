@@ -316,7 +316,7 @@ function optional(name: string): string {
 }
 
 function list(name: string): string {
-  return absent(name) ? "(" + name + ")[]" : name + "[]"
+  return absent(name) || form(name) == FUNCTION ? "(" + name + ")[]" : name + "[]"
 }
 
 function map(keyType: string, valueType: string): string {

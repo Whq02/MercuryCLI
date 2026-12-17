@@ -214,7 +214,20 @@ function typeDecl(mut t: schema.Tree): int {
   if (nullable) {
     arms.push(-1)
   }
-  return generic(t, at, ast.at(t, tag.TYPE_DECL, syntax.at(t, at), at, arms), typeParams)
+  const decl = ast.at(t, tag.TYPE_DECL, syntax.at(t, at), at, arms)
+  if (t.error == "" && arms.length == (nullable ? 2 : 1) && aliased(t, arms[0])) {
+    t.nodes[decl].target = typekey.ALIAS
+  }
+  return generic(t, at, decl, typeParams)
+}
+
+function aliased(t: schema.Tree, arm: int): bool {
+  const fields = t.nodes[arm].kids
+  if (t.nodes[arm].tag != tag.ARM || fields.length != 2 || t.nodes[fields[0]].tok != t.nodes[arm].tok) {
+    return false
+  }
+  const kind = t.nodes[fields[0]].kids[0]
+  return t.nodes[kind].tag == tag.KIND_TYPE && t.nodes[kind].text == syntax.FUNCTION
 }
 
 function generics(mut t: schema.Tree): int[] {
@@ -279,11 +292,15 @@ function spell(mut t: schema.Tree): string {
 }
 
 function plain(mut t: schema.Tree): string {
-  if (syntax.eat(t, lex.LP)) {
+  if (syntax.sees(t, lex.LP) && called(t)) {
+    syntax.advance(t, 1)
     return functionType(t)
   }
   let spelling = ""
-  if (syntax.sees(t, lex.LC) && syntax.at(t, t.cursor + 1) == "[") {
+  if (syntax.eat(t, lex.LP)) {
+    spelling = spell(t)
+    syntax.want(t, lex.RP)
+  } else if (syntax.sees(t, lex.LC) && syntax.at(t, t.cursor + 1) == "[") {
     syntax.take(t)
     syntax.take(t)
     syntax.name(t)
@@ -344,6 +361,25 @@ function plain(mut t: schema.Tree): string {
     spelling = syntax.list(spelling)
   }
   return spelling
+}
+
+function called(mut t: schema.Tree): bool {
+  let depth = 0
+  let at = t.cursor
+  while (((t.tokens[at] >> 24) & 7) != tokenkind.EOF) {
+    lexer.ensure(t, at + 3)
+    const word = t.tokens[at] & 16777215
+    if (word == lex.LP) {
+      depth += 1
+    } else if (word == lex.RP) {
+      depth -= 1
+      if (depth == 0) {
+        return (t.tokens[at + 1] & 16777215) == lex.ARROW
+      }
+    }
+    at += 1
+  }
+  return true
 }
 
 function functionType(mut t: schema.Tree): string {

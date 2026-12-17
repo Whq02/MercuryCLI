@@ -2,7 +2,8 @@ const ARROW = "=>"
 
 function captured(t: schema.Tree, fn: int, decl: int): bool {
   const slot = ast.home(t, decl)
-  return t.nodes[fn].tag == tag.ARROW && slot >= 0 && slot < ast.home(t, t.nodes[fn].kids[0])
+  const kind = t.nodes[decl].tag
+  return t.nodes[fn].tag == tag.ARROW && kind != tag.GLOBAL && kind != tag.MEMORY && slot >= 0 && slot < ast.home(t, t.nodes[fn].kids[0])
 }
 
 function infer(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, expected: int): int {
@@ -14,6 +15,89 @@ function infer(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
   const sig = t.sigs[t.outer[wanted]]
   check(t, b, s, id, sig.params, sig.result)
   return wanted
+}
+
+function reference(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, found: int, expected: int): int {
+  const decl = t.nodes[found].tag == tag.GENERIC ? t.nodes[found].kids[0] : found
+  const formal = t.nodes[t.nodes[decl].kids[0]].kids
+  const wanted = typekey.base(t, expected)
+  const typed = t.forms[wanted] == typekey.FUNCTION
+  const whole = t.nodes[id].tag == tag.MEMBER ? `${t.nodes[t.nodes[id].kids[0]].text}.${t.nodes[id].text}` : t.nodes[id].text
+  if (!typed && found != decl) {
+    diag.reject(t, b, id, `put ${whole} where its function type is known, as in const f: (x: int) => int = ${whole}: its type parameters come from there`)
+    return 0
+  }
+  let own: typekey.Signature = { params: [], result: t.nodes[decl].ty, doors: needs.uses(t, decl), failures: [] }
+  if (!typed) {
+    own.failures = typekey.ids(t, b, needs.failures(t, decl))
+  }
+  const tok = t.nodes[id].tok
+  let params: int[] = []
+  let args = [ast.twin(t, id, t.nodes[id].kids)]
+  for (let k = 0; k < formal.length; k += 1) {
+    if (t.nodes[formal[k]].tag == tag.MUT_PARAM) {
+      diag.reject(t, b, id, `wrap ${whole} in a function that takes ${t.nodes[formal[k]].text} by value: a function value has no mut parameter`)
+      return 0
+    }
+    const hidden = `[${tok}.${k}]`
+    params.push(ast.add(t, tag.PARAM, hidden, tok, [-1]))
+    args.push(ast.add(t, tag.NAME, hidden, tok, []))
+    own.params.push(t.nodes[formal[k]].ty)
+  }
+  const sig = typed ? t.sigs[t.outer[wanted]] : own
+  if (sig.params.length != formal.length) {
+    diag.reject(t, b, id, `use ${t.types[wanted]} here: ${whole} takes ${formal.length} ${formal.length == 1 ? "argument" : "arguments"}`)
+    return 0
+  }
+  const made = ast.add(t, tag.ARROW, "", tok, [ast.add(t, tag.PARAMS, "", tok, params), ast.add(t, tag.CALL, "", tok, args)])
+  bindings.note(t, b)
+  t.nodes[id] = t.nodes[made]
+  t.arrows[t.arrows.length - 1] = id
+  const start = needs.begin(b, id)
+  check(t, b, s, id, sig.params, sig.result)
+  needs.end(b, start)
+  return typed ? wanted : typekey.callable(t, b, own)
+}
+
+function fits(t: schema.Tree, actual: int, want: int): bool {
+  if (t.forms[actual] != typekey.FUNCTION || t.forms[want] != typekey.FUNCTION) {
+    return false
+  }
+  const have = t.sigs[t.outer[actual]]
+  const sig = t.sigs[t.outer[want]]
+  if (have.params.length != sig.params.length || have.result != sig.result && sig.result != typekey.VOID) {
+    return false
+  }
+  for (let i = 0; i < have.params.length; i += 1) {
+    if (have.params[i] != sig.params[i]) {
+      return false
+    }
+  }
+  for (const door of have.doors) {
+    if (sig.doors.indexOf(door) < 0) {
+      return false
+    }
+  }
+  for (const failure of have.failures) {
+    if (sig.failures.indexOf(failure) < 0) {
+      return false
+    }
+  }
+  return true
+}
+
+function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: int): int {
+  const callee = t.nodes[id].kids[0]
+  if (t.forms[t.plains[ty]] != typekey.NAMED || t.nodes[callee].tag != tag.MEMBER) {
+    return 0
+  }
+  for (const arm of records.armsOf(t, b, id, ty)) {
+    const field = records.find(t, t.nodes[arm].kids, t.nodes[callee].text)
+    if (field >= 0 && t.forms[typekey.base(t, t.nodes[field].ty)] == typekey.FUNCTION) {
+      return call(t, b, s, id)
+    }
+  }
+  return 0
 }
 
 function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int, target: string, item: int, ty: int): int {
@@ -94,17 +178,18 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
       }
     }
   }
+  const base = ast.home(t, s.fn) < 0 ? 0 : ast.home(t, s.fn)
   inner.fn = id
   inner.loops = 0
   inner.switches = 0
   t.nodes[id].ty = ty
-  ast.locate(t, id, ast.home(t, s.fn))
-  ast.locate(t, t.nodes[id].kids[0], ast.home(t, s.fn))
+  ast.locate(t, id, base)
+  ast.locate(t, t.nodes[id].kids[0], base)
   for (let i = 0; i < params.length; i += 1) {
     scopes.bind(t, b, inner, params[i], types[i])
   }
   if (t.nodes[body].tag != tag.BLOCK) {
-    expressions.infer(t, b, inner, body, ty)
+    expressions.infer(t, b, inner, body, ty == typekey.VOID ? 0 : ty)
   } else {
     const out = statements.walk(t, b, inner, body)
     if (ty != typekey.VOID && (out & 1) == 1) {
@@ -132,7 +217,9 @@ function call(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   const ty = expressions.infer(t, b, s, t.nodes[id].kids[0], 0)
   const args = ast.tail(t, id, 1)
   if (t.forms[ty] != typekey.FUNCTION) {
-    diag.reject(t, b, id, `call a function, not ${t.types[ty]}`)
+    if (b.error == "") {
+      diag.reject(t, b, id, t.forms[typekey.base(t, ty)] == typekey.FUNCTION ? "test the function against null before calling it: it may be null here" : `call a function, not ${t.types[ty]}`)
+    }
     return 0
   }
   const sig = t.sigs[t.outer[ty]]

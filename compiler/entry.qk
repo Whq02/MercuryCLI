@@ -6,7 +6,7 @@ function finish(mut t: schema.Tree, mut b: schema.Table, build: bool) {
       return
     }
     const kids = t.nodes[id].kids
-    const wrong = literal(t, kids[1])
+    const wrong = literal(t, b, syntax.unit(t, t.nodes[id].tok), kids[1])
     const fixed = t.nodes[id].tag == tag.GLOBAL
     if (wrong >= 0) {
       diag.reject(t, b, wrong, fixed ? "write a literal here: a top-level const holds only literals" : "write a literal here: a top-level let starts as a literal")
@@ -66,21 +66,34 @@ function give(t: schema.Tree, b: schema.Table, mut p: schema.Piece, value: int) 
   ilist.number(p, 0)
 }
 
-function literal(mut t: schema.Tree, id: int): int {
+function literal(mut t: schema.Tree, b: schema.Table, unit: int, id: int): int {
   if (t.nodes[id].tag == tag.NAME && t.nodes[id].text == "undefined") {
     t.nodes[id].tag = tag.NONE_LIT
   }
   const kind = t.nodes[id].tag
+  if (kind == tag.ARROW || callable(t, b, unit, id)) {
+    return -1
+  }
   if ((kind < tag.INTEGER || kind > tag.MAP_LIT) && kind != tag.FLOAT_LIT) {
     return id
   }
   for (const kid of t.nodes[id].kids) {
-    const wrong = literal(t, kid)
+    const wrong = literal(t, b, unit, kid)
     if (wrong >= 0) {
       return wrong
     }
   }
   return -1
+}
+
+function callable(t: schema.Tree, b: schema.Table, unit: int, id: int): bool {
+  const kind = t.nodes[id].tag
+  const file = kind == tag.NAME ? unit : kind == tag.MEMBER && t.nodes[t.nodes[id].kids[0]].tag == tag.NAME ? bindings.meant(t, t.nodes[id].kids[0]) : -1
+  if (file < 0) {
+    return false
+  }
+  const decl = b.globals.get(file * bindings.SPAN + ast.key(t, id))
+  return decl != null && (t.nodes[decl].tag == tag.FN || t.nodes[decl].tag == tag.GENERIC && t.nodes[t.nodes[decl].kids[0]].tag == tag.FN)
 }
 
 function isMain(t: schema.Tree, id: int): bool {
