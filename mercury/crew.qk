@@ -348,7 +348,7 @@ function send(args: Map<string, json.Value>, crew: Crew): string uses files, scr
   return prompts.posted(to)
 }
 
-function read(args: Map<string, json.Value>, mut crew: Crew): string uses files, clock fails tools.Refused {
+function read(args: Map<string, json.Value>, mut crew: Crew): string uses files, screen, clock fails tools.Refused {
   const limit = args.get("waitMs")
   if (limit == null || limit.kind != "int" || limit.int < 0 || limit.int > LONGEST) {
     fail tools.Refused { why: prompts.waitRange(LONGEST) }
@@ -358,7 +358,12 @@ function read(args: Map<string, json.Value>, mut crew: Crew): string uses files,
     crew.seen = 0
   }
   let waited = 0
-  while (found.length == crew.seen && waited < limit.int) {
+  const seat = crew.name == LEAD ? "" : crew.name
+  const waiting = crewWaitingWords()
+  if (found.length == crew.seen && limit.int > 0 && waiting != "") {
+    chat.told(seat, waiting)
+  }
+  while (found.length == crew.seen && waited < limit.int && !halted(seat)) {
     clock.sleep(PAUSE)
     waited += PAUSE
     found = lines(board(LEAD))
@@ -433,14 +438,24 @@ function stop(name: string): string uses files, shell, screen, network, clock, r
   return prompts.stoppedSeat(name, why != "" ? why : posted ? prompts.SEAT_KEPT : prompts.SEAT_UNCONFIRMED)
 }
 
-function crewStillRunningLine(): string {
+function working(): int {
   let agents = 0
   for (const seat of seated()) {
     if (seat.state == "running") {
       agents += 1
     }
   }
+  return agents
+}
+
+function crewStillRunningLine(): string {
+  const agents = working()
   return agents == 0 ? "" : `${agents} crewmate${agents == 1 ? "" : "s"} still running \u{2014} open the crew view (/crewmates) and press x twice on its row to stop one`
+}
+
+function crewWaitingWords(): string {
+  const agents = working()
+  return agents == 0 ? "" : `waiting on ${agents} crewmate${agents == 1 ? "" : "s"}`
 }
 
 function leave() uses files, shell, screen, network, clock, random, secrets {
