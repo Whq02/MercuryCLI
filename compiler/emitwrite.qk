@@ -7,8 +7,10 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (t.nodes[target].tag == tag.NAME) {
     if (operator == "=") {
       emitexpr.value(t, b, p, source)
-      if (fresh.held(t, ty)) {
-        fresh.mark(t, p, source)
+      if (typekey.heap(t, t.nodes[target].ty)) {
+        holds.keep(t, p, source)
+        replace(t, p, target)
+        return
       }
     } else if (t.nodes[id].target != "") {
       ilist.heap(p)
@@ -21,16 +23,19 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         ilist.call(p, "rt_share.mark", 1)
       }
       compound(t, b, p, target, source, operator, ty)
+      if (typekey.heap(t, t.nodes[target].ty)) {
+        replace(t, p, target)
+        return
+      }
     }
     rebind(t, p, target)
   } else {
     const late = operator != "=" && !quiet(t, source)
     const taken = late || moves(t, b, target) || ordered(t, b, target, source) ? first(t, b, p, target) : -1
-    let value = source
     if (operator == "=") {
       emitexpr.value(t, b, p, source)
-      if (fresh.held(t, ty)) {
-        fresh.mark(t, p, source)
+      if (typekey.heap(t, ty)) {
+        holds.keep(t, p, source)
       }
     } else {
       const key = fetch(t, b, p, target, taken)
@@ -39,7 +44,6 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         install(t, b, p, target, key)
         return
       }
-      value = -1
     }
     const held = ilist.temp(p)
     ilist.save(p, held)
@@ -51,7 +55,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     }
     const at = locate(t, b, p, target, taken)
     ilist.load(p, held)
-    commit(t, b, p, target, value, at)
+    commit(t, p, target, at)
   }
 }
 
@@ -218,17 +222,12 @@ function install(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
     ilist.load(p, key)
     ilist.swap(p)
   }
-  commit(t, b, p, id, -1, settled(t, b, id))
+  commit(t, p, id, settled(t, b, id))
 }
 
-function commit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, value: int, at: int) {
-  if (at >= 0) {
-    emitexpr.fill(t, p, arms(t, b, id), at, value)
-  } else if (direct(t, id, at)) {
-    if (typekey.heap(t, t.nodes[id].ty)) {
-      fresh.mark(t, p, value)
-    }
-    ilist.put(p)
+function commit(t: schema.Tree, mut p: schema.Piece, id: int, at: int) {
+  if (direct(t, id, at)) {
+    holds.put(p)
   } else {
     ilist.call(p, access(t, id, "set"), keyed(t, id) ? 4 : 3)
     ilist.drop(p)
@@ -297,6 +296,34 @@ function current(t: schema.Tree, mut p: schema.Piece, id: int) {
     ilist.read(p)
   } else {
     ilist.load(p, slot(t, id))
+  }
+}
+
+function bind(t: schema.Tree, mut p: schema.Piece, value: int, slot: int, ty: int) {
+  if (typekey.heap(t, ty)) {
+    holds.keep(t, p, value)
+    holds.store(p, slot)
+  } else {
+    ilist.save(p, slot)
+  }
+}
+
+function lend(t: schema.Tree, mut p: schema.Piece, slot: int, ty: int) {
+  if (typekey.heap(t, ty)) {
+    holds.lent(t, p, ty)
+    holds.store(p, slot)
+  } else {
+    ilist.save(p, slot)
+  }
+}
+
+function replace(t: schema.Tree, mut p: schema.Piece, id: int) {
+  if (forwarded(t, id)) {
+    pointer(t, p, id)
+    ilist.swap(p)
+    holds.put(p)
+  } else {
+    holds.store(p, slot(t, id))
   }
 }
 

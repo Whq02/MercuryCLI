@@ -7,12 +7,14 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.number(p, typekey.key(t, ty) == typekey.INT ? 0 : 1)
     ilist.number(p, typekey.heap(t, typekey.value(t, ty)) ? 1 : 0)
     ilist.call(p, "rt_map.make", 3)
+    holds.made(p)
     for (const entry of t.nodes[id].kids) {
       ilist.dup(p)
       ilist.heap(p)
       ilist.swap(p)
       ilist.data(p, t.nodes[entry].text)
       emitexpr.value(t, b, p, t.nodes[entry].kids[0])
+      holds.keep(t, p, t.nodes[entry].kids[0])
       ilist.call(p, "rt_map.set", 4)
       ilist.drop(p)
     }
@@ -28,6 +30,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.shape(p, arm)
       ilist.call(p, "rt_record.make", 2)
     }
+    holds.made(p)
     for (let i = 0; i < entries.length; i += 1) {
       const name = pair ? String(i) : t.nodes[entries[i]].text
       const item = pair ? entries[i] : t.nodes[entries[i]].kids[0]
@@ -43,6 +46,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         ilist.dup(p)
         ilist.field(p, key, name)
         emitexpr.value(t, b, p, item)
+        holds.keep(t, p, item)
         ilist.call(p, "rt_record.set", 3)
         ilist.drop(p)
       }
@@ -51,7 +55,8 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const items = t.nodes[id].kids
     if (items.length == 1 && t.nodes[items[0]].tag == tag.ENTRY) {
       emitexpr.value(t, b, p, t.nodes[items[0]].kids[0])
-      emitexpr.shared(t, p, ty)
+      holds.keep(t, p, t.nodes[items[0]].kids[0])
+      holds.made(p)
       return
     }
     lists.gather(t, b, p, ty, items)

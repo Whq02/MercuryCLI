@@ -212,7 +212,9 @@ function written(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
     p.slots += args.length
     for (let i = 0; i < args.length; i += 1) {
       emitexpr.value(t, b, p, args[i])
-      emitexpr.shared(t, p, t.nodes[args[i]].ty)
+      if (verb == "set") {
+        holds.keep(t, p, args[i])
+      }
       ilist.save(p, held + i)
     }
   }
@@ -223,6 +225,9 @@ function written(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
       ilist.load(p, held + i)
     } else {
       emitexpr.value(t, b, p, args[i])
+      if (verb == "set") {
+        holds.keep(t, p, args[i])
+      }
     }
   }
   runtime(p, "rt_map", verb, args.length + 2)
@@ -250,9 +255,7 @@ function subject(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
       if (t.nodes[arg].tag != tag.ARROW) {
         const slot = ilist.temp(p)
         emitexpr.value(t, b, p, arg)
-        if (fresh.held(t, t.nodes[arg].ty)) {
-          fresh.mark(t, p, arg)
-        }
+        emitexpr.hold(t, p, arg)
         ilist.save(p, slot)
         saved.push(arg)
         saved.push(slot)

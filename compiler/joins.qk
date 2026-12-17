@@ -13,7 +13,11 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (kinds == "") {
     ilist.data(p, "")
   } else if (kinds == "t") {
-    ilist.call(p, "rt_share.mark", 1)
+    for (const part of parts) {
+      if (t.plains[typekey.base(t, t.nodes[part].ty)] == typekey.STRING && (t.nodes[part].tag != tag.STRING_LIT || t.nodes[part].text != "")) {
+        holds.keep(t, p, part)
+      }
+    }
   } else {
     call(p, kinds)
   }

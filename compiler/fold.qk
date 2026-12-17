@@ -58,7 +58,7 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.save(p, env)
   }
   emitexpr.argument(t, b, p, args[1])
-  ilist.save(p, total)
+  emitwrite.bind(t, p, args[1], total, t.nodes[id].ty)
   traverse.length(p, list)
   ilist.save(p, count)
   ilist.number(p, 0)
@@ -74,8 +74,8 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.call(p, "rt_list.get", 2)
     ilist.save(p, ast.home(t, params[1]))
   }
-  emitloop.apply(t, b, p, arrow, env)
-  ilist.save(p, total)
+  emitloop.apply(t, b, p, arrow, env, t.nodes[id].ty)
+  emitwrite.bind(t, p, env < 0 ? t.nodes[arrow].kids[1] : arrow, total, t.nodes[id].ty)
   copies.step(p, index)
   ilist.jump(p, top)
   ilist.here(p, done)

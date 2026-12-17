@@ -429,6 +429,9 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       test(t, b, p, held, arms, parts[0], -1)
     }
     run(t, b, p, t.nodes[id].text == "", body)
+    if (t.nodes[id].text != "" && fresh.arm(t, body)) {
+      emitop.settle(t, p, id, body)
+    }
     if (!last) {
       if ((ast.home(t, kids[i]) & 1) == 1) {
         ilist.jump(p, done)
@@ -491,8 +494,7 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, a
     } else if (t.nodes[value].tag == tag.CONST_DECL ? miss < 0 : miss >= 0 && !fixed(t, chosen, name)) {
       fetch(t, b, p, held, chosen, name)
       if (miss < 0) {
-        emitexpr.shared(t, p, t.nodes[value].ty)
-        ilist.save(p, ast.home(t, value))
+        emitwrite.lend(t, p, ast.home(t, value), t.nodes[value].ty)
       } else {
         emitexpr.value(t, b, p, value)
         emitop.binary(t, p, "==", t.nodes[value].ty)

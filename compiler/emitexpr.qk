@@ -5,6 +5,23 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (arm >= 0) {
     wrap(t, p, arm)
   }
+  produce(t, b, p, id)
+  if (convert == builtin.TESTED && found(t, id) >= 0) {
+    return
+  }
+  if (fresh.bare(t, id) && !early(kind)) {
+    holds.made(p)
+  }
+  transform(t, b, p, id, arm)
+}
+
+function early(kind: int): bool {
+  return kind == tag.LIST_LIT || kind == tag.RECORD_LIT || kind == tag.MAP_LIT || kind == tag.ARROW
+}
+
+function produce(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const kind = t.nodes[id].tag
+  const convert = (t.nodes[id].m & 15)
   switch (kind) {
     case tag.NAME:
     case tag.MEMBER:
@@ -72,6 +89,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     case tag.ARROW:
       closures.value(t, b, p, id)
   }
+}
+
+function transform(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, arm: int) {
+  const convert = (t.nodes[id].m & 15)
   if (convert == 0) {
     return
   }
@@ -81,6 +102,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   if (convert == builtin.BOX || convert == builtin.WIDE_BOX || convert == builtin.UNBOX_WIDE_BOX) {
     box(p)
+    holds.made(p)
   }
   if (convert == builtin.UNSET) {
     ilist.data(p, t.nodes[ast.tail(t, id, 1)[0]].text)
@@ -90,11 +112,16 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     copy(t, b, p, ty, ast.home(t, id))
   } else if (convert == builtin.COPIES) {
     copyEach(t, b, p, typekey.element(t, ty), ast.home(t, id))
+    holds.made(p)
   } else if (convert == builtin.TESTED) {
     tested(t, p, ty)
   }
   if (arm >= 0) {
-    shared(t, p, ty)
+    if (fresh.bare(t, id)) {
+      holds.taken(p)
+    } else if (convert == builtin.WRAP) {
+      holds.lent(t, p, ty)
+    }
     ilist.put(p)
   }
 }
@@ -119,6 +146,7 @@ function wrap(t: schema.Tree, mut p: schema.Piece, arm: int) {
   ilist.heap(p)
   ilist.shape(p, arm)
   ilist.call(p, "rt_record.make", 2)
+  holds.made(p)
   ilist.dup(p)
   ilist.number(p, layout.FIELDS)
   ilist.binary(p, "+")
@@ -135,6 +163,7 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: int,
   ilist.heap(p)
   ilist.shape(p, arm)
   ilist.call(p, "rt_record.make", 2)
+  holds.made(p)
   const from = records.only(t, b, actual)
   for (const field of t.nodes[arm].kids) {
     const key = b.fields.get(t.nodes[field].text)
@@ -162,12 +191,16 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: int,
       ilist.number(p, got == null ? key : got)
       ilist.call(p, "rt_record.get", 2)
       if (held >= 0) {
-        shared(t, p, have)
+        holds.lent(t, p, have)
         ilist.put(p)
+        holds.taken(p)
       } else if (into >= 0) {
         copy(t, b, p, have, into)
+        holds.taken(p)
       } else if (typekey.scalar(have) && t.nulls[have] == want) {
         box(p)
+      } else {
+        holds.lent(t, p, have)
       }
       ilist.call(p, "rt_record.set", 3)
       ilist.drop(p)
@@ -194,18 +227,13 @@ function copyEach(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: 
   ilist.load(p, index)
   ilist.call(p, "rt_list.get", 2)
   copy(t, b, p, actual, arm)
+  holds.taken(p)
   ilist.call(p, "rt_list.push", 3)
   ilist.drop(p)
   copies.step(p, index)
   ilist.jump(p, top)
   ilist.here(p, done)
   ilist.load(p, out)
-}
-
-function shared(t: schema.Tree, mut p: schema.Piece, ty: int) {
-  if (fresh.held(t, ty)) {
-    ilist.call(p, "rt_share.mark", 1)
-  }
 }
 
 function integer(text: string): int {
@@ -335,8 +363,8 @@ function marked(t: schema.Tree, arm: int, at: int): bool {
 }
 
 function fill(t: schema.Tree, mut p: schema.Piece, arms: int[], at: int, value: int) {
-  if (marked(t, arms[0], at)) {
-    fresh.mark(t, p, value)
+  if (value >= 0 && marked(t, arms[0], at)) {
+    holds.keep(t, p, value)
   }
   ilist.put(p)
 }
@@ -363,7 +391,7 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   value(t, b, p, receiver)
   if (writes && root < 0) {
-    shared(t, p, ty)
+    hold(t, p, receiver)
   }
   argument(t, b, p, offset)
   if (lookup) {
@@ -371,6 +399,12 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   ilist.call(p, lookup ? "rt_lookup.get" : text ? "rt_search.at" : t.forms[ty] == typekey.MAP ? "rt_lookup.at" : "rt_list.get", lookup ? 4 : text ? 3 : 2)
   forget(p, mark)
+}
+
+function hold(t: schema.Tree, mut p: schema.Piece, id: int) {
+  if (typekey.heap(t, t.nodes[id].ty) && !fresh.owned(t, id)) {
+    holds.held(p)
+  }
 }
 
 function argument(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {

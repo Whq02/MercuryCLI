@@ -25,6 +25,12 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, lab
   ilist.zero(p, label)
 }
 
+function settle(t: schema.Tree, mut p: schema.Piece, whole: int, branch: int) {
+  if (fresh.owned(t, whole)) {
+    holds.keep(t, p, branch)
+  }
+}
+
 function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const op = t.nodes[id].text
   if (t.nodes[id].target == builtin.SHAPED) {
@@ -50,9 +56,11 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const done = ilist.label(p)
     test(t, b, p, t.nodes[id].kids[0], no, false)
     emitexpr.value(t, b, p, t.nodes[id].kids[1])
+    settle(t, p, id, t.nodes[id].kids[1])
     ilist.jump(p, done)
     ilist.here(p, no)
     emitexpr.value(t, b, p, t.nodes[id].kids[2])
+    settle(t, p, id, t.nodes[id].kids[2])
     ilist.here(p, done)
   } else if (op == "&&" || op == "||") {
     const skip = ilist.label(p)
@@ -76,6 +84,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.read(p)
     } else {
       emitexpr.value(t, b, p, left)
+      settle(t, p, id, left)
       ilist.dup(p)
       ilist.zero(p, absent)
       if (scalar) {
@@ -86,6 +95,9 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.here(p, absent)
     ilist.drop(p)
     matching.run(t, b, p, false, t.nodes[id].kids[1])
+    if (t.nodes[t.nodes[id].kids[1]].tag != tag.FAIL_STMT) {
+      settle(t, p, id, t.nodes[id].kids[1])
+    }
     ilist.here(p, done)
   } else if (joins.joined(t, id)) {
     joins.value(t, b, p, id)

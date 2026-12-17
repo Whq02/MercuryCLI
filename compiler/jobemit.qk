@@ -4,7 +4,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     emitexpr.value(t, b, p, operand)
     p.ops.push(opcode.AWAIT)
     ilist.check(p, p.handler)
-    emitexpr.shared(t, p, t.nodes[id].ty)
+    holds.lent(t, p, t.nodes[id].ty)
     return
   }
   const actuals = ast.tail(t, operand, 1)
@@ -20,7 +20,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
   for (let i = 0; i < actuals.length; i += 1) {
     emitexpr.value(t, b, p, actuals[i])
-    emitexpr.shared(t, p, t.nodes[params[i]].ty)
+    holds.keep(t, p, actuals[i])
     if (key >= 0) {
       ilist.dup(p)
       ilist.heap(p)

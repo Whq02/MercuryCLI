@@ -34,6 +34,7 @@ function repeat(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.heap(p)
   ilist.load(p, list)
   ilist.load(p, item)
+  holds.lent(t, p, typekey.element(t, t.nodes[id].ty))
   ilist.call(p, "rt_list.push", 3)
   ilist.drop(p)
   ilist.load(p, left)
@@ -122,7 +123,7 @@ function at(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const done = ilist.label(p)
   emitbuiltin.subject(t, b, p, id)
   if (emitcall.root(t, b, receiver) < 0 && emitcall.writes(t, b, offset, -1)) {
-    emitexpr.shared(t, p, t.nodes[receiver].ty)
+    emitexpr.hold(t, p, receiver)
   }
   ilist.save(p, list)
   emitexpr.argument(t, b, p, offset)

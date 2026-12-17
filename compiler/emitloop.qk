@@ -49,9 +49,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const top = ilist.label(p)
   const done = ilist.label(p)
   emitexpr.value(t, b, p, iterable)
-  if (fresh.held(t, ty)) {
-    fresh.mark(t, p, iterable)
-  }
+  emitexpr.hold(t, p, iterable)
   ilist.save(p, list)
   if (text) {
     head(p, list, index, top, done)
@@ -121,8 +119,8 @@ function own(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, name
   const body = t.nodes[id].kids[1]
   if (fresh.held(t, t.nodes[name].ty) && (emitcall.writes(t, b, body, name) || assigns(t, b, body, name))) {
     ilist.load(p, ast.home(t, name))
-    ilist.call(p, "rt_share.mark", 1)
-    ilist.drop(p)
+    holds.held(p)
+    ilist.save(p, ilist.temp(p))
   }
 }
 
@@ -183,7 +181,7 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.call(p, "rt_list.get", 2)
   ilist.save(p, item)
   if (keep || ask) {
-    apply(t, b, p, arrow, env)
+    apply(t, b, p, arrow, env, typekey.BOOL)
     if (target == builtin.EVERY) {
       ilist.unary(p, "!")
     }
@@ -205,8 +203,10 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.load(p, out)
     if (keep) {
       ilist.load(p, item)
+      holds.lent(t, p, typekey.element(t, t.nodes[id].ty))
     } else {
-      apply(t, b, p, arrow, env)
+      apply(t, b, p, arrow, env, typekey.element(t, t.nodes[id].ty))
+      holds.keep(t, p, env < 0 ? t.nodes[arrow].kids[1] : arrow)
     }
     ilist.call(p, "rt_list.push", 3)
     ilist.drop(p)
@@ -218,7 +218,7 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.load(p, out)
 }
 
-function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arrow: int, env: int) {
+function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arrow: int, env: int, ty: int) {
   if (env < 0) {
     emitexpr.value(t, b, p, t.nodes[arrow].kids[1])
     return
@@ -230,6 +230,9 @@ function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arrow: int,
   }
   ilist.call(p, closures.ARROW + String(arrow), params.length + 1)
   ilist.check(p, p.handler)
+  if (typekey.heap(t, ty)) {
+    holds.made(p)
+  }
 }
 
 function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -243,14 +246,16 @@ function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const failed = ilist.label(p)
   const done = ilist.label(p)
   emitexpr.value(t, b, p, iterable)
-  emitexpr.shared(t, p, t.nodes[iterable].ty)
-  ilist.save(p, exit.slot)
+  holds.keep(t, p, iterable)
+  holds.store(p, exit.slot)
   ilist.here(p, top)
   ilist.address(p, exit.slot)
   ilist.call(p, t.nodes[next].target, 1)
   emitcall.check(t, p, next, outer)
-  emitexpr.shared(t, p, t.nodes[next].ty)
-  copies.keep(p, item)
+  holds.made(p)
+  holds.taken(p)
+  holds.store(p, item)
+  ilist.load(p, item)
   ilist.zero(p, done)
   if (typekey.scalar(t.nodes[id].ty)) {
     ilist.load(p, item)

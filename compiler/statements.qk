@@ -130,8 +130,6 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
       } else if (value != -1) {
         expressions.infer(t, b, s, value, t.nodes[s.fn].ty)
         proves(t, b, s, value)
-        b.returns.push(s.root)
-        b.returns.push(value)
       }
       return 0
     case tag.CALL_STMT:

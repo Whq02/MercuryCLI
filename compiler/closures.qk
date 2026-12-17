@@ -152,6 +152,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.heap(p)
   ilist.shape(p, id)
   ilist.call(p, "rt_record.make", 2)
+  holds.made(p)
   for (let i = 0; i <= held.length; i += 1) {
     ilist.dup(p)
     copies.apply(p, "+", layout.FIELDS + 8 * i)
@@ -162,10 +163,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       if (t.nodes[held[i - 1]].tag == tag.MUT_PARAM) {
         ilist.read(p)
       }
-      emitexpr.shared(t, p, t.nodes[held[i - 1]].ty)
-      if (t.nodes[held[i - 1]].ty == typekey.STRING) {
-        ilist.call(p, "rt_share.mark", 1)
-      }
+      holds.lent(t, p, t.nodes[held[i - 1]].ty)
     }
     ilist.put(p)
   }
@@ -181,7 +179,7 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   for (let i = 0; i < args.length; i += 1) {
     emitexpr.value(t, b, p, args[i])
     if (emitcall.writes(t, b, id, emitcall.root(t, b, args[i]))) {
-      emitexpr.shared(t, p, t.nodes[args[i]].ty)
+      emitexpr.hold(t, p, args[i])
     }
   }
   ilist.intr(p, "invoke", args.length + 2)
@@ -239,6 +237,7 @@ function entry(t: schema.Tree, b: schema.Table, id: int, held: int[]): schema.Pi
     ilist.number(p, 0)
   } else {
     emitexpr.value(t, b, p, body)
+    holds.keep(t, p, body)
   }
   ilist.finish(p)
   return p

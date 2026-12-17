@@ -109,6 +109,7 @@ function gather(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: int, i
     return
   }
   make(t, p, ty, items.length)
+  holds.made(p)
   let first = 0
   while (first < items.length && t.nodes[items[first]].tag != tag.ENTRY) {
     ilist.dup(p)
@@ -160,6 +161,6 @@ function add(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: int, id: 
 function item(t: schema.Tree, b: schema.Table, mut p: schema.Piece, ty: int, id: int) {
   emitexpr.argument(t, b, p, id)
   if (typekey.heap(t, typekey.element(t, ty))) {
-    fresh.mark(t, p, fresh.held(t, t.nodes[id].ty) ? id : -1)
+    holds.keep(t, p, id)
   }
 }

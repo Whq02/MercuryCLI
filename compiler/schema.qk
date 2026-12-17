@@ -78,8 +78,6 @@ type Table = {
   reads: Map<int, Read>,
   labels: Map<string, int>,
   spots: int[],
-  returns: int[],
-  fresh: int[],
   wrote: int,
   locals: int[],
   idle: Map<int, int>,
@@ -128,7 +126,6 @@ type Piece = {
   breakTo: int,
   continueTo: int,
   handler: int,
-  marks: int[],
   exits: Exit[],
   given: int[],
   locals: dwarfvalues.Local[]

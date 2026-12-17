@@ -45,16 +45,6 @@ function value(p: schema.Piece, word: int): int {
   return (word & 128) != 0 ? p.wide[word >> 32] : word >> 32
 }
 
-function unless(mut p: schema.Piece, on: int[]) {
-  p.marks.push(p.ops.length)
-  p.marks.push(opcode.CALL | p.texts.length << 8 | 1 << 32)
-  p.marks.push(on.length)
-  for (const fn of on) {
-    p.marks.push(fn)
-  }
-  p.texts.push("rt_share.mark")
-}
-
 function number(mut p: schema.Piece, n: int) {
   if (n << 32 >> 32 == n) {
     p.ops.push(opcode.CONST | n << 32)
