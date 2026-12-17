@@ -32,14 +32,6 @@ function reading(line: string, nest: int): Reading {
   return { commands: r.commands, fault: r.fault, at: r.spot, sure: r.sure, first: r.first < 0 ? line.length + 1 : r.first, unclear: r.unclear, windows: false }
 }
 
-function refusal(line: string): string {
-  const reading = read(line)
-  if (reading.fault == "" || !reading.sure || reading.at >= reading.first) {
-    return ""
-  }
-  return prompts.shellCannot(reading.fault)
-}
-
 function commands(line: string): string[] {
   return list(line, read(line))
 }

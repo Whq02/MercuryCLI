@@ -1090,10 +1090,6 @@ function ruleUnclear(refused: string): string {
   return refused + ": cannot determine the command to run"
 }
 
-function shellCannot(fault: string): string {
-  return `the shell cannot read this command: ${fault}. Nothing ran.`
-}
-
 function readerCannot(fault: string): string {
   return `the reader cannot read this command: ${fault}`
 }

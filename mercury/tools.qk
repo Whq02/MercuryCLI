@@ -310,11 +310,7 @@ function output(id: string, done: shell.Output): dialog.Part {
   return dialog.result(id, cut(prompts.output(done.code, done.stdout, done.stderr)), done.code != 0)
 }
 
-function execute(id: string, given: Order, confined: bool, seat: string): dialog.Part uses files, shell, clock {
-  const unread = files.system() == "windows" ? "" : shellread.refusal(given.command)
-  if (unread != "") {
-    return dialog.result(id, unread, true)
-  }
+function execute(id: string, given: Order, confined: bool, seat: string): dialog.Part uses shell, clock {
   try {
     return watched(id, shell.start(given.command, { confine: confined }), given.limit, seat)
   } catch (e: shell.NotStarted) {

@@ -138,7 +138,7 @@ function help(): int uses screen {
   screen.print("login lists sign-ins, hosts and key sources. login NAME saves a key; login anthropic offers your Claude subscription or an API key. logout NAME removes the saved sign-in.")
   screen.print("login anthropic --browser signs in to your Claude subscription on Claude's own page. login openrouter --browser prints the link to sign in on OpenRouter's own page.")
   screen.print("--say TEXT sends one message and exits after the reply. Use a project folder and keep RECORD outside it.")
-  screen.print("/tool NAME JSON runs an offered tool. !COMMAND runs the shell tool.")
+  screen.print("/tool NAME JSON runs an offered tool. !COMMAND runs the Bash tool.")
   screen.print("/tool video {\"prompt\":\"...\",\"path\":\"x.mp4\"} saves a new MiniMax video. Use wait false instead of path for a task ID, then task and path to save or task and cancel true while queued.")
   screen.print("--confine boxes each shell command the model runs: it cannot reach the sign-in store, and what it starts ends with it.")
   screen.print("--rules FILE: one rule per line: deny or grant, then read, write, shell or door, then a pattern (* matches any text). A grant makes an exception. Under --ask a command runs unasked only if the whole line and every simple command are granted. A door rule can only narrow what quick may use.")
