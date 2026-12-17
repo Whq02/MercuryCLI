@@ -64,7 +64,7 @@ function rows(state: AppStateStore.AppState, width: int, height: int): string[] 
   let count = 0
   let i = list.length - 1
   while (i >= 0 && count < want) {
-    const drawn = draw(tok, theme, list, i, state.user, state.messages.expanded, width)
+    const drawn = draw(tok, theme, state.zone, list, i, state.user, state.messages.expanded, width)
     pieces.push(drawn)
     count += drawn.length
     i -= 1
@@ -231,14 +231,14 @@ function isAssistantContinuationRow(list: Row[], index: int): bool {
   return agentSide(list[index]) && agentSide(list[index - 1]) && list[index - 1].kind == "reply"
 }
 
-function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, list: Row[], index: int, user: string, expanded: bool, width: int): string[] {
+function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, zone: localtime.Zone, list: Row[], index: int, user: string, expanded: bool, width: int): string[] {
   const row = list[index]
   const addMargin = index > 0 && !(userSide(row) && userSide(list[index - 1]))
   const continuation = isAssistantContinuationRow(list, index)
   let body: string[] = []
   switch (row.kind) {
     case "prompt":
-      body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, false, user, row.at), row.text, width)
+      body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, false, user, row.at), row.text, width)
     case "cut":
       body = MessageResponse.MessageResponse(InterruptedByUser.InterruptedByUser(row.why), width, 1)
     case "thinking":
@@ -247,12 +247,12 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, list: Row[], i
       if (row.live) {
         body = LiveStreamingTail.LiveStreamingTail(tok, theme, row.text, width)
       } else {
-        const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, true, user, row.at)
+        const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, true, user, row.at)
         body = AssistantTextMessage.AssistantTextMessage(theme, row.text, plate, width)
       }
     }
     case "call": {
-      const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, true, user, row.at)
+      const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, true, user, row.at)
       body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, row.call, row.result, row.running, plate, width)
     }
     case "receipt":

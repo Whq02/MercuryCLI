@@ -431,6 +431,7 @@ function fresh(selector: string, allowCommands: bool, record: string): AppStateS
   state.model = selector
   state.system = files.system()
   state.depth = compositor.depth()
+  state.zone = localtime.load()
   state.user = shell.env("USER") ?? ""
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", shell.env("PWD") ?? "")
   state.branch = branch()

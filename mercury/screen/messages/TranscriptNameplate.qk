@@ -5,11 +5,11 @@ function pad2(n: int): string {
   return n < 10 ? `0${n}` : `${n}`
 }
 
-function formatClock(at: int | null): string | null {
+function formatClock(zone: localtime.Zone, at: int | null): string | null {
   if (at == null) {
     return null
   }
-  const c = dates.civil(at)
+  const c = dates.civil(localtime.local(zone, at))
   if (c == null) {
     return null
   }
@@ -21,8 +21,8 @@ function userHandle(user: string): string {
   return handle == "" ? "you" : handle
 }
 
-function TranscriptNameplate(tok: mercuryTokens.Tokens, agent: bool, user: string, at: int | null): string {
-  const clock = formatClock(at)
+function TranscriptNameplate(tok: mercuryTokens.Tokens, zone: localtime.Zone, agent: bool, user: string, at: int | null): string {
+  const clock = formatClock(zone, at)
   if (clock == null) {
     return ""
   }

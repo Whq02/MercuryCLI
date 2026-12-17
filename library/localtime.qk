@@ -1,0 +1,290 @@
+type Edge = { kind: "month" | "julian" | "day", month: int, week: int, day: int, time: int }
+
+type Rule = { std: int, dst: int, daylight: bool, start: Edge, end: Edge }
+
+type Zone = { times: int[], offsets: int[], first: int, rule: Rule | null }
+
+type Counts = { isut: int, isstd: int, leap: int, time: int, type: int, char: int }
+
+type Reading = { value: int, at: int, ok: bool }
+
+const HOUR = 3600
+
+function utc(): Zone {
+  return { times: [], offsets: [], first: 0, rule: null }
+}
+
+function load(): Zone uses files, shell {
+  const given = shell.env("TZ")
+  if (given == null) {
+    return read("/etc/localtime")
+  }
+  const name = given.startsWith(":") ? given.slice(1) : given
+  if (name == "") {
+    return utc()
+  }
+  if (name.startsWith("/")) {
+    return read(name)
+  }
+  const rule = posix(name)
+  if (rule != null) {
+    return { times: [], offsets: [], first: rule.std, rule }
+  }
+  return read(`/usr/share/zoneinfo/${name}`)
+}
+
+function read(path: string): Zone uses files {
+  const data = files.read(path) catch {
+    return utc()
+  }
+  return parse(data)
+}
+
+function offset(z: Zone, ms: int): int {
+  const t = ms >= 0 ? ms / 1000 : 0 - ((999 - ms) / 1000)
+  const rule = z.rule
+  if (z.times.length == 0 || t < z.times[0]) {
+    return rule != null && z.times.length == 0 ? ruled(rule, t) : z.first
+  }
+  let low = 0
+  let high = z.times.length - 1
+  while (low < high) {
+    const middle = (low + high + 1) / 2
+    if (z.times[middle] <= t) {
+      low = middle
+    } else {
+      high = middle - 1
+    }
+  }
+  if (low == z.times.length - 1 && rule != null) {
+    return ruled(rule, t)
+  }
+  return z.offsets[low]
+}
+
+function local(z: Zone, ms: int): int {
+  return ms + offset(z, ms) * 1000
+}
+
+function parse(data: string): Zone {
+  if (data.length < 44 || data.slice(0, 4) != "TZif") {
+    return utc()
+  }
+  const head = counts(data, 0)
+  if (data.charCodeAt(4) < 50) {
+    return block(data, 0, head, 4)
+  }
+  const second = 44 + head.time * 5 + head.type * 6 + head.char + head.leap * 8 + head.isstd + head.isut
+  if (data.length < second + 44 || data.slice(second, second + 4) != "TZif") {
+    return block(data, 0, head, 4)
+  }
+  return block(data, second, counts(data, second), 8)
+}
+
+function counts(data: string, at: int): Counts {
+  return { isut: number(data, at + 20, 4), isstd: number(data, at + 24, 4), leap: number(data, at + 28, 4), time: number(data, at + 32, 4), type: number(data, at + 36, 4), char: number(data, at + 40, 4) }
+}
+
+function block(data: string, at: int, c: Counts, size: int): Zone {
+  const body = at + 44
+  const kinds = body + c.time * size
+  const types = kinds + c.time
+  const end = types + c.type * 6 + c.char + c.leap * (size + 4) + c.isstd + c.isut
+  if (c.type < 1 || data.length < end) {
+    return utc()
+  }
+  let shifts: int[] = []
+  for (let k = 0; k < c.type; k += 1) {
+    shifts.push(number(data, types + k * 6, 4))
+  }
+  let times: int[] = []
+  let offsets: int[] = []
+  for (let i = 0; i < c.time; i += 1) {
+    const kind = data.charCodeAt(kinds + i)
+    if (kind < c.type) {
+      times.push(number(data, body + i * size, size))
+      offsets.push(shifts[kind])
+    }
+  }
+  let rule: Rule | null = null
+  if (size == 8 && end < data.length && data[end] == "\n") {
+    const close = data.indexOf("\n", end + 1)
+    if (close > end + 1) {
+      rule = posix(data.slice(end + 1, close))
+    }
+  }
+  return { times, offsets, first: shifts[0], rule }
+}
+
+function number(data: string, at: int, size: int): int {
+  let value = 0
+  for (let i = 0; i < size; i += 1) {
+    value = (value << 8) | data.charCodeAt(at + i)
+  }
+  if (size < 8 && ((value >> (size * 8 - 1)) & 1) == 1) {
+    value -= 1 << (size * 8)
+  }
+  return value
+}
+
+function posix(text: string): Rule | null {
+  const std = zoneName(text, 0)
+  if (!std.ok) {
+    return null
+  }
+  const stdOffset = clock(text, std.at, true)
+  if (!stdOffset.ok) {
+    return null
+  }
+  const plain: Edge = { kind: "day", month: 0, week: 0, day: 0, time: 0 }
+  const stdUt = 0 - stdOffset.value
+  if (stdOffset.at == text.length) {
+    return { std: stdUt, dst: stdUt, daylight: false, start: plain, end: plain }
+  }
+  const dst = zoneName(text, stdOffset.at)
+  if (!dst.ok) {
+    return null
+  }
+  let at = dst.at
+  let dstUt = stdUt + HOUR
+  if (at < text.length && text[at] != ",") {
+    const own = clock(text, at, true)
+    if (!own.ok) {
+      return null
+    }
+    dstUt = 0 - own.value
+    at = own.at
+  }
+  if (at == text.length) {
+    return { std: stdUt, dst: dstUt, daylight: true, start: { kind: "month", month: 3, week: 2, day: 0, time: 2 * HOUR }, end: { kind: "month", month: 11, week: 1, day: 0, time: 2 * HOUR } }
+  }
+  const comma = text.indexOf(",", at + 1)
+  if (text[at] != "," || comma < 0) {
+    return null
+  }
+  const start = edge(text.slice(at + 1, comma))
+  const end = edge(text.slice(comma + 1))
+  if (start == null || end == null) {
+    return null
+  }
+  return { std: stdUt, dst: dstUt, daylight: true, start, end }
+}
+
+function zoneName(text: string, from: int): Reading {
+  if (from < text.length && text[from] == "<") {
+    const close = text.indexOf(">", from)
+    return close < 0 ? { value: 0, at: from, ok: false } : { value: 0, at: close + 1, ok: close > from + 1 }
+  }
+  let at = from
+  while (at < text.length && ((text[at] >= "a" && text[at] <= "z") || (text[at] >= "A" && text[at] <= "Z"))) {
+    at += 1
+  }
+  return { value: 0, at, ok: at - from >= 3 }
+}
+
+function clock(text: string, from: int, signed: bool): Reading {
+  let at = from
+  let sign = 1
+  if (signed && at < text.length && (text[at] == "+" || text[at] == "-")) {
+    sign = text[at] == "-" ? -1 : 1
+    at += 1
+  }
+  let total = 0
+  let scale = HOUR
+  let parts = 0
+  while (parts < 3) {
+    const begin = at
+    let value = 0
+    while (at < text.length && text[at] >= "0" && text[at] <= "9") {
+      value = value * 10 + text.charCodeAt(at) - 48
+      at += 1
+    }
+    if (at == begin) {
+      return { value: 0, at, ok: false }
+    }
+    total += value * scale
+    parts += 1
+    scale = scale / 60
+    if (parts < 3 && at < text.length && text[at] == ":") {
+      at += 1
+    } else {
+      break
+    }
+  }
+  return { value: sign * total, at, ok: true }
+}
+
+function edge(text: string): Edge | null {
+  const slash = text.indexOf("/")
+  const date = slash < 0 ? text : text.slice(0, slash)
+  let time = 2 * HOUR
+  if (slash >= 0) {
+    const read = clock(text, slash + 1, true)
+    if (!read.ok || read.at != text.length) {
+      return null
+    }
+    time = read.value
+  }
+  if (date.startsWith("M")) {
+    const fields = date.slice(1).split(".")
+    if (fields.length != 3) {
+      return null
+    }
+    const month = parseInt(fields[0])
+    const week = parseInt(fields[1])
+    const day = parseInt(fields[2])
+    if (month == null || week == null || day == null || month < 1 || month > 12 || week < 1 || week > 5 || day < 0 || day > 6) {
+      return null
+    }
+    return { kind: "month", month, week, day, time }
+  }
+  const julian = date.startsWith("J")
+  const n = parseInt(julian ? date.slice(1) : date)
+  if (n == null || n < (julian ? 1 : 0) || n > 365) {
+    return null
+  }
+  return { kind: julian ? "julian" : "day", month: 0, week: 0, day: n, time }
+}
+
+function ruled(r: Rule, t: int): int {
+  if (!r.daylight) {
+    return r.std
+  }
+  const c = dates.civil((t + r.std) * 1000)
+  if (c == null) {
+    return r.std
+  }
+  const start = edgeAt(c.year, r.start) + r.start.time - r.std
+  const end = edgeAt(c.year, r.end) + r.end.time - r.dst
+  if (start < end) {
+    return t >= start && t < end ? r.dst : r.std
+  }
+  return t >= end && t < start ? r.std : r.dst
+}
+
+function edgeAt(year: int, e: Edge): int {
+  const first = dates.instant({ year, month: e.kind == "month" ? e.month : 1, day: 1, hour: 0, minute: 0, second: 0, milli: 0 }) ?? 0
+  switch (e.kind) {
+    case "month": {
+      const weekday = dates.weekday(first)
+      let day = 1 + (e.day - weekday + 7) % 7 + (e.week - 1) * 7
+      while (day > days(year, e.month)) {
+        day -= 7
+      }
+      return first / 1000 + (day - 1) * 86400
+    }
+    case "julian": {
+      const leap = days(year, 2) == 29
+      return first / 1000 + (e.day - 1 + (leap && e.day >= 60 ? 1 : 0)) * 86400
+    }
+    case "day":
+      return first / 1000 + e.day * 86400
+  }
+}
+
+function days(year: int, month: int): int {
+  if (month == 2) {
+    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28
+  }
+  return month == 4 || month == 6 || month == 9 || month == 11 ? 30 : 31
+}
