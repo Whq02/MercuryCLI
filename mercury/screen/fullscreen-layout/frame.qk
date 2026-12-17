@@ -44,7 +44,8 @@ function fullscreenFrame(a: Args): Shown {
   const vitalsW = a.cockpit && a.plan.vitals ? a.plan.vitalsW : 0
   const centreW = a.columns - lanesW - vitalsW
   let columns: string[][] = []
-  let helm: helmFocus.Published = { lanes: [], vitals: [], vitalsAvailable: vitalsW > 0 && !composer.covered(a.state.composer) }
+  const modalUp = composer.covered(a.state.composer)
+  let helm: helmFocus.Published = { lanes: [], vitals: [], cockpit: a.cockpit, modalUp, vitalsAvailable: vitalsW > 0 && !modalUp }
   if (lanesW > 0) {
     const lanes = HelmLanesRail.drawn(a.state, lanesW, height)
     columns.push(compositor.block(lanes.rows, lanesW, height))

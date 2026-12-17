@@ -23,9 +23,9 @@ type RailPane = "lanes" | "vitals"
 
 type Rail = { cursor: int, sig: string, rows: HelmRow[] }
 
-type Helm = { focus: HelmPane, enteredAt: int, vitalsAvailable: bool, lanes: Rail, vitals: Rail }
+type Helm = { focus: HelmPane, enteredAt: int, cockpit: bool, modalUp: bool, vitalsAvailable: bool, lanes: Rail, vitals: Rail }
 
-type Published = { lanes: HelmRow[], vitals: HelmRow[], vitalsAvailable: bool }
+type Published = { lanes: HelmRow[], vitals: HelmRow[], cockpit: bool, modalUp: bool, vitalsAvailable: bool }
 
 type Pressed = { handled: bool, run: string }
 
@@ -34,7 +34,7 @@ const RAIL_ENTRY_BUFFER_MS = 150
 const PASSED_CHORDS = ["c", "d", "x"]
 
 function start(): Helm {
-  return { focus: "prompt", enteredAt: 0, vitalsAvailable: true, lanes: { cursor: 0, sig: "", rows: [] }, vitals: { cursor: 0, sig: "", rows: [] } }
+  return { focus: "prompt", enteredAt: 0, cockpit: false, modalUp: false, vitalsAvailable: false, lanes: { cursor: 0, sig: "", rows: [] }, vitals: { cursor: 0, sig: "", rows: [] } }
 }
 
 function clamp(rail: Rail, i: int): int {
@@ -65,8 +65,9 @@ function republished(rail: Rail, next: HelmRow[]): Rail {
 }
 
 function publishHelmRows(h: Helm, p: Published): Helm {
-  const focus: HelmPane = h.vitalsAvailable && !p.vitalsAvailable ? "prompt" : h.focus
-  return { focus, enteredAt: h.enteredAt, vitalsAvailable: p.vitalsAvailable, lanes: republished(h.lanes, p.lanes), vitals: republished(h.vitals, p.vitals) }
+  const changed = h.cockpit != p.cockpit || h.modalUp != p.modalUp || h.vitalsAvailable != p.vitalsAvailable
+  const focus: HelmPane = changed && !p.vitalsAvailable ? "prompt" : h.focus
+  return { focus, enteredAt: h.enteredAt, cockpit: p.cockpit, modalUp: p.modalUp, vitalsAvailable: p.vitalsAvailable, lanes: republished(h.lanes, p.lanes), vitals: republished(h.vitals, p.vitals) }
 }
 
 function railOf(h: Helm, pane: RailPane): Rail {
