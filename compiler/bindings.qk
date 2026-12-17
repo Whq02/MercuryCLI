@@ -264,7 +264,8 @@ function symbol(mut t: schema.Tree, mut b: schema.Table, id: int, key: string): 
       b.lacks = key.slice(0, dot)
     }
     const head = key.slice(0, dot)
-    const instead = foreign(key) != "" ? foreign(key) : dot > 0 && namespace(t, head) == "" && !t.doors.spaces.has(head) ? stray(t, head) : ""
+    const kind = t.nodes[id].tag == tag.TYPE_NAME ? typed(key.slice(dot + 1, key.length), t.nodes[id].text) : ""
+    const instead = kind != "" ? kind : foreign(key) != "" ? foreign(key) : dot > 0 && namespace(t, head) == "" && !t.doors.spaces.has(head) ? stray(t, head) : ""
     const other = instead != "" ? instead : elsewhere(b, key, t.nodes[id].tag == tag.NAME || t.nodes[id].tag == tag.TYPE_NAME && t.nodes[id].text.indexOf(".") < 0)
     diag.reject(t, b, id, other != "" ? other : `declare ${key} or fix the spelling: nothing outside the tree can be named`)
     return -1
@@ -391,6 +392,34 @@ function distance(a: string, b: string): int {
     }
   }
   return row[b.length]
+}
+
+function typed(name: string, text: string): string {
+  const open = text.indexOf("<")
+  const inner = open >= 0 && text.endsWith(">") ? text.slice(open + 1, text.length - 1) : "T"
+  switch (name) {
+    case "Array":
+    case "ReadonlyArray":
+      return `write ${inner}[]: there is no ${name} type`
+    case "Set":
+    case "ReadonlySet":
+      return `write Map<${inner}, bool> and test with .has(x): there is no Set type`
+    case "Number":
+    case "bigint":
+    case "BigInt":
+      return `write int, or float for a fraction: there is no ${name} type`
+    case "String":
+      return "write string: there is no String type"
+    case "Boolean":
+      return "write bool: there is no Boolean type"
+    case "undefined":
+      return "write null: there is no undefined type"
+    case "Function":
+      return "write a function type, as in (x: int) => int: there is no Function type"
+    case "never":
+      return "leave the result type out: there is no never type"
+  }
+  return ""
 }
 
 function foreign(key: string): string {
