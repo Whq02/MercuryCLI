@@ -1,0 +1,141 @@
+type LocalShellTaskState = {
+  id: string, command: string, description: string, seat: string, toolUseId: string,
+  frame: string, confined: bool, pump: bool, outputFile: string,
+  status: string, backgrounded: bool, notified: bool,
+  startTime: int, endTime: int, code: int,
+  timeout: int, capAt: int, stop: string, killedBy: string
+}
+
+type Glance = { status: string, backgrounded: bool, code: int, killedBy: string, stop: string, capAt: int, notified: bool }
+
+let tasks: Map<string, LocalShellTaskState> = new Map()
+let notices: string[] = []
+let owners: string[] = []
+let lifetime = "session"
+let standing = ""
+let asked = false
+
+door function enrol(task: LocalShellTaskState) {
+  tasks.set(task.id, task)
+}
+
+door function look(id: string): LocalShellTaskState | null {
+  return tasks.get(id)
+}
+
+door function glance(id: string): Glance | null {
+  const task = tasks.get(id)
+  if (task == null) {
+    return null
+  }
+  return { status: task.status, backgrounded: task.backgrounded, code: task.code, killedBy: task.killedBy, stop: task.stop, capAt: task.capAt, notified: task.notified }
+}
+
+door function running(id: string) {
+  const task = tasks.get(id)
+  if (task != null && task.status == "starting") {
+    tasks.set(id, { ...task, status: "running" })
+  }
+}
+
+door function settle(id: string, code: int, killedBy: string, now: int): Glance | null {
+  const task = tasks.get(id)
+  if (task == null) {
+    return null
+  }
+  const status = killedBy == "operator" || killedBy == "agent-end" ? "killed" : code == 0 ? "completed" : "failed"
+  const settled = { ...task, status, code, killedBy, endTime: now }
+  tasks.set(id, settled)
+  return { status, backgrounded: task.backgrounded, code, killedBy, stop: task.stop, capAt: task.capAt, notified: task.notified }
+}
+
+door function background(id: string, capAt: int): bool {
+  const task = tasks.get(id)
+  if (task == null || (task.status != "running" && task.status != "starting")) {
+    return false
+  }
+  tasks.set(id, { ...task, backgrounded: true, capAt })
+  return true
+}
+
+door function stopping(id: string, why: string): bool {
+  const task = tasks.get(id)
+  if (task == null || (task.status != "running" && task.status != "starting")) {
+    return false
+  }
+  if (task.stop == "") {
+    tasks.set(id, { ...task, stop: why, notified: why == "operator" || why == "agent-end" ? true : task.notified })
+  }
+  return true
+}
+
+door function notify(id: string): bool {
+  const task = tasks.get(id)
+  if (task == null || task.notified) {
+    return false
+  }
+  tasks.set(id, { ...task, notified: true })
+  return true
+}
+
+door function owned(seat: string): string[] {
+  let found: string[] = []
+  for (const task of tasks.values()) {
+    if (task.seat == seat && (task.status == "running" || task.status == "starting")) {
+      found.push(task.id)
+    }
+  }
+  return found
+}
+
+door function queue(seat: string, text: string) {
+  owners.push(seat)
+  notices.push(text)
+}
+
+door function drain(seat: string): string[] {
+  let taken: string[] = []
+  let keptOwners: string[] = []
+  let keptNotices: string[] = []
+  for (let i = 0; i < notices.length; i += 1) {
+    if (owners[i] == seat) {
+      taken.push(notices[i])
+    } else {
+      keptOwners.push(owners[i])
+      keptNotices.push(notices[i])
+    }
+  }
+  owners = keptOwners
+  notices = keptNotices
+  return taken
+}
+
+door function pending(seat: string): bool {
+  return owners.includes(seat)
+}
+
+door function lives(): string {
+  return lifetime
+}
+
+door function live(how: string) {
+  lifetime = how
+}
+
+door function stood(): string {
+  return standing
+}
+
+door function stand(path: string) {
+  standing = path
+}
+
+door function wanted(): bool {
+  const was = asked
+  asked = false
+  return was
+}
+
+door function want() {
+  asked = true
+}

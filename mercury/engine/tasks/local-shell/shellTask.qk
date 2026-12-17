@@ -1,0 +1,134 @@
+const WATCHDOG_STALL_THRESHOLD_MS = 45000
+const WATCHDOG_TAIL_BYTES = 1024
+const INLINE_FULL_READ_CEILING_BYTES = 65536
+const WINDOW_HEAD_READ_BYTES = 8192
+const WINDOW_TAIL_READ_BYTES = 16384
+
+type Watch = { size: int, quietSince: int, told: bool }
+
+function armStallWatchdog(now: int): Watch {
+  return { size: 0, quietSince: now, told: false }
+}
+
+function clean(raw: string): string {
+  const plain = wrap.plain(raw)
+  let start = 0
+  let at = 0
+  while (at < plain.length && (plain.charCodeAt(at) == 32 || plain.charCodeAt(at) == 9 || plain.charCodeAt(at) == 10)) {
+    if (plain.charCodeAt(at) == 10) {
+      start = at + 1
+    }
+    at += 1
+  }
+  return plain.slice(start).trimEnd()
+}
+
+function readBackgroundOutputExcerpt(outputPath: string): string uses files {
+  let totalBytes = 0
+  try {
+    totalBytes = files.stat(outputPath).size
+  } catch (e: NotFound | Denied) {
+    return ""
+  }
+  if (totalBytes == 0) {
+    return ""
+  }
+  let o = cutOutput.options(cutOutput.BG_SHELL_OUTPUT_CAP_CHARS, cutOutput.BG_SHELL_OUTPUT_HEAD_SHARE)
+  o.maxLineChars = cutOutput.PERSISTED_PREVIEW_LINE_CAP_CHARS
+  o.totalBytes = totalBytes
+  o.noun = "output"
+  o.path = outputPath
+  try {
+    if (totalBytes <= INLINE_FULL_READ_CEILING_BYTES) {
+      const whole = clean(files.read(outputPath))
+      return whole == "" ? "" : cutOutput.cut(whole, o).text
+    }
+    const head = clean(files.part(outputPath, 0, WINDOW_HEAD_READ_BYTES))
+    const tail = clean(files.part(outputPath, totalBytes - WINDOW_TAIL_READ_BYTES, WINDOW_TAIL_READ_BYTES))
+    return cutOutput.cutFileHeadAndTail(head, tail, o).text
+  } catch (e: NotFound | Denied) {
+    return ""
+  }
+}
+
+function flat(text: string): string {
+  let words: string[] = []
+  for (const word of text.split("\n").join(" ").split("\t").join(" ").split("\r").join(" ").split(" ")) {
+    if (word != "") {
+      words.push(word)
+    }
+  }
+  return words.join(" ")
+}
+
+function settleEndedShell(id: string) uses files {
+  const task = shellTaskState.look(id)
+  if (task == null || !shellTaskState.notify(id)) {
+    return
+  }
+  const stopped = task.status == "killed"
+  const status = stopped ? "stopped" : task.code == 0 ? "completed" : "failed"
+  const command = cutOutput.cutLine(flat(task.command), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
+  const label = task.description.trim() == "" || task.description.trim() == task.command.trim() ? "" : cutOutput.cutLine(flat(task.description), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
+  const summary = prompts.backgroundSummary(label, status, task.code)
+  const value = prompts.taskNotification(id, task.toolUseId, command, task.outputFile, cutOutput.readFileCall(task.outputFile), status, task.code, summary, readBackgroundOutputExcerpt(task.outputFile))
+  shellTaskState.queue(task.seat, value)
+}
+
+function looksLikeInteractivePrompt(tail: string): bool {
+  const trimmedEnd = tail.trimEnd()
+  const lastNewline = trimmedEnd.lastIndexOf("\n")
+  const lastLine = (lastNewline == -1 ? trimmedEnd : trimmedEnd.slice(lastNewline + 1)).trim()
+  if (lastLine == "") {
+    return false
+  }
+  const lower = lastLine.toLowerCase()
+  if (lower.includes("(y/n)") || lower.includes("[y/n]") || lower.includes("(yes/no)") || lower.includes("press any key") || lower.includes("press enter") || lower.includes("continue?") || lower.includes("overwrite?")) {
+    return true
+  }
+  if (!lower.endsWith("?")) {
+    return false
+  }
+  for (const opening of ["do you", "would you", "shall i", "are you sure", "ready to"]) {
+    if (lower.startsWith(opening) && (lower.length == opening.length || !wordByte(lower.charCodeAt(opening.length)))) {
+      return true
+    }
+  }
+  return false
+}
+
+function wordByte(c: int): bool {
+  return c >= 48 && c <= 57 || c >= 97 && c <= 122 || c == 95
+}
+
+function stalled(watch: Watch, task: shellTaskState.LocalShellTaskState, size: int, now: int): Watch uses files {
+  if (watch.told) {
+    return watch
+  }
+  if (size > watch.size) {
+    return { size, quietSince: now, told: false }
+  }
+  if (now - watch.quietSince < WATCHDOG_STALL_THRESHOLD_MS) {
+    return watch
+  }
+  let tail = ""
+  try {
+    tail = files.part(task.outputFile, size > WATCHDOG_TAIL_BYTES ? size - WATCHDOG_TAIL_BYTES : 0, WATCHDOG_TAIL_BYTES)
+  } catch (e: NotFound | Denied) {
+    return watch
+  }
+  if (!looksLikeInteractivePrompt(tail)) {
+    return { size: watch.size, quietSince: now, told: false }
+  }
+  const summary = prompts.backgroundBlocked(task.description, tail.trimEnd())
+  shellTaskState.queue(task.seat, prompts.taskNotification(task.id, task.toolUseId, "", task.outputFile, "", "", 0, summary, ""))
+  return { size: watch.size, quietSince: now, told: true }
+}
+
+function taken(seat: string): string[] {
+  let framed: string[] = []
+  for (const raw of shellTaskState.drain(seat)) {
+    framed.push(prompts.backgroundFinished(raw))
+  }
+  return framed
+}

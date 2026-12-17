@@ -1,0 +1,50 @@
+const MAX_TASK_OUTPUT_BYTES = 5368709120
+const MAX_TASK_OUTPUT_BYTES_DISPLAY = "5GB"
+const ASK = 5s
+
+let folder = ""
+
+door function known(): string {
+  return folder
+}
+
+door function keep(path: string) {
+  folder = path
+}
+
+function getTaskOutputDir(): string uses files, shell, random {
+  const had = known()
+  if (had != "") {
+    return had
+  }
+  const windows = files.system() == "windows"
+  const project = sessionStoragePortable.sanitizePath(filesCwd.getOriginalCwd())
+  const run = taskBase.generateTaskId("")
+  let made = ""
+  if (windows) {
+    made = `${shell.env("TEMP") ?? "."}\\quicksilver\\${project}\\${run}\\tasks`
+    try {
+      shell.run(`mkdir "${made}"`, ASK)
+    } catch (e: shell.TimedOut | shell.NotStarted) {
+      made = "."
+    }
+  } else {
+    const wanted = `/tmp/quicksilver-$(id -u)/${project}/${run}/tasks`
+    made = "."
+    try {
+      const said = shell.run(`umask 077; mkdir -p "${wanted}" && cd "${wanted}" && pwd -P`, ASK)
+      const line = said.stdout.split("\n")[0]
+      if (said.code == 0 && line.startsWith("/")) {
+        made = line
+      }
+    } catch (e: shell.TimedOut | shell.NotStarted) {
+      made = "."
+    }
+  }
+  keep(made)
+  return made
+}
+
+function getTaskOutputPath(taskId: string): string uses files, shell, random {
+  return `${getTaskOutputDir()}${files.system() == "windows" ? "\\" : "/"}${taskId}.output`
+}

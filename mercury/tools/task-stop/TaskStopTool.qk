@@ -1,0 +1,55 @@
+function text(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function taskStopCall(given: json.Value, seat: string): string uses clock fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const args = given.map
+  for (const key of args.keys()) {
+    if (key != "task_id" && key != "shell_id") {
+      fail tools.Refused { why: prompts.FIELDS }
+    }
+  }
+  const taskId = args.has("task_id") ? tools.field(args, "task_id") : args.has("shell_id") ? tools.field(args, "shell_id") : ""
+  if (taskId == "") {
+    fail tools.Refused { why: prompts.TASK_ID_REQUIRED }
+  }
+  const task = shellTaskState.look(taskId)
+  if (seat != "" && (task == null || task.seat != seat)) {
+    fail tools.Refused { why: prompts.OWN_COMMAND_ONLY }
+  }
+  if (task == null) {
+    fail tools.Refused { why: stopTask.bareMissWords(taskId) }
+  }
+  let out: Map<string, json.Value> = new Map()
+  if (taskBase.isTerminalTaskStatus(task.status)) {
+    out.set("message", text(stopTask.finishedShellWords(task)))
+    out.set("task_id", text(task.id))
+    out.set("task_type", text("local_bash"))
+    out.set("command", text(task.command))
+    out.set("already_finished", text(stopTask.endedWord(task)))
+    out.set("finished_at", text(dates.format(task.endTime > 0 ? task.endTime : task.startTime) ?? ""))
+    out.set("output_path", text(task.outputFile))
+    out.set("exit_code", { kind: "int", int: task.code })
+    return json.stringify({ kind: "map", map: out })
+  }
+  const settlement = killShellTasks.killTask(taskId, "operator")
+  let message = prompts.stoppedTask(task.id, task.command)
+  if (settlement.settled) {
+    message += prompts.settledStop(settlement.exitCode, settlement.interrupted)
+  } else {
+    message += prompts.STOP_UNSETTLED
+  }
+  out.set("message", text(message))
+  out.set("task_id", text(task.id))
+  out.set("task_type", text("local_bash"))
+  out.set("command", text(task.command))
+  out.set("settled", { kind: "bool", bool: settlement.settled })
+  if (settlement.settled) {
+    out.set("exit_code", { kind: "int", int: settlement.exitCode })
+    out.set("interrupted", { kind: "bool", bool: settlement.interrupted })
+  }
+  return json.stringify({ kind: "map", map: out })
+}

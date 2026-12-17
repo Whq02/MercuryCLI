@@ -1,0 +1,11 @@
+function endedWord(task: shellTaskState.LocalShellTaskState): string {
+  return task.status == "killed" ? "been stopped" : task.status == "failed" ? "failed" : "completed"
+}
+
+function finishedShellWords(task: shellTaskState.LocalShellTaskState): string {
+  return prompts.alreadyFinished(task.id, task.command, endedWord(task), task.code, true, dates.format(task.endTime > 0 ? task.endTime : task.startTime) ?? "", task.outputFile)
+}
+
+function bareMissWords(taskId: string): string {
+  return prompts.noTaskFound(taskId)
+}

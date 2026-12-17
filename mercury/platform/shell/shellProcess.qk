@@ -1,0 +1,99 @@
+const HARD_CAP_MULTIPLIER = 10
+const SIZE_WATCHDOG_INTERVAL_MS = 5000
+const GLANCE = 100
+
+door function begin(id: string): int uses files, shell, clock {
+  return jobs.kept(spawn watched(id))
+}
+
+function watched(id: string): int uses files, shell, clock {
+  const task = shellTaskState.look(id)
+  if (task == null) {
+    return 0
+  }
+  let child = -1
+  const confined = task.confined
+  try {
+    child = shell.start(task.frame, { confine: confined })
+  } catch (e: shell.NotStarted) {
+    shellTaskState.settle(id, 126, "unstarted", clock.now())
+    return 0
+  }
+  shellTaskState.running(id)
+  let code = -1
+  let killedBy = ""
+  let checked = clock.now()
+  let watch = shellTask.armStallWatchdog(clock.now())
+  while (code == -1) {
+    try {
+      if (task.pump) {
+        const seen = shell.read(child, GLANCE)
+        pumped(task.outputFile, seen.stdout + seen.stderr)
+        code = seen.code
+      } else {
+        code = shell.wait(child, GLANCE).code
+      }
+    } catch (e: shell.TimedOut) {
+      const now = clock.now()
+      const state = shellTaskState.glance(id)
+      let stop = state == null ? "operator" : state.stop
+      if (stop == "" && state != null && state.capAt > 0 && now >= state.capAt) {
+        stop = "hardcap"
+      }
+      if (stop == "" && now - checked >= SIZE_WATCHDOG_INTERVAL_MS) {
+        checked = now
+        if (state != null && state.backgrounded) {
+          const size = sized(task.outputFile)
+          if (size > diskOutput.MAX_TASK_OUTPUT_BYTES) {
+            stop = "size"
+          } else {
+            watch = shellTask.stalled(watch, task, size, now)
+          }
+        }
+      }
+      if (stop != "") {
+        shell.stop(child)
+        killedBy = stop
+        code = stop == "timeout" ? 143 : 137
+      }
+    } catch (e: shell.Closed) {
+      code = 1
+    }
+  }
+  const settled = shellTaskState.settle(id, code, killedBy, clock.now())
+  if (settled != null && settled.backgrounded) {
+    shellTask.settleEndedShell(id)
+  }
+  return 0
+}
+
+function pumped(path: string, piece: string) uses files {
+  if (piece == "") {
+    return
+  }
+  try {
+    files.append(path, piece)
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function sized(path: string): int uses files {
+  try {
+    return files.stat(path).size
+  } catch (e: NotFound | Denied) {
+    return 0
+  }
+}
+
+function policyNoticeFor(killedBy: string, timeout: int): string {
+  if (killedBy == "size") {
+    return prompts.killedBySize(diskOutput.MAX_TASK_OUTPUT_BYTES_DISPLAY)
+  }
+  if (killedBy == "hardcap") {
+    return prompts.killedByHardCap(HARD_CAP_MULTIPLIER, textFormat.formatTimeLimit(timeout))
+  }
+  if (killedBy == "timeout") {
+    return prompts.commandTimedOut(textFormat.formatTimeLimit(timeout))
+  }
+  return ""
+}

@@ -415,6 +415,179 @@ function searchOverflowed(megabytes: int, kept: int): string {
   return `the search output exceeded the ${megabytes}MB cap \u{2014} results beyond it were dropped, so this answer is PARTIAL (${kept} line(s) kept); narrow the path or the pattern`
 }
 
+const EMPTY_COMMAND_REFUSAL = "Nothing to run: the command is empty. Pass the command to execute."
+
+function shellCommandFailed(code: int, interrupted: bool): string {
+  return !interrupted && code != 0 ? `Shell command failed (exit code ${code})` : "Shell command failed"
+}
+
+const COMMAND_FAILED_SILENTLY = "The command failed and produced no output."
+
+function exitedWithCode(code: int): string {
+  return `Exited with code ${code}`
+}
+
+function exitSignal(code: int): string {
+  const words = code == 134 ? "aborted (SIGABRT)" : code == 137 ? "killed (out of memory or a kill signal)" : code == 139 ? "crashed (segmentation fault)" : code == 143 ? "terminated (SIGTERM)" : ""
+  return words == "" ? "" : `exit ${code} \u{b7} ${words}`
+}
+
+function exitOneMessage(word: string): string {
+  switch (word) {
+    case "grep", "rg":
+      return "no matches found"
+    case "find":
+      return "some directories were inaccessible"
+    case "diff", "cmp":
+      return "files differ"
+    case "pgrep":
+      return "no process matched"
+    case "test", "[":
+      return "condition is false"
+    case "which", "command -v":
+      return "a name was not found"
+  }
+  return ""
+}
+
+function failedWithExitCode(code: int): string {
+  return `failed with exit code ${code}`
+}
+
+function exitNote(message: string, code: int): string {
+  return `${message} (exit code ${code})`
+}
+
+function noOutput(tool: string): string {
+  return `(The ${tool} tool completed successfully with no output)`
+}
+
+const COMMAND_ABORTED = "<error>The command was aborted before completion.</error>"
+
+function commandTimedOut(limit: string): string {
+  return `Command timed out after ${limit}.`
+}
+
+const SLEEP_TIMEOUT_WHY = "A command whose first word is `sleep` is killed at its timeout instead of moving to the background; to wait longer, pass a larger `timeout`."
+
+function killedBySize(display: string): string {
+  return `Background command killed: its output file exceeded the ${display} output limit.`
+}
+
+function killedByHardCap(multiplier: int, limit: string): string {
+  return `Background command killed: the absolute deadline elapsed (${multiplier}x the original ${limit} timeout \u{2014} auto-backgrounding preserves the task's time bound). For a service-style command that should run indefinitely, background it explicitly instead.`
+}
+
+function timeoutClamped(asked: string, cap: string): string {
+  return `The timeout asked for (${asked}) is above the cap (${cap}), so ${cap} applied; a command that needs longer runs with run_in_background.`
+}
+
+function movedByOperator(id: string, path: string): string {
+  return `The operator moved this command to the background as task ${id}; it is still running, and its output arrives as a notification when it completes. Output: ${path}.`
+}
+
+function movedByTimeout(limit: string, id: string, printed: bool, tail: bool, path: string, multiplier: int, deadline: string, stopOffered: bool, lifetime: string): string {
+  const soFar = !printed ? `It has printed nothing yet; its output goes to ${path}.` : `${tail ? "The end of its output so far is above" : "Its output so far is above"}; the rest goes to ${path}.`
+  const stopNow = stopOffered ? ` TaskStop with task_id "${id}" ends it now, with the processes under it.` : ""
+  const until = lifetime == "turn" ? " This run ends when your turn ends (unless a crewmate is still running) and stops it then." : lifetime == "crewmate" ? " It is stopped when you finish." : " When it ends, a notice reaches you after your next tool result, or in a new turn once yours is over."
+  return `Command timed out after ${limit} and was moved to the background with ID: ${id}; it was not stopped. ${soFar} It is still running under an absolute deadline of ${multiplier}\u{d7} the timeout (${deadline} from now), after which it will be killed.${stopNow}${until} Next time, pass a larger \`timeout\` if it needs longer, or \`run_in_background\` for a command meant to keep running.`
+}
+
+function runningInBackground(id: string, path: string, stopOffered: bool, lifetime: string): string {
+  const wait = " If you need its result, wait for it before you finish; the notice with its exit code follows when it ends."
+  const life = lifetime == "turn" ? ` This run ends when your turn ends (unless a crewmate is still running) and stops this command then, so its notice reaches you only while you are still working.${wait}` : lifetime == "crewmate" ? ` It is stopped when you finish, so its notice reaches you only while you are still working.${wait}` : " When it ends, a notice with its exit code reaches you after your next tool result, or in a new turn once yours is over; do not poll it."
+  const stop = stopOffered ? ` TaskStop with task_id "${id}" ends it.` : ""
+  return `Running in the background (ID: ${id}). Output: ${path}.${life}${stop}`
+}
+
+function persistedOutput(size: string, path: string, road: string, chars: int, preview: string): string {
+  return `<persisted-output>\nOutput of ${size}, too large to carry whole. Full output saved to: ${path} (${road})\n\nPreview (head + tail, ~${chars} chars):\n${preview}\n</persisted-output>`
+}
+
+function fullOutputSaved(path: string, road: string, preview: string): string {
+  return `Full output saved to: ${path} (${road})\n\n${preview}`
+}
+
+function pathMissing(folder: string): string {
+  return `Path "${folder}" does not exist`
+}
+
+const SHELL_ENDED_UNREAD = "The shell ended before it read this command, so nothing ran. A file the shell reads when it starts can end it or hand it to another program: BASH_ENV names such a file."
+
+function shellDirectoryIsNow(now: string, gone: string): string {
+  return `The shell's directory is now ${now}: ${gone} no longer exists.`
+}
+
+function backgroundSummary(named: string, status: string, code: int): string {
+  const label = named == "" ? "" : `"${named}" `
+  if (status == "stopped") {
+    return `Background command ${label}was stopped`
+  }
+  return `Background command ${label}${status == "completed" ? "completed" : "ended"} (exit code ${code})`
+}
+
+function backgroundBlocked(description: string, tail: string): string {
+  return `Background command "${description}" seems to be blocked waiting for keyboard input. Last output:\n${tail}\nTo proceed: stop the task, then launch the command again with its answers piped into standard input, or with whatever non-interactive option it offers.`
+}
+
+function taskNotification(id: string, toolUseId: string, command: string, path: string, road: string, status: string, code: int, summary: string, output: string): string {
+  let lines = ["<task-notification>", `<task-id>${id}</task-id>`]
+  if (toolUseId != "") {
+    lines.push(`<tool-use-id>${toolUseId}</tool-use-id>`)
+  }
+  if (command != "") {
+    lines.push(`<command>${command.split("</command>").join("<\\/command>")}</command>`)
+  }
+  lines.push(`<output-file>${path}</output-file>`)
+  if (road != "") {
+    lines.push(`<read-output>${road}</read-output>`)
+  }
+  if (status != "") {
+    lines.push(`<status>${status}</status>`)
+  }
+  if (status == "completed" || status == "failed") {
+    lines.push(`<exit-code>${code}</exit-code>`)
+  }
+  lines.push(`<summary>${summary.split("</summary>").join("<\\/summary>")}</summary>`)
+  if (output != "") {
+    lines.push(`<output>\n${output.split("</output>").join("<\\/output>")}\n</output>`)
+  }
+  lines.push("</task-notification>")
+  return lines.join("\n")
+}
+
+function backgroundFinished(raw: string): string {
+  return `<system-reminder>\nA background command finished; its status, output and output file follow:\n${raw}\n</system-reminder>`
+}
+
+const TASK_ID_REQUIRED = "Either task_id or shell_id is required."
+
+const OWN_COMMAND_ONLY = "A crewmate can stop only its own background command."
+
+function noTaskFound(id: string): string {
+  return `No task found with id ${id}`
+}
+
+function taskNotRunning(id: string, status: string): string {
+  return `Task ${id} is not running (status: ${status})`
+}
+
+function stoppedTask(id: string, command: string): string {
+  return `Stopped task ${id} (${command}).`
+}
+
+function settledStop(code: int, interrupted: bool): string {
+  return interrupted ? ` It was interrupted by the stop (exit code ${code}).` : ` It settled with exit code ${code}.`
+}
+
+const STOP_UNSETTLED = " The kill was issued but the process had not settled within the grace window; it may still be terminating."
+
+function alreadyFinished(id: string, command: string, ended: string, code: int, coded: bool, at: string, path: string): string {
+  const exit = coded ? ` (exit code ${code})` : ""
+  const where = path != "" ? `; its output file is ${path} \u{2014} read it directly` : "; no output file was retained"
+  return `Task ${id} (${command}) had already ${ended}${exit} at ${at}; nothing was stopped${where}`
+}
+
 function output(code: int, stdout: string, stderr: string): string {
   return `status ${code}\nstdout:\n${stdout}\nstderr:\n${stderr}`
 }

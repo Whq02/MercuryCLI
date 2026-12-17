@@ -1,0 +1,27 @@
+const SETTLEMENT_GRACE_MS = 3000
+const STEP = 20
+
+type KillSettlement = { settled: bool, running: bool, exitCode: int, interrupted: bool }
+
+function killTask(taskId: string, killedBy: string): KillSettlement uses clock {
+  if (!shellTaskState.stopping(taskId, killedBy)) {
+    return { settled: true, running: false, exitCode: 0, interrupted: false }
+  }
+  let waited = 0
+  while (waited < SETTLEMENT_GRACE_MS) {
+    const state = shellTaskState.glance(taskId)
+    if (state != null && state.status != "running" && state.status != "starting") {
+      return { settled: true, running: true, exitCode: state.code, interrupted: state.killedBy == "operator" || state.killedBy == "agent-end" }
+    }
+    clock.sleep(STEP)
+    waited += STEP
+  }
+  return { settled: false, running: true, exitCode: 0, interrupted: false }
+}
+
+function killShellTasksForCrewmate(seat: string) {
+  for (const id of shellTaskState.owned(seat)) {
+    shellTaskState.stopping(id, "agent-end")
+  }
+  shellTaskState.drain(seat)
+}
