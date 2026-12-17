@@ -1,0 +1,30 @@
+function readMultiplier(model: string): float | null {
+  try {
+    const costs = modelCost.resolveModelPricing(model).costs
+    return costs.inputTokens > 0.0 ? costs.promptCacheReadTokens / costs.inputTokens : null
+  } catch (e: modelCost.NotYet) {
+    return null
+  }
+}
+
+function observeStreamEnd(cacheRequest: requestParams.CacheRequest | null, reply: dialog.Reply, turnOwning: bool, prefixKey: string) uses files, shell, clock, random {
+  if (cacheRequest == null || cacheRequest.ttl == null || reply.fault != null) {
+    return
+  }
+  const usage = reply.usage
+  const read = max(usage.cached, 0)
+  const made = max(usage.written, 0)
+  cacheClock.cacheClockObserve({
+    ownerKey: cacheRequest.ownerKey,
+    ttl: cacheRequest.ttl,
+    readMultiplier: readMultiplier(reply.served ?? cacheRequest.model),
+    cacheReadTokens: read,
+    cacheCreationTotal: made,
+    cacheCreation5m: usage.written5m,
+    cacheCreation1h: usage.written1h,
+    uncachedInputTokens: max(usage.input - read - made, 0),
+    now: clock.now(),
+    prefixKey: turnOwning ? prefixKey : null,
+    startedAt: cacheRequest.startedAt
+  })
+}

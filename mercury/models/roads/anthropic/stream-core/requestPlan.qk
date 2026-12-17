@@ -1,0 +1,31 @@
+type PlannedRequest = {
+  messagesForAPI: dialog.Turn[],
+  fingerprint: string,
+  prefixKey: string,
+  turnOwning: bool,
+  attributionLine: string,
+  system: dialog.TextBlockParam[]
+}
+
+function wireRequestOf(request: dialog.Request, model: string, target: route.Target, road: anthropicClient.Road, rosterOwnerKey: string): PlannedRequest uses shell {
+  let messagesForAPI: dialog.Turn[] = []
+  for (const turn of driver.kept(request.history, target)) {
+    if (turn.parts.length > 0) {
+      messagesForAPI.push(turn)
+    }
+  }
+  const print = fingerprint.computeFingerprintFromMessages(request.history)
+  const rosterKey = toolEconomy.conversationRosterKey(rosterOwnerKey, request.history, model)
+  const prefixKey = codeMode.codeModeInPrompt(request.systemPrompt) ? `${rosterKey}|code-mode` : rosterKey
+  const turnOwning = modelEffort.isTurnOwningQuerySource(request.querySource ?? null)
+  const attributionLine = road.kind == "claude" ? attributionHeader.getAttributionHeader(print, road.entrypoint) : ""
+  const enablePromptCaching = request.enablePromptCaching ?? requestParams.getPromptCachingEnabled(model)
+  return {
+    messagesForAPI,
+    fingerprint: print,
+    prefixKey,
+    turnOwning,
+    attributionLine,
+    system: cacheAndUsage.buildTurnSystemBlocks(attributionLine, request.systemPrompt, enablePromptCaching)
+  }
+}

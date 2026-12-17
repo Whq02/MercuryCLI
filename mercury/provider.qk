@@ -99,43 +99,16 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   return reply
 }
 
-type Planned = { request: dialog.Request, display: thinkingDisplay.ThinkingDisplay | null }
-
-function thinkingParam(model: string, effort: string, config: thinking.ThinkingConfig, display: thinkingDisplay.ThinkingDisplay | null, maxTokens: int): string {
-  if (config.type == "disabled") {
-    return factsCapabilities.modelThinkingOffIsBetweenTools(model, effort) ? "{\"type\":\"between_tools\"}" : ""
-  }
-  if (!factsCapabilities.modelSupportsThinking(model)) {
-    return ""
-  }
-  const shown = display == null ? "" : `,"display":"${display}"`
-  if (factsCapabilities.modelSupportsAdaptiveThinking(model)) {
-    return `{"type":"adaptive"${shown}}`
-  }
-  const budget = config.type == "enabled" ? config.budgetTokens : factsCapabilities.getMaxThinkingTokensForModel(model)
-  return `{"budget_tokens":${min(budget, maxTokens - 1)},"type":"enabled"${shown}}`
-}
-
-function planned(target: route.Target, request: dialog.Request, road: anthropicClient.Road, summaries: bool): Planned uses files, shell {
-  if (target.wire != "anthropic") {
-    return { request, display: null }
-  }
-  const config = request.thinking == "" ? thinking.disabled() : thinking.sessionThinkingConfig()
-  const display = thinkingDisplay.applyThinkingDisplay(target, road, config, summaries)
-  const maxTokens = request.maxOutput == 0 ? factsCapabilities.getModelMaxOutputTokens(target.model).byDefault : request.maxOutput
-  return {
-    request: { ...request, maxOutput: maxTokens, thinking: thinkingParam(target.model, request.effort, config, display, maxTokens), betas: display == "updates" ? betaHeaders.THINKING_DISPLAY_UPDATES_BETA_HEADER : null },
-    display
-  }
-}
-
 function passed(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
-  const sent = planned(target, request, road, true)
+  const sent = wireParams.wireParamsFor(target, request, road, true)
   const reply = attempt(target, sent.request, show, account, typed, road)
+  streamEvents.observeStreamEnd(sent.cacheRequest, reply, sent.turnOwning, sent.prefixKey)
   if (reply.parts.length > 0 || acp.stopped() || crew.halted(request.seat ?? "") || !thinkingDisplay.thinkingSummaryRefusedBy(sent.display, reply.fault)) {
     return reply
   }
-  const plain = attempt(target, planned(target, request, road, false).request, show, account, typed, road)
+  const again = wireParams.wireParamsFor(target, request, road, false)
+  const plain = attempt(target, again.request, show, account, typed, road)
+  streamEvents.observeStreamEnd(again.cacheRequest, plain, again.turnOwning, again.prefixKey)
   thinkingDisplay.noteThinkingSummariesRefused(target, road)
   return plain
 }

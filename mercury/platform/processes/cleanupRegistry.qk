@@ -1,0 +1,21 @@
+type Cleanup = "cache-clock"
+
+let cleanupFunctions: Cleanup[] = []
+
+door function registerCleanup(fn: Cleanup) {
+  if (!cleanupFunctions.includes(fn)) {
+    cleanupFunctions.push(fn)
+  }
+}
+
+door function registered(): Cleanup[] {
+  return cleanupFunctions
+}
+
+function runCleanupFunctions() uses files, clock, random {
+  for (const fn of registered()) {
+    if (fn == "cache-clock") {
+      cacheClock.flushCacheClockNow()
+    }
+  }
+}

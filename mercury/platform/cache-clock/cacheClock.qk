@@ -336,6 +336,7 @@ door function cacheClockTtlDecision(args: TtlArgs): cacheClockCore.TtlChoice | n
   }
   const sessionId = processState.getSessionId()
   let state = clock ?? freshState(sessionId)
+  cleanupRegistry.registerCleanup("cache-clock")
   let owner: OwnerClock = found(state.owners, args.ownerKey) ?? { decision: null, ineligible: null, escalatedAtIso: null, lastStart: null, lastEligibleStart: null, prefixKey: null, baseline: cacheClockCore.newSimCacheState("5m") }
   const pin = resolvePin()
   const lastStart = owner.lastStart

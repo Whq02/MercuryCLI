@@ -35,7 +35,7 @@ function generateSessionTitle(description: string, chatting: chat.Chatting): str
   if (description.trim() == "") {
     return null
   }
-  const request: dialog.Request = { model: chatting.selector, systemPrompt: [prompts.TITLE_SYSTEM], history: [{ role: "user", parts: [dialog.text(description)] }], tools: [], maxOutput: 0, effort: "", thinking: "" }
+  const request: dialog.Request = { model: chatting.selector, systemPrompt: [prompts.TITLE_SYSTEM], history: [{ role: "user", parts: [dialog.text(description)] }], tools: [], maxOutput: 0, effort: "", thinking: "", querySource: "generate_session_title", enablePromptCaching: false }
   const answered = sideQuestion.ask(chatting.target, request, "", 1, "")
   return answered.reply.fault != null ? null : titleIn(answered.text)
 }

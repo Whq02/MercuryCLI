@@ -1,0 +1,11 @@
+failure NotYet { asked: string }
+
+type ModelCosts = { inputTokens: float, outputTokens: float, promptCacheWriteTokens: float, promptCacheReadTokens: float, webSearchRequests: float }
+
+type PricingBasis = "recorded" | "floor" | "family-estimate" | "unpriced"
+
+type ResolvedModelPricing = { costs: ModelCosts, basis: PricingBasis }
+
+function resolveModelPricing(model: string): ResolvedModelPricing fails NotYet {
+  fail NotYet { asked: `the prices of ${model}` }
+}

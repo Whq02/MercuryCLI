@@ -1,0 +1,60 @@
+type Wire = {
+  request: dialog.Request,
+  display: thinkingDisplay.ThinkingDisplay | null,
+  cacheRequest: requestParams.CacheRequest | null,
+  turnOwning: bool,
+  prefixKey: string
+}
+
+function thinkingParam(model: string, effort: string, config: thinking.ThinkingConfig, display: thinkingDisplay.ThinkingDisplay | null, maxTokens: int): string {
+  if (config.type == "disabled") {
+    return factsCapabilities.modelThinkingOffIsBetweenTools(model, effort) ? "{\"type\":\"between_tools\"}" : ""
+  }
+  if (!factsCapabilities.modelSupportsThinking(model)) {
+    return ""
+  }
+  const shown = display == null ? "" : `,"display":"${display}"`
+  if (factsCapabilities.modelSupportsAdaptiveThinking(model)) {
+    return `{"type":"adaptive"${shown}}`
+  }
+  const budget = config.type == "enabled" ? config.budgetTokens : factsCapabilities.getMaxThinkingTokensForModel(model)
+  return `{"budget_tokens":${min(budget, maxTokens - 1)},"type":"enabled"${shown}}`
+}
+
+function outsideMarkedPrefix(messages: dialog.Turn[]): int {
+  if (messages.length == 0) {
+    return 0
+  }
+  const last = messages[messages.length - 1]
+  if (last.role != "user" || last.parts.length < 2) {
+    return 0
+  }
+  const tail = last.parts[last.parts.length - 1]
+  return tail.kind == "text" && tail.text.startsWith(prompts.RULES_HEADING) ? 1 : 0
+}
+
+function wireParamsFor(target: route.Target, request: dialog.Request, road: anthropicClient.Road, summaries: bool): Wire uses files, shell, clock, random, secrets {
+  if (target.wire != "anthropic") {
+    return { request, display: null, cacheRequest: null, turnOwning: false, prefixKey: "" }
+  }
+  const config = request.thinking == "" ? thinking.disabled() : thinking.sessionThinkingConfig()
+  const display = thinkingDisplay.applyThinkingDisplay(target, road, config, summaries)
+  const maxTokens = request.maxOutput == 0 ? factsCapabilities.getModelMaxOutputTokens(target.model).byDefault : request.maxOutput
+  const model = engineModel.parseUserSpecifiedModel(request.model)
+  const rosterOwnerKey = resolveOwner.processOwnerForLane(request.seat ?? null)
+  const planned = requestPlan.wireRequestOf(request, model, target, road, rosterOwnerKey)
+  const enablePromptCaching = request.enablePromptCaching ?? requestParams.getPromptCachingEnabled(model)
+  const cacheRequest: requestParams.CacheRequest | null = enablePromptCaching ? requestParams.startCacheRequest(rosterOwnerKey, planned.turnOwning ? planned.prefixKey : null, model) : null
+  const cacheControl = requestParams.getCacheControl(cacheRequest == null ? null : cacheRequest.ttl)
+  const prefix: dialog.WirePrefix = {
+    system: cacheControl.ttl != null ? planned.system.map(block => block.cacheControl != null ? { text: block.text, cacheControl } : block) : planned.system,
+    marker: cacheAndUsage.addCacheBreakpoints(planned.messagesForAPI, enablePromptCaching, request.skipCacheWrite ?? false, cacheControl, outsideMarkedPrefix(planned.messagesForAPI))
+  }
+  return {
+    request: { ...request, maxOutput: maxTokens, thinking: thinkingParam(target.model, request.effort, config, display, maxTokens), betas: display == "updates" ? betaHeaders.THINKING_DISPLAY_UPDATES_BETA_HEADER : null, prefix },
+    display,
+    cacheRequest,
+    turnOwning: planned.turnOwning,
+    prefixKey: planned.prefixKey
+  }
+}

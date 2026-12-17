@@ -783,7 +783,7 @@ function boardRows(): boardChat.ChatRow[] uses files {
 }
 
 function asked(selector: string, name: string, effort: string): dialog.Request {
-  return { model: selector, systemPrompt: [prompts.seat(name, HOME)], history: [], tools: kit(), maxOutput: 0, effort, seat: name }
+  return { model: selector, systemPrompt: [prompts.seat(name, HOME)], history: [], tools: kit(), maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true) }
 }
 
 function heardFrom(found: Line[], seen: int, name: string): Heard[] {
