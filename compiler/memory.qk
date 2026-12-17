@@ -19,13 +19,7 @@ function held(t: schema.Tree, b: schema.Table, s: schema.Scope, id: int): int {
 function check(mut t: schema.Tree, mut b: schema.Table) {
   let any = false
   for (const root of t.roots) {
-    if (t.nodes[root].tag == tag.MEMORY) {
-      any = true
-      let seen: Map<int, bool> = new Map()
-      if (callable(t, b, t.nodes[root].ty, seen)) {
-        diag.reject(t, b, root, `keep plain data in ${t.nodes[root].text}: a top-level let holds no function`)
-      }
-    }
+    any = any || t.nodes[root].tag == tag.MEMORY
   }
   if (!any) {
     return
@@ -153,6 +147,12 @@ function walk(t: schema.Tree, b: schema.Table, id: int, mut found: Facts) {
   const kind = t.nodes[id].tag
   const text = t.nodes[id].text
   const kids = t.nodes[id].kids
+  if (kind == tag.ARROW && t.nodes[id].target == "") {
+    return
+  }
+  if (kind == tag.CALL && t.nodes[id].target == builtin.SORT && kids.length == 2 && t.nodes[kids[1]].tag == tag.ARROW) {
+    walk(t, b, t.nodes[kids[1]].kids[1], found)
+  }
   if (kind == tag.UNARY && text == "spawn") {
     for (const kid of t.nodes[t.nodes[id].kids[0]].kids) {
       walk(t, b, kid, found)

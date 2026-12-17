@@ -368,7 +368,7 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       emitexpr.hold(t, p, args[i])
     }
   }
-  ilist.intr(p, t.spawning ? `${INVOKE} ${shape(t, t.nodes[callee].ty, false)}` : INVOKE, args.length + 2)
+  ilist.intr(p, t.spawning || t.remembering ? `${INVOKE} ${shape(t, t.nodes[callee].ty, false)}` : INVOKE, args.length + 2)
   const sig = t.sigs[t.outer[t.nodes[callee].ty]]
   if (sig.failures.length > 0 || sig.doors.length > 0) {
     ilist.check(p, p.handler)
@@ -386,14 +386,18 @@ function shape(t: schema.Tree, ty: int, bare: bool): string {
   return `${typekey.texts(t, sig.params).join(",")}=>${bare ? syntax.VOID : t.types[sig.result]}`
 }
 
+function lifted(t: schema.Tree, id: int): bool {
+  return t.nodes[id].ty != 0 && (t.nodes[id].target == "" || t.nodes[t.nodes[id].kids[1]].tag == tag.BLOCK)
+}
+
 function lift(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[], mut shapes: schema.Shape[]) {
   for (const id of t.arrows) {
-    if (t.nodes[id].ty != 0 && (t.nodes[id].target == "" || t.nodes[t.nodes[id].kids[1]].tag == tag.BLOCK)) {
+    if (lifted(t, id)) {
       const held = captures(t, b, id)
-      let keys: int[] = [-1]
+      let keys: int[] = [layout.CODE_KEY]
       let heap: bool[] = [false]
       for (const decl of held) {
-        keys.push(decl)
+        keys.push(!shared(t, decl) ? decl : typekey.heap(t.nodes[decl].ty) ? layout.CELL_KEY : layout.WORD_KEY)
         heap.push(!shared(t, decl) && typekey.heap(t.nodes[decl].ty))
       }
       shapes.push({ id: id, keys: keys, heap: heap })

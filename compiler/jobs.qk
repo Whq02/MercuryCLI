@@ -1,7 +1,7 @@
 const STEP = "main.main$step"
 
 function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Piece[]): bool {
-  if (!t.spawning) {
+  if (!t.spawning && !t.remembering) {
     return false
   }
   let asks: string[][] = []
@@ -30,24 +30,25 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       }
     }
   }
-  if (codes.size == 0) {
-    return false
-  }
   let index: Map<string, int> = new Map()
   for (let i = 0; i < functions.length; i += 1) {
     index.set(functions[i].name, i)
-  }
-  let on: bool[] = []
-  let calls: int[][] = []
-  for (const p of functions) {
-    on.push(codes.has(p.name))
-    calls.push(on[on.length - 1] || p.name.startsWith("rt_") ? [] : waits(p, codes, index))
   }
   let values: Map<string, int> = new Map()
   for (const id of t.arrows) {
     if (t.forms[t.nodes[id].ty] == typekey.FUNCTION) {
       values.set(closures.ARROW + String(id), t.nodes[id].ty)
     }
+  }
+  alone(t, b, functions, index, asks, values)
+  if (codes.size == 0) {
+    return false
+  }
+  let on: bool[] = []
+  let calls: int[][] = []
+  for (const p of functions) {
+    on.push(codes.has(p.name))
+    calls.push(on[on.length - 1] || p.name.startsWith("rt_") ? [] : waits(p, codes, index))
   }
   let waiting: Map<string, bool> = new Map()
   let grew = true
@@ -108,6 +109,93 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     }
   }
   return true
+}
+
+function alone(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[], index: Map<string, int>, asks: string[][], values: Map<string, int>) {
+  let doors: Map<int, int> = new Map()
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.FN && ast.isDoor(t, root) && memory.named(t, b, root)) {
+      const body = index.get(t.nodes[root].target + doorwrap.BODY)
+      if (body != null) {
+        doors.set(body, root)
+      }
+    }
+  }
+  if (doors.size == 0) {
+    return
+  }
+  let held: Map<string, int[]> = new Map()
+  for (const name of values.keys()) {
+    const piece = index.get(name)
+    const ty = values.get(name)
+    if (piece != null && ty != null) {
+      for (const bare of [false, true]) {
+        const shape = closures.shape(t, ty, bare)
+        let pieces: int[] = []
+        const known = held.get(shape)
+        if (known != null) {
+          pieces = known
+        }
+        pieces.push(piece)
+        held.set(shape, pieces)
+      }
+    }
+  }
+  for (const start of doors.keys()) {
+    const root = doors.get(start)
+    if (root != null && b.error == "") {
+      reaches(t, b, functions, index, asks, held, doors, start, root)
+    }
+  }
+}
+
+function reaches(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[], index: Map<string, int>, asks: string[][], held: Map<string, int[]>, doors: Map<int, int>, start: int, root: int) {
+  const names = memory.learn(t, b, root).names
+  const name = t.nodes[root].text
+  const kept = t.nodes[names[0]].text
+  let seen: Map<int, bool> = new Map()
+  let queue = [start]
+  seen.set(start, true)
+  for (let k = 0; k < queue.length; k += 1) {
+    const p = functions[queue[k]]
+    let count = 0
+    for (const word of p.ops) {
+      const code = word & 127
+      const text = ilist.text(p, word)
+      let next: int[] = []
+      if (code == opcode.AWAIT) {
+        diag.reject(t, b, root, `call the function outside door function ${name}: ${name} names ${kept} and runs alone, and a function value it calls awaits`)
+        return
+      }
+      if (code == opcode.CALL) {
+        const to = index.get(text)
+        if (to != null) {
+          next.push(to)
+        }
+      } else if (code == opcode.INTR && text == closures.INVOKE && count < asks[queue[k]].length) {
+        const pieces = held.get(asks[queue[k]][count])
+        count += 1
+        if (pieces != null) {
+          next = pieces
+        }
+      }
+      for (const to of next) {
+        const other = doors.get(to)
+        if (other != null) {
+          for (const each of memory.learn(t, b, other).names) {
+            if (memory.listed(names, each)) {
+              diag.reject(t, b, root, `call the function outside door function ${name}: ${name} names ${t.nodes[each].text} and runs alone, and a function value it calls reaches ${t.nodes[other].text}, which names ${t.nodes[each].text} too`)
+              return
+            }
+          }
+        }
+        if (!seen.has(to)) {
+          seen.set(to, true)
+          queue.push(to)
+        }
+      }
+    }
+  }
 }
 
 function asked(p: schema.Piece): string[] {

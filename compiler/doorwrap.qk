@@ -1,3 +1,5 @@
+const BODY = "$body"
+
 function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
   let doors: Map<string, int> = new Map()
   for (const root of t.roots) {
@@ -13,7 +15,7 @@ function lower(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[]) {
     const symbol = functions[i].name
     const decl = doors.get(symbol)
     if (decl != null) {
-      const body = symbol + "$body"
+      const body = symbol + BODY
       functions[i].name = body
       functions.push(wrap(t, b, decl, symbol, body))
     }

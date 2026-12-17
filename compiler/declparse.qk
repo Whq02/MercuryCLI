@@ -41,6 +41,7 @@ function declaration(mut t: schema.Tree): int {
     return binding(t, tag.GLOBAL)
   }
   if (syntax.eat(t, lex.LET)) {
+    t.remembering = true
     return binding(t, tag.MEMORY)
   }
   const instead = syntax.foreign(syntax.text(t))

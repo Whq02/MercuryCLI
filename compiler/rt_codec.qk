@@ -133,8 +133,17 @@ function walk(h: int, at: int, value: int, heap: int, room: int): int {
     if (at != 0) {
       store(at, ordinal(h, shape))
     }
+    const made = kind > 0 && load(shape + 8) == layout.CODE_KEY
     for (let i = 0; i < kind && n <= room; i += 1) {
-      n += walk(h, at == 0 ? 0 : at + n * 8, load(value + layout.FIELDS + i * 8), load(shape + 16 + i * 16), room - n)
+      const field = load(value + layout.FIELDS + i * 8)
+      const key = made ? load(shape + 8 + i * 16) : 0
+      if (key == layout.CODE_KEY) {
+        n += walk(h, at == 0 ? 0 : at + n * 8, field < 0 ? field << 1 : ((field - anchor(h)) << 1) | 1, 0, room - n)
+      } else if (key == layout.CELL_KEY || key == layout.WORD_KEY) {
+        return rt_journal.stop(0x203a64726f636572, 0x6620646572616873, 0xa6e6f6974636e75, 24)
+      } else {
+        n += walk(h, at == 0 ? 0 : at + n * 8, field, load(shape + 16 + i * 16), room - n)
+      }
     }
     return n
   }
@@ -184,6 +193,10 @@ function walk(h: int, at: int, value: int, heap: int, room: int): int {
   return n
 }
 
+function anchor(h: int): int {
+  return load(load(h + rt_job.STATE) + rt_job.STEPPER)
+}
+
 function damaged(): int {
   return rt_journal.stop(0x203a64726f636572, 0x756c617620646162, 0xa65, 18)
 }
@@ -215,8 +228,15 @@ function unpack(h: int, cursor: int, heap: int): int {
     }
     const shape = rt_list.get(arms, kind - ARM)
     const item = rt_record.make(h, shape)
+    const made = load(shape) > 0 && load(shape + 8) == layout.CODE_KEY
     for (let i = 0; i < load(shape); i += 1) {
-      rt_record.put(item, i, unpack(h, cursor, load(shape + 16 + i * 16)))
+      const key = made ? load(shape + 8 + i * 16) : 0
+      if (key == layout.CODE_KEY) {
+        const word = unpack(h, cursor, 0)
+        store(item + layout.FIELDS, (word & 1) == 0 ? word >> 1 : (word >> 1) + anchor(h))
+      } else {
+        rt_record.put(item, i, unpack(h, cursor, load(shape + 16 + i * 16)))
+      }
     }
     return item
   }

@@ -50,6 +50,14 @@ function shapes(t: schema.Tree, mut p: schema.Piece) {
       ilist.drop(p)
     }
   }
+  for (const arrow of t.arrows) {
+    if (closures.lifted(t, arrow)) {
+      ilist.heap(p)
+      ilist.shape(p, arrow)
+      ilist.call(p, "rt_codec.register", 2)
+      ilist.drop(p)
+    }
+  }
 }
 
 function mix(state: int, text: string): int {
