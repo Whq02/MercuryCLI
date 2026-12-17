@@ -1,0 +1,18 @@
+const STRIP_HINT = "\u{21e7}\u{2190} boot face"
+
+function CompactWorkSummary(c: composer.Composer, facts: composer.Facts, columns: int): string {
+  const tokens = useMercuryTokens.tokens()
+  const noticeText = facts.now < c.notice.until ? c.notice.text : ""
+  const rung = facts.viewedLive == null ? escRung.escRungOf(facts.busy, false, false) : facts.viewedLive ? "in-flight" : "idle"
+  const hint = compactModeChip.compactSummaryHint(false, false, escRung.escRungHint(rung), keyHintLabel.keyHintLabel(STRIP_HINT, facts.system))
+  const hintWidth = hint == "" ? 0 : glyphs.displayWidth(hint) + 1
+  const noticeColumns = noticeText != "" && hint != "" ? max(0, columns - hintWidth - 1) : max(0, columns - hintWidth)
+  const left = noticeText != ""
+    ? ThemedText.dimColor(glyphs.truncateToWidth(Notifications.footerNoticeLine(noticeText), noticeColumns))
+    : color.paint(glyphs.truncateToWidth(useFocusedWork.compactWorkSummaryText(useFocusedWork.compactWorkCounts(facts.seats), noticeColumns), noticeColumns), tokens.textMuted)
+  if (hint == "") {
+    return left
+  }
+  const gap = max(1, columns - glyphs.displayWidth(left) - glyphs.displayWidth(hint))
+  return left + repeat(" ", gap).join("") + color.paint(hint, tokens.textMuted)
+}

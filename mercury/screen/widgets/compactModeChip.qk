@@ -9,3 +9,10 @@ function compactModeChip(mode: permissionMode.PermissionMode | null): CompactMod
   }
   return { text: `${permissionMode.permissionModeSymbol(mode)} ${permissionMode.permissionModeTitle(mode).toLowerCase()}`, tone: "mode", modeColor: permissionMode.getModeColor(mode) }
 }
+
+function compactSummaryHint(focused: bool, vimInsert: bool, escHint: string, stripHint: string): string {
+  if (focused) {
+    return "\u{21b5} details \u{b7} esc back"
+  }
+  return [vimInsert ? "INSERT" : "", escHint, stripHint].filter(part => part != "").join(" \u{b7} ")
+}
