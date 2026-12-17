@@ -1,5 +1,191 @@
 const LOCAL_MODEL_PREFIX = "local/"
+const LOCAL_MODEL_GROUP = "Mercury \u{2014} local models"
+const HEX = "0123456789abcdef"
+
+type EndpointRoute = { server: string, host: string, id: string }
+
+type DiscoverySummary = { servers: int, models: int, labels: string[] }
 
 function isLocalModelId(model: string): bool {
   return model.trim().toLowerCase().startsWith(LOCAL_MODEL_PREFIX)
+}
+
+function helperRouteName(record: localDiscovery.LocalModelRecord): string {
+  let hex = ""
+  for (const byte of shash256.digest(`${record.server}:${record.baseUrl}`.bytes())) {
+    hex += HEX[byte >> 4]
+    hex += HEX[byte & 15]
+  }
+  return `helper@${hex}/${record.id}`
+}
+
+function isHelperRoute(name: string): bool {
+  if (name.length < 72 || !name.toLowerCase().startsWith("helper@") || name[71] != "/") {
+    return false
+  }
+  for (let i = 7; i < 71; i += 1) {
+    const c = name.charCodeAt(i) | 32
+    if (!((c >= 48 && c <= 57) || (c >= 97 && c <= 102))) {
+      return false
+    }
+  }
+  return true
+}
+
+function endpointHost(record: localDiscovery.LocalModelRecord): string {
+  const url = record.baseUrl
+  const scheme = url.indexOf("://")
+  if (scheme <= 0) {
+    return url.toLowerCase()
+  }
+  const rest = url.slice(scheme + 3)
+  let end = rest.length
+  for (const mark of ["/", "?", "#"]) {
+    const at = rest.indexOf(mark)
+    if (at >= 0) {
+      end = min(end, at)
+    }
+  }
+  const authority = rest.slice(0, end)
+  const user = authority.lastIndexOf("@")
+  const host = (user < 0 ? authority : authority.slice(user + 1)).toLowerCase()
+  if (host == "") {
+    return url.toLowerCase()
+  }
+  const standard = url.slice(0, scheme).toLowerCase() == "https" ? ":443" : ":80"
+  return host.endsWith(standard) ? host.slice(0, host.length - standard.length) : host
+}
+
+function serverName(server: string): string | null {
+  switch (server) {
+    case "ollama":
+      return "Ollama"
+    case "lmstudio":
+      return "LM Studio"
+    case "vllm":
+      return "vLLM"
+    case "llamacpp":
+      return "llama.cpp"
+    case "mercury":
+      return localEngineIdentity.ENGINE_WORDS
+    case "openai-compatible":
+      return "OpenAI-compatible server"
+  }
+  return null
+}
+
+function endpointRoute(name: string): EndpointRoute | null {
+  const at = name.indexOf("@")
+  const slash = name.indexOf("/")
+  const server = name.slice(0, max(0, at)).toLowerCase()
+  return at > 0 && slash > at + 1 && serverName(server) != null ? { server, host: name.slice(at + 1, slash).toLowerCase(), id: name.slice(slash + 1) } : null
+}
+
+function endpointRouteName(record: localDiscovery.LocalModelRecord, all: localDiscovery.LocalModelRecord[]): string {
+  const host = endpointHost(record)
+  const lower = record.id.toLowerCase()
+  const sharesHost = all.some(other => other.server == record.server && other.baseUrl != record.baseUrl && other.id.toLowerCase() == lower && endpointHost(other) == host)
+  return sharesHost ? helperRouteName(record) : `${record.server}@${host}/${record.id}`
+}
+
+function localWireId(model: string): string {
+  const trimmed = model.trim()
+  const rest = trimmed.toLowerCase().startsWith(LOCAL_MODEL_PREFIX) ? trimmed.slice(LOCAL_MODEL_PREFIX.length) : trimmed
+  const slash = rest.indexOf("/")
+  if (slash > 0 && (isHelperRoute(rest) || endpointRoute(rest) != null || serverName(rest.slice(0, slash).toLowerCase()) != null)) {
+    return rest.slice(slash + 1)
+  }
+  return rest
+}
+
+function localRecordFor(model: string): localDiscovery.LocalModelRecord | null {
+  if (!isLocalModelId(model)) {
+    return null
+  }
+  const name = model.trim().slice(LOCAL_MODEL_PREFIX.length)
+  if (isHelperRoute(name)) {
+    const lower = name.toLowerCase()
+    return localDiscovery.cachedLocalModels().find(record => helperRouteName(record).toLowerCase() == lower)
+  }
+  const endpoint = endpointRoute(name)
+  if (endpoint != null) {
+    const id = endpoint.id.toLowerCase()
+    return localDiscovery.cachedLocalModels().find(record => record.server == endpoint.server && endpointHost(record) == endpoint.host && record.id.toLowerCase() == id)
+  }
+  return localDiscovery.localModelRecord(name)
+}
+
+function localModelIdOf(record: localDiscovery.LocalModelRecord, all: localDiscovery.LocalModelRecord[]): string {
+  const lower = record.id.toLowerCase()
+  const twins = all.filter(m => m.id.toLowerCase() == lower)
+  if (twins.some(m => m.server == record.server && m.baseUrl != record.baseUrl)) {
+    return `${LOCAL_MODEL_PREFIX}${endpointRouteName(record, all)}`
+  }
+  return twins.length > 1 ? `${LOCAL_MODEL_PREFIX}${record.server}/${record.id}` : `${LOCAL_MODEL_PREFIX}${localDiscovery.localModelName(record, all)}`
+}
+
+function localServerName(server: compatWire.LocalServerKind): string {
+  return serverName(server) ?? server
+}
+
+function localContextSourceWords(source: localDiscovery.LocalContextSource): string {
+  switch (source) {
+    case "served":
+      return "served"
+    case "modelfile":
+      return "num_ctx"
+    case "model-max":
+      return "model max; the server sets the loaded size"
+  }
+}
+
+function fmtTokens(n: int): string {
+  if (n > 0 && n % 1048576 == 0) {
+    return `${n / 1048576}M`
+  }
+  if (n >= 1000) {
+    const unit: float = n % 1024 == 0 ? 1024 : 1000
+    return `${Math.round(n / unit)}k`
+  }
+  return `${n}`
+}
+
+function localUnloadedWindowWords(record: localDiscovery.LocalModelRecord): string {
+  const chooser = record.server == "ollama"
+    ? "Ollama serves OLLAMA_CONTEXT_LENGTH, else 4k/32k/256k by memory"
+    : record.server == "lmstudio"
+      ? "LM Studio sets the window at load"
+      : "the server sets the window at start"
+  const most = record.modelMaxContext
+  const trained = most != null ? ` \u{b7} trained maximum ${fmtTokens(most)}` : ""
+  const loaded = record.loaded
+  return `${loaded != null && !loaded ? "not loaded" : "window not stated"}${trained} \u{b7} ${chooser} \u{b7} read at first send`
+}
+
+function localWindowWords(record: localDiscovery.LocalModelRecord): string {
+  const window = record.contextWindow
+  if (window == null) {
+    return localUnloadedWindowWords(record)
+  }
+  return `${fmtTokens(window.tokens)} ctx \u{b7} ${localContextSourceWords(window.source)}`
+}
+
+function localPickerWindowNotice(model: string): string {
+  const record = localRecordFor(model)
+  if (record == null) {
+    return "context window unknown \u{b7} no local server lists this model \u{b7} not a toggle"
+  }
+  return `${localWindowWords(record)} \u{b7} not a toggle`
+}
+
+function localDiscoverySummary(): DiscoverySummary {
+  const snapshot = localDiscovery.getCachedLocalDiscovery()
+  if (snapshot == null) {
+    return { servers: 0, models: 0, labels: [] }
+  }
+  let models = 0
+  for (const server of snapshot.servers) {
+    models += server.models.length
+  }
+  return { servers: snapshot.servers.length, models, labels: snapshot.servers.map(s => s.label) }
 }

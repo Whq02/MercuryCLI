@@ -1,0 +1,30 @@
+type SlidingKvGeometry = { kvHeads: int, keyLength: int, valueLength: int, layers: int, window: int }
+
+type KvGeometry = { kvHeads: int, keyLength: int, valueLength: int, attentionLayers: int, blockCount: int, interval?: int, sliding?: SlidingKvGeometry }
+
+const GIB = 1073741824
+const GB = 1000000000
+
+function oneDecimal(value: float): string {
+  const tenths = Math.round(value * 10)
+  return `${tenths / 10}.${tenths % 10}`
+}
+
+function gibWords(bytes: int): string {
+  const whole: float = bytes
+  const value = whole / GIB
+  return `${value >= 100 ? `${Math.round(value)}` : oneDecimal(value)} GiB`
+}
+
+function gbWords(bytes: int): string {
+  const whole: float = bytes
+  const value = whole / GB
+  return `${value >= 100 ? `${Math.round(value)}` : oneDecimal(value)} GB`
+}
+
+function tokensWords(tokens: int): string {
+  if (tokens % 1024 == 0 && tokens >= 1024) {
+    return `${tokens / 1024}k`
+  }
+  return `${tokens}`
+}

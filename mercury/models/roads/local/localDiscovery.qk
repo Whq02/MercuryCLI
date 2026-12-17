@@ -1,0 +1,121 @@
+failure NotYet { asked: string }
+
+type LocalContextSource = "served" | "modelfile" | "model-max"
+
+type LocalContextWindow = { tokens: int, source: LocalContextSource }
+
+type ThinkingValue = bool | string
+
+type LocalThinking = { values: ThinkingValue[], byDefault: ThinkingValue }
+
+type ExecutionOrigin = { kind: "local" } | { kind: "remote", remoteModel?: string, remoteHost?: string }
+
+type LocalModelRecord = {
+  id: string,
+  displayName?: string,
+  server: compatWire.LocalServerKind,
+  baseUrl: string,
+  contextWindow?: LocalContextWindow,
+  modelfileContext?: int,
+  modelMaxContext?: int,
+  toolsDeclared?: bool,
+  thinkingDeclared?: bool,
+  thinking?: LocalThinking,
+  executionOrigin?: ExecutionOrigin,
+  visionDeclared?: bool,
+  loaded?: bool,
+  instanceId?: string,
+  family?: string,
+  parameterSize?: string,
+  quantization?: string,
+  servedReadAtMs?: int,
+  servedBytes?: int,
+  enginePid?: int,
+  weightsBytes?: int,
+  geometry?: localServerMemory.KvGeometry,
+  efforts?: string[],
+  preservesReasoning?: bool,
+  separateToolTemplate?: bool,
+  factsUnread?: bool
+}
+
+type LocalServerRecord = { kind: compatWire.LocalServerKind, root: string, baseUrl: string, label: string, version?: string, models: LocalModelRecord[] }
+
+type LocalDiscoverySnapshot = { servers: LocalServerRecord[], probedAtMs: int, targetCount: int }
+
+const KINDS = ["ollama", "lmstudio", "vllm", "llamacpp", "mercury", "openai-compatible"]
+
+let cached: LocalDiscoverySnapshot | null = null
+
+door function getCachedLocalDiscovery(): LocalDiscoverySnapshot | null {
+  return cached
+}
+
+function refreshLocalDiscovery(force: bool): LocalDiscoverySnapshot fails NotYet {
+  fail NotYet { asked: `the probe of the local servers on this machine${force ? " (asked for now)" : ""}` }
+}
+
+door function cachedLocalModels(): LocalModelRecord[] {
+  let out: LocalModelRecord[] = []
+  if (cached != null) {
+    for (const server of cached.servers) {
+      for (const model of server.models) {
+        out.push(model)
+      }
+    }
+  }
+  return out
+}
+
+function ggufFileName(id: string): string | null {
+  if (!id.toLowerCase().endsWith(".gguf")) {
+    return null
+  }
+  const stem = id.slice(0, id.length - 5)
+  const cut = max(stem.lastIndexOf("/"), stem.lastIndexOf("\\"))
+  const name = stem.slice(cut + 1)
+  return name == "" ? null : name
+}
+
+function localModelName(record: LocalModelRecord, all: LocalModelRecord[]): string {
+  const name = ggufFileName(record.id)
+  if (name == null) {
+    return record.id
+  }
+  const lower = name.toLowerCase()
+  const shared = all.some(m => (m.id != record.id || m.baseUrl != record.baseUrl) && (m.id.toLowerCase() == lower || (ggufFileName(m.id) ?? "").toLowerCase() == lower))
+  return shared ? record.id : name
+}
+
+function localModelsNamed(name: string, all: LocalModelRecord[]): LocalModelRecord[] {
+  const lower = name.toLowerCase()
+  return all.filter(m => {
+    const own = ggufFileName(m.id)
+    return own != null && own.toLowerCase() == lower
+  })
+}
+
+function known(models: LocalModelRecord[], text: string, all: LocalModelRecord[]): LocalModelRecord | null {
+  return models.find(m => m.id.toLowerCase() == text) ?? models.find(m => localModelName(m, all).toLowerCase() == text)
+}
+
+function localModelRecord(wireId: string): LocalModelRecord | null {
+  const lower = wireId.trim().toLowerCase()
+  const all = cachedLocalModels()
+  const slash = lower.indexOf("/")
+  if (slash > 0) {
+    const kind = lower.slice(0, slash)
+    if (KINDS.includes(kind)) {
+      const qualified = known(all.filter(m => m.server == kind), lower.slice(slash + 1), all)
+      if (qualified != null) {
+        return qualified
+      }
+    }
+  }
+  return known(all, lower, all)
+}
+
+function residentServedWindow(record: LocalModelRecord): int | null {
+  const window = record.contextWindow
+  return (record.loaded ?? false) && window != null && window.source == "served" ? window.tokens : null
+}

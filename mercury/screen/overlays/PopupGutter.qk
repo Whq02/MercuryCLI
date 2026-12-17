@@ -4,6 +4,8 @@ type PopupBounds = { left: int, top: int, columns: int, rows: int }
 
 type PopupGeometry = { left: int, top: int, width: int, rows: int }
 
+type PopupBand = { top: int, rows: int }
+
 function popupWidth(requested: int, columns: int): int {
   return max(0, min(requested, columns - 2 * POPUP_GUTTER))
 }
@@ -12,11 +14,24 @@ function popupTop(host: PopupBounds, rows: int, preferredTop: int): int {
   return max(host.top + POPUP_GUTTER, min(preferredTop, host.top + host.rows - POPUP_GUTTER - rows))
 }
 
-function popupGeometry(host: PopupBounds, width: int, rows: int): PopupGeometry {
+function popupGeometry(host: PopupBounds, width: int, rows: int, preferredTop: int | null, centred: bool): PopupGeometry {
   const wide = popupWidth(width, host.columns)
   const tall = max(0, min(rows, host.rows - 2 * POPUP_GUTTER))
-  const left = host.left + max(POPUP_GUTTER, (host.columns - wide) / 2)
-  return { left, top: popupTop(host, tall, host.top + (host.rows - tall + 1) / 2), width: wide, rows: tall }
+  const left = host.left + (centred ? max(POPUP_GUTTER, (host.columns - wide) / 2) : POPUP_GUTTER)
+  return { left, top: popupTop(host, tall, preferredTop ?? host.top + (host.rows - tall + 1) / 2), width: wide, rows: tall }
+}
+
+function popupCover(host: PopupBounds, popup: PopupGeometry, band: PopupBand | null): PopupGeometry | null {
+  if (band == null || band.rows <= 0) {
+    return null
+  }
+  const coveredTop = popup.top - POPUP_GUTTER
+  if (coveredTop < band.top || coveredTop >= band.top + band.rows) {
+    return null
+  }
+  const top = max(host.top, band.top)
+  const rows = max(0, band.top + band.rows - top)
+  return rows > 0 ? { left: host.left, top, width: host.columns, rows } : null
 }
 
 function PopupGutter(under: string[], popup: string[], geometry: PopupGeometry): string[] {

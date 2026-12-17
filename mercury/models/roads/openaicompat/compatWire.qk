@@ -1,0 +1,1 @@
+type LocalServerKind = "ollama" | "lmstudio" | "vllm" | "llamacpp" | "mercury" | "openai-compatible"

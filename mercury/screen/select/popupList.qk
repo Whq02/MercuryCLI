@@ -21,7 +21,7 @@ function PopupListViewport(body: string[], width: int, above: int, below: int): 
   let out: string[] = []
   for (let index = 0; index < height; index += 1) {
     const mark = index == 0 && above > 0 ? "\u{2191}" : index == height - 1 && below > 0 ? "\u{2193}" : " "
-    out.push(compositor.fit(index < body.length ? body[index] : "", max(0, width - 1)) + style.paint(mark, { ...style.plain(), dim: true }))
+    out.push(compositor.fit(index < body.length ? body[index] : "", max(0, width - 1)) + color.paint(mark, mercuryPalette.FAINT))
   }
   return out
 }

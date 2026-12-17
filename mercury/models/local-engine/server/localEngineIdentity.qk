@@ -1,0 +1,5 @@
+const ENGINE_OWNER = "mercury"
+
+const ENGINE_WORDS = "Mercury's engine"
+
+const ENGINE_SENTENCE = "served by Mercury's engine on this machine"
