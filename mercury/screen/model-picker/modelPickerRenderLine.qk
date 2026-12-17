@@ -87,7 +87,7 @@ function renderLine(a: LineArgs, line: modelPickerGroups.PickerLine, idx: int): 
       const cut = words.indexOf(" \u{b7} ")
       const name = cut < 0 ? words : words.slice(0, cut)
       const rest = cut < 0 ? "" : words.slice(cut)
-      const head = lead(a, on, line.fold == "folded" ? menuFold.FOLD_CLOSED_LEAD : menuFold.FOLD_OPEN_LEAD) + color.bold(name, a.tokens.info) + color.paint(rest, mercuryPalette.FAINT)
+      const head = lead(a, on, line.fold == "folded" ? menuFold.foldClosedLead() : menuFold.foldOpenLead()) + color.bold(name, a.tokens.info) + color.paint(rest, mercuryPalette.FAINT)
       return InteractiveRow.InteractiveRow([wrap.clip(head, a.inner, "\u{2026}")], a.inner, InteractiveRow.row(on, false), action(idx), a.tokens)
     case "door":
       const door = (headingOf(a, line.group)?.doors ?? []).find(candidate => candidate.door == line.door)

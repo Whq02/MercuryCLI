@@ -19,15 +19,20 @@ function wholeToWidth(text: string, width: int): string {
   return cutToWidth(text, width)
 }
 
-const FOLD_OPEN_LEAD = "\u{25be} "
-const FOLD_CLOSED_LEAD = "\u{25b8} "
+function foldOpenLead(): string {
+  return `${glyphs.GLYPH.foldOpen} `
+}
+
+function foldClosedLead(): string {
+  return `${glyphs.GLYPH.chevronDown} `
+}
 
 function foldLead(selected: bool, folder: bool, open: bool): string {
   if (selected) {
     return `${glyphs.GLYPH.prompt} `
   }
   if (folder) {
-    return open ? FOLD_OPEN_LEAD : FOLD_CLOSED_LEAD
+    return open ? foldOpenLead() : foldClosedLead()
   }
   return "  "
 }

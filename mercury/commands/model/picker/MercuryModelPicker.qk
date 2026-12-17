@@ -84,10 +84,10 @@ type Drawn = { rows: string[], width: int }
 
 type Pressed = { state: State, events: Event[] }
 
-function bar(pct: int, width: int): string {
+function bar(pct: int, width: int, fill: int, empty: int): string {
   const share: float = pct
   const f = max(0, min(width, Math.round(share / 100 * width)))
-  return repeat("\u{2588}", f).join("") + repeat("\u{2591}", width - f).join("")
+  return color.paint(repeat(glyphs.GLYPH.barFull, f).join(""), fill) + color.paint(repeat(glyphs.GLYPH.barEmpty, width - f).join(""), empty)
 }
 
 function withEngineRows(given: modelPickerChoice.ModelChoice[], rows: modelPickerChoice.ModelChoice[]): modelPickerChoice.ModelChoice[] {
@@ -621,14 +621,14 @@ function draw(props: Props, state: State, slot: Slot, tokens: mercuryTokens.Toke
     if (headings != null) {
       name = headings.get(localCatalogue.LOCAL_MODEL_GROUP)?.name ?? name
     }
-    rows.push(wrap.clip(color.paint(menuFold.FOLD_OPEN_LEAD, faint) + color.bold(name, tokens.info) + color.paint(` \u{b7} ${localsetupWords.LOCAL_SETUP_PICKER_OFFER}`, faint), v.inner, "\u{2026}"))
+    rows.push(wrap.clip(color.paint(menuFold.foldOpenLead(), faint) + color.bold(name, tokens.info) + color.paint(` \u{b7} ${localsetupWords.LOCAL_SETUP_PICKER_OFFER}`, faint), v.inner, "\u{2026}"))
   }
   if (!v.compact) {
     rows.push("")
   }
   if (!v.shedMeters) {
     const pct = props.ctxPct
-    rows.push(wrap.clip(color.paint("context ", faint) + (pct == null ? color.paint("\u{2014}", faint) : color.paint(bar(pct, 12), widgetsTheme.gaugeColor(pct)) + color.paint(` ${pct}%`, mercuryPalette.SAND)), v.inner, "\u{2026}"))
+    rows.push(wrap.clip(color.paint("context ", faint) + (pct == null ? color.paint("\u{2014}", faint) : bar(pct, 12, widgetsTheme.gaugeColor(pct), tokens.textMuted) + color.paint(` ${pct}%`, mercuryPalette.SAND)), v.inner, "\u{2026}"))
   }
   if (v.hasEffort && !g.shedEffort) {
     rows.push(wrap.clip(v.compact

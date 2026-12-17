@@ -1,0 +1,119 @@
+type AccountSlotKind = "oauth" | "subscription" | "api-key"
+
+type AccountSlot = {
+  family: string,
+  id: string,
+  name: string,
+  kind: AccountSlotKind,
+  kindLabel: string,
+  identity: string,
+  signInEmail?: string,
+  active: bool,
+  envPinned: bool,
+  signedIn: bool,
+  expired?: bool,
+  stateNote?: string
+}
+
+type FamilySlotGroup = { family: string, credentialed: bool, identity?: string, slots: AccountSlot[] }
+
+type Held = { groups: FamilySlotGroup[], epoch: int, plan: string }
+
+let held: Held = { groups: [], epoch: 0, plan: "" }
+
+const FAMILIES = ["anthropic", "openai", "zai", "moonshot", "deepseek", "xai", "meta", "openai-compat", "openrouter", "gemini", "huggingface", "local", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+
+function storesOf(family: string): string[] {
+  let ids: string[] = []
+  for (const row of route.logins()) {
+    if (familyOfStore(row[0]) == family) {
+      ids.push(row[0])
+    }
+  }
+  return ids
+}
+
+function familyOfStore(id: string): string {
+  for (const row of route.ACCOUNTS) {
+    if (row[0] == id) {
+      return row[1]
+    }
+  }
+  return id.startsWith("compat-") ? "openai-compat" : id.startsWith("qwen-") ? "qwen" : id
+}
+
+function keySlot(family: string, id: string, slot: signin.Slot): AccountSlot {
+  const env = slot.kind == "env"
+  return { family, id: `${id}:api-key`, name: "api-key", kind: "api-key", kindLabel: env ? "API key \u{b7} env" : "API key", identity: env ? `${slot.label} (env)` : "stored key (auth-scoped)", active: slot.active, envPinned: env, signedIn: true }
+}
+
+function slotsOfStore(family: string, id: string, plan: string, email: string): AccountSlot[] uses files, shell, secrets {
+  let out: AccountSlot[] = []
+  const found = signin.slots(id) catch {
+    return out
+  }
+  for (const slot of found) {
+    if (slot.kind != "subscription") {
+      out.push(keySlot(family, id, slot))
+    } else if (family == "anthropic") {
+      out.push({ family, id: "anthropic:subscription", name: "claude", kind: "oauth", kindLabel: "OAuth", identity: email == "" ? "signed in" : email, signInEmail: email == "" ? null : email, active: slot.active, envPinned: false, signedIn: true })
+    } else {
+      out.push({ family, id: `${family}:subscription`, name: "chatgpt", kind: "subscription", kindLabel: plan == "" ? "subscription" : `${plan} subscription`, identity: slot.identity == "" ? slot.label : slot.identity, active: slot.active, envPinned: false, signedIn: true })
+    }
+  }
+  return out
+}
+
+function sendingSlot(slots: AccountSlot[]): AccountSlot | null {
+  const active = slots.find(slot => slot.signedIn && slot.active)
+  if (active != null) {
+    return active
+  }
+  return slots.find(slot => slot.signedIn)
+}
+
+door function readAccounts(claudePlan: string, claudeEmail: string) uses files, shell, secrets {
+  let groups: FamilySlotGroup[] = []
+  for (const family of FAMILIES) {
+    let slots: AccountSlot[] = []
+    const plan = family == "openai" ? openaiAccounts.readAuthFile().planType ?? "" : ""
+    for (const id of storesOf(family)) {
+      for (const slot of slotsOfStore(family, id, plan, family == "anthropic" ? claudeEmail : "")) {
+        slots.push(slot)
+      }
+    }
+    const active = sendingSlot(slots)
+    let identity: string | null = null
+    if (active != null && active.kind != "api-key" && active.identity.includes("@")) {
+      identity = active.identity
+    }
+    groups.push({ family, credentialed: slots.some(slot => slot.signedIn), identity, slots })
+  }
+  if (groups != held.groups || claudePlan != held.plan) {
+    held = { groups, epoch: held.epoch + 1, plan: claudePlan }
+  }
+}
+
+door function deriveFamilySlotGroups(): FamilySlotGroup[] {
+  return held.groups
+}
+
+door function signInLedgerEpoch(): int {
+  return held.epoch
+}
+
+door function claudePlan(): string {
+  return held.plan
+}
+
+function familySlotGroup(family: string): FamilySlotGroup | null {
+  return deriveFamilySlotGroups().find(group => group.family == family)
+}
+
+function credentialed(family: string): bool {
+  return familySlotGroup(family)?.credentialed ?? false
+}
+
+function activeSlot(family: string): AccountSlot | null {
+  return sendingSlot(familySlotGroup(family)?.slots ?? [])
+}
