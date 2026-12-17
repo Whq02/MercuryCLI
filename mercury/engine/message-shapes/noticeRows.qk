@@ -1,0 +1,42 @@
+const ROW_SECOND_CLOCK_GAP_MS = 60000
+
+type TaskNotice = { plate: string, outcome: string, status: string, lines: string[] }
+
+function noticeLines(text: string): string[] {
+  let lines: string[] = []
+  for (const line of wrap.plain(text).split("\n")) {
+    const kept = line.trimEnd()
+    if (kept.trim() != "") {
+      lines.push(kept)
+    }
+  }
+  return lines
+}
+
+function taskStatusOf(kind: string): string {
+  switch (kind) {
+    case "result":
+      return "completed"
+    case "blocker":
+      return "failed"
+    case "stopped":
+      return "killed"
+  }
+  return kind
+}
+
+function crewmateSummary(description: string, status: string, said: string): string {
+  switch (status) {
+    case "completed":
+      return `Crewmate "${description}" completed`
+    case "failed":
+      return `Crewmate "${description}" failed: ${noticeLines(said).join(" ")}`
+    case "killed":
+      return `Crewmate "${description}" was stopped`
+  }
+  return `Crewmate "${description}" was ${crewFacts.CREW_INTERRUPTED_BY_OPERATOR_WORDS}`
+}
+
+function taskNoticeBlock(description: string, status: string, result: string): TaskNotice {
+  return { plate: `[Crewmate] ${description}`, outcome: status == "killed" ? "stopped" : status, status, lines: noticeLines(result) }
+}

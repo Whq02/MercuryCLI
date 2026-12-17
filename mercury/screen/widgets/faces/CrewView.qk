@@ -218,8 +218,16 @@ function CrewView(state: AppStateStore.AppState, columns: int, termRows: int, bo
   return widgetsComponents.CommandCenter(center, body, boxWidth, termRows, false, tokens)
 }
 
+function boardRows(state: AppStateStore.AppState): boardChat.ChatRow[] {
+  let descriptions: Map<string, string> = new Map()
+  for (const seat of state.crew) {
+    descriptions.set(seat.name, seat.description == "" ? seat.name : seat.description)
+  }
+  return boardChat.chatRows(state.boardLines, state.crew.map(seat => seat.name), descriptions)
+}
+
 function SwarmPanel(state: AppStateStore.AppState, width: int, height: int, tokens: mercuryTokens.Tokens): string[] {
-  return boardImplementation.view(state.boardRows, state.crewView.board, width, height, tokens)
+  return boardImplementation.view(boardRows(state), state.crewView.board, width, height, tokens)
 }
 
 function openRow(mut state: AppStateStore.AppState, row: Row) {
@@ -246,7 +254,7 @@ function press(mut state: AppStateStore.AppState, key: keys.Key, columns: int, t
   }
   if (state.crewView.boardTab) {
     let board = state.crewView.board
-    if (boardImplementation.press(board, state.boardRows, key, max(1, columns - 6), max(1, termRows - 8), useMercuryTokens.tokens())) {
+    if (boardImplementation.press(board, boardRows(state), key, max(1, columns - 6), max(1, termRows - 8), useMercuryTokens.tokens())) {
       crewView.closeCrewView(state)
     }
     state.crewView.board = board

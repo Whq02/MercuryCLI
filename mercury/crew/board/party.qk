@@ -1,0 +1,23 @@
+const SWARM_LAUNCHED = "Swarm launched"
+const JOINED = "joined"
+
+function addressedWords(text: string, to: string): string {
+  for (const word of wrap.plain(text).split("\n").join(" ").split(" ")) {
+    if (word.startsWith(`@${to}`) && boardLabelKey(word.slice(1)) == boardLabelKey(to)) {
+      return text
+    }
+  }
+  return `@${to} ${text}`
+}
+
+function boardLabelKey(label: string): string {
+  let end = label.length
+  while (end > 0 && !named(label.charCodeAt(end - 1))) {
+    end -= 1
+  }
+  return label.slice(0, end).toLowerCase()
+}
+
+function named(code: int): bool {
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95 || code == 45
+}

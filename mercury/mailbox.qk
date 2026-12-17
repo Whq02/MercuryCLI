@@ -21,7 +21,7 @@ door function open(name: string) {
   closing.delete(name)
 }
 
-type Post = { from: string, to: string, kind: string, text: string }
+type Post = { from: string, to: string, kind: string, text: string, via?: string }
 
 door function write(line: Post): bool uses files, screen, clock {
   if (line.kind == "stop") {
@@ -37,7 +37,8 @@ door function write(line: Post): bool uses files, screen, clock {
     } catch (e: NotFound) {
       before = ""
     }
-    const row = `{"from":${crew.quoted(line.from)},"to":${crew.quoted(line.to)},"kind":${crew.quoted(line.kind)},"text":${crew.quoted(line.text)},"at":${clock.now()}}\n`
+    const via = line.via ?? ""
+    const row = `{"from":${crew.quoted(line.from)},"to":${crew.quoted(line.to)},"kind":${crew.quoted(line.kind)},"text":${crew.quoted(line.text)},"at":${clock.now()}${via == "" ? "" : `,"via":${crew.quoted(via)}`}}\n`
     files.writeIn(".", path, before + row)
     fresh = fresh || (line.to == crew.LEAD && line.kind != "stopped")
     return true

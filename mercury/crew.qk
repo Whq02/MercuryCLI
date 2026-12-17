@@ -8,8 +8,12 @@ const OPERATOR = "@operator"
 const SAY = "say"
 const RESUME = "resume"
 const PAUSE_IN_FORCE = "The operator pause is still in force."
+const VIA_LAUNCH = "launch"
+const VIA_REPLY = "reply"
+const VIA_MESSAGE = "message"
 
-type Line = { from: string, to: string, kind: string, text: string, at: int }
+type Line = { from: string, to: string, kind: string, text: string, at: int, via: string }
+type Heading = { from: string, kind: string, length: int }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
 type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, phase?: string, streamed?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
@@ -348,7 +352,11 @@ function activity(call: dialog.Part): string {
   if (given.kind != "map") {
     return call.name
   }
-  const word = given.map.get(call.name == "shell" ? "command" : call.name == "Grep" || call.name == "Glob" ? "pattern" : call.name == "post" ? "to" : "path")
+  const verb = toolViewsRegistry.toolVerbFor(call.name, given)
+  if (verb != "") {
+    return verb
+  }
+  const word = given.map.get(call.name == "post" ? "to" : "path")
   return word == null || word.kind != "string" || word.string == "" ? call.name : brief(`${call.name} ${word.string}`)
 }
 
@@ -422,7 +430,7 @@ function obey(order: string) uses files, shell, screen, network, clock, random, 
 function tell(name: string, text: string): Told uses files, shell, screen, network, clock, random, secrets {
   const running = busy(name)
   if (held(name)) {
-    if (!mailbox.write({ from: OPERATOR, to: name, kind: SAY, text })) {
+    if (!mailbox.write({ from: OPERATOR, to: name, kind: SAY, text, via: VIA_MESSAGE })) {
       return { outcome: "refused", detail: prompts.cannotPost(name) }
     }
     pauseGate.lift(name)
@@ -437,7 +445,7 @@ function resume(name: string, kind: string, note: string): string uses files, sh
     if (busy(name)) {
       return crewFacts.CREW_RESUME_RUNNING_WORDS
     }
-    return mailbox.write({ from: OPERATOR, to: name, kind, text: note }) ? "" : prompts.cannotPost(name)
+    return mailbox.write({ from: OPERATOR, to: name, kind, text: note, via: VIA_MESSAGE }) ? "" : prompts.cannotPost(name)
   }
   if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT) || pauseGate.holds(name)) {
     return PAUSE_IN_FORCE
@@ -448,7 +456,7 @@ function resume(name: string, kind: string, note: string): string uses files, sh
   }
   const start = lines(board(name)).length
   mailbox.open(name)
-  if (!mailbox.write({ from: OPERATOR, to: name, kind, text: note })) {
+  if (!mailbox.write({ from: OPERATOR, to: name, kind, text: note, via: VIA_MESSAGE })) {
     return prompts.cannotPost(name)
   }
   chat.crewed(change(name, { state: "running", doing: THINKING, since: clock.now(), ended: 0, reason: "", phase: "requesting", streamed: 0 }))
@@ -543,7 +551,7 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
   }
   const made = kept ? prompts.keptCopy(name, HOME) : worktree.make(args)
   const start = lines(board(name)).length
-  if (!mailbox.write({ from: LEAD, to: name, kind: "ask", text: task })) {
+  if (!mailbox.write({ from: LEAD, to: name, kind: "ask", text: task, via: VIA_LAUNCH })) {
     fail tools.Refused { why: prompts.cannotLaunch(name) }
   }
   const shown = brief(engineModel.renderModelName(on.selector))
@@ -637,18 +645,49 @@ function news(): string uses files {
 }
 
 function posted(text: string): bool {
+  return heading(text) != null
+}
+
+function heading(text: string): Heading | null {
   const end = text.indexOf("): ")
   const open = text.indexOf(" (")
   if (open < 1 || end < open) {
-    return false
+    return null
   }
   const kind = text.slice(open + 2, end)
   try {
     worktree.checked(text.slice(0, open))
   } catch (e: tools.Refused) {
-    return false
+    return null
   }
-  return kind == "ask" || kind == "answer" || kind == "result" || kind == "blocker" || kind == "correction" || kind == "stopped" || kind == INTERRUPTED
+  if (kind == "ask" || kind == "answer" || kind == "result" || kind == "blocker" || kind == "correction" || kind == "stopped" || kind == INTERRUPTED) {
+    return { from: text.slice(0, open), kind, length: end + 3 }
+  }
+  return null
+}
+
+function hearing(text: string): Line[] {
+  let found: Line[] = []
+  for (const chunk of text.split("\n\n")) {
+    const head = heading(chunk)
+    if (head != null) {
+      found.push({ from: head.from, to: LEAD, kind: head.kind, text: chunk.slice(head.length), at: 0, via: "" })
+    } else if (found.length > 0) {
+      const last = found[found.length - 1]
+      found[found.length - 1] = { ...last, text: `${last.text}\n\n${chunk}` }
+    }
+  }
+  return found
+}
+
+function origin(board: Line[], heard: Line): Line {
+  for (let i = board.length - 1; i >= 0; i -= 1) {
+    const row = board[i]
+    if (row.to == LEAD && row.from == heard.from && row.kind == heard.kind && row.text == heard.text) {
+      return row
+    }
+  }
+  return heard
 }
 
 function stop(name: string): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
@@ -800,23 +839,22 @@ function line(row: string): Line {
   try {
     const given = json.parse(row)
     const stamped = given != null && given.kind == "map" ? given.map.get("at") : null
-    const args = tools.only(given, stamped == null ? 4 : 5)
-    return { from: tools.field(args, "from"), to: tools.field(args, "to"), kind: tools.field(args, "kind"), text: tools.field(args, "text"), at: stamped != null && stamped.kind == "int" ? stamped.int : 0 }
+    const road = given != null && given.kind == "map" ? given.map.get("via") : null
+    const args = tools.only(given, 4 + (stamped == null ? 0 : 1) + (road == null ? 0 : 1))
+    return { from: tools.field(args, "from"), to: tools.field(args, "to"), kind: tools.field(args, "kind"), text: tools.field(args, "text"), at: stamped != null && stamped.kind == "int" ? stamped.int : 0, via: road != null && road.kind == "string" ? road.string : "" }
   } catch (e: tools.Refused | json.BadJson) {
-    return { from: "", to: "", kind: "", text: row, at: 0 }
+    return { from: "", to: "", kind: "", text: row, at: 0, via: "" }
   }
 }
 
-function boardRows(): boardChat.ChatRow[] uses files {
+function boardLines(): Line[] uses files {
   let all: Line[] = lines(board(LEAD))
-  let names: string[] = []
   for (const seat of seated()) {
-    names.push(seat.name)
     for (const row of lines(board(seat.name))) {
       all.push(row)
     }
   }
-  return boardChat.chatRows(all, names)
+  return all
 }
 
 function asked(selector: string, name: string, effort: string): dialog.Request {
@@ -889,9 +927,9 @@ function seat(name: string, start: int): int uses files, shell, screen, network,
       chat.crewed(change(name, status == 0 ? { state: "idle", doing: "", last: brief(said), ended: clock.now() } : status == 130 ? { state: "idle", doing: "", last: INTERRUPTED, ended: clock.now(), reason: cutShort ? prompts.SEAT_INTERRUPTED : "" } : { state: "failed", doing: "", last: brief(why == "" ? said : why), ended: clock.now() }))
       try {
         if (cutShort) {
-          mailbox.write({ from: name, to: LEAD, kind: INTERRUPTED, text: prompts.SEAT_CUT })
+          mailbox.write({ from: name, to: LEAD, kind: INTERRUPTED, text: prompts.SEAT_CUT, via: VIA_REPLY })
         } else if (status != 130 && !batch.operator) {
-          mailbox.write({ from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: said })
+          mailbox.write({ from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: said, via: VIA_REPLY })
         }
       } catch (e: Interrupted) {
         chat.told(name, `seat ${name}: its report was interrupted`)
@@ -905,7 +943,7 @@ function seat(name: string, start: int): int uses files, shell, screen, network,
 
 function goodbye(name: string): int uses files, screen, clock {
   try {
-    mailbox.write({ from: name, to: LEAD, kind: "stopped", text: stopping(name) ? prompts.SEAT_INTERRUPTED : prompts.seatStopped(name) })
+    mailbox.write({ from: name, to: LEAD, kind: "stopped", text: stopping(name) ? prompts.SEAT_INTERRUPTED : prompts.seatStopped(name), via: VIA_REPLY })
   } catch (e: Interrupted) {
     return goodbye(name)
   }

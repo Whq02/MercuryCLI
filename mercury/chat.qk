@@ -427,8 +427,12 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
   follow()
   index()
   hint()
+  boarded(crew.boardLines())
   while (true) {
     const act = await spawn asked()
+    if (act.kind == "board") {
+      boarded(crew.boardLines())
+    }
     const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "order" ? obeyed(act.text, chatting) : commanded(chatting, act.text)
     if (ran == "close") {
       end()
@@ -487,7 +491,7 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       copy(text)
     }
     if (boarding(clock.now())) {
-      boarded(crew.boardRows())
+      boarded(crew.boardLines())
     }
   }
   return 0
@@ -1067,9 +1071,9 @@ door function boarding(now: int): bool {
   return true
 }
 
-door function boarded(rows: boardChat.ChatRow[]) {
+door function boarded(lines: crew.Line[]) {
   if (app != null) {
-    app.state.boardRows = rows
+    app.state.boardLines = lines
   }
 }
 
@@ -1381,6 +1385,7 @@ function paint(mut s: Screen, now: int) uses screen {
     return
   }
   s.state.now = now
+  s.state.columns = columns
   if (s.noted != "") {
     s.state.composer.notice = { text: s.noted, until: now + NOTICE }
     s.noted = ""

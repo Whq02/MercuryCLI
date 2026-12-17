@@ -10,17 +10,20 @@ function chatSeatSlot(seats: string[], agent: string): int | null {
   return at < 0 ? null : at + 1
 }
 
-function chatRows(lines: crew.Line[], seats: string[]): ChatRow[] {
+function chatRows(lines: crew.Line[], seats: string[], descriptions: Map<string, string>): ChatRow[] {
   let rows: ChatRow[] = []
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]
-    if (line.kind == "" || line.kind == "stop") {
+    if (line.kind == "" || line.kind == "stop" || line.via == crew.VIA_LAUNCH) {
       continue
     }
-    const name = line.from == crew.OPERATOR ? "you" : line.from
+    const name = line.from == crew.OPERATOR ? crew.LEAD : line.from
+    const said = party.addressedWords(line.text, line.to)
     rows.push({
-      id: `${i}`, at: line.at, name, colorName: name, slot: chatSeatSlot(seats, line.from), kind: line.kind,
-      text: line.to == crew.LEAD ? line.text : `@${line.to} ${line.text}`, thread: `${i}`, reply: false, traffic: false
+      id: `${i}`, at: line.at, name, colorName: name, slot: chatSeatSlot(seats, name),
+      kind: line.via == crew.VIA_REPLY ? "notice" : line.via == crew.VIA_MESSAGE ? "message" : line.kind,
+      text: line.via == crew.VIA_REPLY ? noticeRows.crewmateSummary(descriptions.get(line.from) ?? line.from, noticeRows.taskStatusOf(line.kind), line.text) : said,
+      thread: `${i}`, reply: false, traffic: line.via != ""
     })
   }
   return rows.sorted((a, b) => a.at - b.at)
