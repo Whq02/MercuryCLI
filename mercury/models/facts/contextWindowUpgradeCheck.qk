@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function getUpgradeMessage(model: string): string | null fails NotYet {
+  fail NotYet { asked: `the larger-window tip for ${model}` }
+}

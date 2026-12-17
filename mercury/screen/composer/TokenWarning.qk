@@ -1,0 +1,20 @@
+type Line = { text: string, error: bool }
+
+function upgradeTip(model: string): string {
+  const tip = contextWindowUpgradeCheck.getUpgradeMessage(model) catch (e: contextWindowUpgradeCheck.NotYet) {
+    return ""
+  }
+  return tip == null ? "" : ` \u{b7} ${tip}`
+}
+
+function TokenWarning(tokenUsage: int, model: string, s: autoFoldWindow.Seated, foldLine: int | null, suppressed: bool): Line | null uses shell {
+  const warning = autoFoldWindow.calculateTokenWarningState(tokenUsage, s, null, foldLine == null ? { kind: "unset" } : { kind: "line", tokens: foldLine })
+  if (warning.level == "ok" || suppressed) {
+    return null
+  }
+  if (autoFoldWindow.isAutoFoldEnabled(s)) {
+    return { text: `Context left until auto-compact: ${warning.pctLeft}%${upgradeTip(model)}`, error: false }
+  }
+  const envKill = !flagRegistry.flagEnabled("MERCURY_COMPACT") ? " (MERCURY_COMPACT=0 set)" : !flagRegistry.flagEnabled("MERCURY_AUTO_COMPACT") ? " (MERCURY_AUTO_COMPACT=0 set)" : " \u{2014} /config re-enables it"
+  return { text: `Context low (${warning.pctLeft}% remaining) \u{b7} auto-compact is off${envKill} \u{b7} /compact summarizes now${upgradeTip(model)}`, error: true }
+}

@@ -193,6 +193,9 @@ function makeRequest(target: route.Target, mut request: dialog.Request, mut sess
   }
   const count = result != null ? result.truePostFoldTokenCount : max(0, (asked.measuredRawTokenCount ?? messageContextFill.messageContextFill(request.history).tokens) - freed)
   const working = windowHold.workingWindow(seat, seated, count)
+  if (seat == "") {
+    chat.gauged(TokenWarning.TokenWarning(count, request.model, seated, working.foldLine, foldWarningSuppression.getSnapshot()))
+  }
   const headFoldFailed = (asked.consecutiveFailures ?? 0) > (prior == null ? 0 : prior.consecutiveFailures ?? 0)
   if (autoFoldWindow.calculateTokenWarningState(count, seated, null, { kind: "line", tokens: working.foldLine }).level != "blocked") {
     if (headFoldFailed && count >= autoFoldWindow.getBlockingLimit(seated, null)) {
