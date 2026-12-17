@@ -1,0 +1,46 @@
+const ENTRIES_WINDOW_SHARE = 5
+const ENTRIES_OVERSHOOT_SHARE = 10
+
+type Entry = { from: string, to: string, text: string }
+
+type Split = { entry: string, now: string }
+
+function split(answer: string): Split {
+  const lines = prompts.cleanedSummary(answer).split("\n")
+  const start = lines.length > 0 && lines[0].trim() == "Summary:" ? 1 : 0
+  for (let i = start; i < lines.length; i += 1) {
+    if (lines[i].startsWith("6. ")) {
+      return { entry: lines.slice(start, i).join("\n").trim(), now: lines.slice(i).join("\n").trim() }
+    }
+  }
+  return { entry: lines.slice(start).join("\n").trim(), now: "" }
+}
+
+function headed(entry: Entry): string {
+  return `${prompts.entryHeading(entry.from, entry.to)}\n${entry.text}`
+}
+
+function recap(entries: Entry[], now: string): string {
+  let blocks = [`${prompts.TURNOVER_INTRO}\n${prompts.ENTRIES_ORDER}`]
+  for (const entry of entries) {
+    blocks.push(headed(entry))
+  }
+  if (now != "") {
+    blocks.push(`${prompts.NOW_HEADING}\n${now}`)
+  }
+  blocks.push(prompts.SUMMARY_STYLE_NOTE)
+  return blocks.join("\n\n")
+}
+
+function tokens(entries: Entry[]): int {
+  let quarters = 0
+  for (const entry of entries) {
+    quarters += headed(entry).length
+  }
+  return (quarters + 3) / 4
+}
+
+function over(entries: Entry[], window: int): bool {
+  const cap = window / ENTRIES_WINDOW_SHARE
+  return entries.length >= 2 && tokens(entries) > cap + cap / ENTRIES_OVERSHOOT_SHARE
+}

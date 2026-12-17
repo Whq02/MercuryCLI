@@ -102,18 +102,31 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   }
   const now = clock.now()
   const carried = history.slice(history.length - kept).map(turn => verbatimTail.carried(turn))
-  const landed = fixed + roughTokenEstimation.roughTokenCountEstimationForMessages([{ role: "user", parts: [dialog.text(prompts.foldSummaryMessage(answered.text))] }, ...carried])
+  const zone = localtime.load()
+  const stamps = head.filter(turn => turn.at != null).map(turn => entryPage.stampLocal(zone, turn.at ?? 0))
+  const from = stamps.length > 0 ? stamps[0] : ""
+  const to = stamps.length > 0 ? stamps[stamps.length - 1] : ""
+  const parts = foldEntries.split(answered.text)
+  const entries: foldEntries.Entry[] = [...past.entries, { from, to, text: parts.entry }]
+  const landed = fixed + roughTokenEstimation.roughTokenCountEstimationForMessages([{ role: "user", parts: [dialog.text(foldEntries.recap(entries, parts.now == "" ? past.now : parts.now))] }, ...carried])
   const facts: conversation.Fold = { rounds: tail.roundsKept, tail: tail.estimatedTokens, budget: tail.tokenBudget, reason: tail.reason, before: context, after: landed }
   if (failure == "" && landed >= context) {
     failure = `${NOTHING_TO_FOLD_YET_KEY}a summary would not shrink the ${formatTokens(context)} tokens.`
   }
-  if (failure != "" || !conversation.folded(chatting.kept, now, answered.text, history.length - kept, kept, facts)) {
+  if (failure != "" || !conversation.folded(chatting.kept, now, answered.text, history.length - kept, kept, facts, from, to)) {
     chat.settled(history, usage, now)
     return refused(chatting, failure == "" ? "Error during compaction: the record could not be written" : failure)
   }
   const offered = prompts.rulesIn(answered.text)
   if (offered != null) {
     conversation.ruled(chatting.kept, now, operatorRules.checked(offered, past.rules, history, history.length - kept))
+  }
+  if (foldEntries.over(entries, factsCapabilities.resolveContextWindow(chatting.selector).effectiveWindow)) {
+    const merging: dialog.Request = { ...request, tools: [], history: [{ role: "user", parts: [dialog.text(prompts.mergeAsk(foldEntries.headed(entries[0]), foldEntries.headed(entries[1])))] }], effort: asking.effort }
+    const one = sideQuestion.ask(chatting.target, merging, "", 1, "")
+    if (one.reply.fault == null && one.text.trim() != "" && !chat.stopped()) {
+      conversation.merged(chatting.kept, clock.now(), one.text.trim())
+    }
   }
   chat.renewed(conversation.past(chatting.kept.record), usage, now)
   chat.view(manualFoldDisplayText(history.length - kept, context, landed, kept))
