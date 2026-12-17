@@ -1,0 +1,63 @@
+type Landed = { keep: int, rounds: int, tokens: int, budget: int, reason: string, results: pruneToolResults.Replacement[], truePostFoldTokenCount: int }
+
+function postFoldOverThresholdMessage(estimate: int, threshold: int): string {
+  return `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: the summary and the kept tail still estimate ${estimate} tokens against a ${threshold}-token threshold. The original context is kept whole; nothing moved. Start a fresh conversation with /clear.`
+}
+
+function estimate(history: dialog.Turn[], keep: int, n: foldTail.Needs, folded: Map<string, string>): int {
+  const from = history.length - keep
+  return n.base + verbatimTail.askTokens(n.ask, from) + verbatimTail.verbatimTailTokens(verbatimTail.withFoldedResults(history.slice(from), folded))
+}
+
+function landFold(history: dialog.Turn[], choice: foldTail.Choice, n: foldTail.Needs, before: int, splitRounds: int): Landed fails foldLimits.Failed {
+  const chosen = choice.tail
+  let folded: Map<string, string> = new Map()
+  let landed: Landed = { keep: 0, rounds: 0, tokens: 0, budget: n.tokenBudget, reason: n.keepTail ? "no-complete-tail" : "disabled", results: [], truePostFoldTokenCount: 0 }
+  if (chosen != null) {
+    landed = { ...landed, keep: chosen.keep, rounds: chosen.roundsKept, tokens: chosen.estimatedTokens, budget: chosen.tokenBudget, reason: chosen.reason }
+  }
+  landed.truePostFoldTokenCount = estimate(history, landed.keep, n, folded)
+  const room = n.landing == null ? n.ceiling : n.landing
+  const widest = landed
+  while (room != null && choice.foldTarget == null && landed.truePostFoldTokenCount >= room && landed.rounds > max(1, splitRounds)) {
+    const narrower = verbatimTail.computeVerbatimRecentTail(history, { tokenBudget: n.tokenBudget, maxRounds: landed.rounds - 1, ask: n.ask, fit: null })
+    if (narrower == null) {
+      break
+    }
+    landed = { ...landed, keep: narrower.keep, rounds: narrower.roundsKept, tokens: narrower.estimatedTokens, budget: narrower.tokenBudget, reason: "request-budget" }
+    landed.truePostFoldTokenCount = estimate(history, landed.keep, n, folded)
+  }
+  if (room != null && landed.keep > 0) {
+    const target = choice.foldTarget ?? room
+    const from = history.length - landed.keep
+    for (const result of verbatimTail.foldableResults(history.slice(from))) {
+      if (landed.truePostFoldTokenCount < target) {
+        break
+      }
+      const placeholder = verbatimTail.foldedResultPlaceholder(result)
+      folded.set(result.id, placeholder)
+      landed.results.push({ id: result.id, text: placeholder })
+      landed.truePostFoldTokenCount = estimate(history, landed.keep, n, folded)
+      landed.tokens = landed.truePostFoldTokenCount - n.base
+      landed.reason = "request-budget"
+    }
+  }
+  const landing = n.landing
+  const ceiling = n.ceiling
+  if (landing != null && landed.truePostFoldTokenCount >= landing && landed.keep > 0) {
+    if (widest.keep > 0 && (ceiling == null || widest.truePostFoldTokenCount < ceiling)) {
+      landed = widest
+    }
+    landed.reason = "no-room"
+  }
+  if (ceiling != null && landed.truePostFoldTokenCount >= ceiling) {
+    const wall = n.wall
+    if (wall == null || landed.truePostFoldTokenCount >= before) {
+      fail foldLimits.Failed { message: postFoldOverThresholdMessage(landed.truePostFoldTokenCount, ceiling), cause: "error" }
+    }
+    if (landed.truePostFoldTokenCount >= wall) {
+      fail foldLimits.Failed { message: postFoldOverThresholdMessage(landed.truePostFoldTokenCount, wall), cause: "error" }
+    }
+  }
+  return landed
+}

@@ -1,0 +1,57 @@
+type FoldMeter = { context: int, fixed: int, carry: int, before: int, reading: int }
+
+function count(m: FoldMeter, rows: dialog.Turn[]): int {
+  return m.fixed + m.carry + roughTokenEstimation.roughTokenCountEstimationForMessages(rows)
+}
+
+function standing(history: dialog.Turn[]): dialog.Turn[] {
+  return history.map(turn => verbatimTail.withoutThinking(turn))
+}
+
+function thinkingIn(rows: dialog.Turn[]): int {
+  return max(0, roughTokenEstimation.roughTokenCountEstimationForMessages(rows) - roughTokenEstimation.roughTokenCountEstimationForMessages(standing(rows)))
+}
+
+function uncarriedThinkingInUsage(history: dialog.Turn[]): int {
+  let usageIndex = -1
+  let outputTokens = 0
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const usage = messageContextFill.getTokenUsage(history[index])
+    if (usage != null) {
+      usageIndex = index
+      outputTokens = max(0, usage.output)
+      break
+    }
+  }
+  if (usageIndex == -1) {
+    return 0
+  }
+  const response = [history[usageIndex]]
+  const rawResponse = roughTokenEstimation.roughTokenCountEstimationForMessages(response)
+  const rawThinking = thinkingIn(response)
+  let anchorThinking = 0
+  if (rawThinking > 0 && rawResponse > 0 && outputTokens > 0) {
+    const share: float = rawThinking
+    const whole: float = rawResponse
+    const spent: float = outputTokens
+    anchorThinking = Math.round(spent * (share / whole))
+  }
+  return anchorThinking + thinkingIn(history.slice(usageIndex + 1))
+}
+
+function createFoldMeter(history: dialog.Turn[], carry: dialog.Turn[], fixed: int): FoldMeter {
+  const fill = messageContextFill.messageContextFill(history)
+  const carried = roughTokenEstimation.roughTokenCountEstimationForMessages(carry)
+  const before = fixed + carried + roughTokenEstimation.roughTokenCountEstimationForMessages(standing(history))
+  const reading = fill.source == "usage" ? max(0, fill.tokens - uncarriedThinkingInUsage(history)) : min(fill.tokens, before)
+  return { context: fill.tokens, fixed, carry: carried, before, reading }
+}
+
+function contextAfterFold(context: int, before: int, after: int): int {
+  const saved = before - after
+  return saved < context ? context - saved : context * after / max(1, before)
+}
+
+function afterFold(m: FoldMeter, landed: int): int {
+  return contextAfterFold(m.reading, m.before, landed)
+}

@@ -1,0 +1,24 @@
+function progress(seat: string, event: foldStatus.FoldProgressEvent) {
+  if (seat == "") {
+    chat.foldEvent(event)
+  }
+}
+
+function began(seat: string, trigger: foldStatus.FoldTrigger, now: int) {
+  if (seat == "") {
+    chat.foldBegan(trigger, now)
+  }
+}
+
+function ended(seat: string, exit: foldStatus.FoldExit, now: int, reason: string) {
+  foldBound.dispose(seat)
+  if (seat == "") {
+    chat.foldEnded(exit, now, reason)
+  }
+}
+
+function notifyFoldError(message: string) uses screen {
+  if (message != foldLimits.ERROR_MESSAGE_USER_ABORT && !foldLimits.isNothingToFoldMessage(message)) {
+    chat.note(`Compaction error: ${message}`)
+  }
+}

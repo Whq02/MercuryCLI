@@ -15,6 +15,14 @@ type Tail = { keep: int, roundsKept: int, tokenBudget: int, estimatedTokens: int
 
 type FoldableResult = { id: string, name: string, file: string, bytes: int }
 
+function isMercuryFoldKeepTailEnabled(): bool uses shell {
+  const flag = flagRegistry.flagEnv("MERCURY_COMPACT_KEEP_TAIL")
+  if (flag == "0" || (flag ?? "").toLowerCase() == "false") {
+    return false
+  }
+  return envUtils.isEnvTruthy(flag) || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_CTX_COMPACTION")) || derived.isMercurySubstrateProfileOn()
+}
+
 function getFoldTailTokenBudget(window: int): int {
   return window / FOLD_TAIL_WINDOW_SHARE
 }

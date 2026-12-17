@@ -1,0 +1,33 @@
+type Summariser = { target: route.Target, base: dialog.Request, seat: string, family: string, rules: string, instructed: bool }
+
+function sent(target: route.Target, request: dialog.Request): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  return provider.receive(target, request, false)
+}
+
+function projected(history: dialog.Turn[]): dialog.Turn[] {
+  const rewound = checkpointRewind.projectRewoundWindows(history) catch (e: checkpointRewind.NotYet) {
+    return history
+  }
+  return rewound
+}
+
+function runSummarization(s: Summariser, messages: dialog.Turn[], asked: dialog.Turn[], estTokens: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
+  const asking: dialog.Request = { ...s.base, history: [...projected(messages), ...asked], querySource: "compact", skipCacheWrite: true }
+  foldBound.armFoldBound(s.seat, s.family, estTokens, clock.now())
+  const reply = await spawn sent(s.target, conversation.tailed(asking, s.rules))
+  if (foldBound.hitDeadline(s.seat)) {
+    fail foldLimits.Failed { message: foldBound.ERROR_MESSAGE_FOLD_TIMEOUT, cause: "error" }
+  }
+  if (crew.halted(s.seat)) {
+    fail foldLimits.Failed { message: foldLimits.ERROR_MESSAGE_USER_ABORT, cause: "abort" }
+  }
+  const fault = reply.fault
+  if (fault == null || summaryCheck.summaryAnswerFault(reply, s.instructed) != null || refusals.isOverflowAnswer(fault, s.family) || summaryCheck.summaryRefusedByModel(reply)) {
+    return reply
+  }
+  const malformed = refusals.malformedHistoryRefusalOf(fault, s.family)
+  if (malformed != null) {
+    fail foldLimits.Failed { message: malformed, cause: "history" }
+  }
+  fail foldLimits.Failed { message: fault.kind == "cut_off" || fault.message == "" ? foldLimits.ERROR_MESSAGE_INCOMPLETE_RESPONSE : fault.message, cause: "error" }
+}

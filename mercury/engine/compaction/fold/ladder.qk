@@ -1,0 +1,239 @@
+type FoldLadder = { noSummaryRetries: int, instructed: bool, budgetTokens: int | null }
+
+function newFoldLadder(instructed: bool, budgetTokens: int | null): FoldLadder {
+  return { noSummaryRetries: 0, instructed, budgetTokens }
+}
+
+function summaryRefused(s: summarise.Summariser, reply: dialog.Reply): bool {
+  const fault = reply.fault
+  return fault != null && refusals.isOverflowAnswer(fault, s.family)
+}
+
+function overflowGapOf(s: summarise.Summariser, reply: dialog.Reply): int | null {
+  const fault = reply.fault
+  if (fault == null) {
+    return null
+  }
+  const signal = overflowSignal.classifyOverflowFault({ family: s.family, status: fault.status ?? null, code: "", message: fault.message, measured: null })
+  return signal == null ? null : overflowSignal.overflowGapTokens(signal)
+}
+
+function userTurn(text: string): dialog.Turn {
+  return { role: "user", parts: [dialog.text(text)] }
+}
+
+function summariseRefusingCalls(s: summarise.Summariser, messages: dialog.Turn[], promptText: string, mut ladder: FoldLadder): dialog.Reply uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
+  const estTokens = pruneToolResults.estimateContextTokens(messages)
+  const prompt = userTurn(promptText)
+  const response = summarise.runSummarization({ ...s, instructed: ladder.instructed }, messages, [prompt], estTokens)
+  if (response.fault != null || summaryCheck.outputLimit(response.stop)) {
+    return response
+  }
+  let refused: dialog.Part[] = []
+  for (const part of response.parts) {
+    if (part.kind == "call") {
+      refused.push(dialog.result(part.id, prompts.FOLD_CALL_REFUSAL, true))
+    }
+  }
+  if (refused.length == 0 || summaryCheck.summaryAnswerFault(response, false) == null) {
+    return response
+  }
+  refused.push(dialog.text(prompts.NO_TOOLS_TRAILER))
+  return summarise.runSummarization({ ...s, instructed: ladder.instructed }, messages, [prompt, { role: "assistant", parts: response.parts }, { role: "user", parts: refused }], estTokens)
+}
+
+function foldLadderExhausted(message: string): bool {
+  return message.startsWith(foldLimits.ERROR_MESSAGE_PROMPT_TOO_LONG) || message.startsWith(foldLimits.ERROR_MESSAGE_NO_SUMMARY)
+}
+
+function overflowExhaustedWords(gap: int | null): string {
+  return `the last part sent was refused over the window${gap != null && gap > 0 ? ` by ${overflowSignal.fmt(gap)} tokens` : ""}`
+}
+
+function isFoldCapsule(turn: dialog.Turn): bool {
+  return turn.role == "user" && turn.parts.length > 0 && turn.parts[0].kind == "text" && turn.parts[0].text.startsWith(prompts.TURNOVER_INTRO)
+}
+
+function partCapsule(summary: string): dialog.Turn {
+  return userTurn(`${prompts.PART_SUMMARY_MARKER}\n\n${summary}`)
+}
+
+function messageAsText(turn: dialog.Turn): string {
+  let parts: string[] = []
+  for (const part of turn.parts) {
+    switch (part.kind) {
+      case "text":
+        parts.push(part.text)
+      case "call":
+        parts.push(`[tool call ${part.name}] ${part.text}`)
+      case "result":
+        parts.push(`[tool result] ${part.text}`)
+      case "image":
+        parts.push("[image omitted]")
+      case "thinking":
+        continue
+    }
+  }
+  return `${turn.role}: ${parts.join("\n")}`
+}
+
+function splitTextForFold(text: string, chunkChars: int): string[] {
+  let chunks: string[] = []
+  let at = 0
+  while (at < text.length) {
+    const end = at + chunkChars >= text.length ? text.length : max(at + 1, utf8.start(text, at + chunkChars))
+    chunks.push(text.slice(at, end))
+    at = end
+  }
+  return chunks.length == 0 ? [""] : chunks
+}
+
+function partChunkChars(ladder: FoldLadder): int {
+  const budget = ladder.budgetTokens
+  return budget == null ? foldLimits.PART_TEXT_CHUNK_CHARS : min(foldLimits.PART_TEXT_CHUNK_CHARS, max(foldLimits.PART_TEXT_CHUNK_FLOOR_CHARS, budget * 4))
+}
+
+function rounds(rows: dialog.Turn[]): dialog.Turn[][] {
+  const starts = groupByApiRound.groupMessagesByApiRound(rows)
+  let out: dialog.Turn[][] = []
+  for (let g = 0; g < starts.length; g += 1) {
+    out.push(rows.slice(starts[g], g + 1 < starts.length ? starts[g + 1] : rows.length))
+  }
+  return out
+}
+
+function flat(groups: dialog.Turn[][], from: int, to: int): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (let g = from; g < to; g += 1) {
+    for (const turn of groups[g]) {
+      out.push(turn)
+    }
+  }
+  return out
+}
+
+function workingOf(rows: dialog.Turn[]): dialog.Turn[] {
+  return rows.filter(turn => !isFoldCapsule(turn))
+}
+
+function summarizeTextInParts(s: summarise.Summariser, text: string, chunkChars: int, promptText: string, mut ladder: FoldLadder): string | null uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
+  let summaries: string[] = []
+  for (const chunk of splitTextForFold(text, chunkChars)) {
+    const response = summariseRefusingCalls(s, [userTurn(chunk)], promptText, ladder)
+    const refused = summaryRefused(s, response)
+    if (!refused && summaryCheck.summaryAnswerFault(response, ladder.instructed) == null) {
+      summaries.push(summaryCheck.validateSummary(response, ladder.instructed))
+      continue
+    }
+    if (!refused) {
+      ladder.noSummaryRetries += 1
+      if (ladder.noSummaryRetries > foldLimits.NO_SUMMARY_RETRY_LIMIT) {
+        return null
+      }
+    }
+    if (chunkChars <= foldLimits.PART_TEXT_CHUNK_FLOOR_CHARS) {
+      return null
+    }
+    const narrowerChars = max(foldLimits.PART_TEXT_CHUNK_FLOOR_CHARS, chunkChars / 2)
+    if (chunk.length <= narrowerChars) {
+      return null
+    }
+    const narrower = summarizeTextInParts(s, chunk, narrowerChars, promptText, ladder)
+    if (narrower == null) {
+      return null
+    }
+    summaries.push(narrower)
+  }
+  return summaries.join("\n\n")
+}
+
+function foldAllAsText(s: summarise.Summariser, input: dialog.Turn[], promptText: string, mut ladder: FoldLadder): dialog.Turn[] | null uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
+  const working = workingOf(input)
+  if (working.length == 0) {
+    return null
+  }
+  const text = working.map(turn => messageAsText(turn)).filter(line => line != "").join("\n\n")
+  const summary = summarizeTextInParts(s, text, partChunkChars(ladder), promptText, ladder)
+  if (summary == null) {
+    return null
+  }
+  const capsule = partCapsule(summary)
+  if (pruneToolResults.estimateContextTokens([capsule]) >= pruneToolResults.estimateContextTokens(working)) {
+    return null
+  }
+  return [...input.filter(turn => isFoldCapsule(turn)), capsule]
+}
+
+function foldHeadIntoCapsule(s: summarise.Summariser, messages: dialog.Turn[], gap: int | null, promptText: string, mut ladder: FoldLadder): dialog.Turn[] | null uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
+  const groups = rounds(messages)
+  if (groups.length >= 2) {
+    const ahead = flat(groups, 0, groups.length - 1)
+    const coverable = gap == null || pruneToolResults.estimateContextTokens(workingOf(ahead)) >= gap
+    if (coverable && workingOf(ahead).length > 0) {
+      let dropCount = (groups.length + 1) / 2
+      if (gap != null) {
+        dropCount = 0
+        let freed = 0
+        while (dropCount < groups.length - 1 && freed < gap) {
+          freed += pruneToolResults.estimateContextTokens(workingOf(groups[dropCount]))
+          dropCount += 1
+        }
+      }
+      dropCount = max(1, min(dropCount, groups.length - 1))
+      while (dropCount < groups.length - 1 && workingOf(flat(groups, 0, dropCount)).length == 0) {
+        dropCount += 1
+      }
+      const head = flat(groups, 0, dropCount)
+      const working = workingOf(head)
+      if (working.length > 0) {
+        const partResponse = summarizeWithPtlRetry(s, working, promptText, ladder)
+        const capsule = partCapsule(summaryCheck.validateSummary(partResponse, ladder.instructed))
+        return [...head.filter(turn => isFoldCapsule(turn)), capsule, ...flat(groups, dropCount, groups.length)]
+      }
+    }
+  }
+  return foldAllAsText(s, messages, promptText, ladder)
+}
+
+function summarizeWithPtlRetry(s: summarise.Summariser, initialMessages: dialog.Turn[], promptText: string, mut ladder: FoldLadder): dialog.Reply uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
+  let messages = initialMessages
+  let before = pruneToolResults.estimateContextTokens(messages)
+  const bound = groupByApiRound.groupMessagesByApiRound(messages).length + foldLimits.PTL_RETRY_LIMIT
+  let fault: string | null = null
+  let lastGap: int | null = null
+  for (let attempt = 0; attempt <= bound; attempt += 1) {
+    if (attempt > 0) {
+      foldStatusAndRestore.progress(s.seat, { kind: "retry", attempt: attempt + 1 })
+    }
+    const response = summariseRefusingCalls(s, messages, promptText, ladder)
+    let folded: dialog.Turn[] | null = null
+    if (summaryRefused(s, response)) {
+      fault = null
+      lastGap = overflowGapOf(s, response)
+      if (attempt == bound) {
+        break
+      }
+      folded = foldHeadIntoCapsule(s, messages, lastGap, promptText, ladder)
+    } else {
+      fault = summaryCheck.summaryAnswerFault(response, ladder.instructed)
+      if (fault == null) {
+        return response
+      }
+      if (ladder.noSummaryRetries >= foldLimits.NO_SUMMARY_RETRY_LIMIT || attempt == bound) {
+        break
+      }
+      ladder.noSummaryRetries += 1
+      folded = foldHeadIntoCapsule(s, messages, null, promptText, ladder)
+    }
+    if (folded == null) {
+      break
+    }
+    const after = pruneToolResults.estimateContextTokens(folded)
+    if (after >= before && groupByApiRound.groupMessagesByApiRound(folded).length >= groupByApiRound.groupMessagesByApiRound(messages).length) {
+      break
+    }
+    before = after
+    messages = folded
+  }
+  fail foldLimits.Failed { message: fault == null ? `${foldLimits.ERROR_MESSAGE_PROMPT_TOO_LONG} (${overflowExhaustedWords(lastGap)})` : `${foldLimits.ERROR_MESSAGE_NO_SUMMARY}: ${fault}`, cause: "error" }
+}

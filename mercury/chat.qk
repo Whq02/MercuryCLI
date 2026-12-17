@@ -898,6 +898,30 @@ door function working(label: string, now: int) {
   }
 }
 
+door function foldBegan(trigger: foldStatus.FoldTrigger, now: int) {
+  if (app != null) {
+    app.state.folding = foldStatus.beginFoldStatus(trigger, now, false, false)
+  }
+}
+
+door function foldEvent(event: foldStatus.FoldProgressEvent) {
+  if (app != null) {
+    const status = app.state.folding
+    if (status != null) {
+      app.state.folding = foldStatus.foldStatusOnEvent(status, event)
+    }
+  }
+}
+
+door function foldEnded(exit: foldStatus.FoldExit, now: int, reason: string) {
+  if (app != null) {
+    const status = app.state.folding
+    if (status != null) {
+      app.state.folding = foldStatus.foldStatusExit(status, exit, now, reason)
+    }
+  }
+}
+
 door function screened(): bool {
   return app != null
 }

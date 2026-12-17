@@ -1,0 +1,73 @@
+const FOLD_STALL_MS = 120000
+const ERROR_MESSAGE_FOLD_TIMEOUT = "The summary call stalled and was stopped; the conversation is unchanged. Try again, or start fresh with /clear."
+
+type FoldBound = { firstByteMs: int, stallMs: int, lastAt: int, contentSeen: bool, timedOut: bool, chars: int }
+
+let bounds: Map<string, FoldBound> = new Map()
+
+function foldStallMsFor(route: string): int {
+  const idle = streamIdleBudget.streamIdleTimeoutMsForRoute(route) catch (e: streamIdleBudget.NotYet) {
+    return FOLD_STALL_MS
+  }
+  return max(FOLD_STALL_MS, idle)
+}
+
+function foldFirstByteAllowanceMs(estTokens: int): int {
+  return FOLD_STALL_MS + (max(0, estTokens) * streamIdleBudget.COLD_INGEST_MS_PER_1K_TOKENS + 500) / 1000
+}
+
+function firstByteMsFor(route: string, estTokens: int): int {
+  const stallMs = foldStallMsFor(route)
+  const allowance = max(stallMs, foldFirstByteAllowanceMs(estTokens))
+  const transport = streamIdleBudget.firstByteBudgetMs(false, estTokens, stallMs) catch (e: streamIdleBudget.NotYet) {
+    return allowance
+  }
+  return max(allowance, transport)
+}
+
+function heard(batch: dialog.Event[]): int {
+  let chars = 0
+  for (const event of batch) {
+    if (event.kind == "text" || event.kind == "thinking") {
+      chars += event.text.length
+    }
+  }
+  return chars
+}
+
+door function armFoldBound(seat: string, route: string, estTokens: int, now: int) {
+  bounds.set(seat, { firstByteMs: firstByteMsFor(route, estTokens), stallMs: foldStallMsFor(route), lastAt: now, contentSeen: false, timedOut: false, chars: 0 })
+}
+
+door function content(seat: string, now: int, chars: int) {
+  const bound = bounds.get(seat)
+  if (bound != null) {
+    bounds.set(seat, { ...bound, lastAt: now, contentSeen: true, chars: bound.chars + chars })
+  }
+}
+
+door function expired(seat: string, now: int): bool {
+  const bound = bounds.get(seat)
+  if (bound == null) {
+    return false
+  }
+  if (!bound.timedOut && now - bound.lastAt > (bound.contentSeen ? bound.stallMs : bound.firstByteMs)) {
+    bounds.set(seat, { ...bound, timedOut: true })
+    return true
+  }
+  return bound.timedOut
+}
+
+door function hitDeadline(seat: string): bool {
+  const bound = bounds.get(seat)
+  return bound != null && bound.timedOut
+}
+
+door function chars(seat: string): int {
+  const bound = bounds.get(seat)
+  return bound == null ? 0 : bound.chars
+}
+
+door function dispose(seat: string) {
+  bounds.delete(seat)
+}
