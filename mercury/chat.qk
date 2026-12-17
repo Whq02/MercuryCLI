@@ -416,7 +416,6 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
       note(crew.crewStillRunningLine())
     }
     settled(conversation.history(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), clock.now())
-    anthropicUsageState.want("open")
   }
 }
 
@@ -831,6 +830,9 @@ door function entitled(title: string) {
 
 door function switched(model: string, effort: string, usage: providerUsage.ActiveSourceUsage) {
   if (app != null) {
+    if (app.state.model != model) {
+      anthropicUsageState.want("open")
+    }
     app.state.model = model
     app.state.effort = effort
     app.state.usage = usage

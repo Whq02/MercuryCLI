@@ -1,6 +1,4 @@
-type AnthropicUsageReadFailure = { kind: "http" | "timeout" | "network" | "token", status: int, host: string, detail: string, atMs: int, refresh: string }
-
-type AnthropicUsageReadStatus = { lastAttemptAtMs: int, lastOkAtMs: int, failure: AnthropicUsageReadFailure | null, consecutiveFailures: int, retryAtMs: int, inFlight: bool, requests: int }
+type AnthropicUsageReadFailure = { kind: "http" | "timeout" | "network" | "token", status: int, host: string, detail: string, atMs: int, refresh: string, retryAfterMs?: int }
 
 type Reason = "open" | "operator" | "sign-in"
 
@@ -8,20 +6,16 @@ const READ_TIMEOUT_S = 5
 
 const FAILURE_BACKOFF_CADENCES = 4
 
+const SERVER_WAIT_CEILING_MS = 900000
+
 let lastAttemptAtMs = -1
-let lastOkAtMs = -1
 let failure: AnthropicUsageReadFailure | null = null
-let consecutiveFailures = 0
 let retryAtMs = -1
-let requests = 0
 let inFlight = false
+let operatorAdmitted = false
 let email = ""
 let profiled = false
 let wanted = "open"
-
-door function anthropicUsageReadStatus(): AnthropicUsageReadStatus {
-  return { lastAttemptAtMs, lastOkAtMs, failure, consecutiveFailures, retryAtMs, inFlight, requests }
-}
 
 function failureKind(kind: "ok" | "http" | "timeout" | "network" | "token"): "http" | "timeout" | "network" | "token" {
   switch (kind) {
@@ -36,9 +30,22 @@ function failureKind(kind: "ok" | "http" | "timeout" | "network" | "token"): "ht
   }
 }
 
+function serverWait(f: AnthropicUsageReadFailure): bool {
+  return f.kind == "http" && f.status == 429 && f.retryAfterMs != null
+}
+
+function sameEpisode(a: AnthropicUsageReadFailure | null, b: AnthropicUsageReadFailure): bool {
+  return a != null && a.kind == b.kind && a.status == b.status && a.host == b.host && a.refresh == b.refresh
+}
+
 function failedWords(f: AnthropicUsageReadFailure): string {
   switch (f.kind) {
     case "http":
+      const wait = f.retryAfterMs
+      if (f.status == 429 && wait != null) {
+        const past = wait > SERVER_WAIT_CEILING_MS ? ` \u{2014} past Mercury's ${SERVER_WAIT_CEILING_MS / 60000}-minute hold, r asks again` : ""
+        return `the usage endpoint asked us to wait ${usageFreshness.formatUsageAge(wait)} (HTTP 429, ${f.host})${past}`
+      }
       return `usage endpoint answered ${f.detail} (${f.host})`
     case "timeout":
       return `usage endpoint did not answer within ${READ_TIMEOUT_S} s (${f.host})`
@@ -54,6 +61,10 @@ function failedWords(f: AnthropicUsageReadFailure): string {
 function failedWordsCompact(f: AnthropicUsageReadFailure): string {
   switch (f.kind) {
     case "http":
+      const wait = f.retryAfterMs
+      if (f.status == 429 && wait != null) {
+        return `wait ${usageFreshness.formatUsageAgeShort(wait)} \u{b7} HTTP 429`
+      }
       return `read failed \u{b7} ${f.detail}`
     case "timeout":
       return "read failed \u{b7} timeout"
@@ -83,7 +94,7 @@ door function anthropicUsageReaderNote(now: int, compact: bool): string | null {
 }
 
 door function isServerWait(): bool {
-  return failure != null && failure.kind == "http" && failure.status == 429
+  return failure != null && serverWait(failure)
 }
 
 door function reading(): bool {
@@ -109,9 +120,7 @@ door function anthropicAccountEmail(): string {
 door function forgetAnthropicUsageRead() {
   anthropicLimits.resetLimitsForCredentialSwitch()
   lastAttemptAtMs = -1
-  lastOkAtMs = -1
   failure = null
-  consecutiveFailures = 0
   retryAtMs = -1
   email = ""
   profiled = false
@@ -121,8 +130,11 @@ door function admitted(reason: Reason, at: int): bool {
   if (inFlight) {
     return false
   }
-  if (reason == "operator" && failure != null && failure.status == 429 && at < retryAtMs) {
-    return false
+  if (reason == "operator" && failure != null && serverWait(failure) && at < retryAtMs) {
+    if (at - failure.atMs < SERVER_WAIT_CEILING_MS || operatorAdmitted) {
+      return false
+    }
+    operatorAdmitted = true
   }
   if (reason == "open") {
     if (retryAtMs >= 0 && at < retryAtMs) {
@@ -133,7 +145,6 @@ door function admitted(reason: Reason, at: int): bool {
     }
   }
   lastAttemptAtMs = at
-  requests += 1
   inFlight = true
   return true
 }
@@ -154,15 +165,16 @@ door function settled(read: anthropicUsageFetch.Fetched, now: int) {
   inFlight = false
   if (read.kind == "ok") {
     anthropicLimits.foldUtilizationFromEndpoint(read.body, now)
-    lastOkAtMs = now
     failure = null
-    consecutiveFailures = 0
     retryAtMs = -1
     return
   }
-  failure = { kind: failureKind(read.kind), status: read.status, host: anthropicUsageFetch.endpointHost(), detail: read.detail, atMs: now, refresh: read.refresh }
-  consecutiveFailures += 1
-  retryAtMs = now + FAILURE_BACKOFF_CADENCES * usageFreshness.USAGE_POLL_TTL_MS
+  const next: AnthropicUsageReadFailure = { kind: failureKind(read.kind), status: read.status, host: anthropicUsageFetch.endpointHost(), detail: read.detail, atMs: now, refresh: read.refresh, retryAfterMs: read.retryAfterMs }
+  if (!sameEpisode(failure, next)) {
+    operatorAdmitted = false
+  }
+  failure = next
+  retryAtMs = now + (read.retryAfterMs ?? FAILURE_BACKOFF_CADENCES * usageFreshness.USAGE_POLL_TTL_MS)
 }
 
 function refreshAnthropicUsage(reason: Reason): bool uses network, secrets, clock {

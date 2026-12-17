@@ -1,6 +1,6 @@
 const USAGE_TIMEOUT_MS = 10000
 
-type Fetched = { kind: "ok" | "http" | "unreachable" | "token", status: int, body: string }
+type Fetched = { kind: "ok" | "http" | "unreachable" | "token", status: int, body: string, retryAfterMs?: int }
 
 function usageUrl(): string {
   const base = `https://${openaiClient.OPENAI_CHATGPT_HOST}${openaiClient.OPENAI_CHATGPT_PATH}`
@@ -22,5 +22,8 @@ door function fetchUsage(now: int): Fetched uses files, shell, network, secrets 
   if (answered.status == 200) {
     return { kind: "ok", status: 200, body: answered.body }
   }
-  return answered.status > 0 ? { kind: "http", status: answered.status, body: "" } : { kind: "unreachable", status: 0, body: "" }
+  if (answered.status > 0) {
+    return { kind: "http", status: answered.status, body: "", retryAfterMs: fetchDeadline.retryAfterMsOf(answered.headers, now) }
+  }
+  return { kind: "unreachable", status: 0, body: "" }
 }

@@ -24,24 +24,6 @@ let rawUtilization: Map<string, RawWindow> = new Map()
 let windowsAtMs = -1
 let endpointExtraUsage: AnthropicExtraUsageRecord | null = null
 
-function getRateLimitDisplayName(claim: string): string {
-  switch (claim) {
-    case "five_hour":
-      return "session limit"
-    case "seven_day":
-      return "weekly limit"
-    case "seven_day_opus":
-      return "Opus limit"
-    case "seven_day_sonnet":
-      return "Sonnet limit"
-    case "seven_day_fable":
-      return "Fable limit"
-    case "overage":
-      return "extra usage limit"
-  }
-  return claim
-}
-
 function weeklyPoolClaimForModel(model: string): string | null {
   const id = model.toLowerCase()
   if (id.includes("fable") || id.includes("mythos")) {

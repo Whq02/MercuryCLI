@@ -1,4 +1,4 @@
-type Answered = { status: int, body: string, error: string }
+type Answered = { status: int, body: string, error: string, headers: Map<string, string> }
 
 function deadlineBreachLine(provider: string, ms: int): string {
   return `timed out after ${ms / 1000} s — ${provider} did not answer`
@@ -8,7 +8,7 @@ function fetchWithProviderDeadline(provider: string, ms: int, method: string, ur
   const rest = url.startsWith("https://") ? url.slice(8) : ""
   const slash = rest.indexOf("/")
   if (slash <= 0) {
-    return { status: 0, body: "", error: `${url} is not an https address` }
+    return { status: 0, body: "", error: `${url} is not an https address`, headers: new Map() }
   }
   let c = secureio.request(rest.slice(0, slash), method, rest.slice(slash), headers, body, ms)
   let parts: string[] = []
@@ -20,6 +20,22 @@ function fetchWithProviderDeadline(provider: string, ms: int, method: string, ur
   }
   const status = c.http.code
   const error = c.fault == "timeout" ? deadlineBreachLine(provider, ms) : c.error
+  const stated = c.http.headers
   secureio.close(c)
-  return { status: status, body: parts.join(""), error: status == 0 && error == "" ? `${provider} did not answer` : error }
+  return { status: status, body: parts.join(""), error: status == 0 && error == "" ? `${provider} did not answer` : error, headers: stated }
+}
+
+function retryAfterMsOf(headers: Map<string, string>, now: int): int | null {
+  const text = (headers.get("retry-after") ?? "").trim()
+  if (text == "") {
+    return null
+  }
+  const seconds = parseFloat(text)
+  if (!Number.isNaN(seconds) && !Number.isNaN(seconds - seconds)) {
+    return seconds >= 0.0 ? Math.round(seconds * 1000.0) : null
+  }
+  const at = dates.parse(text) catch {
+    return null
+  }
+  return max(0, at - now)
 }

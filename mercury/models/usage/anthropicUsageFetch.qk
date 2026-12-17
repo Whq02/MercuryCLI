@@ -1,6 +1,6 @@
 const USAGE_TIMEOUT_MS = 5000
 
-type Fetched = { kind: "ok" | "http" | "timeout" | "network" | "token", status: int, body: string, detail: string, refresh: string }
+type Fetched = { kind: "ok" | "http" | "timeout" | "network" | "token", status: int, body: string, detail: string, refresh: string, retryAfterMs?: int }
 
 function usageEndpointBase(): string {
   return oauth.BASE_API_URL
@@ -40,7 +40,7 @@ door function signed(path: string, now: int): Fetched uses network, secrets {
     return { kind: "ok", status: 200, body: answered.body, detail: "", refresh }
   }
   if (answered.status > 0) {
-    return { kind: "http", status: answered.status, body: "", detail: `HTTP ${answered.status}`, refresh }
+    return { kind: "http", status: answered.status, body: "", detail: `HTTP ${answered.status}`, refresh, retryAfterMs: fetchDeadline.retryAfterMsOf(answered.headers, now) }
   }
   if (answered.error.startsWith("timed out")) {
     return { kind: "timeout", status: 0, body: "", detail: `no answer within ${USAGE_TIMEOUT_MS / 1000} s`, refresh }
