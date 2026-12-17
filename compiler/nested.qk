@@ -27,7 +27,9 @@ function scan(mut t: schema.Tree, mut b: schema.Table, mut g: Group, owner: int,
   if (kind == tag.NAME && !names.has(word)) {
     const target = g.helpers.get(word)
     if (target != null) {
-      diag.reject(t, b, id, "call a local function directly instead of passing it as a value")
+      if (value(t, b, id, target)) {
+        scan(t, b, g, owner, id, names, direct)
+      }
     } else if (owner >= 0) {
       const decl: int | null = t.nodes[id].ref >= 0 ? t.nodes[id].ref : g.locals.get(word)
       if (decl != null) {
@@ -58,7 +60,7 @@ function scan(mut t: schema.Tree, mut b: schema.Table, mut g: Group, owner: int,
     const fn = g.helpers.get(name)
     if (fn != null && !bound.has(name)) {
       if (!direct) {
-        diag.reject(t, b, callee, "call a local function directly, not in a job or an arrow")
+        diag.reject(t, b, callee, "call a local function directly, not in a job")
         return
       }
       ast.rename(t, callee, t.nodes[fn].text)
@@ -84,13 +86,41 @@ function scan(mut t: schema.Tree, mut b: schema.Table, mut g: Group, owner: int,
   if (kind == tag.ARROW || kind == tag.FN) {
     for (const p of t.nodes[kids[0]].kids) { bound.set(ast.key(t, p), true) }
   }
-  const immediate = direct && kind != tag.ARROW && !(kind == tag.UNARY && t.nodes[id].text == "spawn")
+  const immediate = direct && !(kind == tag.UNARY && t.nodes[id].text == "spawn")
   for (const kid of kids) {
     scan(t, b, g, owner, kid, bound, immediate)
     if (kid >= 0 && (t.nodes[kid].tag == tag.LET_DECL || t.nodes[kid].tag == tag.CONST_DECL)) {
       bound.set(ast.key(t, kid), true)
     }
   }
+}
+
+function value(mut t: schema.Tree, mut b: schema.Table, id: int, helper: int): bool {
+  const fn = body(t, helper)
+  const name = t.nodes[id].text
+  if (fn != helper) {
+    diag.reject(t, b, id, `call ${name} with its arguments: its type parameters come from them`)
+    return false
+  }
+  const tok = t.nodes[id].tok
+  const result = t.nodes[fn].kids[1]
+  let params: int[] = []
+  let args = [ast.add(t, tag.NAME, name, tok, [])]
+  for (const formal of t.nodes[t.nodes[fn].kids[0]].kids) {
+    if (t.nodes[formal].tag == tag.MUT_PARAM) {
+      diag.reject(t, b, id, `call ${name} with its arguments: it takes ${t.nodes[formal].text} as mut, and a function value has no mut parameter`)
+      return false
+    }
+    const hidden = `[${tok}.${params.length}]`
+    params.push(ast.add(t, tag.PARAM, hidden, tok, [t.nodes[formal].kids[0]]))
+    args.push(ast.add(t, tag.NAME, hidden, tok, []))
+  }
+  const list = ast.add(t, tag.PARAMS, "", tok, params)
+  const call = ast.add(t, tag.CALL, "", tok, args)
+  const made = ast.add(t, tag.ARROW, "", tok, result < 0 ? [list, call] : [list, call, result])
+  t.nodes[id] = t.nodes[made]
+  t.arrows[t.arrows.length - 1] = id
+  return true
 }
 
 function pattern(t: schema.Tree, mut names: Map<int, bool>, id: int) {
