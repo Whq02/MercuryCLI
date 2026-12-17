@@ -2,6 +2,11 @@ const SUBPROCESS_TIMEOUT_MS = 2000
 const POWERSHELL_TIMEOUT_MS = 5000
 const SET_CLIPBOARD_SCRIPT = "$stdin = [Console]::OpenStandardInput(); $bytes = New-Object System.IO.MemoryStream; $stdin.CopyTo($bytes); Set-Clipboard -Value ([System.Text.Encoding]::UTF8.GetString($bytes.ToArray()))"
 
+const CLEAR_TERMINAL_TITLE = "\x1b]0;\x07"
+const TITLE_STATIC_MARK = "\u{273b}"
+const TITLE_FRAMES = ["\u{2802}", "\u{2810}"]
+const TITLE_INTERVAL_MS = 960
+
 type ClipboardReceipt = { sequence: string, settled: string[], noRoad: bool, confirmation: string }
 
 function runNative(command: string, input: string, limit: int): bool uses shell {
@@ -59,4 +64,15 @@ function setClipboardWithReceipt(text: string, system: string): ClipboardReceipt
     noRoad: settled.length == 0 && dropped,
     confirmation: settled.length > 0 ? `copied (${settled.join(" + ")})` : "offered to the terminal via OSC 52 \u{2014} delivery depends on your terminal"
   }
+}
+
+function setTitle(mark: string, title: string): string {
+  let safe: string[] = []
+  for (const ch of title == "" ? "Mercury" : title) {
+    const c = ch.charCodeAt(0)
+    if (c >= 32 && c != 127) {
+      safe.push(ch)
+    }
+  }
+  return `\x1b]0;${mark} ${safe.join("")}\x07`
 }

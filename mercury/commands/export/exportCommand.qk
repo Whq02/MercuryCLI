@@ -23,7 +23,7 @@ function truncate(text: string): string {
   return `${text.slice(0, end)}\n[${text.length - end} characters cut]`
 }
 
-function transcriptExport(history: dialog.Turn[], id: string, cwd: string, model: string): TranscriptExport {
+function transcriptExport(history: dialog.Turn[], id: string, cwd: string, model: string, mut redactor: redactSecrets.Redactor): TranscriptExport {
   let results: Map<string, string> = new Map()
   let paired: Map<string, bool> = new Map()
   for (const turn of history) {
@@ -52,12 +52,15 @@ function transcriptExport(history: dialog.Turn[], id: string, cwd: string, model
         if (result != null) {
           paired.set(part.id, true)
         }
-        used.push({ name: part.name, input: toolViewsRegistry.parsed(part.text), result: result == null ? null : truncate(redactSecrets.redact(result)) })
+        const input = json.parse(redactSecrets.redact(redactor, json.stringify(toolViewsRegistry.parsed(part.text)))) catch {
+          continue
+        }
+        used.push({ name: part.name, input, result: result == null ? null : truncate(redactSecrets.redact(redactor, result)) })
       } else if (part.kind == "result" && !paired.has(part.id)) {
-        rows.push({ role: "tool", at, text: truncate(redactSecrets.redact(part.text)), tools: [] })
+        rows.push({ role: "tool", at, text: truncate(redactSecrets.redact(redactor, part.text)), tools: [] })
       }
     }
-    const text = redactSecrets.redact(texts.join("\n"))
+    const text = redactSecrets.redact(redactor, texts.join("\n"))
     if (text != "" || used.length > 0) {
       rows.push({ role: turn.role, at, text, tools: used })
     }
@@ -82,11 +85,58 @@ function transcriptExportText(document: TranscriptExport): string {
       lines.push(message.text)
     }
     for (const tool of message.tools) {
-      lines.push(`Tool: ${tool.name}\nInput: ${redactSecrets.redact(json.stringify(tool.input))}\nResult: ${tool.result ?? "[pending]"}`)
+      lines.push(`Tool: ${tool.name}\nInput: ${json.stringify(tool.input)}\nResult: ${tool.result ?? "[pending]"}`)
     }
     blocks.push(lines.join("\n"))
   }
   return `${blocks.join("\n\n")}\n`
+}
+
+function lineBreak(depth: int): string {
+  return `\n${repeat("  ", depth).join("")}`
+}
+
+function indented(compact: string): string {
+  let out: string[] = []
+  let depth = 0
+  let quoted = false
+  let from = 0
+  for (let i = 0; i < compact.length; i += 1) {
+    const c = compact.charCodeAt(i)
+    if (quoted) {
+      if (c == 92) {
+        i += 1
+      } else if (c == 34) {
+        quoted = false
+      }
+    } else if (c == 34) {
+      quoted = true
+    } else if (c == 123 || c == 91) {
+      if (i + 1 < compact.length && compact.charCodeAt(i + 1) == c + 2) {
+        i += 1
+      } else {
+        depth += 1
+        out.push(compact.slice(from, i + 1))
+        out.push(lineBreak(depth))
+        from = i + 1
+      }
+    } else if (c == 125 || c == 93) {
+      depth -= 1
+      out.push(compact.slice(from, i))
+      out.push(lineBreak(depth))
+      from = i
+    } else if (c == 44) {
+      out.push(compact.slice(from, i + 1))
+      out.push(lineBreak(depth))
+      from = i + 1
+    } else if (c == 58) {
+      out.push(compact.slice(from, i + 1))
+      out.push(" ")
+      from = i + 1
+    }
+  }
+  out.push(compact.slice(from))
+  return out.join("")
 }
 
 function forceTxtExtension(name: string): string {
@@ -106,17 +156,21 @@ function sessionName(record: string): string {
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen {
   const trimmed = args.trim()
   if (trimmed == "") {
-    chat.note("/export FILENAME.txt or FILENAME.json saves the conversation")
+    chat.note("/export FILE.txt or FILE.json saves the conversation; the dialog /export alone opens is not built yet")
+    return "done"
+  }
+  let redactor = redactSecrets.createSecretRedactor() catch {
+    chatting.status = 1
+    chat.note("Failed to export the conversation: unknown error")
     return "done"
   }
   const asJson = trimmed.toLowerCase().endsWith(".json")
   const cwd = shell.env("PWD") ?? "."
-  const document = transcriptExport(conversation.history(chatting.kept.record), sessionName(chatting.kept.record), cwd, chatting.selector)
-  const content = asJson ? `${json.stringify(document)}\n` : transcriptExportText(document)
+  const document = transcriptExport(conversation.history(chatting.kept.record), sessionName(chatting.kept.record), cwd, chatting.selector, redactor)
   const name = asJson ? trimmed : forceTxtExtension(trimmed)
   const path = name.startsWith("/") ? name : `${cwd}/${name}`
   try {
-    files.write(path, content)
+    files.write(path, asJson ? `${indented(json.stringify(document))}\n` : transcriptExportText(document))
     chat.note(`Conversation exported to: ${path}`)
   } catch (e: NotFound | Denied) {
     chatting.status = 1

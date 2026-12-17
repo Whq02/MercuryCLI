@@ -5,6 +5,7 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
     return "done"
   }
   chatting.pending = null
+  chat.entitled("")
   chat.renewed(conversation.history(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), now)
   return "done"
 }

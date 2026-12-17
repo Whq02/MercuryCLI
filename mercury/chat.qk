@@ -12,7 +12,7 @@ type Session = { user: int, model: int, crew: crew.Crew }
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, title: string, mark: string }
 
 type Act = { kind: "none" | "submit" | "board" | "close", text: string }
 
@@ -359,6 +359,7 @@ function commanded(mut chatting: Chatting, line: string): processSlashCommand.An
 
 function shown(allowCommands: bool, mut chatting: Chatting): int uses files, shell, screen, network, clock, random, secrets {
   dressed(fresh(chatting, allowCommands), clock.now())
+  entitled(conversation.past(chatting.kept.record).title)
   watch()
   follow()
   while (true) {
@@ -541,11 +542,11 @@ function headed(head: string): string {
 }
 
 door function begin(): bool uses screen {
-  if (!screen.isTerminal() || !screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
+  if (!screen.isTerminal() || !screen.raw(keys.mouseOff() + paste.off() + compositor.leave() + osc.CLEAR_TERMINAL_TITLE)) {
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.mouseOn())
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, title: "", mark: "" }
   return true
 }
 
@@ -586,9 +587,10 @@ door function suspend(): bool uses screen {
 }
 
 door function resume() uses screen {
-  if (app != null && screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
+  if (app != null && screen.raw(keys.mouseOff() + paste.off() + compositor.leave() + osc.CLEAR_TERMINAL_TITLE)) {
     screen.write(compositor.enter() + paste.on() + (app.capture ? keys.mouseOn() : ""))
     app.previous = compositor.start()
+    app.mark = ""
   }
 }
 
@@ -723,11 +725,21 @@ door function renewed(history: dialog.Turn[], usage: providerUsage.ActiveSourceU
   }
 }
 
-door function labelled(text: string) {
+door function working(label: string, now: int) {
   if (app != null) {
-    let live = app.state.live
-    streamToScreen.labelled(live, text)
+    let live = streamToScreen.start(now)
+    streamToScreen.labelled(live, label)
     app.state.live = live
+    app.state.status = ""
+    app.state.busy = true
+    app.stopping = false
+  }
+}
+
+door function entitled(title: string) {
+  if (app != null) {
+    app.title = title
+    app.mark = ""
   }
 }
 
@@ -978,6 +990,11 @@ function paint(mut s: Screen, now: int) uses screen {
   s.columns = columns
   s.rows = rows
   s.painted = now
+  const mark = s.state.busy ? osc.TITLE_FRAMES[(now / osc.TITLE_INTERVAL_MS) % osc.TITLE_FRAMES.length] : osc.TITLE_STATIC_MARK
+  if (mark != s.mark) {
+    s.mark = mark
+    screen.write(osc.setTitle(mark, s.title))
+  }
 }
 
 function typed(): string | null uses screen, clock {

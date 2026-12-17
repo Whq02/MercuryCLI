@@ -1,0 +1,39 @@
+type Answered = { text: string, reply: dialog.Reply, asked: dialog.Turn[] }
+
+function sent(target: route.Target, request: dialog.Request): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  return provider.receive(target, request, false)
+}
+
+function textOf(reply: dialog.Reply): string {
+  let parts: string[] = []
+  for (const part of reply.parts) {
+    if (part.kind == "call") {
+      return ""
+    }
+    if (part.kind == "text") {
+      parts.push(part.text)
+    }
+  }
+  return parts.join("\n")
+}
+
+function ask(target: route.Target, request: dialog.Request, refusal: string, maxTurns: int): Answered uses files, shell, screen, network, clock, random, secrets {
+  let asking = request
+  const before = asking.history.length
+  let reply = await spawn sent(target, asking)
+  for (let turn = 1; turn < maxTurns && reply.fault == null && !chat.stopped(); turn += 1) {
+    let refused: dialog.Part[] = []
+    for (const part of reply.parts) {
+      if (part.kind == "call") {
+        refused.push(dialog.result(part.id, refusal, true))
+      }
+    }
+    if (refused.length == 0) {
+      break
+    }
+    asking.history.push({ role: "assistant", parts: reply.parts })
+    asking.history.push({ role: "user", parts: refused })
+    reply = await spawn sent(target, asking)
+  }
+  return { text: textOf(reply), reply, asked: asking.history.slice(before) }
+}

@@ -1,0 +1,63 @@
+const DESCRIPTION_BUDGET = 1000
+const NO_CONVERSATION = "No conversation to title yet \u{2014} say something first, or use /title <words>."
+
+function extractConversationText(history: dialog.Turn[]): string {
+  let parts: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.text.trim() != "") {
+        parts.push(part.text)
+      }
+    }
+  }
+  const joined = parts.join("\n")
+  return joined.length > DESCRIPTION_BUDGET ? joined.slice(utf8.start(joined, joined.length - DESCRIPTION_BUDGET)) : joined
+}
+
+function titleIn(text: string): string | null {
+  const from = text.indexOf("{")
+  const to = text.lastIndexOf("}")
+  if (from < 0 || to < from) {
+    return null
+  }
+  const parsed = json.parse(text.slice(from, to + 1)) catch {
+    return null
+  }
+  const title = parsed.title
+  if (title == null || title.kind != "string") {
+    return null
+  }
+  const sanitized = title.string.trim()
+  return sanitized == "" ? null : sanitized
+}
+
+function generateSessionTitle(description: string, chatting: chat.Chatting): string | null uses files, shell, screen, network, clock, random, secrets {
+  if (description.trim() == "") {
+    return null
+  }
+  const request: dialog.Request = { model: chatting.selector, instructions: prompts.TITLE_SYSTEM, history: [{ role: "user", parts: [dialog.text(description)] }], tools: [], maxOutput: 0, effort: "" }
+  const answered = sideQuestion.ask(chatting.target, request, "", 1)
+  return answered.reply.fault != null ? null : titleIn(answered.text)
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  let title = args.trim()
+  if (title == "") {
+    const history = conversation.history(chatting.kept.record)
+    chat.working("", clock.now())
+    const generated = generateSessionTitle(extractConversationText(history), chatting)
+    chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
+    if (generated == null) {
+      chat.note(NO_CONVERSATION)
+      return "done"
+    }
+    title = generated
+  }
+  if (!conversation.titled(chatting.kept, clock.now(), title)) {
+    chatting.status = 1
+    return "done"
+  }
+  chat.entitled(title)
+  chat.note(`Titled this session "${title}"`)
+  return "done"
+}

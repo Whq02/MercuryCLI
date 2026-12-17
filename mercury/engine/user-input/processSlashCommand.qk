@@ -64,7 +64,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   chatting.status = 0
   switch (command.name) {
     case "clear":
-      return unbuilt(command)
+      return clearCommand.call(chatting)
     case "compact":
       return unbuilt(command)
     case "config":
@@ -74,9 +74,9 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "handoff":
       return unbuilt(command)
     case "copy":
-      return unbuilt(command)
+      return copyCommand.call(args, chatting)
     case "context":
-      return unbuilt(command)
+      return contextCommand.call(chatting)
     case "effort":
       return effortCommand.call(args, chatting)
     case "zen":
@@ -92,13 +92,13 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "model":
       return modelCommand.call(args, chatting)
     case "title":
-      return unbuilt(command)
+      return titleCommand.call(args, chatting)
     case "usage":
       return usageCommand.call(chatting)
     case "permissions":
       return unbuilt(command)
     case "export":
-      return unbuilt(command)
+      return exportCommand.call(args, chatting)
     case "logout":
       return logoutCommand.call(chatting)
     case "logins":
