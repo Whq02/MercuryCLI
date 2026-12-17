@@ -1167,9 +1167,10 @@ function span(mut a: schema.Code, piece: elf.Span, data: int, send: int, next: i
   }
 }
 
-function finish(mut a: schema.Code, status: int, send: int, writes: elf.Span[]) {
+function finish(mut a: schema.Code, status: int, send: int, writes: elf.Span[], message: int) {
   const single = writes.length == 1
   const pending = single && writes[0].line && writes[0].text.length > 0
+  const fault = message == 0 ? send + 1 : assembly.fresh(a, 1)
   if (writes.length > 1) { exitGroup(a, status) }
   if (writes.length > 0) {
     if (single) {
@@ -1186,7 +1187,7 @@ function finish(mut a: schema.Code, status: int, send: int, writes: elf.Span[]) 
     word(a, 0xb100101f)
     fixup(a, assembly.BRANCH19, retry, 0x54000000)
     word(a, 0xf100001f)
-    fixup(a, assembly.BRANCH19, send + 1, 0x5400000d)
+    fixup(a, assembly.BRANCH19, fault, 0x5400000d)
     word(a, 0x8b000021)
     word(a, 0xeb000042)
     if (pending) {
@@ -1198,6 +1199,19 @@ function finish(mut a: schema.Code, status: int, send: int, writes: elf.Span[]) 
     if (!single) { word(a, 0xd65f03c0) }
   }
   if (writes.length < 2) { exitGroup(a, status) }
+  if (message != 0) {
+    assembly.place(a, fault)
+    if (!single) {
+      word(a, 0xf100047f)
+      fixup(a, assembly.BRANCH19, send + 1, 0x54000001)
+    }
+    move(a, 0, 2)
+    locate(a, message, 1)
+    move(a, 2, elf.UNWRITTEN.length)
+    move(a, 8, 64)
+    word(a, 0xd4000001)
+    exitGroup(a, 1)
+  }
 }
 
 function exitGroup(mut a: schema.Code, status: int) {

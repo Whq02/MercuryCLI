@@ -137,7 +137,7 @@ function main(args: string[]): int uses files, screen {
 A function reaches the machine only through a door, and names each door it or its callees use after `uses`.
 
 - `files.read(path)` gives a `string`, or fails `files.NotFound` or `files.Denied`. `files.write(path, text)` writes a string. `files.writeProgram(path, bytes)` takes `int[]` and writes a runnable file whole: it fills an owner-only sibling and renames it over the path, so a cut-off write leaves the old file, never part of the new one.
-- `screen.print(x)` writes a line to standard output and `screen.error(x)` one to standard error. `x` is any value but a function or a job, written as `${x}` writes it.
+- `screen.print(x)` writes a line to standard output and `screen.error(x)` one to standard error. `x` is any value but a function or a job, written as `${x}` writes it. A write to standard output that fails, by `screen.print`, `screen.write` or the print of `main`'s result, ends the program with exit 1 and the line `cannot write standard output` on standard error; a write to standard error that fails is let go.
 
 ### It stops
 

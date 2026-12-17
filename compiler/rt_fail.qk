@@ -38,6 +38,12 @@ function stop(reason: int): int {
   return rt_os.leave(70)
 }
 
+function unwritten(): int {
+  rt_screen.cooked(heap())
+  rt_stream.send(2, literal("cannot write standard output\n") + layout.TEXT, 29)
+  return rt_os.leave(1)
+}
+
 function unread(text: int): int {
   rt_screen.cooked(heap())
   rt_stream.send(2, literal("not a number: \"") + layout.TEXT, 15)

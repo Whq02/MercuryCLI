@@ -75,6 +75,8 @@ function header(mut out: int[], label: int, kind: int, flags: int, address: int,
 
 type Span = { fd: int, text: string, line: bool }
 
+const UNWRITTEN = "cannot write standard output\n"
+
 function direct(program: schema.Program, mut writes: Span[]): int | null {
   if (!program.scheduled) {
     for (const p of program.functions) {
@@ -138,7 +140,13 @@ function output(p: schema.Piece, mut writes: Span[]): int | null {
 }
 
 function stream(mut a: schema.Code, target: schema.Target, writes: Span[], status: int) {
-  const send = assembly.fresh(a, 2 + writes.length)
+  const send = assembly.fresh(a, 3 + writes.length)
+  let message = 0
+  for (const piece of writes) {
+    if (piece.fd == 1) {
+      message = send + 2 + writes.length
+    }
+  }
   const arm = target.chip == "arm64"
   const single = target.format == "elf" && writes.length == 1
   if (target.format == "pe") {
@@ -161,11 +169,11 @@ function stream(mut a: schema.Code, target: schema.Target, writes: Span[], statu
     assembly.place(a, next)
   }
   if (target.format == "pe") {
-    pe.finish(a, arm, send, status & 0xffffffff, writes.length > 0)
+    pe.finish(a, arm, send, status & 0xffffffff, writes.length > 0, message)
   } else if (arm) {
-    arm64.finish(a, status & 255, send, writes)
+    arm64.finish(a, status & 255, send, writes, message)
   } else {
-    x64.finish(a, status & 255, send, writes)
+    x64.finish(a, status & 255, send, writes, message)
   }
   for (let i = 0; i < writes.length; i += 1) {
     assembly.place(a, send + 2 + i)
@@ -174,6 +182,12 @@ function stream(mut a: schema.Code, target: schema.Target, writes: Span[], statu
       a.stage.push(piece.text.charCodeAt(j))
     }
     if (piece.line) { a.stage.push(10) }
+  }
+  if (message != 0) {
+    assembly.place(a, message)
+    for (let j = 0; j < UNWRITTEN.length; j += 1) {
+      a.stage.push(UNWRITTEN.charCodeAt(j))
+    }
   }
   const end = a.size + a.stage.length
   assembly.link(a, target)

@@ -935,9 +935,10 @@ function short(mut a: schema.Code, code: int, label: int) {
   a.stage.push(0)
 }
 
-function finish(mut a: schema.Code, status: int, send: int, writes: elf.Span[]) {
+function finish(mut a: schema.Code, status: int, send: int, writes: elf.Span[], message: int) {
   const single = writes.length == 1
   const pending = single && writes[0].line && writes[0].text.length > 0
+  const fault = message == 0 ? send + 1 : assembly.fresh(a, 1)
   if (writes.length > 1) { exitGroup(a, status) }
   if (writes.length > 0) {
     if (single) {
@@ -950,7 +951,7 @@ function finish(mut a: schema.Code, status: int, send: int, writes: elf.Span[]) 
     assembly.place(a, send)
     out(a, 0x1050f58016a)
     short(a, 0x174fcf883, send)
-    short(a, 0x17ec085, send + 1)
+    short(a, 0x17ec085, fault)
     out(a, 0x1c60148)
     short(a, 0x175c22948, send)
     if (pending) { short(a, 0x175d285da87, send) }
@@ -958,6 +959,15 @@ function finish(mut a: schema.Code, status: int, send: int, writes: elf.Span[]) 
     if (!single) { out(a, 0x1c3) }
   }
   if (writes.length < 2) { exitGroup(a, status) }
+  if (message != 0) {
+    assembly.place(a, fault)
+    if (!single) { short(a, 0x17501ff83, send + 1) }
+    small(a, 7, 2)
+    rel(a, 0x1358d48, message)
+    small(a, 2, elf.UNWRITTEN.length)
+    out(a, 0x1050f58016a)
+    exitGroup(a, 1)
+  }
 }
 
 function exitGroup(mut a: schema.Code, status: int) {

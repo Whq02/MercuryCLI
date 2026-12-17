@@ -55,7 +55,7 @@ function perform(h: int, operation: int, a: int, b: int): int {
     case 14:
       return rt_fileops.list(h, a)
     case 15:
-      return rt_stream.send(1, a + layout.TEXT, load(a + layout.LENGTH))
+      return rt_stream.written(1, rt_stream.send(1, a + layout.TEXT, load(a + layout.LENGTH)))
     case 16:
       return rt_fileops.append(h, a, b)
     case 17:

@@ -245,7 +245,7 @@ function taken(word: int): int {
   return 0x7fffffff
 }
 
-function finish(mut a: schema.Code, arm: bool, send: int, status: int, writing: bool) {
+function finish(mut a: schema.Code, arm: bool, send: int, status: int, writing: bool, message: int) {
   if (arm) {
     arm64.move(a, 0, status)
     arm64.word(a, 0xf94002f0)
@@ -256,6 +256,7 @@ function finish(mut a: schema.Code, arm: bool, send: int, status: int, writing: 
   }
   if (!writing) { return }
   const again = assembly.fresh(a, 1)
+  const fault = message == 0 ? send + 1 : assembly.fresh(a, 1)
   assembly.place(a, send)
   if (arm) {
     arm64.word(a, 0xaa1e03f6)
@@ -265,12 +266,27 @@ function finish(mut a: schema.Code, arm: bool, send: int, status: int, writing: 
     arm64.word(a, 0xaa0203f5)
     arm64.move(a, 0, -10)
     for (const op of [0x4b130000, 0xf94006f0, 0xd63f0200, 0xaa1403e1, 0xaa1503e2, 0xf9400af0, 0xd63f0200, 0xaa1303e3, 0xaa1503e2, 0x7100001f]) { arm64.word(a, op) }
-    arm64.fixup(a, assembly.BRANCH19, send + 1, 0x5400000d)
+    arm64.fixup(a, assembly.BRANCH19, fault, 0x5400000d)
     arm64.word(a, 0x8b204281)
     arm64.word(a, 0xeb2042a2)
     arm64.fixup(a, assembly.BRANCH19, again, 0x54000001)
     assembly.place(a, send + 1)
     arm64.word(a, 0xd65f02c0)
+    if (message != 0) {
+      assembly.place(a, fault)
+      arm64.word(a, 0xf100067f)
+      arm64.fixup(a, assembly.BRANCH19, send + 1, 0x54000001)
+      arm64.move(a, 0, -12)
+      arm64.word(a, 0xf94006f0)
+      arm64.word(a, 0xd63f0200)
+      arm64.locate(a, message, 1)
+      arm64.move(a, 2, elf.UNWRITTEN.length)
+      arm64.word(a, 0xf9400af0)
+      arm64.word(a, 0xd63f0200)
+      arm64.move(a, 0, 1)
+      arm64.word(a, 0xf94002f0)
+      arm64.word(a, 0xd61f0200)
+    }
   } else {
     x64.out(a, 0x128ec8348)
     assembly.place(a, again)
@@ -279,10 +295,22 @@ function finish(mut a: schema.Code, arm: bool, send: int, status: int, writing: 
     x64.out(a, 0x1f28948c189)
     x64.out(a, 0x1d88941)
     x64.out(a, 0x1102454ff41)
-    x64.rel(a, 0x18e0fc085da89, send + 1)
+    x64.rel(a, 0x18e0fc085da89, fault)
     x64.out(a, 0x1c60148c089)
     x64.rel(a, 0x1850fc22948, again)
     assembly.place(a, send + 1)
     x64.out(a, 0x1c328c48348)
+    if (message != 0) {
+      assembly.place(a, fault)
+      x64.rel(a, 0x1850f01ff83, send + 1)
+      x64.out(a, 0x1fffffff4b9)
+      x64.out(a, 0x1082454ff41)
+      x64.out(a, 0x1c18948)
+      x64.rel(a, 0x1158d48, message)
+      x64.constant(a, 8, elf.UNWRITTEN.length)
+      x64.out(a, 0x1102454ff41)
+      x64.constant(a, 1, 1)
+      x64.out(a, 0x12414ff41)
+    }
   }
 }
