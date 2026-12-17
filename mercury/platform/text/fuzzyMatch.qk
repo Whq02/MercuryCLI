@@ -1,0 +1,122 @@
+type FuzzyResult = { path: string, score: int }
+
+type RankShelf = { entries: FuzzyResult[], capacity: int, full: bool, floor: int }
+
+const PER_CHAR = 16
+const EDGE_BOUNDARY = 8
+const EDGE_CAMEL = 6
+const LEAD_CHAR = 8
+const RUN_BONUS = 4
+const GAP_OPEN = 3
+const GAP_GROW = 1
+const SHORT_STRING_CAP = 32
+const QUERY_CAP = 64
+
+function isSegmentEdge(code: int): bool {
+  return code == 47 || code == 92 || code == 45 || code == 95 || code == 46 || code == 32
+}
+
+function edgeBonus(original: string, at: int): int {
+  if (at == 0) {
+    return LEAD_CHAR
+  }
+  const before = original.charCodeAt(at - 1)
+  if (isSegmentEdge(before)) {
+    return EDGE_BOUNDARY
+  }
+  const here = original.charCodeAt(at)
+  return before >= 97 && before <= 122 && here >= 65 && here <= 90 ? EDGE_CAMEL : 0
+}
+
+function units(text: string, from: int, to: int): int {
+  let count = 0
+  for (let i = from; i < to; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 128 || c >= 192) {
+      count += c >= 240 ? 2 : 1
+    }
+  }
+  return count
+}
+
+function admit(mut shelf: RankShelf, path: string, score: int) {
+  if (!shelf.full) {
+    shelf.entries.push({ path, score })
+    if (shelf.entries.length == shelf.capacity) {
+      shelf.entries.sort((a, b) => a.score - b.score)
+      shelf.full = true
+      shelf.floor = shelf.entries[0].score
+    }
+    return
+  }
+  if (score <= shelf.floor) {
+    return
+  }
+  let lo = 0
+  let hi = shelf.entries.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (shelf.entries[mid].score < score) {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  shelf.entries = [...shelf.entries.slice(1, lo), { path, score }, ...shelf.entries.slice(lo)]
+  shelf.floor = shelf.entries[0].score
+}
+
+function scoreOf(candidate: string, needle: string[], exactCase: bool): int | null {
+  const text = exactCase ? candidate : candidate.toLowerCase()
+  let runs = 0
+  let gaps = 0
+  let cursor = text.indexOf(needle[0])
+  if (cursor == -1) {
+    return null
+  }
+  let edges = edgeBonus(candidate, cursor)
+  for (let j = 1; j < needle.length; j += 1) {
+    const after = cursor + needle[j - 1].length
+    const next = text.indexOf(needle[j], after)
+    if (next == -1) {
+      return null
+    }
+    const skipped = units(text, after, next)
+    if (skipped == 0) {
+      runs += RUN_BONUS
+    } else {
+      gaps += GAP_OPEN + skipped * GAP_GROW
+    }
+    edges += edgeBonus(candidate, next)
+    cursor = next
+  }
+  const headroom = SHORT_STRING_CAP - (units(candidate, 0, candidate.length) >> 2)
+  return needle.length * PER_CHAR + runs - gaps + edges + max(0, headroom)
+}
+
+function fuzzySearch(list: string[], query: string, limit: int): FuzzyResult[] {
+  if (limit <= 0 || query == "") {
+    return []
+  }
+  const foldedQuery = query.toLowerCase()
+  const exactCase = query != foldedQuery
+  let needle: string[] = []
+  for (const char of exactCase ? query : foldedQuery) {
+    if (needle.length < QUERY_CAP) {
+      needle.push(char)
+    }
+  }
+  let shelf: RankShelf = { entries: [], capacity: limit, full: false, floor: 0 }
+  let seen: Map<string, bool> = new Map()
+  for (const candidate of list) {
+    if (candidate == "" || seen.has(candidate)) {
+      continue
+    }
+    seen.set(candidate, true)
+    const score = scoreOf(candidate, needle, exactCase)
+    if (score != null) {
+      admit(shelf, candidate, score)
+    }
+  }
+  return shelf.entries.sorted((a, b) => b.score - a.score)
+}

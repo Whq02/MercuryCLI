@@ -1,0 +1,35 @@
+type State = { selected: int, navigated: bool, dismissedFor: string | null }
+
+type Shown = { suggestions: commandSuggestions.CommandSuggestionItem[], argumentHint: string }
+
+type Accepted = { text: string, submit: bool }
+
+function start(): State {
+  return { selected: 0, navigated: false, dismissedFor: null }
+}
+
+function shown(state: State, input: string, cursor: int, mode: textInput.InputMode): Shown {
+  if (state.dismissedFor == input) {
+    return { suggestions: [], argumentHint: "" }
+  }
+  return typeaheadLadder.ladderCommands(input, cursor, mode, commands.builtinCommands())
+}
+
+function moveSelection(state: State, count: int, delta: int): State {
+  if (count == 0) {
+    return state
+  }
+  const base = state.selected < 0 ? (delta > 0 ? -1 : 0) : state.selected
+  return { ...state, navigated: true, selected: (((base + delta) % count) + count) % count }
+}
+
+function selectedOf(state: State, count: int): int {
+  return min(state.selected < 0 ? 0 : state.selected, count - 1)
+}
+
+function acceptCommand(live: string, suggestion: commandSuggestions.CommandSuggestionItem, viaEnter: bool, picked: bool, navigated: bool): Accepted {
+  if (viaEnter && !picked && !navigated && !commandSuggestions.isNameAnchoredSuggestion(live, suggestion)) {
+    return { text: live, submit: live.trim() != "" }
+  }
+  return { text: commandSuggestions.formatCommand(suggestion.name), submit: viaEnter }
+}

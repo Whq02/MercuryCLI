@@ -1,0 +1,36 @@
+const POPUP_GUTTER = 1
+
+type PopupBounds = { left: int, top: int, columns: int, rows: int }
+
+type PopupGeometry = { left: int, top: int, width: int, rows: int }
+
+function popupWidth(requested: int, columns: int): int {
+  return max(0, min(requested, columns - 2 * POPUP_GUTTER))
+}
+
+function popupGeometry(host: PopupBounds, width: int, rows: int): PopupGeometry {
+  const wide = popupWidth(width, host.columns)
+  const tall = max(0, min(rows, host.rows - 2 * POPUP_GUTTER))
+  const left = host.left + max(POPUP_GUTTER, (host.columns - wide) / 2)
+  const top = max(host.top + POPUP_GUTTER, min(host.top + (host.rows - tall + 1) / 2, host.top + host.rows - POPUP_GUTTER - tall))
+  return { left, top, width: wide, rows: tall }
+}
+
+function PopupGutter(under: string[], popup: string[], geometry: PopupGeometry): string[] {
+  if (geometry.width < 2 || geometry.rows < 2) {
+    return under
+  }
+  const left = geometry.left - POPUP_GUTTER
+  const wide = geometry.width + 2 * POPUP_GUTTER
+  const blank = compositor.spaces(wide)
+  let out = under
+  for (let i = -POPUP_GUTTER; i < min(popup.length, geometry.rows) + POPUP_GUTTER; i += 1) {
+    const at = geometry.top + i
+    if (at < 0 || at >= out.length) {
+      continue
+    }
+    const inside = i < 0 || i >= min(popup.length, geometry.rows) ? blank : " " + compositor.fit(popup[i], geometry.width) + " "
+    out[at] = compositor.fit(out[at], left) + inside + wrap.drop(out[at], left + wide)
+  }
+  return out
+}

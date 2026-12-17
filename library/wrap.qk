@@ -45,6 +45,44 @@ function clip(text: string, columns: int, tail: string): string {
   return cut(source, stop, room - trailing) + clip(tail, trailing, "")
 }
 
+function drop(text: string, columns: int): string {
+  const source = utf8.repair(text)
+  const newline = source.indexOf("\n")
+  const stop = newline < 0 ? source.length : newline
+  let held = style.plain()
+  let link = ""
+  let used = 0
+  let at = 0
+  while (at < stop && used < columns) {
+    const c = source.charCodeAt(at)
+    if (c == 27) {
+      const end = sequence(source, at)
+      const kind = kept(source, at, end)
+      if (kind == 1) {
+        held = style.apply(held, source.slice(at + 2, end - 1))
+      } else if (kind == 2) {
+        link = source.slice(at, end)
+      } else if (kind == 3) {
+        link = ""
+      }
+      at = end
+    } else if (c == 9) {
+      used += 8 - used % 8
+      at += 1
+    } else if (control(source, at)) {
+      at = step(source, at)
+    } else {
+      const end = step(source, at)
+      used += measure(source, at, end)
+      at = end
+    }
+  }
+  const opened = style.open(held)
+  const rest = cut(source.slice(at, stop), stop - at, stop - at)
+  const over = used > columns ? BLANKS.slice(0, used - columns) : ""
+  return opened + link + over + rest + (link != "" ? UNLINK : "") + (opened != "" ? RESET : "")
+}
+
 function plain(text: string): string {
   const source = utf8.repair(text)
   let parts: string[] = []

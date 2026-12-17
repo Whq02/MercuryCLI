@@ -1,0 +1,22 @@
+function options(list: commands.Command[]): picker.Row[] {
+  let seen: string[] = []
+  let unique: commands.Command[] = []
+  for (const command of list) {
+    if (!command.isHidden && !seen.includes(command.name)) {
+      seen.push(command.name)
+      unique.push(command)
+    }
+  }
+  let out: picker.Row[] = []
+  for (const group of commandDomains.groupCommandsByDomain(unique)) {
+    out.push(picker.heading(`\u{2500} ${group.label} \u{2500}`))
+    for (const command of group.commands) {
+      out.push(picker.item(`/${command.name}`, commands.formatDescriptionWithSource(command), `/${command.name} `))
+    }
+  }
+  return out
+}
+
+function Commands(list: commands.Command[], title: string): picker.Picker {
+  return { ...picker.list("help", title, options(list)), hint: ["\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} stage \u{b7} esc close", "\u{21b5} stages the command in the composer \u{2014} nothing runs until you send it"] }
+}

@@ -1,0 +1,44 @@
+const OVERLAY_MAX_ITEMS = 5
+
+function StandardRow(item: commandSuggestions.CommandSuggestionItem, columns: int, nameColumn: int, selected: bool, tokens: mercuryTokens.Tokens, theme: themeTheme.Theme): string {
+  const nameLimit = max(0, nameColumn - 2)
+  const trimmedName = glyphs.displayWidth(item.displayText) > nameLimit ? glyphs.truncateToWidth(item.displayText, nameLimit) : item.displayText
+  const paddedName = glyphs.padTo(trimmedName, max(nameColumn, glyphs.displayWidth(trimmedName)))
+  const descriptionBudget = max(0, columns - nameColumn - 4)
+  const collapsed = item.description.split("\n").join(" ").trim()
+  const descriptionText = collapsed != "" && descriptionBudget > 0 ? glyphs.truncateToWidth(collapsed, descriptionBudget) : ""
+  const quiet = { ...style.plain(), dim: true }
+  if (!selected) {
+    return style.paint(paddedName + descriptionText, quiet)
+  }
+  const band = { ...color.ink(theme.suggestion), bg: { kind: "rgb", value: tokens.selectionBand } }
+  return style.paint(paddedName + style.paint(descriptionText, quiet), band)
+}
+
+function ComposerFooterSuggestions(suggestions: commandSuggestions.CommandSuggestionItem[], selected: int, columns: int): string[] {
+  if (suggestions.length == 0) {
+    return []
+  }
+  const tokens = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const capacity = OVERLAY_MAX_ITEMS
+  const hasOverflow = suggestions.length > capacity
+  const visibleCount = hasOverflow ? capacity - 1 : capacity
+  const maxStart = max(0, suggestions.length - visibleCount)
+  const anchor = max(0, selected)
+  const start = max(0, min(anchor - visibleCount / 2, maxStart))
+  let widestName = 0
+  for (const item of suggestions) {
+    widestName = max(widestName, glyphs.displayWidth(item.displayText))
+  }
+  const nameColumn = min(columns * 2 / 5, widestName + 5)
+  let rows: string[] = []
+  for (let i = start; i < min(suggestions.length, start + visibleCount); i += 1) {
+    rows.push(click.zone(" \u{258f}" + StandardRow(suggestions[i], columns, nameColumn, i == selected, tokens, theme), `type ${commandSuggestions.formatCommand(suggestions[i].name)}`))
+  }
+  if (hasOverflow) {
+    const counterIndex = min(max(1, selected + 1), suggestions.length)
+    rows.push(style.paint(`   ${counterIndex} of ${suggestions.length}`, { ...style.plain(), dim: true }))
+  }
+  return rows
+}

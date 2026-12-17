@@ -1,0 +1,200 @@
+const MAX_VISIBLE = 12
+const PANEL_CAP = 100
+const PANEL_MIN = 20
+
+type Row = { label: string, state: string, description: string, run: string, heading: bool }
+
+type Picker = { view: string, title: string, section: string, hint: string[], rows: Row[], filter: bool, query: string, cursor: int }
+
+type Pressed = { picker: Picker | null, run: string }
+
+type Drawn = { rows: string[], width: int }
+
+function item(label: string, description: string, run: string): Row {
+  return { label, state: "", description, run, heading: false }
+}
+
+function heading(label: string): Row {
+  return { label, state: "", description: "", run: "", heading: true }
+}
+
+function list(view: string, title: string, rows: Row[]): Picker {
+  return settled({ view, title, section: "", hint: [], rows, filter: false, query: "", cursor: 0 })
+}
+
+function search(view: string, section: string, rows: Row[]): Picker {
+  return settled({ view, title: "", section, hint: [], rows, filter: true, query: "", cursor: 0 })
+}
+
+function at(p: Picker, run: string): Picker {
+  const found = results(p)
+  for (let i = 0; i < found.length; i += 1) {
+    if (p.rows[found[i]].run == run) {
+      return { ...p, cursor: i }
+    }
+  }
+  return p
+}
+
+function haystackOf(row: Row): string {
+  return row.description == "" ? row.label : `${row.label} \u{2014} ${row.description}`
+}
+
+function results(p: Picker): int[] {
+  let all: int[] = []
+  if (!p.filter || p.query.trim() == "") {
+    for (let i = 0; i < p.rows.length; i += 1) {
+      all.push(i)
+    }
+    return p.filter ? all.sorted((a, b) => p.rows[a].label < p.rows[b].label ? -1 : (p.rows[a].label > p.rows[b].label ? 1 : 0)).slice(0, MAX_VISIBLE) : all
+  }
+  let byName: Map<string, int> = new Map()
+  let stack: string[] = []
+  for (let i = 0; i < p.rows.length; i += 1) {
+    const hay = haystackOf(p.rows[i])
+    if (!p.rows[i].heading && !byName.has(hay)) {
+      byName.set(hay, i)
+      stack.push(hay)
+    }
+  }
+  for (const hit of fuzzyMatch.fuzzySearch(stack, p.query.trim(), MAX_VISIBLE)) {
+    all.push(byName[hit.path])
+  }
+  return all
+}
+
+function settled(p: Picker): Picker {
+  const found = results(p)
+  let cursor = max(0, min(p.cursor, found.length - 1))
+  while (cursor < found.length - 1 && p.rows[found[cursor]].heading) {
+    cursor += 1
+  }
+  return { ...p, cursor }
+}
+
+function moved(p: Picker, delta: int): Picker {
+  const found = results(p)
+  let cursor = p.cursor
+  for (let step = 0; step < found.length; step += 1) {
+    const next = cursor + delta
+    if (next < 0 || next >= found.length) {
+      break
+    }
+    cursor = next
+    if (!p.rows[found[cursor]].heading) {
+      return { ...p, cursor }
+    }
+  }
+  return p
+}
+
+function press(p: Picker, key: keys.Key): Pressed {
+  const found = results(p)
+  if (key.name == "escape" || (key.name == "left" && p.query == "") || (key.name == "text" && key.ctrl && key.text == "c")) {
+    return { picker: null, run: "" }
+  }
+  if (key.name == "up" || (key.name == "text" && key.ctrl && key.text == "p")) {
+    return { picker: moved(p, -1), run: "" }
+  }
+  if (key.name == "down" || (key.name == "text" && key.ctrl && key.text == "n")) {
+    return { picker: moved(p, 1), run: "" }
+  }
+  if (key.name == "home" || key.name == "end") {
+    return { picker: settled({ ...p, cursor: key.name == "home" ? 0 : found.length - 1 }), run: "" }
+  }
+  if (key.name == "pageup" || key.name == "pagedown") {
+    return { picker: settled({ ...p, cursor: key.name == "pageup" ? p.cursor - MAX_VISIBLE + 1 : p.cursor + MAX_VISIBLE - 1 }), run: "" }
+  }
+  if (key.name == "enter") {
+    if (found.length == 0 || p.rows[found[p.cursor]].run == "") {
+      return { picker: p, run: "" }
+    }
+    return { picker: null, run: p.rows[found[p.cursor]].run }
+  }
+  if (!p.filter) {
+    return { picker: p, run: "" }
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    return { picker: settled({ ...p, query: p.query.slice(0, grapheme.previous(p.query, p.query.length)), cursor: 0 }), run: "" }
+  }
+  if ((key.name == "text" && !key.ctrl && !key.alt) || key.name == "paste") {
+    return { picker: settled({ ...p, query: p.query + key.text.split("\n")[0], cursor: 0 }), run: "" }
+  }
+  return { picker: p, run: "" }
+}
+
+function panelWidth(columns: int): int {
+  const cols = max(0, columns)
+  return min(cols, max(PANEL_MIN, min(PANEL_CAP, max(0, cols - 2))))
+}
+
+function footer(p: Picker, count: int): string[] {
+  if (p.hint.length > 0) {
+    return p.hint
+  }
+  if (!p.filter) {
+    return ["\u{2191}\u{2193} move \u{b7} \u{21b5} apply \u{b7} esc close"]
+  }
+  return [(count > 0 ? "\u{2191}\u{2193} select \u{b7} \u{21b5} run \u{b7} type to filter" : "type to filter \u{b7} backspace to widen") + " \u{b7} esc close"]
+}
+
+function rowOf(row: Row, selected: bool, labelColumn: int, inner: int, tok: mercuryTokens.Tokens, index: int): string {
+  if (row.heading) {
+    return style.paint(wrap.clip(row.label, inner, "\u{2026}"), { ...style.plain(), bold: true, dim: true })
+  }
+  const lead = color.paint(selected ? "\u{25b8} " : "  ", selected ? tok.accent : tok.textMuted)
+  const name = color.paint(glyphs.padTo(row.label, labelColumn), selected ? tok.textPrimary : tok.textSecondary)
+  const state = row.state == "" ? "" : color.paint(` ${row.state}`, tok.success)
+  const used = 2 + labelColumn + wrap.width(state)
+  const description = row.description == "" || inner - used - 2 < 4 ? "" : color.paint("  " + glyphs.truncateToWidth(row.description, inner - used - 2), tok.textMuted)
+  return click.zone(wrap.clip(lead + name + state + description, inner, ""), `pick ${index}`)
+}
+
+function draw(p: Picker, hostColumns: int, hostRows: int): Drawn {
+  const tok = useMercuryTokens.tokens()
+  const width = PopupGutter.popupWidth(panelWidth(hostColumns), hostColumns)
+  const inner = max(1, width - 4)
+  const found = results(p)
+  let head: string[] = [widgetsComponents.ProductLockup(p.view, tok)]
+  if (p.filter) {
+    head.push("")
+    const shownQuery = glyphs.truncateToWidth(p.query, max(8, inner - 4))
+    head.push(color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) + color.paint(shownQuery, tok.textPrimary) + color.paint(p.query == "" ? "type to fuzzy-match\u{2026}" : "\u{258c}", tok.textMuted))
+  }
+  if (p.title != "") {
+    head.push("")
+    head.push(wrap.clip(p.title, inner, "\u{2026}"))
+  }
+  if (p.section != "") {
+    head.push("")
+    head.push(widgetsComponents.SectionHeader(p.section, found.length, inner, tok))
+  } else if (p.title != "") {
+    head.push("")
+  }
+  let foot = [""]
+  for (const line of footer(p, found.length)) {
+    foot.push(color.paint(wrap.clip(line, inner, "\u{2026}"), tok.textMuted))
+  }
+  let labelColumn = 0
+  for (const index of found) {
+    if (!p.rows[index].heading) {
+      labelColumn = max(labelColumn, wrap.width(p.rows[index].label))
+    }
+  }
+  labelColumn = min(labelColumn, max(8, inner / 2))
+  let body: string[] = []
+  if (found.length == 0) {
+    body = widgetsComponents.EmptyState("No command matches", "esc / \u{2190} close \u{b7} backspace to widen the query", tok)
+  } else {
+    const room = max(1, hostRows - 2 * PopupGutter.POPUP_GUTTER - 2 - head.length - foot.length)
+    const win = paneWindow.paneWindow(found.length, p.cursor, room)
+    for (let i = win.start; i < win.end; i += 1) {
+      const scrolls = win.above > 0 || win.below > 0
+      const mark = !scrolls ? "" : (i == win.start && win.above > 0 ? "\u{2191}" : (i == win.end - 1 && win.below > 0 ? "\u{2193}" : " "))
+      const drawn = rowOf(p.rows[found[i]], i == p.cursor, labelColumn, scrolls ? inner - 1 : inner, tok, i)
+      body.push(scrolls ? compositor.fit(drawn, inner - 1) + style.paint(mark, { ...style.plain(), dim: true }) : drawn)
+    }
+  }
+  const lines = [...head, ...body, ...foot]
+  return { rows: compositor.box(lines, width, lines.length + 2, color.ink(tok.borderStrong), 1), width }
+}

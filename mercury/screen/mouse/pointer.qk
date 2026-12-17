@@ -37,6 +37,10 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
       return rest
     case "bottom":
       state.messages.scroll = 0
+    case "pick":
+      const chosen = composer.picked(state.composer, parseInt(rest) ?? -1)
+      state.composer = chosen.composer
+      return chosen.act == "submit" ? chosen.text : null
     case "type":
       state.composer.input = input.insert(input.clear(state.composer.input), rest)
     case "toggle":

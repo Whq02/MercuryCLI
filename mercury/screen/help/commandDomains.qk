@@ -1,0 +1,41 @@
+type CommandDomain = { key: string, label: string, names: string[] }
+
+type DomainGroup = { key: string, label: string, commands: commands.Command[] }
+
+const COMMAND_DOMAINS: CommandDomain[] = [
+  { key: "work", label: "current work", names: ["run", "runs", "workbench", "diff", "goal", "samples"] },
+  { key: "crew", label: "crew & delegation", names: ["agents", "crewmates", "crew", "swarm", "swarmchat", "general", "team", "whisper", "daemon", "schedule", "seats", "kill", "unkill"] },
+  { key: "session", label: "session & context", names: ["clear", "compact", "context", "rewind", "sessions", "concourse", "export", "usage", "rename", "title", "copy", "restart"] },
+  { key: "memory", label: "memory & goals", names: ["memory"] },
+  { key: "model", label: "model & effort", names: ["model", "effort", "submodels", "advise", "codemode", "caching", "copyedit"] },
+  { key: "git", label: "git & review", names: ["review", "audit"] },
+  { key: "health", label: "health & introspection", names: ["health", "verify", "trace", "capabilities", "lsp"] },
+  { key: "config", label: "config & setup", names: ["config", "jev", "localsetup", "llmhost", "cloud", "imagesetup", "bootmenu", "permissions", "hooks", "mcp", "extensions", "skills", "keysetup", "keybindings", "keys", "vim", "mouse", "browser", "phone", "orient", "voice"] },
+  { key: "appearance", label: "appearance & cockpit", names: ["palette", "critter", "appearance", "zen", "browse"] },
+  { key: "account", label: "account & app", names: ["logins", "logout", "accounts", "defaultprovider", "update-notes", "feedback", "help", "exit"] }
+]
+
+const FALLBACK_DOMAIN_LABEL = "everything else"
+
+function byName(list: commands.Command[]): commands.Command[] {
+  return list.sorted((a, b) => a.name < b.name ? -1 : (a.name > b.name ? 1 : 0))
+}
+
+function groupCommandsByDomain(list: commands.Command[]): DomainGroup[] {
+  let out: DomainGroup[] = []
+  let placed: string[] = []
+  for (const domain of COMMAND_DOMAINS) {
+    const members = list.filter(command => domain.names.includes(command.name) && !placed.includes(command.name))
+    for (const command of members) {
+      placed.push(command.name)
+    }
+    if (members.length > 0) {
+      out.push({ key: domain.key, label: domain.label, commands: byName(members) })
+    }
+  }
+  const other = list.filter(command => !placed.includes(command.name))
+  if (other.length > 0) {
+    out.push({ key: "other", label: FALLBACK_DOMAIN_LABEL, commands: byName(other) })
+  }
+  return out
+}

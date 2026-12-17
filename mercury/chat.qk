@@ -528,6 +528,14 @@ door function dressed(state: AppStateStore.AppState, now: int) uses screen {
   }
 }
 
+door function pick(p: picker.Picker): bool {
+  if (app == null) {
+    return false
+  }
+  app.state.composer = composer.opened(app.state.composer, p)
+  return true
+}
+
 door function repaint(now: int) uses screen {
   if (app != null) {
     paint(app, now)

@@ -13,19 +13,62 @@ type Pressed = { composer: Composer, act: Act, text: string }
 
 type Notice = { text: string, until: int }
 
-type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int }
+type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null }
 
 function create(): Composer {
-  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0 }
+  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null }
+}
+
+function suggested(c: Composer): useTypeahead.Shown {
+  if (c.input.history.at < c.input.history.entries.length) {
+    return { suggestions: [], argumentHint: "" }
+  }
+  return useTypeahead.shown(c.typeahead, c.input.text, c.input.at, c.mode)
 }
 
 function view(c: Composer, facts: Facts, width: int, height: int): View {
-  const body = composerView.composerView(c, facts, width, height)
+  const shown = suggested(c)
+  const body = composerView.composerView(c, facts, width, height, shown.argumentHint)
+  const overlay = ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions, useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width)
+  const hidden = c.picker != null
   if (facts.compact) {
-    return { rows: body.rows, row: body.row, column: body.column, overlay: [] }
+    return { rows: body.rows, row: hidden ? -1 : body.row, column: body.column, overlay }
   }
   const status = SwitchboardTagBar.FocusedSessionStatusRow(facts, width)
-  return { rows: [status, ...body.rows], row: 1 + body.row, column: body.column, overlay: [] }
+  return { rows: [status, ...body.rows], row: hidden ? -1 : 1 + body.row, column: body.column, overlay }
+}
+
+function opened(c: Composer, p: picker.Picker): Composer {
+  return { ...c, picker: p, help: false }
+}
+
+function picked(c: Composer, index: int): Pressed {
+  const open = c.picker
+  if (open == null) {
+    return edited(c)
+  }
+  const found = picker.results(open)
+  if (index < 0 || index >= found.length || open.rows[found[index]].run == "") {
+    return edited(c)
+  }
+  return chose({ ...c, picker: null }, open.rows[found[index]].run)
+}
+
+function chose(c: Composer, run: string): Pressed {
+  if (run.endsWith(" ")) {
+    return edited({ ...c, mode: "prompt", input: input.insert(input.clear(c.input), run), typeahead: useTypeahead.start() })
+  }
+  return { composer: c, act: "submit", text: run }
+}
+
+function accept(c: Composer, suggestions: commandSuggestions.CommandSuggestionItem[], viaEnter: bool): Pressed {
+  const chosen = suggestions[useTypeahead.selectedOf(c.typeahead, suggestions.length)]
+  const accepted = useTypeahead.acceptCommand(c.input.text, chosen, viaEnter, false, c.typeahead.navigated)
+  if (accepted.submit) {
+    const text = trimEnd(accepted.text)
+    return { composer: { ...c, input: input.take(c.input, text), typeahead: useTypeahead.start(), submits: c.submits + 1 }, act: "submit", text }
+  }
+  return edited({ ...c, input: input.insert(input.clear(c.input), accepted.text), typeahead: useTypeahead.start() })
 }
 
 function edited(c: Composer): Pressed {
@@ -37,14 +80,35 @@ function line(c: Composer): string {
 }
 
 function press(c: Composer, key: keys.Key, facts: Facts, columns: int, rows: int): Pressed {
+  const open = c.picker
+  if (open != null) {
+    const chosen = picker.press(open, key)
+    const closed = { ...c, picker: chosen.picker }
+    return chosen.run == "" ? edited(closed) : chose(closed, chosen.run)
+  }
   const width = composerFrame.textColumnsOf(rows, columns)
-  const shape = BaseTextInput.look("", composerFrame.maxVisibleLinesOf(rows), 0)
+  const shape = BaseTextInput.look("", "", composerFrame.maxVisibleLinesOf(rows), 0)
   const typed = key.name == "text" && !key.ctrl && !key.alt
   if (key.name == "text" && key.ctrl && key.text == "c") {
     return interrupt(c, facts)
   }
   if (key.name == "text" && key.ctrl && key.text == "d" && c.input.text == "") {
     return exit(c, "Ctrl-D", facts.now)
+  }
+  const suggestions = suggested(c).suggestions
+  if (suggestions.length > 0) {
+    if (key.name == "escape") {
+      return edited({ ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } })
+    }
+    if (key.name == "up" || (key.name == "text" && key.ctrl && key.text == "p")) {
+      return edited({ ...c, typeahead: useTypeahead.moveSelection(c.typeahead, suggestions.length, -1) })
+    }
+    if (key.name == "down" || (key.name == "text" && key.ctrl && key.text == "n")) {
+      return edited({ ...c, typeahead: useTypeahead.moveSelection(c.typeahead, suggestions.length, 1) })
+    }
+    if ((key.name == "tab" && !key.shift) || (key.name == "enter" && !key.shift && !key.alt)) {
+      return accept(c, suggestions, key.name == "enter")
+    }
   }
   if (key.name == "escape") {
     return escape(c, facts)
@@ -81,6 +145,10 @@ function changed(c: Composer, next: input.Input): Composer {
   if (next.text == c.input.text) {
     return { ...c, input: next }
   }
+  return retyped({ ...c, typeahead: useTypeahead.start() }, next)
+}
+
+function retyped(c: Composer, next: input.Input): Composer {
   if (c.mode == "prompt" && c.input.text == "" && next.text.length > 1 && next.text.length <= SHORT_SHELL_PASTE_MAX && !next.text.includes("\n") && inputModes.getModeFromInput(next.text) == "bash") {
     const rest = inputModes.getValueFromInput(next.text)
     return { ...c, mode: "bash", help: false, input: { ...next, text: rest, at: rest.length, goal: -1 } }

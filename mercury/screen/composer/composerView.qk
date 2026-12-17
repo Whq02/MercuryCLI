@@ -1,8 +1,8 @@
 type Body = { rows: string[], row: int, column: int }
 
-function composerInputBody(c: composer.Composer, facts: composer.Facts, geometry: composerFrame.Geometry): Body {
+function composerInputBody(c: composer.Composer, facts: composer.Facts, geometry: composerFrame.Geometry, argumentHint: string): Body {
   const placeholder = useComposerPlaceholder.useComposerPlaceholder(c.input.text, c.submits)
-  const drawn = BaseTextInput.BaseTextInput(c.input.text, c.input.at, geometry.textColumns, geometry.maxVisibleLines, placeholder, useMercuryTokens.tokens().accentSoft)
+  const drawn = BaseTextInput.BaseTextInput(c.input.text, c.input.at, geometry.textColumns, geometry.maxVisibleLines, placeholder, BaseTextInput.argumentHintText(c.input.text, argumentHint), useMercuryTokens.tokens().accentSoft)
   const indicator = ComposerModeIndicator.ComposerModeIndicator(c.mode, facts.busy, 2)
   let rows: string[] = []
   for (let i = 0; i < drawn.rows.length; i += 1) {
@@ -11,9 +11,9 @@ function composerInputBody(c: composer.Composer, facts: composer.Facts, geometry
   return { rows, row: drawn.row, column: 2 + drawn.column }
 }
 
-function composerView(c: composer.Composer, facts: composer.Facts, columns: int, rows: int): Body {
+function composerView(c: composer.Composer, facts: composer.Facts, columns: int, rows: int, argumentHint: string): Body {
   const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, c.mode, c.input.text)
-  const body = composerInputBody(c, facts, geometry)
+  const body = composerInputBody(c, facts, geometry, argumentHint)
   const frame = composerFrame.composerFrame(body.rows, columns, geometry)
   const edge = geometry.bordered ? 1 : 0
   return { rows: [...frame, ...ComposerFooter.ComposerFooter(c, facts, columns)], row: edge + body.row, column: edge + body.column }

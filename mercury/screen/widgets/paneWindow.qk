@@ -1,0 +1,12 @@
+type PaneWindow = { start: int, end: int, above: int, below: int }
+
+function paneWindow(total: int, sel: int, span: int): PaneWindow {
+  const n = max(0, total)
+  const s = max(1, span)
+  if (n <= s) {
+    return { start: 0, end: n, above: 0, below: 0 }
+  }
+  const clampedSel = min(max(0, sel), n - 1)
+  const start = min(max(0, clampedSel - (s >> 1)), n - s)
+  return { start, end: start + s, above: start, below: n - start - s }
+}

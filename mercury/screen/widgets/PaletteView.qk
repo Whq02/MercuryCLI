@@ -1,0 +1,3 @@
+function PaletteView(list: commands.Command[]): picker.Picker {
+  return picker.search("palette", "Commands", list.filter(command => !command.isHidden).map(command => picker.item(`/${commands.getCommandName(command)}`, commands.formatDescriptionWithSource(command), `/${commands.getCommandName(command)}`)))
+}

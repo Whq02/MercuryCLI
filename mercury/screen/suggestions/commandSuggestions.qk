@@ -86,3 +86,26 @@ function generateCommandSuggestions(input: string, list: commands.Command[]): Co
   }
   return found.map(command => toSuggestionItem(command, query, input))
 }
+
+function isNameAnchoredSuggestion(input: string, suggestion: CommandSuggestionItem): bool {
+  if (!input.startsWith("/")) {
+    return true
+  }
+  const fragment = input.slice(1).toLowerCase().trim()
+  if (fragment == "") {
+    return true
+  }
+  const command = commands.findCommand(suggestion.name, commands.builtinCommands())
+  if (command == null) {
+    return false
+  }
+  const name = commands.getCommandName(command).toLowerCase()
+  if (name.startsWith(fragment) || nameParts(name).some(part => part.startsWith(fragment))) {
+    return true
+  }
+  return command.aliases.some(alias => alias.toLowerCase().startsWith(fragment))
+}
+
+function nameParts(name: string): string[] {
+  return name.split(":").join("-").split("_").join("-").split("-").filter(part => part != "")
+}

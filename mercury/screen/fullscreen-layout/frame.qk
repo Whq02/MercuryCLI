@@ -32,34 +32,38 @@ function centre(a: Args, width: int, height: int): string[] {
 function fullscreenFrame(a: Args): Shown {
   const band = MercuryFrame.rows(a.state, a.columns, a.rows, a.isCompact)
   const below = composer.view(a.state.composer, facts(a.state), a.columns, a.rows)
-  const foot = [...band, ...below.rows]
+  const foot = [...below.overlay, ...band, ...below.rows]
   const height = max(0, a.rows - foot.length)
   const lanesW = a.cockpit && a.plan.lanes ? a.plan.lanesW : 0
   const vitalsW = a.cockpit && a.plan.vitals ? a.plan.vitalsW : 0
+  const centreW = a.columns - lanesW - vitalsW
   let columns: string[][] = []
   if (lanesW > 0) {
     columns.push(compositor.block(HelmLanesRail.rows(a.state, lanesW, height), lanesW, height))
   }
-  columns.push(centre(a, a.columns - lanesW - vitalsW, height))
+  columns.push(centre(a, centreW, height))
   if (vitalsW > 0) {
     columns.push(compositor.block(HelmVitalsRail.rows(a.state, vitalsW, height), vitalsW, height))
   }
   let rows = compositor.beside(columns)
-  const lifted = min(below.overlay.length, rows.length)
-  for (let i = 0; i < lifted; i += 1) {
-    rows[rows.length - lifted + i] = below.overlay[below.overlay.length - lifted + i]
+  const open = a.state.composer.picker
+  if (open != null) {
+    const host: PopupGutter.PopupBounds = { left: lanesW, top: 0, columns: centreW, rows: height }
+    const popup = picker.draw(open, host.columns, host.rows)
+    rows = PopupGutter.PopupGutter(rows, popup.rows, PopupGutter.popupGeometry(host, popup.width, popup.rows.length))
   }
   for (const row of foot) {
     rows.push(row)
   }
-  const row = below.row < 0 ? -1 : height + band.length + below.row
+  const row = below.row < 0 ? -1 : height + below.overlay.length + band.length + below.row
   const drawn = click.read(rows)
   return { frame: compositor.frame(drawn.rows, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), a.state.depth), a.state.depth), zones: drawn.zones }
 }
 
 function paneRows(state: AppStateStore.AppState, columns: int, rows: int): int {
   const cockpit = useLayoutTier.latched(state.chrome, columns, rows).cockpit
-  const foot = MercuryFrame.rows(state, columns, rows, !cockpit).length + composer.view(state.composer, facts(state), columns, rows).rows.length
+  const below = composer.view(state.composer, facts(state), columns, rows)
+  const foot = MercuryFrame.rows(state, columns, rows, !cockpit).length + below.rows.length + below.overlay.length
   const height = max(0, rows - foot)
   return max(0, height - (cockpit ? 2 : CompactIdentityBand.rows(state, columns, rows).length))
 }

@@ -1,3 +1,17 @@
+function ProductLockup(view: string, t: mercuryTokens.Tokens): string {
+  return focalRamp.rampSegments(`Mercury \u{2014} ${view}`, t.focalRamp, 0, 0).map(segment => color.bold(segment.text, segment.color)).join("")
+}
+
+function SectionHeader(children: string, count: int, width: int, t: mercuryTokens.Tokens): string {
+  const head = color.bold(children, t.textPrimary) + color.paint(` (${count})`, t.textMuted)
+  const rule = max(0, width - wrap.width(head) - 1)
+  return head + " " + color.paint(repeat("\u{2500}", rule).join(""), t.borderSubtle)
+}
+
+function EmptyState(title: string, hint: string, t: mercuryTokens.Tokens): string[] {
+  return [color.paint(`${glyphs.GLYPH.warn} `, t.warning) + color.paint(title, t.textSecondary), color.paint(hint, t.textMuted)]
+}
+
 function progressBar(t: mercuryTokens.Tokens, value: float, most: int, width: int, showPct: bool): string {
   const cells = max(0, width)
   const v = Number.isNaN(value) ? 0.0 : value

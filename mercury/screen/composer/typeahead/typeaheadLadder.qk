@@ -1,0 +1,18 @@
+function progressiveHintOf(command: commands.Command | null, input: string, name: string): string {
+  if (command == null) {
+    return ""
+  }
+  return command.argumentHint != "" && input == `/${name} ` ? command.argumentHint : ""
+}
+
+function ladderCommands(input: string, cursor: int, mode: textInput.InputMode, list: commands.Command[]): useTypeahead.Shown {
+  if (mode != "prompt" || !input.startsWith("/") || cursor <= 0 || commandSuggestions.hasCommandArgs(input)) {
+    return { suggestions: [], argumentHint: "" }
+  }
+  const spaceIndex = input.indexOf(" ")
+  if (spaceIndex != -1) {
+    const name = input.slice(1, spaceIndex)
+    return { suggestions: [], argumentHint: progressiveHintOf(list.find(command => command.name == name), input, name) }
+  }
+  return { suggestions: commandSuggestions.generateCommandSuggestions(input, list), argumentHint: "" }
+}

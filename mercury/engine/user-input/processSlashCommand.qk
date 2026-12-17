@@ -27,6 +27,10 @@ function unknownCommandLine(name: string, list: commands.Command[]): string {
   return `Unknown command: /${name}${near != name ? ` \u{2014} closest: /${near}` : ""} \u{b7} /help lists commands`
 }
 
+function unavailableCommandLine(command: commands.Command): string {
+  return `The /${commands.getCommandName(command)} command is an interactive surface \u{2014} it needs the foreground session and has no headless form.`
+}
+
 function unbuilt(command: commands.Command): Answer uses screen {
   chat.note(`/${command.name} is not built yet`)
   return "done"
@@ -80,7 +84,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "exit":
       return "close"
     case "help":
-      return unbuilt(command)
+      return help.call(command)
     case "keybindings":
       return unbuilt(command)
     case "keys":
@@ -102,7 +106,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "mouse":
       return captured(args)
     case "palette":
-      return unbuilt(command)
+      return palette.call(command)
   }
   return unbuilt(command)
 }
