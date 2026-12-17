@@ -5,7 +5,7 @@ const NT = 16
 type Plan = { bytes: int[], iat: int, slots: int, lazy: int, table: int, runs: int, start: int, error: string }
 
 function place(p: Plan, target: schema.Target): schema.Target {
-  return { name: target.name, system: target.system, chip: target.chip, format: target.format, start: p.start, iat: p.iat, slots: p.lazy }
+  return { name: target.name, system: target.system, chip: target.chip, format: target.format, start: p.start, iat: p.iat, slots: p.lazy, debug: target.debug }
 }
 
 function rva(at: int): int {

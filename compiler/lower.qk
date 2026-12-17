@@ -111,6 +111,9 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
   const argc = start && params.length > 1 ? 1 : params.length
   let p = piece(start ? "main.main" : t.nodes[fn].target, argc, ast.home(t, fn))
   const failures: int[] = start ? b.escaping.keys() : []
+  if (t.lines.length > 0) {
+    dwarf.mark(t, p, t.nodes[fn].tok)
+  }
   if (start) {
     adapt(t, b, p, params)
   }

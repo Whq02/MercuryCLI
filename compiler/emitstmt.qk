@@ -1,4 +1,7 @@
 function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  if (t.lines.length > 0 && t.nodes[id].tag != tag.BLOCK) {
+    dwarf.mark(t, p, t.nodes[id].tok)
+  }
   switch (t.nodes[id].tag) {
     case tag.BLOCK:
       block(t, b, p, t.nodes[id].kids)

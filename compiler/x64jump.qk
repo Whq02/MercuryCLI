@@ -1,4 +1,4 @@
-function shorten(mut a: schema.Code, s: x64.Stack, start: int, patches: int) {
+function shorten(mut a: schema.Code, s: x64.Stack, start: int, patches: int, rows: int, steps: int) {
   let cuts: int[] = []
   let shifts: int[] = []
   let saved = 0
@@ -17,6 +17,12 @@ function shorten(mut a: schema.Code, s: x64.Stack, start: int, patches: int) {
   }
   for (const label of s.marks) {
     a.labels[label] = moved(cuts, shifts, a.labels[label])
+  }
+  for (let k = rows; k < a.rows.length; k += 3) {
+    a.rows[k] = moved(cuts, shifts, a.rows[k])
+  }
+  for (let k = steps; k < a.steps.length; k += 4) {
+    a.steps[k] = moved(cuts, shifts, a.steps[k])
   }
   for (let k = patches; k < a.patches.length; k += 1) {
     const p = a.patches[k]

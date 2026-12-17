@@ -1,20 +1,22 @@
 function write(mut a: schema.Code, target: schema.Target): schema.Image {
   const arm = target.chip == "arm64"
   const size = a.size
+  const debug = a.debug ? dwarf.sections(a, 0, target.chip) : []
+  const table = debug.length > 0 ? sections(a, debug, target.start, size) : 0
   let out: int[] = [127, 69, 76, 70, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   bytebuf.u16(out, 3)
   bytebuf.u16(out, arm ? 183 : 62)
   bytebuf.u32(out, 1)
   bytebuf.u64(out, target.start)
   bytebuf.u64(out, 64)
-  bytebuf.u64(out, 0)
+  bytebuf.u64(out, table)
   bytebuf.u32(out, 0)
   bytebuf.u16(out, 64)
   bytebuf.u16(out, 56)
   bytebuf.u16(out, 1)
   bytebuf.u16(out, 64)
-  bytebuf.u16(out, 0)
-  bytebuf.u16(out, 0)
+  bytebuf.u16(out, debug.length > 0 ? debug.length + 3 : 0)
+  bytebuf.u16(out, debug.length > 0 ? debug.length + 2 : 0)
   bytebuf.u32(out, 1)
   bytebuf.u32(out, 5)
   bytebuf.u64(out, 0)
@@ -25,6 +27,50 @@ function write(mut a: schema.Code, target: schema.Target): schema.Image {
   bytebuf.u64(out, arm ? 65536 : 4096)
   const error = bytebuf.front(a, out, target.start)
   return { words: a.words, size: a.size, error: error }
+}
+
+function sections(mut a: schema.Code, debug: dwarf.Section[], start: int, size: int): int {
+  let names: int[] = [0]
+  bytebuf.text(names, ".text")
+  names.push(0)
+  let offsets: int[] = []
+  for (const section of debug) {
+    offsets.push(a.size)
+    bytebuf.run(a, section.bytes)
+    bytebuf.text(names, "." + section.name)
+    names.push(0)
+  }
+  const strings = a.size
+  bytebuf.text(names, ".shstrtab")
+  names.push(0)
+  bytebuf.run(a, names)
+  while (a.size % 8 != 0) {
+    bytebuf.byte(a, 0)
+  }
+  const table = a.size
+  let headers: int[] = []
+  bytebuf.pad(headers, 64)
+  header(headers, 1, 1, 6, start, start, size - start, 16)
+  let label = 7
+  for (let i = 0; i < debug.length; i += 1) {
+    header(headers, label, 1, 0, 0, offsets[i], debug[i].bytes.length, 1)
+    label += debug[i].name.length + 2
+  }
+  header(headers, label, 3, 0, 0, strings, names.length, 1)
+  bytebuf.run(a, headers)
+  return table
+}
+
+function header(mut out: int[], label: int, kind: int, flags: int, address: int, offset: int, size: int, align: int) {
+  bytebuf.u32(out, label)
+  bytebuf.u32(out, kind)
+  bytebuf.u64(out, flags)
+  bytebuf.u64(out, address)
+  bytebuf.u64(out, offset)
+  bytebuf.u64(out, size)
+  bytebuf.u64(out, 0)
+  bytebuf.u64(out, align)
+  bytebuf.u64(out, 0)
 }
 
 type Span = { fd: int, text: string, line: bool }
