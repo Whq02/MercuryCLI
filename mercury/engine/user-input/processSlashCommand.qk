@@ -100,9 +100,9 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "export":
       return unbuilt(command)
     case "logout":
-      return unbuilt(command)
+      return logoutCommand.call(chatting)
     case "logins":
-      return unbuilt(command)
+      return loginCommand.call(args, chatting)
     case "mouse":
       return captured(args)
     case "palette":

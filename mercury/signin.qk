@@ -64,13 +64,13 @@ function choose(name: string): int uses files, screen, shell, network, random, c
   if (id == null) {
     return 2
   }
-  if ((id != "anthropic" && id != "openai") || !screen.canAsk()) {
+  if ((id != "anthropic" && id != "openai" && id != "openrouter") || !screen.canAsk()) {
     return save(name)
   }
-  screen.error(id == "anthropic" ? "Anthropic \u{2014} Claude subscription or API key\n  1  Claude subscription (Pro, Max, Team or Enterprise), signed in in your browser\n  2  Anthropic API key\nChoose 1 or 2:" : "OpenAI \u{2014} ChatGPT subscription or API key\n  1  ChatGPT subscription, signed in in your browser\n  2  OpenAI API key\n  3  ChatGPT subscription by device code, for a machine with no browser\nChoose 1, 2 or 3:")
+  screen.error(id == "openrouter" ? "OpenRouter \u{2014} browser sign-in or API key\n  1  Browser sign-in on OpenRouter's own page\n  2  OpenRouter API key\nChoose 1 or 2:" : id == "anthropic" ? "Anthropic \u{2014} Claude subscription or API key\n  1  Claude subscription (Pro, Max, Team or Enterprise), signed in in your browser\n  2  Anthropic API key\nChoose 1 or 2:" : "OpenAI \u{2014} ChatGPT subscription or API key\n  1  ChatGPT subscription, signed in in your browser\n  2  OpenAI API key\n  3  ChatGPT subscription by device code, for a machine with no browser\nChoose 1, 2 or 3:")
   const picked = screen.readLine()
   if (picked == "1") {
-    return id == "anthropic" ? oauthIndex.signIn() : openaiLogin.signIn()
+    return id == "openrouter" ? browser.signIn(name, false) : id == "anthropic" ? oauthIndex.signIn() : openaiLogin.signIn()
   }
   if (picked == "2") {
     return save(name)

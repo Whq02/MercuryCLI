@@ -1,0 +1,58 @@
+const REVOKE_TIMEOUT_MS = 5000
+const DONE = "Logged out of all your accounts."
+
+let leaving = false
+
+door function revokeOAuthToken() uses network, secrets {
+  try {
+    const token = secrets.get(oauthLifecycle.REFRESH)
+    if (token != null) {
+      fetchDeadline.fetchWithProviderDeadline("anthropic", REVOKE_TIMEOUT_MS, "POST", `${oauth.TOKEN_URL}/revoke`, { "content-type": "application/json" }, `{"token":"${token}","token_type_hint":"refresh_token","client_id":"${oauth.CLIENT_ID}"}`)
+    }
+  } catch {
+    return
+  }
+}
+
+door function performLogout(): string[] uses files, shell, network, secrets {
+  let refused: string[] = []
+  revokeOAuthToken()
+  for (const row of route.logins()) {
+    try {
+      if (secrets.get(row[0]) != null) {
+        secrets.remove(row[0])
+      }
+    } catch {
+      refused.push(`Could not sign out: the saved ${provider.loginName(row[0])} sign-in could not be removed`)
+    }
+    const variable = provider.variable(row[0])
+    if (variable != null && secrets.env(variable) != null) {
+      refused.push(`${variable} is still set in the environment, and requests use it.`)
+    }
+  }
+  try {
+    oauthLifecycle.forget()
+  } catch {
+    refused.push("Could not sign out: the Claude subscription could not be removed")
+  }
+  try {
+    openaiAccounts.disconnectOpenaiSubscription()
+  } catch {
+    refused.push("Could not sign out: the ChatGPT subscription could not be removed")
+  }
+  return refused
+}
+
+door function said(lines: string[]) uses screen {
+  leaving = chat.suspend()
+  for (const line of lines) {
+    screen.error(line)
+  }
+}
+
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, secrets {
+  const refused = performLogout()
+  chatting.status = refused.length > 0 ? 1 : 0
+  said(refused.length > 0 ? refused : [DONE])
+  return "close"
+}

@@ -1,0 +1,104 @@
+const CLOSED = "/logins closed \u{2014} no credential changed"
+const ANTHROPIC_FAMILY_ROW_LABEL = "Anthropic \u{2014} Claude subscription or API key"
+const FAMILY_LABELS: Map<string, string> = {
+  openai: "OpenAI \u{2014} ChatGPT subscription or API key",
+  anthropic: "Anthropic \u{2014} Claude subscription or API key",
+  openrouter: "OpenRouter \u{2014} browser sign-in or API key",
+  gemini: "Google Gemini \u{2014} API key",
+  huggingface: "Hugging Face \u{2014} Hub token",
+  zai: "GLM (Z.AI) \u{2014} API key (general or GLM Coding Plan)",
+  deepseek: "DeepSeek \u{2014} API key",
+  xai: "xAI \u{2014} API key",
+  meta: "Meta \u{2014} API key",
+  mistral: "Mistral \u{2014} API key",
+  nous: "Nous Portal \u{2014} API key",
+  minimax: "MiniMax \u{2014} API key or M Plan key",
+  together: "Together AI \u{2014} API key",
+  cohere: "Cohere \u{2014} API key",
+  groq: "Groq \u{2014} API key",
+  melious: "Melious AI \u{2014} API key",
+  orcarouter: "OrcaRouter \u{2014} API key",
+  cerebras: "Cerebras \u{2014} API key",
+  fireworks: "Fireworks \u{2014} API key",
+  devin: "Devin \u{2014} API key or session token",
+  bedrock: "Amazon Bedrock \u{2014} API key",
+  zen: "OpenCode Zen \u{2014} API key"
+}
+const FAMILY_ORDER = ["openai", "anthropic", "openrouter", "gemini", "huggingface", "moonshot", "zai", "deepseek", "xai", "meta", "mistral", "nous", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock", "zen"]
+
+type LoginFamilyRow = { label: string, value: string }
+
+let away = false
+
+function loginSuccessReceipt(email: string): string {
+  return email.trim() != "" ? `Login successful \u{2014} signed in as ${email.trim()}` : "Login successful"
+}
+
+function familyOf(name: string): string {
+  const mark = name.indexOf("/")
+  return mark < 0 ? name : name.slice(0, mark)
+}
+
+function labelOf(name: string, host: string): string {
+  const fixed = FAMILY_LABELS.get(name)
+  if (fixed != null) {
+    return fixed
+  }
+  const family = familyOf(name)
+  return family == "moonshot" ? `Kimi (Moonshot) \u{2014} API key, ${host}` : family == "qwen" ? `Qwen \u{2014} QwenCloud or Model Studio API key, ${host}` : `${name} \u{2014} endpoint API key, ${host}`
+}
+
+function loginFamilyRows(): LoginFamilyRow[] {
+  let rows: LoginFamilyRow[] = []
+  const all = route.logins()
+  for (const family of FAMILY_ORDER) {
+    for (const row of all) {
+      const name = provider.loginName(row[0])
+      if (familyOf(name) == family) {
+        rows.push({ label: labelOf(name, row[1]), value: name })
+      }
+    }
+  }
+  for (const row of all) {
+    const name = provider.loginName(row[0])
+    if (!FAMILY_ORDER.includes(familyOf(name))) {
+      rows.push({ label: labelOf(name, row[1]), value: name })
+    }
+  }
+  return rows
+}
+
+door function flow(name: string): int uses files, shell, screen, network, random, clock, secrets {
+  away = chat.suspend()
+  let picked = name
+  if (picked == "") {
+    screen.error("Sign in: type one of these names and press Enter, or press Enter alone to close.")
+    for (const row of loginFamilyRows()) {
+      screen.error(`  ${row.value}${repeat(" ", Math.max(1, 24 - row.value.length)).join("")}${row.label}`)
+    }
+    screen.error("Signed in now:")
+    signin.list()
+    screen.error("Name:")
+    picked = (screen.readLine() ?? "").trim()
+  }
+  const status = picked == "" ? -1 : signin.choose(picked)
+  if (away) {
+    chat.resume()
+    away = false
+  }
+  return status
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, random, clock, secrets {
+  const words = args.trim().split(" ").filter(word => word != "" && !word.startsWith("--"))
+  const status = flow(words.length == 0 ? "" : words[0] == "console" ? "anthropic" : words[0] == "kimi" ? "moonshot/global" : words[0] == "glm" ? "zai" : words[0])
+  const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
+  chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
+  if (status == 0) {
+    chat.note(loginSuccessReceipt(openaiAccounts.readAuthFile().email ?? ""))
+  } else {
+    chatting.status = status < 0 ? 0 : 1
+    chat.note(status < 0 ? CLOSED : "Sign-in unchanged \u{2014} /logins tries again")
+  }
+  return "done"
+}
