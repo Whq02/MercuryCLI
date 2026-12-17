@@ -70,7 +70,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "config":
       return unbuilt(command)
     case "crewmates":
-      return crewmatesCommand.call(args, chatting)
+      return crewmatesCommand.call(command, args, chatting)
     case "handoff":
       return unbuilt(command)
     case "copy":

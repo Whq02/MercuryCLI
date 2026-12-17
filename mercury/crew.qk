@@ -7,7 +7,7 @@ const INTERRUPTED = "interrupted"
 
 type Line = { from: string, to: string, kind: string, text: string }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
-type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, ended?: int }
+type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int }
 
 let seats: Map<string, int> = new Map()
 let offering = true
@@ -170,7 +170,7 @@ function running(crew: Crew, call: dialog.Part) {
   if (crew.name == LEAD) {
     chat.running(call)
   } else {
-    chat.crewed(change(crew.name, { doing: activity(call) }))
+    chat.crewed(worked(crew.name, activity(call)))
   }
 }
 
@@ -232,22 +232,64 @@ function brief(text: string): string {
   return line.length > 200 ? line.slice(0, 200) : line
 }
 
-door function enrol(name: string, model: string, effort: string, now: int): helmLanesModelTypes.CrewSeat[] {
+door function enrol(name: string, model: string, effort: string, task: string, now: int): helmLanesModelTypes.CrewSeat[] {
   let kept: helmLanesModelTypes.CrewSeat[] = []
   for (const seat of roster) {
     if (seat.name != name) {
       kept.push(seat)
     }
   }
-  kept.push({ name, model, effort, state: "running", doing: THINKING, tokens: 0, last: "", began: now, ended: 0 })
+  kept.push({ name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0 })
   roster = kept
   return kept
+}
+
+door function worked(name: string, doing: string): helmLanesModelTypes.CrewSeat[] {
+  for (let i = 0; i < roster.length; i += 1) {
+    if (roster[i].name == name) {
+      roster[i] = { ...roster[i], doing, tools: roster[i].tools + 1 }
+    }
+  }
+  return roster
+}
+
+door function cleared(name: string): helmLanesModelTypes.CrewSeat[] {
+  let kept: helmLanesModelTypes.CrewSeat[] = []
+  for (const seat of roster) {
+    if (seat.name != name || seat.state == "running" || seat.state == "idle") {
+      kept.push(seat)
+    }
+  }
+  roster = kept
+  return kept
+}
+
+function obey(order: string) uses files, shell, screen, network, clock, random, secrets {
+  const name = order.slice(order.indexOf(" ") + 1)
+  if (order.startsWith("clear ")) {
+    chat.crewed(cleared(name))
+  } else if (order.startsWith("stop ") && held(name)) {
+    dismiss(name)
+  }
+}
+
+door function dismiss(name: string): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn dismissed(name))
+}
+
+function dismissed(name: string): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    stop(name)
+  } catch (e: tools.Refused) {
+    chat.note(e.why)
+  }
+  return 0
 }
 
 door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat[] {
   for (let i = 0; i < roster.length; i += 1) {
     if (roster[i].name == name) {
-      roster[i] = { ...roster[i], state: to.state ?? roster[i].state, doing: to.doing ?? roster[i].doing, tokens: to.tokens ?? roster[i].tokens, last: to.last ?? roster[i].last, ended: to.ended ?? roster[i].ended }
+      roster[i] = { ...roster[i], state: to.state ?? roster[i].state, doing: to.doing ?? roster[i].doing, tokens: to.tokens ?? roster[i].tokens, last: to.last ?? roster[i].last, since: to.since ?? roster[i].since, ended: to.ended ?? roster[i].ended }
     }
   }
   return roster
@@ -276,7 +318,7 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
     fail tools.Refused { why: prompts.cannotLaunch(name) }
   }
   const shown = brief(engineModel.renderModelName(on.selector))
-  chat.crewed(enrol(name, shown, on.label, clock.now()))
+  chat.crewed(enrol(name, shown, on.label, brief(task), clock.now()))
   hold(name, begin(on, name, crew.allowed, start))
   return prompts.launched(name, made, on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.adjustedFrom, shown, on.effort))
 }
@@ -522,7 +564,7 @@ function seat(on: callModelRouter.Opened, name: string, allowed: bool, start: in
     seen = found.length > seen ? found.length : seen
     if (heardNow.length > 0) {
       request.history.push({ role: "user", parts: [dialog.text(heardNow.join("\n\n"))] })
-      chat.crewed(change(name, { state: "running", doing: THINKING }))
+      chat.crewed(change(name, { state: "running", doing: THINKING, since: clock.now() }))
       let status = 1
       try {
         status = chat.answer(target, request, session, allowed)

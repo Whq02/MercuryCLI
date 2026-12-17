@@ -3,7 +3,7 @@ const CLEARED_NOTIFICATION = "draft cleared \u{2014} \u{2191} brings it back"
 const CLEARED_NOTIFICATION_MS = 1500
 const SHORT_SHELL_PASTE_MAX = 800
 
-type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, now: int, system: string, compact: bool }
+type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, crew: string, now: int, system: string, compact: bool }
 
 type View = { rows: string[], row: int, column: int, overlay: string[] }
 

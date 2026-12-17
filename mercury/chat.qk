@@ -404,10 +404,14 @@ function asked(): Act uses files, clock {
   return act
 }
 
-function looking(): int uses files, shell, screen, clock {
+function looking(): int uses files, shell, screen, network, clock, random, secrets {
   let wait = 0
   while (wait >= 0) {
     wait = pass(screen.keys(wait), clock.now())
+    const order = ordered()
+    if (order != "") {
+      crew.obey(order)
+    }
     const url = followed(clock.now())
     if (url != "" && shell.env("TERM_PROGRAM") != "vscode") {
       const fault = links.open(url)
@@ -637,7 +641,7 @@ door function copied(): string {
   return text
 }
 
-door function watch(): int uses files, shell, screen, clock {
+door function watch(): int uses files, shell, screen, network, clock, random, secrets {
   return jobs.kept(spawn looking())
 }
 
@@ -798,6 +802,15 @@ door function show(text: string) uses screen {
       screen.print("")
     }
   }
+}
+
+door function ordered(): string {
+  if (app == null || app.state.crewOrders.length == 0) {
+    return ""
+  }
+  const order = app.state.crewOrders[0]
+  app.state.crewOrders = app.state.crewOrders.slice(1)
+  return order
 }
 
 door function crewed(seats: helmLanesModelTypes.CrewSeat[]) {

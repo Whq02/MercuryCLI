@@ -66,8 +66,7 @@ function crewSection(facts: helmLanesModelSections.SectionFacts): helmLanesModel
       kind: "rail", key: `crew:${seat.name}`, glyph: live ? glyphs.GLYPH.busy : " ", glyphColor: live ? tok.success : tok.textMuted, glyphLive: live,
       name: seat.name, nameColor: greyed ? tok.textMuted : tok.textPrimary, nameBold: false,
       verb: live && seat.tokens > 0 ? `${liveCounterWords.formatTokens(seat.tokens)} context` : seat.state,
-      verbColor: greyed ? tok.textMuted : failed ? tok.failure : tok.success,
-      directActivate: true, row: { kind: "crewmate", id: seat.name, label: seat.name }
+      verbColor: greyed ? tok.textMuted : failed ? tok.failure : tok.success
     })
     if (depth > 0) {
       rows.push({ kind: "text", key: `crew:${seat.name}:model`, text: `${DETAIL_INDENT}${modelLine(seat)}`, color: tok.textMuted })

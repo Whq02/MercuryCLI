@@ -13,6 +13,7 @@ function facts(state: AppStateStore.AppState): composer.Facts {
     permissionMode: state.permissionMode,
     busy: state.busy,
     status: state.status,
+    crew: SwitchboardTagBar.crewClockOf(state.crew, state.now),
     now: state.now,
     system: state.system,
     compact: !state.chrome.cockpit

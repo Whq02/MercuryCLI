@@ -2,6 +2,8 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
   switch (request.view) {
     case "usage":
       return Usage.body(request, state, geometry)
+    case "crew":
+      return CrewView.body(request, state, geometry)
     default:
       return { rows: [] }
   }
@@ -11,6 +13,8 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
   switch (request.view) {
     case "usage":
       return Usage.press(request, state, geometry, key)
+    case "crew":
+      return CrewView.press(request, state, geometry, key)
     default:
       return { position: request.position }
   }

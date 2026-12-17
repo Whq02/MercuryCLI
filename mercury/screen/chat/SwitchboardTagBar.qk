@@ -64,8 +64,30 @@ function fitStatusLine(line: string, columns: int, fixedWidth: int): string {
   return truncate.truncateKeepingTail(line, budget)
 }
 
+function statusDuration(ms: int): string {
+  return ms < 60000 ? `${ms / 1000}s` : `${ms / 60000}m`
+}
+
+function crewClockOf(seats: helmLanesModelTypes.CrewSeat[], nowMs: int): string {
+  let running = 0
+  let from = nowMs
+  for (const seat of seats) {
+    if (seat.state == "running") {
+      running += 1
+      from = min(from, seat.since)
+    }
+  }
+  return running == 0 ? "" : `${running == 1 ? "crewmate" : "crewmates"} thought for ${statusDuration(max(0, nowMs - from))}`
+}
+
 function statusLine(facts: composer.Facts): string {
-  return facts.busy ? facts.status : "ready"
+  if (facts.busy && facts.status != "") {
+    return facts.status
+  }
+  if (facts.crew != "") {
+    return facts.crew
+  }
+  return facts.busy ? "" : "ready"
 }
 
 function escBackHint(facts: composer.Facts): string {
