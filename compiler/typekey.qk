@@ -156,8 +156,8 @@ function scalar(x: int): bool {
   return x == INT || x == BOOL || x == FLOAT
 }
 
-function heap(t: schema.Tree, x: int): bool {
-  return t.forms[x] != JOB && !scalar(x) && x != NONE && x != VOID
+function heap(x: int): bool {
+  return !scalar(x) && x != NONE && x != VOID
 }
 
 function absent(t: schema.Tree, x: int): bool {

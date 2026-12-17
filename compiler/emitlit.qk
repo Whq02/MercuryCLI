@@ -5,7 +5,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (t.forms[ty] == typekey.MAP) {
     ilist.heap(p)
     ilist.number(p, typekey.key(t, ty) == typekey.INT ? 0 : 1)
-    ilist.number(p, typekey.heap(t, typekey.value(t, ty)) ? 1 : 0)
+    ilist.number(p, typekey.heap(typekey.value(t, ty)) ? 1 : 0)
     ilist.call(p, "rt_map.make", 3)
     holds.made(p)
     for (const entry of t.nodes[id].kids) {

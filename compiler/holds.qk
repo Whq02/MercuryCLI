@@ -24,13 +24,13 @@ function taken(mut p: schema.Piece) {
 function keep(t: schema.Tree, mut p: schema.Piece, id: int) {
   if (fresh.owned(t, id)) {
     taken(p)
-  } else if (typekey.heap(t, t.nodes[id].ty)) {
+  } else if (typekey.heap(t.nodes[id].ty)) {
     ilist.call(p, GAIN, 1)
   }
 }
 
-function lent(t: schema.Tree, mut p: schema.Piece, ty: int) {
-  if (typekey.heap(t, ty)) {
+function lent(mut p: schema.Piece, ty: int) {
+  if (typekey.heap(ty)) {
     ilist.call(p, GAIN, 1)
   }
 }

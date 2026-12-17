@@ -55,7 +55,7 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     }
   }
   for (const root of t.roots) {
-    if (t.nodes[root].tag == tag.FN && typekey.heap(t, t.nodes[root].ty)) {
+    if (t.nodes[root].tag == tag.FN && typekey.heap(t.nodes[root].ty)) {
       gives.set(t.nodes[root].target, 1)
     }
   }

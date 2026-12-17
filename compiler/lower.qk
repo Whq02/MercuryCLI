@@ -39,7 +39,7 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
         const key = b.fields.get(t.nodes[field].text)
         if (key != null) {
           keys.push(key)
-          heap.push(typekey.heap(t, t.nodes[field].ty))
+          heap.push(typekey.heap(t.nodes[field].ty))
         }
       }
       shapes.push({ id: arm, keys: keys, heap: heap })

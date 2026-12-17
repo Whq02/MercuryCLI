@@ -120,7 +120,7 @@ function transform(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
     if (fresh.bare(t, id)) {
       holds.taken(p)
     } else if (convert == builtin.WRAP) {
-      holds.lent(t, p, ty)
+      holds.lent(p, ty)
     }
     ilist.put(p)
   }
@@ -191,7 +191,7 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: int,
       ilist.number(p, got == null ? key : got)
       ilist.call(p, "rt_record.get", 2)
       if (held >= 0) {
-        holds.lent(t, p, have)
+        holds.lent(p, have)
         ilist.put(p)
         holds.taken(p)
       } else if (into >= 0) {
@@ -200,7 +200,7 @@ function copy(t: schema.Tree, b: schema.Table, mut p: schema.Piece, actual: int,
       } else if (typekey.scalar(have) && t.nulls[have] == want) {
         box(p)
       } else {
-        holds.lent(t, p, have)
+        holds.lent(p, have)
       }
       ilist.call(p, "rt_record.set", 3)
       ilist.drop(p)
@@ -359,7 +359,7 @@ function settled(t: schema.Tree, arms: int[], name: int): int {
 }
 
 function marked(t: schema.Tree, arm: int, at: int): bool {
-  return typekey.heap(t, t.nodes[t.nodes[arm].kids[at]].ty)
+  return typekey.heap(t.nodes[t.nodes[arm].kids[at]].ty)
 }
 
 function fill(t: schema.Tree, mut p: schema.Piece, arms: int[], at: int, value: int) {
@@ -402,7 +402,7 @@ function index(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
 }
 
 function hold(t: schema.Tree, mut p: schema.Piece, id: int) {
-  if (typekey.heap(t, t.nodes[id].ty) && !fresh.owned(t, id)) {
+  if (typekey.heap(t.nodes[id].ty) && !fresh.owned(t, id)) {
     holds.held(p)
   }
 }

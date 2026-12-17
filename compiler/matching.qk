@@ -494,7 +494,7 @@ function test(t: schema.Tree, b: schema.Table, mut p: schema.Piece, held: int, a
     } else if (t.nodes[value].tag == tag.CONST_DECL ? miss < 0 : miss >= 0 && !fixed(t, chosen, name)) {
       fetch(t, b, p, held, chosen, name)
       if (miss < 0) {
-        emitwrite.lend(t, p, ast.home(t, value), t.nodes[value].ty)
+        emitwrite.lend(p, ast.home(t, value), t.nodes[value].ty)
       } else {
         emitexpr.value(t, b, p, value)
         emitop.binary(t, p, "==", t.nodes[value].ty)

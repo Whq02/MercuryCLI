@@ -12,7 +12,7 @@ function bare(t: schema.Tree, id: int): bool {
   if ((kind == tag.NAME || kind == tag.MEMBER) && (convert == builtin.UNBOX || convert == builtin.UNBOX_WIDE || convert == builtin.UNBOX_WIDE_BOX)) {
     return false
   }
-  return typekey.heap(t, t.nodes[id].ty) && made(t, id)
+  return typekey.heap(t.nodes[id].ty) && made(t, id)
 }
 
 function made(t: schema.Tree, id: int): bool {

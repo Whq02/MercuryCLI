@@ -170,7 +170,7 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.number(p, target == builtin.EVERY ? 1 : 0)
   } else {
     ilist.heap(p)
-    ilist.number(p, typekey.heap(t, typekey.element(t, t.nodes[id].ty)) ? 1 : 0)
+    ilist.number(p, typekey.heap(typekey.element(t, t.nodes[id].ty)) ? 1 : 0)
     traverse.length(p, list)
     ilist.call(p, "rt_list.make", 3)
   }
@@ -203,7 +203,7 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.load(p, out)
     if (keep) {
       ilist.load(p, item)
-      holds.lent(t, p, typekey.element(t, t.nodes[id].ty))
+      holds.lent(p, typekey.element(t, t.nodes[id].ty))
     } else {
       apply(t, b, p, arrow, env, typekey.element(t, t.nodes[id].ty))
       holds.keep(t, p, env < 0 ? t.nodes[arrow].kids[1] : arrow)
@@ -230,7 +230,7 @@ function apply(t: schema.Tree, b: schema.Table, mut p: schema.Piece, arrow: int,
   }
   ilist.call(p, closures.ARROW + String(arrow), params.length + 1)
   ilist.check(p, p.handler)
-  if (typekey.heap(t, ty)) {
+  if (typekey.heap(ty)) {
     holds.made(p)
   }
 }

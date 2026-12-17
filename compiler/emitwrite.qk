@@ -7,7 +7,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (t.nodes[target].tag == tag.NAME) {
     if (operator == "=") {
       emitexpr.value(t, b, p, source)
-      if (typekey.heap(t, t.nodes[target].ty)) {
+      if (typekey.heap(t.nodes[target].ty)) {
         holds.keep(t, p, source)
         replace(t, p, target)
         return
@@ -23,7 +23,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         ilist.call(p, "rt_share.mark", 1)
       }
       compound(t, b, p, target, source, operator, ty)
-      if (typekey.heap(t, t.nodes[target].ty)) {
+      if (typekey.heap(t.nodes[target].ty)) {
         replace(t, p, target)
         return
       }
@@ -34,7 +34,7 @@ function assign(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     const taken = late || moves(t, b, target) || ordered(t, b, target, source) ? first(t, b, p, target) : -1
     if (operator == "=") {
       emitexpr.value(t, b, p, source)
-      if (typekey.heap(t, ty)) {
+      if (typekey.heap(ty)) {
         holds.keep(t, p, source)
       }
     } else {
@@ -300,7 +300,7 @@ function current(t: schema.Tree, mut p: schema.Piece, id: int) {
 }
 
 function bind(t: schema.Tree, mut p: schema.Piece, value: int, slot: int, ty: int) {
-  if (typekey.heap(t, ty)) {
+  if (typekey.heap(ty)) {
     holds.keep(t, p, value)
     holds.store(p, slot)
   } else {
@@ -308,9 +308,9 @@ function bind(t: schema.Tree, mut p: schema.Piece, value: int, slot: int, ty: in
   }
 }
 
-function lend(t: schema.Tree, mut p: schema.Piece, slot: int, ty: int) {
-  if (typekey.heap(t, ty)) {
-    holds.lent(t, p, ty)
+function lend(mut p: schema.Piece, slot: int, ty: int) {
+  if (typekey.heap(ty)) {
+    holds.lent(p, ty)
     holds.store(p, slot)
   } else {
     ilist.save(p, slot)

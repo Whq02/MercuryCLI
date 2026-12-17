@@ -163,7 +163,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       if (t.nodes[held[i - 1]].tag == tag.MUT_PARAM) {
         ilist.read(p)
       }
-      holds.lent(t, p, t.nodes[held[i - 1]].ty)
+      holds.lent(p, t.nodes[held[i - 1]].ty)
     }
     ilist.put(p)
   }
@@ -197,7 +197,7 @@ function lift(t: schema.Tree, b: schema.Table, mut functions: schema.Piece[], mu
       let heap: bool[] = [false]
       for (const decl of held) {
         keys.push(decl)
-        heap.push(typekey.heap(t, t.nodes[decl].ty))
+        heap.push(typekey.heap(t.nodes[decl].ty))
       }
       shapes.push({ id: id, keys: keys, heap: heap })
       functions.push(entry(t, b, id, held))

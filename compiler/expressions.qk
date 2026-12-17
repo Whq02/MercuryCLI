@@ -554,7 +554,7 @@ function equality(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     if (before == b.wrote) {
       operands(t, id)
     }
-  } else if (t.plains[bare] == t.plains[typekey.base(t, other)] && typekey.heap(t, bare) && comparable(t, b, t.plains[bare])) {
+  } else if (t.plains[bare] == t.plains[typekey.base(t, other)] && typekey.heap(bare) && comparable(t, b, t.plains[bare])) {
     t.nodes[id].target = builtin.SAME
   } else {
     diag.reject(t, b, id, "compare int, string or bool with its own type, or any value with null")
