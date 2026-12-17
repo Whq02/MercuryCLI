@@ -166,3 +166,183 @@ function seatStopped(name: string): string {
 const NO_REPORT = "the turn ended without a report"
 
 const TURN_FAILED = "the turn failed: the lead's terminal shows why"
+
+function unreadable(at: int): string {
+  return `pass the arguments as JSON with whole numbers only: byte ${at} does not fit`
+}
+
+function callOffered(names: string, name: string): string {
+  return `call ${names}, not ${name}`
+}
+
+const FIELDS = "pass one JSON object with exactly the fields the tool lists"
+
+function asString(name: string): string {
+  return `pass ${name} as a string`
+}
+
+function timeoutRange(): string {
+  return `pass timeoutMs as a whole number from 1 to ${tools.LONGEST}`
+}
+
+function cut(kept: string, more: int): string {
+  return `${kept}\ncut: ${more} more bytes`
+}
+
+function outside(path: string): string {
+  return `pass a path inside the project, not ${path}`
+}
+
+function notFile(path: string): string {
+  return `pass a file inside the project, not ${path}`
+}
+
+function noFile(path: string): string {
+  return `no file at ${path}`
+}
+
+function cannotRead(path: string): string {
+  return `cannot read ${path}`
+}
+
+function cannotCheck(path: string): string {
+  return `cannot check ${path}: choose a new file in a writable project folder`
+}
+
+function exists(path: string): string {
+  return `${path} already exists: choose a new file`
+}
+
+function noFolder(path: string): string {
+  return `no folder for ${path}`
+}
+
+function cannotCreate(path: string): string {
+  return `cannot create ${path}: the name is taken or the folder is not writable. No file was replaced.`
+}
+
+function cannotWrite(path: string): string {
+  return `cannot write ${path}`
+}
+
+function wrote(bytes: int, path: string): string {
+  return `wrote ${bytes} bytes to ${path}`
+}
+
+function replaced(path: string): string {
+  return `replaced old in ${path}`
+}
+
+function noOld(path: string): string {
+  return `${path} does not contain old`
+}
+
+function twoOld(path: string, first: int, second: int): string {
+  return `${path} contains old on lines ${first} and ${second}: pass more of the text around it`
+}
+
+const ONE_LINE = "pass text as one line to look for"
+
+function unreadablePath(path: string): string {
+  return `nothing readable at ${path}`
+}
+
+function match(path: string, line: int, text: string): string {
+  return `${path}:${line}: ${text}`
+}
+
+function stoppedAt(): string {
+  return `stopped at ${tools.MATCHES} lines`
+}
+
+const NO_LINE = "no line contains it"
+
+function output(code: int, stdout: string, stderr: string): string {
+  return `status ${code}\nstdout:\n${stdout}\nstderr:\n${stderr}`
+}
+
+function stoppedAfter(ms: int): string {
+  return `stopped after ${ms} ms`
+}
+
+const NOT_STARTED = "the shell did not start"
+
+const NO_TARGET = "this system has no target to build for"
+
+function notBuilt(path: string): string {
+  return `the program was not built: ${path} could not be written`
+}
+
+function notHanded(door: string, handed: string): string {
+  return `${door} is not handed to a program here: main may use only ${handed}`
+}
+
+function alreadyCopy(root: string): string {
+  return `${root} is already a copy: changes and apply take it, or name another`
+}
+
+function cannotRename(from: string, to: string): string {
+  return `cannot rename ${from} to ${to}`
+}
+
+function copied(count: int, root: string, name: string): string {
+  return `copied ${count} files of the project into ${root}/work. Edit and build there: put ${root}/work/ before each path, and cd ${root}/work in the shell. changes ${name} shows the patch and apply ${name} brings it into the project.`
+}
+
+function unchanged(root: string): string {
+  return `nothing changed in ${root}/work`
+}
+
+function nothingToApply(root: string): string {
+  return `nothing to apply: ${root}/work has no changes`
+}
+
+function notApplied(root: string, why: string): string {
+  return `nothing applied from ${root}/work: ${why}`
+}
+
+function madeToo(path: string): string {
+  return `${path}: the project made this file too`
+}
+
+function changedRemoved(path: string): string {
+  return `${path}: the project changed the file the copy removes`
+}
+
+function removedChanged(path: string): string {
+  return `${path}: the project removed the file the copy changes`
+}
+
+function hunk(path: string, number: int, line: int, reason: string): string {
+  return `${path}: hunk ${number}, line ${line}: ${reason}`
+}
+
+function moved(root: string, problems: string[]): string {
+  return `nothing applied: the project moved under ${root}\n${problems.join("\n")}`
+}
+
+function applied(root: string, names: string[]): string {
+  return `applied ${names.length} ${names.length == 1 ? "file" : "files"} from ${root}/work: ${names.join(", ")}`
+}
+
+const NAME_LENGTH = "name the copy with 1 to 40 letters, digits, - or _"
+
+function badName(name: string): string {
+  return `name the copy with letters, digits, - or _, not ${name}`
+}
+
+function noCopy(name: string): string {
+  return `no copy named ${name}: copy ${name} makes one`
+}
+
+function cannotMake(path: string): string {
+  return `cannot make the folder ${path}`
+}
+
+function cannotList(path: string): string {
+  return `cannot list ${path}`
+}
+
+function cannotRemove(path: string): string {
+  return `cannot remove ${path}`
+}

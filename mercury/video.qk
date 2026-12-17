@@ -61,7 +61,7 @@ door function read(text: string): Order uses files fails tools.Refused {
     }
     args = given.map
   } catch (e: json.BadJson) {
-    fail tools.Refused { why: tools.unreadable(e.at) }
+    fail tools.Refused { why: prompts.unreadable(e.at) }
   }
   for (const name of args.keys()) {
     if (!FIELDS.includes(name)) {
