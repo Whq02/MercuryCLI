@@ -1,0 +1,307 @@
+type Server = { root: string, all: string[], texts: Map<string, string>, open: Map<string, bool>, uris: Map<string, string>, shown: string[], pending: string, ending: bool, runtime: string, target: schema.Target }
+
+type Frame = { body: string | null, rest: string }
+
+type Place = { path: string, line: int, column: int, message: string }
+
+const CAPABILITIES = '{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}}},"serverInfo":{"name":"quick"}}'
+
+const QUIET = 150
+const IDLE = 3600000
+
+function serve(runtime: string, target: schema.Target): int uses files, screen, clock {
+  let s: Server = { root: "", all: [], texts: new Map(), open: new Map(), uris: new Map(), shown: [], pending: "", ending: false, runtime, target }
+  let input = ""
+  while (true) {
+    const got = frame(input)
+    const body = got.body
+    if (body != null) {
+      input = got.rest
+      const code = handle(s, body)
+      if (code >= 0) {
+        return code
+      }
+      continue
+    }
+    const more = screen.keys(s.pending == "" ? IDLE : QUIET)
+    if (more == null) {
+      return s.ending ? 0 : 1
+    }
+    if (more == "") {
+      if (s.pending != "") {
+        check(s, s.pending)
+        s.pending = ""
+      }
+      continue
+    }
+    input += more
+  }
+  return 0
+}
+
+function frame(input: string): Frame {
+  const end = input.indexOf("\r\n\r\n")
+  if (end < 0) {
+    return { body: null, rest: input }
+  }
+  let length = -1
+  for (const line of input.slice(0, end).split("\r\n")) {
+    const colon = line.indexOf(":")
+    if (colon > 0 && line.slice(0, colon).toLowerCase() == "content-length") {
+      length = int(line.slice(colon + 1).trim()) ?? -1
+    }
+  }
+  if (length < 0) {
+    return { body: "", rest: input.slice(end + 4) }
+  }
+  if (input.length < end + 4 + length) {
+    return { body: null, rest: input }
+  }
+  return { body: input.slice(end + 4, end + 4 + length), rest: input.slice(end + 4 + length) }
+}
+
+function send(body: string) uses screen {
+  screen.write(`Content-Length: ${body.length}\r\n\r\n${body}`)
+}
+
+function answer(id: string, result: string) uses screen {
+  send(`{"jsonrpc":"2.0","id":${id},"result":${result}}`)
+}
+
+function refuse(id: string, code: int, message: string) uses screen {
+  send(`{"jsonrpc":"2.0","id":${id},"error":{"code":${code},"message":${quoted(message)}}}`)
+}
+
+function quoted(text: string): string {
+  let out: string[] = []
+  json.quote(text, out)
+  return out.join("")
+}
+
+function word(v: json.Value, name: string): string {
+  const field = json.field(v, name)
+  return field != null && field.kind == "string" ? field : ""
+}
+
+function handle(mut s: Server, body: string): int uses files, screen {
+  const message = json.parse(body) catch {
+    refuse("null", -32700, "Parse error: each message is one JSON-RPC 2.0 object")
+    return -1
+  }
+  const method = word(message, "method")
+  const params = json.field(message, "params")
+  const asked = json.has(message, "id")
+  const id = asked ? json.stringify(json.field(message, "id")) : ""
+  switch (method) {
+    case "initialize": {
+      s.root = root(params)
+      s.all = sourceset.walk(s.root)
+      for (const path of s.all) {
+        load(s, path)
+      }
+      answer(id, CAPABILITIES)
+    }
+    case "initialized", "$/cancelRequest", "$/setTrace", "workspace/didChangeConfiguration":
+      return -1
+    case "shutdown": {
+      s.ending = true
+      answer(id, "null")
+    }
+    case "exit":
+      return s.ending ? 0 : 1
+    case "textDocument/didOpen": {
+      const document = json.field(params, "textDocument")
+      const path = opened(s, word(document, "uri"))
+      s.texts.set(path, word(document, "text"))
+      s.pending = path
+    }
+    case "textDocument/didChange": {
+      const path = opened(s, word(json.field(params, "textDocument"), "uri"))
+      const changes = json.field(params, "contentChanges")
+      if (changes != null && changes.kind == "list" && changes.length > 0) {
+        s.texts.set(path, word(changes[changes.length - 1], "text"))
+      }
+      s.pending = path
+    }
+    case "textDocument/didSave": {
+      s.pending = opened(s, word(json.field(params, "textDocument"), "uri"))
+    }
+    case "textDocument/didClose": {
+      const path = local(word(json.field(params, "textDocument"), "uri"))
+      s.open.delete(path)
+      load(s, path)
+    }
+    case "workspace/didChangeWatchedFiles": {
+      const changes = json.field(params, "changes")
+      if (changes != null && changes.kind == "list") {
+        for (const change of changes) {
+          const path = local(word(change, "uri"))
+          if (!s.open.has(path)) {
+            load(s, path)
+          }
+        }
+        s.all = sourceset.walk(s.root)
+      }
+    }
+    default:
+      if (asked) {
+        refuse(id, -32601, `Method not found: ${method}`)
+      }
+  }
+  return -1
+}
+
+function root(params: json.Value): string uses files {
+  const uri = word(params, "rootUri")
+  if (uri != "") {
+    return local(uri)
+  }
+  const folders = json.field(params, "workspaceFolders")
+  if (folders != null && folders.kind == "list" && folders.length > 0) {
+    return local(word(folders[0], "uri"))
+  }
+  const path = word(params, "rootPath")
+  return path != "" ? path : "."
+}
+
+function load(mut s: Server, path: string) uses files {
+  try {
+    s.texts.set(path, files.read(path))
+  } catch (e: NotFound | Denied) {
+    s.texts.delete(path)
+  }
+}
+
+function opened(mut s: Server, uri: string): string {
+  const path = local(uri)
+  s.open.set(path, true)
+  s.uris.set(path, uri)
+  if (!s.all.includes(path)) {
+    s.all.push(path)
+  }
+  return path
+}
+
+function local(uri: string): string {
+  if (!uri.startsWith("file://")) {
+    return uri
+  }
+  let path = ""
+  let i = 7
+  while (i < uri.length) {
+    let hex: int | null = null
+    if (uri[i] == "%" && i + 2 < uri.length) {
+      hex = int(uri.slice(i + 1, i + 3), 16)
+    }
+    if (hex != null) {
+      path += fromCharCode(hex)
+      i += 3
+    } else {
+      path += uri[i]
+      i += 1
+    }
+  }
+  return path.length > 2 && path[0] == "/" && path[2] == ":" ? path.slice(1) : path
+}
+
+function remote(s: Server, path: string): string {
+  const known = s.uris.get(path)
+  if (known != null) {
+    return known
+  }
+  let uri = path.startsWith("/") ? "file://" : "file:///"
+  for (const c of path.bytes()) {
+    const safe = c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 47 || c == 45 || c == 46 || c == 95 || c == 126
+    uri += safe ? fromCharCode(c) : c == 92 ? "/" : `%${"0123456789ABCDEF"[c >> 4]}${"0123456789ABCDEF"[c & 15]}`
+  }
+  return uri
+}
+
+function check(mut s: Server, path: string) uses files, screen, clock {
+  const sources = sourceset.closure(s.all, path, s.texts)
+  let given: Map<string, string> = new Map()
+  for (const source of sources) {
+    given.set(source, s.texts.get(source) ?? "")
+  }
+  let error = ""
+  try {
+    error = build.program(sources, given, s.target, s.runtime, true, false, true, false, times.start(false)).error
+  } catch (e: NotFound | Denied) {
+    error = `${e.path}: cannot be read`
+  }
+  let shown: string[] = []
+  if (error != "") {
+    const place = located(error, path)
+    publish(s, place.path, diagnostic(s.texts.get(place.path) ?? "", place))
+    shown.push(place.path)
+  }
+  for (const each of s.shown) {
+    if (!shown.includes(each) && (sources.includes(each) || each == path)) {
+      publish(s, each, "")
+    } else if (!shown.includes(each)) {
+      shown.push(each)
+    }
+  }
+  s.shown = shown
+}
+
+function publish(s: Server, path: string, diagnostics: string) uses screen {
+  send(`{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":${quoted(remote(s, path))},"diagnostics":[${diagnostics}]}}`)
+}
+
+function located(error: string, fallback: string): Place {
+  let from = 0
+  while (from < error.length) {
+    const colon = error.indexOf(":", from)
+    if (colon < 0) {
+      break
+    }
+    const second = error.indexOf(":", colon + 1)
+    const third = second < 0 ? -1 : error.indexOf(":", second + 1)
+    if (third < 0) {
+      break
+    }
+    const line = int(error.slice(colon + 1, second))
+    const column = int(error.slice(second + 1, third))
+    if (line != null && column != null && line > 0 && column > 0) {
+      return { path: error.slice(0, colon), line, column, message: error.slice(third + 1).trim() }
+    }
+    from = colon + 1
+  }
+  return { path: fallback, line: 1, column: 1, message: error }
+}
+
+function diagnostic(text: string, place: Place): string {
+  let start = 0
+  for (let line = 1; line < place.line; line += 1) {
+    const next = text.indexOf("\n", start)
+    if (next < 0) {
+      break
+    }
+    start = next + 1
+  }
+  const begin = min(start + place.column - 1, text.length)
+  let end = begin
+  while (end < text.length && (sourceset.letter(text.charCodeAt(end)) || sourceset.digit(text.charCodeAt(end)))) {
+    end += 1
+  }
+  if (end == begin && end < text.length && text[end] != "\n") {
+    end += 1
+    while (end < text.length && (text.charCodeAt(end) & 0xc0) == 0x80) {
+      end += 1
+    }
+  }
+  const line = place.line - 1
+  return `{"range":{"start":{"line":${line},"character":${units(text, start, begin)}},"end":{"line":${line},"character":${units(text, start, end)}}},"severity":1,"source":"quick","message":${quoted(place.message)}}`
+}
+
+function units(text: string, from: int, to: int): int {
+  let n = 0
+  for (let i = from; i < to; i += 1) {
+    const c = text.charCodeAt(i)
+    if ((c & 0xc0) != 0x80) {
+      n += c >= 0xf0 ? 2 : 1
+    }
+  }
+  return n
+}

@@ -25,10 +25,7 @@ function read(sources: string[], given: Map<string, string>, target: schema.Targ
   if (carrying) {
     t.catalog = t.catalog + inputs.packed(false)
   }
-  if (check) {
-    return settled(t, runtime, pack, front.compile(t, true, counting, timing))
-  }
-  return settled(t, runtime, pack, arena front.compile(t, false, counting, timing))
+  return settled(t, runtime, pack, arena front.compile(t, check, counting, timing))
 }
 
 function settled(mut t: schema.Tree, runtime: string, pack: int, built: front.Front): front.Front uses files fails NotFound | Denied {
