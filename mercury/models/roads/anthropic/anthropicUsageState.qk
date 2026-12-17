@@ -112,6 +112,9 @@ door function admitted(reason: Reason, at: int): bool {
   if (inFlight) {
     return false
   }
+  if (reason == "operator" && failure != null && failure.status == 429 && at < retryAtMs) {
+    return false
+  }
   if (reason == "open") {
     if (retryAtMs >= 0 && at < retryAtMs) {
       return false
@@ -140,14 +143,15 @@ door function profileRead(text: string) {
 
 door function settled(read: anthropicUsageFetch.Fetched, now: int) {
   inFlight = false
-  if (read.kind == "ok" && anthropicLimits.foldUtilizationFromEndpoint(read.body, now)) {
+  if (read.kind == "ok") {
+    anthropicLimits.foldUtilizationFromEndpoint(read.body, now)
     lastOkAtMs = now
     failure = null
     consecutiveFailures = 0
     retryAtMs = -1
     return
   }
-  failure = { kind: failureKind(read.kind), status: read.status, host: anthropicUsageFetch.endpointHost(), detail: read.kind == "ok" ? "an answer that is no usage reading" : read.detail, atMs: now, refresh: read.refresh }
+  failure = { kind: failureKind(read.kind), status: read.status, host: anthropicUsageFetch.endpointHost(), detail: read.detail, atMs: now, refresh: read.refresh }
   consecutiveFailures += 1
   retryAtMs = now + FAILURE_BACKOFF_CADENCES * usageFreshness.USAGE_POLL_TTL_MS
 }
