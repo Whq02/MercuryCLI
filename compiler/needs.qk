@@ -189,7 +189,8 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
     if (direct && callee >= 0 && runtime(t, callee) && !runtime(t, fn)) {
       diag.reject(t, b, id, `call ${t.nodes[callee].target} only from rt_ files`)
     } else if (held != "" && !ast.isDoor(t, fn)) {
-      diag.reject(t, b, id, `call ${held} only inside a door function`)
+      const name = t.nodes[fn].tag == tag.FN ? t.nodes[fn].text : ""
+      diag.reject(t, b, id, name != "" && name != "main" && name.indexOf("[") < 0 ? `write door function ${name} to call ${held} there: ${held} is reached only inside a door function` : `call ${held} only inside a door function, as in door function key(): string uses secrets { return secrets.env("KEY") ?? "" }`)
     } else if (called.fixed && !pinned(t, ast.tail(t, id, 1)[0])) {
       diag.reject(t, b, ast.tail(t, id, 1)[0], `write a literal here: ${called.name} takes only a value fixed in the source`)
 
