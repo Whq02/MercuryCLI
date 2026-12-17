@@ -355,7 +355,7 @@ function shown(target: route.Target, selector: string, allowCommands: bool, mut 
         screen.error(end())
         return 70
       }
-      settled(conversation.history(chatting.kept.record), clock.now())
+      settled(conversation.history(chatting.kept.record), providerUsage.activeSourceUsage(selector), clock.now())
       wait = 0
     }
   }
@@ -426,7 +426,7 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
   return true
 }
 
-function fresh(selector: string, allowCommands: bool, record: string): AppStateStore.AppState uses files, shell {
+function fresh(selector: string, allowCommands: bool, record: string): AppStateStore.AppState uses files, shell, secrets {
   let state = AppStateStore.getDefaultAppState()
   state.model = selector
   state.system = files.system()
@@ -437,6 +437,7 @@ function fresh(selector: string, allowCommands: bool, record: string): AppStateS
   state.branch = branch()
   state.permissionMode = allowCommands ? "sovereign" : "default"
   state.history = conversation.history(record)
+  state.usage = providerUsage.activeSourceUsage(selector)
   return state
 }
 
@@ -568,14 +569,15 @@ door function began(line: string, now: int) {
   }
 }
 
-door function settled(history: dialog.Turn[], now: int) uses screen {
+door function settled(history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen {
   if (app != null) {
-    finish(app, history, now)
+    finish(app, history, usage, now)
   }
 }
 
-function finish(mut s: Screen, history: dialog.Turn[], now: int) uses screen {
+function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen {
   s.state.history = history
+  s.state.usage = usage
   s.state.live = streamToScreen.ended(s.state.live)
   s.state.busy = false
   s.previous = compositor.start()
