@@ -17,13 +17,14 @@ door function reading(): bool {
   return inFlight
 }
 
+door function forgetOpenaiUsageRead() {
+  openaiLimitState.forgetOpenaiSubscription()
+  nextReadAtMs = 0
+  readerNote = ""
+  readerWait = false
+}
+
 door function admitted(reason: Reason, at: int): bool {
-  if (reason == "sign-in") {
-    openaiLimitState.forgetOpenaiSubscription()
-    nextReadAtMs = 0
-    readerNote = ""
-    readerWait = false
-  }
   if (inFlight || (reason != "operator" && at < nextReadAtMs)) {
     return false
   }
@@ -49,6 +50,9 @@ door function settled(read: openaiUsageFetch.Fetched, now: int) {
 }
 
 function refreshOpenaiUsage(reason: Reason): bool uses files, shell, network, secrets, clock {
+  if (reason == "sign-in") {
+    forgetOpenaiUsageRead()
+  }
   if (!openaiAccounts.subscribed() || !admitted(reason, clock.now())) {
     return false
   }

@@ -116,7 +116,7 @@ function line(state: AppStateStore.AppState): string {
   const live = families(state)
   let subscriptions = 0
   for (const family of live) {
-    if (family.usage.sourceKind == "subscription-oauth") {
+    if (family.subscriptionLabel != null) {
       subscriptions += 1
     }
   }

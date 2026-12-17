@@ -106,17 +106,18 @@ door function anthropicAccountEmail(): string {
   return email
 }
 
+door function forgetAnthropicUsageRead() {
+  anthropicLimits.resetLimitsForCredentialSwitch()
+  lastAttemptAtMs = -1
+  lastOkAtMs = -1
+  failure = null
+  consecutiveFailures = 0
+  retryAtMs = -1
+  email = ""
+  profiled = false
+}
+
 door function admitted(reason: Reason, at: int): bool {
-  if (reason == "sign-in") {
-    anthropicLimits.resetLimitsForCredentialSwitch()
-    lastAttemptAtMs = -1
-    lastOkAtMs = -1
-    failure = null
-    consecutiveFailures = 0
-    retryAtMs = -1
-    email = ""
-    profiled = false
-  }
   if (inFlight) {
     return false
   }
@@ -165,6 +166,9 @@ door function settled(read: anthropicUsageFetch.Fetched, now: int) {
 }
 
 function refreshAnthropicUsage(reason: Reason): bool uses network, secrets, clock {
+  if (reason == "sign-in") {
+    forgetAnthropicUsageRead()
+  }
   if (!oauthLifecycle.subscribed() || !admitted(reason, clock.now())) {
     return false
   }
