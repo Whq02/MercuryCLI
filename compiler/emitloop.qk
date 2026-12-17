@@ -292,6 +292,9 @@ function enclose(t: schema.Tree, b: schema.Table, mut p: schema.Piece, body: int
   if (p.continueTo >= 0) {
     ilist.here(p, p.continueTo)
   }
+  if (t.lines.length > 0) {
+    dwarf.mark(t, p, t.nodes[body].tok)
+  }
   p.breakTo = end
   p.continueTo = next
 }
