@@ -1,0 +1,116 @@
+type WindowHold = { window: int, heldAt: int, told: bool }
+
+type Held = { hold: WindowHold, made: bool }
+
+type WorkingWindow = { window: int, foldLine: int, blockingLimit: int, wall: int, holds: int }
+
+type OverWindowFacts = { tokens: int, chosen: int, own: int, inputLimit: bool }
+
+let held: Held = { hold: { window: 0, heldAt: 0, told: false }, made: false }
+
+function fresh(): Held {
+  return { hold: { window: 0, heldAt: 0, told: false }, made: false }
+}
+
+function holdOf(mut h: Held, window: int) {
+  h.made = true
+  if (h.hold.window != window) {
+    h.hold = { window, heldAt: 0, told: false }
+  }
+}
+
+function ownHoldOf(mut h: Held, seat: string, s: autoFoldWindow.Seated): bool {
+  if (autoFoldWindow.chosenBelowModel(s) && seat == "") {
+    holdOf(h, autoFoldWindow.chosenWindow(s))
+    return true
+  }
+  return false
+}
+
+function holdAtIn(mut h: Held, seat: string, s: autoFoldWindow.Seated, tokens: int) {
+  if (ownHoldOf(h, seat, s)) {
+    h.hold = { ...h.hold, heldAt: max(1, tokens) }
+  }
+}
+
+function releaseHoldIn(mut h: Held, seat: string, s: autoFoldWindow.Seated) {
+  if (ownHoldOf(h, seat, s)) {
+    h.hold = { ...h.hold, heldAt: 0, told: false }
+  }
+}
+
+function settleHoldAfterFoldIn(mut h: Held, seat: string, s: autoFoldWindow.Seated, landedAt: int, ceiling: int) {
+  if (landedAt >= min(ceiling, autoFoldWindow.getBlockingLimit(s, null))) {
+    holdAtIn(h, seat, s, landedAt)
+  } else {
+    releaseHoldIn(h, seat, s)
+  }
+}
+
+function workingWindowIn(mut h: Held, seat: string, s: autoFoldWindow.Seated, tokens: int): WorkingWindow {
+  const window = autoFoldWindow.chosenWindow(s)
+  const foldLine = autoFoldWindow.getAutoFoldThreshold(s)
+  const blockingLimit = autoFoldWindow.getBlockingLimit(s, null)
+  const wall = autoFoldWindow.getModelBlockingLimit(s)
+  holdOf(h, window)
+  if (blockingLimit >= wall) {
+    return { window, foldLine, blockingLimit, wall, holds: tokens < blockingLimit ? blockingLimit : wall }
+  }
+  if (tokens < foldLine && (h.hold.heldAt > 0 || h.hold.told)) {
+    releaseHoldIn(h, seat, s)
+  }
+  const heldAt = h.hold.heldAt
+  if (heldAt == 0) {
+    return { window, foldLine, blockingLimit, wall, holds: tokens < blockingLimit ? blockingLimit : wall }
+  }
+  const lifted = min(autoFoldWindow.getModelFoldThreshold(s, 0), heldAt + foldLine)
+  const liftedLimit = autoFoldWindow.blockingLimitAt(s, lifted, null)
+  return { window: min(autoFoldWindow.modelMaxWindow(s), heldAt + window), foldLine: lifted, blockingLimit: liftedLimit, wall, holds: tokens < liftedLimit ? liftedLimit : wall }
+}
+
+function knownFoldLineIn(h: Held, s: autoFoldWindow.Seated, tokens: int | null): int | null {
+  const foldLine = autoFoldWindow.getAutoFoldThreshold(s)
+  if (h.made && h.hold.heldAt == 0) {
+    return foldLine
+  }
+  if (!autoFoldWindow.chosenBelowModel(s)) {
+    return foldLine
+  }
+  if (!h.made) {
+    return tokens != null && tokens >= autoFoldWindow.getBlockingLimit(s, null) ? null : foldLine
+  }
+  const heldAt = h.hold.window == autoFoldWindow.chosenWindow(s) ? h.hold.heldAt : 0
+  return heldAt > 0 && (tokens == null || tokens >= foldLine) ? min(autoFoldWindow.getModelFoldThreshold(s, 0), heldAt + foldLine) : foldLine
+}
+
+function overWindowFactsIn(mut h: Held, seat: string, s: autoFoldWindow.Seated, tokens: int): OverWindowFacts | null {
+  if (tokens < autoFoldWindow.getBlockingLimit(s, null) || tokens >= autoFoldWindow.getModelBlockingLimit(s)) {
+    return null
+  }
+  if (!ownHoldOf(h, seat, s) || h.hold.told) {
+    return null
+  }
+  h.hold = { ...h.hold, told: true }
+  const own = autoFoldWindow.modelMaxWindow(s)
+  return { tokens, chosen: h.hold.window, own, inputLimit: autoFoldWindow.autoFoldWindowIsInputLimit(s, own) }
+}
+
+door function holdAt(seat: string, s: autoFoldWindow.Seated, tokens: int) {
+  holdAtIn(held, seat, s, tokens)
+}
+
+door function settleHoldAfterFold(seat: string, s: autoFoldWindow.Seated, landedAt: int, ceiling: int) {
+  settleHoldAfterFoldIn(held, seat, s, landedAt, ceiling)
+}
+
+door function workingWindow(seat: string, s: autoFoldWindow.Seated, tokens: int): WorkingWindow {
+  return workingWindowIn(held, seat, s, tokens)
+}
+
+door function knownFoldLine(s: autoFoldWindow.Seated, tokens: int | null): int | null {
+  return knownFoldLineIn(held, s, tokens)
+}
+
+door function overWindowFacts(seat: string, s: autoFoldWindow.Seated, tokens: int): OverWindowFacts | null {
+  return overWindowFactsIn(held, seat, s, tokens)
+}

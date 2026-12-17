@@ -1,0 +1,302 @@
+const DETAIL_MAX_CHARS = 240
+const NEAR_WINDOW_SHARE_PERCENT = 80
+
+const PROMPT_LENGTH_LIMIT = "maximum prompt length is (\\d[\\d,]*)"
+const PROMPT_TOO_LARGE_FOR_MODEL = "prompt contains (\\d[\\d,]*) tokens[\\s\\S]{0,60}?too large for model with (\\d[\\d,]*) maximum context length"
+const INPUTS_MUST_HAVE_LESS = "`?inputs`? must have less than (\\d[\\d,]*) tokens(?:[\\s\\S]*?given: (\\d[\\d,]*))?"
+const TOKENS_CANNOT_EXCEED = "too many tokens:?[\\s\\S]{0,80}?cannot exceed (\\d[\\d,]*)(?:[\\s\\S]{0,40}?received (\\d[\\d,]*))?"
+const INPUT_TOO_LONG = "\\b(?:input|prompt|messages?|conversation|content|request) (?:is |are )?too long\\b"
+const INPUT_EXCEEDS_LIMIT = "\\b(?:number of )?(?:input|prompt) (?:tokens? |length |size )?exceeds? (?:the )?(?:model'?s )?(?:max(?:imum)?|limit|allowed)\\b"
+const OVER_THE_MAXIMUM_TOKENS = "\\b(?:exceeds?|over) the (?:maximum|max) (?:number of )?(?:input |prompt )?tokens?\\b"
+const TOO_MANY_INPUT_TOKENS = "\\btoo many (?:input |prompt )tokens\\b"
+const PROMPT_TOO_LONG_CJK = "prompt\\s*\u{8d85}\u{957f}|(?:prompt|token|\u{4e0a}\u{4e0b}\u{6587}|\u{8f93}\u{5165})[^\u{3002}.]{0,20}(?:\u{8d85}\u{957f}|\u{8fc7}\u{957f})"
+const BODY_TOO_LARGE = "request entity too large|payload too large|request body (?:is )?too large|body exceeds"
+const COUNTS_TOKENS = "\\btokens?\\b"
+const COUNTS_ANOTHER_UNIT = "\\b(?:characters?|chars?|bytes?|images?|files?|attachments?|items?|elements?|nesting depth)\\b"
+const NAMES_A_FIELD = "\\b[a-z_]+(?:\\.[a-z_0-9]+)+\\s*:"
+
+type OverflowSignal = {
+  source: "provider" | "estimate",
+  family: string,
+  shape: string,
+  actualTokens: int | null,
+  limitTokens: int | null,
+  detail: string | null,
+  measuredTokens: int | null,
+  measuredWindow: int | null,
+  measuredInputLimit: bool
+}
+
+type ShapeMatch = { shape: string, actualTokens: int | null, limitTokens: int | null }
+
+type Measured = { tokens: int, window: int }
+
+type Fault = { family: string, status: int | null, code: string, message: string, measured: Measured | null }
+
+function found(pattern: string, text: string): regex.Match | null {
+  let re = regex.compile(pattern, "i") catch {
+    return null
+  }
+  return regex.find(re, text, 0)
+}
+
+function says(pattern: string, text: string): bool {
+  return found(pattern, text) != null
+}
+
+function num(m: regex.Match | null, text: string, k: int): int | null {
+  if (m == null) {
+    return null
+  }
+  const raw = regex.group(m, text, k)
+  if (raw == null) {
+    return null
+  }
+  const n = parseInt(raw.split(",").join("").split("_").join(""))
+  return n == null || n <= 0 ? null : n
+}
+
+function bounded(text: string): string | null {
+  const t = operatorRules.normal(text.split("\r").join(" "))
+  if (t == "") {
+    return null
+  }
+  const points = utf8.decode(t) catch {
+    return t
+  }
+  if (points.length <= DETAIL_MAX_CHARS) {
+    return t
+  }
+  const head = utf8.encode(points.slice(0, DETAIL_MAX_CHARS - 1)) catch {
+    return t
+  }
+  return `${head}\u{2026}`
+}
+
+function isOutputCapComplaint(lower: string): bool {
+  if (says("maximum allowed number of output tokens", lower)) {
+    return true
+  }
+  if (!says("\\b(max_tokens|max_completion_tokens|max_new_tokens)\\b", lower)) {
+    return false
+  }
+  return !says("\\b(inputs?|prompt|messages|context)\\b", lower)
+}
+
+function isRateLimitComplaint(lower: string): bool {
+  return says("\\b(?:tokens|requests) per (?:minute|second|day|hour)\\b|\\((?:tpm|rpm|tpd|rpd)\\)|\\brate[ _-]?limit|\\bquota\\b", lower)
+}
+
+function isBodilessRefusal(message: string): bool {
+  let t = message
+  const captured = found("\\s*\\(request captured: [^)]+\\)\\s*$", message)
+  if (captured != null) {
+    t = message.slice(0, captured.start)
+  }
+  t = t.trim()
+  return t == "" || says("^(?:http\\s+)?4\\d\\d(?:\\s+status code)?(?:\\s*\\(no body\\))?$", t) || says("^\\(no body\\)$", t) || says("^bad request$", t)
+}
+
+function isBedrockThrottle(fault: Fault): bool {
+  const status = fault.status ?? -1
+  if (status != -1 && status != 400 && status != 429) {
+    return false
+  }
+  for (const value of [fault.message, fault.code]) {
+    if (says("\\btoo many tokens(?: per day)?,\\s*please wait\\b", value) || says("(?:^|[^\\w])ThrottlingException(?:$|[^\\w])", value)) {
+      return true
+    }
+  }
+  return false
+}
+
+function shaped(shape: string, actualTokens: int | null, limitTokens: int | null): ShapeMatch {
+  return { shape, actualTokens, limitTokens }
+}
+
+function complainsAboutAField(message: string): bool {
+  return !says(COUNTS_TOKENS, message) && (says(COUNTS_ANOTHER_UNIT, message) || says(NAMES_A_FIELD, message))
+}
+
+function matchFurtherOverflowSentence(message: string): ShapeMatch | null {
+  const promptLimit = found(PROMPT_LENGTH_LIMIT, message)
+  if (promptLimit != null) {
+    return shaped("context-length-exceeded", num(found("(?:prompt|request|input) (?:is|contains|has|had) (\\d[\\d,]*) tokens", message), message, 1), num(promptLimit, message, 1))
+  }
+  const tooLargeForModel = found(PROMPT_TOO_LARGE_FOR_MODEL, message)
+  if (tooLargeForModel != null) {
+    return shaped("context-length-exceeded", num(tooLargeForModel, message, 1), num(tooLargeForModel, message, 2))
+  }
+  const inputsLess = found(INPUTS_MUST_HAVE_LESS, message)
+  if (inputsLess != null) {
+    return shaped("input-validation", num(inputsLess, message, 2), num(inputsLess, message, 1))
+  }
+  const cannotExceed = found(TOKENS_CANNOT_EXCEED, message)
+  if (cannotExceed != null) {
+    return shaped("token-limit", num(cannotExceed, message, 2), num(cannotExceed, message, 1))
+  }
+  if (says(BODY_TOO_LARGE, message)) {
+    return shaped("request-too-large", null, null)
+  }
+  if ((says(INPUT_TOO_LONG, message) || says(INPUT_EXCEEDS_LIMIT, message)) && !complainsAboutAField(message)) {
+    return shaped("context-size", null, null)
+  }
+  if (says(OVER_THE_MAXIMUM_TOKENS, message)) {
+    return shaped("context-size", null, null)
+  }
+  if (says(TOO_MANY_INPUT_TOKENS, message) || says(PROMPT_TOO_LONG_CJK, message)) {
+    return shaped("context-size", null, null)
+  }
+  return null
+}
+
+function matchOverflowSentence(message: string): ShapeMatch | null {
+  const lower = message.toLowerCase()
+  if (isOutputCapComplaint(lower) || isRateLimitComplaint(lower)) {
+    return null
+  }
+  const ptl = found("prompt is too long(?:[\\s\\S]*?(\\d[\\d,]*)\\s*tokens\\s*>\\s*(\\d[\\d,]*))?", message)
+  if (ptl != null) {
+    return shaped("prompt-too-long", num(ptl, message, 1), num(ptl, message, 2))
+  }
+  const gemini = found("input token count(?: \\((\\d[\\d,]*)\\))? exceeds the maximum number of tokens allowed \\(?(\\d[\\d,]*)\\)?", message)
+  if (gemini != null) {
+    return shaped("input-token-limit", num(gemini, message, 1), num(gemini, message, 2))
+  }
+  const moonshot = found("exceeded model token limit:?\\s*(\\d[\\d,]*)", message)
+  if (moonshot != null) {
+    return shaped("token-limit", null, num(moonshot, message, 1))
+  }
+  const tgi = found("`?inputs`? tokens \\+ `?max_new_tokens`? must be <= (\\d[\\d,]*)(?:[\\s\\S]*?given: (\\d[\\d,]*) `?inputs`? tokens)?", message)
+  if (tgi != null) {
+    return shaped("input-validation", num(tgi, message, 2), num(tgi, message, 1))
+  }
+  const maxLen = found("maximum context length is (\\d[\\d,]*) tokens", message)
+  if (maxLen != null) {
+    return shaped("context-length-exceeded", num(found("(?:resulted in|requested(?: about)?)\\s+(\\d[\\d,]*)\\s+tokens", message), message, 1), num(maxLen, message, 1))
+  }
+  const inputBudget = found("context length is only (\\d[\\d,]*) tokens[\\s\\S]*?maximum input length of (\\d[\\d,]*) tokens[\\s\\S]*?reduce the length of the input prompt", message)
+  if (inputBudget != null) {
+    return shaped("context-length-exceeded", num(found("passed (\\d[\\d,]*) input tokens", message), message, 1), num(inputBudget, message, 2))
+  }
+  if (says("exceeds? the context window", message) || says("context[ _]length[ _]exceeded", message)) {
+    return shaped("context-length-exceeded", null, null)
+  }
+  if (says("exceeds? the available context size", message) || says("prompt is longer than the context length", message)) {
+    return shaped("context-size", null, null)
+  }
+  const only = found("context length of only (\\d[\\d,]*) tokens", message)
+  if (only != null) {
+    return shaped("context-size", null, num(only, message, 1))
+  }
+  if (says("context (?:size|length|window)[^.]{0,80}\\b(?:exceed|overflow|too (?:long|large|many))", message)) {
+    return shaped("context-size", null, null)
+  }
+  if (says("\\b(?:exceed|overflow)[^.]{0,80}context (?:size|length|window)", message)) {
+    return shaped("context-size", null, null)
+  }
+  if (says("\\btokens? (?:in the prompt |count )?exceeds? the (?:model'?s )?(?:maximum )?context", message)) {
+    return shaped("context-size", null, null)
+  }
+  return matchFurtherOverflowSentence(message)
+}
+
+function provided(family: string, shape: string, actualTokens: int | null, limitTokens: int | null, detail: string | null): OverflowSignal {
+  return { source: "provider", family, shape, actualTokens, limitTokens, detail, measuredTokens: null, measuredWindow: null, measuredInputLimit: false }
+}
+
+function classifyOverflowFault(fault: Fault): OverflowSignal | null {
+  const family = fault.family
+  const status = fault.status ?? -1
+  const detail = bounded(fault.message)
+  if (status != -1 && status != 400 && status != 413 && status != 422) {
+    return null
+  }
+  if (isBedrockThrottle(fault) || isRateLimitComplaint(fault.message.toLowerCase())) {
+    return null
+  }
+  const measured = fault.measured
+  if (status == 400 && measured != null && isBodilessRefusal(fault.message)) {
+    if (measured.window > 0 && measured.tokens >= measured.window * NEAR_WINDOW_SHARE_PERCENT / 100) {
+      return { ...provided(family, "context-size", null, null, null), measuredTokens: measured.tokens, measuredWindow: measured.window }
+    }
+    return null
+  }
+  if (says("context_length_exceeded", fault.code)) {
+    const sentence = matchOverflowSentence(fault.message)
+    return provided(family, "context-length-exceeded", sentence == null ? null : sentence.actualTokens, sentence == null ? null : sentence.limitTokens, detail)
+  }
+  if (says("model_context_window_exceeded", fault.code)) {
+    return provided(family, "context-window-exceeded", null, null, detail)
+  }
+  const sentence = matchOverflowSentence(fault.message)
+  if (sentence != null) {
+    return provided(family, sentence.shape, sentence.actualTokens, sentence.limitTokens, detail)
+  }
+  if (status == 413 || says("^http-413$", fault.code)) {
+    return provided(family, "request-too-large", null, null, detail)
+  }
+  return null
+}
+
+function estimateOverflowSignal(family: string, actualTokens: int, limitTokens: int): OverflowSignal {
+  return { source: "estimate", family, shape: "blocking-limit", actualTokens, limitTokens, detail: null, measuredTokens: null, measuredWindow: null, measuredInputLimit: false }
+}
+
+function overflowGapTokens(signal: OverflowSignal): int | null {
+  const actual = signal.actualTokens
+  const limit = signal.limitTokens
+  if (actual == null || limit == null) {
+    return null
+  }
+  return actual - limit > 0 ? actual - limit : null
+}
+
+function fmt(n: int): string {
+  const digits = `${n < 0 ? -n : n}`
+  let out = n < 0 ? "-" : ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits.slice(i, i + 1)
+  }
+  return out
+}
+
+function overflowNumbersClause(signal: OverflowSignal): string | null {
+  const actual = signal.actualTokens
+  const limit = signal.limitTokens
+  if (actual != null && limit != null) {
+    return `${fmt(actual)} tokens > ${fmt(limit)}`
+  }
+  if (limit != null) {
+    return `over the ${fmt(limit)}-token window`
+  }
+  if (actual != null) {
+    return `${fmt(actual)} tokens`
+  }
+  return null
+}
+
+function overflowMeasuredClause(signal: OverflowSignal): string | null {
+  const tokens = signal.measuredTokens
+  const window = signal.measuredWindow
+  if (tokens == null || window == null) {
+    return null
+  }
+  return `about ${fmt(tokens)} tokens by Mercury's count against the ${fmt(window)}-token ${signal.measuredInputLimit ? "input limit" : "window"}`
+}
+
+function overflowWhoClause(signal: OverflowSignal): string {
+  const numbers = overflowNumbersClause(signal)
+  if (signal.source == "estimate") {
+    return numbers != null ? `estimated ${numbers}` : "by estimate"
+  }
+  const who = signal.family == "unknown" ? "the provider" : routeLaw.providerDisplayName(signal.family)
+  if (numbers != null) {
+    return `${who}: ${numbers}`
+  }
+  const measured = overflowMeasuredClause(signal)
+  return measured != null ? `${who}; ${measured}` : who
+}
