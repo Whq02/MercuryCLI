@@ -138,6 +138,13 @@ function walk(h: int, at: int, value: int, heap: int, room: int): int {
     }
     return n
   }
+  if (kind == layout.JOB_TAG) {
+    if (at != 0) {
+      store(at, WORD)
+      store(at + 8, value)
+    }
+    return 2
+  }
   const count = kind == layout.BOX_TAG ? rt_heap.unbox(value) : load(value + layout.LENGTH)
   if (at != 0) {
     store(at, kind)
