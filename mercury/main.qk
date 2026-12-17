@@ -9,7 +9,7 @@ function usage(): string {
     "       quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT",
     "       quicksilver [--secrets DIR] login [NAME [--browser]]",
     "       quicksilver [--secrets DIR] logout NAME",
-    "       quicksilver prompt MODEL [SEAT]"
+    "       quicksilver prompt [local WIRE] MODEL [SEAT]"
   ].join("\n")
 }
 
@@ -119,7 +119,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
   if (command == "local") { return talk(args, false, request) }
   if (command == "login") { return signIn(args) }
   if (command == "logout") { return args.length == 2 ? signin.remove(args[1]) : invalid() }
-  if (command == "prompt") { return args.length == 2 || args.length == 3 ? told(args[1], args.length == 3 ? args[2] : "") : invalid() }
+  if (command == "prompt") { return told(args.slice(1, args.length)) }
   if (command == "schedule" && !scheduling) { return enroll() ? schedule.command(args.slice(1, args.length)) : 1 }
   return invalid()
 }
@@ -142,13 +142,21 @@ function help(): int uses screen {
   screen.print("/voice PATH transcribes a recording and sends the words. /speak PATH writes the last reply as AI speech, replacing any file there.")
   screen.print("schedule start chat|local RECORDS ... runs in the background in this project. schedule status checks it; schedule stop stops it after the current turn.")
   screen.print("schedule chat|local RECORDS ... runs this project's due schedules, each as a recorded turn under RECORDS, and keeps to the clock; --at TIME runs what is due at TIME once. schedule list, add JSON and cancel ID change them, as the schedule tool does.")
-  screen.print("prompt MODEL prints every word a chat with MODEL sends it: the system text, then each tool with its description and schema. With SEAT it prints what a crew seat of that name is sent. It needs no sign-in.")
+  screen.print("prompt MODEL, or prompt local WIRE MODEL for a loopback model, prints what a chat sends the model before any message: the system text, then each tool with its description and schema. With SEAT, what a crew seat of that name is sent. It needs no sign-in.")
   screen.print("acp MODEL, or acp [WIRE] MODEL PORT on loopback, speaks the Agent Client Protocol to an editor on standard input and output, with the folder it starts in as the project. With --ask the editor is asked only about commands the rules and the current session have not decided.")
   return 0
 }
 
-function told(model: string, seat: string): int uses screen {
-  const target = route.pick(model)
+function told(words: string[]): int uses screen {
+  const loopback = words.length > 0 && words[0] == "local"
+  const given = loopback ? words.slice(1, words.length) : words
+  const named = loopback ? 2 : 1
+  if (given.length < named || given.length > named + 1) {
+    return invalid()
+  }
+  const model = given[named - 1]
+  const seat = given.length > named ? given[named] : ""
+  const target = loopback ? route.local(given[0], model, 1) : route.pick(model)
   if (target == null) {
     screen.error("Unknown model.")
     return 2
@@ -157,7 +165,7 @@ function told(model: string, seat: string): int uses screen {
   screen.print(`${model}${seat == "" ? "" : `, seat ${seat}`}: the ${target.wire} wire to ${target.host}${target.path}`)
   if (target.wire == "anthropic" && route.account(target) == "anthropic") {
     screen.print("")
-    screen.print("system, first on the Claude subscription road, where the chat's first message sets the three hex digits after the version and --say sends cc_entrypoint=headless")
+    screen.print("system, a first block sent only on the Claude subscription road: the chat's first message sets the three hex digits after the version, and --say sends cc_entrypoint=headless")
     screen.print(attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages([]), "cli"))
   }
   screen.print("")
