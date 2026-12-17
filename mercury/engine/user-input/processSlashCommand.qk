@@ -36,10 +36,12 @@ function unbuilt(command: commands.Command): Answer uses screen {
   return "done"
 }
 
-function captured(args: string): Answer uses screen, clock {
-  if (!chat.capture(args.trim().toLowerCase(), clock.now())) {
-    chat.say("mouse capture works only on the full screen")
+function captured(args: string): Answer uses files, shell, screen {
+  const switched = chat.capture(args.trim().toLowerCase())
+  if (switched.changed) {
+    mouseCapture.saveMouseCapture(switched.on)
   }
+  chat.show(switched.text)
   return "done"
 }
 

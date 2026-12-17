@@ -1,5 +1,6 @@
 const MULTI_CLICK_WINDOW_MS = 500
 const MULTI_CLICK_TOLERANCE_CELLS = 1
+const REFOCUS_CLICK_WINDOW_MS = 200
 const AUTOSCROLL_STEP_ROWS = 2
 const AUTOSCROLL_TICK_MS = 50
 const AUTOSCROLL_MAX_TICKS = 200
@@ -8,12 +9,12 @@ type Gesture = { name: string, kind: "press" | "drag" | "release", row: int, col
 
 type Hold = { item: int, line: int, scroll: int, last: int }
 
-type Pointer = { down: bool, pressed: string, hover: string, opened: string[], selection: selection.Selection, clickAt: int, clickRow: int, clickColumn: int, clicks: int, row: int, column: int, drifted: int, ticks: int, hold: Hold | null, gesture: string }
+type Pointer = { down: bool, pressed: string, hover: string, opened: string[], selection: selection.Selection, clickAt: int, clickRow: int, clickColumn: int, clicks: int, row: int, column: int, drifted: int, ticks: int, hold: Hold | null, gesture: string, focused: bool, refocused: int }
 
 type Heard = { action: string, copy: bool, tapped: bool, again: bool, gesture: Gesture | null }
 
 function start(): Pointer {
-  return { down: false, pressed: "", hover: "", opened: [], selection: selection.idle(), clickAt: 0, clickRow: -1, clickColumn: -1, clicks: 0, row: -1, column: -1, drifted: 0, ticks: 0, hold: null, gesture: "" }
+  return { down: false, pressed: "", hover: "", opened: [], selection: selection.idle(), clickAt: 0, clickRow: -1, clickColumn: -1, clicks: 0, row: -1, column: -1, drifted: 0, ticks: 0, hold: null, gesture: "", focused: true, refocused: -1 }
 }
 
 function open(p: Pointer, key: string): bool {
@@ -31,6 +32,12 @@ function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.K
   p.column = m.column
   if (m.action == "press") {
     if (m.button != "left") {
+      p.clicks = 0
+      return out
+    }
+    if (!p.focused || (p.refocused >= 0 && now - p.refocused <= REFOCUS_CLICK_WINDOW_MS)) {
+      p.focused = true
+      p.refocused = -1
       p.clicks = 0
       return out
     }
@@ -83,6 +90,20 @@ function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.K
     p.pressed = ""
   }
   return out
+}
+
+function focus(mut p: Pointer, gained: bool, now: int): bool {
+  p.focused = gained
+  if (gained) {
+    p.refocused = now
+    return false
+  }
+  const settled = p.selection.dragging && selection.held(p.selection)
+  p.selection.dragging = false
+  p.down = false
+  p.pressed = ""
+  p.gesture = ""
+  return settled
 }
 
 function drifting(p: Pointer, view: pane.Pane): int {

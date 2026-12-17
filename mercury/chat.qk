@@ -328,7 +328,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     return 70
   }
   let chatting: Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.saved() }
-  const status = begin() ? shown(allowCommands, chatting) : lined(allowCommands, chatting)
+  const status = begin(mouseCapture.isMouseCaptureEnabled()) ? shown(allowCommands, chatting) : lined(allowCommands, chatting)
   crew.close()
   return status
 }
@@ -422,9 +422,14 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     }
     const text = copied()
     if (text != "") {
-      const receipt = clipboard.copy(text)
+      const system = files.system()
+      const path = osc.getClipboardPath(system)
+      const receipt = osc.setClipboardWithReceipt(text, system)
+      screen.write(receipt.sequence)
       if (text.trim() != "") {
-        note(receipt)
+        const settled = path == "osc52" || receipt.settled.length > 0
+        const said = osc.copyReceipt(settled ? path : "unsettled")
+        toast(said.detail == "" ? said.text : `${said.text} \u{b7} ${said.detail}`, clock.now() + (path == "native" && settled ? 2000 : 4000))
         repaint(clock.now())
       }
     }
@@ -547,12 +552,12 @@ function headed(head: string): string {
   return at.startsWith("ref: refs/heads/") ? at.slice(16) : at.slice(0, 7)
 }
 
-door function begin(): bool uses screen {
-  if (!screen.isTerminal() || !screen.raw(keys.mouseOff() + paste.off() + compositor.leave() + osc.CLEAR_TERMINAL_TITLE)) {
+door function begin(capture: bool): bool uses screen {
+  if (!screen.isTerminal() || !screen.raw(keys.mouseOff() + keys.focusOff() + paste.off() + compositor.leave() + osc.CLEAR_TERMINAL_TITLE)) {
     return false
   }
-  screen.write(compositor.enter() + paste.on() + keys.mouseOn())
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, title: "", mark: "" }
+  screen.write(compositor.enter() + paste.on() + keys.focusOn() + (capture ? keys.mouseOn() : ""))
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, title: "", mark: "" }
   return true
 }
 
@@ -601,26 +606,25 @@ door function suspend(): bool uses screen {
 }
 
 door function resume() uses screen {
-  if (app != null && screen.raw(keys.mouseOff() + paste.off() + compositor.leave() + osc.CLEAR_TERMINAL_TITLE)) {
-    screen.write(compositor.enter() + paste.on() + (app.capture ? keys.mouseOn() : ""))
+  if (app != null && screen.raw(keys.mouseOff() + keys.focusOff() + paste.off() + compositor.leave() + osc.CLEAR_TERMINAL_TITLE)) {
+    screen.write(compositor.enter() + paste.on() + keys.focusOn() + (app.capture ? keys.mouseOn() : ""))
     app.previous = compositor.start()
     app.mark = ""
   }
 }
 
-door function capture(word: string, now: int): bool uses screen {
+door function capture(word: string): mouseCapture.Switched uses screen {
   if (app == null) {
-    return false
+    return { text: "mouse capture is only toggleable in the fullscreen TUI", changed: false, on: true }
   }
   const next = word == "on" ? true : word == "off" ? false : !app.capture
-  const text = next == app.capture ? `mouse capture already ${next ? "on" : "off"}` :
-    next ? "mouse capture on: the wheel scrolls the conversation \u{b7} /mouse off to select text" : "mouse capture off: the terminal selects and scrolls \u{b7} /mouse on for the wheel"
-  if (next != app.capture) {
-    app.capture = next
-    screen.write(next ? keys.mouseOn() : keys.mouseOff())
+  if (next == app.capture) {
+    return { text: `mouse capture already ${next ? "on" : "off"}`, changed: false, on: next }
   }
-  app.state.composer.notice = { text, until: now + NOTICE }
-  return true
+  app.capture = next
+  app.state.pointer = { ...app.state.pointer, down: false, pressed: "", hover: "", gesture: "", selection: selection.idle() }
+  screen.write(next ? keys.mouseOn() : keys.mouseOff())
+  return { text: next ? mouseCapture.ON : mouseCapture.OFF, changed: true, on: next }
 }
 
 door function followed(now: int): string {
@@ -630,6 +634,12 @@ door function followed(now: int): string {
   const url = app.opening
   app.opening = ""
   return url
+}
+
+door function toast(text: string, until: int) {
+  if (app != null) {
+    app.state.composer.notice = { text, until }
+  }
 }
 
 door function copied(): string {
@@ -896,6 +906,17 @@ function press(mut s: Screen, bytes: string, now: int) {
   let dragged = 0
   let scrolled = false
   for (const heard of found) {
+    if (heard.name == "focus" || heard.name == "blur") {
+      let hand = s.state.pointer
+      if (pointer.focus(hand, heard.name == "focus", now)) {
+        s.copying = pane.text(s.state, s.pane.width)
+      }
+      s.state.pointer = hand
+      if (heard.name == "focus") {
+        s.previous = { ...s.previous, rows: repeat("", s.previous.rows.length) }
+      }
+      continue
+    }
     const covered = composer.covered(s.state.composer)
     const key = covered && pointer.outside(heard, s.popup) ? ESCAPE : heard
     if (key.name == "mouse" && !(covered && Messages.notch(key) != 0)) {
@@ -937,12 +958,12 @@ function press(mut s: Screen, bytes: string, now: int) {
       continue
     }
     const typed = composerSelection.text(s.state.composer)
-    if (typed != "" && key.name == "text" && key.ctrl && key.text == "c" && !key.shift && !key.alt) {
+    if (typed != "" && key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
       s.copying = typed
       continue
     }
     if (selection.held(s.state.pointer.selection)) {
-      const copies = key.name == "text" && key.ctrl && key.text == "c" && !key.shift && !key.alt
+      const copies = key.name == "text" && key.ctrl && key.text == "c" && !key.alt
       if (copies) {
         s.copying = pane.text(s.state, s.pane.width)
       }

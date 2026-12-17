@@ -1,7 +1,7 @@
 type Name = "text" | "paste" | "enter" | "tab" | "backspace" | "delete" | "insert" | "escape" |
   "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" |
   "f1" | "f2" | "f3" | "f4" | "f5" | "f6" | "f7" | "f8" | "f9" | "f10" |
-  "f11" | "f12" | "f13" | "f14" | "f15" | "f16" | "f17" | "f18" | "f19" | "f20" | "mouse" | "unknown"
+  "f11" | "f12" | "f13" | "f14" | "f15" | "f16" | "f17" | "f18" | "f19" | "f20" | "mouse" | "focus" | "blur" | "unknown"
 
 type Key = { name: Name, text: string, ctrl: bool, alt: bool, shift: bool, mouse?: Mouse }
 
@@ -18,6 +18,8 @@ const KEYPAD = "0123456789./*-+\r=,"
 const APPLICATION = "*+,-./0123456789"
 const REPORTING = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h"
 const UNREPORTING = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l"
+const FOCUSING = "\x1b[?1004h"
+const UNFOCUSING = "\x1b[?1004l"
 
 function start(limit: int): Reader {
   return { pending: "", pasting: false, pasted: [], size: 0, limit: limit }
@@ -29,6 +31,14 @@ function mouseOn(): string {
 
 function mouseOff(): string {
   return UNREPORTING
+}
+
+function focusOn(): string {
+  return FOCUSING
+}
+
+function focusOff(): string {
+  return UNFOCUSING
 }
 
 function feed(mut r: Reader, bytes: string): Key[] {
@@ -318,6 +328,9 @@ function csi(s: string, at: int, size: int): Key | null {
   }
   if (last == 82 && p.length > 0) {
     return unknown(s, at, size)
+  }
+  if ((last == 73 || last == 79) && p.length == 0) {
+    return key(last == 73 ? "focus" : "blur", "", false, false, false)
   }
   return lettered(s, at, size, last, m)
 }

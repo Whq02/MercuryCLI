@@ -7,6 +7,33 @@ const TITLE_STATIC_MARK = "\u{273b}"
 const TITLE_FRAMES = ["\u{2802}", "\u{2810}"]
 const TITLE_INTERVAL_MS = 960
 
+const COPY_RECEIPT = "Copied to clipboard"
+const ESCAPE_TRANSFER_DETAIL = "check the terminal's clipboard settings if pasting fails"
+
+type ClipboardPath = "native" | "tmux-buffer" | "osc52" | "unsettled"
+
+type CopyReceipt = { text: string, detail: string }
+
+function getClipboardPath(system: string): ClipboardPath uses shell {
+  if (system == "macos" && shell.env("SSH_CONNECTION") == null) {
+    return "native"
+  }
+  return shell.env("TMUX") != null ? "tmux-buffer" : "osc52"
+}
+
+function copyReceipt(path: ClipboardPath): CopyReceipt {
+  switch (path) {
+    case "native":
+      return { text: COPY_RECEIPT, detail: "" }
+    case "tmux-buffer":
+      return { text: `${COPY_RECEIPT} via tmux`, detail: "paste with the prefix chord then ]" }
+    case "osc52":
+      return { text: `${COPY_RECEIPT} via terminal escape`, detail: ESCAPE_TRANSFER_DETAIL }
+    case "unsettled":
+      return { text: "Copy did not settle \u{2014} offered via terminal escape instead", detail: ESCAPE_TRANSFER_DETAIL }
+  }
+}
+
 type ClipboardReceipt = { sequence: string, settled: string[], noRoad: bool, confirmation: string }
 
 function runNative(command: string, input: string, limit: int): bool uses shell {

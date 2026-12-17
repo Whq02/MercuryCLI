@@ -1,0 +1,13 @@
+const ON = "mouse capture ON \u{2014} clickable TUI (rails \u{b7} tabs \u{b7} cards); in-app drag-copy is transcript-scoped (rails never pollute the clipboard); saved for later boots"
+const OFF = "mouse capture OFF: native terminal select/copy works now (native selection sweeps the side rails; /mouse on + drag copies the transcript cleanly). TUI clicks and wheel are off until /mouse on, and the statusbar shows an amber chip; saved for later boots (/config \u{2192} Mouse capture)"
+
+type Switched = { text: string, changed: bool, on: bool }
+
+function isMouseCaptureEnabled(): bool uses files, shell {
+  const held = wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "mouseCapture")
+  return !(held != null && held.kind == "bool" && !held.bool)
+}
+
+function saveMouseCapture(on: bool): string uses files, shell {
+  return settings.updateSettingsForSource("view", "mouseCapture", { kind: "bool", bool: on })
+}

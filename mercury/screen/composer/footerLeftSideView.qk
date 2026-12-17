@@ -18,7 +18,7 @@ function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): 
     row += joined.join("")
   }
   if (cluster.idleHintShows) {
-    row += cluster.columns >= 50 ? dim("? for shortcuts ") + muted("\u{b7} ", tokens) + dim(`${cluster.paletteChord} commands + files`) : dim("? for shortcuts")
+    row += click.bare(cluster.columns >= 50 ? dim("? for shortcuts ") + muted("\u{b7} ", tokens) + dim(`${cluster.paletteChord} commands + files`) : dim("? for shortcuts"), "run /help")
   }
   if (cluster.noticeStands && cluster.noticeText != "") {
     row += dim(cluster.noticeText)
