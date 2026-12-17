@@ -7,7 +7,7 @@ function usage(): string {
   return [
     "usage: quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] chat RECORD MODEL",
     "       quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT",
-    "       quicksilver [--secrets DIR] login [NAME [--browser]]",
+    "       quicksilver [--secrets DIR] login [NAME [--browser | --device]]",
     "       quicksilver [--secrets DIR] logout NAME",
     "       quicksilver prompt [local WIRE] MODEL [SEAT]"
   ].join("\n")
@@ -212,14 +212,14 @@ function editor(args: string[], request: Launch): int uses files, shell, screen,
 function signIn(args: string[]): int uses files, shell, screen, network, clock, random, secrets {
   if (args.length == 1) { return signin.list() }
   if (args.length == 2 && (args[1] == "--help" || args[1] == "-h")) { return help() }
-  if (args.length != 2 && (args.length != 3 || args[2] != "--browser")) { return invalid() }
+  if (args.length != 2 && (args.length != 3 || (args[2] != "--browser" && args[2] != "--device"))) { return invalid() }
   if (!signin.validate(args[1])) {
     return 2
   }
   if (!enroll()) {
     return 1
   }
-  return args.length == 3 ? browser.signIn(args[1]) : signin.choose(args[1])
+  return args.length == 3 ? browser.signIn(args[1], args[2] == "--device") : signin.choose(args[1])
 }
 
 function talk(args: string[], remote: bool, request: Launch): int uses files, shell, screen, network, clock, random, secrets {

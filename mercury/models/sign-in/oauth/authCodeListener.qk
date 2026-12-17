@@ -19,6 +19,14 @@ function start(): Listener uses network, random {
   return { fd: fd, port: port }
 }
 
+function listen(port: int): Listener uses network {
+  try {
+    return { fd: network.listen("localhost", port), port: port }
+  } catch (e: network.Taken | network.Untrusted) {
+    return { fd: -1, port: port }
+  }
+}
+
 function openBrowser(url: string) uses files, shell {
   const system = files.system()
   const command = system == "macos" ? `open '${url}'` : system == "windows" ? `explorer "${url}"` : `xdg-open '${url}' >/dev/null 2>&1`
@@ -48,11 +56,19 @@ function waitForAuthorization(listener: int, state: string, path: string, limitM
         screen.error(MANUAL_CODE_ERROR)
         continue
       }
-      if (pasted.state != state) {
+      if (pasted.state != "" && pasted.state != state) {
         screen.error("This code is not for the sign-in Quicksilver is waiting for. Paste the code this sign-in's page shows.")
         continue
       }
       return pasted
+    }
+    if (listener < 0) {
+      if (!typing) {
+        screen.error("No sign-in reply can come: the listener is closed and nothing can be pasted. Sign-in unchanged.")
+        return null
+      }
+      clock.sleep(250)
+      continue
     }
     let fd = -1
     try {
@@ -91,6 +107,15 @@ function waitForAuthorization(listener: int, state: string, path: string, limitM
 }
 
 function parseManualAuthCode(raw: string): Caught | null {
+  const mark = raw.indexOf("?")
+  if (raw.trim().startsWith("http") && mark >= 0) {
+    const fields = query(raw.trim().slice(mark + 1))
+    const code = fields.get("code")
+    if (code == null || !plain(code)) {
+      return null
+    }
+    return { fd: -1, code: code, state: fields.get("state") ?? "", manual: true }
+  }
   const halves = raw.trim().split("#")
   if (halves.length != 2 || !plain(halves[0]) || halves[1] == "") {
     return null

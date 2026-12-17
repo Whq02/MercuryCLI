@@ -1,0 +1,21 @@
+const OPENAI_CHATGPT_HOST = "chatgpt.com"
+const OPENAI_CHATGPT_PATH = "/backend-api/codex/responses"
+
+function host(road: anthropicClient.Road, host: string): string {
+  return road.kind == "chatgpt" ? OPENAI_CHATGPT_HOST : host
+}
+
+function path(road: anthropicClient.Road, path: string): string {
+  return road.kind == "chatgpt" ? OPENAI_CHATGPT_PATH : path
+}
+
+function headers(road: anthropicClient.Road, mut wired: Map<string, string>) {
+  if (road.kind != "chatgpt") {
+    return
+  }
+  wired.set("user-agent", requestHeaders.getUserAgent(road.entrypoint))
+  if (road.account != "") {
+    wired.set("ChatGPT-Account-Id", road.account)
+  }
+  wired.set("session-id", road.session)
+}

@@ -1,0 +1,11 @@
+const HEX = "0123456789abcdef"
+
+function openaiConversationHeader(session: string, seat: string): string {
+  const digest = shash256.digest(`${session}\0${seat}`.bytes())
+  let hex = ""
+  for (let i = 0; i < 16; i += 1) {
+    hex += HEX[digest[i] >> 4]
+    hex += HEX[digest[i] & 15]
+  }
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}

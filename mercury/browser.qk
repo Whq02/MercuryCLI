@@ -1,8 +1,15 @@
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
-door function signIn(name: string): int uses files, screen, shell, network, random, clock, secrets {
+door function signIn(name: string, device: bool): int uses files, screen, shell, network, random, clock, secrets {
   const id = signin.identify(name)
   if (id == null) {
+    return 2
+  }
+  if (id == "openai") {
+    return device ? openaiLogin.runOpenaiDeviceLogin() : openaiLogin.signIn()
+  }
+  if (device) {
+    screen.error(`${provider.loginName(id)} has no device-code sign-in: quicksilver login ${provider.loginName(id)}.`)
     return 2
   }
   if (id == "anthropic") {

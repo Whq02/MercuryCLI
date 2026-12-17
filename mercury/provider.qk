@@ -39,11 +39,11 @@ door function credential(id: string): string uses secrets fails Unsigned {
   }
 }
 
-door function ask(target: route.Target, request: dialog.Request): dialog.Reply uses files, screen, network, clock, random, secrets {
+door function ask(target: route.Target, request: dialog.Request): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   return receive(target, request, true)
 }
 
-door function receive(target: route.Target, request: dialog.Request, show: bool): dialog.Reply uses files, screen, network, clock, random, secrets {
+door function receive(target: route.Target, request: dialog.Request, show: bool): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   if (target.family == "local" && (target.auth != "none" || target.host != "127.0.0.1")) {
     return problem("bad_request", "Local providers must use loopback without credentials.")
   }
@@ -74,14 +74,19 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (road.kind == "claude") {
     oauthLifecycle.checkAndRefreshOAuthTokenIfNeeded(clock.now())
   }
+  if (road.kind == "chatgpt") {
+    openaiAccounts.currentSubscriptionTokens(clock.now())
+  }
   let reply = attempt(target, request, show, account, typed, road)
   let fault = reply.fault
-  if (road.kind == "claude" && fault != null && fault.kind == "auth" && reply.parts.length == 0) {
-    const why = oauthLifecycle.handleOAuth401Error(clock.now())
-    reply = attempt(target, request, show, account, typed, road)
+  if (road.kind != "key" && fault != null && fault.kind == "auth" && reply.parts.length == 0) {
+    const claude = road.kind == "claude"
+    const why = claude ? oauthLifecycle.handleOAuth401Error(clock.now()) : openaiAccounts.refresh(clock.now())
+    reply = attempt(target, request, show, account, typed, claude ? road : signin.road(account))
     fault = reply.fault
     if (fault != null && fault.kind == "auth") {
-      reply.fault = { kind: fault.kind, message: `${fault.message}${why == "" ? "" : ` ${why}.`} Sign in to your Claude subscription again: quicksilver login anthropic.`, retryMs: fault.retryMs }
+      const again = claude ? "Sign in to your Claude subscription again: quicksilver login anthropic." : `OpenAI rejected the ChatGPT subscription credential \u{2014} quicksilver login openai signs in to the ChatGPT account again.${why == "" ? " The stored token was refreshed and the call retried once before this refusal." : " A token refresh was attempted first and produced no new credential."}`
+      reply.fault = { kind: fault.kind, message: `${fault.message}${why == "" ? "" : ` ${why}.`} ${again}`, retryMs: fault.retryMs }
       return reply
     }
   }
@@ -94,13 +99,15 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   return reply
 }
 
-door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, screen, network, clock, random, secrets {
+door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   let headers: Map<string, string> = new Map()
   let sender = connectwire.empty()
   if (target.family != "local") {
     try {
       if (road.kind == "claude") {
         headers.set("authorization", `Bearer ${oauthLifecycle.accessToken()}`)
+      } else if (road.kind == "chatgpt") {
+        headers.set("authorization", `Bearer ${openaiAccounts.accessToken()}`)
       } else {
         const key = typed == null ? credential(account) : typed
         if (target.auth == "bearer") {
@@ -115,6 +122,8 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
     } catch (e: Unsigned) {
       return problem("auth", e.why)
     } catch (e: oauthLifecycle.Unsigned) {
+      return problem("auth", e.why)
+    } catch (e: openaiAccounts.Unsigned) {
       return problem("auth", e.why)
     }
   }

@@ -107,6 +107,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       anthropicClient.headers(road, target.model, wired)
       body = permits(target, request.effort) ? anthropic.body(request, road) : null
     case "responses":
+      openaiClient.headers(road, wired)
       body = responses.encode(request, target.variant, target.family)
     case "completions":
       body = completions.encode(request, target.variant, target.family)
@@ -149,7 +150,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
         joined.set(name, value)
       }
     }
-    s.tls = secureio.request(target.host, "POST", target.wire == "anthropic" ? anthropicClient.path(road, target.path) : target.path, joined, payload, limitMs)
+    s.tls = secureio.request(openaiClient.host(road, target.host), "POST", target.wire == "anthropic" ? anthropicClient.path(road, target.path) : openaiClient.path(road, target.path), joined, payload, limitMs)
   }
   return s
 }

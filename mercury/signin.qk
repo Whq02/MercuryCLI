@@ -46,11 +46,17 @@ door function preferred(id: string): bool {
   return selected == id
 }
 
-door function road(id: string): anthropicClient.Road uses random, secrets {
-  if (id != "anthropic" || selected == id || !oauthLifecycle.subscribed()) {
+door function road(id: string): anthropicClient.Road uses files, shell, random, secrets {
+  if (selected == id) {
     return anthropicClient.keyRoad()
   }
-  return { kind: "claude", session: oauthLifecycle.sessionId(), request: oauthLifecycle.uuid(random.bytes(16)), entrypoint: requestHeaders.getEntrypoint(), account: oauthLifecycle.accountUuid() }
+  if (id == "anthropic" && oauthLifecycle.subscribed()) {
+    return { kind: "claude", session: oauthLifecycle.sessionId(), request: oauthLifecycle.uuid(random.bytes(16)), entrypoint: requestHeaders.getEntrypoint(), account: oauthLifecycle.accountUuid() }
+  }
+  if (id == "openai" && openaiAccounts.subscribed()) {
+    return { kind: "chatgpt", session: openaiConversation.openaiConversationHeader(oauthLifecycle.sessionId(), ""), request: "", entrypoint: requestHeaders.getEntrypoint(), account: openaiAccounts.readAuthFile().accountId ?? "" }
+  }
+  return anthropicClient.keyRoad()
 }
 
 function choose(name: string): int uses files, screen, shell, network, random, clock, secrets {
@@ -58,16 +64,19 @@ function choose(name: string): int uses files, screen, shell, network, random, c
   if (id == null) {
     return 2
   }
-  if (id != "anthropic" || !screen.canAsk()) {
+  if ((id != "anthropic" && id != "openai") || !screen.canAsk()) {
     return save(name)
   }
-  screen.error("Anthropic: Claude subscription or API key.\n  1  Claude subscription (Pro, Max, Team or Enterprise), signed in in your browser\n  2  Anthropic API key\nChoose 1 or 2:")
+  screen.error(id == "anthropic" ? "Anthropic \u{2014} Claude subscription or API key\n  1  Claude subscription (Pro, Max, Team or Enterprise), signed in in your browser\n  2  Anthropic API key\nChoose 1 or 2:" : "OpenAI \u{2014} ChatGPT subscription or API key\n  1  ChatGPT subscription, signed in in your browser\n  2  OpenAI API key\n  3  ChatGPT subscription by device code, for a machine with no browser\nChoose 1, 2 or 3:")
   const picked = screen.readLine()
   if (picked == "1") {
-    return oauthIndex.signIn()
+    return id == "anthropic" ? oauthIndex.signIn() : openaiLogin.signIn()
   }
   if (picked == "2") {
     return save(name)
+  }
+  if (picked == "3" && id == "openai") {
+    return openaiLogin.runOpenaiDeviceLogin()
   }
   screen.error("Nothing chosen. Sign-in unchanged.")
   return 1
@@ -110,6 +119,9 @@ door function store(id: string, key: string): int uses screen, secrets {
     if (id == "anthropic") {
       oauthLifecycle.preferKey(true)
     }
+    if (id == "openai") {
+      openaiAccounts.preferKey(true)
+    }
   } catch (e: secrets.Exposed) {
     screen.error("The sign-in store is not private.")
     return 1
@@ -144,15 +156,16 @@ door function list(): int uses screen, secrets {
         source = variable
       }
       const saved = secrets.get(row[0]) != null
-      const plan = row[0] == "anthropic" && secrets.get(oauthLifecycle.ACCESS) != null
-      const first = plan && !(saved && oauthLifecycle.preferred())
-      for (const each of [first ? "Claude subscription" : "", saved ? "saved" : "", plan && !first ? "Claude subscription" : ""]) {
+      const plan = row[0] == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : row[0] == "openai" && secrets.get(openaiAccounts.REFRESH) != null
+      const first = plan && !(saved && (row[0] == "anthropic" ? oauthLifecycle.preferred() : openaiAccounts.preferred()))
+      const named = row[0] == "anthropic" ? "Claude subscription" : "ChatGPT subscription"
+      for (const each of [first ? named : "", saved ? "saved" : "", plan && !first ? named : ""]) {
         if (each != "") {
           source = source == "" ? each : `${source}, then ${each}`
         }
       }
       if (source != "") {
-        screen.print(`${provider.loginName(row[0])}: ${row[1]}, ${source}`)
+        screen.print(`${provider.loginName(row[0])}: ${row[0] == "openai" && first ? openaiClient.OPENAI_CHATGPT_HOST : row[1]}, ${source}`)
         shown += 1
       }
     }
@@ -169,14 +182,15 @@ door function list(): int uses screen, secrets {
   return 0
 }
 
-door function remove(name: string): int uses screen, secrets {
+door function remove(name: string): int uses files, shell, screen, secrets {
   const id = identify(name)
   if (id == null) {
     return 2
   }
   const anthropic = id == "anthropic"
+  const openai = id == "openai"
   try {
-    const plan = anthropic && secrets.get(oauthLifecycle.ACCESS) != null
+    const plan = anthropic ? secrets.get(oauthLifecycle.ACCESS) != null : openai && secrets.get(openaiAccounts.REFRESH) != null
     if (secrets.get(id) == null && !plan) {
       screen.error(`No saved sign-in for ${name}.`)
     } else {
@@ -186,7 +200,10 @@ door function remove(name: string): int uses screen, secrets {
       if (anthropic) {
         oauthLifecycle.forget()
       }
-      screen.error(plan ? "Sign-in removed, the Claude subscription with it." : "Sign-in removed.")
+      if (openai) {
+        openaiAccounts.disconnectOpenaiSubscription()
+      }
+      screen.error(!plan ? "Sign-in removed." : anthropic ? "Sign-in removed, the Claude subscription with it." : "Sign-in removed, the ChatGPT subscription with it.")
     }
   } catch (e: secrets.Exposed) {
     screen.error("The sign-in store is not private.")

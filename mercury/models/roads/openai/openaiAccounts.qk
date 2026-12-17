@@ -1,0 +1,268 @@
+const OPENAI_AUTH_ISSUER = "https://auth.openai.com"
+const OPENAI_OAUTH_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
+const OPENAI_OAUTH_REDIRECT_PORT = 1455
+const OPENAI_OAUTH_REDIRECT_URI = "http://localhost:1455/auth/callback"
+const OPENAI_OAUTH_SCOPE = "openid profile email offline_access api.connectors.read api.connectors.invoke"
+const OPENAI_AUTH_VERSION = 1
+const AUTH_FILE_NAME = "openai-auth.json"
+const LOGIN_EXCHANGE_TIMEOUT_MS = 15000
+const REFRESH_SKEW_MS = 300000
+const ACCESS = "chatgpt-subscription"
+const REFRESH = "chatgpt-subscription-refresh"
+const ID = "chatgpt-subscription-id"
+const PREFERS_KEY = "openai-prefers-key"
+const PREFERRED = "api-key-preferred"
+
+type OpenaiStoredTokens = { idToken: string, accessToken: string, refreshToken: string, accountId: string, planType: string, email: string, accessTokenExpiresAtMs: int }
+
+type OpenaiAuthFile = { version: int, accountId?: string, planType?: string, email?: string, accessTokenExpiresAtMs?: int, lastRefreshMs?: int }
+
+type Exchanged = { error: string, dead: bool, tokens: OpenaiStoredTokens | null }
+
+type Unsigned = { why: string }
+
+function authFilePath(): string | null uses files, shell {
+  const folder = settings.home()
+  if (folder == null) {
+    return null
+  }
+  return files.system() == "windows" ? `${folder}\\${AUTH_FILE_NAME}` : `${folder}/${AUTH_FILE_NAME}`
+}
+
+function readAuthFile(): OpenaiAuthFile uses files, shell {
+  const path = authFilePath()
+  if (path == null) {
+    return { version: OPENAI_AUTH_VERSION }
+  }
+  try {
+    const file: OpenaiAuthFile = json.parse(files.read(path))
+    return file
+  } catch {
+    return { version: OPENAI_AUTH_VERSION }
+  }
+}
+
+function writeAuthFile(file: OpenaiAuthFile): bool uses files, shell {
+  const folder = settings.home()
+  const path = authFilePath()
+  if (folder == null || path == null) {
+    return false
+  }
+  const body = `${json.stringify(file)}\n`
+  try {
+    files.write(path, body)
+    return true
+  } catch (e: Denied | NotFound) {
+  }
+  try {
+    files.mkdir(folder)
+    files.write(path, body)
+  } catch (e: Denied | NotFound) {
+    return false
+  }
+  return true
+}
+
+function decodeJwtPayload(jwt: string): json.Value {
+  const parts = jwt.split(".")
+  if (parts.length < 2) {
+    return null
+  }
+  let codes: int[] = []
+  for (let i = 0; i < parts[1].length; i += 1) {
+    const c = parts[1].charCodeAt(i)
+    codes.push(c == 45 ? 43 : c == 95 ? 47 : c)
+  }
+  while (codes.length % 4 != 0) {
+    codes.push(61)
+  }
+  const bytes = wirebase64.decode(String.fromCharCode(...codes))
+  if (bytes == null) {
+    return null
+  }
+  const value = wirecore.parse(String.fromCharCode(...bytes))
+  return value != null && value.kind == "map" ? value : null
+}
+
+function jwtExpiryMs(token: string): int {
+  const exp = wirecore.number(decodeJwtPayload(token), "exp")
+  return exp < 0 ? 0 : exp * 1000
+}
+
+function tokensFromExchange(idToken: string, accessToken: string, refreshToken: string): OpenaiStoredTokens {
+  const top = decodeJwtPayload(idToken)
+  const claims = wirecore.at(top, "https://api.openai.com/auth")
+  return {
+    idToken, accessToken, refreshToken,
+    accountId: wirecore.text(claims, "chatgpt_account_id"),
+    planType: wirecore.text(claims, "chatgpt_plan_type"),
+    email: wirecore.text(top, "email").trim(),
+    accessTokenExpiresAtMs: jwtExpiryMs(accessToken)
+  }
+}
+
+function buildAuthorizeUrl(challenge: string, state: string): string {
+  return `${OPENAI_AUTH_ISSUER}/oauth/authorize?${percent.query([["response_type", "code"], ["client_id", OPENAI_OAUTH_CLIENT_ID], ["redirect_uri", OPENAI_OAUTH_REDIRECT_URI], ["scope", OPENAI_OAUTH_SCOPE], ["code_challenge", challenge], ["code_challenge_method", "S256"], ["id_token_add_organizations", "true"], ["codex_cli_simplified_flow", "true"], ["state", state], ["originator", "mercury"]])}`
+}
+
+function postTokenEndpoint(body: string, oldIdToken: string, oldRefreshToken: string): Exchanged uses network {
+  const url = `${OPENAI_AUTH_ISSUER}/oauth/token`
+  const r = fetchDeadline.fetchWithProviderDeadline("openai", LOGIN_EXCHANGE_TIMEOUT_MS, "POST", url, { "content-type": "application/x-www-form-urlencoded", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, body)
+  if (r.status == 0) {
+    return { error: `openai token endpoint unreachable (${url}): ${r.error}`, dead: false, tokens: null }
+  }
+  const parsed = wirecore.parse(r.body)
+  if (r.status < 200 || r.status > 299) {
+    const found = wirecore.at(parsed, "error")
+    const oauthError = found != null && found.kind == "string" ? found.string : wirecore.text(found, "code")
+    return { error: `openai token endpoint returned HTTP ${r.status}${oauthError == "" ? "" : ` (${oauthError})`}`, dead: r.status >= 400 && r.status < 500 && oauthError == "invalid_grant", tokens: null }
+  }
+  const access = wirecore.text(parsed, "access_token")
+  if (access == "") {
+    return { error: "openai token endpoint returned no access token", dead: false, tokens: null }
+  }
+  const id = wirecore.text(parsed, "id_token")
+  const refresh = wirecore.text(parsed, "refresh_token")
+  return { error: "", dead: false, tokens: tokensFromExchange(id == "" ? oldIdToken : id, access, refresh == "" ? oldRefreshToken : refresh) }
+}
+
+function exchangeAuthorizationCode(code: string, verifier: string, redirect: string): Exchanged uses network {
+  return postTokenEndpoint(percent.query([["grant_type", "authorization_code"], ["code", code], ["redirect_uri", redirect], ["client_id", OPENAI_OAUTH_CLIENT_ID], ["code_verifier", verifier]]), "", "")
+}
+
+function label(planType: string): string {
+  return planType == "" ? "ChatGPT subscription" : `ChatGPT ${planType} subscription`
+}
+
+door function store(tokens: OpenaiStoredTokens, now: int): string uses files, shell, secrets {
+  if (tokens.refreshToken == "") {
+    return "OpenAI sent no refresh token, so the sign-in could not last"
+  }
+  try {
+    secrets.set(ACCESS, tokens.accessToken)
+    secrets.set(REFRESH, tokens.refreshToken)
+    if (tokens.idToken.length >= 8) {
+      secrets.set(ID, tokens.idToken)
+    }
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  }
+  const kept = readAuthFile()
+  writeAuthFile({
+    version: OPENAI_AUTH_VERSION,
+    accountId: tokens.accountId == "" ? kept.accountId : tokens.accountId,
+    planType: tokens.planType == "" ? kept.planType : tokens.planType,
+    email: tokens.email == "" ? kept.email : tokens.email,
+    accessTokenExpiresAtMs: tokens.accessTokenExpiresAtMs,
+    lastRefreshMs: now
+  })
+  return ""
+}
+
+door function preferKey(on: bool) uses secrets fails secrets.Exposed | secrets.Denied {
+  if (on) {
+    secrets.set(PREFERS_KEY, PREFERRED)
+  } else if (secrets.get(PREFERS_KEY) != null) {
+    secrets.remove(PREFERS_KEY)
+  }
+}
+
+door function subscriptionConnected(): bool uses secrets {
+  try {
+    return secrets.get(REFRESH) != null
+  } catch {
+    return false
+  }
+}
+
+door function preferred(): bool uses secrets {
+  try {
+    return secrets.get(PREFERS_KEY) != null
+  } catch {
+    return false
+  }
+}
+
+door function subscribed(): bool uses secrets {
+  try {
+    return secrets.env("OPENAI_API_KEY") == null && secrets.get(ACCESS) != null && secrets.get(REFRESH) != null && !(secrets.get(PREFERS_KEY) != null && secrets.get("openai") != null)
+  } catch {
+    return false
+  }
+}
+
+door function accessToken(): string uses secrets fails Unsigned {
+  try {
+    const token = secrets.get(ACCESS)
+    if (token == null) {
+      fail Unsigned { why: "Sign in to your ChatGPT subscription with quicksilver login openai. Use the same --secrets directory." }
+    }
+    return token
+  } catch (e: secrets.Exposed) {
+    fail Unsigned { why: "The sign-in store is not private." }
+  } catch (e: secrets.Denied) {
+    fail Unsigned { why: "Cannot read the sign-in store." }
+  }
+}
+
+function tokensFresh(file: OpenaiAuthFile, now: int): bool {
+  const expires = file.accessTokenExpiresAtMs ?? 0
+  return expires > 0 && expires - now > REFRESH_SKEW_MS
+}
+
+door function openaiSubscriptionTokenFresh(now: int): bool uses files, shell {
+  return tokensFresh(readAuthFile(), now)
+}
+
+door function refresh(now: int): string uses files, shell, network, secrets {
+  try {
+    const token = secrets.get(REFRESH)
+    if (token == null) {
+      return "No ChatGPT subscription refresh token is saved."
+    }
+    const exchanged = postTokenEndpoint(`grant_type=refresh_token&client_id=${OPENAI_OAUTH_CLIENT_ID}&refresh_token=${token}`, "", "")
+    const tokens = exchanged.tokens
+    if (tokens == null) {
+      if (exchanged.dead) {
+        secrets.remove(REFRESH)
+      }
+      return exchanged.error
+    }
+    secrets.set(ACCESS, tokens.accessToken)
+    if (tokens.refreshToken != "") {
+      secrets.set(REFRESH, tokens.refreshToken)
+    }
+    if (tokens.idToken.length >= 8) {
+      secrets.set(ID, tokens.idToken)
+    }
+    const kept = readAuthFile()
+    writeAuthFile({
+      version: OPENAI_AUTH_VERSION,
+      accountId: tokens.accountId == "" ? kept.accountId : tokens.accountId,
+      planType: tokens.planType == "" ? kept.planType : tokens.planType,
+      email: tokens.email == "" ? kept.email : tokens.email,
+      accessTokenExpiresAtMs: tokens.accessTokenExpiresAtMs,
+      lastRefreshMs: now
+    })
+    return ""
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  }
+}
+
+function currentSubscriptionTokens(now: int): string uses files, shell, network, secrets {
+  return openaiSubscriptionTokenFresh(now) ? "" : refresh(now)
+}
+
+door function disconnectOpenaiSubscription() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
+  for (const name of [ACCESS, REFRESH, ID, PREFERS_KEY]) {
+    if (secrets.get(name) != null) {
+      secrets.remove(name)
+    }
+  }
+  writeAuthFile({ version: OPENAI_AUTH_VERSION })
+}
