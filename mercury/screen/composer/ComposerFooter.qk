@@ -2,5 +2,6 @@ function ComposerFooter(c: composer.Composer, facts: composer.Facts, columns: in
   if (c.help) {
     return ComposerHelpMenu.ComposerHelpMenu(columns)
   }
-  return [ComposerFooterLeftSide.ComposerFooterLeftSide(c, facts, columns)]
+  const leftSide = ComposerFooterLeftSide.ComposerFooterLeftSide(c, facts, columns)
+  return leftSide == null ? [] : [leftSide]
 }

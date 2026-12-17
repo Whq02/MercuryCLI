@@ -10,7 +10,8 @@ function facts(state: AppStateStore.AppState): composer.Facts {
     busy: state.busy,
     status: state.status,
     now: state.now,
-    system: state.system
+    system: state.system,
+    compact: !state.chrome.cockpit
   }
 }
 

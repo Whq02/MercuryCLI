@@ -1,7 +1,10 @@
-function ComposerFooterLeftSide(c: composer.Composer, facts: composer.Facts, columns: int): string {
+function ComposerFooterLeftSide(c: composer.Composer, facts: composer.Facts, columns: int): string | null {
   const tokens = useMercuryTokens.tokens()
   if (useDoublePress.pending(c.exit, "Ctrl-C", facts.now) || useDoublePress.pending(c.exit, "Ctrl-D", facts.now)) {
     return ExitChordNotice.ExitChordNotice(c.exit.key)
+  }
+  if (facts.compact) {
+    return null
   }
   if (c.mode == "bash") {
     return footerLeftSideView.dim(`${inputModes.BASH_MODE_CHARACTER} for shell mode`)
