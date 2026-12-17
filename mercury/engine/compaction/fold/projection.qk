@@ -1,0 +1,74 @@
+type Recent = { tokens: int, keptWholeUpTo: int }
+
+type ManualFoldProjection = {
+  context: int,
+  before: int,
+  after: int,
+  kept: int,
+  keptTokens: int,
+  recent: Recent | null,
+  folds: int,
+  totalRounds: int,
+  workingRoundsFolded: int
+}
+
+function isRefold(history: dialog.Turn[]): bool {
+  return history.some(turn => ladder.isFoldCapsule(turn))
+}
+
+function manualFoldHasNothingToFold(projection: ManualFoldProjection): bool {
+  return projection.workingRoundsFolded < verbatimTail.MIN_HEAD_ROUNDS || projection.after >= projection.before
+}
+
+function nothingToFoldReason(projection: ManualFoldProjection, refold: bool): foldLimits.NothingToFoldReason {
+  const recent = projection.recent
+  if (refold && projection.workingRoundsFolded < verbatimTail.MIN_HEAD_ROUNDS) {
+    if (recent == null || projection.totalRounds == 0) {
+      return { kind: "already-folded" }
+    }
+    return { kind: "recent", recentTurns: recent.tokens, keptWholeUpTo: recent.keptWholeUpTo }
+  }
+  if (projection.kept > 0 && projection.keptTokens * 2 >= projection.context) {
+    return { kind: "recent-turns-kept" }
+  }
+  if (!refold && projection.totalRounds <= verbatimTail.MIN_HEAD_ROUNDS) {
+    return { kind: "too-few-messages" }
+  }
+  return { kind: "would-not-shrink" }
+}
+
+function standInEntry(): string {
+  let words: string[] = [summaryCheck.summarySkeleton()]
+  for (let i = 0; i < (foldLimits.DEGRADED_SUMMARY_LENGTH / 4 + 1) / 2; i += 1) {
+    words.push("summary")
+  }
+  return words.join(" ")
+}
+
+function projectManualFold(history: dialog.Turn[], meter: foldMeasure.FoldMeter, entries: foldEntries.Entry[], now: string, tail: foldTail.Needs): ManualFoldProjection | null {
+  if (history.length == 0) {
+    return null
+  }
+  const recap: dialog.Turn = { role: "user", parts: [dialog.text(foldEntries.recap([...entries, { from: "", to: "", text: standInEntry() }], now, ""))] }
+  const recapTokens = roughTokenEstimation.roughTokenCountEstimationForMessages([recap])
+  const wants: foldTail.Needs = { ...tail, base: meter.fixed + meter.carry + recapTokens, wall: null }
+  const choice = foldTail.chooseFoldTail(history, wants) catch (e: foldLimits.Failed) {
+    return null
+  }
+  const chosen = choice.tail
+  const kept = chosen == null ? 0 : chosen.keep
+  const from = history.length - kept
+  const keep = foldMeasure.standing(history.slice(from))
+  const keptTokens = roughTokenEstimation.roughTokenCountEstimationForMessages(keep)
+  return {
+    context: meter.context,
+    before: meter.before,
+    after: wants.base + verbatimTail.askTokens(tail.ask, from) + keptTokens,
+    kept,
+    keptTokens,
+    recent: tail.keepTail ? { tokens: verbatimTail.workingRoundsTokens(history), keptWholeUpTo: tail.tokenBudget } : null,
+    folds: from,
+    totalRounds: verbatimTail.workingRounds(history),
+    workingRoundsFolded: verbatimTail.workingRounds(history.slice(0, from))
+  }
+}

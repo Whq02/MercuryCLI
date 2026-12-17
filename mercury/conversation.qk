@@ -2,9 +2,11 @@ type Note =
   | { kind: "chat" }
   | { kind: "begin", turn: int, build: string, setting: string, line: string, parts: dialog.Part[], effort?: string }
   | { kind: "end", turn: int, status: int, user: int, model: int, turns: dialog.Turn[] }
+  | { kind: "part", turn: int, user: int, model: int, turns: dialog.Turn[] }
+  | { kind: "prune", at: int, replacements: Replaced[] }
   | { kind: "lost", turn: int, line: string }
   | { kind: "clear", at: int }
-  | { kind: "fold", at: int, summary: string, folded: int, kept: int, rounds?: int, tail?: int, budget?: int, reason?: string, before?: int, after?: int, from?: string, to?: string }
+  | { kind: "fold", at: int, summary: string, folded: int, kept: int, rounds?: int, tail?: int, budget?: int, reason?: string, before?: int, after?: int, from?: string, to?: string, trigger?: string, closes?: string, ask?: dialog.Part[], results?: pruneToolResults.Replacement[], who?: string }
   | { kind: "merge", at: int, text: string }
   | { kind: "title", at: int, title: string }
   | { kind: "rules", at: int, rules: Rule[] }
@@ -15,9 +17,11 @@ type Rule = { text: string, said: int }
 
 type Asked = { turn: int, at: int, line: string }
 
-type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int }
+type Replaced = { turn: int, part: int, id: string, text: string }
 
-type Past = { history: dialog.Turn[], user: int, model: int, title: string, began: int, fold: Fold | null, rules: Rule[], entries: foldEntries.Entry[], now: string, asked: Asked[] }
+type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int, trigger: string, folded: int, turnAsk: bool, who: string }
+
+type Past = { history: dialog.Turn[], user: int, model: int, title: string, began: int, fold: Fold | null, rules: Rule[], entries: foldEntries.Entry[], now: string, closes: string, asked: Asked[] }
 
 type Kept = { record: string, setting: string, status: int, last: string, effort: string }
 
@@ -170,7 +174,7 @@ function pick(target: route.Target, selector: string, allowed: bool, mut kept: K
   try {
     const job = spawn chat.turn(target, selector, allowed, before, begun) record `${kept.record}.turn`
     const ended = await job
-    const note: Note = json.parse(ended)
+    const note: Note = json.parse(ended.slice(ended.lastIndexOf("\n") + 1))
     if (note.kind != "end" || !keep(kept.record, ended) || !clear(kept.record)) {
       return null
     }
@@ -283,22 +287,61 @@ function sent(record: string): string[] uses files {
   return lines
 }
 
+function took(mut past: Past, turn: int, turns: dialog.Turn[], user: int, model: int) {
+  const opened = past.asked.length > 0 && past.asked[past.asked.length - 1].turn == turn
+  if (!opened && turns.length > 0 && turns[0].role == "user") {
+    const said = turns[0].parts.find(part => part.kind == "text")
+    past.asked.push({ turn, at: turns[0].at ?? 0, line: said == null ? "" : said.text })
+  }
+  for (const each of turns) {
+    past.history.push(each)
+  }
+  past.user = user
+  past.model = model
+}
+
+function pruned(history: dialog.Turn[], replacements: Replaced[]): dialog.Turn[] {
+  let first = history.length
+  let texts: Map<string, string> = new Map()
+  for (const each of replacements) {
+    if (each.turn >= 0 && each.turn < history.length && each.part >= 0 && each.part < history[each.turn].parts.length) {
+      const part = history[each.turn].parts[each.part]
+      if (part.kind == "result" && part.id == each.id) {
+        texts.set(`${each.turn}:${each.part}`, each.text)
+        first = min(first, each.turn)
+      }
+    }
+  }
+  let out: dialog.Turn[] = []
+  for (let at = 0; at < history.length; at += 1) {
+    const turn = history[at]
+    if (at < first) {
+      out.push(turn)
+      continue
+    }
+    let parts: dialog.Part[] = []
+    for (let index = 0; index < turn.parts.length; index += 1) {
+      const part = turn.parts[index]
+      const text = texts.get(`${at}:${index}`)
+      parts.push(part.kind == "result" && text != null ? dialog.result(part.id, text, part.failed) : part)
+    }
+    out.push(verbatimTail.withoutThinking({ ...turn, parts }))
+  }
+  return out
+}
+
 function recall(before: string): Past fails json.BadJson | json.Mismatch {
-  let past: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null, rules: [], entries: [], now: "", asked: [] }
+  let past: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null, rules: [], entries: [], now: "", closes: "", asked: [] }
   for (const text of before.split("\n")) {
     if (text != "") {
       const note: Note = json.parse(text)
       switch (note.kind) {
         case "end":
-          for (const turn of note.turns) {
-            past.history.push(turn)
-          }
-          if (note.turns.length > 0 && note.turns[0].role == "user") {
-            const said = note.turns[0].parts.find(part => part.kind == "text")
-            past.asked.push({ turn: note.turn, at: note.turns[0].at ?? 0, line: said == null ? "" : said.text })
-          }
-          past.user = note.user
-          past.model = note.model
+          took(past, note.turn, note.turns, note.user, note.model)
+        case "part":
+          took(past, note.turn, note.turns, note.user, note.model)
+        case "prune":
+          past.history = pruned(past.history, note.replacements)
         case "lost":
           past.history.push({ role: "user", parts: [dialog.text(prompts.lost(note.line))] })
         case "clear":
@@ -309,21 +352,27 @@ function recall(before: string): Past fails json.BadJson | json.Mismatch {
           past.rules = []
           past.entries = []
           past.now = ""
+          past.closes = ""
           past.asked = []
         case "fold": {
-          const tail = past.history.slice(max(0, past.history.length - note.kept)).map(turn => verbatimTail.carried(turn))
+          let replaced: Map<string, string> = new Map()
+          for (const each of note.results ?? []) {
+            replaced.set(each.id, each.text)
+          }
+          const tail = verbatimTail.withFoldedResults(past.history.slice(max(0, past.history.length - note.kept)), replaced).map(turn => verbatimTail.carried(turn))
           const parts = foldEntries.split(note.summary)
           past.entries.push({ from: note.from ?? "", to: note.to ?? "", text: parts.entry })
           if (parts.now != "") {
             past.now = parts.now
           }
-          past.history = [{ role: "user", parts: [dialog.text(foldEntries.recap(past.entries, past.now))], at: note.at }, ...tail]
-          past.fold = { rounds: note.rounds ?? 0, tail: note.tail ?? 0, budget: note.budget ?? 0, reason: note.reason ?? "", before: note.before ?? 0, after: note.after ?? -1 }
+          past.closes = note.closes ?? ""
+          past.history = [foldConversation.recapTurn(past.entries, past.now, past.closes, note.ask ?? [], note.at), ...tail]
+          past.fold = { rounds: note.rounds ?? 0, tail: note.tail ?? 0, budget: note.budget ?? 0, reason: note.reason ?? "", before: note.before ?? 0, after: note.after ?? -1, trigger: note.trigger ?? "manual", folded: (note.results ?? []).length, turnAsk: (note.ask ?? []).length > 0, who: note.who ?? "" }
         }
         case "merge":
           if (past.entries.length >= 2 && past.history.length > 0) {
             past.entries = [{ from: past.entries[0].from, to: past.entries[1].to, text: note.text }, ...past.entries.slice(2)]
-            past.history = [{ ...past.history[0], parts: [dialog.text(foldEntries.recap(past.entries, past.now))] }, ...past.history.slice(1)]
+            past.history = [{ ...past.history[0], parts: [dialog.text(foldEntries.recap(past.entries, past.now, past.closes)), ...past.history[0].parts.slice(1)] }, ...past.history.slice(1)]
           }
         case "title":
           past.title = note.title
@@ -336,7 +385,7 @@ function recall(before: string): Past fails json.BadJson | json.Mismatch {
 }
 
 function past(record: string): Past uses files {
-  const empty: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null, rules: [], entries: [], now: "", asked: [] }
+  const empty: Past = { history: [], user: 0, model: 0, title: "", began: 0, fold: null, rules: [], entries: [], now: "", closes: "", asked: [] }
   const text = files.notes(record) catch (e) {
     return empty
   }
@@ -353,24 +402,54 @@ function cleared(kept: Kept, at: int): bool uses files, screen {
   return keep(kept.record, `{"kind":"clear","at":${at}}`)
 }
 
-function merged(kept: Kept, at: int, entry: string): bool uses files, screen {
-  return keep(kept.record, json.stringify({ kind: "merge", at, text: entry }))
+function mergeNote(at: int, entry: string): string {
+  return json.stringify({ kind: "merge", at, text: entry })
 }
 
-function folded(kept: Kept, at: int, summary: string, count: int, tail: int, facts: Fold, from: string, to: string): bool uses files, screen {
+function merged(kept: Kept, at: int, entry: string): bool uses files, screen {
+  return keep(kept.record, mergeNote(at, entry))
+}
+
+function foldNote(at: int, result: foldResult.FoldResult): string {
+  const facts = result.facts
   let out: string[] = [`{"kind":"fold","at":${at}`]
-  text("summary", summary, out)
-  out.push(`,"folded":${count},"kept":${tail},"rounds":${facts.rounds},"tail":${facts.tail},"budget":${facts.budget}`)
+  text("summary", result.summary, out)
+  out.push(`,"folded":${result.folded},"kept":${result.kept},"rounds":${facts.rounds},"tail":${facts.tail},"budget":${facts.budget}`)
   text("reason", facts.reason, out)
   out.push(`,"before":${facts.before},"after":${facts.after}`)
-  text("from", from, out)
-  text("to", to, out)
+  text("from", result.from, out)
+  text("to", result.to, out)
+  text("trigger", facts.trigger, out)
+  text("closes", result.closes, out)
+  out.push(",\"ask\":[")
+  parts(result.ask, out)
+  out.push("],\"results\":[")
+  for (let i = 0; i < result.results.length; i += 1) {
+    out.push(i == 0 ? "{\"id\":" : ",{\"id\":")
+    json.quote(result.results[i].id, out)
+    text("text", result.results[i].text, out)
+    out.push("}")
+  }
+  out.push("]")
+  text("who", facts.who, out)
   out.push("}")
-  return keep(kept.record, out.join(""))
+  return out.join("")
+}
+
+function folded(kept: Kept, at: int, result: foldResult.FoldResult): bool uses files, screen {
+  return keep(kept.record, foldNote(at, result))
+}
+
+function rulesNote(at: int, rules: Rule[]): string {
+  return json.stringify({ kind: "rules", at, rules })
 }
 
 function ruled(kept: Kept, at: int, rules: Rule[]): bool uses files, screen {
-  return keep(kept.record, json.stringify({ kind: "rules", at, rules }))
+  return keep(kept.record, rulesNote(at, rules))
+}
+
+function pruneNote(at: int, replacements: Replaced[]): string {
+  return json.stringify({ kind: "prune", at, replacements })
 }
 
 function block(rules: Rule[]): string {
@@ -393,8 +472,21 @@ function titled(kept: Kept, at: int, title: string): bool uses files, screen {
   return keep(kept.record, out.join(""))
 }
 
+function partNote(turn: int, turns: dialog.Turn[], user: int, model: int): string {
+  let out: string[] = [`{"kind":"part","turn":${turn},"user":${user},"model":${model},"turns":[`]
+  turned(turns, out)
+  out.push("]}")
+  return out.join("")
+}
+
 function ended(turn: int, status: int, turns: dialog.Turn[], user: int, model: int): string {
   let out: string[] = [`{"kind":"end","turn":${turn},"status":${status},"user":${user},"model":${model},"turns":[`]
+  turned(turns, out)
+  out.push("]}")
+  return out.join("")
+}
+
+function turned(turns: dialog.Turn[], mut out: string[]) {
   for (let i = 0; i < turns.length; i += 1) {
     out.push(i == 0 ? "{" : ",{")
     out.push("\"role\":")
@@ -412,8 +504,6 @@ function ended(turn: int, status: int, turns: dialog.Turn[], user: int, model: i
     }
     out.push("}")
   }
-  out.push("]}")
-  return out.join("")
 }
 
 function parts(given: dialog.Part[], mut out: string[]) {

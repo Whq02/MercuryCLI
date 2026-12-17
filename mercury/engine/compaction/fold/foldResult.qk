@@ -7,10 +7,13 @@ type FoldResult = {
   facts: conversation.Fold,
   from: string,
   to: string,
+  closes: string,
   ask: dialog.Part[],
   results: pruneToolResults.Replacement[],
   rules: conversation.Rule[] | null,
   check: string,
+  entries: foldEntries.Entry[],
+  now: string,
   history: dialog.Turn[],
   preFoldTokenCount: int,
   truePostFoldTokenCount: int

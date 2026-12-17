@@ -1,0 +1,154 @@
+const PERSISTED_OUTPUT_TAG = "<persisted-output>"
+const SHAPED_RESULT_NOTE = "trimmed for compaction; full result is in the transcript"
+
+type SummariserFit = { budgetTokens: int, limitTokens: int, fixedTokens: int, promptTokens: int, reserveTokens: int, window: int, blockingLimit: int }
+
+type Split = { retiring: dialog.Turn[], rounds: int }
+
+type Prefitted = { input: dialog.Turn[], shaped: bool }
+
+function estimateFixedRequestTokens(request: dialog.Request): int {
+  return contextCommand.rough(dialog.instructions(request)) + contextCommand.toolTokens(request.tools)
+}
+
+function summariserFitFor(seated: autoFoldWindow.Seated, fixedTokens: int, promptText: string, conversationTokens: int): SummariserFit {
+  const holding = autoFoldWindow.windowHolding(seated, conversationTokens)
+  const reserveTokens = max(0, holding.window - holding.effective)
+  const promptTokens = (roughTokenEstimation.textQuarterTokens(promptText) + 2) / 4
+  const driftSafe = holding.window * foldLimits.SUMMARISER_WINDOW_SHARE_PERCENT / 100 - reserveTokens
+  const budgetTokens = max(foldLimits.SUMMARISER_BUDGET_FLOOR_TOKENS, min(holding.blockingLimit, driftSafe) - fixedTokens - promptTokens)
+  const limitTokens = max(budgetTokens, holding.blockingLimit - fixedTokens - promptTokens)
+  return { budgetTokens, limitTokens, fixedTokens, promptTokens, reserveTokens, window: holding.window, blockingLimit: holding.blockingLimit }
+}
+
+function measure(rows: dialog.Turn[]): int {
+  return roughTokenEstimation.roughTokenCountEstimationForMessages(rows)
+}
+
+function shapedResultPreview(text: string): string {
+  const cut = cutOutput.cutForModel(text, foldLimits.SHAPED_RESULT_PREVIEW_CHARS, 0.6, SHAPED_RESULT_NOTE) catch (e: cutOutput.NotYet) {
+    return text
+  }
+  return cut
+}
+
+function capOlderToolResults(messages: dialog.Turn[]): dialog.Turn[] {
+  let keptTokens = 0
+  let overflowing = false
+  let previews: Map<string, string> = new Map()
+  for (let at = messages.length - 1; at >= 0; at -= 1) {
+    const turn = messages[at]
+    if (turn.role != "user") {
+      continue
+    }
+    for (let index = turn.parts.length - 1; index >= 0; index -= 1) {
+      const part = turn.parts[index]
+      if (part.kind != "result" || part.text.includes(prompts.FOLDED_RESULT_KEY) || part.text.includes(PERSISTED_OUTPUT_TAG) || part.text.includes(prompts.PRUNE_CLEARED_PLACEHOLDER)) {
+        continue
+      }
+      const estTokens = roughTokenEstimation.estimateContentTokens(part.text)
+      if (!overflowing && keptTokens + estTokens <= foldLimits.SHAPED_RESULTS_KEEP_TOKENS) {
+        keptTokens += estTokens
+        continue
+      }
+      overflowing = true
+      if (part.text.length > foldLimits.SHAPED_RESULT_PREVIEW_CHARS) {
+        const preview = shapedResultPreview(part.text)
+        if (preview != part.text) {
+          previews.set(`${at}:${index}`, preview)
+        }
+      }
+    }
+  }
+  if (previews.size == 0) {
+    return messages
+  }
+  let out: dialog.Turn[] = []
+  for (let at = 0; at < messages.length; at += 1) {
+    const turn = messages[at]
+    let parts: dialog.Part[] = []
+    for (let index = 0; index < turn.parts.length; index += 1) {
+      const part = turn.parts[index]
+      const preview = previews.get(`${at}:${index}`)
+      parts.push(part.kind == "result" && preview != null ? dialog.result(part.id, preview, part.failed) : part)
+    }
+    out.push({ ...turn, parts })
+  }
+  return out
+}
+
+function stripImagesFromMessages(messages: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of messages) {
+    if (turn.role != "user" || !turn.parts.some(part => part.kind == "image")) {
+      out.push(turn)
+      continue
+    }
+    let parts: dialog.Part[] = []
+    for (const part of turn.parts) {
+      parts.push(part.kind == "image" ? dialog.text("[image]") : part)
+    }
+    out.push({ ...turn, parts })
+  }
+  return out
+}
+
+function foldOldestIntoParts(s: summarise.Summariser, rows: dialog.Turn[], budgetTokens: int, promptText: string, mut steps: ladder.FoldLadder): dialog.Turn[] uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
+  let current = rows
+  const passes = groupByApiRound.groupMessagesByApiRound(rows).length + foldLimits.PTL_RETRY_LIMIT
+  for (let pass = 0; pass < passes; pass += 1) {
+    if (measure(current) <= budgetTokens) {
+      return current
+    }
+    const groups = ladder.rounds(current)
+    if (groups.length < 2) {
+      const text = ladder.foldAllAsText(s, current, promptText, steps)
+      return text ?? current
+    }
+    let take = 0
+    let size = 0
+    while (take < groups.length - 1) {
+      const next = measure(ladder.workingOf(groups[take]))
+      if (take > 0 && size + next > budgetTokens) {
+        break
+      }
+      size += next
+      take += 1
+    }
+    while (take < groups.length - 1 && ladder.workingOf(ladder.flat(groups, 0, take)).length == 0) {
+      take += 1
+    }
+    const head = ladder.flat(groups, 0, take)
+    const working = ladder.workingOf(head)
+    if (working.length == 0) {
+      return current
+    }
+    if (budgetTokens > foldLimits.SUMMARISER_BUDGET_FLOOR_TOKENS && measure(working) > budgetTokens) {
+      const parts = ladder.foldAllAsText(s, head, promptText, steps)
+      if (parts == null) {
+        return current
+      }
+      current = [...parts, ...ladder.flat(groups, take, groups.length)]
+      continue
+    }
+    const partResponse = ladder.summarizeWithPtlRetry(s, working, promptText, steps)
+    const capsule = ladder.partCapsule(summaryCheck.validateSummary(partResponse, steps.instructed))
+    current = [...head.filter(turn => ladder.isFoldCapsule(turn)), capsule, ...ladder.flat(groups, take, groups.length)]
+  }
+  return current
+}
+
+function prefitSummariserInput(s: summarise.Summariser, messages: dialog.Turn[], fit: SummariserFit, split: Split | null, promptText: string, mut steps: ladder.FoldLadder): Prefitted uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
+  if (measure(messages) <= fit.budgetTokens) {
+    return { input: messages, shaped: false }
+  }
+  let rows = split == null ? messages : split.retiring
+  if (measure(rows) <= fit.budgetTokens) {
+    return { input: rows, shaped: true }
+  }
+  rows = capOlderToolResults(stripImagesFromMessages(foldMeasure.standing(rows)))
+  if (measure(rows) <= fit.budgetTokens) {
+    return { input: rows, shaped: true }
+  }
+  return { input: foldOldestIntoParts(s, rows, fit.budgetTokens, promptText, steps), shaped: true }
+}

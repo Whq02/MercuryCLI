@@ -22,3 +22,8 @@ function notifyFoldError(message: string) uses screen {
     chat.note(`Compaction error: ${message}`)
   }
 }
+
+function heard(seat: string, now: int, batch: dialog.Event[]) {
+  foldBound.content(seat, now, foldBound.heard(batch))
+  progress(seat, { kind: "summary_progress", chars: foldBound.chars(seat) })
+}

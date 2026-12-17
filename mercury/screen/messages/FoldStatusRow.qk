@@ -1,0 +1,23 @@
+function FoldStatusRow(tok: mercuryTokens.Tokens, status: foldStatus.FoldStatus, nowMs: int, width: int): string[] {
+  const running = status.exit == null
+  const words = foldStatus.foldRowWords(status, nowMs)
+  let lead = [foldStatus.FOLD_ROW_HEAD]
+  const stage = words.stage
+  if (!running && stage != null) {
+    lead.push(stage)
+  }
+  if (running && status.summaryTokens > 0) {
+    lead.push(`\u{2193} ~${textFormat.formatTokens(status.summaryTokens)}`)
+  }
+  let cells: string[] = []
+  for (const cell of foldStatus.foldBarCells(status)) {
+    if (cell == "pulse") {
+      cells.push(color.paint(Spinner.glyphAt(nowMs / Spinner.WORK_TICK_MS, false), tok.textSecondary))
+    } else if (cell == "empty") {
+      cells.push(color.paint(glyphs.GLYPH.barEmpty, tok.textMuted))
+    } else {
+      cells.push(color.paint(glyphs.GLYPH.barFull, cell == "done" ? tok.textSecondary : tok.accent))
+    }
+  }
+  return MessageResponse.MessageResponse(`${ThemedText.dimColor(`${lead.join(" \u{b7} ")} \u{b7} `)}${cells.join("")}${ThemedText.dimColor(` \u{b7} ${words.elapsed}`)}`, width, 1)
+}

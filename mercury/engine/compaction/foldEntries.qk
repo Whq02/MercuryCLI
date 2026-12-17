@@ -20,7 +20,20 @@ function headed(entry: Entry): string {
   return `${prompts.entryHeading(entry.from, entry.to)}\n${entry.text}`
 }
 
-function recap(entries: Entry[], now: string): string {
+function closing(keptTail: bool, newestMessageFollows: bool, resumes: bool): string {
+  let lines: string[] = []
+  if (keptTail && (newestMessageFollows || resumes)) {
+    lines.push(prompts.PRESERVED_TURNS)
+  }
+  if (newestMessageFollows) {
+    lines.push(prompts.NEWEST_MESSAGE_HAS_THE_FLOOR)
+  } else if (resumes) {
+    lines.push(prompts.DIRECT_RESUMPTION)
+  }
+  return lines.join("\n\n")
+}
+
+function recap(entries: Entry[], now: string, closes: string): string {
   let blocks = [`${prompts.TURNOVER_INTRO}\n${prompts.ENTRIES_ORDER}`]
   for (const entry of entries) {
     blocks.push(headed(entry))
@@ -29,6 +42,9 @@ function recap(entries: Entry[], now: string): string {
     blocks.push(`${prompts.NOW_HEADING}\n${now}`)
   }
   blocks.push(prompts.SUMMARY_STYLE_NOTE)
+  if (closes != "") {
+    blocks.push(closes)
+  }
   return blocks.join("\n\n")
 }
 

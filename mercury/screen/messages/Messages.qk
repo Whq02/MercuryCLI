@@ -18,6 +18,7 @@ type Row =
   | { kind: "view", text: string }
   | { kind: "fault", text: string }
   | { kind: "notice", level: "info" | "warning" | "error", text: string }
+  | { kind: "folding", status: foldStatus.FoldStatus }
 
 type Piece = { index: int, rows: string[] }
 
@@ -118,6 +119,10 @@ function holds(s: State): bool {
 
 function rows(state: AppStateStore.AppState): Row[] {
   let list = compose(state.history, state.live, state.notices)
+  const folding = state.folding
+  if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
+    list.push({ kind: "folding", status: folding })
+  }
   for (const text of state.queued) {
     list.push({ kind: "queued", text })
   }
@@ -525,6 +530,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = AssistantTextMessage.ErrorCard(tok, `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: ${row.text}`, expanded, width)
     case "notice":
       body = SystemTextMessage.renderFallbackSystemRow(tok, row.level, row.text, state.messages.expanded, width)
+    case "folding":
+      body = FoldStatusRow.FoldStatusRow(tok, row.status, now, width)
   }
   const withheld = (row.kind == "reply" || row.kind == "call" || row.kind == "receipt") && row.withheld
   const disclosure = withheld ? AssistantThinkingMessage.AssistantThinkingMessage(theme, "", true, expanded, false, width) : []
