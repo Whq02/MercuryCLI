@@ -261,12 +261,27 @@ function symbol(mut t: schema.Tree, mut b: schema.Table, id: int, key: string): 
     if (b.error == "" && dot > 0 && (t.doors.spaces.has(key.slice(0, dot)) || t.index.faces.has(key.slice(0, dot)))) {
       b.lacks = key.slice(0, dot)
     }
-    const instead = foreign(key)
+    const head = key.slice(0, dot)
+    const instead = foreign(key) != "" ? foreign(key) : dot > 0 && namespace(t, head) == "" && !t.doors.spaces.has(head) ? stray(t, head) : ""
     const other = instead != "" ? instead : elsewhere(b, key, t.nodes[id].tag == tag.NAME || t.nodes[id].tag == tag.TYPE_NAME && t.nodes[id].text.indexOf(".") < 0)
     diag.reject(t, b, id, other != "" ? other : `declare ${key} or fix the spelling: nothing outside the tree can be named`)
     return -1
   }
   return decl
+}
+
+function stray(t: schema.Tree, word: string): string {
+  let near = ""
+  let best = 3
+  for (const file of t.files) {
+    const apart = file.name.startsWith("rt_") ? 3 : distance(word, file.name)
+    if (apart < best) {
+      best = apart
+      near = file.name
+    }
+  }
+  const named = `no local and no file given to quick is named ${word}`
+  return near != "" ? `write ${near} for ${word}: ${named}` : `pass ${word}.qk to quick too, or fix the spelling: ${named}`
 }
 
 function elsewhere(b: schema.Table, key: string, bare: bool): string {
