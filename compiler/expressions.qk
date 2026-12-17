@@ -184,8 +184,24 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
     b.misfit = id
     b.wanted = expected
   }
-  diag.reject(t, b, id, `use ${t.types[expected]} here, not ${t.types[actual]}${floats.since(t, id)}`)
+  diag.reject(t, b, id, `use ${t.types[expected]} here, not ${t.types[actual]}${floats.since(t, id)}${remedy(t, b, id, actual, expected)}`)
   return false
+}
+
+function remedy(t: schema.Tree, b: schema.Table, id: int, actual: int, expected: int): string {
+  const named = t.nodes[id].tag == tag.NAME
+  const x = named ? t.nodes[id].text : "it"
+  if (t.forms[actual] == typekey.OPTIONAL && t.forms[expected] != typekey.OPTIONAL && (typekey.base(t, actual) == expected || typekey.within(t, b, typekey.base(t, actual), expected))) {
+    return named ? `: test ${x} != null first, or write ${x} ?? a fallback` : ": test it against null first, or put ?? and a fallback after it"
+  }
+  if (expected == typekey.STRING && (actual == typekey.INT || actual == typekey.FLOAT || actual == typekey.BOOL)) {
+    return named ? `: write String(${x}), or \${${x}} in a template` : ": wrap it in String(), or put it in a template"
+  }
+  const base = typekey.base(t, actual)
+  if (expected == typekey.STRING && t.forms[actual] == typekey.OPTIONAL && (base == typekey.INT || base == typekey.FLOAT || base == typekey.BOOL)) {
+    return named ? `: test ${x} != null first, or write \${${x}} in a template, which shows null as null` : ": test it against null first, or put it in a template, which shows null as null"
+  }
+  return ""
 }
 
 function stored(t: schema.Tree, b: schema.Table, id: int): int {
