@@ -10,7 +10,7 @@ type Session = { user: int, model: int, crew: crew.Crew }
 
 type Chatting = { kept: conversation.Kept, status: int, pending: dialog.Part | null }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string }
 
 type Act = { kind: "none" | "submit" | "close", text: string, wait: int }
 
@@ -187,7 +187,7 @@ function command(line: string, id: string): dialog.Part | null {
 function direct(line: string, mut request: dialog.Request, mut session: Session, allowed: bool, target: route.Target): int uses files, shell, screen, network, clock, random, secrets {
   const part = command(line, `user-${session.user + 1}`)
   if (part == null) {
-    say("usage: /tool NAME JSON or !COMMAND")
+    note("usage: /tool NAME JSON or !COMMAND")
     return 2
   }
   session.user += 1
@@ -254,7 +254,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         return 130
       }
     } catch (e: Interrupted) {
-      say(`${e.door}.${e.call} was interrupted. Its outcome is unknown; the request was not repeated.`)
+      note(`${e.door}.${e.call} was interrupted. Its outcome is unknown; the request was not repeated.`)
       return 1
     }
   }
@@ -371,18 +371,18 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
   } else if (line == "/image" || line.startsWith("/image ")) {
     chatting.pending = null
     if (line.length <= 7) {
-      say("No image attached. Use /image PATH to attach one.")
+      note("No image attached. Use /image PATH to attach one.")
       chatting.status = 0
     } else {
       try {
         chatting.pending = tools.attach(line.slice(7, line.length))
-        say("Image attached to your next message. Use /image to clear it.")
+        note("Image attached to your next message. Use /image to clear it.")
         chatting.status = 0
       } catch (e: tools.Refused) {
-        say(e.why)
+        note(e.why)
         chatting.status = 1
       } catch (e: Interrupted) {
-        say("Image read was interrupted. No image attached.")
+        note("Image read was interrupted. No image attached.")
         chatting.status = 1
       }
     }
@@ -394,21 +394,21 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
       chatting.pending = null
       sending = true
     } catch (e: tools.Refused) {
-      say(visible(e.why))
+      note(visible(e.why))
       chatting.status = 1
     } catch (e: Interrupted) {
-      say("The recording's transcription was interrupted. Its outcome is unknown; no chat message was sent.")
+      note("The recording's transcription was interrupted. Its outcome is unknown; no chat message was sent.")
       chatting.status = 1
     }
   } else if (line == "/speak" || line.startsWith("/speak ")) {
     try {
-      say(voice.speak(target, voice.last(conversation.history(chatting.kept.record)), line.length <= 7 ? "" : line.slice(7, line.length)))
+      note(voice.speak(target, voice.last(conversation.history(chatting.kept.record)), line.length <= 7 ? "" : line.slice(7, line.length)))
       chatting.status = 0
     } catch (e: tools.Refused) {
-      say(visible(e.why))
+      note(visible(e.why))
       chatting.status = 1
     } catch (e: Interrupted) {
-      say("Speech was interrupted. Its outcome is unknown; check the file before using it.")
+      note("Speech was interrupted. Its outcome is unknown; check the file before using it.")
       chatting.status = 1
     }
   } else if (line.length > 0) {
@@ -475,7 +475,7 @@ door function begin(): bool uses screen {
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.mouseOn())
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true, noted: "" }
   return true
 }
 
@@ -563,6 +563,14 @@ door function say(text: string) uses screen {
     screen.error(text)
   } else {
     app.state.status = text
+  }
+}
+
+door function note(text: string) uses screen {
+  if (app == null) {
+    screen.error(text)
+  } else {
+    app.noted = text
   }
 }
 
@@ -702,6 +710,10 @@ function paint(mut s: Screen, now: int) uses screen {
     return
   }
   s.state.now = now
+  if (s.noted != "") {
+    s.state.composer.notice = { text: s.noted, until: now + NOTICE }
+    s.noted = ""
+  }
   s.state.chrome = useLayoutTier.latched(s.state.chrome, columns, rows)
   const next = FullscreenLayout.screen(s.state, columns, rows)
   const changed = compositor.draw(s.previous, next)
