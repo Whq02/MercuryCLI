@@ -57,18 +57,24 @@ function root(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
   const found = scopes.local(t, s, ast.key(t, id))
   if (found >= 0) {
     const kind = t.nodes[found].tag
-    if (closures.captured(t, s.fn, found) && !closures.shared(t, found)) {
-      if (!closures.shares(t, found)) {
-        return refuse(t, b, id, `copy ${name} into a let and change that: an arrow shares a let or a const with the function around it, never a parameter or a loop's item`)
+    const outer = closures.captured(t, s.fn, found)
+    const from = outer ? closures.origin(t, found) : found
+    if (outer && !(t.changed.size > 0 && t.changed.has(t.nodes[from].tok))) {
+      if (!closures.shares(t, from)) {
+        return refuse(t, b, id, `copy ${t.nodes[from].text} into a let and change that: an arrow shares a let, a const, a parameter or a loop's item with the function around it, not ${t.nodes[from].tag == tag.PARAM ? "another arrow's parameter" : "a name a pattern binds"}`)
       }
-      t.changing.set(t.nodes[found].tok, true)
+      t.shared.set(t.nodes[from].tok, true)
+      t.changed.set(t.nodes[from].tok, true)
     }
     if (op != "" && kind == tag.MUT_PARAM && t.changing.size > 0 && t.changing.has(t.nodes[found].tok)) {
       return refuse(t, b, id, "mark parameter " + name + " mut to replace the caller's whole value")
     }
-    const arrow = t.nodes[s.fn].tag == tag.ARROW
+    const arrow = t.nodes[s.fn].tag == tag.ARROW && !(outer && t.nodes[found].target != closures.ARROW)
     if (kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.MEMORY || (kind == tag.PARAM && op != "" && !arrow)) {
       t.nodes[id].ref = found
+      if (kind != tag.MEMORY) {
+        closures.wrote(t, b, found, id)
+      }
       if (op != "=" || kind == tag.MUT_PARAM) {
         scopes.read(t, b, found)
       }

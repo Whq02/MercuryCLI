@@ -142,6 +142,13 @@ function lend(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     const captured = t.nodes[param].ref
     const local = captured >= 0 && t.nodes[captured].tag == tag.PARAM && t.nodes[s.fn].tag == tag.FN
     const given = local ? expressions.infer(t, b, s, arg, t.nodes[param].ty) : place.writable(t, b, s, arg, true)
+    if (local) {
+      closures.wrote(t, b, captured, arg)
+    }
+    const handed = local ? captured : t.nodes[arg].ref
+    if (t.shared.size > 0 && handed >= 0 && b.error == "" && closures.shared(t, param)) {
+      closures.share(t, b, closures.origin(t, handed), arg)
+    }
     if (t.nodes[param].ty == typekey.STRING && b.error == "" && t.nodes[arg].ref >= 0) {
       ast.convert(t, t.nodes[arg].ref, builtin.SHARED)
     }

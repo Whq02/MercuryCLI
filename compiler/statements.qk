@@ -186,7 +186,7 @@ function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     diag.reject(t, b, value, actual == typekey.VOID ? "call it as a statement: it gives nothing to keep" : `give ${t.nodes[id].text} a type, as in let ${t.nodes[id].text}: string | null = null`)
   }
   scopes.bind(t, b, s, id, ty)
-  const cell = t.changing.size > 0 && t.changing.has(t.nodes[id].tok) && closures.shares(t, id)
+  const cell = t.shared.size > 0 && t.shared.has(t.nodes[id].tok) && closures.shares(t, id)
   ast.convert(t, id, !cell && t.nodes[id].tag == tag.CONST_DECL && emitop.slotted(t, value) ? builtin.FOUND : 0)
   if ((t.nodes[id].m & 15) != 0) {
     ast.locate(t, s.fn, ast.home(t, s.fn) + 1)
@@ -556,6 +556,12 @@ function element(mut t: schema.Tree, mut b: schema.Table, id: int, ty: int): int
   }
   t.nodes[id].ref = next
   t.nodes[id].target = stop >= 0 && takes(t, stop, ty) && t.nodes[stop].kids[1] == -1 && ast.tail(t, stop, 4).length == 0 ? t.nodes[stop].target : ""
+  for (const each of [next, t.nodes[id].target == "" ? next : stop]) {
+    const it = t.nodes[t.nodes[each].kids[0]].kids[0]
+    if (closures.shared(t, it)) {
+      diag.reject(t, b, each, `copy ${t.nodes[it].text} into a let in ${t.nodes[each].text} and let the arrow read that: a for of loop steps a copy of its own, which no function kept for later can share`)
+    }
+  }
   return typekey.base(t, t.nodes[next].ty)
 }
 

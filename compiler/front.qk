@@ -104,10 +104,12 @@ function examine(t: schema.Tree, check: bool, counting: bool, meter: times.Meter
     statements.check(tree, b)
     times.mark(timing, "check")
   }
-  if (tree.changing.size > t.changing.size || tree.waits.size > t.waits.size) {
+  if (tree.changing.size > t.changing.size || tree.waits.size > t.waits.size || tree.shared.size > t.shared.size || tree.changed.size > t.changed.size) {
     let again = t
     again.changing = tree.changing
     again.waits = tree.waits
+    again.shared = tree.shared
+    again.changed = tree.changed
     return examine(again, check, counting, timing, ask)
   }
   const site = b.misfit < 0 ? -1 : floats.place(tree, b, b.misfit, b.wanted)
@@ -192,6 +194,7 @@ function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, l
   const failures = tree.failures.length
   const changing = tree.changing.size
   const waits = tree.waits.size
+  const shared = tree.shared.size + tree.changed.size
   for (let i = first; i < last && tree.error == ""; i += 4) {
     lexer.body(tree, tree.bodies[i + 1], tree.bodies[i + 2])
     tree.nodes[tree.bodies[i]].kids[3] = stmtparse.block(tree)
@@ -199,7 +202,7 @@ function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, l
   for (let i = from; i < to && tree.error == "" && table.error == ""; i += 1) {
     statements.judge(tree, table, table.functions[i])
   }
-  if (tree.error != "" || table.error != "" || table.misfit >= 0 || table.effectError != "" || table.inferred.size > 0 || table.deferred >= 0 || table.divided >= 0 || table.locals.length > 0 || table.sources != 0 || tree.spawning || tree.generic || tree.arms.length > arms || tree.arrows.length > arrows || tree.roots.length > roots || tree.fieldIds.size > fields || tree.failures.length > failures || tree.changing.size > changing || tree.waits.size > waits) {
+  if (tree.error != "" || table.error != "" || table.misfit >= 0 || table.effectError != "" || table.inferred.size > 0 || table.deferred >= 0 || table.divided >= 0 || table.locals.length > 0 || table.sources != 0 || tree.spawning || tree.generic || tree.arms.length > arms || tree.arrows.length > arrows || tree.roots.length > roots || tree.fieldIds.size > fields || tree.failures.length > failures || tree.changing.size > changing || tree.waits.size > waits || tree.shared.size + tree.changed.size > shared) {
     return { pieces: pieces, whole: true, claims: false }
   }
   arenas.verify(tree, table)

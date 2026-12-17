@@ -124,6 +124,13 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
     ilist.call(p, MADE, 0)
     ilist.drop(p)
   }
+  if (t.sharing) {
+    for (const param of params) {
+      if (t.nodes[param].tag == tag.PARAM && t.nodes[param].target == closures.CELL) {
+        closures.wrap(t, p, param)
+      }
+    }
+  }
   emitstmt.walk(t, b, p, t.nodes[fn].kids[3])
   if (ilist.open(p)) {
     ilist.number(p, 0)

@@ -17,6 +17,10 @@ function begin(mut t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
     if (t.nodes[p].tag == tag.MUT_PARAM && t.nodes[p].ty == typekey.STRING) {
       ast.convert(t, p, builtin.SHARED)
     }
+    if (t.shared.size > 0 && t.nodes[p].tag == tag.PARAM && t.nodes[p].ref < 0 && t.shared.has(t.nodes[p].tok)) {
+      t.nodes[p].target = closures.CELL
+      t.sharing = true
+    }
   }
   return s
 }

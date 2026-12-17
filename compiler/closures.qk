@@ -4,20 +4,74 @@ const MAYBE = "?."
 const CELL = "&"
 
 function shared(t: schema.Tree, decl: int): bool {
-  return t.nodes[decl].target == CELL
+  const kind = t.nodes[decl].tag
+  if (kind != tag.FOR_OF && t.nodes[decl].target == CELL) {
+    return true
+  }
+  return t.shared.size > 0 && (kind == tag.MUT_PARAM || kind == tag.FOR_OF) && t.shared.has(t.nodes[origin(t, decl)].tok)
+}
+
+function origin(t: schema.Tree, decl: int): int {
+  const kind = t.nodes[decl].tag
+  return (kind == tag.PARAM || kind == tag.MUT_PARAM) && t.nodes[decl].ref >= 0 ? origin(t, t.nodes[decl].ref) : decl
 }
 
 function shares(t: schema.Tree, decl: int): bool {
   const kind = t.nodes[decl].tag
-  return (kind == tag.LET_DECL || kind == tag.CONST_DECL) && t.nodes[decl].kids.length == 2 && t.nodes[decl].kids[1] >= 0
+  if (kind == tag.PARAM) {
+    return t.nodes[decl].target != ARROW
+  }
+  return kind == tag.MUT_PARAM || kind == tag.FOR_OF || (kind == tag.LET_DECL || kind == tag.CONST_DECL) && t.nodes[decl].kids.length == 2 && t.nodes[decl].kids[1] >= 0
+}
+
+function wrote(mut t: schema.Tree, mut b: schema.Table, decl: int, site: int) {
+  const from = origin(t, decl)
+  t.written.set(from, true)
+  if (t.caught.has(from)) {
+    share(t, b, from, site)
+  }
+}
+
+function caught(mut t: schema.Tree, mut b: schema.Table, decl: int, site: int) {
+  const from = origin(t, decl)
+  t.caught.set(from, true)
+  if (t.written.has(from)) {
+    share(t, b, from, site)
+  }
+}
+
+function share(mut t: schema.Tree, mut b: schema.Table, decl: int, site: int) {
+  const kind = t.nodes[decl].tag
+  if (kind == tag.MEMORY || shared(t, decl)) {
+    return
+  }
+  if (kind == tag.LET_DECL || kind == tag.CONST_DECL) {
+    if (shares(t, decl)) {
+      t.nodes[decl].target = CELL
+      t.sharing = true
+      ast.convert(t, decl, typekey.heap(t.nodes[decl].ty) ? builtin.SHARED : 0)
+      return
+    }
+  } else if (shares(t, decl)) {
+    t.shared.set(t.nodes[decl].tok, true)
+    return
+  }
+  const name = t.nodes[decl].text
+  diag.reject(t, b, site, `copy ${name} into a let and use the let: ${name} changes while a function kept for later reads it, and such a function shares a let, a const, a parameter or a loop's item, not ${kind == tag.PARAM ? "an arrow's parameter" : "a name a pattern binds"}`)
+}
+
+function rewrap(t: schema.Tree, mut p: schema.Piece, decl: int) {
+  if (decl >= 0 && t.nodes[decl].tag == tag.FOR_OF && shared(t, decl)) {
+    wrap(t, p, decl)
+  }
 }
 
 function forget(t: schema.Tree, mut s: schema.Scope) {
-  if (!t.sharing || s.narrow.size == 0) {
+  if (t.changed.size == 0 || s.narrow.size == 0) {
     return
   }
   for (const each of s.narrow.keys()) {
-    if (shared(t, each >= 0 ? each : (-1 - each) % nulls.SPAN)) {
+    if (t.changed.has(t.nodes[origin(t, each >= 0 ? each : (-1 - each) % nulls.SPAN)].tok)) {
       s.narrow.delete(each)
     }
   }
@@ -175,9 +229,9 @@ function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
   const arrow = kind == tag.ARROW ? args[0] : named(t, b, id, args[0])
   const types: int[] = t.nodes[t.nodes[arrow].kids[0]].kids.length == 0 ? [] : [item]
   const start = b.needed.length
+  t.nodes[arrow].target = target
   const found = ty == 0 ? result(t, b, s, arrow, types) : ty
   while (b.needed.length > start) { b.needed.pop() }
-  t.nodes[arrow].target = target
   check(t, b, s, arrow, types, found)
   ast.locate(t, s.fn, ast.home(t, arrow))
   if (found == typekey.VOID) {
@@ -252,6 +306,7 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
   ast.locate(t, t.nodes[id].kids[0], base)
   for (let i = 0; i < params.length; i += 1) {
     scopes.bind(t, b, inner, params[i], types[i])
+    t.nodes[params[i]].target = ARROW
   }
   if (t.nodes[body].tag != tag.BLOCK) {
     expressions.infer(t, b, inner, body, ty == typekey.VOID ? 0 : ty)
@@ -264,6 +319,9 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
   for (const each of captures(t, b, id)) {
     if (!shared(t, each)) {
       ast.convert(t, each, 0)
+    }
+    if (t.nodes[id].target == "" && (t.orders.length == 0 || t.orders[t.orders.length - 1] != id)) {
+      caught(t, b, each, id)
     }
   }
 }
@@ -322,10 +380,10 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.func(p, ARROW + String(id))
     } else {
       ilist.load(p, ast.home(t, held[i - 1]))
-      if (t.nodes[held[i - 1]].tag == tag.MUT_PARAM) {
-        ilist.read(p)
-      }
       if (!shared(t, held[i - 1])) {
+        if (t.nodes[held[i - 1]].tag == tag.MUT_PARAM) {
+          ilist.read(p)
+        }
         holds.lent(p, t.nodes[held[i - 1]].ty)
       }
     }
@@ -349,6 +407,40 @@ function cell(t: schema.Tree, mut p: schema.Piece, id: int) {
   } else {
     ilist.put(p)
   }
+}
+
+function wrap(t: schema.Tree, mut p: schema.Piece, param: int) {
+  ilist.heap(p)
+  ilist.number(p, 8)
+  ilist.call(p, "rt_heap.alloc", 2)
+  ilist.dup(p)
+  ilist.load(p, ast.home(t, param))
+  ilist.put(p)
+  ilist.save(p, ast.home(t, param))
+}
+
+function renew(t: schema.Tree, mut p: schema.Piece, id: int) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.BLOCK) {
+    for (const item of t.nodes[id].kids) {
+      renew(t, p, item)
+    }
+  }
+  if ((kind != tag.LET_DECL && kind != tag.CONST_DECL) || !shared(t, id)) {
+    return
+  }
+  ilist.heap(p)
+  ilist.number(p, 8)
+  ilist.call(p, "rt_heap.alloc", 2)
+  ilist.dup(p)
+  ilist.load(p, ast.home(t, id))
+  ilist.read(p)
+  holds.lent(p, t.nodes[id].ty)
+  ilist.put(p)
+  ilist.save(p, ast.home(t, id))
 }
 
 function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
@@ -426,7 +518,7 @@ function entry(t: schema.Tree, b: schema.Table, id: int, held: int[]): schema.Pi
   for (let i = 0; i < held.length; i += 1) {
     ilist.load(p, env)
     emitexpr.raw(p, layout.FIELDS + 8 + 8 * i)
-    if (t.nodes[held[i]].tag == tag.MUT_PARAM) {
+    if (t.nodes[held[i]].tag == tag.MUT_PARAM && !shared(t, held[i])) {
       const cell = ilist.temp(p)
       ilist.save(p, cell)
       ilist.address(p, cell)

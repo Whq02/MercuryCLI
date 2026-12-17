@@ -194,7 +194,7 @@ function lift(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int)
     if (held != null) {
       for (const decl of held) {
         const kind = t.nodes[decl].tag
-        const share = kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.PARAM && g.writes.has(decl)
+        const share = kind == tag.LET_DECL || kind == tag.CONST_DECL || kind == tag.FOR_OF || kind == tag.MUT_PARAM || kind == tag.PARAM && (g.writes.has(decl) || t.shared.size > 0 && t.shared.has(t.nodes[decl].tok))
         const param = ast.add(t, share ? tag.MUT_PARAM : tag.PARAM, alias(decl), t.nodes[fn].tok, [-1])
         t.nodes[param].ref = decl
         t.nodes[params].kids.push(param)

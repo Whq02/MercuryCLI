@@ -2,13 +2,13 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const kids = t.nodes[id].kids
   switch (t.nodes[id].tag) {
     case tag.WHILE_STMT:
-      repeat(t, b, p, kids[0], kids[1], -1)
+      repeat(t, b, p, kids[0], kids[1], -1, -1)
     case tag.FOR_STMT:
       if (!bulk.loop(t, b, p, id)) {
         if (kids[0] != -1) {
           emitstmt.walk(t, b, p, kids[0])
         }
-        repeat(t, b, p, kids[1], kids[3], kids[2])
+        repeat(t, b, p, kids[1], kids[3], kids[2], t.sharing ? kids[0] : -1)
       }
     case tag.FOR_OF:
       if (t.nodes[id].ref >= 0) {
@@ -23,7 +23,7 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   }
 }
 
-function repeat(t: schema.Tree, b: schema.Table, mut p: schema.Piece, condition: int, body: int, step: int) {
+function repeat(t: schema.Tree, b: schema.Table, mut p: schema.Piece, condition: int, body: int, step: int, turn: int) {
   const top = ilist.label(p)
   const done = ilist.label(p)
   ilist.here(p, top)
@@ -31,6 +31,7 @@ function repeat(t: schema.Tree, b: schema.Table, mut p: schema.Piece, condition:
     emitop.test(t, b, p, condition, done, false)
   }
   enclose(t, b, p, body, done)
+  closures.renew(t, p, turn)
   if (step != -1) {
     emitstmt.walk(t, b, p, step)
   }
@@ -102,6 +103,7 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     own(t, b, p, id, second)
   }
   own(t, b, p, id, id)
+  closures.rewrap(t, p, id)
   enclose(t, b, p, t.nodes[id].kids[1], done)
   if (text) {
     ilist.jump(p, top)
@@ -266,6 +268,7 @@ function pull(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     p.handler = failed
     p.exits.push(exit)
   }
+  closures.rewrap(t, p, id)
   enclose(t, b, p, t.nodes[id].kids[1], left)
   ilist.jump(p, top)
   ilist.here(p, left)

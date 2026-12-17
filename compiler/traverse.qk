@@ -91,6 +91,7 @@ function steps(t: schema.Tree, b: schema.Table, mut p: schema.Piece, call: int, 
   } else {
     ilist.load(p, at)
     ilist.save(p, ast.home(t, loop))
+    closures.rewrap(t, p, loop)
     emitloop.enclose(t, b, p, t.nodes[loop].kids[1], done)
   }
   copies.step(p, at)
