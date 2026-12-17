@@ -10,7 +10,7 @@ type Session = { user: int, model: int, crew: crew.Crew }
 
 type Chatting = { kept: conversation.Kept, status: int, pending: dialog.Part | null }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[] }
 
 type Act = { kind: "none" | "submit" | "close", text: string }
 
@@ -492,7 +492,7 @@ door function begin(): bool uses screen {
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.mouseOn())
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true, noted: "" }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true, noted: "", zones: [] }
   return true
 }
 
@@ -699,6 +699,17 @@ function press(mut s: Screen, bytes: string, now: int) {
   for (const key of found) {
     if (key.name == "mouse") {
       notches += Messages.notch(key)
+      let hand = s.state.pointer
+      const action = pointer.heard(hand, s.zones, key)
+      s.state.pointer = hand
+      if (action != "") {
+        let state = s.state
+        const line = pointer.clicked(state, action)
+        s.state = state
+        if (line != null) {
+          s.lines.push(line)
+        }
+      }
       continue
     }
     const pressed = composer.press(s.state.composer, key, frame.facts(s.state), s.columns, s.rows)
@@ -723,7 +734,7 @@ function press(mut s: Screen, bytes: string, now: int) {
     let messages = s.state.messages
     Messages.wheel(messages, notches, height)
     s.state.messages = messages
-    s.state.messages.scroll = Messages.reach(s.state, frame.paneColumns(s.state, s.columns, s.rows), height)
+    s.state.messages.scroll = pane.reach(s.state, frame.paneColumns(s.state, s.columns, s.rows), height)
   }
 }
 
@@ -739,12 +750,13 @@ function paint(mut s: Screen, now: int) uses screen {
     s.noted = ""
   }
   s.state.chrome = useLayoutTier.latched(s.state.chrome, columns, rows)
-  const next = FullscreenLayout.screen(s.state, columns, rows)
-  const changed = compositor.draw(s.previous, next)
+  const shown = FullscreenLayout.screen(s.state, columns, rows)
+  const changed = compositor.draw(s.previous, shown.frame)
   if (changed != "") {
     screen.write(changed)
   }
-  s.previous = next
+  s.previous = shown.frame
+  s.zones = shown.zones
   s.columns = columns
   s.rows = rows
   s.painted = now

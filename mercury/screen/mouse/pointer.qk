@@ -1,0 +1,51 @@
+type Pointer = { down: bool, pressed: string, hover: string, opened: string[] }
+
+function start(): Pointer {
+  return { down: false, pressed: "", hover: "", opened: [] }
+}
+
+function open(p: Pointer, key: string): bool {
+  return p.opened.includes(key)
+}
+
+function heard(mut p: Pointer, zones: click.Zone[], key: keys.Key): string {
+  const m = key.mouse
+  if (m == null) {
+    return ""
+  }
+  p.hover = click.hit(zones, m.row, m.column)
+  if (m.action == "press" && m.button == "left") {
+    p.down = true
+    p.pressed = p.hover
+    return ""
+  }
+  if (m.action == "release" && p.down) {
+    const same = p.hover == p.pressed
+    p.down = false
+    p.pressed = ""
+    return same ? p.hover : ""
+  }
+  return ""
+}
+
+function clicked(mut state: AppStateStore.AppState, action: string): string | null {
+  const cut = action.indexOf(" ")
+  const verb = cut < 0 ? action : action.slice(0, cut)
+  const rest = cut < 0 ? "" : action.slice(cut + 1)
+  switch (verb) {
+    case "run":
+      return rest
+    case "bottom":
+      state.messages.scroll = 0
+    case "type":
+      state.composer.input = input.insert(input.clear(state.composer.input), rest)
+    case "toggle":
+      const held = state.pointer.opened.indexOf(rest)
+      if (held < 0) {
+        state.pointer.opened.push(rest)
+      } else {
+        state.pointer.opened = [...state.pointer.opened.slice(0, held), ...state.pointer.opened.slice(held + 1)]
+      }
+  }
+  return null
+}

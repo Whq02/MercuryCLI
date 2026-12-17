@@ -1,0 +1,104 @@
+const OPEN = "\x1b]8;qk="
+const LINK = "\x1b]8;"
+const SHUT = "\x1b]8;;\x1b\\"
+const END = "\x1b\\"
+const HEX = "0123456789ABCDEF"
+
+type Zone = { row: int, from: int, to: int, action: string }
+
+type Read = { rows: string[], zones: Zone[] }
+
+function zone(text: string, action: string): string {
+  if (text == "" || action == "") {
+    return text
+  }
+  const open = `${OPEN}${encode(action)};.${END}`
+  return open + text.split(SHUT).join(SHUT + open) + SHUT
+}
+
+function read(rows: string[]): Read {
+  let out: string[] = []
+  let zones: Zone[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    out.push(rows[i].indexOf(OPEN) < 0 ? rows[i] : strip(rows[i], i, zones))
+  }
+  return { rows: out, zones }
+}
+
+function hit(zones: Zone[], row: int, column: int): string {
+  for (let i = zones.length - 1; i >= 0; i -= 1) {
+    if (zones[i].row == row && column >= zones[i].from && column < zones[i].to) {
+      return zones[i].action
+    }
+  }
+  return ""
+}
+
+function strip(row: string, index: int, mut zones: Zone[]): string {
+  let parts: string[] = []
+  let column = 0
+  let from = 0
+  let began = -1
+  let action = ""
+  let at = row.indexOf(LINK)
+  while (at >= 0) {
+    const end = row.indexOf(END, at + LINK.length)
+    if (end < 0) {
+      break
+    }
+    const zoned = row.startsWith(OPEN, at)
+    if (zoned || began >= 0) {
+      const piece = row.slice(from, at)
+      column += wrap.width(piece)
+      parts.push(piece)
+      from = zoned || end == at + LINK.length + 1 ? end + END.length : at
+      if (began >= 0 && column > began) {
+        zones.push({ row: index, from: began, to: column, action })
+      }
+      began = -1
+      if (zoned) {
+        action = decode(row.slice(at + OPEN.length, row.indexOf(";", at + OPEN.length)))
+        began = column
+      }
+    }
+    at = row.indexOf(LINK, end + END.length)
+  }
+  const rest = row.slice(from)
+  if (began >= 0) {
+    const reach = column + wrap.width(rest)
+    if (reach > began) {
+      zones.push({ row: index, from: began, to: reach, action })
+    }
+  }
+  parts.push(rest)
+  return parts.join("")
+}
+
+function encode(action: string): string {
+  let parts: string[] = []
+  let from = 0
+  for (let i = 0; i < action.length; i += 1) {
+    const c = action.charCodeAt(i)
+    if (c < 0x20 || c > 0x7e || c == 37 || c == 59) {
+      parts.push(action.slice(from, i))
+      parts.push(`%${HEX[c >> 4]}${HEX[c & 15]}`)
+      from = i + 1
+    }
+  }
+  parts.push(action.slice(from))
+  return parts.join("")
+}
+
+function decode(text: string): string {
+  let parts: string[] = []
+  let from = 0
+  let at = text.indexOf("%")
+  while (at >= 0 && at + 2 < text.length) {
+    parts.push(text.slice(from, at))
+    parts.push(String.fromCharCode(parseInt(text.slice(at + 1, at + 3), 16) ?? 63))
+    from = at + 3
+    at = text.indexOf("%", from)
+  }
+  parts.push(text.slice(from))
+  return parts.join("")
+}

@@ -19,6 +19,7 @@ type AppState = {
   crew: helmLanesModelTypes.CrewSeat[],
   composer: composer.Composer,
   messages: Messages.State,
+  pointer: pointer.Pointer,
   lanes: HelmLanesRail.State,
   vitals: HelmVitalsRail.State,
   chrome: useLayoutTier.Latch
@@ -46,6 +47,7 @@ function getDefaultAppState(): AppState {
     crew: [],
     composer: composer.create(),
     messages: Messages.start(),
+    pointer: pointer.start(),
     lanes: HelmLanesRail.start(),
     vitals: HelmVitalsRail.start(),
     chrome: useLayoutTier.start()

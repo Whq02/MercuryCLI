@@ -1,0 +1,17 @@
+const BACK = "[ back to the bottom \u{b7} alt+\u{2193} ]"
+const BOTTOM = "bottom"
+
+function rows(state: AppStateStore.AppState, width: int, height: int): string[] {
+  if (state.messages.scroll <= 0 || height < 2) {
+    return Messages.rows(state, width, height)
+  }
+  const theme = useMercuryTokens.theme()
+  const ground = state.pointer.hover == BOTTOM ? theme.infoShimmer : theme.info
+  const pill = click.zone(style.paint(BACK, { ...style.plain(), bg: { kind: "rgb", value: ground }, bold: true }), BOTTOM)
+  const lead = compositor.fit("", max(0, (width - wrap.width(BACK)) / 2))
+  return [...compositor.block(Messages.rows(state, width, height - 1), width, height - 1), lead + pill]
+}
+
+function reach(state: AppStateStore.AppState, width: int, height: int): int {
+  return Messages.reach(state, width, max(1, height - 1))
+}
