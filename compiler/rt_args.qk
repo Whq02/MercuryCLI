@@ -50,11 +50,11 @@ function environment(h: int, env: int): int {
   return vector
 }
 
-function block(h: int, env: int, system: int, size: int): int {
+function block(h: int, env: int, system: int, size: int, temp: int): int {
   const count = load(env + layout.LENGTH)
   const names = load(env + layout.DATA)
   const values = load(env + layout.VALUES)
-  let room = size * 6 + 64
+  let room = size * 12 + (temp == 0 ? 0 : load(temp + layout.LENGTH) * 4) + 256
   for (let i = 0; i < count; i += 1) {
     room += (load(load(names + i * 8) + layout.LENGTH) + load(load(values + i * 8) + layout.LENGTH) + 2) * 2
   }
@@ -73,21 +73,34 @@ function block(h: int, env: int, system: int, size: int): int {
     at += name + value + 4
   }
   const root = parent(system, size) * 2
-  store(vars + at, 0x74007300790053)
-  store(vars + at + 8, 0x6f0052006d0065)
-  store(vars + at + 16, 0x3d0074006f)
-  rt_bytes.copy(vars + at + 22, system, root)
-  store(vars + at + 22 + root, 0)
-  at = repeated(vars, at) ? at : at + root + 24
-  store(vars + at, 0x48005400410050)
-  store(vars + at + 8, 0x3d)
-  rt_bytes.copy(vars + at + 10, system, size * 2)
-  store(vars + at + 10 + size * 2, 59)
-  rt_bytes.copy(vars + at + 12 + size * 2, system, root)
-  store(vars + at + 12 + size * 2 + root, 0)
-  at = repeated(vars, at) ? at : at + size * 2 + root + 14
+  at = ended(vars, at, copied(vars, piece(vars, at, literal("SystemRoot=")), system, root))
+  let path = copied(vars, piece(vars, at, literal("PATH=")), system, size * 2)
+  path = copied(vars, piece(vars, path, literal(";")), system, root)
+  path = copied(vars, piece(vars, path, literal(";")), system, size * 2)
+  path = copied(vars, piece(vars, path, literal("\\Wbem;")), system, size * 2)
+  path = copied(vars, piece(vars, path, literal("\\WindowsPowerShell\\v1.0\\;")), system, size * 2)
+  at = ended(vars, at, piece(vars, path, literal("\\OpenSSH\\")))
+  if (temp != 0 && wide(vars + at, temp) > 0) {
+    at = ended(vars, at, piece(vars, piece(vars, at, literal("TEMP=")), temp))
+    at = ended(vars, at, piece(vars, piece(vars, at, literal("TMP=")), temp))
+  }
   store(vars + at, 0)
   return vars
+}
+
+function piece(vars: int, at: int, text: int): int {
+  return at + wide(vars + at, text)
+}
+
+function copied(vars: int, at: int, from: int, bytes: int): int {
+  rt_bytes.copy(vars + at, from, bytes)
+  return at + bytes
+}
+
+function ended(vars: int, start: int, at: int): int {
+  store8(vars + at, 0)
+  store8(vars + at + 1, 0)
+  return repeated(vars, start) ? start : at + 2
 }
 
 function wide(target: int, text: int): int {

@@ -770,7 +770,8 @@ function start(h: int, command: int, env: int, confined: int): int {
   store(line + 34 + 2 * units, 0x22)
   const app = rt_heap.alloc(h, 520)
   const size = syscall(GET_SYSTEM_DIRECTORY, app, 240, 0, 0, 0, 0) & 0xffffffff
-  const vars = env == 0 || size == 0 || size >= 240 ? 0 : rt_args.block(h, env, app, size)
+  const shelter = confined == 0 ? 0 : temp(h)
+  const vars = env == 0 || size == 0 || size >= 240 ? 0 : rt_args.block(h, env, app, size, confined == 0 ? variable(h, literal("TEMP")) : shelter)
   if (size == 0 || size >= 240 || vars < 0) {
     return size == 0 ? failure() : vars < 0 ? vars : -206
   }
@@ -781,7 +782,6 @@ function start(h: int, command: int, env: int, confined: int): int {
   if (token < 0) {
     return token
   }
-  const shelter = token == 0 ? 0 : temp(h)
   const before = shelter == 0 ? 0 : variable(h, literal("TEMP"))
   const after = shelter == 0 ? 0 : variable(h, literal("TMP"))
   if (shelter != 0) {
