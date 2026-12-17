@@ -930,7 +930,14 @@ door function compacted(history: dialog.Turn[], fold: conversation.Fold, now: in
     app.state.notices = []
     app.state.history = history
     app.state.fold = fold
+    app.state.tokenWarning = null
     app.state.live = streamToScreen.start(began == 0 ? now : began)
+  }
+}
+
+door function gauged(line: TokenWarning.Line | null) {
+  if (app != null) {
+    app.state.tokenWarning = line
   }
 }
 

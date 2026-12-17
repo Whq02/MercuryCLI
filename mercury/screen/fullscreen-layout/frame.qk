@@ -23,7 +23,8 @@ function facts(state: AppStateStore.AppState): composer.Facts {
     crewmate: useCrewmateModel.useCrewmateIdentity(state),
     viewingCrewmateName: composerCrewmate == null ? "" : composerCrewmate.name,
     redirected: composerCrewmate != null && composerCrewmate.pinned && (viewedCrewmate == null || composerCrewmate.taskId != viewedCrewmate.taskId),
-    viewedLive: viewedCrewmate == null ? null : useCrewmateView.crewmateLive(viewedCrewmate)
+    viewedLive: viewedCrewmate == null ? null : useCrewmateView.crewmateLive(viewedCrewmate),
+    tokenWarning: state.tokenWarning
   }
 }
 
