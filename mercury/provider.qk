@@ -141,6 +141,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       }
     }
   }
+  providerUsage.recordRateHeaders(road.kind, stream.headers, clock.now())
   const reply = driver.finish(stream)
   driver.close(stream)
   if (newline) {

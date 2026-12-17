@@ -11,6 +11,7 @@ type Stream = {
   loop: loophttp.Connection | null,
   socket: websocket.Socket | null,
   head: bool,
+  headers: Map<string, string>,
   whole: string[],
   size: int,
   fault: dialog.Fault | null,
@@ -27,7 +28,7 @@ type Stream = {
   duowire: duowire.Stream
 }
 
-type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, error: string, code: int, retry: string, framed: bool }
+type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, error: string, code: int, retry: string, framed: bool, headers: Map<string, string> }
 
 function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, road: anthropicClient.Road): Stream uses clock, network, random, secrets {
   return begin(r, target, headers, limitMs, sender, target.family != "local" && target.port == 443 && same(route.resolve(target.family, r.model), target), road)
@@ -46,6 +47,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     loop: null,
     socket: null,
     head: false,
+    headers: new Map(),
     whole: [],
     size: -1,
     fault: null,
@@ -215,6 +217,7 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
   const p = pull(s, cap)
   if (!s.head && p.status != "") {
     s.head = true
+    s.headers = p.headers
     const fault = wirefault.http(p.code, p.retry, clock.now())
     if (fault != null) {
       return stop(s, refusal(s, p, fault))
@@ -385,12 +388,12 @@ function pull(mut s: Stream, cap: int): Pull uses clock, network {
     s.loop = c
     return view(body, c.messages, c.status, c.done, c.error, c.http)
   }
-  return { body: [], messages: [], status: "", media: "", done: true, error: "", code: 0, retry: "", framed: false }
+  return { body: [], messages: [], status: "", media: "", done: true, error: "", code: 0, retry: "", framed: false, headers: new Map() }
 }
 
 function view(body: int[], messages: events.Event[], status: string, done: bool, error: string, http: httpwire.Response): Pull {
   const retry = http.headers.get("retry-after")
-  return { body: body, messages: messages, status: status, media: http.media, done: done, error: error, code: http.code, retry: retry == null ? "" : retry, framed: http.declared >= 0 || http.chunked == 1 }
+  return { body: body, messages: messages, status: status, media: http.media, done: done, error: error, code: http.code, retry: retry == null ? "" : retry, framed: http.declared >= 0 || http.chunked == 1, headers: http.headers }
 }
 
 function stop(mut s: Stream, fault: dialog.Fault): dialog.Event[] uses clock, network, random {
