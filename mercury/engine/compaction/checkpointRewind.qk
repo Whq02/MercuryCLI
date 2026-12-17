@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function projectRewoundWindows(history: dialog.Turn[]): dialog.Turn[] fails NotYet {
+  fail NotYet { asked: `the turns a checkpoint rewind left out of these ${history.length}` }
+}

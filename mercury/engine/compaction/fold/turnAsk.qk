@@ -1,0 +1,18 @@
+function turnAskParts(opener: dialog.Turn): dialog.Part[] {
+  return [dialog.text(prompts.systemReminder(prompts.TURN_ASK_NOTE)), ...opener.parts]
+}
+
+function turnAskOf(history: dialog.Turn[], openerAt: int): verbatimTail.Ask | null {
+  if (openerAt < 0 || openerAt >= history.length) {
+    return null
+  }
+  const opener = history[openerAt]
+  if (openerAt == 0 && opener.parts.length > 1 && opener.parts[0].kind == "text" && opener.parts[0].text.startsWith(prompts.TURNOVER_INTRO)) {
+    return { at: 0, parts: opener.parts.slice(1) }
+  }
+  return { at: openerAt, parts: turnAskParts(opener) }
+}
+
+function turnAskRows(ask: verbatimTail.Ask | null, from: int): dialog.Part[] {
+  return ask == null || ask.at >= from ? [] : ask.parts
+}

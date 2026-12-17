@@ -6,7 +6,6 @@ const ERROR_MESSAGE_USER_ABORT = "Compaction cancelled."
 const ERROR_MESSAGE_INCOMPLETE_RESPONSE = "Compaction interrupted before a summary arrived. Try /compact again."
 const ERROR_MESSAGE_NO_SUMMARY = "The summariser produced no summary"
 const ERROR_MESSAGE_PROMPT_TOO_LONG = "This conversation could not be compacted: too much context. Start fresh with /clear, or choose a larger context window and run /compact again."
-const ERROR_MESSAGE_INCOMPLETE_ROUND = "The recent round is incomplete; the original context is kept."
 const SUMMARISER_TURNS = 2
 
 function isRefold(history: dialog.Turn[]): bool {
@@ -113,15 +112,14 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   const fixed = contextCommand.rough(dialog.instructions(request)) + contextCommand.toolTokens(request.tools)
   const context = messageContextFill.messageContextFill(history).tokens
   const budget = verbatimTail.getFoldTailTokenBudget(factsCapabilities.resolveContextWindow(chatting.selector).effectiveWindow)
-  const tail = verbatimTail.computeVerbatimRecentTail(history, budget)
+  const tail = verbatimTail.computeVerbatimRecentTail(history, { tokenBudget: budget, maxRounds: null, ask: null, fit: null }) catch (e: foldLimits.Failed) {
+    return refused(chatting, `Error during compaction: ${e.message}`)
+  }
   const kept = tail == null ? 0 : tail.keep
   const head = history.slice(isRefold(history) ? 1 : 0, history.length - kept)
   const folded = verbatimTail.workingRounds(head)
   if (tail == null || folded < verbatimTail.MIN_HEAD_ROUNDS) {
     return refused(chatting, nothingToFoldLine(context, history, tail, budget))
-  }
-  if (!tail.closed) {
-    return refused(chatting, `Error during compaction: ${ERROR_MESSAGE_INCOMPLETE_ROUND}`)
   }
   chat.working(FOLD_ROW_HEAD, clock.now())
   const zone = localtime.load()

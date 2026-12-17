@@ -1,0 +1,169 @@
+const FOLD_ROW_HEAD = "compacting context"
+const FOLD_BAR_CELLS_PER_STAGE = 3
+const FOLD_EXIT_LINGER_MS = 5000
+
+type FoldStage = "session-memory" | "micro-compaction" | "summarising" | "restoring"
+
+type FoldTrigger = "manual" | "auto"
+
+type FoldExit = "landed" | "cancelled" | "failed"
+
+type FoldStatus = {
+  trigger: FoldTrigger,
+  startedAtMs: int,
+  stages: FoldStage[],
+  stage: FoldStage | null,
+  fill: float | null,
+  summaryTokens: int,
+  summaryCapTokens: int,
+  attempt: int,
+  exit: FoldExit | null,
+  endedAtMs: int | null,
+  reason: string
+}
+
+type FoldProgressEvent =
+  | { kind: "stage", stage: FoldStage }
+  | { kind: "compact_start" }
+  | { kind: "summary_progress", chars: int }
+  | { kind: "retry", attempt: int }
+  | { kind: "compact_end" }
+
+type FoldBarCell = "done" | "fill" | "pulse" | "empty"
+
+type FoldRowWords = { head: string, stage: string | null, tokens: string | null, elapsed: string }
+
+function beginFoldStatus(trigger: FoldTrigger, startedAtMs: int, sessionMemory: bool, microcompaction: bool): FoldStatus {
+  let stages: FoldStage[] = []
+  if (sessionMemory) {
+    stages.push("session-memory")
+  }
+  if (microcompaction) {
+    stages.push("micro-compaction")
+  }
+  stages.push("summarising")
+  stages.push("restoring")
+  return { trigger, startedAtMs, stages, stage: null, fill: null, summaryTokens: 0, summaryCapTokens: contextFill.FOLD_MAX_OUTPUT_TOKENS, attempt: 1, exit: null, endedAtMs: null, reason: "" }
+}
+
+function placeOf(status: FoldStatus, stage: FoldStage | null): int {
+  return stage == null ? -1 : status.stages.indexOf(stage)
+}
+
+function advanceStage(status: FoldStatus, stage: FoldStage): FoldStatus {
+  const next = status.stages.indexOf(stage)
+  if (next == -1 || next <= placeOf(status, status.stage)) {
+    return status
+  }
+  return { ...status, stage, fill: null }
+}
+
+function foldStatusOnEvent(status: FoldStatus, event: FoldProgressEvent): FoldStatus {
+  if (status.exit != null) {
+    return status
+  }
+  switch (event.kind) {
+    case "stage":
+      return advanceStage(status, event.stage)
+    case "compact_start":
+      return advanceStage(status, "summarising")
+    case "summary_progress": {
+      if (placeOf(status, status.stage) > status.stages.indexOf("summarising")) {
+        return status
+      }
+      const tokens = max(0, event.chars / 4)
+      const cap: float = status.summaryCapTokens
+      const got: float = tokens
+      let fill = status.fill ?? 0.0
+      if (status.summaryCapTokens > 0 && got / cap > fill) {
+        fill = got >= cap ? 1.0 : got / cap
+      }
+      const advanced = advanceStage(status, "summarising")
+      return { ...advanced, fill, summaryTokens: tokens }
+    }
+    case "retry":
+      return { ...status, attempt: max(status.attempt, event.attempt) }
+    case "compact_end":
+      return status
+  }
+}
+
+function foldStatusExit(status: FoldStatus, exit: FoldExit, endedAtMs: int, reason: string): FoldStatus {
+  const words = exit == "failed" ? reason.split("\n")[0].trim() : ""
+  return { ...status, exit, endedAtMs, reason: words }
+}
+
+function foldFailureClause(reason: string): string {
+  const colon = reason.indexOf(": ")
+  const body = colon < 0 ? reason : reason.slice(colon + 2)
+  const dash = body.indexOf(" \u{2014} ")
+  const stop = body.indexOf(". ")
+  const cut = dash < 0 ? stop : stop < 0 ? dash : min(dash, stop)
+  return cut < 0 ? body : body.slice(0, cut)
+}
+
+function foldBarCells(status: FoldStatus): FoldBarCell[] {
+  const per = FOLD_BAR_CELLS_PER_STAGE
+  let cells: FoldBarCell[] = []
+  if (status.exit == "landed") {
+    for (let i = 0; i < status.stages.length * per; i += 1) {
+      cells.push("done")
+    }
+    return cells
+  }
+  const live = status.exit == null
+  const current = placeOf(status, status.stage)
+  for (let index = 0; index < status.stages.length; index += 1) {
+    let filled = 0
+    let first: FoldBarCell = "empty"
+    if (index < current) {
+      filled = per
+    } else if (index > current) {
+      first = live && current == -1 && index == 0 ? "pulse" : "empty"
+    } else {
+      const fill = status.fill
+      filled = fill == null ? 0 : min(per, Math.round(fill * 3.0))
+      first = live ? "pulse" : "empty"
+    }
+    for (let cell = 0; cell < per; cell += 1) {
+      cells.push(cell < filled ? (index < current ? "done" : "fill") : cell == 0 ? first : "empty")
+    }
+  }
+  return cells
+}
+
+function stageWords(stage: FoldStage): string {
+  return stage == "session-memory" ? "session memory" : stage
+}
+
+function exitWords(exit: FoldExit): string {
+  return exit == "landed" ? "compacted" : exit
+}
+
+function foldRowWords(status: FoldStatus, nowMs: int): FoldRowWords {
+  const head = status.trigger == "auto" ? `${FOLD_ROW_HEAD} (auto)` : FOLD_ROW_HEAD
+  const exit = status.exit
+  const now = status.stage
+  let stage: string | null = null
+  if (exit != null) {
+    stage = exit == "failed" && status.reason != "" ? `failed \u{2014} ${foldFailureClause(status.reason)}` : exitWords(exit)
+  } else if (now != null) {
+    stage = status.attempt > 1 ? `${stageWords(now)} \u{b7} retry ${status.attempt}` : stageWords(now)
+  }
+  let tokens: string | null = null
+  if (exit == null && now == "summarising") {
+    tokens = status.summaryTokens > 0 ? `\u{2193} ${textFormat.formatTokens(status.summaryTokens)} tokens` : "waiting for the first token"
+  }
+  const elapsed = textFormat.formatDuration(max(0, (status.endedAtMs ?? nowMs) - status.startedAtMs), true)
+  return { head, stage, tokens, elapsed }
+}
+
+function foldRowVisible(status: FoldStatus | null, landingPainted: bool, nowMs: int): bool {
+  if (status == null) {
+    return false
+  }
+  if (status.exit == null) {
+    return !(status.trigger == "manual" && landingPainted)
+  }
+  return !landingPainted && nowMs - (status.endedAtMs ?? status.startedAtMs) < FOLD_EXIT_LINGER_MS
+}

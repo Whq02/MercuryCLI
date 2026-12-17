@@ -1,7 +1,19 @@
 const MIN_HEAD_ROUNDS = 2
 const FOLD_TAIL_WINDOW_SHARE = 5
+const LANDING_ROOM_FLOOR_TOKENS = 20000
+const LANDING_ROOM_MAX_SHARE = 2
+const INCOMPLETE_ROUND = "The recent round is incomplete; the original context is kept."
+const NO_ROOM_FOR_ROUND = "The latest complete round does not fit with the fold obligations; the original context is kept."
 
-type Tail = { keep: int, roundsKept: int, tokenBudget: int, estimatedTokens: int, reason: string, closed: bool }
+type Ask = { at: int, parts: dialog.Part[] }
+
+type Fit = { limit: int, base: int, resultsFolded: bool }
+
+type TailOpts = { tokenBudget: int, maxRounds: int | null, ask: Ask | null, fit: Fit | null }
+
+type Tail = { keep: int, roundsKept: int, tokenBudget: int, estimatedTokens: int, reason: string }
+
+type FoldableResult = { id: string, name: string, file: string, bytes: int }
 
 function getFoldTailTokenBudget(window: int): int {
   return window / FOLD_TAIL_WINDOW_SHARE
@@ -19,6 +31,13 @@ function carried(turn: dialog.Turn): dialog.Turn {
 
 function verbatimTailTokens(turns: dialog.Turn[]): int {
   return roughTokenEstimation.roughTokenCountEstimationForMessages(turns.map(turn => withoutThinking(turn)))
+}
+
+function askTokens(ask: Ask | null, from: int): int {
+  if (ask == null || ask.at >= from) {
+    return 0
+  }
+  return roughTokenEstimation.roughTokenCountEstimationForMessages([{ role: "user", parts: ask.parts }])
 }
 
 function closedTail(turns: dialog.Turn[]): bool {
@@ -46,27 +65,6 @@ function closedTail(turns: dialog.Turn[]): bool {
   return true
 }
 
-function computeVerbatimRecentTail(history: dialog.Turn[], tokenBudget: int): Tail | null {
-  const groups = groupByApiRound.groupMessagesByApiRound(history)
-  const available = groups.length - MIN_HEAD_ROUNDS
-  if (available <= 0) {
-    return null
-  }
-  let rounds = 1
-  let tokens = verbatimTailTokens(history.slice(groups[groups.length - 1]))
-  for (let n = 2; n <= available; n += 1) {
-    const more = tokens + verbatimTailTokens(history.slice(groups[groups.length - n], groups[groups.length - n + 1]))
-    if (more > tokenBudget) {
-      break
-    }
-    tokens = more
-    rounds = n
-  }
-  const from = groups[groups.length - rounds]
-  const reason = tokens > tokenBudget ? "over-budget" : rounds < available ? "tail-budget" : "available-rounds"
-  return { keep: history.length - from, roundsKept: rounds, tokenBudget, estimatedTokens: tokens, reason, closed: closedTail(history.slice(from)) }
-}
-
 function workingRounds(history: dialog.Turn[]): int {
   let rounds = 0
   for (const turn of history) {
@@ -75,4 +73,135 @@ function workingRounds(history: dialog.Turn[]): int {
     }
   }
   return rounds
+}
+
+function workingRoundsTokens(history: dialog.Turn[]): int {
+  const groups = groupByApiRound.groupMessagesByApiRound(history)
+  let working: dialog.Turn[] = []
+  for (let g = 0; g < groups.length; g += 1) {
+    const group = history.slice(groups[g], g + 1 < groups.length ? groups[g + 1] : history.length)
+    if (group.some(turn => turn.role == "assistant")) {
+      for (const turn of group) {
+        working.push(turn)
+      }
+    }
+  }
+  return verbatimTailTokens(working)
+}
+
+function foldedResultPlaceholder(result: FoldableResult): string {
+  return prompts.foldedResult(overflowSignal.fmt(result.bytes), result.file == "" ? result.name : `${result.name} ${result.file}`)
+}
+
+function foldableResults(keep: dialog.Turn[]): FoldableResult[] {
+  let calls: Map<string, dialog.Part> = new Map()
+  for (const turn of keep) {
+    if (turn.role == "assistant") {
+      for (const part of turn.parts) {
+        if (part.kind == "call") {
+          calls.set(part.id, part)
+        }
+      }
+    }
+  }
+  let out: FoldableResult[] = []
+  for (const turn of keep) {
+    if (turn.role != "user") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind != "result" || part.text.startsWith(prompts.FOLDED_RESULT_KEY)) {
+        continue
+      }
+      const call = calls.get(part.id)
+      if (call != null && call.kind == "call") {
+        out.push({ id: part.id, name: call.name, file: wirecore.text(wirecore.parse(call.text), "path"), bytes: part.text.length })
+      }
+    }
+  }
+  return out.sort((a, b) => b.bytes - a.bytes)
+}
+
+function withFoldedResults(keep: dialog.Turn[], replacements: Map<string, string>): dialog.Turn[] {
+  if (replacements.size == 0) {
+    return keep
+  }
+  let out: dialog.Turn[] = []
+  for (const turn of keep) {
+    if (turn.role != "user" || !turn.parts.some(part => part.kind == "result" && replacements.has(part.id))) {
+      out.push(turn)
+      continue
+    }
+    let parts: dialog.Part[] = []
+    for (const part of turn.parts) {
+      const text = part.kind == "result" ? replacements.get(part.id) : null
+      parts.push(part.kind == "result" && text != null ? dialog.result(part.id, text, part.failed) : part)
+    }
+    out.push({ ...turn, parts })
+  }
+  return out
+}
+
+function allFolded(keep: dialog.Turn[]): dialog.Turn[] {
+  let replacements: Map<string, string> = new Map()
+  for (const result of foldableResults(keep)) {
+    replacements.set(result.id, foldedResultPlaceholder(result))
+  }
+  return withFoldedResults(keep, replacements)
+}
+
+function fits(keep: dialog.Turn[], from: int, opts: TailOpts): bool {
+  const fit = opts.fit
+  if (fit == null) {
+    return true
+  }
+  return fit.base + askTokens(opts.ask, from) + verbatimTailTokens(fit.resultsFolded ? allFolded(keep) : keep) < fit.limit
+}
+
+function computeVerbatimRecentTail(history: dialog.Turn[], opts: TailOpts): Tail | null fails foldLimits.Failed {
+  const budget = max(0, opts.tokenBudget)
+  const groups = groupByApiRound.groupMessagesByApiRound(history)
+  const available = min(max(1, opts.maxRounds ?? groups.length), groups.length - MIN_HEAD_ROUNDS)
+  if (available <= 0) {
+    return null
+  }
+  const ask = opts.ask
+  let counts = [1]
+  let tokens = verbatimTailTokens(history.slice(groups[groups.length - 1]))
+  for (let n = 2; n <= available; n += 1) {
+    tokens += verbatimTailTokens(history.slice(groups[groups.length - n], groups[groups.length - n + 1]))
+    if (tokens > budget) {
+      break
+    }
+    const from = groups[groups.length - n]
+    if (tokens + askTokens(ask, from) <= budget) {
+      counts.push(n)
+    }
+  }
+  const within = counts[counts.length - 1]
+  for (let c = counts.length - 1; c >= 0; c -= 1) {
+    const n = counts[c]
+    const from = groups[groups.length - n]
+    const keep = history.slice(from)
+    if (!closedTail(keep)) {
+      fail foldLimits.Failed { message: INCOMPLETE_ROUND, cause: "error" }
+    }
+    if (!fits(keep, from, opts)) {
+      continue
+    }
+    const estimatedTokens = verbatimTailTokens(keep) + askTokens(ask, from)
+    const reason = n < within ? "request-budget" : estimatedTokens > budget ? "over-budget" : within < available ? "tail-budget" : "available-rounds"
+    return { keep: history.length - from, roundsKept: n, tokenBudget: budget, estimatedTokens, reason }
+  }
+  fail foldLimits.Failed { message: NO_ROOM_FOR_ROUND, cause: "error" }
+}
+
+function foldLandingCeiling(threshold: int, history: dialog.Turn[], turnReserve: int): int {
+  const groups = groupByApiRound.groupMessagesByApiRound(history)
+  let largest = 0
+  for (let g = 0; g < groups.length; g += 1) {
+    largest = max(largest, roughTokenEstimation.roughTokenCountEstimationForMessages(history.slice(groups[g], g + 1 < groups.length ? groups[g + 1] : history.length)))
+  }
+  const room = min(max(largest, turnReserve), threshold / LANDING_ROOM_MAX_SHARE)
+  return max(1, threshold - room)
 }

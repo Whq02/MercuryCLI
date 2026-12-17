@@ -1,0 +1,9 @@
+failure NotYet { asked: string }
+
+function foldBeforeHooks(trigger: string, instructions: string, tokens: int): string fails NotYet {
+  fail NotYet { asked: `the hooks that run before a ${trigger} compaction of ${tokens} tokens${instructions == "" ? "" : " with instructions"}` }
+}
+
+function foldAfterHooks(method: string, trigger: string, tokensBefore: int, tokensAfter: int): string fails NotYet {
+  fail NotYet { asked: `the hooks that run after a ${trigger} compaction by ${method} (${tokensBefore} to ${tokensAfter} tokens)` }
+}

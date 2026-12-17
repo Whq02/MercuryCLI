@@ -1,0 +1,15 @@
+failure NotYet { asked: string }
+
+const COLD_INGEST_MS_PER_1K_TOKENS = 1200
+
+function streamIdleTimeoutMsForRoute(route: string): int fails NotYet {
+  fail NotYet { asked: `the stream idle timeout of the ${route} route` }
+}
+
+function firstByteBudgetMs(cold: bool, promptTokens: int, idleMs: int): int fails NotYet {
+  fail NotYet { asked: `the first-byte budget of a ${cold ? "cold" : "warm"} request of ${promptTokens} tokens with an idle limit of ${idleMs} ms` }
+}
+
+function coldPrefixOf(history: dialog.Turn[], model: string): bool fails NotYet {
+  fail NotYet { asked: `whether ${model} holds a cached prefix of these ${history.length} turns` }
+}

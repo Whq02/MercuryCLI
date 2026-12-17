@@ -1,0 +1,17 @@
+type RefoldInfo = { isRefold: bool, turnsSincePreviousFold: int, autoFoldThreshold: int, previousFoldTurnId: string, mustShrink: bool }
+
+type FoldResult = {
+  summary: string,
+  folded: int,
+  kept: int,
+  facts: conversation.Fold,
+  from: string,
+  to: string,
+  ask: dialog.Part[],
+  results: pruneToolResults.Replacement[],
+  rules: conversation.Rule[] | null,
+  check: string,
+  history: dialog.Turn[],
+  preFoldTokenCount: int,
+  truePostFoldTokenCount: int
+}

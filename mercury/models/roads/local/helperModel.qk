@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function helperFoldModelId(): string | null fails NotYet {
+  fail NotYet { asked: "the helper model that folds a conversation" }
+}

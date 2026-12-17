@@ -1,0 +1,9 @@
+failure NotYet { asked: string }
+
+function shouldUseSessionNotesFold(): bool uses shell {
+  return envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SM_COMPACT"))
+}
+
+function trySessionNotesFold(history: dialog.Turn[], seat: string, autoFoldThreshold: int, trigger: foldStatus.FoldTrigger): foldResult.FoldResult | null fails NotYet {
+  fail NotYet { asked: `a fold of ${history.length} turns from the session's notes (${trigger}${seat == "" ? "" : `, seat ${seat}`}, under ${autoFoldThreshold} tokens)` }
+}

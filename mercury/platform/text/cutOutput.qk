@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function cutForModel(text: string, maxChars: int, headShare: float, note: string): string fails NotYet {
+  fail NotYet { asked: `a cut of ${text.length} characters to ${maxChars} for the model, ${headShare} from the head, noted "${note}"` }
+}

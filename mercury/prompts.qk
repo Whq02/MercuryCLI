@@ -1279,3 +1279,23 @@ const PRUNE_DIGEST_PREFIX = "[stale tool result \u{b7} digest:"
 function pruneDigest(lines: int, approxTokens: int, shape: string): string {
   return `${PRUNE_DIGEST_PREFIX} ${lines} lines, ~${approxTokens} tok, ${shape}]`
 }
+
+const FOLDED_RESULT_KEY = "[result folded into the summary above"
+
+function foldedResult(bytes: string, where: string): string {
+  return `${FOLDED_RESULT_KEY}: ${bytes} bytes from ${where}; the summary carries what it said \u{2014} run the tool again for the content]`
+}
+
+const PART_SUMMARY_MARKER = "[earlier turns folded into this summary for the compaction]"
+
+const TURN_ASK_NOTE = "The operator's message that opened the turn in flight follows, word for word."
+
+const PRESERVED_TURNS = "The most recent messages of the conversation are preserved verbatim after this summary."
+
+const NEWEST_MESSAGE_HAS_THE_FLOOR = "The operator's newest message follows below, after the preserved messages: it was sent after everything above and it has the floor. Answer it first and in full; carry the task in flight on only afterwards, and only if that message does not change it. No acknowledgement of the summary, no recap of what was happening."
+
+const DIRECT_RESUMPTION = "Pick the work up exactly where it stopped, with no questions back to the operator. Resume directly \u{2014} no acknowledgement of the summary, no recap of what was happening, no \"I'll continue\" preface. Carry the last task on as if the break never happened."
+
+function systemReminder(text: string): string {
+  return `<system-reminder>\n${text}\n</system-reminder>`
+}
