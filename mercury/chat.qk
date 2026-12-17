@@ -5,6 +5,7 @@ const TICK = 16
 const HELD = 30
 const IDLE = 250
 const METER = 250
+const INDEX = 100
 const PASTE = 1048576
 const NOTICE = 4000
 
@@ -395,6 +396,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
   entitled(conversation.past(chatting.kept.record).title)
   watch()
   follow()
+  index()
   while (true) {
     const act = await spawn asked()
     const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "export" ? exportCommand.obey(act.text, chatting) : commanded(chatting, act.text)
@@ -557,6 +559,7 @@ function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState 
   state.depth = compositor.depth()
   state.zone = localtime.load()
   state.user = shell.env("USER") ?? ""
+  state.home = shell.env(state.system == "windows" ? "USERPROFILE" : "HOME") ?? ""
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", shell.env("PWD") ?? "")
   state.branch = branch()
   state.permissionMode = allowCommands ? "sovereign" : "default"
@@ -699,6 +702,25 @@ door function watch(): int uses files, shell, screen, network, clock, random, se
 
 door function follow(): int uses files, shell, screen, network, clock, secrets {
   return jobs.kept(spawn metering())
+}
+
+door function index(): int uses files, shell, screen, clock {
+  return jobs.kept(spawn indexing())
+}
+
+door function alive(): bool {
+  return app != null && !app.closing
+}
+
+function indexing(): int uses files, shell, screen, clock {
+  while (alive()) {
+    if (fileSuggestions.startBackgroundCacheRefresh(clock.now())) {
+      fileSuggestions.refresh()
+      repaint(clock.now())
+    }
+    clock.sleep(INDEX)
+  }
+  return 0
 }
 
 function metering(): int uses files, shell, screen, network, clock, secrets {

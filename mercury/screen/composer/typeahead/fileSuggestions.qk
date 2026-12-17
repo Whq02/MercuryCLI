@@ -1,0 +1,232 @@
+type SuggestionItem = { id: string, displayText: string, description: string }
+
+const RESULT_CAP = 15
+const GIT_TRACKED_TIMEOUT_MS = 5000
+const GIT_UNTRACKED_TIMEOUT_MS = 10000
+const WALK_TIMEOUT_MS = 10000
+const REFRESH_FLOOR_MS = 5000
+
+let index: fileIndex.FileIndex | null = null
+let indexedFiles: string[] = []
+let wanted = true
+let refreshInFlight = false
+let lastRefreshAt = 0
+let builds = 0
+let cachedQuery = ""
+let cachedBuild = -1
+let cachedItems: SuggestionItem[] = []
+
+function canonicalizeSuggestionPath(path: string, windows: bool): string {
+  return windows ? path.split("\\").join("/") : path
+}
+
+function displaySuggestionPath(path: string, windows: bool): string {
+  return windows ? path.split("/").join("\\") : path
+}
+
+function topLevel(paths: string[], windows: bool): SuggestionItem[] {
+  let seen: Map<string, bool> = new Map()
+  let items: SuggestionItem[] = []
+  for (const file of paths) {
+    const slash = file.indexOf("/")
+    const top = slash < 0 ? file : file.slice(0, slash + 1)
+    if (seen.has(top)) {
+      continue
+    }
+    seen.set(top, true)
+    items.push({ id: `file-${top}`, displayText: displaySuggestionPath(top, windows), description: "" })
+    if (items.length >= RESULT_CAP) {
+      break
+    }
+  }
+  return items
+}
+
+function searched(held: fileIndex.FileIndex, partialPath: string, windows: bool, home: string): SuggestionItem[] {
+  let query = canonicalizeSuggestionPath(partialPath, windows)
+  if (query.startsWith("./")) {
+    query = query.slice(2)
+  }
+  if (query == "~" || query.startsWith("~/")) {
+    query = canonicalizeSuggestionPath(home, windows) + query.slice(1)
+  }
+  return fileIndex.search(held, query, RESULT_CAP).map(result => ({ id: `file-${result.path}`, displayText: displaySuggestionPath(result.path, windows), description: "" }))
+}
+
+door function generateFileSuggestions(partialPath: string, showOnEmpty: bool, windows: bool, home: string): SuggestionItem[] {
+  if (partialPath == "" && !showOnEmpty) {
+    return []
+  }
+  wanted = true
+  const held = index
+  if (held == null) {
+    return []
+  }
+  if (cachedBuild == builds && cachedQuery == partialPath) {
+    return cachedItems
+  }
+  cachedQuery = partialPath
+  cachedBuild = builds
+  cachedItems = partialPath == "" || partialPath == "." || partialPath == "./" || partialPath == ".\\" ? topLevel(indexedFiles, windows) : searched(held, partialPath, windows, home)
+  return cachedItems
+}
+
+door function scanning(): bool {
+  return index == null
+}
+
+door function startBackgroundCacheRefresh(now: int): bool {
+  if (!wanted || refreshInFlight || (index != null && now - lastRefreshAt < REFRESH_FLOOR_MS)) {
+    return false
+  }
+  wanted = false
+  refreshInFlight = true
+  return true
+}
+
+door function buildIndexFrom(paths: string[], now: int) {
+  let seen: Map<string, bool> = new Map()
+  let directories: string[] = []
+  for (const file of paths) {
+    let cut = file.lastIndexOf("/")
+    while (cut > 0 && !seen.has(file.slice(0, cut + 1))) {
+      seen.set(file.slice(0, cut + 1), true)
+      directories.push(file.slice(0, cut + 1))
+      cut = file.slice(0, cut).lastIndexOf("/")
+    }
+  }
+  index = fileIndex.loadFromFileList([...paths, ...directories])
+  indexedFiles = paths
+  lastRefreshAt = now
+  builds += 1
+}
+
+door function settled() {
+  refreshInFlight = false
+}
+
+function globToRegExp(pattern: string): regex.Regex | null {
+  let escaped = ""
+  let at = 0
+  while (at < pattern.length) {
+    const c = pattern.slice(at, at + 1)
+    if (c == "*" && pattern.slice(at + 1, at + 2) == "*") {
+      escaped += ".*"
+      at += 2
+      continue
+    }
+    escaped += c == "*" ? "[^/]*" : (c == "?" ? "[^/]" : (".+^${}()|[]\\".includes(c) ? `\\${c}` : c))
+    at += 1
+  }
+  const re = regex.compile(pattern.startsWith("/") ? `^${escaped.slice(1)}` : `(^|/)${escaped}`, "") catch {
+    return null
+  }
+  return re
+}
+
+function ignorePatterns(dirs: string[]): regex.Regex[] uses files {
+  let patterns: regex.Regex[] = []
+  for (const dir of dirs) {
+    for (const name of [".ignore", ".rgignore"]) {
+      const body = files.read(`${dir}/${name}`) catch {
+        continue
+      }
+      for (const raw of body.split("\n")) {
+        const line = raw.trim()
+        if (line == "" || line.startsWith("#")) {
+          continue
+        }
+        const re = globToRegExp(line)
+        if (re != null) {
+          patterns.push(re)
+        }
+      }
+    }
+  }
+  return patterns
+}
+
+function surviving(paths: string[], mut patterns: regex.Regex[]): string[] {
+  if (patterns.length == 0) {
+    return paths
+  }
+  let out: string[] = []
+  for (const path of paths) {
+    let ignored = false
+    for (let i = 0; i < patterns.length && !ignored; i += 1) {
+      let re = patterns[i]
+      ignored = regex.test(re, path)
+      patterns[i] = re
+    }
+    if (!ignored) {
+      out.push(path)
+    }
+  }
+  return out
+}
+
+function listed(output: string, windows: bool): string[] {
+  return output.split("\n").filter(line => line != "").map(line => canonicalizeSuggestionPath(line, windows))
+}
+
+function walkFiles(started: int): string[] uses files, clock {
+  let walker = walk.start(".", { hidden: true }) catch {
+    return []
+  }
+  let out: string[] = []
+  let item = walk.next(walker)
+  while (item != null && clock.now() - started < WALK_TIMEOUT_MS) {
+    if (item.kind == "file" || item.kind == "link") {
+      out.push(item.relative)
+    }
+    item = walk.next(walker)
+  }
+  return out
+}
+
+function refresh() uses files, shell, clock {
+  const windows = files.system() == "windows"
+  const started = clock.now()
+  const root = shell.run("git rev-parse --show-toplevel", GIT_TRACKED_TIMEOUT_MS) catch {
+    buildIndexFrom(walkFiles(started), clock.now())
+    settled()
+    return
+  }
+  if (root.code != 0) {
+    buildIndexFrom(walkFiles(started), clock.now())
+    settled()
+    return
+  }
+  let patterns = ignorePatterns(root.stdout.trim() == "" ? ["."] : [root.stdout.trim(), "."])
+  const tracked = shell.run("git -c core.quotepath=false ls-files --recurse-submodules", GIT_TRACKED_TIMEOUT_MS) catch {
+    settled()
+    return
+  }
+  if (tracked.code != 0) {
+    buildIndexFrom(surviving(walkFiles(started), patterns), clock.now())
+    settled()
+    return
+  }
+  const trackedOnly = surviving(listed(tracked.stdout, windows), patterns)
+  buildIndexFrom(trackedOnly, clock.now())
+  const others = shell.run("git -c core.quotepath=false ls-files --others --exclude-standard", GIT_UNTRACKED_TIMEOUT_MS) catch {
+    settled()
+    return
+  }
+  const untracked = others.code == 0 ? surviving(listed(others.stdout, windows), patterns) : []
+  if (untracked.length > 0) {
+    let seen: Map<string, bool> = new Map()
+    for (const path of trackedOnly) {
+      seen.set(path, true)
+    }
+    let merged = trackedOnly
+    for (const path of untracked) {
+      if (!seen.has(path)) {
+        seen.set(path, true)
+        merged.push(path)
+      }
+    }
+    buildIndexFrom(merged, clock.now())
+  }
+  settled()
+}

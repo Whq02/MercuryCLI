@@ -221,7 +221,7 @@ function MercuryCommandPalette(s: State, total: int, found: PaletteItem[], colum
       const drawn = compositor.fit(wrap.clip(row(found[i], s.query.text, here, tokens), room, "\u{2026}"), room)
       const banded = here ? celltint.paint(drawn, 0, room, celltint.ground(tokens.selectionBand), "49") : drawn
       const mark = !scrolls ? "" : (i == win.start && win.above > 0 ? "\u{2191}" : (i == win.end - 1 && win.below > 0 ? "\u{2193}" : " "))
-      body.push(click.zone(banded, `palette ${i}`) + (scrolls ? style.paint(mark, { ...style.plain(), dim: true }) : ""))
+      body.push(click.zone(banded, `surface ${i}`) + (scrolls ? style.paint(mark, { ...style.plain(), dim: true }) : ""))
     }
     if (found.length > listRows) {
       body.push(color.paint(`  ${sel + 1}/${found.length} \u{b7} \u{2191}\u{2193} walks the full list`, tokens.textMuted))

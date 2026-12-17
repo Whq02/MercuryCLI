@@ -1,0 +1,90 @@
+const PATH_WIDTH = 52
+const QUERY_WIDTH = 56
+const MAX_ROWS = 12
+const HEIGHT_RESERVE = 26
+const MIN_ROWS = 4
+const PLACEHOLDER = "fuzzy-find a file to reference\u{2026}"
+
+type State = { query: input.Input, sel: int }
+
+type Pressed = { state: State | null, text: string }
+
+type Drawn = { rows: string[], row: int, column: int }
+
+function open(): State {
+  return { query: input.create(history.create(0)), sel: 0 }
+}
+
+function listRowsOf(count: int, termRows: int, cockpit: bool): int {
+  const rowCap = geometry.viewportRows(termRows, cockpit ? geometry.cockpitBottomSlotReserve(termRows) : HEIGHT_RESERVE, MIN_ROWS, MAX_ROWS)
+  return count > rowCap ? max(1, rowCap - 1) : rowCap
+}
+
+function shown(results: fileSuggestions.SuggestionItem[], termRows: int, cockpit: bool): fileSuggestions.SuggestionItem[] {
+  return results.slice(0, listRowsOf(results.length, termRows, cockpit))
+}
+
+function picked(s: State, listed: fileSuggestions.SuggestionItem[], index: int): Pressed {
+  if (index < 0 || index >= listed.length) {
+    return { state: s, text: "" }
+  }
+  return { state: null, text: `@${listed[index].displayText} ` }
+}
+
+function press(s: State, key: keys.Key, results: fileSuggestions.SuggestionItem[], termRows: int, cockpit: bool): Pressed {
+  const listed = shown(results, termRows, cockpit)
+  const count = listed.length
+  const sel = min(s.sel, max(0, count - 1))
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(false))
+  if (action == "cancel") {
+    return { state: null, text: "" }
+  }
+  if (action != null && (action == "movePrevious" || action == "moveNext")) {
+    return { state: { ...s, sel: navSemantics.applyNavMotion(action, sel, count, 1, 1) ?? sel }, text: "" }
+  }
+  if (key.name == "enter") {
+    return picked({ ...s, sel }, listed, sel)
+  }
+  if (key.name == "mouse") {
+    return { state: s, text: "" }
+  }
+  const step = input.apply(s.query, key, QUERY_WIDTH, BaseTextInput.look(PLACEHOLDER, "", 1, 0))
+  const text = step.input.text.split("\r\n").join(" ").split("\n").join(" ").split("\r").join(" ").split("\t").join(" ")
+  const query = { ...step.input, text, at: min(step.input.at, text.length) }
+  return { state: text == s.query.text ? { ...s, query } : { query, sel: 0 }, text: "" }
+}
+
+function row(item: fileSuggestions.SuggestionItem, here: bool, tokens: mercuryTokens.Tokens): string {
+  const path = glyphs.truncateToWidth(item.displayText, PATH_WIDTH)
+  const lead = color.paint(here ? `${glyphs.GLYPH.prompt} ` : "  ", here ? tokens.accent : tokens.textMuted)
+  const tail = item.description == "" ? "" : color.paint(glyphs.truncateToWidth(item.description, 16), tokens.textMuted)
+  return lead + color.paint("@", here ? tokens.accent : tokens.textSecondary) + color.paint(path, here ? tokens.textPrimary : tokens.textSecondary) + compositor.spaces(max(0, PATH_WIDTH - wrap.width(path))) + tail
+}
+
+function MercuryFileOpen(s: State, results: fileSuggestions.SuggestionItem[], loading: bool, columns: int, termRows: int, cockpit: bool, isCompact: bool): Drawn {
+  const tokens = useMercuryTokens.tokens()
+  const inner = isCompact ? max(1, columns) : max(1, columns - 4)
+  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, QUERY_WIDTH, 1, PLACEHOLDER, "", tokens.textPrimary, null)
+  const listed = shown(results, termRows, cockpit)
+  const sel = min(s.sel, max(0, listed.length - 1))
+  let body = ["", color.paint(`${glyphs.GLYPH.prompt} `, tokens.accent) + typed.rows[0], ""]
+  if (loading) {
+    body.push(color.paint("scanning the working tree\u{2026}", tokens.textMuted))
+  } else if (listed.length == 0) {
+    for (const line of widgetsComponents.EmptyState("no files", s.query.text == "" ? "no files in the working tree" : `nothing matches "${glyphs.truncateToWidth(s.query.text, 30)}" \u{2014} backspace to widen`, "idle", tokens)) {
+      body.push(line)
+    }
+  } else {
+    for (let i = 0; i < listed.length; i += 1) {
+      body.push(click.zone(wrap.clip(row(listed[i], i == sel, tokens), inner, ""), `surface ${i}`))
+    }
+    if (results.length > listed.length) {
+      body.push(color.paint(`  +${results.length - listed.length} more \u{2014} keep typing to narrow`, tokens.textMuted))
+    }
+  }
+  const footer = loading ? "indexing files\u{2026}" : `${results.length} ${results.length == 1 ? "file" : "files"} \u{b7} \u{2191}\u{2193} move \u{b7} \u{21b5} insert @path`
+  const center: widgetsComponents.Center = { view: "open file", subtitle: "", footer, footerWarning: "", captureInput: false, closeKeys: "esc-arrow" }
+  const rows = widgetsComponents.CommandCenter(center, body, columns, termRows, isCompact, tokens)
+  const edge = isCompact ? 0 : 1
+  return { rows, row: edge + (isCompact && termRows <= 1 ? 0 : 1) + 1 + typed.row, column: 2 * edge + 2 + typed.column }
+}

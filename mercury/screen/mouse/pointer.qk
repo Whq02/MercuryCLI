@@ -191,8 +191,8 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
       const chosen = composer.picked(state.composer, parseInt(rest) ?? -1)
       state.composer = chosen.composer
       return chosen.act == "submit" ? chosen.text : null
-    case "palette":
-      const taken = composer.paletted(state.composer, parseInt(rest) ?? -1, state.system)
+    case "surface":
+      const taken = composer.tapped(state.composer, parseInt(rest) ?? -1, frame.facts(state))
       state.composer = taken.composer
       return taken.act == "submit" ? taken.text : null
     case "dismiss":

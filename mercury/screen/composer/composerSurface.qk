@@ -1,9 +1,27 @@
 type Surface = { rows: string[], row: int, column: int }
 
+type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State }
+
+type Pressed = { surface: Open | null, act: "none" | "insert" | "run", text: string }
+
 type Found = { total: int, items: MercuryCommandPalette.PaletteItem[] }
 
 function actions(): MercuryCommandPalette.PaletteAction[] {
-  return [{ label: "open the model picker", detail: "", run: "/model", kind: "open", action: "chat:modelPicker", context: "Chat" }]
+  return [
+    { label: "open a file", detail: "", run: "app:fileOpen", kind: "open", action: "app:fileOpen", context: "Global" },
+    { label: "open the model picker", detail: "", run: "/model", kind: "open", action: "chat:modelPicker", context: "Chat" }
+  ]
+}
+
+function opened(action: string): Open | null {
+  switch (action) {
+    case "app:commandPalette":
+      return { kind: "commandPalette", palette: MercuryCommandPalette.open() }
+    case "app:fileOpen":
+      return { kind: "fileOpen", fileOpen: MercuryFileOpen.open() }
+    default:
+      return null
+  }
 }
 
 function found(query: string, system: string): Found {
@@ -13,11 +31,61 @@ function found(query: string, system: string): Found {
   return { total: items.length, items: MercuryCommandPalette.filtered(query, items, MercuryCommandPalette.actionItems(actions(), bindings, platform), MercuryCommandPalette.graphItems(bindings, platform)) }
 }
 
+function files(query: string, facts: composer.Facts): fileSuggestions.SuggestionItem[] {
+  return fileSuggestions.generateFileSuggestions(query, true, facts.system == "windows", facts.home)
+}
+
+function ran(pressed: MercuryCommandPalette.Pressed): Pressed {
+  const state = pressed.state
+  if (pressed.act == "run") {
+    const next = opened(pressed.text)
+    if (next != null) {
+      return { surface: next, act: "none", text: "" }
+    }
+  }
+  return { surface: state == null ? null : { kind: "commandPalette", palette: state }, act: pressed.act, text: pressed.text }
+}
+
+function inserted(pressed: MercuryFileOpen.Pressed): Pressed {
+  const state = pressed.state
+  return { surface: state == null ? null : { kind: "fileOpen", fileOpen: state }, act: pressed.text == "" ? "none" : "insert", text: pressed.text }
+}
+
+function press(open: Open, key: keys.Key, facts: composer.Facts, rows: int): Pressed {
+  switch (open.kind) {
+    case "commandPalette":
+      return ran(MercuryCommandPalette.press(open.palette, key, found(open.palette.query.text, facts.system).items, rows, !facts.compact))
+    case "fileOpen":
+      return inserted(MercuryFileOpen.press(open.fileOpen, key, files(open.fileOpen.query.text, facts), rows, !facts.compact))
+  }
+}
+
+function clicked(open: Open, index: int, facts: composer.Facts): Pressed {
+  switch (open.kind) {
+    case "commandPalette":
+      const listed = found(open.palette.query.text, facts.system).items
+      if (index < 0 || index >= listed.length) {
+        return { surface: open, act: "none", text: "" }
+      }
+      if (index != min(open.palette.sel, listed.length - 1)) {
+        return { surface: { kind: "commandPalette", palette: { ...open.palette, sel: index, unreachable: "" } }, act: "none", text: "" }
+      }
+      return ran(MercuryCommandPalette.chosen(open.palette, listed, index))
+    case "fileOpen":
+      return inserted(MercuryFileOpen.picked(open.fileOpen, files(open.fileOpen.query.text, facts), index))
+  }
+}
+
 function composerSurface(c: composer.Composer, facts: composer.Facts, columns: int, rows: int): Surface | null {
-  const palette = c.palette
-  if (palette == null) {
+  const open = c.surface
+  if (open == null) {
     return null
   }
-  const listed = found(palette.query.text, facts.system)
-  return MercuryCommandPalette.MercuryCommandPalette(palette, listed.total, listed.items, columns, rows, !facts.compact, facts.compact)
+  switch (open.kind) {
+    case "commandPalette":
+      const listed = found(open.palette.query.text, facts.system)
+      return MercuryCommandPalette.MercuryCommandPalette(open.palette, listed.total, listed.items, columns, rows, !facts.compact, facts.compact)
+    case "fileOpen":
+      return MercuryFileOpen.MercuryFileOpen(open.fileOpen, files(open.fileOpen.query.text, facts), fileSuggestions.scanning(), columns, rows, !facts.compact, facts.compact)
+  }
 }

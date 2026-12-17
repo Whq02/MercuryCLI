@@ -16,6 +16,7 @@ function facts(state: AppStateStore.AppState): composer.Facts {
     crew: SwitchboardTagBar.crewClockOf(state.crew, state.now),
     now: state.now,
     system: state.system,
+    home: state.home,
     compact: !state.chrome.cockpit
   }
 }
