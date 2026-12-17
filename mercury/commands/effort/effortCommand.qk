@@ -1,4 +1,5 @@
 const OPTION_LIST = "low|medium|high|xhigh|max|auto"
+const EFFORT_ENV_VAR = "MERCURY_EFFORT_LEVEL"
 const HELP_TOKENS = ["help", "-h", "--help"]
 const INFO_TOKENS = ["", "status", "current"]
 
@@ -41,7 +42,7 @@ function showCurrentEffort(stored: string, target: route.Target, model: string):
   return `Effort is ${stored} \u{2014} ${getEffortValueDescription(stored, model)}.${clause}`
 }
 
-function executeEffort(args: string, stored: string, target: route.Target, model: string, saved: string): EffortCommandResult {
+function executeEffort(args: string, stored: string, target: route.Target, model: string, saved: string, env: modelEffort.EffortEnvOverrideView): EffortCommandResult {
   const lower = args.trim().toLowerCase()
   if (HELP_TOKENS.includes(lower)) {
     return { message: helpText(), changed: false, value: stored }
@@ -50,7 +51,10 @@ function executeEffort(args: string, stored: string, target: route.Target, model
     return { message: showCurrentEffort(stored, target, model), changed: false, value: stored }
   }
   if (lower == "auto" || lower == "unset") {
-    return { message: saved != "" ? `Could not clear the effort settings: ${saved}` : "Effort is now automatic.", changed: saved == "", value: "" }
+    if (saved != "") {
+      return { message: `Could not clear the effort settings: ${saved}`, changed: false, value: stored }
+    }
+    return { message: env.state == "level" ? `Effort settings cleared \u{2014} but ${EFFORT_ENV_VAR}=${env.raw} still controls this session.` : "Effort is now automatic.", changed: true, value: modelEffort.sessionEffort("", env) }
   }
   const level = effortLadder.normalizeEffortLevelString(lower)
   if (level == null) {
@@ -58,6 +62,9 @@ function executeEffort(args: string, stored: string, target: route.Target, model
   }
   if (saved != "") {
     return { message: `Could not save the effort level: ${saved}`, changed: false, value: stored }
+  }
+  if (modelEffort.overrides(env) && env.level != level) {
+    return { message: `Saved ${level} as your default, but ${EFFORT_ENV_VAR}=${env.raw} overrides this session \u{2014} clear it to let ${level} take over.`, changed: true, value: modelEffort.sessionEffort(level, env) }
   }
   const truth = modelEffort.resolveEffortTruth(target, level)
   if (!truth.supportsEffort) {
@@ -82,36 +89,43 @@ function saved(): string uses files, shell {
   return effortLadder.normalizeEffortLevelString(settings.text("engine", "effort")) ?? ""
 }
 
-function effortPopupRows(target: route.Target, model: string): picker.Row[] {
-  const plain = model.startsWith("compat/")
-  let rows = [picker.item("auto", `The model's own default \u{2014} currently ${modelEffort.resolveEffortTruth(target, "").label}`, "/effort auto")]
-  for (const level of modelEffort.selectableEffortLevels(target)) {
-    rows.push(picker.item(level, plain ? getEffortLevelDescription(level).split(" \u{b7} ")[0] : getEffortLevelDescription(level), `/effort ${level}`))
-  }
-  return rows
+function session(): string uses files, shell {
+  return modelEffort.sessionEffort(saved(), modelEffort.describeEffortEnvOverride())
 }
 
-function effortPopup(stored: string, target: route.Target, model: string): picker.Picker {
-  const truth = modelEffort.resolveEffortTruth(target, stored)
-  const levels = modelEffort.selectableEffortLevels(target)
-  const name = engineModel.renderModelName(model)
-  const title = levels.length > 0 ? `${name} \u{b7} effort ${levels[0]}\u{2026}${levels[levels.length - 1]} \u{b7} running ${truth.label}` : `${name} \u{b7} takes no effort setting`
-  const current = stored == "" ? "auto" : truth.wire
-  let rows: picker.Row[] = []
-  for (const row of effortPopupRows(target, model)) {
-    rows.push(row.label == current ? { ...row, state: "current" } : row)
+function opened(chatting: chat.Chatting): bool uses files, shell, screen, secrets {
+  if (!chat.screened()) {
+    return false
   }
-  return picker.at(picker.list("effort", title, rows), `/effort ${current}`)
+  const seat = chat.pickerSeat()
+  const model = seat != null ? seat.model : chatting.selector
+  const target = seat != null ? route.pick(seat.model) : chatting.target
+  const word = seat != null ? seat.effort : chatting.effort
+  let standing = modelEffort.NO_EFFORT_CONTROL_LABEL
+  let takes = false
+  if (target != null) {
+    const truth = modelEffort.resolveEffortTruth(target, word)
+    standing = truth.label
+    takes = truth.supportsEffort
+  }
+  const standingLabel = seat == null ? standing : word == "" ? "default" : word
+  const rows = EffortPopup.effortPopupRows(target, model)
+  const currentLevel = model.startsWith("compat/") && (standingLabel == "default" || !takes) ? EffortPopup.EFFORT_POPUP_AUTO : EffortPopup.effortPopupOpeningLevel(target, word)
+  const props: EffortPopup.Props = { model, target, rows, currentLevel, standingLabel, envLine: seat == null ? EffortPopup.effortPopupEnvLine(flagRegistry.flagEnv("MERCURY_EFFORT_LEVEL")) : null, seated: seat != null }
+  const cursor = currentLevel == EffortPopup.EFFORT_POPUP_AUTO ? 0 : EffortPopup.effortPopupOpeningRow(rows, currentLevel)
+  EffortPopup.raise(props, cursor, seat?.id ?? "", chat.addressed(), commandPopup.claimCommandPopup(EffortPopup.effortPopupShape(props)))
+  if (!chat.commandPopped(true)) {
+    commandPopup.releaseCommandPopup(EffortPopup.lower())
+    return false
+  }
+  return true
 }
 
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
-  if (args.trim() == "" && chat.pick(effortPopup(chatting.effort, chatting.target, chatting.selector))) {
-    return "done"
-  }
+function settle(args: string, mut chatting: chat.Chatting): string uses files, shell, screen, secrets {
   const want = wanted(args)
   const model = engineModel.renderModelName(chatting.selector)
   const trouble = want == null ? "" : settings.updateSettingsForSource("engine", "effort", want == "" ? null : { kind: "string", string: want })
-  const result = executeEffort(args, chatting.effort, chatting.target, model, trouble)
+  const result = executeEffort(args, chatting.effort, chatting.target, model, trouble, modelEffort.describeEffortEnvOverride())
   if (result.changed) {
     chatting.effort = result.value
     const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
@@ -119,6 +133,29 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   } else if (want != null || !(HELP_TOKENS.includes(args.trim().toLowerCase()) || INFO_TOKENS.includes(args.trim().toLowerCase()))) {
     chatting.status = 1
   }
-  chat.note(result.message)
+  return result.message
+}
+
+function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
+  const now = EffortPopup.view()
+  if (now == null || now.event == "") {
+    return "done"
+  }
+  commandPopup.releaseCommandPopup(EffortPopup.lower())
+  chat.commandPopped(false)
+  if (now.event == "cancel") {
+    chat.note(`Effort unchanged (${now.props.standingLabel})`)
+    return "done"
+  }
+  const value = now.event.slice(6)
+  chat.note(now.seat != "" ? crewmateCommands.setEffort(now.seat, value) : settle(value, chatting))
+  return "done"
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
+  if (args.trim() == "" && opened(chatting)) {
+    return "done"
+  }
+  chat.note(settle(args, chatting))
   return "done"
 }

@@ -204,6 +204,11 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
       if (mercuryModel.clicked(rest).order) {
         state.order = mercuryModel.ORDER
       }
+    case "command":
+      const due = CommandPopupSlot.clicked(rest)
+      if (due != "") {
+        state.order = due
+      }
     case "pick":
       const chosen = composer.picked(state.composer, parseInt(rest) ?? -1)
       state.composer = chosen.composer

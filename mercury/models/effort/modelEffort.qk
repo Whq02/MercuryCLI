@@ -63,6 +63,32 @@ function getDefaultEffortForModel(target: route.Target): string {
   return "medium"
 }
 
+type EffortEnvOverrideView = { state: "absent" | "deferred" | "level" | "ignored", raw: string, level: string, sentence: string }
+
+function describeEffortEnvOverride(): EffortEnvOverrideView uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_EFFORT_LEVEL")
+  if (raw == null) {
+    return { state: "absent", raw: "", level: "", sentence: "" }
+  }
+  const lowered = raw.toLowerCase()
+  if (lowered == "unset" || lowered == "auto") {
+    return { state: "deferred", raw, level: "", sentence: "" }
+  }
+  const level = effortLadder.normalizeEffortLevelString(raw)
+  if (level != null) {
+    return { state: "level", raw, level, sentence: "" }
+  }
+  return { state: "ignored", raw, level: "", sentence: `MERCURY_EFFORT_LEVEL='${raw}' is not on the effort ladder and is ignored \u{2014} effort resolves as if it were unset. Valid values: ${effortLadder.EFFORT_LEVELS.join(", ")}; unset or auto defers to the model default.` }
+}
+
+function overrides(view: EffortEnvOverrideView): bool {
+  return view.state == "level" || view.state == "deferred"
+}
+
+function sessionEffort(stored: string, view: EffortEnvOverrideView): string {
+  return view.state == "level" ? view.level : view.state == "deferred" ? "" : stored
+}
+
 function resolveEffortTruth(target: route.Target, requested: string): EffortResolution {
   const words = vocabulary(target)
   const selectable = selectableEffortLevels(target)

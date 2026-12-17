@@ -1,0 +1,43 @@
+type CommandPopupShape = { view: string, cap: int, reserve: int, least: int, rows: int }
+
+type CommandPopupClaim = { token: int, shape: CommandPopupShape, minimumRows?: int, leased: bool }
+
+let claim: CommandPopupClaim | null = null
+let nextToken = 1
+
+door function claimCommandPopup(shape: CommandPopupShape): int {
+  const token = nextToken
+  nextToken += 1
+  claim = { token, shape, leased: true }
+  return token
+}
+
+door function growCommandPopup(token: int, minimumRows: int) {
+  if (claim == null || claim.token != token || minimumRows <= (claim.minimumRows ?? 0)) {
+    return
+  }
+  claim.minimumRows = minimumRows
+}
+
+door function lease(token: int, leased: bool) {
+  if (claim != null && claim.token == token) {
+    claim.leased = leased
+  }
+}
+
+function holdCommandPopup(token: int) {
+  lease(token, true)
+}
+
+function releaseCommandPopup(token: int) {
+  lease(token, false)
+}
+
+door function commandPopupClaim(): CommandPopupClaim | null {
+  return claim != null && claim.leased ? claim : null
+}
+
+function rowsOf(held: CommandPopupClaim, terminalRows: int): int {
+  const floor = held.minimumRows
+  return floor == null ? held.shape.rows : min(terminalRows - 4, max(held.shape.rows, floor))
+}

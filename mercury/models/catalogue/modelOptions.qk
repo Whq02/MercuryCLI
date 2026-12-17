@@ -95,7 +95,7 @@ function read() uses files, shell {
       disabled.push(item.string.trim().toLowerCase())
     }
   }
-  noted({ value: shell.env("MERCURY_CUSTOM_MODEL_OPTION") ?? "", name: shell.env("MERCURY_CUSTOM_MODEL_OPTION_NAME") ?? "", description: shell.env("MERCURY_CUSTOM_MODEL_OPTION_DESCRIPTION") ?? "", disabled })
+  noted({ value: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION") ?? "", name: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_NAME") ?? "", description: flagRegistry.flagEnv("MERCURY_CUSTOM_MODEL_OPTION_DESCRIPTION") ?? "", disabled })
 }
 
 function anthropicNotSignedInReason(): string {

@@ -1,0 +1,51 @@
+type Raised = { rows: string[], popup: PopupGutter.PopupGeometry }
+
+function commandPopupGeometry(host: PopupGutter.PopupBounds, terminalRows: int, claim: commandPopup.CommandPopupClaim): PopupGutter.PopupGeometry {
+  const width = geometry.panelWidth(host.columns, claim.shape.cap, claim.shape.reserve, claim.shape.least)
+  const rows = max(0, min(commandPopup.rowsOf(claim, terminalRows), host.rows - 2 * PopupGutter.POPUP_GUTTER))
+  return PopupGutter.popupGeometry(host, width, rows, null, true)
+}
+
+function body(view: string, width: int, rows: int, tokens: mercuryTokens.Tokens): string[] {
+  switch (view) {
+    case "effort":
+      return EffortPopup.drawn(width, rows, tokens)
+    default:
+      return []
+  }
+}
+
+function CommandPopupSlot(under: string[], host: PopupGutter.PopupBounds, band: PopupGutter.PopupBand | null, terminalRows: int, tokens: mercuryTokens.Tokens): Raised | null {
+  const claim = commandPopup.commandPopupClaim()
+  if (claim == null) {
+    return null
+  }
+  const placed = commandPopupGeometry(host, terminalRows, claim)
+  const drawn = body(claim.shape.view, placed.width, placed.rows, tokens)
+  if (drawn.length == 0) {
+    return null
+  }
+  let rows = under
+  const cover = PopupGutter.popupCover(host, placed, band)
+  if (cover != null) {
+    for (let at = cover.top; at < min(rows.length, cover.top + cover.rows); at += 1) {
+      rows[at] = compositor.fit(rows[at], cover.left) + compositor.spaces(cover.width) + wrap.drop(rows[at], cover.left + cover.width)
+    }
+  }
+  return { rows: PopupGutter.PopupGutter(rows, drawn, placed), popup: { ...placed, rows: min(drawn.length, placed.rows) } }
+}
+
+function pressed(key: keys.Key): string {
+  const claim = commandPopup.commandPopupClaim()
+  return claim != null && claim.shape.view == "effort" && EffortPopup.pressed(key).order ? claim.shape.view : ""
+}
+
+function clicked(action: string): string {
+  const claim = commandPopup.commandPopupClaim()
+  return claim != null && claim.shape.view == "effort" && EffortPopup.clicked(action).order ? claim.shape.view : ""
+}
+
+function scoped(address: string): bool {
+  const claim = commandPopup.commandPopupClaim()
+  return claim != null && (claim.shape.view != "effort" || EffortPopup.scoped(address))
+}

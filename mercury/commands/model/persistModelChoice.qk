@@ -41,7 +41,7 @@ function persistModelChoice(setting: string | null): PersistedModelChoice uses f
       ? { outcome: "unchanged", sentence: "", replacedDefault: null, previous: saved, wrote }
       : { outcome: "cleared", sentence: " \u{b7} your saved default model is cleared, new sessions start on the family default", replacedDefault: null, previous: saved, wrote }
   }
-  const env = shell.env("MERCURY_MODEL")
+  const env = flagRegistry.flagEnv("MERCURY_MODEL")
   if (env != null && env != "" && env != setting) {
     return { outcome: "overridden", sentence: ` \u{b7} saved as your default, but MERCURY_MODEL=${env} overrides it at boot`, replacedDefault, previous: saved, wrote }
   }

@@ -84,6 +84,12 @@ function fullscreenFrame(a: Args): Shown {
       rows = slot.rows
       raised = slot.popup
     }
+  } else if (a.state.composer.command) {
+    const slot = CommandPopupSlot.CommandPopupSlot(rows, host, middle.band > 0 ? { top: 0, rows: middle.band } : null, a.rows, useMercuryTokens.tokens())
+    if (slot != null) {
+      rows = slot.rows
+      raised = slot.popup
+    }
   } else if (open != null) {
     const popup = picker.draw(open, host.columns, host.rows, a.isCompact)
     const placed = PopupGutter.popupGeometry(host, popup.width, popup.rows.length, null, true)

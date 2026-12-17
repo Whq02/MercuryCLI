@@ -1,0 +1,208 @@
+const EFFORT_POPUP_VIEW = "effort"
+const EFFORT_POPUP_HINT = "\u{2191}\u{2193} move \u{b7} \u{21b5} apply \u{b7} esc or click outside closes"
+const EFFORT_POPUP_AUTO = "auto"
+const EFFORT_POPUP_ENV_VAR = "MERCURY_EFFORT_LEVEL"
+const WORD_COLUMN = 8
+const STATE_COLUMN = 8
+const LEAD_COLUMN = 2
+const EFFORT_POPUP_FIXED_ROWS = 5
+const ROW_ACTION = "command row"
+
+type EffortPopupRow = { value: string, word: string, description: string }
+
+type Layout = { blanks: bool, modelLine: bool, envLine: bool, listRows: int }
+
+type Props = { model: string, target: route.Target | null, rows: EffortPopupRow[], currentLevel: string, standingLabel: string, envLine: string | null, seated: bool }
+
+type Held = { props: Props, cursor: int, listRows: int, done: bool, event: string, seat: string, address: string, token: int }
+
+type Outcome = { open: bool, order: bool }
+
+let held: Held | null = null
+
+function effortPopupRows(target: route.Target | null, model: string): EffortPopupRow[] {
+  const plain = model.startsWith("compat/")
+  let rows: EffortPopupRow[] = [{ value: EFFORT_POPUP_AUTO, word: EFFORT_POPUP_AUTO, description: `The model's own default \u{2014} currently ${target == null ? modelEffort.NO_EFFORT_CONTROL_LABEL : modelEffort.resolveEffortTruth(target, "").label}` }]
+  if (target != null) {
+    for (const level of modelEffort.selectableEffortLevels(target)) {
+      const words = effortCommand.getEffortLevelDescription(level)
+      rows.push({ value: level, word: level, description: plain ? words.split(" \u{b7} ")[0] : words })
+    }
+  }
+  return rows
+}
+
+function effortPopupEnvLine(raw: string | null): string | null {
+  if (raw == null) {
+    return null
+  }
+  const lowered = raw.toLowerCase()
+  if (lowered != "unset" && lowered != "auto" && effortLadder.normalizeEffortLevelString(raw) == null) {
+    return null
+  }
+  return `${EFFORT_POPUP_ENV_VAR}=${raw} controls this session`
+}
+
+function effortPopupOpeningLevel(target: route.Target | null, sessionEffort: string): string {
+  if (target == null) {
+    return modelEffort.FIRST_PARTY_DEFAULT_LEVEL
+  }
+  const applied = modelEffort.resolveEffortTruth(target, sessionEffort).wire
+  return effortLadder.isEffortLevel(applied) ? applied : modelEffort.FIRST_PARTY_DEFAULT_LEVEL
+}
+
+function effortPopupOpeningRow(rows: EffortPopupRow[], level: string): int {
+  for (let at = 0; at < rows.length; at += 1) {
+    if (rows[at].value == level) {
+      return at
+    }
+  }
+  return 0
+}
+
+function effortPopupLayout(frameRows: int, rowCount: int, envLine: bool): Layout {
+  const fixed = EFFORT_POPUP_FIXED_ROWS + (envLine ? 1 : 0)
+  if (fixed + 2 + rowCount <= frameRows) {
+    return { blanks: true, modelLine: true, envLine, listRows: rowCount }
+  }
+  if (fixed + rowCount <= frameRows) {
+    return { blanks: false, modelLine: true, envLine, listRows: rowCount }
+  }
+  if (fixed + 1 <= frameRows) {
+    return { blanks: false, modelLine: true, envLine, listRows: max(1, frameRows - fixed) }
+  }
+  return { blanks: false, modelLine: false, envLine: false, listRows: max(1, frameRows - (EFFORT_POPUP_FIXED_ROWS - 1)) }
+}
+
+function effortPopupShape(props: Props): commandPopup.CommandPopupShape {
+  return { view: EFFORT_POPUP_VIEW, cap: modelPickerGroups.MODEL_PICKER_PANEL_CAP, reserve: modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, least: modelPickerGroups.MODEL_PICKER_PANEL_MIN, rows: EFFORT_POPUP_FIXED_ROWS + (props.envLine != null ? 1 : 0) + 2 + props.rows.length }
+}
+
+function supported(props: Props): bool {
+  const target = props.target
+  return target != null && modelEffort.resolveEffortTruth(target, "").supportsEffort && props.rows.length > 1
+}
+
+function modelLineOf(props: Props): string {
+  const name = engineModel.renderModelName(props.model)
+  if (supported(props)) {
+    return `${name} \u{b7} effort ${props.rows[1].word}\u{2026}${props.rows[props.rows.length - 1].word} \u{b7} ${props.seated ? "next turn" : "running"} ${props.standingLabel}`
+  }
+  return props.model.startsWith("compat/") ? `this server has no effort dial \u{b7} ${name}` : `${name} \u{b7} takes no effort setting`
+}
+
+function EffortPopup(props: Props, cursor: int, width: int, frameRows: int, tok: mercuryTokens.Tokens): string[] {
+  const inner = max(8, width - 4)
+  const cursorIndex = min(cursor, max(0, props.rows.length - 1))
+  const layout = effortPopupLayout(frameRows, props.rows.length, props.envLine != null)
+  const win = popupList.popupListWindow(props.rows.length, cursorIndex, layout.listRows)
+  const scrolls = win.above > 0 || win.below > 0
+  const listWidth = inner - (scrolls ? 1 : 0)
+  const descriptionWidth = max(1, listWidth - LEAD_COLUMN - WORD_COLUMN - STATE_COLUMN)
+  let rows = [widgetsComponents.ProductLockup(EFFORT_POPUP_VIEW, "", " \u{b7} ", false, tok)]
+  if (layout.modelLine) {
+    rows.push(color.paint(wrap.clip(modelLineOf(props), inner, "\u{2026}"), tok.textMuted))
+  }
+  const envLine = props.envLine
+  if (layout.envLine && envLine != null) {
+    rows.push(color.paint(wrap.clip(envLine, inner, "\u{2026}"), tok.warning))
+  }
+  if (layout.blanks) {
+    rows.push("")
+  }
+  let body: string[] = []
+  for (let index = win.start; index < win.end; index += 1) {
+    const row = props.rows[index]
+    const selected = index == cursorIndex
+    const current = row.value == props.currentLevel
+    const description = glyphs.truncateToWidth(row.description, descriptionWidth)
+    const text = color.paint(selected ? `${glyphs.GLYPH.prompt} ` : "  ", selected ? tok.accent : tok.textMuted)
+      + color.bold(glyphs.padTo(row.word, WORD_COLUMN), selected || current ? tok.textPrimary : tok.textSecondary)
+      + color.paint(description, selected ? tok.textPrimary : tok.textMuted)
+      + repeat(" ", max(0, descriptionWidth - glyphs.displayWidth(description))).join("")
+      + color.paint(current ? ` ${modelPickerGroups.MODEL_PICKER_CURRENT}` : repeat(" ", STATE_COLUMN).join(""), mercuryPalette.TEAL)
+    for (const line of InteractiveRow.InteractiveRow([wrap.clip(text, listWidth, "\u{2026}")], listWidth, InteractiveRow.row(selected, false), `${ROW_ACTION} ${index}`, tok)) {
+      body.push(line)
+    }
+  }
+  for (const line of popupList.PopupListViewport(body, inner, win.above, win.below)) {
+    rows.push(line)
+  }
+  if (layout.blanks) {
+    rows.push("")
+  }
+  const hint = scrolls ? `\u{2191}\u{2193} move \u{b7} \u{21b5} apply \u{b7} pgup/pgdn page \u{b7} esc or click outside closes` : EFFORT_POPUP_HINT
+  rows.push(color.paint(menuFold.cutToWidth(hint, inner + 1), tok.textMuted))
+  return compositor.box(rows, width, rows.length + 2, color.ink(tok.borderStrong), 1)
+}
+
+door function raise(props: Props, cursor: int, seat: string, address: string, token: int) {
+  held = { props, cursor, listRows: props.rows.length, done: false, event: "", seat, address, token }
+}
+
+door function lower(): int {
+  const token = held == null ? 0 : held.token
+  held = null
+  return token
+}
+
+door function scoped(address: string): bool {
+  return held != null && held.address == address
+}
+
+door function view(): Held | null {
+  return held
+}
+
+door function drawn(width: int, frameRows: int, tok: mercuryTokens.Tokens): string[] {
+  if (held == null) {
+    return []
+  }
+  held.listRows = effortPopupLayout(frameRows, held.props.rows.length, held.props.envLine != null).listRows
+  return EffortPopup(held.props, held.cursor, width, frameRows, tok)
+}
+
+door function pressed(key: keys.Key): Outcome {
+  if (held == null) {
+    return { open: false, order: false }
+  }
+  if (held.done) {
+    return { open: true, order: false }
+  }
+  const total = held.props.rows.length
+  const cursorIndex = min(held.cursor, max(0, total - 1))
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(false))
+  if (action == "cancel") {
+    held.done = true
+    held.event = "cancel"
+    return { open: true, order: true }
+  }
+  const target = popupList.popupListMotion(key, cursorIndex, total, held.listRows)
+  if (target != null) {
+    held.cursor = target
+    return { open: true, order: false }
+  }
+  if (action == "activate" && cursorIndex < total) {
+    held.done = true
+    held.event = `apply ${held.props.rows[cursorIndex].value}`
+    return { open: true, order: true }
+  }
+  return { open: true, order: false }
+}
+
+door function clicked(action: string): Outcome {
+  if (held == null) {
+    return { open: false, order: false }
+  }
+  const index = action.startsWith("row ") ? parseInt(action.slice(4)) ?? -1 : -1
+  if (held.done || index < 0 || index >= held.props.rows.length) {
+    return { open: true, order: false }
+  }
+  if (index != min(held.cursor, max(0, held.props.rows.length - 1))) {
+    held.cursor = index
+    return { open: true, order: false }
+  }
+  held.done = true
+  held.event = `apply ${held.props.rows[index].value}`
+  return { open: true, order: true }
+}

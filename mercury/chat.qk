@@ -366,7 +366,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
   if (opened.last == text) {
     return opened.status
   }
-  opened.effort = modelEffort.resolveEffortTruth(target, effortCommand.saved()).wire
+  opened.effort = modelEffort.resolveEffortTruth(target, effortCommand.session()).wire
   crew.attach(record)
   joined(record, selector)
   lineage.asked(text, clock.now())
@@ -381,7 +381,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   if (opened == null) {
     return 70
   }
-  let chatting: Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.saved() }
+  let chatting: Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.session() }
   crew.attach(record)
   joined(record, selector)
   if (begin(mouseCapture.isMouseCaptureEnabled(), files.system(), shell.env("TERM_PROGRAM") == "vscode")) {
@@ -419,6 +419,9 @@ function lined(allowCommands: bool, mut chatting: Chatting): int uses files, she
 function obeyed(order: string, mut chatting: Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   if (order == mercuryModel.ORDER) {
     return mercuryModel.obey(chatting)
+  }
+  if (order == EffortPopup.EFFORT_POPUP_VIEW) {
+    return effortCommand.obey(chatting)
   }
   if (order.startsWith(ExportDialog.ORDER)) {
     return exportCommand.obey(order.slice(ExportDialog.ORDER.length), chatting)
@@ -1134,6 +1137,14 @@ door function modelled(on: bool): bool {
   return true
 }
 
+door function commandPopped(on: bool): bool {
+  if (app == null) {
+    return false
+  }
+  app.state.composer = composer.commandPopped(app.state.composer, on)
+  return true
+}
+
 door function addressed(): string {
   return app == null ? "" : (selectors.pickerAddress(app.state) ?? "")
 }
@@ -1391,6 +1402,11 @@ function press(mut s: Screen, bytes: string, now: int) {
         if (mercuryModel.pressed(key, beyond, useMercuryTokens.tokens()).order) {
           s.state.order = mercuryModel.ORDER
         }
+      case "command":
+        const due = CommandPopupSlot.pressed(key)
+        if (due != "") {
+          s.state.order = due
+        }
       case "popup":
         let state = s.state
         const slot = s.slot
@@ -1438,6 +1454,9 @@ function paint(mut s: Screen, now: int) uses screen {
   s.turns = s.state.history.length
   if (s.state.composer.model && !mercuryModel.scoped(selectors.pickerAddress(s.state) ?? "")) {
     s.state.composer = composer.modelled(s.state.composer, false)
+  }
+  if (s.state.composer.command && !CommandPopupSlot.scoped(selectors.pickerAddress(s.state) ?? "")) {
+    s.state.composer = composer.commandPopped(s.state.composer, false)
   }
   let placing = s.state
   CrewmateTranscript.placed(placing)
