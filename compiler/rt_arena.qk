@@ -123,11 +123,8 @@ function take(c: int, need: int): int {
     previous = chunk
     chunk = rest
   }
-  const size = need + HEAD > CHUNK ? (need + HEAD + 0xfffff) & -0x100000 : CHUNK
-  const fresh = rt_os.reserve(size)
-  if (fresh == 0) {
-    return rt_fail.stop(4)
-  }
+  const size = need + HEAD > CHUNK ? (need + HEAD + 0xfffff) & -0x100000 : rt_heap.fit(heap(), need + HEAD, CHUNK)
+  const fresh = rt_heap.fresh(size)
   store(fresh + SIZE, size)
   store(fresh + HIGH, fresh + HEAD)
   return fresh

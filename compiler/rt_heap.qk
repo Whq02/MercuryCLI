@@ -1,8 +1,15 @@
 const SLAB = 0x4000000
 const BIG = 0x100000
+const NONE = 0x7fffffffffffffff
+const STEP = 0x10000
+const MOST = 0x1000000000000
 
 function begin(): int {
-  const h = fresh(BIG)
+  const h = rt_os.reserve(BIG)
+  if (h == 0) {
+    rt_fail.stop(4)
+  }
+  store(h + layout.HELD, BIG)
   store(h + layout.NEXT, h + 0xFE0)
   store(h + layout.SPENT, -h - 0xFE0)
   store(h + layout.LIMIT, h + BIG)
@@ -41,10 +48,11 @@ function grow(h: int, size: int): int {
     store(h + layout.SPENT, load(h + layout.SPENT) + need)
     return fresh(need)
   }
-  const slab = fresh(SLAB)
+  const size = fit(h, need, SLAB)
+  const slab = fresh(size)
   store(h + layout.SPENT, load(h + layout.SPENT) + load(h + layout.NEXT) - slab)
   store(h + layout.NEXT, slab + need)
-  store(h + layout.LIMIT, slab + SLAB)
+  store(h + layout.LIMIT, slab + size)
   return slab
 }
 
@@ -174,9 +182,168 @@ function unbox(value: int): int {
 }
 
 function fresh(size: int): int {
+  const h = heap()
+  if (size > load(h + layout.CAP) - load(h + layout.HELD) && size > room(h)) {
+    return full(h, size)
+  }
   const got = rt_os.reserve(size)
   if (got == 0) {
     return rt_fail.stop(4)
   }
+  store(h + layout.HELD, load(h + layout.HELD) + size)
   return got
+}
+
+function fit(h: int, need: int, most: int): int {
+  const left = room(h) & -STEP
+  if (left >= most) {
+    return most
+  }
+  return left < need ? full(h, need) : left
+}
+
+function room(h: int): int {
+  if (load(h + layout.CAP) == 0) {
+    settle(h)
+  }
+  return load(h + layout.CAP) - load(h + layout.HELD)
+}
+
+function settle(h: int): int {
+  const asked = rt_os.asked(h)
+  if (asked != 0 && load8(asked) != 0) {
+    const wanted = read(asked)
+    if (wanted < 0) {
+      return unread(h, asked)
+    }
+    store(h + layout.GIVEN, 1)
+    store(h + layout.CAP, wanted)
+    return 0
+  }
+  const installed = rt_os.installed(h)
+  store(h + layout.CAP, installed > 0 ? installed : NONE)
+  return 0
+}
+
+function read(text: int): int {
+  if (load8(text) == 111 && load8(text + 1) == 102 && load8(text + 2) == 102 && load8(text + 3) == 0) {
+    return NONE
+  }
+  let at = text
+  let value = 0
+  while (load8(at) >= 48 && load8(at) <= 57) {
+    if (value < MOST) {
+      value = value * 10 + load8(at) - 48
+    }
+    at += 1
+  }
+  const digits = at - text
+  while (load8(at) == 32) {
+    at += 1
+  }
+  const unit = load8(at) | 32
+  const shift = unit == 107 ? 10 : unit == 109 ? 20 : unit == 103 ? 30 : 0
+  if (shift != 0) {
+    at += 1
+    if ((load8(at) | 32) == 105 && (load8(at + 1) | 32) == 98) {
+      at += 1
+    }
+    if ((load8(at) | 32) == 98) {
+      at += 1
+    }
+  }
+  if (digits == 0 || load8(at) != 0) {
+    return -1
+  }
+  return value == 0 || value >= (MOST >> shift) ? NONE : value << shift
+}
+
+function unread(h: int, asked: int): int {
+  store(h + layout.CAP, NONE)
+  tell(literal("QUICKSILVER_MEMORY="))
+  rt_stream.send(2, asked, rt_bytes.strlen(asked))
+  tell(literal(": write a whole number of bytes, or one with K, M or G after it, or off\n"))
+  return rt_os.leave(2)
+}
+
+function tell(text: int): int {
+  return rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
+}
+
+function full(h: int, size: int): int {
+  const cap = load(h + layout.CAP)
+  const held = load(h + layout.HELD)
+  if (cap == NONE) {
+    return rt_fail.stop(4)
+  }
+  store(h + layout.CAP, NONE)
+  let more = cap * 2
+  while (more < 0x2000000000000000 && more - held < size) {
+    more = more * 2
+  }
+  const line = h + layout.SCRATCH
+  let at = amount(words(line, literal("out of memory: ")), held, 32)
+  at = amount(words(at, literal(" in use, ")), size, 32)
+  at = amount(words(at, literal(" more would pass its ")), cap, 32)
+  at = amount(words(at, literal(" limit; set QUICKSILVER_MEMORY=")), more, 0)
+  at = words(at, literal(" to raise it\n"))
+  rt_stream.send(2, line, at - line)
+  return rt_os.leave(71)
+}
+
+function words(at: int, text: int): int {
+  const size = load(text + layout.LENGTH)
+  for (let i = 0; i < size; i += 1) {
+    store8(at + i, load8(text + layout.TEXT + i))
+  }
+  return at + size
+}
+
+function amount(at: int, bytes: int, gap: int): int {
+  let n = bytes
+  let unit = 0
+  while (unit < 3 && n != 0 && ((n & 1023) == 0 || n >= 10240)) {
+    n = n >> 10
+    unit += 1
+  }
+  let digits = 1
+  let rest = n / 10
+  while (rest != 0) {
+    digits += 1
+    rest = rest / 10
+  }
+  let end = at + digits
+  rest = n
+  while (end > at) {
+    end -= 1
+    store8(end, 48 + rest % 10)
+    rest = rest / 10
+  }
+  end = at + digits
+  if (gap == 0) {
+    return words(end, unit == 0 ? literal("") : unit == 1 ? literal("KB") : unit == 2 ? literal("MB") : literal("GB"))
+  }
+  store8(end, gap)
+  return words(end + 1, unit == 0 ? literal("bytes") : unit == 1 ? literal("KB") : unit == 2 ? literal("MB") : literal("GB"))
+}
+
+function limit(h: int): int {
+  room(h)
+  const cap = load(h + layout.CAP)
+  return cap == NONE ? 0 : cap
+}
+
+function limited(h: int, bytes: int): int {
+  if (bytes < 0) {
+    return rt_fail.stop(12)
+  }
+  room(h)
+  if (load(h + layout.GIVEN) == 0) {
+    store(h + layout.CAP, bytes == 0 ? NONE : bytes)
+  }
+  return 0
+}
+
+function used(h: int): int {
+  return load(h + layout.HELD)
 }

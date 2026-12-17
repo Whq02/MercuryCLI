@@ -9,6 +9,7 @@ const CLOSE = 0x390003
 const MAP_PAGES = 0xde0009
 const CHANGE_MODE = 0x34005b
 const EXIT = 0x5e00e7
+const SYSINFO = 0xb30063
 const RANDOM = 0x116013e
 const IOCTL = 0x1d0010
 const HERE = -100
@@ -40,6 +41,15 @@ const DETAILS = 7936
 function reserve(size: int): int {
   const pages = syscall(MAP_PAGES, 0, size, READ_WRITE, ANONYMOUS, NO_FILE, 0)
   return pages < 0 ? 0 : pages
+}
+
+function asked(h: int): int {
+  return rt_posixstore.asked(h)
+}
+
+function installed(h: int): int {
+  const facts = h + layout.SCRATCH
+  return syscall(SYSINFO, facts, 0, 0, 0, 0, 0) == 0 ? load(facts + 32) * (load(facts + 104) & 0xffffffff) : 0
 }
 
 function leave(status: int): int {

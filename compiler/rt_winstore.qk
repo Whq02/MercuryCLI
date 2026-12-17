@@ -129,6 +129,30 @@ function variable(h: int, name: int, take: bool): int {
   return text
 }
 
+function asked(h: int): int {
+  const name = literal("QUICKSILVER_MEMORY") + layout.TEXT
+  const wide = h + layout.SCRATCH
+  const value = wide + 40
+  for (let i = 0; i < 19; i += 1) {
+    store8(wide + 2 * i, load8(name + i))
+    store8(wide + 2 * i + 1, 0)
+  }
+  const units = syscall(GET_ENVIRONMENT_VARIABLE, wide, value, 64, 0, 0, 0) & 0xffffffff
+  if (units == 0) {
+    return 0
+  }
+  if (units >= 64) {
+    store(value, 0x2e2e2e)
+    return value
+  }
+  for (let i = 0; i < units; i += 1) {
+    const unit = load8(value + 2 * i) | load8(value + 2 * i + 1) << 8
+    store8(value + i, unit < 128 ? unit : 63)
+  }
+  store8(value + units, 0)
+  return value
+}
+
 function kept(h: int, name: int): int {
   const list = load(h + layout.ENVIRONMENT)
   for (let i = 0; list != 0 && i + 1 < load(list + layout.LENGTH); i += 2) {

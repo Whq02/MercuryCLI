@@ -48,6 +48,7 @@ function begin(h: int): int {
   store(h + layout.FREE, -1)
   store(h + BUDGET, MINIMUM)
   store(h + LOW, 0x7fffffffffffffff)
+  store(h + STACK, rt_heap.fresh(DEEP * 8))
   return open(h, slab(h))
 }
 
@@ -123,14 +124,6 @@ function quiet(h: int): int {
 }
 
 function collect(h: int): int {
-  if (load(h + STACK) == 0) {
-    const stack = rt_os.reserve(DEEP * 8)
-    if (stack == 0) {
-      store(h + BUDGET, load(h + BUDGET) * 2)
-      return 0
-    }
-    store(h + STACK, stack)
-  }
   retire(h)
   store(h + DEPTH, 0)
   store(h + LOST, 0)
@@ -245,10 +238,10 @@ function place(h: int, s: int, at: int, end: int, need: int): int {
 
 function slab(h: int): int {
   const count = load(h + COUNT)
-  const s = count < MOST ? rt_os.reserve(SLAB) : 0
-  if (s == 0) {
+  if (count == MOST) {
     return rt_fail.stop(4)
   }
+  const s = rt_heap.fresh(SLAB)
   let i = count
   while (i > 0 && load(h + SLABS + i * 8 - 8) > s) {
     store(h + SLABS + i * 8, load(h + SLABS + i * 8 - 8))
@@ -290,10 +283,10 @@ function giant(h: int, need: int): int {
       return load(entry)
     }
   }
-  const p = count < LARGEST ? rt_os.reserve(need) : 0
-  if (p == 0) {
+  if (count == LARGEST) {
     return rt_fail.stop(4)
   }
+  const p = rt_heap.fresh(need)
   if (p < load(h + LOW)) {
     store(h + LOW, p)
   }
