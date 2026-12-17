@@ -2,37 +2,51 @@ const OUTPUT = 32000
 
 type Block = { kind: string, id: string, name: string, seal: string, pieces: string[] }
 
-type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
+type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, served: string }
 
 function body(r: dialog.Request, road: anthropicClient.Road): string | null {
   let out: string[] = ["{\"model\":"]
   json.quote(r.model, out)
   out.push(",\"messages\":[")
+  const prefix = r.prefix
+  const marker: dialog.CacheMarker | null = prefix == null ? null : prefix.marker
   let gap = ""
+  let sent = 0
   for (const turn of r.history) {
     if (turn.parts.length > 0) {
       out.push(`${gap}{"role":"${turn.role}","content":[`)
       gap = ","
       for (let i = 0; i < turn.parts.length; i += 1) {
         out.push(i == 0 ? "" : ",")
-        if (!wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", out)) {
+        const mark = marker != null && marker.turn == sent && marker.part == i ? control(marker.cacheControl) : ""
+        if (!wire(turn.parts[i], turn.role, i == 0 || turn.parts[i - 1].kind == "result", mark, out)) {
           return null
         }
       }
       out.push("]}")
+      sent += 1
     }
   }
   out.push("],\"system\":[")
   const signed = road.kind == "claude"
-  if (signed) {
-    out.push("{\"type\":\"text\",\"text\":")
-    json.quote(attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages(r.history), road.entrypoint), out)
-    out.push("}")
-  }
-  if (dialog.instructions(r) != "") {
-    out.push(signed ? ",{\"type\":\"text\",\"text\":" : "{\"type\":\"text\",\"text\":")
-    json.quote(dialog.instructions(r), out)
-    out.push("}")
+  if (prefix != null) {
+    for (let i = 0; i < prefix.system.length; i += 1) {
+      out.push(i == 0 ? "{\"type\":\"text\",\"text\":" : ",{\"type\":\"text\",\"text\":")
+      json.quote(prefix.system[i].text, out)
+      const held = prefix.system[i].cacheControl
+      out.push(held == null ? "}" : `${control(held)}}`)
+    }
+  } else {
+    if (signed) {
+      out.push("{\"type\":\"text\",\"text\":")
+      json.quote(attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages(r.history), road.entrypoint), out)
+      out.push("}")
+    }
+    if (dialog.instructions(r) != "") {
+      out.push(signed ? ",{\"type\":\"text\",\"text\":" : "{\"type\":\"text\",\"text\":")
+      json.quote(dialog.instructions(r), out)
+      out.push("}")
+    }
   }
   out.push("],\"tools\":[")
   for (let i = 0; i < r.tools.length; i += 1) {
@@ -65,17 +79,29 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
   return out.join("")
 }
 
+function control(held: dialog.CacheControl): string {
+  let out: string[] = [",\"cache_control\":{\"type\":"]
+  json.quote(held.type, out)
+  const ttl = held.ttl
+  if (ttl != null) {
+    out.push(",\"ttl\":")
+    json.quote(ttl, out)
+  }
+  out.push("}")
+  return out.join("")
+}
+
 function object(raw: string): bool {
   const value = wirecore.parse(raw)
   return value != null && value.kind == "map"
 }
 
-function wire(part: dialog.Part, role: string, leading: bool, mut out: string[]): bool {
+function wire(part: dialog.Part, role: string, leading: bool, mark: string, mut out: string[]): bool {
   switch (part.kind) {
     case "text":
       out.push("{\"type\":\"text\",\"text\":")
       json.quote(part.text, out)
-      out.push("}")
+      out.push(`${mark}}`)
     case "call":
       if (role != "assistant" || !object(part.text)) {
         return false
@@ -86,7 +112,7 @@ function wire(part: dialog.Part, role: string, leading: bool, mut out: string[])
       json.quote(part.name, out)
       out.push(",\"input\":")
       out.push(part.text)
-      out.push("}")
+      out.push(`${mark}}`)
     case "thinking":
       out.push(part.text)
     case "image":
@@ -97,7 +123,7 @@ function wire(part: dialog.Part, role: string, leading: bool, mut out: string[])
       json.quote(part.media, out)
       out.push(",\"data\":")
       json.quote(part.data, out)
-      out.push("}}")
+      out.push(`}${mark}}`)
     case "result":
       if (role != "user" || !leading) {
         return false
@@ -108,7 +134,7 @@ function wire(part: dialog.Part, role: string, leading: bool, mut out: string[])
         out.push(",\"content\":")
         json.quote(part.text, out)
       }
-      out.push(part.failed ? ",\"is_error\":true}" : ",\"is_error\":false}")
+      out.push(`${part.failed ? ",\"is_error\":true" : ",\"is_error\":false"}${mark}}`)
     default:
       return false
   }
@@ -120,7 +146,7 @@ function quote(s: string): string {
 }
 
 function start(): Stream {
-  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null }
+  return { blocks: [], open: false, stop: "", done: false, usage: wirecore.unknown(), fault: null, served: "" }
 }
 
 function feed(mut state: Stream, event: events.Event): dialog.Event[] {
@@ -142,7 +168,10 @@ function read(mut state: Stream, name: string, data: json.Value): dialog.Event[]
       const message = member(data, "message")
       const model = text(member(message, "model"))
       let start: dialog.Event[] = []
-      if (model != "") start.push(said("served-model", -1, "", "", model))
+      if (model != "") {
+        state.served = model
+        start.push(said("served-model", -1, "", "", model))
+      }
       return [...start, ...tally(state, member(message, "usage"))]
     case "content_block_start":
       const block = member(data, "content_block")
@@ -258,12 +287,22 @@ function tally(mut state: Stream, usage: json.Value | null): dialog.Event[] {
   const fresh = count(member(usage, "input_tokens"))
   const written = count(member(usage, "cache_creation_input_tokens"))
   const cached = count(member(usage, "cache_read_input_tokens"))
+  const was = state.usage
   state.usage = {
     input: fresh < 0 ? state.usage.input : fresh + later(written, 0) + later(cached, 0),
     output: later(count(member(usage, "output_tokens")), state.usage.output),
     cached: later(cached, state.usage.cached),
     reasoning: later(count(member(member(usage, "output_tokens_details"), "thinking_tokens")), state.usage.reasoning),
     total: -1, written: later(written, state.usage.written)
+  }
+  const made = member(usage, "cache_creation")
+  const short = later(count(member(made, "ephemeral_5m_input_tokens")), was.written5m ?? -1)
+  const long = later(count(member(made, "ephemeral_1h_input_tokens")), was.written1h ?? -1)
+  if (short >= 0) {
+    state.usage.written5m = short
+  }
+  if (long >= 0) {
+    state.usage.written1h = long
   }
   return [{ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null }]
 }
@@ -274,6 +313,9 @@ function later(seen: int, was: int): int {
 
 function finish(state: Stream): dialog.Reply {
   let reply: dialog.Reply = { parts: [], stop: state.stop, usage: state.usage, fault: state.fault }
+  if (state.served != "") {
+    reply.served = state.served
+  }
   if (reply.fault == null && !state.done) {
     reply.fault = { kind: "cut_off", message: "the reply ended before the provider finished it", retryMs: -1 }
   }

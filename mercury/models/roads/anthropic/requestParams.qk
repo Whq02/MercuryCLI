@@ -22,7 +22,7 @@ function getPromptCachingEnabled(model: string): bool uses shell {
 }
 
 function getCacheControl(ttl: cacheClockCore.TtlChoice | null): dialog.CacheControl {
-  return { type: "ephemeral", ttl: ttl == "1h" ? "1h" : "" }
+  return ttl == "1h" ? { type: "ephemeral", ttl: "1h" } : { type: "ephemeral" }
 }
 
 door function anthropicAuthEnabled(): bool uses secrets {

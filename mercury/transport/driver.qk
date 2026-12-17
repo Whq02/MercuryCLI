@@ -65,24 +65,14 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
   }
   let request = r
   request.model = target.model
-  request.history = []
+  request.history = kept(r.history, target)
   let pictured = true
-  for (const turn of r.history) {
-    let parts: dialog.Part[] = []
+  for (const turn of request.history) {
     for (const part of turn.parts) {
-      switch (part.kind) {
-        case "thinking":
-          if (part.binding == binding(target)) {
-            parts.push(part)
-          }
-        case "image":
-          pictured = pictured && turn.role == "user" && part.data != "" && accepts(target.wire, part.media) && wirebase64.valid(part.data)
-          parts.push(part)
-        default:
-          parts.push(part)
+      if (part.kind == "image") {
+        pictured = pictured && turn.role == "user" && part.data != "" && accepts(target.wire, part.media) && wirebase64.valid(part.data)
       }
     }
-    request.history.push({ role: turn.role, parts: parts })
   }
   let wired: Map<string, string> = new Map()
   wired.set("content-type", "application/json")
@@ -160,6 +150,20 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     s.tls = secureio.request(openaiClient.host(road, target.host), "POST", target.wire == "anthropic" ? anthropicClient.path(road, target.path) : openaiClient.path(road, target.path), joined, payload, limitMs)
   }
   return s
+}
+
+function kept(history: dialog.Turn[], target: route.Target): dialog.Turn[] {
+  let turns: dialog.Turn[] = []
+  for (const turn of history) {
+    let parts: dialog.Part[] = []
+    for (const part of turn.parts) {
+      if (part.kind != "thinking" || part.binding == binding(target)) {
+        parts.push(part)
+      }
+    }
+    turns.push({ role: turn.role, parts: parts })
+  }
+  return turns
 }
 
 function permits(target: route.Target, effort: string): bool {
