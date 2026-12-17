@@ -1,0 +1,15 @@
+const BLACK_CIRCLE = "\u{25cf}"
+const BULLET_OPERATOR = "\u{2219}"
+const TEARDROP_ASTERISK = "\u{273b}"
+const CHANNEL_ARROW = "\u{2190}"
+const DIAMOND_OPEN = "\u{25c7}"
+const FLAG_ICON = "\u{2691}"
+
+const OUTPUT_CONNECTOR = "\u{2514} "
+const BLOCKQUOTE_BAR = "\u{258e}"
+
+const EFFORT_LOW = "\u{25e6}"
+const EFFORT_MEDIUM = "\u{2022}"
+const EFFORT_HIGH = "\u{25cf}"
+const EFFORT_XHIGH = "\u{25c9}"
+const EFFORT_MAX = "\u{2726}"

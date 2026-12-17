@@ -1,0 +1,5 @@
+const CLOCK_SLOT = "         "
+
+function MercuryStreamingNameplate(tok: mercuryTokens.Tokens): string {
+  return CLOCK_SLOT + color.paint("[", mercuryPalette.FAINT) + color.paint("Mercury", tok.accent) + color.paint("] ", mercuryPalette.FAINT)
+}

@@ -1,0 +1,68 @@
+const INTERRUPT_MESSAGE = "[Request interrupted by user]"
+const INTERRUPT_MESSAGE_FOR_TOOL_USE = "[Request interrupted by user for tool use]"
+
+const IDLE_TIMEOUT_WORDS = "a no-progress timeout (the provider went quiet)"
+const PARENT_STOP_WORDS = "the workflow that ran this crewmate stopped"
+
+type TurnCutKind = "operator" | "idle-timeout" | "parent-stop" | "cut"
+type TurnCut = { kind: TurnCutKind, detail: string }
+
+function interruptedToolsLine(toolNames: string[]): string {
+  let names: string[] = []
+  for (const name of toolNames) {
+    if (!names.includes(name)) {
+      names.push(name)
+    }
+  }
+  const list = names.length == 0 ? "the running tool" : names.join(", ")
+  return `the interrupt ended ${list} \u{2014} the turn is over`
+}
+
+function turnCutWhy(cut: TurnCut): string {
+  switch (cut.kind) {
+    case "operator":
+      return ""
+    case "idle-timeout":
+      return cut.detail == "" ? IDLE_TIMEOUT_WORDS : `${IDLE_TIMEOUT_WORDS}: ${cut.detail}`
+    case "parent-stop":
+      return PARENT_STOP_WORDS
+    case "cut":
+      return cut.detail == "" ? "the run was aborted" : cut.detail
+  }
+}
+
+function turnCutLine(cut: TurnCut, toolUse: bool): string {
+  const why = turnCutWhy(cut)
+  if (why == "") {
+    return toolUse ? INTERRUPT_MESSAGE_FOR_TOOL_USE : INTERRUPT_MESSAGE
+  }
+  const during = toolUse ? " during tool use" : ""
+  return cut.kind == "idle-timeout" ? `[Request cut off${during} by ${why}]` : `[Request cut off${during}: ${why}]`
+}
+
+function turnCutOfText(text: string): TurnCut | null {
+  if (text == INTERRUPT_MESSAGE || text == INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+    return { kind: "operator", detail: "" }
+  }
+  const lead = "[Request cut off"
+  const during = " during tool use"
+  if (!text.startsWith(lead) || !text.endsWith("]")) {
+    return null
+  }
+  const body = text.slice(lead.length, text.length - 1)
+  const form = body.startsWith(during) ? body.slice(during.length) : body
+  if (form.startsWith(" by ") && form.length > 4) {
+    const why = form.slice(4)
+    const detailed = `${IDLE_TIMEOUT_WORDS}: `
+    return why.startsWith(detailed) ? { kind: "idle-timeout", detail: why.slice(detailed.length) } : { kind: "idle-timeout", detail: "" }
+  }
+  if (form.startsWith(": ") && form.length > 2) {
+    const why = form.slice(2)
+    return why == PARENT_STOP_WORDS ? { kind: "parent-stop", detail: "" } : { kind: "cut", detail: why }
+  }
+  return null
+}
+
+function isTurnCutText(text: string): bool {
+  return turnCutOfText(text) != null
+}

@@ -1,0 +1,11 @@
+const NO_RESPONSE_REQUESTED = "No response requested."
+
+function AssistantTextMessage(theme: themeTheme.Theme, text: string, leadingPlate: string, width: int): string[] {
+  if (text.trim() == "" || text == NO_RESPONSE_REQUESTED) {
+    return []
+  }
+  if (text == turnCut.INTERRUPT_MESSAGE || text == turnCut.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+    return [InterruptedByUser.InterruptedByUser("")]
+  }
+  return messagesMarkdown.Markdown(theme, text, leadingPlate, theme.text, width)
+}

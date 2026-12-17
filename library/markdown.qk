@@ -2,10 +2,16 @@ type Box = { kind: string, id: int, offset: int, marker: string, size: int, show
 
 type Mark = { mark: string, number: int, end: int }
 
-type Stream = { width: int, parts: string[], boxes: Box[], leaf: string, lines: string[], fence: fence.Fence | null, aligns: string[], held: int, blank: bool, under: int[], said: bool, ids: int, out: string[], fed: int, seen: int, wide: int, kept: string[] }
+type Look = { text: style.Style, code: style.Style, block: style.Style, bullets: string[], bar: string, fences: bool, rule: string }
+
+type Stream = { width: int, look: Look, lead: string, parts: string[], boxes: Box[], leaf: string, lines: string[], fence: fence.Fence | null, aligns: string[], held: int, blank: bool, under: int[], said: bool, ids: int, out: string[], fed: int, seen: int, wide: int, kept: string[] }
 
 function start(width: int): Stream {
-  return { width: width, parts: [], boxes: [], leaf: "", lines: [], fence: null, aligns: [], held: 0, blank: false, under: [], said: false, ids: 0, out: [], fed: 0, seen: -1, wide: 0, kept: [] }
+  return { width: width, look: look(), lead: "", parts: [], boxes: [], leaf: "", lines: [], fence: null, aligns: [], held: 0, blank: false, under: [], said: false, ids: 0, out: [], fed: 0, seen: -1, wide: 0, kept: [] }
+}
+
+function look(): Look {
+  return { text: style.plain(), code: style.role("code"), block: style.role("code"), bullets: ["\u{2022} ", "\u{25e6} "], bar: "\u{2502}", fences: true, rule: "" }
 }
 
 function feed(mut s: Stream, chunk: string): string[] {
@@ -102,11 +108,13 @@ function line(mut s: Stream, raw: string, partial: bool) {
     if (f != null) {
       const rest = text.slice(pos, text.length)
       if (fence.closes(f, rest)) {
-        show(s, fence.foot(f))
+        if (s.look.fences) {
+          show(s, fence.foot(f))
+        }
         s.leaf = ""
         s.fence = null
       } else if (!partial || !fence.closing(f, rest)) {
-        show(s, fence.code(fence.strip(f, rest)))
+        show(s, style.paint(fence.strip(f, rest), s.look.block))
       }
     }
     return
@@ -153,7 +161,9 @@ function line(mut s: Stream, raw: string, partial: bool) {
       shut(s, depth)
       s.leaf = "fence"
       s.fence = f
-      show(s, fence.head(f))
+      if (s.look.fences) {
+        show(s, fence.head(f))
+      }
       return
     }
     const under = para ? underline(text, p) : 0
@@ -166,7 +176,7 @@ function line(mut s: Stream, raw: string, partial: bool) {
     }
     if (ind < 4 && rule(text, p)) {
       shut(s, depth)
-      show(s, style.paint(repeat("─", room(s)), style.role("dim")))
+      show(s, s.look.rule != "" ? s.look.rule : style.paint(repeat("─", room(s)), style.role("dim")))
       return
     }
     const m = ind < 4 ? opener(text, p, para) : null
@@ -239,7 +249,7 @@ function shut(mut s: Stream, depth: int) {
     table(s, lines)
   } else if (leaf == "fence") {
     const f = s.fence
-    if (f != null) {
+    if (f != null && s.look.fences) {
       show(s, fence.foot(f))
     }
   } else if (leaf == "code" && s.held > 0) {
@@ -263,7 +273,8 @@ function item(s: Stream, mark: string, number: int, offset: int, filled: bool): 
       level += 1
     }
   }
-  const bullet = mark == "." || mark == ")" ? String(number) + mark + " " : level % 2 == 0 ? "• " : "◦ "
+  const bullets = s.look.bullets
+  const bullet = mark == "." || mark == ")" ? String(number) + mark + " " : bullets[level % bullets.length]
   return { kind: "item", id: s.ids, offset: offset, marker: bullet, size: wrap.width(bullet), shown: false, filled: filled, mark: mark, number: number }
 }
 
@@ -288,6 +299,10 @@ function bar(): string {
   return style.paint("│", style.role("dim"))
 }
 
+function quoteBar(s: Stream): string {
+  return style.paint(s.look.bar, style.role("dim"))
+}
+
 function put(mut s: Stream, row: string) {
   const width = s.width < 1 ? 1 : s.width
   const limit = width - room(s)
@@ -296,7 +311,7 @@ function put(mut s: Stream, row: string) {
     let kept = ""
     for (let i = 0; i < s.boxes.length && i < s.under.length && s.boxes[i].id == s.under[i]; i += 1) {
       if (s.boxes[i].kind == "quote") {
-        kept = gap + bar()
+        kept = gap + quoteBar(s)
         gap = kept + " "
       } else {
         gap += repeat(" ", s.boxes[i].size)
@@ -306,10 +321,22 @@ function put(mut s: Stream, row: string) {
   }
   s.blank = false
   s.said = true
+  let body = row
+  let first = ""
+  if (s.lead != "") {
+    const space = pending(s)
+    if (body.startsWith(space)) {
+      first = s.lead
+      body = body.slice(space.length)
+    } else {
+      s.out.push(s.lead)
+    }
+    s.lead = ""
+  }
   let lead = ""
   for (let i = 0; i < s.boxes.length; i += 1) {
     if (s.boxes[i].kind == "quote") {
-      lead += bar() + " "
+      lead += quoteBar(s) + " "
     } else if (s.boxes[i].shown) {
       lead += repeat(" ", s.boxes[i].size)
     } else {
@@ -317,7 +344,7 @@ function put(mut s: Stream, row: string) {
       s.boxes[i].shown = true
     }
   }
-  const full = trimmed(lead, limit) + row
+  const full = first + trimmed(lead, limit) + body
   s.out.push(wrap.width(full) > width ? wrap.clip(full, width, "…") : full)
 }
 
@@ -325,8 +352,12 @@ function trimmed(lead: string, limit: int): string {
   return wrap.width(lead) > limit ? wrap.clip(lead, limit, "") : lead
 }
 
+function pending(s: Stream): string {
+  return s.lead == "" ? "" : repeat(" ", wrap.width(s.lead))
+}
+
 function show(mut s: Stream, text: string) {
-  const found = wrap.lines(text, room(s))
+  const found = wrap.lines(pending(s) + text, room(s))
   if (found.length == 0) {
     put(s, "")
   }
@@ -342,7 +373,7 @@ function code(mut s: Stream, text: string) {
   }
   const space = room(s)
   const margin = repeat(" ", space > 8 ? 4 : space / 2)
-  const found = wrap.lines(fence.code(text), space - margin.length)
+  const found = wrap.lines(pending(s) + style.paint(text, s.look.block), space - margin.length)
   if (found.length == 0) {
     put(s, "")
   }
@@ -352,11 +383,12 @@ function code(mut s: Stream, text: string) {
 }
 
 function paragraph(mut s: Stream, lines: string[]) {
-  show(s, quoted(s, paint(markdowninline.spans(lines.join("\n")), style.plain())))
+  show(s, quoted(s, paint(markdowninline.spans(lines.join("\n")), s.look.text, s.look.code)))
 }
 
 function heading(mut s: Stream, level: int, text: string) {
-  show(s, quoted(s, paint(markdowninline.spans(text), level == 1 ? style.role("title") : style.role("heading"))))
+  const shape = level == 1 ? style.role("title") : style.role("heading")
+  show(s, quoted(s, paint(markdowninline.spans(text), { ...s.look.text, bold: true, italic: shape.italic, underline: shape.underline }, s.look.code)))
 }
 
 function quoted(s: Stream, text: string): string {
@@ -368,7 +400,7 @@ function quoted(s: Stream, text: string): string {
   return text
 }
 
-function paint(spans: markdowninline.Span[], base: style.Style): string {
+function paint(spans: markdowninline.Span[], base: style.Style, code: style.Style): string {
   let parts: string[] = []
   let url = ""
   let label = ""
@@ -380,7 +412,7 @@ function paint(spans: markdowninline.Span[], base: style.Style): string {
     }
     let piece = p.text
     if (p.code) {
-      piece = style.paint(piece, style.role("code"))
+      piece = style.paint(piece, code)
     }
     if (p.strike) {
       piece = style.paint(piece, style.role("strike"))
@@ -419,7 +451,7 @@ function table(mut s: Stream, rows: string[]) {
     const found = split(rows[r])
     let row: string[] = []
     for (let c = 0; c < n; c += 1) {
-      const cell = paint(markdowninline.spans(c < found.length ? found[c] : ""), r == 0 ? style.role("strong") : style.plain())
+      const cell = paint(markdowninline.spans(c < found.length ? found[c] : ""), r == 0 ? { ...s.look.text, bold: true } : s.look.text, s.look.code)
       const w = wrap.width(cell)
       if (w > widths[c]) {
         widths[c] = w
@@ -460,11 +492,11 @@ function table(mut s: Stream, rows: string[]) {
     for (let k = 0; k < height; k += 1) {
       let row = bar()
       for (let c = 0; c < n; c += 1) {
-        row += " " + pad(k < lists[c].length ? lists[c][k] : "", widths[c], s.aligns[c]) + " " + bar()
+        row += " " + pad(k < lists[c].length ? lists[c][k] : "", widths[c], r == 0 ? "center" : s.aligns[c]) + " " + bar()
       }
       fit(s, row)
     }
-    if (r == 0 && grid.length > 1) {
+    if (r < grid.length - 1) {
       border(s, "├", "┼", "┤", widths)
     }
   }

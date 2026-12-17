@@ -1,0 +1,25 @@
+function look(theme: themeTheme.Theme, ink: int): markdown.Look {
+  return { text: color.ink(ink), code: color.ink(theme.info), block: color.ink(ink), bullets: ["- "], bar: rowGlyphs.BLOCKQUOTE_BAR, fences: false, rule: "---" }
+}
+
+function Markdown(theme: themeTheme.Theme, text: string, leadingInline: string, ink: int, width: int): string[] {
+  let s = markdown.start(max(1, width))
+  s.look = look(theme, ink)
+  s.lead = leadingInline
+  let out = markdown.feed(s, text)
+  for (const row of markdown.finish(s)) {
+    out.push(row)
+  }
+  return out
+}
+
+function StreamingMarkdown(theme: themeTheme.Theme, text: string, leadingInline: string, width: int): string[] {
+  let s = markdown.start(max(1, width))
+  s.look = look(theme, theme.text)
+  s.lead = leadingInline
+  let out = markdown.feed(s, text)
+  for (const row of markdown.draft(s)) {
+    out.push(row)
+  }
+  return out
+}

@@ -1,0 +1,29 @@
+function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, result: dialog.Part | null, running: bool, plate: string, width: int): string[] {
+  if (call.kind != "call") {
+    return []
+  }
+  const errored = result != null && result.kind == "result" && result.failed
+  const lead = errored ? color.paint(`${glyphs.GLYPH.failed} `, tok.failure) : "  "
+  let head = lead + plate + style.paint(call.name, { ...style.plain(), bold: true })
+  const target = toolTarget(call.text)
+  if (target != "") {
+    head += color.paint(` ${target}`, theme.subtle)
+  }
+  if (running) {
+    head += style.paint(" \u{2026}", style.role("dim"))
+  }
+  return [wrap.width(head) > width ? wrap.clip(head, width, "\u{2026}") : head]
+}
+
+function toolTarget(input: string): string {
+  const given = json.parse(input) catch {
+    return ""
+  }
+  for (const key of ["command", "path", "text", "name", "prompt", "action"]) {
+    const value = given[key]
+    if (value != null && value.kind == "string") {
+      return wrap.plain(value.string).split("\n")[0]
+    }
+  }
+  return ""
+}

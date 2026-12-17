@@ -1,0 +1,32 @@
+const QUEUED_PLATE = "queued  "
+const HELD_PLATE = "held    "
+
+function pad2(n: int): string {
+  return n < 10 ? `0${n}` : `${n}`
+}
+
+function formatClock(at: int | null): string | null {
+  if (at == null) {
+    return null
+  }
+  const c = dates.civil(at)
+  if (c == null) {
+    return null
+  }
+  return `${pad2(c.hour)}:${pad2(c.minute)}:${pad2(c.second)}`
+}
+
+function userHandle(user: string): string {
+  const handle = glyphs.truncateToWidth(user.trim(), 16)
+  return handle == "" ? "you" : handle
+}
+
+function TranscriptNameplate(tok: mercuryTokens.Tokens, agent: bool, user: string, at: int | null): string {
+  const clock = formatClock(at)
+  if (clock == null) {
+    return ""
+  }
+  const name = agent ? "Mercury" : userHandle(user)
+  const nameColor = agent ? tok.accent : tok.accentSoft
+  return color.paint(`${clock} `, mercuryPalette.FAINT) + color.paint("[", mercuryPalette.FAINT) + color.paint(name, nameColor) + color.paint("] ", mercuryPalette.FAINT)
+}

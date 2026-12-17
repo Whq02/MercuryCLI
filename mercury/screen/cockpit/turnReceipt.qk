@@ -1,0 +1,126 @@
+const NO_TOOLS_RAN_WORDS = "no tools ran this turn"
+const OTHER_TOOLS_NAMED = 6
+
+type TurnReceiptCounts = {
+  scratchpadEdits: int,
+  fileEdits: int,
+  adds: int,
+  dels: int,
+  reads: int,
+  searches: int,
+  fetches: int,
+  commands: int,
+  browser: int,
+  agents: int,
+  delegatedTokens: int,
+  tools: Map<string, int>
+}
+
+function emptyCounts(): TurnReceiptCounts {
+  return { scratchpadEdits: 0, fileEdits: 0, adds: 0, dels: 0, reads: 0, searches: 0, fetches: 0, commands: 0, browser: 0, agents: 0, delegatedTokens: 0, tools: new Map() }
+}
+
+function otherToolCalls(tools: Map<string, int>): int {
+  let total = 0
+  for (const [, n] of tools) {
+    if (n > 0) {
+      total += n
+    }
+  }
+  return total
+}
+
+function hasActivity(c: TurnReceiptCounts): bool {
+  return c.scratchpadEdits + c.fileEdits + c.reads + c.searches + c.fetches + c.commands + c.browser + c.agents + otherToolCalls(c.tools) > 0
+}
+
+function otherToolsLine(c: TurnReceiptCounts): string {
+  let named: [string, int][] = []
+  for (const [name, n] of c.tools) {
+    if (n > 0) {
+      named.push([name, n])
+    }
+  }
+  named.sort((a, b) => a[1] != b[1] ? b[1] - a[1] : a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
+  let shown: string[] = []
+  for (let i = 0; i < named.length && i < OTHER_TOOLS_NAMED; i += 1) {
+    shown.push(`${named[i][0]} \u{d7}${named[i][1]}`)
+  }
+  const rest = named.length - shown.length
+  return rest > 0 ? `${shown.join(" \u{b7} ")} \u{b7} +${rest} more tools` : shown.join(" \u{b7} ")
+}
+
+function formatDelegatedTokens(tokens: int): string {
+  if (tokens >= 1000000) {
+    return `${tenths(tokens, 100000)}M`
+  }
+  if (tokens >= 1000) {
+    return `${tenths(tokens, 100)}k`
+  }
+  return `${tokens}`
+}
+
+function tenths(n: int, unit: int): string {
+  const scaled = (n + unit / 2) / unit
+  return `${scaled / 10}.${scaled % 10}`
+}
+
+function delegatedSpendLine(c: TurnReceiptCounts): string {
+  if (c.agents == 0 && c.delegatedTokens == 0) {
+    return ""
+  }
+  let parts = [`${c.agents} crewmate${c.agents == 1 ? "" : "s"}`]
+  if (c.delegatedTokens > 0) {
+    parts.push(`${formatDelegatedTokens(c.delegatedTokens)} tokens`)
+  }
+  return parts.join(" \u{b7} ")
+}
+
+function formatContextDelta(delta: int): string {
+  return `ctx ${delta < 0 ? "\u{2212}" : "+"}${formatDelegatedTokens(delta < 0 ? 0 - delta : delta)}`
+}
+
+function promptTokensOf(usage: dialog.Usage | null): int {
+  if (usage == null || usage.input <= 0) {
+    return -1
+  }
+  return usage.input
+}
+
+function countToolUse(mut c: TurnReceiptCounts, name: string) {
+  switch (name) {
+    case "read":
+      c.reads += 1
+    case "search":
+      c.searches += 1
+    case "shell":
+      c.commands += 1
+    case "write", "replace":
+      return
+    default:
+      c.tools.set(name, (c.tools.get(name) ?? 0) + 1)
+  }
+}
+
+function countEdit(mut c: TurnReceiptCounts, call: dialog.Part) {
+  if (call.kind != "call") {
+    return
+  }
+  c.fileEdits += 1
+  if (call.name != "replace") {
+    return
+  }
+  const input = json.parse(call.text) catch {
+    return
+  }
+  const before = input["old"]
+  const after = input["new"]
+  if (before == null || before.kind != "string" || after == null || after.kind != "string") {
+    return
+  }
+  const change = difference.between(before.string, after.string)
+  for (const step of change.changes) {
+    c.adds += step.added
+    c.dels += step.removed
+  }
+}

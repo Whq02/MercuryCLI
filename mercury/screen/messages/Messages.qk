@@ -1,11 +1,239 @@
-type State = { scroll: int }
+const PAGE_OVERLAP_ROWS = 2
+const TOP = 1000000000
 
-failure NotYet { asked: string }
+type State = { scroll: int, expanded: bool }
 
-function start(): State {
-  return { scroll: 0 }
+type Row =
+  | { kind: "prompt", at: int | null, text: string }
+  | { kind: "cut", why: string }
+  | { kind: "thinking", text: string }
+  | { kind: "reply", at: int | null, text: string, live: bool }
+  | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool }
+  | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null }
+
+type Walk = {
+  rows: Row[],
+  anchored: bool,
+  replied: bool,
+  previousPrompt: int,
+  turnPrompt: int,
+  baselineUnknown: bool
 }
 
-function rows(state: AppStateStore.AppState, width: int, height: int): string[] fails NotYet {
-  fail NotYet { asked: `rows of ${state.history.length} turns at ${width}x${height}` }
+function start(): State {
+  return { scroll: 0, expanded: false }
+}
+
+function press(mut s: State, key: keys.Key, height: int): bool {
+  const page = max(1, height - PAGE_OVERLAP_ROWS)
+  if (key.name == "pageup") {
+    s.scroll = min(TOP, s.scroll + page)
+    return true
+  }
+  if (key.name == "pagedown") {
+    s.scroll = max(0, s.scroll - page)
+    return true
+  }
+  if (key.name == "home" && key.ctrl) {
+    s.scroll = TOP
+    return true
+  }
+  if ((key.name == "end" && key.ctrl) || (key.name == "down" && key.alt)) {
+    s.scroll = 0
+    return true
+  }
+  if (key.name == "text" && key.text == "o" && key.ctrl) {
+    s.expanded = !s.expanded
+    return true
+  }
+  return false
+}
+
+function rows(state: AppStateStore.AppState, width: int, height: int): string[] {
+  if (width < 1 || height < 1) {
+    return []
+  }
+  const tok = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const list = compose(state.history, state.live)
+  const scroll = max(0, state.messages.scroll)
+  const want = height + scroll
+  let pieces: string[][] = []
+  let count = 0
+  let i = list.length - 1
+  while (i >= 0 && count < want) {
+    const drawn = draw(tok, theme, list, i, state.user, state.messages.expanded, width)
+    pieces.push(drawn)
+    count += drawn.length
+    i -= 1
+  }
+  let all: string[] = []
+  for (let k = pieces.length - 1; k >= 0; k -= 1) {
+    for (const row of pieces[k]) {
+      all.push(row)
+    }
+  }
+  const bottom = max(min(height, all.length), all.length - scroll)
+  return all.slice(max(0, bottom - height), bottom)
+}
+
+function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {
+  let results: Map<string, dialog.Part> = new Map()
+  for (const turn of history) {
+    if (turn.role == "user") {
+      for (const part of turn.parts) {
+        if (part.kind == "result") {
+          results.set(part.id, part)
+        }
+      }
+    }
+  }
+  for (const part of live.results) {
+    if (part.kind == "result" && !results.has(part.id)) {
+      results.set(part.id, part)
+    }
+  }
+  let calls: Map<string, dialog.Part> = new Map()
+  let w: Walk = { rows: [], anchored: false, replied: false, previousPrompt: -1, turnPrompt: -1, baselineUnknown: false }
+  let tally = turnReceipt.emptyCounts()
+  for (const turn of history) {
+    if (turn.role == "user") {
+      if (isTurnBoundary(turn)) {
+        settle(w, tally)
+        w.anchored = true
+      }
+      for (const part of turn.parts) {
+        if (part.kind == "text") {
+          const cut = turnCut.turnCutOfText(part.text)
+          if (cut != null) {
+            w.rows.push({ kind: "cut", why: turnCut.turnCutWhy(cut) })
+          } else if (part.text.trim() != "") {
+            w.rows.push({ kind: "prompt", at: turn.at, text: part.text })
+          }
+        } else if (part.kind == "result" && !part.failed) {
+          const call = calls.get(part.id)
+          if (call != null && call.kind == "call" && (call.name == "write" || call.name == "replace")) {
+            turnReceipt.countEdit(tally, call)
+          }
+        }
+      }
+    } else {
+      const prompt = turnReceipt.promptTokensOf(turn.usage)
+      if (prompt >= 0) {
+        w.turnPrompt = prompt
+      }
+      for (const part of turn.parts) {
+        if (part.kind == "thinking") {
+          if (part.text != "") {
+            w.rows.push({ kind: "thinking", text: part.text })
+          }
+        } else if (part.kind == "text") {
+          w.rows.push({ kind: "reply", at: turn.at, text: part.text, live: false })
+          const said = part.text.trim()
+          if (said != "" && said != AssistantTextMessage.NO_RESPONSE_REQUESTED) {
+            w.replied = true
+          }
+        } else if (part.kind == "call") {
+          calls.set(part.id, part)
+          turnReceipt.countToolUse(tally, part.name)
+          w.rows.push({ kind: "call", at: turn.at, call: part, result: results.get(part.id), running: live.running.includes(part.id) })
+        }
+      }
+    }
+  }
+  for (const block of live.blocks) {
+    if (block.kind == "thinking") {
+      w.rows.push({ kind: "thinking", text: block.text })
+    } else if (block.kind == "text") {
+      w.rows.push({ kind: "reply", at: null, text: block.text, live: true })
+    } else {
+      w.rows.push({ kind: "call", at: null, call: dialog.call(block.id, block.name, block.text), result: null, running: true })
+    }
+  }
+  if (!live.busy || turnReceipt.hasActivity(tally)) {
+    settle(w, tally)
+  }
+  return w.rows
+}
+
+function isTurnBoundary(turn: dialog.Turn): bool {
+  let said = false
+  for (const part of turn.parts) {
+    if (part.kind == "result") {
+      return false
+    }
+    if (part.kind == "text" && part.text.trim() != "") {
+      said = true
+    }
+  }
+  return said
+}
+
+function settle(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts) {
+  let delta: int | null = null
+  if (w.turnPrompt >= 0) {
+    if (!(w.baselineUnknown && w.previousPrompt < 0)) {
+      delta = w.turnPrompt - max(0, w.previousPrompt)
+    }
+    w.previousPrompt = w.turnPrompt
+    w.turnPrompt = -1
+    w.baselineUnknown = false
+  }
+  const active = turnReceipt.hasActivity(tally)
+  if ((w.replied || active) && w.previousPrompt < 0) {
+    w.baselineUnknown = true
+  }
+  if (active || (w.replied && w.anchored)) {
+    w.rows.push({ kind: "receipt", counts: tally, delta })
+  }
+  tally = turnReceipt.emptyCounts()
+  w.replied = false
+}
+
+function userSide(row: Row): bool {
+  return row.kind == "prompt" || row.kind == "cut"
+}
+
+function agentSide(row: Row): bool {
+  return row.kind == "reply" || row.kind == "thinking" || row.kind == "call"
+}
+
+function isAssistantContinuationRow(list: Row[], index: int): bool {
+  if (index <= 0 || index >= list.length) {
+    return false
+  }
+  return agentSide(list[index]) && agentSide(list[index - 1]) && list[index - 1].kind == "reply"
+}
+
+function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, list: Row[], index: int, user: string, expanded: bool, width: int): string[] {
+  const row = list[index]
+  const addMargin = index > 0 && !(userSide(row) && userSide(list[index - 1]))
+  const continuation = isAssistantContinuationRow(list, index)
+  let body: string[] = []
+  switch (row.kind) {
+    case "prompt":
+      body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, false, user, row.at), row.text, width)
+    case "cut":
+      body = MessageResponse.MessageResponse(InterruptedByUser.InterruptedByUser(row.why), width, 1)
+    case "thinking":
+      body = AssistantThinkingMessage.AssistantThinkingMessage(theme, row.text, expanded, width)
+    case "reply": {
+      if (row.live) {
+        body = LiveStreamingTail.LiveStreamingTail(tok, theme, row.text, width)
+      } else {
+        const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, true, user, row.at)
+        body = AssistantTextMessage.AssistantTextMessage(theme, row.text, plate, width)
+      }
+    }
+    case "call": {
+      const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, true, user, row.at)
+      body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, row.call, row.result, row.running, plate, width)
+    }
+    case "receipt":
+      body = [TurnReceiptRow.TurnReceiptRow(tok, row.counts, row.delta)]
+  }
+  if (body.length == 0) {
+    return []
+  }
+  return addMargin ? ["", ...body] : body
 }

@@ -1,0 +1,16 @@
+function HighlightedThinkingText(tok: mercuryTokens.Tokens, nameplate: string, text: string, width: int): string[] {
+  const pointer = color.paint(`${glyphs.GLYPH.prompt} `, tok.accent)
+  let out: string[] = []
+  const lines = text.split("\n")
+  for (let i = 0; i < lines.length; i += 1) {
+    const lead = i == 0 ? nameplate + pointer : ""
+    const found = wrap.lines(lead + color.paint(lines[i], tok.accentSoft), width)
+    if (found.length == 0) {
+      out.push("")
+    }
+    for (const row of found) {
+      out.push(row)
+    }
+  }
+  return out
+}

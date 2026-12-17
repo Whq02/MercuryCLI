@@ -1,0 +1,50 @@
+function plural(n: int, word: string, many: string): string {
+  return n == 1 ? word : many
+}
+
+function TurnReceiptRow(tok: mercuryTokens.Tokens, c: turnReceipt.TurnReceiptCounts, contextDelta: int | null): string {
+  let parts: string[] = []
+  let delta = ""
+  if (c.adds > 0) {
+    delta += color.paint(` +${c.adds}`, tok.success)
+  }
+  if (c.dels > 0) {
+    delta += color.paint(` \u{2212}${c.dels}`, tok.failure)
+  }
+  if (c.scratchpadEdits > 0) {
+    parts.push(`${c.scratchpadEdits} scratchpad ${plural(c.scratchpadEdits, "edit", "edits")}${c.fileEdits == 0 ? delta : ""}`)
+  }
+  if (c.fileEdits > 0) {
+    parts.push(`${c.fileEdits} file ${plural(c.fileEdits, "edit", "edits")}${delta}`)
+  }
+  if (c.reads > 0) {
+    parts.push(`${c.reads} ${plural(c.reads, "read", "reads")}`)
+  }
+  if (c.searches > 0) {
+    parts.push(`${c.searches} ${plural(c.searches, "search", "searches")}`)
+  }
+  if (c.fetches > 0) {
+    parts.push(`${c.fetches} ${plural(c.fetches, "fetch", "fetches")}`)
+  }
+  if (c.commands > 0) {
+    parts.push(`${c.commands} shell ${plural(c.commands, "command", "commands")}`)
+  }
+  if (c.browser > 0) {
+    parts.push(`${c.browser} browser ${plural(c.browser, "action", "actions")}`)
+  }
+  const others = turnReceipt.otherToolsLine(c)
+  if (others != "") {
+    parts.push(others)
+  }
+  const delegated = turnReceipt.delegatedSpendLine(c)
+  if (delegated != "") {
+    parts.push(delegated)
+  }
+  if (parts.length == 0) {
+    parts.push(turnReceipt.NO_TOOLS_RAN_WORDS)
+  }
+  if (contextDelta != null) {
+    parts.push(turnReceipt.formatContextDelta(contextDelta))
+  }
+  return style.paint(`${rowGlyphs.BULLET_OPERATOR} ${parts.join(" \u{b7} ")}`, style.role("dim"))
+}
