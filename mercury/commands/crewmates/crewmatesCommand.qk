@@ -66,6 +66,7 @@ function card(seat: helmLanesModelTypes.CrewSeat, now: int): string uses files {
     `  model  ${modelOf(seat)}`,
     `  state  ${seat.state} \u{b7} ${elapsedOf(seat, now)}`,
     `  usage  ${usageOf(seat)}`,
+    `  ${seat.state == "running" ? "doing" : "last "}  ${wordOf(seat) == "" ? "\u{2014}" : wordOf(seat)}`,
     `  copy   ${crew.HOME}/${seat.name}/work`,
     `  board  ${crew.board(seat.name)}`
   ]

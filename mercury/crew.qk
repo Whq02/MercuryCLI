@@ -12,6 +12,7 @@ type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doi
 let seats: Map<string, int> = new Map()
 let offering = true
 let roster: helmLanesModelTypes.CrewSeat[] = []
+let faults: Map<string, string> = new Map()
 
 function kit(): dialog.Tool[] {
   let offered: dialog.Tool[] = []
@@ -192,8 +193,18 @@ function failed(crew: Crew, text: string) uses screen {
     chat.failed(text)
   } else {
     chat.say(`seat ${crew.name}: ${text}`)
-    chat.crewed(change(crew.name, { last: brief(text) }))
+    blame(crew.name, text)
   }
+}
+
+door function blame(name: string, why: string) {
+  faults.set(name, why)
+}
+
+door function blamed(name: string): string {
+  const why = faults.get(name) ?? ""
+  faults.delete(name)
+  return why
 }
 
 function activity(call: dialog.Part): string {
@@ -264,9 +275,9 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
   if (!mailbox.write({ from: LEAD, to: name, kind: "ask", text: task })) {
     fail tools.Refused { why: prompts.cannotLaunch(name) }
   }
-  hold(name, begin(on, name, crew.allowed, start))
   const shown = brief(engineModel.renderModelName(on.selector))
   chat.crewed(enrol(name, shown, on.label, clock.now()))
+  hold(name, begin(on, name, crew.allowed, start))
   return prompts.launched(name, made, on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.adjustedFrom, shown, on.effort))
 }
 
@@ -518,8 +529,10 @@ function seat(on: callModelRouter.Opened, name: string, allowed: bool, start: in
       } catch (e) {
         chat.say(`seat ${name}: its turn stopped`)
       }
-      const said = report(request, status)
-      chat.crewed(change(name, status == 0 ? { state: "idle", doing: "", last: brief(said) } : status == 130 ? { state: "idle", doing: "", last: INTERRUPTED } : said == prompts.TURN_FAILED ? { state: "failed", doing: "" } : { state: "failed", doing: "", last: brief(said) }))
+      const why = blamed(name)
+      const spoken = report(request, status)
+      const said = status == 0 || status == 130 || why == "" ? spoken : spoken == prompts.TURN_FAILED ? why : `${spoken}\n${why}`
+      chat.crewed(change(name, status == 0 ? { state: "idle", doing: "", last: brief(said) } : status == 130 ? { state: "idle", doing: "", last: INTERRUPTED } : { state: "failed", doing: "", last: brief(why == "" ? said : why) }))
       try {
         mailbox.write({ from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: said })
       } catch (e: Interrupted) {
