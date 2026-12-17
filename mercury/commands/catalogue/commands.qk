@@ -5,6 +5,7 @@ type Command = { type: CommandType, name: string, aliases: string[], description
 const COMMANDS: Command[] = [
   { type: "local", name: "clear", aliases: ["reset", "new"], description: "Start fresh \u{2014} drop this conversation and reclaim its context", argumentHint: "", immediate: false, isHidden: false },
   { type: "local", name: "compact", aliases: [], description: "Compact the conversation \u{2014} /compact [instructions for summarization]", argumentHint: "[instructions for summarization]", immediate: false, isHidden: false },
+  { type: "local-jsx", name: "crewmates", aliases: [], description: "Crew \u{2014} the session's crewmates live; on or off flips whether this session may spawn them", argumentHint: "[on|off]", immediate: false, isHidden: false },
   { type: "local", name: "config", aliases: ["settings"], description: "Open the config popup", argumentHint: "", immediate: false, isHidden: false },
   { type: "local", name: "handoff", aliases: [], description: "Write a note for the next session and start it fresh", argumentHint: "", immediate: false, isHidden: false },
   { type: "local-jsx", name: "copy", aliases: [], description: "Copy the last reply to the clipboard, whole (/copy 2 the one before, /copy code the last code block)", argumentHint: "[N | code]", immediate: false, isHidden: false },

@@ -65,6 +65,8 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
       return unbuilt(command)
     case "config":
       return unbuilt(command)
+    case "crewmates":
+      return crewmatesCommand.call(args, chatting)
     case "handoff":
       return unbuilt(command)
     case "copy":

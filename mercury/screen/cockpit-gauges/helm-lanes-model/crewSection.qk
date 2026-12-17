@@ -2,19 +2,6 @@ const CREW_ROWS = 6
 const LEAD_ROW_NAME = "Mercury Lead"
 const DETAIL_INDENT = "    "
 
-function formatTokens(n: int): string {
-  if (n < 1000) {
-    return `${n}`
-  }
-  let unit = "k"
-  let tenths = (n + 50) / 100
-  if (tenths >= 10000) {
-    unit = "m"
-    tenths = (n + 50000) / 100000
-  }
-  return tenths % 10 == 0 ? `${tenths / 10}${unit}` : `${tenths / 10}.${tenths % 10}${unit}`
-}
-
 function alive(seat: helmLanesModelTypes.CrewSeat): bool {
   return seat.state == "running" || seat.state == "idle"
 }
@@ -78,7 +65,7 @@ function crewSection(facts: helmLanesModelSections.SectionFacts): helmLanesModel
     rows.push({
       kind: "rail", key: `crew:${seat.name}`, glyph: live ? glyphs.GLYPH.busy : " ", glyphColor: live ? tok.success : tok.textMuted, glyphLive: live,
       name: seat.name, nameColor: greyed ? tok.textMuted : tok.textPrimary, nameBold: false,
-      verb: live && seat.tokens > 0 ? `${formatTokens(seat.tokens)} context` : seat.state,
+      verb: live && seat.tokens > 0 ? `${liveCounterWords.formatTokens(seat.tokens)} context` : seat.state,
       verbColor: greyed ? tok.textMuted : failed ? tok.failure : tok.success,
       directActivate: true, row: { kind: "crewmate", id: seat.name, label: seat.name }
     })
