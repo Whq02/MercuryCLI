@@ -583,7 +583,7 @@ function line(row: string): Line {
 }
 
 function asked(selector: string, name: string, effort: string): dialog.Request {
-  return { model: selector, instructions: prompts.seat(name, HOME), history: [], tools: kit(), maxOutput: 0, effort, seat: name }
+  return { model: selector, systemPrompt: [prompts.seat(name, HOME)], history: [], tools: kit(), maxOutput: 0, effort, seat: name }
 }
 
 function seat(on: callModelRouter.Opened, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {

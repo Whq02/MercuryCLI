@@ -44,7 +44,7 @@ function formatModelWindow(tokens: int): string {
 
 function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, theme: themeTheme.Theme): ContextData {
   const window = factsCapabilities.resolveContextWindow(request.model).effectiveWindow
-  const systemPromptTokens = rough(request.instructions)
+  const systemPromptTokens = rough(dialog.instructions(request))
   const builtinToolTokens = toolTokens(request.tools)
   const messageTokens = roughTokenEstimation.roughTokenCountEstimationForMessages(history)
   let categories: Category[] = []
@@ -157,7 +157,7 @@ function ContextVisualization(data: ContextData, signedOut: bool, columns: int):
   return `${lines.join("\n")}\n`
 }
 
-function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, random {
   const history = conversation.history(chatting.kept.record)
   const request = chat.offered(chatting)
   const data = analyzeContextUsage(history, request, useMercuryTokens.theme())

@@ -58,9 +58,9 @@ function body(r: dialog.Request): string {
     }
   }
   out.push("],\"stream\":true,\"store\":false")
-  if (r.instructions != "") {
+  if (dialog.instructions(r) != "") {
     out.push(",\"system_instruction\":")
-    json.quote(r.instructions, out)
+    json.quote(dialog.instructions(r), out)
   }
   for (let i = 0; i < r.tools.length; i += 1) {
     out.push(i == 0 ? ",\"tools\":[{\"type\":\"function\",\"name\":" : ",{\"type\":\"function\",\"name\":")

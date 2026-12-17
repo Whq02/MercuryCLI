@@ -1,0 +1,34 @@
+type ComposerStaticSection = { name: string, cacheClass: behaviourContract.BehaviourCacheClass, text: string | null }
+
+type ComposerDynamicSpec = { name: string, cacheClass: behaviourContract.BehaviourCacheClass }
+
+type NamedSection = { name: string, text: string }
+
+type ComposerResolved = { text: string | null }
+
+type PromptParts = {
+  staticSections: ComposerStaticSection[],
+  dynamicBoundary: string[],
+  dynamicSpecs: ComposerDynamicSpec[],
+  dynamicResolved: ComposerResolved[],
+  wrapperSections: NamedSection[],
+  modeSections: NamedSection[],
+  antiSycSections: string[]
+}
+
+function composeSystemPrompt(parts: PromptParts, sessionId: string): string[] {
+  const contract = behaviourContract.buildBehaviourContract(parts, sessionId)
+  behaviourContract.registerComposedContract(contract)
+  const composed = behaviourContract.renderAnthropicSections(contract)
+  let absentDynamic: promptProvenance.AbsentDynamic[] = []
+  for (let i = 0; i < parts.dynamicSpecs.length; i += 1) {
+    if (i >= parts.dynamicResolved.length || parts.dynamicResolved[i].text == null) {
+      absentDynamic.push({ name: parts.dynamicSpecs[i].name, reason: "computed null (capability gated off or nothing to say)" })
+    }
+  }
+  try {
+    promptProvenance.recordPromptComposition({ contract, composedSegments: composed, absentDynamic })
+  } catch (e: promptProvenance.NotYet) {
+  }
+  return composed
+}

@@ -6,18 +6,10 @@ const REFRESH_SETTLE_MS = 30000
 
 let expiresAt = 0
 let refreshedAt = 0
-let session = ""
 let account = ""
 
 door function accountUuid(): string {
   return account
-}
-
-door function sessionId(): string uses random {
-  if (session == "") {
-    session = uuid(random.bytes(16))
-  }
-  return session
 }
 
 function uuid(bytes: int[]): string {

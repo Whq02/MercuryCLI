@@ -115,7 +115,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     return refused(chatting, NO_MESSAGES_TO_FOLD)
   }
   const request = chat.offered(chatting)
-  const fixed = contextCommand.rough(request.instructions) + contextCommand.toolTokens(request.tools)
+  const fixed = contextCommand.rough(dialog.instructions(request)) + contextCommand.toolTokens(request.tools)
   const context = messageContextFill.messageContextFill(history).tokens
   const budget = verbatimTail.getFoldTailTokenBudget(factsCapabilities.resolveContextWindow(chatting.selector).effectiveWindow)
   const tail = verbatimTail.computeVerbatimRecentTail(history, budget)

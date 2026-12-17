@@ -55,8 +55,8 @@ function body(r: dialog.Request): string | null {
 
 function user(r: dialog.Request, parts: dialog.Part[], first: bool, specs: string[], mut out: string[]): bool {
   let texts: string[] = []
-  if (first && r.instructions != "") {
-    texts.push(r.instructions)
+  if (first && dialog.instructions(r) != "") {
+    texts.push(dialog.instructions(r))
   }
   let images: string[] = []
   let results: string[] = []

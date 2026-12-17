@@ -51,10 +51,10 @@ door function road(id: string, seat: string): anthropicClient.Road uses files, s
     return anthropicClient.keyRoad()
   }
   if (id == "anthropic" && oauthLifecycle.subscribed()) {
-    return { kind: "claude", session: oauthLifecycle.sessionId(), request: oauthLifecycle.uuid(random.bytes(16)), entrypoint: requestHeaders.getEntrypoint(), account: oauthLifecycle.accountUuid() }
+    return { kind: "claude", session: processState.getSessionId(), request: oauthLifecycle.uuid(random.bytes(16)), entrypoint: requestHeaders.getEntrypoint(), account: oauthLifecycle.accountUuid() }
   }
   if (id == "openai" && openaiAccounts.subscribed()) {
-    return { kind: "chatgpt", session: openaiConversation.openaiConversationHeader(oauthLifecycle.sessionId(), seat), request: "", entrypoint: requestHeaders.getEntrypoint(), account: openaiAccounts.readAuthFile().accountId ?? "" }
+    return { kind: "chatgpt", session: openaiConversation.openaiConversationHeader(processState.getSessionId(), seat), request: "", entrypoint: requestHeaders.getEntrypoint(), account: openaiAccounts.readAuthFile().accountId ?? "" }
   }
   return anthropicClient.keyRoad()
 }

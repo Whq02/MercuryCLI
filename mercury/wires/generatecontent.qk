@@ -72,9 +72,9 @@ function body(r: dialog.Request): string | null {
     }
   }
   out.push("]")
-  if (r.instructions != "") {
+  if (dialog.instructions(r) != "") {
     out.push(",\"systemInstruction\":{\"parts\":[{\"text\":")
-    json.quote(r.instructions, out)
+    json.quote(dialog.instructions(r), out)
     out.push("}]}")
   }
   for (let i = 0; i < r.tools.length; i += 1) {

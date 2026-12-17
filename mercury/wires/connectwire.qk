@@ -75,7 +75,7 @@ function body(r: dialog.Request): string | null {
     const said = words.join("\n")
     add(prompts, { source: speaker ? 2 : 1, texts: said == "" ? [] : [said], calls: calls, images: images, reply: "" })
   }
-  let first: string[] = [r.instructions]
+  let first: string[] = [dialog.instructions(r)]
   if (r.history.length > 0) {
     for (const part of r.history[0].parts) {
       switch (part.kind) {
@@ -86,7 +86,7 @@ function body(r: dialog.Request): string | null {
   }
   const cascade = uuid(first.join("\0"))
   let out: string[] = []
-  field(out, 2, r.instructions)
+  field(out, 2, dialog.instructions(r))
   for (let i = 0; i < prompts.length; i += 1) {
     const p = prompts[i]
     let message: string[] = []

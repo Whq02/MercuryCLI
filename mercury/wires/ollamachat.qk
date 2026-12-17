@@ -10,10 +10,10 @@ function body(r: dialog.Request): string | null {
   json.quote(r.model, out)
   out.push(",\"messages\":[")
   let sent = 0
-  if (r.instructions != "") {
+  if (dialog.instructions(r) != "") {
     begin(out, sent, "system")
     out.push(",\"content\":")
-    json.quote(r.instructions, out)
+    json.quote(dialog.instructions(r), out)
     out.push("}")
   }
   let names: Map<string, string> = new Map()

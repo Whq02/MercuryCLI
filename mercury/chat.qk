@@ -272,22 +272,22 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
   }
 }
 
-function initial(selector: string): dialog.Request {
-  return { model: selector, instructions: prompts.SYSTEM, history: [], tools: tools.catalogue(), maxOutput: 0, effort: "" }
+function initial(selector: string): dialog.Request uses random {
+  return { model: selector, systemPrompt: defaultSystemPrompt.getSystemPrompt(null, processState.getSessionId()), history: [], tools: tools.catalogue(), maxOutput: 0, effort: "" }
 }
 
-function briefed(selector: string): dialog.Request {
-  const request = crew.offer(initial(selector))
+function briefed(selector: string): dialog.Request uses random {
   const entry = lineage.page()
-  return entry == "" ? request : { ...request, instructions: `${request.instructions}\n\n${entry}` }
+  return { ...crew.offer(initial(selector)), systemPrompt: defaultSystemPrompt.getSystemPrompt(entry == "" ? null : entry, processState.getSessionId()) }
 }
 
-function offered(chatting: Chatting): dialog.Request {
+function offered(chatting: Chatting): dialog.Request uses random {
   return briefed(chatting.selector)
 }
 
 function joined(record: string, selector: string) uses files, shell, clock {
   const past = conversation.past(record)
+  processState.switchSession(processState.sessionIdFor(`${record}#${past.began}`))
   const lines = past.history.length > 0 ? conversation.sent(record) : []
   lineage.join(record, past.began, selector, past.history.length > 0, lines.length > 0 ? lines[lines.length - 1] : "", clock.now())
 }

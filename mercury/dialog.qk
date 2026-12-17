@@ -6,11 +6,15 @@ type Part =
   | { kind: "result", id: string, text: string, failed: bool }
   | { kind: "image", media: string, data: string }
 type Turn = { role: string, parts: Part[], at?: int, usage?: Usage }
-type Request = { model: string, instructions: string, history: Turn[], tools: Tool[], maxOutput: int, effort: string, seat?: string, cacheKey?: string }
+type Request = { model: string, systemPrompt: string[], history: Turn[], tools: Tool[], maxOutput: int, effort: string, seat?: string, cacheKey?: string }
 type Usage = { input: int, output: int, cached: int, reasoning: int, total: int, written: int }
 type Fault = { kind: string, message: string, retryMs: int }
 type Event = { kind: string, index: int, id: string, name: string, text: string, usage: Usage | null, fault: Fault | null }
 type Reply = { parts: Part[], stop: string, usage: Usage, fault: Fault | null }
+
+function instructions(r: Request): string {
+  return r.systemPrompt.join("\n\n")
+}
 
 function text(value: string): Part {
   return { kind: "text", id: "", text: value }

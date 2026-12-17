@@ -68,8 +68,8 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   }
   let out: string[] = []
   put(out, "{\"model\":", r.model)
-  if (r.instructions != "") {
-    put(out, ",\"instructions\":", r.instructions)
+  if (dialog.instructions(r) != "") {
+    put(out, ",\"instructions\":", dialog.instructions(r))
   }
   out.push(",\"input\":[")
   let gap = ""

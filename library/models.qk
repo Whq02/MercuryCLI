@@ -25,7 +25,7 @@ door function ask(r: Request): Answer uses models fails ModelError {
     }
   }
   const system = r.system
-  const reply = send({ model: r.model, instructions: system == null ? "" : system, history: [{ role: "user", parts: [dialog.text(r.prompt)] }], tools: offered, maxOutput: 0, effort: "" })
+  const reply = send({ model: r.model, systemPrompt: system == null ? [] : [system], history: [{ role: "user", parts: [dialog.text(r.prompt)] }], tools: offered, maxOutput: 0, effort: "" })
   let said: string[] = []
   let call: Call | null = null
   for (const part of reply.parts) {
@@ -74,7 +74,7 @@ door function answer(model: string, system: string, messages: string, tools: str
   for (const message of wirecore.list(wirecore.parse(`{"messages":${messages}}`), "messages")) {
     history.push(turn(message, offered.length == 1 ? offered[0].name : ""))
   }
-  const got = send({ model: model, instructions: system, history: history, tools: offered, maxOutput: 0, effort: "" })
+  const got = send({ model: model, systemPrompt: system == "" ? [] : [system], history: history, tools: offered, maxOutput: 0, effort: "" })
   let said: string[] = []
   let calls: json.Value[] = []
   for (const part of got.parts) {

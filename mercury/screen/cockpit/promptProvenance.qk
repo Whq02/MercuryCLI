@@ -1,0 +1,9 @@
+failure NotYet { asked: string }
+
+type AbsentDynamic = { name: string, reason: string }
+
+type PromptComposition = { contract: behaviourContract.BehaviourContract, composedSegments: string[], absentDynamic: AbsentDynamic[] }
+
+function recordPromptComposition(composition: PromptComposition) fails NotYet {
+  fail NotYet { asked: `the record of how the ${composition.composedSegments.length} sections of this system text were composed` }
+}

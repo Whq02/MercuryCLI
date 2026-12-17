@@ -24,9 +24,9 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   json.quote(r.model, out)
   out.push(",\"messages\":[")
   let gap = ""
-  if (r.instructions != "") {
+  if (dialog.instructions(r) != "") {
     out.push("{\"role\":\"system\",\"content\":")
-    json.quote(r.instructions, out)
+    json.quote(dialog.instructions(r), out)
     out.push("}")
     gap = ","
   }

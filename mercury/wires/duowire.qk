@@ -18,7 +18,7 @@ function body(r: dialog.Request, workflow: string): string | null {
     offered.push(`{"name":${name},"description":${wirecore.quote(tool.description)},"inputSchema":${wirecore.quote(tool.schema)}}`)
     names.push(name)
   }
-  let system = r.instructions
+  let system = dialog.instructions(r)
   if (lone == null) {
     system = system == "" ? prompts.DUO_FRAME : `${system}\n\n${prompts.DUO_FRAME}`
   }

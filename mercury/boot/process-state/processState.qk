@@ -1,0 +1,16 @@
+let sessionId = ""
+
+door function getSessionId(): string uses random {
+  if (sessionId == "") {
+    sessionId = oauthLifecycle.uuid(random.bytes(16))
+  }
+  return sessionId
+}
+
+door function switchSession(id: string) {
+  sessionId = id
+}
+
+function sessionIdFor(transcript: string): string {
+  return oauthLifecycle.uuid(shash256.digest(transcript.bytes()))
+}

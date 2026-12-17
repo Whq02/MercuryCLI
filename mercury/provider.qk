@@ -108,7 +108,7 @@ function cacheKey(request: dialog.Request, road: anthropicClient.Road): string u
     providerScope: `openai:${road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key"}`,
     servedModel: request.model,
     projectPath: shell.env("PWD") ?? "",
-    behaviorContractDigest: cacheDomain.digest(request.instructions, 16),
+    behaviorContractDigest: cacheDomain.digest(dialog.instructions(request), 16),
     toolSchemaDigest: cacheDomain.digest(schemas.join("\0"), 16),
     profileId: ""
   })

@@ -29,9 +29,9 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
     json.quote(attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages(r.history), road.entrypoint), out)
     out.push("}")
   }
-  if (r.instructions != "") {
+  if (dialog.instructions(r) != "") {
     out.push(signed ? ",{\"type\":\"text\",\"text\":" : "{\"type\":\"text\",\"text\":")
-    json.quote(r.instructions, out)
+    json.quote(dialog.instructions(r), out)
     out.push("}")
   }
   out.push("],\"tools\":[")

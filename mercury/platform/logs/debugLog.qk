@@ -1,0 +1,7 @@
+failure NotYet { asked: string }
+
+type DebugLogLevel = "verbose" | "debug" | "info" | "warn" | "error"
+
+function logForDebugging(message: string, level: DebugLogLevel) fails NotYet {
+  fail NotYet { asked: `the debug log, for a line at level ${level} of ${message.length} characters` }
+}

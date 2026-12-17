@@ -147,7 +147,7 @@ function help(): int uses screen {
   return 0
 }
 
-function told(words: string[]): int uses screen {
+function told(words: string[]): int uses screen, random {
   const loopback = words.length > 0 && words[0] == "local"
   const given = loopback ? words.slice(1, words.length) : words
   const named = loopback ? 2 : 1
@@ -170,7 +170,7 @@ function told(words: string[]): int uses screen {
   }
   screen.print("")
   screen.print("system")
-  screen.print(request.instructions)
+  screen.print(dialog.instructions(request))
   if (target.wire == "duowire") {
     screen.print("")
     screen.print("system, once the chat holds more than its first message: the text above, a blank line and")

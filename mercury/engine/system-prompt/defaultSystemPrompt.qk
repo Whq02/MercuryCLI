@@ -1,0 +1,11 @@
+function getSystemPrompt(entryPage: string | null, sessionId: string): string[] {
+  return systemPromptComposer.composeSystemPrompt({
+    staticSections: [{ name: "constitution", cacheClass: "product", text: prompts.SYSTEM }],
+    dynamicBoundary: [],
+    dynamicSpecs: [{ name: "entry_page", cacheClass: "session" }],
+    dynamicResolved: [{ text: entryPage }],
+    wrapperSections: [],
+    modeSections: [],
+    antiSycSections: []
+  }, sessionId)
+}
