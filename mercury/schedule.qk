@@ -13,10 +13,6 @@ type Entry = { id: string, at: int, every: int, cron: string, text: string, soon
 type Claim = "won" | "taken" | "refused"
 type Cron = { minutes: int, hours: int, days: int, months: int, weekdays: int, anyDay: bool, anyWeekday: bool }
 
-function offer(): dialog.Tool {
-  return { name: "schedule", description: `Keep a message for this project's model to get later as a turn of its own: once at at, an RFC 3339 UTC instant such as 2026-12-17T09:00:00Z, every everyMinutes minutes from it, or at each instant cron names: five fields in UTC, minute hour day month weekday, such as "30 9 * * 1-5". Without at, the first turn is the runner's next look. {} lists the schedules and {"cancel":"ID"} removes one. A schedule runs only while the schedule runner runs in this project.`, schema: `{"type":"object","properties":{"text":{"type":"string","minLength":1},"at":{"type":"string"},"everyMinutes":{"type":"integer","minimum":1,"maximum":${YEAR}},"cron":{"type":"string"},"cancel":{"type":"string"}},"additionalProperties":false}` }
-}
-
 function call(given: json.Value): string uses files fails tools.Refused {
   if (given == null || given.kind != "map") {
     fail tools.Refused { why: "pass one JSON object: {} lists, text adds, cancel removes" }

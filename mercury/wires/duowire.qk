@@ -1,5 +1,3 @@
-const FRAME = "The goal is the conversation so far, a JSON array of its turns in order. Continue it as the assistant, and call tools only through your tools, never by writing calls out."
-
 type Entry = { kind: string, said: string, slot: int }
 
 type Stream = { log: Entry[], next: int, call: dialog.Part | null, stop: string, done: bool, fault: dialog.Fault | null }
@@ -22,7 +20,7 @@ function body(r: dialog.Request, workflow: string): string | null {
   }
   let system = r.instructions
   if (lone == null) {
-    system = system == "" ? FRAME : `${system}\n\n${FRAME}`
+    system = system == "" ? prompts.DUO_FRAME : `${system}\n\n${prompts.DUO_FRAME}`
   }
   const prompt = `{"name":"mercury","prompt_id":"mercury","unit_primitives":["duo_agent_platform"],"prompt_template":{"system":${wirecore.quote(literal(system))},"user":"{{goal}}","placeholder":"history"}}`
   const flow = `{"version":"v1","environment":"ambient","components":[{"name":"mercury","type":"AgentComponent","prompt_id":"mercury","inputs":["context:goal"],"ui_log_events":["on_agent_reasoning","on_agent_final_answer"]}],"routers":[{"from":"mercury","to":"end"}],"flow":{"entry_point":"mercury"},"prompts":[${prompt}]}`

@@ -15,10 +15,6 @@ type Order = { prompt: string, path: string, seconds: int, ratio: string, resolu
 
 type Task = { status: string, size: int, problem: string }
 
-function tool(): dialog.Tool {
-  return { name: "video", description: "Make a video from a text prompt with MiniMax's hosted model and save it as a new MP4 file in the project. An existing path is refused, never replaced. Pass prompt and path, and if you like seconds (4 to 15, else 6), ratio (else 16:9), resolution (else 768P) and audio (else true). It waits for the video, which takes minutes, and answers the path, its size and the task. To get a task ID without waiting, set wait to false instead of passing path. Pass task and path alone to fetch it later, or task and cancel true to cancel while queued. If it finishes during cancellation, MiniMax may delete it.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"},"seconds":{"type":"integer","minimum":4,"maximum":15},"ratio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4","21:9"]},"resolution":{"type":"string","enum":["480P","768P","2K"]},"audio":{"type":"boolean"},"task":{"type":"string","minLength":1},"cancel":{"type":"boolean"},"wait":{"type":"boolean"}},"additionalProperties":false}' }
-}
-
 function call(part: dialog.Part, chat: route.Target): dialog.Part uses files, screen, network, clock, secrets {
   const target = endpoint(chat)
   try {

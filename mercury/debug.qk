@@ -14,10 +14,6 @@ function idle(): Session {
   return { child: -1, buffer: "", errors: "", printed: "", next: 1, thread: 0, limit: WAIT, stopped: "", ended: "", initialized: false, frames: [], replies: [] }
 }
 
-function tool(): dialog.Tool {
-  return { name: "debug", description: "Debug a local program through a debug adapter installed on this machine, speaking the Debug Adapter Protocol: lldb-dap, or gdb -i=dap on a Linux without lldb-dap, unless adapter names another debug adapter command. launch starts program with args under the adapter, sets breakpoints (a source path and a line each) and runs to the first stop. break replaces the breakpoints of one source path with lines. continue, next, stepIn and stepOut run the stopped thread to its next stop. Each stop answers where it is, the stack's frames, the top frame's locals and what the program printed since. frames lists the stack, locals shows the locals of frame (0 is the top), evaluate evaluates expression in frame, and stop ends the program and the adapter. Every wait for the adapter ends after timeoutMs milliseconds.", schema: `{"type":"object","properties":{"action":{"type":"string","enum":["launch","break","continue","next","stepIn","stepOut","frames","locals","evaluate","stop"]},"program":{"type":"string"},"args":{"type":"array","items":{"type":"string"}},"adapter":{"type":"string"},"breakpoints":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1}},"required":["path","line"],"additionalProperties":false}},"path":{"type":"string"},"lines":{"type":"array","items":{"type":"integer","minimum":1}},"frame":{"type":"integer","minimum":0},"expression":{"type":"string"},"timeoutMs":{"type":"integer","minimum":1,"maximum":${LONGEST}}},"required":["action"],"additionalProperties":false}` }
-}
-
 let states: Map<string, Session> = new Map()
 let tokens: Map<string, int> = new Map()
 

@@ -1,9 +1,5 @@
 const HANDED = ["screen", "clock", "random"]
 
-function tool(): dialog.Tool {
-  return { name: "quick", description: "Build a Quicksilver program from its text and run it in the project folder, answering its status, stdout and stderr, or why it did not build. It is one file with `function main(): int uses screen`; main may use only the screen, clock and random doors, so it reads no file, starts no command and reaches no network. It is stopped once timeoutMs milliseconds have passed.", schema: `{"type":"object","properties":{"program":{"type":"string","minLength":1},"timeoutMs":{"type":"integer","minimum":1,"maximum":${tools.LONGEST}}},"required":["program","timeoutMs"],"additionalProperties":false}` }
-}
-
 function call(part: dialog.Part, confined: bool): dialog.Part uses files, shell, clock {
   const order = tools.order(part, "program") catch (e) {
     return dialog.result(part.id, e.why, true)

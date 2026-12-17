@@ -8,33 +8,15 @@ type Crew = { name: string, target: route.Target, selector: string, allowed: boo
 
 let seats: Map<string, int> = new Map()
 
-function catalogue(): dialog.Tool[] {
-  return [
-    { name: "launch", description: "Start seat name on task. It works at the same time as you, in its own copy of the project at .crew/NAME/work, made now, or kept from when it last stopped. Each time it ends a turn, its last words come to your board as a result.", schema: '{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"},"task":{"type":"string","minLength":1}},"required":["name","task"],"additionalProperties":false}' },
-    post("a running seat, or main for yourself"),
-    { name: "board", description: `Read the lines posted to you since you last read, waiting up to waitMs milliseconds for the first when there are none.`, schema: `{"type":"object","properties":{"waitMs":{"type":"integer","minimum":0,"maximum":${LONGEST}}},"required":["waitMs"],"additionalProperties":false}` },
-    { name: "stop", description: "Stop seat name once its turn ends, and wait for it. Its copy and board stay, and launch starts it again.", schema: '{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}' },
-    { name: "crew", description: "List each seat with a copy under .crew: running or stopped, and the last line it posted to you.", schema: '{"type":"object","properties":{},"additionalProperties":false}' }
-  ]
-}
-
-function post(reader: string): dialog.Tool {
-  return { name: "post", description: `Post text to the board of to, ${reader}. kind is ask, answer, result, blocker or correction.`, schema: '{"type":"object","properties":{"to":{"type":"string"},"kind":{"type":"string","enum":["ask","answer","result","blocker","correction"]},"text":{"type":"string","minLength":1}},"required":["to","kind","text"],"additionalProperties":false}' }
-}
-
 function kit(): dialog.Tool[] {
   let offered: dialog.Tool[] = []
-  for (const tool of tools.catalogue()) {
+  for (const tool of prompts.offered()) {
     if (tool.name == "read" || tool.name == "write" || tool.name == "replace" || tool.name == "search" || tool.name == "shell") {
       offered.push(tool)
     }
   }
-  offered.push(post("main, or another seat by its name"))
+  offered.push(prompts.seatPost())
   return offered
-}
-
-function brief(name: string): string {
-  return `${chat.INSTRUCTIONS} You are seat ${name} of a crew that main leads, working at the same time as the other seats. Your copy of the project is ${HOME}/${name}/work: your file paths are relative to this copy and your commands start there. Change nothing outside it. Lines posted to you arrive as user messages. End each turn with a short report of what you did and what is unresolved: it is posted to main.`
 }
 
 function local(part: dialog.Part, name: string): dialog.Part uses files {
@@ -68,7 +50,7 @@ function local(part: dialog.Part, name: string): dialog.Part uses files {
 }
 
 function offer(request: dialog.Request): dialog.Request {
-  return { ...request, tools: request.tools.concat(catalogue()) }
+  return { ...request, tools: request.tools.concat(prompts.crewing()) }
 }
 
 function lead(target: route.Target, selector: string, allowed: bool): Crew uses files {
@@ -353,8 +335,12 @@ function line(row: string): Line {
   }
 }
 
+function asked(selector: string, name: string): dialog.Request {
+  return { model: selector, instructions: prompts.seat(name), history: [], tools: kit(), maxOutput: 0, effort: "" }
+}
+
 function seat(target: route.Target, selector: string, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
-  let request: dialog.Request = { model: selector, instructions: brief(name), history: [], tools: kit(), maxOutput: 0, effort: "" }
+  let request = asked(selector, name)
   let session: chat.Session = { user: 0, model: 0, crew: { name, target, selector, allowed, seen: 0 } }
   let seen = start
   let polled = 0

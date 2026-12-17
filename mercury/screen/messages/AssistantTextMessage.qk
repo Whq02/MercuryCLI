@@ -4,7 +4,7 @@ function AssistantTextMessage(theme: themeTheme.Theme, text: string, leadingPlat
   if (text.trim() == "" || text == NO_RESPONSE_REQUESTED) {
     return []
   }
-  if (text == turnCut.INTERRUPT_MESSAGE || text == turnCut.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+  if (text == prompts.INTERRUPT_MESSAGE || text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
     return [InterruptedByUser.InterruptedByUser("")]
   }
   return messagesMarkdown.Markdown(theme, text, leadingPlate, theme.text, width)

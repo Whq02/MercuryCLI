@@ -4,10 +4,6 @@ const PIECE = 65536
 
 type Picture = { encoded: string, url: string, file: string, revised: string, said: string }
 
-function tool(): dialog.Tool {
-  return { name: "image", description: "Make one image from a text prompt with this chat's provider and save it in the project. Choose a new path: an existing file is refused, never replaced. The path's ending chooses the format: .png, .jpg, .jpeg or .webp, as far as the provider draws it.", schema: '{"type":"object","properties":{"prompt":{"type":"string","minLength":1},"path":{"type":"string"}},"required":["prompt","path"],"additionalProperties":false}' }
-}
-
 function roads(): string[][] {
   return [["openai", "images", "api.openai.com", "/v1/images/generations", "gpt-image-2.6-flare", "bearer"],
     ["openai-compat", "gateway", "zenmux.ai", "/api/v1/images/generations", "gpt-image-2", "bearer"],

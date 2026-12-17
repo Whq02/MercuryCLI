@@ -1,6 +1,3 @@
-const INTERRUPT_MESSAGE = "[Request interrupted by user]"
-const INTERRUPT_MESSAGE_FOR_TOOL_USE = "[Request interrupted by user for tool use]"
-
 const IDLE_TIMEOUT_WORDS = "a no-progress timeout (the provider went quiet)"
 const PARENT_STOP_WORDS = "the workflow that ran this crewmate stopped"
 
@@ -34,14 +31,14 @@ function turnCutWhy(cut: TurnCut): string {
 function turnCutLine(cut: TurnCut, toolUse: bool): string {
   const why = turnCutWhy(cut)
   if (why == "") {
-    return toolUse ? INTERRUPT_MESSAGE_FOR_TOOL_USE : INTERRUPT_MESSAGE
+    return toolUse ? prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE : prompts.INTERRUPT_MESSAGE
   }
   const during = toolUse ? " during tool use" : ""
   return cut.kind == "idle-timeout" ? `[Request cut off${during} by ${why}]` : `[Request cut off${during}: ${why}]`
 }
 
 function turnCutOfText(text: string): TurnCut | null {
-  if (text == INTERRUPT_MESSAGE || text == INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+  if (text == prompts.INTERRUPT_MESSAGE || text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
     return { kind: "operator", detail: "" }
   }
   const lead = "[Request cut off"
