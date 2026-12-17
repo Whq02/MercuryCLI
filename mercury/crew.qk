@@ -57,7 +57,8 @@ function local(part: dialog.Part, name: string): dialog.Part uses files {
 }
 
 function offer(request: dialog.Request): dialog.Request {
-  return offers() ? { ...request, tools: request.tools.concat(prompts.crewing(LONGEST)) } : request
+  const launching = offers()
+  return { ...request, tools: request.tools.concat(prompts.crewing(LONGEST).filter(tool => launching || tool.name != "launch")) }
 }
 
 door function offers(): bool {
