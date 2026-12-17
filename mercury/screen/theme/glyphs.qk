@@ -1,0 +1,144 @@
+type Glyphs = {
+  sep: string,
+  dot: string,
+  branch: string,
+  mission: string,
+  lease: string,
+  leaseHeld: string,
+  prompt: string,
+  caretBlock: string,
+  turns: string,
+  conflict: string,
+  failed: string,
+  ok: string,
+  warn: string,
+  info: string,
+  read: string,
+  handoff: string,
+  trace: string,
+  spark: string,
+  star: string,
+  sparkBright: string,
+  sparkFaint: string,
+  cloud: string,
+  cursor: string,
+  tokens: string,
+  pending: string,
+  inProgress: string,
+  done: string,
+  idle: string,
+  busy: string,
+  drifting: string,
+  check: string,
+  typing: string,
+  circledBullet: string,
+  fisheye: string,
+  diamond: string,
+  squareOpen: string,
+  circledDash: string,
+  circledSlash: string,
+  uptri: string,
+  barFull: string,
+  barEmpty: string,
+  ownSubstrate: string,
+  ownUpstream: string,
+  ownHybrid: string,
+  chevronDown: string,
+  chevronRight: string,
+  modeDefault: string,
+  modeImplement: string,
+  modeFlow: string,
+  modeDontAsk: string,
+  modeSovereign: string,
+  modeScribe: string,
+  modeApollo: string
+}
+
+const GLYPH: Glyphs = {
+  sep: "\u{2502}",
+  dot: "\u{b7}",
+  branch: "\u{2325}",
+  mission: "\u{25c6}",
+  lease: "\u{2301}",
+  leaseHeld: "\u{229f}",
+  prompt: "\u{276f}",
+  caretBlock: "\u{258c}",
+  turns: "\u{2933}",
+  conflict: "\u{2a2f}",
+  failed: "\u{2715}",
+  ok: "\u{25cf}",
+  warn: "\u{25b2}",
+  info: "\u{25cb}",
+  read: "\u{25cc}",
+  handoff: "\u{21c4}",
+  trace: "\u{27e1}",
+  spark: "\u{2736}",
+  star: "\u{2605}",
+  sparkBright: "\u{2726}",
+  sparkFaint: "\u{2727}",
+  cloud: "\u{229b}",
+  cursor: "\u{25b8}",
+  tokens: "\u{25c8}",
+  pending: "\u{25cb}",
+  inProgress: "\u{25d0}",
+  done: "\u{25cf}",
+  idle: "\u{b7}",
+  busy: "\u{25d0}",
+  drifting: "\u{25d3}",
+  check: "\u{2713}",
+  typing: "\u{270e}",
+  circledBullet: "\u{25c9}",
+  fisheye: "\u{29bf}",
+  diamond: "\u{25c7}",
+  squareOpen: "\u{25a1}",
+  circledDash: "\u{229d}",
+  circledSlash: "\u{2298}",
+  uptri: "\u{25b2}",
+  barFull: "\u{2588}",
+  barEmpty: "\u{2591}",
+  ownSubstrate: "\u{25c6}",
+  ownUpstream: "\u{b7}",
+  ownHybrid: "\u{229e}",
+  chevronDown: "\u{2304}",
+  chevronRight: "\u{203a}",
+  modeDefault: "\u{25e6}",
+  modeImplement: "\u{b1}",
+  modeFlow: "\u{2726}",
+  modeDontAsk: "\u{ac}",
+  modeSovereign: "\u{22a0}",
+  modeScribe: "\u{270e}",
+  modeApollo: "\u{25c7}"
+}
+
+const SPARK = ["\u{2581}", "\u{2582}", "\u{2583}", "\u{2584}", "\u{2585}", "\u{2586}", "\u{2587}", "\u{2588}"]
+
+function charWidth(ch: string): int {
+  return cells.width(ch)
+}
+
+function displayWidth(s: string): int {
+  return wrap.width(s)
+}
+
+function truncateToWidth(s: string, most: int): string {
+  if (most <= 0) {
+    return ""
+  }
+  return wrap.clip(s, most, "\u{2026}")
+}
+
+function padTo(s: string, w: int): string {
+  const cut = displayWidth(s) > w ? truncateToWidth(s, w) : s
+  const width = displayWidth(cut)
+  return width >= w ? cut : cut + repeat(" ", w - width).join("")
+}
+
+function padStartTo(s: string, w: int): string {
+  const cut = displayWidth(s) > w ? truncateToWidth(s, w) : s
+  const width = displayWidth(cut)
+  return width >= w ? cut : repeat(" ", w - width).join("") + cut
+}
+
+function branchChip(name: string): string {
+  return `\u{2325} ${name}`
+}

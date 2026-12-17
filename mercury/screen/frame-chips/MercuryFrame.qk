@@ -1,0 +1,48 @@
+type Seal = { title: string, symbol: string }
+
+function seal(mode: AppStateStore.PermissionMode): Seal {
+  switch (mode) {
+    case "default":
+      return { title: "Default", symbol: glyphs.GLYPH.modeDefault }
+    case "apollo":
+      return { title: "Apollo Mode", symbol: glyphs.GLYPH.modeApollo }
+    case "implement":
+      return { title: "Implement Mode", symbol: glyphs.GLYPH.modeImplement }
+    case "sovereign":
+      return { title: "Sovereign Mode", symbol: glyphs.GLYPH.modeSovereign }
+    case "dontAsk":
+      return { title: "Don't Ask", symbol: glyphs.GLYPH.modeDontAsk }
+    case "flow":
+      return { title: "Flow", symbol: glyphs.GLYPH.modeFlow }
+  }
+}
+
+function modeColor(mode: AppStateStore.PermissionMode, tok: mercuryTokens.Tokens): int {
+  switch (mode) {
+    case "default":
+      return tok.textPrimary
+    case "apollo":
+      return tok.accent
+    case "implement":
+      return tok.warning
+    case "sovereign":
+    case "dontAsk":
+      return tok.failure
+    case "flow":
+      return tok.success
+  }
+}
+
+function rows(state: AppStateStore.AppState, width: int): string[] {
+  const mode = state.permissionMode
+  if (mode == "default") {
+    return []
+  }
+  const tok = useMercuryTokens.tokens()
+  const made = seal(mode)
+  const words = `${made.symbol} ${made.title.toLowerCase()} on`
+  const line = mode == "sovereign"
+    ? color.bold(`${words} \u{2014} all tool calls auto-approved`, tok.failure)
+    : color.paint(words, modeColor(mode, tok)) + color.paint(" (shift+tab to cycle)", tok.textMuted)
+  return [" " + wrap.clip(line, max(0, width - 2), "\u{2026}")]
+}

@@ -1,0 +1,11 @@
+type State = { scroll: int }
+
+failure NotYet { asked: string }
+
+function start(): State {
+  return { scroll: 0 }
+}
+
+function rows(state: AppStateStore.AppState, width: int, height: int): string[] fails NotYet {
+  fail NotYet { asked: `rows of ${state.history.length} turns at ${width}x${height}` }
+}

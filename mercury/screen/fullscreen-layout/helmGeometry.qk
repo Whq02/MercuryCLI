@@ -1,0 +1,32 @@
+const HELM_HOME_MIN_COLS = 100
+
+const HELM_RAIL_W = 24
+
+const HELM_CENTER_FLOOR = 78
+
+const HELM_RAIL_SLIM = 20
+
+const HELM_RAIL_WIDE = 30
+
+const HELM_BOTH_RAILS_MIN = 150
+
+const HELM_BOTH_RAILS_RELEASE = 144
+
+type RailPlan = { lanes: bool, vitals: bool, railW: int, lanesW: int, vitalsW: int, centerCols: int }
+
+function bothRails(columns: int, engaged: bool): bool {
+  return engaged ? columns >= HELM_BOTH_RAILS_RELEASE : columns >= HELM_BOTH_RAILS_MIN
+}
+
+function railPlan(columns: int, bothEngaged: bool): RailPlan {
+  const both = columns - 2 * HELM_RAIL_W - 2
+  if (bothEngaged && both >= HELM_CENTER_FLOOR) {
+    const centerPin = HELM_BOTH_RAILS_MIN - 2 - 2 * HELM_RAIL_W
+    const railTotal = max(2 * HELM_RAIL_W, min(2 * HELM_RAIL_WIDE, columns - 2 - centerPin))
+    const lanesW = (railTotal + 1) / 2
+    const vitalsW = railTotal - lanesW
+    return { lanes: true, vitals: true, railW: lanesW, lanesW, vitalsW, centerCols: columns - 2 - railTotal }
+  }
+  const railW = max(HELM_RAIL_SLIM, min(HELM_RAIL_W, columns - 2 - HELM_CENTER_FLOOR))
+  return { lanes: true, vitals: false, railW, lanesW: railW, vitalsW: railW, centerCols: max(20, columns - 2 - railW) }
+}

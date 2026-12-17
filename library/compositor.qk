@@ -1,0 +1,106 @@
+type Frame = { rows: string[], width: int, height: int, row: int, column: int }
+
+const ENTER = "\x1b[?1049h\x1b[2J\x1b[H"
+
+const LEAVE = "\x1b[?25h\x1b[?1049l"
+
+const HIDE = "\x1b[?25l"
+
+const SHOW = "\x1b[?25h"
+
+const CLEAR = "\x1b[2J"
+
+function start(): Frame {
+  return { rows: [], width: 0, height: 0, row: -1, column: 0 }
+}
+
+function enter(): string {
+  return ENTER
+}
+
+function leave(): string {
+  return LEAVE
+}
+
+function frame(rows: string[], width: int, height: int, row: int, column: int): Frame {
+  const shown = row >= 0 && row < height && column >= 0 && column < width
+  return { rows: block(rows, width, height), width, height, row: shown ? row : -1, column: shown ? column : 0 }
+}
+
+function spaces(count: int): string {
+  return repeat(" ", count).join("")
+}
+
+function fit(text: string, width: int): string {
+  if (width <= 0) {
+    return ""
+  }
+  const clipped = wrap.clip(text, width, "")
+  const used = wrap.width(clipped)
+  return used < width ? clipped + spaces(width - used) : clipped
+}
+
+function block(rows: string[], width: int, height: int): string[] {
+  let out: string[] = []
+  for (let i = 0; i < height; i += 1) {
+    out.push(i < rows.length ? fit(rows[i], width) : spaces(width))
+  }
+  return out
+}
+
+function beside(columns: string[][]): string[] {
+  let height = 0
+  for (const column of columns) {
+    height = max(height, column.length)
+  }
+  let out: string[] = []
+  for (let i = 0; i < height; i += 1) {
+    let parts: string[] = []
+    for (const column of columns) {
+      if (i < column.length) {
+        parts.push(column[i])
+      }
+    }
+    out.push(parts.join(""))
+  }
+  return out
+}
+
+function box(rows: string[], width: int, height: int, edge: style.Style, pad: int): string[] {
+  if (width < 2 || height < 2) {
+    return block([], width, height)
+  }
+  const gap = width - 2 < 2 * pad ? 0 : pad
+  const inner = width - 2 - 2 * gap
+  const line = repeat("\u{2500}", width - 2).join("")
+  const side = style.paint("\u{2502}", edge)
+  const margin = spaces(gap)
+  let out = [style.paint(`\u{256d}${line}\u{256e}`, edge)]
+  for (let i = 0; i < height - 2; i += 1) {
+    out.push(side + margin + (i < rows.length ? fit(rows[i], inner) : spaces(inner)) + margin + side)
+  }
+  out.push(style.paint(`\u{2570}${line}\u{256f}`, edge))
+  return out
+}
+
+function draw(previous: Frame, next: Frame): string {
+  const whole = previous.width != next.width || previous.height != next.height
+  let body: string[] = []
+  if (whole) {
+    body.push(CLEAR)
+  }
+  for (let i = 0; i < next.rows.length; i += 1) {
+    if (whole || previous.rows[i] != next.rows[i]) {
+      body.push(`\x1b[${i + 1};1H`)
+      body.push(next.rows[i])
+    }
+  }
+  if (body.length == 0 && previous.row == next.row && previous.column == next.column) {
+    return ""
+  }
+  const cursor = next.row < 0 ? "" : `\x1b[${next.row + 1};${next.column + 1}H${SHOW}`
+  if (body.length == 0) {
+    return next.row < 0 ? HIDE : cursor
+  }
+  return HIDE + body.join("") + cursor
+}

@@ -1,0 +1,72 @@
+type Tokens = {
+  canvas: int,
+  surface0: int,
+  surface1: int,
+  surface2: int,
+  borderSubtle: int,
+  borderStrong: int,
+  textPrimary: int,
+  textSecondary: int,
+  textMuted: int,
+  textInstruction: int,
+  textInverse: int,
+  accent: int,
+  accentSoft: int,
+  focus: int,
+  selection: int,
+  info: int,
+  infoText: int,
+  success: int,
+  warning: int,
+  failure: int,
+  failureText: int,
+  diffAddRow: int,
+  diffAddWord: int,
+  diffRemoveRow: int,
+  diffRemoveWord: int
+}
+
+function mix(from: int, to: int, tenths: int): int {
+  let out = 0
+  for (const shift of [16, 8, 0]) {
+    const a = (from >> shift) & 255
+    const b = (to >> shift) & 255
+    out = out | (((a * 10 + (b - a) * tenths + 5) / 10) << shift)
+  }
+  return out
+}
+
+function deriveAccentSoft(accent: int, primaryInk: int): int {
+  return mix(accent, primaryInk, 4)
+}
+
+function resolveMercuryTokens(themeName: string, accent: int): Tokens {
+  const ground = mercuryPalette.groundFamilyFor(themeName)
+  return {
+    canvas: ground.NIGHT,
+    surface0: ground.NIGHT_SOFT,
+    surface1: ground.ASH,
+    surface2: ground.ASH_RAISED,
+    borderSubtle: mercuryPalette.DUNE_FAINT,
+    borderStrong: mercuryPalette.DUNE,
+    textPrimary: mercuryPalette.IVORY,
+    textSecondary: mercuryPalette.SECOND,
+    textMuted: mercuryPalette.FAINT,
+    textInstruction: mercuryPalette.FAINT,
+    textInverse: ground.NIGHT,
+    accent,
+    accentSoft: accent == mercuryPalette.TERRA ? mercuryPalette.BELLY : deriveAccentSoft(accent, mercuryPalette.IVORY),
+    focus: accent,
+    selection: mercuryPalette.DUNE,
+    info: mercuryPalette.OASIS,
+    infoText: mercuryPalette.OASIS,
+    success: mercuryPalette.TEAL,
+    warning: mercuryPalette.AMBER,
+    failure: mercuryPalette.CRIMSON,
+    failureText: mercuryPalette.CRIMSON,
+    diffAddRow: mercuryPalette.DIFF_ADD_BG,
+    diffAddWord: mercuryPalette.DIFF_ADD_WORD,
+    diffRemoveRow: mercuryPalette.DIFF_DEL_BG,
+    diffRemoveWord: mercuryPalette.DIFF_DEL_WORD
+  }
+}

@@ -1,0 +1,41 @@
+type PermissionMode = "default" | "apollo" | "implement" | "sovereign" | "dontAsk" | "flow"
+
+type AppState = {
+  model: string,
+  effort: string,
+  folder: string,
+  branch: string,
+  user: string,
+  permissionMode: PermissionMode,
+  busy: bool,
+  status: string,
+  now: int,
+  history: dialog.Turn[],
+  live: string,
+  composer: composer.Composer,
+  messages: Messages.State,
+  lanes: HelmLanesRail.State,
+  vitals: HelmVitalsRail.State,
+  chrome: useLayoutTier.Latch
+}
+
+function getDefaultAppState(): AppState {
+  return {
+    model: "",
+    effort: "",
+    folder: "",
+    branch: "",
+    user: "",
+    permissionMode: "default",
+    busy: false,
+    status: "",
+    now: 0,
+    history: [],
+    live: "",
+    composer: composer.create(),
+    messages: Messages.start(),
+    lanes: HelmLanesRail.start(),
+    vitals: HelmVitalsRail.start(),
+    chrome: useLayoutTier.start()
+  }
+}

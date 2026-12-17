@@ -1,0 +1,3 @@
+function tokens(): mercuryTokens.Tokens {
+  return mercuryTokens.resolveMercuryTokens("dark", mercuryPalette.TERRA)
+}
