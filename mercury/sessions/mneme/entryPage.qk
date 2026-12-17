@@ -35,20 +35,12 @@ function quoted(text: string, cap: int): string {
   const head = utf8.encode(points.slice(0, cap)) catch {
     return json.stringify({ kind: "string", string: text })
   }
-  return `${json.stringify({ kind: "string", string: `${head.trim()}\u{2026}` })} (clipped)`
-}
-
-function endingOf(ending: string | null): string {
-  if (ending == null) {
-    return ""
-  }
-  return ending == "completed" ? ", done" : ending == "failed" ? ", failed" : ending == "interrupted" ? ", stopped by the person" : `, ended on ${ending}`
+  return prompts.clipped(json.stringify({ kind: "string", string: `${head.trim()}\u{2026}` }))
 }
 
 function lastSessionLines(last: ledger.Entry, zone: localtime.Zone): string[] {
   const ended = last.endedAt
-  const when = ended == null ? "never closed its entry" : `ended ${stampLocal(zone, ended)}`
-  let lines = [prompts.lastSession(last.ordinal, `${when}${endingOf(last.ending)}`)]
+  let lines = [prompts.lastSession(last.ordinal, prompts.sessionWhen(ended == null ? "" : stampLocal(zone, ended), last.ending ?? ""))]
   const title = last.title
   const request = last.request
   const titled = title == null || title.trim() == "" ? "" : quoted(title, TITLE_CAP)
@@ -66,7 +58,7 @@ function enginesLine(previous: ledger.Entry[], zone: localtime.Zone): string {
     for (const engine of entry.engines) {
       if (!seen.has(engine.model)) {
         seen.set(engine.model, true)
-        parts.push(`${engine.model} from ${stampLocal(zone, engine.at)} (session ${entry.ordinal})`)
+        parts.push(prompts.engineSeen(engine.model, stampLocal(zone, engine.at), entry.ordinal))
       }
     }
   }

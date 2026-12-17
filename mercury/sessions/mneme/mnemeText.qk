@@ -8,8 +8,6 @@ const GLUE = [
 ]
 const ABBREVIATION_ENDS = ["e.g.", "i.e.", "vs.", "cf."]
 const TITLE_ENDS = ["Dr.", "Mr.", "Mrs.", "Ms.", "Prof.", "St."]
-const SMALL = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
-const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
 
 function among(c: int, set: string): bool {
   for (let i = 0; i < set.length; i += 1) {
@@ -283,17 +281,4 @@ function shared(part: Map<string, bool>, whole: Map<string, bool>): int {
     }
   }
   return count
-}
-
-function countInWords(n: int): string {
-  if (n < 0) {
-    return `${n}`
-  }
-  if (n < 20) {
-    return SMALL[n]
-  }
-  if (n < 100) {
-    return `${TENS[n / 10]}${n % 10 == 0 ? "" : `-${SMALL[n % 10]}`}`
-  }
-  return `${n}`
 }

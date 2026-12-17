@@ -1041,3 +1041,37 @@ const TITLE_SYSTEM = "Write a concise title for this coding session: three to se
 function enginesBefore(parts: string[]): string {
   return `Engines before this session: ${parts.join("; ")}.`
 }
+
+function sessionWhen(ended: string, ending: string): string {
+  const when = ended == "" ? "never closed its entry" : `ended ${ended}`
+  const how = ending == "" ? "" : ending == "completed" ? ", done" : ending == "failed" ? ", failed" : ending == "interrupted" ? ", stopped by the person" : `, ended on ${ending}`
+  return `${when}${how}`
+}
+
+function engineSeen(model: string, since: string, ordinal: int): string {
+  return `${model} from ${since} (session ${ordinal})`
+}
+
+function clipped(quoted: string): string {
+  return `${quoted} (clipped)`
+}
+
+const SMALL_NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+
+const TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+
+function countInWords(n: int): string {
+  if (n < 0 || n >= 100) {
+    return `${n}`
+  }
+  if (n < 20) {
+    return SMALL_NUMBERS[n]
+  }
+  return `${TENS[n / 10]}${n % 10 == 0 ? "" : `-${SMALL_NUMBERS[n % 10]}`}`
+}
+
+function repetition(repeated: int, sentences: int): string {
+  const some = countInWords(repeated)
+  const count = repeated == sentences ? (sentences == 2 ? "Both of your sentences" : `All ${countInWords(sentences)} of your sentences`) : `${some.slice(0, 1).toUpperCase()}${some.slice(1)} of your ${countInWords(sentences)} sentences`
+  return `${count} are already on record (the previous note).`
+}

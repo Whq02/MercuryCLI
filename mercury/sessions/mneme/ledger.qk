@@ -2,6 +2,7 @@ const FOLDER = ".quicksilver"
 const LINEAGE = ".quicksilver/lineage"
 const LEDGER = ".quicksilver/lineage/ledger.jsonl"
 const REQUEST_KEPT_BYTES = 800
+const STALE_LINES_KEPT = 32
 
 type Engine = { model: string, at: int }
 
@@ -27,10 +28,12 @@ function readLedger(): Entry[] uses files {
   }
   let order: string[] = []
   let found: Map<string, Entry> = new Map()
+  let read = 0
   for (const line of text.split("\n")) {
     if (line.trim() == "") {
       continue
     }
+    read += 1
     const entry: Entry = json.parse(line) catch {
       continue
     }
@@ -47,6 +50,13 @@ function readLedger(): Entry[] uses files {
     const entry = found.get(id)
     if (entry != null) {
       entries.push(entry)
+    }
+  }
+  if (read > entries.length * 2 + STALE_LINES_KEPT) {
+    try {
+      files.write(LEDGER, entries.map(entry => `${json.stringify(entry)}\n`).join(""))
+    } catch (e: NotFound | Denied) {
+      return entries
     }
   }
   return entries
