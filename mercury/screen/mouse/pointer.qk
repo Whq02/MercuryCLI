@@ -4,14 +4,16 @@ const AUTOSCROLL_STEP_ROWS = 2
 const AUTOSCROLL_TICK_MS = 50
 const AUTOSCROLL_MAX_TICKS = 200
 
+type Gesture = { name: string, kind: "press" | "drag" | "release", row: int, column: int, clicks: int }
+
 type Hold = { item: int, line: int, scroll: int, last: int }
 
-type Pointer = { down: bool, pressed: string, hover: string, opened: string[], selection: selection.Selection, clickAt: int, clickRow: int, clickColumn: int, clicks: int, row: int, column: int, drifted: int, ticks: int, hold: Hold | null }
+type Pointer = { down: bool, pressed: string, hover: string, opened: string[], selection: selection.Selection, clickAt: int, clickRow: int, clickColumn: int, clicks: int, row: int, column: int, drifted: int, ticks: int, hold: Hold | null, gesture: string }
 
-type Heard = { action: string, copy: bool, tapped: bool, again: bool }
+type Heard = { action: string, copy: bool, tapped: bool, again: bool, gesture: Gesture | null }
 
 function start(): Pointer {
-  return { down: false, pressed: "", hover: "", opened: [], selection: selection.idle(), clickAt: 0, clickRow: -1, clickColumn: -1, clicks: 0, row: -1, column: -1, drifted: 0, ticks: 0, hold: null }
+  return { down: false, pressed: "", hover: "", opened: [], selection: selection.idle(), clickAt: 0, clickRow: -1, clickColumn: -1, clicks: 0, row: -1, column: -1, drifted: 0, ticks: 0, hold: null, gesture: "" }
 }
 
 function open(p: Pointer, key: string): bool {
@@ -19,7 +21,7 @@ function open(p: Pointer, key: string): bool {
 }
 
 function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.Key, now: int): Heard {
-  let out: Heard = { action: "", copy: false, tapped: false, again: false }
+  let out: Heard = { action: "", copy: false, tapped: false, again: false, gesture: null }
   const m = key.mouse
   if (m == null) {
     return out
@@ -40,8 +42,25 @@ function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.K
     p.down = true
     p.pressed = p.hover
     out.again = p.clicks > 1
+    const under = click.spot(zones, m.row, m.column)
+    if (under >= 0 && zones[under].field) {
+      p.gesture = p.hover
+      p.selection = selection.idle()
+      out.gesture = local(zones, p.gesture, "press", m.row, m.column, p.clicks)
+      return out
+    }
     const at = pane.holds(view, m.row, m.column) && (p.clicks == 1 || p.hover == "") ? pane.point(view, m.row, m.column) : null
     p.selection = at == null ? selection.idle() : selection.begun(at, p.clicks == 1 ? "cell" : p.clicks == 2 ? "word" : "line", span(view, m.row, m.column, p.clicks == 2))
+    return out
+  }
+  if (p.gesture != "" && p.down && (m.action == "release" || (m.action == "move" && m.button == "left"))) {
+    const released = m.action == "release"
+    out.gesture = local(zones, p.gesture, released ? "release" : "drag", m.row, m.column, p.clicks)
+    if (released) {
+      p.gesture = ""
+      p.down = false
+      p.pressed = ""
+    }
     return out
   }
   if (m.action == "move") {
@@ -87,6 +106,21 @@ function drift(mut p: Pointer, view: pane.Pane, now: int): int {
   p.ticks += 1
   p.selection = selection.dragged(p.selection, at, span(view, p.row, p.column, p.selection.unit == "word"))
   return way * AUTOSCROLL_STEP_ROWS
+}
+
+function local(zones: click.Zone[], name: string, kind: "press" | "drag" | "release", row: int, column: int, clicks: int): Gesture {
+  const reach = click.reach(zones, name)
+  return { name, kind, row: max(0, min(reach.rows - 1, row - reach.top)), column: max(0, min(reach.width - 1, column - reach.left)), clicks }
+}
+
+function gestured(mut state: AppStateStore.AppState, g: Gesture, columns: int, rows: int): string {
+  switch (g.name) {
+    case "input":
+      const took = composerSelection.gesture(state.composer, g, frame.facts(state), columns, rows)
+      state.composer = took.composer
+      return took.copy
+  }
+  return ""
 }
 
 function near(a: int, b: int): bool {

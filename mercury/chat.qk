@@ -862,6 +862,19 @@ function press(mut s: Screen, bytes: string, now: int) {
       let hand = s.state.pointer
       const did = pointer.heard(hand, s.zones, s.state.composer.picker == null ? s.pane : pane.idle(), key, now)
       s.state.pointer = hand
+      const moved = did.gesture
+      if (moved != null) {
+        let state = s.state
+        const marked = pointer.gestured(state, moved, s.columns, s.rows)
+        s.state = state
+        if (marked != "") {
+          s.copying = marked
+        }
+        continue
+      }
+      if (m != null && m.action == "press") {
+        s.state.composer.selection = composerSelection.idle()
+      }
       if (did.again) {
         s.opening = ""
       } else if (did.tapped && m != null) {
@@ -879,6 +892,11 @@ function press(mut s: Screen, bytes: string, now: int) {
           s.lines.push(line)
         }
       }
+      continue
+    }
+    const typed = composerSelection.text(s.state.composer)
+    if (typed != "" && key.name == "text" && key.ctrl && key.text == "c" && !key.shift && !key.alt) {
+      s.copying = typed
       continue
     }
     if (selection.held(s.state.pointer.selection)) {
