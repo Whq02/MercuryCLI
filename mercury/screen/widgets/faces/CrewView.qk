@@ -2,8 +2,11 @@ const NAME_W = 20
 const MODEL_W = 18
 const STATUS_W = 34
 const KEY_W = 8
-const WIDTH = 120
-const ROWS = 29
+const CREW_POPUP_WIDTH = 124
+const ROW_MOST = 120
+const MOST_ROWS = 29
+const CARD_ROWS = 16
+const CHROME_ROWS = 6
 const CREW_STOP_WINDOW_MS = 2000
 const CREW_EMPTY_LINE = "no crewmates running"
 const CREW_EMPTY_DOOR = "ask the chat to delegate work"
@@ -80,13 +83,13 @@ function CrewmateRow(seat: helmLanesModelTypes.CrewSeat, on: bool, now: int, wid
     width, "\u{2026}")
 }
 
-function list(seats: helmLanesModelTypes.CrewSeat[], h: Held, at: int, now: int, geometry: settingsPopup.SettingsPopupGeometry, tok: mercuryTokens.Tokens): string[] {
-  let rows = [widgetsComponents.SectionHeader("Crewmates", seats.length, geometry.inner, tok)]
+function list(seats: helmLanesModelTypes.CrewSeat[], h: Held, at: int, now: int, width: int, room: int, tok: mercuryTokens.Tokens): string[] {
+  let rows = [widgetsComponents.SectionHeader("Crewmates", seats.length, width, tok)]
   if (seats.length == 0) {
     rows.push(color.paint(`\u{b7} ${CREW_EMPTY_LINE} \u{2014} ${CREW_EMPTY_DOOR}`, tok.textMuted))
   } else {
-    const room = max(1, geometry.rowBudget - 1 - (h.said == "" ? 0 : 1))
-    const win = paneWindow.paneWindow(seats.length, at, seats.length <= room ? room : max(1, room - 2))
+    const span = max(1, room - 1 - (h.said == "" ? 0 : 1))
+    const win = paneWindow.paneWindow(seats.length, at, seats.length <= span ? span : max(1, span - 2))
     let statusW = 8
     for (let i = win.start; i < win.end; i += 1) {
       statusW = max(statusW, seats[i].state.length)
@@ -95,14 +98,14 @@ function list(seats: helmLanesModelTypes.CrewSeat[], h: Held, at: int, now: int,
       rows.push(color.paint(`  \u{2191} ${win.above} earlier`, tok.textMuted))
     }
     for (let i = win.start; i < win.end; i += 1) {
-      rows.push(CrewmateRow(seats[i], i == at, now, geometry.inner, geometry.inner >= 94 && geometry.inner < 110 ? 12 : NAME_W, min(STATUS_W, statusW), tok))
+      rows.push(CrewmateRow(seats[i], i == at, now, width, width >= 94 && width < 110 ? 12 : NAME_W, min(STATUS_W, statusW), tok))
     }
     if (win.below > 0) {
       rows.push(color.paint(`  \u{2193} ${win.below} later`, tok.textMuted))
     }
   }
   if (h.said != "") {
-    rows.push(color.paint(wrap.clip(`\u{b7} ${h.said}`, geometry.inner, "\u{2026}"), tok.textMuted))
+    rows.push(color.paint(wrap.clip(`\u{b7} ${h.said}`, width, "\u{2026}"), tok.textMuted))
   }
   return rows
 }
@@ -111,8 +114,7 @@ function pair(key: string, value: string, tone: int, width: int, tok: mercuryTok
   return wrap.clip(color.paint(glyphs.padTo(key, KEY_W), tok.textMuted) + color.paint(value, tone), width, "\u{2026}")
 }
 
-function RosterWorkDetail(seat: helmLanesModelTypes.CrewSeat, h: Held, now: int, geometry: settingsPopup.SettingsPopupGeometry, tok: mercuryTokens.Tokens): string[] {
-  const width = geometry.inner
+function RosterWorkDetail(seat: helmLanesModelTypes.CrewSeat, h: Held, now: int, width: int, tok: mercuryTokens.Tokens): string[] {
   let rows: string[] = []
   if (seat.task != "") {
     rows.push(color.paint(wrap.clip(seat.task, width, "\u{2026}"), tok.textMuted))
@@ -144,7 +146,7 @@ function RosterWorkDetail(seat: helmLanesModelTypes.CrewSeat, h: Held, now: int,
   if (h.said != "") {
     rows.push(color.paint(wrap.clip(`\u{b7} ${h.said}`, width, "\u{2026}"), tok.textMuted))
   }
-  return rows.slice(0, max(1, geometry.rowBudget))
+  return rows
 }
 
 function found(seats: helmLanesModelTypes.CrewSeat[], name: string): helmLanesModelTypes.CrewSeat | null {
@@ -156,32 +158,44 @@ function found(seats: helmLanesModelTypes.CrewSeat[], name: string): helmLanesMo
   return null
 }
 
-function request(): settingsPopup.SettingsPopupRequest {
-  return { ...settingsPopup.request("crew", "", "esc close", WIDTH, ROWS), bodyOwnsEscape: true }
+function request(seats: int): settingsPopup.SettingsPopupRequest {
+  return { ...settingsPopup.request("crew", "", "", CREW_POPUP_WIDTH, max(CARD_ROWS, min(MOST_ROWS, seats + CHROME_ROWS + 2))), bodyOwnsEscape: true, bodyOwnsFrame: true }
+}
+
+function framed(center: widgetsComponents.Center, rows: string[], geometry: settingsPopup.SettingsPopupGeometry, tok: mercuryTokens.Tokens): string[] {
+  const slot = geometry.rowBudget + 2
+  const first = widgetsComponents.CommandCenter(center, rows, geometry.width, slot, geometry.compact, tok)
+  const spare = slot - first.length
+  if (geometry.compact || spare == 0) {
+    return first
+  }
+  const fitted = spare > 0 ? rows.concat(repeat("", spare)) : rows.slice(0, max(0, rows.length + spare))
+  return widgetsComponents.CommandCenter(center, fitted, geometry.width, slot, false, tok)
 }
 
 function body(asked: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const tok = useMercuryTokens.tokens()
+  const width = max(1, min(geometry.width - 4, ROW_MOST))
   const seats = state.crew
   const h = held(asked.note)
   const open = found(seats, h.card)
   if (open != null) {
-    const rows = RosterWorkDetail(open, h, state.now, geometry, tok)
-    if (crewStopArmed(h, open.name, state.now)) {
-      return { rows, subtitle: open.name, hint: "esc back", warning: crewStopHint(open.name) }
+    const armed = crewStopArmed(h, open.name, state.now)
+    const center: widgetsComponents.Center = {
+      view: `crew \u{203a} ${open.name}`, subtitle: "", footer: armed ? "esc back" : [...doorKeys(open), "esc back"].join(" \u{b7} "),
+      footerWarning: armed ? crewStopHint(open.name) : "", captureInput: false, closeKeys: "esc-arrow"
     }
-    return { rows, subtitle: open.name, hint: [...doorKeys(open), "esc back"].join(" \u{b7} ") }
+    return { rows: framed(center, ["", ...RosterWorkDetail(open, h, state.now, width, tok)], geometry, tok) }
   }
   const at = min(max(0, asked.position), max(0, seats.length - 1))
-  const rows = list(seats, h, at, state.now, geometry, tok)
   const selected: helmLanesModelTypes.CrewSeat | null = seats.length == 0 ? null : seats[at]
-  if (selected == null) {
-    return { rows, subtitle: crewCountLabel(seats), hint: "esc close" }
+  const armed = selected != null && crewStopArmed(h, selected.name, state.now)
+  const guide = seats.length == 0 ? ["esc close"] : ["\u{2191}\u{2193} move", "pgup/pgdn page", "\u{21b5} open", ...doorKeys(selected), "esc close"]
+  const center: widgetsComponents.Center = {
+    view: "crew", subtitle: crewCountLabel(seats), footer: armed ? "esc close" : guide.join(" \u{b7} "),
+    footerWarning: armed && selected != null ? crewStopHint(selected.name) : "", captureInput: false, closeKeys: "esc-arrow"
   }
-  if (crewStopArmed(h, selected.name, state.now)) {
-    return { rows, subtitle: crewCountLabel(seats), hint: "esc close", warning: crewStopHint(selected.name) }
-  }
-  return { rows, subtitle: crewCountLabel(seats), hint: ["\u{2191}\u{2193} move", "pgup/pgdn page", "\u{21b5} open", ...doorKeys(selected), "esc close"].join(" \u{b7} ") }
+  return { rows: framed(center, ["", ...list(seats, h, at, state.now, width, geometry.rowBudget + 2 - CHROME_ROWS, tok)], geometry, tok) }
 }
 
 function press(asked: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
@@ -194,7 +208,7 @@ function press(asked: settingsPopup.SettingsPopupRequest, mut state: AppStateSto
     return open == null ? { position: at, close: true } : { position: at, note: kept({ card: "", armed: "", at: 0, said: "" }) }
   }
   if (open == null) {
-    const page = max(1, geometry.rowBudget - 3)
+    const page = max(1, geometry.rowBudget + 2 - CHROME_ROWS - 3)
     const notch = Messages.notch(key)
     const step = key.name == "up" ? -1 : key.name == "down" ? 1 : key.name == "pageup" ? 0 - page : key.name == "pagedown" ? page : key.name == "home" ? 0 - last : key.name == "end" ? last : 0 - notch
     if (step != 0) {

@@ -16,7 +16,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
   } else if (word != "") {
     chat.note(USAGE)
     chatting.status = 1
-  } else if (!chat.popup(CrewView.request())) {
+  } else if (!chat.popup(CrewView.request(crew.seated().length))) {
     chat.note(processSlashCommand.unavailableCommandLine(command))
   }
   return "done"
