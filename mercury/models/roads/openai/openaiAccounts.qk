@@ -7,6 +7,7 @@ const OPENAI_AUTH_VERSION = 1
 const AUTH_FILE_NAME = "openai-auth.json"
 const LOGIN_EXCHANGE_TIMEOUT_MS = 15000
 const REFRESH_SKEW_MS = 300000
+const REFRESH_SETTLE_MS = 30000
 const ACCESS = "chatgpt-subscription"
 const REFRESH = "chatgpt-subscription-refresh"
 const ID = "chatgpt-subscription-id"
@@ -20,6 +21,8 @@ type OpenaiAuthFile = { version: int, accountId?: string, planType?: string, ema
 type Exchanged = { error: string, dead: bool, tokens: OpenaiStoredTokens | null }
 
 type Unsigned = { why: string }
+
+let refreshedAt = 0
 
 function authFilePath(): string | null uses files, shell {
   const folder = settings.home()
@@ -138,6 +141,7 @@ door function store(tokens: OpenaiStoredTokens, now: int): string uses files, sh
   if (tokens.refreshToken == "") {
     return "OpenAI sent no refresh token, so the sign-in could not last"
   }
+  refreshedAt = 0
   try {
     secrets.set(ACCESS, tokens.accessToken)
     secrets.set(REFRESH, tokens.refreshToken)
@@ -217,6 +221,9 @@ door function openaiSubscriptionTokenFresh(now: int): bool uses files, shell {
 }
 
 door function refresh(now: int): string uses files, shell, network, secrets {
+  if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
+    return ""
+  }
   try {
     const token = secrets.get(REFRESH)
     if (token == null) {
@@ -246,6 +253,7 @@ door function refresh(now: int): string uses files, shell, network, secrets {
       accessTokenExpiresAtMs: tokens.accessTokenExpiresAtMs,
       lastRefreshMs: now
     })
+    refreshedAt = now
     return ""
   } catch (e: secrets.Exposed) {
     return "The sign-in store is not private."
@@ -265,4 +273,5 @@ door function disconnectOpenaiSubscription() uses files, shell, secrets fails se
     }
   }
   writeAuthFile({ version: OPENAI_AUTH_VERSION })
+  refreshedAt = 0
 }

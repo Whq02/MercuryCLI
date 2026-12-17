@@ -2,8 +2,10 @@ const ACCESS = "claude-subscription"
 const REFRESH = "claude-subscription-refresh"
 const PREFERS_KEY = "anthropic-prefers-key"
 const PREFERRED = "api-key-preferred"
+const REFRESH_SETTLE_MS = 30000
 
 let expiresAt = 0
+let refreshedAt = 0
 let session = ""
 let account = ""
 
@@ -67,6 +69,7 @@ door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): boo
   secrets.set(ACCESS, tokens.accessToken)
   secrets.set(REFRESH, tokens.refreshToken)
   expiresAt = tokens.expiresAt
+  refreshedAt = 0
   account = tokens.accountUuid
   return true
 }
@@ -78,6 +81,7 @@ door function forget() uses secrets fails secrets.Exposed | secrets.Denied {
     }
   }
   expiresAt = 0
+  refreshedAt = 0
   account = ""
 }
 
@@ -98,6 +102,9 @@ door function accessToken(): string uses secrets fails Unsigned {
 type Unsigned = { why: string }
 
 door function refresh(now: int): string uses network, secrets {
+  if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
+    return ""
+  }
   try {
     const token = secrets.get(REFRESH)
     if (token == null) {
@@ -114,6 +121,7 @@ door function refresh(now: int): string uses network, secrets {
       secrets.set(REFRESH, rotated)
     }
     expiresAt = now + data.expires_in * 1000
+    refreshedAt = now
     return ""
   } catch (e: secrets.Exposed) {
     return "The sign-in store is not private."
