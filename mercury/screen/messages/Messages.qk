@@ -516,7 +516,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       skip = wrap.width(plate) + 2
       const result = row.result
       if (result != null) {
-        under = UserToolResultMessage.UserToolResultMessage(tok, theme, row.call, result, expanded, width)
+        under = UserToolResultMessage.UserToolResultMessage(tok, theme, row.call, result, expanded, max(1, width - 2)).map(line => `  ${line}`)
         underClickable = !verbose && UserToolResultMessage.isResultTruncated(row.call, result)
       }
     }

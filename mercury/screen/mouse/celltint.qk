@@ -104,5 +104,5 @@ function relit(row: string, from: int, to: int, match: int, ink: int): string {
 }
 
 function quiet(held: style.Style, match: int): bool {
-  return held.fg.kind == "default" || (held.fg.kind == "rgb" && held.fg.value == match)
+  return held.fg.kind == "rgb" && held.fg.value == match
 }
