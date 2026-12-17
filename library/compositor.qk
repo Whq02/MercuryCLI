@@ -10,6 +10,10 @@ const SHOW = "\x1b[?25h"
 
 const CLEAR = "\x1b[2J"
 
+const HOLD = "\x1b[?2026h"
+
+const RELEASE = "\x1b[?2026l"
+
 const BLANKS = "                                                                                                                                                                                                                                                                "
 
 function start(): Frame {
@@ -144,5 +148,5 @@ function draw(previous: Frame, next: Frame): string {
   if (body.length == 0) {
     return next.row < 0 ? HIDE : cursor
   }
-  return HIDE + body.join("") + cursor
+  return HOLD + HIDE + body.join("") + cursor + RELEASE
 }
