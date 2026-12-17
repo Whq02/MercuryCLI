@@ -92,7 +92,7 @@ function read(record: string): Read | null uses files, screen {
     chat.say(`cannot open the record: the folder for ${record} does not exist`)
     return null
   } catch (e: Denied) {
-    chat.say(`cannot open the record: keep ${record} outside the project folder, in a file only you may read and write`)
+    chat.say("cannot open the record")
     return null
   }
   let text = ""

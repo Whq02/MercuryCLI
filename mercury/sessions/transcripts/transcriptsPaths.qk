@@ -1,0 +1,40 @@
+function getProjectsDir(): string | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : sessionStoragePortable.getProjectsDir(home)
+}
+
+function activeProjectDir(): string | null uses files, shell {
+  return sessionStoragePortable.getProjectDir(processState.getOriginalCwd())
+}
+
+function getTranscriptPath(): string | null uses files, shell, random {
+  return getTranscriptPathForSession(processState.getSessionId())
+}
+
+function getTranscriptPathForSession(sessionId: string): string | null uses files, shell {
+  const dir = activeProjectDir()
+  return dir == null ? null : paths.join(gitRoot.style(), dir, `${sessionId}.jsonl`)
+}
+
+function begin(): string | null uses files, shell, random {
+  const path = getTranscriptPath()
+  if (path != null) {
+    ledger.ensured(paths.dirname(gitRoot.style(), path))
+  }
+  return path
+}
+
+function sessionIdOf(transcript: string): string | null uses files {
+  const name = paths.basename(gitRoot.style(), transcript)
+  if (name.length != 42 || !name.endsWith(".jsonl")) {
+    return null
+  }
+  for (let i = 0; i < 36; i += 1) {
+    const c = name[i]
+    const dash = i == 8 || i == 13 || i == 18 || i == 23
+    if (dash ? c != "-" : !((c >= "0" && c <= "9") || (c >= "a" && c <= "f"))) {
+      return null
+    }
+  }
+  return name.slice(0, 36)
+}

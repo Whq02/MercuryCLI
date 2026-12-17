@@ -519,11 +519,12 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
   if (held(name)) {
     fail tools.Refused { why: prompts.seatRunning(name) }
   }
-  const kept = worktree.present(`${HOME}/${name}/work`)
-  if (kept) {
+  const made = worktree.present(`${HOME}/${name}/work`) ? prompts.keptCopy(name, HOME) : ""
+  if (made != "") {
     worktree.existing(name)
   }
-  const made = kept ? prompts.keptCopy(name, HOME) : worktree.make(args)
+  worktree.folder(HOME)
+  worktree.folder(`${HOME}/${name}`)
   const start = lines(board(name)).length
   if (!mailbox.write({ from: LEAD, to: name, kind: "ask", text: task, via: VIA_LAUNCH })) {
     fail tools.Refused { why: prompts.cannotLaunch(name) }
@@ -677,7 +678,7 @@ function stop(name: string): string uses files, shell, screen, network, clock, r
   }
   const why = finish(token)
   chat.crewed(change(name, { state: why == prompts.SEAT_GONE ? "ended" : "stopped", doing: "", ended: clock.now() }))
-  return prompts.stoppedSeat(name, why != "" ? why : posted ? prompts.SEAT_KEPT : prompts.SEAT_UNCONFIRMED)
+  return prompts.stoppedSeat(name, why != "" ? why : !posted ? prompts.SEAT_UNCONFIRMED : worktree.present(`${HOME}/${name}/work`) ? prompts.SEAT_KEPT : prompts.SEAT_BOARD_KEPT)
 }
 
 function working(): int {
@@ -770,7 +771,7 @@ function status(): string uses files {
   let shown: string[] = []
   try {
     for (const entry of files.listIn(".", HOME)) {
-      if (entry.kind == "folder" && worktree.present(`${HOME}/${entry.name}/work`)) {
+      if (entry.kind == "folder" && !entry.name.endsWith(".copying")) {
         let last = prompts.NOTHING_YET
         for (const line of lines(board(LEAD))) {
           if (line.from == entry.name) {
@@ -831,8 +832,8 @@ function boardLines(): Line[] uses files {
   return all
 }
 
-function asked(selector: string, name: string, effort: string): dialog.Request uses shell {
-  return { model: selector, systemPrompt: [prompts.seat(name, HOME)], history: [], tools: kit(), maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true) }
+function asked(selector: string, name: string, effort: string): dialog.Request uses files, shell {
+  return { model: selector, systemPrompt: [prompts.seat(name, worktree.present(`${HOME}/${name}/work`) ? HOME : "")], history: [], tools: kit(), maxOutput: 0, effort, seat: name, querySource: promptCategory.getQuerySourceForAgent(crewmate.MERCURY_CREW_AGENT_TYPE, true) }
 }
 
 function heardFrom(found: Line[], seen: int, name: string, opening: int): Heard[] {

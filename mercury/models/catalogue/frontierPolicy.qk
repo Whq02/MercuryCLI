@@ -1,0 +1,103 @@
+const FRONTIER_MAX_20X_TIER = "default_claude_max_20x"
+
+type FrontierEligibilityCode = "eligible-env-pin" | "eligible-allowlist" | "eligible-max-20x" | "not-subscriber" | "not-max" | "unknown-rate-limit-tier" | "not-20x" | "allowlist-excluded"
+
+type FrontierCandidateVerdict = { id: string, family: string, rank: int, eligible: bool, code: FrontierEligibilityCode }
+
+type FrontierOperatorDecision = { setting: string, source: "frontier" | "fallback", winner: FrontierCandidateVerdict | null, candidates: FrontierCandidateVerdict[], code: string }
+
+type FrontierFacts = {
+  fableEnvPin: bool,
+  fableId: string,
+  fableNatively1M: bool,
+  allowlistPresent: bool,
+  allowlistNamesFable: bool,
+  allowlistPermitsFable: bool,
+  claudeAiSubscriber: bool,
+  maxSubscriber: bool,
+  rateLimitTier: string | null,
+  oneMDisabled: bool,
+  opusFallbackSetting: string
+}
+
+function verdict(f: FrontierFacts, eligible: bool, code: FrontierEligibilityCode): FrontierCandidateVerdict {
+  return { id: f.fableId, family: "fable", rank: 100, eligible, code }
+}
+
+function evaluateFableCandidate(f: FrontierFacts): FrontierCandidateVerdict {
+  if (f.allowlistPresent && !f.allowlistPermitsFable) {
+    return verdict(f, false, "allowlist-excluded")
+  }
+  if (f.fableEnvPin) {
+    return verdict(f, true, "eligible-env-pin")
+  }
+  if (f.allowlistNamesFable) {
+    return verdict(f, true, "eligible-allowlist")
+  }
+  if (!f.claudeAiSubscriber) {
+    return verdict(f, false, "not-subscriber")
+  }
+  if (!f.maxSubscriber) {
+    return verdict(f, false, "not-max")
+  }
+  const tier = f.rateLimitTier
+  if (tier == null) {
+    return verdict(f, false, "unknown-rate-limit-tier")
+  }
+  if (tier != FRONTIER_MAX_20X_TIER) {
+    return verdict(f, false, "not-20x")
+  }
+  return verdict(f, true, "eligible-max-20x")
+}
+
+function settingForWinner(f: FrontierFacts, winner: FrontierCandidateVerdict): string {
+  if (winner.code == "eligible-env-pin") {
+    return winner.id
+  }
+  return f.oneMDisabled || f.fableNatively1M ? winner.id : `${winner.id}[1m]`
+}
+
+function evaluateFrontierDecision(facts: FrontierFacts): FrontierOperatorDecision {
+  const candidate = evaluateFableCandidate(facts)
+  if (candidate.eligible) {
+    return { setting: settingForWinner(facts, candidate), source: "frontier", winner: candidate, candidates: [candidate], code: candidate.code }
+  }
+  return { setting: facts.opusFallbackSetting, source: "fallback", winner: null, candidates: [candidate], code: candidate.code }
+}
+
+function gatherFrontierFacts(): FrontierFacts uses files, shell, secrets {
+  const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_FABLE_MODEL")
+  const fableId = engineModel.getDefaultFableModel()
+  return {
+    fableEnvPin: pin != null && pin != "",
+    fableId,
+    fableNatively1M: factsCapabilities.getContextWindowForModel(engineModel.normalizeModelStringForAPI(fableId)) >= 1000000,
+    allowlistPresent: false,
+    allowlistNamesFable: false,
+    allowlistPermitsFable: true,
+    claudeAiSubscriber: oauthLifecycle.subscribed(),
+    maxSubscriber: accountSlots.claudePlan() == "max",
+    rateLimitTier: null,
+    oneMDisabled: factsCapabilities.is1mContextDisabled(),
+    opusFallbackSetting: engineModel.getDefaultOpusModel()
+  }
+}
+
+function frontierOperatorDecision(): FrontierOperatorDecision uses files, shell, secrets {
+  return evaluateFrontierDecision(gatherFrontierFacts())
+}
+
+function describeFrontierDecision(decision: FrontierOperatorDecision): string {
+  const why: Map<string, string> = {
+    "eligible-env-pin": "env pin",
+    "eligible-allowlist": "model allowlist",
+    "eligible-max-20x": "Max 20x",
+    "not-subscriber": "no subscription facts",
+    "not-max": "not a Max subscription",
+    "unknown-rate-limit-tier": "unknown rate-limit tier",
+    "not-20x": "not Max 20x",
+    "allowlist-excluded": "excluded by allowlist",
+    "no-registered-candidate": "no registered candidate"
+  }
+  return `first-party ${decision.source} \u{b7} ${why.get(decision.code) ?? decision.code}`
+}

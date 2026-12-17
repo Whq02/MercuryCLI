@@ -1,0 +1,173 @@
+const NO_SIGN_IN_ROW = "no sign-in yet"
+const NO_SIGN_IN_REASON = "no sign-in yet \u{2014} /logins signs a provider in"
+const NO_USABLE_ROW = "no usable row yet"
+
+type ComputedDefaultSource = "sign-in" | "fallthrough" | "keyless"
+
+type CredentialFact = { family: string, at: int | null, label?: string }
+
+type LaneRowVerdict = { usable: bool, setting: string, row: string, why: string }
+
+type KeylessFact = { setting: string, why: string }
+
+type ConsideredCredential = { family: string, at: int | null, timed: bool, recency: string, verdict: LaneRowVerdict }
+
+type ComputedDefault = { setting: string, row: string, provider: string | null, source: ComputedDefaultSource, chosen: ConsideredCredential | null, considered: ConsideredCredential[], why: string }
+
+const FIRST_PARTY_EVIDENCE: Map<string, string> = {
+  "eligible-env-pin": "the MERCURY_DEFAULT_FABLE_MODEL pin names it",
+  "eligible-allowlist": "the model allowlist names it",
+  "eligible-max-20x": "a confirmed Max 20x subscription"
+}
+
+const FIRST_PARTY_GATE: Map<string, string> = {
+  "not-subscriber": "a Claude subscription at the confirmed Max 20x tier (this credential is not a subscription)",
+  "not-max": "a Max subscription at the confirmed 20x tier",
+  "unknown-rate-limit-tier": "a confirmed Max 20x tier (this subscription's tier is not known yet)",
+  "not-20x": "the Max 20x tier",
+  "allowlist-excluded": "a place on the model allowlist",
+  "no-registered-candidate": "a registered frontier row"
+}
+
+function orderCredentials(credentials: CredentialFact[], registryOrder: string[]): CredentialFact[] {
+  let ordered: CredentialFact[] = []
+  for (const family of registryOrder) {
+    for (const credential of credentials) {
+      if (credential.family == family) {
+        ordered.push(credential)
+      }
+    }
+  }
+  for (const credential of credentials) {
+    if (!registryOrder.includes(credential.family)) {
+      ordered.push(credential)
+    }
+  }
+  return ordered
+}
+
+function recencyWords(credential: CredentialFact): string {
+  const label = credential.label
+  return `sign-in time not recorded${label == null ? "" : ` (${label})`}`
+}
+
+function evaluateComputedDefault(considered: ConsideredCredential[], keyless: KeylessFact): ComputedDefault {
+  let chosenIndex = -1
+  for (let i = 0; i < considered.length && chosenIndex < 0; i += 1) {
+    if (considered[i].verdict.usable) {
+      chosenIndex = i
+    }
+  }
+  if (chosenIndex < 0) {
+    const why = considered.length == 0
+      ? keyless.why
+      : `no signed-in provider has a usable model (${considered.map(c => `${routeLaw.providerDisplayName(c.family)}: ${c.verdict.why}`).join("; ")}); name a model by id with /model, or sign in with /logins`
+    return { setting: keyless.setting, row: considered.length == 0 ? NO_SIGN_IN_ROW : NO_USABLE_ROW, provider: null, source: "keyless", chosen: null, considered, why }
+  }
+  const chosen = considered[chosenIndex]
+  const lead = `${chosen.verdict.row} \u{2014} ${routeLaw.providerDisplayName(chosen.family)}, ${chosen.recency}; ${chosen.verdict.why}`
+  const skipped = considered.slice(0, chosenIndex).map(c => `${routeLaw.providerDisplayName(c.family)} (${c.recency}) \u{2014} ${c.verdict.why}`).join("; ")
+  return {
+    setting: chosen.verdict.setting,
+    row: chosen.verdict.row,
+    provider: chosen.family,
+    source: chosenIndex == 0 ? "sign-in" : "fallthrough",
+    chosen,
+    considered,
+    why: chosenIndex == 0 ? lead : `${lead}. Skipped: ${skipped}`
+  }
+}
+
+function sourceWords(decision: ComputedDefault): string {
+  switch (decision.source) {
+    case "sign-in":
+      return decision.chosen?.timed ?? false ? "the most recent sign-in" : "a sign-in with no recorded time"
+    case "fallthrough":
+      return "the most recent sign-in with a usable row"
+  }
+  return NO_SIGN_IN_ROW
+}
+
+function keylessReason(decision: ComputedDefault): string {
+  return decision.considered.length == 0 ? NO_SIGN_IN_REASON : decision.why
+}
+
+function describeComputedDefaultRow(decision: ComputedDefault): string {
+  const provider = decision.provider
+  if (decision.source == "keyless" || provider == null) {
+    return `Default (${keylessReason(decision)})`
+  }
+  return `Default (${decision.row} \u{2014} ${routeLaw.providerDisplayName(provider)}, ${sourceWords(decision)})`
+}
+
+function describeComputedDefaultLabel(decision: ComputedDefault): string {
+  const provider = decision.provider
+  if (decision.source == "keyless" || provider == null) {
+    return decision.considered.length == 0 ? `${NO_SIGN_IN_ROW} (default \u{2014} /logins signs a provider in)` : `${NO_USABLE_ROW} (default \u{2014} ${decision.why})`
+  }
+  return `${decision.row} (default \u{2014} ${routeLaw.providerDisplayName(provider)}, ${sourceWords(decision)})`
+}
+
+function describeComputedDefault(decision: ComputedDefault): string {
+  const chosen = decision.chosen
+  const provider = decision.provider
+  if (chosen == null || provider == null) {
+    return `${decision.row} \u{b7} ${decision.why}`
+  }
+  return `${decision.row} \u{b7} ${routeLaw.providerDisplayName(provider)} \u{b7} ${chosen.recency} \u{b7} ${chosen.verdict.why}`
+}
+
+function liveFirstPartyRow(): LaneRowVerdict uses files, shell, secrets {
+  const decision = frontierPolicy.frontierOperatorDecision()
+  const row = engineModel.renderModelName(decision.setting)
+  if (decision.source == "frontier") {
+    return { usable: true, setting: decision.setting, row, why: `the newest row this sign-in can use (${FIRST_PARTY_EVIDENCE.get(decision.code) ?? decision.code})` }
+  }
+  const gated = decision.candidates.length > 0 ? engineModel.renderModelName(decision.candidates[0].id) : "the frontier row"
+  return { usable: true, setting: decision.setting, row, why: `${gated} needs ${FIRST_PARTY_GATE.get(decision.code) ?? decision.code}; ${row} is the newest row this sign-in can use` }
+}
+
+function pickerRowFor(family: string, rows: modelOptions.ModelOption[]): LaneRowVerdict {
+  let first: modelOptions.ModelOption | null = null
+  for (const option of rows) {
+    if (option.value.startsWith("__") || modelOptions.isProviderActionRow(option.value) || routeLaw.declaredRouteOf(option.value) != family) {
+      continue
+    }
+    if (option.unavailable == null) {
+      return { usable: true, setting: option.value, row: option.label, why: "the first row this sign-in can use (the catalogue's own order)" }
+    }
+    first = first ?? option
+  }
+  if (first != null) {
+    return { usable: false, setting: "", row: "", why: `${first.label}: ${first.unavailable ?? ""}` }
+  }
+  return { usable: false, setting: "", row: "", why: "no selectable row in the catalogue yet" }
+}
+
+function liveKeyless(): KeylessFact uses shell {
+  return { setting: engineModel.getDefaultOpusModel(), why: "no provider is signed in yet \u{2014} /logins signs one in, and its newest usable row becomes the default" }
+}
+
+function computedDefault(): ComputedDefault uses files, shell, secrets {
+  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
+  modelOptions.read()
+  let credentials: CredentialFact[] = []
+  for (const group of accountSlots.deriveFamilySlotGroups()) {
+    if (group.credentialed && group.family != "local") {
+      credentials.push({ family: group.family, at: null })
+    }
+  }
+  let rows: modelOptions.ModelOption[] | null = null
+  let considered: ConsideredCredential[] = []
+  for (const credential of orderCredentials(credentials, accountSlots.FAMILIES)) {
+    let verdict: LaneRowVerdict | null = null
+    if (credential.family == "anthropic") {
+      verdict = liveFirstPartyRow()
+    } else {
+      rows = rows ?? modelOptions.getModelOptions()
+      verdict = pickerRowFor(credential.family, rows)
+    }
+    considered.push({ family: credential.family, at: credential.at, timed: false, recency: recencyWords(credential), verdict })
+  }
+  return evaluateComputedDefault(considered, liveKeyless())
+}

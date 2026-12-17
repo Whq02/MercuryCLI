@@ -61,7 +61,7 @@ function record(h: int, path: int): int {
   const name = path + layout.TEXT + cut
   const length = load(path + layout.LENGTH) - cut
   store(block + SEEN + 16, -1)
-  if (load(kept) > 0 ? !clear(h, block, dir, name, length, load(kept + SERIAL), load(kept + INDEX)) : !single(block, dir, name, length)) {
+  if (!single(block, dir, name, length)) {
     return shut(dir, REFUSED)
   }
   const owner = rt_winstore.user(h)
@@ -344,20 +344,13 @@ function admit(h: int, block: int, kept: int, root: int): int {
   if (fd < 0) {
     return fd
   }
-  const volume = serial(block)
-  const file = index(block)
-  const paths = load(kept + RECORDS)
-  let fair = apart(h, block, volume, file)
-  for (let i = 0; fair && i < load(paths + layout.LENGTH); i += 1) {
-    fair = recorded(h, block, load(load(paths + layout.DATA) + i * 8), volume, file)
-  }
-  if (!fair) {
+  if (!outside(h, block, fd)) {
     return shut(fd, REFUSED)
   }
   store(kept, fd + 1)
   store(kept + SPELLING, root)
-  store(kept + SERIAL, volume)
-  store(kept + INDEX, file)
+  store(kept + SERIAL, serial(block))
+  store(kept + INDEX, index(block))
   shelter(h, block, kept)
   return 0
 }
@@ -380,15 +373,6 @@ function spelt(a: int, b: int): bool {
 function vault(h: int): int {
   const named = load(h + rt_secrets.STORE)
   return named == 0 ? rt_winstore.root(h) : named
-}
-
-function apart(h: int, block: int, volume: int, file: int): bool {
-  const dir = vault(h)
-  if (dir <= 0) {
-    return true
-  }
-  const fd = nearest(h, block, dir)
-  return fd >= 0 && climb(h, block, fd, volume, file)
 }
 
 function outside(h: int, block: int, fd: int): bool {
@@ -444,40 +428,6 @@ function marked(h: int, volume: int, file: int): bool {
   return false
 }
 
-function nearest(h: int, block: int, dir: int): int {
-  let size = load(dir + layout.LENGTH)
-  const text = rt_heap.alloc(h, size + 2)
-  rt_bytes.copy(text, dir + layout.TEXT, size)
-  let fd = rooted(h, block, text)
-  let next = fd < 0 ? up(text, size) : 0
-  while (next > 0) {
-    size = next
-    store8(text + size, 0)
-    fd = rooted(h, block, text)
-    next = fd < 0 ? up(text, size) : 0
-  }
-  return fd
-}
-
-function up(text: int, size: int): int {
-  let cut = size - 1
-  while (cut > 0 && !slash(load8(text + cut))) {
-    cut -= 1
-  }
-  if (slash(load8(text + cut))) {
-    const keep = cut == 0 || cut == 2 && load8(text + 1) == 58 ? cut + 1 : cut
-    return keep < size && !(cut == 1 && slash(load8(text))) ? keep : 0
-  }
-  if (load8(text + 1) == 58) {
-    return size > 2 ? 2 : 0
-  }
-  if (size == 1 && load8(text) == 46) {
-    return 0
-  }
-  store8(text, 46)
-  return 1
-}
-
 function slash(byte: int): bool {
   return byte == 47 || byte == 92
 }
@@ -499,65 +449,9 @@ function parent(h: int, block: int, path: int, cut: int): int {
   return rooted(h, block, folder)
 }
 
-function recorded(h: int, block: int, path: int, volume: int, file: int): bool {
-  const cut = base(path)
-  const dir = parent(h, block, path, cut)
-  if (dir < 0) {
-    return false
-  }
-  const fair = clear(h, block, dir, path + layout.TEXT + cut, load(path + layout.LENGTH) - cut, volume, file)
-  rt_os.close(dir)
-  return fair
-}
-
-function clear(h: int, block: int, dir: int, name: int, length: int, volume: int, file: int): bool {
-  return single(block, dir, name, length) && climb(h, block, again(block, dir, FOLDER), volume, file)
-}
-
 function single(block: int, dir: int, name: int, length: int): bool {
   const found = look(block, dir, name, length)
   return found == MISSING || found == 0 && load(block + SEEN) == FILE && load(block + SEEN + 8) == 1
-}
-
-function climb(h: int, block: int, start: int, volume: int, file: int): bool {
-  if (start < 0) {
-    return false
-  }
-  let fd = start
-  let known = describe(block, fd)
-  if (known && serial(block) != volume) {
-    rt_os.close(fd)
-    return true
-  }
-  const links = rt_heap.alloc(h, LINKS)
-  while (known && index(block) != file) {
-    const own = index(block)
-    const status = syscall(ASK, fd, block + STATUS, links, LINKS, 46, 0) & 0xffffffff
-    known = status < 0x80000000 && (load(links + 4) & 0xffffffff) == 1
-    if (known && load(links + 16) == own) {
-      rt_os.close(fd)
-      return true
-    }
-    const next = known ? id(block, fd, links + 16) : REFUSED
-    rt_os.close(fd)
-    fd = next
-    known = fd >= 0 && describe(block, fd)
-  }
-  if (fd >= 0) {
-    rt_os.close(fd)
-  }
-  return false
-}
-
-function id(block: int, fd: int, at: int): int {
-  store(block + NAME, 8 | 8 << 16)
-  store(block + NAME + 8, at)
-  store(block + ATTRIBUTES, 48)
-  store(block + ATTRIBUTES + 8, fd)
-  store(block + ATTRIBUTES + 16, block + NAME)
-  store(block + ATTRIBUTES + 24, 0x40)
-  const status = syscall(CREATE, block, FOLDER, block + ATTRIBUTES, block + STATUS, 0, 0, 7, 1, 0x202021, 0, 0) & 0xffffffff
-  return status >= 0x80000000 ? REFUSED : load(block)
 }
 
 function again(block: int, dir: int, access: int): int {

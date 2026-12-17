@@ -2,10 +2,13 @@ const HOME = ".crew"
 
 type Change = { relative: string, before: string | null, after: string | null }
 
-function make(args: Map<string, json.Value>): string uses files fails tools.Refused {
+function make(args: Map<string, json.Value>): string uses files, shell fails tools.Refused {
   const name = seat(args)
   const root = `${HOME}/${name}`
-  if (present(root)) {
+  if (git.findCanonicalGitRoot(processState.getOriginalCwd()) == null) {
+    fail tools.Refused { why: prompts.NO_REPOSITORY }
+  }
+  if (present(`${root}/work`)) {
     fail tools.Refused { why: prompts.alreadyCopy(root) }
   }
   const staging = `${root}.copying`
@@ -18,7 +21,13 @@ function make(args: Map<string, json.Value>): string uses files fails tools.Refu
   folder(`${staging}/work`)
   const count = copy("", staging)
   try {
-    files.rename(staging, root)
+    if (present(root)) {
+      files.rename(`${staging}/base`, `${root}/base`)
+      files.rename(`${staging}/work`, `${root}/work`)
+      files.remove(staging)
+    } else {
+      files.rename(staging, root)
+    }
   } catch (e: NotFound | Denied) {
     fail tools.Refused { why: prompts.cannotRename(staging, root) }
   }

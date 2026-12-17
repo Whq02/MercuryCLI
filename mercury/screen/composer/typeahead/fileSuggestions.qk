@@ -4,6 +4,7 @@ const RESULT_CAP = 15
 const GIT_TRACKED_TIMEOUT_MS = 5000
 const GIT_UNTRACKED_TIMEOUT_MS = 10000
 const WALK_TIMEOUT_MS = 10000
+const WALK_MAX_BUFFER = 67108864
 const REFRESH_FLOOR_MS = 5000
 
 let index: fileIndex.FileIndex | null = null
@@ -176,10 +177,15 @@ function walkFiles(started: int): string[] uses files, clock {
     return []
   }
   let out: string[] = []
+  let bytes = 0
   let item = walk.next(walker)
-  while (item != null && clock.now() - started < WALK_TIMEOUT_MS) {
+  while (item != null) {
+    if (bytes > WALK_MAX_BUFFER || clock.now() - started >= WALK_TIMEOUT_MS) {
+      return []
+    }
     if (item.kind == "file" || item.kind == "link") {
       out.push(item.relative)
+      bytes += item.relative.length + 1
     }
     item = walk.next(walker)
   }

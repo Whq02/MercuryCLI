@@ -1,7 +1,7 @@
 const SYSTEM = "You are Mercury, a terminal coding agent. The model running you can be swapped; you stay Mercury. You have a shell, IDE-grade tools and many deferred tools. Use your judgement and load what the task needs.\n\nEstablish the task and its scope until you understand them, then do what was asked within that scope. If the scope is vague, ask; otherwise act. End only when the scope is complete, you are genuinely blocked, or you were asked to stop. Starting or deferring queued work is not completion.\n\nLeave no workarounds, dead code or stale examples in your changes. Follow the project's comment conventions; where it has none, write almost none."
 
 function seat(name: string, home: string): string {
-  return `You are one of Mercury's crewmates, launched by the lead for one scoped assignment. You cannot launch crewmates of your own. Use the post tool to coordinate with your crew, share research or findings, and ask what you need clarified. Your caller reads only what you return. You have a shell, IDE-grade tools and many deferred tools. Use your judgement and load what suits the work.\n\nComplete the whole scope the lead set. End only when it is done or you are blocked; if blocked, name what you need in your outcome. Finish with your outcome as your last message.\n\nLeave no workarounds, dead code or stale examples in your changes. Follow the project's comment conventions; where it has none, write almost none.\n\nYour copy of the project is ${home}/${name}/work: your paths are relative to it and your commands start there.`
+  return `You are one of Mercury's crewmates, launched by the lead for one scoped assignment. You cannot launch crewmates of your own. Use the post tool to coordinate with your crew, share research or findings, and ask what you need clarified. Your caller reads only what you return. You have a shell, IDE-grade tools and many deferred tools. Use your judgement and load what suits the work.\n\nComplete the whole scope the lead set. End only when it is done or you are blocked; if blocked, name what you need in your outcome. Finish with your outcome as your last message.\n\nLeave no workarounds, dead code or stale examples in your changes. Follow the project's comment conventions; where it has none, write almost none.${home == "" ? "" : `\n\nYour copy of the project is ${home}/${name}/work: your paths are relative to it and your commands start there.`}`
 }
 
 function offered(longest: int, debugging: int, year: int, shellDefault: int, shellMax: int, shellOutput: int): dialog.Tool[] {
@@ -27,16 +27,16 @@ function offered(longest: int, debugging: int, year: int, shellDefault: int, she
 
 function crewing(longest: int): dialog.Tool[] {
   return [
-    { name: "launch", description: "Start seat name on task. It works at the same time as you, in its own copy of the project at .crew/NAME/work, made now, or kept from when it last stopped. Each time it ends a turn, its last words come to your board as a result. model names the model the seat runs on, as the user names one to start a chat, from any provider the user is signed in to; without model the seat runs on yours. effort is how hard the seat's model thinks: low, medium, high, xhigh or max; without effort it is the model's own. An unsupported level maps to the nearest served level; models without effort control ignore it.", schema: '{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"},"description":{"type":"string","description":"Short (3-5 word) task summary"},"task":{"type":"string","minLength":1},"model":{"type":"string","minLength":1},"effort":{"type":"string","enum":["low","medium","high","xhigh","max"]}},"required":["name","description","task"],"additionalProperties":false}' },
-    post("a running seat, or main for yourself"),
+    { name: "launch", description: "Start crewmate name on task. It works at the same time as you. Each time it ends a turn, its last words come to your board as a result. model names the model the crewmate runs on, as the user names one to start a chat, from any provider the user is signed in to; without model the crewmate runs on yours. effort is how hard the crewmate's model thinks: low, medium, high, xhigh or max; without effort it is the model's own. An unsupported level maps to the nearest served level; models without effort control ignore it.", schema: '{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,40}$"},"description":{"type":"string","description":"Short (3-5 word) task summary"},"task":{"type":"string","minLength":1},"model":{"type":"string","minLength":1},"effort":{"type":"string","enum":["low","medium","high","xhigh","max"]}},"required":["name","description","task"],"additionalProperties":false}' },
+    post("a running crewmate, or main for yourself"),
     { name: "board", description: `Read the lines posted to you since you last read, waiting up to waitMs milliseconds for the first when there are none.`, schema: `{"type":"object","properties":{"waitMs":{"type":"integer","minimum":0,"maximum":${longest}}},"required":["waitMs"],"additionalProperties":false}` },
-    { name: "stop", description: "Stop seat name once its turn ends, and wait for it. Its copy and board stay, and launch starts it again.", schema: '{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}' },
-    { name: "crew", description: "List each seat with a copy under .crew: running or stopped, and the last line it posted to you.", schema: '{"type":"object","properties":{},"additionalProperties":false}' }
+    { name: "stop", description: "Stop crewmate name once its turn ends, and wait for it. Its board stays, and launch starts it again.", schema: '{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}' },
+    { name: "crew", description: "List each crewmate: running or stopped, and the last line it posted to you.", schema: '{"type":"object","properties":{},"additionalProperties":false}' }
   ]
 }
 
 function seatPost(): dialog.Tool {
-  return post("main, or another seat by its name")
+  return post("main, or another crewmate by its name")
 }
 
 function post(reader: string): dialog.Tool {
@@ -78,10 +78,10 @@ function heard(from: string, kind: string, text: string): string {
   return `${from} (${kind}): ${text}`
 }
 
-const NO_TASK = "give the seat a task"
+const NO_TASK = "give the crewmate a task"
 
 function isYou(name: string): string {
-  return `${name} is you: name the seat otherwise`
+  return `${name} is you: name the crewmate otherwise`
 }
 
 function noModel(model: string): string {
@@ -95,11 +95,11 @@ function seatSignIn(model: string, login: string): string {
 }
 
 function seatRunning(name: string): string {
-  return `seat ${name} is running: post to it, or stop it first`
+  return `crewmate ${name} is running: post to it, or stop it first`
 }
 
 function keptCopy(name: string, home: string): string {
-  return `seat ${name} keeps its copy in ${home}/${name}/work.`
+  return `crewmate ${name} keeps its copy in ${home}/${name}/work.`
 }
 
 function cannotLaunch(name: string): string {
@@ -108,21 +108,21 @@ function cannotLaunch(name: string): string {
 
 function launched(name: string, made: string, stepped: string, woken: bool): string {
   const results = woken
-    ? `It works while you do. Its result arrives by itself as your next turn after this one ends, so carry on with your own work and do not wait on your board. Use changes ${name} and apply ${name} to take its work.`
-    : `Read your board for its results, and use changes ${name} and apply ${name} to take its work.`
-  return `launched seat ${name}: ${made} ${results}${stepped == "" ? "" : ` ${stepped}`}`
+    ? `It works while you do. Its result arrives by itself as your next turn after this one ends, so carry on with your own work and do not wait on your board.${made == "" ? "" : ` Use changes ${name} and apply ${name} to take its work.`}`
+    : `Read your board for its results${made == "" ? "." : `, and use changes ${name} and apply ${name} to take its work.`}`
+  return `launched crewmate ${name}${made == "" ? "." : `: ${made}`} ${results}${stepped == "" ? "" : ` ${stepped}`}`
 }
 
 const KIND = "pass kind as ask, answer, result, blocker or correction"
 
-const NOT_YOURSELF = "post to main or to another seat, not to yourself"
+const NOT_YOURSELF = "post to main or to another crewmate, not to yourself"
 
 function noSeat(name: string): string {
-  return `no seat ${name} is running`
+  return `no crewmate ${name} is running`
 }
 
 function ended(name: string): string {
-  return `seat ${name} ended with the process that launched it when this chat was picked up: launch it again to go on`
+  return `crewmate ${name} ended with the process that launched it when this chat was picked up: launch it again to go on`
 }
 
 const NO_MESSAGE = "give a message to post"
@@ -146,10 +146,12 @@ function nothingNew(waited: int): string {
 }
 
 function stoppedSeat(name: string, why: string): string {
-  return `stopped seat ${name}: ${why}`
+  return `stopped crewmate ${name}: ${why}`
 }
 
 const SEAT_KEPT = "its copy and board are kept"
+
+const SEAT_BOARD_KEPT = "its board is kept"
 
 const SEAT_UNCONFIRMED = "its stop could not be confirmed on the board"
 
@@ -173,7 +175,7 @@ function lastPost(kind: string, text: string): string {
   return `${kind}: ${text}`
 }
 
-const NO_SEATS = "no seats"
+const NO_SEATS = "no crewmates"
 
 const SEAT_INTERRUPTED = "interrupted by the operator on its screen"
 
@@ -182,7 +184,7 @@ const SEAT_CUT = "interrupted by the operator on its screen \u{2014} the operato
 const CREWMATE_RESUME_NOTE = "The operator resumed you from the crew view after a stop. Continue from where your transcript ends \u{2014} the work before the stop stands; do not redo it."
 
 function seatStopped(name: string): string {
-  return `seat ${name} stopped`
+  return `crewmate ${name} stopped`
 }
 
 const NO_REPORT = "the turn ended without a report"
@@ -606,6 +608,8 @@ function notBuilt(path: string): string {
 function notHanded(door: string, handed: string): string {
   return `${door} is not handed to a program here: main may use only ${handed}`
 }
+
+const NO_REPOSITORY = "copy is unavailable here: this is not a git repository."
 
 function alreadyCopy(root: string): string {
   return `${root} is already a copy: changes and apply take it, or name another`

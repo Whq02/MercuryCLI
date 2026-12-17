@@ -133,6 +133,36 @@ function getDefaultOpusModel(): string uses shell {
   return ALIASES.get("opus") ?? ""
 }
 
+function getDefaultFableModel(): string uses shell {
+  const pin = flagRegistry.flagEnv("MERCURY_DEFAULT_FABLE_MODEL")
+  if (pin != null && pin != "") {
+    return pin
+  }
+  return ALIASES.get("fable") ?? ""
+}
+
+function getDefaultEngineModelSetting(): string uses files, shell, secrets {
+  return computedDefault.computedDefault().setting
+}
+
+function getDefaultEngineModel(): string uses files, shell, secrets {
+  return parseUserSpecifiedModel(getDefaultEngineModelSetting())
+}
+
+function getUserSpecifiedModelSetting(): string | null uses files, shell {
+  const envModel = flagRegistry.flagEnv("MERCURY_MODEL")
+  if (envModel != null && envModel != "") {
+    return envModel
+  }
+  const saved = settings.text("engine", "model")
+  return saved == "" ? null : saved
+}
+
+function getEngineModel(): string uses files, shell, secrets {
+  const setting = getUserSpecifiedModelSetting()
+  return setting == null ? getDefaultEngineModel() : parseUserSpecifiedModel(setting)
+}
+
 function parseUserSpecifiedModel(input: string): string {
   return parseUserSpecifiedModelCore(input, true)
 }

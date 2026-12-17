@@ -71,5 +71,13 @@ function inside(path: string): string | null uses files, shell {
 
 function getCwd(seat: string): string uses files, shell {
   const folder = getOriginalCwd()
-  return seat == "" ? folder : paths.join(files.system() == "windows" ? "windows" : "posix", folder, `.crew/${seat}/work`)
+  if (seat == "") {
+    return folder
+  }
+  const copy = paths.join(files.system() == "windows" ? "windows" : "posix", folder, `.crew/${seat}/work`)
+  try {
+    return files.stat(copy).kind == "folder" ? copy : folder
+  } catch (e: NotFound | Denied) {
+    return folder
+  }
 }

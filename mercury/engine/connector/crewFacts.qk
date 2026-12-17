@@ -121,7 +121,7 @@ function crewmateFactsOf(seat: helmLanesModelTypes.CrewSeat): CrewmateFacts {
     phase: running ? phaseOf(seat) : null,
     pendingAsks: 0,
     unreadNotices: 0,
-    worktree: `.crew/${seat.name}/work`
+    worktree: null
   }
 }
 

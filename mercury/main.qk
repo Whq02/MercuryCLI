@@ -5,7 +5,8 @@ type Launch = {
 
 function usage(): string {
   return [
-    "usage: quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] chat RECORD MODEL",
+    "usage: quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--say TEXT]",
+    "       quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] chat RECORD MODEL",
     "       quicksilver [--secrets DIR] [--ask] [--confine] [--rules FILE] [--login NAME] [--say TEXT] local RECORD [WIRE] MODEL PORT",
     "       quicksilver [--secrets DIR] login [NAME [--browser | --device]]",
     "       quicksilver [--secrets DIR] logout NAME",
@@ -52,7 +53,7 @@ function enroll(): bool uses files, screen {
   try {
     files.enroll(".")
   } catch (e: NotFound | Denied) {
-    screen.error("Cannot open this project. Check folder access and keep the record and sign-in store outside the project.")
+    screen.error("Cannot open this project. Check folder access.")
     return false
   }
   return true
@@ -99,9 +100,9 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     return 2
   }
   const args = scheduling ? words.slice(fixed ? 3 : starting ? 2 : 1, words.length) : words
-  if (args.length == 0) { return invalid() }
-  const command = args[0]
-  if (first > 0 && command != "chat" && command != "local" && command != "acp") {
+  if (args.length == 0 && (scheduling || joining)) { return invalid() }
+  const command = args.length == 0 ? "" : args[0]
+  if (first > 0 && command != "" && command != "chat" && command != "local" && command != "acp") {
     return invalid()
   }
   if (ruling) {
@@ -115,6 +116,7 @@ function main(argv: string[]): int uses files, shell, screen, network, clock, ra
     asking, confining, account: joining ? argv[login + 1] : null, message: once ? argv[first - 1] : null,
     starting, scheduling, at, fixed
   }
+  if (command == "") { return ended(session(request)) }
   if (command == "--help" || command == "-h") { return args.length == 1 ? help() : invalid() }
   if (command == "acp") { return ended(editor(args, request)) }
   if (command == "chat") { return ended(talk(args, true, request)) }
@@ -138,7 +140,7 @@ function help(): int uses screen {
   screen.print("For local, --login saves the named sign-in separately. No key is sent to loopback.")
   screen.print("login lists sign-ins, hosts and key sources. login NAME saves a key; login anthropic offers your Claude subscription or an API key. logout NAME removes the saved sign-in.")
   screen.print("login anthropic --browser signs in to your Claude subscription on Claude's own page. login openrouter --browser prints the link to sign in on OpenRouter's own page.")
-  screen.print("--say TEXT sends one message and exits after the reply. Use a project folder and keep RECORD outside it.")
+  screen.print("--say TEXT sends one message and exits after the reply.")
   screen.print("/tool NAME JSON runs an offered tool. !COMMAND runs the Bash tool.")
   screen.print("/tool video {\"prompt\":\"...\",\"path\":\"x.mp4\"} saves a new MiniMax video. Use wait false instead of path for a task ID, then task and path to save or task and cancel true while queued.")
   screen.print("--confine boxes each shell command the model runs: it cannot reach the sign-in store, and what it starts ends with it.")
@@ -154,7 +156,7 @@ function help(): int uses screen {
   return 0
 }
 
-function told(words: string[]): int uses shell, screen, random {
+function told(words: string[]): int uses files, shell, screen, random {
   const loopback = words.length > 0 && words[0] == "local"
   const given = loopback ? words.slice(1, words.length) : words
   const named = loopback ? 2 : 1
@@ -262,8 +264,7 @@ function talk(args: string[], remote: bool, request: Launch): int uses files, sh
   }
   const selector = remote ? args[2] : target.model
   const asking = request.asking
-  const confining = request.confining
-  if (confining) {
+  if (request.confining) {
     chat.confine()
   }
   if (request.starting) {
@@ -272,18 +273,48 @@ function talk(args: string[], remote: bool, request: Launch): int uses files, sh
   if (request.scheduling) {
     return schedule.run(target, selector, !asking, args[1], request.at, request.fixed)
   }
-  const setting = `${asking ? "--ask " : ""}${args[0]} ${args.slice(2, args.length).join(" ")}`
+  return converse(target, selector, args[1], `${asking ? "--ask " : ""}${args[0]} ${args.slice(2, args.length).join(" ")}`, request)
+}
+
+function session(request: Launch): int uses files, shell, screen, network, clock, random, secrets, memory {
+  let opened: callModelRouter.Opened | null = null
+  try {
+    opened = callModelRouter.resolve(engineModel.getEngineModel(), "")
+  } catch (e: callModelRouter.Refused) {
+    opened = callModelRouter.resolve(engineModel.getDefaultEngineModel(), "") catch (e: callModelRouter.Refused) {
+      screen.error(callModelRouter.words(e))
+      return 2
+    }
+  }
+  if (opened == null) {
+    return 2
+  }
+  const record = transcriptsPaths.begin()
+  if (record == null) {
+    screen.error("Cannot keep this session: no home folder is set.")
+    return 1
+  }
+  if (!enroll()) {
+    return 1
+  }
+  if (request.confining) {
+    chat.confine()
+  }
+  return converse(opened.target, opened.selector, record, modelCommand.setting(opened.target, opened.selector, !request.asking), request)
+}
+
+function converse(target: route.Target, selector: string, record: string, setting: string, request: Launch): int uses files, shell, screen, network, clock, random, secrets, memory {
   const message = request.message
   if (message != null) {
     requestHeaders.setEntrypoint("headless")
-    if (name != null) {
+    if (request.account != null) {
       screen.planHidden(signin.notice())
     }
-    const delivered = chat.single(target, selector, !asking, message, args[1], setting)
+    const delivered = chat.single(target, selector, !request.asking, message, record, setting)
     debug.close("")
     return delivered
   }
-  const status = chat.run(target, selector, !asking, args[1], setting)
+  const status = chat.run(target, selector, !request.asking, record, setting)
   debug.close("")
   return status
 }
