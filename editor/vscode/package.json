@@ -47,7 +47,7 @@
         "args": {
           "commands": [
             "workbench.action.files.save",
-            { "command": "workbench.action.tasks.runTask", "args": "quick --check" }
+            { "command": "workbench.action.tasks.runTask", "args": "quickls --check" }
           ]
         }
       }
