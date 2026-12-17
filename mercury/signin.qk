@@ -102,18 +102,33 @@ door function read(id: string, target: route.Target | null): string | null uses 
     return null
   }
   const line = wire(id, key)
-  if (key.length < 8 || line.length > 65536) {
-    screen.error("Use a key of 8 to 65,536 bytes. Sign-in unchanged.")
-    return null
-  }
-  if (!printable(line)) {
-    screen.error("Use a single key without spaces or control characters. Sign-in unchanged.")
+  const refused = unfit(key, line)
+  if (refused != "") {
+    screen.error(refused)
     return null
   }
   return line
 }
 
-door function store(id: string, key: string): int uses screen, secrets {
+function unfit(key: string, line: string): string {
+  if (key.length < 8 || line.length > 65536) {
+    return "Use a key of 8 to 65,536 bytes. Sign-in unchanged."
+  }
+  return printable(line) ? "" : "Use a single key without spaces or control characters. Sign-in unchanged."
+}
+
+function keep(id: string, typed: string): int uses screen, clock, secrets {
+  const key = typed.trim()
+  const line = wire(id, key)
+  const refused = unfit(key, line)
+  if (refused != "") {
+    SignInFlow.say(refused)
+    return 1
+  }
+  return store(id, line)
+}
+
+door function store(id: string, key: string): int uses screen, clock, secrets {
   try {
     secrets.set(id, key)
     if (id == "anthropic") {
@@ -123,18 +138,18 @@ door function store(id: string, key: string): int uses screen, secrets {
       openaiAccounts.preferKey(true)
     }
   } catch (e: secrets.Exposed) {
-    screen.error("The sign-in store is not private.")
+    SignInFlow.say("The sign-in store is not private.")
     return 1
   } catch (e: secrets.Denied) {
-    screen.error("Cannot update the sign-in store.")
+    SignInFlow.say("Cannot update the sign-in store.")
     return 1
   }
   selected = id
-  screen.error("Sign-in saved.")
+  SignInFlow.say("Sign-in saved.")
   return 0
 }
 
-door function save(name: string): int uses files, screen, secrets, network {
+door function save(name: string): int uses files, screen, clock, secrets, network {
   const id = identify(name)
   if (id == null) {
     return 2

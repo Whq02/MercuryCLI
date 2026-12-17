@@ -9,25 +9,27 @@ door function signIn(name: string, device: bool): int uses files, screen, shell,
     return device ? openaiLogin.runOpenaiDeviceLogin() : openaiLogin.signIn()
   }
   if (device) {
-    screen.error(`${provider.loginName(id)} has no device-code sign-in: quicksilver login ${provider.loginName(id)}.`)
+    SignInFlow.say(`${provider.loginName(id)} has no device-code sign-in: quicksilver login ${provider.loginName(id)}.`)
     return 2
   }
   if (id == "anthropic") {
     return oauthIndex.signIn()
   }
   if (id != "openrouter") {
-    screen.error(`${provider.loginName(id)} signs in with a key: quicksilver login ${provider.loginName(id)}.`)
+    SignInFlow.say(`${provider.loginName(id)} signs in with a key: quicksilver login ${provider.loginName(id)}.`)
     return 2
   }
   const verifier = word(random.bytes(64))
   const state = word(random.bytes(32))
   const listener = authCodeListener.start()
   if (listener.fd < 0) {
-    screen.error("No free port on 127.0.0.1 for the sign-in reply. Sign-in unchanged.")
+    SignInFlow.say("No free port on 127.0.0.1 for the sign-in reply. Sign-in unchanged.")
     return 1
   }
-  screen.error("Open this page on this computer to sign in to OpenRouter. Quicksilver waits 5 minutes for the reply.")
-  screen.error(`https://openrouter.ai/auth?callback_url=http%3A%2F%2F127.0.0.1%3A${listener.port}%2Fcallback&code_challenge=${crypto.generateCodeChallenge(verifier)}&code_challenge_method=S256&state=${state}&key_label=Quicksilver`)
+  const page = `https://openrouter.ai/auth?callback_url=http%3A%2F%2F127.0.0.1%3A${listener.port}%2Fcallback&code_challenge=${crypto.generateCodeChallenge(verifier)}&code_challenge_method=S256&state=${state}&key_label=Quicksilver`
+  SignInFlow.offer(page)
+  SignInFlow.say("Open this page on this computer to sign in to OpenRouter. Quicksilver waits 5 minutes for the reply.")
+  SignInFlow.say(page)
   const got = authCodeListener.waitForAuthorization(listener.fd, state, "/callback", 300000, "OpenRouter", false)
   network.close(listener.fd)
   if (got == null) {
@@ -52,13 +54,13 @@ door function signIn(name: string, device: bool): int uses files, screen, shell,
   return failed(got.fd, why)
 }
 
-function failed(fd: int, why: string): int uses screen, network {
+function failed(fd: int, why: string): int uses screen, network, clock {
   authCodeListener.answer(fd, 200, `Sign-in failed. ${why} Return to the terminal.`)
-  screen.error(`${why} Sign-in unchanged.`)
+  SignInFlow.say(`${why} Sign-in unchanged.`)
   return 1
 }
 
-door function complete(fd: int, body: string): int uses screen, network, secrets {
+door function complete(fd: int, body: string): int uses screen, network, clock, secrets {
   const minted = key(body)
   if (minted == null) {
     return failed(fd, "OpenRouter's reply held no key Quicksilver can save.")

@@ -104,7 +104,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "logout":
       return logoutCommand.call(chatting)
     case "logins":
-      return loginCommand.call(args, chatting)
+      return loginCommand.call(args, chatting, command)
     case "mouse":
       return captured(args)
     case "palette":

@@ -104,11 +104,11 @@ function modelRows(chatting: chat.Chatting): picker.Row[] uses secrets {
 }
 
 function modelPicker(chatting: chat.Chatting): picker.Picker uses secrets {
-  return picker.at(picker.list("model", readout(current(chatting), chatting.effort), modelRows(chatting)), `/model ${chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector}`)
+  return picker.at(picker.grouped("model", "Models", modelRows(chatting)), `/model ${chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector}`)
 }
 
 function modelNameAsk(chatting: chat.Chatting, notice: string, filter: string): picker.Picker uses secrets {
-  return picker.settled({ ...picker.search("model", "Models", modelRows(chatting)), title: notice, query: filter })
+  return picker.settled({ ...picker.grouped("model", "Models", modelRows(chatting)), title: notice, query: filter })
 }
 
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {

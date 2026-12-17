@@ -1,0 +1,366 @@
+const INTRO = "Choose a provider to sign in."
+const LOGINS_PICK_HINT = "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} select \u{b7} esc back \u{b7} click outside closes"
+const SEARCH_SELECT = "\u{2191}\u{2193} select"
+const SEARCH_CLEARS = "esc clears the search"
+const MODEL_PICKER_FILTER_PLACEHOLDER = "type to search by name or id"
+const START_LINE = "/logins --start"
+const COPY_LINE = "/logins --copy"
+const CLOSE_LINE = "/logins --closed"
+const CONTINUE = "press Enter to continue"
+const BUSY = "The last sign-in is still closing \u{2014} press \u{21b5} again in a moment."
+const OPENAI_ARM_PICK_ROWS = [["ChatGPT subscription \u{2014} browser sign-in", "browser"], ["OpenAI API key \u{2014} usage-based billing", "key"]]
+const ANTHROPIC_ARM_PICK_ROWS = [["Claude subscription \u{2014} browser sign-in", "browser"], ["Anthropic API key \u{2014} usage-based billing", "key"]]
+const OPENROUTER_ARM_PICK_ROWS = [["Sign in with the browser \u{2014} OAuth mints a scoped key", "browser"], ["Paste an API key (stored locally, mode 600)", "key"]]
+const LIST_CHROME = 5
+
+type Flow = {
+  level: string, name: string, id: string, filter: string, cursor: int, offset: int, leg: int, way: string, next: string,
+  lines: string[], offered: string, field: string, line: string, pending: string, note: string,
+  cancel: bool, running: bool, status: int, changed: string, states: Map<string, string>
+}
+
+type Asked = { cancel: bool, line: string }
+
+type Wanted = { way: string, id: string, name: string, key: string }
+
+type Shot = {
+  level: string, name: string, id: string, filter: string, cursor: int, offset: int, leg: int, way: string,
+  lines: string[], typed: string, note: string, running: bool, status: int, states: Map<string, string>
+}
+
+let flow: Flow = {
+  level: "idle", name: "", id: "", filter: "", cursor: 0, offset: 0, leg: 0, way: "", next: "",
+  lines: [], offered: "", field: "", line: "", pending: "", note: "",
+  cancel: false, running: false, status: -1, changed: "", states: new Map()
+}
+
+function loginRowMatches(row: loginCommand.LoginFamilyRow, find: string): bool {
+  const wanted = find.trim().toLowerCase()
+  return wanted == "" || row.label.toLowerCase().includes(wanted) || row.value.toLowerCase().includes(wanted)
+}
+
+function shownRows(filter: string): loginCommand.LoginFamilyRow[] {
+  return loginCommand.loginFamilyRows().filter(row => loginRowMatches(row, filter))
+}
+
+function armsOf(id: string): string[][] {
+  return id == "openai" ? OPENAI_ARM_PICK_ROWS : id == "anthropic" ? ANTHROPIC_ARM_PICK_ROWS : id == "openrouter" ? OPENROUTER_ARM_PICK_ROWS : []
+}
+
+function titleOf(name: string): string {
+  for (const row of loginCommand.loginFamilyRows()) {
+    if (row.value == name) {
+      return row.label.split(" \u{2014} ")[0]
+    }
+  }
+  return name
+}
+
+function stepped(cursor: int, total: int, key: keys.Key, page: int): int {
+  const last = max(0, total - 1)
+  if (key.name == "up" || (key.name == "text" && key.ctrl && key.text == "p")) {
+    return max(0, cursor - 1)
+  }
+  if (key.name == "down" || (key.name == "text" && key.ctrl && key.text == "n")) {
+    return min(last, cursor + 1)
+  }
+  if (key.name == "pageup") {
+    return max(0, cursor - max(1, page - 1))
+  }
+  if (key.name == "pagedown") {
+    return min(last, cursor + max(1, page - 1))
+  }
+  if (key.name == "home") {
+    return 0
+  }
+  if (key.name == "end") {
+    return last
+  }
+  return min(last, cursor)
+}
+
+door function opened(focus: string, states: Map<string, string>) {
+  const rows = loginCommand.loginFamilyRows()
+  let cursor = 0
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i].value == focus) {
+      cursor = i
+    }
+  }
+  flow = { ...flow, level: "idle", name: "", id: "", filter: "", cursor, offset: 0, leg: 0, field: "", line: "", pending: "", note: "", changed: "", states }
+}
+
+door function inScreen(): bool {
+  return flow.running
+}
+
+door function heard(text: string): bool {
+  if (!flow.running) {
+    return false
+  }
+  if (!flow.cancel) {
+    flow.lines.push(text)
+  }
+  return true
+}
+
+door function offer(text: string) {
+  if (flow.running && !flow.cancel) {
+    flow.offered = text
+  }
+}
+
+door function offered(): string {
+  return flow.offered
+}
+
+door function asked(): Asked {
+  const line = flow.running ? flow.line : ""
+  flow.line = ""
+  return { cancel: flow.running && flow.cancel, line }
+}
+
+door function wanted(): Wanted {
+  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: flow.pending == "key" ? flow.field : "" }
+  flow.pending = ""
+  flow.field = ""
+  if (want.way != "") {
+    flow = { ...flow, running: true, cancel: false, lines: [], offered: "", status: -1, way: want.way, line: "", next: "" }
+  }
+  return want
+}
+
+door function ended(status: int, states: Map<string, string>): string {
+  const next = flow.next
+  const last = flow.lines.length > 0 ? flow.lines[flow.lines.length - 1] : ""
+  flow = { ...flow, running: next != "", cancel: false, status: next != "" ? -1 : status, states, next: "", changed: status == 0 && !flow.cancel ? last : flow.changed }
+  if (next != "") {
+    flow = { ...flow, lines: [], offered: "", way: next, line: "" }
+  }
+  return next
+}
+
+door function changed(): string {
+  return flow.changed
+}
+
+door function shot(): Shot {
+  const masked = flow.level == "key" || (flow.level == "card" && flow.id == "anthropic")
+  return {
+    level: flow.level, name: flow.name, id: flow.id, filter: flow.filter, cursor: flow.cursor, offset: flow.offset, leg: flow.leg, way: flow.way,
+    lines: [...flow.lines], typed: masked ? repeat("*", flow.field.length).join("") : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states
+  }
+}
+
+door function pressed(key: keys.Key, capacity: int): settingsPopup.Pressed {
+  const typed = (key.name == "text" && !key.ctrl && !key.alt) || key.name == "paste" ? key.text.split("\n")[0] : ""
+  const erase = key.name == "backspace" || key.name == "delete"
+  const home = armsOf(flow.id).length > 0 ? "legs" : "idle"
+  if (flow.level == "idle") {
+    const rows = shownRows(flow.filter)
+    if (key.name == "escape") {
+      if (flow.filter != "") {
+        flow = { ...flow, filter: "", cursor: 0, offset: 0 }
+        return { position: 0 }
+      }
+      flow.cancel = flow.running
+      return { position: 0, close: true, run: CLOSE_LINE }
+    }
+    if (key.name == "enter") {
+      if (rows.length > 0) {
+        const row = rows[max(0, min(flow.cursor, rows.length - 1))]
+        flow = { ...flow, name: row.value, id: row.id, leg: 0, field: "", note: "", level: armsOf(row.id).length > 0 ? "legs" : "key" }
+      }
+      return { position: 0 }
+    }
+    if (erase || typed != "") {
+      flow = { ...flow, filter: erase ? flow.filter.slice(0, grapheme.previous(flow.filter, flow.filter.length)) : flow.filter + typed, cursor: 0, offset: 0 }
+      return { position: 0 }
+    }
+    const cursor = stepped(flow.cursor, rows.length, key, capacity)
+    flow = { ...flow, cursor, offset: settingsPopup.settingsPopupWindow(cursor, flow.offset, rows.length, capacity).offset }
+    return { position: 0 }
+  }
+  if (flow.level == "legs") {
+    const arms = armsOf(flow.id)
+    if (key.name == "escape") {
+      flow = { ...flow, level: "idle", note: "" }
+      return { position: 0 }
+    }
+    if (key.name == "enter") {
+      const way = arms[max(0, min(flow.leg, arms.length - 1))][1]
+      if (way == "key") {
+        flow = { ...flow, level: "key", field: "", note: "" }
+        return { position: 0 }
+      }
+      if (flow.running) {
+        flow.note = BUSY
+        return { position: 0 }
+      }
+      flow = { ...flow, level: "card", pending: way, lines: [], status: -1, field: "", note: "" }
+      return { position: 0, run: START_LINE }
+    }
+    flow.leg = stepped(flow.leg, arms.length, key, arms.length)
+    return { position: 0 }
+  }
+  if (flow.level == "key") {
+    if (key.name == "escape") {
+      flow = { ...flow, level: home, field: "", note: "" }
+      return { position: 0 }
+    }
+    if (key.name == "enter") {
+      if (flow.field.trim() == "") {
+        return { position: 0 }
+      }
+      if (flow.running) {
+        flow.note = BUSY
+        return { position: 0 }
+      }
+      flow = { ...flow, level: "card", pending: "key", lines: [], status: -1, note: "" }
+      return { position: 0, run: START_LINE }
+    }
+    if (erase || typed != "") {
+      flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
+    }
+    return { position: 0 }
+  }
+  if (flow.pending != "") {
+    return { position: 0 }
+  }
+  if (!flow.running) {
+    if (key.name == "enter" || key.name == "escape") {
+      if (flow.status == 0) {
+        return { position: 0, close: true, run: CLOSE_LINE }
+      }
+      flow = { ...flow, level: flow.way == "key" ? "key" : home, field: "", note: "" }
+    }
+    return { position: 0 }
+  }
+  if (key.name == "escape") {
+    flow = { ...flow, cancel: true, next: "", level: home, field: "", note: "" }
+    return { position: 0 }
+  }
+  if (flow.field == "" && typed == "c") {
+    return { position: 0, run: COPY_LINE }
+  }
+  if (flow.way != "browser") {
+    return { position: 0 }
+  }
+  if (flow.field == "" && typed == "d" && flow.id == "openai") {
+    flow = { ...flow, cancel: true, next: "device" }
+    return { position: 0 }
+  }
+  if (key.name == "enter") {
+    flow = { ...flow, line: flow.field.trim(), field: "" }
+    return { position: 0 }
+  }
+  if (erase || typed != "") {
+    flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
+  }
+  return { position: 0 }
+}
+
+function say(text: string) uses screen, clock {
+  if (heard(text)) {
+    chat.repaint(clock.now())
+  } else {
+    screen.error(text)
+  }
+}
+
+function closed(ms: int): bool uses clock {
+  let left = ms
+  while (left > 0) {
+    if (asked().cancel) {
+      return true
+    }
+    clock.sleep(min(250, left))
+    left -= 250
+  }
+  return asked().cancel
+}
+
+function field(label: string, typed: string, inner: int, tok: mercuryTokens.Tokens): string {
+  const room = max(4, inner - wrap.width(label) - 1)
+  const tail = typed.length > room ? typed.slice(typed.length - room) : typed
+  return color.paint(label, tok.textMuted) + color.paint(tail, tok.textPrimary) + color.paint("\u{258c}", tok.textMuted)
+}
+
+function chosen(label: string, selected: bool, tok: mercuryTokens.Tokens): string {
+  return color.paint(selected ? "\u{276f} " : "  ", selected ? tok.accent : tok.textMuted) + color.paint(label, selected ? tok.textPrimary : tok.textSecondary)
+}
+
+function wrapped(mut rows: string[], text: string, inner: int, ink: int) {
+  for (const part of wrap.lines(text, inner)) {
+    rows.push(color.paint(part.trimEnd(), ink))
+  }
+}
+
+function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const tok = useMercuryTokens.tokens()
+  const view = shot()
+  const inner = max(1, geometry.inner)
+  const title = titleOf(view.name)
+  let rows = [style.paint("Sign in", { ...style.plain(), bold: true }), ""]
+  if (view.level == "idle") {
+    const all = shownRows(view.filter)
+    const total = loginCommand.loginFamilyRows().length
+    const capacity = max(1, geometry.rowBudget - LIST_CHROME)
+    const end = min(all.length, view.offset + capacity)
+    rows.push(INTRO)
+    rows.push("")
+    for (let i = view.offset; i < end; i += 1) {
+      const state = view.states.get(all[i].id) ?? ""
+      rows.push(wrap.clip(chosen(all[i].label, i == view.cursor, tok) + (state == "" ? "" : color.paint(` \u{b7} ${state}`, tok.success)), inner, "\u{2026}"))
+    }
+    if (end < all.length) {
+      rows.push(color.paint(`\u{2026}and ${all.length - end} more below`, tok.textMuted))
+    }
+    const line = view.filter == "" ? color.paint(MODEL_PICKER_FILTER_PLACEHOLDER, tok.textMuted) : color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) + color.paint(view.filter, tok.textPrimary) + color.paint("\u{258c}", tok.textMuted)
+    const hint = [SEARCH_SELECT, "pgup/pgdn page", "\u{21b5} sign in", view.filter.trim() == "" ? "esc back \u{b7} click outside closes" : SEARCH_CLEARS].join(" \u{b7} ")
+    const drawn: settingsPopup.Body = { rows, line, hint }
+    return view.filter.trim() == "" ? drawn : { ...drawn, subtitle: `${all.length} of ${total} match` }
+  }
+  if (view.level == "legs") {
+    const arms = armsOf(view.id)
+    rows.push(title)
+    rows.push("")
+    for (let i = 0; i < arms.length; i += 1) {
+      rows.push(chosen(arms[i][0], i == view.leg, tok))
+    }
+    if (view.note != "") {
+      rows.push("")
+      wrapped(rows, view.note, inner, tok.warning)
+    }
+    return { rows, line: "", hint: LOGINS_PICK_HINT }
+  }
+  if (view.level == "key") {
+    const variable = modelaccess.variable(view.id)
+    wrapped(rows, `Paste your ${title} API key. Stored auth-scoped (mode 600), never logged${variable == null ? "." : `; an ${variable} env var always wins over the store.`}`, inner, tok.textPrimary)
+    rows.push("")
+    rows.push(field("Key: ", view.typed, inner, tok))
+    if (view.note != "") {
+      wrapped(rows, view.note, inner, tok.warning)
+    }
+    rows.push("")
+    rows.push(color.paint("\u{21b5} save \u{b7} esc back", tok.textMuted))
+    return { rows, line: "", hint: "esc back" }
+  }
+  for (const said of view.lines) {
+    wrapped(rows, said, inner, said.startsWith("https://") ? tok.info : tok.textSecondary)
+  }
+  if (!view.running) {
+    rows.push("")
+    rows.push(color.paint(CONTINUE, tok.textMuted))
+    return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: "\u{21b5} continue" }
+  }
+  if (view.way == "browser" && view.id != "openrouter") {
+    rows.push(field(view.id == "anthropic" ? "Paste code here if prompted > " : "or paste the redirected URL: ", view.typed, inner, tok))
+  }
+  rows.push(color.paint(view.way == "browser" ? `c copies the URL${view.id == "openai" ? " \u{b7} d device code (headless)" : ""} \u{b7} ESC cancels.` : view.way == "device" ? "Waiting for approval\u{2026} c copies the code \u{b7} ESC stops watching." : "", tok.textMuted))
+  return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: "esc back" }
+}
+
+function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  return pressed(key, max(1, geometry.rowBudget - LIST_CHROME))
+}

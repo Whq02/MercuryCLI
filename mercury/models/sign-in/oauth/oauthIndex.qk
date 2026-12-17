@@ -7,14 +7,20 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
   const state = crypto.generateState()
   const listener = authCodeListener.start()
   if (listener.fd < 0) {
-    screen.error("No free port on localhost for the sign-in reply. Sign-in unchanged.")
+    SignInFlow.say("No free port on localhost for the sign-in reply. Sign-in unchanged.")
     return 1
   }
   const autoUrl = oauthClient.buildAuthUrl(false, listener.port, codeChallenge, state)
   const manualUrl = oauthClient.buildAuthUrl(true, listener.port, codeChallenge, state)
-  screen.error("Opening the Claude sign-in page in your browser…")
-  screen.error(`If it did not open, visit: ${manualUrl}`)
-  screen.error("then paste the code that page shows here and press Enter. Quicksilver waits 10 minutes.")
+  SignInFlow.say("Opening the Claude sign-in page in your browser…")
+  if (SignInFlow.inScreen()) {
+    SignInFlow.offer(manualUrl)
+    SignInFlow.say("Browser did not open? Use this URL:")
+    SignInFlow.say(manualUrl)
+  } else {
+    SignInFlow.say(`If it did not open, visit: ${manualUrl}`)
+    SignInFlow.say("then paste the code that page shows here and press Enter. Quicksilver waits 10 minutes.")
+  }
   authCodeListener.openBrowser(autoUrl)
   const got = authCodeListener.waitForAuthorization(listener.fd, state, "/callback", WAIT, "Anthropic", true)
   network.close(listener.fd)
@@ -38,33 +44,33 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
   } catch (e: oauthClient.ExchangeFailed) {
     const why = e.why.endsWith(".") ? e.why : `${e.why}.`
     authCodeListener.answer(got.fd, 200, `Sign-in failed: ${why} Return to the terminal.`)
-    screen.error(`Sign-in failed: ${why} Sign-in unchanged.`)
+    SignInFlow.say(`Sign-in failed: ${why} Sign-in unchanged.`)
     return 1
   }
   if (!oauthShapesScopes.shouldUseClaudeAIAuth(tokens.scopes)) {
     authCodeListener.answer(got.fd, 200, `Sign-in failed. ${SCOPE_REFUSAL}`)
-    screen.error(SCOPE_REFUSAL)
+    SignInFlow.say(SCOPE_REFUSAL)
     return 1
   }
   try {
     if (!oauthLifecycle.saveOAuthTokensIfNeeded(tokens)) {
       authCodeListener.answer(got.fd, 200, "Sign-in failed: Anthropic sent no refresh token. Return to the terminal.")
-      screen.error("Sign-in failed: Anthropic sent no refresh token, so the sign-in could not last. Sign-in unchanged.")
+      SignInFlow.say("Sign-in failed: Anthropic sent no refresh token, so the sign-in could not last. Sign-in unchanged.")
       return 1
     }
     oauthLifecycle.preferKey(false)
   } catch (e: secrets.Exposed) {
     authCodeListener.answer(got.fd, 200, "Sign-in was not saved. Return to the terminal.")
-    screen.error("The sign-in store is not private.")
+    SignInFlow.say("The sign-in store is not private.")
     return 1
   } catch (e: secrets.Denied) {
     authCodeListener.answer(got.fd, 200, "Sign-in was not saved. Return to the terminal.")
-    screen.error("Cannot update the sign-in store.")
+    SignInFlow.say("Cannot update the sign-in store.")
     return 1
   }
   const who = tokens.email == "" ? "" : ` as ${tokens.email}`
   const plan = tokens.subscriptionType == "" ? "Claude subscription" : `Claude ${tokens.subscriptionType} subscription`
   authCodeListener.answer(got.fd, 200, `Signed in to your ${plan}${who}. Return to the terminal.`)
-  screen.error(`Signed in to your ${plan}${who}. Requests to Claude models now use it.`)
+  SignInFlow.say(`Signed in to your ${plan}${who}. Requests to Claude models now use it.`)
   return 0
 }

@@ -38,33 +38,38 @@ function openBrowser(url: string) uses files, shell {
 
 function waitForAuthorization(listener: int, state: string, path: string, limitMs: int, provider: string, pasting: bool): Caught | null uses screen, network, clock {
   const until = clock.now() + limitMs
-  let typing = pasting
+  const carded = SignInFlow.inScreen()
+  let typing = pasting && !carded
   while (true) {
     const left = until - clock.now()
     if (left <= 0) {
-      screen.error(`No sign-in reply came in ${limitMs / 60000} minutes. Sign-in unchanged.`)
+      SignInFlow.say(`No sign-in reply came in ${limitMs / 60000} minutes. Sign-in unchanged.`)
       return null
     }
-    if (typing && screen.ready()) {
-      const line = screen.readLine()
-      if (line == null) {
+    const told = SignInFlow.asked()
+    if (told.cancel) {
+      return null
+    }
+    if (told.line != "" || (typing && screen.ready())) {
+      const typed: string | null = told.line != "" ? told.line : screen.readLine()
+      if (typed == null) {
         typing = false
         continue
       }
-      const pasted = parseManualAuthCode(line)
+      const pasted = parseManualAuthCode(typed)
       if (pasted == null) {
-        screen.error(MANUAL_CODE_ERROR)
+        SignInFlow.say(MANUAL_CODE_ERROR)
         continue
       }
       if (pasted.state != "" && pasted.state != state) {
-        screen.error("This code is not for the sign-in Quicksilver is waiting for. Paste the code this sign-in's page shows.")
+        SignInFlow.say("This code is not for the sign-in Quicksilver is waiting for. Paste the code this sign-in's page shows.")
         continue
       }
       return pasted
     }
     if (listener < 0) {
-      if (!typing) {
-        screen.error("No sign-in reply can come: the listener is closed and nothing can be pasted. Sign-in unchanged.")
+      if (!typing && !carded) {
+        SignInFlow.say("No sign-in reply can come: the listener is closed and nothing can be pasted. Sign-in unchanged.")
         return null
       }
       clock.sleep(250)
@@ -72,11 +77,11 @@ function waitForAuthorization(listener: int, state: string, path: string, limitM
     }
     let fd = -1
     try {
-      fd = network.accept(listener, typing && left > 250 ? 250 : left)
+      fd = network.accept(listener, (typing || carded) && left > 250 ? 250 : left)
     } catch (e: network.TimedOut) {
       continue
     } catch (e: network.Closed) {
-      screen.error("The sign-in listener closed. Sign-in unchanged.")
+      SignInFlow.say("The sign-in listener closed. Sign-in unchanged.")
       return null
     }
     const target = asked(fd)
@@ -94,7 +99,7 @@ function waitForAuthorization(listener: int, state: string, path: string, limitM
     const refused = fields.get("error")
     if (refused != null) {
       answer(fd, 200, `${provider} did not authorize Quicksilver. Return to the terminal.`)
-      screen.error(`${provider} refused the sign-in: ${visible(refused)}. Sign-in unchanged.`)
+      SignInFlow.say(`${provider} refused the sign-in: ${visible(refused)}. Sign-in unchanged.`)
       return null
     }
     const code = fields.get("code")

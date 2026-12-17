@@ -1,5 +1,7 @@
 function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   switch (request.view) {
+    case "logins":
+      return SignInFlow.body(geometry)
     case "usage":
       return Usage.body(request, state, geometry)
     case "crew":
@@ -11,6 +13,8 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
   switch (request.view) {
+    case "logins":
+      return SignInFlow.press(geometry, key)
     case "usage":
       return Usage.press(request, state, geometry, key)
     case "crew":
