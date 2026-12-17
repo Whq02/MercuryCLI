@@ -1,0 +1,30 @@
+type Applied = { words: string, refused: bool }
+
+function seatOf(chatting: chat.Chatting): modelTransition.TransitionStateSlice {
+  return { engineModel: chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector, engineModelForSession: null, pendingModelSwitch: null }
+}
+
+function applyLocally(mut chatting: chat.Chatting, value: string, label: string, pick: pickerSelect.PickRoad, messages: dialog.Turn[], now: int): Applied uses files, shell, secrets {
+  const stateNow = seatOf(chatting)
+  const settled = modelTransition.settleModelSelection(stateNow, value, false, "idle")
+  if (settled.kind == "no-op" || settled.kind == "cancelled-pending" || settled.kind == "queued") {
+    const saved = persistModelChoice.persistModelChoice(value).sentence
+    return { words: saved == "" ? `Already on ${label} \u{2014} nothing to change` : `Already on ${label}${saved}`, refused: false }
+  }
+  let opened: callModelRouter.Opened | null = null
+  try {
+    opened = callModelRouter.open(value, chatting.effort)
+  } catch (e: callModelRouter.Refused) {
+    return { words: callModelRouter.words(e), refused: true }
+  }
+  if (opened == null) {
+    return { words: "", refused: true }
+  }
+  const saved = persistModelChoice.persistModelChoice(value).sentence
+  pickerRows.noteModelUse(value, pick.door, now)
+  const lossNote = transitionPreview.transitionPlanSummary(transitionPreview.previewForSelection(messages, stateNow.engineModel, value, now))
+  chatting.target = opened.target
+  chatting.selector = opened.selector
+  chatting.kept.setting = modelCommand.setting(chatting.target, chatting.selector, chatting.allowed)
+  return { words: `Set model to ${label}${saved}${settled.receipt.crossProvider ? modelTransition.crossProviderNote(value) : ""}${lossNote}`, refused: false }
+}

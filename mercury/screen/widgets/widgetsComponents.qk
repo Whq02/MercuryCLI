@@ -11,6 +11,11 @@ function ProductLockup(view: string, subtitle: string, separator: string, plain:
   return subtitle == "" ? lockup : lockup + color.paint(" \u{b7} ", t.textMuted) + color.paint(subtitle, t.textPrimary)
 }
 
+function Panel(children: string[], width: int, accentBorder: bool, t: mercuryTokens.Tokens): string[] {
+  const edge = color.paint("\u{2502}", accentBorder ? t.accent : t.textMuted)
+  return children.map(row => `${edge} ${compositor.fit(row, max(0, width - 3))} `)
+}
+
 function SectionHeader(children: string, count: int, width: int, t: mercuryTokens.Tokens): string {
   const head = color.bold(children, t.textPrimary) + color.paint(` (${count})`, t.textMuted)
   const rule = max(0, width - wrap.width(head) - 1)

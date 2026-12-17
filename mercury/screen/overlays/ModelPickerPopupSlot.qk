@@ -8,3 +8,21 @@ function modelPickerPopupGeometry(host: PopupGutter.PopupBounds, terminalRows: i
   const rows = max(0, min(budget, host.top + host.rows - 1 - preferredTop))
   return PopupGutter.popupGeometry(host, width, rows, preferredTop, centred)
 }
+
+type Raised = { rows: string[], popup: PopupGutter.PopupGeometry }
+
+function ModelPickerPopupSlot(under: string[], host: PopupGutter.PopupBounds, band: PopupGutter.PopupBand | null, terminalRows: int, tokens: mercuryTokens.Tokens): Raised | null {
+  const placed = modelPickerPopupGeometry(host, terminalRows, mercuryModel.centred())
+  const drawn = mercuryModel.drawn({ rows: placed.rows, columns: host.columns, width: placed.width }, tokens)
+  if (drawn == null) {
+    return null
+  }
+  let rows = under
+  const cover = PopupGutter.popupCover(host, placed, band)
+  if (cover != null) {
+    for (let at = cover.top; at < min(rows.length, cover.top + cover.rows); at += 1) {
+      rows[at] = compositor.fit(rows[at], cover.left) + compositor.spaces(cover.width) + wrap.drop(rows[at], cover.left + cover.width)
+    }
+  }
+  return { rows: PopupGutter.PopupGutter(rows, drawn.rows, placed), popup: { ...placed, rows: min(drawn.rows.length, placed.rows) } }
+}

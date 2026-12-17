@@ -1,0 +1,7 @@
+failure NotYet { asked: string }
+
+type ProviderUsability = { provider: string, usable: bool, blockers: string[], delegationCapped: bool }
+
+function usabilityForRoute(route: string): ProviderUsability fails NotYet {
+  fail NotYet { asked: `whether the ${routeLaw.providerDisplayName(route)} lane is usable right now` }
+}

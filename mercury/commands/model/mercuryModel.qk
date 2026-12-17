@@ -1,0 +1,349 @@
+const ORDER = "model"
+
+type Ask = { notice: string, filter: string }
+
+type Confirm = { value: string, id: string, plan: modelTransition.TransitionPlan, refreshed: bool, door?: string }
+
+type Held = {
+  props: MercuryModelPicker.Props,
+  state: MercuryModelPicker.State,
+  slot: MercuryModelPicker.Slot,
+  events: MercuryModelPicker.Event[],
+  options: modelOptions.ModelOption[],
+  centred: bool,
+  seat: string,
+  address: string,
+  served: string,
+  confirm?: Confirm,
+  answer: string
+}
+
+type Outcome = { open: bool, order: bool }
+
+let held: Held | null = null
+
+door function raise(next: Held) {
+  held = next
+}
+
+door function lower() {
+  held = null
+}
+
+door function scoped(address: string): bool {
+  if (held != null && held.address != address) {
+    held = null
+  }
+  return held != null
+}
+
+door function centred(): bool {
+  return held == null || held.centred
+}
+
+door function view(): Held | null {
+  return held
+}
+
+door function drawn(slot: MercuryModelPicker.Slot, tokens: mercuryTokens.Tokens): MercuryModelPicker.Drawn | null {
+  if (held == null) {
+    return null
+  }
+  held.slot = slot
+  const confirm = held.confirm
+  if (confirm != null) {
+    const width = slot.width ?? slot.columns
+    let usability: providerUsability.ProviderUsability | null = null
+    try {
+      usability = providerUsability.usabilityForRoute(confirm.plan.targetRoute)
+    } catch (e: providerUsability.NotYet) {
+    }
+    return { rows: TransitionPreviewCard.TransitionPreviewCard(confirm.plan, engineModel.renderModelName(held.served), engineModel.renderModelName(confirm.value), confirm.refreshed, usability, width, tokens), width }
+  }
+  try {
+    return MercuryModelPicker.draw(held.props, held.state, slot, tokens)
+  } catch (e: engineRows.NotYet | localWindow.NotYet) {
+    return null
+  }
+}
+
+function typed(key: keys.Key, letter: string): bool {
+  return key.name == "text" && !key.ctrl && !key.alt && key.text.toLowerCase() == letter
+}
+
+door function pressed(key: keys.Key, outside: bool, tokens: mercuryTokens.Tokens): Outcome {
+  if (held == null) {
+    return { open: false, order: false }
+  }
+  if (held.confirm != null) {
+    if (key.name == "enter" || typed(key, "y")) {
+      held.answer = "confirm"
+    } else if (key.name == "escape" || typed(key, "n")) {
+      held.answer = "cancel"
+    }
+    return { open: true, order: held.answer != "" }
+  }
+  try {
+    const out = MercuryModelPicker.press(held.props, held.state, key, outside, held.slot, tokens)
+    held.state = out.state
+    for (const event of out.events) {
+      held.events.push(event)
+    }
+  } catch (e: engineRows.NotYet | localWindow.NotYet) {
+  }
+  return { open: true, order: held.events.length > 0 }
+}
+
+door function clicked(action: string): Outcome {
+  if (held == null) {
+    return { open: false, order: false }
+  }
+  if (held.confirm == null) {
+    try {
+      const out = MercuryModelPicker.clicked(held.props, held.state, action, held.slot)
+      held.state = out.state
+      for (const event of out.events) {
+        held.events.push(event)
+      }
+    } catch (e: engineRows.NotYet) {
+    }
+  }
+  return { open: true, order: held.events.length > 0 }
+}
+
+door function taken(): MercuryModelPicker.Event[] {
+  if (held == null) {
+    return []
+  }
+  const events = held.events
+  held.events = []
+  return events
+}
+
+door function answered(): string {
+  if (held == null) {
+    return ""
+  }
+  const answer = held.answer
+  held.answer = ""
+  return answer
+}
+
+door function say(words: string) {
+  if (held != null) {
+    held.props.notice = words
+  }
+}
+
+door function shown(effort: string, words: string) {
+  if (held != null) {
+    held.props.effort = effort
+    held.props.notice = words
+  }
+}
+
+door function confirming(confirm: Confirm | null) {
+  if (held != null) {
+    held.confirm = confirm
+    held.answer = ""
+  }
+}
+
+function centredSetting(): bool uses files, shell {
+  const stated = wirecore.at(wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "modelPicker"), "centred")
+  return !(stated != null && stated.kind == "bool" && !stated.bool)
+}
+
+function identityShown(): bool uses files, shell {
+  const stated = wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "accountIdentity")
+  return !(stated != null && stated.kind == "bool" && !stated.bool)
+}
+
+function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSeat | null, ask: Ask | null): Held uses files, shell, screen, secrets {
+  const no1m = factsCapabilities.is1mContextDisabled()
+  accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
+  let options: modelOptions.ModelOption[] = []
+  for (const option of modelOptions.getModelOptions()) {
+    if (seat == null || !modelOptions.isProviderActionRow(option.value) || modelOptions.isCatalogueDoorRow(option.value)) {
+      options.push(option)
+    }
+  }
+  const served = seat != null ? seat.model : chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector
+  const target = seat != null ? route.pick(seat.model) : chatting.target
+  let efforts: string[] = []
+  let effort = ""
+  if (target != null) {
+    efforts = modelEffort.selectableEffortLevels(target)
+    effort = modelEffort.resolveEffortTruth(target, seat != null ? seat.effort : chatting.effort).label
+  }
+  const listed = options.map(opt => pickerRows.modelChoiceOf(opt, no1m))
+  const current = pickerRows.resolveCurrentRowId(listed, served, no1m)
+  const ledger = modelUseLedger.readModelUseLedger()
+  const models = pickerRows.orderedModelChoices(listed, current, ledger)
+  let gpt: Map<string, modelPickerFocus.GptWindow> = new Map()
+  for (const row of models) {
+    const window = modelPickerGroups.isModelRow(row) ? modelPickerFocus.gptWindowOf(row.id, null, null) : null
+    if (window != null) {
+      gpt.set(row.id, window)
+    }
+  }
+  const props: MercuryModelPicker.Props = {
+    models,
+    current,
+    ctxPct: seat != null ? seat.contextPercent : chat.gauge(),
+    efforts,
+    effort,
+    selects: true,
+    notice: ask?.notice,
+    pendingNext: null,
+    headings: pickerHeadings.providerHeadingsOf(identityShown()),
+    topGroup: pickerRows.seatGroupOf(listed, current),
+    expand: null,
+    initialFilter: ask?.filter ?? "",
+    engine: null,
+    recentAt: pickerRows.recentOf(ledger),
+    hint: null,
+    frame: null,
+    gpt,
+    no1m
+  }
+  const slot: MercuryModelPicker.Slot = { rows: max(ModelPickerPopupSlot.MODEL_PICKER_POPUP_MIN_ROWS, screen.rows() - ModelPickerPopupSlot.MODEL_PICKER_POPUP_SPARE_ROWS), columns: screen.columns(), width: null }
+  let state: MercuryModelPicker.State = MercuryModelPicker.closed()
+  try {
+    state = MercuryModelPicker.open(props, slot)
+  } catch (e: engineRows.NotYet) {
+  }
+  return { props, state, slot, events: [], options, centred: centredSetting(), seat: seat?.id ?? "", address: chat.addressed(), served, answer: "" }
+}
+
+function call(chatting: chat.Chatting, ask: Ask | null): bool uses files, shell, screen, secrets {
+  if (!chat.screened()) {
+    return false
+  }
+  raise(built(chatting, chat.pickerSeat(), ask))
+  if (!chat.modelled(true)) {
+    lower()
+    return false
+  }
+  return true
+}
+
+function done(words: string) uses screen {
+  lower()
+  chat.modelled(false)
+  if (words != "") {
+    chat.note(words)
+  }
+}
+
+function switched(chatting: chat.Chatting) uses files, shell, secrets {
+  const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
+  chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
+}
+
+function applySelection(now: Held, mut chatting: chat.Chatting, value: string, id: string, door: string | null) uses files, shell, screen, clock, secrets {
+  const applied = pickerApply.applyLocally(chatting, value, pickerRows.pickLabelOf(now.options, id), { flip: false, door }, conversation.history(chatting.kept.record), clock.now())
+  if (applied.refused) {
+    say(applied.words)
+    return
+  }
+  switched(chatting)
+  done(applied.words)
+}
+
+function routed(road: pickerSelect.Routed, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  done(road.words)
+  return road.run == "" ? "done" : processSlashCommand.processSlashCommand(road.run, chatting)
+}
+
+function handleSelect(now: Held, mut chatting: chat.Chatting, id: string, door: string | null): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  if (modelOptions.isCatalogueDoorRow(id)) {
+    return "done"
+  }
+  if (now.seat != "") {
+    done(crewmateCommands.setModel(now.seat, id))
+    return "done"
+  }
+  if (id == modelOptions.ANTHROPIC_CONNECT_OPTION_VALUE) {
+    return routed(pickerSelect.connectClaude(), chatting)
+  }
+  if (id == modelOptions.GPT_CONNECT_OPTION_VALUE) {
+    return routed(pickerSelect.connectGpt(), chatting)
+  }
+  const keyLane = modelOptions.parseKeyConnectValue(id)
+  if (keyLane != null) {
+    return routed(pickerSelect.selectKeyLane(keyLane), chatting)
+  }
+  const from = pickerApply.seatOf(chatting)
+  const probe = modelTransition.settleModelSelection(from, id, false, "idle")
+  if (probe.kind == "applied") {
+    const plan = transitionPreview.previewForSelection(conversation.history(chatting.kept.record), from.engineModel, id, clock.now())
+    if (plan.needsChoice) {
+      confirming({ value: id, id, plan, refreshed: false, door })
+      return "done"
+    }
+  }
+  applySelection(now, chatting, id, id, door)
+  return "done"
+}
+
+function handleEffort(now: Held, mut chatting: chat.Chatting, mode: string) uses files, shell, screen, secrets {
+  if (now.seat != "") {
+    shown(mode, crewmateCommands.setEffort(now.seat, mode))
+    return
+  }
+  const kept = persistModelChoice.persistEffortChoice(mode)
+  chatting.effort = mode
+  switched(chatting)
+  shown(mode, `Effort set to ${mode}${kept.sentence}`)
+}
+
+function confirmed(now: Held, confirm: Confirm, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const verdict = transitionPreview.reconfirmTransitionPlan(confirm.plan, conversation.history(chatting.kept.record), clock.now())
+  const fresh = verdict.freshPlan
+  if (!verdict.ok && fresh != null) {
+    confirming({ ...confirm, plan: fresh, refreshed: true })
+    return "done"
+  }
+  confirming(null)
+  const window = confirm.plan.window
+  if (window != null && !window.fits) {
+    processSlashCommand.processSlashCommand("/compact", chatting)
+  }
+  applySelection(now, chatting, confirm.value, confirm.id, confirm.door)
+  return "done"
+}
+
+function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const now = view()
+  if (now == null) {
+    return "done"
+  }
+  const confirm = now.confirm
+  if (confirm != null) {
+    const answer = answered()
+    if (answer == "confirm") {
+      return confirmed(now, confirm, chatting)
+    }
+    if (answer == "cancel") {
+      done(`Kept model as ${engineModel.renderModelName(now.served)} \u{2014} switch cancelled at the preview`)
+    }
+    return "done"
+  }
+  for (const event of taken()) {
+    switch (event.kind) {
+      case "close":
+        done(`Kept model as ${engineModel.renderModelName(now.served)}`)
+        return "done"
+      case "select":
+        const answer = handleSelect(now, chatting, event.id, event.door)
+        if (answer != "done" || view() == null) {
+          return answer
+        }
+      case "effort":
+        handleEffort(now, chatting, event.level)
+      case "engine", "window", "truth":
+    }
+  }
+  return "done"
+}

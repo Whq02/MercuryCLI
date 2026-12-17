@@ -1,6 +1,6 @@
 type Shown = { frame: compositor.Frame, zones: click.Zone[], pane: pane.Pane, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, helm: helmFocus.Published }
 
-type Centre = { rows: string[], pane: pane.Pane }
+type Centre = { rows: string[], pane: pane.Pane, band: int }
 
 type Args = { state: AppStateStore.AppState, columns: int, rows: int, cockpit: bool, isCompact: bool, plan: helmGeometry.RailPlan }
 
@@ -33,13 +33,13 @@ function centre(a: Args, width: int, height: int): Centre {
     const band = a.isCompact ? CompactIdentityBand.rows(a.state, width, a.rows) : []
     const room = max(0, height - band.length)
     const drawn = pane.draw(shown, width, room)
-    return { rows: [...compositor.block(band, width, min(band.length, height)), ...compositor.block(drawn.rows, width, room)], pane: pane.placed(drawn.pane, min(band.length, height), 0, 0) }
+    return { rows: [...compositor.block(band, width, min(band.length, height)), ...compositor.block(drawn.rows, width, room)], pane: pane.placed(drawn.pane, min(band.length, height), 0, 0), band: min(band.length, height) }
   }
   const inner = max(0, height - 2)
   const drawn = pane.draw(shown, max(1, width - 4), inner)
   const lead = drawn.rows.length < inner ? 1 : 0
   const padded = lead == 1 ? ["", ...drawn.rows] : drawn.rows
-  return { rows: compositor.box(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong), 1), pane: pane.placed(drawn.pane, 1, width < 4 ? 1 : 2, lead) }
+  return { rows: compositor.box(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong), 1), pane: pane.placed(drawn.pane, 1, width < 4 ? 1 : 2, lead), band: 0 }
 }
 
 function fullscreenFrame(a: Args): Shown {
@@ -77,6 +77,12 @@ function fullscreenFrame(a: Args): Shown {
     rows = slot.rows
     raised = slot.popup
     crewSlot = CrewViewSlot.crewPopupGeometry(host, a.rows)
+  } else if (a.state.composer.model) {
+    const slot = ModelPickerPopupSlot.ModelPickerPopupSlot(rows, host, middle.band > 0 ? { top: 0, rows: middle.band } : null, a.rows, useMercuryTokens.tokens())
+    if (slot != null) {
+      rows = slot.rows
+      raised = slot.popup
+    }
   } else if (open != null) {
     const popup = picker.draw(open, host.columns, host.rows, a.isCompact)
     const placed = PopupGutter.popupGeometry(host, popup.width, popup.rows.length, null, true)

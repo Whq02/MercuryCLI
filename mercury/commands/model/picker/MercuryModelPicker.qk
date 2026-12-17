@@ -353,24 +353,13 @@ function marked(props: Props, state: State): State {
   return next
 }
 
+function closed(): State {
+  return { engineWindows: new Map(), engineRowMarks: new Map(), stopConfirm: null, folds: new Map(), filter: "", filterFocus: false, cursor: 0, ctxNotice: null, engineSeat: null, context1m: false, windowTyping: null, windowStamp: 0, touched: false }
+}
+
 function open(props: Props, slot: Slot): State fails engineRows.NotYet {
   const frame = props.frame
-  let state: State = {
-    engineWindows: new Map(),
-    engineRowMarks: new Map(),
-    stopConfirm: null,
-    folds: new Map(),
-    filter: props.initialFilter,
-    filterFocus: props.initialFilter != "",
-    cursor: 0,
-    ctxNotice: null,
-    engineSeat: null,
-    context1m: false,
-    windowTyping: null,
-    windowStamp: 0,
-    touched: false
-  }
-  state = marked(props, state)
+  let state = marked(props, { ...closed(), filter: props.initialFilter, filterFocus: props.initialFilter != "" })
   const bare = derive(props, state, slot)
   if (frame != null) {
     state.folds = modelPickerFrame.useFramedFolds(frame)

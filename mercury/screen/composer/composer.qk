@@ -10,16 +10,16 @@ type Raised = { top: int, rows: int }
 
 type View = { rows: string[], row: int, column: int, overlay: string[], raised: Raised | null }
 
-type Act = "edit" | "submit" | "close" | "interrupt" | "other" | "popup" | "redraw"
+type Act = "edit" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "redraw"
 
 type Pressed = { composer: Composer, act: Act, text: string }
 
 type Notice = { text: string, until: int, color?: "warning" }
 
-type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, surface: composerSurface.Open | null, modal: panes.Modal | null, buffer: useInputUndo.Buffer, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State }
+type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, surface: composerSurface.Open | null, modal: panes.Modal | null, model: bool, buffer: useInputUndo.Buffer, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State }
 
 function create(): Composer {
-  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, surface: null, modal: null, buffer: useInputUndo.clearBuffer(), chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
+  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0, typeahead: useTypeahead.start(), picker: null, popup: null, surface: null, modal: null, model: false, buffer: useInputUndo.clearBuffer(), chords: KeybindingProviderSetup.idle(), selection: composerSelection.idle() }
 }
 
 function suggested(c: Composer, facts: Facts): useTypeahead.Shown {
@@ -57,15 +57,19 @@ function view(c: Composer, facts: Facts, width: int, height: int): View {
 }
 
 function opened(c: Composer, p: picker.Picker): Composer {
-  return { ...c, picker: p, popup: null, surface: null, modal: null, help: false }
+  return { ...c, picker: p, popup: null, surface: null, modal: null, model: false, help: false }
 }
 
 function popped(c: Composer, request: settingsPopup.SettingsPopupRequest): Composer {
-  return { ...c, picker: null, popup: request, surface: null, modal: null, help: false }
+  return { ...c, picker: null, popup: request, surface: null, modal: null, model: false, help: false }
+}
+
+function modelled(c: Composer, on: bool): Composer {
+  return on ? { ...c, picker: null, popup: null, surface: null, modal: null, model: true, help: false } : { ...c, model: false }
 }
 
 function covered(c: Composer): bool {
-  return c.picker != null || c.popup != null || c.surface != null || c.modal != null
+  return c.picker != null || c.popup != null || c.surface != null || c.modal != null || c.model
 }
 
 function dismissed(c: Composer): Composer {
@@ -73,7 +77,7 @@ function dismissed(c: Composer): Composer {
 }
 
 function showed(c: Composer, modal: panes.Modal): Composer {
-  return { ...c, picker: null, popup: null, surface: null, modal, help: false }
+  return { ...c, picker: null, popup: null, surface: null, modal, model: false, help: false }
 }
 
 function modaled(c: Composer, pressed: panes.Pressed): Pressed {
@@ -234,6 +238,9 @@ function keyed(c: Composer, key: keys.Key, bound: string, facts: Facts, columns:
   }
   if (key.name == "text" && key.ctrl && key.text == "d" && (c.input.text == "" || covered(c))) {
     return exit(c, "Ctrl-D", facts.now)
+  }
+  if (c.model) {
+    return { composer: c, act: "model", text: "" }
   }
   const open = c.picker
   if (open != null) {

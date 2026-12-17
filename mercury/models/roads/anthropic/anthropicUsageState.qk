@@ -14,6 +14,7 @@ let retryAtMs = -1
 let inFlight = false
 let operatorAdmitted = false
 let email = ""
+let plan = ""
 let profiled = false
 let wanted = "open"
 
@@ -117,12 +118,17 @@ door function anthropicAccountEmail(): string {
   return email
 }
 
+door function anthropicSubscriptionType(): string {
+  return plan
+}
+
 door function forgetAnthropicUsageRead() {
   anthropicLimits.resetLimitsForCredentialSwitch()
   lastAttemptAtMs = -1
   failure = null
   retryAtMs = -1
   email = ""
+  plan = ""
   profiled = false
 }
 
@@ -158,6 +164,8 @@ door function profileRead(text: string) {
   const profile = wirecore.parse(text)
   if (profile != null) {
     email = wirecore.text(wirecore.at(profile, "account"), "email")
+    const kind = wirecore.text(wirecore.at(profile, "organization"), "organization_type")
+    plan = kind == "claude_max" ? "max" : kind == "claude_pro" ? "pro" : kind == "claude_enterprise" ? "enterprise" : kind == "claude_team" ? "team" : ""
   }
 }
 

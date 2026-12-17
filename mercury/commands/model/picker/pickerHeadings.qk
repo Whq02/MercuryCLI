@@ -4,6 +4,8 @@ const MODEL_GROUP_FAMILIES: string[][] = [
   ["Mercury \u{2014} local models", "local"]
 ]
 
+type AnthropicDoor = "subscription" | "api-key" | "bearer"
+
 function familyOfModelGroup(group: string): string | null {
   for (const row of MODEL_GROUP_FAMILIES) {
     if (row[0] == group) {
@@ -20,4 +22,96 @@ function groupOfFamily(family: string): string | null {
     }
   }
   return null
+}
+
+function capitalise(word: string): string {
+  return word == "" ? word : word.charAt(0).toUpperCase() + word.slice(1)
+}
+
+function anthropicDoorLabel(door: AnthropicDoor): string {
+  if (door == "api-key") {
+    return "API key"
+  }
+  if (door == "bearer") {
+    return "bearer token"
+  }
+  const plan = accountSlots.claudePlan()
+  return plan != "" ? `Claude ${capitalise(plan)} login` : "Claude login"
+}
+
+function doorLabelOfSlot(family: string, slot: accountSlots.AccountSlot): string {
+  if (family == "anthropic") {
+    return anthropicDoorLabel(slot.kind == "api-key" ? "api-key" : "subscription")
+  }
+  if (family == "openai") {
+    if (slot.kind != "subscription") {
+      return "API key"
+    }
+    const plan = slot.kindLabel.endsWith("subscription") ? slot.kindLabel.slice(0, slot.kindLabel.length - 12).trimEnd() : slot.kindLabel
+    return plan != "" && plan != slot.kindLabel ? `ChatGPT ${capitalise(plan)} login` : "ChatGPT login"
+  }
+  if (family == "openrouter") {
+    return slot.kindLabel == "OAuth-minted key" ? "OAuth key" : "API key"
+  }
+  if (family == "gemini") {
+    return slot.kind == "oauth" ? "Google account" : slot.kind == "subscription" ? "Google sign-in" : "API key"
+  }
+  if (family == "moonshot") {
+    return slot.kind == "oauth" ? "Kimi login" : "API key"
+  }
+  if (family == "huggingface") {
+    return "token"
+  }
+  for (const tail of [" \u{b7} env", " \u{b7} helper"]) {
+    if (slot.kindLabel.endsWith(tail)) {
+      return slot.kindLabel.slice(0, slot.kindLabel.length - tail.length)
+    }
+  }
+  return slot.kindLabel
+}
+
+function providerDoorAccount(slot: accountSlots.AccountSlot, identity: string | null, shown: bool): string | null {
+  if (!shown) {
+    return null
+  }
+  if (slot.kind != "api-key" && identity != null) {
+    return identity
+  }
+  const email = slot.signInEmail
+  if (email != null) {
+    return email
+  }
+  return slot.identity.includes("@") ? slot.identity : null
+}
+
+function signedInDoorsOf(family: string, slots: accountSlots.AccountSlot[], identity: string | null, shown: bool): modelPickerGroups.ProviderDoor[] {
+  const signedIn = slots.filter(slot => slot.signedIn)
+  let doors: modelPickerGroups.ProviderDoor[] = []
+  for (const slot of [...signedIn.filter(slot => slot.active), ...signedIn.filter(slot => !slot.active)]) {
+    const door = doorLabelOfSlot(family, slot)
+    if (doors.some(candidate => candidate.door == door)) {
+      continue
+    }
+    doors.push({ door, account: providerDoorAccount(slot, identity, shown), active: slot.active ? true : null })
+  }
+  return doors
+}
+
+function nameOf(family: string): string {
+  return routeLaw.providerDisplayName(family).toUpperCase()
+}
+
+function signedInHeading(family: string, reason: string, shown: bool): modelPickerGroups.ProviderHeading {
+  const group = accountSlots.familySlotGroup(family)
+  if (group == null || !group.credentialed) {
+    return { name: nameOf(family), doors: [], reason }
+  }
+  return { name: nameOf(family), doors: signedInDoorsOf(family, group.slots, group.identity, shown) }
+}
+
+function providerHeadingsOf(identityShown: bool): Map<string, modelPickerGroups.ProviderHeading> {
+  let headings: Map<string, modelPickerGroups.ProviderHeading> = new Map()
+  headings.set(modelOptions.ANTHROPIC_MODEL_GROUP, signedInHeading("anthropic", "not signed in \u{2014} /logins anthropic", identityShown))
+  headings.set(modelOptions.OPENAI_MODEL_GROUP, signedInHeading("openai", "connect OpenAI to browse its models \u{2014} /logins connects", identityShown))
+  return headings
 }

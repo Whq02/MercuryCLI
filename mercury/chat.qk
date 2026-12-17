@@ -400,7 +400,10 @@ function lined(allowCommands: bool, mut chatting: Chatting): int uses files, she
   }
 }
 
-function obeyed(order: string, mut chatting: Chatting): processSlashCommand.Answer uses files, shell, screen, clock {
+function obeyed(order: string, mut chatting: Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  if (order == mercuryModel.ORDER) {
+    return mercuryModel.obey(chatting)
+  }
   if (order.startsWith(ExportDialog.ORDER)) {
     return exportCommand.obey(order.slice(ExportDialog.ORDER.length), chatting)
   }
@@ -1070,6 +1073,22 @@ door function boarded(rows: boardChat.ChatRow[]) {
   }
 }
 
+door function pickerSeat(): crewmateCommands.CrewmatePickerSeat | null {
+  return app == null ? null : crewmateCommands.crewmatePickerSeat(app.state)
+}
+
+door function gauge(): int | null {
+  return app == null ? null : app.state.contextUsedPct
+}
+
+door function modelled(on: bool): bool {
+  if (app == null) {
+    return false
+  }
+  app.state.composer = composer.modelled(app.state.composer, on)
+  return true
+}
+
 door function addressed(): string {
   return app == null ? "" : (selectors.pickerAddress(app.state) ?? "")
 }
@@ -1200,7 +1219,8 @@ function press(mut s: Screen, bytes: string, now: int) {
       rolled += heard.name == "up" ? step : -step
       continue
     }
-    const key = covered && pointer.outside(heard, s.popup) ? ESCAPE : heard
+    const beyond = covered && pointer.outside(heard, s.popup)
+    const key = beyond ? ESCAPE : heard
     if (key.name == "mouse" && !(covered && Messages.notch(key) != 0)) {
       const m = key.mouse
       notches += Messages.notch(key)
@@ -1322,6 +1342,10 @@ function press(mut s: Screen, bytes: string, now: int) {
           scrolled = true
         }
         s.state.messages = messages
+      case "model":
+        if (mercuryModel.pressed(key, beyond, useMercuryTokens.tokens()).order) {
+          s.state.order = mercuryModel.ORDER
+        }
       case "popup":
         let state = s.state
         const slot = s.slot
@@ -1366,6 +1390,9 @@ function paint(mut s: Screen, now: int) uses screen {
     s.state.pointer.selection = selection.idle()
   }
   s.turns = s.state.history.length
+  if (s.state.composer.model && !mercuryModel.scoped(selectors.pickerAddress(s.state) ?? "")) {
+    s.state.composer = composer.modelled(s.state.composer, false)
+  }
   let placing = s.state
   CrewmateTranscript.placed(placing)
   s.state = placing

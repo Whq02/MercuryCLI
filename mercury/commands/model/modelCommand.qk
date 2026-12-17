@@ -67,54 +67,10 @@ function setting(target: route.Target, selector: string, allowed: bool): string 
   return target.family == "local" ? `${asking}local ${target.wire} ${target.model} ${target.port}` : `${asking}chat ${selector}`
 }
 
-function groupRows(heading: string, group: string, signedIn: string, current: string): picker.Row[] {
-  let rows = [picker.heading(`\u{2500} ${heading} \u{2500}`)]
-  for (const option of modelOptions.getModelOptions()) {
-    const target = option.group == group ? route.pick(option.value) : null
-    if (target != null) {
-      const levels = modelEffort.selectableEffortLevels(target)
-      const dial = levels.length == 0 ? "no effort setting" : `effort ${levels[0]}\u{2026}${levels[levels.length - 1]}`
-      const row = picker.item(option.label, `${option.value} \u{b7} ${dial}${signedIn == "" ? "" : ` \u{b7} ${signedIn}`}`, `/model ${option.value}`)
-      rows.push(option.value == current ? { ...row, state: "current" } : row)
-    }
-  }
-  return rows
-}
-
-door function signedInWords(family: string, group: string): string uses secrets {
-  for (const option of modelOptions.getModelOptions()) {
-    const target = option.group == group ? route.pick(option.value) : null
-    if (target != null) {
-      return callModelRouter.signedIn(target) == "" ? "" : `not signed in \u{2014} /logins ${family}`
-    }
-  }
-  return ""
-}
-
-function modelRows(chatting: chat.Chatting): picker.Row[] uses secrets {
-  let rows = groupRows("Anthropic", modelOptions.ANTHROPIC_MODEL_GROUP, signedInWords("anthropic", modelOptions.ANTHROPIC_MODEL_GROUP), chatting.selector)
-  for (const row of groupRows("OpenAI", modelOptions.OPENAI_MODEL_GROUP, signedInWords("openai", modelOptions.OPENAI_MODEL_GROUP), chatting.selector)) {
-    rows.push(row)
-  }
-  if (chatting.target.family == "local") {
-    rows.push(picker.heading("\u{2500} this machine \u{2500}"))
-    rows.push({ ...picker.item(chatting.target.model, localfamily.name(chatting.target), `/model ${localfamily.name(chatting.target)}`), state: "current" })
-  }
-  return rows
-}
-
-function modelPicker(chatting: chat.Chatting): picker.Picker uses secrets {
-  return picker.at(picker.grouped("model", "Models", modelRows(chatting)), `/model ${chatting.target.family == "local" ? localfamily.name(chatting.target) : chatting.selector}`)
-}
-
-function modelNameAsk(chatting: chat.Chatting, notice: string, filter: string): picker.Picker uses secrets {
-  return picker.settled({ ...picker.grouped("model", "Models", modelRows(chatting)), title: notice, query: filter })
-}
-
 function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
   const trimmed = args.trim()
   const lowered = trimmed.toLowerCase()
-  if (trimmed == "" && chat.pick(modelPicker(chatting))) {
+  if (trimmed == "" && mercuryModel.call(chatting, null)) {
     return "done"
   }
   if (trimmed == "" || COMMON_INFO_ARGS.includes(lowered)) {
@@ -127,7 +83,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   }
   const matched = modelNameRoad.matchReachableModelName(trimmed)
   if (matched != null && (matched.kind == "ambiguous" || matched.kind == "none")) {
-    if (!chat.pick(modelNameAsk(chatting, modelNameRoad.modelNameAskWords(matched), trimmed))) {
+    if (!mercuryModel.call(chatting, { notice: modelNameRoad.modelNameAskWords(matched), filter: trimmed })) {
       chatting.status = 1
       chat.note(modelNameRoad.modelNameHeadlessRefusal(matched, "/model"))
     }

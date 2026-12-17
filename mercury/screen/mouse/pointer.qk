@@ -200,6 +200,10 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
       return rest
     case "bottom":
       state.messages.scroll = 0
+    case "model":
+      if (mercuryModel.clicked(rest).order) {
+        state.order = mercuryModel.ORDER
+      }
     case "pick":
       const chosen = composer.picked(state.composer, parseInt(rest) ?? -1)
       state.composer = chosen.composer

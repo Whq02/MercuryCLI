@@ -1,0 +1,68 @@
+function fmtTokens(n: int): string {
+  return transitionPreview.grouped(n)
+}
+
+function windowSourceWords(plan: modelTransition.TransitionPlan): string {
+  const fact = plan.window
+  if (fact == null) {
+    return ""
+  }
+  switch (fact.windowSource) {
+    case "live-current":
+      return plan.targetRoute == "unrecognised" ? "the catalogue's figure for this account" : `the ${routeLaw.providerDisplayName(plan.targetRoute)} catalogue's figure for this account`
+    case "static-pin":
+      return "a pinned figure"
+    case "capability":
+      return "the capability table"
+    case "fallback":
+      return "the conservative default"
+    case "operator", "suffix-1m", "beta-header":
+      return "the 1M window"
+  }
+}
+
+function windowRowWords(plan: modelTransition.TransitionPlan, fromLabel: string, toLabel: string): string | null {
+  const fact = plan.window
+  if (fact == null || fact.fits) {
+    return null
+  }
+  const model = fact.countModel
+  const counted = model != null ? `the last count on ${engineModel.renderModelName(model)}` : "estimated"
+  const room = fact.count < fact.window ? ", which leaves no room for a reply" : ""
+  return `the conversation is about ${fmtTokens(fact.count)} tokens by Mercury's count (${counted}); ${toLabel}'s window is ${fmtTokens(fact.window)} tokens (${windowSourceWords(plan)})${room} \u{2014} confirm folds the conversation on ${fromLabel} before the first request on ${toLabel}`
+}
+
+function TransitionPreviewCard(plan: modelTransition.TransitionPlan, fromLabel: string, toLabel: string, refreshed: bool, targetUsability: providerUsability.ProviderUsability | null, width: int, t: mercuryTokens.Tokens): string[] {
+  const inner = max(1, width - 3)
+  const amber = mercuryPalette.AMBER
+  const faint = mercuryPalette.FAINT
+  let rows: string[] = []
+  if (refreshed) {
+    rows.push(color.paint(`${glyphs.GLYPH.warn} the conversation changed while this preview was open \u{2014} the counts below were worked out again`, amber))
+  }
+  if (targetUsability != null && !targetUsability.usable) {
+    rows.push(`${color.paint(glyphs.GLYPH.warn, amber)} the ${targetUsability.provider} lane is not usable right now: ${targetUsability.blockers.join(" \u{b7} ")}`)
+  }
+  if (targetUsability != null && targetUsability.delegationCapped) {
+    rows.push(color.paint(`${glyphs.GLYPH.dot} the smaller window applies to crewmates on Claude too; they cannot take the work over`, faint))
+  }
+  const windowRow = windowRowWords(plan, fromLabel, toLabel)
+  if (windowRow != null) {
+    rows.push(`${color.paint(glyphs.GLYPH.warn, amber)} ${windowRow}`)
+  }
+  for (const r of transitionPreview.transitionLossRows(plan, toLabel)) {
+    rows.push(`${color.paint(glyphs.GLYPH.warn, amber)} ${color.bold(`${r.n}`, amber)} ${r.words}`)
+  }
+  rows.push(color.paint(`${glyphs.GLYPH.ok} ${transitionPreview.TRANSITION_CARRIED_WORDS}`, mercuryPalette.TEAL))
+  if (plan.itemsTruncated) {
+    rows.push(color.paint(`${glyphs.GLYPH.dot} the counts above are complete; only the first items were listed`, faint))
+  }
+  rows.push(color.paint(`confirm switches to ${toLabel} from your next message ${glyphs.GLYPH.dot} cancel keeps ${fromLabel}`, faint))
+  let body: string[] = []
+  for (const row of rows) {
+    for (const line of wrap.lines(row, inner)) {
+      body.push(line)
+    }
+  }
+  return Dialog.Dialog("Model switch preview", `${fromLabel} ${glyphs.GLYPH.handoff} ${toLabel}`, body, width, true, "", t)
+}

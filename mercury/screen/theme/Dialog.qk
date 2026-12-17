@@ -1,0 +1,21 @@
+function inputGuide(): string {
+  return Byline.Byline(["\u{2191}\u{2193} move \u{b7} pgup/pgdn page", KeyboardShortcutHint.KeyboardShortcutHint("Enter", "confirm", false), KeyboardShortcutHint.KeyboardShortcutHint("esc", "cancel", false)])
+}
+
+function Dialog(title: string, subtitle: string, children: string[], width: int, insideModal: bool, exitNotice: string, t: mercuryTokens.Tokens): string[] {
+  const ink = useMercuryTokens.theme().permission
+  const inner = max(1, width - (insideModal ? 3 : 4))
+  let content = [color.bold(title, ink)]
+  if (subtitle != "") {
+    content.push(ThemedText.dimColor(subtitle))
+  }
+  content.push("")
+  for (const row of children) {
+    content.push(row)
+  }
+  content.push("")
+  for (const row of wrap.lines(exitNotice != "" ? exitNotice : inputGuide(), inner)) {
+    content.push(style.paint(row, { ...ThemedText.dim(), italic: true }))
+  }
+  return Pane.Pane(content, width, insideModal, ink, t)
+}

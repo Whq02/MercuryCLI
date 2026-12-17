@@ -1,0 +1,3 @@
+function Byline(children: string[]): string {
+  return children.filter(child => child != "").join(" \u{b7} ")
+}
