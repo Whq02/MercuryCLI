@@ -365,7 +365,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   let body: string[] = []
   switch (row.kind) {
     case "prompt":
-      body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, false, user, row.at), row.text, width)
+      body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, false, crew.posted(row.text) ? "crew" : user, row.at), row.text, width)
     case "cut":
       body = MessageResponse.MessageResponse(InterruptedByUser.InterruptedByUser(row.why), width, 1)
     case "thinking": {

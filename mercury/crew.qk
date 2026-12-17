@@ -307,21 +307,58 @@ function read(args: Map<string, json.Value>, mut crew: Crew): string uses files,
     waited += PAUSE
     found = lines(board(LEAD))
   }
-  let shown: string[] = []
-  for (let i = crew.seen; i < found.length; i += 1) {
-    if (found[i].to == LEAD && found[i].kind != "") {
-      shown.push(heard(found[i]))
-    }
-  }
+  const shown = told(found, crew.seen)
   if (found.length > crew.seen) {
-    try {
-      files.writeIn(".", `${HOME}/seen`, `${found.length}`)
-    } catch (e: NotFound | Denied) {
+    if (!mark(found.length)) {
       fail tools.Refused { why: prompts.UNMARKED }
     }
     crew.seen = found.length
   }
   return shown.length == 0 ? prompts.nothingNew(waited) : shown.join("\n\n")
+}
+
+function told(found: Line[], seen: int): string[] {
+  let shown: string[] = []
+  for (let i = seen; i < found.length; i += 1) {
+    if (found[i].to == LEAD && found[i].kind != "") {
+      shown.push(heard(found[i]))
+    }
+  }
+  return shown
+}
+
+function mark(count: int): bool uses files {
+  try {
+    files.writeIn(".", `${HOME}/seen`, `${count}`)
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+  return true
+}
+
+function news(): string uses files {
+  if (!mailbox.news()) {
+    return ""
+  }
+  const found = lines(board(LEAD))
+  const seen = cursor()
+  const shown = told(found, seen > found.length ? 0 : seen)
+  return shown.length == 0 || !mark(found.length) ? "" : shown.join("\n\n")
+}
+
+function posted(text: string): bool {
+  const end = text.indexOf("): ")
+  const open = text.indexOf(" (")
+  if (open < 1 || end < open) {
+    return false
+  }
+  const kind = text.slice(open + 2, end)
+  try {
+    worktree.checked(text.slice(0, open))
+  } catch (e: tools.Refused) {
+    return false
+  }
+  return kind == "ask" || kind == "answer" || kind == "result" || kind == "blocker" || kind == "correction" || kind == "stopped"
 }
 
 function stop(name: string): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {

@@ -1,5 +1,6 @@
 const DIGITS = "0123456789abcdef"
 const NAP = 20
+const LISTEN = 500
 const TICK = 16
 const HELD = 30
 const IDLE = 250
@@ -13,7 +14,7 @@ type Chatting = { target: route.Target, selector: string, allowed: bool, kept: c
 
 type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[] }
 
-type Act = { kind: "none" | "submit" | "close", text: string }
+type Act = { kind: "none" | "submit" | "board" | "close", text: string }
 
 let always = false
 let confining = false
@@ -362,7 +363,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
   follow()
   while (true) {
     const act = await spawn asked()
-    const ran = act.kind == "close" ? "close" : commanded(chatting, act.text)
+    const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : commanded(chatting, act.text)
     if (ran == "close") {
       end()
       return chatting.status
@@ -371,8 +372,8 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
       repaint(clock.now())
       continue
     }
-    began(act.text, clock.now())
-    const alive = entered(chatting.target, chatting.selector, allowCommands, chatting, act.text)
+    began(act.text, act.kind == "submit", clock.now())
+    const alive = act.kind == "board" ? sent(chatting.target, chatting.selector, allowCommands, chatting, act.text, [dialog.text(act.text)]) : entered(chatting.target, chatting.selector, allowCommands, chatting, act.text)
     if (!alive) {
       screen.error(end())
       return 70
@@ -382,10 +383,19 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
   }
 }
 
-function asked(): Act uses clock {
+function asked(): Act uses files, clock {
   let act = taken()
+  let waited = 0
   while (act.kind == "none") {
     clock.sleep(NAP)
+    waited += NAP
+    if (waited >= LISTEN) {
+      waited = 0
+      const lines = crew.news()
+      if (lines != "") {
+        return { kind: "board", text: lines }
+      }
+    }
     act = taken()
   }
   return act
@@ -452,16 +462,18 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
     }
     sending = true
   }
-  if (sending) {
-    let kept = chatting.kept
-    kept.effort = modelEffort.resolveEffortTruth(target, chatting.effort).wire
-    const next = conversation.run(target, selector, allowCommands, kept, line, parts)
-    if (next == null) {
-      return false
-    }
-    chatting.kept = next
-    chatting.status = next.status
+  return !sending || sent(target, selector, allowCommands, chatting, line, parts)
+}
+
+function sent(target: route.Target, selector: string, allowCommands: bool, mut chatting: Chatting, line: string, parts: dialog.Part[]): bool uses files, shell, screen, network, clock, random, secrets {
+  let kept = chatting.kept
+  kept.effort = modelEffort.resolveEffortTruth(target, chatting.effort).wire
+  const next = conversation.run(target, selector, allowCommands, kept, line, parts)
+  if (next == null) {
+    return false
   }
+  chatting.kept = next
+  chatting.status = next.status
   return true
 }
 
@@ -480,7 +492,7 @@ function fresh(chatting: Chatting, allowCommands: bool): AppStateStore.AppState 
   state.branch = branch()
   state.permissionMode = allowCommands ? "sovereign" : "default"
   state.history = conversation.history(record)
-  state.sent = conversation.sent(record)
+  state.sent = conversation.sent(record).filter(line => !crew.posted(line))
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.usage = providerUsage.activeSourceUsage(selector)
@@ -728,10 +740,12 @@ door function finished(result: dialog.Part) {
   }
 }
 
-door function began(line: string, now: int) {
+door function began(line: string, typed: bool, now: int) {
   if (app != null) {
     app.state.history.push({ role: "user", parts: [dialog.text(line)], at: now })
-    app.state.sent.push(line)
+    if (typed) {
+      app.state.sent.push(line)
+    }
     app.state.live = streamToScreen.start(now)
     app.state.status = ""
     app.state.busy = true

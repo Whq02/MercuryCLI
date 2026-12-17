@@ -1,6 +1,13 @@
 type Mail = { rows: crew.Line[], stopping: bool }
 
 let closing: Map<string, bool> = new Map()
+let fresh = false
+
+door function news(): bool {
+  const had = fresh
+  fresh = false
+  return had
+}
 
 door function read(name: string): Mail uses files {
   return { rows: crew.lines(crew.board(name)), stopping: closing.has(name) }
@@ -26,6 +33,7 @@ door function write(line: crew.Line): bool uses files, screen {
     }
     const row = `{"from":${crew.quoted(line.from)},"to":${crew.quoted(line.to)},"kind":${crew.quoted(line.kind)},"text":${crew.quoted(line.text)}}\n`
     files.writeIn(".", path, before + row)
+    fresh = fresh || (line.to == crew.LEAD && line.kind != "stopped")
     return true
   } catch (e: NotFound | Denied) {
     screen.error(`cannot post to ${path}`)
