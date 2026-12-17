@@ -110,7 +110,7 @@ function crewmateFactsOf(seat: helmLanesModelTypes.CrewSeat): CrewmateFacts {
     selector: seat.selector,
     tokens: tokensOf(seat),
     toolUses: seat.tools,
-    activity: running ? word(seat.doing) : null,
+    activity: running && seat.doing != crew.THINKING ? word(seat.doing) : null,
     wait: word(seat.wait),
     startedAt: seat.began,
     endedAt: seat.ended > 0 && !running ? seat.ended : null,
