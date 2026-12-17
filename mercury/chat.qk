@@ -467,10 +467,10 @@ function headed(head: string): string {
 }
 
 door function begin(): bool uses screen {
-  if (!screen.isTerminal() || !screen.raw(paste.off() + compositor.leave())) {
+  if (!screen.isTerminal() || !screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
     return false
   }
-  screen.write(compositor.enter() + paste.on())
+  screen.write(compositor.enter() + paste.on() + keys.mouseOn())
   app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0 }
   return true
 }
@@ -498,8 +498,8 @@ door function suspend(): bool uses screen {
 }
 
 door function resume() uses screen {
-  if (app != null && screen.raw(paste.off() + compositor.leave())) {
-    screen.write(compositor.enter() + paste.on())
+  if (app != null && screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
+    screen.write(compositor.enter() + paste.on() + keys.mouseOn())
     app.previous = compositor.start()
   }
 }
@@ -642,7 +642,14 @@ function press(mut s: Screen, bytes: string, now: int) {
     found = keys.flush(reader)
   }
   s.reader = reader
+  const height = frame.paneRows(s.state, s.columns, s.rows)
+  let notches = 0
+  let scrolled = false
   for (const key of found) {
+    if (key.name == "mouse") {
+      notches += Messages.notch(key)
+      continue
+    }
     const pressed = composer.press(s.state.composer, key, frame.facts(s.state), s.columns, s.rows)
     s.state.composer = pressed.composer
     switch (pressed.act) {
@@ -654,10 +661,18 @@ function press(mut s: Screen, bytes: string, now: int) {
         s.stopping = true
       case "other":
         let messages = s.state.messages
-        Messages.press(messages, key, frame.paneRows(s.state, s.columns, s.rows))
+        if (Messages.press(messages, key, height)) {
+          scrolled = true
+        }
         s.state.messages = messages
       case "edit":
     }
+  }
+  if (notches != 0 || scrolled) {
+    let messages = s.state.messages
+    Messages.wheel(messages, notches, height)
+    s.state.messages = messages
+    s.state.messages.scroll = Messages.reach(s.state, frame.paneColumns(s.state, s.columns, s.rows), height)
   }
 }
 

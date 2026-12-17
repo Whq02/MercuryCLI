@@ -60,3 +60,12 @@ function paneRows(state: AppStateStore.AppState, columns: int, rows: int): int {
   const height = max(0, rows - foot)
   return max(0, height - (cockpit ? 2 : CompactIdentityBand.rows(state, columns, rows).length))
 }
+
+function paneColumns(state: AppStateStore.AppState, columns: int, rows: int): int {
+  const held = useLayoutTier.latched(state.chrome, columns, rows)
+  if (!held.cockpit) {
+    return columns
+  }
+  const plan = helmGeometry.railPlan(columns, held.bothRails)
+  return max(1, columns - (plan.lanes ? plan.lanesW : 0) - (plan.vitals ? plan.vitalsW : 0) - 4)
+}

@@ -1,18 +1,34 @@
 type Name = "text" | "paste" | "enter" | "tab" | "backspace" | "delete" | "insert" | "escape" |
   "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" |
   "f1" | "f2" | "f3" | "f4" | "f5" | "f6" | "f7" | "f8" | "f9" | "f10" |
-  "f11" | "f12" | "f13" | "f14" | "f15" | "f16" | "f17" | "f18" | "f19" | "f20" | "unknown"
+  "f11" | "f12" | "f13" | "f14" | "f15" | "f16" | "f17" | "f18" | "f19" | "f20" | "mouse" | "unknown"
 
-type Key = { name: Name, text: string, ctrl: bool, alt: bool, shift: bool }
+type Key = { name: Name, text: string, ctrl: bool, alt: bool, shift: bool, mouse?: Mouse }
+
+type Mouse = { action: Action, button: Button, row: int, column: int }
+
+type Action = "press" | "release" | "move" | "wheelup" | "wheeldown" | "wheelleft" | "wheelright"
+
+type Button = "left" | "middle" | "right" | "back" | "forward" | "none"
 
 type Reader = { pending: string, pasting: bool, pasted: string[], size: int, limit: int }
 
 const PASTED = "\x1b[201~"
 const KEYPAD = "0123456789./*-+\r=,"
 const APPLICATION = "*+,-./0123456789"
+const REPORTING = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h"
+const UNREPORTING = "\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l"
 
 function start(limit: int): Reader {
   return { pending: "", pasting: false, pasted: [], size: 0, limit: limit }
+}
+
+function mouseOn(): string {
+  return REPORTING
+}
+
+function mouseOff(): string {
+  return UNREPORTING
 }
 
 function feed(mut r: Reader, bytes: string): Key[] {
@@ -130,6 +146,9 @@ function span(s: string, at: int): int {
 
 function bracket(s: string, at: int): int {
   let i = at + 2
+  if (i < s.length && s.charCodeAt(i) == 77) {
+    return at + 6 <= s.length ? 6 : 0
+  }
   if (i < s.length && s.charCodeAt(i) == 91) {
     if (i + 1 == s.length) {
       return 0
@@ -264,8 +283,15 @@ function control(b: int): Key {
 function csi(s: string, at: int, size: int): Key | null {
   const end = at + size - 1
   const last = s.charCodeAt(end)
-  if (s.charCodeAt(at + 2) == 91) {
+  const lead = s.charCodeAt(at + 2)
+  if (lead == 91) {
     return key(fkey(last - 64), "", false, false, false)
+  }
+  if (lead == 77) {
+    return report(s, at, size, s.charCodeAt(at + 3) - 32, false, s.charCodeAt(at + 5) - 33, s.charCodeAt(at + 4) - 33)
+  }
+  if (lead == 60) {
+    return sgr(s, at, size)
   }
   for (let i = at + 2; i < end; i += 1) {
     const c = s.charCodeAt(i)
@@ -294,6 +320,43 @@ function csi(s: string, at: int, size: int): Key | null {
     return unknown(s, at, size)
   }
   return lettered(s, at, size, last, m)
+}
+
+function sgr(s: string, at: int, size: int): Key {
+  const end = at + size - 1
+  const last = s.charCodeAt(end)
+  for (let i = at + 3; i < end; i += 1) {
+    const c = s.charCodeAt(i)
+    if (c != 59 && (c < 48 || c > 57)) {
+      return unknown(s, at, size)
+    }
+  }
+  const p = parameters(s, at + 3, end)
+  if (p.length != 3 || p[0] < 0 || p[1] < 1 || p[2] < 1 || (last != 77 && last != 109)) {
+    return unknown(s, at, size)
+  }
+  return report(s, at, size, p[0], last == 109, p[2] - 1, p[1] - 1)
+}
+
+function report(s: string, at: int, size: int, code: int, up: bool, row: int, column: int): Key {
+  const low = code & 3
+  const kind = code & 192
+  let action: Action = up ? "release" : (code & 32) != 0 ? "move" : "press"
+  let button: Button = "none"
+  if (kind == 64) {
+    const wheels: Action[] = ["wheelup", "wheeldown", "wheelleft", "wheelright"]
+    action = wheels[low]
+  } else if (kind == 128 && low < 2) {
+    button = low == 0 ? "back" : "forward"
+  } else if (kind != 0) {
+    return unknown(s, at, size)
+  } else if (low < 3) {
+    const buttons: Button[] = ["left", "middle", "right"]
+    button = buttons[low]
+  } else if (action == "press") {
+    action = "release"
+  }
+  return { name: "mouse", text: "", ctrl: (code & 16) != 0, alt: (code & 8) != 0, shift: (code & 4) != 0, mouse: { action, button, row, column } }
 }
 
 function ss3(s: string, at: int, size: int): Key {

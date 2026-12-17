@@ -51,15 +51,39 @@ function press(mut s: State, key: keys.Key, height: int): bool {
   return false
 }
 
+function notch(key: keys.Key): int {
+  const action = key.mouse?.action
+  return action == "wheelup" ? 1 : action == "wheeldown" ? -1 : 0
+}
+
+function wheel(mut s: State, notches: int, height: int) {
+  const most = max(1, height / composerFloor.WHEEL_ROWS_PER_NOTCH)
+  const steps = max(-most, min(most, notches))
+  s.scroll = max(0, min(TOP, s.scroll + steps * composerFloor.WHEEL_STEP_ROWS))
+}
+
+function reach(state: AppStateStore.AppState, width: int, height: int): int {
+  const scroll = max(0, state.messages.scroll)
+  if (scroll == 0 || width < 1 || height < 1) {
+    return scroll
+  }
+  return min(scroll, max(0, latest(state, width, height + scroll).length - height))
+}
+
 function rows(state: AppStateStore.AppState, width: int, height: int): string[] {
   if (width < 1 || height < 1) {
     return []
   }
+  const scroll = max(0, state.messages.scroll)
+  const all = latest(state, width, height + scroll)
+  const bottom = max(min(height, all.length), all.length - scroll)
+  return all.slice(max(0, bottom - height), bottom)
+}
+
+function latest(state: AppStateStore.AppState, width: int, want: int): string[] {
   const tok = useMercuryTokens.tokens()
   const theme = useMercuryTokens.theme()
   const list = compose(state.history, state.live)
-  const scroll = max(0, state.messages.scroll)
-  const want = height + scroll
   let pieces: string[][] = []
   let count = 0
   let i = list.length - 1
@@ -75,8 +99,7 @@ function rows(state: AppStateStore.AppState, width: int, height: int): string[] 
       all.push(row)
     }
   }
-  const bottom = max(min(height, all.length), all.length - scroll)
-  return all.slice(max(0, bottom - height), bottom)
+  return all
 }
 
 function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {
