@@ -1,0 +1,156 @@
+type GlanceLabels = { usage: string, ctx: string, health: string, healthTone: int, healthGlyph: string }
+
+type SectionFacts = {
+  input: helmLanesModelTypes.LanesInput,
+  tok: mercuryTokens.Tokens,
+  workbenchRows: string[] | null,
+  mission: string | null,
+  hintCap: int
+}
+
+function leadWindow(usage: providerUsage.ActiveSourceUsage): providerUsage.UsageWindowView | null {
+  for (const w of usage.windows) {
+    if (w.state == "live" && w.usedPct != null) {
+      return w
+    }
+  }
+  return null
+}
+
+function bindingPoolOf(usage: providerUsage.ActiveSourceUsage): providerUsage.UsageWindowView | null {
+  const binding = usage.binding
+  if (binding == null) {
+    return null
+  }
+  for (const pool of usage.pools) {
+    if (pool.state == "live" && pool.usedPct != null && pool.key == binding.window.key) {
+      return pool
+    }
+  }
+  return null
+}
+
+function usageGlanceLabel(reads: helmLanesModelTypes.GlanceReads): string {
+  const usage = reads.usage
+  const nowMs = reads.nowMs
+  const bindingPool = bindingPoolOf(usage)
+  let lead = leadWindow(usage)
+  if (bindingPool != null) {
+    lead = bindingPool
+  }
+  if (lead != null) {
+    const used = lead.usedPct ?? 0.0
+    const resets = lead.resetsAtMs
+    const age = usageFreshness.usageAgeTail(providerUsage.windowFacts(lead), nowMs)
+    const reset = resets == null ? "" : ` ${bindingPool != null ? quota.formatCountdownCoarse(resets - nowMs) : quota.formatCountdown(resets - nowMs)}`
+    return `${lead.label} ${Math.round(used)}%${reset}${age == null ? "" : ` ${age}`}`
+  }
+  if (usage.shape == "api-spend") {
+    const figure = reads.focusedUnpriced > 0
+      ? spendSpelling.formatSessionCost(reads.focusedSpendUSD, reads.focusedUnpriced)
+      : reads.focusedSpendUSD > 0.0 ? `$${spendSpelling.fixed(reads.focusedSpendUSD, 2)}` : "\u{2014}"
+    return `spend ${figure}`
+  }
+  return usage.absence ?? "usage \u{2014} after first reply"
+}
+
+function glanceLabelsOf(reads: helmLanesModelTypes.GlanceReads, tok: mercuryTokens.Tokens): GlanceLabels {
+  const ctx = reads.ctx
+  const chip = reads.chip
+  const ctxLabel = `ctx ${contextWindowContextFill.contextPercentLabel(ctx.usedPct, ctx.fillSource)} ${contextWindowContextFill.contextWindowLabel(ctx.window, ctx.windowSource, ctx.windowPinned, localCatalogue.isLocalModelId(reads.sessionModel))}`
+  const verdict = chip.verdict
+  const age = chip.ageMs
+  const health = verdict == null ? "health \u{2014} run /health" : `${verdict}${age == null ? "" : ` ${quota.formatCountdown(age)} old`}`
+  const healthTone = verdict == "fault" ? tok.failure : verdict == "caution" ? tok.warning : tok.textSecondary
+  const healthGlyph = verdict == "fault" ? glyphs.GLYPH.failed : verdict == "caution" ? glyphs.GLYPH.warn : ""
+  return { usage: usageGlanceLabel(reads), ctx: ctxLabel, health, healthTone, healthGlyph }
+}
+
+function rail(key: string, glyph: string, glyphColor: int, name: string, nameColor: int, verb: string, verbColor: int): helmLanesModelTypes.LanesRowSpec {
+  return { kind: "rail", key, glyph, glyphColor, name, nameColor, nameBold: false, verb, verbColor }
+}
+
+function workbenchSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec {
+  return {
+    key: "workbench",
+    glyph: glyphs.GLYPH.prompt,
+    label: "workbench",
+    count: "",
+    open: "/workbench",
+    rows: [{ kind: "card", key: "workbench:last", lines: facts.workbenchRows }],
+    marginAlways: false
+  }
+}
+
+function nextSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  let hints = ["/health", "/memory"]
+  if (facts.mission == null) {
+    hints.push("/goal")
+  }
+  let rows: helmLanesModelTypes.LanesRowSpec[] = []
+  for (const command of hints.slice(0, facts.hintCap)) {
+    rows.push(rail(`hint:${command}`, "", facts.tok.textMuted, command, facts.tok.textMuted, "", facts.tok.textMuted))
+  }
+  if (rows.length == 0) {
+    return null
+  }
+  return { key: "next", glyph: glyphs.GLYPH.cursor, label: "next", count: "", open: "/help", rows, marginAlways: false }
+}
+
+function filesSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  if (facts.input.filesOff) {
+    return null
+  }
+  return {
+    key: "files",
+    glyph: "\u{25a4}",
+    label: "files",
+    count: facts.input.filesFolder,
+    open: "files",
+    rows: [rail("files:browse", "\u{21b5}", facts.tok.textMuted, "browse", facts.tok.textMuted, "", facts.tok.textMuted)],
+    marginAlways: false
+  }
+}
+
+function phoneSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  const phone = facts.input.phone
+  if (phone == null) {
+    return null
+  }
+  const ready = phone == "ready"
+  const tone = ready ? facts.tok.success : facts.tok.textSecondary
+  return {
+    key: "phone",
+    glyph: glyphs.GLYPH.handoff,
+    label: "phone",
+    count: "",
+    open: "/phone",
+    rows: [
+      rail("phone:tailscale", "", tone, "tailscale", tone, ready ? "" : "/phone", tone),
+      rail("phone:remote", "", facts.tok.textMuted, "remote", facts.tok.textMuted, "", facts.tok.textMuted)
+    ],
+    marginAlways: false
+  }
+}
+
+function glanceSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  const glance = facts.input.glance
+  if (!facts.input.mergedVitals || glance == null) {
+    return null
+  }
+  const tok = facts.tok
+  const labels = glanceLabelsOf(glance, tok)
+  return {
+    key: "vitals",
+    glyph: "",
+    label: "usage",
+    count: "",
+    open: "",
+    rows: [
+      rail("tel:usage", "", tok.textMuted, labels.usage, tok.textSecondary, "", tok.textMuted),
+      rail("tel:ctx", "", tok.textMuted, labels.ctx, tok.textSecondary, "", tok.textMuted),
+      rail("tel:health", labels.healthGlyph, labels.healthTone == tok.textSecondary ? tok.textMuted : labels.healthTone, labels.health, labels.healthTone, "", tok.textMuted)
+    ],
+    marginAlways: true
+  }
+}

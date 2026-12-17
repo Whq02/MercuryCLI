@@ -1,0 +1,37 @@
+const DEFAULT_BYTES_PER_TOKEN = 4
+
+const MEDIA_BLOCK_TOKENS = 2000
+
+function textQuarterTokens(text: string): int {
+  let ascii = 0
+  let wide = 0
+  for (const ch of text) {
+    if (ch.length == 1) {
+      ascii += 1
+    } else {
+      wide += 1
+    }
+  }
+  return ascii * 4 / DEFAULT_BYTES_PER_TOKEN + wide * 4
+}
+
+function partQuarterTokens(part: dialog.Part): int {
+  switch (part.kind) {
+    case "text", "thinking", "result":
+      return textQuarterTokens(part.text)
+    case "call":
+      return textQuarterTokens(`${part.name}${part.text}`)
+    case "image":
+      return MEDIA_BLOCK_TOKENS * 4
+  }
+}
+
+function roughTokenCountEstimationForMessages(turns: dialog.Turn[]): int {
+  let quarters = 0
+  for (const turn of turns) {
+    for (const part of turn.parts) {
+      quarters += partQuarterTokens(part)
+    }
+  }
+  return (quarters + 3) / 4
+}

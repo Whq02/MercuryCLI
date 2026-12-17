@@ -1,0 +1,45 @@
+const WARNING_THRESHOLD_BUFFER_TOKENS = 20000
+
+const MANUAL_FOLD_BUFFER_TOKENS = 3000
+
+const AUTO_FOLD_BUFFER_TOKENS = 20000
+
+const SUMMARY_OUTPUT_RESERVE_TOKENS = 20000
+
+const SUMMARY_RESERVE_MAX_WINDOW_DIVISOR = 4
+
+const WARNING_MIN_CEILING_NUMERATOR = 4
+
+const WARNING_MIN_CEILING_DENOMINATOR = 5
+
+type TokenWarningLevel = "ok" | "warn" | "compact" | "blocked"
+
+type FoldLimits = { summaryReserve: int, turnReserve: int, manualReserve: int, effective: int, blockingLimit: int, foldLine: int }
+
+function foldWindowLimits(window: int): FoldLimits {
+  const summaryReserve = min(SUMMARY_OUTPUT_RESERVE_TOKENS, window / SUMMARY_RESERVE_MAX_WINDOW_DIVISOR)
+  const eighth = window / 8
+  const turnReserve = min(AUTO_FOLD_BUFFER_TOKENS, eighth)
+  const manualReserve = min(MANUAL_FOLD_BUFFER_TOKENS, eighth)
+  const effective = window - summaryReserve
+  const blockingLimit = max(1, effective - manualReserve)
+  const fixedFloor = (blockingLimit + 3) / 4
+  const foldLine = max(1, max(blockingLimit - turnReserve, fixedFloor))
+  return { summaryReserve, turnReserve, manualReserve, effective, blockingLimit, foldLine }
+}
+
+function calculateTokenWarningState(tokenUsage: int, window: int): TokenWarningLevel {
+  const limits = foldWindowLimits(window)
+  const ceiling = limits.foldLine
+  const warningThreshold = max(ceiling - WARNING_THRESHOLD_BUFFER_TOKENS, (ceiling * WARNING_MIN_CEILING_NUMERATOR + WARNING_MIN_CEILING_DENOMINATOR - 1) / WARNING_MIN_CEILING_DENOMINATOR)
+  if (tokenUsage >= limits.blockingLimit) {
+    return "blocked"
+  }
+  if (tokenUsage >= ceiling) {
+    return "compact"
+  }
+  if (tokenUsage >= warningThreshold) {
+    return "warn"
+  }
+  return "ok"
+}

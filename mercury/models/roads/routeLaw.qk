@@ -1,0 +1,37 @@
+const PROVIDER_DISPLAY_NAMES = {
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+  zai: "Z.AI",
+  moonshot: "Moonshot",
+  deepseek: "DeepSeek",
+  xai: "xAI",
+  meta: "Meta",
+  "openai-compat": "Custom endpoint",
+  openrouter: "OpenRouter",
+  gemini: "Gemini",
+  huggingface: "Hugging Face",
+  local: "Local models",
+  mistral: "Mistral",
+  nous: "Nous Portal",
+  zen: "OpenCode Zen",
+  minimax: "MiniMax",
+  together: "Together AI",
+  cohere: "Cohere",
+  groq: "Groq",
+  melious: "Melious AI",
+  orcarouter: "OrcaRouter",
+  cerebras: "Cerebras",
+  fireworks: "Fireworks",
+  qwen: "Qwen",
+  devin: "Devin",
+  bedrock: "Amazon Bedrock"
+}
+
+function providerDisplayName(route: string): string {
+  return PROVIDER_DISPLAY_NAMES.get(route) ?? route
+}
+
+function declaredRouteOf(model: string): string | null {
+  const target = route.pick(model)
+  return target == null ? null : target.family
+}

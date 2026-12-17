@@ -1,0 +1,104 @@
+type PromptMode = "plain" | "bash" | "slash"
+
+type PromptRow = { kind: "prompt", key: string, n: int, at: int | null, mode: PromptMode, firstLine: string, text: string, lines: int, chars: int }
+
+type Classified = { mode: PromptMode, text: string }
+
+const USER_TOOL_RUN = "Tool run by the user: "
+
+const LOST_TURN = "This request was in flight when the chat stopped"
+
+const LOST_REQUEST = "The request was: "
+
+function textOf(parts: dialog.Part[]): string | null {
+  let out: string[] = []
+  for (const part of parts) {
+    if (part.kind == "result") {
+      return null
+    }
+    if (part.kind == "text") {
+      out.push(part.text)
+    }
+  }
+  return out.join("\n")
+}
+
+function firstLineOf(text: string): string {
+  for (const line of text.split("\n")) {
+    const t = line.trim()
+    if (t != "") {
+      return t
+    }
+  }
+  return ""
+}
+
+function lineCount(text: string): int {
+  const t = text.trim()
+  return t == "" ? 0 : t.split("\n").length
+}
+
+function typedLine(line: string): Classified {
+  const trimmed = line.trim()
+  if (trimmed.startsWith("!")) {
+    return { mode: "bash", text: `! ${trimmed.slice(1).trim()}` }
+  }
+  if (trimmed.startsWith("/")) {
+    return { mode: "slash", text: trimmed }
+  }
+  return { mode: "plain", text: trimmed }
+}
+
+function toolRun(head: string): Classified {
+  const space = head.indexOf(" ")
+  const name = space < 0 ? head : head.slice(0, space)
+  const input = space < 0 ? "" : head.slice(space + 1)
+  if (name == "shell") {
+    const parsed = json.parse(input) catch {
+      return { mode: "slash", text: `/tool ${head}` }
+    }
+    const command = parsed.command
+    if (command != null && command.kind == "string") {
+      return { mode: "bash", text: `! ${command.string.trim()}` }
+    }
+  }
+  return { mode: "slash", text: `/tool ${head}` }
+}
+
+function classifyPrompt(raw: string): Classified {
+  const trimmed = raw.trim()
+  if (trimmed.startsWith(USER_TOOL_RUN)) {
+    return toolRun(firstLineOf(trimmed.slice(USER_TOOL_RUN.length)))
+  }
+  if (trimmed.startsWith(LOST_TURN)) {
+    const at = trimmed.indexOf(LOST_REQUEST)
+    if (at >= 0) {
+      return typedLine(trimmed.slice(at + LOST_REQUEST.length))
+    }
+  }
+  return { mode: "plain", text: trimmed }
+}
+
+function promptRows(history: dialog.Turn[]): PromptRow[] {
+  let rows: PromptRow[] = []
+  for (let i = 0; i < history.length; i += 1) {
+    const turn = history[i]
+    const raw = turn.role == "user" ? textOf(turn.parts) : null
+    if (raw != null) {
+      const classified = classifyPrompt(raw)
+      const body = classified.text == "" ? "(no prompt text)" : classified.text
+      rows.push({
+        kind: "prompt",
+        key: `prompt:${i}`,
+        n: rows.length + 1,
+        at: turn.at,
+        mode: classified.mode,
+        firstLine: firstLineOf(body),
+        text: body,
+        lines: max(1, lineCount(body)),
+        chars: body.length
+      })
+    }
+  }
+  return rows
+}

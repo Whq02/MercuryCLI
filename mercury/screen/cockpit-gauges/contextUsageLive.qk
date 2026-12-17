@@ -1,0 +1,38 @@
+type ContextFillSource = "usage" | "estimate"
+
+type LiveContextUsage = {
+  usedPct: int | null,
+  window: int,
+  compactAtPct: float | null,
+  usedTokens: int | null,
+  fillSource: ContextFillSource | null,
+  windowSource: factsCapabilities.ContextSource | null,
+  windowPinned: bool
+}
+
+function unread(): LiveContextUsage {
+  return { usedPct: null, window: 0, compactAtPct: null, usedTokens: null, fillSource: null, windowSource: null, windowPinned: false }
+}
+
+function getLiveContextUsage(history: dialog.Turn[], model: string): LiveContextUsage {
+  if (model == "") {
+    return unread()
+  }
+  const resolution = factsCapabilities.resolveContextWindow(model)
+  const window = resolution.effectiveWindow
+  const fill = messageContextFill.messageContextFill(history)
+  const hasResponse = history.some(turn => turn.role == "assistant")
+  if (fill.source != "usage" && !hasResponse) {
+    return { ...unread(), window, windowSource: resolution.source, windowPinned: resolution.source == "static-pin" && resolution.pinAwaitingLive }
+  }
+  const used = min(100, max(0, (fill.tokens * 100 + window / 2) / window))
+  return {
+    usedPct: used,
+    window,
+    compactAtPct: null,
+    usedTokens: fill.tokens,
+    fillSource: fill.source,
+    windowSource: resolution.source,
+    windowPinned: resolution.source == "static-pin" && resolution.pinAwaitingLive
+  }
+}

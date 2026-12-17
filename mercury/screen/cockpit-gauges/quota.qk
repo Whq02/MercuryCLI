@@ -1,0 +1,26 @@
+function formatCountdownCoarse(deltaMs: int): string {
+  if (deltaMs < 1h) {
+    return formatCountdown(deltaMs)
+  }
+  const totalHr = deltaMs / 1h
+  return totalHr < 24 ? `${totalHr}h` : `${totalHr / 24}d`
+}
+
+function formatCountdown(deltaMs: int): string {
+  if (deltaMs <= 0) {
+    return "now"
+  }
+  if (deltaMs < 1m) {
+    return `${max(1, deltaMs / 1s)}s`
+  }
+  const totalMin = deltaMs / 1m
+  if (totalMin < 60) {
+    return `${totalMin}m`
+  }
+  const totalHr = totalMin / 60
+  if (totalHr < 24) {
+    const m = totalMin % 60
+    return m > 0 ? `${totalHr}h ${m}m` : `${totalHr}h`
+  }
+  return `${totalHr / 24}d ${totalHr % 24}h`
+}

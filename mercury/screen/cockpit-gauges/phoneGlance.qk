@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function readPhoneGlance(): phoneDoorGlance.PhoneGlance fails NotYet {
+  fail NotYet { asked: "the phone door's glance from its keeper" }
+}

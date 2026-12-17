@@ -1,0 +1,121 @@
+type UsageWindowView = {
+  key: string,
+  label: string,
+  state: "live" | "unavailable",
+  usedPct?: float,
+  resetsAtMs?: int,
+  observedAtMs?: int,
+  source?: usageFreshness.UsageFeed,
+  freshForMs?: int
+}
+
+type UsageBindingView = { window: UsageWindowView, claim?: string, windowName: string }
+
+type UsageCreditsView = {
+  state: "reported" | "unreported",
+  display?: string,
+  compact?: string,
+  source?: usageFreshness.UsageFeed,
+  observedAtMs?: int,
+  freshForMs?: int,
+  reason?: string
+}
+
+type UsageCarryView = {
+  state: "carries" | "nothing" | "unstated",
+  display: string,
+  compact: string,
+  source?: usageFreshness.UsageFeed,
+  observedAtMs?: int,
+  freshForMs?: int
+}
+
+type ActiveUsageShape = "subscription-windows" | "api-spend" | "none"
+
+type SourceKind = "subscription-oauth" | "oauth" | "api-key" | "keyless" | "none"
+
+type SpendPricing = { estimatedModels: int, unpricedModels: int, unpricedTurns: int }
+
+type ProviderSessionSpend = { inputTokens: int, outputTokens: int, costUSD: float, models: int, pricing?: SpendPricing }
+
+type UsageLimited = { resetsAtMs: int, claim?: string, windowName?: string }
+
+type ActiveSourceUsage = {
+  provider: string,
+  sourceKind: SourceKind,
+  label: string,
+  identity: string,
+  shape: ActiveUsageShape,
+  windows: UsageWindowView[],
+  pools: UsageWindowView[],
+  binding?: UsageBindingView,
+  credits?: UsageCreditsView,
+  carry?: UsageCarryView,
+  spend: ProviderSessionSpend,
+  limited?: UsageLimited,
+  readerNoteCompact?: string,
+  absence?: string,
+  whyNot?: string
+}
+
+const NO_ACCOUNT_WORDS = "no account"
+
+function noSpend(): ProviderSessionSpend {
+  return { inputTokens: 0, outputTokens: 0, costUSD: 0.0, models: 0 }
+}
+
+function absent(provider: string): ActiveSourceUsage {
+  if (provider == "unrecognised") {
+    return { provider, sourceKind: "none", label: "Usage", identity: NO_ACCOUNT_WORDS, shape: "none", windows: [], pools: [], spend: noSpend(), whyNot: "not signed in \u{2014} /logins signs in" }
+  }
+  const title = routeLaw.providerDisplayName(provider)
+  return { provider, sourceKind: "none", label: `${title} usage`, identity: NO_ACCOUNT_WORDS, shape: "none", windows: [], pools: [], spend: noSpend(), whyNot: `not connected \u{2014} /logins connects ${title}` }
+}
+
+function windowFacts(w: UsageWindowView): usageFreshness.UsageFreshnessFacts {
+  return { source: w.source, observedAtMs: w.observedAtMs, freshForMs: w.freshForMs }
+}
+
+function usageViewIsStale(w: UsageWindowView, now: int): bool {
+  return usageFreshness.usageFreshness(windowFacts(w), now).state == "stale"
+}
+
+function usageCarryWords(carry: UsageCarryView | null, now: int): string | null {
+  if (carry == null) {
+    return null
+  }
+  const stale = usageFreshness.usageStaleTail({ source: carry.source, observedAtMs: carry.observedAtMs, freshForMs: carry.freshForMs }, now)
+  return stale == null ? carry.compact : `${carry.compact} ${stale}`
+}
+
+function usageWindowReached(view: ActiveSourceUsage, now: int): string | null {
+  const limited = view.limited
+  if (limited != null && limited.resetsAtMs > now) {
+    return "wall"
+  }
+  for (const w of view.windows.concat(view.pools)) {
+    const used = w.usedPct
+    const resets = w.resetsAtMs
+    if (w.state == "live" && used != null && Math.round(used) >= 100 && (resets == null || resets > now)) {
+      return "full"
+    }
+  }
+  return null
+}
+
+function usageCreditsWords(credits: UsageCreditsView | null, now: int): string | null {
+  if (credits == null) {
+    return null
+  }
+  if (credits.state == "unreported") {
+    return credits.compact ?? "not reported"
+  }
+  const stale = usageFreshness.usageStaleTail({ source: credits.source, observedAtMs: credits.observedAtMs, freshForMs: credits.freshForMs }, now)
+  const words = credits.compact ?? credits.display ?? ""
+  return stale == null ? words : `${words} ${stale}`
+}
+
+function usageCreditsLine(credits: UsageCreditsView | null, now: int): string | null {
+  const words = usageCreditsWords(credits, now)
+  return words == null ? null : `credits ${words}`
+}

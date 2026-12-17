@@ -1,0 +1,32 @@
+type GlanceReads = {
+  sessionModel: string,
+  usage: providerUsage.ActiveSourceUsage,
+  focusedSpendUSD: float,
+  focusedUnpriced: int,
+  ctx: contextUsageLive.LiveContextUsage,
+  chip: healthCertCore.CertChip,
+  nowMs: int
+}
+
+type LanesRowSpec =
+  | { kind: "rail", key: string, glyph: string, glyphColor: int, name: string, nameColor: int, nameBold: bool, verb: string, verbColor: int }
+  | { kind: "text", key: string, text: string, color: int }
+  | { kind: "card", key: string, lines: string[] | null }
+
+type LanesSectionSpec = { key: string, glyph: string, label: string, count: string, open: string, rows: LanesRowSpec[], marginAlways: bool }
+
+type LanesInput = {
+  width: int,
+  mergedVitals: bool,
+  availRows: int,
+  activity: helmDensity.ActivityState,
+  lastSentPrompt: string | null,
+  filesOff: bool,
+  filesFolder: string,
+  missionCondition: string | null,
+  phone: phoneDoorGlance.PhoneReach | null,
+  glance: GlanceReads | null,
+  nowMs: int,
+  tok: mercuryTokens.Tokens,
+  accent: int
+}

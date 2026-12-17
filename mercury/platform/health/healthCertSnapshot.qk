@@ -1,0 +1,9 @@
+failure NotYet { asked: string }
+
+function noChip(): healthCertCore.CertChip {
+  return { verdict: null, ageMs: null, ageLabel: "never", stale: false }
+}
+
+function healthCertSnapshot(): cockpitTypes.Snapshot<healthCertCore.CertChip> fails NotYet {
+  fail NotYet { asked: "the last /health certificate" }
+}

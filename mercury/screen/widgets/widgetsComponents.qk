@@ -1,0 +1,44 @@
+function progressBar(t: mercuryTokens.Tokens, value: float, most: int, width: int, showPct: bool): string {
+  const cells = max(0, width)
+  const v = Number.isNaN(value) ? 0.0 : value
+  const scale: float = most
+  let frac = most > 0 ? v / scale : 0.0
+  if (frac < 0.0) {
+    frac = 0.0
+  }
+  if (frac > 1.0) {
+    frac = 1.0
+  }
+  const pct = most > 0 ? Math.round((v < 0.0 ? 0.0 : v) / scale * 100.0) : 0
+  const span: float = cells
+  let filled = min(cells, max(0, Math.round(frac * span)))
+  if (cells > 1) {
+    if (frac > 0.0 && filled == 0) {
+      filled = 1
+    }
+    if (frac < 1.0 && filled == cells) {
+      filled = cells - 1
+    }
+  }
+  const tone = widgetsTheme.gaugeColorOf(t, pct)
+  const ramp = mercuryTokens.spectralRamp(tone, t.surface0, mercuryTokens.SPECTRAL_STOPS, 3.0)
+  let parts: string[] = []
+  for (let i = 0; i < filled; i += 1) {
+    parts.push(color.paint(glyphs.GLYPH.barFull, ramp.length == 1 ? tone : ramp[min(ramp.length - 1, i * ramp.length / max(1, cells))]))
+  }
+  parts.push(color.paint(repeat(glyphs.GLYPH.barEmpty, cells - filled).join(""), t.textMuted))
+  if (showPct) {
+    parts.push(color.paint(` ${pct}%`, tone))
+  }
+  return parts.join("")
+}
+
+function usageMeterCompact(t: mercuryTokens.Tokens, window: string, value: float | null, resetIn: string | null): string {
+  if (value == null || Number.isNaN(value)) {
+    const s = widgetsTheme.stateStyleOf(t, "unavailable")
+    return color.paint(`${window} `, t.textMuted) + color.paint(s.glyph, s.color)
+  }
+  const pct = Math.round((value < 0.0 ? 0.0 : value) / 100.0 * 100.0)
+  const tail = resetIn == null || resetIn == "" ? "" : color.paint(` ${resetIn}`, t.textMuted)
+  return color.paint(`${window} `, t.textMuted) + progressBar(t, value, 100, 4, false) + color.paint(` ${pct}%`, t.textMuted) + tail
+}

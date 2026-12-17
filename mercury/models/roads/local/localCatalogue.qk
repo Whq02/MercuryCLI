@@ -1,0 +1,5 @@
+const LOCAL_MODEL_PREFIX = "local/"
+
+function isLocalModelId(model: string): bool {
+  return model.trim().toLowerCase().startsWith(LOCAL_MODEL_PREFIX)
+}

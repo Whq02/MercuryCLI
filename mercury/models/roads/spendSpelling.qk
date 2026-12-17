@@ -1,0 +1,36 @@
+const DEFAULT_COST_DECIMAL_PLACES = 4
+
+function fixed(value: float, places: int): string {
+  const scale = 10 ** places
+  const scaled: float = scale
+  const whole = Math.round(value * scaled)
+  const digits = `${whole % scale}`
+  return `${whole / scale}.${repeat("0", places - digits.length).join("")}${digits}`
+}
+
+function formatCost(cost: float, maxDecimalPlaces: int): string {
+  if (cost > 0.5) {
+    return `$${fixed(cost, 2)}`
+  }
+  return `$${fixed(cost, maxDecimalPlaces)}`
+}
+
+function formatSessionCost(costUSD: float, unpricedTurns: int): string {
+  if (unpricedTurns <= 0) {
+    return formatCost(costUSD, DEFAULT_COST_DECIMAL_PLACES)
+  }
+  const turns = `${unpricedTurns} unpriced ${unpricedTurns == 1 ? "turn" : "turns"}`
+  return costUSD > 0.0
+    ? `${formatCost(costUSD, DEFAULT_COST_DECIMAL_PLACES)} + ${turns}`
+    : `unpriced (${turns} \u{2014} no rate on file, tokens counted)`
+}
+
+function formatLaneSpend(spend: providerUsage.ProviderSessionSpend): string {
+  const pricing = spend.pricing
+  const figure = formatSessionCost(spend.costUSD, pricing == null ? 0 : pricing.unpricedTurns)
+  const estimated = pricing == null ? 0 : pricing.estimatedModels
+  if (estimated > 0) {
+    return `${figure} (${estimated == 1 ? "one model" : `${estimated} models`} at an estimated rate)`
+  }
+  return figure
+}

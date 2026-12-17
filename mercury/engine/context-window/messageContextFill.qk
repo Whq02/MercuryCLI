@@ -1,0 +1,23 @@
+type ContextFill = { tokens: int, source: contextUsageLive.ContextFillSource }
+
+function getTokenUsage(turn: dialog.Turn): dialog.Usage | null {
+  const usage = turn.usage
+  if (turn.role != "assistant" || usage == null || usage.input < 0) {
+    return null
+  }
+  if (usage.input + max(0, usage.output) <= 0) {
+    return null
+  }
+  return usage
+}
+
+function messageContextFill(turns: dialog.Turn[]): ContextFill {
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const usage = getTokenUsage(turns[index])
+    if (usage != null) {
+      const tail = roughTokenEstimation.roughTokenCountEstimationForMessages(turns.slice(index + 1))
+      return { tokens: usage.input + max(0, usage.output) + tail, source: "usage" }
+    }
+  }
+  return { tokens: roughTokenEstimation.roughTokenCountEstimationForMessages(turns), source: "estimate" }
+}

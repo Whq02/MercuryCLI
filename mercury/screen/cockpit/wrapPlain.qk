@@ -1,0 +1,56 @@
+const WRAP_LINES_MAX = 400
+
+function breakWord(word: string, width: int): string[] {
+  let chunks: string[] = []
+  let cur = ""
+  let w = 0
+  for (const ch of word) {
+    const cw = glyphs.charWidth(ch)
+    if (w + cw > width && cur != "") {
+      chunks.push(cur)
+      cur = ""
+      w = 0
+    }
+    cur += ch
+    w += cw
+  }
+  if (cur != "") {
+    chunks.push(cur)
+  }
+  return chunks
+}
+
+function wrapPlain(text: string, width: int): string[] {
+  const w = max(4, width)
+  let out: string[] = []
+  for (const para of text.split("\n")) {
+    if (out.length >= WRAP_LINES_MAX) {
+      break
+    }
+    if (para.trim() == "") {
+      out.push("")
+      continue
+    }
+    let line = ""
+    for (const word of helmLanesModel.words(para)) {
+      const pieces = glyphs.displayWidth(word) > w ? breakWord(word, w) : [word]
+      for (const piece of pieces) {
+        if (line == "") {
+          line = piece
+        } else if (glyphs.displayWidth(line) + 1 + glyphs.displayWidth(piece) <= w) {
+          line = `${line} ${piece}`
+        } else {
+          out.push(line)
+          line = piece
+        }
+      }
+    }
+    if (line != "" && out.length < WRAP_LINES_MAX) {
+      out.push(line)
+    }
+  }
+  while (out.length > 0 && out[out.length - 1] == "") {
+    out.pop()
+  }
+  return out
+}

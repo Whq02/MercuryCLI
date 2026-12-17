@@ -1,0 +1,3 @@
+type PhoneReach = "ready" | "consent" | "off" | "unreachable"
+
+type PhoneGlance = { at: int, reach: PhoneReach }

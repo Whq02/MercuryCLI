@@ -1,11 +1,170 @@
 type State = { cursor: int }
 
-failure NotYet { asked: string }
+type Budgets = { name: int, verb: int }
+
+const RAIL_ROW_NAME_FLOOR = 12
 
 function start(): State {
   return { cursor: 0 }
 }
 
-function rows(state: AppStateStore.AppState, width: int, height: int): string[] fails NotYet {
-  fail NotYet { asked: `rows for ${state.model} at ${width}x${height}` }
+function railRowBudgets(available: int, nameW: int, verbW: int): Budgets {
+  if (verbW == 0) {
+    return { name: max(3, available), verb: 0 }
+  }
+  const verbCap = min(12, verbW)
+  const natural = available - 1 - verbCap
+  const name = max(3, max(natural, min(nameW, RAIL_ROW_NAME_FLOOR)))
+  const verb = min(verbCap, available - name - 1)
+  return verb < 4 ? { name: max(3, available), verb: 0 } : { name, verb }
+}
+
+function ageWord(word: string): bool {
+  if (word.length < 2) {
+    return false
+  }
+  const unit = word[word.length - 1]
+  if (unit != "s" && unit != "m" && unit != "h" && unit != "d") {
+    return false
+  }
+  const digits = word.slice(0, word.length - 1)
+  const point = digits.indexOf(".")
+  const whole = point < 0 ? digits : digits.slice(0, point)
+  const fraction = point < 0 ? "0" : digits.slice(point + 1)
+  return whole != "" && fraction != "" && parseInt(whole) != null && parseInt(fraction) != null && !whole.startsWith("-") && !whole.startsWith("+") && !fraction.startsWith("-") && !fraction.startsWith("+")
+}
+
+function fitRailVerb(verb: string, budget: int): string {
+  if (glyphs.displayWidth(verb) <= budget) {
+    return verb
+  }
+  const parts = verb.split(" ")
+  const ageLast = parts.length > 1 && ageWord(parts[parts.length - 1])
+  for (let keep = parts.length - 1; keep >= 1; keep -= 1) {
+    const kept = (ageLast ? parts.slice(parts.length - keep) : parts.slice(0, keep)).join(" ")
+    if (glyphs.displayWidth(kept) <= budget) {
+      return kept
+    }
+  }
+  return glyphs.truncateToWidth(verb, budget)
+}
+
+function fitRailName(name: string, budget: int): string {
+  if (glyphs.displayWidth(name) <= budget) {
+    return name
+  }
+  const parts = name.split(" ")
+  for (let keep = parts.length - 1; keep >= 1; keep -= 1) {
+    if (!helmLanesModel.separatorWord(parts[keep - 1])) {
+      const kept = parts.slice(0, keep).join(" ")
+      if (glyphs.displayWidth(kept) < budget) {
+        return `${kept}\u{2026}`
+      }
+    }
+  }
+  return glyphs.truncateToWidth(name, budget)
+}
+
+function railRow(spec: { glyph: string, glyphColor: int, name: string, nameColor: int, nameBold: bool, verb: string, verbColor: int }, width: int, tok: mercuryTokens.Tokens): string {
+  const glyphW = spec.glyph != "" ? 2 : 0
+  const budgets = railRowBudgets(width - 2 - glyphW, glyphs.displayWidth(spec.name), spec.verb != "" ? glyphs.displayWidth(spec.verb) : 0)
+  const verbT = spec.verb != "" && budgets.verb > 0 ? fitRailVerb(spec.verb, budgets.verb) : ""
+  const nameT = fitRailName(spec.name, budgets.name)
+  let row = color.paint("  ", tok.textSecondary)
+  if (spec.glyph != "") {
+    row += `${color.paint(spec.glyph, spec.glyphColor)} `
+  }
+  row += spec.nameBold ? color.bold(nameT, spec.nameColor) : color.paint(nameT, spec.nameColor)
+  if (verbT != "") {
+    row += ` ${color.paint(verbT, spec.verbColor)}`
+  }
+  return glyphs.truncateToWidth(row, width)
+}
+
+function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, tok: mercuryTokens.Tokens, accent: int): string[] {
+  switch (spec.kind) {
+    case "text":
+      return [glyphs.truncateToWidth(color.paint(spec.text, spec.color), width)]
+    case "card":
+      const lines = spec.lines
+      if (lines == null) {
+        return [glyphs.truncateToWidth(color.paint("  ", accent) + color.paint("no prompts yet", tok.textMuted), width)]
+      }
+      return lines.map(line => glyphs.truncateToWidth(color.paint("  ", accent) + color.paint(line, tok.textPrimary), width))
+    case "rail":
+      return [railRow({ glyph: spec.glyph, glyphColor: spec.glyphColor, name: spec.name, nameColor: spec.nameColor, nameBold: spec.nameBold, verb: spec.verb, verbColor: spec.verbColor }, width, tok)]
+  }
+}
+
+function sectionHeader(label: string, count: string, width: int, tok: mercuryTokens.Tokens): string {
+  const tail = count == "" ? "" : color.paint(` ${count}`, tok.textMuted)
+  return glyphs.truncateToWidth(color.bold(label, tok.info) + tail, width)
+}
+
+function lanesInput(state: AppStateStore.AppState, width: int, height: int, merged: bool, tok: mercuryTokens.Tokens): helmLanesModelTypes.LanesInput {
+  const prompts = promptsPanelRows.promptRows(state.history)
+  const phone = catch phoneGlance.readPhoneGlance()
+  let glance: helmLanesModelTypes.GlanceReads | null = null
+  if (merged) {
+    glance = {
+      sessionModel: state.model,
+      usage: HelmVitalsRail.sourceUsage(state),
+      focusedSpendUSD: 0.0,
+      focusedUnpriced: 0,
+      ctx: contextUsageLive.getLiveContextUsage(state.history, state.model),
+      chip: HelmVitalsRail.certSnapshot().data,
+      nowMs: state.now
+    }
+  }
+  return {
+    width,
+    mergedVitals: merged,
+    availRows: height,
+    activity: state.busy ? "active" : "calm",
+    lastSentPrompt: prompts.length > 0 ? prompts[prompts.length - 1].text : null,
+    filesOff: false,
+    filesFolder: state.folder,
+    missionCondition: null,
+    phone: phone.ok ? phone.value.reach : "off",
+    glance,
+    nowMs: state.now,
+    tok,
+    accent: tok.accent
+  }
+}
+
+function rows(state: AppStateStore.AppState, width: int, height: int): string[] {
+  const tok = useMercuryTokens.tokens()
+  const model = helmLanesModel.buildLanesModel(lanesInput(state, width, height, !state.chrome.vitals, tok))
+  let out: string[] = []
+  for (let i = 0; i < model.sections.length; i += 1) {
+    const s = model.sections[i]
+    let body: string[] = []
+    for (const spec of s.rows) {
+      for (const line of paintRow(spec, model.rowW, tok, tok.accent)) {
+        body.push(line)
+      }
+    }
+    if (model.boxed) {
+      for (const row of RailPanel.rows(s.glyph, s.label, s.count, width, body)) {
+        out.push(row)
+      }
+    } else {
+      if (i > 0 || s.marginAlways) {
+        out.push("")
+      }
+      out.push(sectionHeader(s.label, s.count, model.rowW, tok))
+      for (const line of body) {
+        out.push(line)
+      }
+    }
+  }
+  const pointer = model.pointer
+  if (pointer != null) {
+    const lines = model.boxed ? helmLanesModel.fitPointerRows(pointer, width, height - model.paintedRows) : [glyphs.truncateToWidth(pointer, width)]
+    for (const line of lines) {
+      out.push(color.paint(line, tok.textMuted))
+    }
+  }
+  return out
 }

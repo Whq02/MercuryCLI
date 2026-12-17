@@ -1,0 +1,19 @@
+function formatModelWindow(tokens: int, local: bool): string {
+  if (local && tokens > 0 && tokens % 1024 == 0) {
+    return tokens % 1048576 == 0 ? `${tokens / 1048576}M` : `${tokens / 1024}k`
+  }
+  const thousands = (tokens + 500) / 1000
+  if (thousands < 1000) {
+    return `${thousands}k`
+  }
+  const hundredths = (tokens + 5000) / 10000
+  const whole = hundredths / 100
+  const rest = hundredths % 100
+  if (rest == 0) {
+    return `${whole}M`
+  }
+  if (rest % 10 == 0) {
+    return `${whole}.${rest / 10}M`
+  }
+  return `${whole}.${rest < 10 ? "0" : ""}${rest}M`
+}

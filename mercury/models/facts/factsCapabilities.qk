@@ -1,0 +1,30 @@
+const MODEL_CONTEXT_WINDOW_DEFAULT = 200000
+
+type ContextSource = "static-pin" | "fallback"
+
+type ContextResolution = { effectiveWindow: int, source: ContextSource, pinAwaitingLive: bool }
+
+function getCanonicalName(id: string): string {
+  const lowered = id.toLowerCase()
+  if (lowered.startsWith("claude-mythos-5")) {
+    return `claude-fable-5${lowered.slice(15)}`
+  }
+  return lowered
+}
+
+function modelIsNatively1M(model: string): bool {
+  const target = route.pick(model)
+  if (target == null || target.family != "anthropic") {
+    return false
+  }
+  const family = target.model.toLowerCase()
+  const canonical = getCanonicalName(family)
+  return canonical == "claude-haiku-5-5" || canonical.includes("sonnet-5") || canonical.includes("opus-5") || canonical.includes("fable-5") || family.includes("opus-4-7") || family.includes("opus-4-8")
+}
+
+function resolveContextWindow(model: string): ContextResolution {
+  if (modelIsNatively1M(model)) {
+    return { effectiveWindow: 1000000, source: "static-pin", pinAwaitingLive: false }
+  }
+  return { effectiveWindow: MODEL_CONTEXT_WINDOW_DEFAULT, source: "fallback", pinAwaitingLive: false }
+}

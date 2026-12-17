@@ -1,0 +1,31 @@
+type ForecastState = { deltas: float[], lastPct: int | null, turnAnchorPct: int | null }
+
+function start(): ForecastState {
+  return { deltas: [], lastPct: null, turnAnchorPct: null }
+}
+
+function estimateTurnsToFold(currentPct: int | null, compactAtPct: float | null, s: ForecastState): int | null {
+  if (currentPct == null || compactAtPct == null) {
+    return null
+  }
+  if (currentPct >= compactAtPct) {
+    return 0
+  }
+  if (s.deltas.length < 2) {
+    return null
+  }
+  let sum = 0.0
+  for (const d of s.deltas) {
+    sum += d
+  }
+  const avg = sum / s.deltas.length
+  if (avg <= 0.0) {
+    return null
+  }
+  const left: float = compactAtPct - currentPct
+  return 0 - Math.floor(0.0 - left / avg)
+}
+
+function ctxGrowthHistory(s: ForecastState): float[] {
+  return s.deltas
+}

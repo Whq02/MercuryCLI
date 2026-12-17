@@ -1,11 +1,88 @@
-type State = { cursor: int }
-
-failure NotYet { asked: string }
+type State = { cursor: int, forecast: ctxForecast.ForecastState }
 
 function start(): State {
-  return { cursor: 0 }
+  return { cursor: 0, forecast: ctxForecast.start() }
 }
 
-function rows(state: AppStateStore.AppState, width: int, height: int): string[] fails NotYet {
-  fail NotYet { asked: `rows for ${state.model} at ${width}x${height}` }
+function sourceUsage(state: AppStateStore.AppState): providerUsage.ActiveSourceUsage {
+  const provider = routeLaw.declaredRouteOf(state.model) ?? "unrecognised"
+  const read = state.usage
+  return read != null && read.provider == provider ? read : providerUsage.absent(provider)
+}
+
+function certSnapshot(): cockpitTypes.Snapshot<healthCertCore.CertChip> {
+  const read = catch healthCertSnapshot.healthCertSnapshot()
+  if (read.ok) {
+    return read.value
+  }
+  return { state: "unavailable", reason: read.failure.asked, source: "health", data: healthCertSnapshot.noChip() }
+}
+
+function caret(): string {
+  return "  "
+}
+
+function healthBody(spec: { verdict: healthCertCore.CertVerdict | null, age: string, stale: bool }, tok: mercuryTokens.Tokens): string {
+  const verdict = spec.verdict
+  if (verdict == null) {
+    return color.paint(`${glyphs.GLYPH.read} no cert /health`, tok.textMuted)
+  }
+  const shown = verdict == "certified"
+    ? color.paint(`${glyphs.GLYPH.check} certified`, tok.success)
+    : verdict == "caution" ? color.paint(`${glyphs.GLYPH.warn} caution`, tok.warning) : color.paint(`${glyphs.GLYPH.failed} fault`, tok.failure)
+  return color.paint("health ", tok.textMuted) + shown + color.paint(` ${spec.age}${spec.stale ? " stale" : ""}`, spec.stale ? tok.warning : tok.textMuted)
+}
+
+function paintRow(spec: helmVitalsModel.VitalsRowSpec, rowW: int, tok: mercuryTokens.Tokens): string {
+  switch (spec.kind) {
+    case "text":
+      return spec.fixed ? color.paint(spec.text, spec.color) : glyphs.truncateToWidth(color.paint(spec.text, spec.color), rowW)
+    case "empty":
+      return glyphs.truncateToWidth(caret() + color.paint(spec.text, tok.textMuted), rowW)
+    case "meter":
+      return glyphs.truncateToWidth(caret() + widgetsComponents.usageMeterCompact(tok, spec.window, spec.value, spec.resetIn), rowW)
+    case "spend":
+      return glyphs.truncateToWidth(caret() + color.paint("spend ", tok.textMuted) + color.paint(spec.spent, tok.textSecondary), rowW)
+    case "ctx":
+      const shown = spec.pct == null ? color.paint("\u{2014}", tok.textMuted) : color.paint(spec.pctLabel, spec.color)
+      return glyphs.truncateToWidth(caret() + color.paint("ctx ", tok.textMuted) + shown + color.paint(spec.tail, spec.tailColor), rowW)
+    case "health":
+      return glyphs.truncateToWidth(caret() + healthBody({ verdict: spec.verdict, age: spec.age, stale: spec.stale }, tok), rowW)
+  }
+}
+
+function rows(state: AppStateStore.AppState, width: int, height: int): string[] {
+  const tok = useMercuryTokens.tokens()
+  const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model)
+  const model = helmVitalsModel.buildVitalsModel({
+    width,
+    availRows: height,
+    sessionModel: state.model,
+    usage: sourceUsage(state),
+    otherUsages: [],
+    ctx,
+    ctxTurns: ctx.window > 0 ? ctxForecast.estimateTurnsToFold(ctx.usedPct, ctx.compactAtPct, state.vitals.forecast) : null,
+    cert: certSnapshot(),
+    now: state.now,
+    readNow: state.now,
+    tok
+  })
+  let out: string[] = []
+  for (const section of model.sections) {
+    let body: string[] = []
+    for (const spec of section.rows) {
+      body.push(paintRow(spec, model.rowW, tok))
+    }
+    const glyph = section.key == "usage" ? glyphs.SPARK[5] : section.glyph
+    for (const row of RailPanel.rows(glyph, section.label, section.count, width, body)) {
+      out.push(row)
+    }
+  }
+  const pointer = model.pointer
+  if (pointer != null) {
+    for (const line of helmLanesModel.fitPointerRows(pointer, width, height - model.paintedRows)) {
+      out.push(color.paint(line, tok.textMuted))
+    }
+  }
+  return out
 }

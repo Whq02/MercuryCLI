@@ -1,0 +1,13 @@
+function contextWindowLabel(window: int, windowSource: factsCapabilities.ContextSource | null, windowPinned: bool, local: bool): string {
+  if (window <= 0) {
+    return "\u{2014}"
+  }
+  return `${windowSource == "fallback" ? "~" : ""}${textFormat.formatModelWindow(window, local)}${windowPinned ? " pin" : ""}`
+}
+
+function contextPercentLabel(usedPct: int | null, fillSource: contextUsageLive.ContextFillSource | null): string {
+  if (usedPct == null) {
+    return "\u{2014}"
+  }
+  return `${fillSource == "estimate" ? "\u{2248}" : ""}${usedPct}%`
+}

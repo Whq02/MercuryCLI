@@ -4,28 +4,12 @@ function notYet(part: string): string {
   return color.paint(`${part} \u{b7} not yet`, useMercuryTokens.tokens().textMuted)
 }
 
-function cards(labels: string[], width: int): string[] {
-  let out: string[] = []
-  for (const label of labels) {
-    for (const row of RailPanel.rows("\u{b7}", label, "", width, [notYet("card")])) {
-      out.push(row)
-    }
-  }
-  return out
-}
-
 function lanes(state: AppStateStore.AppState, width: int, height: int): string[] {
-  const drawn = HelmLanesRail.rows(state, width, height) catch {
-    return cards(state.chrome.vitals ? ["workbench", "next", "files", "phone"] : ["workbench", "next", "files", "phone", "usage", "health"], width)
-  }
-  return drawn
+  return HelmLanesRail.rows(state, width, height)
 }
 
 function vitals(state: AppStateStore.AppState, width: int, height: int): string[] {
-  const drawn = HelmVitalsRail.rows(state, width, height) catch {
-    return cards(["usage", "health"], width)
-  }
-  return drawn
+  return HelmVitalsRail.rows(state, width, height)
 }
 
 function transcript(state: AppStateStore.AppState, width: int, height: int): string[] {

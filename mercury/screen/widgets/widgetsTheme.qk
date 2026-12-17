@@ -1,0 +1,55 @@
+type StateRole = "success" | "warning" | "failure" | "textSecondary" | "textMuted"
+
+type StateStyle = { glyph: string, color: int, label: string }
+
+function roleColor(t: mercuryTokens.Tokens, role: StateRole): int {
+  switch (role) {
+    case "success":
+      return t.success
+    case "warning":
+      return t.warning
+    case "failure":
+      return t.failure
+    case "textSecondary":
+      return t.textSecondary
+    case "textMuted":
+      return t.textMuted
+  }
+}
+
+function stateStyleOf(t: mercuryTokens.Tokens, state: cockpitTypes.SnapshotState): StateStyle {
+  switch (state) {
+    case "live":
+      return { glyph: "\u{25cf}", color: roleColor(t, "success"), label: "live" }
+    case "ready":
+      return { glyph: "\u{25cf}", color: roleColor(t, "success"), label: "ready" }
+    case "starting":
+      return { glyph: "\u{25d0}", color: roleColor(t, "warning"), label: "starting" }
+    case "configured":
+      return { glyph: "\u{25cc}", color: roleColor(t, "textSecondary"), label: "configured" }
+    case "degraded":
+      return { glyph: "\u{25d1}", color: roleColor(t, "warning"), label: "degraded" }
+    case "stale":
+      return { glyph: "\u{21bb}", color: roleColor(t, "warning"), label: "stale" }
+    case "off":
+      return { glyph: "\u{25cb}", color: roleColor(t, "textMuted"), label: "off" }
+    case "disabled":
+      return { glyph: "\u{25cb}", color: roleColor(t, "textMuted"), label: "disabled" }
+    case "gated":
+      return { glyph: "\u{29bf}", color: roleColor(t, "warning"), label: "gated" }
+    case "unavailable":
+      return { glyph: "\u{2014}", color: roleColor(t, "textMuted"), label: "unavailable" }
+    case "blocked":
+      return { glyph: "\u{25c9}", color: roleColor(t, "failure"), label: "blocked" }
+    case "failed":
+      return { glyph: "\u{2715}", color: roleColor(t, "failure"), label: "failed" }
+    case "excluded":
+      return { glyph: "\u{229d}", color: roleColor(t, "textMuted"), label: "excluded" }
+    case "planned":
+      return { glyph: "\u{25c7}", color: roleColor(t, "textSecondary"), label: "planned" }
+  }
+}
+
+function gaugeColorOf(t: mercuryTokens.Tokens, pct: int): int {
+  return pct < 80 ? t.success : pct < 95 ? t.warning : t.failure
+}

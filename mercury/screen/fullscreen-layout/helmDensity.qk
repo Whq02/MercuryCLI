@@ -1,0 +1,34 @@
+type ActivityState = "calm" | "active" | "waiting" | "review"
+
+type DensityEmphasis = "identity" | "work" | "decision" | "review"
+
+type DensityPlan = { activity: ActivityState, compact: bool, keep: string[], shedOrder: string[], secondaryRows: int, emphasis: DensityEmphasis }
+
+type DensityRow = { keep: string[], shedOrder: string[], secondaryRows: int, emphasis: DensityEmphasis }
+
+const HELM_COMPACT_ROWS = 30
+
+const HELM_DENSITY_FLOOR = ["work", "tasks", "runs", "mission"]
+
+function tableRow(activity: ActivityState): DensityRow {
+  switch (activity) {
+    case "calm":
+      return { keep: [], shedOrder: ["workbench", "next", "recent", "crew"], secondaryRows: 3, emphasis: "identity" }
+    case "active":
+      return { keep: ["next"], shedOrder: ["workbench", "recent", "crew"], secondaryRows: 1, emphasis: "work" }
+    case "waiting":
+      return { keep: [], shedOrder: ["workbench", "next", "recent", "crew"], secondaryRows: 0, emphasis: "decision" }
+    case "review":
+      return { keep: [], shedOrder: ["workbench", "next", "crew", "recent"], secondaryRows: 1, emphasis: "review" }
+  }
+}
+
+function densityPlan(activity: ActivityState, rows: int): DensityPlan {
+  const row = tableRow(activity)
+  const compact = rows < HELM_COMPACT_ROWS
+  return { activity, compact, keep: row.keep, shedOrder: row.shedOrder, secondaryRows: compact ? 0 : row.secondaryRows, emphasis: row.emphasis }
+}
+
+function hintBudget(plan: DensityPlan): int {
+  return 1 + plan.secondaryRows * 2
+}
