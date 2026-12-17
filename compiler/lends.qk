@@ -2,7 +2,7 @@ function looks(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): b
   const block = t.nodes[id].ref
   const value = t.nodes[id].kids[1]
   const ty = t.nodes[id].ty
-  if (block < 0 || value < 0 || (t.nodes[id].m & 15) != 0 || t.nodes[block].tag != tag.BLOCK || !typekey.heap(ty) || typekey.scalar(typekey.base(t, ty))) {
+  if (block < 0 || value < 0 || (t.nodes[id].m & 15) != 0 || t.nodes[block].tag != tag.BLOCK || !typekey.heap(ty) || typekey.scalar(typekey.base(t, ty)) || fresh.owned(t, value)) {
     return false
   }
   const root = through(t, value)

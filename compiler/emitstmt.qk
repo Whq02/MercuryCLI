@@ -19,7 +19,11 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         return
       }
       emitexpr.value(t, b, p, t.nodes[id].kids[1])
-      emitwrite.bind(t, p, t.nodes[id].kids[1], ast.home(t, id), t.nodes[id].ty)
+      if (lends.looks(t, b, p, id)) {
+        ilist.save(p, ast.home(t, id))
+      } else {
+        emitwrite.bind(t, p, t.nodes[id].kids[1], ast.home(t, id), t.nodes[id].ty)
+      }
     case tag.ASSIGN:
       emitwrite.assign(t, b, p, id)
     case tag.IF_STMT:
