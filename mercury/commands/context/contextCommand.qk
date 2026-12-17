@@ -10,6 +10,14 @@ function rough(text: string): int {
   return (text.length + 2) / 4
 }
 
+function toolTokens(tools: dialog.Tool[]): int {
+  let tokens = 0
+  for (const tool of tools) {
+    tokens += rough(tool.name) + rough(tool.description) + rough(tool.schema)
+  }
+  return tokens
+}
+
 function formatNumber(n: int): string {
   if (n >= 1000000) {
     return `${fixed(n, 1000000)}m`
@@ -37,22 +45,19 @@ function formatModelWindow(tokens: int): string {
 function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, theme: themeTheme.Theme): ContextData {
   const window = factsCapabilities.resolveContextWindow(request.model).effectiveWindow
   const systemPromptTokens = rough(request.instructions)
-  let toolTokens = 0
-  for (const tool of request.tools) {
-    toolTokens += rough(tool.name) + rough(tool.description) + rough(tool.schema)
-  }
+  const builtinToolTokens = toolTokens(request.tools)
   const messageTokens = roughTokenEstimation.roughTokenCountEstimationForMessages(history)
   let categories: Category[] = []
   if (systemPromptTokens > 0) {
     categories.push({ name: "System prompt", tokens: systemPromptTokens, tint: theme.promptBorder })
   }
-  if (toolTokens > 0) {
-    categories.push({ name: "System tools", tokens: toolTokens, tint: theme.inactive })
+  if (builtinToolTokens > 0) {
+    categories.push({ name: "System tools", tokens: builtinToolTokens, tint: theme.inactive })
   }
   if (messageTokens > 0) {
     categories.push({ name: "Messages", tokens: messageTokens, tint: theme.purple_FOR_SUBAGENTS_ONLY })
   }
-  const measured = systemPromptTokens + toolTokens + messageTokens
+  const measured = systemPromptTokens + builtinToolTokens + messageTokens
   const fill = messageContextFill.messageContextFill(history)
   const total = fill.source == "usage" ? fill.tokens : measured
   if (total > measured) {
@@ -149,12 +154,12 @@ function ContextVisualization(data: ContextData, signedOut: bool, columns: int):
     const left = i < grid.length ? grid[i] : glyphs.padTo("", gridWidth)
     lines.push(i < side.length ? `${left}  ${side[i]}` : left)
   }
-  return lines.join("\n")
+  return `${lines.join("\n")}\n`
 }
 
 function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
   const history = conversation.history(chatting.kept.record)
-  const request = crew.offer(chat.initial(chatting.selector))
+  const request = chat.offered(chatting)
   const data = analyzeContextUsage(history, request, useMercuryTokens.theme())
   const usage = providerUsage.activeSourceUsage(chatting.selector)
   chat.show(ContextVisualization(data, usage.sourceKind == "none", max(20, screen.columns())))

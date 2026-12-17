@@ -273,6 +273,10 @@ function initial(selector: string): dialog.Request {
   return { model: selector, instructions: prompts.SYSTEM, history: [], tools: tools.catalogue(), maxOutput: 0, effort: "" }
 }
 
+function offered(chatting: Chatting): dialog.Request {
+  return crew.offer(initial(chatting.selector))
+}
+
 function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
   let request = crew.offer(initial(selector))
   let session: Session = { user: 0, model: 0, crew: crew.lead(target, selector, allowCommands) }

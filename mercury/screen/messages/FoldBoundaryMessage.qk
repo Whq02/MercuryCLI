@@ -1,0 +1,11 @@
+function FoldBoundaryMessage(summary: string, expanded: bool, width: int): string[] {
+  const dim = style.role("dim")
+  let rows = [style.paint(wrap.clip("\u{273b} Conversation compacted (ctrl+o for history)", width, "\u{2026}"), dim)]
+  if (expanded) {
+    rows.push("")
+    for (const line of wrap.lines(summary, max(1, width))) {
+      rows.push(style.paint(line, dim))
+    }
+  }
+  return rows
+}

@@ -1,0 +1,110 @@
+const FOLD_ROW_HEAD = "compacting context"
+const NO_MESSAGES_TO_FOLD = "No messages to compact."
+const NOTHING_TO_FOLD_KEY = "Nothing to compact: "
+const NOTHING_TO_FOLD_YET_KEY = "Nothing to compact yet: "
+const ERROR_MESSAGE_USER_ABORT = "Compaction cancelled."
+const ERROR_MESSAGE_INCOMPLETE_RESPONSE = "Compaction interrupted before a summary arrived. Try /compact again."
+const ERROR_MESSAGE_NO_SUMMARY = "The summariser produced no summary"
+const ERROR_MESSAGE_INCOMPLETE_ROUND = "The recent round is incomplete; the original context is kept."
+const SUMMARISER_TURNS = 2
+
+function formatTokens(n: int): string {
+  const text = contextCommand.formatNumber(n)
+  return text.split(".0").join("")
+}
+
+function isRefold(history: dialog.Turn[]): bool {
+  if (history.length == 0 || history[0].role != "user") {
+    return false
+  }
+  for (const part of history[0].parts) {
+    if (part.kind == "text" && part.text.startsWith(prompts.TURNOVER_INTRO)) {
+      return true
+    }
+  }
+  return false
+}
+
+function nothingToFoldLine(context: int, history: dialog.Turn[], tail: verbatimTail.Tail | null, budget: int): string {
+  const tokens = formatTokens(context)
+  const refold = isRefold(history)
+  if (refold) {
+    if (tail == null || verbatimTail.workingRounds(history) == 0) {
+      return `${NOTHING_TO_FOLD_KEY}the last fold already holds this conversation (${tokens} tokens)`
+    }
+    return `${NOTHING_TO_FOLD_YET_KEY}the last fold holds what came before, and the recent turns hold ${formatTokens(tail.estimatedTokens)} of the ${tokens} tokens. A fold keeps up to ${formatTokens(budget)} tokens of the newest turns whole and needs at least two model replies older than those.`
+  }
+  if (tail != null && tail.keep > 0 && tail.estimatedTokens * 2 >= context) {
+    return `${NOTHING_TO_FOLD_YET_KEY}the recent turns are kept whole and hold most of the ${tokens} tokens.`
+  }
+  if (verbatimTail.workingRounds(history) <= verbatimTail.MIN_HEAD_ROUNDS) {
+    return `${NOTHING_TO_FOLD_YET_KEY}too few messages to fold (${tokens} tokens).`
+  }
+  return `${NOTHING_TO_FOLD_YET_KEY}a summary would not shrink the ${tokens} tokens.`
+}
+
+function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int): string {
+  let facts: string[] = []
+  if (folded > 0) {
+    facts.push(`folded ${folded} message${folded == 1 ? "" : "s"} into the summary`)
+  }
+  if (pre > 0 && post >= 0) {
+    facts.push(`context ${formatTokens(pre)} \u{2192} ${formatTokens(post)} tokens`)
+  }
+  if (kept > 0) {
+    facts.push(`last ${kept} message${kept == 1 ? "" : "s"} kept verbatim`)
+  }
+  const head = facts.length > 0 ? `Compacted \u{2014} ${facts.join(" \u{b7} ")}` : "Compacted"
+  const dim = style.role("dim")
+  return `${style.paint(head, dim)}\n${style.paint("(ctrl+o reads the full summary \u{2014} what the agent retains)", dim)}\n`
+}
+
+function refused(mut chatting: chat.Chatting, line: string): processSlashCommand.Answer uses screen {
+  chatting.status = 1
+  chat.note(line)
+  return "done"
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  const history = conversation.history(chatting.kept.record)
+  if (history.length == 0) {
+    return refused(chatting, NO_MESSAGES_TO_FOLD)
+  }
+  const request = chat.offered(chatting)
+  const fixed = contextCommand.rough(request.instructions) + contextCommand.toolTokens(request.tools)
+  const context = messageContextFill.messageContextFill(history).tokens
+  const budget = verbatimTail.getFoldTailTokenBudget(factsCapabilities.resolveContextWindow(chatting.selector).effectiveWindow)
+  const tail = verbatimTail.computeVerbatimRecentTail(history, budget)
+  const kept = tail == null ? 0 : tail.keep
+  const head = history.slice(isRefold(history) ? 1 : 0, history.length - kept)
+  const folded = verbatimTail.workingRounds(head)
+  if (tail == null || folded < verbatimTail.MIN_HEAD_ROUNDS) {
+    return refused(chatting, nothingToFoldLine(context, history, tail, budget))
+  }
+  if (!tail.closed) {
+    return refused(chatting, `Error during compaction: ${ERROR_MESSAGE_INCOMPLETE_ROUND}`)
+  }
+  chat.working(FOLD_ROW_HEAD, clock.now())
+  const asking: dialog.Request = { ...request, history: [...history, { role: "user", parts: [dialog.text(prompts.foldPrompt(args))] }], effort: modelEffort.resolveEffortTruth(chatting.target, chatting.effort).wire }
+  const answered = sideQuestion.ask(chatting.target, asking, prompts.FOLD_CALL_REFUSAL, SUMMARISER_TURNS)
+  const stopped = chat.stopped()
+  const usage = providerUsage.activeSourceUsage(chatting.selector)
+  const fault = answered.reply.fault
+  let failure = ""
+  if (stopped) {
+    failure = ERROR_MESSAGE_USER_ABORT
+  } else if (fault != null) {
+    failure = answered.text.trim() == "" && fault.kind == "incomplete" ? ERROR_MESSAGE_INCOMPLETE_RESPONSE : `Error during compaction: ${fault.message}`
+  } else if (answered.text.trim() == "") {
+    failure = `Error during compaction: ${ERROR_MESSAGE_NO_SUMMARY}`
+  }
+  const now = clock.now()
+  if (failure != "" || !conversation.folded(chatting.kept, now, answered.text, history.length - kept, kept)) {
+    chat.settled(history, usage, now)
+    return refused(chatting, failure == "" ? "Error during compaction: the record could not be written" : failure)
+  }
+  const after = conversation.history(chatting.kept.record)
+  chat.renewed(after, usage, now)
+  chat.show(manualFoldDisplayText(history.length - kept, context, fixed + roughTokenEstimation.roughTokenCountEstimationForMessages(after), kept))
+  return "done"
+}

@@ -1,0 +1,103 @@
+const MIN_HEAD_ROUNDS = 2
+const DEFAULT_FOLD_TAIL_TOKENS = 30000
+const FOLD_TAIL_MAX_WINDOW_SHARE = 5
+
+type Tail = { keep: int, roundsKept: int, tokenBudget: int, estimatedTokens: int, closed: bool }
+
+function fourthRoot(n: int): int {
+  let low = 0
+  let high = 65535
+  while (low < high) {
+    const mid = (low + high + 1) / 2
+    if (mid * mid * mid * mid <= n) {
+      low = mid
+    } else {
+      high = mid - 1
+    }
+  }
+  return low
+}
+
+function getFoldTailTokenBudget(window: int): int {
+  const scaled = window >= 1000000 ? DEFAULT_FOLD_TAIL_TOKENS : DEFAULT_FOLD_TAIL_TOKENS * fourthRoot(window * 10000000000) / 10000
+  return min(scaled, window / FOLD_TAIL_MAX_WINDOW_SHARE)
+}
+
+function groupMessagesByApiRound(history: dialog.Turn[]): int[] {
+  let starts: int[] = []
+  for (let i = 0; i < history.length; i += 1) {
+    if (i == 0 || history[i].role == "assistant") {
+      starts.push(i)
+    }
+  }
+  return starts
+}
+
+function withoutThinking(turn: dialog.Turn): dialog.Turn {
+  const parts = turn.parts.filter(part => part.kind != "thinking")
+  return parts.length == 0 || parts.length == turn.parts.length ? turn : { ...turn, parts }
+}
+
+function carried(turn: dialog.Turn): dialog.Turn {
+  const kept = withoutThinking(turn)
+  return { role: kept.role, parts: kept.parts, at: kept.at }
+}
+
+function verbatimTailTokens(turns: dialog.Turn[]): int {
+  return roughTokenEstimation.roughTokenCountEstimationForMessages(turns.map(turn => withoutThinking(turn)))
+}
+
+function closedTail(turns: dialog.Turn[]): bool {
+  let calls: Map<string, bool> = new Map()
+  let results: Map<string, bool> = new Map()
+  for (const turn of turns) {
+    for (const part of turn.parts) {
+      if (part.kind == "call") {
+        calls.set(part.id, true)
+      } else if (part.kind == "result") {
+        results.set(part.id, true)
+      }
+    }
+  }
+  for (const id of calls.keys()) {
+    if (!results.has(id)) {
+      return false
+    }
+  }
+  for (const id of results.keys()) {
+    if (!calls.has(id)) {
+      return false
+    }
+  }
+  return true
+}
+
+function computeVerbatimRecentTail(history: dialog.Turn[], tokenBudget: int): Tail | null {
+  const groups = groupMessagesByApiRound(history)
+  const available = groups.length - MIN_HEAD_ROUNDS
+  if (available <= 0) {
+    return null
+  }
+  let rounds = 1
+  let tokens = verbatimTailTokens(history.slice(groups[groups.length - 1]))
+  for (let n = 2; n <= available; n += 1) {
+    const more = tokens + verbatimTailTokens(history.slice(groups[groups.length - n], groups[groups.length - n + 1]))
+    if (more > tokenBudget) {
+      break
+    }
+    tokens = more
+    rounds = n
+  }
+  const from = groups[groups.length - rounds]
+  return { keep: history.length - from, roundsKept: rounds, tokenBudget, estimatedTokens: tokens, closed: closedTail(history.slice(from)) }
+}
+
+function workingRounds(history: dialog.Turn[]): int {
+  let rounds = 0
+  for (const turn of history) {
+    if (turn.role == "assistant") {
+      rounds += 1
+    }
+  }
+  return rounds
+}

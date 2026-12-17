@@ -6,6 +6,7 @@ type State = { scroll: int, expanded: bool, cursor: string }
 type Row =
   | { kind: "prompt", at: int | null, text: string }
   | { kind: "cut", why: string }
+  | { kind: "fold", text: string }
   | { kind: "thinking", text: string }
   | { kind: "reply", at: int | null, text: string, live: bool }
   | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int }
@@ -83,25 +84,6 @@ function working(state: AppStateStore.AppState, width: int): string[] {
   }
   const band = Spinner.SpinnerWithVerb(state.live, theme, state.now, width, true)
   return [...band, color.paint(repeat("\u{2500}", width).join(""), useMercuryTokens.tokens().borderStrong)]
-}
-
-function rows(state: AppStateStore.AppState, width: int, height: int): string[] {
-  if (width < 1 || height < 1) {
-    return []
-  }
-  const band = working(state, width)
-  const room = max(0, height - band.length)
-  const scroll = max(0, state.messages.scroll)
-  const all = latest(state, width, room + scroll)
-  const bottom = max(min(room, all.length), all.length - scroll)
-  const body = all.slice(max(0, bottom - room), bottom)
-  if (band.length == 0) {
-    return body
-  }
-  if (state.chrome.cockpit) {
-    return [...band, ...body].slice(0, height)
-  }
-  return [...body, ...repeat("", max(0, room - body.length)), ...band].slice(0, height)
 }
 
 function keyOf(list: Row[], index: int): string {
@@ -237,6 +219,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {
           const cut = turnCut.turnCutOfText(part.text)
           if (cut != null) {
             w.rows.push({ kind: "cut", why: turnCut.turnCutWhy(cut) })
+          } else if (part.text.startsWith(prompts.TURNOVER_INTRO)) {
+            w.rows.push({ kind: "fold", text: part.text })
           } else if (part.text.trim() != "") {
             w.rows.push({ kind: "prompt", at: turn.at, text: part.text })
           }
@@ -374,6 +358,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, false, crew.posted(row.text) ? "crew" : user, row.at), row.text, width)
     case "cut":
       body = MessageResponse.MessageResponse(InterruptedByUser.InterruptedByUser(row.why), width, 1)
+    case "fold":
+      body = FoldBoundaryMessage.FoldBoundaryMessage(row.text, state.messages.expanded, width)
     case "thinking": {
       body = AssistantThinkingMessage.AssistantThinkingMessage(theme, row.text, expanded, width)
       if (body.length > 0) {

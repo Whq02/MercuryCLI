@@ -9,10 +9,12 @@ function idle(): Pane {
   return { top: 0, left: 0, width: 0, height: 0, lead: 0, items: [], lines: [], rows: [], scroll: 0, hold: null }
 }
 
-function draw(state: AppStateStore.AppState, width: int, height: int): Drawn {
-  if (width < 1 || height < 1) {
+function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
+  if (width < 1 || whole < 1) {
     return { rows: [], pane: idle() }
   }
+  const band = Messages.working(state, width).slice(0, whole)
+  const height = whole - band.length
   const asked = max(0, state.messages.scroll)
   const pill = asked > 0 && height >= 2
   const room = pill ? height - 1 : height
@@ -50,7 +52,13 @@ function draw(state: AppStateStore.AppState, width: int, height: int): Drawn {
     const label = click.bare(style.paint(words, { ...style.plain(), bg: { kind: "rgb", value: ground }, bold: true }), BOTTOM)
     shown = [...compositor.block(shown, width, room), compositor.fit("", max(0, (width - wrap.width(words)) / 2)) + label]
   }
-  return { rows: shown, pane: seen }
+  if (band.length == 0) {
+    return { rows: shown, pane: seen }
+  }
+  if (state.chrome.cockpit) {
+    return { rows: [...band, ...shown], pane: { ...seen, lead: band.length } }
+  }
+  return { rows: [...compositor.block(shown, width, height), ...band], pane: seen }
 }
 
 function after(found: Messages.Piece[], item: int, line: int): int {
@@ -80,7 +88,7 @@ function marked(state: AppStateStore.AppState, seen: Pane): string[] {
 }
 
 function placed(p: Pane, top: int, left: int, lead: int): Pane {
-  return { ...p, top, left, lead }
+  return { ...p, top, left, lead: p.lead + lead }
 }
 
 function holds(p: Pane, row: int, column: int): bool {
