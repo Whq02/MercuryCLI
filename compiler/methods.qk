@@ -429,8 +429,86 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         return apply(t, b, s, id, name, [], builtin.ENTRIES, ty)
     }
   }
-  diag.reject(t, b, id, "call string slice, charAt, at, charCodeAt, codePointAt, bytes, toLowerCase, toUpperCase, trim, trimStart, trimEnd, startsWith, endsWith, indexOf, lastIndexOf, includes, split; list push, pop, at, slice, concat, join, sort, reverse, indexOf, includes, map, filter, reduce, find, some, every; map get, set, has, delete, keys, values")
+  diag.reject(t, b, id, missing(t, t.nodes[t.nodes[id].kids[0]].kids[0], name, ty))
   return typekey.VOID
+}
+
+function missing(t: schema.Tree, receiver: int, name: string, ty: int): string {
+  const form = t.forms[ty]
+  const r = t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].text : form == typekey.STRING ? "s" : form == typekey.LIST ? "xs" : form == typekey.MAP ? "m" : "x"
+  const instead = form == typekey.STRING ? texts(r, name) : form == typekey.LIST ? items(t, r, name, ty) : form == typekey.MAP ? keyed(r, name) : name == "toString" ? `\${${r}}` : ""
+  const head = `${t.types[ty]} has no ${name}`
+  if (instead != "") {
+    return `${head}: write ${instead}`
+  }
+  switch (form) {
+    case typekey.STRING:
+      return `${head}: call slice, at, charAt, charCodeAt, codePointAt, bytes, startsWith, endsWith, includes, indexOf, lastIndexOf, split, trim, trimStart, trimEnd, toLowerCase, toUpperCase, toNumber or toFloat`
+    case typekey.LIST:
+      return `${head}: call push, pop, at, slice, concat, join, indexOf, includes, sort, sorted, reverse, map, filter, reduce, find, some or every`
+    case typekey.MAP:
+      return `${head}: call get, set, has, delete, keys or values`
+  }
+  return `${head}: pass ${r} to a function instead, as in ${name}(${r})`
+}
+
+function texts(r: string, name: string): string {
+  switch (name) {
+    case "substring": return `${r}.slice(start, end)`
+    case "substr": return `${r}.slice(start, start + count)`
+    case "replace":
+    case "replaceAll": return `${r}.split(from).join(to), which replaces every from`
+    case "repeat": return `repeat(${r}, count).join("")`
+    case "padStart": return `repeat(" ", width - ${r}.length).join("") + ${r}`
+    case "padEnd": return `${r} + repeat(" ", width - ${r}.length).join("")`
+    case "concat": return `${r} + other`
+    case "trimLeft": return `${r}.trimStart()`
+    case "trimRight": return `${r}.trimEnd()`
+    case "toLocaleLowerCase": return `${r}.toLowerCase()`
+    case "toLocaleUpperCase": return `${r}.toUpperCase()`
+    case "toString": return r
+    case "length": return `${r}.length, without ()`
+    case "localeCompare": return `${r} < other or ${r} > other, which compare bytes`
+  }
+  return ""
+}
+
+function items(t: schema.Tree, r: string, name: string, ty: int): string {
+  switch (name) {
+    case "forEach": return `for (const x of ${r}) and put the arrow's body after it`
+    case "findIndex": return `a loop, for (let i = 0; i < ${r}.length; i += 1), that stops at the first match`
+    case "shift": return `${r}[0] to read the first, then ${r} = ${r}.slice(1)`
+    case "unshift": return `${r} = [x, ...${r}]`
+    case "splice": return `${r} = [...${r}.slice(0, at), ...${r}.slice(at + count)]`
+    case "fill": return `repeat(x, count)`
+    case "toString": return `\${${r}}, or ${r}.join(",")`
+    case "length":
+    case "size":
+    case "len": return `${r}.length, without ()`
+    case "contains": return `${r}.includes(x)`
+    case "append":
+    case "add": return `${r}.push(x)`
+    case "last": return `${r}.at(-1)`
+    case "first": return `${r}.at(0)`
+    case "flat":
+      const item = typekey.element(t, ty)
+      return t.forms[item] == typekey.LIST ? `let all: ${t.types[item]} = [], then for (const x of ${r}) all.push(...x)` : ""
+  }
+  return ""
+}
+
+function keyed(r: string, name: string): string {
+  switch (name) {
+    case "forEach": return `for (const [key, value] of ${r}) and put the arrow's body after it`
+    case "size":
+    case "length": return `${r}.size, without ()`
+    case "clear": return `${r} = new Map()`
+    case "contains":
+    case "containsKey": return `${r}.has(key)`
+    case "put": return `${r}.set(key, value)`
+    case "remove": return `${r}.delete(key)`
+  }
+  return ""
 }
 
 function apply(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, wants: int[], target: string, result: int): int {
