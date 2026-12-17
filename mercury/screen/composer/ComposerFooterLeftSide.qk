@@ -1,0 +1,25 @@
+function ComposerFooterLeftSide(c: composer.Composer, facts: composer.Facts, columns: int): string {
+  const tokens = useMercuryTokens.tokens()
+  if (useDoublePress.pending(c.exit, "Ctrl-C", facts.now) || useDoublePress.pending(c.exit, "Ctrl-D", facts.now)) {
+    return ExitChordNotice.ExitChordNotice(c.exit.key)
+  }
+  if (c.mode == "bash") {
+    return footerLeftSideView.dim(`${inputModes.BASH_MODE_CHARACTER} for shell mode`)
+  }
+  let parts: string[] = []
+  if (facts.busy) {
+    const cancelChord = shortcutFormat.getShortcutDisplay("chat:cancel", "Chat", "esc", facts.system)
+    parts.push(KeyboardShortcutHint.KeyboardShortcutHint(cancelChord, "interrupt", false))
+  }
+  const noticeText = facts.now < c.notice.until ? c.notice.text : ""
+  const noticeStands = noticeText != ""
+  return footerLeftSideView.footerClusterOf({
+    columns,
+    paletteChord: shortcutFormat.getShortcutDisplay("app:commandPalette", "Global", "ctrl+k", facts.system),
+    noticeText,
+    parts,
+    noticeStands,
+    hintsShow: !noticeStands && parts.length > 0,
+    idleHintShows: parts.length == 0 && !noticeStands
+  }, tokens)
+}

@@ -89,15 +89,47 @@ function meta(s: Input, letter: string): Step {
 }
 
 function enter(s: Input, newline: bool): Step {
+  const broken = line(s, newline)
+  if (broken != null) {
+    return moved(broken)
+  }
+  return { input: take(s, s.text), act: "submit", text: s.text }
+}
+
+function line(s: Input, newline: bool): Input | null {
+  if (continuation(s.text, s.at)) {
+    return { ...s, text: s.text.slice(0, s.at - 1) + "\n" + s.text.slice(s.at), goal: -1 }
+  }
   if (newline) {
-    return moved(insert(s, "\n"))
+    return insert(s, "\n")
   }
-  if (s.at > 0 && s.text.charCodeAt(s.at - 1) == 92) {
-    return moved({ ...s, text: s.text.slice(0, s.at - 1) + "\n" + s.text.slice(s.at), goal: -1 })
-  }
+  return null
+}
+
+function take(s: Input, entry: string): Input {
   let h = s.history
-  history.add(h, s.text)
-  return { input: { text: "", at: 0, goal: -1, cut: s.cut, history: h }, act: "submit", text: s.text }
+  history.add(h, entry)
+  return { text: "", at: 0, goal: -1, cut: s.cut, history: h }
+}
+
+function continuation(text: string, at: int): bool {
+  if (at <= 0 || text.charCodeAt(at - 1) != 92) {
+    return false
+  }
+  let start = at - 1
+  while (start > 0 && !blank(text.charCodeAt(start - 1))) {
+    start -= 1
+  }
+  const word = text.slice(start, at)
+  const drive = word.length >= 3 && (word.charCodeAt(0) | 32) >= 97 && (word.charCodeAt(0) | 32) <= 122 && word[1] == ":" && word[2] == "\\"
+  if (drive || word.startsWith("\\\\")) {
+    return false
+  }
+  return !word.slice(0, word.length - 1).includes("\\")
+}
+
+function blank(c: int): bool {
+  return c == 32 || (c >= 9 && c <= 13)
 }
 
 function moved(s: Input): Step {

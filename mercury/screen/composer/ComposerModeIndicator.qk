@@ -1,0 +1,12 @@
+const POINTER = "\u{276f}"
+
+function ComposerModeIndicator(mode: textInput.InputMode, isLoading: bool, cells: int): string {
+  if (cells == 0) {
+    return ""
+  }
+  const space = cells > 1 ? " " : ""
+  if (mode == "bash") {
+    return style.paint(`${inputModes.BASH_MODE_CHARACTER}${space}`, { ...color.ink(useMercuryTokens.theme().bashBorder), dim: isLoading })
+  }
+  return style.paint(`${POINTER}${space}`, { ...color.ink(useMercuryTokens.tokens().accent), dim: isLoading })
+}

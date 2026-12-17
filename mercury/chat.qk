@@ -583,10 +583,7 @@ function press(mut s: Screen, bytes: string, now: int) {
   }
   s.reader = reader
   for (const key of found) {
-    const pressed = composer.press(s.state.composer, key, s.columns, now) catch {
-      s.closing = s.closing || key.ctrl && (key.text == "c" || key.text == "d")
-      continue
-    }
+    const pressed = composer.press(s.state.composer, key, frame.facts(s.state), s.columns, s.rows)
     s.state.composer = pressed.composer
     switch (pressed.act) {
       case "submit":

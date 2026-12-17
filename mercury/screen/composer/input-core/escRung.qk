@@ -1,0 +1,24 @@
+type EscRungV1 = "idle" | "in-flight" | "interrupting" | "hard-stopping"
+
+function escRungOf(inFlight: bool, interrupting: bool, hardStopping: bool): EscRungV1 {
+  if (!inFlight) {
+    return "idle"
+  }
+  if (hardStopping) {
+    return "hard-stopping"
+  }
+  if (interrupting) {
+    return "interrupting"
+  }
+  return "in-flight"
+}
+
+function escRungHint(rung: EscRungV1): string {
+  switch (rung) {
+    case "in-flight":
+      return "esc interrupts"
+    case "interrupting":
+      return "esc again re-sends the interrupt"
+  }
+  return ""
+}

@@ -1,0 +1,27 @@
+type FooterCluster = { columns: int, paletteChord: string, noticeText: string, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool }
+
+function dim(text: string): string {
+  return style.paint(text, { ...style.plain(), dim: true })
+}
+
+function muted(text: string, tokens: mercuryTokens.Tokens): string {
+  return style.paint(text, { ...color.ink(tokens.textMuted), dim: true })
+}
+
+function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): string {
+  let row = ""
+  if (cluster.hintsShow) {
+    let joined: string[] = []
+    for (let i = 0; i < cluster.parts.length; i += 1) {
+      joined.push((i > 0 ? muted(" \u{b7} ", tokens) : "") + dim(cluster.parts[i]))
+    }
+    row += joined.join("")
+  }
+  if (cluster.idleHintShows) {
+    row += cluster.columns >= 50 ? dim("? for shortcuts ") + muted("\u{b7} ", tokens) + dim(`${cluster.paletteChord} commands + files`) : dim("? for shortcuts")
+  }
+  if (cluster.noticeStands && cluster.noticeText != "") {
+    row += dim(cluster.noticeText)
+  }
+  return row == "" ? " " : row
+}

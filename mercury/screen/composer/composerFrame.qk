@@ -1,0 +1,30 @@
+type Geometry = { bordered: bool, borderColor: int, borderDim: bool, maxVisibleLines: int, textColumns: int }
+
+function maxVisibleLinesOf(rows: int): int {
+  return max(3, rows / 2 - 5)
+}
+
+function textColumnsOf(rows: int, columns: int): int {
+  return max(1, columns - (composerFloor.composerBorderStyle(rows) != null ? 2 : 0) - 2)
+}
+
+function composerGeometry(rows: int, columns: int, permissionMode: string, mode: textInput.InputMode, input: string): Geometry {
+  const theme = useMercuryTokens.theme()
+  const resting = composerFloor.composerBorderRole(input == "") == "promptBorderResting"
+  const borderColor = mode == "bash" ? theme.bashBorder : (permissionMode != "default" ? theme.permission : (resting ? theme.promptBorderResting : theme.promptBorder))
+  return {
+    bordered: composerFloor.composerBorderStyle(rows) != null,
+    borderColor,
+    borderDim: input == "",
+    maxVisibleLines: maxVisibleLinesOf(rows),
+    textColumns: textColumnsOf(rows, columns)
+  }
+}
+
+function composerFrame(inputBody: string[], columns: int, geometry: Geometry): string[] {
+  if (!geometry.bordered) {
+    return inputBody
+  }
+  const edge = { ...color.ink(geometry.borderColor), dim: geometry.borderDim }
+  return compositor.box(inputBody, columns, inputBody.length + 2, edge, 0)
+}

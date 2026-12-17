@@ -1,0 +1,16 @@
+const DOUBLE_PRESS_TIMEOUT_MS = 800
+const EXIT_CHORD_WINDOW_MS = 3000
+
+type Press = { key: string, until: int }
+
+function idle(): Press {
+  return { key: "", until: 0 }
+}
+
+function pending(p: Press, key: string, now: int): bool {
+  return p.key == key && now < p.until
+}
+
+function armed(key: string, now: int, windowMs: int): Press {
+  return { key, until: now + windowMs }
+}

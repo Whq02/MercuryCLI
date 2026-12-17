@@ -1,0 +1,9 @@
+function useComposerPlaceholder(input: string, submitCount: int): string {
+  if (input != "") {
+    return ""
+  }
+  if (submitCount < 2) {
+    return "Type a prompt, or / for commands"
+  }
+  return ""
+}

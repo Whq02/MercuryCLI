@@ -1,0 +1,92 @@
+type DisplayPlatform = "linux" | "macos" | "unknown" | "windows" | "wsl" | "none"
+
+const MODIFIER_TOKENS: Map<string, string> = { ctrl: "ctrl", control: "ctrl", alt: "alt", opt: "alt", option: "alt", shift: "shift", meta: "meta", cmd: "super", command: "super", super: "super", win: "super" }
+
+const KEY_ALIASES: Map<string, string> = { esc: "escape", "return": "enter", space: " ", "\u{2191}": "up", "\u{2193}": "down", "\u{2190}": "left", "\u{2192}": "right" }
+
+const DISPLAY_NAMES: Map<string, string> = { escape: "Esc", " ": "Space", tab: "tab", enter: "Enter", backspace: "Backspace", delete: "Delete", up: "\u{2191}", down: "\u{2193}", left: "\u{2190}", right: "\u{2192}", pageup: "PageUp", pagedown: "PageDown", home: "Home", end: "End" }
+
+function parseKeystroke(input: string): keysTypes.ParsedKeystroke {
+  let stroke: keysTypes.ParsedKeystroke = { key: "", ctrl: false, alt: false, shift: false, meta: false, super: false }
+  for (const part of input.split("+")) {
+    const token = part.trim().toLowerCase()
+    if (token == "") {
+      continue
+    }
+    const modifier = MODIFIER_TOKENS.get(token)
+    if (modifier == "ctrl") {
+      stroke.ctrl = true
+    } else if (modifier == "alt") {
+      stroke.alt = true
+    } else if (modifier == "shift") {
+      stroke.shift = true
+    } else if (modifier == "meta") {
+      stroke.meta = true
+    } else if (modifier == "super") {
+      stroke.super = true
+    } else {
+      stroke.key = KEY_ALIASES.get(token) ?? token
+    }
+  }
+  return stroke
+}
+
+function parseChord(input: string): keysTypes.ParsedKeystroke[] {
+  if (input == " ") {
+    return [parseKeystroke("space")]
+  }
+  const text = input.trim()
+  if (text == "") {
+    return []
+  }
+  let chord: keysTypes.ParsedKeystroke[] = []
+  for (const word of text.split(" ")) {
+    if (word != "") {
+      chord.push(parseKeystroke(word))
+    }
+  }
+  return chord
+}
+
+function displayKey(key: string): string {
+  return DISPLAY_NAMES.get(key) ?? key
+}
+
+function spellStroke(stroke: keysTypes.ParsedKeystroke, platform: DisplayPlatform): string {
+  let parts: string[] = []
+  if (stroke.ctrl) {
+    parts.push("ctrl")
+  }
+  if (stroke.alt || (platform != "none" && stroke.meta)) {
+    parts.push(platform == "macos" ? "opt" : "alt")
+  }
+  if (stroke.shift) {
+    parts.push("shift")
+  }
+  if (platform == "none" && stroke.meta) {
+    parts.push("meta")
+  }
+  if (stroke.super) {
+    parts.push(platform == "none" || platform == "macos" ? "cmd" : "super")
+  }
+  parts.push(displayKey(stroke.key))
+  return parts.join("+")
+}
+
+function chordToString(chord: keysTypes.ParsedKeystroke[]): string {
+  return chord.map(stroke => spellStroke(stroke, "none")).join(" ")
+}
+
+function chordToDisplayString(chord: keysTypes.ParsedKeystroke[], platform: DisplayPlatform): string {
+  return chord.map(stroke => spellStroke(stroke, platform)).join(" ")
+}
+
+function parseBindings(blocks: keysTypes.KeybindingBlock[]): keysTypes.ParsedBinding[] {
+  let out: keysTypes.ParsedBinding[] = []
+  for (const block of blocks) {
+    for (const [pattern, action] of block.bindings) {
+      out.push({ chord: parseChord(pattern), action, context: block.context })
+    }
+  }
+  return out
+}

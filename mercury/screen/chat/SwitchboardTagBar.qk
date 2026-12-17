@@ -1,0 +1,100 @@
+const STATUS_ROW_MIN_WORDS = 24
+const STATUS_ROW_WORDS_FLOOR = 12
+
+type StatusRowPlanV1 = { rest: string, right: string, folderShown: bool, branchShown: bool, fixedWidth: int }
+
+type StatusRowFit = { columns: int, head: string, rest: string, folder: string, branch: string, backHint: string }
+
+function modelStatusWords(modelLabel: string, effortLabel: string): string {
+  const model = modelLabel.trim()
+  if (model == "") {
+    return ""
+  }
+  const effort = effortLabel.trim()
+  return effort == "" ? model : `${model} \u{b7} ${effort}`
+}
+
+function restingStatusWords(modelLabel: string, effortLabel: string): string {
+  const words = modelStatusWords(modelLabel, effortLabel)
+  return words == "" ? "ready" : `ready \u{b7} ${words}`
+}
+
+function rightWords(fit: StatusRowFit, folderShown: bool, branchShown: bool): string {
+  const chip = branchShown && fit.branch != "" ? glyphs.branchChip(fit.branch) : ""
+  const name = folderShown ? fit.folder : ""
+  if (name != "" && chip != "") {
+    return `${name} ${chip}`
+  }
+  return name != "" ? name : chip
+}
+
+function fixedWidthOf(fit: StatusRowFit, restFloor: int, right: string): int {
+  const seam = restFloor > 0 && fit.head != "" ? 3 : 0
+  const side = right != "" ? 1 + wrap.width(right) + 1 : 0
+  return 1 + wrap.width(fit.head) + seam + side + 2 + wrap.width(fit.backHint)
+}
+
+function statusRowPlan(fit: StatusRowFit): StatusRowPlanV1 {
+  const clause = fit.rest.includes(" \u{2014} ") ? fit.rest.slice(fit.rest.lastIndexOf(" \u{2014} ")) : ""
+  const restFloor = fit.rest == "" ? 0 : min(wrap.width(fit.rest), max(STATUS_ROW_MIN_WORDS, wrap.width(clause) + 1))
+  let folderShown = false
+  let branchShown = false
+  for (const shape of [[true, true], [false, true], [false, false]]) {
+    if (fixedWidthOf(fit, restFloor, rightWords(fit, shape[0], shape[1])) + restFloor <= fit.columns) {
+      folderShown = shape[0]
+      branchShown = shape[1]
+      break
+    }
+  }
+  const right = rightWords(fit, folderShown, branchShown)
+  const fixedWidth = fixedWidthOf(fit, restFloor, right)
+  const fitted = fit.columns - fixedWidth < STATUS_ROW_WORDS_FLOOR ? "" : fitStatusLine(fit.rest, fit.columns, fixedWidth)
+  return { rest: fitted, right, folderShown: folderShown && right != "", branchShown: branchShown && fit.branch != "" && right != "", fixedWidth }
+}
+
+function statusLineBudget(columns: int, fixedWidth: int): int {
+  return max(12, columns - fixedWidth)
+}
+
+function fitStatusLine(line: string, columns: int, fixedWidth: int): string {
+  const budget = statusLineBudget(columns, fixedWidth)
+  if (wrap.width(line) <= budget || !line.includes(" \u{2014} ")) {
+    return line
+  }
+  return truncate.truncateKeepingTail(line, budget)
+}
+
+function statusLine(facts: composer.Facts): string {
+  return facts.busy ? facts.status : "ready"
+}
+
+function escBackHint(facts: composer.Facts): string {
+  const hint = escRung.escRungHint(escRung.escRungOf(facts.busy, false, false))
+  const back = keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back", facts.system)
+  return hint != "" ? `${hint} \u{b7} ${back}` : back
+}
+
+function FocusedSessionStatusRow(facts: composer.Facts, columns: int): string {
+  const t = useMercuryTokens.tokens()
+  const line = statusLine(facts)
+  const backHint = escBackHint(facts)
+  const modelWords = modelStatusWords(facts.model, facts.effort)
+  const resting = line == "ready"
+  const head = resting ? restingStatusWords(facts.model, facts.effort) : modelWords
+  const rest = resting ? "" : line
+  const plan = statusRowPlan({ columns, head, rest, folder: facts.folder, branch: facts.branch, backHint })
+  let left = resting
+    ? color.paint(" ready", t.textInstruction) + color.paint(head.slice(5), t.textMuted)
+    : color.paint(` ${head}`, t.textMuted)
+  if (plan.rest != "") {
+    left += (head != "" ? color.paint(" \u{b7} ", t.textMuted) : "") + color.paint(plan.rest, resting ? t.textMuted : t.textInstruction)
+  }
+  let right = ""
+  if (plan.right != "") {
+    right = (plan.folderShown ? color.paint(` ${facts.folder}`, t.textMuted) : "") + (plan.branchShown ? color.paint(` ${glyphs.branchChip(facts.branch)}`, t.textSecondary) : "") + " "
+  }
+  right += color.paint(` ${backHint} `, t.textMuted)
+  const room = max(0, columns - wrap.width(right))
+  const shown = wrap.clip(left, room, "\u{2026}")
+  return shown + glyphs.padTo("", room - wrap.width(shown)) + right
+}

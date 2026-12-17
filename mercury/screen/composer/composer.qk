@@ -1,21 +1,188 @@
-type Composer = { input: input.Input }
+const ESCAPE_CLEAR_NOTIFICATION = "Press escape again to clear the input"
+const CLEARED_NOTIFICATION = "draft cleared \u{2014} \u{2191} brings it back"
+const CLEARED_NOTIFICATION_MS = 1500
+const SHORT_SHELL_PASTE_MAX = 800
 
-type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, now: int }
+type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, now: int, system: string }
 
 type View = { rows: string[], row: int, column: int, overlay: string[] }
 
-type Pressed = { composer: Composer, act: "edit" | "submit" | "close" | "interrupt" | "other", text: string }
+type Act = "edit" | "submit" | "close" | "interrupt" | "other"
 
-failure NotYet { asked: string }
+type Pressed = { composer: Composer, act: Act, text: string }
+
+type Notice = { text: string, until: int }
+
+type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int }
 
 function create(): Composer {
-  return { input: input.create(history.create(1000)) }
+  return { input: input.create(history.create(1000)), mode: "prompt", help: false, exit: useDoublePress.idle(), escape: useDoublePress.idle(), notice: { text: "", until: 0 }, submits: 0 }
 }
 
-function view(c: Composer, facts: Facts, width: int, height: int): View fails NotYet {
-  fail NotYet { asked: `view of ${c.input.text.length} bytes for ${facts.model} at ${width}x${height}` }
+function view(c: Composer, facts: Facts, width: int, height: int): View {
+  const status = SwitchboardTagBar.FocusedSessionStatusRow(facts, width)
+  const body = composerView.composerView(c, facts, width, height)
+  return { rows: [status, ...body.rows], row: 1 + body.row, column: body.column, overlay: [] }
 }
 
-function press(c: Composer, key: keys.Key, width: int, now: int): Pressed fails NotYet {
-  fail NotYet { asked: `press ${key.name} on ${c.input.text.length} bytes at width ${width}, ${now}` }
+function edited(c: Composer): Pressed {
+  return { composer: c, act: "edit", text: "" }
+}
+
+function line(c: Composer): string {
+  return c.mode == "bash" ? inputModes.BASH_MODE_CHARACTER + c.input.text : c.input.text
+}
+
+function press(c: Composer, key: keys.Key, facts: Facts, columns: int, rows: int): Pressed {
+  const width = composerFrame.textColumnsOf(rows, columns)
+  const shape = BaseTextInput.look("", composerFrame.maxVisibleLinesOf(rows), 0)
+  const typed = key.name == "text" && !key.ctrl && !key.alt
+  if (key.name == "text" && key.ctrl && key.text == "c") {
+    return interrupt(c, facts)
+  }
+  if (key.name == "text" && key.ctrl && key.text == "d" && c.input.text == "") {
+    return exit(c, "Ctrl-D", facts.now)
+  }
+  if (key.name == "escape") {
+    return escape(c, facts)
+  }
+  if (key.name == "enter") {
+    return enter({ ...c, help: false }, key)
+  }
+  if (c.input.at == 0 && c.mode == "bash" && (key.name == "backspace" || key.name == "delete" || (key.name == "text" && key.ctrl && key.text == "u"))) {
+    return edited({ ...c, mode: "prompt", help: false })
+  }
+  if (c.input.text == "" && c.mode == "prompt" && c.help && (key.name == "backspace" || key.name == "delete")) {
+    return edited({ ...c, help: false })
+  }
+  if (typed && key.text == "?" && c.input.text == "") {
+    return edited({ ...c, help: !c.help })
+  }
+  if (typed && c.mode == "prompt" && c.input.at == 0 && inputModes.isInputModeCharacter(key.text)) {
+    return edited({ ...c, mode: "bash", help: false })
+  }
+  if ((key.name == "up" && !key.shift) || (key.name == "text" && key.ctrl && key.text == "p")) {
+    return edited(climb(c, width, shape))
+  }
+  if ((key.name == "down" && !key.shift) || (key.name == "text" && key.ctrl && key.text == "n")) {
+    return edited(descend(c, width, shape))
+  }
+  const step = input.apply(c.input, key.name == "paste" ? { ...key, text: expandTabs(key.text) } : key, width, shape)
+  if (step.act == "other") {
+    return { composer: c, act: "other", text: "" }
+  }
+  return edited(changed(c, step.input))
+}
+
+function changed(c: Composer, next: input.Input): Composer {
+  if (next.text == c.input.text) {
+    return { ...c, input: next }
+  }
+  if (c.mode == "prompt" && c.input.text == "" && next.text.length > 1 && next.text.length <= SHORT_SHELL_PASTE_MAX && !next.text.includes("\n") && inputModes.getModeFromInput(next.text) == "bash") {
+    const rest = inputModes.getValueFromInput(next.text)
+    return { ...c, mode: "bash", help: false, input: { ...next, text: rest, at: rest.length, goal: -1 } }
+  }
+  return { ...c, input: next, help: false }
+}
+
+function expandTabs(value: string): string {
+  return value.includes("\t") ? value.split("\t").join("    ") : value
+}
+
+function interrupt(c: Composer, facts: Facts): Pressed {
+  if (useDoublePress.pending(c.exit, "Ctrl-C", facts.now)) {
+    return { composer: { ...c, exit: useDoublePress.idle() }, act: "close", text: "" }
+  }
+  const armed = { ...c, exit: useDoublePress.armed("Ctrl-C", facts.now, useDoublePress.EXIT_CHORD_WINDOW_MS) }
+  if (facts.busy) {
+    return { composer: armed, act: "interrupt", text: "" }
+  }
+  return edited(armed.input.text == "" ? armed : { ...armed, input: input.clear(armed.input) })
+}
+
+function exit(c: Composer, key: string, now: int): Pressed {
+  if (useDoublePress.pending(c.exit, key, now)) {
+    return { composer: { ...c, exit: useDoublePress.idle() }, act: "close", text: "" }
+  }
+  return edited({ ...c, exit: useDoublePress.armed(key, now, useDoublePress.EXIT_CHORD_WINDOW_MS) })
+}
+
+function escape(c: Composer, facts: Facts): Pressed {
+  if (c.help) {
+    return edited({ ...c, help: false })
+  }
+  if (c.mode == "bash" && c.input.at == 0) {
+    return edited({ ...c, mode: "prompt" })
+  }
+  if (facts.busy && (c.mode == "prompt" || c.input.text != "")) {
+    return { composer: c, act: "interrupt", text: "" }
+  }
+  if (c.input.history.at < c.input.history.entries.length) {
+    return edited({ ...c, mode: "prompt", input: input.clear(c.input) })
+  }
+  if (!useDoublePress.pending(c.escape, "Escape", facts.now)) {
+    const window = useDoublePress.EXIT_CHORD_WINDOW_MS
+    const notice: Notice = c.input.text != "" ? { text: ESCAPE_CLEAR_NOTIFICATION, until: facts.now + window } : c.notice
+    return edited({ ...c, escape: useDoublePress.armed("Escape", facts.now, window), notice })
+  }
+  const cleared: Composer = { ...c, mode: "prompt", escape: useDoublePress.idle() }
+  if (c.input.text == "") {
+    return edited({ ...cleared, notice: { text: "", until: 0 } })
+  }
+  const kept = c.input.text.trim() != "" ? input.take(c.input, line(c)) : input.clear(c.input)
+  return edited({ ...cleared, input: kept, notice: { text: CLEARED_NOTIFICATION, until: facts.now + CLEARED_NOTIFICATION_MS } })
+}
+
+function enter(c: Composer, key: keys.Key): Pressed {
+  const broken = input.line(c.input, key.shift || key.alt)
+  if (broken != null) {
+    return edited(changed(c, broken))
+  }
+  const text = trimEnd(line(c))
+  if (c.input.text.trim() == "") {
+    return edited(c)
+  }
+  return { composer: { ...c, mode: "prompt", input: input.take(c.input, text), submits: c.submits + 1 }, act: "submit", text }
+}
+
+function trimEnd(text: string): string {
+  let end = text.length
+  while (end > 0 && input.blank(text.charCodeAt(end - 1))) {
+    end -= 1
+  }
+  return text.slice(0, end)
+}
+
+function climb(c: Composer, width: int, shape: drawinput.Look): Composer {
+  const row = input.up(c.input, width, shape)
+  if (row != null) {
+    return { ...c, input: row }
+  }
+  let h = c.input.history
+  const entry = history.older(h, line(c))
+  if (entry == null) {
+    return c
+  }
+  const recalled = recall(c, entry, h)
+  const l = drawinput.layout(recalled.input.text, recalled.input.text.length, width, shape)
+  return l.rows.length > 1 ? { ...recalled, input: { ...recalled.input, at: 0 } } : recalled
+}
+
+function descend(c: Composer, width: int, shape: drawinput.Look): Composer {
+  const row = input.down(c.input, width, shape)
+  if (row != null) {
+    return { ...c, input: row }
+  }
+  let h = c.input.history
+  const entry = history.newer(h, line(c))
+  if (entry == null) {
+    return c
+  }
+  return recall(c, entry, h)
+}
+
+function recall(c: Composer, entry: string, h: history.History): Composer {
+  const mode = inputModes.getModeFromInput(entry)
+  const value = mode == "bash" ? inputModes.getValueFromInput(entry) : entry
+  return { ...c, mode, help: false, input: { text: value, at: value.length, goal: -1, cut: c.input.cut, history: h } }
 }
