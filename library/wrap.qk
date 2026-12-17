@@ -1,15 +1,38 @@
-type Flow = { source: string, room: int, rows: string[], parts: string[], used: int, drawn: bool, from: int, to: int, held: style.Style, link: string, wide: int }
+type Flow = { source: string, room: int, rows: string[], parts: string[], used: int, drawn: bool, from: int, to: int, held: style.Style, link: string, wide: int, soft: bool }
+
+type Continued = { kind: "" | "word" | "cut", column: int }
 
 const RESET = "\x1b[0m"
 const UNLINK = "\x1b]8;;\x1b\\"
 const BLANKS = "        "
+const WORD = "\x1b]8;qk=w;.\x1b\\\x1b]8;;\x1b\\"
+const CUT = "\x1b]8;qk=c;.\x1b\\\x1b]8;;\x1b\\"
 
 function width(text: string): int {
   return extent(text, 0, text.length)
 }
 
 function lines(text: string, columns: int): string[] {
+  return laid(text, columns, false)
+}
+
+function flowed(text: string, columns: int): string[] {
+  return laid(text, columns, true)
+}
+
+function continued(row: string): Continued {
+  const word = row.indexOf(WORD)
+  const cut = row.indexOf(CUT)
+  if (word < 0 && cut < 0) {
+    return { kind: "", column: 0 }
+  }
+  const worded = cut < 0 || (word >= 0 && word < cut)
+  return { kind: worded ? "word" : "cut", column: extent(row, 0, worded ? word : cut) }
+}
+
+function laid(text: string, columns: int, soft: bool): string[] {
   let f = flow(utf8.repair(text), columns < 1 ? 1 : columns)
+  f.soft = soft
   const n = f.source.length
   let at = 0
   while (at < n) {
@@ -19,7 +42,7 @@ function lines(text: string, columns: int): string[] {
       finish(f)
       at = word + 1
       if (at < n) {
-        begin(f)
+        begin(f, "")
       }
     } else {
       const end = reach(f, word)
@@ -149,7 +172,7 @@ function rows(text: string, columns: int): int[] {
 }
 
 function flow(source: string, room: int): Flow {
-  return { source: source, room: room, rows: [], parts: [], used: 0, drawn: false, from: -1, to: -1, held: style.plain(), link: "", wide: 0 }
+  return { source: source, room: room, rows: [], parts: [], used: 0, drawn: false, from: -1, to: -1, held: style.plain(), link: "", wide: 0, soft: false }
 }
 
 function extent(text: string, from: int, to: int): int {
@@ -354,7 +377,7 @@ function place(mut f: Flow, gap: int, word: int, end: int) {
     lay(f, gap, word, f.used)
     if (f.drawn) {
       finish(f)
-      begin(f)
+      begin(f, WORD)
     }
     put(f, word, end, wide)
   } else {
@@ -363,7 +386,7 @@ function place(mut f: Flow, gap: int, word: int, end: int) {
     lay(f, gap, word, here ? f.room : f.used)
     if (!here && f.drawn) {
       finish(f)
-      begin(f)
+      begin(f, WORD)
     }
     chop(f, word, end)
   }
@@ -452,7 +475,7 @@ function chop(mut f: Flow, from: int, to: int) {
       const w = measure(f.source, at, end)
       if (f.drawn && f.used + w > f.room) {
         finish(f)
-        begin(f)
+        begin(f, CUT)
       }
       mark(f, at, end)
       f.used += w
@@ -541,7 +564,7 @@ function flush(mut f: Flow) {
   f.from = -1
 }
 
-function begin(mut f: Flow) {
+function begin(mut f: Flow, mark: string) {
   f.parts = []
   f.used = 0
   f.drawn = false
@@ -549,6 +572,9 @@ function begin(mut f: Flow) {
   const opened = style.open(f.held)
   if (opened.length > 0) {
     f.parts.push(opened)
+  }
+  if (f.soft && mark != "") {
+    f.parts.push(mark)
   }
   if (f.link.length > 0) {
     f.parts.push(f.link)

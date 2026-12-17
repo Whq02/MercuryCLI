@@ -127,7 +127,6 @@ function text(state: AppStateStore.AppState, width: int): string {
     return ""
   }
   let out: string[] = []
-  let filled = false
   for (const piece of Messages.pieces(state, width, 0, start.item)) {
     if (piece.index > end.item) {
       break
@@ -135,38 +134,19 @@ function text(state: AppStateStore.AppState, width: int): string {
     for (let line = 0; line < piece.rows.length; line += 1) {
       const reach = selection.cover(chosen, piece.index, line, width)
       if (reach != null) {
-        const whole = wrap.plain(piece.rows[line])
-        const first = max(reach[0], click.gutter(piece.rows[line]))
+        const drawn = piece.rows[line]
+        const whole = wrap.plain(drawn)
+        const joined = wrap.continued(drawn)
+        const first = max(reach[0], max(click.gutter(drawn), joined.column))
         const from = cells.fit(whole, 0, whole.length, first)
         const part = whole.slice(from, cells.fit(whole, from, whole.length, max(0, reach[1] - first))).trimEnd()
-        if (filled && out.length > 0 && follows(whole, part)) {
-          out[out.length - 1] = `${out[out.length - 1]} ${part.trimStart()}`
-        } else {
+        if (joined.kind == "" || out.length == 0) {
           out.push(part)
+        } else {
+          out[out.length - 1] += joined.kind == "word" && part != "" ? ` ${part}` : part
         }
-        filled = fills(whole, piece.rows, line, width)
       }
     }
-    filled = false
   }
   return out.join("\n")
-}
-
-function follows(whole: string, part: string): bool {
-  const lead = whole.trimStart()
-  return part.trim() != "" && lead != "" && !ruled(lead.codePointAt(0))
-}
-
-function fills(whole: string, rows: string[], line: int, width: int): bool {
-  const body = whole.trimEnd()
-  if (body == "" || line + 1 >= rows.length || ruled(body.codePointAt(utf8.previous(body, body.length)))) {
-    return false
-  }
-  const next = wrap.plain(rows[line + 1]).trimStart()
-  const blank = next.indexOf(" ")
-  return next != "" && wrap.width(body) + 1 + wrap.width(blank < 0 ? next : next.slice(0, blank)) > width
-}
-
-function ruled(point: int): bool {
-  return point >= 0x2500 && point <= 0x257f
 }

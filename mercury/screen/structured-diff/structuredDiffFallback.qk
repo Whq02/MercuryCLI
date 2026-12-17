@@ -167,7 +167,7 @@ function StructuredDiffFallback(theme: themeTheme.Theme, patch: Hunk, dim: bool,
         painted += ground(wrap.plain(cell.text), theme.text, cell.emphasized ? wordBg : rowBg, false)
       }
     }
-    const found = wrap.lines(painted, contentWidth)
+    const found = wrap.flowed(painted, contentWidth)
     for (let k = 0; k < found.length; k += 1) {
       const gutter = ground(k == 0 ? numberText : glyphs.padTo("", numberColumn + 1), theme.text, rowBg, line.kind == "nochange" || dim)
       const fill = ground(glyphs.padTo("", max(0, contentWidth - wrap.width(found[k]))), theme.text, rowBg, false)

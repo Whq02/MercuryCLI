@@ -16,7 +16,7 @@ function CreateResult(tok: mercuryTokens.Tokens, filePath: string, content: stri
     }
     const shown = verbose ? all : all.slice(0, MAX_LINES_TO_RENDER)
     for (const line of shown) {
-      for (const row of wrap.lines(line == "" ? " " : line, max(1, width - 4))) {
+      for (const row of wrap.flowed(line == "" ? " " : line, max(1, width - 4))) {
         body.push(row)
       }
     }

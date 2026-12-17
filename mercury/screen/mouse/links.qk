@@ -19,7 +19,7 @@ function hyperlink(row: string, column: int): string {
     if (row.charCodeAt(i) == 27) {
       const end = wrap.sequence(row, i)
       const kind = wrap.kept(row, i, end)
-      if (kind == 2) {
+      if (kind == 2 && !row.startsWith("qk=", i + 4)) {
         const stop = row.charCodeAt(end - 1) == 7 ? end - 1 : end - 2
         url = row.slice(row.indexOf(";", i + 4) + 1, stop)
       } else if (kind == 3) {

@@ -21,7 +21,7 @@ function FallbackToolUseErrorMessage(result: string, verbose: bool, tok: mercury
   let out = MessageResponse.MessageResponse(head, width, 0)
   const shown = min(lines.length - 1, ERROR_BODY_LINES)
   for (let i = 1; i <= shown; i += 1) {
-    for (const row of wrap.lines(color.paint(lines[i], tok.textMuted), max(1, width - 4))) {
+    for (const row of wrap.flowed(color.paint(lines[i], tok.textMuted), max(1, width - 4))) {
       out.push(`    ${row}`)
     }
   }

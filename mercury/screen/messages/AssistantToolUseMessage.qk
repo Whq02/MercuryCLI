@@ -56,7 +56,7 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   const room = max(1, width - wrap.width(lead) - wrap.width(plate) - wrap.width(tailText))
   let rows: string[] = []
   if (verbose && target.includes("\n")) {
-    const lines = wrap.lines(head, max(1, width - wrap.width(lead) - wrap.width(plate)))
+    const lines = wrap.flowed(head, max(1, width - wrap.width(lead) - wrap.width(plate)))
     for (let i = 0; i < lines.length; i += 1) {
       rows.push(i == 0 ? lead + plate + lines[i] : `  ${lines[i]}`)
     }

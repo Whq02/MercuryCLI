@@ -2,7 +2,7 @@ type Box = { kind: string, id: int, offset: int, marker: string, size: int, show
 
 type Mark = { mark: string, number: int, end: int }
 
-type Look = { text: style.Style, code: style.Style, block: style.Style, bullets: string[], bar: string, fences: bool, rule: string }
+type Look = { text: style.Style, code: style.Style, block: style.Style, bullets: string[], bar: string, fences: bool, rule: string, soft: bool }
 
 type Stream = { width: int, look: Look, lead: string, parts: string[], boxes: Box[], leaf: string, lines: string[], fence: fence.Fence | null, aligns: string[], held: int, blank: bool, under: int[], said: bool, ids: int, out: string[], fed: int, seen: int, wide: int, kept: string[] }
 
@@ -11,7 +11,7 @@ function start(width: int): Stream {
 }
 
 function look(): Look {
-  return { text: style.plain(), code: style.role("code"), block: style.role("code"), bullets: ["\u{2022} ", "\u{25e6} "], bar: "\u{2502}", fences: true, rule: "" }
+  return { text: style.plain(), code: style.role("code"), block: style.role("code"), bullets: ["\u{2022} ", "\u{25e6} "], bar: "\u{2502}", fences: true, rule: "", soft: false }
 }
 
 function feed(mut s: Stream, chunk: string): string[] {
@@ -356,8 +356,12 @@ function pending(s: Stream): string {
   return s.lead == "" ? "" : repeat(" ", wrap.width(s.lead))
 }
 
+function wrapped(s: Stream, text: string, columns: int): string[] {
+  return s.look.soft ? wrap.flowed(text, columns) : wrap.lines(text, columns)
+}
+
 function show(mut s: Stream, text: string) {
-  const found = wrap.lines(pending(s) + text, room(s))
+  const found = wrapped(s, pending(s) + text, room(s))
   if (found.length == 0) {
     put(s, "")
   }
@@ -373,7 +377,7 @@ function code(mut s: Stream, text: string) {
   }
   const space = room(s)
   const margin = repeat(" ", space > 8 ? 4 : space / 2)
-  const found = wrap.lines(pending(s) + style.paint(text, s.look.block), space - margin.length)
+  const found = wrapped(s, pending(s) + style.paint(text, s.look.block), space - margin.length)
   if (found.length == 0) {
     put(s, "")
   }
