@@ -1,0 +1,458 @@
+const ERR_WORDS = ["error", "exception", "traceback", "faile", "failed", "panic", "fatal"]
+
+function isPruneDigestEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_MC_DIGEST")
+}
+
+function isClearedOrDigested(content: string): bool {
+  return content.startsWith(prompts.PRUNE_CLEARED_PLACEHOLDER) || content.startsWith(prompts.PRUNE_DIGEST_PREFIX)
+}
+
+function units(text: string): int {
+  let count = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 0x80 || (c >= 0xc0 && c < 0xf0)) {
+      count += 1
+    } else if (c >= 0xf0) {
+      count += 2
+    }
+  }
+  return count
+}
+
+function digit(c: int): bool {
+  return c >= 48 && c <= 57
+}
+
+function word(c: int): bool {
+  return digit(c) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+function pathChar(c: int): bool {
+  return word(c) || c == 46 || c == 64 || c == 45
+}
+
+function spaceAt(text: string, at: int, end: int): int {
+  const c = text.charCodeAt(at)
+  if ((c >= 9 && c <= 13) || c == 32) {
+    return 1
+  }
+  if (c == 0xc2 && at + 1 < end && text.charCodeAt(at + 1) == 0xa0) {
+    return 2
+  }
+  if (at + 2 >= end) {
+    return 0
+  }
+  const d = text.charCodeAt(at + 1)
+  const e = text.charCodeAt(at + 2)
+  if (c == 0xe1 && d == 0x9a && e == 0x80) {
+    return 3
+  }
+  if (c == 0xe2 && d == 0x80 && ((e >= 0x80 && e <= 0x8a) || e == 0xa8 || e == 0xa9 || e == 0xaf)) {
+    return 3
+  }
+  if ((c == 0xe2 && d == 0x81 && e == 0x9f) || (c == 0xe3 && d == 0x80 && e == 0x80) || (c == 0xef && d == 0xbb && e == 0xbf)) {
+    return 3
+  }
+  return 0
+}
+
+function terminatorAt(text: string, at: int, end: int): int {
+  const c = text.charCodeAt(at)
+  if (c == 13 || c == 10) {
+    return 1
+  }
+  if (c == 0xe2 && at + 2 < end && text.charCodeAt(at + 1) == 0x80 && (text.charCodeAt(at + 2) == 0xa8 || text.charCodeAt(at + 2) == 0xa9)) {
+    return 3
+  }
+  return 0
+}
+
+function step(text: string, at: int): int {
+  const c = text.charCodeAt(at)
+  return c < 0xc0 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4
+}
+
+function back(text: string, at: int, from: int): int {
+  let i = at - 1
+  while (i > from && text.charCodeAt(i) >= 0x80 && text.charCodeAt(i) < 0xc0) {
+    i -= 1
+  }
+  return i
+}
+
+function trimmedStart(text: string, from: int, to: int): int {
+  let a = from
+  while (a < to) {
+    const n = spaceAt(text, a, to)
+    if (n == 0) {
+      break
+    }
+    a += n
+  }
+  return a
+}
+
+function trimmedEnd(text: string, from: int, to: int): int {
+  let b = to
+  while (b > from) {
+    const at = back(text, b, from)
+    if (spaceAt(text, at, b) != b - at) {
+      break
+    }
+    b = at
+  }
+  return b
+}
+
+function segmentEnd(text: string, from: int, to: int): int {
+  let i = from
+  while (i < to && terminatorAt(text, i, to) == 0) {
+    i += 1
+  }
+  return i
+}
+
+function starts(text: string, at: int, to: int, lead: string): bool {
+  return at + lead.length <= to && text.startsWith(lead, at)
+}
+
+function pathLike(text: string, a: int, b: int): bool {
+  let i = a
+  if (i < b && (text.charCodeAt(i) == 47 || text.charCodeAt(i) == 126)) {
+    i += 1
+  }
+  if (i >= b || !pathChar(text.charCodeAt(i))) {
+    return false
+  }
+  let slash = false
+  for (; i < b; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c == 47) {
+      slash = true
+    } else if (!pathChar(c)) {
+      return false
+    }
+  }
+  return slash
+}
+
+function jsonStruct(text: string, a: int, b: int): bool {
+  const first = text.charCodeAt(a)
+  const last = text.charCodeAt(b - 1)
+  if (first == 91 || first == 123 || last == 93 || last == 125) {
+    return true
+  }
+  if (last == 44 && b - 2 >= a && (text.charCodeAt(b - 2) == 93 || text.charCodeAt(b - 2) == 125)) {
+    return true
+  }
+  for (let i = a; i < b; i += 1) {
+    if (text.charCodeAt(i) != 34) {
+      continue
+    }
+    let j = i + 1
+    while (j < b && (word(text.charCodeAt(j)) || text.charCodeAt(j) == 45)) {
+      j += 1
+    }
+    if (j == i + 1 || j >= b || text.charCodeAt(j) != 34) {
+      continue
+    }
+    let k = j + 1
+    while (k < b) {
+      const n = spaceAt(text, k, b)
+      if (n == 0) {
+        break
+      }
+      k += n
+    }
+    if (k < b && text.charCodeAt(k) == 58) {
+      return true
+    }
+  }
+  return false
+}
+
+function diffLike(text: string, a: int, b: int): bool {
+  const first = text.charCodeAt(a)
+  if (first == 43 || first == 45 || first == 64) {
+    return true
+  }
+  return starts(text, a, b, "diff --git") && (a + 10 == b || !word(text.charCodeAt(a + 10)))
+}
+
+function errWord(text: string, from: int, to: int): bool {
+  for (const known of ERR_WORDS) {
+    if (known.length != to - from) {
+      continue
+    }
+    let same = true
+    for (let k = 0; k < known.length && same; k += 1) {
+      const c = text.charCodeAt(from + k)
+      same = (c >= 65 && c <= 90 ? c + 32 : c) == known.charCodeAt(k)
+    }
+    if (same) {
+      return true
+    }
+  }
+  return false
+}
+
+function errLike(text: string, a: int, b: int): bool {
+  let i = a
+  while (i < b) {
+    if (!word(text.charCodeAt(i))) {
+      i += 1
+      continue
+    }
+    let j = i
+    while (j < b && word(text.charCodeAt(j))) {
+      j += 1
+    }
+    if (errWord(text, i, j)) {
+      return true
+    }
+    i = j
+  }
+  return false
+}
+
+function placed(text: string, from: int, to: int): bool {
+  for (let q = from; q < to; q += 1) {
+    if (text.charCodeAt(q) != 58) {
+      continue
+    }
+    let k = q + 1
+    while (k < to && digit(text.charCodeAt(k))) {
+      k += 1
+    }
+    if (k > q + 1 && k < to && text.charCodeAt(k) == 41) {
+      return true
+    }
+  }
+  return false
+}
+
+function stackAt(text: string, a: int, b: int): bool {
+  for (let i = a; i + 2 < b; i += 1) {
+    if (text.charCodeAt(i) != 97 || text.charCodeAt(i + 1) != 116 || (i > a && word(text.charCodeAt(i - 1)))) {
+      continue
+    }
+    let p = i + 2
+    while (p < b) {
+      const n = spaceAt(text, p, b)
+      if (n == 0) {
+        break
+      }
+      p += n
+    }
+    if (p == i + 2 || p >= b) {
+      continue
+    }
+    const from = p + step(text, p)
+    const end = segmentEnd(text, from, b)
+    for (let j = from; j < end; j += 1) {
+      if (text.charCodeAt(j) == 40) {
+        if (placed(text, j + 1, end)) {
+          return true
+        }
+        break
+      }
+    }
+  }
+  return false
+}
+
+function stackFile(text: string, a: int, b: int): bool {
+  for (let i = a; i + 6 <= b; i += 1) {
+    if (!starts(text, i, b, "File \"")) {
+      continue
+    }
+    const end = segmentEnd(text, i + 6, b)
+    for (let k = i + 6; k + 8 < end; k += 1) {
+      if (starts(text, k, end, "\", line ") && digit(text.charCodeAt(k + 8))) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function stackPlace(text: string, a: int, b: int): bool {
+  for (let q = a + 1; q < b; q += 1) {
+    if (text.charCodeAt(q) != 58 || digit(text.charCodeAt(q - 1))) {
+      continue
+    }
+    let k = q + 1
+    while (k < b && digit(text.charCodeAt(k))) {
+      k += 1
+    }
+    if (k > q + 1 && k + 1 < b && text.charCodeAt(k) == 58 && digit(text.charCodeAt(k + 1))) {
+      return true
+    }
+  }
+  return false
+}
+
+function gapEnd(text: string, at: int, to: int): int {
+  let i = at
+  while (i < to && text.charCodeAt(i) == 32) {
+    i += 1
+  }
+  return i
+}
+
+function columns(text: string, a: int, b: int): bool {
+  let from = a
+  while (from < b) {
+    const end = segmentEnd(text, from, b)
+    let i = from
+    let after = -1
+    while (i < end && after < 0) {
+      if (text.charCodeAt(i) != 32) {
+        i += 1
+        continue
+      }
+      const stop = gapEnd(text, i, end)
+      if (stop - i >= 2 && i > from && spaceAt(text, back(text, i, from), end) == 0 && stop < end && spaceAt(text, stop, end) == 0) {
+        after = stop + step(text, stop)
+      }
+      i = stop
+    }
+    while (after >= 0 && after < end) {
+      if (text.charCodeAt(after) != 32) {
+        after += 1
+        continue
+      }
+      const stop = gapEnd(text, after, end)
+      if (stop - after >= 2 && stop < end && spaceAt(text, stop, end) == 0) {
+        return true
+      }
+      after = stop
+    }
+    from = end < b ? end + terminatorAt(text, end, b) : b
+  }
+  return false
+}
+
+function tabular(text: string, a: int, b: int): bool {
+  for (let i = a; i < b; i += 1) {
+    if (text.charCodeAt(i) == 9) {
+      return true
+    }
+  }
+  return columns(text, a, b)
+}
+
+function digits(text: string, at: int, to: int, count: int): bool {
+  if (at + count > to) {
+    return false
+  }
+  for (let k = 0; k < count; k += 1) {
+    if (!digit(text.charCodeAt(at + k))) {
+      return false
+    }
+  }
+  return true
+}
+
+function logLike(text: string, a: int, b: int): bool {
+  if (digits(text, a, b, 4) && a + 10 < b && text.charCodeAt(a + 4) == 45 && digits(text, a + 5, b, 2) && text.charCodeAt(a + 7) == 45 && digits(text, a + 8, b, 2) && (text.charCodeAt(a + 10) == 84 || text.charCodeAt(a + 10) == 32)) {
+    return true
+  }
+  if (text.charCodeAt(a) == 91) {
+    let j = a + 1
+    while (j < b && word(text.charCodeAt(j))) {
+      j += 1
+    }
+    if (j > a + 1 && j < b && text.charCodeAt(j) == 93) {
+      return true
+    }
+  }
+  return digits(text, a, b, 2) && a + 8 <= b && text.charCodeAt(a + 2) == 58 && digits(text, a + 3, b, 2) && text.charCodeAt(a + 5) == 58 && digits(text, a + 6, b, 2)
+}
+
+function classify(text: string): string {
+  let n = 0
+  let paths = 0
+  let structs = 0
+  let diffs = 0
+  let errs = 0
+  let stacks = 0
+  let tables = 0
+  let logs = 0
+  let from = 0
+  while (from <= text.length) {
+    let to = text.indexOf("\n", from)
+    if (to < 0) {
+      to = text.length
+    }
+    const a = trimmedStart(text, from, to)
+    const b = trimmedEnd(text, a, to)
+    if (b > a) {
+      n += 1
+      paths += pathLike(text, a, b) ? 1 : 0
+      structs += jsonStruct(text, a, b) ? 1 : 0
+      diffs += diffLike(text, a, b) ? 1 : 0
+      errs += errLike(text, a, b) ? 1 : 0
+      stacks += stackAt(text, a, b) || stackFile(text, a, b) || stackPlace(text, a, b) ? 1 : 0
+      tables += tabular(text, from, to) ? 1 : 0
+      logs += logLike(text, a, b) ? 1 : 0
+    }
+    from = to + 1
+  }
+  if (n == 0) {
+    return "text"
+  }
+  let brackets = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c == 123 || c == 125 || c == 91 || c == 93) {
+      brackets += 1
+    }
+  }
+  const length = units(text)
+  if ((errs > 0 && stacks > 0) || stacks * 10 >= 3 * n) {
+    return "log/stacktrace"
+  }
+  if (diffs * 10 >= 4 * n) {
+    return "diff"
+  }
+  if (structs * 10 >= 3 * n || (length > 0 && brackets * 100 >= 8 * length)) {
+    return "json/structured"
+  }
+  if (paths * 10 >= 6 * n) {
+    return "file-listing"
+  }
+  if (errs * 4 >= n) {
+    return "error"
+  }
+  if (logs * 10 >= 4 * n) {
+    return "log"
+  }
+  if (tables * 2 >= n) {
+    return "tabular"
+  }
+  return "text"
+}
+
+function lineCount(text: string): int {
+  let count = 1
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) == 10) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function digestOf(content: string): string {
+  if (isClearedOrDigested(content)) {
+    return content
+  }
+  if (trimmedStart(content, 0, content.length) == content.length) {
+    return prompts.PRUNE_CLEARED_PLACEHOLDER
+  }
+  const size: float = units(content)
+  return prompts.pruneDigest(lineCount(content), Math.round(size / 4.0 / 10.0) * 10, classify(content))
+}

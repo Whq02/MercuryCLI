@@ -1,0 +1,24 @@
+const PROTECTED_TOOL_NAMES = ["Skill", "AskUserQuestion", "ToolSearch"]
+const PROTECT_NEWEST_TOOL_OUTPUT_TOKENS = 40000
+const PRUNE_MINIMUM_SAVING_TOKENS = 20000
+const SKILL_PATH_MARKS = ["mercury-skills/", "/skills/"]
+const PLACEHOLDER_COST_FLOOR_TOKENS = 50
+
+function normalizedReadPath(path: string): string {
+  return path.split("\\").join("/").toLowerCase()
+}
+
+function isProtectedFromPruning(toolName: string, path: string | null): bool {
+  if (PROTECTED_TOOL_NAMES.includes(toolName)) {
+    return true
+  }
+  if (toolName == pruneToolResults.READ_TOOL_NAME && path != null) {
+    const normalized = normalizedReadPath(path)
+    return SKILL_PATH_MARKS.some(mark => normalized.includes(mark))
+  }
+  return false
+}
+
+function isBelowPlaceholderFloor(estimatedTokens: int): bool {
+  return estimatedTokens <= PLACEHOLDER_COST_FLOOR_TOKENS
+}

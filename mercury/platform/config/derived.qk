@@ -1,0 +1,3 @@
+function isMercurySubstrateProfileOn(): bool uses shell {
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_SUBSTRATE"))
+}

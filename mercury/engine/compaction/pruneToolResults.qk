@@ -1,0 +1,265 @@
+const READ_TOOL_NAME = "read"
+const EDIT_TOOL_NAME = "replace"
+const WRITE_TOOL_NAME = "write"
+const REPEATED_RESULT_TAG = "Identical result:"
+const PERSISTED_PATH_PHRASE = "Full output saved to: "
+
+type PruneTrigger = { pressure: bool, supersededOnly: bool, minimumTokensSaved: int | null }
+
+type Replacement = { id: string, text: string }
+
+type Projected = {
+  messages: dialog.Turn[],
+  cleared: int,
+  tokensSaved: int,
+  gapMinutes: int,
+  clearedReadPaths: string[],
+  clearedIds: string[],
+  replacements: Replacement[],
+  firstModifiedIndex: int
+}
+
+function timeBased(): PruneTrigger {
+  return { pressure: false, supersededOnly: false, minimumTokensSaved: null }
+}
+
+function pressure(): PruneTrigger {
+  return { pressure: true, supersededOnly: true, minimumTokensSaved: null }
+}
+
+function estimateMessageTokens(messages: dialog.Turn[]): int {
+  let total = 0
+  for (const message of messages) {
+    for (const part of message.parts) {
+      total += roughTokenEstimation.estimatePartTokens(part)
+    }
+  }
+  return (total * 4 + 2) / 3
+}
+
+function estimateContextTokens(messages: dialog.Turn[]): int {
+  return roughTokenEstimation.roughTokenCountEstimationForMessages(messages)
+}
+
+function filePathOf(part: dialog.Part): string | null {
+  if (part.kind != "call") {
+    return null
+  }
+  const path = wirecore.text(wirecore.parse(part.text), "path")
+  return path == "" ? null : path
+}
+
+function persistedReferenceOf(content: string): string | null {
+  const at = content.indexOf(PERSISTED_PATH_PHRASE)
+  if (at < 0) {
+    return null
+  }
+  const start = content.lastIndexOf("\n", at) + 1
+  const end = content.indexOf("\n", at)
+  return content.slice(start, end < 0 ? content.length : end)
+}
+
+function gapMinutesOf(messages: dialog.Turn[], now: int): int | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].role == "assistant") {
+      const at = messages[index].at
+      return at == null ? null : (now - at) / 60000
+    }
+  }
+  return null
+}
+
+function projectTimeBasedPrune(messages: dialog.Turn[], mainThread: bool, trigger: PruneTrigger, config: timeBasedPruneConfig.TimeBasedPruneConfig, digesting: bool, now: int): Projected | null {
+  let gapMinutes = 0
+  if (!trigger.pressure) {
+    if (!config.enabled || !mainThread) {
+      return null
+    }
+    const gap = gapMinutesOf(messages, now)
+    if (gap == null || gap < config.thresholdMinutes) {
+      return null
+    }
+    gapMinutes = gap
+  }
+  const supersededOnly = trigger.supersededOnly
+  let candidateIds: string[] = []
+  let readPathsById: Map<string, string> = new Map()
+  let fileOpPathById: Map<string, string> = new Map()
+  for (const message of messages) {
+    if (message.role != "assistant") {
+      continue
+    }
+    for (const block of message.parts) {
+      if (block.kind != "call") {
+        continue
+      }
+      const filePath = filePathOf(block)
+      if (supersededOnly && filePath != null && (block.name == READ_TOOL_NAME || block.name == EDIT_TOOL_NAME || block.name == WRITE_TOOL_NAME)) {
+        fileOpPathById.set(block.id, filePath)
+      }
+      if (pruneProtections.isProtectedFromPruning(block.name, filePath)) {
+        continue
+      }
+      candidateIds.push(block.id)
+      if (block.name == READ_TOOL_NAME && filePath != null) {
+        readPathsById.set(block.id, filePath)
+      }
+    }
+  }
+  if (candidateIds.length == 0) {
+    return null
+  }
+  let resultTokensById: Map<string, int> = new Map()
+  for (const message of messages) {
+    if (message.role != "user") {
+      continue
+    }
+    for (const block of message.parts) {
+      if (block.kind == "result") {
+        resultTokensById.set(block.id, roughTokenEstimation.estimateContentTokens(block.text))
+      }
+    }
+  }
+  const keepCount = max(1, config.keepRecent)
+  let protectedIds: Map<string, bool> = new Map()
+  for (const id of candidateIds.slice(max(0, candidateIds.length - keepCount))) {
+    protectedIds.set(id, true)
+  }
+  let newestTokens = 0
+  for (let i = candidateIds.length - 1; i >= 0; i -= 1) {
+    const tokens = resultTokensById.get(candidateIds[i]) ?? 0
+    if (newestTokens + tokens > pruneProtections.PROTECT_NEWEST_TOOL_OUTPUT_TOKENS) {
+      break
+    }
+    newestTokens += tokens
+    protectedIds.set(candidateIds[i], true)
+  }
+  let clearIds: Map<string, bool> = new Map()
+  for (const id of candidateIds) {
+    if (!protectedIds.has(id)) {
+      clearIds.set(id, true)
+    }
+  }
+  if (clearIds.size == 0) {
+    return null
+  }
+  if (supersededOnly) {
+    let latestByPath: Map<string, string> = new Map()
+    let supersededIds: Map<string, bool> = new Map()
+    for (const message of messages) {
+      if (message.role != "user") {
+        continue
+      }
+      for (const block of message.parts) {
+        if (block.kind != "result" || block.failed || pruneDigest.isClearedOrDigested(block.text) || block.text.includes(REPEATED_RESULT_TAG)) {
+          continue
+        }
+        const filePath = fileOpPathById.get(block.id)
+        if (filePath == null) {
+          continue
+        }
+        const earlier = latestByPath.get(filePath)
+        if (earlier != null && earlier != block.id) {
+          supersededIds.set(earlier, true)
+        }
+        latestByPath.set(filePath, block.id)
+      }
+    }
+    let kept: Map<string, bool> = new Map()
+    for (const id of clearIds.keys()) {
+      if (supersededIds.has(id)) {
+        kept.set(id, true)
+      }
+    }
+    clearIds = kept
+    if (clearIds.size == 0) {
+      return null
+    }
+  }
+  const minimumSaving = trigger.pressure ? trigger.minimumTokensSaved ?? 0 : pruneProtections.PRUNE_MINIMUM_SAVING_TOKENS
+  if (minimumSaving > 0) {
+    let availableTokens = 0
+    for (const message of messages) {
+      if (message.role != "user") {
+        continue
+      }
+      for (const block of message.parts) {
+        if (block.kind != "result" || !clearIds.has(block.id) || pruneDigest.isClearedOrDigested(block.text)) {
+          continue
+        }
+        const tokens = roughTokenEstimation.estimateContentTokens(block.text)
+        if (!pruneProtections.isBelowPlaceholderFloor(tokens)) {
+          availableTokens += tokens
+        }
+      }
+    }
+    if (availableTokens < minimumSaving) {
+      return null
+    }
+  }
+  let cleared = 0
+  let tokensSaved = 0
+  let firstModifiedIndex = -1
+  let clearedIds: string[] = []
+  let clearedReadPaths: string[] = []
+  let replacements: Replacement[] = []
+  let nextMessages: dialog.Turn[] = []
+  for (let msgIndex = 0; msgIndex < messages.length; msgIndex += 1) {
+    const message = messages[msgIndex]
+    if (message.role != "user") {
+      nextMessages.push(message)
+      continue
+    }
+    let modified = false
+    let nextContent: dialog.Part[] = []
+    for (const block of message.parts) {
+      if (block.kind != "result" || !clearIds.has(block.id) || pruneDigest.isClearedOrDigested(block.text)) {
+        nextContent.push(block)
+        continue
+      }
+      const originalTokens = roughTokenEstimation.estimateContentTokens(block.text)
+      if (pruneProtections.isBelowPlaceholderFloor(originalTokens)) {
+        nextContent.push(block)
+        continue
+      }
+      const digest = digesting ? pruneDigest.digestOf(block.text) : prompts.PRUNE_CLEARED_PLACEHOLDER
+      const persistedRef = persistedReferenceOf(block.text)
+      const replacement = persistedRef != null ? `${digest}\n${persistedRef}` : digest
+      tokensSaved += supersededOnly ? max(0, originalTokens - roughTokenEstimation.estimateContentTokens(replacement)) : originalTokens
+      cleared += 1
+      clearedIds.push(block.id)
+      const readPath = readPathsById.get(block.id)
+      if (readPath != null) {
+        clearedReadPaths.push(readPath)
+      }
+      replacements.push({ id: block.id, text: replacement })
+      modified = true
+      nextContent.push({ ...block, text: replacement })
+    }
+    if (!modified) {
+      nextMessages.push(message)
+      continue
+    }
+    if (firstModifiedIndex == -1) {
+      firstModifiedIndex = msgIndex
+    }
+    nextMessages.push({ ...message, parts: nextContent })
+  }
+  if (cleared == 0 || tokensSaved == 0 || tokensSaved < minimumSaving || firstModifiedIndex == -1) {
+    return null
+  }
+  let stripped: dialog.Turn[] = []
+  for (let i = 0; i < nextMessages.length; i += 1) {
+    stripped.push(i >= firstModifiedIndex ? verbatimTail.withoutThinking(nextMessages[i]) : nextMessages[i])
+  }
+  return { messages: stripped, cleared, tokensSaved, gapMinutes, clearedReadPaths, clearedIds, replacements, firstModifiedIndex }
+}
+
+function pruneMessages(messages: dialog.Turn[], mainThread: bool, trigger: PruneTrigger, now: int): Projected | null uses shell {
+  foldWarningSuppression.clearFoldWarningSuppression()
+  const projected = projectTimeBasedPrune(messages, mainThread, trigger, timeBasedPruneConfig.getTimeBasedPruneConfig(), pruneDigest.isPruneDigestEnabled(), now)
+  if (projected != null) {
+    foldWarningSuppression.suppressFoldWarning()
+  }
+  return projected
+}

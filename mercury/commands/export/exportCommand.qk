@@ -23,7 +23,11 @@ function truncate(text: string): string {
   return `${text.slice(0, end)}\n[${text.length - end} characters cut]`
 }
 
-function transcriptExport(history: dialog.Turn[], id: string, cwd: string, model: string, mut redactor: redactSecrets.Redactor): TranscriptExport {
+function transcriptExport(history: dialog.Turn[], id: string, cwd: string, model: string): TranscriptExport fails regexparse.BadPattern | regexprog.TooBig {
+  let { key, prefixed, bearer, url, assignment } = redactSecrets.createSecretRedactor()
+  function redacted(text: string): string {
+    return redactSecrets.redact(key, prefixed, bearer, url, assignment, text)
+  }
   let results: Map<string, string> = new Map()
   let paired: Map<string, bool> = new Map()
   for (const turn of history) {
@@ -52,15 +56,15 @@ function transcriptExport(history: dialog.Turn[], id: string, cwd: string, model
         if (result != null) {
           paired.set(part.id, true)
         }
-        const input = json.parse(redactSecrets.redact(redactor, json.stringify(toolViewsRegistry.parsed(part.text)))) catch {
+        const input = json.parse(redacted(json.stringify(toolViewsRegistry.parsed(part.text)))) catch {
           continue
         }
-        used.push({ name: part.name, input, result: result == null ? null : truncate(redactSecrets.redact(redactor, result)) })
+        used.push({ name: part.name, input, result: result == null ? null : truncate(redacted(result)) })
       } else if (part.kind == "result" && !paired.has(part.id)) {
-        rows.push({ role: "tool", at, text: truncate(redactSecrets.redact(redactor, part.text)), tools: [] })
+        rows.push({ role: "tool", at, text: truncate(redacted(part.text)), tools: [] })
       }
     }
-    const text = redactSecrets.redact(redactor, texts.join("\n"))
+    const text = redacted(texts.join("\n"))
     if (text != "" || used.length > 0) {
       rows.push({ role: turn.role, at, text, tools: used })
     }
@@ -148,7 +152,7 @@ function forceTxtExtension(name: string): string {
   return `${dot > slash ? name.slice(0, dot) : name}.txt`
 }
 
-function extractFirstPrompt(history: dialog.Turn[], mut redactor: redactSecrets.Redactor): string {
+function extractFirstPrompt(history: dialog.Turn[]): string fails regexparse.BadPattern | regexprog.TooBig {
   for (const turn of history) {
     if (turn.role != "user") {
       continue
@@ -160,7 +164,8 @@ function extractFirstPrompt(history: dialog.Turn[], mut redactor: redactSecrets.
         break
       }
     }
-    const firstLine = redactSecrets.redact(redactor, text).split("\n")[0].trim()
+    let { key, prefixed, bearer, url, assignment } = redactSecrets.createSecretRedactor()
+    const firstLine = redactSecrets.redact(key, prefixed, bearer, url, assignment, text).split("\n")[0].trim()
     const points = utf8.decode(firstLine) catch {
       return ""
     }
@@ -209,10 +214,10 @@ function two(n: int): string {
   return n < 10 ? `0${n}` : `${n}`
 }
 
-function defaultFilename(history: dialog.Turn[], mut redactor: redactSecrets.Redactor, local: int): string {
+function defaultFilename(history: dialog.Turn[], local: int): string fails regexparse.BadPattern | regexprog.TooBig {
   const c = dates.civil(local)
   const timestamp = c == null ? "" : `${c.year}-${two(c.month)}-${two(c.day)}-${two(c.hour)}${two(c.minute)}${two(c.second)}`
-  const slug = sanitizeFilename(extractFirstPrompt(history, redactor))
+  const slug = sanitizeFilename(extractFirstPrompt(history))
   return slug != "" ? `${timestamp}-${slug}.txt` : `conversation-${timestamp}.txt`
 }
 
@@ -230,11 +235,10 @@ function sessionName(record: string): string {
 }
 
 function content(chatting: chat.Chatting, asJson: bool): string | null uses files, shell {
-  let redactor = redactSecrets.createSecretRedactor() catch {
+  const cwd = shell.env("PWD") ?? "."
+  const document = transcriptExport(conversation.history(chatting.kept.record), sessionName(chatting.kept.record), cwd, chatting.selector) catch {
     return null
   }
-  const cwd = shell.env("PWD") ?? "."
-  const document = transcriptExport(conversation.history(chatting.kept.record), sessionName(chatting.kept.record), cwd, chatting.selector, redactor)
   return asJson ? `${indented(json.stringify(document))}\n` : transcriptExportText(document)
 }
 
@@ -284,10 +288,9 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     return "done"
   }
   if (trimmed == "") {
-    let redactor = redactSecrets.createSecretRedactor() catch {
+    const suggested = defaultFilename(conversation.history(chatting.kept.record), localtime.local(localtime.load(), clock.now())) catch {
       return "done"
     }
-    const suggested = defaultFilename(conversation.history(chatting.kept.record), redactor, localtime.local(localtime.load(), clock.now()))
     const stats = `${text == "" ? 0 : text.split("\n").length} lines \u{b7} ${formatByteSize(text.length)}`
     if (!chat.popup(ExportDialog.request(stats, shell.env("PWD") ?? ".", suggested))) {
       chat.note(processSlashCommand.unavailableCommandLine(command))

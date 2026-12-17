@@ -9,6 +9,8 @@ function textQuarterTokens(text: string): int {
     const c = text.charCodeAt(i)
     if (c < 0x80) {
       ascii += 1
+    } else if (c >= 0xf0) {
+      wide += 2
     } else if (c >= 0xc0) {
       wide += 1
     }
@@ -16,15 +18,23 @@ function textQuarterTokens(text: string): int {
   return ascii * 4 / DEFAULT_BYTES_PER_TOKEN + wide * 4
 }
 
+function estimateContentTokens(text: string): int {
+  return (textQuarterTokens(text) + 3) / 4
+}
+
 function partQuarterTokens(part: dialog.Part): int {
   switch (part.kind) {
     case "text", "thinking", "result":
       return textQuarterTokens(part.text)
     case "call":
-      return textQuarterTokens(`${part.name}${part.text}`)
+      return textQuarterTokens(part.name) + textQuarterTokens(part.text)
     case "image":
       return MEDIA_BLOCK_TOKENS * 4
   }
+}
+
+function estimatePartTokens(part: dialog.Part): int {
+  return (partQuarterTokens(part) + 3) / 4
 }
 
 function roughTokenCountEstimationForMessages(turns: dialog.Turn[]): int {

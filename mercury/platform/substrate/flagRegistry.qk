@@ -2,9 +2,9 @@ type FlagKind = "default-on" | "opt-in" | "value"
 
 type FlagSpec = { env: string, kind: FlagKind, summary: string, off: string }
 
-type SwitchFlag = "MERCURY_COMPACT" | "MERCURY_AUTO_COMPACT" | "MERCURY_CACHE_CLOCK" | "MERCURY_CACHE_DIAGNOSTICS" | "MERCURY_PROMPT_CACHING" | "MERCURY_PROMPT_CACHING_OPUS" | "MERCURY_PROMPT_CACHING_SONNET"
+type SwitchFlag = "MERCURY_COMPACT" | "MERCURY_AUTO_COMPACT" | "MERCURY_CACHE_CLOCK" | "MERCURY_CACHE_DIAGNOSTICS" | "MERCURY_PROMPT_CACHING" | "MERCURY_PROMPT_CACHING_OPUS" | "MERCURY_PROMPT_CACHING_SONNET" | "MERCURY_MC_DIGEST"
 
-type Flag = "MERCURY_COMPACT" | "MERCURY_AUTO_COMPACT" | "MERCURY_COMPACT_KEEP_TAIL" | "MERCURY_CTX_COMPACTION" | "MERCURY_CACHE_CLOCK" | "MERCURY_CACHE_TTL" | "MERCURY_CACHE_DIAGNOSTICS" | "MERCURY_DAEMON_PERMISSION_MODE" | "MERCURY_PREFIX_RECORD_RETENTION_DAYS" | "MERCURY_PROMPT_CACHING" | "MERCURY_PROMPT_CACHING_OPUS" | "MERCURY_PROMPT_CACHING_SONNET"
+type Flag = "MERCURY_COMPACT" | "MERCURY_AUTO_COMPACT" | "MERCURY_COMPACT_KEEP_TAIL" | "MERCURY_CTX_COMPACTION" | "MERCURY_CACHE_CLOCK" | "MERCURY_CACHE_TTL" | "MERCURY_CACHE_DIAGNOSTICS" | "MERCURY_DAEMON_PERMISSION_MODE" | "MERCURY_PREFIX_RECORD_RETENTION_DAYS" | "MERCURY_PROMPT_CACHING" | "MERCURY_PROMPT_CACHING_OPUS" | "MERCURY_PROMPT_CACHING_SONNET" | "MERCURY_MC_DIGEST" | "MERCURY_TIME_BASED_MC" | "MERCURY_SUBSTRATE"
 
 const FLAG_REGISTRY: FlagSpec[] = [
   { env: "MERCURY_CACHE_CLOCK", kind: "default-on", summary: "the Cache Clock \u{2014} cadence-aware prompt-cache TTL policy: arms the (otherwise-unreachable) 1h TTL per session from class + measured cadence, latched, flips only at cold boundaries", off: "=0 clock returns null \u{2014} the default 5m TTL path runs byte-identically" },
@@ -15,10 +15,13 @@ const FLAG_REGISTRY: FlagSpec[] = [
   { env: "MERCURY_AUTO_COMPACT", kind: "default-on", summary: "the automatic fold near the context limit; =0 keeps it off while /compact still works", off: "=0 no automatic fold" },
   { env: "MERCURY_CTX_COMPACTION", kind: "value", summary: "read by substrateSnapshot", off: "see src/screen/cockpit-gauges/substrateSnapshot.ts" },
   { env: "MERCURY_DAEMON_PERMISSION_MODE", kind: "value", summary: "permission posture stamped onto every daemon-spawned child (default|implement|flow|dontAsk|sovereign; any other value falls back to the seat default); when SET it overrides any per-spec seat default", off: "unset \u{21d2} default for EVERY daemon child with no saved or carried posture \u{2014} the bare no-flag boot; =flow, =implement, =dontAsk select a posture, =sovereign the bypass launch" },
+  { env: "MERCURY_MC_DIGEST", kind: "default-on", summary: "shape-only microcompact digest (zero-content-leak by construction)", off: "=0 \u{2192} the byte-exact bare placeholder" },
   { env: "MERCURY_PREFIX_RECORD_RETENTION_DAYS", kind: "value", summary: "the preserved-thinking prefix record's retention: at an interactive boot, a record under <config home>/sessions/<session id>/prefix-ledger.json older than this many days is removed, its folder with it when nothing else is left there; a record whose transcript no longer exists is removed at any age; a live session's record \u{2014} this process's, a registered interactive process's, a daemon-hosted session's \u{2014} is never touched; a whole number of days at or above 1, anything else reads as unset", off: "unset \u{21d2} 30 (thirty days)" },
   { env: "MERCURY_PROMPT_CACHING", kind: "default-on", summary: "prompt caching on the Anthropic family; =0 sends no cache-control marks", off: "=0 no prompt caching" },
   { env: "MERCURY_PROMPT_CACHING_OPUS", kind: "default-on", summary: "prompt caching on the opus tier; =0 turns it off there", off: "=0 no prompt caching on opus" },
-  { env: "MERCURY_PROMPT_CACHING_SONNET", kind: "default-on", summary: "prompt caching on the sonnet tier; =0 turns it off there", off: "=0 no prompt caching on sonnet" }
+  { env: "MERCURY_PROMPT_CACHING_SONNET", kind: "default-on", summary: "prompt caching on the sonnet tier; =0 turns it off there", off: "=0 no prompt caching on sonnet" },
+  { env: "MERCURY_SUBSTRATE", kind: "value", summary: "substrate umbrella (trace\u{b7}ctx\u{b7}deck)", off: "byte-identical" },
+  { env: "MERCURY_TIME_BASED_MC", kind: "value", summary: "read by timeBasedMCConfig", off: "see src/engine/compaction/timeBasedPruneConfig.ts" }
 ]
 
 function flagEnv(env: Flag): string | null uses shell {

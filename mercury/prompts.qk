@@ -1136,3 +1136,11 @@ function withoutRules(answer: string): string {
   }
   return `${answer.slice(0, from).trimEnd()}${answer.slice(to + 8)}`
 }
+
+const PRUNE_CLEARED_PLACEHOLDER = "[stale tool result pruned \u{2014} content cleared]"
+
+const PRUNE_DIGEST_PREFIX = "[stale tool result \u{b7} digest:"
+
+function pruneDigest(lines: int, approxTokens: int, shape: string): string {
+  return `${PRUNE_DIGEST_PREFIX} ${lines} lines, ~${approxTokens} tok, ${shape}]`
+}
