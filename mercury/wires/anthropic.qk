@@ -4,7 +4,7 @@ type Block = { kind: string, id: string, name: string, seal: string, pieces: str
 
 type Stream = { blocks: Block[], open: bool, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
-function body(r: dialog.Request): string | null {
+function body(r: dialog.Request, road: anthropicClient.Road): string | null {
   let out: string[] = ["{\"model\":"]
   json.quote(r.model, out)
   out.push(",\"messages\":[")
@@ -23,8 +23,14 @@ function body(r: dialog.Request): string | null {
     }
   }
   out.push("],\"system\":[")
-  if (r.instructions != "") {
+  const signed = road.kind == "claude"
+  if (signed) {
     out.push("{\"type\":\"text\",\"text\":")
+    json.quote(attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages(r.history), road.entrypoint), out)
+    out.push("}")
+  }
+  if (r.instructions != "") {
+    out.push(signed ? ",{\"type\":\"text\",\"text\":" : "{\"type\":\"text\",\"text\":")
     json.quote(r.instructions, out)
     out.push("}")
   }
@@ -39,7 +45,13 @@ function body(r: dialog.Request): string | null {
     out.push(r.tools[i].schema)
     out.push("}")
   }
-  out.push(`],"max_tokens":${r.maxOutput == 0 ? OUTPUT : r.maxOutput}`)
+  out.push("]")
+  if (signed) {
+    out.push(",\"metadata\":{\"user_id\":")
+    json.quote(`{"account_uuid":${quote(road.account)},"session_id":${quote(road.session)}}`, out)
+    out.push("}")
+  }
+  out.push(`,"max_tokens":${r.maxOutput == 0 ? OUTPUT : r.maxOutput}`)
   if (r.effort != "") {
     out.push(",\"output_config\":{\"effort\":")
     json.quote(r.effort, out)

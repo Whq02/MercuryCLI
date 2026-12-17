@@ -1,0 +1,131 @@
+const ACCESS = "claude-subscription"
+const REFRESH = "claude-subscription-refresh"
+const PREFERS_KEY = "anthropic-prefers-key"
+const PREFERRED = "api-key-preferred"
+
+let expiresAt = 0
+let session = ""
+let account = ""
+
+door function accountUuid(): string {
+  return account
+}
+
+door function sessionId(): string uses random {
+  if (session == "") {
+    session = uuid(random.bytes(16))
+  }
+  return session
+}
+
+function uuid(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (let i = 0; i < 16; i += 1) {
+    const b = i == 6 ? (bytes[i] & 15) | 64 : i == 8 ? (bytes[i] & 63) | 128 : bytes[i]
+    if (i == 4 || i == 6 || i == 8 || i == 10) {
+      out += "-"
+    }
+    out += digits[b >> 4]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+door function due(now: int): bool {
+  return oauthShapesScopes.isOAuthTokenExpired(expiresAt, now)
+}
+
+door function preferred(): bool uses secrets {
+  try {
+    return secrets.get(PREFERS_KEY) != null
+  } catch {
+    return false
+  }
+}
+
+door function subscribed(): bool uses secrets {
+  try {
+    return secrets.env("ANTHROPIC_API_KEY") == null && secrets.get(ACCESS) != null && !(secrets.get(PREFERS_KEY) != null && secrets.get("anthropic") != null)
+  } catch {
+    return false
+  }
+}
+
+door function preferKey(on: bool) uses secrets fails secrets.Exposed | secrets.Denied {
+  if (on) {
+    secrets.set(PREFERS_KEY, PREFERRED)
+  } else if (secrets.get(PREFERS_KEY) != null) {
+    secrets.remove(PREFERS_KEY)
+  }
+}
+
+door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): bool uses secrets fails secrets.Exposed | secrets.Denied {
+  if (!oauthShapesScopes.shouldUseClaudeAIAuth(tokens.scopes) || tokens.refreshToken == "") {
+    return false
+  }
+  secrets.set(ACCESS, tokens.accessToken)
+  secrets.set(REFRESH, tokens.refreshToken)
+  expiresAt = tokens.expiresAt
+  account = tokens.accountUuid
+  return true
+}
+
+door function forget() uses secrets fails secrets.Exposed | secrets.Denied {
+  for (const name of [ACCESS, REFRESH, PREFERS_KEY]) {
+    if (secrets.get(name) != null) {
+      secrets.remove(name)
+    }
+  }
+  expiresAt = 0
+  account = ""
+}
+
+door function accessToken(): string uses secrets fails Unsigned {
+  try {
+    const token = secrets.get(ACCESS)
+    if (token == null) {
+      fail Unsigned { why: "Sign in to your Claude subscription with quicksilver login anthropic. Use the same --secrets directory." }
+    }
+    return token
+  } catch (e: secrets.Exposed) {
+    fail Unsigned { why: "The sign-in store is not private." }
+  } catch (e: secrets.Denied) {
+    fail Unsigned { why: "Cannot read the sign-in store." }
+  }
+}
+
+type Unsigned = { why: string }
+
+door function refresh(now: int): string uses network, secrets {
+  try {
+    const token = secrets.get(REFRESH)
+    if (token == null) {
+      return "No Claude subscription refresh token is saved."
+    }
+    const refreshed = oauthRefresh.refreshOAuthToken(token)
+    const data = refreshed.exchanged
+    if (data == null) {
+      return refreshed.error
+    }
+    secrets.set(ACCESS, data.access_token)
+    const rotated = data.refresh_token
+    if (rotated != null && rotated != "") {
+      secrets.set(REFRESH, rotated)
+    }
+    expiresAt = now + data.expires_in * 1000
+    return ""
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  }
+}
+
+function checkAndRefreshOAuthTokenIfNeeded(now: int): string uses network, secrets {
+  return due(now) ? refresh(now) : ""
+}
+
+function handleOAuth401Error(now: int): string uses network, secrets {
+  return refresh(now)
+}

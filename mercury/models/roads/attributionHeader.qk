@@ -1,0 +1,5 @@
+const ATTRIBUTION_HEADER_NAME = "x-anthropic-billing-header"
+
+function getAttributionHeader(fingerprint: string, entrypoint: string): string {
+  return `${ATTRIBUTION_HEADER_NAME}: cc_version=${oauth.getAnthropicClientContractVersion()}.${fingerprint};cc_entrypoint=${entrypoint};`
+}

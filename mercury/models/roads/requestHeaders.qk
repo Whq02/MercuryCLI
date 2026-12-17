@@ -1,0 +1,19 @@
+const VERSION = "1.1.9"
+
+let launched = "cli"
+
+door function setEntrypoint(name: string) {
+  launched = name
+}
+
+door function getEntrypoint(): string {
+  return launched
+}
+
+function getMercuryUserAgent(): string {
+  return `mercury/${VERSION}`
+}
+
+function getUserAgent(entrypoint: string): string {
+  return `mercury/${VERSION} (${entrypoint})`
+}

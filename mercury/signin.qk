@@ -46,6 +46,33 @@ door function preferred(id: string): bool {
   return selected == id
 }
 
+door function road(id: string): anthropicClient.Road uses random, secrets {
+  if (id != "anthropic" || selected == id || !oauthLifecycle.subscribed()) {
+    return anthropicClient.keyRoad()
+  }
+  return { kind: "claude", session: oauthLifecycle.sessionId(), request: oauthLifecycle.uuid(random.bytes(16)), entrypoint: requestHeaders.getEntrypoint(), account: oauthLifecycle.accountUuid() }
+}
+
+function choose(name: string): int uses files, screen, shell, network, random, clock, secrets {
+  const id = identify(name)
+  if (id == null) {
+    return 2
+  }
+  if (id != "anthropic" || !screen.canAsk()) {
+    return save(name)
+  }
+  screen.error("Anthropic: Claude subscription or API key.\n  1  Claude subscription (Pro, Max, Team or Enterprise), signed in in your browser\n  2  Anthropic API key\nChoose 1 or 2:")
+  const picked = screen.readLine()
+  if (picked == "1") {
+    return oauthIndex.signIn()
+  }
+  if (picked == "2") {
+    return save(name)
+  }
+  screen.error("Nothing chosen. Sign-in unchanged.")
+  return 1
+}
+
 function notice(): string uses files {
   const protection = files.system() == "windows" ? "Windows protects each saved key for your user account." : "Mercury stores each key in a file only you can read, inside a folder only you can open."
   return protection + "\nA command a model runs can read what you can read.\nInput is hidden. Cancel to leave sign-in unchanged."
@@ -80,6 +107,9 @@ door function read(id: string, target: route.Target | null): string | null uses 
 door function store(id: string, key: string): int uses screen, secrets {
   try {
     secrets.set(id, key)
+    if (id == "anthropic") {
+      oauthLifecycle.preferKey(true)
+    }
   } catch (e: secrets.Exposed) {
     screen.error("The sign-in store is not private.")
     return 1
@@ -113,8 +143,13 @@ door function list(): int uses screen, secrets {
       if (variable != null && secrets.env(variable) != null) {
         source = variable
       }
-      if (secrets.get(row[0]) != null) {
-        source = source == "" ? "saved" : `${source}, then saved`
+      const saved = secrets.get(row[0]) != null
+      const plan = row[0] == "anthropic" && secrets.get(oauthLifecycle.ACCESS) != null
+      const first = plan && !(saved && oauthLifecycle.preferred())
+      for (const each of [first ? "Claude subscription" : "", saved ? "saved" : "", plan && !first ? "Claude subscription" : ""]) {
+        if (each != "") {
+          source = source == "" ? each : `${source}, then ${each}`
+        }
       }
       if (source != "") {
         screen.print(`${provider.loginName(row[0])}: ${row[1]}, ${source}`)
@@ -139,12 +174,19 @@ door function remove(name: string): int uses screen, secrets {
   if (id == null) {
     return 2
   }
+  const anthropic = id == "anthropic"
   try {
-    if (secrets.get(id) == null) {
+    const plan = anthropic && secrets.get(oauthLifecycle.ACCESS) != null
+    if (secrets.get(id) == null && !plan) {
       screen.error(`No saved sign-in for ${name}.`)
     } else {
-      secrets.remove(id)
-      screen.error("Sign-in removed.")
+      if (secrets.get(id) != null) {
+        secrets.remove(id)
+      }
+      if (anthropic) {
+        oauthLifecycle.forget()
+      }
+      screen.error(plan ? "Sign-in removed, the Claude subscription with it." : "Sign-in removed.")
     }
   } catch (e: secrets.Exposed) {
     screen.error("The sign-in store is not private.")

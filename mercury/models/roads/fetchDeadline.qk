@@ -1,0 +1,25 @@
+type Answered = { status: int, body: string, error: string }
+
+function deadlineBreachLine(provider: string, ms: int): string {
+  return `timed out after ${ms / 1000} s — ${provider} did not answer`
+}
+
+function fetchWithProviderDeadline(provider: string, ms: int, method: string, url: string, headers: Map<string, string>, body: string): Answered uses network {
+  const rest = url.startsWith("https://") ? url.slice(8) : ""
+  const slash = rest.indexOf("/")
+  if (slash <= 0) {
+    return { status: 0, body: "", error: `${url} is not an https address` }
+  }
+  let c = secureio.request(rest.slice(0, slash), method, rest.slice(slash), headers, body, ms)
+  let parts: string[] = []
+  while (!c.done) {
+    const got = secureio.next(c)
+    if (got.length > 0) {
+      parts.push(String.fromCharCode(...got))
+    }
+  }
+  const status = c.http.code
+  const error = c.fault == "timeout" ? deadlineBreachLine(provider, ms) : c.error
+  secureio.close(c)
+  return { status: status, body: parts.join(""), error: status == 0 && error == "" ? `${provider} did not answer` : error }
+}

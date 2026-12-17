@@ -2,6 +2,7 @@ const VERSION = "2023-06-01"
 const PRODUCT = "mercury/1.1.9"
 const SSE = "text/event-stream"
 const FINITE = 16777216
+const REFUSAL = 65536
 
 type Stream = {
   done: bool,
@@ -28,16 +29,16 @@ type Stream = {
 
 type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, error: string, code: int, retry: string, framed: bool }
 
-function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client): Stream uses clock, network, random, secrets {
-  return begin(r, target, headers, limitMs, sender, target.family != "local" && target.port == 443 && same(route.resolve(target.family, r.model), target))
+function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, road: anthropicClient.Road): Stream uses clock, network, random, secrets {
+  return begin(r, target, headers, limitMs, sender, target.family != "local" && target.port == 443 && same(route.resolve(target.family, r.model), target), road)
 }
 
 function local(r: dialog.Request, target: route.Target, limitMs: int): Stream uses files, clock, network, random, secrets {
   const sender = target.wire == "connectwire" ? connectwire.client(files.target(), "", random.bytes(16)) : connectwire.empty()
-  return begin(r, target, new Map(), limitMs, sender, same(route.local(target.wire, target.model, target.port), target))
+  return begin(r, target, new Map(), limitMs, sender, same(route.local(target.wire, target.model, target.port), target), anthropicClient.keyRoad())
 }
 
-function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, routed: bool): Stream uses clock, network, random, secrets {
+function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, routed: bool, road: anthropicClient.Road): Stream uses clock, network, random, secrets {
   let s: Stream = {
     done: false,
     target: target,
@@ -103,7 +104,8 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       wired.set("anthropic-version", VERSION)
       wired.set("x-app", "cli")
       wired.set("anthropic-dangerous-direct-browser-access", "true")
-      body = permits(target, request.effort) ? anthropic.body(request) : null
+      anthropicClient.headers(road, target.model, wired)
+      body = permits(target, request.effort) ? anthropic.body(request, road) : null
     case "responses":
       body = responses.encode(request, target.variant, target.family)
     case "completions":
@@ -147,7 +149,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
         joined.set(name, value)
       }
     }
-    s.tls = secureio.request(target.host, "POST", target.path, joined, payload, limitMs)
+    s.tls = secureio.request(target.host, "POST", target.wire == "anthropic" ? anthropicClient.path(road, target.path) : target.path, joined, payload, limitMs)
   }
   return s
 }
@@ -210,7 +212,7 @@ function next(mut s: Stream): dialog.Event[] uses clock, network, random {
     s.head = true
     const fault = wirefault.http(p.code, p.retry, clock.now())
     if (fault != null) {
-      return stop(s, fault)
+      return stop(s, refusal(s, p, fault))
     }
     if (p.code == 200 && p.media == "application/json" && p.framed && s.target.wire == "completions") {
       s.size = 0
@@ -228,6 +230,20 @@ function next(mut s: Stream): dialog.Event[] uses clock, network, random {
     }
   }
   return out
+}
+
+function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault uses clock, network {
+  let parts: string[] = [String.fromCharCode(...first.body)]
+  let size = first.body.length
+  let done = first.done
+  while (!done && size < REFUSAL) {
+    const p = pull(s)
+    parts.push(String.fromCharCode(...p.body))
+    size += p.body.length
+    done = p.done
+  }
+  const said = wirefault.said(parts.join(""))
+  return said == "" ? fault : { kind: fault.kind, message: `${fault.message} ${said}`, retryMs: fault.retryMs }
 }
 
 function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses clock, network, random {

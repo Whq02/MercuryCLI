@@ -1,0 +1,42 @@
+const EXCHANGE_TIMEOUT_MS = 15000
+
+type Refreshed = { error: string, exchanged: oauthShapesTypes.OAuthTokenExchangeResponse | null }
+
+function said(body: string): string {
+  try {
+    const value = json.parse(body)
+    const error = wirecore.at(value, "error")
+    const word = error != null && error.kind == "string" ? error.string : wirecore.text(error, "type")
+    const message = wirecore.text(value, "error_description") + wirecore.text(error, "message")
+    if (word == "" && message == "") {
+      return ""
+    }
+    return message == "" ? ` (${word})` : word == "" ? `: ${message}` : ` (${word}): ${message}`
+  } catch {
+    return ""
+  }
+}
+
+function tokenHeaders(): Map<string, string> {
+  return { accept: "application/json, text/plain, */*", "content-type": "application/json", "user-agent": requestHeaders.getMercuryUserAgent() }
+}
+
+function refreshOAuthToken(refreshToken: string): Refreshed uses network {
+  const body = `{"grant_type":"refresh_token","refresh_token":"${refreshToken}","client_id":"${oauth.CLIENT_ID}","scope":"${oauth.scopes()}"}`
+  const r = fetchDeadline.fetchWithProviderDeadline("anthropic", EXCHANGE_TIMEOUT_MS, "POST", oauth.TOKEN_URL, tokenHeaders(), body)
+  if (r.status == 0) {
+    return { error: r.error, exchanged: null }
+  }
+  if (r.status != 200) {
+    return { error: `Token refresh failed: HTTP ${r.status}${said(r.body)}`, exchanged: null }
+  }
+  try {
+    const data: oauthShapesTypes.OAuthTokenExchangeResponse = json.parse(r.body)
+    if (data.access_token == "") {
+      return { error: "Token refresh returned no access token", exchanged: null }
+    }
+    return { error: "", exchanged: data }
+  } catch {
+    return { error: "Token refresh returned no access token", exchanged: null }
+  }
+}
