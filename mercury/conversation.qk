@@ -20,7 +20,7 @@ function open(target: route.Target, selector: string, allowed: bool, record: str
   const kept: Kept = { record: record, setting: setting, status: found.status, last: found.last }
   const path = `${record}.turn`
   const present = entries(path) catch (e) {
-    screen.error("cannot open the record")
+    chat.say("cannot open the record")
     return null
   }
   const exists = present.has(path.slice(separator(path) + 1))
@@ -30,25 +30,25 @@ function open(target: route.Target, selector: string, allowed: bool, record: str
   let job = false
   if (exists) {
     const other = files.notes(path) catch (e) {
-      screen.error("cannot open the record")
+      chat.say("cannot open the record")
       return null
     }
     job = other == null
     if (other != null && (found.begun == "" || (other != "" && other != "{\"kind\":\"acp\"}\n"))) {
-      screen.error(`cannot open the record: ${path} is not a turn journal`)
+      chat.say(`cannot open the record: ${path} is not a turn journal`)
       return null
     }
     if (found.begun == "") {
       const saved = aside(path, `${found.turn}`) catch (e) {
-        screen.error("cannot open the record")
+        chat.say("cannot open the record")
         return null
       }
-      screen.error(`The previous turn's record is kept as ${saved}.`)
+      chat.say(`The previous turn's record is kept as ${saved}.`)
       return kept
     }
   }
   const note: Note = json.parse(found.begun) catch (e) {
-    screen.error(`record: ${record} is damaged`)
+    chat.say(`record: ${record} is damaged`)
     return null
   }
   if (note.kind != "begin") {
@@ -63,7 +63,7 @@ function open(target: route.Target, selector: string, allowed: bool, record: str
   } catch (e: NotFound) {
     return lose(kept, note.turn, note.line, `Turn ${note.turn} was in flight when this chat stopped. Its journal is missing. It was interrupted: its outcome is unknown and it was not repeated.`)
   } catch (e: Denied) {
-    screen.error("cannot open the record")
+    chat.say("cannot open the record")
     return null
   }
   return lose(kept, note.turn, note.line, `Turn ${note.turn} was in flight when this chat stopped, under another build of mercury or other options. It was interrupted: its outcome is unknown and it was not repeated. Its record is kept as ${moved}.`)
@@ -71,16 +71,16 @@ function open(target: route.Target, selector: string, allowed: bool, record: str
 
 function read(record: string): Read | null uses files, screen {
   const found = files.notes(record) catch (e) {
-    screen.error("cannot open the record")
+    chat.say("cannot open the record")
     return null
   }
   let text = ""
   if (found == null) {
     const older = aside(record, "older") catch (e) {
-      screen.error("cannot open the record")
+      chat.say("cannot open the record")
       return null
     }
-    screen.error(`The record ${record} was kept as a job's record, by an older mercury or another program, and this build cannot read its turns. It is kept as ${older}, and this chat starts afresh. If that chat was in a turn, the turn was interrupted: its outcome is unknown and nothing was repeated.`)
+    chat.say(`The record ${record} was kept as a job's record, by an older mercury or another program, and this build cannot read its turns. It is kept as ${older}, and this chat starts afresh. If that chat was in a turn, the turn was interrupted: its outcome is unknown and nothing was repeated.`)
   } else {
     text = found
   }
@@ -96,7 +96,7 @@ function read(record: string): Read | null uses files, screen {
   for (const each of text.split("\n")) {
     if (each != "") {
       const note: Note = json.parse(each) catch (e) {
-        screen.error(`record: ${record} is damaged`)
+        chat.say(`record: ${record} is damaged`)
         return null
       }
       switch (note.kind) {
@@ -127,7 +127,7 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: Ke
     return null
   }
   if (found.begun != "") {
-    screen.error("another turn is in progress")
+    chat.say("another turn is in progress")
     return null
   }
   const turn = found.turn + 1
@@ -158,12 +158,12 @@ function pick(target: route.Target, selector: string, allowed: bool, mut kept: K
     return kept
   } catch (e: Interrupted) {
     const moved = aside(`${kept.record}.turn`, `${turn}`) catch (f) {
-      screen.error("cannot open the record")
+      chat.say("cannot open the record")
       return null
     }
     return lose(kept, turn, line, `Turn ${turn} was interrupted at ${e.door}.${e.call}: its outcome is unknown and it was not repeated. Its record is kept as ${moved}.`)
   } catch (e: json.BadJson | json.Mismatch) {
-    screen.error(`record: ${kept.record} is damaged`)
+    chat.say(`record: ${kept.record} is damaged`)
     return null
   }
 }
@@ -175,7 +175,7 @@ function lose(mut kept: Kept, turn: int, line: string, why: string): Kept | null
   if (!keep(kept.record, out.join(""))) {
     return null
   }
-  screen.error(why)
+  chat.say(why)
   kept.status = 1
   kept.last = line
   return kept
@@ -187,7 +187,7 @@ function clear(record: string): bool uses files, screen {
   } catch (e: NotFound) {
     return true
   } catch (e: Denied) {
-    screen.error("cannot write the record")
+    chat.say("cannot write the record")
     return false
   }
   return true
@@ -195,7 +195,7 @@ function clear(record: string): bool uses files, screen {
 
 function keep(record: string, line: string): bool uses files, screen {
   files.note(record, line) catch (e) {
-    screen.error("cannot write the record")
+    chat.say("cannot write the record")
     return false
   }
   return true
