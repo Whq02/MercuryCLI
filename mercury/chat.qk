@@ -1246,7 +1246,7 @@ function paint(mut s: Screen, now: int) uses screen {
   s.columns = columns
   s.rows = rows
   s.painted = now
-  const mark = s.state.busy ? osc.TITLE_FRAMES[(now / osc.TITLE_INTERVAL_MS) % osc.TITLE_FRAMES.length] : osc.TITLE_STATIC_MARK
+  const mark = s.state.busy ? osc.TITLE_FRAMES[(now / osc.TITLE_INTERVAL_MS) % osc.TITLE_FRAMES.length] : glyphs.GLYPH.spark
   if (mark != s.mark) {
     s.mark = mark
     screen.write(osc.setTitle(mark, s.title))

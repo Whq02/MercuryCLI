@@ -3,7 +3,6 @@ const POWERSHELL_TIMEOUT_MS = 5000
 const SET_CLIPBOARD_SCRIPT = "$stdin = [Console]::OpenStandardInput(); $bytes = New-Object System.IO.MemoryStream; $stdin.CopyTo($bytes); Set-Clipboard -Value ([System.Text.Encoding]::UTF8.GetString($bytes.ToArray()))"
 
 const CLEAR_TERMINAL_TITLE = "\x1b]0;\x07"
-const TITLE_STATIC_MARK = "\u{273b}"
 const TITLE_FRAMES = ["\u{2802}", "\u{2810}"]
 const TITLE_INTERVAL_MS = 960
 
