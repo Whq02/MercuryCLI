@@ -78,9 +78,10 @@ function FocusedSessionStatusRow(facts: composer.Facts, columns: int): string {
   const t = useMercuryTokens.tokens()
   const line = statusLine(facts)
   const backHint = escBackHint(facts)
-  const modelWords = modelStatusWords(facts.model, facts.effort)
+  const modelName = engineModel.renderModelChip(facts.model)
+  const modelWords = modelStatusWords(modelName, facts.effort)
   const resting = line == "ready"
-  const head = resting ? restingStatusWords(facts.model, facts.effort) : modelWords
+  const head = resting ? restingStatusWords(modelName, facts.effort) : modelWords
   const rest = resting ? "" : line
   const plan = statusRowPlan({ columns, head, rest, folder: facts.folder, branch: facts.branch, backHint })
   let left = resting

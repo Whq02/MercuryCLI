@@ -1,6 +1,6 @@
 type Look = { prompt: string, indent: string, placeholder: string, hint: string, rows: int, accent: style.Style, ink: style.Style, quiet: style.Style }
 
-type Row = { start: int, end: int, line: int }
+type Row = { start: int, end: int, line: int, lead: int }
 
 type Layout = { shown: string, rows: Row[], at: int, row: int, column: int, margin: int, room: int, width: int }
 
@@ -34,11 +34,13 @@ function layout(text: string, at: int, width: int, look: Look): Layout {
     }
     const first = rows.length
     if (stop - start <= room) {
-      rows.push({ start, end: stop, line })
+      rows.push({ start, end: stop, line, lead: 0 })
     } else {
       const starts = wrap.rows(start == 0 && stop == shown.length ? shown : shown.slice(start, stop), room)
       for (let k = 0; k < starts.length; k += 1) {
-        rows.push({ start: start + starts[k], end: k + 1 < starts.length ? start + starts[k + 1] : stop, line })
+        const from = start + starts[k]
+        const end = k + 1 < starts.length ? start + starts[k + 1] : stop
+        rows.push({ start: from, end, line, lead: k > 0 ? blanks(shown, from, end) : 0 })
       }
     }
     if (cursor >= start && cursor <= stop) {
@@ -46,7 +48,8 @@ function layout(text: string, at: int, width: int, look: Look): Layout {
       while (row + 1 < rows.length && rows[row + 1].start <= cursor) {
         row += 1
       }
-      column = cells.columns(shown, rows[row].start, cursor)
+      const r = rows[row]
+      column = cursor - r.start <= r.lead ? 0 : cells.columns(shown, r.start + r.lead, cursor)
     }
     start = stop + 1
     line += 1
@@ -57,8 +60,8 @@ function layout(text: string, at: int, width: int, look: Look): Layout {
 function offset(l: Layout, row: int, column: int): int {
   const k = row < 0 ? 0 : (row >= l.rows.length ? l.rows.length - 1 : row)
   const r = l.rows[k]
-  const at = cells.fit(l.shown, r.start, r.end, column < 0 ? 0 : column)
-  if (at == r.end && at > r.start && k + 1 < l.rows.length && l.rows[k + 1].line == r.line) {
+  const at = cells.fit(l.shown, r.start + r.lead, r.end, column < 0 ? 0 : column)
+  if (at == r.end && at > r.start + r.lead && k + 1 < l.rows.length && l.rows[k + 1].line == r.line) {
     return grapheme.previous(l.shown, at)
   }
   return at
@@ -76,7 +79,7 @@ function frame(l: Layout, look: Look, previous: Frame): Frame {
   for (let i = 0; i < count; i += 1) {
     const k = top + i
     const r = l.rows[k]
-    const drawn = cells.columns(l.shown, r.start, r.end)
+    const drawn = cells.columns(l.shown, r.start + r.lead, r.end)
     let painted = k == 0 ? prompt : indent
     let used = l.margin + drawn
     if (l.shown.length == 0) {
@@ -84,7 +87,7 @@ function frame(l: Layout, look: Look, previous: Frame): Frame {
       painted += style.paint(placeholder, look.quiet)
       used += cells.width(placeholder)
     } else {
-      painted += style.paint(l.shown.slice(r.start, r.end), look.ink)
+      painted += style.paint(l.shown.slice(r.start + r.lead, r.end), look.ink)
       if (k + 1 == total && l.at == l.shown.length && look.hint != "" && drawn < l.room) {
         const hint = wrap.clip(safe(look.hint), l.room - drawn, "")
         painted += style.paint(hint, look.quiet)
@@ -231,6 +234,14 @@ function safe(text: string): string {
   }
   parts.push(text.slice(from))
   return parts.join("")
+}
+
+function blanks(text: string, from: int, to: int): int {
+  let i = from
+  while (i < to && (text.charCodeAt(i) == 32 || text.charCodeAt(i) == 9)) {
+    i += 1
+  }
+  return i - from
 }
 
 function larger(a: int, b: int): int {
