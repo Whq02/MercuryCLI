@@ -93,14 +93,14 @@ function local(mut t: schema.Tree, b: schema.Table, mut v: Table, given: Local):
     v.whole = word(t, b, v, typekey.INT)
     made.shape = ITEMS
     made.view = word(t, b, v, t.inner[plain])
-    made.title = t.types[plain]
+    made.title = v.views[made.view].name
   } else if (t.forms[plain] == typekey.MAP) {
     v.whole = word(t, b, v, typekey.INT)
     made.shape = PAIRS
     made.view = word(t, b, v, t.inner[plain])
-    made.title = syntax.list(t.types[t.inner[plain]])
+    made.title = v.views[made.view].name
     made.second = word(t, b, v, t.outer[plain])
-    made.named = syntax.list(t.types[t.outer[plain]])
+    made.named = v.views[made.second].name
   } else {
     const held = word(t, b, v, ty)
     const pointee = v.views[held].kind == POINTER ? v.views[held].refer : -1
@@ -148,7 +148,7 @@ function word(t: schema.Tree, b: schema.Table, mut v: Table, ty: int): int {
     v.known.set(ty, same)
     return same
   }
-  const pointer = add(v, POINTER, "", 0, 8, -1)
+  const pointer = add(v, POINTER, ty == typekey.STRING ? "text" : t.types[ty], 0, 8, -1)
   v.known.set(ty, pointer)
   const object = shaped(t, b, v, ty)
   if (object < 0) {
@@ -229,7 +229,7 @@ function kept(t: schema.Tree, b: schema.Table, arm: int): int[] {
 }
 
 function formatters(): int[] {
-  const record = [4, 116, 101, 120, 116, 0x10, 0, 12, 0x22, 4, 116, 101, 120, 116, 0x23, 0x12, 0x60, 0x23, 0, 0x60]
+  const record = [4, 116, 101, 120, 116, 0x11, 0, 12, 0x22, 4, 116, 101, 120, 116, 0x23, 0x12, 0x60, 0x23, 0, 0x60]
   let out: int[] = [1, record.length]
   for (const byte of record) {
     out.push(byte)
@@ -337,28 +337,47 @@ function variables(mut out: int[], locals: Local[], homes: int[], frame: int, of
         if (each.shape == PAIRS) {
           listed(out, each, each.name + ".keys", offsets[each.view], each.title, counted, at, [0x06, 0x23, 32, 0x06])
           listed(out, each, each.name + ".values", offsets[each.second], each.named, counted, at, [0x06, 0x23, 40, 0x06])
+        } else if (each.shape == TEXT) {
+          spelled(out, each, offsets[each.view], counted, at)
         } else {
-          listed(out, each, each.name, offsets[each.view], each.title, counted, at, each.shape == TEXT ? [0x06, 0x23, 24] : [0x06, 0x23, 32, 0x06])
+          listed(out, each, each.name, offsets[each.view], each.title, counted, at, [0x06, 0x23, 32, 0x06])
         }
       }
     }
   }
 }
 
-function listed(mut out: int[], each: Local, name: string, item: int, title: string, counted: int, at: int[], rest: int[]) {
+function spelled(mut out: int[], each: Local, letter: int, counted: int, at: int[]) {
   const array = out.length
   dwarf.uleb(out, FIRST + 4)
-  bytebuf.u32(out, item)
+  bytebuf.u32(out, letter)
   dwarf.uleb(out, FIRST + 6)
   bytebuf.u32(out, counted)
   out.push(0)
   const named = out.length
   dwarf.uleb(out, FIRST + 7)
-  dwarf.string(out, title)
+  dwarf.string(out, each.title)
   bytebuf.u32(out, array)
   dwarf.uleb(out, each.param ? FIRST + 9 : FIRST + 8)
-  dwarf.string(out, name)
+  dwarf.string(out, each.name)
   bytebuf.u32(out, named)
+  expression(out, at, [0x06, 0x23, 24])
+}
+
+function listed(mut out: int[], each: Local, name: string, item: int, title: string, counted: int, at: int[], rest: int[]) {
+  const named = out.length
+  dwarf.uleb(out, FIRST + 7)
+  dwarf.string(out, title)
+  bytebuf.u32(out, item)
+  const array = out.length
+  dwarf.uleb(out, FIRST + 4)
+  bytebuf.u32(out, named)
+  dwarf.uleb(out, FIRST + 6)
+  bytebuf.u32(out, counted)
+  out.push(0)
+  dwarf.uleb(out, each.param ? FIRST + 9 : FIRST + 8)
+  dwarf.string(out, name)
+  bytebuf.u32(out, array)
   expression(out, at, rest)
 }
 

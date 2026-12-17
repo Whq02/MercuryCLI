@@ -2,6 +2,7 @@ const WAIT = 30000
 const LONGEST = 10m
 const FRAMES = 20
 const VARIABLES = 60
+const ITEMS = 20
 const PRINTED = 20000
 
 type Refused = { why: string }
@@ -419,12 +420,47 @@ function locals(mut s: Session, id: int): string uses shell fails Refused {
       for (const variable of items(member(offered(s, "variables", `{"variablesReference":${reference}}`), "variables"))) {
         if (out.length < VARIABLES) {
           const kind = text(member(variable, "type"))
-          out.push(prompts.local(kind, text(member(variable, "name")), text(member(variable, "value"))))
+          out.push(prompts.local(kind, text(member(variable, "name")), shown(s, variable, 2, id)))
         }
       }
     }
   }
   return prompts.locals(out)
+}
+
+function shown(mut s: Session, variable: json.Value, depth: int, frame: int): string uses shell fails Refused {
+  const value = text(member(variable, "value"))
+  const reference = count(member(variable, "variablesReference"))
+  const quoted = value.startsWith("0x") ? value.indexOf(" \"") : -1
+  if (quoted > 0) {
+    return value.slice(quoted + 1)
+  }
+  if (reference <= 0 || depth == 0 || value.startsWith("\"")) {
+    return value
+  }
+  const children = listing(s, reference)
+  const pointee = value.startsWith("0x") && children.length == 1 ? listing(s, count(member(children[0], "variablesReference"))) : children
+  if (value.startsWith("0x") && pointee.length == 2 && text(member(pointee[0], "name")) == "length" && text(member(pointee[1], "name")) == "text") {
+    const spelled = text(member(offered(s, "evaluate", `{"expression":"(char *)((struct text *)${value})->text","frameId":${frame},"context":"watch"}`), "result"))
+    const at = spelled.indexOf("\"")
+    return at < 0 ? value : spelled.slice(at)
+  }
+  let parts: string[] = []
+  let listed = true
+  for (const child of children) {
+    const name = text(member(child, "name"))
+    listed = listed && (name.startsWith("[") || name.length > 0 && name.charCodeAt(0) >= 48 && name.charCodeAt(0) <= 57)
+    if (parts.length < ITEMS) {
+      parts.push(listed ? shown(s, child, depth - 1, frame) : `${name} = ${shown(s, child, depth - 1, frame)}`)
+    } else if (parts.length == ITEMS) {
+      parts.push("…")
+    }
+  }
+  return listed ? `[${parts.join(", ")}]` : `{${parts.join(", ")}}`
+}
+
+function listing(mut s: Session, reference: int): json.Value[] uses shell fails Refused {
+  return reference > 0 ? items(member(offered(s, "variables", `{"variablesReference":${reference}}`), "variables")) : []
 }
 
 function evaluate(mut s: Session, expression: string, id: int): string uses shell fails Refused {
