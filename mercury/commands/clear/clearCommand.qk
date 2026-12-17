@@ -1,0 +1,10 @@
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+  const now = clock.now()
+  if (!conversation.cleared(chatting.kept, now)) {
+    chatting.status = 1
+    return "done"
+  }
+  chatting.pending = null
+  chat.renewed(conversation.history(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), now)
+  return "done"
+}

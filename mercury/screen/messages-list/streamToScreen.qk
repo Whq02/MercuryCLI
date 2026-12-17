@@ -19,6 +19,7 @@ type Live = {
   blocks: Block[],
   output: string,
   fault: string,
+  label: string,
   asked: dialog.Turn | null,
   running: string[],
   starts: int[],
@@ -26,7 +27,7 @@ type Live = {
 }
 
 function idle(): Live {
-  return { busy: false, began: 0, mode: "requesting", received: 0, first: 0, outputTokens: 0, rate: 0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", fault: "", asked: null, running: [], starts: [], results: [] }
+  return { busy: false, began: 0, mode: "requesting", received: 0, first: 0, outputTokens: 0, rate: 0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", fault: "", label: "", asked: null, running: [], starts: [], results: [] }
 }
 
 function start(at: int): Live {
@@ -40,6 +41,10 @@ function ended(l: Live): Live {
 function failed(mut l: Live, text: string, asked: dialog.Turn | null) {
   l.fault = text
   l.asked = asked
+}
+
+function labelled(mut l: Live, text: string) {
+  l.label = text
 }
 
 function output(mut l: Live, text: string) {

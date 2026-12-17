@@ -3,10 +3,13 @@ type Note =
   | { kind: "begin", turn: int, build: string, setting: string, line: string, parts: dialog.Part[], effort?: string }
   | { kind: "end", turn: int, status: int, user: int, model: int, turns: dialog.Turn[] }
   | { kind: "lost", turn: int, line: string }
+  | { kind: "clear", at: int }
+  | { kind: "fold", at: int, summary: string, folded: int }
+  | { kind: "title", at: int, title: string }
 
 type Begin = { turn: int, line: string, parts: dialog.Part[], effort?: string }
 
-type Past = { history: dialog.Turn[], user: int, model: int }
+type Past = { history: dialog.Turn[], user: int, model: int, title: string, began: int }
 
 type Kept = { record: string, setting: string, status: int, last: string, effort: string }
 
@@ -273,7 +276,7 @@ function sent(record: string): string[] uses files {
 }
 
 function recall(before: string): Past fails json.BadJson | json.Mismatch {
-  let past: Past = { history: [], user: 0, model: 0 }
+  let past: Past = { history: [], user: 0, model: 0, title: "", began: 0 }
   for (const text of before.split("\n")) {
     if (text != "") {
       const note: Note = json.parse(text)
@@ -286,10 +289,50 @@ function recall(before: string): Past fails json.BadJson | json.Mismatch {
           past.model = note.model
         case "lost":
           past.history.push({ role: "user", parts: [dialog.text(prompts.lost(note.line))] })
+        case "clear":
+          past.history = []
+          past.title = ""
+          past.began = note.at
+        case "fold":
+          past.history = [{ role: "user", parts: [dialog.text(prompts.foldSummaryMessage(note.summary))], at: note.at }]
+        case "title":
+          past.title = note.title
       }
     }
   }
   return past
+}
+
+function past(record: string): Past uses files {
+  const empty: Past = { history: [], user: 0, model: 0, title: "", began: 0 }
+  const text = files.notes(record) catch (e) {
+    return empty
+  }
+  if (text == null) {
+    return empty
+  }
+  const found = recall(text) catch (e) {
+    return empty
+  }
+  return found
+}
+
+function cleared(kept: Kept, at: int): bool uses files, screen {
+  return keep(kept.record, `{"kind":"clear","at":${at}}`)
+}
+
+function folded(kept: Kept, at: int, summary: string, count: int): bool uses files, screen {
+  let out: string[] = [`{"kind":"fold","at":${at}`]
+  text("summary", summary, out)
+  out.push(`,"folded":${count}}`)
+  return keep(kept.record, out.join(""))
+}
+
+function titled(kept: Kept, at: int, title: string): bool uses files, screen {
+  let out: string[] = [`{"kind":"title","at":${at}`]
+  text("title", title, out)
+  out.push("}")
+  return keep(kept.record, out.join(""))
 }
 
 function ended(turn: int, status: int, turns: dialog.Turn[], user: int, model: int): string {

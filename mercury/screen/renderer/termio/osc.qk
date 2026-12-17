@@ -1,0 +1,62 @@
+const SUBPROCESS_TIMEOUT_MS = 2000
+const POWERSHELL_TIMEOUT_MS = 5000
+const SET_CLIPBOARD_SCRIPT = "$stdin = [Console]::OpenStandardInput(); $bytes = New-Object System.IO.MemoryStream; $stdin.CopyTo($bytes); Set-Clipboard -Value ([System.Text.Encoding]::UTF8.GetString($bytes.ToArray()))"
+
+type ClipboardReceipt = { sequence: string, settled: string[], noRoad: bool, confirmation: string }
+
+function runNative(command: string, input: string, limit: int): bool uses shell {
+  try {
+    const child = shell.start(command)
+    shell.write(child, input)
+    const done = shell.wait(child, limit)
+    return done.code == 0
+  } catch (e: shell.NotStarted | shell.Closed | shell.TimedOut) {
+    return false
+  }
+}
+
+function copyNative(text: string, system: string): string uses shell {
+  if (system == "macos") {
+    const effective = shell.env("LC_ALL") ?? shell.env("LC_CTYPE") ?? shell.env("LANG") ?? ""
+    const lower = effective.toLowerCase()
+    const utf = lower.includes("utf-8") || lower.includes("utf8")
+    return runNative(utf ? "pbcopy" : "LC_ALL=en_US.UTF-8 pbcopy", text, SUBPROCESS_TIMEOUT_MS) ? "pbcopy" : ""
+  }
+  if (system == "linux") {
+    for (const tool of [["wl-copy", "wl-copy"], ["xclip", "xclip -selection clipboard"], ["xsel", "xsel --clipboard --input"]]) {
+      if (runNative(tool[1], text, SUBPROCESS_TIMEOUT_MS)) {
+        return tool[0]
+      }
+    }
+    return ""
+  }
+  if (runNative(`powershell -NoProfile -NonInteractive -Command "${SET_CLIPBOARD_SCRIPT}"`, text, POWERSHELL_TIMEOUT_MS)) {
+    return "powershell"
+  }
+  return ""
+}
+
+function setClipboardWithReceipt(text: string, system: string): ClipboardReceipt uses shell {
+  let settled: string[] = []
+  const native = shell.env("SSH_CONNECTION") != null ? "" : copyNative(text, system)
+  if (native != "") {
+    settled.push(native)
+  }
+  let tmux = false
+  if (shell.env("TMUX") != null) {
+    tmux = runNative(shell.env("LC_TERMINAL") == "iTerm2" ? "tmux load-buffer -" : "tmux load-buffer -w -", text, SUBPROCESS_TIMEOUT_MS)
+    if (tmux) {
+      settled.push("tmux-buffer")
+    }
+  }
+  const encoded = wirebase64.encode(text.bytes())
+  const plain = `\x1b]52;c;${encoded}\x07`
+  const sequence = tmux ? `\x1bPtmux;\x1b${plain}\x1b\\` : plain
+  const dropped = shell.env("TERM_PROGRAM") == "Apple_Terminal"
+  return {
+    sequence,
+    settled,
+    noRoad: settled.length == 0 && dropped,
+    confirmation: settled.length > 0 ? `copied (${settled.join(" + ")})` : "offered to the terminal via OSC 52 \u{2014} delivery depends on your terminal"
+  }
+}

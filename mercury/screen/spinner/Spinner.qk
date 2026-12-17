@@ -100,8 +100,8 @@ function lastToolKind(l: streamToScreen.Live): string {
 function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: int, columns: int, inWorkCapsule: bool): string[] {
   const elapsedMs = l.began == 0 ? 0 : max(0, now - l.began)
   const active = activeTool(l)
-  let label = ""
-  if (active != null) {
+  let label = l.label
+  if (label == "" && active != null) {
     label = toolViewsRegistry.toolVerbFor(active.name, toolViewsRegistry.parsed(active.text))
   }
   const rawMessage = label != "" ? label : spinnerVerbs.sampleSpinnerVerb(spinnerVerbs.spinnerVerbTags(l.mode, elapsedMs, lastToolKind(l)), l.began + elapsedMs / WHIMSY_ROTATE_MS)

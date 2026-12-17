@@ -1,0 +1,126 @@
+const TOOL_RESULT_CHARACTER_LIMIT = 2000
+
+type ExportTool = { name: string, input: json.Value, result: string | null }
+
+type ExportMessage = { role: string, at: string, text: string, tools: ExportTool[] }
+
+type ExportSession = { id: string, started: string | null, cwd: string, models: string[] }
+
+type TranscriptExport = { session: ExportSession, messages: ExportMessage[] }
+
+function stamp(at: int | null): string {
+  if (at == null) {
+    return ""
+  }
+  return dates.format(at) ?? ""
+}
+
+function truncate(text: string): string {
+  if (text.length <= TOOL_RESULT_CHARACTER_LIMIT) {
+    return text
+  }
+  const end = utf8.start(text, TOOL_RESULT_CHARACTER_LIMIT)
+  return `${text.slice(0, end)}\n[${text.length - end} characters cut]`
+}
+
+function transcriptExport(history: dialog.Turn[], id: string, cwd: string, model: string): TranscriptExport {
+  let results: Map<string, string> = new Map()
+  let paired: Map<string, bool> = new Map()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "result") {
+        results.set(part.id, part.text)
+      }
+    }
+  }
+  let rows: ExportMessage[] = []
+  let started: string | null = null
+  for (const turn of history) {
+    const at = stamp(turn.at)
+    if (started == null && at != "") {
+      started = at
+    }
+    let texts: string[] = []
+    let used: ExportTool[] = []
+    for (const part of turn.parts) {
+      if (part.kind == "text") {
+        texts.push(part.text)
+      } else if (part.kind == "image") {
+        texts.push("[image]")
+      } else if (part.kind == "call") {
+        const result = results.get(part.id)
+        if (result != null) {
+          paired.set(part.id, true)
+        }
+        used.push({ name: part.name, input: toolViewsRegistry.parsed(part.text), result: result == null ? null : truncate(redactSecrets.redact(result)) })
+      } else if (part.kind == "result" && !paired.has(part.id)) {
+        rows.push({ role: "tool", at, text: truncate(redactSecrets.redact(part.text)), tools: [] })
+      }
+    }
+    const text = redactSecrets.redact(texts.join("\n"))
+    if (text != "" || used.length > 0) {
+      rows.push({ role: turn.role, at, text, tools: used })
+    }
+  }
+  return { session: { id, started, cwd, models: [model] }, messages: rows }
+}
+
+function transcriptExportText(document: TranscriptExport): string {
+  let header = [`Session: ${document.session.id}`]
+  const started = document.session.started
+  if (started != null) {
+    header.push(`Started: ${started}`)
+  }
+  header.push(`Directory: ${document.session.cwd}`)
+  if (document.session.models.length > 0) {
+    header.push(`Models: ${document.session.models.join(", ")}`)
+  }
+  let blocks = [header.join("\n")]
+  for (const message of document.messages) {
+    let lines = [`${message.role} \u{b7} ${message.at}`]
+    if (message.text != "") {
+      lines.push(message.text)
+    }
+    for (const tool of message.tools) {
+      lines.push(`Tool: ${tool.name}\nInput: ${redactSecrets.redact(json.stringify(tool.input))}\nResult: ${tool.result ?? "[pending]"}`)
+    }
+    blocks.push(lines.join("\n"))
+  }
+  return `${blocks.join("\n\n")}\n`
+}
+
+function forceTxtExtension(name: string): string {
+  if (name.endsWith(".txt")) {
+    return name
+  }
+  const slash = max(name.lastIndexOf("/"), name.lastIndexOf("\\"))
+  const dot = name.lastIndexOf(".")
+  return `${dot > slash ? name.slice(0, dot) : name}.txt`
+}
+
+function sessionName(record: string): string {
+  const cut = max(record.lastIndexOf("/"), record.lastIndexOf("\\"))
+  return cut < 0 ? record : record.slice(cut + 1)
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen {
+  const trimmed = args.trim()
+  if (trimmed == "") {
+    chat.note("/export FILENAME.txt or FILENAME.json saves the conversation")
+    return "done"
+  }
+  const asJson = trimmed.toLowerCase().endsWith(".json")
+  const cwd = shell.env("PWD") ?? "."
+  const document = transcriptExport(conversation.history(chatting.kept.record), sessionName(chatting.kept.record), cwd, chatting.selector)
+  const content = asJson ? `${json.stringify(document)}\n` : transcriptExportText(document)
+  const name = asJson ? trimmed : forceTxtExtension(trimmed)
+  const path = name.startsWith("/") ? name : `${cwd}/${name}`
+  try {
+    files.write(path, content)
+    chat.note(`Conversation exported to: ${path}`)
+  } catch (e: NotFound | Denied) {
+    chatting.status = 1
+    chat.note(`Failed to export the conversation: cannot write ${e.path}`)
+  }
+  return "done"
+}

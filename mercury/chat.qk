@@ -681,6 +681,22 @@ door function failed(text: string) uses screen {
   }
 }
 
+door function renewed(history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen {
+  if (app != null) {
+    app.state.messages = Messages.start()
+    app.state.live = streamToScreen.idle()
+    finish(app, history, usage, now)
+  }
+}
+
+door function labelled(text: string) {
+  if (app != null) {
+    let live = app.state.live
+    streamToScreen.labelled(live, text)
+    app.state.live = live
+  }
+}
+
 door function switched(model: string, effort: string, usage: providerUsage.ActiveSourceUsage) {
   if (app != null) {
     app.state.model = model

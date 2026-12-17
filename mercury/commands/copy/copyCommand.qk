@@ -1,0 +1,124 @@
+const LOOK_BACK_CAP = 20
+
+function collectReplies(history: dialog.Turn[]): string[] {
+  let replies: string[] = []
+  let open: string[] = []
+  for (let i = history.length - 1; i >= 0 && replies.length < LOOK_BACK_CAP; i -= 1) {
+    const turn = history[i]
+    if (turn.role == "user") {
+      let results = false
+      for (const part of turn.parts) {
+        if (part.kind == "result") {
+          results = true
+        }
+      }
+      if (!results && open.length > 0) {
+        replies.push(open.join("\n\n"))
+        open = []
+      }
+      continue
+    }
+    let texts: string[] = []
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.text != "") {
+        texts.push(part.text)
+      }
+    }
+    open = [...texts, ...open]
+  }
+  if (open.length > 0 && replies.length < LOOK_BACK_CAP) {
+    replies.push(open.join("\n\n"))
+  }
+  return replies
+}
+
+function fencedCodeBlocks(text: string): string[] {
+  let blocks: string[] = []
+  let open: fence.Fence | null = null
+  let body: string[] = []
+  for (const line of text.split("\n")) {
+    if (open == null) {
+      open = fence.open(line)
+      body = []
+    } else if (fence.closes(open, line)) {
+      blocks.push(body.join("\n"))
+      open = null
+    } else {
+      body.push(fence.strip(open, line))
+    }
+  }
+  if (open != null) {
+    blocks.push(body.join("\n"))
+  }
+  return blocks
+}
+
+function lastFencedCodeBlock(replies: string[]): string | null {
+  for (const reply of replies) {
+    const blocks = fencedCodeBlocks(reply)
+    if (blocks.length > 0) {
+      return blocks[blocks.length - 1]
+    }
+  }
+  return null
+}
+
+function characters(text: string): int {
+  let count = 0
+  for (const _ of text) {
+    count += 1
+  }
+  return count
+}
+
+function copied(text: string, system: string): string uses shell, screen {
+  const receipt = osc.setClipboardWithReceipt(text, system)
+  screen.write(receipt.sequence)
+  const n = characters(text)
+  if (receipt.settled.length > 0) {
+    return `copied \u{b7} ${n} characters`
+  }
+  if (receipt.noRoad) {
+    return "nothing copied: no clipboard tool answered and this terminal takes no clipboard writes"
+  }
+  return `copied through the terminal \u{b7} ${n} characters (if nothing pastes, allow clipboard writes in your terminal)`
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen {
+  const replies = collectReplies(conversation.history(chatting.kept.record))
+  const trimmed = args.trim()
+  let text = ""
+  if (trimmed == "code") {
+    const block = lastFencedCodeBlock(replies)
+    if (block == null) {
+      chat.note(replies.length == 0 ? "nothing to copy yet: no reply in this session" : "nothing to copy: no fenced code block in the recent replies")
+      return "done"
+    }
+    text = block
+  } else {
+    let offset = 0
+    if (trimmed != "") {
+      const n = parseInt(trimmed)
+      if (n == null || n < 1) {
+        chat.note(`/copy takes a whole number (1 is the last reply) or code; received: ${trimmed}`)
+        return "done"
+      }
+      offset = n - 1
+    }
+    if (replies.length == 0) {
+      chat.note("nothing to copy yet: no reply in this session")
+      return "done"
+    }
+    if (offset >= replies.length) {
+      chat.note(replies.length == 1 ? "only 1 reply to copy" : `only ${replies.length} replies to copy`)
+      return "done"
+    }
+    text = replies[offset]
+  }
+  const line = copied(text, files.system())
+  if (line.startsWith("nothing")) {
+    chatting.status = 1
+  }
+  chat.note(line)
+  return "done"
+}
