@@ -76,7 +76,7 @@ bundled changelog is the one source; the page points at it.
 | v1.1.7 | published 2026-12-14 | [1.1.7.md](1.1.7.md) |
 | v1.1.8 | published 2026-12-15 | [1.1.8.md](1.1.8.md) |
 | v1.1.9 | published 2026-12-15 | [1.1.9.md](1.1.9.md) |
-| v1.1.10 | ready for the tag | [1.1.10.md](1.1.10.md) |
+| v1.1.10 | published 2026-12-17 | [1.1.10.md](1.1.10.md) |
 | v1.1.11 | queued | [1.1.11.md](1.1.11.md) |
 
 How a version moves: work lands on `working`; a release folds `working` into
