@@ -1,0 +1,45 @@
+type CrewmateIdentity = { address: string, viewed: bool, live: bool, running: int, model: string, effort: string | null, next: string, contextPercent: int | null }
+
+function crewmateContextPercent(crewmate: useCrewmateView.CrewmateInView): int | null {
+  const facts = crewmate.facts
+  if (facts == null) {
+    return null
+  }
+  const tokens = facts.tokens
+  const context: int | null = tokens == null ? null : tokens.context
+  if (context == null || facts.selector == "") {
+    return null
+  }
+  const window = factsCapabilities.getContextWindowForModel(facts.selector)
+  return window > 0 ? (context * 100 + window / 2) / window : null
+}
+
+function useCrewmateIdentity(state: AppStateStore.AppState): CrewmateIdentity | null {
+  const viewed = useCrewmateView.useViewedCrewmate(state)
+  const target = useCrewmateView.useComposerCrewmate(state)
+  const crewmate: useCrewmateView.CrewmateInView | null = viewed != null ? viewed : target
+  if (crewmate == null) {
+    return null
+  }
+  const facts = crewmate.facts
+  const model: string | null = facts == null ? null : facts.model
+  return {
+    address: viewed == null ? `main chat: ${crewmate.name}` : `viewing ${viewed.name}`,
+    viewed: viewed != null,
+    live: useCrewmateView.crewmateLive(crewmate),
+    running: crewmate.running,
+    model: model == null ? "model unreported" : model,
+    effort: facts == null ? null : facts.effort,
+    next: nextOf(state, crewmate.taskId),
+    contextPercent: crewmateContextPercent(crewmate)
+  }
+}
+
+function nextOf(state: AppStateStore.AppState, taskId: string): string {
+  for (const seat of state.crew) {
+    if (seat.name == taskId && seat.next != "") {
+      return ` \u{2192} ${seat.next} next turn`
+    }
+  }
+  return ""
+}

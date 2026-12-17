@@ -1,0 +1,50 @@
+type ScrollMemory = { scroll: int, cursor: string, opened: string[] }
+
+type Swap = { shown: string, memories: Map<string, ScrollMemory> }
+
+const LEAD_VIEW_KEY = ""
+
+function start(): Swap {
+  return { shown: LEAD_VIEW_KEY, memories: new Map() }
+}
+
+function rememberScroll(state: AppStateStore.AppState): ScrollMemory {
+  return { scroll: state.messages.scroll, cursor: state.messages.cursor, opened: state.pointer.opened }
+}
+
+function restoreScroll(mut state: AppStateStore.AppState, memory: ScrollMemory | null) {
+  state.messages.scroll = memory == null ? 0 : memory.scroll
+  state.messages.cursor = memory == null ? "" : memory.cursor
+  state.pointer.opened = memory == null ? [] : memory.opened
+  state.pointer.selection = selection.idle()
+  state.pointer.hold = null
+}
+
+function placed(mut state: AppStateStore.AppState) {
+  const viewKey = state.viewingCrewmateTaskId ?? LEAD_VIEW_KEY
+  if (viewKey == state.transcriptSwap.shown) {
+    return
+  }
+  state.transcriptSwap.memories.set(state.transcriptSwap.shown, rememberScroll(state))
+  state.transcriptSwap.shown = viewKey
+  restoreScroll(state, state.transcriptSwap.memories.get(viewKey))
+}
+
+function TranscriptSwap(state: AppStateStore.AppState): AppStateStore.AppState {
+  const crewmate = useCrewmateView.useViewedCrewmate(state)
+  const transcript = useCrewmateTranscript.useCrewmateTranscript(state, crewmate)
+  if (crewmate == null || transcript == null) {
+    return state
+  }
+  return {
+    ...state,
+    history: transcript.messages,
+    live: streamToScreen.idle(),
+    fold: null,
+    notices: [],
+    messages: { ...state.messages, expanded: true },
+    crewmatePlate: { agent: crewmate.name, user: crewmateWords.operatorPlateName(crewmate.name) },
+    queued: transcript.queued,
+    transcriptNote: transcript.state == "ready" ? "" : transcript.state == "reading" ? useCrewmateTranscript.CREWMATE_TRANSCRIPT_READING : (transcript.error ?? useCrewmateTranscript.CREWMATE_TRANSCRIPT_EMPTY)
+  }
+}

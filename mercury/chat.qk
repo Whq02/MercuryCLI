@@ -9,12 +9,14 @@ const INDEX = 100
 const PASTE = 1048576
 const NOTICE = 4000
 const RECEIPT = 8000
+const CREW = 80
+const BOARD = 500
 
 type Session = { user: int, model: int, crew: crew.Crew, rules: string }
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState }
 
 type Act = { kind: "none" | "submit" | "board" | "order" | "close", text: string }
 
@@ -216,6 +218,7 @@ function direct(line: string, mut request: dialog.Request, mut session: Session,
 function answer(target: route.Target, mut request: dialog.Request, mut session: Session, allowed: bool): int uses files, shell, screen, network, clock, random, secrets {
   while (true) {
     try {
+      crew.parked(session.crew, "")
       const asking = conversation.tailed(request, session.rules)
       const reply = session.crew.name == crew.LEAD ? provider.ask(target, asking) : provider.receive(target, asking, false)
       const fault = reply.fault
@@ -231,6 +234,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         }
         if (crew.halted(request.seat ?? "")) {
           request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
+          crew.spoken(session.crew, request.history)
           return 130
         }
         const retry = fault.retryMs < 0 ? "" : ` Retry after ${fault.retryMs} ms.`
@@ -243,6 +247,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       }
       request.history.push({ role: "assistant", parts: reply.parts, at: clock.now(), usage: reply.usage })
       crew.replied(session.crew, reply.usage)
+      crew.spoken(session.crew, request.history)
       const halted = crew.halted(request.seat ?? "")
       let results: dialog.Part[] = []
       for (const part of reply.parts) {
@@ -254,6 +259,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
           } else if (input.kind == "result") {
             results.push(input)
           } else {
+            crew.parked(session.crew, part.name)
             crew.running(session.crew, part)
             const result = crew.owns(part.name) ? crew.call(part, request.tools, session) : invoke(input, request.tools, `${crew.who(session.crew)} ${session.model}`, allowed, target, request.seat ?? "")
             crew.finished(session.crew, result)
@@ -265,6 +271,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         return 0
       }
       request.history.push({ role: "user", parts: results, at: clock.now() })
+      crew.spoken(session.crew, request.history)
       if (halted || crew.halted(request.seat ?? "")) {
         request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE)], at: clock.now() })
         return 130
@@ -428,9 +435,6 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
       screen.error(end())
       return 70
     }
-    if (chatting.status == 130 && crew.crewStillRunningLine() != "") {
-      note(crew.crewStillRunningLine())
-    }
     settled(conversation.history(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), clock.now())
   }
 }
@@ -472,6 +476,9 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     const text = copied()
     if (text != "") {
       copy(text)
+    }
+    if (boarding(clock.now())) {
+      boarded(crew.boardRows())
     }
   }
   return 0
@@ -617,7 +624,7 @@ door function begin(capture: bool, system: string, xtermJs: bool): bool uses scr
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.focusOn() + mouseCapture.armScrollInput(capture, system))
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs) }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs) }
   return true
 }
 
@@ -977,8 +984,74 @@ door function view(text: string) uses screen {
 
 door function crewed(seats: helmLanesModelTypes.CrewSeat[]) {
   if (app != null) {
-    app.state.crew = seats
+    app.state.crew = seats.filter(seat => !seat.cleared)
   }
+}
+
+door function talked(name: string, history: dialog.Turn[]) {
+  if (app != null) {
+    app.state.talks.set(name, history)
+    let queue = app.state.crewQueue
+    crewmateQueue.pruneLandedCrewmateLines(queue, name, useCrewmateTranscript.landedUserTexts(history))
+    app.state.crewQueue = queue
+  }
+}
+
+door function delivered(name: string, text: string, told: crew.Told) {
+  if (app != null) {
+    let state = app.state
+    useComposerSubmit.delivered(state, name, text, told.outcome, told.detail)
+    app.state = state
+  }
+}
+
+door function resumed(name: string, why: string) {
+  if (app != null) {
+    let state = app.state
+    CrewView.resumed(state, name, why)
+    app.state = state
+  }
+}
+
+door function paused(closed: bool, gate: pauseGate.PauseGateState) {
+  if (app != null) {
+    app.state.pauseGate = gate
+    app.state.crewView.doorNote = crewPauseDoor.crewPauseDoorNote(closed)
+  }
+}
+
+door function waited(words: string) {
+  if (app != null) {
+    app.state.status = words
+  }
+}
+
+door function boarding(now: int): bool {
+  if (app == null || !crewView.isCrewViewOpen(app.state) || !app.state.crewView.boardTab || now - app.boarded < BOARD) {
+    return false
+  }
+  app.boarded = now
+  return true
+}
+
+door function boarded(rows: boardChat.ChatRow[]) {
+  if (app != null) {
+    app.state.boardRows = rows
+  }
+}
+
+door function addressed(): string {
+  return app == null ? "" : (selectors.pickerAddress(app.state) ?? "")
+}
+
+door function crewViewed(): bool {
+  if (app == null) {
+    return false
+  }
+  let state = app.state
+  crewView.openCrewView(state)
+  app.state = state
+  return true
 }
 
 door function running(call: dialog.Part) {
@@ -1030,7 +1103,16 @@ function finish(mut s: Screen, history: dialog.Turn[], usage: providerUsage.Acti
 function advance(mut s: Screen, bytes: string, now: int): int uses screen {
   press(s, bytes, now)
   paint(s, now)
-  return s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : IDLE
+  return s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : IDLE
+}
+
+function queued(mut s: Screen, line: string, fromKeybinding: bool) {
+  let state = s.state
+  const forward = useComposerSubmit.submit(state, line, fromKeybinding)
+  s.state = state
+  if (forward != null) {
+    s.lines.push(forward)
+  }
 }
 
 function heard(mut s: Screen, event: dialog.Event, now: int) uses screen {
@@ -1072,7 +1154,7 @@ function press(mut s: Screen, bytes: string, now: int) {
     if (heard.name == "focus" || heard.name == "blur") {
       let hand = s.state.pointer
       if (pointer.focus(hand, heard.name == "focus", now)) {
-        s.copying = pane.text(s.state, s.pane.width)
+        s.copying = pane.text(CrewmateTranscript.TranscriptSwap(s.state), s.pane.width)
       }
       s.state.pointer = hand
       if (heard.name == "focus") {
@@ -1121,7 +1203,7 @@ function press(mut s: Screen, bytes: string, now: int) {
         s.opens = now + pointer.MULTI_CLICK_WINDOW_MS
       }
       if (did.copy) {
-        s.copying = pane.text(s.state, s.pane.width)
+        s.copying = pane.text(CrewmateTranscript.TranscriptSwap(s.state), s.pane.width)
       }
       if (did.action != "") {
         let state = s.state
@@ -1130,7 +1212,7 @@ function press(mut s: Screen, bytes: string, now: int) {
         state.composer = composer.noted(before, state.composer, now)
         s.state = state
         if (line != null) {
-          s.lines.push(line)
+          queued(s, line, true)
         }
       }
       continue
@@ -1143,7 +1225,7 @@ function press(mut s: Screen, bytes: string, now: int) {
     if (selection.held(s.state.pointer.selection)) {
       const copies = key.name == "text" && key.ctrl && key.text == "c" && !key.alt
       if (copies) {
-        s.copying = pane.text(s.state, s.pane.width)
+        s.copying = pane.text(CrewmateTranscript.TranscriptSwap(s.state), s.pane.width)
       }
       if (copies || (!key.shift && !key.alt)) {
         s.state.pointer.selection = selection.idle()
@@ -1153,9 +1235,10 @@ function press(mut s: Screen, bytes: string, now: int) {
       }
     }
     if (!covered && (Messages.holds(s.state.messages) || (key.name == "up" && key.shift))) {
-      let state = s.state
-      const steered = Messages.steer(state, key, s.pane.width, height)
-      s.state = state
+      let view = CrewmateTranscript.TranscriptSwap(s.state)
+      const steered = Messages.steer(view, key, s.pane.width, height)
+      s.state.messages = { ...view.messages, expanded: s.state.messages.expanded }
+      s.state.pointer = view.pointer
       if (steered) {
         continue
       }
@@ -1165,21 +1248,42 @@ function press(mut s: Screen, bytes: string, now: int) {
       const railed = helmFocus.press(state, key, composer.emptyPlainPrompt(state.composer), now)
       s.state = state
       if (railed.run != "") {
-        s.lines.push(railed.run)
+        queued(s, railed.run, true)
       }
       if (railed.handled) {
         continue
       }
     }
+    const viewing = !covered && s.state.viewingCrewmateTaskId != null
+    if (viewing && key.name == "escape") {
+      const listed = composer.suggested(s.state.composer, frame.facts(s.state))
+      let state = s.state
+      if (listed.suggestions.length == 0 && listed.files.length == 0 && useComposerRawKeys.escape(state)) {
+        s.state = state
+        continue
+      }
+    }
+    if (viewing && key.name == "text" && key.ctrl && key.text == "c" && !key.alt) {
+      let state = s.state
+      interruptKeys.interrupt(state)
+      s.state = state
+    }
     const pressed = composer.press(s.state.composer, key, frame.facts(s.state), s.columns, s.rows)
     s.state.composer = pressed.composer
     switch (pressed.act) {
       case "submit":
-        s.lines.push(pressed.text)
+        queued(s, pressed.text, false)
       case "close":
         s.closing = true
       case "interrupt":
-        s.stopping = true
+        if (!viewing) {
+          if (!s.stopping) {
+            let state = s.state
+            interruptKeys.interruptTurnOf(state)
+            s.state = state
+          }
+          s.stopping = true
+        }
       case "redraw":
         s.previous = compositor.start()
       case "other":
@@ -1190,10 +1294,16 @@ function press(mut s: Screen, bytes: string, now: int) {
         s.state.messages = messages
       case "popup":
         let state = s.state
-        const line = Settings.press(state, key, s.popup)
-        s.state = state
-        if (line != "") {
-          s.lines.push(line)
+        const slot = s.slot
+        if (crewView.isCrewViewOpen(state) && slot != null) {
+          CrewView.press(state, key, slot.width - CrewViewSlot.CREW_VIEW_CHROME, slot.rows)
+          s.state = state
+        } else {
+          const line = Settings.press(state, key, s.popup)
+          s.state = state
+          if (line != "") {
+            queued(s, line, true)
+          }
         }
       case "edit":
     }
@@ -1206,7 +1316,7 @@ function press(mut s: Screen, bytes: string, now: int) {
     Messages.wheel(messages, notches, height)
     messages.scroll = max(0, messages.scroll + dragged + rolled)
     s.state.messages = messages
-    s.state.messages.scroll = pane.reach(s.state, s.pane.width, height)
+    s.state.messages.scroll = pane.reach(CrewmateTranscript.TranscriptSwap(s.state), s.pane.width, height)
   }
 }
 
@@ -1226,6 +1336,9 @@ function paint(mut s: Screen, now: int) uses screen {
     s.state.pointer.selection = selection.idle()
   }
   s.turns = s.state.history.length
+  let placing = s.state
+  CrewmateTranscript.placed(placing)
+  s.state = placing
   const shown = FullscreenLayout.screen(s.state, columns, rows)
   const changed = compositor.draw(s.previous, shown.frame)
   if (changed != "") {
@@ -1240,6 +1353,7 @@ function paint(mut s: Screen, now: int) uses screen {
   s.zones = shown.zones
   s.pane = shown.pane
   s.popup = shown.popup
+  s.slot = shown.slot
   s.state.helm = helmFocus.publishHelmRows(s.state.helm, shown.helm)
   s.state.messages.scroll = shown.pane.scroll
   s.state.pointer.hold = shown.pane.hold

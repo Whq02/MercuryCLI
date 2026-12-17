@@ -1,0 +1,82 @@
+const CREWMATE_SEND_MS = 6000
+const CREWMATE_COMMAND_RECEIPT_MS = 8000
+
+function notifyCrewmate(mut state: AppStateStore.AppState, noticeText: string, warning: bool, ms: int) {
+  state.composer.notice = { text: noticeText, until: state.now + ms, color: warning ? "warning" : null }
+}
+
+function restoreDraft(mut state: AppStateStore.AppState, text: string) {
+  const currentDraft = state.composer.input.text
+  const restored = currentDraft.length > 0 ? text + currentDraft : text
+  state.composer.input = input.insert(input.clear(state.composer.input), restored)
+}
+
+function sessionLine(text: string): bool {
+  for (const word of ["/tool", "/image", "/voice", "/speak"]) {
+    if (text == word || text.startsWith(`${word} `)) {
+      return true
+    }
+  }
+  return text.startsWith(inputModes.BASH_MODE_CHARACTER)
+}
+
+function deliverCrewmateLine(mut state: AppStateStore.AppState, targetTaskId: string, payload: string) {
+  let queue = state.crewQueue
+  crewmateQueue.queueCrewmateLine(queue, targetTaskId, payload, state.now)
+  state.crewQueue = queue
+  state.crewOrders.push(`say ${targetTaskId}\n${payload}`)
+}
+
+function delivered(mut state: AppStateStore.AppState, targetTaskId: string, payload: string, outcome: "queued" | "resumed" | "refused", detail: string) {
+  const crewmate = useCrewmateView.crewmateInView(targetTaskId, state)
+  const targetName = crewmate == null ? targetTaskId : crewmate.name
+  if (outcome == "refused") {
+    let queue = state.crewQueue
+    crewmateQueue.refuseCrewmateLine(queue, targetTaskId, payload, detail)
+    state.crewQueue = queue
+    notifyCrewmate(state, crewmateWords.crewmateRefusedWords(targetName, detail), true, CREWMATE_SEND_MS)
+    restoreDraft(state, payload)
+    return
+  }
+  const taken = outcome == "queued" ? crewmateWords.crewmateQueuedWords(targetName) : crewmateWords.crewmateResumedWords(targetName)
+  notifyCrewmate(state, `${crewmateWords.operatorLinePlate(targetName)} ${taken}`, false, CREWMATE_SEND_MS)
+}
+
+function submit(mut state: AppStateStore.AppState, text: string, fromKeybinding: bool): string | null {
+  const targetTaskId = selectors.composerTargetTaskId(state)
+  if (targetTaskId == null || sessionLine(text)) {
+    return text
+  }
+  const composerCrewmate = useCrewmateView.useComposerCrewmate(state)
+  const targetName = composerCrewmate != null && composerCrewmate.taskId == targetTaskId ? composerCrewmate.name : targetTaskId
+  const viewedCrewmate = useCrewmateView.useViewedCrewmate(state)
+  const commandCrewmate: useCrewmateView.CrewmateInView | null = viewedCrewmate != null ? viewedCrewmate : composerCrewmate
+  const list = commands.builtinCommands()
+  const intent = promptIntent.classifyCrewmateViewSubmission(text, fromKeybinding, list)
+  switch (intent.kind) {
+    case "unknown-command":
+      notifyCrewmate(state, processSlashCommand.unknownCommandLine(intent.bareName, list), true, CREWMATE_SEND_MS)
+      restoreDraft(state, text)
+      return null
+    case "session-command":
+      return text
+    case "agent-command":
+      if (intent.command.name == "model" || intent.command.name == "effort") {
+        return text
+      }
+      if (commandCrewmate == null) {
+        notifyCrewmate(state, crewmateWords.crewmateCommandUnreachableWords(targetName, commands.getCommandName(intent.command)), true, CREWMATE_COMMAND_RECEIPT_MS)
+        return null
+      }
+      const receipt = crewmateCommands.runCrewmateCommand(intent.command, text, commandCrewmate, state.now)
+      notifyCrewmate(state, receipt.text, receipt.warning, CREWMATE_COMMAND_RECEIPT_MS)
+      return null
+    case "agent-literal":
+      deliverCrewmateLine(state, targetTaskId, intent.text)
+      return null
+    case "agent-guidance":
+      deliverCrewmateLine(state, targetTaskId, text)
+      return null
+  }
+  return text
+}

@@ -1,0 +1,91 @@
+const CREWMATE_WORKING_VERB = "Working"
+
+type StaticRow = { glyph: string, color: int, label: string }
+
+function crewmateSpinnerMode(phase: crewFacts.CrewmatePhase | null): streamToScreen.SpinnerMode {
+  if (phase == null || phase.phase == "reasoning") {
+    return "thinking"
+  }
+  if (phase.phase == "streaming") {
+    return "responding"
+  }
+  if (phase.phase == "tool") {
+    return "tool-use"
+  }
+  return "requesting"
+}
+
+function crewmateTurnFacts(facts: crewFacts.CrewmateFacts | null): streamToScreen.Live {
+  if (facts == null) {
+    return streamToScreen.idle()
+  }
+  const tokens = facts.tokens
+  const wire: int | null = tokens == null ? null : tokens.output
+  const phase = facts.phase
+  const streamed = phase == null ? 0 : phase.streamedChars
+  const hasStreamed = streamed > 0
+  const baseChars = wire != null && wire > 0 ? wire * liveCounterWords.LIVE_CHARS_PER_TOKEN : 0
+  const totalChars = hasStreamed ? baseChars + streamed : 0
+  const flowing = (wire != null && wire > 0) || hasStreamed
+  return {
+    ...streamToScreen.idle(),
+    busy: true,
+    began: facts.startedAt,
+    mode: crewmateSpinnerMode(phase),
+    received: totalChars,
+    first: flowing ? facts.startedAt : 0,
+    outputTokens: wire ?? 0,
+    label: CREWMATE_WORKING_VERB
+  }
+}
+
+function staticRowPresentation(facts: crewFacts.CrewmateFacts, operatorPaused: bool, tokens: mercuryTokens.Tokens): StaticRow {
+  if (operatorPaused) {
+    return { glyph: glyphs.GLYPH.pending, color: tokens.warning, label: "Paused by operator \u{b7} p resumes" }
+  }
+  if (facts.running) {
+    if (facts.pendingAsks > 0) {
+      return { glyph: glyphs.GLYPH.pending, color: tokens.warning, label: crewFacts.CREW_ASK_WAIT_WORDS }
+    }
+    if (facts.state == "idle") {
+      return { glyph: glyphs.GLYPH.pending, color: tokens.textMuted, label: crewFacts.crewStateLabel(facts) }
+    }
+    const waitWords = crewFacts.crewPhaseWords(facts)
+    if (waitWords != null) {
+      return { glyph: glyphs.GLYPH.pending, color: tokens.warning, label: waitWords }
+    }
+  }
+  if (facts.state == "paused") {
+    return { glyph: glyphs.GLYPH.pending, color: tokens.warning, label: "Paused" }
+  }
+  if (facts.state == "failed") {
+    return { glyph: glyphs.GLYPH.failed, color: tokens.failure, label: "Failed" }
+  }
+  if (facts.state == "stopped") {
+    return { glyph: glyphs.GLYPH.failed, color: tokens.warning, label: "Stopped" }
+  }
+  if (facts.state == "interrupted") {
+    return { glyph: glyphs.GLYPH.failed, color: tokens.warning, label: "Interrupted" }
+  }
+  return { glyph: glyphs.GLYPH.done, color: tokens.textMuted, label: "Done" }
+}
+
+function CrewmateStatusRow(crewmate: useCrewmateView.CrewmateInView, compact: bool, now: int, columns: int, inWorkCapsule: bool): string[] {
+  const facts = crewmate.facts
+  const operatorPaused = facts != null && crewFacts.crewOperatorPauseParts(facts) != null
+  const waitingOrIdle = facts != null && (operatorPaused || facts.state == "idle" || facts.pendingAsks > 0 || facts.wait != null)
+  const working = facts == null || (facts.running && !waitingOrIdle)
+  if (facts == null || working) {
+    return Spinner.SpinnerWithVerb(crewmateTurnFacts(facts), useMercuryTokens.theme(), now, columns, inWorkCapsule || compact)
+  }
+  const tokens = useMercuryTokens.tokens()
+  const shown = staticRowPresentation(facts, operatorPaused, tokens)
+  const elapsed = liveCounterWords.formatDuration(max(0, (facts.endedAt ?? now) - facts.startedAt))
+  const spent = facts.tokens
+  const out: int | null = spent == null ? null : spent.output
+  const tokenText: string | null = out != null && out > 0 ? `\u{2193} ${liveCounterWords.formatTokens(out)}` : null
+  const meta = tokenText != null ? `${elapsed} \u{b7} ${tokenText}` : elapsed
+  const tail = style.paint(compact ? ` \u{b7} ${meta}` : ` (${meta})`, style.role("dim"))
+  const head = wrap.clip(color.paint(`${shown.glyph} ${shown.label}`, shown.color), max(0, columns - wrap.width(tail)), "\u{2026}")
+  return compact || inWorkCapsule ? [head + tail] : ["", head + tail]
+}

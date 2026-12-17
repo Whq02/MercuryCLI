@@ -64,6 +64,11 @@ function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer
 
 function call(command: commands.Command, args: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, network, clock, random, secrets {
   chatting.status = 0
+  const seat = chat.addressed()
+  if (seat != "" && args.trim() != "" && (command.name == "model" || command.name == "effort")) {
+    chat.note(command.name == "model" ? crewmateCommands.setModel(seat, args.trim()) : crewmateCommands.setEffort(seat, args.trim()))
+    return "done"
+  }
   switch (command.name) {
     case "clear":
       return clearCommand.call(chatting)

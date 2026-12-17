@@ -1,0 +1,13 @@
+type DoorNote = { tone: "muted" | "warning", text: string }
+
+const CREW_PAUSED_NOTE = "paused \u{2014} every crewmate and the chat parks at its next safe point (a stream or a tool in flight finishes first); p resumes them"
+
+const CREW_RESUMED_NOTE = "resumed \u{2014} every parked crewmate continues from where it stopped"
+
+function crewPauseDoorKey(paused: bool): string {
+  return paused ? "p resume" : "p pause"
+}
+
+function crewPauseDoorNote(paused: bool): DoorNote {
+  return { tone: "muted", text: paused ? CREW_PAUSED_NOTE : CREW_RESUMED_NOTE }
+}

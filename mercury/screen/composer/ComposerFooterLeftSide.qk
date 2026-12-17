@@ -10,7 +10,8 @@ function ComposerFooterLeftSide(c: composer.Composer, facts: composer.Facts, col
     return footerLeftSideView.dim(`${inputModes.BASH_MODE_CHARACTER} for shell mode`)
   }
   let parts: string[] = []
-  if (facts.busy) {
+  const viewedLive = facts.viewedLive
+  if (viewedLive == null ? facts.busy : viewedLive) {
     const cancelChord = shortcutFormat.getShortcutDisplay("chat:cancel", "Chat", "esc", facts.system)
     parts.push(KeyboardShortcutHint.KeyboardShortcutHint(cancelChord, "interrupt", false))
   }

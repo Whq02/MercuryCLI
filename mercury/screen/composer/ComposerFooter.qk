@@ -1,6 +1,6 @@
 function ComposerFooter(c: composer.Composer, facts: composer.Facts, columns: int): string[] {
   if (c.help) {
-    return ComposerHelpMenu.ComposerHelpMenu(columns, facts.system, true, false)
+    return ComposerHelpMenu.ComposerHelpMenu(columns, facts.system, true, false, facts.viewedLive, !facts.compact)
   }
   const leftSide = ComposerFooterLeftSide.ComposerFooterLeftSide(c, facts, columns)
   return leftSide == null ? [] : [leftSide]

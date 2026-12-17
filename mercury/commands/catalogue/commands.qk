@@ -1,25 +1,27 @@
 type CommandType = "prompt" | "local" | "local-jsx"
 
-type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool }
+type CommandScope = "session" | "agent"
+
+type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool, scope?: CommandScope }
 
 const COMMANDS: Command[] = [
   { type: "local", name: "clear", aliases: ["reset", "new"], description: "Start fresh \u{2014} drop this conversation and reclaim its context", argumentHint: "", immediate: false, isHidden: false },
-  { type: "local", name: "compact", aliases: [], description: "Compact the conversation \u{2014} /compact [instructions for summarization]", argumentHint: "[instructions for summarization]", immediate: false, isHidden: false },
+  { type: "local", name: "compact", aliases: [], description: "Compact the conversation \u{2014} /compact [instructions for summarization]", argumentHint: "[instructions for summarization]", immediate: false, isHidden: false, scope: "agent" },
   { type: "local-jsx", name: "crewmates", aliases: [], description: "Crew \u{2014} the session's crewmates live; on or off flips whether this session may spawn them", argumentHint: "[on|off]", immediate: false, isHidden: false },
   { type: "local", name: "config", aliases: ["settings"], description: "Open the config popup", argumentHint: "", immediate: false, isHidden: false },
   { type: "local", name: "handoff", aliases: [], description: "Write a note for the next session and start it fresh", argumentHint: "", immediate: false, isHidden: false },
   { type: "local-jsx", name: "copy", aliases: [], description: "Copy the last reply to the clipboard, whole (/copy 2 the one before, /copy code the last code block)", argumentHint: "[N | code]", immediate: false, isHidden: false },
-  { type: "local-jsx", name: "context", aliases: [], description: "Chart the context window \u{2014} a colored cell map of what fills it", argumentHint: "", immediate: false, isHidden: false },
-  { type: "local-jsx", name: "effort", aliases: [], description: "Pick the model's reasoning effort \u{2014} applies now and is saved as your default for new sessions", argumentHint: "[low|medium|high|xhigh|max|auto]", immediate: false, isHidden: false },
+  { type: "local-jsx", name: "context", aliases: [], description: "Chart the context window \u{2014} a colored cell map of what fills it", argumentHint: "", immediate: false, isHidden: false, scope: "agent" },
+  { type: "local-jsx", name: "effort", aliases: [], description: "Pick the model's reasoning effort \u{2014} applies now and is saved as your default for new sessions", argumentHint: "[low|medium|high|xhigh|max|auto]", immediate: false, isHidden: false, scope: "agent" },
   { type: "local-jsx", name: "zen", aliases: [], description: "Zen mode \u{2014} hide the lanes and vitals rails for a full-width chat; saved for later boots", argumentHint: "[on|off]", immediate: true, isHidden: false },
   { type: "local-jsx", name: "exit", aliases: ["quit"], description: "Close Mercury and hand the terminal back", argumentHint: "", immediate: true, isHidden: false },
   { type: "local-jsx", name: "help", aliases: [], description: "Browse every command Mercury answers to", argumentHint: "", immediate: true, isHidden: false },
   { type: "local", name: "keybindings", aliases: [], description: "Edit your keybindings file (/keys shows the effective map)", argumentHint: "", immediate: false, isHidden: false },
   { type: "local-jsx", name: "keys", aliases: [], description: "Input atlas \u{2014} the effective keyboard map: look up a chord, see what shadows what, rebind", argumentHint: "", immediate: false, isHidden: false },
-  { type: "local-jsx", name: "model", aliases: ["models"], description: "Choose the AI model", argumentHint: "[model]", immediate: false, isHidden: false },
+  { type: "local-jsx", name: "model", aliases: ["models"], description: "Choose the AI model", argumentHint: "[model]", immediate: false, isHidden: false, scope: "agent" },
   { type: "local-jsx", name: "title", aliases: [], description: "Title the focused session (no words: the model writes one)", argumentHint: "[words]", immediate: true, isHidden: false },
   { type: "local-jsx", name: "rules", aliases: [], description: "Your rules in your own words \u{2014} sent at the end of every request; change, delete or add a line", argumentHint: "", immediate: false, isHidden: false },
-  { type: "local", name: "usage", aliases: [], description: "Show usage per provider \u{2014} every family, honest absence included", argumentHint: "", immediate: false, isHidden: false },
+  { type: "local", name: "usage", aliases: [], description: "Show usage per provider \u{2014} every family, honest absence included", argumentHint: "", immediate: false, isHidden: false, scope: "agent" },
   { type: "local-jsx", name: "permissions", aliases: [], description: "Shape the permission rules \u{2014} what runs free, what asks first", argumentHint: "", immediate: false, isHidden: false },
   { type: "local-jsx", name: "export", aliases: [], description: "Save text or JSON (.json), with secrets masked, tool results trimmed and thinking left out", argumentHint: "[filename.txt|filename.json]", immediate: true, isHidden: false },
   { type: "local-jsx", name: "logout", aliases: [], description: "Sign out everywhere \u{2014} credentials and caches cleared", argumentHint: "", immediate: true, isHidden: false },

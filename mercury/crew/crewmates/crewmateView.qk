@@ -1,0 +1,21 @@
+function enterCrewmateView(mut state: AppStateStore.AppState, taskId: string) {
+  state.viewingCrewmateTaskId = taskId
+  state.viewSelectionMode = "viewing-agent"
+}
+
+function exitCrewmateView(mut state: AppStateStore.AppState) {
+  state.viewingCrewmateTaskId = null
+  state.viewSelectionMode = "none"
+}
+
+function setMainChat(mut state: AppStateStore.AppState, taskId: string) {
+  state.mainChatTaskId = taskId
+}
+
+function clearMainChat(mut state: AppStateStore.AppState) {
+  state.mainChatTaskId = null
+}
+
+function stopOrDismissCrewmate(mut state: AppStateStore.AppState, taskId: string) {
+  state.crewOrders.push(`cut ${taskId}`)
+}

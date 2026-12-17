@@ -1,10 +1,18 @@
 type GlanceLabels = { usage: string, ctx: string, health: string, healthTone: int, healthGlyph: string }
 
+type StatusTone = { label: string, tone: int }
+
 type SectionFacts = {
   input: helmLanesModelTypes.LanesInput,
   tok: mercuryTokens.Tokens,
   accent: int,
   nowMs: int,
+  keptIds: string[],
+  crewEntries: helmLanesModelTypes.CrewEntry[],
+  crewShown: helmLanesModelTypes.CrewEntry[],
+  crewMore: int,
+  viewingChild: bool,
+  mainChatTint: int,
   workbenchRows: string[] | null,
   solo: bool,
   mission: string | null,
@@ -67,6 +75,77 @@ function glanceLabelsOf(reads: helmLanesModelTypes.GlanceReads, tok: mercuryToke
   const healthTone = verdict == "fault" ? tok.failure : verdict == "caution" ? tok.warning : tok.textSecondary
   const healthGlyph = verdict == "fault" ? glyphs.GLYPH.failed : verdict == "caution" ? glyphs.GLYPH.warn : ""
   return { usage: usageGlanceLabel(reads), ctx: ctxLabel, health, healthTone, healthGlyph }
+}
+
+function statusTone(status: string, tok: mercuryTokens.Tokens): StatusTone {
+  switch (status) {
+    case "running":
+      return { label: "running", tone: tok.success }
+    case "pending":
+      return { label: "pending", tone: tok.textSecondary }
+    case "completed":
+      return { label: "done", tone: tok.textMuted }
+    case "failed":
+      return { label: "failed", tone: tok.failure }
+    case "killed":
+      return { label: "killed", tone: tok.failure }
+  }
+  return { label: status, tone: tok.textMuted }
+}
+
+function crewSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  if (facts.solo) {
+    return null
+  }
+  if (facts.crewEntries.length == 0 && facts.keptIds.length == 0) {
+    return null
+  }
+  const tok = facts.tok
+  const input = facts.input
+  let rows: helmLanesModelTypes.LanesRowSpec[] = [{
+    kind: "rail",
+    key: "crewroot",
+    glyph: glyphs.GLYPH.spark,
+    glyphColor: facts.viewingChild ? tok.textMuted : facts.accent,
+    name: crewmateWords.LEAD_ROW_NAME,
+    nameColor: facts.viewingChild ? tok.textPrimary : facts.accent,
+    nameBold: true,
+    marked: !facts.viewingChild,
+    directActivate: true,
+    row: { kind: "main", label: "crew:root" }
+  }]
+  for (const entry of facts.crewShown) {
+    const c = entry.row
+    const isViewing = input.viewingCrewmateTaskId != null && c.id == input.viewingCrewmateTaskId
+    const isMainChat = input.mainChatTaskId != null && c.id == input.mainChatTaskId
+    const base = statusTone(c.status, tok)
+    const finished = crewFacts.crewSettled(c.facts)
+    const greyed = finished && c.facts.state != "failed"
+    const idle = c.facts.state == "idle"
+    const live = c.status == "running" && !idle
+    const tokensVerb = live ? crewFacts.crewTokensLabel(c.facts) : null
+    const verbLabel = tokensVerb ?? crewFacts.crewStateLabel(c.facts)
+    rows.push({
+      kind: "rail",
+      key: `crew:${c.id}`,
+      glyph: isMainChat ? glyphs.GLYPH.star : isViewing ? glyphs.GLYPH.circledBullet : live ? glyphs.GLYPH.busy : " ",
+      glyphColor: isMainChat ? tok.warning : isViewing ? facts.accent : live ? tok.success : tok.textMuted,
+      glyphLive: live && !isViewing && !isMainChat,
+      name: c.label,
+      nameColor: greyed ? tok.textMuted : tok.textPrimary,
+      nameBold: isViewing || isMainChat,
+      marked: isViewing,
+      tint: isMainChat ? facts.mainChatTint : isViewing ? tok.selection : null,
+      directActivate: true,
+      verb: verbLabel,
+      verbColor: greyed ? tok.textMuted : base.tone,
+      row: { kind: "crewmate", id: c.id, label: c.label }
+    })
+  }
+  if (facts.crewMore > 0) {
+    rows.push({ kind: "more", key: "crew:more", n: facts.crewMore, row: { kind: "command", command: "/crewmates", label: "crew:more" } })
+  }
+  return { key: "crew", glyph: glyphs.GLYPH.fisheye, label: "crew", count: `${facts.crewEntries.length}`, open: "/crewmates", rows }
 }
 
 function workbenchSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec {

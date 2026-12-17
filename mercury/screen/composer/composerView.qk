@@ -1,7 +1,7 @@
 type Body = { rows: string[], row: int, column: int }
 
 function composerInputBody(c: composer.Composer, facts: composer.Facts, geometry: composerFrame.Geometry, argumentHint: string): Body {
-  const placeholder = useComposerPlaceholder.useComposerPlaceholder(c.input.text, c.submits)
+  const placeholder = useComposerPlaceholder.useComposerPlaceholder(c.input.text, c.submits, facts.viewingCrewmateName, facts.redirected)
   const drawn = BaseTextInput.BaseTextInput(c.input.text, c.input.at, geometry.textColumns, geometry.maxVisibleLines, placeholder, BaseTextInput.argumentHintText(c.input.text, argumentHint), useMercuryTokens.tokens().accentSoft, composerSelection.range(c))
   const indicator = ComposerModeIndicator.ComposerModeIndicator(c.mode, facts.busy, 2)
   let rows: string[] = []

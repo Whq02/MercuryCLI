@@ -1,0 +1,15 @@
+function interruptTurnOf(mut state: AppStateStore.AppState) {
+  const line = crewFacts.crewStillRunningLine(crewFacts.crewRunning(crewFacts.crewmatesOf(state.crew)).length)
+  if (line != null) {
+    state.notices.push({ at: state.history.length, level: "warning", text: line })
+  }
+}
+
+function interrupt(mut state: AppStateStore.AppState): bool {
+  const viewedId = state.viewingCrewmateTaskId
+  if (viewedId == null) {
+    return false
+  }
+  crewmateInterrupt.interruptCrewmate(state, viewedId)
+  return true
+}

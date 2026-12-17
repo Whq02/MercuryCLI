@@ -1,259 +1,329 @@
 const NAME_W = 20
 const MODEL_W = 18
 const STATUS_W = 34
-const KEY_W = 8
-const CREW_POPUP_WIDTH = 124
-const ROW_MOST = 120
-const MOST_ROWS = 29
-const CARD_ROWS = 16
-const CHROME_ROWS = 6
-const CREW_STOP_WINDOW_MS = 2000
-const CREW_EMPTY_LINE = "no crewmates running"
-const CREW_EMPTY_DOOR = "ask the chat to delegate work"
+const ROW_JOINS = 11
+const WAIT_FLOOR = 24
+const ROW_ACTION = "crew"
 
-type Held = { card: string, armed: string, at: int, said: string, on: string }
+type Row = { kind: "agent", id: string, facts: crewFacts.CrewmateFacts }
 
-function held(note: string): Held {
-  const parts = note.split("\n")
-  if (parts.length < 5) {
-    return { card: "", armed: "", at: 0, said: "", on: "" }
+type State = { selected: string, last: int, boardTab: bool, stopArm: crewStopChord.CrewStopArm | null, doorNote: crewPauseDoor.DoorNote | null, board: boardImplementation.State }
+
+type Widths = { name: int, status: int }
+
+type RowStatus = { status: string, cell: string, waitingOn: string | null }
+
+type Laid = { rows: Row[], sel: int, win: paneWindow.PaneWindow, footer: string, armedWarning: string, rowRoom: int, sectionRows: int, pauseChip: string | null, width: int }
+
+function start(): State {
+  return { selected: "", last: 0, boardTab: false, stopArm: null, doorNote: null, board: boardImplementation.start() }
+}
+
+function crewRowWidths(width: int, cells: string[]): Widths {
+  let status = 8
+  for (const cell of cells) {
+    status = max(status, cell.length)
   }
-  return { card: parts[0], armed: parts[1], at: parseInt(parts[2]) ?? 0, said: parts[3], on: parts[4] }
+  return { name: width >= 94 && width < 110 ? 12 : NAME_W, status: min(STATUS_W, status) }
 }
 
-function kept(h: Held): string {
-  return [h.card, h.armed, `${h.at}`, h.said, h.on].join("\n")
+function crewRowStatus(facts: crewFacts.CrewmateFacts): RowStatus {
+  const status = crewFacts.crewStatusWords(facts)
+  return { status, cell: facts.state == "paused" ? "paused" : status, waitingOn: null }
 }
 
-function cursorOf(seats: helmLanesModelTypes.CrewSeat[], h: Held, position: int): int {
-  for (let i = 0; i < seats.length; i += 1) {
-    if (seats[i].name == h.on) {
+function rowsOf(state: AppStateStore.AppState): Row[] {
+  return crewFacts.crewmatesOf(state.crew).map(facts => ({ kind: "agent", id: `a:${facts.id}`, facts }))
+}
+
+function indexOf(rows: Row[], view: State): int {
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i].id == view.selected) {
       return i
     }
   }
-  return min(max(0, position), max(0, seats.length - 1))
+  return min(max(0, view.last), max(0, rows.length - 1))
 }
 
-function alive(seat: helmLanesModelTypes.CrewSeat): bool {
-  return seat.state == "running" || seat.state == "idle"
-}
-
-function seated(seat: helmLanesModelTypes.CrewSeat): bool {
-  return seat.state != "stopped" && seat.state != "ended"
-}
-
-function crewmatesOf(seats: helmLanesModelTypes.CrewSeat[]): helmLanesModelTypes.CrewSeat[] {
-  return seats.sorted((a, b) => alive(a) != alive(b) ? (alive(a) ? -1 : 1) : (a.began != b.began ? b.began - a.began : (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0))))
-}
-
-function crewCountLabel(seats: helmLanesModelTypes.CrewSeat[]): string {
-  if (seats.length == 0) {
-    return CREW_EMPTY_LINE
+function select(mut state: AppStateStore.AppState, rows: Row[], i: int) {
+  if (rows.length == 0) {
+    return
   }
-  let running = 0
-  for (const seat of seats) {
-    if (alive(seat)) {
-      running += 1
+  const idx = min(max(0, i), rows.length - 1)
+  state.crewView.selected = rows[idx].id
+  state.crewView.last = idx
+}
+
+function doorKeys(target: crewFacts.CrewmateFacts | null, pauseDoor: string): string[] {
+  let keys: string[] = []
+  if (target != null) {
+    if (target.running) {
+      keys.push("x x stop")
+    } else {
+      keys.push("r resume")
+      if (crewFacts.crewSettled(target)) {
+        keys.push(crewmateWords.CREW_CLEAR_KEY)
+      }
     }
   }
-  return `${running} running`
+  keys.push(pauseDoor)
+  return keys
 }
 
-function crewTokensLabel(seat: helmLanesModelTypes.CrewSeat): string {
-  return `${liveCounterWords.formatTokens(seat.tokens)} context`
+function armedOf(state: AppStateStore.AppState, agents: crewFacts.CrewmateFacts[]): crewFacts.CrewmateFacts | null {
+  const stopArm = state.crewView.stopArm
+  if (stopArm == null || !crewStopChord.crewStopArmed(stopArm, stopArm.id, state.now)) {
+    return null
+  }
+  return agents.find(a => a.id == stopArm.id)
 }
 
-function crewElapsedLabel(seat: helmLanesModelTypes.CrewSeat, now: int): string {
-  return liveCounterWords.formatDuration(max(0, (seat.ended > 0 ? seat.ended : now) - seat.began))
+function rowHeight(facts: crewFacts.CrewmateFacts, width: int): int {
+  return 1 + (facts.state == "paused" ? wrap.lines(crewFacts.crewStatusWords(facts), max(1, width - 4)).length : 0)
 }
 
-function crewStopHint(name: string): string {
-  return `x again within ${CREW_STOP_WINDOW_MS / 1000} s stops ${name}`
+function laid(state: AppStateStore.AppState, columns: int, termRows: int): Laid {
+  const view = state.crewView
+  const rows = rowsOf(state)
+  const agents = rows.map(row => row.facts)
+  const sel = indexOf(rows, view)
+  const armedTarget = armedOf(state, agents)
+  const pauseChip = crewFacts.crewPauseChipWords(agents, state.pauseGate)
+  const pauseDoor = crewPauseDoor.crewPauseDoorKey(pauseChip != null)
+  const width = max(0, min(columns, 120))
+  const selectedFacts: crewFacts.CrewmateFacts | null = rows.length == 0 ? null : rows[sel].facts
+  let parts: string[] = ["esc close"]
+  if (armedTarget == null) {
+    parts = ["\u{2191}\u{2193} move", "pgup/pgdn page", "tab Board"]
+    if (rows.length > 0) {
+      parts.push(crewmateWords.CREW_OPEN_IN_VIEW_KEY)
+    }
+    if (selectedFacts != null) {
+      parts.push(state.mainChatTaskId == selectedFacts.id ? `${crewmateWords.CREW_MAIN_CHAT_KEY} (this one)` : crewmateWords.CREW_MAIN_CHAT_KEY)
+    }
+    for (const key of doorKeys(selectedFacts, pauseDoor)) {
+      parts.push(key)
+    }
+    parts.push("esc close")
+  }
+  const footer = parts.join(" \u{b7} ")
+  const armedWarning = armedTarget != null ? crewStopChord.crewStopHint(armedTarget.name) : ""
+  const footerMeasure = armedWarning != "" ? `${armedWarning} \u{b7} ${footer}` : footer
+  const footerRows = wrap.lines(footerMeasure, max(1, columns - 4)).length
+  const bodyRows = max(1, termRows - 5 - (footerRows - 1))
+  const noticeRows = (pauseChip != null ? 1 : 0) + (view.doorNote != null ? 1 : 0)
+  const sectionRows = rows.length == 0 || bodyRows - 2 - noticeRows >= 0 ? 1 : 0
+  const rowRoom = bodyRows - 1 - noticeRows - sectionRows
+  const visible = max(4, termRows - 9 - (footerRows - 1))
+  const win = paneWindow.fitMeasuredWindow(rows.length, visible, span => paneWindow.paneWindow(rows.length, sel, span), window => {
+    let height = 0
+    for (let i = window.start; i < window.end; i += 1) {
+      height += rowHeight(rows[i].facts, width)
+    }
+    return height
+  })
+  return { rows, sel, win, footer, armedWarning, rowRoom, sectionRows, pauseChip, width }
 }
 
-function crewStopArmed(h: Held, name: string, now: int): bool {
-  return h.armed == name && now - h.at < CREW_STOP_WINDOW_MS
+function CrewmateRow(facts: crewFacts.CrewmateFacts, on: bool, now: int, width: int, cells: Widths, tokens: mercuryTokens.Tokens): string[] {
+  const failed = facts.state == "failed"
+  const stopped = facts.state == "stopped" || facts.state == "interrupted"
+  const paused = facts.state == "paused"
+  const pending = facts.status == "pending"
+  const settled = crewFacts.crewSettled(facts)
+  const tone = facts.running ? tokens.success : failed ? tokens.failure : stopped || paused ? tokens.warning : tokens.textMuted
+  const glyph = failed || stopped ? glyphs.GLYPH.failed : pending || paused ? glyphs.GLYPH.pending : facts.running ? glyphs.GLYPH.busy : glyphs.GLYPH.done
+  const nameColor = on ? tokens.textPrimary : settled ? tokens.textMuted : tokens.textSecondary
+  const wait = crewFacts.crewWaitLine(facts)
+  const unread = crewFacts.crewUnreadLabel(facts)
+  const parkedByOperator = crewFacts.crewOperatorPauseParts(facts)
+  const shown = crewRowStatus(facts)
+  const usage = crewFacts.crewTokensSummary(facts)
+  const timed = crewFacts.crewElapsedLabel(facts, now)
+  const waitRoom = width - (ROW_JOINS + cells.name + MODEL_W + cells.status + wrap.width(usage) + wrap.width(timed))
+  const waitingOn = shown.waitingOn
+  const waitWords: string | null = waitingOn == null ? null : wrap.width(waitingOn) <= waitRoom ? waitingOn : waitRoom >= WAIT_FLOOR ? glyphs.truncateToWidth(waitingOn, waitRoom) : null
+  const stopReason = facts.stopReason
+  const name = ` ${glyphs.padTo(glyphs.truncateToWidth(facts.seat, cells.name), cells.name)}`
+  let line = color.paint(on ? `${glyphs.GLYPH.cursor} ` : "  ", on ? tokens.textPrimary : tokens.textMuted)
+  line += facts.running && !pending && wait == null ? color.paint(HelmLanesRail.workGlyphForTime(now), tokens.success) : color.paint(wait != null ? glyphs.GLYPH.pending : glyph, wait != null ? tokens.warning : tone)
+  line += on ? color.bold(name, nameColor) : color.paint(name, nameColor)
+  line += color.paint(` ${glyphs.padTo(glyphs.truncateToWidth(crewFacts.crewModelLabel(facts), MODEL_W), MODEL_W)}`, settled ? tokens.textMuted : tokens.textSecondary)
+  line += color.paint(` ${glyphs.padTo(glyphs.truncateToWidth(shown.cell, cells.status), cells.status)}`, tone)
+  line += color.paint(` ${usage}`, tokens.textPrimary)
+  line += color.paint(
+    ` ${timed}${waitWords != null ? ` \u{b7} ${waitWords}` : ""}${stopped || failed ? ` \u{b7} ${stopReason != null ? `${stopReason} \u{b7} ` : ""}${crewStopChord.CREW_RESUME_HINT}` : ""}${parkedByOperator != null ? ` \u{b7} ${parkedByOperator.detail}` : ""}`,
+    tokens.textMuted
+  )
+  if (unread != null) {
+    line += color.paint(` \u{b7} ${unread}`, tokens.warning)
+  }
+  let out = [wrap.clip(line, width, "\u{2026}")]
+  if (paused) {
+    for (const row of wrap.lines(shown.status, max(1, width - 4))) {
+      out.push(`    ${color.paint(row, tone)}`)
+    }
+  }
+  return out
 }
 
-function doorKeys(seat: helmLanesModelTypes.CrewSeat | null): string[] {
-  return seat == null ? [] : seated(seat) ? ["x x stop"] : ["c clear"]
-}
-
-function toneOf(seat: helmLanesModelTypes.CrewSeat, tok: mercuryTokens.Tokens): int {
-  return alive(seat) ? tok.success : seat.state == "failed" ? tok.failure : tok.warning
-}
-
-function CrewmateRow(seat: helmLanesModelTypes.CrewSeat, on: bool, now: int, width: int, nameW: int, statusW: int, tok: mercuryTokens.Tokens): string {
-  const tone = toneOf(seat, tok)
-  const settled = !alive(seat)
-  const glyph = seat.state == "running" ? HelmLanesRail.workGlyphForTime(now) : settled ? glyphs.GLYPH.failed : glyphs.GLYPH.busy
-  const nameColor = on ? tok.textPrimary : settled ? tok.textMuted : tok.textSecondary
-  const name = ` ${glyphs.padTo(seat.name, nameW)}`
-  const usage = seat.tokens > 0 ? crewTokensLabel(seat) : "usage not reported"
-  return wrap.clip(
-    color.paint(on ? `${glyphs.GLYPH.cursor} ` : "  ", on ? tok.textPrimary : tok.textMuted) + color.paint(glyph, tone) +
-    (on ? color.bold(name, nameColor) : color.paint(name, nameColor)) +
-    color.paint(` ${glyphs.padTo(seat.model, MODEL_W)}`, settled ? tok.textMuted : tok.textSecondary) +
-    color.paint(` ${glyphs.padTo(seat.state, statusW)}`, tone) +
-    color.paint(` ${usage}`, tok.textPrimary) +
-    color.paint(` ${crewElapsedLabel(seat, now)}`, tok.textMuted),
-    width, "\u{2026}")
-}
-
-function list(seats: helmLanesModelTypes.CrewSeat[], h: Held, at: int, now: int, width: int, room: int, tok: mercuryTokens.Tokens): string[] {
-  let rows = [widgetsComponents.SectionHeader("Crewmates", seats.length, width, tok)]
-  if (seats.length == 0) {
-    rows.push(color.paint(`\u{b7} ${CREW_EMPTY_LINE} \u{2014} ${CREW_EMPTY_DOOR}`, tok.textMuted))
+function CrewView(state: AppStateStore.AppState, columns: int, termRows: int, boxWidth: int): string[] {
+  const tokens = useMercuryTokens.tokens()
+  const view = state.crewView
+  if (view.boardTab) {
+    const closing: widgetsComponents.Center = { view: "crew", subtitle: "", footer: "", footerWarning: "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
+    const head = style.paint("Crew", style.role("dim")) + " \u{b7} " + style.paint("Board", { ...style.plain(), bold: true })
+    return widgetsComponents.CommandCenter(closing, [head, ...SwarmPanel(state, max(1, columns - 6), max(1, termRows - 8), tokens)], boxWidth, termRows, false, tokens)
+  }
+  const l = laid(state, columns, termRows)
+  const rows = l.rows
+  let body: string[] = l.rowRoom <= 0 ? [] : [""]
+  const pauseChip = l.pauseChip
+  if (pauseChip != null) {
+    body.push(color.paint(`[ ${pauseChip} ]`, tokens.warning))
+  }
+  if (l.sectionRows > 0) {
+    body.push(widgetsComponents.SectionHeader("Crewmates", rows.length, columns, tokens))
+  }
+  if (rows.length == 0) {
+    body.push(color.paint(`\u{b7} ${crewFacts.CREW_EMPTY_LINE} \u{2014} ${crewFacts.CREW_EMPTY_DOOR}`, tokens.textMuted))
+  } else if (l.rowRoom <= 0) {
+    body.push(color.paint(wrap.clip(`\u{b7} ${rows.length} crewmate${rows.length == 1 ? "" : "s"} cannot paint at this height \u{2014} \u{21b5} opens ${rows[l.sel].facts.name}`, columns, "\u{2026}"), tokens.textMuted))
   } else {
-    const span = max(1, room - 1 - (h.said == "" ? 0 : 1))
-    const win = paneWindow.paneWindow(seats.length, at, seats.length <= span ? span : max(1, span - 2))
-    let statusW = 8
+    const win = l.win
+    let statuses: string[] = []
     for (let i = win.start; i < win.end; i += 1) {
-      statusW = max(statusW, seats[i].state.length)
+      statuses.push(crewRowStatus(rows[i].facts).cell)
     }
+    const cells = crewRowWidths(l.width, statuses)
     if (win.above > 0) {
-      rows.push(color.paint(`  \u{2191} ${win.above} earlier`, tok.textMuted))
+      body.push(color.paint(`  \u{2191} ${win.above} earlier`, tokens.textMuted))
     }
-    for (let i = win.start; i < win.end; i += 1) {
-      rows.push(CrewmateRow(seats[i], i == at, now, width, width >= 94 && width < 110 ? 12 : NAME_W, min(STATUS_W, statusW), tok))
+    for (let gi = win.start; gi < win.end; gi += 1) {
+      const on = gi == l.sel
+      const spec: InteractiveRow.Spec = { ...InteractiveRow.row(on, false), selectionBand: false, hoverStyle: "chrome-ink", renders: true }
+      for (const line of InteractiveRow.InteractiveRow(CrewmateRow(rows[gi].facts, on, state.now, l.width, cells, tokens), l.width, spec, `${ROW_ACTION} ${gi}`, tokens)) {
+        body.push(line)
+      }
     }
     if (win.below > 0) {
-      rows.push(color.paint(`  \u{2193} ${win.below} later`, tok.textMuted))
+      body.push(color.paint(`  \u{2193} ${win.below} later`, tokens.textMuted))
     }
   }
-  if (h.said != "") {
-    rows.push(color.paint(wrap.clip(`\u{b7} ${h.said}`, width, "\u{2026}"), tok.textMuted))
+  const doorNote = view.doorNote
+  if (doorNote != null) {
+    body.push(color.paint(AssistantToolUseMessage.truncateMiddle(`\u{b7} ${doorNote.text}`, columns), doorNote.tone == "warning" ? tokens.warning : tokens.textMuted))
   }
-  return rows
+  const center: widgetsComponents.Center = { view: "crew", subtitle: crewFacts.crewCountLabel(rows.map(row => row.facts)), footer: l.footer, footerWarning: l.armedWarning, captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false }
+  return widgetsComponents.CommandCenter(center, body, boxWidth, termRows, false, tokens)
 }
 
-function pair(key: string, value: string, tone: int, width: int, tok: mercuryTokens.Tokens): string {
-  return wrap.clip(color.paint(glyphs.padTo(key, KEY_W), tok.textMuted) + color.paint(value, tone), width, "\u{2026}")
+function SwarmPanel(state: AppStateStore.AppState, width: int, height: int, tokens: mercuryTokens.Tokens): string[] {
+  return boardImplementation.view(state.boardRows, state.crewView.board, width, height, tokens)
 }
 
-function RosterWorkDetail(seat: helmLanesModelTypes.CrewSeat, h: Held, now: int, width: int, tok: mercuryTokens.Tokens): string[] {
-  let rows: string[] = []
-  if (seat.task != "") {
-    rows.push(color.paint(wrap.clip(seat.task, width, "\u{2026}"), tok.textMuted))
-  }
-  if (seat.state == "failed" && seat.last != "") {
-    for (const line of wrap.lines(seat.last, width)) {
-      rows.push(color.paint(line, tok.failure))
-    }
-  }
-  rows.push(pair("state", seat.state, alive(seat) ? tok.success : tok.textPrimary, width, tok))
-  rows.push(pair("started", `${liveCounterWords.formatDuration(max(0, now - seat.began))} ago`, tok.textMuted, width, tok))
-  if (seat.ended > 0) {
-    rows.push(pair("ran", crewElapsedLabel(seat, now), tok.textMuted, width, tok))
-  }
-  rows.push(pair("model", seat.model, tok.textPrimary, width, tok))
-  if (seat.effort != "") {
-    rows.push(pair("effort", seat.effort, tok.textPrimary, width, tok))
-  }
-  rows.push(pair("tools", `${seat.tools} tool use${seat.tools == 1 ? "" : "s"}`, tok.textPrimary, width, tok))
-  if (seat.state == "running" && seat.doing != "") {
-    rows.push(pair("doing", seat.doing, tok.textSecondary, width, tok))
-  }
-  if (seat.tokens > 0) {
-    rows.push(pair("tokens", `${glyphs.GLYPH.tokens} ${crewTokensLabel(seat)}`, tok.textPrimary, width, tok))
-  }
-  if (seat.state != "running" && seat.state != "failed" && seat.last != "") {
-    rows.push(pair("last", seat.last, tok.textSecondary, width, tok))
-  }
-  if (h.said != "") {
-    rows.push(color.paint(wrap.clip(`\u{b7} ${h.said}`, width, "\u{2026}"), tok.textMuted))
-  }
-  return rows
+function openRow(mut state: AppStateStore.AppState, row: Row) {
+  crewmateView.enterCrewmateView(state, row.facts.id)
+  crewView.closeCrewView(state)
 }
 
-function found(seats: helmLanesModelTypes.CrewSeat[], name: string): helmLanesModelTypes.CrewSeat | null {
-  for (const seat of seats) {
-    if (seat.name == name) {
-      return seat
-    }
+function clicked(mut state: AppStateStore.AppState, index: int) {
+  const rows = rowsOf(state)
+  if (index < 0 || index >= rows.length) {
+    return
   }
-  return null
+  if (indexOf(rows, state.crewView) == index) {
+    openRow(state, rows[index])
+  } else {
+    select(state, rows, index)
+  }
 }
 
-function request(seats: int): settingsPopup.SettingsPopupRequest {
-  return { ...settingsPopup.request("crew", "", "", CREW_POPUP_WIDTH, max(CARD_ROWS, min(MOST_ROWS, seats + CHROME_ROWS + 2))), bodyOwnsEscape: true, bodyOwnsFrame: true }
+function press(mut state: AppStateStore.AppState, key: keys.Key, columns: int, termRows: int) {
+  if (key.name == "tab") {
+    state.crewView.boardTab = !state.crewView.boardTab
+    return
+  }
+  if (state.crewView.boardTab) {
+    let board = state.crewView.board
+    if (boardImplementation.press(board, state.boardRows, key, max(1, columns - 6), max(1, termRows - 8), useMercuryTokens.tokens())) {
+      crewView.closeCrewView(state)
+    }
+    state.crewView.board = board
+    return
+  }
+  const l = laid(state, columns, termRows)
+  const rows = l.rows
+  const sel = l.sel
+  const now = state.now
+  const target: crewFacts.CrewmateFacts | null = rows.length == 0 ? null : rows[sel].facts
+  const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  if (typed == "x" && target != null && target.running) {
+    const pressed = crewStopChord.pressCrewStop(state.crewView.stopArm, target.id, now)
+    if (!pressed.fire) {
+      state.crewView.stopArm = pressed.arm
+      return
+    }
+    state.crewView.stopArm = null
+    state.crewView.doorNote = null
+    state.crewOrders.push(`stop ${target.id}`)
+    return
+  }
+  if (typed == "p") {
+    state.crewView.stopArm = null
+    state.crewOrders.push("pause all")
+    return
+  }
+  if (typed == "c" && target != null) {
+    state.crewView.stopArm = null
+    if (!crewFacts.crewSettled(target)) {
+      state.crewView.doorNote = { tone: "muted", text: crewmateWords.crewClearRefusedWords(target.name, target.running) }
+      return
+    }
+    state.crewView.doorNote = crewLedger.clearCrewmate(state, target.id)
+      ? { tone: "muted", text: crewmateWords.crewClearedWords(target.name) }
+      : { tone: "warning", text: crewmateWords.crewClearRefusedWords(target.name, target.running) }
+    return
+  }
+  if (typed == "r" && target != null && !target.running) {
+    state.crewView.doorNote = { tone: "muted", text: `resuming ${target.name} from its transcript\u{2026}` }
+    state.crewOrders.push(`resume ${target.id}`)
+    return
+  }
+  const nav = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (nav == "cancel") {
+    crewView.closeCrewView(state)
+    return
+  }
+  if (nav == "activate") {
+    if (rows.length > 0) {
+      openRow(state, rows[sel])
+    }
+    return
+  }
+  if (nav != null) {
+    const next = navSemantics.applyNavMotion(nav, sel, rows.length, 1, max(1, l.win.end - l.win.start))
+    if (next != null) {
+      select(state, rows, next)
+    }
+    return
+  }
+  if (typed == "m" && rows.length > 0) {
+    crewmateView.setMainChat(state, rows[sel].facts.id)
+    crewmateView.enterCrewmateView(state, rows[sel].facts.id)
+    crewView.closeCrewView(state)
+  }
 }
 
-function framed(center: widgetsComponents.Center, rows: string[], geometry: settingsPopup.SettingsPopupGeometry, tok: mercuryTokens.Tokens): string[] {
-  const slot = geometry.rowBudget + 2
-  const first = widgetsComponents.CommandCenter(center, rows, geometry.width, slot, geometry.compact, tok)
-  const spare = slot - first.length
-  if (geometry.compact || spare == 0) {
-    return first
-  }
-  const fitted = spare > 0 ? rows.concat(repeat("", spare)) : rows.slice(0, max(0, rows.length + spare))
-  return widgetsComponents.CommandCenter(center, fitted, geometry.width, slot, false, tok)
+function stopRefused(mut state: AppStateStore.AppState, id: string, detail: string) {
+  const facts = useCrewmateView.crewmateFacts(id, state.crew)
+  state.crewView.doorNote = { tone: "warning", text: `the stop of ${facts == null ? id : facts.name} was refused: ${detail}` }
 }
 
-function body(asked: settingsPopup.SettingsPopupRequest, state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
-  const tok = useMercuryTokens.tokens()
-  const width = max(1, min(geometry.width - 4, ROW_MOST))
-  const seats = crewmatesOf(state.crew)
-  const h = held(asked.note)
-  const open = found(seats, h.card)
-  if (open != null) {
-    const armed = crewStopArmed(h, open.name, state.now)
-    const center: widgetsComponents.Center = {
-      view: `crew \u{203a} ${open.name}`, subtitle: "", footer: armed ? "esc back" : [...doorKeys(open), "esc back"].join(" \u{b7} "),
-      footerWarning: armed ? crewStopHint(open.name) : "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false
-    }
-    return { rows: framed(center, ["", ...RosterWorkDetail(open, h, state.now, width, tok)], geometry, tok) }
-  }
-  const at = cursorOf(seats, h, asked.position)
-  const selected: helmLanesModelTypes.CrewSeat | null = seats.length == 0 ? null : seats[at]
-  const armed = selected != null && crewStopArmed(h, selected.name, state.now)
-  const guide = seats.length == 0 ? ["esc close"] : ["\u{2191}\u{2193} move", "pgup/pgdn page", "\u{21b5} open", ...doorKeys(selected), "esc close"]
-  const center: widgetsComponents.Center = {
-    view: "crew", subtitle: crewCountLabel(seats), footer: armed ? "esc close" : guide.join(" \u{b7} "),
-    footerWarning: armed && selected != null ? crewStopHint(selected.name) : "", captureInput: false, closeKeys: "esc-arrow", bodyScrolls: false
-  }
-  return { rows: framed(center, ["", ...list(seats, h, at, state.now, width, geometry.rowBudget + 2 - CHROME_ROWS, tok)], geometry, tok) }
-}
-
-function press(asked: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
-  const seats = crewmatesOf(state.crew)
-  const last = max(0, seats.length - 1)
-  const h = held(asked.note)
-  const at = cursorOf(seats, h, asked.position)
-  const on = seats.length == 0 ? "" : seats[at].name
-  const open = found(seats, h.card)
-  if (key.name == "escape") {
-    return open == null ? { position: at, close: true } : { position: at, note: kept({ card: "", armed: "", at: 0, said: "", on }) }
-  }
-  if (open == null) {
-    const page = max(1, geometry.rowBudget + 2 - CHROME_ROWS - 3)
-    const notch = Messages.notch(key)
-    const step = key.name == "up" ? -1 : key.name == "down" ? 1 : key.name == "pageup" ? 0 - page : key.name == "pagedown" ? page : key.name == "home" ? 0 - last : key.name == "end" ? last : 0 - notch
-    if (step != 0 && seats.length > 0) {
-      const next = min(max(0, at + step), last)
-      return { position: next, note: kept({ ...h, card: "", armed: "", at: 0, on: seats[next].name }) }
-    }
-    if (key.name == "enter" && seats.length > 0) {
-      return { position: at, note: kept({ card: on, armed: "", at: 0, said: "", on }) }
-    }
-  }
-  const target: helmLanesModelTypes.CrewSeat | null = open != null ? open : seats.length == 0 ? null : seats[at]
-  if (target == null || key.name != "text" || key.ctrl || key.alt) {
-    return { position: at }
-  }
-  if (key.text == "x" && seated(target)) {
-    if (!crewStopArmed(h, target.name, state.now)) {
-      return { position: at, note: kept({ ...h, armed: target.name, at: state.now, said: "", on }) }
-    }
-    state.crewOrders.push(`stop ${target.name}`)
-    return { position: at, note: kept({ ...h, armed: "", at: 0, said: "", on }) }
-  }
-  if (key.text == "c") {
-    if (seated(target)) {
-      return { position: at, note: kept({ ...h, armed: "", at: 0, said: `${target.name} is ${target.state} \u{2014} x x stops it; only a stopped row clears`, on }) }
-    }
-    state.crewOrders.push(`clear ${target.name}`)
-    return { position: min(at, max(0, last - 1)), note: kept({ card: "", armed: "", at: 0, said: `${target.name} cleared \u{2014} its copy and board stay in .crew/${target.name}`, on: "" }) }
-  }
-  return { position: at }
+function resumed(mut state: AppStateStore.AppState, id: string, why: string) {
+  const facts = useCrewmateView.crewmateFacts(id, state.crew)
+  const name = facts == null ? id : facts.name
+  state.crewView.doorNote = why == ""
+    ? { tone: "muted", text: `${name} resumed from its transcript \u{2014} it runs on under the same id` }
+    : { tone: "warning", text: `the resume of ${name} was refused: ${why}` }
 }

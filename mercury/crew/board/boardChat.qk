@@ -1,0 +1,63 @@
+type ChatRow = { id: string, at: int, name: string, colorName: string, slot: int | null, kind: string, text: string, thread: string, reply: bool, traffic: bool }
+
+function parkedWords(event: string): string {
+  return `parked \u{b7} waiting on ${event}`
+}
+
+function chatSeatSlot(seats: string[], agent: string): int | null {
+  const order = seats.filter(seat => seat != crew.LEAD)
+  const at = order.indexOf(agent)
+  return at < 0 ? null : at + 1
+}
+
+function chatRows(lines: crew.Line[], seats: string[]): ChatRow[] {
+  let rows: ChatRow[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
+    if (line.kind == "" || line.kind == "stop") {
+      continue
+    }
+    const name = line.from == crew.OPERATOR ? "you" : line.from
+    rows.push({
+      id: `${i}`, at: line.at, name, colorName: name, slot: chatSeatSlot(seats, line.from), kind: line.kind,
+      text: line.to == crew.LEAD ? line.text : `@${line.to} ${line.text}`, thread: `${i}`, reply: false, traffic: false
+    })
+  }
+  return rows.sorted((a, b) => a.at - b.at)
+}
+
+function chatNameColor(name: string, tokens: mercuryTokens.Tokens, slot: int | null): int {
+  if (name == crew.LEAD) {
+    return tokens.agentAccents.length > 0 ? tokens.agentAccents[0].color : tokens.accent
+  }
+  const accents = tokens.agentAccents.slice(1)
+  if (slot != null && slot >= 1 && slot <= accents.length) {
+    return accents[slot - 1].color
+  }
+  if (accents.length == 0) {
+    return tokens.accentSoft
+  }
+  let hash = 2166136261
+  for (const char of name) {
+    hash = ((hash ^ char.codePointAt(0)) * 16777619) & 0xffffffff
+  }
+  return accents[hash % accents.length].color
+}
+
+function chatKindColor(kind: string, tokens: mercuryTokens.Tokens): int {
+  switch (kind.split(" ")[0]) {
+    case "ask":
+      return tokens.infoText
+    case "answer":
+      return tokens.success
+    case "result":
+      return tokens.accentSoft
+    case "blocker":
+      return tokens.failureText
+    case "correction":
+      return tokens.warning
+    case "notice":
+      return tokens.textSecondary
+  }
+  return tokens.textSecondary
+}

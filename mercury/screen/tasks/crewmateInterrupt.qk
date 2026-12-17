@@ -1,0 +1,10 @@
+type CrewmateInterruptRoad = "local" | "hosted" | "idle"
+
+function interruptCrewmate(mut state: AppStateStore.AppState, taskId: string): CrewmateInterruptRoad {
+  const facts = useCrewmateView.crewmateFacts(taskId, state.crew)
+  if (facts == null || !facts.running) {
+    return "idle"
+  }
+  crewmateView.stopOrDismissCrewmate(state, taskId)
+  return "local"
+}

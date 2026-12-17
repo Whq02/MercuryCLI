@@ -1,0 +1,226 @@
+const TIMELINE_LINES = 3
+
+type State = { selected: string | null, thread: string | null, scroll: int }
+
+type Drawn = { key: string, text: string }
+
+function start(): State {
+  return { selected: null, thread: null, scroll: 0 }
+}
+
+function clean(text: string): string {
+  let out = ""
+  for (const char of text) {
+    const code = char.codePointAt(0)
+    out += code < 32 || (code >= 127 && code <= 159) ? " " : char
+  }
+  return out
+}
+
+function bodyLines(text: string, bodyWidth: int): string[] {
+  let out: string[] = []
+  for (const line of text.split("\r\n").join("\n").split("\r").join("\n").split("\n")) {
+    const rows = wrap.lines(clean(line), max(1, bodyWidth))
+    if (rows.length == 0) {
+      out.push("")
+    }
+    for (const row of rows) {
+      out.push(row)
+    }
+  }
+  return out
+}
+
+function mention(c: int): bool {
+  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c >= 128
+}
+
+function highlight(text: string, tokens: mercuryTokens.Tokens): string {
+  const shown = clean(text)
+  let out = ""
+  let from = 0
+  let at = shown.indexOf("@")
+  while (at >= 0) {
+    let end = at + 1
+    while (end < shown.length && (mention(shown.charCodeAt(end)) || (end > at + 1 && (shown[end] == "." || shown[end] == "-")))) {
+      end += 1
+    }
+    if (end > at + 1) {
+      out += color.paint(shown.slice(from, at), tokens.textPrimary) + color.bold(shown.slice(at, end), tokens.textPrimary)
+      from = end
+    }
+    at = shown.indexOf("@", end)
+  }
+  return out + color.paint(shown.slice(from), tokens.textPrimary)
+}
+
+function stamp(at: int): string {
+  return dates.format(at) ?? ""
+}
+
+function row(entry: boardChat.ChatRow, on: bool, body: bool, width: int, nameWidth: int, timeWidth: int, seconds: bool, tokens: mercuryTokens.Tokens): Drawn[] {
+  const marker = on ? "\u{203a} " : "  "
+  const gutter = entry.reply ? "  \u{2514} " : ""
+  const when = stamp(entry.at)
+  const time = glyphs.padTo(when.slice(11, seconds ? 19 : 16), timeWidth)
+  const name = glyphs.padTo(`[${clean(entry.name)}]`, nameWidth)
+  const traffic = entry.traffic ? "[traffic] " : repeat(" ", 10).join("")
+  const label = `[${entry.kind}]`
+  const prefix = `${marker}${gutter}${time}  ${name} ${traffic}${label}: `
+  const bodyWidth = max(1, width - wrap.width(prefix))
+  const lines = body ? bodyLines(entry.text, bodyWidth) : []
+  const shown = lines.length > TIMELINE_LINES ? [...lines.slice(0, TIMELINE_LINES - 1), `${wrap.clip(lines[TIMELINE_LINES - 1], bodyWidth - 1, "")}\u{2026}`] : lines
+  const head = color.paint(marker, on ? tokens.focus : tokens.textMuted) + color.paint(`${gutter}${time}  `, tokens.textMuted) + color.bold(name, boardChat.chatNameColor(entry.colorName, tokens, entry.slot)) + " " +
+    color.paint(traffic, tokens.textMuted) + color.paint(label, boardChat.chatKindColor(entry.kind, tokens)) + color.paint(": ", tokens.textPrimary) + (body && shown.length > 0 ? highlight(shown[0], tokens) : "")
+  let out: Drawn[] = [{ key: entry.id, text: wrap.clip(head, width, "\u{2026}") }]
+  for (let i = 1; i < shown.length; i += 1) {
+    out.push({ key: `${entry.id}-${i}`, text: wrap.clip(repeat(" ", wrap.width(prefix)).join("") + highlight(shown[i], tokens), width, "\u{2026}") })
+  }
+  return out
+}
+
+function indexOf(entries: boardChat.ChatRow[], view: State): int {
+  const selected = view.selected
+  if (selected == null) {
+    return entries.length - 1
+  }
+  for (let i = 0; i < entries.length; i += 1) {
+    if (entries[i].id == selected) {
+      return i
+    }
+  }
+  return 0
+}
+
+function owns(key: string, id: string): bool {
+  return key == id || key.startsWith(`${id}-`)
+}
+
+function detailOf(entries: boardChat.ChatRow[], width: int, nameWidth: int, timeWidth: int, minutes: Map<string, int>, tokens: mercuryTokens.Tokens): string[] {
+  let out: string[] = []
+  for (const entry of entries) {
+    const indent = entry.reply ? "      " : "  "
+    for (const drawn of row(entry, false, false, width, nameWidth, timeWidth, (minutes.get(stamp(entry.at).slice(0, 16)) ?? 0) > 1, tokens)) {
+      out.push(drawn.text)
+    }
+    for (const text of bodyLines(entry.text, max(1, width - indent.length))) {
+      out.push(wrap.clip(indent + highlight(text, tokens), width, "\u{2026}"))
+    }
+  }
+  return out
+}
+
+function view(all: boardChat.ChatRow[], state: State, width: int, height: int, tokens: mercuryTokens.Tokens): string[] {
+  const thread = state.thread
+  const entries = thread == null ? all : all.filter(entry => entry.thread == thread)
+  const index = indexOf(entries, state)
+  let nameWidth = 2
+  let minutes: Map<string, int> = new Map()
+  for (const entry of all) {
+    nameWidth = max(nameWidth, wrap.width(`[${clean(entry.name)}]`))
+    const minute = stamp(entry.at).slice(0, 16)
+    minutes.set(minute, (minutes.get(minute) ?? 0) + 1)
+  }
+  let timeWidth = 5
+  for (const count of minutes.values()) {
+    if (count > 1) {
+      timeWidth = 8
+    }
+  }
+  const room = max(1, height - 2)
+  let body: string[] = []
+  if (thread == null) {
+    let timeline: Drawn[] = []
+    for (let i = 0; i < entries.length; i += 1) {
+      if (i > 0 && entries[i - 1].thread != entries[i].thread) {
+        timeline.push({ key: `gap-${entries[i].id}`, text: "" })
+      }
+      for (const drawn of row(entries[i], i == index, true, width, nameWidth, timeWidth, (minutes.get(stamp(entries[i].at).slice(0, 16)) ?? 0) > 1, tokens)) {
+        timeline.push(drawn)
+      }
+    }
+    const selectedId = index >= 0 && index < entries.length ? entries[index].id : ""
+    let selectedLine = -1
+    let headLine = -1
+    for (let i = 0; i < timeline.length; i += 1) {
+      if (selectedId != "" && owns(timeline[i].key, selectedId)) {
+        selectedLine = i
+        if (headLine < 0) {
+          headLine = i
+        }
+      }
+    }
+    const floor = max(0, selectedLine - room + 1)
+    let from = floor
+    for (const entry of entries) {
+      let head = -1
+      for (let i = 0; i < timeline.length && head < 0; i += 1) {
+        if (timeline[i].key == entry.id) {
+          head = i
+        }
+      }
+      if (head >= floor && head <= headLine) {
+        from = head
+        break
+      }
+    }
+    body = timeline.slice(from, from + room).map(drawn => drawn.text)
+  } else {
+    const detailLines = detailOf(entries, width, nameWidth, timeWidth, minutes, tokens)
+    const detailStart = min(state.scroll, max(0, detailLines.length - room))
+    body = detailLines.slice(detailStart, detailStart + room)
+  }
+  if (entries.length == 0) {
+    body.push(color.paint("No posts yet", tokens.textPrimary))
+  }
+  return [color.bold("General", tokens.accent), ...compositor.block(body, width, room), color.paint(wrap.clip("\u{2191}\u{2193} move \u{b7} \u{21b5} open thread \u{b7} \u{2190}\u{2192} channel \u{b7} esc close", width, "\u{2026}"), tokens.textMuted)]
+}
+
+function press(mut state: State, all: boardChat.ChatRow[], key: keys.Key, width: int, height: int, tokens: mercuryTokens.Tokens): bool {
+  const thread = state.thread
+  const entries = thread == null ? all : all.filter(entry => entry.thread == thread)
+  const index = indexOf(entries, state)
+  const wheel = key.mouse?.action
+  const up = key.name == "up" || wheel == "wheelup"
+  const down = key.name == "down" || wheel == "wheeldown"
+  if (key.name == "escape") {
+    if (thread != null) {
+      state.thread = null
+      state.scroll = 0
+      return false
+    }
+    return true
+  }
+  if (key.name == "enter" && index >= 0 && index < entries.length) {
+    state.thread = entries[index].thread
+    state.scroll = 0
+    return false
+  }
+  if (thread != null) {
+    let nameWidth = 2
+    let minutes: Map<string, int> = new Map()
+    for (const entry of all) {
+      nameWidth = max(nameWidth, wrap.width(`[${clean(entry.name)}]`))
+      const minute = stamp(entry.at).slice(0, 16)
+      minutes.set(minute, (minutes.get(minute) ?? 0) + 1)
+    }
+    const room = max(1, height - 2)
+    const end = max(0, detailOf(entries, width, nameWidth, 8, minutes, tokens).length - room)
+    const offset = min(state.scroll, end)
+    const step = wheel == "wheelup" || wheel == "wheeldown" ? composerFloor.WHEEL_STEP_ROWS : 1
+    if (up) {
+      state.scroll = max(0, offset - step)
+    }
+    if (down) {
+      state.scroll = min(end, offset + step)
+    }
+    return false
+  }
+  if (up && entries.length > 0) {
+    state.selected = entries[max(0, index - 1)].id
+  }
+  if (down && entries.length > 0) {
+    state.selected = index + 1 >= entries.length - 1 ? null : entries[index + 1].id
+  }
+  return false
+}

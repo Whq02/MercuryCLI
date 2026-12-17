@@ -110,9 +110,13 @@ function setHelmCursor(h: Helm, pane: RailPane, index: int, now: int): Helm {
   return setHelmFocus(withRail(h, pane, stampCursorSig(rail, clamp(rail, index))), pane, now)
 }
 
+function currentHelmRow(h: Helm, pane: RailPane): HelmRow | null {
+  const rail = railOf(h, pane)
+  return rail.cursor < rail.rows.length ? rail.rows[rail.cursor] : null
+}
+
 function activated(mut state: AppStateStore.AppState, row: HelmRow, now: int): string {
-  state.helm = setHelmFocus(state.helm, "prompt", now)
-  return row.kind == "command" ? row.command : ""
+  return useComposerHelm.activate(state, row, now)
 }
 
 function press(mut state: AppStateStore.AppState, key: keys.Key, emptyPlainPrompt: bool, now: int): Pressed {
@@ -143,6 +147,9 @@ function press(mut state: AppStateStore.AppState, key: keys.Key, emptyPlainPromp
     case "text":
       if (key.ctrl && !key.alt && PASSED_CHORDS.includes(key.text)) {
         return { handled: false, run: "" }
+      }
+      if (useComposerRawKeys.lanesKey(state, key, now)) {
+        return { handled: true, run: "" }
       }
       if (!key.ctrl && !key.alt && key.text != "") {
         state.helm = setHelmFocus(h, "prompt", now)

@@ -4,16 +4,25 @@ const PAUSE = 200
 const LONGEST = 600000
 const THINKING = "thinking"
 const INTERRUPTED = "interrupted"
+const OPERATOR = "@operator"
+const SAY = "say"
+const RESUME = "resume"
+const PAUSE_IN_FORCE = "The operator pause is still in force."
 
-type Line = { from: string, to: string, kind: string, text: string }
+type Line = { from: string, to: string, kind: string, text: string, at: int }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
-type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int }
+type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, phase?: string, streamed?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
+type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
+type Heard = { operator: bool, texts: string[] }
+type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
 
 let seats: Map<string, int> = new Map()
 let offering = true
 let roster: helmLanesModelTypes.CrewSeat[] = []
 let faults: Map<string, string> = new Map()
 let halts: Map<string, bool> = new Map()
+let cuts: Map<string, bool> = new Map()
+let talks: Map<string, Kept> = new Map()
 
 function kit(): dialog.Tool[] {
   let offered: dialog.Tool[] = []
@@ -139,7 +148,7 @@ function attempt(part: dialog.Part, offered: dialog.Tool[], mut crew: Crew): dia
 function act(name: string, given: json.Value, mut crew: Crew): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   switch (name) {
     case "launch":
-      return launch(tools.only(given, 2 + named(given)), crew)
+      return launch(tools.only(given, 3 + named(given)), crew)
     case "post":
       return send(tools.only(given, 3), crew)
     case "board":
@@ -179,13 +188,98 @@ function finished(crew: Crew, result: dialog.Part) {
   if (crew.name == LEAD) {
     chat.finished(result)
   } else {
-    chat.crewed(change(crew.name, { doing: THINKING }))
+    chat.crewed(change(crew.name, { doing: THINKING, phase: "requesting", streamed: 0 }))
   }
 }
 
 function replied(crew: Crew, usage: dialog.Usage) {
   if (crew.name != LEAD && usage.input >= 0 && usage.input + max(0, usage.output) > 0) {
-    chat.crewed(change(crew.name, { tokens: usage.input + max(0, usage.output) }))
+    chat.crewed(spent(crew.name, usage.input, max(0, usage.output)))
+  }
+}
+
+door function spent(name: string, input: int, output: int): helmLanesModelTypes.CrewSeat[] {
+  for (let i = 0; i < roster.length; i += 1) {
+    if (roster[i].name == name) {
+      roster[i] = { ...roster[i], tokens: input + output, input, output, spent: roster[i].spent + input + output, streamed: 0 }
+    }
+  }
+  return roster
+}
+
+function spoken(crew: Crew, history: dialog.Turn[]) {
+  if (crew.name != LEAD && record(crew.name, history)) {
+    chat.talked(crew.name, history)
+  }
+}
+
+door function record(name: string, history: dialog.Turn[]): bool {
+  const kept = talks.get(name)
+  if (kept == null) {
+    return false
+  }
+  talks.set(name, { ...kept, history })
+  return true
+}
+
+door function current(name: string): Kept | null {
+  return talks.get(name)
+}
+
+door function keep(name: string, on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[]) {
+  talks.set(name, { on, wanted, allowed, history })
+}
+
+function streaming(name: string, batch: dialog.Event[]) {
+  if (name == "") {
+    return
+  }
+  let chars = 0
+  let phase = ""
+  for (const event of batch) {
+    if (event.kind == "thinking") {
+      chars += event.text.length
+      phase = "reasoning"
+    } else if (event.kind == "text" || event.kind == "arguments") {
+      chars += event.text.length
+      phase = "streaming"
+    }
+  }
+  if (phase != "") {
+    chat.crewed(flowed(name, chars, phase))
+  }
+}
+
+door function flowed(name: string, chars: int, phase: string): helmLanesModelTypes.CrewSeat[] {
+  for (let i = 0; i < roster.length; i += 1) {
+    if (roster[i].name == name) {
+      roster[i] = { ...roster[i], streamed: roster[i].streamed + chars, phase }
+    }
+  }
+  return roster
+}
+
+function parked(crew: Crew, tool: string) uses clock {
+  const key = crew.name == LEAD ? pauseGate.PAUSE_GATE_MAIN_SEAT : crew.name
+  if (!pauseGate.holds(key)) {
+    return
+  }
+  const seat = crew.name == LEAD ? "" : crew.name
+  const words = tool == "" ? pauseGate.pauseGateModelWords() : pauseGate.pauseGateToolWords(tool)
+  if (seat == "") {
+    chat.waited(words)
+  } else {
+    chat.crewed(change(seat, { wait: words }))
+  }
+  pauseGate.park(key)
+  while (pauseGate.holds(key) && !halted(seat)) {
+    clock.sleep(PAUSE)
+  }
+  pauseGate.leave(key)
+  if (seat == "") {
+    chat.waited("")
+  } else {
+    chat.crewed(change(seat, { wait: "" }))
   }
 }
 
@@ -233,14 +327,14 @@ function brief(text: string): string {
   return line.length > 200 ? line.slice(0, 200) : line
 }
 
-door function enrol(name: string, model: string, effort: string, task: string, now: int): helmLanesModelTypes.CrewSeat[] {
+door function enrol(name: string, model: string, effort: string, selector: string, description: string, task: string, now: int): helmLanesModelTypes.CrewSeat[] {
   let kept: helmLanesModelTypes.CrewSeat[] = []
   for (const seat of roster) {
     if (seat.name != name) {
       kept.push(seat)
     }
   }
-  kept.push({ name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0 })
+  kept.push({ name, model, effort, state: "running", doing: THINKING, tokens: 0, tools: 0, task, last: "", began: now, since: now, ended: 0, selector, input: 0, output: 0, spent: 0, phase: "requesting", streamed: 0, reason: "", wait: "", next: "", description, cleared: false })
   roster = kept
   return kept
 }
@@ -248,7 +342,7 @@ door function enrol(name: string, model: string, effort: string, task: string, n
 door function worked(name: string, doing: string): helmLanesModelTypes.CrewSeat[] {
   for (let i = 0; i < roster.length; i += 1) {
     if (roster[i].name == name) {
-      roster[i] = { ...roster[i], doing, tools: roster[i].tools + 1 }
+      roster[i] = { ...roster[i], doing, tools: roster[i].tools + 1, phase: "tool" }
     }
   }
   return roster
@@ -257,8 +351,10 @@ door function worked(name: string, doing: string): helmLanesModelTypes.CrewSeat[
 door function cleared(name: string): helmLanesModelTypes.CrewSeat[] {
   let kept: helmLanesModelTypes.CrewSeat[] = []
   for (const seat of roster) {
-    if (seat.name != name || seats.has(name)) {
+    if (seat.name != name) {
       kept.push(seat)
+    } else if (seats.has(name)) {
+      kept.push({ ...seat, cleared: seat.state != "running" })
     }
   }
   roster = kept
@@ -266,13 +362,101 @@ door function cleared(name: string): helmLanesModelTypes.CrewSeat[] {
 }
 
 function obey(order: string) uses files, shell, screen, network, clock, random, secrets {
-  const name = order.slice(order.indexOf(" ") + 1)
+  const rest = order.slice(order.indexOf(" ") + 1)
+  const cut = rest.indexOf("\n")
+  const name = cut < 0 ? rest : rest.slice(0, cut)
+  const text = cut < 0 ? "" : rest.slice(cut + 1)
   if (order.startsWith("clear ")) {
     chat.crewed(cleared(name))
   } else if (order.startsWith("stop ") && held(name)) {
+    chat.crewed(change(name, { reason: crewFacts.CREW_STOPPED_FROM_VIEW_WORDS }))
     halt(name)
     dismiss(name)
+  } else if (order.startsWith("cut ") && held(name)) {
+    interrupt(name)
+  } else if (order.startsWith("say ")) {
+    chat.delivered(name, text, tell(name, text))
+  } else if (order.startsWith("resume ")) {
+    chat.resumed(name, resume(name, RESUME, prompts.CREWMATE_RESUME_NOTE))
+  } else if (order == "pause all") {
+    chat.paused(pauseGate.toggle(clock.now()), pauseGate.state())
   }
+}
+
+function tell(name: string, text: string): Told uses files, shell, screen, network, clock, random, secrets {
+  const running = busy(name)
+  if (held(name)) {
+    if (!mailbox.write({ from: OPERATOR, to: name, kind: SAY, text })) {
+      return { outcome: "refused", detail: prompts.cannotPost(name) }
+    }
+    pauseGate.lift(name)
+    return { outcome: running ? "queued" : "resumed", detail: "" }
+  }
+  const told = resume(name, SAY, text)
+  return told == "" ? { outcome: "resumed", detail: "" } : { outcome: "refused", detail: told }
+}
+
+function resume(name: string, kind: string, note: string): string uses files, shell, screen, network, clock, random, secrets {
+  if (held(name)) {
+    if (busy(name)) {
+      return crewFacts.CREW_RESUME_RUNNING_WORDS
+    }
+    return mailbox.write({ from: OPERATOR, to: name, kind, text: note }) ? "" : prompts.cannotPost(name)
+  }
+  if (pauseGate.holds(pauseGate.PAUSE_GATE_MAIN_SEAT) || pauseGate.holds(name)) {
+    return PAUSE_IN_FORCE
+  }
+  const kept = current(name)
+  if (kept == null) {
+    return prompts.noSeat(name)
+  }
+  const start = lines(board(name)).length
+  mailbox.open(name)
+  if (!mailbox.write({ from: OPERATOR, to: name, kind, text: note })) {
+    return prompts.cannotPost(name)
+  }
+  chat.crewed(change(name, { state: "running", doing: THINKING, since: clock.now(), ended: 0, reason: "", phase: "requesting", streamed: 0 }))
+  hold(name, begin(name, start))
+  return ""
+}
+
+function switched(name: string, on: callModelRouter.Opened, wanted: string) {
+  const kept = current(name)
+  if (kept == null) {
+    return
+  }
+  keep(name, on, wanted, kept.allowed, kept.history)
+  const shown = brief(engineModel.renderModelName(on.selector))
+  if (busy(name)) {
+    chat.crewed(change(name, { next: on.label == "" ? shown : `${shown} \u{b7} ${on.label}` }))
+  } else {
+    chat.crewed(change(name, { model: shown, effort: on.label, selector: on.selector }))
+  }
+}
+
+function interrupt(name: string) {
+  if (busy(name)) {
+    cut(name)
+  }
+}
+
+door function busy(name: string): bool {
+  for (const seat of roster) {
+    if (seat.name == name) {
+      return seat.state == "running"
+    }
+  }
+  return false
+}
+
+door function cut(name: string) {
+  cuts.set(name, true)
+}
+
+door function uncut(name: string): bool {
+  const had = cuts.has(name)
+  cuts.delete(name)
+  return had
 }
 
 door function dismiss(name: string): int uses files, shell, screen, network, clock, random, secrets {
@@ -291,7 +475,13 @@ function dismissed(name: string): int uses files, shell, screen, network, clock,
 door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat[] {
   for (let i = 0; i < roster.length; i += 1) {
     if (roster[i].name == name) {
-      roster[i] = { ...roster[i], state: to.state ?? roster[i].state, doing: to.doing ?? roster[i].doing, tokens: to.tokens ?? roster[i].tokens, last: to.last ?? roster[i].last, since: to.since ?? roster[i].since, ended: to.ended ?? roster[i].ended }
+      const was = roster[i]
+      roster[i] = {
+        ...was, state: to.state ?? was.state, doing: to.doing ?? was.doing, tokens: to.tokens ?? was.tokens, last: to.last ?? was.last, since: to.since ?? was.since, ended: to.ended ?? was.ended,
+        input: to.input ?? was.input, output: to.output ?? was.output, spent: to.spent ?? was.spent, phase: to.phase ?? was.phase, streamed: to.streamed ?? was.streamed, reason: to.reason ?? was.reason,
+        wait: to.wait ?? was.wait, model: to.model ?? was.model, effort: to.effort ?? was.effort, selector: to.selector ?? was.selector, next: to.next ?? was.next,
+        cleared: was.cleared && to.state != "running"
+      }
     }
   }
   return roster
@@ -299,6 +489,7 @@ door function change(name: string, to: Change): helmLanesModelTypes.CrewSeat[] {
 
 function launch(args: Map<string, json.Value>, mut crew: Crew): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const name = worktree.seat(args)
+  const description = brief(tools.field(args, "description"))
   const task = tools.field(args, "task")
   if (task == "") {
     fail tools.Refused { why: prompts.NO_TASK }
@@ -320,12 +511,14 @@ function launch(args: Map<string, json.Value>, mut crew: Crew): string uses file
     fail tools.Refused { why: prompts.cannotLaunch(name) }
   }
   const shown = brief(engineModel.renderModelName(on.selector))
-  chat.crewed(enrol(name, shown, on.label, brief(task), clock.now()))
-  hold(name, begin(on, name, crew.allowed, start))
+  keep(name, on, args.has("effort") ? tools.field(args, "effort") : "", crew.allowed, [])
+  chat.talked(name, [])
+  chat.crewed(enrol(name, shown, on.label, on.selector, description, brief(task), clock.now()))
+  hold(name, begin(name, start))
   return prompts.launched(name, made, on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.adjustedFrom, shown, on.effort), chat.screened())
 }
 
-function send(args: Map<string, json.Value>, crew: Crew): string uses files, screen fails tools.Refused {
+function send(args: Map<string, json.Value>, crew: Crew): string uses files, screen, clock fails tools.Refused {
   const to = worktree.checked(tools.field(args, "to"))
   const kind = tools.field(args, "kind")
   if (kind != "ask" && kind != "answer" && kind != "result" && kind != "blocker" && kind != "correction") {
@@ -358,7 +551,7 @@ function read(args: Map<string, json.Value>, mut crew: Crew): string uses files,
   }
   let waited = 0
   const seat = crew.name == LEAD ? "" : crew.name
-  const waiting = crewWaitingWords()
+  const waiting = crewFacts.crewWaitingWords(working()) ?? ""
   if (found.length == crew.seen && limit.int > 0 && waiting != "") {
     chat.told(seat, waiting)
   }
@@ -418,7 +611,7 @@ function posted(text: string): bool {
   } catch (e: tools.Refused) {
     return false
   }
-  return kind == "ask" || kind == "answer" || kind == "result" || kind == "blocker" || kind == "correction" || kind == "stopped"
+  return kind == "ask" || kind == "answer" || kind == "result" || kind == "blocker" || kind == "correction" || kind == "stopped" || kind == INTERRUPTED
 }
 
 function stop(name: string): string uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
@@ -445,16 +638,6 @@ function working(): int {
     }
   }
   return agents
-}
-
-function crewStillRunningLine(): string {
-  const agents = working()
-  return agents == 0 ? "" : `${agents} crewmate${agents == 1 ? "" : "s"} still running \u{2014} open the crew view (/crewmates) and press x twice on its row to stop one`
-}
-
-function crewWaitingWords(): string {
-  const agents = working()
-  return agents == 0 ? "" : `waiting on ${agents} crewmate${agents == 1 ? "" : "s"}`
 }
 
 function leave() uses files, shell, screen, network, clock, random, secrets {
@@ -488,6 +671,10 @@ function halted(seat: string): bool {
 }
 
 door function halting(seat: string): bool {
+  return halts.has(seat) || cuts.has(seat)
+}
+
+door function stopping(seat: string): bool {
   return halts.has(seat)
 }
 
@@ -512,8 +699,8 @@ door function names(): string[] {
   return found
 }
 
-door function begin(on: callModelRouter.Opened, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
-  return jobs.kept(spawn seat(on, name, allowed, start))
+door function begin(name: string, start: int): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn seat(name, start))
 }
 
 door function finish(token: int): string uses files, shell, screen, network, clock, random, secrets {
@@ -574,21 +761,57 @@ function lines(path: string): Line[] uses files {
 
 function line(row: string): Line {
   try {
-    const args = tools.only(json.parse(row), 4)
-    return { from: tools.field(args, "from"), to: tools.field(args, "to"), kind: tools.field(args, "kind"), text: tools.field(args, "text") }
+    const given = json.parse(row)
+    const stamped = given != null && given.kind == "map" ? given.map.get("at") : null
+    const args = tools.only(given, stamped == null ? 4 : 5)
+    return { from: tools.field(args, "from"), to: tools.field(args, "to"), kind: tools.field(args, "kind"), text: tools.field(args, "text"), at: stamped != null && stamped.kind == "int" ? stamped.int : 0 }
   } catch (e: tools.Refused | json.BadJson) {
-    return { from: "", to: "", kind: "", text: row }
+    return { from: "", to: "", kind: "", text: row, at: 0 }
   }
+}
+
+function boardRows(): boardChat.ChatRow[] uses files {
+  let all: Line[] = lines(board(LEAD))
+  let names: string[] = []
+  for (const seat of seated()) {
+    names.push(seat.name)
+    for (const row of lines(board(seat.name))) {
+      all.push(row)
+    }
+  }
+  return boardChat.chatRows(all, names)
 }
 
 function asked(selector: string, name: string, effort: string): dialog.Request {
   return { model: selector, systemPrompt: [prompts.seat(name, HOME)], history: [], tools: kit(), maxOutput: 0, effort, seat: name }
 }
 
-function seat(on: callModelRouter.Opened, name: string, allowed: bool, start: int): int uses files, shell, screen, network, clock, random, secrets {
-  const target = on.target
-  let request = asked(on.selector, name, on.effort)
-  let session: chat.Session = { user: 0, model: 0, crew: { name, target, selector: on.selector, allowed, seen: 0 }, rules: "" }
+function heardFrom(found: Line[], seen: int, name: string): Heard[] {
+  let batches: Heard[] = []
+  for (let i = seen; i < found.length; i += 1) {
+    const row = found[i]
+    if (row.to != name || row.kind == "" || (row.kind == "stop" && row.from == LEAD)) {
+      continue
+    }
+    const operator = row.from == OPERATOR && row.kind == SAY
+    const said = row.from == OPERATOR ? row.text : heard(row)
+    if (batches.length > 0 && batches[batches.length - 1].operator == operator) {
+      batches[batches.length - 1].texts.push(said)
+    } else {
+      batches.push({ operator, texts: [said] })
+    }
+  }
+  return batches
+}
+
+function seat(name: string, start: int): int uses files, shell, screen, network, clock, random, secrets {
+  const first = current(name)
+  if (first == null) {
+    return 0
+  }
+  let request = asked(first.on.selector, name, first.on.effort)
+  request.history = first.history
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "" }
   let seen = start
   while (true) {
     clock.sleep(PAUSE)
@@ -596,49 +819,55 @@ function seat(on: callModelRouter.Opened, name: string, allowed: bool, start: in
       continue
     }
     const found = mail.rows
-    let heardNow: string[] = []
-    let stopping = mail.stopping
+    let ending = mail.stopping
     for (let i = seen; i < found.length; i += 1) {
-      if (found[i].to != name) {
-        continue
-      }
-      if (found[i].kind == "stop" && found[i].from == LEAD) {
-        stopping = true
-      } else if (found[i].kind != "") {
-        heardNow.push(heard(found[i]))
+      if (found[i].to == name && found[i].kind == "stop" && found[i].from == LEAD) {
+        ending = true
       }
     }
+    const batches = heardFrom(found, seen, name)
     seen = found.length > seen ? found.length : seen
-    if (heardNow.length > 0) {
-      request.history.push({ role: "user", parts: [dialog.text(heardNow.join("\n\n"))] })
-      chat.crewed(change(name, { state: "running", doing: THINKING, since: clock.now() }))
+    for (const batch of batches) {
+      const now = current(name)
+      const on = now == null ? first.on : now.on
+      request.model = on.selector
+      request.effort = on.effort
+      session.crew = { ...session.crew, target: on.target, selector: on.selector }
+      request.history.push({ role: "user", parts: [dialog.text(batch.texts.join("\n\n"))], at: clock.now() })
+      spoken(session.crew, request.history)
+      chat.crewed(change(name, { state: "running", doing: THINKING, since: clock.now(), ended: 0, reason: "", phase: "requesting", streamed: 0, model: brief(engineModel.renderModelName(on.selector)), effort: on.label, selector: on.selector, next: "" }))
       let status = 1
       try {
-        status = chat.answer(target, request, session, allowed)
+        status = chat.answer(on.target, request, session, session.crew.allowed)
       } catch (e) {
         chat.told(name, `seat ${name}: its turn stopped`)
       }
+      spoken(session.crew, request.history)
       const why = blamed(name)
-      const spoken = report(request, status)
-      const said = status == 0 || status == 130 || why == "" ? spoken : spoken == prompts.TURN_FAILED ? why : `${spoken}\n${why}`
-      chat.crewed(change(name, status == 0 ? { state: "idle", doing: "", last: brief(said) } : status == 130 ? { state: "idle", doing: "", last: INTERRUPTED } : { state: "failed", doing: "", last: brief(why == "" ? said : why) }))
+      const spoke = report(request, status)
+      const said = status == 0 || status == 130 || why == "" ? spoke : spoke == prompts.TURN_FAILED ? why : `${spoke}\n${why}`
+      const wasCut = uncut(name)
+      const cutShort = status == 130 && wasCut && !stopping(name)
+      chat.crewed(change(name, status == 0 ? { state: "idle", doing: "", last: brief(said), ended: clock.now() } : status == 130 ? { state: "idle", doing: "", last: INTERRUPTED, ended: clock.now(), reason: cutShort ? prompts.SEAT_INTERRUPTED : "" } : { state: "failed", doing: "", last: brief(why == "" ? said : why), ended: clock.now() }))
       try {
-        if (status != 130) {
+        if (cutShort) {
+          mailbox.write({ from: name, to: LEAD, kind: INTERRUPTED, text: prompts.SEAT_CUT })
+        } else if (status != 130 && !batch.operator) {
           mailbox.write({ from: name, to: LEAD, kind: status == 0 ? "result" : "blocker", text: said })
         }
       } catch (e: Interrupted) {
         chat.told(name, `seat ${name}: its report was interrupted`)
       }
     }
-    if (stopping) {
+    if (ending) {
       return goodbye(name)
     }
   }
 }
 
-function goodbye(name: string): int uses files, screen {
+function goodbye(name: string): int uses files, screen, clock {
   try {
-    mailbox.write({ from: name, to: LEAD, kind: "stopped", text: halting(name) ? prompts.SEAT_INTERRUPTED : prompts.seatStopped(name) })
+    mailbox.write({ from: name, to: LEAD, kind: "stopped", text: stopping(name) ? prompts.SEAT_INTERRUPTED : prompts.seatStopped(name) })
   } catch (e: Interrupted) {
     return goodbye(name)
   }

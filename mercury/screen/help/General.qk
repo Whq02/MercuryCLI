@@ -5,7 +5,7 @@ function General(columns: int, system: string): string[] {
   }
   rows.push("")
   rows.push(style.paint("Shortcuts", { ...style.plain(), bold: true }))
-  for (const line of ComposerHelpMenu.ComposerHelpMenu(max(20, columns - 4), system, false, true)) {
+  for (const line of ComposerHelpMenu.ComposerHelpMenu(max(20, columns - 4), system, false, true, null, false)) {
     rows.push(line)
   }
   rows.push("")

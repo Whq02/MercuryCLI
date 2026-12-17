@@ -1,0 +1,33 @@
+type CrewmateViewIntent =
+  | { kind: "agent-literal", text: string }
+  | { kind: "session-command", command: commands.Command }
+  | { kind: "agent-command", command: commands.Command }
+  | { kind: "unknown-command", bareName: string }
+  | { kind: "agent-guidance" }
+
+function blank(c: int): bool {
+  return c == 32 || (c >= 9 && c <= 13)
+}
+
+function classifyCrewmateViewSubmission(inputParam: string, fromKeybinding: bool, list: commands.Command[]): CrewmateViewIntent {
+  const trimmed = inputParam.trim()
+  if (trimmed.startsWith("//")) {
+    return { kind: "agent-literal", text: trimmed.slice(1) }
+  }
+  if (fromKeybinding || trimmed.startsWith("/")) {
+    let spaceIdx = -1
+    for (let i = 0; i < trimmed.length && spaceIdx < 0; i += 1) {
+      if (blank(trimmed.charCodeAt(i))) {
+        spaceIdx = i
+      }
+    }
+    const head = spaceIdx == -1 ? trimmed : trimmed.slice(0, spaceIdx)
+    const bareName = head.startsWith("/") ? head.slice(1) : head
+    const matching = commands.findCommand(bareName, list)
+    if (matching != null) {
+      return (matching.scope ?? "session") == "session" ? { kind: "session-command", command: matching } : { kind: "agent-command", command: matching }
+    }
+    return { kind: "unknown-command", bareName }
+  }
+  return { kind: "agent-guidance" }
+}

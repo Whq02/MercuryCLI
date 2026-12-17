@@ -1,0 +1,20 @@
+const CREW_VIEW = "crew"
+
+function openCrewView(mut state: AppStateStore.AppState) {
+  if (isCrewViewOpen(state)) {
+    return
+  }
+  state.crewView = CrewView.start()
+  state.composer = composer.popped(state.composer, { ...settingsPopup.request(CREW_VIEW, "", "", CrewViewSlot.CREW_POPUP_WIDTH, 0), bodyOwnsEscape: true, bodyOwnsFrame: true })
+}
+
+function closeCrewView(mut state: AppStateStore.AppState) {
+  if (isCrewViewOpen(state)) {
+    state.composer.popup = null
+  }
+}
+
+function isCrewViewOpen(state: AppStateStore.AppState): bool {
+  const popup = state.composer.popup
+  return popup != null && popup.view == CREW_VIEW
+}

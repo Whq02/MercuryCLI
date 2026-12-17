@@ -21,12 +21,24 @@ function userHandle(user: string): string {
   return handle == "" ? "you" : handle
 }
 
-function TranscriptNameplate(tok: mercuryTokens.Tokens, zone: localtime.Zone, agent: bool, user: string, at: int | null): string {
-  const clock = formatClock(zone, at)
-  if (clock == null) {
+type CrewmatePlate = { agent: string, user: string }
+
+type MessageMeta = { at: int | null, agent: bool, queued: bool }
+
+function clockColumnOf(zone: localtime.Zone, meta: MessageMeta): string | null {
+  if (meta.queued) {
+    return `${QUEUED_PLATE} `
+  }
+  const clock = formatClock(zone, meta.at)
+  return clock == null ? null : `${clock} `
+}
+
+function TranscriptNameplate(tok: mercuryTokens.Tokens, zone: localtime.Zone, meta: MessageMeta, user: string, crewmatePlate: CrewmatePlate | null): string {
+  const column = clockColumnOf(zone, meta)
+  if (column == null && crewmatePlate == null) {
     return ""
   }
-  const name = agent ? "Mercury" : userHandle(user)
-  const nameColor = agent ? tok.accent : tok.accentSoft
-  return color.paint(`${clock} `, mercuryPalette.FAINT) + color.paint("[", mercuryPalette.FAINT) + color.paint(name, nameColor) + color.paint("] ", mercuryPalette.FAINT)
+  const name = crewmatePlate != null ? (meta.agent ? crewmatePlate.agent : crewmatePlate.user) : (meta.agent ? "Mercury" : userHandle(user))
+  const nameColor = meta.agent ? tok.accent : tok.accentSoft
+  return (column == null ? "" : color.paint(column, mercuryPalette.FAINT)) + color.paint("[", mercuryPalette.FAINT) + color.paint(name, nameColor) + color.paint("] ", mercuryPalette.FAINT)
 }

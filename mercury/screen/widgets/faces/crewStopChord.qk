@@ -1,0 +1,22 @@
+const CREW_STOP_WINDOW_MS = 2000
+
+type CrewStopArm = { id: string, at: int }
+
+type CrewStopPress = { fire: bool, arm: CrewStopArm | null }
+
+function crewStopArmed(prior: CrewStopArm | null, id: string, now: int): bool {
+  return prior != null && prior.id == id && now - prior.at < CREW_STOP_WINDOW_MS
+}
+
+function pressCrewStop(prior: CrewStopArm | null, id: string, now: int): CrewStopPress {
+  if (crewStopArmed(prior, id, now)) {
+    return { fire: true, arm: null }
+  }
+  return { fire: false, arm: { id, at: now } }
+}
+
+function crewStopHint(name: string): string {
+  return `x again within ${(CREW_STOP_WINDOW_MS + 500) / 1000} s stops ${name}`
+}
+
+const CREW_RESUME_HINT = "r resumes it"

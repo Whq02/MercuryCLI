@@ -1,0 +1,130 @@
+const LEAD_ROW_NAME = "Mercury Lead"
+const CREW_MAIN_CHAT_KEY = "m main chat"
+const CREW_OPEN_IN_VIEW_KEY = "\u{21b5} open in the view"
+const CREW_CLEAR_KEY = "c clear"
+const CREW_VIEW_DOOR = "/crewmates"
+
+function crewClearedWords(name: string): string {
+  return `${name} cleared \u{2014} its transcript stays on disk`
+}
+
+function crewClearRefusedWords(name: string, running: bool): string {
+  return running
+    ? `${name} is running \u{2014} x x stops it; only a finished row clears`
+    : `${name} is paused \u{2014} it resumes by itself; it clears once it lands`
+}
+
+function crewmateEscBackWords(name: string, state: string): string {
+  return `${name} is ${state} \u{2014} back on ${LEAD_ROW_NAME}; its row stays in the crew panel until you clear it`
+}
+
+function crewmateNextTurnWords(model: string | null, effort: string | null): string {
+  let words: string[] = []
+  if (model != null && model != "") {
+    words.push(model)
+  }
+  if (effort != null && effort != "") {
+    words.push(effort)
+  }
+  return words.length == 0 ? "" : ` \u{2192} ${words.join(" \u{b7} ")} next turn`
+}
+
+function crewmateThinkingKeyWords(name: string, key: string): string {
+  return `thinking stays as ${name} was spawned; /effort at ${name} sets its effort; ${key} is ${LEAD_ROW_NAME}'s \u{2014} press it from the Lead`
+}
+
+function crewmateFoldNothingWords(name: string, line: string): string {
+  return `${name} \u{2014} the crew view's /compact folded nothing: ${line}`
+}
+
+function crewmateModelSwitchWords(name: string, label: string, running: bool): string {
+  return running ? `${name} switches to ${label} at its next turn` : `${label} recorded for ${name}'s next resume`
+}
+
+function crewmateModelCurrentWords(name: string, label: string, next: string | null): string {
+  return next == null ? `${name} runs ${label}` : `${name} runs ${label} \u{b7} switches to ${next} at its next turn`
+}
+
+function crewmateEffortSwitchWords(name: string, level: string, running: bool): string {
+  return running ? `${name} runs ${level} from its next turn` : `effort ${level} recorded for ${name}'s next resume`
+}
+
+function crewmateEffortClearedWords(name: string, running: bool): string {
+  return running ? `${name} runs its model's default effort from its next turn` : `${name}'s effort returns to its model's default at its next resume`
+}
+
+function crewmateEffortRefusedWords(name: string, level: string, model: string, levels: string[]): string {
+  return `${name}'s ${model} does not serve ${level} \u{2014} ${levels.length > 0 ? `it takes ${levels.join(" | ")}` : "it takes no effort setting"}; nothing was recorded`
+}
+
+function crewmateFoldWords(name: string, running: bool): string {
+  return running ? `${name} compacts at its next turn` : `${name} compacts when it resumes`
+}
+
+function crewmateNumbersUnreportedWords(name: string): string {
+  return `${name} has not reported its numbers yet \u{2014} no request of its own has settled`
+}
+
+function crewmateContextWords(name: string, model: string, context: string, window: string | null, pct: int | null): string {
+  const fill = window == null ? `${context} tokens of context` : `context ${context} of ${window}${pct == null ? "" : ` (${pct}%)`}`
+  return `${name} \u{b7} ${model} \u{b7} ${fill}`
+}
+
+type UsageFacts = { input: string, output: string, cached: string | null, cost: string, toolUses: int | null, elapsed: string }
+
+function crewmateUsageWords(name: string, model: string, facts: UsageFacts): string {
+  let tokens = [`${facts.input} in`, `${facts.output} out`]
+  const cached = facts.cached
+  if (cached != null) {
+    tokens.push(`${cached} cached`)
+  }
+  const count = facts.toolUses
+  const tools = count == null ? "" : ` \u{b7} ${count} tool use${count == 1 ? "" : "s"}`
+  return `${name} \u{b7} ${model} \u{b7} ${tokens.join(" \u{b7} ")} \u{b7} ${facts.cost}${tools} \u{b7} ${facts.elapsed}`
+}
+
+function crewmateCommandUnreachableWords(name: string, command: string): string {
+  return `/${command} could not reach ${name}'s record \u{2014} nothing changed`
+}
+
+const CREWMATE_BETWEEN_TURNS_DETAIL = "it is between turns and nothing drains a queued line \u{2014} r in /crewmates resumes it from its transcript"
+
+function crewmateInterruptRefusedWords(name: string, detail: string): string {
+  return `${name} did not take the interrupt: ${detail}`
+}
+
+function crewmatePlaceholder(name: string): string {
+  return `message ${name}`
+}
+
+function operatorPlateName(name: string): string {
+  return `you \u{2192} ${name}`
+}
+
+function operatorLinePlate(name: string): string {
+  return `[${operatorPlateName(name)}]`
+}
+
+function crewmateQueuedWords(name: string): string {
+  return `queued to ${name} \u{2014} it lands at the end of its turn`
+}
+
+function crewmateLineRefusedNote(name: string, why: string): string {
+  return `\u{21b3} ${name} did not take it: ${why}`
+}
+
+function crewmateLineStrandedNote(name: string): string {
+  return `\u{21b3} not delivered \u{2014} ${name} ended before it landed`
+}
+
+function crewmateResumedWords(name: string): string {
+  return `${name} was between turns \u{2014} it resumed with your message`
+}
+
+function crewmateRefusedWords(name: string, detail: string): string {
+  return `${name} did not take the message: ${detail} \u{2014} the draft stays`
+}
+
+function crewmateInterruptedWords(name: string): string {
+  return `${name} interrupted \u{2014} ${LEAD_ROW_NAME} is told; a queued message lands as it stops`
+}

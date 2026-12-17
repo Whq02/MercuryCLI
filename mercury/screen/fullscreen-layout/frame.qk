@@ -1,10 +1,12 @@
-type Shown = { frame: compositor.Frame, zones: click.Zone[], pane: pane.Pane, popup: PopupGutter.PopupGeometry | null, helm: helmFocus.Published }
+type Shown = { frame: compositor.Frame, zones: click.Zone[], pane: pane.Pane, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, helm: helmFocus.Published }
 
 type Centre = { rows: string[], pane: pane.Pane }
 
 type Args = { state: AppStateStore.AppState, columns: int, rows: int, cockpit: bool, isCompact: bool, plan: helmGeometry.RailPlan }
 
 function facts(state: AppStateStore.AppState): composer.Facts {
+  const composerCrewmate = useCrewmateView.useComposerCrewmate(state)
+  const viewedCrewmate = useCrewmateView.useViewedCrewmate(state)
   return {
     model: state.model,
     effort: state.effort,
@@ -17,19 +19,24 @@ function facts(state: AppStateStore.AppState): composer.Facts {
     now: state.now,
     system: state.system,
     home: state.home,
-    compact: !state.chrome.cockpit
+    compact: !state.chrome.cockpit,
+    crewmate: useCrewmateModel.useCrewmateIdentity(state),
+    viewingCrewmateName: composerCrewmate == null ? "" : composerCrewmate.name,
+    redirected: composerCrewmate != null && composerCrewmate.pinned && (viewedCrewmate == null || composerCrewmate.taskId != viewedCrewmate.taskId),
+    viewedLive: viewedCrewmate == null ? null : useCrewmateView.crewmateLive(viewedCrewmate)
   }
 }
 
 function centre(a: Args, width: int, height: int): Centre {
+  const shown = CrewmateTranscript.TranscriptSwap(a.state)
   if (!a.cockpit) {
     const band = a.isCompact ? CompactIdentityBand.rows(a.state, width, a.rows) : []
     const room = max(0, height - band.length)
-    const drawn = pane.draw(a.state, width, room)
+    const drawn = pane.draw(shown, width, room)
     return { rows: [...compositor.block(band, width, min(band.length, height)), ...compositor.block(drawn.rows, width, room)], pane: pane.placed(drawn.pane, min(band.length, height), 0, 0) }
   }
   const inner = max(0, height - 2)
-  const drawn = pane.draw(a.state, max(1, width - 4), inner)
+  const drawn = pane.draw(shown, max(1, width - 4), inner)
   const lead = drawn.rows.length < inner ? 1 : 0
   const padded = lead == 1 ? ["", ...drawn.rows] : drawn.rows
   return { rows: compositor.box(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong), 1), pane: pane.placed(drawn.pane, 1, width < 4 ? 1 : 2, lead) }
@@ -64,7 +71,13 @@ function fullscreenFrame(a: Args): Shown {
   const inset = a.cockpit ? 1 : 0
   const host: PopupGutter.PopupBounds = { left: lanesW + inset, top: inset, columns: max(0, centreW - 2 * inset), rows: max(0, height - 2 * inset) }
   let raised: PopupGutter.PopupGeometry | null = null
-  if (open != null) {
+  let crewSlot: PopupGutter.PopupGeometry | null = null
+  if (crewView.isCrewViewOpen(a.state)) {
+    const slot = CrewViewSlot.CrewViewSlot(rows, a.state, host, a.rows)
+    rows = slot.rows
+    raised = slot.popup
+    crewSlot = CrewViewSlot.crewPopupGeometry(host, a.rows)
+  } else if (open != null) {
     const popup = picker.draw(open, host.columns, host.rows, a.isCompact)
     const placed = PopupGutter.popupGeometry(host, popup.width, popup.rows.length, null, true)
     rows = PopupGutter.PopupGutter(rows, popup.rows, placed)
@@ -96,5 +109,5 @@ function fullscreenFrame(a: Args): Shown {
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
   const framed = compositor.frame(lit, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth)
   const frame = raised == null || target == null ? framed : { ...framed, rows: recessBackdrop.applyRecessPass(framed.rows, a.columns, raised, target) }
-  return { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, helm }
+  return { frame, zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, slot: crewSlot, helm }
 }

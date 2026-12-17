@@ -10,7 +10,7 @@ function formatShortcut(shortcut: string): string {
   return shortcut.split("+").join(" + ")
 }
 
-function ComposerHelpMenu(availableColumns: int, system: string, dimColor: bool, fixedWidth: bool): string[] {
+function ComposerHelpMenu(availableColumns: int, system: string, dimColor: bool, fixedWidth: bool, viewedLive: bool | null, cockpitActive: bool): string[] {
   const gap = 2
   const paletteShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:commandPalette", "Global", "ctrl+x p", system))
   const fileOpenShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("app:fileOpen", "Global", "ctrl+x f", system))
@@ -19,7 +19,7 @@ function ComposerHelpMenu(availableColumns: int, system: string, dimColor: bool,
   const redoShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:redo", "Chat", "ctrl+x ctrl+r", system))
   const modelPickerShortcut = formatShortcut(shortcutFormat.getShortcutDisplay("chat:modelPicker", "Chat", "alt+p", system))
   const groupPrefixes = ["! for shell mode", "/ for commands", "@ for file paths"]
-  const groupChat = ["double tap esc to clear input", composerConfig.getNewlineInstructions()]
+  const groupChat = [viewedLive == null ? "double tap esc to clear input" : viewedLive ? "esc interrupts this crewmate" : "esc closes this view", composerConfig.getNewlineInstructions()]
   const groupGlobal = [`${paletteShortcut} for command palette`, `${fileOpenShortcut} to open a file`, `${contentSearchShortcut} to search contents`, `${undoShortcut} to undo`, `${redoShortcut} to redo`, `${modelPickerShortcut} to switch model`]
   const need3 = (fixedWidth ? 24 : widest(groupPrefixes)) + gap + (fixedWidth ? 35 : widest(groupChat)) + gap + widest(groupGlobal)
   const need2 = max(widest(groupPrefixes), widest(groupChat)) + gap + widest(groupGlobal)
@@ -31,6 +31,9 @@ function ComposerHelpMenu(availableColumns: int, system: string, dimColor: bool,
   }
   const look = dimColor ? { ...style.plain(), dim: true } : style.plain()
   let out: string[] = []
+  if (viewedLive != null && cockpitActive) {
+    out.push(style.paint(wrap.clip(`tab \u{2192} ${crewmateWords.LEAD_ROW_NAME} \u{2192} \u{21b5} \u{b7} or click its rail row`, max(1, availableColumns), "\u{2026}"), look))
+  }
   for (let i = 0; i < height; i += 1) {
     let line = ""
     for (let k = 0; k < columnGroups.length; k += 1) {

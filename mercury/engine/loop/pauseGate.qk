@@ -1,0 +1,76 @@
+type PauseGateState = { paused: bool, parked: int, since: int | null }
+
+type WaitParts = { gate: string, detail: string, door: string }
+
+const PAUSE_GATE_MAIN_SEAT = "main"
+
+const OPERATOR_PAUSE_WORDS = "paused by the operator"
+
+const OPERATOR_PAUSE_DOOR = "p resumes it"
+
+let closed = false
+let since = 0
+let lifted: string[] = []
+let waiters: string[] = []
+
+function pauseGateModelWords(): string {
+  return `${OPERATOR_PAUSE_WORDS} \u{b7} at a model call \u{2014} ${OPERATOR_PAUSE_DOOR}`
+}
+
+function pauseGateToolWords(toolName: string): string {
+  return `${OPERATOR_PAUSE_WORDS} \u{b7} at a tool (${toolName}) \u{2014} ${OPERATOR_PAUSE_DOOR}`
+}
+
+function isOperatorPauseWait(wait: string | null): bool {
+  return wait != null && wait.startsWith(OPERATOR_PAUSE_WORDS)
+}
+
+function operatorPauseWaitParts(wait: string | null): WaitParts | null {
+  if (wait == null || !isOperatorPauseWait(wait)) {
+    return null
+  }
+  const rest = wait.slice(OPERATOR_PAUSE_WORDS.length)
+  const body = rest.startsWith(" \u{b7} ") ? rest.slice(" \u{b7} ".length) : rest.trim()
+  const dash = body.indexOf(" \u{2014} ")
+  return dash < 0 ? { gate: OPERATOR_PAUSE_WORDS, detail: body, door: "" } : { gate: OPERATOR_PAUSE_WORDS, detail: body.slice(0, dash), door: body.slice(dash + " \u{2014} ".length) }
+}
+
+function pauseGateChipWords(state: PauseGateState): string | null {
+  if (!state.paused) {
+    return null
+  }
+  return state.parked == 0 ? OPERATOR_PAUSE_WORDS : `${OPERATOR_PAUSE_WORDS} \u{b7} ${state.parked} parked`
+}
+
+door function toggle(now: int): bool {
+  closed = !closed
+  since = closed ? now : 0
+  lifted = []
+  return closed
+}
+
+door function holds(key: string): bool {
+  return closed && !lifted.includes(key)
+}
+
+door function lift(key: string): bool {
+  if (!closed || lifted.includes(key)) {
+    return false
+  }
+  lifted.push(key)
+  return true
+}
+
+door function park(key: string) {
+  if (!waiters.includes(key)) {
+    waiters.push(key)
+  }
+}
+
+door function leave(key: string) {
+  waiters = waiters.filter(seat => seat != key)
+}
+
+door function state(): PauseGateState {
+  return { paused: closed, parked: waiters.length, since: closed ? since : null }
+}

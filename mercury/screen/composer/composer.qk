@@ -4,7 +4,7 @@ const CLEARED_NOTIFICATION_MS = 1500
 const EDIT_HISTORY_NOTIFICATION_MS = 2000
 const SHORT_SHELL_PASTE_MAX = 800
 
-type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, crew: string, now: int, system: string, home: string, compact: bool }
+type Facts = { model: string, effort: string, folder: string, branch: string, permissionMode: string, busy: bool, status: string, crew: string, now: int, system: string, home: string, compact: bool, crewmate: useCrewmateModel.CrewmateIdentity | null, viewingCrewmateName: string, redirected: bool, viewedLive: bool | null }
 
 type Raised = { top: int, rows: int }
 
@@ -14,7 +14,7 @@ type Act = "edit" | "submit" | "close" | "interrupt" | "other" | "popup" | "redr
 
 type Pressed = { composer: Composer, act: Act, text: string }
 
-type Notice = { text: string, until: int }
+type Notice = { text: string, until: int, color?: "warning" }
 
 type Composer = { input: input.Input, mode: textInput.InputMode, help: bool, exit: useDoublePress.Press, escape: useDoublePress.Press, notice: Notice, submits: int, typeahead: useTypeahead.State, picker: picker.Picker | null, popup: settingsPopup.SettingsPopupRequest | null, surface: composerSurface.Open | null, modal: panes.Modal | null, buffer: useInputUndo.Buffer, chords: KeybindingProviderSetup.Chords, selection: composerSelection.State }
 

@@ -188,6 +188,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
   while (!stream.done && !acp.stopped() && !crew.halted(request.seat ?? "")) {
     const batch = driver.within(stream, GLANCE)
     if (!show) {
+      crew.streaming(request.seat ?? "", batch)
       continue
     }
     for (const event of batch) {

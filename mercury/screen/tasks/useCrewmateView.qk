@@ -1,0 +1,40 @@
+type CrewmateInView = { taskId: string, name: string, facts: crewFacts.CrewmateFacts | null, pinned: bool, running: int }
+
+function crewmateFacts(taskId: string, seats: helmLanesModelTypes.CrewSeat[]): crewFacts.CrewmateFacts | null {
+  for (const seat of seats) {
+    if (seat.name == taskId) {
+      return crewFacts.crewmateFactsOf(seat)
+    }
+  }
+  return null
+}
+
+function crewmateLive(crewmate: CrewmateInView | null): bool {
+  if (crewmate == null) {
+    return true
+  }
+  const facts = crewmate.facts
+  return facts == null || facts.running
+}
+
+function crewmateInView(taskId: string | null, state: AppStateStore.AppState): CrewmateInView | null {
+  if (taskId == null) {
+    return null
+  }
+  const facts = crewmateFacts(taskId, state.crew)
+  return {
+    taskId,
+    name: facts == null ? taskId : facts.name,
+    facts,
+    pinned: state.mainChatTaskId == taskId,
+    running: crewFacts.crewRunning(crewFacts.crewmatesOf(state.crew)).length
+  }
+}
+
+function useViewedCrewmate(state: AppStateStore.AppState): CrewmateInView | null {
+  return crewmateInView(state.viewingCrewmateTaskId, state)
+}
+
+function useComposerCrewmate(state: AppStateStore.AppState): CrewmateInView | null {
+  return crewmateInView(selectors.composerTargetTaskId(state), state)
+}

@@ -7,6 +7,7 @@ type Notice = { at: int, level: "info" | "warning" | "error", text: string }
 
 type Row =
   | { kind: "prompt", at: int | null, text: string }
+  | { kind: "queued", text: string }
   | { kind: "cut", why: string }
   | { kind: "fold", text: string, landing: int }
   | { kind: "thinking", text: string }
@@ -79,6 +80,11 @@ function reach(state: AppStateStore.AppState, width: int, height: int): int {
 }
 
 function working(state: AppStateStore.AppState, width: int): string[] {
+  const viewed = useCrewmateView.useViewedCrewmate(state)
+  if (viewed != null && width >= 1) {
+    const row = CrewmateStatusRow.CrewmateStatusRow(viewed, !state.chrome.cockpit, state.now, width, state.chrome.cockpit)
+    return state.chrome.cockpit ? [...row, color.paint(repeat("\u{2500}", width).join(""), useMercuryTokens.tokens().borderStrong)] : row
+  }
   if (!state.live.busy || width < 1) {
     return []
   }
@@ -107,8 +113,16 @@ function holds(s: State): bool {
   return s.cursor != ""
 }
 
+function rows(state: AppStateStore.AppState): Row[] {
+  let list = compose(state.history, state.live, state.notices)
+  for (const text of state.queued) {
+    list.push({ kind: "queued", text })
+  }
+  return list
+}
+
 function steer(mut state: AppStateStore.AppState, key: keys.Key, width: int, height: int): bool {
-  const list = compose(state.history, state.live, state.notices)
+  const list = rows(state)
   let at = -1
   for (let i = list.length - 1; i >= 0 && at < 0; i -= 1) {
     if (keyOf(list, i) == state.messages.cursor) {
@@ -180,7 +194,7 @@ function latest(state: AppStateStore.AppState, width: int, want: int): string[] 
 function pieces(state: AppStateStore.AppState, width: int, want: int, first: int): Piece[] {
   const tok = useMercuryTokens.tokens()
   const theme = useMercuryTokens.theme()
-  const list = compose(state.history, state.live, state.notices)
+  const list = rows(state)
   let found: Piece[] = []
   let count = 0
   let i = list.length - 1
@@ -355,7 +369,7 @@ function settle(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts) {
 }
 
 function userSide(row: Row): bool {
-  return row.kind == "prompt" || row.kind == "cut" || row.kind == "output" || row.kind == "view"
+  return row.kind == "prompt" || row.kind == "queued" || row.kind == "cut" || row.kind == "output" || row.kind == "view"
 }
 
 function agentSide(row: Row): bool {
@@ -397,7 +411,9 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   let body: string[] = []
   switch (row.kind) {
     case "prompt":
-      body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, false, crew.posted(row.text) ? "crew" : user, row.at), row.text, width)
+      body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: false, queued: false }, crew.posted(row.text) ? "crew" : user, state.crewmatePlate), row.text, width)
+    case "queued":
+      body = UserPromptMessage.UserPromptMessage(tok, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: null, agent: false, queued: true }, user, state.crewmatePlate), row.text, width)
     case "cut":
       body = MessageResponse.MessageResponse(InterruptedByUser.InterruptedByUser(row.why), width, 1)
     case "fold":
@@ -408,12 +424,12 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       if (row.live) {
         body = LiveStreamingTail.LiveStreamingTail(tok, theme, row.text, width)
       } else {
-        const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, true, user, row.at)
+        const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
         body = AssistantTextMessage.AssistantTextMessage(theme, row.text, plate, width)
       }
     }
     case "call": {
-      const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, true, user, row.at)
+      const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
       body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running, queued: false, startedAt: row.started, now }, plate, expanded, width)
       const result = row.result
       if (result != null) {

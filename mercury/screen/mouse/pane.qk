@@ -15,6 +15,11 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
   }
   const band = Messages.working(state, width).slice(0, whole)
   const height = whole - band.length
+  if (state.transcriptNote != "") {
+    const note = ["", " " + color.paint(wrap.clip(state.transcriptNote, max(0, width - 1), "\u{2026}"), useMercuryTokens.tokens().textMuted)]
+    const blank: Pane = { ...idle(), width, height }
+    return state.chrome.cockpit ? { rows: [...band, ...note], pane: { ...blank, lead: band.length } } : { rows: [...compositor.block(note, width, height), ...band], pane: blank }
+  }
   const asked = max(0, state.messages.scroll)
   const pill = asked > 0 && height >= 2
   const room = pill ? height - 1 : height

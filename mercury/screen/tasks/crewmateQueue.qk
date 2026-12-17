@@ -1,0 +1,60 @@
+const CREWMATE_QUEUE_STRAND_MS = 12000
+
+type CrewmateQueuedLine = { text: string, refused: string | null, queuedAt: int }
+
+type CrewmateQueueFacts = { running: bool, endedAt: int | null }
+
+function queueCrewmateLine(mut queue: Map<string, CrewmateQueuedLine[]>, taskId: string, text: string, now: int) {
+  let lines = queue.get(taskId) ?? []
+  lines.push({ text, refused: null, queuedAt: now })
+  queue.set(taskId, lines)
+}
+
+function refuseCrewmateLine(mut queue: Map<string, CrewmateQueuedLine[]>, taskId: string, text: string, why: string) {
+  let lines = queue.get(taskId) ?? []
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    if (lines[index].text == text && lines[index].refused == null) {
+      lines[index] = { ...lines[index], refused: why }
+      queue.set(taskId, lines)
+      return
+    }
+  }
+}
+
+function pruneLandedCrewmateLines(mut queue: Map<string, CrewmateQueuedLine[]>, taskId: string, landedTexts: string[]) {
+  const lines = queue.get(taskId)
+  if (lines == null || lines.length == 0) {
+    return
+  }
+  const kept = lines.filter(line => line.refused != null || !landedTexts.some(landed => landed.includes(line.text)))
+  if (kept.length != lines.length) {
+    queue.set(taskId, kept)
+  }
+}
+
+function crewmateLineStranded(line: CrewmateQueuedLine, facts: CrewmateQueueFacts | null, nowMs: int): bool {
+  if (line.refused != null || facts == null || facts.running) {
+    return false
+  }
+  const since = max(line.queuedAt, facts.endedAt ?? line.queuedAt)
+  return nowMs - since >= CREWMATE_QUEUE_STRAND_MS
+}
+
+function crewmateQueuedRows(queue: Map<string, CrewmateQueuedLine[]>, taskId: string, facts: CrewmateQueueFacts | null, name: string, nowMs: int): string[] {
+  const lines = queue.get(taskId)
+  if (lines == null || lines.length == 0) {
+    return []
+  }
+  return lines.map(line => {
+    const why = line.refused
+    if (why != null) {
+      return `${line.text}\n${crewmateWords.crewmateLineRefusedNote(name, why)}`
+    }
+    return crewmateLineStranded(line, facts, nowMs) ? `${line.text}\n${crewmateWords.crewmateLineStrandedNote(name)}` : line.text
+  })
+}
+
+function crewmateQueueSize(queue: Map<string, CrewmateQueuedLine[]>, taskId: string): int {
+  const lines = queue.get(taskId)
+  return lines == null ? 0 : lines.length
+}

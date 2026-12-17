@@ -1,6 +1,11 @@
-function useComposerPlaceholder(input: string, submitCount: int): string {
+const CREWMATE_NAME_MAX_COLUMNS = 24
+
+function useComposerPlaceholder(input: string, submitCount: int, viewingCrewmateName: string, redirected: bool): string {
   if (input != "") {
     return ""
+  }
+  if (viewingCrewmateName != "" && redirected) {
+    return crewmateWords.crewmatePlaceholder(glyphs.truncateToWidth(viewingCrewmateName, CREWMATE_NAME_MAX_COLUMNS))
   }
   if (submitCount < 2) {
     return "Type a prompt, or / for commands"

@@ -1,0 +1,142 @@
+failure NotYet { asked: string }
+
+const CREWMATE_FOLD_INSTRUCTIONS_NOTE = "the instructions are not carried; a crewmate compacts with the standard summary"
+
+type Receipt = { text: string, warning: bool }
+
+type CrewmatePickerSeat = { id: string, name: string, model: string, effort: string, running: bool, effortStatus: string, contextPercent: int | null, modelStatus: string }
+
+function argsOf(line: string): string {
+  const trimmed = line.trim()
+  const spaceAt = trimmed.indexOf(" ")
+  return spaceAt < 0 ? "" : trimmed.slice(spaceAt + 1).trim()
+}
+
+function runFold(crewmate: useCrewmateView.CrewmateInView, args: string): string fails NotYet {
+  const note = args == "" ? "" : ` \u{2014} ${CREWMATE_FOLD_INSTRUCTIONS_NOTE}`
+  fail NotYet { asked: `${crewmateWords.crewmateFoldWords(crewmate.name, useCrewmateView.crewmateLive(crewmate))}${note}: a crewmate's compaction is not built yet` }
+}
+
+function runContext(crewmate: useCrewmateView.CrewmateInView): string {
+  const facts = crewmate.facts
+  const tokens: crewFacts.CrewmateTokens | null = facts == null ? null : facts.tokens
+  const context: int | null = tokens == null ? null : tokens.context
+  if (facts == null || context == null) {
+    return crewmateWords.crewmateNumbersUnreportedWords(crewmate.name)
+  }
+  const model = facts.selector
+  const window = model == "" ? 0 : factsCapabilities.getContextWindowForModel(model)
+  const pct: int | null = window > 0 ? (context * 100 + window / 2) / window : null
+  return crewmateWords.crewmateContextWords(crewmate.name, engineModel.renderModelName(model), liveCounterWords.formatTokens(context), window > 0 ? textFormat.formatModelWindow(window, localCatalogue.isLocalModelId(model)) : null, pct)
+}
+
+function runUsage(crewmate: useCrewmateView.CrewmateInView, now: int): string {
+  const facts = crewmate.facts
+  const tokens: crewFacts.CrewmateTokens | null = facts == null ? null : facts.tokens
+  if (facts == null || tokens == null) {
+    return crewmateWords.crewmateNumbersUnreportedWords(crewmate.name)
+  }
+  const elapsed = (facts.endedAt ?? now) - facts.startedAt
+  return crewmateWords.crewmateUsageWords(crewmate.name, engineModel.renderModelName(facts.selector), {
+    input: liveCounterWords.formatTokens(tokens.input ?? tokens.total),
+    output: liveCounterWords.formatTokens(tokens.output ?? 0),
+    cached: null,
+    cost: spendSpelling.formatSessionCost(0.0, 1),
+    toolUses: facts.toolUses,
+    elapsed: liveCounterWords.formatDuration(max(0, elapsed))
+  })
+}
+
+function runCrewmateCommand(command: commands.Command, line: string, crewmate: useCrewmateView.CrewmateInView, now: int): Receipt {
+  const name = commands.getCommandName(command)
+  const args = argsOf(line)
+  switch (command.name) {
+    case "compact":
+      const folded = catch runFold(crewmate, args)
+      return folded.ok ? { text: folded.value, warning: false } : { text: `/${name} for ${crewmate.name} failed \u{2014} ${folded.failure.asked}`, warning: true }
+    case "context":
+      return { text: runContext(crewmate), warning: false }
+    case "usage":
+      return { text: runUsage(crewmate, now), warning: false }
+  }
+  return { text: crewmateWords.crewmateCommandUnreachableWords(crewmate.name, name), warning: true }
+}
+
+function crewmatePickerSeat(state: AppStateStore.AppState): CrewmatePickerSeat | null {
+  const crew = useCrewmateView.crewmateInView(selectors.pickerAddress(state), state)
+  if (crew == null) {
+    return null
+  }
+  const facts = crew.facts
+  let serving = ""
+  let reported = ""
+  let pending = ""
+  let selector = ""
+  for (const seat of state.crew) {
+    if (seat.name == crew.taskId) {
+      serving = seat.model
+      reported = seat.effort
+      pending = seat.next
+      selector = seat.selector
+    }
+  }
+  const running = facts != null && facts.running
+  const next = pending == "" ? `${serving} \u{b7} ${reported == "" ? "default effort" : reported}` : pending
+  const cut = pending.indexOf(" \u{b7} ")
+  const nextModel = pending == "" ? "" : cut < 0 ? pending : pending.slice(0, cut)
+  return {
+    id: crew.taskId,
+    name: crew.name,
+    model: selector,
+    effort: reported,
+    running,
+    effortStatus: running ? `Effort is ${reported == "" ? "unreported" : reported}${serving == "" ? "" : ` on ${serving}`}${pending != "" ? ` \u{b7} next turn: ${next}` : ""}` : `Next resume: ${next}`,
+    contextPercent: useCrewmateModel.crewmateContextPercent(crew),
+    modelStatus: crewmateWords.crewmateModelCurrentWords(crew.name, serving, nextModel != "" && nextModel != serving ? nextModel : null)
+  }
+}
+
+function setModel(seat: string, id: string): string uses secrets {
+  const kept = crew.current(seat)
+  if (kept == null) {
+    return crewmateWords.crewmateCommandUnreachableWords(seat, "model")
+  }
+  try {
+    const on = callModelRouter.open(id, kept.wanted)
+    const label = engineModel.renderModelName(on.selector)
+    if (on.selector == kept.on.selector) {
+      return crewmateWords.crewmateModelCurrentWords(seat, label, null)
+    }
+    crew.switched(seat, on, kept.wanted)
+    return crewmateWords.crewmateModelSwitchWords(seat, label, crew.busy(seat))
+  } catch (e: callModelRouter.Refused) {
+    return e.kind == "model" ? `/model for ${seat} failed \u{2014} '${id.trim()}' names no model` : `/model for ${seat} failed \u{2014} ${callModelRouter.words(e)}`
+  }
+}
+
+function setEffort(seat: string, args: string): string uses secrets {
+  const kept = crew.current(seat)
+  if (kept == null) {
+    return crewmateWords.crewmateCommandUnreachableWords(seat, "effort")
+  }
+  const token = args.trim().toLowerCase()
+  const running = crew.busy(seat)
+  try {
+    if (token == "auto" || token == "unset") {
+      crew.switched(seat, callModelRouter.open(kept.on.selector, ""), "")
+      return crewmateWords.crewmateEffortClearedWords(seat, running)
+    }
+    const level = effortLadder.normalizeEffortLevelString(token)
+    if (level == null) {
+      return `Valid options: ${effortLadder.EFFORT_LEVELS.join("|")}|auto \u{2014} "${args}" is not an effort option.`
+    }
+    const selectable = modelEffort.selectableEffortLevels(kept.on.target)
+    if (level != "max" && !selectable.includes(level)) {
+      return crewmateWords.crewmateEffortRefusedWords(seat, level, engineModel.renderModelName(kept.on.selector), selectable)
+    }
+    crew.switched(seat, callModelRouter.open(kept.on.selector, level), level)
+    return crewmateWords.crewmateEffortSwitchWords(seat, level, running)
+  } catch (e: callModelRouter.Refused) {
+    return `/effort for ${seat} failed \u{2014} ${callModelRouter.words(e)}`
+  }
+}

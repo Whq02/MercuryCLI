@@ -161,20 +161,36 @@ function costOf(s: helmLanesModelTypes.LanesSectionSpec, chrome: int): int {
 }
 
 function soloOf(input: helmLanesModelTypes.LanesInput): bool {
-  return input.crew.length == 0
+  return input.crew.length == 0 && input.viewingCrewmateTaskId == null && input.mainChatTaskId == null
 }
 
-function crewOf(facts: helmLanesModelSections.SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
-  const made = crewSection.crewSection(facts) catch {
-    return null
+const CREW_ROWS = 6
+
+function crewRowsOf(sessionCrew: helmLanesModelTypes.CrewSeat[]): helmLanesModelTypes.CrewRow[] {
+  return crewFacts.crewmatesOf(sessionCrew).map(facts => ({ id: facts.id, label: facts.name, status: facts.status, facts }))
+}
+
+function orderCrew(crewRows: helmLanesModelTypes.CrewRow[], keptIds: string[]): helmLanesModelTypes.CrewRow[] {
+  const crewAll = crewRows.filter(c => c.status == "running").concat(crewRows.filter(c => c.status != "running"))
+  let keptBeyondCap: helmLanesModelTypes.CrewRow[] = []
+  let rest: helmLanesModelTypes.CrewRow[] = []
+  for (let i = 0; i < crewAll.length; i += 1) {
+    if (i >= CREW_ROWS && keptIds.includes(crewAll[i].id)) {
+      keptBeyondCap.push(crewAll[i])
+    } else {
+      rest.push(crewAll[i])
+    }
   }
-  return made
+  if (keptBeyondCap.length == 0) {
+    return crewAll
+  }
+  const at = max(0, CREW_ROWS - keptBeyondCap.length)
+  return [...rest.slice(0, at), ...keptBeyondCap, ...rest.slice(at)]
 }
 
 function ordered(facts: helmLanesModelSections.SectionFacts): helmLanesModelTypes.LanesSectionSpec[] {
-  const lead: helmLanesModelTypes.LanesSectionSpec | null = facts.solo ? null : crewOf(facts)
   let built: helmLanesModelTypes.LanesSectionSpec[] = []
-  for (const s of [lead, helmLanesModelSections.workbenchSection(facts), helmLanesModelSections.nextSection(facts), helmLanesModelSections.filesSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts)]) {
+  for (const s of [helmLanesModelSections.crewSection(facts), helmLanesModelSections.workbenchSection(facts), helmLanesModelSections.nextSection(facts), helmLanesModelSections.filesSection(facts), helmLanesModelSections.phoneSection(facts), helmLanesModelSections.glanceSection(facts)]) {
     if (s != null) {
       built.push(s)
     }
@@ -190,7 +206,22 @@ function buildLanesModel(input: helmLanesModelTypes.LanesInput): LanesModel {
   const workbenchRows: string[] | null = prompt == null ? null : wrapRailRows(words(prompt).join(" "), max(6, rowW - 2), 2)
   const density = helmDensity.densityPlan(input.activity, input.availRows)
   const solo = soloOf(input)
-  const facts: helmLanesModelSections.SectionFacts = { input, tok, accent: input.accent, nowMs: input.nowMs, workbenchRows, solo, mission: input.missionCondition, hintCap: helmDensity.hintBudget(density) }
+  let keptIds: string[] = []
+  const viewing = input.viewingCrewmateTaskId
+  const mainChat = input.mainChatTaskId
+  if (viewing != null) {
+    keptIds.push(viewing)
+  }
+  if (mainChat != null) {
+    keptIds.push(mainChat)
+  }
+  const crewEntries: helmLanesModelTypes.CrewEntry[] = orderCrew(crewRowsOf(input.crew), keptIds).map(row => ({ kind: "task", row }))
+  const crewShown = crewEntries.slice(0, CREW_ROWS)
+  const facts: helmLanesModelSections.SectionFacts = {
+    input, tok, accent: input.accent, nowMs: input.nowMs, keptIds, crewEntries, crewShown, crewMore: crewEntries.length - crewShown.length,
+    viewingChild: viewing != null, mainChatTint: themeTheme.lerpHex(tok.success, tok.surface1, 78),
+    workbenchRows, solo, mission: input.missionCondition, hintCap: helmDensity.hintBudget(density)
+  }
   const built = ordered(facts)
   const chrome = boxed ? 3 : 2
   const shedCeiling = input.availRows

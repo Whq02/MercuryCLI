@@ -1,4 +1,11 @@
-type CrewSeat = { name: string, model: string, effort: string, state: "running" | "idle" | "stopped" | "ended" | "failed", doing: string, tokens: int, tools: int, task: string, last: string, began: int, since: int, ended: int }
+type CrewSeat = {
+  name: string, model: string, effort: string, state: "running" | "idle" | "stopped" | "ended" | "failed", doing: string, tokens: int, tools: int, task: string, last: string, began: int, since: int, ended: int,
+  selector: string, input: int, output: int, spent: int, phase: string, streamed: int, reason: string, wait: string, next: string, description: string, cleared: bool
+}
+
+type CrewRow = { id: string, label: string, status: string, facts: crewFacts.CrewmateFacts }
+
+type CrewEntry = { kind: "task", row: CrewRow }
 
 type GlanceReads = {
   sessionModel: string,
@@ -27,6 +34,8 @@ type LanesInput = {
   availRows: int,
   activity: helmDensity.ActivityState,
   crew: CrewSeat[],
+  viewingCrewmateTaskId: string | null,
+  mainChatTaskId: string | null,
   lastSentPrompt: string | null,
   filesOff: bool,
   filesFolder: string,

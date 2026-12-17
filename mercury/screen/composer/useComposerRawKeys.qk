@@ -1,0 +1,58 @@
+const CREW_NOTICE_MS = 5000
+
+function notifyCrew(mut state: AppStateStore.AppState, text: string, warning: bool) {
+  state.composer.notice = { text, until: state.now + CREW_NOTICE_MS, color: warning ? "warning" : null }
+}
+
+function lanesKey(mut state: AppStateStore.AppState, key: keys.Key, now: int): bool {
+  if (state.helm.focus != "lanes" || key.name != "text" || key.ctrl || key.alt || (key.text != "m" && key.text != "c")) {
+    return false
+  }
+  const row = helmFocus.currentHelmRow(state.helm, "lanes")
+  if (row == null) {
+    return false
+  }
+  if (key.text == "m" && (row.kind == "main" || row.kind == "crewmate")) {
+    if (!helmFocus.helmRailPastEntryBuffer(state.helm, now)) {
+      return true
+    }
+    if (row.kind == "main") {
+      crewmateView.clearMainChat(state)
+    } else {
+      crewmateView.setMainChat(state, row.id)
+      crewmateView.enterCrewmateView(state, row.id)
+    }
+    state.helm = helmFocus.setHelmFocus(state.helm, "prompt", now)
+    return true
+  }
+  if (key.text == "c" && row.kind == "crewmate") {
+    if (!helmFocus.helmRailPastEntryBuffer(state.helm, now)) {
+      return true
+    }
+    const facts = useCrewmateView.crewmateFacts(row.id, state.crew)
+    const name = facts == null ? row.label : facts.name
+    if (crewLedger.clearCrewmate(state, row.id)) {
+      notifyCrew(state, crewmateWords.crewClearedWords(name), false)
+    } else {
+      notifyCrew(state, crewmateWords.crewClearRefusedWords(name, facts != null && facts.running), false)
+    }
+    return true
+  }
+  return false
+}
+
+function escape(mut state: AppStateStore.AppState): bool {
+  const viewed = useCrewmateView.useViewedCrewmate(state)
+  if (viewed == null || state.composer.mode != "prompt" || state.composer.help) {
+    return false
+  }
+  const road = crewmateInterrupt.interruptCrewmate(state, viewed.taskId)
+  if (road == "idle") {
+    crewmateView.exitCrewmateView(state)
+    const facts = viewed.facts
+    notifyCrew(state, crewmateWords.crewmateEscBackWords(viewed.name, facts != null ? crewFacts.crewStateLabel(facts) : "between turns"), false)
+  } else {
+    notifyCrew(state, crewmateWords.crewmateInterruptedWords(viewed.name), false)
+  }
+  return true
+}

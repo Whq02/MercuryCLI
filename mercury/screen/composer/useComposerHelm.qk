@@ -1,0 +1,23 @@
+failure NotYet { asked: string }
+
+function openFilesMenu() fails NotYet {
+  fail NotYet { asked: "the files browser" }
+}
+
+function activate(mut state: AppStateStore.AppState, activation: helmFocus.HelmRow, now: int): string {
+  state.helm = helmFocus.setHelmFocus(state.helm, "prompt", now)
+  switch (activation.kind) {
+    case "crewmate":
+      crewmateView.enterCrewmateView(state, activation.id)
+    case "main":
+      crewmateView.exitCrewmateView(state)
+    case "command":
+      return activation.command
+    case "files":
+      const opened = catch openFilesMenu()
+      if (!opened.ok) {
+        state.composer.notice = { text: `${opened.failure.asked} is not built yet`, until: now + 4000 }
+      }
+  }
+  return ""
+}
