@@ -42,8 +42,9 @@ function centre(a: Args, width: int, height: int): Centre {
   }
   const inner = max(0, height - 2)
   const drawn = pane.draw(shown, max(1, width - 4), inner)
-  const lead = drawn.rows.length < inner ? 1 : 0
-  const padded = lead == 1 ? ["", ...drawn.rows] : drawn.rows
+  const lead = max(0, min(2, inner - drawn.rows.length))
+  const head = drawn.pane.lead
+  const padded = [...drawn.rows.slice(0, head), ...repeat("", lead), ...drawn.rows.slice(head)]
   return { rows: compositor.box(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong), 1), pane: pane.placed(drawn.pane, 1, width < 4 ? 1 : 2, lead), band: 0 }
 }
 
