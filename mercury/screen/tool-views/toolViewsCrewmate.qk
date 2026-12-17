@@ -26,10 +26,6 @@ function renderToolUseTag(input: json.Value, sessionModel: string): string {
   return ThemedText.dimColor(engineModel.renderModelName(model.slice(model.lastIndexOf("/") + 1)))
 }
 
-function renderGroupedCrewmateToolUse(count: int): string {
-  return style.paint(`${count} background crewmates launched`, { ...style.plain(), bold: true })
-}
-
 function renderToolResultMessage(theme: themeTheme.Theme, input: json.Value, isTranscriptMode: bool, width: int): string[] {
   const prompt = toolViewsRegistry.field(input, "task")
   let rows = MessageResponse.MessageResponse(LAUNCHED_WORDS, width, 1)

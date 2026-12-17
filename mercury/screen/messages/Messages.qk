@@ -21,7 +21,6 @@ type Row =
   | { kind: "notice", level: "info" | "warning" | "error", text: string }
   | { kind: "folding", status: foldStatus.FoldStatus }
   | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool }
-  | { kind: "launches", at: int | null, count: int }
   | { kind: "task", at: int | null, delivered: int | null, block: noticeRows.TaskNotice }
 
 type Piece = { index: int, rows: string[] }
@@ -303,13 +302,6 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       if (prompt >= 0) {
         w.turnPrompt = prompt
       }
-      let grouped = 0
-      for (const part of turn.parts) {
-        if (!verbose && part.kind == "call" && launched(part.name, results.get(part.id))) {
-          grouped += 1
-        }
-      }
-      let headed = false
       for (const part of turn.parts) {
         if (part.kind == "thinking") {
           thought(w, wirethought.read(part))
@@ -326,13 +318,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           calls.set(part.id, part)
           turnReceipt.countToolUse(tally, part.name)
           const result = results.get(part.id)
-          if (grouped >= 2 && launched(part.name, result)) {
-            if (!headed) {
-              w.rows.push({ kind: "launches", at: turn.at, count: grouped })
-              w.work = w.rows.length - 1
-              headed = true
-            }
-          } else {
+          if (verbose || board == null || !launching(part.name, result)) {
             w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id), started: streamToScreen.since(live, part.id), withheld: false })
             w.work = w.rows.length - 1
           }
@@ -346,13 +332,6 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       }
     }
   }
-  let grouped = 0
-  for (const block of live.blocks) {
-    if (!verbose && block.kind != "thinking" && block.kind != "text" && launched(block.name, results.get(block.id))) {
-      grouped += 1
-    }
-  }
-  let headed = false
   const liveAt: int | null = live.began > 0 ? live.began : null
   for (const block of live.blocks) {
     while (noticed < notices.length && notices[noticed].at <= history.length + 2 * block.round) {
@@ -365,12 +344,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       w.rows.push({ kind: "reply", at: null, text: block.text, live: true, withheld: false })
     } else {
       const result = results.get(block.id)
-      if (grouped >= 2 && launched(block.name, result)) {
-        if (!headed) {
-          w.rows.push({ kind: "launches", at: liveAt, count: grouped })
-          headed = true
-        }
-      } else {
+      if (verbose || board == null || !launching(block.name, result)) {
         w.rows.push({ kind: "call", at: liveAt, call: dialog.call(block.id, block.name, block.text), result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
       }
       if (board != null && block.name == "launch" && result != null && result.kind == "result" && !result.failed) {
@@ -406,8 +380,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   return collapseReadSearch.collapseReadSearchGroups(w.rows)
 }
 
-function launched(name: string, result: dialog.Part | null): bool {
-  return name == "launch" && result != null && result.kind == "result" && !result.failed
+function launching(name: string, result: dialog.Part | null): bool {
+  return name == "launch" && (result == null || (result.kind == "result" && !result.failed))
 }
 
 function enlisted(mut w: Walk, input: string, at: int | null) {
@@ -551,11 +525,11 @@ function userSide(row: Row): bool {
 }
 
 function agentSide(row: Row): bool {
-  return row.kind == "reply" || row.kind == "thinking" || row.kind == "call" || row.kind == "group" || row.kind == "fault" || row.kind == "launches"
+  return row.kind == "reply" || row.kind == "thinking" || row.kind == "call" || row.kind == "group" || row.kind == "fault"
 }
 
 function stamps(row: Row): bool {
-  return row.kind == "reply" || row.kind == "group" || row.kind == "launches"
+  return row.kind == "reply" || row.kind == "group"
 }
 
 function isAssistantContinuationRow(list: Row[], index: int): bool {
@@ -592,7 +566,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const verbose = state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
-  const addMargin = index > 0 && row.kind != "crew" && row.kind != "launches" && row.kind != "group" && !(userSide(row) && userSide(list[index - 1]))
+  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && !(userSide(row) && userSide(list[index - 1]))
   const continuation = isAssistantContinuationRow(list, index)
   let body: string[] = []
   let under: string[] = []
@@ -660,10 +634,6 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       const facts: crewFacts.CrewmateFacts | null = row.seat == "" ? null : useCrewmateView.crewmateFacts(row.seat, state.crew)
       const at: int | null = row.at == null && facts != null ? facts.startedAt : row.at
       body = CrewChatRow.CrewChatRow(tok, zone, { at, name: row.name, slot: row.slot, content: row.words, blocker: row.blocker }, facts, now, state.columns, width)
-    }
-    case "launches": {
-      const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
-      body = [ToolRowLead.ToolRowLead(tok, "done") + plate + toolViewsCrewmate.renderGroupedCrewmateToolUse(row.count)]
     }
     case "task":
       body = UserCrewmateNotificationMessage.UserCrewmateNotificationMessage(tok, zone, row.block, row.at, row.delivered, expanded, width)
