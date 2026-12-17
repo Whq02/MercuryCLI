@@ -150,6 +150,7 @@ type Code = {
   pooled: int[],
   patches: int[],
   checked: Map<string, bool>,
+  counts: bool,
   local: int,
   depth: int,
   debug: bool,
