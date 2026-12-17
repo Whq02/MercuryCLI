@@ -4,16 +4,37 @@ const SHUT = "\x1b]8;;\x1b\\"
 const END = "\x1b\\"
 const HEX = "0123456789ABCDEF"
 
-type Zone = { row: int, from: int, to: int, action: string }
+type Zone = { row: int, from: int, to: int, action: string, fill: bool }
 
 type Read = { rows: string[], zones: Zone[] }
 
 function zone(text: string, action: string): string {
+  return wrapped(text, action, "f")
+}
+
+function bare(text: string, action: string): string {
+  return wrapped(text, action, "o")
+}
+
+function wrapped(text: string, action: string, look: string): string {
   if (text == "" || action == "") {
     return text
   }
-  const open = `${OPEN}${encode(action)};.${END}`
+  const open = `${OPEN}${look}${encode(action)};.${END}`
   return open + text.split(SHUT).join(SHUT + open) + SHUT
+}
+
+function lit(rows: string[], zones: Zone[], hover: string, on: string): string[] {
+  if (hover == "") {
+    return rows
+  }
+  let out = rows
+  for (const zone of zones) {
+    if (zone.fill && zone.action == hover) {
+      out[zone.row] = celltint.paint(out[zone.row], zone.from, zone.to, on, "49")
+    }
+  }
+  return out
 }
 
 function read(rows: string[]): Read {
@@ -40,6 +61,7 @@ function strip(row: string, index: int, mut zones: Zone[]): string {
   let from = 0
   let began = -1
   let action = ""
+  let fill = false
   let at = row.indexOf(LINK)
   while (at >= 0) {
     const end = row.indexOf(END, at + LINK.length)
@@ -53,11 +75,12 @@ function strip(row: string, index: int, mut zones: Zone[]): string {
       parts.push(piece)
       from = zoned || end == at + LINK.length + 1 ? end + END.length : at
       if (began >= 0 && column > began) {
-        zones.push({ row: index, from: began, to: column, action })
+        zones.push({ row: index, from: began, to: column, action, fill })
       }
       began = -1
       if (zoned) {
-        action = decode(row.slice(at + OPEN.length, row.indexOf(";", at + OPEN.length)))
+        fill = row.charCodeAt(at + OPEN.length) == 102
+        action = decode(row.slice(at + OPEN.length + 1, row.indexOf(";", at + OPEN.length)))
         began = column
       }
     }
@@ -67,7 +90,7 @@ function strip(row: string, index: int, mut zones: Zone[]): string {
   if (began >= 0) {
     const reach = column + wrap.width(rest)
     if (reach > began) {
-      zones.push({ row: index, from: began, to: reach, action })
+      zones.push({ row: index, from: began, to: reach, action, fill })
     }
   }
   parts.push(rest)

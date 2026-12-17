@@ -1,17 +1,140 @@
 const BACK = "[ back to the bottom \u{b7} alt+\u{2193} ]"
 const BOTTOM = "bottom"
 
-function rows(state: AppStateStore.AppState, width: int, height: int): string[] {
-  if (state.messages.scroll <= 0 || height < 2) {
-    return Messages.rows(state, width, height)
+type Pane = { top: int, left: int, width: int, height: int, lead: int, items: int[], lines: int[], rows: string[] }
+
+type Drawn = { rows: string[], pane: Pane }
+
+function idle(): Pane {
+  return { top: 0, left: 0, width: 0, height: 0, lead: 0, items: [], lines: [], rows: [] }
+}
+
+function draw(state: AppStateStore.AppState, width: int, height: int): Drawn {
+  if (width < 1 || height < 1) {
+    return { rows: [], pane: idle() }
   }
-  const theme = useMercuryTokens.theme()
-  const ground = state.pointer.hover == BOTTOM ? theme.infoShimmer : theme.info
-  const pill = click.zone(style.paint(BACK, { ...style.plain(), bg: { kind: "rgb", value: ground }, bold: true }), BOTTOM)
-  const lead = compositor.fit("", max(0, (width - wrap.width(BACK)) / 2))
-  return [...compositor.block(Messages.rows(state, width, height - 1), width, height - 1), lead + pill]
+  const scroll = max(0, state.messages.scroll)
+  const pill = scroll > 0 && height >= 2
+  const room = pill ? height - 1 : height
+  let rows: string[] = []
+  let items: int[] = []
+  let lines: int[] = []
+  for (const piece of Messages.pieces(state, width, room + scroll, Messages.TOP)) {
+    for (let line = 0; line < piece.rows.length; line += 1) {
+      rows.push(piece.rows[line])
+      items.push(piece.index)
+      lines.push(line)
+    }
+  }
+  const bottom = max(min(room, rows.length), rows.length - scroll)
+  const from = max(0, bottom - room)
+  const seen: Pane = { top: 0, left: 0, width, height, lead: 0, items: items.slice(from, bottom), lines: lines.slice(from, bottom), rows: rows.slice(from, bottom) }
+  let shown = marked(state, seen)
+  if (pill) {
+    const theme = useMercuryTokens.theme()
+    const ground = state.pointer.hover == BOTTOM ? theme.infoShimmer : theme.info
+    const label = click.bare(style.paint(BACK, { ...style.plain(), bg: { kind: "rgb", value: ground }, bold: true }), BOTTOM)
+    shown = [...compositor.block(shown, width, room), compositor.fit("", max(0, (width - wrap.width(BACK)) / 2)) + label]
+  }
+  return { rows: shown, pane: seen }
+}
+
+function marked(state: AppStateStore.AppState, seen: Pane): string[] {
+  const chosen = state.pointer.selection
+  if (!selection.held(chosen)) {
+    return seen.rows
+  }
+  const plain = state.depth == "none" || state.depth == "mono"
+  const on = plain ? "7" : celltint.ground(useMercuryTokens.theme().selectionBg)
+  let out: string[] = []
+  for (let i = 0; i < seen.rows.length; i += 1) {
+    const reach = selection.cover(chosen, seen.items[i], seen.lines[i], seen.width)
+    out.push(reach == null ? seen.rows[i] : celltint.paint(compositor.fit(seen.rows[i], seen.width), reach[0], reach[1], on, plain ? "27" : "49"))
+  }
+  return out
+}
+
+function placed(p: Pane, top: int, left: int, lead: int): Pane {
+  return { ...p, top, left, lead }
+}
+
+function holds(p: Pane, row: int, column: int): bool {
+  return row >= p.top && row < p.top + p.height && column >= p.left && column < p.left + p.width
+}
+
+function spot(p: Pane, row: int): int {
+  return max(0, min(p.items.length - 1, row - p.top - p.lead))
+}
+
+function point(p: Pane, row: int, column: int): selection.Point | null {
+  if (p.items.length == 0) {
+    return null
+  }
+  const y = spot(p, row)
+  const above = row - p.top - p.lead < 0
+  const below = row - p.top - p.lead >= p.items.length
+  return { item: p.items[y], line: p.lines[y], column: above ? 0 : below ? p.width - 1 : max(0, min(p.width - 1, column - p.left)) }
+}
+
+function word(p: Pane, row: int, column: int): [int, int] {
+  if (p.items.length == 0) {
+    return [0, 0]
+  }
+  const reach = selection.word(wrap.plain(p.rows[spot(p, row)]), max(0, min(p.width - 1, column - p.left)))
+  return [min(reach[0], p.width - 1), min(reach[1], p.width - 1)]
 }
 
 function reach(state: AppStateStore.AppState, width: int, height: int): int {
   return Messages.reach(state, width, max(1, height - 1))
+}
+
+function text(state: AppStateStore.AppState, width: int): string {
+  const chosen = state.pointer.selection
+  const start = selection.first(chosen)
+  const end = selection.last(chosen)
+  if (start == null || end == null) {
+    return ""
+  }
+  let out: string[] = []
+  let filled = false
+  for (const piece of Messages.pieces(state, width, 0, start.item)) {
+    if (piece.index > end.item) {
+      break
+    }
+    for (let line = 0; line < piece.rows.length; line += 1) {
+      const reach = selection.cover(chosen, piece.index, line, width)
+      if (reach != null) {
+        const whole = wrap.plain(piece.rows[line])
+        const from = cells.fit(whole, 0, whole.length, reach[0])
+        const part = whole.slice(from, cells.fit(whole, from, whole.length, reach[1] - reach[0])).trimEnd()
+        if (filled && out.length > 0 && follows(whole, part)) {
+          out[out.length - 1] = `${out[out.length - 1]} ${part.trimStart()}`
+        } else {
+          out.push(part)
+        }
+        filled = fills(whole, piece.rows, line, width)
+      }
+    }
+    filled = false
+  }
+  return out.join("\n")
+}
+
+function follows(whole: string, part: string): bool {
+  const lead = whole.trimStart()
+  return part.trim() != "" && lead != "" && !ruled(lead.codePointAt(0))
+}
+
+function fills(whole: string, rows: string[], line: int, width: int): bool {
+  const body = whole.trimEnd()
+  if (body == "" || line + 1 >= rows.length || ruled(body.codePointAt(utf8.previous(body, body.length)))) {
+    return false
+  }
+  const next = wrap.plain(rows[line + 1]).trimStart()
+  const blank = next.indexOf(" ")
+  return next != "" && wrap.width(body) + 1 + wrap.width(blank < 0 ? next : next.slice(0, blank)) > width
+}
+
+function ruled(point: int): bool {
+  return point >= 0x2500 && point <= 0x257f
 }

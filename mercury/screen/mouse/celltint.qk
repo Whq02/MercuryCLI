@@ -1,0 +1,51 @@
+function paint(row: string, from: int, to: int, on: string, off: string): string {
+  if (to <= from) {
+    return row
+  }
+  let parts: string[] = []
+  let held = style.plain()
+  let column = 0
+  let at = 0
+  let mark = 0
+  let inside = false
+  while (at < row.length && (inside || column < to)) {
+    if (row.charCodeAt(at) == 27) {
+      const end = wrap.sequence(row, at)
+      if (wrap.kept(row, at, end) == 1) {
+        held = style.apply(held, row.slice(at + 2, end - 1))
+        if (inside) {
+          parts.push(row.slice(mark, end))
+          parts.push(`\x1b[${on}m`)
+          mark = end
+        }
+      }
+      at = end
+    } else {
+      if (inside && column >= to) {
+        break
+      }
+      const end = wrap.step(row, at)
+      const wide = wrap.measure(row, at, end)
+      if (!inside && wide > 0 && column + wide > from) {
+        parts.push(row.slice(mark, at))
+        parts.push(`\x1b[${on}m`)
+        mark = at
+        inside = true
+      }
+      column += wide
+      at = end
+    }
+  }
+  if (!inside) {
+    return row
+  }
+  parts.push(row.slice(mark, at))
+  parts.push(`\x1b[${off}m`)
+  parts.push(style.open(held))
+  parts.push(row.slice(at))
+  return parts.join("")
+}
+
+function ground(rgb: int): string {
+  return `48;2;${(rgb >> 16) & 255};${(rgb >> 8) & 255};${rgb & 255}`
+}
