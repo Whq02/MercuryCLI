@@ -1039,8 +1039,14 @@ function press(mut s: Screen, bytes: string, now: int) {
       const m = key.mouse
       notches += Messages.notch(key)
       let hand = s.state.pointer
+      const over = hand.hover
       const did = pointer.heard(hand, s.zones, covered ? pane.idle() : s.pane, key, now)
       s.state.pointer = hand
+      if (hand.hover != over && hand.hover != "") {
+        let state = s.state
+        pointer.entered(state, hand.hover)
+        s.state = state
+      }
       const moved = did.gesture
       if (moved != null) {
         let state = s.state

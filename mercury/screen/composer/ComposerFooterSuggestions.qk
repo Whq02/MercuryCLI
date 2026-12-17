@@ -34,7 +34,7 @@ function ComposerFooterSuggestions(suggestions: commandSuggestions.CommandSugges
   const nameColumn = min(columns * 2 / 5, widestName + 5)
   let rows: string[] = []
   for (let i = start; i < min(suggestions.length, start + visibleCount); i += 1) {
-    rows.push(click.zone(" \u{258f}" + StandardRow(suggestions[i], columns, nameColumn, i == selected, tokens, theme), `type ${commandSuggestions.formatCommand(suggestions[i].name)}`))
+    rows.push(click.bare(" \u{258f}" + StandardRow(suggestions[i], columns, nameColumn, i == selected, tokens, theme), `type ${commandSuggestions.formatCommand(suggestions[i].name)}`))
   }
   if (hasOverflow) {
     const counterIndex = min(max(1, selected + 1), suggestions.length)

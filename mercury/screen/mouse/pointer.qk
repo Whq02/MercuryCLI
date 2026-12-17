@@ -184,6 +184,13 @@ function span(view: pane.Pane, row: int, column: int, worded: bool): [int, int] 
   return worded ? pane.word(view, row, column) : [0, max(0, view.width - 1)]
 }
 
+function entered(mut state: AppStateStore.AppState, action: string) {
+  const cut = action.indexOf(" ")
+  if (cut > 0 && action.slice(0, cut) == "type") {
+    state.composer = composer.hovered(state.composer, action.slice(cut + 1))
+  }
+}
+
 function clicked(mut state: AppStateStore.AppState, action: string): string | null {
   const cut = action.indexOf(" ")
   const verb = cut < 0 ? action : action.slice(0, cut)
