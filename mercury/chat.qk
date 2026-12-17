@@ -1037,6 +1037,17 @@ function press(mut s: Screen, bytes: string, now: int) {
         continue
       }
     }
+    if (!covered) {
+      let state = s.state
+      const railed = helmFocus.press(state, key, composer.emptyPlainPrompt(state.composer), now)
+      s.state = state
+      if (railed.run != "") {
+        s.lines.push(railed.run)
+      }
+      if (railed.handled) {
+        continue
+      }
+    }
     const pressed = composer.press(s.state.composer, key, frame.facts(s.state), s.columns, s.rows)
     s.state.composer = pressed.composer
     switch (pressed.act) {
@@ -1104,6 +1115,7 @@ function paint(mut s: Screen, now: int) uses screen {
   s.zones = shown.zones
   s.pane = shown.pane
   s.popup = shown.popup
+  s.state.helm = helmFocus.publishHelmRows(s.state.helm, shown.helm)
   s.state.messages.scroll = shown.pane.scroll
   s.state.pointer.hold = shown.pane.hold
   s.columns = columns

@@ -23,7 +23,7 @@ type AppState = {
   composer: composer.Composer,
   messages: Messages.State,
   pointer: pointer.Pointer,
-  lanes: HelmLanesRail.State,
+  helm: helmFocus.Helm,
   vitals: HelmVitalsRail.State,
   chrome: useLayoutTier.Latch
 }
@@ -54,7 +54,7 @@ function getDefaultAppState(): AppState {
     composer: composer.create(),
     messages: Messages.start(),
     pointer: pointer.start(),
-    lanes: HelmLanesRail.start(),
+    helm: helmFocus.start(),
     vitals: HelmVitalsRail.start(),
     chrome: useLayoutTier.start()
   }

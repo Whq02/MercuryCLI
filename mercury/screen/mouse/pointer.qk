@@ -199,6 +199,11 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
       state.composer = composer.dismissed(state.composer)
     case "type":
       state.composer.input = input.insert(input.clear(state.composer.input), rest)
+    case "helm":
+      const words = rest.split(" ")
+      if (words.length >= 3) {
+        return helmFocus.clicked(state, words[0] == "vitals" ? "vitals" : "lanes", words[1] == "direct", words.slice(2).join(" "), state.now)
+      }
     case "toggle":
       const held = state.pointer.opened.indexOf(rest)
       if (held < 0) {

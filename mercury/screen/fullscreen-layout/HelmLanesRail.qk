@@ -1,12 +1,8 @@
-type State = { cursor: int }
-
 type Budgets = { name: int, verb: int }
 
-const RAIL_ROW_NAME_FLOOR = 12
+type Drawn = { rows: string[], published: helmFocus.HelmRow[] }
 
-function start(): State {
-  return { cursor: 0 }
-}
+const RAIL_ROW_NAME_FLOOR = 12
 
 function railRowBudgets(available: int, nameW: int, verbW: int): Budgets {
   if (verbW == 0) {
@@ -71,7 +67,7 @@ const WORK_TICK_MS = 160
 
 type RailSpec = {
   glyph: string, glyphColor: int, glyphLive?: bool, name: string, nameColor: int, nameBold?: bool,
-  verb?: string, verbColor?: int, marked?: bool, tint?: int
+  verb?: string, verbColor?: int, marked?: bool, tint?: int, selected: bool
 }
 
 function workGlyphForTime(time: int): string {
@@ -93,7 +89,7 @@ function railRow(spec: RailSpec, width: int, now: int, tok: mercuryTokens.Tokens
   const budgets = railRowBudgets(width - 2 - (hasGlyph ? 2 : 0), glyphs.displayWidth(spec.name), verb != "" ? glyphs.displayWidth(verb) : 0)
   const verbT = verb != "" && budgets.verb > 0 ? fitRailVerb(verb, budgets.verb) : ""
   const nameT = fitRailName(spec.name, budgets.name)
-  let row = spec.marked ? color.paint(`${glyphs.GLYPH.chevronRight} `, tok.textSecondary) : "  "
+  let row = spec.selected ? color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) : (spec.marked ? color.paint(`${glyphs.GLYPH.chevronRight} `, tok.textSecondary) : "  ")
   if (hasGlyph) {
     row += `${color.paint(live ? workGlyphForTime(now) : spec.glyph, spec.glyphColor)} `
   }
@@ -104,37 +100,28 @@ function railRow(spec: RailSpec, width: int, now: int, tok: mercuryTokens.Tokens
   return tinted(glyphs.truncateToWidth(row, width), width, spec.tint)
 }
 
-function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, now: int, tok: mercuryTokens.Tokens): string[] {
+function paintRow(spec: helmLanesModelTypes.LanesRowSpec, width: int, now: int, selected: bool, tok: mercuryTokens.Tokens): string[] {
+  const lead = selected ? color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) : "  "
   switch (spec.kind) {
     case "text":
       return [glyphs.truncateToWidth(color.paint(spec.text, spec.color), width)]
     case "card":
       const lines = spec.lines
       if (lines == null) {
-        return [glyphs.truncateToWidth(`  ${color.paint("no prompts yet", tok.textMuted)}`, width)]
+        return [glyphs.truncateToWidth(lead + color.paint("no prompts yet", tok.textMuted), width)]
       }
-      return lines.map(line => glyphs.truncateToWidth(`  ${color.paint(line, tok.textPrimary)}`, width))
+      let card: string[] = []
+      for (let i = 0; i < lines.length; i += 1) {
+        card.push(glyphs.truncateToWidth((i == 0 ? lead : "  ") + color.paint(lines[i], tok.textPrimary), width))
+      }
+      return card
     case "more":
-      return [glyphs.truncateToWidth(`  ${color.paint(`+${spec.n} more`, tok.textMuted)}`, width)]
+      return [glyphs.truncateToWidth(lead + color.paint(`+${spec.n} more`, tok.textMuted), width)]
     case "rail":
       return [railRow({
         glyph: spec.glyph, glyphColor: spec.glyphColor, glyphLive: spec.glyphLive, name: spec.name, nameColor: spec.nameColor, nameBold: spec.nameBold,
-        verb: spec.verb, verbColor: spec.verbColor, marked: spec.marked, tint: spec.tint
+        verb: spec.verb, verbColor: spec.verbColor, marked: spec.marked, tint: spec.tint, selected
       }, width, now, tok)]
-  }
-}
-
-function rowAction(row: helmFocus.HelmRow | null): string {
-  if (row == null) {
-    return ""
-  }
-  switch (row.kind) {
-    case "command":
-      return `run ${row.command}`
-    case "crewmate":
-      return `run /crewmates ${row.id}`
-    case "main", "files":
-      return ""
   }
 }
 
@@ -151,8 +138,16 @@ function rowOf(spec: helmLanesModelTypes.LanesRowSpec): helmFocus.HelmRow | null
   }
 }
 
+function direct(spec: helmLanesModelTypes.LanesRowSpec): bool {
+  return spec.kind == "rail" && (spec.directActivate ?? false)
+}
+
 function zoned(lines: string[], action: string, width: int): string[] {
   return action == "" ? lines : lines.map(line => click.zone(glyphs.padTo(line, width), action))
+}
+
+function banded(lines: string[], width: int, tok: mercuryTokens.Tokens): string[] {
+  return lines.map(line => color.ground(glyphs.padTo(line, width), tok.selectionBand))
 }
 
 function sectionHeader(label: string, count: string | null, width: int, tok: mercuryTokens.Tokens): string {
@@ -194,15 +189,23 @@ function lanesInput(state: AppStateStore.AppState, width: int, height: int, merg
   }
 }
 
-function rows(state: AppStateStore.AppState, width: int, height: int): string[] {
+function drawn(state: AppStateStore.AppState, width: int, height: int): Drawn {
   const tok = useMercuryTokens.tokens()
   const model = helmLanesModel.buildLanesModel(lanesInput(state, width, height, !state.chrome.vitals, tok))
+  const cursor = helmFocus.selectedSig(state.helm, "lanes")
+  let published: helmFocus.HelmRow[] = []
   let out: string[] = []
   for (let i = 0; i < model.sections.length; i += 1) {
     const s = model.sections[i]
     let body: string[] = []
     for (const spec of s.rows) {
-      for (const line of zoned(paintRow(spec, model.rowW, state.now, tok), rowAction(rowOf(spec)), model.rowW)) {
+      const row = rowOf(spec)
+      const selected = row != null && helmFocus.helmRowSig(row) == cursor
+      const lines = paintRow(spec, model.rowW, state.now, selected, tok)
+      if (row != null) {
+        published.push(row)
+      }
+      for (const line of zoned(selected ? banded(lines, model.rowW, tok) : lines, row == null ? "" : helmFocus.zone("lanes", direct(spec), row), model.rowW)) {
         body.push(line)
       }
     }
@@ -229,5 +232,5 @@ function rows(state: AppStateStore.AppState, width: int, height: int): string[] 
       out.push(color.paint(line, tok.textMuted))
     }
   }
-  return out
+  return { rows: out, published }
 }

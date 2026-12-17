@@ -1,7 +1,7 @@
-type State = { cursor: int, forecast: ctxForecast.ForecastState }
+type State = { forecast: ctxForecast.ForecastState }
 
 function start(): State {
-  return { cursor: 0, forecast: ctxForecast.start() }
+  return { forecast: ctxForecast.start() }
 }
 
 function sourceUsage(state: AppStateStore.AppState): providerUsage.ActiveSourceUsage {
@@ -21,8 +21,8 @@ function certSnapshot(): cockpitTypes.Snapshot<healthCertCore.CertChip> {
   return { state: "unavailable", reason: read.failure.asked, source: "health", data: healthCertSnapshot.noChip() }
 }
 
-function caret(): string {
-  return "  "
+function caret(selected: bool, tok: mercuryTokens.Tokens): string {
+  return selected ? color.paint(`${glyphs.GLYPH.prompt} `, tok.accent) : "  "
 }
 
 function healthBody(spec: { verdict: healthCertCore.CertVerdict | null, age: string, stale: bool }, tok: mercuryTokens.Tokens): string {
@@ -36,38 +36,40 @@ function healthBody(spec: { verdict: healthCertCore.CertVerdict | null, age: str
   return color.paint("health ", tok.textMuted) + shown + color.paint(` ${spec.age}${spec.stale ? " stale" : ""}`, spec.stale ? tok.warning : tok.textMuted)
 }
 
-function paintRow(spec: helmVitalsModel.VitalsRowSpec, rowW: int, tok: mercuryTokens.Tokens): string {
+function paintRow(spec: helmVitalsModel.VitalsRowSpec, rowW: int, selected: bool, tok: mercuryTokens.Tokens): string {
   switch (spec.kind) {
     case "text":
       return spec.fixed ? color.paint(spec.text, spec.color) : glyphs.truncateToWidth(color.paint(spec.text, spec.color), rowW)
     case "empty":
-      return glyphs.truncateToWidth(caret() + color.paint(spec.text, tok.textMuted), rowW)
+      return glyphs.truncateToWidth(caret(selected, tok) + color.paint(spec.text, tok.textMuted), rowW)
     case "meter":
-      return glyphs.truncateToWidth(caret() + widgetsComponents.usageMeterCompact(tok, spec.window, spec.value, spec.resetIn), rowW)
+      return glyphs.truncateToWidth(caret(selected, tok) + widgetsComponents.usageMeterCompact(tok, spec.window, spec.value, spec.resetIn), rowW)
     case "spend":
-      return glyphs.truncateToWidth(caret() + color.paint("spend ", tok.textMuted) + color.paint(spec.spent, tok.textSecondary), rowW)
+      return glyphs.truncateToWidth(caret(selected, tok) + color.paint("spend ", tok.textMuted) + color.paint(spec.spent, tok.textSecondary), rowW)
     case "ctx":
       const shown = spec.pct == null ? color.paint("\u{2014}", tok.textMuted) : color.paint(spec.pctLabel, spec.color)
-      return glyphs.truncateToWidth(caret() + color.paint("ctx ", tok.textMuted) + shown + color.paint(spec.tail, spec.tailColor), rowW)
+      return glyphs.truncateToWidth(caret(selected, tok) + color.paint("ctx ", tok.textMuted) + shown + color.paint(spec.tail, spec.tailColor), rowW)
     case "health":
-      return glyphs.truncateToWidth(caret() + healthBody({ verdict: spec.verdict, age: spec.age, stale: spec.stale }, tok), rowW)
+      return glyphs.truncateToWidth(caret(selected, tok) + healthBody({ verdict: spec.verdict, age: spec.age, stale: spec.stale }, tok), rowW)
   }
 }
 
-function rowAction(spec: helmVitalsModel.VitalsRowSpec): string {
+function rowOf(spec: helmVitalsModel.VitalsRowSpec): helmFocus.HelmRow | null {
   switch (spec.kind) {
-    case "meter", "spend":
-      return "run /usage"
+    case "meter":
+      return { kind: "command", command: "/usage", label: spec.key }
+    case "spend":
+      return { kind: "command", command: "/usage", label: "usage:spend" }
     case "ctx":
-      return "run /context"
+      return { kind: "command", command: "/context", label: "ctx" }
     case "health":
-      return "run /health"
+      return { kind: "command", command: "/health", label: "health" }
     case "text", "empty":
-      return ""
+      return null
   }
 }
 
-function rows(state: AppStateStore.AppState, width: int, height: int): string[] {
+function drawn(state: AppStateStore.AppState, width: int, height: int): HelmLanesRail.Drawn {
   const tok = useMercuryTokens.tokens()
   const ctx = contextUsageLive.getLiveContextUsage(state.history, state.model)
   const model = helmVitalsModel.buildVitalsModel({
@@ -83,13 +85,21 @@ function rows(state: AppStateStore.AppState, width: int, height: int): string[] 
     readNow: state.now,
     tok
   })
+  const cursor = helmFocus.selectedSig(state.helm, "vitals")
+  let published: helmFocus.HelmRow[] = []
   let out: string[] = []
   for (const section of model.sections) {
     let body: string[] = []
     for (const spec of section.rows) {
-      const action = rowAction(spec)
-      const row = paintRow(spec, model.rowW, tok)
-      body.push(action == "" ? row : click.zone(glyphs.padTo(row, model.rowW), action))
+      const row = rowOf(spec)
+      if (row == null) {
+        body.push(paintRow(spec, model.rowW, false, tok))
+        continue
+      }
+      const selected = helmFocus.helmRowSig(row) == cursor
+      const painted = glyphs.padTo(paintRow(spec, model.rowW, selected, tok), model.rowW)
+      published.push(row)
+      body.push(click.zone(selected ? color.ground(painted, tok.selectionBand) : painted, helmFocus.zone("vitals", false, row)))
     }
     const glyph = section.key == "usage" ? glyphs.SPARK[5] : section.glyph
     for (const row of RailPanel.rows(glyph, section.label, section.count, width, body, `run ${section.open}`)) {
@@ -102,5 +112,5 @@ function rows(state: AppStateStore.AppState, width: int, height: int): string[] 
       out.push(color.paint(line, tok.textMuted))
     }
   }
-  return out
+  return { rows: out, published }
 }

@@ -98,6 +98,10 @@ function acted(c: Composer, action: string): Pressed {
   return edited(c)
 }
 
+function emptyPlainPrompt(c: Composer): bool {
+  return c.input.text == "" && c.input.at == 0 && c.mode == "prompt" && !c.help && suggested(c).suggestions.length == 0
+}
+
 function picked(c: Composer, index: int): Pressed {
   const open = c.picker
   if (open == null) {

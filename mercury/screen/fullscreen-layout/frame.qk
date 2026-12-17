@@ -1,4 +1,4 @@
-type Shown = { frame: compositor.Frame, zones: click.Zone[], pane: pane.Pane, popup: PopupGutter.PopupGeometry | null }
+type Shown = { frame: compositor.Frame, zones: click.Zone[], pane: pane.Pane, popup: PopupGutter.PopupGeometry | null, helm: helmFocus.Published }
 
 type Centre = { rows: string[], pane: pane.Pane }
 
@@ -43,13 +43,18 @@ function fullscreenFrame(a: Args): Shown {
   const vitalsW = a.cockpit && a.plan.vitals ? a.plan.vitalsW : 0
   const centreW = a.columns - lanesW - vitalsW
   let columns: string[][] = []
+  let helm: helmFocus.Published = { lanes: [], vitals: [], vitalsAvailable: vitalsW > 0 && !composer.covered(a.state.composer) }
   if (lanesW > 0) {
-    columns.push(compositor.block(HelmLanesRail.rows(a.state, lanesW, height), lanesW, height))
+    const lanes = HelmLanesRail.drawn(a.state, lanesW, height)
+    columns.push(compositor.block(lanes.rows, lanesW, height))
+    helm.lanes = lanes.published
   }
   const middle = centre(a, centreW, height)
   columns.push(middle.rows)
   if (vitalsW > 0) {
-    columns.push(compositor.block(HelmVitalsRail.rows(a.state, vitalsW, height), vitalsW, height))
+    const vitals = HelmVitalsRail.drawn(a.state, vitalsW, height)
+    columns.push(compositor.block(vitals.rows, vitalsW, height))
+    helm.vitals = vitals.published
   }
   let rows = compositor.beside(columns)
   const open = a.state.composer.picker
@@ -78,5 +83,5 @@ function fullscreenFrame(a: Args): Shown {
   const tokens = useMercuryTokens.tokens()
   const drawn = click.read(rows)
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
-  return { frame: compositor.frame(lit, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth), zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised }
+  return { frame: compositor.frame(lit, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth), zones: drawn.zones, pane: pane.shifted(middle.pane, lanesW), popup: raised, helm }
 }

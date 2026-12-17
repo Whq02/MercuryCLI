@@ -37,3 +37,151 @@ function helmRowAction(row: HelmRow): HelmRowAction {
       return { type: "command", command: row.command }
   }
 }
+
+type RailPane = "lanes" | "vitals"
+
+type Rail = { cursor: int, sig: string, rows: HelmRow[] }
+
+type Helm = { focus: HelmPane, enteredAt: int, vitalsAvailable: bool, lanes: Rail, vitals: Rail }
+
+type Published = { lanes: HelmRow[], vitals: HelmRow[], vitalsAvailable: bool }
+
+type Pressed = { handled: bool, run: string }
+
+const RAIL_ENTRY_BUFFER_MS = 150
+
+function start(): Helm {
+  return { focus: "prompt", enteredAt: 0, vitalsAvailable: true, lanes: { cursor: 0, sig: "", rows: [] }, vitals: { cursor: 0, sig: "", rows: [] } }
+}
+
+function clamp(rail: Rail, i: int): int {
+  return rail.rows.length == 0 ? 0 : max(0, min(rail.rows.length - 1, i))
+}
+
+function stampCursorSig(rail: Rail, cursor: int): Rail {
+  return { ...rail, cursor, sig: cursor < rail.rows.length ? helmRowSig(rail.rows[cursor]) : "" }
+}
+
+function found(rows: HelmRow[], sig: string): int {
+  for (let i = 0; i < rows.length; i += 1) {
+    if (helmRowSig(rows[i]) == sig) {
+      return i
+    }
+  }
+  return -1
+}
+
+function republished(rail: Rail, next: HelmRow[]): Rail {
+  const held: Rail = { cursor: rail.cursor, sig: rail.sig, rows: next }
+  if (rail.sig != "") {
+    const anchored = found(next, rail.sig)
+    return anchored >= 0 ? stampCursorSig(held, anchored) : { ...held, cursor: clamp(held, rail.cursor) }
+  }
+  const at = clamp(held, rail.cursor)
+  return next.length > 0 ? stampCursorSig(held, at) : { ...held, cursor: at }
+}
+
+function publishHelmRows(h: Helm, p: Published): Helm {
+  const focus: HelmPane = h.vitalsAvailable && !p.vitalsAvailable ? "prompt" : h.focus
+  return { focus, enteredAt: h.enteredAt, vitalsAvailable: p.vitalsAvailable, lanes: republished(h.lanes, p.lanes), vitals: republished(h.vitals, p.vitals) }
+}
+
+function railOf(h: Helm, pane: RailPane): Rail {
+  return pane == "lanes" ? h.lanes : h.vitals
+}
+
+function withRail(h: Helm, pane: RailPane, rail: Rail): Helm {
+  return pane == "lanes" ? { ...h, lanes: rail } : { ...h, vitals: rail }
+}
+
+function selectedSig(h: Helm, pane: RailPane): string {
+  const rail = railOf(h, pane)
+  return h.focus == pane && rail.cursor < rail.rows.length ? helmRowSig(rail.rows[rail.cursor]) : ""
+}
+
+function helmRailPastEntryBuffer(h: Helm, now: int): bool {
+  return now - h.enteredAt >= RAIL_ENTRY_BUFFER_MS
+}
+
+function setHelmFocus(h: Helm, p: HelmPane, now: int): Helm {
+  if (h.focus == p) {
+    return h
+  }
+  return { ...h, focus: p, enteredAt: p == "prompt" ? h.enteredAt : now }
+}
+
+function cycleHelmFocus(h: Helm, now: int): Helm {
+  const next: HelmPane = h.focus == "prompt" ? "lanes" : (h.focus == "lanes" && h.vitalsAvailable ? "vitals" : "prompt")
+  return setHelmFocus(h, next, now)
+}
+
+function moveHelmCursor(h: Helm, pane: RailPane, delta: int): Helm {
+  const rail = railOf(h, pane)
+  const next = clamp(rail, rail.cursor + delta)
+  return next == rail.cursor ? h : withRail(h, pane, stampCursorSig(rail, next))
+}
+
+function setHelmCursor(h: Helm, pane: RailPane, index: int, now: int): Helm {
+  const rail = railOf(h, pane)
+  return setHelmFocus(withRail(h, pane, stampCursorSig(rail, clamp(rail, index))), pane, now)
+}
+
+function activated(mut state: AppStateStore.AppState, row: HelmRow, now: int): string {
+  state.helm = setHelmFocus(state.helm, "prompt", now)
+  return row.kind == "command" ? row.command : ""
+}
+
+function press(mut state: AppStateStore.AppState, key: keys.Key, emptyPlainPrompt: bool, now: int): Pressed {
+  const h = state.helm
+  const bare = !key.shift && !key.ctrl && !key.alt
+  if (h.focus == "prompt") {
+    if (emptyPlainPrompt && state.chrome.cockpit && key.name == "tab" && bare) {
+      state.helm = setHelmFocus(h, "lanes", now)
+      return { handled: true, run: "" }
+    }
+    return { handled: false, run: "" }
+  }
+  const pane: RailPane = h.focus == "lanes" ? "lanes" : "vitals"
+  const rail = railOf(h, pane)
+  switch (key.name) {
+    case "escape":
+      state.helm = setHelmFocus(h, "prompt", now)
+    case "tab":
+      state.helm = cycleHelmFocus(h, now)
+    case "up":
+      state.helm = moveHelmCursor(h, pane, -1)
+    case "down":
+      state.helm = moveHelmCursor(h, pane, 1)
+    case "enter":
+      if (helmRailPastEntryBuffer(h, now) && rail.cursor < rail.rows.length) {
+        return { handled: true, run: activated(state, rail.rows[rail.cursor], now) }
+      }
+    case "text":
+      if (!key.ctrl && !key.alt && key.text != "") {
+        state.helm = setHelmFocus(h, "prompt", now)
+        return { handled: false, run: "" }
+      }
+    default:
+  }
+  return { handled: true, run: "" }
+}
+
+function clicked(mut state: AppStateStore.AppState, pane: RailPane, direct: bool, sig: string, now: int): string | null {
+  const h = state.helm
+  const rail = railOf(h, pane)
+  const index = found(rail.rows, sig)
+  if (index < 0) {
+    return null
+  }
+  const selected = h.focus == pane && rail.cursor == index
+  state.helm = setHelmCursor(h, pane, index, now)
+  if (!selected && !direct) {
+    return null
+  }
+  const line = activated(state, rail.rows[index], now)
+  return line == "" ? null : line
+}
+
+function zone(pane: RailPane, direct: bool, row: HelmRow): string {
+  return `helm ${pane} ${direct ? "direct" : "select"} ${helmRowSig(row)}`
+}
