@@ -1,0 +1,100 @@
+const LONG_TURN_MS = 300000
+const FALLBACK_VERB = "Thinking"
+const MOMENT_DRAWS_IN_THREE = 2
+
+type SpinnerVerbTag = "thinking" | "responding" | "preparing" | "after-reading" | "after-editing" | "after-shell" | "after-web" | "crew" | "long"
+
+function spinnerVerbTags(mode: streamToScreen.SpinnerMode, elapsedMs: int, lastTool: string): SpinnerVerbTag[] {
+  let tags: SpinnerVerbTag[] = []
+  if (elapsedMs >= LONG_TURN_MS) {
+    tags.push("long")
+  }
+  if (mode == "thinking") {
+    tags.push("thinking")
+    if (lastTool == "reading") {
+      tags.push("after-reading")
+    } else if (lastTool == "editing") {
+      tags.push("after-editing")
+    } else if (lastTool == "shell") {
+      tags.push("after-shell")
+    } else if (lastTool == "web") {
+      tags.push("after-web")
+    } else if (lastTool == "crew") {
+      tags.push("crew")
+    }
+  } else if (mode == "responding" || mode == "tool-input") {
+    tags.push("responding")
+    tags.push("preparing")
+  }
+  return tags
+}
+
+function tagged(tag: SpinnerVerbTag): string[] {
+  switch (tag) {
+    case "thinking":
+      return spinnerVerbsText.THINKING
+    case "responding":
+      return spinnerVerbsText.RESPONDING
+    case "preparing":
+      return spinnerVerbsText.PREPARING
+    case "after-reading":
+      return spinnerVerbsText.AFTER_READING
+    case "after-editing":
+      return spinnerVerbsText.AFTER_EDITING
+    case "after-shell":
+      return spinnerVerbsText.AFTER_SHELL
+    case "after-web":
+      return spinnerVerbsText.AFTER_WEB
+    case "crew":
+      return spinnerVerbsText.CREW
+    case "long":
+      return spinnerVerbsText.LONG
+  }
+}
+
+function general(index: int): string {
+  const lists = [spinnerVerbsText.DESERT, spinnerVerbsText.DESERT_PHRASES, spinnerVerbsText.QUICKSILVER, spinnerVerbsText.QUICKSILVER_CODE, spinnerVerbsText.QUICKSILVER_FLOW, spinnerVerbsText.ANY]
+  let total = 0
+  for (const list of lists) {
+    total += list.length
+  }
+  let at = index % total
+  for (const list of lists) {
+    if (at < list.length) {
+      return list[at]
+    }
+    at -= list.length
+  }
+  return FALLBACK_VERB
+}
+
+function isQuicksilverLine(verb: string): bool {
+  return spinnerVerbsText.QUICKSILVER.includes(verb) || spinnerVerbsText.QUICKSILVER_CODE.includes(verb) || spinnerVerbsText.QUICKSILVER_FLOW.includes(verb)
+}
+
+function mixed(seed: int): int {
+  let x = seed * 0x9E3779B97F4A7C15
+  x = x ^ ((x >> 30) & 0x3FFFFFFFF)
+  x = x * 0xBF58476D1CE4E5B9
+  x = x ^ ((x >> 27) & 0x1FFFFFFFFF)
+  return x & 0x7FFFFFFFFFFFFFFF
+}
+
+function sampleSpinnerVerb(tags: SpinnerVerbTag[], seed: int): string {
+  const draw = mixed(seed)
+  let moment = 0
+  for (const tag of tags) {
+    moment += tagged(tag).length
+  }
+  if (moment > 0 && draw % 3 < MOMENT_DRAWS_IN_THREE) {
+    let at = (draw / 3) % moment
+    for (const tag of tags) {
+      const list = tagged(tag)
+      if (at < list.length) {
+        return list[at]
+      }
+      at -= list.length
+    }
+  }
+  return general(draw / 3)
+}

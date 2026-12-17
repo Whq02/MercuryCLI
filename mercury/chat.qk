@@ -714,7 +714,7 @@ function advance(mut s: Screen, bytes: string, now: int): int uses screen {
 
 function heard(mut s: Screen, event: dialog.Event, now: int) uses screen {
   let live = s.state.live
-  streamToScreen.handle(live, event)
+  streamToScreen.handle(live, event, now)
   s.state.live = live
   if (now - s.painted >= TICK) {
     paint(s, now)
@@ -750,6 +750,14 @@ function press(mut s: Screen, bytes: string, now: int) {
         }
       }
       continue
+    }
+    if (Messages.holds(s.state.messages) || (key.name == "up" && key.shift)) {
+      let state = s.state
+      const steered = Messages.steer(state, key, frame.paneColumns(s.state, s.columns, s.rows), height)
+      s.state = state
+      if (steered) {
+        continue
+      }
     }
     const pressed = composer.press(s.state.composer, key, frame.facts(s.state), s.columns, s.rows)
     s.state.composer = pressed.composer

@@ -1,0 +1,67 @@
+const LIVE_CHARS_PER_TOKEN = 4
+
+type LiveCounterWords = { count: string, clock: string, phase: string }
+
+function formatDuration(ms: int): string {
+  if (ms <= 0) {
+    return "0s"
+  }
+  if (ms < 60000) {
+    return `${ms / 1000}s`
+  }
+  const total = (ms / 60000) * 60 + (ms % 60000 + 500) / 1000
+  const days = total / 86400
+  const hours = (total / 3600) % 24
+  const minutes = (total / 60) % 60
+  const seconds = total % 60
+  if (days > 0) {
+    return `${days}d ${hours}h ${minutes}m`
+  }
+  if (hours > 0) {
+    return `${hours}h ${minutes}m ${seconds}s`
+  }
+  return `${minutes}m ${seconds}s`
+}
+
+function formatTokens(n: int): string {
+  if (n >= 1000000) {
+    return `${compact(n, 1000000)}M`
+  }
+  if (n >= 1000) {
+    return `${compact(n, 1000)}k`
+  }
+  return `${n}`
+}
+
+function compact(n: int, unit: int): string {
+  const tenths = (n * 10 + unit / 2) / unit
+  return tenths % 10 == 0 ? `${tenths / 10}` : `${tenths / 10}.${tenths % 10}`
+}
+
+function liveCounterPhaseOf(mode: streamToScreen.SpinnerMode): string {
+  if (mode == "thinking") {
+    return "thinking"
+  }
+  if (mode == "responding") {
+    return "writing"
+  }
+  if (mode == "tool-use" || mode == "tool-input") {
+    return "working"
+  }
+  return "waiting"
+}
+
+function liveCounterWords(l: streamToScreen.Live, now: int): LiveCounterWords {
+  const estimate = max(0, l.received) / LIVE_CHARS_PER_TOKEN
+  const wire = l.outputTokens
+  const exact = wire > 0 && wire >= estimate
+  const total = exact ? wire : estimate
+  let count = ""
+  if (total > 0) {
+    count = `\u{2193} ${exact ? "" : "~"}${formatTokens(total)}`
+  } else if (l.first == 0) {
+    count = "\u{2193} 0"
+  }
+  const waiting = liveCounterPhaseOf(l.mode) == "waiting" || (l.mode == "thinking" && l.first == 0 && total == 0)
+  return { count, clock: formatDuration(max(0, now - l.began)), phase: waiting ? "waiting for the first token" : liveCounterPhaseOf(l.mode) }
+}

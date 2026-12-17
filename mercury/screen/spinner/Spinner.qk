@@ -1,0 +1,154 @@
+const WHIMSY_ROTATE_MS = 15000
+const LONG_TURN_TIP_MS = 1800000
+const LONG_TURN_TIP = "This turn has been running a while \u{2014} esc interrupts it, not its crewmates."
+const WORK_TICK_MS = 160
+const SHIMMER_FRAME_MS = 48
+const SHIMMER_ROLL_DURATION_MS = 1920
+const SHIMMER_ROLL_INTERVAL_MS = 19200
+const SHIMMER_BAND_RADIUS = 4
+const FRAMES = ["\u{2736}", "\u{2738}", "\u{2739}", "\u{273a}", "\u{2739}", "\u{2737}", "\u{2737}", "\u{2739}", "\u{273a}", "\u{2739}", "\u{2738}", "\u{2736}"]
+const QUICKSILVER_SWING = [0, 0, 1, 2, 2, 3, 4, 5]
+
+function glyphAt(frame: int, quicksilver: bool): string {
+  const index = quicksilver ? (frame / QUICKSILVER_SWING.length) * 6 + QUICKSILVER_SWING[frame % QUICKSILVER_SWING.length] : frame
+  return FRAMES[index % FRAMES.length]
+}
+
+function shimmerRollDurationMs(width: int): int {
+  if (width <= 0) {
+    return SHIMMER_ROLL_DURATION_MS
+  }
+  const travel = width - 1 + SHIMMER_BAND_RADIUS * 2
+  const least = (travel * 157 * SHIMMER_FRAME_MS + 89) / 90
+  const raw = max(SHIMMER_ROLL_DURATION_MS, least)
+  const pair = SHIMMER_FRAME_MS * 2
+  const aligned = ((raw + pair - 1) / pair) * pair
+  return min(SHIMMER_ROLL_INTERVAL_MS - SHIMMER_FRAME_MS, aligned)
+}
+
+function shimmerIndex(elapsedMs: int, width: int, requesting: bool): int {
+  const duration = shimmerRollDurationMs(width)
+  if (elapsedMs < SHIMMER_ROLL_INTERVAL_MS) {
+    return -10000
+  }
+  const cycle = (elapsedMs - SHIMMER_ROLL_INTERVAL_MS) % SHIMMER_ROLL_INTERVAL_MS
+  if (cycle >= duration) {
+    return -10000
+  }
+  const left = 0 - SHIMMER_BAND_RADIUS
+  const right = max(0, width - 1) + SHIMMER_BAND_RADIUS
+  const u = cycle * 1000 / duration
+  const eased = u < 500 ? 2 * u * u / 1000 : 1000 - 2 * (1000 - u) * (1000 - u) / 1000
+  const along = eased * (right - left) / 1000
+  return requesting ? left + along : right - along
+}
+
+function shimmer(message: string, base: int, accent: int, centre: int): string {
+  if (centre + SHIMMER_BAND_RADIUS <= 0 || centre - SHIMMER_BAND_RADIUS >= wrap.width(message)) {
+    return color.paint(message, base)
+  }
+  let out = ""
+  let column = 0
+  let at = 0
+  while (at < message.length) {
+    const end = grapheme.next(message, at)
+    const cell = message.slice(at, end)
+    const w = cells.cluster(message, at, end)
+    const dist = column > centre ? column - centre : centre - column
+    if (dist < SHIMMER_BAND_RADIUS) {
+      const near = SHIMMER_BAND_RADIUS - dist
+      out += color.paint(cell, themeTheme.lerpHex(base, accent, near * near * 100 / (SHIMMER_BAND_RADIUS * SHIMMER_BAND_RADIUS)))
+    } else {
+      out += color.paint(cell, base)
+    }
+    column += w
+    at = end
+  }
+  return out
+}
+
+function activeTool(l: streamToScreen.Live): streamToScreen.Block | null {
+  for (let i = l.blocks.length - 1; i >= 0; i -= 1) {
+    const block = l.blocks[i]
+    if (block.kind == "call" && l.running.includes(block.id)) {
+      return block
+    }
+  }
+  return null
+}
+
+function lastToolKind(l: streamToScreen.Live): string {
+  for (let i = l.blocks.length - 1; i >= 0; i -= 1) {
+    const block = l.blocks[i]
+    if (block.kind == "call") {
+      switch (block.name) {
+        case "read", "search":
+          return "reading"
+        case "write", "replace", "apply":
+          return "editing"
+        case "shell", "quick", "debug":
+          return "shell"
+        case "launch", "post", "board", "stop", "crew":
+          return "crew"
+      }
+      return ""
+    }
+  }
+  return ""
+}
+
+function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: int, columns: int, inWorkCapsule: bool): string[] {
+  const elapsedMs = l.began == 0 ? 0 : max(0, now - l.began)
+  const active = activeTool(l)
+  let label = ""
+  if (active != null) {
+    label = toolViewsRegistry.toolVerbFor(active.name, toolViewsRegistry.parsed(active.text))
+  }
+  const rawMessage = label != "" ? label : spinnerVerbs.sampleSpinnerVerb(spinnerVerbs.spinnerVerbTags(l.mode, elapsedMs, lastToolKind(l)), l.began + elapsedMs / WHIMSY_ROTATE_MS)
+  const message = rawMessage.endsWith("\u{2026}") ? rawMessage : `${rawMessage}\u{2026}`
+  const isWorkMode = l.mode != "requesting"
+  const messageColor = isWorkMode ? theme.brand : theme.info
+  const shimmerColor = isWorkMode ? theme.brandShimmer : theme.infoShimmer
+  const words = liveCounterWords.liveCounterWords(l, now)
+  let segments: string[] = []
+  if (elapsedMs >= 1000) {
+    segments.push(words.clock)
+  }
+  if (words.count != "" && elapsedMs > 0) {
+    segments.push(words.count)
+  }
+  const otps = (l.mode == "responding" || l.mode == "tool-input") && l.rate >= 1 ? `~${l.rate} tok/s` : ""
+  const messageWidth = wrap.width(message) + 2
+  let space = columns - 2 - messageWidth - 5
+  let shownSegments: string[] = []
+  for (const segment of segments) {
+    const cost = wrap.width(segment) + 3
+    if (space - cost >= 0) {
+      space -= cost
+      shownSegments.push(segment)
+    }
+  }
+  const showOtps = otps != "" && space > wrap.width(otps) + 3
+  const frame = now / WORK_TICK_MS
+  const glyph = color.paint(`${glyphAt(frame, spinnerVerbs.isQuicksilverLine(rawMessage))} `, messageColor)
+  let row = glyph + (l.mode == "tool-use" ? color.paint(message, themeTheme.lerpHex(messageColor, shimmerColor, flash(now))) : shimmer(message, messageColor, shimmerColor, shimmerIndex(elapsedMs, wrap.width(message), l.mode == "requesting"))) + " "
+  if (shownSegments.length > 0 || showOtps) {
+    let figures = `(${shownSegments.join(" \u{b7} ")}`
+    if (showOtps) {
+      figures += `${shownSegments.length > 0 ? " \u{b7} " : ""}${otps}`
+    }
+    row += style.paint(`${figures})`, style.role("dim"))
+  }
+  let rows = inWorkCapsule ? [wrap.clip(row, columns, "\u{2026}")] : ["", wrap.clip(row, columns, "\u{2026}")]
+  if (elapsedMs > LONG_TURN_TIP_MS) {
+    for (const line of wrap.lines(style.paint(LONG_TURN_TIP, style.role("dim")), columns)) {
+      rows.push(line)
+    }
+  }
+  return rows
+}
+
+function flash(now: int): int {
+  const turn = now % 2000
+  return turn < 1000 ? turn / 10 : (2000 - turn) / 10
+}
