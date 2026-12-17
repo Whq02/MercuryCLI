@@ -342,7 +342,7 @@ function shown(target: route.Target, selector: string, allowCommands: bool, mut 
   dressed(fresh(selector, allowCommands, chatting.kept.record), clock.now())
   let wait = 0
   while (true) {
-    const act = pass(screen.keys(wait), clock.now())
+    const act = pass(await spawn keyed(wait), clock.now())
     if (act.kind == "close") {
       end()
       return chatting.status
@@ -685,6 +685,10 @@ function typed(): string | null uses screen, clock {
     await spawn nap()
   }
   return screen.readLine()
+}
+
+function keyed(wait: int): string | null uses screen {
+  return screen.keys(wait)
 }
 
 function nap(): int uses clock {
