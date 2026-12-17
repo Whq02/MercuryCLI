@@ -916,7 +916,8 @@ door function view(text: string) uses screen {
     streamToScreen.viewed(live, text)
     app.state.live = live
   } else {
-    screen.write(text.endsWith("\n") ? text : `${text}\n`)
+    const plain = screen.isTerminal() ? text : wrap.plain(text)
+    screen.write(plain.endsWith("\n") ? plain : `${plain}\n`)
   }
 }
 
