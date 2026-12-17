@@ -309,6 +309,10 @@ function jobSync(fd: int): int {
   return done(syscall(FLUSH_FILE_BUFFERS, fd, 0, 0, 0, 0, 0))
 }
 
+function seek(fd: int, at: int): int {
+  return done(syscall(SET_FILE_POINTER, fd, at, 0, 0, 0, 0))
+}
+
 function jobTrim(fd: int, size: int): int {
   const placed = done(syscall(SET_FILE_POINTER, fd, size, 0, 0, 0, 0))
   if (placed < 0) {

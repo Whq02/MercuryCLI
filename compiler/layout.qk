@@ -111,6 +111,7 @@ function doors(): string[] {
     "57 screen.columns(): int scalar private",
     "58 screen.rows(): int scalar private",
     "59 files.stat(string): rt_fileops.Stat raise rt_files.fault then rt_fileops.facts quiet",
+    "60 files.part(string, int, int): string raise rt_files.fault pair quiet",
     "11 network.now(): int scalar quiet own",
     "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
     "34 network.judged(int[][]): int[][]|null quiet own"
