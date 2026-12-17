@@ -23,7 +23,7 @@ function judge(mut t: schema.Tree, mut b: schema.Table, id: int) {
     b.pending = []
     b.error = ""
   } else if (t.nodes[id].kids[1] != -1 && (out & 1) == 1) {
-    diag.reject(t, b, id, "end every path through this function with a return or a fail")
+    diag.reject(t, b, id, `end every path through ${t.nodes[id].text} with a return or a fail: one reaches its closing brace without giving ${t.types[t.nodes[id].ty]}`)
   }
   if (b.needed.length > 0) { needs.settle(t, b, id) }
 }
