@@ -1,0 +1,130 @@
+type ParseEntry = { kind: "word", text: string } | { kind: "op", op: string } | { kind: "comment", comment: string }
+
+type ShellParseResult = { success: bool, tokens: ParseEntry[], error: string }
+
+const OPERATORS = ["||", "&&", ";;", "|&", "<(", "<<<", ">>", ">&", "&", ";", "(", ")", "|", "<", ">"]
+
+function blank(c: int): bool {
+  return c == 32 || c == 9 || c == 10 || c == 13
+}
+
+function operatorAt(cmd: string, at: int): string {
+  for (const op of OPERATORS) {
+    if (cmd.startsWith(op, at)) {
+      return op
+    }
+  }
+  return ""
+}
+
+function tryParseShellCommand(cmd: string): ShellParseResult {
+  let tokens: ParseEntry[] = []
+  let i = 0
+  while (i < cmd.length) {
+    const c = cmd.charCodeAt(i)
+    if (blank(c)) {
+      i += 1
+      continue
+    }
+    if (c == 35) {
+      tokens.push({ kind: "comment", comment: cmd.slice(i + 1) })
+      break
+    }
+    const op = operatorAt(cmd, i)
+    if (op != "") {
+      tokens.push({ kind: "op", op })
+      i += op.length
+      continue
+    }
+    let word = ""
+    let quote = 0
+    while (i < cmd.length) {
+      const d = cmd.charCodeAt(i)
+      if (quote == 39) {
+        if (d == 39) {
+          quote = 0
+        } else {
+          word += cmd[i]
+        }
+        i += 1
+        continue
+      }
+      if (quote == 34) {
+        if (d == 34) {
+          quote = 0
+        } else if (d == 92 && i + 1 < cmd.length && (cmd[i + 1] == "\"" || cmd[i + 1] == "\\" || cmd[i + 1] == "$" || cmd[i + 1] == "`")) {
+          word += cmd[i + 1]
+          i += 1
+        } else {
+          word += cmd[i]
+        }
+        i += 1
+        continue
+      }
+      if (blank(d) || operatorAt(cmd, i) != "") {
+        break
+      }
+      if (d == 39 || d == 34) {
+        quote = d
+      } else if (d == 92 && i + 1 < cmd.length) {
+        word += cmd[i + 1]
+        i += 1
+      } else {
+        word += cmd[i]
+      }
+      i += 1
+    }
+    tokens.push({ kind: "word", text: word })
+  }
+  return { success: true, tokens, error: "" }
+}
+
+function special(s: string, chars: string): bool {
+  for (let i = 0; i < s.length; i += 1) {
+    if (chars.includes(s[i]) || (chars.includes(" ") && blank(s.charCodeAt(i)))) {
+      return true
+    }
+  }
+  return false
+}
+
+function escapedAll(s: string, chars: string): string {
+  let out = ""
+  for (let i = 0; i < s.length; i += 1) {
+    if (chars.includes(s[i])) {
+      out += "\\"
+    }
+    out += s[i]
+  }
+  return out
+}
+
+function quoteOne(s: string): string {
+  if (s == "") {
+    return "''"
+  }
+  if (special(s, "\" \\") && !s.includes("'")) {
+    return `'${s}'`
+  }
+  if (special(s, "\"' ")) {
+    return `"${escapedAll(s, "\"\\$`!")}"`
+  }
+  const specials = "#!\"$&'()*,:;<=>?@[\\]^`{|}"
+  let out = ""
+  let i = 0
+  while (i < s.length) {
+    const letter = ((s.charCodeAt(i) | 32) >= 97 && (s.charCodeAt(i) | 32) <= 122)
+    if (letter && i + 2 < s.length && s[i + 1] == ":" && specials.includes(s[i + 2])) {
+      out += `${s[i]}:\\${s[i + 2]}`
+      i += 3
+      continue
+    }
+    out += specials.includes(s[i]) ? `\\${s[i]}` : s[i]
+    i += 1
+  }
+  return out
+}
+
+function quote(args: string[]): string {
+  return args.map(quoteOne).join(" ")
+}

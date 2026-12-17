@@ -1,4 +1,4 @@
-type State = { selected: int, navigated: bool, dismissedFor: string | null }
+type State = { selected: int, navigated: bool, dismissedFor: string | null, shell: fileSuggestions.SuggestionItem[], shellInput: string }
 
 type Shown = { suggestions: commandSuggestions.CommandSuggestionItem[], argumentHint: string, files: fileSuggestions.SuggestionItem[], ghost: textInput.InlineGhostText | null }
 
@@ -7,7 +7,7 @@ type Replaced = { text: string, at: int }
 type Accepted = { text: string, submit: bool }
 
 function start(): State {
-  return { selected: 0, navigated: false, dismissedFor: null }
+  return { selected: 0, navigated: false, dismissedFor: null, shell: [], shellInput: "" }
 }
 
 function nothing(): Shown {
@@ -46,7 +46,7 @@ function shown(state: State, input: string, cursor: int, mode: textInput.InputMo
     return { ...nothing(), ghost }
   }
   if (mode == "bash") {
-    return { ...nothing(), ghost: shellGhostOf(input, now) }
+    return { ...nothing(), ghost: shellGhostOf(input, now), files: state.shellInput == input ? state.shell : [] }
   }
   const agents = typeaheadLadder.ladderMentions(input, cursor, seats)
   if (agents.length > 0) {
@@ -70,6 +70,10 @@ function acceptGhost(input: string, cursor: int, mode: textInput.InputMode, ghos
   const after = input.slice(midCommand.startPos + 1 + midCommand.partialCommand.length)
   const replaced = `${before}/${ghost.fullCommand} `
   return { text: replaced + after, at: replaced.length }
+}
+
+function shellPublished(input: string, items: fileSuggestions.SuggestionItem[]): State {
+  return { ...start(), shell: items, shellInput: input }
 }
 
 function acceptCrewmate(input: string, cursor: int, suggestion: fileSuggestions.SuggestionItem): Replaced | null {

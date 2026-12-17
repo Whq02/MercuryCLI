@@ -63,3 +63,23 @@ function formatReplacementValue(displayText: string, mode: textInput.InputMode, 
   }
   return `${hasAtPrefix ? "@" : ""}${displayText}${space}`
 }
+
+function shellCompletionTypeOf(id: string): string {
+  for (const kind of ["command", "variable", "file"]) {
+    if (id.startsWith(`shell-${kind}-`)) {
+      return kind
+    }
+  }
+  return ""
+}
+
+function applyShellSuggestion(displayText: string, input: string, cursorOffset: int, completionType: string): useTypeahead.Replaced {
+  const beforeCursor = input.slice(0, cursorOffset)
+  const afterCursor = input.slice(cursorOffset)
+  const lastSpace = beforeCursor.lastIndexOf(" ")
+  const start = lastSpace == -1 ? 0 : lastSpace + 1
+  const prefix = completionType == "variable" ? "$" : ""
+  const suffix = completionType == "variable" || completionType == "command" ? " " : ""
+  const replacement = `${prefix}${displayText}${suffix}`
+  return { text: input.slice(0, start) + replacement + afterCursor, at: start + replacement.length }
+}

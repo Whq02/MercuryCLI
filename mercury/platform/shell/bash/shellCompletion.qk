@@ -1,0 +1,113 @@
+const RESULT_CAP = 15
+const COMPLETION_TIMEOUT_MS = 1000
+const COMMAND_OPERATORS = ["|", "||", "&&", ";"]
+
+type ShellCompletionType = "command" | "variable" | "file"
+
+type CompletionContext = { prefix: string, type: ShellCompletionType }
+
+function findTokenBefore(tokens: shellQuote.ParseEntry[], lastToken: string): string | null {
+  for (let i = tokens.length - 1; i >= 0; i -= 1) {
+    const token = tokens[i]
+    if (token.kind == "word" && token.text == lastToken) {
+      if (i == 0) {
+        return null
+      }
+      const prev = tokens[i - 1]
+      return prev.kind == "op" ? prev.op : null
+    }
+  }
+  return null
+}
+
+function classifyToken(token: string): ShellCompletionType {
+  if (token.startsWith("$")) {
+    return "variable"
+  }
+  if (token.includes("/") || token.startsWith("~") || token.startsWith(".")) {
+    return "file"
+  }
+  return "command"
+}
+
+function nameByte(c: int, first: bool): bool {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || (!first && c >= 48 && c <= 57)
+}
+
+function variableAtEnd(text: string): string {
+  let at = text.length
+  while (at > 0 && nameByte(text.charCodeAt(at - 1), false)) {
+    at -= 1
+  }
+  if (at == text.length || at == 0 || text.charCodeAt(at - 1) != 36 || !nameByte(text.charCodeAt(at), true)) {
+    return ""
+  }
+  return text.slice(at - 1)
+}
+
+function getCompletionContext(beforeCursor: string): CompletionContext {
+  const variable = variableAtEnd(beforeCursor)
+  if (variable != "") {
+    return { prefix: variable, type: "variable" }
+  }
+  const parsed = shellQuote.tryParseShellCommand(beforeCursor)
+  let words: string[] = []
+  for (const token of parsed.tokens) {
+    if (token.kind == "word") {
+      words.push(token.text)
+    }
+  }
+  if (words.length == 0) {
+    return { prefix: "", type: "command" }
+  }
+  const last = beforeCursor.charCodeAt(beforeCursor.length - 1)
+  if (last == 32 || last == 9 || last == 10) {
+    return { prefix: "", type: "file" }
+  }
+  const lastToken = words[words.length - 1]
+  let kind = classifyToken(lastToken)
+  if (kind == "command") {
+    const prevOp = findTokenBefore(parsed.tokens, lastToken)
+    const isCommandPosition = words.length == 1 || (prevOp != null && COMMAND_OPERATORS.includes(prevOp))
+    if (!isCommandPosition) {
+      kind = "file"
+    }
+  }
+  return { prefix: lastToken, type: kind }
+}
+
+function buildCompgenCommand(context: CompletionContext): string {
+  if (context.type == "variable") {
+    const name = context.prefix.startsWith("$") ? context.prefix.slice(1) : context.prefix
+    return `compgen -v -- ${shellQuote.quote([name])} 2>/dev/null`
+  }
+  if (context.type == "file") {
+    return `compgen -f -- ${shellQuote.quote([context.prefix])} 2>/dev/null | head -${RESULT_CAP} | while IFS= read -r __c; do if [ -d "$__c" ]; then printf '%s/\\n' "$__c"; else printf '%s \\n' "$__c"; fi; done`
+  }
+  return `compgen -c -- ${shellQuote.quote([context.prefix])} 2>/dev/null`
+}
+
+function getShellCompletions(input: string, cursorOffset: int): fileSuggestions.SuggestionItem[] uses files, shell {
+  if (files.system() == "windows") {
+    return []
+  }
+  const context = getCompletionContext(input.slice(0, cursorOffset))
+  if (context.prefix == "" && context.type != "file") {
+    return []
+  }
+  const ran = shell.run(`bash -c ${shellQuote.quote([buildCompgenCommand(context)])}`, { timeout: COMPLETION_TIMEOUT_MS }) catch {
+    return []
+  }
+  let items: fileSuggestions.SuggestionItem[] = []
+  for (const raw of ran.stdout.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    if (line.trim() == "") {
+      continue
+    }
+    items.push({ id: `shell-${context.type}-${line}`, displayText: line, description: "" })
+    if (items.length >= RESULT_CAP) {
+      break
+    }
+  }
+  return items
+}

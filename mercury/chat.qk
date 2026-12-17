@@ -16,7 +16,9 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: ma
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, stashed: bool, imaging: Imaging | null, clipboardHint: useClipboardImageHint.Hint, draft: Drafted }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, backgrounding: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, stashed: bool, imaging: Imaging | null, clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null }
+
+type Completing = { input: string, at: int }
 
 type Drafted = { seen: string, changedAt: int, saved: string }
 
@@ -569,6 +571,11 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       clipboardHinted(clock.now())
       repaint(clock.now())
     }
+    const asked = completing()
+    if (asked != null) {
+      shellCompleted(asked, shellCompletion.getShellCompletions(asked.input, asked.at))
+      repaint(clock.now())
+    }
     const wanted = imaging()
     if (wanted != null) {
       pastedImages(wanted)
@@ -816,7 +823,7 @@ door function begin(capture: bool, system: string, xtermJs: bool): bool uses scr
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.focusOn() + mouseCapture.armScrollInput(capture, system))
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, backgrounding: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null, stashed: false, imaging: null, clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" } }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, backgrounding: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null, stashed: false, imaging: null, clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null }
   return true
 }
 
@@ -933,6 +940,21 @@ door function clipboardHinted(now: int) {
   if (app != null) {
     app.clipboardHint = { ...app.clipboardHint, lastShown: now }
     app.state.composer.notice = { text: useClipboardImageHint.hintText(app.system), until: now + useClipboardImageHint.HINT_TIMEOUT_MS }
+  }
+}
+
+door function completing(): Completing | null {
+  if (app == null) {
+    return null
+  }
+  const asked = app.completing
+  app.completing = null
+  return asked
+}
+
+door function shellCompleted(asked: Completing, items: fileSuggestions.SuggestionItem[]) {
+  if (app != null) {
+    app.state.composer = composer.shellCompleted(app.state.composer, asked.input, asked.at, items)
   }
 }
 
@@ -1726,6 +1748,8 @@ function press(mut s: Screen, bytes: string, now: int) {
         s.imaging = { kind: "empty", text: "" }
       case "imagePaths":
         s.imaging = { kind: "paths", text: pressed.text }
+      case "shellComplete":
+        s.completing = { input: pressed.text, at: s.state.composer.input.at }
       case "cycleMode":
         s.state.permissionMode = getNextPermissionMode.cyclePermissionMode(s.state.permissionMode, s.state.sovereignAvailable)
       case "other":
