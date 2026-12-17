@@ -1,6 +1,8 @@
 const MULTI_CLICK_WINDOW_MS = 500
 const MULTI_CLICK_TOLERANCE_CELLS = 1
 const REFOCUS_CLICK_WINDOW_MS = 200
+const LONE_ESCAPE_GRACE_REARMS = 2
+const LONE_ESCAPE_MOUSE_WINDOW_MS = 500
 const POINTER_SHAPE_RESET = "\x1b]22;\x07"
 const AUTOSCROLL_STEP_ROWS = 2
 const AUTOSCROLL_TICK_MS = 50
@@ -96,6 +98,10 @@ function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.K
     p.pressed = ""
   }
   return out
+}
+
+function torn(pending: string, rearmed: int, moused: int, now: int): bool {
+  return pending == "\x1b" && rearmed < LONE_ESCAPE_GRACE_REARMS && now - moused < LONE_ESCAPE_MOUSE_WINDOW_MS
 }
 
 function pointerShapeSeq(shape: string): string {

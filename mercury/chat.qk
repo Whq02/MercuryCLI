@@ -13,7 +13,7 @@ type Session = { user: int, model: int, crew: crew.Crew }
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, title: string, mark: string, turns: int, shape: string }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int }
 
 type Act = { kind: "none" | "submit" | "board" | "export" | "close", text: string }
 
@@ -603,7 +603,7 @@ door function begin(capture: bool): bool uses screen {
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.focusOn() + (capture ? keys.mouseOn() : ""))
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, title: "", mark: "", turns: 0, shape: "" }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0 }
   return true
 }
 
@@ -995,8 +995,15 @@ function press(mut s: Screen, bytes: string, now: int) {
   if (bytes != "") {
     found = keys.feed(reader, bytes)
     s.fed = now
+    s.rearmed = 0
   } else if (now - s.fed >= HELD) {
-    found = keys.flush(reader)
+    if (pointer.torn(reader.pending, s.rearmed, s.moused, now)) {
+      s.rearmed += 1
+      s.fed = now
+    } else {
+      s.rearmed = 0
+      found = keys.flush(reader)
+    }
   }
   s.reader = reader
   const height = s.pane.height
@@ -1004,6 +1011,9 @@ function press(mut s: Screen, bytes: string, now: int) {
   let dragged = 0
   let scrolled = false
   for (const heard of found) {
+    if (heard.name == "mouse") {
+      s.moused = now
+    }
     if (heard.name == "focus" || heard.name == "blur") {
       let hand = s.state.pointer
       if (pointer.focus(hand, heard.name == "focus", now)) {

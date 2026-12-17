@@ -66,6 +66,12 @@ function run(mut r: Reader, s: string, ended: bool): Key[] {
       r.pasted = []
       r.size = 0
       at = close + 6
+    } else if (orphaned(s, at) > 0) {
+      const size = orphaned(s, at)
+      if (s.charCodeAt(at) == 91 && s.charCodeAt(at + 1) == 60) {
+        out.push(sgr("\x1b" + s.slice(at, at + size), 0, size + 1))
+      }
+      at += size
     } else {
       let size = span(s, at)
       if (size == 0) {
@@ -87,6 +93,34 @@ function run(mut r: Reader, s: string, ended: bool): Key[] {
   }
   r.pending = at == 0 ? s : s.slice(at)
   return out
+}
+
+function orphaned(s: string, at: int): int {
+  const first = s.charCodeAt(at)
+  let i = first == 91 ? at + 1 : at
+  if (i < s.length && s.charCodeAt(i) == 60) {
+    i += 1
+  }
+  if (i == at && (first < 48 || first > 57 || (at > 0 && s.charCodeAt(at - 1) >= 48 && s.charCodeAt(at - 1) <= 57))) {
+    return 0
+  }
+  let fields = 0
+  let from = i
+  while (i < s.length) {
+    const c = s.charCodeAt(i)
+    if (c >= 48 && c <= 57) {
+      i += 1
+    } else if (i == from) {
+      return 0
+    } else if (c == 59 && fields < 2) {
+      fields += 1
+      i += 1
+      from = i
+    } else {
+      return fields == 2 && (c == 77 || c == 109) ? i + 1 - at : 0
+    }
+  }
+  return 0
 }
 
 function keep(mut r: Reader, s: string, from: int, to: int) {
