@@ -148,33 +148,157 @@ function forceTxtExtension(name: string): string {
   return `${dot > slash ? name.slice(0, dot) : name}.txt`
 }
 
+function extractFirstPrompt(history: dialog.Turn[], mut redactor: redactSecrets.Redactor): string {
+  for (const turn of history) {
+    if (turn.role != "user") {
+      continue
+    }
+    let text = ""
+    for (const part of turn.parts) {
+      if (part.kind == "text") {
+        text = part.text
+        break
+      }
+    }
+    const firstLine = redactSecrets.redact(redactor, text).split("\n")[0].trim()
+    const points = utf8.decode(firstLine) catch {
+      return ""
+    }
+    if (points.length <= 50) {
+      return firstLine
+    }
+    const head = utf8.encode(points.slice(0, 49)) catch {
+      return ""
+    }
+    return `${head}\u{2026}`
+  }
+  return ""
+}
+
+function named(point: int): bool {
+  if (point < 128) {
+    return (point >= 48 && point <= 57) || (point >= 97 && point <= 122)
+  }
+  const mark = (point >= 0xa0 && point <= 0xbf) || (point >= 0x2000 && point <= 0x2bff) || (point >= 0x3000 && point <= 0x303f) || (point >= 0xfe10 && point <= 0xfe6f) || (point >= 0xff00 && point <= 0xff0f) || point >= 0x1f000
+  return !mark
+}
+
+function sanitizeFilename(text: string): string {
+  const points = utf8.decode(text.toLowerCase()) catch {
+    return ""
+  }
+  let kept: int[] = []
+  for (const point of points) {
+    const gap = point == 32 || point == 9 || point == 45
+    if (gap && kept.length > 0 && kept[kept.length - 1] != 45) {
+      kept.push(45)
+    } else if (!gap && named(point)) {
+      kept.push(point)
+    }
+  }
+  if (kept.length > 0 && kept[kept.length - 1] == 45) {
+    kept.pop()
+  }
+  const name = utf8.encode(kept) catch {
+    return ""
+  }
+  return name
+}
+
+function two(n: int): string {
+  return n < 10 ? `0${n}` : `${n}`
+}
+
+function defaultFilename(history: dialog.Turn[], mut redactor: redactSecrets.Redactor, local: int): string {
+  const c = dates.civil(local)
+  const timestamp = c == null ? "" : `${c.year}-${two(c.month)}-${two(c.day)}-${two(c.hour)}${two(c.minute)}${two(c.second)}`
+  const slug = sanitizeFilename(extractFirstPrompt(history, redactor))
+  return slug != "" ? `${timestamp}-${slug}.txt` : `conversation-${timestamp}.txt`
+}
+
+function formatByteSize(bytes: int): string {
+  if (bytes < 1024) {
+    return `${bytes} B`
+  }
+  const tenths = (bytes * 10 + 512) / 1024
+  return `${tenths / 10}.${tenths % 10} KiB`
+}
+
 function sessionName(record: string): string {
   const cut = max(record.lastIndexOf("/"), record.lastIndexOf("\\"))
   return cut < 0 ? record : record.slice(cut + 1)
 }
 
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen {
-  const trimmed = args.trim()
-  if (trimmed == "") {
-    chat.note("/export FILE.txt or FILE.json saves the conversation; the dialog /export alone opens is not built yet")
+function content(chatting: chat.Chatting, asJson: bool): string | null uses files, shell {
+  let redactor = redactSecrets.createSecretRedactor() catch {
+    return null
+  }
+  const cwd = shell.env("PWD") ?? "."
+  const document = transcriptExport(conversation.history(chatting.kept.record), sessionName(chatting.kept.record), cwd, chatting.selector, redactor)
+  return asJson ? `${indented(json.stringify(document))}\n` : transcriptExportText(document)
+}
+
+function written(name: string, text: string): string uses files, shell {
+  const path = name.startsWith("/") ? name : `${shell.env("PWD") ?? "."}/${name}`
+  try {
+    files.write(path, text)
+    return path
+  } catch (e: NotFound | Denied) {
+    return ""
+  }
+}
+
+function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen {
+  if (order == ExportDialog.CANCELLED) {
+    chat.note("Export cancelled")
     return "done"
   }
-  let redactor = redactSecrets.createSecretRedactor() catch {
+  const text = content(chatting, false)
+  if (text == null) {
+    chatting.status = 1
+    chat.note("Failed to export conversation: Unknown error")
+    return "done"
+  }
+  if (order == ExportDialog.CLIPBOARD) {
+    const receipt = osc.setClipboardWithReceipt(text, files.system())
+    screen.write(receipt.sequence)
+    chat.note(`Conversation ${receipt.confirmation}`)
+    return "done"
+  }
+  const name = ExportDialog.normalizeTxtFilename(order.slice(ExportDialog.FILE.length))
+  const path = written(name, text)
+  if (path == "") {
+    chatting.status = 1
+  }
+  chat.note(path == "" ? `Failed to export conversation: cannot write ${name}` : `Conversation exported to: ${path}`)
+  return "done"
+}
+
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock {
+  const trimmed = args.trim()
+  const asJson = trimmed.toLowerCase().endsWith(".json")
+  const text = content(chatting, asJson)
+  if (text == null) {
     chatting.status = 1
     chat.note("Failed to export the conversation: unknown error")
     return "done"
   }
-  const asJson = trimmed.toLowerCase().endsWith(".json")
-  const cwd = shell.env("PWD") ?? "."
-  const document = transcriptExport(conversation.history(chatting.kept.record), sessionName(chatting.kept.record), cwd, chatting.selector, redactor)
-  const name = asJson ? trimmed : forceTxtExtension(trimmed)
-  const path = name.startsWith("/") ? name : `${cwd}/${name}`
-  try {
-    files.write(path, asJson ? `${indented(json.stringify(document))}\n` : transcriptExportText(document))
-    chat.note(`Conversation exported to: ${path}`)
-  } catch (e: NotFound | Denied) {
-    chatting.status = 1
-    chat.note(`Failed to export the conversation: cannot write ${e.path}`)
+  if (trimmed == "") {
+    let redactor = redactSecrets.createSecretRedactor() catch {
+      return "done"
+    }
+    const suggested = defaultFilename(conversation.history(chatting.kept.record), redactor, localtime.local(localtime.load(), clock.now()))
+    const stats = `${text == "" ? 0 : text.split("\n").length} lines \u{b7} ${formatByteSize(text.length)}`
+    if (!chat.popup(ExportDialog.request(stats, shell.env("PWD") ?? ".", suggested))) {
+      chat.note(processSlashCommand.unavailableCommandLine(command))
+    }
+    return "done"
   }
+  const name = asJson ? trimmed : forceTxtExtension(trimmed)
+  const path = written(name, text)
+  if (path == "") {
+    chatting.status = 1
+  }
+  chat.note(path == "" ? `Failed to export the conversation: cannot write ${name}` : `Conversation exported to: ${path}`)
   return "done"
 }

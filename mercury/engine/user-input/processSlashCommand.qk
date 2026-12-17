@@ -100,7 +100,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "permissions":
       return unbuilt(command)
     case "export":
-      return exportCommand.call(args, chatting)
+      return exportCommand.call(command, args, chatting)
     case "logout":
       return logoutCommand.call(chatting)
     case "logins":

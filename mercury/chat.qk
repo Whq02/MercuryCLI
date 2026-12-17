@@ -14,7 +14,7 @@ type Chatting = { target: route.Target, selector: string, allowed: bool, kept: c
 
 type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, title: string, mark: string, turns: int, shape: string }
 
-type Act = { kind: "none" | "submit" | "board" | "close", text: string }
+type Act = { kind: "none" | "submit" | "board" | "export" | "close", text: string }
 
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
 
@@ -397,7 +397,7 @@ function shown(allowCommands: bool, mut chatting: Chatting): int uses files, she
   follow()
   while (true) {
     const act = await spawn asked()
-    const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : commanded(chatting, act.text)
+    const ran = act.kind == "close" ? "close" : act.kind == "board" ? "raw" : act.kind == "export" ? exportCommand.obey(act.text, chatting) : commanded(chatting, act.text)
     if (ran == "close") {
       end()
       return chatting.status
@@ -757,6 +757,11 @@ door function pass(bytes: string | null, now: int): int uses screen {
 door function taken(): Act {
   if (app == null || app.closing) {
     return { kind: "close", text: "" }
+  }
+  const order = app.state.exportOrder
+  if (order != "") {
+    app.state.exportOrder = ""
+    return { kind: "export", text: order }
   }
   if (app.lines.length == 0) {
     return { kind: "none", text: "" }
