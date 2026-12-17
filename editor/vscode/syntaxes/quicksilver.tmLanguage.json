@@ -112,7 +112,7 @@
             "2": { "name": "entity.name.type.failure.quicksilver" }
           }
         },
-        { "name": "storage.type.quicksilver", "match": "\\b(?:const|let|function|fn|type)\\b" },
+        { "name": "storage.type.quicksilver", "match": "(?<![\\w.])(?:const|let|function|fn|type)\\b(?!\\s*\\??:)" },
         { "name": "storage.modifier.quicksilver", "match": "\\bmut\\b" }
       ]
     },
@@ -167,7 +167,7 @@
       "patterns": [
         {
           "name": "keyword.control.quicksilver",
-          "match": "\\b(?:if|else|while|for|of|switch|case|default|break|continue|return|try|catch|fail|spawn|await|arena)\\b"
+          "match": "(?<![\\w.])(?:if|else|while|for|of|switch|case|default|break|continue|return|try|catch|fail|spawn|await|arena)\\b"
         },
         { "name": "keyword.control.match.quicksilver", "match": "(?<![\\w.])match(?=\\s*\\()" },
         { "name": "keyword.control.spawn.quicksilver", "match": "(?<![\\w.])(?:start|job)(?=\\s+[A-Za-z_][\\w.]*\\s*\\()" },
@@ -176,17 +176,17 @@
           "match": "(?<=\\))\\s*(record)\\b",
           "captures": { "1": { "name": "keyword.other.record.quicksilver" } }
         },
-        { "name": "keyword.operator.expression.quicksilver", "match": "\\b(?:new|typeof)\\b" },
+        { "name": "keyword.operator.expression.quicksilver", "match": "(?<![\\w.])(?:new|typeof)\\b" },
         {
           "match": "(?<=[\\w)\\]\"'`])\\s+(in|is)\\b(?=\\s)",
           "captures": { "1": { "name": "keyword.operator.expression.quicksilver" } }
         },
-        { "name": "constant.language.quicksilver", "match": "\\b(?:true|false|null|none|undefined)\\b" }
+        { "name": "constant.language.quicksilver", "match": "(?<![\\w.])(?:true|false|null|none|undefined)\\b" }
       ]
     },
     "door": {
       "name": "variable.language.door.quicksilver",
-      "match": "(?<![\\w.])(?:files|file|network|net|clock|shell|screen|random|secrets|models)(?=\\s*\\.)"
+      "match": "(?<![\\w.])(?:files|network|clock|shell|screen|random|secrets|models)(?=\\s*\\.)"
     },
     "type": {
       "patterns": [
