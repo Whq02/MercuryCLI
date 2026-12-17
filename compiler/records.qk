@@ -80,7 +80,13 @@ function keyed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       return 0
     }
     const value = t.nodes[entry].kids[0]
+    const clean = b.error == ""
     const actual = expressions.infer(t, b, s, value, item)
+    if (ty == 0 && item != 0 && clean && b.error != "" && b.misfit == value) {
+      b.error = ""
+      diag.reject(t, b, value, `give the record a type, as in const p: Point = { x: 0, y: 0 }: braces with no type are a Map<string, ${t.types[item]}>, which takes only ${t.types[item]} values`)
+      return 0
+    }
     if (item == 0) {
       if (actual == typekey.NONE || actual == typekey.VOID || actual == 0) {
         diag.reject(t, b, value, "give the map a value type or start with a value whose type is known")
