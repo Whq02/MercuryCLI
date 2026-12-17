@@ -157,6 +157,7 @@ function lift(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int)
       }
     }
   }
+  idle(b, g, functions)
   for (const fn of functions) {
     const params = t.nodes[body(t, fn)].kids[0]
     const held = g.captures.get(fn)
@@ -183,6 +184,34 @@ function lift(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int)
     }
   }
   typekey.settle(t, b)
+}
+
+function idle(mut b: schema.Table, g: Group, functions: int[]) {
+  let reached: Map<int, bool> = new Map()
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const edge of g.edges) {
+      if ((edge.owner < 0 || reached.has(edge.owner)) && !reached.has(edge.target)) {
+        reached.set(edge.target, true)
+        grew = true
+      }
+    }
+  }
+  let called: Map<int, bool> = new Map()
+  for (const edge of g.edges) {
+    if (edge.owner != edge.target) { called.set(edge.target, true) }
+  }
+  for (const first of [true, false]) {
+    for (const fn of functions) {
+      const held = g.captures.get(fn)
+      if (held != null && !reached.has(fn) && (!first || !called.has(fn))) {
+        for (const decl of held) {
+          if (!b.idle.has(decl)) { b.idle.set(decl, fn) }
+        }
+      }
+    }
+  }
 }
 
 function types(mut t: schema.Tree, params: int) {
