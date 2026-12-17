@@ -1,4 +1,6 @@
-type Shown = { frame: compositor.Frame, zones: click.Zone[] }
+type Shown = { frame: compositor.Frame, zones: click.Zone[], pane: pane.Pane }
+
+type Centre = { rows: string[], pane: pane.Pane }
 
 type Args = { state: AppStateStore.AppState, columns: int, rows: int, cockpit: bool, isCompact: bool, plan: helmGeometry.RailPlan }
 
@@ -17,16 +19,18 @@ function facts(state: AppStateStore.AppState): composer.Facts {
   }
 }
 
-function centre(a: Args, width: int, height: int): string[] {
+function centre(a: Args, width: int, height: int): Centre {
   if (!a.cockpit) {
     const band = a.isCompact ? CompactIdentityBand.rows(a.state, width, a.rows) : []
     const room = max(0, height - band.length)
-    return [...compositor.block(band, width, min(band.length, height)), ...compositor.block(pane.rows(a.state, width, room), width, room)]
+    const drawn = pane.draw(a.state, width, room)
+    return { rows: [...compositor.block(band, width, min(band.length, height)), ...compositor.block(drawn.rows, width, room)], pane: pane.placed(drawn.pane, min(band.length, height), 0, 0) }
   }
   const inner = max(0, height - 2)
-  const drawn = pane.rows(a.state, max(1, width - 4), inner)
-  const padded = drawn.length < inner ? ["", ...drawn] : drawn
-  return compositor.box(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong), 1)
+  const drawn = pane.draw(a.state, max(1, width - 4), inner)
+  const lead = drawn.rows.length < inner ? 1 : 0
+  const padded = lead == 1 ? ["", ...drawn.rows] : drawn.rows
+  return { rows: compositor.box(padded, width, height, color.ink(useMercuryTokens.tokens().borderStrong), 1), pane: pane.placed(drawn.pane, 1, width < 4 ? 1 : 2, lead) }
 }
 
 function fullscreenFrame(a: Args): Shown {
@@ -41,7 +45,8 @@ function fullscreenFrame(a: Args): Shown {
   if (lanesW > 0) {
     columns.push(compositor.block(HelmLanesRail.rows(a.state, lanesW, height), lanesW, height))
   }
-  columns.push(centre(a, centreW, height))
+  const middle = centre(a, centreW, height)
+  columns.push(middle.rows)
   if (vitalsW > 0) {
     columns.push(compositor.block(HelmVitalsRail.rows(a.state, vitalsW, height), vitalsW, height))
   }
@@ -56,23 +61,8 @@ function fullscreenFrame(a: Args): Shown {
     rows.push(row)
   }
   const row = below.row < 0 ? -1 : height + below.overlay.length + band.length + below.row
+  const tokens = useMercuryTokens.tokens()
   const drawn = click.read(rows)
-  return { frame: compositor.frame(drawn.rows, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), a.state.depth), a.state.depth), zones: drawn.zones }
-}
-
-function paneRows(state: AppStateStore.AppState, columns: int, rows: int): int {
-  const cockpit = useLayoutTier.latched(state.chrome, columns, rows).cockpit
-  const below = composer.view(state.composer, facts(state), columns, rows)
-  const foot = MercuryFrame.rows(state, columns, rows, !cockpit).length + below.rows.length + below.overlay.length
-  const height = max(0, rows - foot)
-  return max(0, height - (cockpit ? 2 : CompactIdentityBand.rows(state, columns, rows).length))
-}
-
-function paneColumns(state: AppStateStore.AppState, columns: int, rows: int): int {
-  const held = useLayoutTier.latched(state.chrome, columns, rows)
-  if (!held.cockpit) {
-    return columns
-  }
-  const plan = helmGeometry.railPlan(columns, held.bothRails)
-  return max(1, columns - (plan.lanes ? plan.lanesW : 0) - (plan.vitals ? plan.vitalsW : 0) - 4)
+  const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
+  return { frame: compositor.frame(lit, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth), zones: drawn.zones, pane: pane.placed(middle.pane, middle.pane.top, middle.pane.left + lanesW, middle.pane.lead) }
 }

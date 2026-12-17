@@ -13,6 +13,8 @@ type Row =
   | { kind: "output", text: string }
   | { kind: "fault", text: string }
 
+type Piece = { index: int, rows: string[] }
+
 type Walk = {
   rows: Row[],
   anchored: bool,
@@ -180,25 +182,29 @@ function steer(mut state: AppStateStore.AppState, key: keys.Key, width: int, hei
 }
 
 function latest(state: AppStateStore.AppState, width: int, want: int): string[] {
-  const tok = useMercuryTokens.tokens()
-  const theme = useMercuryTokens.theme()
-  const list = compose(state.history, state.live)
-  let pieces: string[][] = []
-  let count = 0
-  let i = list.length - 1
-  while (i >= 0 && count < want) {
-    const drawn = draw(tok, theme, state, list, i, width)
-    pieces.push(drawn)
-    count += drawn.length
-    i -= 1
-  }
   let all: string[] = []
-  for (let k = pieces.length - 1; k >= 0; k -= 1) {
-    for (const row of pieces[k]) {
+  for (const piece of pieces(state, width, want, TOP)) {
+    for (const row of piece.rows) {
       all.push(row)
     }
   }
   return all
+}
+
+function pieces(state: AppStateStore.AppState, width: int, want: int, first: int): Piece[] {
+  const tok = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const list = compose(state.history, state.live)
+  let found: Piece[] = []
+  let count = 0
+  let i = list.length - 1
+  while (i >= 0 && (count < want || i >= first)) {
+    const drawn = draw(tok, theme, state, list, i, width)
+    found.push({ index: i, rows: drawn })
+    count += drawn.length
+    i -= 1
+  }
+  return found.reverse()
 }
 
 function compose(history: dialog.Turn[], live: streamToScreen.Live): Row[] {

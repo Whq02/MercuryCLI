@@ -1,31 +1,70 @@
-type Pointer = { down: bool, pressed: string, hover: string, opened: string[] }
+const MULTI_CLICK_WINDOW_MS = 500
+const MULTI_CLICK_TOLERANCE_CELLS = 1
+const AUTOSCROLL_STEP_ROWS = 2
+
+type Pointer = { down: bool, pressed: string, hover: string, opened: string[], selection: selection.Selection, clickAt: int, clickRow: int, clickColumn: int, clicks: int }
+
+type Heard = { action: string, copy: bool, scroll: int }
 
 function start(): Pointer {
-  return { down: false, pressed: "", hover: "", opened: [] }
+  return { down: false, pressed: "", hover: "", opened: [], selection: selection.idle(), clickAt: 0, clickRow: -1, clickColumn: -1, clicks: 0 }
 }
 
 function open(p: Pointer, key: string): bool {
   return p.opened.includes(key)
 }
 
-function heard(mut p: Pointer, zones: click.Zone[], key: keys.Key): string {
+function heard(mut p: Pointer, zones: click.Zone[], view: pane.Pane, key: keys.Key, now: int): Heard {
+  let out: Heard = { action: "", copy: false, scroll: 0 }
   const m = key.mouse
   if (m == null) {
-    return ""
+    return out
   }
   p.hover = click.hit(zones, m.row, m.column)
-  if (m.action == "press" && m.button == "left") {
+  if (m.action == "press") {
+    if (m.button != "left") {
+      p.clicks = 0
+      return out
+    }
+    const again = now - p.clickAt <= MULTI_CLICK_WINDOW_MS && near(m.column, p.clickColumn) && near(m.row, p.clickRow)
+    p.clicks = again ? min(3, p.clicks + 1) : 1
+    p.clickAt = now
+    p.clickRow = m.row
+    p.clickColumn = m.column
     p.down = true
     p.pressed = p.hover
-    return ""
+    const at = pane.holds(view, m.row, m.column) && (p.clicks == 1 || p.hover == "") ? pane.point(view, m.row, m.column) : null
+    p.selection = at == null ? selection.idle() : selection.begun(at, p.clicks == 1 ? "cell" : p.clicks == 2 ? "word" : "line", span(view, m.row, m.column, p.clicks == 2))
+    return out
+  }
+  if (m.action == "move") {
+    const at = pane.point(view, m.row, m.column)
+    if (m.button == "left" && p.down && p.selection.dragging && at != null) {
+      p.selection = selection.dragged(p.selection, at, span(view, m.row, m.column, p.selection.unit == "word"))
+      out.scroll = m.row < view.top ? AUTOSCROLL_STEP_ROWS : m.row >= view.top + view.height ? -AUTOSCROLL_STEP_ROWS : 0
+    }
+    return out
   }
   if (m.action == "release" && p.down) {
-    const same = p.hover == p.pressed
     p.down = false
+    if (selection.slop(p.selection)) {
+      p.selection = selection.idle()
+      out.action = p.hover == p.pressed ? p.hover : ""
+    } else {
+      p.selection.dragging = false
+      out.copy = true
+    }
     p.pressed = ""
-    return same ? p.hover : ""
   }
-  return ""
+  return out
+}
+
+function near(a: int, b: int): bool {
+  return a - b <= MULTI_CLICK_TOLERANCE_CELLS && b - a <= MULTI_CLICK_TOLERANCE_CELLS
+}
+
+function span(view: pane.Pane, row: int, column: int, worded: bool): [int, int] {
+  return worded ? pane.word(view, row, column) : [0, max(0, view.width - 1)]
 }
 
 function clicked(mut state: AppStateStore.AppState, action: string): string | null {

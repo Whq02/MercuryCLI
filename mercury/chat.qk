@@ -12,7 +12,7 @@ type Session = { user: int, model: int, crew: crew.Crew }
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: conversation.Kept, status: int, pending: dialog.Part | null, effort: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[] }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: string[], closing: bool, stopping: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string }
 
 type Act = { kind: "none" | "submit" | "board" | "close", text: string }
 
@@ -401,10 +401,18 @@ function asked(): Act uses files, clock {
   return act
 }
 
-function looking(): int uses screen, clock {
+function looking(): int uses files, shell, screen, clock {
   let wait = 0
   while (wait >= 0) {
     wait = pass(screen.keys(wait), clock.now())
+    const text = copied()
+    if (text != "") {
+      const receipt = clipboard.copy(text)
+      if (text.trim() != "") {
+        note(receipt)
+        repaint(clock.now())
+      }
+    }
   }
   return 0
 }
@@ -529,7 +537,7 @@ door function begin(): bool uses screen {
     return false
   }
   screen.write(compositor.enter() + paste.on() + keys.mouseOn())
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true, noted: "", zones: [] }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, columns: 0, rows: 0, painted: 0, fed: 0, capture: true, noted: "", zones: [], pane: pane.idle(), copying: "" }
   return true
 }
 
@@ -591,7 +599,16 @@ door function capture(word: string, now: int): bool uses screen {
   return true
 }
 
-door function watch(): int uses screen, clock {
+door function copied(): string {
+  if (app == null) {
+    return ""
+  }
+  const text = app.copying
+  app.copying = ""
+  return text
+}
+
+door function watch(): int uses files, shell, screen, clock {
   return jobs.kept(spawn looking())
 }
 
@@ -796,18 +813,23 @@ function press(mut s: Screen, bytes: string, now: int) {
     found = keys.flush(reader)
   }
   s.reader = reader
-  const height = frame.paneRows(s.state, s.columns, s.rows)
+  const height = s.pane.height
   let notches = 0
+  let dragged = 0
   let scrolled = false
   for (const key of found) {
     if (key.name == "mouse") {
       notches += Messages.notch(key)
       let hand = s.state.pointer
-      const action = pointer.heard(hand, s.zones, key)
+      const did = pointer.heard(hand, s.zones, s.state.composer.picker == null ? s.pane : pane.idle(), key, now)
       s.state.pointer = hand
-      if (action != "") {
+      dragged += did.scroll
+      if (did.copy) {
+        s.copying = pane.text(s.state, s.pane.width)
+      }
+      if (did.action != "") {
         let state = s.state
-        const line = pointer.clicked(state, action)
+        const line = pointer.clicked(state, did.action)
         s.state = state
         if (line != null) {
           s.lines.push(line)
@@ -815,9 +837,21 @@ function press(mut s: Screen, bytes: string, now: int) {
       }
       continue
     }
+    if (selection.held(s.state.pointer.selection)) {
+      const copies = key.name == "text" && key.ctrl && key.text == "c" && !key.shift && !key.alt
+      if (copies) {
+        s.copying = pane.text(s.state, s.pane.width)
+      }
+      if (copies || (!key.shift && !key.alt)) {
+        s.state.pointer.selection = selection.idle()
+      }
+      if (copies) {
+        continue
+      }
+    }
     if (Messages.holds(s.state.messages) || (key.name == "up" && key.shift)) {
       let state = s.state
-      const steered = Messages.steer(state, key, frame.paneColumns(s.state, s.columns, s.rows), height)
+      const steered = Messages.steer(state, key, s.pane.width, height)
       s.state = state
       if (steered) {
         continue
@@ -841,11 +875,12 @@ function press(mut s: Screen, bytes: string, now: int) {
       case "edit":
     }
   }
-  if (notches != 0 || scrolled) {
+  if (notches != 0 || dragged != 0 || scrolled) {
     let messages = s.state.messages
     Messages.wheel(messages, notches, height)
+    messages.scroll = max(0, messages.scroll + dragged)
     s.state.messages = messages
-    s.state.messages.scroll = pane.reach(s.state, frame.paneColumns(s.state, s.columns, s.rows), height)
+    s.state.messages.scroll = pane.reach(s.state, s.pane.width, height)
   }
 }
 
@@ -861,6 +896,9 @@ function paint(mut s: Screen, now: int) uses screen {
     s.noted = ""
   }
   s.state.chrome = useLayoutTier.latched(s.state.chrome, columns, rows)
+  if (columns != s.columns || rows != s.rows) {
+    s.state.pointer.selection = selection.idle()
+  }
   const shown = FullscreenLayout.screen(s.state, columns, rows)
   const changed = compositor.draw(s.previous, shown.frame)
   if (changed != "") {
@@ -868,6 +906,7 @@ function paint(mut s: Screen, now: int) uses screen {
   }
   s.previous = shown.frame
   s.zones = shown.zones
+  s.pane = shown.pane
   s.columns = columns
   s.rows = rows
   s.painted = now
