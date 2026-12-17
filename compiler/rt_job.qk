@@ -466,6 +466,10 @@ function parks(h: int, operation: int, a: int, b: int): bool {
     }
     case 12:
       return a > 0 && park(h, state, TIMER, -1, a, operation, a, b)
+    case 45: {
+      const native = rt_network.listener(h, a)
+      return native >= 0 && load(b) > 0 && park(h, state, SOCKET, native, load(b), operation, a, b)
+    }
     case 13, 48:
       return load(b) > 0 && park(h, state, PROCESS, rt_heldprocess.launch(h, a, load(b + 16), load(b + 8)), load(b), operation, a, b)
     case 38: {
@@ -519,7 +523,7 @@ function settled(h: int, value: int): int {
       return 0
     case 13, 48:
       return rt_heldprocess.conclude(h, load(record + HANDLE), limit, operation == 48)
-    case 38:
+    case 38, 45:
       store(b, limit)
     case 56:
       return rt_door.perform(h, operation, limit, b)

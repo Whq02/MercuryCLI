@@ -260,6 +260,11 @@ function accept(h: int, fd: int, limit: int): int {
   return peer < 0 ? peer : rt_handles.open(h, peer)
 }
 
+function listener(h: int, fd: int): int {
+  const native = rt_handles.held(h, fd)
+  return native < LISTENER ? -9 : native - LISTENER
+}
+
 function connection(h: int, fd: int): int {
   const native = rt_handles.held(h, fd)
   return native < LISTENER ? native : -9
