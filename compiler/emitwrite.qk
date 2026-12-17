@@ -69,10 +69,23 @@ function compound(t: schema.Tree, b: schema.Table, mut p: schema.Piece, target: 
 
 function ahead(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, args: int[]): int {
   let late = moves(t, b, id)
+  const owner = emitcall.root(t, b, id)
   for (const arg of args) {
-    late = late || !quiet(t, arg)
+    late = late || !quiet(t, arg) || owner >= 0 && mentions(t, arg, owner)
   }
   return late ? first(t, b, p, id) : -1
+}
+
+function mentions(t: schema.Tree, id: int, decl: int): bool {
+  if (t.nodes[id].tag == tag.NAME && t.nodes[id].ref == decl) {
+    return true
+  }
+  for (const kid of t.nodes[id].kids) {
+    if (kid >= 0 && mentions(t, kid, decl)) {
+      return true
+    }
+  }
+  return false
 }
 
 function moves(t: schema.Tree, b: schema.Table, id: int): bool {

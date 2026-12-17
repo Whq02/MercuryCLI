@@ -212,6 +212,7 @@ function written(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
     p.slots += args.length
     for (let i = 0; i < args.length; i += 1) {
       emitexpr.value(t, b, p, args[i])
+      emitexpr.shared(t, p, t.nodes[args[i]].ty)
       ilist.save(p, held + i)
     }
   }
