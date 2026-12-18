@@ -7,6 +7,7 @@ type AccountSlot = {
   kind: AccountSlotKind,
   kindLabel: string,
   identity: string,
+  keyFingerprint?: string,
   signInEmail?: string,
   active: bool,
   envPinned: bool,
@@ -42,7 +43,7 @@ function familyOfStore(id: string): string {
 
 function keySlot(family: string, id: string, slot: signin.Slot): AccountSlot {
   const env = slot.kind == "env"
-  return { family, id: `${id}:api-key`, name: "api-key", kind: "api-key", kindLabel: `${family == "huggingface" ? "token" : "API key"}${env ? " \u{b7} env" : ""}`, identity: [env ? `${slot.label} (env)` : "stored key (auth-scoped)", slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: env, signedIn: true, stateNote: slot.note }
+  return { family, id: `${id}:api-key`, name: "api-key", kind: "api-key", kindLabel: `${family == "huggingface" ? "token" : "API key"}${env ? " \u{b7} env" : ""}`, keyFingerprint: slot.fingerprint, identity: [env ? `${slot.label} (env)` : "stored key (auth-scoped)", slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: env, signedIn: true, stateNote: slot.note }
 }
 
 function slotsOfStore(family: string, id: string, plan: string, email: string): AccountSlot[] uses files, shell, secrets {
@@ -52,7 +53,7 @@ function slotsOfStore(family: string, id: string, plan: string, email: string): 
   }
   for (const slot of found) {
     if (family == "openrouter" && slot.kind == "oauth") {
-      out.push({ family, id: "openrouter:oauth-key", name: "oauth", kind: "oauth", kindLabel: slot.label, identity: [slot.identity, slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note })
+      out.push({ family, id: "openrouter:oauth-key", name: "oauth", kind: "oauth", kindLabel: slot.label, keyFingerprint: slot.fingerprint, identity: [slot.identity, slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note })
     } else if (slot.kind != "subscription") {
       out.push(keySlot(family, id, slot))
     } else if (family == "anthropic") {
