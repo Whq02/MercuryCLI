@@ -62,7 +62,7 @@ function writeRecord(next: Record) uses files, shell {
 
 function presentedVersion(): string uses files, shell {
   const learned = readRecord().learned
-  return learned != null && nousClientContract.compareClientContractVersions(learned.version, ANTIGRAVITY_CLIENT_CONTRACT_VERSION) > 0 ? learned.version : ANTIGRAVITY_CLIENT_CONTRACT_VERSION
+  return learned != null && clientContractLearned.compareClientContractVersions(learned.version, ANTIGRAVITY_CLIENT_CONTRACT_VERSION) > 0 ? learned.version : ANTIGRAVITY_CLIENT_CONTRACT_VERSION
 }
 
 function antigravityUserAgent(): string uses files, shell {
@@ -150,7 +150,7 @@ function peekAntigravityClient() uses files, shell, network, clock {
     return
   }
   const learned = fresh.learned
-  const floor = learned != null && nousClientContract.compareClientContractVersions(learned.version, ANTIGRAVITY_CLIENT_CONTRACT_VERSION) > 0 ? learned.version : ANTIGRAVITY_CLIENT_CONTRACT_VERSION
-  const newest = nousClientContract.compareClientContractVersions(answer.version, floor) > 0
+  const floor = learned != null && clientContractLearned.compareClientContractVersions(learned.version, ANTIGRAVITY_CLIENT_CONTRACT_VERSION) > 0 ? learned.version : ANTIGRAVITY_CLIENT_CONTRACT_VERSION
+  const newest = clientContractLearned.compareClientContractVersions(answer.version, floor) > 0
   writeRecord({ learned: newest ? { version: answer.version, learnedAtMs: clock.now(), from: answer.from } : learned, lastPeekAtMs: clock.now() })
 }

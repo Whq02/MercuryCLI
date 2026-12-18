@@ -18,7 +18,7 @@ function wireRequestOf(request: dialog.Request, model: string, target: route.Tar
   const rosterKey = toolEconomy.conversationRosterKey(rosterOwnerKey, request.history, model)
   const prefixKey = codeMode.codeModeInPrompt(request.systemPrompt) ? `${rosterKey}|code-mode` : rosterKey
   const turnOwning = modelEffort.isTurnOwningQuerySource(request.querySource ?? null)
-  const attributionLine = road.kind == "claude" ? attributionHeader.getAttributionHeader(print, road.entrypoint) : ""
+  const attributionLine = road.kind == "claude" ? attributionHeader.getAttributionHeader(print, road.entrypoint, road.contract) : ""
   const enablePromptCaching = request.enablePromptCaching ?? requestParams.getPromptCachingEnabled(model)
   return {
     messagesForAPI,

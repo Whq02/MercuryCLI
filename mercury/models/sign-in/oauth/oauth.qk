@@ -5,14 +5,32 @@ const MANUAL_REDIRECT_URL = "https://platform.claude.com/oauth/code/callback"
 const CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 
 const ANTHROPIC_CLIENT_CONTRACT_VERSION = "2.1.351"
+const ANTHROPIC_CLIENT_CONTRACT_AS_OF = "2026-12-17"
+
+const CLIENT_CONTRACT_VERSION_SHAPE = regex.compile("^\\d+\\.\\d+\\.\\d+$", "")
+
+type AnthropicClientContract = { presented: string, asOf: string, source: clientContractLearned.ClientContractSource, ignoredOverride?: string }
 
 const SUBSCRIPTION_OAUTH_SCOPES = ["user:profile", "user:inference", "user:sessions:claude_code", "user:mcp_servers", "user:file_upload"]
 
 const INFERENCE_SCOPE = "user:inference"
 const OAUTH_BETA_HEADER = "oauth-2025-04-20"
 
-function getAnthropicClientContractVersion(): string {
-  return ANTHROPIC_CLIENT_CONTRACT_VERSION
+function describeAnthropicClientContract(): AnthropicClientContract uses files, shell {
+  const override = (flagRegistry.flagEnv("MERCURY_ANTHROPIC_CLIENT_CONTRACT") ?? "").trim()
+  if (override != "" && regex.test(CLIENT_CONTRACT_VERSION_SHAPE, override)) {
+    return { presented: override, asOf: ANTHROPIC_CLIENT_CONTRACT_AS_OF, source: "override" }
+  }
+  const ignored = override == "" ? null : override
+  const learned = clientContractLearned.learnedClientContract()
+  if (learned != null && clientContractLearned.compareClientContractVersions(learned.version, ANTHROPIC_CLIENT_CONTRACT_VERSION) > 0) {
+    return { presented: learned.version, asOf: clientContractLearned.isoDay(learned.learnedAtMs), source: "learned", ignoredOverride: ignored }
+  }
+  return { presented: ANTHROPIC_CLIENT_CONTRACT_VERSION, asOf: ANTHROPIC_CLIENT_CONTRACT_AS_OF, source: "constant", ignoredOverride: ignored }
+}
+
+function getAnthropicClientContractVersion(): string uses files, shell {
+  return describeAnthropicClientContract().presented
 }
 
 function scopes(): string {

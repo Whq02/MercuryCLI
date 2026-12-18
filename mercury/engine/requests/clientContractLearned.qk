@@ -1,0 +1,741 @@
+const CLIENT_CONTRACT_RECORD_FILE = "client-contract.json"
+const NPM_REGISTRY_DEFAULT_BASE = "https://registry.npmjs.org"
+const CLIENT_CONTRACT_REGISTRY_PATH = "/@anthropic-ai/claude-code/latest"
+const REGISTRY_READ_DEADLINE_MS = 3000
+const REGISTRY_QUIET_WINDOW_MS = 600000
+const CLIENT_CONTRACT_PEEK_EVERY_MS = 86400000
+
+const RECORD_MAX_BYTES = 16384
+const ANSWER_MAX_BYTES = 262144
+const LATEST_STAMP_MS = 8640000000000000
+const PEER_WAIT_MS = 5000
+const PEER_POLL_MS = 100
+const LOCK_TRIES = 30
+const STABLE_VERSION = regex.compile("^(?:0|[1-9]\\d{0,8})\\.(?:0|[1-9]\\d{0,8})\\.(?:0|[1-9]\\d{0,8})$", "")
+const WIRE_VERSION = regex.compile("(\\d+\\.\\d+\\.\\d+) does not support this model", "")
+const FAILURE_CODE = regex.compile("^[A-Z][A-Z0-9_]{1,31}$", "")
+
+type ClientContractSource = "constant" | "learned" | "override"
+
+type ClientContractPresented = { presented: string, source: ClientContractSource }
+
+type RegistryFailure = { kind: string, words: string }
+
+type RegistryAnswer = { ok: bool, version: string, failure: RegistryFailure | null }
+
+type LearnedClientContract = { version: string, learnedAtMs: int, from: string, by: string }
+
+type ReadAnswer = { version?: string, failure?: RegistryFailure }
+
+type ClientContractRead = { atMs: int, by: string, from: string, answer?: ReadAnswer }
+
+type ClientContractRecord = { learned?: LearnedClientContract, lastRead?: ClientContractRead, lastPeekAtMs?: int }
+
+type StoredRecord = { learned?: LearnedClientContract, lastRead?: ClientContractRead, lastPeekAtMs?: int, _v: int }
+
+type ClientContractHeal =
+  | { kind: "override", sent: ClientContractPresented }
+  | { kind: "retry", sent: ClientContractPresented, to: string, via: string, unsaved: string }
+  | { kind: "not-newer", sent: ClientContractPresented, said: string }
+  | { kind: "failed", sent: ClientContractPresented, failure: RegistryFailure }
+  | { kind: "windowed", sent: ClientContractPresented, last: ClientContractRead }
+  | { kind: "unclaimed", sent: ClientContractPresented, why: string }
+  | { kind: "off", sent: ClientContractPresented, why: string }
+
+type ClientContractPeek = { kind: "read", answer: RegistryAnswer, learned: bool, unsaved: string } | { kind: "skipped", why: string, adopted: string }
+
+type ClaimVerdict =
+  | { kind: "claimed", claim: ClientContractRead, previous: ClientContractRead | null }
+  | { kind: "today" }
+  | { kind: "windowed", last: ClientContractRead }
+  | { kind: "unclaimed", why: string }
+
+type Presence = { learned: LearnedClientContract | null }
+
+type Changed = { record: ClientContractRecord | null, verdict: ClaimVerdict }
+
+type NotedHeal = { key: string, heal: ClientContractHeal }
+
+type Presented = { presented: string, source: ClientContractSource, constant: string }
+
+let presentedByHome: Map<string, Presence> = new Map()
+let readsThisProcess: Map<string, ClientContractRead> = new Map()
+let readsInFlight: Map<string, int> = new Map()
+let troubleByHome: Map<string, string> = new Map()
+let lastHeal: NotedHeal | null = null
+
+function compareClientContractVersions(a: string, b: string): int {
+  const left = a.split(".")
+  const right = b.split(".")
+  for (let i = 0; i < 3; i += 1) {
+    const l = i < left.length ? parseInt(left[i]) ?? 0 : 0
+    const r = i < right.length ? parseInt(right[i]) ?? 0 : 0
+    if (l != r) {
+      return l < r ? -1 : 1
+    }
+  }
+  return 0
+}
+
+function isNewer(a: string, b: string): bool {
+  return compareClientContractVersions(a, b) > 0
+}
+
+function newestOf(versions: (string | null)[]): string {
+  let newest = "0.0.0"
+  for (const version of versions) {
+    if (version != null && isNewer(version, newest)) {
+      newest = version
+    }
+  }
+  return newest
+}
+
+function isoDay(ms: int): string {
+  return (dates.format(ms) ?? "").slice(0, 10)
+}
+
+function isStableVersion(value: json.Value): bool {
+  return value != null && value.kind == "string" && regex.test(STABLE_VERSION, value.string)
+}
+
+function stampOf(value: json.Value): int | null {
+  return value != null && value.kind == "int" && value.int >= 0 && value.int < LATEST_STAMP_MS ? value.int : null
+}
+
+function boundedText(value: json.Value, max: int): string | null {
+  return value != null && value.kind == "string" && value.string.length > 0 && value.string.length <= max ? value.string : null
+}
+
+function parseFailure(value: json.Value): RegistryFailure | null {
+  const words = boundedText(wirecore.at(value, "words"), 256)
+  const kind = wirecore.text(value, "kind")
+  if (words == null || (kind != "timeout" && kind != "status" && kind != "shape" && kind != "network")) {
+    return null
+  }
+  return { kind, words }
+}
+
+function parseLearned(value: json.Value): LearnedClientContract | null {
+  const version = wirecore.at(value, "version")
+  const learnedAtMs = stampOf(wirecore.at(value, "learnedAtMs"))
+  if (!isStableVersion(version) || learnedAtMs == null) {
+    return null
+  }
+  return { version: wirecore.text(value, "version"), learnedAtMs, from: boundedText(wirecore.at(value, "from"), 2048) ?? NPM_REGISTRY_DEFAULT_BASE, by: wirecore.text(value, "by") == "peek" ? "peek" : "heal" }
+}
+
+function parseRead(value: json.Value): ClientContractRead | null {
+  const atMs = stampOf(wirecore.at(value, "atMs"))
+  const by = wirecore.text(value, "by")
+  if (atMs == null || (by != "heal" && by != "peek")) {
+    return null
+  }
+  let read: ClientContractRead = { atMs, by, from: boundedText(wirecore.at(value, "from"), 2048) ?? NPM_REGISTRY_DEFAULT_BASE }
+  const answer = wirecore.at(value, "answer")
+  if (answer != null && answer.kind == "map") {
+    const failure = parseFailure(wirecore.at(answer, "failure"))
+    if (isStableVersion(wirecore.at(answer, "version"))) {
+      read.answer = { version: wirecore.text(answer, "version") }
+    } else if (failure != null) {
+      read.answer = { failure }
+    }
+  }
+  return read
+}
+
+function decodeRecord(text: string): ClientContractRecord | null {
+  const raw = wirecore.parse(text)
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  let record: ClientContractRecord = {}
+  record.learned = parseLearned(wirecore.at(raw, "learned"))
+  record.lastRead = parseRead(wirecore.at(raw, "lastRead"))
+  record.lastPeekAtMs = stampOf(wirecore.at(raw, "lastPeekAtMs"))
+  return record
+}
+
+function recordPath(home: string): string uses files {
+  return paths.join(filesPath.style(), home, CLIENT_CONTRACT_RECORD_FILE)
+}
+
+function storedRecord(home: string): ClientContractRecord uses files {
+  try {
+    const path = recordPath(home)
+    if (files.stat(path).size > RECORD_MAX_BYTES) {
+      return {}
+    }
+    return decodeRecord(files.read(path)) ?? {}
+  } catch {
+    return {}
+  }
+}
+
+function recordText(record: ClientContractRecord): string {
+  const stored: StoredRecord = { learned: record.learned, lastRead: record.lastRead, lastPeekAtMs: record.lastPeekAtMs, _v: 1 }
+  return `${json.stringify(stored, 2)}\n`
+}
+
+function codeOf(fsCode: string): string {
+  return regex.test(FAILURE_CODE, fsCode) ? fsCode : "EIO"
+}
+
+function changeRecord(home: string, change: (fresh: ClientContractRecord) => Changed uses clock): Changed uses files, shell, clock, random fails Refused {
+  const lockPath = `${recordPath(home)}.lock`
+  try {
+    files.mkdir(home)
+  } catch (e: files.Denied) {
+    fail Refused { code: "EACCES", onLock: true }
+  } catch (e: files.NotFound) {
+    fail Refused { code: "ENOENT", onLock: true }
+  }
+  let waitMs = 5
+  for (let tries = 0; tries <= LOCK_TRIES; tries += 1) {
+    try {
+      const lock = files.lock(lockPath)
+      const outcome = catch changedUnderLock(home, change)
+      files.unlock(lock)
+      if (!outcome.ok) {
+        fail outcome.failure
+      }
+      return outcome.value
+    } catch (e: files.Locked) {
+      clock.sleep(waitMs)
+      waitMs = min(100, waitMs * 2)
+    } catch (e: files.Denied) {
+      fail Refused { code: "EACCES", onLock: true }
+    } catch (e: files.NotFound) {
+      fail Refused { code: "ENOENT", onLock: true }
+    }
+  }
+  fail Refused { code: "ELOCKED", onLock: true }
+}
+
+failure Refused { code: string, onLock: bool }
+
+function changedUnderLock(home: string, change: (fresh: ClientContractRecord) => Changed uses clock): Changed uses files, shell, clock, random fails Refused {
+  const changed = change(storedRecord(home))
+  const next = changed.record
+  if (next != null) {
+    try {
+      fileStore.publishAtomic(recordPath(home), recordText(next))
+    } catch (e: durablePublish.DurablePublishError) {
+      fail Refused { code: codeOf(e.fsCode), onLock: false }
+    }
+  }
+  return changed
+}
+
+function claimRefusal(refused: Refused): string {
+  if (refused.code == "ELOCKED") {
+    return "another Mercury held the record lock"
+  }
+  return refused.onLock ? `the config home refused the record lock (${refused.code})` : `the config home refused its record (${refused.code})`
+}
+
+function learnedOnDisk(home: string): LearnedClientContract | null uses files {
+  return storedRecord(home).learned
+}
+
+door function cachedPresence(home: string): Presence | null {
+  return presentedByHome.get(home) ?? null
+}
+
+door function settlePresence(home: string, learned: LearnedClientContract | null): LearnedClientContract | null {
+  const held = presentedByHome.get(home)
+  if (held != null) {
+    return held.learned
+  }
+  presentedByHome.set(home, { learned })
+  return learned
+}
+
+function presentedFor(home: string): LearnedClientContract | null uses files {
+  const held = cachedPresence(home)
+  if (held != null) {
+    return held.learned
+  }
+  return settlePresence(home, learnedOnDisk(home))
+}
+
+function learnedClientContract(): LearnedClientContract | null uses files, shell {
+  const home = settings.home()
+  return home == null ? null : presentedFor(home)
+}
+
+door function raisedPresence(home: string, learned: LearnedClientContract): bool {
+  const held = presentedByHome.get(home)
+  const current = held == null ? null : held.learned
+  if (current != null && !isNewer(learned.version, current.version)) {
+    return false
+  }
+  presentedByHome.set(home, { learned })
+  return true
+}
+
+function raisePresented(home: string, learned: LearnedClientContract): bool uses files {
+  presentedFor(home)
+  return raisedPresence(home, learned)
+}
+
+door function noteTrouble(home: string, clause: string | null) {
+  if (clause == null) {
+    troubleByHome.delete(home)
+  } else {
+    troubleByHome.set(home, clause)
+  }
+}
+
+door function troubleOf(home: string): string | null {
+  return troubleByHome.get(home) ?? null
+}
+
+door function localRead(home: string): ClientContractRead | null {
+  return readsThisProcess.get(home) ?? null
+}
+
+door function noteLocalRead(home: string, read: ClientContractRead | null) {
+  if (read == null) {
+    readsThisProcess.delete(home)
+  } else {
+    readsThisProcess.set(home, read)
+  }
+}
+
+function latestRead(home: string, stored: ClientContractRead | null): ClientContractRead | null {
+  const local = localRead(home)
+  if (local == null) {
+    return stored
+  }
+  if (stored == null) {
+    return local
+  }
+  return local.atMs >= stored.atMs ? local : stored
+}
+
+function withinQuietWindow(atMs: int, nowMs: int): bool {
+  return math.abs(nowMs - atMs) < REGISTRY_QUIET_WINDOW_MS
+}
+
+function peekedWithinDay(record: ClientContractRecord, at: int): bool {
+  const last = record.lastPeekAtMs
+  return last != null && at - last >= 0 && at - last < CLIENT_CONTRACT_PEEK_EVERY_MS
+}
+
+function namedRegistryBase(): string | null uses shell {
+  let pinned = (flagRegistry.flagEnv("MERCURY_NPM_REGISTRY_BASE") ?? "").trim()
+  const lower = pinned.toLowerCase()
+  if (pinned == "" || (!lower.startsWith("http://") && !lower.startsWith("https://"))) {
+    return null
+  }
+  while (pinned.endsWith("/")) {
+    pinned = pinned.slice(0, pinned.length - 1)
+  }
+  return pinned
+}
+
+function clientContractRegistryUrl(): string uses shell {
+  return `${namedRegistryBase() ?? NPM_REGISTRY_DEFAULT_BASE}${CLIENT_CONTRACT_REGISTRY_PATH}`
+}
+
+function registrySource(): string uses shell {
+  const url = clientContractRegistryUrl()
+  const scheme = url.indexOf("://")
+  const rest = url.slice(scheme + 3)
+  const slash = rest.indexOf("/")
+  const authority = slash < 0 ? rest : rest.slice(0, slash)
+  const at = authority.lastIndexOf("@")
+  return at < 0 ? url : `${url.slice(0, scheme + 3)}${rest.slice(at + 1)}`
+}
+
+function shapeFailure(words: string): RegistryAnswer {
+  return { ok: false, version: "", failure: { kind: "shape", words } }
+}
+
+function readClientContractFromRegistry(): RegistryAnswer uses shell, network {
+  const got = fetchDeadline.fetchWithProviderDeadline("the registry", REGISTRY_READ_DEADLINE_MS, "GET", clientContractRegistryUrl(), { accept: "application/json", "user-agent": requestHeaders.getMercuryUserAgent() }, "")
+  if (got.status == 0) {
+    if (got.error.startsWith("timed out after")) {
+      return { ok: false, version: "", failure: { kind: "timeout", words: `timeout after ${REGISTRY_READ_DEADLINE_MS / 1000} s` } }
+    }
+    return { ok: false, version: "", failure: { kind: "network", words: "no network" } }
+  }
+  if (got.status < 200 || got.status > 299) {
+    return { ok: false, version: "", failure: { kind: "status", words: `HTTP ${got.status}` } }
+  }
+  if (got.body.length > ANSWER_MAX_BYTES) {
+    return shapeFailure(`the answer ran past ${ANSWER_MAX_BYTES / 1024} KiB`)
+  }
+  const body = wirecore.parse(got.body)
+  if (body == null && got.body.trim() != "null") {
+    return shapeFailure("the answer was not JSON")
+  }
+  const version = wirecore.at(body, "version")
+  if (version == null) {
+    return shapeFailure("the answer carried no version")
+  }
+  if (!isStableVersion(version)) {
+    return shapeFailure("the answer carried no stable three-part version")
+  }
+  return { ok: true, version: wirecore.text(body, "version"), failure: null }
+}
+
+function presentedNow(): Presented uses files, shell {
+  const contract = oauth.describeAnthropicClientContract()
+  return { presented: contract.presented, source: contract.source, constant: oauth.ANTHROPIC_CLIENT_CONTRACT_VERSION }
+}
+
+function hasAnthropicCredential(): bool uses secrets {
+  return oauthLifecycle.subscribed() || providerUsability.anthropicKeyPresent()
+}
+
+function peekLaneOpen(): bool uses shell {
+  return namedRegistryBase() != null || providers.isFirstPartyAnthropicBaseUrl()
+}
+
+function answerOf(answer: RegistryAnswer): ReadAnswer {
+  const failure = answer.failure
+  return answer.ok || failure == null ? { version: answer.version } : { failure }
+}
+
+function claimRead(home: string, by: string): ClaimVerdict uses files, shell, clock, random, screen {
+  const from = registrySource()
+  try {
+    const changed = changeRecord(home, current => {
+      const at = clock.now()
+      if (by == "peek" && peekedWithinDay(current, at)) {
+        return { record: null, verdict: { kind: "today" } }
+      }
+      const last = latestRead(home, current.lastRead)
+      if (last != null && withinQuietWindow(last.atMs, at)) {
+        return { record: null, verdict: { kind: "windowed", last } }
+      }
+      const claim: ClientContractRead = { atMs: at, by, from }
+      return { record: { ...current, lastRead: claim }, verdict: { kind: "claimed", claim, previous: current.lastRead } }
+    })
+    const verdict = changed.verdict
+    if (verdict.kind == "claimed") {
+      noteLocalRead(home, verdict.claim)
+    }
+    return verdict
+  } catch (e: Refused) {
+    const why = claimRefusal(e)
+    debugLog.logForDebugging(`client contract: the registry read was not claimed (${why})`, "warn")
+    return { kind: "unclaimed", why }
+  }
+}
+
+function settleRecord(home: string, next: (fresh: ClientContractRecord) => ClientContractRecord): string | null uses files, shell, clock, random, screen {
+  let refused: string | null = null
+  try {
+    changeRecord(home, fresh => ({ record: next(fresh), verdict: { kind: "today" } }))
+  } catch (e: Refused) {
+    refused = e.code
+    debugLog.logForDebugging(`client contract: the record at ${home} could not be saved (${e.code})`, "warn")
+  }
+  noteTrouble(home, refused == null ? null : "the last registry answer could not be saved")
+  return refused
+}
+
+function sameRead(a: ClientContractRead | null, b: ClientContractRead): bool {
+  return a != null && a.atMs == b.atMs && a.by == b.by
+}
+
+function releaseClaim(home: string, claim: ClientContractRead, previous: ClientContractRead | null) uses files, shell, clock, random, screen {
+  if (sameRead(localRead(home), claim)) {
+    noteLocalRead(home, previous)
+  }
+  settleRecord(home, fresh => sameRead(fresh.lastRead, claim) ? { ...fresh, lastRead: previous } : fresh)
+}
+
+door function beginRead(home: string) {
+  readsInFlight.set(home, (readsInFlight.get(home) ?? 0) + 1)
+}
+
+door function endRead(home: string) {
+  const left = (readsInFlight.get(home) ?? 1) - 1
+  if (left <= 0) {
+    readsInFlight.delete(home)
+  } else {
+    readsInFlight.set(home, left)
+  }
+}
+
+door function readInFlight(home: string): bool {
+  return readsInFlight.has(home)
+}
+
+function awaitPeerInProcess(home: string) uses clock {
+  const until = clock.now() + PEER_WAIT_MS
+  while (readInFlight(home) && clock.now() < until) {
+    clock.sleep(PEER_POLL_MS)
+  }
+}
+
+function awaitPeerAnswer(home: string, claim: ClientContractRead): ClientContractRead uses files, clock {
+  let last = claim
+  const until = claim.atMs + PEER_WAIT_MS
+  while (last.answer == null && clock.now() < until) {
+    clock.sleep(PEER_POLL_MS)
+    const read = storedRecord(home).lastRead
+    if (read != null && read.atMs >= claim.atMs) {
+      last = read
+    }
+  }
+  return last
+}
+
+function adoptKnown(home: string, sent: ClientContractPresented): string | null uses files, shell {
+  const stored = storedRecord(home).learned
+  if (stored != null) {
+    raisePresented(home, stored)
+  }
+  const now = presentedNow()
+  return now.source != "override" && isNewer(now.presented, sent.presented) ? now.presented : null
+}
+
+function adoptStored(home: string): string uses files, shell {
+  const stored = storedRecord(home).learned
+  if (stored == null || !raisePresented(home, stored)) {
+    return ""
+  }
+  return presentedNow().presented == stored.version ? stored.version : ""
+}
+
+function sentOf(fault: dialog.Fault, now: Presented): ClientContractPresented {
+  const text = fault.wire ?? fault.message
+  const found = regex.find(WIRE_VERSION, text, 0)
+  const echoed = found == null ? null : regex.group(found, text, 1)
+  if (echoed == null || echoed == now.presented) {
+    return { presented: now.presented, source: now.source }
+  }
+  if (echoed == now.constant) {
+    return { presented: echoed, source: "constant" }
+  }
+  return { presented: echoed, source: "learned" }
+}
+
+function healClientContractRefusal(fault: dialog.Fault): ClientContractHeal uses files, shell, clock, random, screen, network {
+  const now = presentedNow()
+  if (now.source == "override") {
+    return { kind: "override", sent: { presented: now.presented, source: "override" } }
+  }
+  const sent = sentOf(fault, now)
+  const home = settings.home()
+  if (home == null) {
+    return { kind: "unclaimed", sent, why: "the config home refused its record (ENOENT)" }
+  }
+  awaitPeerInProcess(home)
+  const known = adoptKnown(home, sent)
+  if (known != null) {
+    return { kind: "retry", sent, to: known, via: "stored", unsaved: "" }
+  }
+  const off = privacyLevel.getEssentialTrafficOnlyReason()
+  if (off != null) {
+    return { kind: "off", sent, why: off }
+  }
+  const verdict = claimRead(home, "heal")
+  if (verdict.kind == "windowed") {
+    const last = awaitPeerAnswer(home, verdict.last)
+    const late = adoptKnown(home, sent)
+    if (late != null) {
+      return { kind: "retry", sent, to: late, via: "peer", unsaved: "" }
+    }
+    return { kind: "windowed", sent, last }
+  }
+  if (verdict.kind == "unclaimed") {
+    noteTrouble(home, `the heal could not claim its registry read: ${verdict.why}`)
+    return { kind: "unclaimed", sent, why: verdict.why }
+  }
+  if (verdict.kind == "today") {
+    const why = "the daily peek holds the read"
+    noteTrouble(home, `the heal could not claim its registry read: ${why}`)
+    return { kind: "unclaimed", sent, why }
+  }
+  noteTrouble(home, null)
+  beginRead(home)
+  const answer = readClientContractFromRegistry()
+  const read: ClientContractRead = { ...verdict.claim, answer: answerOf(answer) }
+  noteLocalRead(home, read)
+  const failure = answer.failure
+  if (!answer.ok && failure != null) {
+    settleRecord(home, fresh => ({ ...fresh, lastRead: read }))
+    endRead(home)
+    return { kind: "failed", sent, failure }
+  }
+  if (!isNewer(answer.version, sent.presented)) {
+    settleRecord(home, fresh => ({ ...fresh, lastRead: read }))
+    endRead(home)
+    return { kind: "not-newer", sent, said: answer.version }
+  }
+  let learned: LearnedClientContract = { version: answer.version, learnedAtMs: clock.now(), from: verdict.claim.from, by: "heal" }
+  raisePresented(home, learned)
+  const refused = settleRecord(home, fresh => {
+    const held = fresh.learned
+    if (held != null && !isNewer(learned.version, held.version)) {
+      learned = held
+    }
+    return { ...fresh, learned, lastRead: read }
+  })
+  raisePresented(home, learned)
+  endRead(home)
+  return { kind: "retry", sent, to: presentedNow().presented, via: "registry", unsaved: refused ?? "" }
+}
+
+function peekClientContract(): ClientContractPeek uses files, shell, clock, random, screen, network, secrets {
+  const now = presentedNow()
+  if (now.source == "override") {
+    return { kind: "skipped", why: "override", adopted: "" }
+  }
+  if (privacyLevel.getEssentialTrafficOnlyReason() != null) {
+    return { kind: "skipped", why: "traffic-off", adopted: "" }
+  }
+  if (!hasAnthropicCredential()) {
+    return { kind: "skipped", why: "no-credential", adopted: "" }
+  }
+  if (!peekLaneOpen()) {
+    return { kind: "skipped", why: "lane", adopted: "" }
+  }
+  const home = settings.home()
+  if (home == null) {
+    return { kind: "skipped", why: "unclaimed", adopted: "" }
+  }
+  if (peekedWithinDay(storedRecord(home), clock.now())) {
+    return { kind: "skipped", why: "today", adopted: adoptStored(home) }
+  }
+  if (readInFlight(home)) {
+    awaitPeerInProcess(home)
+    return { kind: "skipped", why: "window", adopted: adoptStored(home) }
+  }
+  const verdict = claimRead(home, "peek")
+  if (verdict.kind == "today") {
+    return { kind: "skipped", why: "today", adopted: adoptStored(home) }
+  }
+  if (verdict.kind == "windowed") {
+    awaitPeerAnswer(home, verdict.last)
+    return { kind: "skipped", why: "window", adopted: adoptStored(home) }
+  }
+  if (verdict.kind == "unclaimed") {
+    noteTrouble(home, `the daily peek could not claim its registry read: ${verdict.why}`)
+    return { kind: "skipped", why: "unclaimed", adopted: "" }
+  }
+  noteTrouble(home, null)
+  beginRead(home)
+  const answer = readClientContractFromRegistry()
+  const read: ClientContractRead = { ...verdict.claim, answer: answerOf(answer) }
+  noteLocalRead(home, read)
+  const held = presentedFor(home)
+  let answered: LearnedClientContract | null = null
+  if (answer.ok && isNewer(answer.version, newestOf([now.constant, held == null ? null : held.version]))) {
+    answered = { version: answer.version, learnedAtMs: clock.now(), from: verdict.claim.from, by: "peek" }
+  }
+  const learned = answered != null && raisePresented(home, answered)
+  const refused = settleRecord(home, fresh => {
+    let next: ClientContractRecord = { ...fresh, lastRead: read }
+    const stored = fresh.learned
+    if (answered != null && (stored == null || isNewer(answered.version, stored.version))) {
+      next.learned = answered
+    }
+    if (answer.ok) {
+      next.lastPeekAtMs = read.atMs
+    }
+    return next
+  })
+  endRead(home)
+  return { kind: "read", answer, learned, unsaved: refused ?? "" }
+}
+
+function faultKey(fault: dialog.Fault): string {
+  return `${fault.status ?? 0} ${fault.wire ?? fault.message}`
+}
+
+door function noteClientContractHeal(fault: dialog.Fault, heal: ClientContractHeal) {
+  lastHeal = { key: faultKey(fault), heal }
+}
+
+door function clientContractHealOf(fault: dialog.Fault): ClientContractHeal | null {
+  const noted = lastHeal
+  return noted != null && noted.key == faultKey(fault) ? noted.heal : null
+}
+
+function presentedWords(sent: ClientContractPresented): string {
+  return `${sent.presented} (${sent.source})`
+}
+
+function windowedWords(last: ClientContractRead, sent: ClientContractPresented): string {
+  const when = `under ${REGISTRY_QUIET_WINDOW_MS / 60000} min ago`
+  const answer = last.answer
+  if (answer == null) {
+    return `a registry read began ${when} and has not answered`
+  }
+  const failure = answer.failure
+  if (failure != null) {
+    return `the last registry read, ${when}, failed: ${failure.words}`
+  }
+  const said = answer.version ?? ""
+  if (isNewer(said, sent.presented)) {
+    return `the last registry read, ${when}, said ${said}`
+  }
+  return `the last registry read, ${when}, said ${said}, not newer than the presented ${sent.presented}`
+}
+
+function clientContractStory(heal: ClientContractHeal): string {
+  const presents = `Mercury presents ${presentedWords(heal.sent)}`
+  if (heal.kind == "override") {
+    return presents
+  }
+  if (heal.kind == "retry") {
+    const learned = heal.via == "registry"
+      ? `the registry said ${heal.to}${heal.unsaved != "" ? ", but it could not be saved" : ""}`
+      : heal.via == "peer"
+        ? `another session's registry read said ${heal.to}`
+        : `the config home held the learned ${heal.to}`
+    return `Mercury presented ${presentedWords(heal.sent)} (${learned}); retried once, still refused`
+  }
+  if (heal.kind == "not-newer") {
+    return `${presents} \u{2014} the registry said ${heal.said}, not newer than the presented ${heal.sent.presented} \u{2014} not retried`
+  }
+  if (heal.kind == "failed") {
+    return `${presents} \u{2014} the registry read failed: ${heal.failure.words} \u{2014} not retried`
+  }
+  if (heal.kind == "windowed") {
+    return `${presents} \u{2014} ${windowedWords(heal.last, heal.sent)} \u{2014} not retried`
+  }
+  if (heal.kind == "unclaimed") {
+    return `${presents} \u{2014} the registry read was not attempted: ${heal.why} \u{2014} not retried`
+  }
+  return `${presents} \u{2014} the registry read is off (${heal.why}) \u{2014} not retried`
+}
+
+function clientContractRecordWords(contract: ClientContractPresented, nowMs: int): string uses files, shell {
+  const home = settings.home()
+  if (home == null) {
+    return ""
+  }
+  const record = storedRecord(home)
+  let clauses: string[] = []
+  const stored = record.learned
+  if (contract.source != "override" && stored != null && isNewer(stored.version, contract.presented)) {
+    clauses.push(`the config home holds ${stored.version} (learned ${isoDay(stored.learnedAtMs)}), presented from the next start or the next too-old refusal`)
+  }
+  const last = latestRead(home, record.lastRead)
+  if (last != null) {
+    const who = last.by == "peek" ? "the daily peek" : "the heal"
+    const age = healthCertCore.formatAge(nowMs - last.atMs)
+    const answer = last.answer
+    if (answer == null) {
+      clauses.push(`${who}'s registry read began ${age} and has no answer on record`)
+    } else {
+      const failure = answer.failure
+      if (failure != null) {
+        clauses.push(`${who}'s last registry read failed ${age}: ${failure.words}`)
+      }
+    }
+  }
+  const trouble = troubleOf(home)
+  if (trouble != null) {
+    clauses.push(trouble)
+  }
+  return clauses.map(clause => ` \u{b7} ${clause}`).join("")
+}

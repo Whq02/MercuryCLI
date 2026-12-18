@@ -1,7 +1,7 @@
 function identityChecks(): healthReport.CheckSpec[] {
   return [
     { id: "build-identity", label: "Mercury build", run: () => buildIdentity() },
-    healthReport.waitsFor("client-contract", "Client contract", "models/sign-in/oauth/oauth.ts"),
+    { id: "client-contract", label: "Client contract", run: () => clientContract() },
     healthReport.waitsFor("model-refusals", "Refused models", "models/roads/anthropic/modelRefusal.ts"),
     healthReport.waitsFor("install-provenance", "Install provenance", "platform/update-channel/installProvenance.ts"),
     healthReport.waitsFor("command-on-path", "Command on PATH", "platform/update-channel/installPath.ts"),
@@ -11,6 +11,25 @@ function identityChecks(): healthReport.CheckSpec[] {
     { id: "build-fresh", label: "Running build", run: () => buildFresh() },
     { id: "deployed-assets", label: "Deployed assets", run: () => deployedAssets() },
   ]
+}
+
+function clientContract(): healthReport.CheckResult uses files, shell, clock {
+  const contract = oauth.describeAnthropicClientContract()
+  const source = contract.source == "override"
+    ? "MERCURY_ANTHROPIC_CLIENT_CONTRACT override"
+    : contract.source == "learned"
+      ? `learned ${contract.asOf} from the registry`
+      : "constant \u{b7} MERCURY_ANTHROPIC_CLIENT_CONTRACT=<version> overrides"
+  const record = clientContractLearned.clientContractRecordWords({ presented: contract.presented, source: contract.source }, clock.now())
+  const ignored = contract.ignoredOverride
+  if (ignored != null) {
+    return {
+      status: "warn",
+      evidence: `subscription door presents cc_version ${contract.presented} \u{b7} ${source}${record} \u{2014} MERCURY_ANTHROPIC_CLIENT_CONTRACT=${ignored} ignored: not a three-part version`,
+      fix: "set MERCURY_ANTHROPIC_CLIENT_CONTRACT to a three-part version such as 2.1.280, or unset it",
+    }
+  }
+  return { status: "ok", evidence: `subscription door presents cc_version ${contract.presented} \u{b7} ${source}${record}` }
 }
 
 function sourceTree(): string | null uses files, shell {

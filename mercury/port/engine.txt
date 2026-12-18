@@ -237,3 +237,5 @@ src/engine/tasks/local-agent/crewmateWait.ts -> mercury/engine/tasks/local-agent
 src/engine/connector/sendNowLive.ts -> mercury/engine/connector/focusedConnector.qk (folded: sendNow; the live fact is useComposerState.facts.sendNow)
 src/engine/attachments/queuedCommands.ts -> mercury/engine/loop/attachmentDrain.qk (folded: queuedParts; advisor notes are models/advisor/advisorRoads.qk; differs: a queued prompt's images are recorded as their own user row, today's keeps them in the attachment's prompt)
 src/engine/attachment-shapes/attachmentMessage.ts -> mercury/sessions/transcripts/transcriptMessages.qk (folded: attachmentEntry stamps a queued command's row when it was sent)
+src/engine/requests/clientContractLearned.ts -> mercury/engine/requests/clientContractLearned.qk (the daily peek runs as a kept job when a chat opens; its read has its own 3 s deadline and is not cut short at exit; readAnswerText is not needed, a reply's body comes whole; clientContractMoveOf waits on the prefix ledger's first-difference verdict, which wireParams does not keep yet)
+src/engine/request-parts/clientContractGate.ts -> mercury/engine/request-parts/clientContractGate.qk

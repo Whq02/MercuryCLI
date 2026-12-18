@@ -224,7 +224,7 @@ function told(words: string[]): int uses files, shell, screen, random, clock, ne
   if (target.wire == "anthropic" && route.account(target) == "anthropic") {
     screen.print("")
     screen.print("system, a first block sent only on the Claude subscription road: the chat's first message sets the three hex digits after the version, and --say sends cc_entrypoint=headless")
-    screen.print(attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages([]), "cli"))
+    screen.print(attributionHeader.getAttributionHeader(fingerprint.computeFingerprintFromMessages([]), "cli", oauth.getAnthropicClientContractVersion()))
   }
   screen.print("")
   screen.print("system")

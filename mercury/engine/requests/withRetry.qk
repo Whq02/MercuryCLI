@@ -417,7 +417,8 @@ function paused(waitMs: int, request: dialog.Request): bool uses screen, clock {
   return !stopped(request)
 }
 
-function retried(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+function retried(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, given: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  let road = given
   const maxRetries = getDefaultMaxRetries()
   if (maxRetries < 0) {
     return problem("bad_request", prompts.maxRetriesUnreadable(flagRegistry.flagEnv("MERCURY_MAX_RETRIES") ?? ""))
@@ -430,6 +431,8 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   let preEventReissued = false
   let hadInvisible = false
   let cutReissued = false
+  let contractHealed = false
+  let lastContractHeal: clientContractLearned.ClientContractHeal | null = null
   const startedAtMs = clock.now()
   let attempt = 1
   while (true) {
@@ -508,6 +511,26 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     if (target.wire == "anthropic" && cacheDiagnostics.cacheDiagnosticsRefusal() == null && cacheDiagnostics.isCacheDiagnosticsRefusal(fault)) {
       cacheDiagnostics.refuseCacheDiagnostics(fault.message)
       continue
+    }
+    if (road.kind == "claude" && clientContractGate.isClientContractRefusal(fault)) {
+      const healed = lastContractHeal
+      if (!contractHealed && attempt <= maxRetries) {
+        contractHealed = true
+        const heal = clientContractLearned.healClientContractRefusal(fault)
+        debugLog.logForDebugging(`client contract: the too-old refusal met ${heal.kind}`, "debug")
+        if (stopped(request)) {
+          return reply
+        }
+        lastContractHeal = heal
+        if (heal.kind == "retry") {
+          road = { ...road, contract: oauth.getAnthropicClientContractVersion() }
+          continue
+        }
+        clientContractLearned.noteClientContractHeal(fault, heal)
+      } else if (healed != null) {
+        clientContractLearned.noteClientContractHeal(fault, healed)
+      }
+      return reply
     }
     if (sharedTurnRetries(target) && ((fault.status ?? 0) > 0 || fault.inStream == true)) {
       const now = clock.now()
