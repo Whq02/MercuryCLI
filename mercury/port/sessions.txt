@@ -98,3 +98,4 @@ src/sessions/resume/sessionRestore.ts -> mercury/sessions/resume/sessionRestore.
 src/sessions/transcripts/fileHistory.ts -> mercury/tools/engines/change-transaction/fileHistory.qk (the snapshot shapes live with the change transaction's own types)
 src/sessions/transcripts/listedSessions.ts -> mercury/sessions/transcripts/listedSessions.qk
 src/sessions/transcripts/clearedSessions.ts -> mercury/sessions/transcripts/clearedSessions.qk (a held map is not ridden out on Windows: ours publishes once)
+src/sessions/transcripts/mirrorRecord.ts -> mercury/sessions/transcripts/mirrorRecord.qk
