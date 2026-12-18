@@ -9,7 +9,7 @@ type Raised = { top: int, rows: int }
 
 type View = { rows: string[], row: int, column: int, overlay: string[], raised: Raised | null }
 
-type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "stashed" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript" | "route"
+type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "stashed" | "sendNow" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript" | "route"
 
 type Pressed = { composer: useComposerState.Composer, act: Act, text: string, pastedContents?: Map<int, configSchema.PastedContent> }
 
@@ -180,7 +180,9 @@ function owned(c: useComposerState.Composer, action: string, facts: useComposerS
     case "chat:externalEditor":
       return useComposerKeybindings.handleExternalEditor(c, facts)
     case "chat:stash":
-      return useComposerKeybindings.handleStash(c)
+      return useComposerKeybindings.handleStash(c, facts)
+    case "chat:sendQueuedNow":
+      return facts.queuedSends > 0 ? { composer: c, act: "sendNow", text: "" } : edited(c)
     case "chat:imagePaste":
       return { composer: c, act: "clipboardImage", text: "" }
   }

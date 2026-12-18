@@ -26,6 +26,7 @@ function DEFAULT_BINDINGS(system: string): keysTypes.KeybindingBlock[] {
   chat.set("ctrl+_", "chat:undo")
   chat.set("ctrl+shift+-", "chat:undo")
   chat.set("ctrl+x ctrl+r", "chat:redo")
+  chat.set("ctrl+x ctrl+s", "chat:sendQueuedNow")
   chat.set("ctrl+x ctrl+e", "chat:externalEditor")
   chat.set("ctrl+s", "chat:stash")
   chat.set(host.imagePaste, "chat:imagePaste")

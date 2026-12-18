@@ -1,0 +1,14 @@
+type SendNowReceiptV1 = { queued: int, released: int, crewmates: int, shells: int }
+
+const SEND_NOW_NOTHING_QUEUED: SendNowReceiptV1 = { queued: 0, released: 0, crewmates: 0, shells: 0 }
+
+function sendQueuedWordsNow(): SendNowReceiptV1 {
+  const queued = commandQueue.queuedOperatorLines().length
+  if (queued == 0) {
+    return SEND_NOW_NOTHING_QUEUED
+  }
+  const released = commandQueue.releaseQueuedWordsToTurn()
+  const crewmates = crew.handOverForegroundCrewmatesToQueuedMessage()
+  const shells = backgroundRequest.requestShellBackground()
+  return { queued, released, crewmates, shells }
+}
