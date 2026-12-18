@@ -678,3 +678,5 @@ src/models/hosting/boxExecution.ts -> mercury/models/hosting/boxExecution.qk (wh
 src/models/hosting/sshSend.ts -> mercury/models/hosting/sshSend.qk (whole: collectLocalBankFiles, sendSecretOverSsh, sendFilesOverSsh with the size probe, resume, printf batch for small files, streamed large files read a piece at a time, SHA256SUMS check and one resend; the abort signal is a stopped() asked between pieces)
 src/models/local-setup/ggufFault.ts -> mercury/models/local-setup/ggufFault.qk
 src/models/local-setup/ggufFit.ts -> mercury/models/local-setup/ggufFit.qk (the three cache ladders run as jobs side by side, as today's Promise.all)
+src/models/local-setup/llamaEngine.ts -> mercury/models/local-setup/llamaEngine.qk
+src/models/local-setup/ggufModels.ts -> mercury/models/local-setup/ggufModels.qk (a GGUF recipe is built as a typed record where today's parses it through the recipe schema; the hub headers are read six at a time as jobs)
