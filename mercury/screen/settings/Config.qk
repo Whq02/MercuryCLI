@@ -83,6 +83,9 @@ function change(mut s: ConfigState, id: string, direction: int, kit: configItems
   if (configRowsEngine.changeEngine(id, direction, s)) {
     return
   }
+  if (Advisor.changeAdvisor(id, direction, s)) {
+    return
+  }
   configRowsView.changeSession(id, s)
 }
 

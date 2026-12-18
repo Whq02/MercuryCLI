@@ -88,24 +88,28 @@ function advisorChatLine(): string uses files, shell {
   return parts.join(" \u{b7} ")
 }
 
+function advisorStored(next: AdvisorSettings): json.Value {
+  let trimmed: Map<string, json.Value> = new Map()
+  if (next.enabled) {
+    trimmed.set("enabled", true)
+  }
+  if (next.minutes != ADVISOR_DEFAULT_MINUTES) {
+    trimmed.set("minutes", next.minutes)
+  }
+  return trimmed.size == 0 ? null : entryCodec.value(trimmed)
+}
+
 function writeAdvisor(enabled: bool | null, minutes: int | null): AdvisorSettings uses files, shell, clock {
   let out: AdvisorSettings = { enabled: false, minutes: ADVISOR_DEFAULT_MINUTES }
   globalConfig.updateGlobalConfig(config => {
     let rest = config
     const was = advisorSettingsFromStored(rest.get("advisor") ?? null)
-    const next: AdvisorSettings = { enabled: enabled ?? was.enabled, minutes: minutes ?? was.minutes }
-    let trimmed: Map<string, json.Value> = new Map()
-    if (next.enabled) {
-      trimmed.set("enabled", true)
-    }
-    if (next.minutes != ADVISOR_DEFAULT_MINUTES) {
-      trimmed.set("minutes", next.minutes)
-    }
-    out = next
-    if (trimmed.size == 0) {
+    out = { enabled: enabled ?? was.enabled, minutes: minutes ?? was.minutes }
+    const stored = advisorStored(out)
+    if (stored == null) {
       rest.delete("advisor")
     } else {
-      rest.set("advisor", entryCodec.value(trimmed))
+      rest.set("advisor", stored)
     }
     return rest
   })
@@ -139,8 +143,7 @@ function advisorValueWords(settings: AdvisorSettings): string {
   return settings.enabled ? `on \u{b7} ${advisorIntervalWords(settings.minutes)} \u{b7} ${ADVISOR_COMMAND} turns it on per chat` : "off"
 }
 
-function advisorReceiptWords(settings: AdvisorSettings): string uses files, shell {
-  const model = resolveAdvisorModel()
+function advisorReceiptWords(settings: AdvisorSettings, model: subModelSlots.SubModelResolution): string {
   const modelWords = model.origin == "unset" ? prompts.ADVISOR_NO_MODEL_WORDS : `advisor model ${model.model}`
   return settings.enabled ? `Advisor on \u{2014} a note ${advisorIntervalWords(settings.minutes)}; ${modelWords}` : `Advisor off \u{2014} no note is written and nothing is sent; ${modelWords}`
 }
