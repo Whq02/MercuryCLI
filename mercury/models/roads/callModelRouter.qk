@@ -49,7 +49,7 @@ door function signedIn(target: route.Target): string uses secrets {
         return ""
       }
     }
-    if (secrets.get(id) != null || (id == "anthropic" && oauthLifecycle.subscribed()) || (id == "openai" && openaiAccounts.subscribed()) || (id == "xai" && xaiOauth.subscribed()) || (id == "moonshot" && moonshotAccounts.connected()) || (id == "nous" && nousOauth.connected()) || (id == "huggingface" && huggingfaceAccounts.connected()) || (id == "meta" && metaAccounts.connected())) {
+    if (secrets.get(id) != null || (id == "anthropic" && oauthLifecycle.subscribed()) || (id == "openai" && openaiAccounts.subscribed()) || (id == "xai" && xaiOauth.subscribed()) || (id == "moonshot" && moonshotAccounts.connected()) || (id == "nous" && nousOauth.connected()) || (id == "huggingface" && huggingfaceAccounts.connected()) || (id == "meta" && metaAccounts.connected()) || (id == "openrouter" && openrouterAccounts.mintedSecret() != null)) {
       return ""
     }
   } catch {

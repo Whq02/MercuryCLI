@@ -37,6 +37,18 @@ function readCatalogueIfPending(family: string, force: bool): bool uses files, s
     openaiCatalogue.refreshOpenaiCatalogue(account.kind, force, clock.now())
     return true
   }
+  if (family == "openrouter") {
+    const account = openrouterAccounts.resolveOpenrouterAccount()
+    if (account == null || !catalogueGate.catalogueTrafficVerdict(family).allowed) {
+      return false
+    }
+    const cached = openrouterCatalogue.getCachedOpenrouterCatalogue(account.keySource)
+    if (!force && cached != null && !nothingUsable(cached.models.length, cached.lastError)) {
+      return false
+    }
+    openrouterCatalogue.refreshOpenrouterCatalogue(account.keySource, force, clock.now())
+    return true
+  }
   fail NotYet { asked: `roads/${family}: its catalogue as a line in laneRoads.qk` }
 }
 

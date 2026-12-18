@@ -1,5 +1,3 @@
-const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-
 door function signIn(name: string, device: bool): int uses files, screen, shell, network, random, clock, secrets {
   const id = signin.identify(name)
   if (id == null) {
@@ -22,79 +20,5 @@ door function signIn(name: string, device: bool): int uses files, screen, shell,
     SignInFlow.say(`${modelaccess.loginName(id)} signs in with a key: quicksilver login ${modelaccess.loginName(id)}.`)
     return 2
   }
-  const verifier = word(random.bytes(64))
-  const state = word(random.bytes(32))
-  const listener = authCodeListener.start()
-  if (listener.fd < 0) {
-    SignInFlow.say("No free port on 127.0.0.1 for the sign-in reply. Sign-in unchanged.")
-    return 1
-  }
-  const page = `https://openrouter.ai/auth?callback_url=http%3A%2F%2F127.0.0.1%3A${listener.port}%2Fcallback&code_challenge=${crypto.generateCodeChallenge(verifier)}&code_challenge_method=S256&state=${state}&key_label=Quicksilver`
-  SignInFlow.offer(page)
-  SignInFlow.waited("waiting", "", page, 0, "")
-  SignInFlow.say("Open this page on this computer to sign in to OpenRouter. Quicksilver waits 5 minutes for the reply.")
-  SignInFlow.say(page)
-  const got = authCodeListener.waitForAuthorization(listener.fd, state, "/callback", 300000, "OpenRouter", false)
-  network.close(listener.fd)
-  if (got == null) {
-    return 1
-  }
-  let why = ""
-  try {
-    const headers: Map<string, string> = new Map()
-    headers.set("content-type", "application/json")
-    const r = network.request({ method: "POST", url: "https://openrouter.ai/api/v1/auth/keys", headers: headers, body: `{"code":"${got.code}","code_verifier":"${verifier}","code_challenge_method":"S256"}`, timeoutMs: 15000 })
-    if (r.status == 200) {
-      return complete(got.fd, r.body)
-    }
-    why = `OpenRouter refused the code (HTTP ${r.status}).`
-  } catch (e: network.Unreachable) {
-    why = "The connection failed: openrouter.ai is unreachable."
-  } catch (e: network.TimedOut) {
-    why = "openrouter.ai did not answer in time."
-  } catch (e: network.Untrusted | network.Closed) {
-    why = "The connection to openrouter.ai failed."
-  }
-  return failed(got.fd, why)
+  return openrouterLogin.runOpenrouterConnect("browser")
 }
-
-function failed(fd: int, why: string): int uses screen, network, clock {
-  authCodeListener.answer(fd, 200, `Sign-in failed. ${why} Return to the terminal.`)
-  SignInFlow.say(`${why} Sign-in unchanged.`)
-  return 1
-}
-
-door function complete(fd: int, body: string): int uses screen, network, clock, secrets {
-  const minted = key(body)
-  if (minted == null) {
-    return failed(fd, "OpenRouter's reply held no key Quicksilver can save.")
-  }
-  const result = signin.store("openrouter", minted)
-  authCodeListener.answer(fd, 200, result == 0 ? "Signed in to OpenRouter. Return to the terminal." : "Sign-in was not saved. Return to the terminal.")
-  return result
-}
-
-function word(bytes: int[]): string {
-  let codes: int[] = []
-  for (const b of bytes) {
-    codes.push(LETTERS.charCodeAt(b & 63))
-  }
-  return String.fromCharCode(...codes)
-}
-
-function key(body: string): string | null {
-  try {
-    const value = json.parse(body)
-    if (value == null || value.kind != "map") {
-      return null
-    }
-    const found = value.map.get("key")
-    if (found == null || found.kind != "string" || found.string.length < 8 || found.string.length > 65536 || !signin.printable(found.string)) {
-      return null
-    }
-    return found.string
-  } catch (e: json.BadJson) {
-    return null
-  }
-}
-

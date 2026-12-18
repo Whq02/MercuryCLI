@@ -69,7 +69,7 @@ function ported(name: string, way: string): string {
   if (way == "key" || way == "coding" || way == "general") {
     return ""
   }
-  if ((way == "claudeai" && name == "anthropic") || (way == "subscription" && name == "openai") || (way == "browser" && name == "openrouter") || (way == "device" && deviceRuns.offers(name)) || (name == "moonshot" && way == "region")) {
+  if ((way == "claudeai" && name == "anthropic") || (way == "subscription" && name == "openai") || ((way == "browser" || way == "headless") && name == "openrouter") || (way == "device" && deviceRuns.offers(name)) || (name == "moonshot" && way == "region")) {
     return ""
   }
   return `not built yet \u{2014} waits for ${waitsFor(name, way)}`
@@ -236,7 +236,7 @@ door function wanted(): Wanted {
   }
   flow.pending = ""
   flow.field = ""
-  if (want.way == "key" || want.way == "browser" || want.way == "device") {
+  if (want.way == "key" || want.way == "browser" || want.way == "device" || want.way == "headless") {
     flow = { ...flow, running: true, cancel: false, lines: [], offered: "", receipt: "", status: -1, way: want.way, line: "", next: "" }
   }
   return want
@@ -452,7 +452,7 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
         flow = { ...flow, level: "region", leg: moonshotAccounts.KIMI_REGIONS.indexOf(flow.regionHeld) < 0 ? 0 : moonshotAccounts.KIMI_REGIONS.indexOf(flow.regionHeld), note: "" }
         return { position: 0 }
       }
-      flow = { ...flow, level: "card", pending: way == "device" ? "device" : "browser", lines: [], status: -1, field: "", note: "" }
+      flow = { ...flow, level: "card", pending: way == "device" || way == "headless" ? way : "browser", lines: [], status: -1, field: "", note: "" }
       return { position: 0, run: START_LINE }
     }
     flow = { ...flow, leg: stepped(flow.leg, arms.length, key, arms.length), note: "" }
@@ -522,14 +522,14 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
     return { position: 0 }
   }
   if (key.name == "escape") {
-    const stopped = flow.id != "openai" ? "" : flow.way == "browser" ? openaiLogin.OPENAI_CONNECT_STOPPED_RECEIPT : flow.way == "device" ? openaiLogin.OPENAI_DEVICE_STOPPED_RECEIPT : ""
+    const stopped = flow.id == "openrouter" && (flow.way == "browser" || flow.way == "headless") ? openrouterLogin.OPENROUTER_CONNECT_STOPPED_RECEIPT : flow.id != "openai" ? "" : flow.way == "browser" ? openaiLogin.OPENAI_CONNECT_STOPPED_RECEIPT : flow.way == "device" ? openaiLogin.OPENAI_DEVICE_STOPPED_RECEIPT : ""
     flow = stopped == "" ? { ...flow, cancel: true, next: "", level: home, field: "", note: "" } : { ...flow, cancel: true, next: "", level: "receipt", receipt: stopped, field: "", note: "" }
     return { position: 0 }
   }
   if (flow.field == "" && typed == "c") {
     return { position: 0, run: COPY_LINE }
   }
-  if (flow.way != "browser") {
+  if (flow.way != "browser" && flow.way != "headless") {
     return { position: 0 }
   }
   if (flow.field == "" && typed == "d" && flow.id == "openai") {
@@ -615,10 +615,10 @@ function chatgptInk(said: string, tok: mercuryTokens.Tokens): int {
   if (said.startsWith("https://") || said.startsWith("http://")) {
     return tok.info
   }
-  if (said == openaiLogin.OPENAI_VISIT_WORDS || said.includes(" \u{2192} sign in, then enter code ")) {
+  if (said == openaiLogin.OPENAI_VISIT_WORDS || said == openrouterLogin.OPENROUTER_URL_WORDS || said.includes(" \u{2192} sign in, then enter code ")) {
     return tok.textMuted
   }
-  return said.startsWith("loopback listener unavailable") ? tok.warning : tok.textSecondary
+  return said.startsWith("loopback listener unavailable") || said.startsWith("a loopback code was refused") ? tok.warning : tok.textSecondary
 }
 
 function field(label: string, typed: string, inner: int, tok: mercuryTokens.Tokens): string {
@@ -828,7 +828,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   }
   const spaced = view.way == "device" && (view.id == "nous" || view.id == "meta" || view.id == "orcarouter" || view.id == "xai")
   const coded = view.way == "device" && (view.id == "moonshot" || view.id == "huggingface")
-  const chatgpt = view.id == "openai" && (view.way == "browser" || view.way == "device")
+  const chatgpt = (view.id == "openai" && (view.way == "browser" || view.way == "device")) || (view.id == "openrouter" && (view.way == "browser" || view.way == "headless"))
   const cardPad = view.id == "moonshot" || coded || spaced || chatgpt ? " " : ""
   for (const said of view.lines) {
     if (said == "") {
@@ -844,10 +844,10 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   if (spaced) {
     rows.push("")
   }
-  if (view.way == "browser" && view.id != "openrouter" && !view.lines.includes(openaiLogin.OPENAI_EXCHANGING_WORDS)) {
-    rows.push(cardPad + field(view.id == "anthropic" ? "Paste code here if prompted > " : "or paste the redirected URL: ", view.typed, inner - cardPad.length, tok))
+  if ((view.way == "browser" || view.way == "headless") && !view.lines.includes(openaiLogin.OPENAI_EXCHANGING_WORDS) && !view.lines.includes(openrouterLogin.OPENROUTER_EXCHANGING_WORDS)) {
+    rows.push(cardPad + field(view.id == "anthropic" ? "Paste code here if prompted > " : view.way == "headless" ? "paste the code: " : "or paste the redirected URL: ", view.typed, inner - cardPad.length, tok))
   }
-  const hint = view.way == "browser" ? `c copies the URL${view.id == "openai" ? " \u{b7} d device code (headless)" : ""} \u{b7} ESC cancels.` : coded ? "c copies the URL \u{b7} ESC cancels." : spaced ? "c copies the URL \u{b7} esc cancels" : view.way == "device" && (view.id != "openai" || view.offered != "") ? "Waiting for approval\u{2026} c copies the code \u{b7} ESC stops watching." : ""
+  const hint = view.way == "browser" || view.way == "headless" ? `c copies the URL${view.id == "openai" ? " \u{b7} d device code (headless)" : ""} \u{b7} ESC cancels.` : coded ? "c copies the URL \u{b7} ESC cancels." : spaced ? "c copies the URL \u{b7} esc cancels" : view.way == "device" && (view.id != "openai" || view.offered != "") ? "Waiting for approval\u{2026} c copies the code \u{b7} ESC stops watching." : ""
   if (hint != "") {
     rows.push(cardPad + color.paint(hint, tok.textMuted))
   }

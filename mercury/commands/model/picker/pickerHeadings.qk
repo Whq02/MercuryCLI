@@ -104,7 +104,11 @@ function providerDoorAccount(slot: accountSlots.AccountSlot, identity: string | 
   if (email != null) {
     return email
   }
-  return slot.identity.includes("@") ? slot.identity : null
+  if (slot.identity.includes("@")) {
+    return slot.identity
+  }
+  const at = slot.identity.lastIndexOf("\u{2026}")
+  return at < 0 || slot.identity.slice(at).includes(" ") ? null : slot.identity.slice(at)
 }
 
 function signedInDoorsOf(family: string, slots: accountSlots.AccountSlot[], identity: string | null, shown: bool): modelPickerGroups.ProviderDoor[] {
