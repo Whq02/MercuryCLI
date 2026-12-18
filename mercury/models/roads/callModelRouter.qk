@@ -182,7 +182,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   if (target.family == "zen" && target.wire == "responses") {
     return driver.openWith({ ...planned, systemText: zenResponsesTransport.zenSystemText(contract, target.model) }, target, headers, streamWindows(target, request), sender, road, bases, slot)
   }
-  const chatSystem = target.wire == "completions" || target.wire == "generatecontent" || target.wire == "connectwire" || target.wire == "interactions" ? prepare.chatSystemOf(contract, target.family, false) : null
+  const chatSystem = target.wire == "completions" || target.wire == "generatecontent" || target.wire == "connectwire" || target.wire == "interactions" ? prepare.chatSystemOf(contract, target.family, geminiPrefix.geminiPrefixDiscipline(target) || (target.family == "openrouter" && openrouterCache.openrouterCachesDeveloperInput(target.model))) : null
   return driver.openWith({ ...planned, chatSystem }, bound, headers, streamWindows(target, request), sender, road, bases, slot)
 }
 
