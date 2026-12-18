@@ -1,0 +1,79 @@
+const MAX_FETCH_PAGE_CHARS = 38000
+
+type Slice = { text: string, notice: string, end: int }
+
+failure PageRange { message: string }
+
+type At = { byte: int, split: bool }
+
+function unitsTo(text: string, byte: int): int {
+  return extractHtml.units(text.slice(0, byte))
+}
+
+function byteAt(text: string, unit: int): At {
+  let units = 0
+  let i = 0
+  while (i < text.length && units < unit) {
+    const c = text.charCodeAt(i)
+    const w = c < 0x80 ? 1 : c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : c >= 0xc0 ? 2 : 1
+    const u = w == 4 ? 2 : 1
+    if (units + u > unit) {
+      return { byte: i, split: true }
+    }
+    units += u
+    i += w
+  }
+  return { byte: i, split: false }
+}
+
+function headEnd(text: string, maxBytes: int): int {
+  let limit = byteAt(text, MAX_FETCH_PAGE_CHARS).byte
+  if (maxBytes > 0 && limit > maxBytes) {
+    limit = maxBytes
+    while (limit > 0 && limit < text.length && text.charCodeAt(limit) >= 0x80 && text.charCodeAt(limit) < 0xc0) {
+      limit -= 1
+    }
+  }
+  if (limit >= text.length) {
+    return text.length
+  }
+  const limitUnits = unitsTo(text, limit)
+  const paraFloor = byteAt(text, limitUnits * 7 / 10).byte
+  const paraIdx = text.lastIndexOf("\n\n", limit - 2 > 0 ? limit - 2 : 0)
+  if (paraIdx >= paraFloor && paraIdx != -1) {
+    return paraIdx
+  }
+  const lineFloor = byteAt(text, limitUnits * 45 / 100).byte
+  const lineIdx = text.lastIndexOf("\n", limit)
+  if (lineIdx >= lineFloor && lineIdx != -1) {
+    return lineIdx
+  }
+  return cutOutput.snapSentenceOrWordEnd(text, limit)
+}
+
+function pageSlice(markdown: string, from: int, maxBytes: int): Slice fails PageRange {
+  const total = extractHtml.units(markdown)
+  if (from < 0 || from > total) {
+    fail PageRange { message: prompts.webFetchFromRange(total) }
+  }
+  const start = byteAt(markdown, from)
+  if (start.split) {
+    fail PageRange { message: prompts.webFetchFromSplits(from - 1) }
+  }
+  const remainder = markdown.slice(start.byte)
+  let endByte = remainder.length
+  const remainderUnits = total - from
+  if (remainderUnits > MAX_FETCH_PAGE_CHARS || maxBytes > 0 && remainder.length > maxBytes) {
+    endByte = headEnd(remainder, maxBytes)
+    const fence = cutOutput.fenceStateOf(remainder.slice(0, endByte))
+    if (fence.open && fence.openedLineStart >= endByte / 4) {
+      endByte = fence.openedLineStart > 0 && remainder[fence.openedLineStart - 1] == "\n" ? fence.openedLineStart - 1 : fence.openedLineStart
+    }
+  }
+  const text = remainder.slice(0, endByte)
+  const shown = extractHtml.units(text)
+  const end = from + shown
+  const estimate = (shown + 3) / 4
+  const continuation = end < total ? prompts.webFetchPageContinues(end, total) : prompts.WEB_FETCH_END_OF_PAGE
+  return { text, end, notice: prompts.webFetchPageSlice(from, end, shown, total, estimate, continuation) }
+}

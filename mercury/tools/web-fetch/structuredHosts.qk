@@ -1,0 +1,1048 @@
+const MAX_API_BYTES = 2097152
+const MAX_API_REDIRECTS = 3
+const MAX_BODY_CHARS = 16000
+const MAX_README_CHARS = 24000
+const MAX_COMMENT_CHARS = 4000
+const MAX_LIST_ITEMS = 20
+const MAX_COMMENTS = 5
+
+const GITHUB_RESERVED = [
+  "about", "account", "apps", "blog", "codespaces", "collections", "contact", "customer-stories",
+  "dashboard", "developers", "discussions", "enterprise", "events", "explore", "features",
+  "gist", "gists", "git-guides", "join", "login", "logout", "new", "notifications",
+  "orgs", "organizations", "pricing", "pulls", "issues", "readme", "search", "security",
+  "session", "settings", "signup", "site", "sponsors", "topics", "trending", "users", "watching",
+]
+
+type Target = { source: string, kind: string, owner: string, repo: string, number: string, name: string, version: string }
+
+type ApiRead = { ok: bool, oversize: bool, status: int, statusText: string, bytes: int, text: string, contentType: string, headers: Map<string, string> }
+
+function untargeted(): Target {
+  return { source: "", kind: "", owner: "", repo: "", number: "", name: "", version: "" }
+}
+
+function label(source: string): string {
+  for (const pair of prompts.STRUCTURED_LABELS) {
+    if (pair[0] == source) {
+      return pair[1]
+    }
+  }
+  return source
+}
+
+function terms(source: string): string {
+  for (const pair of prompts.STRUCTURED_TERMS) {
+    if (pair[0] == source) {
+      return pair[1]
+    }
+  }
+  return ""
+}
+
+function interval(source: string): int {
+  return source == "arxiv" ? 3000 : 1000
+}
+
+function obj(v: json.Value): Map<string, json.Value> {
+  return v != null && v.kind == "map" ? v.map : new Map()
+}
+
+function at(m: Map<string, json.Value>, key: string): json.Value {
+  return m.get(key)
+}
+
+function str(v: json.Value): string {
+  return v != null && v.kind == "string" ? jsSpace.trim(v.string) : ""
+}
+
+function num(v: json.Value): string {
+  if (v != null && v.kind == "int") {
+    return `${v.int}`
+  }
+  if (v != null && v.kind == "decimal") {
+    const read = parseNumber(v.literal)
+    return read == null ? "" : `${read}`
+  }
+  return ""
+}
+
+function strings(v: json.Value): string[] {
+  let out: string[] = []
+  if (v != null && v.kind == "list") {
+    for (const item of v.list) {
+      if (item != null && item.kind == "string") {
+        out.push(item.string)
+      }
+    }
+  }
+  return out
+}
+
+function maps(v: json.Value): Map<string, json.Value>[] {
+  let out: Map<string, json.Value>[] = []
+  if (v != null && v.kind == "list") {
+    for (const item of v.list) {
+      out.push(obj(item))
+    }
+  }
+  return out
+}
+
+function first(items: string[], count: int): string[] {
+  return items.length > count ? items.slice(0, count) : items
+}
+
+function clip(text: string, limit: int): string {
+  const cleaned = jsSpace.trim(text.split("\r\n").join("\n"))
+  return cutOutput.cutForModel(cleaned, limit, 1.0, "")
+}
+
+function allowed(text: string, chars: string, firstChars: string): bool {
+  if (text == "") {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    const alnum = c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57
+    if (!(alnum || (i == 0 ? firstChars : chars).includes(text[i]))) {
+      return false
+    }
+  }
+  return true
+}
+
+function digits(text: string): bool {
+  if (text == "") {
+    return false
+  }
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) < 48 || text.charCodeAt(i) > 57) {
+      return false
+    }
+  }
+  return true
+}
+
+function npmName(text: string): bool {
+  return allowed(text, "-._~", "-~")
+}
+
+function scopeName(text: string): bool {
+  return text.startsWith("@") && text.length > 1 && npmName(text.slice(1))
+}
+
+function arxivId(raw: string): bool {
+  let id = raw
+  const v = id.lastIndexOf("v")
+  if (v > 0 && digits(id.slice(v + 1))) {
+    id = id.slice(0, v)
+  }
+  const dot = id.indexOf(".")
+  if (dot == 4 && digits(id.slice(0, 4)) && digits(id.slice(5)) && id.length - 5 >= 4 && id.length - 5 <= 5) {
+    return true
+  }
+  const slash = id.indexOf("/")
+  if (slash <= 0 || id.length - slash - 1 != 7 || !digits(id.slice(slash + 1))) {
+    return false
+  }
+  const archive = id.slice(0, slash)
+  const point = archive.indexOf(".")
+  const name = point == -1 ? archive : archive.slice(0, point)
+  if (!allowed(name, "-", "-") || digits(name.split("-").join(""))) {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    if (!(c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 45)) {
+      return false
+    }
+  }
+  if (point != -1) {
+    const sub = archive.slice(point + 1)
+    return sub.length == 2 && sub.toUpperCase() == sub && allowed(sub, "", "")
+  }
+  return true
+}
+
+function classify(raw: string): Target {
+  const parsed = webUrl.parse(raw)
+  if (parsed == null || parsed.port != "") {
+    return untargeted()
+  }
+  const host = parsed.hostname.startsWith("www.") ? parsed.hostname.slice(4) : parsed.hostname
+  const decoded = webUrl.decodeURIComponent(parsed.pathname)
+  if (decoded == null || decoded.includes("\u{0}") || decoded.includes("\\")) {
+    return untargeted()
+  }
+  let parts: string[] = []
+  for (const part of decoded.split("/")) {
+    if (part == "..") {
+      return untargeted()
+    }
+    if (part != "") {
+      parts.push(part)
+    }
+  }
+  if (host == "github.com") {
+    if (parts.length >= 2) {
+      const owner = parts[0]
+      const repo = parts[1].toLowerCase().endsWith(".git") ? parts[1].slice(0, parts[1].length - 4) : parts[1]
+      if (!allowed(owner, "_.-", "_.-") || !allowed(repo, "_.-", "_.-") || GITHUB_RESERVED.includes(owner.toLowerCase())) {
+        return untargeted()
+      }
+      if (parts.length == 2) {
+        return { ...untargeted(), source: "github", kind: "repo", owner, repo }
+      }
+      if (parts.length == 4 && (parts[2] == "issues" || parts[2] == "pull") && digits(parts[3])) {
+        return { ...untargeted(), source: "github", kind: parts[2] == "issues" ? "issue" : "pull", owner, repo, number: parts[3] }
+      }
+    }
+    return untargeted()
+  }
+  if (host == "npmjs.com") {
+    if (parts.length < 2 || parts[0] != "package") {
+      return untargeted()
+    }
+    if (parts[1].startsWith("@")) {
+      if (parts.length == 3 && scopeName(parts[1]) && npmName(parts[2])) {
+        return { ...untargeted(), source: "npm", name: `${parts[1]}/${parts[2]}` }
+      }
+      if (parts.length == 5 && parts[3] == "v" && scopeName(parts[1]) && npmName(parts[2]) && allowed(parts[4], ".+_-", ".+_-")) {
+        return { ...untargeted(), source: "npm", name: `${parts[1]}/${parts[2]}`, version: parts[4] }
+      }
+      return untargeted()
+    }
+    if (parts.length == 2 && npmName(parts[1])) {
+      return { ...untargeted(), source: "npm", name: parts[1] }
+    }
+    if (parts.length == 4 && parts[2] == "v" && npmName(parts[1]) && allowed(parts[3], ".+_-", ".+_-")) {
+      return { ...untargeted(), source: "npm", name: parts[1], version: parts[3] }
+    }
+    return untargeted()
+  }
+  if (host == "pypi.org") {
+    if ((parts.length == 2 || parts.length == 3) && (parts[0] == "project" || parts[0] == "pypi")) {
+      const project = parts[1]
+      if (!allowed(project, "._-", "")) {
+        return untargeted()
+      }
+      if (parts.length == 2) {
+        return { ...untargeted(), source: "pypi", name: project }
+      }
+      if (parts[2] == "json") {
+        return untargeted()
+      }
+      if (allowed(parts[2], ".+!_-", ".+!_-")) {
+        return { ...untargeted(), source: "pypi", name: project, version: parts[2] }
+      }
+    }
+    return untargeted()
+  }
+  if (host == "crates.io") {
+    if ((parts.length == 2 || parts.length == 3) && parts[0] == "crates") {
+      const crate = parts[1]
+      if (!allowed(crate, "_-", "")) {
+        return untargeted()
+      }
+      if (parts.length == 2) {
+        return { ...untargeted(), source: "crates", name: crate }
+      }
+      if (allowed(parts[2], ".+_-", ".+_-")) {
+        return { ...untargeted(), source: "crates", name: crate, version: parts[2] }
+      }
+    }
+    return untargeted()
+  }
+  if (host == "arxiv.org") {
+    if ((parts.length == 2 || parts.length == 3) && parts[0] == "abs") {
+      let id = parts.slice(1).join("/")
+      if (id.toLowerCase().endsWith(".pdf")) {
+        id = id.slice(0, id.length - 4)
+      }
+      if (arxivId(id)) {
+        return { ...untargeted(), source: "arxiv", name: id }
+      }
+    }
+    return untargeted()
+  }
+  if (host == "stackoverflow.com") {
+    if (parts.length >= 2 && (parts[0] == "questions" || parts[0] == "q") && digits(parts[1])) {
+      return { ...untargeted(), source: "stackoverflow", number: parts[1] }
+    }
+  }
+  return untargeted()
+}
+
+function arxivPaperUrl(raw: string): string {
+  const parsed = webUrl.parse(raw)
+  if (parsed == null || !parsed.pathname.startsWith("/pdf/")) {
+    return ""
+  }
+  const abs = { ...parsed, pathname: `/abs/${parsed.pathname.slice(5)}` }
+  const target = classify(webUrl.href(abs))
+  return target.source == "arxiv" ? `${webUrl.origin(parsed)}/pdf/${target.name}` : ""
+}
+
+function fallThrough(oversize: bool): ApiRead {
+  return { ok: false, oversize, status: 0, statusText: "", bytes: 0, text: "", contentType: "", headers: new Map() }
+}
+
+function fetchApiEndpoint(source: string, apiUrl: string, accept: string, mode: string, redirects: int): ApiRead uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
+  const url = webUrl.parse(apiUrl)
+  if (url == null) {
+    return fallThrough(false)
+  }
+  privateHost.metadataSafeAddresses(url)
+  const key = `structured:${source}`
+  const wait = fetchPacing.turn(key, interval(source))
+  if (wait > 0) {
+    fail fetchErrors.FetchRefused { code: 429, message: prompts.structuredCooling(label(source), (wait + 999) / 1000) }
+  }
+  let headers: Map<string, string> = { Accept: accept, "User-Agent": webUserAgent.webUserAgent() }
+  if (source == "github") {
+    headers.set("X-GitHub-Api-Version", "2022-11-28")
+  }
+  let response: network.Response = { status: 0, headers: new Map(), body: "" }
+  try {
+    response = network.request({ method: "GET", url: apiUrl, headers, timeoutMs: 20000 })
+  } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
+    return fallThrough(false)
+  }
+  const status = response.status
+  if (status == 403 && fetchTransport.header(response.headers, "x-proxy-error") == "blocked-by-allowlist") {
+    return fallThrough(false)
+  }
+  if (status >= 300 && status < 400) {
+    const location = fetchTransport.header(response.headers, "location")
+    const target = webUrl.resolve(location, url)
+    const next = target == null ? "" : webUrl.href(target)
+    const nextHost = target == null ? "unknown" : target.hostname
+    if (target != null) {
+      privateHost.metadataSafeAddresses(target)
+    }
+    if (next != "" && fetchTransport.permittedFetchRedirect(apiUrl, next)) {
+      if (redirects >= MAX_API_REDIRECTS) {
+        fail fetchErrors.FetchRefused { code: status, message: prompts.structuredTooManyRedirects(label(source), MAX_API_REDIRECTS) }
+      }
+      return fetchApiEndpoint(source, next, accept, mode, redirects + 1)
+    }
+    fail fetchErrors.FetchRefused { code: status, message: prompts.structuredRedirected(label(source), status, nextHost) }
+  }
+  if (status == 429 || status == 503 || status == 403) {
+    let retry = fetchTransport.header(response.headers, "retry-after")
+    const reset = fetchTransport.header(response.headers, "x-ratelimit-reset")
+    if (retry == "" && digits(reset)) {
+      const left = (parseInt(reset) ?? 0) - clock.now() / 1000
+      retry = `${left > 1 ? left : 1}`
+    }
+    const delay = fetchPacing.refuse(key, retry, clock.now())
+    fail fetchErrors.FetchRefused { code: status, message: prompts.structuredLimited(label(source), status, (delay + 999) / 1000) }
+  }
+  if (status == 404 && mode != "optional") {
+    return fallThrough(false)
+  }
+  if (status < 200 || status >= 300) {
+    if (mode == "optional") {
+      return fallThrough(false)
+    }
+    fail fetchErrors.FetchRefused { code: status, message: prompts.structuredCannotServe(label(source), status) }
+  }
+  if (response.body.length > MAX_API_BYTES) {
+    if (mode != "required") {
+      return fallThrough(true)
+    }
+    fail fetchErrors.FetchRefused { code: 413, message: prompts.structuredOversize(label(source), MAX_API_BYTES) }
+  }
+  if (fetchPacing.remaining(key, clock.now()) == 0) {
+    fetchPacing.answered(key)
+  }
+  const phrase = metadataProxy.statusPhrase(status)
+  return { ok: true, oversize: false, status, statusText: phrase == "" ? "OK" : phrase, bytes: response.body.length, text: utf8.repair(response.body), contentType: fetchTransport.header(response.headers, "content-type").toLowerCase(), headers: response.headers }
+}
+
+function startsWithTag(text: string): bool {
+  return text.slice(jsSpace.leading(text)).startsWith("<")
+}
+
+function parseJsonBody(source: string, res: ApiRead): Map<string, json.Value> fails fetchErrors.FetchRefused {
+  const value = parseJsonArrayOrObject(source, res)
+  if (value == null || value.kind != "map") {
+    fail fetchErrors.FetchRefused { code: 502, message: prompts.structuredShape(label(source)) }
+  }
+  return value.map
+}
+
+function parseJsonArrayOrObject(source: string, res: ApiRead): json.Value fails fetchErrors.FetchRefused {
+  if (res.contentType.includes("text/html") || startsWithTag(res.text)) {
+    fail fetchErrors.FetchRefused { code: 502, message: prompts.structuredHtml(label(source)) }
+  }
+  try {
+    return json.parse(res.text)
+  } catch (e: json.BadJson | json.Mismatch) {
+    fail fetchErrors.FetchRefused { code: 502, message: prompts.structuredBadJson(label(source)) }
+  }
+}
+
+function result(res: ApiRead, extra: int, lines: string[], contentType: string, source: string): fetchContent.FetchedContent {
+  return { bytes: res.bytes + extra, code: res.status, codeText: res.statusText, content: lines.join("\n"), contentType, notice: terms(source), persistedPath: "", persistedSize: 0 }
+}
+
+function bulleted(mut lines: string[], meta: string[]) {
+  if (meta.length > 0) {
+    lines.push("")
+    for (const m of meta) {
+      lines.push(`- ${m}`)
+    }
+  }
+}
+
+function github(target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
+  const base = `https://api.github.com/repos/${webUrl.encodeURIComponent(target.owner)}/${webUrl.encodeURIComponent(target.repo)}`
+  if (target.kind == "repo") {
+    const repoRes = fetchApiEndpoint("github", base, "application/vnd.github+json", "required", 0)
+    if (!repoRes.ok) {
+      return null
+    }
+    const repo = parseJsonBody("github", repoRes)
+    const fullName = str(at(repo, "full_name")) == "" ? `${target.owner}/${target.repo}` : str(at(repo, "full_name"))
+    const desc = str(at(repo, "description"))
+    const license = str(at(obj(at(repo, "license")), "spdx_id")) == "" ? str(at(obj(at(repo, "license")), "name")) : str(at(obj(at(repo, "license")), "spdx_id"))
+    const topics = first(strings(at(repo, "topics")), MAX_LIST_ITEMS)
+    let readmeText = ""
+    let readmeBytes = 0
+    const readmeRes = fetchApiEndpoint("github", `${base}/readme`, "application/vnd.github+json", "optional", 0)
+    if (readmeRes.ok) {
+      readmeBytes = readmeRes.bytes
+      try {
+        const readme = parseJsonBody("github", readmeRes)
+        const encoded = str(at(readme, "content"))
+        if (encoded != "" && str(at(readme, "encoding")).toLowerCase() == "base64") {
+          const decoded = wirebase64.decode(jsSpace.collapse(encoded).split(" ").join(""))
+          if (decoded != null && decoded.length <= MAX_API_BYTES) {
+            readmeText = clip(utf8.repair(String.fromCharCode(...decoded)), MAX_README_CHARS)
+          }
+        }
+      } catch (e: fetchErrors.FetchRefused) {
+        readmeText = ""
+      }
+    }
+    let lines = [`# ${fullName}`]
+    if (desc != "") {
+      lines.push("")
+      lines.push(desc)
+    }
+    let meta: string[] = []
+    const language = str(at(repo, "language"))
+    if (language != "") {
+      meta.push(`Language: ${language}`)
+    }
+    if (license != "") {
+      meta.push(`License: ${license}`)
+    }
+    const branch = str(at(repo, "default_branch"))
+    if (branch != "") {
+      meta.push(`Default branch: ${branch}`)
+    }
+    for (const [key, word] of [["stargazers_count", "Stars"], ["forks_count", "Forks"], ["open_issues_count", "Open issues"]]) {
+      const n = num(at(repo, key))
+      if (n != "") {
+        meta.push(`${word}: ${n}`)
+      }
+    }
+    const archived = at(repo, "archived")
+    if (archived != null && archived.kind == "bool" && archived.bool) {
+      meta.push("Status: archived")
+    }
+    const homepage = str(at(repo, "homepage"))
+    if (homepage != "") {
+      meta.push(`Homepage: ${homepage}`)
+    }
+    if (topics.length > 0) {
+      meta.push(`Topics: ${topics.join(", ")}`)
+    }
+    bulleted(lines, meta)
+    if (readmeText != "") {
+      lines.push("")
+      lines.push("## README")
+      lines.push("")
+      lines.push(readmeText)
+    }
+    return result(repoRes, readmeBytes, lines, "application/json", "github")
+  }
+  const endpoint = target.kind == "pull" ? `${base}/pulls/${target.number}` : `${base}/issues/${target.number}`
+  const itemRes = fetchApiEndpoint("github", endpoint, "application/vnd.github+json", "required", 0)
+  if (!itemRes.ok) {
+    return null
+  }
+  const item = parseJsonBody("github", itemRes)
+  const kindWord = target.kind == "pull" ? "Pull request" : "Issue"
+  const title = str(at(item, "title")) == "" ? `${kindWord} #${target.number}` : str(at(item, "title"))
+  const state = str(at(item, "state")) == "" ? "unknown" : str(at(item, "state"))
+  const mergedValue = at(item, "merged")
+  const draftValue = at(item, "draft")
+  const merged = mergedValue != null && mergedValue.kind == "bool" && mergedValue.bool
+  const draft = draftValue != null && draftValue.kind == "bool" && draftValue.bool
+  let labels: string[] = []
+  const rawLabels = at(item, "labels")
+  if (rawLabels != null && rawLabels.kind == "list") {
+    for (const l of rawLabels.list) {
+      const name = l != null && l.kind == "string" ? l.string : str(at(obj(l), "name"))
+      if (name != "" && labels.length < MAX_LIST_ITEMS) {
+        labels.push(name)
+      }
+    }
+  }
+  const body = clip(str(at(item, "body")), MAX_BODY_CHARS)
+  let lines = [`# ${title} (${target.owner}/${target.repo}#${target.number})`, "", `- Kind: ${kindWord}`, `- State: ${merged ? "merged" : draft ? `${state} (draft)` : state}`]
+  const author = str(at(obj(at(item, "user")), "login"))
+  if (author != "") {
+    lines.push(`- Author: ${author}`)
+  }
+  const created = str(at(item, "created_at"))
+  if (created != "") {
+    lines.push(`- Created: ${created}`)
+  }
+  if (target.kind == "pull") {
+    const head = str(at(obj(at(item, "head")), "label")) == "" ? str(at(obj(at(item, "head")), "ref")) : str(at(obj(at(item, "head")), "label"))
+    const baseRef = str(at(obj(at(item, "base")), "label")) == "" ? str(at(obj(at(item, "base")), "ref")) : str(at(obj(at(item, "base")), "label"))
+    if (head != "" && baseRef != "") {
+      lines.push(`- Branches: ${head} -> ${baseRef}`)
+    }
+    const commits = num(at(item, "commits"))
+    const changed = num(at(item, "changed_files"))
+    if (commits != "" || changed != "") {
+      lines.push(`- Diff: ${commits == "" ? "0" : commits} commits, ${changed == "" ? "0" : changed} files (+${num(at(item, "additions")) == "" ? "0" : num(at(item, "additions"))} / -${num(at(item, "deletions")) == "" ? "0" : num(at(item, "deletions"))})`)
+    }
+  }
+  if (labels.length > 0) {
+    lines.push(`- Labels: ${labels.join(", ")}`)
+  }
+  if (body != "") {
+    lines.push("")
+    lines.push("## Description")
+    lines.push("")
+    lines.push(body)
+  }
+  let commentBytes = 0
+  const comments = num(at(item, "comments"))
+  if (comments != "" && comments != "0") {
+    const commentsRes = fetchApiEndpoint("github", `${base}/issues/${target.number}/comments?per_page=${MAX_COMMENTS}`, "application/vnd.github+json", "optional", 0)
+    if (commentsRes.ok) {
+      commentBytes = commentsRes.bytes
+      try {
+        const raw = parseJsonArrayOrObject("github", commentsRes)
+        const list = maps(raw)
+        if (raw != null && raw.kind == "list" && list.length > 0) {
+          lines.push("")
+          lines.push("## Comments")
+          for (const c of list.slice(0, MAX_COMMENTS)) {
+            const who = str(at(obj(at(c, "user")), "login")) == "" ? "user" : str(at(obj(at(c, "user")), "login"))
+            const when = str(at(c, "created_at"))
+            const text = clip(str(at(c, "body")), MAX_COMMENT_CHARS)
+            if (text != "") {
+              lines.push("")
+              lines.push(`### ${who}${when == "" ? "" : ` (${when})`}`)
+              lines.push("")
+              lines.push(text)
+            }
+          }
+        }
+      } catch (e: fetchErrors.FetchRefused) {
+        commentBytes = 0
+      }
+    }
+  }
+  return result(itemRes, commentBytes, lines, "application/json", "github")
+}
+
+function npm(target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
+  const slash = target.name.indexOf("/")
+  const encoded = target.name.startsWith("@") && slash > 0 ? `@${webUrl.encodeURIComponent(target.name.slice(1, slash))}%2F${webUrl.encodeURIComponent(target.name.slice(slash + 1))}` : webUrl.encodeURIComponent(target.name)
+  const apiUrl = `https://registry.npmjs.org/${encoded}`
+  let res = fetchApiEndpoint("npm", apiUrl, "application/json", "registry", 0)
+  let packument: Map<string, json.Value> = new Map()
+  if (!res.ok && res.oversize) {
+    res = fetchApiEndpoint("npm", `${apiUrl}/${webUrl.encodeURIComponent(target.version == "" ? "latest" : target.version)}`, "application/json", "required", 0)
+    if (!res.ok) {
+      return null
+    }
+    const doc = parseJsonBody("npm", res)
+    const docVersion = str(at(doc, "version"))
+    let tags: Map<string, json.Value> = new Map()
+    if (target.version == "") {
+      tags.set("latest", { kind: "string", string: docVersion })
+    }
+    let versions: Map<string, json.Value> = new Map()
+    versions.set(docVersion, { kind: "map", map: doc })
+    packument.set("name", at(doc, "name"))
+    packument.set("dist-tags", { kind: "map", map: tags })
+    packument.set("versions", { kind: "map", map: versions })
+    packument.set("readme", at(doc, "readme"))
+  } else {
+    if (!res.ok) {
+      return null
+    }
+    packument = parseJsonBody("npm", res)
+  }
+  const name = str(at(packument, "name")) == "" ? target.name : str(at(packument, "name"))
+  const latest = str(at(obj(at(packument, "dist-tags")), "latest"))
+  const versions = obj(at(packument, "versions"))
+  let chosen = target.version
+  if (chosen == "") {
+    chosen = latest
+    if (chosen == "") {
+      const keys = versions.keys()
+      chosen = keys.length == 0 ? "" : keys[keys.length - 1]
+    }
+  }
+  const empty: Map<string, json.Value> = new Map()
+  const verObj = chosen == "" ? empty : obj(versions.get(chosen))
+  const desc = str(at(verObj, "description")) == "" ? str(at(packument, "description")) : str(at(verObj, "description"))
+  const verLicense = at(verObj, "license")
+  const pkgLicense = at(packument, "license")
+  let license = ""
+  if (verLicense != null && verLicense.kind == "string") {
+    license = verLicense.string
+  } else if (pkgLicense != null && pkgLicense.kind == "string") {
+    license = pkgLicense.string
+  } else {
+    license = str(at(obj(verLicense), "type")) == "" ? str(at(obj(pkgLicense), "type")) : str(at(obj(verLicense), "type"))
+  }
+  const homepage = str(at(verObj, "homepage")) == "" ? str(at(packument, "homepage")) : str(at(verObj, "homepage"))
+  let repository = at(verObj, "repository")
+  if (repository == null) {
+    repository = at(packument, "repository")
+  }
+  const repoUrl = str(at(obj(repository), "url")) != "" ? str(at(obj(repository), "url")) : str(repository)
+  const verKeywords = at(verObj, "keywords")
+  const keywords = first(verKeywords != null && verKeywords.kind == "list" ? strings(verKeywords) : strings(at(packument, "keywords")), MAX_LIST_ITEMS)
+  const dependencies = obj(at(verObj, "dependencies")).keys()
+  const readmeRaw = str(at(verObj, "readme")) == "" ? str(at(packument, "readme")) : str(at(verObj, "readme"))
+  const readme = clip(readmeRaw, MAX_README_CHARS)
+  let lines = [`# ${name}${chosen == "" ? "" : ` (${chosen})`}`]
+  if (desc != "") {
+    lines.push("")
+    lines.push(desc)
+  }
+  let meta: string[] = []
+  if (chosen != "") {
+    meta.push(`Version: ${chosen}`)
+  }
+  if (latest != "" && latest != chosen) {
+    meta.push(`Latest: ${latest}`)
+  }
+  if (license != "") {
+    meta.push(`License: ${license}`)
+  }
+  if (homepage != "") {
+    meta.push(`Homepage: ${homepage}`)
+  }
+  if (repoUrl != "") {
+    meta.push(`Repository: ${repoUrl}`)
+  }
+  if (keywords.length > 0) {
+    meta.push(`Keywords: ${keywords.join(", ")}`)
+  }
+  if (dependencies.length > 0) {
+    meta.push(`Dependencies (${dependencies.length}): ${first(dependencies, MAX_LIST_ITEMS).join(", ")}`)
+  }
+  bulleted(lines, meta)
+  if (readme != "") {
+    lines.push("")
+    lines.push("## README")
+    lines.push("")
+    lines.push(readme)
+  }
+  return result(res, 0, lines, "application/json", "npm")
+}
+
+function pypi(target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
+  const apiUrl = target.version != "" ? `https://pypi.org/pypi/${webUrl.encodeURIComponent(target.name)}/${webUrl.encodeURIComponent(target.version)}/json` : `https://pypi.org/pypi/${webUrl.encodeURIComponent(target.name)}/json`
+  const res = fetchApiEndpoint("pypi", apiUrl, "application/json", "registry", 0)
+  if (!res.ok) {
+    return null
+  }
+  const info = obj(at(parseJsonBody("pypi", res), "info"))
+  const name = str(at(info, "name")) == "" ? target.name : str(at(info, "name"))
+  const version = str(at(info, "version")) == "" ? target.version : str(at(info, "version"))
+  const summary = str(at(info, "summary"))
+  const license = str(at(info, "license_expression")) == "" ? str(at(info, "license")) : str(at(info, "license_expression"))
+  const requiresPython = str(at(info, "requires_python"))
+  const homePage = str(at(info, "home_page")) == "" ? str(at(info, "project_url")) : str(at(info, "home_page"))
+  const requiresDist = first(strings(at(info, "requires_dist")), MAX_LIST_ITEMS)
+  const description = clip(str(at(info, "description")), MAX_README_CHARS)
+  let lines = [`# ${name}${version == "" ? "" : ` (${version})`}`]
+  if (summary != "") {
+    lines.push("")
+    lines.push(summary)
+  }
+  let meta: string[] = []
+  if (version != "") {
+    meta.push(`Version: ${version}`)
+  }
+  if (license != "") {
+    meta.push(`License: ${license}`)
+  }
+  if (requiresPython != "") {
+    meta.push(`Requires Python: ${requiresPython}`)
+  }
+  if (homePage != "") {
+    meta.push(`Homepage: ${homePage}`)
+  }
+  let shown = 0
+  for (const [label, url] of obj(at(info, "project_urls"))) {
+    if (shown >= 6) {
+      break
+    }
+    shown += 1
+    if (url != null && url.kind == "string" && jsSpace.trim(url.string) != "") {
+      meta.push(`${label}: ${jsSpace.trim(url.string)}`)
+    }
+  }
+  if (requiresDist.length > 0) {
+    meta.push(`Dependencies: ${requiresDist.join("; ")}`)
+  }
+  bulleted(lines, meta)
+  if (description != "") {
+    lines.push("")
+    lines.push("## Description")
+    lines.push("")
+    lines.push(description)
+  }
+  return result(res, 0, lines, "application/json", "pypi")
+}
+
+function crates(target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
+  const res = fetchApiEndpoint("crates", `https://crates.io/api/v1/crates/${webUrl.encodeURIComponent(target.name)}`, "application/json", "required", 0)
+  if (!res.ok) {
+    return null
+  }
+  const body = parseJsonBody("crates", res)
+  const crate = obj(at(body, "crate"))
+  const versions = maps(at(body, "versions"))
+  const name = str(at(crate, "name")) != "" ? str(at(crate, "name")) : str(at(crate, "id")) != "" ? str(at(crate, "id")) : target.name
+  let latest = str(at(crate, "max_stable_version"))
+  if (latest == "") {
+    latest = str(at(crate, "max_version")) == "" ? str(at(crate, "newest_version")) : str(at(crate, "max_version"))
+  }
+  const chosen = target.version == "" ? latest : target.version
+  let verObj: Map<string, json.Value> = versions.length > 0 ? versions[0] : new Map()
+  for (const v of versions) {
+    if (str(at(v, "num")) == chosen) {
+      verObj = v
+      break
+    }
+  }
+  const desc = str(at(crate, "description"))
+  const license = str(at(verObj, "license"))
+  const repo = str(at(crate, "repository"))
+  const homepage = str(at(crate, "homepage"))
+  const docs = str(at(crate, "documentation")) != "" ? str(at(crate, "documentation")) : name == "" ? "" : `https://docs.rs/${webUrl.encodeURIComponent(name)}`
+  const downloads = num(at(crate, "downloads"))
+  let categories: string[] = []
+  for (const c of maps(at(body, "categories"))) {
+    const word = str(at(c, "category")) == "" ? str(at(c, "id")) : str(at(c, "category"))
+    if (word != "" && categories.length < MAX_LIST_ITEMS) {
+      categories.push(word)
+    }
+  }
+  let keywords: string[] = []
+  for (const k of maps(at(body, "keywords"))) {
+    const word = str(at(k, "keyword")) == "" ? str(at(k, "id")) : str(at(k, "keyword"))
+    if (word != "" && keywords.length < MAX_LIST_ITEMS) {
+      keywords.push(word)
+    }
+  }
+  let lines = [`# ${name}${chosen == "" ? "" : ` (${chosen})`}`]
+  if (desc != "") {
+    lines.push("")
+    lines.push(desc)
+  }
+  let meta: string[] = []
+  if (chosen != "") {
+    meta.push(`Version: ${chosen}`)
+  }
+  if (latest != "" && latest != chosen) {
+    meta.push(`Latest: ${latest}`)
+  }
+  for (const [word, value] of [["License", license], ["Repository", repo], ["Homepage", homepage], ["Documentation", docs], ["Downloads", downloads]]) {
+    if (value != "") {
+      meta.push(`${word}: ${value}`)
+    }
+  }
+  if (categories.length > 0) {
+    meta.push(`Categories: ${categories.join(", ")}`)
+  }
+  if (keywords.length > 0) {
+    meta.push(`Keywords: ${keywords.join(", ")}`)
+  }
+  bulleted(lines, meta)
+  return result(res, 0, lines, "application/json", "crates")
+}
+
+function tagBody(xml: string, tag: string, from: int): string | null {
+  const lower = xml.toLowerCase()
+  const open = `<${tag.toLowerCase()}`
+  let at = lower.indexOf(open, from)
+  while (at != -1) {
+    const after = at + open.length
+    if (after < lower.length && !extractHtml.wordByte(lower.charCodeAt(after))) {
+      const start = lower.indexOf(">", after)
+      if (start == -1) {
+        return null
+      }
+      const end = lower.indexOf(`</${tag.toLowerCase()}>`, start + 1)
+      return end == -1 ? null : xml.slice(start + 1, end)
+    }
+    at = lower.indexOf(open, at + 1)
+  }
+  return null
+}
+
+function xmlTagText(xml: string, tag: string): string {
+  const body = tagBody(xml, tag, 0)
+  return body == null ? "" : htmlText.decodeHtmlEntities(jsSpace.trim(jsSpace.collapse(body)))
+}
+
+function arxiv(target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
+  const res = fetchApiEndpoint("arxiv", `https://export.arxiv.org/api/query?id_list=${webUrl.encodeURIComponent(target.name)}`, "application/atom+xml, application/xml, text/xml", "required", 0)
+  if (!res.ok) {
+    return null
+  }
+  if (tagBody(res.text, "feed", 0) == null && !res.text.toLowerCase().includes("<feed")) {
+    fail fetchErrors.FetchRefused { code: 502, message: prompts.structuredNoFeed(label("arxiv")) }
+  }
+  const entry = tagBody(res.text, "entry", 0)
+  if (entry == null) {
+    return null
+  }
+  const title = xmlTagText(entry, "title")
+  const summary = clip(htmlText.decodeHtmlEntities(jsSpace.trim(tagBody(entry, "summary", 0) ?? "")), MAX_BODY_CHARS)
+  if (title == "" && summary == "") {
+    return null
+  }
+  const published = xmlTagText(entry, "published")
+  const updated = xmlTagText(entry, "updated")
+  const comment = xmlTagText(entry, "arxiv:comment")
+  const journalRef = xmlTagText(entry, "arxiv:journal_ref")
+  const doi = xmlTagText(entry, "arxiv:doi")
+  let authors: string[] = []
+  let from = 0
+  const lower = entry.toLowerCase()
+  while (authors.length < MAX_LIST_ITEMS) {
+    const start = lower.indexOf("<author", from)
+    if (start == -1) {
+      break
+    }
+    const end = lower.indexOf("</author>", start)
+    if (end == -1) {
+      break
+    }
+    const name = tagBody(entry.slice(start, end), "name", 0)
+    if (name != null) {
+      const clean = htmlText.decodeHtmlEntities(jsSpace.trim(jsSpace.collapse(name)))
+      if (clean != "") {
+        authors.push(clean)
+      }
+    }
+    from = end + 9
+  }
+  let categories: string[] = []
+  let k = lower.indexOf("<category")
+  while (k != -1 && categories.length < MAX_LIST_ITEMS) {
+    const after = k + 9
+    const close = lower.indexOf(">", after)
+    if (close == -1) {
+      break
+    }
+    if (after < lower.length && !extractHtml.wordByte(lower.charCodeAt(after))) {
+      const attrs = entry.slice(after, close)
+      const term = htmlText.readAttribute(attrs.endsWith("/") ? attrs.slice(0, attrs.length - 1) : attrs, "term") ?? ""
+      if (term != "") {
+        categories.push(term)
+      }
+    }
+    k = lower.indexOf("<category", close)
+  }
+  let lines = [`# ${title == "" ? `arXiv:${target.name}` : title}`]
+  let meta = [`arXiv ID: ${target.name}`, `PDF: https://arxiv.org/pdf/${target.name}`]
+  if (authors.length > 0) {
+    meta.push(`Authors: ${authors.join(", ")}`)
+  }
+  if (published != "") {
+    meta.push(`Published: ${published}`)
+  }
+  if (updated != "" && updated != published) {
+    meta.push(`Updated: ${updated}`)
+  }
+  if (categories.length > 0) {
+    meta.push(`Categories: ${categories.join(", ")}`)
+  }
+  for (const [word, value] of [["Comment", comment], ["Journal reference", journalRef], ["DOI", doi]]) {
+    if (value != "") {
+      meta.push(`${word}: ${value}`)
+    }
+  }
+  bulleted(lines, meta)
+  if (summary != "") {
+    lines.push("")
+    lines.push("## Abstract")
+    lines.push("")
+    lines.push(summary)
+  }
+  return result(res, 0, lines, "application/atom+xml", "arxiv")
+}
+
+function richToText(raw: string): string {
+  let blocks: string[] = []
+  let out = ""
+  const lower = raw.toLowerCase()
+  let at = 0
+  while (at < raw.length) {
+    const start = lower.indexOf("<pre", at)
+    if (start == -1 || start + 4 < lower.length && extractHtml.wordByte(lower.charCodeAt(start + 4))) {
+      if (start == -1) {
+        out += raw.slice(at)
+        break
+      }
+      out += raw.slice(at, start + 4)
+      at = start + 4
+      continue
+    }
+    const open = lower.indexOf(">", start)
+    const close = open == -1 ? -1 : lower.indexOf("</pre>", open)
+    if (close == -1) {
+      out += raw.slice(at)
+      break
+    }
+    out += raw.slice(at, start)
+    out += ` __CODE_BLOCK_${blocks.length}__ `
+    blocks.push(`\n\`\`\`\n${htmlText.decodeHtmlEntities(jsSpace.trim(stripTags(raw.slice(open + 1, close))))}\n\`\`\`\n`)
+    at = close + 6
+  }
+  let text = htmlText.htmlToText(out)
+  for (let i = 0; i < blocks.length; i += 1) {
+    text = text.split(`__CODE_BLOCK_${i}__`).join(blocks[i])
+  }
+  return text
+}
+
+function stripTags(html: string): string {
+  let out = ""
+  let i = 0
+  while (i < html.length) {
+    const lt = html.indexOf("<", i)
+    if (lt == -1) {
+      out += html.slice(i)
+      break
+    }
+    const gt = html.indexOf(">", lt + 1)
+    if (gt == -1) {
+      out += html.slice(i)
+      break
+    }
+    out += html.slice(i, lt)
+    i = gt + 1
+  }
+  return out
+}
+
+function backoff(body: Map<string, json.Value>) uses clock, random {
+  const value = num(at(body, "backoff"))
+  if (value != "" && value != "0" && !value.startsWith("-")) {
+    fetchPacing.refuse("structured:stackoverflow", value, clock.now())
+  }
+}
+
+function stackoverflow(target: Target): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
+  const question = webUrl.encodeURIComponent(target.number)
+  const qRes = fetchApiEndpoint("stackoverflow", `https://api.stackexchange.com/2.3/questions/${question}?site=stackoverflow&filter=withbody`, "application/json", "required", 0)
+  if (!qRes.ok) {
+    return null
+  }
+  const qBody = parseJsonBody("stackoverflow", qRes)
+  backoff(qBody)
+  const errorId = at(qBody, "error_id")
+  if (errorId != null) {
+    const why = str(at(qBody, "error_message")) == "" ? (num(errorId) == "" ? str(errorId) : num(errorId)) : str(at(qBody, "error_message"))
+    fail fetchErrors.FetchRefused { code: 502, message: prompts.structuredRefused(label("stackoverflow"), why) }
+  }
+  const items = maps(at(qBody, "items"))
+  if (items.length == 0) {
+    return null
+  }
+  const q = items[0]
+  const title = htmlText.htmlToText(str(at(q, "title"))) == "" ? `Question ${target.number}` : htmlText.htmlToText(str(at(q, "title")))
+  const score = num(at(q, "score")) == "" ? "0" : num(at(q, "score"))
+  const answerCount = num(at(q, "answer_count")) == "" ? "0" : num(at(q, "answer_count"))
+  const answered = at(q, "is_answered")
+  const isAnswered = answered != null && answered.kind == "bool" && answered.bool
+  const author = htmlText.htmlToText(str(at(obj(at(q, "owner")), "display_name")))
+  const tags = first(strings(at(q, "tags")), MAX_LIST_ITEMS)
+  const questionText = clip(richToText(str(at(q, "body"))), MAX_BODY_CHARS)
+  let lines = [`# ${title}`, "", `- Question ID: ${target.number}`, `- Score: ${score}`, `- Answers: ${answerCount}${isAnswered ? " (answered)" : ""}`]
+  if (author != "") {
+    lines.push(`- Asked by: ${author}`)
+  }
+  if (tags.length > 0) {
+    lines.push(`- Tags: ${tags.join(", ")}`)
+  }
+  if (questionText != "") {
+    lines.push("")
+    lines.push("## Question")
+    lines.push("")
+    lines.push(questionText)
+  }
+  let ansBytes = 0
+  if (answerCount != "0") {
+    const aRes = fetchApiEndpoint("stackoverflow", `https://api.stackexchange.com/2.3/questions/${question}/answers?order=desc&sort=votes&site=stackoverflow&pagesize=3&filter=withbody`, "application/json", "optional", 0)
+    if (aRes.ok) {
+      ansBytes = aRes.bytes
+      try {
+        const aBody = parseJsonBody("stackoverflow", aRes)
+        backoff(aBody)
+        const answers = maps(at(aBody, "items"))
+        if (answers.length > 0) {
+          lines.push("")
+          lines.push("## Top Answers")
+          for (const ans of answers.slice(0, 3)) {
+            const aScore = num(at(ans, "score")) == "" ? "0" : num(at(ans, "score"))
+            const acceptedValue = at(ans, "is_accepted")
+            const accepted = acceptedValue != null && acceptedValue.kind == "bool" && acceptedValue.bool
+            const aAuthor = htmlText.htmlToText(str(at(obj(at(ans, "owner")), "display_name"))) == "" ? "user" : htmlText.htmlToText(str(at(obj(at(ans, "owner")), "display_name")))
+            const aText = clip(richToText(str(at(ans, "body"))), MAX_COMMENT_CHARS)
+            if (aText != "") {
+              lines.push("")
+              lines.push(`### ${accepted ? "Accepted Answer" : "Answer"} (Score: ${aScore}, by ${aAuthor})`)
+              lines.push("")
+              lines.push(aText)
+            }
+          }
+        }
+      } catch (e: fetchErrors.FetchRefused) {
+        ansBytes = 0
+      }
+    }
+  }
+  return result(qRes, ansBytes, lines, "application/json", "stackoverflow")
+}
+
+function tryStructuredFetch(url: string): fetchContent.FetchedContent | null uses files, shell, network, clock, random fails fetchErrors.FetchRefused {
+  const target = classify(url)
+  switch (target.source) {
+    case "github":
+      return github(target)
+    case "npm":
+      return npm(target)
+    case "pypi":
+      return pypi(target)
+    case "crates":
+      return crates(target)
+    case "arxiv":
+      return arxiv(target)
+    case "stackoverflow":
+      return stackoverflow(target)
+  }
+  return null
+}

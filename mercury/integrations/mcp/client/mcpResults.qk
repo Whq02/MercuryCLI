@@ -31,7 +31,7 @@ function forwardableImage(bytes: string): string {
   return IMAGE_MIME_TYPES.includes(mime) ? mime : ""
 }
 
-function persistBlob(bytes: int[], mimeType: string, serverName: string, sourceDescription: string, extra: string): string uses files, clock, random {
+function persistBlob(bytes: int[], mimeType: string, serverName: string, sourceDescription: string, extra: string): string uses files, shell, clock, random {
   const persisted = mcpOutputStorage.persistBinaryContent(bytes, mimeType, persistId(serverName, extra))
   if (persisted.error != "") {
     return prompts.mcpBlobNotSaved(sourceDescription, mimeType, bytes.length, persisted.error)
@@ -62,7 +62,7 @@ function imageBlock(bytes: int[], detected: string): dialog.Block {
   return { kind: "image", media: detected, data: wirebase64.encode(bytes) }
 }
 
-function transformResultContent(content: json.Value[], serverName: string): dialog.Block[] uses files, clock, random {
+function transformResultContent(content: json.Value[], serverName: string): dialog.Block[] uses files, shell, clock, random {
   let blocks: dialog.Block[] = []
   for (const item of content) {
     if (item == null || item.kind != "map") {
@@ -133,7 +133,7 @@ function hasImage(blocks: dialog.Block[]): bool {
   return false
 }
 
-function transformMCPResult(result: json.Value, tool: string, name: string): Transformed uses files, clock, random fails mcpClient.Failed {
+function transformMCPResult(result: json.Value, tool: string, name: string): Transformed uses files, shell, clock, random fails mcpClient.Failed {
   if (result != null && result.kind == "map") {
     const toolResult = result.map.get("toolResult")
     if (result.map.has("toolResult")) {

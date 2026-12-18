@@ -189,3 +189,19 @@ src/tools/notebook-edit/call.ts -> mercury/tools/notebook-edit/notebookEditCall.
 src/tools/notebook-edit/notebookText.ts -> mercury/tools/notebook-edit/notebookText.qk
 src/tools/kit/meta/notebookEdit.ts -> mercury/tools/kit/meta/metaNotebookEdit.qk
 src/tools/kit/names/notebookEdit.ts -> mercury/tools/kit/names/namesNotebookEdit.qk
+src/tools/web-fetch/WebFetchTool.ts -> mercury/tools/web-fetch/WebFetchTool.qk
+src/tools/web-fetch/call.ts -> mercury/tools/web-fetch/webFetchCall.qk
+src/tools/web-fetch/prompt.ts -> mercury/prompts.qk (folded: WEB_FETCH_* and webFetch* lines)
+src/tools/web-fetch/extractHtml.ts -> mercury/tools/web-fetch/extractHtml.qk
+src/tools/web-fetch/fetchContent.ts -> mercury/tools/web-fetch/fetchContent.qk (PDF text waits on kit/pdfText)
+src/tools/web-fetch/fetchErrors.ts -> mercury/tools/web-fetch/fetchErrors.qk
+src/tools/web-fetch/fetchPacing.ts -> mercury/tools/web-fetch/fetchPacing.qk
+src/tools/web-fetch/fetchTransport.ts -> mercury/tools/web-fetch/fetchTransport.qk
+src/tools/web-fetch/pageAccess.ts -> mercury/tools/web-fetch/pageAccess.qk
+src/tools/web-fetch/pageBudget.ts -> mercury/tools/web-fetch/pageBudget.qk
+src/tools/web-fetch/preapproved.ts -> mercury/tools/web-fetch/preapproved.qk
+src/tools/web-fetch/privateHost.ts -> mercury/tools/web-fetch/privateHost.qk (the DNS half waits on network.resolve)
+src/tools/web-fetch/reader.ts -> mercury/tools/web-fetch/reader.qk
+src/tools/web-fetch/robots.ts -> mercury/tools/web-fetch/robots.qk
+src/tools/web-fetch/structuredHosts.ts -> mercury/tools/web-fetch/structuredHosts.qk
+src/tools/web-fetch/tableRule.ts -> mercury/tools/web-fetch/turndown.qk (folded, with turndown 7.2.4 itself; its DOM is htmlDom.qk, its URL parsing webUrl.qk)

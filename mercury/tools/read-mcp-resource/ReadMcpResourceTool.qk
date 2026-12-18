@@ -10,7 +10,7 @@ function persistIdFor(index: int): string uses clock, random {
   return `mcp-resource-${clock.now()}-${index}-${hex}`
 }
 
-function projectEntry(entry: json.Value, index: int, server: string, requestedUri: string): json.Value uses files, clock, random {
+function projectEntry(entry: json.Value, index: int, server: string, requestedUri: string): json.Value uses files, shell, clock, random {
   let out: Map<string, json.Value> = new Map()
   out.set("uri", { kind: "string", string: wirecore.text(entry, "uri") })
   const mime = wirecore.at(entry, "mimeType")

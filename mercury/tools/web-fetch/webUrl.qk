@@ -1,0 +1,271 @@
+type Url = { protocol: string, username: string, password: string, hostname: string, port: string, pathname: string, search: string, hash: string }
+
+const SPECIAL = ["http:", "https:", "ws:", "wss:", "ftp:", "file:"]
+const HEX = "0123456789ABCDEF"
+
+function defaultPort(protocol: string): string {
+  switch (protocol) {
+    case "http:", "ws:":
+      return "80"
+    case "https:", "wss:":
+      return "443"
+    case "ftp:":
+      return "21"
+  }
+  return ""
+}
+
+function encodeByte(c: int): string {
+  return `%${HEX[c >> 4]}${HEX[c & 15]}`
+}
+
+function encoded(text: string, extra: string): string {
+  let out = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c <= 0x20 || c >= 0x7f || extra.includes(text[i])) {
+      out += encodeByte(c)
+    } else {
+      out += text[i]
+    }
+  }
+  return out
+}
+
+function trimControls(raw: string): string {
+  let start = 0
+  while (start < raw.length && raw.charCodeAt(start) <= 0x20) {
+    start += 1
+  }
+  let end = raw.length
+  while (end > start && raw.charCodeAt(end - 1) <= 0x20) {
+    end -= 1
+  }
+  let out = ""
+  for (let i = start; i < end; i += 1) {
+    const c = raw.charCodeAt(i)
+    if (c != 9 && c != 10 && c != 13) {
+      out += raw[i]
+    }
+  }
+  return out
+}
+
+function schemeOf(text: string): int {
+  if (text.length == 0) {
+    return -1
+  }
+  const first = text.charCodeAt(0)
+  if (!(first >= 65 && first <= 90 || first >= 97 && first <= 122)) {
+    return -1
+  }
+  for (let i = 1; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (text[i] == ":") {
+      return i
+    }
+    if (!(c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 43 || c == 45 || c == 46)) {
+      return -1
+    }
+  }
+  return -1
+}
+
+function parse(raw: string): Url | null {
+  const text = trimControls(raw)
+  const colon = schemeOf(text)
+  if (colon == -1) {
+    return null
+  }
+  const protocol = `${text.slice(0, colon).toLowerCase()}:`
+  if (!SPECIAL.includes(protocol) || protocol == "file:") {
+    return null
+  }
+  let rest = text.slice(colon + 1).split("\\").join("/")
+  while (rest.startsWith("/")) {
+    rest = rest.slice(1)
+  }
+  return authority(protocol, rest)
+}
+
+function authority(protocol: string, rest: string): Url | null {
+  let end = rest.length
+  for (const stop of ["/", "?", "#"]) {
+    const at = rest.indexOf(stop)
+    if (at != -1 && at < end) {
+      end = at
+    }
+  }
+  let auth = rest.slice(0, end)
+  let username = ""
+  let password = ""
+  const at = auth.lastIndexOf("@")
+  if (at != -1) {
+    const info = auth.slice(0, at)
+    auth = auth.slice(at + 1)
+    const split = info.indexOf(":")
+    username = encoded(split == -1 ? info : info.slice(0, split), "\"#<>?`{}/:;=@[\\]^|")
+    password = split == -1 ? "" : encoded(info.slice(split + 1), "\"#<>?`{}/:;=@[\\]^|")
+  }
+  let hostname = auth
+  let port = ""
+  const bracket = auth.lastIndexOf("]")
+  const portAt = auth.lastIndexOf(":")
+  if (portAt != -1 && portAt > bracket) {
+    hostname = auth.slice(0, portAt)
+    port = auth.slice(portAt + 1)
+    for (let i = 0; i < port.length; i += 1) {
+      if (port.charCodeAt(i) < 48 || port.charCodeAt(i) > 57) {
+        return null
+      }
+    }
+    if (port != "") {
+      const value = parseInt(port) ?? 70000
+      if (value > 65535) {
+        return null
+      }
+      port = `${value}`
+    }
+    if (port == defaultPort(protocol)) {
+      port = ""
+    }
+  }
+  hostname = host(hostname)
+  if (hostname == "") {
+    return null
+  }
+  let tail = rest.slice(end)
+  let hash = ""
+  const hashAt = tail.indexOf("#")
+  if (hashAt != -1) {
+    hash = `#${encoded(tail.slice(hashAt + 1), " \"<>`")}`
+    tail = tail.slice(0, hashAt)
+  }
+  let search = ""
+  const query = tail.indexOf("?")
+  if (query != -1) {
+    search = `?${encoded(tail.slice(query + 1), " \"#<>'")}`
+    tail = tail.slice(0, query)
+  }
+  return { protocol, username, password, hostname, port, pathname: normalizedPath(tail), search: search == "?" ? "" : search, hash: hash == "#" ? "" : hash }
+}
+
+function host(raw: string): string {
+  if (raw.startsWith("[")) {
+    return raw.endsWith("]") ? raw.toLowerCase() : ""
+  }
+  let decoded = ""
+  let i = 0
+  while (i < raw.length) {
+    if (raw[i] == "%" && i + 2 < raw.length) {
+      const value = parseInt(raw.slice(i + 1, i + 3), 16)
+      if (value != null) {
+        decoded += String.fromCharCode(value)
+        i += 3
+        continue
+      }
+    }
+    decoded += raw[i]
+    i += 1
+  }
+  const lower = decoded.toLowerCase()
+  for (let k = 0; k < lower.length; k += 1) {
+    const c = lower.charCodeAt(k)
+    if (c <= 0x20 || " #%/:<>?@[\\]^|".includes(lower[k])) {
+      return ""
+    }
+  }
+  return lower
+}
+
+function normalizedPath(path: string): string {
+  let segments: string[] = []
+  const parts = path.split("/")
+  for (let k = 0; k < parts.length; k += 1) {
+    const part = parts[k]
+    const lower = part.toLowerCase()
+    const last = k == parts.length - 1
+    if (part == "." || lower == "%2e") {
+      if (last) {
+        segments.push("")
+      }
+      continue
+    }
+    if (part == ".." || lower == ".%2e" || lower == "%2e." || lower == "%2e%2e") {
+      if (segments.length > 0) {
+        segments.pop()
+      }
+      if (last) {
+        segments.push("")
+      }
+      continue
+    }
+    if (k == 0 && part == "") {
+      continue
+    }
+    segments.push(encoded(part, " \"#<>?`{}"))
+  }
+  return `/${segments.join("/")}`
+}
+
+function href(u: Url): string {
+  const info = u.username == "" && u.password == "" ? "" : `${u.username}${u.password == "" ? "" : `:${u.password}`}@`
+  return `${u.protocol}//${info}${u.hostname}${u.port == "" ? "" : `:${u.port}`}${u.pathname}${u.search}${u.hash}`
+}
+
+function origin(u: Url): string {
+  return `${u.protocol}//${u.hostname}${u.port == "" ? "" : `:${u.port}`}`
+}
+
+function resolve(location: string, base: Url): Url | null {
+  const text = trimControls(location).split("\\").join("/")
+  if (schemeOf(text) != -1) {
+    return parse(text)
+  }
+  if (text.startsWith("//")) {
+    return parse(`${base.protocol}${text}`)
+  }
+  if (text.startsWith("?")) {
+    return parse(`${origin(base)}${base.pathname}${text}`)
+  }
+  if (text.startsWith("#")) {
+    return parse(`${origin(base)}${base.pathname}${base.search}${text}`)
+  }
+  if (text.startsWith("/")) {
+    return parse(`${origin(base)}${text}`)
+  }
+  const folder = base.pathname.slice(0, base.pathname.lastIndexOf("/") + 1)
+  return parse(`${origin(base)}${folder}${text}`)
+}
+
+function encodeURIComponent(text: string): string {
+  let out = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    const plain = c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57 || "-_.!~*'()".includes(text[i])
+    out += plain ? text[i] : encodeByte(c)
+  }
+  return out
+}
+
+function decodeURIComponent(text: string): string | null {
+  let out = ""
+  let i = 0
+  while (i < text.length) {
+    if (text[i] != "%") {
+      out += text[i]
+      i += 1
+      continue
+    }
+    if (i + 2 >= text.length) {
+      return null
+    }
+    const value = parseInt(text.slice(i + 1, i + 3), 16)
+    if (value == null) {
+      return null
+    }
+    out += String.fromCharCode(value)
+    i += 3
+  }
+  return utf8.valid(out) ? out : null
+}

@@ -1,0 +1,147 @@
+function pageAccessNotice(html: string): string {
+  if (paywalled(html)) {
+    return prompts.PAYWALL_MESSAGE
+  }
+  if (freeNo(html)) {
+    return prompts.PAYWALL_MESSAGE
+  }
+  if (challenged(html)) {
+    return prompts.WEB_FETCH_BROWSER_CHALLENGE
+  }
+  return ""
+}
+
+function paywalled(html: string): bool {
+  const lower = html.toLowerCase()
+  let gated = false
+  for (const tag of ["<div", "<section", "<aside", "<dialog"]) {
+    let at = lower.indexOf(tag)
+    while (at != -1 && !gated) {
+      const after = at + tag.length
+      if (after < lower.length && (lower[after] == ">" || jsSpace.ascii(lower.charCodeAt(after)))) {
+        const end = lower.indexOf(">", after)
+        const attributes = html.slice(after, end == -1 ? html.length : end)
+        const names = `${htmlText.readAttribute(attributes, "id") ?? ""} ${htmlText.readAttribute(attributes, "class") ?? ""}`.toLowerCase()
+        let k = names.indexOf("paywall")
+        while (k != -1) {
+          const before = k == 0 || jsSpace.ascii(names.charCodeAt(k - 1)) || names[k - 1] == "_" || names[k - 1] == "-"
+          const e = k + 7
+          const behind = e == names.length || jsSpace.ascii(names.charCodeAt(e)) || names[e] == "_" || names[e] == "-"
+          if (before && behind) {
+            gated = true
+            break
+          }
+          k = names.indexOf("paywall", k + 1)
+        }
+      }
+      at = lower.indexOf(tag, at + 1)
+    }
+  }
+  if (!gated) {
+    return false
+  }
+  const words = jsSpace.collapse(htmlText.htmlToText(html)).toLowerCase()
+  return words.includes("subscribe to continue") || words.includes("subscribe to read") || words.includes("subscription required") || words.includes("already a subscriber")
+}
+
+function freeNo(html: string): bool {
+  const lower = html.toLowerCase()
+  let at = lower.indexOf("<script")
+  while (at != -1) {
+    const open = lower.indexOf(">", at)
+    if (open == -1) {
+      return false
+    }
+    const close = lower.indexOf("</script", open)
+    if (close == -1) {
+      return false
+    }
+    const attributes = html.slice(at + 7, open)
+    if (htmlText.readAttribute(attributes, "type") == "application/ld+json") {
+      try {
+        if (gatedNode(json.parse(html.slice(open + 1, close)))) {
+          return true
+        }
+      } catch (e: json.BadJson | json.Mismatch) {
+      }
+    }
+    at = lower.indexOf("<script", close)
+  }
+  return false
+}
+
+function gatedNode(root: json.Value): bool {
+  let pending: json.Value[] = [root]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node == null) {
+      continue
+    }
+    if (node.kind == "list") {
+      for (const item of node.list) {
+        pending.push(item)
+      }
+      continue
+    }
+    if (node.kind != "map") {
+      continue
+    }
+    const object = node.map
+    const free = object.get("isAccessibleForFree")
+    const closed = free != null && (free.kind == "bool" && !free.bool || free.kind == "string" && free.string == "false")
+    if (closed) {
+      const kinds = object.get("@type")
+      let names: json.Value[] = []
+      if (kinds != null && kinds.kind == "list") {
+        names = kinds.list
+      } else {
+        names.push(kinds)
+      }
+      for (const name of names) {
+        if (name != null && name.kind == "string" && ["NewsArticle", "Article", "BlogPosting", "CreativeWork", "WebPage"].includes(name.string)) {
+          return true
+        }
+      }
+    }
+    const graph = object.get("@graph")
+    if (graph != null) {
+      pending.push(graph)
+    }
+  }
+  return false
+}
+
+function challenged(html: string): bool {
+  const lower = html.toLowerCase()
+  for (const attr of ["id", "class"]) {
+    let at = lower.indexOf(attr)
+    while (at != -1) {
+      if (at == 0 || !extractHtml.wordByte(lower.charCodeAt(at - 1))) {
+        let j = at + attr.length
+        while (j < lower.length && jsSpace.ascii(lower.charCodeAt(j))) {
+          j += 1
+        }
+        if (j < lower.length && lower[j] == "=") {
+          j += 1
+          while (j < lower.length && jsSpace.ascii(lower.charCodeAt(j))) {
+            j += 1
+          }
+          if (j < lower.length && (lower[j] == "\"" || lower[j] == "'")) {
+            let end = j + 1
+            while (end < lower.length && lower[end] != "\"" && lower[end] != "'") {
+              end += 1
+            }
+            const value = lower.slice(j + 1, end)
+            for (const mark of ["cf-chl", "cf-challenge", "g-recaptcha", "h-captcha"]) {
+              if (value.includes(mark)) {
+                return true
+              }
+            }
+          }
+        }
+      }
+      at = lower.indexOf(attr, at + 1)
+    }
+  }
+  return false
+}

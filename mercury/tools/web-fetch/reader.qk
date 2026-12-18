@@ -1,0 +1,76 @@
+const READER_KEYLESS_RPM = 20
+const READER_KEY = "r.jina.ai"
+
+type ReaderResult = { content: string, read: bool, notice: string }
+
+function fetchReaderEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_FETCH_READER")
+}
+
+function readHostedPage(url: webUrl.Url): ReaderResult uses shell, network, clock, random {
+  if (!fetchReaderEnabled()) {
+    return { content: "", read: false, notice: prompts.READER_OFF }
+  }
+  if (preapproved.isPreapprovedHost(url.hostname, url.pathname)) {
+    return { content: "", read: false, notice: prompts.READER_PREAPPROVED }
+  }
+  if (url.protocol != "https:" || url.username != "" || url.password != "" || privateHost.isPrivateReaderHost(url.hostname)) {
+    return { content: "", read: false, notice: prompts.READER_NOT_SENT }
+  }
+  const page = webUrl.href({ ...url, hash: "" })
+  const wait = fetchPacing.turn(READER_KEY, 60000 / READER_KEYLESS_RPM)
+  if (!fetchReaderEnabled()) {
+    return { content: "", read: false, notice: prompts.READER_TURNED_OFF }
+  }
+  if (wait > 0) {
+    return { content: "", read: false, notice: prompts.readerCooling((wait + 999) / 1000) }
+  }
+  let response: network.Response = { status: 0, headers: new Map(), body: "" }
+  try {
+    response = network.request({ method: "GET", url: `https://r.jina.ai/${page}`, headers: { Accept: "application/json", "X-Engine": "browser", "X-Robots-Txt": "Mercury", "User-Agent": webUserAgent.webUserAgent() }, timeoutMs: 60000 })
+  } catch (e: network.Unreachable | network.TimedOut | network.Untrusted | network.Closed) {
+    return { content: "", read: false, notice: prompts.READER_COULD_NOT_RETURN }
+  }
+  const status = response.status
+  if (status < 200 || status >= 300) {
+    if (status == 402) {
+      return { content: "", read: false, notice: prompts.PAYWALL_MESSAGE }
+    }
+    if (status == 403 && (response.headers.get("x-proxy-error") ?? "") == "blocked-by-allowlist") {
+      return { content: "", read: false, notice: fetchErrors.egress(READER_KEY) }
+    }
+    if (status == 403 || status == 429 || status == 503) {
+      const waitMs = fetchPacing.refuse(READER_KEY, response.headers.get("retry-after") ?? "", clock.now())
+      return { content: "", read: false, notice: prompts.readerRefused(status, (waitMs + 999) / 1000) }
+    }
+    return { content: "", read: false, notice: prompts.READER_COULD_NOT_RETURN }
+  }
+  let body: json.Value = null
+  try {
+    body = json.parse(response.body)
+  } catch (e: json.BadJson | json.Mismatch) {
+    return { content: "", read: false, notice: prompts.READER_COULD_NOT_RETURN }
+  }
+  const code = field(body, "code")
+  if (code != null && code.kind == "int" && code.int == 402) {
+    return { content: "", read: false, notice: prompts.PAYWALL_MESSAGE }
+  }
+  if (code != null && !(code.kind == "int" && code.int == 200)) {
+    return { content: "", read: false, notice: prompts.READER_COULD_NOT_SERVE }
+  }
+  const data = field(body, "data")
+  const served = field(data, "url")
+  if (served == null || served.kind != "string" || !fetchTransport.permittedFetchRedirect(page, served.string)) {
+    return { content: "", read: false, notice: prompts.READER_UNCONFIRMED }
+  }
+  const content = field(data, "content")
+  if (content == null || content.kind != "string" || jsSpace.trim(content.string) == "") {
+    return { content: "", read: false, notice: prompts.READER_NO_TEXT }
+  }
+  fetchPacing.answered(READER_KEY)
+  return { content: content.string, read: true, notice: prompts.READER_READ }
+}
+
+function field(value: json.Value, name: string): json.Value {
+  return value != null && value.kind == "map" ? value.map.get(name) : null
+}
