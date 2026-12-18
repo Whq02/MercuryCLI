@@ -300,6 +300,8 @@ function noTaskFound(id: string): string { return `No task found with id ${id}` 
 
 function stoppedTask(id: string, command: string): string { return `Stopped task ${id} (${command}).` }
 
+function finishedCrewmate(id: string, description: string, ended: string, at: string, path: string): string { return `Task ${id} (${description}) had already ${ended} at ${at}; nothing was stopped; its output file is ${path} \u{2014} read it directly; ResumeCrewmate to that id resumes it` }
+
 function settledStop(code: int, interrupted: bool): string { return interrupted ? ` It was interrupted by the stop (exit code ${code}).` : ` It settled with exit code ${code}.` }
 
 const STOP_UNSETTLED = " The kill was issued but the process had not settled within the grace window; it may still be terminating."
@@ -2498,11 +2500,13 @@ const RESUME_DOOR = "resume it from the crew view (r on its row) or by ResumeCre
 
 function crewmateCompleted(description: string): string { return `Crewmate "${description}" completed` }
 
-function crewmateFailed(description: string, error: string): string { return `Crewmate "${description}" failed: ${error} \u{2014} its work is kept; resume it from the crew view (r on its row) or by ResumeCrewmate to its id` }
+function landedWritesWords(paths: string[]): string { return paths.length == 0 ? "no file writes landed" : `${paths.length} file write${paths.length == 1 ? "" : "s"} landed: ${paths.join(", ")}` }
 
-function crewmateInterrupted(description: string, reason: string): string { return `Crewmate "${description}" was ${reason == "" ? "interrupted by the operator on its screen" : reason} \u{2014} the operator cut it off on purpose \u{2014} not a fault, not a loop stop; its work is kept; resume it from the crew view (r on its row) or by ResumeCrewmate to its id` }
+function crewmateFailed(description: string, error: string, landed: string): string { return `Crewmate "${description}" failed: ${error}${landed} \u{2014} its work is kept; resume it from the crew view (r on its row) or by ResumeCrewmate to its id` }
 
-function crewmateStopped(description: string, reason: string): string { return `Crewmate "${description}" was ${reason} \u{2014} its work is kept; resume it from the crew view (r on its row) or by ResumeCrewmate to its id` }
+function crewmateInterrupted(description: string, reason: string, landed: string): string { return `Crewmate "${description}" was ${reason == "" ? "interrupted by the operator on its screen" : reason} \u{2014} the operator cut it off on purpose \u{2014} not a fault, not a loop stop${landed}; its work is kept; resume it from the crew view (r on its row) or by ResumeCrewmate to its id` }
+
+function crewmateStopped(description: string, reason: string, landed: string): string { return `Crewmate "${description}" was ${reason}${landed} \u{2014} its work is kept; resume it from the crew view (r on its row) or by ResumeCrewmate to its id` }
 
 const STOPPED_WORD = "stopped"
 

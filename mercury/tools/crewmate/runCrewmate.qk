@@ -64,19 +64,114 @@ function answered(name: string, target: route.Target, mut request: dialog.Reques
   return 1
 }
 
-function lastCalls(history: dialog.Turn[]): string[] {
-  let out: string[] = []
-  for (let i = history.length - 1; i >= 0 && out.length < 3; i -= 1) {
-    if (history[i].role != "assistant") {
-      continue
-    }
-    for (const part of history[i].parts) {
-      if (part.kind == "call") {
-        out.push(`${part.name} ${part.text.length > 120 ? `${part.text.slice(0, 120)}\u{2026}` : part.text}`)
+const LAST_TOOL_CALLS = 5
+const CALL_ARGUMENTS_CLIP = 120
+const WRITE_TOOL_NAMES = ["Write", "Edit", "NotebookEdit"]
+const SHELL_INPUT_ORDER = ["cwd", "timeout", "run_in_background", "inherit_session_env", "max_output_chars"]
+
+function argumentWords(value: json.Value): string {
+  return value != null && value.kind == "string" ? value.string : json.stringify(value)
+}
+
+function argumentsFirstLine(name: string, text: string): string {
+  const given = json.parse(text) catch {
+    return ""
+  }
+  let pairs: string[] = []
+  if (given != null && given.kind == "map") {
+    if (name == "Bash") {
+      const said = given.map.get("description")
+      pairs.push(`command: ${argumentWords(given.map.get("command") ?? null)}`)
+      pairs.push(`description: ${said == null ? "" : argumentWords(said)}`)
+      for (const key of SHELL_INPUT_ORDER) {
+        const value = given.map.get(key)
+        if (value != null) {
+          pairs.push(`${key}: ${argumentWords(value)}`)
+        }
+      }
+    } else {
+      for (const [key, value] of given.map) {
+        pairs.push(`${key}: ${argumentWords(value)}`)
       }
     }
   }
-  return out.reverse()
+  const whole = given != null && given.kind == "map" ? pairs.join(", ") : json.stringify(given)
+  const line = whole.split("\n")[0]
+  let kept = ""
+  let count = 0
+  for (const each of line) {
+    if (count == CALL_ARGUMENTS_CLIP) {
+      return `${kept}\u{2026}`
+    }
+    kept += each
+    count += 1
+  }
+  return line
+}
+
+function lastToolCallsOf(history: dialog.Turn[]): string[] {
+  let lines: string[] = []
+  let outcomes: string[] = []
+  let places: Map<string, int> = new Map()
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (turn.role == "assistant" && part.kind == "call") {
+        places.set(part.id, lines.length)
+        lines.push(`${part.name}(${argumentsFirstLine(part.name, part.text)})`)
+        outcomes.push("no result")
+      } else if (turn.role == "user" && part.kind == "result") {
+        const at = places.get(part.id)
+        if (at != null) {
+          outcomes[at] = part.failed ? "error" : "ok"
+        }
+      }
+    }
+  }
+  let out: string[] = []
+  for (let i = max(0, lines.length - LAST_TOOL_CALLS); i < lines.length; i += 1) {
+    out.push(`${lines[i]} \u{2192} ${outcomes[i]}`)
+  }
+  return out
+}
+
+function landedWritesOf(history: dialog.Turn[]): string[] {
+  let pending: Map<string, string> = new Map()
+  let landed: string[] = []
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (turn.role == "assistant" && part.kind == "call" && WRITE_TOOL_NAMES.includes(part.name)) {
+        const given = json.parse(part.text) catch {
+          continue
+        }
+        const path = wirecore.text(given, "file_path") != "" ? wirecore.text(given, "file_path") : wirecore.text(given, "notebook_path")
+        if (path != "") {
+          pending.set(part.id, path)
+        }
+      } else if (turn.role == "user" && part.kind == "result") {
+        const path = pending.get(part.id)
+        if (path != null) {
+          pending.delete(part.id)
+          if (!part.failed && !landed.includes(path)) {
+            landed.push(path)
+          }
+        }
+      }
+    }
+  }
+  return landed
+}
+
+function partialResultOf(history: dialog.Turn[]): string {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role != "assistant") {
+      continue
+    }
+    const said = history[i].parts.filter(part => part.kind == "text").map(part => part.text).join("\n")
+    if (said.trim() != "" && !apiErrorPrefix.startsWithApiErrorPrefix(said)) {
+      return said
+    }
+  }
+  return ""
 }
 
 function contextOf(history: dialog.Turn[]): int {
@@ -109,13 +204,14 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   }
   const schemaFailed = status == 0 && facts.error != "" && facts.mode == "strict"
   const completed = status == 0 && !schemaFailed
-  const report = structuredResult.reportOf(history, completed)
+  const report = completed ? structuredResult.reportOf(history, true) : partialResultOf(history)
   const cutByOperator = status == 130 && wasCut && !stopped
   const structuredBlock = structuredResult.blockShown(facts) ? structuredResult.structuredResultBlock(facts) : ""
-  const outcome: crew.Outcome = completed ? { status: "completed", report, error: "", tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" } : status == 130 ? { status: "stopped", report, error: "", tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock, statusWord: cutByOperator ? "interrupted" : "", stopReason: agent.stopReason == "" ? (cutByOperator ? prompts.SEAT_INTERRUPTED : "") : agent.stopReason } : { status: "failed", report, error: schemaFailed ? facts.error : why == "" ? prompts.TURN_FAILED : why, tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: schemaFailed ? [] : lastCalls(history), envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" }
+  const outcome: crew.Outcome = completed ? { status: "completed", report, error: "", tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" } : status == 130 ? { status: "stopped", report, error: "", tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: lastToolCallsOf(history), envelope: "", envelopeWhole: "", structuredBlock, statusWord: cutByOperator ? "interrupted" : "", stopReason: agent.stopReason == "" ? (cutByOperator ? prompts.SEAT_INTERRUPTED : "") : agent.stopReason } : { status: "failed", report, error: schemaFailed ? facts.error : why == "" ? prompts.TURN_FAILED : why, tokens, context: contextOf(history), toolUses, durationMs: now - began, lastCalls: schemaFailed ? [] : lastToolCallsOf(history), envelope: "", envelopeWhole: "", structuredBlock, statusWord: "", stopReason: "" }
   const declared = contract.source == "built-in" ? structuredResult.outcomeOf(facts.data) : null
   const settledOutcome = { ...outcome, envelope: agentResultsNormalize.envelopeBlock(agent.id, outcome, history, declared, false), envelopeWhole: agentResultsNormalize.envelopeBlock(agent.id, outcome, history, declared, true) }
   chat.crewed(crew.change(name, completed ? { state: "idle", doing: "", last: crew.brief(report == "" ? prompts.NO_REPORT : report), ended: now } : status == 130 ? { state: "stopped", doing: "", last: crew.INTERRUPTED, ended: now, reason: settledOutcome.stopReason } : { state: "failed", doing: "", last: crew.brief(settledOutcome.error), ended: now }))
+  crew.ended(name, settledOutcome.status)
   boardSeam.settled(agent.id, name, settledOutcome.status, report)
   leaseDoor.finished(agent.id, status == 130)
   if (status == 130 && crew.queuedFor(name)) {
@@ -128,5 +224,9 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
     crew.settled(agent.id, settledOutcome)
     return
   }
-  crew.notify(crewmateTask.crewmateNotification({ taskId: agent.id, description: agent.description, status: settledOutcome.status, error: settledOutcome.error, finalMessage: report, usage: { totalTokens: tokens, toolUses, durationMs: now - began }, toolUseId: agent.toolUseId, outputFile: crew.outputFile(name), worktreePath: agent.worktreePath, worktreeBranch: agent.worktreeBranch, envelopeBlock: completed && report.trim() != "" && report.length <= cutOutput.CREWMATE_RESULT_CAP_CHARS ? settledOutcome.envelopeWhole : settledOutcome.envelope, structuredBlock, stopReason: settledOutcome.stopReason, statusWord: settledOutcome.statusWord, lastCalls: settledOutcome.lastCalls }))
+  let notice: crewmateTask.Notification = { taskId: agent.id, description: agent.description, status: settledOutcome.status, error: settledOutcome.error, finalMessage: report, usage: { totalTokens: tokens, toolUses, durationMs: now - began }, toolUseId: agent.toolUseId, outputFile: crew.outputFile(name), worktreePath: agent.worktreePath, worktreeBranch: agent.resumed == true ? "" : agent.worktreeBranch, envelopeBlock: completed && report.trim() != "" && report.length <= cutOutput.CREWMATE_RESULT_CAP_CHARS ? settledOutcome.envelopeWhole : settledOutcome.envelope, structuredBlock, stopReason: settledOutcome.stopReason, statusWord: settledOutcome.statusWord, lastCalls: settledOutcome.lastCalls }
+  if (!completed && !schemaFailed) {
+    notice.landedWrites = landedWritesOf(history)
+  }
+  crew.notify(crewmateTask.crewmateNotification(notice))
 }
