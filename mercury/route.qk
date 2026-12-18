@@ -2,12 +2,23 @@ type Target = { family: string, wire: string, host: string, port: int, path: str
 
 type Choice = { known: bool, target: Target | null }
 
+type Family = { name: string, choose: (model: string) => Target | null, alias?: string, login?: (name: string) => string | null, account?: (target: Target) => string | null, logins?: () => string[][] }
+
 function resolve(family: string, model: string): Target | null {
   return dispatch(family, bare(family, model)).target
 }
 
 function knownFamily(name: string): bool {
   return dispatch(name, "").known
+}
+
+function called(word: string): Family | null {
+  for (const each of routetable.FAMILIES) {
+    if (each.name == word || each.alias == word) {
+      return each
+    }
+  }
+  return null
 }
 
 function login(name: string): string | null {
@@ -20,44 +31,31 @@ function login(name: string): string | null {
   const lowered = name.toLowerCase()
   const slash = lowered.indexOf("/")
   const rest = lowered.slice(slash + 1, lowered.length)
-  switch (slash < 0 ? "." : lowered.slice(0, slash)) {
-    case ".":
-      return rest == "google" ? "gemini" : stored(rest, rest, "")
-    case "compat":
-    case "openai-compat":
-      return rest == "" ? null : openaicompatfamily.login(rest)
-    case "qwen":
-      return rest == "" ? null : qwenfamily.login(rest)
-    case "moonshot":
-      return stored(`moonshot-${rest}`, "moonshot", "")
+  if (slash < 0) {
+    const id = called(rest)?.name ?? rest
+    return stored(id, id, "")
   }
-  return null
+  const found = called(lowered.slice(0, slash))
+  if (found == null) {
+    return null
+  }
+  const own = found.login
+  if (own != null) {
+    return rest == "" ? null : own(rest)
+  }
+  return stored(`${found.name}-${rest}`, found.name, "")
 }
 
 function account(target: Target): string | null {
   if (target.port != 443 || target.auth == "none" || target.host == "") {
     return null
   }
-  switch (target.family) {
-    case "openai-compat":
-      return openaicompatfamily.account(target.host, target.path, target.variant)
-    case "qwen":
-      return qwenfamily.account(target.host)
-  }
-  return stored("", target.family, target.host)
+  const own = called(target.family)?.account
+  return own == null ? stored("", target.family, target.host) : own(target)
 }
 
-const ACCOUNTS = [["anthropic", "anthropic", "api.anthropic.com"], ["openai", "openai", "api.openai.com"], ["zai", "zai", "api.z.ai"],
-  ["moonshot-global", "moonshot", "api.moonshot.ai"], ["moonshot-kimi-ai", "moonshot", "api.kimi.ai"], ["moonshot-kimi-com", "moonshot", "api.kimi.com"],
-  ["deepseek", "deepseek", "api.deepseek.com"], ["xai", "xai", "api.x.ai"], ["meta", "meta", "api.meta.ai"], ["openrouter", "openrouter", "openrouter.ai"],
-  ["gemini", "gemini", "generativelanguage.googleapis.com"], ["huggingface", "huggingface", "router.huggingface.co"], ["mistral", "mistral", "api.mistral.ai"],
-  ["nous", "nous", "inference-api.nousresearch.com"], ["zen", "zen", "opencode.ai"], ["minimax", "minimax", "api.minimax.io"], ["together", "together", "api.together.ai"],
-  ["cohere", "cohere", "api.cohere.ai"], ["groq", "groq", "api.groq.com"], ["melious", "melious", "api.melious.ai"], ["orcarouter", "orcarouter", "api.orcarouter.ai"],
-  ["cerebras", "cerebras", "api.cerebras.ai"], ["fireworks", "fireworks", "api.fireworks.ai"], ["devin", "devin", "server.codeium.com"],
-  ["bedrock", "bedrock", "bedrock-runtime.us-west-2.amazonaws.com"]]
-
 function stored(id: string, family: string, host: string): string | null {
-  for (const row of ACCOUNTS) {
+  for (const row of routetable.ACCOUNTS) {
     if ((id == "" || row[0] == id) && row[1] == family && (host == "" || row[2] == host)) {
       return row[0]
     }
@@ -65,74 +63,36 @@ function stored(id: string, family: string, host: string): string | null {
   return null
 }
 
+function variable(id: string): string | null {
+  for (const row of routetable.ACCOUNTS) {
+    if (row[0] == id) {
+      return row[3] == "" ? null : row[3]
+    }
+  }
+  return null
+}
+
 function logins(): string[][] {
   let rows: string[][] = []
-  for (const row of ACCOUNTS) {
+  for (const row of routetable.ACCOUNTS) {
     rows.push([row[0], row[2]])
   }
-  for (const row of openaicompatfamily.logins()) {
-    rows.push(row)
-  }
-  for (const row of qwenfamily.logins()) {
-    rows.push(row)
+  for (const each of routetable.FAMILIES) {
+    const own = each.logins
+    if (own != null) {
+      for (const row of own()) {
+        rows.push(row)
+      }
+    }
   }
   return rows
 }
 
 function dispatch(family: string, name: string): Choice {
-  switch (family) {
-    case "anthropic":
-      return { known: true, target: anthropicfamily.choose(name) }
-    case "openai":
-      return { known: true, target: openaifamily.choose(name) }
-    case "zai":
-      return { known: true, target: zaifamily.choose(name) }
-    case "moonshot":
-      return { known: true, target: moonshotfamily.choose(name) }
-    case "deepseek":
-      return { known: true, target: deepseekfamily.choose(name) }
-    case "xai":
-      return { known: true, target: xaifamily.choose(name) }
-    case "meta":
-      return { known: true, target: metafamily.choose(name) }
-    case "openai-compat":
-      return { known: true, target: openaicompatfamily.choose(name) }
-    case "openrouter":
-      return { known: true, target: openrouterfamily.choose(name) }
-    case "gemini":
-      return { known: true, target: geminifamily.choose(name) }
-    case "huggingface":
-      return { known: true, target: huggingfacefamily.choose(name) }
-    case "local":
-      return { known: true, target: localfamily.choose(name) }
-    case "mistral":
-      return { known: true, target: mistralfamily.choose(name) }
-    case "nous":
-      return { known: true, target: nousfamily.choose(name) }
-    case "zen":
-      return { known: true, target: zenfamily.choose(name) }
-    case "minimax":
-      return { known: true, target: minimaxfamily.choose(name) }
-    case "together":
-      return { known: true, target: togetherfamily.choose(name) }
-    case "cohere":
-      return { known: true, target: coherefamily.choose(name) }
-    case "groq":
-      return { known: true, target: groqfamily.choose(name) }
-    case "melious":
-      return { known: true, target: meliousfamily.choose(name) }
-    case "orcarouter":
-      return { known: true, target: orcarouterfamily.choose(name) }
-    case "cerebras":
-      return { known: true, target: cerebrasfamily.choose(name) }
-    case "fireworks":
-      return { known: true, target: fireworksfamily.choose(name) }
-    case "qwen":
-      return { known: true, target: qwenfamily.choose(name) }
-    case "devin":
-      return { known: true, target: devinfamily.choose(name) }
-    case "bedrock":
-      return { known: true, target: bedrockfamily.choose(name) }
+  for (const each of routetable.FAMILIES) {
+    if (each.name == family) {
+      return { known: true, target: each.choose(name) }
+    }
   }
   return { known: false, target: null }
 }
@@ -142,15 +102,12 @@ function pick(model: string): Target | null {
   const slash = lowered.indexOf("/")
   if (slash >= 0) {
     const head = lowered.slice(0, slash)
-    return resolve(head == "compat" ? "openai-compat" : head == "google" ? "gemini" : head, model)
+    return resolve(called(head)?.name ?? head, model)
   }
   if (lowered == "deepseek-v4-1-flash-1017") {
     return resolve("mistral", model)
   }
-  for (const space of [["claude-", "anthropic"], ["glm-", "zai"], ["gpt-", "openai"], ["kimi-", "moonshot"], ["moonshot-", "moonshot"],
-    ["deepseek-", "deepseek"], ["grok-", "xai"], ["muse-", "meta"], ["gemini-", "gemini"], ["mistral-", "mistral"], ["ministral-", "mistral"],
-    ["codestral-", "mistral"], ["zai-glm-", "mistral"], ["minimax-", "minimax"], ["command-", "cohere"], ["north-", "cohere"], ["c4ai-aya-", "cohere"],
-    ["tiny-aya-", "cohere"], ["qwen-", "qwen"], ["qwen4", "qwen"], ["qwen3", "qwen"], ["qwen2", "qwen"], ["qwq-", "qwen"], ["qvq-", "qwen"]]) {
+  for (const space of routetable.SPACES) {
     if (lowered.startsWith(space[0])) {
       return resolve(space[1], model)
     }
@@ -160,7 +117,7 @@ function pick(model: string): Target | null {
 
 function bare(family: string, model: string): string {
   const lowered = model.toLowerCase()
-  for (const prefix of [family, family == "openai-compat" ? "compat" : family == "gemini" ? "google" : family]) {
+  for (const prefix of [family, called(family)?.alias ?? family]) {
     if (lowered.startsWith(`${prefix}/`)) {
       return model.slice(prefix.length + 1, model.length)
     }

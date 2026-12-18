@@ -514,7 +514,7 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "openai" && openaiAccounts.subscribed()) {
     return openaiSubscriptionUsage()
   }
-  for (const row of route.ACCOUNTS) {
+  for (const row of routetable.ACCOUNTS) {
     if (row[1] == provider && keyed(row[0])) {
       return keyUsage(provider)
     }
@@ -526,7 +526,7 @@ door function providerFamilyPresences(families: string[], model: string): Provid
   let presences: ProviderFamilyPresence[] = []
   for (const id of families) {
     let stored = false
-    for (const row of route.ACCOUNTS) {
+    for (const row of routetable.ACCOUNTS) {
       stored = stored || (row[1] == id && keyed(row[0]))
     }
     let subscription: string | null = null

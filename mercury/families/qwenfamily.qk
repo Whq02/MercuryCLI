@@ -40,7 +40,7 @@ function choose(model: string): route.Target | null {
 function logins(): string[][] {
   let rows: string[][] = []
   for (const road of ROADS) {
-    const id = account(road[1])
+    const id = named(road[1])
     if (id != null) {
       rows.push([id, road[1]])
     }
@@ -50,14 +50,18 @@ function logins(): string[][] {
 
 function login(name: string): string | null {
   for (const road of ROADS) {
-    if (account(road[1]) == `qwen-${name}`) {
+    if (named(road[1]) == `qwen-${name}`) {
       return `qwen-${name}`
     }
   }
   return null
 }
 
-function account(host: string): string | null {
+function account(target: route.Target): string | null {
+  return named(target.host)
+}
+
+function named(host: string): string | null {
   for (const road of ROADS) {
     if (road[1] == host) {
       return road[0] == "" ? "qwen-intl" : `qwen-${road[0].slice(0, road[0].length - 1)}`
