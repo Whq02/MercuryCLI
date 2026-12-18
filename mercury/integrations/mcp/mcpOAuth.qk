@@ -394,6 +394,11 @@ function refreshAuthorization(p: Provider, refreshToken: string): string | null 
   return held ? freshStoredToken(p, clock.now()) : null
 }
 
+door function stored(serverName: string, config: mcpServerRecords.ServerConfig): bool uses secrets {
+  const entry = readEntry(getServerKey(serverName, config))
+  return entry != null && (entry.accessToken != "" || (entry.refreshToken ?? "") != "")
+}
+
 door function authorization(serverName: string, config: mcpServerRecords.ServerConfig): string uses files, shell, network, clock, random, secrets {
   const key = getServerKey(serverName, config)
   const entry = readEntry(key)

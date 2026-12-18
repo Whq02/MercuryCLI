@@ -101,14 +101,13 @@ function headersFor(conn: mcpClient.Conn, message: string, handshake: bool): Map
   return headers
 }
 
-door function post(conn: mcpClient.Conn, message: string, limitMs: int, handshake: bool): network.Stream uses files, shell, network, clock, random, secrets fails mcpClient.Failed {
+function post(conn: mcpClient.Conn, message: string, limitMs: int, handshake: bool, bearer: string): network.Stream uses files, shell, network, clock, random fails mcpClient.Failed {
   let headers = headersFor(conn, message, handshake)
   let named = false
   for (const key of headers.keys()) {
     named = named || key.toLowerCase() == "authorization"
   }
-  const bearer = named ? "" : mcpOAuth.authorization(conn.name, conn.config)
-  if (bearer != "") {
+  if (bearer != "" && !named) {
     headers.set("Authorization", bearer)
   }
   try {
@@ -134,9 +133,17 @@ function header(s: network.Stream, name: string): string {
 }
 
 function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
+  return mcpOAuth.stored(conn.name, conn.config) ? signed(conn, message, id, limitMs, seat) : carried(conn, message, id, limitMs, seat, "")
+}
+
+door function signed(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
+  return carried(conn, message, id, limitMs, seat, mcpOAuth.authorization(conn.name, conn.config))
+}
+
+function carried(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string, bearer: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
   const handshake = message.includes("\"method\":\"initialize\"")
   try {
-    let s = post(conn, message, limitMs, handshake)
+    let s = post(conn, message, limitMs, handshake, bearer)
     if (handshake && s.status >= 200 && s.status < 300) {
       const session = header(s, "mcp-session-id")
       if (session != "") {
