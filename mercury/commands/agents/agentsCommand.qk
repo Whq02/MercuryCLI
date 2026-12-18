@@ -213,6 +213,15 @@ function acted(s: AgentStudio.State, chatting: chat.Chatting) : AgentStudio.Stat
   return s
 }
 
+function refreshed(): bool uses files, shell, clock {
+  const studio = chat.agentsStudio()
+  if (studio == null) {
+    return false
+  }
+  chat.agentsSet(AgentStudio.reloaded(studio, useAgentsChange.reloadAgentDefinitions(studio.cwd, studio.result, false), agentStore.listAgentTrash()))
+  return true
+}
+
 function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   if (order.startsWith("close:")) {
     return processSlashCommand.said("agents", "", order.slice(6), false, chatting)

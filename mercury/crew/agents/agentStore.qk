@@ -115,6 +115,7 @@ function saveAgentDocument(target: AgentSaveTarget, document: agentContracts.Age
     }
   }
   publish(path, document.raw)
+  agentWatch.noteSelfWrite(path)
   const at = dates.iso(clock.now())
   const receipt: AgentSaveReceipt = { path, beforeRevision, afterRevision: agentContracts.revisionDigest(document.raw), semanticChanges: fieldChanges(beforeFields, document.fields, beforeBody == null || beforeBody != document.body), bytes: document.raw.bytes().length, at }
   let record: Map<string, json.Value> = new Map()
@@ -206,6 +207,7 @@ function deleteAgentToTrash(identity: agentContracts.AgentFileIdentity, agentTyp
   files.remove(identity.filePath) catch {
     fail AgentStoreError { code: "io", message: "Trash copy written but the source could not be removed", path: identity.filePath }
   }
+  agentWatch.noteSelfWrite(identity.filePath)
   let record: Map<string, json.Value> = new Map()
   record.set("kind", str("delete"))
   record.set("path", str(identity.filePath))
@@ -243,6 +245,7 @@ function restoreAgentFromTrash(id: string, toPath: string, overwrite: bool): Res
     fail AgentStoreError { code: "already-exists", message: `A file already exists at ${dest} \u{2014} restore elsewhere or overwrite explicitly`, path: dest }
   }
   publish(dest, raw)
+  agentWatch.noteSelfWrite(dest)
   files.remove(found.path) catch {}
   files.remove(bytesPath) catch {}
   let record: Map<string, json.Value> = new Map()

@@ -619,7 +619,7 @@ src/screen/rewind-picker/views.tsx -> mercury/screen/rewind-picker/RewindPicker.
 src/screen/chat/useChatRewindPicker.tsx -> mercury/commands/rewind/rewindCommand.qk (folded: the restore goes to the focused session's rewind, a chat with no daemon session is refused by noSessionConnector; message actions not here)
 src/screen/agents/utils.ts -> mercury/screen/agents/agentsUtils.qk (renamed: utils is too wide a namespace)
 src/screen/agents/ModelSelector.tsx -> mercury/screen/agents/ModelSelector.qk
-src/screen/agents/useAgentsChange.ts -> mercury/screen/agents/useAgentsChange.qk (reloadAgentDefinitions; the watch on agent files waits on crew/agents/watch)
+src/screen/agents/useAgentsChange.ts -> mercury/screen/agents/useAgentsChange.qk (reloadAgentDefinitions; the chat starts the watch and an open /agents reloads on a change)
 src/screen/agents/studio/AgentStudio.tsx -> mercury/screen/agents/studio/AgentStudio.qk
 src/screen/agents/studio/agentStudioParts.tsx -> mercury/screen/agents/studio/agentStudioParts.qk (keys folded into AgentStudio.qk)
 src/screen/agents/studio/studioData.ts -> mercury/screen/agents/studio/studioData.qk

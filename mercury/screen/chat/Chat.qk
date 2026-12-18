@@ -89,6 +89,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   suggest()
   hint()
   quietUpdateNotice.scheduleQuietUpdateNotice()
+  agentWatch.startAgentWatch(filesCwd.getOriginalCwd())
   recents(focusedConnector.conversationIdHere())
   KeybindingProviderSetup.KeybindingSetup()
   chat.boarded(crew.boardLines())
@@ -319,6 +320,9 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       chat.repaint(clock.now())
     }
     if (BackgroundTasksDialog.refresh()) {
+      chat.repaint(clock.now())
+    }
+    if (agentWatch.changedFor("screen") && agentsCommand.refreshed()) {
       chat.repaint(clock.now())
     }
     const order = chat.ordered()
