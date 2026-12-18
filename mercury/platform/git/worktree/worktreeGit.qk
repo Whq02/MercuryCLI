@@ -1,0 +1,46 @@
+const RUN_TIMEOUT_MS = 600000
+
+type GitRun = { code: int, stdout: string, stderr: string }
+
+function runProgram(argv: string[], cwd: string, env: Map<string, string>, timeout: int, input: string): GitRun uses files, shell {
+  try {
+    const child = shell.start(`cd ${shellQuote.quoteOne(cwd)} && ${shellQuote.quote(argv)}`, { env })
+    if (input != "") {
+      shell.write(child, input)
+    }
+    const out = shell.wait(child, timeout)
+    return { code: out.code, stdout: out.stdout, stderr: out.stderr }
+  } catch (e: shell.TimedOut) {
+    return { code: -1, stdout: "", stderr: `${argv[0]} timed out after ${timeout} ms` }
+  } catch (e: shell.NotStarted | shell.Closed) {
+    return { code: 1, stdout: "", stderr: `spawn ${argv[0]} ENOENT` }
+  }
+}
+
+function runGitProgram(argv: string[], cwd: string, timeout: int): GitRun uses files, shell {
+  return runProgram(argv, cwd, subprocessEnv.subprocessEnv(false), timeout, "")
+}
+
+function runGit(args: string[], cwd: string, suppressPrompts: bool, env: Map<string, string> | null): GitRun uses files, shell {
+  let given = env ?? subprocessEnv.subprocessEnv(false)
+  if (suppressPrompts) {
+    let quiet = subprocessEnv.subprocessEnv(false)
+    quiet.set("GIT_TERMINAL_PROMPT", "0")
+    quiet.set("GIT_ASKPASS", "")
+    for (const key of (env ?? new Map()).keys()) {
+      quiet.set(key, given.get(key) ?? "")
+    }
+    given = quiet
+  } else if (env != null) {
+    let whole = subprocessEnv.subprocessEnv(false)
+    for (const key of env.keys()) {
+      whole.set(key, env.get(key) ?? "")
+    }
+    given = whole
+  }
+  return runProgram([gitExe.gitExe(), ...args], cwd, given, RUN_TIMEOUT_MS, "")
+}
+
+function git(args: string[], cwd: string): GitRun uses files, shell {
+  return runGit(args, cwd, false, null)
+}

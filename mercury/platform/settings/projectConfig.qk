@@ -3,6 +3,14 @@ const PROJECT_CONFIG_DIR_NAMES = [".quicksilver"]
 const SHARED_SKILL_HOMES = [".agents", ".claude"]
 const SKILL_HOMES = [".quicksilver", ".agents", ".claude"]
 
+function projectConfigDirs(root: string): string[] uses files {
+  return [paths.join(gitRoot.style(), root, MERCURY_PROJECT_DIR)]
+}
+
+function projectLocalPath(root: string, segment: string): string uses files {
+  return paths.join(gitRoot.style(), paths.join(gitRoot.style(), root, MERCURY_PROJECT_DIR), segment)
+}
+
 function skillDirsIn(root: string): string[] uses files {
   const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
   return SKILL_HOMES.map(home => paths.join(style, root, `${home}/skills`))

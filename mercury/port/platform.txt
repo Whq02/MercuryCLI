@@ -161,3 +161,13 @@ src/platform/processes/processLiveness.ts -> mercury/platform/processes/processL
 src/platform/json-schema/jsonSchemaEngine.ts -> mercury/platform/json-schema/jsonSchemaEngine.qk
 src/platform/text/textSegments.ts -> mercury/platform/text/textSegments.qk (getRelativeTimeFormat and getTimeZone are Intl's, not ported)
 src/platform/files/projectBoundary.ts -> mercury/platform/files/projectBoundary.qk
+src/platform/git/worktree/worktree.ts -> mercury/platform/git/worktree/worktree.qk (the Read rules' hold-back waits for permissions/rules/filesystem readDenialFilter, so a dependency folder is linked rather than cloned until it lands; folders placed behind a launch are placed before it returns)
+src/platform/git/worktree/worktreeClone.ts -> mercury/platform/git/worktree/worktreeClone.qk
+src/platform/git/worktree/baseline.ts -> mercury/platform/git/worktree/baseline.qk
+src/platform/git/worktree/delta.ts -> mercury/platform/git/worktree/delta.qk
+src/platform/git/worktree/git.ts -> mercury/platform/git/worktree/worktreeGit.qk
+src/platform/git/worktree/session.ts -> mercury/platform/git/worktree/session.qk
+src/platform/git/worktree/worktreePaths.ts -> mercury/platform/git/worktree/worktreePaths.qk
+src/platform/git/worktree/worktreePathsPortable.ts -> mercury/platform/git/worktree/worktreePathsPortable.qk
+src/platform/git/worktree/worktreeSlug.ts -> mercury/platform/git/worktree/worktreeSlug.qk
+src/platform/environment/terminalDetection.ts -> mercury/platform/environment/terminalDetection.qk

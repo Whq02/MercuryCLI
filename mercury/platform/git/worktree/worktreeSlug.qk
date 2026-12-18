@@ -1,0 +1,27 @@
+const MAX_SLUG_LENGTH = 64
+
+failure InvalidSlug { message: string }
+
+function slugChar(c: int): bool {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 46 || c == 95 || c == 45
+}
+
+function validateWorktreeSlug(slug: string) fails InvalidSlug {
+  if (slug.length > MAX_SLUG_LENGTH) {
+    fail InvalidSlug { message: `Worktree name exceeds the ${MAX_SLUG_LENGTH}-character limit (${slug.length})` }
+  }
+  for (const segment of slug.split("/")) {
+    if (segment == "." || segment == "..") {
+      fail InvalidSlug { message: `Worktree name "${slug}" contains a "." or ".." segment` }
+    }
+    let plain = segment.length > 0
+    for (let i = 0; i < segment.length; i += 1) {
+      if (!slugChar(segment.charCodeAt(i))) {
+        plain = false
+      }
+    }
+    if (!plain) {
+      fail InvalidSlug { message: `Worktree name "${slug}" is invalid: each slash-separated segment must be non-empty and may contain only letters, digits, dots, underscores and dashes` }
+    }
+  }
+}
