@@ -8,6 +8,7 @@ const TOOLS: tool.Tool[] = [
   CrewmateTool.TOOL,
   GlobTool.TOOL,
   GrepTool.TOOL,
+  InspectTool.TOOL,
   ListMcpResourcesTool.TOOL,
   MemoryTools.RECALL,
   MemoryTools.RETAIN,

@@ -1,0 +1,43 @@
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "task", describe: prompts.RESOURCE_TASK_DESCRIBE, resolve: (ref, _ctx) => resolveTask(ref) }
+
+function resolveTask(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell, random fails resourceContracts.NotYet {
+  const listId = tasks.getTaskListId()
+  if (ref.id == "") {
+    const listed = tasks.listTasks(listId) catch (e: tasks.TaskStoreFault) {
+      fail resourceContracts.NotYet { asked: e.message }
+    }
+    const sorted = listed.sorted((a, b) => Number(a.id) - Number(b.id))
+    let completed = 0
+    for (const task of listed) {
+      if (task.status == "completed") {
+        completed += 1
+      }
+    }
+    let children: resourceContracts.ResourceChild[] = []
+    for (const task of sorted.slice(0, 100)) {
+      children.push({ ref: resourceContracts.formatRef("task", task.id), title: `#${task.id} ${task.subject}`, summary: task.status })
+    }
+    return resourceContracts.found({ ref: "mercury://task", kind: "task", title: prompts.RESOURCE_TASK_LEDGER_TITLE, summary: prompts.resourceTaskLedgerSummary(listed.length, completed), version: `n${listed.length}`, mutable: true, children })
+  }
+  const task = tasks.getTask(listId, ref.id, null) catch (e: tasks.TaskStoreFault) {
+    fail resourceContracts.NotYet { asked: e.message }
+  }
+  if (task == null) {
+    return resourceContracts.missing("absent", prompts.resourceNoTask(ref.id))
+  }
+  const owner = task.owner ?? ""
+  let lines = [`subject: ${task.subject}`, `status: ${task.status}`]
+  if (owner != "") {
+    lines.push(`owner: ${owner}`)
+  }
+  if (task.blockedBy.length > 0) {
+    lines.push(`blockedBy: ${task.blockedBy.join(", ")}`)
+  }
+  lines.push("")
+  lines.push(task.description)
+  let structured: Map<string, json.Value> = new Map()
+  structured.set("id", tasks.words(task.id))
+  structured.set("status", tasks.words(task.status))
+  structured.set("subject", tasks.words(task.subject))
+  return resourceContracts.found({ ref: ref.canonical, kind: "task", title: `#${task.id} ${task.subject}`, summary: `${task.status}${owner != "" ? ` \u{b7} owner ${owner}` : ""}`, version: task.status, mutable: true, text: lines.join("\n"), structured: { kind: "map", map: structured } })
+}

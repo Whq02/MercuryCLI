@@ -1,0 +1,57 @@
+type PointerRead = { found: bool, value: json.Value, stoppedAt: string, fieldsThere: string[] }
+
+function tokenOf(segment: string): string {
+  const decoded = webUrl.decodeURIComponent(segment) ?? segment
+  return decoded.split("~1").join("/").split("~0").join("~")
+}
+
+function fieldsOf(node: json.Value): string[] {
+  if (node != null && node.kind == "list") {
+    return node.list.length == 0 ? [] : [`0 to ${node.list.length - 1}`]
+  }
+  if (node != null && node.kind == "map") {
+    return node.map.keys()
+  }
+  return []
+}
+
+function arrayIndex(token: string): int | null {
+  if (token == "0") {
+    return 0
+  }
+  if (token == "" || token.charCodeAt(0) == 48) {
+    return null
+  }
+  for (let i = 0; i < token.length; i += 1) {
+    const c = token.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return null
+    }
+  }
+  return Number(token)
+}
+
+function readPointer(root: json.Value, pointer: string): PointerRead {
+  let node = root
+  let walked: string[] = []
+  let tokens: string[] = []
+  if (pointer != "") {
+    tokens = pointer.split("/").map(tokenOf)
+  }
+  for (const token of tokens) {
+    const here = walked.join("/")
+    if (node != null && node.kind == "list") {
+      const at = arrayIndex(token)
+      if (at == null || at >= node.list.length) {
+        return { found: false, value: null, stoppedAt: here, fieldsThere: fieldsOf(node) }
+      }
+      node = node.list[at]
+    } else if (node != null && node.kind == "map" && node.map.has(token)) {
+      node = node.map.get(token)
+    } else {
+      return { found: false, value: null, stoppedAt: here, fieldsThere: fieldsOf(node) }
+    }
+    walked.push(token)
+  }
+  return { found: true, value: node, stoppedAt: "", fieldsThere: [] }
+}

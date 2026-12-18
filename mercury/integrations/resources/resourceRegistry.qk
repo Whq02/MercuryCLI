@@ -1,0 +1,45 @@
+type KindLine = { kind: string, describe: string }
+
+type Resolved = { result: resourceContracts.ResourceResult, parsed: resourceContracts.ParsedRef | null }
+
+function adapters(): resourceContracts.ResourceAdapter[] {
+  return [fileAdapter.ADAPTER, runAdapter.ADAPTER, receiptAdapter.ADAPTER, taskAdapter.ADAPTER, artifactAdapter.ADAPTER, healthAdapter.ADAPTER, agentAdapter.ADAPTER, ownerAdapter.ADAPTER, executionAdapter.ADAPTER, transactionAdapter.ADAPTER, evidenceAdapter.ADAPTER, seatAdapter.ADAPTER, modelsAdapter.ADAPTER].concat(resourceKinds.resourceKinds())
+}
+
+function resourceAdapterKinds(): KindLine[] {
+  let lines: KindLine[] = []
+  for (const adapter of adapters()) {
+    lines.push({ kind: adapter.kind, describe: adapter.describe })
+  }
+  return lines.sorted((a, b) => tools.localeOrder(a.kind, b.kind))
+}
+
+function resolveResource(raw: string, ctx: resourceContracts.ResourceContext): Resolved uses files, shell, clock, random {
+  if (!resourceContracts.mercuryRefsEnabled()) {
+    return { result: resourceContracts.missing("unavailable", prompts.RESOURCES_DISABLED), parsed: null }
+  }
+  const parsed = resourceContracts.parseMercuryRef(raw)
+  if (parsed == null) {
+    return { result: resourceContracts.missing("absent", prompts.resourceBadRef(raw)), parsed: null }
+  }
+  let chosen: resourceContracts.ResourceAdapter | null = null
+  for (const adapter of adapters()) {
+    if (adapter.kind == parsed.kind) {
+      chosen = adapter
+    }
+  }
+  if (chosen == null) {
+    return { result: resourceContracts.missing("absent", prompts.resourceUnknownKind(parsed.kind, resourceAdapterKinds().map(k => k.kind).join(", "))), parsed }
+  }
+  try {
+    return { result: chosen.resolve(parsed, ctx), parsed }
+  } catch (e: resourceContracts.NotYet) {
+    return { result: resourceContracts.missing("unavailable", prompts.resourceAdapterFailed(parsed.kind, e.asked.slice(0, 200))), parsed }
+  } catch (e: NotFound) {
+    return { result: resourceContracts.missing("unavailable", prompts.resourceAdapterFailed(parsed.kind, `ENOENT: no such file or directory, open '${e.path}'`.slice(0, 200))), parsed }
+  } catch (e: Denied) {
+    return { result: resourceContracts.missing("unavailable", prompts.resourceAdapterFailed(parsed.kind, `EACCES: permission denied, open '${e.path}'`.slice(0, 200))), parsed }
+  } catch (e: ShellError) {
+    return { result: resourceContracts.missing("unavailable", prompts.resourceAdapterFailed(parsed.kind, "the shell could not start")), parsed }
+  }
+}

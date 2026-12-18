@@ -1,0 +1,5 @@
+const ADAPTER: resourceContracts.ResourceAdapter = { kind: "test", describe: prompts.RESOURCE_TEST_DESCRIBE, resolve: (ref, _ctx) => waiting(ref) }
+
+function waiting(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult fails resourceContracts.NotYet {
+  fail resourceContracts.NotYet { asked: `${ref.canonical}: not built yet \u{2014} waits for tools/test records` }
+}

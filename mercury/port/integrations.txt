@@ -220,3 +220,33 @@ src/integrations/acp/server/mercuryRequests.ts -> mercury/integrations/acp/serve
 src/integrations/extensions/catalogue.ts -> mercury/integrations/extensions/extensionCatalogue.qk
 src/integrations/extensions/sources.ts -> mercury/integrations/extensions/extensionSources.qk (refreshSource and copyTree not ported yet)
 src/integrations/extensions/card.ts -> mercury/integrations/extensions/extensionCard.qk (the update card's diff not ported yet)
+src/integrations/resources/contracts.ts -> mercury/integrations/resources/resourceContracts.qk
+src/integrations/resources/jsonPointer.ts -> mercury/integrations/resources/jsonPointer.qk
+src/integrations/resources/referencePaths.ts -> mercury/integrations/resources/referencePaths.qk (the read decisions wait on rules wiring filesystem.checkReadPermissionForTool into the tools; git paths on platform/git-graph)
+src/integrations/resources/kinds.ts -> mercury/integrations/resources/resourceKinds.qk
+src/integrations/resources/registry.ts -> mercury/integrations/resources/resourceRegistry.qk
+src/integrations/resources/adapters/agentStatusWord.ts -> mercury/integrations/resources/adapters/agentStatusWord.qk
+src/integrations/resources/adapters/task.ts -> mercury/integrations/resources/adapters/taskAdapter.qk
+src/integrations/resources/adapters/health.ts -> mercury/integrations/resources/adapters/healthAdapter.qk
+src/integrations/resources/adapters/file.ts -> mercury/integrations/resources/adapters/fileAdapter.qk
+src/integrations/resources/adapters/agent.ts -> mercury/integrations/resources/adapters/agentAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/artifact.ts -> mercury/integrations/resources/adapters/artifactAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/evidence.ts -> mercury/integrations/resources/adapters/evidenceAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/execution.ts -> mercury/integrations/resources/adapters/executionAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/git.ts -> mercury/integrations/resources/adapters/gitAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/ide.ts -> mercury/integrations/resources/adapters/ideAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/journey.ts -> mercury/integrations/resources/adapters/journeyAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/mission.ts -> mercury/integrations/resources/adapters/missionAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/models.ts -> mercury/integrations/resources/adapters/modelsAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/owner.ts -> mercury/integrations/resources/adapters/ownerAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/project.ts -> mercury/integrations/resources/adapters/projectAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/receipt.ts -> mercury/integrations/resources/adapters/receiptAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/repo.ts -> mercury/integrations/resources/adapters/repoAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/run.ts -> mercury/integrations/resources/adapters/runAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/seat.ts -> mercury/integrations/resources/adapters/seatAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/service.ts -> mercury/integrations/resources/adapters/serviceAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/structure.ts -> mercury/integrations/resources/adapters/structureAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/test.ts -> mercury/integrations/resources/adapters/testAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/transaction.ts -> mercury/integrations/resources/adapters/transactionAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/transcript.ts -> mercury/integrations/resources/adapters/transcriptAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/workbench.ts -> mercury/integrations/resources/adapters/workbenchAdapter.qk (stub: fails NotYet naming what it waits for)

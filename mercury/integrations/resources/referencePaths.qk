@@ -1,0 +1,57 @@
+function fileReferenceCandidates(id: string, cwd: string): string[] uses files, shell {
+  const style = filesPath.style()
+  if (paths.isAbsolute(style, id)) {
+    return [id]
+  }
+  let out = [paths.join(style, cwd, id)]
+  const fromOriginal = paths.join(style, processState.getOriginalCwd(), id)
+  if (!out.includes(fromOriginal)) {
+    out.push(fromOriginal)
+  }
+  return out
+}
+
+function recordIdNamesNoPath(id: string): bool {
+  if (id == "" || id.includes("..")) {
+    return false
+  }
+  for (let i = 0; i < id.length; i += 1) {
+    const c = id.charCodeAt(i)
+    if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 46 || c == 95 || c == 45)) {
+      return false
+    }
+  }
+  return true
+}
+
+function withheldLine(count: int, one: string, many: string): string[] {
+  return count == 0 ? [] : [prompts.resourceWithheld(count, count == 1 ? one : many, count == 1 ? "it" : "them")]
+}
+
+function referenceReadPaths(raw: string, cwd: string): string[] uses files, shell fails resourceContracts.NotYet {
+  let found: string[] = []
+  for (const text of [raw, raw.trim()]) {
+    const parsed = resourceContracts.parseMercuryRef(text)
+    if (parsed == null || parsed.id == "") {
+      continue
+    }
+    if (parsed.kind == "file") {
+      const ids = [parsed.id, webUrl.decodeURIComponent(parsed.id) ?? parsed.id]
+      for (const id of ids) {
+        for (const candidate of fileReferenceCandidates(id, cwd)) {
+          if (!found.includes(candidate)) {
+            found.push(candidate)
+          }
+        }
+      }
+      for (const id of ids) {
+        if (!found.includes(id)) {
+          found.push(id)
+        }
+      }
+    } else if (parsed.kind == "git") {
+      fail resourceContracts.NotYet { asked: `the repository paths of ${raw}: waits for platform/git-graph/observe (splitRefPath)` }
+    }
+  }
+  return found
+}
