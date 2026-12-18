@@ -204,7 +204,7 @@ function scratchWrite(text: string, id: string): Kept uses files, shell, random 
   }
 }
 
-function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, random {
+function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, random, clock {
   const task = shellTaskState.forget(p.id)
   const prepared = p.prepared
   if (task == null || task.killedBy == "unstarted") {
@@ -255,6 +255,13 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   }
   if (task.killedBy == "timeout") {
     out += `${prompts.SLEEP_TIMEOUT_WHY}\n`
+  }
+  if (boxLock.commandNamesBoxLock(p.command)) {
+    boxLock.refreshBoxReading()
+  }
+  const boxLine = boxLock.boxLockLineForCommand(p.command, stdout, p.folder)
+  if (boxLine != null) {
+    out += `${boxLine}\n`
   }
   const interrupted = task.killedBy == "interrupt"
   const read = commandSemantics.interpretCommandResult(p.command, code, p.windows)
