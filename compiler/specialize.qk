@@ -519,6 +519,10 @@ function bind(mut t: schema.Tree, mut b: schema.Table, site: int, name: string, 
     f.given.set(name, actual)
     return true
   }
+  if (prior == "int" && actual == "float" || prior == "float" && actual == "int") {
+    f.given.set(name, "float")
+    return true
+  }
   if (syntax.optional(prior) != syntax.optional(actual)) {
     diag.reject(t, b, site, `use one type for ${name}, not ${prior} and ${actual}`)
     return false
