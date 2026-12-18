@@ -1,0 +1,27 @@
+function mediaToolOf(toolName: string): string {
+  for (const tool of ["image_generate", "video_generate", "pipeline_run"]) {
+    if (mcpToolNames.buildMcpToolName(mediaSettings.MEDIA_SERVER_NAME, tool) == toolName) {
+      return tool
+    }
+  }
+  return ""
+}
+
+function mediaKindOf(toolName: string): mediaSettings.MediaKind | null {
+  const tool = mediaToolOf(toolName)
+  return tool == "" ? null : mediaGeneration.mediaGenerationKind(mediaSettings.MEDIA_SERVER_NAME, tool)
+}
+
+function mediaCard(ask: PermissionRequest.CardAsk, kind: mediaSettings.MediaKind): PermissionRequest.CardFacts uses files, shell {
+  const card = PermissionRequest.fallbackCard(ask.toolName, ask.given, ask.description, ask.command)
+  const cwd = filesCwd.getCwd(ask.seat)
+  let detail = ""
+  try {
+    detail = mediaToolOf(ask.toolName) == "pipeline_run" ? mediaPipeline.readMediaPipelineDetails(ask.given, cwd) : mediaGeneration.readMediaGenerationDetails(kind, ask.given, cwd)
+  } catch (e: mediaSettings.MediaFailed) {
+    detail = e.message
+  } catch (e: mediaHost.NotYet) {
+    detail = `not built yet \u{2014} waits for ${e.asked}`
+  }
+  return { ...card, title: kind == "image" ? "Local image" : "Local video", body: detail, after: "", started: "", description: "" }
+}
