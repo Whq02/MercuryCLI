@@ -687,3 +687,5 @@ src/models/local-engine/server/pull.ts -> mercury/models/local-engine/server/loc
 src/models/sign-in/lifecycle/lockedRefresh.ts -> mercury/models/sign-in/lifecycle/lockedRefresh.qk (the folder lock is the files door's own lock, released by the system when its holder dies, so it has no staleness of its own; one renewal at a time in a process waits on the lock instead of joining a promise)
 src/models/roads/providerDiscovery.ts -> mercury/models/roads/providerDiscovery.qk (refreshProviderDiscovery; the probes are read fresh in modelRegistry's rows, so nothing is cached; resolveZaiDispatch is laneList's and zaiCatalogue's)
 src/models/sign-in/agy-connect/agyConnectRow.ts -> mercury/models/sign-in/agy-connect/agyConnectRow.qk (the facts are read when /logins builds its Gemini rows and again when the row runs; the session is born through the daemon and the window hops to it)
+src/models/local-setup/ggufFault.ts -> mercury/models/local-setup/ggufFault.qk
+src/models/local-setup/ggufFit.ts -> mercury/models/local-setup/ggufFit.qk (the three cache ladders run as jobs side by side, as today's Promise.all)
