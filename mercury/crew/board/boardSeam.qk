@@ -135,14 +135,14 @@ function settled(agent: string, name: string, status: string, report: string) us
   notice(agent, name, "parked", report, status, report)
 }
 
-function leadWakeFree(): string {
+function leadWakeFree(): string[] {
   if (boardStore.wave() == "" || !boardStore.leadWakeDue()) {
-    return ""
+    return []
   }
   const packet = boardStore.boundary(LEAD, [])
   if (packet == null) {
-    return ""
+    return []
   }
   boardStore.presented(LEAD, packet.eventIds)
-  return `${wrap(prompts.BOARD_WAKE_ADVICE)}\n${wrap(packet.text)}`
+  return [wrap(packet.text), wrap(prompts.BOARD_WAKE_ADVICE)]
 }

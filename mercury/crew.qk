@@ -14,8 +14,8 @@ type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doi
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
 type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
 type Agent = { id: string, name: string, description: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string }
-type Outcome = { status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, statusWord: string, stopReason: string }
-type Launch = { text: string, failed: bool, agentId: string, wait: bool }
+type Outcome = { status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, statusWord: string, stopReason: string }
+type Launch = { text: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
 
 let seats: Map<string, int> = new Map()
 let offering = true
@@ -97,7 +97,7 @@ function running(crew: Crew, call: dialog.Part) {
   if (crew.name == LEAD) {
     chat.running(call)
   } else {
-    chat.crewed(worked(crew.name, activity(call)))
+    chat.crewed(worked(crew.name, activity(call), call.kind == "call" && call.name != structuredResult.TOOL))
   }
 }
 
@@ -302,10 +302,10 @@ door function enrol(name: string, model: string, effort: string, selector: strin
   return kept
 }
 
-door function worked(name: string, doing: string): helmLanesModelTypes.CrewSeat[] {
+door function worked(name: string, doing: string, counted: bool): helmLanesModelTypes.CrewSeat[] {
   for (let i = 0; i < roster.length; i += 1) {
     if (roster[i].name == name) {
-      roster[i] = { ...roster[i], doing, tools: roster[i].tools + 1, phase: "tool" }
+      roster[i] = { ...roster[i], doing, tools: roster[i].tools + (counted ? 1 : 0), phase: "tool" }
     }
   }
   return roster
@@ -570,13 +570,8 @@ door function boardTicks(): int {
   return ticks
 }
 
-function news(): string uses files {
-  let parts = noted()
-  const wake = boardSeam.leadWakeFree()
-  if (wake != "") {
-    parts.push(wake)
-  }
-  return parts.join("\n")
+function news(): string[] uses files {
+  return boardSeam.leadWakeFree().concat(noted())
 }
 
 function working(): int {

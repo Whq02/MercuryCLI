@@ -123,7 +123,14 @@ function boarded(mut request: dialog.Request) {
   if (last < 0 || request.history[last].role != "user") {
     return
   }
-  for (const packet of boardSeam.boundaryParts(request.seat ?? "")) {
-    request.history[last].parts.push(dialog.text(packet))
+  const packets = boardSeam.boundaryParts(request.seat ?? "")
+  if (packets.length == 0) {
+    return
   }
+  const parts = request.history[last].parts
+  let at = 0
+  while (at < parts.length && parts[at].kind == "text" && parts[at].meta == true) {
+    at += 1
+  }
+  request.history[last].parts = parts.slice(0, at).concat(packets.map(packet => dialog.text(packet)), parts.slice(at))
 }

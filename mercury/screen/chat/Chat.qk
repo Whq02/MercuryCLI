@@ -106,7 +106,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       continue
     }
     chat.began(words, act.kind == "submit", clock.now())
-    const alive = act.kind == "board" ? submitLine.sent(chatting.target, chatting.selector, allowCommands, chatting, words, [dialog.text(words)]) : submitLine.entered(chatting.target, chatting.selector, allowCommands, chatting, words, images)
+    const alive = act.kind == "board" ? submitLine.sent(chatting.target, chatting.selector, allowCommands, chatting, words, (act.parts ?? [words]).map(part => dialog.text(part))) : submitLine.entered(chatting.target, chatting.selector, allowCommands, chatting, words, images)
     if (!alive) {
       screen.error(chat.end())
       return 70
@@ -160,8 +160,8 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool): Asked 
       }
       if (!awaitOperator && !released) {
         const lines = crew.news()
-        if (lines != "") {
-          return { act: { kind: "board", text: lines }, released }
+        if (lines.length > 0) {
+          return { act: { kind: "board", text: lines.join("\n"), parts: lines }, released }
         }
         const ended = shellTask.taken("")
         if (ended.length > 0) {

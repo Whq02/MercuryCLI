@@ -29,7 +29,7 @@ function enabled(): bool {
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const done = crew.takeLaunch(use.id) ?? launch(use.id, given, use.target, use.allowed)
   if (!done.wait) {
-    return dialog.result(use.id, done.text, done.failed)
+    return { kind: "result", id: use.id, text: done.text, failed: done.failed, toolUseResult: done.output }
   }
   return waited(use.id, done)
 }
@@ -44,7 +44,7 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool) uses 
   try {
     crew.launched(part.id, launch(part.id, given, target, allowed))
   } catch (e: tools.Refused) {
-    crew.launched(part.id, { text: prompts.toolUseError(e.why), failed: true, agentId: "", wait: false })
+    crew.launched(part.id, { text: prompts.toolUseError(e.why), failed: true, agentId: "", wait: false, prompt: "", output: null })
   }
 }
 
@@ -115,21 +115,23 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   const stepped = on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.adjustedFrom, shown, on.effort)
   const note = [asked == "" ? "" : prompts.crewmateEngineNote(routeLaw.providerDisplayName(on.target.family), on.selector), stepped].filter(line => line != "").join("\n")
   if (foreground) {
-    return { text: note, failed: false, agentId, wait: true }
+    return { text: note, failed: false, agentId, wait: true, prompt: input.prompt, output: null }
   }
-  return { text: crewmateResultBlock.launchedBlock({ agentId, agentName: named, modelNote: note, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "" }), failed: false, agentId, wait: false }
+  const launched: crewmateResultBlock.Launched = { agentId, agentName: named, modelNote: note, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "" }
+  return { text: crewmateResultBlock.launchedBlock(launched), failed: false, agentId, wait: false, prompt: input.prompt, output: crewmateResultBlock.launchedOutput(launched, input.description, input.prompt) }
 }
 
 function waited(callId: string, done: crew.Launch): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   while (true) {
     const outcome = crew.outcomeOf(done.agentId)
     if (outcome != null) {
-      const text = crewmateResultBlock.finishedText({ status: outcome.status == "completed" ? "completed" : "failed", agentId: done.agentId, content: outcome.report, error: outcome.status == "stopped" ? (outcome.stopReason == "" ? prompts.STOPPED_WORD : outcome.stopReason) : outcome.error, totalTokens: outcome.tokens, toolUses: outcome.toolUses, durationMs: outcome.durationMs, envelope: outcome.envelope, lastCalls: outcome.lastCalls })
-      return dialog.result(callId, text, outcome.status != "completed")
+      return crewmateResultBlock.finishedPart(callId, { status: outcome.status == "completed" ? "completed" : "failed", agentId: done.agentId, prompt: done.prompt, content: outcome.report, error: outcome.status == "stopped" ? (outcome.stopReason == "" ? prompts.STOPPED_WORD : outcome.stopReason) : outcome.error, totalTokens: outcome.tokens, toolUses: outcome.toolUses, durationMs: outcome.durationMs, envelope: outcome.envelope, envelopeWhole: outcome.envelopeWhole, lastCalls: outcome.lastCalls })
     }
     if (chat.stopped() && crew.background(done.agentId)) {
       const name = crew.seatOf(done.agentId)
-      return dialog.result(callId, crewmateResultBlock.launchedBlock({ agentId: done.agentId, agentName: name, modelNote: done.text, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "turn-interrupted" }), false)
+      const launched: crewmateResultBlock.Launched = { agentId: done.agentId, agentName: name, modelNote: done.text, outputFile: crew.outputFile(name), canReadOutputFile: crew.outputFile(name) != "", backgroundReason: "turn-interrupted" }
+      const agent = crew.agentNamed(name)
+      return { kind: "result", id: callId, text: crewmateResultBlock.launchedBlock(launched), failed: false, toolUseResult: crewmateResultBlock.launchedOutput(launched, agent == null ? "" : agent.description, done.prompt) }
     }
     clock.sleep(WAIT)
   }

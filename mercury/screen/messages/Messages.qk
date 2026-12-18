@@ -130,7 +130,7 @@ function holds(s: State): bool {
 function rows(state: AppStateStore.AppState): Row[] {
   const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text") } : state.live
   const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
-  let list = compose(history, live, state.notices, state.crewmatePlate == null ? state.boardLines : null, state.messages.expanded)
+  let list = compose(history, live, state.notices, state.crewmatePlate == null ? state.boardLines : null)
   const folding = state.folding
   if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
     list.push({ kind: "folding", status: folding })
@@ -237,7 +237,7 @@ function landing(history: dialog.Turn[]): int {
   return -1
 }
 
-function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool): Row[] {
+function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null): Row[] {
   let results: Map<string, dialog.Part> = new Map()
   let resultAt: Map<string, int> = new Map()
   for (const turn of history) {
@@ -328,10 +328,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           calls.set(part.id, part)
           turnReceipt.countToolUse(tally, part.id, part.name)
           const result = results.get(part.id)
-          if (verbose || board == null || !launching(part.name, result)) {
-            w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id), started: streamToScreen.since(live, part.id), withheld: false })
-            w.work = w.rows.length - 1
-          }
+          w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id), started: streamToScreen.since(live, part.id), withheld: false })
+          w.work = w.rows.length - 1
           if (part.name == "Crewmate" && result != null && result.kind == "result" && board != null && !result.failed) {
             enlisted(w, part.text, resultAt.get(part.id) ?? turn.at)
           }
@@ -353,9 +351,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       w.rows.push({ kind: "prompt", at: block.at, text: block.text, drained: true })
     } else {
       const result = results.get(block.id)
-      if (verbose || board == null || !launching(block.name, result)) {
-        w.rows.push({ kind: "call", at: liveAt, call: dialog.call(block.id, block.name, block.text), result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
-      }
+      w.rows.push({ kind: "call", at: liveAt, call: dialog.call(block.id, block.name, block.text), result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
       if (board != null && block.name == "Crewmate" && result != null && result.kind == "result" && !result.failed) {
         enlisted(w, block.text, null)
       }
@@ -390,10 +386,6 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     settle(w, tally)
   }
   return collapseReadSearch.collapseReadSearchGroups(w.rows)
-}
-
-function launching(name: string, result: dialog.Part | null): bool {
-  return name == "Crewmate" && (result == null || (result.kind == "result" && !result.failed))
 }
 
 function enlisted(mut w: Walk, input: string, at: int | null) {

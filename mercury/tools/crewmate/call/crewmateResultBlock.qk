@@ -1,6 +1,8 @@
+const RESULT_WHOLE_CHARS = 100000
+
 type Launched = { agentId: string, agentName: string, modelNote: string, outputFile: string, canReadOutputFile: bool, backgroundReason: string }
 
-type Finished = { status: "completed" | "failed", agentId: string, content: string, error: string, totalTokens: int, toolUses: int, durationMs: int, envelope: string, lastCalls: string[] }
+type Finished = { status: "completed" | "failed", agentId: string, prompt: string, content: string, error: string, totalTokens: int, toolUses: int, durationMs: int, envelope: string, envelopeWhole: string, lastCalls: string[] }
 
 function continuationHint(agentId: string, name: string): string {
   return prompts.crewmateContinuationHint(agentId, name)
@@ -29,21 +31,67 @@ function usageBlock(f: Finished): string {
   return crewFrames.crewElement("usage", `total_tokens: ${f.totalTokens}\ntool_uses: ${f.toolUses}\nduration_ms: ${f.durationMs}`)
 }
 
-function finishedText(f: Finished): string {
-  if (f.status == "failed") {
-    let trailer = [crewFrames.proseForCaller(prompts.crewmateExecutionFailed(f.error == "" ? prompts.UNKNOWN_ERROR : f.error)), prompts.CREWMATE_PARTIAL_WORK, continuationHint(f.agentId, "")]
+function finishedPart(callId: string, f: Finished): dialog.Part {
+  const failed = f.status == "failed"
+  let trailer: string[] = []
+  if (failed) {
+    trailer = [crewFrames.proseForCaller(prompts.crewmateExecutionFailed(f.error == "" ? prompts.UNKNOWN_ERROR : f.error)), prompts.CREWMATE_PARTIAL_WORK, continuationHint(f.agentId, "")]
     if (f.lastCalls.length > 0) {
       trailer.push(crewFrames.proseForCaller(prompts.crewmateLastCalls(f.lastCalls)))
     }
-    trailer.push(usageBlock(f))
-    if (f.envelope != "") {
-      trailer.push(f.envelope)
-    }
-    return `${f.content == "" ? prompts.CREWMATE_FAILED_EMPTY : crewFrames.proseForCaller(f.content)}\n${trailer.join("\n")}`
+  } else {
+    trailer = [continuationHint(f.agentId, "")]
   }
-  let trailer = [continuationHint(f.agentId, ""), usageBlock(f)]
-  if (f.envelope != "") {
-    trailer.push(f.envelope)
+  trailer.push(usageBlock(f))
+  const whole = !failed && f.content != "" && f.content.length <= RESULT_WHOLE_CHARS
+  const envelope = whole ? f.envelopeWhole : f.envelope
+  if (envelope != "") {
+    trailer.push(envelope)
   }
-  return `${f.content == "" ? prompts.CREWMATE_FINISHED_EMPTY : crewFrames.proseForCaller(f.content)}\n${trailer.join("\n")}`
+  const body = f.content != "" ? crewFrames.proseForCaller(f.content) : failed ? prompts.CREWMATE_FAILED_EMPTY : prompts.CREWMATE_FINISHED_EMPTY
+  const blocks: dialog.Block[] = [{ kind: "text", text: body }, { kind: "text", text: trailer.join("\n") }]
+  return { kind: "result", id: callId, text: `${body}\n${trailer.join("\n")}`, failed, blocks, toolUseResult: finishedOutput(f) }
+}
+
+function finishedOutput(f: Finished): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("status", { kind: "string", string: f.status })
+  out.set("agentId", { kind: "string", string: f.agentId })
+  out.set("prompt", { kind: "string", string: f.prompt })
+  if (f.status == "failed") {
+    out.set("error", { kind: "string", string: f.error })
+  }
+  let content: json.Value[] = []
+  if (f.content != "") {
+    let block: Map<string, json.Value> = new Map()
+    block.set("type", { kind: "string", string: "text" })
+    block.set("text", { kind: "string", string: f.content })
+    content.push({ kind: "map", map: block })
+  }
+  out.set("content", { kind: "list", list: content })
+  out.set("totalToolUseCount", { kind: "int", int: f.toolUses })
+  out.set("totalDurationMs", { kind: "int", int: f.durationMs })
+  out.set("totalTokens", { kind: "int", int: f.totalTokens })
+  return { kind: "map", map: out }
+}
+
+function launchedOutput(l: Launched, description: string, prompt: string): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("isAsync", { kind: "bool", bool: true })
+  out.set("status", { kind: "string", string: "async_launched" })
+  out.set("agentId", { kind: "string", string: l.agentId })
+  out.set("description", { kind: "string", string: description })
+  out.set("prompt", { kind: "string", string: prompt })
+  out.set("outputFile", { kind: "string", string: l.outputFile })
+  out.set("canReadOutputFile", { kind: "bool", bool: l.canReadOutputFile })
+  if (l.modelNote != "") {
+    out.set("modelNote", { kind: "string", string: l.modelNote })
+  }
+  if (l.agentName != "") {
+    out.set("agentName", { kind: "string", string: l.agentName })
+  }
+  if (l.backgroundReason != "") {
+    out.set("backgroundReason", { kind: "string", string: l.backgroundReason })
+  }
+  return { kind: "map", map: out }
 }
