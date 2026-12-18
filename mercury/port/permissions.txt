@@ -19,7 +19,7 @@ src/permissions/rules/permissionSetup.ts -> mercury/permissions/rules/permission
 src/permissions/rules/capabilityGate.ts -> mercury/permissions/rules/capabilityGate.qk
 src/permissions/rules/flowAsk.ts -> mercury/permissions/rules/flowAsk.qk
 src/permissions/rules/flowPolicy.ts -> mercury/permissions/rules/flowPolicy.qk
-src/permissions/rules/flowLaw.ts -> mercury/permissions/rules/flowLaw.qk (not ported yet: fails NotYet)
+src/permissions/rules/flowLaw.ts -> mercury/permissions/rules/flowLaw.qk
 src/permissions/rules/decision/requestMessage.ts -> mercury/permissions/rules/decision/requestMessage.qk (a Bash part's redirections come off with platform/shell/bash/commands)
 src/permissions/rules/decision/engine.ts -> mercury/permissions/rules/decision/engine.qk (the composed instruction imports wait for filesystem's instruction estate)
 src/permissions/rules/decision/wrapper.ts -> mercury/permissions/rules/decision/wrapper.qk

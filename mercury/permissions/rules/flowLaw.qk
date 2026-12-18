@@ -1,5 +1,1418 @@
-failure NotYet { asked: string }
+type PublishWhen = "forms" | "publish-word" | "vercel" | "always" | "deploy-word" | "s3-target" | "gcloud" | "az"
 
-function flowAskFor(tool: permissions.PermissionTool, _input: json.Value, _context: permissions.ToolPermissionContext): flowAsk.FlowAsk | null fails NotYet {
-  fail NotYet { asked: `flow's law for ${tool.name} \u{2014} waits for permissions/rules/flowLaw` }
+type PublishEntry = { commands: string[], forms: string[], why: string, when: PublishWhen }
+
+type ForgeForm = { commands: string[], form: string, why: string }
+
+type GitForm = { form: string, why: string }
+
+type Scan = { cwd: string | null, asks: flowAsk.FlowAsk[], depth: int, rules: permissions.ToolPermissionContext | null, aliases: Map<string, string[]> | null, seat: string }
+
+type Peeled = { name: string, args: string[], fromStdin: bool }
+
+type Prefix = { target: string, folder: bool }
+
+type Subcommand = { sub: string, rest: string[] }
+
+type Roots = { roots: string[], temps: string[] }
+
+const PRIVILEGE_COMMANDS = ["sudo", "sudoedit", "sudo-rs", "doas", "pkexec", "su", "run0", "please", "runas", "gsudo", "pfexec", "dzdo", "pbrun"]
+
+const FORGE_FORMS: ForgeForm[] = [
+  { commands: ["gh"], form: "pr merge", why: "it merges on GitHub" },
+  { commands: ["gh"], form: "release create", why: "it publishes a release" },
+  { commands: ["gh"], form: "release upload", why: "it publishes a release" },
+  { commands: ["gh"], form: "release delete", why: "it deletes a published release" },
+  { commands: ["gh"], form: "repo delete", why: "it deletes a repository on GitHub" },
+  { commands: ["glab"], form: "mr merge", why: "it merges on GitLab" },
+  { commands: ["glab"], form: "release create", why: "it publishes a release" },
+  { commands: ["glab"], form: "release upload", why: "it publishes a release" },
+  { commands: ["glab"], form: "release delete", why: "it deletes a published release" },
+  { commands: ["glab"], form: "repo delete", why: "it deletes a repository on GitLab" },
+]
+
+const PACKAGE = "it publishes a package"
+const IMAGE = "it publishes an image"
+const DEPLOY = "it deploys outside this machine"
+const INFRA = "it changes live infrastructure"
+const CLUSTER = "it changes a live cluster"
+
+const VERCEL_FORMS = ["deploy", "promote", "redeploy", "rollback", "alias", "--prod", "--production"]
+const S3_FORMS = ["s3 cp", "s3 mv", "s3 sync"]
+const GCLOUD_FORMS = ["app deploy", "run deploy", "functions deploy", "builds submit"]
+const AZ_FORMS = ["webapp up", "containerapp up"]
+
+const PUBLISH_TABLE: PublishEntry[] = [
+  { commands: ["npm", "pnpm", "yarn", "bun"], forms: ["publish", "unpublish", "deprecate", "npm publish"], why: PACKAGE, when: "forms" },
+  { commands: ["cargo"], forms: ["publish", "yank"], why: PACKAGE, when: "forms" },
+  { commands: ["twine"], forms: ["upload"], why: PACKAGE, when: "forms" },
+  { commands: ["flit", "poetry", "hatch", "uv", "pdm", "maturin"], forms: ["publish"], why: PACKAGE, when: "forms" },
+  { commands: ["gem"], forms: ["push", "yank"], why: PACKAGE, when: "forms" },
+  { commands: ["mvn", "mvnw"], forms: ["deploy", "release:perform", "nexus-staging:release"], why: PACKAGE, when: "forms" },
+  { commands: ["gradle", "gradlew", "sbt"], forms: [], why: PACKAGE, when: "publish-word" },
+  { commands: ["lein"], forms: ["deploy"], why: PACKAGE, when: "forms" },
+  { commands: ["mix"], forms: ["hex.publish"], why: PACKAGE, when: "forms" },
+  { commands: ["dart", "flutter"], forms: ["pub publish"], why: PACKAGE, when: "forms" },
+  { commands: ["dotnet"], forms: ["nuget push"], why: PACKAGE, when: "forms" },
+  { commands: ["nuget"], forms: ["push", "delete"], why: PACKAGE, when: "forms" },
+  { commands: ["snapcraft"], forms: ["upload", "push", "release"], why: PACKAGE, when: "forms" },
+  { commands: ["docker", "podman", "nerdctl"], forms: ["push", "image push", "compose push", "manifest push"], why: IMAGE, when: "forms" },
+  { commands: ["docker", "podman", "nerdctl"], forms: ["build --push", "buildx build --push"], why: IMAGE, when: "forms" },
+  { commands: ["docker"], forms: ["stack deploy", "service create", "service update"], why: DEPLOY, when: "forms" },
+  { commands: ["crane", "oras"], forms: ["push", "copy"], why: IMAGE, when: "forms" },
+  { commands: ["skopeo"], forms: ["copy", "sync"], why: IMAGE, when: "forms" },
+  { commands: ["wrangler"], forms: ["deploy", "publish", "pages deploy", "pages publish", "versions deploy", "versions upload"], why: DEPLOY, when: "forms" },
+  { commands: ["vercel"], forms: VERCEL_FORMS, why: DEPLOY, when: "vercel" },
+  { commands: ["netlify"], forms: ["deploy"], why: DEPLOY, when: "forms" },
+  { commands: ["firebase"], forms: ["deploy", "hosting:channel:deploy"], why: DEPLOY, when: "forms" },
+  { commands: ["fly", "flyctl"], forms: ["deploy", "launch", "destroy", "apps destroy", "machine destroy"], why: DEPLOY, when: "forms" },
+  { commands: ["heroku"], forms: ["container:push", "container:release", "pipelines:promote", "apps:destroy", "releases:rollback"], why: DEPLOY, when: "forms" },
+  { commands: ["railway"], forms: ["up", "deploy", "down"], why: DEPLOY, when: "forms" },
+  { commands: ["render"], forms: ["deploy"], why: DEPLOY, when: "forms" },
+  { commands: ["deno"], forms: ["deploy"], why: DEPLOY, when: "forms" },
+  { commands: ["deployctl", "gh-pages", "surge"], forms: [], why: DEPLOY, when: "always" },
+  { commands: ["amplify"], forms: ["push", "publish"], why: DEPLOY, when: "forms" },
+  { commands: ["kamal"], forms: ["deploy", "setup", "rollback", "remove"], why: DEPLOY, when: "forms" },
+  { commands: ["cap"], forms: [], why: DEPLOY, when: "deploy-word" },
+  { commands: ["pm2"], forms: ["deploy"], why: DEPLOY, when: "forms" },
+  { commands: ["skaffold"], forms: ["run", "deploy", "delete"], why: DEPLOY, when: "forms" },
+  { commands: ["expo"], forms: ["publish"], why: DEPLOY, when: "forms" },
+  { commands: ["eas"], forms: ["update", "submit", "build"], why: DEPLOY, when: "forms" },
+  { commands: ["supabase"], forms: ["db push", "functions deploy"], why: DEPLOY, when: "forms" },
+  { commands: ["shopify"], forms: ["theme push", "app deploy"], why: DEPLOY, when: "forms" },
+  { commands: ["serverless", "sls"], forms: ["deploy", "remove"], why: INFRA, when: "forms" },
+  { commands: ["sam"], forms: ["deploy", "delete"], why: INFRA, when: "forms" },
+  { commands: ["cdk"], forms: ["deploy", "destroy"], why: INFRA, when: "forms" },
+  { commands: ["pulumi"], forms: ["up", "destroy", "refresh"], why: INFRA, when: "forms" },
+  { commands: ["terraform", "tofu", "terragrunt"], forms: ["apply", "destroy", "import", "taint", "state rm", "state mv", "run-all apply", "run-all destroy"], why: INFRA, when: "forms" },
+  { commands: ["aws"], forms: ["cloudformation deploy", "cloudformation create-stack", "cloudformation update-stack", "cloudformation delete-stack", "lambda update-function-code", "lambda publish-version", "ecs update-service", "s3 rm", "s3 rb"], why: INFRA, when: "forms" },
+  { commands: ["aws"], forms: S3_FORMS, why: INFRA, when: "s3-target" },
+  { commands: ["gcloud"], forms: GCLOUD_FORMS, why: INFRA, when: "gcloud" },
+  { commands: ["az"], forms: AZ_FORMS, why: INFRA, when: "az" },
+  { commands: ["kubectl", "oc"], forms: ["apply", "delete", "create", "replace", "patch", "rollout", "scale", "drain", "edit", "set"], why: CLUSTER, when: "forms" },
+  { commands: ["helm"], forms: ["install", "upgrade", "uninstall", "delete", "rollback"], why: CLUSTER, when: "forms" },
+  { commands: ["nomad"], forms: ["job run", "run", "job stop", "stop"], why: CLUSTER, when: "forms" },
+  { commands: ["argocd"], forms: ["app sync", "app delete", "app create"], why: CLUSTER, when: "forms" },
+]
+
+const DELETE_VERBS = ["rm", "rmdir", "unlink", "shred", "srm", "trash"]
+const MOVE_VERBS = ["mv"]
+const COPY_VERBS = ["cp", "install", "rsync", "ditto", "scp"]
+const INPLACE_EDITORS = ["sed", "perl", "ruby"]
+const TEE_VERBS = ["tee"]
+const DISK_VERBS = ["wipefs", "fdisk", "parted", "sgdisk", "diskutil"]
+const PSEUDO_DEVICES = ["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/stdin", "/dev/tty", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/full"]
+const RUNNERS = ["npx", "bunx", "pnpx", "uvx"]
+const SKIP_KEYWORDS = ["elif", "if", "while", "until", "{", "}", "(", ")", "!"]
+const FLOW_WRAPPERS = ["time", "builtin", "command", "exec", "nohup", "coproc", "env", "nice", "ionice", "timeout", "caffeinate", "chronic", "unbuffer", "stdbuf", "xargs"]
+const GIT_TREE_WRITES = ["checkout", "restore", "switch", "reset", "clean", "stash", "apply", "am", "pull", "merge", "rebase", "cherry-pick", "revert", "rm", "mv"]
+const FLOW_DELETERS = ["rm", "rmdir", "unlink", "shred", "srm", "trash", "mv"]
+const TOKEN_COMPOUNDS = ["for", "case", "select", "function", "done", "esac", "fi"]
+const MOVE_VALUED = ["-t", "--target-directory", "-S", "--suffix"]
+const COPY_VALUED = ["-t", "--target-directory", "-S", "--suffix", "-e", "--rsh", "-i", "-P", "-o", "-F", "-J", "-l"]
+const SED_VALUED = ["-e", "--expression", "-f", "--file", "-l", "--line-length"]
+const SCRIPT_VALUED = ["-e", "-E", "-M", "-m", "-I", "-x", "-F", "-l", "-0", "-C", "-r", "-W"]
+const TRUNCATE_VALUED = ["-s", "--size", "-r", "--reference"]
+const PATCH_VALUED = ["-d", "--directory", "-i", "--input", "-o", "--output", "-p", "-r", "--reject-file", "-D", "-F", "-V", "-B", "-b", "-Y", "-z"]
+const WATCH_VALUED = ["-n", "--interval", "-d", "--differences"]
+
+const SPACES = regex.compile("\\s+", "")
+const HARD = regex.compile("^--ha(?:r(?:d)?)?$", "")
+const SHORT_F = regex.compile("^-[a-zA-Z]*f", "")
+const SHORT_N = regex.compile("^-[a-zA-Z]*n", "")
+const SHORT_BIG_D = regex.compile("^-[a-zA-Z]*D", "")
+const SHORT_D = regex.compile("^-[a-zA-Z]*d", "")
+const SHORT_I = regex.compile("^-[a-zA-Z]*i", "")
+const PUBLISH_WORD = regex.compile("^publish", "i")
+const WORKTREE = regex.compile("^(.*?)[\\\\/]\\.(?:quicksilver|mercury)[\\\\/]worktrees[\\\\/][^\\\\/]+", "")
+const TRAILING_SEPARATORS = regex.compile("[\\\\/]+$", "")
+const DRIVE_ROOTED = regex.compile("^[A-Za-z]:[\\\\/]", "")
+const HOME_VARIABLE = regex.compile("\\$\\{?HOME\\}?|\\$env:USERPROFILE|\\$env:HOME", "i")
+const TEMP_VARIABLE = regex.compile("\\$\\{?TMPDIR\\}?|\\$env:TEMP|\\$env:TMP", "i")
+const PWD_VARIABLE = regex.compile("\\$\\{?PWD\\}?", "")
+const SET_AT_RUN_TIME = regex.compile("[$`]", "")
+const GLOB = regex.compile("[*?[{]", "")
+const ASSIGNMENT = regex.compile("^[A-Za-z_][A-Za-z0-9_]*=", "")
+const EXE = regex.compile("\\.exe$", "i")
+const PYTHON = regex.compile("^python[\\d.]*$", "")
+const RUNNER_VALUED = regex.compile("^(?:-p|--package|-c|--call)$", "")
+const AT_VERSION = regex.compile("@[^@]*$", "")
+const GIT_VALUED_OPTIONS = regex.compile("^(?:-C|-c|--git-dir|--work-tree|--namespace|--config-env|--exec-path|--super-prefix)$", "")
+const ALIAS_SETTING = regex.compile("^alias\\.([^=]+)=([\\s\\S]*)$", "i")
+const ALIAS_NAME = regex.compile("^alias\\.(.+)$", "i")
+const LEADING_BANG = regex.compile("^!", "")
+const REMOTE_DESTINATION = regex.compile("^[^/\\\\]*@?[^/\\\\:]+:", "")
+const SCRIPT_ASSIGNMENT = regex.compile("^[a-zA-Z_]\\w*\\s*=", "")
+const SED_PROGRAM = regex.compile("^\\s*s[^a-zA-Z0-9]", "")
+const BRACE_OR_DOLLAR = regex.compile("\\{|\\$", "")
+const WGET_OUTPUT = regex.compile("^(?:--output-document=|-O)", "")
+const FIND_EXPRESSION = regex.compile("^[-!(]", "")
+const FIND_EXEC = regex.compile("^-(?:exec|execdir|ok|okdir)$", "")
+const TAR_EXTRACTS = regex.compile("^-?[A-Za-z]*x", "")
+const TAR_SHORT = regex.compile("^-[A-Za-z]+$", "")
+const TAR_INTO = regex.compile("^-C.", "")
+const MKFS = regex.compile("^mkfs(?:\\.|$)", "")
+const DISK_READS = regex.compile("^(?:-l|--list|list|info|print|p)$", "")
+const DISKUTIL_ERASES = regex.compile("^(?:erase|partition|reformat|secureErase|zeroDisk|randomDisk|deleteContainer|deleteVolume|resizeContainer)", "i")
+const ADMINISTRATOR = regex.compile("administrator privileges", "i")
+const VERB_FLAG = regex.compile("^-verb$", "i")
+const RUN_AS = regex.compile("^runas$", "i")
+const FOLDER_UNKNOWN = regex.compile("[$`*?[{]", "")
+const SHELLS = regex.compile("^(?:ba|z|da|k|fi|c|tc)?sh$", "")
+const SHELL_SCRIPT_FLAG = regex.compile("^-[a-zA-Z]*c[a-zA-Z]*$", "")
+const GIT_DASHED = regex.compile("^git-[a-z]", "")
+const WRITE_REDIRECT = regex.compile("^(?:>|>>|>\\||&>|&>>)$", "")
+const DIGITS = regex.compile("^\\d+$", "")
+const TOKEN_REDIRECT = regex.compile("^(\\d*>>?|&>>?|>\\|)(.*)$", "")
+const LEADING_DIGITS = regex.compile("^\\d+", "")
+const FLOW_SCRIPT_LANGUAGES = regex.compile("^(?:node|nodejs|bun|deno|python[\\d.]*|ruby|perl|php)$", "")
+const INLINE_SCRIPT_FLAG = regex.compile("^-(?:e|c|p|E|r)$", "")
+const REDIRECT_OPERATOR = regex.compile("^(?:&>>?|>>|>\\||>&|<<<|<<-?|<&|<|>)", "")
+const ONLY_DESCRIPTOR = regex.compile("^\\s*\\d*$", "")
+const TRAILING_DESCRIPTOR = regex.compile("\\s(\\d+)$", "")
+const TAIL_LEAD = regex.compile("^[;)}\\s]+", "")
+const TAIL_REDIRECT = regex.compile("^(?:\\d*(?:>>?|>\\||<<-?|<<<|<&?|>&)|&>>?)", "")
+const TILDE_PLUS = regex.compile("^~\\+(?=/|$)", "")
+const WINDOWS_HOME = regex.compile("^[A-Za-z]:/", "")
+const LEADING_SEPARATOR = regex.compile("^[\\\\/]", "")
+const DEBUGGER_SHELL = regex.compile("^\\s*`?\\s*(?:(?:-exec\\s+)?(?:platform\\s+shell|shell)\\s+|-exec\\s+!\\s*)(?=\\S)([\\s\\S]+)$", "")
+
+function gitFormOf(sub: string, args: string[]): GitForm | null {
+  if (sub == "push" || sub == "send-pack" || ((sub == "subtree" || sub == "lfs") && args.filter(arg => !arg.startsWith("-"))[0] == "push")) {
+    return { form: "push", why: "it publishes history" }
+  }
+  if (sub == "reset" && args.some(arg => regex.test(HARD, arg))) {
+    return { form: "reset --hard", why: "it rewrites history" }
+  }
+  if (sub == "clean" && args.some(arg => arg == "--force" || regex.test(SHORT_F, arg)) && !args.some(arg => arg == "--dry-run" || regex.test(SHORT_N, arg))) {
+    return { form: "clean -f", why: "it deletes untracked files for good" }
+  }
+  if (sub == "branch" && (args.some(arg => regex.test(SHORT_BIG_D, arg)) || (args.some(arg => arg == "--delete" || regex.test(SHORT_D, arg)) && args.some(arg => arg == "--force" || regex.test(SHORT_F, arg))))) {
+    return { form: "branch -D", why: "it deletes a branch for good" }
+  }
+  if (sub == "filter-branch") {
+    return { form: "filter-branch", why: "it rewrites history" }
+  }
+  if (sub == "filter-repo") {
+    return { form: "filter-repo", why: "it rewrites history" }
+  }
+  return null
+}
+
+function reads(positional: string[], read: string[]): bool {
+  for (let i = 0; i < positional.length; i += 1) {
+    if (i >= read.length || read[i] != positional[i]) {
+      return false
+    }
+  }
+  return true
+}
+
+function formMatches(form: string, words: string[]): bool {
+  const parts = form.split(" ")
+  const plain = words.filter(word => !word.startsWith("-"))
+  let behindOptions: string[] = []
+  for (let i = 0; i < words.length; i += 1) {
+    if (!words[i].startsWith("-") && !(i > 0 && words[i - 1].startsWith("-") && !words[i - 1].includes("="))) {
+      behindOptions.push(words[i])
+    }
+  }
+  const positional = parts.filter(part => !part.startsWith("-"))
+  return (reads(positional, plain) || (positional.length > 0 && reads(positional, behindOptions))) && parts.filter(part => part.startsWith("-")).every(flag => words.includes(flag))
+}
+
+function anyForm(forms: string[], args: string[]): bool {
+  return forms.some(form => formMatches(form, args))
+}
+
+function lastPlain(args: string[]): string {
+  const plain = args.filter(arg => !arg.startsWith("-"))
+  return plain.length == 0 ? "" : plain[plain.length - 1]
+}
+
+function entryMatches(entry: PublishEntry, args: string[]): bool {
+  switch (entry.when) {
+    case "forms":
+      return anyForm(entry.forms, args)
+    case "publish-word":
+      return args.some(arg => regex.test(PUBLISH_WORD, arg))
+    case "vercel":
+      return anyForm(VERCEL_FORMS, args) || args.every(arg => arg.startsWith("-"))
+    case "always":
+      return true
+    case "deploy-word":
+      return args.includes("deploy")
+    case "s3-target":
+      return anyForm(S3_FORMS, args) && lastPlain(args).startsWith("s3://")
+    case "gcloud":
+      return anyForm(GCLOUD_FORMS, args) || args.includes("delete")
+    case "az":
+      return anyForm(AZ_FORMS, args) || args.includes("deploy") || args.includes("deployment") || args.includes("delete")
+  }
+}
+
+function headUnits(text: string, most: int): string {
+  let out = ""
+  let units = 0
+  for (const piece of text) {
+    const wide = (piece.codePointAt(0) ?? 0) > 65535 ? 2 : 1
+    if (units + wide > most) {
+      break
+    }
+    out += piece
+    units += wide
+  }
+  return out
+}
+
+function cut(text: string, max: int): string {
+  const flat = regex.replace(SPACES, text, " ").trim()
+  return splashCore.jsLength(flat) <= max ? flat : `${headUnits(flat, max - 1)}\u{2026}`
+}
+
+function resolved(base: string, tail: string): string uses files {
+  const system = filesPath.style()
+  return paths.normalize(system, paths.join(system, base, tail))
+}
+
+function rooted(path: string): bool uses files {
+  return paths.isAbsolute(filesPath.style(), path) || regex.test(DRIVE_ROOTED, path)
+}
+
+function nameOf(word: string): string uses files {
+  return regex.replace(EXE, paths.basename(filesPath.style(), word), "")
+}
+
+function spelled(put: string): string {
+  return put.split("$").join("$$")
+}
+
+function realForm(path: string): string uses files, shell {
+  const forms = fsOperations.getPathsForPermissionCheck(path, null)
+  return forms.length == 0 ? path : forms[forms.length - 1]
+}
+
+function projectRoots(): string[] uses files, shell {
+  let roots: string[] = []
+  for (const start of [processState.getOriginalCwd(), filesystem.getStartingCwd()]) {
+    if (start == "") {
+      continue
+    }
+    if (!roots.includes(start)) {
+      roots.push(start)
+    }
+    const worktree = regex.find(WORKTREE, start, 0)
+    const above = worktree == null ? null : regex.group(worktree, start, 1)
+    if (above != null && above != "" && !roots.includes(above)) {
+      roots.push(above)
+    }
+  }
+  return roots
+}
+
+function ownRoots(): Roots uses files, shell {
+  let roots: string[] = []
+  for (const root of projectRoots()) {
+    roots.push(root)
+    roots.push(realForm(root))
+  }
+  const env = hostEnv.hostEnv()
+  let temps: string[] = []
+  const named: (string | null)[] = [mercuryTempDir.getMercuryTempDir(), filesPath.tmpdir(), env.get("TMPDIR"), flagRegistry.flagEnv("MERCURY_TMPDIR"), env.get("TEMP"), env.get("TMP"), "/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"]
+  for (const temp of named) {
+    if (temp == null || temp == "") {
+      continue
+    }
+    for (const form of [regex.replace(TRAILING_SEPARATORS, temp, ""), regex.replace(TRAILING_SEPARATORS, realForm(temp), "")]) {
+      if (!temps.includes(form)) {
+        temps.push(form)
+      }
+    }
+  }
+  return { roots, temps }
+}
+
+function sameFolder(a: string, b: string): bool uses files {
+  return filesystem.pathInWorkingPath(a, b) && filesystem.pathInWorkingPath(b, a)
+}
+
+function underScratchpad(candidate: string, seat: string): bool uses files, shell, random {
+  const scratchpad = filesystem.getScratchpadDir(seat == "" ? null : seat) catch {
+    return false
+  }
+  return filesystem.pathInWorkingPath(candidate, scratchpad)
+}
+
+function onOwnGround(candidate: string): bool uses files, shell, random {
+  const category = ownGround.ownGroundCategory(candidate) catch {
+    return false
+  }
+  return category != null
+}
+
+function groundOf(candidate: string, own: Roots, seat: string): bool uses files, shell, random {
+  if (own.roots.some(root => filesystem.pathInWorkingPath(candidate, root))) {
+    return true
+  }
+  if (own.temps.some(temp => filesystem.pathInWorkingPath(candidate, temp) && !sameFolder(candidate, temp))) {
+    return true
+  }
+  return underScratchpad(candidate, seat) || onOwnGround(candidate)
+}
+
+function isOwnGround(path: string, cwd: string, seat: string): bool uses files, shell, random {
+  const absolute = rooted(path) ? path : resolved(cwd, path)
+  const forms = fsOperations.getPathsForPermissionCheck(absolute, cwd)
+  const candidates = forms.length <= 1 ? [forms.length == 0 ? absolute : forms[0]] : forms.slice(1)
+  const own = ownRoots()
+  return candidates.every(candidate => groundOf(candidate, own, seat))
+}
+
+function expandKnown(text: string, cwd: string | null): string | null uses files, shell {
+  let out = text
+  const home = filesPath.homedir()
+  if (out == "~" || out.startsWith("~/") || out.startsWith("~\\")) {
+    out = home + out.slice(1)
+  }
+  out = regex.replace(HOME_VARIABLE, out, spelled(home))
+  out = regex.replace(TEMP_VARIABLE, out, spelled(hostEnv.hostEnv().get("TMPDIR") ?? filesPath.tmpdir()))
+  if (regex.test(PWD_VARIABLE, out)) {
+    if (cwd == null) {
+      return null
+    }
+    out = regex.replace(PWD_VARIABLE, out, spelled(cwd))
+  }
+  return out
+}
+
+function literalPrefix(path: string): Prefix | null {
+  const unknown = regex.find(SET_AT_RUN_TIME, path, 0)?.start ?? -1
+  const glob = regex.find(GLOB, path, 0)?.start ?? -1
+  if (unknown < 0 && glob < 0) {
+    return { target: path, folder: false }
+  }
+  const cutAt = unknown < 0 ? glob : (glob < 0 ? unknown : Math.min(unknown, glob))
+  const head = path.slice(0, cutAt)
+  const slash = Math.max(head.lastIndexOf("/"), head.lastIndexOf("\\"))
+  if (slash == -1) {
+    return cutAt == unknown ? null : { target: ".", folder: true }
+  }
+  return { target: head.slice(0, slash + 1), folder: true }
+}
+
+function grantedByRule(path: string, rules: permissions.ToolPermissionContext | null): bool uses files, shell {
+  if (rules == null) {
+    return false
+  }
+  const rule = filesystem.matchingRuleForInput(path, lateAllowRules.allowRulesThatPreAuthorise(rules), "edit", "allow") catch {
+    return false
+  }
+  return rule != null
+}
+
+function tildePath(path: string): string uses files, shell {
+  const home = filesPath.homedir()
+  const prefix = path.slice(0, home.length)
+  const tail = path.slice(home.length)
+  const same = prefix == home || (commandForms.readWorldUsesWindowsForms() && prefix.split("\\").join("/") == home.split("\\").join("/"))
+  return same && (tail == "" || regex.test(LEADING_SEPARATOR, tail)) ? `~${tail}` : path
+}
+
+function outsidePath(operand: string, scan: Scan): string | null uses files, shell, random {
+  const expanded = expandKnown(operand, scan.cwd)
+  if (expanded == null || expanded == "" || expanded == "-") {
+    return null
+  }
+  const prefix = literalPrefix(expanded)
+  if (prefix == null) {
+    return null
+  }
+  const target = prefix.target
+  const fromRoot = rooted(target) || target.startsWith("\\\\")
+  const cwd = scan.cwd
+  if (!fromRoot && cwd == null) {
+    return null
+  }
+  if (target.startsWith("/dev/")) {
+    return PSEUDO_DEVICES.includes(target) || target.startsWith("/dev/fd/") ? null : expanded
+  }
+  const absolute = fromRoot ? target : resolved(cwd ?? "/", target)
+  const probe = prefix.folder ? resolved(absolute, "x") : absolute
+  if (isOwnGround(probe, cwd ?? filesystem.getStartingCwd(), scan.seat) || grantedByRule(probe, scan.rules)) {
+    return null
+  }
+  return tildePath(absolute)
+}
+
+function operandsOf(args: string[], valued: string[]): string[] {
+  let operands: string[] = []
+  let ended = false
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    if (ended || !arg.startsWith("-") || arg == "-") {
+      operands.push(arg)
+      continue
+    }
+    if (arg == "--") {
+      ended = true
+      continue
+    }
+    if (valued.includes(arg)) {
+      i += 1
+    }
+  }
+  return operands
+}
+
+function directLayer(words: string[], guard: int): reading.Layer | null {
+  const found = layers.layersOf(words, null)
+  for (let i = found.length - 1; i >= 0; i -= 1) {
+    const layer = found[i]
+    if (!layer.wrappers.includes("find") && layer.wrappers.length <= 8 - guard && layer.wrappers.every(wrapper => FLOW_WRAPPERS.includes(wrapper))) {
+      return layer
+    }
+  }
+  return null
+}
+
+function peel(argv: string[]): Peeled | null uses files {
+  let words = argv
+  let fromStdin = false
+  let guard = 0
+  while (guard < 8 && words.length > 0) {
+    const head = nameOf(words[0])
+    if (regex.test(ASSIGNMENT, words[0])) {
+      words = words.slice(1)
+      guard += 1
+      continue
+    }
+    if (SKIP_KEYWORDS.includes(head)) {
+      words = words.slice(1)
+      guard += 1
+      continue
+    }
+    const direct = directLayer(words, guard)
+    if (direct != null && direct.argv.length < words.length) {
+      if (direct.wrappers.includes("xargs")) {
+        fromStdin = true
+      }
+      words = direct.argv
+      guard += Math.max(1, direct.wrappers.length)
+      continue
+    }
+    if (regex.test(PYTHON, head) && words.length > 2 && words[1] == "-m") {
+      words = words.slice(2)
+      guard += 1
+      continue
+    }
+    const second = words.length > 1 ? words[1] : ""
+    if (RUNNERS.includes(head) || ((head == "pnpm" || head == "yarn" || head == "npm" || head == "bun") && (second == "dlx" || second == "exec" || second == "x")) || (head == "pipx" && second == "run")) {
+      let i = RUNNERS.includes(head) ? 1 : 2
+      while (i < words.length && words[i].startsWith("-")) {
+        if (regex.test(RUNNER_VALUED, words[i])) {
+          i += 1
+        }
+        i += 1
+      }
+      if (i >= words.length) {
+        return null
+      }
+      const spec = words[i]
+      const pieces = spec.split("/")
+      const tail = spec.startsWith("@") ? pieces[pieces.length - 1] : spec
+      words = [regex.replace(AT_VERSION, tail, ""), ...words.slice(i + 1)]
+      guard += 1
+      continue
+    }
+    break
+  }
+  if (words.length == 0) {
+    return null
+  }
+  return { name: nameOf(words[0]), args: words.slice(1), fromStdin }
+}
+
+function subcommandOf(args: string[], valued: regex.Regex): Subcommand | null {
+  let i = 0
+  while (i < args.length && args[i].startsWith("-")) {
+    if (regex.test(valued, args[i])) {
+      i += 1
+    }
+    i += 1
+  }
+  return i >= args.length ? null : { sub: args[i], rest: args.slice(i + 1) }
+}
+
+function aliasWords(text: string): string[] {
+  return regex.split(SPACES, regex.replace(LEADING_BANG, text, "")).filter(word => word != "")
+}
+
+function gitAliases(args: string[], scan: Scan): Map<string, string[]> {
+  let aliases: Map<string, string[]> = new Map()
+  const held = scan.aliases
+  if (held != null) {
+    for (const [name, words] of held.entries()) {
+      aliases.set(name, words)
+    }
+  }
+  for (let i = 0; i + 1 < args.length && args[i].startsWith("-"); i += 1) {
+    const named = args[i] == "-c" ? regex.find(ALIAS_SETTING, args[i + 1], 0) : null
+    if (named != null) {
+      aliases.set(regex.group(named, args[i + 1], 1) ?? "", aliasWords(regex.group(named, args[i + 1], 2) ?? ""))
+    }
+    if (regex.test(GIT_VALUED_OPTIONS, args[i])) {
+      i += 1
+    }
+  }
+  return aliases
+}
+
+function outsideAsk(verb: string, operands: string[], scan: Scan, shown: string[]): flowAsk.FlowAsk | null uses files, shell, random {
+  for (const operand of operands) {
+    const outside = outsidePath(operand, scan)
+    if (outside != null) {
+      return { item: 4, subject: cut(shown.join(" "), 60), why: `${verb} ${outside}, outside the project` }
+    }
+  }
+  return null
+}
+
+function gitAsk(args: string[], mut scan: Scan, shown: string[], text: string): flowAsk.FlowAsk | null uses files, shell, random {
+  const parsed = subcommandOf(args, GIT_VALUED_OPTIONS)
+  if (parsed == null) {
+    return null
+  }
+  if (parsed.sub == "config") {
+    const words = parsed.rest.filter(arg => !arg.startsWith("-"))
+    const named = words.length == 0 ? null : regex.find(ALIAS_NAME, words[0], 0)
+    if (named != null && words.length > 1) {
+      let kept: Map<string, string[]> = scan.aliases ?? new Map()
+      kept.set(regex.group(named, words[0], 1) ?? "", aliasWords(words.slice(1).join(" ")))
+      scan.aliases = kept
+    }
+  }
+  const alias = gitAliases(args, scan).get(parsed.sub)
+  const sub = alias == null ? parsed.sub : (alias.length > 0 ? alias[0] : parsed.sub)
+  const rest = alias == null ? parsed.rest : [...alias.slice(1), ...parsed.rest]
+  if (sub.includes(reading.UNREAD_PART) || regex.test(SET_AT_RUN_TIME, sub) || (alias == null && regex.test(SET_AT_RUN_TIME, text) && !text.includes(parsed.sub))) {
+    return { item: 2, subject: "git with a verb set at run time", why: "it may publish or rewrite history" }
+  }
+  const hit = gitFormOf(sub, rest)
+  if (hit != null) {
+    return { item: 2, subject: `git ${hit.form}`, why: hit.why }
+  }
+  if (!GIT_TREE_WRITES.includes(sub)) {
+    return null
+  }
+  let folders: string[] = []
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    const folder = arg == "-C" || arg == "--work-tree" ? (i + 1 < args.length ? args[i + 1] : "") : (arg.startsWith("--work-tree=") ? arg.slice("--work-tree=".length) : "")
+    if (folder != "") {
+      folders.push(folder)
+    }
+  }
+  return outsideAsk("it overwrites files under", folders, scan, shown)
+}
+
+function forgeAsk(name: string, args: string[]): flowAsk.FlowAsk | null {
+  for (const entry of FORGE_FORMS) {
+    if (entry.commands.includes(name) && formMatches(entry.form, args)) {
+      return { item: 2, subject: `${name} ${entry.form}`, why: entry.why }
+    }
+  }
+  return null
+}
+
+function publishAsk(name: string, args: string[]): flowAsk.FlowAsk | null {
+  if (args.some(arg => arg == "--help" || arg == "-h" || arg == "--dry-run")) {
+    return null
+  }
+  for (const entry of PUBLISH_TABLE) {
+    if (!entry.commands.includes(name) || !entryMatches(entry, args)) {
+      continue
+    }
+    const form = entry.forms.find(candidate => formMatches(candidate, args))
+    const subject = form == null ? cut([name, ...args.filter(arg => !arg.startsWith("-")).slice(0, 3)].join(" "), 48) : `${name} ${form}`
+    return { item: 3, subject, why: entry.why }
+  }
+  return null
+}
+
+function valuesOf(args: string[], spaced: string[], joined: string): string[] {
+  let found: string[] = []
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]
+    if (spaced.includes(arg)) {
+      found.push(i + 1 < args.length ? args[i + 1] : "")
+    } else if (joined != "" && arg.startsWith(joined)) {
+      found.push(arg.slice(joined.length))
+    }
+  }
+  return found
+}
+
+function erasesDisk(shown: string[]): flowAsk.FlowAsk {
+  return { item: 4, subject: cut(shown.join(" "), 60), why: "it erases a disk" }
+}
+
+function copyDestination(args: string[]): string | null {
+  let flagged = false
+  for (let i = 0; i < args.length && !flagged; i += 1) {
+    if (args[i] == "-t" || args[i] == "--target-directory") {
+      if (i + 1 < args.length) {
+        return args[i + 1]
+      }
+      flagged = true
+    }
+  }
+  const joined = flagged ? null : args.find(arg => arg.startsWith("--target-directory="))
+  if (joined != null) {
+    return joined.slice("--target-directory=".length)
+  }
+  const operands = operandsOf(args, COPY_VALUED)
+  return operands.length > 1 ? operands[operands.length - 1] : null
+}
+
+function writeTargetsAsk(name: string, args: string[], scan: Scan, shown: string[]): flowAsk.FlowAsk | null uses files, shell, random {
+  if (DELETE_VERBS.includes(name)) {
+    return outsideAsk("it deletes", operandsOf(args, []), scan, shown)
+  }
+  if (MOVE_VERBS.includes(name)) {
+    return outsideAsk("it moves", operandsOf(args, MOVE_VALUED), scan, shown)
+  }
+  if (COPY_VERBS.includes(name)) {
+    const destination = copyDestination(args)
+    if (destination == null || (regex.test(REMOTE_DESTINATION, destination) && !regex.test(DRIVE_ROOTED, destination))) {
+      return null
+    }
+    return outsideAsk("it overwrites", [destination], scan, shown)
+  }
+  if (INPLACE_EDITORS.includes(name)) {
+    if (!args.some(arg => arg == "--in-place" || arg.startsWith("--in-place=") || regex.test(SHORT_I, arg))) {
+      return null
+    }
+    const operands = operandsOf(args, name == "sed" ? SED_VALUED : SCRIPT_VALUED).filter(operand => name == "sed" || !regex.test(SCRIPT_ASSIGNMENT, operand))
+    const scripted = args.some(arg => arg == "-e" || arg == "--expression" || arg.startsWith("--expression=") || arg == "-f" || arg == "--file" || arg.startsWith("--file="))
+    const edited = name == "sed" && !scripted ? operands.slice(1) : operands
+    return outsideAsk("it edits", edited.filter(file => !regex.test(SED_PROGRAM, file) && !regex.test(BRACE_OR_DOLLAR, file)), scan, shown)
+  }
+  if (TEE_VERBS.includes(name)) {
+    return outsideAsk("it writes", operandsOf(args, []), scan, shown)
+  }
+  if (name == "truncate") {
+    return outsideAsk("it truncates", operandsOf(args, TRUNCATE_VALUED), scan, shown)
+  }
+  if (name == "dd") {
+    const out = args.find(arg => arg.startsWith("of="))
+    return out == null ? null : outsideAsk("it overwrites", [out.slice(3)], scan, shown)
+  }
+  if (name == "ln" && args.some(arg => arg == "--force" || regex.test(SHORT_F, arg))) {
+    const operands = operandsOf(args, MOVE_VALUED)
+    return operands.length > 1 ? outsideAsk("it replaces", [operands[operands.length - 1]], scan, shown) : null
+  }
+  if (name == "curl") {
+    return outsideAsk("it writes", valuesOf(args, ["-o", "--output"], "--output="), scan, shown)
+  }
+  if (name == "wget") {
+    let targets: string[] = []
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i]
+      if (arg == "-O" || arg == "--output-document") {
+        targets.push(i + 1 < args.length ? args[i + 1] : "")
+      } else if (arg.startsWith("--output-document=") || (arg.startsWith("-O") && arg.length > 2)) {
+        targets.push(regex.replace(WGET_OUTPUT, arg, ""))
+      }
+    }
+    return outsideAsk("it writes", targets, scan, shown)
+  }
+  if (name == "find") {
+    let expression = -1
+    for (let i = 0; i < args.length && expression < 0; i += 1) {
+      if (regex.test(FIND_EXPRESSION, args[i])) {
+        expression = i
+      }
+    }
+    const roots = (expression == -1 ? args : args.slice(0, expression)).filter(arg => !arg.startsWith("-"))
+    let deletes = args.includes("-delete")
+    for (let i = 0; i < args.length && !deletes; i += 1) {
+      deletes = regex.test(FIND_EXEC, args[i]) && DELETE_VERBS.includes(paths.basename(filesPath.style(), i + 1 < args.length ? args[i + 1] : ""))
+    }
+    return deletes ? outsideAsk("it deletes under", roots.length == 0 ? ["."] : roots, scan, shown) : null
+  }
+  if (name == "tar" || name == "bsdtar" || name == "gtar") {
+    const extracts = regex.test(TAR_EXTRACTS, args.length == 0 ? "" : args[0]) || args.some(arg => arg == "--extract" || arg == "--get" || (regex.test(TAR_SHORT, arg) && arg.includes("x")))
+    let into: string[] = []
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i]
+      if (arg == "-C" || arg == "--directory") {
+        into.push(i + 1 < args.length ? args[i + 1] : "")
+      } else if (arg.startsWith("--directory=")) {
+        into.push(arg.slice("--directory=".length))
+      } else if (regex.test(TAR_INTO, arg)) {
+        into.push(arg.slice(2))
+      }
+    }
+    return extracts ? outsideAsk("it extracts over", into, scan, shown) : null
+  }
+  if (name == "unzip") {
+    return outsideAsk("it extracts over", valuesOf(args, ["-d"], ""), scan, shown)
+  }
+  if (name == "patch") {
+    return outsideAsk("it edits", [...valuesOf(args, ["-d", "--directory"], "--directory="), ...operandsOf(args, PATCH_VALUED).slice(0, 1)], scan, shown)
+  }
+  if (regex.test(MKFS, name) || name == "wipefs") {
+    return erasesDisk(shown)
+  }
+  if (DISK_VERBS.includes(name)) {
+    const device = args.some(arg => arg.startsWith("/dev/"))
+    const lists = args.some(arg => regex.test(DISK_READS, arg))
+    const erases = name == "diskutil" ? args.some(arg => regex.test(DISKUTIL_ERASES, arg)) : device && !lists
+    return erases ? erasesDisk(shown) : null
+  }
+  return null
+}
+
+function findExecArgv(args: string[]): string[][] {
+  let found: string[][] = []
+  let i = 0
+  while (i < args.length) {
+    if (!regex.test(FIND_EXEC, args[i])) {
+      i += 1
+      continue
+    }
+    i += 1
+    const start = i
+    while (i < args.length && args[i] != ";" && args[i] != "+") {
+      i += 1
+    }
+    const argv = args.slice(start, i)
+    if (argv.length > 0) {
+      found.push(argv)
+    }
+    i += 1
+  }
+  return found
+}
+
+function preAuthorised(text: string, rules: permissions.ToolPermissionContext | null): bool uses files, shell, random {
+  if (rules == null || text.trim() == "") {
+    return false
+  }
+  let given: Map<string, json.Value> = new Map()
+  given.set("command", { kind: "string", string: text })
+  const verdict = bashRuleVerdict.readBashRuleVerdict({ kind: "map", map: given }, text, lateAllowRules.allowRulesThatPreAuthorise(rules)) catch {
+    return false
+  }
+  return verdict.behavior == "allow"
+}
+
+function note(mut scan: Scan, text: string, ask: flowAsk.FlowAsk) uses files, shell, random {
+  if (!preAuthorised(text, scan.rules)) {
+    scan.asks.push(ask)
+  }
+}
+
+function inside(mut scan: Scan, script: string) uses files, shell, random {
+  let nested: Scan = { ...scan, depth: scan.depth + 1 }
+  scanReading(script, scan.cwd, nested, true, false)
+  scan.asks = nested.asks
+  scan.cwd = nested.cwd
+  if (scan.aliases != null) {
+    scan.aliases = nested.aliases
+  }
+}
+
+function checkCommand(argv: string[], mut scan: Scan, text: string, recurse: bool, shown: string[]) uses files, shell, random {
+  if (scan.asks.length > 0 || argv.length == 0) {
+    return
+  }
+  const peeled = peel(argv)
+  if (peeled == null) {
+    return
+  }
+  const name = peeled.name
+  const args = peeled.args
+  if (PRIVILEGE_COMMANDS.includes(name)) {
+    note(scan, text, { item: 1, subject: name, why: "it runs with elevated rights" })
+    return
+  }
+  if (name == "machinectl" && args.filter(arg => !arg.startsWith("-"))[0] == "shell") {
+    note(scan, text, { item: 1, subject: "machinectl shell", why: "it runs with elevated rights" })
+    return
+  }
+  if (name == "osascript" && regex.test(ADMINISTRATOR, args.join(" "))) {
+    note(scan, text, { item: 1, subject: "osascript with administrator privileges", why: "it runs with elevated rights" })
+    return
+  }
+  if (name == "Start-Process") {
+    for (let i = 0; i < args.length; i += 1) {
+      if (regex.test(VERB_FLAG, args[i]) && regex.test(RUN_AS, i + 1 < args.length ? args[i + 1] : "")) {
+        note(scan, text, { item: 1, subject: "Start-Process -Verb RunAs", why: "it runs with elevated rights" })
+        return
+      }
+    }
+  }
+  if (name == "cd" || name == "pushd") {
+    const operands = operandsOf(args, [])
+    if (operands.length == 0) {
+      if (name == "cd") {
+        scan.cwd = filesPath.homedir()
+      }
+      return
+    }
+    const expanded = expandKnown(operands[0], scan.cwd)
+    const cwd = scan.cwd
+    scan.cwd = expanded == null || expanded == "-" || regex.test(FOLDER_UNKNOWN, expanded) || (cwd == null && !paths.isAbsolute(filesPath.style(), expanded)) ? null : resolved(cwd ?? "/", expanded)
+    return
+  }
+  if (name == "popd") {
+    scan.cwd = null
+    return
+  }
+  if (recurse && regex.test(SHELLS, name)) {
+    let flag = -1
+    for (let i = 0; i < args.length && flag < 0; i += 1) {
+      if (regex.test(SHELL_SCRIPT_FLAG, args[i])) {
+        flag = i
+      }
+    }
+    const script = flag >= 0 ? args.slice(flag + 1).find(arg => !arg.startsWith("-")) : null
+    if (script != null && scan.depth < 4) {
+      inside(scan, script)
+    }
+    return
+  }
+  if (recurse && (name == "eval" || name == "watch")) {
+    const script = name == "watch" ? operandsOf(args, WATCH_VALUED).join(" ") : args.join(" ")
+    if (script != "" && scan.depth < 4) {
+      inside(scan, script)
+    }
+    return
+  }
+  if (name == "git" || regex.test(GIT_DASHED, name)) {
+    const ask = gitAsk(name == "git" ? args : [name.slice(4), ...args], scan, shown, text)
+    if (ask != null) {
+      note(scan, text, ask)
+    }
+    return
+  }
+  const forge = forgeAsk(name, args)
+  if (forge != null) {
+    note(scan, text, forge)
+    return
+  }
+  const publish = publishAsk(name, args)
+  if (publish != null) {
+    note(scan, text, publish)
+    return
+  }
+  if (name == "find") {
+    for (const inner of findExecArgv(args)) {
+      const words = inner.filter(word => word != "{}")
+      checkCommand(words, scan, words.join(" "), false, words)
+    }
+    if (scan.asks.length > 0) {
+      return
+    }
+  }
+  if (peeled.fromStdin) {
+    return
+  }
+  const outside = writeTargetsAsk(name, args, scan, shown)
+  if (outside != null) {
+    note(scan, text, outside)
+  }
+}
+
+function checkRedirect(op: string, target: string, mut scan: Scan, shown: string) uses files, shell, random {
+  if (scan.asks.length > 0) {
+    return
+  }
+  if (!regex.test(WRITE_REDIRECT, op)) {
+    return
+  }
+  if (regex.test(DIGITS, target) || target.startsWith("&") || target == "-") {
+    return
+  }
+  const outside = outsidePath(target, scan)
+  if (outside != null) {
+    scan.asks.push({ item: 4, subject: cut(shown, 60), why: `it writes ${outside}, outside the project` })
+  }
+}
+
+function scanTokens(text: string, mut scan: Scan) uses files, shell, random {
+  for (const segment of destructiveCommandWarning.shellCommandSegments(text)) {
+    if (scan.asks.length > 0) {
+      return
+    }
+    let words: string[] = []
+    let redirects: reading.ReadRedirect[] = []
+    for (let i = 0; i < segment.words.length; i += 1) {
+      const word = segment.words[i]
+      const redirect = regex.find(TOKEN_REDIRECT, word, 0)
+      if (redirect != null) {
+        const op = regex.group(redirect, word, 1) ?? ""
+        let target = regex.group(redirect, word, 2) ?? ""
+        if (target == "") {
+          i += 1
+          target = i < segment.words.length ? segment.words[i] : ""
+        }
+        redirects.push({ op: regex.replace(LEADING_DIGITS, op, ""), target })
+        continue
+      }
+      words.push(word)
+    }
+    const shown = segment.words.join(" ")
+    if (words.length > 0 && !TOKEN_COMPOUNDS.includes(words[0])) {
+      checkCommand(words, scan, words.join(" "), true, words)
+    }
+    for (const redirect of redirects) {
+      checkRedirect(redirect.op, redirect.target, scan, shown)
+    }
+  }
+}
+
+function below(command: reading.ReadCommand): int[] {
+  let found: int[] = []
+  for (const group of command.inner) {
+    for (const index of group) {
+      found.push(index)
+    }
+  }
+  for (const index of command.inputInner) {
+    found.push(index)
+  }
+  return found
+}
+
+function commandOrder(commands: reading.ReadCommand[]): int[] {
+  let nested: int[] = []
+  for (const command of commands) {
+    for (const index of below(command)) {
+      nested.push(index)
+    }
+  }
+  let ordered: int[] = []
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let i = 0; i < commands.length; i += 1) {
+      if (pass == 0 && nested.includes(i)) {
+        continue
+      }
+      let pending: int[] = [i]
+      while (pending.length > 0) {
+        const index = pending.pop() ?? -1
+        if (index < 0 || index >= commands.length || ordered.includes(index)) {
+          continue
+        }
+        ordered.push(index)
+        const inner = below(commands[index])
+        for (let at = inner.length - 1; at >= 0; at -= 1) {
+          pending.push(inner[at])
+        }
+      }
+    }
+  }
+  return ordered
+}
+
+function unquoteWritten(word: string): string {
+  let out = ""
+  let quote = ""
+  let ansi = false
+  for (let i = 0; i < word.length; i += 1) {
+    const ch = word[i]
+    if (quote != "") {
+      if ((quote == "\"" || ansi) && ch == "\\" && i + 1 < word.length) {
+        i += 1
+        out += ch + word[i]
+      } else if (ch == quote) {
+        quote = ""
+        ansi = false
+      } else {
+        out += ch
+      }
+      continue
+    }
+    const next = i + 1 < word.length ? word[i + 1] : ""
+    if (ch == "$" && (next == "'" || next == "\"")) {
+      ansi = next == "'"
+      i += 1
+      quote = word[i]
+      continue
+    }
+    if (ch == "\"" || ch == "'") {
+      quote = ch
+      continue
+    }
+    out += ch
+  }
+  return out
+}
+
+function shownOf(simple: reading.ReadCommand): string[] {
+  const words = written.wordsAsWritten(simple)
+  return words != null && words.length == simple.argv.length ? words.map(unquoteWritten) : simple.argv
+}
+
+function sameWords(a: string[], b: string[]): bool {
+  if (a.length != b.length) {
+    return false
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] != b[i]) {
+      return false
+    }
+  }
+  return true
+}
+
+function splitRedirects(tail: string): string[] {
+  let parts: string[] = []
+  let current = ""
+  let quote = ""
+  for (let i = 0; i < tail.length; i += 1) {
+    const ch = tail[i]
+    if (quote != "") {
+      if (ch == quote) {
+        quote = ""
+      }
+      current += ch
+      continue
+    }
+    if (ch == "\\" && i + 1 < tail.length) {
+      i += 1
+      current += ch + tail[i]
+      continue
+    }
+    if (ch == "\"" || ch == "'") {
+      quote = ch
+      current += ch
+      continue
+    }
+    const rest = tail.slice(i)
+    const op = regex.find(REDIRECT_OPERATOR, rest, 0)
+    if (op != null) {
+      const sign = rest.slice(0, op.end)
+      if (regex.test(ONLY_DESCRIPTOR, current)) {
+        current += sign
+      } else {
+        const fd = regex.find(TRAILING_DESCRIPTOR, current, 0)
+        if (fd != null) {
+          parts.push(current.slice(0, fd.start).trim())
+          current = (regex.group(fd, current, 1) ?? "") + sign
+        } else {
+          parts.push(current.trim())
+          current = sign
+        }
+      }
+      i += sign.length - 1
+      continue
+    }
+    if (ch == ";" || ch == "|" || ch == "&" || ch == ")" || ch == "}") {
+      break
+    }
+    current += ch
+  }
+  if (current.trim() != "") {
+    parts.push(current.trim())
+  }
+  return parts
+}
+
+function redirectShown(simple: reading.ReadCommand, commands: reading.ReadCommand[], op: string, target: string, scan: Scan): string uses files, shell, random {
+  const around = simple.around ?? simple.text
+  if (simple.stages.length == 0) {
+    if (commands.some(command => command.substituted && command.inner.length == 0 && around != "" && command.text.includes(around))) {
+      return around
+    }
+    const fromRoot = rooted(target) || target.startsWith("\\\\") || target == "~" || target.startsWith("~/") || target.startsWith("~\\")
+    const cwd = scan.cwd
+    if (!fromRoot && cwd != null && regex.test(GLOB, cwd)) {
+      return around
+    }
+  }
+  const at = simple.text == "" ? -1 : around.lastIndexOf(simple.text)
+  if (at < 0) {
+    return around
+  }
+  const tail = regex.replace(TAIL_LEAD, around.slice(at + simple.text.length), "")
+  if (tail == "" || !regex.test(TAIL_REDIRECT, tail)) {
+    return simple.text
+  }
+  const parts = splitRedirects(tail)
+  const matching = parts.find(part => part.startsWith(op) && part.slice(op.length).trimStart().startsWith(target))
+  if (matching == null && simple.stages.length == 0) {
+    const first = parts.find(part => part.startsWith(op))
+    if (first != null && outsidePath(unquoteWritten(first.slice(op.length).trimStart()), scan) == null) {
+      return around
+    }
+  }
+  if (matching == null && simple.text.includes(op)) {
+    return simple.text
+  }
+  if (matching != null && matching.slice(op.length).trimStart().slice(target.length).trim() != "") {
+    return around
+  }
+  let lastInner = -1
+  for (const group of simple.inner) {
+    for (const index of group) {
+      lastInner = index
+    }
+  }
+  const head = lastInner >= 0 && lastInner < commands.length ? commands[lastInner].text : simple.text
+  return `${head} ${parts.join(" ")}`
+}
+
+function addPlace(mut places: (string | null)[], place: string | null) {
+  for (const held of places) {
+    if (held == place) {
+      return
+    }
+  }
+  places.push(place)
+}
+
+function deleteSources(commands: reading.ReadCommand[], simple: reading.ReadCommand, fed: bool): int[] {
+  let sources: int[] = []
+  let pending: int[] = []
+  for (const group of simple.inner) {
+    for (const index of group) {
+      pending.push(index)
+    }
+  }
+  while (pending.length > 0) {
+    const index = pending[0]
+    pending = pending.slice(1)
+    if (index < 0 || index >= commands.length || sources.includes(index)) {
+      continue
+    }
+    sources.push(index)
+    let deeper: int[] = []
+    for (const group of commands[index].inner) {
+      for (const inner of group) {
+        deeper.push(inner)
+      }
+    }
+    pending = [...deeper, ...pending]
+  }
+  if (fed) {
+    for (let earlier = 0; earlier < commands.length; earlier += 1) {
+      if (listings.sharesEarlierStage(commands[earlier], simple)) {
+        sources.push(earlier)
+      }
+    }
+  }
+  return sources
+}
+
+function deletedWords(commands: reading.ReadCommand[], simple: reading.ReadCommand, sources: int[], fed: bool): string[] {
+  let words: string[] = []
+  const input = simple.input
+  if (fed && input != null) {
+    for (const word of regex.split(SPACES, input)) {
+      words.push(word)
+    }
+  }
+  for (const source of sources) {
+    for (const word of commands[source].argv.slice(1)) {
+      words.push(word)
+    }
+    const printed = scripts.printedBy(commands, source)
+    if (printed != null) {
+      for (const word of regex.split(SPACES, printed)) {
+        words.push(word)
+      }
+    }
+  }
+  return words.filter(word => word != "" && !word.startsWith("-") && !word.includes(reading.UNREAD_PART))
+}
+
+function scanReading(command: string, cwd: string | null, mut scan: Scan, nested: bool, windows: bool) uses files, shell, random {
+  const home = filesPath.homedir().split("\\").join("/")
+  const above = home.slice(0, Math.max(0, home.lastIndexOf("/")))
+  const taken = commandAnalysis.readCommand(command, "posix", { cwd: cwd == null ? null : cwd.split("\\").join("/"), home, homesRoot: above == "" ? "/" : above, ownNames: [], user: null, uid: null, windows, folderOf: null, returnsTo: null })
+  const read = taken.read
+  const unread = read.unread
+  if (unread != null && unread.text == command) {
+    scanTokens(command, scan)
+    if (scan.asks.length > 0) {
+      return
+    }
+  }
+  let places: (string | null)[] | null = null
+  if (unread == null && !shellFolders.placesCertain(read, command)) {
+    let gathered: (string | null)[] = [cwd]
+    for (const place of shellFolders.oldFolderPlaces(read, command, cwd, home, [])) {
+      addPlace(gathered, place)
+    }
+    for (const one of read.commands) {
+      if (one.cwd != null) {
+        addPlace(gathered, one.cwd)
+      }
+    }
+    places = gathered.slice(0, 8)
+  }
+  for (const index of commandOrder(read.commands)) {
+    if (scan.asks.length > 0) {
+      break
+    }
+    const simple = read.commands[index]
+    let folders: (string | null)[] = [simple.cwd ?? scan.cwd]
+    if (places != null) {
+      for (const place of places) {
+        addPlace(folders, place)
+      }
+    }
+    const around = simple.around ?? simple.text
+    const shown = shownOf(simple)
+    for (let at = 0; at < folders.length; at += 1) {
+      if (scan.asks.length > 0) {
+        break
+      }
+      const place = folders[at]
+      let here: Scan = { ...scan, cwd: place }
+      if (!shown.some(word => regex.test(TILDE_PLUS, word))) {
+        checkCommand(shown, here, simple.text, false, shown)
+      }
+      if (here.asks.length == 0 && !sameWords(shown, simple.argv)) {
+        here.cwd = place
+        checkCommand(simple.argv, here, simple.text, false, simple.argv)
+      }
+      if (at == 0 && nested && !simple.substituted && simple.stages.length == 0 && simple.body == null) {
+        scan.cwd = here.cwd
+      }
+      scan.asks = here.asks
+      scan.aliases = here.aliases ?? scan.aliases
+      if (scan.asks.length > 0) {
+        break
+      }
+      for (const redirect of simple.redirects) {
+        checkRedirect(redirect.op, redirect.target, here, cut(unread == null ? redirectShown(simple, read.commands, redirect.op, redirect.target, here) : around, 60))
+      }
+      scan.asks = here.asks
+      for (const layer of layers.layersOf(simple.argv, null)) {
+        if (scan.asks.length > 0) {
+          break
+        }
+        const fed = layer.wrappers.includes("xargs")
+        if (FLOW_DELETERS.includes(layer.program) && (fed || layer.argv.some(word => word.includes(reading.UNREAD_PART)))) {
+          const sources = deleteSources(read.commands, simple, fed)
+          const words = deletedWords(read.commands, simple, sources, fed)
+          for (const source of sources.length > 0 ? sources : [index]) {
+            const ask = outsideAsk("it deletes", words, { ...here, cwd: at == 0 ? (read.commands[source].cwd ?? here.cwd) : here.cwd }, [cut(around, 60)])
+            if (ask != null) {
+              note(scan, around, ask)
+              break
+            }
+          }
+        }
+        let flag = -1
+        if (regex.test(FLOW_SCRIPT_LANGUAGES, layer.program)) {
+          for (let i = 1; i < layer.argv.length && flag < 0; i += 1) {
+            if (regex.test(INLINE_SCRIPT_FLAG, layer.argv[i])) {
+              flag = i
+            }
+          }
+        }
+        if (flag >= 0 && scan.asks.length == 0) {
+          const ask = outsideAsk("it deletes or overwrites", shellProtectedPaths.inlineScriptWriteTargets(layer.argv.slice(flag + 1).join(" ")), here, [cut(around, 60)])
+          if (ask != null) {
+            note(scan, around, ask)
+          }
+        }
+      }
+    }
+  }
+  if (!windows && scan.asks.length == 0 && commandForms.readWorldUsesWindowsForms() && regex.test(WINDOWS_HOME, home)) {
+    let entersHome = false
+    for (const one of read.commands) {
+      const move = layers.moveOf(one.argv, one.dialect)
+      if (move != null && move.operands.some(word => word == "~" || word.startsWith("~/") || word == home || word.startsWith(`${home}/`))) {
+        entersHome = true
+      }
+    }
+    if (entersHome) {
+      let again: Scan = { ...scan, cwd }
+      scanReading(command, cwd, again, false, true)
+      scan.asks = again.asks
+    }
+  }
+}
+
+function flowShellAsk(command: string, cwd: string, powershell: bool, rules: permissions.ToolPermissionContext | null, seat: string): flowAsk.FlowAsk | null uses files, shell, random {
+  let scan: Scan = { cwd, asks: [], depth: 0, rules, aliases: null, seat }
+  if (powershell) {
+    scanTokens(command, scan)
+  } else {
+    scanReading(command, cwd, scan, false, false)
+  }
+  return scan.asks.length == 0 ? null : scan.asks[0]
+}
+
+function flowPathAsk(path: string, rules: permissions.ToolPermissionContext | null, verb: string, seat: string): flowAsk.FlowAsk | null uses files, shell, random {
+  if (isOwnGround(path, filesystem.getStartingCwd(), seat) || grantedByRule(path, rules)) {
+    return null
+  }
+  return { item: 4, subject: `${verb} ${tildePath(path)}`, why: "it is outside the project" }
+}
+
+function debuggerShellCommand(text: string | null): string | null {
+  if (text == null) {
+    return null
+  }
+  const taken = regex.find(DEBUGGER_SHELL, text, 0)
+  return taken == null ? null : regex.group(taken, text, 1)
+}
+
+function textOf(input: json.Value, key: string): string | null {
+  const held = wirecore.at(input, key)
+  return held != null && held.kind == "string" ? held.string : null
+}
+
+function startedCommandOf(tool: permissions.PermissionTool, input: json.Value): string | null uses files, shell {
+  if (tool.name == namesDebug.DEBUG_TOOL_NAME) {
+    if (textOf(input, "op") != "launch") {
+      return debuggerShellCommand(textOf(input, "expression"))
+    }
+    let args: string[] = []
+    for (const arg of wirecore.list(input, "args")) {
+      if (arg != null && arg.kind == "string") {
+        args.push(arg.string)
+      }
+    }
+    return bashAst.startedCommandText(textOf(input, "program"), args)
+  }
+  if (tool.name == namesService.SERVICE_TOOL_NAME && textOf(input, "op") == "input") {
+    const text = textOf(input, "text")
+    if (text == null || text.trim() == "") {
+      return null
+    }
+    const name = textOf(input, "name")
+    return name == null ? text : serviceInputHistory.serviceInputAsSent(serviceInputHistory.serviceInputKey(processState.getOriginalCwd(), name), text)
+  }
+  const shellOf = tool.shellCommandOf
+  return shellOf == null ? null : shellOf(input)
+}
+
+function flowAskFor(tool: permissions.PermissionTool, input: json.Value, rules: permissions.ToolPermissionContext | null, seat: string): flowAsk.FlowAsk | null uses files, shell, clock, random, screen {
+  const cwd = textOf(input, "cwd")
+  const command = textOf(input, "command")
+  if ((tool.name == bash.BASH_TOOL_NAME || tool.name == permissionSetup.POWERSHELL_TOOL_NAME || tool.name == MonitorTool.MONITOR_TOOL_NAME) && command != null) {
+    return flowShellAsk(command, shellExec.resolveShellCwd(cwd, seat), tool.name == permissionSetup.POWERSHELL_TOOL_NAME, rules, seat)
+  }
+  const started = startedCommandOf(tool, input)
+  if (started != null) {
+    return flowShellAsk(started, shellExec.resolveShellCwd(cwd, seat), false, rules, seat)
+  }
+  const pathOf = tool.getPath
+  if (pathOf == null) {
+    return null
+  }
+  const readOnly = tool.isReadOnly
+  if (readOnly != null && readOnly(input)) {
+    return null
+  }
+  const path = pathOf(input)
+  return path != null && path != "" ? flowPathAsk(path, rules, "writing", seat) : null
 }

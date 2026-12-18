@@ -60,18 +60,12 @@ function flowFloorOf(tool: permissions.PermissionTool, input: json.Value, engine
   return null
 }
 
-function decideUnderFlow(tool: permissions.PermissionTool, input: json.Value, engineDecision: permissions.PermissionResult, context: permissions.ToolPermissionContext): FlowVerdict uses files, shell, clock, random, screen {
+function decideUnderFlow(tool: permissions.PermissionTool, input: json.Value, engineDecision: permissions.PermissionResult, context: permissions.ToolPermissionContext, seat: string): FlowVerdict uses files, shell, clock, random, screen {
   const floor = flowFloorOf(tool, input, engineDecision)
   if (floor != null) {
     return { stage: "flowFloors", floor, ask: null, decision: engineDecision }
   }
-  let ask: flowAsk.FlowAsk | null = null
-  try {
-    ask = flowLaw.flowAskFor(tool, input, context)
-  } catch (e: flowLaw.NotYet) {
-    debugLog.logForDebugging(`flow: the ${tool.name} call could not be checked (${e.asked}), so it goes on unasked`, "warn")
-    ask = null
-  }
+  const ask = flowLaw.flowAskFor(tool, input, context, seat)
   if (ask != null) {
     const message = flowAsk.flowAskSentence(ask)
     const rawSuggestions = engineDecision.suggestions ?? []

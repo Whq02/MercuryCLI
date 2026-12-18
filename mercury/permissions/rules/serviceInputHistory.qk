@@ -55,6 +55,15 @@ door function noteServiceInput(service: string, run: string, text: string, submi
   runs.set(service, known)
 }
 
+door function serviceInputAsSent(service: string, text: string): string {
+  const known = runs.get(service)
+  if (known == null) {
+    return text
+  }
+  const line = known.pending + text
+  return known.state.length == 0 ? line : `${known.state.join("\n")}\n${line}`
+}
+
 door function serviceInputSoFar(service: string, text: string, run: string): string {
   const known = runs.get(service)
   if (known == null || known.id != run) {

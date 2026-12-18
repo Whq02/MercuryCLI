@@ -145,6 +145,14 @@ function permissionToolOf(t: tool.Tool, model: string, seat: string): permission
   if (interaction != null) {
     made.requiresUserInteraction = interaction
   }
+  const pathOf = t.getPath
+  if (pathOf != null) {
+    made.getPath = pathOf
+  }
+  const readOnly = t.isReadOnly
+  if (readOnly != null) {
+    made.isReadOnly = given => readOnly(given, seat)
+  }
   return made
 }
 

@@ -108,7 +108,7 @@ function suggestionsAllowCall(call: Call, held: permissions.ToolPermissionContex
   if (trial.decision.behavior != "ask") {
     return false
   }
-  return flowPolicy.decideUnderFlow(call.tool, call.input, trial.decision, trial.rules).stage == "flowAllow"
+  return flowPolicy.decideUnderFlow(call.tool, call.input, trial.decision, trial.rules, call.seat).stage == "flowAllow"
 }
 
 function recordStage(mut stages: permissions.WrapperStageRecord[], stage: permissions.WrapperStageId, outcome: "pass" | "decided", note: string | null) {
@@ -130,7 +130,7 @@ function decideToolPermissionWithModes(call: Call, read: engine.ContextRead): Fu
   }
   let pendingAsk = engineDecision
   if (held.mode == "flow") {
-    let flowVerdict = flowPolicy.decideUnderFlow(call.tool, call.input, engineDecision, held)
+    let flowVerdict = flowPolicy.decideUnderFlow(call.tool, call.input, engineDecision, held, call.seat)
     const offered = flowVerdict.decision.suggestions ?? []
     if (flowVerdict.stage == "flowLaw" && offered.length > 0 && !suggestionsAllowCall(call, held, offered)) {
       flowVerdict.decision.suggestions = null
