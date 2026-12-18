@@ -33,18 +33,57 @@ function makeDaemonRoster(dir: string, maxInflight: int) {
     onDegraded: (reason, short) => {
       try {
         degraded(reason, short)
-      } catch (e: shell.NotStarted | FileError) {
+      } catch (e: shell.NotStarted | FileError | JsonError) {
         daemonLogStamp.say(`[daemon] ${short ?? "a worker"}: its session record was not settled after the degrade, so it reads working until the next daemon boot: ${e}`)
       }
     },
     onIdle: short => {
       try {
         idle(short)
-      } catch (e: shell.NotStarted | FileError) {
+      } catch (e: shell.NotStarted | FileError | JsonError) {
         daemonLogStamp.say(`[daemon] ${short}: the requested park was not completed: ${e}`)
       }
     },
-    onRow: null, onApplied: null, onChildRelaunched: null, onChildReady: null, onChildCrashed: null, onAsk: null,
+    onRow: (short, row) => {
+      if (!concourse(short)) {
+        return
+      }
+      try {
+        seatRows.onSeatRow(short, row)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: a row was not taken: ${e}`)
+      }
+    }, onApplied: null, onChildRelaunched: (short, pid) => {
+      if (!concourse(short)) {
+        return
+      }
+      try {
+        seatRows.onSeatSpawned(short)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short} (pid ${pid}): its seat was not reset after the relaunch: ${e}`)
+      }
+    },
+    onChildReady: short => {
+      if (!concourse(short)) {
+        return
+      }
+      try {
+        seatFacts.publishSeatFacts(short)
+        seatFacts.requestSessionFacts(short, true)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: its facts were not published: ${e}`)
+      }
+    },
+    onChildCrashed: short => {
+      if (!concourse(short)) {
+        return
+      }
+      try {
+        seatFacts.publishSeatFacts(short)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: its facts were not published: ${e}`)
+      }
+    }, onAsk: null,
     onScheduleEdit: null, onCloudSeatAsk: null
   })
 }

@@ -106,6 +106,9 @@ src/daemon/control/haltDecide.ts -> mercury/daemon/control/haltDecide.qk
 src/daemon/control/haltAll.ts -> mercury/daemon/control/haltAll.qk (the daemon's half; stopping in-process tasks is its caller's)
 src/daemon/control/reconcileRecords.ts -> mercury/daemon/control/reconcileRecords.qk
 src/daemon/control/idleRetirement.ts -> mercury/daemon/control/idleRetirement.qk (missing: a session's pending dispatches, waits for concourseDispatch)
-src/daemon/run/roster.ts -> mercury/daemon/run/daemonRoster.qk (missing: the session-seat hooks: rows, applied, asks, schedule edits, ready, crashed, relaunched)
+src/daemon/run/roster.ts -> mercury/daemon/run/daemonRoster.qk (missing: the applied, ask, schedule-edit and cloud-seat hooks)
 src/daemon/session-seat/facts.ts -> mercury/daemon/session-seat/seatFacts.qk
 src/daemon/switchboard/hopIntoSession.ts -> mercury/daemon/switchboard/hopIntoSession.qk (NotYet inside: bringing back a session no runner holds; missing: launch words on a hop, the resume recap, /clear into a fresh session)
+src/daemon/session-seat/stream.ts -> mercury/daemon/session-seat/seatStream.qk
+src/daemon/session-seat/rows.ts -> mercury/daemon/session-seat/seatRows.qk
+src/daemon/session-seat/lifecycle.ts -> mercury/daemon/session-seat/seatRows.qk (folded; missing: the kit and spawn-switch drains, a restarted runner's asks retired)

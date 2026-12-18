@@ -253,6 +253,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     }
     controlServer.serveOne(listener, ACCEPT_BEAT_MS)
     const now = clock.now()
+    seatStream.flush(now)
     if (now >= nextReconcile) {
       sweep.reconcileTick()
       nextReconcile = now + sweep.RECONCILE_TICK_MS

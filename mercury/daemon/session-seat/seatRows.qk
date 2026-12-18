@@ -1,0 +1,291 @@
+let foldStartedAt: Map<string, int> = new Map()
+
+function int(n: int): json.Value {
+  return { kind: "int", int: n }
+}
+
+function str(words: string): json.Value {
+  return { kind: "string", string: words }
+}
+
+function yes(): json.Value {
+  return { kind: "bool", bool: true }
+}
+
+function seatWaitOf(row: json.Value): json.Value {
+  const state = seatStream.text(row, "state")
+  let wait: Map<string, json.Value> = new Map()
+  if (state == "first_byte" || state == "loading") {
+    wait.set("kind", str("first-byte"))
+    wait.set("cold", { kind: "bool", bool: seatStream.flag(row, "cold") })
+    wait.set("promptTokens", int(seatStream.number(row, "prompt_tokens_estimate") ?? 0))
+    wait.set("model", str(seatStream.text(row, "model") ?? ""))
+    wait.set("budgetMs", int(seatStream.number(row, "budget_ms") ?? 0))
+    wait.set("sinceMs", int(seatStream.number(row, "since_ms") ?? 0))
+    wait.set("attempt", int(seatStream.number(row, "attempt") ?? 1))
+    if (seatStream.flag(row, "promise")) {
+      wait.set("promise", yes())
+    }
+    if (state == "loading") {
+      wait.set("phase", str("loading"))
+    }
+    const sizeGb = row.kind == "map" ? row.map.get("size_gb") : null
+    if (sizeGb != null && (sizeGb.kind == "int" || sizeGb.kind == "decimal")) {
+      wait.set("sizeGb", sizeGb)
+    }
+    const checkedMs = seatStream.number(row, "checked_ms")
+    if (checkedMs != null) {
+      wait.set("checkedMs", int(checkedMs))
+    }
+    return { kind: "map", map: wait }
+  }
+  if (state == "retry") {
+    wait.set("kind", str("retry"))
+    wait.set("attempt", int(seatStream.number(row, "attempt") ?? 1))
+    wait.set("of", int(seatStream.number(row, "of") ?? 1))
+    wait.set("reason", str(seatStream.text(row, "reason") ?? ""))
+    wait.set("delayMs", int(seatStream.number(row, "delay_ms") ?? 0))
+    wait.set("sinceMs", int(seatStream.number(row, "since_ms") ?? 0))
+    return { kind: "map", map: wait }
+  }
+  if (state == "silence") {
+    wait.set("kind", str("silence"))
+    wait.set("model", str(seatStream.text(row, "model") ?? ""))
+    wait.set("silentMs", int(seatStream.number(row, "silent_ms") ?? 0))
+    wait.set("sinceMs", int(seatStream.number(row, "since_ms") ?? 0))
+    wait.set("answered", { kind: "bool", bool: seatStream.flag(row, "answered") })
+    const askAtMs = seatStream.number(row, "ask_at_ms")
+    if (askAtMs != null) {
+      wait.set("askAtMs", int(askAtMs))
+    }
+    return { kind: "map", map: wait }
+  }
+  return null
+}
+
+function seatFoldOf(row: json.Value, startedAtMs: int, now: int): json.Value {
+  const stages = row.kind == "map" ? row.map.get("stages") : null
+  if (stages == null || stages.kind != "list" || stages.list.length == 0) {
+    return null
+  }
+  let fold: Map<string, json.Value> = new Map()
+  fold.set("schema", int(1))
+  fold.set("trigger", str(seatStream.text(row, "trigger") == "manual" ? "manual" : "auto"))
+  fold.set("startedAtMs", int(startedAtMs))
+  fold.set("stages", stages)
+  const stage = seatStream.text(row, "stage")
+  fold.set("stage", stage == null ? null : str(stage))
+  const fill = row.kind == "map" ? row.map.get("fill") : null
+  fold.set("fill", fill != null && (fill.kind == "int" || fill.kind == "decimal") ? fill : null)
+  fold.set("summaryTokens", int(seatStream.number(row, "summary_tokens") ?? 0))
+  fold.set("summaryCapTokens", int(seatStream.number(row, "summary_cap_tokens") ?? 0))
+  fold.set("attempt", int(seatStream.number(row, "attempt") ?? 1))
+  const exit = seatStream.text(row, "exit")
+  if (exit != null) {
+    fold.set("exit", str(exit))
+    fold.set("endedAtMs", int(now))
+  }
+  return { kind: "map", map: fold }
+}
+
+door function foldBegan(short: string, restart: bool, now: int): int {
+  if (restart || !foldStartedAt.has(short)) {
+    foldStartedAt.set(short, now)
+  }
+  return foldStartedAt.get(short) ?? now
+}
+
+door function foldEnded(short: string) {
+  foldStartedAt.delete(short)
+}
+
+function seatFor(short: string): seatState.SeatState uses files, shell {
+  let seat = seatState.seatOf(short)
+  if (seat.sessionId == null) {
+    seat.sessionId = seatState.liveRecordByShort(short)?.sessionId
+  }
+  return seat
+}
+
+function onSeatRow(short: string, row: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const now = clock.now()
+  const tagged = seatStream.text(row, "parent_call_id") != null
+  const kind = seatStream.text(row, "type") ?? ""
+  const state = seatStream.text(row, "state")
+  let seat = seatFor(short)
+  switch (kind) {
+    case "block_start":
+    case "text_delta":
+    case "reasoning_delta":
+    case "tool_input_delta":
+    case "retracted":
+      seatStream.onSeatPartialRow(seat, row, now)
+      seatState.putSeat(seat)
+      return
+    case "tool_start":
+      seatStream.onSeatToolStart(seat, row, now)
+      seatState.putSeat(seat)
+      return
+    case "tool_result":
+      seatStream.onSeatToolResult(seat, row, now)
+      seatState.putSeat(seat)
+      return
+    case "tool_update":
+      seatStream.onSeatToolUpdate(seat, row, now)
+      seatState.putSeat(seat)
+      return
+    case "task":
+    case "mission_updated":
+    case "samples_updated":
+    case "notice":
+      seatFacts.requestSessionFacts(short, false)
+      return
+    case "session":
+    case "mode":
+      seatFacts.requestSessionFacts(short, true)
+      return
+    case "wait": {
+      const next = seatWaitOf(row)
+      seatStream.noteSeatEvent(seat, now)
+      const stampMoved = seatStream.stampFirstByte(seat, next, now)
+      if (stampMoved || json.stringify(seat.wait) != json.stringify(next)) {
+        seat.wait = next
+        seatStream.publishTailNow(seat, now)
+      }
+      seatState.putSeat(seat)
+      return
+    }
+    case "heartbeat":
+    case "command_output":
+    case "rate_limit":
+      seatStream.noteSeatEvent(seat, now)
+      seatState.putSeat(seat)
+      return
+    case "turn":
+    case "compaction": {
+      if (kind == "turn" && state != "waiting") {
+        seatStream.noteSeatEvent(seat, now)
+        if (state == "started") {
+          seatStream.scheduleProgressPublish(seat, now)
+        }
+        seatState.putSeat(seat)
+        return
+      }
+      let fold = seat.fold
+      let foldLive = seat.stateWord == "compacting"
+      let waiting = seat.waitingOnAgents
+      if (kind == "compaction") {
+        fold = seatFoldOf(row, foldBegan(short, state == "started", now), now)
+        foldLive = state != "ended" && (fold == null || fold.kind != "map" || !fold.map.has("exit"))
+        if (state == "ended") {
+          foldEnded(short)
+        }
+      } else {
+        waiting = seatStream.number(row, "agents") ?? 0
+      }
+      const next = foldLive ? "compacting" : waiting > 0 ? "waiting-on-agents" : null
+      const count = next == "waiting-on-agents" ? waiting : 0
+      seatStream.noteSeatEvent(seat, now)
+      const moved = seat.stateWord != next || seat.waitingOnAgents != count || json.stringify(seat.fold) != json.stringify(fold)
+      if (moved) {
+        seat.stateWord = next
+        seat.waitingOnAgents = count
+        seat.fold = fold
+        seatStream.publishTailNow(seat, now)
+      }
+      seatState.putSeat(seat)
+      if (moved) {
+        seatState.publishActivity(short, null)
+      }
+      if (kind == "compaction" && state == "ended") {
+        seatFacts.requestSessionFacts(short, false)
+      }
+      return
+    }
+    case "step":
+      if (tagged) {
+        seatStream.noteSeatEvent(seat, now)
+      } else {
+        seatStream.onSeatStepRow(seat, row, now)
+      }
+      seatState.putSeat(seat)
+      seatFacts.requestSessionFacts(short, false)
+      return
+    case "text":
+    case "reasoning":
+    case "tool_call":
+      seatStream.noteSeatEvent(seat, now)
+      if (!tagged && kind == "text") {
+        seatStream.onSeatTextRow(seat, row, now)
+      }
+      seatState.putSeat(seat)
+      if (!tagged) {
+        seatState.publishActivity(short, now)
+      }
+      seatFacts.requestSessionFacts(short, false)
+      return
+    case "outcome":
+      seat.streamedThisTurn = false
+      seat.turnChars = 0
+      seat.turnOutputTokens = null
+      seat.messageOutputTokens = 0
+      seat.turnThinkingChars = 0
+      seat.turnThinkingBlocks = 0
+      seat.firstByteAtMs = null
+      seat.tailMessageId = null
+      seat.tailPhase = null
+      seat.tailWithdrawn = null
+      seat.stateWord = null
+      seat.waitingOnAgents = 0
+      seat.fold = null
+      seat.wait = null
+      foldEnded(short)
+      seatStream.noteSeatEvent(seat, now)
+      seat.streamBlock = null
+      seat.blockSinceMs = null
+      seatStream.setSeatTail(seat, null, now)
+      seatStream.clearSeatProgress(seat, now)
+      seatState.putSeat(seat)
+      concourseMarks.markConcourseWorkerActivity(short, false, seatState.workOf(seat.lastAnswer), 0, now)
+      return
+  }
+}
+
+function onSeatSpawned(short: string) uses files, shell, screen, network, clock, random, secrets {
+  const now = clock.now()
+  let seat = seatState.seatOf(short)
+  seat.lastAnswer = null
+  seat.generation += 1
+  seat.heldModel = null
+  seat.heldEffort = null
+  seat.heldSpawnSwitches = new Map()
+  seat.sessionId = seatState.liveRecordByShort(short)?.sessionId
+  seat.turnChars = 0
+  seat.turnOutputTokens = null
+  seat.messageOutputTokens = 0
+  seat.turnThinkingChars = 0
+  seat.turnThinkingBlocks = 0
+  seat.firstByteAtMs = null
+  seat.tailMessageId = null
+  seat.tailPhase = null
+  seat.tailWithdrawn = null
+  const hadWord = seat.stateWord != null || seat.wait != null
+  seat.stateWord = null
+  seat.waitingOnAgents = 0
+  seat.fold = null
+  seat.wait = null
+  const hadLiveness = seat.lastEventAtMs != null || seat.streamBlock != null
+  seat.lastEventAtMs = null
+  seat.streamBlock = null
+  seat.blockSinceMs = null
+  seat.livenessDirty = false
+  if (seat.tail != null || hadWord || hadLiveness) {
+    seatStream.setSeatTail(seat, null, now)
+  }
+  seatStream.clearSeatProgress(seat, now)
+  seatState.putSeat(seat)
+  seatState.setGeneration(short, seat.generation)
+  seatFacts.pushScheduleRoster(short)
+  seatFacts.publishSeatFacts(short)
+  seatFacts.requestSessionFacts(short, true)
+}

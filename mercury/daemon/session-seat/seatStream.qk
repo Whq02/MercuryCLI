@@ -1,0 +1,359 @@
+const TAIL_PUBLISH_MS = 40
+const LIVENESS_PUBLISH_MS = 1000
+const PROGRESS_PUBLISH_MS = 100
+
+function text(row: json.Value, key: string): string | null {
+  const found = row != null && row.kind == "map" ? row.map.get(key) : null
+  return found != null && found.kind == "string" ? found.string : null
+}
+
+function number(row: json.Value, key: string): int | null {
+  const found = row != null && row.kind == "map" ? row.map.get(key) : null
+  if (found != null && found.kind == "int") {
+    return found.int
+  }
+  return found != null && found.kind == "decimal" ? Math.floor(found.decimal) : null
+}
+
+function flag(row: json.Value, key: string): bool {
+  const found = row != null && row.kind == "map" ? row.map.get(key) : null
+  return found != null && found.kind == "bool" && found.bool
+}
+
+function publishTailNow(mut seat: seatState.SeatState, now: int) uses files, shell, clock, random, screen {
+  const sessionId = seat.sessionId
+  if (sessionId == null) {
+    return
+  }
+  seat.tailDirty = false
+  seat.livenessDirty = false
+  const turnOutputTokens = seat.turnOutputTokens
+  const tailBlock = seat.tailBlock
+  let tail: seatProjections.SessionTailV1 = { schema: 1, sessionId, atMs: now, text: seat.tail }
+  if (seat.turnChars > 0) {
+    tail.turnChars = seat.turnChars
+  }
+  if (turnOutputTokens != null) {
+    tail.turnOutputTokens = turnOutputTokens + seat.messageOutputTokens
+  }
+  if (seat.turnThinkingChars > 0) {
+    tail.turnThinkingChars = seat.turnThinkingChars
+  }
+  if (seat.turnThinkingBlocks > 0) {
+    tail.turnThinkingBlocks = seat.turnThinkingBlocks
+  }
+  tail.firstByteAtMs = seat.firstByteAtMs
+  tail.messageId = seat.tailMessageId
+  if (seat.tail != null && tailBlock != null) {
+    tail.textBlock = tailBlock
+    tail.textBlockAt = seat.tailBlockAt
+  }
+  tail.phase = seat.tailPhase
+  tail.withdrawn = seat.tailWithdrawn
+  tail.stateWord = seat.stateWord
+  if (seat.stateWord == "waiting-on-agents") {
+    tail.waitingOnAgents = seat.waitingOnAgents
+  }
+  tail.fold = seat.fold
+  tail.wait = seat.wait
+  tail.lastEventAtMs = seat.lastEventAtMs
+  tail.streamBlock = seat.streamBlock
+  tail.blockSinceMs = seat.blockSinceMs
+  try {
+    seatProjections.publishSessionTail(tail)
+  } catch (e: FileError) {
+    debugLog.logForDebugging(`[daemon] session tail publish failed for ${seat.short}: ${e}`, "debug")
+  }
+}
+
+function scheduleTailPublish(mut seat: seatState.SeatState, now: int) uses files, shell, clock, random, screen {
+  seat.tailDirty = true
+  if (now < seat.tailDue) {
+    return
+  }
+  publishTailNow(seat, now)
+  seat.tailDue = now + TAIL_PUBLISH_MS
+}
+
+function setSeatTail(mut seat: seatState.SeatState, words: string | null, now: int) uses files, shell, clock, random, screen {
+  seat.tail = words
+  if (words == null) {
+    seat.tailBlock = null
+    seat.tailBlockAt = 0
+    seat.tailDue = 0
+    publishTailNow(seat, now)
+    return
+  }
+  seat.tailWithdrawn = null
+  scheduleTailPublish(seat, now)
+}
+
+function noteSeatEvent(mut seat: seatState.SeatState, now: int) {
+  seat.lastEventAtMs = now
+  if (!seat.livenessDirty) {
+    seat.livenessDue = now + LIVENESS_PUBLISH_MS
+  }
+  seat.livenessDirty = true
+}
+
+function seatBlockOf(block: string | null): string | null {
+  if (block == "reasoning") {
+    return "thinking"
+  }
+  if (block == "text") {
+    return "text"
+  }
+  return block == "tool_call" ? "tool_use" : null
+}
+
+function textPhaseOf(raw: string | null): string | null {
+  return raw == "commentary" || raw == "final_answer" ? raw : null
+}
+
+function foldMessageOutputTokens(mut seat: seatState.SeatState) {
+  const held = seat.turnOutputTokens
+  if (held != null) {
+    seat.turnOutputTokens = held + seat.messageOutputTokens
+  }
+  seat.messageOutputTokens = 0
+}
+
+function onSeatPartialRow(mut seat: seatState.SeatState, row: json.Value, now: int) uses files, shell, clock, random, screen {
+  noteSeatEvent(seat, now)
+  const named = text(row, "message_id")
+  const messageId = named == "" ? null : named
+  const kind = text(row, "type")
+  const piece = text(row, "text")
+  if (kind == "retracted") {
+    seat.tailWithdrawn = messageId ?? seat.tailMessageId
+    seat.tailMessageId = null
+    seat.streamBlock = null
+    seat.blockSinceMs = null
+    if (seat.tail != null) {
+      setSeatTail(seat, null, now)
+    } else {
+      publishTailNow(seat, now)
+    }
+    return
+  }
+  if (kind == "block_start") {
+    if (messageId != seat.tailMessageId) {
+      if (seat.tail != null) {
+        setSeatTail(seat, null, now)
+      }
+      seat.tailMessageId = messageId
+      if (seat.firstByteAtMs == null) {
+        seat.firstByteAtMs = now
+      }
+      foldMessageOutputTokens(seat)
+      seat.tailPhase = null
+    }
+    seat.streamBlock = seatBlockOf(text(row, "of"))
+    seat.blockSinceMs = seat.streamBlock == null ? null : now
+    if (seat.streamBlock == "thinking") {
+      seat.turnThinkingBlocks += 1
+    }
+    if (text(row, "of") == "text") {
+      seat.tailPhase = textPhaseOf(text(row, "phase"))
+    }
+    publishTailNow(seat, now)
+    return
+  }
+  if (kind == "text_delta" && piece != null) {
+    seat.streamedThisTurn = true
+    seat.turnChars += piece.length
+    const block = number(row, "block")
+    if (block != null && block != seat.tailBlock) {
+      seat.tailBlock = block
+      seat.tailBlockAt = (seat.tail ?? "").length
+    }
+    setSeatTail(seat, `${seat.tail ?? ""}${piece}`, now)
+    return
+  }
+  if (kind == "reasoning_delta" && piece != null) {
+    seat.turnChars += piece.length
+    seat.turnThinkingChars += piece.length
+    scheduleTailPublish(seat, now)
+    return
+  }
+  const input = text(row, "json")
+  if (kind == "tool_input_delta" && input != null) {
+    seat.turnChars += input.length
+    scheduleTailPublish(seat, now)
+  }
+}
+
+function onSeatStepRow(mut seat: seatState.SeatState, row: json.Value, now: int) uses files, shell, clock, random, screen {
+  noteSeatEvent(seat, now)
+  const usage = row.kind == "map" ? row.map.get("usage") : null
+  const outputTokens = usage == null ? null : number(usage, "output_tokens")
+  if (outputTokens != null && outputTokens > 0) {
+    seat.messageOutputTokens = outputTokens
+    if (seat.turnOutputTokens == null) {
+      seat.turnOutputTokens = 0
+    }
+  }
+  seat.streamBlock = null
+  seat.blockSinceMs = null
+  foldMessageOutputTokens(seat)
+  if (seat.tail != null) {
+    setSeatTail(seat, null, now)
+  } else {
+    publishTailNow(seat, now)
+  }
+}
+
+function stampFirstByte(mut seat: seatState.SeatState, next: json.Value, now: int): bool {
+  const before = seat.firstByteAtMs
+  if (text(next, "kind") == "first-byte") {
+    seat.firstByteAtMs = null
+  } else if (next == null && text(seat.wait, "kind") == "first-byte" && seat.firstByteAtMs == null) {
+    seat.firstByteAtMs = now
+  }
+  return seat.firstByteAtMs != before
+}
+
+function publishProgressNow(mut seat: seatState.SeatState, now: int) uses files, shell, clock, random, screen {
+  const sessionId = seat.sessionId
+  if (sessionId == null) {
+    return
+  }
+  seat.progressDirty = false
+  let tools: Map<string, seatProjections.SessionProgressEntryV1> = new Map()
+  for (const [key, value] of seat.progress) {
+    const entry = json.parse<seatProjections.SessionProgressEntryV1>(json.stringify(value)) catch {
+      continue
+    }
+    tools.set(key, entry)
+  }
+  try {
+    seatProjections.publishSessionProgress({ schema: 1, sessionId, atMs: now, tools, started: seat.started })
+  } catch (e: FileError) {
+    debugLog.logForDebugging(`[daemon] session progress publish failed for ${seat.short}: ${e}`, "debug")
+  }
+}
+
+function scheduleProgressPublish(mut seat: seatState.SeatState, now: int) uses files, shell, clock, random, screen {
+  seat.progressDirty = true
+  if (now < seat.progressDue) {
+    return
+  }
+  publishProgressNow(seat, now)
+  seat.progressDue = now + PROGRESS_PUBLISH_MS
+}
+
+function clearSeatProgress(mut seat: seatState.SeatState, now: int) uses files, shell, clock, random, screen {
+  if (seat.progress.size == 0 && seat.started.size == 0) {
+    return
+  }
+  seat.progress = new Map()
+  seat.started = new Map()
+  seat.progressDue = 0
+  publishProgressNow(seat, now)
+}
+
+function onSeatToolStart(mut seat: seatState.SeatState, row: json.Value, now: int) uses files, shell, clock, random, screen {
+  noteSeatEvent(seat, now)
+  const callId = text(row, "call_id")
+  if (callId == null) {
+    return
+  }
+  let at = now
+  const stamp = text(row, "timestamp")
+  if (stamp != null) {
+    try {
+      at = dates.parse(stamp)
+    } catch (e: dates.BadDate) {
+      at = now
+    }
+  }
+  seat.started.set(callId, at)
+  scheduleProgressPublish(seat, now)
+}
+
+function onSeatToolResult(mut seat: seatState.SeatState, row: json.Value, now: int) uses files, shell, clock, random, screen {
+  noteSeatEvent(seat, now)
+  const callId = text(row, "call_id")
+  if (callId == null || !seat.started.has(callId)) {
+    return
+  }
+  seat.started.delete(callId)
+  scheduleProgressPublish(seat, now)
+}
+
+function dataTypeOf(source: string): string {
+  switch (source) {
+    case "mcp": return "mcp_progress"
+    case "powershell": return "powershell_progress"
+    case "eval": return "eval_progress"
+    case "hook": return "hook_progress"
+  }
+  return "bash_progress"
+}
+
+function onSeatToolUpdate(mut seat: seatState.SeatState, row: json.Value, now: int) uses files, shell, clock, random, screen {
+  noteSeatEvent(seat, now)
+  const callId = text(row, "call_id")
+  const tick = number(row, "tick")
+  const source = text(row, "source")
+  if (callId == null || tick == null || source == null || row.kind != "map") {
+    return
+  }
+  const key = text(row, "parent_call_id") ?? callId
+  const prior = seat.progress.get(key)
+  if (prior != null && tick <= (number(prior, "seq") ?? 0)) {
+    return
+  }
+  let entry: Map<string, json.Value> = new Map()
+  entry.set("toolUseID", { kind: "string", string: callId })
+  entry.set("dataType", { kind: "string", string: dataTypeOf(source) })
+  entry.set("seq", { kind: "int", int: tick })
+  for (const [from, to] of [["line", "latestLine"], ["elapsed_s", "elapsedTimeSeconds"], ["lines", "totalLines"], ["bytes", "totalBytes"], ["progress", "mcpProgress"], ["total", "mcpTotal"], ["budget_ms", "budgetMs"]]) {
+    const value = row.map.get(from)
+    if (value != null && (value.kind == "int" || value.kind == "decimal" || (from == "line" && value.kind == "string"))) {
+      entry.set(to, value)
+    }
+  }
+  seat.progress.set(key, { kind: "map", map: entry })
+  scheduleProgressPublish(seat, now)
+}
+
+function onSeatTextRow(mut seat: seatState.SeatState, row: json.Value, now: int) uses files, shell, clock, random, screen {
+  if (seat.streamedThisTurn) {
+    if (seat.tail != null) {
+      setSeatTail(seat, null, now)
+    } else {
+      publishTailNow(seat, now)
+    }
+    return
+  }
+  const words = text(row, "text") ?? ""
+  if (words == "") {
+    return
+  }
+  const id = text(row, "message_id")
+  seat.tailMessageId = id == "" ? null : id
+  seat.tailPhase = textPhaseOf(text(row, "phase"))
+  seat.tailBlock = number(row, "block")
+  seat.tailBlockAt = 0
+  seat.turnChars += words.length
+  setSeatTail(seat, words, now)
+}
+
+function flush(now: int) uses files, shell, clock, random, screen {
+  for (const short of seatState.seatShorts()) {
+    let seat = seatState.seatOf(short)
+    let moved = false
+    if ((seat.tailDirty && now >= seat.tailDue) || (seat.livenessDirty && now >= seat.livenessDue)) {
+      publishTailNow(seat, now)
+      moved = true
+    }
+    if (seat.progressDirty && now >= seat.progressDue) {
+      publishProgressNow(seat, now)
+      moved = true
+    }
+    if (moved) {
+      seatState.putSeat(seat)
+    }
+  }
+}
