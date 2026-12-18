@@ -181,3 +181,43 @@ function label(target: route.Target): string {
   const server = target.endpoint
   return server == null ? "Local models" : localCatalogue.serverName(server) ?? server
 }
+
+function hex(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of bytes) {
+    out += digits[(b >> 4) & 15]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function markedCalls(reply: dialog.Reply, tools: dialog.Tool[]): dialog.Reply uses random {
+  const count = reply.parts.length
+  if (reply.fault != null || count == 0 || reply.parts.some(part => part.kind == "call")) {
+    return reply
+  }
+  const last = reply.parts[count - 1]
+  const said = last.kind == "text" || last.kind == "thinking" ? last.text : ""
+  if (said == "") {
+    return reply
+  }
+  const facts = tools.map(tool => ({ name: tool.name, inputSchema: schemaTyping.parseJson(tool.schema) }))
+  const extracted = toolCallMarkup.extractToolCallMarkup(said, facts)
+  if (extracted == null) {
+    return reply
+  }
+  let parts = reply.parts.slice(0, count - 1)
+  if (extracted.text != "") {
+    if (last.kind == "text") {
+      parts.push({ ...last, text: extracted.text })
+    } else if (last.kind == "thinking") {
+      parts.push({ ...last, text: extracted.text })
+    }
+  }
+  const stem = hex(random.bytes(4))
+  for (let i = 0; i < extracted.calls.length; i += 1) {
+    parts.push({ kind: "call", id: `markup_${stem}_${i}`, name: extracted.calls[i].name, text: extracted.calls[i].argumentsRaw })
+  }
+  return { ...reply, parts }
+}
