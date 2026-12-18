@@ -199,7 +199,6 @@ src/models/roads/busyRetry.ts -> mercury/models/roads/busyRetry.qk
 src/models/roads/anthropic/thinkingPolicy.ts -> mercury/models/roads/anthropic/thinkingPolicy.qk
 src/models/roads/anthropic/cacheDiagnostics.ts -> mercury/models/roads/anthropic/cacheDiagnostics.qk
 src/models/roads/anthropic/anthropicClientFactory.ts -> mercury/models/roads/anthropic/anthropicClientFactory.qk
-src/models/facts/providers.ts -> mercury/models/facts/providers.qk
 src/models/usage/usageRollup.ts -> mercury/models/usage/usageRollup.qk
 src/models/usage/useCostSummary.ts -> mercury/models/usage/useCostSummary.qk (NotYet inside)
 src/models/roads/melious/meliousLogin.ts -> mercury/models/roads/melious/meliousLogin.qk
@@ -250,13 +249,10 @@ src/models/roads/anthropic/modelRefusal.ts -> mercury/models/roads/anthropic/mod
 src/models/roads/anthropic/anthropicWorkspace.ts -> mercury/engine/requests/apiErrorRows.qk (folded: the fix words and their test)
 src/models/roads/xai/xaiLogin.ts -> mercury/models/roads/xai/xaiLogin.qk (the API key and the Grok device sign-in; the management key waits)
 src/models/roads/orcarouter/orcarouterLogin.ts -> mercury/models/roads/orcarouter/orcarouterLogin.qk (the API key; the device sign-in waits)
-src/models/roads/nous/nousLogin.ts -> mercury/models/roads/nous/nousLogin.qk (the API key; the device sign-in waits)
 src/models/roads/nous/nousUsageState.ts -> mercury/models/roads/nous/nousUsageState.qk
 src/models/roads/nous/nousCatalogue.ts -> mercury/models/roads/nous/nousCatalogue.qk
 src/models/roads/nous/nousCallModel.ts -> mercury/models/roads/nous/nousCallModel.qk
 src/models/roads/nous/nousAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
-src/models/roads/moonshot/moonshotLogin.ts -> mercury/models/roads/moonshot/moonshotLogin.qk (the API key; the Kimi device sign-in waits)
-src/models/roads/moonshot/moonshotUsageState.ts -> mercury/models/roads/moonshot/moonshotUsageState.qk (the balance; the Kimi plan usages wait on the Kimi sign-in)
 src/models/roads/openrouter/openrouterLogin.ts -> mercury/models/roads/openrouter/openrouterLogin.qk (the API key; the browser and headless sign-ins wait)
 src/models/roads/openrouter/openrouterUsageState.ts -> mercury/models/roads/openrouter/openrouterUsageState.qk (the key probe and payload; the observed read waits on openrouter's request auth)
 src/models/roads/providerKeyCommand.ts -> mercury/models/roads/providerKeyCommand.qk
@@ -264,13 +260,10 @@ src/models/sign-in/account-ledger/providerSecrets.ts -> mercury/models/sign-in/a
 src/models/roads/huggingface/huggingfaceCatalogue.ts -> mercury/models/roads/huggingface/huggingfaceCatalogue.qk
 src/models/roads/huggingface/huggingfaceCallModel.ts -> mercury/models/roads/huggingface/huggingfaceCallModel.qk
 src/models/roads/huggingface/huggingfaceAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
-src/models/roads/huggingface/huggingfaceLogin.ts -> mercury/models/roads/huggingface/huggingfaceLogin.qk (the token; the device sign-in waits)
-src/models/roads/huggingface/huggingfaceAccounts.ts -> mercury/models/roads/huggingface/huggingfaceAccounts.qk (hub base, whoami, the token's identity in the auth file; the device sign-in and OAuth tokens wait)
 src/models/roads/emptyReply.ts -> mercury/models/roads/emptyReply.qk (markEmptyReply, emptyReplyKindOf and emptyReplyNoteOf wait for a reply field the roads set)
 src/models/facts/seatReceipts.ts -> mercury/models/facts/seatReceipts.qk
 src/models/facts/defaultProviderRung.ts -> mercury/models/facts/defaultProviderRung.qk
 src/models/roads/privacyLevel.ts -> mercury/models/roads/privacyLevel.qk
-src/models/roads/catalogueGate.ts -> mercury/models/roads/catalogueGate.qk
 src/models/roads/catalogueOnDemand.ts -> mercury/models/roads/catalogueOnDemand.qk (NotYet inside: a family whose catalogue is not a laneRoads line yet)
 src/models/roads/modelRegistry.ts -> mercury/models/roads/modelRegistry.qk (the providers half; resolve/listAvailable ride modelOptions)
 src/models/roads/providerAdapter.ts -> skipped (26 adapters folded into laneRoads.qk and modelRegistry.qk)
@@ -331,3 +324,9 @@ src/models/roads/nous/nousAccounts.ts -> mercury/models/roads/nous/nousOauth.qk 
 src/models/roads/nous/nousLogin.ts -> mercury/models/roads/nous/nousLogin.qk
 src/models/roads/provider-usage/nous.ts -> mercury/models/roads/provider-usage/providerUsageNous.qk
 src/models/sign-in/flow-cards/NousConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card; folded)
+src/models/roads/huggingface/huggingfaceAccounts.ts -> mercury/models/roads/huggingface/huggingfaceAccounts.qk (the tokens live in the secrets store; expiry, scope, the client id, the identity and the registered client in .huggingface-auth.json; HF token by providerKeyCommand and the expired-sign-in note on a key turn wait)
+src/models/roads/huggingface/huggingfaceLogin.ts -> mercury/models/roads/huggingface/huggingfaceLogin.qk
+src/models/roads/huggingface/huggingfaceUsageState.ts -> mercury/models/roads/huggingface/huggingfaceUsageState.qk (the account facts; the rate headers and the credit wall wait)
+src/models/roads/provider-usage/huggingface.ts -> mercury/models/roads/provider-usage/providerUsageHuggingface.qk (the plan figure; the rate figure waits with the rate headers)
+src/models/roads/account-slots/huggingface.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)
+src/models/sign-in/flow-cards/HuggingfaceConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card; folded)

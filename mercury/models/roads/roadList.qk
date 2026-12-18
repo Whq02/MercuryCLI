@@ -13,6 +13,7 @@ const ROADS: Way[] = [
   { kind: "chatgpt", before: openaiAccounts.currentSubscriptionTokens, sign: openaiAccounts.signed, refused: openaiAccounts.refresh, words: openaiAccounts.refusal, fresh: true },
   { kind: "grok", before: xaiOauth.currentTokens, sign: xaiOauth.signed, refused: xaiOauth.refresh, words: xaiOauth.refusal, fresh: true },
   { kind: "kimi", before: moonshotAccounts.currentTokens, sign: moonshotAccounts.signed, refused: moonshotAccounts.refresh, fresh: true },
+  { kind: "huggingface", before: huggingfaceAccounts.currentTokens, sign: huggingfaceAccounts.signed, refused: huggingfaceAccounts.refresh, fresh: true },
   { kind: "nous", before: nousOauth.currentTokens, sign: nousOauth.signed, refused: nousOauth.refresh, authRemedy: nousOauth.NOUS_SIGNIN_AUTH_REMEDY, fresh: true },
 ]
 

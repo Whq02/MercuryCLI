@@ -1,0 +1,34 @@
+function huggingfacePlanFigures(facts: huggingfaceUsageState.HuggingfaceAccountFacts | null): providerUsage.UsageFigureView[] {
+  const pro = facts?.isPro
+  if (facts == null || pro == null) {
+    return []
+  }
+  const pays = facts.canPay
+  return [{ key: "plan", label: pays == null ? "plan" : pays ? "plan \u{b7} payment method on file" : "plan \u{b7} no payment method", value: pro ? "PRO" : "free", observedAtMs: facts.observedAtMs, resetsAtMs: facts.periodEndMs, source: "endpoint", freshForMs: usageFreshness.usageStaleAfterMs() }]
+}
+
+function huggingfaceUsageView(): providerUsage.ActiveSourceUsage uses files, shell, secrets {
+  const signedIn = huggingfaceAccounts.subscribed()
+  const facts = huggingfaceUsageState.huggingfaceObservedAccountFacts()
+  const failed = huggingfaceUsageState.huggingfaceAccountFactsFailure()
+  const figures = huggingfacePlanFigures(facts)
+  const note = failed != null && (facts == null || failed.atMs > facts.observedAtMs) ? huggingfaceUsageState.huggingfaceAccountFactsFailureWords(failed) : null
+  const username = huggingfaceAccounts.huggingfaceOauthIdentity()?.username
+  const pro = facts?.isPro
+  return {
+    provider: "huggingface",
+    sourceKind: signedIn ? "oauth" : "api-key",
+    label: signedIn ? "Hugging Face usage" : "API usage",
+    identity: !signedIn ? "Hugging Face API key" : username != null ? `Hugging Face account (${username})` : "Hugging Face account (OAuth device flow)",
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    credits: { state: "unreported", reason: providerUsage.CREDITS_UNREPORTED_WORDS, compact: "not reported" },
+    spend: providerUsage.noSpend(),
+    figures: figures.length > 0 ? figures : null,
+    tier: !signedIn ? providerUsageNous.API_BILLING_TIER : pro == null ? "Hugging Face sign-in" : pro ? "Hugging Face PRO" : "Hugging Face free",
+    readerNote: note,
+    readerNoteCompact: note,
+    absence: huggingfaceUsageState.HUGGINGFACE_USAGE_ABSENCE_NOTE
+  }
+}

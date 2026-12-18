@@ -1,0 +1,108 @@
+const HUGGINGFACE_USAGE_ABSENCE_NOTE = "no spend or credit API is documented for Inference Providers \u{2014} the Hub states the plan and a payment method to the token (whoami-v2), not the credits used or left; huggingface.co/settings/billing is the view (monthly credits apply first, then pay-as-you-go at provider rates, no markup)"
+const FACTS_PROBE_TIMEOUT_MS = 10000
+
+type HuggingfaceAccountFacts = { observedAtMs: int, accountType: string, isPro?: bool, canPay?: bool, periodEndMs?: int, billingMode?: string }
+
+type HuggingfaceAccountFactsFailure = { kind: "refused" | "unreachable", atMs: int, status?: int, message?: string }
+
+let observedFacts: HuggingfaceAccountFacts | null = null
+let observedFactsIdentity = "none"
+let lastFactsFailure: HuggingfaceAccountFactsFailure | null = null
+
+function activeCredentialIdentity(): string uses secrets {
+  if (huggingfaceAccounts.subscribed()) {
+    return huggingfaceAccounts.signInFingerprint()
+  }
+  const key = compatRoadAccounts.resolveApiKey("huggingface")
+  return key == null ? "none" : credentialIdentity.credentialFingerprint(key.key)
+}
+
+door function held(identity: string): HuggingfaceAccountFacts | null {
+  if (observedFactsIdentity != identity) {
+    observedFacts = null
+    observedFactsIdentity = "none"
+    lastFactsFailure = null
+  }
+  return observedFacts
+}
+
+door function heldFailure(): HuggingfaceAccountFactsFailure | null {
+  return lastFactsFailure
+}
+
+door function settled(facts: HuggingfaceAccountFacts | null, failed: HuggingfaceAccountFactsFailure | null, identity: string) {
+  if (facts != null) {
+    observedFacts = facts
+  }
+  lastFactsFailure = failed
+  observedFactsIdentity = identity
+}
+
+function huggingfaceObservedAccountFacts(): HuggingfaceAccountFacts | null uses secrets {
+  return held(activeCredentialIdentity())
+}
+
+function huggingfaceAccountFactsFailure(): HuggingfaceAccountFactsFailure | null uses secrets {
+  held(activeCredentialIdentity())
+  return heldFailure()
+}
+
+function huggingfaceAccountFactsFailureWords(failure: HuggingfaceAccountFactsFailure): string {
+  if (failure.kind == "unreachable") {
+    const said = (failure.message ?? "").trim()
+    return `no plan read (Hub unreachable \u{b7} ${said != "" ? said : "no answer"})`
+  }
+  const status = failure.status
+  return `no plan read (the Hub refused the token \u{b7} HTTP ${status != null ? `${status}` : "?"})`
+}
+
+function decodeHuggingfaceAccountFacts(body: json.Value, nowMs: int): HuggingfaceAccountFacts | null {
+  const kind = wirecore.text(body, "type")
+  if (body == null || body.kind != "map" || kind.trim() == "") {
+    return null
+  }
+  const pro = wirecore.at(body, "isPro")
+  const pays = wirecore.at(body, "canPay")
+  const ends = wirecore.number(body, "periodEnd")
+  const mode = wirecore.text(body, "billingMode")
+  return { observedAtMs: nowMs, accountType: kind, isPro: pro != null && pro.kind == "bool" ? pro.bool : null, canPay: pays != null && pays.kind == "bool" ? pays.bool : null, periodEndMs: ends > 0 ? (ends > 100000000000 ? ends : ends * 1000) : null, billingMode: mode.trim() != "" ? mode : null }
+}
+
+function fetchHuggingfaceAccountFacts(token: string, identity: string) uses shell, network, clock {
+  const now = clock.now()
+  const got = fetchDeadline.fetchWithProviderDeadline("huggingface", FACTS_PROBE_TIMEOUT_MS, "GET", `${huggingfaceAccounts.huggingfaceHubBase()}/api/whoami-v2`, { authorization: `Bearer ${token}`, accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+  if (got.status == 0) {
+    settled(null, { kind: "unreachable", atMs: now, message: got.error }, identity)
+    return
+  }
+  const decoded = got.status >= 200 && got.status <= 299 ? decodeHuggingfaceAccountFacts(wirecore.parse(got.body), now) : null
+  if (decoded == null) {
+    settled(null, { kind: "refused", atMs: now, status: got.status }, identity)
+    return
+  }
+  settled(decoded, null, identity)
+}
+
+function refreshHuggingfaceAccountFacts(force: bool): bool uses files, shell, network, clock, secrets {
+  const now = clock.now()
+  const identity = activeCredentialIdentity()
+  const seen = held(identity)
+  const failed = heldFailure()
+  if (identity == "none" || (!force && ((seen != null && now - seen.observedAtMs < usageFreshness.USAGE_POLL_TTL_MS) || (failed != null && now - failed.atMs < usageFreshness.USAGE_POLL_TTL_MS)))) {
+    return false
+  }
+  if (huggingfaceAccounts.subscribed()) {
+    huggingfaceAccounts.currentTokens(now)
+    const token = huggingfaceAccounts.accessToken() catch {
+      return false
+    }
+    fetchHuggingfaceAccountFacts(token, identity)
+    return true
+  }
+  const key = compatRoadAccounts.resolveApiKey("huggingface")
+  if (key == null) {
+    return false
+  }
+  fetchHuggingfaceAccountFacts(key.key, identity)
+  return true
+}

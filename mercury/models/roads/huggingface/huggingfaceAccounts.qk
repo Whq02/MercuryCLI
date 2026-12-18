@@ -1,11 +1,51 @@
 const HF_HUB_BASE_URL = "https://huggingface.co"
+const HF_OAUTH_DEVICE_PATH = "/oauth/device"
+const HF_OAUTH_TOKEN_PATH = "/oauth/token"
+const HF_OAUTH_REGISTER_PATH = "/oauth/register"
 const HF_WHOAMI_PATH = "/api/whoami-v2"
+const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+const LOGIN_EXCHANGE_TIMEOUT_MS = 15000
+const HF_OAUTH_SCOPE = "openid profile inference-api write-endpoints"
+const HF_CLIENT_NAME = "Mercury"
+const DEVICE_DEFAULT_INTERVAL_SEC = 5
+const REFRESH_MARGIN_MS = 900000
+const REFRESH_SETTLE_MS = 30000
 const WHOAMI_TIMEOUT_MS = 10000
 const AUTH_FILE_NAME = ".huggingface-auth.json"
+const ACCESS = "huggingface-signin"
+const REFRESH = "huggingface-signin-refresh"
+const DEAD = "huggingface-signin-expired"
+const EXPIRED = "no-refresh-route"
+const HUGGINGFACE_SIGN_IN_LABEL = "Hugging Face sign-in"
+const HUGGINGFACE_EXPIRED_NOTE = "access token expired with no refresh route \u{2014} /logins reconnects Hugging Face"
+
+type HuggingfaceStoredTokens = { accessToken: string, refreshToken: string, accessTokenExpiresAtMs?: int, scope?: string, clientId?: string }
 
 type HuggingfaceIdentity = { username: string, fullName?: string, observedAtMs: int }
 
+type TokenIdentity = { username: string, fullName?: string, observedAtMs: int, keyTail: string }
+
+type RegisteredClient = { clientId: string, hubBase: string, issuedAtMs: int, scope?: string }
+
+type HuggingfaceAuthFile = { version: int, accessTokenExpiresAtMs?: int, scope?: string, clientId?: string, identity?: HuggingfaceIdentity, tokenIdentity?: TokenIdentity, registeredClient?: RegisteredClient, lastRefreshMs?: int }
+
+type Registration = { client_name: string, token_endpoint_auth_method: string, grant_types: string[], redirect_uris: string[], scope: string }
+
 type HuggingfaceIdentityProbe = { state: "confirmed", identity: HuggingfaceIdentity } | { state: "refused", status: int } | { state: "unreachable", message: string }
+
+type HuggingfaceDeviceAuthStart = { deviceCode: string, userCode: string, verificationUri: string, verificationUriComplete: string, intervalSec: int, expiresAtMs: int, clientId: string }
+
+type Started = { start: HuggingfaceDeviceAuthStart | null, error: string }
+
+type Client = { clientId: string, error: string }
+
+type HuggingfaceDevicePollResult = { state: "authorized", tokens: HuggingfaceStoredTokens } | { state: "pending" } | { state: "slow-down" } | { state: "denied", code: string, description: string } | { state: "unreachable", message: string }
+
+type Posted = { status: int, body: json.Value, error: string }
+
+type Row = { env: bool, held: bool, refreshable: bool, expired: bool }
+
+let refreshedAt = 0
 
 function huggingfaceHubBase(): string uses shell {
   let base = (shell.env("MERCURY_HUGGINGFACE_HUB_BASE") ?? "").trim()
@@ -18,16 +58,33 @@ function huggingfaceHubBase(): string uses shell {
   return base
 }
 
+function huggingfaceOauthClientIdPin(): string | null uses shell {
+  const pinned = (flagRegistry.flagEnv("MERCURY_HUGGINGFACE_OAUTH_CLIENT_ID") ?? "").trim()
+  return pinned != "" ? pinned : null
+}
+
 function huggingfaceAuthPathForDisplay(): string uses files, shell {
   return paths.join(filesPath.style(), settings.home() ?? ".", AUTH_FILE_NAME)
 }
 
-function readAuthFile(): Map<string, json.Value> | null uses files, shell {
-  const text = files.read(huggingfaceAuthPathForDisplay()) catch {
-    return null
+function readAuthFile(): HuggingfaceAuthFile uses files, shell {
+  try {
+    const file: HuggingfaceAuthFile = json.parse(files.read(huggingfaceAuthPathForDisplay()))
+    return file
+  } catch {
+    return { version: 1 }
   }
-  const parsed = wirecore.parse(text)
-  return parsed != null && parsed.kind == "map" ? parsed.map : null
+}
+
+function writeAuthFile(file: HuggingfaceAuthFile): bool uses files, shell {
+  const record: HuggingfaceAuthFile = { ...file, version: 1 }
+  try {
+    signInLedger.publishSignInRecord(huggingfaceAuthPathForDisplay(), `${json.stringify(record)}\n`)
+  } catch (e: Denied | NotFound) {
+    return false
+  }
+  signInLedger.noteCredentialChange()
+  return true
 }
 
 function huggingfaceKeyTail(key: string): string {
@@ -36,34 +93,265 @@ function huggingfaceKeyTail(key: string): string {
 }
 
 function writeHuggingfaceTokenIdentity(key: string, identity: HuggingfaceIdentity | null) uses files, shell fails Denied | NotFound {
-  let next: Map<string, json.Value> = new Map()
-  for (const [k, v] of readAuthFile() ?? new Map()) {
-    if (k != "tokenIdentity") {
-      next.set(k, v)
-    }
-  }
-  if (identity != null) {
-    let held: Map<string, json.Value> = new Map()
-    held.set("username", identity.username)
-    const fullName = identity.fullName
-    if (fullName != null) {
-      held.set("fullName", fullName)
-    }
-    held.set("observedAtMs", identity.observedAtMs)
-    held.set("keyTail", huggingfaceKeyTail(key))
-    next.set("tokenIdentity", { kind: "map", map: held })
-  }
-  signInLedger.publishSignInRecord(huggingfaceAuthPathForDisplay(), `${slowOperations.jsonStringify({ kind: "map", map: next }, 2)}\n`)
+  const record: HuggingfaceAuthFile = { ...readAuthFile(), version: 1, tokenIdentity: identity == null ? null : { username: identity.username, fullName: identity.fullName, observedAtMs: identity.observedAtMs, keyTail: huggingfaceKeyTail(key) } }
+  signInLedger.publishSignInRecord(huggingfaceAuthPathForDisplay(), `${json.stringify(record)}\n`)
 }
 
 function huggingfaceStoredTokenIdentity(key: string | null): HuggingfaceIdentity | null uses files, shell {
-  const file = readAuthFile()
-  const stored = file == null ? null : file.get("tokenIdentity")
-  if (stored == null || key == null || wirecore.text(stored, "keyTail") != huggingfaceKeyTail(key)) {
+  const stored = readAuthFile().tokenIdentity
+  if (stored == null || key == null || stored.keyTail != huggingfaceKeyTail(key)) {
     return null
   }
-  const fullName = wirecore.text(stored, "fullName")
-  return { username: wirecore.text(stored, "username"), fullName: fullName != "" ? fullName : null, observedAtMs: max(0, wirecore.number(stored, "observedAtMs")) }
+  return { username: stored.username, fullName: stored.fullName, observedAtMs: stored.observedAtMs }
+}
+
+function huggingfaceOauthIdentity(): HuggingfaceIdentity | null uses files, shell {
+  return readAuthFile().identity
+}
+
+door function row(): Row uses secrets {
+  try {
+    const held = secrets.get(ACCESS) != null
+    return { env: (secrets.env("HF_TOKEN") ?? "").trim() != "", held, refreshable: held && secrets.get(REFRESH) != null, expired: held && secrets.get(DEAD) != null }
+  } catch {
+    return { env: false, held: false, refreshable: false, expired: false }
+  }
+}
+
+door function signInFingerprint(): string uses secrets {
+  try {
+    return credentialIdentity.credentialFingerprint(secrets.get(REFRESH) ?? secrets.get(ACCESS))
+  } catch {
+    return "none"
+  }
+}
+
+function connected(): bool uses secrets {
+  const stored = row()
+  return stored.held && !stored.expired
+}
+
+function subscribed(): bool uses secrets {
+  const stored = row()
+  return stored.held && !stored.expired && !stored.env
+}
+
+door function writeHuggingfaceTokens(tokens: HuggingfaceStoredTokens, identity: HuggingfaceIdentity | null, now: int): string uses files, shell, secrets {
+  refreshedAt = 0
+  return keep(tokens, identity, true, now)
+}
+
+door function keep(tokens: HuggingfaceStoredTokens, identity: HuggingfaceIdentity | null, signedNow: bool, now: int): string uses files, shell, secrets {
+  try {
+    secrets.set(ACCESS, tokens.accessToken)
+    if (tokens.refreshToken != "") {
+      secrets.set(REFRESH, tokens.refreshToken)
+    } else if (secrets.get(REFRESH) != null) {
+      secrets.remove(REFRESH)
+    }
+    if (secrets.get(DEAD) != null) {
+      secrets.remove(DEAD)
+    }
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+  const kept = readAuthFile()
+  return writeAuthFile({ ...kept, accessTokenExpiresAtMs: tokens.accessTokenExpiresAtMs, scope: tokens.scope, clientId: tokens.clientId, identity: signedNow ? identity : kept.identity, lastRefreshMs: now }) ? "" : "the Hugging Face auth file could not be written"
+}
+
+door function disconnectHuggingfaceOauth() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
+  for (const name of [ACCESS, REFRESH, DEAD]) {
+    if (secrets.get(name) != null) {
+      secrets.remove(name)
+    }
+  }
+  const kept = readAuthFile()
+  writeAuthFile({ version: 1, tokenIdentity: kept.tokenIdentity, registeredClient: kept.registeredClient })
+  refreshedAt = 0
+}
+
+door function accessToken(): string uses secrets fails modelaccess.Unsigned {
+  try {
+    const token = secrets.get(ACCESS)
+    if (token == null) {
+      fail modelaccess.Unsigned { why: "Hugging Face sign-in expired \u{2014} /logins reconnects Hugging Face" }
+    }
+    return token
+  } catch (e: secrets.Exposed) {
+    fail modelaccess.Unsigned { why: "The sign-in store is not private." }
+  } catch (e: secrets.Denied) {
+    fail modelaccess.Unsigned { why: "Cannot read the sign-in store." }
+  }
+}
+
+function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
+  let headers: Map<string, string> = new Map()
+  headers.set("authorization", `Bearer ${accessToken()}`)
+  return headers
+}
+
+function postForm(url: string, pairs: string[][]): Posted uses shell, network {
+  const answer = fetchDeadline.fetchWithProviderDeadline("huggingface", LOGIN_EXCHANGE_TIMEOUT_MS, "POST", url, { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, percent.query(pairs))
+  if (answer.status == 0) {
+    return { status: 0, body: null, error: answer.error }
+  }
+  return { status: answer.status, body: wirecore.parse(answer.body), error: "" }
+}
+
+function huggingfaceRegisteredClientId(file: HuggingfaceAuthFile): string | null uses shell {
+  const stored = file.registeredClient
+  return stored != null && stored.clientId != "" && stored.hubBase == huggingfaceHubBase() ? stored.clientId : null
+}
+
+function registerHuggingfaceOauthClient(now: int): Client uses files, shell, network {
+  const hub = huggingfaceHubBase()
+  const url = `${hub}${HF_OAUTH_REGISTER_PATH}`
+  const asked: Registration = { client_name: HF_CLIENT_NAME, token_endpoint_auth_method: "none", grant_types: [DEVICE_GRANT, "refresh_token"], redirect_uris: [], scope: HF_OAUTH_SCOPE }
+  const answer = fetchDeadline.fetchWithProviderDeadline("huggingface", LOGIN_EXCHANGE_TIMEOUT_MS, "POST", url, { "content-type": "application/json", accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, json.stringify(asked))
+  if (answer.status == 0) {
+    return { clientId: "", error: `Hugging Face client registration unreachable (${url}): ${answer.error}` }
+  }
+  const clientId = wirecore.text(wirecore.parse(answer.body), "client_id").trim()
+  if ((answer.status != 201 && answer.status != 200) || clientId == "") {
+    return { clientId: "", error: `Hugging Face client registration refused (HTTP ${answer.status})` }
+  }
+  const file = readAuthFile()
+  const earlier = file.registeredClient
+  writeAuthFile({ ...file, clientId: file.lastRefreshMs != null && file.clientId == null && earlier != null && earlier.hubBase == hub ? earlier.clientId : file.clientId, registeredClient: { clientId, hubBase: hub, issuedAtMs: now, scope: HF_OAUTH_SCOPE } })
+  return { clientId, error: "" }
+}
+
+function resolveHuggingfaceOauthClientId(now: int): Client uses files, shell, network {
+  const pinned = huggingfaceOauthClientIdPin()
+  if (pinned != null) {
+    return { clientId: pinned, error: "" }
+  }
+  const file = readAuthFile()
+  const stored = huggingfaceRegisteredClientId(file)
+  if (stored != null && file.registeredClient?.scope == HF_OAUTH_SCOPE) {
+    return { clientId: stored, error: "" }
+  }
+  return registerHuggingfaceOauthClient(now)
+}
+
+function seconds(body: json.Value, key: string, otherwise: int): int {
+  const stated = wirecore.at(body, key)
+  return stated != null && stated.kind == "int" ? stated.int : otherwise
+}
+
+function startHuggingfaceDeviceAuth(now: int): Started uses files, shell, network {
+  const client = resolveHuggingfaceOauthClientId(now)
+  if (client.error != "") {
+    return { start: null, error: client.error }
+  }
+  const posted = postForm(`${huggingfaceHubBase()}${HF_OAUTH_DEVICE_PATH}`, [["client_id", client.clientId], ["scope", HF_OAUTH_SCOPE]])
+  if (posted.error != "") {
+    return { start: null, error: posted.error }
+  }
+  const body = posted.body
+  const deviceCode = wirecore.text(body, "device_code")
+  const userCode = wirecore.text(body, "user_code")
+  const verificationUri = wirecore.text(body, "verification_uri")
+  if (posted.status != 200 || deviceCode == "" || userCode == "" || verificationUri == "") {
+    const said = wirecore.text(body, "error")
+    return { start: null, error: `Hugging Face device authorization refused (HTTP ${posted.status}${said != "" ? ` \u{2014} ${said}` : ""})` }
+  }
+  return { start: { deviceCode, userCode, verificationUri, verificationUriComplete: wirecore.text(body, "verification_uri_complete"), intervalSec: seconds(body, "interval", DEVICE_DEFAULT_INTERVAL_SEC), expiresAtMs: now + seconds(body, "expires_in", 300) * 1000, clientId: client.clientId }, error: "" }
+}
+
+function tokensFromBody(body: json.Value, now: int): HuggingfaceStoredTokens | null {
+  const accessToken = wirecore.text(body, "access_token")
+  if (accessToken == "") {
+    return null
+  }
+  const refreshToken = wirecore.text(body, "refresh_token")
+  const lasts = wirecore.at(body, "expires_in")
+  const scope = wirecore.at(body, "scope")
+  return { accessToken, refreshToken: refreshToken.trim() != "" ? refreshToken : "", accessTokenExpiresAtMs: lasts != null && lasts.kind == "int" ? now + lasts.int * 1000 : null, scope: scope != null && scope.kind == "string" ? scope.string : null }
+}
+
+function pollHuggingfaceDeviceToken(start: HuggingfaceDeviceAuthStart, now: int): HuggingfaceDevicePollResult uses shell, network {
+  const posted = postForm(`${huggingfaceHubBase()}${HF_OAUTH_TOKEN_PATH}`, [["grant_type", DEVICE_GRANT], ["device_code", start.deviceCode], ["client_id", start.clientId]])
+  if (posted.error != "") {
+    return { state: "unreachable", message: posted.error }
+  }
+  const tokens = tokensFromBody(posted.body, now)
+  if (posted.status == 200 && tokens != null) {
+    return { state: "authorized", tokens: { ...tokens, clientId: start.clientId } }
+  }
+  const said = wirecore.text(posted.body, "error")
+  const code = said != "" ? said : `http-${posted.status}`
+  if (code == "authorization_pending") {
+    return { state: "pending" }
+  }
+  if (code == "slow_down") {
+    return { state: "slow-down" }
+  }
+  return { state: "denied", code, description: wirecore.text(posted.body, "error_description") }
+}
+
+door function refresh(now: int): string uses files, shell, network, secrets {
+  if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
+    return ""
+  }
+  try {
+    const old = secrets.get(REFRESH)
+    const file = readAuthFile()
+    if (old == null) {
+      const expires = file.accessTokenExpiresAtMs
+      if (secrets.get(ACCESS) != null && expires != null && expires <= now) {
+        secrets.set(DEAD, EXPIRED)
+      }
+      return "Hugging Face sign-in expired \u{2014} /logins reconnects Hugging Face"
+    }
+    const clientId = file.clientId ?? huggingfaceOauthClientIdPin() ?? huggingfaceRegisteredClientId(file)
+    if (clientId == null) {
+      return "the Hugging Face sign-in names no OAuth client to refresh with"
+    }
+    const posted = postForm(`${huggingfaceHubBase()}${HF_OAUTH_TOKEN_PATH}`, [["grant_type", "refresh_token"], ["refresh_token", old], ["client_id", clientId]])
+    if (posted.error != "") {
+      return posted.error
+    }
+    const tokens = tokensFromBody(posted.body, now)
+    if (posted.status != 200 || tokens == null) {
+      if (posted.status == 400 || posted.status == 401) {
+        secrets.remove(REFRESH)
+        secrets.set(DEAD, EXPIRED)
+      }
+      return `Hugging Face answered the sign-in refresh with HTTP ${posted.status}`
+    }
+    const trouble = keep({ ...tokens, clientId, refreshToken: tokens.refreshToken != "" ? tokens.refreshToken : old, scope: tokens.scope ?? file.scope }, null, false, now)
+    if (trouble != "") {
+      return trouble
+    }
+    refreshedAt = now
+    return ""
+  } catch (e: secrets.Exposed) {
+    return "The sign-in store is not private."
+  } catch (e: secrets.Denied) {
+    return "Cannot update the sign-in store."
+  }
+}
+
+function currentTokens(now: int): string uses files, shell, network, secrets {
+  const expires = readAuthFile().accessTokenExpiresAtMs
+  if (expires == null || expires - now >= REFRESH_MARGIN_MS) {
+    return ""
+  }
+  return refresh(now)
+}
+
+function huggingfaceListRoad(now: int): compatRoadCatalogue.ListRoad | null uses files, shell, network, secrets {
+  if (!subscribed()) {
+    return null
+  }
+  currentTokens(now)
+  const headers = signed() catch {
+    return null
+  }
+  return { url: `${compatRoadAccounts.apiBase("huggingface")}/models`, headers }
 }
 
 function fetchHuggingfaceIdentity(token: string): HuggingfaceIdentityProbe uses shell, network, clock {
