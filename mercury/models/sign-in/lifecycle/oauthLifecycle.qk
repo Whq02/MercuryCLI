@@ -77,21 +77,29 @@ door function forget() uses secrets fails secrets.Exposed | secrets.Denied {
   account = ""
 }
 
-door function accessToken(): string uses secrets fails Unsigned {
+door function accessToken(): string uses secrets fails modelaccess.Unsigned {
   try {
     const token = secrets.get(ACCESS)
     if (token == null) {
-      fail Unsigned { why: "Sign in to your Claude subscription with quicksilver login anthropic. Use the same --secrets directory." }
+      fail modelaccess.Unsigned { why: "Sign in to your Claude subscription with quicksilver login anthropic. Use the same --secrets directory." }
     }
     return token
   } catch (e: secrets.Exposed) {
-    fail Unsigned { why: prompts.STORE_EXPOSED }
+    fail modelaccess.Unsigned { why: prompts.STORE_EXPOSED }
   } catch (e: secrets.Denied) {
-    fail Unsigned { why: prompts.STORE_UNREADABLE }
+    fail modelaccess.Unsigned { why: prompts.STORE_UNREADABLE }
   }
 }
 
-type Unsigned = { why: string }
+function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
+  let headers: Map<string, string> = new Map()
+  headers.set("authorization", `Bearer ${accessToken()}`)
+  return headers
+}
+
+function refusal(message: string, why: string): string {
+  return `${message}${why == "" ? "" : ` ${why}.`} Sign in to your Claude subscription again: quicksilver login anthropic.`
+}
 
 door function refresh(now: int): string uses network, secrets {
   if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {

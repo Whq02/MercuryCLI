@@ -23,9 +23,9 @@ door function performLogout(): string[] uses files, shell, network, secrets {
         secrets.remove(row[0])
       }
     } catch {
-      refused.push(`Could not sign out: the saved ${provider.loginName(row[0])} sign-in could not be removed`)
+      refused.push(`Could not sign out: the saved ${modelaccess.loginName(row[0])} sign-in could not be removed`)
     }
-    const variable = provider.variable(row[0])
+    const variable = modelaccess.variable(row[0])
     if (variable != null && secrets.env(variable) != null) {
       refused.push(`${variable} is still set in the environment, and requests use it.`)
     }

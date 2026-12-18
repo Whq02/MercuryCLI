@@ -20,13 +20,13 @@ door function call(chat: route.Target, target: route.Target, method: string, pat
   let signed: Map<string, string> = new Map()
   signed.set("content-type", kind)
   try {
-    const key = provider.credential(id)
+    const key = signin.credential(id)
     if (target.auth == "bearer") {
       signed.set("authorization", `Bearer ${key}`)
     } else {
       signed.set(target.auth, key)
     }
-  } catch (e: provider.Unsigned) {
+  } catch (e: modelaccess.Unsigned) {
     fail tools.Refused { why: e.why }
   }
   let c = secureio.request(target.host, method, path, signed, sent, limitMs)

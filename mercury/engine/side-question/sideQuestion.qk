@@ -1,7 +1,7 @@
 type Answered = { text: string, reply: dialog.Reply, asked: dialog.Turn[] }
 
 function sent(target: route.Target, request: dialog.Request): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
-  return provider.receive(target, request, false)
+  return withRetry.receive(target, request, false)
 }
 
 function textOf(reply: dialog.Reply): string {

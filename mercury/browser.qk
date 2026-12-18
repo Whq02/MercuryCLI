@@ -9,14 +9,14 @@ door function signIn(name: string, device: bool): int uses files, screen, shell,
     return device ? openaiLogin.runOpenaiDeviceLogin() : openaiLogin.signIn()
   }
   if (device) {
-    SignInFlow.say(`${provider.loginName(id)} has no device-code sign-in: quicksilver login ${provider.loginName(id)}.`)
+    SignInFlow.say(`${modelaccess.loginName(id)} has no device-code sign-in: quicksilver login ${modelaccess.loginName(id)}.`)
     return 2
   }
   if (id == "anthropic") {
     return oauthIndex.signIn()
   }
   if (id != "openrouter") {
-    SignInFlow.say(`${provider.loginName(id)} signs in with a key: quicksilver login ${provider.loginName(id)}.`)
+    SignInFlow.say(`${modelaccess.loginName(id)} signs in with a key: quicksilver login ${modelaccess.loginName(id)}.`)
     return 2
   }
   const verifier = word(random.bytes(64))

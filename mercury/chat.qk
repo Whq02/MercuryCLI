@@ -253,7 +253,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         return 1
       }
       const asking = operatorRules.tailed(request, session.rules)
-      const reply = session.crew.name == crew.LEAD ? provider.ask(target, asking) : provider.receive(target, asking, false)
+      const reply = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)
       const fault = reply.fault
       if (fault != null) {
         const recovery = reply.parts.length == 0 ? makeRequest.overflowed(target, request, session, fault) : "go"

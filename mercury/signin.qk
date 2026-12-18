@@ -46,6 +46,10 @@ door function preferred(id: string): bool {
   return selected == id
 }
 
+door function credential(id: string): string uses secrets fails modelaccess.Unsigned {
+  return modelaccess.credential(id, selected == id)
+}
+
 door function road(id: string, seat: string): anthropicClient.Road uses files, shell, random, secrets {
   if (selected == id) {
     return anthropicClient.keyRoad()
@@ -172,7 +176,7 @@ door function unselect(id: string) {
 }
 
 door function slots(id: string): Slot[] uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
-  const variable = provider.variable(id)
+  const variable = modelaccess.variable(id)
   const env = variable != null && secrets.env(variable) != null
   const saved = secrets.get(id) != null
   const plan = id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null
@@ -210,7 +214,7 @@ door function forgot(id: string, kind: string): Outcome uses files, shell, secre
   } catch (e: secrets.Denied) {
     return { note: "Could not sign out: the sign-in store cannot be updated.", mutated: false }
   }
-  return { note: kind == "api-key" ? `Removed the saved ${provider.loginName(id)} key.` : `Signed out of the ${id == "anthropic" ? "Claude" : "ChatGPT"} subscription.`, mutated: true }
+  return { note: kind == "api-key" ? `Removed the saved ${modelaccess.loginName(id)} key.` : `Signed out of the ${id == "anthropic" ? "Claude" : "ChatGPT"} subscription.`, mutated: true }
 }
 
 door function switched(id: string): Outcome uses secrets {
@@ -225,7 +229,7 @@ door function switched(id: string): Outcome uses secrets {
     if (!toKey && selected == id) {
       selected = ""
     }
-    return { note: toKey ? `${provider.loginName(id)} requests now use the saved API key; the ${plan} stays signed in.` : `${provider.loginName(id)} requests now use the ${plan}; the API key stays saved.`, mutated: true }
+    return { note: toKey ? `${modelaccess.loginName(id)} requests now use the saved API key; the ${plan} stays signed in.` : `${modelaccess.loginName(id)} requests now use the ${plan}; the API key stays saved.`, mutated: true }
   } catch (e: secrets.Exposed) {
     return { note: "Could not switch: the sign-in store is not private.", mutated: false }
   } catch (e: secrets.Denied) {
@@ -234,7 +238,7 @@ door function switched(id: string): Outcome uses secrets {
 }
 
 door function source(id: string): string uses secrets fails secrets.Exposed | secrets.Denied {
-  const variable = provider.variable(id)
+  const variable = modelaccess.variable(id)
   let found = variable != null && secrets.env(variable) != null ? variable : ""
   const saved = secrets.get(id) != null
   const plan = id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null
@@ -254,7 +258,7 @@ door function list(): int uses screen, secrets {
     for (const row of route.logins()) {
       const found = source(row[0])
       if (found != "") {
-        screen.print(`${provider.loginName(row[0])}: ${found.startsWith("ChatGPT subscription") ? openaiClient.OPENAI_CHATGPT_HOST : row[1]}, ${found}`)
+        screen.print(`${modelaccess.loginName(row[0])}: ${found.startsWith("ChatGPT subscription") ? openaiClient.OPENAI_CHATGPT_HOST : row[1]}, ${found}`)
         shown += 1
       }
     }
@@ -301,7 +305,7 @@ door function remove(name: string): int uses files, shell, screen, secrets {
     screen.error("Cannot update the sign-in store.")
     return 1
   }
-  const variable = provider.variable(id)
+  const variable = modelaccess.variable(id)
   if (variable != null && secrets.env(variable) != null) {
     screen.error(`${variable} is still set, and requests use it.`)
   }

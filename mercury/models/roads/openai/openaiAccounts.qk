@@ -20,8 +20,6 @@ type OpenaiAuthFile = { version: int, accountId?: string, planType?: string, ema
 
 type Exchanged = { error: string, dead: bool, tokens: OpenaiStoredTokens | null }
 
-type Unsigned = { why: string }
-
 let refreshedAt = 0
 
 function authFilePath(): string | null uses files, shell {
@@ -197,18 +195,28 @@ door function subscribed(): bool uses secrets {
   }
 }
 
-door function accessToken(): string uses secrets fails Unsigned {
+door function accessToken(): string uses secrets fails modelaccess.Unsigned {
   try {
     const token = secrets.get(ACCESS)
     if (token == null) {
-      fail Unsigned { why: "Sign in to your ChatGPT subscription with quicksilver login openai. Use the same --secrets directory." }
+      fail modelaccess.Unsigned { why: "Sign in to your ChatGPT subscription with quicksilver login openai. Use the same --secrets directory." }
     }
     return token
   } catch (e: secrets.Exposed) {
-    fail Unsigned { why: "The sign-in store is not private." }
+    fail modelaccess.Unsigned { why: "The sign-in store is not private." }
   } catch (e: secrets.Denied) {
-    fail Unsigned { why: "Cannot read the sign-in store." }
+    fail modelaccess.Unsigned { why: "Cannot read the sign-in store." }
   }
+}
+
+function signed(): Map<string, string> uses secrets fails modelaccess.Unsigned {
+  let headers: Map<string, string> = new Map()
+  headers.set("authorization", `Bearer ${accessToken()}`)
+  return headers
+}
+
+function refusal(message: string, why: string): string {
+  return `${message}${why == "" ? "" : ` ${why}.`} OpenAI rejected the ChatGPT subscription credential \u{2014} quicksilver login openai signs in to the ChatGPT account again.${why == "" ? " The stored token was refreshed and the call retried once before this refusal." : " A token refresh was attempted first and produced no new credential."}`
 }
 
 function tokensFresh(file: OpenaiAuthFile, now: int): bool {

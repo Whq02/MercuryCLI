@@ -20,7 +20,7 @@ function refusalWords(name: string, status: int): string {
 }
 
 door function answered(lane: string, url: string): fetchDeadline.Answered uses files, shell, network, secrets {
-  const key = provider.credential(lane) catch {
+  const key = signin.credential(lane) catch {
     return { status: 0, body: "", error: "no credential attached", headers: new Map() }
   }
   return fetchDeadline.fetchWithProviderDeadline(lane, ROAD_FETCH_TIMEOUT_MS, "GET", url, { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")

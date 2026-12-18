@@ -182,7 +182,7 @@ function prompt(target: route.Target, m: Message, allowed: bool, mut state: Stat
 
 function turn(target: route.Target, m: Message, allowed: bool, first: int, mut session: Session): string uses files, shell, screen, network, clock, random, secrets {
   while (true) {
-    const reply = provider.ask(target, session.request)
+    const reply = withRetry.ask(target, session.request)
     let cancelled = stopped()
     const fault = reply.fault
     if (fault != null) {

@@ -1,0 +1,84 @@
+const DEADLINE = 300000
+const GLANCE = 100
+
+function display(text: string) uses screen {
+  let start = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 32 && c != 9 && c != 10 || c == 127) {
+      if (i > start) {
+        screen.write(text.slice(start, i))
+      }
+      start = i + 1
+    }
+  }
+  if (start < text.length) {
+    screen.write(text.slice(start))
+  }
+}
+
+function cacheKey(request: dialog.Request, road: anthropicClient.Road): string uses shell {
+  let schemas: string[] = []
+  for (const tool of request.tools) {
+    schemas.push(`${tool.name}\0${tool.description}\0${tool.schema}`)
+  }
+  return cacheDomain.mintCacheDomainKey({
+    providerScope: `openai:${road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key"}`,
+    servedModel: request.model,
+    projectPath: shell.env("PWD") ?? "",
+    behaviorContractDigest: cacheDomain.digest(dialog.instructions(request), 16),
+    toolSchemaDigest: cacheDomain.digest(schemas.join("\0"), 16),
+    profileId: ""
+  })
+}
+
+door function attempt(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  let headers: Map<string, string> = new Map()
+  let sender = connectwire.empty()
+  if (target.family != "local") {
+    try {
+      const way = roadList.way(road.kind)
+      if (way != null) {
+        headers = way.sign()
+      } else {
+        const key = typed == null ? signin.credential(account) : typed
+        if (target.auth == "bearer") {
+          headers.set("authorization", `Bearer ${key}`)
+        } else if (target.auth == "basic") {
+          sender = connectwire.client(files.target(), key, random.bytes(16))
+          headers.set("authorization", `Basic ${key}-${key}`)
+        } else {
+          headers.set(target.auth, key)
+        }
+      }
+    } catch (e: modelaccess.Unsigned) {
+      return withRetry.problem("auth", e.why)
+    }
+  }
+  let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(target.family == "openai" ? { ...request, cacheKey: cacheKey(request, road) } : request, target, headers, DEADLINE, sender, road)
+  let newline = false
+  const bounded = request.querySource == "compact"
+  while (!stream.done && !acp.stopped() && !crew.halted(request.seat ?? "") && !(bounded && foldBound.expired(request.seat ?? "", clock.now()))) {
+    const batch = driver.within(stream, GLANCE)
+    if (bounded && batch.length > 0) {
+      foldStatusAndRestore.heard(request.seat ?? "", clock.now(), batch)
+    }
+    if (!show) {
+      crew.streaming(request.seat ?? "", batch)
+      continue
+    }
+    for (const event of batch) {
+      if (!chat.relay(event) && event.kind == "text" && event.text != "" && !acp.relay(event.text)) {
+        display(event.text)
+        newline = !event.text.endsWith("\n")
+      }
+    }
+  }
+  providerUsage.recordRateHeaders(road.kind, stream.headers, clock.now())
+  const reply = driver.finish(stream)
+  driver.close(stream)
+  if (newline) {
+    screen.print("")
+  }
+  return reply
+}

@@ -59,7 +59,7 @@ door function page(door: AnthropicDoor, after: string, now: int): fetchDeadline.
     headers.set("authorization", `Bearer ${renewed}`)
     return ask(after, headers)
   }
-  const key = provider.credential("anthropic") catch {
+  const key = signin.credential("anthropic") catch {
     return { status: 0, body: "", error: "no Anthropic API key", headers: new Map() }
   }
   headers.set("x-api-key", key)

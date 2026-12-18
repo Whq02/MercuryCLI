@@ -52,14 +52,14 @@ function loginFamilyRows(): LoginFamilyRow[] {
   const all = route.logins()
   for (const family of FAMILY_ORDER) {
     for (const row of all) {
-      const name = provider.loginName(row[0])
+      const name = modelaccess.loginName(row[0])
       if (familyOf(name) == family) {
         rows.push({ label: labelOf(name, row[1]), value: name, id: row[0] })
       }
     }
   }
   for (const row of all) {
-    const name = provider.loginName(row[0])
+    const name = modelaccess.loginName(row[0])
     if (!FAMILY_ORDER.includes(familyOf(name))) {
       rows.push({ label: labelOf(name, row[1]), value: name, id: row[0] })
     }

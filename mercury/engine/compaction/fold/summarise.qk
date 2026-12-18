@@ -1,7 +1,7 @@
 type Summariser = { target: route.Target, base: dialog.Request, seat: string, family: string, rules: string, instructed: bool }
 
 function sent(target: route.Target, request: dialog.Request): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
-  return provider.receive(target, request, false)
+  return withRetry.receive(target, request, false)
 }
 
 function projected(history: dialog.Turn[]): dialog.Turn[] {

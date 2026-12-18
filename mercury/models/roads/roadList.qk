@@ -1,0 +1,17 @@
+type Way = {
+  kind: string,
+  before: ((now: int) => string uses files, shell, network, secrets fails shell.NotStarted),
+  sign: (() => Map<string, string> uses secrets fails modelaccess.Unsigned),
+  refused: ((now: int) => string uses files, shell, network, secrets fails shell.NotStarted),
+  words: ((message: string, why: string) => string),
+  fresh: bool,
+}
+
+const ROADS: Way[] = [
+  { kind: "claude", before: oauthLifecycle.checkAndRefreshOAuthTokenIfNeeded, sign: oauthLifecycle.signed, refused: oauthLifecycle.handleOAuth401Error, words: oauthLifecycle.refusal, fresh: false },
+  { kind: "chatgpt", before: openaiAccounts.currentSubscriptionTokens, sign: openaiAccounts.signed, refused: openaiAccounts.refresh, words: openaiAccounts.refusal, fresh: true },
+]
+
+function way(kind: string): Way | null {
+  return ROADS.find(each => each.kind == kind)
+}

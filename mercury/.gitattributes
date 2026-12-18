@@ -8,3 +8,6 @@ screen/settings/popupBodies.qk merge=union
 sessions/transcripts/transcriptEntries.qk merge=union
 sessions/transcripts/transcriptsFold.qk merge=union
 boot/main/cliList.qk merge=union
+models/roads/roadList.qk merge=union
+platform/settings/settingsSchema.qk merge=union
+platform/config/configSchema.qk merge=union

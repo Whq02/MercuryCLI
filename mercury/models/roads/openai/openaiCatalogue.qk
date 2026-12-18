@@ -108,7 +108,7 @@ door function listed(sourceKind: OpenaiAccountSourceKind, now: int): fetchDeadli
   const query = `/models?client_version=${requestHeaders.VERSION}`
   let headers: Map<string, string> = { "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }
   if (sourceKind == "api-key") {
-    const key = provider.credential("openai") catch {
+    const key = signin.credential("openai") catch {
       return { status: 0, body: "", error: "account-source-unavailable", headers: new Map() }
     }
     headers.set("authorization", `Bearer ${key}`)
