@@ -102,3 +102,6 @@ src/sessions/transcripts/mirrorRecord.ts -> mercury/sessions/transcripts/mirrorR
 src/sessions/saved-prompts/savedPromptsStore.ts -> mercury/sessions/saved-prompts/savedPromptsStore.qk (read on demand: no subscription, and the file carries no store revision)
 src/sessions/session-memory/extractionState.ts -> mercury/sessions/session-memory/extractionState.qk
 src/sessions/session-memory/template.ts -> mercury/sessions/session-memory/template.qk
+src/sessions/transcripts/sessionMeta.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (restamp: the title, name and last request at a chat's close; tag, mode, model, worktree and PR rows come when ours keeps them)
+src/sessions/transcript-projector/registerTranscriptProjector.ts -> none (a seam for JavaScript's import cycles: ours calls screenshot retention and attachment text directly)
+src/sessions/transcripts/transcriptProjector.ts -> none (the same seam)
