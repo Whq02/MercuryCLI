@@ -588,3 +588,5 @@ src/models/local-setup/setupChoose.ts -> mercury/models/local-setup/setupChoose.
 src/models/local-setup/setupRoad.ts -> mercury/models/local-setup/setupRoad.qk
 src/models/roads/qwen/qwenPricing.ts -> mercury/models/roads/qwen/qwenPricing.qk (the pay-as-you-go region is read by modelCost and handed in)
 src/models/local-engine/contracts.ts -> mercury/models/local-engine/localEngineContracts.qk
+src/models/roads/qwen/QwenConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded: the Qwen card's words and its store)
+src/models/roads/local/localFetch.ts -> mercury/transport/loophttp.qk (folded: a local server on this machine is reached on its own socket, never through the proxy)
