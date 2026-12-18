@@ -25,7 +25,7 @@ function projectOverridesPath(cwd: string): string uses files {
 function parseOverridesFile(raw: string, path: string, strict: bool): AgentOverridesFile fails AgentOverridesError {
   const parsed = json.parse(raw) catch (e: json.BadJson) {
     if (strict) {
-      fail AgentOverridesError { message: `agent-overrides at ${path}: unreadable (Unexpected token in JSON at position ${e.at})` }
+      fail AgentOverridesError { message: `agent-overrides at ${path}: unreadable (${jsonfault.message(raw) ?? ""})` }
     }
     return empty()
   }

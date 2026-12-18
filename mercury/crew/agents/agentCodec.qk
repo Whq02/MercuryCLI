@@ -56,7 +56,7 @@ function outputSchemaOf(raw: json.Value): SchemaRead {
     try {
       value = json.parse(read)
     } catch (e: json.BadJson) {
-      return { schema: null, problem: `outputSchema must be a JSON Schema, written as a mapping or as one JSON string; the string given does not parse as JSON (Unexpected token in JSON at position ${e.at})` }
+      return { schema: null, problem: `outputSchema must be a JSON Schema, written as a mapping or as one JSON string; the string given does not parse as JSON (${jsonfault.message(read) ?? ""})` }
     }
   }
   if (value == null || value.kind != "map") {
