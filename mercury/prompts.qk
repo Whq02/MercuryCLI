@@ -3532,6 +3532,10 @@ function cronListEmpty(pushed: string, hidden: string): string { return `No sche
 function cronListRow(id: string, title: string, when: string, kind: string, next: string): string { return `${id}${title == "" ? "" : ` \u{b7} ${title}`}: ${when} (${kind}) \u{2014} ${next}` }
 function mercuryRan(tool: string, input: string): string { return `Mercury ran ${tool} with ${input}` }
 function toolReturned(tool: string, payload: string): string { return `${tool} returned:\n${payload}` }
+function compactFileReference(filename: string, read: string): string { return `${filename} was read before the conversation was summarized, and its contents are too large to carry across. Re-read it with ${read} when you need it.` }
+const INVOKED_SKILLS_HEAD = "These skills were invoked earlier in the session and still bind \u{2014} keep following them:\n\n"
+function invokedSkill(name: string, path: string, content: string): string { return `### ${name} (${path})\n\n${content}` }
+const SKILL_TRUNCATION_MARKER = "\n\n[Skill content truncated for compaction \u{2014} Read the skill path above for the full text.]"
 function fileTooLargeShown(filename: string, shown: string, read: string): string { return `${filename} was too large — only ${shown} are shown above. Read further with ${read} when you need more; do not mention the truncation to the user.` }
 function droppedImageMention(filename: string, reason: string): string { return `${filename} was mentioned, but its image could not be attached and was dropped from this turn: ${reason} Attach a smaller copy, or Read it with a crop.` }
 function droppedUnreadMention(filename: string, reason: string, retry: bool, read: string): string { return `${filename} was mentioned, but it could not be read and was dropped from this turn: ${reason}${retry ? ` Read it with ${read} when you need it.` : ""}` }

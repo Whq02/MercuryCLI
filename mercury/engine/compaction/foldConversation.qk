@@ -57,7 +57,8 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   transcriptMessages.ensureRows(history)
   const owner = resolveOwner.processOwnerForLane(input.seat == "" ? null : input.seat)
   const boundary = transcriptMessages.mint()
-  const ledger = foldLedger.buildFoldLedger(foldLedger.rowsOf(history), input.ledger, owner, contextEpochs.getContextEpoch(owner).epoch + 1, boundary)
+  const handedIn = foldLedger.rowsOf(history)
+  const ledger = foldLedger.buildFoldLedger(handedIn, input.ledger, owner, contextEpochs.getContextEpoch(owner).epoch + 1, boundary)
   const seated = autoFoldWindow.seated(input.selector)
   const fixed = summariserFit.fixedRequestTokens(history, input.request)
   const meter = foldMeasure.createFoldMeter(history, input.carry, fixed)
@@ -123,12 +124,31 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const choice = foldTail.chooseFoldTail(wants) catch (e: foldLimits.Failed) {
     fail foldLimits.Failed { message: `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: ${e.message}`, cause: "error" }
   }
-  const landed = foldLanding.landFold(history, choice, wants, meter.before, summarised.splitRounds)
+  const chosen = choice.tail
+  const preserved = history.slice(history.length - (chosen == null ? 0 : chosen.keep))
+  const held = foldAttachments.heldReads(input.seat)
+  fileStateCache.clear(input.seat)
+  nestedInstructions.forgetLoaded(input.seat)
+  let attached = foldAttachments.assembleAttachments(input.request, held, preserved, [recapTurn(input.entries, now, closes, [], null, ledger), ...preserved])
+  const estimateWith = (parts: dialog.Part[]): int => foldLanding.estimate(history, preserved.length, { ...wants, base: base + foldAttachments.tokensOf(parts) }, new Map())
+  const room = landing ?? ceiling
+  if (room != null) {
+    attached = foldAttachments.fitPostFoldUnderThreshold(attached, room, estimateWith)
+  }
+  if (estimateWith(attached) >= meter.before && attached.some(part => foldAttachments.isRestoredFile(part))) {
+    attached = foldAttachments.withoutRestoredFiles(attached)
+  }
+  const landed = foldLanding.landFold(history, choice, { ...wants, base: base + foldAttachments.tokensOf(attached) }, meter.before, summarised.splitRounds) catch (e: foldLimits.Failed) {
+    foldAttachments.restoreReadState(input.seat, held)
+    fail foldLimits.Failed { message: e.message, cause: e.cause }
+  }
   const mustShrink = refold != null && refold.mustShrink
   if (mustShrink && landed.truePostFoldTokenCount >= meter.before) {
+    foldAttachments.restoreReadState(input.seat, held)
     fail foldLimits.Failed { message: foldLimits.nothingToFoldLine(preFoldTokenCount, { kind: "would-not-shrink" }), cause: "error" }
   }
   if (crew.halted(input.seat)) {
+    foldAttachments.restoreReadState(input.seat, held)
     fail foldLimits.Failed { message: foldLimits.ERROR_MESSAGE_USER_ABORT, cause: "abort" }
   }
   const cut = history.length - landed.keep
@@ -144,7 +164,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     replaced.set(result.id, result.text)
   }
   const tail = verbatimTail.withFoldedResults(history.slice(cut), replaced).map(turn => transcriptMessages.rekeyed(verbatimTail.carried(turn), boundary))
-  const attached = foldAttachments.assembleAttachments(input.seat)
+  foldAttachments.pruneReadFileState(input.seat, attached, tail)
   const kept = foldLedger.withKeptLedgerRows(ledger, foldLedger.rowsOf(tail))
   const tokensAfter = mustShrink ? foldMeasure.afterFold(meter, landed.truePostFoldTokenCount) : landed.truePostFoldTokenCount
   return {
@@ -173,6 +193,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     history: [recapTurn(entries, now, closed, carriedAsk, clock.now(), kept), ...tail, ...attachedTurns(attached, clock.now())],
     attached,
     ledger: kept,
+    handedIn: handedIn.length,
     preFoldTokenCount,
     truePostFoldTokenCount: landed.truePostFoldTokenCount
   }

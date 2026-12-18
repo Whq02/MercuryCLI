@@ -92,5 +92,5 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   foldWarningSuppression.suppressFoldWarning()
   foldStatusAndRestore.ended("", "landed", clock.now(), "")
   chat.renewed(transcriptReader.past(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), now)
-  return processSlashCommand.closed("compact", args, manualFoldDisplayText(result.folded, result.preFoldTokenCount, result.facts.after, result.kept), "user", false, chatting)
+  return processSlashCommand.closed("compact", args, manualFoldDisplayText(max(0, result.handedIn - result.ledger.keptRecordIds.length), result.preFoldTokenCount, result.facts.after, result.ledger.keptRecordIds.length), "user", false, chatting)
 }

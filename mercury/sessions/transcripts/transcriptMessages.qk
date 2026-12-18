@@ -802,10 +802,6 @@ function rowed(part: dialog.Part, row: string): dialog.Part {
   return each
 }
 
-function rowOf(part: dialog.Part): string | null {
-  return part.kind == "text" || part.kind == "result" || part.kind == "image" || part.kind == "document" ? part.row ?? null : null
-}
-
 function lacksRows(turn: dialog.Turn): bool {
   if (turn.role == "assistant") {
     return turn.row == null
@@ -814,7 +810,7 @@ function lacksRows(turn: dialog.Turn): bool {
     if (part.kind == "text" && part.attachment == "operator_rules") {
       continue
     }
-    if (part.kind != "thinking" && part.kind != "call" && rowOf(part) == null) {
+    if (part.kind != "thinking" && part.kind != "call" && dialog.rowOf(part) == null) {
       return true
     }
     if (part.kind == "result" && (part.hooks ?? []).some(hook => hook.row == null)) {

@@ -17,6 +17,7 @@ type FoldResult = {
   history: dialog.Turn[],
   attached: dialog.Part[],
   ledger: foldLedger.FoldLedger,
+  handedIn: int,
   preFoldTokenCount: int,
   truePostFoldTokenCount: int
 }

@@ -185,3 +185,7 @@ function call(id: string, name: string, arguments: string): Part {
 function result(id: string, value: string, failed: bool): Part {
   return { kind: "result", id: id, text: value, failed: failed }
 }
+
+function rowOf(part: Part): string | null {
+  return part.kind == "text" || part.kind == "result" || part.kind == "image" || part.kind == "document" ? part.row ?? null : null
+}
