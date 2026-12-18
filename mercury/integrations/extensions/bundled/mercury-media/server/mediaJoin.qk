@@ -1,0 +1,410 @@
+const DTYPE_BYTES: Map<string, int> = { F64: 8, I64: 8, U64: 8, F32: 4, I32: 4, U32: 4, F16: 2, BF16: 2, I16: 2, U16: 2, I8: 1, U8: 1, BOOL: 1, F8_E4M3: 1, F8_E5M2: 1 }
+const CLIP_G_PAIRS = [["transformer.resblocks.", "text_model.encoder.layers."], ["ln_1", "layer_norm1"], ["ln_2", "layer_norm2"], [".c_fc.", ".fc1."], [".c_proj.", ".fc2."], [".attn", ".self_attn"], ["ln_final.", "text_model.final_layer_norm."], ["token_embedding.weight", "text_model.embeddings.token_embedding.weight"], ["positional_embedding", "text_model.embeddings.position_embedding.weight"]]
+const SDXL_SLOTS = ["diffusion_model", "clip_l", "clip_g", "vae"]
+const SDXL_PREFIXES: Map<string, string> = { diffusion_model: "model.diffusion_model.", clip_l: "conditioner.embedders.0.transformer.", clip_g: "conditioner.embedders.1.model.", vae: "first_stage_model." }
+const SDXL_DIRECT: Map<string, string> = { "time_embedding.linear_1.weight": "time_embed.0.weight", "time_embedding.linear_1.bias": "time_embed.0.bias", "time_embedding.linear_2.weight": "time_embed.2.weight", "time_embedding.linear_2.bias": "time_embed.2.bias", "conv_in.weight": "input_blocks.0.0.weight", "conv_in.bias": "input_blocks.0.0.bias", "conv_norm_out.weight": "out.0.weight", "conv_norm_out.bias": "out.0.bias", "conv_out.weight": "out.2.weight", "conv_out.bias": "out.2.bias", "add_embedding.linear_1.weight": "label_emb.0.0.weight", "add_embedding.linear_1.bias": "label_emb.0.0.bias", "add_embedding.linear_2.weight": "label_emb.0.2.weight", "add_embedding.linear_2.bias": "label_emb.0.2.bias" }
+const RESNET_PAIRS = [["norm1", "in_layers.0"], ["conv1", "in_layers.2"], ["norm2", "out_layers.0"], ["conv2", "out_layers.3"], ["time_emb_proj", "emb_layers.1"], ["conv_shortcut", "skip_connection"]]
+const RESNET_KEYS = [["norm1.", "in_layers.0."], ["conv1.", "in_layers.2."], ["norm2.", "out_layers.0."], ["conv2.", "out_layers.3."], ["time_emb_proj.", "emb_layers.1."], ["conv_shortcut.", "skip_connection."]]
+const HINT = regex.compile("\\Acontrolnet_cond_embedding\\.(conv_in|conv_out|blocks\\.(\\d+))\\.(weight|bias)\\z", "")
+const ZERO = regex.compile("\\Acontrolnet_down_blocks\\.(\\d+)\\.(weight|bias)\\z", "")
+const DOWN = regex.compile("\\Adown_blocks\\.(\\d+)\\.(resnets|attentions)\\.(\\d+)\\.(.*)\\z", "")
+const CONTROL_MAPPED = regex.compile("\\A(input_blocks|middle_block|time_embed|label_emb|zero_convs|input_hint_block|middle_block_out)\\.", "")
+const PROJECTION = regex.compile("\\.(proj_in|proj_out)\\.weight\\z", "")
+const QKV = regex.compile("\\A(text_model\\.encoder\\.layers\\.\\d+)\\.self_attn\\.([qkv])_proj\\.(weight|bias)\\z", "")
+const CHUNK = 8388608
+const REPORT_EVERY = 67108864
+
+type Span = { slot: string, start: int, end: int }
+
+type Joined = { name: string, dtype: string, shape: int[], spans: Span[] }
+
+type Component = { path: string, header: mediaWeights.Header }
+
+type Plan = { header: string, tensors: Joined[], bytes: int }
+
+type Result = { bytes: int, sha256: string, tensors: int }
+
+type Projections = { q: mediaWeights.Tensor | null, k: mediaWeights.Tensor | null, v: mediaWeights.Tensor | null }
+
+function failed(message: string): mediaSettings.MediaFailed {
+  return { message }
+}
+
+function replaceFirst(text: string, from: string, to: string): string {
+  const at = text.indexOf(from)
+  return at >= 0 ? text.slice(0, at) + to + text.slice(at + from.length) : text
+}
+
+function sdxlUnetName(name: string): string {
+  const direct = SDXL_DIRECT.get(name)
+  if (direct != null) {
+    return direct
+  }
+  let layer: string[][] = []
+  for (let i = 0; i < 3; i += 1) {
+    for (let j = 0; j < 2; j += 1) {
+      layer.push([`down_blocks.${i}.resnets.${j}.`, `input_blocks.${3 * i + j + 1}.0.`])
+      if (i > 0) {
+        layer.push([`down_blocks.${i}.attentions.${j}.`, `input_blocks.${3 * i + j + 1}.1.`])
+      }
+    }
+    for (let j = 0; j < 4; j += 1) {
+      layer.push([`up_blocks.${i}.resnets.${j}.`, `output_blocks.${3 * i + j}.0.`])
+      if (i < 2) {
+        layer.push([`up_blocks.${i}.attentions.${j}.`, `output_blocks.${3 * i + j}.1.`])
+      }
+    }
+    layer.push([`down_blocks.${i}.downsamplers.0.conv.`, `input_blocks.${3 * (i + 1)}.0.op.`])
+    layer.push([`up_blocks.${i}.upsamplers.0.`, `output_blocks.${3 * i + 2}.${i == 0 ? 1 : 2}.`])
+  }
+  layer.push(["output_blocks.2.1.conv.", "output_blocks.2.2.conv."])
+  layer.push(["mid_block.attentions.0.", "middle_block.1."])
+  layer.push(["mid_block.resnets.0.", "middle_block.0."])
+  layer.push(["mid_block.resnets.1.", "middle_block.2."])
+  let result = name
+  if (result.includes("resnets")) {
+    for (const pair of RESNET_PAIRS) {
+      result = replaceFirst(result, pair[0], pair[1])
+    }
+  }
+  for (const pair of layer) {
+    result = replaceFirst(result, pair[0], pair[1])
+  }
+  result = replaceFirst(result, "to_out.weight", "to_out.0.weight")
+  return replaceFirst(result, "to_out.bias", "to_out.0.bias")
+}
+
+function sdxlClipGName(name: string): string {
+  if (name == "text_projection.weight") {
+    return "text_projection"
+  }
+  let out = ""
+  let i = 0
+  while (i < name.length) {
+    let taken = false
+    for (const pair of CLIP_G_PAIRS) {
+      if (name.startsWith(pair[1], i)) {
+        out += pair[0]
+        i += pair[1].length
+        taken = true
+        break
+      }
+    }
+    if (!taken) {
+      out += name[i]
+      i += 1
+    }
+  }
+  return out
+}
+
+function grouped(re: regex.Regex, text: string, k: int): string | null {
+  const m = regex.find(re, text, 0)
+  return m == null ? null : regex.group(m, text, k)
+}
+
+function controlNetName(name: string): string fails mediaSettings.MediaFailed {
+  const hint = regex.find(HINT, name, 0)
+  if (hint != null) {
+    const part = regex.group(hint, name, 1) ?? ""
+    const index = part == "conv_in" ? 0 : part == "conv_out" ? 14 : ((parseInt(regex.group(hint, name, 2) ?? "", 10) ?? 0) + 1) * 2
+    return `input_hint_block.${index}.${regex.group(hint, name, 3) ?? ""}`
+  }
+  const zero = regex.find(ZERO, name, 0)
+  if (zero != null) {
+    return `zero_convs.${regex.group(zero, name, 1) ?? ""}.0.${regex.group(zero, name, 2) ?? ""}`
+  }
+  if (name.startsWith("controlnet_mid_block.")) {
+    return replaceFirst(name, "controlnet_mid_block.", "middle_block_out.0.")
+  }
+  const down = regex.find(DOWN, name, 0)
+  if (down != null) {
+    const block = parseInt(regex.group(down, name, 1) ?? "", 10) ?? 0
+    const kind = regex.group(down, name, 2) ?? ""
+    const index = parseInt(regex.group(down, name, 3) ?? "", 10) ?? 0
+    let suffix = regex.group(down, name, 4) ?? ""
+    if (kind == "resnets") {
+      for (const pair of RESNET_KEYS) {
+        if (suffix.startsWith(pair[0])) {
+          suffix = pair[1] + suffix.slice(pair[0].length)
+          break
+        }
+      }
+    }
+    return `input_blocks.${3 * block + index + 1}.${kind == "resnets" ? 0 : 1}.${suffix}`
+  }
+  const mapped = sdxlUnetName(name)
+  if (!regex.test(CONTROL_MAPPED, mapped)) {
+    fail failed(prompts.mediaUnknownControlTensor(name))
+  }
+  return mapped
+}
+
+function bytesOf(dtype: string): int {
+  return DTYPE_BYTES.get(dtype) ?? 0
+}
+
+function ordered(tensors: Joined[]): Joined[] {
+  return tensors.sorted((a, b) => bytesOf(b.dtype) != bytesOf(a.dtype) ? bytesOf(b.dtype) - bytesOf(a.dtype) : a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+}
+
+function controlNetTensors(component: mediaWeights.Header): Joined[] fails mediaSettings.MediaFailed {
+  let names: string[] = []
+  let out: Joined[] = []
+  for (const name of component.order) {
+    const info = component.tensors.get(name)
+    if (info == null) {
+      continue
+    }
+    const mapped = controlNetName(name)
+    if (names.includes(mapped)) {
+      fail failed(prompts.mediaControlTensorTwice(mapped))
+    }
+    names.push(mapped)
+    let shape = info.shape.slice(0)
+    if (regex.test(PROJECTION, mapped) && shape.length == 2) {
+      shape.push(1)
+      shape.push(1)
+    }
+    out.push({ name: mapped, dtype: info.dtype, shape, spans: [{ slot: "control_net", start: info.start, end: info.end }] })
+  }
+  return ordered(out)
+}
+
+function joinedTensors(layout: string, components: Map<string, mediaWeights.Header>): Joined[] fails mediaSettings.MediaFailed {
+  if (layout == "controlnet-sd1" || layout == "controlnet-sdxl") {
+    const control = components.get("control_net")
+    if (control == null) {
+      fail failed(prompts.MEDIA_CONTROL_LAYOUT)
+    }
+    return controlNetTensors(control)
+  }
+  if (layout != "sdxl") {
+    fail failed(prompts.mediaUnknownLayout(layout))
+  }
+  for (const slot of SDXL_SLOTS) {
+    if (components.get(slot) == null) {
+      fail failed(prompts.mediaSdxlNeeds(slot))
+    }
+  }
+  let out: Map<string, Joined> = new Map()
+  let order: string[] = []
+  function add(name: string, dtype: string, shape: int[], spans: Span[]) fails mediaSettings.MediaFailed {
+    if (out.has(name)) {
+      fail failed(prompts.mediaTensorTwice(name))
+    }
+    out.set(name, { name, dtype, shape, spans })
+    order.push(name)
+  }
+  const diffusion = components.get("diffusion_model")
+  for (const name of diffusion?.order ?? []) {
+    const info = diffusion?.tensors.get(name)
+    if (info != null) {
+      add((SDXL_PREFIXES.get("diffusion_model") ?? "") + sdxlUnetName(name), info.dtype, info.shape, [{ slot: "diffusion_model", start: info.start, end: info.end }])
+    }
+  }
+  const clipL = components.get("clip_l")
+  for (const name of clipL?.order ?? []) {
+    const info = clipL?.tensors.get(name)
+    if (info != null) {
+      add((SDXL_PREFIXES.get("clip_l") ?? "") + name, info.dtype, info.shape, [{ slot: "clip_l", start: info.start, end: info.end }])
+    }
+  }
+  let qkv: Map<string, Projections> = new Map()
+  let qkvOrder: string[] = []
+  const clipG = components.get("clip_g")
+  for (const name of clipG?.order ?? []) {
+    const info = clipG?.tensors.get(name)
+    if (info == null) {
+      continue
+    }
+    const split = regex.find(QKV, name, 0)
+    if (split != null) {
+      const key = `${regex.group(split, name, 1) ?? ""}.${regex.group(split, name, 3) ?? ""}`
+      let parts = qkv.get(key) ?? { q: null, k: null, v: null }
+      if (!qkv.has(key)) {
+        qkvOrder.push(key)
+      }
+      const which = regex.group(split, name, 2) ?? ""
+      if (which == "q") {
+        parts.q = info
+      } else if (which == "k") {
+        parts.k = info
+      } else {
+        parts.v = info
+      }
+      qkv.set(key, parts)
+      continue
+    }
+    add((SDXL_PREFIXES.get("clip_g") ?? "") + sdxlClipGName(name), info.dtype, info.shape, [{ slot: "clip_g", start: info.start, end: info.end }])
+  }
+  for (const key of qkvOrder) {
+    const parts = qkv.get(key) ?? { q: null, k: null, v: null }
+    const cut = key.lastIndexOf(".")
+    const layer = key.slice(0, cut)
+    const kind = key.slice(cut + 1)
+    const q = parts.q
+    const k = parts.k
+    const v = parts.v
+    if (q == null || k == null || v == null || q.dtype != k.dtype || q.dtype != v.dtype || q.shape.length != k.shape.length || q.shape.length != v.shape.length) {
+      fail failed(prompts.mediaClipGProjections(layer, kind))
+    }
+    for (let i = 1; i < q.shape.length; i += 1) {
+      if (q.shape[i] != k.shape[i] || q.shape[i] != v.shape[i]) {
+        fail failed(prompts.mediaClipGProjections(layer, kind))
+      }
+    }
+    let shape = [q.shape[0] + k.shape[0] + v.shape[0]]
+    for (let i = 1; i < q.shape.length; i += 1) {
+      shape.push(q.shape[i])
+    }
+    add(`${SDXL_PREFIXES.get("clip_g") ?? ""}${sdxlClipGName(layer)}.attn.in_proj_${kind}`, q.dtype, shape, [{ slot: "clip_g", start: q.start, end: q.end }, { slot: "clip_g", start: k.start, end: k.end }, { slot: "clip_g", start: v.start, end: v.end }])
+  }
+  const vae = components.get("vae")
+  for (const name of vae?.order ?? []) {
+    const info = vae?.tensors.get(name)
+    if (info != null) {
+      add((SDXL_PREFIXES.get("vae") ?? "") + name, info.dtype, info.shape, [{ slot: "vae", start: info.start, end: info.end }])
+    }
+  }
+  let all: Joined[] = []
+  for (const name of order) {
+    const tensor = out.get(name)
+    if (tensor != null) {
+      all.push(tensor)
+    }
+  }
+  return ordered(all)
+}
+
+function shapeJson(shape: int[]): json.Value {
+  let out: json.Value[] = []
+  for (const d of shape) {
+    out.push(d)
+  }
+  return { kind: "list", list: out }
+}
+
+function planJoin(layout: string, components: Map<string, mediaWeights.Header>, metadata: Map<string, string>): Plan fails mediaSettings.MediaFailed {
+  const tensors = joinedTensors(layout, components)
+  let meta: Map<string, string> = new Map()
+  meta.set("format", "pt")
+  for (const [key, value] of metadata) {
+    meta.set(key, value)
+  }
+  let keys: string[] = []
+  for (const key of meta.keys()) {
+    keys.push(key)
+  }
+  keys.sort()
+  let sortedMeta: Map<string, json.Value> = new Map()
+  for (const key of keys) {
+    sortedMeta.set(key, meta.get(key) ?? "")
+  }
+  let entries: Map<string, json.Value> = new Map()
+  entries.set("__metadata__", { kind: "map", map: sortedMeta })
+  let offset = 0
+  for (const tensor of tensors) {
+    let size = 0
+    for (const span of tensor.spans) {
+      size += span.end - span.start
+    }
+    if (size != mediaWeights.tensorBytes(tensor.dtype, tensor.shape)) {
+      fail failed(prompts.mediaTensorShape(tensor.name))
+    }
+    let entry: Map<string, json.Value> = new Map()
+    entry.set("dtype", tensor.dtype)
+    entry.set("shape", shapeJson(tensor.shape))
+    entry.set("data_offsets", { kind: "list", list: [offset, offset + size] })
+    entries.set(tensor.name, { kind: "map", map: entry })
+    offset += size
+  }
+  const text = json.stringify({ kind: "map", map: entries })
+  const padded = text + " ".repeat((8 - text.length % 8) % 8)
+  const header = mediaBytes.le64(padded.length) + padded
+  return { header, tensors, bytes: header.length + offset }
+}
+
+function progress(event: string, output: string, bytes: int, total: int): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("event", event)
+  out.set("file", output)
+  out.set("bytes", bytes)
+  out.set("total", total)
+  return { kind: "map", map: out }
+}
+
+function writeJoin(plan: Plan, components: Map<string, Component>, output: string, emit: mediaWeights.Progress): Result uses files, shell, clock, random, screen fails mediaSettings.MediaFailed {
+  folders.make(paths.dirname(filesPath.style(), output)) catch {
+    e => fail failed(prompts.mediaDenied("mkdir", output))
+  }
+  const temporary = `${output}.joining`
+  files.remove(temporary) catch {}
+  files.writeNew(temporary, plan.header) catch {
+    e => fail failed(prompts.mediaDenied("open", temporary))
+  }
+  const outcome = catch copied(plan, components, temporary, output, emit)
+  if (!outcome.ok) {
+    files.remove(temporary) catch {}
+    fail outcome.failure
+  }
+  const digest = mediaWeights.sha256Of(temporary)
+  files.sync(temporary) catch {}
+  files.rename(temporary, output) catch {
+    e => {
+      files.remove(temporary) catch {}
+      fail failed(prompts.mediaDenied("rename", output))
+    }
+  }
+  emit(progress("progress", output, outcome.value, plan.bytes))
+  emit(progress("done", output, outcome.value, plan.bytes))
+  return { bytes: outcome.value, sha256: digest, tensors: plan.tensors.length }
+}
+
+function copied(plan: Plan, components: Map<string, Component>, temporary: string, output: string, emit: mediaWeights.Progress): int uses files, shell, clock, random, screen fails mediaSettings.MediaFailed {
+  let written = plan.header.length
+  let reported = written
+  emit(progress("progress", output, written, plan.bytes))
+  for (const tensor of plan.tensors) {
+    for (const span of tensor.spans) {
+      const component = components.get(span.slot)
+      if (component == null) {
+        fail failed(prompts.mediaSdxlNeeds(span.slot))
+      }
+      let position = component.header.dataStart + span.start
+      const end = component.header.dataStart + span.end
+      while (position < end) {
+        const chunk = files.part(component.path, position, math.min(CHUNK, end - position)) catch {
+          e => fail failed(prompts.mediaDenied("read", component.path))
+        }
+        if (chunk.length == 0) {
+          fail failed(prompts.mediaComponentEnded(component.path, tensor.name))
+        }
+        files.append(temporary, chunk) catch {
+          e => fail failed(prompts.mediaDenied("write", temporary))
+        }
+        written += chunk.length
+        position += chunk.length
+        if (written - reported >= REPORT_EVERY) {
+          reported = written
+          emit(progress("progress", output, written, plan.bytes))
+        }
+      }
+    }
+  }
+  if (written != plan.bytes) {
+    fail failed(prompts.mediaJoinPlanned(written, plan.bytes))
+  }
+  return written
+}
+
+function joinCheckpoint(layout: string, paths: Map<string, string>, output: string, metadata: Map<string, string>, emit: mediaWeights.Progress): Result uses files, shell, clock, random, screen fails mediaSettings.MediaFailed {
+  let components: Map<string, Component> = new Map()
+  let headers: Map<string, mediaWeights.Header> = new Map()
+  for (const [slot, path] of paths) {
+    const header = mediaWeights.readSafetensorsHeader(path)
+    components.set(slot, { path, header })
+    headers.set(slot, header)
+  }
+  return writeJoin(planJoin(layout, headers, metadata), components, output, emit)
+}

@@ -2605,6 +2605,16 @@ function mediaInvalidArguments(tool: string, issues: string): string { return `M
 function mediaToolMissing(tool: string): string { return `MCP error -32602: Tool ${tool} not found` }
 const MEDIA_UNKNOWN_DEFAULT = "Unknown model for this kind. Choose one from media_models."
 const MEDIA_GIVE_PROMPT = "Give a prompt."
+function mediaUnknownControlTensor(name: string): string { return `Unknown ControlNet tensor ${name}.` }
+function mediaControlTensorTwice(name: string): string { return `Two ControlNet tensors map to ${name}.` }
+const MEDIA_CONTROL_LAYOUT = "The ControlNet layout needs the control_net component."
+function mediaUnknownLayout(layout: string): string { return `Unknown checkpoint layout ${layout}.` }
+function mediaSdxlNeeds(slot: string): string { return `The sdxl layout needs the ${slot} component.` }
+function mediaTensorTwice(name: string): string { return `Two components place a tensor at ${name}.` }
+function mediaClipGProjections(layer: string, kind: string): string { return `clip_g ${layer} lacks matching q, k and v ${kind} projections.` }
+function mediaTensorShape(name: string): string { return `Tensor ${name} does not fit its shape.` }
+function mediaComponentEnded(path: string, name: string): string { return `${path} ended before tensor ${name}.` }
+function mediaJoinPlanned(written: int, planned: int): string { return `The joined checkpoint is ${written} bytes; ${planned} were planned.` }
 function mediaSavesConfigured(tool: string, folder: string): string { return `${tool} saves into ${folder}, the outputs folder of the media configuration.` }
 function mediaSavesProject(tool: string, project: string): string { return `${tool} saves into the media folder of its cwd argument, here ${project}.` }
 const MEDIA_PIPELINE_PATH = "Use an absolute pipeline path, or supply cwd."
