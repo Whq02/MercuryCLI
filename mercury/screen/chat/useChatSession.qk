@@ -1,13 +1,13 @@
-function bare(selector: string): dialog.Request uses shell, random, files, clock, network {
+function bare(selector: string): dialog.Request uses shell, random, files, clock, network, secrets {
   mcpClient.connectConfigured()
   return { model: selector, systemPrompt: [], history: [], tools: tools.catalogue(selector, ""), maxOutput: 0, effort: "", querySource: processState.getIsNonInteractiveSession() ? "sdk" : "main_thread" }
 }
 
-function initial(selector: string): dialog.Request uses shell, random, files, clock, network, screen {
+function initial(selector: string): dialog.Request uses shell, random, files, clock, network, screen, secrets {
   return composed(bare(selector), null, "")
 }
 
-function briefed(selector: string, task: string): dialog.Request uses shell, random, files, clock, network, screen {
+function briefed(selector: string, task: string): dialog.Request uses shell, random, files, clock, network, screen, secrets {
   const entry = lineage.page()
   return composed(bare(selector), entry == "" ? null : entry, task)
 }
@@ -20,7 +20,7 @@ function composed(request: dialog.Request, entry: string | null, task: string): 
   return { ...request, systemPrompt: apiSystemAndToolSchema.appendSystemContext(defaultSystemPrompt.getSystemPrompt(names, request.model, entry, task), requestContext.getSystemContext()) }
 }
 
-function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files, clock, network, screen {
+function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files, clock, network, screen, secrets {
   return briefed(chatting.selector, "")
 }
 

@@ -381,3 +381,5 @@ src/tools/schedule-wakeup/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/schedule-wakeup/localWake.ts -> mercury/tools/schedule-wakeup/localWake.qk
 src/tools/schedule-wakeup/saturnExempt.ts -> mercury/tools/schedule-wakeup/saturnExempt.qk
 src/tools/kit/names/askUserQuestion.ts -> mercury/tools/kit/names/namesAskUserQuestion.qk
+src/tools/mcp-auth/McpAuthTool.ts -> mercury/tools/mcp-auth/McpAuthTool.qk
+src/tools/kit/meta/mcpAuth.ts -> mercury/tools/mcp-auth/McpAuthTool.qk (folded)
