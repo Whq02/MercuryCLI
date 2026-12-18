@@ -72,13 +72,51 @@ function slugged(text: string): string {
   return out
 }
 
-function renderFrontPage(dir: string, topics: mnemeTopicDocs.MnemeTopicDoc[], archives: mnemeTopicDocs.MnemeTopicDoc[], pins: mnemeUsage.PinRecord[], limit: int, role: string): string {
+type Library = { dir: string, topics: mnemeTopicDocs.MnemeTopicDoc[], archives: mnemeTopicDocs.MnemeTopicDoc[], pins: mnemeUsage.PinRecord[] }
+
+function factsIn(docs: mnemeTopicDocs.MnemeTopicDoc[]): int {
+  let n = 0
+  for (const doc of docs) {
+    n += mnemeTopicDocs.liveCount(doc)
+  }
+  return n
+}
+
+function libraryOf(dir: string): Library uses files {
+  return { dir, topics: mnemeLibrary.listTopicDocs(dir), archives: mnemeLibrary.listArchiveDocs(dir), pins: mnemeUsage.readPins(dir) }
+}
+
+function renderFrontPage(libraries: Library[], limit: int, role: string): string {
+  let topics: mnemeTopicDocs.MnemeTopicDoc[] = []
+  let archives: mnemeTopicDocs.MnemeTopicDoc[] = []
+  let view: Loaded[] = []
+  let pinCount = 0
+  let dir = libraries.length == 0 ? "" : libraries[0].dir
+  let named = false
+  for (const library of libraries) {
+    topics = topics.concat(library.topics)
+    archives = archives.concat(library.archives)
+    pinCount += library.pins.length
+    view = view.concat(pinnedView(library.pins.filter(pin => {
+      const applies = pin.applicability
+      if (applies == null) {
+        return true
+      }
+      const scoped = applies.role
+      return scoped == null || scoped == role
+    }), liveEntryIndex(library.topics)))
+    if (!named && factsIn(library.topics) + factsIn(library.archives) + library.pins.length > 0) {
+      dir = library.dir
+      named = true
+    }
+  }
+  const factCount = factsIn(topics)
+  const archivedFacts = factsIn(archives)
+  if (factCount + archivedFacts + pinCount == 0) {
+    return prompts.emptyMemoryPage(dir)
+  }
   let lines: string[] = ["# Memory", prompts.memoryPageIntro(dir), "", prompts.memoryRecallModeLine(prompts.MEMORY_WORD_MATCH_ONLY_WORDS), prompts.MEMORY_EVIDENCE_CONTRACT, "", "## Index"]
   const index = indexLines(topics)
-  let factCount = 0
-  for (const topic of topics) {
-    factCount += mnemeTopicDocs.liveCount(topic)
-  }
   if (index.length == 0) {
     lines.push(prompts.MEMORY_EMPTY_INDEX_LINE)
   } else {
@@ -86,22 +124,10 @@ function renderFrontPage(dir: string, topics: mnemeTopicDocs.MnemeTopicDoc[], ar
       lines.push(row)
     }
   }
-  let archivedFacts = 0
-  for (const doc of archives) {
-    archivedFacts += mnemeTopicDocs.liveCount(doc)
-  }
   if (archivedFacts > 0) {
     lines.push(prompts.memoryArchivedLine(archivedFacts))
   }
   lines.push("", "## Pinned")
-  const view = pinnedView(pins.filter(pin => {
-    const applies = pin.applicability
-    if (applies == null) {
-      return true
-    }
-    const scoped = applies.role
-    return scoped == null || scoped == role
-  }), liveEntryIndex(topics))
   let used = 0
   for (const row of view) {
     used += pinnedLine(row.entry, row.pin).length + 1
@@ -118,41 +144,44 @@ function renderFrontPage(dir: string, topics: mnemeTopicDocs.MnemeTopicDoc[], ar
     lines.push(prompts.memoryPinnedOverLine(used, limit))
   }
   lines.push("")
-  if (factCount + archivedFacts + pins.length == 0) {
-    return prompts.emptyMemoryPage(dir)
-  }
   return lines.join("\n")
 }
 
-function globalPinLines(dir: string): string[] uses files, shell {
-  const base = mnemePaths.getMemoryBaseDir()
+function globalPinLines(own: string[]): string[] uses files, shell {
   let lines: string[] = []
-  if (base == null) {
-    return lines
+  let bases: string[] = []
+  const ours = mnemePaths.getMemoryBaseDir()
+  if (ours != null) {
+    bases.push(ours)
+  }
+  const today = envUtils.getMercuryHome()
+  if (today != null && !bases.includes(today)) {
+    bases.push(today)
   }
   const style = gitRoot.style()
-  const projects = paths.join(style, base, "projects")
-  const entries = files.list(projects) catch {
-    return lines
-  }
-  for (const project of entries) {
-    if (project.kind != "folder") {
+  for (const base of bases) {
+    const projects = paths.join(style, base, "projects")
+    const entries = files.list(projects) catch {
       continue
     }
-    const library = paths.join(style, paths.join(style, paths.join(style, projects, project.name), "memory"), "library")
-    if (library == dir) {
-      continue
-    }
-    const pins = mnemeUsage.readPins(library).filter(pin => {
-      const applies = pin.applicability
-      return (pin.asked ?? false) && applies != null && applies.scope == "global" && applies.purpose != null
-    })
-    if (pins.length == 0) {
-      continue
-    }
-    const live = liveEntryIndex(mnemeLibrary.listTopicDocs(library).concat(mnemeLibrary.listArchiveDocs(library)))
-    for (const row of pinnedView(pins, live)) {
-      lines.push(`- ${memoryEvidence.pinGrade(row.pin.asked ?? false)} ${row.entry.text} [source library: ${library}; seq:${row.entry.seq}; scope:global]`)
+    let names = entries.filter(entry => entry.kind == "folder").map(entry => entry.name)
+    names.sort()
+    for (const name of names) {
+      const library = paths.join(style, paths.join(style, paths.join(style, projects, name), "memory"), "library")
+      if (own.includes(library)) {
+        continue
+      }
+      const pins = mnemeUsage.readPins(library).filter(pin => {
+        const applies = pin.applicability
+        return (pin.asked ?? false) && applies != null && applies.scope == "global" && applies.purpose != null
+      })
+      if (pins.length == 0) {
+        continue
+      }
+      const live = liveEntryIndex(mnemeLibrary.listTopicDocs(library).concat(mnemeLibrary.listArchiveDocs(library)))
+      for (const row of pinnedView(pins, live)) {
+        lines.push(`- ${memoryEvidence.pinGrade(row.pin.asked ?? false)} ${row.entry.text} [source library: ${library}; seq:${row.entry.seq}; scope:global]`)
+      }
     }
   }
   return lines
@@ -169,17 +198,17 @@ function loadMemoryPrompt(verbs: string, role: string): string | null uses files
   if (!mnemePaths.isMnemeEnabled()) {
     return null
   }
-  const dir = mnemePaths.mnemeLibraryDir()
-  if (dir == null) {
+  const dirs = mnemePaths.libraryDirs()
+  if (dirs.length == 0) {
     return null
   }
-  const page = renderFrontPage(dir, mnemeLibrary.listTopicDocs(dir), mnemeLibrary.listArchiveDocs(dir), mnemeUsage.readPins(dir), mnemeUsage.pinnedTextLimit(), role)
-  const global = globalPinLines(dir)
+  const page = renderFrontPage(dirs.map(libraryOf), mnemeUsage.pinnedTextLimit(), role)
+  const global = globalPinLines(dirs)
   if (global.length == 0) {
     return forReader(page, verbs)
   }
   let parts = [page]
-  if (page == prompts.emptyMemoryPage(dir)) {
+  if (page.startsWith("# Memory\nWhat Mercury remembers about this project lives in topic pages under ") && page.endsWith(" Recall searches the pages once there are any.")) {
     parts.push(prompts.MEMORY_EVIDENCE_CONTRACT)
   }
   return forReader(parts.concat(global).join("\n"), verbs)

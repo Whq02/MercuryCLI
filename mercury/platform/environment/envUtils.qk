@@ -13,3 +13,16 @@ function isEnvDefinedFalsy(v: string | null): bool {
   const folded = v.trim().toLowerCase()
   return folded == "0" || folded == "false" || folded == "no" || folded == "off"
 }
+
+function getMercuryHome(): string | null uses files, shell {
+  const named = flagRegistry.flagEnv("MERCURY_CONFIG_DIR") ?? ""
+  const home = flagRegistry.flagEnv("MERCURY_HOME") ?? ""
+  if (named != "") {
+    return named
+  }
+  if (home != "") {
+    return home
+  }
+  const user = filesPath.homedir()
+  return user == "" ? null : paths.join(gitRoot.style(), user, ".mercury")
+}
