@@ -3,7 +3,7 @@ const TOOL: tool.Tool = { name: "Bash", shellCommandOf: commandOf, description: 
 type Input = { command: string, cwd: string | null, timeout: GrepTool.Count, description: string, run_in_background: bool, inherit_session_env: bool, max_output_chars: GrepTool.Count }
 
 type Out = {
-  stdout: string, stderr: string, interrupted: bool, code: int, returnCodeInterpretation: string, scrubbedSessionEnv: string[],
+  stdout: string, stderr: string, interrupted: bool, code: int, returnCodeInterpretation: string, noOutputExpected: bool, scrubbedSessionEnv: string[],
   backgroundTaskId: string, backgroundOutputPath: string, backgroundPid: int, backgroundLifetime: string,
   stopOffered: bool, serviceOffered: bool, sleepOffered: bool,
   backgroundOutputIsTail: bool, backgroundedByUser: bool, timeoutAutoBackgroundedAfterMs: int,
@@ -44,7 +44,7 @@ function read(given: json.Value): Input fails tools.Refused {
 
 function blank(): Out {
   return {
-    stdout: "", stderr: "", interrupted: false, code: 0, returnCodeInterpretation: "", scrubbedSessionEnv: [], backgroundTaskId: "", backgroundOutputPath: "", backgroundPid: 0, backgroundLifetime: "",
+    stdout: "", stderr: "", interrupted: false, code: 0, returnCodeInterpretation: "", noOutputExpected: false, scrubbedSessionEnv: [], backgroundTaskId: "", backgroundOutputPath: "", backgroundPid: 0, backgroundLifetime: "",
     stopOffered: false, serviceOffered: false, sleepOffered: false, backgroundOutputIsTail: false, backgroundedByUser: false, timeoutAutoBackgroundedAfterMs: 0,
     exitNote: "", timeoutClampNotice: "", outputBudgetNotice: "", outputCopyNotice: "", persistedOutputPath: "", persistedOutputSize: 0, sessionEnvNotice: ""
   }
@@ -91,6 +91,9 @@ function outValue(out: Out): json.Value {
   if (out.outputCopyNotice != "") {
     o.set("outputCopyNotice", out.outputCopyNotice)
   }
+  if (out.backgroundTaskId == "") {
+    o.set("noOutputExpected", out.noOutputExpected)
+  }
   if (out.persistedOutputPath != "") {
     o.set("persistedOutputPath", out.persistedOutputPath)
     o.set("persistedOutputSize", out.persistedOutputSize)
@@ -106,6 +109,41 @@ function outValue(out: Out): json.Value {
     o.set("sessionEnvNotice", out.sessionEnvNotice)
   }
   return o
+}
+
+const NEUTRAL_COMMANDS = ["echo", "printf", "true", "false", ":"]
+const REDIRECT_OPERATORS = [">", ">>", ">&"]
+const CONTROL_OPERATORS = ["||", "&&", "|", ";"]
+const SILENT_COMMANDS = ["mv", "cp", "rm", "mkdir", "rmdir", "chmod", "chown", "chgrp", "touch", "ln", "cd", "export", "unset", "wait"]
+const BLANKS = regex.compile("\\s+", "")
+
+function isSilentCommand(command: string): bool {
+  const parts = sequence.splitCommandWithOperators(command)
+  let precededBy = ""
+  let sawReal = false
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]
+    if (REDIRECT_OPERATORS.includes(part)) {
+      i += 1
+      continue
+    }
+    if (CONTROL_OPERATORS.includes(part)) {
+      precededBy = part
+      continue
+    }
+    const base = regex.split(BLANKS, part.trim())[0]
+    if (base == "") {
+      continue
+    }
+    if (precededBy == "||" && NEUTRAL_COMMANDS.includes(base)) {
+      continue
+    }
+    sawReal = true
+    if (!SILENT_COMMANDS.includes(base)) {
+      return false
+    }
+  }
+  return sawReal
 }
 
 function failedValue(code: int, stderr: string, interrupted: bool): json.Value {

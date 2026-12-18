@@ -300,6 +300,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   result.code = code
   result.interrupted = interrupted
   result.returnCodeInterpretation = read.message
+  result.noOutputExpected = BashTool.isSilentCommand(p.command)
   result.exitNote = code != 0 && read.message != "" ? prompts.exitNote(read.message, code) : ""
   result.timeoutClampNotice = p.clamp
   result.outputBudgetNotice = windowed ? clause : ""
