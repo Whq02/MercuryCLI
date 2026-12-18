@@ -20,6 +20,71 @@ function flag(row: json.Value, key: string): bool {
   return found != null && found.kind == "bool" && found.bool
 }
 
+let outTails: seatProjections.SessionTailV1[] = []
+let outProgress: seatProjections.SessionProgressV1[] = []
+let draining = false
+
+door function tailQueued(tail: seatProjections.SessionTailV1) {
+  outTails.push(tail)
+}
+
+door function progressQueued(progress: seatProjections.SessionProgressV1) {
+  outProgress.push(progress)
+}
+
+door function drainBegan(): bool {
+  if (draining) {
+    return false
+  }
+  draining = true
+  return true
+}
+
+door function takenTails(): seatProjections.SessionTailV1[] {
+  const taken = outTails
+  outTails = []
+  return taken
+}
+
+door function takenProgress(): seatProjections.SessionProgressV1[] {
+  const taken = outProgress
+  outProgress = []
+  return taken
+}
+
+door function drainEnded(): bool {
+  if (outTails.length > 0 || outProgress.length > 0) {
+    return true
+  }
+  draining = false
+  return false
+}
+
+function drain() uses files, shell, clock, random, screen {
+  if (!drainBegan()) {
+    return
+  }
+  while (true) {
+    for (const tail of takenTails()) {
+      try {
+        seatProjections.publishSessionTail(tail)
+      } catch (e: FileError) {
+        debugLog.logForDebugging(`[daemon] session tail publish failed for ${tail.sessionId}: ${e}`, "debug")
+      }
+    }
+    for (const progress of takenProgress()) {
+      try {
+        seatProjections.publishSessionProgress(progress)
+      } catch (e: FileError) {
+        debugLog.logForDebugging(`[daemon] session progress publish failed for ${progress.sessionId}: ${e}`, "debug")
+      }
+    }
+    if (!drainEnded()) {
+      return
+    }
+  }
+}
+
 function publishTailNow(mut seat: seatState.SeatState, now: int) uses files, shell, clock, random, screen {
   const sessionId = seat.sessionId
   if (sessionId == null) {
@@ -59,11 +124,7 @@ function publishTailNow(mut seat: seatState.SeatState, now: int) uses files, she
   tail.lastEventAtMs = seat.lastEventAtMs
   tail.streamBlock = seat.streamBlock
   tail.blockSinceMs = seat.blockSinceMs
-  try {
-    seatProjections.publishSessionTail(tail)
-  } catch (e: FileError) {
-    debugLog.logForDebugging(`[daemon] session tail publish failed for ${seat.short}: ${e}`, "debug")
-  }
+  tailQueued(tail)
 }
 
 function scheduleTailPublish(mut seat: seatState.SeatState, now: int) uses files, shell, clock, random, screen {
@@ -226,11 +287,7 @@ function publishProgressNow(mut seat: seatState.SeatState, now: int) uses files,
     }
     tools.set(key, entry)
   }
-  try {
-    seatProjections.publishSessionProgress({ schema: 1, sessionId, atMs: now, tools, started: seat.started })
-  } catch (e: FileError) {
-    debugLog.logForDebugging(`[daemon] session progress publish failed for ${seat.short}: ${e}`, "debug")
-  }
+  progressQueued({ schema: 1, sessionId, atMs: now, tools, started: seat.started })
 }
 
 function scheduleProgressPublish(mut seat: seatState.SeatState, now: int) uses files, shell, clock, random, screen {
@@ -356,4 +413,5 @@ function flush(now: int) uses files, shell, clock, random, screen {
       seatState.putSeat(seat)
     }
   }
+  drain()
 }

@@ -100,14 +100,18 @@ door function foldEnded(short: string) {
 }
 
 function seatFor(short: string): seatState.SeatState uses files, shell {
-  let seat = seatState.seatOf(short)
-  if (seat.sessionId == null) {
-    seat.sessionId = seatState.liveRecordByShort(short)?.sessionId
+  if (seatState.seatOf(short).sessionId == null) {
+    seatState.sessionNoted(short, seatState.liveRecordByShort(short)?.sessionId)
   }
-  return seat
+  return seatState.seatOf(short)
 }
 
 function onSeatRow(short: string, row: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  rowTaken(short, row)
+  seatStream.drain()
+}
+
+function rowTaken(short: string, row: json.Value) uses files, shell, screen, network, clock, random, secrets {
   const now = clock.now()
   const tagged = seatStream.text(row, "parent_call_id") != null
   const kind = seatStream.text(row, "type") ?? ""
@@ -254,13 +258,14 @@ function onSeatRow(short: string, row: json.Value) uses files, shell, screen, ne
 function onSeatSpawned(short: string) uses files, shell, screen, network, clock, random, secrets {
   permissionAsks.retireWorkerAsks(short, permissionAsks.RUNNER_RESTARTED_ASK_CAUSE)
   const now = clock.now()
+  const sessionId = seatState.liveRecordByShort(short)?.sessionId
   let seat = seatState.seatOf(short)
   seat.lastAnswer = null
   seat.generation += 1
   seat.heldModel = null
   seat.heldEffort = null
   seat.heldSpawnSwitches = new Map()
-  seat.sessionId = seatState.liveRecordByShort(short)?.sessionId
+  seat.sessionId = sessionId
   seat.turnChars = 0
   seat.turnOutputTokens = null
   seat.messageOutputTokens = 0
@@ -286,6 +291,7 @@ function onSeatSpawned(short: string) uses files, shell, screen, network, clock,
   seatStream.clearSeatProgress(seat, now)
   seatState.putSeat(seat)
   seatState.setGeneration(short, seat.generation)
+  seatStream.drain()
   try {
     seatKit.drainPendingKitDials(short)
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {

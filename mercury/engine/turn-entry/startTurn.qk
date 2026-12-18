@@ -1,6 +1,6 @@
-type Begin = { turn: int, line: string, parts: dialog.Part[], effort?: string }
+type Begin = { turn: int, line: string, parts: dialog.Part[], effort?: string, id?: string }
 
-function run(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, line: string, given: dialog.Part[]): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
+function run(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, line: string, given: dialog.Part[], id: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   const found = transcriptReader.read(kept.record)
   if (found == null) {
     return null
@@ -19,6 +19,9 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   out.push("]")
   if (kept.effort != "") {
     transcriptsWriter.text("effort", kept.effort, out)
+  }
+  if (id != "") {
+    transcriptsWriter.text("id", id, out)
   }
   out.push("}")
   const begun = out.join("")

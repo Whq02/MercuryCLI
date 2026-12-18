@@ -59,16 +59,16 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   if (rec == null) {
     return
   }
-  let seat = seatState.seatOf(short)
+  const saturnFacts = saturn.saturnFactsOf(rec)
+  const entry = seatState.rosterRow(short)
+  const seat = seatState.seatOf(short)
   const answered = seat.lastAnswer
   const answer: json.Value = answered != null && answered.kind == "map" ? answered : skeletonAnswer(rec)
   const now = clock.now()
-  seat.lastFactsAtMs = Math.max(now, seat.lastFactsAtMs + 1)
-  const entry = seatState.rosterRow(short)
   let facts: Map<string, json.Value> = new Map()
   facts.set("schema", num(1))
   facts.set("sessionId", str(rec.sessionId))
-  facts.set("atMs", num(seat.lastFactsAtMs))
+  facts.set("atMs", num(0))
   let box: json.Value = null
   if (answer != null && answer.kind == "map") {
     for (const [key, value] of answer.map) {
@@ -114,7 +114,6 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
       facts.set("turnOpenedAt", num(openedAt))
     }
   }
-  const saturnFacts = saturn.saturnFactsOf(rec)
   const schedules = saturnFacts.schedules
   if (schedules != null) {
     facts.set("schedules", jsonOf(json.stringify(schedules)))
@@ -130,10 +129,13 @@ function publishSeatFacts(short: string) uses files, shell, screen, network, clo
   if (runnerFact != null) {
     facts.set("runner", jsonOf(json.stringify(runnerFact)))
   }
-  seat.lastBusy = busy
-  seatState.putSeat(seat)
+  const atMs = seatState.factsStamped(short, now, busy)
+  facts.set("atMs", num(atMs))
   seatState.publishActivity(short, null)
   seatProjections.publish(seatProjections.sessionFactsDir(null), seatProjections.sessionFactsPath(rec.sessionId, null), json.stringify({ kind: "map", map: facts }))
+  if (seatState.seatOf(short).lastFactsAtMs != atMs) {
+    publishSeatFacts(short)
+  }
 }
 
 door function armDebounce(short: string): bool {

@@ -1,6 +1,6 @@
 type Note =
   | { kind: "chat" }
-  | { kind: "begin", turn: int, build: string, setting: string, line: string, parts: dialog.Part[], effort?: string }
+  | { kind: "begin", turn: int, build: string, setting: string, line: string, parts: dialog.Part[], effort?: string, id?: string }
   | { kind: "end", turn: int, status: int, user: int, model: int, turns: dialog.Turn[] }
   | { kind: "part", turn: int, user: int, model: int, turns: dialog.Turn[] }
   | { kind: "prune", at: int, replacements: pruneToolResults.Replaced[] }

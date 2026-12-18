@@ -6,38 +6,37 @@ function num(n: int): json.Value {
   return { kind: "int", int: n }
 }
 
-function usageFacts(history: dialog.Turn[], model: string): json.Value {
-  let input = 0
-  let output = 0
-  let cached = 0
-  let written = 0
-  for (const turn of history) {
-    const usage = turn.usage
-    if (turn.role == "assistant" && usage != null) {
-      input += usage.input > 0 ? usage.input : 0
-      output += usage.output > 0 ? usage.output : 0
-      cached += usage.cached > 0 ? usage.cached : 0
-      written += usage.written > 0 ? usage.written : 0
-    }
+function valueOf(text: string): json.Value {
+  try {
+    return json.parse(text)
+  } catch {
+    return null
   }
-  const fill = contextUsageLive.getLiveContextUsage(history, model)
+}
+
+function usageFacts(history: dialog.Turn[], model: string): json.Value uses files, shell, clock {
+  const fill = contextWindowContextFill.contextFillView(history, model)
   let context: Map<string, json.Value> = new Map()
   context.set("model", str(model))
-  context.set("window", num(fill.window))
-  const used = fill.usedTokens
-  if (used != null) {
-    context.set("usedTokens", num(used))
-  }
-  const pct = fill.usedPct
-  if (pct != null) {
-    context.set("usedPct", num(pct))
+  const filled = valueOf(json.stringify(fill))
+  if (filled != null && filled.kind == "map") {
+    for (const [key, value] of filled.map) {
+      context.set(key, value)
+    }
   }
   let out: Map<string, json.Value> = new Map()
-  out.set("totalInputTokens", num(input))
-  out.set("totalOutputTokens", num(output))
-  out.set("totalCacheReadInputTokens", num(cached))
-  out.set("totalCacheCreationInputTokens", num(written))
-  out.set("hasUnknownModelCost", { kind: "bool", bool: true })
+  out.set("totalCostUSD", valueOf(`${processState.getTotalCostUSD()}`))
+  out.set("totalAPIDurationMs", num(processState.getTotalAPIDuration()))
+  out.set("totalDurationMs", num(processState.getTotalDuration()))
+  out.set("totalLinesAdded", num(processState.getTotalLinesAdded()))
+  out.set("totalLinesRemoved", num(processState.getTotalLinesRemoved()))
+  out.set("totalInputTokens", num(processState.getTotalInputTokens()))
+  out.set("totalOutputTokens", num(processState.getTotalOutputTokens()))
+  out.set("totalCacheReadInputTokens", num(processState.getTotalCacheReadInputTokens()))
+  out.set("totalCacheCreationInputTokens", num(processState.getTotalCacheCreationInputTokens()))
+  out.set("hasUnknownModelCost", { kind: "bool", bool: processState.hasUnknownModelCost() })
+  out.set("unpricedTurns", num(processState.getTotalUnpricedTurns()))
+  out.set("modelSpend", valueOf(json.stringify(modelSpendFacts.sessionModelSpendRows())))
   out.set("context", { kind: "map", map: context })
   return { kind: "map", map: out }
 }
@@ -61,14 +60,34 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
     queue.push({ kind: "map", map: row })
   }
   const history: dialog.Turn[] = live.record == "" ? [] : transcriptReader.history(live.record)
+  const override = processState.getEngineModelOverride()
   let out: Map<string, json.Value> = new Map()
-  out.set("model", { kind: "map", map: { effective: str(live.selector), setting: null } })
+  out.set("model", { kind: "map", map: { effective: str(live.selector), setting: override == null ? null : str(override) } })
   out.set("usage", usageFacts(history, live.selector))
+  out.set("identity", { kind: "map", map: { firstPartyApi: { kind: "bool", bool: false }, consoleBilling: { kind: "bool", bool: false }, claudeAiBilling: { kind: "bool", bool: false }, accountEmail: null } })
+  out.set("skills", { kind: "list", list: [] })
+  out.set("mcp", { kind: "list", list: [] })
   out.set("permissionMode", str(live.mode))
+  const target = live.target
+  if (target != null) {
+    const sent = seatProjections.effortSentOf(modelEffort.resolveEffortTruth(target, live.effort))
+    out.set("effortSent", sent == null ? null : str(sent))
+  }
+  out.set("spawnSwitches", valueOf(json.stringify(spawnSwitches.spawnSwitchFacts())))
   const cwd = processState.getOriginalCwd()
-  out.set("workspace", { kind: "map", map: { cwd: str(cwd), originalCwd: str(cwd), projectRoot: str(cwd) } })
+  out.set("workspace", { kind: "map", map: { cwd: str(filesCwd.getCwd("")), originalCwd: str(cwd), projectRoot: str(cwd) } })
   out.set("queue", { kind: "list", list: queue })
   out.set("work", { kind: "list", list: [] })
   out.set("pauseGate", { kind: "map", map: { paused: { kind: "bool", bool: false }, parked: num(0) } })
-  return { kind: "map", map: out }
+  out.set("notices", valueOf(json.stringify(unreadLedger.noticeRows())))
+  const edits = sessionScheduleBridge.takePendingScheduleEdits()
+  if (edits.length > 0) {
+    out.set("pendingScheduleEdits", valueOf(json.stringify(edits)))
+  }
+  out.set("streamIdleTimeoutMs", num(streamIdleBudget.streamIdleTimeoutMsForRoute(routeLaw.declaredRouteOf(live.selector), null)))
+  const tree = artifactIdentity.runningBuildTree()
+  if (tree != null) {
+    out.set("buildTree", str(tree))
+  }
+  return seatWire.sessionFactsToWire({ kind: "map", map: out })
 }

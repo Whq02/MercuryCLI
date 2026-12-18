@@ -66,6 +66,20 @@ door function putSeat(seat: SeatState) {
   seats.set(seat.short, seat)
 }
 
+door function factsStamped(short: string, now: int, busy: bool): int {
+  let seat = seats.get(short) ?? freshSeat(short, seatGenerations.get(short) ?? 0)
+  seat.lastFactsAtMs = Math.max(now, seat.lastFactsAtMs + 1)
+  seat.lastBusy = busy
+  seats.set(short, seat)
+  return seat.lastFactsAtMs
+}
+
+door function sessionNoted(short: string, sessionId: string | null) {
+  let seat = seats.get(short) ?? freshSeat(short, seatGenerations.get(short) ?? 0)
+  seat.sessionId = sessionId
+  seats.set(short, seat)
+}
+
 door function hasSeat(short: string): bool {
   return seats.has(short)
 }

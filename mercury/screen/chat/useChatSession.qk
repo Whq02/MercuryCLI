@@ -110,7 +110,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
     for (const raw of ended) {
       parts.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw), meta: true, attachment: "queued_command" })
     }
-    request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request, "", note.line), ...note.parts, ...started], at: clock.now() })
+    request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request, "", note.line), ...note.parts, ...started], at: clock.now(), id: note.id })
     makeRequest.opened(session, request.history)
     status = agentLoop.answer(target, request, session, allowed)
     if (status != 0 && request.history.length == session.fold.recorded + 1 && session.fold.openerAt == session.fold.recorded) {
@@ -139,7 +139,7 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
   sessionStart.runSessionStartHooks(transcriptReader.past(record).history.length > 0 ? "resumed" : "new", processState.getSessionId(), selector)
   const hooked = sessionStart.takeFirstPrompt()
   lineage.asked(text, clock.now())
-  const kept = startTurn.run(target, selector, allowCommands, opened, text, [...(hooked == null ? [] : [dialog.text(hooked)]), dialog.text(text)])
+  const kept = startTurn.run(target, selector, allowCommands, opened, text, [...(hooked == null ? [] : [dialog.text(hooked)]), dialog.text(text)], "")
   crew.close()
   left(record, kept == null ? 70 : kept.status)
   sessionStart.runSessionEndHooks("quit", processState.getSessionId())

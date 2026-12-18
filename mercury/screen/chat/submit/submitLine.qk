@@ -71,7 +71,7 @@ function entered(target: route.Target, selector: string, allowCommands: bool, mu
 function sent(target: route.Target, selector: string, allowCommands: bool, mut chatting: chat.Chatting, line: string, parts: dialog.Part[]): bool uses files, shell, screen, network, clock, random, secrets {
   let kept = chatting.kept
   kept.effort = modelEffort.resolveEffortTruth(target, chatting.effort).wire
-  const next = startTurn.run(target, selector, allowCommands, kept, line, parts)
+  const next = startTurn.run(target, selector, allowCommands, kept, line, parts, "")
   if (next == null) {
     return false
   }

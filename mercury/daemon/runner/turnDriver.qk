@@ -52,7 +52,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   if (item.kind == "prompt") {
     fileHistory.fileHistoryMakeSnapshot(item.id != "" ? item.id : turnId)
   }
-  const ran = startTurn.run(target, live.selector, live.allowed, kept, item.text, item.parts)
+  const ran = startTurn.run(target, live.selector, live.allowed, kept, item.text, item.parts, item.kind == "prompt" ? item.id : "")
   const status = ran == null ? 70 : ran.status
   if (status == 0) {
     runnerRows.settled("completed", null, clock.now())
