@@ -6,47 +6,47 @@ type Outcome = { stdout: string, code: int }
 let systemContexts: Map<string, string[][]> = new Map()
 let userContexts: Map<string, string[][]> = new Map()
 
-function gitOutcome(command: string): Outcome uses shell {
+function gitOutcome(cwd: string, args: string[]): Outcome uses shell {
   try {
-    const said = shell.run(command, GIT_LIMIT)
+    const said = shell.run(["git", "-C", cwd, ...args], { timeout: GIT_LIMIT })
     return said.code == 0 ? { stdout: said.stdout.trim(), code: 0 } : { stdout: "", code: said.code }
   } catch (e: shell.TimedOut | shell.NotStarted) {
     return { stdout: "", code: -1 }
   }
 }
 
-function getIsGit(): bool uses files, shell {
-  return gitRoot.findGitRoot(filesCwd.getCwd("")) != null
+function getIsGit(seat: string = ""): bool uses files, shell {
+  return gitRoot.findGitRoot(filesCwd.getCwd(seat)) != null
 }
 
-function getBranch(): string uses shell {
-  const branch = gitOutcome("git rev-parse --abbrev-ref HEAD").stdout
+function getBranch(cwd: string): string uses shell {
+  const branch = gitOutcome(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout
   return branch == "" ? "HEAD" : branch
 }
 
-function getDefaultBranch(): string uses shell {
-  const symbolic = gitOutcome("git symbolic-ref refs/remotes/origin/HEAD")
+function getDefaultBranch(cwd: string): string uses shell {
+  const symbolic = gitOutcome(cwd, ["symbolic-ref", "refs/remotes/origin/HEAD"])
   if (symbolic.code == 0 && symbolic.stdout.startsWith("refs/remotes/origin/")) {
     return symbolic.stdout.slice(20)
   }
   for (const candidate of ["main", "master"]) {
-    if (gitOutcome(`git rev-parse --verify --quiet refs/remotes/origin/${candidate}`).code == 0) {
+    if (gitOutcome(cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${candidate}`]).code == 0) {
       return candidate
     }
   }
   return "main"
 }
 
-function getGitStatus(): string | null uses files, shell {
-  if (!getIsGit()) {
+function getGitStatus(seat: string = ""): string | null uses files, shell {
+  if (!getIsGit(seat)) {
     return null
   }
-  const cwd = filesCwd.getCwd("")
-  const currentBranch = getBranch()
-  const mainBranch = getDefaultBranch()
-  const status = gitOutcome(["git --no-optional-locks status --short", ...projectBoundary.projectScopePathspec(cwd)].join(" "))
-  const log = gitOutcome("git --no-optional-locks log --oneline -n 5").stdout
-  const gitUser = gitOutcome("git config user.name").stdout
+  const cwd = filesCwd.getCwd(seat)
+  const currentBranch = getBranch(cwd)
+  const mainBranch = getDefaultBranch(cwd)
+  const status = gitOutcome(cwd, ["--no-optional-locks", "status", "--short", ...projectBoundary.projectScopePathspec(cwd)])
+  const log = gitOutcome(cwd, ["--no-optional-locks", "log", "--oneline", "-n", "5"]).stdout
+  const gitUser = gitOutcome(cwd, ["config", "user.name"]).stdout
   let statusBody = ""
   if (status.code != 0) {
     statusBody = prompts.GIT_STATUS_NOT_READ
@@ -85,13 +85,13 @@ door function clearContexts() {
   userContexts = new Map()
 }
 
-function getSystemContext(): string[][] uses files, shell {
-  const key = filesCwd.getCwd("")
+function getSystemContext(seat: string = ""): string[][] uses files, shell {
+  const key = filesCwd.getCwd(seat)
   const known = knownSystem(key)
   if (known != null) {
     return known
   }
-  const gitStatus = gitSettings.shouldIncludeGitInstructions() ? getGitStatus() : null
+  const gitStatus = gitSettings.shouldIncludeGitInstructions() ? getGitStatus(seat) : null
   const rules = gitStatus == null ? "" : gitRules.gitRulesText()
   let result: string[][] = []
   if (gitStatus != null) {
