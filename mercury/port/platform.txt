@@ -69,3 +69,4 @@ src/platform/text/diff.ts -> mercury/platform/text/diff.qk
 src/platform/storage/yaml.ts -> mercury/platform/storage/yaml.qk
 src/platform/text/frontmatterParser.ts -> mercury/platform/text/frontmatterParser.qk
 src/platform/settings/markdownConfigLoader.ts -> mercury/platform/settings/markdownConfigLoader.qk (NotYet inside)
+src/platform/product/product.ts -> mercury/platform/product/product.qk

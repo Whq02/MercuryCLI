@@ -1,0 +1,34 @@
+const RUN_OUTPUT_OPTIONS = ["--format", "--input", "--partial"]
+
+const INTERACTIVE_BOOT_OPTIONS = ["--chat", "--concourse-off", "--concourse-on", "--multiplex", "--pr"]
+
+function versionLine(): string {
+  return `Mercury ${product.MERCURY_VERSION}`
+}
+
+function notBuilt(what: string, waits: string): string {
+  return `${what} is not built yet \u{2014} waits for ${waits}`
+}
+
+function effortInvalid(value: string): string {
+  return effortLadder.normalizeEffortLevelString(value) == null ? effortLadder.parseCliEffortRefusal(value) : ""
+}
+
+function projectInvalid(value: string): string {
+  const spaced = value.includes(" ") || value.includes("\t") || value.includes("\n")
+  return `--project goes before the command word, not after it: ${product.binaryName()} --project ${spaced ? json.stringify(value) : value} run \u{2026}`
+}
+
+function maxTurnsRefusal(value: string): string {
+  const parsed = parseNumber(value.trim())
+  return parsed == null || parsed < 1 || parsed > 1e15 || Math.floor(parsed) != parsed ? `--max-turns must be a positive integer (got '${value}')` : ""
+}
+
+function budgetRefusal(value: string): string {
+  const parsed = parseNumber(value.trim())
+  return parsed == null || parsed <= 0 ? "--budget must be a positive number greater than 0" : ""
+}
+
+function maxTimeRefusal(value: string): string {
+  return deadline.timeSpanMsOf(value) == null ? `--max-time must be a span of time in seconds or with a unit s, m or h (600, 90s, 10m, 1h30m); got '${value}'` : ""
+}

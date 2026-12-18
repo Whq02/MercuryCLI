@@ -1,0 +1,122 @@
+function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]>, runMode: bool, argv: string[]): int uses files, shell, screen, network, clock, random, secrets, memory {
+  if (commandLine.on(opts, "version") || opts.has("V")) {
+    screen.print(cli.versionLine())
+    return 0
+  }
+  const headless = runMode || !screen.isTerminal()
+  if (!runMode && headless && screen.canAsk()) {
+    screen.error("stdout is not attached to a terminal, so this run is non-interactive. Pass run to silence this note, or attach a terminal to get the interactive session.")
+  }
+  if (headless && !runMode && !screen.canAsk() && argv.length == 1 && argv[0] == inputPromptArg && bare(argv[0])) {
+    screen.error(`unknown command: ${argv[0]} \u{2014} ${product.binaryName()} --help lists every command; to send it as a prompt: ${product.binaryName()} run -- "${argv[0]}"`)
+    return 2
+  }
+  for (const refusal of [commandLine.on(opts, "multiplex") && !opts.has("worktree") ? "--multiplex requires --worktree" : "", bootFlags.refuseResumeClashes(opts, runMode), bootFlags.refuseModeAndBriefClashes(opts, runMode), bootFlags.readRunFormats(opts, runMode)]) {
+    if (refusal != "") {
+      screen.error(refusal)
+      return 2
+    }
+  }
+  for (const each of rootOptions.OPTIONS) {
+    const waits = each.waits
+    const s = commandLine.shape(each)
+    if (waits != null && opts.has(s.key) && !(s.key == "mode" && commandLine.text(opts, "mode") == "sovereign")) {
+      screen.error(cli.notBuilt(s.long == "" ? s.short : s.long, waits))
+      return 1
+    }
+  }
+  const named = commandLine.text(opts, "model")
+  if (named != null) {
+    processState.setEngineModelOverride(named == "default" ? engineModel.getDefaultEngineModelSetting() : named)
+  }
+  let prompt = inputPromptArg
+  if (runMode && prompt == "-") {
+    prompt = null
+  }
+  if (headless && !screen.canAsk()) {
+    const collected = runPrompt.readStdinWithPeek(!runMode ? 3000 : prompt == null ? -1 : 1000)
+    if (collected == null && prompt == null) {
+      if (runMode) {
+        screen.error(`${product.binaryName()} run could not read its prompt from stdin`)
+        return 1
+      }
+      screen.error("No stdin data arrived within 3s; proceeding without piped input. Redirect from the null device to skip the wait, or keep the pipe open longer to include its data.")
+    }
+    if (collected != null && collected != "") {
+      prompt = prompt == null || prompt == "" ? collected : runMode ? `${prompt}\n\n<stdin>\n${collected}${collected.endsWith("\n") ? "" : "\n"}</stdin>` : `${prompt}\n${collected}`
+    }
+  }
+  const request = main.launch(opts)
+  if (!headless) {
+    if (prompt != null) {
+      screen.error(cli.notBuilt("a prompt to start the chat with", "screen/chat (the chat's first message)"))
+      return 1
+    }
+    return main.ended(session(request, null, named != null))
+  }
+  if (prompt == null) {
+    const swallowed = bootFlags.refuseSwallowedPrompt(opts, argv.at(-1) ?? "")
+    if (swallowed != "") {
+      screen.error(swallowed)
+      return 2
+    }
+  }
+  if (prompt == null || prompt.trim() == "") {
+    screen.error(runMode ? runPrompt.refuseEmptyRunPrompt(opts) : "No prompt reached run: give one as the argument or on stdin")
+    return runMode ? 2 : 1
+  }
+  return main.ended(session(request, prompt, named != null))
+}
+
+function session(request: main.Launch, prompt: string | null, named: bool): int uses files, shell, screen, network, clock, random, secrets, memory {
+  let chosen = ""
+  if (prompt == null && request.message == null) {
+    const landing = BootSplashScreen.BootSplashScreen()
+    if (landing.kind == "quit") {
+      return 0
+    }
+    chosen = landing.record
+  }
+  let opened: callModelRouter.Opened | null = null
+  try {
+    opened = callModelRouter.resolve(engineModel.getEngineModel(), "")
+  } catch (e: callModelRouter.Refused) {
+    if (named && prompt != null) {
+      screen.error(callModelRouter.words(e))
+      return 1
+    }
+    opened = callModelRouter.resolve(engineModel.getDefaultEngineModel(), "") catch (e: callModelRouter.Refused) {
+      screen.error(callModelRouter.words(e))
+      return 2
+    }
+  }
+  if (opened == null) {
+    return 2
+  }
+  let record: string | null = chosen
+  if (chosen == "") {
+    record = transcriptsPaths.begin()
+  }
+  if (record == null) {
+    screen.error("Cannot keep this session: no home folder is set.")
+    return 1
+  }
+  if (!main.enroll()) {
+    return 1
+  }
+  if (request.confining) {
+    toolExecution.confine()
+  }
+  return main.converse(opened.target, opened.selector, record, modelCommand.setting(opened.target, opened.selector, !request.asking), { ...request, message: prompt ?? request.message })
+}
+
+function bare(word: string): bool {
+  for (let i = 0; i < word.length; i += 1) {
+    const c = word[i]
+    const letter = (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
+    if (!letter && (i == 0 || !((c >= "0" && c <= "9") || c == "_" || c == "-"))) {
+      return false
+    }
+  }
+  return word != ""
+}

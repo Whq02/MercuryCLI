@@ -1,0 +1,5 @@
+const MERCURY_VERSION = "1.1.9"
+
+function binaryName(): string {
+  return "quicksilver"
+}

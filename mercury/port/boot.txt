@@ -1,3 +1,12 @@
 src/boot/main/sessionChoices.ts -> mercury/boot/main/sessionChoices.qk
 src/boot/process-state/processState.ts -> mercury/boot/process-state/processState.qk
 src/boot/process-state/typingActivity.ts -> mercury/boot/process-state/typingActivity.qk
+src/boot/main/cli.ts -> mercury/boot/main/cli.qk
+src/boot/main/rootOptions.ts -> mercury/boot/main/rootOptions.qk
+src/boot/main/commandLine.ts -> mercury/boot/main/commandLine.qk
+src/boot/main/sessionDoors.ts -> mercury/boot/main/sessionDoors.qk
+src/boot/main/bootFlags.ts -> mercury/boot/main/bootFlags.qk
+src/boot/main/runPrompt.ts -> mercury/boot/main/runPrompt.qk
+src/boot/main/defaultAction.ts -> mercury/boot/main/defaultAction.qk
+src/boot/entrypoints/commandHelp.ts -> mercury/boot/entrypoints/commandHelp.qk
+src/boot/sessionArgs.ts -> not needed: the command line is read once, by commandLine.qk

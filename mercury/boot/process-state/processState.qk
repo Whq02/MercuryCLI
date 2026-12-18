@@ -4,6 +4,7 @@ type SectionKeyed = { key: string, value: string | null }
 
 let sessionId = ""
 let isInteractive = false
+let engineModelOverride: string | null = null
 let systemPromptSectionCache: SectionEntry[] = []
 
 door function getSessionId(): string uses random {
@@ -27,6 +28,14 @@ door function getIsNonInteractiveSession(): bool {
 
 door function setIsInteractive(value: bool) {
   isInteractive = value
+}
+
+door function getEngineModelOverride(): string | null {
+  return engineModelOverride
+}
+
+door function setEngineModelOverride(model: string | null) {
+  engineModelOverride = model
 }
 
 function getOriginalCwd(): string uses shell {

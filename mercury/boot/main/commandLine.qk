@@ -1,0 +1,285 @@
+type Option = {
+  flags: string,
+  words: string,
+  hidden?: bool,
+  choices?: string[],
+  initial?: string,
+  repeats?: bool,
+  invalid?: (value: string) => string,
+  refuse?: (value: string) => string,
+  waits?: string,
+}
+
+type Term = {
+  term: string,
+  words: string,
+  hidden?: bool,
+  page?: () => Page,
+  waits?: string,
+}
+
+type Page = { usage: string, words: string, arguments: string[][], options: Option[], commands: Term[] }
+
+type Shape = { short: string, long: string, key: string, required: bool, optional: bool, variadic: bool, negate: bool }
+
+type Parsed = { given: Map<string, string[]>, operands: string[], unknown: string[], fault: string }
+
+const HELP: Option = { flags: "-h, --help", words: "Show help" }
+
+function shape(option: Option): Shape {
+  let short = ""
+  let long = ""
+  for (const part of option.flags.split(" ")) {
+    const flag = part.endsWith(",") ? part.slice(0, part.length - 1) : part
+    if (flag.startsWith("--")) {
+      long = flag
+    } else if (flag.startsWith("-")) {
+      short = flag
+    }
+  }
+  const negate = long.startsWith("--no-")
+  const name = long == "" ? short.slice(1) : long.slice(negate ? 5 : 2)
+  let key = ""
+  for (let i = 0; i < name.length; i += 1) {
+    key += name[i] == "-" ? "" : i > 0 && name[i - 1] == "-" ? name[i].toUpperCase() : name[i]
+  }
+  return { short, long, key, required: option.flags.includes("<"), optional: option.flags.includes("["), variadic: option.flags.endsWith("...>") || option.flags.endsWith("...]"), negate }
+}
+
+function find(options: Option[], flag: string): Option | null {
+  for (const each of options) {
+    const s = shape(each)
+    if (s.short == flag || s.long == flag) {
+      return each
+    }
+  }
+  return null
+}
+
+function maybe(arg: string): bool {
+  return arg.length > 1 && arg[0] == "-"
+}
+
+function take(mut given: Map<string, string[]>, option: Option, value: string): string {
+  const choices = option.choices
+  if (choices != null && !choices.includes(value)) {
+    return `error: option '${option.flags}' argument '${value}' is invalid. Allowed choices are ${choices.join(", ")}.`
+  }
+  const invalid = option.invalid
+  if (invalid != null) {
+    const why = invalid(value)
+    if (why != "") {
+      return `error: option '${option.flags}' argument '${value}' is invalid. ${why}`
+    }
+  }
+  const refuse = option.refuse
+  if (refuse != null) {
+    const why = refuse(value)
+    if (why != "") {
+      return why
+    }
+  }
+  const s = shape(option)
+  const had = given.get(s.key)
+  given.set(s.key, had != null && (s.variadic || option.repeats == true) ? had.concat([value]) : [value])
+  return ""
+}
+
+function parse(options: Option[], commands: string[], args: string[]): Parsed {
+  let given: Map<string, string[]> = new Map()
+  let operands: string[] = []
+  let unknown: string[] = []
+  let lost = false
+  let open: Option | null = null
+  let pending = ""
+  let i = 0
+  while (pending != "" || i < args.length) {
+    let arg = pending
+    pending = ""
+    if (arg == "") {
+      arg = args[i]
+      i += 1
+    }
+    if (arg == "--") {
+      if (lost) {
+        unknown.push(arg)
+      }
+      for (const left of args.slice(i, args.length)) {
+        if (lost) {
+          unknown.push(left)
+        } else {
+          operands.push(left)
+        }
+      }
+      break
+    }
+    if (open != null && !maybe(arg)) {
+      const fault = take(given, open, arg)
+      if (fault != "") {
+        return { given, operands, unknown, fault }
+      }
+      continue
+    }
+    open = null
+    const known = maybe(arg) ? find(options, arg) : null
+    if (known != null) {
+      const s = shape(known)
+      let fault = ""
+      if (s.required) {
+        if (i >= args.length) {
+          return { given, operands, unknown, fault: `error: option '${known.flags}' argument missing` }
+        }
+        fault = take(given, known, args[i])
+        i += 1
+      } else if (s.optional && i < args.length && !maybe(args[i])) {
+        fault = take(given, known, args[i])
+        i += 1
+      } else {
+        given.set(s.key, s.negate ? ["false"] : [])
+      }
+      if (fault != "") {
+        return { given, operands, unknown, fault }
+      }
+      open = s.variadic ? known : null
+      continue
+    }
+    const combined = arg.length > 2 && arg[0] == "-" && arg[1] != "-" ? find(options, `-${arg[1]}`) : null
+    if (combined != null) {
+      const s = shape(combined)
+      if (s.required || s.optional) {
+        const fault = take(given, combined, arg.slice(2))
+        if (fault != "") {
+          return { given, operands, unknown, fault }
+        }
+      } else {
+        given.set(s.key, [])
+        pending = `-${arg.slice(2)}`
+      }
+      continue
+    }
+    const cut = arg.startsWith("--") ? arg.indexOf("=") : -1
+    const assigned = cut > 2 ? find(options, arg.slice(0, cut)) : null
+    if (assigned != null && (shape(assigned).required || shape(assigned).optional)) {
+      const fault = take(given, assigned, arg.slice(cut + 1))
+      if (fault != "") {
+        return { given, operands, unknown, fault }
+      }
+      continue
+    }
+    if (maybe(arg)) {
+      lost = true
+    }
+    if (operands.length == 0 && unknown.length == 0 && commands.includes(arg)) {
+      operands.push(arg)
+      for (const left of args.slice(i, args.length)) {
+        unknown.push(left)
+      }
+      break
+    }
+    if (lost) {
+      unknown.push(arg)
+    } else {
+      operands.push(arg)
+    }
+  }
+  return { given, operands, unknown, fault: "" }
+}
+
+function on(given: Map<string, string[]>, key: string): bool {
+  const found = given.get(key)
+  return found != null && !(found.length == 1 && found[0] == "false")
+}
+
+function text(given: Map<string, string[]>, key: string): string | null {
+  const found = given.get(key)
+  return found == null || found.length == 0 ? null : found[found.length - 1]
+}
+
+function list(given: Map<string, string[]>, key: string): string[] {
+  return given.get(key) ?? []
+}
+
+function merged(root: Map<string, string[]>, own: Map<string, string[]>): Map<string, string[]> {
+  let all: Map<string, string[]> = new Map()
+  for (const key of root.keys()) {
+    all.set(key, list(root, key))
+  }
+  for (const key of own.keys()) {
+    all.set(key, key == "extension" ? list(root, key).concat(list(own, key)) : list(own, key))
+  }
+  return all
+}
+
+function helpAsked(args: string[]): bool {
+  return args.includes("-h") || args.includes("--help")
+}
+
+function unknownOption(flag: string, options: Option[]): string {
+  let candidates: string[] = []
+  for (const each of options.concat([HELP])) {
+    const long = shape(each).long
+    if (each.hidden != true && long != "" && !candidates.includes(long)) {
+      candidates.push(long)
+    }
+  }
+  return `error: unknown option '${flag}'${flag.startsWith("--") ? suggest(flag.slice(2), candidates.map(each => each.slice(2))) : ""}`
+}
+
+function excess(command: string, expected: int, got: string[]): string {
+  return `error: too many arguments${command == "" ? "" : ` for '${command}'`}. Expected ${expected} argument${expected == 1 ? "" : "s"} but got ${got.length}: ${got.join(", ")}.`
+}
+
+function distance(a: string, b: string): int {
+  if (a.length - b.length > 3 || b.length - a.length > 3) {
+    return a.length > b.length ? a.length : b.length
+  }
+  let d: int[][] = []
+  for (let i = 0; i <= a.length; i += 1) {
+    let row: int[] = [i]
+    for (let j = 1; j <= b.length; j += 1) {
+      row.push(i == 0 ? j : 0)
+    }
+    d.push(row)
+  }
+  for (let j = 1; j <= b.length; j += 1) {
+    for (let i = 1; i <= a.length; i += 1) {
+      let best = d[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)
+      if (d[i - 1][j] + 1 < best) {
+        best = d[i - 1][j] + 1
+      }
+      if (d[i][j - 1] + 1 < best) {
+        best = d[i][j - 1] + 1
+      }
+      if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] && d[i - 2][j - 2] + 1 < best) {
+        best = d[i - 2][j - 2] + 1
+      }
+      d[i][j] = best
+    }
+  }
+  return d[a.length][b.length]
+}
+
+function suggest(word: string, candidates: string[]): string {
+  let similar: string[] = []
+  let best = 3
+  for (const candidate of candidates) {
+    if (candidate.length <= 1) {
+      continue
+    }
+    const far = distance(word, candidate)
+    const length = word.length > candidate.length ? word.length : candidate.length
+    if ((length - far) * 10 > length * 4) {
+      if (far < best) {
+        best = far
+        similar = [candidate]
+      } else if (far == best) {
+        similar.push(candidate)
+      }
+    }
+  }
+  similar.sort()
+  if (similar.length > 1) {
+    return `\n(Did you mean one of ${similar.map(each => `--${each}`).join(", ")}?)`
+  }
+  return similar.length == 1 ? `\n(Did you mean --${similar[0]}?)` : ""
+}
