@@ -311,7 +311,11 @@ function reference(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int
     ilist.load(p, ast.home(t, ref))
   }
   if (decl != tag.FIELD && (t.nodes[ref].m & 15) == builtin.SHARED && ((t.nodes[id].m & 16) == 0 || (t.nodes[id].m & 15) != 0)) {
-    ilist.call(p, closures.shared(t, ref) ? "rt_share.pin" : "rt_share.mark", 1)
+    if (closures.shared(t, ref)) {
+      holds.held(p)
+    } else {
+      ilist.call(p, "rt_share.mark", 1)
+    }
   }
 }
 

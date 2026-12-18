@@ -5,13 +5,6 @@ function mark(ptr: int): int {
   return ptr
 }
 
-function pin(ptr: int): int {
-  if (ptr != 0 && load(ptr + layout.SHARED) == 0) {
-    store(ptr + layout.SHARED, 1)
-  }
-  return ptr
-}
-
 function gain(ptr: int): int {
   if (ptr != 0) {
     const held = load(ptr + layout.SHARED)
