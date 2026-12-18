@@ -910,3 +910,8 @@ src/screen/focused-session/useSessionSignInGate.ts -> mercury/screen/fullscreen-
 src/screen/renderer/terminal-session/terminalQuerier.ts -> mercury/screen/renderer/terminal-session/terminalQuerier.qk (with the probe App.tsx sends when the chat opens: XTVERSION, DECRQM 2026, the kitty flags, OSC 11 under MERCURY_WARM_BG and the width probe in one batch ended by DA1; the answers arrive as keys.feed's reply keys)
 src/screen/renderer/terminal-session/widthProbe.ts -> mercury/screen/renderer/terminal-session/widthProbe.qk
 src/screen/renderer/width-probe-table.ts -> library/compositor.qk (folded: widthMayDisagree is read where a row is written; an East Asian ambiguous character is never two columns here, so that class never decides)
+src/screen/mcp/mcpServerApproval.tsx -> mercury/screen/mcp/mcpServerApproval.qk (asked at launch after the settings check, as today's setupScreens)
+src/screen/mcp/MCPServerApprovalDialog.tsx -> mercury/screen/mcp/MCPServerApprovalDialog.qk
+src/screen/mcp/MCPServerMultiselectDialog.tsx -> mercury/screen/mcp/MCPServerMultiselectDialog.qk
+src/screen/mcp/MCPSettings.tsx -> mercury/commands/mcp/McpPopup.qk (folded: /mcp opens McpPopup itself)
+src/screen/mcp/MCPReconnect.tsx -> mercury/commands/mcp/mcpCommand.qk (folded: /mcp reconnect acts in the call and notes mcpActionLine)
