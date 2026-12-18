@@ -64,10 +64,12 @@ function shutdown() uses shell {
   }
 }
 
-function invoke(part: dialog.Part, allowed: bool, confined: bool, scope: string): dialog.Part uses files, shell, screen {
+const TOOL: tool.Tool = { name: "debug", description: prompts.DEBUG_DESCRIPTION, schema: prompts.debugSchema(LONGEST), call: toolExecution.debugging }
+
+function invoke(id: string, asked: json.Value, allowed: bool, confined: bool, scope: string): dialog.Part uses files, shell, screen {
   let s = idle()
   try {
-    const given = order(part.text)
+    const given = order(asked)
     const action = word(given, "action", "")
     const limit = number(given, "timeoutMs", WAIT, 1, LONGEST)
     let launch = ""
@@ -101,7 +103,7 @@ function invoke(part: dialog.Part, allowed: bool, confined: bool, scope: string)
       s.child = shell.start(adapter, { env: env, confine: confined })
     } else {
       if (action == "evaluate") {
-        const refusal = toolExecution.approve(`debug evaluate: ${part.text}`, allowed)
+        const refusal = toolExecution.approve(`debug evaluate: ${json.stringify(asked)}`, allowed)
         if (refusal != "") {
           fail Refused { why: refusal }
         }
@@ -109,35 +111,30 @@ function invoke(part: dialog.Part, allowed: bool, confined: bool, scope: string)
       s = resume(scope)
     }
     s.limit = limit
-    let result: dialog.Part = dialog.result(part.id, "", false)
+    let result: dialog.Part = dialog.result(id, "", false)
     try {
       const answer = action == "launch" ? opened(s, launch, wanted) : act(s, action, given)
-      result = dialog.result(part.id, answer, false)
+      result = dialog.result(id, answer, false)
     } catch (e: Refused) {
       if (action == "launch" || s.stopped == "" && s.ended == "") {
         halt(s)
       }
-      result = dialog.result(part.id, e.why, true)
+      result = dialog.result(id, e.why, true)
     }
     pause(scope, s)
     return result
   } catch (e: Refused) {
-    return dialog.result(part.id, e.why, true)
+    return dialog.result(id, e.why, true)
   } catch (e: shell.NotStarted) {
-    return dialog.result(part.id, prompts.adapterNotStarted(e.code, e.command), true)
+    return dialog.result(id, prompts.adapterNotStarted(e.code, e.command), true)
   }
 }
 
-function order(text: string): Map<string, json.Value> fails Refused {
-  try {
-    const given = json.parse(text)
-    if (given == null || given.kind != "map") {
-      fail Refused { why: prompts.DEBUG_OBJECT }
-    }
-    return given.map
-  } catch (e: json.BadJson) {
-    fail Refused { why: prompts.debugJson(e.at) }
+function order(given: json.Value): Map<string, json.Value> fails Refused {
+  if (given == null || given.kind != "map") {
+    fail Refused { why: prompts.DEBUG_OBJECT }
   }
+  return given.map
 }
 
 function word(given: Map<string, json.Value>, name: string, fallback: string): string fails Refused {

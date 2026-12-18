@@ -1,26 +1,28 @@
 const HANDED = ["screen", "clock", "random", "files", "shell", "network"]
 
-function call(part: dialog.Part, confined: bool): dialog.Part uses files, shell, clock {
-  const order = tools.order(part, "program") catch (e) {
-    return dialog.result(part.id, e.why, true)
+const TOOL: tool.Tool = { name: "quick", description: prompts.QUICK_DESCRIPTION, schema: prompts.quickSchema(tools.LONGEST), call: toolExecution.quick }
+
+function call(id: string, given: json.Value, confined: bool): dialog.Part uses files, shell, clock {
+  const order = tools.order(given, "program") catch (e) {
+    return dialog.result(id, e.why, true)
   }
   const host = targets.choose(files.target())
   if (host == null) {
-    return dialog.result(part.id, prompts.NO_TARGET, true)
+    return dialog.result(id, prompts.NO_TARGET, true)
   }
   const target = targets.limited(host, memoryLimit.built())
   const image = `.quick-${clock.ticks()}${target.system == "windows" ? ".exe" : ""}`
   const refusal = make(image, order.command, target) catch (e) {
-    return dialog.result(part.id, prompts.notBuilt(e.path), true)
+    return dialog.result(id, prompts.notBuilt(e.path), true)
   }
   if (refusal != "") {
-    return dialog.result(part.id, tools.cut(refusal), true)
+    return dialog.result(id, tools.cut(refusal), true)
   }
   const path = target.system == "windows" ? image : `./${image}`
   if (target.system == "macos" && !confined) {
-    return launch(part.id, path, order.limit)
+    return launch(id, path, order.limit)
   }
-  const answer = tools.execute(part.id, { command: path, limit: order.limit }, confined, "")
+  const answer = tools.execute(id, { command: path, limit: order.limit }, confined, "")
   discard(image)
   return answer
 }

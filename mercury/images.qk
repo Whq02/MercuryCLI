@@ -96,18 +96,18 @@ function body(target: route.Target, prompt: string, kind: string): string {
   return `{"model":${model},"prompt":${words},"n":1,"size":"1024x1024","output_format":"${kind}"}`
 }
 
-function invoke(part: dialog.Part, chat: route.Target): dialog.Part uses files, screen, network, clock, random, secrets {
+const TOOL: tool.Tool = { name: "image", description: prompts.IMAGE_DESCRIPTION, schema: prompts.IMAGE_SCHEMA, call: invoke }
+
+function invoke(given: json.Value, use: tool.Use): dialog.Part uses files, screen, network, clock, random, secrets {
   try {
-    return dialog.result(part.id, make(part, chat), false)
+    return dialog.result(use.id, make(given, use.target), false)
   } catch (e: tools.Refused) {
-    return dialog.result(part.id, tools.cut(e.why), true)
-  } catch (e: json.BadJson) {
-    return dialog.result(part.id, prompts.unreadable(e.at), true)
+    return dialog.result(use.id, tools.cut(e.why), true)
   }
 }
 
-door function make(part: dialog.Part, chat: route.Target): string uses files, screen, network, clock, random, secrets fails tools.Refused | json.BadJson {
-  const args = tools.only(json.parse(part.text), 2)
+door function make(given: json.Value, chat: route.Target): string uses files, screen, network, clock, random, secrets fails tools.Refused {
+  const args = tools.only(given, 2)
   const prompt = tools.field(args, "prompt")
   const path = tools.target(tools.field(args, "path"))
   const kind = format(path)

@@ -12,72 +12,42 @@ door function confined(): bool {
 }
 
 function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allowed: bool, target: route.Target, seat: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  let names: string[] = []
   for (const tool of offered) {
-    if (part.name == tool.name) {
-      chat.told(seat, `> ${source}: ${tool.name}`)
-      try {
-        if (part.name == "debug") {
-          return debugging(part, allowed)
-        }
-        if (part.name == "quick") {
-          return quick(part)
-        }
-        if (part.name == "Bash") {
-          return guarded(part, allowed, seat, offers(offered, "TaskStop"))
-        }
-        if (part.name == "image") {
-          return images.invoke(part, target)
-        }
-        if (part.name == "video") {
-          return video.call(part, target)
-        }
-        if (part.name == "Browser") {
-          return BrowserTool.call(part, allowed, seat)
-        }
-        if (part.name == "Monitor") {
-          return MonitorTool.call(part, seat, target)
-        }
-        return tools.invoke(part, seat)
-      } catch (e: Interrupted) {
-        return dialog.result(part.id, prompts.interrupted(tool.name), true)
-      }
-    }
+    names.push(tool.name)
   }
-  chat.told(seat, `> ${source}: unknown tool`)
-  return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
-}
-
-function offers(offered: dialog.Tool[], name: string): bool {
-  for (const tool of offered) {
-    if (tool.name == name) {
-      return true
-    }
+  if (!names.includes(part.name)) {
+    chat.told(seat, `> ${source}: unknown tool`)
+    return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
   }
-  return false
-}
-
-door function guarded(part: dialog.Part, allowed: bool, seat: string, stopOffered: bool): dialog.Part uses files, shell, screen, clock, random {
+  chat.told(seat, `> ${source}: ${part.name}`)
   try {
-    const input = BashTool.read(json.parse(part.text))
+    return tools.invoke(part, seat, allowed, target, names)
+  } catch (e: Interrupted) {
+    return dialog.result(part.id, prompts.interrupted(part.name), true)
+  }
+}
+
+door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random {
+  try {
+    const input = BashTool.read(given)
     const check = ruleBook.command(input.command)
     if (check.refusal != "") {
-      chat.told(seat, visible(input.command))
-      return dialog.result(part.id, check.refusal, true)
+      chat.told(use.seat, visible(input.command))
+      return dialog.result(use.id, check.refusal, true)
     }
-    const refusal = prompt(input.command, liveAllowed(allowed, seat) || check.granted, files.system(), seat)
+    const refusal = prompt(input.command, liveAllowed(use.allowed, use.seat) || check.granted, files.system(), use.seat)
     if (refusal != "") {
-      return dialog.result(part.id, refusal, true)
+      return dialog.result(use.id, refusal, true)
     }
-    return shellCall.bashCall(part.id, input, confined(), seat, stopOffered)
+    return shellCall.bashCall(use.id, input, confined(), use.seat, use.offered.includes("TaskStop"))
   } catch (e: tools.Refused) {
-    return dialog.result(part.id, prompts.toolUseError(e.why), true)
-  } catch (e: json.BadJson) {
-    return dialog.result(part.id, prompts.unreadable(e.at), true)
+    return dialog.result(use.id, prompts.toolUseError(e.why), true)
   }
 }
 
-door function debugging(part: dialog.Part, allowed: bool): dialog.Part uses files, shell, screen {
-  return debug.invoke(part, liveAllowed(allowed, ""), confined(), acp.current())
+door function debugging(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen {
+  return debug.invoke(use.id, given, liveAllowed(use.allowed, ""), confined(), acp.current())
 }
 
 function liveAllowed(allowed: bool, seat: string): bool {
@@ -118,8 +88,8 @@ door function prompt(command: string, allowed: bool, system: string, seat: strin
   return ""
 }
 
-door function quick(part: dialog.Part): dialog.Part uses files, shell, clock {
-  return codemode.call(part, confined())
+door function quick(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock {
+  return codemode.call(use.id, given, confined())
 }
 
 function visible(command: string): string {

@@ -17,3 +17,4 @@ prompts.qk merge=union
 screen/composer/useComposerState.qk merge=union
 dialog.qk merge=union
 engine/loop/turn/turnState.qk merge=union
+tools/kit/toolList.qk merge=union

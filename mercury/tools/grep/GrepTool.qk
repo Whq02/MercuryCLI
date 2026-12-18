@@ -1,3 +1,5 @@
+const TOOL: tool.Tool = { name: "Grep", description: prompts.GREP_DESCRIPTION, schema: prompts.GREP_SCHEMA, call: (given, use) => tool.answer(use, tools.cut(mapGrepResultToBlock(grepCall.grepCall(read(given), use.seat)))) }
+
 const DEFAULT_HEAD_LIMIT = 250
 const DEFAULT_PER_FILE_MATCHES = 25
 
