@@ -1,4 +1,4 @@
-type Admitted = { refusal: string, kind: string, target: route.Target }
+type Admitted = { refusal: string, kind: string, target: route.Target, notes?: string[] }
 
 function road(lane: string): laneRoad.LaneRoad | null {
   return laneRoads.LANE_ROADS.find(each => each.lane == lane)
@@ -26,7 +26,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
   }
   compatRoadCatalogue.readIfPending(target.family, now)
   const snapshot = compatRoadCatalogue.held(target.family)
-  const verdict = own == null ? pinned(target.family, label, id, snapshot) : own(id, snapshot)
+  const verdict = own == null ? pinned(target.family, label, id, snapshot, lane.pinsNote ?? false) : own(id, snapshot)
   if (verdict.refusal != "") {
     return { refusal: verdict.refusal, kind: verdict.kind, target }
   }
@@ -36,20 +36,21 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
     return { refusal: refused, kind: "bad_request", target }
   }
   const admitted = { ...target, model: verdict.model, variant: flags(lane, verdict.model), path: verdict.path ?? target.path, wire: verdict.wire ?? target.wire }
+  const notes = verdict.notes
   if (lane.nativeResponses == true && admitted.path.endsWith("/chat/completions") && toolEconomy.planToolPayload(request, request.model).form == "openrouter-native") {
-    return { refusal: "", kind: "", target: { ...admitted, wire: "responses", path: admitted.path.slice(0, admitted.path.length - "/chat/completions".length) + "/responses", variant: admitted.variant == "" ? "toolsearch" : admitted.variant + "+toolsearch" } }
+    return { refusal: "", kind: "", target: { ...admitted, wire: "responses", path: admitted.path.slice(0, admitted.path.length - "/chat/completions".length) + "/responses", variant: admitted.variant == "" ? "toolsearch" : admitted.variant + "+toolsearch" }, notes }
   }
-  return { refusal: "", kind: "", target: admitted }
+  return { refusal: "", kind: "", target: admitted, notes }
 }
 
-type Verdict = { refusal: string, kind: string, model: string, path?: string, wire?: string }
+type Verdict = { refusal: string, kind: string, model: string, path?: string, wire?: string, notes?: string[] }
 
 function credentialed(lane: string): bool uses secrets {
   const own = road(lane)?.signedIn
   return compatRoadAccounts.keyed(lane) || (own != null && own())
 }
 
-function pinned(family: string, label: string, id: string, snapshot: compatRoadCatalogue.Snapshot | null): Verdict {
+function pinned(family: string, label: string, id: string, snapshot: compatRoadCatalogue.Snapshot | null, noted: bool): Verdict {
   const listed = compatRoadCatalogue.listedModel(family, snapshot, id)
   const lastError = snapshot?.lastError ?? ""
   const refused = lastError.includes("refused the credential")
@@ -58,7 +59,8 @@ function pinned(family: string, label: string, id: string, snapshot: compatRoadC
   if (refused || !known) {
     return { refusal: empty(snapshot) ? catalogueBody.EMPTY_CATALOGUE : refused ? `${lastError} \u{2014} /logins ${family} replaces the key.` : `${label} model '${id}' is not on the available text list; /model refreshes it.`, kind: refused ? "auth" : "bad_request", model: id }
   }
-  return { refusal: "", kind: "", model: listed?.id ?? pin?.id ?? id }
+  const unlisted = noted && (snapshot == null || snapshot.models.length == 0)
+  return { refusal: "", kind: "", model: listed?.id ?? pin?.id ?? id, notes: unlisted ? [`${label} model list unavailable \u{2014} using the dated pins; the provider decides account access.`] : null }
 }
 
 function notOffered(lane: string, model: string, offered: string[]): string uses secrets {

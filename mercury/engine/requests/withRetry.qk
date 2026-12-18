@@ -103,6 +103,10 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       geminiUsageState.recordGeminiRateHeaders(fault.headers ?? reply.headers ?? new Map(), clock.now())
     }
   }
+  const noted = admitted.notes ?? []
+  if (noted.length > 0) {
+    reply.notes = noted
+  }
   if (refusalAsked != null && fault == null) {
     modelRefusal.clearModelRefusal(refusalAsked.id, refusalAsked.door)
   }

@@ -29,6 +29,7 @@ type LaneRoad = {
   policyFaultNote?: ((fault: dialog.Fault) => string uses files, shell fails shell.NotStarted),
   policy?: (() => json.Value uses files, shell fails shell.NotStarted),
   nativeResponses?: bool,
+  pinsNote?: bool,
   seen?: ((headers: Map<string, string>, status: int, stated: string, key: string, url: string, now: int) => void uses files, shell, network, clock, secrets fails shell.NotStarted),
   refault?: (fault: dialog.Fault, headers: Map<string, string>) => dialog.Fault,
 }
