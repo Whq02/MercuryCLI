@@ -53,7 +53,7 @@ function factPointer(hit: memoryVerbs.RecallHit, ms: ledgerPointers.Matcher[], s
   }
   const entry = row.entry
   const pinned = mnemeUsage.readPins(hit.dir).some(pin => pin.seq == seq)
-  return { id: hit.id, title: `${row.slug} \u{203a} ${row.heading} \u{b7} ${ledgerPointers.day(entry.time)} \u{b7} ${entry.source} \u{b7} ${ledgerPointers.matchesLine(ledgerPointers.matchedWords(entry.text, ms))}`, kind: pinned ? "ruling" : "fact", footnotes: mnemeFootnotes.footnotesOf(entry, sessions), source: { kind: "entry", source: entry.source, time: entry.time, page: row.slug, heading: row.heading, grade: memoryEvidence.recordGrade(hit.id, entry.source, hit.dir), library: hit.dir }, status: "current" }
+  return { id: hit.id, title: `${row.slug} \u{203a} ${row.heading} \u{b7} ${ledgerPointers.day(entry.time)} \u{b7} ${entry.source} \u{b7} ${ledgerPointers.matchesLine(ledgerPointers.matchedWords(entry.text, ms))}`, kind: pinned ? "ruling" : "fact", footnotes: mnemeFootnotes.footnotesOf(entry, mnemeFootnotes.footnoteContext(hit.dir, sessions)), source: { kind: "entry", source: entry.source, time: entry.time, page: row.slug, heading: row.heading, grade: memoryEvidence.recordGrade(hit.id, entry.source, hit.dir), library: hit.dir }, status: "current" }
 }
 
 function searchPointers(query: string, limit: int, dirs: string[], sessions: ledger.Entry[], now: int): PointerResult uses files, shell, clock, random {
