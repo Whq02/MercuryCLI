@@ -1,0 +1,576 @@
+const BUNDLED = carried("mercury/integrations/extensions/bundled/mercury-media/server/catalog.json")
+const MODEL_ID = regex.compile("\\A[a-z0-9][a-z0-9._-]*\\z", "i")
+const DIGEST = regex.compile("\\A[a-f0-9]{64}\\z", "")
+const ANY_DIGEST = regex.compile("\\A[a-f0-9]{64}\\z", "i")
+const CONTROL_KIND = regex.compile("\\A[a-z][a-z0-9-]*\\z", "")
+const ASSET = regex.compile("\\A[A-Za-z0-9._-]+\\.zip\\z", "")
+const VARIANT = regex.compile("\\A[a-z0-9]+\\z", "")
+const BINARY = regex.compile("\\A[A-Za-z0-9._-]+\\z", "")
+const REVISION = regex.compile("\\A[a-f0-9]{40}\\z", "")
+const RECIPE_ID = regex.compile("\\A[A-Za-z0-9._-]{1,128}\\z", "")
+const PLATFORM = regex.compile("\\A[a-z0-9]+-[a-z0-9]+\\z", "")
+
+type MediaFile = { path: string, bytes: int, repo?: string, source?: string, sha256?: string, url?: string, revision?: string, row: json.Value }
+
+type MediaControl = { family: "sd1" | "sdxl", kind: string }
+
+type MediaModel = {
+  id: string,
+  kind: mediaSettings.MediaKind,
+  license: string,
+  recipe?: string,
+  steps: int,
+  multiple: int,
+  control?: MediaControl,
+  upscaler?: { scale: int },
+  width?: int,
+  height?: int,
+  fps?: int,
+  frames?: int,
+  downsize?: int,
+  residentBytes?: int,
+  peakBytes?: int,
+  peakMetalBytes?: int,
+  secondsPerImage?: float,
+  licenseNotice?: string,
+  paramsBackend?: string,
+  checkpoint?: { bytes?: int },
+  slots: Map<string, string>,
+  row: json.Value,
+}
+
+type RuntimeFile = { asset: string, bytes: int, sha256: string }
+
+type RuntimeVariant = { variant: string, binary: string, files: RuntimeFile[], source?: { revision: string, fallback: string } }
+
+type MediaRuntime = { tag: string, families: string[], componentFamilies: string[], platforms: Map<string, RuntimeVariant[]>, row: json.Value }
+
+type RecipeSlot = { id: string, required: bool }
+
+type MediaRecipe = { id: string, slots: RecipeSlot[], checkpoint?: { recipe: string, layout: string }, row: json.Value }
+
+type MediaCatalogue = { runtime: MediaRuntime, models: MediaModel[], files: MediaFile[], recipes: MediaRecipe[] }
+
+type Reading = { issues: string[] }
+
+function bad(mut r: Reading, path: string, message: string) {
+  r.issues.push(`${path}: ${message}`)
+}
+
+function received(value: json.Value): string {
+  return mediaConfig.received(value)
+}
+
+function textAt(mut r: Reading, row: json.Value, path: string, key: string, required: bool): string | null {
+  const value = wirecore.at(row, key)
+  if (value == null) {
+    if (required) {
+      bad(r, `${path}.${key}`, "Invalid input: expected string, received undefined")
+    }
+    return null
+  }
+  if (value.kind != "string") {
+    bad(r, `${path}.${key}`, `Invalid input: expected string, received ${received(value)}`)
+    return null
+  }
+  return value.string
+}
+
+function matching(mut r: Reading, row: json.Value, path: string, key: string, pattern: regex.Regex, required: bool): string | null {
+  const value = textAt(r, row, path, key, required)
+  if (value != null && !regex.test(pattern, value)) {
+    bad(r, `${path}.${key}`, "Invalid string: must match pattern")
+  }
+  return value
+}
+
+function filled(mut r: Reading, row: json.Value, path: string, key: string, required: bool): string | null {
+  const value = textAt(r, row, path, key, required)
+  if (value != null && value == "") {
+    bad(r, `${path}.${key}`, "Too small: expected string to have >=1 characters")
+  }
+  return value
+}
+
+function positive(mut r: Reading, row: json.Value, path: string, key: string, required: bool): int | null {
+  const value = wirecore.at(row, key)
+  if (value == null) {
+    if (required) {
+      bad(r, `${path}.${key}`, "Invalid input: expected number, received undefined")
+    }
+    return null
+  }
+  if (value.kind != "int") {
+    bad(r, `${path}.${key}`, `Invalid input: expected ${value.kind == "decimal" ? "int" : "number"}, received ${received(value)}`)
+    return null
+  }
+  if (value <= 0) {
+    bad(r, `${path}.${key}`, "Too small: expected number to be >0")
+  }
+  return value
+}
+
+function listAt(mut r: Reading, row: json.Value, path: string, key: string, required: bool): json.Value[] {
+  const value = wirecore.at(row, key)
+  if (value == null) {
+    if (required) {
+      bad(r, `${path}.${key}`, "Invalid input: expected array, received undefined")
+    }
+    return []
+  }
+  if (value.kind != "list") {
+    bad(r, `${path}.${key}`, `Invalid input: expected array, received ${received(value)}`)
+    return []
+  }
+  return value.list
+}
+
+function objectAt(mut r: Reading, row: json.Value, path: string, key: string): json.Value {
+  const value = wirecore.at(row, key)
+  if (value != null && value.kind != "map") {
+    bad(r, `${path}.${key}`, `Invalid input: expected object, received ${received(value)}`)
+    return null
+  }
+  return value
+}
+
+function fileOf(mut r: Reading, row: json.Value, path: string): MediaFile | null {
+  if (row == null || row.kind != "map") {
+    bad(r, path, `Invalid input: expected object, received ${received(row)}`)
+    return null
+  }
+  const at = filled(r, row, path, "path", true)
+  const bytes = positive(r, row, path, "bytes", true)
+  const repo = textAt(r, row, path, "repo", false)
+  const source = textAt(r, row, path, "source", false)
+  const sha256 = matching(r, row, path, "sha256", DIGEST, false)
+  const url = wirecore.at(row, "url")
+  const revision = wirecore.at(row, "revision")
+  if (at == null || bytes == null) {
+    return null
+  }
+  return { path: at, bytes, repo, source, sha256, url: url != null && url.kind == "string" ? url.string : null, revision: revision != null && revision.kind == "string" ? revision.string : null, row }
+}
+
+function modelOf(mut r: Reading, row: json.Value, path: string, custom: bool): MediaModel | null {
+  if (row == null || row.kind != "map") {
+    bad(r, path, `Invalid input: expected object, received ${received(row)}`)
+    return null
+  }
+  const id = matching(r, row, path, "id", MODEL_ID, true)
+  const kind = textAt(r, row, path, "kind", true)
+  if (kind != null && kind != "image" && kind != "video") {
+    bad(r, `${path}.kind`, "Invalid option: expected one of \"image\"|\"video\"")
+  }
+  let license = textAt(r, row, path, "license", custom) ?? (custom ? "" : "Apache-2.0")
+  if (custom) {
+    license = license.trim()
+    if (license == "" && wirecore.at(row, "license") != null) {
+      bad(r, `${path}.license`, "Too small: expected string to have >=1 characters")
+    }
+  }
+  let recipe = textAt(r, row, path, "recipe", custom)
+  if (custom && recipe != null) {
+    recipe = recipe.trim()
+    if (recipe == "") {
+      bad(r, `${path}.recipe`, "Too small: expected string to have >=1 characters")
+    }
+  }
+  const steps = positive(r, row, path, "steps", true)
+  const multiple = positive(r, row, path, "multiple", true)
+  let control: MediaControl | null = null
+  const controlRow = objectAt(r, row, path, "control")
+  if (controlRow != null) {
+    const family = textAt(r, controlRow, `${path}.control`, "family", true)
+    const controlKind = matching(r, controlRow, `${path}.control`, "kind", CONTROL_KIND, true)
+    if (family == "sd1" || family == "sdxl") {
+      control = { family: family == "sd1" ? "sd1" : "sdxl", kind: controlKind ?? "" }
+    } else if (family != null) {
+      bad(r, `${path}.control.family`, "Invalid option: expected one of \"sd1\"|\"sdxl\"")
+    }
+  }
+  let upscaler: { scale: int } | null = null
+  const upscalerRow = objectAt(r, row, path, "upscaler")
+  if (upscalerRow != null) {
+    const scale = wirecore.at(upscalerRow, "scale")
+    if (scale == null || scale.kind != "int") {
+      bad(r, `${path}.upscaler.scale`, `Invalid input: expected number, received ${received(scale)}`)
+    } else if (scale < 2) {
+      bad(r, `${path}.upscaler.scale`, "Too small: expected number to be >=2")
+    } else {
+      upscaler = { scale }
+    }
+  }
+  let secondsPerImage: float | null = null
+  const seconds = wirecore.at(row, "secondsPerImage")
+  if (seconds != null) {
+    const figure = seconds.kind == "int" ? float(`${seconds}`) : seconds.kind == "decimal" ? float(seconds.literal) : null
+    if (figure == null || isNaN(figure) || figure < 0) {
+      bad(r, `${path}.secondsPerImage`, `Invalid input: expected number, received ${received(seconds)}`)
+    } else {
+      secondsPerImage = figure
+    }
+  }
+  let checkpoint: { bytes?: int } | null = null
+  const checkpointRow = objectAt(r, row, path, "checkpoint")
+  if (checkpointRow != null) {
+    checkpoint = { bytes: positive(r, checkpointRow, `${path}.checkpoint`, "bytes", false) }
+  }
+  let slots: Map<string, string> = new Map()
+  const slotRow = objectAt(r, row, path, "slots")
+  if (slotRow == null) {
+    bad(r, `${path}.slots`, "Invalid input: expected record, received undefined")
+  } else {
+    for (const [key, value] of slotRow.map) {
+      if (value == null || value.kind != "string") {
+        bad(r, `${path}.slots.${key}`, `Invalid input: expected string, received ${received(value)}`)
+      } else {
+        slots.set(key, value.string)
+      }
+    }
+    if (slotRow.map.size == 0) {
+      bad(r, `${path}.slots`, "Invalid input")
+    }
+  }
+  const width = positive(r, row, path, "width", false)
+  const height = positive(r, row, path, "height", false)
+  const fps = positive(r, row, path, "fps", false)
+  const frames = positive(r, row, path, "frames", false)
+  const downsize = positive(r, row, path, "downsize", false)
+  const residentBytes = positive(r, row, path, "residentBytes", false)
+  const peakBytes = positive(r, row, path, "peakBytes", false)
+  const peakMetalBytes = positive(r, row, path, "peakMetalBytes", false)
+  const licenseNotice = textAt(r, row, path, "licenseNotice", false)
+  const paramsBackend = textAt(r, row, path, "paramsBackend", false)
+  if (id == null || (kind != "image" && kind != "video") || steps == null || multiple == null) {
+    return null
+  }
+  return { id, kind: kind == "image" ? "image" : "video", license, recipe, steps, multiple, control, upscaler, width, height, fps, frames, downsize, residentBytes, peakBytes, peakMetalBytes, secondsPerImage, licenseNotice, paramsBackend, checkpoint, slots, row }
+}
+
+function recipeOf(mut r: Reading, row: json.Value, path: string): MediaRecipe | null {
+  if (row == null || row.kind != "map") {
+    bad(r, path, `Invalid input: expected object, received ${received(row)}`)
+    return null
+  }
+  const id = matching(r, row, path, "id", RECIPE_ID, true)
+  let slots: RecipeSlot[] = []
+  const given = listAt(r, row, path, "slots", true)
+  if (given.length == 0 && wirecore.at(row, "slots") != null) {
+    bad(r, `${path}.slots`, "Too small: expected array to have >=1 items")
+  }
+  for (let i = 0; i < given.length; i += 1) {
+    const slot = given[i]
+    const slotId = filled(r, slot, `${path}.slots.${i}`, "id", true)
+    const required = wirecore.at(slot, "required")
+    if (required == null || required.kind != "bool") {
+      bad(r, `${path}.slots.${i}.required`, `Invalid input: expected boolean, received ${received(required)}`)
+    } else if (slotId != null) {
+      slots.push({ id: slotId, required: required.bool })
+    }
+  }
+  let checkpoint: { recipe: string, layout: string } | null = null
+  const checkpointRow = objectAt(r, row, path, "checkpoint")
+  if (checkpointRow != null) {
+    const recipe = filled(r, checkpointRow, `${path}.checkpoint`, "recipe", true)
+    const layout = filled(r, checkpointRow, `${path}.checkpoint`, "layout", true)
+    if (recipe != null && layout != null) {
+      checkpoint = { recipe, layout }
+    }
+  }
+  return id == null ? null : { id, slots, checkpoint, row }
+}
+
+function recipeIds(mut r: Reading, row: json.Value, path: string, key: string): string[] {
+  let out: string[] = []
+  const given = listAt(r, row, path, key, false)
+  for (let i = 0; i < given.length; i += 1) {
+    const value = given[i]
+    if (value == null || value.kind != "string" || !regex.test(RECIPE_ID, value.string)) {
+      bad(r, `${path}.${key}.${i}`, value != null && value.kind == "string" ? "Invalid string: must match pattern" : `Invalid input: expected string, received ${received(value)}`)
+    } else {
+      out.push(value.string)
+    }
+  }
+  return out
+}
+
+function runtimeFileOf(mut r: Reading, row: json.Value, path: string): RuntimeFile | null {
+  const asset = matching(r, row, path, "asset", ASSET, true)
+  const bytes = positive(r, row, path, "bytes", true)
+  const sha256 = matching(r, row, path, "sha256", ANY_DIGEST, true)
+  return asset == null || bytes == null || sha256 == null ? null : { asset, bytes, sha256 }
+}
+
+function variantOf(mut r: Reading, row: json.Value, path: string): RuntimeVariant | null {
+  const variant = matching(r, row, path, "variant", VARIANT, true)
+  const binary = matching(r, row, path, "binary", BINARY, true)
+  let found: RuntimeFile[] = []
+  const given = listAt(r, row, path, "files", true)
+  for (let i = 0; i < given.length; i += 1) {
+    const file = runtimeFileOf(r, given[i], `${path}.files.${i}`)
+    if (file != null) {
+      found.push(file)
+    }
+  }
+  let source: { revision: string, fallback: string } | null = null
+  const sourceRow = objectAt(r, row, path, "source")
+  if (sourceRow != null) {
+    const revision = matching(r, sourceRow, `${path}.source`, "revision", REVISION, true)
+    const fallback = matching(r, sourceRow, `${path}.source`, "fallback", VARIANT, true)
+    if (revision != null && fallback != null) {
+      source = { revision, fallback }
+    }
+  }
+  if (found.length == 0 && source == null) {
+    bad(r, path, "Invalid input")
+  }
+  return variant == null || binary == null ? null : { variant, binary, files: found, source }
+}
+
+function runtimeOf(mut r: Reading, row: json.Value): MediaRuntime {
+  const tag = filled(r, row, "runtime", "tag", true) ?? ""
+  const platformsRow = wirecore.at(row, "platforms")
+  if (platformsRow == null && wirecore.at(row, "asset") != null) {
+    const asset = filled(r, row, "runtime", "asset", true) ?? ""
+    const bytes = positive(r, row, "runtime", "bytes", true) ?? 0
+    const sha256 = matching(r, row, "runtime", "sha256", ANY_DIGEST, true) ?? ""
+    let platforms: Map<string, RuntimeVariant[]> = new Map()
+    platforms.set("darwin-arm64", [{ variant: "metal", binary: "sd-server", files: [{ asset, bytes, sha256 }] }])
+    return { tag, families: [], componentFamilies: [], platforms, row }
+  }
+  let platforms: Map<string, RuntimeVariant[]> = new Map()
+  if (platformsRow == null || platformsRow.kind != "map") {
+    bad(r, "runtime.platforms", `Invalid input: expected record, received ${received(platformsRow)}`)
+  } else {
+    for (const [name, variants] of platformsRow.map) {
+      if (!regex.test(PLATFORM, name)) {
+        bad(r, `runtime.platforms.${name}`, "Invalid key in record")
+        continue
+      }
+      let rows: RuntimeVariant[] = []
+      const given = variants != null && variants.kind == "list" ? variants.list : []
+      if (given.length == 0) {
+        bad(r, `runtime.platforms.${name}`, "Too small: expected array to have >=1 items")
+      }
+      for (let i = 0; i < given.length; i += 1) {
+        const variant = variantOf(r, given[i], `runtime.platforms.${name}.${i}`)
+        if (variant != null) {
+          rows.push(variant)
+        }
+      }
+      platforms.set(name, rows)
+    }
+  }
+  return { tag, families: recipeIds(r, row, "runtime", "families"), componentFamilies: recipeIds(r, row, "runtime", "componentFamilies"), platforms, row }
+}
+
+function settled(r: Reading) fails mediaSettings.MediaFailed {
+  if (r.issues.length > 0) {
+    fail mediaSettings.MediaFailed { message: `Invalid media catalogue: ${r.issues.slice(0, 4).join("; ")}` }
+  }
+}
+
+function modelsFolderPath(root: string, path: string): string uses files fails mediaSettings.MediaFailed {
+  const style = filesPath.style()
+  const models = paths.join(style, root, "models")
+  const full = paths.join(style, models, path)
+  const rel = paths.relative(style, models, full) ?? ".."
+  let broken = paths.isAbsolute(style, path)
+  for (const part of path.split("/").flatMap(piece => piece.split("\\"))) {
+    if (part == "" || part == "." || part == "..") {
+      broken = true
+    }
+  }
+  if (broken || rel == "" || rel == "." || rel == ".." || rel.startsWith("../") || rel.startsWith("..\\")) {
+    fail mediaSettings.MediaFailed { message: "Model file must stay in the models folder." }
+  }
+  return full
+}
+
+function mediaModelSupported(catalogue: MediaCatalogue, model: MediaModel): bool {
+  const id = model.recipe ?? model.id
+  const family = catalogue.recipes.find(recipe => recipe.id == id)
+  return family == null || catalogue.runtime.families.includes(family.id)
+}
+
+function mediaModelJoined(catalogue: MediaCatalogue, model: MediaModel): bool {
+  if (model.control != null && model.checkpoint != null) {
+    return true
+  }
+  const id = model.recipe ?? model.id
+  const family = catalogue.recipes.find(recipe => recipe.id == id)
+  return family != null && family.checkpoint != null && catalogue.runtime.families.includes(family.id) && !catalogue.runtime.componentFamilies.includes(family.id)
+}
+
+function mediaCheckpointFile(model: MediaModel): { path: string, bytes?: int } {
+  return { path: `${model.control != null ? "controlnet" : "checkpoints"}/${model.id}.safetensors`, bytes: model.checkpoint?.bytes }
+}
+
+function regularSize(target: string): int uses files {
+  const found = catch files.stat(target)
+  if (!found.ok || found.value.kind != "file") {
+    return -1
+  }
+  return found.value.size
+}
+
+function mediaCheckpointInstalled(root: string, catalogue: MediaCatalogue, model: MediaModel): bool uses files fails mediaSettings.MediaFailed {
+  const id = model.recipe ?? model.id
+  if (!(model.control != null && model.checkpoint != null) && catalogue.recipes.find(recipe => recipe.id == id)?.checkpoint == null) {
+    return false
+  }
+  const file = mediaCheckpointFile(model)
+  const size = regularSize(modelsFolderPath(root, file.path))
+  return size >= 0 && (file.bytes == null ? size > 0 : size == file.bytes)
+}
+
+function merged<T>(base: T[], extra: T[], key: (row: T) => string): T[] {
+  let order: string[] = []
+  let rows: Map<string, T> = new Map()
+  for (const row of base.concat(extra)) {
+    const id = key(row)
+    if (!rows.has(id)) {
+      order.push(id)
+    }
+    rows.set(id, row)
+  }
+  return order.map(id => rows[id])
+}
+
+function unique(items: string[]): string[] {
+  let out: string[] = []
+  for (const item of items) {
+    if (!out.includes(item)) {
+      out.push(item)
+    }
+  }
+  return out
+}
+
+function parseMediaCatalogue(bundled: json.Value, custom: json.Value): MediaCatalogue uses files, shell fails mediaSettings.MediaFailed {
+  let r: Reading = { issues: [] }
+  if (bundled == null || bundled.kind != "map") {
+    fail mediaSettings.MediaFailed { message: `Invalid media catalogue: : Invalid input: expected object, received ${received(bundled)}` }
+  }
+  const runtimeRow = wirecore.at(bundled, "runtime")
+  if (runtimeRow == null || runtimeRow.kind != "map") {
+    bad(r, "runtime", `Invalid input: expected object, received ${received(runtimeRow)}`)
+  }
+  const runtime = runtimeOf(r, runtimeRow)
+  let base: MediaCatalogue = { runtime, models: [], files: [], recipes: [] }
+  const models = listAt(r, bundled, "", "models", true)
+  for (let i = 0; i < models.length; i += 1) {
+    const model = modelOf(r, models[i], `models.${i}`, false)
+    if (model != null) {
+      base.models.push(model)
+    }
+  }
+  const fileRows = listAt(r, bundled, "", "files", true)
+  for (let i = 0; i < fileRows.length; i += 1) {
+    const file = fileOf(r, fileRows[i], `files.${i}`)
+    if (file != null) {
+      base.files.push(file)
+    }
+  }
+  const recipeRows = listAt(r, bundled, "", "recipes", false)
+  for (let i = 0; i < recipeRows.length; i += 1) {
+    const recipe = recipeOf(r, recipeRows[i], `recipes.${i}`)
+    if (recipe != null) {
+      base.recipes.push(recipe)
+    }
+  }
+  settled(r)
+  if (custom != null) {
+    if (custom.kind != "map") {
+      fail mediaSettings.MediaFailed { message: `Invalid media catalogue: : Invalid input: expected object, received ${received(custom)}` }
+    }
+    let extraModels: MediaModel[] = []
+    const customModels = listAt(r, custom, "", "models", false)
+    for (let i = 0; i < customModels.length; i += 1) {
+      const model = modelOf(r, customModels[i], `models.${i}`, true)
+      if (model != null) {
+        extraModels.push(model)
+      }
+    }
+    let extraFiles: MediaFile[] = []
+    const customFiles = listAt(r, custom, "", "files", false)
+    for (let i = 0; i < customFiles.length; i += 1) {
+      const file = fileOf(r, customFiles[i], `files.${i}`)
+      if (file != null) {
+        extraFiles.push(file)
+      }
+    }
+    let extraRecipes: MediaRecipe[] = []
+    const customRecipes = listAt(r, custom, "", "recipes", false)
+    for (let i = 0; i < customRecipes.length; i += 1) {
+      const recipe = recipeOf(r, customRecipes[i], `recipes.${i}`)
+      if (recipe != null) {
+        extraRecipes.push(recipe)
+      }
+    }
+    const customRuntime = objectAt(r, custom, "", "runtime")
+    let families: string[] = []
+    let componentFamilies: string[] = []
+    if (customRuntime != null) {
+      families = recipeIds(r, customRuntime, "runtime", "families")
+      componentFamilies = recipeIds(r, customRuntime, "runtime", "componentFamilies")
+    }
+    settled(r)
+    base.models = merged(base.models, extraModels, row => row.id)
+    base.files = merged(base.files, extraFiles, row => row.path)
+    base.recipes = merged(base.recipes, extraRecipes, row => row.id)
+    base.runtime.families = unique(base.runtime.families.concat(families).concat(componentFamilies))
+    base.runtime.componentFamilies = unique(base.runtime.componentFamilies.concat(componentFamilies))
+  }
+  const style = filesPath.style()
+  const anywhere = paths.join(style, filesCwd.getOriginalCwd(), "media")
+  for (const file of base.files) {
+    modelsFolderPath(anywhere, file.path)
+  }
+  for (const model of base.models) {
+    for (const path of model.slots.values()) {
+      modelsFolderPath(anywhere, path)
+      if (!base.files.some(file => file.path == path)) {
+        fail mediaSettings.MediaFailed { message: `Missing component in catalogue: ${path}` }
+      }
+    }
+  }
+  const all = base
+  base.models = base.models.filter(model => mediaModelSupported(all, model))
+  return base
+}
+
+function bundledCatalogue(): json.Value fails mediaSettings.MediaFailed {
+  const value = wirecore.parse(BUNDLED)
+  if (value == null) {
+    fail mediaSettings.MediaFailed { message: "Media extension is missing. Reinstall Mercury." }
+  }
+  return value
+}
+
+function readMediaCatalogue(given: mediaSettings.MediaSettings): MediaCatalogue uses files, shell fails mediaSettings.MediaFailed {
+  const local = paths.join(filesPath.style(), mediaSettings.mediaRoot(given), "catalog.json")
+  return parseMediaCatalogue(bundledCatalogue(), mediaConfig.readJson(local))
+}
+
+function mediaModelFiles(catalogue: MediaCatalogue, model: MediaModel): MediaFile[] fails mediaSettings.MediaFailed {
+  let out: MediaFile[] = []
+  for (const path of unique(model.slots.values())) {
+    const file = catalogue.files.find(row => row.path == path)
+    if (file == null) {
+      fail mediaSettings.MediaFailed { message: `Missing component in catalogue: ${path}` }
+    }
+    out.push(file)
+  }
+  return out
+}
+
+function mediaPartialBytes(root: string, file: MediaFile): int uses files fails mediaSettings.MediaFailed {
+  const size = regularSize(`${modelsFolderPath(root, file.path)}.part`)
+  return size < 0 ? 0 : math.min(file.bytes, size)
+}
+
+function mediaFileInstalled(root: string, file: MediaFile): bool uses files fails mediaSettings.MediaFailed {
+  return regularSize(modelsFolderPath(root, file.path)) == file.bytes
+}

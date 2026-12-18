@@ -1,0 +1,47 @@
+failure NotYet { asked: string }
+
+const HOST_WAITS = "the media host: today's runs its node media server on the machine; ours waits for the media engine's own remote server in Quicksilver"
+
+function mediaHostChoices(): hostStore.HostRecord[] uses files, shell fails hostStore.HostFailed {
+  return hostStore.hostRecords().filter(record => record.target != null && record.cluster == null && record.jobState == "ready" && record.status == "RUNNING")
+}
+
+function requireMediaHost(id: string): hostStore.HostRecord uses files, shell fails mediaSettings.MediaFailed {
+  const record = hostStore.readHostRecord(id) catch (e: hostStore.HostFailed) {
+    fail mediaSettings.MediaFailed { message: e.message }
+  }
+  if (record == null || record.status == "TERMINATED") {
+    fail mediaSettings.MediaFailed { message: llmhostWords.LLM_HOST_WORDS.terminatedPod }
+  }
+  if (record.status == "EXITED" || record.jobState == "stopped") {
+    fail mediaSettings.MediaFailed { message: llmhostWords.LLM_HOST_WORDS.stoppedDisk }
+  }
+  if (record.target == null || record.cluster != null || record.status != "RUNNING" || record.jobState != "ready") {
+    fail mediaSettings.MediaFailed { message: llmhostWords.LLM_HOST_WORDS.manage }
+  }
+  return record
+}
+
+function mediaHostLocation(given: mediaSettings.MediaSettings): string | null uses files, shell fails mediaSettings.MediaFailed {
+  const host = given.host ?? ""
+  if (host == "") {
+    return null
+  }
+  const record = requireMediaHost(host)
+  return llmhostWords.hostMachineName(record.vendor ?? "runpod", record.id)
+}
+
+function readMediaHostDefaults(given: mediaSettings.MediaSettings): { imageModel: string, videoModel: string } uses files, shell fails mediaSettings.MediaFailed | NotYet {
+  requireMediaHost(given.host ?? "")
+  fail NotYet { asked: HOST_WAITS }
+}
+
+function setMediaHostDefaults(given: mediaSettings.MediaSettings, _imageModel: string | null, _videoModel: string | null) uses files, shell fails mediaSettings.MediaFailed | NotYet {
+  requireMediaHost(given.host ?? "")
+  fail NotYet { asked: HOST_WAITS }
+}
+
+function readMediaHostSnapshot(given: mediaSettings.MediaSettings): { catalogue: mediaCatalogue.MediaCatalogue, config: mediaConfig.MediaConfig } uses files, shell fails mediaSettings.MediaFailed | NotYet {
+  requireMediaHost(given.host ?? "")
+  fail NotYet { asked: HOST_WAITS }
+}

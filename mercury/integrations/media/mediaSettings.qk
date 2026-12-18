@@ -1,0 +1,198 @@
+failure MediaFailed { message: string }
+
+const MEDIA_EXTENSION_ID = "mercury-media@mercury"
+const MEDIA_SERVER_NAME = "ext:mercury-media:engine"
+const HOST_ID = regex.compile("\\A[a-zA-Z0-9][a-zA-Z0-9._-]*\\z", "")
+const UNREADABLE = "Media setup returned an unreadable response."
+const RUNTIME_MISSING = "Media runtime missing \u{b7} /imagesetup"
+
+type MediaKind = "image" | "video"
+
+type MediaSettings = { enabled?: bool, root?: string, host?: string, imageModel?: string, videoModel?: string, serverPath?: string }
+
+type MediaHealth = { status: "off" | "ok" | "warn", evidence: string, fix?: string }
+
+function textOf(section: json.Value, key: string): string | null {
+  const found = wirecore.at(section, key)
+  return found != null && found.kind == "string" ? found.string : null
+}
+
+function flagOf(section: json.Value, key: string): bool | null {
+  const found = wirecore.at(section, key)
+  return found != null && found.kind == "bool" ? found.bool : null
+}
+
+function readMediaSettings(): MediaSettings uses files, shell {
+  const merged = wirecore.at(settings.getInitialSettings(), "media")
+  const trusted = wirecore.at(settings.getEnabledSettingsForSource("userSettings"), "media")
+  const local = wirecore.at(settings.getEnabledSettingsForSource("localSettings"), "media")
+  return {
+    enabled: flagOf(local, "enabled") ?? flagOf(trusted, "enabled") ?? false,
+    root: textOf(merged, "root"),
+    host: textOf(local, "host") ?? textOf(trusted, "host"),
+    imageModel: textOf(merged, "imageModel"),
+    videoModel: textOf(merged, "videoModel"),
+    serverPath: textOf(trusted, "serverPath"),
+  }
+}
+
+function hostIdFits(id: string): bool {
+  return regex.test(HOST_ID, id)
+}
+
+function mediaRoot(given: MediaSettings): string uses files, shell fails MediaFailed {
+  const style = filesPath.style()
+  const named = (given.root ?? "").trim()
+  const path = named != "" ? named : paths.join(style, settings.home() ?? ".", "media")
+  const home = filesPath.homedir()
+  const expanded = path == "~" ? home : path.startsWith("~/") ? paths.join(style, home, path.slice(2)) : path
+  if (!paths.isAbsolute(style, expanded)) {
+    fail MediaFailed { message: "Media folder must be an absolute path." }
+  }
+  const host = given.host ?? ""
+  if (host != "" && !hostIdFits(host)) {
+    fail MediaFailed { message: UNREADABLE }
+  }
+  const resolved = paths.normalize(style, expanded)
+  return host != "" ? paths.join(style, paths.join(style, resolved, "hosts"), host) : resolved
+}
+
+function readMediaConfigFor(given: MediaSettings): mediaConfig.MediaConfig uses files, shell fails MediaFailed | mediaHost.NotYet {
+  const config = mediaConfig.readMediaConfig(mediaRoot(given))
+  if ((given.host ?? "") == "") {
+    return config
+  }
+  const slots = mediaHost.readMediaHostDefaults(given)
+  return { ...config, imageModel: slots.imageModel, videoModel: slots.videoModel }
+}
+
+function writeMediaConfigFor(given: MediaSettings, imageModel: string | null, videoModel: string | null) uses files, shell, clock, random fails MediaFailed | mediaHost.NotYet {
+  if ((given.host ?? "") != "" && (imageModel != null || videoModel != null)) {
+    mediaHost.setMediaHostDefaults(given, imageModel, videoModel)
+  }
+  let patch: Map<string, json.Value> = new Map()
+  if (imageModel != null) {
+    patch.set("imageModel", imageModel)
+  }
+  if (videoModel != null) {
+    patch.set("videoModel", videoModel)
+  }
+  mediaConfig.writeMediaConfig(mediaRoot(given), patch)
+}
+
+function chosenFits(catalogue: mediaCatalogue.MediaCatalogue, kind: MediaKind, id: string | null) fails MediaFailed {
+  if (id != null && !catalogue.models.some(row => row.id == id && row.kind == kind && row.control == null && row.upscaler == null)) {
+    fail MediaFailed { message: `Choose a ${kind} model from /imagesetup.` }
+  }
+}
+
+function saveMediaSettings(patch: MediaSettings) uses files, shell, clock, random fails MediaFailed | mediaHost.NotYet {
+  const before = readMediaSettings()
+  const next: MediaSettings = {
+    enabled: patch.enabled ?? before.enabled,
+    root: patch.root ?? before.root,
+    host: patch.host ?? before.host,
+    imageModel: patch.imageModel ?? before.imageModel,
+    videoModel: patch.videoModel ?? before.videoModel,
+    serverPath: patch.serverPath ?? before.serverPath,
+  }
+  mediaRoot(next)
+  if ((patch.host ?? "") != "") {
+    mediaHost.requireMediaHost(patch.host ?? "")
+  }
+  if (patch.imageModel != null || patch.videoModel != null) {
+    const catalogue = mediaCatalogue.readMediaCatalogue(next)
+    chosenFits(catalogue, "image", patch.imageModel)
+    chosenFits(catalogue, "video", patch.videoModel)
+    writeMediaConfigFor(next, patch.imageModel, patch.videoModel)
+  }
+  let stored: Map<string, json.Value> = new Map()
+  if (patch.enabled != null) {
+    stored.set("enabled", patch.enabled)
+  }
+  if (patch.root != null) {
+    stored.set("root", patch.root)
+  }
+  if (patch.host != null) {
+    stored.set("host", patch.host)
+  }
+  if (patch.serverPath != null) {
+    stored.set("serverPath", patch.serverPath)
+  }
+  if (stored.size == 0) {
+    return
+  }
+  const source: settingSources.EditableSettingSource = patch.serverPath != null ? "userSettings" : wirecore.at(settings.getSettingsForSource("localSettings"), "media") != null ? "localSettings" : "userSettings"
+  let media: Map<string, json.Value> = new Map()
+  media.set("media", { kind: "map", map: stored })
+  const error = settings.updateSettingsForSource(source, media)
+  if (error != "") {
+    fail MediaFailed { message: error }
+  }
+}
+
+function joined(base: string, name: string): string uses files {
+  return paths.join(filesPath.style(), base, name)
+}
+
+function hostHealth(root: string, id: string): MediaHealth uses files, shell {
+  const host = hostStore.readHostRecord(id) catch {
+    return { status: "warn", evidence: `Media runtime state could not be read (${UNREADABLE}) \u{b7} /imagesetup`, fix: "/imagesetup" }
+  }
+  if (host == null || host.status == "TERMINATED") {
+    return { status: "warn", evidence: llmhostWords.LLM_HOST_WORDS.terminatedPod, fix: "/llmhost" }
+  }
+  if (host.status == "EXITED" || host.jobState == "stopped") {
+    return { status: "warn", evidence: llmhostWords.LLM_HOST_WORDS.stoppedDisk, fix: "/llmhost" }
+  }
+  const text = files.read(joined(root, "host.json")) catch {
+    NotFound => return { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
+    e => return { status: "warn", evidence: `Media runtime state could not be read (EACCES: permission denied, open '${joined(root, "host.json")}') \u{b7} /imagesetup`, fix: "/imagesetup" }
+  }
+  const saved = wirecore.parse(text)
+  if (saved == null) {
+    return { status: "warn", evidence: `Media runtime state could not be read (${jsonfault.message(text) ?? UNREADABLE}) \u{b7} /imagesetup`, fix: "/imagesetup" }
+  }
+  const installed = flagOf(saved, "installed") ?? false
+  return installed ? { status: "ok", evidence: textOf(saved, "location") ?? "" } : { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
+}
+
+function mediaHealth(given: MediaSettings): MediaHealth uses files, shell {
+  if (given.imageModel != null || given.videoModel != null) {
+    const root = mediaRoot(given) catch (e: MediaFailed) {
+      return { status: "warn", evidence: `Media runtime state could not be read (${e.message}) \u{b7} /imagesetup`, fix: "/imagesetup" }
+    }
+    return { status: "warn", evidence: `Default media models live in ${joined(root, "config.json")} \u{b7} /config`, fix: "Remove media.imageModel and media.videoModel from Mercury settings; choose the slots in /config." }
+  }
+  if (!(given.enabled ?? false)) {
+    return { status: "off", evidence: "off" }
+  }
+  const root = mediaRoot(given) catch (e: MediaFailed) {
+    return { status: "warn", evidence: `Media runtime state could not be read (${e.message}) \u{b7} /imagesetup`, fix: "/imagesetup" }
+  }
+  if ((given.host ?? "") != "") {
+    return hostHealth(root, given.host ?? "")
+  }
+  const folder = catch files.stat(root)
+  if (!folder.ok) {
+    return { status: "warn", evidence: "Media folder missing \u{b7} /imagesetup", fix: "/imagesetup" }
+  }
+  const text = files.read(joined(root, "runtime.json")) catch {
+    NotFound => return { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
+    e => return { status: "warn", evidence: `Media runtime state could not be read (EACCES: permission denied, open '${joined(root, "runtime.json")}') \u{b7} /imagesetup`, fix: "/imagesetup" }
+  }
+  const record = wirecore.parse(text)
+  if (record == null) {
+    return { status: "warn", evidence: `Media runtime state could not be read (${jsonfault.message(text) ?? UNREADABLE}) \u{b7} /imagesetup`, fix: "/imagesetup" }
+  }
+  const binary = textOf(record, "binary") ?? textOf(record, "server") ?? ""
+  if (binary == "") {
+    return { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
+  }
+  const style = filesPath.style()
+  const found = catch files.stat(paths.isAbsolute(style, binary) ? binary : joined(root, binary))
+  if (!found.ok) {
+    return { status: "warn", evidence: RUNTIME_MISSING, fix: "/imagesetup" }
+  }
+  return { status: "ok", evidence: root }
+}
