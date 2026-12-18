@@ -202,7 +202,7 @@ function percentFact(family: string, pct: float | null, resetsAtMs: int | null, 
   return { family, state, basis, resetsAtMs, windowName, usedPct: pct, warningTier: usageTiers.usageWarningTier(pct) }
 }
 
-function observedFamilyWindow(family: string, model: string | null, nowMs: int): FamilyWindowFact uses files, shell, secrets {
+function observedFamilyWindow(family: string, model: string | null, nowMs: int): FamilyWindowFact uses files, screen, shell, clock, random, secrets {
   const unknown: FamilyWindowFact = { family, state: "unknown", basis: "none" }
   if (family == "anthropic") {
     const verdict = anthropicLimits.anthropicLimitVerdict(nowMs)
@@ -307,7 +307,7 @@ function targetModelOf(route: string): string | null uses files, shell, secrets 
   return route == "anthropic" ? newestFirstPartyFrontierMember(fact.modelId) : fact.modelId
 }
 
-function liveCapFailoverCandidates(home: string | null): CapFailoverCandidateSet uses files, shell, clock, secrets {
+function liveCapFailoverCandidates(home: string | null): CapFailoverCandidateSet uses files, screen, shell, clock, random, secrets {
   const nowMs = clock.now()
   const usability = providerUsability.resolveProviderUsability(nowMs)
   let candidates: CapFailoverCandidate[] = []
@@ -346,7 +346,7 @@ function liveCapFailoverCandidates(home: string | null): CapFailoverCandidateSet
   return { home, candidates, excluded, listed: [...listed, ...capped] }
 }
 
-function liveCapFailoverTarget(home: string | null): CapFailoverCandidate | null uses files, shell, clock, secrets {
+function liveCapFailoverTarget(home: string | null): CapFailoverCandidate | null uses files, screen, shell, clock, random, secrets {
   const set = liveCapFailoverCandidates(home)
   return set.candidates.length == 0 ? null : set.candidates[0]
 }
@@ -367,7 +367,7 @@ function laneSpendPosture(route: string, credential: string, displayName: string
   return { kind: "metered", words: `the ${displayName} lane bills per token under your ${displayName} account` }
 }
 
-function providerStatedWindowSpent(model: string | null, untilMs: int, nowMs: int): bool uses files, shell, secrets {
+function providerStatedWindowSpent(model: string | null, untilMs: int, nowMs: int): bool uses files, screen, shell, clock, random, secrets {
   const family = modelTransition.providerFamilyOfSetting(model)
   if (family != "anthropic" && family != "openai") {
     return false

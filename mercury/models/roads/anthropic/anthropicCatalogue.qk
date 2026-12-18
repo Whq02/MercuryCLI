@@ -68,7 +68,7 @@ door function page(door: AnthropicDoor, after: string, now: int): fetchDeadline.
   return ask(after, headers)
 }
 
-function fetchAnthropicLiveModels(door: AnthropicDoor, now: int): Listed uses files, shell, network, secrets{
+function fetchAnthropicLiveModels(door: AnthropicDoor, now: int): Listed uses files, shell, network, secrets {
   let models: AnthropicLiveModel[] = []
   let after = ""
   for (const _ of range(ANTHROPIC_MAX_PAGES)) {
@@ -145,7 +145,7 @@ function anthropicDoors(): AnthropicDoor[] {
   return ANTHROPIC_DOORS.filter(door => doors.includes(door))
 }
 
-function refreshAnthropicCatalogue(door: AnthropicDoor, force: bool, now: int): bool uses files, shell, network, secrets{
+function refreshAnthropicCatalogue(door: AnthropicDoor, force: bool, now: int): bool uses files, shell, network, secrets {
   if (!due(door, force, now)) {
     return false
   }

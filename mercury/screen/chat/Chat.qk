@@ -467,7 +467,7 @@ door function watch(): int uses files, shell, screen, network, clock, random, se
   return jobs.kept(spawn looking())
 }
 
-door function follow(): int uses files, shell, screen, network, clock, secrets {
+door function follow(): int uses files, screen, shell, network, clock, random, secrets {
   return jobs.kept(spawn metering())
 }
 
@@ -542,7 +542,7 @@ function indexing(): int uses files, shell, screen, clock {
   return 0
 }
 
-function metering(): int uses files, shell, screen, network, clock, secrets {
+function metering(): int uses files, screen, shell, network, clock, random, secrets {
   let model = chat.metered(null, [], clock.now())
   while (model != null) {
     const reason = anthropicUsageState.claimed()

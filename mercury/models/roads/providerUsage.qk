@@ -528,7 +528,7 @@ door function held(name: string): bool uses secrets {
   }
 }
 
-door function usageForProvider(provider: string, model: string): ActiveSourceUsage uses files, shell, secrets {
+door function usageForProvider(provider: string, model: string): ActiveSourceUsage uses files, screen, shell, clock, random, secrets {
   if (provider == "anthropic" && oauthLifecycle.subscribed()) {
     return anthropicSubscriptionUsage(model)
   }
@@ -576,6 +576,9 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   }
   if (provider == "bedrock") {
     return bedrockUsageState.bedrockUsageView()
+  }
+  if (provider == "devin") {
+    return devinUsageState.devinUsageView()
   }
   if (provider == "together" || provider == "cohere") {
     return providerUsageTogether.togetherUsageView(provider)
@@ -649,7 +652,7 @@ function providerIdentityLineOf(row: modelRegistry.ProviderRow | null, group: ac
   return row.account.label
 }
 
-door function providerFamilyPresences(families: string[], model: string): ProviderFamilyPresence[] uses files, shell, secrets {
+door function providerFamilyPresences(families: string[], model: string): ProviderFamilyPresence[] uses files, screen, shell, clock, random, secrets {
   let presences: ProviderFamilyPresence[] = []
   const rows = modelRegistry.buildProviderSnapshot()
   const shown = identityWords.accountIdentityShown()
@@ -751,11 +754,11 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses files, sh
 
 const OBSERVED_FAMILIES = ["anthropic", "openai", "xai", "moonshot", "nous", "huggingface", "meta", "orcarouter", "zai", "deepseek", "mistral", "zen", "minimax"]
 
-function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason): bool uses files, shell, network, secrets, clock {
+function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason): bool uses files, screen, shell, network, clock, random, secrets {
   return refreshFamilyUsage(routeLaw.declaredRouteOf(model), model, reason)
 }
 
-function refreshFamilyUsage(family: string | null, model: string, reason: anthropicUsageState.Reason): bool uses files, shell, network, secrets, clock {
+function refreshFamilyUsage(family: string | null, model: string, reason: anthropicUsageState.Reason): bool uses files, screen, shell, network, clock, random, secrets {
   const paced: openaiUsageState.Reason = reason == "operator" ? "operator" : reason == "sign-in" ? "sign-in" : "open"
   const force = paced != "open"
   const anthropic = (reason != "open" || family == "anthropic") && anthropicUsageState.refreshAnthropicUsage(paced)

@@ -67,7 +67,7 @@ door function anthropicKeyPresent(): bool uses secrets {
   }
 }
 
-function anthropicUsability(nowMs: int): ProviderUsability uses files, shell, clock, secrets {
+function anthropicUsability(nowMs: int): ProviderUsability uses files, screen, shell, clock, random, secrets {
   const credential: Credential = oauthLifecycle.subscribed() ? "oauth" : anthropicKeyPresent() ? "api-key" : "none"
   const verdict = anthropicLimits.anthropicLimitVerdict(nowMs)
   const word = credential == "none" ? "unknown" : verdict.status
@@ -109,16 +109,16 @@ function localUsability(): ProviderUsability {
   return keyLane("local", models > 0, models == 0 ? `${listed.join(" \u{b7} ")} \u{b7} ${LOCAL_NO_MODEL_REMEDY}` : LOCAL_NO_SERVER_BLOCKER, "keyless")
 }
 
-function carryWords(lane: string, nowMs: int): string | null uses files, shell, secrets {
+function carryWords(lane: string, nowMs: int): string | null uses files, screen, shell, clock, random, secrets {
   return providerUsage.usageCarryProse(providerUsage.usageForProvider(lane, "").carry, nowMs)
 }
 
-function laneWindowLimited(lane: string, nowMs: int): bool uses files, shell, secrets {
+function laneWindowLimited(lane: string, nowMs: int): bool uses files, screen, shell, clock, random, secrets {
   const limited = providerUsage.usageForProvider(lane, "").limited
   return limited != null && limited.resetsAtMs > nowMs
 }
 
-function applyObservedLimit(lane: ProviderUsability, nowMs: int): ProviderUsability uses files, shell, secrets {
+function applyObservedLimit(lane: ProviderUsability, nowMs: int): ProviderUsability uses files, screen, shell, clock, random, secrets {
   if (!WINDOW_LANES.includes(lane.provider) || lane.credential == "none" || !laneWindowLimited(lane.provider, nowMs)) {
     return lane
   }
@@ -137,7 +137,7 @@ function applyLaneBilling(lane: ProviderUsability): ProviderUsability {
   return { ...lane, usable: false, blockers: [...lane.blockers, `the ${lane.provider} wire refused the last turn for billing (${billing.detail}) \u{2014} ${billing.remedy} A successful turn clears this.`] }
 }
 
-function laneOf(provider: string, nowMs: int): ProviderUsability uses files, shell, clock, secrets {
+function laneOf(provider: string, nowMs: int): ProviderUsability uses files, screen, shell, clock, random, secrets {
   switch (provider) {
     case "anthropic":
       return anthropicUsability(nowMs)
@@ -150,7 +150,7 @@ function laneOf(provider: string, nowMs: int): ProviderUsability uses files, she
   return applyLaneBilling(applyObservedLimit(keyLane(provider, accountSlots.credentialed(provider), keyLaneBlocker(provider), credential), nowMs))
 }
 
-function resolveProviderUsability(nowMs: int): Map<string, ProviderUsability> uses files, shell, clock, secrets {
+function resolveProviderUsability(nowMs: int): Map<string, ProviderUsability> uses files, screen, shell, clock, random, secrets {
   let lanes: Map<string, ProviderUsability> = new Map()
   for (const provider of PROVIDER_IDS) {
     lanes.set(provider, laneOf(provider, nowMs))
@@ -158,7 +158,7 @@ function resolveProviderUsability(nowMs: int): Map<string, ProviderUsability> us
   return lanes
 }
 
-function nonAnthropicBootNotice(nowMs: int): string | null uses files, shell, clock, secrets {
+function nonAnthropicBootNotice(nowMs: int): string | null uses files, screen, shell, clock, random, secrets {
   const map = resolveProviderUsability(nowMs)
   const anthropic = map.get("anthropic")
   if (anthropic != null && anthropic.credential != "none") {
@@ -176,14 +176,14 @@ function nonAnthropicBootNotice(nowMs: int): string | null uses files, shell, cl
   return `${usable.join(", ")} ${usable.length == 1 ? "is" : "are"} ready: tools and crewmates run on the session's own family. No Anthropic credential \u{2014} the Claude-account surfaces (the Anthropic usage windows) stay dormant; /logins adds one any time.`
 }
 
-function usabilityForRoute(route: string): ProviderUsability uses files, shell, clock, secrets {
+function usabilityForRoute(route: string): ProviderUsability uses files, screen, shell, clock, random, secrets {
   if (!PROVIDER_IDS.includes(route)) {
     return { provider: "unrecognised", credential: "none", limit: "unknown", usable: false, blockers: ["no provider family declares the target id \u{2014} /model picks a listed row"], delegationCapped: false }
   }
   return laneOf(route, clock.now())
 }
 
-function delegationDispatchBlocker(route: string): string | null uses files, shell, clock, secrets {
+function delegationDispatchBlocker(route: string): string | null uses files, screen, shell, clock, random, secrets {
   const map = resolveProviderUsability(clock.now())
   const lane = map.get(route)
   if (route != "anthropic" || lane == null || lane.signInExpired != true) {

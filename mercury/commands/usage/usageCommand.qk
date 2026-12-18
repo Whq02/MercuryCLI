@@ -1,4 +1,4 @@
-function call(command: commands.Command, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+function call(command: commands.Command, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, shell, clock, random, secrets {
   const line = chat.surveyed(providerUsage.providerFamilyPresences(usagePlan.USAGE_FAMILIES, chatting.selector), clock.now())
   if (line == null) {
     chat.note(processSlashCommand.unavailableCommandLine(command))
