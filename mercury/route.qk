@@ -2,6 +2,10 @@ type Target = { family: string, wire: string, host: string, port: int, path: str
 
 type Choice = { known: bool, target: Target | null }
 
+type Endpoint = { plain: bool, host: string, port: int, path: string }
+
+type Origin = { plain: bool, host: string, port: int, path: string }
+
 type Family = { name: string, choose: (model: string) => Target | null, alias?: string, login?: (name: string) => string | null, account?: (target: Target) => string | null, logins?: () => string[][] }
 
 function resolve(family: string, model: string): Target | null {
@@ -142,4 +146,62 @@ function workflow(model: string): bool {
     return false
   }
   return id > 0 && String(id) == model
+}
+
+function bases(): Map<string, string> uses shell {
+  let set: Map<string, string> = new Map()
+  for (const row of baseRows()) {
+    const value = (shell.env(row[0]) ?? "").trim()
+    if (value != "") {
+      set.set(row[0], value)
+    }
+  }
+  return set
+}
+
+function baseRows(): string[][] {
+  let rows: string[][] = []
+  for (const each of routetable.LANES) {
+    rows.push([each.baseFlag, each.baseUrl])
+    for (const more of each.moreBases ?? []) {
+      rows.push(more)
+    }
+  }
+  return rows
+}
+
+function endpoint(host: string, path: string, set: Map<string, string>): Endpoint {
+  let best: Origin | null = null
+  let named: Origin | null = null
+  for (const row of baseRows()) {
+    const home = origin(row[1])
+    if (home != null && home.host == host && (path == home.path || path.startsWith(`${home.path}/`) || path.startsWith(`${home.path}?`) || path.startsWith(`${home.path}:`)) && (best == null || home.path.length > best.path.length)) {
+      best = home
+      named = origin(set.get(row[0]) ?? "")
+    }
+  }
+  if (best == null || named == null) {
+    return { plain: false, host: host, port: 443, path: path }
+  }
+  return { plain: named.plain, host: named.host, port: named.port, path: named.path + path.slice(best.path.length) }
+}
+
+function origin(url: string): Origin | null {
+  const plain = url.startsWith("http://")
+  if (!plain && !url.startsWith("https://")) {
+    return null
+  }
+  let rest = url.slice(plain ? 7 : 8)
+  while (rest.endsWith("/")) {
+    rest = rest.slice(0, rest.length - 1)
+  }
+  const slash = rest.indexOf("/")
+  const authority = slash < 0 ? rest : rest.slice(0, slash)
+  const colon = authority.lastIndexOf(":")
+  const port = colon < 0 ? (plain ? 80 : 443) : parseInt(authority.slice(colon + 1))
+  const name = (colon < 0 ? authority : authority.slice(0, colon)).toLowerCase()
+  if (port == null || port < 1 || port > 65535 || name == "") {
+    return null
+  }
+  return { plain: plain, host: name == "localhost" ? "127.0.0.1" : name, port: port, path: slash < 0 ? "" : rest.slice(slash) }
 }

@@ -55,7 +55,7 @@ door function attempt(target: route.Target, request: dialog.Request, show: bool,
       return withRetry.problem("auth", e.why)
     }
   }
-  let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(target.family == "openai" ? { ...request, cacheKey: cacheKey(request, road) } : request, target, headers, DEADLINE, sender, road)
+  let stream = target.family == "local" ? driver.local(request, target, DEADLINE) : driver.open(target.family == "openai" ? { ...request, cacheKey: cacheKey(request, road) } : request, target, headers, DEADLINE, sender, road, route.bases())
   let newline = false
   const bounded = request.querySource == "compact"
   while (!stream.done && !acp.stopped() && !crew.halted(request.seat ?? "") && !(bounded && foldBound.expired(request.seat ?? "", clock.now()))) {
