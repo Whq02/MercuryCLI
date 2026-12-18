@@ -40,8 +40,8 @@ function ghCommandLine(args: string[], cwd: string | null): string uses files {
     const call = ["gh"].concat(args).map(windowsArg).join(" ")
     return cwd == null ? `${call} <NUL` : `cd /d ${windowsArg(cwd)} && ${call} <NUL`
   }
-  const call = shellQuote.quote(["gh"].concat(args))
-  return cwd == null ? `${call} </dev/null` : `cd ${shellQuote.quoteOne(cwd)} && ${call} </dev/null`
+  const call = ["gh"].concat(args).map(shellRecord.quoted).join(" ")
+  return cwd == null ? `${call} </dev/null` : `cd ${shellRecord.quoted(cwd)} && ${call} </dev/null`
 }
 
 function gh(args: string[], opts: GhSpawnOptions): GhResult uses files, shell {
