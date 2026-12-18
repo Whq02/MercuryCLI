@@ -291,3 +291,6 @@ src/platform/node-runtime/win32Console.ts -> not needed: the shell door sets the
 src/platform/product/bundledAsset.ts -> not needed: an asset is carried in the binary and read with carried(...)
 src/platform/product/legalNotice.ts -> not needed: nothing reads it, today's included
 src/platform/host-os/words.ts -> mercury/platform/host-os/words.qk (brushPackRemedyWords names today's build scripts for a pack this build does not carry, so it is left out with the brush engine)
+src/platform/files/file.ts -> mercury/platform/files/filesFile.qk (an atomic write publishes without today's lease check: the tools ask crew/leases' leaseGate before they write; readFileSyncCached is fileStateCache's; sleepSyncMs is clock.sleep; getDisplayPath is the screen's FilePathLink.getDisplayPath)
+src/platform/files/path.ts -> mercury/platform/files/filesPath.qk (localPath's Windows device-path form waits for windowsPaths with the Windows bash road)
+src/platform/files/cwd.ts -> mercury/platform/files/filesCwd.qk (a crewmate's own folder is its seat's, seatIn/seatFolder, where today's keeps it per async context)

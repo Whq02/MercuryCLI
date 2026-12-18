@@ -354,3 +354,88 @@ function writeTextContent(filePath: string, content: string, encoding: syncFileR
   }
   files.write(filePath, encoding == "utf16le" ? encodeUtf16le(text) : text)
 }
+
+failure AtomicWriteRefusal { phase: string, target: string, message: string }
+
+function readFileSafe(path: string): string | null uses files {
+  return files.read(path) catch {
+    return null
+  }
+}
+
+function getFileModificationTime(path: string): int uses files {
+  try {
+    return files.stat(path).modified / 1000000
+  } catch {
+    return 0
+  }
+}
+
+function getCheckedFileModificationTime(path: string): int uses files fails AtomicWriteRefusal {
+  try {
+    return files.stat(path).modified / 1000000
+  } catch (e: files.NotFound) {
+    return 0
+  } catch (e: files.Denied) {
+    fail AtomicWriteRefusal { phase: "check", target: path, message: `${path} could not be checked for changes since it was read (EACCES: permission denied) \u{2014} read it again, then retry` }
+  }
+}
+
+function isFileWithinReadSizeLimit(filePath: string, maxSizeBytes: int): bool uses files {
+  try {
+    return files.stat(filePath).size <= maxSizeBytes
+  } catch {
+    return false
+  }
+}
+
+function normalizePathForComparison(filePath: string): string uses files {
+  const style = filesPath.style()
+  const normalized = paths.normalize(style, filePath)
+  return hostPaths.foldPathCase(style == "windows" ? normalized.split("/").join("\\") : normalized)
+}
+
+function atomicTarget(filePath: string): string uses files {
+  try {
+    if (files.lstat(filePath).kind == "link") {
+      const link = files.readlink(filePath)
+      const style = filesPath.style()
+      return paths.isAbsolute(style, link) ? link : paths.join(style, paths.dirname(style, filePath), link)
+    }
+  } catch {
+  }
+  return filePath
+}
+
+function writeFileAndFlushAtomically(filePath: string, content: string, mode: int | null) uses files, shell, clock, random, screen fails AtomicWriteRefusal {
+  const target = atomicTarget(filePath)
+  let currentMode: int | null = null
+  try {
+    currentMode = files.stat(target).mode
+  } catch {
+    currentMode = null
+  }
+  const temp = `${target}.tmp.${shell.self()}.${clock.now()}.1`
+  try {
+    files.write(temp, content)
+    const keptMode = currentMode ?? mode
+    if (keptMode != null) {
+      files.chmod(temp, keptMode)
+    }
+    files.sync(temp)
+  } catch (e: files.NotFound | files.Denied) {
+    files.remove(temp) catch {
+    }
+    debugLog.logForDebugging(`atomic write failed for ${target} at temp-write`, "error")
+    fail AtomicWriteRefusal { phase: "temp-write", target, message: `EACCES: permission denied, open '${temp}'` }
+  }
+  try {
+    files.rename(temp, target)
+  } catch (e: files.NotFound | files.Denied) {
+    files.remove(temp) catch {
+    }
+    debugLog.logForDebugging(`atomic write failed for ${target} at rename`, "error")
+    fail AtomicWriteRefusal { phase: "rename", target, message: `EACCES: permission denied, rename '${temp}' -> '${target}'` }
+  }
+  debugLog.logForDebugging(`atomic write: published ${target}`, "debug")
+}
