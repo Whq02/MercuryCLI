@@ -143,10 +143,38 @@ function rescue(mut t: schema.Tree, mut b: schema.Table, id: int, start: int, li
   }
 }
 
+function outcome(mut t: schema.Tree, mut b: schema.Table, id: int, start: int, limit: int) {
+  let all = ""
+  for (const key of gathered(t, b, start, limit).keys()) {
+    if (key.indexOf(".") > 0) {
+      all = all == "" ? key : `${all} or ${key}`
+    }
+  }
+  if (all != "") {
+    b.rescued.set(id, all)
+  }
+}
+
+function caught(t: schema.Tree, value: int): int {
+  if (value < 0) {
+    return -1
+  }
+  if (t.nodes[value].tag == tag.NAME) {
+    return t.nodes[value].ref
+  }
+  if (t.nodes[value].tag != tag.MEMBER || t.nodes[value].text != "failure" || t.nodes[t.nodes[value].kids[0]].tag != tag.NAME) {
+    return -1
+  }
+  const decl = t.nodes[t.nodes[value].kids[0]].ref
+  if (decl < 0 || t.nodes[decl].tag != tag.CONST_DECL && t.nodes[decl].tag != tag.LET_DECL) {
+    return -1
+  }
+  return t.nodes[decl].kids[1]
+}
+
 function failing(t: schema.Tree, b: schema.Table, id: int): string[] {
   let raised = syntax.members(t.types[t.nodes[id].ty])
-  const value = b.closing && t.nodes[id].kids.length > 1 ? t.nodes[id].kids[1] : -1
-  const decl = value >= 0 && t.nodes[value].tag == tag.NAME ? t.nodes[value].ref : -1
+  const decl = caught(t, b.closing && t.nodes[id].kids.length > 1 ? t.nodes[id].kids[1] : -1)
   const more = decl >= 0 ? b.rescued.get(decl) : null
   if (more != null) {
     for (const key of syntax.members(more)) {
@@ -268,6 +296,9 @@ function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<str
         }
         scan(t, b, fn, inner, body, i + 1, caught)
       } else if (kind == tag.UNARY) {
+        if (b.closing) {
+          outcome(t, b, id, body, i + 1)
+        }
         scan(t, b, fn, allowed, body, i + 1, true)
       } else if (fn >= 0) {
         const sig = t.sigs[t.outer[t.nodes[id].ty]]
