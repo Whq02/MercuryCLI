@@ -1,0 +1,9 @@
+type GitData = { git: git.GitRepoState | null }
+
+function gitSnapshot(cwd: string, fresh: bool): cockpitTypes.Snapshot<GitData> uses files, shell, clock, random, screen {
+  const state = git.getGitState(cwd, { fresh })
+  if (state == null) {
+    return { state: "unavailable", reason: "not a git repository", source: "getGitState", data: { git: null } }
+  }
+  return { state: "live", source: "getGitState", data: { git: state } }
+}

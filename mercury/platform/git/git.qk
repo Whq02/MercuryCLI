@@ -1,7 +1,50 @@
+const PROBE_TIMEOUT_MS = 30000
+const PROBE_FLOOR_MS = 60000
+const PROBE_BACKOFF_FACTOR = 4
+const PROBE_BACKOFF_CAP_MS = 600000
+const GITDIR_FILE_MAX_BYTES = 4096
+const LEXICAL_SYMLINK_HOPS = 64
+const CREDENTIALS = regex.compile("://[^/@]+@", "")
+const SHA_HEAD = regex.compile("^([0-9a-f]{40}|[0-9a-f]{64})\\s*$", "")
+const REF_HEAD = regex.compile("^ref:[ \\t]*refs/", "")
+
+type GitRepoState = {
+  branchName: string,
+  commitHash: string,
+  isClean: bool,
+  isHeadOnRemote: bool,
+  remoteUrl: string | null,
+  unpushedCount: int,
+  worktreeCount: int,
+}
+
+type GitStateOptions = { untrackedFiles?: "all" | "normal", fresh?: bool }
+
+type ProbeOutcome = { status: int, stdout: string, fault: string | null }
+
+type UpstreamFact = { hasUpstream: bool, unpushed: int }
+
+type ProbeEntry = { failures: int, notBefore: int }
+
+type BareRepoVerdict = "" | "gitdir-redirect-plantable" | "gitdir-file-oversized" | "bare-indicators"
+
+type GitEntryClass = "trusted" | "plantable" | "oversized" | "none"
+
+let probeNotice: string | null = null
+let probeEntries: Map<string, ProbeEntry> = new Map()
+let lastUpstream: UpstreamFact | null = null
+let lastClean: bool | null = null
+
 function resolved(base: string, declared: string): string uses files {
   const style = gitRoot.style()
-  const absolute = declared.startsWith("/") || (style == "windows" && declared.length > 1 && declared.charCodeAt(1) == 58)
-  return paths.normalize(style, absolute ? declared : paths.join(style, base, declared))
+  return paths.normalize(style, paths.isAbsolute(style, declared) ? declared : paths.join(style, base, declared))
+}
+
+function real(path: string): string uses files {
+  const found = files.realpath(path) catch {
+    return path
+  }
+  return found
 }
 
 function findCanonicalGitRoot(startPath: string): string | null uses files {
@@ -15,13 +58,13 @@ function findCanonicalGitRoot(startPath: string): string | null uses files {
     if (!gitEntry.startsWith("gitdir:")) {
       return inputRoot
     }
-    const gitDir = resolved(inputRoot, gitEntry.slice(7).trim())
-    const commonDir = resolved(gitDir, files.read(paths.join(style, gitDir, "commondir")).trim())
+    const gitDir = files.realpath(resolved(inputRoot, gitEntry.slice(7).trim()))
+    const commonDir = files.realpath(resolved(gitDir, files.read(paths.join(style, gitDir, "commondir")).trim()))
     if (paths.dirname(style, gitDir) != paths.join(style, commonDir, "worktrees")) {
       return inputRoot
     }
     const backLink = files.read(paths.join(style, gitDir, "gitdir")).trim()
-    if (resolved(inputRoot, backLink) != paths.join(style, inputRoot, ".git")) {
+    if (resolved(inputRoot, backLink) != paths.join(style, files.realpath(inputRoot), ".git")) {
       return inputRoot
     }
     return paths.basename(style, commonDir) == ".git" ? paths.dirname(style, commonDir) : commonDir
@@ -30,85 +73,502 @@ function findCanonicalGitRoot(startPath: string): string | null uses files {
   }
 }
 
-type GitRepoState = {
-  branchName: string,
-  commitHash: string,
-  isClean: bool,
-  isHeadOnRemote: bool,
-  remoteUrl: string | null,
-  unpushedCount: int,
-  worktreeCount: int,
-}
-
-function quoted(text: string): string {
-  return `'${text.split("'").join("'\\''")}'`
-}
-
-function gitLines(cwd: string, args: string): string[] | null uses files, shell {
-  try {
-    const out = shell.run(`cd ${quoted(cwd)} && ${quoted(gitExe.gitExe())} ${args} 2>/dev/null`, 30000)
-    if (out.code != 0) {
-      return null
-    }
-    return out.stdout.split("\n").filter(line => line != "")
-  } catch {
-    return null
-  }
-}
-
-function getBranch(cwd: string): string uses files, shell {
-  const lines = gitLines(cwd, "rev-parse --abbrev-ref HEAD")
-  return lines == null || lines.length == 0 ? "HEAD" : lines[0].trim()
-}
-
 function getIsGit(cwd: string): bool uses files {
   return gitRoot.findGitRoot(cwd) != null
 }
 
-function redactGitRemoteCredentials(url: string): string {
-  const scheme = url.indexOf("://")
-  if (scheme < 0) {
-    return url
+function execGit(cwd: string, argv: string[], env: Map<string, string>, timeout: int): ProbeOutcome uses files, shell {
+  try {
+    const out = shell.run({ command: `cd ${shellQuote.quoteOne(cwd)} && ${shellQuote.quote(argv)} </dev/null 2>/dev/null`, timeout, env })
+    return { status: out.code, stdout: out.stdout, fault: null }
+  } catch (e: shell.TimedOut) {
+    return { status: -1, stdout: "", fault: "SIGTERM" }
+  } catch (e: shell.NotStarted) {
+    return { status: -1, stdout: "", fault: "ENOENT" }
   }
-  const at = url.indexOf("@", scheme + 3)
-  const slash = url.indexOf("/", scheme + 3)
-  if (at < 0 || (slash >= 0 && slash < at)) {
-    return url
-  }
-  return `${url.slice(0, scheme + 3)}***${url.slice(at)}`
 }
 
-function getGitState(cwd: string): GitRepoState | null uses files, shell {
-  if (gitRoot.findGitRoot(cwd) == null) {
-    return null
+function getBranch(cwd: string): string uses files, shell {
+  const result = execGit(cwd, [gitExe.gitExe(), "rev-parse", "--abbrev-ref", "HEAD"], subprocessEnv.subprocessEnv(false), PROBE_TIMEOUT_MS)
+  if (result.fault != null || result.status != 0) {
+    return "HEAD"
   }
-  const head = gitLines(cwd, "rev-parse HEAD")
-  const branch = getBranch(cwd)
-  const commitHash = head == null || head.length == 0 ? "" : head[0].trim()
-  if (commitHash == "" && branch == "HEAD") {
-    return null
-  }
-  const remote = gitLines(cwd, "remote get-url origin")
-  const status = gitLines(cwd, "status --porcelain --untracked-files=all")
-  const ahead = gitLines(cwd, "rev-list --count @{upstream}..HEAD")
-  const worktrees = gitLines(cwd, "worktree list --porcelain")
-  let count = 0
-  for (const line of worktrees ?? []) {
-    if (line.startsWith("worktree ")) {
-      count += 1
+  const branch = result.stdout.trim()
+  return branch == "" ? "HEAD" : branch
+}
+
+function getDefaultBranch(cwd: string): string uses files, shell {
+  const env = subprocessEnv.subprocessEnv(false)
+  const symbolic = execGit(cwd, [gitExe.gitExe(), "symbolic-ref", "refs/remotes/origin/HEAD"], env, PROBE_TIMEOUT_MS)
+  let named = ""
+  if (symbolic.fault == null && symbolic.status == 0) {
+    named = symbolic.stdout.trim()
+    if (named.startsWith("refs/remotes/origin/")) {
+      named = named.slice(20)
     }
   }
-  return {
-    branchName: branch,
-    commitHash,
-    isClean: status != null && status.length == 0,
-    isHeadOnRemote: ahead != null,
-    remoteUrl: remote == null || remote.length == 0 ? null : remote[0].trim(),
-    unpushedCount: ahead == null || ahead.length == 0 ? 0 : int(ahead[0].trim()) ?? 0,
-    worktreeCount: max(count, 1),
+  const candidates = named != "" ? [named, "main", "master"] : ["main", "master"]
+  for (const candidate of candidates) {
+    const probe = execGit(cwd, [gitExe.gitExe(), "rev-parse", "--verify", `refs/remotes/origin/${candidate}`], env, PROBE_TIMEOUT_MS)
+    if (probe.fault == null && probe.status == 0) {
+      return candidate
+    }
+  }
+  return "main"
+}
+
+function getRemoteUrl(cwd: string): string | null uses files {
+  const url = gitFilesystem.getCachedRemoteUrl(cwd)
+  return url == null || url == "" ? null : url
+}
+
+function redactGitRemoteCredentials(url: string): string {
+  const found = regex.find(CREDENTIALS, url, 0)
+  return found == null ? url : `${url.slice(0, found.start)}://***@${url.slice(found.end)}`
+}
+
+function runGitProbe(cwd: string, args: string[], extraEnv: Map<string, string>): ProbeOutcome uses files, shell {
+  let env = subprocessEnv.subprocessEnv(false)
+  for (const key of extraEnv.keys()) {
+    env.set(key, extraEnv.get(key) ?? "")
+  }
+  return execGit(cwd, [gitExe.gitExe(), ...spawnArgs.gitArgs(args, cwd)], env, PROBE_TIMEOUT_MS)
+}
+
+function probeUpstream(cwd: string): ProbeOutcome uses files, shell {
+  return runGitProbe(cwd, ["rev-list", "--count", "@{upstream}..HEAD"], new Map())
+}
+
+function upstreamOf(r: ProbeOutcome): UpstreamFact {
+  if (r.status != 0) {
+    return { hasUpstream: false, unpushed: 0 }
+  }
+  return { hasUpstream: true, unpushed: int(r.stdout.trim()) ?? 0 }
+}
+
+function probeClean(cwd: string, mode: string): ProbeOutcome uses files, shell {
+  let env: Map<string, string> = new Map()
+  env.set("GIT_OPTIONAL_LOCKS", "0")
+  return runGitProbe(cwd, ["status", "--porcelain", `--untracked-files=${mode}`, ...projectBoundary.projectScopePathspec(cwd)], env)
+}
+
+function cleanOf(r: ProbeOutcome, mode: string): bool {
+  if (r.status != 0) {
+    return false
+  }
+  for (const row of r.stdout.split("\n")) {
+    const line = row.trimEnd()
+    if (line == "") {
+      continue
+    }
+    let path = line.slice(2).trimStart()
+    if (path.startsWith("\"")) {
+      path = path.slice(1)
+    }
+    if (path.endsWith("\"")) {
+      path = path.slice(0, path.length - 1)
+    }
+    if (path.startsWith(`${projectConfig.MERCURY_PROJECT_DIR}/health/`)) {
+      continue
+    }
+    if (mode == "normal" && path == `${projectConfig.MERCURY_PROJECT_DIR}/`) {
+      continue
+    }
+    return false
+  }
+  return true
+}
+
+function fmtWindow(ms: int): string {
+  const span: float = ms
+  return ms >= 60000 ? `${Math.round(span / 60000)} min` : `${Math.round(span / 1000)} s`
+}
+
+door function entryOf(key: string): ProbeEntry {
+  return probeEntries.get(key) ?? { failures: 0, notBefore: 0 }
+}
+
+door function succeeded(key: string) {
+  probeEntries.set(key, { failures: 0, notBefore: 0 })
+}
+
+door function failed(key: string, at: int, fault: string): string | null {
+  const held = probeEntries.get(key) ?? { failures: 0, notBefore: 0 }
+  const failures = held.failures + 1
+  const backoff = min(PROBE_BACKOFF_CAP_MS, PROBE_FLOOR_MS * PROBE_BACKOFF_FACTOR * (2 ** (failures - 1)))
+  probeEntries.set(key, { failures, notBefore: at + backoff })
+  if (probeNotice != null) {
+    return null
+  }
+  probeNotice = `git ${key == "lanes" ? "worktree list" : key == "clean" ? "status" : "rev-list"} probe failed (${fault}) \u{2014} the git facts refresh at most every ${fmtWindow(backoff)} until it succeeds`
+  return probeNotice
+}
+
+door function gitProbeNote(): string | null {
+  return probeNotice
+}
+
+door function heldUpstream(): UpstreamFact | null {
+  return lastUpstream
+}
+
+door function keepUpstream(fact: UpstreamFact) {
+  lastUpstream = fact
+}
+
+door function heldClean(): bool | null {
+  return lastClean
+}
+
+door function keepClean(clean: bool) {
+  lastClean = clean
+}
+
+function faulted(key: string, fault: string) uses files, shell, clock, random, screen {
+  const notice = failed(key, clock.now(), fault)
+  if (notice != null) {
+    debugLog.logForDebugging(`[git] ${notice}`, "warn")
   }
 }
 
-function gitProbeNote(): string | null {
-  return null
+function readUpstream(cwd: string): UpstreamFact uses files, shell, clock, random, screen {
+  const held = heldUpstream() ?? { hasUpstream: false, unpushed: 0 }
+  if (entryOf("upstream").failures > 0 && clock.now() < entryOf("upstream").notBefore) {
+    return held
+  }
+  const r = probeUpstream(cwd)
+  if (r.fault != null) {
+    faulted("upstream", r.fault)
+    return held
+  }
+  succeeded("upstream")
+  const fact = upstreamOf(r)
+  keepUpstream(fact)
+  return fact
+}
+
+function readClean(cwd: string, mode: string): bool uses files, shell, clock, random, screen {
+  const held = heldClean() ?? false
+  if (entryOf("clean").failures > 0 && clock.now() < entryOf("clean").notBefore) {
+    return held
+  }
+  const r = probeClean(cwd, mode)
+  if (r.fault != null) {
+    faulted("clean", r.fault)
+    return held
+  }
+  succeeded("clean")
+  const clean = cleanOf(r, mode)
+  keepClean(clean)
+  return clean
+}
+
+function getGitState(cwd: string, options: GitStateOptions): GitRepoState | null uses files, shell, clock, random, screen {
+  const commitHash = gitFilesystem.getCachedHead(cwd)
+  const branchName = gitFilesystem.getCachedBranch(cwd)
+  if (commitHash == "" && (branchName == "" || branchName == "HEAD")) {
+    return null
+  }
+  const mode = options.untrackedFiles ?? (options.fresh == true ? "all" : "normal")
+  const upstream = readUpstream(cwd)
+  return {
+    branchName,
+    commitHash,
+    isClean: readClean(cwd, mode),
+    isHeadOnRemote: upstream.hasUpstream,
+    remoteUrl: getRemoteUrl(cwd),
+    unpushedCount: upstream.unpushed,
+    worktreeCount: gitFilesystem.getWorktreeCountFromFs(cwd),
+  }
+}
+
+function getGitWorktreeLanes(cwd: string): worktrees.Lanes uses files, shell, clock, random, screen {
+  if (entryOf("lanes").failures > 0 && clock.now() < entryOf("lanes").notBefore) {
+    return { lanes: [], unavailable: { state: "unavailable", note: "git worktree list failed" } }
+  }
+  const value = worktrees.gitWorktreesAsync(cwd)
+  const failure = value.unavailable?.failure
+  if (failure != null) {
+    faulted("lanes", failure)
+  } else {
+    succeeded("lanes")
+  }
+  return value
+}
+
+function getGithubRepo(cwd: string): string | null uses files, shell, clock, random, screen {
+  const url = getRemoteUrl(cwd)
+  if (url == null) {
+    debugLog.logForDebugging("getGithubRepo: no remote url", "debug")
+    return null
+  }
+  const repo = detectRepository.parseGitRemote(url)
+  if (repo == null || repo.host != "github.com") {
+    debugLog.logForDebugging(`getGithubRepo: not a github.com remote (${redactGitRemoteCredentials(url)})`, "debug")
+    return null
+  }
+  const name = `${repo.owner}/${repo.name}`
+  debugLog.logForDebugging(`getGithubRepo: ${name}`, "debug")
+  return name
+}
+
+function looksLikeWindowsPath(path: string): bool {
+  const drive = path.length >= 2 && path[1] == ":" && ((path.charCodeAt(0) >= 65 && path.charCodeAt(0) <= 90) || (path.charCodeAt(0) >= 97 && path.charCodeAt(0) <= 122))
+  return drive || path.startsWith("\\\\") || path.startsWith("//") || (path.includes("\\") && !path.includes("/"))
+}
+
+function isUncRoot(path: string): bool {
+  if (!path.startsWith("\\\\") && !path.startsWith("//")) {
+    return false
+  }
+  const rest = path.slice(2).split("\\").join("/").split("/")
+  return rest.length >= 2 && rest[0] != "" && rest[1] != ""
+}
+
+function lexicalParts(text: string): string[] {
+  return text.split("\\").join("/").split("/")
+}
+
+function resolveLexicallyHardened(path: string): string | null uses files {
+  const style = gitRoot.style()
+  const sep = style == "windows" ? "\\" : "/"
+  let root = paths.parse(style, path).root
+  if (root == "") {
+    root = sep
+  }
+  let components = lexicalParts(path.slice(root == sep && !path.startsWith(sep) ? 0 : root.length))
+  let resolvedParts: string[] = []
+  let hops = 0
+  let index = 0
+  while (index < components.length) {
+    const component = components[index]
+    index += 1
+    if (component == "" || component == ".") {
+      continue
+    }
+    if (component == "..") {
+      resolvedParts.pop()
+      continue
+    }
+    const candidate = root + [...resolvedParts, component].join(sep)
+    const facts = files.lstat(candidate) catch {
+      return null
+    }
+    if (facts.kind != "link") {
+      resolvedParts.push(component)
+      continue
+    }
+    hops += 1
+    if (hops > LEXICAL_SYMLINK_HOPS) {
+      return null
+    }
+    const target = files.readlink(candidate) catch {
+      return null
+    }
+    if (style != "windows" && looksLikeWindowsPath(target)) {
+      return null
+    }
+    const remaining = components.slice(index)
+    if (paths.isAbsolute(style, target)) {
+      resolvedParts = []
+      root = paths.parse(style, target).root
+      if (root == "") {
+        root = sep
+      }
+      components = [...lexicalParts(target.slice(root.length)), ...remaining]
+    } else {
+      components = [...lexicalParts(target), ...remaining]
+    }
+    index = 0
+  }
+  return root + resolvedParts.join(sep)
+}
+
+function canonicalizeForGate(path: string): string uses files {
+  return real(resolveLexicallyHardened(path) ?? path).toLowerCase()
+}
+
+function isInsideDirectory(candidate: string, directory: string): bool uses files {
+  const sep = gitRoot.style() == "windows" ? "\\" : "/"
+  return candidate == directory || candidate.startsWith(directory.endsWith(sep) ? directory : directory + sep)
+}
+
+function hasValidHead(gitDir: string): bool uses files {
+  const headPath = paths.join(gitRoot.style(), gitDir, "HEAD")
+  try {
+    const facts = files.lstat(headPath)
+    if (facts.kind != "file" || facts.size > GITDIR_FILE_MAX_BYTES) {
+      return false
+    }
+    const head = files.read(headPath).slice(0, 255)
+    return regex.find(REF_HEAD, head, 0) != null || regex.find(SHA_HEAD, head, 0) != null
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function isAccessibleDirectory(path: string): bool uses files {
+  try {
+    if (files.stat(path).kind != "folder") {
+      return false
+    }
+    files.list(path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function present(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function isTrustedGitDirectory(gitDir: string): bool uses files {
+  const style = gitRoot.style()
+  return hasValidHead(gitDir) && isAccessibleDirectory(paths.join(style, gitDir, "objects")) && isAccessibleDirectory(paths.join(style, gitDir, "refs")) && !present(paths.join(style, gitDir, "commondir"))
+}
+
+function hasBareIndicators(directory: string): bool uses files {
+  const style = gitRoot.style()
+  try {
+    const head = files.lstat(paths.join(style, directory, "HEAD"))
+    if (head.kind == "file" || head.kind == "link") {
+      return true
+    }
+  } catch (e: NotFound | Denied) {
+  }
+  return present(paths.join(style, directory, "objects")) || present(paths.join(style, directory, "refs"))
+}
+
+function classifyRedirectTarget(target: string, canonicalCwd: string): GitEntryClass uses files {
+  const style = gitRoot.style()
+  if (style != "windows" && looksLikeWindowsPath(target)) {
+    return isUncRoot(target) ? "none" : "plantable"
+  }
+  const lexical = resolveLexicallyHardened(resolved(".", target))
+  if (lexical == null) {
+    return "plantable"
+  }
+  const realTarget = files.realpath(lexical) catch {
+    return "plantable"
+  }
+  const canonicalTarget = realTarget.toLowerCase()
+  if (isInsideDirectory(canonicalTarget, canonicalCwd)) {
+    return "plantable"
+  }
+  if (!lexicalParts(canonicalTarget).some(segment => segment == ".git")) {
+    return "plantable"
+  }
+  if (isTrustedGitDirectory(realTarget)) {
+    return "trusted"
+  }
+  return linkedWorktreeAdminClass(realTarget, canonicalCwd)
+}
+
+function linkedWorktreeAdminClass(adminDir: string, canonicalCwd: string): GitEntryClass uses files {
+  if (!hasValidHead(adminDir)) {
+    return "none"
+  }
+  const pointer = paths.join(gitRoot.style(), adminDir, "commondir")
+  let common = ""
+  try {
+    const facts = files.lstat(pointer)
+    if (facts.kind != "file" || facts.size > GITDIR_FILE_MAX_BYTES) {
+      return "none"
+    }
+    common = files.read(pointer)
+  } catch (e: NotFound | Denied) {
+    return "none"
+  }
+  while (common.endsWith("\n") || common.endsWith("\r")) {
+    common = common.slice(0, common.length - 1)
+  }
+  if (common == "") {
+    return "none"
+  }
+  return classifyRedirectTarget(resolved(adminDir, common), canonicalCwd) == "trusted" ? "trusted" : "none"
+}
+
+function classifyGitEntry(directory: string, canonicalCwd: string): GitEntryClass uses files, shell, clock, random, screen {
+  const entryPath = paths.join(gitRoot.style(), directory, ".git")
+  const facts = files.lstat(entryPath) catch {
+    return "none"
+  }
+  if (facts.kind == "link") {
+    const link = files.readlink(entryPath) catch {
+      return "plantable"
+    }
+    return classifyRedirectTarget(resolved(directory, link), canonicalCwd)
+  }
+  if (facts.kind == "file") {
+    if (facts.size > GITDIR_FILE_MAX_BYTES) {
+      return "oversized"
+    }
+    let contents = ""
+    try {
+      contents = files.read(entryPath)
+    } catch (e: NotFound) {
+      return "none"
+    } catch (e: Denied) {
+      debugLog.logForDebugging(`[git] ${entryPath} could not be read (EACCES: permission denied, open '${entryPath}'), so the git gate passes over it`, "warn")
+      return "none"
+    }
+    if (contents.includes("\0")) {
+      return "plantable"
+    }
+    if (!contents.startsWith("gitdir: ")) {
+      return "none"
+    }
+    let declared = contents.slice(8)
+    while (declared.endsWith("\n") || declared.endsWith("\r")) {
+      declared = declared.slice(0, declared.length - 1)
+    }
+    return classifyRedirectTarget(resolved(directory, declared), canonicalCwd)
+  }
+  if (facts.kind == "folder") {
+    return isTrustedGitDirectory(entryPath) ? "trusted" : "none"
+  }
+  return "none"
+}
+
+function isCurrentDirectoryBareGitRepo(cwd: string): BareRepoVerdict uses files, shell, clock, random, screen {
+  const canonicalCwd = canonicalizeForGate(cwd)
+  const own = classifyGitEntry(cwd, canonicalCwd)
+  if (own == "plantable") {
+    return "gitdir-redirect-plantable"
+  }
+  if (own == "oversized") {
+    return "gitdir-file-oversized"
+  }
+  if (own == "trusted") {
+    return ""
+  }
+  const style = gitRoot.style()
+  let current = cwd
+  while (true) {
+    if (hasBareIndicators(current)) {
+      return "bare-indicators"
+    }
+    const parent = paths.dirname(style, current)
+    if (parent == current) {
+      return ""
+    }
+    current = parent
+    const ancestor = classifyGitEntry(current, canonicalCwd)
+    if (ancestor == "trusted") {
+      return ""
+    }
+    if (ancestor == "plantable") {
+      return "gitdir-redirect-plantable"
+    }
+    if (ancestor == "oversized") {
+      return "gitdir-file-oversized"
+    }
+  }
+  return ""
 }

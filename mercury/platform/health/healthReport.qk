@@ -15,7 +15,7 @@ type CheckSpec = {
   label: string,
   depth?: string,
   probe?: string,
-  run: () => CheckResult uses files, shell, clock, secrets fails Waits | ShellError | FileError
+  run: () => CheckResult uses files, shell, clock, secrets, random, screen fails Waits | ShellError | FileError
 }
 
 type HealthContext = { cwd: string, version: string, repo: git.GitRepoState | null, head: healthCertCore.CertHead }
@@ -56,16 +56,21 @@ function flagAsSet(env: flagNames.Flag): string uses shell {
   return `${env}=${value == "" ? "0" : value}`
 }
 
-function healthContext(): HealthContext uses files, shell {
+function gitOut(dir: string, args: string[]): string[] | null uses files, shell {
+  const run = git.execGit(dir, [gitExe.gitExe(), ...args], subprocessEnv.subprocessEnv(false), git.PROBE_TIMEOUT_MS)
+  return run.fault != null || run.status != 0 ? null : run.stdout.split("\n").filter(line => line != "")
+}
+
+function healthContext(): HealthContext uses files, shell, clock, random, screen {
   const cwd = filesCwd.getCwd("")
-  const repo = git.getGitState(cwd)
+  const repo = git.getGitState(cwd, { fresh: true })
   if (repo == null) {
     return { cwd, version: product.MERCURY_VERSION, repo, head: { sha: null, branch: null, dirty: null } }
   }
   return { cwd, version: product.MERCURY_VERSION, repo, head: { sha: repo.commitHash, branch: repo.branchName, dirty: !repo.isClean } }
 }
 
-function ran(spec: CheckSpec, started: int): healthCertCore.HealthCheck uses files, shell, clock, secrets {
+function ran(spec: CheckSpec, started: int): healthCertCore.HealthCheck uses files, clock, shell, screen, random, secrets {
   let result: CheckResult = { status: "unknown", evidence: "" }
   try {
     result = spec.run()
@@ -91,7 +96,7 @@ function ran(spec: CheckSpec, started: int): healthCertCore.HealthCheck uses fil
   }
 }
 
-function runHealthReport(depth: string, report: bool): healthCertCore.HealthCertificate uses files, shell, clock, screen, secrets {
+function runHealthReport(depth: string, report: bool): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets {
   const t0 = clock.now()
   const context = healthContext()
   let specs: HealthSectionRows[] = []
@@ -153,7 +158,7 @@ function runHealthReport(depth: string, report: bool): healthCertCore.HealthCert
   }
 }
 
-function runAndRecordHealthReport(depth: string, report: bool): healthCertCore.HealthCertificate uses files, shell, clock, screen, secrets {
+function runAndRecordHealthReport(depth: string, report: bool): healthCertCore.HealthCertificate uses files, clock, shell, screen, random, secrets {
   const cert = runHealthReport(depth, report)
   if (!healthCertEnabled()) {
     return cert
@@ -225,7 +230,7 @@ function homeRepositoryCheck(): CheckResult uses files, shell {
   }
   let evidence: string[] = []
   for (const dir of repositories) {
-    const subjects = git.gitLines(dir, "log --max-count=20 --format=%s")
+    const subjects = gitOut(dir, ["log", "--max-count=20", "--format=%s"])
     const who = subjects == null ? "history unreadable" : `not Mercury's (${subjects.length}${subjects.length >= 20 ? "+" : ""} commits, none is Mercury's base commit)`
     evidence.push(`${dir} is a git repository (${who})`)
   }

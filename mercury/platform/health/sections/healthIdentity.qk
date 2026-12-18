@@ -25,7 +25,7 @@ function buildIdentity(): healthReport.CheckResult uses files, shell {
   const profile = derived.isMercurySubstrateProfileOn() ? "on" : "off"
   let tree = ""
   if (root != null) {
-    const head = git.gitLines(root, "rev-parse HEAD")
+    const head = healthReport.gitOut(root, ["rev-parse", "HEAD"])
     tree = head == null || head.length == 0 ? "" : ` \u{b7} tree ${head[0].trim().slice(0, 12)}`
   }
   return { status: "ok", evidence: `v${product.MERCURY_VERSION} \u{b7} ${root == null ? "packaged-install" : "source-build"}${tree} \u{b7} substrate profile ${profile} \u{b7} splash asset absent (a direct start boots plain)` }
@@ -47,7 +47,7 @@ function buildFresh(): healthReport.CheckResult uses files, shell, clock {
   if (root == null) {
     return { status: "info", evidence: `running ${paths.basename(filesPath.style(), program)} from an installed location (no source checkout above it) \u{2014} build freshness n/a` }
   }
-  const lines = git.gitLines(root, "log -1 --format=%ct -- mercury compiler library secure")
+  const lines = healthReport.gitOut(root, ["log", "-1", "--format=%ct", "--", "mercury", "compiler", "library", "secure"])
   let seconds: int | null = null
   if (lines != null && lines.length > 0) {
     seconds = int(lines[0].trim())

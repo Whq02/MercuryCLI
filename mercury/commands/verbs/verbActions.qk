@@ -11,7 +11,7 @@ function healthPage(): commandLine.Page {
   return { usage: `${product.binaryName()} health [options] [topic]`, words: "Check the installation health: configured MCP servers are validated WITHOUT starting them; `health processes` lists Mercury's own processes as JSON", arguments: [], options: HEALTH_OPTIONS, commands: [] }
 }
 
-function healthAction(rest: string[]): int uses files, shell, screen, clock, secrets {
+function healthAction(rest: string[]): int uses files, clock, shell, screen, random, secrets {
   const parsed = commandLine.parse(HEALTH_OPTIONS, [], rest)
   if (parsed.fault != "") {
     screen.error(parsed.fault)

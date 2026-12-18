@@ -1,0 +1,3 @@
+type GitWorktreeInfo = { path: string, head: string, branch: string | null, isMain: bool }
+
+type GitUnavailable = { failure?: string, state: "unavailable", note: string }

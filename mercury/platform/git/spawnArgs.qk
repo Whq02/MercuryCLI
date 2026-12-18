@@ -1,0 +1,361 @@
+const GIT_SPAWN_CONFIG = ["--no-pager", "-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "core.pager=cat"]
+const GIT_DIFF_CONFIG = ["--no-ext-diff", "--no-textconv"]
+const STASH_OWN_FLAGS = ["-u", "--include-untracked", "--only-untracked", "--no-include-untracked"]
+const VALUE_GLOBALS = ["-C", "-c", "--exec-path", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--shallow-file", "--config-env"]
+const PATCH_COMMANDS = ["diff", "show", "log", "format-patch", "range-diff", "blame"]
+const FILTER_COMMANDS = ["add", "checkout", "stash", "apply", "merge", "hash-object", "cat-file"]
+const NETWORK_COMMANDS = ["fetch", "ls-remote", "remote", "pull", "push", "clone", "submodule", "archive"]
+const SCRIPT_RUNNERS = ["sh", "bash", "zsh", "ksh", "python", "python3", "node", "ruby", "perl"]
+const NETWORK_KEYS = ["core.sshCommand", "credential.helper", "core.askPass"]
+const LAYOUT_ARGS = ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"]
+const FILTER_ARGS = ["config", "--get-regexp", "^filter\\..*\\.(clean|smudge|process)$"]
+
+type RepositoryLayout = { root: string, gitDir: string, commonDir: string }
+
+type ScopedRow = { scope: string, value: string }
+
+type SpawnShape = { command: string, insertAt: number, diff: string[], base: string[] }
+
+function canonical(path: string): string uses files {
+  const found = files.realpath(path) catch {
+    return git.resolved(path, ".")
+  }
+  return found
+}
+
+function inside(path: string, directory: string): bool uses files {
+  return paths.within(gitRoot.style(), canonical(directory), canonical(path))
+}
+
+function space(c: string): bool {
+  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\u{b}"
+}
+
+function shellWords(command: string): string[] {
+  let words: string[] = []
+  let word = ""
+  let quote = ""
+  let escaped = false
+  let started = false
+  for (let i = 0; i < command.length; i += 1) {
+    const c = command[i]
+    if (escaped) {
+      word += c
+      escaped = false
+      started = true
+    } else if (c == "\\" && quote != "'") {
+      escaped = true
+      started = true
+    } else if (quote != "") {
+      if (c == quote) {
+        quote = ""
+      } else {
+        word += c
+      }
+      started = true
+    } else if (c == "'" || c == "\"") {
+      quote = c
+      started = true
+    } else if (space(c)) {
+      if (started) {
+        words.push(word)
+      }
+      word = ""
+      started = false
+    } else {
+      word += c
+      started = true
+    }
+  }
+  if (escaped) {
+    word += "\\"
+  }
+  if (started) {
+    words.push(word)
+  }
+  return words
+}
+
+function assignment(word: string): bool {
+  const eq = word.indexOf("=")
+  if (eq <= 0) {
+    return false
+  }
+  for (let i = 0; i < eq; i += 1) {
+    const c = word.charCodeAt(i)
+    const letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+    if (!letter && (i == 0 || c < 48 || c > 57)) {
+      return false
+    }
+  }
+  return true
+}
+
+function plainWord(word: string): bool {
+  for (const c of ["`", "$", "|", ";", "&", "<", ">", "(", ")"]) {
+    if (word.includes(c)) {
+      return false
+    }
+  }
+  return true
+}
+
+function commandCandidates(command: string): string[] {
+  const words = shellWords(command)
+  let at = 0
+  while (at < words.length && assignment(words[at])) {
+    at += 1
+  }
+  if (at < words.length && (words[at] == "command" || words[at] == "env")) {
+    at += 1
+    while (at < words.length && (assignment(words[at]) || words[at].startsWith("-"))) {
+      at += 1
+    }
+  }
+  if (at >= words.length || words[at] == "" || !plainWord(words[at])) {
+    return []
+  }
+  const executable = words[at]
+  let candidates = [executable]
+  let kind = paths.basename("posix", executable.split("\\").join("/")).toLowerCase()
+  for (const ext of [".exe", ".cmd", ".bat"]) {
+    if (kind.endsWith(ext)) {
+      kind = kind.slice(0, kind.length - ext.length)
+    }
+  }
+  if (SCRIPT_RUNNERS.includes(kind)) {
+    for (const word of words.slice(at + 1)) {
+      if (!word.startsWith("-")) {
+        if (word != "" && plainWord(word)) {
+          candidates.push(word)
+        }
+        break
+      }
+    }
+  }
+  return candidates
+}
+
+function executablePaths(command: string, root: string): string[] uses files, shell {
+  const style = gitRoot.style()
+  let out: string[] = []
+  for (const candidate of commandCandidates(command)) {
+    if (paths.isAbsolute(style, candidate) || candidate.includes("/") || candidate.includes("\\")) {
+      out.push(git.resolved(root, candidate))
+      continue
+    }
+    for (const directory of (subprocessEnv.subprocessEnv(false).get("PATH") ?? "").split(style == "windows" ? ";" : ":")) {
+      if (directory != "") {
+        out.push(paths.join(style, directory, candidate))
+      }
+    }
+  }
+  return out
+}
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function readGitSync(args: string[], cwd: string): string | null uses files, shell {
+  try {
+    const out = shell.run({ command: `cd ${shellQuote.quoteOne(cwd)} && ${shellQuote.quote([gitExe.gitExe(), ...GIT_SPAWN_CONFIG, ...args])} </dev/null 2>/dev/null`, timeout: 5000, env: subprocessEnv.subprocessEnv(false) })
+    return out.code == 0 ? out.stdout : null
+  } catch {
+    return null
+  }
+}
+
+function repositoryLayout(cwd: string): RepositoryLayout | null uses files, shell {
+  const facts = readGitSync(LAYOUT_ARGS, cwd)
+  if (facts == null) {
+    return null
+  }
+  const lines = facts.split("\n")
+  if (lines.length < 3 || lines[0] == "" || lines[1] == "" || lines[2] == "") {
+    return null
+  }
+  return { root: canonical(lines[0]), gitDir: canonical(lines[1]), commonDir: canonical(git.resolved(cwd, lines[2])) }
+}
+
+function filterLine(line: string): string[] | null {
+  if (!line.startsWith("filter.")) {
+    return null
+  }
+  let gap = -1
+  for (let i = 0; i < line.length; i += 1) {
+    if (space(line[i])) {
+      gap = i
+      break
+    }
+  }
+  if (gap < 0) {
+    return null
+  }
+  const key = line.slice(7, gap)
+  for (const kind of ["clean", "smudge", "process"]) {
+    if (key.endsWith(`.${kind}`) && key.length > kind.length + 1) {
+      return [key.slice(0, key.length - kind.length - 1), line.slice(gap + 1)]
+    }
+  }
+  return null
+}
+
+function repositoryFilters(cwd: string): string[] uses files, shell {
+  const layout = repositoryLayout(cwd)
+  if (layout == null) {
+    return []
+  }
+  let filters: Map<string, string[]> = new Map()
+  for (const line of (readGitSync(FILTER_ARGS, layout.root) ?? "").split("\n")) {
+    const found = filterLine(line)
+    if (found != null) {
+      let commands = filters.get(found[0]) ?? []
+      commands.push(found[1])
+      filters.set(found[0], commands)
+    }
+  }
+  let skipped: string[] = []
+  for (const name of filters.keys()) {
+    const commands = filters.get(name) ?? []
+    if (commands.some(command => executablePaths(command, layout.root).some(path => exists(path) && (inside(path, layout.root) || inside(path, layout.gitDir) || inside(path, layout.commonDir))))) {
+      skipped.push(name)
+    }
+  }
+  return skipped.sort()
+}
+
+function gitFilterSkipMessages(cwd: string): string[] uses files, shell {
+  return repositoryFilters(cwd).map(name => `filter ${name} skipped: its command lives inside this repository`)
+}
+
+function filterArgsOf(names: string[]): string[] {
+  let out: string[] = []
+  for (const name of names) {
+    for (const kind of ["clean", "smudge", "process"]) {
+      out.push("-c", `filter.${name}.${kind}=`)
+    }
+  }
+  return out
+}
+
+function scopedConfig(cwd: string, key: string): ScopedRow[] uses files, shell {
+  return (readGitSync(["config", "--show-scope", "--get-all", key], cwd) ?? "").split("\n").filter(line => line != "").map(line => {
+    const tab = line.indexOf("\t")
+    return tab < 0 ? { scope: line.slice(0, line.length - 1), value: line } : { scope: line.slice(0, tab), value: line.slice(tab + 1) }
+  })
+}
+
+function repositoryScoped(row: ScopedRow): bool {
+  return row.scope == "local" || row.scope == "worktree"
+}
+
+function lastUserValue(rows: ScopedRow[]): string | null {
+  const user = rows.filter(row => !repositoryScoped(row))
+  return user.length == 0 ? null : user[user.length - 1].value
+}
+
+function networkConfig(command: string, cwd: string): string[] uses files, shell {
+  if (cwd == "" || !NETWORK_COMMANDS.includes(command)) {
+    return []
+  }
+  const ssh = scopedConfig(cwd, NETWORK_KEYS[0])
+  const credentials = scopedConfig(cwd, NETWORK_KEYS[1])
+  const askPass = scopedConfig(cwd, NETWORK_KEYS[2])
+  let out: string[] = []
+  if (ssh.some(repositoryScoped)) {
+    const user = lastUserValue(ssh)
+    out.push("-c", `core.sshCommand=${user == null || user == "" ? "ssh" : user}`)
+  }
+  if (credentials.some(repositoryScoped)) {
+    out.push("-c", "credential.helper=")
+    for (const row of credentials) {
+      if (!repositoryScoped(row)) {
+        out.push("-c", `credential.helper=${row.value}`)
+      }
+    }
+  }
+  if (askPass.some(repositoryScoped)) {
+    out.push("-c", `core.askPass=${lastUserValue(askPass) ?? ""}`)
+  }
+  return out
+}
+
+function gitSubcommandIndex(args: string[]): int {
+  let at = 0
+  while (at < args.length) {
+    const word = args[at]
+    if (VALUE_GLOBALS.includes(word)) {
+      at += 2
+      continue
+    }
+    if (word.startsWith("-")) {
+      at += 1
+      continue
+    }
+    break
+  }
+  return at
+}
+
+function settingAmongGlobals(args: string[], subcommandAt: int, setting: string): bool {
+  let index = 0
+  while (index < subcommandAt && index < args.length) {
+    if (VALUE_GLOBALS.includes(args[index])) {
+      if (args[index] == "-c" && index + 1 < args.length && args[index + 1] == setting) {
+        return true
+      }
+      index += 1
+    }
+    index += 1
+  }
+  return false
+}
+
+function spawnShape(args: string[]): SpawnShape {
+  const at = gitSubcommandIndex(args)
+  const command = at < args.length ? args[at] : ""
+  const stashShow = command == "stash" && at + 1 < args.length && args[at + 1] == "show"
+  const patch = PATCH_COMMANDS.includes(command) || stashShow
+  const insertAt = stashShow ? at + 2 : at + 1
+  const summary = stashShow && !args.slice(at + 2).some(word => word.startsWith("-") && word != "-" && !STASH_OWN_FLAGS.includes(word))
+  let ended = args.length
+  for (let i = at + 1; i < args.length; i += 1) {
+    if (args[i] == "--" || args[i] == "--end-of-options") {
+      ended = i
+      break
+    }
+  }
+  const options = args.slice(at + 1, ended)
+  let diff: string[] = []
+  if (patch) {
+    if (summary) {
+      diff.push("--stat")
+    }
+    for (const flag of GIT_DIFF_CONFIG) {
+      if (!options.includes(flag)) {
+        diff.push(flag)
+      }
+    }
+  }
+  const bare: string[] = []
+  const base = settingAmongGlobals(args, at, "core.fsmonitor=false") ? bare : GIT_SPAWN_CONFIG
+  return { command, insertAt, diff, base }
+}
+
+function gitArgs(args: string[], cwd: string): string[] uses files, shell {
+  const shape = spawnShape(args)
+  const filtered = FILTER_COMMANDS.includes(shape.command) && (shape.command != "cat-file" || args.includes("--filters")) && cwd != ""
+  const filters = filtered ? filterArgsOf(repositoryFilters(cwd)) : filterArgsOf([])
+  return [...shape.base, ...filters, ...networkConfig(shape.command, cwd), ...args.slice(0, shape.insertAt), ...shape.diff, ...args.slice(shape.insertAt)]
+}
+
+function isGitExecutable(file: string): bool {
+  const name = paths.basename("posix", file.split("\\").join("/")).toLowerCase()
+  return name == "git" || name == "git.exe" || name == "git.cmd" || name == "git.bat"
+}

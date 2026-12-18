@@ -172,7 +172,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
   return { position: at, note: request.note }
 }
 
-function open(depth: string): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+function open(depth: string): processSlashCommand.Answer uses files, clock, shell, screen, random, secrets {
   const cert = healthReport.runAndRecordHealthReport(depth, false)
   keep(cert)
   healthCertSnapshot.refreshHealthCertSnapshot()
@@ -182,10 +182,10 @@ function open(depth: string): processSlashCommand.Answer uses files, shell, scre
   return "done"
 }
 
-function obey(depth: string): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+function obey(depth: string): processSlashCommand.Answer uses files, clock, shell, screen, random, secrets {
   return open(depth)
 }
 
-function call(): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+function call(): processSlashCommand.Answer uses files, clock, shell, screen, random, secrets {
   return open("fast")
 }

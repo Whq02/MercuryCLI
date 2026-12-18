@@ -1,0 +1,53 @@
+type ParsedRepository = { host: string, owner: string, name: string }
+
+const PUBLIC_GIT_HOST = "github.com"
+const SCP_REMOTE = regex.compile("^git@([^/@:]+):([^/]+)/([^/]+)$", "")
+const URL_REMOTE = regex.compile("^(https?|ssh|git)://(?:[^/@]+@)?([^/@:]+)(:\\d+)?/([^/]+)/([^/]+)$", "")
+const DOTTED_HOST = regex.compile("\\.[A-Za-z]+$", "")
+
+function repository(host: string, port: string, owner: string, name: string): ParsedRepository | null {
+  if (regex.find(DOTTED_HOST, host, 0) == null) {
+    return null
+  }
+  return { host: host + port, owner, name: name.length > 4 && name.endsWith(".git") ? name.slice(0, name.length - 4) : name }
+}
+
+function group(text: string, found: regex.Match, n: int): string {
+  const start = found.groups[n * 2]
+  return start < 0 ? "" : text.slice(start, found.groups[n * 2 + 1])
+}
+
+function parseGitRemote(input: string): ParsedRepository | null {
+  const remote = input.trim()
+  const scp = regex.find(SCP_REMOTE, remote, 0)
+  if (scp != null) {
+    return repository(group(remote, scp, 1), "", group(remote, scp, 2), group(remote, scp, 3))
+  }
+  const url = regex.find(URL_REMOTE, remote, 0)
+  if (url == null) {
+    return null
+  }
+  return repository(group(remote, url, 2), group(remote, url, 1).startsWith("http") ? group(remote, url, 3) : "", group(remote, url, 4), group(remote, url, 5))
+}
+
+function detectCurrentRepository(cwd: string): string | null uses files, shell, clock, random, screen {
+  let remote = git.getRemoteUrl(cwd)
+  if (remote == null) {
+    const asked = git.execGit(cwd, [gitExe.gitExe(), "config", "--get", "remote.origin.url"], subprocessEnv.subprocessEnv(false), git.PROBE_TIMEOUT_MS)
+    if (asked.status == 0) {
+      remote = asked.stdout.trim()
+    }
+  }
+  const displayed = remote == null || remote == "" ? "none" : git.redactGitRemoteCredentials(remote)
+  debugLog.logForDebugging(`detectRepository: remote url = ${displayed}`, "debug")
+  if (remote == null || remote == "") {
+    debugLog.logForDebugging("detectRepository: no remote url found", "debug")
+    return null
+  }
+  const found = parseGitRemote(remote)
+  debugLog.logForDebugging(`detectRepository: parsed ${displayed} \u{2192} ${found != null ? `${found.host}/${found.owner}/${found.name}` : "null"}`, "debug")
+  if (found == null) {
+    return null
+  }
+  return found.host == PUBLIC_GIT_HOST ? `${found.owner}/${found.name}` : null
+}

@@ -6,8 +6,8 @@ function gitChecks(): healthReport.CheckSpec[] {
   ]
 }
 
-function workingTree(): healthReport.CheckResult uses files, shell {
-  const repo = git.getGitState(filesCwd.getCwd(""))
+function workingTree(): healthReport.CheckResult uses files, shell, clock, random, screen {
+  const repo = git.getGitState(filesCwd.getCwd(""), { fresh: true })
   if (repo == null) {
     return { status: "info", evidence: "not a git repository" }
   }
@@ -18,6 +18,10 @@ function workingTree(): healthReport.CheckResult uses files, shell {
     parts.push("no remote configured")
   } else if (!repo.isHeadOnRemote) {
     parts.push("no upstream for this branch")
+  }
+  const note = git.gitProbeNote()
+  if (note != null) {
+    return { status: "warn", evidence: `${parts.join(" \u{b7} ")} \u{b7} ${note}` }
   }
   return { status: "ok", evidence: `${parts.join(" \u{b7} ")} (getGitState)` }
 }
