@@ -330,6 +330,49 @@ function stringify(v: Value): string {
   }
 }
 
+function pretty(text: string, space: int): string {
+  if (space <= 0) {
+    return text
+  }
+  const step = repeat(" ", space > 10 ? 10 : space).join("")
+  let out: string[] = []
+  let indent = ""
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    let end = i + 1
+    if (c == "\"") {
+      while (text[end] != "\"") {
+        end += text[end] == "\\" ? 2 : 1
+      }
+      end += 1
+      out.push(text.slice(i, end))
+    } else if (c == "{" || c == "[") {
+      if (text[end] == "}" || text[end] == "]") {
+        end += 1
+        out.push(text.slice(i, end))
+      } else {
+        indent += step
+        out.push(c + "\n" + indent)
+      }
+    } else if (c == "}" || c == "]") {
+      indent = indent.slice(0, indent.length - step.length)
+      out.push("\n" + indent + c)
+    } else if (c == ",") {
+      out.push(",\n" + indent)
+    } else if (c == ":") {
+      out.push(": ")
+    } else {
+      while (end < text.length && text[end] != "," && text[end] != "}" && text[end] != "]") {
+        end += 1
+      }
+      out.push(text.slice(i, end))
+    }
+    i = end
+  }
+  return out.join("")
+}
+
 function quote(s: string, mut out: string[]) {
   out.push("\"")
   let i = 0

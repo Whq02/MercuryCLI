@@ -12,6 +12,7 @@ const NAMED = -4
 const FUNCTION = -5
 const JOB = -6
 const ALIAS = "="
+const OMITTED = "?"
 
 type Signature = { params: int[], result: int, doors: string[], failures: int[] }
 

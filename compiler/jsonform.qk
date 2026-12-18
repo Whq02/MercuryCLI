@@ -433,7 +433,8 @@ function out(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: str
       let sets = ["let o: Map<string, Value> = new Map()"]
       for (const each of t.nodes[arm].kids) {
         const kid = t.nodes[each].kids[0]
-        sets.push("o.set(" + literal(t.nodes[each].text) + ", " + (t.nodes[kid].tag == tag.KIND_TYPE ? literal(t.nodes[kid].text) : take(t, b, m, t.types[t.nodes[each].ty], "x." + t.nodes[each].text)) + ")")
+        const set = "o.set(" + literal(t.nodes[each].text) + ", " + (t.nodes[kid].tag == tag.KIND_TYPE ? literal(t.nodes[kid].text) : take(t, b, m, t.types[t.nodes[each].ty], "x." + t.nodes[each].text)) + ")"
+        sets.push(t.nodes[each].target == typekey.OMITTED ? "if (x." + t.nodes[each].text + " != null) {\n" + set + "\n}" : set)
       }
       sets.push("return o")
       inner = inner + (arm == arms[arms.length - 1] ? sets.join("\n") : "if (x." + field + " == " + literal(tagged.label(t, arm, field)) + ") {\n" + sets.join("\n") + "\n}\n")

@@ -39,6 +39,9 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     module = "json"
     name = spelled(module, name)
   }
+  if (module == "json" && name == "stringify" && t.nodes[callee].tag == tag.MEMBER && spaced(t, b, id)) {
+    name = "pretty"
+  }
   if (module == "json" && (name == "parse" || name == "stringify")) {
     let read = 0
     if (name == "parse") {
@@ -183,6 +186,19 @@ function asked(t: schema.Tree, id: int, name: string): string {
     return "ask"
   }
   return records.find(t, entries, "tools") < 0 ? "talk" : "converse"
+}
+
+function spaced(mut t: schema.Tree, mut b: schema.Table, id: int): bool {
+  const kids = t.nodes[id].kids
+  if (kids.length != 3 && (kids.length != 4 || t.nodes[kids[2]].tag != tag.NONE_LIT)) {
+    return false
+  }
+  const tok = t.nodes[id].tok
+  const inner = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "stringify", tok, [ast.put(t, tag.NAME, t.nodes[t.nodes[kids[0]].kids[0]].text, -1, tok, t.emptyKids)]), kids[1]])
+  ast.rename(t, kids[0], "pretty")
+  t.nodes[id].kids = [kids[0], inner, kids[kids.length - 1]]
+  bindings.note(t, b)
+  return true
 }
 
 function spelled(module: string, name: string): string {

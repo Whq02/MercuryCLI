@@ -510,7 +510,9 @@ function escaped(mut p: Parser): Member fails BadPattern {
 
 function perl(mut p: Parser, name: string, negated: bool): Member {
   let set = ascii(name)
-  if ((p.flags & UNICODE) != 0) {
+  if (name == "space" && (p.flags & GREP) == 0) {
+    set = [9, 13, 32, 32, 0xa0, 0xa0, 0x1680, 0x1680, 0x2000, 0x200a, 0x2028, 0x2029, 0x202f, 0x202f, 0x205f, 0x205f, 0x3000, 0x3000, 0xfeff, 0xfeff]
+  } else if ((p.flags & UNICODE) != 0) {
     if (name == "word" && p.word.length == 0) p.word = regexunicode.word()
     set = name == "word" ? p.word : name == "digit" ? regexunicode.digit() : regexunicode.space()
   }
