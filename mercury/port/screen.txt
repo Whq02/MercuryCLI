@@ -557,7 +557,7 @@ src/screen/concourse/route/useConcourseEntry.ts -> mercury/screen/concourse/Conc
 src/screen/composer/Notifications.tsx -> mercury/screen/composer/Notifications.qk (the extra-usage, keyCommand wait, debug and token-count rows wait on the limits and helper state reaching the screen)
 src/screen/composer/footerLeftSideView.tsx -> mercury/screen/composer/footerLeftSideView.qk (the tasks pill waits on screen/tasks/BackgroundTaskStatus)
 src/screen/composer/ComposerFooterLeftSide.tsx -> mercury/screen/composer/ComposerFooterLeftSide.qk (the voice and desktop-driving rows wait on their state reaching the composer)
-src/screen/composer/ComposerFooter.tsx -> mercury/screen/composer/ComposerFooter.qk (MercuryMissionIndicator not drawn yet)
+src/screen/composer/MercuryMissionIndicator.tsx -> mercury/screen/composer/MercuryMissionIndicator.qk (a chat on a daemon seat reads the seat's mission card as today's; a chat in this process reads its live mission)
 src/screen/tasks/ShellDetailDialog.tsx -> mercury/screen/tasks/ShellDetailDialog.qk
 src/screen/concourse/liveTiles.ts -> mercury/screen/concourse/liveTiles.qk (read each paint, held a second, in place of the folder watch)
 src/screen/tasks/CrewmateDetailDialog.tsx -> mercury/screen/tasks/CrewmateDetailDialog.qk

@@ -19,6 +19,10 @@ door function getSessionId(): string uses random {
   return sessionId
 }
 
+door function sessionIdSoFar(): string {
+  return sessionId
+}
+
 door function switchSession(id: string) {
   sessionId = id
 }
