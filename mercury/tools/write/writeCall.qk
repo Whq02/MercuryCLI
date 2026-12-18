@@ -22,7 +22,7 @@ function shapeToExistingFile(rawBody: string, content: string, majority: syncFil
   return filesFile.preserveUntouchedLineEndings(rawBody, body, majority, null)
 }
 
-function validateInput(filePath: string, expanded: string) uses files, shell fails Refusal {
+function validatePath(filePath: string, expanded: string) uses files, shell fails Refusal {
   const pathRefusal = filesPath.controlCharacterPathRefusal(filePath)
   if (pathRefusal != null) {
     fail Refusal { message: pathRefusal }
@@ -75,14 +75,16 @@ function details(produced: string): json.Value {
   return { kind: "map", map }
 }
 
-function write(filePath: string, given: string, use: tool.Use): Written uses files, network, clock, shell, screen, random fails Refusal {
+function write(filePath: string, given: string, use: tool.Use, checking: bool): Written uses files, network, clock, shell, screen, random fails Refusal {
   const startedAt = clock.now()
   const seat = use.seat
   const cwd = filesCwd.getCwd(seat)
   const expandedPath = filesPath.expandPath(filePath, cwd)
-  validateInput(filePath, expandedPath)
-  tools.parents(paths.dirname(filesPath.style(), expandedPath))
-  fileHistory.fileHistoryTrackEdit(expandedPath, use.id)
+  validatePath(filePath, expandedPath)
+  if (!checking) {
+    tools.parents(paths.dirname(filesPath.style(), expandedPath))
+    fileHistory.fileHistoryTrackEdit(expandedPath, use.id)
+  }
   let fileExists = true
   let meta: syncFileRead.FileWithMetadata = { content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }
   try {
@@ -128,6 +130,9 @@ function write(filePath: string, given: string, use: tool.Use): Written uses fil
       }
     }
   }
+  if (checking) {
+    return { text: "", result: null, effect: tool.effect("no-change", "file.write", [], "", startedAt) }
+  }
   filesFile.writeTextContent(expandedPath, shaped, meta.encoding, "LF", hadBom)
   const writtenContent = shaped.split("\r\n").join("\n")
   const writtenGeneration = seenLines.generationOfWrittenBytes(expandedPath, meta.encoding == "utf16le" ? filesFile.encodeUtf16le(producedContent) : producedContent)
@@ -151,10 +156,19 @@ function write(filePath: string, given: string, use: tool.Use): Written uses fil
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random fails tools.Refused {
   try {
-    const written = write(text(given, "file_path"), text(given, "content"), use)
+    const written = write(text(given, "file_path"), text(given, "content"), use, false)
     return { kind: "result", id: use.id, text: written.text, failed: false, toolUseResult: written.result, effect: written.effect }
   } catch (e: Refusal) {
     fail tools.Refused { why: e.message }
+  }
+}
+
+function validateInput(given: json.Value, use: tool.Use): string uses files, network, clock, shell, screen, random {
+  try {
+    write(text(given, "file_path"), text(given, "content"), use, true)
+    return ""
+  } catch (e: Refusal) {
+    return e.message
   }
 }
 

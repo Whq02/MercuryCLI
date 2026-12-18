@@ -100,6 +100,13 @@ function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Ta
         if (refused != null) {
           return refused
         }
+        const validate = t.validateInput
+        if (validate != null) {
+          const invalid = validate(checked.value, { id: part.id, seat, allowed, target, model, offered, history })
+          if (invalid != "") {
+            return dialog.result(part.id, cut(prompts.toolUseError(invalid)), true)
+          }
+        }
         return toolHooks.around(part, checked.value, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, checked.value, given, { id: part.id, seat, allowed, target, model, offered, history }))
       } catch (e: json.BadJson) {
         return dialog.result(part.id, prompts.unreadable(e.at), true)
