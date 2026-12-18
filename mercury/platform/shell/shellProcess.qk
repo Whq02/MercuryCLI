@@ -15,7 +15,7 @@ function watched(id: string): int uses files, shell, clock {
   const confined = task.confined
   const env = task.env
   try {
-    child = env == null ? shell.start(task.frame, { confine: confined }) : shell.start(task.frame, { env, confine: confined })
+    child = env == null ? shell.start(task.frame, { confine: confined, session: true }) : shell.start(task.frame, { env, confine: confined, session: true })
   } catch (e: shell.NotStarted) {
     shellTaskState.settle(id, 1, "unstarted", clock.now())
     return 0
