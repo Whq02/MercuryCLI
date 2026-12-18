@@ -1,0 +1,112 @@
+type Skipped = { file: string, reason: string }
+
+type HandoverReceipt = { version: int, ranAt: string, memoryDir: string, notes: int, facts: int, pinned: int, pages: Map<string, int>, skipped: Skipped[], consolidated: bool }
+
+const HANDOVER_FILE = "handover.json"
+
+function listOldNotes(memoryDir: string): string[] uses files {
+  const entries = files.list(memoryDir) catch {
+    return []
+  }
+  let names: string[] = []
+  for (const entry of entries) {
+    const n = entry.name
+    if (entry.kind == "file" && n.endsWith(".md") && n != "MEMORY.md" && n != "TASTE.md" && !n.includes(".superseded.")) {
+      names.push(n)
+    }
+  }
+  return names.sort()
+}
+
+function handoverReceiptPath(dir: string): string uses files {
+  return paths.join(gitRoot.style(), dir, HANDOVER_FILE)
+}
+
+function receiptOf(raw: string): HandoverReceipt | null {
+  const parsed = json.parse(raw) catch {
+    return null
+  }
+  const ranAt = wirecore.at(parsed, "ranAt")
+  const notes = wirecore.at(parsed, "notes")
+  if (ranAt == null || ranAt.kind != "string" || notes == null || notes.kind != "int") {
+    return null
+  }
+  let pages: Map<string, int> = new Map()
+  const listed = wirecore.at(parsed, "pages")
+  if (listed != null && listed.kind == "map") {
+    for (const [slug, n] of listed.map) {
+      if (n != null && n.kind == "int") {
+        pages.set(slug, n)
+      }
+    }
+  }
+  let skipped: Skipped[] = []
+  const left = wirecore.at(parsed, "skipped")
+  if (left != null && left.kind == "list") {
+    for (const row of left.list) {
+      skipped.push({ file: wirecore.text(row, "file"), reason: wirecore.text(row, "reason") })
+    }
+  }
+  const consolidated = wirecore.at(parsed, "consolidated")
+  return {
+    version: 1,
+    ranAt,
+    memoryDir: wirecore.text(parsed, "memoryDir"),
+    notes,
+    facts: transcriptMessages.number(wirecore.at(parsed, "facts")),
+    pinned: transcriptMessages.number(wirecore.at(parsed, "pinned")),
+    pages,
+    skipped,
+    consolidated: consolidated != null && consolidated.kind == "bool" && consolidated
+  }
+}
+
+function readHandoverReceipt(dir: string): HandoverReceipt | null uses files {
+  const p = handoverReceiptPath(dir)
+  let raw = ""
+  try {
+    raw = files.read(p)
+  } catch (e: files.NotFound) {
+    mnemeUnread.clearMnemeUnread(p)
+    return null
+  } catch (e: files.Denied) {
+    mnemeUnread.recordMnemeUnread(p, mnemeUnread.deniedWords(p))
+    return null
+  }
+  const receipt = receiptOf(raw)
+  if (receipt == null) {
+    mnemeUnread.recordMnemeUnread(p, `handover receipt at ${p} is malformed`)
+    return null
+  }
+  mnemeUnread.clearMnemeUnread(p)
+  return receipt
+}
+
+function handoverDue(memoryDir: string): bool uses files, shell {
+  if (!mnemePaths.isMnemeEnabled()) {
+    return false
+  }
+  const library = paths.join(gitRoot.style(), memoryDir, "library")
+  const p = handoverReceiptPath(library)
+  const there = files.stat(p) catch {
+    return listOldNotes(memoryDir).length > 0
+  }
+  return there.kind != "file" && listOldNotes(memoryDir).length > 0
+}
+
+function renderHandoverReceipt(receipt: HandoverReceipt): string[] {
+  let slugs = [...receipt.pages.keys()]
+  slugs.sort()
+  const pages = slugs.map(slug => `${slug} ${receipt.pages.get(slug) ?? 0}`).join(" \u{b7} ")
+  let lines = [
+    `${receipt.notes} note${receipt.notes == 1 ? "" : "s"} \u{2192} ${receipt.facts} fact${receipt.facts == 1 ? "" : "s"} (${receipt.pinned} pinned) on ${receipt.ranAt.slice(0, 16)}`,
+    `pages: ${pages == "" ? "none" : pages}`
+  ]
+  if (receipt.skipped.length > 0) {
+    lines.push(`skipped: ${receipt.skipped.map(s => `${s.file} (${s.reason})`).join(", ")}`)
+  }
+  if (!receipt.consolidated && receipt.facts > 0) {
+    lines.push("the facts wait in the buffer \u{2014} run maintenance")
+  }
+  return lines
+}

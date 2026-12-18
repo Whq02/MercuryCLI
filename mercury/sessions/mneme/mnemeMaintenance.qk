@@ -1,0 +1,173 @@
+type MnemeMaintenanceTrigger = "boot" | "turn-end" | "retain" | "operator"
+
+type MnemeStatus = {
+  enabled: bool,
+  buffered: int,
+  pendingConsuming: int,
+  topicCount: int,
+  entryCount: int,
+  historyCount: int,
+  lastConsolidatedAt: string | null,
+  due: bool,
+  dueReason: string | null,
+  running: bool,
+  degraded: string[]
+}
+
+type MnemeMaintenanceOutcome = { ran: bool, trigger: MnemeMaintenanceTrigger, reason: string, consolidated: bool, entries: int, docsTouched: string[], wallMs: int }
+
+type LockView = { present: bool, holderAlive: bool | null, ageMs: int }
+
+type Due = { due: bool, reason: string | null }
+
+type MnemeMaintenanceReceipt = { ts: string, trigger: string, ran: bool, reason: string, entries?: int, docsTouched?: string[], wallMs?: int }
+
+failure NotYet { asked: string }
+
+const RECEIPT_RING = 50
+
+function lockView(dir: string): LockView uses files, shell, clock {
+  const style = gitRoot.style()
+  const lock = paths.join(style, dir, ".consolidate.lock")
+  const st = files.stat(lock) catch {
+    return { present: false, holderAlive: null, ageMs: 0 }
+  }
+  let holderAlive: bool | null = null
+  const raw = files.read(paths.join(style, lock, "pid")) catch {
+    return { present: true, holderAlive, ageMs: clock.now() - st.modified / 1000000 }
+  }
+  const pid = parseInt(raw.trim())
+  if (pid != null && pid > 0) {
+    holderAlive = workerIdentity.processAlive(pid)
+  }
+  return { present: true, holderAlive, ageMs: clock.now() - st.modified / 1000000 }
+}
+
+function bufferTokens(dir: string): int uses files {
+  let n = 0
+  for (const row of mnemeBuffer.readBuffer(dir)) {
+    n += mnemeTopicDocs.estimateTokens(row.text)
+  }
+  return n
+}
+
+function dueForMaintenance(dir: string): Due uses files, shell, clock {
+  if (!mnemePaths.isMnemeEnabled()) {
+    return { due: false, reason: null }
+  }
+  const consuming = mnemeBuffer.readConsumingRows(dir)
+  if (consuming.length > 0) {
+    return { due: true, reason: `${consuming.length} row(s) stranded mid-consolidation` }
+  }
+  const lock = lockView(dir)
+  if (lock.present && lock.holderAlive == false) {
+    return { due: true, reason: "stale lock held by a dead process" }
+  }
+  const rows = mnemeBuffer.readBuffer(dir)
+  if (rows.length == 0) {
+    return { due: false, reason: null }
+  }
+  if (mnemeConsolidate.pinnedRowWaits(rows)) {
+    return { due: true, reason: mnemeConsolidate.PINNED_ROW_WAITS }
+  }
+  if (bufferTokens(dir) >= mnemeConsolidate.CONSOLIDATE_TOKENS) {
+    return { due: true, reason: "buffer over the size threshold" }
+  }
+  const oldest = dates.parse(rows[0].ts) catch {
+    return { due: false, reason: null }
+  }
+  if (clock.now() - oldest >= mnemeConsolidate.CONSOLIDATE_AGE_MS) {
+    return { due: true, reason: "oldest buffered observation over the age threshold" }
+  }
+  return { due: false, reason: null }
+}
+
+function mnemeStatus(): MnemeStatus uses files, shell, clock {
+  const dir = mnemePaths.mnemeLibraryDir()
+  if (!mnemePaths.isMnemeEnabled() || dir == null) {
+    return { enabled: false, buffered: 0, pendingConsuming: 0, topicCount: 0, entryCount: 0, historyCount: 0, lastConsolidatedAt: null, due: false, dueReason: null, running: false, degraded: [] }
+  }
+  let degraded: string[] = []
+  const buffered = mnemeBuffer.readBuffer(dir).length
+  const pendingConsuming = mnemeBuffer.readConsumingRows(dir).length
+  const docs = mnemeLibrary.listTopicDocs(dir)
+  let entryCount = 0
+  let historyCount = 0
+  for (const d of docs) {
+    for (const s of d.sections) {
+      entryCount += s.entries.length
+    }
+    historyCount += d.history.length
+  }
+  const lock = lockView(dir)
+  const running = lock.present && lock.holderAlive != false
+  if (lock.present && lock.holderAlive == false) {
+    degraded.push("consolidation lock held by a dead process (auto-reaped at the next maintenance pass)")
+  }
+  if (pendingConsuming > 0 && !running) {
+    degraded.push(`${pendingConsuming} observation(s) stranded mid-consolidation`)
+  }
+  const due = dueForMaintenance(dir)
+  return {
+    enabled: true,
+    buffered,
+    pendingConsuming,
+    topicCount: docs.length,
+    entryCount,
+    historyCount,
+    lastConsolidatedAt: mnemeLibrary.readLibraryMeta(dir).lastConsolidatedAt,
+    due: due.due,
+    dueReason: due.reason,
+    running,
+    degraded
+  }
+}
+
+function receiptPath(dir: string): string uses files {
+  return paths.join(gitRoot.style(), dir, "maintenance.jsonl")
+}
+
+function receiptsIn(raw: string, n: int): MnemeMaintenanceReceipt[] {
+  let out: MnemeMaintenanceReceipt[] = []
+  for (const line of raw.split("\n")) {
+    if (line.trim() == "") {
+      continue
+    }
+    const row: MnemeMaintenanceReceipt = json.parse(line) catch {
+      continue
+    }
+    out.push(row)
+  }
+  return out.slice(max(0, out.length - n))
+}
+
+function readMaintenanceReceipts(n: int): MnemeMaintenanceReceipt[] uses files, shell {
+  const dir = mnemePaths.mnemeLibraryDir()
+  if (dir == null) {
+    return []
+  }
+  const p = receiptPath(dir)
+  let raw = ""
+  try {
+    raw = files.read(p)
+  } catch (e: files.NotFound) {
+    mnemeUnread.clearMnemeUnread(p)
+    return []
+  } catch (e: files.Denied) {
+    mnemeUnread.recordMnemeUnread(p, mnemeUnread.deniedWords(p))
+    return []
+  }
+  mnemeUnread.clearMnemeUnread(p)
+  return receiptsIn(raw, n)
+}
+
+function runDueMaintenance(trigger: MnemeMaintenanceTrigger, force: bool): MnemeMaintenanceOutcome uses files, shell, clock fails NotYet {
+  const dir = mnemePaths.mnemeLibraryDir()
+  if (!mnemePaths.isMnemeEnabled() || dir == null) {
+    return { ran: false, trigger, reason: "memory off", consolidated: false, entries: 0, docsTouched: [], wallMs: 0 }
+  }
+  if (!dueForMaintenance(dir).due && !force) {
+    return { ran: false, trigger, reason: "not due", consolidated: false, entries: 0, docsTouched: [], wallMs: 0 }
+  }
+  fail NotYet { asked: "sessions/mneme/mnemeConsolidate" }
+}

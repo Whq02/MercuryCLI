@@ -1,0 +1,7 @@
+const CONSOLIDATE_TOKENS = 5000
+const CONSOLIDATE_AGE_MS = 86400000
+const PINNED_ROW_WAITS = "a pinned rule waits"
+
+function pinnedRowWaits(rows: mnemeBuffer.MnemeObservation[]): bool {
+  return rows.some(row => row.pin ?? false)
+}

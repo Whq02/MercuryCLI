@@ -329,3 +329,4 @@ src/screen/renderer/matchPositions.ts -> mercury/screen/renderer/matchPositions.
 src/screen/renderer/bindings/use-search-highlight.ts -> mercury/screen/chat/useChatSearch.qk (folded)
 src/screen/composer/text-input/useSearchInput.ts -> mercury/screen/composer/text-input/useSearchInput.qk
 src/screen/fullscreen-layout/MercuryHome.tsx -> mercury/screen/fullscreen-layout/MercuryHome.qk
+src/screen/memory/memoryCentreLayout.ts -> mercury/screen/memory/memoryCentreLayout.qk

@@ -1,0 +1,333 @@
+type MemoryRefKind = "mneme-fact" | "mneme-topic" | "mneme-pending" | "mneme-session"
+
+type MemoryStatus = "current" | "unconsolidated" | "needs-review" | "stale"
+
+type MemoryRef = {
+  refId: string,
+  kind: MemoryRefKind,
+  store: string,
+  scope: string,
+  status: MemoryStatus,
+  confirmedAt?: string,
+  confidence?: float,
+  missingPaths?: string[],
+  summary: string,
+  source?: string,
+  capturedAt?: string,
+  why: string,
+  deref: string,
+  tier: int,
+  grade?: string,
+  library?: string,
+  identity?: string,
+  witness?: string
+}
+
+type FactState = { status: MemoryStatus, confidence: float, confirmedAt: string, missingPaths: string[] }
+
+type Freshness = { status: MemoryStatus, missingPaths: string[] }
+
+type CitedPathReport = { checked: string[], missing: string[], other: string[] }
+
+const FACT_HALF_LIFE_DAYS = 30
+const FACT_STALE_FLOOR = 0.25
+const SUMMARY_CAP = 140
+
+const CITATION_TOKEN = regex.compile("[^\\s\"'`()\\[\\]{}<>,;!?]+", "")
+const CITATION_LEAD = regex.compile("^[('\"`\\[{<]+", "")
+const CITATION_TRAIL = regex.compile("[.,;:!?)'\"`\\]}>\u{2026}]+$", "")
+const CITATION_LINE_REF = regex.compile("(?::L?\\d+(?:[-\u{2013}:]L?\\d+)*|#L?\\d+(?:[-\u{2013}]L?\\d+)?)$", "")
+const CITATION_SCHEME = regex.compile("^[a-z][a-z0-9+.-]*://", "i")
+const WILD = regex.compile("[*?{}|]", "")
+const SIG = regex.compile("<seq=(\\d+), time=([^,>]+), source=([^,>]*?)[,>]", "")
+const SIG_TAIL = regex.compile("<seq=.*$", "")
+const DASH_LEAD = regex.compile("^\\s*-\\s+", "")
+const PENDING_STAMP = regex.compile(" \\[unconsolidated, ([^,\\]]+), ([^\\]]*)\\]$", "")
+const PENDING_TAIL = regex.compile(" \\[unconsolidated.*$", "")
+
+function cap(s: string): string {
+  return s.length > SUMMARY_CAP ? `${s.slice(0, utf8.start(s, SUMMARY_CAP - 1))}\u{2026}` : s
+}
+
+function wordStart(t: string): string {
+  return `(^|[^a-z0-9])${regex.escape(t)}`
+}
+
+function msOf(iso: string): int {
+  const ms = dates.parse(iso) catch {
+    return 0
+  }
+  return ms
+}
+
+function lastUsedMs(seq: int, observedIso: string, usage: Map<string, mnemeUsage.UsageRecord>): int {
+  const used = usage.get(String(seq))
+  return max(msOf(observedIso), used == null ? 0 : msOf(used.last))
+}
+
+function factMemoryState(entry: mnemeTopicDocs.MnemeEntry, pins: mnemeUsage.PinRecord[], usage: Map<string, mnemeUsage.UsageRecord>, now: int, projectRoot: string | null): FactState uses files {
+  const last = lastUsedMs(entry.seq, entry.time, usage)
+  const age: float = max(0, now - last)
+  const day: float = 86400000
+  const halfLife: float = FACT_HALF_LIFE_DAYS
+  const confidence: float = pins.some(p => p.seq == entry.seq) ? 1.0 : Math.exp(0.0 - Math.LN2 / halfLife * (age / day))
+  const freshness = pathFreshness(entry.text, projectRoot)
+  return {
+    status: confidence < FACT_STALE_FLOOR ? "stale" : freshness.status,
+    confidence,
+    confirmedAt: dates.format(last) ?? "",
+    missingPaths: freshness.missingPaths
+  }
+}
+
+function citedPathTokens(text: string): string[] {
+  let out: string[] = []
+  for (const m of regex.all(CITATION_TOKEN, text)) {
+    const raw = text.slice(m.start, m.end)
+    const token = regex.replace(CITATION_LINE_REF, regex.replace(CITATION_TRAIL, regex.replace(CITATION_LEAD, raw, ""), ""), "")
+    if (!token.split("\\").join("/").includes("/") || regex.test(CITATION_SCHEME, token) || regex.test(WILD, token) || token.includes("//")) {
+      continue
+    }
+    if (!out.includes(token)) {
+      out.push(token)
+    }
+  }
+  return out
+}
+
+function isFolder(path: string): bool uses files {
+  const st = files.stat(path) catch {
+    return false
+  }
+  return st.kind == "folder"
+}
+
+function exists(path: string): bool uses files {
+  const st = files.stat(path) catch {
+    return false
+  }
+  return st.kind != ""
+}
+
+function validateCitedPaths(text: string, projectRoot: string | null): CitedPathReport uses files {
+  let report: CitedPathReport = { checked: [], missing: [], other: [] }
+  if (projectRoot == null || projectRoot == "") {
+    return report
+  }
+  const style = gitRoot.style()
+  const root = paths.normalize(style, projectRoot)
+  for (const token of citedPathTokens(text)) {
+    let relative: string | null = null
+    if (paths.isAbsolute(style, token)) {
+      const spelled = token.split("\\").join("/")
+      const rootSpelled = root.split("\\").join("/")
+      relative = spelled == rootSpelled ? "." : spelled.startsWith(`${rootSpelled}/`) ? spelled.slice(rootSpelled.length + 1) : null
+    } else if (token.startsWith("~")) {
+      relative = null
+    } else if (token.startsWith("./")) {
+      relative = token.slice(2)
+    } else {
+      const head = token.split("/")[0].split("\\")[0]
+      const headIsDirectory = head != "" && head != ".." && head != ".git" && isFolder(paths.join(style, root, head))
+      relative = headIsDirectory ? token : null
+    }
+    if (relative == null) {
+      report.other.push(token)
+      continue
+    }
+    const absolute = paths.join(style, root, relative)
+    if (!paths.within(style, root, absolute)) {
+      report.other.push(token)
+      continue
+    }
+    report.checked.push(token)
+    if (!exists(absolute)) {
+      report.missing.push(token)
+    }
+  }
+  return report
+}
+
+function pathFreshness(summary: string, projectRoot: string | null): Freshness uses files {
+  const missingPaths = validateCitedPaths(summary, projectRoot).missing
+  return { status: missingPaths.length > 0 ? "needs-review" : "current", missingPaths }
+}
+
+function sessionRef(pointer: ledgerPointers.MemoryPointer): MemoryRef {
+  const ordinal = pointer.footnotes.session ?? Number(pointer.id.slice("ledger:".length))
+  return {
+    refId: `mneme-session:${ordinal}`,
+    kind: "mneme-session",
+    store: "mneme",
+    scope: "project",
+    status: "current",
+    summary: cap(pointer.title),
+    why: pointer.kind == "handoff" ? "a handoff of this project matches" : "a session of this project matches",
+    deref: `Recall read:"ledger:${ordinal}"`,
+    tier: pointer.kind == "handoff" ? 1 : 2
+  }
+}
+
+function collectMemoryRefs(query: string, maxRefs: int, libraryDir: string | null, projectRoot: string | null, sessions: ledger.Entry[]): MemoryRef[] uses files, shell, clock {
+  const tokens = mnemeLookup.lookupTokens(query)
+  const dir = libraryDir ?? mnemePaths.mnemeLibraryDir()
+  if (tokens.length == 0 || !mnemePaths.isMnemeEnabled() || dir == null) {
+    return []
+  }
+  const home: string = dir
+  const most = min(max(maxRefs, 1), 16)
+  let out: MemoryRef[] = []
+  let seen: string[] = []
+  function push(given: MemoryRef) uses files {
+    if (seen.includes(given.refId)) {
+      return
+    }
+    let r = given
+    seen.push(r.refId)
+    const id = r.kind == "mneme-fact" ? (r.refId.startsWith("mneme:") ? `seq:${r.refId.slice(6)}` : r.refId) : r.kind == "mneme-pending" ? `pending:${r.capturedAt ?? ""}` : r.refId
+    r.library = home
+    r.identity = id
+    r.grade = r.kind == "mneme-topic" ? memoryEvidence.memoryGrade({ id, source: "", kind: "structure", pinned: false, asked: false, pending: false, dir: home }) : r.kind == "mneme-session" ? memoryEvidence.memoryGrade({ id, source: "", kind: "session", pinned: false, asked: false, pending: false, dir: home }) : memoryEvidence.recordGrade(id, r.source ?? "", home)
+    out.push(r)
+  }
+  const pins = mnemeUsage.readPins(dir)
+  const usage = mnemeUsage.readUsage(dir)
+  const now = clock.now()
+  for (const pointer of ledgerPointers.ledgerPointers(query, sessions, ledgerPointers.LEDGER_POINTERS_MAX)) {
+    push(sessionRef(pointer))
+  }
+  for (const d of mnemeLibrary.listTopicDocs(dir)) {
+    const slug = d.slug.toLowerCase()
+    const summary = d.summary.toLowerCase()
+    let hit = ""
+    for (const t of tokens) {
+      const re = regex.compile(wordStart(t), "") catch {
+        continue
+      }
+      if (hit == "" && (regex.test(re, slug) || regex.test(re, summary))) {
+        hit = t
+      }
+    }
+    if (hit != "") {
+      push({
+        refId: `mneme-topic:${d.slug}`,
+        kind: "mneme-topic",
+        store: "mneme",
+        scope: "project",
+        status: "current",
+        summary: cap(`${d.slug}: ${d.summary}`),
+        capturedAt: d.updated,
+        witness: hash.sha256Hex(`${d.slug}\u{0}${d.summary}\u{0}${d.updated}`),
+        why: `topic matches '${hit}'`,
+        deref: `Recall read:"doc:${d.slug}"`,
+        tier: 1
+      })
+    }
+  }
+  for (const t of tokens) {
+    const pattern = wordStart(t)
+    for (const h of mnemeRetrieval.grepLibrary(pattern, [dir], -1)) {
+      const sig = regex.find(SIG, h.text, 0)
+      const entry = h.entry
+      let seq: int | null = null
+      if (entry != null) {
+        seq = entry.seq
+      } else if (sig != null) {
+        seq = Number(regex.group(sig, h.text, 1) ?? "0")
+      }
+      const words = entry != null ? entry.text : regex.replace(DASH_LEAD, regex.replace(SIG_TAIL, h.text, ""), "").trim()
+      let status: MemoryStatus = "current"
+      let confirmedAt: string | null = null
+      let missing: string[] = []
+      if (entry != null) {
+        const state = factMemoryState(entry, pins, usage, now, projectRoot)
+        status = state.status
+        confirmedAt = state.confirmedAt
+        missing = state.missingPaths
+      } else {
+        const fresh = pathFreshness(words, projectRoot)
+        status = fresh.status
+        missing = fresh.missingPaths
+      }
+      let ref: MemoryRef = {
+        refId: seq != null ? `mneme:${seq}` : `mneme-line:${h.slug}:${h.line}`,
+        kind: "mneme-fact",
+        store: "mneme",
+        scope: "project",
+        status,
+        summary: cap(words),
+        witness: hash.sha256Hex(h.text),
+        why: `content matches '${t}'${entry?.supersededBy != null ? " \u{b7} in history" : ""}`,
+        deref: `Recall read:"doc:${h.slug}"`,
+        tier: 2
+      }
+      if (confirmedAt != null) {
+        ref.confirmedAt = confirmedAt
+      }
+      if (missing.length > 0) {
+        ref.missingPaths = missing
+      }
+      const time = entry != null ? entry.time : sig != null ? (regex.group(sig, h.text, 2) ?? "").trim() : ""
+      if (time != "") {
+        ref.capturedAt = time
+      }
+      const source = entry != null ? entry.source : sig != null ? (regex.group(sig, h.text, 3) ?? "").trim() : ""
+      if (entry != null || sig != null) {
+        ref.source = source
+      }
+      push(ref)
+    }
+    for (const h of mnemeRetrieval.grepPending(pattern, [dir], 2)) {
+      const text = `${h.text} [unconsolidated, ${h.ts}, ${h.source}]`
+      const stamp = regex.find(PENDING_STAMP, text, 0)
+      let ref: MemoryRef = {
+        refId: `mneme-pending:${h.line}`,
+        kind: "mneme-pending",
+        store: "mneme",
+        scope: "project",
+        status: "unconsolidated",
+        summary: cap(regex.replace(PENDING_TAIL, text, "")),
+        witness: hash.sha256Hex(text),
+        why: `recent unconsolidated matches '${t}'`,
+        deref: `Recall query:"${t}"`,
+        tier: 2
+      }
+      if (stamp != null) {
+        ref.capturedAt = regex.group(stamp, text, 1) ?? ""
+        ref.source = regex.group(stamp, text, 2) ?? ""
+      }
+      push(ref)
+    }
+  }
+  out.sort((a, b) => {
+    const stale = (a.status == "stale" ? 1 : 0) - (b.status == "stale" ? 1 : 0)
+    if (stale != 0) {
+      return stale
+    }
+    if (a.tier != b.tier) {
+      return a.tier - b.tier
+    }
+    const ar = a.status == "needs-review" ? 1 : 0
+    const br = b.status == "needs-review" ? 1 : 0
+    if (ar != br) {
+      return ar - br
+    }
+    const ac = a.capturedAt ?? ""
+    const bc = b.capturedAt ?? ""
+    return bc < ac ? -1 : bc > ac ? 1 : 0
+  })
+  return out.slice(0, most)
+}
+
+function memoryStatusWords(status: MemoryStatus, confirmedAt: string | null, missingPaths: string[]): string {
+  if (status == "current") {
+    return "current"
+  }
+  if (status == "unconsolidated") {
+    return "recent, unconsolidated"
+  }
+  if (status == "needs-review") {
+    return missingPaths.length == 0 ? "needs review \u{2014} cited path moved" : `needs review \u{2014} cited path moved: ${missingPaths.join(", ")}`
+  }
+  return `stale \u{2014} not confirmed since ${confirmedAt == null ? "unknown" : confirmedAt.slice(0, 10)}`
+}

@@ -1,0 +1,116 @@
+type JournalEntry = { at: string, text: string }
+
+const JOURNAL_ENTRY_CAP = 4000
+const JOURNAL_FILE = "journal.md"
+const ENTRY_MARK = regex.compile("^## (\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2}))$", "")
+
+function journalSettingOn(settings: json.Value): bool {
+  const on = wirecore.at(wirecore.at(settings, "memory"), "journal")
+  return on != null && on.kind == "bool" && on
+}
+
+function journalEnabled(): bool uses files, shell {
+  if (!mnemePaths.isMnemeEnabled()) {
+    return false
+  }
+  return journalSettingOn(settings.getInitialSettings())
+}
+
+function journalOnEntryPage(): bool uses files, shell {
+  const on = wirecore.at(wirecore.at(settings.getInitialSettings(), "memory"), "journalOnEntryPage")
+  return journalEnabled() && on != null && on.kind == "bool" && on
+}
+
+function journalPath(projectKey: string): string | null uses files, shell {
+  const records = mnemePaths.projectRecordsDir(projectKey)
+  if (records == null) {
+    return null
+  }
+  const style = gitRoot.style()
+  return paths.join(style, paths.join(style, records, "journal"), JOURNAL_FILE)
+}
+
+function shieldMarks(text: string): string {
+  return text.split("\n").map(line => regex.test(ENTRY_MARK, line) ? ` ${line}` : line).join("\n")
+}
+
+function serializeJournalEntry(entry: JournalEntry): string {
+  return `## ${entry.at}\n\n${shieldMarks(entry.text.trim())}\n\n`
+}
+
+function parseJournal(raw: string): JournalEntry[] {
+  let out: JournalEntry[] = []
+  let at = ""
+  let lines: string[] = []
+  let open = false
+  for (const line of raw.split("\r\n").join("\n").split("\n")) {
+    const mark = regex.find(ENTRY_MARK, line, 0)
+    if (mark != null) {
+      if (open) {
+        const text = lines.join("\n").trim()
+        if (text != "") {
+          out.push({ at, text })
+        }
+      }
+      at = regex.group(mark, line, 1) ?? ""
+      lines = []
+      open = true
+      continue
+    }
+    if (open) {
+      lines.push(line)
+    }
+  }
+  if (open) {
+    const text = lines.join("\n").trim()
+    if (text != "") {
+      out.push({ at, text })
+    }
+  }
+  return out
+}
+
+function readJournal(projectKey: string | null): JournalEntry[] uses files, shell {
+  const key = projectKey ?? mnemePaths.mnemeProjectKey()
+  if (key == null) {
+    return []
+  }
+  const path = journalPath(key)
+  if (path == null) {
+    return []
+  }
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: files.NotFound) {
+    mnemeUnread.clearMnemeUnread(path)
+    return []
+  } catch (e: files.Denied) {
+    mnemeUnread.recordMnemeUnread(path, mnemeUnread.deniedWords(path))
+    return []
+  }
+  mnemeUnread.clearMnemeUnread(path)
+  return parseJournal(raw)
+}
+
+function lastJournalEntry(projectKey: string | null): JournalEntry | null uses files, shell {
+  let newest: JournalEntry | null = null
+  for (const entry of readJournal(projectKey)) {
+    if (newest == null || entry.at >= newest.at) {
+      newest = entry
+    }
+  }
+  return newest
+}
+
+function appendJournalEntry(projectKey: string, text: string): JournalEntry | null uses files, shell, clock {
+  const body = text.trim()
+  const path = journalPath(projectKey)
+  if (body == "" || path == null) {
+    return null
+  }
+  const entry: JournalEntry = { at: dates.format(clock.now()) ?? "", text: body }
+  ledger.ensured(paths.dirname(gitRoot.style(), path))
+  files.append(path, serializeJournalEntry(entry))
+  return entry
+}
