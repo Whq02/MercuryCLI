@@ -223,3 +223,4 @@ src/daemon/control/daemonBuild.ts -> mercury/daemon/control/daemonBuild.qk (a bu
 src/daemon/control/handover.ts -> mercury/daemon/control/handover.qk (the deployed build is what the `quicksilver` command in the user's bin folder runs, or the versions folder's current one when that command is the managed shim, where today's reads runtime/current; a Windows plane is a socket of its own path, held as today's pipe is)
 src/daemon/run/handover.ts -> mercury/daemon/run/handoverBeats.qk
 src/daemon/run/periodic.ts -> mercury/daemon/control/daemonMain.qk (folded: each beat is a time the daemon's loop looks at: heal.beat, handoverBeats.beat, the armed restart, the sessionless beat, the reconcile tick)
+src/daemon/switchboard/attachedSession.ts -> mercury/daemon/switchboard/attachedSession.qk (handBack is the admission pump's hand-back beat: the pending marker, then the stale attach records)
