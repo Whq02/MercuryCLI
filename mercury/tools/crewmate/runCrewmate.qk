@@ -125,6 +125,7 @@ function oneTurn(name: string, text: string, opening: dialog.Part[]): int uses f
     status = answered(name, first.on.target, request, session)
   }
   killShellTasks.killShellTasksForCrewmate(name)
+  ownerLifecycle.disposeOwnerProcesses(name)
   crew.spoken(session.crew, request.history)
   const after = crew.seatFacts(name)
   const watched = crewmateWatch.disarmed(name)

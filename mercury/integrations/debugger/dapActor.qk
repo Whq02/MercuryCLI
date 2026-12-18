@@ -4,6 +4,7 @@ const CREATE = "create "
 const STOP = "stop "
 const REMOVE = "remove "
 const PRESENT = "present "
+const DISPOSE = "dispose "
 
 door function summon() uses files, network, clock, shell, screen, random {
   rpcMail.enlist(ACTOR, jobs.kept(spawn run()))
@@ -28,6 +29,12 @@ function run(): int uses files, network, clock, shell, screen, random {
       rpcMail.answer(letter.serial, dapSessions.present(w, letter.body.slice(PRESENT.length)))
     } else if (letter != null && letter.body.startsWith(REMOVE)) {
       rpcMail.answer(letter.serial, dapSessions.removed(w, letter.body.slice(REMOVE.length)))
+    } else if (letter != null && letter.body.startsWith(DISPOSE)) {
+      const owner = letter.body.slice(DISPOSE.length)
+      while (dapClient.listed(w, owner).length > 0) {
+        dapClient.remove(w, dapClient.listed(w, owner)[0])
+      }
+      rpcMail.answer(letter.serial, "")
     } else if (letter != null) {
       rpcMail.unhalt(ACTOR, letter.owner)
       rpcMail.answer(letter.serial, debugCall.serve(w, letter.owner, letter.body))
@@ -50,6 +57,15 @@ function reap() uses files, shell, network, clock, random {
   if (rpcMail.alive(ACTOR)) {
     try {
       rpcMail.wait(ACTOR, "", rpcMail.post(ACTOR, "", REAP), "")
+    } catch {
+    }
+  }
+}
+
+function disposeOwner(owner: string) uses clock {
+  if (rpcMail.alive(ACTOR)) {
+    try {
+      rpcMail.wait(ACTOR, owner, rpcMail.post(ACTOR, owner, `${DISPOSE}${owner}`), "")
     } catch {
     }
   }

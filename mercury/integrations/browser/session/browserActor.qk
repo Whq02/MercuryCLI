@@ -5,6 +5,7 @@ type Posted = { serial: int, alive: bool }
 type Census = { owner: string, lane: string, url: string | null, live: bool }
 
 const IDLE_STEP = 40
+const DISPOSE = "dispose"
 
 let letters: Letter[] = []
 let replies: Map<int, string> = new Map()
@@ -47,6 +48,10 @@ door function collect(serial: int): string | null {
     replies.delete(serial)
   }
   return body
+}
+
+door function enlistedOwners(): string[] {
+  return enlisted
 }
 
 door function enlist(owner: string): bool {
@@ -114,6 +119,16 @@ door function summon(owner: string, lane: string): int uses files, network, shel
   return jobs.kept(spawn run(owner, lane))
 }
 
+function disposeOwner(owner: string) uses clock {
+  if (!enlistedOwners().includes(owner)) {
+    return
+  }
+  const posted = post(owner, DISPOSE)
+  while (collect(posted.serial) == null) {
+    clock.sleep(5)
+  }
+}
+
 function liveBrowserSessionCensus(): Census[] {
   return rows()
 }
@@ -125,7 +140,12 @@ function run(owner: string, lane: string): int uses files, network, shell, clock
   let w = sessionShapes.world(owner, lane)
   while (true) {
     const letter = take(owner)
-    if (letter != null) {
+    if (letter != null && letter.body == DISPOSE) {
+      owners.disposeBrowserOwner(w)
+      w = sessionShapes.world(owner, lane)
+      reportWorld(w)
+      answer(letter.serial, "")
+    } else if (letter != null) {
       unhalt(owner)
       w.halted = false
       owners.compact(w)

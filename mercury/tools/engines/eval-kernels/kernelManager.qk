@@ -33,6 +33,20 @@ door function keepClear(owner: string, cwd: string) {
   reaped.delete(key)
 }
 
+door function keepClearOwner(owner: string) {
+  const prefix = `${owner}\u{0}`
+  for (const key of kept.keys()) {
+    if (key.startsWith(prefix)) {
+      kept.delete(key)
+    }
+  }
+  for (const key of reaped.keys()) {
+    if (key.startsWith(prefix)) {
+      reaped.delete(key)
+    }
+  }
+}
+
 door function reapedIdle(owner: string, cwd: string, now: int): int | null {
   sweep(kept, reaped, now)
   const key = `${owner}\u{0}${cwd}`
