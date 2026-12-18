@@ -1,0 +1,6 @@
+const DEFAULT_SCAN_CEILING = 100000
+
+function scanCeiling(): int uses shell {
+  const raw = parseInt(flagRegistry.flagEnv("MERCURY_TREE_SCAN_CEILING") ?? "")
+  return raw != null && raw > 0 ? raw : DEFAULT_SCAN_CEILING
+}

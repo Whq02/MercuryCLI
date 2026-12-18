@@ -532,3 +532,4 @@ src/screen/messages/UserChannelMessage.tsx -> mercury/screen/messages/UserChanne
 src/screen/messages/UserResourceUpdateMessage.tsx -> mercury/screen/messages/UserResourceUpdateMessage.qk
 src/screen/messages/UserImageMessage.tsx -> mercury/screen/messages/UserImageMessage.qk
 src/screen/messages/UserTextMessage.tsx -> mercury/screen/messages/Messages.qk (folded: userText dispatches a user line to its row)
+src/screen/cockpit/repoSurfaceMap.ts -> mercury/screen/cockpit/repoSurfaceMap.qk
