@@ -442,6 +442,8 @@ const SOCKET_LEVEL = 1
 const DATAGRAM = 0x80002
 const STREAM = 0x80001
 const INET = 2
+const INET6 = 10
+const SOCKET_NAME = 0xcc0033
 const SET_OPTION = 0xd00036
 const SEND = 0xce002c
 const CONNECT = 0xcb002a
@@ -478,22 +480,40 @@ function netClose(fd: int): int {
   return close(fd)
 }
 
-function netListen(h: int, port: int): int {
-  const fd = syscall(SOCKET, INET, STREAM | NONBLOCKING, 0, 0, 0, 0)
+function netListen(h: int, address: int, size: int, port: int): int {
+  const six = size == 16
+  const fd = syscall(SOCKET, six ? INET6 : INET, STREAM | NONBLOCKING, 0, 0, 0, 0)
   if (fd < 0) {
     return fd
   }
-  const cell = rt_heap.alloc(h, 24)
+  const cell = rt_heap.alloc(h, 40)
   store(cell, 1)
-  store(cell + 8, INET | (port >> 8 & 255) << 16 | (port & 255) << 24 | 0x100007f << 32)
+  store(cell + 8, (six ? INET6 : INET) | (port >> 8 & 255) << 16 | (port & 255) << 24)
+  store(cell + 16, 0)
+  store(cell + 24, 0)
+  store(cell + 32, 0)
+  rt_bytes.copy(cell + (six ? 16 : 12), address, size)
   let done = syscall(SET_OPTION, fd, SOCKET_LEVEL, REUSE, cell, 4, 0)
-  if (done == 0) {
-    done = syscall(BIND, fd, cell + 8, 16, 0, 0, 0)
+  if (done == 0 && six) {
+    done = syscall(SET_OPTION, fd, 41, 26, cell + 4, 4, 0)
   }
+  if (done == 0) {
+    done = syscall(BIND, fd, cell + 8, six ? 28 : 16, 0, 0, 0)
+  }
+  rt_heap.free(h, cell)
   if (done == 0) {
     done = syscall(LISTEN, fd, 128, 0, 0, 0, 0)
   }
   return settle(fd, done)
+}
+
+function netPort(h: int, fd: int): int {
+  const cell = rt_heap.alloc(h, 40)
+  store(cell, 28)
+  store(cell + 8, 0)
+  const named = syscall(SOCKET_NAME, fd, cell + 8, cell, 0, 0, 0)
+  const family = load8(cell + 8) | load8(cell + 9) << 8
+  return rt_heap.freed(h, cell, named == 0 && (family == INET || family == INET6) ? load8(cell + 10) << 8 | load8(cell + 11) : 0)
 }
 
 function netAccept(h: int, fd: int, limit: int): int {

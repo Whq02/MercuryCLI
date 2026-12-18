@@ -17,8 +17,14 @@ function sending(word: int, fd: int): int fails Closed {
 }
 
 function listening(word: int, host: string, port: int): int fails Untrusted | Taken {
-  if (host != "127.0.0.1" && host.toLowerCase() != "localhost") {
-    fail Untrusted { host, reason: "listen only on 127.0.0.1" }
+  if (word == rt_network.NO_ADDRESS) {
+    fail Untrusted { host, reason: "ENOTFOUND: listen on an address, as 127.0.0.1, 0.0.0.0 or ::1" }
+  }
+  if (word == -99) {
+    fail Untrusted { host, reason: "EADDRNOTAVAIL: address not available" }
+  }
+  if (word == -13) {
+    fail Untrusted { host, reason: "EACCES: permission denied" }
   }
   fail Taken { port }
 }

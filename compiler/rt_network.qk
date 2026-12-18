@@ -4,6 +4,7 @@ const CHUNK = 65536
 const LONGEST = 0x7fffffff
 const NEVER = 0x7fffffffffffffff
 const LISTENER = 0x4000000000000000
+const NO_ADDRESS = -97
 
 function pending(h: int): int {
   const state = load(h + layout.SCREEN)
@@ -248,14 +249,129 @@ function shut(native: int): int {
 }
 
 function listen(h: int, host: int, port: int): int {
-  if (!loopback(host)) {
-    return -1
-  }
-  if (port < 1 || port > 65535) {
+  if (port < 0 || port > 65535) {
     return -22
   }
-  const fd = rt_os.netListen(h, port)
+  const name = rt_heap.alloc(h, 16)
+  store(name, 0)
+  store(name + 8, 0)
+  const size = address(host + layout.TEXT, load(host + layout.LENGTH), name)
+  const fd = size == 0 ? NO_ADDRESS : rt_os.netListen(h, name, size, port)
+  rt_heap.free(h, name)
   return fd < 0 ? fd : rt_handles.open(h, fd + LISTENER)
+}
+
+function port(h: int, fd: int): int {
+  const native = rt_handles.held(h, fd)
+  return native < 0 ? 0 : rt_os.netPort(h, native < LISTENER ? native : native - LISTENER)
+}
+
+function address(at: int, length: int, out: int): int {
+  if (length == 9 && (load(at) | 0x2020202020202020) == 0x736f686c61636f6c && (load8(at + 8) | 32) == 116) {
+    store(out, 0x100007f)
+    return 4
+  }
+  if (quad(at, at + length, out)) {
+    return 4
+  }
+  return sixteen(at, at + length, out) ? 16 : 0
+}
+
+function quad(at: int, end: int, out: int): bool {
+  let part = 0
+  let value = 0
+  let digits = 0
+  for (let i = at; i <= end; i += 1) {
+    const c = i < end ? load8(i) : 46
+    if (c == 46) {
+      if (digits == 0 || part > 3) {
+        return false
+      }
+      store8(out + part, value)
+      part += 1
+      value = 0
+      digits = 0
+    } else if (c >= 48 && c <= 57 && digits < 3) {
+      value = value * 10 + c - 48
+      digits += 1
+      if (value > 255) {
+        return false
+      }
+    } else {
+      return false
+    }
+  }
+  return part == 4
+}
+
+function sixteen(at: int, end: int, out: int): bool {
+  let filled = 0
+  let gap = -1
+  let i = at
+  if (end - at < 2) {
+    return false
+  }
+  if (load8(i) == 58) {
+    if (load8(i + 1) != 58) {
+      return false
+    }
+    gap = 0
+    i += 2
+  }
+  while (i < end) {
+    const first = i
+    let value = 0
+    while (i < end && i - first < 4 && hex(load8(i)) >= 0) {
+      value = value << 4 | hex(load8(i))
+      i += 1
+    }
+    if (i < end && load8(i) == 46) {
+      if (filled > 12 || !quad(first, end, out + filled)) {
+        return false
+      }
+      filled += 4
+      i = end
+    } else {
+      if (i == first || filled > 14) {
+        return false
+      }
+      store8(out + filled, value >> 8)
+      store8(out + filled + 1, value & 255)
+      filled += 2
+      if (i < end) {
+        if (load8(i) != 58 || i + 1 == end) {
+          return false
+        }
+        i += 1
+        if (load8(i) == 58) {
+          if (gap >= 0) {
+            return false
+          }
+          gap = filled
+          i += 1
+        }
+      }
+    }
+  }
+  if (gap < 0) {
+    return filled == 16
+  }
+  if (filled > 14) {
+    return false
+  }
+  const tail = filled - gap
+  for (let k = 0; k < tail; k += 1) {
+    store8(out + 15 - k, load8(out + filled - 1 - k))
+  }
+  for (let k = gap; k < 16 - tail; k += 1) {
+    store8(out + k, 0)
+  }
+  return true
+}
+
+function hex(c: int): int {
+  const lower = c | 32
+  return c >= 48 && c <= 57 ? c - 48 : lower >= 97 && lower <= 102 ? lower - 87 : -1
 }
 
 function accept(h: int, fd: int, limit: int): int {
@@ -278,15 +394,6 @@ function listener(h: int, fd: int): int {
 function connection(h: int, fd: int): int {
   const native = rt_handles.held(h, fd)
   return native < LISTENER ? native : -9
-}
-
-function loopback(host: int): bool {
-  if (load(host + layout.LENGTH) != 9) {
-    return false
-  }
-  const word = load(host + layout.TEXT)
-  const last = load8(host + layout.TEXT + 8)
-  return (word == 0x2e302e302e373231 && last == 49) || ((word | 0x2020202020202020) == 0x736f686c61636f6c && (last | 32) == 116)
 }
 
 function serve(h: int, path: int): int {

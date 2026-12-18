@@ -13,6 +13,8 @@ const GET_SOCK_OPT = 26
 const BIND = 95
 const LISTEN = 96
 const ACCEPT = 97
+const SOCKET_NAME = 137
+const PEER_NAME = 138
 const GET_SYSTEM_TIME = 28
 const SLEEP = 32
 const INTERRUPT_TIME = 105
@@ -518,35 +520,53 @@ function netClose(fd: int): int {
   return moved(syscall(CLOSE_SOCKET, fd, 0, 0, 0, 0, 0))
 }
 
-function netListen(h: int, port: int): int {
+function netListen(h: int, address: int, size: int, port: int): int {
   const up = startup(h)
   if (up != 0) {
     return up
   }
-  const s = syscall(SOCKET, 2, 1, 0, 0, 0, 0)
+  const six = size == 16
+  const s = syscall(SOCKET, six ? 23 : 2, 1, 0, 0, 0, 0)
   if (s == -1) {
     return failure()
   }
-  const cell = rt_heap.alloc(h, 24)
+  const cell = rt_heap.alloc(h, 40)
   store(cell, 1)
-  store(cell + 8, 2 | (port >> 8 & 255) << 16 | (port & 255) << 24 | 0x100007f << 32)
+  store(cell + 8, (six ? 23 : 2) | (port >> 8 & 255) << 16 | (port & 255) << 24)
+  store(cell + 16, 0)
+  store(cell + 24, 0)
+  store(cell + 32, 0)
+  rt_bytes.copy(cell + (six ? 16 : 12), address, size)
   let failed = done(syscall(SET_HANDLE_INFORMATION, s, 1, 0, 0, 0, 0))
   if (failed == 0) {
     failed = moved(syscall(SET_SOCK_OPT, s, 0xffff, 0xfffffffb, cell, 4, 0))
+  }
+  if (failed == 0 && six) {
+    failed = moved(syscall(SET_SOCK_OPT, s, 41, 27, cell + 4, 4, 0))
   }
   if (failed == 0) {
     failed = moved(syscall(IOCTL_SOCKET, s, 0x8004667e, cell, 0, 0, 0))
   }
   if (failed == 0) {
-    failed = moved(syscall(BIND, s, cell + 8, 16, 0, 0, 0))
+    failed = moved(syscall(BIND, s, cell + 8, six ? 28 : 16, 0, 0, 0))
   }
+  rt_heap.free(h, cell)
   if (failed == 0) {
     failed = moved(syscall(LISTEN, s, 128, 0, 0, 0, 0))
   }
   if (failed < 0) {
     syscall(CLOSE_SOCKET, s, 0, 0, 0, 0, 0)
   }
-  return failed < 0 ? failed : s
+  return failed == -10049 ? -99 : failed == -10013 ? -13 : failed < 0 ? failed : s
+}
+
+function netPort(h: int, s: int): int {
+  const cell = rt_heap.alloc(h, 40)
+  store(cell, 28)
+  store(cell + 8, 0)
+  const named = syscall(SOCKET_NAME, s, cell + 8, cell, 0, 0, 0) & 0xffffffff
+  const family = load8(cell + 8) | load8(cell + 9) << 8
+  return rt_heap.freed(h, cell, named == 0 && (family == 2 || family == 23) ? load8(cell + 10) << 8 | load8(cell + 11) : 0)
 }
 
 function netAccept(h: int, s: int, limit: int): int {
@@ -1904,8 +1924,19 @@ function died(process: int): int {
   return 0
 }
 
-function netPeer(h: int, fd: int, out: int): int {
-  return 0
+function netPeer(h: int, s: int, out: int): int {
+  const cell = rt_heap.alloc(h, 40)
+  store(cell, 28)
+  if ((syscall(PEER_NAME, s, cell + 8, cell, 0, 0, 0) & 0xffffffff) == 0) {
+    const family = load8(cell + 8) | load8(cell + 9) << 8
+    const size = family == 2 ? 4 : family == 23 ? 16 : 0
+    if (size > 0) {
+      store(out + 16, load8(cell + 10) << 8 | load8(cell + 11))
+      store(out + 24, size)
+      rt_bytes.copy(out + 32, family == 2 ? cell + 12 : cell + 16, size)
+    }
+  }
+  return rt_heap.freed(h, cell, 0)
 }
 
 function sync(h: int, path: int): int {
