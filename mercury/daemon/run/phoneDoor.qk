@@ -13,6 +13,11 @@ let ended = false
 let loginsKeptAt = 0
 let loginsWanted = false
 let recordSeen = ""
+let standingFor = 0
+let unheardPid = 0
+let standbyHeardPid = 0
+let standbyReached = false
+let standbyWords = ""
 
 function str(text: string): json.Value {
   return { kind: "string", string: text }
@@ -99,6 +104,138 @@ function knownRecord(): record.DoorRecord | null uses files, shell {
 function hostOf(rec: record.DoorRecord | null): record.DoorHost | null uses shell {
   const host = rec?.host ?? null
   return host != null && host.pid != shell.self() && shell.alive(host.pid) ? host : null
+}
+
+function whose(host: record.DoorHost): string {
+  return `the Mercury daemon of ${host.home}`
+}
+
+door function standingBy(): int {
+  return standingFor
+}
+
+door function standBegan(pid: int) {
+  standingFor = pid
+}
+
+door function stopStandingBy() {
+  standingFor = 0
+}
+
+door function unheard(): int {
+  return unheardPid
+}
+
+door function unheardFrom(pid: int) {
+  unheardPid = pid
+}
+
+door function standbyHeard(pid: int, reached: bool, words: string) {
+  if (standingFor != pid) {
+    return
+  }
+  standingFor = 0
+  standbyHeardPid = pid
+  standbyReached = reached
+  standbyWords = words
+}
+
+type StandbyHeard = { pid: int, reached: bool, words: string }
+
+door function standbyTaken(): StandbyHeard | null {
+  if (standbyHeardPid == 0) {
+    return null
+  }
+  const heard: StandbyHeard = { pid: standbyHeardPid, reached: standbyReached, words: standbyWords }
+  standbyHeardPid = 0
+  return heard
+}
+
+function standbyFrame(key: string): string {
+  let frame: Map<string, json.Value> = new Map()
+  frame.set("op", str(sessionVerbs.daemonOp("phoneDoorStandby")))
+  frame.set("proto", { kind: "int", int: protocol.MERCURY_DAEMON_PROTO })
+  frame.set("auth", str(key))
+  return `${json.stringify({ kind: "map", map: frame })}\n`
+}
+
+function waitOnTheKeeper(pid: int, sock: string, key: string): int uses network, clock {
+  const conn = network.connect(sock, 3000) catch {
+    standbyHeard(pid, false, "")
+    return 0
+  }
+  let heardBytes: int[] = []
+  try {
+    network.send(conn, standbyFrame(key).bytes(), 3000)
+    while (standingBy() == pid) {
+      const chunk = network.receive(conn, 65536, 1000) catch {
+        TimedOut => {
+          continue
+        }
+      }
+      if (chunk.length == 0) {
+        break
+      }
+      for (const b of chunk) {
+        heardBytes.push(b)
+      }
+      if (chunk.includes(10)) {
+        break
+      }
+    }
+  } catch (e: network.Closed | network.TimedOut) {
+    network.close(conn)
+    standbyHeard(pid, true, String.fromCharCode(...heardBytes))
+    return 0
+  }
+  network.close(conn)
+  standbyHeard(pid, true, String.fromCharCode(...heardBytes))
+  return 0
+}
+
+door function waitInTheBackground(pid: int, sock: string, key: string) uses network, clock {
+  jobs.kept(spawn waitOnTheKeeper(pid, sock, key))
+}
+
+function standBy(host: record.DoorHost) uses files, shell, screen, network, clock {
+  if (standingBy() == host.pid || unheard() == host.pid) {
+    return
+  }
+  stopStandingBy()
+  const key = files.read(paths.join(filesPath.style(), paths.join(filesPath.style(), host.home, "daemon"), "control.key")) catch (e: files.NotFound | files.Denied) {
+    say(`the phone\u{2019}s door is kept by ${whose(host)}, whose control key could not be read: ${e.path} could not be read`)
+    unheardFrom(host.pid)
+    return
+  }
+  standBegan(host.pid)
+  waitInTheBackground(host.pid, host.sock, key.trim())
+  say(`the phone\u{2019}s door is kept by ${whose(host)}: this daemon stands by`)
+}
+
+function standbyAnswered() uses files, shell, screen, network, clock, random, secrets {
+  const heard = standbyTaken()
+  if (heard == null) {
+    return
+  }
+  if (!heard.reached) {
+    settle(false)
+    return
+  }
+  const ended = heard.words.trim() == "" || protocol.flag(protocol.read(heard.words.trim()).fields, "ended")
+  if (!ended) {
+    unheardFrom(heard.pid)
+    const host = hostOf(knownRecord())
+    say(`the phone\u{2019}s door is kept by ${host == null ? `the Mercury daemon of pid ${heard.pid}` : whose(host)}, which does not say when it ends (${heard.words.trim().slice(0, 200)}): this daemon opens it when the family\u{2019}s door record changes`)
+    return
+  }
+  settle(false)
+}
+
+function standby() uses files, shell, screen, network, clock, random, secrets {
+  while (door.isOpen() && !hasEnded()) {
+    clock.sleep(100)
+  }
+  unclaim(null)
 }
 
 function keptElsewhere(host: record.DoorHost): Answer {
@@ -482,6 +619,7 @@ function settle(startsServing: bool) uses files, shell, screen, network, clock, 
     return
   }
   if (!servesThePlane()) {
+    stopStandingBy()
     if (door.isOpen()) {
       say("the phone\u{2019}s door is closed here: another daemon serves this home now and holds it")
       for (const sentence of stop("daemon-leaves", null)) say(sentence)
@@ -499,15 +637,19 @@ function settle(startsServing: bool) uses files, shell, screen, network, clock, 
     return
   }
   if (rec == null || rec.agreedAt == null || !rec.on) {
+    stopStandingBy()
     if (startsServing && rec != null && rec.offRequested) {
       const left = reach.closePhoneReach(folder(), 0)
       if (left != "") say(left)
     }
     return
   }
-  if (hostOf(rec) != null) {
+  const keeping = hostOf(rec)
+  if (keeping != null) {
+    standBy(keeping)
     return
   }
+  stopStandingBy()
   const held = record.familyDoorLock(folder())
   if (held == null) {
     say("the phone\u{2019}s door is being opened by another daemon of the family")
@@ -555,8 +697,10 @@ function beat(now: int) uses files, shell, screen, network, clock, random, secre
     return
   }
   if (recordMoved(recordStamp())) {
+    unheardFrom(0)
     settle(false)
   }
+  standbyAnswered()
   if (loginsDue(now) && record.agreedOn(folder())) {
     loginsKept(now)
     logins.keepLoginsOfThisHome(controlSocket.daemonDir(), now)

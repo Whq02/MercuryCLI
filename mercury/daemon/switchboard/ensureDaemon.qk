@@ -95,7 +95,13 @@ function noteWaitProgress(kind: DaemonStartWaitKind, pid: int | null, startedAt:
 }
 
 function usable(v: handshake.DaemonHandshakeVerdict): bool {
-  return v.state == "matched" || v.state == "rebuilt" || v.state == "older" || v.state == "newer"
+  if (v.state == "matched") {
+    return true
+  }
+  if (v.state != "rebuilt" && v.state != "older" && v.state != "newer") {
+    return false
+  }
+  return !handshake.handoverInFlightFor(v.daemon?.pid)
 }
 
 function startLockPath(): string uses files, shell {
@@ -235,6 +241,27 @@ function awaitDeparture(limitMs: int): Waited uses files, shell, network, clock,
   }
 }
 
+function awaitSuccessor(oldPid: int | null, limitMs: int): EnsureDaemonOutcome | null uses files, shell, network, clock, random, screen {
+  const startedAt = clock.now()
+  const deadline = startedAt + limitMs
+  while (true) {
+    const v = handshake.handshakeDaemon(500)
+    if (usable(v) && v.daemon?.pid != oldPid) {
+      return usableNow(v.daemon?.pid)
+    }
+    if (v.state == "absent" && planeHold().state == "clear") {
+      return null
+    }
+    const remaining = deadline - clock.now()
+    if (remaining <= 0) {
+      return null
+    }
+    noteWaitProgress("restarting", null, startedAt)
+    clock.sleep(remaining < DAEMON_POLL_MS ? remaining : DAEMON_POLL_MS)
+  }
+  return null
+}
+
 function otherStartTimedOut(waited: Waited, pid: int | null, limitMs: int): EnsureDaemonOutcome uses files, shell {
   const timedOut = waited.outcome == "timeout"
   const logPath = daemonLogPath()
@@ -307,7 +334,19 @@ function ensureOwnedDaemonInner(allowRetry: bool, limitMs: int, reentered: bool)
     return otherStartTimedOut(res, null, limitMs)
   }
   if (usable(first)) {
-    return usableNow(first.daemon?.pid)
+    const pid = first.daemon?.pid
+    if (first.state == "matched") {
+      return usableNow(pid)
+    }
+    const heal = handshake.healDaemonVersion(first, `screen ${shell.self()}`)
+    if (heal.state != "restarting") {
+      return usableNow(pid)
+    }
+    const successor = awaitSuccessor(pid, limitMs)
+    publishWait(null)
+    if (successor != null) {
+      return successor
+    }
   }
   if (daemonStanddown.daemonHaltStanddownActive()) {
     return failOutcome({ kind: "standdown", pid: null, elapsedMs: 0, limitMs, logPath: "", logTail: "", detail: "the daemon is standing down after a halt" })

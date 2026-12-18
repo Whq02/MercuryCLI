@@ -422,11 +422,11 @@ const HOSTLESS_RUNNER_GRACE_MS = 3000
 
 type LeftRunner = { runnerId: string, pid: int }
 
-function hosted(runnerId: string): bool {
-  return roster.has(runnerId).present
+function hosted(runnerId: string): bool uses files, shell {
+  return roster.has(runnerId).present || handover.holds(runnerId)
 }
 
-function mayBeLeftWithoutHost(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses shell {
+function mayBeLeftWithoutHost(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell {
   const pid = rec.pid
   if (rec.endedAt != null || rec.attachedAt != null || pid == null || rec.procStart == null) {
     return false

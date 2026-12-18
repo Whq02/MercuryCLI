@@ -427,6 +427,17 @@ function daemonControlRpc(asked: Map<string, json.Value>, opts: RpcOptions): pro
       reply = rpcOnce(framed(outbound), timeoutMs, path, opts.probe == true)
     }
   }
+  const host = protocol.number(reply.fields, "host")
+  if (!reply.ok && reply.code == "EREDIRECT" && host != null && host > 0) {
+    const door = predecessorSockPath(host) catch (e: ControlFolder) {
+      return protocol.refused("ENOCONN", e.words)
+    }
+    reply = rpcOnce(framed(outbound), timeoutMs, door, opts.probe == true)
+    if (!reply.ok && reply.code == "EREDIRECT") {
+      const again = protocol.number(reply.fields, "host")
+      reply = protocol.refused("EREFUSED", `the earlier daemon (process ${again == null ? "?" : `${again}`}) sent this request on again; Mercury follows a daemon's redirect once`)
+    }
+  }
   const serverProto = protocol.number(reply.fields, "serverProto")
   if (opts.protoRetry != false && !reply.ok && reply.code == "EPROTO" && serverProto != null && serverProto >= protocol.MIN_PROTO && serverProto < protoToStamp()) {
     noteDaemonProto(serverProto)
