@@ -1,0 +1,71 @@
+type RouteLanding = { kind: "chat" | "open" | "new" | "quit", record: string, dir: string }
+
+function SurfaceRouter(start: surfaceRoute.StripStop, bootMenu: bool): RouteLanding uses files, shell, screen, network, clock, random, secrets {
+  screen.write(keys.mouseOn() + paste.on())
+  oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
+  let at = start
+  while (true) {
+    if (at == "concourse") {
+      const board = ConcourseScreen.ConcourseScreen(true)
+      switch (board.kind) {
+        case "face":
+          at = "boot-settings"
+          continue
+        case "chat":
+          return { kind: "chat", record: "", dir: "" }
+        case "open":
+          return { kind: "open", record: board.record, dir: board.dir }
+        case "new":
+          return { kind: "new", record: "", dir: "" }
+        case "quit":
+          return { kind: "quit", record: "", dir: "" }
+      }
+    }
+    const face = BootSplashScreen.BootSplashOverChat(bootMenu && at == start)
+    return { kind: face.kind, record: face.record, dir: face.dir }
+  }
+}
+
+const HOP = "route:hop"
+
+function overChat(route: string, now: int): bool uses files, shell, screen, network, clock, random, secrets {
+  if (!fullscreen.isFullscreenEnvEnabled()) {
+    chat.warned(surfaceRoute.FULLSCREEN_NEEDED, now)
+    return true
+  }
+  let start: surfaceRoute.StripStop = "boot-settings"
+  if (route == "left" || route == "right") {
+    const move = surfaceRoute.stripMove("repl", route, surfaceRoute.presentStripStops(true))
+    const to = move.to
+    if (to == null || to == "repl") {
+      return true
+    }
+    start = to
+  } else if (route == "concourse") {
+    start = "concourse"
+  }
+  chat.hold(true)
+  const landing = SurfaceRouter(start, route == "bootmenu")
+  chat.regained()
+  chat.hold(false)
+  match (landing.kind) {
+    "quit" => {
+      chat.pass(null, clock.now())
+      return false
+    },
+    "open" => {
+      if (landing.dir != "" && landing.dir != processState.getOriginalCwd()) {
+        harnessGround.applyHarnessGround(landing.dir)
+      }
+      chat.hopTo(landing.record)
+      chat.hopDue(HOP)
+    },
+    "new" => {
+      chat.hopTo(transcriptsPaths.begin() ?? "")
+      chat.hopDue(HOP)
+    },
+    _ => {}
+  }
+  chat.repaint(clock.now())
+  return true
+}

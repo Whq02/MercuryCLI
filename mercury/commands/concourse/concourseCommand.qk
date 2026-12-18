@@ -1,3 +1,7 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "screen/routes/surfaceRoute.enterConcourse" }
+function call(): processSlashCommand.Answer uses shell, screen {
+  const note = routeAliases.performUiRouteAlias("concourse")
+  if (note != "") {
+    chat.note(note)
+  }
+  return "done"
 }

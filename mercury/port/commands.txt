@@ -18,7 +18,7 @@ src/commands/agents/index.ts -> mercury/commands/catalogue/commandList.qk (folde
 src/commands/appearance/appearance.tsx -> mercury/commands/appearance/appearanceCommand.qk (NotYet inside)
 src/commands/appearance/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/audit/index.ts -> mercury/commands/audit/auditCommand.qk (NotYet inside)
-src/commands/bootmenu/bootmenu.ts -> mercury/commands/bootmenu/bootmenuCommand.qk (NotYet inside)
+src/commands/bootmenu/bootmenu.ts -> mercury/commands/bootmenu/bootmenuCommand.qk
 src/commands/bootmenu/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/browse/browse.tsx -> mercury/commands/browse/browseCommand.qk
 src/commands/browse/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -32,7 +32,7 @@ src/commands/codemode/codemode.ts -> mercury/commands/codemode/codemodeCommand.q
 src/commands/codemode/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/computerpilot/computerpilot.ts -> mercury/commands/computerpilot/computerpilotCommand.qk (NotYet inside)
 src/commands/computerpilot/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/concourse/concourse.ts -> mercury/commands/concourse/concourseCommand.qk (NotYet inside)
+src/commands/concourse/concourse.ts -> mercury/commands/concourse/concourseCommand.qk (a typed /concourse follows its route alias as today's screen does; the call's own answer is for roads without the alias, none here)
 src/commands/concourse/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/copyedit/copyedit.tsx -> mercury/commands/copyedit/copyeditCommand.qk (NotYet inside)
 src/commands/copyedit/index.ts -> mercury/commands/catalogue/commandList.qk (folded)

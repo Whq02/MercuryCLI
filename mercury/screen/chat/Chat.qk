@@ -264,6 +264,10 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     if (order != "") {
       crew.obey(order)
     }
+    const route = chat.routed()
+    if (route != "" && !SurfaceRouter.overChat(route, clock.now())) {
+      wait = -1
+    }
     const url = chat.followed(clock.now())
     if (url != "" && shell.env("TERM_PROGRAM") != "vscode") {
       const fault = links.open(url)
