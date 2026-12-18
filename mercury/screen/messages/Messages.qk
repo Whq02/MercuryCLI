@@ -564,7 +564,18 @@ function isAssistantContinuationRow(list: Row[], index: int): bool {
   if (index <= 0 || index >= list.length) {
     return false
   }
-  return agentSide(list[index]) && agentSide(list[index - 1]) && stamps(list[index - 1])
+  return agentSide(list[index]) && agentSide(list[index - 1]) && stamps(list[index - 1]) && !hooked(list[index - 1])
+}
+
+function hooked(row: Row): bool {
+  if (row.kind == "call") {
+    const result = row.result
+    return result != null && result.kind == "result" && (result.hooks ?? []).length > 0
+  }
+  if (row.kind == "group") {
+    return row.group.members.some(member => member.result != null && member.result.kind == "result" && (member.result.hooks ?? []).length > 0)
+  }
+  return false
 }
 
 function item(theme: themeTheme.Theme, state: AppStateStore.AppState, rows: string[], key: string, clickable: bool, grounded: bool, lead: int, skip: int, width: int): string[] {
@@ -635,6 +646,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       const result = row.result
       if (result != null) {
         under = UserToolResultMessage.UserToolResultMessage(tok, theme, row.call, result, expanded, verbose, max(1, width - 2)).map(line => `  ${line}`)
+        under = under.concat(AttachmentMessage.resultHookRows(tok, result, expanded, verbose, max(1, width - 2)).map(line => `  ${line}`))
         underClickable = !verbose && UserToolResultMessage.isResultTruncated(row.call, result) && (opened || UserToolResultMessage.UserToolResultMessage(tok, theme, row.call, result, true, verbose, max(1, width - 2)).map(line => `  ${line}`) != under)
       }
     }
@@ -643,6 +655,9 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = CollapsedReadSearchContent.CollapsedReadSearchContent(tok, theme, row.group, plate, expanded, !expanded && state.pointer.hover == `toggle ${key}`, true, now, width)
       clickable = !verbose
       skip = wrap.width(plate) + 2
+      for (const member of row.group.members) {
+        under = under.concat(AttachmentMessage.resultHookRows(tok, member.result, expanded, verbose, max(1, width - 2)).map(line => `  ${line}`))
+      }
     }
     case "receipt":
       body = [TurnReceiptRow.TurnReceiptRow(tok, row.counts, row.delta)]
