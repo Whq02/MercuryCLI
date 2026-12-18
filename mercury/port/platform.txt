@@ -202,3 +202,12 @@ src/platform/text/displayTags.ts -> mercury/platform/text/displayTags.qk
 src/platform/text/machineJson.ts -> mercury/platform/text/machineJson.qk
 src/platform/text/xml.ts -> mercury/platform/text/xml.qk
 src/platform/shell/bash/heredoc.ts -> mercury/platform/shell/bash/heredoc.qk
+src/platform/settings/cloudRunnerModes.ts -> mercury/platform/settings/cloudRunnerModes.qk
+src/platform/settings/compatEndpoints.ts -> mercury/platform/settings/compatEndpoints.qk
+src/platform/settings/compatProvider.ts -> mercury/platform/settings/compatProvider.qk
+src/platform/settings/configConstants.ts -> mercury/platform/settings/configConstants.qk
+src/platform/settings/extensionOnlyPolicy.ts -> mercury/platform/settings/extensionOnlyPolicy.qk
+src/platform/settings/internalWrites.ts -> mercury/platform/settings/internalWrites.qk
+src/platform/settings/snapshot.ts -> mercury/platform/settings/snapshot.qk
+src/platform/settings/unknownKeyRemoval.ts -> mercury/platform/settings/unknownKeyRemoval.qk
+src/platform/settings/validateSettingsEdit.ts -> mercury/platform/settings/validateSettingsEdit.qk

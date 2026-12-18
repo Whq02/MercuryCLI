@@ -1,0 +1,88 @@
+const EDITABLE_SOURCES: settingSources.EditableSettingSource[] = ["userSettings", "projectSettings", "localSettings"]
+
+type UnknownKeyRemoval = { source: settingSources.EditableSettingSource, file: string, keys: string[] }
+
+function isObjectPath(path: string): bool {
+  return path == "" || path.split(".").every(segment => segment != "" && int(segment) == null)
+}
+
+function fieldPaths(error: validation.ValidationError): string[] {
+  if (!isObjectPath(error.path)) {
+    return []
+  }
+  return (error.unknownKeys ?? []).map(key => error.path == "" ? key : `${error.path}.${key}`)
+}
+
+function removableUnknownKeys(errors: validation.ValidationError[]): UnknownKeyRemoval[] uses files, shell {
+  let removals: UnknownKeyRemoval[] = []
+  for (const source of EDITABLE_SOURCES) {
+    const file = settings.getSettingsFilePathForSource(source)
+    if (file == null) {
+      continue
+    }
+    const target = git.resolved(file, ".")
+    const inFile = errors.filter(error => { const named = error.file; return named != null && git.resolved(named, ".") == target })
+    if (inFile.length == 0 || inFile.some(error => error.severity != "warning")) {
+      continue
+    }
+    let keys: string[] = []
+    for (const error of inFile) {
+      for (const key of fieldPaths(error)) {
+        if (!keys.includes(key)) {
+          keys.push(key)
+        }
+      }
+    }
+    if (keys.length > 0) {
+      removals.push({ source, file, keys })
+    }
+  }
+  return removals
+}
+
+function deletionsFromFile(rawBase: json.Value, keys: string[]): Map<string, json.Value> {
+  let partial: Map<string, json.Value> = new Map()
+  for (const key of keys) {
+    const segments = key.split(".")
+    const leaf = segments.pop() ?? ""
+    let holder = rawBase
+    for (const segment of segments) {
+      holder = holder != null && holder.kind == "map" ? holder.map.get(segment) ?? null : null
+    }
+    if (holder == null || holder.kind != "map" || !holder.map.has(leaf)) {
+      continue
+    }
+    partial = withDeletion(partial, segments, leaf)
+  }
+  return partial
+}
+
+function withDeletion(partial: Map<string, json.Value>, segments: string[], leaf: string): Map<string, json.Value> {
+  let out = partial
+  if (segments.length == 0) {
+    out.set(leaf, null)
+    return out
+  }
+  const next = out.get(segments[0]) ?? null
+  const nested = next != null && next.kind == "map" ? next.map : new Map()
+  out.set(segments[0], withDeletion(nested, segments.slice(1), leaf))
+  return out
+}
+
+function removeUnknownKeys(removals: UnknownKeyRemoval[]): string uses files, shell {
+  for (const removal of removals) {
+    const file = settings.getSettingsFilePathForSource(removal.source)
+    let raw: json.Value = null
+    if (file != null) {
+      try {
+        raw = json.parse(settings.stripBOM(files.read(file)))
+      } catch (e: NotFound | Denied | json.BadJson) {
+      }
+    }
+    const error = settings.updateSettingsForSource(removal.source, deletionsFromFile(raw, removal.keys))
+    if (error != "") {
+      return error
+    }
+  }
+  return ""
+}

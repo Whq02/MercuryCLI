@@ -1,0 +1,107 @@
+type CompatEndpoint = {
+  name: string,
+  named: bool,
+  baseUrl: string,
+  label: string,
+  models: string[],
+  keyCommand?: string,
+  hostPodId?: string,
+  headers?: Map<string, string>,
+  sessionAffinityHeader?: string,
+  dialect?: string,
+  builtIn?: bool,
+}
+
+failure CompatSettingsError { message: string }
+
+function configBlock(): json.Value uses files, shell {
+  let block: json.Value = globalConfig.getGlobalConfigRaw().get("compatProvider") ?? null
+  for (const source of ["userSettings", "flagSettings", "policySettings"]) {
+    const settingsOf = source == "userSettings" ? settings.getSettingsForSource("userSettings") : source == "flagSettings" ? settings.getSettingsForSource("flagSettings") : settings.getSettingsForSource("policySettings")
+    const value = wirecore.at(settingsOf, "compatProvider")
+    if (value != null || (settingsOf != null && settingsOf.kind == "map" && settingsOf.map.has("compatProvider"))) {
+      block = value
+    }
+  }
+  if (block == null) {
+    let empty: Map<string, json.Value> = new Map()
+    return empty
+  }
+  return block
+}
+
+function trimSlashes(text: string): string {
+  let end = text.length
+  while (end > 0 && text[end - 1] == "/") {
+    end -= 1
+  }
+  return text.slice(0, end)
+}
+
+function flagText(name: flagNames.Flag): string uses shell {
+  return (flagRegistry.flagEnv(name) ?? "").trim()
+}
+
+function configuredCompatEndpoints(): CompatEndpoint[] uses files, shell fails CompatSettingsError {
+  const block = configBlock()
+  const issue = compatProvider.compatProviderIssue(block)
+  if (issue != null) {
+    fail CompatSettingsError { message: `compatProvider${issue.path.length > 0 ? `.${issue.path.join(".")}` : ""}: ${issue.message}` }
+  }
+  const named = !compatProvider.isSingleEndpoint(block)
+  let names: string[] = []
+  let entries: compatProvider.CompatEndpointSettings[] = []
+  if (named && block != null && block.kind == "map") {
+    for (const name of block.map.keys()) {
+      names.push(name)
+      entries.push(compatProvider.endpointSettings(block.map.get(name) ?? null))
+    }
+    if (!block.map.has("default") && flagText("MERCURY_COMPAT_BASE_URL") != "") {
+      names = ["default", ...names]
+      entries = [{}, ...entries]
+    }
+  } else {
+    names = ["default"]
+    entries = [compatProvider.endpointSettings(block)]
+  }
+  let endpoints: CompatEndpoint[] = []
+  for (let i = 0; i < names.length; i += 1) {
+    const name = names[i]
+    const entry = entries[i]
+    const fromEnv = name == "default" ? flagText("MERCURY_COMPAT_BASE_URL") : ""
+    const baseUrl = trimSlashes(fromEnv != "" ? fromEnv : (entry.baseUrl ?? "").trim())
+    if (baseUrl == "") {
+      continue
+    }
+    if (!compatProvider.baseUrlFits(baseUrl)) {
+      fail CompatSettingsError { message: `compatProvider.${name}.baseUrl: must be an http(s) URL without credentials, query or fragment` }
+    }
+    const envLabel = name == "default" ? flagText("MERCURY_COMPAT_LABEL") : ""
+    const label = envLabel != "" ? envLabel : (entry.label ?? "").trim() != "" ? (entry.label ?? "").trim() : named ? name : "Custom endpoint"
+    const envModels = name == "default" ? flagText("MERCURY_COMPAT_MODELS") : ""
+    const models = (envModels != "" ? envModels.split(",") : entry.models ?? []).map(id => id.trim()).filter(id => id != "")
+    let endpoint: CompatEndpoint = { name, named, baseUrl, label, models }
+    const keyCommand = entry.keyCommand
+    if (keyCommand != null) {
+      endpoint.keyCommand = keyCommand
+    }
+    const hostPodId = entry.hostPodId
+    if (hostPodId != null) {
+      endpoint.hostPodId = hostPodId
+    }
+    const headers = entry.headers
+    if (headers != null) {
+      endpoint.headers = headers
+    }
+    const affinity = entry.sessionAffinityHeader
+    if (affinity != null) {
+      endpoint.sessionAffinityHeader = affinity
+    }
+    const dialect = entry.dialect
+    if (dialect != null) {
+      endpoint.dialect = dialect
+    }
+    endpoints.push(endpoint)
+  }
+  return endpoints
+}
