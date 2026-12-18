@@ -84,7 +84,7 @@ function words(refused: Refused): string uses shell {
   return ""
 }
 
-function streamWindows(target: route.Target, request: dialog.Request): driver.Windows uses files, shell {
+function streamWindows(target: route.Target, request: dialog.Request): driver.Windows uses files, shell, clock, random, screen, secrets {
   if (request.oneShot == true) {
     const ceiling = patience.nonstreamingFallbackCeilingMs()
     return { firstByteMs: ceiling, quietMs: 0, idleMs: ceiling }
@@ -92,6 +92,13 @@ function streamWindows(target: route.Target, request: dialog.Request): driver.Wi
   const idleMs = streamIdleBudget.streamIdleTimeoutMsForRoute(target.family, null)
   const cold = streamIdleBudget.coldPrefixOf(request.history, request.model)
   const promptTokens = streamIdleBudget.estimateRequestTokens(request)
+  if (target.family == "local") {
+    const law = localLiveness.localStreamLawFor(target.model, cold, promptTokens, null)
+    if (law != null) {
+      localLiveness.armLaw(law)
+      return { firstByteMs: law.promiseMs, quietMs: 0, idleMs, liveness: localLiveness.localLiveness(law, target.model, idleMs) }
+    }
+  }
   const turn = target.family == "openai-compat" ? compatCallModel.turnFacts(target) : null
   const prefill = turn?.prefill
   return { firstByteMs: streamIdleBudget.firstByteBudgetMs(cold, promptTokens, idleMs, streamIdleBudget.measuredPrefillMs(promptTokens, prefill)), quietMs: streamIdleBudget.silentAfterHeadersWindowMs(target.family, turn?.dialect, cold, promptTokens, idleMs, prefill) ?? 0, idleMs }
@@ -178,19 +185,19 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     const asked = planned.nativeWebSearch
     const apiKey = road.kind != "chatgpt"
     const nativeWebSearch = asked == null ? null : { ...asked, apiKey, nativeKey: apiKey && openaiHost.nativeOpenaiPromptHost(bases) }
-    return driver.openWith({ ...planned, cacheKey: cacheKey(planned, road), systemText, nativeWebSearch }, target, headers, streamWindows(target, request), sender, road, bases, slot)
+    return driver.openWith({ ...planned, cacheKey: cacheKey(planned, road), systemText, nativeWebSearch }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
   }
   if (target.family == "openrouter" && target.wire == "responses") {
-    return driver.openWith({ ...planned, systemText: openrouterResponsesTransport.openrouterSystemText(contract, target.model) }, target, headers, streamWindows(target, request), sender, road, bases, slot)
+    return driver.openWith({ ...planned, systemText: openrouterResponsesTransport.openrouterSystemText(contract, target.model) }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
   }
   if (target.family == "openai-compat" && target.wire == "responses") {
-    return driver.openWith({ ...planned, systemText: compatResponsesTransport.compatSystemText(contract) }, target, headers, streamWindows(target, request), sender, road, bases, slot)
+    return driver.openWith({ ...planned, systemText: compatResponsesTransport.compatSystemText(contract) }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
   }
   if (target.family == "zen" && target.wire == "responses") {
-    return driver.openWith({ ...planned, systemText: zenResponsesTransport.zenSystemText(contract, target.model) }, target, headers, streamWindows(target, request), sender, road, bases, slot)
+    return driver.openWith({ ...planned, systemText: zenResponsesTransport.zenSystemText(contract, target.model) }, target, headers, streamWindows(target, planned), sender, road, bases, slot)
   }
   const chatSystem = target.wire == "completions" || target.wire == "generatecontent" || target.wire == "connectwire" || target.wire == "interactions" ? prepare.chatSystemOf(contract, target.family, geminiPrefix.geminiPrefixDiscipline(target) || (target.family == "openrouter" && openrouterCache.openrouterCachesDeveloperInput(target.model))) : null
-  return driver.openWith({ ...planned, chatSystem }, bound, headers, streamWindows(target, request), sender, road, bases, slot)
+  return driver.openWith({ ...planned, chatSystem }, bound, headers, streamWindows(target, planned), sender, road, bases, slot)
 }
 
 function spelt(wire: string, forced: toolRules.SettledChoice): string | null {
