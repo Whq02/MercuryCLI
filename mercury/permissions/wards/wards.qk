@@ -28,7 +28,6 @@ type ProjectWards = { rules: wardRules.WardRule[], problems: string[], loss: str
 
 const EDIT_TOOLS = ["Edit", "NotebookEdit"]
 const LSP_TOOLS = ["LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat"]
-const GODOT_SOURCE_OPS = ["script_create", "script_edit", "shader_create", "shader_edit"]
 
 const GENERATOR_SCRIPT = "((?:[A-Za-z0-9_.-]+\\/)*[A-Za-z0-9_.-]+\\.(?:ts|tsx|mts|mjs|cjs|js|sh|py|rb|go|rs))"
 const GENERATOR_RUNNER = "\`?(?:bun run |bun |node |bash |sh |python3? |deno run |deno )?"
@@ -82,7 +81,6 @@ const SEGMENT = "[^\\n;|&]*"
 
 const DRIVE_HOME = regex.compile("^[a-zA-Z]:\\/", "")
 const DRIVE_PATH = regex.compile("^[a-zA-Z]:[\\\\/]", "")
-const GODOT_RESOURCE = regex.compile("^(?:res|user):\\/\\/", "")
 const BLANK_RUN = regex.compile("[ \\t]+", "")
 const SPACE_RUN = regex.compile("\\s+", "")
 const ESCAPABLE = regex.compile("[.*+?^\${}()|\\[\\]\\\\]", "")
@@ -464,19 +462,6 @@ function extractTargets(pending: PendingToolCall): WardTarget[] {
       }
     }
     return out
-  }
-  if (name == "Godot") {
-    const args = wirecore.at(input, "args")
-    if (!GODOT_SOURCE_OPS.includes(stringAt(input, "op") ?? "") || args == null || args.kind != "map") {
-      return []
-    }
-    const path = regex.replace(GODOT_RESOURCE, stringAt(args, "path") ?? "", "")
-    const content = stringAt(args, "content") ?? ""
-    const whole = content != "" ? content : stringAt(args, "code")
-    if (whole != null) {
-      return [{ scope: "edit", path, text: whole, oldText: null, whole: true, asGiven: true }]
-    }
-    return [{ scope: "edit", path, text: stringAt(args, "replace") ?? "", oldText: stringAt(args, "find"), whole: false, asGiven: true }]
   }
   const command = pending.shellCommand
   return command == null ? [] : [{ scope: "bash", path: "", text: command, oldText: null, whole: false, asGiven: false }]
