@@ -290,3 +290,5 @@ src/integrations/unity-protocol/unityProject.ts -> mercury/integrations/unity-pr
 src/integrations/blender-protocol/blenderProject.ts -> mercury/integrations/blender-protocol/blenderProject.qk
 src/integrations/ide/cppBuild.ts -> mercury/integrations/ide/cppBuild.qk (configurePreset and configureConventional take the folder the call runs from, which today's reads from the session)
 src/integrations/ide/cppProject.ts -> mercury/integrations/ide/cppBuild.qk (folded: it only named cppProjectProfile's and cppBuild's functions)
+src/integrations/lsp/godotLane.ts -> mercury/integrations/lsp/godotLane.qk (the bridge is this program's own hidden tcp-bridge verb)
+src/integrations/lsp/respawnEntry.ts -> mercury/integrations/lsp/godotLane.qk (folded: a bridge runs this program itself, so there is no entry script to find)
