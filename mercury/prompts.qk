@@ -3435,3 +3435,10 @@ const DOCUMENT_SLIDE_ABSENT = "Presentation slide is absent or outside its packa
 function documentBadEntry(name: string): string { return `Invalid document archive entry: ${name}` }
 function documentLacksPart(name: string): string { return `Document archive lacks ${name}` }
 function capsuleContinuationLine(digest: string, shown: string, more: int): string { return `Working set (context capsule ${digest}): ${shown}${more > 0 ? ` \u{2026}+${more}` : ""}` }
+const DOCUMENT_PLAIN_FONT = "The plain PDF font cannot encode this text; use renderer:\"browser\" with a provisioned browser"
+const DOCUMENT_NO_CONTENT_AREA = "Page margins leave no content area"
+const DOCUMENT_BAD_PNG = "The PNG image could not be decoded"
+const DOCUMENT_PDF_NO_HEADER = "Failed to parse PDF document (line:0 col:0 offset=0): No PDF header found"
+function documentBadPageRange(part: string): string { return `Invalid page range: ${part}` }
+function documentPageRangeOutside(part: string, count: int): string { return `Page range ${part} is outside 1-${count}` }
+function documentImageKind(path: string): string { return `Document image must be PNG or JPEG: ${path}` }
