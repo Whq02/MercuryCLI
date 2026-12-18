@@ -329,3 +329,4 @@ src/tools/engines/interview/contracts.ts -> mercury/tools/engines/interview/inte
 src/tools/engines/interview/store.ts -> mercury/tools/engines/interview/interviewStore.qk
 src/tools/engines/interview/decisionRecord.ts -> mercury/tools/engines/interview/decisionRecord.qk
 src/tools/engines/interview/controller.ts -> mercury/tools/engines/interview/interviewController.qk
+src/tools/engines/project-services/executionProjection.ts -> mercury/tools/engines/project-services/executionProjection.qk

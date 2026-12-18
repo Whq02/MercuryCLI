@@ -18,7 +18,7 @@ function live(state: string): bool {
   return state == "ready" || state == "running" || state == "starting"
 }
 
-function resolveService(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell, clock {
+function resolveService(ref: resourceContracts.ParsedRef): resourceContracts.ResourceResult uses files, shell, clock, random {
   if (!serviceContracts.servicesEnabled()) {
     return resourceContracts.missing("unavailable", prompts.RESOURCE_SERVICES_DISABLED)
   }
