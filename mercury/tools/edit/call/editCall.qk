@@ -1,5 +1,7 @@
 type Refusal = { message: string }
 
+type Edited = { text: string, result: json.Value }
+
 type Input = { file_path: string, old_string: string | null, new_string: string | null, replace_all: bool, expected_anchor: string, hunks: editHunks.EditHunkInput[], append: string, section: string }
 
 type Planned = { updatedFile: string, patch: diff.StructuredPatchHunk[], reportedOldString: string, reportedNewString: string, what: string, occurrences: int | null, endingChanges: filesFile.EndingChange[] | null, rawUpdated: string | null, freshLineAnchors: string }
@@ -130,7 +132,7 @@ function authoredLinesOf(hunks: diff.StructuredPatchHunk[]): readThrough.LineRan
   return ranges
 }
 
-function edit(raw: Input, seat: string): string uses files, shell fails Refusal {
+function edit(raw: Input, seat: string): Edited uses files, shell fails Refusal {
   const cwd = filesCwd.getCwd(seat)
   let given = raw
   const pathRefusal = filesPath.controlCharacterPathRefusal(given.file_path)
@@ -225,7 +227,7 @@ function edit(raw: Input, seat: string): string uses files, shell fails Refusal 
   const before = knowledgeOf(seat, expandedPath, given, content, fileExists)
   if (plan.rawUpdated == null ? plan.updatedFile == content : plan.rawUpdated == meta.rawContent) {
     const noChange = prompts.editNoChange(expandedPath)
-    return carrying ? `${noChange}\n\n${readKnowledge.sameCallReadThrough(gaps, content, content, [], expandedPath).text}` : noChange
+    return { text: carrying ? `${noChange}\n\n${readKnowledge.sameCallReadThrough(gaps, content, content, [], expandedPath).text}` : noChange, result: output(expandedPath, plan, content, given.replace_all) }
   }
   const reconciled = plan.rawUpdated ?? (fileExists ? filesFile.preserveUntouchedLineEndings(meta.rawContent, plan.updatedFile, meta.lineEndings, plan.endingChanges) : plan.updatedFile)
   if (meta.encoding == "utf8" && !utf8.valid(reconciled)) {
@@ -247,7 +249,18 @@ function edit(raw: Input, seat: string): string uses files, shell fails Refusal 
   }
   const whole = plan.updatedFile == "" || covered(readThrough.coalesceLineRanges(seen), lineCount)
   fileStateCache.set(seat, expandedPath, fileStateCache.held(plan.updatedFile, writtenAt, null, null, !whole, false))
-  return answer(expandedPath, plan, content, built.editedLines)
+  return { text: answer(expandedPath, plan, content, built.editedLines), result: output(expandedPath, plan, content, given.replace_all) }
+}
+
+function quoted(value: string): string {
+  return json.stringify({ kind: "string", string: value })
+}
+
+function output(expandedPath: string, plan: Planned, original: string, replaceAll: bool): json.Value {
+  const value = json.parse(`{"filePath":${quoted(expandedPath)},"oldString":${quoted(plan.reportedOldString)},"newString":${quoted(plan.reportedNewString)},"originalFile":${quoted(original)},"structuredPatch":${diff.hunksJson(plan.patch)},"userModified":false,"replaceAll":${replaceAll}}`) catch {
+    return null
+  }
+  return value
 }
 
 function knowledgeOf(seat: string, expandedPath: string, given: Input, content: string, fileExists: bool): readThrough.LineRange[] uses files {
@@ -359,7 +372,8 @@ function answer(expandedPath: string, plan: Planned, original: string, edited: e
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell fails tools.Refused {
   try {
-    return tool.answer(use, edit(input(given), use.seat))
+    const edited = edit(input(given), use.seat)
+    return { kind: "result", id: use.id, text: edited.text, failed: false, toolUseResult: edited.result }
   } catch (e: Refusal) {
     fail tools.Refused { why: e.message }
   }

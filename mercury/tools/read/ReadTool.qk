@@ -10,11 +10,13 @@ function inputSchema(): string uses shell {
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell fails tools.Refused {
   try {
-    const answer = readCall.answer(readCall.readCall(given, use.seat, ""))
+    const output = readCall.readCall(given, use.seat, "")
+    const answer = readCall.answer(output)
+    const result = readCall.toolUseResult(output)
     if (answer.images.length == 0) {
-      return tool.answer(use, answer.text)
+      return { kind: "result", id: use.id, text: answer.text, failed: false, toolUseResult: result }
     }
-    return { kind: "result", id: use.id, text: answer.text, failed: false, images: answer.images }
+    return { kind: "result", id: use.id, text: answer.text, failed: false, images: answer.images, toolUseResult: result }
   } catch (e: textLane.Failed) {
     fail tools.Refused { why: e.message }
   } catch (e: readFileInRange.IsDirectory) {

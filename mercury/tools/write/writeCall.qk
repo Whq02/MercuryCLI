@@ -1,5 +1,7 @@
 type Refusal = { message: string }
 
+type Written = { text: string, result: json.Value }
+
 function text(given: json.Value, name: string): string {
   if (given == null || given.kind != "map") {
     return ""
@@ -60,7 +62,7 @@ function unreadRefusal(filePath: string, entry: fileStateCache.FileState | null,
   fail Refusal { message: prompts.unreadBeforeReplacement(readThrough.spellLineRanges(unread), one, unread.length == 1, json.stringify({ kind: "string", string: filePath }), first.start, first.end - first.start + 1) }
 }
 
-function write(filePath: string, given: string, seat: string): string uses files, shell fails Refusal {
+function write(filePath: string, given: string, seat: string): Written uses files, shell fails Refusal {
   const cwd = filesCwd.getCwd(seat)
   const expandedPath = filesPath.expandPath(filePath, cwd)
   validateInput(filePath, expandedPath)
@@ -91,7 +93,7 @@ function write(filePath: string, given: string, seat: string): string uses files
     fail Refusal { message: prompts.NOT_UTF8_RESULT }
   }
   if (fileExists && meta.rawContent == producedContent) {
-    return prompts.writeNoChange(expandedPath)
+    return { text: prompts.writeNoChange(expandedPath), result: output("no-change", expandedPath, given, "[]", quoted(meta.content)) }
   }
   if (fileExists) {
     const entry = fileStateCache.get(seat, expandedPath)
@@ -108,13 +110,31 @@ function write(filePath: string, given: string, seat: string): string uses files
   const writtenContent = shaped.split("\r\n").join("\n")
   fileStateCache.set(seat, expandedPath, fileStateCache.held(writtenContent, files.stat(expandedPath).modified / 1000000, null, null, false, false))
   const head = fileExists ? prompts.writeUpdated(expandedPath) : prompts.writeCreated(expandedPath)
-  return `${head}\n(anchor: ${snapshotAnchor.mintFileAnchor(writtenContent)})`
+  const text = `${head}\n(anchor: ${snapshotAnchor.mintFileAnchor(writtenContent)})`
+  if (!fileExists) {
+    return { text, result: output("create", expandedPath, writtenContent, "[]", "null") }
+  }
+  const shownBefore = hadBom ? meta.content.slice(3) : meta.content
+  const patch = diff.getPatchForDisplay(expandedPath, shownBefore, [{ old_string: shownBefore, new_string: writtenContent, replace_all: false }])
+  return { text, result: output("update", expandedPath, writtenContent, diff.hunksJson(patch), quoted(meta.content)) }
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell fails tools.Refused {
   try {
-    return tool.answer(use, write(text(given, "file_path"), text(given, "content"), use.seat))
+    const written = write(text(given, "file_path"), text(given, "content"), use.seat)
+    return { kind: "result", id: use.id, text: written.text, failed: false, toolUseResult: written.result }
   } catch (e: Refusal) {
     fail tools.Refused { why: e.message }
   }
+}
+
+function quoted(value: string): string {
+  return json.stringify({ kind: "string", string: value })
+}
+
+function output(kind: string, filePath: string, content: string, patch: string, original: string): json.Value {
+  const value = json.parse(`{"type":${quoted(kind)},"filePath":${quoted(filePath)},"content":${quoted(content)},"structuredPatch":${patch},"originalFile":${original}}`) catch {
+    return null
+  }
+  return value
 }
