@@ -2767,7 +2767,6 @@ function crewmateNoType(kind: string, offered: string): string { return `No crew
 
 const CREWMATE_NAME_ADDRESSABLE = "A crewmate name must be addressable on the crew board and by ResumeCrewmate: it cannot contain \"@\" or be \"*\"."
 
-function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
 
 
 const BOARD_BAD_INPUT = "pass one JSON object with the fields CrewBoard lists"
@@ -3399,6 +3398,7 @@ const HARNESS_MAP_REMOVED_HEAD = "Mercury harness update — the following surfa
 function dateChange(newDate: string): string { return `The local date is now ${newDate}; the session context above still names the earlier one.` }
 
 const CREWMATE_MERGE_BACK_NEEDS = "merge_back needs isolation: 'worktree' without worktree_at: it folds a lane's own work, and a frozen worktree has none."
+const CREWMATE_REVIEW_RECEIPT_NEEDS = "review_receipt requires worktree_at with worktree isolation, without a cwd override: a review reads a frozen worktree and writes one receipt."
 
 const CREWMATE_WORKTREE_AT_NEEDS = "worktree_at needs isolation: 'worktree' \u{2014} the pin names the commit a temporary worktree stands at."
 

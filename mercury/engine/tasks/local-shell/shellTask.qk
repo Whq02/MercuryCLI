@@ -118,6 +118,7 @@ function settleEndedShell(id: string) uses files, shell, clock, random, screen {
     return
   }
   recordEnded(task, null)
+  reviewerPolicy.shellTaskEnded(id)
   if (!shellTaskState.notify(id)) {
     return
   }
