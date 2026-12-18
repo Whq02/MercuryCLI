@@ -1,0 +1,57 @@
+function writeFacts(given: json.Value): FilePermissionDialog.FileFacts uses files, shell {
+  const path = wirecore.text(given, "file_path")
+  const content = wirecore.text(given, "content")
+  let exists = true
+  let old = ""
+  try {
+    old = files.read(filesPath.expandPath(path, filesCwd.getCwd("")))
+  } catch (e: files.NotFound) {
+    exists = false
+  } catch (e: files.Denied) {
+    old = ""
+  }
+  const name = FilePermissionDialog.basename(path)
+  const body: FilePermissionDialog.FileBody = exists
+    ? { kind: "write", path, hunks: diff.getPatchForDisplay(path, old, [{ old_string: old, new_string: content, replace_all: false }]), lines: [], text: "" }
+    : { kind: "lines", path, hunks: [], lines: [], text: content }
+  return FilePermissionDialog.facts(path, "write", exists ? "Overwrite file" : "Create file", FilePermissionDialog.relativeSubtitle(path), FilePermissionDialog.question(`Do you want to ${exists ? "overwrite" : "create"} ${name}?`), body)
+}
+
+function numbered(lines: string[], paintWidth: int): string[] {
+  const digits = `${max(1, lines.length)}`.length
+  let rows: string[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    const pieces = wrap.lines(lines[i] == "" ? " " : StructuredDiffList.expandTabs(lines[i]), max(1, paintWidth))
+    for (let k = 0; k < pieces.length; k += 1) {
+      rows.push(`${ThemedText.dimColor(k == 0 ? glyphs.padStartTo(`${i + 1}`, digits) : compositor.spaces(digits))}  ${pieces[k]}`)
+    }
+  }
+  return rows
+}
+
+function WriteDiff(theme: themeTheme.Theme, body: FilePermissionDialog.FileBody, previewWidth: int, budget: int | null): string[] {
+  let rows: string[] = []
+  let hidden = 0
+  if (body.kind == "write") {
+    const bounded = consentBodyBudget.boundHunks(body.hunks, consentBodyBudget.diffPaintWidth(previewWidth, body.hunks), budget)
+    hidden = bounded.hiddenLines
+    rows = StructuredDiffList.StructuredDiffList(theme, bounded.hunks, false, previewWidth)
+  } else {
+    let lines = (body.text == "" ? "(No content)" : body.text).split("\n")
+    if (lines.length > 1 && lines[lines.length - 1] == "") {
+      lines.pop()
+    }
+    const paintWidth = consentBodyBudget.filePaintWidth(previewWidth, lines.length)
+    const bounded = consentBodyBudget.boundLines(lines, paintWidth, budget)
+    hidden = bounded.hiddenLines
+    rows = numbered(bounded.lines, paintWidth)
+  }
+  if (hidden > 0) {
+    rows.push(ThemedText.dimColor(`\u{2026} +${hidden} more line${hidden == 1 ? "" : "s"} \u{b7} ctrl+f expands`))
+  }
+  if (budget == null) {
+    rows.push(ThemedText.dimColor("ctrl+f collapses the preview"))
+  }
+  const rule = color.paint(repeat("\u{254c}", previewWidth + 2).join(""), theme.subtle)
+  return [rule, ...rows.map(row => ` ${row}`), rule]
+}

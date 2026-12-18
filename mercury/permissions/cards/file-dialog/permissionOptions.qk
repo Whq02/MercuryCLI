@@ -1,0 +1,86 @@
+type SessionOption = { label: string, rules: permissions.PermissionUpdate[] }
+
+const WINDOWS_ABS = regex.compile("^(?:[A-Za-z]:[\\\\/]|\\\\\\\\)", "")
+
+function strong(text: string): string {
+  return style.paint(text, { ...style.plain(), bold: true })
+}
+
+function strictlyInside(candidatePath: string, folder: string): bool uses files, shell {
+  const candidate = filesystem.normalizeCaseForComparison(filesPath.expandPath(candidatePath, filesCwd.getCwd("")))
+  const target = filesystem.normalizeCaseForComparison(folder)
+  return candidate != target && (candidate.startsWith(`${target}/`) || candidate.startsWith(`${target}\\`))
+}
+
+function projectConfigHomeOf(filePath: string): string uses files, shell {
+  const cwd = filesCwd.getOriginalCwd()
+  for (const home of projectConfig.PROJECT_CONFIG_DIR_NAMES) {
+    if (strictlyInside(filePath, `${cwd}/${home}`)) {
+      return home
+    }
+  }
+  return ""
+}
+
+function ensureTrailing(path: string, sep: string): string {
+  return path == "" ? "" : path.endsWith(sep) ? path : `${path}${sep}`
+}
+
+function containingDirectoryName(filePath: string): string uses files, shell {
+  const cwd = filesCwd.getOriginalCwd()
+  const dir = filesystem.getDirectoryForPath(filePath)
+  if (dir == "") {
+    return "this directory"
+  }
+  const rel = paths.relative(filesPath.style(), cwd, dir) ?? ".."
+  if (rel == "" || rel == ".") {
+    return "./"
+  }
+  if (!rel.startsWith("..") && !rel.startsWith("/")) {
+    return ensureTrailing(rel, "/")
+  }
+  if (dir == filesPath.homedir()) {
+    return "~/"
+  }
+  return ensureTrailing(filesPath.toTildePath(dir), "/")
+}
+
+function ownSettings(rules: permissions.PermissionUpdate[]): SessionOption {
+  return { label: `Yes, and allow Mercury to edit ${strong("its own settings")} for the rest of this session`, rules }
+}
+
+function editGrant(pattern: string): permissions.PermissionUpdate[] {
+  return [{ type: "addRules", rules: [{ toolName: "Edit", ruleContent: pattern }], behavior: "allow", destination: "session" }]
+}
+
+function buildSessionOption(filePath: string, operation: string): SessionOption | null uses files, shell {
+  const remote = target.isRemotePath(filePath)
+  const remoteHost = remote ? target.remoteHostLabel(filePath) : null
+  if (remote && remoteHost == null) {
+    return null
+  }
+  if (!remote && operation != "read") {
+    const home = settings.home() ?? ""
+    if (home != "" && strictlyInside(filePath, home)) {
+      return ownSettings(editGrant(`${filesPath.toTildePath(home).split("\\").join("/")}/**`))
+    }
+    const configHome = projectConfigHomeOf(filePath)
+    if (configHome != "") {
+      return ownSettings(editGrant(`/${configHome}/**`))
+    }
+  }
+  const rules = filesystem.generateSuggestions(filePath, operation, permissionDoor.toolPermissionContext(), null)
+  if (rules.length == 0) {
+    return null
+  }
+  const shortcut = strong("(shift+tab)")
+  if (remote && remoteHost != null) {
+    return { label: operation == "read" ? `Yes, allow reading from ${strong(remoteHost)} for this session` : `Yes, allow all edits on ${strong(remoteHost)} for this session ${shortcut}`, rules }
+  }
+  const windowsOnOther = regex.test(WINDOWS_ABS, filePath) && !regex.test(WINDOWS_ABS, filesCwd.getOriginalCwd())
+  if (!windowsOnOther && filesystem.pathInAllowedWorkingPath(filePath, null)) {
+    return { label: operation == "read" ? "Yes, for this session" : `Yes, allow all edits for this session ${shortcut}`, rules }
+  }
+  const directory = containingDirectoryName(filePath)
+  return { label: operation == "read" ? `Yes, allow reading from ${strong(directory)} for this session` : `Yes, allow all edits in ${strong(directory)} for this session ${shortcut}`, rules }
+}

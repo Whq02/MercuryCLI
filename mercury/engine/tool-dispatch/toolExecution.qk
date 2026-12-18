@@ -273,7 +273,8 @@ function answeredOnCard(t: tool.Tool, given: json.Value, use: tool.Use, decided:
   if (t.name == QuestionPermissionRequest.ASK_USER_QUESTION) {
     QuestionPermissionRequest.present(given, use.id)
   }
-  const answer = QuestionPermissionRequest.settle(useChatAsks.wait({ id: use.id, source: "local", toolName: t.name, kind: command == null ? "fallback" : "shell", title: command == null ? t.name : `${t.name} command`, text: command ?? json.stringify(given), description: wirecore.text(given, "description"), folder, crewmate: use.seat, reason: askReason(decided), alwaysName, input: given, shell: command == null ? null : PermissionRequest.shellFacts(command, offered, reasonType(decided), filesCwd.getOriginalCwd()) }), given)
+  const file = command == null ? FilePermissionDialog.factsFor(t, given, use.seat) : null
+  const answer = QuestionPermissionRequest.settle(useChatAsks.wait({ id: use.id, source: "local", toolName: t.name, kind: command != null ? "shell" : file != null ? "file" : "fallback", title: command == null ? t.name : `${t.name} command`, text: command ?? json.stringify(given), description: wirecore.text(given, "description"), folder, crewmate: use.seat, reason: askReason(decided), alwaysName, input: given, shell: command == null ? null : PermissionRequest.shellFacts(command, offered, reasonType(decided), filesCwd.getOriginalCwd()), file }), given)
   if (answer.outcome == "deny") {
     const message = rejection(use.seat, answer.feedback)
     return { behavior: "deny", message, decisionReason: { type: "permissionPromptTool", permissionPromptToolName: t.name, toolResult: answerWire("deny", message) } }

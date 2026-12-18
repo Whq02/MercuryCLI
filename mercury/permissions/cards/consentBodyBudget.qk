@@ -1,0 +1,116 @@
+const CONSENT_CHROME_ROWS = 21
+const CONSENT_BODY_MIN_ROWS = 6
+const CONSENT_CARD_CHROME_COLUMNS = 4
+const CUT_MARK = "\u{2026}"
+
+type BoundedLines = { lines: string[], hiddenLines: int, cut: bool }
+
+type BoundedHunks = { hunks: diff.StructuredPatchHunk[], hiddenLines: int, cut: bool }
+
+function consentBodyBudget(termRows: int): int {
+  return max(CONSENT_BODY_MIN_ROWS, termRows - CONSENT_CHROME_ROWS)
+}
+
+function consentContentWidth(columns: int): int {
+  return max(1, columns - CONSENT_CARD_CHROME_COLUMNS - 2)
+}
+
+function diffGutterDigits(hunks: diff.StructuredPatchHunk[]): int {
+  let widest = 1
+  for (const hunk of hunks) {
+    widest = max(widest, max(hunk.oldStart + hunk.oldLines, hunk.newStart + hunk.newLines))
+  }
+  return `${widest}`.length
+}
+
+function diffPaintWidth(width: int, hunks: diff.StructuredPatchHunk[]): int {
+  return max(1, width - diffGutterDigits(hunks) - 3)
+}
+
+function filePaintWidth(width: int, lineCount: int): int {
+  return max(1, width - (`${max(1, lineCount)}`.length + 2))
+}
+
+function paintedRows(line: string, paintWidth: int): int {
+  const width = max(1, paintWidth)
+  return max(1, (wrap.width(StructuredDiffList.expandTabs(line)) + width - 1) / width)
+}
+
+function cutToRows(line: string, paintWidth: int, rows: int): string {
+  const width = max(1, paintWidth)
+  if (rows <= 0) {
+    return CUT_MARK
+  }
+  const painted = StructuredDiffList.expandTabs(line)
+  if (wrap.width(painted) <= width * rows) {
+    return line
+  }
+  return `${wrap.clip(painted, width * rows - wrap.width(CUT_MARK), "")}${CUT_MARK}`
+}
+
+function boundLines(lines: string[], paintWidth: int, budgetRows: int | null): BoundedLines {
+  if (budgetRows == null) {
+    return { lines, hiddenLines: 0, cut: false }
+  }
+  let kept: string[] = []
+  let left = budgetRows
+  for (let i = 0; i < lines.length; i += 1) {
+    const rows = paintedRows(lines[i], paintWidth)
+    if (rows <= left) {
+      kept.push(lines[i])
+      left -= rows
+      continue
+    }
+    if (left > 0) {
+      kept.push(cutToRows(lines[i], paintWidth, left))
+      return { lines: kept, hiddenLines: lines.length - i, cut: true }
+    }
+    return { lines: kept, hiddenLines: lines.length - i, cut: false }
+  }
+  return { lines: kept, hiddenLines: 0, cut: false }
+}
+
+function splitHunkLine(raw: string): [string, string] {
+  const first = raw.slice(0, 1)
+  return first == "+" || first == "-" || first == " " ? [first, raw.slice(1)] : ["", raw]
+}
+
+function boundHunks(hunks: diff.StructuredPatchHunk[], paintWidth: int, budgetRows: int | null): BoundedHunks {
+  if (budgetRows == null) {
+    return { hunks, hiddenLines: 0, cut: false }
+  }
+  let kept: diff.StructuredPatchHunk[] = []
+  let left = budgetRows
+  let whole = 0
+  let total = 0
+  for (const hunk of hunks) {
+    total += hunk.lines.length
+  }
+  for (let h = 0; h < hunks.length; h += 1) {
+    const hunk = hunks[h]
+    if (h > 0) {
+      left -= 1
+    }
+    let lines: string[] = []
+    for (const raw of hunk.lines) {
+      const split = splitHunkLine(raw)
+      const rows = paintedRows(split[1], paintWidth)
+      if (rows <= left) {
+        lines.push(raw)
+        left -= rows
+        whole += 1
+        continue
+      }
+      const cut = left > 0
+      if (cut) {
+        lines.push(`${split[0]}${cutToRows(split[1], paintWidth, left)}`)
+      }
+      if (lines.length > 0) {
+        kept.push({ ...hunk, lines })
+      }
+      return { hunks: kept, hiddenLines: total - whole, cut }
+    }
+    kept.push(hunk)
+  }
+  return { hunks: kept, hiddenLines: 0, cut: false }
+}

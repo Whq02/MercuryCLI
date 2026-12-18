@@ -1,0 +1,62 @@
+type EditInput = { file_path: string, old_string?: string, new_string?: string, replace_all?: bool, hunks?: editHunks.EditHunkInput[], expected_anchor?: string, append?: string, section?: string }
+
+type Preview = { edits: editMatching.FileEdit[], unreadable: string }
+
+function contentOf(path: string): string | null uses files, shell {
+  let read = ""
+  try {
+    read = files.read(filesPath.expandPath(path, filesCwd.getCwd("")))
+  } catch (e: files.NotFound) {
+    return ""
+  } catch (e: files.Denied) {
+    return null
+  }
+  return (read.startsWith("\u{feff}") ? read.slice(3) : read).split("\r\n").join("\n")
+}
+
+function previewAppendOrSection(input: EditInput): Preview uses files, shell {
+  const content = contentOf(input.file_path)
+  if (content == null) {
+    return { edits: [], unreadable: `Could not read ${FilePermissionDialog.basename(input.file_path)} to preview this edit` }
+  }
+  const appended = input.append ?? ""
+  const heading = input.section ?? ""
+  let updated = content
+  if (heading != "") {
+    const plan = sectionEdit.planSectionEdit(content, heading, appended != "" ? null : (input.new_string ?? ""), appended != "" ? appended : null)
+    updated = plan.ok ? plan.updated : content
+  } else {
+    updated = sectionEdit.planAppend(content, appended)
+  }
+  return { edits: [{ old_string: content, new_string: updated, replace_all: false }], unreadable: "" }
+}
+
+function previewEdits(input: EditInput): Preview uses files, shell {
+  if ((input.append ?? "") != "" || (input.section ?? "") != "") {
+    return previewAppendOrSection(input)
+  }
+  const hunks = input.hunks ?? []
+  if (hunks.length > 0) {
+    const content = contentOf(input.file_path)
+    if (content != null) {
+      const plan = editHunks.planHunks(content, hunks, input.expected_anchor ?? null)
+      if (plan.ok) {
+        return { edits: editHunks.hunksToEdits(content, plan), unreadable: "" }
+      }
+    }
+    return { edits: hunks.map(hunk => ({ old_string: `lines ${hunk.lines}`, new_string: hunk.replace, replace_all: false })), unreadable: "" }
+  }
+  return { edits: [{ old_string: input.old_string ?? "", new_string: input.new_string ?? "", replace_all: input.replace_all ?? false }], unreadable: "" }
+}
+
+function editFacts(given: json.Value): FilePermissionDialog.FileFacts uses files, shell {
+  const path = wirecore.text(given, "file_path")
+  const input = json.parse<EditInput>(json.stringify(given)) catch {
+    return FilePermissionDialog.facts(path, "write", "Edit file", FilePermissionDialog.relativeSubtitle(path), FilePermissionDialog.question(`Do you want to make this edit to ${FilePermissionDialog.basename(path)}?`), { kind: "edit", path, hunks: [], lines: [], text: "" })
+  }
+  const preview = previewEdits(input)
+  const body: FilePermissionDialog.FileBody = preview.unreadable != ""
+    ? { kind: "warning", path, hunks: [], lines: [], text: preview.unreadable }
+    : { kind: "edit", path, hunks: EditDiff.loadDiff(filesPath.expandPath(path, filesCwd.getCwd("")), preview.edits).hunks, lines: [], text: "" }
+  return FilePermissionDialog.facts(path, "write", "Edit file", FilePermissionDialog.relativeSubtitle(path), FilePermissionDialog.question(`Do you want to make this edit to ${FilePermissionDialog.basename(path)}?`), body)
+}
