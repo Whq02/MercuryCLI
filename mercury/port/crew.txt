@@ -68,3 +68,5 @@ src/tools/crewmate/reviewerPolicy.ts -> mercury/tools/crewmate/reviewerPolicy.qk
 src/crew/capacity/governor.ts -> mercury/crew/capacity/governor.qk (a waiting call asks again every 40 ms where today's is woken; the foreground goes first among the waiting, as today's)
 src/crew/capacity/seatWords.ts -> mercury/crew/capacity/seatWords.qk
 src/crew/capacity/composeCeilings.ts -> mercury/crew/capacity/composeCeilings.qk
+src/crew/agent-results/summaryRoom.ts -> mercury/crew/agent-results/summaryRoom.qk (fitCompletionCommands as fitCompletionNotices, on the notices engine/loop/attachmentDrain hands the lead; missing: fitCompletionResults, a foreground crewmate's tool result cut to its share, which needs requestContextPlan's replacement state, and completionIdentity with it)
+src/crew/agent-results/lifecycle.ts -> mercury/crew/agent-results/agentResultsLifecycle.qk (no caller yet: today's is screen/tasks/CrewmateDetailDialog)

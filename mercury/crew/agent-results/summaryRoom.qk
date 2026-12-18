@@ -1,0 +1,55 @@
+const NOTIFICATION_RESULT_CAP_CHARS = 16000
+const CREWMATE_RESULT_FLOOR_CHARS = 2000
+const CREWMATE_RESULT_HEAD_SHARE = 80
+const VALID_ID = regex.compile("^[a-zA-Z0-9_-]{1,128}$", "")
+
+type Completion = { agentId: string, start: int, end: int }
+
+function shareFor(history: dialog.Turn[], model: string, count: int, ceiling: int): int uses files, shell {
+  const view = contextWindowContextFill.contextFillView(history, model)
+  const used = view.usedTokens
+  if (view.windowSource == "fallback" || used == null || view.window <= 0) {
+    return ceiling
+  }
+  return min(ceiling, max(CREWMATE_RESULT_FLOOR_CHARS, max(0, view.window - used) * 2 / max(1, count)))
+}
+
+function shortened(text: string, cap: int, ref: string, file: string | null, fileBytes: int | null): string {
+  if (text.length <= cap) {
+    return text
+  }
+  const inspectCall = `Inspect(ref: ${json.stringify(ref)})`
+  const road = file == null ? inspectCall : `${inspectCall}; full tool result: ${cutOutput.readFileCall(file, fileBytes == null ? {} : { bytes: fileBytes })}`
+  return cutOutput.cut(text, { maxChars: cap, headShare: CREWMATE_RESULT_HEAD_SHARE, maxLineChars: 0, noun: "report", path: "", road, note: "", totalBytes: -1 }).text
+}
+
+function completionOf(notice: string): Completion | null {
+  const idAt = notice.indexOf("<task-id>")
+  const idEnd = notice.indexOf("</task-id>")
+  const start = notice.indexOf("<result>")
+  const end = notice.indexOf("</result>")
+  if (!notice.includes("<task-notification>") || idAt < 0 || idEnd < idAt || start < 0 || end <= start + 8) {
+    return null
+  }
+  const agentId = notice.slice(idAt + 9, idEnd)
+  return regex.test(VALID_ID, agentId) ? { agentId, start: start + 8, end } : null
+}
+
+function fitCompletionNotices(notices: string[], history: dialog.Turn[], model: string): string[] uses files, shell {
+  const count = notices.filter(notice => completionOf(notice) != null).length
+  if (count == 0) {
+    return notices
+  }
+  const cap = shareFor(history, model, count, NOTIFICATION_RESULT_CAP_CHARS)
+  if (cap == NOTIFICATION_RESULT_CAP_CHARS) {
+    return notices
+  }
+  return notices.map(notice => {
+    const info = completionOf(notice)
+    if (info == null) {
+      return notice
+    }
+    const result = notice.slice(info.start, info.end)
+    return notice.slice(0, info.start) + shortened(result, cap, `mercury://agent/${info.agentId}?child=report`, null, null) + notice.slice(info.end)
+  })
+}
