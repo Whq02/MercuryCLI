@@ -629,3 +629,5 @@ src/screen/agents/studio/agentStudioParts.tsx -> mercury/screen/agents/studio/ag
 src/screen/agents/studio/studioData.ts -> mercury/screen/agents/studio/studioData.qk
 src/screen/boot-face/BootProfilesScreen.tsx -> mercury/screen/boot-face/BootProfilesScreen.qk (copying skills into a new profile waits with createProfile)
 src/screen/boot-face/typedName.ts -> mercury/screen/boot-face/typedName.qk
+src/screen/skills/SkillsMenu.tsx -> mercury/screen/skills/SkillsMenu.qk (extension and MCP skills join when their loaders hand them over)
+src/screen/skills/SessionSkillsDial.tsx -> mercury/screen/skills/SessionSkillsDial.qk

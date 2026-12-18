@@ -1,4 +1,4 @@
-type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State }
+type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string }
 
 type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
@@ -22,6 +22,10 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
       return agentStudioParts.AgentStudioView(modal.agents, columns, slotRows, facts.compact)
     case "critter":
       return CritterSelect.CritterSelect(modal.critter, facts.motionState, facts.now, columns, slotRows, facts.compact)
+    case "skills":
+      return SkillsMenu.SkillsMenu(modal.skills, columns, slotRows, facts.compact)
+    case "sessionSkills":
+      return SessionSkillsDial.SessionSkillsDial(modal.dial, daemonConnector.skillsRoster(modal.session).skills, columns, termRows, slotRows, facts.compact)
   }
 }
 
@@ -35,6 +39,12 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
       const chosen = picker.press(modal.palette, key)
       const open = chosen.picker
       return { modal: open == null ? null : { kind: "palette", palette: open }, act: chosen.run == "" ? "none" : "run", text: chosen.run }
+    case "skills":
+      return { modal: key.name == "escape" ? null : modal, act: "none", text: "" }
+    case "sessionSkills":
+      const dialled = SessionSkillsDial.press(modal.dial, key, daemonConnector.skillsRoster(modal.session).skills, termRows)
+      const dial = dialled.state
+      return { modal: dial == null ? null : { kind: "sessionSkills", dial, session: modal.session }, act: dialled.order == "" ? "none" : "order", text: dialled.order == "" ? "" : `${skillsCommand.ORDER}${dialled.order}` }
     case "critter":
       const picked = CritterSelect.press(modal.critter, key)
       const shown = picked.state
@@ -64,5 +74,9 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
       return modal
     case "critter":
       return { kind: "critter", critter: CritterSelect.clicked(modal.critter, index) }
+    case "skills":
+      return modal
+    case "sessionSkills":
+      return { kind: "sessionSkills", dial: SessionSkillsDial.clicked(index), session: modal.session }
   }
 }

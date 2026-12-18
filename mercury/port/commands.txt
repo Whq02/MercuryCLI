@@ -154,3 +154,5 @@ src/engine/message-shapes/toolSchemaDialect.ts -> mercury/engine/message-shapes/
 src/commands/model/picker/DefaultPicker.tsx -> mercury/commands/model/picker/DefaultPicker.qk (the next-session facts it clears wait for daemon/switchboard/bootBirthFacts.ts's setNextSessionFacts; the catalogue refresh on open and a named compat row's retry wait for the picker's roads)
 src/commands/critter/critter.tsx -> mercury/commands/critter/critterCommand.qk
 src/commands/critter/CritterSelect.tsx -> mercury/commands/critter/CritterSelect.qk
+src/commands/skills/skills.tsx -> mercury/commands/skills/skillsCommand.qk
+src/commands/mcp/route.ts -> mercury/screen/skills/SessionSkillsDial.qk (kitDialLine only, folded; the rest waits with /mcp)

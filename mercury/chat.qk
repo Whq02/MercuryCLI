@@ -273,6 +273,15 @@ door function surface(open: composerSurface.Open): bool {
   return true
 }
 
+door function skillsNoted(note: string) {
+  if (app != null) {
+    const open = app.state.composer.modal
+    if (open != null && open.kind == "sessionSkills") {
+      app.state.composer.modal = { kind: "sessionSkills", dial: SessionSkillsDial.noted(open.dial, note), session: open.session }
+    }
+  }
+}
+
 door function critterNoted(note: string) {
   if (app != null) {
     const open = app.state.composer.modal

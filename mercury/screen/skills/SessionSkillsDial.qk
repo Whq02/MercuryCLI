@@ -1,0 +1,102 @@
+type State = { sel: int, note: string }
+
+type Pressed = { state: State | null, order: string }
+
+const DIAL = "dial "
+const SKILLS_EMPTY_SESSION_LINE = "No skills in this session. The boot menu's MCPs & Skills sets the next session's."
+const SKILLS_SESSION_SUBTITLE = "this session's skills \u{2014} the boot menu sets the next session's"
+
+function open(): State {
+  return { sel: 0, note: "" }
+}
+
+function stateOf(row: connectorTypes.SkillsRosterEntryV1): string {
+  const state = row.state
+  return state == null ? "on" : state == "off" ? "off" : "invocable"
+}
+
+function turned(state: string, forward: bool): string {
+  if (forward) {
+    return state == "on" ? "invocable" : state == "invocable" ? "off" : "on"
+  }
+  return state == "on" ? "off" : state == "invocable" ? "on" : "invocable"
+}
+
+function noted(s: State, note: string): State {
+  return { ...s, note }
+}
+
+function kitDialLine(receipt: connectorTypes.KitDialReceiptV1, asked: string): string {
+  switch (receipt.outcome) {
+    case "applied":
+      return `${asked} \u{2014} this session only; the boot menu sets the next session's.`
+    case "queued":
+      return `Queued \u{2014} ${receipt.detail ?? "the dials apply when this turn ends"}.`
+    case "noop":
+      return `No change \u{2014} ${receipt.detail ?? "the kit already reads so"}.`
+    case "refused":
+      return `The dial refused \u{2014} ${receipt.detail ?? "no detail"}.`
+  }
+}
+
+function rowCap(termRows: int): int {
+  return max(3, termRows - 11)
+}
+
+function press(s: State, key: keys.Key, skills: connectorTypes.SkillsRosterEntryV1[], termRows: int): Pressed {
+  if (key.name == "escape") {
+    return { state: null, order: "" }
+  }
+  if (skills.length == 0) {
+    return { state: s, order: "" }
+  }
+  const sel = max(0, min(s.sel, skills.length - 1))
+  const moved = popupList.usePopupListNavigation(key, sel, skills.length, rowCap(termRows), false)
+  if (moved != null) {
+    return { state: { sel: moved, note: "" }, order: "" }
+  }
+  const forward = key.name == "enter" || key.name == "right" || (key.name == "text" && key.text == " " && !key.ctrl && !key.alt)
+  if (forward || key.name == "left") {
+    const row = skills[sel]
+    const next = turned(stateOf(row), forward)
+    return { state: { sel, note: `${row.name} \u{2192} ${next}\u{2026}` }, order: `${DIAL}${json.stringify({ name: row.name, state: next })}` }
+  }
+  return { state: { ...s, sel }, order: "" }
+}
+
+function clicked(index: int): State {
+  return { sel: max(0, index), note: "" }
+}
+
+function SessionSkillsDial(s: State, skills: connectorTypes.SkillsRosterEntryV1[], columns: int, termRows: int, slotRows: int, isCompact: bool): string[] {
+  const t = useMercuryTokens.tokens()
+  const inner = isCompact ? max(1, columns) : max(1, columns - 4)
+  let body: string[] = [""]
+  if (skills.length == 0) {
+    body.push(color.paint(SKILLS_EMPTY_SESSION_LINE, mercuryPalette.FAINT))
+  } else {
+    const sel = max(0, min(s.sel, skills.length - 1))
+    const win = paneWindow.paneWindow(skills.length, sel, rowCap(termRows))
+    if (win.above > 0) {
+      body.push(color.paint(`  \u{2191} ${win.above} more`, mercuryPalette.FAINT))
+    }
+    for (let i = win.start; i < win.end; i += 1) {
+      const row = skills[i]
+      const state = stateOf(row)
+      const ink = state == "off" ? mercuryPalette.FAINT : mercuryPalette.IVORY
+      const words = color.paint(row.name, ink) + color.paint(" \u{b7} ", mercuryPalette.FAINT) + color.paint(state, ink) + (row.description != "" ? color.paint(` \u{b7} ${row.description}`, mercuryPalette.FAINT) : "")
+      for (const line of InteractiveRow.InteractiveRow(wrap.lines(words, inner), inner, InteractiveRow.row(i == sel, false), `skills ${i}`, t)) {
+        body.push(line)
+      }
+    }
+    if (win.below > 0) {
+      body.push(color.paint(`  \u{2193} ${win.below} more`, mercuryPalette.FAINT))
+    }
+    if (s.note != "") {
+      body.push("")
+      body.push(color.paint(s.note, mercuryPalette.FAINT))
+    }
+  }
+  const center: widgetsComponents.Center = { view: "skills", subtitle: skills.length == 0 ? "no skills in this session" : SKILLS_SESSION_SUBTITLE, footer: "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} cycle \u{b7} esc close", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  return widgetsComponents.CommandCenter(center, body, columns, slotRows, isCompact, t)
+}
