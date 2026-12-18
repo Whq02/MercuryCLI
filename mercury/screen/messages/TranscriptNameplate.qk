@@ -21,6 +21,23 @@ function userHandle(user: string): string {
   return handle == "" ? "you" : handle
 }
 
+function operatorName(): string uses files, shell {
+  const named = (flagRegistry.flagEnv("MERCURY_OPERATOR") ?? "").trim()
+  if (named != "") {
+    return named
+  }
+  const fallback = (shell.env("USER") ?? shell.env("LOGNAME") ?? "").trim()
+  if (files.system() == "windows") {
+    const account = (shell.env("USERNAME") ?? "").trim()
+    return account != "" ? account : fallback
+  }
+  const account = shell.run("id -un") catch {
+    return fallback
+  }
+  const name = account.code == 0 ? account.stdout.trim() : ""
+  return name != "" ? name : fallback
+}
+
 type CrewmatePlate = { agent: string, user: string }
 
 type MessageMeta = { at: int | null, agent: bool, queued: bool }

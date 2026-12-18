@@ -785,7 +785,7 @@ function item(theme: themeTheme.Theme, state: AppStateStore.AppState, rows: stri
   } else if (clickable && state.pointer.hover == action) {
     out = []
     for (let i = 0; i < rows.length; i += 1) {
-      out.push(celltint.relit(rows[i], i == lead ? skip : 0, width, theme.inactive, theme.text))
+      out.push(celltint.relit(rows[i], i == lead ? skip : 0, width, theme.inactive, theme.subtle, theme.text))
     }
   }
   return clickable ? out.map(row => click.bare(compositor.fit(row, width), action)) : out
@@ -821,9 +821,9 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       if (row.redacted) {
         body = expanded ? AssistantRedactedThinkingMessage.AssistantRedactedThinkingMessage(theme) : []
       } else if (row.texts.length > 1) {
-        body = AssistantThinkingMessage.AssistantThinkingRun(theme, row.texts, expanded, opened && !verbose, width)
+        body = AssistantThinkingMessage.AssistantThinkingRun(theme, row.texts, expanded, width)
       } else {
-        body = AssistantThinkingMessage.AssistantThinkingMessage(theme, row.texts.length == 1 ? row.texts[0] : "", row.signed, expanded, opened && !verbose, width)
+        body = AssistantThinkingMessage.AssistantThinkingMessage(theme, row.texts.length == 1 ? row.texts[0] : "", row.signed, expanded, width)
       }
       clickable = !verbose && (row.texts.length > 0 || row.signed)
     case "reply": {
@@ -907,7 +907,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       skip = max(0, wrap.width(body[0]) - 1)
   }
   const withheld = (row.kind == "reply" || row.kind == "call" || row.kind == "group" || row.kind == "crewgroup" || row.kind == "receipt") && row.withheld
-  const disclosure = withheld ? AssistantThinkingMessage.AssistantThinkingMessage(theme, "", true, expanded, false, width) : []
+  const disclosure = withheld ? AssistantThinkingMessage.AssistantThinkingMessage(theme, "", true, expanded, width) : []
   if (withheld && !verbose) {
     clickable = true
   }

@@ -381,7 +381,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   messagesMarkdown.detect()
   SystemAPIErrorMessage.detect()
   state.zone = localtime.load()
-  state.user = shell.env("USER") ?? ""
+  state.user = TranscriptNameplate.operatorName()
   state.home = shell.env(state.system == "windows" ? "USERPROFILE" : "HOME") ?? ""
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", shell.env("PWD") ?? "")
   state.branch = branch()

@@ -1960,7 +1960,7 @@ function start(now: int): Board uses files, shell, clock, random, secrets, scree
     ground: mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth),
     system,
     zone,
-    user: shell.env("USER") ?? "",
+    user: TranscriptNameplate.operatorName(),
     motion: motionGovernor.readMotion(),
     hostSessionId,
     seatCeiling: capacityCheck.resolveSeatCeiling(),
