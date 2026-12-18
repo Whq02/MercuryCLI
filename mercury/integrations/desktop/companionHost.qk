@@ -1,0 +1,453 @@
+type CompanionHostNeeds = {
+  launch: desktopDriver.DesktopCompanionLaunch,
+  driver: desktopDriver.DesktopDriver,
+  sendWords: ((text: string, clientMessageId: string) => connectorTypes.SendReceiptV1 uses files, shell, network, clock, random, screen, secrets),
+  tookSentLine: ((clientMessageId: string) => bool),
+  interrupt: (() => bool uses files, shell, network, clock, random, screen),
+  notice: ((text: string) => void uses clock),
+  rest: (() => companionWire.CompanionRest uses files, shell),
+  shortcut: (() => string | null uses files, shell),
+  turnOff: (() => void uses files, shell, network, clock, random, screen, secrets),
+  keepRest: ((rest: companionWire.CompanionRest) => void uses files, shell, clock, random, screen),
+}
+
+type Phase = "starting" | "shown"
+
+type Answer = "accepted" | "pending" | "refused"
+
+type PilotLine = { clientMessageId: string, text: string, answered: Answer | null, asked: bool, told: Answer | null }
+
+type Live = { child: int, phase: Phase, lines: Map<int, PilotLine>, lastId: int, linesSent: string | null, display: string | null, hint: companionWire.CompanionPoint | null, ending: bool, unread: string }
+
+type Host = { needs: CompanionHostNeeds, live: Live | null, disposed: bool, graceUntil: int | null, saidNotStarted: bool, held: bool, lines: companionWire.CompanionLine[], work: companionWire.CompanionPoint | null, unregister: () => void }
+
+const COMPANION_GRACE_MS = 3000
+const COMPANION_END_MS = 1000
+const COMPANION_RECEIPTS = 2
+const COMPANION_GLANCE_MS = 0
+const NOT_STARTED = "Computer Pilot could not start this time. It starts again the next time Mercury uses your screen."
+
+let hosts: Map<string, Host> = new Map()
+
+door function hostNow(): Host | null {
+  return hosts.get("host")
+}
+
+door function keepHost(host: Host | null) {
+  if (host == null) {
+    hosts.delete("host")
+  } else {
+    hosts.set("host", host)
+  }
+}
+
+function openCompanionHost(needs: CompanionHostNeeds) uses files, shell, network, clock, random, screen {
+  disposeCompanionHost()
+  const unregister = cleanupRegistry.registerCleanup(disposeCompanionHost)
+  keepHost({ needs, live: null, disposed: false, graceUntil: null, saidNotStarted: false, held: false, lines: [], work: null, unregister })
+}
+
+function endChild(child: int) uses shell, clock {
+  shell.wait(child, COMPANION_END_MS) catch {
+    shell.stop(child)
+  }
+}
+
+function tell(mut host: Host, message: companionWire.ToBar) uses shell {
+  const live = host.live
+  if (live == null || live.ending) {
+    return
+  }
+  shell.write(live.child, companionWire.frameOf(message)) catch {}
+}
+
+function told(mut host: Host, message: companionWire.ToBar) uses shell {
+  const live = host.live
+  if (live != null && live.phase == "shown") {
+    tell(host, message)
+  }
+}
+
+function gone(mut host: Host, child: int) uses clock, shell {
+  const live = host.live
+  if (live == null || live.child != child) {
+    return
+  }
+  host.live = null
+  if (!live.ending && live.phase != "shown") {
+    notStarted(host)
+  }
+}
+
+function end(mut host: Host, last: "close" | "ended" | null) uses shell, clock {
+  host.graceUntil = null
+  const live = host.live
+  if (live == null) {
+    return
+  }
+  if (last == "close") {
+    tell(host, { type: "close" })
+  } else if (last == "ended") {
+    tell(host, { type: "ended" })
+  }
+  let ending = live
+  ending.ending = true
+  host.live = ending
+  gone(host, live.child)
+  endChild(live.child)
+}
+
+function notStarted(mut host: Host) uses shell, clock {
+  end(host, "close")
+  if (host.saidNotStarted) {
+    return
+  }
+  host.saidNotStarted = true
+  host.needs.notice(NOT_STARTED)
+}
+
+function start(mut host: Host) uses files, shell, clock, random, screen {
+  const env = subprocessEnv.subprocessEnv(true)
+  const child = shell.start([host.needs.launch.command, ...host.needs.launch.args], { env }) catch (e) {
+    debugLog.logForDebugging(`computer companion: it could not start (${e})`, "warn")
+    notStarted(host)
+    return
+  }
+  host.live = { child, phase: "starting", lines: new Map(), lastId: 0, linesSent: null, display: null, hint: host.work, ending: false, unread: "" }
+  const rest = host.needs.rest()
+  tell(host, { type: "hello", edge: rest.edge, fraction: rest.fraction, work: host.work, shortcut: host.needs.shortcut() })
+}
+
+function companionHold(active: bool) uses files, shell, network, clock, random, screen, secrets {
+  let host = hostNow()
+  if (host == null || host.disposed || active == host.held) {
+    return
+  }
+  host.held = active
+  if (active) {
+    host.graceUntil = null
+    if (host.live == null) {
+      start(host)
+    } else {
+      told(host, { type: "held", active: true })
+    }
+    keepHost(host)
+    return
+  }
+  const live = host.live
+  if (live != null) {
+    if (live.phase != "shown") {
+      host.work = null
+      end(host, "close")
+    } else {
+      told(host, { type: "held", active: false })
+      host.graceUntil = clock.now() + COMPANION_GRACE_MS
+    }
+  }
+  keepHost(host)
+}
+
+function sendLines(mut host: Host) uses shell {
+  const live = host.live
+  if (live == null || live.phase != "shown") {
+    return
+  }
+  let stamp = ""
+  for (const line of host.lines) {
+    stamp += `${line.mine ? "1" : "0"}${json.stringify(line.text)}\n`
+  }
+  if (stamp == live.linesSent) {
+    return
+  }
+  let sent = live
+  sent.linesSent = stamp
+  host.live = sent
+  told(host, { type: "lines", items: host.lines })
+}
+
+function companionSetLines(lines: companionWire.CompanionLine[]) uses shell {
+  let host = hostNow()
+  if (host == null) {
+    return
+  }
+  host.lines = lines
+  sendLines(host)
+  keepHost(host)
+}
+
+function displayAt(displays: desktopDriver.DesktopDisplay[], at: companionWire.CompanionPoint): string | null {
+  for (const d of displays) {
+    if (at.x >= d.originX && at.x < d.originX + d.width && at.y >= d.originY && at.y < d.originY + d.height) {
+      return d.id
+    }
+  }
+  return null
+}
+
+function follow(mut host: Host, to: companionWire.CompanionPoint) uses files, shell, clock, screen, random {
+  const live = host.live
+  if (live == null || live.display == null) {
+    return
+  }
+  const displays = host.needs.driver.displays()
+  if (displays.state != "ok" || host.live == null) {
+    return
+  }
+  if (!displays.value.displays.some(d => d.id == live.display)) {
+    end(host, "close")
+    return
+  }
+  const now = displayAt(displays.value.displays, to)
+  if (now == null || now == live.display) {
+    return
+  }
+  restart(host)
+}
+
+function restart(mut host: Host) uses files, shell, clock, random, screen {
+  if (host.live == null) {
+    return
+  }
+  end(host, "close")
+  if (host.held) {
+    start(host)
+  }
+}
+
+function companionRestart() uses files, shell, clock, random, screen {
+  let host = hostNow()
+  if (host == null) {
+    return
+  }
+  restart(host)
+  keepHost(host)
+}
+
+function companionWorkAt(at: companionWire.CompanionPoint) uses files, shell, clock, screen, random {
+  let host = hostNow()
+  if (host == null || !host.held) {
+    return
+  }
+  host.work = at
+  const live = host.live
+  if (live != null && live.phase == "shown") {
+    told(host, { type: "avoid", x: at.x, y: at.y })
+    follow(host, at)
+  }
+  keepHost(host)
+}
+
+function receiptOf(host: Host, line: PilotLine): Answer | null {
+  return host.needs.tookSentLine(line.clientMessageId) ? "accepted" : line.answered
+}
+
+function settle(mut host: Host, id: int) uses shell {
+  const live = host.live
+  if (live == null) {
+    return
+  }
+  const line = live.lines.get(id)
+  if (line == null) {
+    return
+  }
+  const receipt = receiptOf(host, line)
+  if (receipt == null || line.told == "accepted") {
+    return
+  }
+  const answering = line.asked
+  if (receipt == line.told && !answering) {
+    return
+  }
+  let settled = line
+  if (answering) {
+    settled.asked = false
+  }
+  settled.told = receipt
+  let kept = live
+  kept.lines.set(id, settled)
+  host.live = kept
+  if (receipt == "accepted") {
+    told(host, { type: "accepted", id })
+  } else if (receipt == "pending") {
+    told(host, { type: "pending", id })
+  } else {
+    told(host, { type: "refused", id })
+  }
+}
+
+function deliver(mut host: Host, id: int, line: PilotLine) uses files, shell, network, clock, random, screen, secrets {
+  const receipt = host.needs.sendWords(line.text, line.clientMessageId)
+  const live = host.live
+  if (live == null || live.lines.get(id) == null) {
+    return
+  }
+  let answered = line
+  answered.answered = receipt.state
+  let kept = live
+  kept.lines.set(id, answered)
+  host.live = kept
+  settle(host, id)
+}
+
+function send(mut host: Host, id: int, text: string) uses files, shell, network, clock, random, screen, secrets {
+  const live = host.live
+  if (live == null) {
+    return
+  }
+  const known = live.lines.get(id)
+  if (known != null) {
+    let asked = known
+    asked.asked = true
+    let kept = live
+    kept.lines.set(id, asked)
+    host.live = kept
+    if (receiptOf(host, asked) == "accepted") {
+      settle(host, id)
+      return
+    }
+    deliver(host, id, asked)
+    return
+  }
+  if (id <= live.lastId) {
+    told(host, { type: "refused", id })
+    return
+  }
+  const line: PilotLine = { clientMessageId: uuid.randomUUID(), text, answered: null, asked: true, told: null }
+  let kept = live
+  kept.lastId = id
+  kept.lines.set(id, line)
+  let ids: int[] = []
+  for (const key of kept.lines.keys()) {
+    ids.push(key)
+  }
+  for (const old of ids.sort((a, b) => b - a).slice(COMPANION_RECEIPTS)) {
+    kept.lines.delete(old)
+  }
+  host.live = kept
+  deliver(host, id, line)
+}
+
+function take(mut host: Host, frame: companionWire.FromBar) uses files, shell, network, clock, random, screen, secrets {
+  switch (frame.type) {
+    case "ready": {
+      const live = host.live
+      if (live == null) {
+        return
+      }
+      let shown = live
+      shown.phase = "shown"
+      host.live = shown
+      sendLines(host)
+      const work = host.work
+      if (work != null && work != live.hint) {
+        told(host, { type: "avoid", x: work.x, y: work.y })
+      }
+      const displays = host.needs.driver.displays()
+      const now = host.live
+      if (now == null || now.child != live.child || displays.state != "ok") {
+        return
+      }
+      let placed = now
+      placed.display = displayAt(displays.value.displays, { x: frame.x, y: frame.y })
+      host.live = placed
+      if (work != null && work != live.hint) {
+        follow(host, work)
+      }
+    }
+    case "invalidated":
+      end(host, null)
+    case "send":
+      send(host, frame.id, frame.text)
+    case "off":
+      host.needs.turnOff()
+    case "stop":
+      told(host, { type: "stopped", applied: host.needs.interrupt() })
+    case "rest":
+      host.needs.keepRest(frame.rest)
+  }
+}
+
+function landed(mut host: Host) uses shell {
+  const live = host.live
+  if (live == null) {
+    return
+  }
+  let ids: int[] = []
+  for (const key of live.lines.keys()) {
+    ids.push(key)
+  }
+  for (const id of ids) {
+    settle(host, id)
+  }
+}
+
+function companionPump() uses files, shell, network, clock, random, screen, secrets {
+  const found = hostNow()
+  if (found == null) {
+    return
+  }
+  let host: Host = found
+  const grace = host.graceUntil
+  if (grace != null && clock.now() >= grace) {
+    host.graceUntil = null
+    host.work = null
+    end(host, "close")
+  }
+  const live = host.live
+  if (live != null) {
+    let code = -1
+    let unread = live.unread
+    try {
+      const seen = shell.read(live.child, COMPANION_GLANCE_MS)
+      unread += seen.stdout
+      code = seen.code
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      code = 1
+    }
+    let current = live
+    current.unread = ""
+    host.live = current
+    let lines = unread.split("\n")
+    const rest = lines.pop() ?? ""
+    const kept = host.live
+    if (kept != null) {
+      let holding = kept
+      holding.unread = rest
+      host.live = holding
+    }
+    for (const row of lines) {
+      const now = host.live
+      if (now == null || now.child != live.child) {
+        break
+      }
+      const read = companionWire.readFromBar(row)
+      if (read.kind == "refused") {
+        debugLog.logForDebugging(`computer companion: ${read.refused} \u{2014} it is closed`, "warn")
+        if (now.phase == "shown") {
+          end(host, "close")
+        } else {
+          notStarted(host)
+        }
+        break
+      }
+      take(host, read.frame)
+    }
+    if (code != -1) {
+      gone(host, live.child)
+    }
+  }
+  landed(host)
+  keepHost(host)
+}
+
+function disposeCompanionHost() uses files, shell, network, clock, random, screen {
+  let host = hostNow()
+  if (host == null || host.disposed) {
+    return
+  }
+  host.disposed = true
+  end(host, "ended")
+  host.unregister()
+  keepHost(null)
+}
