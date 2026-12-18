@@ -163,7 +163,7 @@ function watching(w: Watch): int uses files, shell, clock {
   let child = -1
   const confined = task.confined
   try {
-    child = shell.start(task.frame, { confine: confined })
+    child = shell.start(task.frame, { confine: confined, session: true })
   } catch (e: shell.NotStarted) {
     shellTaskState.settle(w.id, 1, "unstarted", clock.now())
     return 0

@@ -123,7 +123,7 @@ function runBounded(line: string, env: Map<string, string>, timeoutMs: int, logi
   let run: BoundedRun = { exitCode: null, signal: false, stdout: "", stderr: "", killed: false, overflowed: false, unstarted: null, exported: null, aliases: [] }
   let child = -1
   try {
-    child = shell.start(line, { env })
+    child = shell.start(line, { env, session: true })
   } catch (e: shell.NotStarted) {
     run.unstarted = `exit ${e.code}`
     return run

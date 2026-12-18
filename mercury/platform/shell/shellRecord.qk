@@ -125,7 +125,7 @@ function questionEnvironment(): Map<string, string> uses files, shell {
 }
 
 function startedBashVersion(path: string): string | null uses files, shell {
-  const asked = shell.run({ command: `exec ${quoted(path)} --norc --noprofile -c ${quoted(VERSION_ASKED)} </dev/null 2>/dev/null`, timeout: START_PROBE_TIMEOUT_MS, env: questionEnvironment() }) catch {
+  const asked = shell.run({ command: `exec ${quoted(path)} --norc --noprofile -c ${quoted(VERSION_ASKED)} </dev/null 2>/dev/null`, timeout: START_PROBE_TIMEOUT_MS, env: questionEnvironment(), session: true }) catch {
     TimedOut => {
       noAnswer(path, `it gave no answer within ${START_PROBE_TIMEOUT_MS / 1000} s`)
       return null
