@@ -1,0 +1,54 @@
+const NONESSENTIAL_TRAFFIC_VAR = "MERCURY_DISABLE_NONESSENTIAL_TRAFFIC"
+
+function isLoopbackUrl(url: string): bool {
+  const cut = url.indexOf("://")
+  if (cut < 0) {
+    return false
+  }
+  let rest = url.slice(cut + 3)
+  for (const stop of ["/", "?", "#"]) {
+    const at = rest.indexOf(stop)
+    if (at >= 0) {
+      rest = rest.slice(0, at)
+    }
+  }
+  const user = rest.lastIndexOf("@")
+  if (user >= 0) {
+    rest = rest.slice(user + 1)
+  }
+  let host = rest.toLowerCase()
+  if (host.startsWith("[")) {
+    const close = host.indexOf("]")
+    host = close < 0 ? host.slice(1) : host.slice(1, close)
+  } else {
+    const port = host.lastIndexOf(":")
+    if (port >= 0) {
+      host = host.slice(0, port)
+    }
+  }
+  if (host == "localhost" || host == "::1") {
+    return true
+  }
+  const parts = host.split(".")
+  if (parts.length != 4 || parts[0] != "127") {
+    return false
+  }
+  for (const part of parts) {
+    if (part.length < 1 || part.length > 3 || part.split("").some(ch => ch < "0" || ch > "9")) {
+      return false
+    }
+  }
+  return true
+}
+
+function getPrivacyLevel(): "default" | "essential-traffic" uses shell {
+  return (flagRegistry.flagEnv("MERCURY_DISABLE_NONESSENTIAL_TRAFFIC") ?? "") != "" ? "essential-traffic" : "default"
+}
+
+function isEssentialTrafficOnly(): bool uses shell {
+  return getPrivacyLevel() == "essential-traffic"
+}
+
+function getEssentialTrafficOnlyReason(): string | null uses shell {
+  return (flagRegistry.flagEnv("MERCURY_DISABLE_NONESSENTIAL_TRAFFIC") ?? "") != "" ? NONESSENTIAL_TRAFFIC_VAR : null
+}

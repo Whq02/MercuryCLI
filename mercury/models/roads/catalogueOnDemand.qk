@@ -1,0 +1,55 @@
+failure NotYet { asked: string }
+
+const KEYED_CATALOGUE_FAMILIES = ["openai", "openrouter", "gemini", "huggingface", "moonshot", "xai", "meta", "zai", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "openai-compat"]
+
+function isKeyedCatalogueFamily(family: string): bool {
+  return KEYED_CATALOGUE_FAMILIES.includes(family)
+}
+
+function nothingUsable(models: int, lastError: string | null): bool {
+  return models == 0 && lastError != null
+}
+
+function readCatalogueIfPending(family: string, force: bool): bool uses files, shell, network, clock, secrets fails NotYet {
+  if (!isKeyedCatalogueFamily(family)) {
+    return false
+  }
+  if (compatChatCallModel.road(family) != null) {
+    if (!catalogueGate.catalogueTrafficVerdict(family).allowed) {
+      return false
+    }
+    const cached = compatRoadCatalogue.getCached(family)
+    if (!force && cached != null && !nothingUsable(cached.models.length, cached.lastError)) {
+      return false
+    }
+    compatRoadCatalogue.refresh(family, force, clock.now())
+    return true
+  }
+  if (family == "openai") {
+    const account = openaiCatalogue.resolveOpenaiAccount()
+    if (account == null || !catalogueGate.catalogueTrafficVerdict(family).allowed) {
+      return false
+    }
+    const cached = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+    if (!force && cached != null && !nothingUsable(cached.models.length, cached.lastError)) {
+      return false
+    }
+    openaiCatalogue.refreshOpenaiCatalogue(account.kind, force, clock.now())
+    return true
+  }
+  fail NotYet { asked: `roads/${family}: its catalogue as a line in laneRoads.qk` }
+}
+
+function readCataloguesForOtherFamilies(home: string | null): string[] uses files, shell, network, clock, secrets {
+  let read: string[] = []
+  for (const family of KEYED_CATALOGUE_FAMILIES) {
+    if (family == home) {
+      continue
+    }
+    const pending = catch readCatalogueIfPending(family, false)
+    if (pending.ok && pending.value) {
+      read.push(family)
+    }
+  }
+  return read
+}

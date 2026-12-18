@@ -267,3 +267,8 @@ src/models/roads/huggingface/huggingfaceCallModel.ts -> mercury/models/roads/hug
 src/models/roads/huggingface/huggingfaceAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/huggingface/huggingfaceLogin.ts -> mercury/models/roads/huggingface/huggingfaceLogin.qk (the token; the device sign-in waits)
 src/models/roads/huggingface/huggingfaceAccounts.ts -> mercury/models/roads/huggingface/huggingfaceAccounts.qk (hub base, whoami, the token's identity in the auth file; the device sign-in and OAuth tokens wait)
+src/models/roads/privacyLevel.ts -> mercury/models/roads/privacyLevel.qk
+src/models/roads/catalogueGate.ts -> mercury/models/roads/catalogueGate.qk
+src/models/roads/catalogueOnDemand.ts -> mercury/models/roads/catalogueOnDemand.qk (NotYet inside: a family whose catalogue is not a laneRoads line yet)
+src/models/roads/modelRegistry.ts -> mercury/models/roads/modelRegistry.qk (the providers half; resolve/listAvailable ride modelOptions)
+src/models/roads/providerAdapter.ts -> skipped (26 adapters folded into laneRoads.qk and modelRegistry.qk)
