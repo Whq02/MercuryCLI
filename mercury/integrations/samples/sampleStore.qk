@@ -352,3 +352,26 @@ function valueOfText(text: string): json.Value {
   }
   return value
 }
+
+function writeFallbackPage(sessionId: string, id: string): string | null uses files, shell {
+  const record = getSample(sessionId, id)
+  if (record == null) {
+    return null
+  }
+  let versionHtml: Map<int, string> = new Map()
+  for (const version of record.versions) {
+    const html = readVersion(sessionId, id, version.n)
+    if (html != null) {
+      versionHtml.set(version.n, html)
+    }
+  }
+  const page = sampleShell.renderSampleShell({ record, versions: record.versions, token: null, inline: true, versionHtml })
+  const path = fallbackPagePath(sessionId, record) catch {
+    return null
+  }
+  writeAtomic(path, page) catch {
+    return null
+  }
+  noteSampleChange()
+  return path
+}

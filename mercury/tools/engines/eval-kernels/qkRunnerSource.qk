@@ -330,6 +330,14 @@ function displaySource(): string {
   ].join("\n") + "\n"
 }
 
+function sampleSource(): string {
+  return [
+    "function keep(spec: json.Value): json.Value uses screen fails tool.Failed {",
+    "  return tool.ask(\"sample\", spec)",
+    "}"
+  ].join("\n") + "\n"
+}
+
 function helperSources(token: string, names: string[]): Map<string, string> {
   let given: Map<string, string> = new Map()
   given.set("tool.qk", toolSource(token, names))
@@ -337,5 +345,6 @@ function helperSources(token: string, names: string[]): Map<string, string> {
   given.set("completion.qk", askingSource("completion"))
   given.set("keep.qk", keepSource())
   given.set("display.qk", displaySource())
+  given.set("sample.qk", sampleSource())
   return given
 }

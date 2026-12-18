@@ -418,6 +418,16 @@ function serve(mut b: Bridge, kind: string, payload: json.Value): string uses fi
       }
       return replyLine(answer)
     }
+    case "sample": {
+      try {
+        const item = sampleBridge.handleSampleCall(payload)
+        return replyLine(answered(wirecore.parse(json.stringify(item))))
+      } catch (e: renderDoc.SampleRefused) {
+        return replyLine(refused(e.message, "error"))
+      } catch (e: sampleStore.SampleStoreFailed) {
+        return replyLine(refused(e.message, "error"))
+      }
+    }
     case "width":
       return replyLine(answered(width()))
     case "display":

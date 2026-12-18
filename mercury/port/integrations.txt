@@ -392,3 +392,7 @@ src/integrations/samples/look.ts -> mercury/integrations/samples/sampleLook.qk
 src/integrations/samples/open.ts -> mercury/integrations/samples/sampleOpen.qk
 src/integrations/samples/renderDoc.ts -> mercury/integrations/samples/renderDoc.qk
 src/integrations/samples/docTheme.ts -> mercury/integrations/samples/docTheme.qk (the style, the script and the brand mark are today's text exactly)
+src/integrations/samples/shell.ts -> mercury/integrations/samples/sampleShell.qk (shell is the door's name; the style and the script are today's text exactly)
+src/integrations/samples/listener.ts -> mercury/integrations/samples/sampleListener.qk (listener is the phone door's; its HTTP reading and writing are used here; the process's end closes it)
+src/integrations/samples/bridge.ts -> mercury/integrations/samples/sampleBridge.qk (quick's sample.keep({...}) reaches it; the session is the process's)
+src/integrations/samples/facts.ts -> mercury/integrations/samples/sampleFacts.qk

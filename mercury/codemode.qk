@@ -22,8 +22,8 @@ function checkPermissions(given: json.Value, _context: permissions.ToolPermissio
   return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
 }
 
-function manual(): string {
-  return prompts.QUICK_MANUAL
+function manual(): string uses files, shell {
+  return sampleContracts.samplesEnabled() ? `${prompts.QUICK_MANUAL}\n${prompts.QUICK_SAMPLE_LINES}` : prompts.QUICK_MANUAL
 }
 
 function call(id: string, given: json.Value, confined: bool, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
