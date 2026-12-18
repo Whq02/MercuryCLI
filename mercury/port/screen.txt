@@ -787,3 +787,9 @@ src/screen/attention/needsYouCount.ts -> mercury/screen/attention/needsYouCount.
 src/screen/attention/agentStateHeuristic.ts -> mercury/screen/attention/agentStateHeuristic.qk
 src/screen/attention/agentNeedsYou.ts -> mercury/screen/attention/agentNeedsYou.qk (NotYet inside: MERCURY_AGENT_NEEDS_YOU_LLM's model refinement waits for models/catalogue/utilityModel)
 src/screen/attention/useAgentNeedsYou.ts -> mercury/screen/attention/useAgentNeedsYou.qk
+src/screen/attention/contracts.ts -> mercury/screen/attention/attentionContracts.qk
+src/screen/attention/relations.ts -> mercury/screen/attention/attentionRelations.qk
+src/screen/attention/store.ts -> mercury/screen/attention/attentionStore.qk (producers publish their facts where today's registered gatherers the store polled)
+src/screen/attention/viewModel.ts -> mercury/screen/attention/attentionViewModel.qk (the burst-batched listeners are not needed: the screen reads the view as it paints)
+src/screen/attention/actions.ts -> mercury/screen/attention/attentionActions.qk
+src/screen/attention/statusFeed.ts -> not needed: nothing in today's publishes on it

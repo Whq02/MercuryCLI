@@ -1,0 +1,26 @@
+type RelationEdgeKind = "spawned-by" | "depends-on" | "worktree" | "overlap"
+
+type OverlapProvenance = "reported" | "changed" | "unknown"
+
+type OverlapPath = { path: string, from: OverlapProvenance, to: OverlapProvenance }
+
+type RelationEdge = { kind: RelationEdgeKind, from: string, to: string, owner: string, sourceEventId: string, paths: OverlapPath[] | null }
+
+type RelationState = { edges: Map<string, RelationEdge> }
+
+function emptyRelationState(): RelationState {
+  return { edges: new Map() }
+}
+
+function foldRelations(state: RelationState, facts: RelationEdge[]): RelationState {
+  let edges = state.edges
+  for (const f of facts) {
+    const key = `${f.kind}|${f.from}|${f.to}`
+    const prev = edges.get(key)
+    if (prev != null && prev.sourceEventId == f.sourceEventId) {
+      continue
+    }
+    edges.set(key, f)
+  }
+  return { edges }
+}

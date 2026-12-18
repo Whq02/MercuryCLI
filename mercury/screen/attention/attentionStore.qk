@@ -1,0 +1,15 @@
+type AttentionStoreSnapshot = { attention: attentionContracts.AttentionState, relations: attentionRelations.RelationState, version: int }
+
+let snapshot: AttentionStoreSnapshot = { attention: attentionContracts.emptyAttentionState(), relations: attentionRelations.emptyRelationState(), version: 0 }
+
+door function publishAttention(attention: attentionContracts.AttentionItem[], relations: attentionRelations.RelationEdge[]) {
+  const nextAttention = attentionContracts.foldAttention(snapshot.attention, attention)
+  const nextRelations = attentionRelations.foldRelations(snapshot.relations, relations)
+  if (nextAttention != snapshot.attention || nextRelations != snapshot.relations) {
+    snapshot = { attention: nextAttention, relations: nextRelations, version: snapshot.version + 1 }
+  }
+}
+
+door function cachedAttentionStore(): AttentionStoreSnapshot {
+  return snapshot
+}
