@@ -75,7 +75,7 @@ function rowReader(): int uses files, shell, screen, network, clock, random, sec
 function flush(p: int) uses screen {
   if (plainRows()) {
     for (const row of runnerRows.take()) {
-      screen.print(json.stringify(row))
+      screen.print(ndjsonSafeStringify.ndjsonSafeStringify(row))
     }
     return
   }
