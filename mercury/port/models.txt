@@ -170,7 +170,7 @@ src/models/sign-in/slot/card.ts -> mercury/models/sign-in/slot/slotCard.qk
 src/models/sign-in/slot/run.ts -> mercury/models/sign-in/slot/slotRun.qk
 src/models/sign-in/slot/flows.ts -> mercury/models/sign-in/slot/slotFlows.qk (the browser's page after the loopback is plain words until platform/network/signInResultSlot lands)
 src/models/sign-in/slot/renewals.ts -> mercury/models/sign-in/slot/slotRenewals.qk
-src/models/sign-in/slot/io.ts -> mercury/models/sign-in/slot/slotIo.qk (the socket and the kept values wait for cursor and kiro; readFile waits for devin-cli)
+src/models/sign-in/slot/io.ts -> mercury/models/sign-in/slot/slotIo.qk (the socket and the kept values wait for cursor and kiro)
 src/models/sign-in/slot/reach.ts -> mercury/models/sign-in/slot/slotReach.qk (the socket waits for cursor and kiro; signedFetch for bedrock-mantle)
 src/models/sign-in/slot/scrub.ts -> mercury/models/sign-in/slot/slotScrub.qk
 src/models/sign-in/slot/words.ts -> mercury/models/sign-in/slot/slotWords.qk
@@ -423,3 +423,6 @@ src/models/roads/disabledProviders.ts -> mercury/models/roads/disabledProviders.
 src/models/roads/sseDecoder.ts -> secure/events.qk (folded: the network library reads server-sent events for every road)
 src/models/roads/callModelContract.ts -> not needed: the types of today's call-model generator; dialog.qk holds ours
 src/models/roads/laneWindowFact.ts -> mercury/models/roads/laneWindowFact.qk (OpenRouter's wall; Gemini's and Hugging Face's fail NotYet until their rate walls are read)
+src/models/sign-in/slot/devin-cli/signIn.ts -> mercury/models/sign-in/slot/devin-cli/devinCliSignIn.qk
+src/models/sign-in/slot/devin-cli/credentials.ts -> mercury/models/sign-in/slot/devin-cli/devinCliCredentials.qk
+src/models/sign-in/slot/perplexity/signIn.ts -> mercury/models/sign-in/slot/perplexity/perplexitySignIn.qk (the emailed code and the authenticator step; web search reads it when slot/feed lands)

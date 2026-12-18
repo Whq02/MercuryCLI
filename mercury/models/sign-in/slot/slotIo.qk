@@ -96,3 +96,40 @@ function declared(signIn: signInList.SignIn): string[] {
 function env(run: slotSignIn.Run, name: string): string | null uses shell fails slotSignIn.Failed {
   return declared(signInOf(run)).includes(name) ? shell.env(name) : null
 }
+
+function home(): string uses shell {
+  const own = shell.env("HOME") ?? ""
+  return own != "" ? own : shell.env("USERPROFILE") ?? ""
+}
+
+function windows(): bool uses files {
+  return files.system() == "windows"
+}
+
+function readFile(run: slotSignIn.Run, path: string): string | null uses files, shell fails slotSignIn.Failed {
+  const signIn = signInOf(run)
+  const paths = signIn.paths
+  let present: Map<string, string> = new Map()
+  for (const name of declared(signIn)) {
+    const value = shell.env(name)
+    if (value != null) {
+      present.set(name, value)
+    }
+  }
+  const nothing: string[] = []
+  const named = paths == null ? nothing : paths(present, home(), windows())
+  if (!named.includes(path)) {
+    fail slotSignIn.Failed { message: `${signIn.label} reads only the files it names (${named.length > 0 ? named.join(", ") : "none"}); ${path} is not one of them.` }
+  }
+  try {
+    const text = files.read(path)
+    if (run.card) {
+      borrowing()
+    }
+    return text
+  } catch (e: NotFound) {
+    return null
+  } catch (e: Denied) {
+    fail slotSignIn.Failed { message: `permission denied, open '${path}'` }
+  }
+}

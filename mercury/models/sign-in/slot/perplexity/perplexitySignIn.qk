@@ -1,0 +1,147 @@
+const SITE = "https://www.perplexity.ai"
+const APP_VERSION = "2.18"
+const APP_USER_AGENT = "Perplexity/641 CFNetwork/1568 Darwin/25.2.0"
+const SESSION_COOKIES = ["__Secure-next-auth.session-token", "next-auth.session-token"]
+const EXPIRY_MARGIN_MS = 300000
+
+type Sent = { ok: bool, status: int, data: json.Value }
+
+function hosts(_fields: Map<string, string>): string[] {
+  return ["www.perplexity.ai", "api.perplexity.ai"]
+}
+
+function words(data: json.Value): string {
+  for (const name of ["text", "error_code", "status"]) {
+    const said = wirecore.text(data, name)
+    if (said != "") {
+      return said
+    }
+  }
+  return "no reason given"
+}
+
+function expiryOf(token: string): int {
+  if (token.split(".").length != 3) {
+    return 0
+  }
+  const exp = wirecore.at(openaiAccounts.decodeJwtPayload(token), "exp")
+  return exp != null && exp.kind == "int" ? exp.int * 1000 - EXPIRY_MARGIN_MS : 0
+}
+
+function cookieStart(part: string): bool {
+  const equal = part.indexOf("=")
+  const semi = part.indexOf(";")
+  return equal > 0 && (semi < 0 || equal < semi) && !part.slice(0, equal).includes(" ")
+}
+
+function setCookies(joined: string): string[] {
+  let lines: string[] = []
+  for (const part of joined.split(", ")) {
+    if (lines.length > 0 && !cookieStart(part)) {
+      lines[lines.length - 1] = `${lines[lines.length - 1]}, ${part}`
+    } else {
+      lines.push(part)
+    }
+  }
+  return lines.filter(line => line != "")
+}
+
+function spent(attribute: string): bool {
+  const pair = attribute.split("=")
+  if (pair.length != 2 || pair[0].trim().toLowerCase() != "max-age") {
+    return false
+  }
+  const value = pair[1].trim()
+  return value == "0" || (value.startsWith("-") && value.length > 1 && parseInt(value.slice(1)) != null)
+}
+
+function send(run: slotSignIn.Run, mut jar: Map<string, string>, path: string, body: string): Sent uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  let headers: Map<string, string> = { "user-agent": APP_USER_AGENT, "x-app-apiversion": APP_VERSION, accept: "application/json" }
+  if (body != "") {
+    headers.set("content-type", "application/json")
+  }
+  if (jar.size > 0) {
+    let pairs: string[] = []
+    for (const name of jar.keys()) {
+      pairs.push(`${name}=${jar.get(name) ?? ""}`)
+    }
+    headers.set("cookie", pairs.join("; "))
+  }
+  const answer = slotIo.fetch(run, body == "" ? "GET" : "POST", `${SITE}${path}`, headers, body)
+  for (const line of setCookies(answer.headers.get("set-cookie") ?? "")) {
+    const attributes = line.split(";")
+    const pair = attributes[0]
+    const at = pair.indexOf("=")
+    if (at <= 0) {
+      continue
+    }
+    const name = pair.slice(0, at).trim()
+    const value = pair.slice(at + 1).trim()
+    if (value == "" || attributes.slice(1).some(spent)) {
+      jar.delete(name)
+    } else {
+      jar.set(name, value)
+      if (SESSION_COOKIES.includes(name)) {
+        slotIo.secret(value)
+      }
+    }
+  }
+  const parsed = wirecore.parse(answer.text)
+  const empty: Map<string, json.Value> = new Map()
+  return { ok: answer.status >= 200 && answer.status <= 299, status: answer.status, data: parsed != null && parsed.kind == "map" ? parsed : empty }
+}
+
+function emailShaped(email: string): bool {
+  const at = email.indexOf("@")
+  return at > 0 && at == email.lastIndexOf("@") && at < email.length - 1 && !email.includes(" ") && !email.includes("\t") && !email.includes("\n")
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  const email = slotRun.ask(run, { name: "email", label: "Your Perplexity email address", hint: "Perplexity emails a sign-in code to it" }).trim()
+  if (!emailShaped(email)) {
+    fail slotSignIn.Failed { message: `${email} is not an email address; nothing was stored.` }
+  }
+  let jar: Map<string, string> = new Map()
+  const csrf = send(run, jar, "/api/auth/csrf", "")
+  const csrfToken = wirecore.text(csrf.data, "csrfToken")
+  if (!csrf.ok || csrfToken == "") {
+    fail slotSignIn.Failed { message: `Perplexity did not start the sign-in (HTTP ${csrf.status}); try again.` }
+  }
+  slotIo.secret(csrfToken)
+  const sent = send(run, jar, "/api/auth/signin-email", json.stringify({ email, csrfToken }))
+  if (!sent.ok) {
+    fail slotSignIn.Failed { message: `Perplexity did not send a code to ${email} (HTTP ${sent.status}); nothing was stored.` }
+  }
+  const code = slotRun.ask(run, { name: "code", label: "The code Perplexity emailed you", secret: "one-time-code" }).trim()
+  let verified = send(run, jar, "/api/auth/signin-otp", json.stringify({ email, otp: code, csrfToken }))
+  if (!verified.ok) {
+    fail slotSignIn.Failed { message: `Perplexity did not take the code (HTTP ${verified.status}, ${words(verified.data)}); nothing was stored.` }
+  }
+  const challenge = wirecore.text(verified.data, "challenge_token")
+  if (wirecore.text(verified.data, "status") == "totp_challenge_required" && wirecore.at(verified.data, "challenge_token") != null && wirecore.at(verified.data, "challenge_token").kind == "string") {
+    slotIo.secret(challenge)
+    const second = slotRun.ask(run, { name: "authenticator", label: "The code from your authenticator app", secret: "one-time-code" }).trim()
+    verified = send(run, jar, "/api/auth/totp/challenge-verify", json.stringify({ token: challenge, code: second }))
+    if (!verified.ok) {
+      fail slotSignIn.Failed { message: `Perplexity did not take the authenticator code (HTTP ${verified.status}, ${words(verified.data)}); nothing was stored.` }
+    }
+    const given = wirecore.at(verified.data, "token")
+    if (given == null || given.kind != "string") {
+      for (const name of SESSION_COOKIES) {
+        const cookie = jar.get(name)
+        if (cookie != null) {
+          verified = { ...verified, data: { token: cookie, status: "success" } }
+          break
+        }
+      }
+    }
+  }
+  const named = wirecore.at(verified.data, "token")
+  const token = named != null ? named : wirecore.at(verified.data, "challenge_token")
+  const status = wirecore.at(verified.data, "status")
+  if (token == null || token.kind != "string" || token.string == "" || wirecore.at(verified.data, "error_code") != null || (status != null && !(status.kind == "string" && status.string == "success"))) {
+    fail slotSignIn.Failed { message: `Perplexity did not sign you in (${words(verified.data)}); nothing was stored.` }
+  }
+  const expiresAtMs = expiryOf(token.string)
+  return { accessToken: token.string, who: email, expiresAtMs: expiresAtMs != 0 ? expiresAtMs : null }
+}
