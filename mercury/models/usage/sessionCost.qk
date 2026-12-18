@@ -53,7 +53,7 @@ function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: s
   return recordedCost
 }
 
-function pricingModel(requested: string, served: string | null): string uses files, shell, secrets {
+function pricingModel(requested: string, served: string | null): string uses files, shell, clock, secrets {
   if (served == null || served == "" || factsCapabilities.getCanonicalName(served) == factsCapabilities.getCanonicalName(requested)) {
     return requested
   }
