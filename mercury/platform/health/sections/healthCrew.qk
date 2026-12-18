@@ -13,7 +13,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "mercury-processes", label: "Mercury processes", run: () => mercuryProcesses() },
     { id: "history", label: "Prompt history appends", run: () => historyAppends() },
     { id: "boot-beacon", label: "Boots complete", run: () => bootBeaconCheck() },
-    healthReport.waitsFor("invocation-trace", "Trace appends", "platform/observability/invocationTrace.ts"),
+    { id: "invocation-trace", label: "Trace appends", run: () => traceAppends() },
     healthReport.waitsFor("cache-clock", "Usage metering", "platform/cache-clock/cacheClock.ts"),
     { id: "pid-lock-release", label: "Lock releases", run: () => pidLockRelease() },
     healthReport.waitsFor("permission-posture", "Sovereign mode", "permissions/rules/permissionSetup.ts"),
@@ -94,6 +94,34 @@ function staleLeft(): healthCertCore.RemedyOutcome uses files, shell, network, c
   const again = processSweepRun.readMercuryProcesses()
   const left = again.entries.filter(entry => entry.classification == "stale").length
   return { ok: left == 0, note: left == 0 ? `no stale Mercury process remains \u{b7} ${processSweep.countsWords(processSweep.processSweepCounts(again.entries))}` : `${left} stale Mercury process(es) remain` }
+}
+
+function traceAppends(): healthReport.CheckResult uses files, shell, clock {
+  if (!invocationTrace.isInvocationTraceEnabled()) {
+    return { status: "off", evidence: "tracing off (MERCURY_TRACE/substrate profile)" }
+  }
+  const t = invocationTrace.getTraceFlushHealth()
+  if (t.streak >= 3) {
+    return {
+      status: "warn",
+      evidence: `mercury-trace.jsonl flush failing \u{2014} streak ${t.streak}, ${t.pending} pending${t.dropped > 0 ? `, ${t.dropped} dropped at the buffer cap` : ""}: ${t.lastFailure?.message ?? "unknown"}`,
+      fix: "Check permissions/AV holds on <config-home>/mercury-trace.jsonl; records keep buffering (bounded) until appends recover."
+    }
+  }
+  let ageNote = "no records this session yet"
+  const okAt = t.lastWriteOkAt
+  if (okAt != null) {
+    ageNote = `last write ${Math.max(0, Math.round(float(`${clock.now() - okAt}`) / 1000.0))}s ago`
+  } else {
+    try {
+      const mtime = files.stat(invocationTrace.getInvocationTracePath()).modified / 1000000
+      ageNote = `last write ${Math.max(0, Math.round(float(`${clock.now() - mtime}`) / 1000.0))}s ago (prior session)`
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+      ageNote = `prior trace unreadable (${e.path} could not be read)`
+    }
+  }
+  return { status: "ok", evidence: t.pending == 0 ? `appends healthy \u{b7} ${ageNote}` : `${t.pending} pending (flush scheduled) \u{b7} ${ageNote}` }
 }
 
 function bootBeaconCheck(): healthReport.CheckResult uses files, shell, clock {
