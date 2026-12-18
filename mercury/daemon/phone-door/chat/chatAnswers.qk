@@ -84,29 +84,6 @@ function questionAnswer(shown: Map<string, json.Value>, given: Map<string, json.
   return fine({ updatedInput: merged(shown, more) })
 }
 
-function reviewAnswer(shown: Map<string, json.Value>, given: Map<string, json.Value>): Built {
-  const stranger = strangerIn(given, shown, ["decision", "refineNote"])
-  if (stranger != null) {
-    return refused(`an answer to a review carries decision and refineNote, and it carries ${stranger}`)
-  }
-  const decision = given.get("decision") ?? null
-  if (decision == null || decision.kind != "string" || !DECISIONS.includes(decision.string)) {
-    return refused(`an allowed review names its decision, one of ${DECISIONS.join(", ")}`)
-  }
-  const raw = given.get("refineNote") ?? null
-  let note: string | null = ""
-  if (given.has("refineNote")) {
-    note = decision.string == "more-questions" && wordsIn(raw) && raw != null && raw.kind == "string" ? raw.string.trim() : null
-  }
-  if (note == null) {
-    return refused(`refineNote goes with more-questions and is a string of at most ${WORDS_CAP} characters`)
-  }
-  let more: Map<string, json.Value> = new Map()
-  more.set("decision", decision)
-  if (note != "") more.set("refineNote", { kind: "string", string: note })
-  return fine({ updatedInput: merged(shown, more) })
-}
-
 function answerFor(toolName: string, input: json.Value, suggestions: permissions.PermissionUpdate[], answer: json.Value): Built {
   if (wirecore.text(answer, "outcome") == "deny") {
     let fields: Map<string, json.Value> = new Map()
@@ -126,8 +103,6 @@ function answerFor(toolName: string, input: json.Value, suggestions: permissions
   let built = refused("")
   if (toolName == namesAskUserQuestion.ASK_USER_QUESTION_TOOL_NAME) {
     built = questionAnswer(shown, given ?? new Map())
-  } else if (toolName == namesApolloReview.APOLLO_REVIEW_TOOL_NAME) {
-    built = reviewAnswer(shown, given ?? new Map())
   } else if (given == null) {
     built = fine(new Map())
   } else {

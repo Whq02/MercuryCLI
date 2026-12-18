@@ -13,7 +13,6 @@ const ORDER = [
   "TaskStop",
   "AskUserQuestion",
   "Skill",
-  "ApolloReview",
   "TaskCreate",
   "TaskGet",
   "TaskUpdate",

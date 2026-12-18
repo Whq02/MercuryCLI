@@ -290,7 +290,7 @@ function collectValidAstVerdicts(given: json.Value, trimmed: string, parsed: pow
   if (powershellParser.getFileRedirections(parsed).length > 0) {
     collected.push({ behavior: "ask", message: "The command has file redirections that could write to arbitrary paths.", suggestions: exactSuggestions(trimmed) })
   }
-  const modeVerdict = powershellModeValidation.checkPermissionMode(trimmed, given, parsed, context)
+  const modeVerdict = powershellModeValidation.checkPermissionMode(context)
   if (modeVerdict.behavior != "passthrough") {
     collected.push(modeVerdict)
   }
