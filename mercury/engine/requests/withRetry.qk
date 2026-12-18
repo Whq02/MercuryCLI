@@ -242,14 +242,9 @@ function oneShotNoticeWords(fault: dialog.Fault, sawFirstEvent: bool, cutReissue
     return `stream idle watchdog fired after ${patience.patienceSeconds(idleMs, "configured")} with no first event, TWICE (the request authenticates and is accepted, then nothing arrives \u{2014} a dead connection, or a request the server parks) \u{2014} ${fallbackWaitWords}; /model can switch families meanwhile`
   }
   if (fault.code == "read-failed" && cut != null) {
-    return `${transportCutWords("Anthropic", fault)}${cutReissued ? ", twice" : ""} \u{2014} ${fallbackWaitWords}`
+    return `${transportEvidence.transportCutWords("Anthropic", fault)}${cutReissued ? ", twice" : ""} \u{2014} ${fallbackWaitWords}`
   }
   return fault.message
-}
-
-function transportCutWords(road: string, fault: dialog.Fault): string {
-  const cut = fault.cut
-  return `${road} cut the connection mid-response \u{2014} ${cut == null ? fault.message : cut.words} (${fault.code ?? "read-failed"})`
 }
 
 function overflowed(target: route.Target, fault: dialog.Fault): bool {
@@ -515,7 +510,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       }
       if (fault.code == "read-failed" && !cutReissued) {
         cutReissued = true
-        notice({ ...fault, message: `${transportCutWords("Anthropic", fault)}; the request was sent again on a fresh connection (reissue 1 of 1)` }, 0, 1, 1, show, request)
+        notice({ ...fault, message: `${transportEvidence.transportCutWords("Anthropic", fault)}; the request was sent again on a fresh connection (reissue 1 of 1)` }, 0, 1, 1, show, request)
         continue
       }
       const asked = asking.maxOutput == 0 ? factsCapabilities.getModelMaxOutputTokens(target.model).byDefault : asking.maxOutput

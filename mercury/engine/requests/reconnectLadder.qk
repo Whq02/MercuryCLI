@@ -2,7 +2,6 @@ const RECONNECT_FIRST_WAIT_MS = 5000
 const RECONNECT_WAIT_CEILING_MS = 60000
 const CONNECT_TIMEOUT_WORDS = "connect timed out"
 const CONNECT_TIMEOUT_CODES = ["UND_ERR_CONNECT_TIMEOUT", "ETIMEDOUT"]
-const STALE_SOCKET_CODES = ["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]
 const OUTAGE_WORDS: [string, string][] = [
   ["ENOTFOUND", "host not found"],
   ["EAI_AGAIN", "host not found"],
@@ -37,7 +36,7 @@ function outageWordsOf(code: string): string | null {
 }
 
 function outageCauseOfCode(code: string): OutageCause | null {
-  if (code == "" || STALE_SOCKET_CODES.includes(code) || apiErrorDetails.SSL_ERROR_CODES.includes(code)) {
+  if (code == "" || transportEvidence.isStaleSocketCode(code) || apiErrorDetails.SSL_ERROR_CODES.includes(code)) {
     return null
   }
   if (CONNECT_TIMEOUT_CODES.includes(code)) {

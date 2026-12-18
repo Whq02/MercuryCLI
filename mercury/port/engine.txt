@@ -302,3 +302,4 @@ src/engine/system-prompt/composer.ts -> mercury/engine/system-prompt/systemPromp
 src/engine/system-prompt/systemPromptType.ts -> mercury/engine/system-prompt/systemPromptComposer.qk (folded: a system prompt is string[], the brand has nothing to carry here)
 src/engine/request-parts/emptyUsage.ts -> mercury/engine/request-parts/emptyUsage.qk (EMPTY_USAGE in dialog.Usage's shape)
 src/engine/request-parts/mediaRefusal.ts -> mercury/engine/request-parts/mediaRefusal.qk (dialog.Turn carries mediaRefusal; the roads stamp it and apiPlan and the crewmate retry read it as their lanes port those lines)
+src/engine/request-parts/transportEvidence.ts -> mercury/engine/request-parts/transportEvidence.qk (a fault carries its own code and cut, so there is no cause chain to walk and no ring of recent failures to read it from)

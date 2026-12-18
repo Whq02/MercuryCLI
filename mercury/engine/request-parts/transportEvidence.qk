@@ -1,0 +1,10 @@
+const STALE_SOCKET_CODES = ["ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CLOSED", "UND_ERR_DESTROYED", "ERR_HTTP2_STREAM_ERROR", "ERR_HTTP2_STREAM_CANCEL", "ERR_HTTP2_GOAWAY_SESSION", "ERR_HTTP2_SESSION_ERROR", "ERR_HTTP2_INVALID_SESSION"]
+
+function isStaleSocketCode(code: string | null): bool {
+  return code != null && STALE_SOCKET_CODES.includes(code)
+}
+
+function transportCutWords(road: string, fault: dialog.Fault): string {
+  const cut = fault.cut
+  return `${road} cut the connection mid-response \u{2014} ${cut == null ? fault.message : cut.words} (${fault.code ?? "read-failed"})`
+}
