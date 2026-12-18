@@ -64,3 +64,4 @@ src/tools/crewmate/laneSettle.ts -> mercury/tools/crewmate/laneSettle.qk (laneAs
 src/crew/agent-results/observedLedger.ts -> mercury/crew/agent-results/observedLedger.qk (a first-write copy is taken in integrations/lsp/lspActor.wrote, where today's subscribes to the diagnostic registry)
 src/crew/agent-results/observe.ts -> mercury/crew/agent-results/agentResultsObserve.qk
 src/crew/agent-results/citations.ts -> mercury/crew/agent-results/citations.qk (the citing agent's own Read is asked of the session's rules)
+src/tools/crewmate/reviewerPolicy.ts -> mercury/tools/crewmate/reviewerPolicy.qk (a receipt that is not canonical refuses the launch with today's sentence, where today's fails the run; restrictReviewerTools' call wrapper is reviewerPolicy.call, reached from tools.called)

@@ -1,0 +1,458 @@
+const REVIEW_BRIEF = "You are reviewing one committed change for Mercury, on frozen inputs. Find what the author missed, with evidence, and record it where the next reader looks.\n\n## Your inputs\n- The reviewed commit: your working directory is detached at that commit (frozen). Read `git show --stat HEAD`, then the diff.\n- The job: the document the caller names, stating the objective and rules. Read it whole.\n- The receipt: the author's account at the caller-named path. Read it whole; treat every claim as unverified until checked.\n- Any named rules document (handbook or project laws): read it and hold the change to it.\n\n## What you do\n- Try to break it: missed boundaries and un-updated callers. Prefer a short list of evidenced findings to a long list of doubts.\n\n## Your one write\nWrite findings only under `## Review` in the receipt: Edit with `section: \"## Review\"` and `new_string` when the heading exists, or `append` when absent. One bullet per finding: file and line, fault, command and output that showed it, and proposed fix (or one line when clean). Edit no other file or section.\n\n## Your report\nSummarize findings briefly and end with `REVIEW: CLEAN` or `REVIEW: FINDINGS <count>` \u{2014} nothing after it."
+const SHELL_THAT_RUNS_THIS = "\"${BASH:-/bin/bash}\""
+const GIT_READ_INSERTS = ["--stat", "--no-ext-diff", "--no-textconv"]
+const CD = regex.compile("^cd\\s+(\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'|\\S+)\\s+&&\\s+([\\s\\S]+)$", "")
+const EXE = regex.compile("\\.exe$", "i")
+const LOCK_NAME = regex.compile("^[A-Za-z0-9_.-]+$", "")
+const SCRIPT_ENDING = regex.compile("\\.(?:ts|tsx|js|mjs)$", "")
+const NOT_READ_ONLY = "Reviewer tools allow read-only commands and confined bun/bash verification under scripts, not shell writes, Git mutations or arbitrary programs."
+
+type Verification = { command: string, lockRoot: string }
+
+type Span = { start: int, end: int, text: string }
+
+let scratches: Map<string, string> = new Map()
+
+door function keepScratch(taskId: string, scratch: string) {
+  scratches.set(taskId, scratch)
+}
+
+door function takeScratch(taskId: string): string | null {
+  const scratch = scratches.get(taskId)
+  scratches.delete(taskId)
+  return scratch
+}
+
+function receiptLine(receipt: string): string {
+  return `Your declared review receipt is ${receipt}. Only its Review section is editable. Run bun verification under scripts, bash suite runners, or bun run typecheck in the frozen worktree; a with-box-lock.sh wrapper with a literal temporary BASE is accepted. Verification commands have a fresh temporary home and filesystem confinement: sources and the report are read-only, temporary results are writable. Ordinary permission checks still apply; unavailable confinement refuses without running.`
+}
+
+function inside(root: string, path: string): bool uses files {
+  const style = gitRoot.style()
+  const rest = paths.relative(style, root, path)
+  return rest != null && (rest == "" || (rest != ".." && !rest.startsWith(style == "windows" ? "..\\" : "../") && !paths.isAbsolute(style, rest)))
+}
+
+function canonicalReviewerReceipt(path: string, worktree: string): string uses files fails tools.Refused {
+  const style = gitRoot.style()
+  if (!paths.isAbsolute(style, path)) {
+    fail tools.Refused { why: "review_receipt must be an absolute path" }
+  }
+  const receipt = files.realpath(path) catch {
+    fail tools.Refused { why: `ENOENT: no such file or directory, realpath '${path}'` }
+  }
+  const frozen = files.realpath(worktree) catch {
+    fail tools.Refused { why: `ENOENT: no such file or directory, realpath '${worktree}'` }
+  }
+  if (inside(frozen, receipt)) {
+    fail tools.Refused { why: "The review receipt must be outside the frozen worktree" }
+  }
+  const facts = files.stat(receipt) catch {
+    fail tools.Refused { why: "The review receipt must be an existing Markdown file" }
+  }
+  if (facts.kind != "file" || paths.extname(style, receipt).toLowerCase() != ".md") {
+    fail tools.Refused { why: "The review receipt must be an existing Markdown file" }
+  }
+  return receipt
+}
+
+function commandWords(command: string): string[] | null uses random {
+  const parsed = bashAst.parseForSecurity(command)
+  if (parsed.kind != "simple" || parsed.commands.length != 1 || !bashAst.checkSemantics(parsed.commands).ok) {
+    return null
+  }
+  const simple = parsed.commands[0]
+  return simple.redirects.length > 0 || simple.envVars.length > 0 ? null : simple.argv
+}
+
+function fileAt(path: string): string | null uses files {
+  const real = files.realpath(path) catch {
+    return null
+  }
+  const facts = files.stat(real) catch {
+    return null
+  }
+  return facts.kind == "file" ? real : null
+}
+
+function temporaryRoots(): string[] uses files, shell {
+  let roots: string[] = []
+  for (const root of files.system() == "windows" ? [filesPath.tmpdir()] : [filesPath.tmpdir(), "/tmp"]) {
+    const real = files.realpath(root) catch {
+      continue
+    }
+    roots.push(real)
+  }
+  return roots
+}
+
+function verificationCommand(written: string, worktree: string, receipt: string): Verification | null uses files, shell, random {
+  const style = gitRoot.style()
+  let command = written
+  const cd = regex.find(CD, written, 0)
+  if (cd != null) {
+    const moved = commandWords(`cd ${regex.group(cd, written, 1) ?? ""}`)
+    if (moved == null || moved.length < 2 || moved[1] == "") {
+      return null
+    }
+    const directory = files.realpath(paths.join(style, worktree, moved[1])) catch {
+      return null
+    }
+    if (directory != worktree) {
+      return null
+    }
+    command = regex.group(cd, written, 2) ?? ""
+  }
+  const words = commandWords(command)
+  if (words == null || words.length == 0) {
+    return null
+  }
+  const executable = regex.replace(EXE, paths.basename(style, words[0]), "")
+  if (executable != "bun" && executable != "bash") {
+    return null
+  }
+  let args = words.slice(1)
+  if (executable == "bun" && args.length > 0 && args[0] == "run") {
+    args = args.slice(1)
+  }
+  if (executable == "bun" && args.length == 1 && args[0] == "typecheck") {
+    return { command, lockRoot: "" }
+  }
+  if (args.length == 0 || args[0] == "" || args[0].startsWith("-")) {
+    return null
+  }
+  const path = fileAt(paths.join(style, worktree, args[0]))
+  if (path == null) {
+    return null
+  }
+  if (executable == "bash" && paths.basename(style, path) == "with-box-lock.sh") {
+    if (args.length < 2 || !regex.test(LOCK_NAME, args[1])) {
+      return null
+    }
+    const inner = verificationCommand(shellQuote.quote(args.slice(2)), worktree, receipt)
+    if (inner == null || inner.lockRoot != "") {
+      return null
+    }
+    const base = boxLock.boxLockDirOfScript(path)
+    if (base == null || base == "") {
+      return null
+    }
+    const lockRoot = files.realpath(base) catch {
+      return null
+    }
+    if (!temporaryRoots().some(root => lockRoot != root && inside(root, lockRoot)) || inside(lockRoot, worktree) || inside(worktree, lockRoot) || inside(lockRoot, receipt)) {
+      return null
+    }
+    return { command, lockRoot }
+  }
+  if (!inside(paths.join(style, worktree, "scripts"), path)) {
+    return null
+  }
+  if (executable == "bun" ? !regex.test(SCRIPT_ENDING, path) : paths.extname(style, path) != ".sh") {
+    return null
+  }
+  return { command, lockRoot: "" }
+}
+
+function subpaths(roots: string[]): string {
+  return roots.map(path => `(subpath ${json.stringify(path)})`).join(" ")
+}
+
+function confinedVerification(command: string, worktree: string, receipt: string, scratch: string, lockRoot: string): string uses files, shell fails tools.Refused | FileError {
+  const style = gitRoot.style()
+  const system = files.system()
+  const home = paths.join(style, scratch, "home")
+  folders.make(home)
+  const pinned = flagRegistry.flagEnv("MERCURY_BUN") ?? ""
+  const bun = pinned != "" ? pinned : which.whichSync("bun") ?? ""
+  let environment = [`HOME=${home}`, `TMPDIR=${scratch}`, `MERCURY_CONFIG_DIR=${home}`, "MERCURY_CREDENTIAL_STORE=file", `XDG_CACHE_HOME=${paths.join(style, scratch, "cache")}`]
+  if (bun != "") {
+    environment.push(`MERCURY_BUN=${bun}`, `BUN=${bun}`)
+  }
+  if (system == "macos") {
+    const bin = paths.join(style, scratch, "bin")
+    folders.make(bin)
+    const mktemp = paths.join(style, bin, "mktemp")
+    files.write(mktemp, "#!/bin/sh\nexec /usr/bin/mktemp -p \"${TMPDIR:?}\" \"$@\"\n")
+    files.chmod(mktemp, 0o700)
+    environment.push(`PATH=${bin}:${hostEnv.hostEnv().get("PATH") ?? ""}`)
+  }
+  const inner = `cd ${shellQuote.quote([worktree])} && env ${shellQuote.quote(environment)} ${command}`
+  if (system == "macos") {
+    const profilePath = paths.join(style, scratch, "filesystem.sb")
+    const allowed = (lockRoot == "" ? [scratch] : [scratch, lockRoot]).concat(["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"])
+    const profile = ["(version 1)", "(allow default)", "(deny file-write*)", "(deny file-link)", `(allow file-write* ${subpaths(allowed)})`, `(deny file-write* ${subpaths([worktree, receipt, profilePath])})`].join("\n")
+    files.write(profilePath, profile)
+    files.chmod(profilePath, 0o600)
+    return `${shellQuote.quote(["/usr/bin/sandbox-exec", "-f", profilePath])} ${SHELL_THAT_RUNS_THIS} ${shellQuote.quote(["-c", inner])}`
+  }
+  if (system == "linux") {
+    const bwrap = which.whichSync("bwrap")
+    if (bwrap == null) {
+      fail tools.Refused { why: "Reviewer verification needs filesystem confinement: bubblewrap is unavailable; no command ran." }
+    }
+    const wrapped = [bwrap, "--die-with-parent", "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", scratch, scratch].concat(lockRoot == "" ? ["--chdir", worktree, "--"] : ["--bind", lockRoot, lockRoot, "--chdir", worktree, "--"])
+    return `${shellQuote.quote(wrapped)} ${SHELL_THAT_RUNS_THIS} ${shellQuote.quote(["-c", inner])}`
+  }
+  fail tools.Refused { why: "Reviewer verification needs filesystem confinement, unavailable on this platform; no command ran." }
+}
+
+function reviewSection(text: string, append: bool): bool {
+  let headings = sectionEdit.sectionHeadings(`${text}\n\n## Section boundary\n`).filter(row => row.level <= 2)
+  const boundary = headings.pop()
+  if (boundary == null || boundary.heading != "## Section boundary" || boundary.line != text.split("\n").length + 2) {
+    return false
+  }
+  return append ? headings.length == 0 : headings.length == 1 && headings[0].heading == "## Review" && text.trimStart().startsWith("## Review\n")
+}
+
+function without(rest: string[], inserted: int[], taken: int): string[] {
+  let plain: string[] = []
+  for (let index = 0; index < rest.length; index += 1) {
+    let dropped = false
+    for (let bit = 0; bit < inserted.length; bit += 1) {
+      if (inserted[bit] == index && (taken & (1 << bit)) != 0) {
+        dropped = true
+      }
+    }
+    if (!dropped) {
+      plain.push(rest[index])
+    }
+  }
+  return plain
+}
+
+function plainGitArgs(hardened: string[], cwd: string, text: string): string[] | null uses files, shell {
+  const base = spawnArgs.gitArgs([], cwd)
+  if (base.length == 0 || base.length > hardened.length) {
+    return null
+  }
+  for (let index = 0; index < base.length; index += 1) {
+    if (hardened[index] != base[index]) {
+      return null
+    }
+  }
+  for (let own = base.length; own <= hardened.length; own += 2) {
+    const rest = hardened.slice(own)
+    const after = spawnArgs.gitSubcommandIndex(rest) + 1
+    const inserted = [after, after + 1, after + 2, after + 3].filter(index => index >= 0 && index < rest.length && GIT_READ_INSERTS.includes(rest[index]))
+    for (let taken = (1 << inserted.length) - 1; taken >= 0; taken -= 1) {
+      const plain = without(rest, inserted, taken)
+      if (bashAst.shellCommandText(["git"].concat(spawnArgs.gitArgs(plain, cwd))) == text) {
+        return plain
+      }
+    }
+    if (own >= hardened.length || hardened[own] != "-c") {
+      return null
+    }
+  }
+  return null
+}
+
+function plainGitSpelling(command: string, cwd: string, depth: int): string uses files, shell, random {
+  if (depth > commandAnalysis.SHELL_C_MAX_DEPTH) {
+    return command
+  }
+  const commands = commandSpans.preparedCommandSpans(command)
+  if (commands == null) {
+    return command
+  }
+  let spans: Span[] = []
+  for (const node of commands) {
+    if (node.declaration) {
+      continue
+    }
+    const parsed = commandSpans.exact(node)
+    if (parsed.kind != "simple" || parsed.commands.length != 1) {
+      continue
+    }
+    const simple = parsed.commands[0]
+    if (simple.argv.length > 0 && simple.argv[0] == "git") {
+      const plain = plainGitArgs(simple.argv.slice(1), cwd, node.text)
+      if (plain != null) {
+        spans.push({ start: node.start, end: node.end, text: bashAst.shellCommandText(["git"].concat(plain)) })
+      }
+      continue
+    }
+    const script = commandAnalysis.extractShellCScript(simple)
+    if (script != null) {
+      const plain = plainGitSpelling(script, cwd, depth + 1)
+      if (plain != script) {
+        spans.push({ start: node.start, end: node.end, text: bashAst.shellCommandText([simple.argv[0], simple.argv[1], plain]) })
+      }
+    }
+  }
+  let plain = command
+  for (const span of spans.sort((a, b) => b.start - a.start)) {
+    plain = plain.slice(0, span.start) + span.text + plain.slice(span.end)
+  }
+  return plain
+}
+
+function textAt(given: json.Value, key: string): string | null {
+  const found = wirecore.at(given, key)
+  return found != null && found.kind == "string" ? found.string : null
+}
+
+function written(given: json.Value, key: string): bool {
+  return given != null && given.kind == "map" && given.map.has(key)
+}
+
+function withField(given: json.Value, key: string, value: string): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  if (given != null && given.kind == "map") {
+    for (const [name, each] of given.map) {
+      fields.set(name, each)
+    }
+  }
+  fields.set(key, value)
+  return { kind: "map", map: fields }
+}
+
+function hardenedGitRead(t: tool.Tool, given: json.Value, seat: string): bool uses files, shell, clock, random, screen {
+  const command = textAt(given, "command")
+  if (t.name != bash.BASH_TOOL_NAME || command == null) {
+    return false
+  }
+  const cwd = shellExec.resolveShellCwd(textAt(given, "cwd"), seat)
+  const plain = plainGitSpelling(command, cwd, 0)
+  if (plain == command) {
+    return false
+  }
+  return tool.readsOnly(t, withField(given, "command", plain), seat) && bashPermissions.rewriteReadOnlyGitCommand(plain, cwd, seat, 0) == command
+}
+
+function reviewerRefusal(t: tool.Tool, given: json.Value, receipt: string, worktree: string, seat: string, atCall: bool): string uses files, shell, clock, random, screen {
+  if (t.name == crewBoard.CREW_BOARD_TOOL_NAME) {
+    return ""
+  }
+  if (t.name != namesEdit.EDIT_TOOL_NAME) {
+    if (t.name == bash.BASH_TOOL_NAME) {
+      if (written(given, "_simulatedSedEdit")) {
+        return "Reviewer commands cannot bypass their write protection."
+      }
+      const command = textAt(given, "command")
+      const frozen = files.realpath(worktree) catch {
+        return NOT_READ_ONLY
+      }
+      if (command != null && verificationCommand(command, frozen, receipt) != null) {
+        return ""
+      }
+    }
+    return tool.readsOnly(t, given, seat) || (atCall && hardenedGitRead(t, given, seat)) ? "" : NOT_READ_ONLY
+  }
+  const named = textAt(given, "file_path")
+  if (named == null) {
+    return "The reviewer edit must name its declared receipt."
+  }
+  const style = gitRoot.style()
+  const edited = files.realpath(paths.join(style, filesCwd.getCwd(seat), named)) catch {
+    return "The declared receipt must be an existing file."
+  }
+  if (edited != receipt) {
+    return "The reviewer may edit only its declared receipt."
+  }
+  const all = wirecore.at(given, "replace_all")
+  if (written(given, "old_string") || written(given, "hunks") || (all != null && all.kind == "bool" && all.bool)) {
+    return "Reviewer edits must use the Review section, not whole-file or range replacement."
+  }
+  const section = textAt(given, "section")
+  const append = textAt(given, "append")
+  const replacement = textAt(given, "new_string")
+  if (section == "## Review") {
+    if (append != null && reviewSection(append, true)) {
+      return ""
+    }
+    if (replacement != null && reviewSection(replacement, false)) {
+      return ""
+    }
+    return "Reviewer content must stay inside the Review section."
+  }
+  if (!written(given, "section") && append != null && reviewSection(append, false)) {
+    const current = files.read(receipt) catch {
+      return "The declared receipt must be an existing file."
+    }
+    if (!sectionEdit.sectionHeadings(current).some(row => row.heading == "## Review")) {
+      return ""
+    }
+  }
+  return "The reviewer may only replace or append the Review section."
+}
+
+function reviewerOffersTool(t: tool.Tool): bool uses files, shell, clock, random, screen {
+  if (t.name == namesEdit.EDIT_TOOL_NAME || t.name == bash.BASH_TOOL_NAME || t.name == crewBoard.CREW_BOARD_TOOL_NAME) {
+    return true
+  }
+  return tool.readsOnly(t, { kind: "map", map: new Map() }, "")
+}
+
+function restrictReviewerTools(offered: dialog.Tool[]): dialog.Tool[] uses files, clock, shell, screen, random {
+  let kept: dialog.Tool[] = []
+  for (const each of offered) {
+    for (const t of toolList.TOOLS) {
+      if (t.name == each.name && reviewerOffersTool(t)) {
+        kept.push(each)
+      }
+    }
+  }
+  return kept
+}
+
+function scratchFolder(): string uses files, shell, random fails FileError {
+  let suffix = ""
+  for (const byte of random.bytes(3)) {
+    suffix += "0123456789abcdef"[byte >> 4] + "0123456789abcdef"[byte & 15]
+  }
+  const made = paths.join(gitRoot.style(), filesPath.tmpdir(), `reviewer-check-${suffix}`)
+  folders.make(made)
+  files.chmod(made, 0o700)
+  return files.realpath(made)
+}
+
+function removeScratch(scratch: string) uses files {
+  folders.remove(scratch) catch {
+    return
+  }
+}
+
+function shellTaskEnded(taskId: string) uses files {
+  const scratch = takeScratch(taskId)
+  if (scratch != null) {
+    removeScratch(scratch)
+  }
+}
+
+function call(t: tool.Tool, given: json.Value, use: tool.Use, receipt: string, worktreePath: string): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+  const worktree = files.realpath(worktreePath)
+  const refusal = reviewerRefusal(t, given, receipt, worktree, use.seat, true)
+  if (refusal != "") {
+    fail tools.Refused { why: refusal }
+  }
+  const input = t.name == namesEdit.EDIT_TOOL_NAME ? withField(given, "file_path", receipt) : given
+  const command = t.name == bash.BASH_TOOL_NAME ? textAt(input, "command") : null
+  const verification = command == null ? null : verificationCommand(command, worktree, receipt)
+  if (verification == null) {
+    if (t.name == bash.BASH_TOOL_NAME && !tool.readsOnly(t, input, use.seat) && !hardenedGitRead(t, input, use.seat)) {
+      fail tools.Refused { why: "Reviewer verification changed after admission; no command ran." }
+    }
+    return t.call(input, use)
+  }
+  const scratch = scratchFolder()
+  const confined = catch confinedVerification(verification.command, worktree, receipt, scratch, verification.lockRoot)
+  if (!confined.ok) {
+    removeScratch(scratch)
+    fail confined.failure
+  }
+  const ran = catch t.call(withField(input, "command", confined.value), use)
+  if (!ran.ok) {
+    removeScratch(scratch)
+    fail ran.failure
+  }
+  const taskId = wirecore.text(ran.value.toolUseResult, "backgroundTaskId")
+  if (taskId == "") {
+    removeScratch(scratch)
+  } else {
+    keepScratch(taskId, scratch)
+  }
+  return ran.value
+}

@@ -47,13 +47,6 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool) uses 
   }
 }
 
-function notYet(input: Input): string {
-  if (input.review_receipt != null) {
-    return "review_receipt"
-  }
-  return ""
-}
-
 function definitionWaits(definition: agentDefinition.AgentDefinition): string {
   if (definition.hooks != null) {
     return "hooks"
@@ -70,10 +63,6 @@ function definitionWaits(definition: agentDefinition.AgentDefinition): string {
 function launch(callId: string, given: json.Value, target: route.Target, allowed: bool): crew.Launch uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = json.parse<Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
-  }
-  const missing = notYet(input)
-  if (missing != "") {
-    fail tools.Refused { why: prompts.crewmateParamNotYet(missing) }
   }
   const brief = payloadContracts.sentPayloads(wirecore.at(given, "payloads"), "", "payloads")
   if (!brief.ok) {
@@ -119,6 +108,9 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   }
   const folder = input.cwd == null ? "" : crewmateDirectory(input.cwd)
   const isolation = input.isolation ?? definition.isolation
+  if (input.review_receipt != null && ((input.worktree_at ?? "") == "" || isolation != "worktree" || input.cwd != null)) {
+    fail tools.Refused { why: prompts.CREWMATE_REVIEW_RECEIPT_NEEDS }
+  }
   if (isolation == "worktree") {
     const capability = worktree.preflightWorktreeCapability(folder == "" ? filesCwd.getCwd("") : folder)
     if (!capability.available) {
@@ -156,6 +148,16 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     }
     lane = made
   }
+  let reviewReceipt: string | null = null
+  const receiptAsked = input.review_receipt
+  if (receiptAsked != null && lane != null) {
+    try {
+      reviewReceipt = reviewerPolicy.canonicalReviewerReceipt(receiptAsked, lane.worktreePath)
+    } catch (e: tools.Refused) {
+      worktree.removeCrewmateWorktree(lane.worktreePath, lane.worktreeBranch, lane.gitRoot)
+      fail e
+    }
+  }
   const seatFolder = lane == null ? folder : lane.worktreePath
   const name = named != "" ? named : crew.brief(input.description)
   boardSeam.opened()
@@ -172,6 +174,9 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   }
   if (input.merge_back != null) {
     admitted.mergeBack = input.merge_back
+  }
+  if (reviewReceipt != null) {
+    admitted.reviewReceipt = reviewReceipt
   }
   crew.admit(admitted)
   runnerRows.taskStarted(agentId, callId, admitted.description, input.prompt, clock.now())
