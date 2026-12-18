@@ -7,3 +7,4 @@ src/permissions/rules/permissionRuleParser.ts -> mercury/permissions/rules/permi
 src/permissions/rules/ruleBraces.ts -> mercury/permissions/rules/ruleBraces.qk
 src/permissions/rules/ruleReason.ts -> mercury/permissions/rules/ruleReason.qk
 src/permissions/rules/decision/rules.ts -> mercury/permissions/rules/decision/rules.qk
+src/permissions/rules/decision/command-analysis/wrappers.ts -> mercury/permissions/rules/decision/command-analysis/wrappers.qk

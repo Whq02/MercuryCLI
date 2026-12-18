@@ -1,0 +1,3 @@
+function needsAuth(name: string, config: mcpServerRecords.ServerConfig): mcpClient.Conn {
+  return mcpClient.fresh(name, config, "needs-auth")
+}

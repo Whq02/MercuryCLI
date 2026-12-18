@@ -1,0 +1,40 @@
+const TOOLS_MAX_PAGES = 50
+const TOOLS_MAX_PER_SERVER = 1000
+
+function listAllTools(name: string): json.Value[] uses files, network, shell, clock, random fails mcpClient.Failed {
+  let accumulated: json.Value[] = []
+  let cursor = ""
+  let seen: string[] = []
+  for (let page = 0; page < TOOLS_MAX_PAGES; page += 1) {
+    let params: Map<string, json.Value> = new Map()
+    if (cursor != "") {
+      params.set("cursor", { kind: "string", string: cursor })
+    }
+    let result: json.Value = null
+    try {
+      result = mcpClient.request(name, "tools/list", { kind: "map", map: params }, mcpLimits.connectTimeoutMs(), "")
+    } catch (e: mcpClient.Failed) {
+      if (page == 0) {
+        fail e
+      }
+      break
+    }
+    for (const tool of wirecore.list(result, "tools")) {
+      const cleaned = protocolClient.withoutNullToolMetadata(tool)
+      if (protocolClient.wellFormedTool(cleaned)) {
+        accumulated.push(cleaned)
+      }
+    }
+    if (accumulated.length >= TOOLS_MAX_PER_SERVER) {
+      accumulated = accumulated.slice(0, TOOLS_MAX_PER_SERVER)
+      break
+    }
+    const next = wirecore.text(result, "nextCursor")
+    if (next == "" || seen.includes(next)) {
+      break
+    }
+    seen.push(next)
+    cursor = next
+  }
+  return accumulated
+}

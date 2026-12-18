@@ -1,0 +1,314 @@
+const HELPER_TIMEOUT_MS = 10000
+
+failure NotYet { asked: string }
+
+function getMCPUserAgent(): string uses shell {
+  let hints: string[] = []
+  const entrypoint = flagRegistry.flagEnv("MERCURY_ENTRYPOINT")
+  const version = flagRegistry.flagEnv("MERCURY_HOST_VERSION")
+  const app = flagRegistry.flagEnv("MERCURY_HOST_CLIENT_APP")
+  if (entrypoint != null && entrypoint != "") {
+    hints.push(entrypoint)
+  }
+  if (version != null && version != "") {
+    hints.push(`host/${version}`)
+  }
+  if (app != null && app != "") {
+    hints.push(`host-app/${app}`)
+  }
+  return `mercury/${requestHeaders.VERSION}${hints.length > 0 ? ` (${hints.join(", ")})` : ""}`
+}
+
+function serverHeaders(name: string, config: mcpServerRecords.ServerConfig): Map<string, string> uses files, shell fails mcpClient.Failed {
+  let out: Map<string, string> = new Map()
+  const given = config.headers
+  if (given != null) {
+    for (const [key, value] of given) {
+      out.set(key, value)
+    }
+  }
+  const helper = config.headersHelper
+  if (helper == null || helper == "") {
+    return out
+  }
+  let env: Map<string, string> = new Map()
+  env.set("MERCURY_MCP_SERVER_NAME", name)
+  env.set("MERCURY_MCP_SERVER_URL", config.url)
+  let assigned: string[] = []
+  for (const [key, value] of env) {
+    assigned.push(mcpClient.shellQuote(`${key}=${value}`))
+  }
+  let cause = ""
+  try {
+    const run = shell.run(`cd ${mcpClient.shellQuote(filesCwd.getCwd(""))} && env ${assigned.join(" ")} /bin/sh -c ${mcpClient.shellQuote(helper)}`, HELPER_TIMEOUT_MS)
+    if (run.code != 0) {
+      cause = `exited with code ${run.code}${run.stderr != "" ? ` (${run.stderr.trim()})` : ""}`
+    } else if (run.stdout.trim() == "") {
+      cause = "produced no output"
+    } else {
+      const parsed = wirecore.parse(run.stdout.trim())
+      if (parsed == null) {
+        cause = "output is not valid JSON"
+      } else if (parsed.kind != "map") {
+        cause = "output must be a JSON object of header names to string values"
+      } else {
+        for (const [key, value] of parsed.map) {
+          if (cause == "") {
+            if (value == null || value.kind != "string") {
+              cause = `header "${key}" has a non-string value (${value == null ? "object" : value.kind == "int" ? "number" : value.kind == "bool" ? "boolean" : "object"})`
+            } else {
+              out.set(key, value.string)
+            }
+          }
+        }
+      }
+    }
+  } catch (e: shell.TimedOut) {
+    cause = `exited with code null`
+  }
+  if (cause != "") {
+    fail mcpClient.Failed { message: `The headersHelper for MCP server "${name}" failed: ${cause}. The connection was not attempted without its auth headers. Fix the helper command or remove the headersHelper setting.` }
+  }
+  return out
+}
+
+function headersFor(conn: mcpClient.Conn, message: string, handshake: bool): Map<string, string> uses files, shell, network, clock, random fails mcpClient.Failed {
+  let headers: Map<string, string> = new Map()
+  headers.set("User-Agent", getMCPUserAgent())
+  for (const [key, value] of serverHeaders(conn.name, conn.config)) {
+    headers.set(key, value)
+  }
+  if (conn.session != "" && !handshake) {
+    headers.set("mcp-session-id", conn.session)
+  }
+  if (conn.era == "legacy" && conn.type == "connected") {
+    headers.set("mcp-protocol-version", conn.version)
+  }
+  const parsed = wirecore.parse(message)
+  const envelope = wirecore.text(wirecore.at(wirecore.at(parsed, "params"), "_meta"), protocolClient.PROTOCOL_VERSION_META_KEY)
+  if (envelope != "" && wirecore.at(parsed, "id") != null) {
+    headers.set("mcp-protocol-version", envelope)
+    const method = wirecore.text(parsed, "method")
+    headers.set("mcp-method", method)
+    const params = wirecore.at(parsed, "params")
+    const named = method == "tools/call" || method == "prompts/get" ? wirecore.text(params, "name") : method == "resources/read" ? wirecore.text(params, "uri") : ""
+    if (named != "") {
+      headers.set("mcp-name", named)
+    }
+  }
+  headers.set("content-type", "application/json")
+  headers.set("accept", "application/json, text/event-stream")
+  return headers
+}
+
+function post(conn: mcpClient.Conn, message: string, limitMs: int, handshake: bool): network.Stream uses files, shell, network, clock, random fails mcpClient.Failed {
+  const headers = headersFor(conn, message, handshake)
+  try {
+    return network.stream({ method: "POST", url: conn.config.url, headers, body: message, timeoutMs: limitMs })
+  } catch (e: network.Unreachable) {
+    fail mcpClient.Failed { message: `fetch failed: connection refused (${e.host})` }
+  } catch (e: network.TimedOut) {
+    fail mcpClient.Failed { message: "ETIMEDOUT" }
+  } catch (e: network.Untrusted) {
+    fail mcpClient.Failed { message: `certificate: ${e.reason}` }
+  } catch (e: network.Closed) {
+    fail mcpClient.Failed { message: "ECONNRESET" }
+  }
+}
+
+function header(s: network.Stream, name: string): string {
+  for (const [key, value] of s.headers) {
+    if (key.toLowerCase() == name) {
+      return value
+    }
+  }
+  return ""
+}
+
+function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random {
+  const handshake = message.includes("\"method\":\"initialize\"")
+  try {
+    let s = post(conn, message, limitMs, handshake)
+    if (handshake && s.status >= 200 && s.status < 300) {
+      const session = header(s, "mcp-session-id")
+      if (session != "") {
+        let held = conn
+        held.session = session
+        mcpClient.keep(held)
+      }
+    }
+    if (s.status == 401 || s.status == 403) {
+      stopped(s)
+      return { kind: "auth", frame: null, code: s.status, oversized: 0, status: s.status }
+    }
+    if (s.status == 202 || id == "") {
+      stopped(s)
+      return { kind: "sent", frame: null, code: 0, oversized: 0, status: s.status }
+    }
+    const media = header(s, "content-type").split(";")[0].trim().toLowerCase()
+    if (s.status < 200 || s.status >= 300) {
+      const text = rest(s)
+      if (mcpErrors.isMcpSessionExpiredError(s.status, text)) {
+        return { kind: "expired", frame: null, code: s.status, oversized: 0, status: s.status }
+      }
+      return { kind: "http", frame: { kind: "string", string: `Error POSTing to endpoint: ${text}` }, code: s.status, oversized: 0, status: s.status }
+    }
+    if (media == "application/json") {
+      return matched(wirecore.parse(rest(s)), id)
+    }
+    if (media == "text/event-stream") {
+      return events(conn, s, id, seat)
+    }
+    stopped(s)
+    return { kind: "http", frame: { kind: "string", string: `Unexpected content type: ${header(s, "content-type")}` }, code: s.status, oversized: 0, status: s.status }
+  } catch (e: mcpClient.Failed) {
+    return { kind: "http", frame: { kind: "string", string: e.message }, code: 0, oversized: 0, status: 0 }
+  } catch (e: network.TimedOut) {
+    return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
+  } catch (e: network.Closed) {
+    return { kind: "ended", frame: null, code: -1, oversized: 0, status: 0 }
+  }
+}
+
+function stopped(s: network.Stream) uses network {
+  let lines = s.lines
+  network.stop(lines)
+}
+
+function rest(s: network.Stream): string uses network fails network.TimedOut | network.Closed {
+  let parts: string[] = []
+  let lines = s.lines
+  while (true) {
+    const line = network.next(lines)
+    if (line == null) {
+      return parts.join("")
+    }
+    parts.push(line)
+  }
+  return parts.join("")
+}
+
+function matched(body: json.Value, id: string): mcpClient.Answer {
+  if (body != null && body.kind == "list") {
+    for (const item of body.list) {
+      if (wirecore.at(item, "id") != null && json.stringify(wirecore.at(item, "id")) == id) {
+        return { kind: "frame", frame: item, code: 0, oversized: 0, status: 200 }
+      }
+    }
+    return { kind: "ended", frame: null, code: -1, oversized: 0, status: 200 }
+  }
+  return { kind: "frame", frame: body, code: 0, oversized: 0, status: 200 }
+}
+
+function events(conn: mcpClient.Conn, s: network.Stream, id: string, seat: string): mcpClient.Answer uses files, shell, network, clock, random fails network.TimedOut | network.Closed {
+  let lines = s.lines
+  let data: string[] = []
+  while (true) {
+    if (seat != "" && crew.halted(seat)) {
+      network.stop(lines)
+      return { kind: "interrupted", frame: null, code: -1, oversized: 0, status: 200 }
+    }
+    const raw = network.next(lines)
+    if (raw == null) {
+      return { kind: "ended", frame: null, code: -1, oversized: 0, status: 200 }
+    }
+    const line = raw.endsWith("\r\n") ? raw.slice(0, raw.length - 2) : raw.endsWith("\n") || raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    if (line == "") {
+      if (data.length > 0) {
+        const message = wirecore.parse(data.join("\n"))
+        data = []
+        const answer = handle(conn, message, id)
+        if (answer != null) {
+          network.stop(lines)
+          return answer
+        }
+      }
+    } else if (line.startsWith("data:")) {
+      data.push(line.startsWith("data: ") ? line.slice(6) : line.slice(5))
+    }
+  }
+  return { kind: "ended", frame: null, code: -1, oversized: 0, status: 200 }
+}
+
+function handle(conn: mcpClient.Conn, message: json.Value, id: string): mcpClient.Answer | null uses files, shell, network, clock, random {
+  if (message == null || message.kind != "map") {
+    return null
+  }
+  const method = wirecore.text(message, "method")
+  const given = wirecore.at(message, "id")
+  if (method == "") {
+    if (given != null && json.stringify(given) == id) {
+      return { kind: "frame", frame: message, code: 0, oversized: 0, status: 200 }
+    }
+    return null
+  }
+  if (given == null) {
+    mcpActor.notice({ server: conn.name, kind: method, params: wirecore.at(message, "params") })
+    return null
+  }
+  exchange(conn, protocolClient.answerServerRequest(method, json.stringify(given)), "", 30000, "")
+  return null
+}
+
+function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random {
+  const transport = mcpServerRecords.transportOf(config)
+  if (transport != "http") {
+    mcpClient.keep(mcpClient.failedConn(name, config, `not built yet: the ${transport} transport (integrations/mcp/client/transports ${transport == "ws" ? "wsTransportFor" : transport == "sse" ? "sseTransportFor" : "proxyTransportFor"})`))
+    return
+  }
+  const timeoutMs = mcpLimits.connectTimeoutMs()
+  const deadline = clock.now() + timeoutMs
+  let conn = mcpClient.fresh(name, config, "pending")
+  mcpClient.keep(conn)
+  const probe = exchange(conn, protocolClient.probeRequest(mcpClient.PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify({ kind: "string", string: mcpClient.PROBE_ID }), timeoutMs + 1000, "")
+  if (probe.kind == "auth") {
+    mcpClient.keep(mcpAuth.needsAuth(name, config))
+    return
+  }
+  if (probe.kind == "frame" && mcpClient.modernResult(wirecore.at(probe.frame, "result"))) {
+    conn.era = "modern"
+    conn.version = protocolClient.MODERN_PROTOCOL_VERSION
+    mcpClient.settle(conn, wirecore.at(probe.frame, "result"))
+    mcpClient.keep(conn)
+    return
+  }
+  if (probe.kind == "http" && probe.status >= 500 || probe.kind == "timeout") {
+    const why = probe.kind == "timeout" ? `Version negotiation probe timed out after ${timeoutMs + 1000}ms` : `Version negotiation failed: the server answered the probe with HTTP ${probe.status}`
+    mcpClient.keep(mcpClient.failedConn(name, config, mcpUtils.describeMcpConnectFailure(why, "http", "", config.url, "")))
+    return
+  }
+  if (probe.kind == "http" && probe.status == 0) {
+    mcpClient.keep(mcpClient.failedConn(name, config, mcpUtils.describeMcpConnectFailure(failureText(probe), "http", "", config.url, "")))
+    return
+  }
+  try {
+    mcpClient.handshake(conn, deadline)
+  } catch (e: mcpClient.Failed) {
+    const latest = mcpClient.connection(name)
+    if (latest != null && latest.type == "needs-auth") {
+      return
+    }
+    mcpClient.keep(mcpClient.failedConn(name, config, mcpUtils.describeMcpConnectFailure(e.message, "http", "", config.url, "")))
+  }
+}
+
+function failureText(answer: mcpClient.Answer): string {
+  const frame = answer.frame
+  return frame != null && frame.kind == "string" ? frame.string : ""
+}
+
+function close(conn: mcpClient.Conn) uses files, shell, network, clock, random {
+  if (conn.session == "") {
+    return
+  }
+  try {
+    let headers: Map<string, string> = new Map()
+    headers.set("User-Agent", getMCPUserAgent())
+    headers.set("mcp-session-id", conn.session)
+    if (conn.era == "legacy") {
+      headers.set("mcp-protocol-version", conn.version)
+    }
+    network.request({ method: "DELETE", url: conn.config.url, headers, timeoutMs: 5000 })
+  } catch {
+  }
+}

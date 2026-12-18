@@ -1,0 +1,64 @@
+failure NotYet { asked: string }
+
+const MCP_TOKEN_COUNT_THRESHOLD_FACTOR_TENTHS = 5
+const DEFAULT_MAX_MCP_OUTPUT_TOKENS = 25000
+const CHARS_PER_TOKEN = 4
+
+function getMaxMcpOutputTokens(): int uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_MCP_OUTPUT_TOKENS")
+  if (raw != null && raw != "") {
+    const parsed = mcpLimits.leadingInt(raw)
+    if (parsed != null && parsed > 0) {
+      return parsed
+    }
+  }
+  return DEFAULT_MAX_MCP_OUTPUT_TOKENS
+}
+
+function countMessagesTokensWithAPI(content: mcpContentSize.McpResult): int fails NotYet {
+  fail NotYet { asked: `models/facts/tokenEstimation.countMessagesTokensWithAPI for ${content.blocks.length} blocks` }
+}
+
+function mcpContentNeedsTruncation(content: mcpContentSize.McpResult): bool uses shell {
+  const maxTokens = getMaxMcpOutputTokens()
+  const estimate = mcpContentSize.getContentSizeEstimate(content)
+  if (estimate * 10 <= maxTokens * MCP_TOKEN_COUNT_THRESHOLD_FACTOR_TENTHS) {
+    return false
+  }
+  try {
+    return countMessagesTokensWithAPI(content) > maxTokens
+  } catch (e: NotYet) {
+    return estimate > maxTokens
+  }
+}
+
+function fitMcpMediaContent(content: dialog.Block[]): dialog.Block[] uses shell {
+  const maxTokens = getMaxMcpOutputTokens()
+  let remaining = maxTokens * CHARS_PER_TOKEN
+  const imageCharge = mcpContentSize.IMAGE_TOKEN_ESTIMATE * CHARS_PER_TOKEN
+  let kept: dialog.Block[] = []
+  for (const block of content) {
+    match (block) {
+      { kind: "text", text } => {
+        if (remaining <= 0) {
+          break
+        }
+        if (text.length <= remaining) {
+          kept.push(block)
+          remaining -= text.length
+        } else {
+          kept.push({ kind: "text", text: cutOutput.cutForModel(text, remaining, 1.0, `exceeded the ${maxTokens}-token MCP output limit`) })
+          remaining = 0
+          break
+        }
+      }
+      { kind: "image" } => {
+        if (remaining >= imageCharge) {
+          kept.push(block)
+          remaining -= imageCharge
+        }
+      }
+    }
+  }
+  return kept
+}

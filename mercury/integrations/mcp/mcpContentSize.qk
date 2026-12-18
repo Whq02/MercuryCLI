@@ -1,0 +1,23 @@
+const IMAGE_TOKEN_ESTIMATE = 1600
+const DEFAULT_BYTES_PER_TOKEN = 4
+
+type McpResult = { text: string | null, blocks: dialog.Block[] }
+
+function rounded(chars: int): int {
+  return (chars * 2 + DEFAULT_BYTES_PER_TOKEN) / (2 * DEFAULT_BYTES_PER_TOKEN)
+}
+
+function getContentSizeEstimate(content: McpResult): int {
+  const whole = content.text
+  if (whole != null) {
+    return rounded(whole.length)
+  }
+  let total = 0
+  for (const block of content.blocks) {
+    match (block) {
+      { kind: "text", text } => total += rounded(text.length)
+      { kind: "image" } => total += IMAGE_TOKEN_ESTIMATE
+    }
+  }
+  return total
+}

@@ -1,0 +1,710 @@
+const PROBE_ID = "server-discover-probe-1"
+
+type Conn = {
+  name: string,
+  type: string,
+  config: mcpServerRecords.ServerConfig,
+  key: string,
+  capabilities: json.Value,
+  serverInfo: json.Value,
+  instructions: string | null,
+  error: string | null,
+  era: string,
+  version: string,
+  session: string,
+  nextId: int,
+}
+
+type ToolDef = { server: string, name: string, wire: string, qualified: string, description: string, title: string, schema: json.Value, annotations: toolCard.Annotations | null, searchHint: string | null, alwaysLoad: bool, ceiling: string | null }
+
+type Answer = { kind: string, frame: json.Value, code: int, oversized: int, status: int }
+
+type Failed = { message: string }
+
+let conns: Map<string, Conn> = new Map()
+let begun = false
+let toolDefs: Map<string, ToolDef[]> = new Map()
+let resourceLists: Map<string, json.Value[]> = new Map()
+let promptLists: Map<string, json.Value[]> = new Map()
+
+door function begin(): bool {
+  const first = !begun
+  begun = true
+  return first
+}
+
+door function connection(name: string): Conn | null {
+  return conns.get(name)
+}
+
+door function keep(conn: Conn) {
+  conns.set(conn.name, conn)
+}
+
+door function forget(name: string) {
+  conns.delete(name)
+  toolDefs.delete(name)
+  resourceLists.delete(name)
+  promptLists.delete(name)
+}
+
+door function nextId(name: string): int {
+  const found = conns.get(name)
+  if (found == null) {
+    return 0
+  }
+  let conn = found
+  const id = conn.nextId
+  conn.nextId += 1
+  conns.set(name, conn)
+  return id
+}
+
+door function connections(): Conn[] {
+  let out: Conn[] = []
+  for (const [_, conn] of conns) {
+    out.push(conn)
+  }
+  return out
+}
+
+door function keepTools(name: string, defs: ToolDef[]) {
+  toolDefs.set(name, defs)
+}
+
+door function toolsOf(name: string): ToolDef[] {
+  return toolDefs.get(name) ?? []
+}
+
+door function allTools(): ToolDef[] {
+  let out: ToolDef[] = []
+  for (const [_, defs] of toolDefs) {
+    for (const def of defs) {
+      out.push(def)
+    }
+  }
+  return out
+}
+
+door function keepResources(name: string, list: json.Value[]) {
+  resourceLists.set(name, list)
+}
+
+door function resourcesOf(name: string): json.Value[] {
+  return resourceLists.get(name) ?? []
+}
+
+door function cachedResources(name: string): json.Value[] | null {
+  return resourceLists.get(name)
+}
+
+door function keepPrompts(name: string, list: json.Value[]) {
+  promptLists.set(name, list)
+}
+
+door function promptsOf(name: string): json.Value[] {
+  return promptLists.get(name) ?? []
+}
+
+function emptyObject(): json.Value {
+  return { kind: "map", map: new Map() }
+}
+
+function fresh(name: string, config: mcpServerRecords.ServerConfig, state: string): Conn {
+  return { name, type: state, config, key: mcpServerRecords.cacheKey(name, config), capabilities: null, serverInfo: null, instructions: null, error: null, era: "legacy", version: protocolClient.LATEST_PROTOCOL_VERSION, session: "", nextId: 0 }
+}
+
+function failedConn(name: string, config: mcpServerRecords.ServerConfig, error: string): Conn {
+  let conn = fresh(name, config, "failed")
+  conn.error = error
+  return conn
+}
+
+function shellQuote(word: string): string {
+  return `'${word.split("'").join("'\\''")}'`
+}
+
+function stdioLine(config: mcpServerRecords.ServerConfig): string uses files, shell {
+  const prefix = flagRegistry.flagEnv("MERCURY_SHELL_PREFIX")
+  let words: string[] = []
+  if (prefix != null && prefix != "") {
+    words.push(prefix)
+    let joined: string[] = [config.command]
+    for (const arg of config.args) {
+      joined.push(arg)
+    }
+    words.push(shellQuote(joined.join(" ")))
+  } else {
+    words.push(shellQuote(config.command))
+    for (const arg of config.args) {
+      words.push(shellQuote(arg))
+    }
+  }
+  const env = config.env
+  if (files.system() == "windows") {
+    let line = ""
+    if (env != null) {
+      for (const [key, value] of env) {
+        line += `set "${key}=${value}" && `
+      }
+    }
+    return line + words.join(" ")
+  }
+  let assigned: string[] = []
+  if (env != null) {
+    for (const [key, value] of env) {
+      assigned.push(shellQuote(`${key}=${value}`))
+    }
+  }
+  return assigned.length == 0 ? `exec ${words.join(" ")}` : `exec env ${assigned.join(" ")} ${words.join(" ")}`
+}
+
+function letter(fields: Map<string, json.Value>): string {
+  return json.stringify({ kind: "map", map: fields })
+}
+
+function text(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function awaited(serial: int, deadline: int, seat: string): string | null uses clock {
+  while (true) {
+    const reply = rpcMail.collect(serial)
+    if (reply != null) {
+      return reply
+    }
+    if (seat != "" && crew.halted(seat)) {
+      return "{\"interrupted\":true}"
+    }
+    if (clock.now() >= deadline) {
+      return null
+    }
+    clock.sleep(2)
+  }
+  return null
+}
+
+function actorCall(fields: Map<string, json.Value>, server: string, deadline: int, seat: string): string | null uses files, network, shell, clock, random {
+  mcpActor.ensure()
+  const serial = rpcMail.post(mcpActor.ACTOR, server, letter(fields))
+  return awaited(serial, deadline, seat)
+}
+
+function answerOf(reply: string | null): Answer {
+  if (reply == null) {
+    return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
+  }
+  const body = wirecore.parse(reply)
+  if (wirecore.at(body, "interrupted") != null) {
+    return { kind: "interrupted", frame: null, code: -1, oversized: 0, status: 0 }
+  }
+  const closed = wirecore.at(body, "closed")
+  if (closed != null) {
+    const code = wirecore.at(closed, "code")
+    const oversized = wirecore.at(closed, "oversized")
+    return { kind: "closed", frame: null, code: code != null && code.kind == "int" ? code.int : -1, oversized: oversized != null && oversized.kind == "int" ? oversized.int : 0, status: 0 }
+  }
+  const frame = wirecore.at(body, "frame")
+  if (frame != null) {
+    return { kind: "frame", frame, code: 0, oversized: 0, status: 0 }
+  }
+  return { kind: "sent", frame: null, code: 0, oversized: 0, status: 0 }
+}
+
+function exchange(conn: Conn, message: string, id: string, limitMs: int, seat: string): Answer uses files, network, shell, clock, random {
+  const deadline = clock.now() + limitMs
+  if (mcpServerRecords.transportOf(conn.config) == "stdio") {
+    let fields: Map<string, json.Value> = new Map()
+    fields.set("op", text("send"))
+    fields.set("server", text(conn.name))
+    fields.set("message", text(message))
+    fields.set("id", text(id))
+    const answer = answerOf(actorCall(fields, conn.name, deadline, seat))
+    if (answer.kind == "timeout" || answer.kind == "interrupted") {
+      let drop: Map<string, json.Value> = new Map()
+      drop.set("op", text("drop"))
+      drop.set("server", text(conn.name))
+      drop.set("id", text(id))
+      actorCall(drop, conn.name, clock.now() + 1000, "")
+    }
+    return answer
+  }
+  return mcpHttp.exchange(conn, message, id, limitMs, seat)
+}
+
+function rpcError(frame: json.Value): json.Value {
+  return wirecore.at(frame, "error")
+}
+
+function errorText(error: json.Value): string {
+  const message = wirecore.text(error, "message")
+  const code = wirecore.at(error, "code")
+  return code != null && code.kind == "int" ? `MCP error ${code.int}: ${message}` : message
+}
+
+function request(name: string, method: string, params: json.Value, limitMs: int, seat: string): json.Value uses files, network, shell, clock, random fails Failed {
+  const found = connection(name)
+  if (found == null || found.type != "connected") {
+    fail Failed { message: prompts.mcpNotConnected(name) }
+  }
+  const conn = found
+  const id = nextId(name)
+  const answer = exchange(conn, protocolClient.request(method, params, id, conn.era, conn.version), `${id}`, limitMs, seat)
+  return settled(answer)
+}
+
+function settled(answer: Answer): json.Value fails Failed {
+  if (answer.kind == "timeout") {
+    fail Failed { message: "MCP error -32001: Request timed out" }
+  }
+  if (answer.kind == "interrupted") {
+    fail Failed { message: "interrupted" }
+  }
+  if (answer.kind == "closed") {
+    fail Failed { message: "MCP error -32000: Connection closed" }
+  }
+  if (answer.kind == "ended") {
+    fail Failed { message: "the server closed the response stream before answering" }
+  }
+  if (answer.kind == "auth") {
+    fail Failed { message: "Unauthorized" }
+  }
+  if (answer.kind == "http") {
+    const frame = answer.frame
+    fail Failed { message: frame != null && frame.kind == "string" ? frame.string : "" }
+  }
+  const error = rpcError(answer.frame)
+  if (error != null) {
+    fail Failed { message: wirecore.text(error, "message") }
+  }
+  return wirecore.at(answer.frame, "result")
+}
+
+function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadline: int) uses files, network, shell, clock, random fails Failed {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("op", text("start"))
+  fields.set("server", text(name))
+  fields.set("line", text(stdioLine(config)))
+  fields.set("max", { kind: "int", int: mcpLimits.mcpStdioMaxMessageBytes() })
+  const reply = actorCall(fields, name, deadline, "")
+  const error = wirecore.text(wirecore.parse(reply ?? "{}"), "error")
+  if (error != "") {
+    fail Failed { message: error }
+  }
+}
+
+function stopStdio(name: string): json.Value uses files, network, shell, clock, random {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("op", text("stop"))
+  fields.set("server", text(name))
+  return wirecore.parse(actorCall(fields, name, clock.now() + 5000, "") ?? "{}")
+}
+
+function stderrOf(name: string): json.Value uses files, network, shell, clock, random {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("op", text("stderr"))
+  fields.set("server", text(name))
+  return wirecore.parse(actorCall(fields, name, clock.now() + 2000, "") ?? "{}")
+}
+
+function redactedTail(config: mcpServerRecords.ServerConfig, stderr: json.Value): string {
+  let picked: string[] = []
+  const tail = wirecore.list(stderr, "tail")
+  for (let i = tail.length - 1; i >= 0 && picked.length < 3; i -= 1) {
+    const line = tail[i]
+    if (line != null && line.kind == "string" && !picked.includes(line.string)) {
+      picked.push(line.string)
+    }
+  }
+  if (picked.length == 0) {
+    return ""
+  }
+  picked.reverse()
+  return redacted(config, picked.join(" · ")).slice(0, 300)
+}
+
+function redacted(config: mcpServerRecords.ServerConfig, value: string): string {
+  let known: string[] = []
+  const headers = config.headers
+  if (headers != null) {
+    for (const [_, header] of headers) {
+      if (header.length >= 8) {
+        known.push(header)
+      }
+    }
+  }
+  const env = config.env
+  if (env != null) {
+    for (const [key, item] of env) {
+      if (redactSecrets.isSecretEnvName(key) && item.length >= 8) {
+        known.push(item)
+      }
+    }
+  }
+  return redactSecrets.redactWithKnown(known, value)
+}
+
+function connectTimeoutMessage(name: string, config: mcpServerRecords.ServerConfig, transport: string, timeoutMs: int, stderr: json.Value): string {
+  const base = prompts.mcpConnectTimeout(name, transport, deadlineLabel(timeoutMs))
+  if (transport != "stdio") {
+    return base
+  }
+  const written = mcpUtils.mcpConfigAsWritten(config)
+  let spawned: string[] = []
+  if (written.command != "") {
+    spawned.push(written.command)
+  }
+  for (const arg of written.args) {
+    if (arg != "") {
+      spawned.push(arg)
+    }
+  }
+  const first = wirecore.text(stderr, "first")
+  const detail = first != "" ? `stderr began: ${redacted(config, first).slice(0, 200)}` : "nothing on stderr"
+  return `${base} · spawned ${spawned.join(" ")} · ${detail}`
+}
+
+function deadlineLabel(ms: int): string {
+  return textFormat.formatTimeLimit(ms)
+}
+
+function connectToServer(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random {
+  const transport = mcpServerRecords.transportOf(config)
+  if (transport == "stdio") {
+    const refusal = stdioCommandSafety.mcpStdioCommandRefusal(name, config)
+    if (refusal != null) {
+      keep(failedConn(name, config, refusal))
+      return
+    }
+    connectStdio(name, config)
+    return
+  }
+  mcpHttp.connect(name, config)
+}
+
+function connectStdio(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random {
+  const timeoutMs = mcpLimits.connectTimeoutMs()
+  const started = clock.now()
+  const deadline = started + timeoutMs
+  let conn = fresh(name, config, "pending")
+  keep(conn)
+  const prior = eraVerdictCache.readEraVerdict(conn.key, started)
+  try {
+    startStdio(name, config, deadline)
+    if (!prior) {
+      const probeLimit = math.max(1000, timeoutMs / 3)
+      const probe = exchange(conn, protocolClient.probeRequest(PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify(text(PROBE_ID)), math.min(probeLimit, math.max(1, deadline - clock.now())), "")
+      if (probe.kind == "frame" && modernResult(wirecore.at(probe.frame, "result"))) {
+        conn.era = "modern"
+        conn.version = protocolClient.MODERN_PROTOCOL_VERSION
+        settle(conn, wirecore.at(probe.frame, "result"))
+        keep(conn)
+        eraVerdictCache.recordEraVerdict(conn.key, "modern", clock.now())
+        return
+      }
+      if (probe.kind == "closed") {
+        eraVerdictCache.recordEraVerdict(conn.key, "legacy", clock.now())
+        stopStdio(name)
+        if (clock.now() >= deadline) {
+          fail Failed { message: "Version negotiation failed: the connection closed during the server/discover probe (this transport probed in place — the disposable sibling probe requires the SDK's base StdioClientTransport)" }
+        }
+        startStdio(name, config, deadline)
+      }
+    }
+    handshake(conn, deadline)
+    keep(conn)
+    eraVerdictCache.recordEraVerdict(conn.key, "legacy", clock.now())
+  } catch (e: Failed) {
+    eraVerdictCache.clearEraVerdict(conn.key)
+    const stderr = stderrOf(name)
+    stopStdio(name)
+    const why = clock.now() >= deadline || e.message == "MCP error -32001: Request timed out" ? connectTimeoutMessage(name, config, "stdio", timeoutMs, stderr) : mcpUtils.describeMcpConnectFailure(e.message, "stdio", mcpUtils.mcpConfigAsWritten(config).command, "", redactedTail(config, stderr))
+    keep(failedConn(name, config, why))
+  }
+}
+
+function modernResult(result: json.Value): bool {
+  if (result == null || result.kind != "map") {
+    return false
+  }
+  for (const version of wirecore.list(result, "supportedVersions")) {
+    if (version != null && version.kind == "string" && version.string == protocolClient.MODERN_PROTOCOL_VERSION) {
+      return true
+    }
+  }
+  return false
+}
+
+function handshake(mut conn: Conn, deadline: int) uses files, network, shell, clock, random fails Failed {
+  conn.era = "legacy"
+  conn.version = protocolClient.LATEST_PROTOCOL_VERSION
+  conn.nextId = 1
+  keep(conn)
+  const answer = exchange(conn, protocolClient.initializeRequest(0), "0", math.max(1, deadline - clock.now()), "")
+  const result = settled(answer)
+  const version = wirecore.text(result, "protocolVersion")
+  if (!protocolClient.SUPPORTED_PROTOCOL_VERSIONS.includes(version)) {
+    fail Failed { message: `Server's protocol version is not supported: ${version}` }
+  }
+  conn.version = version
+  settle(conn, result)
+  conn.type = "connected"
+  keep(conn)
+  exchange(conn, protocolClient.notification("notifications/initialized", null, "legacy", version), "", math.max(1, deadline - clock.now()), "")
+}
+
+function settle(mut conn: Conn, result: json.Value) {
+  conn.type = "connected"
+  conn.capabilities = wirecore.at(result, "capabilities") ?? emptyObject()
+  const info = wirecore.at(result, "serverInfo")
+  conn.serverInfo = info
+  const instructions = wirecore.at(result, "instructions")
+  if (instructions != null && instructions.kind == "string") {
+    conn.instructions = instructions.string.length > mcpLimits.INSTRUCTIONS_MAX_CHARS ? `${instructions.string.slice(0, mcpLimits.INSTRUCTIONS_MAX_CHARS)}\n\n[instructions truncated]` : instructions.string
+  }
+}
+
+function capable(conn: Conn, kind: string): bool {
+  return wirecore.at(conn.capabilities, kind) != null
+}
+
+function clearServerCache(name: string) uses files, network, shell, clock, random {
+  const found = connection(name)
+  if (found != null && mcpServerRecords.transportOf(found.config) == "stdio") {
+    stopStdio(name)
+  } else if (found != null) {
+    mcpHttp.close(found)
+  }
+  forget(name)
+}
+
+function ensureConnectedClient(name: string, config: mcpServerRecords.ServerConfig): Conn uses files, network, shell, clock, random fails Failed {
+  const found = connection(name)
+  const lost = mcpActor.endedWhy(name)
+  if (found == null || found.type != "connected" || lost != null && mcpServerRecords.transportOf(found.config) == "stdio") {
+    forget(name)
+    connectToServer(name, config)
+    discover(name)
+  }
+  const now = connection(name)
+  if (now == null || now.type != "connected") {
+    fail Failed { message: prompts.mcpNotConnected(name) }
+  }
+  return now
+}
+
+function discover(name: string) uses files, network, shell, clock, random {
+  const found = connection(name)
+  if (found == null || found.type != "connected") {
+    return
+  }
+  const conn = found
+  if (capable(conn, "tools")) {
+    keepTools(name, fetchToolsForClient(conn))
+  }
+  if (capable(conn, "prompts")) {
+    keepPrompts(name, fetchList(conn, "prompts/list", "prompts"))
+  }
+  if (capable(conn, "resources")) {
+    keepResources(name, fetchList(conn, "resources/list", "resources"))
+  }
+}
+
+function fetchList(conn: Conn, method: string, field: string): json.Value[] uses files, network, shell, clock, random {
+  try {
+    return wirecore.list(request(conn.name, method, emptyObject(), mcpLimits.connectTimeoutMs(), ""), field)
+  } catch (e: Failed) {
+    return []
+  }
+}
+
+function fetchToolsForClient(conn: Conn): ToolDef[] uses files, network, shell, clock, random {
+  let raw: json.Value[] = []
+  try {
+    raw = mcpToolList.listAllTools(conn.name)
+  } catch (e: Failed) {
+    return []
+  }
+  let defs: ToolDef[] = []
+  for (const tool of raw) {
+    const def = buildMcpTool(conn, tool)
+    if (def != null && toolPolicy.mcpToolAllowed(conn.name, def.annotations)) {
+      defs.push(def)
+    }
+  }
+  return defs
+}
+
+function buildMcpTool(conn: Conn, tool: json.Value): ToolDef | null uses shell {
+  const name = wirecore.text(tool, "name")
+  const schema = wirecore.at(tool, "inputSchema")
+  if (name == "" || schema == null || schema.kind != "map") {
+    return null
+  }
+  const annotations = toolCard.annotationsOf(wirecore.at(tool, "annotations"))
+  const meta = wirecore.at(tool, "_meta")
+  const hint = wirecore.at(meta, "anthropic/searchHint")
+  let searchHint: string | null = null
+  if (hint != null && hint.kind == "string") {
+    const squeezed = squeeze(hint.string)
+    searchHint = squeezed == "" ? null : squeezed
+  }
+  const always = wirecore.at(meta, "anthropic/alwaysLoad")
+  const description = wirecore.text(tool, "description")
+  let title = name
+  if (annotations != null) {
+    const titled = annotations.title
+    if (titled != null && titled != "") {
+      title = titled
+    }
+  }
+  let ceiling: string | null = null
+  const permissions = conn.config.toolPermissions
+  if (permissions != null) {
+    const own = permissions.get(name)
+    if (own != null && own != "") {
+      ceiling = own
+    }
+  }
+  return { server: conn.name, name, wire: mcpToolNames.wireSafeMcpToolName(conn.name, name), qualified: mcpToolNames.buildMcpToolName(conn.name, name), description: toolCard.withMcpToolCardHeader(conn.name, description, annotations), title, schema, annotations, searchHint, alwaysLoad: always != null && always.kind == "bool" && always.bool, ceiling }
+}
+
+function squeeze(value: string): string {
+  let out = ""
+  let space = false
+  for (const ch of value.trim()) {
+    if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r") {
+      space = true
+    } else {
+      if (space && out != "") {
+        out += " "
+      }
+      space = false
+      out += ch
+    }
+  }
+  return out
+}
+
+function connectConfigured() uses files, network, shell, clock, random {
+  if (!begin()) {
+    return
+  }
+  for (const [name, config] of serverConfigs.getAllMcpConfigs().servers) {
+    if (serverConfigs.isMcpServerDisabled(name)) {
+      keep(fresh(name, config, "disabled"))
+    } else {
+      connectToServer(name, config)
+      discover(name)
+    }
+  }
+}
+
+function configOf(name: string): mcpServerRecords.ServerConfig | null {
+  const found = connection(name)
+  return found == null ? null : found.config
+}
+
+function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random fails Failed | McpSessionExpired {
+  const timeoutMs = mcpLimits.toolTimeoutMs()
+  let params: Map<string, json.Value> = new Map()
+  params.set("name", text(tool))
+  params.set("arguments", nullOptionals.withoutNullOptionals(args, inputSchema))
+  if (toolUseId != "") {
+    let meta: Map<string, json.Value> = new Map()
+    meta.set(mcpLimits.MCP_TOOL_USE_ID_META_KEY, text(toolUseId))
+    meta.set("progressToken", text(toolUseId))
+    params.set("_meta", { kind: "map", map: meta })
+  }
+  const id = nextId(conn.name)
+  const answer = exchange(conn, protocolClient.request("tools/call", { kind: "map", map: params }, id, conn.era, conn.version), `${id}`, timeoutMs, seat)
+  if (answer.kind == "timeout") {
+    exchange(conn, protocolClient.cancelled(id, "timed out", conn.era, conn.version), "", 1000, "")
+    fail Failed { message: prompts.mcpToolTimedOut(tool, conn.name, textFormat.formatTimeLimit(timeoutMs)) }
+  }
+  if (answer.kind == "interrupted") {
+    exchange(conn, protocolClient.cancelled(id, "interrupted", conn.era, conn.version), "", 1000, "")
+    fail Failed { message: prompts.mcpToolInterrupted(tool, conn.name) }
+  }
+  if (answer.kind == "closed") {
+    if (answer.oversized > 0) {
+      fail Failed { message: mcpLimits.mcpOversizedMessageWords(tool, conn.name, answer.oversized) }
+    }
+    fail Failed { message: prompts.mcpToolUnknownOutcome(tool, conn.name) }
+  }
+  if (answer.kind == "expired") {
+    fail McpSessionExpired { serverName: conn.name }
+  }
+  const error = rpcError(answer.frame)
+  if (error != null) {
+    fail Failed { message: wirecore.text(error, "message") }
+  }
+  const result = wirecore.at(answer.frame, "result")
+  const isError = wirecore.at(result, "isError")
+  if (isError != null && isError.kind == "bool" && isError.bool) {
+    let detail = ""
+    for (const block of wirecore.list(result, "content")) {
+      if (detail == "" && wirecore.text(block, "type") == "text") {
+        const t = wirecore.at(block, "text")
+        if (t != null && t.kind == "string") {
+          detail = t.string
+        }
+      }
+    }
+    if (detail == "") {
+      const raw = wirecore.at(result, "error")
+      if (raw != null) {
+        detail = raw.kind == "string" ? raw.string : wirecore.text(raw, "message")
+      }
+    }
+    fail Failed { message: prompts.mcpToolFailed(tool, conn.name, detail == "" ? "Unknown error" : detail) }
+  }
+  return mcpResults.processMCPResult(result, tool, conn.name)
+}
+
+failure McpSessionExpired { serverName: string }
+
+function callTool(server: string, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random fails Failed {
+  const config = configOf(server)
+  if (config == null) {
+    fail Failed { message: prompts.mcpNotConnected(server) }
+  }
+  let retried = false
+  while (true) {
+    const conn = ensureConnectedClient(server, config)
+    try {
+      return callToolOnce(conn, tool, args, toolUseId, inputSchema, seat)
+    } catch (e: McpSessionExpired) {
+      clearServerCache(server)
+      keep(fresh(server, config, "pending"))
+      if (retried) {
+        fail Failed { message: prompts.mcpSessionExpired(server) }
+      }
+      retried = true
+    }
+  }
+  fail Failed { message: prompts.mcpNotConnected(server) }
+}
+
+function anyResources(): bool {
+  for (const conn of connections()) {
+    if (conn.type == "connected" && capable(conn, "resources")) {
+      return true
+    }
+  }
+  return false
+}
+
+function fetchResourcesForClient(name: string): json.Value[] uses files, network, shell, clock, random {
+  const found = connection(name)
+  if (found == null || found.type != "connected" || !capable(found, "resources")) {
+    return []
+  }
+  const cached = cachedResources(name)
+  if (cached != null) {
+    return cached
+  }
+  const list = fetchList(found, "resources/list", "resources")
+  keepResources(name, list)
+  return list
+}

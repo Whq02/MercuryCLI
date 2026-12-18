@@ -1,0 +1,240 @@
+type OAuthConfig = { clientId: string | null, callbackPort: int | null, authServerMetadataUrl: string | null }
+
+type Unexpanded = { command: string | null, args: string[] | null, url: string | null, env: Map<string, string> | null }
+
+type ServerConfig = {
+  type: string,
+  command: string,
+  args: string[],
+  env: Map<string, string> | null,
+  url: string,
+  headers: Map<string, string> | null,
+  headersHelper: string | null,
+  oauth: OAuthConfig | null,
+  toolPermissions: Map<string, string> | null,
+  id: string,
+  scope: string,
+  extensionSource: string | null,
+  unexpanded: Unexpanded | null,
+}
+
+function transportOf(config: ServerConfig): string {
+  return config.type == "" ? "stdio" : config.type
+}
+
+function blank(scope: string): ServerConfig {
+  return { type: "", command: "", args: [], env: null, url: "", headers: null, headersHelper: null, oauth: null, toolPermissions: null, id: "", scope, extensionSource: null, unexpanded: null }
+}
+
+function strings(v: json.Value): Map<string, string> | null {
+  if (v == null || v.kind != "map") {
+    return null
+  }
+  let out: Map<string, string> = new Map()
+  for (const [key, item] of v.map) {
+    if (item == null || item.kind != "string") {
+      return null
+    }
+    out.set(key, item.string)
+  }
+  return out
+}
+
+function stringList(v: json.Value): string[] | null {
+  if (v == null || v.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of v.list) {
+    if (item == null || item.kind != "string") {
+      return null
+    }
+    out.push(item.string)
+  }
+  return out
+}
+
+function secureMetadataUrl(value: string): bool {
+  return value.startsWith("https://") && value.length > 8
+}
+
+function oauthOf(v: json.Value): OAuthConfig | null {
+  if (v == null || v.kind != "map") {
+    return null
+  }
+  let o: OAuthConfig = { clientId: null, callbackPort: null, authServerMetadataUrl: null }
+  const clientId = v.map.get("clientId")
+  if (clientId != null) {
+    if (clientId.kind != "string") {
+      return null
+    }
+    o.clientId = clientId.string
+  }
+  const port = v.map.get("callbackPort")
+  if (port != null) {
+    if (port.kind != "int" || port.int <= 0) {
+      return null
+    }
+    o.callbackPort = port.int
+  }
+  const metadata = v.map.get("authServerMetadataUrl")
+  if (metadata != null) {
+    if (metadata.kind != "string" || !secureMetadataUrl(metadata.string)) {
+      return null
+    }
+    o.authServerMetadataUrl = metadata.string
+  }
+  return o
+}
+
+function optionalString(v: json.Value, name: string, mut ok: bool): string | null {
+  const found = wirecore.at(v, name)
+  if (found == null) {
+    return null
+  }
+  if (found.kind != "string") {
+    ok = false
+    return null
+  }
+  return found.string
+}
+
+function optionalStrings(v: json.Value, name: string, mut ok: bool): Map<string, string> | null {
+  const found = wirecore.at(v, name)
+  if (found == null) {
+    return null
+  }
+  const read = strings(found)
+  if (read == null) {
+    ok = false
+  }
+  return read
+}
+
+function parseServerConfig(v: json.Value, scope: string): ServerConfig | null {
+  if (v == null || v.kind != "map") {
+    return null
+  }
+  const typed = v.map.get("type")
+  const written = typed == null ? "" : typed.kind == "string" ? typed.string : "?"
+  let ok = true
+  let c = blank(scope)
+  if (written == "" || written == "stdio") {
+    const command = wirecore.at(v, "command")
+    if (command == null || command.kind != "string" || command.string.length < 1) {
+      return null
+    }
+    c.type = written
+    c.command = command.string
+    const args = wirecore.at(v, "args")
+    if (args != null) {
+      const read = stringList(args)
+      if (read == null) {
+        return null
+      }
+      c.args = read
+    }
+    c.env = optionalStrings(v, "env", ok)
+    return ok ? c : null
+  }
+  if (written != "sse" && written != "http" && written != "ws" && written != "claudeai-proxy") {
+    return null
+  }
+  const url = wirecore.at(v, "url")
+  if (url == null || url.kind != "string") {
+    return null
+  }
+  c.type = written
+  c.url = url.string
+  if (written == "claudeai-proxy") {
+    const id = wirecore.at(v, "id")
+    if (id == null || id.kind != "string") {
+      return null
+    }
+    c.id = id.string
+    c.toolPermissions = optionalStrings(v, "toolPermissions", ok)
+    return ok ? c : null
+  }
+  c.headers = optionalStrings(v, "headers", ok)
+  c.headersHelper = optionalString(v, "headersHelper", ok)
+  if (written != "ws") {
+    const oauth = wirecore.at(v, "oauth")
+    if (oauth != null) {
+      c.oauth = oauthOf(oauth)
+      if (c.oauth == null) {
+        return null
+      }
+    }
+    c.toolPermissions = optionalStrings(v, "toolPermissions", ok)
+  }
+  return ok ? c : null
+}
+
+function stringsJson(m: Map<string, string>): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of m) {
+    out.set(key, { kind: "string", string: value })
+  }
+  return { kind: "map", map: out }
+}
+
+function configJson(c: ServerConfig): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  if (c.type != "") {
+    out.set("type", { kind: "string", string: c.type })
+  }
+  if (transportOf(c) == "stdio") {
+    out.set("command", { kind: "string", string: c.command })
+    let args: json.Value[] = []
+    for (const arg of c.args) {
+      args.push({ kind: "string", string: arg })
+    }
+    out.set("args", { kind: "list", list: args })
+    const env = c.env
+    if (env != null) {
+      out.set("env", stringsJson(env))
+    }
+    return { kind: "map", map: out }
+  }
+  out.set("url", { kind: "string", string: c.url })
+  if (c.type == "claudeai-proxy") {
+    out.set("id", { kind: "string", string: c.id })
+  }
+  const headers = c.headers
+  if (headers != null) {
+    out.set("headers", stringsJson(headers))
+  }
+  const helper = c.headersHelper
+  if (helper != null) {
+    out.set("headersHelper", { kind: "string", string: helper })
+  }
+  const oauth = c.oauth
+  if (oauth != null) {
+    let o: Map<string, json.Value> = new Map()
+    const clientId = oauth.clientId
+    if (clientId != null) {
+      o.set("clientId", { kind: "string", string: clientId })
+    }
+    const port = oauth.callbackPort
+    if (port != null) {
+      o.set("callbackPort", { kind: "int", int: port })
+    }
+    const metadata = oauth.authServerMetadataUrl
+    if (metadata != null) {
+      o.set("authServerMetadataUrl", { kind: "string", string: metadata })
+    }
+    out.set("oauth", { kind: "map", map: o })
+  }
+  const permissions = c.toolPermissions
+  if (permissions != null) {
+    out.set("toolPermissions", stringsJson(permissions))
+  }
+  return { kind: "map", map: out }
+}
+
+function cacheKey(name: string, c: ServerConfig): string {
+  let keyed: Map<string, json.Value> = new Map()
+  keyed.set("config", configJson(c))
+  keyed.set("scope", { kind: "string", string: c.scope })
+  return `${name}:${json.stringify({ kind: "map", map: keyed })}`
+}

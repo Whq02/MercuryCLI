@@ -13,6 +13,7 @@ type Tool = {
   alwaysLoad?: bool,
   loadInFullOnCloud?: bool,
   searchHint?: string,
+  mcpInfo?: permissions.McpInfo,
 }
 
 function answer(use: Use, text: string): dialog.Part {

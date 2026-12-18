@@ -1,0 +1,51 @@
+type RenameTree = { keys: Map<string, string>, children: Map<string, RenameTree> }
+
+let renamedByTool: Map<string, RenameTree> = new Map()
+
+door function rememberRenamedArgumentKeys(toolName: string, renamed: RenameTree | null) {
+  if (renamed == null) {
+    renamedByTool.delete(toolName)
+  } else {
+    renamedByTool.set(toolName, renamed)
+  }
+}
+
+door function renamedFor(toolName: string): RenameTree | null {
+  return renamedByTool.get(toolName)
+}
+
+function restoreWith(tree: RenameTree, value: json.Value): json.Value {
+  if (value != null && value.kind == "list") {
+    const items = tree.children.get("*")
+    if (items == null) {
+      return value
+    }
+    let out: json.Value[] = []
+    for (const item of value.list) {
+      out.push(restoreWith(items, item))
+    }
+    return { kind: "list", list: out }
+  }
+  if (value == null || value.kind != "map") {
+    return value
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [wire, child] of value.map) {
+    const original = tree.keys.get(wire) ?? wire
+    let below = tree.children.get(original)
+    if (below == null) {
+      below = tree.children.get("**")
+    }
+    if (below == null) {
+      out.set(original, child)
+    } else {
+      out.set(original, restoreWith(below, child))
+    }
+  }
+  return { kind: "map", map: out }
+}
+
+function restoreRenamedArgumentKeys(toolName: string, args: json.Value): json.Value {
+  const tree = renamedFor(toolName)
+  return tree == null ? args : restoreWith(tree, args)
+}

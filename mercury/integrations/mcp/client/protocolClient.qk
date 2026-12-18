@@ -1,0 +1,180 @@
+const PROTOCOL_VERSION_META_KEY = "io.modelcontextprotocol/protocolVersion"
+const CLIENT_INFO_META_KEY = "io.modelcontextprotocol/clientInfo"
+const CLIENT_CAPABILITIES_META_KEY = "io.modelcontextprotocol/clientCapabilities"
+const MODERN_PROTOCOL_VERSION = "2026-07-28"
+const LATEST_PROTOCOL_VERSION = "2025-11-25"
+const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"]
+const CLIENT_INFO = "{\"name\":\"mercury\",\"title\":\"Mercury\",\"version\":\"1.1.9\",\"description\":\"Mercury, an agentic coding harness\"}"
+const CLIENT_CAPABILITIES = "{\"roots\":{},\"elicitation\":{\"form\":{},\"url\":{}}}"
+const UNSUPPORTED_PROTOCOL_VERSION = -32004
+const METHOD_NOT_FOUND = -32601
+
+function envelope(version: string): string {
+  return `"${PROTOCOL_VERSION_META_KEY}":${wirecore.quote(version)},"${CLIENT_INFO_META_KEY}":${CLIENT_INFO},"${CLIENT_CAPABILITIES_META_KEY}":${CLIENT_CAPABILITIES}`
+}
+
+function probeRequest(id: string, version: string): string {
+  return `{"jsonrpc":"2.0","id":${wirecore.quote(id)},"method":"server/discover","params":{"_meta":{${envelope(version)}}}}`
+}
+
+function initializeRequest(id: int): string {
+  return `{"method":"initialize","params":{"protocolVersion":"${LATEST_PROTOCOL_VERSION}","capabilities":${CLIENT_CAPABILITIES},"clientInfo":${CLIENT_INFO}},"jsonrpc":"2.0","id":${id}}`
+}
+
+function withEnvelope(params: json.Value, era: string, version: string): json.Value {
+  if (era != "modern") {
+    return params
+  }
+  let out: Map<string, json.Value> = new Map()
+  let meta: Map<string, json.Value> = new Map()
+  meta.set(PROTOCOL_VERSION_META_KEY, { kind: "string", string: version })
+  meta.set(CLIENT_INFO_META_KEY, wirecore.parse(CLIENT_INFO))
+  meta.set(CLIENT_CAPABILITIES_META_KEY, wirecore.parse(CLIENT_CAPABILITIES))
+  const given = wirecore.at(params, "_meta")
+  if (given != null && given.kind == "map") {
+    for (const [key, value] of given.map) {
+      meta.set(key, value)
+    }
+  }
+  if (params != null && params.kind == "map") {
+    for (const [key, value] of params.map) {
+      if (key != "_meta") {
+        out.set(key, value)
+      }
+    }
+  }
+  out.set("_meta", { kind: "map", map: meta })
+  return { kind: "map", map: out }
+}
+
+function request(method: string, params: json.Value, id: int, era: string, version: string): string {
+  return `{"method":${wirecore.quote(method)},"params":${json.stringify(withEnvelope(params, era, version))},"jsonrpc":"2.0","id":${id}}`
+}
+
+function notification(method: string, params: json.Value, era: string, version: string): string {
+  if (params == null && era != "modern") {
+    return `{"jsonrpc":"2.0","method":${wirecore.quote(method)}}`
+  }
+  return `{"jsonrpc":"2.0","method":${wirecore.quote(method)},"params":${json.stringify(withEnvelope(params, era, version))}}`
+}
+
+function cancelled(id: int, reason: string, era: string, version: string): string {
+  let params: Map<string, json.Value> = new Map()
+  params.set("requestId", { kind: "int", int: id })
+  params.set("reason", { kind: "string", string: reason })
+  return notification("notifications/cancelled", { kind: "map", map: params }, era, version)
+}
+
+function result(id: string, body: string): string {
+  return `{"result":${body},"jsonrpc":"2.0","id":${id}}`
+}
+
+function refusal(id: string, code: int, message: string): string {
+  return `{"jsonrpc":"2.0","id":${id},"error":{"code":${code},"message":${wirecore.quote(message)}}}`
+}
+
+function answerServerRequest(method: string, id: string): string uses files, shell {
+  switch (method) {
+    case "ping":
+      return result(id, "{}")
+    case "roots/list":
+      return result(id, rootsList())
+    case "elicitation/create":
+      return result(id, "{\"action\":\"cancel\"}")
+  }
+  return refusal(id, METHOD_NOT_FOUND, "Method not found")
+}
+
+function rootsList(): string uses files, shell {
+  let roots: string[] = [fileUrl(filesCwd.getOriginalCwd())]
+  if (flagRegistry.flagEnabled("MERCURY_MCP_ROOTS_WIDE")) {
+    add(roots, filesCwd.getCwd(""))
+    for (const root of tempRoots()) {
+      add(roots, root)
+    }
+  }
+  let items: string[] = []
+  for (const uri of roots) {
+    items.push(`{"uri":${wirecore.quote(uri)}}`)
+  }
+  return `{"roots":[${items.join(",")}]}`
+}
+
+function add(mut roots: string[], path: string) uses files {
+  let stripped = path
+  while (stripped.length > 0 && (stripped.endsWith("/") || stripped.endsWith("\\"))) {
+    stripped = stripped.slice(0, stripped.length - 1)
+  }
+  const uri = fileUrl(stripped == "" ? path : stripped)
+  if (!roots.includes(uri)) {
+    roots.push(uri)
+  }
+}
+
+function tempRoots(): string[] uses files, shell {
+  if (files.system() == "windows") {
+    return [shell.env("TEMP") ?? shell.env("TMP") ?? "C:\\Windows\\Temp"]
+  }
+  let tmp = shell.env("TMPDIR") ?? "/tmp"
+  while (tmp.length > 1 && tmp.endsWith("/")) {
+    tmp = tmp.slice(0, tmp.length - 1)
+  }
+  return [tmp, "/tmp", "/private/tmp"]
+}
+
+function fileUrl(path: string): string uses files {
+  const HEX = "0123456789ABCDEF"
+  const windows = files.system() == "windows"
+  let shaped = windows ? path.split("\\").join("/") : path
+  if (windows && !shaped.startsWith("/")) {
+    shaped = `/${shaped}`
+  }
+  let out = "file://"
+  for (const b of shaped.bytes()) {
+    const c = String.fromCharCode(b)
+    if (b <= 32 || b >= 127 || c == "\"" || c == "#" || c == "%" || c == "<" || c == ">" || c == "?" || c == "`" || c == "{" || c == "}" || (!windows && c == "\\")) {
+      out += `%${HEX[b >> 4]}${HEX[b & 15]}`
+    } else {
+      out += c
+    }
+  }
+  return out
+}
+
+function withoutNullKeys(value: json.Value): json.Value {
+  if (value == null || value.kind != "map") {
+    return value
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, inner] of value.map) {
+    if (inner != null) {
+      out.set(key, inner)
+    }
+  }
+  return { kind: "map", map: out }
+}
+
+function withoutNullToolMetadata(tool: json.Value): json.Value {
+  if (tool == null || tool.kind != "map") {
+    return tool
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of tool.map) {
+    if (value == null && key != "name" && key != "inputSchema") {
+      continue
+    }
+    out.set(key, key == "inputSchema" || key == "annotations" ? withoutNullKeys(value) : value)
+  }
+  return { kind: "map", map: out }
+}
+
+function optionalOf(tool: json.Value, key: string, kind: string): bool {
+  const found = wirecore.at(tool, key)
+  return found == null || found.kind == kind
+}
+
+function wellFormedTool(tool: json.Value): bool {
+  const name = wirecore.at(tool, "name")
+  const schema = wirecore.at(tool, "inputSchema")
+  return name != null && name.kind == "string" && schema != null && schema.kind == "map" && wirecore.text(schema, "type") == "object" && optionalOf(tool, "description", "string") && optionalOf(tool, "title", "string") && optionalOf(tool, "annotations", "map") && optionalOf(tool, "_meta", "map")
+}

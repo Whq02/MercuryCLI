@@ -1,0 +1,80 @@
+const DEFAULT_CONNECT_TIMEOUT_MS = 30000
+const DEFAULT_TOOL_TIMEOUT_MS = 100000000
+const LONG_CALL_LOG_INTERVAL_MS = 30000
+const MCP_TOOL_USE_ID_META_KEY = "mercury/toolUseId"
+const STDERR_FLUSH_BYTES = 1048576
+const INSTRUCTIONS_MAX_CHARS = 2048
+const TERMINAL_ERROR_LIMIT = 3
+const URL_ELICITATION_RETRIES = 3
+const MCP_LAUNCH_SPAWN_GRACE_MS = 1000
+const DEFAULT_MCP_CALL_IDLE_MINUTES = 10
+const DEFAULT_MCP_STDIO_MESSAGE_MB = 64
+
+function positive(raw: string | null, fallback: int): int {
+  if (raw == null) {
+    return fallback
+  }
+  const parsed = leadingInt(raw)
+  return parsed != null && parsed > 0 ? parsed : fallback
+}
+
+function leadingInt(raw: string): int | null {
+  let i = 0
+  while (i < raw.length && (raw[i] == " " || raw[i] == "\t" || raw[i] == "\n" || raw[i] == "\r")) {
+    i += 1
+  }
+  let negative = false
+  if (i < raw.length && (raw[i] == "-" || raw[i] == "+")) {
+    negative = raw[i] == "-"
+    i += 1
+  }
+  const start = i
+  let value = 0
+  while (i < raw.length && raw[i] >= "0" && raw[i] <= "9") {
+    value = value * 10 + raw.charCodeAt(i) - 48
+    i += 1
+  }
+  if (i == start) {
+    return null
+  }
+  return negative ? 0 - value : value
+}
+
+function connectTimeoutMs(): int uses shell {
+  return positive(flagRegistry.flagEnv("MERCURY_MCP_TIMEOUT_MS"), DEFAULT_CONNECT_TIMEOUT_MS)
+}
+
+function toolTimeoutMs(): int uses shell {
+  return positive(flagRegistry.flagEnv("MERCURY_MCP_TOOL_TIMEOUT_MS"), DEFAULT_TOOL_TIMEOUT_MS)
+}
+
+function mcpLaunchBudgetMs(): int uses shell {
+  return connectTimeoutMs() + MCP_LAUNCH_SPAWN_GRACE_MS
+}
+
+function mcpCallIdleLimitMs(): int uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_MCP_CALL_IDLE_MINUTES")
+  if (raw == null || raw.trim() == "") {
+    return DEFAULT_MCP_CALL_IDLE_MINUTES * 60000
+  }
+  const parsed = parseFloat(raw)
+  if (isNaN(parsed) || parsed < 0.0 || parsed > 1.0e12) {
+    return DEFAULT_MCP_CALL_IDLE_MINUTES * 60000
+  }
+  return Math.round(parsed * 60000.0)
+}
+
+function mcpStdioMaxMessageBytes(): int uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_MCP_STDIO_MESSAGE_MB")
+  const parsed = parseFloat(raw ?? "")
+  const megabytes = isNaN(parsed) || parsed <= 0.0 || parsed > 1.0e9 ? 64.0 : parsed
+  return Math.floor(megabytes * 1048576.0)
+}
+
+function mcpOversizedMessageWords(tool: string, serverName: string, limitBytes: int): string {
+  return prompts.mcpOversizedMessageWords(tool, serverName, textFormat.formatFileSize(limitBytes))
+}
+
+function getMcpServerConnectionBatchSize(): int uses shell {
+  return positive(flagRegistry.flagEnv("MERCURY_MCP_CONNECTION_BATCH"), 3)
+}

@@ -1,0 +1,47 @@
+type McpInstructionsDelta = { addedNames: string[], addedBlocks: string[], removedNames: string[] }
+
+type ClientSideInstruction = { serverName: string, block: string }
+
+function getMcpInstructionsDelta(told: string[], clientSideInstructions: ClientSideInstruction[]): McpInstructionsDelta | null {
+  let connected: string[] = []
+  let blocks: Map<string, string> = new Map()
+  for (const client of mcpClient.connections()) {
+    if (client.type != "connected") {
+      continue
+    }
+    connected.push(client.name)
+    const instructions = client.instructions
+    if (instructions != null && instructions != "") {
+      blocks.set(client.name, `## ${client.name}\n${instructions}`)
+    }
+  }
+  for (const side of clientSideInstructions) {
+    if (!connected.includes(side.serverName)) {
+      continue
+    }
+    const previous = blocks.get(side.serverName)
+    blocks.set(side.serverName, previous == null ? `## ${side.serverName}\n${side.block}` : `${previous}\n\n${side.block}`)
+  }
+  let addedNames: string[] = []
+  for (const name of blocks.keys()) {
+    if (!told.includes(name)) {
+      addedNames.push(name)
+    }
+  }
+  addedNames.sort((a, b) => tools.localeOrder(a, b))
+  let removedNames: string[] = []
+  for (const name of told) {
+    if (!connected.includes(name)) {
+      removedNames.push(name)
+    }
+  }
+  removedNames.sort()
+  if (addedNames.length == 0 && removedNames.length == 0) {
+    return null
+  }
+  let addedBlocks: string[] = []
+  for (const name of addedNames) {
+    addedBlocks.push(blocks.get(name) ?? "")
+  }
+  return { addedNames, addedBlocks, removedNames }
+}

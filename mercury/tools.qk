@@ -18,7 +18,7 @@ const APPLY: tool.Tool = { name: "apply", description: prompts.APPLY_DESCRIPTION
 
 function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock {
   let pool: tool.Tool[] = []
-  for (const t of toolList.TOOLS.sorted((a, b) => toolOrder.rank(a.name) - toolOrder.rank(b.name))) {
+  for (const t of all()) {
     if (seat != "" && crewmateBarredTools.ALL_CREWMATE_DISALLOWED_TOOLS.includes(t.name)) {
       continue
     }
@@ -60,9 +60,41 @@ function toolSearchOn(model: string, pool: tool.Tool[], form: string): bool uses
   return enabled
 }
 
+function all(): tool.Tool[] {
+  let pool: tool.Tool[] = []
+  let taken: string[] = []
+  const servers = MCPTool.tools()
+  for (const t of toolList.TOOLS.sorted((a, b) => toolOrder.rank(a.name) - toolOrder.rank(b.name))) {
+    if (t.name == ReadMcpResourceTool.TOOL.name) {
+      join(pool, taken, servers)
+    }
+    join(pool, taken, [t])
+  }
+  join(pool, taken, servers)
+  return pool
+}
+
+function join(mut pool: tool.Tool[], mut taken: string[], more: tool.Tool[]) {
+  for (const t of more) {
+    if (!taken.includes(t.name)) {
+      taken.push(t.name)
+      pool.push(t)
+    }
+  }
+}
+
+function localeOrder(a: string, b: string): int {
+  const x = a.toLowerCase()
+  const y = b.toLowerCase()
+  if (x != y) {
+    return x < y ? -1 : 1
+  }
+  return a == b ? 0 : a < b ? 1 : -1
+}
+
 function records(names: string[]): tool.Tool[] {
   let found: tool.Tool[] = []
-  for (const t of toolList.TOOLS.sorted((a, b) => toolOrder.rank(a.name) - toolOrder.rank(b.name))) {
+  for (const t of all()) {
     if (names.includes(t.name)) {
       found.push(t)
     }
@@ -71,10 +103,10 @@ function records(names: string[]): tool.Tool[] {
 }
 
 function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Target, model: string, offered: string[]): dialog.Part uses files, shell, screen, network, clock, random, secrets {
-  for (const t of toolList.TOOLS) {
+  for (const t of all()) {
     if (t.name == part.name) {
       try {
-        const checked = toolErrors.checked(t.name, tool.shape(t), json.parse(part.text))
+        const checked = toolErrors.checked(t.name, t.mcpInfo != null ? MCPTool.LOOSE_OBJECT : tool.shape(t), json.parse(part.text))
         if (checked.problem != "") {
           return dialog.result(part.id, cut(prompts.toolUseError(checked.problem)), true)
         }

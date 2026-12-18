@@ -1,0 +1,3 @@
+failure McpAuthError { serverName: string, message: string }
+
+failure McpToolCallError { message: string, mcpMeta: json.Value }
