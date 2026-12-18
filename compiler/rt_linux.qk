@@ -89,6 +89,12 @@ function link(h: int, existing: int, path: int): int {
   return retrying(0x250109, HERE, existing, HERE, path)
 }
 
+function spare(h: int, path: int): int {
+  const facts = rt_heap.alloc(h, 120)
+  const found = retrying(0x2b0089, path, facts, 0, 0)
+  return rt_heap.freed(h, facts, found < 0 ? found : load(facts + 32) * load(facts + 8))
+}
+
 function runnable(h: int, path: int): int {
   const facts = rt_heap.alloc(h, 256)
   const described = syscall(DESCRIBE, HERE, path, 0, KIND_ONLY, facts, 0)

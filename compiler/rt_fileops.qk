@@ -192,6 +192,10 @@ function symlink(h: int, target: int, path: int): int {
   return again < 0 ? again : rt_os.rename(h, beside + layout.TEXT, path + layout.TEXT)
 }
 
+function spare(h: int, path: int): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.spare(h, path + layout.TEXT)
+}
+
 function link(h: int, existing: int, path: int): int {
   return !plain(existing) || !plain(path) ? -2 : !rt_ospath.abroad(h, existing, false) || !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.link(h, existing + layout.TEXT, path + layout.TEXT)
 }

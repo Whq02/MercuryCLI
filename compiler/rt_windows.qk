@@ -1204,6 +1204,33 @@ function fresh(h: int): int {
   return 0
 }
 
+function spare(h: int, path: int): int {
+  const name = widen(h, path)
+  if (name == 0) {
+    return -2
+  }
+  const marks = syscall(GET_FILE_ATTRIBUTES, name, 0, 0, 0, 0, 0) & 0xffffffff
+  if (marks == 0xffffffff) {
+    return -2
+  }
+  if ((marks & 0x10) == 0) {
+    let end = 0
+    let cut = 0
+    while ((load(name + end) & 0xffff) != 0) {
+      const unit = load(name + end) & 0xffff
+      cut = unit == 92 || unit == 47 ? end : cut
+      end += 2
+    }
+    store8(name + cut, cut == 0 ? 46 : 0)
+    store8(name + cut + 1, 0)
+    store8(name + cut + 2, 0)
+    store8(name + cut + 3, 0)
+  }
+  const cell = rt_heap.alloc(h, 8)
+  const done = answered(syscall(DISK_FREE_SPACE, name, cell, 0, 0, 0, 0))
+  return rt_heap.freed(h, cell, done < 0 ? done : load(cell))
+}
+
 function runnable(h: int, path: int): int {
   const name = widen(h, path)
   const marks = name == 0 ? 0xffffffff : syscall(GET_FILE_ATTRIBUTES, name, 0, 0, 0, 0, 0) & 0xffffffff
@@ -1286,6 +1313,7 @@ const SET_FILE_TIME = 131
 const SET_CURRENT_DIRECTORY = 132
 const CREATE_SYMBOLIC_LINK = 133
 const CREATE_HARD_LINK = 134
+const DISK_FREE_SPACE = 135
 
 function chmod(h: int, path: int, bits: int): int {
   const name = widen(h, path)
