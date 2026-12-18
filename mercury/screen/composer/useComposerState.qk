@@ -80,6 +80,8 @@ type Composer = {
   peakLength: int,
   deferredSpace: bool,
   pasting: bool,
+  pasteChunks: string[],
+  pasteFlushAt: int,
   vim: useVimInput.Vim,
   workFocus: useComposerCompactFocus.CompactWorkFocus,
 }
@@ -100,6 +102,8 @@ function create(): Composer {
     peakLength: 0,
     deferredSpace: false,
     pasting: false,
+    pasteChunks: [],
+    pasteFlushAt: 0,
     vim: useVimInput.start(false),
     workFocus: "composer",
     mode: "prompt",

@@ -859,3 +859,4 @@ src/screen/composer/typeahead/fileSuggestion.ts -> mercury/screen/composer/typea
 src/screen/slack-suggestions/slackChannelSuggestions.ts -> mercury/screen/slack-suggestions/slackChannelSuggestions.qk (the MCP search runs in the chat's suggesting job; the call takes the server's own timeout)
 src/screen/composer/typeahead/ladder.ts -> mercury/screen/composer/typeahead/typeaheadLadder.qk (/sessions titles and Slack channels are asked of the suggesting job and show when it answers)
 src/screen/composer/typeahead/accept.ts -> mercury/screen/composer/typeahead/useTypeahead.qk (folded: accept* beside the ladder; composer.completed picks by the suggestion's id)
+src/screen/composer/usePasteHandler.ts -> mercury/screen/composer/usePasteHandler.qk (bracketed pastes come whole from keys.feed; an unbracketed burst over 800 characters or naming an image path joins a buffer flushed after 100 ms of quiet; the image reads stay in Chat.pastedImages)

@@ -1,0 +1,52 @@
+const QUIET_FLUSH_MS = 100
+
+type Wrapped = { composer: useComposerState.Composer, keys: keys.Key[] }
+
+function joinable(k: keys.Key): bool {
+  return (k.name == "text" && !k.ctrl && !k.alt) || (k.name == "enter" && !k.ctrl && !k.alt && !k.shift)
+}
+
+function wrappedOnInput(c: useComposerState.Composer, found: keys.Key[], windows: bool, now: int): Wrapped {
+  let out: keys.Key[] = []
+  let chunks = c.pasteChunks
+  let flushAt = c.pasteFlushAt
+  let i = 0
+  while (i < found.length) {
+    const k = found[i]
+    if (k.name == "paste") {
+      out.push(chunks.length > 0 ? { ...k, text: chunks.join("") + k.text } : k)
+      chunks = []
+      i += 1
+      continue
+    }
+    if (!joinable(k)) {
+      out.push(k)
+      i += 1
+      continue
+    }
+    let j = i
+    let run = ""
+    while (j < found.length && joinable(found[j])) {
+      run += found[j].name == "enter" ? "\r" : found[j].text
+      j += 1
+    }
+    if (chunks.length > 0 || run.length > imagePaste.PASTE_THRESHOLD || (run.length > 1 && useComposerAttachments.hasImageCandidate(run, windows))) {
+      chunks.push(run)
+      flushAt = now + QUIET_FLUSH_MS
+    } else {
+      for (let at = i; at < j; at += 1) {
+        out.push(found[at])
+      }
+    }
+    i = j
+  }
+  if (chunks.length > 0 && now >= flushAt) {
+    out.push({ name: "paste", text: chunks.join(""), ctrl: false, alt: false, shift: false })
+    chunks = []
+  }
+  return { composer: { ...c, pasteChunks: chunks, pasteFlushAt: flushAt, pasting: chunks.length > 0 || c.pasting }, keys: out }
+}
+
+function pendingFor(c: useComposerState.Composer, now: int): int {
+  return c.pasteChunks.length == 0 ? -1 : max(1, c.pasteFlushAt - now)
+}
