@@ -400,3 +400,4 @@ src/tools/crewmate/loadAgentsDir.ts -> mercury/tools/crewmate/loadAgentsDir.qk (
 src/tools/crewmate/crewmateLifecycle.ts -> mercury/tools/crewmate/crewmateLifecycle.qk (resolveAgentTools only; the rest of the lifecycle lives in crew.qk)
 src/tools/crewmate/built-in/mercuryCrewAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded: crewAgent)
 src/tools/kit/sqliteRowTarget.ts -> mercury/tools/kit/sqliteRowTarget.qk
+src/tools/shell/leaseTargets.ts -> mercury/tools/shell/leaseTargets.qk (not ported yet: shellLeaseDenial fails NotYet until crew/leases is ported, and the Bash check goes on as today's does when no lease is held)

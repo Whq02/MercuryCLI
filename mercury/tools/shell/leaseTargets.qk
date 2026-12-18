@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function shellLeaseDenial(command: string, powershell: bool, cwd: string): permissions.PermissionResult | null fails NotYet {
+  fail NotYet { asked: `the lease gate for the ${powershell ? "PowerShell" : "Bash"} command ${command} in ${cwd} waits for crew/leases and tools/shell/leaseTargets` }
+}
