@@ -417,3 +417,82 @@ function retireRequestedPark(runnerId: string): bool uses files, shell, screen, 
   }
   return retireConcourseSession(rec.sessionId, rec.parkRequestedBy ?? "daemon", rec.parkRequestedReason, true).outcome == "parked"
 }
+
+const HOSTLESS_RUNNER_GRACE_MS = 3000
+
+type LeftRunner = { runnerId: string, pid: int }
+
+function hosted(runnerId: string): bool {
+  return roster.has(runnerId).present
+}
+
+function mayBeLeftWithoutHost(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses shell {
+  const pid = rec.pid
+  if (rec.endedAt != null || rec.attachedAt != null || pid == null || rec.procStart == null) {
+    return false
+  }
+  if (pid <= 1 || pid == shell.self()) {
+    return false
+  }
+  return !hosted(rec.runnerId) && shell.alive(pid)
+}
+
+function pidsGoneToOthers(left: concourseRecord.ConcourseWorkerRecordV1[]): string[] uses files, shell {
+  let strangers: string[] = []
+  for (const rec of left) {
+    const birth = ownerWatch.getProcessStartToken(rec.pid ?? 0)
+    if (birth == "" || processSweep.tokenBinding(rec.procStart ?? null, birth) == "stranger") {
+      strangers.push(rec.runnerId)
+    }
+  }
+  return strangers
+}
+
+function treeAlive(pid: int, under: processTree.ProcessTreeMember[]): bool uses shell {
+  return shell.alive(pid) || under.some(member => shell.alive(member.pid))
+}
+
+function endRunnersLeftWithoutHost(graceMs: int): LeftRunner[] uses files, shell, clock, random, screen {
+  let ended: LeftRunner[] = []
+  const records = concourseStore.readSessionWorkers().values()
+  const strangers = pidsGoneToOthers(records.filter(rec => mayBeLeftWithoutHost(rec)))
+  for (const rec of records) {
+    if (!mayBeLeftWithoutHost(rec) || strangers.includes(rec.runnerId)) {
+      continue
+    }
+    const pid = rec.pid ?? 0
+    const procStart = rec.procStart ?? null
+    const under = processTree.readProcessTreeUnder(pid)
+    if (under == null) {
+      debugLog.logForDebugging(`[daemon] ${rec.runnerId} (pid ${pid}) has no host and is passed over: this daemon stands in its tree or its group, or the process table does not say where this daemon stands`, "debug")
+      continue
+    }
+    if (processSweep.tokenBinding(procStart, ownerWatch.getProcessStartToken(pid)) != "bound") {
+      continue
+    }
+    processGroup.endProcessTree(pid, "SIGTERM")
+    const until = clock.now() + graceMs
+    while (treeAlive(pid, under) && clock.now() < until) {
+      clock.sleep(50)
+    }
+    let gone = !shell.alive(pid)
+    if (!gone) {
+      const still = processSweep.tokenBinding(procStart, ownerWatch.getProcessStartToken(pid))
+      if (still == "bound") {
+        processGroup.endProcessTree(pid, "SIGKILL")
+        gone = !shell.alive(pid)
+      } else {
+        gone = still == "stranger"
+      }
+    }
+    for (const member of under) {
+      if (shell.alive(member.pid) && processSweep.tokenBinding(member.birth, processTree.readProcessBirth(member.pid)) == "bound") {
+        processGroup.endProcessTree(member.pid, "SIGKILL")
+      }
+    }
+    if (gone) {
+      ended.push({ runnerId: rec.runnerId, pid })
+    }
+  }
+  return ended
+}

@@ -174,10 +174,10 @@ function refusalWords(target: route.Target, model: string): string uses shell, r
   return light != model ? `${words} ${prompts.refusalLighter(light)}` : words
 }
 
-function passed(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+function passed(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   const sent = wireParams.wireParamsFor(target, request, road, true)
   const started = clock.now()
-  const reply = compatChatCallModel.observed(target, readStream.attempt(target, compatChatCallModel.prepared(target, sent.request), show, account, typed, road), clock.now())
+  const reply = compatChatCallModel.observed(target, readStream.attempt(target, compatChatCallModel.prepared(target, sent.request), show, account, typed, road, tries), clock.now())
   streamEvents.observeStreamEnd(sent.cacheRequest, reply, sent.turnOwning, sent.prefixKey)
   sessionCost.recordReply(request.model, reply, started)
   if (reply.parts.length > 0 || crew.halted(request.seat ?? "") || !thinkingDisplay.thinkingSummaryRefusedBy(sent.display, reply.fault)) {
@@ -185,7 +185,7 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   }
   const again = wireParams.wireParamsFor(target, request, road, false)
   const restarted = clock.now()
-  const plain = readStream.attempt(target, again.request, show, account, typed, road)
+  const plain = readStream.attempt(target, again.request, show, account, typed, road, tries)
   streamEvents.observeStreamEnd(again.cacheRequest, plain, again.turnOwning, again.prefixKey)
   sessionCost.recordReply(request.model, plain, restarted)
   thinkingDisplay.noteThinkingSummariesRefused(road)
@@ -320,7 +320,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   const startedAtMs = clock.now()
   let attempt = 1
   while (true) {
-    const reply = passed(target, asking, show, account, typed, road)
+    const reply = passed(target, asking, show, account, typed, road, attempt)
     const fault = reply.fault
     if (fault == null && target.family == "openai" && asking.effort != "") {
       qualificationStore.noteWireEffortAccepted(target.model, road.kind == "chatgpt" ? "chatgpt-subscription" : "api-key", asking.effort)

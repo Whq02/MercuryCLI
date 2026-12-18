@@ -208,6 +208,16 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   daemonRoster.makeDaemonRoster(dir, MAX_INFLIGHT)
   daemonRunState.atBootStep("the control key")
   daemonRunState.keyed(controlSocket.mintControlKey())
+  daemonRunState.atBootStep("the runners left without a host")
+  const left = park.endRunnersLeftWithoutHost(park.HOSTLESS_RUNNER_GRACE_MS)
+  if (left.length > 0) {
+    daemonLogStamp.say(`[daemon] ${left.length} runner${left.length == 1 ? "" : "s"} left by a daemon that died ${left.length == 1 ? "was" : "were"} ended: ${left.map(r => `${r.runnerId} (pid ${r.pid})`).join(", ")}; each session answers its next message on a fresh runner`)
+    try {
+      concourseDispatch.reconcileWorkingDispatches()
+    } catch (e: storeLock.LockBusy) {
+      debugLog.logForDebugging(`[daemon] working-dispatch reconcile after the left runners failed (non-fatal): ${e}`, "debug")
+    }
+  }
   daemonRunState.atBootStep("the control server")
   let plane = ""
   let listener = 0

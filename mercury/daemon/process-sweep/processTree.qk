@@ -1,0 +1,167 @@
+type ProcessTreeRow = { pid: int, ppid: int, pgid: int, birth: string | null, bornSecond: int | null }
+
+type ProcessTreeMember = { pid: int, birth: string }
+
+type LinuxTable = { rows: ProcessTreeRow[], notedSecond: int }
+
+const LINUX_CLOCK_TICKS_PER_SECOND = 100
+const TREE_ROW = regex.compile("^\\s*(\\d+)\\s+(\\d+)\\s+(\\d+)(?:\\s+(\\S.*?))?\\s*$", "")
+const DIGITS = regex.compile("^\\d+$", "")
+
+function parseProcessTreeRows(text: string): ProcessTreeRow[] uses files, shell {
+  let rows: ProcessTreeRow[] = []
+  for (const line of text.split("\n")) {
+    const m = regex.find(TREE_ROW, line, 0)
+    if (m == null) {
+      continue
+    }
+    const pid = int(regex.group(m, line, 1) ?? "")
+    const ppid = int(regex.group(m, line, 2) ?? "")
+    const pgid = int(regex.group(m, line, 3) ?? "")
+    if (pid == null || ppid == null || pgid == null) {
+      continue
+    }
+    const token = regex.group(m, line, 4)
+    const bornAt = token == null ? null : processSweep.parseProcessStartToken(token)
+    rows.push({ pid, ppid, pgid, birth: bornAt == null ? null : token, bornSecond: bornAt == null ? null : Math.floor(bornAt / 1000) })
+  }
+  return rows
+}
+
+function parseLinuxProcessStat(stat: string): ProcessTreeRow | null {
+  const opening = stat.indexOf("(")
+  const closing = stat.lastIndexOf(")")
+  if (opening < 0 || closing < opening) {
+    return null
+  }
+  const pid = int(stat.slice(0, opening).trim())
+  const fields = stat.slice(closing + 1).trim().split(" ").filter(field => field != "")
+  const ppid = int(fields[1] ?? "")
+  const pgid = int(fields[2] ?? "")
+  const ticks = fields[19] ?? null
+  if (pid == null || ppid == null || pgid == null || ticks == null || !regex.test(DIGITS, ticks)) {
+    return null
+  }
+  return { pid, ppid, pgid, birth: ticks, bornSecond: Math.floor((int(ticks) ?? 0) / LINUX_CLOCK_TICKS_PER_SECOND) }
+}
+
+function readLinuxProcessTree(): LinuxTable | null uses files {
+  const uptime = files.read("/proc/uptime") catch {
+    return null
+  }
+  const seconds = float(uptime.trim().split(" ")[0] ?? "")
+  if (seconds == null || Number.isNaN(seconds)) {
+    return null
+  }
+  const names = files.list("/proc") catch {
+    return null
+  }
+  let rows: ProcessTreeRow[] = []
+  for (const entry of names) {
+    if (!regex.test(DIGITS, entry.name)) {
+      continue
+    }
+    const stat = files.read(`/proc/${entry.name}/stat`) catch {
+      continue
+    }
+    const row = parseLinuxProcessStat(stat)
+    if (row != null) {
+      rows.push(row)
+    }
+  }
+  return { rows, notedSecond: Math.floor(seconds) }
+}
+
+function standsInTree(rows: ProcessTreeRow[], rootPid: int, own: int): bool {
+  return processGroup.processStandsInTree(rows.map(row => ({ pid: row.pid, ppid: row.ppid, pgid: row.pgid })), rootPid, own)
+}
+
+function descendantsIn(rows: ProcessTreeRow[], root: int): int[] {
+  let byParent: Map<int, int[]> = new Map()
+  for (const row of rows) {
+    byParent.set(row.ppid, [...(byParent.get(row.ppid) ?? []), row.pid])
+  }
+  let found: int[] = []
+  let queue = [...(byParent.get(root) ?? [])]
+  while (queue.length > 0) {
+    const pid = queue.pop() ?? root
+    if (pid == root || found.includes(pid)) {
+      continue
+    }
+    found.push(pid)
+    for (const kid of byParent.get(pid) ?? []) {
+      queue.push(kid)
+    }
+  }
+  return found
+}
+
+function processTreeUnder(rows: ProcessTreeRow[], rootPid: int, own: int): int[] {
+  if (rootPid <= 1 || standsInTree(rows, rootPid, own)) {
+    return []
+  }
+  let members = descendantsIn(rows, rootPid)
+  if (rows.some(row => row.pid == rootPid && row.pgid == rootPid)) {
+    for (const row of rows) {
+      if (row.pgid == rootPid && row.pid != rootPid && !members.includes(row.pid)) {
+        members.push(row.pid)
+      }
+    }
+  }
+  return members.filter(pid => pid > 1)
+}
+
+function processTreeMembers(rows: ProcessTreeRow[], rootPid: int, notedSecond: int, own: int): ProcessTreeMember[] | null {
+  if (!rows.some(row => row.pid == own) || standsInTree(rows, rootPid, own)) {
+    return null
+  }
+  let members: ProcessTreeMember[] = []
+  for (const pid of processTreeUnder(rows, rootPid, own)) {
+    const row = rows.find(each => each.pid == pid)
+    const birth = row?.birth ?? null
+    const born = row?.bornSecond ?? null
+    if (birth != null && born != null && born < notedSecond) {
+      members.push({ pid, birth })
+    }
+  }
+  return members
+}
+
+function readProcessTreeUnder(rootPid: int): ProcessTreeMember[] | null uses files, shell, clock {
+  const own = shell.self()
+  if (rootPid <= 1 || rootPid == own) {
+    return null
+  }
+  const probe = processes.processStartProbeKind()
+  if (probe == "win32-native") {
+    return processLiveness.getAncestorPids(own, 1).includes(rootPid) ? null : []
+  }
+  if (probe == "linux-proc") {
+    const table = readLinuxProcessTree()
+    return table == null ? null : processTreeMembers(table.rows, rootPid, table.notedSecond, own)
+  }
+  const notedSecond = Math.floor(clock.now() / 1000)
+  let rows: ProcessTreeRow[] = []
+  try {
+    const listed = shell.run("LC_ALL=C ps -A -o pid=,ppid=,pgid=,lstart=", 3000)
+    if (listed.code == 0) {
+      rows = parseProcessTreeRows(listed.stdout)
+    }
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    rows = []
+  }
+  return processTreeMembers(rows, rootPid, notedSecond, own)
+}
+
+function readProcessBirth(pid: int): string | null uses files, shell {
+  if (processes.processStartProbeKind() != "linux-proc") {
+    return ownerWatch.getProcessStartInstant(pid)
+  }
+  try {
+    return parseLinuxProcessStat(files.read(`/proc/${pid}/stat`))?.birth ?? null
+  } catch (e: NotFound) {
+    return ""
+  } catch (e: Denied) {
+    return null
+  }
+}

@@ -41,6 +41,51 @@ function usageFacts(history: dialog.Turn[], model: string): json.Value uses file
   return { kind: "map", map: out }
 }
 
+function truth(on: bool): json.Value {
+  return { kind: "bool", bool: on }
+}
+
+function heldAnthropicCredential(): bool uses secrets {
+  try {
+    return signin.credential("anthropic") != ""
+  } catch (e: modelaccess.Unsigned) {
+    return false
+  }
+}
+
+function identityFacts(): json.Value uses files, shell, secrets {
+  const subscribed = oauthLifecycle.subscribed()
+  const account = globalConfig.getGlobalConfig().oauthAccount
+  const organization = wirecore.text(account, "organizationRole")
+  const workspace = wirecore.text(account, "workspaceRole")
+  const consoleBilling = flagRegistry.flagEnabled("MERCURY_COST_WARNINGS") && !subscribed && heldAnthropicCredential() && organization != "" && workspace != "" && (organization == "admin" || organization == "billing" || workspace == "workspace_admin" || workspace == "workspace_billing")
+  const plan = oauthLifecycle.subscriptionType()
+  const claudeAiBilling = subscribed && (plan == "max" || plan == "pro" || organization == "admin" || organization == "billing" || organization == "owner" || organization == "primary_owner")
+  const email = subscribed ? wirecore.text(account, "emailAddress").trim() : ""
+  return { kind: "map", map: { firstPartyApi: truth(!subscribed), consoleBilling: truth(consoleBilling), claudeAiBilling: truth(claudeAiBilling), accountEmail: email == "" ? null : str(email) } }
+}
+
+function mcpRoster(): json.Value[] {
+  let rows: json.Value[] = []
+  let seen: string[] = []
+  for (const conn of mcpClient.connections()) {
+    if (seen.includes(conn.name)) {
+      continue
+    }
+    seen.push(conn.name)
+    let row: Map<string, json.Value> = new Map()
+    row.set("name", str(conn.name))
+    row.set("type", str(conn.type))
+    const error = conn.error
+    if (conn.type == "failed" && error != null && error != "") {
+      row.set("error", str(error))
+    }
+    row.set("toolCount", num(mcpClient.toolsOf(conn.name).length))
+    rows.push({ kind: "map", map: row })
+  }
+  return rows
+}
+
 function answerSessionFacts(): json.Value uses files, shell, screen, network, clock, random, secrets {
   while (runnerPorts.state().settling) {
     clock.sleep(5)
@@ -64,9 +109,9 @@ function answerSessionFacts(): json.Value uses files, shell, screen, network, cl
   let out: Map<string, json.Value> = new Map()
   out.set("model", { kind: "map", map: { effective: str(live.selector), setting: override == null ? null : str(override) } })
   out.set("usage", usageFacts(history, live.selector))
-  out.set("identity", { kind: "map", map: { firstPartyApi: { kind: "bool", bool: false }, consoleBilling: { kind: "bool", bool: false }, claudeAiBilling: { kind: "bool", bool: false }, accountEmail: null } })
-  out.set("skills", { kind: "list", list: [] })
-  out.set("mcp", { kind: "list", list: [] })
+  out.set("identity", identityFacts())
+  out.set("skills", { kind: "list", list: loadSkillsDir.skillsRosterOf(filesCwd.getOriginalCwd()) })
+  out.set("mcp", { kind: "list", list: mcpRoster() })
   out.set("permissionMode", str(live.mode))
   const target = live.target
   if (target != null) {
