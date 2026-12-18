@@ -1,0 +1,41 @@
+const WORKERS_AI_PAGE = "https://dash.cloudflare.com/?to=/:account/ai/workers-ai"
+const TOKEN_NAMES = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_AUTH_TOKEN"]
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  slotRun.open(run, WORKERS_AI_PAGE, "")
+  slotRun.say("On the Workers AI page, Use REST API makes a token and shows the Account ID.")
+  const accessToken = slotRun.ask(run, { name: "token", label: "Cloudflare API token", hint: "Use REST API \u{203a} Create a Workers AI API Token", secret: "masked" }).trim()
+  const account = cloudflareAiGatewaySignIn.askedAccount(run)
+  cloudflareAiGatewaySignIn.checked(run, account, accessToken, false)
+  return { accessToken, fields: { account } }
+}
+
+function ambient(env: Map<string, string>): slotStore.Ambient | null {
+  for (const envName of TOKEN_NAMES) {
+    const accessToken = (env.get(envName) ?? "").trim()
+    if (accessToken != "") {
+      const account = (env.get("CLOUDFLARE_ACCOUNT_ID") ?? "").trim()
+      if (!cloudflareAiGatewaySignIn.accountShaped(account)) {
+        return { login: null, envName, lacks: "CLOUDFLARE_ACCOUNT_ID with the Account ID" }
+      }
+      return { login: { accessToken, fields: { account } }, envName, lacks: "" }
+    }
+  }
+  return null
+}
+
+function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
+  return {
+    baseUrl: `${cloudflareAiGatewaySignIn.accountApi(login.fields?.get("account") ?? "")}/v1`,
+    dialect: "chat-completions",
+    models: [
+      { id: "@cf/zai-org/glm-5.3", contextWindow: 1048576, efforts: ["low", "high", "max"] },
+      { id: "@cf/deepseek-ai/deepseek-v4.1-flash-1017", contextWindow: 1048576, images: true, efforts: ["none", "low", "high", "max"] },
+      { id: "@cf/qwen/qwen3.8-27b", contextWindow: 262144, images: true, efforts: ["low", "medium", "xhigh"] },
+      { id: "@cf/openai/gpt-oss-120b", contextWindow: 128000 },
+      { id: "@cf/google/gemma-4-26b-a4b-it", contextWindow: 256000, images: true },
+      { id: "@cf/zai-org/glm-4.7-flash", contextWindow: 131072 }
+    ],
+    liveList: false
+  }
+}

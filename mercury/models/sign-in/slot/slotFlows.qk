@@ -61,3 +61,190 @@ function device(run: slotSignIn.Run, grant: slotSignIn.DeviceGrant): slotSignIn.
   })
   return { login: slotRenewals.loginOfAnswer(run, body, null), body, redirectUri: "" }
 }
+
+const ACCEPT_STEP_MS = 100
+
+type Waiting = { fd: int, port: int }
+
+function bound(redirect: slotSignIn.Loopback): Waiting uses network, random {
+  try {
+    return { fd: network.listen(redirect.host, redirect.port), port: redirect.port }
+  } catch (e: network.Taken | network.Untrusted) {
+  }
+  if (!(redirect.anyPort ?? false)) {
+    return { fd: -1, port: redirect.port }
+  }
+  for (let tries = 0; tries < 16; tries += 1) {
+    const pick = random.bytes(2)
+    const port = 49152 + (pick[0] * 256 + pick[1]) % 16384
+    try {
+      return { fd: network.listen(redirect.host, port), port }
+    } catch (e: network.Taken | network.Untrusted) {
+    }
+  }
+  return { fd: -1, port: redirect.port }
+}
+
+function pastedQuery(text: string): string | null {
+  if (text.includes("://")) {
+    return null
+  }
+  const bare = text.startsWith("?") ? text.slice(1) : text
+  for (const pair of bare.split("&")) {
+    if (pair.startsWith("code=") || pair.startsWith("error=")) {
+      return bare
+    }
+  }
+  return null
+}
+
+function codeOf(pasted: string, state: string, label: string, pkce: bool): string fails slotSignIn.Failed {
+  const text = pasted.trim()
+  const bare = pastedQuery(text)
+  const url = bare != null ? webUrl.parse(`https://pasted.invalid/?${bare}`) : text.includes("://") || text.includes("?") ? webUrl.parse(text) : null
+  const nothing: Map<string, string> = new Map()
+  const asked = url == null ? nothing : authCodeListener.query(url.search.startsWith("?") ? url.search.slice(1) : url.search)
+  const refused = asked.get("error") ?? ""
+  if (refused != "") {
+    fail slotSignIn.Failed { message: `${label} refused the sign-in in the browser (${refused}); start it again.` }
+  }
+  if (url == null && !pkce && !text.includes("#")) {
+    fail slotSignIn.Failed { message: `Paste the whole address the browser ended on: a code alone does not say which sign-in it belongs to. Start the ${label} sign-in again.` }
+  }
+  const halves = text.split("#")
+  const code = url == null ? halves[0] : asked.get("code") ?? ""
+  const echoed = url == null ? (halves.length > 1 ? halves[1] : state) : asked.get("state")
+  if (code == "") {
+    fail slotSignIn.Failed { message: `No code was found in what was pasted; start the ${label} sign-in again.` }
+  }
+  if (echoed != state) {
+    fail slotSignIn.Failed { message: `What was pasted belongs to another sign-in; start the ${label} sign-in again.` }
+  }
+  return code
+}
+
+function arrived(run: slotSignIn.Run, fd: int, path: string, state: string): string | null uses network fails slotSignIn.Failed {
+  const target = authCodeListener.asked(fd)
+  const mark = target.indexOf("?")
+  if ((mark < 0 ? target : target.slice(0, mark)) != path) {
+    authCodeListener.answer(fd, 404, "Not found.")
+    return null
+  }
+  const fields = authCodeListener.query(mark < 0 ? "" : target.slice(mark + 1))
+  const code = fields.get("code") ?? ""
+  const error = fields.get("error") ?? ""
+  if (fields.get("state") != state || (code == "" && error == "")) {
+    authCodeListener.answer(fd, 400, "This reply is not for the sign-in Mercury is waiting for.")
+    return null
+  }
+  if (error != "") {
+    authCodeListener.answer(fd, 200, `${run.label} did not authorize Mercury. Return to the terminal.`)
+    fail slotSignIn.Failed { message: `${run.label} refused the sign-in in the browser (${authCodeListener.visible(error)}); start it again.` }
+  }
+  authCodeListener.answer(fd, 200, `${run.label} is signed in. Return to the terminal.`)
+  return code
+}
+
+function caught(run: slotSignIn.Run, listener: Waiting, path: string, state: string, pkce: bool): string uses network, clock fails slotSignIn.Failed | slotSignIn.Stopped {
+  while (true) {
+    slotIo.sleep(run, 0)
+    const typed = slotCard.take()
+    if (typed != null && typed.trim() != "") {
+      slotScrub.hold(typed.trim())
+      return codeOf(typed, state, run.label, pkce)
+    }
+    if (listener.fd < 0) {
+      clock.sleep(ACCEPT_STEP_MS)
+      continue
+    }
+    let fd = -1
+    try {
+      fd = network.accept(listener.fd, ACCEPT_STEP_MS)
+    } catch (e: network.TimedOut) {
+      continue
+    } catch (e: network.Closed) {
+      fail slotSignIn.Failed { message: `${run.label}'s sign-in listener closed; start the sign-in again.` }
+    }
+    const code = arrived(run, fd, path, state)
+    if (code != null) {
+      return code
+    }
+  }
+}
+
+function closedOut(listener: Waiting) uses network {
+  slotCard.withdraw()
+  if (listener.fd >= 0) {
+    network.close(listener.fd)
+  }
+}
+
+function awaited(run: slotSignIn.Run, listener: Waiting, path: string, state: string, pkce: bool): string uses network, clock, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+  slotCard.asking({ label: listener.fd < 0 ? "Paste the address the browser ended on, or its code" : "If the browser cannot return here, paste the address it ended on", hint: "", masked: true, optional: listener.fd >= 0, choices: [] }, true)
+  slotRun.repaint()
+  try {
+    const got = caught(run, listener, path, state, pkce)
+    closedOut(listener)
+    return got
+  } catch (e: slotSignIn.Failed) {
+    closedOut(listener)
+    fail slotSignIn.Failed { message: e.message }
+  } catch (e: slotSignIn.Stopped) {
+    closedOut(listener)
+    fail slotSignIn.Stopped
+  }
+}
+
+function code(run: slotSignIn.Run, grant: slotSignIn.BrowserGrant): slotSignIn.GrantCode uses files, shell, network, clock, random, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+  const state = crypto.generateState()
+  const pkce = grant.pkce ?? true
+  const verifier = pkce ? crypto.generateCodeVerifier() : ""
+  if (verifier != "") {
+    slotIo.secret(verifier)
+  }
+  const loopback = grant.loopback
+  const unbound: Waiting = { fd: -1, port: 0 }
+  const listener = loopback == null ? unbound : bound(loopback)
+  const redirectUri = loopback == null ? grant.redirectUri ?? "" : `http://${loopback.host}:${listener.port}${loopback.path}`
+  let asked: string[][] = []
+  for (const pair of grant.authorizeParams ?? []) {
+    asked.push(pair)
+  }
+  for (const pair of [["response_type", "code"], ["client_id", grant.clientId], ["redirect_uri", redirectUri], ["state", state]]) {
+    asked = asked.filter(each => each[0] != pair[0])
+    asked.push(pair)
+  }
+  const scope = grant.scope ?? ""
+  if (scope != "") {
+    asked.push(["scope", scope])
+  }
+  if (verifier != "") {
+    asked.push(["code_challenge", crypto.generateCodeChallenge(verifier)])
+    asked.push(["code_challenge_method", "S256"])
+  }
+  slotRun.open(run, `${grant.authorizeUrl}${grant.authorizeUrl.includes("?") ? "&" : "?"}${percent.query(asked)}`, "")
+  const taken = awaited(run, listener, loopback?.path ?? "", state, pkce)
+  slotIo.secret(taken)
+  return { code: taken, state, redirectUri, verifier: verifier != "" ? verifier : null }
+}
+
+function browser(run: slotSignIn.Run, grant: slotSignIn.BrowserGrant): slotSignIn.GrantAnswer uses files, shell, network, clock, random, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+  const taken = code(run, grant)
+  let params: Map<string, string> = new Map()
+  for (const pair of grant.tokenParams ?? []) {
+    params.set(pair[0], pair[1])
+  }
+  params.set("grant_type", "authorization_code")
+  params.set("code", taken.code)
+  params.set("redirect_uri", taken.redirectUri)
+  params.set("client_id", grant.clientId)
+  const verifier = taken.verifier
+  if (verifier != null) {
+    params.set("code_verifier", verifier)
+  }
+  const answer = slotRenewals.post(run, grant.tokenUrl, params, grant.tokenBody == "json", new Map())
+  if (answer.status != 200 || wirecore.at(answer.body, "error") != null) {
+    fail slotSignIn.Failed { message: `${run.label} refused the code (${slotRenewals.refusedWith(answer)}); start the sign-in again.` }
+  }
+  return { login: slotRenewals.loginOfAnswer(run, answer.body, null), body: answer.body, redirectUri: taken.redirectUri }
+}

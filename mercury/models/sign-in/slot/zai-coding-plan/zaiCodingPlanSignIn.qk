@@ -1,0 +1,118 @@
+const CLIENT = "client_P8X5CMWmlaRO9gyO-KSqtg"
+const BIZ = "https://api.z.ai"
+const KEY_NAME = "mercury"
+
+function hosts(_fields: Map<string, string>): string[] {
+  return ["chat.z.ai", "zcode.z.ai", "api.z.ai"]
+}
+
+function textOf(value: json.Value): string | null {
+  return value != null && value.kind == "string" && value.string.trim() != "" ? value.string.trim() : null
+}
+
+function codeWords(code: json.Value): string {
+  if (code == null) {
+    return "undefined"
+  }
+  return code.kind == "string" ? code.string : json.stringify(code)
+}
+
+function unwrapped(body: json.Value, what: string): json.Value fails slotSignIn.Failed {
+  if (body == null || body.kind != "map" || (!body.map.has("code") && !body.map.has("success"))) {
+    return body
+  }
+  const code = wirecore.at(body, "code")
+  const success = wirecore.at(body, "success")
+  const fine = code == null || (code.kind == "int" && (code.int == 0 || code.int == 200)) || (code.kind == "string" && (code.string == "0" || code.string == "200"))
+  if ((success != null && success.kind == "bool" && !success.bool) || !fine) {
+    fail slotSignIn.Failed { message: `Z.AI did not ${what} (${textOf(wirecore.at(body, "msg")) ?? `code ${codeWords(code)}`}).` }
+  }
+  return body.map.has("data") ? wirecore.at(body, "data") : body
+}
+
+function called(run: slotSignIn.Run, url: string, what: string, token: string, body: string): json.Value uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  let headers: Map<string, string> = { accept: "application/json" }
+  if (body != "") {
+    headers.set("content-type", "application/json")
+  }
+  if (token != "") {
+    headers.set("authorization", `Bearer ${token}`)
+  }
+  const answer = slotIo.fetch(run, body == "" ? "GET" : "POST", url, headers, body)
+  if (answer.status < 200 || answer.status > 299) {
+    fail slotSignIn.Failed { message: `Z.AI did not ${what} (HTTP ${answer.status}).` }
+  }
+  return unwrapped(wirecore.parse(answer.text), what)
+}
+
+function keysOf(listed: json.Value): json.Value[] {
+  if (listed != null && listed.kind == "list") {
+    return listed.list
+  }
+  for (const field of ["list", "keys", "apiKeys", "records"]) {
+    const found = wirecore.at(listed, field)
+    if (found != null && found.kind == "list") {
+      return found.list
+    }
+  }
+  return []
+}
+
+function held(value: string | null, missing: string): string fails slotSignIn.Failed {
+  if (value == null) {
+    fail slotSignIn.Failed { message: missing }
+  }
+  slotIo.secret(value)
+  return value
+}
+
+function defaultOf(rows: json.Value[]): json.Value {
+  for (const row of rows) {
+    const named = wirecore.at(row, "isDefault")
+    if (named != null && named.kind == "bool" && named.bool) {
+      return row
+    }
+  }
+  return rows.length > 0 ? rows[0] : null
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  const granted = slotFlows.code(run, { authorizeUrl: "https://chat.z.ai/api/oauth/authorize", tokenUrl: "", clientId: CLIENT, redirectUri: "zcode://zai-auth/callback", pkce: false })
+  const exchanged = called(run, "https://zcode.z.ai/api/v1/oauth/token", "accept the sign-in", "", json.stringify({ provider: "zai", code: granted.code, redirect_uri: granted.redirectUri, state: granted.state }))
+  const oauth = held(textOf(wirecore.at(wirecore.at(exchanged, "zai"), "access_token")), "Z.AI answered the sign-in with no token; start it again.")
+  const who = textOf(wirecore.at(wirecore.at(exchanged, "user"), "email"))
+  const business = called(run, `${BIZ}/api/auth/z/login`, "open the account", "", json.stringify({ token: oauth }))
+  const biz = held(textOf(wirecore.at(business, "access_token")) ?? textOf(wirecore.at(business, "accessToken")), "Z.AI opened the account with no token; start the sign-in again.")
+  const customer = called(run, `${BIZ}/api/biz/customer/getCustomerInfo`, "read the account", biz, "")
+  const organization = defaultOf(wirecore.list(customer, "organizations"))
+  const project = defaultOf(wirecore.list(organization, "projects"))
+  const organizationId = textOf(wirecore.at(organization, "organizationId"))
+  const projectId = textOf(wirecore.at(project, "projectId"))
+  if (organizationId == null || projectId == null) {
+    fail slotSignIn.Failed { message: "Z.AI names no organization or project for this account, so no key was made." }
+  }
+  const keys = `${BIZ}/api/biz/v1/organization/${webUrl.encodeURIComponent(organizationId)}/projects/${webUrl.encodeURIComponent(projectId)}/api_keys`
+  let made: json.Value = null
+  for (const key of keysOf(called(run, keys, "list the account's API keys", biz, ""))) {
+    if (made == null && wirecore.text(key, "name") == KEY_NAME) {
+      made = key
+    }
+  }
+  if (made == null) {
+    made = called(run, keys, "make an API key", biz, json.stringify({ name: KEY_NAME }))
+  }
+  const apiKey = held(textOf(wirecore.at(made, "apiKey")), "Z.AI made no API key; start the sign-in again.")
+  const copied = called(run, `${keys}/copy/${webUrl.encodeURIComponent(apiKey)}`, "hand over the API key", biz, "")
+  const secretKey = held(textOf(wirecore.at(copied, "secretKey")), "Z.AI handed over no secret for the API key; start the sign-in again.")
+  const key = `${apiKey}.${secretKey}`
+  slotIo.secret(key)
+  return { accessToken: key, who }
+}
+
+function keep(login: slotSignIn.Login): string uses files, shell, clock, random, screen, secrets fails shell.NotStarted {
+  const trouble = signin.kept("zai", login.accessToken)
+  if (trouble == "") {
+    zaiCatalogue.remember("coding")
+  }
+  return trouble
+}
