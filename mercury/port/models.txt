@@ -646,3 +646,8 @@ src/models/roads/bedrock/bedrockAdapter.ts -> mercury/models/catalogue/modelOpti
 src/models/hosting/vendors/huggingface.ts -> mercury/models/hosting/vendors/huggingface.qk (whole but one piece: a 401 marks the sign-in for /logins huggingface again, where today's first asks hostHuggingfaceDispatchCredential to refresh it; the endpoint's own key and answer check (endpointKey, endpointAnswers) wait for worker.ts)
 src/models/roads/gemini/geminiAiPlan.ts -> mercury/models/roads/gemini/geminiAiPlan.qk (the token road, the authorize address, the ID token check and the revoke; the sign-in that calls them waits in geminiAccounts' AI plan leg)
 src/models/roads/gemini/geminiAiPlanRefusals.ts -> mercury/models/roads/gemini/geminiAiPlanRefusals.qk
+src/models/roads/account-slots/shapes.ts -> mercury/models/roads/account-slots/accountSlotsShapes.qk (each slot's removal; AccountSlot itself is mercury/models/roads/accountSlots.qk's, with its scope and removal; the Gemini AI plan's route comes with that plan's slot)
+src/models/roads/account-slots/signin.ts -> mercury/models/roads/account-slots/accountSlotsSignin.qk
+src/models/roads/account-slots/mainLoopIdentity.ts -> mercury/models/roads/account-slots/mainLoopIdentity.qk
+src/models/roads/account-slots/anthropic.ts -> mercury/models/roads/account-slots/accountSlotsAnthropic.qk (the time-bound expiry of a sign-in without a refresh token is read where a clock is held: the accounts view)
+src/models/roads/account-slots/removal.ts -> mercury/models/roads/account-slots/accountSlotsRemoval.qk (executeSlotRemoval; the global sign-out and the account-file reads stay in commands/verbs/auth's logout)
