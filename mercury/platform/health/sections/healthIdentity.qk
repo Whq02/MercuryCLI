@@ -2,7 +2,7 @@ function identityChecks(): healthReport.CheckSpec[] {
   return [
     { id: "build-identity", label: "Mercury build", run: () => buildIdentity() },
     { id: "client-contract", label: "Client contract", run: () => clientContract() },
-    healthReport.waitsFor("model-refusals", "Refused models", "models/roads/anthropic/modelRefusal.ts"),
+    { id: "model-refusals", label: "Refused models", run: () => refusedModels() },
     { id: "install-provenance", label: "Install provenance", run: () => installProvenanceRow() },
     { id: "command-on-path", label: "Command on PATH", run: () => commandOnPathRow() },
     { id: "artifact-signature", label: "Artifact signature", run: () => signatureRow("fast") },
@@ -121,4 +121,51 @@ function buildFresh(): healthReport.CheckResult uses files, shell, clock {
 
 function deployedAssets(): healthReport.CheckResult {
   return { status: "info", evidence: "no source checkout above the running bundle \u{2014} deployed-asset drift n/a" }
+}
+
+function refusedModels(): healthReport.CheckResult uses files, shell, clock {
+  const refusals = modelRefusal.standingModelRefusals()
+  if (refusals.length == 0) {
+    return { status: "info", evidence: "no model refused on any door in this session" }
+  }
+  const now = clock.now()
+  let status: "warn" | "info" = "info"
+  let evidence: string[] = []
+  let words: string[] = []
+  let fixes: string[] = []
+  for (const refusal of refusals) {
+    if (modelRefusal.modelRefusalHealthStatus(refusal, now) == "warn") {
+      status = "warn"
+    }
+    const kind = refusal.kind == "contract-floor" ? "minimum client version" : refusal.kind == "tier" ? "subscription tier" : "not served"
+    evidence.push(`${engineModel.renderModelName(refusal.id)} \u{b7} ${refusal.door} \u{b7} ${kind} \u{b7} seen ${healthCertCore.formatAge(now - refusal.seenAtMs)}`)
+    words.push(refusal.words)
+    const fix = `${modelRefusal.modelRefusalFix(refusal.kind, refusal.floor ?? null)}.`
+    if (!fixes.includes(fix)) {
+      fixes.push(fix)
+    }
+  }
+  const detail = `${words.join("\n")}${status == "info" ? "\nRefused model ids older than an hour are kept for reference only." : ""}`
+  if (status == "warn" && healthFix.healthFixEnabled()) {
+    return {
+      status, evidence: evidence.join("\n"), detail, fix: fixes.join("\n"),
+      remedy: {
+        plan: `forget the ${refusals.length} recorded model refusal${refusals.length == 1 ? "" : "s"} (derived evidence under the credential home; a refusal that recurs is recorded again)`,
+        class: "safe",
+        apply: () => forgotRefusals(),
+        verify: () => refusalsLeft()
+      }
+    }
+  }
+  return { status, evidence: evidence.join("\n"), detail, fix: fixes.join("\n") }
+}
+
+function forgotRefusals(): healthCertCore.RemedyOutcome uses files, shell {
+  const removed = modelRefusal.forgetModelRefusals()
+  return { ok: true, note: `${removed} record${removed == 1 ? "" : "s"} removed` }
+}
+
+function refusalsLeft(): healthCertCore.RemedyOutcome uses files, shell {
+  const left = modelRefusal.standingModelRefusals().length
+  return left == 0 ? { ok: true, note: "no model refusal stands" } : { ok: false, note: `${left} refusal record(s) still stand` }
 }
