@@ -87,23 +87,59 @@ function ruleCardText(toolName: string, changes: RuleChange[], reason: string): 
   return [lead].concat(blocks, why).join("\n")
 }
 
-door function askRuleCard(card: string, rules: AskedRule[], allowed: bool): RuleVerdict uses screen {
+const RULE_CARD_KEEP = "keepRule"
+
+let cards: Map<string, string> = new Map()
+
+door function holdCard(seat: string, card: string) {
+  cards.set(seat, card)
+}
+
+door function dropCard(seat: string) {
+  cards.delete(seat)
+}
+
+door function cardOf(seat: string): string | null {
+  return cards.get(seat)
+}
+
+function ruleCardAsk(seat: string): permissions.PermissionResult | null {
+  const card = cardOf(seat)
+  return card == null ? null : { behavior: "ask", message: card, decisionReason: { type: "safetyCheck", reason: card, operatorOnly: true } }
+}
+
+function checkPermissions(given: json.Value, _context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult {
+  return ruleCardAsk(seat) ?? { behavior: "allow", message: "", updatedInput: given }
+}
+
+function askRuleCard(t: tool.Tool, given: json.Value, card: string, rules: AskedRule[], use: tool.Use): RuleVerdict uses files, shell, screen, network, clock, random, secrets {
   const names = rules.map(ruleName).join(", ")
   const plural = rules.length > 1
-  if (allowed) {
+  const noOne = (why: string) => ({ ok: false, via: "", code: "user-asked-rule", message: `${names} ${plural ? "are rules" : "is a rule"} the user asked Mercury to remember and ${why}, so nothing changed \u{2014} the user changes ${plural ? "them" : "it"} ${mnemeCorrect.USER_ASKED_RULE_ROAD}` })
+  const kept: RuleVerdict = { ok: false, via: "", code: "user-kept-rule", message: `the user kept the ${plural ? "rules" : "rule"} \u{2014} ${names} ${plural ? "stay" : "stays"} as ${plural ? "they are" : "it is"}, word for word; nothing changed` }
+  if (permissionMode.modeBypassesPermissions(permissionDoor.toolPermissionContext().mode)) {
     return { ok: true, via: "sovereign", code: "", message: "" }
   }
-  if (!screen.canAsk()) {
-    return { ok: false, via: "", code: "user-asked-rule", message: `${names} ${plural ? "are rules" : "is a rule"} the user asked Mercury to remember and this session has no one to answer the card that changes it, so nothing changed \u{2014} the user changes ${plural ? "them" : "it"} ${mnemeCorrect.USER_ASKED_RULE_ROAD}` }
+  holdCard(use.seat, card)
+  const decision = toolExecution.canUseTool(t, given, use)
+  dropCard(use.seat)
+  if (decision.behavior == "allow") {
+    const keep = wirecore.at(decision.updatedInput ?? given, RULE_CARD_KEEP)
+    if (keep != null && keep.kind == "bool" && keep.bool) {
+      return kept
+    }
+    const reason = decision.decisionReason
+    return { ok: true, via: reason != null && reason.type == "bypassedAsk" ? "sovereign" : "card", code: "", message: "" }
   }
-  const away = chat.suspend()
-  screen.error(`${card}\ny changes it, anything else keeps it:`)
-  const reply = screen.readLine()
-  if (away) {
-    chat.resume()
+  if (decision.behavior == "deny") {
+    if (decision.unanswered == true) {
+      return noOne("nobody answered the card that changes it")
+    }
+    const reason = decision.decisionReason
+    if (reason != null && (reason.type == "asyncAgent" || reason.type == "mode")) {
+      return noOne("this session cannot put the card that changes it to the user")
+    }
+    return kept
   }
-  if (reply == "y") {
-    return { ok: true, via: "card", code: "", message: "" }
-  }
-  return { ok: false, via: "", code: "user-kept-rule", message: `the user kept the ${plural ? "rules" : "rule"} \u{2014} ${names} ${plural ? "stay" : "stays"} as ${plural ? "they are" : "it is"}, word for word; nothing changed` }
+  return noOne("this session has no one to answer the card that changes it")
 }
