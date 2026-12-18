@@ -103,11 +103,7 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   }
   const request = main.launch(opts)
   if (!headless) {
-    if (prompt != null) {
-      screen.error(cli.notBuilt("a prompt to start the chat with", "screen/chat (the chat's first message)"))
-      return 1
-    }
-    return main.ended(session(request, null, named != null, resumed.record, opts))
+    return main.ended(session(request, prompt != null && prompt.trim() != "" ? prompt : null, named != null, resumed.record, opts, true))
   }
   if (prompt == null) {
     const swallowed = bootFlags.refuseSwallowedPrompt(opts, argv.at(-1) ?? "")
@@ -120,10 +116,10 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
     screen.error(runMode ? runPrompt.refuseEmptyRunPrompt(opts) : "No prompt reached run: give one as the argument or on stdin")
     return runMode ? 2 : 1
   }
-  return main.ended(session(request, prompt, named != null, resumed.record, opts))
+  return main.ended(session(request, prompt, named != null, resumed.record, opts, false))
 }
 
-function session(request: main.Launch, prompt: string | null, named: bool, resumed: string, opts: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+function session(request: main.Launch, prompt: string | null, named: bool, resumed: string, opts: Map<string, string[]>, interactive: bool): int uses files, shell, screen, network, clock, random, secrets, memory {
   let chosen = resumed
   if (chosen == "" && prompt == null && request.message == null) {
     const landing = BootSplashScreen.BootSplashScreen()
@@ -167,7 +163,7 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
   if (!main.enroll()) {
     return 1
   }
-  if (prompt == null && request.message == null) {
+  if (request.message == null && (interactive || prompt == null)) {
     const sovereign = commandLine.on(opts, "sovereign")
     const mode = commandLine.text(opts, "mode")
     bootBirthFacts.setBootBirthFacts({
@@ -193,7 +189,7 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
     toolExecution.confine()
   }
   budgetGuard.armedBy(opts, clock.now())
-  return main.converse(opened.target, opened.selector, record, modelCommand.setting(opened.target, opened.selector, processState.getSessionSovereign()), { ...request, message: prompt ?? request.message })
+  return main.converse(opened.target, opened.selector, record, modelCommand.setting(opened.target, opened.selector, processState.getSessionSovereign()), interactive && prompt != null && request.message == null ? { ...request, opening: prompt } : { ...request, message: prompt ?? request.message })
 }
 
 function bare(word: string): bool {
