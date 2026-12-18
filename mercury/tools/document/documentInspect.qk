@@ -1,0 +1,338 @@
+const WORD = regex.compile("[\\p{L}\\p{N}\\p{M}]+(?:['\u{2019}.,:][\\p{L}\\p{N}\\p{M}]+)*", "u")
+const HEADING_STYLE = regex.compile("^Heading[1-6]$", "i")
+
+function words(text: string): int {
+  return regex.all(WORD, text).length
+}
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function num(n: int): json.Value {
+  return { kind: "int", int: n }
+}
+
+function bool(b: bool): json.Value {
+  return { kind: "bool", bool: b }
+}
+
+function list(items: json.Value[]): json.Value {
+  return { kind: "list", list: items }
+}
+
+function obj(fields: Map<string, json.Value>): json.Value {
+  return { kind: "map", map: fields }
+}
+
+function coreMetadata(archive: documentArchive.Archive): json.Value fails documentSchema.DocumentError {
+  let out: Map<string, json.Value> = new Map()
+  if (!documentArchive.has(archive, "docProps/core.xml")) {
+    return obj(out)
+  }
+  const core = documentArchive.xmlPart(archive, "docProps/core.xml")
+  const root = officeText.nodes(core, 0)
+  if (root.length == 0) {
+    return obj(out)
+  }
+  for (const k of officeText.nodes(core, root[0])) {
+    out.set(core.nodes[k].name, str(officeText.text(core, k)))
+  }
+  return obj(out)
+}
+
+function blockMap(blocks: documentSchema.Block[], mut out: Map<string, json.Value>) {
+  let outline: json.Value[] = []
+  let tables: json.Value[] = []
+  let images = 0
+  let breaks = 0
+  let texts: string[] = []
+  for (const b of blocks) {
+    switch (b.kind) {
+      case "heading": {
+        let entry: Map<string, json.Value> = new Map()
+        entry.set("level", num(b.level ?? 1))
+        entry.set("title", str(documentContent.plainInline(b.text)))
+        outline.push(obj(entry))
+        texts.push(documentContent.plainInline(b.text))
+      }
+      case "paragraph", "footnote":
+        texts.push(documentContent.plainInline(b.text))
+      case "list": {
+        let items: string[] = []
+        for (const t of b.items) {
+          items.push(documentContent.plainInline(t))
+        }
+        texts.push(items.join(" "))
+      }
+      case "table": {
+        let entry: Map<string, json.Value> = new Map()
+        entry.set("rows", num(b.rows.length))
+        let columns = 0
+        let cells: string[] = []
+        for (const row of documentContent.cellRows(b.rows)) {
+          columns = math.max(columns, row.length)
+          cells = cells.concat(row)
+        }
+        entry.set("columns", num(columns))
+        tables.push(obj(entry))
+        texts.push(cells.join(" "))
+      }
+      case "image":
+        images += 1
+        texts.push("")
+      case "pageBreak":
+        breaks += 1
+        texts.push("")
+    }
+  }
+  out.set("outline", list(outline))
+  out.set("tables", list(tables))
+  out.set("images", num(images))
+  out.set("pageBreaks", num(breaks))
+  out.set("wordCount", num(words(texts.join("\n"))))
+}
+
+function texts(doc: officeText.Doc, node: int): string {
+  let out = ""
+  for (const t of officeText.all(doc, node, "t")) {
+    out += officeText.text(doc, t)
+  }
+  return out
+}
+
+function inspectDocument(input: documentSchema.Input, io: documentCreate.Io): documentSchema.Product uses files, shell fails documentSchema.DocumentError {
+  const source = input.source
+  if (source == null || input.output != null) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_INSPECT_SOURCE_ONLY }
+  }
+  const bytes = io.read(source)
+  const format = documentCreate.extensionOf(source).slice(1)
+  let detail: Map<string, json.Value> = new Map()
+  detail.set("path", str(documentFiles.documentPath(source, io.cwd)))
+  detail.set("format", str(format))
+  detail.set("bytes", num(bytes.length))
+  detail.set("sha256", str(documentFiles.digest(bytes)))
+  let road = "document structure"
+  if (format == "pdf") {
+    let pdf: pdfText.PdfTextDocument = { pageCount: 0, pages: [], metadata: new Map() }
+    try {
+      pdf = pdfText.parsePdfText(bytes, mediaLimits.PDF_MAX_EXTRACT_SIZE)
+    } catch (e: pdfText.PdfTextRefusal) {
+      fail documentSchema.DocumentError { message: e.message }
+    }
+    detail.set("pages", num(pdf.pageCount))
+    let pageMap: json.Value[] = []
+    let all: string[] = []
+    let blankLayer = false
+    for (const page of pdf.pages) {
+      let entry: Map<string, json.Value> = new Map()
+      entry.set("page", num(page.pageNumber))
+      entry.set("hasTextLayer", bool(page.hasTextLayer))
+      entry.set("hasImages", bool(page.hasImages))
+      const blank = page.hasTextLayer && page.text.trim() == ""
+      blankLayer = blankLayer || blank
+      entry.set("wordCount", blank ? null : num(words(page.text)))
+      pageMap.push(obj(entry))
+      all.push(page.text)
+    }
+    detail.set("pageMap", list(pageMap))
+    detail.set("wordCount", blankLayer ? null : num(words(all.join("\n"))))
+    const structure = documentPdf.pdfStructure(bytes)
+    let outline: json.Value[] = []
+    for (const o of structure.outline) {
+      let entry: Map<string, json.Value> = new Map()
+      entry.set("level", num(o.level))
+      entry.set("title", str(o.title))
+      entry.set("page", o.page > 0 ? num(o.page) : null)
+      outline.push(obj(entry))
+    }
+    detail.set("outline", list(outline))
+    detail.set("images", num(structure.images))
+    detail.set("tables", null)
+    let metadata: Map<string, json.Value> = new Map()
+    for (const [key, value] of pdf.metadata) {
+      metadata.set(key, str(value))
+    }
+    detail.set("metadata", obj(metadata))
+    road = "PDF.js text extraction"
+  } else if (format == "docx") {
+    const archive = documentArchive.openDocumentArchive(bytes, source)
+    const doc = documentArchive.xmlPart(archive, "word/document.xml")
+    let levels: Map<string, int> = new Map()
+    if (documentArchive.has(archive, "word/styles.xml")) {
+      const styles = documentArchive.xmlPart(archive, "word/styles.xml")
+      for (const style of officeText.all(styles, 0, "style")) {
+        const lvl = officeText.first(styles, style, "outlineLvl")
+        const id = officeText.attr(styles, style, "styleId") ?? ""
+        const value = lvl < 0 ? "" : officeText.attr(styles, lvl, "val") ?? ""
+        if (id != "" && value != "") {
+          levels.set(id, (int(value) ?? 0) + 1)
+        }
+      }
+    }
+    detail.set("pages", null)
+    let breaks = 0
+    for (const br of officeText.all(doc, 0, "br")) {
+      if (officeText.attr(doc, br, "type") == "page") {
+        breaks += 1
+      }
+    }
+    detail.set("pageBreaks", num(breaks))
+    let outline: json.Value[] = []
+    let paragraphs: string[] = []
+    for (const p of officeText.all(doc, 0, "p")) {
+      paragraphs.push(texts(doc, p))
+      const styleNode = officeText.first(doc, p, "pStyle")
+      const style = styleNode < 0 ? "" : officeText.attr(doc, styleNode, "val") ?? ""
+      const explicitNode = officeText.first(doc, p, "outlineLvl")
+      const explicit = explicitNode < 0 ? "" : officeText.attr(doc, explicitNode, "val") ?? ""
+      let level = -1
+      if (explicit != "") {
+        level = (int(explicit) ?? -1) + 1
+      } else {
+        const known = levels.get(style)
+        if (known != null) {
+          level = known
+        } else if (regex.test(HEADING_STYLE, style)) {
+          level = int(style.slice(style.length - 1)) ?? -1
+        }
+      }
+      if (level >= 0 && level <= 6) {
+        let entry: Map<string, json.Value> = new Map()
+        entry.set("level", num(level))
+        entry.set("title", str(texts(doc, p)))
+        outline.push(obj(entry))
+      }
+    }
+    detail.set("outline", list(outline))
+    let tables: json.Value[] = []
+    for (const table of officeText.all(doc, 0, "tbl")) {
+      const rows = officeText.all(doc, table, "tr")
+      let columns = 0
+      for (const r of rows) {
+        columns = math.max(columns, officeText.all(doc, r, "tc").length)
+      }
+      let entry: Map<string, json.Value> = new Map()
+      entry.set("rows", num(rows.length))
+      entry.set("columns", num(columns))
+      tables.push(obj(entry))
+    }
+    detail.set("tables", list(tables))
+    detail.set("images", num(officeText.all(doc, 0, "blip").length))
+    detail.set("wordCount", num(words(paragraphs.join("\n"))))
+    detail.set("metadata", coreMetadata(archive))
+    detail.set("pagination", str(prompts.DOCUMENT_DOCX_PAGINATION))
+  } else if (format == "pptx") {
+    const archive = documentArchive.openDocumentArchive(bytes, source)
+    const slides = documentArchive.presentationSlides(archive)
+    let outline: json.Value[] = []
+    let tables: json.Value[] = []
+    let images = 0
+    let wordCount = 0
+    for (let i = 0; i < slides.length; i += 1) {
+      const doc = documentArchive.xmlPart(archive, slides[i])
+      let titles: string[] = []
+      for (const shape of officeText.all(doc, 0, "sp")) {
+        let isTitle = false
+        for (const ph of officeText.all(doc, shape, "ph")) {
+          const kind = officeText.attr(doc, ph, "type") ?? ""
+          isTitle = isTitle || kind == "title" || kind == "ctrTitle"
+        }
+        if (isTitle) {
+          for (const t of officeText.all(doc, shape, "t")) {
+            titles.push(officeText.text(doc, t))
+          }
+        }
+      }
+      if (titles.join(" ") != "") {
+        let entry: Map<string, json.Value> = new Map()
+        entry.set("page", num(i + 1))
+        entry.set("title", str(titles.join(" ")))
+        outline.push(obj(entry))
+      }
+      for (const table of officeText.all(doc, 0, "tbl")) {
+        let entry: Map<string, json.Value> = new Map()
+        entry.set("page", num(i + 1))
+        entry.set("rows", num(officeText.all(doc, table, "tr").length))
+        entry.set("columns", num(officeText.all(doc, table, "gridCol").length))
+        tables.push(obj(entry))
+      }
+      images += officeText.all(doc, 0, "blip").length
+      let paragraphs: string[] = []
+      for (const p of officeText.all(doc, 0, "p")) {
+        paragraphs.push(texts(doc, p))
+      }
+      wordCount += words(paragraphs.join("\n"))
+    }
+    detail.set("pages", num(slides.length))
+    detail.set("outline", list(outline))
+    detail.set("tables", list(tables))
+    detail.set("images", num(images))
+    detail.set("wordCount", num(wordCount))
+    detail.set("metadata", coreMetadata(archive))
+  } else if (format == "xlsx") {
+    const book = documentWorkbook.readBook(bytes, source)
+    let tables: json.Value[] = []
+    let wordCount = 0
+    let images = 0
+    for (const sheet of book.sheets) {
+      for (const cell of sheet.cells) {
+        wordCount += words(cell.text)
+      }
+      let entry: Map<string, json.Value> = new Map()
+      entry.set("name", str(sheet.name))
+      entry.set("rows", num(sheet.rowCount))
+      entry.set("columns", num(sheet.columnCount))
+      entry.set("tables", num(sheet.tables))
+      tables.push(obj(entry))
+      images += sheet.images
+    }
+    detail.set("pages", null)
+    detail.set("outline", list([]))
+    detail.set("tables", list(tables))
+    detail.set("images", num(images))
+    detail.set("wordCount", num(wordCount))
+    let metadata: Map<string, json.Value> = new Map()
+    if (book.title != "") {
+      metadata.set("title", str(book.title))
+    }
+    if (book.creator != "") {
+      metadata.set("author", str(book.creator))
+    }
+    if (book.subject != "") {
+      metadata.set("subject", str(book.subject))
+    }
+    detail.set("metadata", obj(metadata))
+  } else if (format == "csv") {
+    let table: string[][] = []
+    try {
+      table = documentContent.parseCsv(bytes)
+    } catch (e: documentContent.CsvError) {
+      fail documentSchema.DocumentError { message: e.message }
+    }
+    let columns = 0
+    let cells: string[] = []
+    for (const row of table) {
+      columns = math.max(columns, row.length)
+      cells = cells.concat(row)
+    }
+    let entry: Map<string, json.Value> = new Map()
+    entry.set("rows", num(table.length))
+    entry.set("columns", num(columns))
+    detail.set("pages", null)
+    detail.set("outline", list([]))
+    detail.set("tables", list([obj(entry)]))
+    detail.set("images", num(0))
+    detail.set("wordCount", num(words(cells.join(" "))))
+    detail.set("metadata", obj(new Map()))
+  } else if (format == "md" || format == "markdown" || format == "html" || format == "htm") {
+    const text = format == "html" || format == "htm" ? documentConvert.htmlMarkdown(bytes) : bytes
+    detail.set("pages", null)
+    blockMap(documentContent.markdownBlocks(text), detail)
+    detail.set("metadata", obj(new Map()))
+  } else {
+    fail documentSchema.DocumentError { message: prompts.documentUnsupportedInspect(format) }
+  }
+  return { files: [], road, detail: obj(detail) }
+}
