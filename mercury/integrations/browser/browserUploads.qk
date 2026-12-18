@@ -46,7 +46,7 @@ function walk(at: string, real: string, parts: string[], mut seen: string[], mut
     let childParts = parts.slice(0)
     childParts.push(name)
     let childReal = ""
-    let stat: files.Stat = { kind: "other", size: 0, modified: 0, mode: 0, accessed: 0, changed: 0, created: 0, device: 0, inode: 0, links: 0, owner: 0 }
+    let stat: files.Stat = { kind: "other", size: 0, modified: 0, mode: 0, accessed: 0, changed: 0, created: 0, device: 0, inode: 0, links: 0, owner: 0, blocks: 0 }
     try {
       childReal = files.realpath(paths.join(style(), real, name))
       stat = files.stat(childReal)
@@ -88,7 +88,7 @@ function resolveUploadSources(given: string[], cwd: string): Resolved uses files
       } catch (e: files.Denied) {
       }
       let real = ""
-      let stat: files.Stat = { kind: "other", size: 0, modified: 0, mode: 0, accessed: 0, changed: 0, created: 0, device: 0, inode: 0, links: 0, owner: 0 }
+      let stat: files.Stat = { kind: "other", size: 0, modified: 0, mode: 0, accessed: 0, changed: 0, created: 0, device: 0, inode: 0, links: 0, owner: 0, blocks: 0 }
       try {
         real = files.realpath(at)
         stat = files.stat(real)

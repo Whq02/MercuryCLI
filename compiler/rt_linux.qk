@@ -245,7 +245,18 @@ function described(h: int, facts: int): int {
   rt_fileops.put(packed, 49, load(facts + 136))
   rt_fileops.put(packed, 57, load(facts + 32))
   rt_fileops.put(packed, 65, load(facts + 16) & 0xffffffff)
-  return rt_fileops.put(packed, 73, load(facts + 20) & 0xffffffff)
+  rt_fileops.put(packed, 73, load(facts + 20) & 0xffffffff)
+  return rt_fileops.put(packed, 81, load(facts + 48))
+}
+
+function truncate(h: int, path: int, size: int): int {
+  const fd = retrying(OPEN, HERE, path, 0x80001, 0)
+  if (fd < 0) {
+    return fd
+  }
+  const cut = retrying(TRUNCATE, fd, size, 0, 0)
+  close(fd)
+  return cut < 0 ? cut : 0
 }
 
 function chmod(h: int, path: int, bits: int): int {

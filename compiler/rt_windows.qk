@@ -1453,7 +1453,26 @@ function stated(h: int, fd: int): int {
   rt_fileops.put(packed, 41, (load(info + 4) - 116444736000000000) * 100)
   rt_fileops.put(packed, 49, load(info + 28) & 0xffffffff)
   rt_fileops.put(packed, 57, (load(info + 44) & 0xffffffff) << 32 | load(info + 48) & 0xffffffff)
-  return rt_fileops.put(packed, 65, load(info + 40) & 0xffffffff)
+  rt_fileops.put(packed, 65, load(info + 40) & 0xffffffff)
+  store(info, 0)
+  syscall(STANDARD_FACTS, fd, 1, info, 24, 0, 0)
+  return rt_fileops.put(packed, 81, load(info) >> 9)
+}
+
+const STANDARD_FACTS = 85
+
+function truncate(h: int, path: int, size: int): int {
+  const name = widen(h, path)
+  const fd = name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 0x40000000, 7, 0, 3, 0x80))
+  if (fd < 0) {
+    return fd
+  }
+  const cell = rt_heap.alloc(h, 8)
+  syscall(DEVICE_CONTROL, fd, 0x900c4, 0, 0, 0, 0, cell, 0)
+  rt_heap.free(h, cell)
+  const cut = jobTrim(fd, size)
+  close(fd)
+  return cut
 }
 
 const SET_FILE_ATTRIBUTES = 128
