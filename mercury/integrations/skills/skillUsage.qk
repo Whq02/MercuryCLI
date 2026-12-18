@@ -50,9 +50,9 @@ function getSkillUsageScore(skillName: string): float uses files, shell, clock {
   }
   const count = entry.map.get("usageCount")
   const last = entry.map.get("lastUsedAt")
-  let uses: float = 0.0
+  let total: float = 0.0
   if (count != null && count.kind == "int") {
-    uses = uses + count.int
+    total = total + count.int
   }
   let lastAt = 0
   if (last != null && last.kind == "int") {
@@ -61,5 +61,5 @@ function getSkillUsageScore(skillName: string): float uses files, shell, clock {
   const ageMs = math.max(0, clock.now() - lastAt)
   let age: float = 0.0
   age = age + ageMs
-  return uses * Math.max(RECENCY_FACTOR_FLOOR, Math.pow(0.5, age / 604800000.0))
+  return total * Math.max(RECENCY_FACTOR_FLOOR, Math.pow(0.5, age / 604800000.0))
 }
