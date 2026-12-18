@@ -578,7 +578,7 @@ src/screen/tool-views/transaction.tsx -> mercury/screen/tool-views/toolViewsOps.
 src/screen/tool-views/structure.tsx -> mercury/screen/tool-views/toolViewsOps.qk (folded)
 src/screen/tool-views/astSearch.tsx -> mercury/screen/tool-views/toolViewsAst.qk
 src/screen/tool-views/astEdit.tsx -> mercury/screen/tool-views/toolViewsAst.qk
-src/screen/tool-views/eval.tsx -> mercury/screen/tool-views/toolViewsEval.qk
+src/screen/tool-views/eval.tsx -> mercury/screen/tool-views/toolViewsQuick.qk (the view of `quick`, which takes a program and timeoutMs where Eval took code, language and title: its row heads with the program's first line and its result with `ran` and the chips, no language or cell; while it runs, `running… (Ns · timeout T)` without the output tail)
 src/screen/messages/Message.tsx -> mercury/screen/messages/Messages.qk (folded: draw dispatches a row to its message)
 src/screen/messages/MessageRow.tsx -> mercury/screen/messages/Messages.qk (folded: margins, plates, cursor band)
 src/screen/messages-list/transcript.ts -> mercury/screen/messages/Messages.qk (folded: compose, isAssistantContinuationRow)
