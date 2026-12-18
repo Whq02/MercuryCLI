@@ -414,10 +414,8 @@ function noteStep(opts: NoteStepOptions): NoteStepResult uses files, shell, cloc
     }
   }
   for (const ref of step.refs) {
-    let resolved: resourceContracts.ResourceResult = { state: "busy", resource: null, note: "" }
-    try {
-      resolved = resourceRegistry.resolveResource(ref, { owner: opts.owner, cwd: opts.from, engineModel: null, seat: opts.seat }).result
-    } catch (e: files.Locked) {
+    const resolved: resourceContracts.ResourceResult = resourceRegistry.resolveResource(ref, { owner: opts.owner, cwd: opts.from, engineModel: null, seat: opts.seat }).result catch (e: files.Locked) {
+      { state: "busy", resource: null, note: "" }
     }
     if (resolved.state != "ok") {
       return refused(`evidence ref ${ref} does not resolve (${resolved.state}${resolved.note != "" ? ` \u{2014} ${resolved.note.slice(0, 160)}` : ""}); every ref must resolve at note time`)
