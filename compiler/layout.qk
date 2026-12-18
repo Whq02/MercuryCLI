@@ -55,15 +55,16 @@ const ASKED = 1984
 const LOCKS = 1992
 const REALS = 0x7E0
 const COPIES = 0xFE0
-const WORD = 0x40
-const PAIR = 0x80
-const SCALAR = 0x100
-const QUIET = 0x200
-const LINK = 0x400
-const ISSUES = 0x800
-const ENDS = 0x1000
-const PRIVATE = 0x2000
-const TEXTS = 0x4000
+const OPERATION = 127
+const WORD = 0x80
+const PAIR = 0x100
+const SCALAR = 0x200
+const QUIET = 0x400
+const LINK = 0x800
+const ISSUES = 0x1000
+const ENDS = 0x2000
+const PRIVATE = 0x4000
+const TEXTS = 0x8000
 const SHOWN = "shown"
 
 type Door = { operation: int, name: string, takes: string[], gives: string, raiser: string, then: string, call: string, ask: string, last: bool, env: bool, own: bool, fixed: bool, subject: int, word: int }
@@ -129,6 +130,28 @@ function doors(): string[] {
     "58 screen.rows(): int scalar private",
     "59 files.stat(string): rt_fileops.Stat raise rt_files.fault then rt_fileops.facts quiet",
     "60 files.part(string, int, int): string raise rt_files.fault pair quiet",
+    "64 shell.self(): int scalar quiet",
+    "65 shell.uid(): int scalar quiet",
+    "66 shell.program(): string quiet",
+    "67 shell.alive(int): bool word scalar quiet",
+    "68 shell.pid(int): int word scalar quiet",
+    "69 shell.signal(int, string): bool word scalar",
+    "70 shell.signal.timed(int): string|null word quiet",
+    "71 shell.detach(string): int raise rt_shellfail.starting pair scalar env",
+    "72 shell.environ(): Map<string,string> then rt_args.variables quiet",
+    "73 files.lstat(string): rt_fileops.Stat raise rt_files.fault then rt_fileops.facts quiet",
+    "74 files.realpath(string): string raise rt_files.fault quiet",
+    "75 files.readlink(string): string raise rt_files.fault quiet",
+    "76 files.digest(string): string raise rt_files.fault quiet",
+    "77 files.chmod(string, int): void raise rt_files.fault pair",
+    "78 files.setTimes(string, int, int): void raise rt_files.fault pair",
+    "79 files.copy(string, string): rt_fileops.Stat raise rt_files.fault then rt_fileops.facts",
+    "80 files.sync(string): void raise rt_files.fault",
+    "81 memory.used(): int scalar quiet",
+    "82 memory.limit(): int scalar quiet",
+    "83 memory.installed(): int scalar quiet",
+    "84 network.peer(int): rt_network.Peer then rt_network.who word quiet",
+    "85 screen.isTerminal.timed(string): bool scalar quiet",
     "11 network.now(): int scalar quiet own",
     "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
     "34 network.judged(int[][]): int[][]|null quiet own"
@@ -162,33 +185,11 @@ function direct(): string[] {
     "0 network.taken(int): int call rt_handles.take own",
     "0 jobs.kept(job): int call rt_handles.keepJob",
     "0 jobs.taken(int): job call rt_handles.takeJob",
-    "0 memory.limit(): int call rt_heap.limit",
     "0 memory.limit.timed(int): void call rt_heap.limited",
-    "0 memory.used(): int call rt_heap.used",
-    "0 memory.installed(): int call rt_os.installed",
     "0 files.lock(string): int raise rt_files.locking call rt_fileops.lock",
-    "0 files.lstat(string): rt_fileops.Stat raise rt_files.fault call rt_fileops.lstat then rt_fileops.facts",
-    "0 files.chmod(string, int): void raise rt_files.fault call rt_fileops.chmod",
-    "0 files.sync(string): void raise rt_files.fault call rt_fileops.sync",
-    "0 files.realpath(string): string raise rt_files.fault call rt_fileops.realpath",
-    "0 files.readlink(string): string raise rt_files.fault call rt_fileops.readlink",
-    "0 files.setTimes(string, int, int): void raise rt_files.fault call rt_fileops.setTimes",
-    "0 files.copy(string, string): rt_fileops.Stat raise rt_files.fault call rt_fileops.copy then rt_fileops.facts",
-    "0 files.digest(string): string raise rt_files.fault call rt_fileops.digest",
     "0 files.chdir(string): void raise rt_files.fault call rt_fileops.chdir",
-    "0 screen.isTerminal.timed(string): bool call rt_screen.stream",
     "0 files.unlock(int): void call rt_fileops.unlock",
-    "0 shell.self(): int call rt_os.self",
-    "0 shell.uid(): int call rt_os.user",
-    "0 shell.program(): string call rt_os.program",
-    "0 shell.pid(int): int call rt_heldprocess.pid",
-    "0 shell.alive(int): bool call rt_os.alive",
-    "0 shell.signal(int, string): bool call rt_heldprocess.signal",
-    "0 shell.signal.timed(int): string|null call rt_heldprocess.died",
-    "0 network.peer(int): rt_network.Peer call rt_network.peer then rt_network.who",
     "0 shell.asked(): string|null call rt_heldprocess.asked",
-    "0 shell.detach(string): int raise rt_shellfail.starting call rt_heldprocess.detach pair env",
-    "0 shell.environ(): Map<string,string> call rt_os.environ then rt_args.variables",
     "0 shell.setenv(string, string|null): void call rt_args.set"
   ]
 }

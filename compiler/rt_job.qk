@@ -695,7 +695,7 @@ function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
         store(load(state + OPEN) + HARD, 1)
       }
     }
-    return parks(h, operation & 63, a, b) ? 0 : rt_door.perform(h, operation & 63, a, b)
+    return parks(h, operation & layout.OPERATION, a, b) ? 0 : rt_door.perform(h, operation & layout.OPERATION, a, b)
   }
   const result = rt_journal.call(h, load(load(state + CURRENT) + ID), operation, a, b)
   const pending = load(state + PENDING)

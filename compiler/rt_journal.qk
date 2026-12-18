@@ -95,7 +95,7 @@ function begin(h: int, args: int, program: int): int {
 }
 
 function call(h: int, task: int, word: int, a: int, b: int): int {
-  const operation = word & 63
+  const operation = word & layout.OPERATION
   const j = load(h + STATE)
   pendingEnd(h, j)
   if ((word & layout.ENDS) != 0 && settle(h, j) == 0 && load(j + AT) == load(j + LIMIT)) {
@@ -206,7 +206,7 @@ function recorded(h: int, frame: int, word: int): int {
     const result = load(at + 8)
     return (scalar || result < 0) ? result : rt_codec.damaged()
   }
-  return scalar ? rt_codec.damaged() : due(h, at, end, rt_list.get(load(load(h + STATE) + KINDS), word & 63))
+  return scalar ? rt_codec.damaged() : due(h, at, end, rt_list.get(load(load(h + STATE) + KINDS), word & layout.OPERATION))
 }
 
 function due(h: int, at: int, end: int, kinds: int): int {
@@ -232,8 +232,8 @@ function fits(value: int, kinds: int): bool {
 }
 
 function table(h: int): int {
-  const kinds = rt_list.make(h, 0, 64)
-  for (let i = 0; i < 64; i += 1) {
+  const kinds = rt_list.make(h, 0, layout.OPERATION + 1)
+  for (let i = 0; i <= layout.OPERATION; i += 1) {
     rt_list.push(h, kinds, NOTHING)
   }
   for (const row of layout.doors()) {
@@ -315,7 +315,7 @@ function seek(h: int, task: int, operation: int, first: int, second: int, flush:
   }
   rt_share.lose(h, prompt)
   if (!same(past, ask, size)) {
-    return wrong()
+    return strayed(operation)
   }
   rt_heap.free(h, ask)
   const after = take(h, j)
@@ -580,6 +580,18 @@ function damaged(): int {
 
 function wrong(): int {
   return stop(0x203a64726f636572, 0x727020676e6f7277, 0xa6d6172676f, 22)
+}
+
+function strayed(operation: int): int {
+  const line = `record: wrong program at ${operation == FUNCTION ? "a door function" : layout.named(operation)}\n`
+  const page = rt_os.reserve(line.length)
+  if (page != 0) {
+    for (let i = 0; i < line.length; i += 1) {
+      store8(page + i, line.charCodeAt(i))
+    }
+    rt_stream.send(2, page, line.length)
+  }
+  return rt_os.leave(70)
 }
 
 function stop(first: int, second: int, third: int, size: int): int {
