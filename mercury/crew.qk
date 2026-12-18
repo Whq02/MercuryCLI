@@ -879,16 +879,23 @@ door function enqueue(name: string, prompt: string) {
 
 door function nextOrEnd(name: string): string {
   const next = queued.get(name)
+  const agent = agents.get(name)
   if (next != null) {
     queued.delete(name)
     halts.delete(name)
     cuts.delete(name)
+    if (agent != null && agent.stopReason != "") {
+      agents.set(name, { ...agent, status: "running", stopReason: "" })
+    }
     return next
   }
   const said = queued.get(`say:${name}`)
   if (said != null && !halts.has(name)) {
     queued.delete(`say:${name}`)
     queued.set(`turn:${name}`, "operator")
+    if (agent != null && agent.stopReason != "") {
+      agents.set(name, { ...agent, status: "running", stopReason: "" })
+    }
     return said
   }
   seats.delete(name)

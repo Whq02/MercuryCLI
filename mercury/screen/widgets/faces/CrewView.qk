@@ -28,8 +28,12 @@ function crewRowWidths(width: int, cells: string[]): Widths {
 }
 
 function crewRowStatus(facts: crewFacts.CrewmateFacts): RowStatus {
-  const status = crewFacts.crewStatusWords(facts)
-  return { status, cell: facts.state == "paused" ? "paused" : status, waitingOn: null }
+  const seat = boardStore.seats().find(each => each.agent == facts.id)
+  const lost = seat != null && seat.state == "parked" && seat.wakeProblem != null
+  const wait = seat?.wait
+  const waitingOn = !lost && facts.status == "completed" && seat != null && seat.state == "parked" && wait != null ? `waiting on ${boardStore.waitWords(wait.predicate)}` : null
+  const status = lost ? "parked \u{b7} worktree missing" : waitingOn != null ? "parked" : crewFacts.crewStatusWords(facts)
+  return { status, cell: facts.state == "paused" ? "paused" : status, waitingOn }
 }
 
 function rowsOf(state: AppStateStore.AppState): Row[] {

@@ -8,7 +8,8 @@ const OWNER_HEAD = "[owner]"
 type Ref = { uri: string, digest: string }
 type Predicate = { kind: "seat" | "about" | "kind" | "team", agent: string, name: string, subject: string, value: string, team: string }
 type Wait = { eventId: string, seq: int, version: int, predicate: Predicate, standing: bool }
-type Seat = { agent: string, name: string, team: string, captain: bool, state: "running" | "parked", wait: Wait | null }
+type WakeProblem = { kind: "worktree-missing", path: string }
+type Seat = { agent: string, name: string, team: string, captain: bool, state: "running" | "parked", wait: Wait | null, wakeProblem?: WakeProblem }
 type Principal = { agent: string, name: string }
 type Lifecycle = { kind: "" | "launched" | "joined" | "parked" | "done", event: string, result: string }
 type Post = { clientOpId: string, kind: string, text: string, threadId: string, replyTo: string, corrects: string, taskId: string, about: string, mentions: string[], relatedTasks: string[], files: string[], refs: Ref[], lifecycle: Lifecycle, payloads?: json.Value[] }
@@ -63,6 +64,7 @@ type Board = {
   wakeEvents: WakeEvent[],
   claims: Map<string, string>,
   notices: Notice[],
+  problems?: Map<string, WakeProblem>,
   chat: Chat,
   screenCursor: int,
   leadPainted: int,
@@ -214,7 +216,12 @@ function seatsOf(b: Board): Seat[] {
   for (const one of b.members) {
     if (one.enrolled) {
       const team = teamOf(b, one.agent)
-      out.push({ agent: one.agent, name: one.name, team, captain: team != "" && captainOf(b, team) == one.agent, state: seatState(b, one.agent), wait: b.waits.get(one.agent) })
+      let seat: Seat = { agent: one.agent, name: one.name, team, captain: team != "" && captainOf(b, team) == one.agent, state: seatState(b, one.agent), wait: b.waits.get(one.agent) }
+      const problem = b.problems?.get(one.agent)
+      if (problem != null) {
+        seat.wakeProblem = problem
+      }
+      out.push(seat)
     }
   }
   return out
@@ -1180,6 +1187,29 @@ door function running(agent: string) {
     }
   }
   board.claims.delete(agent)
+  board.problems?.delete(agent)
+}
+
+door function holdWake(wake: Wake, reason: string, problem: WakeProblem | null): bool {
+  if (board.claims.get(wake.agent) != wake.eventId) {
+    return false
+  }
+  let name = wake.agent
+  for (const one of board.members) {
+    if (one.agent == wake.agent) {
+      name = one.name
+    }
+  }
+  const id = `notice:wake:${wake.agent}:${wake.eventId}`
+  if (!board.notices.some(notice => notice.id == id)) {
+    board.notices.push({ id, recipient: LEAD, text: `${name}: The board resume did not start: ${reason} The lead can use ResumeCrewmate.` })
+  }
+  if (problem != null) {
+    let problems = board.problems ?? new Map()
+    problems.set(wake.agent, problem)
+    board.problems = problems
+  }
+  return true
 }
 
 door function wakes(): Wake[] {
@@ -1203,6 +1233,9 @@ door function release(agent: string) {
 }
 
 door function leadWakeDue(): bool {
+  if (board.notices.some(notice => notice.recipient == LEAD && notice.id.startsWith("notice:wake:"))) {
+    return true
+  }
   for (const delivery of board.deliveries) {
     if (delivery.recipient == LEAD && delivery.mode == "mention-wake-body" && delivery.state == "pending" && !board.seen.has(seenKey(LEAD, delivery.event))) {
       return true
