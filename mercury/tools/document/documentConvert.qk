@@ -1,0 +1,292 @@
+const SCHEME = regex.compile("^[a-z][a-z0-9+.-]*:", "i")
+
+type Source = { blocks: documentSchema.Block[], road: string, warnings: string[] }
+
+function handlePdf(input: documentSchema.Input, io: documentCreate.Io): documentSchema.Product uses files, shell, clock fails documentSchema.DocumentError {
+  const now = clock.now()
+  const output = input.output
+  if (input.op == "merge") {
+    const sources = input.sources ?? []
+    if (sources.length == 0 || output == null) {
+      fail documentSchema.DocumentError { message: prompts.DOCUMENT_MERGE_NEEDS }
+    }
+    let bytes: string[] = []
+    for (const source of sources) {
+      bytes.push(io.read(source))
+    }
+    return { road: "pdf-lib merge", files: [{ path: documentFiles.documentPath(output, io.cwd), bytes: documentPdf.merge(bytes, input, now) }], detail: null }
+  }
+  const source = input.source
+  if (source == null) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_PDF_NEEDS_SOURCE }
+  }
+  const original = io.read(source)
+  let parts: documentSchema.Part[] = []
+  if (input.op == "split") {
+    parts = input.parts ?? []
+  } else if (output != null) {
+    parts = [{ pages: input.pages ?? "", output }]
+  }
+  if (parts.length == 0) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_SPLIT_NEEDS_PARTS }
+  }
+  let files: documentSchema.ProductFile[] = []
+  for (const part of parts) {
+    files.push({ path: documentFiles.documentPath(part.output, io.cwd), bytes: documentPdf.extract(original, part.pages, input.rotate ?? 0, input, now) })
+  }
+  return { road: "pdf-lib pages", files, detail: null }
+}
+
+function htmlMarkdown(html: string): string {
+  return turndown.turndownDocument(html)
+}
+
+function sourceBlocks(source: string, bytes: string, io: documentCreate.Io): Source uses files, shell fails documentSchema.DocumentError {
+  const ext = documentCreate.extensionOf(source)
+  if (ext == ".pdf") {
+    let document: pdfText.PdfTextDocument = { pageCount: 0, pages: [], metadata: new Map() }
+    try {
+      document = pdfText.parsePdfText(bytes, mediaLimits.PDF_MAX_EXTRACT_SIZE)
+    } catch (e: pdfText.PdfTextRefusal) {
+      fail documentSchema.DocumentError { message: e.message }
+    }
+    let blocks: documentSchema.Block[] = []
+    for (let i = 0; i < document.pages.length; i += 1) {
+      const page = document.pages[i]
+      if (page.hasTextLayer && page.text.trim() == "") {
+        fail documentSchema.DocumentError { message: prompts.DOCUMENT_PDF_FONTS }
+      }
+      if (!page.hasTextLayer && page.hasImages) {
+        fail documentSchema.DocumentError { message: prompts.DOCUMENT_PDF_IMAGE_ONLY }
+      }
+      if (i > 0) {
+        blocks.push({ kind: "pageBreak" })
+      }
+      blocks.push({ kind: "paragraph", text: page.text })
+    }
+    return { road: "PDF.js text extraction", warnings: [prompts.DOCUMENT_PDF_LAYOUT_LOST], blocks }
+  }
+  if (ext == ".pptx") {
+    const archive = documentArchive.openDocumentArchive(bytes, source)
+    let blocks: documentSchema.Block[] = []
+    const slides = documentArchive.presentationSlides(archive)
+    for (let i = 0; i < slides.length; i += 1) {
+      if (i > 0) {
+        blocks.push({ kind: "pageBreak" })
+      }
+      const doc = documentArchive.xmlPart(archive, slides[i])
+      for (const p of officeText.all(doc, 0, "p")) {
+        let text = ""
+        for (const t of officeText.all(doc, p, "t")) {
+          text += officeText.text(doc, t)
+        }
+        blocks.push({ kind: "paragraph", text })
+      }
+    }
+    return { road: "OOXML slide text", warnings: [prompts.DOCUMENT_SLIDES_REFLOWED], blocks }
+  }
+  let markdown = ""
+  let road = ""
+  let warnings: string[] = []
+  if (ext == ".docx") {
+    const converted = documentMammoth.convertToHtml(bytes, source)
+    markdown = htmlMarkdown(converted.html)
+    road = "mammoth"
+    warnings = [prompts.DOCUMENT_DOCX_LAYOUT_LOST].concat(converted.messages)
+  } else if (ext == ".html" || ext == ".htm") {
+    markdown = htmlMarkdown(bytes)
+    road = "turndown"
+  } else if (ext == ".md" || ext == ".markdown") {
+    markdown = bytes
+    road = "marked"
+  } else {
+    fail documentSchema.DocumentError { message: prompts.documentUnsupportedSource(ext) }
+  }
+  let blocks: documentSchema.Block[] = []
+  const base = paths.dirname(filesPath.style(), documentFiles.documentPath(source, io.cwd))
+  for (const b of documentContent.markdownBlocks(markdown)) {
+    if (b.kind != "image" || b.path.toLowerCase().startsWith("data:")) {
+      blocks.push(b)
+      continue
+    }
+    if (regex.test(SCHEME, b.path)) {
+      documentFiles.documentPath(b.path, io.cwd)
+    }
+    blocks.push({ ...b, path: paths.join(filesPath.style(), base, b.path) })
+  }
+  for (const b of blocks) {
+    if (b.kind == "image" && !b.path.startsWith("data:")) {
+      io.read(b.path)
+    }
+  }
+  return { blocks, road, warnings }
+}
+
+function externalConvert(input: documentSchema.Input, bytes: string, io: documentCreate.Io): documentSchema.Product | null uses files, shell, random fails documentSchema.DocumentError {
+  const from = documentCreate.extensionOf(input.source ?? "")
+  const to = documentCreate.extensionOf(input.output ?? "").slice(1)
+  const choice = input.renderer ?? "auto"
+  if (choice != "auto" && choice != "libreoffice" && choice != "pandoc") {
+    return null
+  }
+  const soffice = which.whichSync("soffice")
+  const pandoc = which.whichSync("pandoc")
+  const office = to == "pdf" && (from == ".docx" || from == ".pptx") && choice != "pandoc"
+  const pandocRoute = from == ".docx" && (to == "html" || to == "md") && choice != "libreoffice"
+  const binary = office ? soffice : pandocRoute ? pandoc : null
+  if (binary == null) {
+    if (choice != "auto") {
+      fail documentSchema.DocumentError { message: prompts.documentConverterMissing(choice, from, to) }
+    }
+    return null
+  }
+  const archive = documentArchive.openDocumentArchive(bytes, input.source ?? "")
+  if (!documentArchive.safeForOffice(archive)) {
+    if (choice != "auto") {
+      fail documentSchema.DocumentError { message: prompts.DOCUMENT_CONVERTER_UNSAFE }
+    }
+    return null
+  }
+  if (pandocRoute && to == "md") {
+    for (const name of archive.names) {
+      if (name.startsWith("word/media/")) {
+        return null
+      }
+    }
+  }
+  const scratch = filesystem.getScratchpadDir(null)
+  const dir = paths.join(filesPath.style(), scratch, `document-${oauthLifecycle.uuid(random.bytes(16)).slice(0, 6)}`)
+  try {
+    documentFiles.makeFolders(dir)
+    const staged = paths.join(filesPath.style(), dir, `input${from}`)
+    const output = paths.join(filesPath.style(), dir, `input.${to}`)
+    files.write(staged, bytes)
+    const profile = paths.join(filesPath.style(), dir, "office-profile")
+    files.mkdir(profile)
+    files.write(paths.join(filesPath.style(), profile, "registrymodifications.xcu"), "<?xml version=\"1.0\"?><oor:items xmlns:oor=\"http://openoffice.org/2001/registry\"><item oor:path=\"/org.openoffice.Office.Common/Security/Scripting\"><prop oor:name=\"MacroSecurityLevel\" oor:op=\"fuse\"><value>3</value></prop></item></oor:items>")
+    let args: string[] = [binary]
+    if (office) {
+      args = args.concat([`-env:UserInstallation=file://${profile}`, "--headless", "--norestore", "--convert-to", to, "--outdir", dir, staged])
+    } else {
+      args = args.concat(["--sandbox", "--from=docx", `--to=${to == "md" ? "gfm" : "html"}`, "--wrap=none"])
+      if (to == "html") {
+        args = args.concat(["--embed-resources", "--standalone"])
+      }
+      args = args.concat(["--output", output, staged])
+    }
+    const home = shellQuote.quoteOne(dir)
+    const result = shell.run(`cd ${home} && HOME=${home} USERPROFILE=${home} XDG_CONFIG_HOME=${home} ${shellQuote.quote(args)}`, { timeout: 120000 }) catch {
+      removeTree(dir)
+      fail documentSchema.DocumentError { message: prompts.documentConverterExit(office ? "LibreOffice" : "pandoc", "null", prompts.DOCUMENT_CONVERTER_TIMEOUT) }
+    }
+    if (result.code != 0) {
+      removeTree(dir)
+      fail documentSchema.DocumentError { message: prompts.documentConverterExit(office ? "LibreOffice" : "pandoc", `${result.code}`, result.stderr) }
+    }
+    const written = files.read(output)
+    removeTree(dir)
+    return { road: office ? "LibreOffice" : "pandoc", files: [{ path: documentFiles.documentPath(input.output ?? "", io.cwd), bytes: written }], detail: null }
+  } catch (e: files.NotFound | files.Denied) {
+    removeTree(dir)
+    fail documentSchema.DocumentError { message: prompts.lspNoSuchFile("open", e.path) }
+  }
+}
+
+function removeTree(dir: string) uses files {
+  const entries = files.list(dir) catch {
+    return
+  }
+  for (const entry of entries) {
+    const path = `${dir}/${entry.name}`
+    if (entry.kind == "folder") {
+      removeTree(path)
+    } else {
+      try {
+        files.remove(path)
+      } catch (e: files.NotFound | files.Denied) {
+      }
+    }
+  }
+  try {
+    files.remove(dir)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+}
+
+function convertDocument(input: documentSchema.Input, io: documentCreate.Io): documentSchema.Product uses files, network, shell, clock, random, secrets fails documentSchema.DocumentError {
+  const source = input.source
+  const output = input.output
+  if (source == null || output == null) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_CONVERT_NEEDS }
+  }
+  const from = documentCreate.extensionOf(source)
+  const to = documentCreate.extensionOf(output)
+  const bytes = io.read(source)
+  if (from == ".pdf" && to == ".pdf") {
+    return handlePdf(input, io)
+  }
+  if ((input.append ?? false) || (from == ".docx" && to == ".docx" && input.metadata != null)) {
+    if (from != ".docx" || to != ".docx") {
+      fail documentSchema.DocumentError { message: prompts.DOCUMENT_APPEND_NEEDS_DOCX }
+    }
+    const blocks = documentContent.contentBlocks(input)
+    const appended = documentDocx.appendDocx(bytes, blocks, documentImages.loadImages(blocks, io.read), input.metadata, source, clock.now())
+    return { road: "docx append", files: [{ path: documentFiles.documentPath(output, io.cwd), bytes: appended }], detail: null }
+  }
+  if (from == ".xlsx" && to == ".csv") {
+    const book = documentWorkbook.readBook(bytes, source)
+    const wanted = input.sheet
+    if (book.sheets.length > 1 && wanted == null) {
+      let names: string[] = []
+      for (const s of book.sheets) {
+        names.push(s.name)
+      }
+      fail documentSchema.DocumentError { message: prompts.documentChooseSheet(names.join(", ")) }
+    }
+    let chosen = -1
+    for (let i = 0; i < book.sheets.length; i += 1) {
+      if (wanted == null ? i == 0 : book.sheets[i].name == wanted) {
+        chosen = i
+      }
+    }
+    if (chosen < 0) {
+      fail documentSchema.DocumentError { message: prompts.documentSheetNotFound(wanted ?? "") }
+    }
+    const sheet = book.sheets[chosen]
+    let rows: string[][] = []
+    for (let r = 1; r <= sheet.rowCount; r += 1) {
+      let row: string[] = []
+      for (let c = 1; c <= sheet.columnCount; c += 1) {
+        row.push(documentWorkbook.cellText(sheet, r, c))
+      }
+      rows.push(row)
+    }
+    return { road: "exceljs CSV", files: [{ path: documentFiles.documentPath(output, io.cwd), bytes: documentContent.writeCsv(rows) }], detail: null }
+  }
+  if (from == ".csv" && to == ".xlsx") {
+    return documentCreate.createDocument({ ...input, op: "create", csv: bytes }, io)
+  }
+  if (from == ".json" && to == ".xlsx") {
+    let records: Map<string, json.Value>[] = []
+    try {
+      records = json.parse<Map<string, json.Value>[]>(bytes)
+    } catch (e: json.BadJson | json.Mismatch) {
+      fail documentSchema.DocumentError { message: prompts.DOCUMENT_JSON_ROWS }
+    }
+    return documentCreate.createDocument({ ...input, op: "create", rowsJson: records }, io)
+  }
+  const external = externalConvert(input, bytes, io)
+  if (external != null) {
+    return external
+  }
+  const converted = sourceBlocks(source, bytes, io)
+  const result = documentCreate.createDocument({ ...input, op: "create", markdown: null, blocks: converted.blocks }, io)
+  let warnings: json.Value[] = []
+  for (const w of converted.warnings) {
+    warnings.push({ kind: "string", string: w })
+  }
+  let detail: Map<string, json.Value> = new Map()
+  detail.set("warnings", { kind: "list", list: warnings })
+  detail.set("layout", { kind: "string", string: "reflowed" })
+  return { ...result, road: `${converted.road} to ${result.road}`, detail: { kind: "map", map: detail } }
+}
