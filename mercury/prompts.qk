@@ -4078,3 +4078,27 @@ function debugOpFailed(op: string, message: string): string { return `${op} fail
 const ADAPTER_ARCHIVE_UNSUPPORTED = "Unsupported release archive"
 function adapterTarUnsafe(path: string): string { return `Unsafe TAR entry: ${path}` }
 const DAP_JS_VENDORED = "the vendored bundle"
+function ropeNoPip(program: string, requirement: string): string { return `Rope is not available to ${program}, the Python Mercury ran for this project, which has no pip. Install pip into it, then install ${requirement} there` }
+function ropeMissing(program: string, runnable: string, requirement: string): string { return `Rope is not available to ${program}, the Python Mercury ran for this project. Install it there: ${runnable} -m pip install ${requirement}` }
+function ropeDidNotFinish(code: string): string { return `the Python refactoring process did not finish (${code}); check the Python environment and retry` }
+const PYTHON_REFACTOR_OUTSIDE = "choose a .py file inside the workspace"
+function pythonNoReadPermission(path: string): string { return `cannot check all Python callers without permission to read ${path}` }
+function pythonNotRegular(path: string): string { return `cannot analyse ${path} as a regular Python source file` }
+function pythonNotUtf8(path: string): string { return `Rope requires UTF-8 text: ${path}` }
+const PYTHON_SELECT_REGULAR = "select a regular Python source file"
+const PYTHON_DESTINATION_OUTSIDE = "the destination is outside the permitted Python sources"
+const PYTHON_DESTINATION_EXISTS = "the destination exists but is not a regular workspace module; select a different .py file"
+const PYTHON_ROPE_OUTSIDE = "Rope edited a path outside the held Python sources"
+const PYTHON_MOVE_NOTHING = "Rope did not move a declaration between the requested modules; point at the name of a top-level declaration"
+function pythonChangedWhilePlanning(path: string): string { return `${path} changed while Rope was planning; retry` }
+const LSP_PURPOSE_PYTHON = "to apply this Python change"
+function lspRopePrefix(intent: string): string { return `Python ${intent} (Rope)\n` }
+function syntaxNoGrammar(language: string): string { return `no ${language} grammar is available` }
+function syntaxUnconfirmed(language: string, errors: string): string { return `cannot confirm the ${language} syntax: ${errors}` }
+const SYNTAX_RANGE_BEYOND = "the extraction range ends beyond the document"
+const SYNTAX_NOT_ONE_DECLARATION = "cannot distinguish a single new declaration and its use; omit newName to preview the native extraction"
+function syntaxNameTaken(name: string): string { return `${name} is already used in this file; choose a fresh name` }
+const SYNTAX_NAME_MISMATCH = "extracted name does not match the generated edits"
+const SYNTAX_SPANS_EXISTING = "the generated name spans existing code; omit newName to preview the native extraction"
+function syntaxInvalidIdentifier(language: string, name: string): string { return `choose a valid ${language} identifier instead of ${name}` }
+const LSP_EXTRACTION_ONLY_SOURCE = "the extraction must affect only the source file"

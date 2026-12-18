@@ -1,0 +1,130 @@
+const NAMED_KINDS = ["identifier", "field_identifier", "type_identifier"]
+
+failure SyntaxRefused { message: string }
+
+let syntaxEngine: grammarFacility.LoadedEngine | null = null
+
+door function parsed(language: string, text: string): treesitter.Tree uses files, shell fails SyntaxRefused {
+  const grammar = grammarFacility.languageByName(language)
+  if (grammar == null) {
+    fail SyntaxRefused { message: prompts.syntaxNoGrammar(language) }
+  }
+  try {
+    if (syntaxEngine == null) {
+      syntaxEngine = grammarFacility.loadGrammarEngine()
+    }
+    const engine = syntaxEngine
+    if (engine == null) {
+      fail SyntaxRefused { message: prompts.syntaxNoGrammar(language) }
+    }
+    let held = engine
+    const made = grammarFacility.parsePolyglot(held, grammar, text, false)
+    syntaxEngine = held
+    if (made.parseErrors.length > 0) {
+      fail SyntaxRefused { message: prompts.syntaxUnconfirmed(language, made.parseErrors.join("; ")) }
+    }
+    return made.tree
+  } catch (e: grammarFacility.Unavailable) {
+    fail SyntaxRefused { message: e.note }
+  }
+}
+
+function identifiers(tree: treesitter.Tree): Map<string, int[]> {
+  let found: Map<string, int[]> = new Map()
+  let nodes = [0]
+  while (nodes.length > 0) {
+    const i = nodes[nodes.length - 1]
+    nodes.pop()
+    const node = tree.nodes[i]
+    if (NAMED_KINDS.includes(node.type)) {
+      const word = tree.text.slice(node.start, node.end)
+      let offsets = found.get(word) ?? []
+      offsets.push(node.start)
+      found.set(word, offsets)
+    } else {
+      for (const child of node.children) {
+        if (tree.nodes[child].named) {
+          nodes.push(child)
+        }
+      }
+    }
+  }
+  return found
+}
+
+function offset(source: string, line: int, character: int): int fails SyntaxRefused {
+  let start = 0
+  for (let at = 0; at < line; at += 1) {
+    start = source.indexOf("\n", start) + 1
+    if (start == 0) {
+      fail SyntaxRefused { message: prompts.SYNTAX_RANGE_BEYOND }
+    }
+  }
+  return start + character
+}
+
+type Placed = { index: int, start: int, end: int }
+
+function nameExtraction(language: string, source: string, file: workspaceEditApply.FileEdits, name: string): workspaceEditApply.FileEdits uses files, shell fails SyntaxRefused {
+  const after = workspaceEditApply.applyEditsToText(source, file.edits)
+  if (!after.ok) {
+    fail SyntaxRefused { message: after.reason }
+  }
+  const beforeNames = identifiers(parsed(language, source))
+  const names = identifiers(parsed(language, after.text))
+  let generated: string[] = []
+  for (const [word, uses] of names) {
+    if (!beforeNames.has(word) && uses.length >= 2) {
+      generated.push(word)
+    }
+  }
+  if (generated.length != 1) {
+    fail SyntaxRefused { message: prompts.SYNTAX_NOT_ONE_DECLARATION }
+  }
+  const word = generated[0]
+  const uses = names.get(word) ?? []
+  if (word == name) {
+    return file
+  }
+  if (names.has(name)) {
+    fail SyntaxRefused { message: prompts.syntaxNameTaken(name) }
+  }
+  let named = file
+  let placed: Placed[] = []
+  for (let k = 0; k < named.edits.length; k += 1) {
+    const range = named.edits[k].range
+    placed.push({ index: k, start: offset(source, range.start.line, range.start.character), end: offset(source, range.end.line, range.end.character) })
+  }
+  placed.sort((a, b) => a.start != b.start ? a.start - b.start : a.end - b.end)
+  let delta = 0
+  let renamed = 0
+  for (const p of placed) {
+    const original = named.edits[p.index].newText
+    const from = p.start + delta
+    delta += original.length - (p.end - p.start)
+    for (const index of uses) {
+      const at = index - from
+      if (at < 0 || at + word.length > original.length) {
+        continue
+      }
+      if (original.slice(at, at + word.length) != word) {
+        fail SyntaxRefused { message: prompts.SYNTAX_NAME_MISMATCH }
+      }
+      const text = named.edits[p.index].newText
+      named.edits[p.index].newText = text.slice(0, at) + name + text.slice(at + word.length)
+      renamed += 1
+    }
+  }
+  if (renamed != uses.length) {
+    fail SyntaxRefused { message: prompts.SYNTAX_SPANS_EXISTING }
+  }
+  const result = workspaceEditApply.applyEditsToText(source, named.edits)
+  if (!result.ok) {
+    fail SyntaxRefused { message: result.reason }
+  }
+  const finalNames = identifiers(parsed(language, result.text))
+  if ((finalNames.get(name) ?? []).length != renamed) {
+    fail SyntaxRefused { message: prompts.syntaxInvalidIdentifier(language, name) }
+  }
+  return named
+}
