@@ -452,3 +452,6 @@ src/models/roads/gemini/geminiRedirect.ts -> mercury/models/roads/gemini/geminiR
 src/models/sign-in/gemini-connect/geminiConnectGuide.ts -> mercury/models/sign-in/gemini-connect/geminiConnectGuide.qk (the AI Ultra rows wait with geminiAiPlan; the plan's active quota words wait for the plan's usage reader)
 src/models/sign-in/gemini-connect/clientSteps.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: step 5's client id and secret, the browser wait)
 src/models/sign-in/flow-cards/GeminiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the rows, the plan's terms gate, the key leg, the six steps; the agy row waits for agyConnectRow)
+src/models/roads/devin/devinAccounts.ts -> mercury/models/roads/devin/devinAccounts.qk (the sign-in token in the secrets store, its facts in .devin-auth.json; the browser's page after the loopback is plain words until platform/network/signInResultSlot lands)
+src/models/roads/devin/devinLogin.ts -> mercury/models/roads/devin/devinLogin.qk (the key leg's check and the receipt's model count wait for devinCatalogue)
+src/models/roads/devin/DevinConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the browser and headless cards)
