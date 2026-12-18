@@ -126,7 +126,9 @@ function resolveContextWindowWith(model: string, disabled: bool): ContextResolut
 }
 
 function resolveContextWindow(model: string): ContextResolution {
-  return resolveContextWindowWith(model, false)
+  const resolved = resolveContextWindowWith(model, false)
+  const stated = providerStatedWindow.providerStatedWindow(model)
+  return stated == null || stated >= resolved.effectiveWindow ? resolved : { ...resolved, effectiveWindow: stated }
 }
 
 const MAX_OUTPUT_TOKENS_DEFAULT = 32000

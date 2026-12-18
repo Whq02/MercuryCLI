@@ -89,6 +89,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (laned) {
     settledLane(target, reply, signInAsked, road)
   }
+  if (fault != null) {
+    statedWindow(request.model, fault, target)
+  }
   if (refusalAsked != null && fault == null) {
     modelRefusal.clearModelRefusal(refusalAsked.id, refusalAsked.door)
   }
@@ -140,6 +143,31 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
 }
 
 const MAX_NON_STREAMING_TOKENS = 64000
+
+function statedWindow(model: string, fault: dialog.Fault, target: route.Target) uses shell, screen {
+  const signal = overflowSignal.classifyOverflowFault({ family: target.family, status: fault.status ?? null, code: fault.code ?? "", message: fault.message, measured: null })
+  const limit = signal?.limitTokens
+  if (signal == null || signal.source != "provider" || limit == null) {
+    return
+  }
+  const assumed = factsCapabilities.getContextWindowForModel(model)
+  if (!providerStatedWindow.noteProviderStatedWindow(model, limit) || limit >= assumed || processState.getIsNonInteractiveSession()) {
+    return
+  }
+  chat.noticed("warning", `The provider refused this request for length and stated a limit of ${thousands(limit)} tokens for ${engineModel.renderModelName(model)}, where ${thousands(assumed)} was assumed. Mercury works within ${thousands(limit)} tokens on this model and credential until it restarts; a higher plan at the provider raises it.`)
+}
+
+function thousands(n: int): string {
+  const digits = `${n}`
+  let out = ""
+  for (let i = 0; i < digits.length; i += 1) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      out += ","
+    }
+    out += digits[i]
+  }
+  return out
+}
 
 function settledLane(target: route.Target, reply: dialog.Reply, signInAsked: signInRefusal.Observation | null, road: anthropicClient.Road) uses files, shell, clock, random, screen, secrets {
   const fault = reply.fault

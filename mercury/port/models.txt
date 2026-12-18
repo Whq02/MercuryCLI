@@ -394,3 +394,7 @@ src/models/roads/anthropic/stream-core/settleCall.ts -> mercury/engine/requests/
 src/models/roads/anthropic/anthropicAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: the provider row; a class's default model, effort and window are engineModel's and modelOptions')
 src/models/roads/openai/openaiAdapter.ts -> mercury/models/roads/openai/openaiAdapter.qk (DEPRECATED_GPT_IDS for the crew's dispatch; the provider row is modelRegistry's, the catalogue rows openaiCatalogue's)
 src/models/roads/anthropic/prefixRecordStore.ts -> mercury/models/roads/anthropic/prefixRecordStore.qk (sweepPrefixRecords takes the live session ids and the clock's now)
+src/models/roads/pdfBlock.ts -> mercury/models/roads/pdfBlock.qk
+src/models/roads/requestGate.ts -> mercury/models/roads/requestGate.qk (the fates; the gate itself is the crew's)
+src/models/roads/lawfulPrefixChange.ts -> mercury/models/roads/lawfulPrefixChange.qk (requestDeliberateToolChange waits for the tool roster latch)
+src/models/roads/providerStatedWindow.ts -> mercury/models/roads/providerStatedWindow.qk (noted from a provider's overflow refusal in withRetry, which warns as today's in a chat; the scope keys on the model until familySpendCredential gives the credential)
