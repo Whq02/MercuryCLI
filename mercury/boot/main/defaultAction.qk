@@ -183,6 +183,10 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
         screen.error(born.reason)
         return 1
       }
+      const hosted = daemonConnector.recordPathOf(born.sessionId)
+      if (hosted != "") {
+        record = hosted
+      }
     }
   }
   if (request.confining) {
