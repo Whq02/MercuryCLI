@@ -288,6 +288,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             for (const block of noticeRows.backgroundNoticeBlocks(part.text)) {
               w.rows.push({ kind: "task", at: turn.at, delivered: null, block })
             }
+          } else if (part.text.startsWith(`<system-reminder>\n${prompts.MONITOR_EVENT_HEAD}`)) {
+            for (const block of noticeRows.monitorNoticeBlocks(part.text)) {
+              w.rows.push({ kind: "task", at: turn.at, delivered: null, block })
+            }
           } else if (board != null && crew.posted(part.text)) {
             heard(w, board, part.text, turn.at)
           } else if (text.operatorWordsOf(part.text) != null) {

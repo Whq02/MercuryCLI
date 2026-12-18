@@ -1,0 +1,6 @@
+function renderToolUseMessage(input: json.Value, verbose: bool): string {
+  const given = wirecore.at(input, "command")
+  const command = given != null && given.kind == "string" ? wrap.plain(verbose ? given.string : toolViewsRegistry.oneLineCommandDisplay(given.string)) : ""
+  const description = wirecore.text(input, "description")
+  return description != "" ? `${command} \u{2014} ${wrap.plain(description)}` : command
+}

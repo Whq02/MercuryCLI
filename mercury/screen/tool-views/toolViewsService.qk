@@ -1,0 +1,45 @@
+const SHOWN_LINES = 12
+
+function renderToolUseMessage(input: json.Value): string {
+  const op = wirecore.text(input, "op")
+  if (op == "") {
+    return ""
+  }
+  let parts = [op]
+  const name = wirecore.text(input, "name")
+  if (name != "") {
+    parts.push(name)
+  }
+  const command = wirecore.text(input, "command")
+  if (op == "start" && command != "") {
+    let args: string[] = []
+    for (const arg of wirecore.list(input, "args")) {
+      if (arg != null && arg.kind == "string") {
+        args.push(arg.string)
+      }
+    }
+    parts.push(`\u{2014} ${command}${args.length > 0 ? ` ${args.join(" ")}` : ""}`)
+  }
+  return wrap.plain(parts.join(" "))
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, verbose: bool, width: int): string[] {
+  const state = wirecore.text(output, "state")
+  const tone = toolCardGrammar.cardToneOf(tok, state)
+  const name = wirecore.text(output, "name")
+  let rows = [color.paint(`${tone.glyph} `, tone.tone) + color.paint(`${wirecore.text(output, "op")}${name != "" ? ` ${name}` : ""}${state != "" ? ` \u{2014} ${state}` : ""}`, mercuryPalette.FAINT)]
+  return rows.concat(resultLines(wirecore.text(output, "result"), verbose, "  ", width, mercuryPalette.FAINT))
+}
+
+function resultLines(result: string, verbose: bool, indent: string, width: int, faint: int): string[] {
+  const lines = wrap.plain(result).split("\n")
+  const shown = verbose ? lines : lines.slice(0, SHOWN_LINES)
+  let rows: string[] = []
+  for (const line of shown) {
+    rows.push(wrap.clip(indent + (line == "" && indent == "" ? " " : line), max(1, width), "\u{2026}"))
+  }
+  if (!verbose && lines.length > shown.length) {
+    rows.push(color.paint(`${indent}\u{2026} +${lines.length - shown.length} lines (ctrl+o expands)`, faint))
+  }
+  return rows
+}

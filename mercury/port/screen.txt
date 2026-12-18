@@ -271,3 +271,10 @@ src/screen/messages/MarkdownTable.tsx -> mercury/screen/messages/messagesMarkdow
 src/screen/widgets/toolCardMeta.tsx -> mercury/screen/tool-views/kit/SearchResultSummary.qk (folded)
 src/screen/cockpit/pointerCell.ts -> mercury/screen/widgets/AnimatedCritterArt.qk (folded)
 src/screen/cockpit/oasisBg.ts -> mercury/screen/cockpit/oasisBg.qk
+src/screen/tool-views/monitor.tsx -> mercury/screen/tool-views/toolViewsMonitor.qk
+src/screen/tool-views/skill.tsx -> mercury/screen/tool-views/toolViewsSkill.qk
+src/screen/tool-views/service.tsx -> mercury/screen/tool-views/toolViewsService.qk
+src/screen/tool-views/debug.tsx -> mercury/screen/tool-views/toolViewsDebug.qk
+src/screen/tool-views/toolSearch.tsx -> mercury/screen/tool-views/toolViewsRegistry.qk (folded: no row)
+src/screen/widgets/toolCardGrammar.ts -> mercury/screen/widgets/toolCardGrammar.qk
+src/screen/messages/UserNoticeMessage.tsx -> mercury/screen/messages/UserNoticeMessage.qk
