@@ -1,0 +1,146 @@
+const CLIENT = "client_01HNM792M5G5G1A2THWPXKFMXB"
+const DEVICE_URL = "https://api.workos.com/user_management/authorize/device"
+const TOKEN_URL = "https://api.workos.com/user_management/authenticate"
+const DAY_MS = 86400000
+const VERSION = "1.7.1"
+
+type Seat = { model: slotSignIn.SignInModel, global: string, us: string, eu: string }
+
+const SEATS: Seat[] = [
+  { model: { id: "kimi-k3", contextWindow: 196608, maxOutputTokens: 65536, images: true, efforts: ["low", "high", "max"] }, global: "fireworks", us: "baseten", eu: "" },
+  { model: { id: "glm-5.3", contextWindow: 908928, maxOutputTokens: 131072, efforts: ["low", "high", "max"] }, global: "fireworks", us: "baseten", eu: "mistral" },
+  { model: { id: "gpt-6.1-sol", contextWindow: 922000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh", "max"] }, global: "openai", us: "openai", eu: "openai" },
+  { model: { id: "gpt-6-luna", contextWindow: 922000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh", "max"] }, global: "openai", us: "openai", eu: "openai" },
+  { model: { id: "gpt-5.5", contextWindow: 922000, maxOutputTokens: 128000, images: true, efforts: ["low", "medium", "high", "xhigh"] }, global: "openai", us: "openai", eu: "openai" },
+  { model: { id: "grok-4.7", contextWindow: 436644, maxOutputTokens: 63356, images: true, efforts: ["low", "medium", "high", "xhigh"] }, global: "xai", us: "xai", eu: "" },
+  { model: { id: "gemini-3.8-flash", contextWindow: 1000000, maxOutputTokens: 65536, images: true, efforts: ["low", "medium", "high"] }, global: "google", us: "google", eu: "google" },
+  { model: { id: "gemini-3.1-pro-preview", contextWindow: 1000000, maxOutputTokens: 65536, images: true, efforts: ["low", "medium", "high"] }, global: "google", us: "", eu: "" }
+]
+
+type Scope = { status: int, org: string | null, residency: string | null, inference: string | null }
+
+function hosts(_fields: Map<string, string>): string[] {
+  return ["api.workos.com", "auth.factory.ai", "api.factory.ai", "api.eu.factory.ai"]
+}
+
+function claimsOf(token: string): json.Value {
+  return openaiAccounts.decodeJwtPayload(token)
+}
+
+function textOf(value: json.Value): string | null {
+  return value != null && value.kind == "string" && value.string != "" ? value.string : null
+}
+
+function apiOf(residency: string | null): string {
+  return residency == "eu" ? "https://api.eu.factory.ai" : "https://api.factory.ai"
+}
+
+function regionOf(word: string | null): string {
+  return word == "us" || word == "eu" ? word ?? "global" : "global"
+}
+
+function upstreamIn(seat: Seat, region: string): string {
+  return region == "us" ? seat.us : region == "eu" ? seat.eu : seat.global
+}
+
+function timed(login: slotSignIn.Login, now: int): slotSignIn.Login {
+  const expiry = wirecore.at(claimsOf(login.accessToken), "exp")
+  return { ...login, expiresAtMs: expiry != null && expiry.kind == "int" && expiry.int > 0 ? expiry.int * 1000 : now + DAY_MS }
+}
+
+function identityHeaders(org: string | null): Map<string, string> {
+  let headers: Map<string, string> = { "user-agent": `factory-cli/${VERSION}`, "x-client-version": VERSION, "x-factory-client": "cli", "x-factory-request-surface": "cli_tui" }
+  if (org != null) {
+    headers.set("x-factory-org-id", org)
+  }
+  return headers
+}
+
+function whoami(run: slotSignIn.Run, login: slotSignIn.Login, org: string | null, residency: string | null): Scope uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  let headers: Map<string, string> = { accept: "application/json", authorization: `Bearer ${login.accessToken}`, "x-factory-whoami-extended": "true" }
+  if (org != null) {
+    headers.set("x-factory-org-id", org)
+  }
+  const answer = slotIo.fetch(run, "GET", `${apiOf(residency)}/api/cli/whoami`, headers, "")
+  if (answer.status < 200 || answer.status > 299) {
+    return { status: answer.status, org: null, residency: null, inference: null }
+  }
+  const body = wirecore.parse(answer.text)
+  const region = wirecore.text(body, "region")
+  const inference = wirecore.text(body, "inferenceRegion")
+  return { status: answer.status, org: textOf(wirecore.at(body, "orgId")) ?? org, residency: region == "eu" || region == "global" ? region : null, inference: inference == "global" || inference == "eu" || inference == "us" ? inference : null }
+}
+
+function workosOrganization(run: slotSignIn.Run, login: slotSignIn.Login): string | null uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const answer = slotIo.fetch(run, "GET", `${apiOf(null)}/api/cli/org`, { accept: "application/json", authorization: `Bearer ${login.accessToken}` }, "")
+  if (answer.status < 200 || answer.status > 299) {
+    return null
+  }
+  const listed = wirecore.list(wirecore.parse(answer.text), "workosOrgIds")
+  return listed.length > 0 ? textOf(listed[0]) : null
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  const granted = slotFlows.device(run, { deviceUrl: DEVICE_URL, tokenUrl: TOKEN_URL, clientId: CLIENT })
+  if (granted.login.refreshToken == null) {
+    fail slotSignIn.Failed { message: "Factory answered with no refresh token, so nothing was stored; start the sign-in again." }
+  }
+  const who = textOf(wirecore.at(wirecore.at(granted.body, "user"), "email")) ?? textOf(wirecore.at(claimsOf(granted.login.accessToken), "email"))
+  let login = timed(granted.login, slotIo.now())
+  let workos = textOf(wirecore.at(granted.body, "organization_id"))
+  let scope = whoami(run, login, textOf(wirecore.at(claimsOf(login.accessToken), "external_org_id")), null)
+  if (scope.org == null && workos == null) {
+    workos = workosOrganization(run, login)
+    const named = workos
+    if (named != null) {
+      login = timed(renewed(run, login, named), slotIo.now())
+      scope = whoami(run, login, textOf(wirecore.at(claimsOf(login.accessToken), "external_org_id")), null)
+    }
+  }
+  const org = scope.org
+  if (org == null) {
+    fail slotSignIn.Failed { message: `Factory did not name an organization for this account (HTTP ${scope.status}); sign in to Factory once in the browser, then start this sign-in again.` }
+  }
+  let fields: Map<string, string> = { org }
+  const residency = scope.residency
+  if (residency != null) {
+    fields.set("residency", residency)
+  }
+  const inference = scope.inference
+  if (inference != null) {
+    fields.set("inference", inference)
+  }
+  if (workos != null) {
+    fields.set("workos", workos ?? "")
+  }
+  return { ...login, who, fields }
+}
+
+function renewed(run: slotSignIn.Run, login: slotSignIn.Login, workos: string | null): slotSignIn.Login uses clock, network fails slotSignIn.Failed | slotSignIn.Stopped {
+  try {
+    return slotRenewals.renew(run, { tokenUrl: TOKEN_URL, clientId: CLIENT, tokenParams: workos != null ? [["organization_id", workos ?? ""]] : null }, login)
+  } catch (e: slotSignIn.Ended) {
+    fail slotSignIn.Failed { message: e.message }
+  }
+}
+
+function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login uses clock, network fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  return timed(slotRenewals.renew(run, { tokenUrl: TOKEN_URL, clientId: CLIENT, tokenParams: login.fields?.has("workos") ?? false ? [["organization_id", login.fields?.get("workos") ?? ""]] : null }, login), slotIo.now())
+}
+
+function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
+  const region = regionOf(login.fields?.get("inference") ?? (login.fields?.get("residency") == "eu" ? "eu" : null))
+  let models: slotSignIn.SignInModel[] = []
+  for (const seat of SEATS) {
+    if (upstreamIn(seat, region) != "") {
+      models.push(seat.model)
+    }
+  }
+  return {
+    baseUrl: `${apiOf(login.fields?.get("residency"))}/api/llm/o/v1`,
+    dialect: "chat-completions",
+    headers: identityHeaders(login.fields?.get("org") ?? textOf(wirecore.at(claimsOf(login.accessToken), "external_org_id"))),
+    models,
+    liveList: false
+  }
+}

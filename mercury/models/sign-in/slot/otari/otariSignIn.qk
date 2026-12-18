@@ -1,0 +1,205 @@
+const US_BASE = "https://api.otari.ai/api/v1"
+const EU_BASE = "https://eu.api.otari.ai/api/v1"
+const DASHBOARD = "https://otari.ai"
+
+function baseOf(region: string): string {
+  return region == "eu" ? EU_BASE : US_BASE
+}
+
+function regionWords(region: string): string {
+  return region == "eu" ? "European Union" : "United States"
+}
+
+function dottedQuad(host: string): bool {
+  const parts = host.split(".")
+  if (parts.length != 4) {
+    return false
+  }
+  for (const part of parts) {
+    if (part == "" || part.length > 3) {
+      return false
+    }
+    for (let i = 0; i < part.length; i += 1) {
+      if (part[i] < "0" || part[i] > "9") {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function notOwnHost(url: webUrl.Url): bool {
+  const host = url.hostname
+  return url.protocol == "http:" || url.port != "" || host == "localhost" || host.endsWith(".localhost") || host.startsWith("[") || !host.includes(".") || dottedQuad(host)
+}
+
+function trimmedSlashes(text: string): string {
+  let out = text
+  while (out.endsWith("/")) {
+    out = out.slice(0, out.length - 1)
+  }
+  return out
+}
+
+function routed(path: string): bool {
+  return path.endsWith("/chat/completions") || path.endsWith("/responses") || path.endsWith("/models")
+}
+
+function gatewayOf(raw: string | null): string | null {
+  const address = trimmedSlashes((raw ?? "").trim())
+  const url = address == "" ? null : webUrl.parse(address)
+  if (url == null) {
+    return null
+  }
+  const plain = url.username == "" && url.password == "" && url.search == "" && url.hash == ""
+  return url.protocol == "https:" && !notOwnHost(url) && plain && url.pathname != "/" && !routed(url.pathname) ? `https://${url.hostname}${url.pathname}` : null
+}
+
+function gatewayRefusal(raw: string, named: string): string {
+  const url = webUrl.parse(raw.trim())
+  return url != null && notOwnHost(url) ? `${named} is a gateway over http, on this machine, on a port of its own or at an address that is not a host name, which Otari's sign-in does not take: add it as your own endpoint in /logins (Add an OpenAI-compatible endpoint).` : `${named} is not the https address of an Otari gateway with its path, such as https://otari.example.com/api/v1.`
+}
+
+function namesRegion(words: string, region: string): bool {
+  return region == "eu" ? words.includes("eu.api.otari.ai") : words.split("eu.api.otari.ai").join("").includes("api.otari.ai")
+}
+
+function hosts(fields: Map<string, string>): string[] {
+  const gateway = gatewayOf(fields.get("baseUrl"))
+  const url = gateway == null ? null : webUrl.parse(gateway)
+  return url == null ? ["api.otari.ai", "eu.api.otari.ai", "otari.ai"] : ["api.otari.ai", "eu.api.otari.ai", "otari.ai", url.hostname]
+}
+
+function keyCheck(run: slotSignIn.Run, base: string, key: string): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  return slotIo.fetch(run, "GET", `${base}/models`, { authorization: `Bearer ${key}`, accept: "application/json" }, "")
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  const fromEnv = (slotIo.env(run, "OTARI_BASE_URL") ?? "").trim()
+  let fields: Map<string, string> = new Map()
+  if (fromEnv != "") {
+    const gateway = gatewayOf(fromEnv)
+    if (gateway == null) {
+      fail slotSignIn.Failed { message: gatewayRefusal(fromEnv, "OTARI_BASE_URL") }
+    }
+    slotRun.ask(run, { name: "baseUrl", label: "Your Otari gateway, from OTARI_BASE_URL", choices: [[fromEnv, gateway]] })
+    fields = { baseUrl: gateway }
+  } else {
+    const where = slotRun.ask(run, { name: "region", label: "Where your Otari workspace is", choices: [["us", "otari.ai, an account in the United States"], ["eu", "otari.ai, an account in the European Union"], ["own", "your own Otari gateway, over https"]] })
+    if (where == "own") {
+      const typed = slotRun.ask(run, { name: "baseUrl", label: "Your gateway's address", hint: "https, with its /api/v1, such as https://otari.example.com/api/v1" })
+      const gateway = gatewayOf(typed)
+      if (gateway == null) {
+        fail slotSignIn.Failed { message: gatewayRefusal(typed, "The gateway's address") }
+      }
+      fields = { baseUrl: gateway }
+    } else {
+      fields = { region: where }
+    }
+  }
+  if (!fields.has("baseUrl")) {
+    slotRun.open(run, DASHBOARD, "")
+  }
+  const key = slotRun.ask(run, { name: "key", label: "Otari workspace API key", hint: "otk_\u{2026}, made on your workspace's API keys page", secret: "masked" })
+  const region = fields.get("region") == "eu" ? "eu" : "us"
+  let checked = keyCheck(run, fields.get("baseUrl") ?? baseOf(region), key)
+  if (checked.status == 421 && fields.has("region")) {
+    const other = region == "us" ? "eu" : "us"
+    if (namesRegion(checked.text, other)) {
+      fields = { region: other }
+      slotIo.field(run, "region", other)
+      slotRun.say(`This key belongs to an account in the ${regionWords(other)}, so Otari is signed in there.`)
+      checked = keyCheck(run, baseOf(other), key)
+    }
+  }
+  if (checked.status == 401 || checked.status == 403) {
+    fail slotSignIn.Failed { message: `Otari refused this key (HTTP ${checked.status}): make one on your workspace's API keys page and sign in again.` }
+  }
+  if (checked.status < 200 || checked.status > 299) {
+    fail slotSignIn.Failed { message: `Otari did not take the key (HTTP ${checked.status}); nothing was stored.` }
+  }
+  return { accessToken: key, fields }
+}
+
+function ambient(env: Map<string, string>): slotStore.Ambient | null {
+  const accessToken = (env.get("OTARI_API_KEY") ?? "").trim()
+  if (accessToken == "") {
+    return null
+  }
+  const address = (env.get("OTARI_BASE_URL") ?? "").trim()
+  if (address == "") {
+    return { login: { accessToken }, envName: "OTARI_API_KEY", lacks: "" }
+  }
+  const gateway = gatewayOf(address)
+  return gateway == null ? { login: null, envName: "OTARI_API_KEY", lacks: "OTARI_BASE_URL as the https address of an Otari gateway" } : { login: { accessToken, fields: { baseUrl: gateway } }, envName: "OTARI_API_KEY", lacks: "" }
+}
+
+function count(value: json.Value): int {
+  return value != null && value.kind == "int" && value.int > 0 ? value.int : 0
+}
+
+function words(values: json.Value[]): string[] {
+  let out: string[] = []
+  for (const value of values) {
+    if (value != null && value.kind == "string") {
+      out.push(value.string)
+    }
+  }
+  return out
+}
+
+function modelOf(row: json.Value): slotSignIn.SignInModel | null {
+  const id = wirecore.text(row, "id").trim()
+  if (id == "") {
+    return null
+  }
+  const architecture = wirecore.at(row, "architecture")
+  const output = wirecore.at(architecture, "output_modalities")
+  if (output != null && output.kind == "list" && output.list.length > 0 && !words(output.list).includes("text")) {
+    return null
+  }
+  const window = count(wirecore.at(row, "context_window"))
+  const reply = count(wirecore.at(row, "max_output_tokens"))
+  const input = wirecore.at(architecture, "input_modalities")
+  const efforts = wirecore.at(wirecore.at(row, "reasoning"), "supported_efforts")
+  return {
+    id,
+    contextWindow: window > 0 ? window : null,
+    maxOutputTokens: reply > 0 && (window == 0 || reply <= window) ? reply : null,
+    images: input != null && input.kind == "list" ? words(input.list).includes("image") : null,
+    efforts: efforts != null && efforts.kind == "list" ? words(efforts.list) : null
+  }
+}
+
+function baseOfLogin(login: slotSignIn.Login): string {
+  return login.fields?.get("baseUrl") ?? baseOf(login.fields?.get("region") == "eu" ? "eu" : "us")
+}
+
+function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInModel[] uses network, clock fails slotSignIn.Failed | slotSignIn.Stopped {
+  const answer = keyCheck(run, baseOfLogin(login), login.accessToken)
+  if (answer.status < 200 || answer.status > 299) {
+    fail slotSignIn.Failed { message: `Otari's model list answered HTTP ${answer.status}` }
+  }
+  const data = wirecore.at(wirecore.parse(answer.text), "data")
+  if (data == null || data.kind != "list") {
+    fail slotSignIn.Failed { message: "Otari's model list came without its rows" }
+  }
+  let models: slotSignIn.SignInModel[] = []
+  for (const row of data.list) {
+    const model = modelOf(row)
+    if (model != null) {
+      models.push(model)
+    }
+  }
+  return models
+}
+
+function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
+  return {
+    baseUrl: baseOfLogin(login),
+    dialect: "chat-completions",
+    models: [],
+    liveList: true,
+    skip: ["embed", "rerank", "-tts", "transcribe", "realtime", "minilm", "mpnet", "/bge-", "/e5-", "/flux-", "^openai/gpt-image-", "^alibaba/qwen-image"]
+  }
+}

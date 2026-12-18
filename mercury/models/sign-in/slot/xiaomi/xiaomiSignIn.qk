@@ -1,0 +1,81 @@
+const PAY_AS_YOU_GO = "https://api.xiaomimimo.com/v1"
+const KEYS_PAGE = "https://platform.xiaomimimo.com/#/console/api-keys"
+const CLUSTERS = ["sgp", "ams", "cn"]
+
+function clusterWords(cluster: string): string {
+  return cluster == "sgp" ? "Singapore" : cluster == "ams" ? "Europe" : "China"
+}
+
+function hosts(_fields: Map<string, string>): string[] {
+  return ["platform.xiaomimimo.com", "api.xiaomimimo.com", "token-plan-sgp.xiaomimimo.com", "token-plan-ams.xiaomimimo.com", "token-plan-cn.xiaomimimo.com"]
+}
+
+function tokenPlanKey(key: string): bool {
+  return key.startsWith("tp-") || key.startsWith("ttp-")
+}
+
+function clusterBase(cluster: string): string {
+  return `https://token-plan-${cluster}.xiaomimimo.com/v1`
+}
+
+function baseOf(key: string, cluster: string | null): string {
+  return tokenPlanKey(key) ? clusterBase(CLUSTERS.includes(cluster ?? "") ? cluster ?? "sgp" : "sgp") : PAY_AS_YOU_GO
+}
+
+function keyCheck(run: slotSignIn.Run, base: string, key: string): int uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  return slotIo.fetch(run, "GET", `${base}/models`, { authorization: `Bearer ${key}`, accept: "application/json" }, "").status
+}
+
+function tokenPlanCluster(run: slotSignIn.Run, key: string): string uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  let unanswered: string | null = null
+  for (const cluster of CLUSTERS) {
+    let status = 0
+    try {
+      status = keyCheck(run, clusterBase(cluster), key)
+    } catch (e: slotSignIn.Failed) {
+      unanswered = e.message
+      continue
+    }
+    if (status >= 200 && status < 300) {
+      return cluster
+    }
+    if (status != 401) {
+      fail slotSignIn.Failed { message: `Xiaomi's ${clusterWords(cluster)} cluster did not take the key (HTTP ${status}); nothing was stored.` }
+    }
+  }
+  fail slotSignIn.Failed { message: unanswered == null ? "Xiaomi refused this Token Plan key in Singapore, Europe and China: copy it again from your Token Plan page and sign in again." : `Xiaomi's Token Plan clusters did not take the key, and one did not answer (${unanswered ?? ""}); nothing was stored.` }
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  slotRun.open(run, KEYS_PAGE, "")
+  const key = slotRun.ask(run, { name: "key", label: "Xiaomi MiMo API key", hint: "sk-\u{2026} pay-as-you-go, or tp-\u{2026} / ttp-\u{2026} from your Token Plan page", secret: "masked" })
+  if (tokenPlanKey(key)) {
+    const cluster = tokenPlanCluster(run, key)
+    if (cluster != "sgp") {
+      slotRun.say(`This Token Plan key belongs to Xiaomi's ${clusterWords(cluster)} cluster, so Xiaomi MiMo is signed in there.`)
+    }
+    return { accessToken: key, fields: { cluster } }
+  }
+  const status = keyCheck(run, PAY_AS_YOU_GO, key)
+  if (status == 401 || status == 403) {
+    fail slotSignIn.Failed { message: `Xiaomi refused this key (HTTP ${status}): copy a pay-as-you-go key from the console's API Keys page and sign in again.` }
+  }
+  if (status < 200 || status >= 300) {
+    fail slotSignIn.Failed { message: `Xiaomi did not take the key (HTTP ${status}); nothing was stored.` }
+  }
+  return { accessToken: key }
+}
+
+function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
+  return {
+    baseUrl: baseOf(login.accessToken, login.fields?.get("cluster")),
+    dialect: "chat-completions",
+    models: [
+      { id: "mimo-v2.6-pro", contextWindow: 1000000, maxOutputTokens: 131072, images: true },
+      { id: "mimo-v2.6-flash", contextWindow: 1000000, maxOutputTokens: 131072, images: true },
+      { id: "mimo-v2.6-pro-ultraspeed", contextWindow: 1000000, maxOutputTokens: 131072, images: true }
+    ],
+    liveList: true,
+    skip: ["-asr", "-tts"]
+  }
+}
