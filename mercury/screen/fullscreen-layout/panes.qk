@@ -15,6 +15,7 @@ type Modal =
   | { kind: "permissions", permissions: PermissionRuleList.State }
   | { kind: "workbench", workbench: PromptsPanel.State }
   | { kind: "extensions", extensions: ExtensionsBoard.State }
+  | { kind: "elicitation", elicitation: ElicitationDialog.State }
 
 type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
@@ -47,6 +48,7 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
     case "accounts": return pane(AccountView.AccountView(modal.accounts, columns, slotRows, facts.compact))
     case "workbench": return pane(PromptsPanel.PromptsPanel(modal.workbench, columns, slotRows, facts.compact, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
     case "extensions": return pane(ExtensionsBoard.ExtensionsBoard(modal.extensions, columns, termRows, facts.compact, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
+    case "elicitation": return pane(ElicitationDialog.ElicitationDialog(modal.elicitation, columns, termRows, exitNotice, facts.now))
     case "daemon": return pane(DaemonView.DaemonView(modal.daemon, columns, slotRows, facts.compact, facts.now, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
   }
 }
@@ -69,6 +71,7 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
     case "capabilities": return CapabilityManagerView.panePressed(modal, key, facts, columns, termRows)
     case "agents": return AgentStudio.panePressed(modal, key)
     case "extensions": return ExtensionsBoard.panePressed(modal, key, facts, columns, termRows)
+    case "elicitation": return ElicitationDialog.panePressed(modal, key, facts, termRows)
   }
 }
 
@@ -90,6 +93,7 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
     case "accounts": return { kind: "accounts", accounts: AccountView.clicked(modal.accounts, index) }
     case "workbench": return modal
     case "extensions": return modal
+    case "elicitation": return modal
   }
 }
 

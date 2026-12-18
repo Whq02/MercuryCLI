@@ -974,3 +974,5 @@ src/screen/concourse-model/sessionTitleMint.ts -> mercury/screen/concourse-model
 src/screen/concourse-model/sessionWarmth.ts -> not needed: entering a session from the board reads its record before the chat paints, so there is no loading gap for the mirror's warm rows to fill
 src/screen/shell-output/ExpandShellOutputContext.tsx -> mercury/screen/messages/Messages.qk (folded: latestShellOutput, the latest shell output drawn whole)
 src/screen/model-picker/useEngineModel.ts -> mercury/screen/model-picker/useEngineModel.qk
+src/screen/mcp/elicitation-dialog/form.tsx -> mercury/screen/mcp/elicitation-dialog/elicitationForm.qk
+src/screen/mcp/ElicitationDialog.tsx -> mercury/screen/mcp/ElicitationDialog.qk (the elicitation modal opens on the window's tick when nothing covers the input; a URL that fails to open says so without the system's reason)
