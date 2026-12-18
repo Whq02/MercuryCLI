@@ -570,7 +570,7 @@ function parks(h: int, operation: int, a: int, b: int): bool {
   if (state == 0 || load(state + HOLD) != 0 || load(state + CURRENT) == 0) {
     return false
   }
-  switch (operation) {
+  switch (operation & layout.OPERATION) {
     case 9: {
       const native = rt_network.connection(h, a)
       return native >= 0 && load(b + 8) > 0 && park(h, state, SOCKET, native, load(b + 8), operation, a, b)
@@ -654,7 +654,8 @@ function settled(h: int, value: int): int fails Interrupted {
 }
 
 function resumed(h: int, record: int): int {
-  const operation = load(record + CALL)
+  const word = load(record + CALL)
+  const operation = word & layout.OPERATION
   const a = load(record + FIRST)
   const b = load(record + SECOND)
   const left = load(record + END) == NEVER ? LONGEST : rt_clock.remaining(h, load(record + END))
@@ -663,15 +664,15 @@ function resumed(h: int, record: int): int {
     case 9:
       store(b + 8, limit)
     case 12:
-      return 0
+      return rt_door.spent(h, word, b, 0)
     case 13, 48:
-      return rt_heldprocess.conclude(h, load(record + HANDLE), limit, operation == 48)
+      return rt_door.spent(h, word, b, rt_heldprocess.conclude(h, load(record + HANDLE), limit, operation == 48))
     case 37, 38, 45:
       store(b, limit)
     case 56:
-      return rt_door.perform(h, operation, limit, b)
+      return rt_door.spent(h, word, b, rt_door.perform(h, operation, limit, b))
   }
-  return rt_door.perform(h, operation, a, b)
+  return rt_door.spent(h, word, b, rt_door.perform(h, operation, a, b))
 }
 
 function stepper(h: int, address: int): int {
@@ -777,7 +778,7 @@ function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
         store(load(state + OPEN) + HARD, 1)
       }
     }
-    return parks(h, operation & layout.OPERATION, a, b) ? 0 : rt_door.perform(h, operation & layout.OPERATION, a, b)
+    return parks(h, operation, a, b) ? 0 : rt_door.spent(h, operation, b, rt_door.perform(h, operation & layout.OPERATION, a, b))
   }
   const task = load(state + CURRENT)
   const call = operation & layout.OPERATION
@@ -792,11 +793,11 @@ function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
       }
       store(load(task + PARK) + KIND, TAPE)
       store(load(task + PARK) + CALL, operation)
-      return 0
+      return rt_door.spent(h, operation, b, 0)
     } else if (found == 0) {
       if ((operation & layout.LINK) != 0 && rt_handles.find(h, a) == rt_handles.RETIRED) {
         rt_journal.lose(h, call, 0)
-      } else if (parks(h, call, a, b)) {
+      } else if (parks(h, operation, a, b)) {
         store(load(task + PARK) + NOTED, operation)
         return 0
       } else {
@@ -806,6 +807,7 @@ function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
   } else {
     result = rt_journal.call(h, load(task + ID), operation, a, b)
   }
+  rt_door.spent(h, operation, b, 0)
   const pending = load(state + PENDING)
   if (pending != 0) {
     store(state + PENDING, 0)

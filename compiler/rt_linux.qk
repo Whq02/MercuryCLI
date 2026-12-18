@@ -7,6 +7,7 @@ const WRITE = 0x400001
 const OPEN = 0x380101
 const CLOSE = 0x390003
 const MAP_PAGES = 0xde0009
+const UNMAP_PAGES = 0xd7000b
 const CHANGE_MODE = 0x34005b
 const EXIT = 0x5e00e7
 const SYSINFO = 0xb30063
@@ -41,6 +42,10 @@ const DETAILS = 7936
 function reserve(size: int): int {
   const pages = syscall(MAP_PAGES, 0, size, READ_WRITE, ANONYMOUS, NO_FILE, 0)
   return pages < 0 ? 0 : pages
+}
+
+function unreserve(base: int, size: int): int {
+  return syscall(UNMAP_PAGES, base, size, 0, 0, 0, 0)
 }
 
 function asked(h: int): int {

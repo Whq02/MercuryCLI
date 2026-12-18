@@ -146,7 +146,7 @@ function connect(h: int, host: int, port: int, limit: int): int {
         const bound = rt_clock.deadline(h, limit)
         return choose(h, fd, slot + 40, port, end < bound ? end : bound, limit)
       }
-      if (limit > 1 && rt_clock.remaining(h, end) > 0 && rt_os.netRead(h, fd, rt_heap.alloc(h, 8), 1, 1) == -110) {
+      if (limit > 1 && rt_clock.remaining(h, end) > 0 && idle(h, fd)) {
         return fd
       }
     }
@@ -156,6 +156,11 @@ function connect(h: int, host: int, port: int, limit: int): int {
   const other = rt_heap.alloc(h, 48)
   const fd = start(h, host, port, end, other)
   return choose(h, fd, other, port, end, limit)
+}
+
+function idle(h: int, fd: int): bool {
+  const probe = rt_heap.alloc(h, 8)
+  return rt_heap.freed(h, probe, rt_os.netRead(h, fd, probe, 1, 1)) == -110
 }
 
 function open(h: int, host: int, port: int, limit: int): int {
@@ -190,11 +195,11 @@ function send(h: int, fd: int, bytes: int, limit: int): int {
     const piece = size - done < CHUNK ? size - done : CHUNK
     const sent = limit == NEVER ? rt_os.netSend(native, raw + done, piece) : rt_os.netWrite(h, native, raw + done, piece, rt_clock.remaining(h, end))
     if (sent < 0 || sent == 0 && limit == NEVER) {
-      return sent == 0 ? -9 : sent
+      return rt_heap.freed(h, raw, sent == 0 ? -9 : sent)
     }
     done += sent
   }
-  return size
+  return rt_heap.freed(h, raw, size)
 }
 
 function receive(h: int, fd: int, max: int, limit: int): int {
@@ -216,13 +221,13 @@ function receive(h: int, fd: int, max: int, limit: int): int {
   while (wait < left && rt_os.arrived(h, raw, native, wait) == 0) {
     left = rt_clock.remaining(h, end)
     if (left <= 0) {
-      return -110
+      return rt_heap.freed(h, raw, -110)
     }
     wait = rt_job.slice(h, left)
   }
   const got = rt_os.netRead(h, native, raw, room, left > 0 ? left : 1)
   if (got < 0) {
-    return got
+    return rt_heap.freed(h, raw, got)
   }
   const list = rt_list.make(h, 0, got)
   const words = load(list + layout.DATA)
@@ -230,7 +235,7 @@ function receive(h: int, fd: int, max: int, limit: int): int {
     store(words + 8 * i, load8(raw + i))
   }
   store(list + layout.LENGTH, got)
-  return list
+  return rt_heap.freed(h, raw, list)
 }
 
 function close(h: int, fd: int): int {

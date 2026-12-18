@@ -1,5 +1,15 @@
 function call(h: int, operation: int, a: int, b: int): int fails Interrupted {
-  return perform(h, operation, a, b)
+  return spent(h, operation, b, perform(h, operation, a, b))
+}
+
+function spent(h: int, operation: int, b: int, value: int): int {
+  if (b != 0 && (operation & (layout.PAIR | layout.TEXTS)) != 0) {
+    rt_heap.free(h, b)
+  } else if (b != 0 && (operation & layout.OPERATION) == 8) {
+    rt_heap.free(h, rt_list.get(b, 1))
+    rt_heap.free(h, b)
+  }
+  return value
 }
 
 function pair(h: int, first: int, second: int): int {

@@ -8,6 +8,7 @@ const SMALL = 512
 const LARGE = 520
 const SHELVES = 1384
 const WIDE = 0x1000000000
+const MAPPED = 0x4000000000000000
 
 function begin(): int {
   const h = rt_os.reserve(BIG)
@@ -100,7 +101,7 @@ function region(h: int, total: int): int {
   if (total >= BIG) {
     const base = fresh(total)
     store(h + layout.SPENT, load(h + layout.SPENT) + total)
-    store(base, total)
+    store(base, total | MAPPED)
     return base + 8
   }
   const size = fit(h, total, SLAB)
@@ -151,7 +152,12 @@ function file(h: int, ptr: int): int {
   const word = load(ptr - 8)
   const born = word & -WIDE
   const total = word - born
-  if (born != 0 && born != load(h + layout.ROOM)) {
+  if (born == MAPPED && rt_os.unreserve(ptr - 8, total) == 0) {
+    store(h + layout.HELD, load(h + layout.HELD) - total)
+    store(h + layout.FREED, load(h + layout.FREED) + total)
+    return 0
+  }
+  if (born != 0 && born != MAPPED && born != load(h + layout.ROOM)) {
     return 0
   }
   store(h + layout.FREED, load(h + layout.FREED) + total)
@@ -161,10 +167,15 @@ function file(h: int, ptr: int): int {
     store(h + layout.SPENT, load(h + layout.SPENT) + total)
     return 0
   }
-  const bin = (born == 0 ? h + layout.BINS : load(h + layout.SHELF)) + (total > SMALL ? slot(total) : total)
+  const bin = (born == 0 || born == MAPPED ? h + layout.BINS : load(h + layout.SHELF)) + (total > SMALL ? slot(total) : total)
   store(ptr, load(bin))
   store(bin, ptr)
   return 0
+}
+
+function freed(h: int, ptr: int, value: int): int {
+  free(h, ptr)
+  return value
 }
 
 function fits(ptr: int, size: int): bool {
@@ -199,7 +210,7 @@ function trim(h: int, ptr: int, old: int, size: int): int {
   const word = load(start)
   const born = word & -WIDE
   const total = span(size)
-  if (size < old && total < word - born && start + word - born == load(h + layout.NEXT)) {
+  if (size < old && total < word - born && born != MAPPED && start + word - born == load(h + layout.NEXT)) {
     store(h + layout.NEXT, start + total)
     store(start, total | born)
   }
