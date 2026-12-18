@@ -68,6 +68,7 @@ src/integrations/mcp/client/transports.ts -> mercury/integrations/mcp/mcpHttp.qk
 src/integrations/mcp/client/callErrors.ts -> mercury/integrations/mcp/client/callErrors.qk
 src/integrations/mcp/client/errors.ts -> mercury/integrations/mcp/client/mcpErrors.qk
 src/integrations/mcp/client/limits.ts -> mercury/integrations/mcp/client/mcpLimits.qk
+src/integrations/mcp/client/mediaLeases.ts -> mercury/integrations/mcp/client/mediaLeases.qk (the workflow import and export paths are comfyui and not in this port)
 src/integrations/mcp/client/nullOptionals.ts -> mercury/integrations/mcp/client/nullOptionals.qk
 src/integrations/mcp/client/protocolClient.ts -> mercury/integrations/mcp/client/protocolClient.qk
 src/integrations/mcp/client/results.ts -> mercury/integrations/mcp/client/mcpResults.qk
@@ -180,7 +181,7 @@ src/integrations/extensions/install.ts -> mercury/integrations/extensions/extens
 src/integrations/extensions/load/contributions.ts -> mercury/integrations/extensions/load/extensionContributions.qk
 src/integrations/extensions/load/commands.ts -> mercury/integrations/extensions/load/extensionCommands.qk
 src/integrations/extensions/load/hooks.ts -> mercury/integrations/extensions/load/extensionHooks.qk
-src/integrations/extensions/load/servers.ts -> mercury/integrations/extensions/load/extensionServers.qk (mercury-media waits on integrations/media)
+src/integrations/extensions/load/servers.ts -> mercury/integrations/extensions/load/extensionServers.qk (mercury-media's engine is served in-process; a media host waits for the media engine's remote server)
 src/integrations/extensions/bundled/index.ts -> mercury/integrations/extensions/bundled/bundledExtensions.qk
 src/integrations/extensions/bundled/payload.ts -> mercury/integrations/extensions/bundled/bundledContent.qk (folded: payloads packed at the port)
 src/integrations/extensions/bundled/content.generated.ts -> mercury/integrations/extensions/bundled/bundledContent.qk
