@@ -439,3 +439,5 @@ src/platform/update-channel/installedCompileCache.ts -> not needed: it warms nod
 src/platform/update-channel/vendoredRuntime.ts -> not needed: it lays out the node runtime a release carries, and ours runs on no runtime
 src/platform/update-channel/vendoredPython.ts -> not needed: it lays out the Python a release carries for debugpy, and ours brings back no Python: the debugger finds the project's own
 src/platform/update-channel/verifyArtifactStandalone.ts -> not needed: it is the payload's verify-artifact.mjs run by node from the launcher; ours verifies with its own binary and the install health rows show the verdict
+src/platform/environment/knownAgentClis.ts -> mercury/platform/environment/knownAgentClis.qk
+src/platform/native/file-index/index.ts -> mercury/platform/native/file-index/fileIndex.qk (loaded whole in the job that lists the files, so no async half-load)
