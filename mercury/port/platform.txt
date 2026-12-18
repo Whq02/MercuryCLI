@@ -360,3 +360,5 @@ src/platform/update-channel/artifactSigning.ts -> mercury/platform/update-channe
 src/platform/update-channel/signingTrust.ts -> mercury/platform/update-channel/signingTrust.qk
 src/platform/network/signInResultSlot.ts -> mercury/platform/network/signInResultSlot.qk (each request is answered on its own connection; a second callback while the code is being exchanged waits for the exchange and reads late, where today's reads in progress)
 src/platform/environment/agyLaunchRoots.ts -> mercury/platform/environment/agyLaunchRoots.qk (the roots are read once, at the first call, where today's reads them in preflight)
+src/platform/substrate/pidLock.ts -> mercury/platform/substrate/pidLock.qk (a lock's holder records only EPERM for a refusal: the files door names no other errno; a holder's start is read with ps where today's reads a Windows process too)
+src/platform/health/sections/crew/appends.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside)

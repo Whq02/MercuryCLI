@@ -15,7 +15,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("boot-beacon", "Boots complete", "platform/substrate/bootBeacon.ts"),
     healthReport.waitsFor("invocation-trace", "Trace appends", "platform/observability/invocationTrace.ts"),
     healthReport.waitsFor("cache-clock", "Usage metering", "platform/cache-clock/cacheClock.ts"),
-    healthReport.waitsFor("pid-lock-release", "Lock releases", "platform/substrate/pidLock.ts"),
+    { id: "pid-lock-release", label: "Lock releases", run: () => pidLockRelease() },
     healthReport.waitsFor("permission-posture", "Sovereign mode", "permissions/rules/permissionSetup.ts"),
     { id: "lifecycle-collection", label: "State cleanup", run: () => lifecycleCollection() },
     healthReport.waitsFor("image-decode", "Inline image decode", "platform/images/imageResizer.ts"),
@@ -25,6 +25,19 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "file-leases", label: "File leases", run: () => fileLeases() },
     healthReport.waitsFor("spawn-switches", "Crewmates", "tools/crewmate/spawnSwitches.ts"),
   ]
+}
+
+function pidLockRelease(): healthReport.CheckResult {
+  const h = pidLock.pidLockReleaseHealth()
+  if (h.notRemoved.count > 0) {
+    const last = h.notRemoved.last
+    return {
+      status: "warn",
+      evidence: `${h.notRemoved.count} lock release(s) settled ${last != null ? last.outcome : "non-removed"} this session${last != null ? ` \u{2014} last: ${last.path} (${last.fsCode ?? "unknown"}, ${last.attempts} attempts)` : ""}`,
+      fix: "A deferred lock is reclaimed by the next boot reconcile once its owner dies; persistent failures name a permissions/AV hold on the lock path.",
+    }
+  }
+  return { status: "ok", evidence: h.retriedSuccesses.count > 0 ? `releases healthy (${h.retriedSuccesses.count} saved by the bounded retry)` : "releases healthy" }
 }
 
 function fileLeases(): healthReport.CheckResult uses files, shell {
