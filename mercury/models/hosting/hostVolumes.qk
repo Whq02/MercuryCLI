@@ -1,0 +1,305 @@
+const PENDING_GRACE_MS = 600000
+
+type VerifiedSums = { sha256: string, sampleManifestSha256?: string, check?: "full" | "sampled", files: int, bytes: int, at: string }
+
+type KeptVolume = {
+  id: string,
+  name: string,
+  model: string,
+  include: string,
+  recipeRow?: recipes.HostRecipe,
+  kind: "network" | "global" | "vast",
+  dataCenter: string,
+  size: int,
+  price: float,
+  createdAt: string,
+  machineId?: int,
+  storageCost?: float,
+  hostingType?: string,
+  mountPath?: string,
+  state: "creating" | "preparing" | "kept" | "gone" | "failed",
+  filledBy?: string,
+  checkedBy?: string,
+  preparingPod?: string,
+  error?: string,
+  partialBytes?: int,
+  verifiedSums?: VerifiedSums
+}
+
+function directory(): string uses files, shell {
+  return hostStore.ensureDirectory(hostStore.joined(hostStore.hostDirectory(), "volumes"))
+}
+
+function pathOf(id: string): string uses files, shell fails hostStore.HostFailed {
+  if (!hostStore.idFits(id)) {
+    fail hostStore.HostFailed { message: "Invalid volume id" }
+  }
+  return hostStore.joined(directory(), `${id}.json`)
+}
+
+function volumeModel(recipe: recipes.HostRecipe): string {
+  return `${recipe.model}\n${recipe.include ?? ""}`
+}
+
+function matchesVolume(volume: KeptVolume, recipe: recipes.HostRecipe): bool {
+  return volume.model == recipe.model && volume.include == (recipe.include ?? "")
+}
+
+function readRecord(path: string, text: string): KeptVolume fails hostStore.HostFailed {
+  const read = catch json.parse<KeptVolume>(text)
+  if (!read.ok || !hostStore.idFits(read.value.id) || read.value.size <= 0 || read.value.price < 0.0) {
+    fail hostStore.HostFailed { message: `The weights disk record ${path} cannot be read (record: not a weights disk record); repair or move that file, then try again.` }
+  }
+  return read.value
+}
+
+function keptVolumes(): KeptVolume[] uses files, shell fails hostStore.HostFailed {
+  const dir = directory()
+  const names = files.list(dir) catch {
+    return []
+  }
+  let rows: KeptVolume[] = []
+  for (const entry of names) {
+    if (!entry.name.endsWith(".json")) {
+      continue
+    }
+    const path = hostStore.joined(dir, entry.name)
+    const text = files.read(path) catch {
+      continue
+    }
+    rows.push(readRecord(path, text))
+  }
+  return rows
+}
+
+function readKeptVolume(id: string): KeptVolume | null uses files, shell fails hostStore.HostFailed {
+  const path = pathOf(id)
+  const text = files.read(path) catch {
+    return null
+  }
+  return readRecord(path, text)
+}
+
+function writeKeptVolume(record: KeptVolume) uses files, shell, clock, random fails hostStore.HostFailed {
+  const path = pathOf(record.id)
+  try {
+    fileStore.publishAtomicSync(path, `${json.stringify(record)}\n`, { mode: 384 })
+  } catch {
+    fail hostStore.HostFailed { message: `The weights disk record ${record.id} could not be written.` }
+  }
+}
+
+function removeKeptVolumeRecord(id: string) uses files, shell fails hostStore.HostFailed {
+  hostStore.removeQuietly(pathOf(id))
+}
+
+function cents(amount: float): float {
+  const hundred: float = 100
+  return Math.round(amount * hundred) / hundred
+}
+
+function networkMonthly(size: int): float {
+  const first: float = min(size, 1000)
+  const rest: float = max(0, size - 1000)
+  return cents(first * 0.07 + rest * 0.05)
+}
+
+function volumePrice(kind: string, price: float): string {
+  return `${kind == "global" ? "~" : ""}$${spendSpelling.fixed(price, 2)}/month${kind == "global" ? " + IOPS (actual usage)" : ""}`
+}
+
+function gigabytes(bytes: int): string {
+  const held: float = bytes
+  return `${spendSpelling.fixed(held / 1000000000.0, 2)} GB`
+}
+
+function fullCheckMinutes(weightsGb: float): string {
+  return `${max(1, Math.round(weightsGb / 24.0))}\u{2013}${max(1, Math.ceil(weightsGb / 12.0))} min`
+}
+
+function vastVolumeBilling(price: float, size: int, storageCost: float | null): string {
+  return `$${spendSpelling.fixed(price, 2)}/month for its ${size} GB${storageCost != null ? ` ($${spendSpelling.fixed(storageCost, 2)}/GB-month, the machine\u{2019}s rate)` : ""}, with or without an instance`
+}
+
+function keptDiskPrice(record: KeptVolume): string {
+  const stored = record.partialBytes
+  if (record.kind == "vast") {
+    return vastVolumeBilling(record.price, record.size, record.storageCost)
+  }
+  if (record.kind == "global" && stored != null) {
+    const held: float = stored
+    return `~$${spendSpelling.fixed(held / 1000000000.0 * 0.09, 2)}/month for ${gigabytes(stored)} stored + IOPS`
+  }
+  return volumePrice(record.kind, record.price) + (record.kind == "network" ? ` for its ${record.size} GB` : "")
+}
+
+function runpodKeptVolumes(): KeptVolume[] uses files, shell fails hostStore.HostFailed {
+  return keptVolumes().filter(row => row.kind != "vast")
+}
+
+function volumeLabel(volume: runpod.HostVolume): string uses files, shell fails hostStore.HostFailed {
+  const own = readKeptVolume(volume.id)
+  const amount = own != null ? keptDiskPrice(own) : volume.kind == "global" ? "$0.09/GB/month + IOPS \u{b7} size not reported by Runpod" : volume.type == "STANDARD" ? `$${spendSpelling.fixed(networkMonthly(volume.size ?? 0), 2)}/month` : "monthly price depends on storage tier; see Runpod billing"
+  const stored = own?.partialBytes
+  const ownWords = own == null ? " \u{b7} created outside Mercury \u{b7} read-only" : ` \u{b7} weights disk${own.state == "kept" ? "" : ` \u{b7} ${own.state}${stored != null ? ` \u{b7} ${gigabytes(stored)} downloaded` : ""}`}`
+  return `${volume.name} \u{b7} ${volume.id} \u{b7} ${volume.dataCenter ?? "any DC"} \u{b7} ${amount}${ownWords}`
+}
+
+function forgotten(record: KeptVolume): KeptVolume {
+  return { ...record, state: "gone", verifiedSums: null, error: null, partialBytes: null }
+}
+
+function createdLongAgo(record: KeptVolume, now: int): bool {
+  const at = catch dates.parse(record.createdAt)
+  return at.ok && now - at.value >= PENDING_GRACE_MS
+}
+
+function reconcileVolumes(client: runpod.RunpodClient): runpod.HostVolume[] uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  const live = runpod.volumes(client)
+  for (const record of runpodKeptVolumes()) {
+    const found = record.id.startsWith("pending-") ? live.filter(row => row.name == record.name && row.kind == record.kind) : live.filter(row => row.id == record.id && row.kind == record.kind)
+    if (found.length > 1) {
+      fail hostStore.HostFailed { message: `${record.name} has multiple matches in Runpod; inspect the account before retrying.` }
+    }
+    const row = found.at(0)
+    if (row != null) {
+      const size = row.size ?? record.size
+      let next: KeptVolume = { ...record, id: row.id, size, price: row.kind == "network" && row.size != null ? networkMonthly(size) : record.price, dataCenter: row.dataCenter ?? "any DC" }
+      if (record.state == "creating" || record.state == "gone") {
+        next = { ...next, state: "preparing", verifiedSums: null, error: null, partialBytes: null }
+      }
+      writeKeptVolume(next)
+      if (record.id != row.id) {
+        removeKeptVolumeRecord(record.id)
+      }
+    } else if (record.state == "creating" && createdLongAgo(record, clock.now())) {
+      writeKeptVolume({ ...record, state: "gone", error: `Runpod never listed ${record.name}; no disk was created` })
+    } else if (record.state != "creating" && record.state != "gone") {
+      writeKeptVolume(forgotten(record))
+    }
+  }
+  return live
+}
+
+function rentalVolume(client: runpod.RunpodClient, recipe: recipes.HostRecipe): KeptVolume | null uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  if (!runpodKeptVolumes().some(row => matchesVolume(row, recipe) && row.state != "gone")) {
+    return null
+  }
+  const reconciled = catch reconcileVolumes(client)
+  if (!reconciled.ok) {
+    fail hostStore.HostFailed { message: `The weights disk for this model cannot be confirmed while Runpod\u{2019}s volume list is unavailable; no pod was created. Error: ${hostVendors.failureWords(() => {
+      fail reconciled.failure
+    })}` }
+  }
+  const rows = runpodKeptVolumes().filter(row => matchesVolume(row, recipe) && row.state != "gone")
+  if (rows.length > 1) {
+    fail hostStore.HostFailed { message: "Multiple weights disks for this model; open /llmhost \u{2192} Bank before renting." }
+  }
+  const volume = rows.at(0)
+  if (volume?.state == "creating") {
+    fail hostStore.HostFailed { message: `${volume.name} may exist; refresh /llmhost \u{2192} Bank before renting. No retry was sent.` }
+  }
+  const preparing = volume?.preparingPod ?? ""
+  if (volume?.state == "preparing" && preparing != "" && runpod.pods(client).some(pod => pod.id == preparing)) {
+    fail hostStore.HostFailed { message: `Pod ${preparing} is still filling weights disk ${volume?.id ?? ""}; rent when the Bank shows it kept, or terminate that pod in Machines I\u{2019}m paying for. No pod was created.` }
+  }
+  return volume
+}
+
+function createKeptVolumeLocked(client: runpod.RunpodClient, recipe: recipes.HostRecipe, kind: "network" | "global" | "vast", dataCenter: string, now: int): KeptVolume uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  const existing = rentalVolume(client, recipe)
+  if (existing != null) {
+    fail hostStore.HostFailed { message: `This model already has a weights disk: ${existing.id}` }
+  }
+  const suffix = uuid.randomUUID()
+  const record: KeptVolume = { id: `pending-${suffix}`, name: `mercury-weights-${suffix}`, model: recipe.model, include: recipe.include ?? "", recipeRow: recipe, kind, dataCenter: kind == "global" ? "any DC" : dataCenter, size: recipe.diskGb, price: kind == "global" ? recipe.weightsGb * 0.09 : networkMonthly(recipe.diskGb), createdAt: dates.format(now) ?? "", state: "creating" }
+  writeKeptVolume(record)
+  const made = catch runpod.createVolume(client, kind, record.name, record.size, dataCenter)
+  if (!made.ok) {
+    const words = hostVendors.failureWords(() => {
+      fail made.failure
+    })
+    const status = hostVendors.failureStatus(() => {
+      fail made.failure
+    })
+    if (status != null && runpod.createRefusal(status)) {
+      removeKeptVolumeRecord(record.id)
+      fail hostStore.HostFailed { message: `Runpod refused the weights disk. Error: ${words}` }
+    }
+    fail hostStore.HostFailed { message: `${record.name} may exist and bill: Runpod gave no clear create answer. Refresh the Bank or Machines I\u{2019}m paying for before retrying. Error: ${words}` }
+  }
+  const created: KeptVolume = { ...record, id: made.value.id, state: "preparing" }
+  writeKeptVolume(created)
+  removeKeptVolumeRecord(record.id)
+  return created
+}
+
+function createKeptVolume(client: runpod.RunpodClient, recipe: recipes.HostRecipe, kind: "network" | "global" | "vast", dataCenter: string, now: int): KeptVolume uses files, shell, clock, network, random fails hostVendors.VendorFailure {
+  const path = hostStore.joined(directory(), `${hash.sha256Hex(volumeModel(recipe))}.lock`)
+  const lock = files.lock(path) catch {
+    fail hostStore.HostFailed { message: "Another fast-load creation is in progress for this model. Refresh the catalogue; do not create another disk." }
+  }
+  const outcome = catch createKeptVolumeLocked(client, recipe, kind, dataCenter, now)
+  files.unlock(lock)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+function mounting(client: runpod.RunpodClient, id: string): runpod.HostPod[] uses clock, network {
+  const listed = catch runpod.pods(client)
+  if (!listed.ok) {
+    return []
+  }
+  return listed.value.filter(pod => [...(pod.mounts?.network ?? []), ...(pod.mounts?.global ?? [])].some(row => row.volumeId == id))
+}
+
+function listedVolumes(client: runpod.RunpodClient, readOnly: hostRetry.HostReadOnly | null): runpod.HostVolume[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  return readOnly == null ? runpod.volumes(client) : hostRetry.hostJobReadOnly(readOnly, "volume listing", () => runpod.volumes(client))
+}
+
+function deleteKeptVolume(client: runpod.RunpodClient, id: string, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  const record = readKeptVolume(id)
+  if (record == null || record.state == "creating") {
+    fail hostStore.HostFailed { message: "This volume was created outside Mercury or its identity is not yet confirmed; it is read-only." }
+  }
+  if (record.kind == "vast") {
+    fail hostStore.HostFailed { message: "This is a Vast.ai volume; delete it from its own row in Machines I\u{2019}m paying for. Nothing was deleted." }
+  }
+  const deleted = catch runpod.deleteVolume(client, record.kind, id)
+  if (!deleted.ok) {
+    const words = hostVendors.failureWords(() => {
+      fail deleted.failure
+    })
+    const status = hostVendors.failureStatus(() => {
+      fail deleted.failure
+    })
+    if (status != null && (runpod.createRefusal(status) || status == 409)) {
+      const pods = mounting(client, id)
+      const held = pods.length == 0 ? "." : ` while ${pods.map(pod => `${pod.id} (${pod.status})`).join(", ")}${pods.length > 1 ? " still mount it; terminate those pods first" : " still mounts it; terminate that pod first"}${record.kind == "global" ? " (a stopped pod still counts)." : "."}`
+      fail hostStore.HostFailed { message: `Runpod refused to delete ${id}${held} Nothing was deleted; the disk still bills ${keptDiskPrice(record)}. ${words}` }
+    }
+    if (status != 404) {
+      fail hostStore.HostFailed { message: `Runpod gave no clear answer to deleting ${id}; it may still exist and bill ${keptDiskPrice(record)}. Refresh Machines I\u{2019}m paying for before trying again. Error: ${words}` }
+    }
+  }
+  const listed = catch listedVolumes(client, readOnly)
+  if (!listed.ok) {
+    fail hostStore.HostFailed { message: `Deletion of ${id} was sent, but Runpod did not confirm the disk is gone: ${hostVendors.failureWords(() => {
+      fail listed.failure
+    })} \u{b7} it may still bill ${keptDiskPrice(record)} \u{b7} refresh Machines I\u{2019}m paying for before trying again.` }
+  }
+  if (listed.value.some(row => row.id == id)) {
+    fail hostStore.HostFailed { message: "Runpod still lists the disk; deletion is not yet verified and storage may still bill." }
+  }
+  writeKeptVolume(forgotten(record))
+}
+
+function recipeEstimate(recipe: recipes.HostRecipe, kept: bool): string {
+  return llmhostWords.hostSetupEstimate(recipe.engine, recipe.pythonInstall, recipe.image, recipe.diskGb, recipe.weightsGb, kept)
+}
+
+function fastLoadEstimate(recipe: recipes.HostRecipe, volume: KeptVolume | null): string {
+  return recipeEstimate(recipe, volume?.state == "kept")
+}

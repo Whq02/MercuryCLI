@@ -539,3 +539,4 @@ src/models/hosting/vendors/runpodOnly.ts -> mercury/models/hosting/vendors/runpo
 src/models/hosting/boxes.ts -> mercury/models/hosting/hostBoxes.qk (boxFacts; the box store and its discovery wait on hosting's store)
 src/models/local-engine/server/identity.ts -> mercury/models/local-engine/server/localEngineIdentity.qk (ENGINE_BUNDLE is not needed: the engine is this binary run with --local-engine)
 src/models/hosting/cluster.ts -> mercury/models/hosting/hostCluster.qk (NotYet inside: starting a cluster's engines waits for ssh.ts; a cluster read that fails comes back as words beside the pods, as today's onIncomplete)
+src/models/hosting/volumes.ts -> mercury/models/hosting/hostVolumes.qk (a kept record that does not read stops with today's words, naming the record only; the creation lock is files.lock)
