@@ -43,7 +43,7 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
   makeRequest.opened(session, request.history)
   const status = agentLoop.answer(target, request, session, allowCommands)
   crew.close()
-  debug.close("")
+  dapActor.reap()
   return status
 }
 

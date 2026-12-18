@@ -1,0 +1,203 @@
+const HEADER_MOST = 16384
+const BODY_MOST = 67108864
+const KEPT_ERRORS = 4096
+const READ = 65536
+
+type Channel = { framing: string, child: int, fd: int, buffer: string, errors: string, ended: bool, code: int, why: string }
+
+type Pumped = { frames: string[], stderr: string, stdout: string }
+
+function closed(framing: string): Channel {
+  return { framing, child: -1, fd: -1, buffer: "", errors: "", ended: true, code: -1, why: "" }
+}
+
+function start(command: string, framing: string, env: Map<string, string> | null, confined: bool): Channel uses shell {
+  let c = closed(framing)
+  c.child = env == null ? shell.start(command, { confine: confined }) : shell.start(command, { env, confine: confined })
+  c.ended = false
+  return c
+}
+
+function dial(host: string, port: int, limitMs: int, framing: string): Channel uses network {
+  let c = closed(framing)
+  c.fd = network.open(host, port, limitMs)
+  c.ended = false
+  return c
+}
+
+function framed(c: Channel, body: string): string {
+  return c.framing == "line" ? `${body}\n` : `Content-Length: ${body.length}\r\n\r\n${body}`
+}
+
+function send(mut c: Channel, body: string): bool uses shell, network {
+  if (c.ended) {
+    return false
+  }
+  try {
+    if (c.fd >= 0) {
+      network.send(c.fd, framed(c, body).bytes())
+    } else {
+      shell.write(c.child, framed(c, body))
+    }
+    return true
+  } catch (e: shell.Closed) {
+    end(c, -1, "")
+    return false
+  }
+}
+
+function pump(mut c: Channel, limitMs: int): Pumped uses shell, network {
+  let out: Pumped = { frames: frames(c), stderr: "", stdout: "" }
+  if (out.frames.length > 0 || c.ended) {
+    return out
+  }
+  const wait = limitMs < 1 ? 1 : limitMs
+  if (c.fd >= 0) {
+    try {
+      const got = network.receive(c.fd, READ, wait)
+      if (got.length == 0) {
+        end(c, -1, "")
+      } else {
+        c.buffer += String.fromCharCode(...got)
+      }
+    } catch (e: network.TimedOut) {
+    } catch (e: network.Closed) {
+      end(c, -1, "")
+    }
+    if (c.child >= 0) {
+      side(c, out, 1)
+    }
+  } else {
+    try {
+      const got = shell.read(c.child, wait)
+      if (got.code >= 0) {
+        end(c, got.code, "")
+      } else {
+        c.buffer += got.stdout
+        keep(c, got.stderr)
+        out.stderr = got.stderr
+      }
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      end(c, -1, "")
+    }
+  }
+  out.frames = frames(c)
+  return out
+}
+
+function side(mut c: Channel, mut out: Pumped, wait: int) uses shell {
+  try {
+    const got = shell.read(c.child, wait)
+    if (got.code >= 0) {
+      shell.stop(c.child)
+      c.child = -1
+    } else {
+      keep(c, got.stderr)
+      out.stderr = got.stderr
+      out.stdout = got.stdout
+    }
+  } catch (e: shell.TimedOut) {
+  } catch (e: shell.Closed) {
+    c.child = -1
+  }
+}
+
+function frames(mut c: Channel): string[] {
+  let found: string[] = []
+  while (true) {
+    if (c.framing == "line") {
+      const end = c.buffer.indexOf("\n")
+      if (end < 0) {
+        return found
+      }
+      const line = c.buffer.slice(0, end).trimEnd()
+      c.buffer = c.buffer.slice(end + 1)
+      if (line != "") {
+        found.push(line)
+      }
+    } else {
+      const head = c.buffer.indexOf("\r\n\r\n")
+      if (head < 0) {
+        if (c.buffer.length > HEADER_MOST) {
+          c.buffer = ""
+        }
+        return found
+      }
+      const size = length(c.buffer.slice(0, head))
+      if (size < 0 || size > BODY_MOST) {
+        c.buffer = c.buffer.slice(head + 4)
+      } else {
+        if (c.buffer.length < head + 4 + size) {
+          return found
+        }
+        found.push(c.buffer.slice(head + 4, head + 4 + size))
+        c.buffer = c.buffer.slice(head + 4 + size)
+      }
+    }
+  }
+  return found
+}
+
+function length(head: string): int {
+  const at = head.toLowerCase().indexOf("content-length:")
+  if (at < 0) {
+    return -1
+  }
+  let i = at + 15
+  while (i < head.length && (head[i] == " " || head[i] == "\t")) {
+    i += 1
+  }
+  const start = i
+  let size = 0
+  while (i < head.length && head[i] >= "0" && head[i] <= "9" && size <= BODY_MOST) {
+    size = size * 10 + head.charCodeAt(i) - 48
+    i += 1
+  }
+  return i == start ? -1 : size
+}
+
+function keep(mut c: Channel, errors: string) {
+  if (errors != "") {
+    const all = c.errors + errors
+    c.errors = all.length > KEPT_ERRORS ? all.slice(all.length - KEPT_ERRORS) : all
+  }
+}
+
+function end(mut c: Channel, code: int, why: string) {
+  if (!c.ended) {
+    c.ended = true
+    c.code = code
+    c.why = why
+  }
+}
+
+function close(mut c: Channel) uses shell, network {
+  if (c.fd >= 0) {
+    try {
+      network.close(c.fd)
+    } catch (e: network.Closed) {
+    }
+    c.fd = -1
+  }
+  if (c.child >= 0) {
+    shell.stop(c.child)
+    c.child = -1
+  }
+  end(c, c.code, c.why)
+}
+
+function finish(mut c: Channel, limitMs: int): int uses shell {
+  if (c.child < 0) {
+    return c.code
+  }
+  try {
+    const done = shell.wait(c.child, limitMs)
+    keep(c, done.stderr)
+    end(c, done.code, "")
+    c.child = -1
+    return done.code
+  } catch (e: shell.TimedOut | shell.Closed) {
+    return -1
+  }
+}

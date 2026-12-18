@@ -1,0 +1,699 @@
+const GDB_DAP_MIN_MAJOR = 14
+const PROBE_TIMEOUT_MS = 8000
+
+type Adapter = {
+  command: string,
+  args: string[],
+  installHint: string,
+  preflightError: string,
+  connect: string,
+  fileTypes: string[],
+  rootMarkers: string[],
+  launchDefaults: Map<string, json.Value>,
+  attachDefaults: Map<string, json.Value>,
+  attachShape: string,
+  startRequest: string,
+  envShape: string
+}
+
+type Table = { rows: Map<string, Adapter>, errors: string[] }
+
+type Gdb = { viable: bool, version: string, reason: string }
+
+type Python = { ok: bool, command: string, args: string[], debuggee: string, hint: string, reason: string, remedy: string }
+
+let located: Map<string, string> = new Map()
+let searched = ""
+let xcrunLldb = ""
+let xcrunAsked = false
+let gdbMemo: Gdb | null = null
+let gdbKey = ""
+let pythonMemo: Python | null = null
+let pythonKey = ""
+
+function row(command: string, args: string[]): Adapter {
+  return { command, args, installHint: "", preflightError: "", connect: "stdio", fileTypes: [], rootMarkers: [], launchDefaults: new Map(), attachDefaults: new Map(), attachShape: "", startRequest: "", envShape: "" }
+}
+
+door function find(name: string): string uses shell {
+  const path = shell.env("PATH") ?? ""
+  if (path != searched) {
+    located = new Map()
+    searched = path
+  }
+  const had = located.get(name)
+  if (had != null) {
+    return had
+  }
+  let found = ""
+  try {
+    const out = shell.run(`command -v ${shellQuote.quote([name])}`, 5000)
+    const first = out.stdout.split("\n")[0].trim()
+    found = out.code == 0 && first.startsWith("/") ? first : ""
+  } catch (e: shell.TimedOut) {
+    found = ""
+  }
+  located.set(name, found)
+  return found
+}
+
+door function lldbDap(): string uses files, shell {
+  const onPath = find("lldb-dap")
+  if (onPath != "") {
+    return onPath
+  }
+  if (!xcrunAsked && files.system() == "macos") {
+    xcrunAsked = true
+    try {
+      const out = shell.run("xcrun -f lldb-dap", 5000)
+      const found = out.stdout.trim()
+      if (out.code == 0 && found != "") {
+        files.stat(found)
+        xcrunLldb = found
+      }
+    } catch {
+      xcrunLldb = ""
+    }
+  }
+  return xcrunLldb
+}
+
+door function probeGdbDap(): Gdb uses shell {
+  const bin = find("gdb")
+  const memo = gdbMemo
+  if (memo != null && memo.viable && gdbKey == bin) {
+    return memo
+  }
+  let result: Gdb = { viable: false, version: "", reason: prompts.DAP_NO_GDB }
+  if (bin != "") {
+    try {
+      const out = shell.run(`${shellQuote.quote([bin])} --version`, 5000)
+      const first = out.stdout.split("\n")[0]
+      let at = 0
+      while (at < first.length && !(first[at] >= "0" && first[at] <= "9")) {
+        at += 1
+      }
+      let dot = at
+      while (dot < first.length && first[dot] >= "0" && first[dot] <= "9") {
+        dot += 1
+      }
+      let end = dot + 1
+      while (end < first.length && first[end] >= "0" && first[end] <= "9") {
+        end += 1
+      }
+      if (out.code != 0 || at == first.length || dot >= first.length || first[dot] != "." || end == dot + 1) {
+        result = { viable: false, version: "", reason: prompts.dapGdbUnparseable(first.length > 0 ? first.slice(0, 80) : `exit ${out.code}`) }
+      } else {
+        const version = first.slice(at, end)
+        const major = int(first.slice(at, dot)) ?? 0
+        result = major < GDB_DAP_MIN_MAJOR ? { viable: false, version, reason: prompts.dapGdbTooOld(version, GDB_DAP_MIN_MAJOR) } : { viable: true, version, reason: "" }
+      }
+    } catch (e: shell.TimedOut) {
+      result = { viable: false, version: "", reason: prompts.DAP_GDB_HANGS }
+    }
+  }
+  gdbMemo = result
+  gdbKey = bin
+  return result
+}
+
+function pythonCandidates(cwd: string): string[] uses files, shell {
+  const pin = flagRegistry.flagEnv("MERCURY_PYTHON")
+  if (pin != null && pin != "") {
+    return [pin]
+  }
+  let out: string[] = []
+  for (const prefix of [shell.env("VIRTUAL_ENV") ?? "", shell.env("CONDA_PREFIX") ?? "", `${cwd}/.venv`, `${cwd}/venv`]) {
+    if (prefix != "") {
+      const python = files.system() == "windows" ? `${prefix}\\Scripts\\python.exe` : `${prefix}/bin/python`
+      try {
+        files.stat(python)
+        if (!out.includes(python)) {
+          out.push(python)
+        }
+      } catch {
+      }
+    }
+  }
+  for (const name of files.system() == "windows" ? ["python3", "python", "py"] : files.system() == "macos" ? ["python3", "python", "/usr/bin/python3"] : ["python3", "python"]) {
+    if (!out.includes(name)) {
+      out.push(name)
+    }
+  }
+  return out
+}
+
+function debugpyProbe(interpreter: string, vendor: string): string uses shell {
+  const insert = vendor == "" ? "" : `sys.path.insert(0, ${json.stringify(vendor)})\n`
+  const script = `import sys\nassert sys.version_info >= (3, 10), "python %d.%d < 3.10" % sys.version_info[:2]\n${insert}import debugpy\nimport debugpy._vendored.force_pydevd\nprint("%d.%d.%d" % sys.version_info[:3], debugpy.__version__)\n`
+  try {
+    const out = shell.run(`${shellQuote.quote([interpreter, "-c", script])}`, PROBE_TIMEOUT_MS)
+    if (out.code == 0) {
+      return ""
+    }
+    const lines = out.stderr.trim().split("\n")
+    const tail = lines.slice(lines.length > 2 ? lines.length - 2 : 0).join(" · ")
+    return `${interpreter}: ${tail != "" ? tail.slice(0, 220) : `probe exited ${out.code}`}`
+  } catch (e: shell.TimedOut) {
+    return `${interpreter}: ${prompts.dapProbeTimedOut(interpreter)}`
+  }
+}
+
+door function python(cwd: string): Python uses files, shell {
+  const pin = flagRegistry.flagEnv("MERCURY_PYTHON") ?? ""
+  const vendorPin = flagRegistry.flagEnv("MERCURY_DEBUGPY_VENDOR_DIR") ?? ""
+  const candidates = pythonCandidates(cwd)
+  const key = `${pin}\t${vendorPin}\t${candidates.join(",")}`
+  const memo = pythonMemo
+  if (memo != null && memo.ok && key == pythonKey) {
+    return memo
+  }
+  let vendor = ""
+  if (vendorPin != "") {
+    try {
+      files.stat(`${vendorPin}/debugpy/adapter/__main__.py`)
+      vendor = vendorPin
+    } catch {
+    }
+  }
+  let failures: string[] = []
+  let result: Python | null = null
+  for (const interpreter of candidates) {
+    if (result == null && vendor != "") {
+      const failed = debugpyProbe(interpreter, vendor)
+      if (failed == "") {
+        result = { ok: true, command: interpreter, args: [`${vendor}/debugpy/adapter`], debuggee: interpreter, hint: prompts.dapBundledDebugpy(interpreter), reason: "", remedy: "" }
+      } else {
+        failures.push(failed)
+      }
+    }
+    if (result == null) {
+      const failed = debugpyProbe(interpreter, "")
+      if (failed == "") {
+        result = { ok: true, command: interpreter, args: ["-m", "debugpy.adapter"], debuggee: interpreter, hint: prompts.DAP_PIP_DEBUGPY, reason: "", remedy: "" }
+      } else if (vendor == "") {
+        failures.push(failed)
+      }
+    }
+  }
+  if (result == null) {
+    const reason = failures.length > 0 ? prompts.dapNoPythonDebugger(pin != "" ? pin : "", failures.slice(0, 3).join(" | ")) : prompts.dapNoPython(candidates.join(", "))
+    const remedy = vendorPin != "" && vendor == "" ? prompts.dapDebugpyPinBroken(vendorPin) : prompts.DAP_DEBUGPY_REMEDY
+    result = { ok: false, command: "python3", args: ["-m", "debugpy.adapter"], debuggee: "python3", hint: remedy, reason, remedy }
+  }
+  pythonMemo = result
+  pythonKey = key
+  return result
+}
+
+function builtin(key: string, cwd: string): Adapter | null uses files, shell {
+  switch (key) {
+    case "python": {
+      const p = python(cwd)
+      let a = row(p.command, p.args)
+      a.attachShape = "connect"
+      a.fileTypes = [".py"]
+      a.installHint = p.hint
+      if (!p.ok) {
+        a.preflightError = p.reason
+      }
+      return a
+    }
+    case "lldb": {
+      const found = lldbDap()
+      let a = row(found != "" ? found : "lldb-dap", [])
+      a.envShape = "pairs"
+      a.installHint = found != "" ? prompts.dapLldbDapVia(find("lldb-dap") == "" ? "xcrun" : "path", found) : lldbDapInstallHint()
+      return a
+    }
+    case "codelldb": {
+      const found = find("codelldb")
+      if (found == "") {
+        return null
+      }
+      let a = row(found, [])
+      a.rootMarkers = ["Cargo.toml"]
+      a.launchDefaults.set("terminal", "console")
+      a.installHint = prompts.DAP_CODELLDB_HINT
+      return a
+    }
+    case "go": {
+      if (find("dlv") == "") {
+        return null
+      }
+      let a = row("dlv", ["dap", "--listen=127.0.0.1:${port}"])
+      a.connect = "tcp"
+      a.fileTypes = [".go"]
+      a.rootMarkers = ["go.mod"]
+      a.installHint = prompts.DAP_GO_HINT
+      return a
+    }
+    case "js": {
+      const server = jsDebugResolver.resolveJsDebugServer()
+      const node = find("node")
+      if (server == null || node == "") {
+        return null
+      }
+      let a = row(node, [server.path, "${port}", "127.0.0.1"])
+      a.connect = "tcp"
+      a.fileTypes = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]
+      a.rootMarkers = ["package.json"]
+      a.launchDefaults.set("type", "pwa-node")
+      a.attachDefaults.set("type", "pwa-node")
+      a.installHint = prompts.dapJsDebugVia(jsDebugResolver.jsDebugSourceLabel(server.source), server.path)
+      return a
+    }
+    case "dotnet": {
+      if (find("netcoredbg") == "") {
+        return null
+      }
+      let a = row("netcoredbg", ["--interpreter=vscode"])
+      a.fileTypes = [".cs"]
+      a.rootMarkers = ["*.csproj", "*.sln"]
+      a.installHint = netcoredbgInstallHint()
+      return a
+    }
+    case "ruby": {
+      if (find("rdbg") == "") {
+        return null
+      }
+      let a = row("rdbg", ["--open", "--port", "${port}", "--stop-at-load", "--", "${program}"])
+      a.connect = "tcp"
+      a.startRequest = "attach"
+      a.fileTypes = [".rb"]
+      a.rootMarkers = ["Gemfile"]
+      a.installHint = prompts.DAP_RUBY_HINT
+      return a
+    }
+    case "dart": {
+      if (find("dart") == "") {
+        return null
+      }
+      let a = row("dart", ["debug_adapter"])
+      a.fileTypes = [".dart"]
+      a.rootMarkers = ["pubspec.yaml"]
+      a.installHint = prompts.DAP_DART_SHIPS
+      return a
+    }
+    case "flutter": {
+      if (find("flutter") == "") {
+        return null
+      }
+      let a = row("flutter", ["debug-adapter"])
+      a.fileTypes = [".dart"]
+      a.rootMarkers = ["pubspec.yaml"]
+      a.installHint = prompts.DAP_FLUTTER_SHIPS
+      return a
+    }
+    case "kotlin": {
+      if (find("kotlin-debug-adapter") == "") {
+        return null
+      }
+      let a = row("kotlin-debug-adapter", [])
+      a.fileTypes = [".kt"]
+      a.rootMarkers = ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]
+      a.installHint = prompts.DAP_KOTLIN_HINT
+      return a
+    }
+    case "elixir": {
+      for (const name of ["elixir-ls-debugger", "debug_adapter.sh", "debug_adapter.bat"]) {
+        if (find(name) != "") {
+          let a = row(name, [])
+          a.fileTypes = [".ex", ".exs"]
+          a.rootMarkers = ["mix.exs"]
+          a.installHint = elixirDebugAdapterHint()
+          return a
+        }
+      }
+      return null
+    }
+    case "gdb": {
+      const gdb = probeGdbDap()
+      if (!gdb.viable) {
+        return null
+      }
+      let a = row("gdb", ["-i=dap"])
+      a.installHint = prompts.dapGdbHint(gdb.version, GDB_DAP_MIN_MAJOR)
+      return a
+    }
+  }
+  return null
+}
+
+const BUILTIN_KEYS = ["python", "lldb", "codelldb", "go", "js", "dotnet", "ruby", "dart", "flutter", "kotlin", "elixir", "gdb"]
+
+function builtinKeys(cwd: string): string[] uses files, shell {
+  let out: string[] = []
+  for (const key of BUILTIN_KEYS) {
+    if (builtin(key, cwd) != null) {
+      out.push(key)
+    }
+  }
+  return out
+}
+
+function decodeRow(spec: json.Value): Adapter | null {
+  const command = wirecore.at(spec, "command")
+  if (command == null || command.kind != "string" || command == "") {
+    return null
+  }
+  let args: string[] = []
+  for (const arg of wirecore.list(spec, "args")) {
+    args.push(arg != null && arg.kind == "string" ? arg : json.stringify(arg))
+  }
+  let a = row(command, args)
+  a.installHint = wirecore.text(spec, "installHint")
+  const connect = wirecore.text(spec, "connect")
+  if (connect == "tcp" || connect == "stdio") {
+    a.connect = connect
+  }
+  for (const t of wirecore.list(spec, "fileTypes")) {
+    a.fileTypes.push(t != null && t.kind == "string" ? t : json.stringify(t))
+  }
+  for (const m of wirecore.list(spec, "rootMarkers")) {
+    a.rootMarkers.push(m != null && m.kind == "string" ? m : json.stringify(m))
+  }
+  const launch = wirecore.at(spec, "launchDefaults")
+  if (launch != null && launch.kind == "map") {
+    a.launchDefaults = launch
+  }
+  const attach = wirecore.at(spec, "attachDefaults")
+  if (attach != null && attach.kind == "map") {
+    a.attachDefaults = attach
+  }
+  const shape = wirecore.text(spec, "attachShape")
+  if (shape == "connect" || shape == "flat") {
+    a.attachShape = shape
+  }
+  const start = wirecore.text(spec, "startRequest")
+  if (start == "launch" || start == "attach") {
+    a.startRequest = start
+  }
+  const envShape = wirecore.text(spec, "envShape")
+  if (envShape == "object" || envShape == "pairs") {
+    a.envShape = envShape
+  }
+  return a
+}
+
+function envTable(): Table uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_DAP_ADAPTERS")
+  let rows: Map<string, Adapter> = new Map()
+  if (raw == null || raw == "") {
+    return { rows, errors: [] }
+  }
+  try {
+    const parsed = json.parse(raw)
+    if (parsed == null || parsed.kind != "map") {
+      return { rows, errors: [prompts.dapEnvTableInvalid(prompts.DAP_EXPECTED_OBJECT)] }
+    }
+    for (const [key, value] of parsed) {
+      const decoded = decodeRow(value)
+      if (decoded != null) {
+        rows.set(key, decoded)
+      }
+    }
+    return { rows, errors: [] }
+  } catch (e: json.BadJson) {
+    return { rows, errors: [prompts.dapEnvTableInvalid(prompts.dapJsonAt(e.at))] }
+  }
+}
+
+function fileTable(): Table uses files, shell {
+  let rows: Map<string, Adapter> = new Map()
+  const home = settings.home()
+  if (home == null) {
+    return { rows, errors: [] }
+  }
+  const path = `${home}/dap-adapters.json`
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: files.NotFound) {
+    return { rows, errors: [] }
+  } catch (e: files.Denied) {
+    return { rows, errors: [prompts.dapAdapterFileUnreadable(path)] }
+  }
+  try {
+    const parsed = json.parse(raw)
+    if (parsed == null || parsed.kind != "map") {
+      return { rows, errors: [prompts.dapAdapterFileNotObject(path)] }
+    }
+    for (const [key, value] of parsed) {
+      const decoded = decodeRow(value)
+      if (decoded != null) {
+        rows.set(key, decoded)
+      }
+    }
+    return { rows, errors: [] }
+  } catch (e: json.BadJson) {
+    return { rows, errors: [prompts.dapAdapterFileNotJson(path, prompts.dapJsonAt(e.at))] }
+  }
+}
+
+function envAdapterTableError(): string uses files, shell {
+  let parts: string[] = []
+  for (const e of envTable().errors) {
+    parts.push(e)
+  }
+  for (const e of fileTable().errors) {
+    parts.push(e)
+  }
+  return parts.join("; ")
+}
+
+function resolveAdapter(key: string, cwd: string): Adapter | null uses files, shell {
+  const fromEnv = envTable().rows.get(key)
+  if (fromEnv != null) {
+    return fromEnv
+  }
+  const fromFile = fileTable().rows.get(key)
+  if (fromFile != null) {
+    return fromFile
+  }
+  return builtin(key, cwd)
+}
+
+function knownAdapterKeys(cwd: string): string[] uses files, shell {
+  let keys = builtinKeys(cwd)
+  for (const key of fileTable().rows.keys()) {
+    if (!keys.includes(key)) {
+      keys.push(key)
+    }
+  }
+  for (const key of envTable().rows.keys()) {
+    if (!keys.includes(key)) {
+      keys.push(key)
+    }
+  }
+  return keys.sort()
+}
+
+function reachableDapAdapterKeys(cwd: string): string[] uses files, shell {
+  let reachable: string[] = []
+  for (const key of builtinKeys(cwd)) {
+    if (key == "python") {
+      if (python(cwd).ok) {
+        reachable.push(key)
+      }
+    } else if (key == "lldb") {
+      if (lldbDap() != "") {
+        reachable.push(key)
+      }
+    } else {
+      reachable.push(key)
+    }
+  }
+  for (const key of fileTable().rows.keys()) {
+    if (!reachable.includes(key)) {
+      reachable.push(key)
+    }
+  }
+  for (const key of envTable().rows.keys()) {
+    if (!reachable.includes(key)) {
+      reachable.push(key)
+    }
+  }
+  return reachable.sort()
+}
+
+function dormantBuiltinAdapterHints(cwd: string): string[] uses files, shell {
+  const keys = builtinKeys(cwd)
+  let out: string[] = []
+  if (!keys.includes("js")) {
+    out.push(`js — ${prompts.DAP_JS_DORMANT}`)
+  }
+  if (!keys.includes("codelldb")) {
+    out.push(`codelldb — ${prompts.DAP_CODELLDB_HINT}`)
+  }
+  if (!keys.includes("go")) {
+    out.push(`go — ${prompts.DAP_GO_HINT}`)
+  }
+  if (!keys.includes("dotnet")) {
+    out.push(`dotnet — ${netcoredbgInstallHint()}`)
+  }
+  if (!keys.includes("ruby")) {
+    out.push(`ruby — ${prompts.DAP_RUBY_HINT}`)
+  }
+  if (!keys.includes("dart")) {
+    out.push(`dart — ${prompts.DAP_DART_HINT}`)
+  }
+  if (!keys.includes("flutter")) {
+    out.push(`flutter — ${prompts.DAP_FLUTTER_HINT}`)
+  }
+  if (!keys.includes("kotlin")) {
+    out.push(`kotlin — ${prompts.DAP_KOTLIN_HINT}`)
+  }
+  if (!keys.includes("elixir")) {
+    out.push(`elixir — ${elixirDebugAdapterHint()}`)
+  }
+  if (!keys.includes("gdb")) {
+    out.push(`gdb — ${gdbInstallHint()}`)
+  }
+  return out
+}
+
+function isDapToolCatalogEnabled(cwd: string): bool uses files, shell {
+  if (!flagRegistry.flagEnabled("MERCURY_DAP")) {
+    return false
+  }
+  if (lldbDap() != "" || fileTable().rows.size > 0 || envTable().rows.size > 0) {
+    return true
+  }
+  for (const key of BUILTIN_KEYS) {
+    if (key != "python" && key != "lldb" && builtin(key, cwd) != null) {
+      return true
+    }
+  }
+  return python(cwd).ok
+}
+
+function projectFile(program: string, marker: string): string uses files {
+  let folder = paths.dirname("posix", program)
+  try {
+    if (files.stat(program).kind == "folder") {
+      folder = program
+    }
+  } catch {
+  }
+  while (true) {
+    const candidate = `${folder}/${marker}`
+    try {
+      files.stat(candidate)
+      return candidate
+    } catch {
+    }
+    const up = paths.dirname("posix", folder)
+    if (up == folder) {
+      return ""
+    }
+    folder = up
+  }
+  return ""
+}
+
+function isFlutterProgram(program: string): bool uses files {
+  const pubspec = projectFile(program, "pubspec.yaml")
+  if (pubspec == "") {
+    return false
+  }
+  try {
+    const text = files.read(pubspec)
+    let section = ""
+    for (const line of text.split("\n")) {
+      if (line.length > 0 && line[0] != " " && line[0] != "\t" && line[0] != "#") {
+        section = line.trim()
+      } else if ((section == "dependencies:" || section == "dev_dependencies:") && line.trim().startsWith("flutter:")) {
+        return true
+      }
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+function adapterKeyForExtension(ext: string, program: string, cwd: string): string uses files, shell {
+  for (const [key, a] of envTable().rows) {
+    if (a.fileTypes.includes(ext)) {
+      return key
+    }
+  }
+  for (const [key, a] of fileTable().rows) {
+    if (a.fileTypes.includes(ext)) {
+      return key
+    }
+  }
+  if (ext == ".sh" || ext == ".bash") {
+    return "bash"
+  }
+  if (ext == ".php") {
+    return "php"
+  }
+  if (ext == ".dart") {
+    return program != "" && isFlutterProgram(program) ? "flutter" : "dart"
+  }
+  if (program != "" && ["", ".exe", ".rs", ".c", ".cc", ".cpp", ".cxx"].includes(ext) && projectFile(program, "Cargo.toml") != "" && resolveAdapter("codelldb", cwd) != null) {
+    return "codelldb"
+  }
+  for (const key of BUILTIN_KEYS) {
+    const a = builtin(key, cwd)
+    if (a != null && a.fileTypes.includes(ext)) {
+      return key
+    }
+  }
+  return ""
+}
+
+function inferAdapter(program: string, cwd: string): string uses files, shell {
+  if (program.endsWith(".py")) {
+    return "python"
+  }
+  const ext = paths.extname("posix", program).toLowerCase()
+  const declared = adapterKeyForExtension(ext, filesPath.expandPath(program, cwd), cwd)
+  if (declared != "") {
+    return declared
+  }
+  if (find("lldb-dap") == "" && probeGdbDap().viable) {
+    return "gdb"
+  }
+  return "lldb"
+}
+
+function lldbDapInstallHint(): string uses files {
+  const system = files.system()
+  return system == "macos" ? prompts.DAP_LLDB_HINT_MACOS : system == "windows" ? prompts.DAP_LLDB_HINT_WINDOWS : prompts.DAP_LLDB_HINT_LINUX
+}
+
+function netcoredbgInstallHint(): string uses files {
+  return files.system() == "macos" ? prompts.DAP_NETCOREDBG_MACOS : prompts.DAP_NETCOREDBG_OTHER
+}
+
+function elixirDebugAdapterHint(): string uses files {
+  const system = files.system()
+  return system == "macos" ? prompts.DAP_ELIXIR_MACOS : prompts.dapElixirOther(system == "windows" ? "debug_adapter.bat" : "debug_adapter.sh")
+}
+
+function gdbInstallHint(): string uses files {
+  const system = files.system()
+  return system == "windows" ? prompts.DAP_GDB_HINT_WINDOWS : prompts.DAP_GDB_HINT
+}
+
+door function devToolsSecurity(): string uses files, shell {
+  if (files.system() != "macos") {
+    return ""
+  }
+  try {
+    const out = shell.run("DevToolsSecurity -status", 3000)
+    return `${out.stdout}${out.stderr}`
+  } catch {
+    return ""
+  }
+}
+
+function adapterSilenceMessage(base: string, adapterKey: string): string uses files, shell {
+  if (adapterKey != "lldb" && adapterKey != "gdb" && adapterKey != "codelldb") {
+    return base
+  }
+  return devToolsSecurity().toLowerCase().includes("disabled") ? `${base} — ${prompts.DAP_DEVTOOLS_SECURITY_OFF}` : base
+}

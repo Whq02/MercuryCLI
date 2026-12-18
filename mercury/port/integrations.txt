@@ -33,3 +33,26 @@ src/integrations/event-hooks/registerFrontmatterHooks.ts -> mercury/integrations
 src/integrations/event-hook-schemas/hooks.ts -> mercury/integrations/event-hook-schemas/hookSchema.qk
 src/integrations/skills/baseDirLine.ts -> mercury/prompts.qk (folded)
 src/integrations/extensions/load/argumentSubstitution.ts -> mercury/integrations/extensions/load/argumentSubstitution.qk
+src/integrations/debugger/dapClient.ts -> mercury/integrations/debugger/dapClient.qk
+src/integrations/debugger/dapCancellation.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/wire.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/messages.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/output.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/stops.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/tree.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/frame.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/publicLayer.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/shared.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/life.ts -> mercury/integrations/debugger/dapClient.qk (folded)
+src/integrations/debugger/client/start.ts -> mercury/integrations/debugger/dapLaunch.qk
+src/integrations/debugger/client/launch.ts -> mercury/integrations/debugger/dapLaunch.qk (folded)
+src/integrations/debugger/client/breakpoints.ts -> mercury/integrations/debugger/dapLaunch.qk (folded)
+src/integrations/debugger/client/reverse.ts -> mercury/integrations/debugger/dapLaunch.qk (folded)
+src/integrations/debugger/client/listener.ts -> mercury/integrations/debugger/dapLaunch.qk (folded)
+src/integrations/debugger/client/terminal.ts -> mercury/integrations/debugger/dapTerminal.qk (folded)
+src/integrations/debugger/dapTerminal.ts -> mercury/integrations/debugger/dapTerminal.qk
+src/integrations/debugger/client/adapters.ts -> mercury/integrations/debugger/dapAdapters.qk
+src/integrations/debugger/client/builtins.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; bash, php and the godot and unity rows wait on their lanes)
+src/integrations/debugger/client/probes.ts -> mercury/integrations/debugger/dapAdapters.qk (folded)
+src/integrations/debugger/debugpyResolver.ts -> mercury/integrations/debugger/dapAdapters.qk (folded; no debugpy ships inside quicksilver, so only an installed one or MERCURY_DEBUGPY_VENDOR_DIR)
+src/integrations/debugger/jsDebugResolver.ts -> mercury/integrations/debugger/jsDebugResolver.qk

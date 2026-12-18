@@ -1,0 +1,159 @@
+function word(text: string): string {
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    const plain = c >= "a" && c <= "z" || c >= "A" && c <= "Z" || c >= "0" && c <= "9" || "_./:@=-".includes(c)
+    if (!plain) {
+      return `'${text.split("'").join("'\\''")}'`
+    }
+  }
+  return text == "" ? "''" : text
+}
+
+function command(args: string[], cwd: string, env: Map<string, json.Value>): string {
+  let words: string[] = []
+  if (env.size > 0) {
+    words.push("env")
+    for (const [key, value] of env) {
+      if (value == null) {
+        words.push("-u")
+        words.push(key)
+      }
+    }
+    for (const [key, value] of env) {
+      if (value != null && value.kind == "string") {
+        words.push(`${key}=${value}`)
+      }
+    }
+  }
+  for (const a of args) {
+    words.push(a)
+  }
+  let quoted: string[] = []
+  for (const w of words) {
+    quoted.push(word(w))
+  }
+  return `(cd ${word(cwd)} && ${quoted.join(" ")})`
+}
+
+function runInTerminal(mut w: dapClient.World, i: int, m: json.Value) uses files, shell, network {
+  const args = wirecore.at(m, "arguments")
+  const argv = wirecore.at(args, "args")
+  let words: string[] = []
+  let good = argv != null && argv.kind == "list" && argv.length > 0
+  if (good && argv != null && argv.kind == "list") {
+    for (const a of argv) {
+      if (a != null && a.kind == "string") {
+        words.push(a)
+      } else {
+        good = false
+      }
+    }
+  }
+  if (!good) {
+    refuse(w, i, m, prompts.DAP_TERMINAL_ARGV)
+    return
+  }
+  const cwdGiven = wirecore.at(args, "cwd")
+  if (cwdGiven != null && cwdGiven.kind != "string") {
+    refuse(w, i, m, prompts.DAP_TERMINAL_CWD)
+    return
+  }
+  const env = wirecore.at(args, "env")
+  let changes: Map<string, json.Value> = new Map()
+  if (env != null) {
+    if (env.kind != "map") {
+      refuse(w, i, m, prompts.DAP_TERMINAL_ENV)
+      return
+    }
+    for (const [key, value] of env) {
+      if (value != null && value.kind != "string") {
+        refuse(w, i, m, prompts.DAP_TERMINAL_ENV)
+        return
+      }
+      changes.set(key, value)
+    }
+  }
+  const cwd = filesPath.expandPath(cwdGiven != null && cwdGiven.kind == "string" ? cwdGiven : ".", w.sessions[i].cwd)
+  const line = command(words, cwd, changes)
+  const check = ruleBook.command(line)
+  if (check.refusal != "") {
+    refuse(w, i, m, check.refusal)
+    return
+  }
+  if (!w.allowed && !check.granted) {
+    refuse(w, i, m, prompts.DAP_TERMINAL_NOT_AUTHORISED)
+    return
+  }
+  try {
+    const confined = w.confined
+    const child = shell.start(line, { confine: confined })
+    w.sessions[i].terminals.push({ child, partial: "" })
+    w.sessions[i].hostsDebuggee = true
+    dapClient.respond(w, i, m, true, "", "{}")
+  } catch (e: shell.NotStarted) {
+    refuse(w, i, m, prompts.dapTerminalNotStarted(e.command, e.code))
+  }
+}
+
+function refuse(mut w: dapClient.World, i: int, m: json.Value, reason: string) uses files, shell, network {
+  dapClient.respond(w, i, m, false, reason, "{}")
+  dapClient.pushOutput(w, i, prompts.dapRunInTerminal(reason))
+}
+
+function pump(mut w: dapClient.World, i: int) uses shell {
+  let kept: dapClient.Terminal[] = []
+  let lines: string[] = []
+  for (const t of w.sessions[i].terminals) {
+    let term = t
+    let done = false
+    try {
+      const got = shell.read(term.child, 1)
+      if (got.code >= 0) {
+        done = true
+      } else {
+        const parts = (term.partial + got.stdout + got.stderr).split("\n")
+        term.partial = parts[parts.length - 1]
+        if (term.partial.length > dapClient.PARTIAL_OUTPUT_KEEP_BYTES) {
+          term.partial = term.partial.slice(term.partial.length - dapClient.PARTIAL_OUTPUT_KEEP_BYTES)
+        }
+        for (let n = 0; n < parts.length - 1; n += 1) {
+          lines.push(parts[n].trimEnd())
+        }
+      }
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      done = true
+    }
+    if (done) {
+      if (term.partial != "") {
+        lines.push(term.partial)
+      }
+      shell.stop(term.child)
+      w.sessions[i].ended += 1
+    } else {
+      kept.push(term)
+    }
+  }
+  w.sessions[i].terminals = kept
+  for (const line of lines) {
+    dapClient.pushOutput(w, i, `[debuggee] ${line.slice(0, dapClient.RING_LINE_MAX_CHARS)}`)
+  }
+}
+
+function reap(mut w: dapClient.World, i: int) uses shell {
+  for (const t of w.sessions[i].terminals) {
+    shell.stop(t.child)
+    w.sessions[i].ended += 1
+    if (t.partial != "") {
+      dapClient.pushOutput(w, i, `[debuggee] ${t.partial.slice(0, dapClient.RING_LINE_MAX_CHARS)}`)
+    }
+  }
+  w.sessions[i].terminals = []
+}
+
+function strike(mut w: dapClient.World, i: int) uses shell {
+  for (const t of w.sessions[i].terminals) {
+    shell.stop(t.child)
+  }
+  w.sessions[i].terminals = []
+}

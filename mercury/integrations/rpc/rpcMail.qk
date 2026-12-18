@@ -1,0 +1,92 @@
+type Letter = { serial: int, actor: string, owner: string, body: string }
+
+let letters: Letter[] = []
+let replies: Map<int, string> = new Map()
+let enlisted: string[] = []
+let halts: string[] = []
+let serials = 0
+
+door function post(actor: string, owner: string, body: string): int {
+  serials += 1
+  letters.push({ serial: serials, actor, owner, body })
+  return serials
+}
+
+door function take(actor: string): Letter | null {
+  for (let i = 0; i < letters.length; i += 1) {
+    if (letters[i].actor == actor) {
+      const found = letters[i]
+      let kept: Letter[] = []
+      for (let k = 0; k < letters.length; k += 1) {
+        if (k != i) {
+          kept.push(letters[k])
+        }
+      }
+      letters = kept
+      return found
+    }
+  }
+  return null
+}
+
+door function answer(serial: int, body: string) {
+  replies.set(serial, body)
+}
+
+door function collect(serial: int): string | null {
+  const body = replies.get(serial)
+  if (body != null) {
+    replies.delete(serial)
+  }
+  return body
+}
+
+door function enlist(actor: string): bool {
+  if (enlisted.includes(actor)) {
+    return false
+  }
+  enlisted.push(actor)
+  return true
+}
+
+door function alive(actor: string): bool {
+  return enlisted.includes(actor)
+}
+
+door function halt(actor: string, owner: string) {
+  const key = `${actor}\t${owner}`
+  if (!halts.includes(key)) {
+    halts.push(key)
+  }
+}
+
+door function unhalt(actor: string, owner: string) {
+  const key = `${actor}\t${owner}`
+  let kept: string[] = []
+  for (const h of halts) {
+    if (h != key) {
+      kept.push(h)
+    }
+  }
+  halts = kept
+}
+
+door function halting(actor: string, owner: string): bool {
+  return halts.includes(`${actor}\t${owner}`)
+}
+
+function wait(actor: string, owner: string, serial: int, seat: string): string uses clock {
+  let halted = false
+  while (true) {
+    const reply = collect(serial)
+    if (reply != null) {
+      return reply
+    }
+    if (!halted && crew.halted(seat)) {
+      halt(actor, owner)
+      halted = true
+    }
+    clock.sleep(5)
+  }
+  return ""
+}

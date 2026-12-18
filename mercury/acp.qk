@@ -90,7 +90,7 @@ function serve(target: route.Target, selector: string, allowed: bool): int uses 
   while (true) {
     const line = take()
     if (line == null) {
-      debug.shutdown()
+      dapActor.reap()
       return 0
     }
     const reply = handle(target, selector, allowed, line, state)
@@ -253,7 +253,7 @@ function run(target: route.Target, id: string, name: string, text: string, allow
   const raw = given == null ? wirecore.quote(text) : json.stringify(given)
   const places = where == "" ? "" : `,"locations":[{"path":${where}}]`
   screen.print(update(session.id, `{"sessionUpdate":"tool_call","toolCallId":${ref},"title":${wirecore.quote(title)},"kind":"${kind(name)}","status":"pending","rawInput":${raw}${places}}`))
-  if (!allowed && !session.always && (name == "Bash" || name == "debug" && debug.needs(wirecore.text(given, "action")))) {
+  if (!allowed && !session.always && (name == "Bash" || name == namesDebug.DEBUG_TOOL_NAME && DebugTool.asks(given))) {
     let granted = false
     if (name == "Bash") {
       const rule = ruleBook.command(detail)

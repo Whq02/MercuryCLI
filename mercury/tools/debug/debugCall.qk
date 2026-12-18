@@ -1,0 +1,639 @@
+const READ_MEMORY_MAX_BYTES = 4096
+const READ_MEMORY_DEFAULT_BYTES = 256
+const DISASSEMBLE_MAX_INSTRUCTIONS = 64
+const DISASSEMBLE_DEFAULT_INSTRUCTIONS = 16
+const DEBUGGEE_TEXT_FIELDS = ["expression", "value", "condition", "hitCondition", "logMessage"]
+
+type Letter = { input: json.Value, owner: string, cwd: string, allowed: bool, confined: bool }
+
+type Answer = { result: string, outcome: string, debuggee: string }
+
+function serve(mut w: dapClient.World, owner: string, body: string): string uses files, shell, network, clock, random {
+  const letter = json.parse<Letter>(body) catch {
+    return ""
+  }
+  w.owner = owner
+  w.allowed = letter.allowed
+  w.confined = letter.confined
+  const input = debugSchema.read(letter.input)
+  try {
+    const done = runOp(w, input, owner, letter.cwd)
+    const answer: Answer = { result: done.result, outcome: done.outcome, debuggee: done.debuggee }
+    return json.stringify(answer)
+  } catch (e: dapClient.DapCancelled) {
+    const answer: Answer = { result: prompts.dapCancelledOp(input.op), outcome: "failed", debuggee: "" }
+    return json.stringify(answer)
+  } catch (e: dapClient.DapFailed) {
+    const answer: Answer = { result: `${input.op} failed: ${e.message}`, outcome: "failed", debuggee: "" }
+    return json.stringify(answer)
+  }
+}
+
+function requireSession(w: dapClient.World, owner: string, id: string): int fails dapClient.DapFailed {
+  const i = dapClient.named(w, owner, id)
+  if (i < 0) {
+    let live: string[] = []
+    for (const k of dapClient.listed(w, owner)) {
+      live.push(w.sessions[k].id)
+    }
+    fail dapClient.DapFailed { message: prompts.dapNoSession(id, live.join(", ")) }
+  }
+  return i
+}
+
+function requireTarget(w: dapClient.World, owner: string, id: string): debugOps.Picked fails dapClient.DapFailed {
+  const root = requireSession(w, owner, id)
+  try {
+    return { root, target: dapClient.target(w, root) }
+  } catch (e: dapClient.DapFailed) {
+    fail dapClient.DapFailed { message: `session '${id}': ${e.message}` }
+  }
+}
+
+function gate(s: dapClient.Session, capability: string, op: string): string {
+  if (s.capabilities == null || dapClient.capable(s, capability)) {
+    return ""
+  }
+  return prompts.dapNotSupported(s.adapterKey, op, capability)
+}
+
+function gateTree(w: dapClient.World, i: int, capability: string, op: string): string {
+  for (const k of dapClient.tree(w, i)) {
+    if (w.sessions[k].capabilities == null || dapClient.capable(w.sessions[k], capability)) {
+      return ""
+    }
+  }
+  return prompts.dapNotSupportedInTree(w.sessions[i].adapterKey, op, capability)
+}
+
+function gateRich(w: dapClient.World, i: int, conditioned: bool, counted: bool, logged: bool): string {
+  if (conditioned) {
+    const g = gateTree(w, i, "supportsConditionalBreakpoints", "conditional breakpoints")
+    if (g != "") {
+      return g
+    }
+  }
+  if (counted) {
+    const g = gateTree(w, i, "supportsHitConditionalBreakpoints", "hit-count breakpoints")
+    if (g != "") {
+      return g
+    }
+  }
+  if (logged) {
+    return gateTree(w, i, "supportsLogPoints", "logpoints")
+  }
+  return ""
+}
+
+function richCaveats(s: dapClient.Session, specs: dapClient.BreakSpec[]): string {
+  const caps = s.capabilities
+  if (caps == null) {
+    return ""
+  }
+  let conditioned = false
+  let counted = false
+  let logged = false
+  for (const b of specs) {
+    conditioned = conditioned || b.condition != null
+    counted = counted || b.hitCondition != null
+    logged = logged || b.logMessage != null
+  }
+  let caveats: string[] = []
+  if (conditioned && !dapClient.yes(caps.get("supportsConditionalBreakpoints"))) {
+    caveats.push(prompts.DAP_CAVEAT_CONDITIONS)
+  }
+  if (counted && !dapClient.yes(caps.get("supportsHitConditionalBreakpoints"))) {
+    caveats.push(prompts.DAP_CAVEAT_HITS)
+  }
+  if (logged && !dapClient.yes(caps.get("supportsLogPoints"))) {
+    caveats.push(prompts.DAP_CAVEAT_LOGPOINTS)
+  }
+  return caveats.length > 0 ? ` CAVEAT: ${caveats.join("; ")}.` : ""
+}
+
+function requested(input: debugSchema.Input): dapClient.BreakSpec[] | null {
+  const rich = input.breakpoints
+  if (rich != null && rich.length > 0) {
+    return rich
+  }
+  const lines = input.lines
+  if (lines != null && lines.length > 0) {
+    let out: dapClient.BreakSpec[] = []
+    for (const line of lines) {
+      out.push({ line, condition: null, hitCondition: null, logMessage: null })
+    }
+    return out
+  }
+  if (input.breakpoints != null || input.lines != null) {
+    return []
+  }
+  return null
+}
+
+function launchOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, cwd: string): debugSchema.Result uses files, shell, network, clock, random fails dapClient.DapFailed | dapClient.DapCancelled {
+  const id = input.session
+  const attach = input.op == "attach"
+  const program = input.program ?? ""
+  if (!attach && program == "") {
+    return debugSchema.result(prompts.DAP_LAUNCH_NEEDS_PROGRAM, "failed")
+  }
+  if (attach && program == "" && input.pid == null && input.port == null) {
+    return debugSchema.result(prompts.DAP_ATTACH_NEEDS_TARGET, "failed")
+  }
+  const adapterKey = input.adapter ?? (program != "" ? dapAdapters.inferAdapter(program, cwd) : attach && input.port != null ? "python" : "lldb")
+  let breakpoints: Map<string, dapClient.BreakSpec[]> = new Map()
+  const wanted = requested(input)
+  const file = input.file
+  if (file != null && wanted != null && wanted.length > 0) {
+    breakpoints.set(filesPath.expandPath(file, cwd), wanted)
+  }
+  const display = program != "" ? program : input.pid != null ? `pid ${input.pid}` : `${input.host ?? "127.0.0.1"}:${input.port ?? 0}`
+  const opts: dapLaunch.Options = {
+    program: program != "" ? filesPath.expandPath(program, cwd) : input.pid != null ? `pid:${input.pid}` : `port:${input.port ?? 0}`,
+    args: input.args ?? [],
+    cwd,
+    stopOnEntry: input.stopOnEntry,
+    breakpoints,
+    mode: attach ? "attach" : "launch",
+    pid: input.pid ?? -1,
+    port: input.port ?? -1,
+    host: input.host ?? "",
+    noDebug: false
+  }
+  const i = dapLaunch.create(w, owner, id, adapterKey, opts)
+  const serial = w.sessions[i].serial
+  const caveat = wanted != null ? richCaveats(w.sessions[i], wanted) : ""
+  const verb = attach ? "attached to" : "launched"
+  if (input.stopOnEntry || breakpoints.size > 0 || attach) {
+    const stop = debugOps.reportStop(w, serial, "first stop", 0, input.timeoutMs)
+    const note = breakpointNote(w, serial, breakpoints.size > 0, caveat)
+    return { result: `${verb} ${display} via ${adapterKey} (session '${id}'). ${note}${stop.result}`, outcome: "succeeded", debuggee: stop.debuggee }
+  }
+  const note = breakpointNote(w, serial, breakpoints.size > 0, caveat)
+  return { result: `${verb} ${display} via ${adapterKey} (session '${id}'). ${note}${prompts.DAP_RUNNING_OBSERVE}`, outcome: "succeeded", debuggee: "running" }
+}
+
+function breakpointNote(w: dapClient.World, serial: int, any: bool, caveat: string): string {
+  const i = dapClient.find(w, serial)
+  let detail = ""
+  if (any && i >= 0) {
+    let files: string[] = []
+    for (const [file, rows] of dapClient.treeVerifiedBreakpoints(w, i)) {
+      let parts: string[] = []
+      for (const b of rows) {
+        const state = b.verified ? `verified${b.verifier != "" && b.verifier != w.sessions[i].label ? ` by ${b.verifier}` : ""}` : `UNVERIFIED${b.message != "" ? ` (${b.message})` : ""}`
+        parts.push(`line ${b.line} ${state}`)
+      }
+      files.push(`${file}: ${parts.join(", ")}`)
+    }
+    detail = files.join("; ")
+  }
+  return detail != "" ? `breakpoints — ${detail};${caveat} ` : caveat != "" ? `${caveat} ` : ""
+}
+
+function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, cwd: string): debugSchema.Result uses files, shell, network, clock, random fails dapClient.DapFailed | dapClient.DapCancelled {
+  dapClient.check(w)
+  const id = input.session
+  switch (input.op) {
+    case "launch", "attach":
+      return launchOp(w, input, owner, cwd)
+    case "breakpoints": {
+      const i = requireSession(w, owner, id)
+      const wanted = requested(input)
+      const file = input.file
+      if (file == null || wanted == null) {
+        return debugSchema.result(prompts.DAP_BREAKPOINTS_NEEDS, "failed")
+      }
+      let conditioned = false
+      let counted = false
+      let logged = false
+      for (const b of wanted) {
+        conditioned = conditioned || b.condition != null
+        counted = counted || b.hitCondition != null
+        logged = logged || b.logMessage != null
+      }
+      const g = gateRich(w, i, conditioned, counted, logged)
+      if (g != "") {
+        return debugSchema.result(g, "no-change")
+      }
+      return debugOps.breakpointsOp(w, i, file, wanted)
+    }
+    case "functionBreakpoints": {
+      const i = requireSession(w, owner, id)
+      const g = gateTree(w, i, "supportsFunctionBreakpoints", "functionBreakpoints")
+      if (g != "") {
+        return debugSchema.result(g, "no-change")
+      }
+      const specs = input.functions
+      if (specs == null) {
+        return debugSchema.result(prompts.DAP_FUNCTION_BREAKPOINTS_NEEDS, "failed")
+      }
+      let conditioned = false
+      let counted = false
+      for (const s of specs) {
+        conditioned = conditioned || s.condition != null
+        counted = counted || s.hitCondition != null
+      }
+      const rich = gateRich(w, i, conditioned, counted, false)
+      if (rich != "") {
+        return debugSchema.result(rich, "no-change")
+      }
+      return debugOps.functionBreakpointsOp(w, i, specs)
+    }
+    case "threads":
+      return debugOps.threadsOp(w, requireTarget(w, owner, id))
+    case "stack": {
+      const r = requireTarget(w, owner, id)
+      const thread = debugOps.resolveThreadId(w, r.target, input.threadId)
+      return debugSchema.result(debugOps.formatStackTop(w, r.target, thread, input.depth ?? 20), "no-change")
+    }
+    case "scopes": {
+      const r = requireTarget(w, owner, id)
+      const frame = input.frameId
+      if (frame == null) {
+        return debugSchema.result(prompts.DAP_SCOPES_NEEDS, "failed")
+      }
+      return debugOps.scopesOp(w, r, frame)
+    }
+    case "variables": {
+      const r = requireTarget(w, owner, id)
+      const reference = input.variablesReference
+      if (reference == null) {
+        return debugSchema.result(prompts.DAP_VARIABLES_NEEDS, "failed")
+      }
+      return debugOps.variablesOp(w, r, reference)
+    }
+    case "evaluate": {
+      const r = requireTarget(w, owner, id)
+      const expression = input.expression ?? ""
+      if (expression == "") {
+        return debugSchema.result(prompts.DAP_EVALUATE_NEEDS, "failed")
+      }
+      const context = input.context ?? "repl"
+      let frame = input.frameId ?? -1
+      if (input.frameId == null) {
+        if (w.sessions[r.target].lastStopped == null) {
+          const state = dapClient.treeTerminated(w, r.root) ? "terminated" : "running"
+          return { result: prompts.dapEvaluateNeedsStop(state), outcome: "failed", debuggee: state }
+        }
+        frame = dapClient.stoppedFrameId(w, r.target)
+        if (frame < 0) {
+          return { result: prompts.DAP_EVALUATE_NO_FRAME, outcome: "failed", debuggee: "stopped" }
+        }
+      }
+      return debugOps.evaluateOp(w, requireTarget(w, owner, id), expression, context, frame)
+    }
+    case "continue", "next", "stepIn", "stepOut": {
+      const r = requireTarget(w, owner, id)
+      const wantsInstruction = input.granularity == "instruction" && (input.op == "next" || input.op == "stepIn")
+      if (wantsInstruction) {
+        const g = gate(w.sessions[r.target], "supportsSteppingGranularity", `${input.op} (granularity instruction)`)
+        if (g != "") {
+          return debugSchema.result(g, "no-change")
+        }
+      }
+      return debugOps.stepOp(w, r, input.op, input.threadId, wantsInstruction, input.timeoutMs)
+    }
+    case "restart": {
+      const i = requireSession(w, owner, id)
+      const caps = w.sessions[i].capabilities
+      if (caps != null && !dapClient.yes(caps.get("supportsRestartRequest"))) {
+        return debugSchema.result(prompts.dapNoRestart(w.sessions[i].adapterKey), "no-change")
+      }
+      const serial = w.sessions[i].serial
+      const since = dapClient.treeNewestStopStamp(w, i)
+      w.sessions[i].lastStopped = null
+      dapClient.request(w, i, "restart", "{}", dapClient.REQUEST_TIMEOUT_MS)
+      return debugOps.reportStop(w, serial, "restart", since, input.timeoutMs)
+    }
+    case "disassemble": {
+      const r = requireTarget(w, owner, id)
+      const g = gate(w.sessions[r.target], "supportsDisassembleRequest", "disassemble")
+      if (g != "") {
+        return debugSchema.result(g, "no-change")
+      }
+      const reference = input.memoryReference
+      if (reference == null || reference == "") {
+        return debugSchema.result(prompts.DAP_DISASSEMBLE_NEEDS, "failed")
+      }
+      const count = math.min(input.instructionCount ?? DISASSEMBLE_DEFAULT_INSTRUCTIONS, DISASSEMBLE_MAX_INSTRUCTIONS)
+      return debugOps.disassembleOp(w, r, reference, input.offset ?? 0, count)
+    }
+    case "readMemory": {
+      const r = requireTarget(w, owner, id)
+      const g = gate(w.sessions[r.target], "supportsReadMemoryRequest", "readMemory")
+      if (g != "") {
+        return debugSchema.result(g, "no-change")
+      }
+      const reference = input.memoryReference
+      if (reference == null || reference == "") {
+        return debugSchema.result(prompts.DAP_READ_MEMORY_NEEDS, "failed")
+      }
+      return debugOps.readMemoryOp(w, r, reference, input.offset ?? 0, math.min(input.count ?? READ_MEMORY_DEFAULT_BYTES, READ_MEMORY_MAX_BYTES))
+    }
+    case "dataBreakpoints": {
+      const r = requireTarget(w, owner, id)
+      const g = gate(w.sessions[r.target], "supportsDataBreakpoints", "dataBreakpoints")
+      if (g != "") {
+        return debugSchema.result(g, "no-change")
+      }
+      const wanted = input.dataBreakpoints
+      if (wanted == null) {
+        return debugSchema.result(prompts.DAP_DATA_BREAKPOINTS_NEEDS, "failed")
+      }
+      let conditioned = false
+      let counted = false
+      for (const d of wanted) {
+        conditioned = conditioned || d.condition != null
+        counted = counted || d.hitCondition != null
+      }
+      const rich = gateRich(w, r.target, conditioned, counted, false)
+      if (rich != "") {
+        return debugSchema.result(rich, "no-change")
+      }
+      if (wanted.length == 0) {
+        dapClient.request(w, r.target, "setDataBreakpoints", "{\"breakpoints\":[]}", dapClient.BREAKPOINT_REQUEST_TIMEOUT_MS)
+        return debugSchema.result(prompts.DAP_DATA_BREAKPOINTS_CLEARED, "succeeded")
+      }
+      return debugOps.dataBreakpointsOp(w, r, wanted)
+    }
+    case "instructionBreakpoints": {
+      const r = requireTarget(w, owner, id)
+      const g = gate(w.sessions[r.target], "supportsInstructionBreakpoints", "instructionBreakpoints")
+      if (g != "") {
+        return debugSchema.result(g, "no-change")
+      }
+      const specs = input.instructionBreakpoints
+      if (specs == null) {
+        return debugSchema.result(prompts.DAP_INSTRUCTION_BREAKPOINTS_NEEDS, "failed")
+      }
+      let conditioned = false
+      let counted = false
+      for (const s of specs) {
+        conditioned = conditioned || s.condition != null
+        counted = counted || s.hitCondition != null
+      }
+      const rich = gateRich(w, r.target, conditioned, counted, false)
+      if (rich != "") {
+        return debugSchema.result(rich, "no-change")
+      }
+      if (specs.length == 0) {
+        dapClient.request(w, r.target, "setInstructionBreakpoints", "{\"breakpoints\":[]}", dapClient.BREAKPOINT_REQUEST_TIMEOUT_MS)
+        return debugSchema.result(prompts.DAP_INSTRUCTION_BREAKPOINTS_CLEARED, "succeeded")
+      }
+      return debugOps.instructionBreakpointsOp(w, r, specs)
+    }
+    case "writeMemory": {
+      const r = requireTarget(w, owner, id)
+      const g = gate(w.sessions[r.target], "supportsWriteMemoryRequest", "writeMemory")
+      if (g != "") {
+        return debugSchema.result(g, "no-change")
+      }
+      const reference = input.memoryReference
+      const data = input.data
+      if (reference == null || reference == "" || data == null) {
+        return debugSchema.result(prompts.DAP_WRITE_MEMORY_NEEDS, "failed")
+      }
+      const bytes = strictBase64(data)
+      if (bytes == null) {
+        return debugSchema.result(prompts.DAP_WRITE_MEMORY_BASE64, "failed")
+      }
+      if (bytes.length == 0) {
+        return debugSchema.result(prompts.DAP_WRITE_MEMORY_EMPTY, "failed")
+      }
+      return debugOps.writeMemoryOp(w, r, reference, bytes, input.offset, input.allowPartial)
+    }
+    case "pause": {
+      const r = requireTarget(w, owner, id)
+      const rootSerial = w.sessions[r.root].serial
+      const targetSerial = w.sessions[r.target].serial
+      const thread = debugOps.resolveThreadId(w, r.target, input.threadId)
+      const since = dapClient.treeNewestStopStamp(w, dapClient.find(w, rootSerial))
+      dapClient.request(w, dapClient.find(w, targetSerial), "pause", `{"threadId":${thread}}`, dapClient.REQUEST_TIMEOUT_MS)
+      return debugOps.reportStop(w, rootSerial, "pause", since, input.timeoutMs)
+    }
+    case "output":
+      return debugOps.outputOp(w, requireSession(w, owner, id))
+    case "status":
+      return debugOps.statusOp(w, owner, cwd)
+    case "customRequest": {
+      const i = requireSession(w, owner, id)
+      const method = input.method ?? ""
+      if (method == "") {
+        return debugSchema.result(prompts.DAP_CUSTOM_NEEDS_METHOD, "failed")
+      }
+      let args = "{}"
+      const body = input.body ?? ""
+      if (body != "") {
+        try {
+          const parsed = json.parse(body)
+          if (parsed == null || parsed.kind != "map") {
+            return debugSchema.result(prompts.DAP_CUSTOM_BODY_OBJECT, "failed")
+          }
+          args = json.stringify(parsed)
+        } catch (e: json.BadJson) {
+          return debugSchema.result(prompts.dapCustomBodyJson(prompts.dapJsonAt(e.at)), "failed")
+        }
+      }
+      return debugOps.customRequestOp(w, i, method, args)
+    }
+    case "disconnect":
+      return debugOps.disconnectOp(w, owner, id)
+    case "loadedSources": {
+      const r = requireTarget(w, owner, id)
+      const g = gate(w.sessions[r.target], "supportsLoadedSourcesRequest", "loadedSources")
+      if (g != "") {
+        return debugSchema.result(g, "no-change")
+      }
+      return debugOps.loadedSourcesOp(w, r)
+    }
+    case "modules": {
+      const r = requireTarget(w, owner, id)
+      const g = gate(w.sessions[r.target], "supportsModulesRequest", "modules")
+      if (g != "") {
+        return debugSchema.result(g, "no-change")
+      }
+      return debugOps.modulesOp(w, r)
+    }
+    case "exceptionBreakpoints":
+      return debugOps.exceptionBreakpointsOp(w, requireTarget(w, owner, id), input.filters)
+    case "source": {
+      const r = requireTarget(w, owner, id)
+      const reference = input.sourceReference ?? 0
+      if (reference <= 0) {
+        return debugSchema.result(prompts.DAP_SOURCE_NEEDS, "failed")
+      }
+      return debugOps.sourceOp(w, r, reference)
+    }
+    case "completions": {
+      const r = requireTarget(w, owner, id)
+      const g = gate(w.sessions[r.target], "supportsCompletionsRequest", "completions")
+      if (g != "") {
+        return debugSchema.result(g, "no-change")
+      }
+      const text = input.text ?? ""
+      if (text == "") {
+        return debugSchema.result(prompts.DAP_COMPLETIONS_NEEDS, "failed")
+      }
+      return debugOps.completionsOp(w, r, text, input.frameId)
+    }
+    case "setVariable": {
+      const r = requireTarget(w, owner, id)
+      const g = gate(w.sessions[r.target], "supportsSetVariable", "setVariable")
+      if (g != "") {
+        return debugSchema.result(g, "no-change")
+      }
+      const reference = input.variablesReference
+      const name = input.name ?? ""
+      const value = input.value
+      if (reference == null || name == "" || value == null) {
+        return debugSchema.result(prompts.DAP_SET_VARIABLE_NEEDS, "failed")
+      }
+      return debugOps.setVariableOp(w, r, reference, name, value)
+    }
+  }
+  return debugSchema.result("", "failed")
+}
+
+function strictBase64(data: string): int[] | null {
+  let compact = ""
+  for (const c of data) {
+    if (c != " " && c != "\n" && c != "\r" && c != "\t") {
+      compact += c
+    }
+  }
+  if (compact.length % 4 != 0) {
+    return null
+  }
+  return wirebase64.decode(compact)
+}
+
+function validateInput(input: debugSchema.Input): string {
+  const op = input.op
+  if (op == "launch" && (input.program ?? "") == "") {
+    return prompts.DAP_VALIDATE_LAUNCH
+  }
+  if (op == "attach" && (input.program ?? "") == "" && input.pid == null && input.port == null) {
+    return prompts.DAP_VALIDATE_ATTACH
+  }
+  if (op == "customRequest" && (input.method ?? "") == "") {
+    return prompts.DAP_VALIDATE_CUSTOM
+  }
+  if (op == "breakpoints" && ((input.file ?? "") == "" || input.lines == null && input.breakpoints == null)) {
+    return prompts.DAP_BREAKPOINTS_NEEDS_REQUIRES
+  }
+  if (op == "functionBreakpoints" && input.functions == null) {
+    return prompts.DAP_VALIDATE_FUNCTIONS
+  }
+  if ((op == "disassemble" || op == "readMemory") && (input.memoryReference ?? "") == "") {
+    return prompts.dapValidateMemoryReference(op)
+  }
+  if (op == "dataBreakpoints" && input.dataBreakpoints == null) {
+    return prompts.DAP_VALIDATE_DATA
+  }
+  if (op == "instructionBreakpoints" && input.instructionBreakpoints == null) {
+    return prompts.DAP_VALIDATE_INSTRUCTION
+  }
+  if (op == "writeMemory" && ((input.memoryReference ?? "") == "" || input.data == null)) {
+    return prompts.DAP_VALIDATE_WRITE_MEMORY
+  }
+  if (op == "evaluate" && (input.expression ?? "") == "") {
+    return prompts.DAP_VALIDATE_EVALUATE
+  }
+  if (op == "variables" && input.variablesReference == null) {
+    return prompts.DAP_VALIDATE_VARIABLES
+  }
+  return ""
+}
+
+function debuggerShellCommand(text: string): string {
+  let i = 0
+  while (i < text.length && " \t\n\r".includes(text[i])) {
+    i += 1
+  }
+  if (i < text.length && text[i] == "`") {
+    i += 1
+  }
+  while (i < text.length && " \t\n\r".includes(text[i])) {
+    i += 1
+  }
+  let rest = text.slice(i)
+  let exec = false
+  if (rest.startsWith("-exec") && rest.length > 5 && " \t\n\r".includes(rest[5])) {
+    exec = true
+    rest = rest.slice(5).trimStart()
+  }
+  let after = ""
+  if (rest.startsWith("platform") && rest.length > 8 && " \t\n\r".includes(rest[8]) && rest.slice(8).trimStart().startsWith("shell")) {
+    after = rest.slice(8).trimStart().slice(5)
+  } else if (rest.startsWith("shell")) {
+    after = rest.slice(5)
+  } else if (exec && rest.startsWith("!")) {
+    const command = rest.slice(1).trimStart()
+    return command != "" ? command : ""
+  } else {
+    return ""
+  }
+  if (after == "" || !" \t\n\r".includes(after[0])) {
+    return ""
+  }
+  return after.trimStart()
+}
+
+function debuggeeTexts(v: json.Value, field: string, mut out: string[]) {
+  if (v == null) {
+    return
+  }
+  if (v.kind == "string") {
+    if (DEBUGGEE_TEXT_FIELDS.includes(field)) {
+      out.push(v)
+    }
+  } else if (v.kind == "list") {
+    for (const item of v) {
+      debuggeeTexts(item, field, out)
+    }
+  } else if (v.kind == "map") {
+    for (const [key, item] of v) {
+      debuggeeTexts(item, key, out)
+    }
+  }
+}
+
+function asks(input: debugSchema.Input, given: json.Value, cwd: string): string[] uses files, shell {
+  const op = input.op
+  if (op == "launch") {
+    const args = input.args ?? []
+    return [prompts.dapApproveLaunch(input.program ?? "?", args.join(" "), input.adapter ?? dapAdapters.inferAdapter(input.program ?? "", cwd))]
+  }
+  if (op == "attach") {
+    const target = input.program ?? (input.pid != null ? `pid ${input.pid}` : input.port != null ? `${input.host ?? "127.0.0.1"}:${input.port}` : "?")
+    const adapter = input.adapter ?? ((input.program ?? "") != "" ? dapAdapters.inferAdapter(input.program ?? "", cwd) : input.port != null ? "python" : "lldb")
+    return [prompts.dapApproveAttach(target, adapter)]
+  }
+  let out: string[] = []
+  let texts: string[] = []
+  if (op == "customRequest") {
+    out.push(prompts.dapApproveCustom(input.method ?? "?", (input.body ?? "").slice(0, 120)))
+    const body = input.body ?? ""
+    let parsed: json.Value = {}
+    if (body != "") {
+      try {
+        parsed = json.parse(body)
+      } catch (e: json.BadJson) {
+        let wrapped: Map<string, json.Value> = new Map()
+        wrapped.set("expression", body)
+        parsed = wrapped
+      }
+    }
+    debuggeeTexts(parsed, "", texts)
+  } else {
+    debuggeeTexts(given, "", texts)
+  }
+  for (const text of texts) {
+    const command = debuggerShellCommand(text)
+    if (command != "") {
+      out.push(prompts.dapApproveShell(op, command.slice(0, 120)))
+    }
+  }
+  return out
+}

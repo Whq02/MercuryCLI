@@ -1,0 +1,762 @@
+const REQUEST_TIMEOUT_MS = 8000
+const BREAKPOINT_REQUEST_TIMEOUT_MS = 30000
+const START_TIMEOUT_MS = 20000
+const OUTPUT_RING_MAX = 200
+const PARTIAL_OUTPUT_KEEP_BYTES = 65536
+const RING_LINE_MAX_CHARS = 4096
+const STEP_MS = 20
+
+type DapFailed = { message: string }
+
+type DapCancelled = {}
+
+type Stopped = { reason: string, threadId: int, description: string }
+
+type Mark = { line: int, verified: bool, message: string, id: int, verifier: string }
+
+type Named = { name: string, verified: bool, message: string, id: int, verifier: string }
+
+type BreakSpec = { line: int, condition: string | null, hitCondition: string | null, logMessage: string | null }
+
+type FunctionSpec = { name: string, condition: string | null, hitCondition: string | null }
+
+type Verdict = { verified: bool, message: string, id: int }
+
+type Terminal = { child: int, partial: string }
+
+type Session = {
+  serial: int,
+  owner: string,
+  id: string,
+  adapterKey: string,
+  program: string,
+  label: string,
+  depth: int,
+  parent: int,
+  children: int[],
+  channel: rpcChild.Channel,
+  spec: dapAdapters.Adapter,
+  cwd: string,
+  tcpPort: int,
+  listenerHost: string,
+  listenerPort: int,
+  seq: int,
+  wanted: int[],
+  answers: Map<string, json.Value>,
+  initialized: bool,
+  lastStopped: Stopped | null,
+  lastStoppedAt: int,
+  terminated: bool,
+  exitDetail: string,
+  capabilities: Map<string, json.Value> | null,
+  startMode: string,
+  configuration: string,
+  hostsDebuggee: bool,
+  output: string[],
+  partial: string,
+  breakpoints: Map<string, Mark[]>,
+  functionBreakpoints: Named[],
+  requested: Map<string, BreakSpec[]>,
+  requestedFunctions: FunctionSpec[] | null,
+  memoStamp: int,
+  memoFrame: int,
+  terminals: Terminal[],
+  ended: int,
+  survivors: int[]
+}
+
+type World = { sessions: Session[], stamp: int, serials: int, dances: int[], dancing: bool, owner: string, allowed: bool, confined: bool }
+
+function world(): World {
+  return { sessions: [], stamp: 0, serials: 0, dances: [], dancing: false, owner: "", allowed: true, confined: false }
+}
+
+function fresh(mut w: World, owner: string, id: string, adapterKey: string, spec: dapAdapters.Adapter, program: string, cwd: string, label: string, parent: int, depth: int): Session {
+  w.serials += 1
+  return {
+    serial: w.serials,
+    owner,
+    id,
+    adapterKey,
+    program,
+    label,
+    depth,
+    parent,
+    children: [],
+    channel: rpcChild.closed("length"),
+    spec,
+    cwd,
+    tcpPort: -1,
+    listenerHost: "",
+    listenerPort: -1,
+    seq: 1,
+    wanted: [],
+    answers: new Map(),
+    initialized: false,
+    lastStopped: null,
+    lastStoppedAt: 0,
+    terminated: false,
+    exitDetail: "",
+    capabilities: null,
+    startMode: "",
+    configuration: "{}",
+    hostsDebuggee: false,
+    output: [],
+    partial: "",
+    breakpoints: new Map(),
+    functionBreakpoints: [],
+    requested: new Map(),
+    requestedFunctions: null,
+    memoStamp: -1,
+    memoFrame: -1,
+    terminals: [],
+    ended: 0,
+    survivors: []
+  }
+}
+
+function find(w: World, serial: int): int {
+  for (let i = 0; i < w.sessions.length; i += 1) {
+    if (w.sessions[i].serial == serial) {
+      return i
+    }
+  }
+  return -1
+}
+
+function named(w: World, owner: string, id: string): int {
+  for (let i = 0; i < w.sessions.length; i += 1) {
+    if (w.sessions[i].parent == 0 && w.sessions[i].owner == owner && w.sessions[i].id == id) {
+      return i
+    }
+  }
+  return -1
+}
+
+function listed(w: World, owner: string): int[] {
+  let out: int[] = []
+  for (let i = 0; i < w.sessions.length; i += 1) {
+    if (w.sessions[i].parent == 0 && w.sessions[i].owner == owner) {
+      out.push(i)
+    }
+  }
+  return out
+}
+
+function root(w: World, i: int): int {
+  let at = i
+  while (w.sessions[at].parent != 0) {
+    const up = find(w, w.sessions[at].parent)
+    if (up < 0) {
+      return at
+    }
+    at = up
+  }
+  return at
+}
+
+function tree(w: World, i: int): int[] {
+  let out: int[] = [i]
+  for (const serial of w.sessions[i].children) {
+    const c = find(w, serial)
+    if (c >= 0) {
+      for (const k of tree(w, c)) {
+        out.push(k)
+      }
+    }
+  }
+  return out
+}
+
+function alive(s: Session): bool {
+  return !s.terminated && !(s.listenerPort < 0 && s.tcpPort < 0 && s.channel.ended)
+}
+
+function halted(w: World): bool {
+  return rpcMail.halting(dapActor.ACTOR, w.owner)
+}
+
+function check(w: World) fails DapCancelled {
+  if (halted(w)) {
+    fail DapCancelled {}
+  }
+}
+
+function yes(v: json.Value | null): bool {
+  return v != null && v.kind == "bool" && v
+}
+
+function quoted(text: string): string {
+  return json.stringify(text)
+}
+
+function post(mut w: World, i: int, command: string, args: string): int uses files, shell, network fails DapFailed {
+  if (!alive(w.sessions[i]) && command != "disconnect") {
+    fail DapFailed { message: w.sessions[i].exitDetail != "" ? w.sessions[i].exitDetail : prompts.DAP_NOT_ALIVE }
+  }
+  const seq = w.sessions[i].seq
+  w.sessions[i].seq += 1
+  w.sessions[i].wanted.push(seq)
+  let c = w.sessions[i].channel
+  const sent = rpcChild.send(c, `{"seq":${seq},"type":"request","command":${quoted(command)},"arguments":${args}}`)
+  w.sessions[i].channel = c
+  if (!sent) {
+    fail DapFailed { message: w.sessions[i].exitDetail != "" ? w.sessions[i].exitDetail : prompts.DAP_NO_TRANSPORT }
+  }
+  return seq
+}
+
+function request(mut w: World, i: int, command: string, args: string, timeoutMs: int): json.Value uses files, shell, network, clock fails DapFailed | DapCancelled {
+  return answered(w, w.sessions[i].serial, post(w, i, command, args), command, timeoutMs)
+}
+
+function answered(mut w: World, serial: int, seq: int, command: string, timeoutMs: int): json.Value uses files, shell, network, clock fails DapFailed | DapCancelled {
+  const deadline = clock.now() + timeoutMs
+  const key = String(seq)
+  while (true) {
+    const i = find(w, serial)
+    if (i < 0) {
+      fail DapFailed { message: prompts.DAP_DISPOSED }
+    }
+    const reply = w.sessions[i].answers.get(key)
+    if (reply != null) {
+      w.sessions[i].answers.delete(key)
+      forget(w, i, seq)
+      if (yes(wirecore.at(reply, "success"))) {
+        const body = wirecore.at(reply, "body")
+        return body != null && body.kind == "map" ? body : {}
+      }
+      const said = wirecore.at(reply, "message")
+      fail DapFailed { message: prompts.dapRequestFailed(command, said != null && said.kind == "string" ? said : "") }
+    }
+    if (!alive(w.sessions[i]) && command != "disconnect") {
+      forget(w, i, seq)
+      fail DapFailed { message: w.sessions[i].exitDetail != "" ? w.sessions[i].exitDetail : prompts.DAP_NOT_ALIVE }
+    }
+    if (halted(w)) {
+      forget(w, i, seq)
+      fail DapCancelled {}
+    }
+    const left = deadline - clock.now()
+    if (left <= 0) {
+      forget(w, i, seq)
+      fail DapFailed { message: prompts.dapTimedOut(command, timeoutMs) }
+    }
+    step(w, left < STEP_MS ? left : STEP_MS)
+  }
+  return null
+}
+
+function forget(mut w: World, i: int, seq: int) {
+  let kept: int[] = []
+  for (const n of w.sessions[i].wanted) {
+    if (n != seq) {
+      kept.push(n)
+    }
+  }
+  w.sessions[i].wanted = kept
+}
+
+function respond(mut w: World, i: int, asked: json.Value, success: bool, message: string, body: string) uses files, shell, network {
+  const seq = w.sessions[i].seq
+  w.sessions[i].seq += 1
+  const said = message == "" ? "" : `,"message":${quoted(message)}`
+  let c = w.sessions[i].channel
+  rpcChild.send(c, `{"seq":${seq},"type":"response","request_seq":${number(asked, "seq")},"command":${quoted(wirecore.text(asked, "command"))},"success":${success}${said},"body":${body}}`)
+  w.sessions[i].channel = c
+}
+
+function number(v: json.Value, name: string): int {
+  const found = wirecore.at(v, name)
+  return found != null && found.kind == "int" ? found : -1
+}
+
+function step(mut w: World, limitMs: int) uses files, shell, network, clock {
+  let live: int[] = []
+  for (let i = 0; i < w.sessions.length; i += 1) {
+    if (!w.sessions[i].channel.ended || w.sessions[i].terminals.length > 0) {
+      live.push(w.sessions[i].serial)
+    }
+  }
+  if (live.length == 0) {
+    clock.sleep(limitMs < 1 ? 1 : limitMs)
+  }
+  const share = live.length == 0 ? 1 : limitMs / live.length
+  for (const serial of live) {
+    const i = find(w, serial)
+    if (i >= 0) {
+      if (!w.sessions[i].channel.ended) {
+        pump(w, i, share < 1 ? 1 : share)
+      }
+      const k = find(w, serial)
+      if (k >= 0 && w.sessions[k].terminals.length > 0) {
+        dapTerminal.pump(w, k)
+      }
+    }
+  }
+  if (!w.dancing && w.dances.length > 0) {
+    const serial = w.dances[0]
+    w.dances = w.dances.slice(1)
+    w.dancing = true
+    dapLaunch.dance(w, serial)
+    w.dancing = false
+  }
+}
+
+function pump(mut w: World, i: int, limitMs: int) uses files, shell, network, clock {
+  const serial = w.sessions[i].serial
+  let c = w.sessions[i].channel
+  const got = rpcChild.pump(c, limitMs)
+  w.sessions[i].channel = c
+  if (got.stderr != "") {
+    pushOutput(w, i, `[adapter] ${got.stderr.trimEnd()}`)
+  }
+  if (got.stdout != "") {
+    pushOutput(w, i, `[adapter] ${got.stdout.trimEnd()}`)
+  }
+  for (const frame of got.frames) {
+    const k = find(w, serial)
+    if (k < 0) {
+      return
+    }
+    const m = wirecore.parse(frame)
+    if (m != null && m.kind == "map") {
+      onMessage(w, k, m)
+    }
+  }
+  const k = find(w, serial)
+  if (k >= 0 && w.sessions[k].channel.ended && !w.sessions[k].terminated) {
+    const c = w.sessions[k].channel
+    if (w.sessions[k].listenerPort >= 0) {
+      w.sessions[k].exitDetail = w.sessions[k].exitDetail != "" ? w.sessions[k].exitDetail : prompts.dapListenerClosed(w.sessions[k].listenerHost, w.sessions[k].listenerPort)
+    } else if (w.sessions[k].tcpPort >= 0) {
+      w.sessions[k].exitDetail = w.sessions[k].exitDetail != "" ? w.sessions[k].exitDetail : prompts.DAP_SOCKET_CLOSED
+    } else {
+      w.sessions[k].exitDetail = prompts.dapAdapterExited(c.code)
+    }
+    w.sessions[k].terminated = true
+    dapTerminal.reap(w, k)
+  }
+}
+
+function onMessage(mut w: World, i: int, m: json.Value) uses files, shell, network, clock {
+  const kind = wirecore.text(m, "type")
+  if (kind == "request") {
+    dapLaunch.reverse(w, i, m)
+    return
+  }
+  if (kind == "response") {
+    const seq = number(m, "request_seq")
+    if (w.sessions[i].wanted.includes(seq)) {
+      w.sessions[i].answers.set(String(seq), m)
+    }
+    return
+  }
+  if (kind != "event") {
+    return
+  }
+  const body = wirecore.at(m, "body")
+  switch (wirecore.text(m, "event")) {
+    case "initialized":
+      w.sessions[i].initialized = true
+    case "process", "thread":
+      w.sessions[i].hostsDebuggee = true
+    case "stopped": {
+      w.sessions[i].hostsDebuggee = true
+      const reason = wirecore.at(body, "reason")
+      const thread = wirecore.at(body, "threadId")
+      const description = wirecore.at(body, "description")
+      w.sessions[i].lastStopped = { reason: reason != null && reason.kind == "string" ? reason : "unknown", threadId: thread != null && thread.kind == "int" ? thread : -1, description: description != null && description.kind == "string" ? description : "" }
+      w.stamp += 1
+      w.sessions[i].lastStoppedAt = w.stamp
+    }
+    case "continued":
+      w.sessions[i].lastStopped = null
+    case "output": {
+      if (wirecore.text(body, "category") != "telemetry") {
+        const said = wirecore.at(body, "output")
+        outputChunk(w, i, said == null ? "" : said.kind == "string" ? said : json.stringify(said))
+      }
+    }
+    case "breakpoint":
+      dapLaunch.breakpointEvent(w, i, wirecore.at(body, "breakpoint"))
+    case "terminated", "exited": {
+      w.sessions[i].terminated = true
+      dapTerminal.reap(w, i)
+      flushPartialOutput(w, i)
+      if (wirecore.text(m, "event") == "exited") {
+        const code = wirecore.at(body, "exitCode")
+        w.sessions[i].exitDetail = prompts.dapDebuggeeExited(code == null ? "?" : json.stringify(code))
+      }
+    }
+    default:
+  }
+}
+
+function outputChunk(mut w: World, i: int, chunk: string) {
+  w.sessions[i].partial += chunk
+  while (true) {
+    const text = w.sessions[i].partial
+    let nl = -1
+    for (let k = 0; k < text.length; k += 1) {
+      if (text[k] == "\n" || text[k] == "\r") {
+        nl = k
+        break
+      }
+    }
+    if (nl < 0) {
+      break
+    }
+    const line = text.slice(0, nl).trimEnd()
+    const next = text[nl] == "\r" && nl + 1 < text.length && text[nl + 1] == "\n" ? nl + 2 : nl + 1
+    w.sessions[i].partial = text.slice(next)
+    if (line != "") {
+      pushOutput(w, i, line)
+    }
+  }
+  if (w.sessions[i].partial.length > PARTIAL_OUTPUT_KEEP_BYTES) {
+    w.sessions[i].partial = w.sessions[i].partial.slice(w.sessions[i].partial.length - PARTIAL_OUTPUT_KEEP_BYTES)
+  }
+}
+
+function flushPartialOutput(mut w: World, i: int) {
+  const rest = w.sessions[i].partial.trimEnd()
+  w.sessions[i].partial = ""
+  if (rest != "") {
+    pushOutput(w, i, rest)
+  }
+}
+
+function pushOutput(mut w: World, i: int, line: string) {
+  const r = root(w, i)
+  w.sessions[r].output.push(line)
+  if (w.sessions[r].output.length > OUTPUT_RING_MAX) {
+    w.sessions[r].output = w.sessions[r].output.slice(w.sessions[r].output.length - OUTPUT_RING_MAX)
+  }
+}
+
+function treeTerminated(w: World, i: int): bool {
+  const s = w.sessions[i]
+  if (s.terminated) {
+    return true
+  }
+  if (s.hostsDebuggee) {
+    return false
+  }
+  if (s.children.length == 0) {
+    return false
+  }
+  for (const serial of s.children) {
+    const c = find(w, serial)
+    if (c >= 0 && !treeTerminated(w, c)) {
+      return false
+    }
+  }
+  return true
+}
+
+function treeStopped(w: World, i: int, since: int): int {
+  let best = -1
+  for (const k of tree(w, i)) {
+    const s = w.sessions[k]
+    if (alive(s) && s.lastStopped != null && s.lastStoppedAt > since && (best < 0 || s.lastStoppedAt > w.sessions[best].lastStoppedAt)) {
+      best = k
+    }
+  }
+  return best
+}
+
+function treeNewestStopStamp(w: World, i: int): int {
+  let most = 0
+  for (const k of tree(w, i)) {
+    if (w.sessions[k].lastStoppedAt > most) {
+      most = w.sessions[k].lastStoppedAt
+    }
+  }
+  return most
+}
+
+function treeVerifiedBreakpoints(w: World, i: int): Map<string, Mark[]> {
+  let out: Map<string, Mark[]> = new Map()
+  for (const k of tree(w, i)) {
+    const s = w.sessions[k]
+    for (const [path, rows] of s.breakpoints) {
+      const had = out.get(path)
+      if (had == null) {
+        let copied: Mark[] = []
+        for (const r of rows) {
+          copied.push({ ...r, verifier: r.verified ? s.label : "" })
+        }
+        out.set(path, copied)
+      } else {
+        let cur = had
+        for (let n = 0; n < rows.length; n += 1) {
+          const r = rows[n]
+          if (n >= cur.length) {
+            cur.push({ ...r, verifier: r.verified ? s.label : "" })
+          } else if (!cur[n].verified && r.verified) {
+            cur[n] = { ...r, verifier: s.label }
+          }
+        }
+        out.set(path, cur)
+      }
+    }
+  }
+  return out
+}
+
+function treeVerifiedFunctionBreakpoints(w: World, i: int): Named[] {
+  let out: Named[] = []
+  for (const k of tree(w, i)) {
+    const s = w.sessions[k]
+    for (let n = 0; n < s.functionBreakpoints.length; n += 1) {
+      const r = s.functionBreakpoints[n]
+      if (n >= out.length) {
+        out.push({ ...r, verifier: r.verified ? s.label : "" })
+      } else if (!out[n].verified && r.verified) {
+        out[n] = { ...r, verifier: s.label }
+      }
+    }
+  }
+  return out
+}
+
+function treeExitDetail(w: World, i: int): string {
+  const s = w.sessions[i]
+  if (s.exitDetail.startsWith(prompts.DAP_DEBUGGEE_EXITED_HEAD)) {
+    return s.exitDetail
+  }
+  for (const serial of s.children) {
+    const c = find(w, serial)
+    if (c >= 0) {
+      const detail = treeExitDetail(w, c)
+      if (detail != "") {
+        return detail
+      }
+    }
+  }
+  return s.exitDetail
+}
+
+function debuggeeEndDetail(w: World, i: int): string {
+  const detail = treeExitDetail(w, i)
+  if (detail.startsWith(prompts.DAP_DEBUGGEE_EXITED_HEAD)) {
+    return detail
+  }
+  const lines = w.sessions[i].output
+  for (let n = lines.length - 1; n >= 0; n -= 1) {
+    const at = lines[n].indexOf("Process exited with code ")
+    if (at >= 0) {
+      let end = at + 25
+      while (end < lines[n].length && lines[n][end] >= "0" && lines[n][end] <= "9") {
+        end += 1
+      }
+      if (end > at + 25) {
+        return prompts.dapDebuggeeExited(lines[n].slice(at + 25, end))
+      }
+    }
+  }
+  return detail != "" ? detail : prompts.DAP_DEBUGGEE_ENDED
+}
+
+function target(w: World, i: int): int fails DapFailed {
+  const stopped = treeStopped(w, i, 0)
+  if (stopped >= 0) {
+    return stopped
+  }
+  let live: int[] = []
+  for (const k of tree(w, i)) {
+    if (k != i && alive(w.sessions[k])) {
+      live.push(k)
+    }
+  }
+  if (live.length == 1) {
+    return live[0]
+  }
+  if (live.length == 0) {
+    return i
+  }
+  let listing: string[] = []
+  for (const k of tree(w, i)) {
+    const s = w.sessions[k]
+    listing.push(`${s.label}: ${s.terminated ? "terminated" : s.lastStopped != null ? `stopped (${s.lastStopped.reason})` : "running"}`)
+  }
+  fail DapFailed { message: prompts.dapAmbiguousTarget(live.length, listing.join(" · ")) }
+}
+
+function waitForStop(mut w: World, i: int, timeoutMs: int, since: int): string uses files, shell, network, clock fails DapCancelled {
+  const serial = w.sessions[i].serial
+  const deadline = clock.now() + timeoutMs
+  while (true) {
+    check(w)
+    const k = find(w, serial)
+    if (k < 0) {
+      return "terminated"
+    }
+    if (treeStopped(w, k, since) >= 0) {
+      return "stopped"
+    }
+    if (treeTerminated(w, k)) {
+      return "terminated"
+    }
+    const left = deadline - clock.now()
+    if (left <= 0) {
+      return "timeout"
+    }
+    step(w, left < STEP_MS ? left : STEP_MS)
+  }
+  return "timeout"
+}
+
+function drainOutput(mut w: World, i: int, quietMs: int, mostMs: int) uses files, shell, network, clock fails DapCancelled {
+  const serial = w.sessions[i].serial
+  const start = clock.now()
+  let seen = w.sessions[i].output.length
+  let changed = clock.now()
+  while (clock.now() - start < mostMs) {
+    check(w)
+    step(w, 50)
+    const k = find(w, serial)
+    if (k < 0) {
+      return
+    }
+    if (w.sessions[k].output.length != seen) {
+      seen = w.sessions[k].output.length
+      changed = clock.now()
+    } else if (clock.now() - changed >= quietMs) {
+      break
+    }
+  }
+  const k = find(w, serial)
+  if (k >= 0) {
+    flushPartialOutput(w, k)
+  }
+}
+
+function stoppedFrameId(mut w: World, i: int): int uses files, shell, network, clock fails DapFailed | DapCancelled {
+  const stopped = w.sessions[i].lastStopped
+  if (stopped == null) {
+    return -1
+  }
+  const serial = w.sessions[i].serial
+  const stamp = w.sessions[i].lastStoppedAt
+  if (w.sessions[i].memoStamp == stamp) {
+    return w.sessions[i].memoFrame
+  }
+  let thread = stopped.threadId
+  if (thread < 0) {
+    const threads = wirecore.list(request(w, i, "threads", "{}", REQUEST_TIMEOUT_MS), "threads")
+    if (threads.length == 0 || number(threads[0], "id") < 0) {
+      return -1
+    }
+    thread = number(threads[0], "id")
+  }
+  const body = request(w, find(w, serial), "stackTrace", `{"threadId":${thread},"startFrame":0,"levels":1}`, REQUEST_TIMEOUT_MS)
+  const frames = wirecore.list(body, "stackFrames")
+  if (frames.length == 0) {
+    return -1
+  }
+  const id = wirecore.at(frames[0], "id")
+  if (id == null || id.kind != "int") {
+    return -1
+  }
+  const k = find(w, serial)
+  if (k >= 0 && w.sessions[k].lastStoppedAt == stamp) {
+    w.sessions[k].memoStamp = stamp
+    w.sessions[k].memoFrame = id
+  }
+  return id
+}
+
+function capable(s: Session, name: string): bool {
+  const caps = s.capabilities
+  if (caps == null) {
+    return false
+  }
+  const value = caps.get(name)
+  return yes(value) || value != null && value.kind == "list" && value.length > 0
+}
+
+function disconnectArguments(s: Session): string {
+  const caps = s.capabilities
+  if (caps == null || !yes(caps.get("supportTerminateDebuggee"))) {
+    return "{}"
+  }
+  return `{"terminateDebuggee":${s.startMode != "attach"}}`
+}
+
+function dispose(mut w: World, i: int) uses files, shell, network, clock {
+  const serial = w.sessions[i].serial
+  dapTerminal.reap(w, i)
+  for (const child of w.sessions[i].children) {
+    const c = find(w, child)
+    if (c >= 0) {
+      dispose(w, c)
+    }
+  }
+  let k = find(w, serial)
+  if (k >= 0 && (w.sessions[k].listenerPort < 0 || w.sessions[k].capabilities != null) && !w.sessions[k].channel.ended) {
+    try {
+      request(w, k, "disconnect", disconnectArguments(w.sessions[k]), 2000)
+    } catch {
+    }
+  }
+  k = find(w, serial)
+  if (k >= 0) {
+    kill(w, k)
+  }
+}
+
+function kill(mut w: World, i: int) uses files, shell, network {
+  dapTerminal.strike(w, i)
+  for (const child of w.sessions[i].children) {
+    const c = find(w, child)
+    if (c >= 0) {
+      kill(w, c)
+    }
+  }
+  let c = w.sessions[i].channel
+  rpcChild.close(c)
+  w.sessions[i].channel = c
+  w.sessions[i].terminated = true
+  w.sessions[i].wanted = []
+  w.sessions[i].answers = new Map()
+}
+
+function remove(mut w: World, i: int): bool uses files, shell, network, clock {
+  if (i < 0) {
+    return false
+  }
+  const doomed = tree(w, i)
+  dispose(w, i)
+  let serials: int[] = []
+  for (const k of doomed) {
+    serials.push(w.sessions[k].serial)
+  }
+  let kept: Session[] = []
+  for (const s of w.sessions) {
+    if (!serials.includes(s.serial)) {
+      kept.push(s)
+    }
+  }
+  w.sessions = kept
+  return true
+}
+
+function reap(mut w: World, owner: string) uses files, shell, network, clock {
+  for (let i = w.sessions.length - 1; i >= 0; i -= 1) {
+    if (i < w.sessions.length && w.sessions[i].parent == 0 && w.sessions[i].owner == owner) {
+      remove(w, i)
+    }
+  }
+}
+
+function liveCount(w: World): int {
+  let n = 0
+  for (const s of w.sessions) {
+    if (alive(s)) {
+      n += 1
+    }
+  }
+  return n
+}

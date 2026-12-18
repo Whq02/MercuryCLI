@@ -109,3 +109,14 @@ src/tools/write/call/checks.ts -> mercury/tools/write/writeCall.qk (folded)
 src/tools/write/call/schema.ts -> mercury/tools/write/writeCall.qk (folded)
 src/tools/kit/names/write.ts -> mercury/tools/kit/names/namesWrite.qk
 src/tools/edit/otherSession.ts -> mercury/tools/edit/otherSession.qk
+src/tools/debug/DebugTool.ts -> mercury/tools/debug/DebugTool.qk
+src/tools/debug/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/debug/call.ts -> mercury/tools/debug/debugCall.qk
+src/tools/debug/ops/schema.ts -> mercury/tools/debug/debugSchema.qk
+src/tools/debug/ops/shared.ts -> mercury/tools/debug/debugOps.qk
+src/tools/debug/ops/inspect.ts -> mercury/tools/debug/debugOps.qk (folded)
+src/tools/debug/ops/breakpoints.ts -> mercury/tools/debug/debugOps.qk (folded)
+src/tools/debug/ops/memory.ts -> mercury/tools/debug/debugOps.qk (folded)
+src/tools/debug/ops/control.ts -> mercury/tools/debug/debugOps.qk (folded)
+src/tools/kit/names/debug.ts -> mercury/tools/kit/names/namesDebug.qk
+src/tools/kit/meta/debug.ts -> mercury/tools/kit/meta/metaDebug.qk

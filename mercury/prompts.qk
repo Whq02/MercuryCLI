@@ -8,9 +8,7 @@ const QUICK_SCHEMA = '{"type":"object","properties":{"program":{"type":"string",
 
 
 
-const DEBUG_DESCRIPTION = "Debug a local program through a debug adapter installed on this machine, speaking the Debug Adapter Protocol: lldb-dap, or gdb -i=dap on a Linux without lldb-dap, unless adapter names another debug adapter command. launch starts program with args under the adapter, sets breakpoints (a source path and a line each) and runs to the first stop. break replaces the breakpoints of one source path with lines. continue, next, stepIn and stepOut run the stopped thread to its next stop. Each stop answers where it is, the stack's frames, the top frame's locals and what the program printed since. frames lists the stack, locals shows the locals of frame (0 is the top), evaluate evaluates expression in frame, and stop ends the program and the adapter. Every wait for the adapter ends after timeoutMs milliseconds."
 
-function debugSchema(debugging: int): string { return `{"type":"object","properties":{"action":{"type":"string","enum":["launch","break","continue","next","stepIn","stepOut","frames","locals","evaluate","stop"]},"program":{"type":"string"},"args":{"type":"array","items":{"type":"string"}},"adapter":{"type":"string"},"breakpoints":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1}},"required":["path","line"],"additionalProperties":false}},"path":{"type":"string"},"lines":{"type":"array","items":{"type":"integer","minimum":1}},"frame":{"type":"integer","minimum":0},"expression":{"type":"string"},"timeoutMs":{"type":"integer","minimum":1,"maximum":${debugging}}},"required":["action"],"additionalProperties":false}` }
 
 
 
@@ -556,19 +554,12 @@ function downloadStatus(status: int): string { return `its download answered HTT
 
 const NOT_MP4 = "its download is not an MP4 video"
 
-const NOT_KEPT = "The adapter could not be kept. Launch again."
 
-const PROGRAM = "pass program, the path of the program to debug"
 
-const ADAPTER = "pass the command of an installed debug adapter"
 
-function adapterNotStarted(code: int, command: string): string { return `the adapter did not start (status ${code}): ${command}` }
 
-const DEBUG_OBJECT = "pass one JSON object with the fields the tool lists"
 
-function wholeRange(name: string, least: int, most: int): string { return `pass ${name} as a whole number from ${least} to ${most}` }
 
-function asStrings(name: string): string { return `pass ${name} as a list of strings` }
 
 const BROWSER_DESCRIPTION = "Drive one isolated browser session per agent through the bundled driver. Returns page observations, action results and screenshots. Opening a new origin or first acting on a crossed-to origin asks; reads never ask. attach joins the user's own Chromium, where an origin's first read asks too. Grants belong to this agent and end with its session."
 
@@ -1257,77 +1248,41 @@ function browserTyped(chars: int, desc: string, enter: bool, valueLength: int, w
 
 function browserCredentialWhy(kind: string, value: string): string { switch (kind) { case "password": return "type=password"; case "autocomplete": return `autocomplete=${value}`; case "soft": return `name/label matches "${value}"` }; return "" }
 
-const BREAKPOINTS = "pass breakpoints as a list of { path, line }"
 
-const BREAKPOINT = "pass each breakpoint as { path, line } with a line from 1"
 
-const NOT_DEBUGGING = "No program is being debugged. launch one first."
 
-const BREAK_PATH = "pass path, the source file whose breakpoints to set"
 
-const LINES = "pass lines as a list of line numbers, or [] to clear the breakpoints"
 
-const LINES_FROM_ONE = "pass lines as a list of line numbers from 1"
 
-const EXPRESSION = "pass expression, the expression to evaluate"
 
-function action(given: string): string { return `call launch, break, continue, next, stepIn, stepOut, frames, locals, evaluate or stop, not ${given}` }
 
-function debugStopped(ended: string): string { return ended == "" ? "The program and the adapter are stopped." : `${ended}. The adapter is stopped.` }
 
-function noAnswer(why: string): string { return `The adapter did not answer: ${why} It is stopped.` }
 
-function launchAgain(ended: string): string { return `${ended}. launch it again to debug it.` }
 
-const RUNNING_PROGRAM = "The program is running, not stopped. Wait for a breakpoint or stop it."
 
-function printed(output: string): string { return `program output:\n${output}` }
 
-function programEnded(ended: string): string { return `${ended}.` }
 
-function stoppedBy(why: string): string { return `stopped: ${why}` }
 
-const NO_FRAMES = "The program is not stopped, so it has no frames to show."
 
-function frame(index: int, name: string, where: string, line: int): string { return where == "" ? `#${index} ${name}` : `#${index} ${name} at ${where}:${line}` }
 
-function frames(shown: string[]): string { return shown.length == 0 ? "no frames" : `frames:\n${shown.join("\n")}` }
 
-function frameRange(last: int): string { return `pass frame from 0 to ${last}` }
 
-function local(kind: string, name: string, value: string): string { return `${kind == "" ? name : `${kind} ${name}`} = ${value}` }
 
-function locals(shown: string[]): string { return shown.length == 0 ? "locals: none" : `locals:\n${shown.join("\n")}` }
 
-function evaluated(kind: string, result: string): string { return kind == "" ? result : `(${kind}) ${result}` }
 
-function breakpoint(path: string, line: int, verified: bool, pending: bool, why: string): string { if (verified) { return `breakpoint ${path}:${line} set` }; if (pending) { return `breakpoint ${path}:${line} pending until the program loads its code` }; return why == "" ? `breakpoint ${path}:${line} not set` : `breakpoint ${path}:${line} not set: ${why}` }
 
-function noBreakpoints(path: string): string { return `no breakpoints in ${path}` }
 
-function adapterRefused(command: string, why: string, detail: string): string { return `the adapter refused ${command}${why == "" ? "" : ": " + why}${detail == "" ? "" : " (" + detail + ")"}` }
 
-function exited(status: int): string { return `The program exited with status ${status}` }
 
-const PROGRAM_ENDED = "The program ended"
 
-const LONG_HEADER = "the adapter sent a header longer than 8192 bytes"
 
-function adapterJson(at: int): string { return `the adapter sent a message that is not JSON at byte ${at}` }
 
-function adapterEnded(status: int, said: string): string { return `the adapter ended with status ${status}.${said}` }
 
-function adapterSilent(ms: int, said: string): string { return `the adapter did not answer within ${ms} ms.${said}` }
 
-const LARGE_MESSAGE = "the adapter sent a message larger than 16 MiB"
 
-const NO_LENGTH = "the adapter sent a message without Content-Length"
 
-function adapterDeaf(said: string): string { return `the adapter stopped reading what it was sent.${said}` }
 
-function adapterGone(said: string): string { return `the adapter is gone.${said}` }
 
-function adapterSaid(errors: string): string { return ` It said:\n${errors}` }
 
 function ruleRefused(file: string, line: int, verb: string, pattern: string): string { return `refused by the rule at ${file}:${line}: deny ${verb} ${pattern}` }
 
@@ -1797,3 +1752,187 @@ const MERCURY_PR_ATTRIBUTION = "Generated with [Mercury CLI](https://mercury-cli
 function isGitRepositoryLine(isGit: bool): string { return `Is a git repository: ${isGit ? "Yes" : "No"}` }
 function currentDateLine(date: string): string { return `Today's date is ${date}.` }
 const RECORD_CONVENTION_TOOL_NAME = "RecordConvention"
+const DEBUG_WIRE_DESCRIPTION = "Drive a DAP debugger in agent-owned named sessions (reaped at run end): launch, attach, breakpoints, stepping, stacks, scopes, variables, evaluate, memory and raw requests. Stops return reason, thread and top frames; waits past timeoutMs return with the debuggee running. launch, attach and customRequest ask permission."
+const DEBUG_SCHEMA = "{\"type\":\"object\",\"properties\":{\"op\":{\"type\":\"string\",\"enum\":[\"launch\",\"breakpoints\",\"threads\",\"stack\",\"scopes\",\"variables\",\"evaluate\",\"continue\",\"next\",\"stepIn\",\"stepOut\",\"pause\",\"output\",\"status\",\"disconnect\",\"loadedSources\",\"modules\",\"exceptionBreakpoints\",\"source\",\"completions\",\"setVariable\",\"attach\",\"functionBreakpoints\",\"disassemble\",\"readMemory\",\"dataBreakpoints\",\"instructionBreakpoints\",\"writeMemory\",\"restart\",\"customRequest\"],\"description\":\"Debug operation.\"},\"session\":{\"description\":\"Session name (default \\\"main\\\"; re-launch replaces it)\",\"type\":\"string\"},\"adapter\":{\"description\":\"launch/attach: adapter key (default inferred from extension)\",\"type\":\"string\"},\"program\":{\"description\":\"launch/attach: target program\",\"type\":\"string\"},\"args\":{\"description\":\"launch: argv\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"stopOnEntry\":{\"description\":\"launch: stop at first instruction\",\"type\":\"boolean\"},\"timeoutMs\":{\"description\":\"Stop wait in ms (default 10000, uncapped)\",\"type\":\"number\",\"exclusiveMinimum\":0},\"file\":{\"description\":\"breakpoints: source file\",\"type\":\"string\"},\"lines\":{\"description\":\"breakpoints: replaces file lines across sessions; [] clears\",\"type\":\"array\",\"items\":{\"type\":\"integer\",\"exclusiveMinimum\":0,\"maximum\":9007199254740991}},\"breakpoints\":{\"description\":\"breakpoints: conditional/hit/logpoint rows instead of lines; replaces file set across sessions; [] clears\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"line\":{\"type\":\"integer\",\"exclusiveMinimum\":0,\"maximum\":9007199254740991},\"condition\":{\"description\":\"Break expression\",\"type\":\"string\"},\"hitCondition\":{\"description\":\"Hit count (\\\"3\\\")\",\"type\":\"string\"},\"logMessage\":{\"description\":\"Logpoint message (no stop)\",\"type\":\"string\"}},\"required\":[\"line\"],\"additionalProperties\":false}},\"pid\":{\"description\":\"attach: process id\",\"type\":\"integer\",\"exclusiveMinimum\":0,\"maximum\":9007199254740991},\"port\":{\"description\":\"attach: debug port (alone implies python)\",\"type\":\"integer\",\"exclusiveMinimum\":0,\"maximum\":65535},\"host\":{\"description\":\"attach: default 127.0.0.1\",\"type\":\"string\"},\"method\":{\"description\":\"customRequest: verbatim DAP command\",\"type\":\"string\"},\"body\":{\"description\":\"customRequest: JSON arguments string\",\"type\":\"string\"},\"functions\":{\"description\":\"functionBreakpoints: names, or {name, condition?, hitCondition?} rows; the set reaches every session of the tree and a child session started later, and [] clears it everywhere\",\"type\":\"array\",\"items\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"condition\":{\"type\":\"string\"},\"hitCondition\":{\"type\":\"string\"}},\"required\":[\"name\"],\"additionalProperties\":false}]}},\"dataBreakpoints\":{\"description\":\"dataBreakpoints: replaces watched set; [] clears\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"description\":\"Variable to watch\"},\"variablesReference\":{\"description\":\"Scope/container ref (from scopes/variables)\",\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991},\"frameId\":{\"description\":\"Frame for expression-style names\",\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991},\"accessType\":{\"description\":\"Default \\\"write\\\"\",\"type\":\"string\",\"enum\":[\"read\",\"write\",\"readWrite\"]},\"condition\":{\"type\":\"string\"},\"hitCondition\":{\"type\":\"string\"}},\"required\":[\"name\"],\"additionalProperties\":false}},\"instructionBreakpoints\":{\"description\":\"instructionBreakpoints: replaces set; [] clears\",\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"instructionReference\":{\"type\":\"string\",\"description\":\"Frame [ip …] or disassemble address\"},\"offset\":{\"description\":\"Byte offset\",\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991},\"condition\":{\"type\":\"string\"},\"hitCondition\":{\"type\":\"string\"}},\"required\":[\"instructionReference\"],\"additionalProperties\":false}},\"memoryReference\":{\"description\":\"disassemble/readMemory/writeMemory: frame [ip …] or variable [memory …]\",\"type\":\"string\"},\"count\":{\"description\":\"readMemory: bytes (≤4096)\",\"type\":\"integer\",\"exclusiveMinimum\":0,\"maximum\":9007199254740991},\"offset\":{\"description\":\"disassemble/readMemory/writeMemory: byte offset\",\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991},\"data\":{\"description\":\"writeMemory: base64 bytes\",\"type\":\"string\"},\"allowPartial\":{\"description\":\"writeMemory: allow partial write\",\"type\":\"boolean\"},\"instructionCount\":{\"description\":\"disassemble: instructions (default 16, ≤64)\",\"type\":\"integer\",\"exclusiveMinimum\":0,\"maximum\":9007199254740991},\"granularity\":{\"description\":\"next/stepIn: default \\\"statement\\\"\",\"type\":\"string\",\"enum\":[\"statement\",\"instruction\"]},\"threadId\":{\"description\":\"stack/continue/step/pause thread (default stopped thread)\",\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991},\"frameId\":{\"description\":\"scopes/evaluate/completions frame; evaluate defaults to the top frame of the thread that stopped last\",\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991},\"depth\":{\"description\":\"stack: number of frames to return (default 20)\",\"type\":\"integer\",\"exclusiveMinimum\":0,\"maximum\":9007199254740991},\"variablesReference\":{\"description\":\"variables/setVariable: container ref from scopes/variables/evaluate\",\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991},\"expression\":{\"description\":\"evaluate: expression in debuggee\",\"type\":\"string\"},\"context\":{\"description\":\"evaluate: default \\\"repl\\\"; \\\"watch\\\" for a side-effect-free read, \\\"hover\\\" for a symbol under the cursor, \\\"clipboard\\\" for a copyable value, \\\"variables\\\" for a variables-view value\",\"type\":\"string\",\"enum\":[\"repl\",\"watch\",\"hover\",\"clipboard\",\"variables\"]},\"filters\":{\"description\":\"exceptionBreakpoints: filter ids to arm (omit to list)\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"sourceReference\":{\"description\":\"source: sourceReference (>0) from stack/loadedSources\",\"type\":\"integer\",\"minimum\":-9007199254740991,\"maximum\":9007199254740991},\"name\":{\"description\":\"setVariable: variable name in variablesReference\",\"type\":\"string\"},\"value\":{\"description\":\"setVariable: new value expression\",\"type\":\"string\"},\"text\":{\"description\":\"completions: partial expression\",\"type\":\"string\"}},\"required\":[\"op\"],\"additionalProperties\":false}"
+const LSP_READ_DESCRIPTION = "Reads definitions, references, types, callers, symbols, diagnostics and server status. Impact groups uses, dependent packages and suggested tests. Only check runs compilers, under Bash permissions."
+const LSP_READ_SCHEMA = "{\"type\":\"object\",\"properties\":{\"operation\":{\"type\":\"string\",\"enum\":[\"goToDefinition\",\"findReferences\",\"hover\",\"goToImplementation\",\"typeDefinition\",\"incomingCalls\",\"outgoingCalls\",\"documentSymbol\",\"workspaceSymbol\",\"diagnostics\",\"serverStatus\",\"check\",\"impact\"],\"description\":\"documentSymbol uses filePath; workspaceSymbol uses query/limit (filePath selects server); diagnostics uses paths or filePath; check runs project compilers via Bash (paths or filePath, default cwd); impact uses paths or filePath (optionally line + character), defaulting to transaction changes since the last check; serverStatus uses optional filePath; all others use filePath + line + character. Unused args are ignored\"},\"filePath\":{\"type\":\"string\",\"description\":\"Absolute file path\"},\"line\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"1-based symbol line\"},\"character\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"1-based character\"},\"query\":{\"type\":\"string\",\"description\":\"workspaceSymbol: symbol name or substring\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":200,\"description\":\"workspaceSymbol or impact: max results; diagnostics: page size\"},\"paths\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"diagnostics: files or directories; check: project roots or manifests; impact: changed files\"},\"cursor\":{\"type\":\"string\",\"description\":\"diagnostics: continue the same paths\"}},\"required\":[\"operation\"],\"additionalProperties\":false}"
+const LSP_RENAME_DESCRIPTION = "Renames a symbol and its references across the language server workspace. Preview returns edits and a plan. apply: true with the plan or current read coverage writes atomically and reports diagnostics."
+const LSP_RENAME_SCHEMA = "{\"type\":\"object\",\"properties\":{\"filePath\":{\"type\":\"string\",\"description\":\"Absolute file path\"},\"line\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"1-based symbol line\"},\"character\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"1-based character\"},\"newName\":{\"type\":\"string\",\"description\":\"New symbol name\"},\"apply\":{\"type\":\"boolean\",\"description\":\"Write edits (default false previews)\"},\"plan\":{\"type\":\"string\",\"description\":\"Preview token (lsp-…); refuses if touched files changed. Omitted, apply requires current read coverage of touched lines\"}},\"required\":[\"filePath\",\"line\",\"character\",\"newName\"],\"additionalProperties\":false}"
+const LSP_MOVE_SYMBOL_DESCRIPTION = "Moves a declaration with its uses: TS/JS, Python (Rope), Rust to an existing or new child module in its crate, Go to another file in the package, or across packages with gopls v0.25+, C++ bodies between source and header. Preview returns edits and a plan. apply: true with the plan or current read coverage writes atomically and reports diagnostics."
+const LSP_MOVE_SYMBOL_SCHEMA = "{\"type\":\"object\",\"properties\":{\"filePath\":{\"type\":\"string\",\"description\":\"Absolute source file path\"},\"line\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"1-based declaration line\"},\"character\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"1-based declaration character\"},\"targetPath\":{\"type\":\"string\",\"description\":\"Destination file (created or appended)\"},\"apply\":{\"type\":\"boolean\",\"description\":\"Write edits (default false previews)\"},\"plan\":{\"type\":\"string\",\"description\":\"Preview token (lsp-…); refuses if touched files changed. Omitted, apply requires current read coverage of touched lines\"}},\"required\":[\"filePath\",\"line\",\"character\",\"targetPath\"],\"additionalProperties\":false}"
+const LSP_MOVE_FILE_DESCRIPTION = "Moves or renames a file or a directory and updates every import of it that a language server knows about; a file type no server covers moves without import updates, and the preview says so. Without apply it returns the import edits and, when there are any, a plan token, and moves nothing; with apply: true and that plan it writes the edits and moves the path."
+const LSP_MOVE_FILE_SCHEMA = "{\"type\":\"object\",\"properties\":{\"filePath\":{\"type\":\"string\",\"description\":\"Absolute path of file or directory\"},\"newPath\":{\"type\":\"string\",\"description\":\"Destination path (must not exist)\"},\"apply\":{\"type\":\"boolean\",\"description\":\"Move and write import edits (default false previews)\"},\"plan\":{\"type\":\"string\",\"description\":\"Preview token; refuses if touched files changed\"}},\"required\":[\"filePath\",\"newPath\"],\"additionalProperties\":false}"
+const LSP_CODE_ACTION_DESCRIPTION = "Name a refactor at a range (extract with newName, inline or change parameters where supported in Rust, Go, C++ or Python), or list actions and select by id. Server commands run in a read-only sandbox. Preview returns edits and a plan. apply: true with the plan or current read coverage writes atomically and reports diagnostics."
+const LSP_CODE_ACTION_SCHEMA = "{\"type\":\"object\",\"properties\":{\"filePath\":{\"type\":\"string\",\"description\":\"Absolute file path\"},\"line\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"1-based start line\"},\"character\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"1-based start character\"},\"endLine\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"1-based end line (default line)\"},\"endCharacter\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"1-based end character (default character)\"},\"kind\":{\"type\":\"string\",\"description\":\"Filter kind: quickfix, refactor or a sub-kind, or source.organizeImports, source.addMissingImports, source.removeUnusedImports, source.removeUnused; apply:true applies a single match\"},\"refactor\":{\"type\":\"string\",\"enum\":[\"extractFunction\",\"extractMethod\",\"extractVariable\",\"inline\",\"removeParameter\",\"moveParameterLeft\",\"moveParameterRight\",\"addParameter\"],\"description\":\"Named action instead of a selector; end is exclusive. Point at a parameter for removal or movement\"},\"newName\":{\"type\":\"string\",\"description\":\"Identifier for extraction or addParameter\"},\"value\":{\"type\":\"string\",\"description\":\"Python addParameter: argument for existing calls\"},\"actionId\":{\"type\":\"string\",\"description\":\"The id of an action from the list; ids are stable across listings\"},\"actionIndex\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"The position of an action in the current list; positions shift between listings\"},\"apply\":{\"type\":\"boolean\",\"description\":\"Write edits (default false previews)\"},\"plan\":{\"type\":\"string\",\"description\":\"Preview token (lsp-…); refuses if touched files changed. Omitted, apply requires current read coverage of touched lines\"}},\"required\":[\"filePath\",\"line\",\"character\"],\"additionalProperties\":false}"
+const LSP_FORMAT_DESCRIPTION = "Formats a file, or only a range of its lines, with the language server that owns formatting for its type — ruff for Python when it is installed — or sorts and prunes its imports. Without apply it returns the edits (file, line:character range, old → new text, up to 40 per file with the rest counted) and a plan token and writes nothing; with apply: true and that plan it writes exactly those edits."
+const LSP_FORMAT_SCHEMA = "{\"type\":\"object\",\"properties\":{\"filePath\":{\"type\":\"string\",\"description\":\"Absolute file path\"},\"line\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"1-based start line (omit with endLine for whole file)\"},\"endLine\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"1-based inclusive end line\"},\"organizeImports\":{\"type\":\"boolean\",\"description\":\"Sort and prune imports instead of formatting\"},\"apply\":{\"type\":\"boolean\",\"description\":\"Write edits (default false previews)\"},\"plan\":{\"type\":\"string\",\"description\":\"Preview token (lsp-…); refuses if touched files changed. Omitted, apply requires current read coverage of touched lines\"}},\"required\":[\"filePath\"],\"additionalProperties\":false}"
+const LSP_REQUEST_DESCRIPTION = "Sends one raw request to the language server for a file — any method, with params as JSON text — and returns its raw answer; nothing it returns is applied."
+const LSP_REQUEST_SCHEMA = "{\"type\":\"object\",\"properties\":{\"filePath\":{\"type\":\"string\",\"description\":\"Absolute file path\"},\"method\":{\"type\":\"string\",\"description\":\"Read-only LSP method (editing methods refused: textDocument/rename, codeAction, codeAction/resolve, formatting, rangeFormatting; workspace/executeCommand, willRenameFiles, applyEdit)\"},\"params\":{\"type\":\"string\",\"description\":\"Verbatim JSON params string (textDocument/position not auto-filled)\"}},\"required\":[\"filePath\",\"method\"],\"additionalProperties\":false}"
+const DEBUG_MANUAL_HEAD = "<system-reminder>\n# Tool manual: Debug"
+const DEBUG_GODOT_ADAPTER = ", and — when the Godot lane is armed (MERCURY_GODOT=1) — \"godot\" (the running Godot editor's debug adapter over a loopback bridge)"
+const DEBUG_GODOT_EXTENSIONS = " project.godot/.tscn/.gd → godot;"
+const DEBUG_GODOT_SPECIFICS = "\n\n## Godot\nprogram is the project directory (or its project.godot); args[0] selects the scene — \"main\" (default), \"current\", or a .tscn path — and the remaining args pass to the game as playArgs. The Godot editor must be running with that project open; launch makes it run the project. Breakpoints take absolute .gd paths."
+function debugManual(godot: bool): string { return `${DEBUG_MANUAL_HEAD}\n\n## Operations\nlaunch runs program (setting file + lines before the first instruction) and reports the first stop; attach joins by pid, port or program.\nthreads lists threads; stack lists frames with frameId and native [ip <memoryReference>]; scopes lists frame scopes with variablesReference; variables expands one. evaluate runs an expression; an expandable result carries [variablesReference N], which variables expands.\ncontinue, next, stepIn and stepOut wait for the next stop; pause interrupts; restart re-runs; disconnect terminates the debuggee and reaps the adapter.\noutput drains program/adapter output; status summarizes sessions, breakpoints and last stop.\nBreakpoint ops: breakpoints, functionBreakpoints, dataBreakpoints, instructionBreakpoints, exceptionBreakpoints.\nInspection/mutation ops: loadedSources, modules, source (in-memory/generated), completions, setVariable, disassemble, readMemory (hex dump), writeMemory, customRequest.\n\n## Waits and terminals\nrunInTerminal requests run as session-managed processes under shell permissions (no window; bounded stdout/stderr appear in output tagged [debuggee]).\n\n## Adapters\n\"python\" (debugpy), \"lldb\" (lldb-dap: C/C++/Rust/Swift), \"codelldb\" (CodeLLDB on PATH or downloaded once with approval; preferred for Cargo projects when present), \"gdb\" (gdb -i=dap, 14+ on PATH), \"go\" (dlv dap on PATH), \"js\" (js-debug via MERCURY_JS_DEBUG_DAP or ~/.js-debug), \"dotnet\" (netcoredbg, when on PATH), \"ruby\" (rdbg, when on PATH), \"php\" (PHP Debug downloaded once with approval; PHP with Xdebug required), \"bash\" (vscode-bash-debug with bashdb and compatible Bash; no automatic download), \"dart\" (dart debug_adapter, when the Dart SDK is on PATH), \"flutter\" (flutter debug-adapter, when the Flutter SDK is on PATH), \"kotlin\" (kotlin-debug-adapter, when on PATH), \"elixir\" (the elixir-ls debug adapter, when on PATH)${godot ? DEBUG_GODOT_ADAPTER : ""}. Omitted adapter is inferred (.py → python; .go → go; .js/.ts → js; .cs → dotnet; .rb → ruby; .php → php; .sh/.bash → bash; .dart → flutter when the nearest pubspec.yaml has a Flutter dependency, otherwise dart; .kt → kotlin; .ex/.exs → elixir;${godot ? DEBUG_GODOT_EXTENSIONS : ""} else lldb, or gdb 14+ when lldb-dap is absent).${godot ? DEBUG_GODOT_SPECIFICS : ""}\n</system-reminder>` }
+const DEBUG_DESCRIPTION = "Drive a real debugger over DAP: breakpoints, stepping, stacks, scopes, variables, evaluate"
+const DEBUG_SEARCH_HINT = "drive a real debugger over DAP: launch or attach, breakpoints, stepping, stacks, variables, memory"
+const LSP_READ_SEARCH_HINT = "language server questions: definition, references, hover, symbols, callers, type, diagnostics, project check, package impact, related tests"
+const LSP_RENAME_SEARCH_HINT = "rename a symbol in every file through the language server: preview the edits, then apply them"
+const LSP_MOVE_SYMBOL_SEARCH_HINT = "move a declaration between files with its uses"
+const LSP_MOVE_FILE_SEARCH_HINT = "move or rename a file or directory and update its imports through the language server"
+const LSP_CODE_ACTION_SEARCH_HINT = "extract, inline, change parameters, or list and apply code actions"
+const LSP_FORMAT_SEARCH_HINT = "format a file or a range of its lines, or organize its imports, through the language server"
+const LSP_REQUEST_SEARCH_HINT = "send one raw language-server protocol request and read the raw answer"
+const DAP_ATTACH_NEEDS_TARGET = "attach needs pid, port, or program"
+const DAP_BREAKPOINTS_NEEDS = "breakpoints needs file + lines (or the rich breakpoints array); an empty array clears the file's breakpoints"
+const DAP_BREAKPOINTS_NEEDS_REQUIRES = "breakpoints requires file + lines (or the rich breakpoints array); an empty array clears the file's breakpoints"
+const DAP_CANCELLED = "debug operation cancelled"
+const DAP_CAVEAT_CONDITIONS = "supportsConditionalBreakpoints not advertised — conditions may be ignored"
+const DAP_CAVEAT_HITS = "supportsHitConditionalBreakpoints not advertised — hit counts may be ignored"
+const DAP_CAVEAT_LOGPOINTS = "supportsLogPoints not advertised — logpoints may be ignored"
+const DAP_CHILD_NEVER_INITIALIZED = "child adapter never sent initialized (10s)"
+const DAP_CODELLDB_HINT = "put codelldb on PATH (github.com/vadimcn/codelldb/releases)"
+const DAP_COMPLETIONS_NEEDS = "completions needs text"
+const DAP_CUSTOM_BODY_OBJECT = "customRequest body must be a JSON object"
+const DAP_CUSTOM_NEEDS_METHOD = "customRequest needs method (the DAP command)"
+const DAP_DART_HINT = "install the Dart SDK (dart.dev/get-dart) — it ships dart debug_adapter"
+const DAP_DART_SHIPS = "dart debug_adapter ships with the Dart SDK (dart.dev/get-dart)"
+const DAP_DATA_BREAKPOINTS_CLEARED = "data breakpoints cleared"
+const DAP_DATA_BREAKPOINTS_NEEDS = "dataBreakpoints needs dataBreakpoints (empty array clears the set)"
+const DAP_DEBUGGEE_ENDED = "debuggee ended (no non-zero exit code reported)"
+const DAP_DEBUGGEE_EXITED_HEAD = "debuggee exited"
+const DAP_DEBUGPY_REMEDY = "install debugpy into the interpreter (pip install debugpy)"
+const DAP_DEVTOOLS_SECURITY_OFF = "macOS debugger authorisation is off (DevToolsSecurity -status: disabled) — a native debugger blocks in task_for_pid until it is granted, and the grant lasts one boot; enable it durably with: sudo DevToolsSecurity -enable"
+const DAP_DISASSEMBLE_NEEDS = "disassemble needs memoryReference (a stack frame's [ip …] from op:\"stack\")"
+const DAP_DISPOSED = "session disposed"
+const DAP_ELIXIR_MACOS = "brew install elixir-ls (ships elixir-ls-debugger) or unpack the elixir-ls release (debug_adapter.sh) onto PATH"
+const DAP_EMPTY_SOURCE = "(empty source)"
+const DAP_EVALUATE_NEEDS = "evaluate needs expression"
+const DAP_EVALUATE_NO_FRAME = "evaluate: the stopped thread reports no frame to evaluate in — give frameId from op:\"stack\""
+const DAP_EXCEPTIONS_DISARMED = "exception breakpoints disarmed"
+const DAP_EXITED_BEFORE_PORT = "adapter exited before the tcp port opened"
+const DAP_EXPECTED_OBJECT = "expected a JSON object"
+const DAP_FLUTTER_HINT = "install the Flutter SDK (docs.flutter.dev/install) — it ships flutter debug-adapter"
+const DAP_FLUTTER_SHIPS = "flutter debug-adapter ships with the Flutter SDK (docs.flutter.dev/install)"
+const DAP_FUNCTION_BREAKPOINTS_CLEARED = "function breakpoints cleared on every session of the tree (a later child session inherits none)"
+const DAP_FUNCTION_BREAKPOINTS_NEEDS = "functionBreakpoints needs functions (empty array clears the set)"
+const DAP_GDB_HANGS = "gdb --version timed out after 5s — the binary hangs; check the install"
+const DAP_GDB_HINT = "install gdb 14+ (the first release with the native -i=dap interpreter)"
+const DAP_GDB_HINT_WINDOWS = "install gdb 14+ from MSYS2 (pacman -S mingw-w64-ucrt-x86_64-gdb) — the first release with the native -i=dap interpreter"
+const DAP_GO_HINT = "go install github.com/go-delve/delve/cmd/dlv@latest"
+const DAP_INSTRUCTION_BREAKPOINTS_CLEARED = "instruction breakpoints cleared"
+const DAP_INSTRUCTION_BREAKPOINTS_NEEDS = "instructionBreakpoints needs instructionBreakpoints (empty array clears the set)"
+const DAP_JS_DORMANT = "point MERCURY_JS_DEBUG_DAP at dapDebugServer.js, or unpack js-debug-dap to ~/.js-debug"
+const DAP_JS_USER_DIR = "the ~/.js-debug unpack"
+const DAP_KOTLIN_HINT = "download the kotlin-debug-adapter release (github.com/fwcd/kotlin-debug-adapter/releases) and put its bin directory on PATH"
+const DAP_LAUNCH_NEEDS_PROGRAM = "launch needs program"
+const DAP_LLDB_HINT_MACOS = "install the Xcode CommandLineTools (xcode-select --install) — they ship lldb-dap; older toolchains name it lldb-vscode"
+const DAP_LLDB_HINT_WINDOWS = "install LLVM for Windows (winget install LLVM.LLVM, or the llvm.org installer) — its bin directory ships lldb-dap.exe (LLVM 18+); put it on PATH — or gdb 14+ from MSYS2 (pacman -S mingw-w64-ucrt-x86_64-gdb) for -i=dap"
+const DAP_LLDB_HINT_LINUX = "install lldb from your distribution (apt install lldb · dnf install lldb) — the package ships lldb-dap (older releases name it lldb-vscode) — or gdb 14+ for -i=dap"
+const DAP_NETCOREDBG_MACOS = "brew install netcoredbg (or the Samsung/netcoredbg releases)"
+const DAP_NETCOREDBG_OTHER = "download netcoredbg from github.com/Samsung/netcoredbg/releases (the Windows and Linux archives ship the netcoredbg binary) and put it on PATH"
+const DAP_NEVER_INITIALIZED = "adapter never sent initialized (10s)"
+const DAP_NO_BUFFERED_OUTPUT = "(no buffered output)"
+const DAP_NO_COMPLETIONS = "(no completions)"
+const DAP_NO_FRAMES = "(no frames)"
+const DAP_NO_GDB = "no gdb on PATH"
+const DAP_NO_INSTRUCTIONS = "(no instructions returned)"
+const DAP_NO_LOADED_SOURCES = "(no loaded sources reported)"
+const DAP_NO_MODULES = "(no modules reported)"
+const DAP_NO_SCOPES = "(no scopes)"
+const DAP_NO_THREAD = "(no thread)"
+const DAP_NO_THREADS = "no threads reported by the adapter"
+const DAP_NO_THREADS_LISTED = "(no threads)"
+const DAP_NO_TRANSPORT = "session has no transport"
+const DAP_NO_VARIABLES = "(no variables)"
+const DAP_NOT_ALIVE = "session is not alive"
+const DAP_PIP_DEBUGPY = "pip install debugpy"
+const DAP_READ_MEMORY_NEEDS = "readMemory needs memoryReference (a stack frame's [ip …] from op:\"stack\")"
+const DAP_RUBY_HINT = "gem install debug (provides rdbg)"
+const DAP_RUNNING_OBSERVE = "running — op:\"output\"/\"pause\"/\"status\" to observe."
+const DAP_SCOPES_NEEDS = "scopes needs frameId (from op:\"stack\")"
+const DAP_SET_VARIABLE_NEEDS = "setVariable needs variablesReference (from scopes) + name + value"
+const DAP_SOCKET_CLOSED = "adapter socket closed"
+const DAP_SOURCE_NEEDS = "source needs sourceReference > 0 (from stack frames or loadedSources; path-backed sources — just Read the file)"
+const DAP_TERMINAL_ARGV = "runInTerminal needs a nonempty command argv of strings"
+const DAP_TERMINAL_CWD = "runInTerminal cwd must be a string"
+const DAP_TERMINAL_ENV = "runInTerminal env values must be strings or null"
+const DAP_TERMINAL_NOT_AUTHORISED = "runInTerminal was not authorised"
+const DAP_VALIDATE_ATTACH = "attach requires pid, port, or program"
+const DAP_VALIDATE_CUSTOM = "customRequest requires method"
+const DAP_VALIDATE_DATA = "dataBreakpoints requires dataBreakpoints (empty array clears)"
+const DAP_VALIDATE_EVALUATE = "evaluate requires expression"
+const DAP_VALIDATE_FUNCTIONS = "functionBreakpoints requires functions (empty array clears)"
+const DAP_VALIDATE_INSTRUCTION = "instructionBreakpoints requires instructionBreakpoints (empty array clears)"
+const DAP_VALIDATE_LAUNCH = "launch requires program"
+const DAP_VALIDATE_VARIABLES = "variables requires variablesReference"
+const DAP_VALIDATE_WRITE_MEMORY = "writeMemory requires memoryReference + data (base64)"
+const DAP_VARIABLES_NEEDS = "variables needs variablesReference (from op:\"scopes\" or a structured variable)"
+const DAP_WRITE_MEMORY_BASE64 = "writeMemory data must be base64 (e.g. \"KgAAAA==\" for the bytes 2a 00 00 00)"
+const DAP_WRITE_MEMORY_EMPTY = "writeMemory needs at least one byte of data"
+const DAP_WRITE_MEMORY_NEEDS = "writeMemory needs memoryReference (a variable's [memory …] or a frame's [ip …]) + data (base64)"
+function dapAdapterExited(code: int): string { return `adapter exited (code ${code < 0 ? "null" : String(code)})` }
+function dapAdapterFailedToStart(command: string): string { return `adapter failed to start: spawn ${command} ENOENT` }
+function dapAdapterFileNotJson(path: string, detail: string): string { return `${path} is not valid JSON (${detail}), so the adapters it names are not used` }
+function dapAdapterFileNotObject(path: string): string { return `${path} is not a JSON object, so the adapters it names are not used` }
+function dapAdapterFileUnreadable(path: string): string { return `${path} could not be read (EACCES: permission denied, open '${path}'), so the adapters it names are not used` }
+function dapAdapterUnavailable(key: string, preflight: string, hint: string): string { return `adapter '${key}' is unavailable: ${preflight}${hint != "" ? ` — ${hint}` : ""}` }
+function dapAmbiguousTarget(count: int, listing: string): string { return `${count} child sessions are live and none is stopped — refusing to guess a target. tree: ${listing}. Wait for a stop (op:"status" shows the tree), or op:"disconnect" to end the session` }
+function dapApproveAttach(target: string, adapter: string): string { return `Debug attach: ${target} (adapter ${adapter})` }
+function dapApproveCustom(method: string, body: string): string { return `Debug custom request: ${method}${body != "" ? ` ${body}` : ""}` }
+function dapApproveLaunch(program: string, args: string, adapter: string): string { return `Debug launch: ${program}${args != "" ? ` ${args}` : ""} (adapter ${adapter})` }
+function dapApproveShell(op: string, command: string): string { return `Debug ${op} runs a shell command: ${command}` }
+function dapBreakpointsCleared(file: string): string { return `breakpoints on ${file}: 0 breakpoints — cleared on every session of the tree (a later child session inherits none)` }
+function dapBreakpointsUnbound(path: string, label: string, reason: string): string { return `[dap] breakpoints for ${path} on '${label}' failed: ${reason} — the program runs without them; op:"breakpoints" retries the binding` }
+function dapBundledDebugpy(interpreter: string): string { return `bundled debugpy via ${interpreter}` }
+function dapBytesSent(count: int): string { return `${count} bytes sent (adapter reported no byte count)` }
+function dapCancelledOp(op: string): string { return `${op} cancelled; a started debuggee may still be running — op:"status" to inspect, op:"disconnect" to end it` }
+function dapChildBound(most: int): string { return `child-session bound reached (${most} per tree) — op:"disconnect" and re-launch to reset` }
+function dapChildDepth(most: int): string { return `child-session depth bound reached (${most}) — refusing a deeper session` }
+function dapChildBreakpointsFailed(label: string, path: string, message: string): string { return `[dap] child '${label}' breakpoints for ${path} failed: ${message}` }
+function dapChildFunctionBreakpointsFailed(label: string, message: string): string { return `[dap] child '${label}' function breakpoints failed: ${message}` }
+function dapChildFailedToStart(label: string, message: string): string { return `[dap] child session '${label}' failed to start: ${message}` }
+function dapCustomBodyJson(detail: string): string { return `customRequest body is not valid JSON: ${detail}` }
+function dapDebuggeeExited(code: string): string { return `debuggee exited (code ${code})` }
+function dapDebugpyPinBroken(pin: string): string { return `MERCURY_DEBUGPY_VENDOR_DIR points at ${pin}, which holds no debugpy adapter; fix or unset the pin` }
+function dapDisconnected(id: string): string { return `session '${id}' disconnected (debuggee terminated, adapter reaped)` }
+function dapDisconnectedDetached(id: string): string { return `session '${id}' disconnected (detached — the target keeps running; adapter reaped)` }
+function dapElixirOther(file: string): string { return `unpack the elixir-ls release (github.com/elixir-lsp/elixir-ls/releases) and put its folder (${file}) on PATH` }
+function dapEnvTableInvalid(detail: string): string { return `MERCURY_DAP_ADAPTERS is not valid JSON (${detail}), so the adapters it names are not used — fix or unset it` }
+function dapEvaluateNeedsStop(state: string): string { return `evaluate needs a stopped frame: the debuggee is ${state} and no frameId was given — ${state == "running" ? "op:\"pause\" first, or give frameId from op:\"stack\"" : "op:\"launch\" again"}` }
+function dapExceptionFilters(lines: string): string { return `available exception filters:\n${lines}\n\nRe-run with filters: ["<id>", …] to arm (empty array disarms all).` }
+function dapGdbHint(version: string, least: int): string { return `gdb ${version} -i=dap (native DAP floor: gdb ${least}+)` }
+function dapGdbTooOld(version: string, least: int): string { return `gdb ${version} predates the DAP interpreter — gdb ${least}+ provides -i=dap` }
+function dapGdbUnparseable(first: string): string { return `gdb --version unparseable: ${first}` }
+function dapJsDebugVia(label: string, path: string): string { return `js-debug via ${label}: ${path}` }
+function dapJsonAt(at: int): string { return `Unexpected token in JSON at position ${at}` }
+function dapLaunchFailed(message: string, hint: string, tail: string): string { return `${message}${hint != "" ? ` (${hint})` : ""}${tail != "" ? `\nadapter/debuggee output:\n${tail}` : ""}` }
+function dapListenerClosed(host: string, port: int): string { return `the program listening at ${host}:${port} closed the connection` }
+function dapListenerNeverInitialized(host: string, port: int): string { return `the program listening at ${host}:${port} never sent initialized (10s) — is it a debugpy --listen socket?` }
+function dapListenerRefused(host: string, port: int, refused: string, adapterKey: string): string { const where = `${host}:${port}`; return `nothing is listening at ${where} (${refused}) — ${adapterKey == "python" ? `start the program with its listener first — python -m debugpy --listen ${where} --wait-for-client <script> — then attach again` : `start the program with its debug listener on ${where} first, then attach again`}` }
+function dapListenerSilentInitialize(host: string, port: int, ms: int): string { return `the program listening at ${host}:${port} did not answer initialize within ${ms}ms — is it a debugpy --listen socket?` }
+function dapLldbDapVia(source: string, path: string): string { return `lldb-dap via ${source == "xcrun" ? "the darwin toolchain (xcrun -f lldb-dap)" : "PATH"}: ${path}` }
+function dapNeverOpened(host: string, port: int, ms: int): string { return `adapter never opened ${host}:${port} within ${ms}ms` }
+function dapNoAnswerFrom(host: string, port: int, ms: int): string { return `no answer from ${host}:${port} within ${ms}ms` }
+function dapNoExceptionFilters(key: string): string { return `adapter '${key}' advertises no exception filters` }
+function dapNoPython(candidates: string): string { return `no Python interpreter found (tried ${candidates})` }
+function dapNoPythonDebugger(pin: string, failures: string): string { return `no viable Python debug interpreter${pin != "" ? ` (explicit pin ${pin})` : ""} — ${failures}` }
+function dapNoRestart(key: string): string { return `adapter '${key}' does not support restart (capability supportsRestartRequest not advertised) — op:"disconnect" then a fresh op:"launch" is the manual path` }
+function dapNoSession(id: string, live: string): string { return `no debug session '${id}'${live != "" ? ` (live: ${live})` : ""} — start one with op:"launch".` }
+function dapNoSessions(adapters: string): string { return `no debug sessions. adapters: ${adapters}` }
+function dapNotSupported(key: string, op: string, capability: string): string { return `adapter '${key}' does not support ${op} (capability ${capability} not advertised)` }
+function dapNotSupportedInTree(key: string, op: string, capability: string): string { return `adapter '${key}' does not support ${op} (capability ${capability} not advertised by any session in the tree)` }
+function dapProbeTimedOut(interpreter: string): string { return `spawnSync ${interpreter} ETIMEDOUT` }
+function dapRefusedStartDebugging(refusal: string): string { return `[dap] refused startDebugging: ${refusal}` }
+function dapRequestFailed(command: string, message: string): string { return `${command} failed: ${message != "" ? message : "unknown adapter error"}` }
+function dapRunInTerminal(reason: string): string { return `[dap] runInTerminal: ${reason}` }
+function dapSetBreakpointsFailed(reason: string): string { return `setBreakpoints failed: ${reason}` }
+function dapStackUnavailable(message: string): string { return `(stack unavailable: ${message})` }
+function dapStillRunning(label: string, waited: string): string { return `${label}: still running after ${waited} — op:"pause" to interrupt, op:"output" to inspect` }
+function dapTerminalNotStarted(command: string, code: int): string { return `spawn ${command} failed (code ${code})` }
+function dapTimedOut(command: string, ms: int): string { return `${command} timed out after ${ms}ms` }
+function dapTreeBreakpointsFailed(path: string, label: string, message: string): string { return `[dap] breakpoints for ${path} on '${label}' failed: ${message}` }
+function dapTreeFunctionBreakpointsFailed(label: string, message: string): string { return `[dap] function breakpoints on '${label}' failed: ${message}` }
+function dapUnknownAdapter(envError: string, key: string, known: string, dormant: string): string { return `${envError != "" ? `${envError} — ` : ""}unknown adapter '${key}' — known: ${known}${dormant != "" ? `; dormant builtin lanes (install to arm): ${dormant}` : ""} (extend via MERCURY_DAP_ADAPTERS or <configHome>/dap-adapters.json)` }
+function dapUnknownExceptionFilters(unknown: string, known: string): string { return `unknown exception filter(s): ${unknown} — available: ${known}` }
+function dapUnsupportedReverse(command: string): string { return `unsupported reverse request '${command}'` }
+function dapValidateMemoryReference(op: string): string { return `${op} requires memoryReference (a stack frame's [ip …])` }

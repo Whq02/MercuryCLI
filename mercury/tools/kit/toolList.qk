@@ -8,7 +8,7 @@ const TOOLS: tool.Tool[] = [
   ServiceTool.TOOL,
   TaskStopTool.TOOL,
   codemode.TOOL,
-  debug.TOOL,
+  DebugTool.TOOL,
   images.TOOL,
   schedule.TOOL,
   tools.APPLY,

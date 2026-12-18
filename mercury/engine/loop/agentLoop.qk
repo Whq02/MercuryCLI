@@ -61,6 +61,9 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
             if (part.name == "Browser" && !BrowserTool.manualIn(request.history, results)) {
               results.push(BrowserTool.manual())
             }
+            if (part.name == namesDebug.DEBUG_TOOL_NAME && !DebugTool.manualIn(request.history, results)) {
+              results.push(DebugTool.manual())
+            }
           }
         }
       }
