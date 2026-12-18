@@ -1,10 +1,14 @@
 const LOCAL_PULL_RECOMMENDATION = "ollama pull qwen3.5:9b (tool-capable, ~6.6 GB; qwen3.5:27b for 48 GB and up)"
 
-const CONFIG_PROVIDER_ORDER = ["anthropic", "openai", "zai", "openrouter", "gemini", "moonshot", "deepseek", "xai", "meta", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+const CONFIG_PROVIDER_ORDER = ["anthropic", "openai", "zai", "openrouter", "gemini", "moonshot", "deepseek", "xai", "meta", "openai-compat", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
 
 type Presentation = { label: string, absent: string, manage: string }
 
 type Applicability = { applies: bool, naText: string, refuseNote: string }
+
+type EngineFact = { detail: string, unavailable: bool }
+
+type EngineFacts = { system: EngineFact, brush: EngineFact }
 
 type ConfigProviderRow = { id: string, label: string, valueText: string, credentialed: bool }
 
@@ -12,32 +16,32 @@ failure NotYet { asked: string }
 
 function presentation(id: string): Presentation | null {
   return match (id) {
-    "anthropic" => { label: "Anthropic", absent: "not signed in \u{2014} /logins connects", manage: "/logins" },
-    "openai" => { label: "OpenAI", absent: "not signed in \u{2014} /logins connects", manage: "/logins" },
-    "zai" => { label: "Z.AI", absent: "no key \u{2014} /logins zai connects (or ZAI_API_KEY)", manage: "/logins" },
-    "openrouter" => { label: "OpenRouter", absent: "not signed in \u{2014} /logins connects", manage: "/logins" },
-    "gemini" => { label: "Gemini", absent: "not signed in \u{2014} /logins connects", manage: "/logins" },
-    "moonshot" => { label: "Moonshot", absent: "not signed in \u{2014} /logins moonshot connects (or MOONSHOT_API_KEY)", manage: "/logins" },
-    "deepseek" => { label: "DeepSeek", absent: "no key \u{2014} /logins deepseek connects (or DEEPSEEK_API_KEY)", manage: "/logins" },
-    "xai" => { label: "xAI", absent: "no key \u{2014} /logins xai connects (or XAI_API_KEY)", manage: "/logins" },
-    "meta" => { label: "Meta", absent: "no key \u{2014} /logins meta connects (or MODEL_API_KEY)", manage: "/logins" },
-    "mistral" => { label: "Mistral", absent: "no key \u{2014} /logins mistral connects (or MISTRAL_API_KEY)", manage: "/logins" },
+    "anthropic" => { label: "Anthropic", absent: "not signed in \u{2014} /logins connects", manage: "/accounts" },
+    "openai" => { label: "OpenAI", absent: "not signed in \u{2014} /logins connects", manage: "/accounts" },
+    "zai" => { label: "Z.AI", absent: "no key \u{2014} /logins zai connects (or ZAI_API_KEY)", manage: "/accounts" },
+    "openrouter" => { label: "OpenRouter", absent: "not signed in \u{2014} /logins connects", manage: "/accounts" },
+    "gemini" => { label: "Gemini", absent: "not signed in \u{2014} /logins connects", manage: "/accounts" },
+    "moonshot" => { label: "Moonshot", absent: "not signed in \u{2014} /logins moonshot connects (or MOONSHOT_API_KEY)", manage: "/accounts" },
+    "deepseek" => { label: "DeepSeek", absent: "no key \u{2014} /logins deepseek connects (or DEEPSEEK_API_KEY)", manage: "/accounts" },
+    "xai" => { label: "xAI", absent: "no key \u{2014} /logins xai connects (or XAI_API_KEY)", manage: "/accounts" },
+    "meta" => { label: "Meta", absent: "no key \u{2014} /logins meta connects (or MODEL_API_KEY)", manage: "/accounts" },
+    "mistral" => { label: "Mistral", absent: "no key \u{2014} /logins mistral connects (or MISTRAL_API_KEY)", manage: "/accounts" },
     "openai-compat" => { label: "Custom endpoint", absent: "not configured \u{2014} MERCURY_COMPAT_BASE_URL", manage: "" },
-    "huggingface" => { label: "Hugging Face", absent: "not signed in \u{2014} /logins connects (or HF_TOKEN)", manage: "/logins" },
+    "huggingface" => { label: "Hugging Face", absent: "not signed in \u{2014} /logins connects (or HF_TOKEN)", manage: "/accounts" },
     "local" => { label: "Local", absent: `no sign-in \u{2014} start a local server or MERCURY_LOCAL_BASE_URL, then ${LOCAL_PULL_RECOMMENDATION}, ${localsetupWords.LOCAL_SETUP_OFFER}`, manage: "" },
-    "nous" => { label: "Nous Portal", absent: "no key \u{2014} /logins nous connects (or NOUS_API_KEY)", manage: "/logins" },
-    "zen" => { label: "OpenCode Zen", absent: "no key \u{2014} /logins zen connects (or OPENCODE_API_KEY)", manage: "/logins" },
-    "minimax" => { label: "MiniMax", absent: "no key \u{2014} /logins minimax connects (or MINIMAX_API_KEY)", manage: "/logins" },
-    "together" => { label: "Together AI", absent: "no key \u{2014} /logins together connects (or TOGETHER_API_KEY)", manage: "/logins" },
-    "cohere" => { label: "Cohere", absent: "no key \u{2014} /logins cohere connects (or COHERE_API_KEY)", manage: "/logins" },
-    "groq" => { label: "Groq", absent: "no key \u{2014} /logins groq connects (or GROQ_API_KEY)", manage: "/logins" },
-    "melious" => { label: "Melious AI", absent: "no key \u{2014} /logins melious connects (or MELIOUS_API_KEY)", manage: "/logins" },
-    "orcarouter" => { label: "OrcaRouter", absent: "no key \u{2014} /logins orcarouter connects (or ORCAROUTER_API_KEY)", manage: "/logins" },
-    "cerebras" => { label: "Cerebras", absent: "no key \u{2014} /logins cerebras connects (or CEREBRAS_API_KEY)", manage: "/logins" },
-    "fireworks" => { label: "Fireworks", absent: "no key \u{2014} /logins fireworks connects (or FIREWORKS_API_KEY)", manage: "/logins" },
-    "qwen" => { label: "Qwen", absent: "no key \u{2014} /logins qwen connects (or DASHSCOPE_API_KEY)", manage: "/logins" },
-    "devin" => { label: "Devin", absent: "not signed in \u{2014} /logins devin connects (or WINDSURF_API_KEY)", manage: "/logins" },
-    "bedrock" => { label: "Amazon Bedrock", absent: "no key \u{2014} /logins bedrock connects (or AWS_BEARER_TOKEN_BEDROCK)", manage: "/logins" },
+    "nous" => { label: "Nous Portal", absent: "no key \u{2014} /logins nous connects (or NOUS_API_KEY)", manage: "/accounts" },
+    "zen" => { label: "OpenCode Zen", absent: "no key \u{2014} /logins zen connects (or OPENCODE_API_KEY)", manage: "/accounts" },
+    "minimax" => { label: "MiniMax", absent: "no key \u{2014} /logins minimax connects (or MINIMAX_API_KEY)", manage: "/accounts" },
+    "together" => { label: "Together AI", absent: "no key \u{2014} /logins together connects (or TOGETHER_API_KEY)", manage: "/accounts" },
+    "cohere" => { label: "Cohere", absent: "no key \u{2014} /logins cohere connects (or COHERE_API_KEY)", manage: "/accounts" },
+    "groq" => { label: "Groq", absent: "no key \u{2014} /logins groq connects (or GROQ_API_KEY)", manage: "/accounts" },
+    "melious" => { label: "Melious AI", absent: "no key \u{2014} /logins melious connects (or MELIOUS_API_KEY)", manage: "/accounts" },
+    "orcarouter" => { label: "OrcaRouter", absent: "no key \u{2014} /logins orcarouter connects (or ORCAROUTER_API_KEY)", manage: "/accounts" },
+    "cerebras" => { label: "Cerebras", absent: "no key \u{2014} /logins cerebras connects (or CEREBRAS_API_KEY)", manage: "/accounts" },
+    "fireworks" => { label: "Fireworks", absent: "no key \u{2014} /logins fireworks connects (or FIREWORKS_API_KEY)", manage: "/accounts" },
+    "qwen" => { label: "Qwen", absent: "no key \u{2014} /logins qwen connects (or DASHSCOPE_API_KEY)", manage: "/accounts" },
+    "devin" => { label: "Devin", absent: "not signed in \u{2014} /logins devin connects (or WINDSURF_API_KEY)", manage: "/accounts" },
+    "bedrock" => { label: "Amazon Bedrock", absent: "no key \u{2014} /logins bedrock connects (or AWS_BEARER_TOKEN_BEDROCK)", manage: "/accounts" },
     _ => null
   }
 }
@@ -67,6 +71,14 @@ function thinkingRowApplicability(model: string, route: string): Applicability {
     return { applies: false, naText: `n/a \u{2014} ${engineModel.renderModelName(model)} keeps thinking on`, refuseNote: "This model thinks on every request; the setting cannot turn it off \u{2014} /effort is the lever." }
   }
   return { applies: true, naText: "", refuseNote: "" }
+}
+
+function engineFact(setting: string): EngineFact uses files, shell {
+  const resolved = engineSession.resolveShellEngine(setting)
+  if (resolved.engine == "brush") {
+    return { detail: ` \u{b7} brush ${resolved.version}`, unavailable: false }
+  }
+  return setting == "brush" ? { detail: " \u{b7} unavailable, system shell in use", unavailable: true } : { detail: "", unavailable: false }
 }
 
 function mainLoopPointerText(selector: string, model: string, route: string): string {

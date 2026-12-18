@@ -49,6 +49,15 @@ function currentPatience(): Patience uses files, shell {
   return patienceOf(wirecore.at(settings.getInitialSettings(), "patience"))
 }
 
+function customPatienceSetting(numbers: PatienceNumbers): json.Value {
+  let setting: Map<string, json.Value> = new Map()
+  setting.set("streamIdleSeconds", (numbers.streamIdleMs + 500) / 1000)
+  setting.set("quietStreamIdleSeconds", (numbers.quietStreamIdleMs + 500) / 1000)
+  setting.set("fallbackCeilingSeconds", (numbers.fallbackCeilingMs + 500) / 1000)
+  setting.set("recoveryBudgetMinutes", numbers.recoveryBudgetMinutes)
+  return setting
+}
+
 function nonstreamingFallbackCeilingMs(): int uses files, shell {
   return envValidation.apiTimeoutMsOverride(flagRegistry.flagEnv("MERCURY_API_TIMEOUT_MS")) ?? currentPatience().numbers.fallbackCeilingMs
 }
@@ -68,6 +77,23 @@ function patienceSeconds(ms: int, kind: "configured" | "elapsed"): string {
   }
   const rest = s % 60
   return rest == 0 ? `${m}m` : `${m}m ${rest}s`
+}
+
+function patienceWords(numbers: PatienceNumbers): string {
+  const budget = numbers.recoveryBudgetMinutes == 0 ? "no retry budget" : `retry budget ${patienceSeconds(numbers.recoveryBudgetMinutes * 60000, "configured")}`
+  return `idle ${patienceSeconds(numbers.streamIdleMs, "configured")} (silent ${patienceSeconds(numbers.quietStreamIdleMs, "configured")}) \u{b7} fallback ${patienceSeconds(numbers.fallbackCeilingMs, "configured")} \u{b7} ${budget}`
+}
+
+function patienceEnvPins(): string[] uses shell {
+  let pins: string[] = []
+  const envs: flagNames.Flag[] = ["MERCURY_STREAM_IDLE_TIMEOUT_MS", "MERCURY_API_TIMEOUT_MS", "MERCURY_RECOVERY_BUDGET_MINUTES"]
+  for (const env of envs) {
+    const raw = flagRegistry.flagEnv(env)
+    if (raw != null && raw.trim() != "") {
+      pins.push(`${env}=${raw.trim()}`)
+    }
+  }
+  return pins
 }
 
 function recoveryBudgetMinutesSetting(): int uses files, shell {

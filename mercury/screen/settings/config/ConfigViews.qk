@@ -90,7 +90,7 @@ function configListView(s: Config.ConfigState, shown: configItems.SettingsItem[]
   const width = geometry.inner
   const compact = geometry.compact
   const scrolls = win.off > 0 || win.hiddenBelow > 0
-  const band = scrolls ? width : width + 2
+  const band = scrolls ? width + 1 : width + 2
   let rows: string[] = []
   if (useConfigList.searchRowUp(s, compact)) {
     rows.push(" " + compositor.fit(searchBox(s.query, s.searchMode, tokens), width) + " ")

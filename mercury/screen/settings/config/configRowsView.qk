@@ -4,9 +4,8 @@ function sessionSeated(kit: configItems.ConfigRowKit): autoFoldWindow.Seated {
   return { ...kit.facts.seated, autoCompactWindow: configItems.whole(kit.config, ["autoCompactWindow"]), compactTailTokens: configItems.whole(kit.config, ["compactTailTokens"]), autoCompactEnabled: !configItems.isFalse(kit.config, ["autoCompactEnabled"]) }
 }
 
-function sessionTail(kit: configItems.ConfigRowKit): int {
-  const seated = sessionSeated(kit)
-  return autoFoldWindow.foldTailBudgetAt(autoFoldWindow.resolveAutoFoldWindow(seated, null).window, autoFoldWindow.resolveFoldTailSetting(seated, null))
+function tailOf(config: Map<string, json.Value>, seated: autoFoldWindow.Seated): int {
+  return autoFoldWindow.resolveFoldTailSetting(seated, configItems.whole(config, ["compactTailTokens"]))
 }
 
 function configFoldRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
@@ -19,25 +18,20 @@ function configFoldRows(kit: configItems.ConfigRowKit): configItems.SettingsItem
   const windowValue = kit.windowHeld ? usePendingWindow.windowWords(restsOn) + color.paint(` \u{b7} applies on \u{21b5} or in ${usePendingWindow.WINDOW_REST_MS / 1000}s`, tokens.textSecondary) : usePendingWindow.windowWords(savedWindow)
   const windowWarning = kit.windowHeld ? `not applied yet \u{2014} \u{21b5} or ${usePendingWindow.WINDOW_REST_MS / 1000}s without a step applies ${usePendingWindow.windowWords(restsOn)}; esc keeps ${usePendingWindow.windowWords(savedWindow)}` : `the window auto-compact aims for; ${savedWindow == null ? "auto picks one tuned to the model" : "a manual override can cost more tokens on long sessions"}`
   items.push({ ...configItems.item("autoCompactWindow", "Auto-compact window", "auto compact window context tokens condense threshold", "enum", windowValue), setByYou: savedWindow != null, warning: windowWarning })
-  const tail = configItems.whole(kit.config, ["compactTailTokens"])
-  const session = sessionTail(kit)
-  const tailText = tail == null ? "auto" : textFormat.formatTokens(tail)
-  const tailValue = tail != null && session == tail ? tailText : tailText + color.paint(` \u{b7} this session: ${textFormat.formatTokens(session)}`, tokens.textSecondary)
-  items.push({ ...configItems.item("compactTailTokens", "Recent turns kept on compact", "compact tail recent turns rounds kept verbatim word for word tokens fold summary", "enum", tailValue), setByYou: tail != null, warning: `how many tokens of the newest turns a compact keeps word for word beside its summary, cut between whole rounds \u{b7} a fifth of the window by default, and never more \u{b7} a larger tail refills the context sooner after each compact \u{b7} \u{2190}/\u{2192} move it by ${textFormat.formatTokens(FOLD_TAIL_STEP_TOKENS)}` })
+  const seated = sessionSeated(kit)
+  const tail = tailOf(kit.config, seated)
+  const session = autoFoldWindow.foldTailBudgetAt(autoFoldWindow.resolveAutoFoldWindow(seated, null).window, tail)
+  const tailValue = session == tail ? textFormat.formatTokens(tail) : textFormat.formatTokens(tail) + color.paint(` \u{b7} this session: ${textFormat.formatTokens(session)}`, tokens.textSecondary)
+  items.push({ ...configItems.item("compactTailTokens", "Recent turns kept on compact", "compact tail recent turns rounds kept verbatim word for word tokens fold summary", "enum", tailValue), setByYou: configItems.isSet(kit.config, ["compactTailTokens"]), warning: `how many tokens of the newest turns a compact keeps word for word beside its summary, cut between whole rounds \u{b7} ${textFormat.formatTokens(autoFoldWindow.DEFAULT_FOLD_TAIL_TOKENS)} by default; a window under 1m keeps less, never more than a fifth of it \u{b7} a larger tail refills the context sooner after each compact \u{b7} \u{2190}/\u{2192} move it by ${textFormat.formatTokens(FOLD_TAIL_STEP_TOKENS)}` })
   const concourseOn = !configItems.isFalse(kit.config, ["concourseEnabled"])
   const concourseValue = kit.facts.chatBoot ? configItems.boolValue(concourseOn, tokens) + color.paint(" \u{b7} off this boot (--chat)", tokens.textSecondary) : configItems.boolValue(concourseOn, tokens)
   items.push({ ...configItems.item("concourse", "Session Manager", "session manager session concourse live view concourse-off chat plain world", "boolean", concourseValue), setByYou: !concourseOn, warning: kit.facts.chatBoot ? "this boot is --chat: the plain world whatever the switch says \u{2014} the switch governs the next plain `${product.binaryName()}` boot" : null })
   return items
 }
 
-function tailBeside(tail: int | null, session: int, direction: int): int | null {
-  const from = tail ?? session
-  const rung = direction > 0 ? from / FOLD_TAIL_STEP_TOKENS + 1 : (from + FOLD_TAIL_STEP_TOKENS - 1) / FOLD_TAIL_STEP_TOKENS - 1
-  const next = min(autoFoldWindow.MAX_FOLD_TAIL_TOKENS, max(autoFoldWindow.MIN_FOLD_TAIL_TOKENS, rung * FOLD_TAIL_STEP_TOKENS))
-  if (direction > 0 && (tail == null || next >= session)) {
-    return null
-  }
-  return next
+function tailBeside(tail: int, direction: int): int {
+  const rung = direction > 0 ? tail / FOLD_TAIL_STEP_TOKENS + 1 : (tail + FOLD_TAIL_STEP_TOKENS - 1) / FOLD_TAIL_STEP_TOKENS - 1
+  return min(autoFoldWindow.MAX_FOLD_TAIL_TOKENS, max(autoFoldWindow.MIN_FOLD_TAIL_TOKENS, rung * FOLD_TAIL_STEP_TOKENS))
 }
 
 function changeFold(id: string, direction: int, mut s: Config.ConfigState, kit: configItems.ConfigRowKit, now: int): bool {
@@ -53,13 +47,13 @@ function changeFold(id: string, direction: int, mut s: Config.ConfigState, kit: 
       usePendingWindow.step(s, usePendingWindow.windowRungBeside(restsOn, direction), saved, now)
       return true
     case "compactTailTokens":
-      const tail = configItems.whole(s.config, ["compactTailTokens"])
-      const next = tailBeside(tail, sessionTail(kit), direction)
-      if (configItems.sameWhole(next, tail)) {
+      const tail = tailOf(s.config, kit.facts.seated)
+      const next = tailBeside(tail, direction)
+      if (next == tail) {
         return true
       }
-      useConfigWrites.writeGlobal(s, "compactTailTokens", usePendingWindow.heldValue(next))
-      useConfigWrites.recordSet(s, "compactTailTokens", next == null ? "set the turns kept on compact to auto" : `set the turns kept on compact to ${textFormat.formatTokens(next)} tokens`)
+      useConfigWrites.writeGlobal(s, "compactTailTokens", next == autoFoldWindow.DEFAULT_FOLD_TAIL_TOKENS ? null : next)
+      useConfigWrites.recordSet(s, "compactTailTokens", `set the turns kept on compact to ${textFormat.formatTokens(next)} tokens`)
       return true
     case "concourse":
       const concourseNext = configItems.isFalse(s.config, ["concourseEnabled"])

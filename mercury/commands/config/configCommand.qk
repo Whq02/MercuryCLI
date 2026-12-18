@@ -25,8 +25,19 @@ function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, scr
     chatBoot: surfaceRoute.chatBootMarked(),
     fullscreen: fullscreen.isFullscreenEnvEnabled(),
     chatOpen: chat.alive(),
-    checkpoints: daemonConnector.checkpointFacts(processState.getSessionId())
+    checkpoints: daemonConnector.checkpointFacts(processState.getSessionId()),
+    engines: { system: configRowFacts.engineFact("system"), brush: configRowFacts.engineFact("brush") },
+    patiencePins: patience.patienceEnvPins(),
+    sessionsPinned: engineSession.pinnedEngineSessionCeiling(),
+    windowsBashAbsent: windowsShellRoad.windowsBashAbsent(),
+    sessionMode: sessionModeOf()
   }
+}
+
+function sessionModeOf(): permissionSetup.SessionPermissionModeResolution {
+  const mode = permissionDoor.toolPermissionContext().mode
+  const birth = processState.getSessionPermissionModeResolution()
+  return birth != null && birth.mode == mode ? birth : { mode, source: "session-choice" }
 }
 
 function call(command: commands.Command, chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, shell, clock, random, secrets, memory{
@@ -36,7 +47,8 @@ function call(command: commands.Command, chatting: chat.Chatting): processSlashC
     config = stored.map
   }
   const global = globalConfig.getGlobalConfigRaw()
-  for (const key of globalConfig.globalConfigKeys()) {
+  for (const field of configFields.GLOBAL_CONFIG_FIELDS) {
+    const key = field.key
     const value = global.get(key)
     if (value != null) {
       config.set(key, value)
