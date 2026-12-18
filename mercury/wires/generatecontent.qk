@@ -7,9 +7,25 @@ function body(r: dialog.Request): string | null {
   let names: Map<string, string> = new Map()
   let natives: Map<string, bool> = new Map()
   let gap = ""
+  const chat = r.chatSystem
+  let reminder = chat == null || chat.sessionAs != "reminder" ? "" : chat.session
+  let role = ""
+  let opened = 0
   for (const turn of r.history) {
-    out.push(`${gap}{"role":"${turn.role == "assistant" ? "model" : "user"}","parts":[`)
-    const opened = out.length
+    const speaker = turn.role == "assistant" ? "model" : "user"
+    if (speaker != role) {
+      if (role != "") {
+        if (out.length == opened) {
+          out.pop()
+        } else {
+          out.push("]}")
+          gap = ","
+        }
+      }
+      out.push(`${gap}{"role":"${speaker}","parts":[`)
+      opened = out.length
+      role = speaker
+    }
     let cover = ""
     for (const part of turn.parts) {
       const comma = out.length > opened ? "," : ""
@@ -29,8 +45,11 @@ function body(r: dialog.Request): string | null {
         case "text":
           if (part.text != "" && (covered == "" || part.id != covered)) {
             out.push(`${comma}{"text":`)
-            json.quote(part.text, out)
+            json.quote(speaker == "user" && reminder != "" ? `${reminder}\n\n${part.text}` : part.text, out)
             out.push("}")
+            if (speaker == "user") {
+              reminder = ""
+            }
           }
         case "call":
           names.set(part.id, part.name)
@@ -64,17 +83,19 @@ function body(r: dialog.Request): string | null {
           out.push("}}")
       }
     }
+  }
+  if (role != "") {
     if (out.length == opened) {
       out.pop()
     } else {
       out.push("]}")
-      gap = ","
     }
   }
   out.push("]")
-  if (dialog.instructions(r) != "") {
+  const system = chat == null ? dialog.instructions(r) : chat.system
+  if (system != "") {
     out.push(",\"systemInstruction\":{\"parts\":[{\"text\":")
-    json.quote(dialog.instructions(r), out)
+    json.quote(system, out)
     out.push("}]}")
   }
   for (let i = 0; i < r.tools.length; i += 1) {

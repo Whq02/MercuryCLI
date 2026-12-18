@@ -147,6 +147,6 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   if (target.family == "zen" && target.wire == "responses") {
     return driver.openWith({ ...planned, systemText: zenResponsesTransport.zenSystemText(contract, target.model) }, target, headers, streamWindows(target, request), sender, road, bases)
   }
-  const chatSystem = target.wire == "completions" ? prepare.chatSystemOf(contract, target.family, false) : null
+  const chatSystem = target.wire == "completions" || target.wire == "generatecontent" ? prepare.chatSystemOf(contract, target.family, false) : null
   return driver.openWith({ ...planned, chatSystem }, target, headers, streamWindows(target, request), sender, road, bases)
 }
