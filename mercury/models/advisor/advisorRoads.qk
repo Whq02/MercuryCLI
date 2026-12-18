@@ -51,7 +51,7 @@ door function heldForTurn(quiet: advisorQuiet.AdvisorQuiet): bool {
 }
 
 function landAdvisorQuiet(quiet: advisorQuiet.AdvisorQuiet) uses screen {
-  chat.noticed("info", advisorQuiet.advisorQuietRow(quiet))
+  chat.advised(quiet.origin, advisorQuiet.advisorQuietWords(quiet))
 }
 
 function quieted(quiet: advisorQuiet.AdvisorQuiet) uses screen {

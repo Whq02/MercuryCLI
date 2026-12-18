@@ -1,5 +1,17 @@
 type PlateRun = { text: string, color: int | null }
 
+function AdvisorNotice(zone: localtime.Zone, at: int | null, origin: noticeRows.AdvisorOrigin, lines: string[], width: int): string[] {
+  const column = TranscriptNameplate.clockColumnOf(zone, { at, agent: false, queued: false })
+  const clock = column == null ? "" : color.paint(column, mercuryPalette.FAINT)
+  let rows = wrap.flowed(clock + ThemedText.dimColor(noticeRows.advisorPlate(origin)), max(1, width))
+  for (const line of lines) {
+    for (const row of wrap.flowed(ThemedText.dimColor(`  ${line}`), max(1, width))) {
+      rows.push(row)
+    }
+  }
+  return rows
+}
+
 function inked(text: string, ink: int | null): string {
   return ink == null ? ThemedText.dimColor(text) : color.paint(text, ink)
 }

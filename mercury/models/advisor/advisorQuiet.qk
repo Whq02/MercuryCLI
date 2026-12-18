@@ -31,6 +31,3 @@ function advisorQuietWords(quiet: AdvisorQuiet): string {
   return clipped == "" ? ADVISOR_QUIET_HEAD : `${ADVISOR_QUIET_HEAD} \u{2014} ${clipped}`
 }
 
-function advisorQuietRow(quiet: AdvisorQuiet): string {
-  return `[advisor] \u{b7} ${noticeRows.advisorFirstLine(quiet.origin)}\n${advisorQuietWords(quiet)}`
-}
