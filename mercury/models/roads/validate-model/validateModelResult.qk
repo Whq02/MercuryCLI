@@ -1,0 +1,32 @@
+type ValidateModelResult = { valid: bool, error: string }
+
+function valid(): ValidateModelResult {
+  return { valid: true, error: "" }
+}
+
+function refused(error: string): ValidateModelResult {
+  return { valid: false, error }
+}
+
+function pending(family: string) uses files, shell, network, clock, random, screen, secrets {
+  catalogueOnDemand.readCatalogueIfPending(family, false) catch {
+    return
+  }
+}
+
+function emptyList(fetchedAtMs: int, models: int, lastError: string | null): bool {
+  return catalogueBody.catalogueState(fetchedAtMs, models, lastError) == "empty"
+}
+
+function laneEmpty(snapshot: compatRoadCatalogue.Snapshot | null): bool {
+  return snapshot != null && emptyList(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError ?? null)
+}
+
+function credentialRefused(lastError: string | null): bool {
+  return (lastError ?? "").includes("refused the credential")
+}
+
+function listedIn(snapshot: compatRoadCatalogue.Snapshot | null, id: string): bool {
+  const wanted = id.trim().toLowerCase()
+  return snapshot != null && snapshot.models.some(row => row.id.toLowerCase() == wanted)
+}

@@ -135,8 +135,25 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     return "done"
   }
   const said = matched != null && matched.kind == "match" ? `${matched.said}\n` : ""
+  const asked = matched != null && (matched.kind == "exact" || matched.kind == "match") ? matched.id : trimmed
+  if (lowered != "default") {
+    const familyRoute = modelFamilies.routeOfFamilyWord(lowered)
+    let refusal = ""
+    if ((familyRoute != null && modelOptions.isProviderDisabled(familyRoute)) || disabledProviders.isModelFromDisabledProvider(asked)) {
+      refusal = `Model ${trimmed} not found.`
+    } else if (!modelAllowlist.isModelAllowed(asked)) {
+      refusal = `${trimmed} isn't available: your organization restricts model selection.`
+    } else if (!modelAliases.isModelAlias(asked.toLowerCase())) {
+      const verdict = validateModel.validateModel(asked)
+      refusal = verdict.valid ? "" : verdict.error != "" ? verdict.error : `Model ${trimmed} not found.`
+    }
+    if (refusal != "") {
+      chatting.status = 1
+      return processSlashCommand.closed("model", args, refusal, "system", false, chatting)
+    }
+  }
   try {
-    const next = callModelRouter.open(matched != null && (matched.kind == "exact" || matched.kind == "match") ? matched.id : trimmed, chatting.effort)
+    const next = callModelRouter.open(asked, chatting.effort)
     if (session != "") {
       return processSlashCommand.closed("model", args, `${said}${seated(session, next, matched != null && matched.kind == "match" ? trimmed : null, chatting.effort)}`, "user", false, chatting)
     }
