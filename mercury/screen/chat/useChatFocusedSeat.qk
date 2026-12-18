@@ -9,7 +9,36 @@ door function bind(): int uses files, shell, network, clock, random, screen, sec
   return jobs.kept(spawn mirroring())
 }
 
+const PROJECTION_FOLDERS = ["session-facts/", "session-asks/", "session-tail/", "session-progress/"]
+
+function projectionsWatch(): watchRoot.WatchedRoot | null uses files, shell {
+  const dir = seatProjections.daemonDirOr(null)
+  return watchRoot.watchDirectory(dir, true) catch {
+    return null
+  }
+}
+
+function projectionMoved(mut watched: watchRoot.WatchedRoot | null, limitMs: int): bool uses files, shell, clock {
+  const w = watched
+  if (w == null) {
+    watched = projectionsWatch()
+    clock.sleep(limitMs)
+    return false
+  }
+  const read = watchRoot.readWatch(w, limitMs) catch {
+    watched = null
+    return false
+  }
+  if (read.gone) {
+    watched = null
+    return false
+  }
+  return read.changes.some(change => PROJECTION_FOLDERS.some(folder => change.name.split("\\").join("/").startsWith(folder)))
+}
+
 function mirroring(): int uses files, shell, network, clock, random, screen, secrets {
+  let watched = projectionsWatch()
+  let moved = false
   let beatAt = 0
   let shown = -1
   let presented: string[] = []
@@ -17,7 +46,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
   while (chat.alive()) {
     const id = focusedConnector.focusedSessionId()
     if (id == "") {
-      return 0
+      break
     }
     const now = clock.now()
     const wanted = chat.shownPermissionMode()
@@ -27,7 +56,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
         dials.setPermissionMode(id, wanted, now)
       }
     }
-    if (now - beatAt >= projectionFeed.HEARTBEAT_MS) {
+    if (moved || now - beatAt >= projectionFeed.HEARTBEAT_MS) {
       beatAt = now
       daemonConnector.beat(id, now)
     }
@@ -59,7 +88,11 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
       const feedback = answer.feedback == "" ? null : answer.feedback
       daemonConnector.answerAsk(id, done.id, answer.outcome == "deny" ? { kind: "deny", feedback } : { kind: "allow", feedback, updatedInput: answer.input, permissionUpdates: answer.rules }, clock.now())
     }
-    clock.sleep(NAP)
+    moved = projectionMoved(watched, NAP)
+  }
+  const w = watched
+  if (w != null) {
+    watchRoot.stopWatch(w)
   }
   return 0
 }
