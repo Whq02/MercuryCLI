@@ -1,0 +1,8 @@
+function zenSystemText(contract: behaviourContract.BehaviourContract, model: string): dialog.SystemText {
+  const split = behaviourContract.renderGenericInstructionsByLifetime(contract)
+  if (gptPins.gptDisplayPin(model)?.promptCache?.instructions != "after-input") {
+    return { instructions: split.shared != "" ? split.shared : behaviourContract.renderGenericInstructions(contract), developer: "", developerCacheBreakpoint: false, sessionText: "", sessionRole: "user" }
+  }
+  const sessionText = split.shared != "" && split.session.trim() != "" ? text.wrapInSystemReminder(split.session) : ""
+  return { instructions: split.turn, developer: split.shared != "" ? split.shared : split.session, developerCacheBreakpoint: false, sessionText, sessionRole: "user" }
+}

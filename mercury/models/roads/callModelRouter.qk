@@ -141,6 +141,9 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     const systemText = openaiSystemText.openaiSystemText(contract, target.model, road.kind == "chatgpt", openaiHost.nativeOpenaiPromptHost(bases), openaiCacheBreakpoint.openaiCacheBreakpointRefused(target.model))
     return driver.openWith({ ...planned, cacheKey: cacheKey(planned, road), systemText }, target, headers, streamWindows(target, request), sender, road, bases)
   }
+  if (target.family == "zen" && target.wire == "responses") {
+    return driver.openWith({ ...planned, systemText: zenResponsesTransport.zenSystemText(contract, target.model) }, target, headers, streamWindows(target, request), sender, road, bases)
+  }
   const chatSystem = target.wire == "completions" ? prepare.chatSystemOf(contract, target.family, false) : null
   return driver.openWith({ ...planned, chatSystem }, target, headers, streamWindows(target, request), sender, road, bases)
 }
