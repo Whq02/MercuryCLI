@@ -1,8 +1,8 @@
-const RETAIN: tool.Tool = { name: namesMemory.RETAIN_TOOL_NAME, description: prompts.RETAIN_DESCRIPTION, schema: prompts.RETAIN_SCHEMA, prompt: retainPrompt, enabled: memoryOn, call: retainCall, deferred: true, searchHint: prompts.RETAIN_SEARCH_HINT, searchKeywords: ["durable"] }
+const RETAIN: tool.Tool = { name: namesMemory.RETAIN_TOOL_NAME, description: prompts.RETAIN_DESCRIPTION, schema: prompts.RETAIN_SCHEMA, prompt: retainPrompt, enabled: memoryOn, call: retainCall, checkPermissions: ruleCard.checkPermissions, deferred: true, searchHint: prompts.RETAIN_SEARCH_HINT, searchKeywords: ["durable"] }
 
 const RECALL: tool.Tool = { name: namesMemory.RECALL_TOOL_NAME, description: prompts.RECALL_DESCRIPTION, schema: prompts.RECALL_SCHEMA, prompt: recallPrompt, enabled: memoryOn, call: recallCall, deferred: true, searchHint: prompts.RECALL_SEARCH_HINT }
 
-const CORRECT: tool.Tool = { name: namesMemory.CORRECT_TOOL_NAME, description: prompts.CORRECT_DESCRIPTION, schema: prompts.CORRECT_SCHEMA, prompt: correctPrompt, enabled: memoryOn, call: correctCall, deferred: true, searchHint: prompts.CORRECT_SEARCH_HINT, searchKeywords: ["correct", "supersede", "amend", "retract", "memory"] }
+const CORRECT: tool.Tool = { name: namesMemory.CORRECT_TOOL_NAME, description: prompts.CORRECT_DESCRIPTION, schema: prompts.CORRECT_SCHEMA, prompt: correctPrompt, enabled: memoryOn, call: correctCall, checkPermissions: ruleCard.checkPermissions, deferred: true, searchHint: prompts.CORRECT_SEARCH_HINT, searchKeywords: ["correct", "supersede", "amend", "retract", "memory"] }
 
 const REFLECT: tool.Tool = { name: namesMemory.REFLECT_TOOL_NAME, description: prompts.REFLECT_DESCRIPTION, schema: prompts.REFLECT_SCHEMA, prompt: reflectPrompt, enabled: memoryOn, call: reflectCall, deferred: true, searchHint: prompts.REFLECT_SEARCH_HINT }
 
@@ -50,7 +50,7 @@ function itemsOf(given: json.Value): memoryVerbs.RetainItemInput[] {
   return out
 }
 
-function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen {
+function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, network, secrets {
   const items = itemsOf(given)
   const crewmate = use.seat != ""
   const unasked = memoryPinIntent.memoryAskRefusal(use.history, crewmate)
@@ -69,7 +69,7 @@ function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
       const asked = ruleCard.askedReplacements(items, dir)
       let verdict: ruleCard.RuleVerdict | null = null
       if (asked.length > 0) {
-        verdict = ruleCard.askRuleCard(ruleCard.ruleCardText(namesMemory.RETAIN_TOOL_NAME, asked.map(a => a.change), ""), asked.map(a => a.change.rule), toolExecution.liveAllowed(use.allowed, use.seat))
+        verdict = ruleCard.askRuleCard(RETAIN, given, ruleCard.ruleCardText(namesMemory.RETAIN_TOOL_NAME, asked.map(a => a.change), ""), asked.map(a => a.change.rule), use)
       }
       outcomes = memoryVerbs.retainItems(items, { session: processState.getSessionId(), crewmate: use.seat, pinIntent: memoryPinIntent.latestPinIntent(use.history, crewmate), authority: verdict != null && verdict.ok ? verdict.via : "" }, dir)
       if (verdict != null && !verdict.ok) {
@@ -157,7 +157,7 @@ function ruleAnswerWords(via: string, verb: string, history: bool): string {
   return ""
 }
 
-function correctCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random {
+function correctCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random, network, secrets {
   const op = wirecore.text(given, "op")
   const givenId = wirecore.text(given, "id")
   if (use.seat != "") {
@@ -182,7 +182,7 @@ function correctCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   } else {
     outcome = memoryVerbs.correctionPreflight(correction, dir)
     if (outcome == null) {
-      const verdict = ruleCard.askRuleCard(ruleCard.ruleCardText(namesMemory.CORRECT_TOOL_NAME, [{ rule, change: ruleCard.correctionChange(op, id, correction.content, correction.replacementId, dir) }], correction.reason), [rule], toolExecution.liveAllowed(use.allowed, use.seat))
+      const verdict = ruleCard.askRuleCard(CORRECT, given, ruleCard.ruleCardText(namesMemory.CORRECT_TOOL_NAME, [{ rule, change: ruleCard.correctionChange(op, id, correction.content, correction.replacementId, dir) }], correction.reason), [rule], use)
       if (!verdict.ok) {
         return verdict.code == "user-kept-rule" ? dialog.result(use.id, `${verdict.message}${followed}`, false) : dialog.result(use.id, `${op} refused (${verdict.code}): ${verdict.message}${followed}`, true)
       }
