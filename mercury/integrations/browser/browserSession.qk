@@ -18,18 +18,3 @@ function screenshotPath(label: string): string uses files, shell, clock {
   safe = safe.slice(0, 40)
   return `${dir}${sep}${clock.now()}-${safe == "" ? "shot" : safe}.png`
 }
-
-function approvalScopeWords(origin: string): string[] {
-  return [
-    `Yes approves ${origin} for this session: Mercury drives any page on it without asking again.`,
-    "Pages it links or redirects to are read (text, tree, console, screenshots) without asking; the first act on one asks.",
-    "A new origin opened by address is asked by name."
-  ]
-}
-
-function crossingScopeWords(origin: string): string[] {
-  return [
-    `Mercury has already read this page \u{2014} reads never ask; this is the first act on ${origin}.`,
-    `Yes approves ${origin} for this session, as a first visit would.`
-  ]
-}

@@ -1,1 +1,43 @@
 const ATTACH_OP = "attach"
+
+function approvalScopeWords(origin: string): string[] {
+  return [
+    `Yes approves ${origin} for this session: Mercury drives any page on it without asking again.`,
+    "Pages it links or redirects to are read (text, tree, console, screenshots) without asking; the first act on one asks.",
+    "A new origin opened by address is asked by name."
+  ]
+}
+
+function crossingScopeWords(origin: string): string[] {
+  return [
+    `Mercury has already read this page \u{2014} reads never ask; this is the first act on ${origin}.`,
+    `Yes approves ${origin} for this session, as a first visit would.`
+  ]
+}
+
+function checkedRuleContent(permissionResult: permissions.PermissionResult | null, input: json.Value): string | null {
+  if (input != null && input.kind == "map") {
+    const op = input.map.get("op")
+    if (op != null && op.kind == "string" && op.string == "provision") {
+      return null
+    }
+  }
+  if (permissionResult == null) {
+    return null
+  }
+  let content: string | null = null
+  let found = false
+  for (const suggestion of permissionResult.suggestions ?? []) {
+    if (!found && suggestion.type == "addRules") {
+      found = true
+      if (suggestion.rules.length > 0) {
+        content = suggestion.rules[0].ruleContent ?? null
+      }
+    }
+  }
+  if (content == null) {
+    return null
+  }
+  const origin = content.startsWith("origin:") ? content.slice(7) : content.startsWith("secret:") ? content.slice(content.indexOf("@") + 1) : ""
+  return origin.startsWith("http") ? content : null
+}
