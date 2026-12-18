@@ -1,0 +1,106 @@
+type ProcessStartProbeKind = "win32-native" | "linux-proc" | "posix-ps"
+
+type AvailableMemoryReader = "vm_stat" | "meminfo" | "counter" | "free"
+
+type ProcessList = { file: string, args: string[], timeoutMs: int }
+
+type ProcessTreeEndMethod = "win32-taskkill" | "posix-group"
+
+type ParentPidProbeKind = "win32-ancestors" | "posix-ps"
+
+type AncestorPidsCommand = { file: string, args: string[] }
+
+type ProcessQueryTool = "tasklist" | "ps"
+
+type ProcessUserSource = "table" | "uid"
+
+const MSYS_COUNTS_A_SIGNAL_BY = 256
+
+const MSYS_SIGNALS = 64
+
+function windows(): bool uses files {
+  return files.system() == "windows"
+}
+
+function childGetsOwnProcessGroup(): bool uses files {
+  return !windows()
+}
+
+function processStartProbeKind(): ProcessStartProbeKind uses files {
+  const system = files.system()
+  return system == "windows" ? "win32-native" : system == "linux" ? "linux-proc" : "posix-ps"
+}
+
+function availableMemoryReader(): AvailableMemoryReader uses files {
+  const system = files.system()
+  return system == "macos" ? "vm_stat" : system == "linux" ? "meminfo" : system == "windows" ? "counter" : "free"
+}
+
+function processListCommand(): ProcessList uses files {
+  if (windows()) {
+    return { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1}' -f $_.ProcessId, $_.CommandLine }"], timeoutMs: 8000 }
+  }
+  return { file: "ps", args: ["-axo", "pid=,command="], timeoutMs: 3000 }
+}
+
+function posixExitSignalsCount(): bool uses files {
+  return !windows()
+}
+
+function isOwnKillExitCode(killedByMercury: bool, code: int): bool uses files {
+  return killedByMercury && windows() && (code == 1 || code == 137)
+}
+
+function wasEndedByProcessTreeKill(signalCode: string | null, endedCount: int, exitCode: int | null): bool uses files {
+  return signalCode != null || (windows() && endedCount > 0 && exitCode != 0)
+}
+
+function msysSignalExitCode(status: int, underMsys: bool, system: string): int {
+  const signal = status / MSYS_COUNTS_A_SIGNAL_BY
+  return system == "windows" && underMsys && status % MSYS_COUNTS_A_SIGNAL_BY == 0 && signal >= 1 && signal <= MSYS_SIGNALS ? 128 + signal : status
+}
+
+function canReraiseOwnSignal(): bool uses files {
+  return !windows()
+}
+
+function killSignalForChild(signal: string): string | null uses files {
+  return windows() ? null : signal
+}
+
+function supportsGracefulSigterm(): bool uses files {
+  return !windows()
+}
+
+function processTreeEndMethod(): ProcessTreeEndMethod uses files {
+  return windows() ? "win32-taskkill" : "posix-group"
+}
+
+function posixProcessTableSupported(): bool uses files {
+  return !windows()
+}
+
+function loadAverageSupported(): bool uses files {
+  return !windows()
+}
+
+function parentPidProbeKind(): ParentPidProbeKind uses files {
+  return windows() ? "win32-ancestors" : "posix-ps"
+}
+
+function ancestorPidsCommand(pid: int, maxDepth: int): AncestorPidsCommand uses files {
+  if (windows()) {
+    const script = `$p=${pid};$out=@();for($i=0;$i -lt ${maxDepth};$i++){$proc=Get-CimInstance Win32_Process -Filter "ProcessId=$p" -ErrorAction SilentlyContinue;if(-not $proc){break};$pp=$proc.ParentProcessId;if(-not $pp -or $pp -eq 0){break};$out+=$pp;$p=$pp};$out -join ','`
+    return { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", script] }
+  }
+  const script = `p=${pid}; i=0; while [ $i -lt ${maxDepth} ]; do pp=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' '); if [ -z "$pp" ] || [ "$pp" = "0" ] || [ "$pp" = "1" ]; then break; fi; echo "$pp"; p=$pp; i=$((i+1)); done`
+  return { file: "sh", args: ["-c", script] }
+}
+
+function processQueryTool(): ProcessQueryTool uses files {
+  return windows() ? "tasklist" : "ps"
+}
+
+function processUserSource(): ProcessUserSource uses files {
+  return windows() ? "table" : "uid"
+}

@@ -57,3 +57,4 @@ src/daemon/concourse-workers/stop.ts -> mercury/daemon/concourse-workers/stop.qk
 src/daemon/switchboard/ensureDaemon.ts -> mercury/daemon/switchboard/ensureDaemon.qk (missing: warmSessionRunner and the self-warm stamps, heal of another build, the halt stand-down)
 src/daemon/switchboard/screenPresence.ts -> mercury/daemon/switchboard/screenPresence.qk
 src/daemon/switchboard/windowLeaves.ts -> mercury/daemon/switchboard/windowLeaves.qk
+src/daemon/switchboard-capacity/capacityCheck.ts -> mercury/daemon/switchboard-capacity/capacityCheck.qk

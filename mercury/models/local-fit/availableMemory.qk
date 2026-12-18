@@ -1,0 +1,108 @@
+const PAGE_SIZE = regex.compile("page size of (\\d+) bytes", "")
+
+const MEM_AVAILABLE = regex.compile("^MemAvailable:\\s+(\\d+)\\s*kB\\s*$", "m")
+
+const MEM_TOTAL = regex.compile("^MemTotal:\\s+(\\d+)\\s*kB\\s*$", "m")
+
+const PAGES_FREE = regex.compile("Pages free:\\s+(\\d+)", "")
+
+const PAGES_INACTIVE = regex.compile("Pages inactive:\\s+(\\d+)", "")
+
+const PAGES_SPECULATIVE = regex.compile("Pages speculative:\\s+(\\d+)", "")
+
+const PAGES_PURGEABLE = regex.compile("Pages purgeable:\\s+(\\d+)", "")
+
+const FILE_BACKED_PAGES = regex.compile("File-backed pages:\\s+(\\d+)", "")
+
+function runProbeOutput(command: string): string | null uses shell {
+  try {
+    const answer = shell.run(command, 4000)
+    return answer.code == 0 ? answer.stdout : null
+  } catch (e: shell.NotStarted | shell.TimedOut) {
+    return null
+  }
+}
+
+function groupInt(re: regex.Regex, text: string): int | null {
+  const m = regex.find(re, text, 0)
+  if (m == null) {
+    return null
+  }
+  const n = int(regex.group(m, text, 1) ?? "")
+  return n != null && n >= 0 ? n : null
+}
+
+function parseDarwinVmStat(text: string): int | null {
+  const page = groupInt(PAGE_SIZE, text)
+  if (page == null || page <= 0) {
+    return null
+  }
+  const free = groupInt(PAGES_FREE, text)
+  if (free == null) {
+    return null
+  }
+  const inactive = groupInt(PAGES_INACTIVE, text)
+  const speculative = groupInt(PAGES_SPECULATIVE, text) ?? 0
+  const purgeable = groupInt(PAGES_PURGEABLE, text) ?? 0
+  const fileBacked = groupInt(FILE_BACKED_PAGES, text)
+  let reclaimableFile = speculative
+  if (fileBacked != null) {
+    reclaimableFile = inactive != null ? min(inactive + speculative, fileBacked) : fileBacked
+  }
+  return (free + purgeable + reclaimableFile) * page
+}
+
+function parseLinuxMemAvailable(text: string | null): int | null {
+  const kib = groupInt(MEM_AVAILABLE, text ?? "")
+  return kib == null ? null : kib * 1024
+}
+
+function readLinuxMemAvailableBytes(): int | null uses files {
+  try {
+    return parseLinuxMemAvailable(files.read("/proc/meminfo"))
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function freemem(): int uses files, shell {
+  const system = files.system()
+  if (system == "macos") {
+    const text = runProbeOutput("/usr/bin/vm_stat") ?? ""
+    const page = groupInt(PAGE_SIZE, text)
+    const free = groupInt(PAGES_FREE, text)
+    return page != null && free != null ? free * page : 0
+  }
+  if (system == "linux") {
+    return readLinuxMemAvailableBytes() ?? 0
+  }
+  const kib = int((runProbeOutput("powershell.exe -NoProfile -NonInteractive -Command \"(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory\"") ?? "").trim())
+  return kib == null ? 0 : kib * 1024
+}
+
+function totalmem(): int uses files, shell {
+  const system = files.system()
+  if (system == "macos") {
+    return int((runProbeOutput("sysctl -n hw.memsize") ?? "").trim()) ?? 0
+  }
+  if (system == "linux") {
+    try {
+      const kib = groupInt(MEM_TOTAL, files.read("/proc/meminfo"))
+      return kib == null ? 0 : kib * 1024
+    } catch (e: NotFound | Denied) {
+      return 0
+    }
+  }
+  return int((runProbeOutput("powershell.exe -NoProfile -NonInteractive -Command \"(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory\"") ?? "").trim()) ?? 0
+}
+
+function readAvailableRamBytes(): int uses files, shell {
+  const system = files.system()
+  if (system == "macos") {
+    return parseDarwinVmStat(runProbeOutput("/usr/bin/vm_stat") ?? "") ?? freemem()
+  }
+  if (system == "linux") {
+    return readLinuxMemAvailableBytes() ?? freemem()
+  }
+  return freemem()
+}

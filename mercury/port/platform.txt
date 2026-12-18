@@ -155,3 +155,5 @@ src/platform/git/worktrees.ts -> mercury/platform/git/worktrees.qk
 src/platform/git/detectRepository.ts -> mercury/platform/git/detectRepository.qk
 src/platform/git/ghPrStatus.ts -> mercury/platform/git/ghPrStatus.qk
 src/platform/host-os/paths.ts -> mercury/platform/host-os/hostPaths.qk (foldDriveCase, documentPath, documentUri and their URL helpers; the rest come with their callers)
+src/platform/host-os/processes.ts -> mercury/platform/host-os/processes.qk
+src/platform/processes/availableCores.ts -> mercury/platform/processes/availableCores.qk

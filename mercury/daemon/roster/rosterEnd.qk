@@ -2,10 +2,6 @@ type RunnerEnd = "close-input" | "term" | "kill"
 
 const RUNNER_ASK_BOUND_MS = 5000
 
-function supportsGracefulSigterm(): bool uses files {
-  return files.system() != "windows"
-}
-
 function plainSignal(signal: string): string {
   return signal.startsWith("SIG") ? signal.slice(3) : signal
 }
@@ -35,7 +31,7 @@ function endChild(short: string, child: int, pid: int, longLived: bool, turnActi
     }
     roster.dropAsked(short, child)
   }
-  const verdict = decideRunnerEnd(signal, longLived, turnActive, waiting, !runnerConnection.closed(short), supportsGracefulSigterm())
+  const verdict = decideRunnerEnd(signal, longLived, turnActive, waiting, !runnerConnection.closed(short), processes.supportsGracefulSigterm())
   if (verdict == "kill") {
     killGroup(child, pid, signal)
     return

@@ -1,0 +1,106 @@
+type QuotaInput = { cpuMaxText: string | null, cfsQuotaUs: string | null, cfsPeriodUs: string | null }
+
+type CoreFacts = { hostCores: int, affinityCores: int | null, quotaCores: int | null }
+
+const CGROUP_V2_CPU_MAX = "/sys/fs/cgroup/cpu.max"
+
+const CGROUP_V1_QUOTA = "/sys/fs/cgroup/cpu/cpu.cfs_quota_us"
+
+const CGROUP_V1_PERIOD = "/sys/fs/cgroup/cpu/cpu.cfs_period_us"
+
+const SPACES = regex.compile("\\s+", "")
+
+let memo = 0
+
+function ceilDiv(quota: int, period: int): int {
+  return max(1, (quota + period - 1) / period)
+}
+
+function coresFromCgroupQuota(input: QuotaInput): int | null {
+  const v2 = (input.cpuMaxText ?? "").trim()
+  if (v2 != "") {
+    const parts = regex.split(SPACES, v2)
+    const quotaRaw = parts[0]
+    if (quotaRaw != "max") {
+      const quota = int(quotaRaw)
+      const period = int(parts.length > 1 ? parts[1] : "100000")
+      if (quota != null && quota > 0 && period != null && period > 0) {
+        return ceilDiv(quota, period)
+      }
+    }
+    return null
+  }
+  const quota = int((input.cfsQuotaUs ?? "").trim())
+  const period = int((input.cfsPeriodUs ?? "").trim())
+  if (quota != null && quota > 0 && period != null && period > 0) {
+    return ceilDiv(quota, period)
+  }
+  return null
+}
+
+function resolveAvailableCores(facts: CoreFacts): int {
+  const affinity = facts.affinityCores ?? 0
+  let cores = max(1, facts.hostCores > 0 ? facts.hostCores : affinity > 0 ? affinity : 1)
+  if (affinity > 0) {
+    cores = min(cores, affinity)
+  }
+  const quota = facts.quotaCores
+  if (quota != null && quota > 0) {
+    cores = min(cores, quota)
+  }
+  return max(1, cores)
+}
+
+function readFileOrNull(path: string): string | null uses files {
+  try {
+    return files.read(path)
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function countFrom(command: string): int | null uses shell {
+  try {
+    const answer = shell.run(command, 2000)
+    if (answer.code != 0) {
+      return null
+    }
+    const n = int(answer.stdout.trim())
+    return n != null && n > 0 ? n : null
+  } catch (e: shell.NotStarted | shell.TimedOut) {
+    return null
+  }
+}
+
+door function memoCores(): int {
+  return memo
+}
+
+door function keepCores(cores: int) {
+  memo = cores
+}
+
+function availableCores(): int uses files, shell {
+  const held = memoCores()
+  if (held > 0) {
+    return held
+  }
+  const system = files.system()
+  let hostCores = 1
+  let affinityCores: int | null = null
+  let quotaCores: int | null = null
+  if (system == "macos") {
+    hostCores = countFrom("sysctl -n hw.logicalcpu") ?? 1
+    affinityCores = hostCores
+  } else if (system == "linux") {
+    hostCores = countFrom("getconf _NPROCESSORS_ONLN") ?? 1
+    affinityCores = countFrom("nproc")
+    quotaCores = coresFromCgroupQuota({ cpuMaxText: readFileOrNull(CGROUP_V2_CPU_MAX), cfsQuotaUs: readFileOrNull(CGROUP_V1_QUOTA), cfsPeriodUs: readFileOrNull(CGROUP_V1_PERIOD) })
+  } else {
+    hostCores = int(shell.env("NUMBER_OF_PROCESSORS") ?? "") ?? 1
+    affinityCores = hostCores
+  }
+  const cores = resolveAvailableCores({ hostCores, affinityCores, quotaCores })
+  keepCores(cores)
+  return cores
+}

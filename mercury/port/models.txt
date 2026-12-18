@@ -215,3 +215,4 @@ src/models/roads/xai/xaiAdapter.ts -> mercury/models/roads/laneRoads.qk (folded:
 src/models/facts/seatSlots.ts -> mercury/models/facts/seatSlots.qk
 src/models/roads/deepseek/deepseekCallModel.ts -> mercury/models/roads/deepseek/deepseekCallModel.qk
 src/models/roads/deepseek/deepseekAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/local-fit/availableMemory.ts -> mercury/models/local-fit/availableMemory.qk
