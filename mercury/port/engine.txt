@@ -161,3 +161,7 @@ src/engine/run/runCoordinator.ts -> mercury/engine/run/runCoordinator.qk (a tool
 src/engine/run/runContinuationCapsule.ts -> mercury/engine/run/runContinuationCapsule.qk
 src/engine/run/runTurnObserver.ts -> mercury/engine/run/runTurnObserver.qk (beginModelTurnExecution and settleModelTurnExecution wait for engine/runtime-kernel/canonicalStream)
 src/engine/message-shapes/operatorTurns.ts -> mercury/engine/message-shapes/operatorTurns.qk
+src/engine/run/invocationContract.ts -> mercury/engine/run/invocationContract.qk
+src/engine/run/operatorPause.ts -> mercury/engine/run/operatorPause.qk
+src/engine/run/unansweredAsk.ts -> mercury/engine/run/unansweredAsk.qk
+src/engine/run/continuationLatch.ts -> mercury/engine/run/continuationLatch.qk

@@ -1,0 +1,34 @@
+const MAX_PAUSE_DIRECTIVE_CHARS = 160
+const PAUSE_VERBS = ["pause", "stop", "hold"]
+const PRE_VERB_BLOCKERS = ["don't", "dont", "not", "never", "no", "won't", "wont", "shouldn't", "shouldnt", "can't", "cant", "cannot", "without", "the", "a", "an", "my", "our", "this", "that", "implement", "add", "build", "support", "make", "fix", "test", "handle"]
+const OBJECT_ARTICLES = ["the", "this", "that", "all"]
+const WORK_OBJECTS = ["workflow", "workflows", "run", "runs", "work", "working", "agent", "agents", "fanout", "fan-out", "task", "tasks", "everything", "it", "this", "that", "here", "now", "there", "on", "off", "up", "rq", "please", "for", "sec", "second", "bit", "moment", "minute", "min", "real", "quick", "a"]
+const CURLY_APOSTROPHES = regex.compile("[\u{2018}\u{2019}\u{02bc}]", "")
+const STOPS = regex.compile("[.,!?\u{2026};:]+", "")
+const SPACES = regex.compile("\\s+", "")
+
+type OperatorPauseVerdict = { kind: "pause", directive: string } | { kind: "none" }
+
+function parseOperatorPauseDirective(text: string): OperatorPauseVerdict {
+  const raw = text.trim()
+  if (raw == "" || raw.length > MAX_PAUSE_DIRECTIVE_CHARS) {
+    return { kind: "none" }
+  }
+  const tokens = regex.split(SPACES, regex.replace(STOPS, regex.replace(CURLY_APOSTROPHES, raw.toLowerCase(), "'"), " ")).filter(token => token != "")
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (!PAUSE_VERBS.includes(tokens[i])) {
+      continue
+    }
+    if (i > 0 && PRE_VERB_BLOCKERS.includes(tokens[i - 1])) {
+      continue
+    }
+    let j = i + 1
+    while (j < tokens.length && OBJECT_ARTICLES.includes(tokens[j])) {
+      j += 1
+    }
+    if (j >= tokens.length || WORK_OBJECTS.includes(tokens[j])) {
+      return { kind: "pause", directive: raw.slice(0, 120) }
+    }
+  }
+  return { kind: "none" }
+}

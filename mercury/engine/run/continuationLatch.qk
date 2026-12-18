@@ -1,0 +1,43 @@
+type LatchState = { claimedAttemptId: string | null, turnIdx: int, continuationsThisTurn: int }
+
+let latches: Map<string, LatchState> = new Map()
+
+function stopAttemptId(turnIdx: int, messageCount: int): string {
+  return `${turnIdx}:${messageCount}`
+}
+
+function turnBoundaryIndex(history: dialog.Turn[]): int {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const turn = history[i]
+    if (turn.role == "user" && !turn.parts.some(part => part.kind == "result") && turn.parts.some(part => part.kind == "text" && part.meta != true)) {
+      return i
+    }
+  }
+  return -1
+}
+
+function rolled(state: LatchState | null, turnIdx: int): LatchState {
+  if (state == null || state.turnIdx != turnIdx) {
+    return { claimedAttemptId: null, turnIdx, continuationsThisTurn: 0 }
+  }
+  return state
+}
+
+door function continuationsThisTurn(owner: string, turnIdx: int): int {
+  const state = rolled(latches.get(owner) ?? null, turnIdx)
+  latches.set(owner, state)
+  return state.continuationsThisTurn
+}
+
+door function claimContinuation(owner: string, turnIdx: int, messageCount: int): bool {
+  let state = rolled(latches.get(owner) ?? null, turnIdx)
+  const attempt = stopAttemptId(turnIdx, messageCount)
+  if (state.claimedAttemptId == attempt) {
+    latches.set(owner, state)
+    return false
+  }
+  state.claimedAttemptId = attempt
+  state.continuationsThisTurn += 1
+  latches.set(owner, state)
+  return true
+}
