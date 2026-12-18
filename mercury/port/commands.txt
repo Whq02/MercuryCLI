@@ -244,3 +244,4 @@ src/commands/llmhost/LlmHostDialog.tsx -> mercury/commands/llmhost/LlmHostDialog
 src/commands/submodels/SubModelPicker.tsx -> mercury/commands/submodels/SubModelPicker.qk
 src/commands/restart/words.ts -> mercury/commands/restart/restartCommand.qk (folded)
 src/commands/localsetup/LocalSetupDialog.tsx -> mercury/commands/localsetup/LocalSetupDialog.qk
+src/commands/verbs/signInAuth.ts -> mercury/signin.qk (folded: `auth login` asks on the terminal there; a provider's own road beside a key, today's slot fields, is asked for Anthropic, OpenAI, OpenRouter and xAI, and the others take a key)
