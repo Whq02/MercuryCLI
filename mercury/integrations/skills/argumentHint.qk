@@ -1,0 +1,32 @@
+const BARE_USAGE_ROW_COLUMNS = 178
+const BARE_USAGE_DESCRIPTION_FLOOR = 40
+const TRAILING_PUNCTUATION = regex.compile("[\\s,;:\u{2014}-]+$", "")
+
+function argumentHintOf(command: commands.Command): string {
+  return command.argumentHint.trim()
+}
+
+function requiresArgument(command: commands.Command): bool {
+  return command.type == "prompt" && argumentHintOf(command).startsWith("<")
+}
+
+function cutWithEllipsis(text: string, budget: int): string {
+  if (text.length <= budget) {
+    return text
+  }
+  const room = max(1, budget - 1)
+  const head = text.slice(0, room)
+  const atWord = head.lastIndexOf(" ")
+  const kept = atWord >= room / 2 ? head.slice(0, atWord) : head
+  return `${regex.replace(TRAILING_PUNCTUATION, kept, "")}\u{2026}`
+}
+
+function bareUsageLine(command: commands.Command): string {
+  const name = commands.getCommandName(command)
+  const hint = argumentHintOf(command)
+  const head = `/${name} \u{2014} `
+  const tail = ` \u{b7} usage: /${name}${hint == "" ? "" : ` ${hint}`}`
+  const description = strings.collapseWhitespace(command.description)
+  const budget = max(BARE_USAGE_DESCRIPTION_FLOOR, BARE_USAGE_ROW_COLUMNS - head.length - tail.length)
+  return `${head}${cutWithEllipsis(description, budget)}${tail}`
+}

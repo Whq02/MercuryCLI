@@ -1,3 +1,5 @@
+const TASK_PLAN_TOOLS = ["TaskCreate", "TaskUpdate"]
+
 function str(value: string): json.Value {
   return { kind: "string", string: value }
 }
@@ -100,7 +102,30 @@ function onMode(key: string, modeId: string) uses screen {
   sessionUpdate(key, map(update))
 }
 
-function onToolResult(key: string, toolUseId: string, isError: bool, output: string) uses screen {
+function emitPlan(key: string) uses files, shell, screen {
+  const listId = state.childKeyOf(key)
+  const listed = tasks.listTasks(listId) catch {
+    return
+  }
+  const entries = toolWire.planEntriesOf(listed)
+  if (entries.length == 0 && !state.planSent(key)) {
+    return
+  }
+  if (entries.length == 0) {
+    try {
+      files.stat(tasks.getTasksDir(listId))
+    } catch {
+      return
+    }
+  }
+  state.notePlanSent(key)
+  let update: Map<string, json.Value> = new Map()
+  update.set("sessionUpdate", str("plan"))
+  update.set("entries", { kind: "list", list: entries })
+  sessionUpdate(key, map(update))
+}
+
+function onToolResult(key: string, toolUseId: string, isError: bool, output: string) uses files, shell, screen {
   const content = toolWire.toolOutputContentOf(output)
   let update: Map<string, json.Value> = new Map()
   update.set("sessionUpdate", str("tool_call_update"))
@@ -110,7 +135,10 @@ function onToolResult(key: string, toolUseId: string, isError: bool, output: str
     update.set("content", content)
   }
   sessionUpdate(key, map(update))
-  state.takeTool(key, toolUseId)
+  const name = state.takeTool(key, toolUseId)
+  if (name != null && TASK_PLAN_TOOLS.includes(name) && !isError) {
+    emitPlan(key)
+  }
 }
 
 function onUsage(key: string, lastRoundTrip: json.Value, model: string, turnCostUsd: json.Value) uses screen {

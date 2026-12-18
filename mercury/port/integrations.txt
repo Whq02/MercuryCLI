@@ -296,3 +296,6 @@ src/integrations/mcp/clientsChange.ts -> mercury/integrations/mcp/mcpClient.qk (
 src/integrations/extensions/load/agents.ts -> mercury/integrations/extensions/load/extensionAgents.qk (the memory prompt is joined where an agent's prompt is read, as for a file's agent)
 src/integrations/lsp/ropeLane.ts -> mercury/integrations/lsp/ropeLane.qk (Rope runs in the project's Python; no Rope pack or Python ships inside quicksilver)
 src/integrations/lsp/ropeRequest.py -> mercury/integrations/lsp/ropeLane.qk (folded: the script is carried as text and written beside the copied sources for each run)
+src/integrations/acp/server/attach.ts -> mercury/integrations/acp/server/attach.qk (editorDoors is folded into the one dispatcher that forwards fs/* and terminal/* to the editor)
+src/integrations/acp/server/toolWire.ts -> mercury/integrations/acp/server/toolWire.qk
+src/integrations/skills/argumentHint.ts -> mercury/integrations/skills/argumentHint.qk (a command's menu description is its description here)
