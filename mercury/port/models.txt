@@ -167,6 +167,7 @@ src/models/sign-in/flow-cards/MistralConnect.tsx -> mercury/models/sign-in/flow-
 src/models/sign-in/flow-cards/ZenConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded: the zen card, drawn by SignInFlow.qk's key card)
 src/models/sign-in/flow-cards/ZaiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the plan pick, the plan's key leg, esc's receipt)
 src/models/sign-in/flow-cards/openaiLegs.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the subscription leg with d for the device code, the key leg on loginCards' openai card)
+src/models/sign-in/flow-cards/SignInCopyLine.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: c copies through signInCopy with today's acknowledgement and notes, c again lends the terminal for the address on one line, a code that did not copy hands the mouse back)
 src/models/facts/loginWords.ts -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
 src/models/sign-in/slot/list.ts -> mercury/models/sign-in/slot/signInList.qk
 src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/signInList.qk (folded)
