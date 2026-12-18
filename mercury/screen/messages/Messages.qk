@@ -572,6 +572,11 @@ function noticeRow(notice: Notice): Row {
   return { kind: "advisor", at, origin: advisor, lines: noticeRows.noticeLines(notice.text) }
 }
 
+function reminderOnly(said: string): bool {
+  const trimmed = said.trim()
+  return trimmed.startsWith("<system-reminder>") && trimmed.endsWith("</system-reminder>")
+}
+
 function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null): bool {
   const cut = turnCut.turnCutOfText(said)
   if (said.startsWith("<bash-stdout") || said.startsWith("<bash-stderr")) {
@@ -596,6 +601,8 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
     for (const block of noticeRows.monitorNoticeBlocks(said)) {
       w.rows.push({ kind: "task", at, delivered: null, block })
     }
+  } else if (reminderOnly(said)) {
+    return false
   } else if (board != null && crew.posted(said)) {
     heard(w, board, said, at)
   } else if (text.operatorWordsOf(said) != null) {
