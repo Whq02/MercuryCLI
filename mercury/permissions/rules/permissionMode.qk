@@ -24,14 +24,7 @@ function permissionModeFromString(str: string): PermissionMode {
 }
 
 function permissionModeName(mode: PermissionMode): string {
-  switch (mode) {
-    case "default":
-      return "Ask mode - Asks before everything"
-    case "sovereign":
-      return "Yolo mode - No permissions"
-    case "apollo", "implement", "dontAsk", "flow":
-      return permissionModeTitle(mode)
-  }
+  return mode == "sovereign" ? "Yolo mode - No permissions" : permissionModeTitle(mode)
 }
 
 function isDefaultMode(mode: PermissionMode | null): bool {
