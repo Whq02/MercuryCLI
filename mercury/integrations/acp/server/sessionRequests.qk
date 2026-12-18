@@ -39,7 +39,7 @@ function route(method: string, params: json.Value): json.Value uses files, shell
     case "session/load":
       fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details("not built yet — session/load waits for sessions/transcripts/loading (loadTranscriptFile) and the replay over it") }
     case "session/list":
-      fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details("not built yet — session/list waits for sessions/transcripts/sessionListings (listSessionsAcrossProjectsProgressive)") }
+      return sessionList(params)
     case "session/prompt":
       return sessionPrompt(params)
     case "session/set_mode":
@@ -255,6 +255,40 @@ function sessionSetConfigOption(params: json.Value): json.Value uses files, shel
   let out: Map<string, json.Value> = new Map()
   out.set("configOptions", modes.configOptionsFor(value.string, offer))
   return map(out)
+}
+
+function sessionList(params: json.Value): json.Value uses files, shell, clock fails acpConnection.RequestError {
+  const given = wirecore.text(params, "cursor")
+  const cursor = given == "" ? 0 : int(given) ?? 0
+  const limit = 50
+  const now = clock.now()
+  const listed = sessionListings.listSessionsAcrossProjectsProgressive(now)
+  const unread = sessionListings.formatSessionReadFailures(listed.readFailures)
+  if (unread != null) {
+    fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details(unread) }
+  }
+  const all = listedSessions.readListedSessions(listed.allStatLogs, cursor + limit + 1, now)
+  let sessions: json.Value[] = []
+  for (const log of all.slice(cursor, cursor + limit)) {
+    const sessionId = sessionListings.sessionIdOfListing(log)
+    if (sessionId == null) {
+      continue
+    }
+    let row: Map<string, json.Value> = new Map()
+    row.set("sessionId", str(sessionId))
+    row.set("cwd", str(log.projectPath ?? ""))
+    const title = listedSessions.listedSessionName(log, "")
+    if (title != null) {
+      row.set("title", str(title))
+    }
+    sessions.push(map(row))
+  }
+  let result: Map<string, json.Value> = new Map()
+  result.set("sessions", sessions)
+  if (all.length > cursor + limit) {
+    result.set("nextCursor", str(`${cursor + limit}`))
+  }
+  return map(result)
 }
 
 function sessionClose(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets {
