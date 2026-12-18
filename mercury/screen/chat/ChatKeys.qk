@@ -21,7 +21,7 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
   s.state = state
   if (forward != null) {
     if (s.state.busy && !forward.startsWith("/") && !useComposerSubmit.sessionLine(forward)) {
-      commandQueue.enqueue({ value: forward, mode: "prompt", pastedContents })
+      commandQueue.enqueue({ value: forward, mode: "prompt", pastedContents }, s.state.now)
       s.state.queued.push(forward)
     } else {
       s.lines.push({ text: forward, pastedContents })
@@ -204,7 +204,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
     if (!covered && key.name == "up" && !key.shift && !key.ctrl && !key.alt && (s.lines.length > 0 || s.state.queued.length > 0) && s.state.composer.input.text == "" && s.state.composer.recall.historyIndex == 0 && !s.state.composer.search.searching) {
       let taken: commandQueue.QueuedCommand | null = null
       if (s.lines.length == 0) {
-        taken = commandQueue.popLastEditable()
+        taken = commandQueue.popLastEditable(s.state.now)
       }
       if (taken != null) {
         s.state.queued = s.state.queued.slice(0, s.state.queued.length - 1)
