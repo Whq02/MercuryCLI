@@ -198,6 +198,9 @@ function durableAtomicPublishSync(path: string, contents: string, opts: DurableP
   }
   try {
     files.chmod(tmp, opts.mode ?? 0o644)
+    if (fsyncEnabled()) {
+      files.sync(tmp)
+    }
   } catch (e: NotFound | Denied) {
     const failed = failedTemp(path, tmp, "write", "EACCES", `EACCES: permission denied, chmod '${tmp}'`, startedAt, 1)
     fail failed
@@ -218,6 +221,15 @@ function durableAtomicPublishSync(path: string, contents: string, opts: DurableP
         fail failed
       }
       clock.sleep(delay)
+    }
+  }
+  if (fsyncEnabled() && files.system() != "windows") {
+    try {
+      files.sync(dir)
+    } catch (e: NotFound) {
+      const failed: DurablePublishError = { phase: "flush-dir", targetPath: path, fsCode: "ENOENT", attempts: renameAttempts, elapsedMs: clock.now() - startedAt, tempCleanup: "renamed", message: `durable publish failed at flush-dir for ${path}: ENOENT: no such file or directory, fsync` }
+      fail failed
+    } catch (e: Denied) {
     }
   }
   const elapsedMs = clock.now() - startedAt

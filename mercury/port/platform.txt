@@ -161,7 +161,7 @@ src/platform/processes/processLiveness.ts -> mercury/platform/processes/processL
 src/platform/json-schema/jsonSchemaEngine.ts -> mercury/platform/json-schema/jsonSchemaEngine.qk
 src/platform/text/textSegments.ts -> mercury/platform/text/textSegments.qk (getRelativeTimeFormat and getTimeZone are Intl's, not ported)
 src/platform/files/projectBoundary.ts -> mercury/platform/files/projectBoundary.qk
-src/platform/git/worktree/worktree.ts -> mercury/platform/git/worktree/worktree.qk (the Read rules' hold-back waits for permissions/rules/filesystem readDenialFilter, so a dependency folder is linked rather than cloned until it lands; folders placed behind a launch are placed before it returns)
+src/platform/git/worktree/worktree.ts -> mercury/platform/git/worktree/worktree.qk (folders placed behind a launch are placed before it returns)
 src/platform/git/worktree/worktreeClone.ts -> mercury/platform/git/worktree/worktreeClone.qk
 src/platform/git/worktree/baseline.ts -> mercury/platform/git/worktree/baseline.qk
 src/platform/git/worktree/delta.ts -> mercury/platform/git/worktree/delta.qk
@@ -188,7 +188,7 @@ src/platform/git-graph/repoFolder.ts -> mercury/platform/git-graph/repoFolder.qk
 src/platform/git-graph/observe.ts -> mercury/platform/git-graph/observe.qk (each reading gives a record of the value or today's unavailable note; conflict stages read one object a call)
 src/platform/git-graph/conflictRegionStore.ts -> mercury/platform/git-graph/conflictRegionStore.qk (the resolution plans join when conflictRegions.ts lands)
 src/platform/settings/projectConsent.ts -> mercury/platform/settings/projectConsent.qk (a record a settings read seals or approves is written when the command ends or the next notice, approval or trust runs)
-src/platform/substrate/durablePublish.ts -> mercury/platform/substrate/durablePublish.qk (the fsync of the file and its folder waits for files.sync in the files door)
+src/platform/substrate/durablePublish.ts -> mercury/platform/substrate/durablePublish.qk
 src/platform/substrate/fileStore.ts -> mercury/platform/substrate/fileStore.qk (publishAtomic and publishAtomicSync; defineStore comes next)
 src/platform/processes/operatorCaller.ts -> mercury/platform/processes/operatorCaller.qk (NotYet inside)
 src/platform/remote-files/bridge.ts -> mercury/platform/remote-files/bridge.qk (a mirror's matching, pull and rename are functions over the mirror record; remoteLeadLooks and remoteCopy hand back the private file with a Done call to remove it)

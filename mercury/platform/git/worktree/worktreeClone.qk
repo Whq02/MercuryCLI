@@ -1,8 +1,8 @@
 type CloneOutcome = "cloned" | "present" | "missing" | "outside" | "held" | "unsupported" | "failed"
 
-type HeldBack = (path: string) => bool
+type HeldBack = (path: string) => bool uses files, shell fails shell.NotStarted
 
-type HeldUnder = (root: string) => HeldBack
+type HeldUnder = (root: string) => HeldBack uses files, shell fails shell.NotStarted
 
 type ClonePair = { source: string, target: string, leaveOut?: bool }
 
@@ -208,7 +208,7 @@ function makeFolders(path: string) uses files {
   }
 }
 
-function admitPair(pair: ClonePair, index: int, checkout: string, road: string, stage: string, held: HeldBack | null): Admission uses files {
+function admitPair(pair: ClonePair, index: int, checkout: string, road: string, stage: string, held: HeldBack | null): Admission uses files, shell {
   const source = files.realpath(pair.source) catch {
     return { pair: null, outcome: "missing" }
   }
@@ -256,7 +256,7 @@ function admitPair(pair: ClonePair, index: int, checkout: string, road: string, 
   return { pair: { index, source, target: pair.target, staged: join(stage, String(index)), volumes, leaveOut: pair.leaveOut == true }, outcome: "failed" }
 }
 
-function planCloneCalls(source: string, held: HeldBack | null, leaveOut: bool): CloneCalls uses files {
+function planCloneCalls(source: string, held: HeldBack | null, leaveOut: bool): CloneCalls uses files, shell {
   let listed: ListedFolder[] = [{ rel: "", parent: -1, direct: 0, total: 1, folders: [], holdsBack: false, kept: false }]
   let level = [0]
   while (level.length > 0) {
@@ -587,7 +587,7 @@ function holdsAtMost(folder: string, limit: int): bool uses files {
   return true
 }
 
-function firstFileOf(folder: string, held: HeldBack | null): string | null uses files {
+function firstFileOf(folder: string, held: HeldBack | null): string | null uses files, shell {
   let pending = [folder]
   while (pending.length > 0) {
     const here = pending.pop() ?? folder
