@@ -2,7 +2,7 @@ type Edge = { kind: "month" | "julian" | "day", month: int, week: int, day: int,
 
 type Rule = { std: int, dst: int, daylight: bool, start: Edge, end: Edge, stdName: string, dstName: string }
 
-type Zone = { times: int[], offsets: int[], first: int, rule: Rule | null, names: string[], firstName: string }
+type Zone = { times: int[], offsets: int[], first: int, rule: Rule | null, names: string[], firstName: string, name: string }
 
 type Counts = { isut: int, isstd: int, leap: int, time: int, type: int, char: int }
 
@@ -11,26 +11,48 @@ type Reading = { value: int, at: int, ok: bool }
 const HOUR = 3600
 
 function utc(): Zone {
-  return { times: [], offsets: [], first: 0, rule: null, names: [], firstName: "UTC" }
+  return { times: [], offsets: [], first: 0, rule: null, names: [], firstName: "UTC", name: "UTC" }
 }
 
 function load(): Zone uses files, shell {
   const given = shell.env("TZ")
   if (given == null) {
-    return read("/etc/localtime")
+    return called(read("/etc/localtime"), placed("/etc/localtime"))
   }
   const name = given.startsWith(":") ? given.slice(1) : given
   if (name == "") {
     return utc()
   }
   if (name.startsWith("/")) {
-    return read(name)
+    return called(read(name), placed(name))
   }
   const rule = posix(name)
   if (rule != null) {
-    return { times: [], offsets: [], first: rule.std, rule, names: [], firstName: rule.stdName }
+    return { times: [], offsets: [], first: rule.std, rule, names: [], firstName: rule.stdName, name: "" }
   }
-  return read(`/usr/share/zoneinfo/${name}`)
+  return zone(name)
+}
+
+function zone(name: string): Zone uses files {
+  return called(read(`/usr/share/zoneinfo/${name}`), name)
+}
+
+function called(z: Zone, name: string): Zone {
+  return z.name != "" ? z : { times: z.times, offsets: z.offsets, first: z.first, rule: z.rule, names: z.names, firstName: z.firstName, name }
+}
+
+function placed(path: string): string uses files {
+  const real = files.realpath(path) catch (e: FileError) {
+    return ""
+  }
+  const at = real.indexOf("zoneinfo/")
+  if (at >= 0) {
+    return real.slice(at + 9, real.length)
+  }
+  const listed = files.read("/etc/timezone") catch (e: FileError) {
+    return ""
+  }
+  return listed.trim()
 }
 
 function read(path: string): Zone uses files {
@@ -146,7 +168,7 @@ function block(data: string, at: int, c: Counts, size: int): Zone {
       rule = posix(data.slice(end + 1, close))
     }
   }
-  return { times, offsets, first: shifts[0], rule, names, firstName: labels[0] }
+  return { times, offsets, first: shifts[0], rule, names, firstName: labels[0], name: "" }
 }
 
 function number(data: string, at: int, size: int): int {
