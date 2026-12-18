@@ -5,7 +5,7 @@ function settingsChecks(): healthReport.CheckSpec[] {
     { id: "env-limits", label: "Env output limits", run: () => envLimits() },
     { id: "keybindings", label: "Keybindings", run: () => keybindings() },
     { id: "model", label: "Model pins", run: () => modelPins() },
-    healthReport.waitsFor("frontier", "Default model", "models/catalogue/frontierPolicy.ts"),
+    { id: "frontier", label: "Default model", run: () => defaultModel() },
     healthReport.waitsFor("instruction-profile", "Instruction profile", "sessions/instruction-profile/instructionProfile.ts"),
     { id: "hidden-characters", label: "Hidden characters", run: () => hiddenCharacters() },
     healthReport.waitsFor("request-context", "Request context", "engine/requests/requestContext.ts"),
@@ -53,6 +53,25 @@ function contentWards(): healthReport.CheckResult uses files, shell {
     return { status: "warn", evidence, fix: "Fix the named entries in .mercury/wards.json \u{2014} a dropped rule guards nothing, and a salvaged one may not match what you meant. Grammar: [{name, teach, scope: edit|bash, patterns: [regex\u{2026}], flags?}]." }
   }
   return { status: "ok", evidence }
+}
+
+function defaultModel(): healthReport.CheckResult uses files, shell, secrets {
+  const decision = computedDefault.computedDefault()
+  const firstParty = frontierPolicy.frontierOperatorDecision()
+  const order = firstParty.candidates.map(c => `${c.family}@${c.rank} ${c.eligible ? "eligible" : c.code}`).join(" \u{b7} ")
+  const described = computedDefault.describeComputedDefault(decision)
+  const computed = decision.source == "keyless" ? described : `fresh-session default ${engineModel.renderModelChip(decision.setting)} \u{b7} ${described}`
+  const disabled = disabledProviders.disabledProvidersHealthSummary()
+  const suffix = disabled != null && disabled.evidence != "" ? ` \u{b7} ${disabled.evidence}` : ""
+  const detail = `first-party gating: ${frontierPolicy.describeFrontierDecision(firstParty)} \u{2014} candidates: ${order}`
+  const pinned = engineModel.getUserSpecifiedModelSetting()
+  if (pinned != null) {
+    const resolved = engineModel.parseUserSpecifiedModel(pinned)
+    const pinSource = processState.getEngineModelOverride() != null ? "the --model flag" : (flagRegistry.flagEnv("MERCURY_MODEL") ?? "") != "" ? "MERCURY_MODEL" : "the settings pin engine.model"
+    const without = computed.startsWith("fresh-session default ") ? computed.slice(22, computed.length) : computed
+    return { status: "info", evidence: `fresh-session default ${engineModel.renderModelChip(resolved)} \u{b7} ${pinSource}${resolved != pinned ? ` '${pinned}' (resolved)` : ""} \u{2014} without the pin: ${without}${suffix}`, detail, link: "/model" }
+  }
+  return { status: "info", evidence: `${computed}${suffix}`, detail, link: "/model" }
 }
 
 function keybindings(): healthReport.CheckResult uses files, shell {
