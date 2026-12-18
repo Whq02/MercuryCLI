@@ -9,7 +9,7 @@ type Stream = { items: Item[], identity: string, stop: string, done: bool, usage
 
 function encode(r: dialog.Request, variant: string, family: string): string | null {
   const first = family == "openai"
-  const system = first || family == "zen" || family == "openrouter" ? r.systemText : null
+  const system = first || family == "zen" || family == "openrouter" || family == "openai-compat" ? r.systemText : null
   const router = family == "openrouter"
   const search = router && completions.has(variant, "toolsearch")
   const proxy = family == "zen" || family == "openai-compat"

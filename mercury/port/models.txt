@@ -479,3 +479,5 @@ src/models/roads/anthropic/anthropicLogin.ts -> mercury/models/roads/anthropic/a
 src/models/roads/anthropic/anthropicWorkspace.ts -> mercury/models/roads/anthropic/anthropicWorkspace.qk
 src/models/sign-in/flow-cards/AnthropicKeyLeg.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the key, then the workspace ID when the key asks for one)
 src/models/sign-in/credentials/auth.ts -> mercury/models/sign-in/credentials/credentialsAuth.qk (the key's workspace: getAnthropicApiKeyWorkspaceId, anthropicApiKeyHeaders, its save; the rest of auth.ts is where signin.qk, modelaccess and oauthLifecycle hold it)
+src/models/roads/openaicompat/compatResponsesTransport.ts -> mercury/models/roads/openaicompat/compatResponsesTransport.qk (the system text; the body and the replayed items are wires/responses.qk's proxy family)
+src/models/roads/openaicompat/compatLogin.ts -> mercury/models/roads/openaicompat/compatLogin.qk

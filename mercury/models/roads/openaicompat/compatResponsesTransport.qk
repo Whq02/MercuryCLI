@@ -1,0 +1,4 @@
+function compatSystemText(contract: behaviourContract.BehaviourContract): dialog.SystemText {
+  const split = behaviourContract.renderGenericInstructionsByLifetime(contract)
+  return { instructions: split.shared != "" ? split.shared : behaviourContract.renderGenericInstructions(contract), developer: "", developerCacheBreakpoint: false, sessionText: "", sessionRole: "user" }
+}
