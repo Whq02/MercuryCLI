@@ -155,6 +155,20 @@ function vacant(table: int): int {
   return 0
 }
 
+function endedJob(h: int, token: int, tag: int): int {
+  const place = rt_job.tokens(h)
+  const table = place == 0 ? 0 : load(place)
+  if (table != 0 && token >= 0x4000000000000000) {
+    const data = load(table + layout.DATA)
+    for (let i = load(table + layout.LENGTH) - 3; i >= 0; i -= 3) {
+      if (load(data + i * 8) == token) {
+        return load(load(data + i * 8 + 16) + rt_job.FRAME) == 0 ? 1 : 0
+      }
+    }
+  }
+  return 1
+}
+
 function takeJob(h: int, token: int, tag: int): int {
   const place = rt_job.tokens(h)
   const table = place == 0 ? 0 : load(place)

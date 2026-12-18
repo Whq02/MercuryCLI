@@ -198,6 +198,7 @@ function direct(): string[] {
     "0 network.taken(int): int call rt_handles.take own",
     "0 jobs.kept(job): int call rt_handles.keepJob",
     "0 jobs.taken(int): job call rt_handles.takeJob",
+    "0 jobs.ended(int): bool call rt_handles.endedJob",
     "0 memory.limit.timed(int): void call rt_heap.limited",
     "0 files.lock(string): int raise rt_files.locking call rt_fileops.lock",
     "0 files.chdir(string): void raise rt_files.fault call rt_fileops.chdir",
