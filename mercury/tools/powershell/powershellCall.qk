@@ -268,7 +268,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   let persistedSize = 0
   let copyNotice = ""
   if (spilled) {
-    const kept = shellCall.scratchCopy(p.output, size, p.id, redactor)
+    const kept = shellCall.scratchCopy(p.output, size, p.id, redactor, "")
     persistedPath = kept.path
     persistedSize = size
     copyNotice = kept.why == "" ? "" : prompts.outputNotKept(kept.why)
