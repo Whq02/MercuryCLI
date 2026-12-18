@@ -3972,3 +3972,50 @@ function godotNoProjectWalk(from: string): string { return `no project.godot fro
 function godotProjectUnreadable(error: string): string { return `project.godot could not be read (${error})` }
 const GODOT_MAIN_SCENE_LABEL = "main scene (project.godot run/main_scene)"
 const GODOT_CURRENT_SCENE_LABEL = "current editor scene (VULCAN scene_current)"
+const LAUNCH_ENVFILE_NOT_PATH = "envFile is not a path"
+function launchEnvFileMacro(given: string): string { return `envFile carries an unexpanded macro: ${given}` }
+function launchEnvFileMissing(file: string): string { return `envFile not found: ${file}` }
+function launchEnvFileKeyMacro(file: string, key: string): string { return `envFile ${file}: ${key} carries an unexpanded macro` }
+const LAUNCH_ENV_NOT_OBJECT = "env is not an object of strings"
+function launchEnvNotString(key: string): string { return `env ${key} is not a string` }
+function launchEnvMacro(key: string, value: string): string { return `env ${key} carries an unexpanded macro: ${value}` }
+const LAUNCH_JSON_ENV = "launch.json env"
+function launchEnvOver(first: string, second: string): string { return `${first} over ${second}` }
+const LAUNCH_CONNECT_NOT_OBJECT = "connect is not an object"
+const LAUNCH_CONNECT_NO_PORT = "connect carries no port"
+const LAUNCH_ATTACH_LISTEN = "attach with listen (the program dials the editor) is not representable \u{2014} use connect, or attach with the Debug tool"
+function launchPidMacro(pid: string): string { return `processId carries a macro Mercury cannot resolve: ${pid} \u{2014} attach with the Debug tool and pass the pid` }
+const LAUNCH_PID_NOT_PID = "processId is not a process id"
+const LAUNCH_PORT_NOT_PORT = "port is not a port number"
+const LAUNCH_ATTACH_NEEDS = "attach needs a port (with an optional host) or a process id"
+function launchJsonUnparseable(error: string): string { return `launch.json unparseable: ${error}` }
+function launchTypeUnmapped(type: string): string { return `type '${type}' has no Mercury adapter mapping` }
+function launchVsCodeAttachProvenance(name: string, type: string): string { return `.vscode/launch.json \u{2192} "${name}" (type ${type}, attach)` }
+function launchRequestNeither(request: string): string { return `request '${request}' is neither launch nor attach` }
+const LAUNCH_NO_PROGRAM_OR_MODULE = "no program path or module"
+const LAUNCH_NO_PROGRAM = "no program path"
+function launchProgramMacro(program: string): string { return `program carries an unexpanded macro: ${program}` }
+function launchCwdMacro(cwd: string): string { return `cwd carries an unexpanded macro: ${cwd}` }
+const LAUNCH_PRE_TASK_NOT_LABEL = "preLaunchTask is not a task label"
+function launchVsCodeProvenance(name: string, type: string): string { return `.vscode/launch.json \u{2192} "${name}" (type ${type})` }
+function launchRunAllTests(framework: string): string { return `run all tests (${framework})` }
+function launchDetectedTests(framework: string, evidence: string | null, interpreter: string): string { return `detected ${framework}${evidence != null && evidence != "" ? ` (${evidence})` : ""} on ${interpreter}` }
+function launchRerunFailures(count: int, id: string): string { return `rerun ${count} failure(s) from ${id}` }
+function launchCmakePreset(name: string): string { return `cmake preset ${name}` }
+function launchPresetProvenance(file: string, name: string): string { return `${file} \u{2192} "${name}"` }
+const LAUNCH_CMAKE_CONVENTIONAL = "cmake conventional configure (build/, compile_commands ON)"
+function launchConventionalProvenance(lists: string): string { return `${lists} (no presets \u{2014} the documented convention)` }
+function launchGodotProvenance(kind: string, root: string): string { return `godot ${kind} scene (project ${root})` }
+function launchGodotTruncated(count: int): string { return `${count} scene(s) beyond the discovery cap were not profiled (bounded listing, not an error)` }
+function launchUnityProvenance(root: string, version: string | null, detail: string): string { return `unity project ${root}${version != null && version != "" ? ` (m_EditorVersion ${version})` : ""} \u{2014} ${detail}` }
+function launchUnityTests(mode: string, results: string): string { return `unity ${mode} tests (headless; results XML \u{2192} ${results})` }
+const LAUNCH_UNITY_BUILD = "unity headless build (-executeMethod: substitute the PROJECT'S OWN static build method)"
+function launchBlenderProvenance(from: string, detail: string): string { return `blender context at ${from} \u{2014} ${detail}` }
+const LAUNCH_BLENDER_ORDER_NOTE = "blender arguments execute IN ORDER (output is set before the frame renders \u{2014} reversed, the render lands in the wrong place); runs are yours to start: these profiles are printed, never run for you (the Blender tool starts Blender itself, with no window)."
+function launchBlenderRenderFrame(rel: string): string { return `blender render frame 1 \u{2014} ${rel}` }
+function launchBlenderRenderAnimation(rel: string): string { return `blender render animation \u{2014} ${rel}` }
+function launchBlendTruncated(count: int): string { return `${count} more .blend file(s) beyond the profile cap were not profiled (bounded listing, not an error)` }
+const LAUNCH_BLENDER_HERMETIC = "blender hermetic python run (--factory-startup: substitute YOUR script)"
+const LAUNCH_BLENDER_HERMETIC_NOTE = "hermetic run: --factory-startup skips the user startup.blend; --python-exit-code 1 makes a raised Python exception exit 1 (zero disables \u{2014} the doc string). Runs are yours to start."
+function launchBlenderDebugRecipe(port: int, source: string): string { return `blender debugpy attach recipe (listen :${port}, then Debug attach \u{2014} ${source} debugpy)` }
+function launchRunnerUnavailable(title: string, reason: string): string { return `${title} (unavailable: ${reason})` }

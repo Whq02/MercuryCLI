@@ -297,3 +297,4 @@ src/integrations/ide/godotSession.ts -> mercury/integrations/ide/godotSession.qk
 src/integrations/ide/blenderDebug.ts -> mercury/integrations/ide/blenderDebug.qk
 src/integrations/vulcan/godotConfigSection.ts -> mercury/integrations/vulcan/godotConfigSection.qk
 src/integrations/vulcan/vulcanGates.ts -> mercury/integrations/vulcan/vulcanGates.qk (NotYet inside: vulcanToolCatalogEnabled and godotToolWithholding, with MERCURY_GODOT_TOOLS on, wait for integrations/vulcan/portabilityHealth godotExecutablePresence)
+src/integrations/ide/launchProfiles.ts -> mercury/integrations/ide/launchProfiles.qk (discovery takes the folder it runs from, which today's reads from the session; with MERCURY_GODOT_TOOLS on, the godot source's current editor scene waits for integrations/vulcan and shows as its source error)

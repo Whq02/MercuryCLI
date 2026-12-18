@@ -1,0 +1,502 @@
+const PROFILE_CAP = 80
+const BLEND_PROFILE_FILE_CAP = 10
+const VSCODE_PY_TYPES = ["python", "debugpy"]
+const VSCODE_TYPE_FAMILIES: TypeFamily[] = [
+  { types: ["python", "debugpy"], adapter: "python", language: "python" },
+  { types: ["lldb", "lldb-dap", "cppdbg"], adapter: "lldb", language: "cpp" },
+  { types: ["node", "pwa-node"], adapter: "js", language: "js" },
+  { types: ["go"], adapter: "go", language: "go" },
+  { types: ["coreclr", "dotnet"], adapter: "dotnet", language: "dotnet" },
+  { types: ["ruby", "rdbg"], adapter: "ruby", language: "ruby" }
+]
+const REPRESENTED_FIELDS = ["name", "type", "request", "program", "module", "args", "cwd", "env", "envFile", "preLaunchTask"]
+const ATTACH_FIELDS = ["name", "type", "request", "connect", "port", "host", "address", "processId", "pid", "mode", "preLaunchTask"]
+const ENV_LINE = regex.compile("^(?:export\\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\\s*=\\s*(.*)$", "")
+const LINE_BREAK = regex.compile("\\r?\\n", "")
+const DIGITS = regex.compile("^\\d+$", "")
+
+type LaunchProfileSource = "vscode" | "python-tests" | "cmake" | "godot" | "unity" | "blender" | "runners"
+
+type LaunchProfileKind = "debug" | "run" | "test" | "build"
+
+type LaunchLanguage = "python" | "cpp" | "js" | "go" | "dotnet" | "ruby" | "godot" | "unity" | "blender" | "other"
+
+type TypeFamily = { types: string[], adapter: string, language: LaunchLanguage }
+
+type LaunchDebug = { adapter: string, program: string, module?: string, args?: string[], cwd?: string, env?: Map<string, string>, envSource?: string }
+
+type LaunchDebugTasked = { adapter: string, program: string, module?: string, args?: string[], cwd?: string, env?: Map<string, string>, envSource?: string, preLaunchTask: launchTasks.PreLaunchTask }
+
+type LaunchAttach = { adapter: string, port?: int, host?: string, pid?: int }
+
+type LaunchTest = { framework: "pytest" | "unittest", selection: string[], selectionLabel: string }
+
+type LaunchBuild = { preset?: string, conventional?: bool }
+
+type GodotScene = { scene: string, path?: string }
+
+type GodotIdPayload = { root: string, scene: string, path?: string }
+
+type UnityHeadless = { editorPath?: string, args: string[], commandLine: string, note: string }
+
+type BlenderHeadless = { blenderPath?: string, args: string[], commandLine: string, note: string }
+
+type RunnerRef = { profileId: string, runner: string }
+
+type RunnerIdPayload = { rp: string, cmd: string[] }
+
+type LaunchProfile = { id: string, source: LaunchProfileSource, kind: LaunchProfileKind, label: string, language: LaunchLanguage, godotScene?: GodotScene, debug?: LaunchDebug, attach?: LaunchAttach, test?: LaunchTest, build?: LaunchBuild, unityHeadless?: UnityHeadless, blenderHeadless?: BlenderHeadless, runnerRef?: RunnerRef, preLaunchTask?: launchTasks.PreLaunchTask, provenance: string, droppedFields?: string[] }
+
+type Skipped = { name: string, reason: string }
+
+type SourceError = { source: LaunchProfileSource, error: string }
+
+type LaunchDiscovery = { profiles: LaunchProfile[], skipped: Skipped[], sourceErrors: SourceError[], collectedAt: int }
+
+type Environment = { env?: Map<string, string>, envSource?: string, skip?: string }
+
+type AttachRead = { target: LaunchAttach | null, skip: string }
+
+type VsCodeRead = { profiles: LaunchProfile[], skipped: Skipped[], error?: string }
+
+function launchProfilesEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_LAUNCH")
+}
+
+function profileId(source: string, kind: string, payload: string): string {
+  return `lp-${hash.sha256Hex(`${source}\n${kind}\n${payload}`).slice(0, 12)}`
+}
+
+function shown(v: json.Value): string {
+  if (v == null) {
+    return "null"
+  }
+  if (v.kind == "string") {
+    return v.string
+  }
+  return json.stringify(v)
+}
+
+function stringOf(v: json.Value): string | null {
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function fieldsOf(config: json.Value): Map<string, json.Value> {
+  return config != null && config.kind == "map" ? config.map : new Map()
+}
+
+function parseEnvFile(text: string): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  for (const raw of regex.split(LINE_BREAK, text)) {
+    const line = raw.trim()
+    if (line == "" || line.startsWith("#")) {
+      continue
+    }
+    const m = regex.find(ENV_LINE, line, 0)
+    if (m == null) {
+      continue
+    }
+    let value = (regex.group(m, line, 2) ?? "").trim()
+    if (value.length >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+      value = value.slice(1, value.length - 1).split("\\n").join("\n")
+    } else if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
+      value = value.slice(1, value.length - 1)
+    }
+    out.set(regex.group(m, line, 1) ?? "", value)
+  }
+  return out
+}
+
+function relativeOr(root: string, file: string): string uses files {
+  const rel = paths.relative(filesPath.style(), root, file)
+  return rel != null && rel != "" ? rel : file
+}
+
+function configEnvironment(fields: Map<string, json.Value>, root: string): Environment uses files, shell {
+  let merged: Map<string, string> = new Map()
+  let sources: string[] = []
+  if (fields.has("envFile")) {
+    const given = stringOf(fields.get("envFile") ?? null)
+    if (given == null || given == "") {
+      return { skip: prompts.LAUNCH_ENVFILE_NOT_PATH }
+    }
+    const expanded = vscodeText.expandVsCodeVar(given, root)
+    if (expanded == null) {
+      return { skip: prompts.launchEnvFileMacro(given) }
+    }
+    const style = filesPath.style()
+    const file = paths.isAbsolute(style, expanded) ? expanded : paths.join(style, root, expanded)
+    const text = files.read(file) catch {
+      return { skip: prompts.launchEnvFileMissing(file) }
+    }
+    for (const [key, value] of parseEnvFile(text)) {
+      const resolved = vscodeText.expandVsCodeVar(value, root)
+      if (resolved == null) {
+        return { skip: prompts.launchEnvFileKeyMacro(relativeOr(root, file), key) }
+      }
+      merged.set(key, resolved)
+    }
+    sources.push(relativeOr(root, file))
+  }
+  if (fields.has("env")) {
+    const env = fields.get("env") ?? null
+    if (env == null || env.kind != "map") {
+      return { skip: prompts.LAUNCH_ENV_NOT_OBJECT }
+    }
+    for (const [key, value] of env.map) {
+      if (value == null) {
+        merged.delete(key)
+        continue
+      }
+      if (value.kind != "string") {
+        return { skip: prompts.launchEnvNotString(key) }
+      }
+      const resolved = vscodeText.expandVsCodeVar(value.string, root)
+      if (resolved == null) {
+        return { skip: prompts.launchEnvMacro(key, value.string) }
+      }
+      merged.set(key, resolved)
+    }
+    sources = [prompts.LAUNCH_JSON_ENV, ...sources]
+  }
+  if (sources.length == 0) {
+    return {}
+  }
+  return { env: merged, envSource: sources.length == 2 ? prompts.launchEnvOver(sources[0], sources[1]) : sources[0] }
+}
+
+function asPort(value: json.Value): int | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return value.int > 0 && value.int <= 65535 ? value.int : null
+  }
+  if (value.kind == "string" && regex.test(DIGITS, value.string)) {
+    const n = int(value.string)
+    return n != null && n > 0 && n <= 65535 ? n : null
+  }
+  return null
+}
+
+function attachTarget(adapter: string, fields: Map<string, json.Value>): AttachRead {
+  if (fields.has("connect")) {
+    const connect = fields.get("connect") ?? null
+    if (connect == null || (connect.kind != "map" && connect.kind != "list")) {
+      return { target: null, skip: prompts.LAUNCH_CONNECT_NOT_OBJECT }
+    }
+    const port = asPort(connect.port)
+    if (port == null) {
+      return { target: null, skip: prompts.LAUNCH_CONNECT_NO_PORT }
+    }
+    const host = stringOf(connect.host)
+    return { target: { adapter, port, host: host != null && host != "" ? host : null }, skip: "" }
+  }
+  if (fields.has("listen")) {
+    return { target: null, skip: prompts.LAUNCH_ATTACH_LISTEN }
+  }
+  const processId = fields.get("processId") ?? null
+  if (processId != null || fields.has("pid")) {
+    const rawPid = processId != null ? processId : fields.get("pid") ?? null
+    const spelled = stringOf(rawPid)
+    if (spelled != null && spelled.includes("${")) {
+      return { target: null, skip: prompts.launchPidMacro(spelled) }
+    }
+    const pid = asPort(rawPid)
+    if (pid == null) {
+      return { target: null, skip: prompts.LAUNCH_PID_NOT_PID }
+    }
+    return { target: { adapter, pid }, skip: "" }
+  }
+  if (fields.has("port")) {
+    const port = asPort(fields.get("port") ?? null)
+    if (port == null) {
+      return { target: null, skip: prompts.LAUNCH_PORT_NOT_PORT }
+    }
+    const hostField = fields.get("host") ?? null
+    const host = stringOf(hostField != null ? hostField : fields.get("address") ?? null)
+    return { target: { adapter, port, host: host != null && host != "" ? host : null }, skip: "" }
+  }
+  return { target: null, skip: prompts.LAUNCH_ATTACH_NEEDS }
+}
+
+function dropped(fields: Map<string, json.Value>, kept: string[]): string[] | null {
+  let out: string[] = []
+  for (const key of fields.keys()) {
+    if (!kept.includes(key)) {
+      out.push(key)
+    }
+  }
+  return out.length > 0 ? out : null
+}
+
+function vscodeProfiles(root: string): VsCodeRead uses files, shell fails ConfigFault {
+  const style = filesPath.style()
+  const file = paths.join(style, paths.join(style, root, ".vscode"), "launch.json")
+  if (!filesFile.pathExists(file)) {
+    return { profiles: [], skipped: [] }
+  }
+  const raw = files.read(file) catch {
+    return { profiles: [], skipped: [], error: prompts.launchJsonUnparseable(`EACCES: permission denied, open '${file}'`) }
+  }
+  const text = vscodeText.stripJsonc(raw)
+  const parsed = json.parse(text) catch {
+    return { profiles: [], skipped: [], error: prompts.launchJsonUnparseable(jsonfault.message(text) ?? "Unexpected end of JSON input") }
+  }
+  if (parsed == null) {
+    return { profiles: [], skipped: [], error: prompts.launchJsonUnparseable("Cannot read properties of null (reading 'configurations')") }
+  }
+  const listed = parsed.configurations
+  const configs: json.Value[] = listed != null && listed.kind == "list" ? listed.list : []
+  let profiles: LaunchProfile[] = []
+  let skipped: Skipped[] = []
+  for (const config of configs) {
+    if (config == null) {
+      fail ConfigFault { message: "Cannot read properties of null (reading 'name')" }
+    }
+    const fields = fieldsOf(config)
+    const nameField = fields.get("name") ?? null
+    const name = nameField != null ? shown(nameField) : "(unnamed)"
+    const typeField = fields.get("type") ?? null
+    const type = typeField != null ? shown(typeField) : ""
+    const typeName = stringOf(typeField) ?? ""
+    let family: TypeFamily | null = null
+    for (const f of VSCODE_TYPE_FAMILIES) {
+      if (family == null && f.types.includes(typeName)) {
+        family = f
+      }
+    }
+    if (family == null) {
+      skipped.push({ name, reason: prompts.launchTypeUnmapped(type) })
+      continue
+    }
+    const request = fields.get("request") ?? null
+    if (stringOf(request) == "attach") {
+      const read = attachTarget(family.adapter, fields)
+      const target = read.target
+      if (target == null) {
+        skipped.push({ name, reason: read.skip })
+        continue
+      }
+      profiles.push({ id: profileId("vscode", "attach", json.stringify(target)), source: "vscode", kind: "debug", label: name, language: family.language, attach: target, provenance: prompts.launchVsCodeAttachProvenance(name, type), droppedFields: dropped(fields, ATTACH_FIELDS) })
+      continue
+    }
+    if (stringOf(request) != "launch") {
+      skipped.push({ name, reason: prompts.launchRequestNeither(request != null ? shown(request) : "(none)") })
+      continue
+    }
+    const isPy = VSCODE_PY_TYPES.includes(typeName)
+    const moduleText = stringOf(fields.get("module") ?? null)
+    const module = isPy && moduleText != null && moduleText != "" ? moduleText : null
+    const programText = stringOf(fields.get("program") ?? null)
+    if (module == null && (programText == null || programText == "")) {
+      skipped.push({ name, reason: isPy ? prompts.LAUNCH_NO_PROGRAM_OR_MODULE : prompts.LAUNCH_NO_PROGRAM })
+      continue
+    }
+    const program = module != null ? `-m ${module}` : vscodeText.expandVsCodeVar(programText ?? "", root)
+    if (program == null) {
+      skipped.push({ name, reason: prompts.launchProgramMacro(programText ?? "") })
+      continue
+    }
+    const argsField = fields.get("args") ?? null
+    let args: string[] | null = null
+    if (argsField != null && argsField.kind == "list") {
+      let strings: string[] = []
+      for (const a of argsField.list) {
+        if (a != null && a.kind == "string") {
+          strings.push(a.string)
+        }
+      }
+      args = strings.length == argsField.list.length ? strings : null
+    }
+    const cwdText = stringOf(fields.get("cwd") ?? null)
+    const cwd = cwdText != null ? vscodeText.expandVsCodeVar(cwdText, root) : root
+    if (cwd == null) {
+      skipped.push({ name, reason: prompts.launchCwdMacro(cwdText ?? "") })
+      continue
+    }
+    const environment = configEnvironment(fields, root)
+    const skip = environment.skip
+    if (skip != null) {
+      skipped.push({ name, reason: skip })
+      continue
+    }
+    const payload: LaunchDebug = { adapter: family.adapter, program: module != null || paths.isAbsolute(style, program) ? program : paths.join(style, root, program), module, args, cwd, env: environment.env, envSource: environment.env != null ? environment.envSource : null }
+    let preLaunchTask: launchTasks.PreLaunchTask | null = null
+    if (fields.has("preLaunchTask")) {
+      const given = fields.get("preLaunchTask") ?? null
+      const label = stringOf(given)
+      preLaunchTask = label != null && label != "" ? launchTasks.resolvePreLaunchTask(label, root) : { label: shown(given), refused: prompts.LAUNCH_PRE_TASK_NOT_LABEL }
+    }
+    let idPayload = json.stringify(payload)
+    if (preLaunchTask != null) {
+      const tasked: LaunchDebugTasked = { adapter: payload.adapter, program: payload.program, module: payload.module, args: payload.args, cwd: payload.cwd, env: payload.env, envSource: payload.envSource, preLaunchTask }
+      idPayload = json.stringify(tasked)
+    }
+    profiles.push({ id: profileId("vscode", "debug", idPayload), source: "vscode", kind: "debug", label: name, language: family.language, debug: payload, preLaunchTask, provenance: prompts.launchVsCodeProvenance(name, type), droppedFields: dropped(fields, REPRESENTED_FIELDS) })
+  }
+  return { profiles, skipped }
+}
+
+failure ConfigFault { message: string }
+
+function spell(head: string, args: string[]): string {
+  return [head, ...args].map(a => a.includes(" ") ? `"${a}"` : a).join(" ")
+}
+
+function pythonTestProfiles(from: string, mut profiles: LaunchProfile[]) uses files, shell, clock, random, screen fails pythonTests.TestRecordFault {
+  const pyProfile = pythonProject.buildPythonProjectProfile(from)
+  const interpreter = pyProfile.interpreter
+  if (interpreter.state != "ok") {
+    return
+  }
+  const pytest = pyProfile.testFrameworks.pytest
+  if (!((pytest.detected && pythonTests.probePytest(from).available) || projectRunners.hasPythonTestFiles(pyProfile.projectRoot))) {
+    return
+  }
+  const framework: pythonTests.TestFramework = pytest.detected && pythonTests.probePytest(from).available ? "pytest" : "unittest"
+  const runAll: LaunchTest = { framework, selection: [], selectionLabel: "all" }
+  profiles.push({ id: profileId("python-tests", "test", json.stringify(runAll)), source: "python-tests", kind: "test", label: prompts.launchRunAllTests(framework), language: "python", test: runAll, provenance: prompts.launchDetectedTests(framework, pytest.evidence, interpreter.command) })
+  const latest = pythonTests.latestRun(from)
+  if (latest != null && latest.failures.length > 0 && (latest.framework == "pytest" || latest.framework == "unittest")) {
+    const rerun: LaunchTest = { framework: latest.framework == "pytest" ? "pytest" : "unittest", selection: latest.failures, selectionLabel: "rerun-failed" }
+    profiles.push({ id: profileId("python-tests", "test", json.stringify(rerun)), source: "python-tests", kind: "test", label: prompts.launchRerunFailures(latest.failures.length, latest.id), language: "python", test: rerun, provenance: `mercury://test/run/${latest.id}` })
+  }
+}
+
+function cmakeProfiles(from: string, mut profiles: LaunchProfile[], mut sourceErrors: SourceError[]) uses files, shell, clock {
+  const cpp = cppProjectProfile.buildCppProjectProfile(from)
+  const lists = cpp.cmake.lists
+  if (lists == null || lists == "") {
+    return
+  }
+  if (cpp.cmake.presets.length > 0) {
+    for (const preset of cpp.cmake.presets) {
+      const payload: LaunchBuild = { preset: preset.name }
+      profiles.push({ id: profileId("cmake", "build", json.stringify(payload)), source: "cmake", kind: "build", label: prompts.launchCmakePreset(preset.displayName ?? preset.name), language: "cpp", build: payload, provenance: prompts.launchPresetProvenance(cpp.cmake.presetsFile ?? "CMakePresets.json", preset.name) })
+    }
+  } else {
+    const payload: LaunchBuild = { conventional: true }
+    profiles.push({ id: profileId("cmake", "build", json.stringify(payload)), source: "cmake", kind: "build", label: prompts.LAUNCH_CMAKE_CONVENTIONAL, language: "cpp", build: payload, provenance: prompts.launchConventionalProvenance(lists) })
+  }
+  const presetsError = cpp.cmake.presetsError
+  if (presetsError != null && presetsError != "") {
+    sourceErrors.push({ source: "cmake", error: presetsError })
+  }
+}
+
+function godotProfiles(from: string, mut profiles: LaunchProfile[], mut sourceErrors: SourceError[]) uses files, shell fails godotSession.NotYet {
+  const godotRoot = godotLane.findGodotProjectRoot(from)
+  if (godotRoot == null) {
+    return
+  }
+  const discovery = godotSession.discoverGodotLaunchProfiles(godotRoot)
+  for (const scene of discovery.profiles) {
+    const payload: GodotScene = { scene: scene.scene, path: scene.path }
+    const idPayload: GodotIdPayload = { root: godotRoot, scene: scene.scene, path: scene.path }
+    profiles.push({ id: profileId("godot", "run", json.stringify(idPayload)), source: "godot", kind: "run", label: scene.label, language: "godot", godotScene: payload, debug: { adapter: "godot", program: godotRoot, args: [scene.kind == "main" ? "main" : scene.kind == "current" ? "current" : scene.scene] }, provenance: prompts.launchGodotProvenance(scene.kind, godotRoot) })
+  }
+  if (discovery.truncatedScenes > 0) {
+    sourceErrors.push({ source: "godot", error: prompts.launchGodotTruncated(discovery.truncatedScenes) })
+  }
+}
+
+function unityProfile(kind: LaunchProfileKind, label: string, args: string[], editor: string | null, provenance: string): LaunchProfile {
+  const payload: UnityHeadless = { editorPath: editor, args, commandLine: spell(editor ?? "<unity-editor>", args), note: unityProject.UNITY_LICENSE_DISCLAIMER }
+  return { id: profileId("unity", kind, json.stringify(payload)), source: "unity", kind, label, language: "unity", unityHeadless: payload, provenance }
+}
+
+function unityProfiles(from: string, mut profiles: LaunchProfile[]) uses files, shell {
+  if (!unityProject.mercuryUnityEnabled()) {
+    return
+  }
+  const unity = unityProject.buildUnityProjectProfile(from)
+  if (unity.state != "ok") {
+    return
+  }
+  const editor = unity.projectEditor?.path ?? null
+  const provenance = prompts.launchUnityProvenance(unity.root, unity.projectVersion.version, unity.editorDetail)
+  for (const mode of ["EditMode", "PlayMode"]) {
+    const results = unityProject.unityTestResultsPath(unity.root, mode)
+    profiles.push(unityProfile("test", prompts.launchUnityTests(mode, paths.relative(filesPath.style(), unity.root, results) ?? results), ["-runTests", "-batchmode", "-projectPath", unity.root, "-testResults", results, "-testPlatform", mode], editor, provenance))
+  }
+  profiles.push(unityProfile("build", prompts.LAUNCH_UNITY_BUILD, ["-batchmode", "-nographics", "-quit", "-projectPath", unity.root, "-executeMethod", "<Your.Editor.BuildMethod>", "-logFile", "-"], editor, provenance))
+}
+
+function blenderProfile(kind: LaunchProfileKind, label: string, args: string[], note: string, bin: string | null, provenance: string): LaunchProfile {
+  const payload: BlenderHeadless = { blenderPath: bin, args, commandLine: spell(bin ?? "<blender>", args), note }
+  return { id: profileId("blender", kind, json.stringify(payload)), source: "blender", kind, label, language: "blender", blenderHeadless: payload, provenance }
+}
+
+function blenderProfiles(from: string, mut profiles: LaunchProfile[], mut sourceErrors: SourceError[]) uses files, shell, clock {
+  if (!blenderProject.mercuryBlenderEnabled()) {
+    return
+  }
+  const ctx = blenderProject.buildBlenderContextProfile(from)
+  const bin = ctx.blender?.path ?? null
+  const provenance = prompts.launchBlenderProvenance(ctx.from, ctx.detail)
+  const style = filesPath.style()
+  for (const rel of ctx.blendFiles.files.slice(0, BLEND_PROFILE_FILE_CAP)) {
+    const abs = paths.join(style, ctx.from, rel)
+    profiles.push(blenderProfile("run", prompts.launchBlenderRenderFrame(rel), ["-b", abs, "-o", "//render/", "-f", "1"], prompts.LAUNCH_BLENDER_ORDER_NOTE, bin, provenance))
+    profiles.push(blenderProfile("run", prompts.launchBlenderRenderAnimation(rel), ["-b", abs, "-o", "//render/", "-a"], prompts.LAUNCH_BLENDER_ORDER_NOTE, bin, provenance))
+  }
+  if (ctx.blendFiles.files.length > BLEND_PROFILE_FILE_CAP) {
+    sourceErrors.push({ source: "blender", error: prompts.launchBlendTruncated(ctx.blendFiles.files.length - BLEND_PROFILE_FILE_CAP) })
+  }
+  profiles.push(blenderProfile("run", prompts.LAUNCH_BLENDER_HERMETIC, ["--background", "--factory-startup", "--python", "<your-script.py>", "--python-exit-code", "1"], prompts.LAUNCH_BLENDER_HERMETIC_NOTE, bin, provenance))
+  const recipe = blenderDebug.blenderDebugRecipe(bin ?? "<blender>")
+  profiles.push(blenderProfile("debug", prompts.launchBlenderDebugRecipe(recipe.port, recipe.debugpySource), ["--python-expr", recipe.expr], recipe.steps.join("\n"), bin, provenance))
+}
+
+function runnerProfiles(from: string, mut profiles: LaunchProfile[]) uses files, shell {
+  for (const r of projectRunners.discoverRunnerProfiles(from).profiles) {
+    const idPayload: RunnerIdPayload = { rp: r.id, cmd: r.command }
+    const availability = r.availability
+    profiles.push({ id: profileId("runners", r.kind, json.stringify(idPayload)), source: "runners", kind: r.kind == "check" ? "build" : r.kind == "test" ? "test" : "build", label: availability.state == "unavailable" ? prompts.launchRunnerUnavailable(r.title, availability.reason) : r.title, language: "other", runnerRef: { profileId: r.id, runner: r.runner }, provenance: `${r.source} (${r.runner})` })
+  }
+}
+
+function discoverLaunchProfiles(from: string): LaunchDiscovery uses files, shell, clock, random, screen {
+  let profiles: LaunchProfile[] = []
+  let skipped: Skipped[] = []
+  let sourceErrors: SourceError[] = []
+  const pyRoot = pythonProject.findPythonProjectRoot(from).root
+  try {
+    const vs = vscodeProfiles(pyRoot)
+    profiles = profiles.concat(vs.profiles)
+    skipped = skipped.concat(vs.skipped)
+    const error = vs.error
+    if (error != null) {
+      sourceErrors.push({ source: "vscode", error })
+    }
+  } catch (e: ConfigFault) {
+    sourceErrors.push({ source: "vscode", error: e.message })
+  }
+  try {
+    pythonTestProfiles(from, profiles)
+  } catch (e: pythonTests.TestRecordFault) {
+    sourceErrors.push({ source: "python-tests", error: e.message })
+  }
+  cmakeProfiles(from, profiles, sourceErrors)
+  try {
+    godotProfiles(from, profiles, sourceErrors)
+  } catch (e: godotSession.NotYet) {
+    sourceErrors.push({ source: "godot", error: prompts.notBuiltYet(e.waits) })
+  } catch (e: files.Denied) {
+    sourceErrors.push({ source: "godot", error: `EACCES: permission denied, open '${e.path}'` })
+  }
+  unityProfiles(from, profiles)
+  blenderProfiles(from, profiles, sourceErrors)
+  runnerProfiles(from, profiles)
+  return { profiles: profiles.slice(0, PROFILE_CAP), skipped, sourceErrors, collectedAt: clock.now() }
+}
+
+function getLaunchProfile(id: string, from: string): LaunchProfile | null uses files, shell, clock, random, screen {
+  for (const p of discoverLaunchProfiles(from).profiles) {
+    if (p.id == id) {
+      return p
+    }
+  }
+  return null
+}
