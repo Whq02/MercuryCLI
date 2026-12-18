@@ -391,7 +391,7 @@ function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fo
     focused,
     hover,
     hintVisible: true,
-    note,
+    note: SessionMirror.mirrorStatusNote(note, fold),
     state: sel.state,
     nowLabel: sel.nowLabel,
     nowLive: sel.nowLive == true,

@@ -12,7 +12,9 @@ type ReceiptPlan = { shown: int, deepFirst: bool, olderLine: bool }
 
 type HeaderFit = { factsShown: string, nowText: string | null, cluster: int }
 
-type Fold = { record: string, size: int, modified: int, history: dialog.Turn[], error: string | null }
+type Fold = { record: string, size: int, modified: int, history: dialog.Turn[], shed: int, error: string | null }
+
+const RECORD_CAP = 500
 
 type Mirror = {
   sessionId: string,
@@ -97,18 +99,27 @@ function readFold(sessionId: string, workspaceId: string, held: Fold | null): Fo
   const record = workerTranscript.workerTranscriptPath(sessionId, workspaceId)
   const st = catch files.stat(record)
   if (!st.ok) {
-    return { record, size: 0, modified: 0, history: [], error: null }
+    return { record, size: 0, modified: 0, history: [], shed: 0, error: null }
   }
   if (held != null && held.record == record && held.size == st.value.size && held.modified == st.value.modified) {
     return held
   }
-  const text = catch files.read(record)
-  if (!text.ok) {
-    return { record, size: st.value.size, modified: st.value.modified, history: [], error: "permission denied" }
+  const text = files.read(record) catch (e) {
+    return { record, size: st.value.size, modified: st.value.modified, history: held?.history ?? [], shed: held?.shed ?? 0, error: e.kind == "Denied" ? "permission denied" : e.kind }
   }
-  const whole = text.value.endsWith("\n") ? text.value : text.value.slice(0, text.value.lastIndexOf("\n") + 1)
+  const whole = text.endsWith("\n") ? text : text.slice(0, text.lastIndexOf("\n") + 1)
   const past = catch transcriptsFold.recall(whole)
-  return { record, size: st.value.size, modified: st.value.modified, history: past.ok ? past.value.history : [], error: null }
+  const history = past.ok ? past.value.history : []
+  const shed = max(0, history.length - RECORD_CAP)
+  return { record, size: st.value.size, modified: st.value.modified, history: history.slice(shed), shed, error: null }
+}
+
+function mirrorStatusNote(note: contracts.ControlNote | null, fold: Fold): contracts.ControlNote | null {
+  if (note != null) {
+    return note
+  }
+  const error = fold.error
+  return error == null ? null : { state: "failed", reason: `Could not read transcript (${error}) \u{2014} check permissions.` }
 }
 
 function noteText(n: contracts.ControlNote): string {
@@ -213,7 +224,10 @@ function SessionMirror(m: Mirror, fold: Fold, receipts: sessionReceipts.SessionR
     if (!m.bare && room > 0) {
       out.push("")
     }
-    const all = transcriptRows(fold, m, app, viewport + m.scroll)
+    if (fold.shed > 0) {
+      out.push(color.paint(glyphs.truncateToWidth(`${glyphs.GLYPH.dot} older history capped here \u{2014} ${fold.shed} earlier record${fold.shed == 1 ? "" : "s"} stay in the session's transcript`, m.paneWidth), t.textMuted))
+    }
+    const all = transcriptRows(fold, m, app, viewport + m.scroll - (fold.shed > 0 ? 1 : 0))
     const end = max(0, all.length - m.scroll)
     const start = max(0, end - viewport)
     for (const line of all.slice(start, end)) {
