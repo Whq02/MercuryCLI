@@ -536,3 +536,5 @@ src/models/hosting/runpod.ts -> mercury/models/hosting/runpod.qk (a client is a 
 src/models/hosting/retry.ts -> mercury/models/hosting/hostRetry.qk (a read is not cut at the budget's end but the next try is not made; the dialog's stop is a function the reads ask; an exhausted read's counts are found by its message)
 src/models/hosting/boxes.ts -> mercury/models/hosting/boxes.qk (boxFacts; the box store and its discovery wait on hosting's store)
 src/models/hosting/vendors/runpodOnly.ts -> mercury/models/hosting/vendors/runpodOnly.qk
+src/models/hosting/boxes.ts -> mercury/models/hosting/hostBoxes.qk (boxFacts; the box store and its discovery wait on hosting's store)
+src/models/local-engine/server/identity.ts -> mercury/models/local-engine/server/localEngineIdentity.qk (ENGINE_BUNDLE is not needed: the engine is this binary run with --local-engine)

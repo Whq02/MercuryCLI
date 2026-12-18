@@ -28,3 +28,139 @@ function tokensWords(tokens: int): string {
   }
   return `${tokens}`
 }
+
+const KV_CACHE_DEFAULT_TYPE = "f16"
+
+const SLIDING_WINDOW_PERIOD_BY_ARCHITECTURE: Map<string, int> = { gemma2: 2, gemma3: 6, "gpt-oss": 2, gemma3n: 5 }
+
+type Split = { kvHeads: int, attentionLayers: int, sliding?: SlidingKvGeometry }
+
+function numberOf(v: json.Value): int | null {
+  if (v != null && v.kind == "int" && v.int > 0) {
+    return v.int
+  }
+  if (v != null && v.kind == "decimal") {
+    const n = parseFloat(v.literal)
+    return n > 0.0 && Number.isFinite(n) ? Math.round(n) : null
+  }
+  return null
+}
+
+function infoNumber(info: json.Value, key: string): int | null {
+  return numberOf(wirecore.at(info, key))
+}
+
+function slidingLayerMask(info: json.Value, arch: string, layers: int): bool[] | null {
+  if (infoNumber(info, `${arch}.attention.sliding_window`) == null) {
+    return null
+  }
+  const patternRaw = wirecore.at(info, `${arch}.attention.sliding_window_pattern`)
+  if (patternRaw != null && patternRaw.kind == "list") {
+    return patternRaw.list.length == layers ? patternRaw.list.map(v => (v != null && v.kind == "bool" && v.bool) || (v != null && v.kind == "int" && v.int == 1)) : null
+  }
+  const period = numberOf(patternRaw) ?? SLIDING_WINDOW_PERIOD_BY_ARCHITECTURE.get(arch)
+  if (period == null || period < 1) {
+    return null
+  }
+  let mask: bool[] = []
+  for (let i = 0; i < layers; i += 1) {
+    mask.push(i % period != period - 1)
+  }
+  return mask
+}
+
+function sum(values: int[]): int {
+  let total = 0
+  for (const v of values) {
+    total += v
+  }
+  return total
+}
+
+function kvGeometryOf(info: json.Value): KvGeometry | null {
+  const arch = wirecore.text(info, "general.architecture")
+  if (arch == "") {
+    return null
+  }
+  const blockCount = infoNumber(info, `${arch}.block_count`)
+  const headCount = infoNumber(info, `${arch}.attention.head_count`)
+  const embedding = infoNumber(info, `${arch}.embedding_length`)
+  if (blockCount == null) {
+    return null
+  }
+  const kvRaw = wirecore.at(info, `${arch}.attention.head_count_kv`)
+  const interval = infoNumber(info, `${arch}.full_attention_interval`)
+  const slidingWindow = infoNumber(info, `${arch}.attention.sliding_window`)
+  const derived = headCount != null && embedding != null ? embedding / headCount : null
+  const keyLengthSwa = infoNumber(info, `${arch}.attention.key_length_swa`) ?? infoNumber(info, `${arch}.attention.key_length`) ?? derived
+  const valueLengthSwa = infoNumber(info, `${arch}.attention.value_length_swa`) ?? keyLengthSwa
+  function splitSliding(perLayer: int[]): Split {
+    const pattern = slidingLayerMask(info, arch, perLayer.length)
+    let global: int[] = []
+    for (let i = 0; i < perLayer.length; i += 1) {
+      global.push(pattern != null && pattern[i] ? 0 : perLayer[i])
+    }
+    const split: Split = { kvHeads: sum(global), attentionLayers: global.filter(v => v > 0).length }
+    if (pattern == null || slidingWindow == null) {
+      return split
+    }
+    let local: int[] = []
+    for (let i = 0; i < perLayer.length; i += 1) {
+      local.push(pattern[i] ? perLayer[i] : 0)
+    }
+    const localHeads = sum(local)
+    if (localHeads == 0 || keyLengthSwa == null) {
+      return split
+    }
+    return { ...split, sliding: { kvHeads: localHeads, keyLength: keyLengthSwa, valueLength: valueLengthSwa ?? keyLengthSwa, layers: local.filter(v => v > 0).length, window: slidingWindow } }
+  }
+  let split: Split = { kvHeads: 0, attentionLayers: 0 }
+  if (kvRaw != null && kvRaw.kind == "list") {
+    split = splitSliding(kvRaw.list.map(v => numberOf(v) ?? 0))
+  } else {
+    const perLayer = numberOf(kvRaw) ?? headCount
+    if (perLayer == null) {
+      return null
+    }
+    if (slidingWindow != null && (interval == null || interval <= 1)) {
+      split = splitSliding(repeat(perLayer, blockCount))
+    } else {
+      const attentionLayers = interval != null && interval > 1 ? blockCount / interval : blockCount
+      split = { kvHeads: perLayer * attentionLayers, attentionLayers }
+    }
+  }
+  const keyLength = infoNumber(info, `${arch}.attention.key_length`) ?? derived
+  if (keyLength == null) {
+    return null
+  }
+  const valueLength = infoNumber(info, `${arch}.attention.value_length`) ?? keyLength
+  return { kvHeads: split.kvHeads, keyLength, valueLength, attentionLayers: split.attentionLayers, blockCount, interval, sliding: split.sliding }
+}
+
+function kvBytesPerElement(cacheType: string | null): float {
+  switch ((cacheType ?? KV_CACHE_DEFAULT_TYPE).toLowerCase()) {
+    case "f32":
+      return 4.0
+    case "bf16", "f16":
+      return 2.0
+    case "q8_0":
+      return 1.0625
+    case "q4_0", "iq4_nl":
+      return 0.5625
+    case "q4_1":
+      return 0.625
+    case "q5_0":
+      return 0.6875
+    case "q5_1":
+      return 0.75
+  }
+  return 2.0
+}
+
+function kvCacheBytes(geometry: KvGeometry, window: int, slots: int, cacheType: string | null): int {
+  const per = kvBytesPerElement(cacheType)
+  const global: float = per * (geometry.kvHeads * (geometry.keyLength + geometry.valueLength) * window)
+  const sliding = geometry.sliding
+  const local: float = sliding == null ? 0.0 : per * (sliding.kvHeads * (sliding.keyLength + sliding.valueLength) * Math.min(window, sliding.window))
+  return Math.round((global + local) * Math.max(1, slots))
+}
