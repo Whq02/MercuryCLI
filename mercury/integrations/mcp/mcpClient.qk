@@ -1,5 +1,7 @@
 const PROBE_ID = "server-discover-probe-1"
 const LAUNCH_POLL_MS = 20
+const LIST_READ_FLOOR_MS = 1000
+const LIST_WATCH_STEP_MS = 100
 
 type Conn = {
   name: string,
@@ -29,6 +31,8 @@ let launched = false
 let toolDefs: Map<string, ToolDef[]> = new Map()
 let resourceLists: Map<string, json.Value[]> = new Map()
 let promptLists: Map<string, json.Value[]> = new Map()
+let watching = false
+let listReads: Map<string, int> = new Map()
 
 door function begin(now: int): bool {
   const first = !begun
@@ -650,6 +654,7 @@ function connectConfigured() uses files, network, shell, clock, random, secrets 
     discover(mercuryServerConfig.MERCURY_SERVER_NAME)
   }
   settleLaunch()
+  watchLists()
 }
 
 function served(name: string): bool uses shell {
@@ -666,6 +671,61 @@ function callServed(tool: string, args: json.Value, inputSchema: json.Value, sea
 
 function connectedInBackground(): int uses files, network, shell, clock, random, secrets {
   connectConfigured()
+  return 0
+}
+
+door function watchLists() uses files, network, shell, clock, random, secrets {
+  if (!watching) {
+    watching = true
+    jobs.kept(spawn listWatch())
+  }
+}
+
+door function lastListRead(key: string): int {
+  return listReads.get(key) ?? 0
+}
+
+door function noteListRead(key: string, at: int) {
+  listReads.set(key, at)
+}
+
+function refreshList(name: string, kind: string) uses files, network, shell, clock, random, secrets {
+  const found = connection(name)
+  if (found == null || found.type != "connected") {
+    return
+  }
+  const key = `${name}\t${kind}`
+  const wait = lastListRead(key) + LIST_READ_FLOOR_MS - clock.now()
+  if (wait > 0) {
+    clock.sleep(wait)
+  }
+  if (kind == "tools") {
+    keepTools(name, fetchToolsForClient(found))
+  } else if (kind == "prompts") {
+    keepPrompts(name, fetchList(found, "prompts/list", "prompts"))
+  } else {
+    keepResources(name, fetchList(found, "resources/list", "resources"))
+  }
+  noteListRead(key, clock.now())
+}
+
+function listWatch(): int uses files, network, shell, clock, random, secrets {
+  while (true) {
+    let asked: string[] = []
+    for (const n of mcpActor.drained()) {
+      const kind = n.kind == "notifications/tools/list_changed" ? "tools" : n.kind == "notifications/prompts/list_changed" ? "prompts" : n.kind == "notifications/resources/list_changed" ? "resources" : ""
+      if (kind != "" && !asked.includes(`${n.server}\t${kind}`)) {
+        asked.push(`${n.server}\t${kind}`)
+      } else if (n.kind == "notifications/progress") {
+        mcpProgress.noted(n.params)
+      }
+    }
+    for (const each of asked) {
+      const parts = each.split("\t")
+      refreshList(parts[0], parts[1])
+    }
+    clock.sleep(LIST_WATCH_STEP_MS)
+  }
   return 0
 }
 
