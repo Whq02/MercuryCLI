@@ -1,0 +1,79 @@
+const STREAM_FAULT_NO_PROGRESS_LIMIT = 2
+
+const STREAM_FAULT_CONTINUATION_LIMIT = 8
+
+const TOOL_CALL_REFUSAL_RECOVERY_LIMIT = 3
+
+type StreamFaultDecision = { kind: "continue", attempt: int } | { kind: "surface" }
+
+function decideToolCallRefusalRecovery(refusals: int, recoveryCount: int): StreamFaultDecision {
+  if (refusals > 0 && recoveryCount < TOOL_CALL_REFUSAL_RECOVERY_LIMIT) {
+    return { kind: "continue", attempt: recoveryCount + 1 }
+  }
+  return { kind: "surface" }
+}
+
+const CUT_TOOL_CALL_RECOVERY_LIMIT = 2
+
+type CutToolCallDecision = { kind: "retry", attempt: int, outputTokens: int } | { kind: "surface" }
+
+function decideCutToolCallRecovery(recoveryCount: int, sentCap: int | null, cutAt: int, upperLimit: int, room: int, routeTakesCap: bool): CutToolCallDecision {
+  if (!routeTakesCap || recoveryCount >= CUT_TOOL_CALL_RECOVERY_LIMIT) {
+    return { kind: "surface" }
+  }
+  const base = max(max(sentCap ?? 0, cutAt), 1)
+  const ceiling = min(upperLimit, room > 0 ? room : upperLimit)
+  const outputTokens = min(base * 2, ceiling)
+  if (outputTokens <= base) {
+    return { kind: "surface" }
+  }
+  return { kind: "retry", attempt: recoveryCount + 1, outputTokens }
+}
+
+const PAUSE_TURN_CONTINUATION_LIMIT = 8
+
+function decidePauseTurnContinuation(continuations: int): StreamFaultDecision {
+  if (continuations < PAUSE_TURN_CONTINUATION_LIMIT) {
+    return { kind: "continue", attempt: continuations + 1 }
+  }
+  return { kind: "surface" }
+}
+
+const EMPTY_REPLY_RECOVERY_LIMIT = 1
+
+const REASONING_ONLY_RECOVERY_LIMIT = 1
+
+const REASONING_CUT_RECOVERY_LIMIT = 2
+
+function decideReasoningOnlyRecovery(recoveryCount: int, maxTokens: bool): StreamFaultDecision {
+  const limit = maxTokens ? REASONING_CUT_RECOVERY_LIMIT : REASONING_ONLY_RECOVERY_LIMIT
+  if (recoveryCount < limit) {
+    return { kind: "continue", attempt: recoveryCount + 1 }
+  }
+  return { kind: "surface" }
+}
+
+function decideEmptyReplyRecovery(recoveryCount: int): StreamFaultDecision {
+  if (recoveryCount < EMPTY_REPLY_RECOVERY_LIMIT) {
+    return { kind: "continue", attempt: recoveryCount + 1 }
+  }
+  return { kind: "surface" }
+}
+
+type StreamFaultRecovery = { kind: "continue", attempt: int } | { kind: "surface", why: "no-progress" | "budget" | "limit" }
+
+function decideStreamFaultRecovery(continuableTail: bool, recoveryCount: int, noProgressStreak: int, budgetElapsedMs: int, budgetCapMs: int | null): StreamFaultRecovery {
+  if (!continuableTail) {
+    return { kind: "surface", why: "no-progress" }
+  }
+  if (budgetCapMs != null && budgetElapsedMs >= budgetCapMs) {
+    return { kind: "surface", why: "budget" }
+  }
+  if (recoveryCount >= STREAM_FAULT_CONTINUATION_LIMIT) {
+    return { kind: "surface", why: "limit" }
+  }
+  if (noProgressStreak >= STREAM_FAULT_NO_PROGRESS_LIMIT) {
+    return { kind: "surface", why: "no-progress" }
+  }
+  return { kind: "continue", attempt: recoveryCount + 1 }
+}

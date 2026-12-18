@@ -1,0 +1,238 @@
+const OUTPUT_LIMIT_STOP_REPEAT = "the reply hit the output ceiling and the continuation repeated what already stood; the turn ends here"
+const OUTPUT_LIMIT_STOP_BUDGET = "the reply hit the output ceiling and the run's budget is spent; the turn ends here"
+const ANNOUNCED_STEP_NUDGE_LIMIT = 1
+const ANNOUNCED_STEP_NOTICE = "The reply announced a next step and ended the turn with no tool call \u{2014} asked the model once to take it or to give its final answer"
+const ANNOUNCED_STEP_AGAIN_NOTICE = "The reply announced a next step again and ended the turn with no tool call \u{2014} the model was already asked once; the turn ends here"
+
+type Settled = { kind: "end" | "again", status: int }
+
+type ReasoningOnlyTurn = { maxTokens: bool }
+
+const AGAIN: Settled = { kind: "again", status: 0 }
+const STANDS: Settled = { kind: "end", status: 0 }
+
+function runLeftAlone(seat: string): bool {
+  return seat != "" || (processState.getIsNonInteractiveSession() && runtimePosture.sessionKindOf() != "oculus")
+}
+
+function replyTextOf(parts: dialog.Part[]): string {
+  let said: string[] = []
+  for (const part of parts) {
+    if (part.kind == "text") {
+      said.push(part.text)
+    }
+  }
+  return said.join("")
+}
+
+function endedWithoutWords(reply: dialog.Reply): bool {
+  if (reply.stop != "end_turn") {
+    return false
+  }
+  for (const part of reply.parts) {
+    if (part.kind != "text" || (part.text.trim() != "" && part.text != prompts.NO_CONTENT_MESSAGE)) {
+      return false
+    }
+  }
+  return true
+}
+
+function continuationAdded(previous: string | null, next: string): bool {
+  if (previous == null) {
+    return true
+  }
+  const added = next.trim()
+  if (added == "") {
+    return false
+  }
+  const stood = previous.trim()
+  if (added == stood) {
+    return false
+  }
+  return stood.length < 80 || !added.includes(stood.slice(stood.length - 80))
+}
+
+function reasoningOnlyTurnOf(reply: dialog.Reply): ReasoningOnlyTurn | null {
+  let thought = false
+  for (const part of reply.parts) {
+    if (part.kind == "thinking") {
+      thought = true
+    } else if (part.kind != "text" || part.text.trim() != "") {
+      return null
+    }
+  }
+  if (!thought || reply.stop == "tool_use") {
+    return null
+  }
+  return { maxTokens: reply.stop == "max_tokens" }
+}
+
+function outputLimitWords(ceiling: int): string {
+  return ceiling % 1000 == 0 ? `${ceiling / 1000}k` : `${ceiling}`
+}
+
+function meta(words: string): dialog.Part {
+  return { kind: "text", id: "", text: words, meta: true }
+}
+
+function noted(session: chat.Session, level: "info" | "warning" | "suggestion", words: string) uses screen {
+  if (session.crew.name == crew.LEAD) {
+    chat.noticed(level, words)
+  }
+}
+
+function pushed(mut request: dialog.Request, session: chat.Session, parts: dialog.Part[]) uses files, clock {
+  request.history.push({ role: "user", parts, at: clock.now() })
+  crew.spoken(session.crew, request.history)
+}
+
+function lastIsEmptyReplyNudge(history: dialog.Turn[]): bool {
+  if (history.length == 0) {
+    return false
+  }
+  const last = history[history.length - 1]
+  if (last.role != "user" || last.parts.length == 0) {
+    return false
+  }
+  const tail = last.parts[last.parts.length - 1]
+  return tail.kind == "text" && tail.text == apiErrorRows.EMPTY_REPLY_RECOVERY_NUDGE
+}
+
+function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut state: turnState.TurnState, reply: dialog.Reply, turnId: string): Settled uses files, shell, screen, network, clock, random, secrets {
+  const seat = request.seat ?? ""
+  const said = replyTextOf(reply.parts)
+  const chant = chantGuard.takeStreamChant(seat) ?? chantGuard.detectChant(said)
+  const reasoningOnly = chant == null ? reasoningOnlyTurnOf(reply) : null
+  const silentAlone = chant == null && reasoningOnly == null && state.emptyReplyRecoveryCount < judgements.EMPTY_REPLY_RECOVERY_LIMIT && endedWithoutWords(reply) && runLeftAlone(seat)
+
+  if (reply.stop == "pause_turn" && reply.parts.length > 0) {
+    const paused = judgements.decidePauseTurnContinuation(state.pauseTurnContinuations)
+    if (paused.kind == "continue") {
+      noted(session, "suggestion", `the provider paused the turn mid-work \u{2014} sending it back to continue (${paused.attempt} of ${judgements.PAUSE_TURN_CONTINUATION_LIMIT}); it counts as a turn`)
+      state.pauseTurnContinuations += 1
+      state.stopHookActive = false
+      return AGAIN
+    }
+    noted(session, "warning", `the provider paused the turn ${state.pauseTurnContinuations} times in a row; the reply stands as it is and the turn ends here`)
+  }
+
+  if (reasoningOnly != null) {
+    const capped = reasoningOnly.maxTokens
+    const recoveryCount = state.reasoningOnlyRecoveryCount
+    const decision = judgements.decideReasoningOnlyRecovery(recoveryCount, capped)
+    let limitWords: string | null = null
+    if (capped) {
+      limitWords = outputLimitWords(request.maxOutput > 0 ? request.maxOutput : factsCapabilities.getModelMaxOutputTokens(request.model).byDefault)
+    }
+    if (decision.kind == "continue") {
+      const fewerWords = capped && decision.attempt == judgements.REASONING_CUT_RECOVERY_LIMIT
+      const action = !capped ? "asked it once to say its reply or call the tool it meant" : fewerWords ? "continuing, asking for fewer words" : "continuing"
+      noted(session, "warning", apiErrorRows.reasoningOnlyNoticeLine(limitWords, decision.attempt > 1, action))
+      pushed(request, session, [meta(apiErrorRows.reasoningOnlyRecoveryNudge(fewerWords))])
+      state.reasoningOnlyRecoveryCount = recoveryCount + 1
+      state.stopHookActive = false
+      return AGAIN
+    }
+    noted(session, "warning", apiErrorRows.reasoningOnlyNoticeLine(limitWords, true, capped ? `the turn ends here after ${recoveryCount} continuations; the next step is yours` : "the turn ends here"))
+  }
+
+  if (reply.stop == "max_tokens" && chant == null && reasoningOnly == null) {
+    if (!continuationAdded(state.lastOutputLimitReply, said)) {
+      noted(session, "warning", OUTPUT_LIMIT_STOP_REPEAT)
+    } else if (crew.halted(seat)) {
+      noted(session, "warning", OUTPUT_LIMIT_STOP_BUDGET)
+    } else {
+      pushed(request, session, [meta(prompts.OUTPUT_LIMIT_RECOVERY_TEXT)])
+      state.maxOutputTokensRecoveryCount += 1
+      state.lastOutputLimitReply = said
+      state.stopHookActive = false
+      return AGAIN
+    }
+  }
+
+  if (silentAlone) {
+    const empty = judgements.decideEmptyReplyRecovery(state.emptyReplyRecoveryCount)
+    if (empty.kind == "continue") {
+      noted(session, "warning", emptyReply.emptyReplyNoticeLine(`asked the model for its answer (retry ${empty.attempt} of ${judgements.EMPTY_REPLY_RECOVERY_LIMIT})`))
+      request.history = request.history.slice(0, request.history.length - 1)
+      if (lastIsEmptyReplyNudge(request.history)) {
+        crew.spoken(session.crew, request.history)
+      } else {
+        pushed(request, session, [meta(apiErrorRows.EMPTY_REPLY_RECOVERY_NUDGE)])
+      }
+      state.emptyReplyRecoveryCount += 1
+      state.stopHookActive = false
+      return AGAIN
+    }
+    noted(session, "warning", emptyReply.emptyReplyEndedLine(state.emptyReplyRecoveryCount))
+  }
+
+  if (chant != null) {
+    const chanted = chantGuard.decideChantRecovery(state.chantRecoveryCount)
+    const last = request.history.length - 1
+    request.history[last] = { ...request.history[last], parts: chantGuard.trimChantedReplyParts(request.history[last].parts, chant) }
+    if (chanted.kind == "continue") {
+      noted(session, "warning", chantGuard.chantNoticeLine(chant, `asked the model to continue past it (continuation ${chanted.attempt} of ${chantGuard.CHANT_RECOVERY_LIMIT})`))
+      pushed(request, session, [meta(chantGuard.chantNudgeText(chant))])
+      state.chantRecoveryCount += 1
+      state.stopHookActive = false
+      return AGAIN
+    }
+    let chantEnds: string | null = null
+    if (loopGuard.isLoopGuardStopEnabled()) {
+      chantEnds = loopGuard.LOOP_GUARD_STOP_SETTING
+    } else if (runLeftAlone(seat)) {
+      chantEnds = "nobody is at this run"
+    }
+    if (chantEnds != null) {
+      noted(session, "warning", chantGuard.chantNoticeLine(chant, `the reply repeated itself again after the loop notice; the turn is ended (${chantEnds})`))
+      pushed(request, session, [{ kind: "text", id: "", text: text.wrapInSystemReminder(chantGuard.chantStopText(chant)), meta: true, attachment: "loop_stopped" }])
+      return STANDS
+    }
+    noted(session, "warning", chantGuard.chantNoticeLine(chant, `the reply repeated itself again after the loop notice; the reply stands, and the loop guard ends no turn without ${loopGuard.LOOP_GUARD_STOP_SETTING}`))
+  }
+
+  if (chant == null && reasoningOnly == null && reply.stop == "end_turn" && runLeftAlone(seat) && completionEvaluator.announcesNextStep(said)) {
+    if (state.announcedStepNudges < ANNOUNCED_STEP_NUDGE_LIMIT) {
+      state.announcedStepNudges += 1
+      noted(session, "warning", ANNOUNCED_STEP_NOTICE)
+      pushed(request, session, [meta(prompts.ANNOUNCED_STEP_NUDGE)])
+      state.stopHookActive = false
+      return AGAIN
+    }
+    noted(session, "warning", ANNOUNCED_STEP_AGAIN_NOTICE)
+  }
+
+  const settled = stopHooks.handleStopHooks(request.history, said, state.stopHookActive, turnId, seat)
+  for (const note of settled.notes) {
+    noted(session, note.level, note.text)
+  }
+  for (const line of settled.shown) {
+    chat.told(seat, line)
+  }
+  if (settled.rows.length > 0) {
+    pushed(request, session, settled.rows)
+  }
+  if (settled.interrupted) {
+    pushed(request, session, [dialog.text(prompts.INTERRUPT_MESSAGE)])
+    return { kind: "end", status: 130 }
+  }
+  if (settled.preventContinuation) {
+    return STANDS
+  }
+  if (settled.blocking) {
+    state.stopHookActive = true
+    return AGAIN
+  }
+
+  if (!state.checkpointSettleWarned) {
+    const live = checkpointRewind.findActiveCheckpoint(request.history)
+    if (live != null) {
+      state.checkpointSettleWarned = true
+      pushed(request, session, [checkpointRewind.createSettleGuardWarning(live)])
+      state.stopHookActive = false
+      return AGAIN
+    }
+  }
+  return STANDS
+}

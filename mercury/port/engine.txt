@@ -130,3 +130,9 @@ src/engine/runtime-kernel/evidence.ts -> mercury/engine/runtime-kernel/runtimeEv
 src/engine/runtime-kernel/evidencePlane.ts -> mercury/engine/runtime-kernel/evidencePlane.qk
 src/engine/message-shapes/imageRequestFit.ts -> mercury/engine/message-shapes/imageRequestFit.qk
 src/engine/attachments/nestedInstructions.ts -> mercury/engine/attachments/nestedInstructions.qk
+src/engine/loop/turn/judgements.ts -> mercury/engine/loop/turn/judgements.qk
+src/engine/tool-dispatch/chantGuard.ts -> mercury/engine/tool-dispatch/chantGuard.qk
+src/engine/loop/turn/noToolReply.ts -> mercury/engine/loop/turn/noToolReply.qk (overflow, stream-fault and api-error replies are agentLoop's fault branch; tool-call refusal, max turns and queued swarm messages wait for refused-call collection, a turn cap and attachments.getSwarmAttachments)
+src/engine/loop/turn/turnState.ts -> mercury/engine/loop/turn/turnState.qk (the counters a turn carries between rounds; the rest of IterationState is agentLoop's request and reply)
+src/engine/run/completionEvaluator.ts -> mercury/engine/run/completionEvaluator.qk (announcesNextStep; evaluateStop waits for engine/run/runKernel)
+src/engine/tool-dispatch/loopGuard.ts -> mercury/engine/tool-dispatch/loopGuard.qk (the turns.loopGuard setting; the repeated-call guard waits)
