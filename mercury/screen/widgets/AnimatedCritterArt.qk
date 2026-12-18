@@ -1,7 +1,21 @@
-type Look = { chunky: bool, square: bool, specimen: bool, lineBg: int[], ground: int | null }
+type Pointer = { col: int, row: int, at: int }
+
+type Look = { chunky: bool, square: bool, specimen: bool, lineBg: int[], ground: int | null, pointer: Pointer | null }
+
+const POINTER_IDLE_RESET_MS = 6000
 
 function plain(): Look {
-  return { chunky: false, square: false, specimen: false, lineBg: [], ground: null }
+  return { chunky: false, square: false, specimen: false, lineBg: [], ground: null, pointer: null }
+}
+
+function gazeKey(def: critterData.CritterDef, look: Look, now: int): string {
+  const pointer = look.pointer
+  if (pointer == null || now - pointer.at >= POINTER_IDLE_RESET_MS || !critterGaze.critterGazeEnabled()) {
+    return ""
+  }
+  const col: float = pointer.col
+  const row: float = pointer.row
+  return critterGaze.gazed(def.squareDock, col + 0.5, row * 2.0 + 1.0)
 }
 
 function AnimatedCritterArt(def: critterData.CritterDef, look: Look, motion: motionGovernor.Motion, now: int): string[] {
@@ -28,5 +42,6 @@ function AnimatedCritterArt(def: critterData.CritterDef, look: Look, motion: mot
   } else if (key.sleepPhase != null) {
     pupil = critterIdle.EYE_OPEN
   }
-  return CritterArt.CritterArt(def, { ...base, pupil, swayPhase: critterData.effectiveSwayPhase(def, form, asleep, key.swayPhase), sleepPhase })
+  const gaze = !asleep && form == "square" ? gazeKey(def, look, now) : ""
+  return CritterArt.CritterArt(def, { ...base, pupil, gazeKey: gaze, swayPhase: critterData.effectiveSwayPhase(def, form, asleep, key.swayPhase), sleepPhase })
 }

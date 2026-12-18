@@ -1,15 +1,220 @@
-failure NotYet { asked: string }
-
 type Cell = { r: int, c: int }
 
 type Move = { from: Cell, to: Cell }
 
-function critterGazeEnabled(): bool uses shell {
-  return flagRegistry.flagEnabled("MERCURY_CRITTER_GAZE")
+type EyeCluster = { rest: Cell, cells: Cell[], cx: float, cy: float }
+
+type GazeOffset = { dr: int, dc: int }
+
+const GAZE_DEAD_ZONE = 3.0
+const GAZE_MIN_COS = 0.55
+const GAZE_STICKY_COS = 0.08
+
+let gazeOn = true
+let lastKey = ""
+
+door function gazed(art: string[], px: float, py: float): string {
+  lastKey = gazeKeyForPointer(art, px, py, lastKey)
+  return lastKey
 }
 
-function gazeKeyForPointer(art: string[], px: float, py: float, prevKey: string): string fails NotYet {
-  fail NotYet { asked: `Math.hypot, to aim the critter's eyes at ${px},${py} from ${art.length} rows (${prevKey})` }
+door function noteGaze(on: bool) {
+  gazeOn = on
+}
+
+door function critterGazeEnabled(): bool {
+  return gazeOn
+}
+
+function loadCritterGaze() uses shell {
+  noteGaze(flagRegistry.flagEnabled("MERCURY_CRITTER_GAZE"))
+}
+
+function isEyeChar(ch: string): bool {
+  return ch == "E" || ch == "K"
+}
+
+function heroEyeClusters(art: string[]): EyeCluster[] {
+  let clusters: EyeCluster[] = []
+  let claimed: string[] = []
+  for (let r = 0; r < art.length; r += 1) {
+    const row = art[r]
+    for (let c = 0; c < row.length; c += 1) {
+      if (row[c] != "K" || claimed.includes(`${r}:${c}`)) {
+        continue
+      }
+      const top = (r / 2) * 2
+      let rows: int[] = [top]
+      if (top + 1 < art.length) {
+        rows.push(top + 1)
+      }
+      let lo = c
+      let hi = c
+      while (lo - 1 >= 0 && eyeAt(art, rows, lo - 1)) {
+        lo -= 1
+      }
+      while (eyeAt(art, rows, hi + 1)) {
+        hi += 1
+      }
+      let cells: Cell[] = []
+      let sx = 0.0
+      let sy = 0.0
+      for (const rr of rows) {
+        for (let cc = lo; cc <= hi; cc += 1) {
+          if (!isEyeChar(charAt(art, rr, cc))) {
+            continue
+          }
+          cells.push({ r: rr, c: cc })
+          const x: float = cc
+          const y: float = rr
+          sx += x + 0.5
+          sy += y + 0.5
+          if (art[rr][cc] == "K") {
+            claimed.push(`${rr}:${cc}`)
+          }
+        }
+      }
+      if (cells.length == 0) {
+        continue
+      }
+      const n: float = cells.length
+      clusters.push({ rest: { r, c }, cells, cx: sx / n, cy: sy / n })
+    }
+  }
+  return clusters
+}
+
+function eyeAt(art: string[], rows: int[], col: int): bool {
+  for (const rr of rows) {
+    if (isEyeChar(charAt(art, rr, col))) {
+      return true
+    }
+  }
+  return false
+}
+
+function hosts(cluster: EyeCluster, o: GazeOffset): bool {
+  for (const cell of cluster.cells) {
+    if (cell.r == cluster.rest.r + o.dr && cell.c == cluster.rest.c + o.dc) {
+      return true
+    }
+  }
+  return false
+}
+
+function sharedGazeOffsets(clusters: EyeCluster[]): GazeOffset[] {
+  let offsets: GazeOffset[] = []
+  if (clusters.length == 0) {
+    return offsets
+  }
+  const first = clusters[0]
+  for (const cell of first.cells) {
+    const o: GazeOffset = { dr: cell.r - first.rest.r, dc: cell.c - first.rest.c }
+    if (o.dr == 0 && o.dc == 0) {
+      continue
+    }
+    if (clusters.every(cl => hosts(cl, o))) {
+      offsets.push(o)
+    }
+  }
+  return offsets
+}
+
+function offsetOfPrevKey(clusters: EyeCluster[], prevKey: string): GazeOffset {
+  const rest: GazeOffset = { dr: 0, dc: 0 }
+  if (prevKey == "") {
+    return rest
+  }
+  let found: GazeOffset | null = null
+  for (const part of prevKey.split("|")) {
+    const move = parseMove(part)
+    if (move == null) {
+      return rest
+    }
+    const o: GazeOffset = { dr: move.to.r - move.from.r, dc: move.to.c - move.from.c }
+    if (!clusters.some(cl => cl.rest.r == move.from.r && cl.rest.c == move.from.c)) {
+      return rest
+    }
+    if (found == null) {
+      found = o
+    } else if (found.dr != o.dr || found.dc != o.dc) {
+      return rest
+    }
+  }
+  return found ?? rest
+}
+
+function sign(n: int): int {
+  return n > 0 ? 1 : n < 0 ? -1 : 0
+}
+
+function stepToward(prev: GazeOffset, target: GazeOffset, shared: GazeOffset[]): GazeOffset {
+  const dr = prev.dr + sign(target.dr - prev.dr)
+  const dc = prev.dc + sign(target.dc - prev.dc)
+  if (dr == 0 && dc == 0) {
+    return { dr: 0, dc: 0 }
+  }
+  return shared.some(o => o.dr == dr && o.dc == dc) ? { dr, dc } : { dr: 0, dc: 0 }
+}
+
+function gazeKeyForPointer(art: string[], px: float, py: float, prevKey: string): string {
+  const clusters = heroEyeClusters(art)
+  if (clusters.length == 0) {
+    return ""
+  }
+  const shared = sharedGazeOffsets(clusters)
+  const prev = offsetOfPrevKey(clusters, prevKey)
+  let target: GazeOffset = { dr: 0, dc: 0 }
+  if (shared.length > 0) {
+    let fx = 0.0
+    let fy = 0.0
+    for (const cl of clusters) {
+      fx += cl.cx
+      fy += cl.cy
+    }
+    const count: float = clusters.length
+    fx = fx / count
+    fy = fy / count
+    const vx = px - fx
+    const vy = py - fy
+    const dist = Math.hypot(vx, vy)
+    if (dist >= GAZE_DEAD_ZONE) {
+      const ux = vx / dist
+      const uy = vy / dist
+      let best: GazeOffset | null = null
+      let bestScore = 0.0
+      let bestStrength = 0.0
+      for (const o of shared) {
+        const odc: float = o.dc
+        const odr: float = o.dr
+        const olen = Math.hypot(odc, odr)
+        const proj = (odc * ux + odr * uy) / olen
+        const isPrev = o.dr == prev.dr && o.dc == prev.dc
+        if (proj < (isPrev ? GAZE_MIN_COS - GAZE_STICKY_COS : GAZE_MIN_COS)) {
+          continue
+        }
+        const score = proj + (isPrev ? GAZE_STICKY_COS : 0.0)
+        const strength = odc * ux + odr * uy
+        if (best == null || score > bestScore + 0.000000001 || (Math.abs(score - bestScore) <= 0.000000001 && strength > bestStrength)) {
+          best = o
+          bestScore = score
+          bestStrength = strength
+        }
+      }
+      if (best != null) {
+        target = best
+      }
+    }
+  }
+  const next = stepToward(prev, target, shared)
+  if (next.dr == 0 && next.dc == 0) {
+    return ""
+  }
+  let parts: string[] = []
+  for (const cl of clusters) {
+    parts.push(`${cl.rest.r},${cl.rest.c}>${cl.rest.r + next.dr},${cl.rest.c + next.dc}`)
+  }
+  return parts.join("|")
 }
 
 function parseMove(part: string): Move | null {
