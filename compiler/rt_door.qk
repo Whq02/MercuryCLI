@@ -25,7 +25,7 @@ function trio(h: int, first: int, second: int, third: int): int {
 }
 
 function perform(h: int, operation: int, a: int, b: int): int {
-  switch (operation & 63) {
+  switch (operation & layout.OPERATION) {
     case 1:
       return rt_files.read(h, a)
     case 2:
@@ -90,7 +90,7 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_ospath.readIn(h, a, b)
     case 41:
     case 52:
-      return rt_ospath.writeIn(h, a, load(b), load(b + 8), (operation & 63) == 52)
+      return rt_ospath.writeIn(h, a, load(b), load(b + 8), (operation & layout.OPERATION) == 52)
     case 53:
       return rt_ospath.mkdirIn(h, a, b)
     case 23:
@@ -129,6 +129,50 @@ function perform(h: int, operation: int, a: int, b: int): int {
       return rt_fileops.stat(h, a)
     case 60:
       return rt_files.part(h, a, load(b), load(b + 8))
+    case 64:
+      return rt_os.self(h)
+    case 65:
+      return rt_os.user(h)
+    case 66:
+      return rt_os.program(h)
+    case 67:
+      return rt_os.alive(h, a)
+    case 68:
+      return rt_heldprocess.pid(h, a)
+    case 69:
+      return rt_heldprocess.signal(h, a, b)
+    case 70:
+      return rt_heldprocess.died(h, a)
+    case 71:
+      return rt_heldprocess.detach(h, a, b)
+    case 72:
+      return rt_os.environ(h)
+    case 73:
+      return rt_fileops.lstat(h, a)
+    case 74:
+      return rt_fileops.realpath(h, a)
+    case 75:
+      return rt_fileops.readlink(h, a)
+    case 76:
+      return rt_fileops.digest(h, a)
+    case 77:
+      return rt_fileops.chmod(h, a, load(b))
+    case 78:
+      return rt_fileops.setTimes(h, a, load(b), load(b + 8))
+    case 79:
+      return rt_fileops.copy(h, a, b)
+    case 80:
+      return rt_fileops.sync(h, a)
+    case 81:
+      return rt_heap.used(h)
+    case 82:
+      return rt_heap.limit(h)
+    case 83:
+      return rt_os.installed(h)
+    case 84:
+      return rt_network.peer(h, a)
+    case 85:
+      return rt_screen.stream(h, a)
   }
   return rt_fail.stop(1)
 }
