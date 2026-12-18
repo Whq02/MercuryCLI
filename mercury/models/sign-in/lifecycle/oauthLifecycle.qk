@@ -24,27 +24,6 @@ function accountUuid(): string uses files, shell {
   return wirecore.text(info, "accountUuid")
 }
 
-function storeOAuthAccountInfo(fields: Map<string, json.Value>) uses files, shell, clock {
-  const existing = globalConfig.getGlobalConfig().oauthAccount
-  if (existing != null && existing.kind == "map") {
-    let changed = false
-    for (const key of fields.keys()) {
-      if (existing.map.get(key) != fields.get(key)) {
-        changed = true
-      }
-    }
-    for (const key of existing.map.keys()) {
-      if (fields.get(key) == null) {
-        changed = true
-      }
-    }
-    if (!changed) {
-      return
-    }
-  }
-  globalConfig.saveGlobalConfig("oauthAccount", { kind: "map", map: fields })
-}
-
 function uuid(bytes: int[]): string {
   const digits = "0123456789abcdef"
   let out = ""
@@ -172,7 +151,7 @@ function refusal(message: string, why: string): string {
   return `${message}${why == "" ? "" : ` ${why}.`} Sign in to your Claude subscription again: quicksilver login anthropic.`
 }
 
-door function refresh(now: int): string uses network, secrets {
+door function refresh(now: int): string uses files, shell, clock, network, secrets {
   if (refreshedAt > 0 && now - refreshedAt < REFRESH_SETTLE_MS && refreshedAt - now < REFRESH_SETTLE_MS) {
     return ""
   }
@@ -181,13 +160,17 @@ door function refresh(now: int): string uses network, secrets {
     if (token == null) {
       return "No Claude subscription refresh token is saved."
     }
-    const refreshed = oauthRefresh.refreshOAuthToken(token)
+    const refreshed = oauthRefresh.refreshOAuthToken(token, [], secrets.get(PLAN))
     const data = refreshed.exchanged
     if (data == null) {
-      if (refreshed.error.includes("invalid_grant")) {
+      if (refreshed.invalidGrant) {
         refreshDead = true
       }
       return refreshed.error
+    }
+    const plan = refreshed.profile?.subscriptionType ?? ""
+    if (plan != "") {
+      secrets.set(PLAN, plan)
     }
     secrets.set(ACCESS, data.access_token)
     const rotated = data.refresh_token
@@ -204,10 +187,10 @@ door function refresh(now: int): string uses network, secrets {
   }
 }
 
-function checkAndRefreshOAuthTokenIfNeeded(now: int): string uses network, secrets {
+function checkAndRefreshOAuthTokenIfNeeded(now: int): string uses files, shell, clock, network, secrets {
   return due(now) ? refresh(now) : ""
 }
 
-function handleOAuth401Error(now: int): string uses network, secrets {
+function handleOAuth401Error(now: int): string uses files, shell, clock, network, secrets {
   return refresh(now)
 }

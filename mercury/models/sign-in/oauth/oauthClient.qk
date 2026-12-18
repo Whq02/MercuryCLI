@@ -43,16 +43,132 @@ function exchangeCodeForTokens(code: string, state: string, verifier: string, po
   return data
 }
 
-function normalizeProfile(profile: oauthShapesTypes.OAuthProfileResponse): Profile {
-  const kind = profile.organization.organization_type ?? ""
-  const subscription = kind == "claude_max" ? "max" : kind == "claude_pro" ? "pro" : kind == "claude_enterprise" ? "enterprise" : kind == "claude_team" ? "team" : ""
-  return { subscriptionType: subscription, rateLimitTier: profile.organization.rate_limit_tier ?? "", email: profile.account.email, accountUuid: profile.account.uuid }
-}
+type Profiled = { normalized: oauthRefresh.Normalized, profile: oauthShapesTypes.OAuthProfileResponse }
 
-function fetchProfileInfo(accessToken: string): Profile | null uses network {
+const REVOKE_TIMEOUT_MS = 5000
+const PROFILE_TIMEOUT_MS = 10000
+
+function fetchProfileInfo(accessToken: string): Profiled | null uses network {
   const profile = getOauthProfile.getOauthProfileFromOauthToken(accessToken)
   if (profile == null) {
     return null
   }
-  return normalizeProfile(profile)
+  return { normalized: oauthRefresh.normalizeProfile(profile), profile }
+}
+
+function sameAccount(stored: json.Value, accountUuid: string, organizationUuid: string): bool {
+  return stored != null && wirecore.text(stored, "accountUuid") == accountUuid && wirecore.text(stored, "organizationUuid") == organizationUuid
+}
+
+function fetchAndStoreUserRoles(accessToken: string) uses files, shell, clock, random, screen, network fails ExchangeFailed {
+  const account = globalConfig.getGlobalConfig().oauthAccount
+  if (account == null || account.kind != "map") {
+    fail ExchangeFailed { why: "No OAuth account is stored; cannot persist user roles" }
+  }
+  const accountUuid = wirecore.text(account, "accountUuid")
+  const organizationUuid = wirecore.text(account, "organizationUuid")
+  const timeout = envValidation.apiTimeoutMsOverride(shell.env("API_TIMEOUT_MS")) ?? PROFILE_TIMEOUT_MS
+  const r = fetchDeadline.fetchWithProviderDeadline("anthropic", timeout, "GET", oauth.ROLES_URL, { authorization: `Bearer ${accessToken}`, "user-agent": requestHeaders.getMercuryUserAgent() }, "")
+  if (r.status == 0) {
+    fail ExchangeFailed { why: r.error }
+  }
+  if (r.status < 200 || r.status > 299) {
+    fail ExchangeFailed { why: `Failed to fetch user roles: ${metadataProxy.statusPhrase(r.status)}` }
+  }
+  const roles: oauthShapesTypes.UserRolesResponse = json.parse(r.body) catch {
+    fail ExchangeFailed { why: "Failed to fetch user roles: the answer is not JSON" }
+  }
+  const current = globalConfig.getGlobalConfig().oauthAccount
+  if (current == null || current.kind != "map" || !sameAccount(current, accountUuid, organizationUuid)) {
+    debugLog.logForDebugging("OAuth roles response ignored: the account, authentication scope or login changed", "debug")
+    return
+  }
+  let next: Map<string, json.Value> = new Map()
+  for (const [key, value] of current.map) {
+    next.set(key, value)
+  }
+  for (const pair of [["organizationRole", roles.organization_role], ["workspaceRole", roles.workspace_role], ["organizationName", roles.organization_name]]) {
+    const value = pair[1]
+    next.set(pair[0] ?? "", value == null ? null : { kind: "string", string: value })
+  }
+  globalConfig.saveGlobalConfig("oauthAccount", { kind: "map", map: next })
+}
+
+function revokeOAuthToken(token: string, clientId: string | null) uses files, shell, clock, random, screen, network {
+  let body: string[] = ["{\"token\":"]
+  json.quote(token, body)
+  body.push(",\"token_type_hint\":\"refresh_token\",\"client_id\":")
+  json.quote(clientId ?? oauth.CLIENT_ID, body)
+  body.push("}")
+  const r = fetchDeadline.fetchWithProviderDeadline("anthropic", REVOKE_TIMEOUT_MS, "POST", `${oauth.TOKEN_URL}/revoke`, oauthRefresh.tokenHeaders(), body.join(""))
+  if (r.status < 200 || r.status > 299) {
+    const status = r.status == 0 ? "a network failure" : `status ${r.status}`
+    debugLog.logForDebugging(`Warning: server-side OAuth token revocation failed (${status}); local logout continues`, "error")
+  }
+}
+
+function accountInfoFromTokens(tokens: oauthShapesTypes.OAuthTokens, profile: oauthShapesTypes.OAuthProfileResponse | null): Map<string, json.Value> | null {
+  let info: Map<string, json.Value> = new Map()
+  const put = (key: string, value: string | null) => {
+    if (value != null && value != "") {
+      info.set(key, { kind: "string", string: value })
+    }
+  }
+  if (profile != null && profile.account.uuid != "" && profile.account.email != "") {
+    put("accountUuid", profile.account.uuid)
+    put("emailAddress", profile.account.email)
+    put("organizationUuid", profile.organization.uuid)
+    put("displayName", profile.account.display_name ?? null)
+    put("billingType", profile.organization.billing_type ?? null)
+    put("accountCreatedAt", profile.account.created_at ?? null)
+    put("subscriptionCreatedAt", profile.organization.subscription_created_at ?? null)
+    return info
+  }
+  if (tokens.accountUuid != "" && tokens.email != "") {
+    put("accountUuid", tokens.accountUuid)
+    put("emailAddress", tokens.email)
+    return info
+  }
+  return null
+}
+
+door function populateOAuthAccountInfoIfNeeded(now: int) uses files, shell, clock, random, screen, network, secrets {
+  const envAccountUuid = flagRegistry.flagEnv("MERCURY_ACCOUNT_UUID") ?? ""
+  const envEmail = flagRegistry.flagEnv("MERCURY_USER_EMAIL") ?? ""
+  const envOrganizationUuid = flagRegistry.flagEnv("MERCURY_ORGANIZATION_UUID") ?? ""
+  let usedEnvironment = false
+  if (envAccountUuid != "" && envEmail != "" && envOrganizationUuid != "" && globalConfig.getGlobalConfig().oauthAccount == null) {
+    oauthRefresh.storeOAuthAccountInfo({ accountUuid: { kind: "string", string: envAccountUuid }, emailAddress: { kind: "string", string: envEmail }, organizationUuid: { kind: "string", string: envOrganizationUuid } })
+    usedEnvironment = true
+  }
+  oauthLifecycle.checkAndRefreshOAuthTokenIfNeeded(now)
+  const account = globalConfig.getGlobalConfig().oauthAccount
+  if (wirecore.text(account, "billingType") != "" && wirecore.text(account, "accountCreatedAt") != "" && wirecore.text(account, "subscriptionCreatedAt") != "") {
+    return
+  }
+  if (!oauthLifecycle.subscribed() || !oauthLifecycle.grantedScopes().includes(oauth.PROFILE_SCOPE)) {
+    return
+  }
+  const token = oauthLifecycle.accessToken() catch {
+    return
+  }
+  const profile = getOauthProfile.getOauthProfileFromOauthToken(token)
+  if (profile == null) {
+    return
+  }
+  const normalized = oauthRefresh.normalizeProfile(profile)
+  let info: Map<string, json.Value> = { accountUuid: { kind: "string", string: profile.account.uuid }, emailAddress: { kind: "string", string: profile.account.email } }
+  for (const pair of [["organizationUuid", profile.organization.uuid], ["displayName", normalized.displayName], ["billingType", normalized.billingType], ["accountCreatedAt", normalized.accountCreatedAt], ["subscriptionCreatedAt", normalized.subscriptionCreatedAt]]) {
+    if (pair[1] != "") {
+      info.set(pair[0], { kind: "string", string: pair[1] })
+    }
+  }
+  oauthRefresh.storeOAuthAccountInfo(info)
+  if (usedEnvironment) {
+    debugLog.logForDebugging("OAuth account info: the fetched profile overrode the environment-supplied account fields", "debug")
+  }
+}
+
+door function startPopulateOAuthAccountInfo() uses files, shell, clock, random, screen, network, secrets {
+  jobs.kept(spawn populateOAuthAccountInfoIfNeeded(clock.now()))
 }

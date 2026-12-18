@@ -1,6 +1,10 @@
 const EXCHANGE_TIMEOUT_MS = 15000
 
-type Refreshed = { error: string, exchanged: oauthShapesTypes.OAuthTokenExchangeResponse | null }
+type Normalized = { subscriptionType: string, rateLimitTier: string, billingType: string, displayName: string, accountCreatedAt: string, subscriptionCreatedAt: string }
+
+type Refreshed = { error: string, invalidGrant: bool, exchanged: oauthShapesTypes.OAuthTokenExchangeResponse | null, profile: Normalized | null }
+
+const ORGANIZATION_SUBSCRIPTIONS: Map<string, string> = { claude_max: "max", claude_pro: "pro", claude_enterprise: "enterprise", claude_team: "team" }
 
 function said(body: string): string {
   try {
@@ -17,26 +21,119 @@ function said(body: string): string {
   }
 }
 
+function oauthErrorType(body: string): string {
+  const error = wirecore.at(wirecore.parse(body), "error")
+  if (error != null && error.kind == "string") {
+    return error.string
+  }
+  return wirecore.text(error, "type")
+}
+
 function tokenHeaders(): Map<string, string> {
   return { accept: "application/json, text/plain, */*", "content-type": "application/json", "user-agent": requestHeaders.getMercuryUserAgent() }
 }
 
-function refreshOAuthToken(refreshToken: string): Refreshed uses network {
-  const body = `{"grant_type":"refresh_token","refresh_token":"${refreshToken}","client_id":"${oauth.CLIENT_ID}","scope":"${oauth.scopes()}"}`
-  const r = fetchDeadline.fetchWithProviderDeadline("anthropic", EXCHANGE_TIMEOUT_MS, "POST", oauth.TOKEN_URL, tokenHeaders(), body)
-  if (r.status == 0) {
-    return { error: r.error, exchanged: null }
+function normalizeProfile(profile: oauthShapesTypes.OAuthProfileResponse): Normalized {
+  const organization = profile.organization
+  return {
+    subscriptionType: ORGANIZATION_SUBSCRIPTIONS.get(organization.organization_type ?? "") ?? "",
+    rateLimitTier: organization.rate_limit_tier ?? "",
+    billingType: organization.billing_type ?? "",
+    displayName: profile.account.display_name ?? "",
+    accountCreatedAt: profile.account.created_at ?? "",
+    subscriptionCreatedAt: organization.subscription_created_at ?? ""
   }
-  if (r.status != 200) {
-    return { error: `Token refresh failed: HTTP ${r.status}${said(r.body)}`, exchanged: null }
+}
+
+function canSkipProfileFetch(storedPlan: string | null): bool uses files, shell {
+  const account = globalConfig.getGlobalConfig().oauthAccount
+  if (wirecore.text(account, "billingType") == "" || wirecore.text(account, "accountCreatedAt") == "" || wirecore.text(account, "subscriptionCreatedAt") == "") {
+    return false
   }
-  try {
-    const data: oauthShapesTypes.OAuthTokenExchangeResponse = json.parse(r.body)
-    if (data.access_token == "") {
-      return { error: "Token refresh returned no access token", exchanged: null }
+  return storedPlan != null
+}
+
+function applyProfileToAccount(profile: Normalized) uses files, shell, clock {
+  const existing = globalConfig.getGlobalConfig().oauthAccount
+  if (existing == null || existing.kind != "map") {
+    return
+  }
+  let updates: Map<string, json.Value> = new Map()
+  for (const [key, value] of existing.map) {
+    updates.set(key, value)
+  }
+  let collected = 0
+  for (const pair of [["displayName", profile.displayName], ["billingType", profile.billingType], ["accountCreatedAt", profile.accountCreatedAt], ["subscriptionCreatedAt", profile.subscriptionCreatedAt]]) {
+    if (pair[1] != "") {
+      updates.set(pair[0], { kind: "string", string: pair[1] })
+      collected += 1
     }
-    return { error: "", exchanged: data }
-  } catch {
-    return { error: "Token refresh returned no access token", exchanged: null }
   }
+  if (collected > 0) {
+    storeOAuthAccountInfo(updates)
+  }
+}
+
+function refreshOAuthToken(refreshToken: string, scopes: string[], storedPlan: string | null): Refreshed uses files, shell, clock, network {
+  let body: string[] = ["{\"grant_type\":\"refresh_token\",\"refresh_token\":"]
+  json.quote(refreshToken, body)
+  body.push(",\"client_id\":")
+  json.quote(oauth.CLIENT_ID, body)
+  body.push(",\"scope\":")
+  json.quote(scopes.length > 0 ? scopes.join(" ") : oauth.scopes(), body)
+  body.push("}")
+  const r = fetchDeadline.fetchWithProviderDeadline("anthropic", EXCHANGE_TIMEOUT_MS, "POST", oauth.TOKEN_URL, tokenHeaders(), body.join(""))
+  if (r.status == 0) {
+    return { error: r.error, invalidGrant: false, exchanged: null, profile: null }
+  }
+  if (r.status < 200 || r.status > 299) {
+    return { error: `Token refresh failed: ${metadataProxy.statusPhrase(r.status)}${said(r.body)}`, invalidGrant: (r.status == 400 || r.status == 401) && oauthErrorType(r.body) == "invalid_grant", exchanged: null, profile: null }
+  }
+  const data: oauthShapesTypes.OAuthTokenExchangeResponse = json.parse(r.body) catch {
+    return { error: "Token refresh returned no access token", invalidGrant: false, exchanged: null, profile: null }
+  }
+  if (data.access_token == "") {
+    return { error: "Token refresh returned no access token", invalidGrant: false, exchanged: null, profile: null }
+  }
+  let fetched: Normalized | null = null
+  try {
+    if (!canSkipProfileFetch(storedPlan)) {
+      const profile = getOauthProfile.getOauthProfileFromOauthToken(data.access_token)
+      if (profile != null) {
+        const normalized = normalizeProfile(profile)
+        applyProfileToAccount(normalized)
+        fetched = normalized
+      }
+    }
+  } catch (e: files.Denied) {
+  }
+  return { error: "", invalidGrant: false, exchanged: data, profile: fetched }
+}
+
+function daemonRestartFailedNotice(error: string): string {
+  return `signed in, but the background daemon could not be restarted (${error}) \u{2014} run \`${product.binaryName()} daemon restart\` so it uses this sign-in`
+}
+
+function storeOAuthAccountInfo(info: Map<string, json.Value>) uses files, shell, clock {
+  const existing = globalConfig.getGlobalConfig().oauthAccount
+  if (existing != null && existing.kind == "map") {
+    let changed = false
+    for (const key of info.keys()) {
+      if (existing.map.get(key) != info.get(key)) {
+        changed = true
+      }
+    }
+    for (const key of existing.map.keys()) {
+      if (info.get(key) == null) {
+        changed = true
+      }
+    }
+    if (!changed) {
+      return
+    }
+    if (wirecore.text(existing, "accountUuid") != wirecore.text({ kind: "map", map: info }, "accountUuid")) {
+      anthropicLimits.resetLimitsForCredentialSwitch()
+    }
+  }
+  globalConfig.saveGlobalConfig("oauthAccount", { kind: "map", map: info })
 }
