@@ -422,7 +422,7 @@ src/models/roads/chatToolCallSlots.ts -> mercury/wires/completions.qk (folded: t
 src/models/roads/disabledProviders.ts -> mercury/models/roads/disabledProviders.qk (isModelFromDisabledProvider and the health summary; the reading and the provider test were already modelOptions')
 src/models/roads/sseDecoder.ts -> secure/events.qk (folded: the network library reads server-sent events for every road)
 src/models/roads/callModelContract.ts -> not needed: the types of today's call-model generator; dialog.qk holds ours
-src/models/roads/laneWindowFact.ts -> mercury/models/roads/laneWindowFact.qk (OpenRouter's wall; Gemini's and Hugging Face's fail NotYet until their rate walls are read)
+src/models/roads/laneWindowFact.ts -> mercury/models/roads/laneWindowFact.qk (OpenRouter's and Gemini's walls; Hugging Face's fails NotYet until its rate headers are read)
 src/models/sign-in/slot/devin-cli/signIn.ts -> mercury/models/sign-in/slot/devin-cli/devinCliSignIn.qk
 src/models/sign-in/slot/devin-cli/credentials.ts -> mercury/models/sign-in/slot/devin-cli/devinCliCredentials.qk
 src/models/sign-in/slot/perplexity/signIn.ts -> mercury/models/sign-in/slot/perplexity/perplexitySignIn.qk (the emailed code and the authenticator step; web search reads it when slot/feed lands)
@@ -435,3 +435,5 @@ src/models/sign-in/slot/google-vertex/adc.ts -> mercury/models/sign-in/slot/goog
 src/models/roads/faultUsageEstimate.ts -> mercury/models/roads/faultUsageEstimate.qk (withRetry.passed settles a faulted stream that streamed something and sent no usage frame at the character estimate)
 src/models/roads/limitWarning.ts -> mercury/models/roads/limitWarning.qk (the facts, the words a model and a chat get, the emission key and the once-per-tier take; preferSessionLimitWarning waits for anthropicLimits' withdrawn-warning reads, the header warning's observedAtMs for anthropicWindowFact)
 src/models/roads/openai/openaiWindowFact.ts -> mercury/models/roads/openai/openaiWindowFact.qk
+src/models/roads/gemini/geminiUsageState.ts -> mercury/models/roads/gemini/geminiUsageState.qk (recorded and cleared by withRetry after a Gemini answer)
+src/models/roads/provider-usage/gemini.ts -> mercury/models/roads/provider-usage/providerUsageGemini.qk (the key view; the Google sign-in, plan and AI plan views wait for geminiAccounts)
