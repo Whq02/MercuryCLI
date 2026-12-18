@@ -1,4 +1,4 @@
-function showSetupScreens(): string uses files, shell, screen, network, clock, random, secrets {
+function showSetupScreens(allowSovereign: bool): string uses files, shell, screen, network, clock, random, secrets {
   if (flagRegistry.flagEnv("MERCURY_DEMO") != null || !screen.isTerminal()) {
     return "done"
   }
@@ -10,26 +10,25 @@ function showSetupScreens(): string uses files, shell, screen, network, clock, r
   }
   const askTrust = !pathTrusted && !trustedBefore
   const onboarding = Onboarding.needsOnboarding()
-  if (!askTrust && !onboarding) {
-    return settingsFaultsAtLaunch() == "exit" ? "stopped-quiet" : "done"
+  if ((askTrust || onboarding) && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+    screen.write(compositor.enter())
+    const ending = Onboarding.Onboarding(askTrust, onboarding)
+    if (ending != "done") {
+      oasisBg.exitOasisBg()
+    }
+    screen.write(compositor.leave())
+    screen.cooked()
+    if (ending == "stopped") {
+      screen.error(TrustDialog.stoppedLine())
+    }
+    if (ending != "done") {
+      return ending
+    }
   }
-  if (!screen.raw(shutdownRestoration.cleanupTerminalModes())) {
-    return "done"
-  }
-  screen.write(compositor.enter())
-  const ending = Onboarding.Onboarding(askTrust, onboarding)
-  if (ending != "done") {
-    oasisBg.exitOasisBg()
-  }
-  screen.write(compositor.leave())
-  screen.cooked()
-  if (ending == "stopped") {
-    screen.error(TrustDialog.stoppedLine())
-  }
-  if (ending == "done" && settingsFaultsAtLaunch() == "exit") {
+  if (settingsFaultsAtLaunch() == "exit") {
     return "stopped-quiet"
   }
-  return ending
+  return launchCards(allowSovereign)
 }
 
 function settingsFaultsAtLaunch(): string uses files, shell, screen, clock {
@@ -52,4 +51,138 @@ function settingsFaultsAtLaunch(): string uses files, shell, screen, clock {
     }
   }
   return chosen
+}
+
+function sovereignOptions(): optionMap.SelectOption[] {
+  return [optionMap.textOption("decline", "No, exit", ""), optionMap.textOption("accept", "Yes, I accept", "")]
+}
+
+function sovereignProps(): Select.Props {
+  return { ...Select.props(sovereignOptions()), scrollMovesFocus: false }
+}
+
+function sovereignCard(select: Select.State, columns: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const body = columns - 4
+  let content = [color.bold("WARNING: Mercury running in Sovereign Mode", t.failure), ""]
+  for (const paragraph of ["In Sovereign Mode, Mercury will not ask for your approval before running potentially dangerous commands.", "This mode should only be used in an isolated container or VM that has restricted internet access and can easily be restored if damaged.", "By proceeding, you accept all responsibility for actions taken while running in Sovereign Mode."]) {
+    for (const line of wrap.lines(paragraph, body)) {
+      content.push(line)
+    }
+  }
+  content.push("")
+  for (const line of Select.view(select, sovereignProps(), columns, body)) {
+    content.push(line)
+  }
+  content.push("")
+  content.push(color.paint("\u{2191}\u{2193} move \u{b7} \u{21b5} confirm \u{b7} esc exits", t.textMuted))
+  let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(columns - 2)}\u{256e}`, t.failure)]
+  for (const line of content) {
+    const fitted = wrap.width(line) > body ? wrap.clip(line, body, "\u{2026}") : line
+    boxed.push(`${color.paint("\u{2502}", t.failure)} ${fitted}${" ".repeat(max(0, body - wrap.width(fitted)))} ${color.paint("\u{2502}", t.failure)}`)
+  }
+  boxed.push(color.paint(`\u{2570}${"\u{2500}".repeat(columns - 2)}\u{256f}`, t.failure))
+  return boxed
+}
+
+function paintCard(card: string[], previous: compositor.Frame): compositor.Frame uses files, shell, screen {
+  const columns = screen.columns()
+  const rows = screen.rows()
+  let lines: string[] = []
+  for (let i = 0; i < rows; i += 1) {
+    lines.push(card.at(i) ?? "")
+  }
+  const depth = compositor.depth()
+  const next = compositor.frame(lines, columns, rows, -1, 0, mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth), depth)
+  const changed = compositor.draw(previous, next)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  return next
+}
+
+function nextKeys(mut reader: keys.Reader): keys.Key[] | null uses screen {
+  const bytes = screen.keys(reader.pending != "" ? 30 : 500)
+  if (bytes == null) {
+    return null
+  }
+  return bytes != "" ? keys.feed(reader, bytes) : keys.flush(reader)
+}
+
+function keyApprovalCard(tail: string): bool uses files, shell, screen, clock {
+  let select = Select.start(Onboarding.keyOptions(), 5, "no", "no")
+  let reader = keys.start(1048576)
+  let previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns()), compositor.start())
+  while (true) {
+    const found = nextKeys(reader)
+    if (found == null) {
+      return false
+    }
+    for (const key of found) {
+      const pressed = Select.press(select, Select.props(Onboarding.keyOptions()), key, screen.columns())
+      select = pressed.state
+      if (pressed.event == "change" || pressed.event == "cancel" || key.name == "escape") {
+        Onboarding.recordKeyChoice(tail, pressed.event == "change" && pressed.value == "yes")
+        return true
+      }
+    }
+    previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns()), previous)
+  }
+  return true
+}
+
+function sovereignConsentCard(): string uses files, shell, screen, clock {
+  let select = Select.start(sovereignOptions(), 5, null, null)
+  let reader = keys.start(1048576)
+  let previous = paintCard(sovereignCard(select, screen.columns()), compositor.start())
+  while (true) {
+    const found = nextKeys(reader)
+    if (found == null) {
+      return "exit"
+    }
+    for (const key of found) {
+      const pressed = Select.press(select, sovereignProps(), key, screen.columns())
+      select = pressed.state
+      if (pressed.event == "change") {
+        if (pressed.value != "accept") {
+          return "stopped-quiet"
+        }
+        settings.updateSettingsForSource("userSettings", { guardrails: { sovereignConsentSeen: true } })
+        return "done"
+      }
+      if (pressed.event == "cancel" || key.name == "escape") {
+        return "exit"
+      }
+    }
+    previous = paintCard(sovereignCard(select, screen.columns()), previous)
+  }
+  return "exit"
+}
+
+function launchCards(allowSovereign: bool): string uses files, shell, screen, clock, secrets {
+  const tail = Onboarding.envKeyTail()
+  const keyNew = tail != "" && Onboarding.keyIsNew(tail)
+  const envArmed = flagRegistry.flagEnabled("MERCURY_SKIP_PERMISSIONS")
+  const bypassArmed = processState.getSessionSovereign() || allowSovereign
+  const suppressed = settings.hasSkipSovereignConsentPrompt()
+  let ending = "done"
+  if ((keyNew || (bypassArmed && !suppressed)) && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+    screen.write(compositor.enter())
+    oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
+    if (keyNew && !keyApprovalCard(tail)) {
+      ending = "exit"
+    }
+    if (ending == "done" && bypassArmed && !suppressed) {
+      ending = sovereignConsentCard()
+    }
+    if (ending != "done") {
+      oasisBg.exitOasisBg()
+    }
+    screen.write(compositor.leave())
+    screen.cooked()
+  }
+  if (ending == "done") {
+    trust.recordPermissionPosture(bypassArmed, envArmed, allowSovereign, suppressed, clock.now())
+  }
+  return ending
 }

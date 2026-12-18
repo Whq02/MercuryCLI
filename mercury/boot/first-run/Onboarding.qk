@@ -4,6 +4,8 @@ type Board = {
   themeSel: int,
   trustSel: int,
   familySel: int,
+  keyTail: string,
+  keySelect: Select.State,
   reader: keys.Reader,
   previous: compositor.Frame,
   fed: int,
@@ -25,9 +27,9 @@ const FITTING_PATCH: diff.StructuredPatchHunk = { oldStart: 1, newStart: 1, oldL
 
 const GUARDRAILS_TITLE = "Guardrails"
 
-const RAIL_LABELS: Map<string, string> = { theme: "theme", provider: "sign in", guardrails: "guardrails", trust: "trust" }
+const RAIL_LABELS: Map<string, string> = { theme: "theme", provider: "sign in", "api-key": "key", guardrails: "guardrails", trust: "trust" }
 
-const FOOTERS: Map<string, string> = { theme: "\u{2191}\u{2193} preview \u{b7} \u{21b5} keep \u{b7} esc exits", provider: "\u{2191}\u{2193} select \u{b7} \u{21b5} choose \u{b7} s skip \u{b7} esc back", guardrails: "\u{21b5} continue \u{b7} esc back", trust: "\u{2191}\u{2193} move \u{b7} \u{21b5} select \u{b7} esc exit" }
+const FOOTERS: Map<string, string> = { theme: "\u{2191}\u{2193} preview \u{b7} \u{21b5} keep \u{b7} esc exits", provider: "\u{2191}\u{2193} select \u{b7} \u{21b5} choose \u{b7} s skip \u{b7} esc back", "api-key": "\u{2191}\u{2193} move \u{b7} \u{21b5} select", guardrails: "\u{21b5} continue \u{b7} esc back", trust: "\u{2191}\u{2193} move \u{b7} \u{21b5} select \u{b7} esc exit" }
 
 const TICK = 80
 const IDLE = 500
@@ -124,6 +126,72 @@ function providerBody(b: Board, inner: int, rows: int): string[] uses files, she
   return boxed
 }
 
+function keyOptions(): optionMap.SelectOption[] {
+  return [optionMap.textOption("yes", "Yes, use it", ""), optionMap.textOption("no", "No, ignore it", "")]
+}
+
+door function envKeyTail(): string uses secrets {
+  const key = secrets.env("ANTHROPIC_API_KEY") ?? ""
+  return key.slice(max(0, key.length - 20))
+}
+
+function keyResponses(): json.Value uses files, shell {
+  return globalConfig.getGlobalConfigRaw().get("customApiKeyResponses")
+}
+
+function keyListed(responses: json.Value, list: string, tail: string): bool {
+  const listed = wirecore.at(responses, list)
+  return listed != null && listed.kind == "list" && listed.list.some(one => one.kind == "string" && one.string == tail)
+}
+
+function keyIsNew(tail: string): bool uses files, shell {
+  const responses = keyResponses()
+  return !keyListed(responses, "approved", tail) && !keyListed(responses, "rejected", tail)
+}
+
+function recordKeyChoice(tail: string, approved: bool) uses files, shell, clock {
+  const responses = keyResponses()
+  const list = approved ? "approved" : "rejected"
+  if (keyListed(responses, list, tail)) {
+    return
+  }
+  let next: Map<string, json.Value> = new Map()
+  if (responses != null && responses.kind == "map") {
+    for (const [key, value] of responses.map) {
+      next.set(key, value)
+    }
+  }
+  for (const name of ["approved", "rejected"]) {
+    let items = wirecore.list(responses, name)
+    if (name == list) {
+      items.push(tail)
+    }
+    next.set(name, items)
+  }
+  globalConfig.saveGlobalConfig("customApiKeyResponses", next)
+}
+
+function apiKeyCard(select: Select.State, tail: string, inner: int, columns: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const body = inner - 4
+  let content = [color.bold("An Anthropic API key is set in your environment", t.warning), "", `ANTHROPIC_API_KEY: ${style.paint(`sk-ant-\u{2026}${tail}`, { ...style.plain(), bold: true })}`, "", "Use this key for Anthropic usage-based billing?", ""]
+  for (const line of Select.view(select, Select.props(keyOptions()), columns, body)) {
+    content.push(line)
+  }
+  let boxed = [color.paint(`\u{256d}${"\u{2500}".repeat(inner - 2)}\u{256e}`, t.warning)]
+  for (const line of content) {
+    const fitted = wrap.width(line) > body ? wrap.clip(line, body, "\u{2026}") : line
+    boxed.push(`${color.paint("\u{2502}", t.warning)} ${fitted}${" ".repeat(max(0, body - wrap.width(fitted)))} ${color.paint("\u{2502}", t.warning)}`)
+  }
+  boxed.push(color.paint(`\u{2570}${"\u{2500}".repeat(inner - 2)}\u{256f}`, t.warning))
+  return boxed
+}
+
+function chooseKey(mut b: Board, approved: bool) uses files, shell, clock {
+  recordKeyChoice(b.keyTail, approved)
+  advance(b)
+}
+
 function guardrailsBody(): string[] {
   const t = useMercuryTokens.tokens()
   const mark = t.cardBrown
@@ -154,7 +222,7 @@ function paint(mut b: Board) uses files, shell, screen {
   }
   const inner = MercurySetupFrame.innerWidth(columns)
   const id = b.steps[b.index]
-  const body = id == "theme" ? themeBody(b, inner, rows) : id == "provider" ? providerBody(b, inner, rows) : id == "guardrails" ? guardrailsBody() : trustBody(b, inner, rows)
+  const body = id == "theme" ? themeBody(b, inner, rows) : id == "provider" ? providerBody(b, inner, rows) : id == "api-key" ? apiKeyCard(b.keySelect, b.keyTail, inner, columns) : id == "guardrails" ? guardrailsBody() : trustBody(b, inner, rows)
   const footer = b.exitKey != "" ? ExitChordNotice.exitChordNoticeText(b.exitKey) : FOOTERS.get(id) ?? ""
   const tag = `${RAIL_LABELS.get(id) ?? id} \u{b7} ${b.index + 1}/${b.steps.length}`
   const placed = MercurySetupFrame.frame("first run", tag, railSteps(b), id == "trust", footer, body, columns, rows)
@@ -172,7 +240,10 @@ function paint(mut b: Board) uses files, shell, screen {
   b.previous = next
 }
 
-function advance(mut b: Board) {
+function advance(mut b: Board) uses files, shell {
+  if (b.steps.at(b.index + 1) == "api-key" && !keyIsNew(b.keyTail)) {
+    b.steps = b.steps.filter(step => step != "api-key")
+  }
   if (b.index < b.steps.length - 1) {
     b.index += 1
   } else {
@@ -243,6 +314,16 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
     }
     return
   }
+  if (id == "api-key") {
+    const pressed = Select.press(b.keySelect, Select.props(keyOptions()), key, screen.columns())
+    b.keySelect = pressed.state
+    if (pressed.event == "change") {
+      chooseKey(b, pressed.value == "yes")
+    } else if (pressed.event == "cancel" || key.name == "escape") {
+      chooseKey(b, false)
+    }
+    return
+  }
   if (id == "guardrails") {
     if (key.name == "enter") {
       advance(b)
@@ -285,11 +366,15 @@ function completeOnboarding() uses files, shell, clock {
 }
 
 function Onboarding(withTrust: bool, onboarding: bool): string uses files, shell, screen, network, clock, random, secrets {
+  const keyTail = envKeyTail()
   let steps: string[] = []
   if (onboarding) {
     steps.push("theme")
     if (oauthEnabled()) {
       steps.push("provider")
+    }
+    if (keyTail != "" && keyIsNew(keyTail)) {
+      steps.push("api-key")
     }
     steps.push("guardrails")
   }
@@ -308,7 +393,7 @@ function Onboarding(withTrust: bool, onboarding: bool): string uses files, shell
     }
   }
   const now = clock.now()
-  let b: Board = { steps, index: 0, themeSel: selected, trustSel: 0, familySel: 0, reader: keys.start(PASTE), previous: compositor.start(), fed: now, exitKey: "", exitUntil: 0, ending: "", depth: compositor.depth() }
+  let b: Board = { steps, index: 0, themeSel: selected, trustSel: 0, familySel: 0, keyTail, keySelect: Select.start(keyOptions(), 5, "no", "no"), reader: keys.start(PASTE), previous: compositor.start(), fed: now, exitKey: "", exitUntil: 0, ending: "", depth: compositor.depth() }
   paint(b)
   while (b.ending == "") {
     const at = clock.now()
