@@ -1,0 +1,54 @@
+type Interpretation = { isError: bool, message: string | null }
+
+const SEGMENT_CUT = regex.compile("[;|]", "")
+const CALL_PREFIX = regex.compile("^[.&]\\s+", "")
+const SPACES = regex.compile("\\s+", "")
+const SLASHES = regex.compile("[\\\\/]", "")
+const EXE_TAIL = regex.compile("\\.exe$", "")
+
+function baseCommandFor(command: string): string {
+  const segments = regex.split(SEGMENT_CUT, command)
+  const last = (segments.length == 0 ? command : segments[segments.length - 1]).trim()
+  const withoutCall = regex.replace(CALL_PREFIX, last, "")
+  let first = regex.split(SPACES, withoutCall)[0]
+  if (first.startsWith("'") || first.startsWith("\"")) {
+    first = first.slice(1)
+  }
+  if (first.endsWith("'") || first.endsWith("\"")) {
+    first = first.slice(0, first.length - 1)
+  }
+  const parts = regex.split(SLASHES, first)
+  return regex.replace(EXE_TAIL, parts[parts.length - 1].toLowerCase(), "")
+}
+
+function interpretCommandResult(command: string, exitCode: int): Interpretation {
+  const base = baseCommandFor(command)
+  if (base == "grep" || base == "rg" || base == "findstr") {
+    if (exitCode == 0) {
+      return { isError: false, message: null }
+    }
+    return exitCode == 1 ? { isError: false, message: "no matches found" } : { isError: true, message: null }
+  }
+  if (base == "where") {
+    if (exitCode == 0) {
+      return { isError: false, message: null }
+    }
+    return exitCode == 1 ? { isError: false, message: "not found on the search path" } : { isError: true, message: `where failed with exit code ${exitCode}` }
+  }
+  if (base == "fc" || base == "comp" || base == "diff" || base == "cmp") {
+    if (exitCode == 0) {
+      return { isError: false, message: "files are identical" }
+    }
+    return exitCode == 1 ? { isError: false, message: "files differ" } : { isError: true, message: `${base} failed with exit code ${exitCode}` }
+  }
+  if (base == "robocopy") {
+    if (exitCode < 0 || exitCode >= 8) {
+      return { isError: true, message: null }
+    }
+    if (exitCode == 0) {
+      return { isError: false, message: "no files copied; source and destination are already in sync" }
+    }
+    return exitCode % 2 == 1 ? { isError: false, message: "files were copied successfully" } : { isError: false, message: "completed without errors" }
+  }
+  return exitCode == 0 ? { isError: false, message: null } : { isError: true, message: `command failed with exit code ${exitCode}` }
+}
