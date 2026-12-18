@@ -74,7 +74,7 @@ function frame(title: string, stepTag: string, steps: SetupRailStep[], trustTone
   lines.push(edge(`\u{2570}${"\u{2500}".repeat(width - 2)}\u{256f}`))
   const frameCap = max(8, rows - 1)
   const centred = width <= columns && rows >= 28 && lines.length <= frameCap
-  const top = centred ? max(0, (frameCap - lines.length) / 2) : 0
-  const leftAt = centred ? max(0, (columns - width) / 2) : 0
+  const top = centred ? max(0, (frameCap - lines.length + 1) / 2) : 0
+  const leftAt = centred ? max(0, (columns - width + 1) / 2) : 0
   return { lines: lines.map(line => `${" ".repeat(leftAt)}${line}`), top, left: leftAt, width }
 }

@@ -18,6 +18,9 @@ function showSetupScreens(): string uses files, shell, screen, network, clock, r
   }
   screen.write(compositor.enter())
   const ending = Onboarding.Onboarding(askTrust, onboarding)
+  if (ending != "done") {
+    oasisBg.exitOasisBg()
+  }
   screen.write(compositor.leave())
   screen.cooked()
   if (ending == "stopped") {
