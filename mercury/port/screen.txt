@@ -860,3 +860,14 @@ src/screen/slack-suggestions/slackChannelSuggestions.ts -> mercury/screen/slack-
 src/screen/composer/typeahead/ladder.ts -> mercury/screen/composer/typeahead/typeaheadLadder.qk (/sessions titles and Slack channels are asked of the suggesting job and show when it answers)
 src/screen/composer/typeahead/accept.ts -> mercury/screen/composer/typeahead/useTypeahead.qk (folded: accept* beside the ladder; composer.completed picks by the suggestion's id)
 src/screen/composer/usePasteHandler.ts -> mercury/screen/composer/usePasteHandler.qk (bracketed pastes come whole from keys.feed; an unbracketed burst over 800 characters or naming an image path joins a buffer flushed after 100 ms of quiet; the image reads stay in Chat.pastedImages)
+src/screen/cockpit/toolVerb.ts -> mercury/screen/cockpit/toolVerb.qk
+src/screen/cockpit/branchHeadSync.ts -> mercury/screen/cockpit/branchHeadSync.qk
+src/screen/cockpit/cockpitActivity.ts -> mercury/screen/cockpit/cockpitActivity.qk (read from the state where the lanes are drawn, so useChatTitle's publish is not needed)
+src/screen/cockpit/greetingShimmer.ts -> mercury/screen/cockpit/greetingShimmer.qk
+src/screen/cockpit/types.ts -> mercury/screen/cockpit/cockpitTypes.qk
+src/screen/cockpit/cockpitActiveContext.tsx -> mercury/screen/fullscreen-layout/frame.qk (folded: cockpit is frame's argument, handed to what it draws)
+src/screen/cockpit/popupOwnsKeys.ts -> mercury/screen/composer/composer.qk (folded: covered(), where the settings popup, the files menu and the crew view are composer.popup)
+src/screen/cockpit/modelPickerPopup.ts -> mercury/screen/composer/useComposerState.qk (folded: the claim is Composer.model)
+src/screen/cockpit/hoverOwner.ts -> mercury/screen/mouse/pointer.qk (folded: Pointer.hover, cleared while a button is down)
+src/screen/cockpit/inputSelectionBridge.ts -> mercury/screen/composer/composerSelection.qk (folded: the input's selection is Composer.selection)
+src/screen/cockpit/pointerShape.ts -> mercury/screen/mouse/pointer.qk (folded: pointerShapeSeq and POINTER_SHAPE_RESET; the renderer writes a changed shape only under MERCURY_POINTER_SHAPE)

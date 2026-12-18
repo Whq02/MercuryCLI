@@ -1,0 +1,18 @@
+const HEAD_REF = "ref:"
+const HEADS = "refs/heads/"
+
+function readBranchHeadSync(cwd: string): string | null uses files {
+  const raw = files.read(paths.join(filesPath.style(), paths.join(filesPath.style(), cwd, ".git"), "HEAD")) catch {
+    return null
+  }
+  const head = raw.trim()
+  if (!head.startsWith(HEAD_REF)) {
+    return null
+  }
+  const ref = head.slice(HEAD_REF.length).trimStart()
+  if (!ref.startsWith(HEADS)) {
+    return null
+  }
+  const name = ref.slice(HEADS.length)
+  return name == "" || name.includes("\n") || name.includes("\r") ? null : name
+}

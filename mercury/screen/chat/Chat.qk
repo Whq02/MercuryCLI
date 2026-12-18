@@ -4,7 +4,6 @@ const NAP = 20
 const LISTEN = 500
 const METER = 250
 const INDEX = 100
-const WAITING_VERB = "Waiting"
 
 type Asked = { act: chat.Act, released: bool }
 
@@ -192,7 +191,7 @@ function waitingOn(turn: streamToScreen.Live): streamToScreen.Live | null {
     return null
   }
   const words = crewFacts.crewWaitingWords(running) ?? ""
-  chat.setAppState(state => ({ ...state, busy: true, status: words, live: { ...streamToScreen.start(turn.began), label: WAITING_VERB, received: turn.received, outputTokens: turn.outputTokens, spentTokens: turn.outputTokens } }))
+  chat.setAppState(state => ({ ...state, busy: true, status: words, live: { ...streamToScreen.start(turn.began), label: toolVerb.WAITING_VERB, received: turn.received, outputTokens: turn.outputTokens, spentTokens: turn.outputTokens } }))
   return turn
 }
 
