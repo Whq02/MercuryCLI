@@ -83,7 +83,7 @@ function number(mut t: schema.Tree, sign: int): int {
     diag.bad(t, tok, NUMERAL)
   } else if (x == 127 || x >= 48 && x <= 57) {
     diag.bad(t, tok, "remove the leading 0, or write octal as 0o755")
-  } else if ((n != 0 || !fits) && up < 0) {
+  } else if (point && unit == "" || (n != 0 || !fits) && up < 0) {
     if (unit == "") {
       return fraction(t, sign, tok, text)
     }

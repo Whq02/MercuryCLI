@@ -682,7 +682,7 @@ function dividing(t: schema.Tree, mut b: schema.Table, id: int) {
 
 function divided(mut t: schema.Tree, mut b: schema.Table) {
   const value = t.nodes[b.divided].text
-  diag.reject(t, b, b.divided, `${atoms.pointed(t, b.divided)} is the int ${value}, so this / drops the remainder: write ${value} to mean that, or put it in a float first, as in const f: float = ${value}`)
+  diag.reject(t, b, b.divided, `${atoms.pointed(t, b.divided)} is the int ${value}, so this / drops the remainder: write ${value} to mean that, or ${value}.0 to divide as floats`)
 }
 
 function short(key: string): string {

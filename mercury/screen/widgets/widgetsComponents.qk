@@ -121,7 +121,7 @@ function progressBar(t: mercuryTokens.Tokens, value: float, most: int, width: in
     }
   }
   const tone = widgetsTheme.gaugeColorOf(t, pct)
-  const ramp = mercuryTokens.spectralRamp(tone, t.surface0, mercuryTokens.SPECTRAL_STOPS, 3.0)
+  const ramp = mercuryTokens.spectralRamp(tone, t.surface0, mercuryTokens.SPECTRAL_STOPS, 30)
   let parts: string[] = []
   for (let i = 0; i < filled; i += 1) {
     parts.push(color.paint(glyphs.GLYPH.barFull, ramp.length == 1 ? tone : ramp[min(ramp.length - 1, i * ramp.length / max(1, cells))]))
