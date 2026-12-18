@@ -297,6 +297,23 @@ function commandOnPath(roots: installLayout.LayoutRoots): CommandOnPath uses fil
   return { state: sameFile(roots.shimPath, resolved, roots.isWindows) ? "stable" : "other", resolved }
 }
 
+function ownCommandWord(provenanceKind: string, found: CommandOnPath, program: string, isWindows: bool): string {
+  const name = product.binaryName()
+  if (provenanceKind == "managed" && found.state == "stable") {
+    return name
+  }
+  const own = isWindows ? windowsPaths.stripExtendedLengthPrefix(program) : program
+  if (own.trim() == "") {
+    return name
+  }
+  return own.includes(" ") || own.includes("\t") || own.includes("\n") || own.includes("\"") || own.includes("'") ? json.stringify(own) : own
+}
+
+function thisMercuryCommand(): string uses files, shell {
+  const roots = installLayout.resolveLayoutRoots()
+  return ownCommandWord(installProvenance.resolveInstallProvenance().kind, commandOnPath(roots), shell.program(), roots.isWindows)
+}
+
 function commandOnPathWarning(roots: installLayout.LayoutRoots, found: CommandOnPath, stableWords: string = "the stable command"): string[] | null uses files, shell {
   if (found.state == "stable") {
     return null
