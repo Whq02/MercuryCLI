@@ -97,6 +97,10 @@ function write(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     b.error = ""
     to = form(t, b, ty, "give")
     if (to < 0) {
+      const why = blamed(t, b, ty, "", 0)
+      if (b.error == "" && why != "") {
+        diag.reject(t, b, value, `json.stringify cannot write ${why}: make it a record, a list or a map with string keys of what json writes`)
+      }
       b.error = b.error == "" ? wrong : b.error
       return ""
     }
@@ -463,6 +467,37 @@ function out(t: schema.Tree, b: schema.Table, mut m: Make, ty: string, name: str
   }
   m.lines.push("function " + name + "(x: " + spot(m, ty) + "): Value {\n" + inner + "\n}")
   return true
+}
+
+function blamed(t: schema.Tree, b: schema.Table, ty: string, path: string, depth: int): string {
+  const shape = syntax.form(ty)
+  if (depth > 8 || bare(b, ty) || ty == syntax.FLOAT) {
+    return ""
+  }
+  if (shape == syntax.OPTIONAL) {
+    return blamed(t, b, syntax.base(ty), path, depth + 1)
+  }
+  if (shape == syntax.LIST) {
+    return blamed(t, b, syntax.element(ty), path, depth + 1)
+  }
+  if (shape == syntax.MAP && syntax.key(ty) == syntax.STRING) {
+    return blamed(t, b, syntax.value(ty), path, depth + 1)
+  }
+  const arms = cases(t, b, ty)
+  if (shape != syntax.NAMED || arms.length == 0 && wholes(t, b, ty).length == 0) {
+    const made = bindings.found(b, ty)
+    const pair = made >= 0 && t.nodes[made].tag == tag.TYPE_DECL && ast.typeDeclArms(t, made).length == 1 && t.nodes[ast.typeDeclArms(t, made)[0]].kids.length == 2 && t.nodes[t.nodes[ast.typeDeclArms(t, made)[0]].kids[0]].text == "0"
+    return `${path == "" ? "this value" : path.slice(1, path.length)}, ${pair ? "a pair" : shape == syntax.FUNCTION ? "a function" : shape == syntax.MAP ? "a map whose keys are not strings" : "which is no record"}`
+  }
+  for (const arm of arms) {
+    for (const each of t.nodes[arm].kids) {
+      const why = t.nodes[t.nodes[each].kids[0]].tag == tag.KIND_TYPE ? "" : blamed(t, b, t.types[t.nodes[each].ty], `${path}.${t.nodes[each].text}`, depth + 1)
+      if (why != "") {
+        return why
+      }
+    }
+  }
+  return ""
 }
 
 function wholes(t: schema.Tree, b: schema.Table, ty: string): string[] {
