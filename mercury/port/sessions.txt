@@ -151,3 +151,8 @@ src/sessions/instructions/effectiveSize.ts -> mercury/sessions/instructions/effe
 src/sessions/resume/conversationRecovery.ts -> mercury/sessions/resume/conversationRecovery.qk (loadConversationForResume is open: the turn journal read back, a branch session completed when the record's last row is another session's; deserializeMessages and the interrupted-turn read are here; the invoked skills of the record's fold attachments are taken up again; the live turn fold is engine/connector/daemon/daemonTranscript.rowFactsOf; the bound prefix the record carries is restored; the read ledger is rebuilt in engine/run/requestContextPlan)
 src/sessions/mneme/mnemeRerank.ts -> mercury/sessions/mneme/mnemeRerank.qk
 src/sessions/mneme/mnemeSignalRanking.ts -> mercury/sessions/mneme/mnemeSignalRanking.qk (no semantic order to fuse beside it until the embedding index is here)
+src/sessions/mneme/memorySwitchTurn.ts -> mercury/sessions/mneme/memorySwitchTurn.qk
+src/sessions/mneme/paths.ts -> mercury/sessions/mneme/mnemePaths.qk (paths is the library's name; hasMnemeHomeOverride and isMnemePath have no reader)
+src/sessions/mneme/types.ts -> mercury/sessions/mneme/ledger.qk (folded: Engine, Handoff and Entry; LiveSession has no reader)
+src/sessions/mneme/mnemeGates.ts -> mercury/sessions/mneme/mnemePaths.qk (folded: isMnemeEnabled and mnemeLibraryDir)
+src/sessions/mneme/mnemeStemmer.ts -> mercury/sessions/mneme/mnemeText.qk (folded)
