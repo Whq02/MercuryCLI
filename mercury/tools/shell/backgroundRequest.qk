@@ -1,0 +1,44 @@
+type ShellRunV1 = { id: string, agentId: string, asked: bool }
+
+let runs: ShellRunV1[] = []
+
+door function registerShellRun(id: string, agentId: string) {
+  runs = runs.filter(run => run.id != id)
+  runs.push({ id, agentId, asked: false })
+}
+
+door function unregisterShellRun(id: string) {
+  runs = runs.filter(run => run.id != id)
+}
+
+door function mainShellRunsNow(): int {
+  let count = 0
+  for (const run of runs) {
+    if (run.agentId == "") {
+      count += 1
+    }
+  }
+  return count
+}
+
+door function requestShellBackground(): int {
+  let taken = 0
+  for (let i = 0; i < runs.length; i += 1) {
+    if (runs[i].agentId != "") {
+      continue
+    }
+    runs[i].asked = true
+    taken += 1
+  }
+  return taken
+}
+
+door function requested(id: string): bool {
+  for (let i = 0; i < runs.length; i += 1) {
+    if (runs[i].id == id && runs[i].asked) {
+      runs[i].asked = false
+      return true
+    }
+  }
+  return false
+}

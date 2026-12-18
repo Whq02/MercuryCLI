@@ -198,10 +198,14 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
 }
 
 function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
+  backgroundRequest.registerShellRun(p.id, p.seat)
+  const part = watched(toolUseId, p)
+  backgroundRequest.unregisterShellRun(p.id)
+  return part
+}
+
+function watched(toolUseId: string, p: Plan): dialog.Part uses files, shell, clock, random, screen {
   const launched = clock.now()
-  if (p.seat == "") {
-    chat.backgroundAsked()
-  }
   while (true) {
     const state = shellTaskState.glance(p.id)
     if (state == null || taskBase.isTerminalTaskStatus(state.status)) {
@@ -215,7 +219,7 @@ function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
       } else if (shellTask.backgroundTask(p.id, now + shellProcess.HARD_CAP_MULTIPLIER * p.effective)) {
         return answered(toolUseId, { ...blankOut(), backgroundTaskId: p.id, timeoutAutoBackgroundedAfterMs: p.effective }, p)
       }
-    } else if (p.seat == "" && chat.backgroundAsked()) {
+    } else if (backgroundRequest.requested(p.id)) {
       if (shellTask.backgroundTask(p.id, 0)) {
         return answered(toolUseId, { ...blankOut(), backgroundTaskId: p.id, backgroundedByUser: true }, p)
       }
