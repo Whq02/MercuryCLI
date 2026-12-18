@@ -243,7 +243,12 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
     reply = compatChatCallModel.observed(target, readStream.attempt(target, compatChatCallModel.prepared(target, sent.request), show, account, typed, road, tries), clock.now())
   }
   streamEvents.observeStreamEnd(sent.cacheRequest, reply, sent.turnOwning, sent.prefixKey)
-  sessionCost.recordReply(request.model, reply, started)
+  const faulted = reply.fault
+  if (faulted != null && target.wire != "anthropic" && reply.usage.input < 0 && reply.usage.output < 0 && (reply.parts.length > 0 || reply.stop != "")) {
+    sessionCost.recordReply(request.model, { ...reply, usage: faultUsageEstimate.estimateFaultedRequestUsage(target.family, target.model, json.stringify(asked.history.map(turn => turn.parts.map(part => part.kind == "text" || part.kind == "result" || part.kind == "call" || part.kind == "thinking" ? part.text : "").join(""))).length + dialog.instructions(asked).length, reply, faulted.code ?? faulted.kind) }, started)
+  } else {
+    sessionCost.recordReply(request.model, reply, started)
+  }
   const ask = request.strictTool
   if (ask != null && target.wire == "anthropic") {
     const seat = request.seat ?? ""

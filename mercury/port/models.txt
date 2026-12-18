@@ -427,3 +427,4 @@ src/models/sign-in/slot/devin-cli/signIn.ts -> mercury/models/sign-in/slot/devin
 src/models/sign-in/slot/devin-cli/credentials.ts -> mercury/models/sign-in/slot/devin-cli/devinCliCredentials.qk
 src/models/sign-in/slot/perplexity/signIn.ts -> mercury/models/sign-in/slot/perplexity/perplexitySignIn.qk (the emailed code and the authenticator step; web search reads it when slot/feed lands)
 src/models/roads/cacheFieldRetry.ts -> mercury/models/roads/cacheFieldRetry.qk (prompt_cache_key on the chat-completions roads; the resend is in withRetry.passed, the field stays off for the session and address after a refusal)
+src/models/roads/faultUsageEstimate.ts -> mercury/models/roads/faultUsageEstimate.qk (withRetry.passed settles a faulted stream that streamed something and sent no usage frame at the character estimate)
