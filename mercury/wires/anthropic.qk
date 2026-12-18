@@ -89,30 +89,8 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
     }
   }
   out.push("],\"tools\":[")
-  for (let i = 0; i < r.tools.length; i += 1) {
-    out.push(i == 0 ? "{\"name\":" : ",{\"name\":")
-    json.quote(r.tools[i].name, out)
-    out.push(",\"description\":")
-    json.quote(r.tools[i].description, out)
-    out.push(",\"input_schema\":")
-    if (!object(r.tools[i].schema)) return null
-    out.push(r.tools[i].schema)
-    out.push(r.tools[i].eager == true ? ",\"eager_input_streaming\":true" : "")
-    out.push(r.deferral == "block" && r.tools[i].deferred == true ? ",\"defer_loading\":true" : "")
-    out.push(r.tools[i].strict == true ? ",\"strict\":true}" : "}")
-  }
-  const search = r.nativeWebSearch
-  if (search != null) {
-    out.push(r.tools.length > 0 ? ",{\"type\":\"web_search_20250305\",\"name\":\"web_search\"" : "{\"type\":\"web_search_20250305\",\"name\":\"web_search\"")
-    const allowed = search.allowedDomains ?? []
-    if (allowed.length > 0) {
-      out.push(`,"allowed_domains":${json.stringify(allowed)}`)
-    }
-    const blocked = search.blockedDomains ?? []
-    if (blocked.length > 0) {
-      out.push(`,"blocked_domains":${json.stringify(blocked)}`)
-    }
-    out.push(`,"max_uses":${search.maxUses}}`)
+  if (!toolList(r, out)) {
+    return null
   }
   out.push("]")
   const forced = r.toolChoiceWire ?? ""
@@ -144,6 +122,50 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
     out.push("}")
   }
   out.push(r.oneShot == true ? "}" : ",\"stream\":true}")
+  return out.join("")
+}
+
+function toolList(r: dialog.Request, mut out: string[]): bool {
+  for (let i = 0; i < r.tools.length; i += 1) {
+    out.push(i == 0 ? "{\"name\":" : ",{\"name\":")
+    json.quote(r.tools[i].name, out)
+    out.push(",\"description\":")
+    json.quote(r.tools[i].description, out)
+    out.push(",\"input_schema\":")
+    if (!object(r.tools[i].schema)) {
+      return false
+    }
+    out.push(r.tools[i].schema)
+    out.push(r.tools[i].eager == true ? ",\"eager_input_streaming\":true" : "")
+    out.push(r.deferral == "block" && r.tools[i].deferred == true ? ",\"defer_loading\":true" : "")
+    out.push(r.tools[i].strict == true ? ",\"strict\":true}" : "}")
+  }
+  const search = r.nativeWebSearch
+  if (search != null) {
+    out.push(r.tools.length > 0 ? ",{\"type\":\"web_search_20250305\",\"name\":\"web_search\"" : "{\"type\":\"web_search_20250305\",\"name\":\"web_search\"")
+    const allowed = search.allowedDomains ?? []
+    if (allowed.length > 0) {
+      out.push(`,"allowed_domains":${json.stringify(allowed)}`)
+    }
+    const blocked = search.blockedDomains ?? []
+    if (blocked.length > 0) {
+      out.push(`,"blocked_domains":${json.stringify(blocked)}`)
+    }
+    out.push(`,"max_uses":${search.maxUses}}`)
+  }
+  return true
+}
+
+function prefixJson(system: dialog.TextBlockParam[], r: dialog.Request): string {
+  let out: string[] = ["{\"system\":["]
+  for (let i = 0; i < system.length; i += 1) {
+    out.push(i == 0 ? "{\"type\":\"text\",\"text\":" : ",{\"type\":\"text\",\"text\":")
+    json.quote(system[i].text, out)
+    out.push("}")
+  }
+  out.push("],\"tools\":[")
+  toolList(r, out)
+  out.push("]}")
   return out.join("")
 }
 

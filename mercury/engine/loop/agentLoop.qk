@@ -147,7 +147,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       const said = noted.length == 0 ? reply.parts : [...noted, ...reply.parts]
       const inReplyTo: json.Value = awaitingReply.length > 0 && attachmentDrain.isReplyText(said) ? { kind: "list", list: awaitingReply } : null
       awaitingReply = []
-      request.history.push({ role: "assistant", parts: said, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply), inReplyTo })
+      request.history.push({ role: "assistant", parts: said, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply), inReplyTo, thinkingPrefix: reply.thinkingPrefix })
       runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, said, reply.usage, reply.stop, clock.now())
       crew.replied(session.crew, reply.usage)
       crew.spoken(session.crew, request.history)

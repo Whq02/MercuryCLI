@@ -3,7 +3,8 @@ type Wire = {
   display: thinkingDisplay.ThinkingDisplay | null,
   cacheRequest: requestParams.CacheRequest | null,
   turnOwning: bool,
-  prefixKey: string
+  prefixKey: string,
+  thinkingPrefix: string | null
 }
 
 function thinkingParam(model: string, effort: string, config: thinking.ThinkingConfig, display: thinkingDisplay.ThinkingDisplay | null, maxTokens: int): string {
@@ -47,14 +48,17 @@ function outsideMarkedPrefix(messages: dialog.Turn[]): int {
 
 function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool, plain: bool): Wire uses files, clock, shell, screen, random, secrets {
   if (target.wire != "anthropic") {
-    return { request: given, display: null, cacheRequest: null, turnOwning: false, prefixKey: "" }
+    return { request: given, display: null, cacheRequest: null, turnOwning: false, prefixKey: "", thinkingPrefix: null }
   }
-  const request = { ...given, history: apiPlan.requestConversationPlan(driver.kept(given.history, target)) }
+  const request = { ...given, history: thinkingBinding.stripUnsignedThinkingBlocks(apiPlan.requestConversationPlan(given.history)) }
   const config = request.thinking == "" ? thinking.disabled() : thinking.sessionThinkingConfig()
   const display = thinkingDisplay.applyThinkingDisplay(target, road, config, summaries)
   const model = engineModel.parseUserSpecifiedModel(request.model)
   const rosterOwnerKey = resolveOwner.processOwnerForLane(request.seat ?? null)
-  const planned = requestPlan.wireRequestOf(request, model, target, road, rosterOwnerKey)
+  const plan = toolEconomy.planToolPayload(request, model)
+  const eager = providers.isFirstPartyAnthropicBaseUrl() && flagRegistry.flagEnabled("MERCURY_FGTS")
+  const offered = eager ? plan.tools.map(tool => ({ ...tool, eager: true })) : plan.tools
+  const planned = requestPlan.wireRequestOf(request, model, road, rosterOwnerKey, { ...request, tools: offered, deferral: plan.form }, config.type == "disabled")
   const asked = request.maxOutput == 0 ? factsCapabilities.getModelMaxOutputTokens(target.model).byDefault : request.maxOutput
   const plannedBudget = config.type != "disabled" && factsCapabilities.modelSupportsThinking(target.model) && !factsCapabilities.modelSupportsAdaptiveThinking(target.model) ? (config.type == "enabled" ? config.budgetTokens : factsCapabilities.getMaxThinkingTokensForModel(target.model)) : 0
   const fit = outputFit.fitOutputTokensForRequest(asked, given.history, target.model, fixedTokens(planned.system, request.tools), plannedBudget + 1)
@@ -70,7 +74,6 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
     marker: cacheAndUsage.addCacheBreakpoints(planned.messagesForAPI, enablePromptCaching, request.skipCacheWrite ?? false, cacheControl, outsideMarkedPrefix(planned.messagesForAPI))
   }
   let requested = betas.getMergedBetas(request.model, road.kind == "claude", betas.isAgenticQuery(request.querySource ?? ""))
-  const plan = toolEconomy.planToolPayload(request, model)
   if (plan.form == "block") {
     betas.added(requested, betaHeaders.TOOL_SEARCH_BETA_HEADER_1P)
   }
@@ -79,14 +82,14 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
   }
   const sent = thinkingParam(target.model, request.effort, config, display, maxTokens)
   const bound = config.type == "disabled" ? sent : thinkingPolicy.applyThinkingBinding(sent, requested)
-  const eager = providers.isFirstPartyAnthropicBaseUrl() && flagRegistry.flagEnabled("MERCURY_FGTS")
-  const tools = strictTools.withStrictTool(eager ? plan.tools.map(tool => ({ ...tool, eager: true })) : plan.tools, requested, target.model, request.strictTool, request.seat ?? "", plain)
+  const tools = strictTools.withStrictTool(offered, requested, target.model, request.strictTool, request.seat ?? "", plain)
   const temperature: int | null = config.type != "disabled" || !betas.modelSupportsTemperature(target.model) ? null : 1
   return {
     request: { ...request, tools, deferral: plan.form, maxOutput: maxTokens, thinking: bound, betas: requested.join(","), prefix, metadata: requestParams.getAPIMetadata(road), diagnostics: cacheDiagnostics.cacheDiagnosticsParam(planned.messagesForAPI, request.querySource ?? null), temperature },
     display,
     cacheRequest,
     turnOwning: planned.turnOwning,
-    prefixKey: planned.prefixKey
+    prefixKey: planned.prefixKey,
+    thinkingPrefix: thinkingBinding.thinkingPrefixDigest(prefix.system, { ...request, tools, deferral: plan.form })
   }
 }
