@@ -33,6 +33,7 @@ type Face = {
   concourse: bool,
   menu: bool,
   logins: bool,
+  profiles: bool,
   loginsFamily: string,
   picker: DefaultPicker.DefaultPick | null,
   pickerZones: click.Zone[],
@@ -224,7 +225,7 @@ function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, scr
       } else if (outcome.door == "logins") {
         f.logins = true
       } else {
-        f.note = "Profiles is not built yet \u{2014} waits for screen/boot-face/BootProfilesScreen.tsx"
+        f.profiles = true
       }
     case "none":
   }
@@ -368,6 +369,14 @@ function visitLogins(mut f: Face) uses files, shell, screen, network, clock, ran
   f.began = clock.now()
 }
 
+function visitProfiles(mut f: Face) uses files, shell, screen, clock, random, secrets {
+  f.profiles = false
+  BootProfilesScreen.BootProfilesScreen(f.basic ?? f.core, f.motion)
+  f.previous = compositor.start()
+  f.reader = keys.start(PASTE)
+  f.began = clock.now()
+}
+
 function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
   f.concourse = false
   const landing = ConcourseScreen.ConcourseScreen(f.overChat)
@@ -425,6 +434,7 @@ function start(now: int, overChat: bool): Face uses files, shell, random, secret
     concourse: false,
     menu: false,
     logins: false,
+    profiles: false,
     loginsFamily: "",
     picker: null,
     pickerZones: [],
@@ -481,7 +491,7 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
     f.reader = reader
     for (const key of found) {
       press(f, key, clock.now())
-      if (f.landing != null || f.concourse || f.menu || f.logins) {
+      if (f.landing != null || f.concourse || f.menu || f.logins || f.profiles) {
         break
       }
     }
@@ -490,6 +500,9 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
     }
     if (f.logins) {
       visitLogins(f)
+    }
+    if (f.profiles) {
+      visitProfiles(f)
     }
     if (f.concourse) {
       visitConcourse(f)

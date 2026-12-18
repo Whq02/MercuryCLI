@@ -139,3 +139,151 @@ function firstProfileHome(): string uses files, shell {
 function currentProfileId(): int uses files, shell {
   return standsAs().id
 }
+
+const PROFILES_NOT_YET = "waits for two answers: a profile's home pinned by its own command, and that command written beside quicksilver on the PATH"
+
+type Label = { id: int, name: string | null }
+
+type ProfileRow = { id: int, name: string, home: string, command: string | null, offPath: string | null, current: bool, unlisted: bool }
+
+type Family = { first: string, currentId: int, labels: Label[], listed: bool }
+
+type Listed = { ok: bool, profiles: ProfileRow[], reason: string }
+
+failure ProfileRefused { reason: string }
+
+function labelOf(labels: Label[], id: int): string {
+  return labels.find(row => row.id == id)?.name ?? `Profile ${id}`
+}
+
+function labelsOf(first: string): Label[] uses files fails ProfileRefused {
+  const path = join(first, RECORD)
+  const text = files.read(path) catch {
+    return []
+  }
+  const value = json.parse(text) catch {
+    fail ProfileRefused { reason: `${path} does not read as Mercury wrote it` }
+  }
+  const rows = wirecore.at(value, "profiles")
+  if (rows == null || rows.kind != "list") {
+    fail ProfileRefused { reason: `${path} does not read as Mercury wrote it` }
+  }
+  let labels: Label[] = []
+  for (const row of rows.list) {
+    const id = wirecore.at(row, "id")
+    const name = wirecore.at(row, "name")
+    if (id == null || id.kind != "int" || id.int < 1 || (name != null && name.kind != "string")) {
+      fail ProfileRefused { reason: `${path} does not read as Mercury wrote it` }
+    }
+    labels.push({ id: id.int, name: name != null && name.kind == "string" ? name.string : null })
+  }
+  return labels
+}
+
+function mark(home: string, claim: Claim) uses files, shell, clock, random {
+  let marker: Map<string, json.Value> = new Map()
+  marker.set("first", claim.first)
+  marker.set("id", claim.id)
+  fileStore.publishAtomicSync(join(home, HOME_MARKER), `${json.stringify(entryCodec.value(marker))}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+  }
+}
+
+function family(): Family uses files, shell, clock, random fails ProfileRefused {
+  const home = settings.home() ?? ""
+  const stands = standingOf(home)
+  if (stands.kind == "estranged") {
+    fail ProfileRefused { reason: stands.reason }
+  }
+  const labels = labelsOf(stands.first)
+  const listed = stands.id == 1 || labels.some(row => row.id == stands.id)
+  if (listed && stands.id != 1 && !stands.marked) {
+    mark(home, { first: stands.first, id: stands.id })
+  }
+  return { first: stands.first, currentId: stands.id, labels, listed }
+}
+
+function save(first: string, labels: Label[]) uses files, shell, clock, random fails ProfileRefused {
+  const path = join(first, RECORD)
+  if (labels.length == 0) {
+    files.remove(path) catch {
+    }
+    return
+  }
+  let rows: json.Value[] = []
+  for (const row of labels.sorted((a, b) => a.id - b.id)) {
+    let entry: Map<string, json.Value> = new Map()
+    entry.set("id", row.id)
+    const name = row.name
+    if (name != null) {
+      entry.set("name", name)
+    }
+    rows.push(entryCodec.value(entry))
+  }
+  let record: Map<string, json.Value> = new Map()
+  record.set("profiles", { kind: "list", list: rows })
+  fileStore.publishAtomicSync(path, `${json.stringify(entryCodec.value(record), null, 2)}\n`, { mode: 0o600 }) catch (e: durablePublish.DurablePublishError) {
+    fail ProfileRefused { reason: e.message }
+  }
+}
+
+function rowOf(known: Family, id: int): ProfileRow {
+  return { id, name: labelOf(known.labels, id), home: homeOf(known.first, id), command: null, offPath: null, current: id == known.currentId, unlisted: id == known.currentId && !known.listed }
+}
+
+type FamilyRead = { family: Family | null, reason: string }
+
+function familyOrReason(): FamilyRead uses files, shell, clock, random {
+  try {
+    return { family: family(), reason: "" }
+  } catch (e: ProfileRefused) {
+    return { family: null, reason: e.reason }
+  } catch (e: shell.NotStarted) {
+    return { family: null, reason: `${e.command} did not start` }
+  }
+}
+
+function listProfiles(): Listed uses files, shell, clock, random {
+  const read = familyOrReason()
+  const known = read.family
+  if (known == null) {
+    return { ok: false, profiles: [], reason: `The profile list could not be read (${read.reason}): mend that file or move it away, then try again.` }
+  }
+  let ids: int[] = [1]
+  for (const id of [known.currentId, ...known.labels.map(row => row.id)]) {
+    if (!ids.includes(id)) {
+      ids.push(id)
+    }
+  }
+  return { ok: true, profiles: ids.sorted((a, b) => a - b).map(id => rowOf(known, id)), reason: "" }
+}
+
+function renameProfile(id: int, name: string): string uses files, shell, clock, random {
+  const read = familyOrReason()
+  const known = read.family
+  if (known == null) {
+    return read.reason
+  }
+  const labels = known.labels
+  if (id != 1 && !labels.some(row => row.id == id)) {
+    return `Profile ${id} is not in the list: press n to put it back, then rename it.`
+  }
+  const label = name.split("\t").join(" ").split("\n").join(" ").split(" ").filter(word => word != "").join(" ")
+  const plain = label == "" || label == `Profile ${id}`
+  const row: Label[] = plain ? (id == 1 ? [] : [{ id, name: null }]) : [{ id, name: label }]
+  try {
+    save(known.first, [...labels.filter(kept => kept.id != id), ...row])
+  } catch (e: ProfileRefused) {
+    return `The profile was not renamed (${e.reason}): mend that, then rename it again.`
+  } catch (e: shell.NotStarted) {
+    return `The profile was not renamed (${e.command} did not start): mend that, then rename it again.`
+  }
+  return ""
+}
+
+function createProfile(): string {
+  return `A new profile is not built yet \u{2014} ${PROFILES_NOT_YET}.`
+}
+
+function removeProfile(): string {
+  return `Removing a profile is not built yet \u{2014} ${PROFILES_NOT_YET}.`
+}
