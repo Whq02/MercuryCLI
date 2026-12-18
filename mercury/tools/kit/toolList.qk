@@ -19,6 +19,7 @@ const TOOLS: tool.Tool[] = [
   SkillTool.TOOL,
   SleepTool.TOOL,
   ServiceTool.TOOL,
+  JourneyTool.TOOL,
   StructuredOutputTool.TOOL,
   TaskCreateTool.TOOL,
   TaskGetTool.TOOL,

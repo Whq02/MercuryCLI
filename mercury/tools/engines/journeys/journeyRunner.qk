@@ -1,0 +1,470 @@
+const RING = 16
+const MAX_DETAIL = 400
+const OWNER_CAP = 32
+const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "::1", "[::1]"]
+
+type OwnerJourneys = { records: Map<string, journeyContracts.JourneyRecord>, order: string[], evicted: string[] }
+
+type StepContext = { owner: string, root: string, sessionId: string, id: string, startedServices: string[], lastHttpJson: json.Value | null, hadJson: bool, logCursors: Map<string, int> }
+
+type StepOut = { ok: bool, detail: string }
+
+let owners: Map<string, OwnerJourneys> = new Map()
+
+door function peek(owner: string): OwnerJourneys | null {
+  return owners.get(owner)
+}
+
+door function put(owner: string, owned: OwnerJourneys) {
+  owners.delete(owner)
+  owners.set(owner, owned)
+  while (owners.size > OWNER_CAP) {
+    owners.delete(owners.keys()[0])
+  }
+}
+
+function defaultStepTimeout(kind: journeyContracts.JourneyStepKind): int {
+  switch (kind) {
+    case "service.start", "service.wait":
+      return 20000
+    case "http.request", "log.match":
+      return 10000
+    case "command.run":
+      return 30000
+    case "file.inspect":
+      return 5000
+    case "diagnostic.check", "service.stop":
+      return 15000
+    case "value.assert":
+      return 2000
+  }
+}
+
+function getJourney(owner: string, id: string): journeyContracts.JourneyRecord | null {
+  const owned = peek(owner)
+  return owned == null ? null : owned.records.get(id)
+}
+
+function listJourneys(owner: string): journeyContracts.JourneyRecord[] {
+  const owned = peek(owner)
+  let rows: journeyContracts.JourneyRecord[] = []
+  if (owned == null) {
+    return rows
+  }
+  for (const id of owned.order) {
+    const r = owned.records.get(id)
+    if (r != null) {
+      rows.push(r)
+    }
+  }
+  return rows
+}
+
+function journeyExpired(owner: string, id: string): bool {
+  const owned = peek(owner)
+  return owned != null && owned.evicted.includes(id)
+}
+
+function remember(owner: string, record: journeyContracts.JourneyRecord) {
+  let owned = peek(owner) ?? { records: new Map(), order: [], evicted: [] }
+  if (!owned.records.has(record.id)) {
+    owned.order.push(record.id)
+  }
+  owned.records.set(record.id, record)
+  while (owned.order.length > RING) {
+    const dropped = owned.order[0]
+    owned.order = owned.order.slice(1)
+    owned.records.delete(dropped)
+    owned.evicted.push(dropped)
+  }
+  put(owner, owned)
+}
+
+function isLoopbackUrl(raw: string): bool {
+  const scheme = raw.indexOf("://")
+  if (scheme <= 0) {
+    return false
+  }
+  const rest = raw.slice(scheme + 3)
+  let end = rest.length
+  for (const stop of ["/", "?", "#"]) {
+    const at = rest.indexOf(stop)
+    if (at >= 0 && at < end) {
+      end = at
+    }
+  }
+  const authority = rest.slice(rest.lastIndexOf("@", end) + 1, end)
+  let host = authority
+  if (authority.startsWith("[")) {
+    host = authority.slice(0, authority.indexOf("]") + 1)
+  } else if (authority.indexOf(":") >= 0) {
+    host = authority.slice(0, authority.indexOf(":"))
+  }
+  return LOOPBACK_HOSTS.includes(host.toLowerCase())
+}
+
+function bounded(s: string): string {
+  return s.length > MAX_DETAIL ? `${s.slice(0, MAX_DETAIL)}…` : s
+}
+
+function jsonPath(value: json.Value | null, dotted: string): json.Value | null {
+  let cur = value
+  for (const part of dotted.split(".")) {
+    if (cur == null) {
+      return null
+    }
+    if (cur.kind == "map") {
+      cur = cur.map.get(part)
+    } else if (cur.kind == "list") {
+      const index = int(part)
+      cur = index == null || index < 0 || index >= cur.list.length ? null : cur.list[index]
+    } else {
+      return null
+    }
+  }
+  return cur
+}
+
+function stringOf(value: json.Value | null, present: bool): string {
+  if (!present || value == null) {
+    return present ? "null" : "undefined"
+  }
+  switch (value.kind) {
+    case "string":
+      return value.string
+    case "int":
+      return `${value.int}`
+    case "bool":
+      return value.bool ? "true" : "false"
+    case "list":
+      let parts: string[] = []
+      for (const item of value.list) {
+        parts.push(item == null ? "" : stringOf(item, true))
+      }
+      return parts.join(",")
+    case "map":
+      return "[object Object]"
+  }
+  return json.stringify(value)
+}
+
+function pathString(value: json.Value | null, dotted: string): string {
+  const found = jsonPath(value, dotted)
+  return found == null ? "undefined" : stringOf(found, true)
+}
+
+function expected(step: journeyContracts.JourneyStep): json.Value {
+  return step.expect ?? null
+}
+
+function joinPath(root: string, rel: string): string uses files {
+  return paths.isAbsolute(filesPath.style(), rel) ? rel : paths.join(filesPath.style(), root, rel)
+}
+
+function stepHttp(step: journeyContracts.JourneyStep, mut ctx: StepContext): StepOut uses network {
+  const url = step.url ?? ""
+  if (!isLoopbackUrl(url)) {
+    return { ok: false, detail: `'${url}' is not loopback — journeys drive LOCAL fixtures only` }
+  }
+  const method = step.method ?? "GET"
+  let response: network.Response = { status: 0, headers: new Map(), body: "" }
+  try {
+    response = network.request({ method, url, headers: step.headers ?? new Map(), body: step.body ?? "", timeoutMs: step.timeoutMs ?? defaultStepTimeout("http.request") })
+  } catch (e: network.TimedOut) {
+    return { ok: false, detail: "request failed: The operation was aborted due to timeout" }
+  } catch (e: network.Unreachable | network.Untrusted) {
+    return { ok: false, detail: "request failed: fetch failed" }
+  }
+  const text = response.body
+  const parsed = wirecore.parse(text)
+  ctx.lastHttpJson = parsed
+  ctx.hadJson = parsed != null
+  const e = expected(step)
+  const status = wirecore.at(e, "status")
+  if (status != null && status.kind == "int" && response.status != status.int) {
+    return { ok: false, detail: `status ${response.status} ≠ expected ${status.int} (body: ${bounded(text.slice(0, 120))})` }
+  }
+  const includes = wirecore.at(e, "bodyIncludes")
+  if (includes != null && includes.kind == "string" && !text.includes(includes.string)) {
+    return { ok: false, detail: `body does not include '${includes.string}' (got: ${bounded(text.slice(0, 160))})` }
+  }
+  const headerIncludes = wirecore.at(e, "headerIncludes")
+  if (headerIncludes != null && headerIncludes.kind == "map") {
+    for (const [name, want] of headerIncludes.map) {
+      const wanted = want != null && want.kind == "string" ? want.string : ""
+      const got = response.headers.get(name.toLowerCase())
+      if (got == null || !got.includes(wanted)) {
+        return { ok: false, detail: `header '${name}' is '${got ?? "(absent)"}' — expected to include '${wanted}'` }
+      }
+    }
+  }
+  const path = wirecore.at(e, "jsonPath")
+  if (path != null && path.kind == "string") {
+    const got = ctx.hadJson ? pathString(ctx.lastHttpJson, path.string) : "undefined"
+    const equals = wirecore.text(e, "equals")
+    if (got != equals) {
+      return { ok: false, detail: `json ${path.string} = '${got}' ≠ '${equals}'` }
+    }
+  }
+  return { ok: true, detail: `${method} ${url} → ${response.status} (${text.length}B)` }
+}
+
+function stepCommand(step: journeyContracts.JourneyStep, ctx: StepContext): StepOut uses files, shell {
+  const command = step.command ?? ""
+  const timeout = step.timeoutMs ?? defaultStepTimeout("command.run")
+  const cwd = step.cwd ?? ctx.root
+  let lines: string[] = []
+  for (const [k, v] of subprocessEnv.subprocessEnv(false)) {
+    lines.push(`export ${k}=${shellQuote.quoteOne(v)}`)
+  }
+  lines.push(`cd ${shellQuote.quoteOne(cwd)} || exit 126`)
+  lines.push(`command -v ${shellQuote.quoteOne(command)} >/dev/null 2>&1 || { printf 'ENOENT' >&2; exit 127; }`)
+  let argv = [command]
+  argv.push(...(step.args ?? []))
+  lines.push(`exec ${shellQuote.quote(argv)} </dev/null`)
+  let done: shell.Output = { code: 0, stdout: "", stderr: "" }
+  try {
+    done = shell.run(lines.join("\n"), { timeout })
+  } catch (e: shell.TimedOut) {
+    return { ok: false, detail: `command timed out after ${timeout}ms (killed)` }
+  } catch (e: shell.NotStarted) {
+    return { ok: false, detail: `exit ENOENT ≠ expected ${commandExpectCode(step)} — ` }
+  }
+  const exitCode = done.code == 127 && done.stderr == "ENOENT" ? "ENOENT" : `${done.code}`
+  const wanted = commandExpectCode(step)
+  if (exitCode != `${wanted}`) {
+    return { ok: false, detail: `exit ${exitCode} ≠ expected ${wanted} — ${bounded(done.stderr != "" && exitCode != "ENOENT" ? done.stderr : exitCode == "ENOENT" ? "" : done.stdout)}` }
+  }
+  const includes = wirecore.at(expected(step), "stdoutIncludes")
+  if (includes != null && includes.kind == "string" && !done.stdout.includes(includes.string)) {
+    return { ok: false, detail: `stdout does not include '${includes.string}' (got: ${bounded(done.stdout.slice(0, 160))})` }
+  }
+  return { ok: true, detail: `exit ${exitCode} — ${bounded(done.stdout.split("\n")[0])}` }
+}
+
+function commandExpectCode(step: journeyContracts.JourneyStep): int {
+  const code = wirecore.at(expected(step), "exitCode")
+  return code != null && code.kind == "int" ? code.int : 0
+}
+
+function stepFile(step: journeyContracts.JourneyStep, ctx: StepContext): StepOut uses files {
+  const rel = step.path ?? ""
+  const full = joinPath(ctx.root, rel)
+  let exists = true
+  try {
+    files.stat(full)
+  } catch (e: files.NotFound | files.Denied) {
+    exists = false
+  }
+  const e = expected(step)
+  const wantFlag = wirecore.at(e, "exists")
+  const wantExists = wantFlag == null || wantFlag.kind != "bool" || wantFlag.bool
+  if (exists != wantExists) {
+    return { ok: false, detail: `'${rel}' ${exists ? "exists" : "does not exist"} — expected ${wantExists ? "present" : "absent"}` }
+  }
+  const contains = wirecore.at(e, "contains")
+  if (contains != null && contains.kind == "string") {
+    if (!exists) {
+      return { ok: false, detail: `'${rel}' absent — cannot check content` }
+    }
+    let text = ""
+    try {
+      text = files.read(full)
+    } catch (err: files.NotFound | files.Denied) {
+      return { ok: false, detail: `'${rel}' absent — cannot check content` }
+    }
+    if (!text.includes(contains.string)) {
+      return { ok: false, detail: `'${rel}' does not contain '${contains.string}'` }
+    }
+  }
+  return { ok: true, detail: `'${rel}' ${exists ? "present" : "absent"} as expected` }
+}
+
+function stepLog(step: journeyContracts.JourneyStep, mut ctx: StepContext): StepOut uses files, shell, clock {
+  const service = step.service ?? ""
+  const pattern = step.pattern ?? ""
+  const re = regex.compile(pattern, "") catch {
+    return { ok: false, detail: `step threw: Invalid regular expression: /${pattern}/` }
+  }
+  const deadline = clock.now() + (step.timeoutMs ?? defaultStepTimeout("log.match"))
+  let scanned = 0
+  while (true) {
+    if (executionPlane.stopRequested("journey", ctx.id)) {
+      return { ok: false, detail: "cancelled while waiting on logs" }
+    }
+    const out = serviceManager.readLogs(ctx.root, service, { cursor: ctx.logCursors.get(service) ?? 0, limitLines: 500 })
+    if (out.error != "") {
+      return { ok: false, detail: out.error }
+    }
+    scanned = out.lines.length
+    for (const line of out.lines) {
+      if (regex.test(re, line)) {
+        ctx.logCursors.set(service, out.nextCursor)
+        return { ok: true, detail: `log matched /${pattern}/: ${bounded(line)}` }
+      }
+    }
+    if (clock.now() >= deadline) {
+      return { ok: false, detail: `no log line matched /${pattern}/ within the timeout (${scanned} line(s) scanned)` }
+    }
+    clock.sleep(math.min(150, math.max(1, deadline - clock.now())))
+  }
+  return { ok: false, detail: "" }
+}
+
+function stepValue(step: journeyContracts.JourneyStep, ctx: StepContext): StepOut {
+  if (!ctx.hadJson) {
+    return { ok: false, detail: "no JSON body from a prior http.request to assert into" }
+  }
+  const path = step.jsonPath ?? ""
+  const equals = step.equals ?? ""
+  const got = pathString(ctx.lastHttpJson, path)
+  if (got != equals) {
+    return { ok: false, detail: `json ${path} = '${got}' ≠ '${equals}'` }
+  }
+  return { ok: true, detail: `json ${path} = '${equals}'` }
+}
+
+function runStep(step: journeyContracts.JourneyStep, mut ctx: StepContext): StepOut uses files, shell, network, clock {
+  switch (step.kind) {
+    case "service.start": {
+      const name = step.name ?? ""
+      const spec: serviceContracts.ServiceSpec = { name, command: step.command ?? "", args: step.args ?? [], cwd: ctx.root, readiness: step.readiness ?? [], readinessMode: step.readinessMode ?? "all", restart: "never", lifecycle: "session" }
+      const out = serviceManager.startService(spec, ctx.sessionId, ctx.owner)
+      const record = out.record
+      if (out.error != "" || record == null) {
+        return { ok: false, detail: out.error }
+      }
+      ctx.startedServices.push(name)
+      return { ok: true, detail: `service '${name}' spawned (pid ${record.pid ?? 0}) — mercury://service/${name}` }
+    }
+    case "service.wait": {
+      const name = step.name ?? ""
+      const out = serviceManager.waitForReady(ctx.root, name, step.timeoutMs ?? defaultStepTimeout("service.wait"))
+      if (!out.ready) {
+        let unmet: string[] = []
+        for (const s of out.statuses) {
+          if (!s.met) {
+            unmet.push(s.detail)
+          }
+        }
+        return { ok: false, detail: `'${name}' not ready — unmet: ${unmet.length > 0 ? unmet.join("; ") : "no record"}` }
+      }
+      return { ok: true, detail: `'${name}' ready (${out.statuses.length} condition(s) met)` }
+    }
+    case "http.request":
+      return stepHttp(step, ctx)
+    case "command.run":
+      return stepCommand(step, ctx)
+    case "file.inspect":
+      return stepFile(step, ctx)
+    case "log.match":
+      return stepLog(step, ctx)
+    case "diagnostic.check":
+      return { ok: false, detail: "not built yet — waits for tools/engines/structure/tsFacility (the TypeScript parse the diagnostics come from)" }
+    case "value.assert":
+      return stepValue(step, ctx)
+    case "service.stop": {
+      const name = step.name ?? ""
+      const out = serviceManager.stopService(ctx.root, name)
+      if (out.error != "") {
+        return { ok: false, detail: out.error }
+      }
+      let kept: string[] = []
+      for (const s of ctx.startedServices) {
+        if (s != name) {
+          kept.push(s)
+        }
+      }
+      ctx.startedServices = kept
+      return { ok: true, detail: `service '${name}' stopped (explicit)` }
+    }
+  }
+}
+
+function hexOf(bytes: int[]): string {
+  let hex = ""
+  for (const byte of bytes) {
+    hex += "0123456789abcdef"[byte >> 4]
+    hex += "0123456789abcdef"[byte & 15]
+  }
+  return hex
+}
+
+function runJourney(spec: journeyContracts.JourneySpec, owner: string, root: string, sessionId: string | null): journeyContracts.JourneyRecord uses files, shell, network, clock, random {
+  const id = `jy-${hash.sha256Hex(`${json.stringify(spec)}${hexOf(random.bytes(4))}`).slice(0, 12)}`
+  try {
+    executionPlane.registerExecution({ owner, id, kind: "journey", label: `journey: ${spec.objective.slice(0, 60)}`, lifecycle: "owner", cwd: root, initialState: "running" })
+  } catch (e: executionPlane.ExecutionRegistrationError) {
+  }
+  let record: journeyContracts.JourneyRecord = { id, objective: spec.objective, state: "running", createdAt: clock.now(), root, steps: [], cleanup: [], executionRef: `mercury://execution/${id}`, evidenceRefs: [] }
+  remember(owner, record)
+  let ctx: StepContext = { owner, root, sessionId: sessionId ?? `journey-${id}`, id, startedServices: [], lastHttpJson: null, hadJson: false, logCursors: new Map() }
+  let failedStep = -1
+  let cancelled = false
+  for (let index = 0; index < spec.steps.length; index += 1) {
+    const step = spec.steps[index]
+    const label = step.label ?? `${step.kind}[${index}]`
+    if (executionPlane.stopRequested("journey", id)) {
+      cancelled = true
+      record.steps.push({ index, kind: step.kind, label, state: "cancelled", detail: "cancelled before this step", elapsedMs: 0 })
+      continue
+    }
+    if (failedStep >= 0) {
+      record.steps.push({ index, kind: step.kind, label, state: "skipped", detail: `skipped — step ${failedStep} failed`, elapsedMs: 0 })
+      continue
+    }
+    const startedAt = clock.now()
+    const out = runStep(step, ctx)
+    if (executionPlane.stopRequested("journey", id) && !out.ok) {
+      cancelled = true
+      record.steps.push({ index, kind: step.kind, label, state: "cancelled", detail: out.detail, elapsedMs: clock.now() - startedAt })
+      continue
+    }
+    const ev = evidencePlane.recordCanonicalEvidence({ owner, kind: "check", origin: "observed", claim: `journey ${id} step ${index} (${step.kind}) ${out.ok ? "passed" : "FAILED"}: ${out.detail.slice(0, 140)}`, refs: [`mercury://journey/${id}`] })
+    const evidenceRef = `mercury://evidence/${ev.id}`
+    record.evidenceRefs.push(evidenceRef)
+    record.steps.push({ index, kind: step.kind, label, state: out.ok ? "passed" : "failed", detail: bounded(out.detail), evidenceRef, elapsedMs: clock.now() - startedAt })
+    if (!out.ok) {
+      failedStep = index
+    }
+  }
+  for (const name of ctx.startedServices) {
+    if (spec.cleanup == "keep") {
+      record.cleanup.push({ service: name, action: "kept" })
+      continue
+    }
+    const out = serviceManager.stopService(root, name)
+    record.cleanup.push(out.error != "" ? { service: name, action: "stop-failed", detail: out.error } : { service: name, action: "stopped" })
+  }
+  record = { ...record, state: cancelled ? "cancelled" : failedStep >= 0 ? "failed" : "succeeded", settledAt: clock.now() }
+  if (failedStep >= 0) {
+    record = { ...record, failedStep }
+  }
+  executionPlane.clearStop("journey", id)
+  let passed = 0
+  for (const s of record.steps) {
+    if (s.state == "passed") {
+      passed += 1
+    }
+  }
+  let cleaned: string[] = []
+  for (const c of record.cleanup) {
+    cleaned.push(`${c.service}:${c.action}`)
+  }
+  const settled = evidencePlane.recordCanonicalEvidence({ owner, kind: "check", origin: "observed", claim: `journey ${id} '${spec.objective.slice(0, 60)}' settled ${record.state} — ${passed}/${record.steps.length} step(s) passed, cleanup: ${cleaned.length > 0 ? cleaned.join(", ") : "none"}`, refs: [`mercury://journey/${id}`, record.executionRef] })
+  record.evidenceRefs.push(`mercury://evidence/${settled.id}`)
+  if (cancelled) {
+    try {
+      executionPlane.settleExecution(owner, id, "cancelled", { outcome: { reason: "journey cancelled" } })
+    } catch (e: execution.ExecutionTransitionError | executionPlane.ExecutionGenerationError) {
+    }
+  } else {
+    const reason = failedStep >= 0 ? `step ${failedStep} failed: ${record.steps[failedStep].detail.slice(0, 120)}` : `${record.steps.length} step(s) passed`
+    try {
+      executionPlane.settleExecution(owner, id, failedStep >= 0 ? "failed" : "succeeded", { outcome: { reason }, evidenceRefs: record.evidenceRefs.slice(record.evidenceRefs.length - 1) })
+    } catch (e: execution.ExecutionTransitionError | executionPlane.ExecutionGenerationError) {
+    }
+  }
+  remember(owner, record)
+  return record
+}

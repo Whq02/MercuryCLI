@@ -1,0 +1,84 @@
+function glyphFor(state: journeyContracts.JourneyStepState): string {
+  switch (state) {
+    case "passed":
+      return "pass"
+    case "failed":
+      return "FAIL"
+    case "skipped":
+      return "skip"
+    case "cancelled":
+      return "canc"
+  }
+}
+
+function describeRecord(j: journeyContracts.JourneyRecord): string {
+  let lines = [`${j.id} [${j.state}] ${j.objective}`]
+  for (const s of j.steps) {
+    const plain = `${s.kind}[${s.index}]`
+    lines.push(`  ${glyphFor(s.state)} ${s.index}. ${s.kind}${s.label != plain ? ` (${s.label})` : ""} — ${s.detail} (${s.elapsedMs}ms)`)
+  }
+  if (j.cleanup.length > 0) {
+    let rows: string[] = []
+    for (const c of j.cleanup) {
+      const detail = c.detail
+      rows.push(`${c.service}:${c.action}${detail != null && detail != "" ? ` (${detail})` : ""}`)
+    }
+    lines.push(`cleanup: ${rows.join(" · ")}`)
+  }
+  lines.push(`execution: ${j.executionRef} · evidence: ${j.evidenceRefs.length} record(s)`)
+  lines.push(`record: mercury://journey/${j.id}`)
+  return lines.join("\n")
+}
+
+function validateInput(input: JourneyTool.Input): string uses shell {
+  if (!journeyContracts.journeysEnabled()) {
+    return "journeys are disabled (MERCURY_JOURNEYS=0)"
+  }
+  if (input.op == "run" && ((input.objective ?? "") == "" || (input.steps ?? []).length == 0)) {
+    return "run requires objective + steps"
+  }
+  if (input.op == "status" && (input.id ?? "") == "") {
+    return "status requires id (jy-…)"
+  }
+  return ""
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+  const input = json.parse<JourneyTool.Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const invalid = validateInput(input)
+  if (invalid != "") {
+    return tool.failed(use, prompts.toolUseError(invalid))
+  }
+  const owner = use.seat
+  let output: JourneyTool.Output = { op: input.op, result: "", outcome: "no-change" }
+  switch (input.op) {
+    case "run": {
+      let spec: journeyContracts.JourneySpec = { objective: input.objective ?? "", steps: input.steps ?? [] }
+      const cleanup = input.cleanup
+      if (cleanup != null) {
+        spec = { ...spec, cleanup }
+      }
+      const record = journeyRunner.runJourney(spec, owner, filesCwd.getCwd(use.seat), null)
+      output = { op: "run", result: describeRecord(record), outcome: record.state == "succeeded" ? "succeeded" : record.state == "cancelled" ? "no-change" : "failed", journeyState: record.state }
+    }
+    case "status": {
+      const id = input.id ?? ""
+      const record = journeyRunner.getJourney(owner, id)
+      if (record == null) {
+        output = { op: "status", result: `no journey '${id}' in this conversation`, outcome: "failed" }
+      } else {
+        output = { op: "status", result: describeRecord(record), outcome: "no-change", journeyState: record.state }
+      }
+    }
+    case "list": {
+      let rows: string[] = []
+      for (const j of journeyRunner.listJourneys(owner)) {
+        rows.push(`${j.id} [${j.state}] ${j.objective.slice(0, 70)}`)
+      }
+      output = { op: "list", result: rows.length > 0 ? rows.join("\n") : "no recorded journeys", outcome: "no-change" }
+    }
+  }
+  return tool.answer(use, output.result)
+}

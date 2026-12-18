@@ -1,0 +1,27 @@
+const PROJECT_SESSION = "@project"
+const MACHINE_SESSION = "@machine"
+
+type OwnerScope = "session" | "agent" | "lane" | "project" | "machine"
+
+type OwnerDescriptor = { key: string, scope: OwnerScope, parent?: string, workspace: string, sessionId?: string, lane?: string }
+
+function projectOwner(workspace: string): string {
+  return ownerKey.makeOwnerKey({ workspace, sessionId: PROJECT_SESSION, lane: ownerKey.MAIN_LANE })
+}
+
+function describeOwner(key: string): OwnerDescriptor fails ownerKey.NotOwnerKey {
+  const id = ownerKey.parseOwnerKey(key)
+  if (id.sessionId == MACHINE_SESSION) {
+    return { key, scope: "machine", workspace: id.workspace }
+  }
+  if (id.sessionId == PROJECT_SESSION) {
+    return { key, scope: "project", workspace: id.workspace }
+  }
+  if (id.lane.startsWith("agent:")) {
+    return { key, scope: "agent", parent: ownerKey.makeOwnerKey({ workspace: id.workspace, sessionId: id.sessionId, lane: ownerKey.MAIN_LANE }), workspace: id.workspace, sessionId: id.sessionId, lane: id.lane }
+  }
+  if (id.lane != ownerKey.MAIN_LANE || id.querySource != null) {
+    return { key, scope: "lane", parent: ownerKey.makeOwnerKey({ workspace: id.workspace, sessionId: id.sessionId, lane: ownerKey.MAIN_LANE }), workspace: id.workspace, sessionId: id.sessionId, lane: id.lane }
+  }
+  return { key, scope: "session", workspace: id.workspace, sessionId: id.sessionId, lane: id.lane }
+}
