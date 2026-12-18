@@ -288,3 +288,4 @@ src/models/roads/orcarouter/orcarouterAccounts.ts -> mercury/models/roads/laneLi
 src/models/roads/orcarouter/orcarouterAdapter.ts -> mercury/models/roads/laneRoads.qk
 src/models/roads/emptyStreamRetry.ts -> mercury/models/roads/emptyStreamRetry.qk
 src/models/roads/streamFaultPolicy.ts -> mercury/models/roads/streamFaultPolicy.qk (each road's policy, the arrival and the cut ladders; classifyStreamFault waits on the wires' fault kinds)
+src/models/roads/anthropic/stream-core/nonStreaming.ts -> mercury/engine/requests/withRetry.qk (the one-shot answer; its own notice words wait)

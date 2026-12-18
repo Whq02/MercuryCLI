@@ -85,7 +85,7 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
     json.quote(r.effort, out)
     out.push("}")
   }
-  out.push(",\"stream\":true}")
+  out.push(r.oneShot == true ? "}" : ",\"stream\":true}")
   return out.join("")
 }
 
@@ -216,6 +216,55 @@ function feed(mut state: Stream, event: events.Event): dialog.Event[] {
   } catch (e: json.BadJson) {
     return failed(state, "protocol", "the provider sent an event that could not be read")
   }
+}
+
+function framed(index: int, key: string, value: json.Value): json.Value {
+  let data: Map<string, json.Value> = new Map()
+  data.set("index", index)
+  if (key != "") {
+    data.set(key, value)
+  }
+  return { kind: "map", map: data }
+}
+
+function finite(mut state: Stream, body: string): dialog.Event[] {
+  if (state.done || state.fault != null) {
+    return []
+  }
+  let message: json.Value = null
+  try {
+    message = json.parse(body)
+  } catch (e: json.BadJson) {
+    return failed(state, "protocol", "the provider sent an answer that could not be read")
+  }
+  if (text(member(message, "type")) == "error") {
+    return read(state, "error", message)
+  }
+  let out = read(state, "message_start", framed(0, "message", message))
+  const content = member(message, "content")
+  if (content != null && content.kind == "list") {
+    for (let index = 0; index < content.list.length && state.fault == null; index += 1) {
+      const block = content.list[index]
+      out = out.concat(read(state, "content_block_start", framed(index, "content_block", block)))
+      if (text(member(block, "type")) == "thinking" && state.fault == null) {
+        out = out.concat(read(state, "content_block_delta", framed(index, "delta", block)))
+      }
+      if (state.fault == null) {
+        out = out.concat(read(state, "content_block_stop", framed(index, "", null)))
+      }
+    }
+  }
+  if (state.fault != null) {
+    return out
+  }
+  let ended: Map<string, json.Value> = new Map()
+  ended.set("delta", message)
+  const usage = member(message, "usage")
+  if (usage != null) {
+    ended.set("usage", usage)
+  }
+  out = out.concat(read(state, "message_delta", { kind: "map", map: ended }))
+  return out.concat(read(state, "message_stop", null))
 }
 
 function read(mut state: Stream, name: string, data: json.Value): dialog.Event[] {

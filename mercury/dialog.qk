@@ -68,6 +68,7 @@ type Request = {
   seat?: string,
   cacheKey?: string,
   querySource?: string,
+  oneShot?: bool,
   enablePromptCaching?: bool,
   skipCacheWrite?: bool,
   prefix?: WirePrefix,
