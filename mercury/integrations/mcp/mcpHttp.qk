@@ -307,7 +307,7 @@ function handle(conn: mcpClient.Conn, message: json.Value, id: string): mcpClien
   return null
 }
 
-function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets {
+function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
   const timeoutMs = mcpLimits.connectTimeoutMs()
   const deadline = clock.now() + timeoutMs
   let conn = mcpClient.fresh(name, config, "pending")

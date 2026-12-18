@@ -54,7 +54,7 @@ function mcpTools(name: string, model: string): wireMethods.McpToolsResult uses 
   return toolsAnswer.mcpToolsAnswerOf(name, tools)
 }
 
-function dialMcpServer(name: string, on: bool): connectorTypes.KitDialReceiptV1 uses files, network, shell, clock, random, secrets {
+function dialMcpServer(name: string, on: bool): connectorTypes.KitDialReceiptV1 uses files, network, shell, clock, random, secrets, screen {
   const live = mcpClient.connection(name)
   const config = live != null ? live.config : serverConfigs.getMcpConfigByName(name)
   if (config == null) {

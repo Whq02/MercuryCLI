@@ -42,25 +42,6 @@ door function start(id: string, target: route.Target, request: dialog.Request): 
   return jobs.kept(spawn asked(id, target, request))
 }
 
-function stripExplicitNulls(value: json.Value): json.Value {
-  if (value == null) {
-    return null
-  }
-  if (value.kind == "list") {
-    return { kind: "list", list: value.list.map(item => stripExplicitNulls(item)) }
-  }
-  if (value.kind == "map") {
-    let out: Map<string, json.Value> = new Map()
-    for (const [key, item] of value.map) {
-      if (item != null) {
-        out.set(key, stripExplicitNulls(item))
-      }
-    }
-    return { kind: "map", map: out }
-  }
-  return value
-}
-
 function runQuestionHook(run: runnerRegistry.ModelHookRun): runnerRegistry.ModelHookEnd uses files, shell, screen, network, clock, random, secrets {
   const startedAt = clock.now()
   const systemPrompt = [
@@ -113,5 +94,5 @@ function runQuestionHook(run: runnerRegistry.ModelHookRun): runnerRegistry.Model
   if (parsed == null || parsed.kind != "map") {
     return ended("failed", null, `the model answered with something other than a JSON object: ${utf8.slice(text, 0, 200)}`, durationMs)
   }
-  return ended("answered", stripExplicitNulls(parsed), "", durationMs)
+  return ended("answered", structuredOutputDialect.stripExplicitNulls(parsed), "", durationMs)
 }

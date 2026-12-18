@@ -27,7 +27,7 @@ function done(message: string): int uses screen {
   return 0
 }
 
-function probeServer(name: string, config: mcpServerRecords.ServerConfig): Probe uses files, network, shell, clock, random, secrets {
+function probeServer(name: string, config: mcpServerRecords.ServerConfig): Probe uses files, network, shell, clock, random, secrets, screen {
   if (!membership.recordMembership(name)) {
     return { outcome: "disabled", reason: "" }
   }
