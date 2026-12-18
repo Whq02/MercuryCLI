@@ -1,0 +1,259 @@
+type SqliteQueryJob = { file: string, sql: string | null, table: string | null, where: string, order: string, offset: int, limit: int, room: int, artifactDirectory: string }
+
+type SqliteQueryPage = { columns: string[], rows: string[], more: bool, sql: string }
+
+const TAIL_SQL = "A SQL Read returns one statement; the supplied SQL has another statement after it."
+
+const PREDICATE_IS_EXPRESSION = "The table predicate is an expression; use sql= for a complete statement."
+
+const PREDICATE_UNCLOSED = "The table predicate has an unclosed quote or parenthesis."
+
+const NAME_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+function failed(message: string): readJson.QueryFailed {
+  return { message }
+}
+
+function quote(name: string): string {
+  return `"${name.split("\"").join("\"\"")}"`
+}
+
+function orderClause(order: string, columns: string[]): string fails readJson.QueryFailed {
+  let terms: string[] = []
+  for (const part of order.split(",")) {
+    let written = part.trim()
+    let direction = ""
+    const upper = written.toUpperCase()
+    for (const word of ["ASC", "DESC"]) {
+      if (upper.endsWith(word) && written.length > word.length) {
+        const before = written.charCodeAt(written.length - word.length - 1)
+        if (before == 32 || (before >= 9 && before <= 13)) {
+          direction = word
+          written = written.slice(0, written.length - word.length).trimEnd()
+        }
+      }
+    }
+    let column: string | null = null
+    for (const name of columns) {
+      if (column == null && name.toLowerCase() == written.toLowerCase()) {
+        column = name
+      }
+    }
+    if (column == null) {
+      fail failed(`no such ordering column: ${written}`)
+    }
+    terms.push(direction == "" ? quote(column) : `${quote(column)} ${direction}`)
+  }
+  return ` ORDER BY ${terms.join(", ")}`
+}
+
+function checkPredicate(where: string) fails readJson.QueryFailed {
+  let depth = 0
+  let quoted = ""
+  let i = 0
+  while (i < where.length) {
+    const c = where[i]
+    if (quoted != "") {
+      if (c == quoted) {
+        if (i + 1 < where.length && where[i + 1] == quoted) {
+          i += 1
+        } else {
+          quoted = ""
+        }
+      }
+      i += 1
+      continue
+    }
+    if (c == "'" || c == "\"" || c == "`") {
+      quoted = c
+    } else if (c == "[") {
+      quoted = "]"
+    } else if (c == "(") {
+      depth += 1
+    } else if (c == ")") {
+      depth -= 1
+      if (depth < 0) {
+        fail failed(PREDICATE_IS_EXPRESSION)
+      }
+    } else if (c == ";" || where.slice(i, i + 2) == "--" || where.slice(i, i + 2) == "/*") {
+      fail failed(PREDICATE_IS_EXPRESSION)
+    }
+    i += 1
+  }
+  if (depth != 0 || quoted != "") {
+    fail failed(PREDICATE_UNCLOSED)
+  }
+}
+
+function tableStatement(job: SqliteQueryJob, cat: sqlCatalog.Catalog): string uses files, clock, random, shell fails readJson.QueryFailed {
+  const table = job.table ?? ""
+  const info = sqlPragma.pragma("table_xinfo", table, true, cat) catch (e: sqlLex.SqlError) {
+    fail failed(e.message)
+  }
+  let columns: string[] = []
+  if (info != null) {
+    columns = info.rows.map(row => row[1].text)
+  }
+  if (columns.length == 0) {
+    fail failed(`no such table: ${table}`)
+  }
+  const order = job.order != "" ? orderClause(job.order, columns) : ""
+  checkPredicate(job.where)
+  return `SELECT * FROM ${quote(table)}${job.where != "" ? ` WHERE (${job.where})` : ""}${order}`
+}
+
+function jsString(s: string): string {
+  let out = "\""
+  for (const piece of s) {
+    if (piece.length > 1 || piece.charCodeAt(0) >= 0x80) {
+      out += piece.codePointAt(0) == 65533 && piece != "\u{FFFD}" ? "\u{FFFD}" : piece
+      continue
+    }
+    const c = piece.charCodeAt(0)
+    if (c == 34) {
+      out += "\\\""
+    } else if (c == 92) {
+      out += "\\\\"
+    } else if (c == 8) {
+      out += "\\b"
+    } else if (c == 12) {
+      out += "\\f"
+    } else if (c == 10) {
+      out += "\\n"
+    } else if (c == 13) {
+      out += "\\r"
+    } else if (c == 9) {
+      out += "\\t"
+    } else if (c < 0x20) {
+      out += `\\u00${"0123456789abcdef"[c >> 4]}${"0123456789abcdef"[c & 0xf]}`
+    } else {
+      out += piece
+    }
+  }
+  return `${out}"`
+}
+
+function valueText(c: sqliteFile.Cell): string {
+  switch (c.kind) {
+    case "null":
+      return "null"
+    case "int":
+      return `${c.int}`
+    case "real": {
+      if (!Number.isFinite(c.real)) {
+        return `{"float":"${c.real > 0.0 ? "Infinity" : "-Infinity"}"}`
+      }
+      return `${c.real}`
+    }
+    case "blob":
+      return `{"blob":"${wirebase64.encode(c.text.bytes())}","bytes":${c.text.length}}`
+  }
+  return jsString(c.text)
+}
+
+function jsLength(s: string): int {
+  let n = 0
+  for (const piece of s) {
+    n += piece.length == 4 ? 2 : 1
+  }
+  return n
+}
+
+function tempName(prefix: string): string uses random {
+  let name = prefix
+  for (const b of random.bytes(6)) {
+    name += NAME_LETTERS[b % NAME_LETTERS.length]
+  }
+  return name
+}
+
+function artifactRow(job: SqliteQueryJob, text: string): string uses files, random fails readJson.QueryFailed {
+  const style = filesPath.style()
+  const directory = paths.join(style, job.artifactDirectory, tempName("sqlite-row-"))
+  const file = paths.join(style, directory, "row.json")
+  for (const folder of [paths.dirname(style, job.artifactDirectory), job.artifactDirectory]) {
+    try {
+      files.mkdir(folder)
+      files.chmod(folder, 0o700)
+    } catch (e: FileError) {
+    }
+  }
+  try {
+    files.mkdir(directory)
+    files.chmod(directory, 0o700)
+    files.write(file, `${text}\n`)
+    files.chmod(file, 0o600)
+  } catch (e: FileError) {
+    fail failed(`EACCES: permission denied, open '${file}'`)
+  }
+  return file
+}
+
+function statementOf(job: SqliteQueryJob, cat: sqlCatalog.Catalog): string uses files, clock, random, shell fails readJson.QueryFailed {
+  return job.sql ?? tableStatement(job, cat)
+}
+
+function resultOf(statement: sqlParse.Statement, cat: sqlCatalog.Catalog, want: int, began: int): sqlRun.Result uses files, clock, random, shell fails sqlLex.SqlError {
+  switch (statement.kind) {
+    case "select": {
+      let ctx = sqlRun.context(cat, began)
+      return sqlRun.runSelect(statement.select[0], ctx, false, want)
+    }
+    case "pragma", "pragma-arg": {
+      const table = sqlPragma.run(statement, cat)
+      return { names: table.names, cols: [], rows: table.rows }
+    }
+    case "explain":
+      fail { message: prompts.notBuiltYet("EXPLAIN (SQLite's bytecode listing)") }
+    case "denied":
+      fail { message: "not authorized" }
+    case "write":
+      fail { message: "attempt to write a readonly database" }
+  }
+  return { names: [], cols: [], rows: [] }
+}
+
+function runSqliteQuery(job: SqliteQueryJob): SqliteQueryPage uses files, shell, clock, random fails readJson.QueryFailed {
+  const began = clock.now()
+  const cat = sqlCatalog.open(job.file) catch (e: sqlLex.SqlError) {
+    fail failed(e.message)
+  }
+  const sql = statementOf(job, cat)
+  const statement = sqlParse.parse(sql) catch (e: sqlLex.SqlError) {
+    fail failed(e.message)
+  }
+  if (statement.params > 0) {
+    fail failed(prompts.SQL_PARAMETERS)
+  }
+  const result = resultOf(statement, cat, job.offset + job.limit + 1, began) catch (e: sqlLex.SqlError) {
+    fail failed(e.message)
+  }
+  let rows: string[] = []
+  let index = 0
+  let used = 0
+  let more = false
+  for (const row of result.rows) {
+    index += 1
+    if (index <= job.offset) {
+      continue
+    }
+    if (rows.length >= job.limit) {
+      more = true
+      break
+    }
+    const text = `[${row.map(c => valueText(c)).join(",")}]`
+    const size = jsLength(text)
+    if (rows.length > 0 && used + size > job.room) {
+      more = true
+      break
+    }
+    let shown = `${index}\t${text}`
+    if (size > job.room) {
+      const file = artifactRow(job, text)
+      shown = `${index}\t[complete generated row: ${size} characters; Read(file_path: ${jsString(file)}) for the full value]`
+    }
+    rows.push(shown)
+    used += jsLength(shown)
+  }
+  return { columns: result.names, rows, more, sql }
+}

@@ -6,6 +6,8 @@ const MIN_INT = 0x8000000000000000
 
 const MAX_INT = 0x7fffffffffffffff
 
+const TWO63: float = 9.223372036854775808e18
+
 function isNull(c: Cell): bool {
   return c.kind == "null"
 }
@@ -114,10 +116,10 @@ function realToInt(r: float): int {
   if (Number.isNaN(r)) {
     return 0
   }
-  if (r <= -9223372036854775808.0) {
+  if (r <= -TWO63) {
     return MIN_INT
   }
-  if (r >= 9223372036854775807.0) {
+  if (r >= TWO63) {
     return MAX_INT
   }
   return Math.trunc(r)
@@ -323,10 +325,10 @@ function compareNumbers(a: Cell, b: Cell): int {
 }
 
 function compareIntReal(r: float, i: int): int {
-  if (r < -9223372036854775808.0) {
+  if (r < -TWO63) {
     return -1
   }
-  if (r >= 9223372036854775808.0) {
+  if (r >= TWO63) {
     return 1
   }
   const t = Math.trunc(r)
@@ -518,7 +520,7 @@ function negate(c: Cell): Cell {
     case "null":
       return c
     case "int":
-      return c.int == MIN_INT ? real(9223372036854775808.0) : whole(-c.int)
+      return c.int == MIN_INT ? real(TWO63) : whole(-c.int)
     case "real":
       return real(-c.real)
   }

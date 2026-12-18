@@ -4577,3 +4577,7 @@ const COMPUTER_PARSE_SCHEMA = "{\"type\":\"object\",\"properties\":{\"action\":{
 const SQLITE_QUERY_BOUND = "The query did not finish within 10 minutes and was ended. Narrow the statement, or run sqlite3 in Bash with a timeout of its own."
 
 const SQL_PARAMETERS = "SQL parameters have no values in this Read target; supply literal values in the statement."
+
+const SQLITE_LIVE_RESULT = "This is a live result, run again on continuation, not a snapshot."
+
+const SQLITE_REMOTE_COPY = "The database and any WAL were copied here before the query ran; continuation transfers them again."
