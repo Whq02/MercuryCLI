@@ -642,6 +642,99 @@ function posting(mut b: Board, p: Principal, input: Post, eventId: string, threa
   return { ok: true, reason: "", eventId, seq: event.seq, replay: false, unknownMentions: unknown, reach, note: held == "" ? cut : cut == "" ? held : `${held} ${cut}` }
 }
 
+type OwnerPost = { clientOpId: string, text: string, channel: string, target: string }
+type Channel = { kind: string, target: string }
+type OwnerReceipt = { ok: bool, reason: string, eventId: string, seq: int, replay: bool, channel: Channel, recipients: string[], candidates: string[] }
+
+function ownerRefused(reason: string, candidates: string[]): OwnerReceipt {
+  return { ok: false, reason, eventId: "", seq: 0, replay: false, channel: { kind: "", target: "" }, recipients: [], candidates }
+}
+
+function ownerPosting(mut b: Board, input: OwnerPost, eventId: string, threadSeed: string, now: int, stamp: string): OwnerReceipt {
+  const hash = hash.sha256Hex(json.stringify({ clientOpId: input.clientOpId, text: input.text, channel: input.channel, target: input.target }))
+  for (const prior of b.events) {
+    if (prior.agent == "owner" && prior.post.clientOpId == input.clientOpId) {
+      if (prior.payloadDigest != hash) {
+        return ownerRefused(prompts.BOARD_RETRY_TAKEN, [])
+      }
+      return { ok: true, reason: "", eventId: prior.eventId, seq: prior.seq, replay: true, channel: { kind: input.channel, target: prior.addresses.length > 0 ? prior.addresses[0] : "" }, recipients: prior.mentions, candidates: [] }
+    }
+  }
+  if (input.clientOpId == "" || input.clientOpId.length > 160) {
+    return ownerRefused(prompts.BOARD_RETRY_KEY, [])
+  }
+  if (input.text.trim() == "") {
+    return ownerRefused(prompts.BOARD_NEEDS_TEXT, [])
+  }
+  const seats = seatsOf(b)
+  const roster = seats.filter(seat => seat.agent != LEAD)
+  const target = input.target.startsWith("@") ? input.target.slice(1) : input.target
+  let recipients: Seat[] = []
+  let channel: Channel = { kind: "general", target: "" }
+  let address = "all"
+  if (input.channel == "general") {
+    recipients = roster
+  } else if (input.channel == "team") {
+    let labels: string[] = []
+    for (const seat of roster) {
+      if (seat.team != "" && !labels.includes(seat.team)) {
+        labels.push(seat.team)
+      }
+    }
+    const found = labels.filter(label => labelKey(label) == labelKey(target))
+    if (found.length == 0) {
+      return ownerRefused(prompts.BOARD_OWNER_NAME_TEAM, labels)
+    }
+    const captain = captainOf(b, found[0])
+    recipients = roster.filter(seat => captain != "" ? seat.agent == captain : seat.team == found[0])
+    channel = { kind: "team", target: found[0] }
+    address = found[0]
+  } else if (input.channel == "whisper") {
+    if (target.toLowerCase() == LEAD || target.toLowerCase() == "owner") {
+      return ownerRefused(prompts.BOARD_OWNER_PROMPT_FOR_MAIN, [])
+    }
+    recipients = roster.filter(seat => seat.agent == target || seat.name.toLowerCase() == target.toLowerCase())
+    if (recipients.length != 1) {
+      let candidates: string[] = []
+      for (const seat of recipients.length > 0 ? recipients : roster) {
+        candidates.push(roster.filter(other => other.name.toLowerCase() == seat.name.toLowerCase()).length > 1 ? `${seat.name} (${seat.agent})` : seat.name)
+      }
+      return ownerRefused(prompts.BOARD_OWNER_NAME_ONE, candidates)
+    }
+    channel = { kind: "whisper", target: recipients[0].name }
+    address = recipients[0].name
+  } else {
+    return ownerRefused(prompts.BOARD_OWNER_CHANNELS, [])
+  }
+  let mentions = [LEAD]
+  for (const seat of recipients) {
+    if (!mentions.includes(seat.agent)) {
+      mentions.push(seat.agent)
+    }
+  }
+  const post: Post = { clientOpId: input.clientOpId, kind: "ask", text: input.text, threadId: threadSeed, replyTo: "", corrects: "", taskId: "", about: "", mentions: [], relatedTasks: [], files: [], refs: [], lifecycle: noLifecycle() }
+  const event = append(b, {
+    post, seq: 0, eventId, agent: "owner", authorName: "owner", team: "", captain: false, authorRole: "owner", addresses: [address, LEAD], mentions,
+    recipients: seats.filter(seat => seat.agent == LEAD || recipients.some(one => one.agent == seat.agent)), unknownMentions: [], taskId: "",
+    createdAt: stamp, at: now, payloadDigest: hash, threadId: threadSeed, mirror: false, author: "owner"
+  })
+  const waiting = wakeTargets(b, event, seats)
+  let everyone: string[] = []
+  for (const agent of mentions.concat(waiting)) {
+    if (!everyone.includes(agent)) {
+      everyone.push(agent)
+    }
+  }
+  for (const recipient of everyone) {
+    b.deliveries.push({ recipient, event: eventId, seq: event.seq, mode: recipient == LEAD || waiting.includes(recipient) ? "mention-wake-body" : "mention-body", state: "pending" })
+  }
+  return { ok: true, reason: "", eventId, seq: event.seq, replay: false, channel, recipients: mentions, candidates: [] }
+}
+
+door function postOwner(input: OwnerPost, eventId: string, threadSeed: string, now: int, stamp: string): OwnerReceipt {
+  return ownerPosting(board, input, eventId, threadSeed, now, stamp)
+}
+
 function reading(mut b: Board, p: Principal, input: Read, packetId: string): Packet {
   const top = input.snapshot >= 0 && input.snapshot < latest(b) ? input.snapshot : latest(b)
   let joined = 0

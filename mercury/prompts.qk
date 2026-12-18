@@ -2937,3 +2937,13 @@ function rtfTruncatedBinary(path: string): string { return `${path}: truncated R
 function zipTruncatedDirectory(path: string): string { return `${path}: truncated ZIP; central directory is missing.` }
 function documentNotRegular(path: string): string { return `${path}: not a regular file.` }
 function documentOverContainerLimit(path: string): string { return `${path}: document exceeds the 16 MiB container limit. Split the document and read one part at a time.` }
+
+const BOARD_OWNER_NO_WAVE = "No live wave; /swarm on opens it."
+
+const BOARD_OWNER_NAME_TEAM = "Name one team on the board."
+
+const BOARD_OWNER_PROMPT_FOR_MAIN = "Use the prompt line for main."
+
+const BOARD_OWNER_NAME_ONE = "Name one enrolled crewmate."
+
+const BOARD_OWNER_CHANNELS = "Use general, team or whisper."
