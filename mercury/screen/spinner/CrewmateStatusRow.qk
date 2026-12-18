@@ -76,7 +76,7 @@ function CrewmateStatusRow(crewmate: useCrewmateView.CrewmateInView, compact: bo
   const waitingOrIdle = facts != null && (operatorPaused || facts.state == "idle" || facts.pendingAsks > 0 || facts.wait != null)
   const working = facts == null || (facts.running && !waitingOrIdle)
   if (facts == null || working) {
-    return Spinner.SpinnerWithVerb(crewmateTurnFacts(facts), useMercuryTokens.theme(), now, columns, inWorkCapsule || compact)
+    return Spinner.SpinnerWithVerb(crewmateTurnFacts(facts), useMercuryTokens.theme(), now, columns, inWorkCapsule || compact, false)
   }
   const tokens = useMercuryTokens.tokens()
   const shown = staticRowPresentation(facts, operatorPaused, tokens)
