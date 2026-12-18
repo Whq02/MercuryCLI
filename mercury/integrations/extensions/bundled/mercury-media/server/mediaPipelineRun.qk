@@ -1,0 +1,1023 @@
+failure PipelineFailed { errors: mediaChecks.PipelineIssue[] }
+
+const ENVELOPE = "{\"type\":\"object\",\"properties\":{\"version\":{\"const\":1},\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":256},\"steps\":{\"type\":\"array\",\"minItems\":1,\"items\":{}}},\"required\":[\"version\",\"name\",\"steps\"],\"additionalProperties\":false}"
+const STEP_ENVELOPE = "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"pattern\":\"^[A-Za-z][A-Za-z0-9._-]{0,127}$\"},\"kind\":{\"type\":\"string\"},\"inputs\":{\"type\":\"record\"}},\"required\":[\"id\",\"kind\",\"inputs\"],\"additionalProperties\":false}"
+const STEP_KINDS = ["generate", "edit", "control", "upscale", "downsize", "palette", "sheet", "file", "output"]
+const RENDERS = ["generate", "edit", "control"]
+const RUN_RECORD = regex.compile("\\Apipeline-[a-f0-9-]{36}\\.json\\z", "")
+const REMOTE = regex.compile("\\Ahttps?:", "i")
+
+type Loaded = { document: json.Value, path: string | null, project: string }
+
+type Prepared = { loaded: Loaded, expanded: json.Value }
+
+type StepResult = { outputs: json.Value, model: json.Value, seed: json.Value, paths: string[] }
+
+type Previous = { path: string, record: json.Value }
+
+type StepNote = { startedAt: string, ticks: int, inputHash: string, settings: json.Value }
+
+type Run = { root: string, loaded: Loaded, expanded: json.Value, step: string | null, resume: string | null, dir: string, runId: string, job: string, data: mediaCatalogue.MediaCatalogue, d: mediaRuntime.Deadline }
+
+function failed(message: string): mediaSettings.MediaFailed {
+  return { message }
+}
+
+function joined(base: string, name: string): string uses files {
+  return paths.join(filesPath.style(), base, name)
+}
+
+function at(row: json.Value, key: string): json.Value {
+  return wirecore.at(row, key)
+}
+
+function present(row: json.Value, key: string): bool {
+  return row != null && row.kind == "map" && row.map.has(key)
+}
+
+function text(row: json.Value, key: string): string | null {
+  const value = at(row, key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function intAt(row: json.Value, key: string): int | null {
+  const value = at(row, key)
+  return value != null && value.kind == "int" ? value : null
+}
+
+function map(entries: Map<string, json.Value>): json.Value {
+  return { kind: "map", map: entries }
+}
+
+function strings(items: string[]): json.Value {
+  let out: json.Value[] = []
+  for (const item of items) {
+    out.push(item)
+  }
+  return { kind: "list", list: out }
+}
+
+function copy(row: json.Value): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  if (row != null && row.kind == "map") {
+    for (const [key, value] of row.map) {
+      out.set(key, value)
+    }
+  }
+  return out
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return float(`${value}`)
+  }
+  return value.kind == "decimal" ? float(value.literal) : null
+}
+
+function falsy(value: json.Value): bool {
+  if (value == null) {
+    return true
+  }
+  if (value.kind == "bool") {
+    return !value.bool
+  }
+  if (value.kind == "string") {
+    return value.string == ""
+  }
+  if (value.kind == "int" || value.kind == "decimal") {
+    return (numberOf(value) ?? 0.0) == 0.0
+  }
+  return false
+}
+
+function spelled(row: json.Value, key: string): string {
+  return present(row, key) ? mediaGeneration.shown(at(row, key)) : "undefined"
+}
+
+function same(a: json.Value, b: json.Value): bool {
+  return json.stringify(a) == json.stringify(b)
+}
+
+function isReference(value: json.Value): bool {
+  return value != null && value.kind == "map" && value.map.has("step")
+}
+
+function canonical(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  if (value.kind == "list") {
+    return `[${value.list.map(item => canonical(item)).join(",")}]`
+  }
+  if (value.kind == "map") {
+    let keys: string[] = []
+    for (const key of value.map.keys()) {
+      keys.push(key)
+    }
+    keys.sort()
+    return `{${keys.map(key => `${json.stringify(key)}:${canonical(value.map.get(key))}`).join(",")}}`
+  }
+  if (value.kind == "decimal") {
+    return mediaGeneration.shown(value)
+  }
+  return json.stringify(value)
+}
+
+function pipelineHash(value: json.Value): string {
+  return hash.sha256Hex(canonical(value))
+}
+
+function issue(step: string | null, field: string, code: string, message: string): mediaChecks.PipelineIssue {
+  return { step, field, code, message }
+}
+
+function issuesJson(errors: mediaChecks.PipelineIssue[]): json.Value {
+  let rows: json.Value[] = []
+  for (const row of errors) {
+    let out: Map<string, json.Value> = new Map()
+    out.set("step", row.step == null ? null : row.step ?? "")
+    out.set("field", row.field)
+    out.set("code", row.code)
+    out.set("message", row.message)
+    rows.push(map(out))
+  }
+  return { kind: "list", list: rows }
+}
+
+function stepSchema(kind: string): json.Value {
+  const schema = wirecore.parse(prompts.MEDIA_PIPELINE_SCHEMA)
+  for (const arm of wirecore.list(at(at(at(schema, "properties"), "steps"), "items"), "oneOf")) {
+    if (text(at(at(arm, "properties"), "kind"), "const") == kind) {
+      return at(at(arm, "properties"), "inputs")
+    }
+  }
+  return null
+}
+
+function walk(item: json.Value, field: string, kind: string, seen: string[], ids: json.Value[], name: string, mut errors: mediaChecks.PipelineIssue[]) {
+  if (isReference(item)) {
+    const step = at(item, "step")
+    const known = step != null && step.kind == "string" && seen.includes(step.string)
+    if (!known) {
+      const words = spelled(item, "step")
+      errors.push(issue(name, field, "invalid_reference", ids.some(id => same(id, step)) ? prompts.mediaEarlierStep(words) : prompts.mediaUnknownReference(words)))
+    }
+    const expected = kind == "sheet" && field == "inputs.images" ? "images" : "image"
+    if (text(item, "output") != expected) {
+      errors.push(issue(name, `${field}.output`, "reference_type", prompts.mediaReferenceType(expected, spelled(item, "output"))))
+    }
+    return
+  }
+  if (item != null && item.kind == "list") {
+    for (let n = 0; n < item.list.length; n += 1) {
+      walk(item.list[n], `${field}.${n}`, kind, seen, ids, name, errors)
+    }
+  } else if (item != null && item.kind == "map") {
+    for (const [key, value] of item.map) {
+      walk(value, `${field}.${key}`, kind, seen, ids, name, errors)
+    }
+  }
+}
+
+function validatePipeline(value: json.Value): mediaChecks.PipelineIssue[] {
+  let errors: mediaChecks.PipelineIssue[] = []
+  mediaChecks.checkPipelineValue(null, [], value, true, wirecore.parse(ENVELOPE), errors)
+  const listed = at(value, "steps")
+  const steps = value != null && value.kind == "map" && listed != null && listed.kind == "list" ? listed.list : []
+  let seen: string[] = []
+  let ids: json.Value[] = []
+  for (const raw of steps) {
+    ids.push(raw != null && raw.kind == "map" ? at(raw, "id") : null)
+  }
+  const envelope = wirecore.parse(STEP_ENVELOPE)
+  for (let index = 0; index < steps.length; index += 1) {
+    const raw = steps[index]
+    const name = text(raw, "id") ?? `#${index + 1}`
+    mediaChecks.checkPipelineValue(name, [], raw, true, envelope, errors)
+    if (raw == null || raw.kind != "map") {
+      continue
+    }
+    if (seen.includes(name)) {
+      errors.push(issue(name, "id", "duplicate_step", prompts.mediaRepeatedStep(name)))
+    }
+    const kind = text(raw, "kind") ?? ""
+    const schema = STEP_KINDS.includes(kind) ? stepSchema(kind) : null
+    if (schema == null) {
+      errors.push(issue(name, "kind", "unknown_kind", prompts.mediaUnknownKind(spelled(raw, "kind"))))
+    } else {
+      const inputs = at(raw, "inputs")
+      mediaChecks.checkPipelineValue(name, ["inputs"], inputs, present(raw, "inputs"), schema, errors)
+      if (inputs != null && (inputs.kind == "map" || inputs.kind == "list")) {
+        if (RENDERS.includes(kind)) {
+          if (falsy(at(inputs, "prompt"))) {
+            errors.push(issue(name, "inputs.prompt", "missing_input", prompts.MEDIA_GIVE_PROMPT))
+          }
+          if (falsy(at(inputs, "reference_image")) && (present(inputs, "strength") || present(inputs, "mask"))) {
+            errors.push(issue(name, "inputs.reference_image", "missing_input", prompts.MEDIA_STRENGTH_MASK))
+          }
+          if (!falsy(at(inputs, "upscaler")) && !((numberOf(at(inputs, "upscale")) ?? 0.0) > 1.0)) {
+            errors.push(issue(name, "inputs.upscaler", "incompatible_input", prompts.MEDIA_UPSCALER_FACTOR))
+          }
+          const columns = numberOf(at(at(inputs, "sheet"), "columns"))
+          if (columns != null && columns > (numberOf(at(inputs, "count")) ?? 1.0)) {
+            errors.push(issue(name, "inputs.sheet.columns", "incompatible_input", prompts.MEDIA_SHEET_COUNT))
+          }
+        }
+        const images = at(inputs, "images")
+        const columns = numberOf(at(inputs, "columns"))
+        if (kind == "sheet" && images != null && images.kind == "list" && columns != null && columns > float(`${images.list.length}`)) {
+          errors.push(issue(name, "inputs.columns", "incompatible_input", prompts.MEDIA_SHEET_IMAGE_COUNT))
+        }
+        walk(inputs, "inputs", kind, seen, ids, name, errors)
+      }
+    }
+    seen.push(name)
+  }
+  return errors
+}
+
+function assertPipeline(value: json.Value): json.Value fails PipelineFailed {
+  const errors = validatePipeline(value)
+  if (errors.length > 0) {
+    fail PipelineFailed { errors }
+  }
+  return value
+}
+
+function loadPipeline(value: json.Value, given: string | null): Loaded uses files, shell fails mediaSettings.MediaFailed | PipelineFailed {
+  let document = value
+  let project = given
+  let path: string | null = null
+  if (value != null && value.kind == "string") {
+    const style = filesPath.style()
+    if (!paths.isAbsolute(style, value.string) && project == null) {
+      fail failed(prompts.MEDIA_PIPELINE_PATH)
+    }
+    const full = paths.join(style, project ?? filesCwd.getOriginalCwd(), value.string)
+    path = full
+    const body = files.read(full) catch {
+      e => fail failed(prompts.mediaPipelineUnreadable(full))
+    }
+    document = wirecore.parse(body)
+    if (document == null) {
+      fail PipelineFailed { errors: [issue(null, "", "invalid_json", prompts.MEDIA_PIPELINE_NOT_JSON)] }
+    }
+    if (project == null) {
+      project = paths.dirname(style, full)
+    }
+  }
+  assertPipeline(document)
+  return { document, path, project: project == null ? "" : mediaStorage.realOf(project ?? "") }
+}
+
+function generationSettings(input: json.Value, fallback: string, data: mediaCatalogue.MediaCatalogue): json.Value fails mediaSettings.MediaFailed {
+  const id = text(input, "model") ?? fallback
+  const model = data.models.find(row => row.id == id && row.kind == "image" && row.control == null && row.upscaler == null)
+  if (model == null) {
+    fail failed(prompts.mediaUnknownImageModel(present(input, "model") ? spelled(input, "model") : fallback))
+  }
+  let out = copy(input)
+  out.set("model", model.id)
+  out.set("width", at(input, "width") ?? model.width ?? 1024)
+  out.set("height", at(input, "height") ?? model.height ?? 1024)
+  out.set("steps", at(input, "steps") ?? model.steps)
+  const cfg = at(input, "cfg") ?? at(model.row, "cfg")
+  if (cfg != null) {
+    out.set("cfg", cfg)
+  }
+  out.set("downsize", at(input, "downsize") ?? model.downsize ?? 1)
+  return map(out)
+}
+
+function validatePipelineModels(document: json.Value, fallback: string, data: mediaCatalogue.MediaCatalogue) fails PipelineFailed {
+  let errors: mediaChecks.PipelineIssue[] = []
+  for (const step of wirecore.list(document, "steps")) {
+    const name = text(step, "id") ?? ""
+    const inputs = at(step, "inputs")
+    if (RENDERS.includes(text(step, "kind") ?? "")) {
+      const resolved = catch generationSettings(inputs, fallback, data)
+      if (!resolved.ok) {
+        errors.push(issue(name, "inputs.model", "unsupported_setting", resolved.failure.message))
+      } else {
+        const model = data.models.find(row => row.id == text(resolved.value, "model"))
+        if (model != null) {
+          for (const dimension of ["width", "height"]) {
+            if ((intAt(resolved.value, dimension) ?? 0) % model.multiple != 0) {
+              errors.push(issue(name, `inputs.${dimension}`, "unsupported_setting", prompts.mediaMultiple(model.id, model.multiple)))
+            }
+          }
+          const sigmas = at(model.row, "sigmas")
+          if (sigmas != null && sigmas.kind == "list" && !present(inputs, "scheduler") && intAt(resolved.value, "steps") != sigmas.list.length - 1) {
+            errors.push(issue(name, "inputs.steps", "unsupported_setting", prompts.MEDIA_FIXED_SIGMAS))
+          }
+          const control = at(inputs, "control")
+          if (control != null) {
+            const row = catch mediaServer.controlModel(model, text(control, "kind") ?? "", data)
+            if (!row.ok) {
+              errors.push(issue(name, "inputs.control.kind", "unsupported_setting", row.failure.message))
+            }
+          }
+        }
+      }
+    }
+    const upscaler = text(inputs, "upscaler")
+    if (upscaler != null && upscaler != "" && !data.models.some(row => row.upscaler != null && row.id == upscaler)) {
+      errors.push(issue(name, "inputs.upscaler", "unsupported_setting", prompts.mediaUnknownUpscaler(upscaler)))
+    }
+  }
+  if (errors.length > 0) {
+    fail PipelineFailed { errors }
+  }
+}
+
+function prepare(where: string, input: json.Value, cwd: string): Prepared uses files, shell fails mediaSettings.MediaFailed | PipelineFailed {
+  const data = mediaStorage.loadCatalog(where)
+  const loaded = loadPipeline(at(input, "pipeline"), mediaStorage.projectDirectory(text(input, "cwd"), cwd))
+  const expanded = assertPipeline(loaded.document)
+  validatePipelineModels(expanded, mediaConfig.readMediaConfig(where).imageModel, data)
+  return { loaded, expanded }
+}
+
+function describeSteps(document: json.Value): json.Value {
+  let rows: json.Value[] = []
+  for (const step of wirecore.list(document, "steps")) {
+    let out = copy(step)
+    out.set("outputs", strings(["image", "images"]))
+    rows.push(map(out))
+  }
+  return { kind: "list", list: rows }
+}
+
+function indexOf(document: json.Value, step: string | null): int {
+  if (step == null) {
+    return 0
+  }
+  const steps = wirecore.list(document, "steps")
+  for (let i = 0; i < steps.length; i += 1) {
+    if (text(steps[i], "id") == step) {
+      return i
+    }
+  }
+  return -1
+}
+
+function stepIndex(document: json.Value, step: string | null): int fails PipelineFailed {
+  const index = indexOf(document, step)
+  if (index >= 0) {
+    return index
+  }
+  fail PipelineFailed { errors: [issue(step, "step", "unknown_step", prompts.mediaUnknownStart(step ?? ""))] }
+}
+
+function invalid(errors: mediaChecks.PipelineIssue[]): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("valid", false)
+  out.set("errors", issuesJson(errors))
+  return mediaServer.answer(map(out))
+}
+
+function prepared(where: string, input: json.Value, cwd: string, describe: bool): json.Value uses files, shell fails mediaSettings.MediaFailed | PipelineFailed {
+  const ready = prepare(where, input, cwd)
+  let out: Map<string, json.Value> = new Map()
+  out.set("valid", true)
+  out.set("errors", { kind: "list", list: [] })
+  out.set("pipelineHash", pipelineHash(ready.loaded.document))
+  out.set("pipeline", ready.expanded)
+  if (describe) {
+    out.set("steps", describeSteps(ready.expanded))
+  }
+  return mediaServer.answer(map(out))
+}
+
+function validateTool(where: string, input: json.Value, cwd: string): json.Value uses files, shell fails mediaSettings.MediaFailed {
+  try {
+    return prepared(where, input, cwd, false)
+  } catch (e: PipelineFailed) {
+    return invalid(e.errors)
+  }
+}
+
+function describeTool(where: string, input: json.Value, cwd: string): json.Value uses files, shell fails mediaSettings.MediaFailed {
+  if (at(input, "pipeline") == null) {
+    let out: Map<string, json.Value> = new Map()
+    out.set("version", 1)
+    out.set("schema", wirecore.parse(prompts.MEDIA_PIPELINE_SCHEMA))
+    out.set("stepKinds", strings(STEP_KINDS))
+    return mediaServer.answer(map(out))
+  }
+  try {
+    return prepared(where, input, cwd, true)
+  } catch (e: PipelineFailed) {
+    return invalid(e.errors)
+  }
+}
+
+function runTool(where: string, input: json.Value, cwd: string): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  try {
+    return started(where, input, cwd)
+  } catch (e: PipelineFailed) {
+    return mediaServer.errored(invalid(e.errors))
+  }
+}
+
+function started(where: string, input: json.Value, cwd: string): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed | PipelineFailed {
+  const ready = prepare(where, input, cwd)
+  const step = text(input, "step")
+  const resume = text(input, "resume")
+  stepIndex(ready.expanded, step)
+  if (resume != null && step == null) {
+    fail PipelineFailed { errors: [issue(null, "resume", "incompatible_input", prompts.MEDIA_RESUME_STEP)] }
+  }
+  const hashed = pipelineHash(ready.loaded.document)
+  if (at(input, "dry") != null && at(input, "dry").kind == "bool" && at(input, "dry").bool) {
+    let out: Map<string, json.Value> = new Map()
+    out.set("dry", true)
+    out.set("valid", true)
+    out.set("pipelineHash", hashed)
+    out.set("pipeline", ready.expanded)
+    out.set("steps", describeSteps(ready.expanded))
+    if (step != null) {
+      out.set("step", step ?? "")
+    }
+    return mediaServer.answer(map(out))
+  }
+  if (ready.loaded.project == "") {
+    fail failed(prompts.MEDIA_PIPELINE_PROJECT)
+  }
+  const dir = mediaStorage.outputDirectory(ready.loaded.project, null)
+  const runId = uuid.randomUUID()
+  const recordPath = joined(dir, `pipeline-${runId}.json`)
+  let metadata: Map<string, json.Value> = new Map()
+  metadata.set("name", text(ready.loaded.document, "name") ?? "")
+  metadata.set("hash", hashed)
+  if (ready.loaded.path != null) {
+    metadata.set("path", ready.loaded.path ?? "")
+  }
+  if (step != null) {
+    metadata.set("step", step ?? "")
+  }
+  metadata.set("recordPath", recordPath)
+  const config = mediaConfig.readMediaConfig(where)
+  let model: json.Value = config.imageModel
+  for (const each of wirecore.list(ready.expanded, "steps")) {
+    if (RENDERS.includes(text(each, "kind") ?? "")) {
+      model = at(at(each, "inputs"), "model") ?? config.imageModel
+      break
+    }
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("model", model)
+  fields.set("kind", "image")
+  fields.set("outputPath", recordPath)
+  fields.set("pipeline", map(metadata))
+  const data = mediaStorage.loadCatalog(where)
+  function work(jobId: string): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+    const run: Run = { root: where, loaded: ready.loaded, expanded: ready.expanded, step, resume, dir, runId, job: jobId, data, d: { job: jobId, until: 0 } }
+    return executePipeline(run, metadata)
+  }
+  const submitted = mediaJobs.submit(where, fields, work)
+  const wait = at(input, "wait")
+  if (wait != null && wait.kind == "bool" && wait.bool) {
+    return mediaServer.jobResult(mediaJobs.result(where, text(submitted, "jobId") ?? "", 86400.0))
+  }
+  let out = copy(submitted)
+  out.set("pipeline", map(metadata))
+  return mediaServer.answer(map(out))
+}
+
+function resolveInputs(value: json.Value, outputs: Map<string, json.Value>): json.Value fails mediaSettings.MediaFailed {
+  if (isReference(value)) {
+    const step = spelled(value, "step")
+    const output = spelled(value, "output")
+    const found = at(outputs.get(step), output)
+    if (found == null) {
+      fail failed(prompts.mediaNoOutput(output, step))
+    }
+    return found
+  }
+  if (value != null && value.kind == "list") {
+    let out: json.Value[] = []
+    for (const item of value.list) {
+      out.push(resolveInputs(item, outputs))
+    }
+    return { kind: "list", list: out }
+  }
+  if (value != null && value.kind == "map") {
+    let out: Map<string, json.Value> = new Map()
+    for (const [key, item] of value.map) {
+      out.set(key, resolveInputs(item, outputs))
+    }
+    return map(out)
+  }
+  return value
+}
+
+function fileRow(data: mediaCatalogue.MediaCatalogue, path: string): json.Value {
+  return data.files.find(file => file.path == path)?.row
+}
+
+function fingerprint(run: Run, step: json.Value, resolved: json.Value): string uses files fails mediaSettings.MediaFailed {
+  let digests: Map<string, json.Value> = new Map()
+  let wanted: json.Value[] = []
+  if (text(step, "kind") == "file") {
+    wanted.push(at(resolved, "path"))
+  }
+  for (const key of ["image", "reference_image", "mask", "palette"]) {
+    wanted.push(at(resolved, key))
+  }
+  for (const image of wirecore.list(resolved, "images")) {
+    wanted.push(image)
+  }
+  if (at(resolved, "control") != null) {
+    wanted.push(at(at(resolved, "control"), "image"))
+  }
+  for (const item of wirecore.list(resolved, "loras").concat(wirecore.list(resolved, "embeddings"))) {
+    wanted.push(at(item, "path"))
+  }
+  for (const path of wanted) {
+    if (path == null || path.kind != "string" || regex.test(REMOTE, path.string)) {
+      continue
+    }
+    const full = paths.join(filesPath.style(), run.loaded.project, path.string)
+    digests.set(full, mediaWeights.sha256Of(full))
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("kind", at(step, "kind"))
+  out.set("resolved", resolved)
+  out.set("files", map(digests))
+  out.set("runtime", run.data.runtime.tag)
+  const model = run.data.models.find(row => row.id == text(resolved, "model"))
+  if (model != null) {
+    out.set("model", model.row)
+    let weights: json.Value[] = []
+    for (const path of model.slots.values()) {
+      weights.push(fileRow(run.data, path))
+    }
+    out.set("weights", { kind: "list", list: weights })
+  }
+  const upscaler = text(resolved, "upscaler")
+  let upscalers: json.Value[] = []
+  if ((upscaler != null && upscaler != "") || text(step, "kind") == "upscale" || (intAt(resolved, "upscale") ?? 0) > 1) {
+    for (const row of run.data.models) {
+      if (row.upscaler != null && (upscaler == null || upscaler == "" || row.id == upscaler)) {
+        let pair: Map<string, json.Value> = new Map()
+        pair.set("row", row.row)
+        pair.set("file", fileRow(run.data, row.slots.get("upscale_model") ?? ""))
+        upscalers.push(map(pair))
+      }
+    }
+  }
+  out.set("upscalers", { kind: "list", list: upscalers })
+  let controls: json.Value[] = []
+  const control = at(resolved, "control")
+  if (control != null && model != null) {
+    const row = mediaServer.controlModel(model, text(control, "kind") ?? "", run.data)
+    let pair: Map<string, json.Value> = new Map()
+    pair.set("row", row.row)
+    pair.set("file", fileRow(run.data, row.slots.get("control_net") ?? ""))
+    controls.push(map(pair))
+  }
+  out.set("controls", { kind: "list", list: controls })
+  return pipelineHash(map(out))
+}
+
+function inDirectory(dir: string, path: string): bool uses files {
+  const style = filesPath.style()
+  const rel = paths.relative(style, dir, path) ?? ""
+  return rel != "" && rel != ".." && !rel.startsWith(files.system() == "windows" ? "..\\" : "../") && !paths.isAbsolute(style, rel)
+}
+
+function reusable(row: json.Value, dir: string): bool uses files {
+  const status = text(row, "status")
+  const outputs = at(row, "outputs")
+  const kept = wirecore.list(row, "files")
+  if ((status != "completed" && status != "reused") || outputs == null || kept.length == 0) {
+    return false
+  }
+  let known: string[] = []
+  for (const file of kept) {
+    known.push(text(file, "path") ?? "")
+  }
+  let wanted: json.Value[] = [at(outputs, "image")]
+  for (const image of wirecore.list(outputs, "images")) {
+    wanted.push(image)
+  }
+  if (!wanted.every(path => path != null && path.kind == "string" && known.includes(path.string))) {
+    return false
+  }
+  for (const file of kept) {
+    const path = text(file, "path") ?? ""
+    const real = catch files.realpath(path)
+    if (!real.ok || !inDirectory(dir, real.value)) {
+      return false
+    }
+    const digest = catch files.digest(path)
+    if (!digest.ok || digest.value != text(file, "sha256")) {
+      return false
+    }
+  }
+  return true
+}
+
+function compatible(record: json.Value, loaded: Loaded): bool {
+  const pipeline = at(record, "pipeline")
+  const steps = at(record, "steps")
+  const sameSource = loaded.path != null ? text(pipeline, "path") == loaded.path : text(pipeline, "path") == null && text(pipeline, "name") == text(loaded.document, "name")
+  return intAt(record, "version") == 1 && sameSource && steps != null && steps.kind == "list"
+}
+
+function previousRecord(dir: string, loaded: Loaded, resume: string | null): Previous | null uses files fails mediaSettings.MediaFailed {
+  if (resume != null) {
+    const path = paths.join(filesPath.style(), loaded.project, resume ?? "")
+    const record = mediaConfig.readJson(path)
+    if (record == null || !compatible(record, loaded)) {
+      fail failed(prompts.MEDIA_RESUME_RECORD)
+    }
+    return { path, record }
+  }
+  const names = files.list(dir) catch {
+    e => fail failed(prompts.mediaNoSuchFile("scandir", dir))
+  }
+  let best: Previous | null = null
+  for (const entry of names) {
+    if (!regex.test(RUN_RECORD, entry.name)) {
+      continue
+    }
+    const path = joined(dir, entry.name)
+    const record = mediaConfig.readJson(path)
+    if (record == null || !compatible(record, loaded)) {
+      continue
+    }
+    if (best == null || (text(record, "startedAt") ?? "") > (text(best?.record ?? null, "startedAt") ?? "")) {
+      best = { path, record }
+    }
+  }
+  return best
+}
+
+function seconds(started: int): json.Value uses clock {
+  const elapsed: float = clock.ticks() - started
+  return { kind: "decimal", literal: `${elapsed / 1000000000.0}` }
+}
+
+function executePipeline(run: Run, metadata: Map<string, json.Value>): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const from = indexOf(run.expanded, run.step)
+  const hashed = pipelineHash(run.loaded.document)
+  const recordPath = joined(run.dir, `pipeline-${run.runId}.json`)
+  const previous = run.step != null ? previousRecord(run.dir, run.loaded, run.resume) : null
+  const config = mediaConfig.readMediaConfig(run.root)
+  let pipeline: Map<string, json.Value> = new Map()
+  pipeline.set("name", text(run.loaded.document, "name") ?? "")
+  pipeline.set("hash", hashed)
+  if (run.loaded.path != null) {
+    pipeline.set("path", run.loaded.path ?? "")
+  }
+  let record: Map<string, json.Value> = new Map()
+  record.set("version", 1)
+  record.set("runId", run.runId)
+  record.set("pipeline", map(pipeline))
+  record.set("pipelineHash", hashed)
+  record.set("document", run.loaded.document)
+  record.set("expandedDocument", run.expanded)
+  record.set("startedAt", dates.iso(clock.now()))
+  record.set("status", "running")
+  if (run.step != null) {
+    record.set("fromStep", run.step ?? "")
+  }
+  let stepRows: json.Value[] = []
+  let outputPaths: json.Value[] = []
+  record.set("steps", { kind: "list", list: [] })
+  record.set("outputs", { kind: "list", list: [] })
+  mediaStorage.saveOutput(run.dir, "pipeline", `${slowOperations.jsonStringify(map(record), 2)}\n`, "json", run.runId)
+  const started = clock.ticks()
+  let outputs: Map<string, json.Value> = new Map()
+  let last: json.Value = null
+  const steps = wirecore.list(run.expanded, "steps")
+  let failure = ""
+  for (let index = 0; index < steps.length && failure == ""; index += 1) {
+    const step = steps[index]
+    let noted: StepNote = { startedAt: dates.iso(clock.now()), ticks: clock.ticks(), inputHash: "", settings: map(new Map()) }
+    const outcome = catch ranStep(run, metadata, step, index, from, previous, config, outputs, recordPath, noted)
+    if (outcome.ok) {
+      last = outcome.value
+      outputs.set(text(step, "id") ?? "", at(last, "outputs"))
+      stepRows.push(last)
+      if (text(step, "kind") == "output") {
+        outputPaths.push(at(at(last, "outputs"), "image"))
+      }
+    } else {
+      failure = prompts.mediaStepFailed(text(step, "id") ?? "", text(step, "kind") ?? "", outcome.failure.message)
+      let row: Map<string, json.Value> = new Map()
+      row.set("id", at(step, "id"))
+      row.set("kind", at(step, "kind"))
+      row.set("inputHash", noted.inputHash)
+      row.set("status", mediaRuntime.aborted(run.d) ? "cancelled" : "failed")
+      row.set("settings", noted.settings)
+      row.set("model", at(noted.settings, "model"))
+      row.set("seed", at(noted.settings, "seed"))
+      row.set("startedAt", noted.startedAt)
+      row.set("finishedAt", dates.iso(clock.now()))
+      row.set("wallSeconds", seconds(noted.ticks))
+      row.set("error", failure)
+      stepRows.push(map(row))
+    }
+    record.set("steps", { kind: "list", list: stepRows })
+    record.set("outputs", { kind: "list", list: outputPaths })
+    if (failure == "") {
+      mediaConfig.writeJson(recordPath, map(record))
+    }
+  }
+  if (failure == "") {
+    record.set("status", "completed")
+    if (outputPaths.length == 0 && at(last, "outputs") != null) {
+      outputPaths.push(at(at(last, "outputs"), "image"))
+      record.set("outputs", { kind: "list", list: outputPaths })
+    }
+  } else {
+    record.set("status", mediaRuntime.aborted(run.d) ? "cancelled" : "failed")
+    record.set("error", failure)
+  }
+  record.set("finishedAt", dates.iso(clock.now()))
+  record.set("wallSeconds", seconds(started))
+  mediaConfig.writeJson(recordPath, map(record))
+  if (failure != "") {
+    fail failed(failure)
+  }
+  const path = outputPaths.length > 0 ? outputPaths[outputPaths.length - 1] : null
+  let rendered: json.Value = null
+  for (let i = stepRows.length - 1; i >= 0 && rendered == null; i -= 1) {
+    if (at(stepRows[i], "model") != null && at(stepRows[i], "seed") != null) {
+      rendered = stepRows[i]
+    }
+  }
+  const finalPath = path != null && path.kind == "string" ? path.string : ""
+  let shown = copy(map(pipeline))
+  if (run.step != null) {
+    shown.set("step", run.step ?? "")
+  }
+  shown.set("recordPath", recordPath)
+  let out: Map<string, json.Value> = new Map()
+  out.set("path", finalPath)
+  out.set("previewPath", mediaServer.previewFile(finalPath, "image"))
+  out.set("model", at(rendered, "model"))
+  out.set("seed", at(rendered, "seed"))
+  out.set("pipeline", map(shown))
+  out.set("recordPath", recordPath)
+  out.set("outputs", { kind: "list", list: outputPaths })
+  out.set("steps", { kind: "list", list: stepRows })
+  out.set("wallSeconds", at(record, "wallSeconds"))
+  return map(out)
+}
+
+function ranStep(run: Run, metadata: Map<string, json.Value>, step: json.Value, index: int, from: int, previous: Previous | null, config: mediaConfig.MediaConfig, outputs: Map<string, json.Value>, recordPath: string, mut noted: StepNote): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const ticks = noted.ticks
+  const startedAt = noted.startedAt
+  const id = text(step, "id") ?? ""
+  const kind = text(step, "kind") ?? ""
+  mediaRuntime.checkAborted(run.d)
+  let shown = copy(map(metadata))
+  shown.set("step", id)
+  let result: Map<string, json.Value> = new Map()
+  result.set("pipeline", map(shown))
+  result.set("recordPath", recordPath)
+  let update: Map<string, json.Value> = new Map()
+  update.set("status", "running")
+  update.set("stage", kind)
+  update.set("result", map(result))
+  update.set("pipeline", map(shown))
+  mediaJobs.update(run.root, run.job, update, [])
+  let resolved = resolveInputs(at(step, "inputs"), outputs)
+  noted.settings = resolved
+  if (RENDERS.includes(kind)) {
+    resolved = generationSettings(resolved, config.imageModel, run.data)
+    noted.settings = resolved
+  }
+  if (kind == "upscale" || (intAt(resolved, "upscale") ?? 0) > 1) {
+    let width = 0
+    let height = 0
+    if (kind == "upscale") {
+      const raster = mediaPng.decodePng(mediaStorage.referenceFile(text(resolved, "image") ?? "", run.loaded.project).bytes)
+      width = raster.width
+      height = raster.height
+    } else {
+      const downsize = intAt(resolved, "downsize") ?? 1
+      width = (intAt(resolved, "width") ?? 0) / downsize
+      height = (intAt(resolved, "height") ?? 0) / downsize
+    }
+    const upscale = mediaServer.prepareUpscale(run.root, intAt(resolved, kind == "upscale" ? "factor" : "upscale") ?? 1, text(resolved, "upscaler"), width, height, run.data)
+    let fields = copy(resolved)
+    fields.set("upscaler", upscale?.model ?? "")
+    resolved = map(fields)
+    noted.settings = resolved
+  }
+  const inputHash = fingerprint(run, step, resolved)
+  noted.inputHash = inputHash
+  let old: json.Value = null
+  if (previous != null) {
+    for (const row of wirecore.list(previous?.record ?? null, "steps")) {
+      if (text(row, "id") == id && text(row, "kind") == kind && text(row, "inputHash") == inputHash) {
+        old = row
+        break
+      }
+    }
+  }
+  if (index < from && old != null && reusable(old, run.dir)) {
+    let row = copy(old)
+    row.set("status", "reused")
+    row.set("startedAt", startedAt)
+    row.set("finishedAt", dates.iso(clock.now()))
+    row.set("wallSeconds", seconds(ticks))
+    row.set("reusedFrom", previous?.path ?? "")
+    return map(row)
+  }
+  const done = executeStep(run, step, resolved, outputs)
+  let wanted: string[] = []
+  const image = text(done.outputs, "image")
+  if (image != null) {
+    wanted.push(image ?? "")
+  }
+  for (const each of wirecore.list(done.outputs, "images")) {
+    if (each != null && each.kind == "string" && !wanted.includes(each.string)) {
+      wanted.push(each.string)
+    }
+  }
+  for (const each of done.paths) {
+    if (!wanted.includes(each)) {
+      wanted.push(each)
+    }
+  }
+  let kept: json.Value[] = []
+  for (const path of wanted) {
+    if (!inDirectory(run.dir, mediaStorage.realOf(path))) {
+      fail failed(prompts.MEDIA_PIPELINE_OUTSIDE)
+    }
+    let file: Map<string, json.Value> = new Map()
+    file.set("path", path)
+    file.set("sha256", mediaWeights.sha256Of(path))
+    kept.push(map(file))
+  }
+  let settings = copy(resolved)
+  if (done.seed != null) {
+    settings.set("seed", done.seed)
+  }
+  let row: Map<string, json.Value> = new Map()
+  row.set("id", id)
+  row.set("kind", kind)
+  row.set("inputHash", inputHash)
+  row.set("status", "completed")
+  row.set("settings", map(settings))
+  row.set("model", done.model)
+  row.set("seed", done.seed)
+  row.set("outputs", done.outputs)
+  row.set("files", { kind: "list", list: kept })
+  row.set("startedAt", startedAt)
+  row.set("finishedAt", dates.iso(clock.now()))
+  row.set("wallSeconds", seconds(ticks))
+  return map(row)
+}
+
+function saved(run: Run, step: json.Value, bytes: string, extension: string): string uses files, random fails mediaSettings.MediaFailed {
+  return mediaStorage.saveOutput(run.dir, `pipeline-${text(step, "id") ?? ""}`, bytes, extension, uuid.randomUUID())
+}
+
+function extensionOf(path: string): string uses files {
+  const ext = paths.extname(filesPath.style(), path)
+  return ext.startsWith(".") ? ext.slice(1) : ext
+}
+
+function outputsOf(image: string, images: json.Value, seeds: json.Value): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("image", image)
+  out.set("images", images ?? strings([image]))
+  if (seeds != null) {
+    out.set("seeds", seeds)
+  }
+  return map(out)
+}
+
+function executeStep(run: Run, step: json.Value, input: json.Value, outputs: Map<string, json.Value>): StepResult uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+  const kind = text(step, "kind") ?? ""
+  const project = run.loaded.project
+  if (RENDERS.includes(kind)) {
+    let settings = copy(input)
+    settings.set("cwd", project)
+    settings.set("wait", true)
+    const result = mediaServer.pipelineGeneration(run.root, map(settings), project, run.dir, run.job)
+    const listed = at(result, "images")
+    let images: json.Value[] = []
+    let extra: string[] = []
+    const source = text(at(result, "source"), "path")
+    if (source != null) {
+      extra.push(source ?? "")
+    }
+    if (listed != null && listed.kind == "list") {
+      for (const each of listed.list) {
+        images.push(at(each, "path"))
+        const from = text(each, "sourcePath")
+        if (from != null) {
+          extra.push(from ?? "")
+        }
+      }
+    }
+    const seeds = at(result, "seeds") ?? { kind: "list", list: [at(result, "seed")] }
+    let out: Map<string, json.Value> = new Map()
+    out.set("image", at(result, "path"))
+    out.set("images", listed != null && listed.kind == "list" ? { kind: "list", list: images } : { kind: "list", list: [at(result, "path")] })
+    out.set("seeds", seeds)
+    return { outputs: map(out), model: at(result, "model"), seed: at(result, "seed"), paths: extra }
+  }
+  const ref = at(at(step, "inputs"), "image")
+  const source = isReference(ref) ? outputs.get(text(ref, "step") ?? "") : null
+  const firstSeed = wirecore.list(source, "seeds")[0] ?? null
+  const seeds: json.Value = firstSeed == null ? null : { kind: "list", list: [firstSeed] }
+  if (kind == "file") {
+    const file = mediaStorage.referenceFile(text(input, "path") ?? "", project)
+    mediaPng.imageSize(file.bytes, file.mime)
+    const mask = at(input, "mask")
+    const path = mask != null ? saved(run, step, mediaPng.maskPng(file.bytes, text(mask, "channel") ?? "alpha", intAt(mask, "grow") ?? 0), "png") : saved(run, step, file.bytes, extensionOf(file.path).toLowerCase())
+    return { outputs: outputsOf(path, null, seeds), model: null, seed: null, paths: [] }
+  }
+  if (kind == "output") {
+    const file = mediaStorage.referenceFile(text(input, "image") ?? "", project)
+    mediaPng.imageSize(file.bytes, file.mime)
+    const path = inDirectory(run.dir, mediaStorage.realOf(file.path)) ? file.path : saved(run, step, file.bytes, extensionOf(file.path))
+    return { outputs: outputsOf(path, at(source, "images"), at(source, "seeds")), model: null, seed: null, paths: [] }
+  }
+  if (kind == "sheet") {
+    let frames: string[] = []
+    for (const path of wirecore.list(input, "images")) {
+      frames.push(mediaStorage.referenceFile(path != null && path.kind == "string" ? path.string : "", project).bytes)
+    }
+    const given = at(at(step, "inputs"), "images")
+    let frameSeeds: json.Value[] = []
+    if (isReference(given)) {
+      frameSeeds = wirecore.list(outputs.get(text(given, "step") ?? ""), "seeds")
+    } else if (given != null && given.kind == "list") {
+      for (const image of given.list) {
+        frameSeeds.push(isReference(image) ? wirecore.list(outputs.get(text(image, "step") ?? ""), "seeds")[0] ?? null : null)
+      }
+    }
+    const known = frameSeeds.length == frames.length && frameSeeds.every(seed => seed != null && seed.kind == "int")
+    let numbers: int[] = []
+    for (let i = 0; i < frames.length; i += 1) {
+      const seed = frameSeeds[i] ?? null
+      numbers.push(known && seed != null && seed.kind == "int" ? seed : 0)
+    }
+    const sheet = mediaPng.sheetPng(frames, intAt(input, "columns") ?? 1, numbers)
+    let bytes = sheet
+    if (!known) {
+      let raster = mediaPng.decodePng(sheet)
+      raster.text = raster.text.filter(chunk => !chunk.data.startsWith("mercury.seeds\u{0}"))
+      bytes = mediaPng.encodePng(raster)
+    }
+    const path = saved(run, step, bytes, "png")
+    return { outputs: outputsOf(path, null, null), model: null, seed: null, paths: [] }
+  }
+  let bytes = mediaStorage.referenceFile(text(input, "image") ?? "", project).bytes
+  if (kind == "downsize") {
+    bytes = mediaPng.downsizePng(bytes, intAt(input, "factor") ?? 1)
+  } else if (kind == "palette") {
+    const palette = at(input, "palette")
+    bytes = palette != null && palette.kind == "int" ? mediaPng.quantisePng(bytes, palette, []) : mediaPng.quantisePng(bytes, 0, mediaServer.readPalette(palette, project))
+  } else if (kind == "upscale") {
+    bytes = upscaledStep(run, bytes, input)
+    const path = saved(run, step, bytes, "png")
+    return { outputs: outputsOf(path, null, seeds), model: text(input, "upscaler") ?? "", seed: null, paths: [] }
+  } else {
+    fail failed(prompts.mediaUnknownKind(kind))
+  }
+  const path = saved(run, step, bytes, "png")
+  return { outputs: outputsOf(path, null, seeds), model: null, seed: null, paths: [] }
+}
+
+function upscaledStep(run: Run, bytes: string, input: json.Value): string uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+  const raster = mediaPng.decodePng(bytes)
+  const upscale = mediaServer.prepareUpscale(run.root, intAt(input, "factor") ?? 1, text(input, "upscaler"), raster.width, raster.height, run.data)
+  if (upscale == null) {
+    return bytes
+  }
+  const config = mediaConfig.readMediaConfig(run.root)
+  const lease = mediaRuntime.enter(run.root, "image", run.d)
+  const outcome = catch upscaledHeld(run, bytes, raster.width, raster.height, upscale, config)
+  mediaRuntime.leave(run.root, "image", lease)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value
+}
+
+function upscaledHeld(run: Run, bytes: string, width: int, height: int, upscale: mediaServer.Upscale, config: mediaConfig.MediaConfig): string uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+  const memory = mediaRuntime.systemMemory()
+  const row = run.data.models.find(each => each.id == upscale.model)
+  const weights = run.data.files.find(file => file.path == (row?.slots.get("upscale_model") ?? ""))?.bytes ?? 0
+  const need = weights + width * height * upscale.nativeFactor * upscale.nativeFactor * 32
+  if (!mediaRuntime.memoryFits(need, memory.availableBytes, 0, 0)) {
+    fail failed(prompts.MEDIA_UPSCALE_MEMORY)
+  }
+  mediaRuntime.start(run.root, "image", null, config)
+  mediaRuntime.request("image", "models/refresh", map(new Map()), 30000)
+  return mediaServer.upscaled("image", bytes, upscale, 3600000)
+}

@@ -47,8 +47,6 @@ type Embedding = { path: string, token: string, family: string, sha256: string }
 
 type EmbeddingSet = { key: string, embeddings: Embedding[] }
 
-type Progress = (event: json.Value) => void uses files, shell, clock, random, screen
-
 function failed(message: string): mediaSettings.MediaFailed {
   return { message }
 }
@@ -607,7 +605,7 @@ function freeBytes(path: string): int uses files {
   return 0
 }
 
-function installSource(root: string, info: SourceInfo, bytes: int, path: string, expected: json.Value, emit: Progress): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+function installSource(root: string, info: SourceInfo, bytes: int, path: string, expected: json.Value): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   const target = joined(joined(root, "models"), path)
   folders.make(paths.dirname(filesPath.style(), target)) catch {
     e => fail failed(prompts.mediaDenied("mkdir", target))
@@ -634,10 +632,10 @@ function installSource(root: string, info: SourceInfo, bytes: int, path: string,
   let digest = ""
   if (info.remote) {
     if (expectedSha != null && expectedSha.kind == "string") {
-      download(info.source, target, bytes, expectedSha.string, emit, false)
+      download(info.source, target, bytes, expectedSha.string, false)
       digest = expectedSha.string
     } else {
-      digest = download(info.source, target, bytes, "", emit, true)
+      digest = download(info.source, target, bytes, "", true)
     }
   } else {
     digest = sha256Of(info.source)
@@ -700,10 +698,10 @@ function decimal(value: float): json.Value {
   return { kind: "decimal", literal: `${value}` }
 }
 
-function registerModel(root: string, source: string, emit: Progress, allowLoopback: bool): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+function registerModel(root: string, source: string, allowLoopback: bool): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   const info = inspectSource(source, allowLoopback)
   const lease = mediaConfig.takeLease(root, "setup", true)
-  const outcome = catch registered(root, info, emit, allowLoopback)
+  const outcome = catch registered(root, info, allowLoopback)
   mediaConfig.releaseLease(lease)
   if (!outcome.ok) {
     fail outcome.failure
@@ -711,7 +709,7 @@ function registerModel(root: string, source: string, emit: Progress, allowLoopba
   return outcome.value
 }
 
-function registered(root: string, info: Inspected, emit: Progress, allowLoopback: bool): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+function registered(root: string, info: Inspected, allowLoopback: bool): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   const style = filesPath.style()
   const file = joined(root, "catalog.json")
   const custom = optionalJson(file)
@@ -720,7 +718,7 @@ function registered(root: string, info: Inspected, emit: Progress, allowLoopback
   const local = inside != "" && !paths.isAbsolute(style, inside) && !inside.split("/").flatMap(piece => piece.split("\\")).includes("..") ? inside.split("\\").join("/") : ""
   const path = text(existing, "path") ?? (local != "" ? local : `checkpoints/user-${sourceId(info.source)}${info.format}`)
   const sourceInfo = sourceHeader(info.source, allowLoopback)
-  const weight = installSource(root, sourceInfo, info.bytes, path, existing, emit)
+  const weight = installSource(root, sourceInfo, info.bytes, path, existing)
   if (inspectModelFile(joined(joined(root, "models"), path)).recipe != info.recipe) {
     fail failed(prompts.MEDIA_HEADER_CHANGED)
   }
@@ -805,7 +803,7 @@ function cachedHeader(root: string, stored: json.Value, url: webUrl.Url | null):
   return sha == null || bytes == null || bytes.kind != "int" || !valid(full, bytes, sha) ? { header: { metadata: new Map(), tensors: new Map(), order: [], dataStart: -1, size: 0 }, name: "", format: "", source: "", remote: true } : { header: localWeightHeader(full, extension(path)), source: webUrl.href(url), remote: true, name: text(stored, "name") ?? baseName(path), format: extension(path) }
 }
 
-function prepareLoras(root: string, inputs: json.Value[], model: mediaCatalogue.MediaModel, emit: Progress): Lora[] uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+function prepareLoras(root: string, inputs: json.Value[], model: mediaCatalogue.MediaModel): Lora[] uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   let result: Lora[] = []
   const family = adapterFamily(model)
   for (const input of inputs) {
@@ -827,7 +825,7 @@ function prepareLoras(root: string, inputs: json.Value[], model: mediaCatalogue.
       fail failed(prompts.mediaLoraMismatch(lora, family))
     }
     const lease = mediaConfig.takeLease(root, "setup", true)
-    const outcome = catch installedLora(root, info, lora, weight, emit)
+    const outcome = catch installedLora(root, info, lora, weight)
     mediaConfig.releaseLease(lease)
     if (!outcome.ok) {
       fail outcome.failure
@@ -837,12 +835,12 @@ function prepareLoras(root: string, inputs: json.Value[], model: mediaCatalogue.
   return result
 }
 
-function installedLora(root: string, info: SourceInfo, lora: string, weight: float, emit: Progress): Lora uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+function installedLora(root: string, info: SourceInfo, lora: string, weight: float): Lora uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   const file = joined(root, "loras.json")
   const registry = optionalJson(file)
   const key = sourceId(info.source)
   const path = `loras/user-${key}${info.format}`
-  const installed = installSource(root, info, info.header.size, path, wirecore.at(registry, key), emit)
+  const installed = installSource(root, info, info.header.size, path, wirecore.at(registry, key))
   if (loraFamily(localWeightHeader(joined(joined(root, "models"), path), info.format)) != lora) {
     fail failed(prompts.MEDIA_LORA_CHANGED)
   }
@@ -897,13 +895,13 @@ function embeddingFamily(header: Header): string fails mediaSettings.MediaFailed
   return family
 }
 
-function prepareEmbeddings(root: string, inputs: json.Value[], model: mediaCatalogue.MediaModel, emit: Progress, allowLoopback: bool): EmbeddingSet uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+function prepareEmbeddings(root: string, inputs: json.Value[], model: mediaCatalogue.MediaModel, allowLoopback: bool): EmbeddingSet uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   const family = adapterFamily(model)
   if (family != "sd1" && family != "sd2" && family != "sdxl") {
     fail failed(prompts.MEDIA_EMBEDDING_RUNTIME)
   }
   const lease = mediaConfig.takeLease(root, "setup", true)
-  const outcome = catch preparedEmbeddings(root, inputs, family, emit, allowLoopback)
+  const outcome = catch preparedEmbeddings(root, inputs, family, allowLoopback)
   mediaConfig.releaseLease(lease)
   if (!outcome.ok) {
     fail outcome.failure
@@ -913,7 +911,7 @@ function prepareEmbeddings(root: string, inputs: json.Value[], model: mediaCatal
 
 type Prepared = { embedding: Embedding, path: string, bytes: int, format: string }
 
-function preparedEmbeddings(root: string, inputs: json.Value[], family: string, emit: Progress, allowLoopback: bool): EmbeddingSet uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+function preparedEmbeddings(root: string, inputs: json.Value[], family: string, allowLoopback: bool): EmbeddingSet uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   const file = joined(root, "embeddings.json")
   let registry: Map<string, json.Value> = new Map()
   const stored = optionalJson(file)
@@ -949,7 +947,7 @@ function preparedEmbeddings(root: string, inputs: json.Value[], family: string, 
     }
     const key = sourceId(info.source)
     const path = `embeddings/user-${key}${info.format}`
-    const weight = installSource(root, info, info.header.size, path, registry.get(key), emit)
+    const weight = installSource(root, info, info.header.size, path, registry.get(key))
     if (embeddingFamily(localWeightHeader(joined(joined(root, "models"), path), info.format)) != actual) {
       fail failed(prompts.MEDIA_EMBEDDING_CHANGED)
     }
@@ -999,21 +997,12 @@ function embeddingPrompt(prompt: string, negative: string, embeddings: Embedding
   return parts.join(", ")
 }
 
-function progressEvent(event: string, path: string, bytes: int, total: int): json.Value {
-  let out: Map<string, json.Value> = new Map()
-  out.set("event", event)
-  out.set("file", path)
-  out.set("bytes", bytes)
-  out.set("total", total)
-  return { kind: "map", map: out }
-}
-
 function sizeOf(path: string): int uses files {
   const found = catch files.stat(path)
   return found.ok ? found.value.size : -1
 }
 
-function download(url: string, path: string, bytes: int, sha256: string, emit: Progress, first: bool): string uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+function download(url: string, path: string, bytes: int, sha256: string, first: bool): string uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   if (bytes <= 0 || bytes > MAX_SAFE || (!first && !regex.test(DIGEST, sha256))) {
     fail failed(prompts.MEDIA_DOWNLOAD_FACTS)
   }
@@ -1021,10 +1010,7 @@ function download(url: string, path: string, bytes: int, sha256: string, emit: P
     e => fail failed(prompts.mediaDenied("mkdir", path))
   }
   const part = `${path}.part`
-  const shown = sizeOf(path)
-  emit(progressEvent("progress", path, shown >= 0 ? shown : math.max(0, sizeOf(part)), bytes))
   if (!first && valid(path, bytes, sha256)) {
-    emit(progressEvent("done", path, bytes, bytes))
     return "verified"
   }
   if (sizeOf(path) >= 0) {
@@ -1035,8 +1021,7 @@ function download(url: string, path: string, bytes: int, sha256: string, emit: P
     if (sizeOf(part) >= bytes) {
       fail failed(prompts.mediaIncompleteFailed(part))
     }
-    emit(progressEvent("progress", path, math.max(0, sizeOf(part)), bytes))
-    fetched(url, part, path, bytes, emit)
+    fetched(url, part, bytes)
     const matched = first ? sizeOf(part) == bytes : valid(part, bytes, sha256)
     if (!matched) {
       fail failed(prompts.mediaMismatch(part))
@@ -1046,14 +1031,13 @@ function download(url: string, path: string, bytes: int, sha256: string, emit: P
   files.rename(part, path) catch {
     e => fail failed(prompts.mediaDenied("rename", path))
   }
-  emit(progressEvent("done", path, bytes, bytes))
   return first ? digest : "downloaded"
 }
 
-function fetched(url: string, part: string, path: string, total: int, emit: Progress) uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+function fetched(url: string, part: string, total: int) uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   let lastError = ""
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    const outcome = catch streamed(url, part, path, total, emit)
+    const outcome = catch streamed(url, part, total)
     if (outcome.ok) {
       return
     }
@@ -1066,7 +1050,7 @@ function fetched(url: string, part: string, path: string, total: int, emit: Prog
   fail failed(prompts.mediaCurlExited(22, lastError == "" ? "" : `: curl: (22) The requested URL returned error: ${lastError}`))
 }
 
-function streamed(url: string, part: string, path: string, total: int, emit: Progress) uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
+function streamed(url: string, part: string, total: int) uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   let at = url
   let have = math.max(0, sizeOf(part))
   for (let hop = 0; hop < 20; hop += 1) {
@@ -1127,7 +1111,6 @@ function streamed(url: string, part: string, path: string, total: int, emit: Pro
       }
       if (clock.now() - reported >= 1000) {
         reported = clock.now()
-        emit(progressEvent("progress", path, have, total))
       }
     }
     flush(part, buffer)

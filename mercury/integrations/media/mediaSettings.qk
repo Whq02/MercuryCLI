@@ -57,6 +57,22 @@ function mediaRoot(given: MediaSettings): string uses files, shell fails MediaFa
   return host != "" ? paths.join(style, paths.join(style, resolved, "hosts"), host) : resolved
 }
 
+function mediaEnvironment(given: MediaSettings): Map<string, string> uses files, shell fails MediaFailed {
+  const style = filesPath.style()
+  if (given.serverPath != null && !paths.isAbsolute(style, given.serverPath ?? "")) {
+    fail MediaFailed { message: "media.serverPath must be an absolute path." }
+  }
+  let env: Map<string, string> = new Map()
+  env.set("MEDIA_ROOT", mediaRoot(given))
+  if (given.host != null) {
+    const remote = paths.join(style, paths.join(style, paths.join(style, settings.home() ?? ".", "host"), "media"), given.host ?? "")
+    env.set("MEDIA_REMOTE_STATE", paths.join(style, remote, "connection.json"))
+    env.set("MEDIA_REMOTE_ACTIVITY", paths.join(style, remote, "activity.json"))
+    env.set("MEDIA_REMOTE_ID", given.host ?? "")
+  }
+  return env
+}
+
 function readMediaConfigFor(given: MediaSettings): mediaConfig.MediaConfig uses files, shell fails MediaFailed | mediaHost.NotYet {
   const config = mediaConfig.readMediaConfig(mediaRoot(given))
   if ((given.host ?? "") == "") {

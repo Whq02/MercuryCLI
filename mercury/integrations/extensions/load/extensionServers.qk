@@ -11,8 +11,29 @@ function loadExtensionMcpServers(active: activeExtensions.ActiveExtension[]): Lo
   for (const ext of active.filter(each => extensionRecords.flag(each.switches, "servers"))) {
     const id = ext.entry.id
     const name = extensionManifest.textOf(ext.manifest, "name")
-    if (id == "mercury-media@mercury") {
-      warnings.push(`${name}: its media server was not loaded (integrations/media is not built yet)`)
+    if (id == mediaSettings.MEDIA_EXTENSION_ID) {
+      const media = mediaSettings.readMediaSettings()
+      if (!(media.enabled ?? false)) {
+        continue
+      }
+      const environment = catch mediaSettings.mediaEnvironment(media)
+      if (!environment.ok) {
+        warnings.push(`${name}: its media server was not loaded (${environment.failure.message})`)
+        continue
+      }
+      if (media.host != null) {
+        warnings.push(`${name}: its media server was not loaded (a media host is not built yet)`)
+        continue
+      }
+      for (const server of ext.resolution.servers) {
+        let config = mcpServerRecords.blank("dynamic")
+        config.type = "stdio"
+        config.command = shell.program()
+        config.args = []
+        config.env = environment.value
+        config.extensionSource = id
+        out.set(server.runtimeName, config)
+      }
       continue
     }
     for (const server of ext.resolution.servers) {
