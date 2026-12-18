@@ -515,3 +515,5 @@ src/models/advisor/advisorQuiet.ts -> mercury/models/advisor/advisorQuiet.qk (th
 src/models/advisor/advisorRoads.ts -> mercury/models/advisor/advisorRoads.qk (a due note is written by a kept job; notes reach the main chat with the turn's attachments)
 src/models/advisor/advisorSummarizer.ts -> mercury/models/advisor/advisorSummarizer.qk (no 60 s wall: a model request here carries no deadline)
 src/models/advisor/askAdvisor.ts -> mercury/models/advisor/askAdvisor.qk
+src/models/sign-in/slot/cursor/signIn.ts -> mercury/models/sign-in/slot/cursor/cursorSignIn.qk (the browser sign-in, renewal and the account's email; the usable models list and Cursor's own turn wait for cursor/models.ts, turn.ts, dispatch.ts, frames.ts, history.ts and proto.ts)
+src/models/sign-in/slot/cursor/identity.ts -> mercury/models/sign-in/slot/cursor/cursorIdentity.qk

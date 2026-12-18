@@ -11,6 +11,8 @@ type Flows = {
 
 function flowsOf(id: string): Flows {
   switch (id) {
+    case "cursor":
+      return { hosts: cursorSignIn.hosts, start: cursorSignIn.start, refresh: cursorSignIn.refresh, wire: cursorSignIn.wire }
     case "azure":
       return { hosts: azureSignIn.hosts, start: azureSignIn.start, wire: azureSignIn.wire, ambient: azureSignIn.ambient }
     case "cloudflare-ai-gateway":
