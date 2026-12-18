@@ -102,6 +102,17 @@ function SlotSpend(active: bool, spend: providerUsage.ProviderSessionSpend, with
   return dim(spend.models == 0 ? `${SESSION_SPEND_LABEL}: 0 tokens.` : tokensLine(SESSION_SPEND_LABEL, spend, withCost), look)
 }
 
+function figuresLine(usage: providerUsage.ActiveSourceUsage, now: int): string | null {
+  const figures = usage.figures ?? []
+  if (figures.length == 0) {
+    return null
+  }
+  const parts = figures.map(f => `${f.value} ${f.label}`)
+  const first = figures[0]
+  const stamp = usageFreshness.usageSourceWords({ source: first.source, observedAtMs: first.observedAtMs, freshForMs: first.freshForMs }, now)
+  return `${parts.join(" \u{b7} ")}${stamp != null ? ` \u{b7} ${stamp}` : ""}`
+}
+
 function absentSlotLine(route: string): string {
   return `none \u{2014} ${route} \u{b7} n/a`
 }

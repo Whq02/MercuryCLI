@@ -548,6 +548,9 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "meta" && (metaAccounts.wins() || keyed("meta"))) {
     return providerUsageMeta.metaUsageView()
   }
+  if (provider == "orcarouter" && keyed("orcarouter")) {
+    return orcarouterUsageState.orcarouterUsageView()
+  }
   for (const row of route.accounts()) {
     if (row[1] == provider && keyed(row[0])) {
       return keyUsage(provider)
@@ -622,6 +625,9 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses files, sh
   if (provider == "meta" && (metaAccounts.wins() || keyed("meta"))) {
     return providerUsageMeta.metaUsageView()
   }
+  if (provider == "orcarouter" && keyed("orcarouter")) {
+    return orcarouterUsageState.orcarouterUsageView()
+  }
   const account = route.account(target)
   if (account == null || !keyed(account)) {
     return absent(provider)
@@ -640,7 +646,8 @@ function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason)
   const nous = (reason != "open" || family == "nous") && nousUsageState.refreshNousAccount(force)
   const hub = (reason != "open" || family == "huggingface") && huggingfaceUsageState.refreshHuggingfaceAccountFacts(force)
   const muse = (reason != "open" || family == "meta") && metaUsageState.refreshMetaMuseCodeUsage(reason == "operator")
-  return anthropic || openai || grok || kimi || nous || hub || muse
+  const orca = (reason != "open" || family == "orcarouter") && orcarouterUsageState.refreshOrcarouterUsage(force)
+  return anthropic || openai || grok || kimi || nous || hub || muse || orca
 }
 
 function recordRateHeaders(road: string, headers: Map<string, string>, now: int): bool {

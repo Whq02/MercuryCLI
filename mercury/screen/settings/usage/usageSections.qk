@@ -201,6 +201,12 @@ function EngineUsageSection(section: usagePlan.UsageSection, look: usageLines.Lo
   for (const row of usageLines.ApiKeySlot(section.family.keyLabel, true, usage.spend, null, look)) {
     rows.push(row)
   }
+  const figures = usageLines.figuresLine(usage, look.now)
+  if (figures != null) {
+    for (const row of usageLines.dim(figures, look)) {
+      rows.push(row)
+    }
+  }
   const note = usage.readerNote
   if (note != null) {
     for (const row of usageLines.dim(note, look)) {

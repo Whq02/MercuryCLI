@@ -1,3 +1,23 @@
+const ORCAROUTER_DISCOVERY_URL = "https://www.orcarouter.ai/.well-known/openid-configuration"
+const ORCAROUTER_CONNECT_TITLE = "Connect OrcaRouter"
+const ORCAROUTER_CONNECTED_RECEIPT = "OrcaRouter connected. Requests bill OrcaRouter credits."
+const ORCAROUTER_LATE_RECEIPT = "OrcaRouter sign-in completed after cancel \u{2014} /accounts removes the key."
+const ORCAROUTER_SIGN_IN_TIMEOUT_MS = 15000
+const ORCAROUTER_DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+const MISSING_ENDPOINT = "OrcaRouter sign-in discovery is missing an endpoint"
+const UNEXPECTED_ENDPOINT = "OrcaRouter sign-in discovery returned an insecure or unexpected endpoint; paste an API key instead"
+const COULD_NOT_START = "OrcaRouter sign-in could not start"
+const SCHEME_FIRST = "abcdefghijklmnopqrstuvwxyz"
+const SCHEME_REST = "abcdefghijklmnopqrstuvwxyz0123456789+.-"
+
+type Asked = { status: int, body: json.Value, failed: bool }
+
+type Trusted = { url: string, error: string }
+
+type DeviceStart = { deviceCode: string, userCode: string, verificationUri: string, verificationUriComplete: string, expiresAtMs: int, intervalMs: int }
+
+type Started = { start: DeviceStart | null, issuer: string, error: string }
+
 function storeOrcarouterApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
   const key = typed.trim()
   if (key == "") {
@@ -12,4 +32,217 @@ function storeOrcarouterApiKeyLogin(typed: string): compatRoadLogin.Stored uses 
   }
   const shadow = signin.shadowOf(["ORCAROUTER_API_KEY"]) != "" ? " ORCAROUTER_API_KEY is set and wins over this stored key." : ""
   return { ok: true, stored: true, receipt: `OrcaRouter API key stored. Requests bill OrcaRouter credits.${shadow}` }
+}
+
+function failWords(message: string): string {
+  return `${message} \u{2014} /logins orcarouter retries or stores an API key.`
+}
+
+function originOf(scheme: string, host: string, port: string): string {
+  return `${scheme}://${host}${port != "" ? `:${port}` : ""}`
+}
+
+function schemeWord(word: string): bool {
+  if (word == "" || !SCHEME_FIRST.includes(word[0])) {
+    return false
+  }
+  for (let i = 1; i < word.length; i += 1) {
+    if (!SCHEME_REST.includes(word[i])) {
+      return false
+    }
+  }
+  return true
+}
+
+function trustedUrl(raw: json.Value, origin: string): Trusted {
+  if (raw == null || raw.kind != "string") {
+    return { url: "", error: MISSING_ENDPOINT }
+  }
+  const text = raw.string.trim()
+  const colonAt = text.indexOf(":")
+  const scheme = colonAt < 0 ? "" : text.slice(0, colonAt).toLowerCase()
+  if (!schemeWord(scheme)) {
+    return { url: "", error: COULD_NOT_START }
+  }
+  if (scheme != "https" && scheme != "http") {
+    return { url: "", error: UNEXPECTED_ENDPOINT }
+  }
+  let rest = text.slice(colonAt + 1)
+  while (rest.startsWith("/") || rest.startsWith("\\")) {
+    rest = rest.slice(1)
+  }
+  let end = rest.length
+  for (const mark of ["/", "?", "#", "\\"]) {
+    const at = rest.indexOf(mark)
+    if (at >= 0 && at < end) {
+      end = at
+    }
+  }
+  const authority = rest.slice(0, end)
+  const tail = rest.slice(end)
+  const userAt = authority.lastIndexOf("@")
+  const hostPort = userAt < 0 ? authority : authority.slice(userAt + 1)
+  const bracket = hostPort.indexOf("]")
+  const colon = hostPort.lastIndexOf(":")
+  const ported = colon > bracket
+  const host = (ported ? hostPort.slice(0, colon) : hostPort).toLowerCase()
+  let port = ported ? hostPort.slice(colon + 1) : ""
+  const number = port == "" ? 0 : parseInt(port)
+  if (host == "" || number == null || number < 0 || number > 65535) {
+    return { url: "", error: COULD_NOT_START }
+  }
+  if ((scheme == "https" && number == 443) || (scheme == "http" && number == 80)) {
+    port = ""
+  } else if (port != "") {
+    port = `${number}`
+  }
+  const hash = tail.indexOf("#")
+  const named = userAt >= 0 && authority.slice(0, userAt).replaceAll(":", "") != ""
+  const loopback = host == "127.0.0.1" || host == "[::1]" || host == "localhost"
+  if (originOf(scheme, host, port) != origin || (scheme != "https" && !(scheme == "http" && loopback)) || named || (hash >= 0 && hash < tail.length - 1)) {
+    return { url: "", error: UNEXPECTED_ENDPOINT }
+  }
+  const kept = hash >= 0 ? tail.slice(0, hash) : tail
+  const whole = `${originOf(scheme, host, port)}${kept.startsWith("/") ? kept : `/${kept}`}`
+  return { url: whole.endsWith("/") ? whole.slice(0, whole.length - 1) : whole, error: "" }
+}
+
+function asked(url: string, body: string | null): Asked uses shell, network {
+  const answer = fetchDeadline.fetchWithProviderDeadline("orcarouter", ORCAROUTER_SIGN_IN_TIMEOUT_MS, body == null ? "GET" : "POST", url, { accept: "application/json", "content-type": "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, body ?? "")
+  if (answer.status == 0 || (answer.status >= 300 && answer.status < 400)) {
+    return { status: 0, body: null, failed: true }
+  }
+  const parsed = wirecore.parse(answer.body)
+  if (parsed == null || parsed.kind != "map") {
+    return { status: 0, body: null, failed: true }
+  }
+  return { status: answer.status, body: parsed, failed: false }
+}
+
+function positive(value: json.Value): float | null {
+  const stated = catalogueBody.amount(value)
+  return stated == null || Number.isNaN(stated) || stated <= 0.0 ? null : stated
+}
+
+function filled(body: json.Value, key: string): string {
+  const value = wirecore.at(body, key)
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function startOrcarouterDevice(now: int): Started uses shell, network {
+  const origin = "https://www.orcarouter.ai"
+  const discovery = asked(ORCAROUTER_DISCOVERY_URL, null)
+  if (discovery.failed) {
+    return { start: null, issuer: "", error: COULD_NOT_START }
+  }
+  if (discovery.status != 200) {
+    return { start: null, issuer: "", error: "OrcaRouter sign-in discovery did not answer" }
+  }
+  const issuer = trustedUrl(wirecore.at(discovery.body, "issuer"), origin)
+  const authorization = trustedUrl(wirecore.at(discovery.body, "authorization_endpoint"), origin)
+  const token = trustedUrl(wirecore.at(discovery.body, "token_endpoint"), origin)
+  for (const checked of [issuer, authorization, token]) {
+    if (checked.error != "") {
+      return { start: null, issuer: "", error: checked.error }
+    }
+  }
+  const result = asked(`${issuer.url}/api/v1/auth/device/code`, json.stringify({ app_name: "Mercury", scope: "api" }))
+  if (result.failed) {
+    return { start: null, issuer: "", error: COULD_NOT_START }
+  }
+  if (result.status != 200) {
+    return { start: null, issuer: "", error: `OrcaRouter sign-in could not start (HTTP ${result.status})` }
+  }
+  const body = result.body
+  const deviceCode = filled(body, "device_code")
+  const userCode = filled(body, "user_code")
+  const expiresIn = positive(wirecore.at(body, "expires_in"))
+  const interval = positive(wirecore.at(body, "interval"))
+  if (deviceCode == "" || userCode == "" || expiresIn == null || interval == null) {
+    return { start: null, issuer: "", error: "OrcaRouter sign-in returned an incomplete device code" }
+  }
+  const verification = trustedUrl(wirecore.at(body, "verification_uri"), origin)
+  if (verification.error != "") {
+    return { start: null, issuer: "", error: verification.error }
+  }
+  let complete = ""
+  if (body != null && body.kind == "map" && body.map.has("verification_uri_complete")) {
+    const stated = trustedUrl(wirecore.at(body, "verification_uri_complete"), origin)
+    if (stated.error != "") {
+      return { start: null, issuer: "", error: stated.error }
+    }
+    complete = stated.url
+  }
+  return { start: { deviceCode, userCode, verificationUri: verification.url, verificationUriComplete: complete, expiresAtMs: now + Math.round(expiresIn * 1000.0), intervalMs: Math.round(interval * 1000.0) }, issuer: issuer.url, error: "" }
+}
+
+function orcarouterWaitLines(start: DeviceStart, address: string): string[] {
+  return [ORCAROUTER_CONNECT_TITLE, "", `Approve this code on the OrcaRouter sign-in page: ${start.userCode}`, "", address]
+}
+
+door function runOrcarouterDeviceLogin(): int uses files, screen, shell, network, clock, random, secrets {
+  SignInFlow.show([ORCAROUTER_CONNECT_TITLE])
+  if (SignInFlow.asked().cancel) {
+    return SignInFlow.landed(failWords("OrcaRouter sign-in cancelled"), false)
+  }
+  const started = startOrcarouterDevice(clock.now())
+  const start = started.start
+  if (start == null) {
+    return SignInFlow.landed(failWords(started.error), false)
+  }
+  const address = start.verificationUriComplete != "" ? start.verificationUriComplete : start.verificationUri
+  SignInFlow.offer(address)
+  SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+  SignInFlow.show(orcarouterWaitLines(start, address))
+  SignInFlow.visit(start.verificationUri, start.userCode)
+  if (SignInFlow.inScreen()) {
+    authCodeListener.openBrowser(address)
+  }
+  let intervalMs = start.intervalMs
+  while (clock.now() < start.expiresAtMs) {
+    if (SignInFlow.closed(min(intervalMs, max(0, start.expiresAtMs - clock.now())))) {
+      return SignInFlow.landed(failWords("OrcaRouter sign-in cancelled"), false)
+    }
+    if (clock.now() >= start.expiresAtMs) {
+      break
+    }
+    const result = asked(`${started.issuer}/api/v1/auth/device/token`, json.stringify({ grant_type: ORCAROUTER_DEVICE_GRANT, device_code: start.deviceCode }))
+    if (result.failed) {
+      intervalMs *= 2
+      continue
+    }
+    const said = filled(result.body, "error")
+    if (result.status == 400 && said == "authorization_pending") {
+      SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+      continue
+    }
+    if (result.status == 400 && said == "slow_down") {
+      intervalMs += 5000
+      continue
+    }
+    if (result.status >= 500) {
+      intervalMs *= 2
+      continue
+    }
+    if (result.status != 200) {
+      return SignInFlow.landed(failWords(`OrcaRouter sign-in ${said == "access_denied" ? "was declined" : said == "expired_token" ? "code expired" : "was refused"}`), false)
+    }
+    const key = filled(result.body, "key")
+    if (!key.startsWith("sk-orca-") || filled(result.body, "scope") != "api") {
+      return SignInFlow.landed(failWords("OrcaRouter sign-in returned no inference key"), false)
+    }
+    SignInFlow.waited("finishing", start.userCode, address, start.expiresAtMs, "")
+    SignInFlow.show([ORCAROUTER_CONNECT_TITLE])
+    if (signin.keptInStore("orcarouter", key) != "") {
+      return SignInFlow.landed(failWords("OrcaRouter approved the sign-in but storing the key failed"), false)
+    }
+    signInLedger.recordSignIn("orcarouter", "oauth")
+    if (SignInFlow.asked().cancel) {
+      screen.error(ORCAROUTER_LATE_RECEIPT)
+      return 0
+    }
+    compatRoadCatalogue.refresh("orcarouter", true, clock.now())
+    return SignInFlow.landed(ORCAROUTER_CONNECTED_RECEIPT, true)
+  }
+  return SignInFlow.landed(failWords(SignInFlow.asked().cancel ? "OrcaRouter sign-in cancelled" : "OrcaRouter sign-in code expired"), false)
 }

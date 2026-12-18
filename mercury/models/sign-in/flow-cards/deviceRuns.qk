@@ -1,4 +1,4 @@
-const DEVICE_FAMILIES = ["openai", "xai", "moonshot", "nous", "huggingface", "meta"]
+const DEVICE_FAMILIES = ["openai", "xai", "moonshot", "nous", "huggingface", "meta", "orcarouter"]
 
 function offers(id: string): bool {
   return DEVICE_FAMILIES.includes(id)
@@ -16,6 +16,8 @@ function run(id: string, plan: string): int uses files, screen, shell, network, 
       return metaLogin.runMetaDeviceLogin()
     case "nous":
       return nousLogin.runNousDeviceLogin()
+    case "orcarouter":
+      return orcarouterLogin.runOrcarouterDeviceLogin()
   }
   return openaiLogin.runOpenaiDeviceLogin()
 }
