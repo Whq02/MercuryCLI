@@ -75,11 +75,19 @@ function sent(conn: int, reply: string) uses network {
   }
 }
 
+function routed(conn: int, line: string): string uses files, shell, screen, network, clock, random, secrets {
+  try {
+    return routeControlRequest(conn, line)
+  } catch (e: FileError | NetFailure | ShellFailed | JsonError) {
+    return protocol.refusal("EUNKNOWN", `daemon error \u{2014} ${e}`)
+  }
+}
+
 function answered(conn: int, id: int): int uses files, shell, screen, network, clock, random, secrets {
   const line = readControlFrame(conn)
   if (line != "") {
     daemonRunState.answerBegan()
-    sent(conn, line == null ? protocol.refusal("ETOOLARGE", `request exceeds ${protocol.CONTROL_FRAME_CAP >> 20}MB \u{2014} shorten the prompt or send in parts`) : routeControlRequest(conn, line))
+    sent(conn, line == null ? protocol.refusal("ETOOLARGE", `request exceeds ${protocol.CONTROL_FRAME_CAP >> 20}MB \u{2014} shorten the prompt or send in parts`) : routed(conn, line))
     daemonRunState.answerEnded()
   }
   network.close(conn)

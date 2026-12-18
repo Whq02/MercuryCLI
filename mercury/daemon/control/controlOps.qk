@@ -25,9 +25,77 @@ function controlled(raw: Map<string, json.Value>): string uses files, shell, scr
   return json.stringify({ kind: "map", map: fields })
 }
 
+type Killed = { ok: bool, op: string }
+
+type Released = { ok: bool, op: string, settled: bool, killed: bool }
+
+function listed(raw: Map<string, json.Value>): string uses files, shell, clock {
+  const entries = roster.list().filter(j => j.outcome == null)
+  let workers: json.Value[] = []
+  for (const rec of settle.listConcourseWorkers(entries.map(j => j.short))) {
+    const row = json.parse(json.stringify(rec)) catch {
+      continue
+    }
+    if (row.kind != "map") {
+      continue
+    }
+    for (const key of row.map.keys()) {
+      if (row.map.get(key) == null && key != "terminalApplication") {
+        row.map.delete(key)
+      }
+    }
+    row.map.set("workerId", { kind: "string", string: rec.runnerId })
+    const pid = entries.find(j => j.short == rec.runnerId)?.pid
+    if (pid != null) {
+      row.map.set("pid", { kind: "int", int: pid })
+    }
+    workers.push(row)
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("ok", { kind: "bool", bool: true })
+  fields.set("op", { kind: "string", string: protocol.text(raw, "op") == "concourseList" ? "concourseList" : "sessionList" })
+  fields.set("workers", { kind: "list", list: workers })
+  return json.stringify({ kind: "map", map: fields })
+}
+
+function released(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets {
+  const runnerId = protocol.text(raw, "runnerId") == "" ? protocol.text(raw, "workerId") : protocol.text(raw, "runnerId")
+  if (runnerId == "") {
+    return protocol.refusal("EUNKNOWN", "sessionRelease requires { runnerId }")
+  }
+  const op = protocol.text(raw, "op") == "concourseRelease" ? "concourseRelease" : "sessionRelease"
+  const killed = roster.release(runnerId)
+  const rec = concourseStore.readSessionWorkers().get(runnerId)
+  if (!killed && rec != null && rec.endedAt == null && workerIdentity.workerPidAlive(rec)) {
+    const kept: Released = { ok: true, op, settled: false, killed: false }
+    return json.stringify(kept)
+  }
+  let settled = false
+  try {
+    settled = settle.settleConcourseWorker(runnerId)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    return protocol.refusal("EUNKNOWN", `daemon error \u{2014} ${e.words}`)
+  }
+  const done: Released = { ok: true, op, settled, killed }
+  return json.stringify(done)
+}
+
 function answer(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
   if (op == "sessionControl") {
     return controlled(raw)
+  }
+  if (op == "sessionList") {
+    return listed(raw)
+  }
+  if (op == "sessionRelease") {
+    return released(raw)
+  }
+  if (op == "kill") {
+    if (!roster.kill(protocol.text(raw, "short"), protocol.text(raw, "signal") == "" ? "SIGTERM" : protocol.text(raw, "signal"))) {
+      return protocol.refusal("ENOJOB", "job not found \u{2014} it may have already exited")
+    }
+    const killed: Killed = { ok: true, op: "kill" }
+    return json.stringify(killed)
   }
   fail NotYet { asked: `the daemon's ${op}` }
 }

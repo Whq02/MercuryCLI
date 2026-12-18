@@ -92,3 +92,4 @@ src/daemon/concourse-workers/collisions.ts -> mercury/daemon/concourse-workers/c
 src/daemon/concourse-workers/workerRecon.ts -> mercury/daemon/concourse-workers/workerRecon.qk
 src/daemon/concourse-workers/concourseWorkers.ts -> not needed: a file of re-exports
 src/daemon/run/sweep.ts -> mercury/daemon/run/sweep.qk (missing: asks withdrawn after a runner exits, the process census at boot, the process sweep's daemon road, the warm runner sweep, idle retirement)
+src/daemon/run/concourseControl.ts -> mercury/daemon/run/concourseControl.qk (NotYet inside: the session-seat verbs, attach and detach, reviving on resume; missing: the applied-ops ledger, retiring an idle runner through its fence)
