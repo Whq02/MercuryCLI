@@ -7,19 +7,9 @@ door function ask(target: route.Target, request: dialog.Request): dialog.Reply u
 }
 
 door function receive(target: route.Target, request: dialog.Request, show: bool): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
-  if (target.family == "local" && (target.auth != "none" || target.host != "127.0.0.1")) {
-    return problem("bad_request", "Local providers must use loopback without credentials.")
-  }
   const joining = show ? signin.claim() : ""
   let account = ""
   if (target.family != "local") {
-    const bound = route.pick(request.model)
-    if (bound == null || target.port != 443 || bound.port != target.port || bound.family != target.family || bound.variant != target.variant || bound.host != target.host || bound.path != target.path || bound.auth != target.auth || bound.model != target.model || bound.wire != target.wire) {
-      return problem("bad_request", "The provider does not match the selected model.")
-    }
-    if (target.auth != "x-api-key" && target.auth != "bearer" && target.auth != "x-goog-api-key" && target.auth != "basic") {
-      return problem("auth", "This provider needs a different sign-in method.")
-    }
     const id = route.account(target)
     if (id == null || (joining != "" && id != joining)) {
       return problem("bad_request", "No registered sign-in matches this provider and host.")
