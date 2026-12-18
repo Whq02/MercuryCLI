@@ -414,3 +414,4 @@ src/platform/processes/gracefulShutdown.ts -> not needed: node's process lifecyc
 src/platform/health/healthDiagnostic.ts -> mercury/platform/health/sections/healthSettings.qk (folded: the managed policy's warnings)
 src/platform/health/healthDeployedAssets.ts -> not needed: it checks the launcher a source checkout deploys (build.ts, scripts/ops/deploy-launcher.sh), which no build here has; the Deployed assets row reads its n/a line
 src/platform/logs/diagnosticReadOnly.ts -> mercury/platform/logs/diagnosticReadOnly.qk (health begins it; the global config writes nothing while it holds)
+src/platform/network/loopbackReachable.ts -> not needed: its only callers were bridges to apps that are not part of this port
