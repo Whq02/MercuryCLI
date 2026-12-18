@@ -54,6 +54,7 @@ function fullscreenFrame(a: Args): Shown {
   let raised: PopupGutter.PopupGeometry | null = null
   let seen: PopupGutter.PopupGeometry | null = null
   let crewSlot: PopupGutter.PopupGeometry | null = null
+  let caret: settingsPopup.Spot | null = null
   if (crewView.isCrewViewOpen(a.state)) {
     const slot = CrewViewSlot.CrewViewSlot(rows, a.state, host, a.rows)
     rows = slot.rows
@@ -81,6 +82,7 @@ function fullscreenFrame(a: Args): Shown {
     rows = slot.rows
     raised = slot.popup
     seen = slot.seen
+    caret = slot.cursor
   }
   for (const row of foot) {
     rows.push(row)
@@ -89,7 +91,7 @@ function fullscreenFrame(a: Args): Shown {
   if (surface != null) {
     raised = { left: 0, top: height + below.overlay.length + band.length + surface.top, width: a.columns, rows: surface.rows }
   }
-  const row = below.row < 0 ? -1 : height + below.overlay.length + band.length + below.row
+  const row = caret != null ? caret.row : below.row < 0 ? -1 : height + below.overlay.length + band.length + below.row
   const tokens = useMercuryTokens.tokens()
   const target = recessBackdrop.recessTargetFor(tokens, a.state.depth)
   const modal = a.state.composer.modal
@@ -102,7 +104,7 @@ function fullscreenFrame(a: Args): Shown {
   }
   const drawn = click.read(rows)
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
-  const framed = compositor.frame(lit, a.columns, a.rows, row, below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth)
+  const framed = compositor.frame(lit, a.columns, a.rows, row, caret != null ? caret.column : below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth)
   const searched = { ...framed, rows: useChatSearch.highlighted(framed.rows, drawn.zones, a.state, pane.shifted(middle.pane, lanesW), a.columns) }
   const backdrop = seen ?? raised
   const frame = backdrop == null || target == null ? searched : { ...searched, rows: recessBackdrop.applyRecessPass(searched.rows, a.columns, backdrop, target) }

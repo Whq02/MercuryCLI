@@ -1,5 +1,64 @@
-failure NotYet { asked: string }
+const FANOUT_FLAG: flagNames.Flag = "MERCURY_AGENT_FANOUT_CAP"
 
-function configCrewRows() fails NotYet {
-  fail NotYet { asked: "the crewmate rows: a default effort, a default model, crewmates at once and crewmates while backgrounded, which wait for the crew to read agents.defaultEffort, agents.defaultModel, agents.maxConcurrent and backgrounded launches" }
+function crewmateDefaults(config: Map<string, json.Value>): crewmateDefaults.CrewmateDefaults {
+  return crewmateDefaults.crewmateDefaultsOf(settings.valueAt(config, ["agents"]))
+}
+
+function configCrewRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
+  const tokens = kit.tokens
+  const defaults = crewmateDefaults(kit.config)
+  let items: configItems.SettingsItem[] = []
+  items.push({ ...configItems.item("agentsDefaultEffort", "Crewmate default effort", "crewmate default effort delegate", "enum", defaults.effort + (defaults.effortSource == "convention" ? color.paint(" (default)", tokens.textSecondary) : "")), setByYou: defaults.effortSource == "setting", warning: "Used when a crewmate call names no effort; independent of the lead." })
+  items.push({ ...configItems.item("agentsDefaultModel", "Crewmate default model", "crewmate default model inherit parent", "managed-enum", defaults.model == null ? "Inherit" : pickerRows.modelChoiceLabel(defaults.model)), setByYou: defaults.model != null, warning: "Used when the call and agent definition name no model. Inherit uses the parent\u{2019}s model.", open: "agent-model" })
+  const cap = kit.facts.fanoutCap
+  items.push({ ...configItems.item("agentsMaxConcurrent", "Crewmates at once", "crewmate crewmates at once concurrent cap fan-out maximum", "enum", `${defaults.maxConcurrent}` + (defaults.maxConcurrentSource == "convention" ? color.paint(" (default)", tokens.textSecondary) : "") + (cap != null ? color.paint(` \u{b7} ${FANOUT_FLAG}=${cap} outranks it this boot`, tokens.textSecondary) : "")), setByYou: defaults.maxConcurrentSource == "setting", warning: "Maximum simultaneous crewmates." })
+  const launches = configItems.isTrue(kit.config, [backgroundLaunch.BACKGROUND_LAUNCH_KEY])
+  items.push({ ...configItems.item(backgroundLaunch.BACKGROUND_LAUNCH_KEY, backgroundLaunch.BACKGROUND_LAUNCH_LABEL, "crewmate backgrounded background session launch delegate crewmates-allowed tag visit", "boolean", color.paint(backgroundLaunch.backgroundLaunchValueWords(launches), launches ? tokens.success : tokens.textSecondary)), setByYou: launches, warning: `${backgroundLaunch.BACKGROUND_LAUNCH_SUMMARY} \u{b7} ${backgroundLaunch.BACKGROUND_LAUNCH_NOTE} \u{b7} doors: ${backgroundLaunch.BACKGROUND_LAUNCH_DOORS}` })
+  return items
+}
+
+function chooseModel(mut s: Config.ConfigState, outcome: ChoicePicker.Outcome) {
+  const signIn = outcome.signIn
+  if (signIn != null) {
+    useConfigExits.signInFromDoor(s, useMercuryTokens.themeSetting())
+    return
+  }
+  const id = outcome.selected
+  if (id != null) {
+    const next = id == configItems.CREWMATE_INHERIT_ROW.id ? null : engineModel.parseUserSpecifiedModel(id)
+    useConfigWrites.writeSource(s, "global", ["agents", "defaultModel"], next == null ? null : next)
+    useConfigWrites.recordSet(s, "agentsDefaultModel", `set the crewmate default model to ${next == null ? configItems.CREWMATE_INHERIT_ROW.name : pickerRows.modelChoiceLabel(next)}`)
+  }
+  if (id != null || outcome.closed) {
+    s.subMenu = ""
+    s.choice = null
+  }
+}
+
+function openModel(mut s: Config.ConfigState) {
+  const model = crewmateDefaults(s.config).model
+  const current = model == null || model == configItems.CREWMATE_INHERIT_ROW.id ? configItems.CREWMATE_INHERIT_ROW.id : pickerRows.modelChoiceRow(model)
+  s.choice = ChoicePicker.MercuryModelChoicePicker([configItems.CREWMATE_INHERIT_ROW], current, s.facts.models, { rows: s.geometry.rowBudget, columns: s.geometry.inner, width: s.geometry.inner })
+}
+
+function changeCrew(id: string, direction: int, mut s: Config.ConfigState): bool {
+  const defaults = crewmateDefaults(s.config)
+  switch (id) {
+    case "agentsDefaultEffort":
+      const effort = configItems.cycleIn(effortLadder.EFFORT_LEVELS, defaults.effort, direction)
+      useConfigWrites.writeSource(s, "global", ["agents", "defaultEffort"], effort)
+      useConfigWrites.recordSet(s, "agentsDefaultEffort", `set the crewmate default effort to ${effort}`)
+      return true
+    case "agentsMaxConcurrent":
+      const most = max(1, defaults.maxConcurrent + direction)
+      useConfigWrites.writeSource(s, "global", ["agents", "maxConcurrent"], most)
+      useConfigWrites.recordSet(s, "agentsMaxConcurrent", `set crewmates at once to ${most}`)
+      return true
+    case backgroundLaunch.BACKGROUND_LAUNCH_KEY:
+      const launches = !configItems.isTrue(s.config, [backgroundLaunch.BACKGROUND_LAUNCH_KEY])
+      useConfigWrites.writeGlobal(s, backgroundLaunch.BACKGROUND_LAUNCH_KEY, launches ? true : null)
+      useConfigWrites.recordToggle(s, backgroundLaunch.BACKGROUND_LAUNCH_KEY, `set ${backgroundLaunch.BACKGROUND_LAUNCH_LABEL.toLowerCase()} to ${backgroundLaunch.backgroundLaunchValueWords(launches)}`)
+      return true
+  }
+  return false
 }

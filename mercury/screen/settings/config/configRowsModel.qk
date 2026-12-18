@@ -5,5 +5,60 @@ function configModelRows(kit: configItems.ConfigRowKit): configItems.SettingsIte
   for (const row of kit.facts.providers) {
     items.push(configItems.item(row.id, row.label, `${row.label} provider signed in`, "info", color.paint(row.valueText, row.credentialed ? tokens.success : tokens.textSecondary)))
   }
+  const swarmOn = !configItems.isFalse(kit.config, ["swarm", "enabled"])
+  items.push({ ...configItems.item("swarm", "Swarm", "swarm live crew board", "boolean", configItems.boolValue(swarmOn, tokens)), warning: "Show crew board messages in the chat. /swarm off hides them for one session. A crewmate starting, parking or finishing always shows.", setByYou: configItems.isSet(kit.config, ["swarm", "enabled"]) })
   return items.concat(Advisor.advisorConfigItems(kit))
+}
+
+function keyListed(responses: json.Value, list: string, tail: string): bool {
+  const listed = settings.valueAt(responses != null && responses.kind == "map" ? responses.map : new Map(), [list])
+  return listed != null && listed.kind == "list" && listed.list.some(one => one.kind == "string" && one.string == tail)
+}
+
+function configApiKeyRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
+  const tail = kit.facts.apiKeyTail
+  if (tail == null) {
+    return []
+  }
+  const approved = keyListed(settings.valueAt(kit.config, ["customApiKeyResponses"]), "approved", tail)
+  return [configRowsEngine.providerScoped(configItems.item("customApiKey", "Use custom API key", "", "boolean", configItems.boolValue(approved, kit.tokens)), "anthropic", kit)]
+}
+
+function responsesWith(responses: json.Value, tail: string, approve: bool): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  for (const list of ["approved", "rejected"]) {
+    const had = settings.valueAt(responses != null && responses.kind == "map" ? responses.map : new Map(), [list])
+    let kept: json.Value[] = []
+    for (const one of had != null && had.kind == "list" ? had.list : []) {
+      if (one.kind == "string" && one.string != tail) {
+        kept.push(one)
+      }
+    }
+    if ((list == "approved") == approve) {
+      kept.push(tail)
+    }
+    out.set(list, kept)
+  }
+  return out
+}
+
+function changeModel(id: string, mut s: Config.ConfigState): bool {
+  switch (id) {
+    case "swarm":
+      const swarmOn = !configItems.isFalse(s.config, ["swarm", "enabled"])
+      useConfigWrites.writeSource(s, "userSettings", ["swarm", "enabled"], !swarmOn)
+      useConfigWrites.recordToggle(s, "swarm", `Swarm ${swarmOn ? "off" : "on"}`)
+      return true
+    case "customApiKey":
+      const tail = s.facts.apiKeyTail
+      if (tail == null) {
+        return true
+      }
+      const responses = settings.valueAt(s.config, ["customApiKeyResponses"])
+      const approved = keyListed(responses, "approved", tail)
+      useConfigWrites.writeGlobal(s, "customApiKeyResponses", responsesWith(responses, tail, !approved))
+      useConfigWrites.recordToggle(s, "customApiKey", `set custom API key to ${approved ? "off" : "on"}`)
+      return true
+  }
+  return false
 }

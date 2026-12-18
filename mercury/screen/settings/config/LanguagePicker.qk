@@ -1,5 +1,40 @@
-failure NotYet { asked: string }
+const FIELD_COLUMNS = 60
 
-function LanguagePicker() fails NotYet {
-  fail NotYet { asked: "the Language row of /config and its picker: they wait for voice.language to be read where Mercury answers and speaks" }
+const PLACEHOLDER = "English, \u{65e5}\u{672c}\u{8a9e}, Espa\u{f1}ol, Deutsch, \u{4e2d}\u{6587}\u{2026}"
+
+type Picked = { done: bool, language: string | null }
+
+type Step = { field: input.Input, picked: Picked | null }
+
+function LanguagePicker(field: input.Input, inner: int, tokens: mercuryTokens.Tokens): settingsPopup.Body {
+  const drawn = BaseTextInput.BaseTextInput(field.text, field.at, min(FIELD_COLUMNS, max(1, inner - 2)), 1, PLACEHOLDER, "", -1, true, null, [], null)
+  const pad = (text: string) => " " + compositor.fit(text, inner) + " "
+  const rows = [
+    pad(style.paint("Preferred language", { ...style.plain(), bold: true })),
+    pad(ThemedText.dimColor("Mercury will respond and speak in this language. Leave it empty to use the default.")),
+    pad(""),
+    pad(color.paint("\u{276f} ", tokens.info) + (drawn.rows.length > 0 ? drawn.rows[0] : "")),
+    pad(""),
+    pad(ThemedText.dimColor("enter to save \u{b7} esc to cancel"))
+  ]
+  return { rows, cursor: { row: 3, column: 3 + max(0, drawn.column) } }
+}
+
+function opened(initial: json.Value): input.Input {
+  const text = initial != null && initial.kind == "string" ? initial.string : ""
+  return input.insert(input.create(history.create(0)), text)
+}
+
+function pressed(field: input.Input, key: keys.Key): Step {
+  if (key.name == "escape") {
+    return { field, picked: { done: false, language: null } }
+  }
+  if (key.name == "enter" && !key.shift && !key.alt) {
+    const trimmed = field.text.trim()
+    return { field, picked: { done: true, language: trimmed == "" ? null : trimmed } }
+  }
+  if (key.name == "up" || key.name == "down" || key.name == "enter") {
+    return { field, picked: null }
+  }
+  return { field: input.apply(field, key, FIELD_COLUMNS, BaseTextInput.look(PLACEHOLDER, "", 1, -1)).input, picked: null }
 }

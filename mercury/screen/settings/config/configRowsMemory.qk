@@ -1,3 +1,35 @@
-function configMemoryRows(themeSetting: string): configItems.SettingsItem[] {
-  return [{ ...configItems.item("theme", "Theme", "", "managed-enum", configItems.THEME_LABELS(themeSetting)), setByYou: themeSetting != storedThemeSetting.DEFAULT_THEME_SETTING, open: "theme" }]
+function configMemoryRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
+  const tokens = kit.tokens
+  const config = kit.config
+  let items: configItems.SettingsItem[] = []
+  items.push({ ...configItems.item("files.honourGitignore", "Respect .gitignore in file picker", "", "boolean", configItems.boolValue(!configItems.isFalse(config, ["files", "honourGitignore"]), tokens)), setByYou: configItems.isSet(config, ["files", "honourGitignore"]) })
+  items.push({ ...configItems.item("theme", "Theme", "", "managed-enum", configItems.THEME_LABELS(kit.themeSetting)), setByYou: kit.themeSetting != storedThemeSetting.DEFAULT_THEME_SETTING, open: "theme" })
+  const language = settings.valueAt(config, ["voice", "language"])
+  items.push({ ...configItems.item("language", "Language", "", "managed-enum", language != null && language.kind == "string" ? language.string : "auto"), setByYou: language != null, open: "language" })
+  const editorMode = configItems.validated(configConstants.EDITOR_MODES, settings.valueAt(config, ["editorMode"]), "normal")
+  items.push({ ...configItems.item("editorMode", "Editor mode", "", "enum", editorMode), setByYou: editorMode != "normal" })
+  const footerOff = configItems.isFalse(config, ["prStatusFooterEnabled"])
+  items.push({ ...configItems.item("prStatusFooter", "PR status footer", "", "boolean", configItems.boolValue(!footerOff, tokens)), setByYou: footerOff })
+  return items
+}
+
+function changeMemory(id: string, direction: int, mut s: Config.ConfigState): bool {
+  switch (id) {
+    case "files.honourGitignore":
+      const honour = configItems.isFalse(s.config, ["files", "honourGitignore"])
+      useConfigWrites.writeSource(s, "userSettings", ["files", "honourGitignore"], honour)
+      useConfigWrites.recordToggle(s, "files.honourGitignore", `set honour-gitignore to ${honour ? "on" : "off"}`)
+      return true
+    case "editorMode":
+      const mode = configItems.cycleIn(configConstants.EDITOR_MODES, configItems.validated(configConstants.EDITOR_MODES, settings.valueAt(s.config, ["editorMode"]), "normal"), direction)
+      useConfigWrites.writeGlobal(s, "editorMode", mode)
+      useConfigWrites.recordSet(s, "editorMode", `set editor mode to ${mode}`)
+      return true
+    case "prStatusFooter":
+      const footer = configItems.isFalse(s.config, ["prStatusFooterEnabled"])
+      useConfigWrites.writeGlobal(s, "prStatusFooterEnabled", footer)
+      useConfigWrites.recordToggle(s, "prStatusFooter", `set PR status footer to ${footer ? "on" : "off"}`)
+      return true
+  }
+  return false
 }

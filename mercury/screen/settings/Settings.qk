@@ -2,6 +2,8 @@ type Chrome = { hintLines: string[], hintRows: int, warningLines: string[], budg
 
 type Laid = { body: settingsPopup.Body, chrome: Chrome }
 
+type Drawn = { rows: string[], cursor: settingsPopup.Spot | null }
+
 function compactOf(geometry: SettingsPopupSlot.SettingsPopupPlacement): bool {
   return geometry.compact && geometry.rows > settingsPopupChrome.SETTINGS_POPUP_COMPACT_CHROME_ROWS
 }
@@ -49,10 +51,12 @@ function framed(geometry: SettingsPopupSlot.SettingsPopupPlacement): settingsPop
   return { width: geometry.width, inner: max(0, geometry.width - 2), rowBudget: max(1, geometry.rows - 2), compact: compactOf(geometry) }
 }
 
-function Settings(request: settingsPopup.SettingsPopupRequest, geometry: SettingsPopupSlot.SettingsPopupPlacement, state: AppStateStore.AppState, plain: bool): string[] {
+function Settings(request: settingsPopup.SettingsPopupRequest, geometry: SettingsPopupSlot.SettingsPopupPlacement, state: AppStateStore.AppState, plain: bool): Drawn {
   if (request.bodyOwnsFrame) {
-    const rows = popupBodies.body(request, state, framed(geometry)).rows
-    return compositor.block(rows, geometry.width, min(rows.length, geometry.rows))
+    const owned = popupBodies.body(request, state, framed(geometry))
+    const shown = min(owned.rows.length, geometry.rows)
+    const spot = owned.cursor
+    return { rows: compositor.block(owned.rows, geometry.width, shown), cursor: spot != null && spot.row < shown ? spot : null }
   }
   const tok = useMercuryTokens.tokens()
   const inner = geometry.inner
@@ -61,7 +65,7 @@ function Settings(request: settingsPopup.SettingsPopupRequest, geometry: Setting
   const hints = found.chrome.hintLines.slice(0, max(1, found.chrome.hintRows)).map(text => color.paint(wrap.clip(text, inner, "\u{2026}"), tok.textMuted))
   if (geometry.rows <= settingsPopupChrome.SETTINGS_POPUP_COMPACT_CHROME_ROWS) {
     const wants = color.paint(wrap.clip(menuFold.wholeToWidth(`wants at least ${settingsPopupChrome.SETTINGS_POPUP_COMPACT_CHROME_ROWS + 1} rows`, inner), inner, "\u{2026}"), tok.textMuted)
-    return compositor.block(geometry.rows < 3 ? [top, hints[0]] : [top, wants, hints[0]], geometry.width, geometry.rows)
+    return { rows: compositor.block(geometry.rows < 3 ? [top, hints[0]] : [top, wants, hints[0]], geometry.width, geometry.rows), cursor: null }
   }
   const compact = compactOf(geometry)
   const bleed = found.body.bleed ?? false
@@ -82,7 +86,9 @@ function Settings(request: settingsPopup.SettingsPopupRequest, geometry: Setting
       lines.push(padded(text, inner, bleed))
     }
   }
-  return compositor.box(lines, geometry.width, geometry.rows, color.ink(tok.borderStrong), bleed ? 0 : 1)
+  const spot = found.body.cursor
+  const cursor: settingsPopup.Spot | null = spot != null && spot.row < found.chrome.budget ? { row: 1 + (compact ? 1 : 3) + spot.row, column: 1 + (bleed ? 0 : 1) + spot.column } : null
+  return { rows: compositor.box(lines, geometry.width, geometry.rows, color.ink(tok.borderStrong), bleed ? 0 : 1), cursor }
 }
 
 function padded(line: string, inner: int, bleed: bool): string {

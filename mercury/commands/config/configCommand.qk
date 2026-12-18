@@ -30,8 +30,16 @@ function facts(chatting: chat.Chatting): configItems.ConfigFacts uses files, scr
     patiencePins: patience.patienceEnvPins(),
     sessionsPinned: engineSession.pinnedEngineSessionCeiling(),
     windowsBashAbsent: windowsShellRoad.windowsBashAbsent(),
-    sessionMode: sessionModeOf()
+    sessionMode: sessionModeOf(),
+    fanoutCap: crewmateDoctrine.crewmateFanoutCap(),
+    apiKeyTail: apiKeyTail(),
+    models: { served: model, seated: false, no1m: factsCapabilities.is1mContextDisabled(), identityShown: mercuryModel.identityShown(), ledger: modelUseLedger.readModelUseLedger() }
   }
+}
+
+door function apiKeyTail(): string | null uses secrets {
+  const key = secrets.env("ANTHROPIC_API_KEY")
+  return key == null || key == "" ? null : key.slice(max(0, key.length - 20))
 }
 
 function sessionModeOf(): permissionSetup.SessionPermissionModeResolution {
@@ -54,6 +62,7 @@ function call(command: commands.Command, chatting: chat.Chatting): processSlashC
       config.set(key, value)
     }
   }
+  mercuryModel.facts()
   Config.opened(facts(chatting), config, useMercuryTokens.themeSetting())
   if (!chat.popup(Config.request())) {
     chat.note(processSlashCommand.unavailableCommandLine(command))

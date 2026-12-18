@@ -152,13 +152,13 @@ src/screen/settings/Settings.tsx -> mercury/screen/settings/Settings.qk
 src/screen/settings/Usage.tsx -> mercury/screen/settings/Usage.qk
 src/screen/settings/config/ConfigViews.tsx -> mercury/screen/settings/config/ConfigViews.qk
 src/screen/settings/config/ExternalInstructionIncludesDialog.tsx -> mercury/screen/settings/config/ExternalInstructionIncludesDialog.qk (NotYet inside)
-src/screen/settings/config/LanguagePicker.tsx -> mercury/screen/settings/config/LanguagePicker.qk (NotYet inside)
+src/screen/settings/config/LanguagePicker.tsx -> mercury/screen/settings/config/LanguagePicker.qk
 src/screen/settings/config/configItems.ts -> mercury/screen/settings/config/configItems.qk
 src/screen/settings/config/configLayout.ts -> mercury/screen/settings/config/configLayout.qk
 src/screen/settings/config/configRowFacts.ts -> mercury/screen/settings/config/configRowFacts.qk (NotYet inside)
-src/screen/settings/config/configRowsCrew.tsx -> mercury/screen/settings/config/configRowsCrew.qk (NotYet inside)
+src/screen/settings/config/configRowsCrew.tsx -> mercury/screen/settings/config/configRowsCrew.qk
 src/screen/settings/config/configRowsEngine.tsx -> mercury/screen/settings/config/configRowsEngine.qk
-src/screen/settings/config/configRowsMemory.tsx -> mercury/screen/settings/config/configRowsMemory.qk
+src/screen/settings/config/configRowsMemory.tsx -> mercury/screen/settings/config/configRowsMemory.qk (Memory, the pinned and at-start limits, recall ranking and the journal rows wait for the memory system, held for the user)
 src/screen/settings/config/configRowsModel.tsx -> mercury/screen/settings/config/configRowsModel.qk
 src/screen/settings/config/configRowsView.tsx -> mercury/screen/settings/config/configRowsView.qk
 src/screen/settings/config/configUndo.ts -> mercury/screen/settings/config/configUndo.qk

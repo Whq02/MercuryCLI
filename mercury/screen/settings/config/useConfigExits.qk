@@ -15,6 +15,15 @@ function saveAndClose(mut s: Config.ConfigState, theme: string) {
   s.closing = true
 }
 
+function signInFromDoor(mut s: Config.ConfigState, theme: string) {
+  s.subMenu = ""
+  s.choice = null
+  usePendingWindow.apply(s)
+  s.receipt = [composeSummary(s, theme), "Sign in first \u{2014} /logins opens; the door lists that family once a credential connects"].filter(line => line != "").join("\n")
+  s.run = "/logins"
+  s.closing = true
+}
+
 function revert(mut s: Config.ConfigState) {
   usePendingWindow.drop(s)
   while (s.undo.length > 0) {
@@ -64,6 +73,12 @@ function activate(mut s: Config.ConfigState, shown: configItems.SettingsItem[], 
   if (item.kind == "managed-enum" && item.open != "") {
     s.subMenu = item.open
     s.subCursor = -1
+    if (item.open == "agent-model") {
+      configRowsCrew.openModel(s)
+    }
+    if (item.open == "language") {
+      s.field = LanguagePicker.opened(settings.valueAt(s.config, ["voice", "language"]))
+    }
   } else if (item.changes) {
     Config.change(s, item.id, 1, kit, now)
   }
