@@ -1,3 +1,5 @@
+const DEVIN_OUTPUT_TOKENS = 64000
+
 const DEVIN_AUTH_REMEDY = "sign in again with /logins devin, or set a valid WINDSURF_API_KEY."
 
 function admit(target: route.Target, _now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
@@ -22,4 +24,11 @@ function admit(target: route.Target, _now: int): compatChatCallModel.Admitted us
   }
   const unread = snapshot == null || snapshot.fetchedAtMs == 0
   return { refusal: "", kind: "", target: { ...target, model: listed?.uid ?? wire }, notes: unread ? [`Devin model list unavailable \u{2014} the named id '${wire}' is sent for Devin to decide.`] : null }
+}
+
+function prepared(target: route.Target, request: dialog.Request): dialog.Request uses shell, random {
+  const listed = devinCatalogue.devinListedModel(devinCatalogue.getCachedDevinCatalogue(), target.model)
+  const ceiling = request.maxOutput > 0 ? request.maxOutput : listed != null && listed.maxOutputTokens > 0 ? listed.maxOutputTokens : DEVIN_OUTPUT_TOKENS
+  const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
+  return { ...request, extra: json.stringify({ cascade_id: `${processState.getSessionId()}:${owner}`, max_tokens: ceiling, disable_parallel_tool_calls: listed != null && !listed.parallelToolCalls }) }
 }

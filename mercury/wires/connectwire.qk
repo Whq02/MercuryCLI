@@ -1,6 +1,5 @@
 const VERSION = "3000.15.14"
 const CLIENT = "chisel"
-const OUTPUT = 64000
 const LIMIT = 16777216
 const ONE = 0x3ff0000000000000
 const NUCLEUS = 0x3fee666660000000
@@ -33,7 +32,11 @@ function client(system: string, key: string, draw: int[]): Client {
 
 function body(r: dialog.Request): string | null {
   if (r.effort != "") return null
+  const chat = r.chatSystem
   let prompts: Prompt[] = []
+  if (chat != null && chat.session != "") {
+    add(prompts, { source: 1, texts: [chat.session], calls: [], images: [], reply: "" })
+  }
   for (const turn of r.history) {
     const speaker = turn.role == "assistant"
     if (!speaker && turn.role != "user") {
@@ -75,18 +78,10 @@ function body(r: dialog.Request): string | null {
     const said = words.join("\n")
     add(prompts, { source: speaker ? 2 : 1, texts: said == "" ? [] : [said], calls: calls, images: images, reply: "" })
   }
-  let first: string[] = [dialog.instructions(r)]
-  if (r.history.length > 0) {
-    for (const part of r.history[0].parts) {
-      switch (part.kind) {
-        case "text":
-          first.push(part.text)
-      }
-    }
-  }
-  const cascade = uuid(first.join("\0"))
+  const turn = wirecore.parse(r.extra ?? "")
+  const cascade = uuid(wirecore.text(turn, "cascade_id"))
   let out: string[] = []
-  field(out, 2, dialog.instructions(r))
+  field(out, 2, chat == null ? dialog.instructions(r) : chat.system)
   for (let i = 0; i < prompts.length; i += 1) {
     const p = prompts[i]
     let message: string[] = []
@@ -103,7 +98,7 @@ function body(r: dialog.Request): string | null {
     wrap(out, 3, message)
   }
   out.push(protobuf.varint(7, 5))
-  out.push(protobuf.message(8, protobuf.varint(1, 1) + protobuf.varint(2, r.maxOutput > 0 ? r.maxOutput : OUTPUT) + protobuf.varint(3, 400) + protobuf.fixed64(5, ONE) + protobuf.varint(7, 40) + protobuf.fixed64(8, NUCLEUS)))
+  out.push(protobuf.message(8, protobuf.varint(1, 1) + protobuf.varint(2, wirecore.number(turn, "max_tokens")) + protobuf.varint(3, 400) + protobuf.fixed64(5, ONE) + protobuf.varint(7, 40) + protobuf.fixed64(8, NUCLEUS)))
   for (const tool of r.tools) {
     let offer: string[] = []
     field(offer, 1, tool.name)
@@ -111,6 +106,8 @@ function body(r: dialog.Request): string | null {
     field(offer, 3, tool.schema)
     wrap(out, 10, offer)
   }
+  const serial = wirecore.at(turn, "disable_parallel_tool_calls")
+  out.push(protobuf.varint(11, serial != null && serial.kind == "bool" && serial ? 1 : 0))
   out.push(protobuf.message(12, protobuf.text(1, "auto")))
   out.push(protobuf.message(13, protobuf.varint(1, 1)))
   field(out, 16, cascade)
@@ -212,16 +209,22 @@ function feed(mut state: Stream, chunk: int[]): dialog.Event[] {
   while (state.fault == null && !state.done && state.held.length - at >= 5) {
     const flags = state.held[at]
     const size = (state.held[at + 1] << 24) | (state.held[at + 2] << 16) | (state.held[at + 3] << 8) | state.held[at + 4]
-    if ((flags != 0 && flags != 2) || size > LIMIT) {
+    if (flags > 3 || size > LIMIT) {
       halt(state, out, "protocol")
       return out
     }
     if (state.held.length - at - 5 < size) {
       break
     }
-    const payload = String.fromCharCode(...state.held.slice(at + 5, at + 5 + size))
+    const framed = String.fromCharCode(...state.held.slice(at + 5, at + 5 + size))
     at += 5 + size
-    if (flags == 2) {
+    const opened = catch zlib.gunzip(framed)
+    if ((flags & 1) != 0 && !opened.ok) {
+      halt(state, out, "protocol")
+      return out
+    }
+    const payload = (flags & 1) != 0 && opened.ok ? opened.value : framed
+    if ((flags & 2) != 0) {
       settle(state, out, payload)
     } else {
       read(state, out, payload)
