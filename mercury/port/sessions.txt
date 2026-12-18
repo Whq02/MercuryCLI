@@ -146,3 +146,4 @@ src/sessions/artifacts/reviewContracts.ts -> mercury/sessions/artifacts/reviewCo
 src/sessions/artifacts/anchors.ts -> mercury/sessions/artifacts/anchors.qk
 src/sessions/artifact-reviews/reviewStore.ts -> mercury/sessions/artifact-reviews/reviewStore.qk (kept under the quicksilver home; a status is not mirrored to the crew directory's conversations until crew/crewmates identity, conversations and activity come; the write lock is the system's file lock)
 src/sessions/walkthrough/assembleWalkthrough.ts -> mercury/sessions/walkthrough/assembleWalkthrough.qk (minted by permissions/guards/runStopAdapter.qk when an interactive run that changed files completes)
+src/sessions/branches/branchManifest.ts -> mercury/sessions/branches/branchManifest.qk (the source digest is of ours' fold of the prefix)
