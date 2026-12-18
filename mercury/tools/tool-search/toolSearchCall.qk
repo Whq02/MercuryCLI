@@ -100,29 +100,29 @@ function intentBoost(t: tool.Tool, queryTokens: string[]): float {
   return best
 }
 
-function capabilityToolOf(t: tool.Tool): manifest.CapabilityTool uses files, shell {
+function capabilityToolOf(t: tool.Tool, model: string): manifest.CapabilityTool uses files, shell, clock {
   const info = t.mcpInfo
   if (info != null) {
     const def = MCPTool.defOf(info.serverName, info.toolName)
     const annotations = def == null ? toolCard.noAnnotations() : def.annotations
-    return { name: t.name, isMcp: true, mcpServerName: info.serverName, readOnly: annotations.readOnlyHint ?? false, destructive: annotations.destructiveHint ?? true, openWorld: annotations.openWorldHint, enabled: probeEnabled(t), capability: t.capability ?? null }
+    return { name: t.name, isMcp: true, mcpServerName: info.serverName, readOnly: annotations.readOnlyHint ?? false, destructive: annotations.destructiveHint ?? true, openWorld: annotations.openWorldHint, enabled: probeEnabled(t, model), capability: t.capability ?? null }
   }
-  return { name: t.name, isMcp: false, mcpServerName: null, readOnly: tool.readsOnly(t, { kind: "map", map: new Map() }), destructive: false, openWorld: null, enabled: probeEnabled(t), capability: t.capability ?? null }
+  return { name: t.name, isMcp: false, mcpServerName: null, readOnly: tool.readsOnly(t, { kind: "map", map: new Map() }), destructive: false, openWorld: null, enabled: probeEnabled(t, model), capability: t.capability ?? null }
 }
 
 function described(t: tool.Tool, model: string): string uses files, shell, clock {
   const prompt = tool.describe(t, model) catch {
     return ""
   }
-  const card = manifest.compileToolCapabilityCard(capabilityToolOf(t))
+  const card = manifest.compileToolCapabilityCard(capabilityToolOf(t, model))
   if (card != "" && prompt != "") {
     return `${card}\n\n${prompt}`
   }
   return card != "" ? card : prompt
 }
 
-function probeEnabled(t: tool.Tool): bool uses files, shell {
-  const enabled = tool.on(t) catch {
+function probeEnabled(t: tool.Tool, model: string): bool uses files, shell, clock {
+  const enabled = tool.on(t, model) catch {
     return false
   }
   return enabled
@@ -212,7 +212,7 @@ function searchToolsWithKeywords(query: string, deferred: tool.Tool[], all: tool
     }
     score += intentBoost(t, queryTokens)
     if (score > 0.0) {
-      scored.push({ name: t.name, score, enabled: probeEnabled(t), index })
+      scored.push({ name: t.name, score, enabled: probeEnabled(t, model), index })
     }
   }
   scored.sort((a, b) => a.enabled != b.enabled ? (a.enabled ? -1 : 1) : b.score != a.score ? (b.score > a.score ? 1 : -1) : a.index - b.index)
