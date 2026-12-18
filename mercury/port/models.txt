@@ -793,3 +793,4 @@ src/models/facts/capabilities.ts -> mercury/models/facts/factsCapabilities.qk (t
 src/models/facts/capabilityRegistry.ts -> mercury/models/facts/factsCapabilities.qk (folded: a Quicksilver file calls each road's facts by name, so no registry stands between them)
 src/models/facts/deprecation.ts -> mercury/models/facts/deprecation.qk
 src/models/local-setup/ggufRoad.ts -> mercury/models/local-setup/ggufRoad.qk (the checklist is run with an ask, an emit and a stopped check, as setupRoad's is, where today's yields its events and reads an abort signal)
+src/models/local-setup/index.ts -> not needed: re-exports
