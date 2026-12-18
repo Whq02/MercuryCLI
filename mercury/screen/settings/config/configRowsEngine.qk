@@ -1,20 +1,127 @@
+const PROFILES = ["auto", "native"]
+
+const ENGINES = ["system", "brush"]
+
+const PATIENCE_MODES = ["normal", "patient", "custom"]
+
+const ROUTING_MODES = ["strict", "balanced", "open"]
+
+const MODE_OPTIONS: permissionMode.PermissionMode[] = ["default", "implement", "apollo", "flow", "dontAsk"]
+
+type Routing = { collection: string, parameters: bool, fallbacks: bool, zdr: bool }
+
 function thinkingOn(config: Map<string, json.Value>): bool {
   return !configItems.isFalse(config, ["engine", "reasoning"])
 }
 
+function providerScoped(item: configItems.SettingsItem, appliesTo: string, kit: configItems.ConfigRowKit): configItems.SettingsItem {
+  const applicability = configRowFacts.configRowApplicability(appliesTo, kit.facts.route == "" ? "unrecognised" : kit.facts.route)
+  if (applicability.applies) {
+    return item
+  }
+  return { ...item, value: color.paint(applicability.naText, kit.tokens.textSecondary), warning: applicability.refuseNote, changes: false }
+}
+
+function shellEngineOf(config: Map<string, json.Value>): string {
+  return configItems.validated(ENGINES, settings.valueAt(config, ["shell", "engine"]), "system")
+}
+
+function sessionCeiling(kit: configItems.ConfigRowKit): int {
+  const setting = configItems.whole(kit.config, ["shell", "sessions"])
+  return kit.facts.sessionsPinned ?? (setting != null && setting >= 1 ? setting : engineSession.ENGINE_SESSION_CEILING_DEFAULT)
+}
+
+function routingOf(config: Map<string, json.Value>): Routing {
+  const collection = settings.valueAt(config, ["routing", "openrouter", "dataCollection"])
+  const parameters = settings.valueAt(config, ["routing", "openrouter", "requireParameters"])
+  const fallbacks = settings.valueAt(config, ["routing", "openrouter", "allowFallbacks"])
+  const zdr = settings.valueAt(config, ["routing", "openrouter", "zeroDataRetention"])
+  return {
+    collection: collection != null && collection.kind == "string" ? collection.string : "deny",
+    parameters: parameters == null || parameters.kind != "bool" || parameters.bool,
+    fallbacks: fallbacks == null || fallbacks.kind != "bool" || fallbacks.bool,
+    zdr: zdr != null && zdr.kind == "bool" && zdr.bool
+  }
+}
+
+function routingMode(routing: Routing): string {
+  if (routing.collection == "allow" && !routing.parameters && routing.fallbacks && !routing.zdr) {
+    return "open"
+  }
+  return routing.collection == "deny" && routing.parameters && !routing.fallbacks && routing.zdr ? "strict" : "balanced"
+}
+
+function routingValue(mode: string): json.Value {
+  let value: Map<string, json.Value> = new Map()
+  value.set("dataCollection", mode == "open" ? "allow" : "deny")
+  value.set("requireParameters", mode != "open")
+  value.set("allowFallbacks", mode != "strict")
+  value.set("zeroDataRetention", mode == "strict")
+  return value
+}
+
+function defaultModeOf(config: Map<string, json.Value>): permissionMode.PermissionMode {
+  const mode = settings.valueAt(config, ["guardrails", "mode"])
+  for (const one of permissions.PERMISSION_MODES) {
+    if (mode != null && mode.kind == "string" && mode.string == one) {
+      return one
+    }
+  }
+  return "default"
+}
+
+function nextMode(current: permissionMode.PermissionMode, direction: int): permissionMode.PermissionMode {
+  let at = 0
+  for (let i = 0; i < MODE_OPTIONS.length; i += 1) {
+    if (MODE_OPTIONS[i] == current) {
+      at = i
+    }
+  }
+  return MODE_OPTIONS[(at + direction + MODE_OPTIONS.length) % MODE_OPTIONS.length]
+}
+
 function configEngineRows(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
   const tokens = kit.tokens
+  const config = kit.config
   let items: configItems.SettingsItem[] = []
+  const profile = settings.valueAt(config, ["briefs", "profile"])
+  items.push({ ...configItems.item("briefs.profile", "Instruction profile", "", "enum", profile != null && profile.kind == "string" ? profile.string : "auto"), setByYou: profile != null })
+  const engineSetting = shellEngineOf(config)
+  const engine = engineSetting == "brush" ? kit.facts.engines.brush : kit.facts.engines.system
+  items.push({ ...configItems.item("shell.engine", "Shell engine", "", "enum", engineSetting + engine.detail), setByYou: configItems.isSet(config, ["shell", "engine"]), warning: engine.unavailable ? "The vendored shell engine pack is not present in this build; the system shell runs instead." : null })
+  const idle = patience.patienceOf(settings.valueAt(config, ["patience"]))
+  const pins = kit.facts.patiencePins
+  const pinWords = pins.length > 0 ? color.paint(` \u{b7} ${pins.join(" ")} outranks it this boot`, tokens.textSecondary) : ""
+  items.push({ ...configItems.item("patience", "Stream idle patience", "patience quiet model stream idle watchdog stuck silent fallback retry budget timeout wait slow link", "enum", idle.mode + color.paint(` \u{b7} ${patience.patienceWords(idle.numbers)}`, tokens.textSecondary) + pinWords), setByYou: configItems.isSet(config, ["patience"]), warning: "applies to every provider: stream idle (6 min with keep-alives; 15 min on silent streams), the non-streamed fallback ceiling and the retry budget \u{b7} patient doubles the waits, including the 30 s wait for a first body byte after headers \u{b7} custom raises that first-byte wait in proportion to the idle budget and writes the numbers to your user settings file to edit (patience: streamIdleSeconds \u{b7} quietStreamIdleSeconds \u{b7} fallbackCeilingSeconds \u{b7} recoveryBudgetMinutes) \u{b7} \u{2190}/\u{2192} walk the modes" })
+  const routing = routingOf(config)
+  items.push(providerScoped({ ...configItems.item("routing.openrouter", "OpenRouter routing policy", "openrouter routing policy privacy collection parameters fallbacks zero data retention zdr", "enum", `${routing.collection} \u{b7} parameters ${routing.parameters ? "required" : "optional"} \u{b7} fallbacks ${routing.fallbacks ? "on" : "off"} \u{b7} ZDR ${routing.zdr ? "on" : "off"}`), setByYou: configItems.isSet(config, ["routing", "openrouter"]), warning: "the endpoints OpenRouter may use \u{b7} strict denies data collection, requires every parameter, turns fallbacks off and zero data retention on \u{b7} balanced is on from the start: denies collection and requires parameters, with fallbacks on and ZDR off \u{b7} open leaves routing to OpenRouter \u{b7} a model with no matching endpoint refuses with the no-provider error; allow collection or relax parameters to widen the pool \u{b7} \u{2190}/\u{2192} walk strict, balanced, open \u{b7} edit routing.openrouter in your user settings for each switch: dataCollection, requireParameters, allowFallbacks, zeroDataRetention" }, "openrouter", kit))
+  const ceiling = sessionCeiling(kit)
+  const pinned = kit.facts.sessionsPinned != null
+  const share = ceiling == 1 ? "no session for crewmates" : `the conversation + ${ceiling - 1} crewmate${ceiling == 2 ? "" : "s"}`
+  const sessionsWarning = pinned ? "MERCURY_SHELL_ENGINE_SESSIONS decides the ceiling for this process; a value written here applies once that environment variable is unset." : ceiling == 1 ? `A ceiling of 1 keeps the main conversation's session only: a crewmate's engine call is refused with the reason (a run_in_background call still runs, in its own ${kit.facts.windowsBashAbsent ? "engine process" : "system shell"}).` : null
+  items.push({ ...configItems.item("shell.sessions", "Shell engine sessions", "", "enum", `${ceiling} \u{b7} ${share}${pinned ? " \u{b7} pinned by MERCURY_SHELL_ENGINE_SESSIONS" : ""}`), setByYou: configItems.isSet(config, ["shell", "sessions"]), warning: sessionsWarning })
   const applicability = kit.facts.thinking
-  const on = thinkingOn(kit.config)
   let warning = "the model reasons before it answers; on is the default \u{b7} off asks the model not to \u{2014} Sonnet 5.5 keeps thinking on at xhigh and max effort, Opus 5.5 at every effort \u{b7} engine.reasoning in settings"
   if (!applicability.applies) {
     warning = applicability.refuseNote
   } else if (kit.thinkingWarning && kit.facts.assistantTurn) {
     warning = "Thinking raises latency and can reduce quality mid-conversation."
   }
-  items.push({ ...configItems.item("thinking", "Thinking", "thinking reasoning think reason extended", "boolean", applicability.applies ? configItems.boolValue(on, tokens) : color.paint(applicability.naText, tokens.textSecondary)), setByYou: settings.valueAt(kit.config, ["engine", "reasoning"]) != null, warning })
+  items.push({ ...configItems.item("thinking", "Thinking", "thinking reasoning think reason extended", "boolean", applicability.applies ? configItems.boolValue(thinkingOn(config), tokens) : color.paint(applicability.naText, tokens.textSecondary)), setByYou: configItems.isSet(config, ["engine", "reasoning"]), warning })
+  items.push({ ...configItems.item("usageNotice", "Usage notice to the model", "usage notice model told limit warning window spend 80 90 tokens awareness", "boolean", configItems.boolValue(configItems.isTrue(config, ["engine", "usageNotice"]), tokens)), setByYou: configItems.isSet(config, ["engine", "usageNotice"]), warning: "Tell the model at 80% and 90% of a usage window or spending limit. Your meters stay visible either way." })
   items.push({ ...configItems.item("toolOutput", "Tool output", "", "enum", kit.verbose ? "full" : "compact"), setByYou: kit.verbose })
+  const progressPin = settings.valueAt(config, ["activity", "progress"])
+  const barOff = configItems.isFalse(config, ["terminalProgressBarEnabled"])
+  const barOn = !barOff && !configItems.isFalse(config, ["activity", "progress"])
+  const pinText = progressPin != null && progressPin.kind == "bool" ? color.paint(` \u{b7} activity.progress ${progressPin.bool ? "true" : "false"} in settings`, tokens.textSecondary) : ""
+  items.push({ ...configItems.item("terminalProgressBar", "Terminal progress bar", "terminal progress bar tab ring activity.progress", "boolean", configItems.boolValue(barOn, tokens) + pinText), setByYou: barOff || progressPin != null, warning: "the ring in the terminal tab while a turn runs \u{b7} activity.progress in settings decides when set (false turns it off, true keeps it on where the terminal allows); otherwise this switch" })
+  const durationOff = configItems.isFalse(config, ["showTurnDuration"])
+  items.push({ ...configItems.item("turnDuration", "Turn duration", "", "boolean", configItems.boolValue(!durationOff, tokens)), setByYou: durationOff })
+  const defaultMode = defaultModeOf(config)
+  const session = kit.facts.sessionMode
+  const differs = session.source != "session-choice" && session.mode != defaultMode
+  const modeValue = differs ? permissionMode.permissionModeTitle(defaultMode) + color.paint(` \u{b7} this session: ${permissionMode.permissionModeTitle(session.mode)}`, tokens.textSecondary) : permissionMode.permissionModeTitle(defaultMode)
+  items.push({ ...configItems.item("defaultPermissionMode", "Default permission mode", "", "enum", modeValue), setByYou: configItems.isSet(config, ["guardrails", "mode"]), warning: differs ? `this session: ${permissionSetup.describeSessionPermissionMode(session.mode, session.source)}; the saved switch governs the next boot, never this one` : null })
   items.push(memoryRow(kit))
   return items
 }
@@ -33,6 +140,32 @@ function memoryRow(kit: configItems.ConfigRowKit): configItems.SettingsItem {
 
 function changeEngine(id: string, direction: int, mut s: Config.ConfigState): bool {
   switch (id) {
+    case "briefs.profile":
+      const profile = configItems.cycleIn(PROFILES, configItems.validated(PROFILES, settings.valueAt(s.config, ["briefs", "profile"]), "auto"), direction)
+      useConfigWrites.writeSource(s, "localSettings", ["briefs", "profile"], profile)
+      useConfigWrites.recordSet(s, "briefs.profile", `set instruction profile to ${profile}`)
+      return true
+    case "shell.engine":
+      const engine = configItems.cycleIn(ENGINES, shellEngineOf(s.config), direction)
+      useConfigWrites.writeSource(s, "localSettings", ["shell", "engine"], engine == "system" ? null : engine)
+      useConfigWrites.recordSet(s, "shell.engine", `set shell engine to ${engine}`)
+      return true
+    case "patience":
+      const idle = patience.patienceOf(settings.valueAt(s.config, ["patience"]))
+      const mode = configItems.cycleIn(PATIENCE_MODES, idle.mode, direction)
+      useConfigWrites.writeSource(s, "userSettings", ["patience"], mode == "normal" ? null : mode == "patient" ? "patient" : patience.customPatienceSetting(idle.numbers))
+      useConfigWrites.recordSet(s, "patience", `set stream idle patience to ${mode}`)
+      return true
+    case "routing.openrouter":
+      const routing = configItems.cycleIn(ROUTING_MODES, routingMode(routingOf(s.config)), direction)
+      useConfigWrites.writeSource(s, "userSettings", ["routing", "openrouter"], routingValue(routing))
+      useConfigWrites.recordSet(s, "routing.openrouter", `set OpenRouter routing policy to ${routing}`)
+      return true
+    case "shell.sessions":
+      const sessions = configItems.nextSessionCeiling(configItems.whole(s.config, ["shell", "sessions"]) ?? engineSession.ENGINE_SESSION_CEILING_DEFAULT, direction)
+      useConfigWrites.writeSource(s, "localSettings", ["shell", "sessions"], sessions == engineSession.ENGINE_SESSION_CEILING_DEFAULT ? null : sessions)
+      useConfigWrites.recordSet(s, "shell.sessions", `set shell engine sessions to ${sessions}`)
+      return true
     case "thinking":
       if (!s.facts.thinking.applies) {
         return true
@@ -44,11 +177,37 @@ function changeEngine(id: string, direction: int, mut s: Config.ConfigState): bo
         s.thinkingWarning = next != s.facts.initialThinking
       }
       return true
+    case "usageNotice":
+      const notice = !configItems.isTrue(s.config, ["engine", "usageNotice"])
+      useConfigWrites.writeSource(s, "userSettings", ["engine", "usageNotice"], notice ? true : null)
+      useConfigWrites.recordToggle(s, "usageNotice", `set usage notice to the model to ${notice ? "on" : "off"}`)
+      return true
     case "toolOutput":
       const level = configItems.cycleIn(["compact", "full"], s.verbose ? "full" : "compact", direction)
       s.undo.push({ source: "app", path: ["verbose"], previous: s.verbose })
       s.verbose = level == "full"
       useConfigWrites.recordToggle(s, "toolOutput", `set tool output to ${level}`)
+      return true
+    case "terminalProgressBar":
+      const pin = settings.valueAt(s.config, ["activity", "progress"])
+      if (pin != null && pin.kind == "bool") {
+        useConfigWrites.writeSource(s, "userSettings", ["activity", "progress"], pin.bool ? false : null)
+        useConfigWrites.recordToggle(s, "terminalProgressBar", `set activity.progress to ${pin.bool ? "false" : "unset"}`)
+        return true
+      }
+      const barOff = configItems.isFalse(s.config, ["terminalProgressBarEnabled"])
+      useConfigWrites.writeGlobal(s, "terminalProgressBarEnabled", barOff)
+      useConfigWrites.recordToggle(s, "terminalProgressBar", `set terminal progress bar to ${barOff ? "on" : "off"}`)
+      return true
+    case "turnDuration":
+      const durationOff = configItems.isFalse(s.config, ["showTurnDuration"])
+      useConfigWrites.writeGlobal(s, "showTurnDuration", durationOff)
+      useConfigWrites.recordToggle(s, "turnDuration", `set turn duration to ${durationOff ? "on" : "off"}`)
+      return true
+    case "defaultPermissionMode":
+      const chosen = nextMode(defaultModeOf(s.config), direction)
+      useConfigWrites.writeSource(s, "userSettings", ["guardrails", "mode"], chosen)
+      useConfigWrites.recordSet(s, "defaultPermissionMode", `set default permission mode to ${permissionMode.permissionModeTitle(chosen)}`)
       return true
     case "memoryLimit":
       const limit = memoryLimit.beside(memoryLimit.chosen(settings.valueAt(s.config, ["engine", "memoryLimit"])), direction, s.facts.memory)

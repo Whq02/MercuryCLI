@@ -50,6 +50,13 @@ function effect(write: Write) uses files, shell, screen, memory {
   if (path.length == 2 && path[0] == "engine" && path[1] == "memoryLimit") {
     memoryLimit.apply()
   }
+  if (path.length == 2 && path[0] == "briefs" && path[1] == "profile") {
+    profile.setSessionInstructionProfile(value != null && value.kind == "string" && value.string == "native" ? "native" : null)
+    instructionFiles.clearInstructionFileCaches()
+  }
+  if (path.length == 2 && path[0] == "shell" && path[1] == "engine") {
+    engineSession.resetShellEngineResolution()
+  }
   if (path.length == 1 && path[0] == "theme") {
     useMercuryTokens.chooseTheme(value != null && value.kind == "string" ? value.string : "")
   }
@@ -57,7 +64,7 @@ function effect(write: Write) uses files, shell, screen, memory {
 
 function applied(writes: Write[]): string uses files, shell, screen, memory, clock {
   for (const write of writes) {
-    const global = write.path.length == 1 && globalConfig.isGlobalConfigKey(write.path[0])
+    const global = write.source == "global"
     const error = global ? globalConfig.saveGlobalConfig(write.path[0], write.value) : write.source == "localSettings" ? settings.updateSettingsForSource("localSettings", settings.patchAt(write.path, write.value)) : settings.updateSettingsAt(write.path, write.value)
     if (error != "") {
       return writeFailed(error)

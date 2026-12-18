@@ -124,7 +124,7 @@ function keyed(mut s: ConfigState, key: keys.Key, geometry: settingsPopup.Settin
     const chosen = ConfigViews.subMenuKeys(s, key, kit.themeSetting)
     if (chosen != "") {
       useMercuryTokens.chooseTheme(chosen)
-      s.writes.push({ path: ["theme"], value: chosen, prune: false, source: "userSettings" })
+      s.writes.push({ path: ["theme"], value: chosen, prune: false, source: "global" })
     }
     return
   }
@@ -170,7 +170,7 @@ door function clickedOption(index: int): Pressed {
   if (index >= 0 && index < options.length) {
     view.subMenu = ""
     useMercuryTokens.chooseTheme(options[index])
-    view.writes.push({ path: ["theme"], value: options[index], prune: false, source: "userSettings" })
+    view.writes.push({ path: ["theme"], value: options[index], prune: false, source: "global" })
   }
   return { close: false, order: view.writes.length > 0, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]) }
 }

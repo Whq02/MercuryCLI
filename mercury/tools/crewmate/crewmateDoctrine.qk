@@ -1,5 +1,14 @@
 const CREWMATE_SEAT = "a crewmate"
 
+function crewmateFanoutCap(): int | null uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_AGENT_FANOUT_CAP")
+  if (raw == null || raw.trim() == "") {
+    return null
+  }
+  const parsed = parseInt(raw, 10)
+  return parsed != null && parsed > 0 ? parsed : null
+}
+
 function crewmateDoctrineFor(seat: string): string {
   return `<subagent-doctrine>\n${mercuryContract.mercuryCrewmateContract(seat)}\n</subagent-doctrine>`
 }
