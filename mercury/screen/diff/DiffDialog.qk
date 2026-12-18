@@ -4,7 +4,7 @@ const SUMMARY_SIDE_BY_SIDE_MIN_COLS = 100
 
 type Loaded = { key: string, data: useDiffData.DiffData }
 
-type Model = { here: string, loaded: Loaded[], extras: diffSources.WorkspaceDiffSource[], sourceIndex: int, selectedPath: string | null, lastIndex: int, viewMode: "list" | "detail", hunkIndex: int, note: string | null, editorConfigured: bool }
+type Model = { here: string, turns: useTurnDiffs.TurnDiff[], loaded: Loaded[], extras: diffSources.WorkspaceDiffSource[], sourceIndex: int, selectedPath: string | null, lastIndex: int, viewMode: "list" | "detail", hunkIndex: int, note: string | null, editorConfigured: bool }
 
 let held: Model | null = null
 
@@ -43,9 +43,9 @@ function turnDiffToDiffData(here: string, turn: useTurnDiffs.TurnDiff): useDiffD
   return { stats: { filesCount: files.length, linesAdded: added, linesRemoved: removed }, files: files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0), hunks, loading: false, error: "" }
 }
 
-function sourcesOf(model: Model, history: dialog.Turn[]): diffSources.WorkspaceDiffSource[] {
+function sourcesOf(model: Model): diffSources.WorkspaceDiffSource[] {
   let sources: diffSources.WorkspaceDiffSource[] = [{ type: "current" }, { type: "unstaged" }, { type: "staged" }]
-  const turns = useTurnDiffs.useTurnDiffs(history)
+  const turns = model.turns
   for (let i = turns.length - 1; i >= 0; i -= 1) {
     sources.push({ type: "turn", turn: turns[i] })
   }
@@ -67,8 +67,8 @@ function dataOf(model: Model, source: diffSources.WorkspaceDiffSource): useDiffD
 
 type Seen = { sources: diffSources.WorkspaceDiffSource[], source: diffSources.WorkspaceDiffSource, sourceIndex: int, data: useDiffData.DiffData, selectedIndex: int, hunks: diff.StructuredPatchHunk[], hunkIndex: int }
 
-function seen(model: Model, history: dialog.Turn[]): Seen {
-  const sources = sourcesOf(model, history)
+function seen(model: Model): Seen {
+  const sources = sourcesOf(model)
   const sourceIndex = min(model.sourceIndex, max(0, sources.length - 1))
   const source = sources[sourceIndex]
   const data = dataOf(model, source)
@@ -98,19 +98,45 @@ function load(here: string, sources: diffSources.WorkspaceDiffSource[]): Loaded[
   return loaded
 }
 
-function open(initialPath: string | null) uses files, shell {
+function open(initialPath: string | null, history: dialog.Turn[]) uses files, shell {
   const here = filesCwd.getCwd("")
   const extras = diffSources.enumerateExtraSources(here)
   const fixed: diffSources.WorkspaceDiffSource[] = [{ type: "current" }, { type: "unstaged" }, { type: "staged" }]
-  keep({ here, loaded: load(here, fixed.concat(extras)), extras, sourceIndex: 0, selectedPath: initialPath == null ? null : displayPathFor(here, initialPath), lastIndex: 0, viewMode: "list", hunkIndex: 0, note: null, editorConfigured: externalEditor.getExternalEditor() != null })
+  keep({ here, turns: useTurnDiffs.useTurnDiffs(history), loaded: load(here, fixed.concat(extras)), extras, sourceIndex: 0, selectedPath: initialPath == null ? null : displayPathFor(here, initialPath), lastIndex: 0, viewMode: "list", hunkIndex: 0, note: null, editorConfigured: externalEditor.getExternalEditor() != null })
 }
 
-function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
-  const model = kept()
-  if (model == null) {
+type Pressed = { open: bool, order: string }
+
+function bodyGeometry(slot: settingsPopup.SettingsPopupGeometry): settingsPopup.SettingsPopupGeometry {
+  const elevated = widgetsComponents.elevatedGeometry(slot)
+  return { ...elevated, rowBudget: max(1, slot.rowBudget - 8) }
+}
+
+function centerView(state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const held = kept()
+  if (held == null) {
     return { rows: [] }
   }
-  return diffDialogViews.diffDialogViewOf(useMercuryTokens.tokens(), useMercuryTokens.theme(), model, seen(model, state.history), geometry)
+  const model = { ...held, turns: useTurnDiffs.useTurnDiffs(state.history) }
+  keep(model)
+  const found = diffDialogViews.diffDialogViewOf(useMercuryTokens.tokens(), useMercuryTokens.theme(), model, seen(model), bodyGeometry(slot))
+  return { rows: widgetsComponents.ElevatedCenter(found, VIEW, state.folder, slot, useMercuryTokens.tokens()) }
+}
+
+function pressed(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+  const workspace = press(key, bodyGeometry(slot))
+  if (workspace.order != "") {
+    state.order = workspace.order
+  }
+  return { position: request.position, close: !workspace.open }
+}
+
+function stepFile(mut next: Model, files: useDiffData.DiffFile[], at: int, delta: int) {
+  if (files.length > 0) {
+    next.selectedPath = files[(at + delta + files.length) % files.length].path
+    next.hunkIndex = 0
+    next.note = null
+  }
 }
 
 function actionFor(key: keys.Key): string {
@@ -143,29 +169,23 @@ function actionFor(key: keys.Key): string {
   return ""
 }
 
-function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key): settingsPopup.Pressed {
+function press(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry): Pressed {
   const model = kept()
   if (model == null) {
-    return { position: request.position, close: true }
+    return { open: false, order: "" }
   }
-  const now = seen(model, state.history)
+  const now = seen(model)
   const files = now.data.files
   const action = actionFor(key)
   let next = { ...model, lastIndex: now.selectedIndex }
-  const stepFile = (delta: int) => {
-    if (files.length > 0) {
-      next.selectedPath = files[(now.selectedIndex + delta + files.length) % files.length].path
-      next.hunkIndex = 0
-      next.note = null
-    }
-  }
+  let order = ""
   switch (action) {
     case "diff:dismiss": {
       next.note = null
       if (model.viewMode == "detail") {
         next.viewMode = "list"
       } else {
-        return { position: request.position, close: true }
+        return { open: false, order: "" }
       }
     }
     case "diff:previousSource": {
@@ -191,19 +211,19 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
       }
     case "diff:previousFile":
       if (model.viewMode == "list") {
-        stepFile(-1)
+        stepFile(next, files, now.selectedIndex, -1)
       }
     case "diff:nextFile":
       if (model.viewMode == "list") {
-        stepFile(1)
+        stepFile(next, files, now.selectedIndex, 1)
       }
     case "diff:previousFileDetail":
       if (model.viewMode == "detail") {
-        stepFile(-1)
+        stepFile(next, files, now.selectedIndex, -1)
       }
     case "diff:nextFileDetail":
       if (model.viewMode == "detail") {
-        stepFile(1)
+        stepFile(next, files, now.selectedIndex, 1)
       }
     case "diff:previousHunk":
       if (model.viewMode == "detail" && now.hunks.length > 0) {
@@ -217,7 +237,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
       }
     case "diff:copy", "diff:openFile":
       if (files.length > 0) {
-        state.order = `${ORDER}${action == "diff:copy" ? "copy" : "open"}`
+        order = `${ORDER}${action == "diff:copy" ? "copy" : "open"}`
       }
   }
   if (key.name == "pageup" || key.name == "pagedown") {
@@ -229,15 +249,15 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     }
   }
   keep(next)
-  return { position: request.position }
+  return { open: true, order }
 }
 
-function obey(order: string, history: dialog.Turn[]) uses files, shell, screen, clock {
+function obey(order: string) uses files, shell, screen, clock {
   const model = kept()
   if (model == null) {
     return
   }
-  const now = seen(model, history)
+  const now = seen(model)
   if (now.data.files.length == 0) {
     return
   }

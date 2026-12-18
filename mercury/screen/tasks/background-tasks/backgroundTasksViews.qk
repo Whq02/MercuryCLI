@@ -1,7 +1,6 @@
-function boardListView(tok: mercuryTokens.Tokens, state: AppStateStore.AppState, model: BackgroundTasksDialog.Model, items: rows.BoardItem[], geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
-  const now = state.now
+function boardListView(tok: mercuryTokens.Tokens, g: LiveGlyphs.Glyphs, model: BackgroundTasksDialog.Model, items: rows.BoardItem[], geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const now = g.now
   const width = geometry.inner
-  const g: LiveGlyphs.Glyphs = { level: motionGovernor.idleMotionLevel(state.motion, "glyphs", true), reducedMotion: state.motion.reducedMotion, typing: false, now }
   const selectedIndex = BackgroundTasksDialog.selectedIndexOf(items, model)
   const selected = items.length == 0 ? null : items[selectedIndex]
   const runningCount = items.filter(item => BackgroundTasksDialog.runs(item)).length

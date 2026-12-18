@@ -108,3 +108,18 @@ function usageMeterCompact(t: mercuryTokens.Tokens, window: string, value: float
   const tail = resetIn == null || resetIn == "" ? "" : color.paint(` ${resetIn}`, t.textMuted)
   return color.paint(`${window} `, t.textMuted) + progressBar(t, value, 100, USAGE_METER_CELLS, false) + color.paint(` ${pct}%`, t.textMuted) + tail
 }
+
+function elevatedGeometry(slot: settingsPopup.SettingsPopupGeometry): settingsPopup.SettingsPopupGeometry {
+  const rows = slot.rowBudget + 2
+  return { width: slot.width, inner: slot.compact ? max(1, slot.width) : max(1, slot.width - 4), rowBudget: max(1, rows - (slot.compact ? 2 : 5)), compact: slot.compact }
+}
+
+function ElevatedCenter(found: settingsPopup.Body, view: string, folder: string, slot: settingsPopup.SettingsPopupGeometry, t: mercuryTokens.Tokens): string[] {
+  const inner = elevatedGeometry(slot).inner
+  const center: Center = { view: found.view ?? view, subtitle: found.subtitle ?? "", footer: found.hint ?? folder, footerWarning: found.warning ?? "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  let rows: string[] = []
+  for (const line of found.rows) {
+    rows.push(wrap.clip(line, inner, "\u{2026}"))
+  }
+  return CommandCenter(center, rows, slot.width, slot.rowBudget + 2, slot.compact, t)
+}

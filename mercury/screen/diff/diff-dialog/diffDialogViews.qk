@@ -34,7 +34,7 @@ function sourceStripOf(sources: diffSources.WorkspaceDiffSource[], columns: int,
 }
 
 function columnsOf(geometry: settingsPopup.SettingsPopupGeometry): int {
-  return geometry.inner + 2
+  return geometry.inner + 4
 }
 
 function bodyBudgetOf(geometry: settingsPopup.SettingsPopupGeometry): int {

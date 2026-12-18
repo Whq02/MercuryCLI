@@ -2,6 +2,8 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
   switch (request.view) {
     case "logins": return SignInFlow.body(geometry)
     case "usage": return Usage.body(request, state, geometry)
+    case "diff": return DiffDialog.centerView(state, geometry)
+    case "runs": return BackgroundTasksDialog.centerView(state, geometry)
     case "exit": return exitCommand.body(geometry)
     case "health": return healthCommand.body(request, geometry)
     case "export": return ExportDialog.body(request, geometry)
@@ -9,8 +11,6 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
     case "caching": return caching.body(request, geometry)
     case "config": return Config.body(geometry, state.messages.expanded)
     case "memory": return MemoryCentreView.body(geometry)
-    case "diff": return DiffDialog.body(state, geometry)
-    case "runs": return BackgroundTasksDialog.body(state, geometry)
   }
   return { rows: [] }
 }
@@ -19,6 +19,8 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
   switch (request.view) {
     case "logins": return SignInFlow.press(geometry, key, state.now)
     case "usage": return Usage.press(request, state, geometry, key)
+    case "diff": return DiffDialog.pressed(request, state, geometry, key)
+    case "runs": return BackgroundTasksDialog.pressed(request, state, key)
     case "exit": return exitCommand.press(request, state, key)
     case "health": return healthCommand.press(request, state, geometry, key)
     case "export": return ExportDialog.press(request, state, key)
@@ -27,8 +29,6 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     case "config": return Config.press(request, state, geometry, key, outside)
     case "files": return MercuryFilesMenu.press(request, state, key, outside)
     case "memory": return MemoryCentreView.press(request, state, key, outside)
-    case "diff": return DiffDialog.press(request, state, geometry, key)
-    case "runs": return BackgroundTasksDialog.press(request, state, key)
   }
   return { position: request.position }
 }

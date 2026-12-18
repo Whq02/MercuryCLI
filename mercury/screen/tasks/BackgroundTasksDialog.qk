@@ -21,9 +21,9 @@ function byRunning(aRunning: bool, aStart: int, bRunning: bool, bStart: int): in
   return bStart - aStart
 }
 
-function itemsOf(state: AppStateStore.AppState): rows.BoardItem[] {
+function itemsOf(seats: helmLanesModelTypes.CrewSeat[]): rows.BoardItem[] {
   const shells = shellTaskState.all().filter(task => task.backgrounded || task.pump).sort((a, b) => byRunning(a.status == "running", a.startTime, b.status == "running", b.startTime))
-  const crew = crewFacts.crewmatesOf(state.crew).sort((a, b) => byRunning(a.running, a.startedAt, b.running, b.startedAt))
+  const crew = crewFacts.crewmatesOf(seats).sort((a, b) => byRunning(a.running, a.startedAt, b.running, b.startedAt))
   let items: rows.BoardItem[] = []
   for (const shell of shells) {
     if (!shell.pump) {
@@ -79,24 +79,39 @@ function shellOf(model: Model): shellTaskState.LocalShellTaskState | null {
   return id == null ? null : shellTaskState.look(id)
 }
 
-function body(state: AppStateStore.AppState, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+type Pressed = { open: bool, order: string }
+
+function body(facts: useComposerState.Facts, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const model = kept()
   if (model == null) {
     return { rows: [] }
   }
-  const items = itemsOf(state)
+  const items = itemsOf(facts.seats)
   const detail = detailOf(model, items)
+  const g: LiveGlyphs.Glyphs = { level: facts.motion, reducedMotion: facts.reducedMotion, typing: false, now: facts.now }
   const shell = detail?.shell
   if (shell != null) {
-    const g: LiveGlyphs.Glyphs = { level: motionGovernor.idleMotionLevel(state.motion, "glyphs", true), reducedMotion: state.motion.reducedMotion, typing: false, now: state.now }
     const found = ShellDetailDialog.ShellDetailDialog(useMercuryTokens.tokens(), shell, model.tail ?? ShellDetailDialog.freshTail(shell.outputFile), g, geometry.inner, geometry.rowBudget)
     return { ...found, view: shell.pump ? "monitor" : "shell" }
   }
   const crew = detail?.crew
   if (crew != null) {
-    return CrewmateDetailDialog.CrewmateDetailDialog(useMercuryTokens.tokens(), crew, state.now)
+    return CrewmateDetailDialog.CrewmateDetailDialog(useMercuryTokens.tokens(), crew, facts.now)
   }
-  return backgroundTasksViews.boardListView(useMercuryTokens.tokens(), state, model, items, geometry)
+  return backgroundTasksViews.boardListView(useMercuryTokens.tokens(), g, model, items, geometry)
+}
+
+function centerView(state: AppStateStore.AppState, slot: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+  const facts = useComposerState.facts(state)
+  return { rows: widgetsComponents.ElevatedCenter(body(facts, widgetsComponents.elevatedGeometry(slot)), VIEW, facts.folder, slot, useMercuryTokens.tokens()) }
+}
+
+function pressed(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
+  const board = press(key, useComposerState.facts(state))
+  if (board.order != "") {
+    state.order = board.order
+  }
+  return { position: request.position, close: !board.open }
 }
 
 function refresh(): bool uses files {
@@ -114,79 +129,89 @@ function refresh(): bool uses files {
   return true
 }
 
-function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
+function select(model: Model, items: rows.BoardItem[], index: int) {
+  keep({ ...model, selectedId: items.length == 0 ? null : items[max(0, min(items.length - 1, index))].id, armed: "" })
+}
+
+function press(key: keys.Key, facts: useComposerState.Facts): Pressed {
   const model = kept()
   if (model == null) {
-    return { position: request.position, close: true }
+    return { open: false, order: "" }
   }
-  const items = itemsOf(state)
+  const items = itemsOf(facts.seats)
   const detail = detailOf(model, items)
   if (detail != null) {
     const shell = detail.shell
     if (key.name == "escape" || key.name == "text" && key.text == " ") {
-      return { position: request.position, close: true }
+      return { open: false, order: "" }
     }
     if (key.name == "left") {
       if (model.skipList && items.length <= 1) {
-        return { position: request.position, close: true }
+        return { open: false, order: "" }
       }
       keep({ ...model, detail: null, skipList: false, tail: null })
-    } else if (key.name == "text" && key.text == "x" && shell != null && (shell.status == "running" || shell.status == "starting")) {
-      state.order = `${ORDER}${shell.id}`
+    } else if (key.name == "text" && key.text == "x" && shell != null && runs(detail)) {
+      return { open: true, order: `${ORDER}kill:${shell.id}` }
     } else if (key.name == "text" && key.text == "x" && detail.crew != null && runs(detail)) {
-      crewmateInterrupt.interruptCrewmate(state, detail.id)
+      return { open: true, order: `${ORDER}cut:${detail.id}` }
     } else if (key.name == "text" && (key.text == "f" || key.text == "m") && detail.crew != null) {
-      crewmateView.enterCrewmateView(state, detail.id)
-      return { position: request.position, close: true }
+      return { open: false, order: `${ORDER}view:${detail.id}` }
     } else if (model.detail == null) {
       keep({ ...model, detail: detail.id })
     }
-    return { position: request.position }
+    return { open: true, order: "" }
   }
   const at = selectedIndexOf(items, model)
-  const select = (index: int) => keep({ ...model, selectedId: items.length == 0 ? null : items[max(0, min(items.length - 1, index))].id, armed: "" })
   switch (key.name) {
     case "escape":
-      return { position: request.position, close: true }
+      return { open: false, order: "" }
     case "enter":
       if (items.length > 0) {
         keep({ ...model, selectedId: items[at].id, detail: items[at].id, skipList: false, tail: null })
       }
     case "up":
-      select(at - 1)
+      select(model, items, at - 1)
     case "down":
-      select(at + 1)
+      select(model, items, at + 1)
     case "pageup":
-      select(at - rows.WINDOW)
+      select(model, items, at - rows.WINDOW)
     case "pagedown":
-      select(at + rows.WINDOW)
+      select(model, items, at + rows.WINDOW)
     case "text": {
       if (items.length == 0) {
-        return { position: request.position }
+        return { open: true, order: "" }
       }
       const item = items[at]
       if (key.text == "x" && runs(item)) {
-        if (item.kind == "agent" && (model.armed != item.id || state.now - model.armedAt > STOP_ARM_MS)) {
-          keep({ ...model, armed: item.id, armedAt: state.now })
-        } else if (item.kind == "agent") {
-          crewmateInterrupt.interruptCrewmate(state, item.id)
-          keep({ ...model, armed: "" })
-        } else {
-          state.order = `${ORDER}${item.id}`
-          keep({ ...model, armed: "" })
+        if (item.kind == "agent" && (model.armed != item.id || facts.now - model.armedAt > STOP_ARM_MS)) {
+          keep({ ...model, armed: item.id, armedAt: facts.now })
+          return { open: true, order: "" }
         }
-      } else if (key.text == "X") {
+        keep({ ...model, armed: "" })
+        return { open: true, order: `${ORDER}${item.kind == "agent" ? "cut" : "kill"}:${item.id}` }
+      }
+      if (key.text == "X") {
+        let running: string[] = []
         for (const candidate of items) {
           if (candidate.kind == "agent" && runs(candidate)) {
-            crewmateInterrupt.interruptCrewmate(state, candidate.id)
+            running.push(candidate.id)
           }
         }
+        return { open: true, order: running.length == 0 ? "" : `${ORDER}cut:${running.join(",")}` }
       }
     }
   }
-  return { position: request.position }
+  return { open: true, order: "" }
 }
 
-function obey(id: string) uses files, shell, clock {
-  killShellTasks.killTask(id, "operator")
+function obey(order: string) uses files, shell, screen, network, clock, random, secrets {
+  if (order.startsWith("kill:")) {
+    killShellTasks.killTask(order.slice(5), "operator")
+  } else if (order.startsWith("cut:")) {
+    for (const id of order.slice(4).split(",")) {
+      crew.obey(`cut ${id}`)
+    }
+  } else if (order.startsWith("view:")) {
+    chat.viewCrewmate(order.slice(5))
+  }
 }

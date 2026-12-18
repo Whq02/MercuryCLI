@@ -54,6 +54,14 @@ door function modal(view: panes.Modal): bool {
   return true
 }
 
+door function viewCrewmate(id: string) {
+  if (app != null) {
+    let state = app.state
+    crewmateView.enterCrewmateView(state, id)
+    app.state = state
+  }
+}
+
 door function popup(request: settingsPopup.SettingsPopupRequest): bool {
   if (app == null) {
     return false
