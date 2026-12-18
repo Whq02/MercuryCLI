@@ -26,3 +26,7 @@ function getMercuryHome(): string | null uses files, shell {
   const user = filesPath.homedir()
   return user == "" ? null : paths.join(gitRoot.style(), user, ".mercury")
 }
+
+function defaultMercuryHome(): string uses files, shell {
+  return paths.join(filesPath.style(), filesPath.homedir(), ".mercury")
+}

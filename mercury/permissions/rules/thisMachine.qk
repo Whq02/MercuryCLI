@@ -1,0 +1,175 @@
+const LOOPBACK_NAMES = ["localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback"]
+
+function digitsIn(text: string, digits: string): bool {
+  return text != "" && text.toLowerCase().split("").every(c => digits.includes(c))
+}
+
+function numberOf(part: string): int | null {
+  if (part.length > 2 && (part.startsWith("0x") || part.startsWith("0X")) && digitsIn(part.slice(2), "0123456789abcdef")) {
+    let value = 0
+    for (const c of part.slice(2).toLowerCase().split("")) {
+      value = value * 16 + "0123456789abcdef".indexOf(c)
+    }
+    return value
+  }
+  if (part.startsWith("0") && digitsIn(part, "01234567")) {
+    let value = 0
+    for (const c of part.split("")) {
+      value = value * 8 + "01234567".indexOf(c)
+    }
+    return value
+  }
+  if (part != "" && part[0] != "0" && digitsIn(part, "0123456789")) {
+    let value = 0
+    for (const c of part.split("")) {
+      value = value * 10 + "0123456789".indexOf(c)
+    }
+    return value
+  }
+  return null
+}
+
+function ipv4Of(text: string): int | null {
+  const parts = text.split(".")
+  if (parts.length < 1 || parts.length > 4) {
+    return null
+  }
+  let values: int[] = []
+  for (const part of parts) {
+    const value = numberOf(part)
+    if (value == null) {
+      return null
+    }
+    values.push(value)
+  }
+  const last = values[values.length - 1]
+  const leading = values.slice(0, values.length - 1)
+  if (leading.some(value => value > 255) || last >= 1 << (8 * (5 - values.length))) {
+    return null
+  }
+  let sum = 0
+  for (let index = 0; index < leading.length; index += 1) {
+    sum += leading[index] << (8 * (3 - index))
+  }
+  return sum + last
+}
+
+function ipv6Words(side: string): int[] | null {
+  if (side == "") {
+    return []
+  }
+  let out: int[] = []
+  const groups = side.split(":")
+  for (let index = 0; index < groups.length; index += 1) {
+    const group = groups[index]
+    if (index == groups.length - 1 && group.includes(".")) {
+      const dotted = group.split(".")
+      const v4 = dotted.length == 4 && dotted.every(part => digitsIn(part, "0123456789")) ? ipv4Of(group) : null
+      if (v4 == null) {
+        return null
+      }
+      out.push(v4 / 65536, v4 % 65536)
+      continue
+    }
+    if (group.length < 1 || group.length > 4 || !digitsIn(group, "0123456789abcdef")) {
+      return null
+    }
+    let value = 0
+    for (const c of group.toLowerCase().split("")) {
+      value = value * 16 + "0123456789abcdef".indexOf(c)
+    }
+    out.push(value)
+  }
+  return out
+}
+
+function ipv6Of(text: string): int[] | null {
+  const percent = text.indexOf("%")
+  const bare = percent < 0 ? text : text.slice(0, percent)
+  if (!bare.includes(":")) {
+    return null
+  }
+  const halves = bare.split("::")
+  if (halves.length > 2) {
+    return null
+  }
+  const head = ipv6Words(halves[0])
+  const tail = halves.length == 2 ? ipv6Words(halves[1]) : []
+  if (head == null || tail == null) {
+    return null
+  }
+  if (halves.length == 1) {
+    return head.length == 8 ? head : null
+  }
+  if (head.length + tail.length > 7) {
+    return null
+  }
+  return head.concat(repeat(0, 8 - head.length - tail.length), tail)
+}
+
+function addressKey(text: string): string | null {
+  const v6 = ipv6Of(text)
+  if (v6 != null) {
+    const mapped = v6.slice(0, 5).every(word => word == 0) && v6[5] == 65535
+    return mapped ? `4:${v6[6] * 65536 + v6[7]}` : `6:${v6.map(word => `${word}`).join(":")}`
+  }
+  const v4 = ipv4Of(text)
+  return v4 == null ? null : `4:${v4}`
+}
+
+function loopbackKey(key: string): bool {
+  if (key.startsWith("4:")) {
+    const value = numberOf(key.slice(2)) ?? -1
+    return value == 0 || value >> 24 == 127
+  }
+  return key == "6:0:0:0:0:0:0:0:1" || key == "6:0:0:0:0:0:0:0:0"
+}
+
+function hostIsThisMachine(host: string): bool {
+  let name = host.toLowerCase()
+  if (name.endsWith(".")) {
+    name = name.slice(0, name.length - 1)
+  }
+  if (LOOPBACK_NAMES.includes(name) || name.endsWith(".localhost")) {
+    return true
+  }
+  const key = addressKey(name)
+  return key != null && loopbackKey(key)
+}
+
+function homesOf(user: string | null): string[] uses files, shell {
+  const own = shell.env("USER") ?? shell.env("USERNAME") ?? ""
+  if (user == null || user == own) {
+    return [filesPath.homedir()]
+  }
+  return user == "root" ? ["/root", "/var/root"] : [`/Users/${user}`, `/home/${user}`]
+}
+
+function localFormsOf(remote: target.RemoteTarget): string[] uses files, shell {
+  const home = remote.home
+  if (home == null) {
+    const path = remote.path
+    return [path.length >= 4 && path[0] == "/" && protectedPaths.letter(path[1]) && path[2] == ":" && path[3] == "/" ? path.slice(1) : path]
+  }
+  let user: string | null = home
+  if (home == "") {
+    const facts = target.resolvedAuthority(remote.authority)
+    user = remote.authority.user ?? (facts == null ? null : facts.user)
+  }
+  return homesOf(user).map(dir => remote.path == "" ? dir : paths.join(filesPath.style(), dir, remote.path))
+}
+
+function remoteLocalForms(path: string, sameMachine: bool): string[] | null uses files, shell {
+  if (!target.isRemotePath(path)) {
+    return null
+  }
+  const parsed = target.parseRemotePath(path) catch (e: target.RemotePathError) {
+    return null
+  }
+  if (parsed == null) {
+    return null
+  }
+  const facts = target.resolvedAuthority(parsed.authority)
+  const here = sameMachine || hostIsThisMachine(parsed.authority.host) || (facts != null && hostIsThisMachine(facts.hostname))
+  return here ? localFormsOf(parsed) : null
+}

@@ -1,0 +1,3 @@
+function projectConsentFolder(home: string): string uses files {
+  return paths.join(filesPath.style(), home, "project-consent")
+}

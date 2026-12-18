@@ -1,0 +1,154 @@
+const OWN_GROUND_SCRATCHPAD = "the session's scratchpad"
+const OWN_GROUND_CREATED = "a path this session created"
+const OWN_GROUND_WORKING_FILES = "Mercury's own working files"
+const LEDGER_FILE = "created-paths.txt"
+
+let ledgers: Map<string, string[]> = new Map()
+
+door function ledgerKept(path: string): string[] | null {
+  return ledgers.get(path)
+}
+
+door function keepLedger(path: string, paths: string[]) {
+  ledgers.set(path, paths)
+}
+
+function canonical(path: string, cwd: string): string uses files, shell {
+  const system = filesPath.style()
+  const absolute = paths.isAbsolute(system, path) ? path : paths.join(system, cwd, path)
+  return fsOperations.safeResolvePath(absolute).resolvedPath
+}
+
+function ledgerPath(): string uses files, shell, random {
+  return paths.join(filesPath.style(), paths.join(filesPath.style(), filesystem.getProjectTempDir(), processState.getSessionId()), LEDGER_FILE)
+}
+
+function ledger(): string[] uses files, shell, random {
+  const path = ledgerPath()
+  const cached = ledgerKept(path)
+  if (cached != null) {
+    return cached
+  }
+  let loaded: string[] = []
+  try {
+    for (const line of files.read(path).split("\n")) {
+      if (line != "" && !loaded.includes(line)) {
+        loaded.push(line)
+      }
+    }
+  } catch (e: NotFound | Denied) {
+    loaded = []
+  }
+  keepLedger(path, loaded)
+  return loaded
+}
+
+function recordCreatedPaths(created: string[], cwd: string) uses files, shell, random {
+  if (created.length == 0) {
+    return
+  }
+  let store = ledger()
+  let added: string[] = []
+  for (const path of created) {
+    const resolved = canonical(path, cwd)
+    if (resolved == "/" || store.includes(resolved)) {
+      continue
+    }
+    store.push(resolved)
+    added.push(resolved)
+  }
+  if (added.length == 0) {
+    return
+  }
+  const file = ledgerPath()
+  keepLedger(file, store)
+  made(paths.dirname(filesPath.style(), file))
+  try {
+    files.append(file, added.map(path => `${path}\n`).join(""))
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
+
+function createdByThisRun(path: string, cwd: string): bool uses files, shell, random {
+  const resolved = canonical(path, cwd)
+  for (const created of ledger()) {
+    if (filesystem.pathInWorkingPath(resolved, created)) {
+      return true
+    }
+  }
+  return false
+}
+
+function ownGroundCategory(path: string): string | null uses files, shell, random {
+  const cwd = filesCwd.getOriginalCwd()
+  const resolved = canonical(path, cwd)
+  if (filesystem.pathInWorkingPath(resolved, filesystem.getScratchpadDir(null))) {
+    return OWN_GROUND_SCRATCHPAD
+  }
+  if (createdByThisRun(resolved, cwd) && !filesystem.isGuardedWritePath(resolved)) {
+    return OWN_GROUND_CREATED
+  }
+  const estate = paths.join(filesPath.style(), cwd, projectConfig.MERCURY_PROJECT_DIR)
+  for (const folder of filesystem.MERCURY_WORKING_FOLDERS) {
+    if (filesystem.pathInWorkingPath(resolved, paths.join(filesPath.style(), estate, folder))) {
+      return OWN_GROUND_WORKING_FILES
+    }
+  }
+  return null
+}
+
+function pathOperands(args: string[]): string[] {
+  let operands: string[] = []
+  let optionsEnded = false
+  for (const arg of args) {
+    if (!optionsEnded && arg == "--") {
+      optionsEnded = true
+      continue
+    }
+    if (optionsEnded || !arg.startsWith("-")) {
+      operands.push(arg)
+    }
+  }
+  return operands
+}
+
+function topmostMissing(path: string): string | null uses files {
+  const system = filesPath.style()
+  let current = path
+  let topmost: string | null = null
+  while (!fsOperations.exists(current)) {
+    topmost = current
+    const parent = paths.dirname(system, current)
+    if (parent == current) {
+      return null
+    }
+    current = parent
+  }
+  return topmost
+}
+
+function beginCreation(filePath: string): string | null uses files {
+  return topmostMissing(filePath)
+}
+
+function settleCreation(created: string | null) uses files, shell, random {
+  if (created != null && fsOperations.exists(created)) {
+    recordCreatedPaths([created], filesCwd.getOriginalCwd())
+  }
+}
+
+function made(folder: string) uses files {
+  if (fsOperations.exists(folder)) {
+    return
+  }
+  const parent = paths.dirname(filesPath.style(), folder)
+  if (parent != folder && parent != "") {
+    made(parent)
+  }
+  try {
+    files.mkdir(folder)
+  } catch (e: NotFound | Denied) {
+    return
+  }
+}
