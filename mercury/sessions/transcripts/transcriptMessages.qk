@@ -222,12 +222,21 @@ function said(mut chain: Chain, at: int | null, blocks: json.Value[], mut out: M
   out.push(userEntry(chain, at, only && first != null ? first.get("text") : entryCodec.list(blocks), new Map()))
 }
 
-function attachmentEntry(mut chain: Chain, at: int | null, kind: string, text: string): Map<string, json.Value> uses random {
+function attachmentEntry(mut chain: Chain, at: int | null, kind: string, text: string, fields: json.Value): Map<string, json.Value> uses random {
   let own: Map<string, json.Value> = new Map()
   own.set("text", text)
   let attachment: Map<string, json.Value> = new Map()
   attachment.set("type", kind)
-  attachment.set("body", text)
+  const given = entryCodec.object(fields)
+  if (given == null) {
+    attachment.set("body", text)
+  } else {
+    for (const [k, v] of given) {
+      if (k != "type") {
+        attachment.set(k, v)
+      }
+    }
+  }
   let entry = annotated(chain, at, mint(), new Map())
   entry.set("type", "attachment")
   entry.set("attachment", value(attachment))
@@ -263,7 +272,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       if (kind == "operator_rules") {
         continue
       }
-      if (kind == "user_context") {
+      if (kind == "user_context" || (kind != "" && part.fields != null)) {
         attached.push(part)
       } else if (kind != "" || (part.meta ?? false)) {
         said(chain, at, blocks, out)
@@ -292,7 +301,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
   said(chain, at, blocks, out)
   for (const part of attached) {
     if (part.kind == "text") {
-      out.push(attachmentEntry(chain, at, part.attachment ?? "", part.text))
+      out.push(attachmentEntry(chain, at, part.attachment ?? "", part.text, part.fields))
     }
   }
   return out
@@ -502,16 +511,19 @@ function reordered(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
 function attachmentText(row: Map<string, json.Value>): dialog.Part | null {
   const attachment = row.get("attachment")
   const kind = rowGraph.str(wirecore.at(attachment, "type"))
+  let fields: Map<string, json.Value> = new Map()
+  for (const [k, v] of entryCodec.object(attachment) ?? new Map()) {
+    if (k != "type") {
+      fields.set(k, v)
+    }
+  }
   const own = entryCodec.object(row.get("quicksilver"))
   const kept: string | null = own == null ? null : entryCodec.string(own.get("text"))
-  if (kept != null) {
-    return { kind: "text", id: "", text: kept, meta: true, attachment: kind }
-  }
-  const text = attachmentText.attachmentPart(kind, attachment)
-  if (text == null) {
+  const rendered = kept == null ? attachmentText.attachmentPart(kind, attachment) : kept
+  if (rendered == null && wirecore.at(attachment, "capsuleReceipt") == null) {
     return null
   }
-  return { kind: "text", id: "", text, meta: true, attachment: kind }
+  return { kind: "text", id: "", text: rendered ?? "", meta: true, attachment: kind, fields: entryCodec.value(fields) }
 }
 
 function hookOf(row: Map<string, json.Value>): dialog.HookRow {
