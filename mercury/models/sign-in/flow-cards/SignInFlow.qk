@@ -924,6 +924,9 @@ function keyLines(view: Shot): string[] {
   if (view.name == "anthropic") {
     return ["Paste your Anthropic API key"]
   }
+  if (view.name == "devin") {
+    return ["Paste your Devin API key. Stored auth-scoped (mode 600), never logged; a WINDSURF_API_KEY env var always wins over the store."]
+  }
   if (view.name.startsWith("compat/")) {
     const host = keyHost.keyHostById(view.name.slice(7))
     if (host != null) {
@@ -951,7 +954,7 @@ function keyLines(view: Shot): string[] {
 }
 
 function keyCard(mut rows: string[], view: Shot, inner: int, tok: mercuryTokens.Tokens) {
-  const padded = view.name != "openai" && view.name != "anthropic"
+  const padded = view.name != "openai" && view.name != "anthropic" && view.name != "devin"
   const pad = padded ? " " : ""
   const lines = keyLines(view)
   for (let i = 0; i < lines.length; i += 1) {
