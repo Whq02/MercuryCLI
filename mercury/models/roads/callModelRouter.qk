@@ -6,9 +6,13 @@ function declaredRouteOf(model: string): route.Target | null {
   return route.pick(engineModel.parseUserSpecifiedModel(model))
 }
 
+function named(model: string): string {
+  const matched = modelNameRoad.matchReachableModelName(model, "pass")
+  return matched != null && (matched.kind == "exact" || matched.kind == "match") ? matched.id : model
+}
+
 function resolve(model: string, effort: string): Opened fails Refused {
-  const matched = modelNameRoad.matchReachableModelName(model)
-  const selector = engineModel.parseUserSpecifiedModel(matched != null && (matched.kind == "exact" || matched.kind == "match") ? matched.id : model)
+  const selector = engineModel.parseUserSpecifiedModel(named(model))
   const local = localCatalogue.localRecordFor(selector)
   let served: string | null = null
   if (local != null) {

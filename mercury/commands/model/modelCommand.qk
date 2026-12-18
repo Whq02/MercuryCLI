@@ -82,7 +82,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     chat.note(USAGE)
     return "done"
   }
-  const matched = modelNameRoad.matchReachableModelName(trimmed)
+  const matched = modelNameRoad.matchReachableModelName(trimmed, "ask")
   if (matched != null && (matched.kind == "ambiguous" || matched.kind == "none")) {
     if (!mercuryModel.call(chatting, { notice: modelNameRoad.modelNameAskWords(matched), filter: trimmed })) {
       chatting.status = 1
