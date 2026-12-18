@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: namesRead.READ_TOOL_NAME, description: prompts.READ_SHORT_DESCRIPTION, schema: prompts.readSchema(true), promptFor: prompt, inputSchema: inputSchema, call: call, isReadOnly: _ => true, maxResultSizeChars: toolResultStorage.UNBOUNDED }
+const TOOL: tool.Tool = { name: namesRead.READ_TOOL_NAME, description: prompts.READ_SHORT_DESCRIPTION, schema: prompts.readSchema(true), promptFor: prompt, inputSchema: inputSchema, call: call, isReadOnly: _ => true, isConcurrencySafe: _ => true, getPath: given => wirecore.text(given, "file_path"), maxResultSizeChars: toolResultStorage.UNBOUNDED }
 
 function prompt(model: string): string uses shell {
   return prompts.readPrompt(prompts.READ_LINE_FORMAT_INSTRUCTION, factsCapabilities.modelReceivesImageBlocks(model), readTarget.readTargetsEnabled() ? prompts.READ_TARGET_PROMPT_LINES : prompts.READ_STOCK_DIRECTORY_LINE)

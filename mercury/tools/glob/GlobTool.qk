@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globAnswer, isReadOnly: _ => true, maxResultSizeChars: 100000 }
+const TOOL: tool.Tool = { name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globAnswer, isReadOnly: _ => true, isConcurrencySafe: _ => true, getPath: given => wirecore.text(given, "path"), maxResultSizeChars: 100000 }
 
 const DEFAULT_RESULT_LIMIT = 100
 
