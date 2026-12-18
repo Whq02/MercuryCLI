@@ -45,7 +45,17 @@ door function confined(): bool {
   return confining
 }
 
-function unknownToolWords(requestedName: string, offered: dialog.Tool[], history: dialog.Turn[]): string {
+function unknownToolWords(requestedName: string, offered: dialog.Tool[], history: dialog.Turn[]): string uses files, shell, clock, secrets {
+  const context = permissionDoor.toolPermissionContext()
+  const named = tool.findToolByName(tools.all(), requestedName)
+  let covering: permissions.PermissionRule[] = []
+  if (named != null) {
+    covering = ruleReason.wholeToolDenyRulesCovering(context, named.name, named.mcpInfo ?? null)
+  }
+  if (covering.length > 0) {
+    const said = ruleReason.withRuleReason(context, covering[0], () => covering)
+    return ruleReason.refusalWithReason(ruleReason.ruleSentence(`Using ${requestedName}`, "deny", said), said.ruleValue.reason ?? null)
+  }
   const names = offered.map(each => each.name)
   const shownName = toolNameDisplay.displayToolName(requestedName)
   const near = tool.closestToolByName(tools.records(names), requestedName)
