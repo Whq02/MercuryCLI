@@ -1,0 +1,447 @@
+type Token = { word: string, start: bool, broken: bool, capital: bool, marked: bool }
+
+type Name = { words: string, opener: bool }
+
+type Exact = { pattern: regex.Regex, trimmed: bool }
+
+type Kept = { text: string, kept: string[], share: float }
+
+type Compared = { names: int, numbers: int, links: int }
+
+type Placeholders = { sent: string, answer: string }
+
+type FaultsAsked = { examples?: string[], instruction?: string, capped?: bool, placeholders?: Placeholders }
+
+type CopyeditFault = "missing" | "lowered" | "small start" | "dash" | "length" | "praise" | "we" | "script" | "unchanged" | "echo" | "placeholder" | "brace"
+
+const LINK = regex.compile("\\bhttps?://[^\\s<>\"')\\]]+|\\bwww\\.[^\\s<>\"')\\]]+|\\b[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+", "")
+const BARE_LINK = regex.compile("(?<![\\p{L}\\p{N}@/._-])(?=[\\p{L}\\p{N}_./-]*\\p{L})[\\p{L}\\p{N}_-]{2,}(?:[./][\\p{L}\\p{N}_-]{2,})+(?![\\p{L}\\p{N}_-])", "")
+const NUMBER = regex.compile("(?<![\\p{L}\\p{N}.,:/-]|\\p{L}[-.])\\d+(?:[.,:/-]\\d+)*(?:\\s?%)?(?![\\p{L}\\p{N}]|[-.,:/]\\p{N}|[-.]\\p{L})", "")
+const WORD = regex.compile("[\\p{L}\\p{N}][\\p{L}\\p{N}'\u{2019}._/-]*", "")
+const MARKDOWN_LINK = regex.compile("\\[[^\\]\\n]+\\]\\([^)\\s]+\\)", "")
+const CODE_SPAN = regex.compile("`[^`\\n]+`", "")
+const HELD = regex.compile("\\{(\\d+)\\}", "")
+const SLASH_COMMAND = regex.compile("(?<![\\w/.:])/[a-z][\\w-]+", "")
+const MENTION = regex.compile("(?<![\\w.])@[A-Za-z_]\\w+", "")
+const WITH_DIGIT = regex.compile("\\S*\\d\\S*", "")
+const CASED = regex.compile("\\b(?:[A-Z][a-z]+[A-Z]\\w*|[A-Z]{2,}\\w*|[a-z]+[A-Z]\\w*)\\b", "")
+const EXACT: Exact[] = [
+  { pattern: CODE_SPAN, trimmed: false },
+  { pattern: MARKDOWN_LINK, trimmed: false },
+  { pattern: LINK, trimmed: true },
+  { pattern: SLASH_COMMAND, trimmed: false },
+  { pattern: MENTION, trimmed: false },
+  { pattern: WITH_DIGIT, trimmed: true },
+  { pattern: CASED, trimmed: false }
+]
+const SENTENCES = regex.compile("(?<=[.!?\u{2026}])\\s+|\\n+", "")
+const LEADING = regex.compile("^(?:[\\s\"\u{201c}\u{2018}'(\\[*_>]|[-\u{2022}\u{2013}\u{2014}]\\s)+", "")
+const DASH = regex.compile("[^\\s|] (?:-{1,2}|\u{2013}|\u{2014}) [^\\s|-]|\u{2014}|\u{2013}", "")
+const PRAISE = ["powerful", "great", "amazing", "awesome", "incredible", "seamless", "seamlessly", "robust", "cutting-edge", "innovative", "revolutionary", "game-changing", "world-class", "best-in-class", "stunning", "effortless", "effortlessly", "superb", "excellent", "fantastic", "remarkable", "impressive", "elegant", "beautiful", "beautifully", "state-of-the-art", "blazing", "lightning-fast", "ultimate", "brilliant", "exceptional", "outstanding", "unparalleled", "unmatched", "supercharged", "delightful", "magical", "wonderful"]
+const FIRST_PERSON = regex.compile("\\b(?:we|us|our|ours|ourselves)\\b|\\bwe['\u{2019}](?:re|ve|ll|d)\\b", "i")
+const OTHER_SCRIPT = regex.compile("(?!\\p{Latin})\\p{L}", "")
+const LENGTH_FLOOR = 0.6
+const LENGTH_CEILING = 1.4
+const SHARED_RUN = 5
+const BORROWED_WORDS = 2
+const BORROWED_SHARE = 0.3333333333333333
+const UNCHANGED = 0.9
+const OPENERS = ["a", "an", "the", "this", "that", "these", "those", "it", "its", "we", "you", "they", "he", "she", "i", "my", "our", "your", "their", "his", "her", "in", "on", "at", "by", "for", "from", "with", "without", "to", "of", "as", "and", "but", "or", "so", "if", "when", "while", "whether", "because", "every", "each", "all", "no", "not", "there", "here", "what", "why", "how", "who", "where", "which", "then", "now", "yes", "please", "thanks", "hi", "hello", "dear"]
+const HONORIFICS = ["dr", "mr", "mrs", "ms", "prof"]
+const SUBJECT_VERBS = ["is", "are", "was", "were", "has", "have", "had", "does", "did", "can", "will", "would", "lets", "helps", "makes", "gives", "keeps", "runs", "ships", "works", "turns", "takes", "ensures", "offers", "brings"]
+const FUNCTION_WORDS = ["a", "about", "above", "after", "again", "against", "all", "also", "am", "an", "and", "any", "are", "as", "at", "be", "because", "been", "before", "being", "below", "between", "both", "but", "by", "can", "could", "did", "do", "does", "doing", "done", "down", "during", "each", "either", "else", "even", "ever", "every", "few", "for", "from", "further", "get", "gets", "got", "had", "has", "have", "having", "he", "her", "here", "hers", "him", "his", "how", "however", "if", "in", "into", "is", "it", "its", "itself", "just", "let", "like", "may", "me", "might", "more", "most", "much", "must", "my", "no", "nor", "not", "now", "of", "off", "on", "once", "one", "only", "or", "other", "our", "out", "over", "own", "per", "quite", "rather", "really", "same", "she", "should", "since", "so", "some", "still", "such", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those", "though", "through", "thus", "to", "too", "under", "until", "up", "upon", "us", "very", "via", "was", "we", "were", "what", "when", "where", "whether", "which", "while", "who", "whom", "whose", "why", "will", "with", "within", "without", "would", "yet", "you", "your", "yours", "doesn", "didn", "isn", "wasn", "aren", "won", "couldn", "wouldn", "shouldn", "hasn", "haven", "hadn", "weren", "don", "etc"]
+const STRIP_END = regex.compile("[.,;:!?\u{2026}'\u{2019}_/-]+$", "")
+const SENTENCE_BEFORE = regex.compile("[.!?\u{2026}:\\n][\"'\u{201d}\u{2019})\\]]*$", "")
+const LINE_BEFORE = regex.compile("\\n\\s*$", "")
+const NOT_BLANK = regex.compile("\\S", "")
+const CAPITAL = regex.compile("^\\p{Lu}", "")
+const SMALL = regex.compile("^\\p{Ll}", "")
+const MARKED_INSIDE = regex.compile("\\p{Ll}\\p{Lu}|\\p{L}\\d|\\d\\p{L}", "")
+const MARKED_WHOLE = regex.compile("^\\p{Lu}[\\p{Lu}\\d-]+$", "")
+const POSSESSIVE = regex.compile("['\u{2019}]s$", "")
+const ANY_HELD = regex.compile("\\{\\d+\\}", "")
+const BLANKS = regex.compile("\\s+", "")
+const ONE_BLANK = regex.compile("\\s", "")
+const THOUSANDS = regex.compile(",(?=\\d{3}(?!\\d))", "")
+const TRIM_LEAD = regex.compile("^[(\"'\\[]+", "")
+const TRIM_TAIL = regex.compile("[)\"'\\].,;:!?]+$", "")
+const PLAIN_WORD = regex.compile("[\\p{L}\\p{N}']+", "")
+const LETTERS = regex.compile("[\\p{L}-]+", "")
+const IES = regex.compile("(?<=\\p{L}{2})ies$", "")
+const PLURAL = regex.compile("(?<=\\p{L}{2}[^s])s$", "")
+const SILENT_E = regex.compile("(?<=\\p{L}{2})e$", "")
+const END_PUNCT = regex.compile("[.,;:!?\u{2026}]+$", "")
+const PLURAL_END = regex.compile("[^s]s$", "")
+const ODD_START = regex.compile("[./\\\\_\\-\\d@]", "")
+
+function texts(re: regex.Regex, text: string): string[] {
+  return regex.all(re, text).map(m => text.slice(m.start, m.end))
+}
+
+function replaceWith(re: regex.Regex, text: string, put: (found: string) => string): string {
+  let out = ""
+  let from = 0
+  for (const m of regex.all(re, text)) {
+    out += text.slice(from, m.start)
+    out += put(text.slice(m.start, m.end))
+    from = m.end
+  }
+  return out + text.slice(from)
+}
+
+function strip(text: string): string {
+  return regex.replace(STRIP_END, text, "")
+}
+
+function fold(text: string): string {
+  return text.toLowerCase().replaceAll("\u{2019}", "'")
+}
+
+function functionWord(word: string): bool {
+  return OPENERS.includes(fold(word).split("'")[0])
+}
+
+function unlinked(text: string): string {
+  return regex.replace(BARE_LINK, regex.replace(LINK, text, " "), " ")
+}
+
+function linksOf(text: string): string[] {
+  return [...texts(LINK, text), ...texts(BARE_LINK, regex.replace(LINK, text, " "))].map(strip)
+}
+
+function numbersOf(text: string): string[] {
+  return texts(NUMBER, unlinked(text)).map(found => regex.replace(THOUSANDS, regex.replace(ONE_BLANK, found, ""), ""))
+}
+
+function tokensOf(text: string): Token[] {
+  const prose = unlinked(text)
+  let tokens: Token[] = []
+  let after = 0
+  for (const m of regex.all(WORD, prose)) {
+    const word = strip(prose.slice(m.start, m.end))
+    const between = after <= m.start ? prose.slice(after, m.start) : ""
+    after = m.start + word.length
+    if (word == "") {
+      continue
+    }
+    const head = prose.slice(0, m.start)
+    const before = head.trimEnd()
+    tokens.push({
+      word,
+      start: before == "" || regex.test(SENTENCE_BEFORE, before) || regex.test(LINE_BEFORE, head),
+      broken: regex.test(NOT_BLANK, between),
+      capital: regex.test(CAPITAL, word),
+      marked: regex.test(MARKED_INSIDE, word) || regex.test(MARKED_WHOLE, word)
+    })
+  }
+  return tokens
+}
+
+function namesOf(text: string): Name[] {
+  const tokens = tokensOf(text)
+  const elsewhere = tokens.filter(token => token.capital && !token.start).map(token => token.word)
+  let names: Name[] = []
+  let at = 0
+  while (at < tokens.length) {
+    const first = tokens[at]
+    if (!first.capital && !first.marked) {
+      at += 1
+      continue
+    }
+    let end = at + 1
+    while (end < tokens.length && tokens[end].capital && !tokens[end].start && !tokens[end].broken) {
+      end += 1
+    }
+    let run = tokens.slice(at, end)
+    const next = tokens.at(end)
+    at = end
+    if (run[0].start && functionWord(run[0].word)) {
+      run = run.slice(1)
+    }
+    run = run.filter(token => !HONORIFICS.includes(fold(token.word)))
+    if (run.length == 0) {
+      continue
+    }
+    const lone = run.length == 1 ? run[0] : null
+    if (lone != null && !lone.marked && functionWord(lone.word)) {
+      continue
+    }
+    const subject = lone != null && next != null && !next.start && SUBJECT_VERBS.includes(fold(next.word)) && !regex.test(PLURAL_END, lone.word)
+    names.push({ words: run.map(token => token.word).join(" "), opener: lone != null && !lone.marked && lone.start && !elsewhere.includes(lone.word) && !subject })
+  }
+  return names
+}
+
+function copyeditKeepNames(draft: string): Kept {
+  if (regex.test(ANY_HELD, draft)) {
+    return { text: draft, kept: [], share: 0.0 }
+  }
+  let kept: string[] = []
+  let held = 0
+  const hold = (span: string): string => {
+    held += utf8.count(span)
+    const at = kept.indexOf(span)
+    if (at >= 0) {
+      return `{${at + 1}}`
+    }
+    kept.push(span)
+    return `{${kept.length}}`
+  }
+  let text = replaceWith(BARE_LINK, replaceWith(LINK, replaceWith(CODE_SPAN, replaceWith(MARKDOWN_LINK, draft, hold), hold), hold), hold)
+  let names: string[] = []
+  for (const name of namesOf(text)) {
+    if (name.opener) {
+      continue
+    }
+    const bare = regex.replace(POSSESSIVE, name.words, "")
+    if (!names.includes(bare)) {
+      names.push(bare)
+    }
+  }
+  names.sort((a, b) => utf8.count(b) - utf8.count(a))
+  for (const name of names) {
+    const words = name.split(" ").map(word => regex.escape(word)).join("\\s+")
+    const pattern = regex.compile(`(?<![\\p{L}\\p{N}])${words}(?![\\p{L}\\p{N}])`, "") catch {
+      continue
+    }
+    text = replaceWith(pattern, text, hold)
+  }
+  const whole: float = max(1, utf8.count(draft))
+  return { text, kept, share: held / whole }
+}
+
+function copyeditPutBack(text: string, kept: string[]): string {
+  if (kept.length == 0) {
+    return text
+  }
+  let out = ""
+  let from = 0
+  for (const m of regex.all(HELD, text)) {
+    const index = parseInt(regex.group(m, text, 1) ?? "") ?? 0
+    out += text.slice(from, m.start)
+    out += index >= 1 && index <= kept.length ? kept[index - 1] : text.slice(m.start, m.end)
+    from = m.end
+  }
+  return out + text.slice(from)
+}
+
+function trimToken(token: string): string {
+  return regex.replace(TRIM_TAIL, regex.replace(TRIM_LEAD, token, ""), "")
+}
+
+function wordsIn(text: string): string[] {
+  return regex.split(BLANKS, text).filter(word => word != "")
+}
+
+function plainWords(text: string): string[] {
+  return texts(PLAIN_WORD, text.toLowerCase())
+}
+
+function runsOf(text: string): string[] {
+  const words = plainWords(text)
+  let runs: string[] = []
+  for (let at = 0; at + SHARED_RUN <= words.length; at += 1) {
+    const run = words.slice(at, at + SHARED_RUN).join(" ")
+    if (!runs.includes(run)) {
+      runs.push(run)
+    }
+  }
+  return runs
+}
+
+function contentWords(text: string): string[] {
+  let out: string[] = []
+  for (const word of plainWords(text)) {
+    const head = word.split("'")[0]
+    if (utf8.count(head) <= 2 || FUNCTION_WORDS.includes(head)) {
+      continue
+    }
+    const stem = regex.replace(SILENT_E, regex.replace(PLURAL, regex.replace(IES, head, "y"), ""), "")
+    if (!out.includes(stem)) {
+      out.push(stem)
+    }
+  }
+  return out
+}
+
+function otherScriptCount(text: string): int {
+  return regex.all(OTHER_SCRIPT, text).length
+}
+
+function sentenceStarts(text: string): string[] {
+  return regex.split(SENTENCES, text).map(sentence => regex.replace(LEADING, sentence, "")).filter(sentence => sentence != "").map(sentence => regex.split(ONE_BLANK, sentence)[0])
+}
+
+function runsKept(from: string, into: string): float {
+  const runs = runsOf(from)
+  if (runs.length == 0) {
+    return plainWords(from).join(" ") == plainWords(into).join(" ") ? 1.0 : 0.0
+  }
+  const other = runsOf(into)
+  const shared: float = runs.filter(run => other.includes(run)).length
+  return shared / runs.length
+}
+
+function echoed(draft: string, answer: string, asked: string[]): bool {
+  const own = runsOf(draft)
+  let shown: string[] = []
+  for (const text of asked) {
+    shown.push(...runsOf(text))
+  }
+  return runsOf(answer).some(run => shown.includes(run) && !own.includes(run))
+}
+
+function borrowed(draft: string, answer: string, examples: string[]): bool {
+  const said = contentWords(draft)
+  let lent: string[] = []
+  for (const text of examples) {
+    lent.push(...contentWords(text))
+  }
+  return regex.split(SENTENCES, answer).some(sentence => {
+    const words = contentWords(sentence)
+    const taken = words.filter(word => lent.includes(word) && !said.includes(word)).length
+    return taken >= BORROWED_WORDS && taken >= words.length * BORROWED_SHARE
+  })
+}
+
+function exactTokens(draft: string): string[] {
+  let tokens: string[] = []
+  for (const exact of EXACT) {
+    for (const found of texts(exact.pattern, draft)) {
+      const token = exact.trimmed ? trimToken(found) : found
+      if (utf8.count(token) > 1 && !tokens.includes(token)) {
+        tokens.push(token)
+      }
+    }
+  }
+  return tokens
+}
+
+function placeholdersIn(text: string): string {
+  let found = texts(HELD, text)
+  found.sort()
+  return found.join(" ")
+}
+
+function bracesIn(text: string, brace: string): int {
+  return text.split(brace).length - 1
+}
+
+function addFault(mut faults: CopyeditFault[], fault: CopyeditFault) {
+  if (!faults.includes(fault)) {
+    faults.push(fault)
+  }
+}
+
+function copyeditFaults(draft: string, answer: string, more: FaultsAsked): CopyeditFault[] {
+  let faults: CopyeditFault[] = []
+  const folded = fold(answer)
+  for (const line of copyeditChecks(draft, answer)) {
+    if (line.startsWith("the opening word ")) {
+      continue
+    }
+    if (line.startsWith("the name ")) {
+      addFault(faults, folded.includes(fold(line.slice(9))) ? "lowered" : "missing")
+    } else {
+      addFault(faults, "missing")
+    }
+  }
+  for (const token of exactTokens(draft)) {
+    if (!answer.includes(token)) {
+      addFault(faults, folded.includes(fold(token)) ? "lowered" : "missing")
+    }
+  }
+  const allowed = sentenceStarts(draft).filter(word => regex.test(SMALL, word))
+  if (sentenceStarts(answer).some(word => regex.test(SMALL, word) && !allowed.includes(word) && !regex.test(ODD_START, regex.replace(END_PUNCT, word, "")))) {
+    addFault(faults, "small start")
+  }
+  if (regex.all(DASH, draft).length == 0 && regex.all(DASH, answer).length > 0) {
+    addFault(faults, "dash")
+  }
+  const answered: float = wordsIn(answer).length
+  const ratio = answered / max(1, wordsIn(draft).length)
+  if (more.capped == true || ratio < LENGTH_FLOOR || ratio > LENGTH_CEILING) {
+    addFault(faults, "length")
+  }
+  const draftWords = texts(LETTERS, draft.toLowerCase())
+  if (texts(LETTERS, answer.toLowerCase()).some(word => PRAISE.includes(word) && !draftWords.includes(word))) {
+    addFault(faults, "praise")
+  }
+  if (!regex.test(FIRST_PERSON, draft) && regex.test(FIRST_PERSON, answer)) {
+    addFault(faults, "we")
+  }
+  if (otherScriptCount(draft) <= 3 && otherScriptCount(answer) > 3) {
+    addFault(faults, "script")
+  }
+  if (runsKept(answer, draft) >= UNCHANGED && runsKept(draft, answer) >= UNCHANGED) {
+    addFault(faults, "unchanged")
+  }
+  const examples = more.examples ?? []
+  let asked: string[] = []
+  const instruction = more.instruction
+  if (instruction != null) {
+    asked.push(instruction)
+  }
+  asked.push(...examples)
+  if (echoed(draft, answer, asked) || borrowed(draft, answer, examples)) {
+    addFault(faults, "echo")
+  }
+  const placeholders = more.placeholders
+  if (placeholders != null && placeholdersIn(placeholders.sent) != placeholdersIn(placeholders.answer)) {
+    addFault(faults, "placeholder")
+  }
+  if (bracesIn(answer, "{") > bracesIn(draft, "{") || bracesIn(answer, "}") > bracesIn(draft, "}")) {
+    addFault(faults, "brace")
+  }
+  return faults
+}
+
+function tally(items: string[]): Map<string, int> {
+  let counts: Map<string, int> = new Map()
+  for (const item of items) {
+    counts.set(item, (counts.get(item) ?? 0) + 1)
+  }
+  return counts
+}
+
+function copyeditChecks(draft: string, result: string): string[] {
+  let checks: string[] = []
+  const plain = regex.replace(BLANKS, result.replaceAll("\u{2019}", "'"), " ")
+  const kept = tally(numbersOf(result))
+  for (const link of linksOf(draft)) {
+    const line = `the link ${link}`
+    if (!result.includes(link) && !checks.includes(line)) {
+      checks.push(line)
+    }
+  }
+  for (const [number, times] of tally(numbersOf(draft))) {
+    const line = `the number ${number}`
+    if ((kept.get(number) ?? 0) < times && !checks.includes(line)) {
+      checks.push(line)
+    }
+  }
+  for (const name of namesOf(draft)) {
+    const missing = name.opener ? !fold(plain).includes(fold(name.words)) : !plain.includes(name.words.replaceAll("\u{2019}", "'"))
+    const line = `${name.opener ? "the opening word" : "the name"} ${name.words}`
+    if (missing && !checks.includes(line)) {
+      checks.push(line)
+    }
+  }
+  return checks
+}
+
+function copyeditCompared(draft: string): Compared {
+  let names: string[] = []
+  for (const name of namesOf(draft)) {
+    if (!names.includes(name.words)) {
+      names.push(name.words)
+    }
+  }
+  let links: string[] = []
+  for (const link of linksOf(draft)) {
+    if (!links.includes(link)) {
+      links.push(link)
+    }
+  }
+  return { names: names.length, numbers: numbersOf(draft).length, links: links.length }
+}
