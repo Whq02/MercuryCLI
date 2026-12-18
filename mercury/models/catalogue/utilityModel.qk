@@ -8,8 +8,6 @@ const LOCAL_LABEL_MAX_TOKENS = 1024
 
 const UNRANKED = 1073741824
 
-failure NotYet { asked: string }
-
 function focusedTranscriptModel(fallback: string | null): string uses files, shell, secrets {
   const facts = focusedConnector.focusedSessionModelFacts()
   if (facts != null) {
@@ -67,7 +65,7 @@ function utilityCallFor(seatModel: string | null, named: bool): UtilityCall uses
   return { model, effortValue: floor, effortPinned: true, thinkingConfig, maxOutputTokensOverride: null }
 }
 
-function labelCallFor(): UtilityCall uses files, shell, secrets fails NotYet {
+function labelCallFor(): UtilityCall uses files, shell, clock, random, screen, secrets {
   const seat = engineModel.getEngineModel()
   if (agyModel.isAgyModel(seat)) {
     return utilityCallFor(seat, true)
@@ -80,8 +78,9 @@ function labelCallFor(): UtilityCall uses files, shell, secrets fails NotYet {
   if (target != null && target.family == "local") {
     return { ...utilityCallFor(seat, true), thinkingConfig: { type: "disabled" }, maxOutputTokensOverride: LOCAL_LABEL_MAX_TOKENS }
   }
-  if (target == null) {
+  const road = routeLaw.declaredRouteOf(seat)
+  if (target == null || road == null) {
     return utilityCallFor(seat, true)
   }
-  fail NotYet { asked: "models/catalogue/providerFrontier.ts labelModelOnRoute, to pick the cheapest label model on the seat's road" }
+  return utilityCallFor(providerFrontier.labelModelOnRoute(seat, road ?? ""), true)
 }

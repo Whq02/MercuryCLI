@@ -682,3 +682,5 @@ src/models/sign-in/slot/kiro/turn.ts -> mercury/wires/kirowire.qk (folded: the t
 src/models/sign-in/slot/kiro/request.ts -> mercury/wires/kirowire.qk (folded: the request's body; kiroSignIn.shape adds the conversation id and the profile in today's order)
 src/models/sign-in/slot/kiro/eventStream.ts -> mercury/transport/awsevents.qk (folded: the AWS event stream's frames)
 src/models/sign-in/slot/factory-droid/gemini.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidGemini.qk (the turn rides the generatecontent wire at Factory's Gemini address; the session id is a fresh one each turn, the generatecontent body carrying no prompt cache key)
+src/models/catalogue/providerFrontier.ts -> mercury/models/catalogue/providerFrontier.qk (the Anthropic bearer door's label candidates wait for anthropicCatalogue's bearer door)
+src/models/catalogue/utilityModel.ts -> mercury/models/catalogue/utilityModel.qk
