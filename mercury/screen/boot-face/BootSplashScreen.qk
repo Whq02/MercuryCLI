@@ -518,6 +518,10 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
       found = keys.flush(reader)
     }
     f.reader = reader
+    if (instanceStopContinue.suspended(found, compositor.enter() + keys.mouseOn() + paste.on())) {
+      f.previous = compositor.start()
+      paint(f, clock.now())
+    }
     for (const key of found) {
       press(f, key, clock.now())
       if (f.landing != null || f.concourse || f.menu || f.logins || f.profiles) {

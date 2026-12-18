@@ -796,3 +796,5 @@ src/screen/attention/statusFeed.ts -> not needed: nothing in today's publishes o
 src/screen/widgets/parity/DaemonView.tsx -> mercury/screen/widgets/parity/DaemonView.qk (the status is read as the view opens, so today's probing line never shows; the fire-outcome lines wait for daemon/control/status's fireOutcomes)
 src/screen/cockpit-gauges/daemonRows.ts -> mercury/screen/cockpit-gauges/daemonRows.qk (fireLine and recentLine wait for daemon/control/status's fireOutcomes)
 src/screen/widgets/useInteractiveList.ts -> mercury/screen/widgets/useInteractiveList.qk (an action's note, pending or final, is the host's: it runs the action press names and sets the note with noted)
+src/screen/renderer/root/stop-continue.ts -> mercury/screen/renderer/root/rootStopContinue.qk (the re-arm bytes are each screen's own enter, written again after the continue)
+src/screen/renderer/instance/stop-continue.ts -> mercury/screen/renderer/instance/instanceStopContinue.qk (ctrl+z gives the terminal back and stops; fg takes it again and paints whole; a TSTP, TTIN or TTOU sent from outside waits on the language hearing them)
