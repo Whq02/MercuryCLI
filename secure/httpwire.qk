@@ -19,7 +19,8 @@ type Response = {
   chunked: int,
   media: string,
   left: int,
-  closing: bool
+  closing: bool,
+  bare: bool
 }
 
 const STATUS = 0
@@ -56,7 +57,7 @@ function frame(authority: string, method: string, path: string, headers: Map<str
 }
 
 function compose(authority: string, method: string, path: string, headers: Map<string, string>, body: string, close: bool): int[] | null {
-  if (address(authority) < 0 || (method != "POST" && (body.length != 0 || method != "GET" && method != "DELETE")) || !target(path)) {
+  if (address(authority) < 0 || !verb(method) || !target(path)) {
     return null
   }
   let seen: Map<string, bool> = new Map()
@@ -78,7 +79,7 @@ function compose(authority: string, method: string, path: string, headers: Map<s
   if (close) {
     header(out, "Connection", "close")
   }
-  if (method == "POST") {
+  if (body.length != 0 || method == "POST" || method == "PUT" || method == "PATCH") {
     header(out, "Content-Length", `${body.length}`)
   }
   out.push(13)
@@ -87,6 +88,20 @@ function compose(authority: string, method: string, path: string, headers: Map<s
     out.push(body.charCodeAt(i))
   }
   return out
+}
+
+function kept(authority: string, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
+  return compose(authority, method, path, headers, body, false)
+}
+
+function verb(method: string): bool {
+  for (let i = 0; i < method.length; i += 1) {
+    const c = method.charCodeAt(i)
+    if (c < 65 || c > 90) {
+      return false
+    }
+  }
+  return method.length > 0
 }
 
 function address(authority: string): int {
@@ -185,7 +200,7 @@ function bytes(text: string): int[] {
 }
 
 function start(): Response {
-  return { status: "", error: "", done: false, sse: false, code: 0, headers: new Map(), stage: STATUS, line: [], cr: false, room: LIMIT, heading: "", minor: 0, name: "", value: [], names: [], texts: [], declared: -1, chunked: -1, media: "", left: 0, closing: false }
+  return { status: "", error: "", done: false, sse: false, code: 0, headers: new Map(), stage: STATUS, line: [], cr: false, room: LIMIT, heading: "", minor: 0, name: "", value: [], names: [], texts: [], declared: -1, chunked: -1, media: "", left: 0, closing: false, bare: false }
 }
 
 function feed(mut r: Response, data: int[]): int[] {
@@ -438,7 +453,7 @@ function headed(mut r: Response) {
         r.headers.set(name, groups[at].join(", "))
       }
     }
-    r.stage = r.code == 204 || r.code == 304 || r.declared == 0 ? END : r.chunked == 1 ? SIZE : r.declared > 0 ? FIXED : CLOSE
+    r.stage = r.bare || r.code == 204 || r.code == 304 || r.declared == 0 ? END : r.chunked == 1 ? SIZE : r.declared > 0 ? FIXED : CLOSE
     r.room = LIMIT
     r.left = r.declared
     r.status = r.heading

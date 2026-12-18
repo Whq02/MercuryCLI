@@ -330,6 +330,7 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
     }
     let c = loophttp.reach(at.host, at.port, r.method, at.path, headers, body, limit)
     c.raw = true
+    c.http.bare = r.method == "HEAD"
     if (whole) {
       c.deadline = c.began + limit
     }
@@ -342,6 +343,7 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
   }
   let c = secureio.connect(at.host, at.port, message, limit)
   c.raw = true
+  c.http.bare = r.method == "HEAD"
   if (whole) {
     c.deadline = c.began + limit
   }
@@ -451,7 +453,7 @@ function target(url: string): Target fails Unreachable | Untrusted {
 }
 
 function refusal(method: string, path: string): string {
-  return `HTTP/1.1 cannot carry this ${method} ${path}: use GET or DELETE without a body, or POST, and leave Host, Content-Length, Transfer-Encoding and Connection to the library`
+  return `HTTP/1.1 cannot carry this ${method} ${path}: write the method in capitals and leave Host, Content-Length, Transfer-Encoding and Connection to the library`
 }
 
 function timeout(r: Request): int {

@@ -32,31 +32,43 @@ const RECEIVE = 16645
 const RECORD = 16384
 
 function request(host: string, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
+  return requestAt(host, PORT, method, path, headers, body, limitMs)
+}
+
+function requestAt(host: string, port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
   const name = certnames.host(host)
   let message: int[] = []
   if (name != null) {
-    const built = httpwire.request(name, method, path, headers, body)
+    const built = httpwire.frame(authority(name, port), method, path, headers, body)
     if (built != null) {
       message = built
     }
   }
-  return connectBytes(host, PORT, message, limitMs)
+  return connectBytes(host, port, message, limitMs)
 }
 
 function persistent(host: string, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
+  return persistentAt(host, PORT, method, path, headers, body, limitMs)
+}
+
+function persistentAt(host: string, port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): Connection uses network {
   const name = certnames.host(host)
   let message: int[] = []
   if (name != null) {
-    const built = httpwire.persistent(name, method, path, headers, body)
+    const built = httpwire.kept(authority(name, port), method, path, headers, body)
     if (built != null) {
       message = built
     }
   }
-  let c = connectBytes(host, PORT, message, limitMs)
+  let c = connectBytes(host, port, message, limitMs)
   if (name != null) {
-    c.origin = `${name}:${PORT}`
+    c.origin = `${name}:${port}`
   }
   return c
+}
+
+function authority(name: string, port: int): string {
+  return port == PORT ? name : `${name}:${port}`
 }
 
 function reusable(c: Connection): bool {
@@ -64,11 +76,15 @@ function reusable(c: Connection): bool {
 }
 
 function again(mut c: Connection, host: string, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): bool uses network {
+  return againAt(c, host, PORT, method, path, headers, body, limitMs)
+}
+
+function againAt(mut c: Connection, host: string, port: int, method: string, path: string, headers: Map<string, string>, body: string, limitMs: int): bool uses network {
   const name = certnames.host(host)
-  if (name == null || `${name}:${PORT}` != c.origin || limitMs < 0 || !reusable(c)) {
+  if (name == null || `${name}:${port}` != c.origin || limitMs < 0 || !reusable(c)) {
     return false
   }
-  const message = httpwire.persistent(name, method, path, headers, body)
+  const message = httpwire.kept(authority(name, port), method, path, headers, body)
   if (message == null) {
     return false
   }
