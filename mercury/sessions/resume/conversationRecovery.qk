@@ -1,4 +1,4 @@
-function open(target: route.Target, selector: string, allowed: bool, record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
+function open(target: route.Target | null, selector: string, allowed: bool, record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   const found = transcriptReader.read(record)
   if (found == null) {
     return null
@@ -41,6 +41,9 @@ function open(target: route.Target, selector: string, allowed: bool, record: str
     return null
   }
   if (job && note.build == files.build() && note.setting == setting) {
+    if (target == null) {
+      return kept
+    }
     return startTurn.pick(target, selector, allowed, kept, found.text.slice(0, found.start), found.begun, note.turn, note.line)
   }
   let moved = ""
