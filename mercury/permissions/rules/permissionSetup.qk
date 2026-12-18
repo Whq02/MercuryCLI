@@ -191,7 +191,7 @@ function setPermissionModeWithGuards(mode: permissionMode.PermissionMode, road: 
   const transitioned = transitionPermissionMode(context.mode, mode, context)
   modeTransitions.recordModeTransition(context.mode, mode, road, null)
   permissionDoor.setToolPermissionContext({ ...transitioned, mode })
-  rootNotice.noteRootSovereign(mode)
+  onChangeAppState.permissionModeChanged(context.mode, mode)
   return validation
 }
 
