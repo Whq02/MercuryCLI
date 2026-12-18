@@ -131,7 +131,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       continue
     }
     if (!(focusedConnector.hasFocusedSession() && focusedConnector.turnActive())) {
-      chat.began(words, act.kind == "submit", clock.now())
+      chat.began(words, act.kind == "submit", act.kind == "board", clock.now())
     }
     if (focusedConnector.hasFocusedSession()) {
       useChatFocusedSeat.send(act.text, pastes ?? new Map())
@@ -182,7 +182,7 @@ function waitingOn(turn: streamToScreen.Live): streamToScreen.Live | null {
     return null
   }
   const words = crewFacts.crewWaitingWords(running) ?? ""
-  chat.setAppState(state => ({ ...state, busy: true, status: words, live: { ...streamToScreen.start(turn.began), label: WAITING_VERB, outputTokens: turn.outputTokens, spentTokens: turn.outputTokens } }))
+  chat.setAppState(state => ({ ...state, busy: true, status: words, live: { ...streamToScreen.start(turn.began), label: WAITING_VERB, received: turn.received, outputTokens: turn.outputTokens, spentTokens: turn.outputTokens } }))
   return turn
 }
 
