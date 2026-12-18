@@ -115,6 +115,11 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
   }
   debugLog.noteLaunchArgs(argv)
   mdmSettings.loadMdmSettingsAtBoot()
+  const roadRefused = windowsShellRoad.armWindowsShellRoad()
+  if (roadRefused != null) {
+    screen.error(roadRefused)
+    return 1
+  }
   startupMenu.applyBootMenuEnv()
   memoryLimit.apply()
   const parsed = commandLine.parse(rootOptions.OPTIONS.concat(OWN), commandHelp.names(), argv)

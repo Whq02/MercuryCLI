@@ -1,0 +1,180 @@
+const BRUSH_PACK_PATH = "vendor/brush"
+
+const BRUSH_PACK_NAME = "brush"
+
+const BRUSH_PACK_MANIFEST_FILE = ".vendor-manifest.json"
+
+const BRUSH_PACK_PLATFORMS = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "win-x64", "win-arm64"]
+
+const HEX64 = regex.compile("^[0-9a-f]{64}$", "")
+
+const CARRIED_BINARY = carried("vendor/brush/{target}/brush.zst", "macos-arm64 linux-arm64 linux-x86-64")
+
+const CARRIED_MANIFEST = carried("vendor/brush/{target}/.vendor-manifest.json", "macos-arm64 linux-arm64 linux-x86-64")
+
+const CARRIED_LICENSE = carried("vendor/brush/{target}/LICENSE", "macos-arm64 linux-arm64 linux-x86-64")
+
+const CARRIED_THIRD_PARTY = carried("vendor/brush/{target}/THIRD_PARTY_LICENSES.html", "macos-arm64 linux-arm64 linux-x86-64")
+
+type BrushPackManifest = { name: string, source: string, version: string, platform: string, target: string, binary: string, binarySha256: string, license: string, licenseFiles: string[], fileCount: int, treeDigest: string, archive?: string, archiveSha256?: string, crate?: string, crateVersion?: string, crateSha256?: string | null, patchSha256?: string, cargo?: string }
+
+type BrushPackCheck = { state: "ok" | "absent" | "mismatch", binaryPath: string, manifest: BrushPackManifest | null, note: string }
+
+type BrushPackResolution = { state: "ok" | "unavailable", dir: string, binaryPath: string, note: string, manifest: BrushPackManifest | null, source: "vendored" | "workspace" }
+
+let settled: BrushPackResolution | null = null
+
+function brushPackPlatform(): string | null uses files {
+  return programs.packPlatformFor(files.target())
+}
+
+function brushBinaryFor(packPlatform: string): string {
+  return packPlatform.startsWith("win-") ? "brush.exe" : "brush"
+}
+
+function hex(text: string): bool {
+  return regex.test(HEX64, text)
+}
+
+function readBrushPackManifest(dir: string): BrushPackManifest | null uses files {
+  const text = files.read(`${dir}/${BRUSH_PACK_MANIFEST_FILE}`) catch {
+    return null
+  }
+  const m = json.parse<BrushPackManifest>(text) catch {
+    return null
+  }
+  if (m.name != BRUSH_PACK_NAME || !hex(m.binarySha256) || !hex(m.treeDigest)) {
+    return null
+  }
+  if (m.source == "release-archive") {
+    return m.archive != null && hex(m.archiveSha256 ?? "") ? m : null
+  }
+  if (m.source == "cargo-build") {
+    const crateSha = m.crateSha256
+    const patchSha = m.patchSha256
+    return m.crate != null && m.crateVersion != null && m.cargo != null && (crateSha == null || hex(crateSha)) && (patchSha == null || hex(patchSha)) ? m : null
+  }
+  return null
+}
+
+function walkDigests(dir: string, base: string): string[] uses files {
+  let out: string[] = []
+  const entries = files.list(dir) catch {
+    return out
+  }
+  for (const entry of entries) {
+    const full = `${dir}/${entry.name}`
+    const rel = full.slice(base.length + 1)
+    if (rel == BRUSH_PACK_MANIFEST_FILE) {
+      continue
+    }
+    if (entry.kind == "folder") {
+      out = out.concat(walkDigests(full, base))
+    } else if (entry.kind == "file") {
+      const digest = files.digest(full) catch {
+        continue
+      }
+      out.push(`${rel} ${digest}`)
+    }
+  }
+  return out
+}
+
+function brushPackTreeDigest(dir: string): bashPack.TreeDigest uses files {
+  const lines = walkDigests(dir, dir)
+  return { fileCount: lines.length, treeDigest: hash.sha256Hex(lines.join("\n")) }
+}
+
+function checkBrushPackDir(dir: string, digest: bool, tree: bool, platform: string): BrushPackCheck uses files {
+  const manifest = readBrushPackManifest(dir)
+  if (manifest == null) {
+    return { state: "absent", binaryPath: "", manifest: null, note: bashPack.exists(dir) ? `${dir} carries no readable ${BRUSH_PACK_MANIFEST_FILE}` : `${dir} is absent` }
+  }
+  if (manifest.platform != platform) {
+    return { state: "mismatch", binaryPath: "", manifest, note: `the pack at ${dir} was fetched for ${manifest.platform}, this host is ${platform}` }
+  }
+  const binaryPath = `${dir}/${manifest.binary}`
+  if (!bashPack.exists(binaryPath)) {
+    return { state: "mismatch", binaryPath: "", manifest, note: `the manifest at ${dir} names ${manifest.binary} but the file is absent` }
+  }
+  for (const file of manifest.licenseFiles) {
+    if (!bashPack.exists(`${dir}/${file}`)) {
+      return { state: "mismatch", binaryPath: "", manifest, note: `the pack at ${dir} lacks its licence file ${file}` }
+    }
+  }
+  if (digest) {
+    const actual = files.digest(binaryPath) catch {
+      return { state: "mismatch", binaryPath: "", manifest, note: `${manifest.binary} could not be read` }
+    }
+    if (actual != manifest.binarySha256) {
+      return { state: "mismatch", binaryPath: "", manifest, note: `${manifest.binary} does not match the manifest digest (expected ${manifest.binarySha256.slice(0, 12)}\u{2026}, got ${actual.slice(0, 12)}\u{2026})` }
+    }
+  }
+  if (tree) {
+    const found = brushPackTreeDigest(dir)
+    if (found.fileCount != manifest.fileCount || found.treeDigest != manifest.treeDigest) {
+      return { state: "mismatch", binaryPath: "", manifest, note: `the files at ${dir} are not the ones its record counts (${found.fileCount} files, tree digest ${found.treeDigest.slice(0, 12)}\u{2026}; the record says ${manifest.fileCount} and ${manifest.treeDigest.slice(0, 12)}\u{2026})` }
+    }
+  }
+  return { state: "ok", binaryPath, manifest, note: "" }
+}
+
+function unavailable(note: string): BrushPackResolution {
+  return { state: "unavailable", dir: "", binaryPath: "", note, manifest: null, source: "vendored" }
+}
+
+function laidOut(platform: string): BrushPackResolution uses files, shell {
+  const packed = CARRIED_BINARY
+  const manifestText = CARRIED_MANIFEST
+  if (packed == null || manifestText == null) {
+    return unavailable(`no shell-engine pack for ${platform}: this build carries none (upstream publishes no Windows build; it is compiled from the brush-shell crate)`)
+  }
+  const manifest = json.parse<BrushPackManifest>(manifestText) catch {
+    return unavailable(`no shell-engine pack for ${platform}: the carried ${BRUSH_PACK_MANIFEST_FILE} is not readable`)
+  }
+  const home = settings.home()
+  if (home == null) {
+    return unavailable(`no shell-engine pack for ${platform}: no home folder to lay it out in`)
+  }
+  const dir = paths.join(filesPath.style(), paths.join(filesPath.style(), home, BRUSH_PACK_PATH), `${platform}-${manifest.binarySha256.slice(0, 16)}`)
+  const ready = checkBrushPackDir(dir, true, false, platform)
+  if (ready.state == "ok") {
+    return { state: "ok", dir, binaryPath: ready.binaryPath, note: "", manifest: ready.manifest, source: "vendored" }
+  }
+  const binary = zstd.decompress(packed) catch {
+    return unavailable(`no shell-engine pack for ${platform}: the carried engine does not unpack`)
+  }
+  try {
+    bashPack.made(dir)
+    files.write(`${dir}/LICENSE`, CARRIED_LICENSE ?? "")
+    files.write(`${dir}/THIRD_PARTY_LICENSES.html`, CARRIED_THIRD_PARTY ?? "")
+    files.writeProgram(`${dir}/${manifest.binary}`, binary.bytes())
+    files.write(`${dir}/${BRUSH_PACK_MANIFEST_FILE}`, manifestText)
+  } catch (e: files.NotFound | files.Denied) {
+    return unavailable(`no shell-engine pack for ${platform}: ${e.path} could not be written`)
+  }
+  const check = checkBrushPackDir(dir, true, true, platform)
+  if (check.state != "ok") {
+    return unavailable(check.note)
+  }
+  return { state: "ok", dir, binaryPath: check.binaryPath, note: "", manifest: check.manifest, source: "vendored" }
+}
+
+door function settledPack(): BrushPackResolution | null {
+  return settled
+}
+
+door function settlePack(found: BrushPackResolution | null) {
+  settled = found
+}
+
+function resolveBrushPackDir(): BrushPackResolution uses files, shell {
+  const had = settledPack()
+  if (had != null) {
+    return had
+  }
+  const platform = brushPackPlatform()
+  const found = platform == null ? unavailable(`no shell-engine pack exists for ${files.target()}`) : laidOut(platform)
+  settlePack(found)
+  return found
+}

@@ -72,8 +72,8 @@ src/platform/text/frontmatterParser.ts -> mercury/platform/text/frontmatterParse
 src/platform/settings/markdownConfigLoader.ts -> mercury/platform/settings/markdownConfigLoader.qk
 src/platform/product/product.ts -> mercury/platform/product/product.qk
 src/platform/secrets/detectSecrets.ts -> mercury/platform/secrets/detectSecrets.qk
-src/platform/shell/shellRecord.ts -> mercury/platform/shell/shellRecord.qk (the Windows road waits for windowsShellRoad)
-src/platform/shell/shellExec.ts -> mercury/platform/shell/shellExec.qk (the Windows road waits for windowsShellRoad)
+src/platform/shell/shellRecord.ts -> mercury/platform/shell/shellRecord.qk
+src/platform/shell/shellExec.ts -> mercury/platform/shell/shellExec.qk (an engine run is one engine process a command; the persistent engine session comes with engineSession)
 src/platform/shell/bashProvider.ts -> mercury/platform/shell/bashProvider.qk
 src/platform/shell/shellProvider.ts -> mercury/platform/shell/bashProvider.qk (folded)
 src/platform/shell/startingEnvironment.ts -> mercury/platform/shell/startingEnvironment.qk
@@ -229,7 +229,7 @@ src/platform/shell/bash/prefix.ts -> mercury/platform/shell/bash/commandPrefix.q
 src/platform/shell/bash/quotedScripts.ts -> mercury/platform/shell/bash/quotedScripts.qk
 src/platform/shell/bash/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (prepareBashReadOnly is not needed: the parse is synchronous here, so preparedBashReadsOnly reads the command when asked)
 src/platform/secure-storage/macOsKeychainHelpers.ts -> mercury/platform/secure-storage/macOsKeychainHelpers.qk (the service names; the keychain store comes with secure storage)
-src/platform/shell/windowsShellRoad.ts -> mercury/platform/shell/windowsShellRoad.qk (windowsShellRoadActive; the bash road on Windows comes with the shell)
+src/platform/shell/windowsShellRoad.ts -> mercury/platform/shell/windowsShellRoad.qk (the world handed to settleWindowsShell carries fails shell.NotStarted, as the language asks of a function value that reaches a shell function)
 src/platform/git-graph/plan.ts -> mercury/platform/git-graph/gitPlan.qk
 src/platform/git-graph/conflictRegions.ts -> mercury/platform/git-graph/conflictRegions.qk
 src/platform/verification/checkCoverage.ts -> mercury/platform/verification/checkCoverage.qk
@@ -309,3 +309,6 @@ src/platform/host-os/desktop.ts -> mercury/platform/host-os/hostBrowser.qk (fold
 src/platform/housekeeping/backgroundHousekeeping.ts -> mercury/platform/housekeeping/backgroundHousekeeping.qk (started with the deferred prefetches; the lifecycle pass waits for platform/substrate/stateLifecycle, so the sentinel is withheld and the retention sweep runs each start and day; magic docs wait for sessions/auto-docs; mneme maintenance starts with the chat)
 src/platform/settings-faults/allErrors.ts -> mercury/platform/settings-faults/allErrors.qk
 src/platform/settings-faults/faultNotices.ts -> mercury/platform/settings-faults/faultNotices.qk
+src/platform/shell/brushPack.ts -> mercury/platform/shell/brushPack.qk (the engine is carried in the binary for macos-arm64, linux-arm64 and linux-x86-64, upstream's release archives, and laid out under the home's vendor/brush on first use; upstream publishes no Windows build, so a Windows binary carries none)
+src/platform/shell/engineSession.ts -> mercury/platform/shell/engineSession.qk (the engine's resolution, its ceilings and its flags; the persistent session per conversation and per crewmate is not built yet, so an engine command runs in an engine process of its own)
+src/platform/files/windowsPaths.ts -> mercury/platform/files/windowsPaths.qk (a MERCURY_GIT_BASH_PATH that names nothing stops the launch from main, with today's words)
