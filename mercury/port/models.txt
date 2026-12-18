@@ -440,3 +440,4 @@ src/models/roads/gemini/geminiUsageState.ts -> mercury/models/roads/gemini/gemin
 src/models/roads/provider-usage/gemini.ts -> mercury/models/roads/provider-usage/providerUsageGemini.qk (the key view; the Google sign-in, plan and AI plan views wait for geminiAccounts)
 src/models/roads/bedrock/bedrockUsageState.ts -> mercury/models/roads/bedrock/bedrockUsageState.qk
 src/models/roads/providerIdentityLine.ts -> mercury/models/roads/providerIdentityLine.qk (providerIdentityLine, the sentence, the door account and shown words; familySpendCredential and credentialOfSentSecrets are q-models' spendCredential)
+src/models/roads/typedModelIds.ts -> mercury/models/roads/typedModelIds.qk (each family's typed ids judged against its live list; a family's account label is its provider row's)

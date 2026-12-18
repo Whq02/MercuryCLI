@@ -1,0 +1,220 @@
+type TypedIdRow = { id: string, served: bool }
+
+type TypedIdVerdict = { rows: TypedIdRow[], served: string[], notServed: string[] }
+
+type ModelListSource = { kind: "list" | "unread" | "no-credential" | "unreadable", ids?: string[], fetchedAtMs?: int, lastError?: string, lastAttemptAtMs?: int, reason?: string }
+
+type ModelListFact = { family: string, name: string, source?: string, typed: string[], list: ModelListSource, current?: string }
+
+type ModelListsRow = { status: "ok" | "warn" | "unknown" | "info", evidence: string, detail: string, fix?: string }
+
+type CachedList = { ids: string[], fetchedAtMs: int, lastError?: string, lastAttemptAtMs?: int }
+
+const MODEL_LISTS_FIX = "pick from the live rows in /model \u{2014} a typed id the list lacks is refused before the wire; /bug reports the stale ids"
+const MODEL_LISTS_READ_HINT = "/model or a chat naming the family reads it"
+const MODEL_LISTS_UNREAD_EVIDENCE = "no list read in this process \u{2014} /model or a chat naming the family reads it; the release-day check reads every list"
+
+function notJudged(n: int): string {
+  return `${n} typed ${n == 1 ? "id" : "ids"} not judged`
+}
+
+function currentId(current: string, id: string): string {
+  return current == "deepseek" ? deepseekPins.deepseekCurrentModelId(id) : id
+}
+
+function judgeTypedIds(typed: string[], listed: string[], current: string): TypedIdVerdict {
+  const servedKeys = listed.map(id => currentId(current, id).trim().toLowerCase())
+  const rows = typed.map(id => ({ id, served: servedKeys.includes(currentId(current, id).trim().toLowerCase()) }))
+  return { rows, served: rows.filter(row => row.served).map(row => row.id), notServed: rows.filter(row => !row.served).map(row => row.id) }
+}
+
+function modelListFamilyLines(fact: ModelListFact, nowMs: int): string[] {
+  const head = `${fact.name} \u{b7} ${fact.source ?? "no credential"}`
+  const list = fact.list
+  const typed = fact.typed.length
+  switch (list.kind) {
+    case "list":
+      const verdict = judgeTypedIds(fact.typed, list.ids ?? [], fact.current ?? "")
+      const line = `${head} \u{b7} served ${verdict.served.length} \u{b7} not served ${verdict.notServed.length} \u{b7} list from ${healthCertCore.formatAge(nowMs - (list.fetchedAtMs ?? 0))}`
+      return verdict.notServed.length == 0 ? [line] : [line, `${fact.name} not served: ${verdict.notServed.join(" \u{b7} ")}`]
+    case "unread":
+      const failed = list.lastError
+      if (failed == null) {
+        return [`${head} \u{b7} no list read in this process \u{2014} ${MODEL_LISTS_READ_HINT} \u{b7} ${notJudged(typed)}`]
+      }
+      const attempted = list.lastAttemptAtMs
+      const when = attempted == null ? "" : ` ${healthCertCore.formatAge(nowMs - attempted)}`
+      return [`${head} \u{b7} the last list read failed${when} (${failed}) \u{b7} ${notJudged(typed)}`]
+    case "no-credential":
+      return [`${fact.name} \u{b7} no credential \u{b7} ${notJudged(typed)}`]
+    case "unreadable":
+      return [`${head} \u{b7} the cached list could not be read (${list.reason ?? ""}) \u{b7} ${notJudged(typed)}`]
+  }
+}
+
+function composeModelListsRow(facts: ModelListFact[], nowMs: int): ModelListsRow {
+  let served = 0
+  let notServed = 0
+  let listsRead = 0
+  let unread = 0
+  let unreadable = 0
+  let lacking: string[] = []
+  let lines: string[] = []
+  for (const fact of facts) {
+    for (const line of modelListFamilyLines(fact, nowMs)) {
+      lines.push(line)
+    }
+    if (fact.list.kind == "list") {
+      listsRead += 1
+      const verdict = judgeTypedIds(fact.typed, fact.list.ids ?? [], fact.current ?? "")
+      served += verdict.served.length
+      notServed += verdict.notServed.length
+      if (verdict.notServed.length > 0) {
+        lacking.push(fact.name)
+      }
+    } else if (fact.list.kind == "unread") {
+      unread += 1
+    } else if (fact.list.kind == "unreadable") {
+      unreadable += 1
+    }
+  }
+  const tally = `lists read ${listsRead} of ${facts.length}`
+  const detail = lines.join("\n")
+  if (notServed > 0) {
+    return { status: "warn", evidence: `served ${served} \u{b7} not served ${notServed} (${lacking.join(", ")}) \u{b7} ${tally}`, detail, fix: MODEL_LISTS_FIX }
+  }
+  if (listsRead > 0) {
+    return { status: "ok", evidence: `served ${served} \u{b7} not served 0 \u{b7} ${tally}`, detail }
+  }
+  if (unreadable > 0) {
+    return { status: "unknown", evidence: `a cached list could not be read \u{b7} ${tally}`, detail }
+  }
+  if (unread > 0) {
+    return { status: "info", evidence: `${MODEL_LISTS_UNREAD_EVIDENCE} \u{b7} ${tally}`, detail }
+  }
+  return { status: "info", evidence: `no credential for a family with a live list \u{b7} ${tally}`, detail }
+}
+
+function cachedListSource(snapshot: CachedList | null): ModelListSource {
+  if (snapshot == null) {
+    return { kind: "unread" }
+  }
+  if (snapshot.ids.length > 0 || (snapshot.fetchedAtMs > 0 && snapshot.lastError == null)) {
+    return { kind: "list", ids: snapshot.ids, fetchedAtMs: snapshot.fetchedAtMs }
+  }
+  return { kind: "unread", lastError: snapshot.lastError, lastAttemptAtMs: snapshot.lastAttemptAtMs }
+}
+
+function laneList(lane: string): CachedList | null {
+  const held = compatRoadCatalogue.held(lane)
+  return held == null ? null : { ids: held.models.map(model => model.id), fetchedAtMs: held.fetchedAtMs, lastError: held.lastError, lastAttemptAtMs: held.lastAttemptAtMs }
+}
+
+function anthropicTypedIds(): string[] uses shell {
+  let ids: string[] = []
+  for (const id of [engineModel.getDefaultFableModel(), engineModel.getDefaultOpusModel(), engineModel.getDefaultSonnetModel(), engineModel.getDefaultHaikuModel()]) {
+    const sent = engineModel.normalizeModelStringForAPI(id)
+    if (!ids.includes(sent)) {
+      ids.push(sent)
+    }
+  }
+  return ids
+}
+
+function anthropicListSource(): ModelListSource uses files, shell, secrets {
+  const doors = anthropicCatalogue.anthropicDoors()
+  if (doors.length == 0) {
+    return { kind: "no-credential" }
+  }
+  let readyAtMs = 0
+  let ready = false
+  let failed: ModelListSource | null = null
+  for (const door of doors) {
+    const snapshot = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
+    if (snapshot == null) {
+      continue
+    }
+    const lastError = snapshot.lastError
+    if (snapshot.models.length > 0 || (snapshot.fetchedAtMs > 0 && lastError == null)) {
+      ready = true
+      readyAtMs = Math.max(readyAtMs, snapshot.fetchedAtMs)
+    } else if (lastError != null && failed == null) {
+      failed = { kind: "unread", lastError: `${snapshot.label}: ${lastError}`, lastAttemptAtMs: snapshot.lastAttemptAtMs ?? 0 }
+    }
+  }
+  if (ready) {
+    return { kind: "list", ids: anthropicCatalogue.anthropicLiveUnion().map(row => row.id), fetchedAtMs: readyAtMs }
+  }
+  return failed ?? { kind: "unread" }
+}
+
+function anthropicFact(name: string, presences: providerUsage.FamilyPresence[]): ModelListFact uses files, shell, secrets {
+  const presence = presences.find(each => each.id == "anthropic")
+  const list = anthropicListSource()
+  const credentialed = presence != null && presence.credentialed && list.kind != "no-credential"
+  return { family: "anthropic", name, source: credentialed ? presence?.credentialLabel ?? "Anthropic credential" : null, typed: anthropicTypedIds(), list }
+}
+
+function openaiFact(name: string): ModelListFact {
+  const typed = gptPins.GPT_DISPLAY_PINS.map(pin => pin.id)
+  const account = openaiCatalogue.resolveOpenaiAccount()
+  if (account == null) {
+    return { family: "openai", name, typed, list: { kind: "no-credential" } }
+  }
+  const held = openaiCatalogue.getCachedOpenaiCatalogue(account.kind)
+  const list: CachedList | null = held == null ? null : { ids: held.models.map(model => model.id), fetchedAtMs: held.fetchedAtMs, lastError: held.lastError, lastAttemptAtMs: held.lastAttemptAtMs }
+  return { family: "openai", name, source: account.label, typed, list: cachedListSource(list) }
+}
+
+function zaiFact(name: string, presences: providerUsage.FamilyPresence[]): ModelListFact uses shell {
+  const typed = glmPins.GLM_STATIC_FLOOR_IDS
+  const presence = presences.find(each => each.id == "zai")
+  if (presence == null || !presence.credentialed) {
+    return { family: "zai", name, typed, list: { kind: "no-credential" } }
+  }
+  const dispatch = zaiCatalogue.zaiPlan()
+  const source = dispatch.plan == "coding" ? `GLM Coding Plan key (${dispatch.source})` : `Z.AI API key (${dispatch.source})`
+  return { family: "zai", name, source, typed, list: cachedListSource(laneList("zai")) }
+}
+
+function heldFact(family: string, name: string, typed: string[], presences: providerUsage.FamilyPresence[], list: CachedList | null, current: string | null): ModelListFact {
+  const presence = presences.find(each => each.id == family)
+  if (presence == null || !presence.credentialed) {
+    return { family, name, typed, list: { kind: "no-credential" }, current }
+  }
+  return { family, name, source: presence.credentialLabel, typed, list: cachedListSource(list), current }
+}
+
+function geminiList(): CachedList | null {
+  const held = geminiCatalogue.held()
+  return held == null ? null : { ids: held.models.map(model => model.id), fetchedAtMs: held.fetchedAtMs, lastError: held.lastError, lastAttemptAtMs: held.lastAttemptAtMs }
+}
+
+function readModelListFacts(): ModelListFact[] uses files, shell, secrets {
+  const presences = providerUsage.familyPresences()
+  const name = (family: string) => routeLaw.providerDisplayName(family)
+  const lane = (family: string, typed: string[]) => heldFact(family, name(family), typed, presences, laneList(family), null)
+  return [
+    anthropicFact(name("anthropic"), presences),
+    openaiFact(name("openai")),
+    zaiFact(name("zai"), presences),
+    lane("moonshot", kimiPins.KIMI_DISPLAY_PINS.map(pin => pin.id)),
+    heldFact("deepseek", name("deepseek"), deepseekPins.DEEPSEEK_DISPLAY_PINS.map(pin => pin.id), presences, laneList("deepseek"), "deepseek"),
+    lane("xai", xaiPins.XAI_DISPLAY_PINS.map(pin => pin.id)),
+    lane("meta", metaPins.META_DISPLAY_PINS.map(pin => pin.id)),
+    heldFact("gemini", name("gemini"), geminiPins.GEMINI_PRICE_PINS.map(pin => pin.id), presences, geminiList(), null),
+    lane("huggingface", huggingfacePins.HUGGINGFACE_DISPLAY_PINS.map(pin => pin.id)),
+    lane("mistral", mistralPins.MISTRAL_DISPLAY_PINS.map(pin => pin.id)),
+    lane("nous", nousCatalogue.NOUS_PORTAL_RECOMMENDED),
+    lane("zen", zenPins.ZEN_DISPLAY_PINS.map(pin => pin.id)),
+    lane("minimax", minimaxPins.MINIMAX_DISPLAY_PINS.map(pin => pin.wireId)),
+    lane("together", togetherPins.TOGETHER_DISPLAY_PINS.map(pin => pin.id)),
+    lane("cohere", coherePins.COHERE_DISPLAY_PINS.map(pin => pin.id)),
+    lane("groq", groqPins.GROQ_DISPLAY_PINS.map(pin => pin.id)),
+    lane("melious", []),
+    lane("orcarouter", orcarouterCatalogue.ORCAROUTER_DISPLAY_PINS.map(pin => pin[0])),
+    lane("cerebras", cerebrasPins.CEREBRAS_DISPLAY_PINS.map(pin => pin.id)),
+    lane("fireworks", fireworksPins.FIREWORKS_DISPLAY_PINS.map(pin => pin.id)),
+    lane("qwen", qwenPins.qwenPinsFor("pay-as-you-go").map(pin => pin.id)),
+  ]
+}

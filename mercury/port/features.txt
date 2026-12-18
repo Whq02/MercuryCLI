@@ -106,3 +106,4 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - `quicksilver version`, `quicksilver acp --help`, `quicksilver health <topic>` refusals · command line · commands/verbs · equal; `health processes` missing (waits on daemon/process-sweep/processSweepRun)
 - `quicksilver bridge` install, status, uninstall (the VS Code extension) · command line · commands/verbs/editorBridge.qk · differs: no mercury-vscode.vsix is carried, so status reads `vsix: NOT FOUND` and install stops there; refusals and the editor CLI search equal
 - `quicksilver usage`, `--json`, `--history` · command line · commands/verbs/usage.qk · differs: the line is ours' /usage line, which names an unknown model `Usage` and has no `local servers: …` part; `--history` and its refusals equal
+- /health's Model lists row · quicksilver health · models/roads/typedModelIds · equal beside today's with a key and no list read ("no list read in this process … · lists read 0 of 21")
