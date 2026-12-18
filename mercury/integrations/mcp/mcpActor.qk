@@ -45,17 +45,17 @@ door function endedWhy(server: string): string | null {
   return gone.get(server)
 }
 
-door function summon() uses files, network, shell, clock, random {
+door function summon() uses files, network, shell, clock, random, screen {
   rpcMail.enlist(ACTOR, jobs.kept(spawn serve()))
 }
 
-function ensure() uses files, network, shell, clock, random {
+function ensure() uses files, network, shell, clock, random, screen {
   if (!rpcMail.alive(ACTOR)) {
     summon()
   }
 }
 
-function serve(): int uses files, network, shell, clock, random {
+function serve(): int uses files, network, shell, clock, random, screen {
   let world: Map<string, Live> = new Map()
   while (true) {
     const letter = rpcMail.take(ACTOR)
@@ -197,7 +197,7 @@ function failAll(mut live: Live) {
   live.pending = new Map()
 }
 
-function idle(mut world: Map<string, Live>) uses files, network, shell, clock {
+function idle(mut world: Map<string, Live>) uses files, network, shell, clock, random, screen {
   let names: string[] = []
   for (const [name, live] of world) {
     if (!live.channel.ended) {
@@ -215,6 +215,9 @@ function idle(mut world: Map<string, Live>) uses files, network, shell, clock {
     const pumped = rpcChild.pump(channel, 1)
     live.channel = channel
     remember(live, pumped.stderr)
+    if (pumped.stderr != "") {
+      errorLog.logMCPError(name, `stderr: ${pumped.stderr}`)
+    }
     for (const frame of pumped.frames) {
       route(name, live, frame)
       moved = true

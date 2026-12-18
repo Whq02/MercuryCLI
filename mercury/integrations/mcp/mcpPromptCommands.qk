@@ -41,7 +41,7 @@ function mcpPromptCommands(): McpPromptCommand[] uses files, network, shell, clo
   return all
 }
 
-function getPromptForCommand(command: McpPromptCommand, args: string): dialog.Block[] uses files, network, shell, clock, random, secrets fails mcpClient.Failed {
+function getPromptForCommand(command: McpPromptCommand, args: string): dialog.Block[] uses files, network, shell, clock, random, secrets, screen fails mcpClient.Failed {
   const values = args.split(" ")
   let named: Map<string, json.Value> = new Map()
   for (let i = 0; i < command.argNames.length && i < values.length; i += 1) {

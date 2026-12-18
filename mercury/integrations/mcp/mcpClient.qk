@@ -223,7 +223,7 @@ function awaited(serial: int, deadline: int, seat: string, watchKey: string): st
   return null
 }
 
-function actorCall(fields: Map<string, json.Value>, server: string, deadline: int, seat: string): string | null uses files, network, shell, clock, random {
+function actorCall(fields: Map<string, json.Value>, server: string, deadline: int, seat: string): string | null uses files, network, shell, clock, random, screen {
   mcpActor.ensure()
   const serial = rpcMail.post(mcpActor.ACTOR, server, letter(fields))
   return awaited(serial, deadline, seat, "")
@@ -253,7 +253,7 @@ function answerOf(reply: string | null): Answer {
   return { kind: "sent", frame: null, code: 0, oversized: 0, status: 0 }
 }
 
-function exchange(conn: Conn, message: string, id: string, limitMs: int, seat: string): Answer uses files, network, shell, clock, random, secrets {
+function exchange(conn: Conn, message: string, id: string, limitMs: int, seat: string): Answer uses files, network, shell, clock, random, secrets, screen {
   const deadline = clock.now() + limitMs
   if (mcpServerRecords.transportOf(conn.config) == "stdio") {
     let fields: Map<string, json.Value> = new Map()
@@ -291,7 +291,7 @@ function errorText(error: json.Value): string {
   return code != null && code.kind == "int" ? `MCP error ${code.int}: ${message}` : message
 }
 
-function request(name: string, method: string, params: json.Value, limitMs: int, seat: string): json.Value uses files, network, shell, clock, random, secrets fails Failed {
+function request(name: string, method: string, params: json.Value, limitMs: int, seat: string): json.Value uses files, network, shell, clock, random, secrets, screen fails Failed {
   const found = connection(name)
   if (found == null || found.type != "connected") {
     fail Failed { message: prompts.mcpNotConnected(name) }
@@ -346,7 +346,7 @@ function spawnable(config: mcpServerRecords.ServerConfig): string uses files, sh
   return programs.resolveProgramInPath(config.command, pathValue, platform) == null ? "ENOENT" : ""
 }
 
-function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadline: int) uses files, network, shell, clock, random fails Failed {
+function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadline: int) uses files, network, shell, clock, random, screen fails Failed {
   const refused = spawnable(config)
   if (refused != "") {
     fail Failed { message: `spawn ${config.command} ${refused}` }
@@ -363,14 +363,14 @@ function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadlin
   }
 }
 
-function stopStdio(name: string): json.Value uses files, network, shell, clock, random {
+function stopStdio(name: string): json.Value uses files, network, shell, clock, random, screen {
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", text("stop"))
   fields.set("server", text(name))
   return wirecore.parse(actorCall(fields, name, clock.now() + 5000, "") ?? "{}")
 }
 
-function stderrOf(name: string): json.Value uses files, network, shell, clock, random {
+function stderrOf(name: string): json.Value uses files, network, shell, clock, random, screen {
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", text("stderr"))
   fields.set("server", text(name))
@@ -438,7 +438,7 @@ function deadlineLabel(ms: int): string {
   return textFormat.formatTimeLimit(ms)
 }
 
-function connectToServer(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets {
+function connectTransport(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
   if (mercuryServerConfig.isMercuryServer(name) && mercuryServerConfig.isMercuryServerEnabled()) {
     keep(mercuryServer.served(name, config))
     return
@@ -468,7 +468,31 @@ function connectToServer(name: string, config: mcpServerRecords.ServerConfig) us
   mcpHttp.connect(name, config)
 }
 
-function connectStdio(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets {
+function transportLabelOf(config: mcpServerRecords.ServerConfig): string {
+  const transport = mcpServerRecords.transportOf(config)
+  return transport == "http" ? "streamable-http" : transport
+}
+
+function connectToServer(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
+  const started = clock.now()
+  connectTransport(name, config)
+  const conn = connection(name)
+  if (conn == null || mercuryServerConfig.isMercuryServer(name)) {
+    return
+  }
+  if (conn.type == "connected") {
+    errorLog.logMCPDebug(name, `Connected in ${clock.now() - started}ms via ${transportLabelOf(config)}`)
+    errorLog.logMCPDebug(name, `protocol ${conn.version != "" ? conn.version : "unknown"} (${conn.era != "" ? conn.era : "unknown"} era)`)
+    return
+  }
+  const error = conn.error
+  if (conn.type == "failed" && error != null) {
+    const transport = mcpServerRecords.transportOf(config)
+    errorLog.logMCPError(name, transport == "http" ? `HTTP connect failed: ${error}` : transport == "sse" ? `SSE connect failed: ${error}` : transport == "claudeai-proxy" ? `proxy connect failed: ${error}` : error)
+  }
+}
+
+function connectStdio(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
   const timeoutMs = mcpLimits.connectTimeoutMs()
   const started = clock.now()
   const deadline = started + timeoutMs
@@ -521,7 +545,7 @@ function modernResult(result: json.Value): bool {
   return false
 }
 
-function handshake(mut conn: Conn, deadline: int) uses files, network, shell, clock, random, secrets fails Failed {
+function handshake(mut conn: Conn, deadline: int) uses files, network, shell, clock, random, secrets, screen fails Failed {
   conn.era = "legacy"
   conn.version = protocolClient.LATEST_PROTOCOL_VERSION
   conn.nextId = 1
@@ -561,7 +585,7 @@ function capable(conn: Conn, kind: string): bool {
   return wirecore.at(conn.capabilities, kind) != null
 }
 
-function clearServerCache(name: string) uses files, network, shell, clock, random {
+function clearServerCache(name: string) uses files, network, shell, clock, random, screen {
   const found = connection(name)
   if (found != null && mcpServerRecords.transportOf(found.config) == "stdio") {
     stopStdio(name)
@@ -576,7 +600,7 @@ function clearServerCache(name: string) uses files, network, shell, clock, rando
   forget(name)
 }
 
-function ensureConnectedClient(name: string, config: mcpServerRecords.ServerConfig): Conn uses files, network, shell, clock, random, secrets fails Failed {
+function ensureConnectedClient(name: string, config: mcpServerRecords.ServerConfig): Conn uses files, network, shell, clock, random, secrets, screen fails Failed {
   const found = connection(name)
   const lost = mcpActor.endedWhy(name)
   const stream = mcpSse.linkOf(name)
@@ -593,7 +617,7 @@ function ensureConnectedClient(name: string, config: mcpServerRecords.ServerConf
   return now
 }
 
-function discover(name: string) uses files, network, shell, clock, random, secrets {
+function discover(name: string) uses files, network, shell, clock, random, secrets, screen {
   const found = connection(name)
   if (found == null || found.type != "connected") {
     return
@@ -610,7 +634,7 @@ function discover(name: string) uses files, network, shell, clock, random, secre
   }
 }
 
-function fetchList(conn: Conn, method: string, field: string): json.Value[] uses files, network, shell, clock, random, secrets {
+function fetchList(conn: Conn, method: string, field: string): json.Value[] uses files, network, shell, clock, random, secrets, screen {
   try {
     return wirecore.list(request(conn.name, method, emptyObject(), mcpLimits.connectTimeoutMs(), ""), field)
   } catch (e: Failed) {
@@ -618,7 +642,7 @@ function fetchList(conn: Conn, method: string, field: string): json.Value[] uses
   }
 }
 
-function fetchToolsForClient(conn: Conn): ToolDef[] uses files, network, shell, clock, random, secrets {
+function fetchToolsForClient(conn: Conn): ToolDef[] uses files, network, shell, clock, random, secrets, screen {
   let raw: json.Value[] = []
   try {
     raw = served(conn.name) ? mercuryServer.listed() : mediaServer.servedHere(conn.name, conn.config) ? mediaServer.listed() : mcpToolList.listAllTools(conn.name)
@@ -686,7 +710,7 @@ function squeeze(value: string): string {
   return out
 }
 
-function connectConfigured() uses files, network, shell, clock, random, secrets {
+function connectConfigured() uses files, network, shell, clock, random, secrets, screen {
   if (!begin(clock.now())) {
     return
   }
@@ -730,12 +754,12 @@ function callServed(tool: string, args: json.Value, inputSchema: json.Value, sea
   }
 }
 
-function connectedInBackground(): int uses files, network, shell, clock, random, secrets {
+function connectedInBackground(): int uses files, network, shell, clock, random, secrets, screen {
   connectConfigured()
   return 0
 }
 
-door function watchLists() uses files, network, shell, clock, random, secrets {
+door function watchLists() uses files, network, shell, clock, random, secrets, screen {
   if (!watching) {
     watching = true
     jobs.kept(spawn listWatch())
@@ -750,7 +774,7 @@ door function noteListRead(key: string, at: int) {
   listReads.set(key, at)
 }
 
-function refreshList(name: string, kind: string) uses files, network, shell, clock, random, secrets {
+function refreshList(name: string, kind: string) uses files, network, shell, clock, random, secrets, screen {
   const found = connection(name)
   if (found == null || found.type != "connected") {
     return
@@ -770,7 +794,7 @@ function refreshList(name: string, kind: string) uses files, network, shell, clo
   noteListRead(key, clock.now())
 }
 
-function listWatch(): int uses files, network, shell, clock, random, secrets {
+function listWatch(): int uses files, network, shell, clock, random, secrets, screen {
   while (true) {
     let asked: string[] = []
     for (const n of mcpActor.drained()) {
@@ -797,7 +821,7 @@ function listWatch(): int uses files, network, shell, clock, random, secrets {
   return 0
 }
 
-door function startConnecting() uses files, network, shell, clock, random, secrets {
+door function startConnecting() uses files, network, shell, clock, random, secrets, screen {
   if (!begun) {
     jobs.kept(spawn connectedInBackground())
   }
@@ -808,7 +832,7 @@ function configOf(name: string): mcpServerRecords.ServerConfig | null {
   return found == null ? null : found.config
 }
 
-function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets fails Failed | McpSessionExpired | UrlElicitationRequired {
+function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed | McpSessionExpired | UrlElicitationRequired {
   const timeoutMs = mcpLimits.toolTimeoutMs()
   let params: Map<string, json.Value> = new Map()
   params.set("name", text(tool))
@@ -920,7 +944,7 @@ function callTool(server: string, tool: string, args: json.Value, toolUseId: str
   fail Failed { message: prompts.mcpNotConnected(server) }
 }
 
-function fetchResourcesForClient(name: string): json.Value[] uses files, network, shell, clock, random, secrets {
+function fetchResourcesForClient(name: string): json.Value[] uses files, network, shell, clock, random, secrets, screen {
   const found = connection(name)
   if (found == null || found.type != "connected" || !capable(found, "resources")) {
     return []
