@@ -353,3 +353,5 @@ src/platform/health/sections/crew/scratch.ts -> mercury/platform/health/sections
 src/platform/network/signInPage.ts -> mercury/platform/network/signInPage.qk
 src/platform/network/signInPageArt.ts -> mercury/platform/network/signInPageArt.qk (today's styles and marks, byte for byte)
 src/platform/network/userAgent.ts -> mercury/models/roads/requestHeaders.qk (folded: getMercuryUserAgent)
+src/platform/substrate/stateLifecycle.ts -> mercury/platform/substrate/stateLifecycle.qk (no compile-cache class: there is no node to cache for; the session-scratchpads class joins when daemon/control/scratchpadRetention's census and files/scratchpad's isSessionScratchpad and forgetSweptScratchpad are in)
+src/platform/processes/peerProcess.ts -> mercury/platform/processes/peerProcess.qk (the process and its start from network.peer and ps or /proc; a command's arguments and home are read in operatorCaller.qk; unread on Windows: waits for network.peer on a pipe)

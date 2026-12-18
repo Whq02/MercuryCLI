@@ -133,11 +133,11 @@ door function pendingRestart(key: string, on: bool): bool {
   return was
 }
 
-door function liveServiceChildren(): { key: string, pid: int }[] {
-  let rows: { key: string, pid: int }[] = []
+door function liveServiceChildren(): { key: string, pid: int, session: string }[] {
+  let rows: { key: string, pid: int, session: string }[] = []
   for (const [key, c] of children) {
     if (!c.exited && c.pid > 0) {
-      rows.push({ key, pid: c.pid })
+      rows.push({ key, pid: c.pid, session: c.session })
     }
   }
   return rows

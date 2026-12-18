@@ -1,47 +1,16 @@
 const LSOF = "/usr/sbin/lsof"
-const PS = "/bin/ps"
 const LOOPBACK = "127.0.0.1"
 const PROC_LOOPBACK = "0100007F"
-const PROC_TICKS_PER_SECOND = 100
-const READ_WITHIN_MS = 3000
-const STARTED = regex.compile("^\\s*(\\d+)\\s+(.+?)\\s*$", "")
 const LISTENER_PID = regex.compile("^p(\\d+)$", "m")
 
 type OtherEnd = { kind: "holders", holders: operatorCaller.PeerProcess[] } | { kind: "unread", unread: string }
-
-type Ran = { said: string, fault: string | null }
 
 function unnamed(fault: string): string {
   return `the process on the other end of the connection could not be named (${fault})`
 }
 
-function baseOf(file: string): string {
-  return file.slice(file.lastIndexOf("/") + 1)
-}
-
-function ran(file: string, args: string[], prefix: string): Ran uses files, shell {
-  const words = [file].concat(args).map(word => shellQuote.quote([word])).join(" ")
-  try {
-    const out = shell.run(`${prefix}${words} < /dev/null`, READ_WITHIN_MS)
-    if (out.timedOut) {
-      return { said: "", fault: `${baseOf(file)} did not answer within ${READ_WITHIN_MS / 1000} s` }
-    }
-    if (out.code == 0) {
-      return { said: out.stdout, fault: null }
-    }
-    const complaint = out.stderr.trim().split("\n")[0] ?? ""
-    return { said: out.stdout, fault: complaint == "" ? null : `${baseOf(file)} said: ${complaint}` }
-  } catch (e: shell.NotStarted) {
-    return { said: "", fault: `${file} could not be run (ENOENT)` }
-  }
-}
-
-function startedAtOf(text: string): int | null uses files, shell {
-  return processSweep.parseProcessStartToken(text)
-}
-
 function holdersOnDarwin(doorPort: int, remotePort: int): OtherEnd uses files, shell {
-  const listed = ran(LSOF, ["-nP", `-iTCP@${LOOPBACK}:${remotePort}`, "-sTCP:ESTABLISHED", "-Fpn"], "")
+  const listed = peerProcess.ran(LSOF, ["-nP", `-iTCP@${LOOPBACK}:${remotePort}`, "-sTCP:ESTABLISHED", "-Fpn"], "")
   const theirs = `n${LOOPBACK}:${remotePort}->${LOOPBACK}:${doorPort}`
   let pids: int[] = []
   let pid = 0
@@ -56,17 +25,8 @@ function holdersOnDarwin(doorPort: int, remotePort: int): OtherEnd uses files, s
   if (pids.length == 0) {
     return fault == null ? { kind: "holders", holders: [] } : { kind: "unread", unread: unnamed(fault) }
   }
-  const started = ran(PS, ["-o", "pid=,lstart=", "-p", pids.map(one => String(one)).join(",")], "LC_ALL=C TZ=UTC ")
-  let holders: operatorCaller.PeerProcess[] = []
-  for (const line of started.said.split("\n")) {
-    const m = regex.find(STARTED, line, 0)
-    if (m == null) continue
-    const holder = int(regex.group(m, line, 1) ?? "") ?? 0
-    const at = startedAtOf(regex.group(m, line, 2) ?? "")
-    if (pids.includes(holder) && at != null) {
-      holders.push({ pid: holder, startedAtMs: at })
-    }
-  }
+  const started = peerProcess.startedOnDarwin(pids)
+  const holders = started.processes
   const unstarted = pids.find(holder => !holders.some(one => one.pid == holder))
   if (unstarted == null) {
     return { kind: "holders", holders }
@@ -91,20 +51,6 @@ function socketInode(doorPort: int, remotePort: int): string | null uses files, 
     }
   }
   return null
-}
-
-function startedAtOnLinux(pid: int): int | null uses files {
-  try {
-    const stat = files.read(`/proc/${pid}/stat`)
-    const ticks = int(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? "")
-    let booted: int | null = null
-    for (const line of files.read("/proc/stat").split("\n")) {
-      if (line.startsWith("btime ")) booted = int(line.slice(6).trim())
-    }
-    return ticks == null || booted == null ? null : booted * 1000 + ticks * 1000 / PROC_TICKS_PER_SECOND
-  } catch (e: NotFound | Denied) {
-    return null
-  }
 }
 
 function holdingPids(socket: string, skipSelf: bool): int[] uses files, shell fails NotFound | Denied {
@@ -135,7 +81,7 @@ function holdersOnLinux(doorPort: int, remotePort: int): OtherEnd uses files, sh
     }
     let holders: operatorCaller.PeerProcess[] = []
     for (const pid of holdingPids(inode, true)) {
-      const at = startedAtOnLinux(pid)
+      const at = peerProcess.startedOnLinux(pid)
       if (at == null) {
         return { kind: "unread", unread: `process ${pid} ended before it could be read` }
       }
@@ -155,7 +101,7 @@ function holdersOfOtherEnd(doorPort: int, remotePort: int): OtherEnd uses files,
 }
 
 function listenerOnDarwin(port: int): int | null uses files, shell {
-  const listed = ran(LSOF, ["-nP", `-iTCP@${LOOPBACK}:${port}`, "-sTCP:LISTEN", "-Fp"], "")
+  const listed = peerProcess.ran(LSOF, ["-nP", `-iTCP@${LOOPBACK}:${port}`, "-sTCP:LISTEN", "-Fp"], "")
   const m = regex.find(LISTENER_PID, listed.said, 0)
   const pid = m == null ? null : int(regex.group(m, listed.said, 1) ?? "")
   if (pid != null && pid > 0) {

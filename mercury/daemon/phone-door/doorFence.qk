@@ -1,74 +1,29 @@
 const NOT_TAKEN = "The phone\u{2019}s door acts for the operator, so it did not take this connection"
 const REMEDY = "Open the door\u{2019}s address in a browser of your own or on your phone"
 const NOBODY_OF_YOURS = "no process of this user holds its other end, so it cannot be told apart from a Mercury session"
-const OUTSIDE_KEPT = 256
 
 type Judged = { kind: "admitted", unnamed: string | null } | { kind: "refused", words: string }
-
-let outside: string[] = []
-
-door function knownOutside(key: string): bool {
-  return outside.includes(key)
-}
-
-door function rememberOutside(key: string) {
-  outside = outside.filter(one => one != key)
-  outside.push(key)
-  if (outside.length > OUTSIDE_KEPT) {
-    outside = outside.slice(outside.length - OUTSIDE_KEPT)
-  }
-}
 
 function notTaken(why: string): string {
   return `${NOT_TAKEN}: ${why}. ${REMEDY}.`
 }
 
-function runnerSessions(): Map<int, string> uses files, shell {
-  let sessions: Map<int, string> = new Map()
-  for (const fact of roster.liveWorkerFacts()) {
-    const pid = fact.pid
-    const session = roster.sessionOfRunner(fact.short)
-    if (pid != null && session != null) {
-      sessions.set(pid, session)
-    }
+function whyNot(standing: controlGate.PeerStanding): string | null {
+  if (standing.kind == "unread") {
+    return `${standing.why}, so it cannot be told apart from a Mercury session`
   }
-  return sessions
-}
-
-function serviceOf(pid: int): string | null {
-  for (const live of serviceManager.liveServiceChildren()) {
-    if (live.pid == pid) {
-      return live.key
-    }
+  if (standing.kind == "daemon") {
+    return `it comes from this daemon itself, process ${standing.pid}`
   }
-  return null
-}
-
-function standingWords(holder: operatorCaller.PeerProcess): string | null uses files, shell, clock {
-  if (holder.pid == shell.self()) {
-    return `it comes from this daemon itself, process ${holder.pid}`
+  if (standing.kind == "runner") {
+    return `it comes from runner ${standing.short} of this daemon`
   }
-  const short = roster.runnerOf(holder.pid)
-  if (short != null) {
-    return `it comes from runner ${short} of this daemon`
+  if (standing.kind == "service") {
+    return `it comes from ${standing.name}, a service this daemon started`
   }
-  const service = serviceOf(holder.pid)
-  if (service != null) {
-    return `it comes from ${service}, a service this daemon started`
+  if (standing.kind == "inside") {
+    return `process ${standing.pid} cannot be the operator \u{2014} ${standing.why}`
   }
-  const key = `${holder.pid}:${holder.startedAtMs}`
-  if (knownOutside(key)) {
-    return null
-  }
-  const sessions = runnerSessions()
-  const judged = operatorCaller.judgePeer(holder, pid => sessions.get(pid)) catch (e: operatorCaller.NotYet) {
-    return `${e.asked}, so it cannot be told apart from a Mercury session`
-  }
-  const inside = judged.inside
-  if (inside != null) {
-    return `process ${holder.pid} cannot be the operator \u{2014} ${inside}`
-  }
-  rememberOutside(key)
   return null
 }
 
@@ -78,7 +33,7 @@ function judge(doorPort: int, remotePort: int): Judged uses files, shell, clock 
     return { kind: "refused", words: notTaken(`${end.unread}, so it cannot be told apart from a Mercury session`) }
   }
   for (const holder of end.holders) {
-    const why = standingWords(holder)
+    const why = whyNot(controlGate.standingOfPeer({ kind: "process", process: holder }))
     if (why != null) {
       return { kind: "refused", words: notTaken(why) }
     }
