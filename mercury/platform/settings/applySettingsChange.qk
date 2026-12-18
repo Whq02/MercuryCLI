@@ -1,0 +1,21 @@
+type SettingsApplied = { engineEffort: string | null, effortValue: string | null }
+
+function engineEffortSetting(): string | null uses files, shell {
+  const effort = wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "effort")
+  return effort != null && effort.kind == "string" ? effort.string : null
+}
+
+function applySettingsChange(_source: settingSources.SettingSource, priorEngineEffort: string | null): SettingsApplied uses files, shell, clock, random, screen {
+  const engineEffort = engineEffortSetting()
+  const diskRules = permissionsLoader.loadAllPermissionRulesFromDisk()
+  hooksConfigSnapshot.refreshHooksSnapshot()
+  let context = permissionDoor.syncPermissionRulesFromDisk(permissionDoor.toolPermissionContext(), diskRules)
+  if (permissionSetup.isSovereignDisabled()) {
+    context = permissionSetup.createSovereignDisabledContext(context)
+  }
+  if (context.mode == "flow") {
+    context = permissionSetup.stripDangerousPermissionsForFlow(context)
+  }
+  permissionDoor.setToolPermissionContext(context)
+  return { engineEffort, effortValue: engineEffort != null && engineEffort != priorEngineEffort ? engineEffort : null }
+}
