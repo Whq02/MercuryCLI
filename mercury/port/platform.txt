@@ -304,3 +304,5 @@ src/platform/shell/powershell/parser.ts -> mercury/platform/shell/powershell/pow
 src/platform/shell/powershell/readOnlyValidation.ts -> mercury/platform/shell/powershell/powershellReadOnlyValidation.qk (git and docker read their read-only tables and operand checks from permissions' readOnlyCommandValidation)
 src/platform/shell/powershell/commonParameters.ts -> mercury/platform/shell/powershell/commonParameters.qk
 src/platform/shell/powershell/dangerousCmdlets.ts -> mercury/platform/shell/powershell/dangerousCmdlets.qk
+src/platform/host-os/browser.ts -> mercury/platform/host-os/hostBrowser.qk (named hostBrowser: mercury/browser.qk holds the name browser; a failed open gives false and no words)
+src/platform/host-os/desktop.ts -> mercury/platform/host-os/hostBrowser.qk (folded: desktopOpenPathCommand, desktopOpenUrlCommand)
