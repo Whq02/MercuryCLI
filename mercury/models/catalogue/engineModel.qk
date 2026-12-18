@@ -189,6 +189,10 @@ function parseUserSpecifiedModelCore(input: string, catalogueFold: bool): string
   if (chooseAModel.isChooseAModel(bare)) {
     return chooseAModel.CHOOSE_A_MODEL_ID
   }
+  const familyRow = bareFamilyWords.heldHeadId(bare)
+  if (familyRow != null) {
+    return `${familyRow}${reattach}`
+  }
   if (catalogueFold && route.pick(bare) == null) {
     const resolved = modelSpellingFold.resolveCatalogueSpelling(bare)
     if (resolved != null) {

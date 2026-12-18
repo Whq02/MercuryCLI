@@ -746,3 +746,4 @@ src/models/local-setup/setupList.ts -> mercury/models/local-setup/setupList.qk (
 src/models/facts/modelLookup.ts -> mercury/models/facts/modelLookup.qk (the pages are providerModelPage(provider))
 src/models/facts/modelNames.ts -> mercury/models/facts/modelNames.qk (engineModel's default models call it; factsCapabilities.getCanonicalName keeps its own copy without the pins' overrides)
 src/models/facts/pinnedModelIds.ts -> mercury/models/facts/pinnedModelIds.qk
+src/models/catalogue/bareFamilyWords.ts -> mercury/models/catalogue/bareFamilyWords.qk (a family is a { word, route } record and its rows, state and pins are functions of it; engineModel reads the held head row without doors, through heldHeadId)
