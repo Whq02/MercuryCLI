@@ -5,7 +5,7 @@ const CREW = 80
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
 const SUSPEND_NOTICE = "\nMercury suspended \u{2014} `fg` brings it back (ctrl+z suspends, ctrl+_ undoes input)\n"
 
-function advance(mut s: chat.Screen, bytes: string, now: int): int uses screen {
+function advance(mut s: chat.Screen, bytes: string, now: int): int uses screen, clock {
   press(s, bytes, now)
   useTurnEndPing.fire(s, now)
   renderer.paint(s, now)
@@ -36,7 +36,7 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
   }
 }
 
-function heard(mut s: chat.Screen, event: dialog.Event, now: int) uses screen {
+function heard(mut s: chat.Screen, event: dialog.Event, now: int) uses screen, clock {
   let live = s.state.live
   streamToScreen.handle(live, event, now)
   s.state.live = live

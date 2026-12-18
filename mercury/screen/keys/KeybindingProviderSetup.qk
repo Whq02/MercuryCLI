@@ -101,6 +101,7 @@ function ChordInterceptor(held: Chords, key: keys.Key, contexts: string[], bound
     return { chords: held, kind: "pass", action: "" }
   }
   const result = keysResolver.resolveKeyWithChordState(key, contexts, bound, pending)
+  frameTrace.traceKeyResolved(result.type == "match" ? result.action : null, contexts, now)
   const inChord = pending.length > 0
   switch (result.type) {
     case "chord_started":
