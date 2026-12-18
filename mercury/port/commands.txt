@@ -170,7 +170,7 @@ src/commands/mcp/addCommand.ts -> mercury/commands/mcp/addCommand.qk
 src/commands/mcp/addAction.ts -> mercury/commands/mcp/addCommand.qk (folded)
 src/commands/mcp/redactHeaders.ts -> mercury/commands/mcp/redactHeaders.qk
 src/commands/verbs/agents.ts -> mercury/commands/verbs/agents.qk
-src/commands/verbs/lspVerb.ts -> mercury/commands/verbs/lspVerb.qk (the install command's output is shown as it runs; it reads no keys from the terminal)
+src/commands/verbs/lspVerb.ts -> mercury/commands/verbs/lspVerb.qk
 src/commands/verbs/editorBridge.ts -> mercury/commands/verbs/editorBridge.qk
 src/commands/verbs/editorExtensionPackage.ts -> mercury/commands/verbs/editorExtensionPackage.qk (today's mercury-vscode.vsix is carried in vendor/vscode and laid out under the home when no copy sits beside the binary)
 src/commands/verbs/usage.ts -> mercury/commands/verbs/usage.qk (the line is the /usage screen's own, Usage.line)
@@ -234,3 +234,4 @@ src/commands/saturn/saturn.tsx -> mercury/commands/saturn/saturnCommand.qk
 src/commands/saturn/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/crewmates/spawnSwitch.ts -> mercury/commands/crewmates/crewmatesCommand.qk (folded: today's receipts through crew.flip)
 src/commands/verbs/update.ts -> mercury/commands/verbs/update.qk (a Homebrew or npm install's own upgrade and the daemon's move after an update are not built yet)
+src/commands/verbs/tuneDoor.ts -> mercury/commands/verbs/tuneDoor.qk (mercury-tune runs under the node on PATH, on this terminal)

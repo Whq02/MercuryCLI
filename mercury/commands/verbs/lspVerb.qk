@@ -147,7 +147,7 @@ function installAction(operands: string[], given: Map<string, string[]>): int us
     screen.error(`The install command could not be started: ${command.argv.join(" ")} \u{2014} ${plan.refused}`)
     return 1
   }
-  const code = spawnPlan.runShown(plan)
+  const code = spawnPlan.runInherited(plan.line)
   if (code != 0) {
     screen.error(code == null ? `The install command could not be started: ${command.argv.join(" ")}` : `The install command exited ${code}; ${entry.label} was not installed`)
     return 1

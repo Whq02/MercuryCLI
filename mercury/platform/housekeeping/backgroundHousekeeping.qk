@@ -7,7 +7,7 @@ const STALE_CLEANUP_CATCHUP_DELAY_MS = 5000
 const CLEANUP_SENTINEL_FRESH_WINDOW_MS = 86400000
 
 function sentinelPath(): string | null uses files, shell {
-  const home = envUtils.getMercuryHome()
+  const home = settings.home()
   return home == null ? null : paths.join(filesPath.style(), home, ".last-cleanup")
 }
 

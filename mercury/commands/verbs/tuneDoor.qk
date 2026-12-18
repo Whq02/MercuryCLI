@@ -1,0 +1,182 @@
+const TUNE_OPTIONS: commandLine.Option[] = [{ flags: "--repository <git-url>", words: "Install Tune from this repository" }, { flags: "--update", words: "Update the installed Tune extension" }]
+
+function tunePage(): commandLine.Page {
+  return { usage: `${product.binaryName()} tune [options] [args...]`, words: "Train your own model on your own sessions", arguments: [], options: TUNE_OPTIONS, commands: [] }
+}
+
+type Pointer = { root: string, repository: string }
+
+failure TuneFailed { message: string }
+
+function repositoryUrl(value: string): string fails TuneFailed {
+  const colon = value.indexOf(":")
+  const scheme = colon < 0 ? "" : value.slice(0, colon).toLowerCase()
+  if (colon <= 0 || !value.startsWith("//", colon + 1)) {
+    fail TuneFailed { message: "Invalid URL" }
+  }
+  let end = colon + 3
+  while (end < value.length && value[end] != "/" && value[end] != "?" && value[end] != "#") {
+    end += 1
+  }
+  const authority = value.slice(colon + 3, end)
+  const at = authority.lastIndexOf("@")
+  const user = at < 0 ? "" : authority.slice(0, at)
+  const refused = (scheme != "https" && scheme != "ssh") || user.includes(":") || value.includes("?") || value.includes("#") || scheme == "https" && user != ""
+  if (refused) {
+    fail TuneFailed { message: "Use an HTTPS or SSH repository URL without credentials" }
+  }
+  return value
+}
+
+function inFolder(folder: string, words: string[]): string uses files {
+  const line = spawnPlan.commandLineOf(words)
+  return files.system() == "windows" ? `cd /d ${spawnPlan.commandLineOf([folder])} && ${line} 1>&2 < NUL` : `cd ${shellQuote.quote([folder])} && ${line} 1>&2 < /dev/null`
+}
+
+function readPointer(path: string): Pointer | null uses files fails TuneFailed {
+  let text = ""
+  try {
+    text = files.read(path)
+  } catch {
+    return null
+  }
+  const parsed = json.parse(text) catch {
+    fail TuneFailed { message: "Invalid Tune installation pointer" }
+  }
+  if (parsed == null || parsed.kind != "map" || parsed.map.size != 2) {
+    fail TuneFailed { message: "Invalid Tune installation pointer" }
+  }
+  const root = parsed.map.get("root")
+  const repository = parsed.map.get("repository")
+  if (root == null || root.kind != "string" || repository == null || repository.kind != "string") {
+    fail TuneFailed { message: "Invalid Tune installation pointer" }
+  }
+  return { root: root.string, repository: repository.string }
+}
+
+function built(staged: string): bool uses files {
+  const style = filesPath.style()
+  const text = files.read(paths.join(style, staged, "package.json")) catch {
+    return false
+  }
+  const pkg = json.parse(text) catch {
+    return false
+  }
+  if (pkg == null || pkg.kind != "map") {
+    return false
+  }
+  const name = pkg.map.get("name")
+  const bin = pkg.map.get("bin")
+  const entry = bin != null && bin.kind == "map" ? bin.map.get("mercury-tune") : null
+  try {
+    files.stat(paths.join(style, paths.join(style, staged, "dist"), "cli.mjs"))
+  } catch {
+    return false
+  }
+  return name != null && name.kind == "string" && name.string == "mercury-tune" && entry != null && entry.kind == "string" && entry.string == "bin/mercury-tune.mjs"
+}
+
+function install(home: string, repositoryGiven: string | null, update: bool) : Pointer uses files, shell, clock, random, screen fails TuneFailed {
+  const style = filesPath.style()
+  const pointerPath = paths.join(style, home, "current.json")
+  const versions = paths.join(style, home, "versions")
+  let current = readPointer(pointerPath)
+  if (current != null && paths.normalize(style, paths.dirname(style, current.root)) != paths.normalize(style, versions)) {
+    fail TuneFailed { message: "Invalid Tune installation path" }
+  }
+  if (current != null && !update && (repositoryGiven == null || repositoryGiven == current.repository)) {
+    return current
+  }
+  const named = repositoryGiven ?? current?.repository ?? fail TuneFailed { message: `Install Tune with ${product.binaryName()} tune --repository <git-url>` }
+  const repository = repositoryUrl(named)
+  scratchpad.makeFolders(versions)
+  const staged = paths.join(style, versions, `build-${uuid.randomUUID().slice(0, 6)}`)
+  try {
+    files.mkdir(staged)
+  } catch {
+    fail TuneFailed { message: "Tune installation failed; the previous installation is unchanged" }
+  }
+  const steps = [["git", "clone", "--depth", "1", "--", repository, staged], ["bun", "install", "--frozen-lockfile", "--ignore-scripts"], ["bun", "run", "build"]]
+  for (const step of steps) {
+    if (spawnPlan.runInherited(inFolder(staged, step)) != 0) {
+      scratchpad.removeTree(staged)
+      fail TuneFailed { message: "Tune installation failed; the previous installation is unchanged" }
+    }
+  }
+  if (!built(staged)) {
+    scratchpad.removeTree(staged)
+    fail TuneFailed { message: "The repository did not build mercury-tune" }
+  }
+  const next: Pointer = { root: staged, repository }
+  try {
+    fileStore.publishAtomicSync(pointerPath, `${json.stringify(next)}\n`, { mode: 0o600 })
+  } catch (e: durablePublish.DurablePublishError) {
+    scratchpad.removeTree(staged)
+    fail TuneFailed { message: "Tune installation failed; the previous installation is unchanged" }
+  }
+  return next
+}
+
+function tuneDoor(args: string[]): int uses files, shell, clock, random, screen fails TuneFailed {
+  const style = filesPath.style()
+  const base = settings.home() ?? fail TuneFailed { message: "No home folder to install Tune in" }
+  const home = paths.join(style, paths.join(style, paths.join(style, base, "extensions"), "programs"), "mercury-tune")
+  let repository: string | null = null
+  let update = false
+  let forwarded = args
+  while (forwarded.length > 0 && (forwarded[0] == "--repository" || forwarded[0] == "--update")) {
+    if (forwarded[0] == "--update") {
+      update = true
+      forwarded = forwarded.slice(1)
+    } else {
+      const next = forwarded.at(1) ?? fail TuneFailed { message: "Give --repository a Git URL" }
+      repository = repositoryUrl(next)
+      forwarded = forwarded.slice(2)
+    }
+  }
+  scratchpad.makeFolders(home)
+  files.chmod(home, 0o700) catch { }
+  const lock = files.lock(`${home}.lock`) catch {
+    fail TuneFailed { message: "Lock file is already being held" }
+  }
+  let current: Pointer | null = null
+  try {
+    current = install(home, repository, update)
+  } catch (e: TuneFailed) {
+    files.unlock(lock)
+    fail e
+  }
+  files.unlock(lock)
+  const entry = paths.join(style, paths.join(style, current.root, "bin"), "mercury-tune.mjs")
+  return spawnPlan.runInherited(spawnPlan.commandLineOf(["node", entry].concat(forwarded))) ?? 1
+}
+
+function tuneMain(rest: string[]): int uses files, shell, clock, random, screen {
+  let args: string[] = []
+  let i = 0
+  while (i < rest.length && (rest[i] == "--repository" || rest[i] == "--update" || rest[i].startsWith("--repository="))) {
+    if (rest[i].startsWith("--repository=")) {
+      args.push("--repository", rest[i].slice(13))
+      i += 1
+    } else if (rest[i] == "--repository") {
+      args.push("--repository")
+      if (i + 1 < rest.length) {
+        args.push(rest[i + 1])
+      }
+      i += 2
+    } else {
+      args.push("--update")
+      i += 1
+    }
+  }
+  if (i < rest.length && commandLine.helpAsked([rest[i]])) {
+    screen.print(commandHelp.page(tunePage(), commandHelp.helpWidth()))
+    return 0
+  }
+  try {
+    return tuneDoor(args.concat(rest.slice(i)))
+  } catch (e: TuneFailed) {
+    screen.error(e.message)
+    return 1
+  }
+}
