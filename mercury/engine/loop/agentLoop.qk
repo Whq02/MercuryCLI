@@ -100,7 +100,8 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
             const args = wirecore.parse(part.text)
             const pointer = loopGuard.repeatedResultPointer(seat, turnId, roundID, part.name, part.id, args, result)
             if (pointer != null && result.kind == "result") {
-              result = { ...result, text: pointer.words }
+              const kept = toolResultStorage.persistToolResult(result.text, false, part.id)
+              result = { ...result, text: kept.kind == "saved" ? `${pointer.words}${prompts.repeatedResultKeptAt(kept.saved.filepath)}` : pointer.words }
             }
             loopGuard.recordToolCall(seat, turnId, roundID, ordinal, part.name, part.id, args, result)
             ordinal += 1
