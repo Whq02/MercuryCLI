@@ -1,8 +1,0 @@
-const ZAI_API_BASE_URL = "https://api.z.ai/api/paas/v4"
-const ZAI_CODING_API_BASE_URL = "https://api.z.ai/api/coding/paas/v4"
-
-type ZaiApiPlan = "general" | "coding"
-
-function zaiApiBase(plan: ZaiApiPlan): string {
-  return plan == "coding" ? ZAI_CODING_API_BASE_URL : ZAI_API_BASE_URL
-}

@@ -43,6 +43,17 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     way.before(clock.now())
   }
   let reply = retried(target, request, show, account, typed, road)
+  const other = compatChatCallModel.elsewhere(target, reply)
+  if (other != null) {
+    const again = retried(other, request, show, account, typed, road)
+    if (compatChatCallModel.elsewhere(other, again) == null) {
+      reply = again
+      target = other
+      if (reply.fault == null) {
+        compatChatCallModel.settled(other)
+      }
+    }
+  }
   let fault = reply.fault
   if (way != null && fault != null && fault.kind == "auth" && reply.parts.length == 0) {
     const why = way.refused(clock.now())

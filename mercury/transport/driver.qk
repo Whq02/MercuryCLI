@@ -277,7 +277,7 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
   if (s.target.wire == "responses" && fault.status == 429) {
     return responses.usageLimit(body, first.headers) ?? worded
   }
-  return s.target.wire == "completions" ? wirefault.compat(worded, body) : worded
+  return s.target.wire == "completions" ? wirefault.compat(worded, body, route.lane(s.target.family)?.codes ?? "") : worded
 }
 
 function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses clock, network, random {

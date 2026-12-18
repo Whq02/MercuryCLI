@@ -492,9 +492,6 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails or
     return { pins: lane.rows.map(row => pinOf(row, pinned && compatRoadCatalogue.pinOf(provider, row.id) == null)), state: listStateOf(lane.source, compatRoadCatalogue.getCached(provider)?.lastError) }
   }
   switch (provider) {
-    case "zai":
-      const zai = zaiCatalogue.zaiCatalogueRows()
-      return { pins: zai.rows.map(row => ({ id: row.id, displayName: row.displayName, observedAt: row.observedAt, contextWindow: row.contextWindow, listedLive: row.listedLive, liveUnknown: row.liveUnknown })), state: zai.source.kind == "live" ? { kind: "live", count: zai.source.count, reading: false } : { kind: "pin", count: 0, reading: false } }
     case "moonshot": return { pins: moonshotCatalogue.moonshotCatalogueRows(credentialed) }
     case "zen":
       const zen = zenCatalogue.zenCatalogueRows()

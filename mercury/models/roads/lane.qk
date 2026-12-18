@@ -20,4 +20,5 @@ type Lane = {
   stable?: bool,
   listLabel?: string,
   pinsUnread?: bool,
+  codes?: string,
 }

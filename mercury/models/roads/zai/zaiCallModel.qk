@@ -1,0 +1,42 @@
+const ZAI_MAX_OUTPUT_TOKENS = 131072
+
+function buildZaiExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  const vocabulary = glmPins.glmEffortsFor(args.wireModel)
+  const asked = args.effortValue
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("max_tokens", Math.min(args.maxOutputTokensOverride ?? ZAI_MAX_OUTPUT_TOKENS, ZAI_MAX_OUTPUT_TOKENS))
+  if (asked != null && vocabulary != null) {
+    const effort = glmPins.glmAcceptsEffort(args.wireModel, asked) ? asked : modelEffort.nearestSupportedWireEffort(asked, vocabulary)
+    if (effort != null) {
+      extras.set("reasoning_effort", effort)
+    }
+  }
+  let thinking: Map<string, json.Value> = new Map()
+  thinking.set("type", glmPins.glmThinkingLocked(args.wireModel) || args.thinkingEnabled ? "enabled" : "disabled")
+  extras.set("thinking", thinking)
+  return extras
+}
+
+function zaiAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null): compatChatCallModel.Verdict uses shell {
+  if (compatChatCallModel.empty(snapshot)) {
+    return { refusal: catalogueBody.EMPTY_CATALOGUE, kind: "bad_request", model: asked }
+  }
+  const dispatch = zaiCatalogue.zaiPlan()
+  if (dispatch.unknown != "") {
+    return { refusal: `${dispatch.unknown}. Model '${asked}' cannot run.`, kind: "bad_request", model: asked }
+  }
+  return { refusal: "", kind: "", model: asked, path: zaiCatalogue.zaiPath(dispatch.plan) }
+}
+
+function zaiElsewhere(target: route.Target): route.Target | null uses shell {
+  const dispatch = zaiCatalogue.zaiPlan()
+  const other: zaiCatalogue.ZaiApiPlan = dispatch.plan == "coding" ? "general" : "coding"
+  if (dispatch.source == "env" || zaiCatalogue.zaiApiBase(other) == zaiCatalogue.zaiApiBase(dispatch.plan)) {
+    return null
+  }
+  return { ...target, path: zaiCatalogue.zaiPath(other) }
+}
+
+function zaiSettled(target: route.Target) {
+  zaiCatalogue.remember(target.path.startsWith("/api/coding/") ? "coding" : "general")
+}
