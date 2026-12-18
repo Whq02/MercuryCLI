@@ -32,7 +32,13 @@ function fetchRoadModelsBody(lane: string, name: string, url: string): Body uses
     return { parsed: null, status: 0, error: got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error) }
   }
   if (got.status < 200 || got.status > 299) {
-    return { parsed: null, status: got.status, error: refusalWords(name, got.status) }
+    if (!(route.lane(lane)?.serviceWords ?? false)) {
+      return { parsed: null, status: got.status, error: refusalWords(name, got.status) }
+    }
+    const words = catalogueBody.serviceWordsOf(wirecore.parse(got.body))
+    const status = got.status == 400 && catalogueBody.wordsNameTheKey(words) ? 401 : got.status
+    const said = words.message ?? words.code
+    return { parsed: null, status, error: `${status == 401 || status == 403 ? `${name} models endpoint refused the credential (HTTP ${got.status})` : refusalWords(name, got.status)}${said != null ? ` \u{2014} ${said}` : ""}` }
   }
   const parsed = wirecore.parse(got.body)
   if (parsed == null) {
@@ -92,7 +98,7 @@ function ordered(a: string, b: string): int {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int, displayName?: string, free?: bool, other?: bool, aliases?: string[], deprecation?: string, reasoning?: bool, reasoningType?: string, defaultEffort?: string, vision?: bool, tools?: bool, pricing?: Pricing }
+type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int, displayName?: string, free?: bool, other?: bool, aliases?: string[], deprecation?: string, reasoning?: bool, reasoningType?: string, efforts?: string[], defaultEffort?: string, vision?: bool, tools?: bool, pricing?: Pricing }
 
 type Pricing = { input: float, output: float, cacheRead?: float, currency: string }
 
@@ -147,10 +153,11 @@ function fetchLive(lane: string): Listed uses files, shell, network, secrets {
     seen.push(model.id.toLowerCase())
     read.push(model)
   }
+  const stable = line.stable ?? false
   const sorted = (line.asListed ?? false) ? read : read.sorted((a, b) => {
     const rank = road.rank
     const ahead = rank == null ? 0 : rank(a) - rank(b)
-    return ahead != 0 ? ahead : a.created != b.created ? b.created - a.created : ordered(a.id, b.id)
+    return ahead != 0 ? ahead : a.created != b.created ? b.created - a.created : stable ? 0 : ordered(a.id, b.id)
   })
   return { models: sorted, tally: road.tally ? tally : 0, error: catalogueBody.checkCatalogueRows(lane, true, data.list.length, read.length), status: got.status }
 }

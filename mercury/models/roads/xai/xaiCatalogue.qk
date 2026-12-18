@@ -1,15 +1,5 @@
 const PROXY_CHAT_BACKENDS = ["responses", "chat", "language"]
 
-failure NotYet { asked: string }
-
-type XaiLiveModel = { id: string, ownedBy?: string, displayName?: string, created?: int, contextWindow?: int, aliases?: string[], efforts?: string[], defaultEffort?: string }
-
-type XaiCatalogueSnapshot = { models: XaiLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
-
-type Listed = { models: XaiLiveModel[], error: string, status: int }
-
-let models: XaiLiveModel[] = []
-
 function strings(value: json.Value): string[] | null {
   if (value == null || value.kind != "list") {
     return null
@@ -37,7 +27,7 @@ function proxyEfforts(value: json.Value): string[] | null {
   return out
 }
 
-function decodeXaiModel(raw: json.Value): XaiLiveModel | null {
+function decodeXaiModel(raw: json.Value): compatRoadCatalogue.Live | null {
   const id = catalogueBody.str(wirecore.at(raw, "id"))
   if (id == null || !xaiPins.isXaiChatModelId(id)) {
     return null
@@ -51,144 +41,42 @@ function decodeXaiModel(raw: json.Value): XaiLiveModel | null {
     return null
   }
   const caps = wirecore.at(raw, "capabilities")
-  let efforts = strings(wirecore.at(caps, "reasoning_effort"))
-  if (efforts == null) {
-    efforts = proxyEfforts(wirecore.at(raw, "reasoning_efforts"))
-  }
-  let displayName = catalogueBody.str(wirecore.at(raw, "display_name"))
-  if (displayName == null) {
-    displayName = catalogueBody.str(wirecore.at(raw, "name"))
-  }
-  let contextWindow = catalogueBody.positive(raw, "context_length")
-  if (contextWindow == null) {
-    contextWindow = catalogueBody.positive(raw, "context_window")
-  }
-  let defaultEffort = catalogueBody.str(wirecore.at(caps, "default_reasoning_effort"))
-  if (defaultEffort == null && efforts != null) {
-    defaultEffort = catalogueBody.str(wirecore.at(raw, "reasoning_effort"))
-  }
+  const efforts = strings(wirecore.at(caps, "reasoning_effort")) ?? proxyEfforts(wirecore.at(raw, "reasoning_efforts"))
+  const defaultEffort = catalogueBody.str(wirecore.at(caps, "default_reasoning_effort")) ?? (efforts != null ? catalogueBody.str(wirecore.at(raw, "reasoning_effort")) : null)
   return {
     id,
+    created: catalogueBody.since(raw, "created"),
     ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")),
-    displayName,
-    created: catalogueBody.positive(raw, "created"),
-    contextWindow,
+    displayName: catalogueBody.str(wirecore.at(raw, "display_name")) ?? catalogueBody.str(wirecore.at(raw, "name")),
+    contextWindow: catalogueBody.positive(raw, "context_length") ?? catalogueBody.positive(raw, "context_window"),
     aliases: strings(wirecore.at(raw, "aliases")),
     efforts,
     defaultEffort
   }
 }
 
-function fetchXaiSubscriptionModels(): Listed fails NotYet {
-  fail NotYet { asked: "the model list of a Grok sign-in (the Grok proxy's road)" }
+function xaiRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = xaiPins.xaiDisplayPin(model.id)
+  return { id: model.id, displayName: model.displayName ?? xaiPins.xaiDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
 }
 
-function fetchXaiLiveModels(): Listed uses files, shell, network, secrets {
-  const got = compatRoadCatalogue.answered("xai", `${xaiAccounts.xaiApiBase()}/models`)
-  if (got.status == 0) {
-    return { models: [], error: got.error.startsWith("timed out after") ? got.error : catalogueBody.modelsEndpointUnreachable(got.error), status: 0 }
-  }
-  if (got.status < 200 || got.status > 299) {
-    const words = catalogueBody.serviceWordsOf(wirecore.parse(got.body))
-    const refused = got.status == 401 || got.status == 403 || (got.status == 400 && catalogueBody.wordsNameTheKey(words))
-    let said = words.message
-    if (said == null) {
-      said = words.code
-    }
-    return { models: [], error: `${refused ? `xAI models endpoint refused the credential (HTTP ${got.status})` : `xAI models endpoint returned HTTP ${got.status}`}${said != null ? ` \u{2014} ${said}` : ""}`, status: refused ? 401 : got.status }
-  }
-  const parsed = wirecore.parse(got.body)
-  if (parsed == null) {
-    return { models: [], error: catalogueBody.MODELS_ENDPOINT_NOT_JSON, status: got.status }
-  }
-  const data = wirecore.at(parsed, "data")
-  if (data == null || data.kind != "list") {
-    return { models: [], error: "xAI models endpoint returned no data array", status: got.status }
-  }
-  let taken: string[] = []
-  let read: XaiLiveModel[] = []
-  for (const raw of data.list) {
-    const model = decodeXaiModel(raw)
-    if (model == null || taken.includes(model.id.toLowerCase())) {
-      continue
-    }
-    taken.push(model.id.toLowerCase())
-    read.push(model)
-  }
-  return { models: read.sorted((a, b) => (b.created ?? 0) - (a.created ?? 0)), error: "", status: got.status }
+function xaiPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = xaiPins.xaiDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
 }
 
-door function kept(): XaiLiveModel[] {
-  return models
-}
-
-door function keep(next: XaiLiveModel[]): bool {
-  const changed = models != next
-  models = next
-  return changed
-}
-
-function getCachedXaiCatalogue(): XaiCatalogueSnapshot | null {
-  const reading = compatRoadCatalogue.reading("xai")
-  if (reading == null || !accountSlots.credentialed("xai")) {
-    return null
-  }
-  return { models: kept(), fetchedAtMs: reading.fetchedAtMs, lastAttemptAtMs: reading.lastAttemptAtMs, lastError: reading.lastError }
-}
-
-function refreshXaiCatalogue(force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
-  if (!accountSlots.credentialed("xai") || !compatRoadCatalogue.due("xai", force, now)) {
-    return "idle"
-  }
-  const before = compatRoadCatalogue.reading("xai")
-  const listed = fetchXaiLiveModels()
-  let changed = false
-  if (listed.error == "") {
-    changed = keep(listed.models) && before != null && before.fetchedAtMs > 0
-    compatRoadCatalogue.landed("xai", 0, now)
-  } else if (compatRoadCatalogue.failed("xai", listed.error, listed.status, now)) {
-    keep([])
-  }
-  catalogueEpoch.bumpCatalogueEpoch()
-  return changed ? "changed" : "read"
-}
-
-function kickXaiCatalogue(now: int): bool uses files, shell, network, secrets {
-  const cached = getCachedXaiCatalogue()
-  if (cached != null && cached.lastError == null) {
-    return false
-  }
-  return refreshXaiCatalogue(false, now) != "idle"
-}
-
-function xaiCatalogueRows(): compatRoadCatalogue.Rows {
-  const snapshot = getCachedXaiCatalogue()
-  if (snapshot == null || snapshot.fetchedAtMs == 0) {
-    return { rows: [], source: compatRoadCatalogue.unread() }
-  }
-  let rows: compatRoadCatalogue.Row[] = []
-  for (const model of snapshot.models) {
-    const pin = xaiPins.xaiDisplayPin(model.id)
-    rows.push({ id: model.id, displayName: model.displayName ?? xaiPins.xaiDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(snapshot.fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true })
-  }
-  return { rows, source: compatRoadCatalogue.live(rows.length, 0, snapshot.fetchedAtMs) }
+function xaiWireId(id: string): string {
+  return id.trim()
 }
 
 function xaiModelFacts(id: string): xaiPins.XaiDisplayPin | null {
   const lowered = builtInModelTable.stripContextAnnotations(id.trim().toLowerCase())
-  const snapshot = getCachedXaiCatalogue()
-  let model: XaiLiveModel | null = null
-  if (snapshot != null) {
-    model = snapshot.models.find(row => row.id.toLowerCase() == lowered || (row.aliases ?? []).some(alias => alias.toLowerCase() == lowered))
-  }
+  const snapshot = compatRoadCatalogue.held("xai")
+  const model = compatRoadCatalogue.listedModel("xai", snapshot, lowered)
   if (model == null || snapshot == null) {
     return xaiPins.xaiDisplayPin(lowered)
   }
-  let facts: xaiPins.XaiDisplayPin = { id: model.id, displayName: "", observedAt: "" }
-  const pin = xaiPins.xaiDisplayPin(model.id)
-  if (pin != null) {
-    facts = pin
-  }
+  let facts: xaiPins.XaiDisplayPin = xaiPins.xaiDisplayPin(model.id) ?? { id: model.id, displayName: "", observedAt: "" }
   facts.id = model.id
   facts.displayName = model.displayName ?? xaiPins.xaiDisplayName(model.id)
   facts.observedAt = compatRoadCatalogue.day(snapshot.fetchedAtMs)
@@ -202,4 +90,12 @@ function xaiModelFacts(id: string): xaiPins.XaiDisplayPin | null {
     facts.defaultEffort = model.defaultEffort
   }
   return facts
+}
+
+function xaiEfforts(id: string): string[] {
+  return xaiModelFacts(id)?.efforts ?? []
+}
+
+function xaiImages(id: string): bool {
+  return xaiModelFacts(id)?.images ?? false
 }

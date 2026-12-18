@@ -153,6 +153,10 @@ function pick(model: string): Target | null {
   if (lane(lowered)?.named ?? false) {
     return resolve(lowered, model)
   }
+  const worded = laneList.LANES.find(each => each.word == lowered)
+  if (worded != null) {
+    return resolve(worded.lane, model)
+  }
   if (lowered == "deepseek-v4-1-flash-1017") {
     return resolve("mistral", model)
   }
