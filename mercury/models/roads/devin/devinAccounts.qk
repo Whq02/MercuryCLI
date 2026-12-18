@@ -1,0 +1,299 @@
+const DEVIN_SIGN_IN_PAGE = "https://app.devin.ai/auth/cli/continue"
+const DEVIN_API_BASE = "https://api.devin.ai"
+const DEVIN_SERVER_BASE = "https://server.codeium.com"
+const DEVIN_CALLBACK_PATH = "/callback"
+const DEVIN_SESSION_TOKEN_PREFIX = "devin-session-token$"
+const DEVIN_ENV_KEY = "WINDSURF_API_KEY"
+const DEVIN_SIGN_IN_EXPIRED_WORDS = "sign-in expired \u{2014} /logins devin signs in again"
+const DEVIN_SIGN_IN_LABEL = "Devin sign-in"
+const LOGIN_EXCHANGE_TIMEOUT_MS = 15000
+const AUTH_FILE_NAME = ".devin-auth.json"
+const SIGN_IN_SECRET = "devin-signin"
+const ACCEPT_STEP_MS = 250
+
+type SignInFacts = { signedInAtMs: int, expiredMessage?: string }
+
+type DevinAuthFile = { version: int, signIn?: SignInFacts }
+
+type DevinSignIn = { token: string, signedInAtMs: int, expiredMessage?: string }
+
+type DevinCredential = { token: string, source: string }
+
+type DevinAccountRef = { provider: string, kind: string, label: string, source: string }
+
+type Exchanged = { token: string, error: string }
+
+function devinAuthPathForDisplay(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? ".", AUTH_FILE_NAME)
+}
+
+function readAuthFile(): DevinAuthFile uses files, shell {
+  try {
+    const file: DevinAuthFile = json.parse(files.read(devinAuthPathForDisplay()))
+    return file
+  } catch {
+    return { version: 1 }
+  }
+}
+
+function writeAuthFile(signIn: SignInFacts | null): string uses files, shell {
+  const record: DevinAuthFile = { ...readAuthFile(), version: 1, signIn }
+  try {
+    signInLedger.publishSignInRecord(devinAuthPathForDisplay(), `${json.stringify(record)}\n`)
+  } catch (e: Denied | NotFound) {
+    return `${devinAuthPathForDisplay()} could not be written`
+  }
+  signInLedger.noteCredentialChange()
+  return ""
+}
+
+door function signInToken(): string | null uses secrets {
+  try {
+    const token = secrets.get(SIGN_IN_SECRET)
+    return token != null && token.trim() != "" ? token : null
+  } catch (e: secrets.Exposed | secrets.Denied) {
+    return null
+  }
+}
+
+door function keepSignInToken(token: string | null): string uses secrets {
+  try {
+    if (token != null) {
+      secrets.set(SIGN_IN_SECRET, token ?? "")
+    } else if (secrets.get(SIGN_IN_SECRET) != null) {
+      secrets.remove(SIGN_IN_SECRET)
+    }
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+  return ""
+}
+
+door function storedDevinKey(): string | null uses secrets {
+  try {
+    const key = secrets.get("devin")
+    return key != null && key.trim() != "" ? key : null
+  } catch (e: secrets.Exposed | secrets.Denied) {
+    return null
+  }
+}
+
+function readDevinSignIn(): DevinSignIn | null uses files, shell, secrets {
+  const token = signInToken()
+  const facts = readAuthFile().signIn
+  if (token == null || facts == null) {
+    return null
+  }
+  return { token: token ?? "", signedInAtMs: facts.signedInAtMs, expiredMessage: facts.expiredMessage != "" ? facts.expiredMessage : null }
+}
+
+function disconnectDevinSignIn(): string uses files, shell, secrets {
+  const trouble = keepSignInToken(null)
+  return trouble != "" ? trouble : writeAuthFile(null)
+}
+
+function markDevinSignInExpired(token: string, message: string): bool uses files, shell, secrets {
+  const current = readDevinSignIn()
+  if (current == null || current.token != token) {
+    return false
+  }
+  return writeAuthFile({ signedInAtMs: current.signedInAtMs, expiredMessage: message }) == ""
+}
+
+function resolveDevinCredential(): DevinCredential | null uses files, shell, clock, random, screen, secrets {
+  const envKey = (shell.env(DEVIN_ENV_KEY) ?? "").trim()
+  if (envKey != "") {
+    return { token: envKey, source: "env" }
+  }
+  const signIn = readDevinSignIn()
+  if (signIn != null && signIn.expiredMessage == null) {
+    return { token: signIn.token, source: "sign-in" }
+  }
+  const fromCommand = providerKeyCommand.resolveProviderKeyCommand("devin")
+  if (fromCommand != null) {
+    return { token: fromCommand ?? "", source: "stored" }
+  }
+  const stored = storedDevinKey()
+  return stored != null ? { token: stored ?? "", source: "stored" } : null
+}
+
+function devinWireCredential(token: string): string {
+  const trimmed = token.trim()
+  if (trimmed.startsWith(DEVIN_SESSION_TOKEN_PREFIX)) {
+    return trimmed
+  }
+  return trimmed.split(".").length == 3 ? `${DEVIN_SESSION_TOKEN_PREFIX}${trimmed}` : trimmed
+}
+
+function resolveDevinAccount(): DevinAccountRef | null uses files, shell, clock, random, screen, secrets {
+  const credential = resolveDevinCredential()
+  if (credential == null) {
+    return null
+  }
+  if (credential.source == "sign-in") {
+    return { provider: "devin", kind: "sign-in", label: DEVIN_SIGN_IN_LABEL, source: "sign-in" }
+  }
+  return { provider: "devin", kind: "api-key", label: credential.source == "env" ? `${DEVIN_ENV_KEY} (env)` : "Devin API key (stored, auth-scoped)", source: credential.source }
+}
+
+function buildDevinAuthorizeUrl(challenge: string, state: string, callbackPort: int): string {
+  let pairs: string[][] = []
+  if (callbackPort > 0) {
+    pairs.push(["redirect_uri", `http://127.0.0.1:${callbackPort}${DEVIN_CALLBACK_PATH}`])
+  }
+  for (const pair of [["state", state], ["prompt", "select_account"], ["code_challenge", challenge], ["code_challenge_method", "S256"], ["cli_pkce_marker", "1"]]) {
+    pairs.push(pair)
+  }
+  return `${DEVIN_SIGN_IN_PAGE}?${percent.query(pairs)}`
+}
+
+function exchangeDevinCode(code: string, verifier: string): Exchanged uses shell, network {
+  const url = `${DEVIN_API_BASE}/auth/cli/token`
+  const answer = fetchDeadline.fetchWithProviderDeadline("devin", LOGIN_EXCHANGE_TIMEOUT_MS, "POST", url, { "content-type": "application/json", accept: "application/json", "user-agent": requestHeaders.getMercuryUserAgent() }, `{"code":${wirecore.quote(code)},"code_verifier":${wirecore.quote(verifier)}}`)
+  if (answer.status == 0) {
+    return { token: "", error: `devin token exchange unreachable (${url}): ${answer.error}` }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    return { token: "", error: `devin token exchange refused (HTTP ${answer.status}) \u{2014} the authorization code is invalid, expired or already used; retry the sign-in` }
+  }
+  const token = wirecore.text(wirecore.parse(answer.body), "token").trim()
+  return token == "" ? { token: "", error: "devin token exchange returned no token" } : { token, error: "" }
+}
+
+type Bound = { fd: int, port: int }
+
+function bound(): Bound uses network, random {
+  for (let tries = 0; tries < 16; tries += 1) {
+    const pick = random.bytes(2)
+    const port = 49152 + (pick[0] * 256 + pick[1]) % 16384
+    try {
+      return { fd: network.listen("127.0.0.1", port), port }
+    } catch (e: network.Taken | network.Untrusted) {
+    }
+  }
+  return { fd: -1, port: 0 }
+}
+
+function pastedCode(pasted: string, state: string): Exchanged {
+  const trimmed = pasted.trim()
+  const lowered = trimmed.toLowerCase()
+  const url = lowered.startsWith("http://") || lowered.startsWith("https://") ? webUrl.parse(trimmed) : null
+  if (url == null) {
+    return trimmed == "" ? { token: "", error: "no authorization code found in the pasted value" } : { token: trimmed, error: "" }
+  }
+  const asked = authCodeListener.query(url.search.startsWith("?") ? url.search.slice(1) : url.search)
+  const code = asked.get("code") ?? ""
+  if (code == "") {
+    return { token: "", error: "no authorization code found in the pasted value" }
+  }
+  if (asked.get("state") != state) {
+    return { token: "", error: "pasted state does not match this sign-in attempt" }
+  }
+  return { token: code, error: "" }
+}
+
+function cardLines(headless: bool, note: string, url: string): string[] {
+  let lines = [headless ? "Connect Devin (headless code)" : "Connect Devin (browser sign-in)", headless ? devinLogin.DEVIN_HEADLESS_WORDS : "A browser window should be opening. Sign in to Devin and the loopback listener completes automatically."]
+  if (note != "") {
+    lines.push(note)
+  }
+  lines.push(headless ? "URL:" : "If nothing opened, visit:")
+  lines.push(url)
+  return lines
+}
+
+function runDevinConnect(mode: string): int uses files, screen, shell, network, random, clock, secrets {
+  const verifier = crypto.generateCodeVerifier()
+  const challenge = crypto.generateCodeChallenge(verifier)
+  const state = uuid.randomUUID()
+  let headless = mode == "headless"
+  let listener: Bound = { fd: -1, port: 0 }
+  let note = ""
+  if (!headless) {
+    listener = bound()
+    if (listener.fd < 0) {
+      note = "loopback listener unavailable (no free loopback port) \u{2014} Devin shows a code instead; paste it here"
+      headless = true
+    }
+  }
+  const url = buildDevinAuthorizeUrl(challenge, state, listener.port)
+  SignInFlow.offer(url)
+  SignInFlow.show(cardLines(mode == "headless", note, url))
+  authCodeListener.openBrowser(url)
+  let code = ""
+  while (code == "") {
+    const told = SignInFlow.asked()
+    if (told.cancel) {
+      if (listener.fd >= 0) {
+        network.close(listener.fd)
+      }
+      return 1
+    }
+    if (told.line != "") {
+      const pasted = pastedCode(told.line, state)
+      if (pasted.error != "") {
+        if (listener.fd >= 0) {
+          network.close(listener.fd)
+        }
+        return SignInFlow.landed(devinLogin.devinConnectFailedReceipt(pasted.error), false)
+      }
+      code = pasted.token
+      continue
+    }
+    if (listener.fd < 0) {
+      clock.sleep(ACCEPT_STEP_MS)
+      continue
+    }
+    let fd = -1
+    try {
+      fd = network.accept(listener.fd, ACCEPT_STEP_MS)
+    } catch (e: network.TimedOut) {
+      continue
+    } catch (e: network.Closed) {
+      listener = { fd: -1, port: 0 }
+      continue
+    }
+    const target = authCodeListener.asked(fd)
+    const mark = target.indexOf("?")
+    if ((mark < 0 ? target : target.slice(0, mark)) != DEVIN_CALLBACK_PATH) {
+      authCodeListener.answer(fd, 404, "Not found.")
+      continue
+    }
+    const fields = authCodeListener.query(mark < 0 ? "" : target.slice(mark + 1))
+    const error = fields.get("error") ?? ""
+    if (fields.get("state") != state || ((fields.get("code") ?? "") == "" && error == "")) {
+      authCodeListener.answer(fd, 400, "This reply is not for the sign-in Mercury is waiting for.")
+      continue
+    }
+    if (error != "") {
+      authCodeListener.answer(fd, 200, "Devin did not authorize Mercury. Return to the terminal.")
+      network.close(listener.fd)
+      return SignInFlow.landed(devinLogin.devinConnectFailedReceipt(`devin sign-in refused: ${authCodeListener.visible(error)}`), false)
+    }
+    authCodeListener.answer(fd, 200, "Signed in to Devin. Return to the terminal.")
+    code = fields.get("code") ?? ""
+  }
+  if (listener.fd >= 0) {
+    network.close(listener.fd)
+  }
+  SignInFlow.show([mode == "headless" ? "Connect Devin (headless code)" : "Connect Devin (browser sign-in)", devinLogin.DEVIN_EXCHANGING_WORDS])
+  const exchanged = exchangeDevinCode(code, verifier)
+  if (exchanged.error != "") {
+    return SignInFlow.landed(devinLogin.devinConnectFailedReceipt(exchanged.error), false)
+  }
+  const trouble = keepSignInToken(exchanged.token)
+  const written = trouble != "" ? trouble : writeAuthFile({ signedInAtMs: clock.now() })
+  if (written != "") {
+    return SignInFlow.landed(devinLogin.devinConnectFailedReceipt(written), false)
+  }
+  try {
+    signInLedger.recordSignIn("devin", "subscription")
+  } catch (e: shell.NotStarted) {
+  }
+  if (SignInFlow.asked().cancel) {
+    return 1
+  }
+  return SignInFlow.landed(devinLogin.finishDevinConnect(DEVIN_SIGN_IN_LABEL), true)
+}

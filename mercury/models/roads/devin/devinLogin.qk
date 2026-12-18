@@ -1,0 +1,13 @@
+const DEVIN_CONNECT_CANCELLED_RECEIPT = "Devin sign-in cancelled \u{2014} nothing stored."
+const DEVIN_CONNECT_STOPPED_RECEIPT = "Devin sign-in cancelled \u{2014} if the token exchange was already completing, the sign-in still lands; /accounts shows and removes it."
+const DEVIN_CONNECT_INTRO = "Sign in with your Devin account in the browser, or paste an API key. Turns draw your Devin plan."
+const DEVIN_EXCHANGING_WORDS = "Exchanging the authorization code \u{2014} Devin returns the sign-in\u{2026}"
+const DEVIN_HEADLESS_WORDS = "Open this URL on any signed-in browser; Devin displays a code \u{2014} paste it below."
+
+function finishDevinConnect(label: string): string {
+  return `Devin connected: ${label}. The Devin rows join /model; /accounts manages the credential.`
+}
+
+function devinConnectFailedReceipt(message: string): string {
+  return `Devin sign-in failed: ${message} \u{2014} retry from /logins.`
+}

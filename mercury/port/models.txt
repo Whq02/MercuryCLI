@@ -461,3 +461,6 @@ src/models/roads/openaicompat/kimiReplay.ts -> mercury/models/roads/openaicompat
 src/models/roads/openaicompat/compatRefusals.ts -> mercury/models/roads/openaicompat/compatRefusals.qk
 src/models/roads/openaicompat/compatToolSchemas.ts -> mercury/models/roads/openaicompat/compatToolSchemas.qk
 src/models/roads/typedModelIds.ts -> mercury/models/roads/typedModelIds.qk (each family's typed ids judged against its live list; a family's account label is its provider row's)
+src/models/roads/devin/devinAccounts.ts -> mercury/models/roads/devin/devinAccounts.qk (the sign-in token in the secrets store, its facts in .devin-auth.json; the browser's page after the loopback is plain words until platform/network/signInResultSlot lands)
+src/models/roads/devin/devinLogin.ts -> mercury/models/roads/devin/devinLogin.qk (the key leg's check and the receipt's model count wait for devinCatalogue)
+src/models/roads/devin/DevinConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the browser and headless cards)

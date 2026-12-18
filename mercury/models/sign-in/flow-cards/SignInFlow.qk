@@ -101,6 +101,9 @@ function ported(name: string, way: string): string {
   if (way == "key" || way == "coding" || way == "general") {
     return ""
   }
+  if (name == "devin" && (way == "browser" || way == "headless")) {
+    return ""
+  }
   if (name == "gemini" && (way == "plan" || way == "google" || way == "google6" || way == "client" || way.startsWith("activate:"))) {
     return ""
   }
@@ -723,7 +726,7 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
     return { position: 0 }
   }
   if (key.name == "escape") {
-    const stopped = flow.id == "gemini" && flow.way == "browser" ? geminiLogin.GEMINI_CONNECT_STOPPED_RECEIPT : flow.id == "openrouter" && (flow.way == "browser" || flow.way == "headless") ? openrouterLogin.OPENROUTER_CONNECT_STOPPED_RECEIPT : flow.id != "openai" ? "" : flow.way == "browser" ? openaiLogin.OPENAI_CONNECT_STOPPED_RECEIPT : flow.way == "device" ? openaiLogin.OPENAI_DEVICE_STOPPED_RECEIPT : ""
+    const stopped = flow.id == "devin" && (flow.way == "browser" || flow.way == "headless") ? devinLogin.DEVIN_CONNECT_STOPPED_RECEIPT : flow.id == "gemini" && flow.way == "browser" ? geminiLogin.GEMINI_CONNECT_STOPPED_RECEIPT : flow.id == "openrouter" && (flow.way == "browser" || flow.way == "headless") ? openrouterLogin.OPENROUTER_CONNECT_STOPPED_RECEIPT : flow.id != "openai" ? "" : flow.way == "browser" ? openaiLogin.OPENAI_CONNECT_STOPPED_RECEIPT : flow.way == "device" ? openaiLogin.OPENAI_DEVICE_STOPPED_RECEIPT : ""
     flow = stopped == "" ? { ...flow, cancel: true, next: "", level: home, field: "", note: "" } : { ...flow, cancel: true, next: "", level: "receipt", receipt: stopped, field: "", note: "" }
     return { position: 0 }
   }
@@ -1164,7 +1167,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   }
   const spaced = view.way == "device" && (view.id == "nous" || view.id == "meta" || view.id == "orcarouter" || view.id == "xai")
   const coded = view.way == "device" && (view.id == "moonshot" || view.id == "huggingface")
-  const chatgpt = (view.id == "openai" && (view.way == "browser" || view.way == "device")) || (view.id == "openrouter" && (view.way == "browser" || view.way == "headless"))
+  const chatgpt = (view.id == "openai" && (view.way == "browser" || view.way == "device")) || ((view.id == "openrouter" || view.id == "devin") && (view.way == "browser" || view.way == "headless"))
   const cardPad = view.id == "moonshot" || coded || spaced || chatgpt ? " " : ""
   for (const said of view.lines) {
     if (said == "") {
@@ -1180,7 +1183,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   if (spaced) {
     rows.push("")
   }
-  if ((view.way == "browser" || view.way == "headless") && !view.lines.includes(openaiLogin.OPENAI_EXCHANGING_WORDS) && !view.lines.includes(openrouterLogin.OPENROUTER_EXCHANGING_WORDS)) {
+  if ((view.way == "browser" || view.way == "headless") && !view.lines.includes(openaiLogin.OPENAI_EXCHANGING_WORDS) && !view.lines.includes(openrouterLogin.OPENROUTER_EXCHANGING_WORDS) && !view.lines.includes(devinLogin.DEVIN_EXCHANGING_WORDS)) {
     rows.push(cardPad + field(view.id == "anthropic" ? "Paste code here if prompted > " : view.way == "headless" ? "paste the code: " : "or paste the redirected URL: ", view.typed, inner - cardPad.length, tok))
   }
   const hint = view.way == "browser" || view.way == "headless" ? `c copies the URL${view.id == "openai" ? " \u{b7} d device code (headless)" : ""} \u{b7} ESC cancels.` : coded ? "c copies the URL \u{b7} ESC cancels." : spaced ? "c copies the URL \u{b7} esc cancels" : view.way == "device" && (view.id != "openai" || view.offered != "") ? "Waiting for approval\u{2026} c copies the code \u{b7} ESC stops watching." : ""
