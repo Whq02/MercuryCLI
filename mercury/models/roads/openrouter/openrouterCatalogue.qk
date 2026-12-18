@@ -1,21 +1,323 @@
 const OPENROUTER_MODEL_GROUP = "Mercury \u{2014} OpenRouter models"
 const OPENROUTER_CONNECT_OPTION_VALUE = "__mercury_openrouter_connect__"
+const OPENROUTER_EXPAND_OPTION_VALUE = "__mercury_openrouter_expand__"
+const OPENROUTER_PICKER_ROW_BOUND = 24
+const CATALOGUE_FETCH_TIMEOUT_MS = 15000
+const OPENROUTER_PAGE_LIMIT = 1000
+const OPENROUTER_MAX_PAGES = 5
+const OPENROUTER_CATALOGUE_TTL_MS = 300000
 
-failure NotYet { asked: string }
+type Pricing = { prompt?: string, completion?: string, request?: string, inputCacheRead?: string, inputCacheWrite?: string }
+
+type Reasoning = { supportedEfforts?: string[], defaultEffort?: string, enabledByDefault?: bool, mandatory?: bool }
+
+type OpenrouterLiveModel = {
+  id: string,
+  name?: string,
+  description?: string,
+  contextLength?: int,
+  pricing?: Pricing,
+  supportedParameters?: string[],
+  inputModalities?: string[],
+  outputModalities?: string[],
+  maxCompletionTokens?: int,
+  expirationDate?: string,
+  createdAtS?: int,
+  reasoning?: Reasoning
+}
+
+type OpenrouterCatalogueSnapshot = { keySource: string, models: OpenrouterLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
+
+type Fetched = { models: OpenrouterLiveModel[], incomplete: string, error: string }
+
+type Availability = { ready: bool, why: string, reason: string, modelCount: int, source: string, keySource: string, fetchedAtMs: int }
+
+type Seen = { identity: string, refusal: string, pinned: string }
+
+let cache: Map<string, OpenrouterCatalogueSnapshot> = new Map()
+let seen: Map<string, Seen> = new Map()
+
+door function cached(identity: string): OpenrouterCatalogueSnapshot | null {
+  return cache.get(identity)
+}
+
+door function store(identity: string, snapshot: OpenrouterCatalogueSnapshot) {
+  cache.set(identity, snapshot)
+}
+
+door function noted(keySource: string, identity: string, refusal: string, pinned: string) {
+  seen.set(keySource, { identity, refusal, pinned })
+}
+
+door function seenOf(keySource: string): Seen | null {
+  return seen.get(keySource)
+}
+
+door function heldFor(keySource: string): OpenrouterCatalogueSnapshot | null {
+  const at = seen.get(keySource)
+  return at == null ? null : cache.get(at.identity)
+}
 
 function signedOutReason(): string {
   return `${catalogueGate.connectToBrowseReason("openrouter")} \u{2014} /logins connects`
 }
 
-function getOpenrouterModelOptions(credentialed: bool): modelOptions.ModelOption[] fails NotYet {
-  if (credentialed) {
-    fail NotYet { asked: "the live model list of a connected OpenRouter account" }
+function str(value: json.Value): string | null {
+  return value != null && value.kind == "string" && value.string.trim() != "" ? value.string : null
+}
+
+function strings(value: json.Value): string[] | null {
+  if (value == null || value.kind != "list") {
+    return null
   }
-  return [{
-    value: OPENROUTER_CONNECT_OPTION_VALUE,
-    label: "OpenRouter \u{2014} sign in",
-    description: `${catalogueGate.connectToBrowseReason("openrouter")} \u{2014} \u{21b5} runs /logins`,
-    descriptionForModel: "The OpenRouter group is not connected \u{2014} no catalogue is fetched while signed out; the operator signs in with /logins and the model list then derives live from the OpenRouter catalogue.",
-    group: OPENROUTER_MODEL_GROUP
-  }]
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item == null || item.kind != "string") {
+      return null
+    }
+    out.push(item.string)
+  }
+  return out
+}
+
+function flag(value: json.Value): bool | null {
+  return value != null && value.kind == "bool" ? value.bool : null
+}
+
+function decodeModel(raw: json.Value): OpenrouterLiveModel | null {
+  const id = str(wirecore.at(raw, "id"))
+  if (raw == null || raw.kind != "map" || id == null) {
+    return null
+  }
+  const priced = wirecore.at(raw, "pricing")
+  const pricing: Pricing | null = priced == null || priced.kind != "map" ? null : { prompt: str(wirecore.at(priced, "prompt")), completion: str(wirecore.at(priced, "completion")), request: str(wirecore.at(priced, "request")), inputCacheRead: str(wirecore.at(priced, "input_cache_read")), inputCacheWrite: str(wirecore.at(priced, "input_cache_write")) }
+  const thought = wirecore.at(raw, "reasoning")
+  const reasoning: Reasoning | null = thought == null || thought.kind != "map" ? null : { supportedEfforts: strings(wirecore.at(thought, "supported_efforts")), defaultEffort: str(wirecore.at(thought, "default_effort")), enabledByDefault: flag(wirecore.at(thought, "default_enabled")), mandatory: flag(wirecore.at(thought, "mandatory")) }
+  const architecture = wirecore.at(raw, "architecture")
+  return {
+    id,
+    name: str(wirecore.at(raw, "name")),
+    description: str(wirecore.at(raw, "description")),
+    contextLength: catalogueBody.whole(wirecore.at(raw, "context_length")),
+    pricing: pricing == null || (pricing.prompt == null && pricing.completion == null && pricing.request == null && pricing.inputCacheRead == null && pricing.inputCacheWrite == null) ? null : pricing,
+    supportedParameters: strings(wirecore.at(raw, "supported_parameters")),
+    inputModalities: strings(wirecore.at(architecture, "input_modalities")),
+    outputModalities: strings(wirecore.at(architecture, "output_modalities")),
+    maxCompletionTokens: catalogueBody.whole(wirecore.at(wirecore.at(raw, "top_provider"), "max_completion_tokens")),
+    expirationDate: str(wirecore.at(raw, "expiration_date")),
+    createdAtS: catalogueBody.whole(wirecore.at(raw, "created")),
+    reasoning: reasoning == null || (reasoning.supportedEfforts == null && reasoning.defaultEffort == null && reasoning.enabledByDefault == null && reasoning.mandatory == null) ? null : reasoning
+  }
+}
+
+function clean(id: string): bool {
+  const verdict = routeLaw.canonicalWireModelId(`openrouter/${id}`)
+  return verdict.ok && !verdict.healed
+}
+
+function fetchOpenrouterLiveModels(baseUrl: string, key: string): Fetched uses shell, network {
+  let models: OpenrouterLiveModel[] = []
+  let incomplete = ""
+  let url = `${baseUrl}/models?limit=${OPENROUTER_PAGE_LIMIT}&sort=most-popular`
+  let page = 0
+  while (page < OPENROUTER_MAX_PAGES && url != "") {
+    page += 1
+    const answer = fetchDeadline.fetchWithProviderDeadline("openrouter", CATALOGUE_FETCH_TIMEOUT_MS, "GET", url, { authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+    if (answer.status == 0) {
+      return { models: [], incomplete: "", error: answer.error.split(key).join("[redacted]") }
+    }
+    if (answer.status < 200 || answer.status > 299) {
+      return { models: [], incomplete: "", error: answer.status == 401 || answer.status == 403 ? `openrouter models endpoint refused the credential (HTTP ${answer.status})` : `openrouter models endpoint returned HTTP ${answer.status}` }
+    }
+    const parsed = wirecore.parse(answer.body)
+    if (parsed == null || parsed.kind != "map") {
+      return { models: [], incomplete: "", error: "openrouter models endpoint returned no object" }
+    }
+    for (const raw of wirecore.list(parsed, "data")) {
+      const model = decodeModel(raw)
+      if (model != null) {
+        models.push(model)
+      }
+    }
+    const next = str(wirecore.at(wirecore.at(parsed, "links"), "next"))
+    const more = flag(wirecore.at(parsed, "has_more")) ?? false
+    if (next == null && more) {
+      incomplete = "catalogue page signalled has_more without links.next \u{2014} rows beyond this page were not fetched"
+    }
+    const root = baseUrl.endsWith("/api/v1") ? baseUrl.slice(0, baseUrl.length - 7) : baseUrl
+    url = next == null ? "" : next.startsWith("http") ? next : `${root}${next}`
+  }
+  if (url != "") {
+    incomplete = `catalogue pagination stopped at the ${OPENROUTER_MAX_PAGES}-page bound with pages remaining`
+  }
+  if (models.length > 0 && !models.some(model => clean(model.id))) {
+    return { models: [], incomplete: "", error: `the models endpoint answered a non-catalogue view (0/${models.length} listed ids are dispatchable) \u{2014} a compatibility surface, not the live catalogue` }
+  }
+  return { models, incomplete, error: "" }
+}
+
+function catalogueIdentity(keySource: string): string uses files, shell, secrets {
+  const key = openrouterAccounts.resolveOpenrouterApiKey()
+  if (key == null || key.source != keySource) {
+    return `${keySource}:none`
+  }
+  return `${keySource}:${credentialIdentity.credentialFingerprint(`Bearer ${key.key}`)}:${openrouterAccounts.openrouterApiBase()}`
+}
+
+function getCachedOpenrouterCatalogue(keySource: string): OpenrouterCatalogueSnapshot | null uses files, shell, secrets {
+  return cached(catalogueIdentity(keySource))
+}
+
+function refreshOpenrouterCatalogue(keySource: string, force: bool, now: int): OpenrouterCatalogueSnapshot | null uses files, shell, network, secrets {
+  const identity = catalogueIdentity(keySource)
+  const refused = openrouterAccounts.openrouterKeyRefusal()
+  noted(keySource, identity, refused == null ? "" : openrouterAccounts.openrouterRefusalNote(refused), overrideBase())
+  const before = cached(identity)
+  if (!catalogueGate.catalogueTrafficVerdict("openrouter").allowed) {
+    return before
+  }
+  const anchor = before?.lastAttemptAtMs ?? before?.fetchedAtMs ?? 0
+  if (!force && before != null && now - anchor < OPENROUTER_CATALOGUE_TTL_MS) {
+    return before
+  }
+  const key = openrouterAccounts.resolveOpenrouterApiKey()
+  let after: OpenrouterCatalogueSnapshot = { keySource, models: before?.models ?? [], fetchedAtMs: before?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: "account-source-unavailable" }
+  if (key != null && key.source == keySource) {
+    const fetched = fetchOpenrouterLiveModels(openrouterAccounts.openrouterApiBase(), key.key)
+    after = fetched.error != "" ? { keySource, models: before?.models ?? [], fetchedAtMs: before?.fetchedAtMs ?? 0, lastAttemptAtMs: now, lastError: fetched.error } : { keySource, models: fetched.models, fetchedAtMs: now, lastError: fetched.incomplete != "" ? fetched.incomplete : null }
+  }
+  store(identity, after)
+  if (after.lastError != before?.lastError || after.models != (before?.models ?? [])) {
+    catalogueEpoch.bumpCatalogueEpoch()
+  }
+  return after
+}
+
+
+function overrideBase(): string uses shell {
+  return (flagRegistry.flagEnv("MERCURY_OPENROUTER_API_BASE") ?? "").trim()
+}
+
+type Account = { keySource: string, label: string }
+
+function activeAccount(): Account | null {
+  const slot = accountSlots.activeSlot("openrouter")
+  if (slot == null) {
+    return null
+  }
+  if (slot.kind == "oauth") {
+    return { keySource: "oauth", label: openrouterAccounts.OAUTH_KEY_LABEL }
+  }
+  return slot.envPinned ? { keySource: "env", label: "OpenRouter API key (env)" } : { keySource: "stored", label: "OpenRouter API key (stored)" }
+}
+
+function getOpenrouterAvailability(): Availability {
+  const account = activeAccount()
+  if (account == null) {
+    return { ready: false, why: "no-account", reason: signedOutReason(), modelCount: 0, source: "", keySource: "", fetchedAtMs: 0 }
+  }
+  const refusal = seenOf(account.keySource)?.refusal ?? ""
+  const pinned = seenOf(account.keySource)?.pinned ?? ""
+  if (refusal != "") {
+    return { ready: false, why: "auth-invalid", reason: refusal, modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+  }
+  const snapshot = heldFor(account.keySource)
+  if (snapshot == null) {
+    return { ready: false, why: "catalogue-pending", reason: "live catalogue not fetched yet \u{2014} retry shortly", modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+  }
+  const failed = snapshot.lastError ?? ""
+  if (snapshot.models.length == 0 && failed != "") {
+    if (failed.includes("refused the credential")) {
+      return { ready: false, why: "auth-invalid", reason: "the OpenRouter credential was refused \u{2014} /logins re-connects", modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+    }
+    return { ready: false, why: "catalogue-error", reason: `live catalogue unreachable (${failed})${pinned != "" ? ` \u{b7} base override ${pinned}` : ""}`, modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+  }
+  if (snapshot.models.length == 0) {
+    return { ready: false, why: "no-models", reason: "the live catalogue listed no models for this credential", modelCount: 0, source: "", keySource: account.keySource, fetchedAtMs: 0 }
+  }
+  return { ready: true, why: "", reason: "", modelCount: snapshot.models.length, source: pinned != "" ? `${account.label} \u{b7} base override ${pinned}` : account.label, keySource: account.keySource, fetchedAtMs: snapshot.fetchedAtMs }
+}
+
+door function pricedModel(model: string): OpenrouterLiveModel | null {
+  if (routeLaw.declaredRouteOf(model) != "openrouter") {
+    return null
+  }
+  const verdict = routeLaw.canonicalWireModelId(model)
+  const slug = (verdict.ok ? verdict.wireId : routeLaw.qualifiedWireId(model)).toLowerCase()
+  let found: OpenrouterLiveModel | null = null
+  let newest = -1
+  for (const snapshot of cache.values()) {
+    const hit = snapshot.models.find(row => row.id.toLowerCase() == slug)
+    if (hit != null && snapshot.fetchedAtMs > newest) {
+      found = hit
+      newest = snapshot.fetchedAtMs
+    }
+  }
+  return found
+}
+
+
+function getOpenrouterModelOptions(): modelOptions.ModelOption[] {
+  const ready = getOpenrouterAvailability()
+  if (!ready.ready) {
+    const signIn = ready.why == "no-account" || ready.why == "auth-invalid"
+    const refused = ready.why == "auth-invalid"
+    const label = signIn ? "OpenRouter \u{2014} sign in" : ready.why == "traffic-off" ? "OpenRouter \u{2014} catalogue off" : ready.why == "catalogue-error" ? "OpenRouter \u{2014} catalogue unreachable" : ready.why == "no-models" ? "OpenRouter \u{2014} no models listed" : "OpenRouter \u{2014} connecting\u{2026}"
+    const description = refused ? `${ready.reason} \u{2014} \u{21b5} runs /logins` : signIn ? `${catalogueGate.connectToBrowseReason("openrouter")} \u{2014} \u{21b5} runs /logins` : ready.why == "traffic-off" ? ready.reason : `rows appear when the live catalogue lands (${ready.reason}) \u{2014} \u{21b5} retries now`
+    const told = refused ? `${ready.reason} Every OpenRouter row is unavailable until a key OpenRouter accepts is connected.` : ready.why == "traffic-off" ? `Catalogue traffic is switched off (${ready.reason}); no model-list request is made and the live-only OpenRouter list stays empty until it is re-enabled.` : "The OpenRouter group is not connected \u{2014} no catalogue is fetched while signed out; the operator signs in with /logins and the model list then derives live from the OpenRouter catalogue."
+    let rows: modelOptions.ModelOption[] = [{ value: OPENROUTER_CONNECT_OPTION_VALUE, label, description, descriptionForModel: told, group: OPENROUTER_MODEL_GROUP }]
+    const account = refused ? activeAccount() : null
+    if (account != null) {
+      for (const row of openrouterCatalogueRows(heldFor(account.keySource)?.models ?? [], account.label, OPENROUTER_PICKER_ROW_BOUND)) {
+        rows.push({ ...row, unavailable: ready.reason })
+      }
+    }
+    return rows
+  }
+  let rows: modelOptions.ModelOption[] = []
+  const snapshot = heldFor(ready.keySource)
+  const failed = snapshot?.lastError ?? ""
+  if (snapshot != null && failed != "" && snapshot.fetchedAtMs > 0) {
+    const ageMin = Math.max(1, ((snapshot.lastAttemptAtMs ?? snapshot.fetchedAtMs) - snapshot.fetchedAtMs + 30000) / 60000)
+    rows.push({ value: OPENROUTER_CONNECT_OPTION_VALUE, label: `OpenRouter \u{2014} catalogue stale (${ageMin}m)`, description: `last refresh failed: ${failed} \u{2014} \u{21b5} retries now`, descriptionForModel: `The OpenRouter rows derive from a snapshot ${ageMin} minute(s) old; the last live refresh failed (${failed}).`, group: OPENROUTER_MODEL_GROUP })
+  }
+  for (const row of openrouterCatalogueRows(snapshot?.models ?? [], ready.source, OPENROUTER_PICKER_ROW_BOUND)) {
+    rows.push(row)
+  }
+  if (ready.modelCount > OPENROUTER_PICKER_ROW_BOUND) {
+    rows.push({ value: OPENROUTER_EXPAND_OPTION_VALUE, label: `OpenRouter \u{2014} ${ready.modelCount} models live`, description: `\u{21b5} expand \u{b7} ${ready.modelCount} live \u{b7} type to filter`, descriptionForModel: `The connected OpenRouter credential serves ${ready.modelCount} live models; the picker renders the top ${OPENROUTER_PICKER_ROW_BOUND} by the vendor's own most-popular ranking, and this row expands the group to the full list behind a filter \u{2014} any listed id also dispatches when typed as openrouter/<vendor>/<model>.`, group: OPENROUTER_MODEL_GROUP, catalogueDoor: { family: "OpenRouter", total: ready.modelCount } })
+  }
+  return rows
+}
+
+function openrouterCatalogueRows(models: OpenrouterLiveModel[], source: string, bound: int): modelOptions.ModelOption[] {
+  let rows: modelOptions.ModelOption[] = []
+  const listedIds = models.map(model => model.id)
+  let emitted: string[] = []
+  for (const model of models.slice(0, bound)) {
+    const raw = routeLaw.canonicalWireModelId(`openrouter/${model.id}`)
+    const healed = raw.ok && !raw.healed ? model.id : routeLaw.healListedCatalogueRowId(model.id, listedIds)
+    if (healed != null && healed != model.id) {
+      if (emitted.includes(healed)) {
+        continue
+      }
+      const twin = models.find(each => each.id == healed) ?? model
+      emitted.push(healed)
+      const name = twin.name ?? healed
+      rows.push({ value: `openrouter/${healed}`, label: name, description: "", descriptionForModel: `${name} (${healed}) \u{2014} served through the connected ${source}, live-listed by the OpenRouter catalogue (most-popular order); persisted as openrouter/${healed}.`, group: OPENROUTER_MODEL_GROUP, statedContextWindow: twin.contextLength })
+      continue
+    }
+    if (healed == null) {
+      const name = model.name ?? model.id
+      rows.push({ value: `openrouter/${model.id}`, label: name, description: "", descriptionForModel: `${name} (${model.id}) \u{2014} listed by the connected ${source} but not dispatchable as spelled.`, group: OPENROUTER_MODEL_GROUP, unavailable: !raw.ok ? "not a dispatchable id \u{2014} the row carries display words, not a catalogue id" : "not a dispatchable id \u{2014} the row carries Mercury display dressing, not a catalogue id" })
+      continue
+    }
+    if (emitted.includes(model.id)) {
+      continue
+    }
+    emitted.push(model.id)
+    const name = model.name ?? model.id
+    rows.push({ value: `openrouter/${model.id}`, label: name, description: "", descriptionForModel: `${name} (${model.id}) \u{2014} served through the connected ${source}, live-listed by the OpenRouter catalogue (most-popular order); persisted as openrouter/${model.id}.`, group: OPENROUTER_MODEL_GROUP, statedContextWindow: model.contextLength })
+  }
+  return rows
 }

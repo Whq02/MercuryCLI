@@ -646,11 +646,8 @@ function getModelOptions(): ModelOption[] {
   for (const gpt of getQualifiedGptOptions()) {
     pushIfAbsent(options, gpt)
   }
-  try {
-    for (const row of openrouterCatalogue.getOpenrouterModelOptions(accountSlots.credentialed("openrouter"))) {
-      pushIfAbsent(options, row)
-    }
-  } catch (e: openrouterCatalogue.NotYet) {
+  for (const row of openrouterCatalogue.getOpenrouterModelOptions()) {
+    pushIfAbsent(options, row)
   }
   try {
     for (const row of geminiCatalogue.getGeminiModelOptions(accountSlots.credentialed("gemini"))) {

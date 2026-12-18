@@ -86,7 +86,7 @@ src/models/roads/openai/openaiLogin.ts -> mercury/models/roads/openai/openaiLogi
 src/models/roads/openai/openaiUsageState.ts -> mercury/models/roads/openai/openaiUsageState.qk
 src/models/roads/openaicompat/compatRoadCatalogue.ts -> mercury/models/roads/openaicompat/compatRoadCatalogue.qk
 src/models/roads/openaicompat/compatWire.ts -> mercury/models/roads/openaicompat/compatWire.qk
-src/models/roads/openrouter/openrouterCatalogue.ts -> mercury/models/roads/openrouter/openrouterCatalogue.qk (NotYet inside)
+src/models/roads/openrouter/openrouterCatalogue.ts -> mercury/models/roads/openrouter/openrouterCatalogue.qk (the context window, output cap and effort readers wait for the roads that read them)
 src/models/roads/providerUsability.ts -> mercury/models/roads/providerUsability.qk
 src/models/roads/providerUsage.ts -> mercury/models/roads/providerUsage.qk
 src/models/roads/qwen/qwenCatalogue.ts -> mercury/models/roads/qwen/qwenCatalogue.qk (NotYet inside)
@@ -253,7 +253,7 @@ src/models/roads/nous/nousUsageState.ts -> mercury/models/roads/nous/nousUsageSt
 src/models/roads/nous/nousCatalogue.ts -> mercury/models/roads/nous/nousCatalogue.qk
 src/models/roads/nous/nousCallModel.ts -> mercury/models/roads/nous/nousCallModel.qk
 src/models/roads/nous/nousAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
-src/models/roads/openrouter/openrouterLogin.ts -> mercury/models/roads/openrouter/openrouterLogin.qk (the API key; the browser and headless sign-ins wait)
+src/models/roads/openrouter/openrouterLogin.ts -> mercury/models/roads/openrouter/openrouterLogin.qk
 src/models/roads/openrouter/openrouterUsageState.ts -> mercury/models/roads/openrouter/openrouterUsageState.qk (the key probe and payload; the observed read waits on openrouter's request auth)
 src/models/roads/providerKeyCommand.ts -> mercury/models/roads/providerKeyCommand.qk
 src/models/sign-in/account-ledger/providerSecrets.ts -> mercury/models/sign-in/account-ledger/providerSecrets.qk (familyHoldsStoredKey; stored keys live behind the secrets door)
@@ -339,3 +339,6 @@ src/models/roads/account-slots/meta.ts -> mercury/signin.qk (slots) and mercury/
 src/models/sign-in/flow-cards/MetaConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card, the rows that follow what is stored, ↵ makes a stored source active; folded)
 src/models/roads/orcarouter/OrcarouterConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card; folded)
 src/models/roads/orcarouter/orcarouterUsageState.ts -> mercury/models/roads/orcarouter/orcarouterUsageState.qk
+src/models/roads/openrouter/openrouterAccounts.ts -> mercury/models/roads/openrouter/openrouterAccounts.qk (the minted key lives in the secrets store, its facts in .openrouter-auth.json)
+src/models/sign-in/flow-cards/OpenrouterConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the browser and headless cards; folded) and mercury/models/roads/openrouter/openrouterLogin.qk (the connect run)
+src/models/roads/account-slots/openrouter.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)

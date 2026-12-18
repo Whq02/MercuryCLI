@@ -40,6 +40,15 @@ function refreshing(announce: bool): int uses files, shell, screen, network, clo
       chat.repaint(clock.now())
     }
   }
+  const router = openrouterAccounts.resolveOpenrouterAccount()
+  if (router != null) {
+    const was = openrouterCatalogue.getCachedOpenrouterCatalogue(router.keySource)
+    const now = openrouterCatalogue.refreshOpenrouterCatalogue(router.keySource, true, clock.now())
+    if (now != null && (was == null || was.models != now.models || was.lastError != now.lastError)) {
+      mercuryModel.refit(was != null && was.models.length > 0 && now.lastError == null && was.models != now.models ? "OpenRouter \u{2014} the live list changed; rows updated" : null)
+      chat.repaint(clock.now())
+    }
+  }
   const before = localCatalogue.localDiscoverySummary()
   if (localDiscovery.refreshLocalDiscovery(true, clock.now())) {
     mercuryModel.refit(before.models > 0 ? "Local \u{2014} the live list changed; rows updated" : null)

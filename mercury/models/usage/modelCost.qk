@@ -232,8 +232,19 @@ function geminiPricing(asked: Asked): ResolvedModelPricing | null {
   return recorded(engineTier(tier.costInPerMtok, tier.costOutPerMtok, tier.cachedInPerMtok, null))
 }
 
-function openrouterCataloguePricing(asked: Asked): ResolvedModelPricing | null fails NotYet {
-  fail NotYet { asked: `openrouterCatalogue.openrouterListedModel for ${asked.model}` }
+function perMtokFromPerToken(perToken: string | null): float | null {
+  const value = perToken == null ? null : parseNumber(perToken.trim())
+  return value == null || isNaN(value) || value < 0.0 ? null : value * 1000000.0
+}
+
+function openrouterCataloguePricing(asked: Asked): ResolvedModelPricing | null {
+  const pricing = openrouterCatalogue.pricedModel(asked.model)?.pricing
+  const input = perMtokFromPerToken(pricing?.prompt)
+  const output = perMtokFromPerToken(pricing?.completion)
+  if (input == null || output == null) {
+    return null
+  }
+  return recorded({ inputTokens: input, outputTokens: output, promptCacheWriteTokens: perMtokFromPerToken(pricing?.inputCacheWrite) ?? input, promptCacheReadTokens: perMtokFromPerToken(pricing?.inputCacheRead) ?? input, webSearchRequests: 0.0 })
 }
 
 function nousCataloguePricing(asked: Asked): ResolvedModelPricing | null {

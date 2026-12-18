@@ -1,0 +1,251 @@
+const OPENROUTER_AUTH_PAGE = "https://openrouter.ai/auth"
+const OPENROUTER_API_BASE = "https://openrouter.ai/api/v1"
+const OPENROUTER_REDIRECT_PORT = 1456
+const OPENROUTER_KEY_LABEL = "Mercury"
+const OPENROUTER_AUTH_FILE_NAME = ".openrouter-auth.json"
+const LOGIN_EXCHANGE_TIMEOUT_MS = 15000
+const MINTED = "openrouter-oauth"
+const MINTED_EXPIRED = "openrouter-oauth-expired"
+const OAUTH_KEY_LABEL = "OpenRouter (OAuth-minted key)"
+const OPENROUTER_AUTH_REMEDY = "/logins reconnects OpenRouter (the OAuth flow mints a fresh key), or set a valid OPENROUTER_API_KEY."
+
+type KeySource = "env" | "oauth" | "stored"
+
+type MintedFacts = { mintedAtMs: int, label?: string, expiredMessage?: string }
+
+type OpenrouterKeyRefusal = { fingerprint: string, source: KeySource, status: int, message: string, observedAtMs: int }
+
+type OpenrouterAuthFile = { version: int, minted?: MintedFacts, refused?: OpenrouterKeyRefusal }
+
+type MintedKey = { key: string, facts: MintedFacts }
+
+type ResolvedKey = { key: string, source: KeySource }
+
+type OpenrouterAccountRef = { kind: "oauth-key" | "api-key", label: string, keySource: KeySource }
+
+type Exchanged = { key: string, error: string }
+
+function redirectUri(port: int): string {
+  return `http://127.0.0.1:${port}/auth/callback`
+}
+
+function openrouterAuthPage(): string uses shell {
+  const pinned = (flagRegistry.flagEnv("MERCURY_OPENROUTER_AUTH_BASE") ?? "").trim()
+  return pinned != "" ? pinned : OPENROUTER_AUTH_PAGE
+}
+
+function openrouterApiBase(): string uses shell {
+  const pinned = (flagRegistry.flagEnv("MERCURY_OPENROUTER_API_BASE") ?? "").trim()
+  return pinned != "" ? pinned : OPENROUTER_API_BASE
+}
+
+function openrouterAuthPathForDisplay(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? ".", OPENROUTER_AUTH_FILE_NAME)
+}
+
+function readAuthFile(): OpenrouterAuthFile uses files, shell {
+  try {
+    const file: OpenrouterAuthFile = json.parse(files.read(openrouterAuthPathForDisplay()))
+    return file
+  } catch {
+    return { version: 1 }
+  }
+}
+
+function writeAuthFile(file: OpenrouterAuthFile): bool uses files, shell {
+  try {
+    const record: OpenrouterAuthFile = { ...file, version: 1 }
+    signInLedger.publishSignInRecord(openrouterAuthPathForDisplay(), `${json.stringify(record)}\n`)
+  } catch (e: Denied | NotFound) {
+    return false
+  }
+  signInLedger.noteCredentialChange()
+  catalogueEpoch.bumpCatalogueEpoch()
+  return true
+}
+
+door function mintedSecret(): string | null uses secrets {
+  try {
+    return secrets.get(MINTED)
+  } catch {
+    return null
+  }
+}
+
+door function mintedExpired(): bool uses secrets {
+  try {
+    return secrets.get(MINTED_EXPIRED) != null
+  } catch {
+    return false
+  }
+}
+
+function mintedExpiry(): string uses files, shell {
+  return `${readAuthFile().minted?.expiredMessage ?? "key endpoint returned HTTP 401"} \u{b7} /logins openrouter: \u{232b} removes it`
+}
+
+function mintedWords(): string uses files, shell {
+  const at = readAuthFile().minted?.mintedAtMs ?? 0
+  const wall = at > 0 ? dates.civil(localtime.local(localtime.load(), at)) : null
+  return wall == null ? "minted" : `minted ${wall.month}/${wall.day}/${wall.year}`
+}
+
+function readMintedOpenrouterKey(): MintedKey | null uses files, shell, secrets {
+  const key = (mintedSecret() ?? "").trim()
+  if (key == "") {
+    return null
+  }
+  return { key, facts: readAuthFile().minted ?? { mintedAtMs: 0 } }
+}
+
+door function keepMinted(key: string): string uses secrets {
+  try {
+    secrets.set(MINTED, key)
+    if (secrets.get(MINTED_EXPIRED) != null) {
+      secrets.remove(MINTED_EXPIRED)
+    }
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+  return ""
+}
+
+function writeMintedOpenrouterKey(key: string, now: int): string uses files, shell, secrets {
+  const trouble = keepMinted(key)
+  if (trouble != "") {
+    return trouble
+  }
+  return writeAuthFile({ version: 1, minted: { mintedAtMs: now, label: OPENROUTER_KEY_LABEL }, refused: null }) ? "" : "the OpenRouter auth file could not be written"
+}
+
+door function dropMinted() uses secrets fails secrets.Exposed | secrets.Denied {
+  for (const name of [MINTED, MINTED_EXPIRED]) {
+    if (secrets.get(name) != null) {
+      secrets.remove(name)
+    }
+  }
+}
+
+door function markExpired(message: string) uses secrets {
+  try {
+    secrets.set(MINTED_EXPIRED, message)
+  } catch {
+  }
+}
+
+function disconnectOpenrouterOauthKey() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
+  dropMinted()
+  const file = readAuthFile()
+  writeAuthFile({ ...file, minted: null })
+}
+
+function markOpenrouterMintedKeyExpired(expected: MintedKey, message: string): bool uses files, shell, secrets {
+  const current = readMintedOpenrouterKey()
+  if (current == null || current.key != expected.key || current.facts.mintedAtMs != expected.facts.mintedAtMs) {
+    return false
+  }
+  const said = message != "" ? message : "key endpoint returned HTTP 401"
+  markExpired(said)
+  const file = readAuthFile()
+  return writeAuthFile({ ...file, minted: { ...current.facts, expiredMessage: said } })
+}
+
+function openrouterKeySourceWords(source: KeySource): string {
+  return source == "env" ? "the OPENROUTER_API_KEY key" : source == "oauth" ? "the OAuth-minted key" : "the stored key"
+}
+
+function openrouterRefusalNote(refusal: OpenrouterKeyRefusal): string {
+  return `OpenRouter refused ${openrouterKeySourceWords(refusal.source)} (HTTP ${refusal.status}: ${refusal.message}) \u{2014} ${OPENROUTER_AUTH_REMEDY}`
+}
+
+function markOpenrouterKeyRefused(key: ResolvedKey, status: int, message: string, now: int) uses files, shell {
+  const file = readAuthFile()
+  writeAuthFile({ ...file, refused: { fingerprint: credentialIdentity.credentialFingerprint(key.key), source: key.source, status, message: message.trim() != "" ? message.trim() : `HTTP ${status}`, observedAtMs: now } })
+}
+
+function forgetOpenrouterKeyRefusal() uses files, shell {
+  const file = readAuthFile()
+  if (file.refused != null) {
+    writeAuthFile({ ...file, refused: null })
+  }
+}
+
+function clearOpenrouterKeyRefusal(key: ResolvedKey | null) uses files, shell {
+  const current = readAuthFile().refused
+  if (key != null && current != null && current.fingerprint == credentialIdentity.credentialFingerprint(key.key)) {
+    forgetOpenrouterKeyRefusal()
+  }
+}
+
+door function envKey(): string | null uses secrets {
+  const stated = (secrets.env("OPENROUTER_API_KEY") ?? "").trim()
+  return stated == "" ? null : stated
+}
+
+door function storedKey(): string | null uses secrets {
+  try {
+    const stated = (secrets.get("openrouter") ?? "").trim()
+    return stated == "" ? null : stated
+  } catch {
+    return null
+  }
+}
+
+function resolveOpenrouterApiKey(): ResolvedKey | null uses files, shell, secrets {
+  const fromEnv = envKey()
+  if (fromEnv != null) {
+    return { key: fromEnv, source: "env" }
+  }
+  const minted = readMintedOpenrouterKey()
+  if (minted != null && !mintedExpired()) {
+    return { key: minted.key, source: "oauth" }
+  }
+  const stored = storedKey()
+  return stored == null ? null : { key: stored, source: "stored" }
+}
+
+function resolveOpenrouterAccount(): OpenrouterAccountRef | null uses files, shell, secrets {
+  const key = resolveOpenrouterApiKey()
+  if (key == null) {
+    return null
+  }
+  if (key.source == "oauth") {
+    return { kind: "oauth-key", label: OAUTH_KEY_LABEL, keySource: "oauth" }
+  }
+  return { kind: "api-key", label: key.source == "env" ? "OpenRouter API key (env)" : "OpenRouter API key (stored)", keySource: key.source }
+}
+
+function openrouterKeyRefusal(): OpenrouterKeyRefusal | null uses files, shell, secrets {
+  const active = resolveOpenrouterApiKey()
+  const current = readAuthFile().refused
+  if (active == null || current == null || current.fingerprint != credentialIdentity.credentialFingerprint(active.key)) {
+    return null
+  }
+  return { ...current, source: active.source }
+}
+
+function buildOpenrouterAuthorizeUrl(challenge: string, callbackPort: int): string uses shell {
+  let pairs: string[][] = []
+  if (callbackPort > 0) {
+    pairs.push(["callback_url", redirectUri(callbackPort)])
+  }
+  pairs.push(["key_label", OPENROUTER_KEY_LABEL])
+  pairs.push(["code_challenge", challenge])
+  pairs.push(["code_challenge_method", "S256"])
+  return `${openrouterAuthPage()}?${percent.query(pairs)}`
+}
+
+function exchangeOpenrouterCode(code: string, verifier: string): Exchanged uses shell, network {
+  const url = `${openrouterApiBase()}/auth/keys`
+  const answer = fetchDeadline.fetchWithProviderDeadline("openrouter", LOGIN_EXCHANGE_TIMEOUT_MS, "POST", url, { "content-type": "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, json.stringify({ code, code_verifier: verifier, code_challenge_method: "S256" }))
+  if (answer.status == 0) {
+    return { key: "", error: `openrouter key exchange unreachable (${url}): ${answer.error}` }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    return { key: "", error: answer.status == 403 ? "openrouter key exchange refused (HTTP 403) \u{2014} the authorization code is invalid or expired (codes last 10 minutes); retry the connect" : `openrouter key exchange returned HTTP ${answer.status}` }
+  }
+  const key = wirecore.text(wirecore.parse(answer.body), "key").trim()
+  return key == "" ? { key: "", error: "openrouter key exchange returned no key" } : { key, error: "" }
+}

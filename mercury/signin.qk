@@ -47,6 +47,12 @@ door function preferred(id: string): bool {
 }
 
 door function credential(id: string): string uses secrets fails modelaccess.Unsigned {
+  if (id == "openrouter" && openrouterAccounts.envKey() == null && selected != id) {
+    const minted = openrouterAccounts.mintedSecret()
+    if (minted != null && minted.trim() != "" && !openrouterAccounts.mintedExpired()) {
+      return minted.trim()
+    }
+  }
   if (id == "meta" && selected != id) {
     const muse = metaAccounts.museKey()
     if (muse != null) {
@@ -213,6 +219,22 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
   const env = named != null
   const stored = secrets.get(id)
   const saved = stored != null
+  if (id == "openrouter") {
+    const minted = openrouterAccounts.mintedSecret()
+    const expired = openrouterAccounts.mintedExpired()
+    const sends = minted != null && !expired && !env
+    let ranked: Slot[] = []
+    if (env && variable != null) {
+      ranked.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named), ranked: true })
+    }
+    if (minted != null) {
+      ranked.push({ kind: "oauth", label: "OAuth-minted key", identity: openrouterAccounts.mintedWords(), active: sends, tail: credentialIdentity.maskedKeyTail(minted), expired, note: expired ? openrouterAccounts.mintedExpiry() : env ? SHADOWED_BY_ENV : null, ranked: true })
+    }
+    if (saved) {
+      ranked.push({ kind: "api-key", label: "API key", identity: "", active: !env && !sends, tail: credentialIdentity.maskedKeyTail(stored), note: env ? SHADOWED_BY_ENV : sends ? "shadowed \u{2014} the OAuth-minted key wins" : null, ranked: true })
+    }
+    return ranked
+  }
   if (id == "moonshot") {
     const kimi = moonshotAccounts.row()
     const sends = kimi.held && !kimi.expired
@@ -316,6 +338,8 @@ door function forgot(id: string, kind: string): Outcome uses files, shell, secre
       huggingfaceAccounts.disconnectHuggingfaceOauth()
     } else if (id == "meta") {
       metaAccounts.disconnectMetaMuseCode()
+    } else if (id == "openrouter") {
+      openrouterAccounts.disconnectOpenrouterOauthKey()
     } else if (id == "nous") {
       nousOauth.clearStoredNousSignin()
     } else {
@@ -334,6 +358,9 @@ door function forgot(id: string, kind: string): Outcome uses files, shell, secre
   }
   if (kind != "api-key" && id == "huggingface") {
     return { note: "Hugging Face OAuth tokens dropped \u{2014} revoke the grant at huggingface.co \u{2192} Settings \u{2192} Connected applications to kill it server-side", mutated: true }
+  }
+  if (kind != "api-key" && id == "openrouter") {
+    return { note: "OpenRouter OAuth-minted key dropped locally \u{2014} delete it at openrouter.ai/settings/keys to end it server-side", mutated: true }
   }
   if (kind != "api-key" && id == "meta") {
     return { note: "Muse Code sign-in dropped \u{2014} the minted key and account token are cleared locally", mutated: true }
@@ -373,9 +400,10 @@ door function source(id: string): string uses secrets fails secrets.Exposed | se
   const kimi = (id == "moonshot" && moonshotAccounts.connected()) || (id == "huggingface" && huggingfaceAccounts.connected())
   const nous = id == "nous" && nousOauth.connected()
   const muse = id == "meta" && metaAccounts.connected()
-  const plan = kimi || nous || muse || (id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secrets.get(xaiOauth.REFRESH) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null)
-  const first = kimi || (nous ? nousOauth.wins() : muse ? metaAccounts.wins() : plan && !(saved && (id == "anthropic" ? oauthLifecycle.preferred() : id == "xai" ? xaiOauth.preferred() : openaiAccounts.preferred())))
-  const named = id == "huggingface" ? huggingfaceAccounts.HUGGINGFACE_SIGN_IN_LABEL : kimi ? moonshotAccounts.KIMI_SIGN_IN_LABEL : muse ? metaAccounts.MUSE_CODE_LABEL : nous ? nousOauth.NOUS_SIGN_IN_LABEL : id == "anthropic" ? "Claude subscription" : id == "xai" ? xaiAccounts.GROK_SUBSCRIPTION_LABEL : "ChatGPT subscription"
+  const minted = id == "openrouter" && openrouterAccounts.mintedSecret() != null
+  const plan = kimi || nous || muse || minted || (id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secrets.get(xaiOauth.REFRESH) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null)
+  const first = kimi || minted || (nous ? nousOauth.wins() : muse ? metaAccounts.wins() : plan && !(saved && (id == "anthropic" ? oauthLifecycle.preferred() : id == "xai" ? xaiOauth.preferred() : openaiAccounts.preferred())))
+  const named = minted ? openrouterAccounts.OAUTH_KEY_LABEL : id == "huggingface" ? huggingfaceAccounts.HUGGINGFACE_SIGN_IN_LABEL : kimi ? moonshotAccounts.KIMI_SIGN_IN_LABEL : muse ? metaAccounts.MUSE_CODE_LABEL : nous ? nousOauth.NOUS_SIGN_IN_LABEL : id == "anthropic" ? "Claude subscription" : id == "xai" ? xaiAccounts.GROK_SUBSCRIPTION_LABEL : "ChatGPT subscription"
   const grok = id == "xai" && plan && xaiOauth.subscribed()
   let found = grok ? named : stated
   for (const each of [grok ? stated : first ? named : "", saved ? "saved" : "", plan && !first && !grok ? named : ""]) {

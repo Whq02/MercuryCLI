@@ -51,7 +51,9 @@ function slotsOfStore(family: string, id: string, plan: string, email: string): 
     return out
   }
   for (const slot of found) {
-    if (slot.kind != "subscription") {
+    if (family == "openrouter" && slot.kind == "oauth") {
+      out.push({ family, id: "openrouter:oauth-key", name: "oauth", kind: "oauth", kindLabel: slot.label, identity: [slot.identity, slot.tail ?? ""].filter(part => part != "").join(" "), active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note })
+    } else if (slot.kind != "subscription") {
       out.push(keySlot(family, id, slot))
     } else if (family == "anthropic") {
       out.push({ family, id: "anthropic:subscription", name: "claude", kind: "oauth", kindLabel: "OAuth", identity: email == "" ? "signed in" : email, signInEmail: email == "" ? null : email, active: slot.active, envPinned: false, signedIn: true })
