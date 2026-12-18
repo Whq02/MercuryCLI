@@ -98,6 +98,7 @@ door function callRequest(given: json.Value, use: tool.Use): dialog.Part uses fi
 function invoke(name: string, given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random, secrets {
   const cwd = filesCwd.getCwd(use.seat)
   const startedAt = clock.now()
+  const input = lspSchemas.read(given)
   if (name == "LspRead" && input.operation == "check") {
     return projectChecked(lspSchemas.scoped(name, input), cwd, use, startedAt)
   }
@@ -114,35 +115,9 @@ function invoke(name: string, given: json.Value, use: tool.Use): dialog.Part use
   return { kind: "result", id: use.id, text: answer.result, failed: answer.outcome == "failed", toolUseResult: answer.output, effect }
 }
 
-function callTargets(input: lspSchemas.Input, cwd: string): string[] uses files, shell {
-  let out: string[] = []
-  let given: string[] = []
-  const filePath = input.filePath
-  if (filePath != null) {
-    given.push(filePath)
-  }
-  for (const path of input.paths ?? []) {
-    given.push(path)
-  }
-  const targetPath = input.targetPath
-  if (targetPath != null) {
-    given.push(targetPath)
-  }
-  const newPath = input.newPath
-  if (newPath != null) {
-    given.push(newPath)
-  }
-  for (const path of given) {
-    const expanded = filesPath.expandPath(path, cwd)
-    if (path != "" && !out.includes(expanded)) {
-      out.push(expanded)
-    }
-  }
-  return out
-}
 
 function projectChecked(input: lspSchemas.Input, cwd: string, use: tool.Use, startedAt: int): dialog.Part uses files, shell, screen, network, clock, random, secrets {
-  const checked = workspaceCheck.projectCheck(callTargets(input, cwd), cwd, use)
+  const checked = workspaceCheck.projectCheck(callTargets(input, use.seat), cwd, use)
   const output = lspCall.settled("check", checked.result, "", checked.outcome, checked.resultCount, checked.fileCount)
   const effect: dialog.ToolEffect = { outcome: checked.outcome == "failed" ? "failed" : checked.outcome == "indeterminate" ? "indeterminate" : "succeeded", operation: "lsp.check", changedPaths: [], evidence: checked.result.split("\n")[0].slice(0, 160), startedAt, completedAt: clock.now() }
   return { kind: "result", id: use.id, text: checked.result, failed: checked.outcome == "failed", toolUseResult: output, effect }
