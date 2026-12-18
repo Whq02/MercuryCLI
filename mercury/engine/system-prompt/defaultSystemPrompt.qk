@@ -17,24 +17,25 @@ function modelCurrencySection(): string {
   return `${prompts.MODEL_CURRENCY_NOTE} ${prompts.PROVIDER_SKILL_PRECEDENCE}`
 }
 
-function environmentLines(): string[] uses files, shell {
+function environmentLines(): string[] uses files, shell, clock {
   let lines: string[] = []
   lines.push(`Platform: ${platformName()}`)
+  lines.push(`Shell: ${shellRecord.shellLineWords()}`)
   lines.push(`OS Version: ${words.platformKernelLine()}`)
   return lines
 }
 
-function buildEnvBlock(modelId: string, agentId: string | null): string uses files, shell, random {
+function buildEnvBlock(modelId: string, agentId: string | null): string uses files, shell, random, clock {
   const env = prompts.envBlock([`Working directory: ${filesCwd.getCwd(agentId ?? "")}`, ...environmentLines()])
   const cutoff = factsCapabilities.getModelKnowledgeCutoff(modelId)
   return cutoff == null ? env : `${env}\n\n${prompts.knowledgeCutoffLine(cutoff)}`
 }
 
-function computeEnvInfo(modelId: string, agentId: string | null): string uses files, shell, random {
+function computeEnvInfo(modelId: string, agentId: string | null): string uses files, shell, random, clock {
   return `${buildEnvBlock(modelId, agentId)}\n\n${modelCurrencySection()}`
 }
 
-function computeSimpleEnvInfo(modelId: string): string uses files, shell, random {
+function computeSimpleEnvInfo(modelId: string): string uses files, shell, random, clock {
   let items: string[] = []
   if (routeLaw.declaredRouteOf(modelId) == "local") {
     items.push(prompts.localFilesItem(filesCwd.getOriginalCwd()))
@@ -76,7 +77,7 @@ function shortSeat(blocks: string[]): string[] {
   return out
 }
 
-function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, enabledToolNames: string[] | null, agentId: string | null): string[] uses files, shell, random {
+function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, enabledToolNames: string[] | null, agentId: string | null): string[] uses files, shell, random, clock {
   const filtered = existing.filter(block => block != "")
   const short = promptTier.promptTierOf(model) == "short" && (enabledToolNames == null || enabledToolNames.includes(crewBoard.CREW_BOARD_TOOL_NAME))
   let notes: string[] = []
@@ -96,7 +97,7 @@ function enhanceSystemPromptWithEnvDetails(existing: string[], model: string, en
   return [...(short ? shortSeat(filtered) : filtered), notesBlock, computeEnvInfo(model, agentId)]
 }
 
-function getSystemPrompt(toolNames: string[], model: string, entryPage: string | null): string[] uses files, shell, random {
+function getSystemPrompt(toolNames: string[], model: string, entryPage: string | null): string[] uses files, shell, random, clock {
   const stockLaw = runtimePosture.isUnattendedRun() ? mercuryContract.MERCURY_HEADLESS_CONSTITUTION : mercuryContract.MERCURY_CONSTITUTION
   const law = promptTier.mainSeatLaw(model, stockLaw)
   const liveHead = `Working directory: ${filesCwd.getOriginalCwd()}`
@@ -125,7 +126,7 @@ function getSystemPrompt(toolNames: string[], model: string, entryPage: string |
     dynamicBoundary: [],
     dynamicSpecs: specs,
     dynamicResolved: resolved,
-    wrapperSections: [],
+    wrapperSections: mercuryContract.getMercuryContractSections(),
     modeSections: [],
     antiSycSections: antiSycophancy.getAntiSycophancyAlwaysOnSection()
   }, processState.getSessionId())

@@ -1,0 +1,135 @@
+const RULES_ATTACHMENT = "operator_rules"
+
+type Row = { kind: "plain" | "attachment" | "rules" | "result", parts: dialog.Part[] }
+
+function rowKind(part: dialog.Part): string {
+  if (part.kind == "result") {
+    return "result"
+  }
+  if (part.kind == "text") {
+    const attachment = part.attachment ?? ""
+    if (attachment == RULES_ATTACHMENT) {
+      return "rules"
+    }
+    if (attachment != "") {
+      return "attachment"
+    }
+  }
+  return "plain"
+}
+
+function rowsOf(parts: dialog.Part[]): Row[] {
+  let rows: Row[] = []
+  for (const part of parts) {
+    const kind = rowKind(part)
+    const last = rows.length - 1
+    if (last >= 0 && (kind == "plain" || kind == "result") && rows[last].kind == kind) {
+      rows[last].parts.push(part)
+    } else if (kind == "result") {
+      rows.push({ kind: "result", parts: [part] })
+    } else if (kind == "attachment") {
+      rows.push({ kind: "attachment", parts: [part] })
+    } else if (kind == "rules") {
+      rows.push({ kind: "rules", parts: [part] })
+    } else {
+      rows.push({ kind: "plain", parts: [part] })
+    }
+  }
+  return rows
+}
+
+function resultsFirst(content: dialog.Part[]): dialog.Part[] {
+  let results: dialog.Part[] = []
+  let rest: dialog.Part[] = []
+  for (const part of content) {
+    if (part.kind == "result") {
+      results.push(part)
+    } else {
+      rest.push(part)
+    }
+  }
+  return [...results, ...rest]
+}
+
+function smooshed(result: dialog.Part, texts: string[]): dialog.Part | null {
+  if (result.kind != "result" || (result.images ?? []).length > 0 || result.blocks != null) {
+    return null
+  }
+  let run: string[] = []
+  for (const each of [result.text, ...texts]) {
+    const trimmed = each.trim()
+    if (trimmed != "") {
+      run.push(trimmed)
+    }
+  }
+  return { ...result, text: run.join("\n\n") }
+}
+
+function joined(content: dialog.Part[], row: Row): dialog.Part[] {
+  if (content.length == 0) {
+    return row.parts
+  }
+  const last = content[content.length - 1]
+  if (row.kind == "attachment" && last.kind == "result") {
+    let texts: string[] = []
+    for (const part of row.parts) {
+      if (part.kind == "text") {
+        texts.push(part.text)
+      }
+    }
+    const folded = smooshed(last, texts)
+    if (folded != null) {
+      return [...content.slice(0, content.length - 1), folded]
+    }
+  }
+  const first = row.parts[0]
+  if ((row.kind == "plain" || row.kind == "result") && last.kind == "text" && first.kind == "text") {
+    return resultsFirst([...content.slice(0, content.length - 1), { ...last, text: `${last.text}\n` }, ...row.parts])
+  }
+  return resultsFirst([...content, ...row.parts])
+}
+
+function dropEmptyTextBlocks(turn: dialog.Turn): dialog.Turn {
+  if (turn.role == "user") {
+    const kept = turn.parts.filter(part => part.kind != "text" || part.text != "")
+    if (kept.length == turn.parts.length && kept.length > 0) {
+      return turn
+    }
+    return { ...turn, parts: kept.length > 0 ? kept : [dialog.text(prompts.NO_CONTENT_MESSAGE)] }
+  }
+  if (turn.parts.length < 2) {
+    return turn
+  }
+  const kept = turn.parts.filter(part => part.kind != "text" || part.text.trim() != "")
+  return kept.length > 0 && kept.length != turn.parts.length ? { ...turn, parts: kept } : turn
+}
+
+function projectForAnthropic(history: dialog.Turn[]): dialog.Turn[] {
+  let out: dialog.Turn[] = []
+  for (const turn of history) {
+    if (turn.parts.length == 0) {
+      continue
+    }
+    const last = out.length - 1
+    if (turn.role != "user") {
+      out.push(turn)
+    } else if (last >= 0 && out[last].role == "user") {
+      let content = out[last].parts
+      for (const row of rowsOf(turn.parts)) {
+        content = joined(content, row)
+      }
+      out[last] = { ...out[last], parts: content }
+    } else {
+      let content: dialog.Part[] = []
+      for (const row of rowsOf(turn.parts)) {
+        content = joined(content, row)
+      }
+      out.push({ ...turn, parts: content })
+    }
+  }
+  return out.map(dropEmptyTextBlocks)
+}
+
+function requestConversationPlan(history: dialog.Turn[]): dialog.Turn[] {
+  return projectForAnthropic(history)
+}

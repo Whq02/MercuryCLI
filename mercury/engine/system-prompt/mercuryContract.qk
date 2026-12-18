@@ -31,3 +31,10 @@ function promptReplacementText(): string uses files, shell fails PromptLayers {
   }
   return files.read(path)
 }
+
+function getMercuryContractSections(): systemPromptComposer.NamedSection[] uses files, shell {
+  if (globalConfig.getGlobalConfig().responseProfile == "concise") {
+    return [{ name: "response-profile", text: prompts.RESPONSE_PROFILE_CONCISE }]
+  }
+  return []
+}

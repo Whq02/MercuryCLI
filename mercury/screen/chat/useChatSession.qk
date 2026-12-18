@@ -61,7 +61,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
     const ended = shellTaskState.drain("")
     let parts: dialog.Part[] = []
     for (const raw of ended) {
-      parts.push(dialog.text(prompts.backgroundFinished(raw)))
+      parts.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw), meta: true, attachment: "queued_command" })
     }
     request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request.history, ""), ...note.parts], at: clock.now() })
     makeRequest.opened(session, request.history)

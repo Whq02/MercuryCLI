@@ -33,10 +33,11 @@ function outsideMarkedPrefix(messages: dialog.Turn[]): int {
   return tail.kind == "text" && tail.text.startsWith(prompts.RULES_HEADING) ? 1 : 0
 }
 
-function wireParamsFor(target: route.Target, request: dialog.Request, road: anthropicClient.Road, summaries: bool): Wire uses files, shell, clock, random, secrets {
+function wireParamsFor(target: route.Target, given: dialog.Request, road: anthropicClient.Road, summaries: bool): Wire uses files, shell, clock, random, secrets {
   if (target.wire != "anthropic") {
-    return { request, display: null, cacheRequest: null, turnOwning: false, prefixKey: "" }
+    return { request: given, display: null, cacheRequest: null, turnOwning: false, prefixKey: "" }
   }
+  const request = { ...given, history: apiPlan.requestConversationPlan(driver.kept(given.history, target)) }
   const config = request.thinking == "" ? thinking.disabled() : thinking.sessionThinkingConfig()
   const display = thinkingDisplay.applyThinkingDisplay(target, road, config, summaries)
   const maxTokens = request.maxOutput == 0 ? factsCapabilities.getModelMaxOutputTokens(target.model).byDefault : request.maxOutput

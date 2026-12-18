@@ -82,5 +82,5 @@ function tailed(request: dialog.Request, rules: string): dialog.Request {
     return request
   }
   const last = request.history[count - 1]
-  return { ...request, history: [...request.history.slice(0, count - 1), { ...last, parts: [...last.parts, dialog.text(rules)] }] }
+  return { ...request, history: [...request.history.slice(0, count - 1), { ...last, parts: [...last.parts, { kind: "text", id: "", text: rules, meta: true, attachment: apiPlan.RULES_ATTACHMENT }] }] }
 }

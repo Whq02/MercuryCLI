@@ -1953,3 +1953,4 @@ function browserExtractionFailed(detail: string): string { return `Extraction fa
 function browserIncompleteInstallation(outputPath: string, executablePath: string): string { return `The browser folder (${outputPath}) exists but the executable (${executablePath}) is missing. An earlier install of this build probably did not finish. Delete ${outputPath} and install the browser again.` }
 function browserIncompleteBuild(buildId: string, buildDir: string): string { return `incomplete Chrome for Testing ${buildId} build at ${buildDir} (executable missing) \u{2014} run /browser remove ${buildId}, then provision again` }
 function browserAllProvidersFailed(buildId: string, message: string): string { return `All providers failed for chrome ${buildId}:\n  - DefaultProvider: ${message}` }
+const NO_CONTENT_MESSAGE = "(no content)"
