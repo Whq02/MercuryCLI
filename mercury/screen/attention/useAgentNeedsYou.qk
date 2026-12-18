@@ -1,0 +1,38 @@
+function latestAssistantText(history: dialog.Turn[]): string | null {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role != "assistant") {
+      continue
+    }
+    let text: string[] = []
+    for (const part of history[i].parts) {
+      if (part.kind == "text") {
+        text.push(part.text)
+      }
+    }
+    const joined = text.join("\n")
+    return joined.trim() != "" ? joined : null
+  }
+  return null
+}
+
+function turnBegan() uses shell, random {
+  if (agentStateHeuristic.agentNeedsYouEnabled()) {
+    agentNeedsYou.clearAgentStateVerdict(processState.getSessionId())
+  }
+}
+
+function turnEnded(history: dialog.Turn[], now: int) uses shell, random {
+  if (!agentStateHeuristic.agentNeedsYouEnabled()) {
+    return
+  }
+  const text = latestAssistantText(history)
+  if (text == null) {
+    return
+  }
+  const verdict = agentNeedsYou.classifyAgentState(text) catch {
+    return
+  }
+  if (verdict != null) {
+    agentNeedsYou.recordAgentStateVerdict(processState.getSessionId(), verdict, now)
+  }
+}

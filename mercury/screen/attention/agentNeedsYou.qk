@@ -1,0 +1,28 @@
+failure NotYet { asked: string }
+
+type RecordedVerdict = { verdict: agentStateHeuristic.AgentStateVerdict, at: int }
+
+let verdictBySession: Map<string, RecordedVerdict> = new Map()
+
+function classifyAgentState(assistantText: string): agentStateHeuristic.AgentStateVerdict | null uses shell fails NotYet {
+  const heuristic = agentStateHeuristic.classifyAgentStateHeuristic(assistantText)
+  if (heuristic == null) {
+    return null
+  }
+  if (flagRegistry.flagEnv("MERCURY_AGENT_NEEDS_YOU_LLM") != "1" || heuristic.source == "preclassify") {
+    return heuristic
+  }
+  fail NotYet { asked: "MERCURY_AGENT_NEEDS_YOU_LLM's model refinement waits for models/catalogue/utilityModel" }
+}
+
+door function recordAgentStateVerdict(sessionId: string, verdict: agentStateHeuristic.AgentStateVerdict, at: int) {
+  verdictBySession.set(sessionId, { verdict, at })
+}
+
+door function getAgentStateVerdict(sessionId: string): RecordedVerdict | null {
+  return verdictBySession.get(sessionId)
+}
+
+door function clearAgentStateVerdict(sessionId: string) {
+  verdictBySession.delete(sessionId)
+}
