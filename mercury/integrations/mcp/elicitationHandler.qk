@@ -91,7 +91,7 @@ function respond(key: string, action: string, content: json.Value) uses files, n
   if (asked == null) {
     return
   }
-  const chosen: string = action == "accept" || action == "decline" ? action : "cancel"
+  const chosen = action == "accept" || action == "decline" ? action : "cancel"
   if (asked.requestId == "") {
     settle(key, chosen)
     return

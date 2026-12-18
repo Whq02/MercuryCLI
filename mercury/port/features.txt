@@ -93,6 +93,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - an MCP server over HTTP or SSE · `"type": "http"` or `"sse"` in .mcp.json, or `--mcp` · integrations/mcp/mcpHttp.qk, client/mcpSse.qk · equal (189d3bc2: tool calls and the HTTP wire, on the SDK's streamable HTTP server and an SSE server)
 - a server's tools, prompts or resources changing while connected · its list_changed notice · integrations/mcp/mcpClient.qk · not seen
 - an MCP server's prompts as slash commands · /server:prompt · integrations/mcp/mcpPromptCommands.qk · not seen
+- an MCP server asking the user (elicitation: a form, or a URL to open) · a server's question during a tool call · integrations/mcp/elicitationHandler.qk · differs: no dialog in the chat yet (the screen's to draw); with nobody to answer, a run answers as today's (092a4347)
 
 ## Command line, settings, updates
 
