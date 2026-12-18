@@ -367,6 +367,7 @@ function askForPath(canonical: string, decision: ResolveResult, operation: strin
       }
     } else {
       suggestions.push(editGrant(decision.resolvedPath))
+      suggestions.push({ type: "setMode", destination: "session", mode: "flow" })
     }
   }
   const asked: permissions.PermissionResult = { behavior: "ask", message, decisionReason: decision.reason ?? { type: "workingDir", reason: message } }
@@ -459,7 +460,7 @@ function checkPathConstraints(parsed: powershellParser.ParsedPowerShellCommand, 
       }
       if (firstAsk == null) {
         const asked: permissions.PermissionResult = { behavior: "ask", message, decisionReason: reason ?? { type: "workingDir", reason: message } }
-        firstAsk = decision.resolvedPath != "" ? { ...asked, suggestions: [editGrant(decision.resolvedPath)] } : asked
+        firstAsk = decision.resolvedPath != "" ? { ...asked, suggestions: [editGrant(decision.resolvedPath), { type: "setMode", destination: "session", mode: "flow" }] } : asked
       }
     }
   }

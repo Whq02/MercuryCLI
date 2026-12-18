@@ -89,7 +89,7 @@ function applyPermissionUpdate(context: permissions.ToolPermissionContext, updat
         modeTransitions.recordModeTransition(context.mode, update.mode, road, `setMode at the ${update.destination} scope`)
       }
       debugLog.logForDebugging(`permission update setMode \u{2192} ${update.mode} (${update.destination})`, "debug")
-      return { ...context, mode: update.mode }
+      return { ...permissionSetup.transitionPermissionMode(context.mode, update.mode, context), mode: update.mode }
     }
   }
 }
