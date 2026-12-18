@@ -430,12 +430,6 @@ function modeWithinCeiling(mode: string, ceiling: string): bool {
   if (mode == ceiling || ceiling == "sovereign") {
     return true
   }
-  if (mode == "apollo") {
-    return true
-  }
-  if (ceiling == "implement") {
-    return mode == "default" || mode == "dontAsk"
-  }
   return ceiling == "default" && mode == "dontAsk"
 }
 
