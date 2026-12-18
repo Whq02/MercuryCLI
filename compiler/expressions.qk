@@ -237,6 +237,9 @@ function fit(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expe
   if (expected == 0 || actual == expected) {
     return true
   }
+  if (actual == typekey.list(t, typekey.NONE) && t.forms[typekey.base(t, expected)] == typekey.LIST && lists.settle(t, id, typekey.base(t, expected))) {
+    return fit(t, b, id, typekey.base(t, expected), expected)
+  }
   if (actual == typekey.INT && (expected == typekey.FLOAT || expected == t.nulls[typekey.FLOAT])) {
     const scalar = (t.nodes[id].m & 15) == builtin.UNBOX
     ast.convert(t, id, expected == typekey.FLOAT ? scalar ? builtin.UNBOX_WIDE : builtin.WIDEN : scalar ? builtin.UNBOX_WIDE_BOX : builtin.WIDE_BOX)

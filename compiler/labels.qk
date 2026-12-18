@@ -1,0 +1,91 @@
+function loop(mut t: schema.Tree): int {
+  const at = t.cursor
+  const name = syntax.text(t)
+  syntax.advance(t, 2)
+  const made = stmtparse.form(t)
+  if (t.error != "" || made < 0) {
+    return made
+  }
+  const parts = t.nodes[made].kids
+  const target = t.nodes[made].tag == tag.BLOCK && parts.length > 0 ? parts[parts.length - 1] : made
+  const kind = t.nodes[target].tag
+  if (kind != tag.WHILE_STMT && kind != tag.FOR_STMT && kind != tag.FOR_OF) {
+    diag.bad(t, at, "put the label " + name + " before a loop")
+    return made
+  }
+  const used = jumps(t, target, name, at, 0, 0)
+  let items: int[] = []
+  if ((used & 1) != 0) {
+    items.push(ast.at(t, tag.LET_DECL, flag(1, name), at, [-1, ast.leaf(t, tag.BOOL_LIT, "false", at)]))
+  }
+  if ((used & 2) != 0) {
+    items.push(ast.at(t, tag.LET_DECL, flag(2, name), at, [-1, ast.leaf(t, tag.BOOL_LIT, "false", at)]))
+  }
+  if (items.length == 0) {
+    return made
+  }
+  pairs.spill(t, items, made)
+  return ast.branch(t, tag.BLOCK, at, items)
+}
+
+function flag(bit: int, name: string): string {
+  return (bit == 1 ? "break " : "continue ") + name
+}
+
+function read(mut t: schema.Tree, at: int, bit: int, name: string): int {
+  return ast.at(t, tag.NAME, flag(bit, name), at, t.emptyKids)
+}
+
+function write(mut t: schema.Tree, at: int, bit: int, name: string, value: string): int {
+  return ast.at(t, tag.ASSIGN, "=", at, [read(t, at, bit, name), ast.leaf(t, tag.BOOL_LIT, value, at)])
+}
+
+function leave(mut t: schema.Tree, at: int, test: int, steps: int[]): int {
+  return ast.branch(t, tag.IF_STMT, at, [test, ast.branch(t, tag.BLOCK, at, steps), -1])
+}
+
+function jumps(mut t: schema.Tree, id: int, name: string, at: int, depth: int, loops: int): int {
+  let used = 0
+  let next: int[] = []
+  let changed = false
+  for (const kid of t.nodes[id].kids) {
+    const kind = kid < 0 ? 0 : t.nodes[kid].tag
+    if ((kind == tag.BREAK_STMT || kind == tag.CONTINUE_STMT) && t.nodes[kid].text == name) {
+      const bit = kind == tag.BREAK_STMT ? 1 : 2
+      t.nodes[kid].text = ""
+      if (bit == 1 ? depth > 0 : loops > 0) {
+        used = used | bit
+        changed = true
+        next.push(write(t, at, bit, name, "true"))
+        t.nodes[kid].tag = tag.BREAK_STMT
+      }
+      next.push(kid)
+    } else if (kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.FOR_OF || kind == tag.SWITCH_STMT) {
+      const inner = jumps(t, kid, name, at, depth + 1, loops + (kind == tag.SWITCH_STMT ? 0 : 1))
+      next.push(kid)
+      used = used | inner
+      changed = changed || inner != 0
+      if (inner != 0 && depth > 0) {
+        const test = inner == 3 ? ast.put(t, tag.BINARY, "||", -1, t.tokens[at] >> 24, [read(t, at, 1, name), read(t, at, 2, name)]) : read(t, at, inner, name)
+        next.push(leave(t, at, test, [ast.leaf(t, tag.BREAK_STMT, "", at)]))
+      }
+      if ((inner & 1) != 0 && depth == 0) {
+        next.push(leave(t, at, read(t, at, 1, name), [ast.leaf(t, tag.BREAK_STMT, "", at)]))
+      }
+      if ((inner & 2) != 0 && depth == 0) {
+        next.push(leave(t, at, read(t, at, 2, name), [write(t, at, 2, name, "false"), ast.leaf(t, tag.CONTINUE_STMT, "", at)]))
+      }
+    } else {
+      if (kid >= 0 && kind != tag.ARROW && kind != tag.FN) {
+        used = used | jumps(t, kid, name, at, depth, loops)
+      }
+      next.push(kid)
+    }
+  }
+  if (changed && t.nodes[id].tag != tag.BLOCK) {
+    diag.bad(t, at, "put the jump to " + name + " and the loops around it in braces")
+  } else if (changed) {
+    t.nodes[id].kids = next
+  }
+  return used
+}

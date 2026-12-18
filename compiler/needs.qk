@@ -1,5 +1,6 @@
 const ALL = "*"
 const FAULT = "rt_job.Fault"
+const THROWN = "rt_job.Error"
 
 function settle(mut t: schema.Tree, mut b: schema.Table, fn: int) {
   const sound = b.error == ""
@@ -342,7 +343,7 @@ function escape(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<s
         continue
       }
       const name = cover(t, b, fn, id, failure)
-      const param = name == "" || !doorFailure(name) ? -1 : t.nodes[fn].tag == tag.ARROW ? callback(b, fn) : entry.isMain(t, fn) ? -1 : fn
+      const param = name == "" || !doorFailure(name) && failure != THROWN ? -1 : t.nodes[fn].tag == tag.ARROW ? callback(b, fn) : entry.isMain(t, fn) ? -1 : fn
       if (name != "" && (param < 0 || !infer(t, b, param, failure)) && ` | ${all} | `.indexOf(` | ${name} | `) < 0) {
         all = all == "" ? name : `${all} | ${name}`
       }

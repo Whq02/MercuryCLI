@@ -51,22 +51,16 @@ function unwritten(): int {
 }
 
 function unread(text: int): int {
-  rt_screen.cooked(heap())
-  rt_stream.send(2, literal("not a number: \"") + layout.TEXT, 15)
-  rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
-  rt_stream.send(2, literal("\"\n") + layout.TEXT, 2)
-  return rt_os.leave(70)
+  const h = heap()
+  return rt_fault.raise(h, rt_text.join(h, literal("not a number: "), rt_text.quote(h, text)), 0, rt_fault.sp())
 }
 
 function unset(value: int, name: int): int {
   if (value != 0) {
     return value
   }
-  rt_screen.cooked(heap())
-  rt_stream.send(2, literal("not set: ") + layout.TEXT, 9)
-  rt_stream.send(2, name + layout.TEXT, load(name + layout.LENGTH))
-  rt_stream.send(2, literal("\n") + layout.TEXT, 1)
-  return rt_os.leave(70)
+  const h = heap()
+  return rt_fault.raise(h, rt_text.join(h, literal("not set: "), name), 0, rt_fault.sp())
 }
 
 function some(value: int): int {

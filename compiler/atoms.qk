@@ -245,6 +245,13 @@ function spelled(t: schema.Tree, id: int): string {
 }
 
 function entry(mut t: schema.Tree): int {
+  if (syntax.eat(t, lex.LB)) {
+    const key = exprparse.expr(t, 0)
+    syntax.want(t, lex.RB)
+    syntax.want(t, lex.COLON)
+    const value = exprparse.expr(t, 0)
+    return t.error != "" ? value : ast.add(t, tag.ENTRY, "", (t.nodes[key].tok >> 3 << 3) | tokenkind.ID, [value, key])
+  }
   const label = syntax.text(t)
   const quoted = syntax.kind(t) == tokenkind.STRING
   const at = quoted ? syntax.take(t) : (t.tokens[t.cursor + 1] & 16777215) == lex.COLON ? syntax.field(t) : syntax.name(t)

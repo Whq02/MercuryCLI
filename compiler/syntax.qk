@@ -400,7 +400,6 @@ function foreign(word: string): string {
     case "declare": return "remove declare: nothing outside the tree can be named"
     case "namespace":
     case "module": return `remove the ${word}: a file's base name is its namespace`
-    case "throw": return "write fail Broken { message }, with type Broken = { message: string }: there is no throw"
   }
   return ""
 }

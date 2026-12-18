@@ -26,6 +26,11 @@ function check(mut t: schema.Tree, mut b: schema.Table) {
   }
 }
 
+function aimless(t: schema.Tree, id: int): string {
+  const name = t.nodes[id].text
+  return `label a loop around this ${name}, as in ${name}: while (more) { }: no loop here is named ${name}`
+}
+
 function judge(mut t: schema.Tree, mut b: schema.Table, id: int) {
   const count = b.locals.length
   const params = t.nodes[id].kids[0]
@@ -136,13 +141,13 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
     case tag.SWITCH_STMT:
       return choose(t, b, s, id)
     case tag.BREAK_STMT:
-      if (s.loops + s.switches == 0) {
-        diag.reject(t, b, id, "put break inside a loop or a switch")
+      if (s.loops + s.switches == 0 || t.nodes[id].text != "") {
+        diag.reject(t, b, id, t.nodes[id].text != "" ? aimless(t, id) : "put break inside a loop or a switch")
       }
       return 2
     case tag.CONTINUE_STMT:
-      if (s.loops == 0) {
-        diag.reject(t, b, id, "put continue inside a loop")
+      if (s.loops == 0 || t.nodes[id].text != "") {
+        diag.reject(t, b, id, t.nodes[id].text != "" ? aimless(t, id) : "put continue inside a loop")
       }
       return 0
     case tag.RETURN_STMT:
@@ -198,7 +203,11 @@ function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   const annotation = t.nodes[id].kids[0]
   const value = t.nodes[id].kids[1]
   const declared = annotation == -1 ? floats.local(t, id, given) : typekey.resolve(t, b, annotation, s.module)
-  const actual = t.nodes[value].tag == tag.UNARY && t.nodes[value].text == "catch" ? outcomes.declare(t, b, s, value, annotation) : records.initial(t, b, s, value, declared)
+  const bare = declared == 0 && id != s.fn && t.nodes[value].tag == tag.LIST_LIT && t.nodes[value].kids.length == 0
+  if (bare) {
+    t.nodes[value].ty = typekey.list(t, typekey.NONE)
+  }
+  const actual = bare ? t.nodes[value].ty : t.nodes[value].tag == tag.UNARY && t.nodes[value].text == "catch" ? outcomes.declare(t, b, s, value, annotation) : records.initial(t, b, s, value, declared)
   const ty = declared == 0 ? actual : declared
   if (id == s.fn) {
     t.nodes[id].ty = ty
@@ -308,6 +317,9 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     return
   }
   const ty = place.reach(t, b, s, destination, true, op)
+  if (b.error == "" && t.nodes[destination].tag == tag.INDEX && t.nodes[t.nodes[destination].kids[0]].ty == typekey.list(t, typekey.NONE)) {
+    diag.reject(t, b, destination, "give the empty list a type, as in let xs: int[] = []")
+  }
   let operand = ty
   if (t.forms[ty] == typekey.OPTIONAL) {
     const key = nulls.key(t, s, destination)
@@ -328,7 +340,11 @@ function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
     diag.reject(t, b, id, `use ${op} on ${takes}, not ${t.types[operand]}${fix}`)
   }
   let value = t.nodes[id].kids[1]
-  const given = expressions.infer(t, b, s, value, op == "+=" && operand == typekey.STRING ? 0 : operand)
+  const bare = op == "=" && operand == typekey.list(t, typekey.NONE)
+  const given = expressions.infer(t, b, s, value, bare || op == "+=" && operand == typekey.STRING ? 0 : operand)
+  if (bare && b.error == "" && (t.forms[given] != typekey.LIST || !lists.settle(t, destination, given))) {
+    diag.reject(t, b, value, "give the empty list a type, as in let xs: int[] = []")
+  }
   if (op == "+=" && operand == typekey.STRING && typekey.scalar(given)) {
     value = expressions.text(t, value)
     t.nodes[id].kids = [destination, value]
@@ -518,7 +534,13 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     scopes.bind(t, b, s, handler, typekey.id(t, b, keys.join(" or ")))
     t.nodes[handler].ref = body
     const handled = ast.catchBody(t, handler)
+    const clean = b.error == ""
     const out = walk(t, b, s, handled)
+    if (clean && b.error != "" && keys.length == 0 && b.deferred < 0 && b.pending.length == 0) {
+      b.deferred = handler
+      b.pending = b.needed.slice(start - 2, limit)
+      return 1
+    }
     paths = paths | out
     if ((out & 1) == 1 && t.nodes[body].tag != tag.BLOCK && t.nodes[body].tag != tag.CALL_STMT && t.nodes[body].tag != tag.RETURN_STMT) {
       diag.reject(t, b, handled, "end the catch with return, fail, continue or break")

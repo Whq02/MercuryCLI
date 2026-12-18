@@ -19,8 +19,7 @@ function value(ptr: int, at: int): int {
 function spot(ptr: int, key: int): int {
   const entry = load(rt_hash.find(ptr, key, 0))
   if (entry == 0) {
-    rt_fail.say(0x20676e697373696d, 0xa79656b, 0, 12)
-    return rt_os.leave(70)
+    return rt_fault.raise(heap(), literal("missing key"), 0, rt_fault.sp())
   }
   return load(ptr + layout.VALUES) + (entry & 4294967295) * 8 - 8
 }

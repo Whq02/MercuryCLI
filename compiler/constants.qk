@@ -48,8 +48,8 @@ function failing(t: schema.Tree, b: schema.Table, id: int, mut found: int[]) {
   }
 }
 
-function refusal(t: schema.Tree, b: schema.Table, unit: int, wrong: int): string {
-  const shape = "a top-level const is a literal, another top-level const, or a call of a named function that uses no door"
+function refusal(t: schema.Tree, b: schema.Table, unit: int, wrong: int, fixed: bool): string {
+  const shape = `a top-level ${fixed ? "const" : "let"} ${fixed ? "is" : "starts as"} a literal, ${fixed ? "another" : "a"} top-level const, or a call of a named function that uses no door${fixed ? "" : " and fails nothing"}`
   const said = t.nodes[wrong].tag == tag.CALL ? t.nodes[wrong].kids[0] : wrong
   const from = t.nodes[said].tag == tag.MEMBER ? t.nodes[said].kids[0] : -1
   if (from >= 0 && t.nodes[from].tag == tag.NAME && bindings.meant(t, from) < 0 && !t.doors.spaces.has(t.nodes[from].text)) {
@@ -61,6 +61,9 @@ function refusal(t: schema.Tree, b: schema.Table, unit: int, wrong: int): string
   const callee = named(t, b, unit, t.nodes[wrong].kids[0])
   if (callee < 0) {
     return `call a named function here, as in const WORD = words.read("a b"): ${shape}`
+  }
+  if (reaching(t, callee) == "") {
+    return `call a function that fails nothing here, or catch what ${t.nodes[callee].text} fails with inside a function: ${shape}`
   }
   return `call a function that uses no door here: ${t.nodes[callee].text} ${reaching(t, callee)}`
 }

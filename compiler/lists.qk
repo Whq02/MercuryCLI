@@ -4,20 +4,52 @@ function push(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
   if (args.length == 0) {
     diag.reject(t, b, id, "push at least one item, as in xs.push(x)")
   }
+  let held = ty
   for (const arg of args) {
-    if (t.nodes[arg].tag == tag.ENTRY) {
-      expressions.infer(t, b, s, t.nodes[arg].kids[0], ty)
+    const spread = t.nodes[arg].tag == tag.ENTRY
+    if (held == typekey.list(t, typekey.NONE)) {
+      const found = expressions.infer(t, b, s, spread ? t.nodes[arg].kids[0] : arg, 0)
+      const made = spread || found == 0 || found == typekey.NONE || found == typekey.VOID ? found : typekey.list(t, found)
+      if (b.error == "" && (t.forms[made] != typekey.LIST || !settle(t, t.nodes[t.nodes[id].kids[0]].kids[0], made))) {
+        diag.reject(t, b, arg, "give the empty list a type, as in let xs: int[] = []")
+      }
+      held = made
+    } else if (spread) {
+      expressions.infer(t, b, s, t.nodes[arg].kids[0], held)
     } else {
-      expressions.infer(t, b, s, arg, typekey.element(t, ty))
+      expressions.infer(t, b, s, arg, typekey.element(t, held))
     }
   }
   return typekey.VOID
 }
 
-function concat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, ty: int): int {
+function settle(mut t: schema.Tree, id: int, ty: int): bool {
+  const decl = t.nodes[id].tag == tag.NAME ? t.nodes[id].ref : -1
+  if (decl < 0 || t.nodes[decl].tag != tag.LET_DECL && t.nodes[decl].tag != tag.CONST_DECL || t.nodes[decl].ty != ty && t.nodes[decl].ty != typekey.list(t, typekey.NONE)) {
+    return false
+  }
+  t.nodes[decl].ty = ty
+  t.nodes[t.nodes[decl].kids[1]].ty = ty
+  t.nodes[id].ty = ty
+  return true
+}
+
+function concat(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, held: int): int {
   t.nodes[id].target = builtin.CONCAT
+  let ty = held
+  const first = ast.tail(t, id, 1)
+  if (held == typekey.list(t, typekey.NONE) && first.length > 0 && t.nodes[first[0]].tag != tag.ENTRY) {
+    const found = expressions.infer(t, b, s, first[0], 0)
+    ty = found == 0 || found == typekey.NONE || found == typekey.VOID || t.forms[found] == typekey.LIST ? found : typekey.list(t, found)
+    if (b.error == "" && (t.forms[ty] != typekey.LIST || !settle(t, t.nodes[t.nodes[id].kids[0]].kids[0], ty))) {
+      diag.reject(t, b, first[0], "give the empty list a type, as in let xs: int[] = []")
+    }
+    if (b.error != "") {
+      return 0
+    }
+  }
   const item = typekey.element(t, ty)
-  for (const arg of ast.tail(t, id, 1)) {
+  for (const arg of ast.tail(t, id, held == ty ? 1 : 2)) {
     const kind = t.nodes[arg].tag
     if (kind == tag.ENTRY) {
       diag.reject(t, b, arg, "pass concat each list or item, not a spread")

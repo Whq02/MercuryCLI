@@ -10,7 +10,7 @@ function finish(mut t: schema.Tree, mut b: schema.Table, build: bool) {
     const fixed = t.nodes[id].tag == tag.GLOBAL
     const wrong = literal(t, b, unit, kids[1], fixed)
     if (wrong >= 0) {
-      diag.reject(t, b, wrong, fixed ? constants.refusal(t, b, unit, wrong) : "write a literal here: a top-level let starts as a literal")
+      diag.reject(t, b, wrong, constants.refusal(t, b, unit, wrong, fixed))
       return
     }
     let s = scopes.empty(t, id, unit)
@@ -77,15 +77,15 @@ function literal(mut t: schema.Tree, b: schema.Table, unit: int, id: int, fixed:
   }
   const kind = t.nodes[id].tag
   const decl = constants.named(t, b, unit, id)
-  if (kind == tag.ARROW || decl >= 0 && (constants.callable(t, decl) || fixed && t.nodes[decl].tag == tag.GLOBAL)) {
+  if (kind == tag.ARROW || decl >= 0 && (constants.callable(t, decl) || t.nodes[decl].tag == tag.GLOBAL)) {
     return -1
   }
-  if (fixed && kind == tag.CALL) {
+  if (kind == tag.CALL) {
     const callee = constants.named(t, b, unit, t.nodes[id].kids[0])
     if (callee < 0 && t.nodes[t.nodes[id].kids[0]].tag == tag.NAME && t.nodes[t.nodes[id].kids[0]].text == "carried") {
       return -1
     }
-    if (callee < 0 || constants.reaching(t, callee) != "") {
+    if (callee < 0 || constants.reaching(t, callee) != "" || !fixed && needs.failures(t, callee).length > 0) {
       return id
     }
   } else if ((kind < tag.INTEGER || kind > tag.MAP_LIT) && kind != tag.FLOAT_LIT) {

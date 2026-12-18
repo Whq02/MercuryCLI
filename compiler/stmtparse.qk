@@ -37,7 +37,9 @@ function clause(mut t: schema.Tree): int {
   if (syntax.sees(t, lex.SEMI) && (t.tokens[t.cursor + 1] & 16777215) == lex.ELSE) {
     syntax.advance(t, 1)
   }
-  return ast.branch(t, tag.BLOCK, at, [only])
+  let items: int[] = []
+  pairs.spill(t, items, only)
+  return ast.branch(t, tag.BLOCK, at, items)
 }
 
 function open(t: schema.Tree): bool {
@@ -51,6 +53,12 @@ function form(mut t: schema.Tree): int {
   }
   if (syntax.text(t) == "do" && (t.tokens[t.cursor + 1] & 16777215) == lex.LC) {
     return repeat(t)
+  }
+  if ((t.tokens[t.cursor + 1] & 16777215) == lex.COLON && !scopes.reserved(syntax.text(t))) {
+    return labels.loop(t)
+  }
+  if (syntax.text(t) == "throw" && (t.tokens[t.cursor + 1] & 16777215) != lex.ASSIGN && (t.tokens[t.cursor + 1] & 16777215) != lex.DOT) {
+    return thrown(t)
   }
   switch ((t.tokens[t.cursor] & 16777215)) {
     case lex.CONST:
@@ -66,7 +74,11 @@ function form(mut t: schema.Tree): int {
     case lex.BREAK:
     case lex.CONTINUE:
       const which = syntax.take(t)
-      return ast.leaf(t, (t.tokens[which] & 16777215) == lex.BREAK ? tag.BREAK_STMT : tag.CONTINUE_STMT, "", which)
+      const aimed = syntax.kind(t) == tokenkind.ID && !syntax.fresh(t) && !scopes.reserved(syntax.text(t)) ? syntax.text(t) : ""
+      if (aimed != "") {
+        syntax.advance(t, 1)
+      }
+      return ast.leaf(t, (t.tokens[which] & 16777215) == lex.BREAK ? tag.BREAK_STMT : tag.CONTINUE_STMT, aimed, which)
     case lex.RETURN:
       const at = syntax.take(t)
       return ast.branch(t, tag.RETURN_STMT, at, [syntax.more(t) ? exprparse.expr(t, 0) : -1])
@@ -183,6 +195,23 @@ function choice(mut t: schema.Tree): int {
   }
   syntax.want(t, lex.RC)
   return ast.branch(t, tag.SWITCH_STMT, at, arms)
+}
+
+function thrown(mut t: schema.Tree): int {
+  const at = syntax.take(t)
+  if (!syntax.eat(t, lex.NEW)) {
+    return ast.branch(t, tag.FAIL_STMT, at, [-1, exprparse.expr(t, 0)])
+  }
+  const start = t.cursor
+  const word = syntax.text(t)
+  let typeNode = declparse.typeName(t)
+  if (word == "TypeError" || word == "RangeError" || word == "SyntaxError") {
+    typeNode = ast.leaf(t, tag.TYPE_NAME, "Error", start)
+  }
+  syntax.want(t, lex.LP)
+  const message = syntax.sees(t, lex.RP) ? ast.leaf(t, tag.STRING_LIT, "", start) : exprparse.expr(t, 0)
+  syntax.want(t, lex.RP)
+  return ast.branch(t, tag.FAIL_STMT, at, [typeNode, ast.branch(t, tag.RECORD_LIT, start, [ast.at(t, tag.ENTRY, "message", at, [message])])])
 }
 
 function failure(mut t: schema.Tree): int {
