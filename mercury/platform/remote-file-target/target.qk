@@ -472,3 +472,25 @@ function remoteRuleCandidates(path: string, behavior: string): string[] | null {
   }
   return out
 }
+
+function remoteSearchRoot(path: string | null, pattern: string): { root: string, pattern: string } | null {
+  if (path != null && isRemotePath(path)) {
+    return { root: path, pattern }
+  }
+  if (!isRemotePath(pattern)) {
+    return null
+  }
+  const slash = pattern.indexOf("/", pattern.indexOf("://") + 3)
+  if (slash == -1) {
+    return { root: pattern, pattern: "*" }
+  }
+  let wild = -1
+  for (let i = slash; i < pattern.length && wild == -1; i += 1) {
+    if (pattern[i] == "*" || pattern[i] == "?" || pattern[i] == "[" || pattern[i] == "{") {
+      wild = i
+    }
+  }
+  const cut = pattern.lastIndexOf("/", wild == -1 ? pattern.length : wild)
+  const rest = pattern.slice(cut + 1)
+  return { root: cut == slash ? pattern.slice(0, slash + 1) : pattern.slice(0, cut), pattern: rest == "" ? "*" : rest }
+}

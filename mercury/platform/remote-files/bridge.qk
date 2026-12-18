@@ -1,0 +1,970 @@
+const HOSTS_ONLY_IN_READ = "ssh:// alone is the list of hosts, which Read shows; a search needs a host: ssh://<host>/<folder>."
+const HOSTS_NOT_A_FILE = "ssh:// alone is the list of hosts, which Read shows; Write and Edit need a file: ssh://<host>/<path>."
+const READ_RULE_TOOLS = ["Glob", "NotebookRead", "Read"]
+const IGNORE_FILES = [".gitignore", ".ignore", ".rgignore"]
+const VCS_FOLDERS = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"]
+const SNIFFED_ABOVE = 1048576
+
+failure RemoteRefused { message: string }
+
+type Validation = { result: bool, message: string, errorCode: int }
+
+type RemoteAsk = ((path: string) => permissions.PermissionResult uses files, shell, clock, random, screen) | null
+
+type Gated = { here: bool, spellings: string[][] }
+
+type RemoteRead = { kind: "hosts" | "folder" | "file", path: string, content: string, numLines: int, names: string[] | null, failure: string, size: int, lead: string, ranges: string[] | null }
+
+type RemoteWriteTarget = { path: string, kind: string, size: int, target: target.RemoteTarget, here: bool }
+
+type RemoteFound = { sum: string, mode: string | null }
+
+type WholeText = { content: string, rawContent: string, encoding: syncFileRead.Encoding, lineEndings: syncFileRead.LineEndingType, losslessDecode: bool, mtimeMs: int, found: RemoteFound }
+
+type WrittenText = { finalContent: string, diverged: bool, mtimeMs: int, generation: string }
+
+type Held = { leaf: ops.RemoteLeaf, local: string }
+
+type RemoteMirror = { dir: string, host: string, deeper: bool, ripgrep: bool, rules: permissions.ToolPermissionContext, base: string, rootLocal: string, shown: string, authority: target.RemoteAuthority, held: Map<string, Held>, remoteOf: Map<string, string>, escaped: Map<string, string>, fetched: string[] }
+
+type Pulled = { files: int, bytes: int }
+
+function emptyInput(): json.Value {
+  let input: Map<string, json.Value> = new Map()
+  return input
+}
+
+function namesRemoteRule(rule: string): bool {
+  const open = rule.indexOf("(")
+  if (open == -1) {
+    return false
+  }
+  let at = open + 1
+  while (at < rule.length && (rule[at] == " " || rule[at] == "\t" || rule[at] == "\n" || rule[at] == "\r")) {
+    at += 1
+  }
+  return rule.slice(at, at + 6).toLowerCase() == "ssh://"
+}
+
+function remoteRulePatterns(rules: permissions.ToolPermissionContext): string[] {
+  let patterns: string[] = []
+  for (const bySource of [rules.alwaysAllowRules, rules.alwaysDenyRules, rules.alwaysAskRules]) {
+    for (const list of bySource.values()) {
+      for (const rule of list) {
+        if (!namesRemoteRule(rule)) {
+          continue
+        }
+        const content = permissionRuleParser.permissionRuleValueFromString(rule).ruleContent
+        if (content != null) {
+          patterns.push(...ruleBraces.expandRuleBraces(content, true))
+        }
+      }
+    }
+  }
+  return patterns
+}
+
+function resolveNames(rules: permissions.ToolPermissionContext, authority: target.RemoteAuthority) uses files, shell, clock {
+  let named: Map<string, target.RemoteAuthority> = new Map()
+  named.set(target.authorityText(authority), authority)
+  for (const pattern of remoteRulePatterns(rules)) {
+    const strict = target.remoteRuleAuthority(pattern)
+    if (strict != null) {
+      named.set(target.authorityText(strict), strict)
+    }
+  }
+  for (const one of named.values()) {
+    try {
+      connection.resolveRemoteAuthority(one)
+    } catch {
+    }
+  }
+}
+
+function judge(toolName: string, path: string, input: json.Value, rules: permissions.ToolPermissionContext, toolType: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const tool: filesystem.ToolLike = { name: toolName, path }
+  return toolType == "read" ? filesystem.checkReadPermissionForTool(tool, input, rules) : filesystem.checkWritePermissionForTool(tool, input, rules, null)
+}
+
+function remoteValidation(written: string, also: string | null, toolType: string, verb: string, rules: permissions.ToolPermissionContext, hostList: bool): Validation uses files, shell {
+  let parsed: target.RemoteTarget | null = null
+  try {
+    parsed = target.parseRemotePath(written)
+    if (also != null) {
+      target.parseRemotePath(also)
+    }
+  } catch (e: target.RemotePathError) {
+    return { result: false, message: e.message, errorCode: 1 }
+  }
+  if (parsed == null) {
+    return hostList ? { result: true, message: "", errorCode: 0 } : { result: false, message: toolType == "edit" ? HOSTS_NOT_A_FILE : HOSTS_ONLY_IN_READ, errorCode: 1 }
+  }
+  for (const form of also == null ? [written] : [written, also]) {
+    const denied = filesystem.matchingRuleForInput(form, rules, toolType, "deny")
+    if (denied != null) {
+      return { result: false, message: ruleReason.ruleSentence(`${verb} ${written.trim()}`, "deny", denied), errorCode: 1 }
+    }
+  }
+  return { result: true, message: "", errorCode: 0 }
+}
+
+function hostListPermission(input: json.Value, rules: permissions.ToolPermissionContext): permissions.PermissionResult uses files, shell, random {
+  const decision = filesystem.checkReadPermissionForTool({ name: "Read", path: hosts.sshUserConfigPath() }, input, rules)
+  const reason = decision.decisionReason
+  if (decision.behavior != "ask" || reason == null || reason.type != "workingDir") {
+    return decision
+  }
+  return { ...decision, decisionReason: { type: "workingDir", reason: "the host list is read from ~/.ssh/config" }, suggestions: [] }
+}
+
+function remotePermission(toolName: string, written: string, also: string | null, input: json.Value, rules: permissions.ToolPermissionContext, toolType: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  let parsed: target.RemoteTarget | null = null
+  try {
+    parsed = target.parseRemotePath(written)
+  } catch (e: target.RemotePathError) {
+    return { behavior: "deny", message: e.message, decisionReason: { type: "other", reason: e.message } }
+  }
+  if (parsed == null) {
+    return hostListPermission(input, rules)
+  }
+  let decisions: permissions.PermissionResult[] = []
+  for (const form of also == null ? [written] : [written, also]) {
+    decisions.push(judge(toolName, form, input, rules, toolType))
+  }
+  for (const decision of decisions) {
+    if (decision.behavior == "deny") {
+      return decision
+    }
+  }
+  for (const decision of decisions) {
+    if (decision.behavior == "ask") {
+      return decision
+    }
+  }
+  return decisions[0]
+}
+
+function spelled(authority: target.RemoteAuthority, given: string[], home: string): string[][] {
+  let seen: string[] = []
+  let out: string[][] = []
+  for (const path of given) {
+    if (seen.includes(path)) {
+      continue
+    }
+    seen.push(path)
+    let forms = [target.formatRemotePath({ authority, home: null, path, folder: false })]
+    if (home != "/" && (path == home || path.startsWith(`${home}/`))) {
+      forms.push(target.formatRemotePath({ authority, home: "", path: path.slice(Math.min(path.length, home.length + 1)), folder: false }))
+    }
+    out.push(forms)
+  }
+  return out
+}
+
+function homeOf(authority: target.RemoteAuthority): string uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
+  return ops.remoteAbsolutePath({ authority, home: "", path: "", folder: false })
+}
+
+function ruleKey(rule: permissions.PermissionRule): string {
+  return `${rule.source} ${rule.ruleBehavior} ${permissionRuleParser.permissionRuleValueToString(rule.ruleValue)}`
+}
+
+function ruleOf(decision: permissions.PermissionResult): permissions.PermissionRule | null {
+  const reason = decision.decisionReason
+  return reason != null && reason.type == "rule" ? reason.rule : null
+}
+
+function narrowingDenial(decision: permissions.PermissionResult): bool {
+  const rule = ruleOf(decision)
+  return decision.behavior == "deny" && rule != null && rule.ruleBehavior == "allow"
+}
+
+function asked(decision: permissions.PermissionResult, form: string, mut answered: string[], ask: RemoteAsk) uses files, shell, clock, random, screen fails RemoteRefused {
+  const rule = ruleOf(decision)
+  if (decision.behavior != "ask" || rule == null || answered.includes(ruleKey(rule))) {
+    return
+  }
+  answered.push(ruleKey(rule))
+  const answer = ask == null ? decision : ask(form)
+  if (answer.behavior != "allow") {
+    fail RemoteRefused { message: answer.message != "" ? answer.message : decision.message }
+  }
+}
+
+function gate(toolName: string, t: target.RemoteTarget, toolType: string, rules: permissions.ToolPermissionContext, ask: RemoteAsk): Gated uses files, shell, clock, random, screen fails RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
+  const written = target.formatRemotePath(t)
+  let answered = filesystem.matchingRulesForInput(written, rules, toolType, "ask").map(ruleKey)
+  resolveNames(rules, t.authority)
+  const decision = judge(toolName, written, emptyInput(), rules, toolType)
+  if (decision.behavior == "deny") {
+    fail RemoteRefused { message: decision.message }
+  }
+  asked(decision, written, answered, ask)
+  const here = ops.remoteIsThisMachine(t.authority)
+  const absolute = ops.remoteAbsolutePath(t)
+  const ruled = remoteRulePatterns(rules).length > 0
+  const real = here || ruled ? ops.remoteRealPath(t) : absolute
+  const spellings = spelled(t.authority, [absolute, real], homeOf(t.authority))
+  for (const forms of spellings) {
+    if (here) {
+      for (const form of forms) {
+        const floor = filesystem.remoteFloorRefusal(form, toolType, rules, true)
+        if (floor != null) {
+          fail RemoteRefused { message: floor }
+        }
+      }
+    }
+    if (!ruled) {
+      continue
+    }
+    let verdicts: permissions.PermissionResult[] = []
+    for (const form of forms) {
+      verdicts.push(judge(toolName, form, emptyInput(), rules, toolType))
+    }
+    for (const verdict of verdicts) {
+      if (verdict.behavior == "deny" && !narrowingDenial(verdict)) {
+        fail RemoteRefused { message: verdict.message }
+      }
+    }
+    if (verdicts.every(narrowingDenial)) {
+      fail RemoteRefused { message: verdicts[0].message }
+    }
+    for (let i = 0; i < forms.length; i += 1) {
+      asked(verdicts[i], forms[i], answered, ask)
+    }
+  }
+  return { here, spellings }
+}
+
+function narrowedTo(rules: permissions.ToolPermissionContext): permissions.ToolPermissionContext | null {
+  const narrowing = rules.alwaysAllowRules.get("toolsNarrowing") ?? []
+  const reads = narrowing.some(rule => {
+    const value = permissionRuleParser.permissionRuleValueFromString(rule)
+    return value.ruleContent != null && READ_RULE_TOOLS.includes(value.toolName)
+  })
+  if (!reads) {
+    return null
+  }
+  let allow: Map<string, string[]> = new Map()
+  allow.set("toolsNarrowing", narrowing)
+  return { ...rules, alwaysAllowRules: allow }
+}
+
+function refusedForms(rules: permissions.ToolPermissionContext, here: bool, forms: string[]): bool uses files, shell {
+  for (const form of forms) {
+    if (filesystem.remoteFloorRefusal(form, "read", rules, here) != null) {
+      return true
+    }
+  }
+  const denies = filesystem.ruleMatcherFor(rules, "read", "deny", null)
+  if (denies != null && forms.some(form => filesystem.matchRules(denies, form, false).length > 0)) {
+    return true
+  }
+  const narrowed = narrowedTo(rules)
+  if (narrowed == null) {
+    return false
+  }
+  const allows = filesystem.ruleMatcherFor(narrowed, "read", "allow", null)
+  return !(allows != null && forms.some(form => filesystem.matchRules(allows, form, false).length > 0))
+}
+
+function childForms(folders: string[][], name: string): string[] fails target.RemotePathError {
+  let out: string[] = []
+  for (const forms of folders) {
+    for (const folder of forms) {
+      const parsed = target.parseRemotePath(folder)
+      out.push(parsed == null ? folder : target.formatRemotePath(target.remoteChild(parsed, name)))
+    }
+  }
+  return out
+}
+
+function entryForms(authority: target.RemoteAuthority, folders: string[][], entry: ops.RemoteEntry, home: string): string[] fails target.RemotePathError {
+  const forms = childForms(folders, entry.name)
+  const real = entry.real
+  if (real == null) {
+    return forms
+  }
+  let all = forms
+  for (const more of spelled(authority, [real], home)) {
+    all = all.concat(more)
+  }
+  return all
+}
+
+function parentOf(t: target.RemoteTarget): target.RemoteTarget | null {
+  if (t.path == "" || t.path == "/") {
+    return null
+  }
+  const cut = t.path.lastIndexOf("/")
+  if (t.home != null) {
+    return { ...t, path: cut == -1 ? "" : t.path.slice(0, cut), folder: true }
+  }
+  return { ...t, path: cut <= 0 ? "/" : t.path.slice(0, cut), folder: true }
+}
+
+function stemOf(name: string): string {
+  const dot = name.lastIndexOf(".")
+  return dot > 0 ? name.slice(0, dot) : name
+}
+
+function plainName(name: string): string {
+  return unicodeNormalize.normalize(name, "NFC").split("\u{00A0}").join(" ").split("\u{202F}").join(" ").split("\u{2018}").join("'").split("\u{2019}").join("'").split("\u{02BC}").join("'")
+}
+
+function missingWords(t: target.RemoteTarget, here: bool, rules: permissions.ToolPermissionContext): string uses files, shell, clock, random {
+  const words = `${target.REMOTE_FILE_NOT_FOUND} ${target.authorityText(t.authority)}.`
+  const parent = parentOf(t)
+  if (parent == null) {
+    return words
+  }
+  try {
+    const name = t.path.slice(t.path.lastIndexOf("/") + 1)
+    const folders = spelled(parent.authority, [ops.remoteAbsolutePath(parent)], homeOf(parent.authority))
+    let near: string[] = []
+    for (const entry of ops.remoteList(parent, false)) {
+      if (entry.name != name && (stemOf(entry.name) == stemOf(name) || plainName(entry.name) == plainName(name)) && !refusedForms(rules, here, childForms(folders, entry.name))) {
+        near.push(entry.name)
+      }
+    }
+    return near.length == 1 ? `${words} Did you mean ${target.formatRemotePath(target.remoteChild(parent, near[0]))}?` : words
+  } catch {
+    return words
+  }
+}
+
+function sshConfigReadable(file: string, rules: permissions.ToolPermissionContext): bool uses files, shell, random {
+  return fsOperations.getPathsForPermissionCheck(file, null).every(form => filesystem.checkReadPermissionForTool({ name: "Read", path: form }, emptyInput(), rules).behavior != "deny")
+}
+
+function hostsRead(rules: permissions.ToolPermissionContext): RemoteRead uses files, shell, random {
+  let unread: string[] = []
+  const names = hosts.remoteHostNames(file => sshConfigReadable(file, rules), unread)
+  const rendered = hosts.renderRemoteHosts(names, unread)
+  return { kind: "hosts", path: target.REMOTE_RULE_ROOT, content: rendered.content, numLines: rendered.numLines, names: null, failure: "", size: 0, lead: "", ranges: null }
+}
+
+function remoteReadTarget(written: string, selector: { path: string, ranges: string[] } | null, rules: permissions.ToolPermissionContext, ask: RemoteAsk, listFolders: bool): RemoteRead uses files, shell, clock, random, screen fails RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
+  let t = target.parseRemotePath(written)
+  if (t == null) {
+    return hostsRead(rules)
+  }
+  let gated = gate("Read", t, "read", rules, ask)
+  let stat = ops.remoteStat(t, true)
+  let ranges: string[] | null = null
+  const stripped = stat == null && selector != null ? target.parseRemotePath(selector.path) : null
+  if (stripped != null && selector != null) {
+    t = stripped
+    ranges = selector.ranges
+    gated = gate("Read", t, "read", rules, ask)
+    stat = ops.remoteStat(t, true)
+  }
+  const path = target.formatRemotePath(t)
+  if (stat == null || stat.kind == "dangling") {
+    fail RemoteRefused { message: missingWords(t, gated.here, rules) }
+  }
+  if (stat.kind == "folder") {
+    if (!listFolders) {
+      fail ops.RemoteFileError { code: "EISDIR", message: `EISDIR: illegal operation on a directory, read '${path}'` }
+    }
+    const linked = gated.here || remoteRulePatterns(rules).length > 0
+    const entries = ops.remoteList(t, linked) catch (e: ops.RemoteFileError) {
+      return { kind: "folder", path, content: "", numLines: 0, names: null, failure: e.message, size: 0, lead: "", ranges: null }
+    }
+    const home = homeOf(t.authority)
+    let names: string[] = []
+    for (const entry of entries) {
+      if (!refusedForms(rules, gated.here, entryForms(t.authority, gated.spellings, entry, home))) {
+        names.push(entry.kind == "folder" ? `${entry.name}/` : entry.name)
+      }
+    }
+    names.sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
+    return { kind: "folder", path, content: "", numLines: 0, names, failure: "", size: 0, lead: "", ranges: null }
+  }
+  if (stat.kind != "file") {
+    fail RemoteRefused { message: regularFile.notAFileRefusal(path, stat.kind == "other" ? "a device" : stat.kind) }
+  }
+  return { kind: "file", path, content: "", numLines: 0, names: null, failure: "", size: stat.size, lead: stat.lead, ranges }
+}
+
+function privateFolder(): string uses files, shell, random {
+  const base = paths.join(filesPath.style(), mercuryTempDir.getMercuryTempDir(), "remote-files")
+  made(base)
+  try {
+    files.chmod(base, 0o700)
+  } catch {
+  }
+  for (let attempt = 0; ; attempt += 1) {
+    let suffix = ""
+    for (const b of random.bytes(6)) {
+      suffix += "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[b % 62]
+    }
+    const folder = paths.join(filesPath.style(), base, `copy-${shell.self()}-${suffix}`)
+    try {
+      files.lstat(folder)
+    } catch {
+      made(folder)
+      try {
+        files.chmod(folder, 0o700)
+      } catch {
+      }
+      return folder
+    }
+  }
+}
+
+function made(folder: string) uses files {
+  try {
+    files.stat(folder)
+    return
+  } catch {
+  }
+  const parent = paths.dirname(filesPath.style(), folder)
+  if (parent != folder && parent != "") {
+    made(parent)
+  }
+  try {
+    files.mkdir(folder)
+  } catch {
+  }
+}
+
+function removeTree(path: string) uses files {
+  const kind = files.lstat(path) catch {
+    return
+  }
+  if (kind.kind == "folder") {
+    const entries = files.list(path) catch {
+      return
+    }
+    for (const entry of entries) {
+      removeTree(paths.join(filesPath.style(), path, entry.name))
+    }
+  }
+  try {
+    files.remove(path)
+  } catch {
+  }
+}
+
+function safeLocalName(name: string): bool {
+  if (name.length == 0 || name.length > 119) {
+    return false
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name[i]
+    const word = (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9")
+    if (i == 0 ? !word : !(word || c == "." || c == "_" || c == " " || c == "-")) {
+      return false
+    }
+  }
+  return !name.endsWith(".") && !name.endsWith(" ") && !reservedDeviceName(name)
+}
+
+function reservedDeviceName(name: string): bool {
+  const lower = name.toLowerCase()
+  const stem = lower.indexOf(".") == -1 ? lower : lower.slice(0, lower.indexOf("."))
+  if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul") {
+    return true
+  }
+  return stem.length == 4 && (stem.startsWith("com") || stem.startsWith("lpt")) && stem[3] >= "0" && stem[3] <= "9"
+}
+
+function ending(name: string): string {
+  const dot = name.lastIndexOf(".")
+  if (dot == -1) {
+    return ""
+  }
+  const last = name.slice(dot + 1)
+  if (last.length < 1 || last.length > 12) {
+    return ""
+  }
+  for (let i = 0; i < last.length; i += 1) {
+    const c = last[i]
+    if (!((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9"))) {
+      return ""
+    }
+  }
+  const before = name.slice(0, dot)
+  return before.endsWith(".tar") ? `.tar.${last}` : `.${last}`
+}
+
+function localName(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1)
+  if (safeLocalName(name)) {
+    return name
+  }
+  return `remote${ending(name).toLowerCase()}`
+}
+
+function hexBytes(hex: string): string {
+  let out = ""
+  for (let i = 0; i + 1 < hex.length; i += 2) {
+    out += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16) ?? 0)
+  }
+  return out
+}
+
+function remoteLeadFile(path: string, lead: string): string uses files, shell, random {
+  const folder = privateFolder()
+  const file = paths.join(filesPath.style(), folder, localName(path))
+  try {
+    files.write(file, hexBytes(lead))
+  } catch {
+  }
+  try {
+    files.chmod(file, 0o600)
+  } catch {
+  }
+  return file
+}
+
+function remoteLeadDone(file: string) uses files {
+  removeTree(paths.dirname(filesPath.style(), file))
+}
+
+function remoteCopyFile(path: string): string uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.RemoteChangedError {
+  const t = target.parseRemotePath(path)
+  if (t == null) {
+    fail target.RemotePathError { message: `${path} names no host.` }
+  }
+  const folder = privateFolder()
+  const file = paths.join(filesPath.style(), folder, localName(path))
+  try {
+    ops.remoteFetch(t, file)
+  } catch (e: target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.RemoteChangedError) {
+    removeTree(folder)
+    fail e
+  }
+  return file
+}
+
+function remoteCopyDone(file: string) uses files {
+  removeTree(paths.dirname(filesPath.style(), file))
+}
+
+function remoteSearchNames(patterns: string[]): string[] | null {
+  let names: string[] = []
+  for (const pattern of patterns) {
+    if (pattern.startsWith("!")) {
+      continue
+    }
+    const last = pattern.slice(pattern.lastIndexOf("/") + 1)
+    let plain = last.length > 0
+    let stars = true
+    for (let i = 0; i < last.length; i += 1) {
+      const c = last[i]
+      plain = plain && ((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "." || c == "_" || c == "*" || c == "?" || c == "-")
+      stars = stars && c == "*"
+    }
+    if (!plain || stars) {
+      return null
+    }
+    names.push(last)
+  }
+  return names.length == 0 ? null : names
+}
+
+function localSegment(name: string): string uses files {
+  if (files.system() != "windows") {
+    return name
+  }
+  let held = ""
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    const last = i == name.length - 1
+    if (c < 0x20 || name[i] == "<" || name[i] == ">" || name[i] == ":" || name[i] == "\"" || name[i] == "|" || name[i] == "?" || name[i] == "*" || name[i] == "\\" || (last && (name[i] == "." || name[i] == " "))) {
+      held += string.fromCode(0xf000 + c)
+    } else {
+      held += name[i]
+    }
+  }
+  return reservedDeviceName(held) ? `\u{F8FF}${held}` : held
+}
+
+function under(folder: string, name: string): string {
+  return `${folder == "/" ? "" : folder}/${name}`
+}
+
+function remotePieces(path: string): string[] {
+  return path.split("/").filter(piece => piece != "")
+}
+
+function joinedLocal(base: string, pieces: string[]): string uses files {
+  let out = base
+  for (const piece of pieces) {
+    out = paths.join(filesPath.style(), out, piece)
+  }
+  return out
+}
+
+function remoteMirror(toolName: string, written: string, rules: permissions.ToolPermissionContext, ask: RemoteAsk, depth: int, names: string[] | null, within: string): RemoteMirror uses files, shell, clock, random, screen fails RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
+  const given = target.parseRemotePath(written)
+  if (given == null) {
+    fail RemoteRefused { message: HOSTS_ONLY_IN_READ }
+  }
+  const outer = gate(toolName, given, "read", rules, ask)
+  const host = target.authorityText(given.authority)
+  const stat = ops.remoteStat(given, false)
+  if (stat == null || stat.kind == "dangling") {
+    fail RemoteRefused { message: toolName == "Glob" ? `There is no folder at that path on ${host}.` : `There is no file or folder at that path on ${host}.` }
+  }
+  if (stat.kind == "file" && toolName == "Glob") {
+    fail RemoteRefused { message: `Path is not a directory: ${written.trim()}` }
+  }
+  if (stat.kind != "folder" && stat.kind != "file") {
+    fail RemoteRefused { message: regularFile.notAFileRefusal(target.formatRemotePath(given), stat.kind == "other" ? "a device" : stat.kind) }
+  }
+  const inner = within == "" || stat.kind != "folder" ? null : target.remoteChild(given, within)
+  let deeper = false
+  if (inner != null) {
+    const innerStat = ops.remoteStat(inner, false)
+    deeper = innerStat != null && innerStat.kind == "folder"
+  }
+  const t = deeper && inner != null ? { ...inner, folder: true } : given
+  const gated = deeper ? gate(toolName, t, "read", rules, ask) : outer
+  const root = ops.remoteRealPath(t)
+  let searchNames: string[] | null = null
+  if (names != null) {
+    searchNames = names.concat(IGNORE_FILES, [".git"])
+  }
+  const named = searchNames == null ? null : ops.remoteWalk(t.authority, root, depth, searchNames)
+  const walked = named != null && named.markers.every(path => VCS_FOLDERS.includes(path.slice(path.lastIndexOf("/") + 1))) ? named : ops.remoteWalk(t.authority, root, 0, null)
+  const filtering = gated.here || remoteRulePatterns(rules).length > 0 || narrowedTo(rules) != null
+  let spellings: target.RemoteTarget[] = []
+  for (const forms of gated.spellings) {
+    for (const form of forms) {
+      const parsed = target.parseRemotePath(form)
+      if (parsed != null) {
+        spellings.push(parsed)
+      }
+    }
+  }
+  const home = homeOf(t.authority)
+  let flat: string[] = []
+  for (const forms of gated.spellings) {
+    flat = flat.concat(forms)
+  }
+  const base = files.realpath(privateFolder()) catch {
+    fail ops.RemoteFileError { code: "EIO", message: "the private copy folder could not be made" }
+  }
+  let mirror: RemoteMirror = { dir: "", host, deeper, ripgrep: false, rules, base, rootLocal: "", shown: "", authority: t.authority, held: new Map(), remoteOf: new Map(), escaped: new Map(), fetched: [] }
+  let madeFolders: string[] = []
+  try {
+    if (stat.kind == "folder") {
+      made(localOf(mirror, root))
+    }
+    for (const leaf of walked.files) {
+      if (filtering && !allowedRemote(rules, gated.here, root, flat, spellings, t.authority, home, leaf.path)) {
+        continue
+      }
+      const first = localOf(mirror, leaf.path)
+      const sep = filesystem.platformSep()
+      const cut = first.lastIndexOf(".") > first.lastIndexOf(sep) + 1 ? first.lastIndexOf(".") : first.length
+      let local = first
+      folderOf(local, madeFolders)
+      let attempt = 1
+      while (true) {
+        let taken = true
+        try {
+          files.lstat(local)
+        } catch {
+          taken = false
+        }
+        if (!taken) {
+          try {
+            files.write(local, "")
+          } catch {
+          }
+          try {
+            files.chmod(local, 0o600)
+          } catch {
+          }
+          break
+        }
+        if (attempt > 64) {
+          fail ops.RemoteFileError { code: "EEXIST", message: `EEXIST: file already exists, open '${local}'` }
+        }
+        local = `${first.slice(0, cut)}\u{F8FF}${attempt}${first.slice(cut)}`
+        attempt += 1
+      }
+      const plainLocal = joinedLocal(base, remotePieces(leaf.path))
+      if (local != plainLocal) {
+        mirror.escaped.set(unicodeNormalize.normalize(local, "NFC"), leaf.path)
+      }
+      mirror.held.set(leaf.path, { leaf, local })
+      mirror.remoteOf.set(unicodeNormalize.normalize(local, "NFC"), leaf.path)
+      stamp(mirror, leaf.path)
+    }
+    let ignores: string[] = []
+    for (const path of mirror.held.keys()) {
+      if (IGNORE_FILES.includes(path.slice(path.lastIndexOf("/") + 1))) {
+        ignores.push(path)
+      }
+    }
+    let ancestors: string[] = []
+    let folder = root
+    while (folder != "/") {
+      const cut = folder.lastIndexOf("/")
+      folder = cut <= 0 ? "/" : folder.slice(0, cut)
+      ancestors.push(folder)
+    }
+    const repositories = ops.remoteHas(t.authority, ancestors.map(one => under(one, ".git")))
+    let markers = walked.markers.filter(path => path.endsWith("/.git"))
+    for (let i = 0; i < ancestors.length; i += 1) {
+      if (repositories[i]) {
+        markers.push(under(ancestors[i], ".git"))
+      }
+    }
+    for (const marker of markers) {
+      made(localOf(mirror, marker))
+    }
+    let wanted: string[] = ignores
+    for (const one of ancestors) {
+      for (const name of IGNORE_FILES) {
+        wanted.push(under(one, name))
+      }
+    }
+    for (const marker of markers) {
+      wanted.push(`${marker}/info/exclude`)
+    }
+    let rulesFiles: string[] = []
+    for (const path of wanted) {
+      if (!filtering || allowedRemote(rules, gated.here, root, flat, spellings, t.authority, home, path)) {
+        rulesFiles.push(path)
+      }
+    }
+    let locals: string[] = []
+    for (const path of rulesFiles) {
+      const kept = mirror.held.get(path)
+      const local = kept != null ? kept.local : localOf(mirror, path)
+      folderOf(local, madeFolders)
+      locals.push(local)
+    }
+    ops.remoteCat(t.authority, rulesFiles.map(path => ({ path, sniff: false })), index => locals[index])
+    mirror.fetched = mirror.fetched.concat(rulesFiles)
+    for (const path of ignores) {
+      stamp(mirror, path)
+    }
+  } catch (e: RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError) {
+    removeTree(base)
+    fail e
+  }
+  mirror.rootLocal = localOf(mirror, root)
+  mirror.dir = mirror.rootLocal
+  const shown = target.formatRemotePath(t)
+  mirror.shown = shown.endsWith("/") ? shown.slice(0, shown.length - 1) : shown
+  mirror.ripgrep = ops.remoteHasRipgrep(t.authority)
+  let grants: string[] = []
+  for (const update of filesystem.generateSuggestions(paths.join(filesPath.style(), base, "x"), "read", permissions.getEmptyToolPermissionContext(), null)) {
+    if (update.type == "addRules") {
+      for (const rule of update.rules) {
+        grants.push(`${rule.toolName}(${rule.ruleContent ?? ""})`)
+      }
+    }
+  }
+  let session: Map<string, string[]> = new Map()
+  session.set("session", grants)
+  mirror.rules = { ...permissions.getEmptyToolPermissionContext(), mode: rules.mode, alwaysAllowRules: session }
+  return mirror
+}
+
+function localOf(mirror: RemoteMirror, path: string): string uses files {
+  return joinedLocal(mirror.base, remotePieces(path).map(localSegment))
+}
+
+function folderOf(local: string, mut madeFolders: string[]) uses files {
+  const folder = paths.dirname(filesPath.style(), local)
+  if (madeFolders.includes(folder)) {
+    return
+  }
+  made(folder)
+  madeFolders.push(folder)
+}
+
+function stamp(mirror: RemoteMirror, path: string) uses files {
+  const entry = mirror.held.get(path)
+  if (entry != null && entry.leaf.mtimeMs > 0) {
+    try {
+      files.setTimes(entry.local, entry.leaf.mtimeMs * 1000000, entry.leaf.mtimeMs * 1000000)
+    } catch {
+    }
+  }
+}
+
+function allowedRemote(rules: permissions.ToolPermissionContext, here: bool, root: string, flat: string[], spellings: target.RemoteTarget[], authority: target.RemoteAuthority, home: string, path: string): bool uses files, shell {
+  if (path == root) {
+    return !refusedForms(rules, here, flat)
+  }
+  const prefix = root == "/" ? "/" : `${root}/`
+  if (path.startsWith(prefix)) {
+    const name = path.slice(prefix.length)
+    return !refusedForms(rules, here, spellings.map(form => target.formatRemotePath(target.remoteChild(form, name))))
+  }
+  let forms: string[] = []
+  for (const more of spelled(authority, [path], home)) {
+    forms = forms.concat(more)
+  }
+  return !refusedForms(rules, here, forms)
+}
+
+function remotesOf(mirror: RemoteMirror, locals: string[]): string[] {
+  let out: string[] = []
+  for (const local of locals) {
+    const remote = mirror.remoteOf.get(unicodeNormalize.normalize(local, "NFC"))
+    if (remote != null && !out.includes(remote)) {
+      out.push(remote)
+    }
+  }
+  return out
+}
+
+function mirrorMatching(mirror: RemoteMirror, ignoreCase: bool, literal: bool, multiline: bool, pattern: string, local: string[]): string[] | null uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
+  const found = ops.remoteMatching(mirror.authority, ignoreCase, literal, multiline, pattern, remotesOf(mirror, local))
+  if (found == null) {
+    return null
+  }
+  let out: string[] = []
+  for (const path of found) {
+    const kept = mirror.held.get(path)
+    if (kept != null) {
+      out.push(kept.local)
+    }
+  }
+  return out
+}
+
+function mirrorPull(mut mirror: RemoteMirror, local: string[], whole: string[]): Pulled uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
+  const wholes = remotesOf(mirror, whole)
+  const wanted = remotesOf(mirror, local).filter(path => !mirror.fetched.includes(path))
+  let asked: ops.Wanted[] = []
+  let locals: string[] = []
+  for (const path of wanted) {
+    const kept = mirror.held.get(path)
+    if (kept != null) {
+      asked.push({ path, sniff: kept.leaf.size > SNIFFED_ABOVE && !wholes.includes(path) })
+      locals.push(kept.local)
+    }
+  }
+  const got = ops.remoteCat(mirror.authority, asked, index => locals[index])
+  mirror.fetched = mirror.fetched.concat(wanted)
+  for (const path of wanted) {
+    stamp(mirror, path)
+  }
+  return { files: got.read, bytes: got.bytes }
+}
+
+function mirrorRenameText(mirror: RemoteMirror, text: string) : string uses files {
+  let spelt = text
+  for (const local of mirror.escaped.keys()) {
+    spelt = spelt.split(local).join(joinedLocal(mirror.base, remotePieces(mirror.escaped.get(local) ?? "")))
+  }
+  if (!spelt.includes(mirror.rootLocal)) {
+    return spelt
+  }
+  const sep = filesystem.platformSep()
+  const parts = spelt.split(mirror.rootLocal)
+  let out = parts[0]
+  for (let i = 1; i < parts.length; i += 1) {
+    let part = parts[i]
+    if (sep != "/") {
+      let end = 0
+      while (end < part.length && part[end] != "\n" && part[end] != "\x00" && part[end] != ":") {
+        end += 1
+      }
+      part = part.slice(0, end).split(sep).join("/") + part.slice(end)
+    }
+    out += mirror.shown + part
+  }
+  return out
+}
+
+function mirrorRename(mirror: RemoteMirror, value: json.Value): json.Value uses files {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "string") {
+    const renamed: json.Value = mirrorRenameText(mirror, value.string)
+    return renamed
+  }
+  if (value.kind == "list") {
+    return entryCodec.list(value.list.map(item => mirrorRename(mirror, item)))
+  }
+  const fields = entryCodec.object(value)
+  if (fields != null) {
+    let out: Map<string, json.Value> = new Map()
+    for (const key of fields.keys()) {
+      out.set(key, mirrorRename(mirror, fields.get(key) ?? null))
+    }
+    return entryCodec.value(out)
+  }
+  return value
+}
+
+function mirrorClose(mirror: RemoteMirror) uses files {
+  removeTree(mirror.base)
+}
+
+function remoteEntryRefusal(rawPath: string): string | null {
+  try {
+    target.parseRemotePath(rawPath)
+  } catch (e: target.RemotePathError) {
+    return e.message
+  }
+  const slash = rawPath.indexOf("/", rawPath.indexOf("://") + 3)
+  const rich = slash == -1 ? null : sqliteTargetPreview.parseRichFormatTarget(rawPath.slice(slash))
+  return rich == null || rich.subtarget == "" ? null : `${rawPath} names an entry inside an archive or a database on another machine, which Write and Edit do not change.`
+}
+
+function remoteWriteTarget(toolName: string, written: string, rules: permissions.ToolPermissionContext, ask: RemoteAsk): RemoteWriteTarget uses files, shell, clock, random, screen fails RemoteRefused | target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
+  const t = target.parseRemotePath(written)
+  if (t == null) {
+    fail RemoteRefused { message: HOSTS_NOT_A_FILE }
+  }
+  const gated = gate(toolName, t, "edit", rules, ask)
+  const stat = ops.remoteStat(t, false)
+  return { path: target.formatRemotePath(t), kind: stat == null ? "missing" : stat.kind, size: stat == null ? 0 : stat.size, target: t, here: gated.here }
+}
+
+function remoteMissingWords(found: RemoteWriteTarget, rules: permissions.ToolPermissionContext): string uses files, shell, clock, random {
+  return missingWords(found.target, found.here, rules)
+}
+
+function readWholeTextViaRemote(path: string): WholeText uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError {
+  const t = target.parseRemotePath(path)
+  if (t == null) {
+    fail target.RemotePathError { message: `${path} names no host.` }
+  }
+  const read = ops.remoteReadBytes(t)
+  const wide = read.bytes.length >= 2 && read.bytes.charCodeAt(0) == 0xff && read.bytes.charCodeAt(1) == 0xfe
+  const rawContent = wide ? readFileInRange.decodeUtf16le(read.bytes) : read.bytes
+  return {
+    content: rawContent.split("\r\n").join("\n"),
+    rawContent,
+    encoding: wide ? "utf16le" : "utf8",
+    lineEndings: syncFileRead.detectLineEndingsForString(rawContent.slice(0, 4096)),
+    losslessDecode: wide ? filesFile.encodeUtf16le(rawContent) == read.bytes : utf8.valid(read.bytes),
+    mtimeMs: read.mtimeMs,
+    found: { sum: read.sum, mode: read.mode }
+  }
+}
+
+function writeTextViaRemote(path: string, content: string, encoding: syncFileRead.Encoding, keepBom: bool, found: RemoteFound | null): WrittenText uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.RemoteChangedError {
+  const t = target.parseRemotePath(path)
+  if (t == null) {
+    fail target.RemotePathError { message: `${path} names no host.` }
+  }
+  const text = keepBom && !content.startsWith("\u{FEFF}") ? `\u{FEFF}${content}` : content
+  const bytes = encoding == "utf16le" ? filesFile.encodeUtf16le(text) : text
+  const done = ops.remoteCommit(t, bytes, found == null ? null : found.sum, found == null ? null : found.mode)
+  const settled = content.startsWith("\u{FEFF}") ? content.slice(3) : content
+  return { finalContent: settled.split("\r\n").join("\n"), diverged: false, mtimeMs: done.mtimeMs, generation: done.generation }
+}
+
+function readRangeViaRemote(path: string, offset: int, maxLines: int | null, maxBytes: int): ops.RemoteRange uses files, shell, clock, random fails target.RemotePathError | connection.RemoteConnectionError | ops.RemoteFileError | ops.FileTooLarge | ops.RemoteChangedError {
+  const t = target.parseRemotePath(path)
+  if (t == null) {
+    fail target.RemotePathError { message: `${path} names no host.` }
+  }
+  return ops.remoteReadRange(t, offset, maxLines, maxBytes)
+}

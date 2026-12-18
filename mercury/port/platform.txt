@@ -191,3 +191,4 @@ src/platform/settings/projectConsent.ts -> mercury/platform/settings/projectCons
 src/platform/substrate/durablePublish.ts -> mercury/platform/substrate/durablePublish.qk (the fsync of the file and its folder waits for files.sync in the files door)
 src/platform/substrate/fileStore.ts -> mercury/platform/substrate/fileStore.qk (publishAtomic and publishAtomicSync; defineStore comes next)
 src/platform/processes/operatorCaller.ts -> mercury/platform/processes/operatorCaller.qk (NotYet inside)
+src/platform/remote-files/bridge.ts -> mercury/platform/remote-files/bridge.qk (a mirror's matching, pull and rename are functions over the mirror record; remoteLeadLooks and remoteCopy hand back the private file with a Done call to remove it)
