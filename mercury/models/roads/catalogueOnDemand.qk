@@ -37,6 +37,17 @@ function readCatalogueIfPending(family: string, force: bool): bool uses files, s
     openaiCatalogue.refreshOpenaiCatalogue(account.kind, force, clock.now())
     return true
   }
+  if (family == "gemini") {
+    if (geminiCatalogue.resolveGeminiApiKey() == null || !catalogueGate.catalogueTrafficVerdict(family).allowed) {
+      return false
+    }
+    const cached = geminiCatalogue.held()
+    if (!force && cached != null && !nothingUsable(cached.models.length, cached.lastError)) {
+      return false
+    }
+    geminiCatalogue.refreshGeminiCatalogue(force, clock.now())
+    return true
+  }
   if (family == "openrouter") {
     const account = openrouterAccounts.resolveOpenrouterAccount()
     if (account == null || !catalogueGate.catalogueTrafficVerdict(family).allowed) {
