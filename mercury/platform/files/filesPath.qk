@@ -60,3 +60,18 @@ function toTildePath(absolutePath: string): string uses files, shell {
   }
   return `~${system == "windows" ? "\\" : "/"}${rel}`
 }
+
+function tmpdir(): string uses files, shell {
+  if (files.system() == "windows") {
+    const named = shell.env("TEMP") ?? shell.env("TMP") ?? ""
+    if (named != "") {
+      return named.length > 1 && named.endsWith("\\") && !named.endsWith(":\\") ? named.slice(0, named.length - 1) : named
+    }
+    return `${shell.env("SystemRoot") ?? shell.env("windir") ?? "C:\\Windows"}\\temp`
+  }
+  const named = shell.env("TMPDIR") ?? shell.env("TMP") ?? shell.env("TEMP") ?? ""
+  if (named == "") {
+    return "/tmp"
+  }
+  return named.length > 1 && named.endsWith("/") ? named.slice(0, named.length - 1) : named
+}
