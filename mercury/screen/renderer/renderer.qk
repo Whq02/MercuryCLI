@@ -58,7 +58,7 @@ function paint(mut s: chat.Screen, now: int) uses screen, clock {
   const diffing: float = diffed - composed
   const writing: float = written - diffed
   frameTrace.recordFrameTrace({ durationMs: total / 1000000.0, phases: { renderer: composing / 1000000.0, diff: diffing / 1000000.0, optimize: 0.0, write: writing / 1000000.0, patches, yoga: 0.0, commit: 0.0 }, flickers: whole && changed != "" ? [s.previous.width == 0 ? "clear" : "resize"] : [], wireBytes: changed.length }, now)
-  const shape = s.capture && s.state.pointer.row >= 0 ? pointer.shape(s.state.pointer, shown.zones, composer.covered(s.state.composer) ? pane.idle() : shown.pane) : ""
+  const shape = s.capture && s.pointerShape && s.state.pointer.row >= 0 ? pointer.shape(s.state.pointer, shown.zones, composer.covered(s.state.composer) ? pane.idle() : shown.pane) : ""
   if (shape != s.shape) {
     screen.write(shape == "" ? pointer.POINTER_SHAPE_RESET : pointer.pointerShapeSeq(shape))
     s.shape = shape
