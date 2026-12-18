@@ -1,5 +1,28 @@
+const STREAM_CARET = "\u{258d}"
+
+let hyperlinks = false
+let caret = false
+
+door function settle(links: bool, caretArmed: bool) {
+  hyperlinks = links
+  caret = caretArmed
+}
+
+door function linksOn(): bool {
+  return hyperlinks
+}
+
+door function caretOn(): bool {
+  return caret
+}
+
+function detect() uses shell, files {
+  settle(capabilities.supportsHyperlinks(), flagRegistry.flagEnabled("MERCURY_STREAM_CARET"))
+  FilePathLink.settleHome(filesPath.homedir())
+}
+
 function look(theme: themeTheme.Theme, ink: int): markdown.Look {
-  return { text: color.ink(ink), code: color.ink(theme.info), block: color.ink(ink), bullets: ["- "], bar: rowGlyphs.BLOCKQUOTE_BAR, fences: false, rule: "---", soft: true }
+  return { text: color.ink(ink), code: color.ink(theme.info), block: color.ink(ink), bullets: ["- "], bar: rowGlyphs.BLOCKQUOTE_BAR, fences: false, rule: "---", soft: true, links: linksOn() ? "hyperlink" : "url" }
 }
 
 function Markdown(theme: themeTheme.Theme, text: string, leadingInline: string, ink: int, width: int): string[] {
@@ -20,6 +43,18 @@ function StreamingMarkdown(theme: themeTheme.Theme, text: string, leadingInline:
   let out = markdown.feed(s, text)
   for (const row of markdown.draft(s)) {
     out.push(row)
+  }
+  if (!caretOn()) {
+    return out
+  }
+  const tail = text.length - text.trimEnd().length
+  const runs = text.slice(text.length - tail).split("\n")
+  const headRun = runs[runs.length - 1]
+  const mark = headRun.slice(0, 40) + ThemedText.dimColor(STREAM_CARET)
+  if (text.trimEnd() == "" || runs.length > 1 || out.length == 0) {
+    out.push(mark)
+  } else {
+    out[out.length - 1] += mark
   }
   return out
 }

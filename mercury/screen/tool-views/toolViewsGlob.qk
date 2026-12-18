@@ -1,0 +1,15 @@
+function renderToolUseMessage(input: json.Value, verbose: bool): string {
+  const pattern = wrap.plain(wirecore.text(input, "pattern"))
+  const path = wirecore.text(input, "path")
+  return path == "" ? pattern : pattern + ThemedText.dimColor(` in ${wrap.plain(verbose ? path : FilePathLink.getDisplayPath(path))}`)
+}
+
+function renderToolResultMessage(theme: themeTheme.Theme, output: json.Value, revealed: bool, width: int): string[] {
+  const names = toolViewsGrep.filenames(output)
+  const ms = wirecore.number(output, "durationMs")
+  return SearchResultSummary.SearchResultSummary(theme, max(0, wirecore.number(output, "numFiles")), "files", 0, "", names, revealed && names != "", ms > 0 ? `${ms}ms` : "", width)
+}
+
+function isResultTruncated(output: json.Value): bool {
+  return wirecore.list(output, "filenames").length > 0
+}

@@ -1,5 +1,4 @@
 const TOOL_USE_LINE_MAX_CHARS = 160
-const MAX_INLINE_SUMMARY = 64
 
 function parsed(text: string): json.Value {
   const given = json.parse(text) catch {
@@ -25,8 +24,6 @@ function userFacingName(name: string, input: json.Value): string {
       return field(input, "old_string") == "" ? "Create" : "Update"
     case "Grep", "Glob":
       return "Search"
-    case "debug":
-      return "Debug"
     case "launch":
       return metaCrewmate.GENERIC_CREWMATE_LABEL
   }
@@ -60,15 +57,18 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
     }
     case "TaskStop":
       return ""
-    case "Read", "Write", "Edit":
-      return wrap.plain(field(input, "file_path"))
+    case "Read":
+      return toolViewsRead.renderToolUseMessage(input, verbose)
+    case "Write", "Edit": {
+      const path = field(input, "file_path")
+      return path == "" ? "" : FilePathLink.FilePathLink(path, wrap.plain(verbose ? path : FilePathLink.getDisplayPath(path)))
+    }
     case "launch":
       return toolViewsCrewmate.renderToolUseMessage(input)
-    case "Grep", "Glob": {
-      const path = field(input, "path")
-      const text = wrap.plain(field(input, "pattern"))
-      return path == "" ? text : text + ThemedText.dimColor(` in ${wrap.plain(path)}`)
-    }
+    case "Grep":
+      return toolViewsGrep.renderToolUseMessage(input)
+    case "Glob":
+      return toolViewsGlob.renderToolUseMessage(input, verbose)
   }
   if (input == null || input.kind != "map") {
     return ""
@@ -88,48 +88,86 @@ function lineCount(text: string): int {
   return lines[lines.length - 1] == "" ? lines.length - 1 : lines.length
 }
 
-function found(name: string, result: string): string {
-  const first = result.split("\n")[0]
-  if (first == prompts.NO_FILES_FOUND) {
-    return "Found 0 files"
-  }
-  if (first == prompts.NO_MATCHES_FOUND) {
-    return "Found 0 lines"
-  }
-  if (name == "Grep" && (first.startsWith("Found ") || first.startsWith("First page: ") || first.startsWith("This page: "))) {
-    const cut = first.indexOf(" (")
-    return cut < 0 ? first : first.slice(0, cut)
-  }
-  let count = 0
-  for (const line of result.split("\n")) {
-    if (line != "" && !line.startsWith("(") && !line.startsWith("\u{b7} ") && line != "--") {
-      count += 1
+type SettledHead = { verb: string, count: int, words: string }
+
+function settledToolUseHead(name: string, input: json.Value, output: json.Value): SettledHead | null {
+  switch (name) {
+    case "Edit":
+      return wirecore.at(output, "noChange") != null ? null : updatedHead(field(input, "old_string") == "" ? "Created" : "Updated", output)
+    case "Write": {
+      const kind = wirecore.text(output, "type")
+      if (kind == "update") {
+        return updatedHead("Updated", output)
+      }
+      if (kind != "create") {
+        return null
+      }
+      const n = toolViewsWrite.countActualLines(wirecore.text(output, "content"))
+      return { verb: "Wrote", count: n, words: `${n == 1 ? "line" : "lines"} to` }
     }
   }
-  return `Found ${count} ${name == "Glob" ? (count == 1 ? "file" : "files") : (count == 1 ? "line" : "lines")}`
+  return null
 }
 
-function summarizeToolResult(name: string, result: string): string {
+function updatedHead(verb: string, output: json.Value): SettledHead | null {
+  const [added, removed] = StructuredDiffList.counts(UserToolSuccessMessage.hunksOf(output))
+  return added == 0 && removed == 0 ? null : { verb, count: -1, words: "" }
+}
+
+function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash": {
-      const out = BashToolResultMessage.parse(result)
-      if (out.inBackground) {
-        return ""
-      }
-      const text = wrap.plain(out.stdout).trim()
-      if (text == "" || text.includes("\n") || wrap.width(text) > MAX_INLINE_SUMMARY) {
-        return ""
-      }
-      return text
-    }
-    case "Read": {
-      const n = lineCount(result)
-      return `Read ${n} line${n == 1 ? "" : "s"}`
-    }
-    case "Grep", "Glob":
-      return found(name, result)
+    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "launch":
+      return true
   }
-  return ""
+  return false
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, name: string, output: json.Value, verbose: bool, isTranscriptMode: bool, width: int): string[] {
+  switch (name) {
+    case "Bash":
+      return BashToolResultMessage.BashToolResultMessage(theme, BashToolResultMessage.contentOf(output), verbose, width)
+    case "Read":
+      return toolViewsRead.renderToolResultMessage(tok, theme, output, width)
+    case "Grep":
+      return toolViewsGrep.renderToolResultMessage(theme, output, verbose || isTranscriptMode, width)
+    case "Glob":
+      return toolViewsGlob.renderToolResultMessage(theme, output, verbose || isTranscriptMode, width)
+    case "Edit":
+      return toolViewsEdit.renderToolResultMessage(tok, theme, output, verbose, !verbose && !isTranscriptMode, width)
+    case "Write":
+      return toolViewsWrite.renderToolResultMessage(tok, theme, output, verbose || isTranscriptMode, width)
+    case "TaskStop":
+      return toolViewsTaskStop.renderToolResultMessage(output, verbose, width)
+  }
+  return []
+}
+
+function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, name: string, result: string, verbose: bool, width: int): string[] {
+  switch (name) {
+    case "Read":
+      return toolViewsRead.renderToolUseErrorMessage(tok, result, verbose, width)
+    case "Grep", "Glob":
+      return toolViewsGrep.renderSearchToolUseErrorMessage(tok, result, verbose, width)
+    case "Edit":
+      return toolViewsEdit.renderToolUseErrorMessage(tok, result, verbose, width)
+    case "Write":
+      return toolViewsWrite.renderToolUseErrorMessage(tok, result, verbose, width)
+  }
+  return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result, verbose, tok, width)
+}
+
+function isResultTruncated(name: string, output: json.Value, text: string): bool {
+  switch (name) {
+    case "Bash":
+      return output == null ? truncatedOutput.isOutputLineTruncated(text) : truncatedOutput.isOutputLineTruncated(wirecore.text(output, "stdout")) || truncatedOutput.isOutputLineTruncated(wirecore.text(output, "stderr"))
+    case "Grep":
+      return toolViewsGrep.isResultTruncated(output)
+    case "Glob":
+      return toolViewsGlob.isResultTruncated(output)
+    case "Write":
+      return wirecore.text(output, "type") == "create" && toolViewsWrite.countActualLines(wirecore.text(output, "content")) > toolViewsWrite.MAX_LINES_TO_RENDER
+  }
+  return false
 }
 
 function toolVerbFor(name: string, input: json.Value): string {

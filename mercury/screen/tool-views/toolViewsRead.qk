@@ -1,0 +1,64 @@
+function renderToolUseMessage(input: json.Value, verbose: bool): string {
+  const path = wirecore.text(input, "file_path")
+  if (path == "") {
+    return ""
+  }
+  let trailers: string[] = []
+  const pages = wirecore.text(input, "pages")
+  const offset = wirecore.at(input, "offset")
+  const limit = wirecore.at(input, "limit")
+  if (pages != "") {
+    trailers.push(`pages ${pages}`)
+  } else if (verbose && (offset != null || limit != null)) {
+    const start = offset != null && offset.kind == "int" ? offset.int : 1
+    trailers.push(limit != null && limit.kind == "int" ? `lines ${start}-${start + limit.int - 1}` : `from line ${start}`)
+  }
+  const shown = wrap.plain(verbose ? path : FilePathLink.getDisplayPath(path))
+  return FilePathLink.FilePathLink(path, shown) + (trailers.length > 0 ? ` \u{b7} ${trailers.join(" \u{b7} ")}` : "")
+}
+
+function lines(n: int, word: string, words: string): string {
+  return n == 1 ? word : words
+}
+
+function ReadResultSummary(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, output: json.Value): string {
+  const file = wirecore.at(output, "file")
+  switch (wirecore.text(output, "type")) {
+    case "image":
+      return color.paint("image", theme.text) + SearchResultSummary.ToolCardMeta(theme, textFormat.formatFileSize(max(0, wirecore.number(file, "originalSize"))))
+    case "notebook": {
+      const count = wirecore.list(file, "cells").length
+      return count == 0 ? color.paint("Notebook has no cells", tok.warning) : `Read ${color.bold(`${count}`, theme.text)} ${lines(count, "cell", "cells")}`
+    }
+    case "pdf":
+      return `PDF ${color.paint(`(${textFormat.formatFileSize(max(0, wirecore.number(file, "originalSize")))})`, tok.textMuted)}`
+    case "parts": {
+      const count = max(0, wirecore.number(file, "count"))
+      return `Read ${color.bold(`${count}`, theme.text)} ${lines(count, "page", "pages")} ${color.paint(`(${textFormat.formatFileSize(max(0, wirecore.number(file, "originalSize")))})`, tok.textMuted)}`
+    }
+    case "file_unchanged":
+      return color.paint("unchanged since last read", tok.textMuted)
+    case "text": {
+      const n = max(0, wirecore.number(file, "numLines"))
+      return `Read ${color.bold(`${n}`, theme.text)} ${lines(n, "line", "lines")}`
+    }
+  }
+  return ""
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, output: json.Value, width: int): string[] {
+  const summary = ReadResultSummary(tok, theme, output)
+  return summary == "" ? [] : MessageResponse.MessageResponse(summary, width, 1)
+}
+
+function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, result: string, verbose: bool, width: int): string[] {
+  if (!verbose) {
+    if (result.includes(prompts.FILE_NOT_FOUND_CWD_NOTE)) {
+      return FallbackToolUseErrorMessage.ShortErrorLine("File not found", tok, width)
+    }
+    if (result.includes(prompts.TOOL_USE_ERROR_OPEN)) {
+      return FallbackToolUseErrorMessage.ShortErrorLine("Error reading file", tok, width)
+    }
+  }
+  return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result, verbose, tok, width)
+}

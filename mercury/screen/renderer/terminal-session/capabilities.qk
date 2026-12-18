@@ -1,0 +1,73 @@
+const ADDITIONAL_HYPERLINK_TERMINALS = ["ghostty", "Hyper", "kitty", "alacritty", "iTerm.app", "iTerm2"]
+
+function supportsHyperlinks(): bool uses shell, files {
+  if (hyperlinksLibrary()) {
+    return true
+  }
+  const termProgram = shell.env("TERM_PROGRAM") ?? ""
+  if (termProgram != "" && ADDITIONAL_HYPERLINK_TERMINALS.includes(termProgram)) {
+    return true
+  }
+  const lcTerminal = shell.env("LC_TERMINAL") ?? ""
+  if (lcTerminal != "" && ADDITIONAL_HYPERLINK_TERMINALS.includes(lcTerminal)) {
+    return true
+  }
+  return (shell.env("TERM") ?? "").includes("kitty")
+}
+
+function hyperlinksLibrary(): bool uses shell, files {
+  const forced = shell.env("FORCE_HYPERLINK")
+  if (forced != null) {
+    return !(forced.length > 0 && leading(forced) == 0)
+  }
+  if (shell.env("NETLIFY") != null) {
+    return true
+  }
+  if (compositor.depth() == "none") {
+    return false
+  }
+  if (shell.env("WT_SESSION") != null) {
+    return true
+  }
+  if (files.system() == "windows" || shell.env("CI") != null || shell.env("TEAMCITY_VERSION") != null) {
+    return false
+  }
+  const program = shell.env("TERM_PROGRAM") ?? ""
+  if (program != "") {
+    const version = (shell.env("TERM_PROGRAM_VERSION") ?? "").split(".")
+    const major = leading(version[0])
+    const minor = leading(version.length > 1 ? version[1] : "")
+    switch (program) {
+      case "iTerm.app":
+        return major == 3 ? minor >= 1 : major > 3
+      case "WezTerm":
+        return major >= 20200620
+      case "vscode":
+        return major > 1 || (major == 1 && minor >= 72)
+      case "ghostty":
+        return true
+    }
+  }
+  const vte = shell.env("VTE_VERSION") ?? ""
+  if (vte != "") {
+    if (vte == "0.50.0") {
+      return false
+    }
+    const version = vte.split(".")
+    return leading(version[0]) > 0 || leading(version.length > 1 ? version[1] : "") >= 50
+  }
+  const term = shell.env("TERM") ?? ""
+  return term == "alacritty" || term == "xterm-kitty"
+}
+
+function leading(text: string): int {
+  let n = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c < 48 || c > 57) {
+      return n
+    }
+    n = n * 10 + (c - 48)
+  }
+  return n
+}

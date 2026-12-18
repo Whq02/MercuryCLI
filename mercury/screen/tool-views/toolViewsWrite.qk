@@ -1,11 +1,39 @@
 const MAX_LINES_TO_RENDER = 10
 
+function countActualLines(content: string): int {
+  if (content == "") {
+    return 0
+  }
+  const newlines = content.split("\n").length - 1
+  return content.endsWith("\n") ? newlines : newlines + 1
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, output: json.Value, effectiveVerbose: bool, width: int): string[] {
+  const filePath = wirecore.text(output, "filePath")
+  switch (wirecore.text(output, "type")) {
+    case "no-change":
+      return MessageResponse.MessageResponse(color.paint(`No changes \u{2014} ${FilePathLink.getDisplayPath(filePath)} already matches the provided content`, tok.textMuted), width, 0)
+    case "update":
+      return EditUpdatedMessage.EditUpdatedMessage(theme, filePath, UserToolSuccessMessage.hunksOf(output), !effectiveVerbose, width)
+    case "create":
+      return CreateResult(tok, filePath, wirecore.text(output, "content"), effectiveVerbose, width)
+  }
+  return []
+}
+
+function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, result: string, verbose: bool, width: int): string[] {
+  if (!verbose) {
+    return MessageResponse.MessageResponse(color.paint(toolErrorReason.toolErrorReason(result, "Error writing file"), tok.warning), width, 0)
+  }
+  return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result, verbose, tok, width)
+}
+
 function CreateResult(tok: mercuryTokens.Tokens, filePath: string, content: string, verbose: bool, width: int): string[] {
-  const lines = toolViewsRegistry.lineCount(content)
+  const lines = countActualLines(content)
   const connector = ThemedText.dimColor(`  ${rowGlyphs.OUTPUT_CONNECTOR}`)
   let body: string[] = []
   if (verbose) {
-    body.push(`${color.paint("Wrote", tok.failureText)} ${style.paint(`${lines}`, { ...style.plain(), bold: true })} ${lines == 1 ? "line" : "lines"} to ${wrap.plain(filePath)}`)
+    body.push(`${color.paint("Wrote", tok.failureText)} ${style.paint(`${lines}`, { ...style.plain(), bold: true })} ${lines == 1 ? "line" : "lines"} to ${wrap.plain(FilePathLink.getDisplayPath(filePath))}`)
   }
   if (content == "") {
     body.push(color.paint("(empty file)", tok.textMuted))

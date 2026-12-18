@@ -1,0 +1,14 @@
+function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, output: json.Value, verbose: bool, headSettles: bool, width: int): string[] {
+  const filePath = wirecore.text(output, "filePath")
+  if (wirecore.at(output, "noChange") != null) {
+    return MessageResponse.MessageResponse(color.paint(`No changes \u{2014} ${FilePathLink.getDisplayPath(filePath)} already matches the requested content`, tok.textMuted), width, 0)
+  }
+  return EditUpdatedMessage.EditUpdatedMessage(theme, filePath, UserToolSuccessMessage.hunksOf(output), headSettles && !verbose, width)
+}
+
+function renderToolUseErrorMessage(tok: mercuryTokens.Tokens, result: string, verbose: bool, width: int): string[] {
+  if (!verbose) {
+    return FallbackToolUseErrorMessage.ShortErrorLine(toolErrorReason.toolErrorReason(result, "Error editing file"), tok, width)
+  }
+  return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result, verbose, tok, width)
+}

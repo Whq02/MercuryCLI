@@ -1,0 +1,93 @@
+const MAX_INLINE_SUMMARY = 64
+
+function bashSummary(out: json.Value): string {
+  const stdout = wirecore.at(out, "stdout")
+  if (stdout == null || stdout.kind != "string" || wirecore.text(out, "stderr").trim() != "") {
+    return ""
+  }
+  if (truthy(out, "interrupted") || truthy(out, "isImage") || wirecore.at(out, "persistedOutputPath") != null || wirecore.at(out, "backgroundTaskId") != null) {
+    return ""
+  }
+  const text = wrap.plain(stdout.string).trim()
+  return text == "" || text.includes("\n") || wrap.width(text) > MAX_INLINE_SUMMARY ? "" : text
+}
+
+function truthy(out: json.Value, key: string): bool {
+  const value = wirecore.at(out, key)
+  return value != null && value.kind == "bool" && value.bool
+}
+
+function counted(n: int, word: string, words: string): string {
+  return `${n} ${n == 1 ? word : words}`
+}
+
+function readSummary(out: json.Value): string {
+  const file = wirecore.at(out, "file")
+  switch (wirecore.text(out, "type")) {
+    case "text": {
+      const n = wirecore.number(file, "numLines")
+      return n < 0 ? "" : `Read ${counted(n, "line", "lines")}`
+    }
+    case "image":
+      return "Read image"
+    case "pdf":
+      return "Read PDF"
+    case "notebook": {
+      const cells = wirecore.list(file, "cells").length
+      return cells == 0 ? "" : `Read ${counted(cells, "cell", "cells")}`
+    }
+    case "file_unchanged":
+      return "Unchanged since last read"
+  }
+  return ""
+}
+
+function grepSummary(out: json.Value): string {
+  const numFiles = wirecore.number(out, "numFiles")
+  if (numFiles < 0) {
+    return ""
+  }
+  switch (wirecore.text(out, "mode")) {
+    case "content": {
+      const n = wirecore.number(out, "numLines")
+      return n < 0 ? "" : `Found ${counted(n, "line", "lines")}`
+    }
+    case "count": {
+      const m = wirecore.number(out, "numMatches")
+      return m < 0 ? "" : `Found ${counted(m, "match", "matches")}`
+    }
+    case "files_with_matches", "":
+      return `Found ${counted(numFiles, "file", "files")}`
+  }
+  return ""
+}
+
+function crewBoardSummary(out: json.Value, input: json.Value): string {
+  const ok = wirecore.at(out, "ok")
+  if (ok == null || ok.kind != "bool" || ok.bool) {
+    return ""
+  }
+  const op = wirecore.text(input, "op")
+  return op == "read" ? "\u{b7} not read" : op == "swarm_team" || op == "swarm_captain" ? "\u{b7} not assigned" : "\u{b7} not posted"
+}
+
+function summarizeToolResult(toolName: string, toolUseResult: json.Value, input: json.Value): string {
+  if (toolUseResult == null || toolUseResult.kind != "map") {
+    return ""
+  }
+  switch (toolName) {
+    case "Bash":
+      return bashSummary(toolUseResult)
+    case "Read":
+      return readSummary(toolUseResult)
+    case "Grep":
+      return grepSummary(toolUseResult)
+    case "Glob": {
+      const n = wirecore.number(toolUseResult, "numFiles")
+      return n < 0 ? "" : `Found ${counted(n, "file", "files")}`
+    }
+    case "CrewBoard":
+      return crewBoardSummary(toolUseResult, input)
+  }
+  return ""
+}

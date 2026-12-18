@@ -1,29 +1,54 @@
-type BashResultContent = { stdout: string, inBackground: bool, emptied: bool }
-
-function parse(text: string): BashResultContent {
-  if (text == prompts.noOutput("Bash")) {
-    return { stdout: "", inBackground: false, emptied: true }
-  }
-  const cut = text.lastIndexOf("\n")
-  if (prompts.isBackgroundNotice(text.slice(cut + 1))) {
-    return { stdout: cut < 0 ? "" : text.slice(0, cut), inBackground: true, emptied: false }
-  }
-  return { stdout: text, inBackground: false, emptied: false }
+type BashResultContent = {
+  stdout: string,
+  stderr: string,
+  isImage: bool,
+  backgroundTaskId: string,
+  noOutputExpected: bool,
+  returnCodeInterpretation: string,
+  persistedOutputSize: int,
 }
 
-function BashToolResultMessage(content: BashResultContent, verbose: bool, width: int): string[] {
+const CWD_RESET_LEAD = "Shell cwd was reset to "
+
+function contentOf(output: json.Value): BashResultContent {
+  return {
+    stdout: wirecore.text(output, "stdout"),
+    stderr: wirecore.text(output, "stderr"),
+    isImage: toolResultSummary.truthy(output, "isImage"),
+    backgroundTaskId: wirecore.text(output, "backgroundTaskId"),
+    noOutputExpected: toolResultSummary.truthy(output, "noOutputExpected"),
+    returnCodeInterpretation: wirecore.text(output, "returnCodeInterpretation"),
+    persistedOutputSize: wirecore.number(output, "persistedOutputSize"),
+  }
+}
+
+function BashToolResultMessage(theme: themeTheme.Theme, content: BashResultContent, verbose: bool, width: int): string[] {
+  const faint = (text: string) => ThemedText.dimColor(color.paint(text, mercuryPalette.FAINT))
+  if (content.isImage) {
+    return [faint("[image data sent to the model]")]
+  }
+  const stderr = content.stderr
+  const cut = stderr.startsWith(CWD_RESET_LEAD) ? 0 : stderr.lastIndexOf(`\n${CWD_RESET_LEAD}`)
+  const reset = cut < 0 || stderr.slice(cut).trim().includes("\n") ? "" : stderr.slice(cut).trim()
+  const remaining = reset == "" ? stderr : stderr.slice(0, cut).trimEnd()
+  const inBackground = content.backgroundTaskId != ""
   let out: string[] = []
   if (content.stdout.trim() != "") {
-    for (const row of OutputLine.OutputLine(content.stdout, verbose, -1, width)) {
-      out.push(row)
-    }
+    out = out.concat(OutputLine.OutputLine(content.stdout, verbose, -1, width))
   }
-  if (content.inBackground) {
-    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(color.paint("Running in the background", mercuryPalette.FAINT)), width, 1)) {
-      out.push(row)
-    }
-  } else if (out.length == 0) {
-    out = MessageResponse.MessageResponse(ThemedText.dimColor(color.paint("No output", mercuryPalette.FAINT)), width, 1)
+  if (remaining.trim() != "") {
+    out = out.concat(OutputLine.OutputLine(remaining, verbose, theme.error, width))
+  }
+  if (reset != "") {
+    out = out.concat(OutputLine.OutputLine(reset, verbose, theme.warning, width))
+  }
+  if (inBackground) {
+    out = out.concat(MessageResponse.MessageResponse(faint("Running in the background"), width, 1))
+  }
+  if (out.length == 0) {
+    const note = content.returnCodeInterpretation != "" ? content.returnCodeInterpretation : content.noOutputExpected ? "Done" : "No output"
+    const size = content.persistedOutputSize > 0 ? SearchResultSummary.ToolCardMeta(theme, textFormat.formatFileSize(content.persistedOutputSize)) : ""
+    out = MessageResponse.MessageResponse(faint(note) + size, width, 1)
   }
   return out
 }

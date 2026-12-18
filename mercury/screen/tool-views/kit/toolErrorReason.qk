@@ -1,0 +1,24 @@
+const REASON_MAX_CHARS = 200
+
+function toolErrorReason(result: string, fallback: string): string {
+  const open = result.indexOf(prompts.TOOL_USE_ERROR_OPEN)
+  const close = open < 0 ? -1 : result.indexOf(prompts.TOOL_USE_ERROR_CLOSE, open)
+  const inner = close < 0 ? result : result.slice(open + prompts.TOOL_USE_ERROR_OPEN.length, close)
+  let line = ""
+  for (const part of inner.split("\n")) {
+    if (line == "" && part.trim() != "") {
+      line = part.trim()
+    }
+  }
+  if (line == "") {
+    return fallback
+  }
+  let clause = line
+  for (let i = 0; i < line.length && clause == line; i += 1) {
+    const c = line[i]
+    if ((c == "." || c == ";") && (i + 1 == line.length || line[i + 1] == " " || line[i + 1] == "\t")) {
+      clause = line.slice(0, c == "." ? i + 1 : i)
+    }
+  }
+  return clause.length > REASON_MAX_CHARS ? `${clause.slice(0, utf8.start(clause, REASON_MAX_CHARS - 1)).trimEnd()}\u{2026}` : clause
+}

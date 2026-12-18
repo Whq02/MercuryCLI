@@ -1,49 +1,35 @@
-function hunksOf(call: dialog.Part, result: dialog.Part | null): diff.StructuredPatchHunk[] {
-  const shown = result != null && result.kind == "result" ? result.toolUseResult : null
-  const patch = shown?.structuredPatch
-  if (patch != null && patch.kind == "list") {
-    let hunks: diff.StructuredPatchHunk[] = []
-    for (const hunk of patch.list) {
-      let lines: string[] = []
-      for (const line of hunk.lines?.list ?? []) {
-        lines.push(line?.string ?? "")
-      }
-      hunks.push({ oldStart: hunk.oldStart?.int ?? 1, oldLines: hunk.oldLines?.int ?? 0, newStart: hunk.newStart?.int ?? 1, newLines: hunk.newLines?.int ?? 0, lines })
+function hunksOf(output: json.Value): diff.StructuredPatchHunk[] {
+  let hunks: diff.StructuredPatchHunk[] = []
+  for (const hunk of wirecore.list(output, "structuredPatch")) {
+    let lines: string[] = []
+    for (const line of wirecore.list(hunk, "lines")) {
+      lines.push(line != null && line.kind == "string" ? line.string : "")
     }
-    return hunks
+    hunks.push({ oldStart: max(1, wirecore.number(hunk, "oldStart")), oldLines: max(0, wirecore.number(hunk, "oldLines")), newStart: max(1, wirecore.number(hunk, "newStart")), newLines: max(0, wirecore.number(hunk, "newLines")), lines })
   }
-  const input = call.kind == "call" ? toolViewsRegistry.parsed(call.text) : null
-  const path = toolViewsRegistry.field(input, "file_path")
-  return diff.getPatchFromContents(path, toolViewsRegistry.field(input, "old_string"), toolViewsRegistry.field(input, "new_string"), false)
+  return hunks
 }
 
 function UserToolSuccessMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, part: dialog.Part, verbose: bool, isTranscriptMode: bool, width: int): string[] {
-  if (call.kind != "call") {
+  if (call.kind != "call" || part.kind != "result") {
     return []
   }
   const input = toolViewsRegistry.parsed(call.text)
-  const result = part.kind == "result" ? part.text : ""
-  if (!verbose && toolViewsRegistry.summarizeToolResult(call.name, result) != "") {
+  let output: json.Value = part.toolUseResult ?? null
+  if (output == null && call.name == "TaskStop") {
+    output = toolViewsRegistry.parsed(part.text)
+  }
+  if (!toolViewsRegistry.hasResultView(call.name)) {
+    return part.text.trim() == "" ? [] : OutputLine.OutputLine(part.text, verbose, -1, width)
+  }
+  if (call.name == "launch") {
+    return toolViewsCrewmate.renderToolResultMessage(theme, input, isTranscriptMode, width)
+  }
+  if (output == null) {
+    return call.name != "Bash" || part.text.trim() == "" ? [] : OutputLine.OutputLine(part.text, verbose || isTranscriptMode, -1, width)
+  }
+  if (!verbose && !isTranscriptMode && toolResultSummary.summarizeToolResult(call.name, output, input) != "") {
     return []
   }
-  switch (call.name) {
-    case "launch":
-      return toolViewsCrewmate.renderToolResultMessage(theme, input, isTranscriptMode, width)
-    case "Bash":
-      return BashToolResultMessage.BashToolResultMessage(BashToolResultMessage.parse(result), verbose, width)
-    case "TaskStop":
-      return toolViewsTaskStop.renderToolResultMessage(toolViewsRegistry.parsed(result), verbose, width)
-    case "Edit":
-      return EditUpdatedMessage.EditUpdatedMessage(theme, toolViewsRegistry.field(input, "file_path"), hunksOf(call, part), !verbose, width)
-    case "Write":
-      return toolViewsWrite.CreateResult(tok, toolViewsRegistry.field(input, "file_path"), toolViewsRegistry.field(input, "content"), verbose, width)
-    case "Read", "Grep", "Glob": {
-      const head = MessageResponse.MessageResponse(toolViewsRegistry.summarizeToolResult(call.name, result), width, 1)
-      return [...head, ...OutputLine.OutputLine(result, true, -1, width).map(row => `  ${row}`)]
-    }
-  }
-  if (result.trim() == "") {
-    return []
-  }
-  return OutputLine.OutputLine(result, verbose, -1, width)
+  return toolViewsRegistry.renderToolResultMessage(tok, theme, call.name, output, verbose, isTranscriptMode, width)
 }

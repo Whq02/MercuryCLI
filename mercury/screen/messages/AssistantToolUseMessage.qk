@@ -4,16 +4,6 @@ const HEAD_RESERVATION_CELLS = 38
 
 type ToolUse = { call: dialog.Part, result: dialog.Part | null, running: bool, queued: bool, startedAt: int, now: int, sessionModel: string }
 
-function settledVerb(name: string, input: json.Value, result: string, displayName: string): string {
-  if (name == "Edit") {
-    return toolViewsRegistry.field(input, "old_string") == "" ? "Created" : "Updated"
-  }
-  if (name == "Write") {
-    return result.startsWith("File created successfully") || result.startsWith("The file ") ? "Wrote" : displayName
-  }
-  return displayName
-}
-
 function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, use: ToolUse, plate: string, verbose: bool, width: int): string[] {
   const call = use.call
   if (call.kind != "call") {
@@ -27,14 +17,17 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   const result = use.result
   const resolved = result != null && result.kind == "result"
   const errored = result != null && result.kind == "result" && result.failed
-  const output = result != null && result.kind == "result" ? result.text : ""
-  const showCompactMeta = resolved && !errored && !verbose
+  const rawResult: json.Value = result != null && result.kind == "result" ? result.toolUseResult ?? null : null
+  const showCompactMeta = resolved && !errored && !verbose && rawResult != null
   const target = toolViewsRegistry.renderToolUseMessage(call.name, input, verbose)
   const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(resolved, errored, false))
-  let head = style.paint(showCompactMeta ? settledVerb(call.name, input, output, displayName) : displayName, { ...style.plain(), bold: true })
-  if (showCompactMeta && call.name == "Write") {
-    const n = toolViewsRegistry.lineCount(toolViewsRegistry.field(input, "content"))
-    head += ` ${color.bold(`${n}`, theme.text)} ${n == 1 ? "line" : "lines"} to`
+  const settled = showCompactMeta ? toolViewsRegistry.settledToolUseHead(call.name, input, rawResult) : null
+  let head = style.paint(settled != null ? settled.verb : displayName, { ...style.plain(), bold: true })
+  if (settled != null && settled.count >= 0) {
+    head += ` ${color.bold(`${settled.count}`, theme.text)}`
+  }
+  if (settled != null && settled.words != "") {
+    head += ` ${settled.words}`
   }
   if (target != "") {
     head += color.paint(` ${target}`, theme.subtle)
@@ -43,13 +36,14 @@ function AssistantToolUseMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
     head += ThemedText.dimColor(` \u{b7} ${(use.now - use.startedAt) / 1000}s`)
   }
   let editMeta = ""
-  if (showCompactMeta && call.name == "Edit") {
-    const [added, removed] = StructuredDiffList.counts(UserToolSuccessMessage.hunksOf(call, result))
-    if (added > 0 || removed > 0) {
+  if (showCompactMeta && (call.name == "Edit" || call.name == "Write" || call.name == "MultiEdit")) {
+    const [added, removed] = StructuredDiffList.counts(UserToolSuccessMessage.hunksOf(rawResult))
+    const text = ` \u{b7} +${added}/-${removed}`
+    if ((added > 0 || removed > 0) && (settled != null || HEAD_RESERVATION_CELLS + wrap.width(text) <= width)) {
       editMeta = ThemedText.dimColor(" \u{b7} ") + color.paint(`+${added}`, tok.success) + ThemedText.dimColor("/") + color.paint(`-${removed}`, tok.failure)
     }
   }
-  const summary = showCompactMeta ? toolViewsRegistry.summarizeToolResult(call.name, output) : ""
+  const summary = showCompactMeta ? toolResultSummary.summarizeToolResult(call.name, rawResult, input) : ""
   const summaryWidth = wrap.width(summary)
   const showInlineSummary = summary != "" && summaryWidth <= INLINE_SUMMARY_MAX_CELLS && HEAD_RESERVATION_CELLS + 1 + summaryWidth <= width
   const tag = toolViewsRegistry.renderToolUseTag(call.name, input, use.sessionModel)

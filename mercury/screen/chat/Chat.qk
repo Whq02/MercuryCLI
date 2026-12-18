@@ -274,6 +274,7 @@ function fresh(chatting: chat.Chatting, allowCommands: bool): AppStateStore.AppS
   state.effort = truth.supportsEffort ? truth.label : ""
   state.system = files.system()
   state.depth = compositor.depth()
+  messagesMarkdown.detect()
   state.zone = localtime.load()
   state.user = shell.env("USER") ?? ""
   state.home = shell.env(state.system == "windows" ? "USERPROFILE" : "HOME") ?? ""

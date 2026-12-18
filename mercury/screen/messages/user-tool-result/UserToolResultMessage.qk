@@ -1,9 +1,9 @@
 function UserToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: dialog.Part, result: dialog.Part, verbose: bool, isTranscriptMode: bool, width: int): string[] {
-  if (result.kind != "result") {
+  if (result.kind != "result" || call.kind != "call") {
     return []
   }
   if (result.failed) {
-    return FallbackToolUseErrorMessage.FallbackToolUseErrorMessage(result.text, verbose, tok, width)
+    return toolViewsRegistry.renderToolUseErrorMessage(tok, call.name, result.text, verbose, width)
   }
   return UserToolSuccessMessage.UserToolSuccessMessage(tok, theme, call, result, verbose, isTranscriptMode, width)
 }
@@ -12,14 +12,5 @@ function isResultTruncated(call: dialog.Part, result: dialog.Part): bool {
   if (call.kind != "call" || result.kind != "result") {
     return false
   }
-  if (result.failed) {
-    return true
-  }
-  switch (call.name) {
-    case "Bash":
-      return truncatedOutput.isOutputLineTruncated(BashToolResultMessage.parse(result.text).stdout)
-    case "Write":
-      return toolViewsRegistry.lineCount(toolViewsRegistry.field(toolViewsRegistry.parsed(call.text), "content")) > toolViewsWrite.MAX_LINES_TO_RENDER
-  }
-  return false
+  return result.failed || toolViewsRegistry.isResultTruncated(call.name, result.toolUseResult ?? null, result.text)
 }

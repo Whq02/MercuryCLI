@@ -2,7 +2,9 @@ type Box = { kind: string, id: int, offset: int, marker: string, size: int, show
 
 type Mark = { mark: string, number: int, end: int }
 
-type Look = { text: style.Style, code: style.Style, block: style.Style, bullets: string[], bar: string, fences: bool, rule: string, soft: bool }
+type Links = "source" | "hyperlink" | "url"
+
+type Look = { text: style.Style, code: style.Style, block: style.Style, bullets: string[], bar: string, fences: bool, rule: string, soft: bool, links: Links }
 
 type Stream = { width: int, look: Look, lead: string, parts: string[], boxes: Box[], leaf: string, lines: string[], fence: fence.Fence | null, aligns: string[], held: int, blank: bool, under: int[], said: bool, ids: int, out: string[], fed: int, seen: int, wide: int, kept: string[] }
 
@@ -11,7 +13,7 @@ function start(width: int): Stream {
 }
 
 function look(): Look {
-  return { text: style.plain(), code: style.role("code"), block: style.role("code"), bullets: ["\u{2022} ", "\u{25e6} "], bar: "\u{2502}", fences: true, rule: "", soft: false }
+  return { text: style.plain(), code: style.role("code"), block: style.role("code"), bullets: ["\u{2022} ", "\u{25e6} "], bar: "\u{2502}", fences: true, rule: "", soft: false, links: "source" }
 }
 
 function feed(mut s: Stream, chunk: string): string[] {
@@ -387,12 +389,12 @@ function code(mut s: Stream, text: string) {
 }
 
 function paragraph(mut s: Stream, lines: string[]) {
-  show(s, quoted(s, paint(markdowninline.spans(lines.join("\n")), s.look.text, s.look.code)))
+  show(s, quoted(s, paint(markdowninline.spans(lines.join("\n")), s.look.text, s.look.code, s.look.links)))
 }
 
 function heading(mut s: Stream, level: int, text: string) {
   const shape = level == 1 ? style.role("title") : style.role("heading")
-  show(s, quoted(s, paint(markdowninline.spans(text), { ...s.look.text, bold: true, italic: shape.italic, underline: shape.underline }, s.look.code)))
+  show(s, quoted(s, paint(markdowninline.spans(text), { ...s.look.text, bold: true, italic: shape.italic, underline: shape.underline }, s.look.code, s.look.links)))
 }
 
 function quoted(s: Stream, text: string): string {
@@ -404,13 +406,13 @@ function quoted(s: Stream, text: string): string {
   return text
 }
 
-function paint(spans: markdowninline.Span[], base: style.Style, code: style.Style): string {
+function paint(spans: markdowninline.Span[], base: style.Style, code: style.Style, links: Links): string {
   let parts: string[] = []
   let url = ""
   let label = ""
   for (const p of spans) {
     if (p.link != url) {
-      parts.push(source(url, label))
+      parts.push(ending(url, label, links))
       url = p.link
       label = ""
     }
@@ -428,17 +430,23 @@ function paint(spans: markdowninline.Span[], base: style.Style, code: style.Styl
       piece = style.paint(piece, style.role("strong"))
     }
     if (url != "") {
-      piece = style.link(style.paint(piece, style.role("link")), url)
       label += p.text
+      piece = links == "url" ? "" : links == "hyperlink" ? style.link(style.paint(piece, { ...style.plain(), fg: { kind: "palette", value: 4 } }), url) : style.link(style.paint(piece, style.role("link")), url)
     }
     parts.push(piece)
   }
-  parts.push(source(url, label))
+  parts.push(ending(url, label, links))
   return style.paint(parts.join(""), base)
 }
 
-function source(url: string, label: string): string {
-  if (url == "" || url == label || url == "mailto:" + label || url == "http://" + label) {
+function ending(url: string, label: string, links: Links): string {
+  if (url == "" || links == "hyperlink") {
+    return ""
+  }
+  if (links == "url") {
+    return url.startsWith("mailto:") ? url.slice(7) : url
+  }
+  if (url == label || url == "mailto:" + label || url == "http://" + label) {
     return ""
   }
   return style.paint(" (" + url + ")", style.role("dim"))
@@ -455,7 +463,7 @@ function table(mut s: Stream, rows: string[]) {
     const found = split(rows[r])
     let row: string[] = []
     for (let c = 0; c < n; c += 1) {
-      const cell = paint(markdowninline.spans(c < found.length ? found[c] : ""), r == 0 ? { ...s.look.text, bold: true } : s.look.text, s.look.code)
+      const cell = paint(markdowninline.spans(c < found.length ? found[c] : ""), r == 0 ? { ...s.look.text, bold: true } : s.look.text, s.look.code, s.look.links)
       const w = wrap.width(cell)
       if (w > widths[c]) {
         widths[c] = w
