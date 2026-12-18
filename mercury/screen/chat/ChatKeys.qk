@@ -297,11 +297,24 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell {
         useChatSearch.toggle(flipped)
         s.state = flipped
       case "other":
-        let messages = s.state.messages
-        if (Messages.press(messages, key, height)) {
-          scrolled = true
+        const bound = keysResolver.resolveKeyWithChordState(key, ["Scroll"], KeybindingProviderSetup.bindings(s.system), [])
+        if (bound.type == "match") {
+          const view = CrewmateTranscript.TranscriptSwap(s.state)
+          const crewOpen = crewView.isCrewViewOpen(s.state)
+          let messages = s.state.messages
+          const outcome = scrollKeyHandlers.scrollKeyHandlersOf(bound.action, { pageStep: max(1, height - Messages.PAGE_OVERLAP_ROWS), viewport: height, modalUp: covered, topOverlayOwnsPageKeys: covered, crewViewOpen: crewOpen, wheelYieldsToTopOverlay: covered || crewOpen, scrollable: pane.reach({ ...view, messages: { ...view.messages, scroll: 1 } }, s.pane.width, height) > 0 }, messages)
+          s.state.messages = messages
+          if (outcome == "scrolled") {
+            scrolled = true
+          } else if (outcome == "copy") {
+            if (selection.held(s.state.pointer.selection)) {
+              s.copying = pane.text(view, s.pane.width)
+            } else if (composerSelection.text(s.state.composer) != "") {
+              s.copying = composerSelection.text(s.state.composer)
+              s.state.composer.selection = composerSelection.idle()
+            }
+          }
         }
-        s.state.messages = messages
       case "model":
         if (mercuryModel.pressed(key, beyond, useMercuryTokens.tokens()).order) {
           s.state.order = mercuryModel.ORDER
