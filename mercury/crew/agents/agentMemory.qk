@@ -1,0 +1,46 @@
+const AGENT_MEMORY_SUBDIR = "agent-memory"
+const AGENT_MEMORY_LOCAL_SUBDIR = "agent-memory-local"
+const MEMORY_GRANT_TOOL_NAMES = [namesMemory.RETAIN_TOOL_NAME, namesMemory.RECALL_TOOL_NAME, namesMemory.REFLECT_TOOL_NAME, namesMemory.CORRECT_TOOL_NAME]
+
+function withMemoryVerbs(tools: string[] | null, memory: string): string[] | null uses files, shell {
+  if (memory == "" || tools == null || !mnemePaths.isMnemeEnabled()) {
+    return tools
+  }
+  let merged = tools.slice(0)
+  for (const name of MEMORY_GRANT_TOOL_NAMES) {
+    if (!merged.includes(name)) {
+      merged.push(name)
+    }
+  }
+  return merged
+}
+
+function isUnder(candidate: string, dir: string): bool uses files {
+  const style = gitRoot.style()
+  const base = paths.normalize(style, dir)
+  const path = paths.normalize(style, candidate)
+  return path != base && path.startsWith(base.endsWith("/") ? base : `${base}/`)
+}
+
+function isAgentMemoryPath(absolutePath: string): bool uses files, shell {
+  const style = gitRoot.style()
+  const base = mnemePaths.getMemoryBaseDir()
+  if (base != null && isUnder(absolutePath, paths.join(style, base, AGENT_MEMORY_SUBDIR))) {
+    return true
+  }
+  const cwd = filesCwd.getOriginalCwd()
+  const home = paths.join(style, cwd, projectConfig.MERCURY_PROJECT_DIR)
+  if (isUnder(absolutePath, paths.join(style, home, AGENT_MEMORY_SUBDIR))) {
+    return true
+  }
+  const store = sessionStoragePortable.getProjectDir(cwd)
+  if (store != null && isUnder(absolutePath, paths.join(style, store, AGENT_MEMORY_LOCAL_SUBDIR))) {
+    return true
+  }
+  return isUnder(absolutePath, paths.join(style, home, AGENT_MEMORY_LOCAL_SUBDIR))
+}
+
+function loadAgentMemoryPrompt(scope: "user" | "project" | "local"): string {
+  const guideline = scope == "user" ? prompts.AGENT_MEMORY_SCOPE_USER : scope == "project" ? prompts.AGENT_MEMORY_SCOPE_PROJECT : prompts.AGENT_MEMORY_SCOPE_LOCAL
+  return ["# Memory", prompts.AGENT_MEMORY_PROMPT_HEAD, guideline].join("\n")
+}

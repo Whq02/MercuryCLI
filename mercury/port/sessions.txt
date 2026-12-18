@@ -42,3 +42,4 @@ src/tools/memory/calls.ts -> mercury/tools/memory/MemoryTools.qk (folded)
 src/tools/kit/names/memory.ts -> mercury/tools/kit/names/namesMemory.qk
 src/sessions/mneme/entryKnapsack.ts -> mercury/sessions/mneme/entryKnapsack.qk (the # Memory at start section; the meaning channel and stale marks wait for the embedding pack and memoryRefs)
 src/sessions/mneme/entryState.ts -> mercury/sessions/mneme/entryState.qk (branch and the files git calls touched; the ledger's touched files come with lineageSession)
+src/sessions/memory-shapes/memoryFileDetection.ts -> mercury/sessions/memory-shapes/memoryFileDetection.qk (ours' and today's homes both count as memory)

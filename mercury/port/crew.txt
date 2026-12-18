@@ -16,3 +16,4 @@ src/crew/board/wakeState.ts -> mercury/crew/board/boardStore.qk (folded)
 src/crew/agent-results/normalize.ts -> mercury/crew/agent-results/agentResultsNormalize.qk
 src/crew/agent-results/contracts.ts -> mercury/crew/agent-results/agentResultsNormalize.qk (folded)
 src/crew/agent-results/ingest.ts -> mercury/crew/agent-results/agentResultsNormalize.qk (folded)
+src/crew/agents/agentMemory.ts -> mercury/crew/agents/agentMemory.qk
