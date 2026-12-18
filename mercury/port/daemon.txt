@@ -205,3 +205,4 @@ src/daemon/runner/boot/tellMcpNotices.ts -> mercury/daemon/runner/boot/tellMcpNo
 src/daemon/runner/boot/restoreRecordedModel.ts -> mercury/daemon/runner/boot/restoreRecordedModel.qk (a compat model the wire door cannot open is told as a notice, since no target stands for it here)
 src/daemon/runner/boot/restoreRecordedAgent.ts -> missing: waits for --agent (tools/crewmate/loadAgentsDir), which ours does not take yet
 src/daemon/runner/boot/nudgeWhenIdle.ts -> mercury/daemon/runner/boot/nudgeWhenIdle.qk (the sweep runs on the runner's idle beat, as soon as a notice is due or a second after the last)
+src/daemon/control/scratchpadRetention.ts -> mercury/daemon/control/scratchpadRetention.qk
