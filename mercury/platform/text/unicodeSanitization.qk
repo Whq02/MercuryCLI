@@ -1,8 +1,8 @@
 const MAX_PASSES = 10
 
-const PROPERTY_CLASS_STRIP = regex.compile("[\\p{Cf}\\p{Co}\\p{Cn}]", "gu")
+const PROPERTY_CLASS_STRIP = regex.compile("[\\p{Cf}\\p{Co}\\p{Cn}]", "u")
 
-const EXPLICIT_RANGE_STRIP = regex.compile("[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF\\uE000-\\uF8FF]", "gu")
+const EXPLICIT_RANGE_STRIP = regex.compile("[\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF\\uE000-\\uF8FF]", "u")
 
 failure DidNotConverge { begins: string }
 
