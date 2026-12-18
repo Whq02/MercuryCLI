@@ -86,6 +86,7 @@ type Request = {
   seat?: string,
   cacheKey?: string,
   querySource?: string,
+  maxRetries?: int,
   oneShot?: bool,
   systemText?: SystemText,
   chatSystem?: ChatSystem,
