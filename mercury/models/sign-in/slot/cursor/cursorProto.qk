@@ -1,0 +1,186 @@
+type Field = { no: int, wire: int, int: int, data: string }
+
+failure ProtoError { message: string }
+
+function varint(value: int): string {
+  let left = value
+  let out: int[] = []
+  while (left < 0 || left > 127) {
+    out.push((left & 127) | 128)
+    left = (left >> 7) & 0x01ffffffffffffff
+  }
+  out.push(left)
+  return String.fromCharCode(...out)
+}
+
+function tagged(no: number, wire: int, body: string): string {
+  return varint((no << 3) | wire) + body
+}
+
+function join(pieces: string[]): string {
+  return pieces.join("")
+}
+
+function message(no: int, body: string): string {
+  return tagged(no, 2, varint(body.length) + body)
+}
+
+function text(no: int, value: string | null): string {
+  return value == null || value == "" ? "" : message(no, value)
+}
+
+function bytes(no: int, value: string): string {
+  return message(no, value)
+}
+
+function uint(no: int, value: int): string {
+  return value == 0 ? "" : tagged(no, 0, varint(value))
+}
+
+function flag(no: int, value: bool | null): string {
+  return value == true ? tagged(no, 0, String.fromCharCode(1)) : ""
+}
+
+function double(no: int, value: float): string {
+  const bits = float.bits(value)
+  let out: int[] = []
+  for (let i = 0; i < 8; i += 1) {
+    out.push((bits >> (i * 8)) & 255)
+  }
+  return tagged(no, 1, String.fromCharCode(...out))
+}
+
+function raw(field: Field): string {
+  if (field.wire == 0) {
+    return tagged(field.no, 0, varint(field.int))
+  }
+  if (field.wire == 2) {
+    return message(field.no, field.data)
+  }
+  return tagged(field.no, field.wire, field.data)
+}
+
+type Reader = { data: string, at: int }
+
+function read(mut r: Reader): int fails ProtoError {
+  let value = 0
+  for (let shift = 0; ; shift += 7) {
+    if (r.at >= r.data.length || shift > 63) {
+      fail ProtoError { message: "a protobuf number runs past its message" }
+    }
+    const b = r.data.charCodeAt(r.at)
+    r.at += 1
+    value = value | ((b & 127) << shift)
+    if ((b & 128) == 0) {
+      return value
+    }
+  }
+}
+
+function fields(data: string): Field[] fails ProtoError {
+  let out: Field[] = []
+  let r: Reader = { data, at: 0 }
+  while (r.at < data.length) {
+    const tag = read(r)
+    const no = (tag >> 3) & 0x1fffffffffffffff
+    const wire = tag & 7
+    if (no == 0) {
+      fail ProtoError { message: "a protobuf field numbered 0" }
+    }
+    if (wire == 0) {
+      out.push({ no, wire, int: read(r), data: "" })
+    } else if (wire == 1 || wire == 5) {
+      const size = wire == 1 ? 8 : 4
+      if (r.at + size > data.length) {
+        fail ProtoError { message: "a fixed protobuf field runs past its message" }
+      }
+      out.push({ no, wire, int: 0, data: data.slice(r.at, r.at + size) })
+      r.at += size
+    } else if (wire == 2) {
+      const size = read(r)
+      if (size < 0 || r.at + size > data.length) {
+        fail ProtoError { message: "a protobuf field runs past its message" }
+      }
+      out.push({ no, wire, int: 0, data: data.slice(r.at, r.at + size) })
+      r.at += size
+    } else {
+      fail ProtoError { message: `a protobuf field of wire type ${wire}` }
+    }
+  }
+  return out
+}
+
+function all(data: string, no: int): Field[] fails ProtoError {
+  return fields(data).filter(field => field.no == no)
+}
+
+function one(data: string, no: int): Field | null fails ProtoError {
+  return all(data, no).at(-1)
+}
+
+function textOf(field: Field | null): string {
+  return field == null || field.wire != 2 ? "" : field.data
+}
+
+function numberOf(field: Field | null): int {
+  return field == null || field.wire != 0 ? 0 : field.int
+}
+
+function encodeValue(value: json.Value): string {
+  if (value == null) {
+    return tagged(1, 0, String.fromCharCode(0))
+  }
+  switch (value.kind) {
+    case "int":
+      return double(2, float(`${value.int}`) ?? 0.0)
+    case "decimal":
+      return double(2, float(value.literal) ?? 0.0)
+    case "string":
+      return message(3, value.string)
+    case "bool":
+      return tagged(4, 0, String.fromCharCode(value.bool ? 1 : 0))
+    case "list":
+      return message(6, value.list.map(item => message(1, encodeValue(item))).join(""))
+    case "map": {
+      let entries: string[] = []
+      for (const [key, item] of value.map) {
+        entries.push(message(1, message(1, key) + message(2, encodeValue(item))))
+      }
+      return message(5, entries.join(""))
+    }
+  }
+  return ""
+}
+
+function decodeValue(data: string): json.Value fails ProtoError {
+  let value: json.Value = null
+  for (const field of fields(data)) {
+    if (field.no == 2 && field.wire == 1) {
+      let bits = 0
+      for (let i = 0; i < 8; i += 1) {
+        bits = bits | (field.data.charCodeAt(i) << (i * 8))
+      }
+      const number = float.of(bits)
+      value = Number.isInteger(number) && Math.abs(number) < 9007199254740992.0 ? Math.trunc(number) : { kind: "decimal", literal: `${number}` }
+    } else if (field.no == 3 && field.wire == 2) {
+      value = field.data
+    } else if (field.no == 4 && field.wire == 0) {
+      value = field.int != 0
+    } else if (field.no == 5 && field.wire == 2) {
+      let object: Map<string, json.Value> = new Map()
+      for (const entry of all(field.data, 1)) {
+        object.set(textOf(one(entry.data, 1)), decodeValue(one(entry.data, 2)?.data ?? ""))
+      }
+      value = { kind: "map", map: object }
+    } else if (field.no == 6 && field.wire == 2) {
+      let items: json.Value[] = []
+      for (const item of all(field.data, 1)) {
+        items.push(decodeValue(item.data))
+      }
+      value = { kind: "list", list: items }
+    } else if (field.no == 1) {
+      value = null
+    }
+  }
+  return value
+}

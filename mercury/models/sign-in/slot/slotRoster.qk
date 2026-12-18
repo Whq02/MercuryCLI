@@ -16,7 +16,7 @@ function flowsOf(id: string): Flows {
     case "bedrock-mantle":
       return { hosts: bedrockMantleSignIn.hosts, start: bedrockMantleSignIn.start, refresh: bedrockMantleSignIn.refresh, wire: bedrockMantleSignIn.wire, list: bedrockMantleSignIn.list, ambient: bedrockMantleSignIn.ambient, paths: bedrockMantleSignIn.paths, shape: bedrockMantleSignIn.shape }
     case "cursor":
-      return { hosts: cursorSignIn.hosts, start: cursorSignIn.start, refresh: cursorSignIn.refresh, wire: cursorSignIn.wire }
+      return { hosts: cursorSignIn.hosts, start: cursorSignIn.start, refresh: cursorSignIn.refresh, wire: cursorSignIn.wire, list: cursorModels.list, shape: cursorSignIn.shape }
     case "azure":
       return { hosts: azureSignIn.hosts, start: azureSignIn.start, wire: azureSignIn.wire, ambient: azureSignIn.ambient }
     case "cloudflare-ai-gateway":
@@ -34,11 +34,11 @@ function flowsOf(id: string): Flows {
     case "gitlab-duo-agent":
       return { hosts: gitlabDuoAgentSignIn.hosts, start: gitlabDuoAgentSignIn.start, refresh: gitlabDuoAgentSignIn.refresh, wire: gitlabDuoAgentSignIn.wire, list: gitlabDuoAgentSignIn.list, shape: gitlabDuoAgentSignIn.shape }
     case "google-vertex":
-      return { hosts: googleVertexSignIn.hosts, start: googleVertexSignIn.start, refresh: googleVertexSignIn.refresh, wire: googleVertexSignIn.wire, ambient: googleVertexSignIn.ambient, paths: googleVertexSignIn.adcPaths }
+      return { hosts: googleVertexSignIn.hosts, start: googleVertexSignIn.start, refresh: googleVertexSignIn.refresh, wire: googleVertexSignIn.wire, ambient: googleVertexSignIn.ambient, paths: googleVertexSignIn.adcPaths, shape: googleVertexSignIn.shape }
     case "kilo":
       return { hosts: kiloSignIn.hosts, start: kiloSignIn.start, wire: kiloSignIn.wire }
     case "kiro":
-      return { hosts: kiroSignIn.hosts, start: kiroSignIn.start, refresh: kiroSignIn.refresh, wire: kiroSignIn.wire, list: kiroSignIn.list, ambient: kiroSignIn.ambient }
+      return { hosts: kiroSignIn.hosts, start: kiroSignIn.start, refresh: kiroSignIn.refresh, wire: kiroSignIn.wire, list: kiroSignIn.list, ambient: kiroSignIn.ambient, shape: kiroSignIn.shape }
     case "otari":
       return { hosts: otariSignIn.hosts, start: otariSignIn.start, wire: otariSignIn.wire, list: otariSignIn.list, ambient: otariSignIn.ambient }
     case "perplexity":
