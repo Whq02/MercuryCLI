@@ -249,7 +249,7 @@ src/tools/lsp/schemas.ts -> mercury/tools/lsp/lspSchemas.qk
 src/tools/lsp/call.ts -> mercury/tools/lsp/lspCall.qk (NotYet inside: LspRead check and impact wait for tools/lsp/workspace)
 src/tools/lsp/formatters.ts -> mercury/tools/lsp/lspFormatters.qk
 src/tools/lsp/symbolAtPosition.ts -> mercury/tools/lsp/symbolAtPosition.qk
-src/tools/lsp/mercuryOps.ts -> mercury/tools/lsp/mercuryOps.qk (NotYet inside: workspaceDiagnostics, pathRename and moveSymbol wait for their mercury-ops files)
+src/tools/lsp/mercuryOps.ts -> mercury/tools/lsp/mercuryOps.qk (NotYet inside: pathRename and moveSymbol wait for their mercury-ops files)
 src/tools/lsp/mercury-ops/types.ts -> mercury/tools/lsp/mercury-ops/opsTypes.qk
 src/tools/lsp/mercury-ops/shared.ts -> mercury/tools/lsp/mercury-ops/opsShared.qk
 src/tools/lsp/mercury-ops/serverStatus.ts -> mercury/tools/lsp/mercury-ops/serverStatus.qk
@@ -324,3 +324,4 @@ src/tools/engines/journeys/runner.ts -> mercury/tools/engines/journeys/journeyRu
 src/tools/journey/JourneyTool.ts -> mercury/tools/journey/JourneyTool.qk
 src/tools/journey/call.ts -> mercury/tools/journey/journeyCall.qk
 src/tools/kit/meta/journey.ts -> mercury/tools/journey/JourneyTool.qk (folded)
+src/tools/lsp/mercury-ops/workspaceDiagnostics.ts -> mercury/tools/lsp/mercury-ops/workspaceDiagnostics.qk

@@ -21,7 +21,7 @@ function runMercuryLspOp(mut w: lspServerManager.World, env: opsTypes.OpEnv, use
     return serverStatus.opServerStatus(w, env)
   }
   if (op == "workspaceDiagnostics") {
-    fail NotYet { operation: op, waits: "tools/lsp/mercury-ops/workspaceDiagnostics" }
+    return workspaceDiagnostics.opWorkspaceDiagnostics(w, env)
   }
   if (op == "codeActions") {
     return opsCodeActions.opCodeActions(w, env, "", useId)

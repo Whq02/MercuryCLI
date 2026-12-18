@@ -1,0 +1,330 @@
+const DIAGNOSTIC_BATCH_SIZE = 8
+const WORKSPACE_SLICE_MS = 30000
+const IGNORED_WALK_DIRS = ["node_modules", ".git", "dist", ".build-tree"]
+
+type Walk = { seen: string[], included: string[], unclaimed: string[], unreadable: string[], approved: string[] }
+
+type Inspected = { abs: string, pulled: opsPull.Pulled | null, what: string, remedy: string }
+
+function foldCaseInsensitivePath(path: string): string uses files {
+  const system = files.system()
+  return system == "macos" || system == "windows" ? path.toLowerCase() : path
+}
+
+function canRead(walk: Walk, filePath: string): bool uses files, shell, random {
+  let input: Map<string, json.Value> = new Map()
+  input.set("filePath", filePath)
+  const behavior = filesystem.checkReadPermissionForTool({ name: "LspRead", path: filePath }, input, permissionDoor.toolPermissionContext()).behavior
+  return behavior == "allow" || behavior == "ask" && walk.approved.includes(filePath)
+}
+
+function includeFile(w: lspServerManager.World, mut walk: Walk, abs: string, physical: string) uses files, shell, random {
+  const key = foldCaseInsensitivePath(physical)
+  if (walk.seen.includes(key)) {
+    return
+  }
+  walk.seen.push(key)
+  if (lspServerManager.getServerForFile(w, abs) < 0) {
+    walk.unclaimed.push(abs)
+  } else if (!canRead(walk, abs)) {
+    walk.unreadable.push(abs)
+  } else {
+    walk.included.push(abs)
+  }
+}
+
+function walkDirectory(w: lspServerManager.World, mut walk: Walk, dir: string, physical: string) uses files, shell, random {
+  const key = foldCaseInsensitivePath(physical)
+  if (walk.seen.includes(key)) {
+    return
+  }
+  walk.seen.push(key)
+  if (!canRead(walk, dir)) {
+    walk.unreadable.push(dir)
+    return
+  }
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(dir)
+  } catch (e: FileError) {
+    walk.unreadable.push(dir)
+    return
+  }
+  const system = filesPath.style()
+  let found: string[] = []
+  let subdirectories: string[] = []
+  for (const entry of entries) {
+    const child = paths.join(system, dir, entry.name)
+    if (entry.kind == "folder") {
+      if (!IGNORED_WALK_DIRS.includes(entry.name)) {
+        subdirectories.push(child)
+      }
+    } else if (entry.kind == "file") {
+      found.push(child)
+    }
+  }
+  for (const file of found) {
+    includeFile(w, walk, file, paths.join(system, physical, paths.basename(system, file)))
+  }
+  for (const subdirectory of subdirectories) {
+    walkDirectory(w, walk, subdirectory, paths.join(system, physical, paths.basename(system, subdirectory)))
+  }
+}
+
+function listed(cwd: string, items: string[]): string uses files {
+  let shown: string[] = []
+  for (const p of items.slice(0, 5)) {
+    shown.push(opsShared.displayPathFor(cwd, p))
+  }
+  return `${shown.join(", ")}${items.length > 5 ? ` (+${items.length - 5} more)` : ""}`
+}
+
+function batchable(w: lspServerManager.World, abs: string): bool uses files, shell {
+  const servers = lspServerManager.getServersForFile(w, abs)
+  return servers.length == 1 && w.servers[servers[0]].name == builtinServers.MERCURY_TS_SERVER_NAME && w.servers[servers[0]].config.source == "mercury-builtin" && !lspServerManager.isFileOpen(w, abs)
+}
+
+function inspectFailure(w: lspServerManager.World, abs: string, e: lspServerManager.LspError, cwd: string): Inspected uses files {
+  const primary = lspServerManager.getServerForFile(w, abs)
+  if (e.start && primary >= 0) {
+    const words = opsPull.unavailableWords(w, [{ server: w.servers[primary].name, stage: "start", cause: e.cause, start: true }], abs, cwd)
+    return { abs, pulled: null, what: words.what, remedy: words.remedy }
+  }
+  return { abs, pulled: null, what: e.message, remedy: "" }
+}
+
+function inspectSlice(mut w: lspServerManager.World, env: opsTypes.OpEnv, slice: string[]): Inspected[] uses files, shell, network, clock fails lspServerManager.LspError {
+  let synced: Map<string, Inspected> = new Map()
+  for (const abs of slice) {
+    try {
+      opsShared.syncFileFromDisk(w, abs, env.seat)
+    } catch (e: lspServerManager.LspError) {
+      if (e.aborted) {
+        fail e
+      }
+      synced.set(abs, inspectFailure(w, abs, e, env.cwd))
+    }
+  }
+  let out: Inspected[] = []
+  for (const abs of slice) {
+    const early = synced.get(abs) ?? null
+    if (early != null) {
+      out.push(early)
+      continue
+    }
+    try {
+      out.push({ abs, pulled: opsPull.pullFileDiagnostics(w, abs, false, -1), what: "", remedy: "" })
+    } catch (e: lspServerManager.LspError) {
+      if (e.aborted) {
+        fail e
+      }
+      out.push(inspectFailure(w, abs, e, env.cwd))
+    }
+  }
+  return out
+}
+
+function opWorkspaceDiagnostics(mut w: lspServerManager.World, env: opsTypes.OpEnv): opsTypes.OpOutput uses files, shell, network, clock, random fails lspServerManager.LspError {
+  const given = env.input.paths ?? []
+  const system = filesPath.style()
+  let walk: Walk = { seen: [], included: [], unclaimed: [], unreadable: [], approved: [] }
+  for (const path of given) {
+    walk.approved.push(filesPath.expandPath(path, env.cwd))
+  }
+  for (const raw of given) {
+    if (lspServerInstance.halted(w)) {
+      const fault = lspServerInstance.aborted("workspaceDiagnostics", "")
+      fail fault
+    }
+    const abs = filesPath.expandPath(raw, env.cwd)
+    let physical = ""
+    let kind = ""
+    try {
+      physical = files.realpath(abs)
+      kind = files.stat(abs).kind
+    } catch (e: FileError) {
+      walk.unreadable.push(abs)
+      continue
+    }
+    if (kind == "folder") {
+      walkDirectory(w, walk, abs, physical)
+    } else {
+      includeFile(w, walk, abs, physical)
+    }
+  }
+  const unclaimed = walk.unclaimed
+  const unreadable = walk.unreadable
+  if (walk.included.length == 0) {
+    let reasons: string[] = []
+    if (unclaimed.length > 0) {
+      let order: string[] = []
+      let byExtension: Map<string, string[]> = new Map()
+      for (const p of unclaimed) {
+        const ext = paths.extname(system, p).toLowerCase()
+        const key = ext != "" ? ext : paths.basename(system, p)
+        if (!byExtension.has(key)) {
+          order.push(key)
+        }
+        byExtension.set(key, (byExtension.get(key) ?? []).concat([p]))
+      }
+      for (const ext of order) {
+        reasons.push(prompts.lspWorkspaceUnclaimed(ext, listed(env.cwd, byExtension.get(ext) ?? []), opsPull.remedyForUnclaimedExtension(ext, env.cwd)))
+      }
+    }
+    if (unreadable.length > 0) {
+      reasons.push(prompts.lspWorkspaceUnreadable(listed(env.cwd, unreadable)))
+    }
+    if (reasons.length == 0) {
+      reasons.push(prompts.LSP_WORKSPACE_NO_PATHS)
+    }
+    return opsTypes.out(prompts.lspWorkspaceNothingChecked(unclaimed.length + unreadable.length, reasons.join("; ")), 0, 0, "failed")
+  }
+  let included = walk.included
+  included.sort()
+  const fingerprint = hash.sha256Hex(included.join("\u{0}")).slice(0, 16)
+  const cursor = env.input.cursor ?? ""
+  const start = cursor != "" ? parseInt(cursor.split(":")[0]) ?? -1 : 0
+  if (cursor != "" && (start < 1 || start >= included.length || `${start}:${fingerprint}` != cursor)) {
+    return opsTypes.out(prompts.lspWorkspaceCursorInvalid(included.length + unclaimed.length + unreadable.length), 0, 0, "failed")
+  }
+  let errors = 0
+  let warnings = 0
+  let totalDiagnostics = 0
+  let filesWithFindings = 0
+  let answered = 0
+  let partly = 0
+  let indeterminate = 0
+  let remedies: string[] = []
+  let lines: string[] = []
+  let batched = 0
+  const until = clock.now() + WORKSPACE_SLICE_MS
+  const stop = math.min(included.length, start + (env.input.limit ?? included.length))
+  let next = start
+  while (true) {
+    if (lspServerInstance.halted(w)) {
+      const fault = lspServerInstance.aborted("workspaceDiagnostics", "")
+      fail fault
+    }
+    let end = next
+    while (end < math.min(stop, next + 128) && batchable(w, included[end])) {
+      end += 1
+    }
+    let batch: json.Value[] = []
+    if (end > next + 1) {
+      let wanted: string[] = []
+      for (const f of included.slice(next, end)) {
+        wanted.push(json.stringify(f))
+      }
+      try {
+        batch = wirecore.list(lspServerManager.sendRequest(w, included[next], "mercury/batchDiagnostics", `{"files":[${wanted.join(",")}]}`).value, "")
+      } catch (e: lspServerManager.LspError) {
+        if (e.aborted) {
+          fail e
+        }
+      }
+    }
+    for (const items of batch) {
+      if (items != null) {
+        batched += 1
+      }
+    }
+    const slice = included.slice(next, batch.length > 0 ? end : math.min(stop, next + DIAGNOSTIC_BATCH_SIZE))
+    let reports: Inspected[] = []
+    if (batch.length > 0) {
+      let rest: string[] = []
+      for (let k = 0; k < slice.length; k += 1) {
+        const items = k < batch.length ? batch[k] : null
+        if (items != null && items.kind == "list") {
+          let fresh = opsPull.pulled("fresh")
+          fresh.items = items
+          reports.push({ abs: slice[k], pulled: fresh, what: "", remedy: "" })
+        } else {
+          rest.push(slice[k])
+        }
+      }
+      reports = reports.concat(inspectSlice(w, env, rest))
+    } else {
+      reports = inspectSlice(w, env, slice)
+    }
+    next += reports.length
+    for (const report of reports) {
+      const display = opsShared.displayPathFor(env.cwd, report.abs)
+      const pulled = report.pulled
+      if (pulled == null) {
+        lines.push(`  ${prompts.lspWorkspaceRowNotChecked(display, report.what)}`)
+        if (report.remedy != "" && !remedies.includes(report.remedy)) {
+          remedies.push(report.remedy)
+        }
+        continue
+      }
+      if (pulled.kind == "fresh" || pulled.kind == "unchanged") {
+        answered += 1
+        if (pulled.items.length > 0) {
+          filesWithFindings += 1
+          errors += opsShared.countErrors(pulled.items)
+          warnings += opsShared.countWarnings(pulled.items)
+          totalDiagnostics += pulled.items.length
+          for (const item of opsShared.sortDiagnostics(pulled.items)) {
+            lines.push(`  ${opsShared.formatDiagnosticLine(display, item)}`)
+          }
+        }
+        if (pulled.failed.length > 0) {
+          lines.push(`  ${prompts.lspWorkspaceRowPartly(display, opsPull.unavailableWords(w, pulled.failed, report.abs, env.cwd).what)}`)
+        }
+        if (pulled.unheard.length > 0) {
+          lines.push(`  ${prompts.lspWorkspaceRowPartly(display, prompts.lspWorkspaceNoReportFrom(pulled.unheard.join(", ")))}`)
+        }
+        if (pulled.failed.length > 0 || pulled.unheard.length > 0) {
+          partly += 1
+        }
+      } else if (pulled.kind == "unavailable") {
+        const words = opsPull.unavailableWords(w, pulled.failed, report.abs, env.cwd)
+        lines.push(`  ${prompts.lspWorkspaceRowNotChecked(display, words.what)}`)
+        if (words.remedy != "" && !remedies.includes(words.remedy)) {
+          remedies.push(words.remedy)
+        }
+      } else if (pulled.kind == "unsupported") {
+        indeterminate += 1
+        lines.push(`  ${prompts.lspWorkspaceRowPushOnly(display, pulled.pushOnly)}`)
+      } else if (pulled.kind == "no-claimant") {
+        indeterminate += 1
+        lines.push(`  ${prompts.lspWorkspaceRowNoClaimant(display)}`)
+      } else {
+        indeterminate += 1
+        lines.push(`  ${prompts.lspWorkspaceRowIndeterminate(display, pulled.detail)}`)
+      }
+    }
+    if (!(next < stop && (included.length <= 500 || clock.now() < until))) {
+      break
+    }
+  }
+  const truncated = next < included.length
+  const attempted = next - start
+  const remaining = included.length - next
+  const notSeen = remaining + attempted - answered + unclaimed.length + unreadable.length
+  const failedFiles = attempted - answered - indeterminate
+  let leftOut: string[] = []
+  if (truncated) {
+    leftOut.push(prompts.lspWorkspaceLeft(remaining, `${next}:${fingerprint}`))
+  }
+  if (unclaimed.length > 0) {
+    leftOut.push(prompts.lspWorkspaceNotClaimed(unclaimed.length, listed(env.cwd, unclaimed)))
+  }
+  if (unreadable.length > 0) {
+    leftOut.push(prompts.lspWorkspaceNotReadable(unreadable.length, listed(env.cwd, unreadable)))
+  }
+  const complete = notSeen == 0 && partly == 0 && start == 0
+  let summary = prompts.lspWorkspaceSummary(complete, answered, partly, notSeen, start, attempted, errors, warnings, filesWithFindings, indeterminate, failedFiles)
+  if (lines.length == 0) {
+    summary += complete ? prompts.LSP_WORKSPACE_ALL_CLEAN : prompts.LSP_WORKSPACE_NONE_FOUND
+  }
+  if (batched > 0) {
+    summary += `\n${prompts.lspWorkspaceBatched(batched)}`
+  }
+  if (leftOut.length > 0) {
+    summary += `\n${prompts.lspWorkspaceNotChecked(leftOut.join("; "))}`
+  }
+  const helps = remedies.length > 0 ? `\n${prompts.lspWorkspaceWhatHelps(remedies.join("; "))}` : ""
+  const noneAnswered = answered == 0 && failedFiles > 0
+  return opsTypes.out(`${lines.length > 0 ? `${summary}\n${lines.join("\n")}` : summary}${helps}`, totalDiagnostics, attempted, noneAnswered ? "failed" : complete ? "succeeded" : "indeterminate")
+}
