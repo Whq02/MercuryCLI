@@ -224,11 +224,157 @@ function compareOp(args: Map<string, json.Value>, root: string): OpAnswer uses f
   return quiet(lines.join("\n"))
 }
 
+function strings(v: json.Value): string[] {
+  let out: string[] = []
+  if (v != null && v.kind == "list") {
+    for (const item of v.list) {
+      if (item != null && item.kind == "string") {
+        out.push(item.string)
+      }
+    }
+  }
+  return out
+}
+
+function hunkSelections(v: json.Value): Map<string, string[]> | null {
+  if (v == null || v.kind != "map") {
+    return null
+  }
+  let out: Map<string, string[]> = new Map()
+  for (const [file, ids] of v.map) {
+    out.set(file, strings(ids))
+  }
+  return out
+}
+
+function groupsOf(v: json.Value): gitGraphContracts.GitPlanGroup[] {
+  let out: gitGraphContracts.GitPlanGroup[] = []
+  if (v == null || v.kind != "list") {
+    return out
+  }
+  for (const item of v.list) {
+    let group: gitGraphContracts.GitPlanGroup = { files: strings(wirecore.at(item, "files")), message: wirecore.text(item, "message") }
+    const hunks = hunkSelections(wirecore.at(item, "hunks"))
+    if (hunks != null) {
+      group.hunks = hunks
+    }
+    if (wirecore.at(item, "checks") != null) {
+      group.checks = strings(wirecore.at(item, "checks"))
+    }
+    const depends = wirecore.at(item, "dependsOn")
+    if (depends != null && depends.kind == "list") {
+      let refs: int[] = []
+      for (const d of depends.list) {
+        refs.push(d != null && d.kind == "int" ? d.int : -1)
+      }
+      group.dependsOn = refs
+    }
+    out.push(group)
+  }
+  return out
+}
+
+function planOp(args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, shell, clock, random {
+  const groups = groupsOf(args.get("groups") ?? null)
+  if (groups.length == 0) {
+    return failedOp("plan needs groups")
+  }
+  let touched: string[] | null = null
+  if (fileHistory.fileHistoryEnabled()) {
+    touched = []
+    for (const tracked of fileHistory.fileHistoryState().trackedFiles) {
+      touched.push(filesPath.expandPath(tracked, root))
+    }
+  }
+  const prepared = gitPlan.preparePlan(owner, root, groups, touched)
+  const plan = prepared.plan
+  if (plan == null) {
+    return failedOp(`plan refused: ${prepared.reason}`)
+  }
+  const provenance = plan.provenance
+  function mark(f: string): string {
+    return provenance != null && provenance.get(f) == "external" ? `${f} [EXTERNAL]` : f
+  }
+  let external: string[] = []
+  let lines = [`${plan.id} [proposed] — ${plan.groups.length} group(s) on digest ${plan.digest}`]
+  const original = plan.originalGroups
+  for (let i = 0; i < plan.groups.length; i += 1) {
+    const g = plan.groups[i]
+    for (const f of g.files) {
+      if (provenance != null && provenance.get(f) == "external") {
+        external.push(f)
+      }
+    }
+    const hunks = g.hunks
+    const depends = g.dependsOn
+    lines.push(`  ${i + 1}. ${original != null ? `[group ${original[i]}] ` : ""}${g.message.split("\n")[0]} — ${g.files.map(mark).join(", ")}${hunks != null ? ` (hunk subsets: ${hunks.keys().join(", ")})` : ""}${original != null ? `; depends on: ${depends != null && depends.length > 0 ? depends.map(d => String(d)).join(", ") : "(none)"}` : ""}`)
+  }
+  lines.push(plan.exclusions.length > 0 ? `exclusions (stay uncommitted): ${plan.exclusions.map(mark).join(", ")}` : "no exclusions")
+  if (external.length > 0) {
+    lines.push(`CAUTION: group(s) include work Mercury did not write this session — ${external.join(", ")}; confirm these external edits belong in the commit`)
+  }
+  if (plan.ambiguous.length > 0) {
+    lines.push(`ambiguous (staged+unstaged; staging state re-derived, content never lost): ${plan.ambiguous.join(", ")}`)
+  }
+  let identity: string | null = null
+  try {
+    identity = observe.commitIdentityLine(root)
+  } catch (e: observe.GitFailed) {
+  }
+  if (identity != null && identity != "") {
+    lines.push(identity)
+  }
+  lines.push(`NOTHING committed — apply with op:"apply" planId:"${plan.id}" (stale-safe)`)
+  lines.push(`record: mercury://git/plan/${plan.id}`)
+  return { result: lines.join("\n"), outcome: "succeeded" }
+}
+
+function applyOp(args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, shell, clock, random {
+  const planId = text(args, "planId")
+  if (planId == "") {
+    return failedOp("apply needs planId (gp-…)")
+  }
+  const seat = owner == "main" ? "" : owner
+  const out = gitPlan.applyPlan(owner, planId, () => seat != "" && crew.halted(seat))
+  if (out.state == "refused") {
+    let created = ""
+    if (out.commitsCreated.length > 0) {
+      created = `\ncommits already created (they stand): ${out.commitsCreated.map(c => `${c.sha.slice(0, 8)} ${c.message.split("\n")[0]}`).join(" · ")}`
+    }
+    return failedOp(`apply refused [${out.code}]: ${out.reason}${created}`)
+  }
+  let lines = [`${planId} APPLIED — ${out.commits.length} commit(s):`, "Repository pre-commit and commit-msg hooks are not run for these commits."]
+  for (const c of out.commits) {
+    lines.push(`  ${c.sha.slice(0, 8)} ${c.message.split("\n")[0]} (${c.files.length} file(s)) — mercury://git/commit/${c.sha} · mercury://transaction/${c.transactionId}`)
+  }
+  lines = lines.concat(spawnArgs.gitFilterSkipMessages(root))
+  lines.push(`record: mercury://git/plan/${planId}`)
+  return { result: lines.join("\n"), outcome: "succeeded" }
+}
+
+function stageOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell, random {
+  const chosen = strings(args.get("files") ?? null)
+  if (chosen.length == 0) {
+    return failedOp("stage needs files")
+  }
+  const out = gitPlan.stageSelection(root, chosen, hunkSelections(args.get("hunks") ?? null))
+  return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(`stage refused: ${out.reason}`)
+}
+
+function restoreOp(args: Map<string, json.Value>, root: string): OpAnswer uses files, shell, random {
+  const chosen = strings(args.get("files") ?? null)
+  if (chosen.length == 0) {
+    return failedOp("restore needs files")
+  }
+  const out = gitPlan.restoreStaged(root, chosen)
+  return out.ok ? { result: out.detail, outcome: "succeeded" } : failedOp(`restore refused: ${out.reason}`)
+}
+
 function waiting(op: string, wait: string): OpAnswer {
   return failedOp(prompts.gitOpFailed(op, `not built yet \u{2014} waits for ${wait}`))
 }
 
-function runOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, shell, random {
+function runOp(op: string, args: Map<string, json.Value>, root: string, owner: string): OpAnswer uses files, shell, random, clock {
   switch (op) {
     case "status":
       return statusOp(root)
@@ -248,20 +394,31 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
       return treeOp(args, root)
     case "compare":
       return compareOp(args, root)
-    case "plan", "apply", "stage", "restore", "verify":
-      return waiting(op, "platform/git-graph/plan")
+    case "plan":
+      return planOp(args, root, owner)
+    case "apply":
+      return applyOp(args, root, owner)
+    case "stage":
+      return stageOp(args, root)
+    case "restore":
+      return restoreOp(args, root)
+    case "verify": {
+      const planId = text(args, "planId")
+      return planId == "" ? failedOp("verify needs planId") : quiet(gitPlan.verifyPlan(owner, root, planId))
+    }
     case "resolve":
       return waiting(op, "platform/git-graph/conflictRegions")
   }
   return waiting(op, "platform/repo-host")
 }
 
-function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, random fails tools.Refused {
+function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, random, clock fails tools.Refused {
   if (given == null || given.kind != "map") {
     fail tools.Refused { why: prompts.FIELDS }
   }
   const args = given.map
   const op = text(args, "op")
+  const startedAt = clock.now()
   const folder = folderOf(args, use.seat)
   let answer: OpAnswer = { result: "", outcome: "failed" }
   if (needsRepository(op, args)) {
@@ -281,5 +438,7 @@ function gitCall(given: json.Value, use: tool.Use): dialog.Part uses files, shel
   out.set("op", tasks.words(op))
   out.set("result", tasks.words(answer.result))
   out.set("outcome", tasks.words(answer.outcome))
-  return { kind: "result", id: use.id, text: answer.result, failed: false, toolUseResult: { kind: "map", map: out } }
+  const operation = op == "apply" ? "git.commit" : `git.${op}`
+  const outcome: dialog.ToolEffectOutcome = answer.outcome == "failed" ? "failed" : answer.outcome == "succeeded" ? "succeeded" : answer.outcome == "indeterminate" ? "indeterminate" : "no-change"
+  return { kind: "result", id: use.id, text: answer.result, failed: outcome == "failed", toolUseResult: { kind: "map", map: out }, effect: { outcome, operation, changedPaths: [], evidence: answer.result.split("\n")[0].slice(0, 160), startedAt, completedAt: clock.now() } }
 }

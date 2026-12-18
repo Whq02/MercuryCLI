@@ -331,7 +331,7 @@ src/tools/engines/interview/decisionRecord.ts -> mercury/tools/engines/interview
 src/tools/engines/interview/controller.ts -> mercury/tools/engines/interview/interviewController.qk
 src/tools/engines/project-services/executionProjection.ts -> mercury/tools/engines/project-services/executionProjection.qk
 src/tools/git/GitTool.ts -> mercury/tools/git/GitTool.qk
-src/tools/git/call.ts -> mercury/tools/git/gitCall.qk (plan, apply, stage, restore, verify wait on platform/git-graph/plan; resolve on conflictRegions; the hosted ops on platform/repo-host)
+src/tools/git/call.ts -> mercury/tools/git/gitCall.qk (NotYet inside: resolve waits on platform/git-graph/conflictRegions and plan.resolveConflict; the hosted ops on platform/repo-host)
 src/tools/kit/names/git.ts -> mercury/tools/kit/names/namesGit.qk
 src/tools/record-convention/RecordConventionTool.ts -> mercury/tools/record-convention/RecordConventionTool.qk
 src/tools/record-convention/call.ts -> mercury/tools/record-convention/recordConventionCall.qk (the unanswered-ask note joins when rules' asks settle a tool's input)
