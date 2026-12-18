@@ -1,6 +1,6 @@
 type LocalShellTaskState = {
   id: string, command: string, description: string, seat: string, toolUseId: string,
-  frame: string, confined: bool, pump: bool, outputFile: string, markFile: string,
+  frame: string, env: Map<string, string> | null, confined: bool, pump: bool, outputFile: string, markFile: string,
   status: string, backgrounded: bool, notified: bool,
   startTime: int, endTime: int, code: int,
   timeout: int, capAt: int, stop: string, killedBy: string

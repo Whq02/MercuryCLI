@@ -169,3 +169,4 @@ src/models/facts/loginWords.ts -> mercury/models/sign-in/flow-cards/loginCards.q
 src/models/sign-in/slot/list.ts -> mercury/models/sign-in/slot/signInList.qk
 src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/signInList.qk (folded)
 src/models/sign-in/slot/rows.ts -> mercury/models/sign-in/flow-cards/loginFamilyRows.qk (folded)
+src/models/sign-in/credentials/credentialEnvSpellings.ts -> mercury/models/sign-in/credentials/credentialEnvSpellings.qk (key hosts' and sign-ins' own variables join when accounts ports them)

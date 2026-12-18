@@ -1,0 +1,216 @@
+const FRAME_UNREAD = "the shell has not read this command\n"
+
+type ExecOptions = { cwd: string | null, preventCwdChanges: bool, inheritSessionEnv: bool, closing: bashProvider.ClosingPlace | null, output: string, onStdout: bool, seat: string }
+
+type Prepared = { refused: string, line: string, env: Map<string, string>, scrubbed: string[], folder: string, asked: string | null, notes: string[], built: bashProvider.Built, preventCwdChanges: bool, seat: string }
+
+type After = { code: int, lines: string[], pipelineStatus: int[], closingEndedOnOne: bool }
+
+type Probe = { ok: bool, missing: bool, why: string }
+
+let shellCwds: Map<string, string> = new Map()
+
+door function readShellCwd(seat: string): string | null {
+  return shellCwds.get(seat)
+}
+
+door function writeShellCwd(seat: string, next: string | null) {
+  if (next == null) {
+    shellCwds.delete(seat)
+  } else {
+    shellCwds.set(seat, next)
+  }
+}
+
+function settleLoginFiles() uses files, shell, clock, random {
+  const record = shellRecord.shellRecordIfAny()
+  if (record != null) {
+    bashProvider.snapshotFor(record)
+  }
+}
+
+function probeDirectory(path: string): Probe uses files {
+  try {
+    const seen = files.stat(path)
+    return seen.kind == "folder" ? { ok: true, missing: false, why: "" } : { ok: false, missing: false, why: `ENOTDIR: not a directory, ${path}` }
+  } catch (e: NotFound) {
+    return { ok: false, missing: true, why: "" }
+  } catch (e: Denied) {
+    return { ok: false, missing: false, why: `EACCES: permission denied, ${path}` }
+  }
+}
+
+function sessionCwd(seat: string): string uses files, shell {
+  return seat == "" ? filesCwd.getOriginalCwd() : filesCwd.getCwd(seat)
+}
+
+function getShellCwd(seat: string): string uses files, shell {
+  const last = readShellCwd(seat)
+  return last != null && probeDirectory(last).ok ? last : sessionCwd(seat)
+}
+
+function shellCwdLeftByCd(seat: string): string | null uses files, shell {
+  const directory = getShellCwd(seat)
+  return directory == sessionCwd(seat) ? null : directory
+}
+
+function resolveShellCwd(cwd: string | null, seat: string): string uses files, shell {
+  if (cwd == null) {
+    return getShellCwd(seat)
+  }
+  const system: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  return paths.join(system, sessionCwd(seat), cwd)
+}
+
+function shellDirectoryIsNow(now: string, why: string): string {
+  return `The shell's directory is now ${now}: ${why}.`
+}
+
+function whyTheShellLeft(folder: string, probe: Probe): string {
+  return probe.missing ? `${folder} no longer exists` : `${folder} could not be entered (${probe.why})`
+}
+
+function leaveKeptDirectoryThatFails(seat: string): string | null uses files, shell {
+  const kept = readShellCwd(seat)
+  if (kept == null) {
+    return null
+  }
+  const probe = probeDirectory(kept)
+  if (probe.ok) {
+    return null
+  }
+  writeShellCwd(seat, null)
+  return shellDirectoryIsNow(sessionCwd(seat), whyTheShellLeft(kept, probe))
+}
+
+function askedFolderFails(folder: string, probe: Probe): string {
+  return probe.missing ? `Path "${folder}" does not exist` : probe.why
+}
+
+function q(word: string): string {
+  return shellQuote.quote([word])
+}
+
+function refusedWith(refusal: string, seat: string): Prepared {
+  return { refused: refusal, line: "", env: new Map(), scrubbed: [], folder: "", asked: null, notes: [], built: { commandString: "", cwdFilePath: "", closingMarks: null, pipelineStatusPath: null }, preventCwdChanges: false, seat }
+}
+
+function prepare(command: string, id: string, options: ExecOptions): Prepared uses files, shell, clock, random {
+  let notes: string[] = []
+  if (options.cwd == null) {
+    const left = leaveKeptDirectoryThatFails(options.seat)
+    if (left != null) {
+      notes.push(left)
+    }
+  }
+  let asked: string | null = null
+  if (options.cwd != null) {
+    asked = resolveShellCwd(options.cwd, options.seat)
+  }
+  if (asked != null) {
+    const probe = probeDirectory(asked)
+    if (!probe.ok) {
+      return refusedWith(askedFolderFails(asked, probe), options.seat)
+    }
+  }
+  const record = shellRecord.shellRecord() catch (e: shellRecord.NoShell) {
+    return refusedWith(e.message, options.seat)
+  }
+  let folder = asked ?? getShellCwd(options.seat)
+  const probe = probeDirectory(folder)
+  if (!probe.ok) {
+    if (asked != null) {
+      return refusedWith(askedFolderFails(asked, probe), options.seat)
+    }
+    const why = whyTheShellLeft(folder, probe)
+    const original = sessionCwd(options.seat)
+    const back = probeDirectory(original)
+    if (!back.ok) {
+      return refusedWith(back.missing ? `The working directory ${why}, and the original startup directory is gone too. Restart Mercury from an existing directory.` : back.why, options.seat)
+    }
+    writeShellCwd(options.seat, null)
+    notes.push(shellDirectoryIsNow(original, why))
+    folder = original
+  }
+  const outputDir = diskOutput.getTaskOutputDir()
+  const built = bashProvider.buildExecCommand(record, command, id, options.closing, outputDir)
+  const starting = startingEnvironment.startingEnvironment(new Map(), record.path, options.inheritSessionEnv)
+  try {
+    files.write(built.cwdFilePath, FRAME_UNREAD)
+  } catch (e: NotFound | Denied) {
+  }
+  const streams = options.onStdout ? `2>>${q(options.output)}` : `>${q(options.output)} 2>&1`
+  const line = `exec </dev/null ${streams}; cd -- ${q(folder)} || exit; exec ${q(record.path)} -c ${q(built.commandString)}`
+  return { refused: "", line, env: starting.env, scrubbed: starting.scrubbed, folder, asked, notes, built, preventCwdChanges: options.preventCwdChanges, seat: options.seat }
+}
+
+function dropped(path: string | null) uses files {
+  if (path == null) {
+    return
+  }
+  try {
+    files.remove(path)
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function present(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function afterTheCommand(p: Prepared, code: int, interrupted: bool, backgrounded: bool): After uses files, shell {
+  let after: After = { code, lines: [], pipelineStatus: [], closingEndedOnOne: false }
+  let text: string | null = null
+  try {
+    text = files.read(p.built.cwdFilePath)
+  } catch (e: NotFound | Denied) {
+  }
+  if (text != null && text == FRAME_UNREAD) {
+    if (!interrupted && !backgrounded) {
+      after.lines.push(prompts.SHELL_ENDED_UNREAD)
+      if (after.code == 0) {
+        after.code = 126
+      }
+    }
+  } else if (text != null && !p.preventCwdChanges && p.asked == null && !backgrounded) {
+    const recorded = text.trim()
+    if (recorded != "" && recorded != p.folder) {
+      writeShellCwd(p.seat, recorded == sessionCwd(p.seat) ? null : recorded)
+      sessionEnvironment.invalidateSessionEnvCache()
+    }
+  }
+  const marks = p.built.closingMarks
+  if (marks != null) {
+    after.closingEndedOnOne = present(marks.reached) && present(marks.endedOnOne)
+    dropped(marks.reached)
+    dropped(marks.endedOnOne)
+  }
+  const pipeline = p.built.pipelineStatusPath
+  if (pipeline != null) {
+    try {
+      const said = files.read(pipeline).trim().split("\n").map(word => word.trim()).filter(word => word != "")
+      let codes: int[] = []
+      for (const word of said) {
+        const n = parseInt(word, 10)
+        if (n != null && n >= 0) {
+          codes.push(n)
+        }
+      }
+      if (codes.length >= 2 && codes.length == said.length) {
+        after.pipelineStatus = codes
+      }
+    } catch (e: NotFound | Denied) {
+    }
+    dropped(pipeline)
+  }
+  dropped(p.built.cwdFilePath)
+  for (const note of p.notes) {
+    after.lines.push(note)
+  }
+  return after
+}

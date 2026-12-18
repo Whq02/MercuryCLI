@@ -1,0 +1,193 @@
+const ENV_FILE_EVENTS = ["session.start", "file.changed"]
+
+type Fragment = { name: string, event: string, index: int }
+
+type Cache = { state: "not-loaded" | "absent" | "loaded", key: string, script: string, epoch: int }
+
+let cache: Cache = { state: "not-loaded", key: "", script: "", epoch: 0 }
+
+function hookEventWritesEnvFile(event: string): bool {
+  return ENV_FILE_EVENTS.includes(event)
+}
+
+function fragmentFamily(event: string): string {
+  return event.split(".").join("-")
+}
+
+function eventRank(family: string): int {
+  for (let i = 0; i < ENV_FILE_EVENTS.length; i += 1) {
+    if (fragmentFamily(ENV_FILE_EVENTS[i]) == family) {
+      return i
+    }
+  }
+  return ENV_FILE_EVENTS.length
+}
+
+function fragmentOf(name: string): Fragment | null {
+  if (!name.endsWith(".sh")) {
+    return null
+  }
+  const stem = name.slice(0, name.length - 3)
+  const hook = stem.indexOf("-hook-")
+  if (hook < 0) {
+    return null
+  }
+  const event = stem.slice(0, hook)
+  const digits = stem.slice(hook + 6)
+  const dash = event.indexOf("-")
+  if (dash <= 0 || dash == event.length - 1 || !lower(event.slice(0, dash)) || !lower(event.slice(dash + 1)) || digits == "" || !allDigits(digits)) {
+    return null
+  }
+  const index = parseInt(digits, 10)
+  return index == null ? null : { name, event, index }
+}
+
+function lower(text: string): bool {
+  for (const c of text) {
+    if (c < "a" || c > "z") {
+      return false
+    }
+  }
+  return true
+}
+
+function allDigits(text: string): bool {
+  for (const c of text) {
+    if (c < "0" || c > "9") {
+      return false
+    }
+  }
+  return true
+}
+
+function sessionEnvDirPath(): string uses files, shell, random {
+  return `${settings.home() ?? "."}/session-env/${processState.getSessionId()}`
+}
+
+function getHookEnvFilePath(hookEvent: string, hookIndex: int): string uses files, shell, random {
+  const dir = sessionEnvDirPath()
+  made(dir)
+  return `${dir}/${fragmentFamily(hookEvent)}-hook-${hookIndex}.sh`
+}
+
+function made(dir: string) uses files {
+  const cut = dir.lastIndexOf("/")
+  if (cut > 0) {
+    try {
+      files.stat(dir.slice(0, cut))
+    } catch (e: NotFound) {
+      made(dir.slice(0, cut))
+    } catch (e: Denied) {
+    }
+  }
+  try {
+    files.mkdir(dir)
+  } catch (e: NotFound | Denied) {
+  }
+}
+
+function resolveSessionEnvFile(): string | null uses files, shell {
+  const envFile = flagRegistry.flagEnv("MERCURY_ENV_FILE")
+  if (envFile == null || envFile == "") {
+    return null
+  }
+  const system: paths.Style = files.system() == "windows" ? "windows" : "posix"
+  return paths.join(system, filesCwd.getOriginalCwd(), envFile)
+}
+
+door function cached(): Cache {
+  return cache
+}
+
+door function store(next: Cache, epoch: int) {
+  if (cache.epoch == epoch) {
+    cache = next
+  }
+}
+
+door function invalidateSessionEnvCache() {
+  cache = { state: "not-loaded", key: "", script: "", epoch: cache.epoch + 1 }
+}
+
+type Fragments = { fragments: string[], failed: bool }
+
+function readFragments(dir: string): Fragments uses files {
+  const entries = files.list(dir) catch {
+    NotFound => return { fragments: [], failed: false }
+    Denied => return { fragments: [], failed: true }
+  }
+  let matched: Fragment[] = []
+  for (const entry of entries) {
+    const fragment = fragmentOf(entry.name)
+    if (fragment != null) {
+      matched.push(fragment)
+    }
+  }
+  matched.sort((a, b) => {
+    const rank = eventRank(a.event) - eventRank(b.event)
+    return rank != 0 ? rank : a.index - b.index
+  })
+  let fragments: string[] = []
+  let failed = false
+  for (const entry of matched) {
+    try {
+      const content = readScript(`${dir}/${entry.name}`)
+      if (content != "") {
+        fragments.push(content)
+      }
+    } catch (e: NotFound) {
+    } catch (e: Denied) {
+      failed = true
+    }
+  }
+  return { fragments, failed }
+}
+
+function readScript(path: string): string uses files {
+  return hostSpawn.decodeShellScriptBytes(files.read(path), files.system())
+}
+
+function getSessionEnvironmentScript(windowsBash: bool): string | null uses files, shell, random {
+  if (files.system() == "windows" && !windowsBash) {
+    return null
+  }
+  const dir = sessionEnvDirPath()
+  const envFile = resolveSessionEnvFile()
+  const key = `${dir}\x00${envFile ?? ""}`
+  const was = cached()
+  if (was.state == "absent" && was.key == key) {
+    return null
+  }
+  if (was.state == "loaded" && was.key == key) {
+    return was.script
+  }
+  let parts: string[] = []
+  let failed = false
+  if (envFile != null) {
+    try {
+      const content = readScript(envFile)
+      if (content != "") {
+        parts.push(content)
+      }
+    } catch (e: NotFound) {
+    } catch (e: Denied) {
+      failed = true
+    }
+  }
+  const read = readFragments(dir)
+  for (const fragment of read.fragments) {
+    parts.push(fragment)
+  }
+  const cacheable = !failed && !read.failed
+  if (parts.length == 0) {
+    if (cacheable) {
+      store({ state: "absent", key, script: "", epoch: was.epoch }, was.epoch)
+    }
+    return null
+  }
+  const script = parts.join("\n")
+  if (cacheable) {
+    store({ state: "loaded", key, script, epoch: was.epoch }, was.epoch)
+  }
+  return script
+}

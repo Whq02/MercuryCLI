@@ -1,0 +1,6 @@
+function getGlobPreambleCommand(origin: shellRecord.ShellOrigin): string | null uses shell {
+  if (origin == "engine" && flagRegistry.flagEnv("MERCURY_SHELL_PREFIX") == null) {
+    return null
+  }
+  return shellRecord.BASH_GLOB_PREAMBLE
+}

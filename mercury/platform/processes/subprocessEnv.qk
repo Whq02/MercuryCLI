@@ -1,0 +1,248 @@
+const AGENT_CLI_SESSION_ENV_VARS = ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_SUBSCRIPTION_TYPE", "CLAUDE_CODE_RATE_LIMIT_TIER", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"]
+
+const AGENT_CLI_TOKEN_FD_ENV_VARS = ["CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"]
+
+const ALWAYS_STRIP_TOKEN_VARS = ["MERCURY_OAUTH_TOKEN", ...AGENT_CLI_SESSION_ENV_VARS]
+
+const STORED_TOKEN_SCRUB_VARS = [...ALWAYS_STRIP_TOKEN_VARS, "MERCURY_OAUTH_TOKEN_FILE_DESCRIPTOR", ...AGENT_CLI_TOKEN_FD_ENV_VARS]
+
+const CI_SCRUB_EXTRA = [
+  "MERCURY_OAUTH_TOKEN", ...AGENT_CLI_SESSION_ENV_VARS, "ANTHROPIC_FOUNDRY_API_KEY", "MERCURY_PROVIDER_HEADERS",
+  "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_LOGS_HEADERS", "OTEL_EXPORTER_OTLP_METRICS_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+  "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_BEARER_TOKEN_BEDROCK", "GOOGLE_APPLICATION_CREDENTIALS", "AZURE_CLIENT_SECRET", "AZURE_CLIENT_CERTIFICATE_PATH",
+  "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_RUNTIME_URL"
+]
+
+const BROWSER_SECRET_PREFIX = "MERCURY_BROWSER_SECRET_"
+
+const HEADLESS_CHILD_DEFAULTS: Map<string, string> = { GIT_TERMINAL_PROMPT: "0", PAGER: "cat", GIT_PAGER: "cat" }
+
+const TOOL_SHELL_DEFAULTS: Map<string, string> = {
+  GIT_TERMINAL_PROMPT: "0", PAGER: "cat", GIT_PAGER: "cat",
+  MERCURY: "1", AGENT: "1", AI_AGENT: "mercury", NO_COLOR: "1", FORCE_COLOR: "0",
+  GH_PAGER: "cat", GLAB_PAGER: "cat", MANPAGER: "cat", PSQL_PAGER: "cat", AWS_PAGER: "", LESS: "-FRX", BAT_PAGER: "", DELTA_PAGER: "cat",
+  EDITOR: "true", VISUAL: "true", GIT_EDITOR: "true", GIT_ASKPASS: "", SSH_ASKPASS: "", PYTHONUNBUFFERED: "1",
+  npm_config_yes: "false", npm_config_update_notifier: "false", npm_config_fund: "false", npm_config_audit: "false", npm_config_progress: "false",
+  PNPM_CONFIG_UPDATE_NOTIFIER: "false", YARN_ENABLE_PROGRESS_BARS: "0", YARN_ENABLE_TELEMETRY: "0", YARN_PREFER_INTERACTIVE: "0",
+  CARGO_TERM_COLOR: "never", CARGO_TERM_PROGRESS_WHEN: "never", PIP_NO_INPUT: "1", TF_INPUT: "0", GH_PROMPT_DISABLED: "1"
+}
+
+function toolShellEnv(env: Map<string, string>, overrides: Map<string, string>, platform: string): Map<string, string> {
+  const dropped = [hostSpawn.toolShellEnvKey("OLDPWD", platform), hostSpawn.toolShellEnvKey("CDPATH", platform)]
+  let child: Map<string, string> = new Map()
+  let names: Map<string, string> = new Map()
+  for (const [key, value] of env) {
+    const folded = hostSpawn.toolShellEnvKey(key, platform)
+    if (dropped.includes(folded) || hostSpawn.isPlatformAskpassVar(key, value, platform)) {
+      continue
+    }
+    const previous = names.get(folded)
+    if (previous != null && previous != key) {
+      child.delete(previous)
+    }
+    child.set(key, value)
+    names.set(folded, key)
+  }
+  for (const [key, value] of overrides) {
+    const folded = hostSpawn.toolShellEnvKey(key, platform)
+    if (dropped.includes(folded)) {
+      continue
+    }
+    const previous = names.get(folded)
+    if (previous != null && previous != key) {
+      child.delete(previous)
+    }
+    child.set(key, value)
+    names.set(folded, key)
+  }
+  for (const defaults of [TOOL_SHELL_DEFAULTS, hostSpawn.extraToolShellDefaults(platform)]) {
+    for (const [key, value] of defaults) {
+      if (!names.has(hostSpawn.toolShellEnvKey(key, platform))) {
+        child.set(key, value)
+      }
+    }
+  }
+  return child
+}
+
+function presentKeys(env: Map<string, string>, platform: string): string[] {
+  let keys: string[] = []
+  for (const [key, value] of env) {
+    if (!hostSpawn.isPlatformAskpassVar(key, value, platform)) {
+      keys.push(hostSpawn.envVarKey(key, platform))
+    }
+  }
+  return keys
+}
+
+function windowsHeadlessGitDefaultsOwed(env: Map<string, string>, platform: string): string[] {
+  const extra = hostSpawn.headlessGitDefaults(platform)
+  if (extra.size == 0 || !processState.getIsNonInteractiveSession()) {
+    return []
+  }
+  let prompt: string | null = null
+  for (const [key, value] of env) {
+    if (hostSpawn.envVarKey(key, platform) == "GIT_TERMINAL_PROMPT") {
+      prompt = value
+    }
+  }
+  if (prompt == "1") {
+    return []
+  }
+  const present = presentKeys(env, platform)
+  return extra.keys().filter(name => !present.includes(hostSpawn.envVarKey(name, platform)))
+}
+
+function headlessChildDefaultsOwed(env: Map<string, string>, platform: string): string[] {
+  if (!processState.getIsNonInteractiveSession()) {
+    return []
+  }
+  let present: string[] = []
+  for (const key of env.keys()) {
+    present.push(hostSpawn.envVarKey(key, platform))
+  }
+  return HEADLESS_CHILD_DEFAULTS.keys().filter(name => !present.includes(hostSpawn.envVarKey(name, platform)))
+}
+
+function deleteNames(mut env: Map<string, string>, names: string[], platform: string) {
+  const doomed = names.map(name => hostSpawn.envVarKey(name, platform))
+  for (const key of env.keys()) {
+    if (doomed.includes(hostSpawn.envVarKey(key, platform))) {
+      env.delete(key)
+    }
+  }
+}
+
+function subprocessEnv(stripProviderCredentials: bool): Map<string, string> uses files, shell {
+  const platform = files.system()
+  const env = hostEnv.hostEnv()
+  const scrubForCI = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_ENV_SCRUB"))
+  const isolateCredentials = stripProviderCredentials || envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION"))
+  let flagged = false
+  for (const [key, value] of env) {
+    const folded = hostSpawn.envVarKey(key, platform)
+    if (ALWAYS_STRIP_TOKEN_VARS.includes(key) || folded.startsWith("OTEL_") || folded.startsWith(BROWSER_SECRET_PREFIX) || hostSpawn.isPlatformAskpassVar(key, value, platform)) {
+      flagged = true
+    }
+  }
+  const owedDefaults = headlessChildDefaultsOwed(env, platform)
+  const owedWindowsGit = windowsHeadlessGitDefaultsOwed(env, platform)
+  if (!scrubForCI && !isolateCredentials && !flagged && owedDefaults.length == 0 && owedWindowsGit.length == 0) {
+    return env
+  }
+  let clone = env
+  for (const name of owedDefaults) {
+    clone.set(name, HEADLESS_CHILD_DEFAULTS[name])
+  }
+  scrub(clone, scrubForCI, isolateCredentials, platform)
+  if (owedWindowsGit.length > 0 || flagged) {
+    let present: string[] = []
+    for (const key of clone.keys()) {
+      present.push(hostSpawn.envVarKey(key, platform))
+    }
+    for (const [name, value] of hostSpawn.headlessGitDefaults(platform)) {
+      if (!present.includes(hostSpawn.envVarKey(name, platform))) {
+        clone.set(name, value)
+      }
+    }
+  }
+  return clone
+}
+
+function scrub(mut clone: Map<string, string>, scrubForCI: bool, isolateCredentials: bool, platform: string) {
+  deleteNames(clone, ALWAYS_STRIP_TOKEN_VARS, platform)
+  for (const [key, value] of clone) {
+    const folded = hostSpawn.envVarKey(key, platform)
+    if (folded.startsWith("OTEL_") || folded.startsWith(BROWSER_SECRET_PREFIX) || hostSpawn.isPlatformAskpassVar(key, value, platform)) {
+      clone.delete(key)
+    }
+  }
+  if (isolateCredentials) {
+    deleteNames(clone, credentialEnvSpellings.childWithheldCredentialEnvVars(), platform)
+  }
+  if (scrubForCI) {
+    let names: string[] = []
+    for (const name of [...credentialEnvSpellings.allProviderCredentialEnvVars(), ...CI_SCRUB_EXTRA]) {
+      names.push(name)
+      names.push(`INPUT_${name}`)
+    }
+    deleteNames(clone, names, platform)
+  }
+}
+
+function shellKeepsToItself(name: string): bool {
+  if (["_", "SHLVL", "PWD", "OLDPWD", "CDPATH", "SHELLOPTS", "BASHOPTS", "BASHPID", "PSVAR", "PROMPT", "PROMPT2", "PROMPT3", "PROMPT4", "PROMPT_COMMAND", "PROMPT_DIRTRIM", "PROMPT_EOL_MARK", "RPROMPT", "RPROMPT2", "RPS1", "RPS2", "SPROMPT", "SAVEHIST", "BASH", "ZSH"].includes(name)) {
+    return true
+  }
+  if (name.length == 3 && name.startsWith("PS") && name[2] >= "0" && name[2] <= "4") {
+    return true
+  }
+  if (name.startsWith("HIST") && wordly(name.slice(4))) {
+    return true
+  }
+  return (name.startsWith("BASH_") || name.startsWith("ZSH_")) && wordly(name)
+}
+
+function wordly(text: string): bool {
+  for (const c of text) {
+    if (!((c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "_")) {
+      return false
+    }
+  }
+  return true
+}
+
+function identifier(name: string): bool {
+  return name != "" && !(name[0] >= "0" && name[0] <= "9") && wordly(name)
+}
+
+function loginExportsCarried(exported: Map<string, string>): Map<string, string> uses files, shell {
+  let carried: Map<string, string> = new Map()
+  for (const [name, value] of exported) {
+    if (identifier(name) && !shellKeepsToItself(name)) {
+      carried.set(name, value)
+    }
+  }
+  scrub(carried, envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_ENV_SCRUB")), envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION")), files.system())
+  return carried
+}
+
+function pathWithLoginEntries(own: string, carried: Map<string, string> | null): string uses files {
+  return hostSpawn.mergeLoginPath(own, carried, files.system())
+}
+
+function withLoginExports(env: Map<string, string>, carried: Map<string, string> | null, scrubbed: string[]): Map<string, string> uses files {
+  if (carried == null) {
+    return env
+  }
+  const platform = files.system()
+  let held: string[] = ["OLDPWD", "CDPATH", ...scrubbed].map(key => hostSpawn.toolShellEnvKey(key, platform))
+  for (const key of env.keys()) {
+    held.push(hostSpawn.toolShellEnvKey(key, platform))
+  }
+  let gained = env
+  let changed = false
+  for (const [name, value] of carried) {
+    if (hostSpawn.isPlatformAskpassVar(name, value, platform)) {
+      continue
+    }
+    const folded = hostSpawn.toolShellEnvKey(name, platform)
+    if (folded != "PATH" && !held.includes(folded)) {
+      gained.set(name, value)
+      changed = true
+    }
+  }
+  const own = env.get("PATH") ?? ""
+  const path = hostSpawn.loginPathOverride(own, carried, platform)
+  if (path != null && path != own) {
+    gained.set("PATH", path)
+    changed = true
+  }
+  return changed ? gained : env
+}
+
+function languageServerEnv(): Map<string, string> uses files, shell {
+  let clone = subprocessEnv(false)
+  deleteNames(clone, credentialEnvSpellings.childWithheldCredentialEnvVars(), files.system())
+  return clone
+}

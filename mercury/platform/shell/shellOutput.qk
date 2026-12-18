@@ -11,11 +11,41 @@ function stripEmptyLines(content: string): string {
   return start > end ? "" : lines.slice(start, end + 1).join("\n")
 }
 
+function isImageOutput(content: string): bool {
+  const head = content.slice(0, 11).toLowerCase()
+  if (head != "data:image/") {
+    return false
+  }
+  let i = 11
+  while (i < content.length && subtypeByte(content[i].toLowerCase())) {
+    i += 1
+  }
+  return i > 11 && content.slice(i, i + 8).toLowerCase() == ";base64,"
+}
+
+function subtypeByte(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "." || c == "+" || c == "_" || c == "-"
+}
+
 function formatOutput(content: string, preExcerpted: bool, maxLength: int): string {
-  if (content.length <= maxLength || preExcerpted) {
+  if (isImageOutput(content) || content.length <= maxLength || preExcerpted) {
     return content
   }
   let o = cutOutput.options(maxLength, outputLimits.OUTPUT_HEAD_SHARE)
   o.noun = "output"
   return cutOutput.cut(content, o).text
+}
+
+function formatExcerpt(content: string, maxLength: int): string {
+  if (content.length <= maxLength) {
+    return content
+  }
+  return formatOutput(content, false, maxLength)
+}
+
+function outputBudgetClause(budget: outputLimits.OutputBudget): string | null {
+  if (budget.clampedTo == "") {
+    return null
+  }
+  return `[max_output_chars clamped to ${budget.effective} chars (the ${budget.clampedTo})]`
 }

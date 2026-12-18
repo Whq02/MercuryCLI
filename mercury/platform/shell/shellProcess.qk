@@ -13,8 +13,9 @@ function watched(id: string): int uses files, shell, clock {
   }
   let child = -1
   const confined = task.confined
+  const env = task.env
   try {
-    child = shell.start(task.frame, { confine: confined })
+    child = env == null ? shell.start(task.frame, { confine: confined }) : shell.start(task.frame, { env, confine: confined })
   } catch (e: shell.NotStarted) {
     shellTaskState.settle(id, 1, "unstarted", clock.now())
     return 0
@@ -65,9 +66,11 @@ function watched(id: string): int uses files, shell, clock {
   const settled = shellTaskState.settle(id, code, killedBy, clock.now())
   if (settled != null && settled.backgrounded) {
     if (task.markFile != "") {
-      try {
-        files.remove(task.markFile)
-      } catch (e: NotFound | Denied) {
+      for (const left of [task.markFile, `${task.markFile}-pipeline`, `${task.markFile}-closing`, `${task.markFile}-closing-1`]) {
+        try {
+          files.remove(left)
+        } catch (e: NotFound | Denied) {
+        }
       }
     }
     shellTask.settleEndedShell(id)

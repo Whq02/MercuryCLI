@@ -1,0 +1,202 @@
+function digitShift(command: string): bool {
+  let at = command.indexOf("<<")
+  while (at >= 0) {
+    let before = at - 1
+    while (before >= 0 && blankAt(command, before)) {
+      before -= 1
+    }
+    let after = at + 2
+    while (after < command.length && blankAt(command, after)) {
+      after += 1
+    }
+    if (before >= 0 && digit(command[before]) && after < command.length && digit(command[after])) {
+      return true
+    }
+    at = command.indexOf("<<", at + 1)
+  }
+  return false
+}
+
+function blankAt(text: string, at: int): bool {
+  const c = text[at]
+  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\x0b" || c == "\x0c"
+}
+
+function digit(c: string): bool {
+  return c >= "0" && c <= "9"
+}
+
+function word(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || digit(c) || c == "_"
+}
+
+function arithTestShift(command: string): bool {
+  let at = command.indexOf("[[")
+  while (at >= 0) {
+    let i = at + 2
+    while (i < command.length && blankAt(command, i)) {
+      i += 1
+    }
+    const first = i
+    while (i < command.length && digit(command[i])) {
+      i += 1
+    }
+    if (i > first) {
+      while (i < command.length && blankAt(command, i)) {
+        i += 1
+      }
+      if (command.startsWith("<<", i)) {
+        i += 2
+        while (i < command.length && blankAt(command, i)) {
+          i += 1
+        }
+        const second = i
+        while (i < command.length && digit(command[i])) {
+          i += 1
+        }
+        if (i > second) {
+          while (i < command.length && blankAt(command, i)) {
+            i += 1
+          }
+          if (command.startsWith("]]", i)) {
+            return true
+          }
+        }
+      }
+    }
+    at = command.indexOf("[[", at + 1)
+  }
+  return false
+}
+
+function hasShiftInsideArithmetic(command: string): bool {
+  let index = command.indexOf("$((")
+  while (index != -1) {
+    const close = command.indexOf("))", index + 3)
+    const end = close == -1 ? command.length : close
+    if (command.slice(index + 3, end).includes("<<")) {
+      return true
+    }
+    index = command.indexOf("$((", end + 1)
+  }
+  return false
+}
+
+function heredocAt(command: string): bool {
+  let at = command.indexOf("<<")
+  while (at >= 0) {
+    let i = at + 2
+    if (i < command.length && command[i] == "-") {
+      i += 1
+    }
+    while (i < command.length && blankAt(command, i)) {
+      i += 1
+    }
+    if (i < command.length && (command[i] == "'" || command[i] == "\"")) {
+      const mark = command[i]
+      let j = i + 1
+      while (j < command.length && word(command[j])) {
+        j += 1
+      }
+      if (j > i + 1 && j < command.length && command[j] == mark) {
+        return true
+      }
+    } else {
+      if (i < command.length && command[i] == "\\") {
+        i += 1
+      }
+      if (i < command.length && word(command[i])) {
+        return true
+      }
+    }
+    at = command.indexOf("<<", at + 1)
+  }
+  return false
+}
+
+function containsHeredoc(command: string): bool {
+  if (digitShift(command) || arithTestShift(command) || hasShiftInsideArithmetic(command)) {
+    return false
+  }
+  return heredocAt(command)
+}
+
+function posixSingleQuote(text: string): string {
+  return `'${text.split("'").join("'\\''")}'`
+}
+
+function redirectAt(command: string, at: int): bool {
+  return at == 0 || blankAt(command, at - 1) || command[at - 1] == ";" || command[at - 1] == "&" || command[at - 1] == "|"
+}
+
+function hasStdinRedirect(command: string): bool {
+  let at = command.indexOf("<")
+  while (at >= 0) {
+    if (redirectAt(command, at) && at + 1 < command.length && command[at + 1] != "<" && command[at + 1] != "(") {
+      let i = at + 1
+      while (i < command.length && blankAt(command, i)) {
+        i += 1
+      }
+      if (i < command.length) {
+        return true
+      }
+    }
+    at = command.indexOf("<", at + 1)
+  }
+  return false
+}
+
+function hasHereString(command: string): bool {
+  let at = command.indexOf("<<<")
+  while (at >= 0) {
+    if (redirectAt(command, at)) {
+      let i = at + 3
+      while (i < command.length && blankAt(command, i)) {
+        i += 1
+      }
+      if (i < command.length) {
+        return true
+      }
+    }
+    at = command.indexOf("<<<", at + 1)
+  }
+  return false
+}
+
+function shouldAddStdinRedirect(command: string): bool {
+  return !containsHeredoc(command) && !hasHereString(command) && !hasStdinRedirect(command)
+}
+
+function quoteShellCommand(command: string, addStdinRedirect: bool): string {
+  const quoted = posixSingleQuote(command)
+  if (addStdinRedirect && !containsHeredoc(command)) {
+    return `${quoted} < /dev/null`
+  }
+  return quoted
+}
+
+function rewriteWindowsNullRedirect(command: string): string {
+  let out = ""
+  let i = 0
+  while (i < command.length) {
+    if (command[i] == ">") {
+      let j = i
+      while (j < command.length && command[j] == ">") {
+        j += 1
+      }
+      let k = j
+      while (k < command.length && blankAt(command, k)) {
+        k += 1
+      }
+      const after = k + 3
+      if (command.slice(k, after).toLowerCase() == "nul" && (after == command.length || blankAt(command, after) || "|&;)\n".includes(command[after]))) {
+        out += command.slice(i, k) + "/dev/null"
+        i = after
+        continue
+      }
+    }
+    out += command[i]
+    i += 1
+  }
+  return out
+}
