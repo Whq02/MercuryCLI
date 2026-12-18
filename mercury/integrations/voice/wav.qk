@@ -1,0 +1,101 @@
+const VOICE_SAMPLE_RATE = 16000
+const VOICE_CHANNELS = 1
+const VOICE_BITS_PER_SAMPLE = 16
+
+const RIFF_HEADER_BYTES = 44
+
+type WavHeader = { sampleRate: int, channels: int, bitsPerSample: int, dataOffset: int, dataBytes: int }
+
+type WavRead = { ok: bool, header: WavHeader, pcm: string, reason: string }
+
+function le16(n: int): string {
+  return String.fromCharCode(...[n & 255, (n >> 8) & 255])
+}
+
+function le32(n: int): string {
+  return String.fromCharCode(...[n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >> 24) & 255])
+}
+
+function u16(buf: string, at: int): int {
+  return buf.charCodeAt(at) | (buf.charCodeAt(at + 1) << 8)
+}
+
+function u32(buf: string, at: int): int {
+  return buf.charCodeAt(at) | (buf.charCodeAt(at + 1) << 8) | (buf.charCodeAt(at + 2) << 16) | (buf.charCodeAt(at + 3) << 24)
+}
+
+function sample(pcm: string, i: int): int {
+  const v = u16(pcm, i * 2)
+  return v >= 32768 ? v - 65536 : v
+}
+
+function encodeWav(pcm: string, sampleRate: int = 16000, channels: int = 1): string {
+  const blockAlign = (channels * VOICE_BITS_PER_SAMPLE) / 8
+  return "RIFF" + le32(36 + pcm.length) + "WAVE" + "fmt " + le32(16) + le16(1) + le16(channels) + le32(sampleRate) + le32(sampleRate * blockAlign) + le16(blockAlign) + le16(VOICE_BITS_PER_SAMPLE) + "data" + le32(pcm.length) + pcm
+}
+
+function unread(reason: string): WavRead {
+  return { ok: false, header: { sampleRate: 0, channels: 0, bitsPerSample: 0, dataOffset: 0, dataBytes: 0 }, pcm: "", reason }
+}
+
+function readWav(buf: string): WavRead {
+  if (buf.length < RIFF_HEADER_BYTES) {
+    return unread(`too short for a WAV header (${buf.length} bytes)`)
+  }
+  if (buf.slice(0, 4) != "RIFF" || buf.slice(8, 12) != "WAVE") {
+    return unread("not a RIFF/WAVE file")
+  }
+  let at = 12
+  let known = false
+  let format = 0
+  let channels = 0
+  let sampleRate = 0
+  let bitsPerSample = 0
+  while (at + 8 <= buf.length) {
+    const id = buf.slice(at, at + 4)
+    const declared = u32(buf, at + 4)
+    const bodyAt = at + 8
+    if (id == "fmt ") {
+      if (bodyAt + 16 > buf.length) {
+        return unread("truncated fmt chunk")
+      }
+      known = true
+      format = u16(buf, bodyAt)
+      channels = u16(buf, bodyAt + 2)
+      sampleRate = u32(buf, bodyAt + 4)
+      bitsPerSample = u16(buf, bodyAt + 14)
+    } else if (id == "data") {
+      if (!known) {
+        return unread("data chunk before fmt chunk")
+      }
+      if (format != 1) {
+        return unread(`unsupported WAV format tag ${format} (PCM only)`)
+      }
+      const available = buf.length - bodyAt
+      const dataBytes = declared == 0 || declared == 4294967295 || declared > available ? available : declared
+      return { ok: true, header: { sampleRate, channels, bitsPerSample, dataOffset: bodyAt, dataBytes }, pcm: buf.slice(bodyAt, bodyAt + dataBytes), reason: "" }
+    }
+    at = bodyAt + declared + (declared % 2)
+  }
+  return unread("no data chunk")
+}
+
+function isVoiceWavShape(header: WavHeader): bool {
+  return header.sampleRate == VOICE_SAMPLE_RATE && header.channels == VOICE_CHANNELS && header.bitsPerSample == VOICE_BITS_PER_SAMPLE
+}
+
+function pcmDurationMs(pcm: string, sampleRate: int = 16000, channels: int = 1): int {
+  const samples = pcm.length / 2
+  return Math.round(samples * 1000.0 / (channels * sampleRate))
+}
+
+function pcmIsSilent(pcm: string, peak: int = 8): bool {
+  const samples = pcm.length / 2
+  for (let i = 0; i < samples; i += 1) {
+    const v = sample(pcm, i)
+    if (v > peak || v < -peak) {
+      return false
+    }
+  }
+  return true
+}
