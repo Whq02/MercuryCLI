@@ -1,0 +1,126 @@
+const SUFFIX = ".snowflakecomputing.com"
+const CHINA_SUFFIX = ".snowflakecomputing.cn"
+const UNREAD = "Type your Snowflake account identifier (orgname-accountname) or its account URL, such as https://myorg-myaccount.snowflakecomputing.com."
+
+type SnowflakeAccount = { host: string, refused: string }
+
+function refused(words: string): SnowflakeAccount {
+  return { host: "", refused: words }
+}
+
+function isDnsLabel(label: string): bool {
+  if (label == "" || label.length > 63 || label.startsWith("-") || label.endsWith("-")) {
+    return false
+  }
+  for (let i = 0; i < label.length; i += 1) {
+    const c = label[i]
+    if (!((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "-")) {
+      return false
+    }
+  }
+  return true
+}
+
+function legacyRegion(org: string): bool {
+  const parts = org.split("-")
+  if (parts.length < 3 || parts.length > 4 || parts[0].length != 2) {
+    return false
+  }
+  const shaped = (part: string): bool => part != "" && part.split("").every(c => c >= "a" && c <= "z")
+  const digits = (part: string): bool => part != "" && part.split("").every(c => c >= "0" && c <= "9")
+  if (parts.length == 4) {
+    return shaped(parts[0]) && parts[1] == "gov" && shaped(parts[2]) && digits(parts[3])
+  }
+  return shaped(parts[0]) && shaped(parts[1]) && digits(parts[2])
+}
+
+function hostShaped(raw: string): string {
+  let host = raw.toLowerCase().split("_").join("-")
+  if (host.endsWith(":443")) {
+    host = host.slice(0, host.length - 4)
+  }
+  return host
+}
+
+function schemeEnd(value: string): int {
+  const at = value.indexOf("://")
+  if (at <= 0) {
+    return -1
+  }
+  const scheme = value.slice(0, at).toLowerCase()
+  if (!(scheme[0] >= "a" && scheme[0] <= "z")) {
+    return -1
+  }
+  for (let i = 0; i < scheme.length; i += 1) {
+    const c = scheme[i]
+    if (!((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "+" || c == "." || c == "-")) {
+      return -1
+    }
+  }
+  return at
+}
+
+function hostOf(value: string): SnowflakeAccount {
+  const at = schemeEnd(value)
+  if (at >= 0 && value.slice(0, at).toLowerCase() != "https") {
+    return refused("A Snowflake account URL begins https://; type it so, or type the account identifier (orgname-accountname).")
+  }
+  if (value.includes("\\")) {
+    return refused(UNREAD)
+  }
+  if (at < 0) {
+    if (value.includes("/") || value.includes("?") || value.includes("#")) {
+      return refused(UNREAD)
+    }
+    const host = hostShaped(value)
+    return { host: host.endsWith(SUFFIX) || host.endsWith(CHINA_SUFFIX) ? host : `${host}${SUFFIX}`, refused: "" }
+  }
+  const rest = value.slice(at + 3)
+  let cut = rest.length
+  for (const stop of ["/", "?", "#"]) {
+    const found = rest.indexOf(stop)
+    if (found >= 0 && found < cut) {
+      cut = found
+    }
+  }
+  if (cut == 0) {
+    return refused(UNREAD)
+  }
+  const host = hostShaped(rest.slice(0, cut))
+  if (host != "app.snowflake.com") {
+    return { host, refused: "" }
+  }
+  let path = rest.slice(cut)
+  for (const stop of ["?", "#"]) {
+    const found = path.indexOf(stop)
+    if (found >= 0) {
+      path = path.slice(0, found)
+    }
+  }
+  const segments = path.startsWith("/") ? path.slice(1).split("/") : []
+  const org = segments.length > 0 ? segments[0].toLowerCase().split("_").join("-") : ""
+  const account = segments.length > 1 ? segments[1].toLowerCase().split("_").join("-") : ""
+  if (!isDnsLabel(org) || !isDnsLabel(account)) {
+    return refused(UNREAD)
+  }
+  if (legacyRegion(org)) {
+    return refused("A legacy Snowsight link does not name the account; type the account identifier (orgname-accountname) or the account URL instead.")
+  }
+  return { host: `${org}-${account}${SUFFIX}`, refused: "" }
+}
+
+function snowflakeAccount(typed: string): SnowflakeAccount {
+  const value = typed.trim()
+  if (value == "") {
+    return refused(UNREAD)
+  }
+  const found = hostOf(value)
+  if (found.refused != "") {
+    return found
+  }
+  const host = found.host
+  if (host.endsWith(CHINA_SUFFIX)) {
+    return refused("Snowflake's Cortex REST API is not served to China-region accounts (.snowflakecomputing.cn); sign in with an account outside China.")
+  }
+  return host.endsWith(SUFFIX) && host.length > SUFFIX.length && host.split(".").every(isDnsLabel) ? found : refused(UNREAD)
+}

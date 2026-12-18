@@ -1,0 +1,127 @@
+const BUNDLED_APP = "da4edff2e6ebd2bc3208611e2768bc1c1dd7be791dc5ff26ca34ca9ee44f7d4b"
+const GITLAB = "https://gitlab.com"
+const TOKEN_URL = "https://gitlab.com/oauth/token"
+const GATEWAY = "https://cloud.gitlab.com/ai/v1/proxy/openai/v1"
+const DUO_TOKEN_MS = 1500000
+const GITLAB_MARGIN_MS = 300000
+const LOOPBACK_URI = "http://localhost:8080/callback"
+
+type Duo = { token: string, routing: Map<string, string> }
+
+type Redirect = { loopback: slotSignIn.Loopback | null, uri: string }
+
+function hosts(_fields: Map<string, string>): string[] {
+  return ["gitlab.com", "cloud.gitlab.com"]
+}
+
+function textOf(value: string | null): string | null {
+  return value != null && value.trim() != "" ? value.trim() : null
+}
+
+function redirectOf(typed: string | null): Redirect {
+  const url = typed == null ? null : webUrl.parse(typed)
+  if (url == null) {
+    return { loopback: { host: "localhost", port: 8080, path: "/callback" }, uri: "" }
+  }
+  if (url.protocol == "http:" && (url.hostname == "localhost" || url.hostname == "127.0.0.1") && url.port != "") {
+    return { loopback: { host: url.hostname, port: parseInt(url.port) ?? 0, path: url.pathname }, uri: "" }
+  }
+  return { loopback: null, uri: typed ?? "" }
+}
+
+function stringsOf(value: json.Value): Map<string, string> {
+  let out: Map<string, string> = new Map()
+  if (value != null && value.kind == "map") {
+    for (const name of value.map.keys()) {
+      const each = value.map.get(name)
+      if (each != null && each.kind == "string") {
+        out.set(name, each.string)
+      }
+    }
+  }
+  return out
+}
+
+function routingOf(login: slotSignIn.Login): Map<string, string> {
+  const fields = login.fields?.get("routing")
+  return fields == null ? new Map() : stringsOf(wirecore.parse(fields))
+}
+
+function duoToken(run: slotSignIn.Run, gitlabToken: string): Duo | null uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const answer = slotIo.fetch(run, "POST", `${GITLAB}/api/v4/ai/third_party_agents/direct_access`, { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${gitlabToken}` }, "{\"feature_flags\":{\"DuoAgentPlatformNext\":true}}")
+  if (answer.status == 401) {
+    return null
+  }
+  if (answer.status == 403) {
+    fail slotSignIn.Failed { message: "GitLab Duo is not turned on for this GitLab account (HTTP 403). Turn on GitLab Duo for your account or its group, then sign in again." }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    fail slotSignIn.Failed { message: `GitLab did not hand out a GitLab Duo token (HTTP ${answer.status}).` }
+  }
+  const body = wirecore.parse(answer.text)
+  const token = textOf(wirecore.text(body, "token"))
+  if (token == null) {
+    fail slotSignIn.Failed { message: "GitLab answered with no GitLab Duo token." }
+  }
+  slotIo.secret(token)
+  return { token, routing: stringsOf(wirecore.at(body, "headers")) }
+}
+
+function joined(gitlab: slotSignIn.Login, duo: Duo, now: int, client: string, redirect: string, who: string | null): slotSignIn.Login {
+  let fields: Map<string, string> = { client, redirect, routing: json.stringify(duo.routing) }
+  const expires = gitlab.expiresAtMs
+  if (expires != null) {
+    fields.set("gitlabExpires", `${expires}`)
+  }
+  return { accessToken: duo.token, refreshToken: gitlab.refreshToken, expiresAtMs: now + DUO_TOKEN_MS, who, fields, secrets: { gitlab: gitlab.accessToken } }
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  const client = textOf(slotIo.env(run, "GITLAB_CLIENT_ID")) ?? BUNDLED_APP
+  const redirect = redirectOf(textOf(slotIo.env(run, "GITLAB_REDIRECT_URI")))
+  const granted = slotFlows.browser(run, { authorizeUrl: `${GITLAB}/oauth/authorize`, tokenUrl: TOKEN_URL, clientId: client, scope: "api", loopback: redirect.loopback, redirectUri: redirect.uri })
+  const user = slotIo.fetch(run, "GET", `${GITLAB}/api/v4/user`, { accept: "application/json", authorization: `Bearer ${granted.login.accessToken}` }, "")
+  const who = user.status >= 200 && user.status <= 299 ? textOf(wirecore.text(wirecore.parse(user.text), "username")) : null
+  const duo = duoToken(run, granted.login.accessToken)
+  if (duo == null) {
+    fail slotSignIn.Failed { message: "GitLab refused the token it had just given (HTTP 401); start the sign-in again." }
+  }
+  return joined(granted.login, duo, slotIo.now(), client, granted.redirectUri, who)
+}
+
+function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login uses clock, network fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  const client = login.fields?.get("client") ?? BUNDLED_APP
+  const redirect = login.fields?.get("redirect") ?? LOOPBACK_URI
+  const standing = login.secrets?.get("gitlab")
+  const gitlabExpires = parseInt(login.fields?.get("gitlabExpires") ?? "0") ?? 0
+  if (standing != null && gitlabExpires - slotIo.now() > GITLAB_MARGIN_MS) {
+    const duo = duoToken(run, standing)
+    if (duo != null) {
+      return joined({ accessToken: standing, refreshToken: login.refreshToken, expiresAtMs: gitlabExpires }, duo, slotIo.now(), client, redirect, login.who)
+    }
+  }
+  const gitlab = slotRenewals.renew(run, { tokenUrl: TOKEN_URL, clientId: client, tokenParams: [["redirect_uri", redirect]] }, { accessToken: standing ?? login.accessToken, refreshToken: login.refreshToken })
+  const duo = duoToken(run, gitlab.accessToken)
+  if (duo == null) {
+    fail slotSignIn.Failed { message: "GitLab refused the token it had just renewed (HTTP 401)." }
+  }
+  return joined(gitlab, duo, slotIo.now(), client, redirect, login.who)
+}
+
+function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
+  const later = ["low", "medium", "high", "xhigh"]
+  return {
+    baseUrl: GATEWAY,
+    dialect: "chat-completions",
+    headers: routingOf(login),
+    models: [
+      { id: "gpt-5.4-2026-03-05", contextWindow: 1000000, maxOutputTokens: 128000, images: true, efforts: later },
+      { id: "gpt-5.4-mini", contextWindow: 400000, maxOutputTokens: 128000, images: true, efforts: later },
+      { id: "gpt-5.4-nano", contextWindow: 400000, maxOutputTokens: 128000, images: true, efforts: later },
+      { id: "gpt-5.3-codex", contextWindow: 272000, maxOutputTokens: 128000, images: true, efforts: later },
+      { id: "gpt-5.2-2025-12-11", contextWindow: 400000, maxOutputTokens: 128000, images: true, efforts: later },
+      { id: "gpt-5.1-2025-11-13", contextWindow: 400000, maxOutputTokens: 128000, images: true, efforts: ["minimal", "low", "medium", "high"] }
+    ],
+    liveList: false
+  }
+}

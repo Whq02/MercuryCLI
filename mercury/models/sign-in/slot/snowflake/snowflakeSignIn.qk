@@ -1,0 +1,62 @@
+const CLIENT_ID = "LOCAL_APPLICATION"
+const REPLY_CEILING = 16384
+
+function tokenUrl(host: string): string {
+  return `https://${host}/oauth/token-request`
+}
+
+function hosts(fields: Map<string, string>): string[] {
+  const account = snowflakeAccount.snowflakeAccount(fields.get("account") ?? "")
+  return account.refused == "" ? [account.host] : []
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  const account = snowflakeAccount.snowflakeAccount(slotRun.ask(run, { name: "account", label: "Snowflake account identifier or account URL", hint: "myorg-myaccount, or https://myorg-myaccount.snowflakecomputing.com" }))
+  if (account.refused != "") {
+    fail slotSignIn.Failed { message: account.refused }
+  }
+  slotIo.field(run, "account", account.host)
+  const granted = slotFlows.browser(run, { authorizeUrl: `https://${account.host}/oauth/authorize`, tokenUrl: tokenUrl(account.host), clientId: CLIENT_ID, scope: "refresh_token", loopback: { host: "127.0.0.1", port: 54551, path: "/", anyPort: true } })
+  return { ...granted.login, fields: { account: account.host } }
+}
+
+function ambient(env: Map<string, string>): slotStore.Ambient | null {
+  const accessToken = (env.get("SNOWFLAKE_PAT") ?? "").trim()
+  if (accessToken == "") {
+    return null
+  }
+  const account = snowflakeAccount.snowflakeAccount(env.get("SNOWFLAKE_ACCOUNT") ?? "")
+  return account.refused == "" ? { login: { accessToken, fields: { account: account.host } }, envName: "SNOWFLAKE_PAT", lacks: "" } : { login: null, envName: "SNOWFLAKE_PAT", lacks: "SNOWFLAKE_ACCOUNT as orgname-accountname or the account URL" }
+}
+
+function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login uses clock, network fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  const account = snowflakeAccount.snowflakeAccount(login.fields?.get("account") ?? "")
+  if (account.refused != "") {
+    fail slotSignIn.Ended { message: account.refused }
+  }
+  if (login.refreshToken != null) {
+    return slotRenewals.renew(run, { tokenUrl: tokenUrl(account.host), clientId: CLIENT_ID }, login)
+  }
+  const lasts = login.expiresAtMs
+  if (lasts != null && slotIo.now() < lasts) {
+    return login
+  }
+  fail slotSignIn.Ended { message: "Snowflake gave this sign-in no refresh token" }
+}
+
+function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
+  const openai = ["minimal", "low", "medium", "high"]
+  return {
+    baseUrl: `https://${login.fields?.get("account") ?? ""}/api/v2/cortex/v1`,
+    dialect: "chat-completions",
+    models: [
+      { id: "claude-opus-5-5", contextWindow: 1000000, maxOutputTokens: REPLY_CEILING, images: true },
+      { id: "claude-sonnet-5-5", contextWindow: 1000000, maxOutputTokens: REPLY_CEILING, images: true },
+      { id: "claude-haiku-4-5", contextWindow: 200000, maxOutputTokens: REPLY_CEILING, images: true },
+      { id: "openai-gpt-6-sol", maxOutputTokens: REPLY_CEILING, images: true, efforts: openai },
+      { id: "openai-gpt-6-luna", contextWindow: 1050000, maxOutputTokens: REPLY_CEILING, images: true, efforts: openai },
+      { id: "openai-gpt-5.6-terra", contextWindow: 1050000, maxOutputTokens: REPLY_CEILING, images: true, efforts: openai }
+    ],
+    liveList: false
+  }
+}
