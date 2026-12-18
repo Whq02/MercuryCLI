@@ -1,0 +1,379 @@
+const MAX_FILES_SCANNED = 3000
+
+const SKIP_DIRS = ["node_modules", ".git", "dist", "build", "out", "coverage", ".venv", "venv", "__pycache__", ".next", ".cache", "vendor", "target"]
+
+const COLLATION = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$0123456789aAbBcCdDeEfFgGhHiIjJkKlLmMnNoOpPqQrRsStTuUvVwWxXyYzZ"
+
+type IgnoreRules = { dirs: string[], anchored: string[], suffixes: string[] }
+
+type DiscoveredFile = { rel: string, lang: grammarRegistry.GrammarRegistryEntry, throughLink: bool }
+
+type Unreadable = { path: string, error: string }
+
+type Discovered = { files: DiscoveredFile[], scanned: int, skippedUnsupported: int, truncatedWalk: bool, skippedNoGrammar: Map<string, int>, skippedUnreadable: int, firstUnreadable: Unreadable | null }
+
+type Walk = { root: string, rules: IgnoreRules, globs: string[] | null, langFilter: grammarRegistry.GrammarRegistryEntry | null, trackLinks: bool, found: Discovered }
+
+type Compiled = { pattern: structurePattern.CompiledPattern | null, note: string, textOnly: bool }
+
+type Stood = { pattern: structurePattern.CompiledPattern, holdsItsMembers: bool }
+
+function primary(c: string): int {
+  const at = COLLATION.indexOf(c)
+  if (at < 0) {
+    return 1000 + c.charCodeAt(0)
+  }
+  const letters = COLLATION.indexOf("a")
+  return at >= letters ? letters + ((at - letters) >> 1) : at
+}
+
+function localeCompare(a: string, b: string): int {
+  const n = math.min(a.length, b.length)
+  for (let i = 0; i < n; i += 1) {
+    const x = primary(a.slice(i, i + 1))
+    const y = primary(b.slice(i, i + 1))
+    if (x != y) {
+      return x < y ? -1 : 1
+    }
+  }
+  if (a.length != b.length) {
+    return a.length < b.length ? -1 : 1
+  }
+  for (let i = 0; i < n; i += 1) {
+    const x = a.slice(i, i + 1)
+    const y = b.slice(i, i + 1)
+    if (x != y) {
+      return COLLATION.indexOf(x) < COLLATION.indexOf(y) ? -1 : 1
+    }
+  }
+  return 0
+}
+
+function loadRootIgnoreRules(root: string): IgnoreRules uses files {
+  let rules: IgnoreRules = { dirs: [], anchored: [], suffixes: [] }
+  const text = files.read(paths.join(filesPath.style(), root, ".gitignore")) catch {
+    return rules
+  }
+  const lines = text.split("\n").slice(0, 500)
+  for (const l of lines) {
+    if (l.trim().startsWith("!")) {
+      return rules
+    }
+  }
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (line == "" || line.startsWith("#")) {
+      continue
+    }
+    if (line.startsWith("*.") && !line.slice(2).includes("*") && !line.includes("/")) {
+      rules.suffixes.push(line.slice(1))
+      continue
+    }
+    if (line.includes("*")) {
+      continue
+    }
+    let trimmed = line
+    while (trimmed.endsWith("/")) {
+      trimmed = trimmed.slice(0, trimmed.length - 1)
+    }
+    if (trimmed == "") {
+      continue
+    }
+    if (line.endsWith("/") && !trimmed.includes("/")) {
+      if (!rules.dirs.includes(trimmed)) {
+        rules.dirs.push(trimmed)
+      }
+    } else {
+      rules.anchored.push(trimmed.startsWith("/") ? trimmed.slice(1) : trimmed)
+    }
+  }
+  return rules
+}
+
+function ignoredByRules(rules: IgnoreRules, rel: string, isDir: bool, basename: string): bool {
+  if (isDir && rules.dirs.includes(basename)) {
+    return true
+  }
+  for (const suffix of rules.suffixes) {
+    if (!isDir && rel.endsWith(suffix)) {
+      return true
+    }
+  }
+  for (const anchor of rules.anchored) {
+    if (rel == anchor || rel.startsWith(`${anchor}/`)) {
+      return true
+    }
+  }
+  return false
+}
+
+function escapeGlobPiece(piece: string): string {
+  let out = ""
+  for (const c of piece) {
+    if (c == "*") {
+      out += "[^/]*"
+    } else if (".+^${}()|[]\\?".includes(c)) {
+      out += `\\${c}`
+    } else {
+      out += c
+    }
+  }
+  return out
+}
+
+function matchesGlob(value: string, glob: string): bool {
+  if (!glob.includes("*")) {
+    let bare = glob
+    if (bare.endsWith("/")) {
+      bare = bare.slice(0, bare.length - 1)
+    }
+    return value == glob || value.startsWith(`${bare}/`)
+  }
+  let parts: string[] = []
+  for (const part of glob.split("**/")) {
+    let pieces: string[] = []
+    for (const piece of part.split("**")) {
+      pieces.push(escapeGlobPiece(piece))
+    }
+    parts.push(pieces.join(".*"))
+  }
+  const re = regex.compile(`^${parts.join("(?:.*/)?")}$`, "") catch {
+    return false
+  }
+  return regex.test(re, value)
+}
+
+function admitsPolyglotFile(rel: string, globs: string[] | null): bool {
+  if (globs == null) {
+    return true
+  }
+  for (const g of globs) {
+    if (matchesGlob(rel, g)) {
+      return true
+    }
+  }
+  return false
+}
+
+function extname(name: string): string {
+  const dot = name.lastIndexOf(".")
+  return dot <= 0 ? "" : name.slice(dot)
+}
+
+function noteUnreadable(mut found: Discovered, path: string, error: string) {
+  found.skippedUnreadable += 1
+  if (found.firstUnreadable == null) {
+    found.firstUnreadable = { path, error }
+  }
+}
+
+function nodeFailure(denied: bool, call: string, path: string): string {
+  return denied ? `EACCES: permission denied, ${call} '${path}'` : `ENOENT: no such file or directory, ${call} '${path}'`
+}
+
+function walk(mut w: Walk, dir: string, throughLink: bool) uses files {
+  if (w.found.truncatedWalk) {
+    return
+  }
+  const shown = dir == w.root ? "." : structureScanPaths.posixRelative(w.root, dir)
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(dir)
+  } catch (e: files.NotFound) {
+    noteUnreadable(w.found, shown, nodeFailure(false, "scandir", dir))
+    return
+  } catch (e: files.Denied) {
+    noteUnreadable(w.found, shown, nodeFailure(true, "scandir", dir))
+    return
+  }
+  for (const entry of entries) {
+    if (w.found.truncatedWalk) {
+      return
+    }
+    if (entry.name.startsWith(".")) {
+      continue
+    }
+    const full = paths.join(filesPath.style(), dir, entry.name)
+    const rel = structureScanPaths.posixRelative(w.root, full)
+    let kind = entry.kind
+    let linked = throughLink
+    if (kind == "link") {
+      linked = linked || w.trackLinks
+      try {
+        kind = files.stat(full).kind
+      } catch (e: files.NotFound) {
+        noteUnreadable(w.found, rel, nodeFailure(false, "stat", full))
+        continue
+      } catch (e: files.Denied) {
+        noteUnreadable(w.found, rel, nodeFailure(true, "stat", full))
+        continue
+      }
+    }
+    if (kind == "folder") {
+      if (SKIP_DIRS.includes(entry.name) || ignoredByRules(w.rules, rel, true, entry.name)) {
+        continue
+      }
+      walk(w, full, linked)
+    } else if (kind == "file") {
+      w.found.scanned += 1
+      if (w.found.scanned > MAX_FILES_SCANNED) {
+        w.found.truncatedWalk = true
+        return
+      }
+      if (ignoredByRules(w.rules, rel, false, entry.name) || !admitsPolyglotFile(rel, w.globs)) {
+        continue
+      }
+      const lang = grammarFacility.patternLanguageForFile(entry.name)
+      if (lang == null) {
+        const dotted = extname(entry.name).toLowerCase()
+        const ext = dotted == "" ? entry.name : dotted
+        w.found.skippedNoGrammar.set(ext, (w.found.skippedNoGrammar.get(ext) ?? 0) + 1)
+        continue
+      }
+      const only = w.langFilter
+      if (only != null && lang.name != only.name) {
+        w.found.skippedUnsupported += 1
+        continue
+      }
+      w.found.files.push({ rel, lang, throughLink: w.trackLinks && linked })
+    }
+  }
+}
+
+function discoverPolyglotFiles(root: string, fileGlobs: string[] | null, langFilter: grammarRegistry.GrammarRegistryEntry | null, trackLinks: bool): Discovered uses files {
+  let rootLinked = false
+  if (trackLinks) {
+    try {
+      rootLinked = !hostPaths.samePathCase(files.realpath(root), root)
+    } catch (e: files.NotFound | files.Denied) {
+      rootLinked = true
+    }
+  }
+  let w: Walk = { root, rules: loadRootIgnoreRules(root), globs: structureScanPaths.normalizeFileGlobs(fileGlobs), langFilter, trackLinks, found: { files: [], scanned: 0, skippedUnsupported: 0, truncatedWalk: false, skippedNoGrammar: new Map(), skippedUnreadable: 0, firstUnreadable: null } }
+  walk(w, root, rootLinked)
+  w.found.files.sort((a, b) => localeCompare(a.rel, b.rel))
+  return w.found
+}
+
+function settle(langName: string, mut cache: Map<string, Compiled>, pattern: structurePattern.CompiledPattern): Compiled {
+  const settled: Compiled = { pattern: { ...pattern, also: structurePattern.alsoFound(langName, pattern.tree.nodes[pattern.root].type) }, note: "", textOnly: false }
+  cache.set(langName, settled)
+  return settled
+}
+
+function stoodIn(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, candidate: structurePattern.PatternCandidate, mut split: string | null): Stood | null {
+  for (const stood of structurePattern.standInCandidates(lang.name, candidate)) {
+    const parsed = grammarFacility.parsePolyglot(engine, lang, stood.text, false) catch {
+      return null
+    }
+    const tree = parsed.tree
+    const node = parsed.parseErrors.length == 0 ? structurePattern.findExactSpanNode(tree, 0, stood.offset, stood.offset + stood.length, stood.text) : -1
+    const halves = node < 0 ? null : structurePattern.splitDeclaration(lang.name, tree, node)
+    if (halves != null && halves.says != null && split == null) {
+      split = halves.says
+    }
+    let members: string[] = []
+    let missing = false
+    if (node >= 0) {
+      for (const member of stood.stood) {
+        const as = structurePattern.standsAsMember(tree, node, member)
+        if (as == null) {
+          missing = true
+        }
+        members.push(as ?? "")
+      }
+    }
+    if (node < 0 || tree.nodes[node].parent < 0 || halves != null || missing || structurePattern.namedByAClauseWord(tree, node) || structurePattern.metavarOutsideNodes(tree, node, stood.text, stood.offset, stood.offset + stood.length, stood.tagMetavars, stood.standIn) != null) {
+      continue
+    }
+    let detached: Map<string, string> = new Map()
+    let holds = false
+    for (let i = 0; i < stood.stood.length; i += 1) {
+      const member = stood.stood[i]
+      if (members[i] == "detached") {
+        detached.set(structurePattern.captureKeyOf(member.mark), stood.text.slice(member.ended - 1, member.ended))
+      }
+      if (member.within.includes(tree.nodes[node].type)) {
+        holds = true
+      }
+    }
+    const compiled = structurePattern.compilePatternRoot(tree, node, stood.tagMetavars, stood.standIn, detached)
+    return { pattern: { ...compiled, spansTerminator: stood.spansTerminator }, holdsItsMembers: holds }
+  }
+  return null
+}
+
+function compileFor(mut engine: grammarFacility.LoadedEngine, lang: grammarRegistry.GrammarRegistryEntry, encoded: string, mut cache: Map<string, Compiled>): Compiled {
+  const cached = cache.get(lang.name)
+  if (cached != null) {
+    return cached
+  }
+  let recovery: structurePattern.CompiledPattern | null = null
+  let firstError: string | null = null
+  let textOnly: string | null = null
+  let split: string | null = null
+  let held: structurePattern.CompiledPattern | null = null
+  for (const candidate of structurePattern.patternCandidates(lang.name, encoded)) {
+    const parsed = grammarFacility.parsePolyglot(engine, lang, candidate.text, false) catch (e: grammarFacility.Unavailable) {
+      const refusal: Compiled = { pattern: null, note: e.note, textOnly: false }
+      cache.set(lang.name, refusal)
+      return refusal
+    }
+    const tree = parsed.tree
+    const node = structurePattern.findExactSpanNode(tree, 0, candidate.offset, candidate.offset + candidate.length, candidate.text)
+    if (parsed.parseErrors.length > 0 && held == null) {
+      const stood = stoodIn(engine, lang, candidate, split)
+      if (stood != null && stood.holdsItsMembers) {
+        held = stood.pattern
+      } else if (stood != null) {
+        return settle(lang.name, cache, stood.pattern)
+      }
+    }
+    if (node < 0) {
+      if (firstError == null) {
+        firstError = parsed.parseErrors.length > 0 ? parsed.parseErrors[0] : "no single node spans the pattern"
+      }
+      continue
+    }
+    const halves = structurePattern.splitDeclaration(lang.name, tree, node)
+    if (halves != null) {
+      const says = halves.says
+      if (says == null) {
+        if (firstError == null) {
+          firstError = parsed.parseErrors.length > 0 ? parsed.parseErrors[0] : "no single node spans the pattern"
+        }
+      } else if (split == null) {
+        split = says
+      }
+      continue
+    }
+    if (lang.patternOnly ?? false) {
+      const outside = structurePattern.metavarOutsideNodes(tree, node, candidate.text, candidate.offset, candidate.offset + candidate.length, candidate.tagMetavars, null)
+      if (outside != null) {
+        if (textOnly == null) {
+          textOnly = `${outside} is text there, not a node`
+        }
+        continue
+      }
+    }
+    if (parsed.parseErrors.length == 0) {
+      const compiled = structurePattern.compilePatternRoot(tree, node, candidate.tagMetavars, null, new Map())
+      return settle(lang.name, cache, { ...compiled, spansTerminator: candidate.spansTerminator })
+    }
+    if (firstError == null) {
+      firstError = parsed.parseErrors[0]
+    }
+    if (recovery == null && !tree.nodes[node].error) {
+      recovery = structurePattern.compilePatternRoot(tree, node, candidate.tagMetavars, null, new Map())
+    }
+  }
+  if (recovery != null) {
+    return settle(lang.name, cache, recovery)
+  }
+  if (held != null) {
+    return settle(lang.name, cache, held)
+  }
+  const refusal: Compiled = { pattern: null, note: `the pattern does not parse as ${lang.name} (${split ?? firstError ?? textOnly ?? "no parse"})`, textOnly: split == null && firstError == null && textOnly != null }
+  cache.set(lang.name, refusal)
+  return refusal
+}

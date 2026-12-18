@@ -1,0 +1,107 @@
+const MATCH_TEXT_LINES = 4
+const MATCH_LINE_CHARS = 160
+const CAPTURE_CHARS = 80
+
+type LeftOut = { rel: string, note: string, refusal: string }
+
+function renderLeftOut(leftOut: LeftOut[]): string[] {
+  if (leftOut.length == 0) {
+    return []
+  }
+  let shown: string[] = []
+  for (const file of leftOut.slice(0, 5)) {
+    shown.push(`${file.rel} (${file.note})`)
+  }
+  return [prompts.astLeftUnchanged(shown.join("; "), leftOut.length > 5 ? leftOut.length - 5 : 0)]
+}
+
+function matchLocation(m: astPatternSearch.AstMatch): string {
+  return m.startLine == m.endLine ? `${m.rel}:${m.startLine}:${m.startCol}` : `${m.rel}:${m.startLine}:${m.startCol}-${m.endLine}:${m.endCol}`
+}
+
+function renderMatch(m: astPatternSearch.AstMatch): string[] {
+  const codeLines = m.text.split("\n")
+  let out = [`${matchLocation(m)} [${m.nodeType}]`]
+  for (const l of codeLines.slice(0, MATCH_TEXT_LINES)) {
+    out.push(`  ${strings.clipWithEllipsis(l, MATCH_LINE_CHARS)}`)
+  }
+  if (codeLines.length > MATCH_TEXT_LINES) {
+    out.push(`  \u{2026} +${codeLines.length - MATCH_TEXT_LINES} more lines`)
+  }
+  if (m.captures.length > 0) {
+    let shown: string[] = []
+    for (const c of m.captures) {
+      shown.push(`${c.key} = ${strings.clipWithEllipsis(c.text.split("\n")[0], CAPTURE_CHARS)}${c.text.includes("\n") ? " \u{2026}" : ""}`)
+    }
+    out.push(`  captures: ${shown.join(" \u{b7} ")}`)
+  }
+  return out
+}
+
+function plural(n: int): string {
+  return n == 1 ? "" : "s"
+}
+
+function renderSearchTrailer(scope: astScope.AstScope, result: astPatternSearch.AstSearchResult): string[] {
+  let out: string[] = []
+  const glob = scope.glob ?? ""
+  const lang = scope.lang
+  const where = scope.singleFile ? scope.display : `under ${scope.display}${glob != "" ? ` (glob ${glob})` : ""}${lang != null ? ` (lang ${lang.name})` : ""}`
+  let langs: string[] = []
+  for (const l of result.languagesSearched) {
+    langs.push(`${l.count} ${l.key}`)
+  }
+  out.push(prompts.astSearched(result.filesParsed, scope.files.length, where, langs.join(", "), result.filesParsed < scope.files.length && scope.files.length > 0))
+  for (const file of result.recovered.slice(0, 5)) {
+    const omitted = math.max(0, file.diagnostics - file.notes.length)
+    out.push(prompts.astSearchedRecovered(file.rel, file.lang, file.notes.join("; "), omitted))
+  }
+  if (result.recovered.length > 5) {
+    out.push(prompts.astMoreRecovered(result.recovered.length - 5))
+  }
+  if (result.patternRefusals.length > 0) {
+    let refused: string[] = []
+    for (const r of result.patternRefusals) {
+      refused.push(`${r.files} ${r.lang} file${plural(r.files)} (${r.note})`)
+    }
+    out.push(prompts.astNotSearched(refused.join("; ")))
+  }
+  if (result.parseFailures.length > 0) {
+    let shown: string[] = []
+    for (const f of result.parseFailures.slice(0, 5)) {
+      shown.push(`${f.rel} (${f.message})`)
+    }
+    out.push(prompts.astDidNotParse(shown.join("; "), result.parseFailures.length > 5 ? result.parseFailures.length - 5 : 0))
+  }
+  if (scope.skippedNoGrammar.length > 0) {
+    let n = 0
+    for (const s of scope.skippedNoGrammar) {
+      n += s.count
+    }
+    out.push(prompts.astSkippedNoGrammar(n, astScope.describeSkipped(scope.skippedNoGrammar, 6)))
+  }
+  if (scope.skippedUncarried.length > 0) {
+    let n = 0
+    for (const s of scope.skippedUncarried) {
+      n += s.count
+    }
+    out.push(prompts.astSkippedUncarried(n, astScope.describeSkipped(scope.skippedUncarried, 6)))
+  }
+  if (scope.skippedDenied > 0) {
+    out.push(prompts.astSkippedDenied(scope.skippedDenied))
+  }
+  const unreadable = scope.skippedUnreadable
+  if (unreadable != null && unreadable.count > 0) {
+    out.push(prompts.astUnreadable(unreadable.count, unreadable.firstPath, unreadable.firstError))
+  }
+  if (result.skippedLarge > 0) {
+    out.push(prompts.astSkippedLarge(result.skippedLarge, astLanguages.AST_BOUNDS.maxFileBytes / 1000000))
+  }
+  if (scope.truncatedWalk) {
+    out.push(prompts.AST_WALK_STOPPED)
+  }
+  if (result.truncatedParse) {
+    out.push(prompts.astParseStopped(astLanguages.AST_BOUNDS.maxFilesParsed))
+  }
+  return out
+}

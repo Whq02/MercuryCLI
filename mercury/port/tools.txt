@@ -401,3 +401,15 @@ src/tools/crewmate/crewmateLifecycle.ts -> mercury/tools/crewmate/crewmateLifecy
 src/tools/crewmate/built-in/mercuryCrewAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded: crewAgent)
 src/tools/kit/sqliteRowTarget.ts -> mercury/tools/kit/sqliteRowTarget.qk
 src/tools/shell/leaseTargets.ts -> mercury/tools/shell/leaseTargets.qk (not ported yet: shellLeaseDenial fails NotYet until crew/leases is ported, and the Bash check goes on as today's does when no lease is held)
+src/tools/engines/structure/pattern.ts -> mercury/tools/engines/structure/structurePattern.qk
+src/tools/engines/structure/polyglotQuery.ts -> mercury/tools/engines/structure/polyglotQuery.qk
+src/tools/engines/structure/scanPaths.ts -> mercury/tools/engines/structure/structureScanPaths.qk
+src/tools/engines/structure/contracts.ts -> mercury/tools/engines/structure/structureContracts.qk (the flags; Structure's types come with the Structure tool)
+src/tools/engines/structure/ast-patterns/languages.ts -> mercury/tools/engines/structure/ast-patterns/astLanguages.qk
+src/tools/engines/structure/ast-patterns/scope.ts -> mercury/tools/engines/structure/ast-patterns/astScope.qk
+src/tools/engines/structure/ast-patterns/search.ts -> mercury/tools/engines/structure/ast-patterns/astPatternSearch.qk
+src/tools/engines/structure/ast-patterns/render.ts -> mercury/tools/engines/structure/ast-patterns/astRender.qk
+src/tools/ast-search/AstSearchTool.ts -> mercury/tools/ast-search/AstSearchTool.qk
+src/tools/ast-search/call.ts -> mercury/tools/ast-search/astSearchCall.qk
+src/tools/ast-search/prompt.ts -> mercury/tools/ast-search/astSearchPrompt.qk
+src/tools/kit/names/astSearch.ts -> mercury/tools/kit/names/namesAstSearch.qk

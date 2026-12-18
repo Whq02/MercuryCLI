@@ -1,0 +1,175 @@
+type AstScopeFile = { abs: string, rel: string, lang: grammarRegistry.GrammarRegistryEntry }
+
+type Count = { key: string, count: int }
+
+type SkippedUnreadable = { count: int, firstPath: string, firstError: string }
+
+type AstScope = { root: string, target: string, display: string, singleFile: bool, files: AstScopeFile[], skippedNoGrammar: Count[], skippedUncarried: Count[], skippedDenied: int, skippedUnreadable: SkippedUnreadable | null, truncatedWalk: bool, glob: string | null, lang: grammarRegistry.GrammarRegistryEntry | null }
+
+type AstRefused = { refused: string }
+
+type Readable = ((abs: string, throughLink: bool) => bool uses files, shell, random fails shell.NotStarted | files.Denied)
+
+type Group = { start: int, end: int, parts: string[] }
+
+function admits(readable: Readable, abs: string, throughLink: bool): bool uses files, shell, random {
+  try {
+    return readable(abs, throughLink)
+  } catch (e: shell.NotStarted | files.Denied) {
+    return false
+  }
+}
+
+function normaliseGlob(glob: string): string {
+  const trimmed = glob.trim()
+  const bare = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed
+  if (bare == "") {
+    return bare
+  }
+  return bare.includes("/") ? bare : `**/${bare}`
+}
+
+function firstGroup(current: string): Group | null {
+  for (let start = 0; start < current.length; start += 1) {
+    if (current.slice(start, start + 1) != "{") {
+      continue
+    }
+    let depth = 0
+    let partStart = start + 1
+    let parts: string[] = []
+    for (let end = start + 1; end < current.length; end += 1) {
+      const c = current.slice(end, end + 1)
+      if (c == "{") {
+        depth += 1
+      } else if (c == "}") {
+        if (depth > 0) {
+          depth -= 1
+        } else {
+          if (parts.length > 0) {
+            parts.push(current.slice(partStart, end))
+            return { start, end, parts }
+          }
+          break
+        }
+      } else if (c == "," && depth == 0) {
+        parts.push(current.slice(partStart, end))
+        partStart = end + 1
+      }
+    }
+  }
+  return null
+}
+
+function expandGlobAlternatives(glob: string): string[] fails AstRefused {
+  let pending = [glob]
+  let expanded: string[] = []
+  while (pending.length > 0) {
+    const current = pending[pending.length - 1]
+    pending.pop()
+    const g = firstGroup(current)
+    if (g == null) {
+      expanded.push(current)
+    } else {
+      for (let i = g.parts.length - 1; i >= 0; i -= 1) {
+        pending.push(current.slice(0, g.start) + g.parts[i] + current.slice(g.end + 1))
+      }
+    }
+    if (expanded.length + pending.length > 64) {
+      fail AstRefused { refused: prompts.astGlobTooWide(glob) }
+    }
+  }
+  return expanded
+}
+
+function extname(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1)
+  const dot = name.lastIndexOf(".")
+  return dot <= 0 ? "" : name.slice(dot)
+}
+
+function byCount(counts: Map<string, int>): Count[] {
+  let out: Count[] = []
+  for (const key of counts.keys()) {
+    out.push({ key, count: counts.get(key) ?? 0 })
+  }
+  return out.sort((a, b) => b.count != a.count ? b.count - a.count : polyglotQuery.localeCompare(a.key, b.key))
+}
+
+function resolveAstScope(path: string | null, glob: string | null, langName: string | null, cwd: string, readable: Readable | null, trackLinks: bool): AstScope uses files, shell, random fails AstRefused {
+  let lang: grammarRegistry.GrammarRegistryEntry | null = null
+  if (langName != null && langName.trim() != "") {
+    const resolved = astLanguages.resolveAstLanguage(langName)
+    if (resolved == null) {
+      fail AstRefused { refused: prompts.astUnknownLanguage(langName, astLanguages.astLanguageNames().join(", ")) }
+    }
+    if (!astLanguages.isCarried(resolved)) {
+      fail AstRefused { refused: astLanguages.uncarriedRefusal(resolved, `lang "${langName}"`) }
+    }
+    lang = resolved
+  }
+  const target = filesPath.expandPath(path ?? ".", cwd)
+  const display = path == null || path == "" ? "." : path
+  let kind = ""
+  try {
+    kind = files.stat(target).kind
+  } catch (e: files.NotFound | files.Denied) {
+    fail AstRefused { refused: prompts.astPathMissing(display, cwd) }
+  }
+  if (kind == "file") {
+    const fileLang = lang ?? grammarFacility.patternLanguageForFile(target)
+    if (fileLang == null) {
+      const ext = extname(target)
+      fail AstRefused { refused: prompts.astNoGrammar(display, ext == "" ? "(no extension)" : ext, astLanguages.astLanguageNames().join(", ")) }
+    }
+    if (!astLanguages.isCarried(fileLang)) {
+      fail AstRefused { refused: astLanguages.uncarriedRefusal(fileLang, display) }
+    }
+    if (readable != null && !admits(readable, target, false)) {
+      fail AstRefused { refused: prompts.astReadDenied(display) }
+    }
+    return { root: paths.dirname(filesPath.style(), target), target, display, singleFile: true, files: [{ abs: target, rel: paths.basename(filesPath.style(), target), lang: fileLang }], skippedNoGrammar: [], skippedUncarried: [], skippedDenied: 0, skippedUnreadable: null, truncatedWalk: false, glob, lang }
+  }
+  if (kind != "folder") {
+    fail AstRefused { refused: prompts.astNeitherFileNorDirectory(display) }
+  }
+  const given = glob != null && glob.trim() != "" ? glob : null
+  let alternatives: string[] | null = null
+  if (given != null) {
+    let normalised: string[] = []
+    for (const alternative of expandGlobAlternatives(given)) {
+      normalised.push(normaliseGlob(alternative))
+    }
+    alternatives = normalised
+  }
+  const discovered = polyglotQuery.discoverPolyglotFiles(target, alternatives, lang, trackLinks)
+  let skippedDenied = 0
+  let uncarried: Map<string, int> = new Map()
+  let scoped: AstScopeFile[] = []
+  for (const f of discovered.files) {
+    const abs = paths.join(filesPath.style(), target, f.rel)
+    if (!astLanguages.isCarried(f.lang)) {
+      const ext = extname(f.rel).toLowerCase()
+      const key = ext == "" ? paths.basename(filesPath.style(), f.rel) : ext
+      uncarried.set(key, (uncarried.get(key) ?? 0) + 1)
+      continue
+    }
+    if (readable != null && !admits(readable, abs, f.throughLink)) {
+      skippedDenied += 1
+      continue
+    }
+    scoped.push({ abs, rel: f.rel, lang: f.lang })
+  }
+  const first = discovered.firstUnreadable
+  return { root: target, target, display, singleFile: false, files: scoped, skippedNoGrammar: byCount(discovered.skippedNoGrammar), skippedUncarried: byCount(uncarried), skippedDenied, skippedUnreadable: discovered.skippedUnreadable > 0 && first != null ? { count: discovered.skippedUnreadable, firstPath: first.path, firstError: first.error } : null, truncatedWalk: discovered.truncatedWalk, glob: given, lang }
+}
+
+function describeSkipped(skipped: Count[], cap: int): string {
+  if (skipped.length == 0) {
+    return ""
+  }
+  let shown: string[] = []
+  for (const s of skipped.slice(0, cap)) {
+    shown.push(`${s.key} \u{d7}${s.count}`)
+  }
+  return `${shown.join(", ")}${skipped.length > cap ? `, +${skipped.length - cap} more` : ""}`
+}
