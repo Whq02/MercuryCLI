@@ -8,6 +8,7 @@ function paint(mut s: chat.Screen, now: int) uses screen {
   }
   s.state.now = now
   s.state.columns = columns
+  s.state.rows = rows
   if (s.noted != "") {
     s.state.composer.notice = { text: s.noted, until: now + NOTICE }
     s.noted = ""

@@ -69,7 +69,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     chat.note(command.name == "model" ? crewmateCommands.setModel(seat, args.trim()) : crewmateCommands.setEffort(seat, args.trim()))
     return "done"
   }
-  const answer = commandList.call(command, args, chatting) catch (e: command.NotYet) {
+  const answer = commandCalls.call(command, args, chatting) catch (e: command.NotYet) {
     chat.note(`/${command.name} is not built yet \u{2014} waits for ${e.asked}`)
     return "done"
   }

@@ -43,6 +43,11 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
       lines.push(line)
     }
   }
+  if (rows.length == 0 && state.chrome.cockpit) {
+    const home = MercuryHome.MercuryHome(state, width, state.columns, state.rows).slice(0, room)
+    const quiet: Pane = { top: 0, left: 0, width, height, lead: band.length, items: [], lines: [], rows: home, scroll: 0, hold: null }
+    return { rows: [...band, ...home], pane: quiet }
+  }
   const bottom = max(min(room, rows.length), rows.length - scroll)
   const from = max(0, bottom - room)
   const newest = items.length > 0 ? items[items.length - 1] : -1
