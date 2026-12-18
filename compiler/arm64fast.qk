@@ -228,11 +228,13 @@ function reads(top: int[], left: int): int {
 }
 
 function note(mut a: schema.Code, mut s: arm64.Stack, code: int): int {
+  const mark = (code & 7) < UNIQUE ? a.rows.length : 0
   for (let k = 0; k < s.sites.length; k += 1) {
-    if (s.sites[k] == code) { return s.spots[k] }
+    if (s.sites[k] == code && s.marks[k] == mark) { return s.spots[k] }
   }
   const spot = (code & 7) < UNIQUE ? assembly.fresh(a, 1) : -1
   s.sites.push(code)
+  s.marks.push(mark)
   s.spots.push(spot)
   return spot
 }
@@ -254,7 +256,12 @@ function trampolines(mut a: schema.Code, s: arm64.Stack, mut codes: int[]) {
     const code = s.sites[k]
     if ((code & 7) < UNIQUE) {
       assembly.place(a, s.spots[k])
-      arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x14000000)
+      if (s.marks[k] >= 3 && a.rows[s.marks[k] - 2] >= 0) {
+        a.rows.push(a.size + a.stage.length)
+        a.rows.push(a.rows[s.marks[k] - 2])
+        a.rows.push(a.rows[s.marks[k] - 1])
+      }
+      arm64.fixup(a, assembly.BRANCH26, shared(a, code), 0x94000000)
     }
     codes.push(code)
   }
@@ -283,6 +290,7 @@ function stub(mut a: schema.Code, code: int) {
   }
   assembly.place(a, shared(a, code))
   if (kind < UNIQUE) {
+    arm64.push(a, 30)
     arm64.word(a, 0xaa0003f0 | (l << 16))
     if (i == 31) { arm64.move(a, 1, at) } else { arm64.word(a, 0xaa0003e1 | (i << 16)) }
     arm64.word(a, 0xaa1003e0)

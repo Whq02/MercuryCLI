@@ -10,34 +10,38 @@ function say(first: int, second: int, third: int, size: int): int {
 }
 
 function stop(reason: int): int {
-  rt_screen.cooked(heap())
+  if (reason == 4) {
+    rt_screen.cooked(heap())
+    rt_stream.send(2, literal("out of memory\n") + layout.TEXT, 14)
+    return rt_os.leave(71)
+  }
+  return rt_fault.raise(heap(), why(reason), 0, rt_fault.sp())
+}
+
+function why(reason: int): int {
   switch (reason) {
     case 1:
-      rt_stream.send(2, literal("index out of range\n") + layout.TEXT, 19)
+      return literal("index out of range")
     case 2:
-      rt_stream.send(2, literal("field of null\n") + layout.TEXT, 14)
+      return literal("field of null")
     case 3:
-      rt_stream.send(2, literal("division by zero\n") + layout.TEXT, 17)
-    case 4:
-      rt_stream.send(2, literal("out of memory\n") + layout.TEXT, 14)
+      return literal("division by zero")
     case 5:
-      rt_stream.send(2, literal("file write error\n") + layout.TEXT, 17)
+      return literal("file write error")
     case 6:
-      rt_stream.send(2, literal("missing field\n") + layout.TEXT, 14)
+      return literal("missing field")
     case 7:
-      rt_stream.send(2, literal("random unavailable\n") + layout.TEXT, 19)
+      return literal("random unavailable")
     case 8:
-      rt_stream.send(2, literal("receive max below 1\n") + layout.TEXT, 20)
+      return literal("receive max below 1")
     case 9:
-      rt_stream.send(2, literal("byte out of range\n") + layout.TEXT, 18)
+      return literal("byte out of range")
     case 10:
-      rt_stream.send(2, literal("code point out of range\n") + layout.TEXT, 24)
+      return literal("code point out of range")
     case 11:
-      rt_stream.send(2, literal("not a whole number\n") + layout.TEXT, 19)
-    case 12:
-      rt_stream.send(2, literal("memory limit below 0\n") + layout.TEXT, 21)
+      return literal("not a whole number")
   }
-  return rt_os.leave(reason == 4 ? 71 : 70)
+  return literal("memory limit below 0")
 }
 
 function unwritten(): int {

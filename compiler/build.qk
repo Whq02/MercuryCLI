@@ -21,9 +21,7 @@ function read(sources: string[], given: Map<string, string>, target: schema.Targ
     const nothing: schema.Program = { functions: [], shapes: [], scheduled: false, own: false, views: dwarfvalues.table() }
     return { program: nothing, error: t.error, lacks: "", claims: false, meter: timing, doors: [] }
   }
-  if (target.debug) {
-    dwarf.index(t)
-  }
+  dwarf.index(t)
   const pack = t.catalog.length
   if (carrying) {
     t.catalog = t.catalog + inputs.packed(false)

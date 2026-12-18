@@ -19,6 +19,16 @@ function installed(h: int): int {
   return syscall(202, cell, 2, cell + 8, cell + 16, 0, 0) == 0 ? load(cell + 8) : 0
 }
 
+function faulty(h: int, entry: int): int {
+  const cell = rt_heap.alloc(h, 32)
+  store(cell, entry)
+  store(cell + 8, entry)
+  store(cell + 16, 0x50 << 32)
+  syscall(46, 10, cell, 0, 0, 0, 0)
+  syscall(46, 11, cell, 0, 0, 0, 0)
+  return 0
+}
+
 function leave(status: int): int {
   rt_screen.cooked(heap())
   rt_journal.spilled(heap())

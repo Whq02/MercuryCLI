@@ -39,7 +39,7 @@ function guard(h: int, ptr: int, size: int): int {
     const first = load8(start)
     for (let at = 0; at + count <= size; at += 1) {
       if (load8(ptr + at) == first && rt_bytes.compare(ptr + at, start, count) == 0) {
-        return rt_journal.stop(0x203a64726f636572, 0x2065746176697270, 0xa65756c6176, 22)
+        return rt_fault.raise(heap(), literal("record: private value"), 0, rt_fault.sp())
       }
     }
   }

@@ -10,9 +10,13 @@ type Section = { name: string, bytes: int[] }
 
 function index(mut t: schema.Tree) {
   let all: int[][] = []
+  let catalogued: Map<string, bool> = new Map()
+  for (const name of inputs.catalogue()) {
+    catalogued.set(name, true)
+  }
   for (const file of t.files) {
     let starts: int[] = []
-    if (file.supplied) {
+    if (file.supplied && (t.target.debug || !catalogued.has(file.name))) {
       let at = 0
       for (const line of file.text.split("\n")) {
         starts.push(at)

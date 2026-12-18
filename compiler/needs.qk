@@ -1,4 +1,5 @@
 const ALL = "*"
+const FAULT = "rt_job.Fault"
 
 function settle(mut t: schema.Tree, mut b: schema.Table, fn: int) {
   const sound = b.error == ""
@@ -327,7 +328,7 @@ function scan(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<str
     } else if (kind == tag.CALL) {
       inspect(t, b, fn, allowed, id, t.nodes[id].ref, !caught)
     } else if (!caught) {
-      escape(t, b, fn, allowed, id, kind == tag.FAIL_STMT ? failing(t, b, id) : learned(b, jobtypes.failures(t.types[t.nodes[t.nodes[id].kids[0]].ty]), source(t, id)))
+      escape(t, b, fn, allowed, id, kind == tag.FAIL_STMT ? failing(t, b, id) : awaited(b, learned(b, jobtypes.failures(t.types[t.nodes[t.nodes[id].kids[0]].ty]), source(t, id))))
     }
   }
 }
@@ -352,7 +353,18 @@ function escape(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<s
   }
 }
 
+function awaited(b: schema.Table, raised: string[]): string[] {
+  let found = raised
+  if (b.symbols.has(FAULT) && found.indexOf(FAULT) < 0) {
+    found.push(FAULT)
+  }
+  return found
+}
+
 function doorFailure(name: string): bool {
+  if (name == "Fault") {
+    return true
+  }
   for (const each of typekey.doors()) {
     if (each == name) {
       return true

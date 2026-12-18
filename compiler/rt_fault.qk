@@ -1,0 +1,127 @@
+function able(): int {
+  return 0
+}
+
+function arm(buf: int): int {
+  return buf - buf
+}
+
+function land(buf: int, value: int): int {
+  return rt_os.leave(70 + buf - buf + value - value)
+}
+
+function sp(): int {
+  return 0
+}
+
+function caught(): int {
+  return signalled(heap(), 0, 0, 0, 0)
+}
+
+function signalled(h: int, pc: int, signal: int, sp: int, address: int): int {
+  return raise(h, signal - signal + (address >= 0 && address < 4096 ? literal("a field or an item of nothing was read") : literal("memory the program does not hold was read")), pc, sp)
+}
+
+function raise(h: int, what: int, pc: int, sp: int): int {
+  const at = place(h, pc, sp)
+  const state = load(h + rt_job.STATE)
+  const buf = state == 0 ? 0 : load(state + rt_job.LAND)
+  if (buf == 0 || able() == 0 || load(state + rt_job.FAULTS) == 0 || load(state + rt_job.CURRENT) == load(state + rt_job.ROOT)) {
+    rt_screen.cooked(h)
+    tell(what)
+    if (load(at + layout.LENGTH) > 0) {
+      tell(literal(" at "))
+      tell(at)
+    }
+    tell(literal("\n"))
+    return rt_os.leave(70)
+  }
+  rt_job.faulted(h, state, what, at)
+  return land(buf, 1)
+}
+
+function tell(text: int): int {
+  return rt_stream.send(2, text + layout.TEXT, load(text + layout.LENGTH))
+}
+
+function place(h: int, pc: int, sp: int): int {
+  let found = pc == 0 ? 0 : spot(h, pc)
+  const floor = load(h + layout.FLOOR)
+  let at = sp
+  while (found == 0 && sp != 0 && at < floor) {
+    found = spot(h, load(at) - 4)
+    at += 8
+  }
+  return found == 0 ? literal("") : found
+}
+
+function uleb(cell: int): int {
+  let at = load(cell)
+  let value = 0
+  let shift = 0
+  let byte = load8(at)
+  while (byte >= 128) {
+    value = value | ((byte & 127) << shift)
+    shift += 7
+    at += 1
+    byte = load8(at)
+  }
+  store(cell, at + 1)
+  return value | (byte << shift)
+}
+
+function spot(h: int, pc: int): int {
+  const table = literal("@places")
+  const size = load(table + layout.LENGTH)
+  const text = table + layout.TEXT
+  if (size < 16) {
+    return 0
+  }
+  const target = pc - (text - load(text))
+  if (target < 0 || target > load(text)) {
+    return 0
+  }
+  const cell = h + layout.SCRATCH
+  store(cell, text + 8)
+  const files = uleb(cell)
+  const names = load(cell)
+  for (let i = 0; i < files; i += 1) {
+    const n = uleb(cell)
+    store(cell, load(cell) + n)
+  }
+  const end = text + size
+  let offset = 0
+  let file = 0
+  let line = 0
+  let foundFile = 0
+  let foundLine = 0
+  while (load(cell) < end) {
+    offset += uleb(cell)
+    if (offset > target) {
+      break
+    }
+    const code = uleb(cell)
+    if ((code & 1) != 0) {
+      file = uleb(cell)
+      line = uleb(cell)
+    } else {
+      const step = code >> 1
+      line += (step & 1) != 0 ? 0 - ((step + 1) >> 1) : step >> 1
+    }
+    foundFile = file
+    foundLine = line
+  }
+  if (foundFile == 0) {
+    return 0
+  }
+  store(cell, names)
+  let length = 0
+  for (let i = 0; i < foundFile; i += 1) {
+    length = uleb(cell)
+    if (i + 1 < foundFile) {
+      store(cell, load(cell) + length)
+    }
+  }
+  const path = rt_text.from(h, load(cell), length)
+  return rt_text.join(h, rt_text.join(h, path, literal(":")), rt_num.text(h, foundLine))
+}

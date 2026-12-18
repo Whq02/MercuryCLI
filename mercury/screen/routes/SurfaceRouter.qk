@@ -6,7 +6,13 @@ function SurfaceRouter(start: surfaceRoute.StripStop, bootMenu: bool): RouteLand
   let at = start
   while (true) {
     if (at == "concourse") {
-      const board = ConcourseScreen.ConcourseScreen(true)
+      const opened = spawn ConcourseScreen.ConcourseScreen(true)
+      let board: ConcourseScreen.Landing = { kind: "face", record: "", dir: "" }
+      try {
+        board = await opened
+      } catch (e: Fault) {
+        chat.warned(`sessions stopped: ${e.what} at ${e.at}`, clock.now())
+      }
       switch (board.kind) {
         case "face":
           at = "boot-settings"

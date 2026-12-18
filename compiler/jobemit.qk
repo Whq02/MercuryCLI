@@ -60,6 +60,17 @@ function shapes(t: schema.Tree, mut p: schema.Piece) {
   }
 }
 
+function faults(t: schema.Tree, mut p: schema.Piece) {
+  for (const root of t.roots) {
+    if (t.nodes[root].tag == tag.TYPE_DECL && t.nodes[root].text == "Fault" && bindings.moduleOf(t, root) == "rt_job") {
+      ilist.heap(p)
+      ilist.shape(p, ast.typeDeclArms(t, root)[0])
+      ilist.call(p, "rt_job.faults", 2)
+      ilist.drop(p)
+    }
+  }
+}
+
 function mix(state: int, text: string): int {
   let bits = (state ^ text.length) * 0x100000001b3
   for (let i = 0; i < text.length; i += 1) {

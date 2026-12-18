@@ -50,11 +50,13 @@ function emit(mut a: schema.Code, program: schema.Program, target: schema.Target
   x64call.direct(a, "rt_os.leave")
   dwarf.routine(a, "start", start, 0, 0, [], [])
   let specs: string[] = []
+  places.reserve(a)
   for (const f of program.functions) {
     piece(a, f, target, specs)
   }
   x64call.shared(a, specs)
   if (target.slots > 0) { bind(a, target) }
+  places.attach(a)
   assembly.link(a, target)
 }
 
@@ -121,6 +123,7 @@ function piece(mut a: schema.Code, f: schema.Piece, target: schema.Target, mut s
   const steps = a.steps.length
   const s = body(a, f, target)
   x64jump.shorten(a, s, start, patches, rows, steps)
+  places.close(a, rows)
   dwarf.routine(a, f.name, start, rows, steps, f.locals, a.debug ? homes(f) : [])
   for (const spec of s.stubs) {
     specs.push(spec)

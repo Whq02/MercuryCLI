@@ -1,0 +1,76 @@
+function key(): string {
+  return ["@", "places"].join("")
+}
+
+function reserve(mut a: schema.Code) {
+  const id = assembly.fresh(a, 1)
+  a.pool.set(key(), id)
+}
+
+function close(mut a: schema.Code, rows: int) {
+  if (!a.debug && a.rows.length > rows) {
+    a.rows.push(a.size + a.stage.length)
+    a.rows.push(-1)
+    a.rows.push(0)
+  }
+}
+
+function attach(mut a: schema.Code) {
+  const id = a.pool.get(key())
+  let named = false
+  for (const patch of a.patches) {
+    named = named || (patch >> 3 & 0x1fffffff) == id
+  }
+  if (id == null || !named) {
+    return
+  }
+  bytebuf.flush(a)
+  while (a.size % 8 != 0) {
+    bytebuf.byte(a, 0)
+  }
+  let out: int[] = []
+  bytebuf.u64(out, a.size + a.extent + layout.TEXT)
+  uleb(out, a.sources.length)
+  for (const path of a.sources) {
+    uleb(out, path.length)
+    for (let i = 0; i < path.length; i += 1) {
+      out.push(path.charCodeAt(i))
+    }
+  }
+  let pc = 0
+  let file = -2
+  let line = 0
+  for (let r = 0; r + 2 < a.rows.length; r += 3) {
+    const delta = a.rows[r] - pc
+    uleb(out, delta < 0 ? 0 : delta)
+    pc = delta < 0 ? pc : a.rows[r]
+    if (a.rows[r + 1] != file) {
+      file = a.rows[r + 1]
+      line = a.rows[r + 2]
+      uleb(out, 1)
+      uleb(out, file + 1)
+      uleb(out, line)
+    } else {
+      const step = a.rows[r + 2] - line
+      line += step
+      uleb(out, (step >= 0 ? step * 2 : 0 - step * 2 - 1) << 1)
+    }
+  }
+  let text = ""
+  for (const byte of out) {
+    text += String.fromCharCode(byte)
+  }
+  a.labels[id] = a.extent
+  a.pooled.push(id)
+  a.texts.push(text)
+  a.extent += 24 + bytebuf.align(text.length + 1, 8)
+}
+
+function uleb(mut out: int[], value: int) {
+  let rest = value
+  while (rest >= 128) {
+    out.push((rest & 127) | 128)
+    rest = rest >> 7
+  }
+  out.push(rest)
+}
