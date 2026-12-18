@@ -369,7 +369,7 @@ door function relay(event: dialog.Event): bool uses screen, clock {
 }
 
 door function stopped(): bool {
-  return app != null && app.stopping
+  return app != null && app.stopping || interruptArm.cut()
 }
 
 door function backgroundAsked(): bool {
