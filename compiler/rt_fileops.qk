@@ -1,5 +1,5 @@
 type Entry = { name: string, kind: string }
-type Stat = { kind: string, size: int, modified: int }
+type Stat = { kind: string, size: int, modified: int, mode: int, accessed: int, changed: int, created: int, device: int, inode: int, links: int, owner: int }
 
 const STATE = 8192
 
@@ -46,7 +46,7 @@ function entries(packed: string): Entry[] {
   while (at < packed.length) {
     const end = packed.indexOf("\0", at)
     const code = packed.charCodeAt(at)
-    found.push({ name: packed.slice(at + 1, end), kind: code == 8 ? "file" : code == 4 ? "folder" : code == 10 ? "link" : "other" })
+    found.push({ name: packed.slice(at + 1, end), kind: kind(code) })
     at = end + 1
   }
   return found
@@ -57,16 +57,27 @@ function stat(h: int, path: int): int {
 }
 
 function known(h: int, kind: int, size: int, modified: int): int {
-  const packed = rt_text.make(h, 17)
+  const packed = rt_text.make(h, 81)
   store8(packed + layout.TEXT, kind)
   store(packed + layout.TEXT + 1, size)
   store(packed + layout.TEXT + 9, modified)
+  for (let at = 17; at < 81; at += 8) {
+    store(packed + layout.TEXT + at, 0)
+  }
   return packed
 }
 
+function put(packed: int, at: int, value: int): int {
+  store(packed + layout.TEXT + at, value)
+  return packed
+}
+
+function kind(code: int): string {
+  return code == 8 ? "file" : code == 4 ? "folder" : code == 10 ? "link" : code == 1 ? "pipe" : code == 12 ? "socket" : code == 2 || code == 6 ? "device" : "other"
+}
+
 function facts(packed: string): Stat {
-  const code = packed.charCodeAt(0)
-  return { kind: code == 8 ? "file" : code == 4 ? "folder" : code == 10 ? "link" : "other", size: word(packed, 1), modified: word(packed, 9) }
+  return { kind: kind(packed.charCodeAt(0)), size: word(packed, 1), modified: word(packed, 9), mode: word(packed, 17), accessed: word(packed, 25), changed: word(packed, 33), created: word(packed, 41), device: word(packed, 49), inode: word(packed, 57), links: word(packed, 65), owner: word(packed, 73) }
 }
 
 function word(packed: string, at: int): int {
@@ -135,4 +146,182 @@ function unlock(h: int, fd: int): int {
     rt_os.unlock(fd)
   }
   return 0
+}
+
+const CHUNK = 65536
+
+function lstat(h: int, path: int): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.lstat(h, path + layout.TEXT)
+}
+
+function chmod(h: int, path: int, bits: int): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.chmod(h, path + layout.TEXT, bits)
+}
+
+function realpath(h: int, path: int): int {
+  return !plain(path) ? -2 : rt_os.realpath(h, path + layout.TEXT)
+}
+
+function readlink(h: int, path: int): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.readlink(h, path + layout.TEXT)
+}
+
+function setTimes(h: int, path: int, accessed: int, modified: int): int {
+  return !plain(path) ? -2 : !rt_ospath.abroad(h, path, false) ? rt_files.REFUSED : rt_os.setTimes(h, path + layout.TEXT, accessed, modified)
+}
+
+function chdir(h: int, path: int): int {
+  const moved = !plain(path) ? -2 : rt_os.chdir(h, path + layout.TEXT)
+  if (moved < 0) {
+    return moved
+  }
+  const here = rt_os.realpath(h, literal(".") + layout.TEXT)
+  if (here > 0) {
+    rt_os.setenv(h, literal("PWD"), here)
+  }
+  return 0
+}
+
+function copy(h: int, from: int, to: int): int {
+  if (!plain(from) || !plain(to)) {
+    return -2
+  }
+  const size = rt_heap.alloc(h, 8)
+  store(size, -1)
+  const source = rt_ospath.reading(h, from, size)
+  if (source < 0) {
+    return source
+  }
+  const seen = rt_os.stated(h, source)
+  const allowed = seen < 0 ? seen : load8(seen + layout.TEXT) != 8 || !rt_ospath.abroad(h, to, false) ? rt_files.REFUSED : 0
+  const target = allowed < 0 ? allowed : rt_os.openNew(h, to + layout.TEXT)
+  if (target < 0) {
+    rt_os.close(source)
+    return target
+  }
+  let failed = rt_ospath.away(h, target, to) ? 0 : rt_files.REFUSED
+  const room = rt_heap.alloc(h, CHUNK)
+  let got = failed < 0 ? 0 : rt_os.read(source, room, CHUNK)
+  while (got > 0 && failed == 0) {
+    failed = rt_stream.send(target, room, got)
+    if (failed == 0) {
+      got = rt_os.read(source, room, CHUNK)
+    }
+  }
+  if (failed == 0 && got < 0) {
+    failed = got
+  }
+  if (failed == 0) {
+    rt_os.mode(target, load(seen + layout.TEXT + 17))
+  }
+  rt_heap.free(h, room)
+  rt_os.close(source)
+  const closed = rt_os.close(target)
+  return failed < 0 ? failed : closed < 0 ? closed : seen
+}
+
+function digest(h: int, path: int): int {
+  if (!plain(path)) {
+    return -2
+  }
+  const size = rt_heap.alloc(h, 8)
+  store(size, -1)
+  const fd = rt_ospath.reading(h, path, size)
+  if (fd < 0) {
+    return fd
+  }
+  const room = rt_heap.alloc(h, CHUNK + 192)
+  const state = rt_heap.alloc(h, 576)
+  store(state, 0x6a09e667)
+  store(state + 8, 0xbb67ae85)
+  store(state + 16, 0x3c6ef372)
+  store(state + 24, 0xa54ff53a)
+  store(state + 32, 0x510e527f)
+  store(state + 40, 0x9b05688c)
+  store(state + 48, 0x1f83d9ab)
+  store(state + 56, 0x5be0cd19)
+  let total = 0
+  let held = 0
+  let got = rt_os.read(fd, room, CHUNK)
+  while (got > 0) {
+    total += got
+    const have = held + got
+    const whole = have - have % 64
+    for (let at = 0; at < whole; at += 64) {
+      block(state, room + at)
+    }
+    held = have - whole
+    rt_bytes.copy(room, room + whole, held)
+    got = rt_os.read(fd, room + held, CHUNK)
+  }
+  rt_os.close(fd)
+  if (got < 0) {
+    rt_heap.free(h, room)
+    return got
+  }
+  store8(room + held, 0x80)
+  held += 1
+  while (held % 64 != 56) {
+    store8(room + held, 0)
+    held += 1
+  }
+  for (let i = 0; i < 8; i += 1) {
+    store8(room + held + i, total * 8 >> (56 - 8 * i) & 255)
+  }
+  for (let at = 0; at < held + 8; at += 64) {
+    block(state, room + at)
+  }
+  const text = rt_text.make(h, 64)
+  for (let i = 0; i < 64; i += 1) {
+    const digit = load(state + (i >> 3) * 8) >> (28 - 4 * (i & 7)) & 15
+    store8(text + layout.TEXT + i, digit < 10 ? 48 + digit : 87 + digit)
+  }
+  rt_heap.free(h, room)
+  return text
+}
+
+function turn(x: int, n: int): int {
+  return (x >> n | x << (32 - n)) & 0xffffffff
+}
+
+function block(state: int, at: int) {
+  const k = literal("\x42\x8a\x2f\x98\x71\x37\x44\x91\xb5\xc0\xfb\xcf\xe9\xb5\xdb\xa5\x39\x56\xc2\x5b\x59\xf1\x11\xf1\x92\x3f\x82\xa4\xab\x1c\x5e\xd5\xd8\x07\xaa\x98\x12\x83\x5b\x01\x24\x31\x85\xbe\x55\x0c\x7d\xc3\x72\xbe\x5d\x74\x80\xde\xb1\xfe\x9b\xdc\x06\xa7\xc1\x9b\xf1\x74\xe4\x9b\x69\xc1\xef\xbe\x47\x86\x0f\xc1\x9d\xc6\x24\x0c\xa1\xcc\x2d\xe9\x2c\x6f\x4a\x74\x84\xaa\x5c\xb0\xa9\xdc\x76\xf9\x88\xda\x98\x3e\x51\x52\xa8\x31\xc6\x6d\xb0\x03\x27\xc8\xbf\x59\x7f\xc7\xc6\xe0\x0b\xf3\xd5\xa7\x91\x47\x06\xca\x63\x51\x14\x29\x29\x67\x27\xb7\x0a\x85\x2e\x1b\x21\x38\x4d\x2c\x6d\xfc\x53\x38\x0d\x13\x65\x0a\x73\x54\x76\x6a\x0a\xbb\x81\xc2\xc9\x2e\x92\x72\x2c\x85\xa2\xbf\xe8\xa1\xa8\x1a\x66\x4b\xc2\x4b\x8b\x70\xc7\x6c\x51\xa3\xd1\x92\xe8\x19\xd6\x99\x06\x24\xf4\x0e\x35\x85\x10\x6a\xa0\x70\x19\xa4\xc1\x16\x1e\x37\x6c\x08\x27\x48\x77\x4c\x34\xb0\xbc\xb5\x39\x1c\x0c\xb3\x4e\xd8\xaa\x4a\x5b\x9c\xca\x4f\x68\x2e\x6f\xf3\x74\x8f\x82\xee\x78\xa5\x63\x6f\x84\xc8\x78\x14\x8c\xc7\x02\x08\x90\xbe\xff\xfa\xa4\x50\x6c\xeb\xbe\xf9\xa3\xf7\xc6\x71\x78\xf2") + layout.TEXT
+  const w = state + 64
+  for (let i = 0; i < 16; i += 1) {
+    store(w + i * 8, load8(at + i * 4) << 24 | load8(at + i * 4 + 1) << 16 | load8(at + i * 4 + 2) << 8 | load8(at + i * 4 + 3))
+  }
+  for (let i = 16; i < 64; i += 1) {
+    const x = load(w + (i - 15) * 8)
+    const y = load(w + (i - 2) * 8)
+    store(w + i * 8, (load(w + (i - 16) * 8) + (turn(x, 7) ^ turn(x, 18) ^ (x >> 3)) + load(w + (i - 7) * 8) + (turn(y, 17) ^ turn(y, 19) ^ (y >> 10))) & 0xffffffff)
+  }
+  let a = load(state)
+  let b = load(state + 8)
+  let c = load(state + 16)
+  let d = load(state + 24)
+  let e = load(state + 32)
+  let f = load(state + 40)
+  let g = load(state + 48)
+  let last = load(state + 56)
+  for (let i = 0; i < 64; i += 1) {
+    const round = load8(k + i * 4) << 24 | load8(k + i * 4 + 1) << 16 | load8(k + i * 4 + 2) << 8 | load8(k + i * 4 + 3)
+    const first = (last + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + ((e & f) ^ ((e ^ 0xffffffff) & g)) + round + load(w + i * 8)) & 0xffffffff
+    const second = ((turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) & 0xffffffff
+    last = g
+    g = f
+    f = e
+    e = (d + first) & 0xffffffff
+    d = c
+    c = b
+    b = a
+    a = (first + second) & 0xffffffff
+  }
+  store(state, (load(state) + a) & 0xffffffff)
+  store(state + 8, (load(state + 8) + b) & 0xffffffff)
+  store(state + 16, (load(state + 16) + c) & 0xffffffff)
+  store(state + 24, (load(state + 24) + d) & 0xffffffff)
+  store(state + 32, (load(state + 32) + e) & 0xffffffff)
+  store(state + 40, (load(state + 40) + f) & 0xffffffff)
+  store(state + 48, (load(state + 48) + g) & 0xffffffff)
+  store(state + 56, (load(state + 56) + last) & 0xffffffff)
 }

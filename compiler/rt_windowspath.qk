@@ -749,3 +749,11 @@ function named(h: int, dir: int, volume: int, file: int): bool {
   rt_os.close(fd)
   return serial(block) == volume && (file < 0 || index(block) == file)
 }
+
+function appendIn(h: int, root: int, relative: int, text: int): int {
+  const old = readIn(h, root, relative)
+  if (old < 0 && old != MISSING) {
+    return old
+  }
+  return writeIn(h, root, relative, old < 0 ? text : rt_text.join(h, old, text), false)
+}

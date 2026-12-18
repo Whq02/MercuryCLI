@@ -221,3 +221,10 @@ function columns(h: int): int {
 function rows(h: int): int {
   return rt_os.window(h) & 0xffff
 }
+
+function stream(h: int, name: int): int {
+  const word = load(name + layout.TEXT) & 0xffffffffff
+  const size = load(name + layout.LENGTH)
+  const fd = size == 2 && (word & 0xffff) == 0x6e69 ? 0 : size == 3 && (word & 0xffffff) == 0x74756f ? 1 : size == 5 && word == 0x726f727265 ? 2 : -1
+  return fd < 0 || rt_os.screen(fd, rt_heap.alloc(h, 160), 0) < 0 ? 0 : 1
+}

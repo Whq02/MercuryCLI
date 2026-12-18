@@ -13,6 +13,7 @@ const MAC_FOLDER = 0x1100100
 const MAC_FILE = 0x1000104
 const MAC_READ = 0x1000100
 const MAC_WRITE = 0x1000105
+const MAC_ADD = 0x1000309
 const MAC_LOOK = 470
 const MAC_LISTING = 344
 const MAC_NOFOLLOW = 0x20
@@ -39,6 +40,7 @@ const LINUX_DOT = 0x80800
 const LINUX_LOOK = 0x100
 const LINUX_LISTING = 0x3d00d9
 const LINUX_WRITE = 0xa8801
+const LINUX_ADD = 0xa8441
 const LINUX_NEW = 0xa80c1
 const LINUX_EMPTY = 0x1000
 const LINUX_LOCK = 0x200049
@@ -877,4 +879,26 @@ function seen(h: int, linux: int, path: int, follow: bool): int {
   const buffer = rt_heap.alloc(h, STAT)
   const done = linux == 0 ? retry(MAC_LOOK, -2, path, buffer, follow ? 0 : MAC_NOFOLLOW, 0) : retry(LINUX_STATX, LINUX_HERE, path, follow ? 0 : LINUX_LOOK, LINUX_TIMED, buffer)
   return done < 0 ? spelled(linux, done) : buffer
+}
+
+function append(h: int, linux: int, root: int, relative: int, text: int): int {
+  const name = rt_heap.alloc(h, load(relative + layout.LENGTH) + 1)
+  const parent = walk(h, linux, root, relative, name, 1)
+  if (parent < 0) {
+    return parent
+  }
+  if (!outside(h, linux, parent)) {
+    return shut(parent, REFUSED)
+  }
+  const found = look(h, linux, parent, name)
+  if (found < 0 ? found != MISSING : !sole(h, linux, found)) {
+    return shut(parent, found < 0 ? found : REFUSED)
+  }
+  const fd = beneath(linux, retry(linux == 0 ? MAC_OPEN_AT : LINUX_OPEN_AT, parent, name, linux == 0 ? MAC_ADD : LINUX_ADD, 0x1a4, 0))
+  if (fd < 0) {
+    return shut(parent, fd)
+  }
+  const sent = rt_stream.send(fd, text + layout.TEXT, load(text + layout.LENGTH))
+  const closed = rt_os.close(fd)
+  return shut(parent, sent < 0 ? sent : closed)
 }

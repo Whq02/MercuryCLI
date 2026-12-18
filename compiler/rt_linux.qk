@@ -86,11 +86,77 @@ function permission(h: int, path: int): int {
 
 function stat(h: int, path: int): int {
   const facts = rt_heap.alloc(h, 256)
-  const found = syscall(DESCRIBE, HERE, path, 0, 0x7ff, facts, 0)
-  if (found < 0) {
-    return found
+  const found = syscall(DESCRIBE, HERE, path, 0, 0xfff, facts, 0)
+  return found < 0 ? found : described(h, facts)
+}
+
+function lstat(h: int, path: int): int {
+  const facts = rt_heap.alloc(h, 256)
+  const found = syscall(DESCRIBE, HERE, path, NO_FOLLOW, 0xfff, facts, 0)
+  return found < 0 ? found : described(h, facts)
+}
+
+function stated(h: int, fd: int): int {
+  const facts = rt_heap.alloc(h, 256)
+  const found = syscall(DESCRIBE, fd, literal("") + layout.TEXT, 0x1000, 0xfff, facts, 0)
+  return found < 0 ? found : described(h, facts)
+}
+
+function described(h: int, facts: int): int {
+  const packed = rt_fileops.known(h, load(facts + 28) >> 12 & 15, load(facts + 40), load(facts + 112) * 1000000000 + (load(facts + 120) & 0xffffffff))
+  rt_fileops.put(packed, 17, load(facts + 28) & 0xfff)
+  rt_fileops.put(packed, 25, load(facts + 64) * 1000000000 + (load(facts + 72) & 0xffffffff))
+  rt_fileops.put(packed, 33, load(facts + 96) * 1000000000 + (load(facts + 104) & 0xffffffff))
+  rt_fileops.put(packed, 41, load(facts + 80) * 1000000000 + (load(facts + 88) & 0xffffffff))
+  rt_fileops.put(packed, 49, load(facts + 136))
+  rt_fileops.put(packed, 57, load(facts + 32))
+  rt_fileops.put(packed, 65, load(facts + 16) & 0xffffffff)
+  return rt_fileops.put(packed, 73, load(facts + 20) & 0xffffffff)
+}
+
+function chmod(h: int, path: int, bits: int): int {
+  return retrying(0x35010c, HERE, path, bits & 0xfff, 0)
+}
+
+function realpath(h: int, path: int): int {
+  const fd = syscall(OPEN, HERE, path, PATH_ONLY, 0, 0, 0)
+  if (fd < 0) {
+    return fd
   }
-  return rt_fileops.known(h, load(facts + 28) >> 12 & 15, load(facts + 40), load(facts + 112) * 1000000000 + (load(facts + 120) & 0xffffffff))
+  const link = rt_text.join(h, literal("/proc/self/fd/"), rt_num.text(h, fd))
+  const named = rt_text.make(h, 4096)
+  const size = syscall(READ_LINK, HERE, link + layout.TEXT, named + layout.TEXT, 4095, 0, 0)
+  close(fd)
+  if (size < 0) {
+    return size
+  }
+  store(named + layout.LENGTH, size)
+  store8(named + layout.TEXT + size, 0)
+  return named
+}
+
+function readlink(h: int, path: int): int {
+  const named = rt_text.make(h, 4096)
+  const size = syscall(READ_LINK, HERE, path, named + layout.TEXT, 4095, 0, 0)
+  if (size < 0) {
+    return size
+  }
+  store(named + layout.LENGTH, size)
+  store8(named + layout.TEXT + size, 0)
+  return named
+}
+
+function setTimes(h: int, path: int, accessed: int, modified: int): int {
+  const cell = rt_heap.alloc(h, 32)
+  store(cell, accessed / 1000000000)
+  store(cell + 8, accessed % 1000000000)
+  store(cell + 16, modified / 1000000000)
+  store(cell + 24, modified % 1000000000)
+  return syscall(0x580118, HERE, path, cell, 0, 0, 0)
+}
+
+function chdir(h: int, path: int): int {
+  return syscall(SETTLE, path, 0, 0, 0, 0, 0)
 }
 
 function mode(fd: int, bits: int): int {

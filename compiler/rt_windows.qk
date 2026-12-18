@@ -1139,14 +1139,131 @@ function stat(h: int, path: int): int {
   if (fd < 0) {
     return fd
   }
-  const info = rt_heap.alloc(h, 56)
-  const read = syscall(GET_FILE_INFORMATION, fd, info, 0, 0, 0, 0) & 0xffffffff
+  const seen = stated(h, fd)
   close(fd)
-  if (read == 0) {
+  return seen
+}
+
+function lstat(h: int, path: int): int {
+  const name = widen(h, path)
+  if (name == 0) {
+    return -2
+  }
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0, 7, 0, 3, 0x2200000, 0))
+  if (fd < 0) {
+    return fd
+  }
+  const seen = stated(h, fd)
+  close(fd)
+  return seen
+}
+
+function stated(h: int, fd: int): int {
+  const info = rt_heap.alloc(h, 56)
+  if ((syscall(GET_FILE_INFORMATION, fd, info, 0, 0, 0, 0) & 0xffffffff) == 0) {
     return -13
   }
+  const marks = load(info) & 0xffffffff
   const size = (load(info + 32) & 0xffffffff) << 32 | load(info + 36) & 0xffffffff
-  return rt_fileops.known(h, (load(info) & 0x10) != 0 ? 4 : 8, size, (load(info + 20) - 116444736000000000) * 100)
+  const written = (load(info + 20) - 116444736000000000) * 100
+  const packed = rt_fileops.known(h, (marks & 0x400) != 0 ? 10 : (marks & 0x10) != 0 ? 4 : 8, size, written)
+  rt_fileops.put(packed, 17, (marks & 1) != 0 ? 0x124 : 0x1b6)
+  rt_fileops.put(packed, 25, (load(info + 12) - 116444736000000000) * 100)
+  rt_fileops.put(packed, 33, written)
+  rt_fileops.put(packed, 41, (load(info + 4) - 116444736000000000) * 100)
+  rt_fileops.put(packed, 49, load(info + 28) & 0xffffffff)
+  rt_fileops.put(packed, 57, (load(info + 44) & 0xffffffff) << 32 | load(info + 48) & 0xffffffff)
+  return rt_fileops.put(packed, 65, load(info + 40) & 0xffffffff)
+}
+
+const SET_FILE_ATTRIBUTES = 128
+const FINAL_PATH = 129
+const DEVICE_CONTROL = 130
+const SET_FILE_TIME = 131
+const SET_CURRENT_DIRECTORY = 132
+
+function chmod(h: int, path: int, bits: int): int {
+  const name = widen(h, path)
+  const marks = name == 0 ? 0xffffffff : syscall(GET_FILE_ATTRIBUTES, name, 0, 0, 0, 0, 0) & 0xffffffff
+  if (marks == 0xffffffff) {
+    return name == 0 ? -2 : linux(syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff)
+  }
+  return answered(syscall(SET_FILE_ATTRIBUTES, name, (bits & 0x80) != 0 ? marks & 0xfffffffe : marks | 1, 0, 0, 0, 0))
+}
+
+function realpath(h: int, path: int): int {
+  const name = widen(h, path)
+  if (name == 0) {
+    return -2
+  }
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0, 7, 0, 3, 0x2000000, 0))
+  if (fd < 0) {
+    return fd
+  }
+  const wide = rt_heap.alloc(h, 65544)
+  const units = syscall(FINAL_PATH, fd, wide, 32768, 0, 0, 0) & 0xffffffff
+  close(fd)
+  if (units == 0 || units >= 32768) {
+    return -2
+  }
+  store(wide + units * 2, 0)
+  const long = load(wide) == 0x5c003f005c005c
+  const share = long && load(wide + 8) == 0x5c0043004e0055
+  if (share) {
+    store(wide + 12, 0x5c & 0xffff | load(wide + 12) >> 16 << 16)
+  }
+  const bytes = narrow(h, wide + (share ? 12 : long ? 8 : 0))
+  const named = rt_text.from(h, bytes, rt_bytes.strlen(bytes))
+  rt_heap.free(h, wide)
+  return named
+}
+
+function readlink(h: int, path: int): int {
+  const name = widen(h, path)
+  if (name == 0) {
+    return -2
+  }
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0, 7, 0, 3, 0x2200000, 0))
+  if (fd < 0) {
+    return fd
+  }
+  const data = rt_heap.alloc(h, 16400)
+  const read = syscall(DEVICE_CONTROL, fd, 0x900a8, 0, 0, data + 8, 16384, data, 0) & 0xffffffff
+  close(fd)
+  const mark = load(data + 8) & 0xffffffff
+  if (read == 0 || mark != 0xa000000c && mark != 0xa0000003) {
+    return -22
+  }
+  const at = data + (mark == 0xa000000c ? 28 : 24) + (load(data + 20) & 0xffff)
+  const length = load(data + 22) & 0xffff
+  rt_bytes.copy(data + 8, at, length)
+  store(data + 8 + length, 0)
+  const bytes = narrow(h, data + 8)
+  const named = rt_text.from(h, bytes, rt_bytes.strlen(bytes))
+  rt_heap.free(h, data)
+  return named
+}
+
+function setTimes(h: int, path: int, accessed: int, modified: int): int {
+  const name = widen(h, path)
+  if (name == 0) {
+    return -2
+  }
+  const fd = moved(syscall(CREATE_WIDE_FILE, name, 0x100, 7, 0, 3, 0x2000000, 0))
+  if (fd < 0) {
+    return fd
+  }
+  const cell = rt_heap.alloc(h, 16)
+  store(cell, accessed / 100 + 116444736000000000)
+  store(cell + 8, modified / 100 + 116444736000000000)
+  const set = answered(syscall(SET_FILE_TIME, fd, 0, cell, cell + 8, 0, 0))
+  close(fd)
+  return set
+}
+
+function chdir(h: int, path: int): int {
+  const name = widen(h, path)
+  return name == 0 ? -2 : answered(syscall(SET_CURRENT_DIRECTORY, name, 0, 0, 0, 0, 0))
 }
 
 function mode(fd: int, bits: int): int {

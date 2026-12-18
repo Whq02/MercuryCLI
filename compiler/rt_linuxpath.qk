@@ -37,3 +37,7 @@ function reading(h: int, path: int, size: int): int {
 function abroad(h: int, path: int, whole: bool): bool {
   return rt_safeopen.abroad(h, 1, path, whole)
 }
+
+function appendIn(h: int, root: int, relative: int, text: int): int {
+  return rt_safeopen.append(h, 1, root, relative, text)
+}
