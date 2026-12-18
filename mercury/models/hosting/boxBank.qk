@@ -1,0 +1,42 @@
+failure BadSums { message: string }
+
+function hex64(text: string): bool {
+  if (text.length != 64) {
+    return false
+  }
+  for (let i = 0; i < 64; i += 1) {
+    const c = text[i].toLowerCase()
+    if (!((c >= "0" && c <= "9") || (c >= "a" && c <= "f"))) {
+      return false
+    }
+  }
+  return true
+}
+
+function unsafePath(file: string): bool {
+  return file.startsWith("/") || file.includes("\\") || file.split("/").some(part => part == ".." || part == "") || file.includes("\u{0}") || file.includes("\r") || file.includes("\n") || file.includes(":")
+}
+
+function parseBankSums(manifest: string): Map<string, string> fails BadSums {
+  let hashes: Map<string, string> = new Map()
+  for (const raw of manifest.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    if (line == "") {
+      continue
+    }
+    const mark = line.slice(65, 66)
+    if (line.length < 67 || !hex64(line.slice(0, 64)) || line[64] != " " || (mark != " " && mark != "*")) {
+      fail BadSums { message: "The bank needs a SHA256SUMS manifest containing hashes, not only a verification marker." }
+    }
+    const named = line.slice(66)
+    const file = named.startsWith("./") ? named.slice(2) : named
+    if (unsafePath(file)) {
+      fail BadSums { message: "Unsafe path in bank checksums." }
+    }
+    if (hashes.has(file)) {
+      fail BadSums { message: "Duplicate path in bank checksums." }
+    }
+    hashes.set(file, line.slice(0, 64).toLowerCase())
+  }
+  return hashes
+}

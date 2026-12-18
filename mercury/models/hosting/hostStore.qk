@@ -71,7 +71,7 @@ function idFits(id: string): bool {
 }
 
 function hostHome(): string uses files, shell {
-  return envUtils.getMercuryHome() ?? settings.home() ?? "."
+  return settings.home() ?? "."
 }
 
 function joined(base: string, part: string): string uses files {
