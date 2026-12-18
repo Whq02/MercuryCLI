@@ -55,6 +55,11 @@ function slotsOfStore(family: string, id: string, plan: string, email: string): 
       out.push(keySlot(family, id, slot))
     } else if (family == "anthropic") {
       out.push({ family, id: "anthropic:subscription", name: "claude", kind: "oauth", kindLabel: "OAuth", identity: email == "" ? "signed in" : email, signInEmail: email == "" ? null : email, active: slot.active, envPinned: false, signedIn: true })
+    } else if (family == "xai") {
+      if (slot.active) {
+        out = out.map(key => ({ ...key, active: false, stateNote: "Grok subscription selected" }))
+      }
+      out = [{ family, id: "xai:oauth", name: "subscription", kind: "oauth", kindLabel: xaiAccounts.GROK_SUBSCRIPTION_LABEL, identity: slot.identity == "" ? "Grok account" : slot.identity, active: slot.active, envPinned: false, signedIn: true }, ...out]
     } else {
       out.push({ family, id: `${family}:subscription`, name: "chatgpt", kind: "subscription", kindLabel: plan == "" ? "subscription" : `${plan} subscription`, identity: slot.identity == "" ? slot.label : slot.identity, active: slot.active, envPinned: false, signedIn: true })
     }

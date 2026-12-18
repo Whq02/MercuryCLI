@@ -199,17 +199,18 @@ door function slots(id: string): Slot[] uses files, shell, secrets fails secrets
   const plan = id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secrets.get(xaiOauth.REFRESH) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null
   const keyFirst = saved && (!plan || selected == id || (id == "anthropic" ? oauthLifecycle.preferred() : id == "xai" ? xaiOauth.preferred() : openaiAccounts.preferred()))
   let found: Slot[] = []
+  const grok = id == "xai" && plan && xaiOauth.subscribed()
   if (env && variable != null) {
-    found.push({ kind: "env", label: variable, identity: "set in the environment", active: true, tail: credentialIdentity.maskedKeyTail(named) })
+    found.push({ kind: "env", label: variable, identity: "set in the environment", active: !grok, tail: credentialIdentity.maskedKeyTail(named) })
   }
   if (plan && id == "xai") {
-    found.push({ kind: "subscription", label: xaiAccounts.GROK_SUBSCRIPTION_LABEL, identity: xaiOauth.readAuthFile().email ?? "", active: !keyFirst })
+    found.push({ kind: "subscription", label: xaiAccounts.GROK_SUBSCRIPTION_LABEL, identity: xaiOauth.readAuthFile().email ?? "", active: grok })
   } else if (plan) {
     const file = openaiAccounts.readAuthFile()
     found.push({ kind: "subscription", label: id == "anthropic" ? "Claude subscription" : openaiAccounts.label(file.planType ?? ""), identity: id == "openai" ? file.email ?? "" : "", active: !env && !keyFirst })
   }
   if (saved) {
-    found.push({ kind: "api-key", label: "API key", identity: "", active: !env && keyFirst, tail: credentialIdentity.maskedKeyTail(stored) })
+    found.push({ kind: "api-key", label: "API key", identity: "", active: !env && keyFirst && !grok, tail: credentialIdentity.maskedKeyTail(stored) })
   }
   return found
 }
@@ -235,7 +236,10 @@ door function forgot(id: string, kind: string): Outcome uses files, shell, secre
   } catch (e: secrets.Denied) {
     return { note: "Could not sign out: the sign-in store cannot be updated.", mutated: false }
   }
-  return { note: kind == "api-key" ? `Removed the saved ${modelaccess.loginName(id)} key.` : `Signed out of the ${id == "anthropic" ? "Claude" : id == "xai" ? "Grok" : "ChatGPT"} subscription.`, mutated: true }
+  if (kind != "api-key" && id == "xai") {
+    return { note: "Grok sign-in forgotten locally; revoke the shared grant in your xAI account to end it server-side", mutated: true }
+  }
+  return { note: kind == "api-key" ? `Removed the saved ${modelaccess.loginName(id)} key.` : `Signed out of the ${id == "anthropic" ? "Claude" : "ChatGPT"} subscription.`, mutated: true }
 }
 
 door function switched(id: string): Outcome uses secrets {
@@ -262,12 +266,14 @@ door function switched(id: string): Outcome uses secrets {
 
 door function source(id: string): string uses secrets fails secrets.Exposed | secrets.Denied {
   const variable = modelaccess.variable(id)
-  let found = variable != null && secrets.env(variable) != null ? variable : ""
+  const stated = variable != null && secrets.env(variable) != null ? variable : ""
   const saved = secrets.get(id) != null
   const plan = id == "anthropic" ? secrets.get(oauthLifecycle.ACCESS) != null : id == "xai" ? secrets.get(xaiOauth.REFRESH) != null : id == "openai" && secrets.get(openaiAccounts.REFRESH) != null
   const first = plan && !(saved && (id == "anthropic" ? oauthLifecycle.preferred() : id == "xai" ? xaiOauth.preferred() : openaiAccounts.preferred()))
   const named = id == "anthropic" ? "Claude subscription" : id == "xai" ? xaiAccounts.GROK_SUBSCRIPTION_LABEL : "ChatGPT subscription"
-  for (const each of [first ? named : "", saved ? "saved" : "", plan && !first ? named : ""]) {
+  const grok = id == "xai" && plan && xaiOauth.subscribed()
+  let found = grok ? named : stated
+  for (const each of [grok ? stated : first ? named : "", saved ? "saved" : "", plan && !first && !grok ? named : ""]) {
     if (each != "") {
       found = found == "" ? each : `${found}, then ${each}`
     }
