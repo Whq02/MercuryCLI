@@ -1,0 +1,97 @@
+type CrewmatePromptPosture = { avoidPrompts: bool, isNonInteractiveSession: bool, hostHoldsAsks: bool | null }
+
+type CrewmateContextFacts = { definitionMode: string | null, avoidPrompts: bool, isAsync: bool, allowedTools: string[], tools: string[] | null, disallowedTools: string[] | null }
+
+function resolveCrewmatePromptPosture(canShowPermissionPrompts: bool | null, definitionMode: string | null, parentAvoidsPrompts: bool, parentNonInteractive: bool | null, parentHostHoldsAsks: bool | null): CrewmatePromptPosture {
+  const avoidPrompts = canShowPermissionPrompts != null ? !canShowPermissionPrompts : definitionMode == "bubble" ? false : parentAvoidsPrompts
+  return { avoidPrompts, isNonInteractiveSession: parentNonInteractive ?? false, hostHoldsAsks: avoidPrompts ? null : parentHostHoldsAsks }
+}
+
+function withRules(rules: Map<string, string[]>, source: string, values: string[] | null): Map<string, string[]> {
+  let next: Map<string, string[]> = new Map()
+  for (const [key, held] of rules) {
+    if (key != source) {
+      next.set(key, held)
+    }
+  }
+  if (values != null) {
+    next.set(source, values)
+  }
+  return next
+}
+
+function merged(held: string[], more: string[]): string[] {
+  let all = held.slice()
+  for (const each of more) {
+    if (!all.includes(each)) {
+      all.push(each)
+    }
+  }
+  return all
+}
+
+function withAllowedCommandRules(context: permissions.ToolPermissionContext, allowedTools: string[]): permissions.ToolPermissionContext {
+  if (allowedTools.length == 0) {
+    return context
+  }
+  return { ...context, alwaysAllowRules: withRules(context.alwaysAllowRules, "command", merged(context.alwaysAllowRules.get("command") ?? [], allowedTools)) }
+}
+
+function definitionModeWithinConsent(definitionMode: string | null, sovereignAvailable: bool): permissionMode.PermissionMode | null {
+  if (definitionMode == null || !(definitionMode is permissionMode.PermissionMode)) {
+    return null
+  }
+  if (permissionMode.modeBypassesPermissions(definitionMode) && !sovereignAvailable) {
+    return null
+  }
+  return definitionMode
+}
+
+function offeredDefinitionModes(sovereignConsent: bool): permissionMode.PermissionMode[] {
+  return permissions.PERMISSION_MODES.filter(mode => sovereignConsent || !permissionMode.modeBypassesPermissions(mode))
+}
+
+function sameRules(left: string[] | null, right: string[] | null): bool {
+  return (left == null && right == null) || (left != null && right != null && left.join("\u{0}") == right.join("\u{0}"))
+}
+
+function composeCrewmateContext(parent: permissions.ToolPermissionContext, facts: CrewmateContextFacts): permissions.ToolPermissionContext {
+  let context = parent
+  const definitionMode = definitionModeWithinConsent(facts.definitionMode, parent.isBypassPermissionsModeAvailable)
+  if (definitionMode != null && !permissionMode.modeBypassesPermissions(parent.mode) && parent.mode != definitionMode) {
+    context = { ...context, mode: definitionMode }
+  }
+  if (facts.avoidPrompts != (context.shouldAvoidPermissionPrompts == true)) {
+    context = { ...context, shouldAvoidPermissionPrompts: facts.avoidPrompts }
+  }
+  if (facts.isAsync && !facts.avoidPrompts && context.awaitAutomatedChecksBeforeDialog != true) {
+    context = { ...context, awaitAutomatedChecksBeforeDialog: true }
+  }
+  context = withAllowedCommandRules(context, facts.allowedTools)
+  const tools = facts.tools
+  const disallowedTools = facts.disallowedTools
+  if (tools != null || disallowedTools != null) {
+    const rules = agentToolRules.scopedAgentToolRules(tools ?? [], disallowedTools ?? []) catch {
+      return context
+    }
+    const allowNarrowing = rules.allow.length > 0 ? rules.allow : null
+    const mergedDeny = merged(context.alwaysDenyRules.get("toolsNarrowing") ?? [], rules.deny)
+    const denyNarrowing = mergedDeny.length > 0 ? mergedDeny : null
+    if (!sameRules(allowNarrowing, context.alwaysAllowRules.get("toolsNarrowing")) || !sameRules(denyNarrowing, context.alwaysDenyRules.get("toolsNarrowing"))) {
+      context = { ...context, alwaysAllowRules: withRules(context.alwaysAllowRules, "toolsNarrowing", allowNarrowing), alwaysDenyRules: withRules(context.alwaysDenyRules, "toolsNarrowing", denyNarrowing) }
+    }
+  }
+  return context
+}
+
+function contextFor(seat: string): permissions.ToolPermissionContext {
+  const parent = permissionDoor.toolPermissionContext()
+  const agent = crew.agentNamed(seat)
+  if (agent == null) {
+    return parent
+  }
+  const definition = crew.definitionOf(seat)
+  const definitionMode = definition == null ? null : definition.permissionMode
+  const posture = resolveCrewmatePromptPosture(null, definitionMode, parent.shouldAvoidPermissionPrompts == true, null, null)
+  return composeCrewmateContext(parent, { definitionMode, avoidPrompts: posture.avoidPrompts, isAsync: agent.background, allowedTools: [], tools: definition == null ? null : definition.tools, disallowedTools: definition == null ? null : definition.disallowedTools })
+}

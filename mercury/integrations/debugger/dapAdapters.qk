@@ -309,7 +309,7 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
       }
       let a = row(node, [server.path, "${port}", "127.0.0.1"])
       a.connect = "tcp"
-      a.fileTypes = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]
+      a.fileTypes = JS_FILE_TYPES
       a.rootMarkers = ["package.json"]
       a.launchDefaults.set("type", "pwa-node")
       a.attachDefaults.set("type", "pwa-node")
@@ -392,6 +392,8 @@ function builtin(key: string, cwd: string): Adapter | null uses files, shell {
   }
   return null
 }
+
+const JS_FILE_TYPES = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]
 
 const BUILTIN_KEYS = ["python", "lldb", "bash", "php", "codelldb", "go", "js", "dotnet", "ruby", "dart", "flutter", "kotlin", "elixir", "gdb"]
 
@@ -697,7 +699,7 @@ function adapterKeyForExtension(ext: string, program: string, cwd: string): stri
   }
   for (const key of BUILTIN_KEYS) {
     const a = builtin(key, cwd)
-    if (a != null && a.fileTypes.includes(ext)) {
+    if (a != null ? a.fileTypes.includes(ext) : key == "js" && JS_FILE_TYPES.includes(ext) && jsDebugFetchable()) {
       return key
     }
   }
@@ -833,5 +835,12 @@ function present(key: string, cwd: string): bool uses files, shell {
   if (key == "php") {
     return optionalAdapters.installedOptionalAdapter("php") != null && find("node") != ""
   }
+  if (key == "js" && jsDebugFetchable()) {
+    return true
+  }
   return builtin(key, cwd) != null
+}
+
+function jsDebugFetchable(): bool uses files, shell {
+  return (flagRegistry.flagEnv("MERCURY_JS_DEBUG_DAP") ?? "") == "" && optionalAdapters.optionalAdapterPlan("js") != null && find("node") != ""
 }

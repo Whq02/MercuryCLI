@@ -1,3 +1,12 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "screen/widgets/parity/CapabilityManagerView" }
+function call(command: commands.Command): processSlashCommand.Answer uses files, shell, screen, clock, random, secrets, network {
+  CapabilityManagerView.keep(readiness.collectReadiness())
+  if (!chat.modal({ kind: "capabilities", capabilities: CapabilityManagerView.opened(clock.now()) })) {
+    chat.note(processSlashCommand.unavailableCommandLine(command))
+  }
+  return "done"
+}
+
+function obey(): processSlashCommand.Answer uses files, shell, screen, clock, random, secrets, network {
+  CapabilityManagerView.keep(readiness.collectReadiness())
+  return "done"
 }

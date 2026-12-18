@@ -57,7 +57,7 @@ function scaledPng(capture: desktopDriver.DesktopCapture, factor: float): string
   return imageProcessor.encodePng(imageProcessor.lanczosResize(imageProcessor.decodeImage(capture.png), width, height), false)
 }
 
-function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, history: dialog.Turn[], model: string, ask: ShotAsk): Shot uses files, shell, clock, screen, secrets {
+function takeScreenshot(owner: string, driver: desktopDriver.DesktopDriver, history: dialog.Turn[], model: string, ask: ShotAsk): Shot uses files, shell, clock, screen, secrets, random {
   const displays = driver.displays()
   if (displays.state != "ok") {
     return failedShot(computerAct.faultText("screenshot", displays.error))

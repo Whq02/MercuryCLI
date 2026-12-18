@@ -1,0 +1,405 @@
+const LAMBDA_API = "https://cloud.lambda.com/api/v1"
+const LAMBDA_STORAGE_NOTICE = "Root disk survives restart; Terminate deletes it. No Stop: compute bills until Terminate."
+const LAMBDA_KEY_NOTICE = "Adds an SSH key to your Lambda account for new rentals. Remove it in the console when finished."
+const LAMBDA_USER_DATA = "#cloud-config\n{\"package_update\":true,\"packages\":[\"tmux\",\"curl\",\"util-linux\"],\"runcmd\":[[\"mkdir\",\"-p\",\"/workspace\"],[\"chown\",\"ubuntu:ubuntu\",\"/workspace\"],[\"groupadd\",\"-f\",\"docker\"],[\"usermod\",\"-aG\",\"docker\",\"ubuntu\"]]}"
+const GPU_MEMORY = regex.compile("\\b(\\d+(?:\\.\\d+)?)\\s*(?:GB|GiB)\\b", "i")
+const TERMINATE_PAUSE_MS = 1000
+const TERMINATE_WAIT_MS = 120000
+
+type LambdaClient = { id: int, api: hostHttp.VendorApi }
+
+type LambdaSpecs = { gpus: int, storage_gib: int }
+
+type LambdaType = { name: string, gpu_description: string, price_cents_per_hour: int, architecture: string, specs: LambdaSpecs }
+
+type LambdaRegion = { name: string }
+
+type LambdaEntry = { instance_type: LambdaType, regions_with_capacity_available: LambdaRegion[] }
+
+type LambdaCatalogue = { data: Map<string, LambdaEntry> }
+
+type LambdaInstance = { id: string, name: string | null, status: string, ip: string | null, first_healthy: string | null, instance_type: LambdaType }
+
+type LambdaPage = { data: LambdaInstance[], page_token: string | null }
+
+type LambdaOne = { data: LambdaInstance }
+
+type LambdaKey = { id: string, name: string, public_key: string }
+
+type LambdaKeys = { data: LambdaKey[] }
+
+type LambdaKeyOne = { data: LambdaKey }
+
+type LambdaLaunched = { instance_ids: string[] }
+
+type LambdaLaunch = { data: LambdaLaunched }
+
+type LambdaGone = { id: string }
+
+type LambdaEnded = { terminated_instances: LambdaGone[] }
+
+type LambdaTerminate = { data: LambdaEnded }
+
+type LambdaSearch = { offers: runpod.HostOffer[], shapes: runpod.HostOffer[], unreadable: string[] }
+
+type LambdaGpu = { id: string, memory: float }
+
+let clients = 0
+let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+let notes: Map<int, string> = new Map()
+let placements: Map<string, string> = new Map()
+
+door function nextClient(): int {
+  clients += 1
+  return clients
+}
+
+door function keepShapes(client: int, shapes: runpod.HostOffer[], note: string) {
+  lastShapes.set(client, shapes)
+  notes.set(client, note)
+}
+
+door function shapes(client: LambdaClient): runpod.HostOffer[] {
+  return lastShapes.get(client.id) ?? []
+}
+
+door function offersNote(client: LambdaClient): string {
+  return notes.get(client.id) ?? ""
+}
+
+door function place(offer: runpod.HostOffer, type: string) {
+  placements.set(json.stringify(offer), type)
+}
+
+door function placementOf(offer: runpod.HostOffer): string | null {
+  return placements.get(json.stringify(offer))
+}
+
+function lambdaClient(key: string, base: string | null): LambdaClient fails hostStore.HostFailed {
+  return { id: nextClient(), api: hostHttp.vendorApi("Lambda", key, base ?? LAMBDA_API, [LAMBDA_API], [400, 401, 403, 404, 429], true, null, [], false) }
+}
+
+function rateLimitPolicy(_client: LambdaClient): string {
+  return "Lambda: one request per second (one-token bucket); one launch per 12 seconds. Retry-After delays subsequent requests; creates are never retried."
+}
+
+function lambdaGpu(description: string): LambdaGpu | null {
+  const found = regex.find(GPU_MEMORY, description, 0)
+  if (found == null) {
+    return null
+  }
+  const memory = float(regex.group(found, description, 1) ?? "")
+  return memory != null && memory > 0.0 ? { id: description, memory } : null
+}
+
+function unverifiedRank(offer: runpod.HostOffer): int {
+  return offer.recipe.verified.by == "unverified" ? 1 : 0
+}
+
+function order(a: string, b: string): int {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function sortOffers(a: runpod.HostOffer, b: runpod.HostOffer): int {
+  const verified = unverifiedRank(a) - unverifiedRank(b)
+  if (verified != 0) {
+    return verified
+  }
+  if (a.price != b.price) {
+    return a.price < b.price ? -1 : 1
+  }
+  const ids = order(a.recipe.id, b.recipe.id)
+  return ids != 0 ? ids : order(a.dataCenter ?? "", b.dataCenter ?? "")
+}
+
+function controlFree(text: string): string {
+  let out = ""
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0
+    out += code < 32 || code == 127 || (code >= 128 && code < 160) || code == 173 || (code >= 8203 && code <= 8207) || (code >= 8234 && code <= 8238) || (code >= 8288 && code <= 8303) || code == 65279 ? " " : ch
+  }
+  return out
+}
+
+function catalogue(text: string): LambdaCatalogue | null fails json.BadJson | json.Mismatch {
+  const read: LambdaCatalogue = json.parse(text)
+  for (const name of read.data.keys()) {
+    const entry = read.data.get(name)
+    if (entry == null || entry.instance_type.name == "" || entry.instance_type.price_cents_per_hour < 0 || entry.instance_type.specs.gpus < 0 || entry.instance_type.specs.storage_gib < 0 || entry.regions_with_capacity_available.some(region => region.name == "")) {
+      return null
+    }
+  }
+  return read
+}
+
+function search(client: LambdaClient, listed: recipes.HostRecipe[]): LambdaSearch uses clock, network fails hostVendors.VendorFailure {
+  const read = hostHttp.request(client.api, "/instance-types", "GET", null, false, catalogue)
+  let offers: runpod.HostOffer[] = []
+  let found: runpod.HostOffer[] = []
+  let unreadable: string[] = []
+  for (const name of read.data.keys()) {
+    const entry = read.data.get(name)
+    if (entry == null) {
+      continue
+    }
+    const type = entry.instance_type
+    if (type.name != name || type.architecture != "x86_64" || type.price_cents_per_hour <= 0 || type.specs.gpus <= 0 || type.specs.storage_gib <= 0) {
+      continue
+    }
+    const gpu = lambdaGpu(type.gpu_description)
+    if (gpu == null) {
+      const said = controlFree(hostHttp.redact(client.api, type.gpu_description)).trim()
+      unreadable.push(said != "" ? said.slice(0, 48) : name)
+      continue
+    }
+    const cents: float = type.price_cents_per_hour
+    for (const recipe of listed) {
+      if (type.specs.gpus != recipe.count || type.specs.storage_gib < recipe.diskGb || !recipes.recipeFits(recipe, gpu.id, gpu.memory, type.specs.gpus, 1)) {
+        continue
+      }
+      const shape: runpod.HostOffer = { recipe, gpuId: gpu.id, price: cents / 100.0, availability: entry.regions_with_capacity_available.length > 0 ? "HIGH" : "NONE" }
+      found.push(shape)
+      for (const region of entry.regions_with_capacity_available) {
+        const offer: runpod.HostOffer = { ...shape, dataCenter: region.name }
+        place(offer, name)
+        offers.push(offer)
+      }
+    }
+  }
+  return { offers: offers.sort(sortOffers), shapes: found.sort(sortOffers), unreadable }
+}
+
+function offers(client: LambdaClient): runpod.HostOffer[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  keepShapes(client.id, [], "")
+  const read = search(client, recipesFile.currentHostRecipes())
+  const skipped = read.unreadable
+  const note = skipped.length > 0 ? `Skipped ${skipped.length} Lambda instance type${skipped.length == 1 ? "" : "s"} whose GPU description states no memory: ${skipped.slice(0, 6).join(", ")}${skipped.length > 6 ? ", \u{2026}" : ""}.` : ""
+  keepShapes(client.id, read.shapes, note)
+  return read.offers
+}
+
+function titleOf(recipe: recipes.HostRecipe): string {
+  return recipe.label.split(" \u{b7} ")[0]
+}
+
+function watchOffer(client: LambdaClient, recipe: recipes.HostRecipe, maxPrice: float): runpod.HostOffer | null uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  const model = titleOf(recipe)
+  const siblings = [recipe, ...recipesFile.currentHostRecipes().filter(row => row.id != recipe.id && titleOf(row) == model && row.count == recipe.count && row.cuda == recipe.cuda)]
+  return search(client, siblings).offers.filter(row => row.price <= maxPrice).sort((a, b) => a.recipe.id == recipe.id && b.recipe.id != recipe.id ? -1 : b.recipe.id == recipe.id && a.recipe.id != recipe.id ? 1 : sortOffers(a, b)).at(0)
+}
+
+function ipv4(text: string): bool {
+  const parts = text.split(".")
+  return parts.length == 4 && parts.every(part => part != "" && part.length <= 3 && part.split("").every(c => c >= "0" && c <= "9") && (int(part) ?? 256) <= 255 && !(part.length > 1 && part.startsWith("0")))
+}
+
+function podOf(client: LambdaClient, row: LambdaInstance): runpod.HostPod {
+  const status = row.status == "active" ? "RUNNING" : row.status == "unhealthy" || row.status == "preempted" ? "ERROR" : row.status.toUpperCase()
+  const cents: float = row.instance_type.price_cents_per_hour
+  const ip = row.ip ?? ""
+  const healthy = row.first_healthy
+  let pod: runpod.HostPod = { id: row.id, name: hostHttp.redact(client.api, row.name ?? row.id), status, cost: cents / 100.0, createdAt: healthy ?? "", ssh: row.status == "active" && ipv4(ip) ? { direct: { host: ip, port: 22, username: "ubuntu" } } : {} }
+  if (healthy != null) {
+    pod = { ...pod, startedAt: healthy }
+  }
+  return pod
+}
+
+function instanceFits(row: LambdaInstance): bool {
+  return runpod.idFits(row.id) && (row.first_healthy == null || dated(row.first_healthy ?? ""))
+}
+
+function dated(text: string): bool {
+  const at = catch dates.parse(text)
+  return at.ok
+}
+
+function page(text: string): LambdaPage | null fails json.BadJson | json.Mismatch {
+  const read: LambdaPage = json.parse(text)
+  return read.data.every(row => instanceFits(row)) ? read : null
+}
+
+function one(text: string): LambdaOne | null fails json.BadJson | json.Mismatch {
+  const read: LambdaOne = json.parse(text)
+  return instanceFits(read.data) ? read : null
+}
+
+function pods(client: LambdaClient): runpod.HostPod[] uses clock, network fails hostVendors.VendorFailure {
+  let rows: runpod.HostPod[] = []
+  let seen: string[] = []
+  let token = ""
+  while (true) {
+    const listed = hostHttp.request(client.api, `/instances?page_size=100${token != "" ? `&page_token=${webUrl.encodeURIComponent(token)}` : ""}`, "GET", null, false, page)
+    for (const row of listed.data) {
+      rows.push(podOf(client, row))
+    }
+    token = listed.page_token ?? ""
+    if (token == "") {
+      return rows
+    }
+    if (seen.includes(token)) {
+      fail hostStore.HostFailed { message: "Lambda repeated an instance-list page token; the instance list is incomplete. Check the console before renting or declaring termination complete." }
+    }
+    seen.push(token)
+  }
+  return rows
+}
+
+function get(client: LambdaClient, id: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  if (!runpod.idFits(id)) {
+    fail hostStore.HostFailed { message: "Lambda requires a valid instance ID." }
+  }
+  const read = hostHttp.request(client.api, `/instances/${webUrl.encodeURIComponent(id)}`, "GET", null, false, one)
+  if (read.data.id != id) {
+    fail hostStore.HostFailed { message: "Lambda returned a different instance ID." }
+  }
+  return podOf(client, read.data)
+}
+
+function keys(text: string): LambdaKeys | null fails json.BadJson | json.Mismatch {
+  const read: LambdaKeys = json.parse(text)
+  return read.data.every(row => runpod.idFits(row.id)) ? read : null
+}
+
+function keyOne(text: string): LambdaKeyOne | null fails json.BadJson | json.Mismatch {
+  const read: LambdaKeyOne = json.parse(text)
+  return runpod.idFits(read.data.id) ? read : null
+}
+
+function keyName(publicKey: string): string {
+  return `mercury-host-${hash.sha256Hex(hostHttp.keyMaterial(publicKey)).slice(0, 16)}`
+}
+
+function addKey(client: LambdaClient, name: string, publicKey: string): bool uses clock, network fails hostVendors.VendorFailure {
+  const material = hostHttp.keyMaterial(publicKey)
+  const listed = hostHttp.request(client.api, "/ssh-keys", "GET", null, false, keys)
+  const existing = listed.data.find(row => row.name == name)
+  if (existing != null) {
+    if (hostHttp.keyMaterial(existing.public_key) != material) {
+      fail hostStore.HostFailed { message: `Lambda SSH key ${name} holds a different public key. Resolve that name in the console; no launch was sent.` }
+    }
+    return true
+  }
+  let body: Map<string, json.Value> = new Map()
+  body.set("name", name)
+  body.set("public_key", publicKey.trim())
+  const added = catch hostHttp.request(client.api, "/ssh-keys", "POST", body, false, keyOne)
+  if (added.ok) {
+    if (added.value.data.name != name || hostHttp.keyMaterial(added.value.data.public_key) != material) {
+      fail hostStore.HostFailed { message: `Lambda did not confirm the ${name} public key; no launch was sent. Check SSH keys in the console.` }
+    }
+    return true
+  }
+  const observed = hostHttp.request(client.api, "/ssh-keys", "GET", null, false, keys)
+  if (!observed.data.some(row => row.name == name && hostHttp.keyMaterial(row.public_key) == material)) {
+    fail added.failure
+  }
+  return true
+}
+
+function registerKey(client: LambdaClient, publicKey: string): string uses clock, network fails hostVendors.VendorFailure {
+  const name = keyName(publicKey)
+  hostHttp.serial(client.api, () => addKey(client, name, publicKey))
+  return name
+}
+
+function launched(text: string): LambdaLaunch | null fails json.BadJson | json.Mismatch {
+  const read: LambdaLaunch = json.parse(text)
+  return read.data.instance_ids.length == 1 && runpod.idFits(read.data.instance_ids[0]) ? read : null
+}
+
+function create(client: LambdaClient, offer: runpod.HostOffer, publicKey: string, name: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  const type = placementOf(offer)
+  const region = offer.dataCenter ?? ""
+  if (type == null || region == "") {
+    fail hostStore.HostFailed { message: "Choose an unchanged regional offer returned by this Lambda client before renting." }
+  }
+  if (name.length > 64) {
+    fail hostStore.HostFailed { message: "Lambda instance names must be 64 characters or fewer; no launch was sent." }
+  }
+  if (!hostHttp.isOpenSshKey(publicKey) || publicKey.trim().length > 4096) {
+    fail hostStore.HostFailed { message: "Lambda needs one OpenSSH public key of 4096 characters or fewer." }
+  }
+  hostHttp.reconcile(client.api, pods(client), clock.now())
+  const key = registerKey(client, publicKey)
+  let body: Map<string, json.Value> = new Map()
+  body.set("region_name", region)
+  body.set("instance_type_name", type)
+  body.set("ssh_key_names", [key])
+  body.set("name", name)
+  body.set("user_data", LAMBDA_USER_DATA)
+  const sent = catch hostHttp.request(client.api, "/instance-operations/launch", "POST", body, true, launched)
+  if (!sent.ok) {
+    if (ambiguous(() => {
+      fail sent.failure
+    })) {
+      hostHttp.remember(client.api, name, clock.now())
+    }
+    fail sent.failure
+  }
+  const id = sent.value.data.instance_ids[0]
+  const launchedAt = dates.format(clock.now()) ?? ""
+  const pod = hostHttp.readBack(client.api, id, () => get(client, id))
+  return pod.createdAt != "" ? pod : { ...pod, createdAt: launchedAt }
+}
+
+function ambiguous(failed: () => void fails hostVendors.VendorFailure): bool {
+  try {
+    failed()
+  } catch (e: hostHttp.HostCreateError) {
+    return e.outcome == "ambiguous"
+  } catch {
+  }
+  return false
+}
+
+function stop(_client: LambdaClient, _id: string): runpod.HostPod fails hostStore.HostFailed {
+  fail hostStore.HostFailed { message: "Lambda has no stop operation. Use terminate to end compute billing; termination deletes the root disk and /workspace data." }
+}
+
+function ended(text: string): LambdaTerminate | null fails json.BadJson | json.Mismatch {
+  const read: LambdaTerminate = json.parse(text)
+  return read.data.terminated_instances.every(row => runpod.idFits(row.id)) ? read : null
+}
+
+function listed(client: LambdaClient, readOnly: hostRetry.HostReadOnly | null): runpod.HostPod[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  return readOnly == null ? pods(client) : hostRetry.hostJobReadOnly(readOnly, "pod listing", () => pods(client))
+}
+
+function terminate(client: LambdaClient, id: string, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  if (!runpod.idFits(id)) {
+    fail hostStore.HostFailed { message: "Lambda requires a valid instance ID." }
+  }
+  let body: Map<string, json.Value> = new Map()
+  body.set("instance_ids", [id])
+  hostHttp.request(client.api, "/instance-operations/terminate", "POST", body, false, ended)
+  const until = clock.now() + TERMINATE_WAIT_MS
+  let last = ""
+  while (true) {
+    const read = catch listed(client, readOnly)
+    if (read.ok) {
+      const pod = read.value.find(row => row.id == id)
+      if (pod == null || pod.status == "TERMINATED") {
+        return
+      }
+    } else {
+      const words = hostVendors.failureWords(() => {
+        fail read.failure
+      })
+      if (readOnly != null) {
+        fail hostRetry.terminationUnconfirmed("Lambda", words, hostVendors.failureStatus(() => {
+          fail read.failure
+        }))
+      }
+      last = ` ${words}`
+    }
+    if (clock.now() >= until) {
+      fail hostStore.HostFailed { message: `Lambda termination is not verified; check the instance list in the console.${last}` }
+    }
+    clock.sleep(TERMINATE_PAUSE_MS)
+  }
+}
+
+function logs(_client: LambdaClient, _id: string): string {
+  return "Lambda exposes no instance log-read API; connect by SSH to read /var/log/cloud-init-output.log and /workspace/mercury-host, or open the instance in its console."
+}

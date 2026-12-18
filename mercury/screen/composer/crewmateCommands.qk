@@ -96,7 +96,7 @@ function crewmatePickerSeat(state: AppStateStore.AppState): CrewmatePickerSeat |
   }
 }
 
-function setModel(seat: string, id: string): string uses secrets {
+function setModel(seat: string, id: string): string uses shell, secrets {
   const kept = crew.current(seat)
   if (kept == null) {
     return crewmateWords.crewmateCommandUnreachableWords(seat, "model")
@@ -114,7 +114,7 @@ function setModel(seat: string, id: string): string uses secrets {
   }
 }
 
-function setEffort(seat: string, args: string): string uses secrets {
+function setEffort(seat: string, args: string): string uses shell, secrets {
   const kept = crew.current(seat)
   if (kept == null) {
     return crewmateWords.crewmateCommandUnreachableWords(seat, "effort")

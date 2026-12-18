@@ -153,6 +153,9 @@ door function readAccounts(claudePlan: string, claudeEmail: string) uses files, 
         }
       }
     }
+    if (family == "openai-compat") {
+      slots.push(...accountSlotsCompat.compatSignInSlots(null))
+    }
     const active = sendingSlot(slots)
     let identity: string | null = null
     if (active != null && active.kind != "api-key" && active.identity.includes("@")) {

@@ -295,13 +295,13 @@ function library(t: schema.Tree, mut b: schema.Table, id: int): bool {
 }
 
 function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, op: string, row: layout.Door, keys: string): int {
-  const options = keys == LIMITS ? "{ timeout: ms }" : op == "shell.start" ? "{ env: vars, secrets: names, confine: true, session: true, inherit: true, pty: { cols: 80, rows: 24 } }" : keys == " env " ? "{ env: vars, secrets: names, confine: true, session: true, inherit: true }" : "{ timeout: ms, env: vars, secrets: names, confine: true, session: true, inherit: true }"
+  const options = keys == LIMITS ? "{ timeout: ms }" : op == "shell.start" ? "{ cwd: folder, env: vars, secrets: names, confine: true, session: true, inherit: true, pty: { cols: 80, rows: 24 } }" : keys == " env " ? "{ cwd: folder, env: vars, secrets: names, confine: true, session: true, inherit: true }" : "{ timeout: ms, cwd: folder, env: vars, secrets: names, confine: true, session: true, inherit: true }"
   const unnamed = row.env ? named(t, id) : -1
   if (unnamed >= 0) {
     diag.reject(t, b, unnamed, `write { command, ${options.slice(2, options.length)} here`)
     return typekey.id(t, b, row.gives)
   }
-  const args = ast.tail(t, id, 1)
+  let args = ast.tail(t, id, 1)
   t.nodes[id].target = "#" + op
   if (args.length == 0 || args.length > 2) {
     const takes = typekey.ids(t, b, row.takes)
@@ -311,6 +311,10 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
     return typekey.id(t, b, row.gives)
   }
   command(t, b, s, id, row)
+  if (args.length == 2 && row.env) {
+    within(t, b, s, id, args[1])
+    args = ast.tail(t, id, 1)
+  }
   if (args.length == 2) {
     if (row.env) {
       handover(t, b, args[1])
@@ -361,6 +365,31 @@ function lifetime(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   return typekey.id(t, b, row.gives)
 }
 
+function within(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, options: int) {
+  const folder = entry(t, options, " cwd ")
+  const fn = bindings.found(b, "shell.within")
+  if (folder < 0 || fn < 0) {
+    return
+  }
+  expressions.infer(t, b, s, folder, typekey.STRING)
+  let rest: int[] = []
+  for (const each of t.nodes[options].kids) {
+    if (t.nodes[each].kids[0] != folder) {
+      rest.push(each)
+    }
+  }
+  t.nodes[options].kids = rest
+  const tok = t.nodes[folder].tok
+  let kids = t.nodes[id].kids
+  const call = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "within", tok, [ast.add(t, tag.NAME, "shell", tok, t.emptyKids)]), kids[1], folder])
+  t.nodes[id].kids = rest.length == 0 ? [kids[0], call] : [kids[0], call, options]
+  bindings.note(t, b)
+  t.nodes[call].target = t.nodes[fn].target
+  t.nodes[call].ref = fn
+  t.nodes[call].ty = typekey.STRING
+  b.needed.push(call)
+}
+
 function handover(mut t: schema.Tree, mut b: schema.Table, options: int) {
   const names = entry(t, options, " secrets ")
   if (names < 0) {
@@ -389,6 +418,35 @@ function handover(mut t: schema.Tree, mut b: schema.Table, options: int) {
   bindings.note(t, b)
 }
 
+function bare(t: schema.Tree, id: int, depth: int): int {
+  const kind = t.nodes[id].tag
+  const ty = t.nodes[id].ty
+  if (kind == tag.STRING_LIT || ty == typekey.INT || ty == typekey.BOOL || ty == typekey.FLOAT) {
+    return -1
+  }
+  if (kind == tag.CALL) {
+    return doortable.called(t.doors, t.nodes[id].target).name == "" ? -1 : id
+  }
+  if (kind == tag.TEMPLATE || kind == tag.TERNARY || kind == tag.BINARY && (t.nodes[id].text == "+" || t.nodes[id].text == "??")) {
+    const kids = t.nodes[id].kids
+    for (let i = kind == tag.TERNARY ? 1 : 0; i < kids.length; i += 1) {
+      const found = bare(t, kids[i], depth)
+      if (found >= 0) {
+        return found
+      }
+    }
+    return -1
+  }
+  const decl = kind == tag.NAME || kind == tag.MEMBER ? t.nodes[id].ref : -1
+  if (decl >= 0 && t.nodes[decl].tag == tag.GLOBAL) {
+    return -1
+  }
+  if (kind == tag.NAME && decl >= 0 && t.nodes[decl].tag == tag.CONST_DECL && depth < 8 && bare(t, t.nodes[decl].kids[1], depth + 1) < 0) {
+    return -1
+  }
+  return id
+}
+
 function command(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, row: layout.Door) {
   const arg = t.nodes[id].kids[1]
   const kind = t.nodes[arg].tag
@@ -396,6 +454,10 @@ function command(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
   const fn = row.env ? bindings.found(b, "shell.listed") : -1
   if (fn < 0 || kind != tag.LIST_LIT && kind != tag.NAME && kind != tag.MEMBER && kind != tag.INDEX && kind != tag.CALL) {
     expressions.infer(t, b, s, arg, wanted)
+    const loose = fn >= 0 && kind == tag.TEMPLATE && b.error == "" ? bare(t, arg, 0) : -1
+    if (loose >= 0) {
+      diag.reject(t, b, loose, `hand ${row.name.split(".").slice(0, 2).join(".")} the program and its arguments as a list, as in ${row.name.split(".").slice(0, 2).join(".")}(["git", "status", path]), or pass this value through a function that quotes it: the shell reads a string put into a command line as code`)
+    }
     return
   }
   const parts = typekey.list(t, typekey.STRING)

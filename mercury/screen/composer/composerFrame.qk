@@ -21,7 +21,12 @@ function composerGeometry(rows: int, columns: int, permissionMode: string, mode:
   }
 }
 
-function composerFrame(inputBody: string[], columns: int, geometry: Geometry): string[] {
+function composerFrame(inputBody: string[], columns: int, geometry: Geometry, banner: useCrewBanner.CrewBanner | null, compact: bool): string[] {
+  if (!compact && banner != null) {
+    const label = glyphs.truncateToWidth(banner.text, max(0, columns - 6))
+    const top = color.paint(repeat("-", max(0, columns - glyphs.displayWidth(label) - 4)).join(""), banner.bg) + style.paint(` ${label} `, { ...style.plain(), bg: { kind: "rgb", value: banner.bg } }) + color.paint("--", banner.bg)
+    return [top, ...inputBody, color.paint(repeat("-", max(1, columns)).join(""), banner.bg)]
+  }
   if (!geometry.bordered) {
     return inputBody
   }

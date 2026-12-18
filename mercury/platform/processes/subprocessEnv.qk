@@ -1,13 +1,9 @@
-const AGENT_CLI_SESSION_ENV_VARS = ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_SUBSCRIPTION_TYPE", "CLAUDE_CODE_RATE_LIMIT_TIER", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"]
+const ALWAYS_STRIP_TOKEN_VARS = ["MERCURY_OAUTH_TOKEN", ...knownAgentClis.AGENT_CLI_SESSION_ENV_VARS]
 
-const AGENT_CLI_TOKEN_FD_ENV_VARS = ["CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"]
-
-const ALWAYS_STRIP_TOKEN_VARS = ["MERCURY_OAUTH_TOKEN", ...AGENT_CLI_SESSION_ENV_VARS]
-
-const STORED_TOKEN_SCRUB_VARS = [...ALWAYS_STRIP_TOKEN_VARS, "MERCURY_OAUTH_TOKEN_FILE_DESCRIPTOR", ...AGENT_CLI_TOKEN_FD_ENV_VARS]
+const STORED_TOKEN_SCRUB_VARS = [...ALWAYS_STRIP_TOKEN_VARS, "MERCURY_OAUTH_TOKEN_FILE_DESCRIPTOR", ...knownAgentClis.AGENT_CLI_TOKEN_FD_ENV_VARS]
 
 const CI_SCRUB_EXTRA = [
-  "MERCURY_OAUTH_TOKEN", ...AGENT_CLI_SESSION_ENV_VARS, "ANTHROPIC_FOUNDRY_API_KEY", "MERCURY_PROVIDER_HEADERS",
+  "MERCURY_OAUTH_TOKEN", ...knownAgentClis.AGENT_CLI_SESSION_ENV_VARS, "ANTHROPIC_FOUNDRY_API_KEY", "MERCURY_PROVIDER_HEADERS",
   "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_LOGS_HEADERS", "OTEL_EXPORTER_OTLP_METRICS_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
   "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_BEARER_TOKEN_BEDROCK", "GOOGLE_APPLICATION_CREDENTIALS", "AZURE_CLIENT_SECRET", "AZURE_CLIENT_CERTIFICATE_PATH",
   "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_RUNTIME_URL"
@@ -245,4 +241,23 @@ function languageServerEnv(): Map<string, string> uses files, shell {
   let clone = subprocessEnv(false)
   deleteNames(clone, credentialEnvSpellings.childWithheldCredentialEnvVars(), files.system())
   return clone
+}
+
+function handedOnSecrets(): string[] uses files, shell {
+  const platform = files.system()
+  let withheld = [...ALWAYS_STRIP_TOKEN_VARS]
+  if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_CREDENTIAL_ISOLATION"))) {
+    withheld = withheld.concat(credentialEnvSpellings.childWithheldCredentialEnvVars())
+  }
+  if (envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SUBPROCESS_ENV_SCRUB"))) {
+    for (const name of [...credentialEnvSpellings.allProviderCredentialEnvVars(), ...CI_SCRUB_EXTRA]) {
+      withheld.push(name)
+      withheld.push(`INPUT_${name}`)
+    }
+  }
+  const doomed = withheld.map(name => hostSpawn.envVarKey(name, platform))
+  return shell.secrets().filter(name => {
+    const folded = hostSpawn.envVarKey(name, platform)
+    return !doomed.includes(folded) && !folded.startsWith("OTEL_") && !folded.startsWith(BROWSER_SECRET_PREFIX)
+  })
 }

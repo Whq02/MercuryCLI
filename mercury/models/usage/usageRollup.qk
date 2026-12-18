@@ -139,7 +139,7 @@ function foldUsage(record: processState.ModelUsage, usage: modelCost.UsageLike, 
   }
 }
 
-function foldResponse(mut rollup: TranscriptUsageRollup, row: CountedRow) uses files, shell, clock, secrets {
+function foldResponse(mut rollup: TranscriptUsageRollup, row: CountedRow) uses files, shell, screen, clock, random, secrets {
   const priced = catch modelCost.priceRequest(row.model, row.usage, row.stated)
   const cost = priced.ok ? priced.value.costUSD : 0.0
   const unpriced = !priced.ok || priced.value.basis == "unpriced"
@@ -187,7 +187,7 @@ function foldResponse(mut rollup: TranscriptUsageRollup, row: CountedRow) uses f
   }
 }
 
-function rollupTranscriptUsage(mut rollup: TranscriptUsageRollup, path: string): bool uses files, shell, clock, secrets {
+function rollupTranscriptUsage(mut rollup: TranscriptUsageRollup, path: string): bool uses files, shell, screen, clock, random, secrets {
   const scan = scanned(path)
   if (!scan.read) {
     return false
@@ -228,7 +228,7 @@ function listCrewmateTranscriptPaths(transcriptPath: string, sessionId: string):
   return crewmatePaths(`${folder}/${sessionId}/subagents`, 0).sorted()
 }
 
-function rollupSessionUsage(transcriptPath: string, sessionId: string): TranscriptUsageRollup uses files, shell, clock, secrets {
+function rollupSessionUsage(transcriptPath: string, sessionId: string): TranscriptUsageRollup uses files, shell, screen, clock, random, secrets {
   let rollup = emptyUsageRollup()
   rollupTranscriptUsage(rollup, transcriptPath)
   for (const agentPath of listCrewmateTranscriptPaths(transcriptPath, sessionId)) {

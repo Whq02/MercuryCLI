@@ -1,3 +1,25 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "commands/localsetup/LocalSetupDialog" }
+function call(command: commands.Command, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
+  LocalSetupDialog.begin()
+  if (!chat.popup({ ...settingsPopup.request("localsetup", LocalSetupDialog.LOCAL_SETUP_OPENING_LINE, LocalSetupDialog.LOCAL_SETUP_POPUP_HINT, LocalSetupDialog.LOCAL_SETUP_POPUP_WIDTH, LocalSetupDialog.LOCAL_SETUP_POPUP_ROWS), bodyOwnsEscape: true })) {
+    chatting.status = 1
+    chat.note(processSlashCommand.unavailableCommandLine(command))
+    return "done"
+  }
+  started()
+  return "done"
+}
+
+door function started(): int uses files, shell, network, clock, random, screen, secrets {
+  return jobs.kept(spawn LocalSetupDialog.running())
+}
+
+function obey(model: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, secrets {
+  const applied = pickerApply.applyLocally(chatting, model, model, { flip: false }, transcriptReader.history(chatting.kept.record), clock.now())
+  if (applied.refused) {
+    LocalSetupDialog.switchedTo({ settled: "refused", settledBy: "in-process", settledDetail: applied.words, saved: "" })
+    return "done"
+  }
+  mercuryModel.switched(chatting)
+  LocalSetupDialog.switchedTo({ settled: applied.words.startsWith("Already on") ? "no-op" : "applied", settledBy: "in-process", saved: "" })
+  return "done"
 }

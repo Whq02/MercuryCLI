@@ -1,3 +1,52 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "commands/submodels/SubModelPicker" }
+let parked: [string, string] | null = null
+
+door function park(modelId: string) {
+  parked = [SubModelPicker.CONTAINER, modelId]
+}
+
+door function unparked(): [string, string] | null {
+  const held = parked
+  parked = null
+  return held
+}
+
+type Route = { modelId: string, command: string, note: string }
+
+function call(command: commands.Command, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, screen, shell, clock, random, secrets {
+  const held = unparked()
+  let note: string | null = null
+  let modelId: string | null = null
+  if (held != null) {
+    const applied = subModelSlots.setSubModel(held[0], held[1])
+    note = applied.ok ? applied.receipt : applied.reason
+    modelId = held[1]
+  }
+  if (!chat.modal({ kind: "submodels", picker: SubModelPicker.open(SubModelPicker.facts(chatting.target.model), note, modelId) })) {
+    chat.note(processSlashCommand.unavailableCommandLine(command))
+  }
+  return "done"
+}
+
+function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
+  if (order.startsWith("route ")) {
+    const route: Route = json.parse(order.slice(6)) catch {
+      return "done"
+    }
+    if (route.modelId != "") {
+      park(route.modelId)
+    }
+    processSlashCommand.closed("submodels", "", route.note, "system", false, chatting)
+    return processSlashCommand.processSlashCommand(`${route.command} --return=/submodels`, chatting)
+  }
+  if (order.startsWith("set ")) {
+    const id = order.slice(4).trim()
+    const applied = subModelSlots.setSubModel(SubModelPicker.CONTAINER, id == "" ? null : id)
+    chat.subModelsNoted(SubModelPicker.facts(chatting.target.model), applied.ok ? applied.receipt : applied.reason)
+    return "done"
+  }
+  if (order.startsWith("effort ")) {
+    const applied = subModelSlots.setSubModelEffort(SubModelPicker.CONTAINER, order.slice(7).trim())
+    chat.subModelsNoted(SubModelPicker.facts(chatting.target.model), applied.ok ? applied.receipt : applied.reason)
+  }
+  return "done"
 }

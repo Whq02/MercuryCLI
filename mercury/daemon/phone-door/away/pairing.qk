@@ -197,13 +197,9 @@ function pairedPhonesIn(folder: string): PairedPhone[] uses files {
   return listed(readPhones(folder))
 }
 
-function iso(ms: int): string {
-  return dates.format(ms) ?? ""
-}
-
 function noEarlierThan(at: string | null, by: int, now: int): string {
   const parsed = at == null ? 0 : siblingPairing.instantMs(at) ?? 0
-  return iso(max(now, parsed + by))
+  return dates.iso(max(now, parsed + by))
 }
 
 function withoutNode(folder: string, node: string, at: string): Phone[] uses files, shell {
@@ -311,7 +307,7 @@ function setUpFragment(): string | null uses files, shell, clock, random, networ
   const expires = clock.now() + INVITATION_MS
   const setup = wirebase64.url(random.bytes(24))
   invite({ expires, setup: hash(setup), paired: false, digest: hash(code), wrong: 0, device: "" })
-  let fragment = `pair=${searchParam(code)}&expires=${searchParam(iso(expires))}`
+  let fragment = `pair=${searchParam(code)}&expires=${searchParam(dates.iso(expires))}`
   if (serve != null) {
     fragment += `&address=${searchParam(serve.address)}`
   }
@@ -341,7 +337,7 @@ function setupRoute(asked: requests.Asked, body: string): listener.Answer uses f
   if (seen == null) {
     return requests.sent(503, null, [["Retry-After", "1"]])
   }
-  return requests.sent(200, { kind: "map", map: { reach: str(seen), paired: { kind: "bool", bool: current.paired }, expires: str(iso(current.expires)) } }, [])
+  return requests.sent(200, { kind: "map", map: { reach: str(seen), paired: { kind: "bool", bool: current.paired }, expires: str(dates.iso(current.expires)) } }, [])
 }
 
 function callerOf(asked: requests.Asked): Identity | null uses files, shell, clock, random, network {

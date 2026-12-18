@@ -141,9 +141,39 @@ function wakeDelayOfSpelling(spelling: string | null): int | null {
 
 const MONITOR_OPEN = regex.compile("^<monitor task=(\"(?:[^\"\\\\]|\\\\.)*\") name=(\"(?:[^\"\\\\]|\\\\.)*\")(?: lines=(\\d+) last=(\"(?:[^\"\\\\]|\\\\.)*\"))?>", "")
 
+const MONITOR_CLOSE = "</monitor>"
+const MONITOR_PLATE_NAME = "Monitor"
+const PLAIN_NOTICE_WORD = "notice"
+const REMINDER_OPEN = "<system-reminder>"
+const REMINDER_CLOSE = "</system-reminder>"
+
 function unquote(text: string): string {
   const value = wirecore.parse(text)
   return value != null && value.kind == "string" ? value.string : text
+}
+
+type MonitorHead = { block: TaskNotice, end: int }
+
+function monitorHead(rest: string): MonitorHead | null {
+  const open = regex.find(MONITOR_OPEN, rest, 0)
+  const close = open == null ? -1 : rest.indexOf(MONITOR_CLOSE, open.end)
+  if (open == null || close < 0) {
+    return null
+  }
+  const name = unquote(regex.group(open, rest, 2) ?? "")
+  const lines = noticeLines(rest.slice(open.end, close))
+  const given = regex.group(open, rest, 3) ?? ""
+    const block: TaskNotice = { plate: name == "" ? `[${MONITOR_PLATE_NAME}]` : `[${MONITOR_PLATE_NAME}] ${name}`, outcome: "", status: "", lines, count: given == "" ? lines.length : int(given), last: given == "" ? "" : unquote(regex.group(open, rest, 4) ?? "").split("\r").join(" ").split("\n").join(" "), detail: "", folded: false }
+  return { block, end: close + MONITOR_CLOSE.length }
+}
+
+function foldSameWatch(mut found: TaskNotice[], block: TaskNotice) {
+  if (found.length > 0 && found[found.length - 1].plate == block.plate && block.plate.startsWith(`[${MONITOR_PLATE_NAME}]`)) {
+    const previous = found[found.length - 1]
+    found[found.length - 1] = { ...previous, lines: previous.lines.concat(block.lines), count: previous.count + block.count, last: block.last != "" ? block.last : previous.last }
+  } else {
+    found.push(block)
+  }
 }
 
 function monitorNoticeBlocks(text: string): TaskNotice[] {
@@ -152,25 +182,51 @@ function monitorNoticeBlocks(text: string): TaskNotice[] {
   let at = rest.indexOf("<monitor ")
   while (at >= 0) {
     rest = rest.slice(at)
-    const open = regex.find(MONITOR_OPEN, rest, 0)
-    const close = open == null ? -1 : rest.indexOf("</monitor>", open.end)
-    if (open == null || close < 0) {
+    const head = monitorHead(rest)
+    if (head == null) {
       return found
     }
-    const name = unquote(regex.group(open, rest, 2) ?? "")
-    const lines = noticeLines(rest.slice(open.end, close))
-    const given = regex.group(open, rest, 3) ?? ""
-    const block: TaskNotice = { plate: name == "" ? "[Monitor]" : `[Monitor] ${name}`, outcome: "", status: "", lines, count: given == "" ? lines.length : int(given), last: given == "" ? "" : unquote(regex.group(open, rest, 4) ?? "").split("\r").join(" ").split("\n").join(" "), detail: "", folded: false }
-    if (found.length > 0 && found[found.length - 1].plate == block.plate) {
-      const previous = found[found.length - 1]
-      found[found.length - 1] = { ...previous, lines: previous.lines.concat(block.lines), count: previous.count + block.count, last: block.last != "" ? block.last : previous.last }
-    } else {
-      found.push(block)
-    }
-    rest = rest.slice(close + "</monitor>".length)
+    foldSameWatch(found, head.block)
+    rest = rest.slice(head.end)
     at = rest.indexOf("<monitor ")
   }
   return found
+}
+
+function plainNotice(lines: string[]): TaskNotice {
+  return { plate: PLAIN_NOTICE_WORD, outcome: "", status: "", lines, count: lines.length, last: "", detail: "", folded: false }
+}
+
+function wrappedNoticeBlocks(text: string): TaskNotice[] | null {
+  let blocks: TaskNotice[] = []
+  let rest = text.trimStart()
+  while (rest != "") {
+    const head = monitorHead(rest)
+    if (head != null) {
+      foldSameWatch(blocks, head.block)
+      rest = rest.slice(head.end).trimStart()
+      continue
+    }
+    const closeAt = rest.startsWith(REMINDER_OPEN) ? rest.indexOf(REMINDER_CLOSE, REMINDER_OPEN.length) : -1
+    if (closeAt < 0) {
+      return null
+    }
+    blocks.push(plainNotice(noticeLines(rest.slice(REMINDER_OPEN.length, closeAt))))
+    rest = rest.slice(closeAt + REMINDER_CLOSE.length).trimStart()
+  }
+  return blocks.length == 0 ? null : blocks
+}
+
+function noticeOfText(text: string, fromNotificationLane: bool): TaskNotice[] | null {
+  if (text.trimStart().startsWith(`<${messageTags.TASK_NOTIFICATION_TAG}`)) {
+    return null
+  }
+  const wrapped = wrappedNoticeBlocks(text)
+  if (wrapped != null || !fromNotificationLane) {
+    return wrapped
+  }
+  const lines = noticeLines(text)
+  return lines.length == 0 ? null : [plainNotice(lines)]
 }
 
 function titleOf(detail: string): string {

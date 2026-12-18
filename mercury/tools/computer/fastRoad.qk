@@ -720,7 +720,7 @@ function cropCapture(capture: desktopDriver.DesktopCapture, display: desktopDriv
   return { capture: { ...capture, png, width, height, originX: capture.originX + left / scaleX, originY: capture.originY + top / scaleY }, width: width / scaleX, height: height / scaleY }
 }
 
-function settledCapture(driver: desktopDriver.DesktopDriver, display: desktopDriver.DesktopDisplay, settleMs: float, region: desktopDriver.DesktopBounds | null, map: desktopSession.ScreenMap | null, observe: desktopDriver.DesktopBounds | null, window: desktopDriver.DesktopBounds | null): CaptureFrame uses files, shell, clock, screen fails CaptureFailed | imageProcessor.ProcessorFault {
+function settledCapture(driver: desktopDriver.DesktopDriver, display: desktopDriver.DesktopDisplay, settleMs: float, region: desktopDriver.DesktopBounds | null, map: desktopSession.ScreenMap | null, observe: desktopDriver.DesktopBounds | null, window: desktopDriver.DesktopBounds | null): CaptureFrame uses files, shell, clock, screen, random fails CaptureFailed | imageProcessor.ProcessorFault {
   if (region != null) {
     const refusal = regionRefusal(region, map, false)
     if (refusal != null || map == null) {

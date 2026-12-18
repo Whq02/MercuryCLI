@@ -40,7 +40,7 @@ function citationsIn(text: string): Cited[] {
 }
 
 function ownRead(file: string, seat: string): string | null uses files, shell, random {
-  const rules = permissionDoor.toolPermissionContext()
+  const rules = seat == "" ? permissionDoor.toolPermissionContext() : crewmatePermissionPosture.contextFor(seat)
   let input: Map<string, json.Value> = new Map()
   input.set("file_path", file)
   const verdict = filesystem.checkReadPermissionForTool({ name: namesRead.READ_TOOL_NAME, path: file, seat }, { kind: "map", map: input }, rules)

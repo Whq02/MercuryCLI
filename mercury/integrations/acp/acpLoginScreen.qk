@@ -1,0 +1,26 @@
+const ACP_LOGIN_CLOSED_RECEIPT = "Sign-in closed \u{2014} no credential changed"
+
+function runAcpLoginScreen(): int uses files, shell, screen, network, clock, random, secrets {
+  if (!screen.isTerminal() || !screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+    screen.error(`${product.binaryName()} acp ${acpSignIn.ACP_LOGIN_FLAG} needs a terminal.`)
+    return 2
+  }
+  screen.write(compositor.enter())
+  useMercuryTokens.loadTheme()
+  oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
+  const tokens = useMercuryTokens.tokens()
+  const accent: splashCore.Accent = { ...splashCore.crab(), main: tokens.accent, soft: tokens.accentSoft, ramp: tokens.focalRamp, t256deep: 95 }
+  const motion = motionGovernor.readMotion()
+  const core = splashCore.create(false, accent, splashCore.groundOf(useMercuryTokens.themeName()))
+  const moving = !motion.reducedMotion && motionGovernor.idleMotionLevel(motion, "glyphs", true) != "off"
+  const signedIn = BootLoginsScreen.BootLoginsScreen(core, moving, "", BootSettingsScreen.gitTail(processState.getOriginalCwd()), true)
+  oasisBg.exitOasisBg()
+  screen.write(compositor.leave())
+  screen.cooked()
+  if (signedIn) {
+    screen.print("Signed in")
+    return 0
+  }
+  screen.error(ACP_LOGIN_CLOSED_RECEIPT)
+  return 1
+}

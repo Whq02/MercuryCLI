@@ -5,6 +5,7 @@ type Tool = {
   eager?: bool,
   deferred?: bool,
   strict?: bool,
+  searchHint?: string,
 }
 
 type StrictAsk = { name: string, schema: string }
@@ -65,6 +66,8 @@ type Turn = {
   origin?: json.Value,
   apiError?: bool,
   row?: string,
+  inReplyTo?: json.Value,
+  thinkingPrefix?: string,
 }
 
 type CacheControl = { type: string, ttl?: string }
@@ -106,6 +109,7 @@ type Request = {
   diagnostics?: string,
   temperature?: int,
   deferral?: string,
+  foldReloadNames?: string[],
   workload?: string,
 }
 
@@ -119,6 +123,7 @@ type Usage = {
   written5m?: int,
   written1h?: int,
   stated?: string,
+  context?: int,
 }
 
 type SystemText = { instructions: string, developer: string, developerCacheBreakpoint: bool, sessionText: string, sessionRole: "developer" | "user" }
@@ -143,6 +148,10 @@ type Fault = {
   failover?: string,
 }
 
+type Ending = { reason: string, detail: string, refused: bool, unknown: string[], said: bool }
+
+type InputTransformation = { type: string, path: string, reason: string }
+
 type Retry = { attempt: int, total: int, waitMs: int }
 
 type Event = {
@@ -166,6 +175,9 @@ type Reply = {
   headers?: Map<string, string>,
   via?: int,
   notes?: string[],
+  thinkingPrefix?: string,
+  transformations?: InputTransformation[],
+  ended?: Ending,
 }
 
 function instructions(r: Request): string {

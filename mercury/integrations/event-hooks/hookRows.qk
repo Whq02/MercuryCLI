@@ -1,0 +1,66 @@
+function hookTaskRow(scope: project.RowScope, event: hookEvents.HookExecutionEvent): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", project.str("task"))
+  fields.set("state", project.str(event.type == "started" ? "started" : event.type == "progress" ? "progress" : "ended"))
+  fields.set("task_id", project.str(event.hookId))
+  if (scope.parent_call_id != "") {
+    fields.set("call_id", project.str(scope.parent_call_id))
+  }
+  fields.set("task_type", project.str("hook"))
+  fields.set("description", project.str(event.hookName))
+  if (event.type != "started") {
+    fields.set("summary", project.str(event.output))
+  }
+  if (event.type == "response") {
+    fields.set("status", project.str(event.outcome == "success" ? "completed" : event.outcome == "cancelled" ? "stopped" : "failed"))
+  }
+  return project.scoped(scope, fields)
+}
+
+function hookRowsOf(outcomes: hookAnswer.HookOutcome[]): dialog.HookRow[] {
+  let rows: dialog.HookRow[] = []
+  for (const outcome of outcomes) {
+    const state = outcome.state
+    if (state.kind == "background") {
+      continue
+    }
+    if (state.kind == "failed") {
+      rows.push({ outcome: "failed", event: outcome.event, name: outcome.name, words: state.text })
+      continue
+    }
+    if (state.kind == "text") {
+      rows.push({ outcome: hookAnswer.plainTextIsContext(outcome.event) ? "context" : "text", event: outcome.event, name: outcome.name, words: state.text })
+      continue
+    }
+    const answer = state.answer
+    const context = answer.context
+    if (context != null) {
+      rows.push({ outcome: "context", event: outcome.event, name: outcome.name, words: context })
+    }
+    const block = answer.block
+    if (block != null) {
+      rows.push({ outcome: "block", event: outcome.event, name: outcome.name, words: block })
+    }
+    const stop = answer.stop
+    if (stop != null) {
+      rows.push({ outcome: "stop", event: outcome.event, name: outcome.name, words: stop })
+    }
+    const notice = answer.notice
+    if (notice != null) {
+      rows.push({ outcome: "notice", event: outcome.event, name: outcome.name, words: notice })
+    }
+  }
+  return rows
+}
+
+function hookRowsOfResult(result: hookFire.HookFireResult): dialog.HookRow[] {
+  let rows = hookRowsOf(result.outcomes)
+  for (const conflict of result.answer.conflicts) {
+    rows.push({ outcome: "notice", event: result.event, name: conflict.winner, words: conflict.words })
+  }
+  return rows
+}
+
+function hookProgressMessage(event: string, name: string, state: "running" | "ran" | "waiting", count: int, timeoutS: int | null, elapsedS: int | null, line: string | null): hookProgress.HookProgress {
+  return { type: "hook_progress", event, name, state, count, timeoutS, elapsedS, line }
+}

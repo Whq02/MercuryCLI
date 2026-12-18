@@ -42,6 +42,9 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
   const noticeYields = currentNotice != null && notificationQueue.standsUntilRemoved(currentNotice) && parts.length > 0
   const noticeStands = !noticeYields && (noticeText != "" || noticeBlock.length > 0)
   const vimInsert = c.vim.enabled && c.vim.mode == "INSERT"
+  const pr = facts.prStatus
+  const primaryBits = facts.permissionMode != "default" ? 1 : 0
+  const prBadge = pr != null && primaryBits < 2 && (primaryBits == 0 || columns >= 80) ? footerLeftSideView.PrBadge(pr, messagesMarkdown.linksOn()) : ""
   return footerLeftSideView.footerClusterOf({
     columns,
     paletteChord: shortcutFormat.getShortcutDisplay("app:commandPalette", "Global", "ctrl+k", facts.system),
@@ -53,9 +56,10 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
     parts,
     noticeStands,
     hintsShow: !vimInsert && !noticeStands && parts.length > 0,
-    idleHintShows: parts.length == 0 && !noticeStands,
-    rowHasContent: searchField != "" || vimInsert,
+    idleHintShows: parts.length == 0 && prBadge == "" && !noticeStands,
+    rowHasContent: searchField != "" || vimInsert || prBadge != "",
     searchField,
-    vimInsert
+    vimInsert,
+    prBadge
   }, tokens)
 }

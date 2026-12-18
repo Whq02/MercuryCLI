@@ -868,13 +868,22 @@ const LOW = 0x1000
 const MEDIUM = 0x2000
 
 function resize(h: int, process: int, cols: int, rows: int): int {
-  return -38
-}
-
-function start(h: int, command: int, env: int, boxed: int): int {
-  if ((boxed & 4) != 0) {
+  if (load(process + 72) == -1) {
     return -38
   }
+  return (syscall(RESIZE_PSEUDO, load(process + 72), cols & 0xffff | (rows & 0xffff) << 16, 0, 0, 0, 0) & 0xffffffff) == 0 ? 0 : -22
+}
+
+const PSEUDO_CONSOLE = 146
+const RESIZE_PSEUDO = 147
+const CLOSE_PSEUDO = 148
+const ATTRIBUTE_LIST = 149
+const SET_ATTRIBUTE = 150
+const SOCKET_CONTROL = 152
+
+function start(h: int, command: int, env: int, boxed: int, folder: int): int {
+  const tty = (boxed & 4) != 0
+  const place = folder == 0 ? 0 : widen(h, folder)
   const confined = boxed & 1
   const shielded = shield(h)
   if (shielded < 0) {
@@ -916,8 +925,8 @@ function start(h: int, command: int, env: int, boxed: int): int {
   if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), given, 0, 0, 0, 0)
   }
-  const process = rt_heap.alloc(h, 72)
-  for (let at = 0; at < 72; at += 8) {
+  const process = rt_heap.alloc(h, 80)
+  for (let at = 0; at < 80; at += 8) {
     store(process + at, at == 24 ? 0 : -1)
   }
   const cell = rt_heap.alloc(h, 304)
@@ -925,19 +934,36 @@ function start(h: int, command: int, env: int, boxed: int): int {
   store(cell + 16, 1)
   store(cell + 176, 0x2000)
   store(process + 32, syscall(CREATE_JOB, 0, 0, 0, 0, 0, 0))
-  let ok = load(process + 32) != 0 && (syscall(LIMIT_JOB, load(process + 32), 9, cell + 160, 144, 0, 0) & 0xffffffff) != 0 && pipe(process, process + 48, cell, process) && pipe(process + 8, process + 56, cell, process + 8) && pipe(process + 64, process + 40, cell, process + 40)
+  let ok = load(process + 32) != 0 && (syscall(LIMIT_JOB, load(process + 32), 9, cell + 160, 144, 0, 0) & 0xffffffff) != 0 && pipe(process, process + 48, cell, process) && (tty || pipe(process + 8, process + 56, cell, process + 8)) && pipe(process + 64, process + 40, cell, process + 40)
+  const startup = tty ? rt_heap.alloc(h, 128) : cell + 24
+  if (ok && tty) {
+    for (let at = 0; at < 128; at += 8) {
+      store(startup + at, 0)
+    }
+    ok = (syscall(PSEUDO_CONSOLE, boxed >> 16 & 0xffff | (boxed >> 32 & 0xffff) << 16, load(process + 64), load(process + 48), 0, startup + 112, 0) & 0xffffffff) == 0
+    if (ok) {
+      store(process + 72, load(startup + 112))
+      syscall(ATTRIBUTE_LIST, 0, 1, 0, startup + 120, 0, 0)
+      const list = rt_heap.alloc(h, load(startup + 120) + 16)
+      store(startup, 112)
+      store(startup + 104, list)
+      ok = (syscall(ATTRIBUTE_LIST, list, 1, 0, startup + 120, 0, 0) & 0xffffffff) != 0 && (syscall(SET_ATTRIBUTE, list, 0, 0x20016, load(process + 72), 8, 0, 0) & 0xffffffff) != 0
+    }
+  }
   if (ok) {
     const ours = (boxed & 8) != 0
-    store(cell + 24, 104)
-    if (!ours) {
+    if (!tty) {
+      store(cell + 24, 104)
+    }
+    if (!ours && !tty) {
       store(cell + 80, 0x100 << 32)
       store(cell + 104, load(process + 64))
       store(cell + 112, load(process + 48))
       store(cell + 120, load(process + 56))
     }
-    const flags = (ours ? 4 : 0x8000004) | (vars == 0 ? 0 : 0x400)
+    const flags = (tty ? 0x80004 : ours ? 4 : 0x8000004) | (vars == 0 ? 0 : 0x400)
     const image = parts > 0 ? 0 : app
-    const made = token == 0 ? syscall(CREATE_PROCESS, image, line, 0, 0, 1, flags, vars, 0, cell + 24, cell + 128) : syscall(CREATE_PROCESS_AS, token, image, line, 0, 0, 1, flags, vars, 0, cell + 24, cell + 128)
+    const made = token == 0 ? syscall(CREATE_PROCESS, image, line, 0, 0, tty ? 0 : 1, flags, vars, place, startup, cell + 128) : syscall(CREATE_PROCESS_AS, token, image, line, 0, 0, tty ? 0 : 1, flags, vars, place, startup, cell + 128)
     ok = (made & 0xffffffff) != 0
   }
   let failed = ok ? 0 : failure()
@@ -1239,6 +1265,10 @@ function output(h: int, process: int, limit: int): int {
         }
       }
     }
+    if (load(process + 72) != -1 && (syscall(WAIT, load(process + 16), 0, 0, 0, 0, 0) & 0xffffffff) == 0) {
+      syscall(CLOSE_PSEUDO, load(process + 72), 0, 0, 0, 0, 0)
+      store(process + 72, -1)
+    }
     const left = rt_clock.remaining(h, end)
     if (left <= 0) {
       return -110
@@ -1262,6 +1292,11 @@ function finish(h: int, process: int): int {
     syscall(WAIT, child, -1, 0, 0, 0, 0)
     const known = syscall(GET_EXIT_CODE, child, cell, 0, 0, 0, 0) & 0xffffffff
     store(process + 24, known == 0 ? failure() : load(cell) & 0xffffffff)
+  }
+  if (load(process + 72) != -1) {
+    shut(process)
+    syscall(CLOSE_PSEUDO, load(process + 72), 0, 0, 0, 0, 0)
+    store(process + 72, -1)
   }
   for (let at = 0; at < 48; at += at == 16 ? 16 : 8) {
     shut(process + at)
@@ -1943,7 +1978,7 @@ function signalled(h: int): int {
   return 0
 }
 
-function detach(h: int, command: int, env: int, parts: int): int {
+function detach(h: int, command: int, env: int, parts: int, folder: int): int {
   const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, 0, 0) & 0xffffffff
   if (units == 0) {
     return failure()
@@ -1974,7 +2009,7 @@ function detach(h: int, command: int, env: int, parts: int): int {
     store(cell + at, 0)
   }
   store(cell, 104)
-  const made = syscall(CREATE_PROCESS, parts > 0 ? 0 : app, line, 0, 0, 0, vars == 0 ? 0x8000200 : 0x8000600, vars, 0, cell, cell + 104)
+  const made = syscall(CREATE_PROCESS, parts > 0 ? 0 : app, line, 0, 0, 0, vars == 0 ? 0x8000200 : 0x8000600, vars, folder == 0 ? 0 : widen(h, folder), cell, cell + 104)
   const failed = (made & 0xffffffff) != 0 ? 0 : failure()
   if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), prior == 0 ? 0 : widen(h, prior + layout.TEXT), 0, 0, 0, 0)
@@ -2021,6 +2056,12 @@ function died(process: int): int {
 
 function netPeer(h: int, s: int, out: int): int {
   const cell = rt_heap.alloc(h, 40)
+  store(cell, 0)
+  store(cell + 8, 0)
+  if ((syscall(SOCKET_CONTROL, s, 0x58000100, 0, 0, cell, 4, cell + 8, 0, 0) & 0xffffffff) == 0) {
+    store(out, load(cell) & 0xffffffff)
+    store(out + 8, 0)
+  }
   store(cell, 28)
   if ((syscall(PEER_NAME, s, cell + 8, cell, 0, 0, 0) & 0xffffffff) == 0) {
     const family = load8(cell + 8) | load8(cell + 9) << 8
@@ -2055,6 +2096,107 @@ function sync(h: int, path: int): int {
 function unwatch(h: int) {
 }
 
+function adopt(h: int): int {
+  return h - h
+}
+
+function reap(h: int, pid: int): int {
+  return h - h + pid - pid
+}
+
+function pausing(number: int): bool {
+  return number < 0
+}
+
+function suspend(h: int, number: int): int {
+  return h - h + number - number
+}
+
 function room(h: int, process: int, ms: int): int {
+  return 0
+}
+
+const READ_CHANGES = 142
+const OVERLAPPED_RESULT = 143
+const CANCEL_IO = 144
+
+function watchOpen(h: int, path: int, recursive: int): int {
+  const name = widen(h, path)
+  const dir = name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 1, 7, 0, 3, 0x42000000, 0))
+  if (dir < 0) {
+    return dir
+  }
+  const event = syscall(CREATE_EVENT, 0, 1, 0, 0, 0, 0)
+  if (event == 0) {
+    close(dir)
+    return failure()
+  }
+  const state = rt_heap.alloc(h, 104)
+  store(state, dir)
+  store(state + 8, recursive)
+  store(state + 16, event)
+  store(state + 24, rt_heap.alloc(h, 65536))
+  store(state + 64, 0)
+  store(state + 72, rt_heap.alloc(h, 1024))
+  store(state + 80, 0)
+  store(state + 88, 1024)
+  watchArm(state)
+  return state
+}
+
+function watchArm(state: int) {
+  store(state + 32, 0)
+  store(state + 40, 0)
+  store(state + 48, 0)
+  store(state + 56, load(state + 16))
+  store(state + 64, syscall(READ_CHANGES, load(state), load(state + 24), 65536, load(state + 8), 0x17f, 0, state + 32, 0) & 0xffffffff)
+}
+
+function watchRead(h: int, state: int, limit: int): int {
+  if (load(state + 64) == 0) {
+    watchArm(state)
+  }
+  if (load(state + 80) == 0 && load(state + 64) != 0 && (syscall(WAIT, load(state + 16), limit, 0, 0, 0, 0) & 0xffffffff) == 0) {
+    store(state + 96, 0)
+    const read = syscall(OVERLAPPED_RESULT, load(state), state + 32, state + 96, 0, 0, 0) & 0xffffffff
+    const size = read == 0 ? 0 : load(state + 96) & 0xffffffff
+    let at = 0
+    while (at + 12 <= size) {
+      const record = load(state + 24) + at
+      const next = load(record) & 0xffffffff
+      const units = (load(record + 8) & 0xffffffff) / 2
+      const length = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, record + 12, units, 0, 0, 0, 0) & 0xffffffff
+      const used = load(state + 80)
+      if (used + length + 2 > load(state + 88)) {
+        const wider = rt_heap.alloc(h, (used + length + 2) * 2)
+        rt_bytes.copy(wider, load(state + 72), used)
+        rt_heap.free(h, load(state + 72))
+        store(state + 72, wider)
+        store(state + 88, (used + length + 2) * 2)
+      }
+      const out = load(state + 72) + used
+      store8(out, (load(record) >> 32 & 0xffffffff) == 3 ? 99 : 114)
+      syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, record + 12, units, out + 1, length, 0, 0)
+      store8(out + 1 + length, 0)
+      store(state + 80, used + length + 2)
+      at = next == 0 ? size : at + next
+    }
+    watchArm(state)
+  }
+  const packed = rt_text.from(h, load(state + 72), load(state + 80))
+  store(state + 80, 0)
+  return packed
+}
+
+function watchClose(h: int, state: int): int {
+  if (load(state + 64) != 0) {
+    syscall(CANCEL_IO, load(state), state + 32, 0, 0, 0, 0)
+    syscall(OVERLAPPED_RESULT, load(state), state + 32, state + 96, 1, 0, 0)
+  }
+  close(load(state))
+  close(load(state + 16))
+  rt_heap.free(h, load(state + 24))
+  rt_heap.free(h, load(state + 72))
+  rt_heap.free(h, state)
   return 0
 }

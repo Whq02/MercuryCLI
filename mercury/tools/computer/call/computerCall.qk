@@ -21,7 +21,7 @@ function refused(mut call: Call, text: string): ComputerAnswer uses files, shell
   return finish(call)
 }
 
-function takeShot(mut call: Call, driver: desktopDriver.DesktopDriver, wanted: int | null, label: string | null, settleMs: float) : computerShot.Shot uses files, shell, clock, screen, secrets {
+function takeShot(mut call: Call, driver: desktopDriver.DesktopDriver, wanted: int | null, label: string | null, settleMs: float) : computerShot.Shot uses files, shell, clock, screen, secrets, random {
   return computerShot.takeScreenshot(call.owner, driver, call.use.history, call.use.model, { toolUseId: call.toolUseId, wanted, label, region: call.input.region, settleMs, full: call.input.full == true, requestedScale: call.input.scale, publish: true, sameMessage: call.sameMessage, compareMap: null, compare: false, kept: call.kept })
 }
 

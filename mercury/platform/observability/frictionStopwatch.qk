@@ -1,0 +1,49 @@
+type FrictionTransition = "screen-switch" | "picker-open"
+
+type TransitionSlot = { samples: int[], pendingStartMs: int | null }
+
+type FrictionRow = { transition: FrictionTransition, budgetMs: int, lastMs: int | null, worstMs: int | null, samples: int, over: bool }
+
+const TRANSITIONS: FrictionTransition[] = ["screen-switch", "picker-open"]
+
+const FRICTION_BUDGET_MS = 250
+
+const MAX_SAMPLES = 50
+
+let slots: Map<string, TransitionSlot> = new Map()
+
+door function markTransitionStart(name: FrictionTransition, now: int) {
+  const slot = slots.get(name) ?? { samples: [], pendingStartMs: null }
+  slots.set(name, { ...slot, pendingStartMs: now })
+}
+
+door function markTransitionEnd(name: FrictionTransition, now: int) {
+  const slot = slots.get(name)
+  if (slot == null) {
+    return
+  }
+  const started = slot.pendingStartMs
+  if (started == null) {
+    return
+  }
+  let samples = slot.samples
+  const ms = now - started
+  if (ms >= 0) {
+    samples.push(ms)
+    if (samples.length > MAX_SAMPLES) {
+      samples = samples.slice(samples.length - MAX_SAMPLES, samples.length)
+    }
+  }
+  slots.set(name, { samples, pendingStartMs: null })
+}
+
+door function frictionSnapshot(): FrictionRow[] {
+  let rows: FrictionRow[] = []
+  for (const transition of TRANSITIONS) {
+    const slot = slots.get(transition) ?? { samples: [], pendingStartMs: null }
+    const last = slot.samples.at(-1)
+    const worst = slot.samples.length > 0 ? Math.max(...slot.samples) : null
+    rows.push({ transition, budgetMs: FRICTION_BUDGET_MS, lastMs: last, worstMs: worst, samples: slot.samples.length, over: last != null && last > FRICTION_BUDGET_MS })
+  }
+  return rows
+}

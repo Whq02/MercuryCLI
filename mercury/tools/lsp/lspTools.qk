@@ -108,7 +108,9 @@ function invoke(name: string, given: json.Value, use: tool.Use): dialog.Part use
   }
   const letter: lspCall.Letter = { tool: name, input: given, seat: use.seat, cwd, id: use.id }
   const owner = use.seat == "" ? "main" : use.seat
-  const reply = lspActor.ask(owner, json.stringify(letter), use.seat)
+  const reply = lspActor.ask(owner, json.stringify(letter), use.seat) catch (e: rpcMail.Fell) {
+    return tool.failed(use, prompts.toolUseError(`${e.what} at ${e.at}`))
+  }
   const answer = json.parse<lspCall.Answer>(reply) catch {
     return tool.answer(use, reply)
   }

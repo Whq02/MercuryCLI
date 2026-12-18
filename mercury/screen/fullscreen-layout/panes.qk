@@ -1,4 +1,4 @@
-type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string } | { kind: "atlas", atlas: MercuryInputAtlas.State, system: string } | { kind: "export", export: ExportDialog.Held }
+type Modal = { kind: "help", help: Help.State } | { kind: "palette", palette: picker.Picker } | { kind: "sessions", sessions: SessionManagerView.State } | { kind: "agents", agents: AgentStudio.State } | { kind: "critter", critter: CritterSelect.State } | { kind: "skills", skills: SkillsMenu.State } | { kind: "sessionSkills", dial: SessionSkillsDial.State, session: string } | { kind: "atlas", atlas: MercuryInputAtlas.State, system: string } | { kind: "export", export: ExportDialog.Held } | { kind: "submodels", picker: SubModelPicker.State } | { kind: "capabilities", capabilities: CapabilityManagerView.State } | { kind: "daemon", daemon: DaemonView.State }
 
 type Pressed = { modal: Modal | null, act: "none" | "stage" | "run" | "order", text: string }
 
@@ -30,6 +30,12 @@ function ModalPaneBody(modal: Modal, facts: useComposerState.Facts, columns: int
       return MercuryInputAtlas.MercuryInputAtlas(modal.atlas, columns, termRows, !facts.compact, facts.compact, modal.system)
     case "export":
       return ExportDialog.ExportDialog(modal.export, columns)
+    case "submodels":
+      return SubModelPicker.SubModelPicker(modal.picker, columns, termRows, facts.compact, useMercuryTokens.tokens())
+    case "capabilities":
+      return pane(CapabilityManagerView.CapabilityManagerView(modal.capabilities, columns, termRows, slotRows, facts.compact, facts.now))
+    case "daemon":
+      return pane(DaemonView.DaemonView(modal.daemon, columns, slotRows, facts.compact, facts.now, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: false, now: facts.now }))
   }
 }
 
@@ -62,6 +68,10 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
       const kept = managed.state
       const view: Modal | null = kept == null ? null : { kind: "sessions", sessions: kept }
       return managed.run != "" ? { modal: view, act: "run", text: managed.run } : { modal: view, act: managed.order == "" ? "none" : "order", text: managed.order == "" ? "" : `${sessionsCommand.ORDER}${managed.order}` }
+    case "submodels":
+      const picked = SubModelPicker.press(modal.picker, key, termRows)
+      const picker = picked.state
+      return { modal: picker == null ? null : { kind: "submodels", picker }, act: picked.order == "" ? "none" : "order", text: picked.order }
     case "export":
       const exported = ExportDialog.press(modal.export, key)
       const held = exported.held
@@ -70,6 +80,14 @@ function press(modal: Modal, key: keys.Key, facts: useComposerState.Facts, colum
       const atlased = MercuryInputAtlas.press(modal.atlas, key, modal.system, termRows, !facts.compact)
       const atlas = atlased.state
       return { modal: atlas == null ? null : { ...modal, atlas }, act: atlased.order == "" ? "none" : "order", text: atlased.order }
+    case "daemon":
+      const probing = DaemonView.press(modal.daemon, key)
+      const daemon = probing.state
+      return { modal: daemon == null ? null : { kind: "daemon", daemon }, act: probing.reprobe ? "order" : "none", text: probing.reprobe ? DaemonView.ORDER : "" }
+    case "capabilities":
+      const checked = CapabilityManagerView.press(modal.capabilities, key, columns, termRows, facts.now)
+      const capabilities = checked.state
+      return { modal: capabilities == null ? null : { kind: "capabilities", capabilities }, act: checked.rescan ? "order" : "none", text: checked.rescan ? CapabilityManagerView.ORDER : "" }
     case "agents":
       const studio = AgentStudio.press(modal.agents, key)
       const still = studio.state
@@ -97,6 +115,12 @@ function clicked(modal: Modal, verb: string, index: int): Modal {
     case "atlas":
       return { ...modal, atlas: MercuryInputAtlas.clicked(modal.atlas, index, modal.system) }
     case "export":
+      return modal
+    case "submodels":
+      return { kind: "submodels", picker: SubModelPicker.clicked(modal.picker, index) }
+    case "capabilities":
+      return modal
+    case "daemon":
       return modal
   }
 }

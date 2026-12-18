@@ -1,5 +1,6 @@
 function starting(word: int, command: string): int fails shell.NotStarted {
-  fail shell.NotStarted { command: command.startsWith("\0") ? command.slice(1, command.length).split("\0").join(" ") : command, code: -word }
+  const said = command.startsWith("\0\0") ? command.slice(command.indexOf("\0", 2) + 1, command.length) : command
+  fail shell.NotStarted { command: said.startsWith("\0") ? said.slice(1, said.length).split("\0").join(" ") : said, code: -word }
 }
 
 function waiting(word: int, fd: int): int fails shell.Closed {

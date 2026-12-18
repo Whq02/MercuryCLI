@@ -1,0 +1,1634 @@
+type MacRect = { x: float, y: float, width: float, height: float }
+
+type MacApp = { identity: string, name: string, pid: int, policy: int, bundlePath: string }
+
+type MacKeycode = { code: int, shifted: bool }
+
+type Unique = { window: int, selected: int }
+
+type MacWindow = { windowId: string | null, bounds: desktopDriver.DesktopBounds | null, title: string | null }
+
+failure MacFault { note: string }
+
+const CORE_FOUNDATION = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+const CORE_GRAPHICS = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+const APPLICATION_SERVICES = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+const APP_KIT = "/System/Library/Frameworks/AppKit.framework/AppKit"
+const OBJC = "/usr/lib/libobjc.A.dylib"
+const LIB_SYSTEM = "/usr/lib/libSystem.B.dylib"
+
+const STRING_ENCODING_UTF8 = 0x08000100
+const NUMBER_SINT64 = 4
+const NUMBER_FLOAT64 = 13
+const AX_VALUE_POINT = 1
+const AX_VALUE_SIZE = 2
+const AX_VALUE_RANGE = 4
+const AX_CANNOT_COMPLETE = -25204
+const WINDOW_LIST_OPTION_ON_SCREEN_ONLY = 1
+const WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS = 16
+const BITMAP_BYTE_ORDER_MASK = 0x7000
+const BITMAP_BYTE_ORDER_32_LITTLE = 0x2000
+const BITMAP_ALPHA_MASK = 0x1f
+const ALPHA_PREMULTIPLIED_LAST = 1
+const ALPHA_LAST = 3
+const ALPHA_NONE_SKIP_LAST = 5
+const ACTIVATION_POLICY_REGULAR = 0
+const TREE_MESSAGING_TIMEOUT_S = 1.0
+const TREE_BUDGET_MS = 6000
+const TREE_VALUE_CHARS = 300
+const PROC_PIDTBSDINFO = 3
+const PROC_BSDINFO_SIZE = 136
+const PROC_BSDINFO_PPID = 16
+const TTY_PATH = regex.compile("^[A-Za-z0-9/_]+$", "")
+
+const TREE_DEPTH_REACH = 128
+const TREE_LIMIT_REACH = 12000
+const SCROLL_ACTION = "AXScrollToVisible"
+const EVENT_SOURCE_HID_SYSTEM_STATE = 1
+const HID_EVENT_TAP = 0
+const MOUSE_EVENT_CLICK_STATE = 1
+const SCROLL_EVENT_UNIT_LINE = 1
+const EVENT_MOUSE_MOVED = 5
+const FLAG_NON_COALESCED = 0x100
+const KEYBOARD_EVENT_MAKER = 76
+const KEYBOARD_EVENT_MAKER_APPKIT = 0xfd
+const FLAG_SHIFT = 0x20000
+const FLAG_CONTROL = 0x40000
+const FLAG_ALTERNATE = 0x80000
+const FLAG_COMMAND = 0x100000
+const FLAG_CHORD_MASK = 0x1c0000
+const KEY_RETURN = 0x24
+const KEY_TAB = 0x30
+const KEY_SPACE = 0x31
+const KEY_BACKSPACE = 0x33
+const KEY_ESCAPE = 0x35
+const KEY_COMMAND = 0x37
+const KEY_SHIFT = 0x38
+const KEY_OPTION = 0x3a
+const KEY_CONTROL = 0x3b
+const KEY_FORWARD_DELETE = 0x75
+const KEY_HOME = 0x73
+const KEY_END = 0x77
+const KEY_PAGE_UP = 0x74
+const KEY_PAGE_DOWN = 0x79
+const KEY_LEFT = 0x7b
+const KEY_RIGHT = 0x7c
+const KEY_DOWN = 0x7d
+const KEY_UP = 0x7e
+const FUNCTION_KEYS = [0x7a, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6d, 0x67, 0x6f]
+const ANSI_PLAIN = "asdfhgzxcvbqweryt123465=97-80]ou[iplj'k;\\,/nm.`"
+const ANSI_PLAIN_CODES = [0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x32]
+const ANSI_SHIFTED = "!@#$^%+(&_*)}{\":|<?>~"
+const ANSI_SHIFTED_CODES = [0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x21, 0x27, 0x29, 0x2a, 0x2b, 0x2c, 0x2f, 0x32]
+
+let libraries: Map<string, int> = new Map()
+let symbols: Map<string, int> = new Map()
+
+door function library(path: string): int uses shell fails system.Missing {
+  const held = libraries.get(path)
+  if (held != null) {
+    return held
+  }
+  const opened = system.open(path)
+  libraries.set(path, opened)
+  return opened
+}
+
+door function symbol(path: string, name: string): int uses shell fails system.Missing {
+  const key = `${path}\n${name}`
+  const held = symbols.get(key)
+  if (held != null) {
+    return held
+  }
+  const found = system.find(library(path), name)
+  symbols.set(key, found)
+  return found
+}
+
+door function cf(name: string): int uses shell fails system.Missing {
+  return symbol(CORE_FOUNDATION, name)
+}
+
+door function cg(name: string): int uses shell fails system.Missing {
+  return symbol(CORE_GRAPHICS, name)
+}
+
+door function ax(name: string): int uses shell fails system.Missing {
+  return symbol(APPLICATION_SERVICES, name)
+}
+
+door function release(ref: int) uses shell fails system.Missing {
+  if (ref != 0) {
+    system.call(cf("CFRelease"), "p>v", [ref])
+  }
+}
+
+door function cString(text: string): int uses shell {
+  const at = system.memory(text.length + 1)
+  system.write(at, text)
+  return at
+}
+
+door function cfString(text: string): int uses shell fails system.Missing {
+  const c = cString(text)
+  const made = system.call(cf("CFStringCreateWithCString"), "ppp>p", [0, c, STRING_ENCODING_UTF8])
+  system.release(c)
+  return made
+}
+
+door function textOfString(ref: int): string uses shell fails system.Missing {
+  const length = system.call(cf("CFStringGetLength"), "p>p", [ref])
+  const size = length * 4 + 1
+  const buffer = system.memory(size)
+  const ok = system.call(cf("CFStringGetCString"), "pppp>b", [ref, buffer, size, STRING_ENCODING_UTF8])
+  const text = ok != 0 ? system.text(buffer) : ""
+  system.release(buffer)
+  return text
+}
+
+door function typeOf(ref: int): int uses shell fails system.Missing {
+  return system.call(cf("CFGetTypeID"), "p>p", [ref])
+}
+
+door function numberInt(ref: int): int | null uses shell fails system.Missing {
+  if (ref == 0) {
+    return null
+  }
+  const out = system.memory(8)
+  const ok = system.call(cf("CFNumberGetValue"), "ppp>b", [ref, NUMBER_SINT64, out])
+  const value = system.word(out, 8)
+  system.release(out)
+  return ok != 0 ? value : null
+}
+
+door function numberFloat(ref: int): float | null uses shell fails system.Missing {
+  const out = system.memory(8)
+  const ok = system.call(cf("CFNumberGetValue"), "ppp>b", [ref, NUMBER_FLOAT64, out])
+  const value = system.real(out, 8)
+  system.release(out)
+  return ok != 0 ? value : null
+}
+
+door function dictionaryValue(dict: int, key: string): int uses shell fails system.Missing {
+  const name = cfString(key)
+  const value = system.call(cf("CFDictionaryGetValue"), "pp>p", [dict, name])
+  release(name)
+  return value
+}
+
+door function permissions(request: bool): desktopDriver.DesktopPermissions uses shell fails system.Missing {
+  const session = system.call(cg("CGSessionCopyCurrentDictionary"), ">p", [])
+  const hasSession = session != 0
+  release(session)
+  const screen = system.call(cg(request ? "CGRequestScreenCaptureAccess" : "CGPreflightScreenCaptureAccess"), ">b", []) != 0
+  let input = false
+  if (request) {
+    const promptKey = system.word(symbol(APPLICATION_SERVICES, "kAXTrustedCheckOptionPrompt"), 8)
+    const yes = system.word(cf("kCFBooleanTrue"), 8)
+    const keys = system.memory(8)
+    const values = system.memory(8)
+    system.setWord(keys, 8, promptKey)
+    system.setWord(values, 8, yes)
+    const options = system.call(cf("CFDictionaryCreate"), "pppppp>p", [0, keys, values, 1, cf("kCFTypeDictionaryKeyCallBacks"), cf("kCFTypeDictionaryValueCallBacks")])
+    system.release(keys)
+    system.release(values)
+    input = system.call(ax("AXIsProcessTrustedWithOptions"), "p>b", [options]) != 0
+    release(options)
+  } else {
+    input = system.call(ax("AXIsProcessTrustedWithOptions"), "p>b", [0]) != 0
+  }
+  let reasons: string[] = []
+  if (!hasSession) {
+    reasons.push("no window server session (a login without a desktop, such as ssh)")
+  }
+  if (!screen) {
+    reasons.push("Screen Recording is not granted to the responsible process (the terminal application that started Mercury; a process under a scheduler daemon or an ssh login has no terminal to be granted through)")
+  }
+  if (!input) {
+    reasons.push("Accessibility is not granted to the responsible process (the terminal application that started Mercury)")
+  }
+  return { session: hasSession ? "desktop" : "no-display", screenCapture: screen ? "granted" : "denied", input: input ? "granted" : "denied", reason: reasons.length == 0 ? null : reasons.join("; ") }
+}
+
+function rectOf(values: float[]): MacRect {
+  return { x: values[0], y: values[1], width: values[2], height: values[3] }
+}
+
+door function pixelsWide(id: int): int uses shell fails system.Missing {
+  const mode = system.call(cg("CGDisplayCopyDisplayMode"), "p>p", [id])
+  if (mode == 0) {
+    return system.call(cg("CGDisplayPixelsWide"), "p>p", [id])
+  }
+  const wide = system.call(cg("CGDisplayModeGetPixelWidth"), "p>p", [mode])
+  system.call(cg("CGDisplayModeRelease"), "p>v", [mode])
+  return wide == 0 ? system.call(cg("CGDisplayPixelsWide"), "p>p", [id]) : wide
+}
+
+door function displays(): desktopDriver.DesktopDisplay[] uses shell fails system.Missing | MacFault {
+  const ids = system.memory(64)
+  const count = system.memory(4)
+  const status = system.call(cg("CGGetActiveDisplayList"), "ppp>i", [16, ids, count])
+  if (status != 0) {
+    system.release(ids)
+    system.release(count)
+    fail MacFault { note: `the active display list could not be read (CoreGraphics error ${status})` }
+  }
+  const total = system.word(count, 4)
+  system.release(count)
+  if (total == 0) {
+    system.release(ids)
+    fail MacFault { note: "no displays" }
+  }
+  const main = system.call(cg("CGMainDisplayID"), ">u", [])
+  let out: desktopDriver.DesktopDisplay[] = []
+  for (let i = 0; i < total; i += 1) {
+    const id = system.word(ids + i * 4, 4)
+    const bounds = rectOf(system.reals(cg("CGDisplayBounds"), "p>4", [id], []))
+    const wide: float = pixelsWide(id)
+    const scale = bounds.width > 0.0 ? wide / bounds.width : 1.0
+    out.push({ index: 0, id: `${id}`, originX: bounds.x, originY: bounds.y, width: bounds.width, height: bounds.height, scale: scale >= 1.0 ? scale : 1.0, primary: id == main })
+  }
+  system.release(ids)
+  return out
+}
+
+door function imageRgba(image: int): nativeHost.HostImage uses shell fails system.Missing | MacFault {
+  const width = system.call(cg("CGImageGetWidth"), "p>p", [image])
+  const height = system.call(cg("CGImageGetHeight"), "p>p", [image])
+  const bytesPerRow = system.call(cg("CGImageGetBytesPerRow"), "p>p", [image])
+  const bitsPerPixel = system.call(cg("CGImageGetBitsPerPixel"), "p>p", [image])
+  if (width == 0 || height == 0) {
+    fail MacFault { note: "the display image is empty" }
+  }
+  if (bitsPerPixel != 32) {
+    fail MacFault { note: `the display image carries ${bitsPerPixel} bits per pixel; 32 expected` }
+  }
+  const info = system.call(cg("CGImageGetBitmapInfo"), "p>u", [image])
+  const little = (info & BITMAP_BYTE_ORDER_MASK) == BITMAP_BYTE_ORDER_32_LITTLE
+  const alpha = info & BITMAP_ALPHA_MASK
+  const alphaLast = alpha == ALPHA_PREMULTIPLIED_LAST || alpha == ALPHA_LAST || alpha == ALPHA_NONE_SKIP_LAST
+  const provider = system.call(cg("CGImageGetDataProvider"), "p>p", [image])
+  if (provider == 0) {
+    fail MacFault { note: "the display image has no data provider" }
+  }
+  const data = system.call(cg("CGDataProviderCopyData"), "p>p", [provider])
+  if (data == 0) {
+    fail MacFault { note: "the display image data could not be copied" }
+  }
+  const length = system.call(cf("CFDataGetLength"), "p>p", [data])
+  const needed = bytesPerRow * height
+  if (length < needed || bytesPerRow < width * 4) {
+    release(data)
+    fail MacFault { note: `the display image carries ${length} bytes; ${needed} expected` }
+  }
+  const bytes = system.read(system.call(cf("CFDataGetBytePtr"), "p>p", [data]), needed)
+  release(data)
+  const r = little ? (alphaLast ? 3 : 2) : (alphaLast ? 0 : 1)
+  const g = little ? (alphaLast ? 2 : 1) : (alphaLast ? 1 : 2)
+  const b = little ? (alphaLast ? 1 : 0) : (alphaLast ? 2 : 3)
+  let rgba: int[] = []
+  for (let row = 0; row < height; row += 1) {
+    const start = row * bytesPerRow
+    for (let x = 0; x < width; x += 1) {
+      const at = start + x * 4
+      rgba.push(bytes.charCodeAt(at + r), bytes.charCodeAt(at + g), bytes.charCodeAt(at + b), 255)
+    }
+  }
+  return { width, height, rgba: String.fromCharCode(...rgba) }
+}
+
+function displayId(display: desktopDriver.DesktopDisplay): int fails MacFault {
+  const id = parseInt(display.id)
+  if (id == null) {
+    fail MacFault { note: `no display ${display.index}` }
+  }
+  return id
+}
+
+door function imageOf(image: int): nativeHost.HostImage uses shell fails system.Missing | MacFault {
+  const read = imageRgba(image) catch (e: MacFault) {
+    system.call(cg("CGImageRelease"), "p>v", [image])
+    fail MacFault { note: e.note }
+  }
+  system.call(cg("CGImageRelease"), "p>v", [image])
+  return read
+}
+
+door function capture(display: desktopDriver.DesktopDisplay): nativeHost.HostImage uses shell fails system.Missing | MacFault {
+  const image = system.call(cg("CGDisplayCreateImage"), "p>p", [displayId(display)])
+  if (image == 0) {
+    fail MacFault { note: `no display ${display.index} image could be created` }
+  }
+  return imageOf(image)
+}
+
+door function captureRegion(display: desktopDriver.DesktopDisplay, bounds: desktopDriver.DesktopBounds): nativeHost.HostImage uses shell fails system.Missing | MacFault {
+  const image = system.call(cg("CGDisplayCreateImageForRect"), "p4>p", [displayId(display)], [bounds.x - display.originX, bounds.y - display.originY, bounds.width, bounds.height])
+  if (image == 0) {
+    fail MacFault { note: "the capture region has no image" }
+  }
+  return imageOf(image)
+}
+
+door function cursor(): desktopDriver.DesktopPoint uses shell fails system.Missing | MacFault {
+  const event = system.call(cg("CGEventCreate"), "p>p", [0])
+  if (event == 0) {
+    fail MacFault { note: "the cursor position could not be read" }
+  }
+  const at = system.reals(cg("CGEventGetLocation"), "p>2", [event], [])
+  release(event)
+  return { x: at[0], y: at[1] }
+}
+
+door function objc(name: string): int uses shell fails system.Missing {
+  library(APP_KIT)
+  return symbol(OBJC, name)
+}
+
+door function classNamed(name: string): int uses shell fails system.Missing {
+  const c = cString(name)
+  const found = system.call(objc("objc_getClass"), "p>p", [c])
+  system.release(c)
+  return found
+}
+
+door function selector(name: string): int uses shell fails system.Missing {
+  const c = cString(name)
+  const found = system.call(objc("sel_registerName"), "p>p", [c])
+  system.release(c)
+  return found
+}
+
+door function send(receiver: int, name: string): int uses shell fails system.Missing {
+  return system.call(objc("objc_msgSend"), "pp>p", [receiver, selector(name)])
+}
+
+door function sendWith(receiver: int, name: string, argument: int): int uses shell fails system.Missing {
+  return system.call(objc("objc_msgSend"), "ppp>p", [receiver, selector(name), argument])
+}
+
+door function nsText(ref: int): string | null uses shell fails system.Missing {
+  if (ref == 0) {
+    return null
+  }
+  const utf8 = send(ref, "UTF8String")
+  return utf8 == 0 ? null : system.text(utf8)
+}
+
+door function poolPush(): int uses shell fails system.Missing {
+  return system.call(objc("objc_autoreleasePoolPush"), ">p", [])
+}
+
+door function poolPop(pool: int) uses shell fails system.Missing {
+  system.call(objc("objc_autoreleasePoolPop"), "p>v", [pool])
+}
+
+door function appFacts(app: int): MacApp uses shell fails system.Missing {
+  const pid = system.call(objc("objc_msgSend"), "pp>i", [app, selector("processIdentifier")])
+  const policy = send(app, "activationPolicy")
+  const url = send(app, "bundleURL")
+  return { identity: nsText(send(app, "bundleIdentifier")) ?? "", name: nsText(send(app, "localizedName")) ?? "", pid, policy, bundlePath: url == 0 ? "" : nsText(send(url, "path")) ?? "" }
+}
+
+door function rectFromDictionary(dict: int): desktopDriver.DesktopBounds | null uses shell fails system.Missing {
+  if (dict == 0) {
+    return null
+  }
+  const out = system.memory(32)
+  const ok = system.call(cg("CGRectMakeWithDictionaryRepresentation"), "pp>b", [dict, out]) != 0
+  const bounds: desktopDriver.DesktopBounds = { x: system.real(out, 8), y: system.real(out + 8, 8), width: system.real(out + 16, 8), height: system.real(out + 24, 8) }
+  system.release(out)
+  return ok ? bounds : null
+}
+
+door function windowFacts(pid: int, wanted: int | null, exact: desktopDriver.DesktopBounds | null): MacWindow uses shell fails system.Missing {
+  const options = wanted != null ? WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS : WINDOW_LIST_OPTION_ON_SCREEN_ONLY | WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS
+  const list = system.call(cg("CGWindowListCopyWindowInfo"), "pp>p", [options, 0])
+  if (list == 0) {
+    return { windowId: null, bounds: null, title: null }
+  }
+  let found: MacWindow = { windowId: null, bounds: null, title: null }
+  const count = system.call(cf("CFArrayGetCount"), "p>p", [list])
+  for (let i = 0; i < count; i += 1) {
+    const dict = system.call(cf("CFArrayGetValueAtIndex"), "pp>p", [list, i])
+    if (dict == 0 || numberInt(dictionaryValue(dict, "kCGWindowOwnerPID")) != pid) {
+      continue
+    }
+    if ((numberInt(dictionaryValue(dict, "kCGWindowLayer")) ?? 0) != 0) {
+      continue
+    }
+    const raw = numberInt(dictionaryValue(dict, "kCGWindowNumber"))
+    const number = raw != null && raw > 0 && raw <= 4294967295 ? raw : null
+    if (wanted != null && number != wanted) {
+      continue
+    }
+    const geometry = rectFromDictionary(dictionaryValue(dict, "kCGWindowBounds"))
+    if (exact != null) {
+      if (geometry == null || geometry != exact) {
+        continue
+      }
+      if (found.windowId != null) {
+        found = { windowId: null, bounds: null, title: null }
+        break
+      }
+    }
+    found = { windowId: number == null ? null : `${number}`, bounds: geometry, title: null }
+    if (exact == null) {
+      break
+    }
+  }
+  release(list)
+  return found
+}
+
+door function axAttribute(element: int, name: string): int uses shell fails system.Missing {
+  const key = cfString(name)
+  const out = system.memory(8)
+  const status = system.call(ax("AXUIElementCopyAttributeValue"), "ppp>i", [element, key, out])
+  const value = system.word(out, 8)
+  system.release(out)
+  release(key)
+  return status == 0 ? value : 0
+}
+
+door function axText(value: int): string | null uses shell fails system.Missing {
+  if (value == 0) {
+    return null
+  }
+  const kind = typeOf(value)
+  if (kind == system.call(cf("CFStringGetTypeID"), ">p", [])) {
+    const text = textOfString(value)
+    return text == "" ? null : text
+  }
+  if (kind == system.call(cf("CFNumberGetTypeID"), ">p", [])) {
+    const number = numberFloat(value)
+    if (number == null) {
+      return null
+    }
+    return Math.floor(number) == number && Math.abs(number) < 1e15 ? `${Math.trunc(number)}` : `${number}`
+  }
+  if (kind == system.call(cf("CFBooleanGetTypeID"), ">p", [])) {
+    return system.call(cf("CFBooleanGetValue"), "p>b", [value]) != 0 ? "true" : "false"
+  }
+  return null
+}
+
+door function axString(element: int, name: string): string | null uses shell fails system.Missing {
+  const value = axAttribute(element, name)
+  const text = axText(value)
+  release(value)
+  return text
+}
+
+door function axFrame(element: int): desktopDriver.DesktopBounds | null uses shell fails system.Missing {
+  const position = axAttribute(element, "AXPosition")
+  const size = axAttribute(element, "AXSize")
+  const out = system.memory(16)
+  let frame: desktopDriver.DesktopBounds | null = null
+  if (position != 0 && size != 0 && system.call(ax("AXValueGetValue"), "ppp>b", [position, AX_VALUE_POINT, out]) != 0) {
+    const x = system.real(out, 8)
+    const y = system.real(out + 8, 8)
+    if (system.call(ax("AXValueGetValue"), "ppp>b", [size, AX_VALUE_SIZE, out]) != 0) {
+      frame = { x, y, width: system.real(out, 8), height: system.real(out + 8, 8) }
+    }
+  }
+  system.release(out)
+  release(position)
+  release(size)
+  return frame
+}
+
+door function axWindowNumber(window: int): int | null uses shell fails system.Missing {
+  const getWindow = symbol(APPLICATION_SERVICES, "_AXUIElementGetWindow") catch {
+    return null
+  }
+  const out = system.memory(4)
+  const status = system.call(getWindow, "pp>i", [window, out])
+  const number = system.word(out, 4)
+  system.release(out)
+  return status == 0 && number != 0 ? number : null
+}
+
+door function trusted(): bool uses shell fails system.Missing {
+  return system.call(ax("AXIsProcessTrusted"), ">b", []) != 0
+}
+
+door function applicationElement(pid: int, timeout: float): int uses shell fails system.Missing {
+  const app = system.call(ax("AXUIElementCreateApplication"), "p>p", [pid])
+  if (app != 0) {
+    system.call(ax("AXUIElementSetMessagingTimeout"), "pf>i", [app], [timeout])
+  }
+  return app
+}
+
+door function focusedWindowFacts(pid: int, budgetMs: int): MacWindow uses shell fails system.Missing {
+  if (!trusted()) {
+    return { windowId: null, bounds: null, title: null }
+  }
+  const budget: float = budgetMs
+  const app = applicationElement(pid, budget / 1000)
+  if (app == 0) {
+    return { windowId: null, bounds: null, title: null }
+  }
+  const focused = axAttribute(app, "AXFocusedWindow")
+  release(app)
+  if (focused == 0) {
+    return { windowId: null, bounds: null, title: null }
+  }
+  const title = axString(focused, "AXTitle")
+  const privateId = axWindowNumber(focused)
+  const geometry = axFrame(focused)
+  release(focused)
+  const shown: MacWindow = geometry == null ? { windowId: null, bounds: null, title: null } : windowFacts(pid, null, geometry)
+  if (privateId != null) {
+    const hidden = windowFacts(pid, privateId, null)
+    const a = hidden.windowId
+    const b = shown.windowId
+    if (a != null && b != null && a != b) {
+      return { windowId: null, bounds: null, title }
+    }
+    if (a != null) {
+      return { windowId: a, bounds: hidden.bounds, title }
+    }
+  }
+  return { windowId: shown.windowId, bounds: shown.bounds, title }
+}
+
+door function frontmostApplication(budgetMs: int): nativeHost.HostApp uses shell fails system.Missing | MacFault {
+  const pool = poolPush()
+  const workspaceClass = classNamed("NSWorkspace")
+  if (workspaceClass == 0) {
+    poolPop(pool)
+    fail MacFault { note: "the application layer is not loaded" }
+  }
+  const workspace = send(workspaceClass, "sharedWorkspace")
+  if (workspace == 0) {
+    poolPop(pool)
+    fail MacFault { note: "the shared workspace is not available" }
+  }
+  const app = send(workspace, "frontmostApplication")
+  if (app == 0) {
+    poolPop(pool)
+    fail MacFault { note: "no frontmost application" }
+  }
+  const facts = appFacts(app)
+  poolPop(pool)
+  if (facts.identity == "") {
+    fail MacFault { note: "the frontmost application has no bundle identifier" }
+  }
+  const window = focusedWindowFacts(facts.pid, budgetMs)
+  return { identity: facts.identity, name: facts.name == "" ? null : facts.name, pid: facts.pid, title: window.title, bounds: window.bounds, windowId: window.windowId, tty: null, bundlePath: facts.bundlePath == "" ? null : facts.bundlePath }
+}
+
+function clipped(text: string, cap: int): string {
+  let count = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const byte = text.charCodeAt(i)
+    if (byte < 128 || byte >= 192) {
+      if (count == cap) {
+        return `${text.slice(0, i)}\u{2026}`
+      }
+      count += 1
+    }
+  }
+  return text
+}
+
+door function treeElement(element: int, depth: int, focused: int): desktopDriver.DesktopTreeElement uses shell fails system.Missing {
+  let role = axString(element, "AXRole") ?? "AXUnknown"
+  const subrole = axString(element, "AXSubrole")
+  if (subrole != null) {
+    role = `${role} (${subrole})`
+  }
+  const titled = axString(element, "AXTitle") ?? axString(element, "AXDescription")
+  const valued = axString(element, "AXValue")
+  let made: desktopDriver.DesktopTreeElement = { depth, role, title: titled == null ? null : clipped(titled, TREE_VALUE_CHARS), value: valued == null ? null : clipped(valued, TREE_VALUE_CHARS), frame: axFrame(element) }
+  if (focused != 0) {
+    made.focused = system.call(cf("CFEqual"), "pp>b", [element, focused]) != 0
+  }
+  return made
+}
+
+door function childrenRead(element: int): { list: int[], unanswered: bool } uses shell fails system.Missing {
+  const key = cfString("AXChildren")
+  const out = system.memory(8)
+  const status = system.call(ax("AXUIElementCopyAttributeValue"), "ppp>i", [element, key, out])
+  const children = system.word(out, 8)
+  system.release(out)
+  release(key)
+  let list: int[] = []
+  if (status != 0 || children == 0) {
+    return { list, unanswered: status == AX_CANNOT_COMPLETE }
+  }
+  if (typeOf(children) == system.call(cf("CFArrayGetTypeID"), ">p", [])) {
+    const count = system.call(cf("CFArrayGetCount"), "p>p", [children])
+    for (let i = 0; i < count; i += 1) {
+      const child = system.call(cf("CFArrayGetValueAtIndex"), "pp>p", [children, i])
+      if (child != 0) {
+        list.push(system.call(cf("CFRetain"), "p>p", [child]))
+      }
+    }
+  }
+  release(children)
+  return { list, unanswered: false }
+}
+
+door function childrenStand(element: int): bool uses shell fails system.Missing {
+  const key = cfString("AXChildren")
+  const out = system.memory(8)
+  const status = system.call(ax("AXUIElementGetAttributeValueCount"), "ppp>i", [element, key, out])
+  const count = system.word(out, 8)
+  system.release(out)
+  release(key)
+  return status == 0 ? count > 0 : status == AX_CANNOT_COMPLETE
+}
+
+door function sameRef(a: int, b: int): bool uses shell fails system.Missing {
+  return a != 0 && b != 0 && system.call(cf("CFEqual"), "pp>b", [a, b]) != 0
+}
+
+function refusedTree(reason: string): nativeHost.HostTree {
+  return { elements: [], focused: null, truncated: false, reason, scope: null, webContent: null, webAccessibility: null, webSurface: null, windowId: null }
+}
+
+function treeChildOrder(windowFlags: bool[], menuFlags: bool[], windowOnly: bool): int[] {
+  let order: int[] = []
+  for (let i = 0; i < windowFlags.length; i += 1) {
+    if (!windowOnly || windowFlags[i]) {
+      order.push(i)
+    }
+  }
+  return order.sort((a, b) => {
+    const ka = (windowFlags[a] ? 0 : 2) + (menuFlags[a] ? 1 : 0)
+    const kb = (windowFlags[b] ? 0 : 2) + (menuFlags[b] ? 1 : 0)
+    return ka - kb
+  })
+}
+
+door function accessibilityTree(pid: int, maxDepth: int, maxCount: int, scope: string, requestWeb: bool): nativeHost.HostTree uses shell, clock fails system.Missing {
+  if (!trusted()) {
+    return refusedTree("Accessibility is not granted to the responsible process (the terminal application that started Mercury)")
+  }
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  if (app == 0) {
+    return refusedTree("the application has no accessibility element")
+  }
+  if (axString(app, "AXRole") == null) {
+    release(app)
+    return refusedTree("the application answered no accessibility element (no such process, or it is not responding)")
+  }
+  let requested = false
+  if (requestWeb) {
+    const yes = system.word(cf("kCFBooleanTrue"), 8)
+    for (const attribute of ["AXEnhancedUserInterface", "AXManualAccessibility"]) {
+      const key = cfString(attribute)
+      requested = system.call(ax("AXUIElementSetAttributeValue"), "ppp>i", [app, key, yes]) == 0 || requested
+      release(key)
+    }
+  }
+  const focused = axAttribute(app, "AXFocusedUIElement")
+  const window = axAttribute(app, "AXFocusedWindow")
+  if (scope == "window" && window == 0) {
+    release(focused)
+    release(app)
+    return refusedTree("the focused window is unavailable \u{2014} use scope:app to read the application's tree or take a screenshot")
+  }
+  const started = clock.now()
+  let elements: desktopDriver.DesktopTreeElement[] = []
+  let truncated = false
+  let reason: string | null = null
+  let stack: int[] = [app]
+  let depths: int[] = [0]
+  while (stack.length > 0) {
+    const element = stack.pop() ?? 0
+    const depth = depths.pop() ?? 0
+    const overCount = elements.length >= maxCount
+    const overTime = clock.now() - started > TREE_BUDGET_MS
+    if (overCount || overTime) {
+      truncated = true
+      if (overTime) {
+        reason = `the walk stopped after ${TREE_BUDGET_MS} ms`
+      }
+      release(element)
+      for (const rest of stack) {
+        release(rest)
+      }
+      stack = []
+      depths = []
+      break
+    }
+    elements.push(treeElement(element, depth, focused))
+    if (depth < maxDepth) {
+      const read = childrenRead(element)
+      let children = read.list
+      if (read.unanswered) {
+        truncated = true
+        reason = reason ?? desktopDriver.TREE_UNANSWERED_REASON
+      }
+      if (depth == 0) {
+        if (window != 0 && !children.some(child => sameRef(child, window))) {
+          children.push(system.call(cf("CFRetain"), "p>p", [window]))
+        }
+        let windowFlags: bool[] = []
+        let menuFlags: bool[] = []
+        for (const child of children) {
+          windowFlags.push(window != 0 && sameRef(child, window))
+          menuFlags.push(axString(child, "AXRole") == "AXMenuBar")
+        }
+        const order = treeChildOrder(windowFlags, menuFlags, scope == "window")
+        let selected: int[] = []
+        for (const index of order) {
+          selected.push(system.call(cf("CFRetain"), "p>p", [children[index]]))
+        }
+        for (const child of children) {
+          release(child)
+        }
+        children = selected
+      }
+      for (let i = children.length - 1; i >= 0; i -= 1) {
+        stack.push(children[i])
+        depths.push(depth + 1)
+      }
+    } else if (childrenStand(element)) {
+      truncated = true
+    }
+    release(element)
+  }
+  const focusedElement = focused == 0 ? null : treeElement(focused, 0, focused)
+  const number = scope == "window" && window != 0 ? axWindowNumber(window) : null
+  release(focused)
+  release(window)
+  const web = elements.some(element => element.role.startsWith("AXWebArea")) ? "available" : requested ? "pending" : truncated ? null : "absent"
+  return { elements, focused: focusedElement, truncated, reason, scope, webContent: web, webAccessibility: requested, webSurface: null, windowId: number == null ? null : `${number}` }
+}
+
+door function accessibilityObservation(pid: int): nativeHost.HostTree uses shell, clock fails system.Missing {
+  if (!trusted()) {
+    return refusedTree("Accessibility is not granted")
+  }
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  if (app == 0) {
+    return refusedTree("the application has no accessibility element")
+  }
+  const window = axAttribute(app, "AXFocusedWindow")
+  const focused = axAttribute(app, "AXFocusedUIElement")
+  release(app)
+  if (window == 0) {
+    release(focused)
+    return refusedTree("the focused window is unavailable")
+  }
+  const started = clock.now()
+  let elements = [treeElement(window, 0, focused)]
+  let ancestors: int[] = []
+  let cursorRef = focused == 0 ? 0 : system.call(cf("CFRetain"), "p>p", [focused])
+  let inside = false
+  while (cursorRef != 0) {
+    if (sameRef(cursorRef, window)) {
+      inside = true
+      release(cursorRef)
+      break
+    }
+    if (ancestors.length >= 32 || clock.now() - started >= TREE_BUDGET_MS || ancestors.some(seen => sameRef(seen, cursorRef))) {
+      release(cursorRef)
+      break
+    }
+    ancestors.push(cursorRef)
+    cursorRef = axAttribute(cursorRef, "AXParent")
+  }
+  if (inside) {
+    for (const ancestor of ancestors) {
+      if (axString(ancestor, "AXSubrole") == "AXApplicationDialog" || axString(ancestor, "AXRole") == "AXSheet") {
+        elements.push(treeElement(ancestor, 1, focused))
+      }
+    }
+  }
+  for (const ancestor of ancestors) {
+    release(ancestor)
+  }
+  const first = childrenRead(window)
+  let truncated = first.unanswered
+  let stack: int[] = []
+  let depths: int[] = []
+  for (let i = first.list.length - 1; i >= 0; i -= 1) {
+    stack.push(first.list[i])
+    depths.push(1)
+  }
+  while (stack.length > 0) {
+    const element = stack.pop() ?? 0
+    const depth = depths.pop() ?? 0
+    if (elements.length >= 200 || clock.now() - started >= TREE_BUDGET_MS) {
+      release(element)
+      for (const rest of stack) {
+        release(rest)
+      }
+      truncated = true
+      break
+    }
+    elements.push(treeElement(element, depth, focused))
+    if (depth < 3) {
+      const read = childrenRead(element)
+      truncated = truncated || read.unanswered
+      for (let i = read.list.length - 1; i >= 0; i -= 1) {
+        stack.push(read.list[i])
+        depths.push(depth + 1)
+      }
+    }
+    release(element)
+  }
+  const focusedElement = inside && focused != 0 ? treeElement(focused, 0, focused) : null
+  release(focused)
+  release(window)
+  return { elements, focused: focusedElement, truncated, reason: null, scope: null, webContent: null, webAccessibility: null, webSurface: null, windowId: null }
+}
+
+door function focusedText(pid: int): desktopDriver.DesktopFocusedText | null uses shell fails system.Missing | MacFault {
+  if (!trusted()) {
+    fail MacFault { note: "Accessibility is not granted" }
+  }
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  if (app == 0) {
+    fail MacFault { note: "the application has no accessibility element" }
+  }
+  const focused = axAttribute(app, "AXFocusedUIElement")
+  release(app)
+  if (focused == 0) {
+    return null
+  }
+  const role = axString(focused, "AXRole") ?? ""
+  let answer: desktopDriver.DesktopFocusedText | null = null
+  if (role == "AXTextArea") {
+    const text = axString(focused, "AXValue")
+    const title = axString(focused, "AXTitle") ?? axString(focused, "AXDescription")
+    const raw = axAttribute(focused, "AXVisibleCharacterRange")
+    const out = system.memory(16)
+    let visibleRange: desktopDriver.DesktopVisibleRange | null = null
+    if (raw != 0 && system.call(ax("AXValueGetValue"), "ppp>b", [raw, AX_VALUE_RANGE, out]) != 0) {
+      const location = system.word(out, 8)
+      const length = system.word(out + 8, 8)
+      if (location >= 0 && length >= 0) {
+        visibleRange = { location, length }
+      }
+    }
+    system.release(out)
+    release(raw)
+    if (text != null) {
+      answer = { text, role, title, visibleRange }
+    }
+  }
+  release(focused)
+  return answer
+}
+
+door function parentOf(pid: int): int | null uses shell fails system.Missing {
+  const info = system.memory(PROC_BSDINFO_SIZE)
+  const got = system.call(symbol(LIB_SYSTEM, "proc_pidinfo"), "ppppp>i", [pid, PROC_PIDTBSDINFO, 0, info, PROC_BSDINFO_SIZE])
+  const parent = system.word(info + PROC_BSDINFO_PPID, 4)
+  system.release(info)
+  return got == PROC_BSDINFO_SIZE ? parent : null
+}
+
+door function ownTty(): string | null uses shell fails system.Missing {
+  const buffer = system.memory(1024)
+  const status = system.call(symbol(LIB_SYSTEM, "ttyname_r"), "ppp>i", [0, buffer, 1024])
+  const tty = status == 0 ? system.text(buffer) : null
+  system.release(buffer)
+  return tty
+}
+
+door function ownTerminalApplication(program: string): nativeHost.HostApp uses shell fails system.Missing | MacFault {
+  const tty = ownTty()
+  if (program == "Apple_Terminal") {
+    return { identity: "com.apple.Terminal", name: "Terminal", pid: null, title: null, bounds: null, windowId: null, tty, bundlePath: null }
+  }
+  if (program == "iTerm.app") {
+    return { identity: "com.googlecode.iterm2", name: "iTerm2", pid: null, title: null, bounds: null, windowId: null, tty, bundlePath: null }
+  }
+  const pool = poolPush()
+  const runningClass = classNamed("NSRunningApplication")
+  if (runningClass == 0) {
+    poolPop(pool)
+    fail MacFault { note: "the application layer is not loaded" }
+  }
+  let pid = system.call(symbol(LIB_SYSTEM, "getppid"), ">i", [])
+  for (let step = 0; step < 32; step += 1) {
+    if (pid <= 1) {
+      break
+    }
+    const app = system.call(objc("objc_msgSend"), "ppp>p", [runningClass, selector("runningApplicationWithProcessIdentifier:"), pid])
+    if (app != 0) {
+      const facts = appFacts(app)
+      if (facts.policy == ACTIVATION_POLICY_REGULAR && facts.identity != "") {
+        poolPop(pool)
+        return { identity: facts.identity, name: facts.name == "" ? null : facts.name, pid, title: null, bounds: null, windowId: null, tty, bundlePath: null }
+      }
+    }
+    const parent = parentOf(pid)
+    if (parent == null || parent == pid) {
+      break
+    }
+    pid = parent
+  }
+  poolPop(pool)
+  fail MacFault { note: "no application with a bundle identifier above this process" }
+}
+
+door function retain(ref: int): int uses shell fails system.Missing {
+  return system.call(cf("CFRetain"), "p>p", [ref])
+}
+
+door function nsString(text: string): int uses shell fails system.Missing {
+  const c = cString(text)
+  const made = sendWith(classNamed("NSString"), "stringWithUTF8String:", c)
+  system.release(c)
+  return made
+}
+
+door function windowIdOfTerminal(identity: string, tty: string, front: int | null): int | null uses shell fails system.Missing {
+  if (identity != "com.apple.Terminal" && identity != "com.googlecode.iterm2") {
+    return null
+  }
+  if (!tty.startsWith("/dev/") || !regex.test(TTY_PATH, tty)) {
+    return null
+  }
+  const walk = identity == "com.apple.Terminal" ? `repeat with w in windows\nrepeat with t in tabs of w\nif tty of t is "${tty}" then return id of w as text\nend repeat\nend repeat` : `repeat with w in windows\nrepeat with t in tabs of w\nrepeat with s in sessions of t\nif tty of s is "${tty}" then return id of w as text\nend repeat\nend repeat\nend repeat`
+  const check = front == null ? "" : `if not (exists window id ${front}) then return ""\nif (count of tabs of window id ${front}) is 0 then return ""\n`
+  const scriptClass = classNamed("NSAppleScript")
+  if (scriptClass == 0) {
+    return null
+  }
+  const allocated = send(scriptClass, "alloc")
+  if (allocated == 0) {
+    return null
+  }
+  const script = sendWith(allocated, "initWithSource:", nsString(`tell application id "${identity}"\n${check}${walk}\nend tell\nreturn ""`))
+  if (script == 0) {
+    return null
+  }
+  const error = system.memory(8)
+  system.setWord(error, 8, 0)
+  const result = system.call(objc("objc_msgSend"), "ppp>p", [script, selector("executeAndReturnError:"), error])
+  const failed = system.word(error, 8) != 0
+  system.release(error)
+  const text = result == 0 || failed ? null : nsText(send(result, "stringValue"))
+  send(script, "release")
+  const number = text == null ? null : parseInt(text)
+  return number == null || number <= 0 || number > 4294967295 ? null : number
+}
+
+door function terminalWindowApplication(identity: string, tty: string, front: int | null): nativeHost.HostApp uses shell fails system.Missing | MacFault {
+  const pool = poolPush()
+  const runningClass = classNamed("NSRunningApplication")
+  if (runningClass == 0) {
+    poolPop(pool)
+    fail MacFault { note: "the application layer is not loaded" }
+  }
+  const owned = windowIdOfTerminal(identity, tty, front)
+  if (owned == null) {
+    poolPop(pool)
+    fail MacFault { note: "the terminal tty could not be mapped to a window" }
+  }
+  const apps = sendWith(runningClass, "runningApplicationsWithBundleIdentifier:", nsString(identity))
+  if (apps != 0) {
+    const count = send(apps, "count")
+    for (let i = 0; i < count; i += 1) {
+      const facts = appFacts(sendWith(apps, "objectAtIndex:", i))
+      const window = windowFacts(facts.pid, owned, null)
+      if (window.windowId != null) {
+        poolPop(pool)
+        return { identity, name: facts.name == "" ? null : facts.name, pid: facts.pid, title: null, bounds: window.bounds, windowId: window.windowId, tty, bundlePath: null }
+      }
+    }
+  }
+  poolPop(pool)
+  fail MacFault { note: "the tty's window is not owned by the terminal application" }
+}
+
+door function eventSource(): int uses shell fails system.Missing | MacFault {
+  const source = system.call(cg("CGEventSourceCreate"), "p>p", [EVENT_SOURCE_HID_SYSTEM_STATE])
+  if (source == 0) {
+    fail MacFault { note: "no event source" }
+  }
+  return source
+}
+
+door function post(event: int) uses shell fails system.Missing | MacFault {
+  if (event == 0) {
+    fail MacFault { note: "the event could not be created" }
+  }
+  system.call(cg("CGEventPost"), "pp>v", [HID_EVENT_TAP, event])
+  release(event)
+}
+
+door function postFrom(source: int, event: int) uses shell fails system.Missing | MacFault {
+  post(event) catch (e: MacFault) {
+    release(source)
+    fail MacFault { note: e.note }
+  }
+  release(source)
+}
+
+door function mouseEvent(kind: int, at: desktopDriver.DesktopPoint, button: int, clicks: int) uses shell fails system.Missing | MacFault {
+  const source = eventSource()
+  const event = system.call(cg("CGEventCreateMouseEvent"), "pp2p>p", [source, kind, button], [at.x, at.y])
+  if (event != 0 && clicks > 0) {
+    system.call(cg("CGEventSetIntegerValueField"), "ppp>v", [event, MOUSE_EVENT_CLICK_STATE, clicks])
+  }
+  postFrom(source, event)
+}
+
+function buttonNumber(button: desktopDriver.DesktopButton): int {
+  return button == "left" ? 0 : button == "right" ? 1 : 2
+}
+
+function buttonEvent(button: desktopDriver.DesktopButton, down: bool): int {
+  if (button == "left") {
+    return down ? 1 : 2
+  }
+  if (button == "right") {
+    return down ? 3 : 4
+  }
+  return down ? 25 : 26
+}
+
+function dragEvent(button: desktopDriver.DesktopButton): int {
+  return button == "left" ? 6 : button == "right" ? 7 : 27
+}
+
+door function mouseMove(at: desktopDriver.DesktopPoint) uses shell fails system.Missing | MacFault {
+  mouseEvent(EVENT_MOUSE_MOVED, at, 0, 0)
+}
+
+door function mouseDrag(button: desktopDriver.DesktopButton, at: desktopDriver.DesktopPoint) uses shell fails system.Missing | MacFault {
+  mouseEvent(dragEvent(button), at, buttonNumber(button), 0)
+}
+
+door function mouseButton(button: desktopDriver.DesktopButton, down: bool, at: desktopDriver.DesktopPoint, count: int) uses shell fails system.Missing | MacFault {
+  mouseEvent(buttonEvent(button, down), at, buttonNumber(button), count)
+}
+
+door function scroll(deltaX: int, deltaY: int) uses shell fails system.Missing | MacFault {
+  const source = eventSource()
+  postFrom(source, system.call(cg("CGEventCreateScrollWheelEvent2"), "pppppp>p", [source, SCROLL_EVENT_UNIT_LINE, 2, -deltaY, -deltaX, 0]))
+}
+
+function flagsOf(active: desktopDriver.DesktopModifier[]): int {
+  let flags = FLAG_NON_COALESCED
+  for (const modifier of active) {
+    flags = flags | (modifier == "shift" ? FLAG_SHIFT : modifier == "control" ? FLAG_CONTROL : modifier == "alt" ? FLAG_ALTERNATE : FLAG_COMMAND)
+  }
+  return flags
+}
+
+function ansiKeycode(c: string): MacKeycode | null {
+  const plain = ANSI_PLAIN.indexOf(c)
+  if (plain >= 0) {
+    return { code: ANSI_PLAIN_CODES[plain], shifted: false }
+  }
+  const code = c.charCodeAt(0)
+  if (code >= 0x41 && code <= 0x5a) {
+    const lower = ANSI_PLAIN.indexOf(c.toLowerCase())
+    return lower < 0 ? null : { code: ANSI_PLAIN_CODES[lower], shifted: true }
+  }
+  const shifted = ANSI_SHIFTED.indexOf(c)
+  return shifted < 0 ? null : { code: ANSI_SHIFTED_CODES[shifted], shifted: true }
+}
+
+function namedKeycode(key: string): int | null {
+  switch (key) {
+    case "enter": return KEY_RETURN
+    case "tab": return KEY_TAB
+    case "escape": return KEY_ESCAPE
+    case "backspace": return KEY_BACKSPACE
+    case "delete": return KEY_FORWARD_DELETE
+    case "space": return KEY_SPACE
+    case "up": return KEY_UP
+    case "down": return KEY_DOWN
+    case "left": return KEY_LEFT
+    case "right": return KEY_RIGHT
+    case "home": return KEY_HOME
+    case "end": return KEY_END
+    case "pageup": return KEY_PAGE_UP
+    case "pagedown": return KEY_PAGE_DOWN
+    case "shift": return KEY_SHIFT
+    case "control": return KEY_CONTROL
+    case "alt": return KEY_OPTION
+    case "super": return KEY_COMMAND
+  }
+  return null
+}
+
+function keycode(key: string): MacKeycode fails MacFault {
+  const named = namedKeycode(key)
+  if (named != null) {
+    return { code: named, shifted: false }
+  }
+  const number = desktopKeys.functionNumber(key)
+  if (number != null) {
+    if (number < 1 || number > FUNCTION_KEYS.length) {
+      fail MacFault { note: `no such key: f${number}` }
+    }
+    return { code: FUNCTION_KEYS[number - 1], shifted: false }
+  }
+  const found = key.length == 1 ? ansiKeycode(key) : null
+  if (found == null) {
+    fail MacFault { note: `no such key: ${key}` }
+  }
+  return found
+}
+
+door function setUnicode(event: int, point: int) uses shell fails system.Missing {
+  const units = point > 0xffff ? [0xd800 + ((point - 0x10000) >> 10), 0xdc00 + ((point - 0x10000) & 0x3ff)] : [point]
+  const at = system.memory(4)
+  for (let i = 0; i < units.length; i += 1) {
+    system.setWord(at + i * 2, 2, units[i])
+  }
+  system.call(cg("CGEventKeyboardSetUnicodeString"), "ppp>v", [event, units.length, at])
+  system.release(at)
+}
+
+door function key(name: string, down: bool, shifted: bool, active: desktopDriver.DesktopModifier[]) uses shell fails system.Missing | MacFault {
+  const found = keycode(name)
+  let flags = flagsOf(active)
+  if (shifted || found.shifted) {
+    flags = flags | FLAG_SHIFT
+  }
+  const source = eventSource()
+  const event = system.call(cg("CGEventCreateKeyboardEvent"), "ppp>p", [source, found.code, down ? 1 : 0])
+  if (event == 0) {
+    release(source)
+    fail MacFault { note: "the key event could not be created" }
+  }
+  if ((flags & FLAG_CHORD_MASK) == 0) {
+    const character = desktopKeys.character(name, shifted)
+    if (character != null) {
+      setUnicode(event, character.charCodeAt(0))
+    }
+  }
+  system.call(cg("CGEventSetFlags"), "pp>v", [event, flags])
+  postFrom(source, event)
+}
+
+door function tapCode(source: int, code: int) uses shell fails system.Missing | MacFault {
+  for (const down of [true, false]) {
+    const event = system.call(cg("CGEventCreateKeyboardEvent"), "ppp>p", [source, code, down ? 1 : 0])
+    if (event != 0) {
+      system.call(cg("CGEventSetFlags"), "pp>v", [event, FLAG_NON_COALESCED])
+    }
+    post(event)
+  }
+}
+
+door function typeUnicode(source: int, character: string) uses shell fails system.Missing | MacFault {
+  const point = character.codePointAt(0)
+  for (const down of [true, false]) {
+    const event = system.call(cg("CGEventCreateKeyboardEvent"), "ppp>p", [source, character == " " ? KEY_SPACE : 0, down ? 1 : 0])
+    if (event != 0) {
+      if (character == " ") {
+        system.call(cg("CGEventSetIntegerValueField"), "ppp>v", [event, KEYBOARD_EVENT_MAKER, KEYBOARD_EVENT_MAKER_APPKIT])
+      }
+      setUnicode(event, point)
+      system.call(cg("CGEventSetFlags"), "pp>v", [event, FLAG_NON_COALESCED])
+    }
+    post(event)
+  }
+}
+
+door function typeChar(character: string) uses shell fails system.Missing | MacFault {
+  const source = eventSource()
+  try {
+    if (character == "\n" || character == "\r") {
+      tapCode(source, KEY_RETURN)
+    } else if (character == "\t") {
+      tapCode(source, KEY_TAB)
+    } else {
+      typeUnicode(source, character)
+    }
+  } catch (e: MacFault) {
+    release(source)
+    fail MacFault { note: e.note }
+  }
+  release(source)
+}
+
+door function workspaceOf(): int uses shell fails system.Missing | MacFault {
+  const workspaceClass = classNamed("NSWorkspace")
+  if (workspaceClass == 0) {
+    fail MacFault { note: "the application layer is not loaded" }
+  }
+  const workspace = send(workspaceClass, "sharedWorkspace")
+  if (workspace == 0) {
+    fail MacFault { note: "the shared workspace is not available" }
+  }
+  return workspace
+}
+
+door function findApplication(wanted: string): nativeHost.HostApp uses shell fails system.Missing | MacFault {
+  const pool = poolPush()
+  const workspace = workspaceOf() catch (e: MacFault) {
+    poolPop(pool)
+    fail MacFault { note: e.note }
+  }
+  const apps = send(workspace, "runningApplications")
+  if (apps == 0) {
+    poolPop(pool)
+    fail MacFault { note: "running applications could not be read" }
+  }
+  const lowered = wanted.toLowerCase()
+  let found: nativeHost.HostApp[] = []
+  const count = send(apps, "count")
+  for (let index = 0; index < count; index += 1) {
+    const app = sendWith(apps, "objectAtIndex:", index)
+    if (app == 0) {
+      continue
+    }
+    const facts = appFacts(app)
+    if (facts.policy != ACTIVATION_POLICY_REGULAR || facts.identity == "") {
+      continue
+    }
+    if (facts.identity.toLowerCase() == lowered || (facts.name != "" && facts.name.toLowerCase() == lowered)) {
+      found.push({ identity: facts.identity, name: facts.name == "" ? null : facts.name, pid: facts.pid, title: null, bounds: null, windowId: null, tty: null, bundlePath: null })
+    }
+  }
+  poolPop(pool)
+  if (found.length == 1) {
+    return found[0]
+  }
+  fail MacFault { note: `${found.length} running applications named ${wanted} \u{2014} use a unique application name or bundle id` }
+}
+
+door function activateApplication(pid: int, identity: string) uses shell fails system.Missing | MacFault {
+  const pool = poolPush()
+  const runningClass = classNamed("NSRunningApplication")
+  if (runningClass == 0) {
+    poolPop(pool)
+    fail MacFault { note: "the application layer is not loaded" }
+  }
+  const app = system.call(objc("objc_msgSend"), "ppp>p", [runningClass, selector("runningApplicationWithProcessIdentifier:"), pid])
+  if (app == 0) {
+    poolPop(pool)
+    fail MacFault { note: "the application is no longer running" }
+  }
+  if (appFacts(app).identity != identity) {
+    poolPop(pool)
+    fail MacFault { note: "the application's identity changed before focus" }
+  }
+  const activated = system.call(objc("objc_msgSend"), "ppp>b", [app, selector("activateWithOptions:"), 2]) != 0
+  poolPop(pool)
+  if (!activated) {
+    fail MacFault { note: "the application did not accept focus" }
+  }
+}
+
+door function readClipboard(): string uses shell fails system.Missing | MacFault {
+  const pool = poolPush()
+  const boardClass = classNamed("NSPasteboard")
+  const board = boardClass == 0 ? 0 : send(boardClass, "generalPasteboard")
+  if (board == 0) {
+    poolPop(pool)
+    fail MacFault { note: "the clipboard is unavailable" }
+  }
+  const text = nsText(sendWith(board, "stringForType:", nsString("public.utf8-plain-text")))
+  poolPop(pool)
+  if (text == null) {
+    fail MacFault { note: "the clipboard has no text" }
+  }
+  return text
+}
+
+function matchingElement(candidate: desktopDriver.DesktopTreeElement, wanted: desktopDriver.DesktopTreeElement): bool {
+  if (candidate.role != wanted.role || candidate.title != wanted.title) {
+    return false
+  }
+  const a = candidate.frame
+  const b = wanted.frame
+  if (a == null || b == null) {
+    return a == null && b == null
+  }
+  return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height
+}
+
+door function uniqueElement(pid: int, wanted: desktopDriver.DesktopTreeElement, started: int): Unique uses shell, clock fails system.Missing | MacFault {
+  if (!trusted()) {
+    fail MacFault { note: "Accessibility is not granted" }
+  }
+  const app = applicationElement(pid, TREE_MESSAGING_TIMEOUT_S)
+  if (app == 0) {
+    fail MacFault { note: "the application has no accessibility element" }
+  }
+  const window = axAttribute(app, "AXFocusedWindow")
+  release(app)
+  if (window == 0) {
+    fail MacFault { note: "the focused window is unavailable" }
+  }
+  let stack = [retain(window)]
+  let depths = [1]
+  let matches: int[] = []
+  let count = 0
+  let complete = true
+  while (stack.length > 0) {
+    const element = stack.pop() ?? 0
+    const depth = depths.pop() ?? 0
+    if (count >= TREE_LIMIT_REACH || clock.now() - started > TREE_BUDGET_MS) {
+      complete = false
+      release(element)
+      break
+    }
+    count += 1
+    if (matchingElement(treeElement(element, depth, 0), wanted)) {
+      matches.push(retain(element))
+    }
+    if (depth < TREE_DEPTH_REACH) {
+      const read = childrenRead(element)
+      if (read.unanswered) {
+        complete = false
+      }
+      for (let i = read.list.length - 1; i >= 0; i -= 1) {
+        stack.push(read.list[i])
+        depths.push(depth + 1)
+      }
+    } else if (childrenStand(element)) {
+      complete = false
+    }
+    release(element)
+  }
+  for (const rest of stack) {
+    release(rest)
+  }
+  let chosen = 0
+  const nth = wanted.nth
+  if (complete) {
+    if (nth != null) {
+      chosen = nth >= 0 && nth < matches.length ? matches[nth] : 0
+    } else if (matches.length == 1) {
+      chosen = matches[0]
+    }
+  }
+  if (chosen == 0) {
+    for (const matched of matches) {
+      release(matched)
+    }
+    release(window)
+    fail MacFault { note: nativeHost.ELEMENT_NOT_UNIQUE }
+  }
+  for (const matched of matches) {
+    if (matched != chosen) {
+      release(matched)
+    }
+  }
+  return { window, selected: chosen }
+}
+
+door function elementLine(element: int): string uses shell fails system.Missing {
+  const label = axString(element, "AXTitle") ?? axString(element, "AXDescription")
+  const value = axString(element, "AXValue")
+  if (label != null && value != null && label != value) {
+    return `${label}: ${value}`
+  }
+  return label ?? value ?? ""
+}
+
+door function readElement(pid: int, wanted: desktopDriver.DesktopTreeElement): nativeHost.ElementText uses shell, clock fails system.Missing | MacFault {
+  const started = clock.now()
+  const found = uniqueElement(pid, wanted, started)
+  release(found.window)
+  const selected = found.selected
+  const role = wanted.role
+  const title = axString(selected, "AXTitle") ?? axString(selected, "AXDescription")
+  if (role.includes("Secure")) {
+    release(selected)
+    fail MacFault { note: "secure fields cannot be read" }
+  }
+  const direct = axString(selected, "AXValue")
+  let text = ""
+  let truncated = false
+  if (direct != null) {
+    text = direct
+  } else if (!["AXTextField", "AXTextArea", "AXSearchField"].some(prefix => role.startsWith(prefix))) {
+    let pending = [retain(selected)]
+    let depths = [0]
+    let rows = 0
+    while (pending.length > 0) {
+      const element = pending.pop() ?? 0
+      const depth = depths.pop() ?? 0
+      if (rows >= TREE_LIMIT_REACH || clock.now() - started > TREE_BUDGET_MS || nativeHost.charCount(text) > nativeHost.ELEMENT_TEXT_CHARS) {
+        truncated = true
+        release(element)
+        break
+      }
+      rows += 1
+      if (!(axString(element, "AXSubrole") ?? "").includes("Secure")) {
+        const line = elementLine(element)
+        if (line.trim() != "") {
+          if (text != "") {
+            text += "\n"
+          }
+          text += line
+        }
+        if (depth < TREE_DEPTH_REACH) {
+          const read = childrenRead(element)
+          for (let i = read.list.length - 1; i >= 0; i -= 1) {
+            pending.push(read.list[i])
+            depths.push(depth + 1)
+          }
+        } else if (childrenStand(element)) {
+          truncated = true
+        }
+      }
+      release(element)
+    }
+    for (const rest of pending) {
+      release(rest)
+    }
+  }
+  release(selected)
+  if (nativeHost.charCount(text) > nativeHost.ELEMENT_TEXT_CHARS) {
+    truncated = true
+    text = nativeHost.firstChars(text, nativeHost.ELEMENT_TEXT_CHARS)
+  }
+  return { text, role, title, truncated }
+}
+
+door function actionsOf(element: int): string[] uses shell fails system.Missing {
+  const out = system.memory(8)
+  system.setWord(out, 8, 0)
+  const status = system.call(ax("AXUIElementCopyActionNames"), "pp>i", [element, out])
+  const names = system.word(out, 8)
+  system.release(out)
+  let list: string[] = []
+  if (status != 0 || names == 0) {
+    return list
+  }
+  if (typeOf(names) == system.call(cf("CFArrayGetTypeID"), ">p", [])) {
+    const count = system.call(cf("CFArrayGetCount"), "p>p", [names])
+    for (let i = 0; i < count; i += 1) {
+      const name = axText(system.call(cf("CFArrayGetValueAtIndex"), "pp>p", [names, i]))
+      if (name != null) {
+        list.push(name)
+      }
+    }
+  }
+  release(names)
+  return list
+}
+
+door function settledFrame(element: int, before: desktopDriver.DesktopBounds | null): desktopDriver.DesktopBounds | null uses shell, clock fails system.Missing {
+  let frame = before
+  let moved = false
+  for (let i = 0; i < nativeHost.SCROLL_SETTLE_READS; i += 1) {
+    clock.sleep(nativeHost.SCROLL_SETTLE_MS)
+    const next = axFrame(element)
+    const changed = !nativeHost.sameFrame(next, frame)
+    frame = next
+    if (moved && !changed) {
+      break
+    }
+    moved = moved || changed
+  }
+  return frame
+}
+
+door function settledValue(element: int, text: string): string | null uses shell, clock fails system.Missing {
+  const wanted = text == "" ? null : text
+  let value = axString(element, "AXValue")
+  for (let i = 0; i < nativeHost.SCROLL_SETTLE_READS; i += 1) {
+    if (value == wanted) {
+      break
+    }
+    clock.sleep(nativeHost.SCROLL_SETTLE_MS)
+    value = axString(element, "AXValue")
+  }
+  return value
+}
+
+door function frontmostPid(): int | null uses shell fails system.Missing {
+  const pool = poolPush()
+  const workspace = workspaceOf() catch (e: MacFault) {
+    poolPop(pool)
+    return null
+  }
+  const app = send(workspace, "frontmostApplication")
+  const pid = app == 0 ? null : system.call(objc("objc_msgSend"), "pp>i", [app, selector("processIdentifier")])
+  poolPop(pool)
+  return pid
+}
+
+door function pidUnder(x: float, y: float): int | null uses shell fails system.Missing {
+  const wide = system.call(ax("AXUIElementCreateSystemWide"), ">p", [])
+  if (wide == 0) {
+    return null
+  }
+  const out = system.memory(8)
+  system.setWord(out, 8, 0)
+  const found = system.call(ax("AXUIElementCopyElementAtPosition"), "pffp>i", [wide, out], [x, y])
+  const element = system.word(out, 8)
+  system.release(out)
+  release(wide)
+  if (found != 0 || element == 0) {
+    return null
+  }
+  const held = system.memory(4)
+  const read = system.call(ax("AXUIElementGetPid"), "pp>i", [element, held])
+  const pid = system.word(held, 4)
+  system.release(held)
+  release(element)
+  return read == 0 ? pid : null
+}
+
+door function wheelIntoView(pid: int, window: int, element: int, started: int): nativeHost.ScrollRead uses shell, clock fails system.Missing {
+  const viewport = axFrame(window)
+  if (viewport == null) {
+    return { scrolled: false, road: null, frame: axFrame(element), reason: `${nativeHost.WHEEL_FAILED}: the window's frame is unavailable` }
+  }
+  let frame = axFrame(element)
+  let at: desktopDriver.DesktopPoint | null = null
+  for (let step = 0; step < nativeHost.SCROLL_WHEEL_STEPS; step += 1) {
+    const current = frame
+    if (current == null) {
+      break
+    }
+    const hidden = nativeHost.hiddenBy(current, viewport)
+    if (hidden.x == 0 && hidden.y == 0) {
+      return { scrolled: true, road: nativeHost.ROAD_WHEEL, frame, reason: at == null ? null : nativeHost.wheelWords(at.x, at.y) }
+    }
+    if (clock.now() - started > TREE_BUDGET_MS) {
+      break
+    }
+    const x = Math.min(Math.max(current.x + current.width / 2.0, viewport.x + 2.0), viewport.x + viewport.width - 2.0)
+    const y = viewport.y + viewport.height / 2.0
+    const owner = pidUnder(x, y)
+    if (owner != null && owner != pid) {
+      return { scrolled: false, road: null, frame, reason: nativeHost.coveredWords(x, y) }
+    }
+    try {
+      mouseMove({ x, y })
+      scroll(hidden.x * nativeHost.SCROLL_WHEEL_LINES, hidden.y * nativeHost.SCROLL_WHEEL_LINES)
+    } catch (e: MacFault) {
+      break
+    }
+    at = { x, y }
+    frame = settledFrame(element, frame)
+  }
+  return { scrolled: false, road: null, frame, reason: nativeHost.WHEEL_FAILED }
+}
+
+door function scrollToVisible(pid: int, wanted: desktopDriver.DesktopTreeElement, wheel: bool): nativeHost.ScrollRead uses shell, clock fails system.Missing | MacFault {
+  if (frontmostPid() != pid) {
+    fail MacFault { note: nativeHost.NOT_IN_FRONT }
+  }
+  const started = clock.now()
+  const found = uniqueElement(pid, wanted, started)
+  const selected = found.selected
+  let answer: nativeHost.ScrollRead = { scrolled: false, road: null, frame: null, reason: null }
+  if (actionsOf(selected).includes(SCROLL_ACTION)) {
+    const before = axFrame(selected)
+    const action = cfString(SCROLL_ACTION)
+    const status = system.call(ax("AXUIElementPerformAction"), "pp>i", [selected, action])
+    release(action)
+    answer = status == 0 ? { scrolled: true, road: nativeHost.ROAD_ACTION, frame: settledFrame(selected, before), reason: null } : { scrolled: false, road: null, frame: before, reason: `${nativeHost.SCROLL_UNSUPPORTED}; the action answered accessibility error ${status}` }
+  } else if (wheel) {
+    answer = wheelIntoView(pid, found.window, selected, started)
+  } else {
+    answer = { scrolled: false, road: null, frame: axFrame(selected), reason: nativeHost.SCROLL_UNSUPPORTED }
+  }
+  release(selected)
+  release(found.window)
+  return answer
+}
+
+door function currentValue(element: int, secure: bool): string | null uses shell fails system.Missing {
+  return secure ? null : axString(element, "AXValue")
+}
+
+door function setValue(pid: int, wanted: desktopDriver.DesktopTreeElement, text: string): nativeHost.ValueRead uses shell, clock fails system.Missing | MacFault {
+  if (frontmostPid() != pid) {
+    fail MacFault { note: nativeHost.NOT_IN_FRONT }
+  }
+  const found = uniqueElement(pid, wanted, clock.now())
+  release(found.window)
+  const selected = found.selected
+  const secure = wanted.role.includes("Secure") || (axString(selected, "AXSubrole") ?? "").includes("Secure")
+  const key = cfString("AXValue")
+  const settable = system.memory(1)
+  system.setWord(settable, 1, 0)
+  const asked = system.call(ax("AXUIElementIsAttributeSettable"), "ppp>i", [selected, key, settable])
+  const canSet = system.word(settable, 1) != 0
+  system.release(settable)
+  if (asked != 0 || !canSet) {
+    release(key)
+    const value = currentValue(selected, secure)
+    release(selected)
+    return { set: false, value, reason: nativeHost.VALUE_UNSUPPORTED }
+  }
+  const value = cfString(text)
+  const status = system.call(ax("AXUIElementSetAttributeValue"), "ppp>i", [selected, key, value])
+  release(value)
+  release(key)
+  if (status != 0) {
+    const now = currentValue(selected, secure)
+    release(selected)
+    return { set: false, value: now, reason: `${nativeHost.VALUE_UNSUPPORTED}; the value answered accessibility error ${status}` }
+  }
+  const readBack = secure ? null : settledValue(selected, text)
+  release(selected)
+  return { set: true, value: readBack, reason: secure ? nativeHost.SECURE_NOT_READ_BACK : null }
+}

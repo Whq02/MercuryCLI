@@ -125,7 +125,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   }
   let asked = item.parts
   if (item.kind == "prompt" && item.text.startsWith("/")) {
-    let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [] }
+    let chatting: chat.Chatting = { target, selector: live.selector, allowed: live.allowed, kept, status: 0, pending: null, effort: live.effort, prompted: [], sendId: item.id == "" ? null : item.id }
     chat.listen()
     const answer = submitLine.commanded(chatting, item.text)
     const said = wrap.plain(chat.listened().join("\n")).trim()

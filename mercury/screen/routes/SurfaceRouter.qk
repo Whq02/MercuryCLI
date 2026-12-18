@@ -64,12 +64,27 @@ function overChat(route: string, now: int): bool uses files, shell, screen, netw
       if (landing.dir != "" && landing.dir != processState.getOriginalCwd()) {
         harnessGround.applyHarnessGround(landing.dir)
       }
+      const opened = transcriptsPaths.sessionIdOf(landing.record)
+      if (opened != null) {
+        processState.switchSession(opened)
+      }
       chat.hopTo(landing.record)
       chat.hopDue(HOP)
     },
     "new" => {
-      chat.hopTo(transcriptsPaths.begin() ?? "")
-      chat.hopDue(HOP)
+      if (focusedConnector.hasFocusedSession()) {
+        const born = bornSession.bornSession({ workspaceDir: processState.getOriginalCwd(), model: null, titleGiven: false, title: null, vacatingSessionId: null, permissionMode: null })
+        if (!born.ok) {
+          chat.warned(born.reason, clock.now())
+        } else {
+          chat.hopTo(daemonConnector.recordPathOf(born.sessionId))
+          chat.hopDue(HOP)
+        }
+      } else {
+        processState.switchSession(uuid.randomUUID())
+        chat.hopTo(transcriptsPaths.begin() ?? "")
+        chat.hopDue(HOP)
+      }
     },
     _ => {}
   }

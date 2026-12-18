@@ -408,7 +408,7 @@ function addSource(raw: string, label: string | null, progress: (line: string) =
       return failed("records", `could not keep the source under ${cache}`)
     }
   }
-  const now = extensionInstall.nowIso()
+  const now = dates.iso(clock.now())
   let record: Map<string, json.Value> = new Map()
   record.set("kind", input.kind)
   record.set("where", where)
@@ -591,7 +591,7 @@ function refreshSource(label: string, progress: (line: string) => void uses scre
   for (const [key, value] of record) {
     next.set(key, value)
   }
-  next.set("checkedAt", extensionInstall.nowIso())
+  next.set("checkedAt", dates.iso(clock.now()))
   next.set("commit", extensionCatalogue.textValue(commit))
   next.set("lastError", null)
   extensionRecords.updateSources(current => {

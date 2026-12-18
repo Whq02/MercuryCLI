@@ -207,3 +207,7 @@ function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
     liveList: false
   }
 }
+
+function shape(_login: slotSignIn.Login, _method: string, _url: string, _body: string): slotSignIn.Shaped fails slotSignIn.Failed {
+  fail slotSignIn.Failed { message: "Vertex AI's turn is not ported yet: it waits for the Gemini stream a sign-in's turn takes." }
+}

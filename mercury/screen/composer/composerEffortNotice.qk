@@ -4,6 +4,9 @@ function composerEffortNotice(label: string): string {
 
 function useComposerEffortNotice(c: useComposerState.Composer, label: string, now: int): useComposerState.Composer {
   const effortText = composerEffortNotice(label)
+  if (c.effortBaseline == null) {
+    return { ...c, effortBaseline: effortText }
+  }
   if (effortText == c.effortBaseline) {
     return c
   }

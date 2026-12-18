@@ -8,6 +8,7 @@ const PAGE_SIZE = regex.compile("page size of (\\d+) bytes", "")
 const PAGES_FREE = regex.compile("Pages free:\\s+(\\d+)", "")
 const PAGES_INACTIVE = regex.compile("Pages inactive:\\s+(\\d+)", "")
 const MEM_AVAILABLE = regex.compile("MemAvailable:\\s+(\\d+)", "")
+const MEM_TOTAL = regex.compile("MemTotal:\\s+(\\d+)", "")
 const FINISHED = ["completed", "failed", "cancelled"]
 
 type Stage = { stage: string, step: int | null, total: int | null, secondsPerStep: float | null, updatedAt: string }
@@ -34,12 +35,8 @@ function joined(base: string, name: string): string uses files {
   return paths.join(filesPath.style(), base, name)
 }
 
-function now(): string uses clock {
-  return dates.format(clock.now()) ?? ""
-}
-
 function stageOf(stage: string): Stage uses clock {
-  return { stage, step: null, total: null, secondsPerStep: null, updatedAt: now() }
+  return { stage, step: null, total: null, secondsPerStep: null, updatedAt: dates.iso(clock.now()) }
 }
 
 function freshProgress(): Progress uses clock {
@@ -91,7 +88,7 @@ function feed(mut progress: Progress, chunk: string) uses clock {
     } else if (step != null) {
       const stage = progress.current.stage == "conditioning" ? "denoise" : progress.current.stage
       const rate = figure(regex.group(step, line, 3)) ?? 0.0
-      progress.current = { stage, step: parseInt(regex.group(step, line, 1) ?? "", 10), total: parseInt(regex.group(step, line, 2) ?? "", 10), secondsPerStep: regex.group(step, line, 4) == "it/s" ? 1.0 / rate : rate, updatedAt: now() }
+      progress.current = { stage, step: parseInt(regex.group(step, line, 1) ?? "", 10), total: parseInt(regex.group(step, line, 2) ?? "", 10), secondsPerStep: regex.group(step, line, 4) == "it/s" ? 1.0 / rate : rate, updatedAt: dates.iso(clock.now()) }
     }
   }
 }
@@ -278,16 +275,20 @@ function groupInt(pattern: regex.Regex, source: string): int | null {
   return found == null ? null : parseInt(regex.group(found, source, 1) ?? "", 10)
 }
 
-function windowsFree(): int uses shell {
-  const out = shell.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory"], { timeout: 3000 }) catch {
-    return 0
+function windowsMemory(): int[] uses shell {
+  const out = shell.run(["powershell", "-NoProfile", "-Command", "$o = Get-CimInstance Win32_OperatingSystem; \"$($o.TotalVisibleMemorySize) $($o.FreePhysicalMemory)\""], { timeout: 3000 }) catch {
+    return [0, 0]
   }
-  return (parseInt(out.stdout.trim(), 10) ?? 0) * 1024
+  const parts = out.stdout.trim().split(" ")
+  return [(parseInt(parts[0] ?? "", 10) ?? 0) * 1024, (parseInt(parts[1] ?? "", 10) ?? 0) * 1024]
 }
 
-function systemMemory(): Memory uses files, shell, memory fails mediaSettings.MediaFailed {
-  const total = memory.installed()
+function systemMemory(): Memory uses files, shell fails mediaSettings.MediaFailed {
   if (files.system() == "macos") {
+    const size = shell.run(["/usr/sbin/sysctl", "-n", "hw.memsize"], { timeout: 3000 }) catch {
+      fail failed(prompts.MEDIA_AVAILABLE_MEMORY)
+    }
+    const total = parseInt(size.stdout.trim(), 10) ?? 0
     const stats = shell.run(["/usr/bin/vm_stat"], { timeout: 3000 }) catch {
       fail failed(prompts.MEDIA_AVAILABLE_MEMORY)
     }
@@ -303,15 +304,17 @@ function systemMemory(): Memory uses files, shell, memory fails mediaSettings.Me
     const info = files.read("/proc/meminfo") catch {
       fail failed(prompts.mediaNoSuchFile("open", "/proc/meminfo"))
     }
+    const total = (groupInt(MEM_TOTAL, info) ?? 0) * 1024
     const available = groupInt(MEM_AVAILABLE, info)
     if (available != null) {
       return { totalBytes: total, freeBytes: available * 1024, inactiveBytes: 0, availableBytes: math.min(total, available * 1024) }
     }
     return { totalBytes: total, freeBytes: 0, inactiveBytes: 0, availableBytes: 0 }
   }
-  const free = windowsFree()
-  return { totalBytes: total, freeBytes: free, inactiveBytes: 0, availableBytes: free }
+  const sizes = windowsMemory()
+  return { totalBytes: sizes[0], freeBytes: sizes[1], inactiveBytes: 0, availableBytes: sizes[1] }
 }
+
 
 function systemMemoryJson(given: Memory): json.Value {
   let out: Map<string, json.Value> = new Map()
@@ -547,7 +550,7 @@ function otherHasQueue(root: string, kind: string): bool uses files, shell fails
   return false
 }
 
-function reserve(root: string, kind: string, model: mediaCatalogue.MediaModel, need: int, data: mediaCatalogue.MediaCatalogue, d: Deadline): int | null uses files, shell, network, clock, random, memory fails mediaSettings.MediaFailed {
+function reserve(root: string, kind: string, model: mediaCatalogue.MediaModel, need: int, data: mediaCatalogue.MediaCatalogue, d: Deadline): int | null uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
   const otherKind = kind == "image" ? "video" : "image"
   while (true) {
     checkAborted(d)
@@ -571,7 +574,7 @@ function reserve(root: string, kind: string, model: mediaCatalogue.MediaModel, n
   return null
 }
 
-function admitMemory(root: string, kind: string, otherKind: string, model: mediaCatalogue.MediaModel, need: int, data: mediaCatalogue.MediaCatalogue, d: Deadline): bool uses files, shell, network, clock, random, memory fails mediaSettings.MediaFailed {
+function admitMemory(root: string, kind: string, otherKind: string, model: mediaCatalogue.MediaModel, need: int, data: mediaCatalogue.MediaCatalogue, d: Deadline): bool uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
   const machine = systemMemory()
   if (need > machine.totalBytes) {
     fail failed(prompts.mediaMemoryInstalled(model.id))
@@ -685,7 +688,7 @@ function selectionKey(slots: Map<string, string>): string {
   return json.stringify({ kind: "list", list: pairs })
 }
 
-function load(root: string, kind: string, model: mediaCatalogue.MediaModel, engineModel: json.Value, data: mediaCatalogue.MediaCatalogue, config: mediaConfig.MediaConfig, control: mediaCatalogue.MediaModel | null, d: Deadline) uses files, shell, network, clock, random, memory fails mediaSettings.MediaFailed {
+function load(root: string, kind: string, model: mediaCatalogue.MediaModel, engineModel: json.Value, data: mediaCatalogue.MediaCatalogue, config: mediaConfig.MediaConfig, control: mediaCatalogue.MediaModel | null, d: Deadline) uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
   checkAborted(d)
   if (model.kind != kind) {
     fail failed(prompts.MEDIA_OTHER_KIND)
@@ -846,7 +849,7 @@ function recordedJob(file: string, kind: string, id: string, fields: Map<string,
   for (const [key, value] of fields) {
     row.set(key, value)
   }
-  row.set("updatedAt", now())
+  row.set("updatedAt", dates.iso(clock.now()))
   if (index >= 0) {
     jobs[index] = { kind: "map", map: row }
   } else {
@@ -855,7 +858,7 @@ function recordedJob(file: string, kind: string, id: string, fields: Map<string,
   mediaConfig.writeJson(file, { kind: "list", list: jobs })
 }
 
-function generate(root: string, kind: string, mode: string, body: json.Value, d: Deadline, onProgress: (message: string) => void uses files, shell, clock, random fails mediaSettings.MediaFailed, metadata: Map<string, json.Value> | null): json.Value uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+function generate(root: string, kind: string, mode: string, body: json.Value, d: Deadline, onProgress: (n: int, message: string) => void uses files, shell, clock, random, screen fails mediaSettings.MediaFailed, metadata: Map<string, json.Value> | null): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   let state = stateOf(kind)
   state.jobId = ""
   state.progress = freshProgress()
@@ -890,12 +893,13 @@ function errorWords(e: mediaSettings.MediaFailed): string {
   return e.message
 }
 
-function polled(root: string, kind: string, mode: string, body: json.Value, d: Deadline, onProgress: (message: string) => void uses files, shell, clock, random fails mediaSettings.MediaFailed, metadata: Map<string, json.Value> | null): json.Value uses files, shell, network, clock, random fails mediaSettings.MediaFailed {
+function polled(root: string, kind: string, mode: string, body: json.Value, d: Deadline, onProgress: (n: int, message: string) => void uses files, shell, clock, random, screen fails mediaSettings.MediaFailed, metadata: Map<string, json.Value> | null): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   const submitted = request(kind, mode, body, 30000)
   const jobId = text(submitted, "id") ?? ""
   if (jobId == "") {
     fail failed(prompts.MEDIA_NO_JOB_ID)
   }
+  let polls = 0
   let state = stateOf(kind)
   state.jobId = jobId
   keepState(kind, state)
@@ -909,7 +913,7 @@ function polled(root: string, kind: string, mode: string, body: json.Value, d: D
     }
     first.set("status", "submitted")
     first.set("progress", stageJson(state.progress.current))
-    first.set("createdAt", now())
+    first.set("createdAt", dates.iso(clock.now()))
     recordJob(root, kind, jobId, first)
   }
   while (true) {
@@ -949,7 +953,8 @@ function polled(root: string, kind: string, mode: string, body: json.Value, d: D
       running.set("timings", timingsJson(progress.timings))
       recordJob(root, kind, jobId, running)
     }
-    onProgress(progressMessage(progress))
+    polls += 1
+    onProgress(polls, progressMessage(progress))
     pause(d, 1000)
   }
   return null

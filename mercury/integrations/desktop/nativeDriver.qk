@@ -1,7 +1,1189 @@
 type DesktopDriverLoad = { state: "ok", driver: desktopDriver.DesktopDriver } | { state: "unavailable", note: string, remedy: string | null }
 
-const NATIVE_DRIVER_NOT_YET = "the native desktop driver is not built yet \u{2014} waits for integrations/desktop/nativeDriver's door to the system's own input and screen calls"
+type DesktopHealthFacts = { ready: bool, line: string, detail: string, fix: string | null }
 
-function resolveNativeDesktopDriver(): DesktopDriverLoad {
-  return { state: "unavailable", note: NATIVE_DRIVER_NOT_YET, remedy: null }
+type WebAsk = { at: int, asks: int, page: bool }
+
+type Answered = { state: "ok", head: nativeHost.HostHead, value: string } | { state: "error", error: desktopDriver.DesktopError }
+
+type HostCall = { kind: "answered", text: string } | { kind: "deadline" } | { kind: "failed", note: string }
+
+type DesktopQuery = "readElement" | "readClipboard" | "findApplication" | "activateApplication" | "scrollToVisible" | "setValue" | "clickablePoint"
+
+type SessionsFound = { read: bool, named: string }
+
+const DESKTOP_TYPE_GAP_CAP_MS = 1000
+const TREE_SUBPROCESS_TIMEOUT_MS = 12000
+const FRONTMOST_TIMEOUT_MS = 5000
+const CAPTURE_CHILD_TIMEOUT_MS = 2500
+const CAPTURE_CHILD_RETRY_LOW_MS = 200
+const CAPTURE_CHILD_RETRY_HIGH_MS = 800
+const WEB_PENDING_MS = 6000
+const WEB_ASKS = 2
+const ACTIVATE_POLL_MS = 50
+const ACTIVATE_WAIT_MS = 1500
+const DESKTOP_HOST_COMMAND = "desktop-host"
+const ABORTED_NOTE = "the act was interrupted before it completed; every held key and button was released"
+const NO_HOST_ANSWER = "the native reader exited without an answer"
+const WRITER_LOCK = ".writer.lock"
+
+let closed = false
+let grantsRequested = false
+let heldNow: desktopDriver.DesktopHeld = { buttons: [], keys: [] }
+let webRequests: Map<string, WebAsk> = new Map()
+let pageWindows: string[] = []
+let pageApplications: string[] = []
+let spans: Map<string, bool> = new Map()
+
+door function isClosed(): bool {
+  return closed
+}
+
+door function markClosed(value: bool) {
+  closed = value
+}
+
+door function grantsAsked(): bool {
+  const asked = grantsRequested
+  grantsRequested = true
+  return asked
+}
+
+door function heldState(): desktopDriver.DesktopHeld {
+  return heldNow
+}
+
+door function keepHeld(held: desktopDriver.DesktopHeld) {
+  heldNow = held
+}
+
+door function webAskOf(key: string): WebAsk | null {
+  return webRequests.get(key)
+}
+
+door function keepWebAsk(key: string, ask: WebAsk) {
+  webRequests.set(key, ask)
+}
+
+door function notePage(application: string, window: string | null) {
+  if (!pageApplications.includes(application)) {
+    pageApplications.push(application)
+  }
+  if (window != null && !pageWindows.includes(window)) {
+    pageWindows.push(window)
+  }
+}
+
+door function pageShown(application: string, window: string | null, appScope: bool): bool {
+  return appScope ? pageApplications.includes(application) : window != null && pageWindows.includes(window)
+}
+
+door function heldSpan(): bool | null {
+  return spans.get("spans")
+}
+
+door function keepSpan(value: bool) {
+  spans.set("spans", value)
+}
+
+function platformName(): string uses files {
+  const system = files.system()
+  return system == "macos" ? "darwin" : system == "windows" ? "win32" : system
+}
+
+function desktopGrantWords(): string uses files {
+  return words.desktopGrantWordsForPlatform(platformName())
+}
+
+function classifyThrown(note: string): desktopDriver.DesktopError uses files {
+  const head = note.trim().toLowerCase()
+  if (head.startsWith("aborted")) {
+    return { kind: "aborted", note: ABORTED_NOTE }
+  }
+  if (head.startsWith("no such")) {
+    return { kind: "input", note }
+  }
+  if (head.startsWith("no display")) {
+    return { kind: "display", note }
+  }
+  if (head.startsWith("unsupported") || head.startsWith("no desktop session")) {
+    return { kind: "session", note, remedy: desktopGrantWords() }
+  }
+  if (head.includes("unsupported on this platform")) {
+    return { kind: "unavailable", note }
+  }
+  if (head.startsWith("the application is not in front")) {
+    return { kind: "display", note }
+  }
+  if (head.startsWith("screen capture is not granted") || head.startsWith("input control is not granted")) {
+    return { kind: "permission", note, remedy: desktopGrantWords() }
+  }
+  return { kind: "defect", note }
+}
+
+function granted(grant: desktopDriver.DesktopGrant): bool {
+  return grant == "granted" || grant == "not-required"
+}
+
+function sessionRefusal(permissions: desktopDriver.DesktopPermissions): desktopDriver.DesktopError | null uses files {
+  if (permissions.session == "desktop") {
+    return null
+  }
+  return { kind: "session", note: permissions.reason ?? `no desktop session to drive (the session is ${permissions.session})`, remedy: desktopGrantWords() }
+}
+
+function reasonTail(permissions: desktopDriver.DesktopPermissions): string {
+  const reason = permissions.reason
+  return reason != null && reason != "" ? ` \u{2014} ${reason}` : ""
+}
+
+function captureRefusal(permissions: desktopDriver.DesktopPermissions): desktopDriver.DesktopError | null uses files {
+  const session = sessionRefusal(permissions)
+  if (session != null) {
+    return session
+  }
+  if (granted(permissions.screenCapture)) {
+    return null
+  }
+  return { kind: "permission", note: `screen capture is not granted (${permissions.screenCapture})${reasonTail(permissions)}`, remedy: desktopGrantWords() }
+}
+
+function inputRefusal(permissions: desktopDriver.DesktopPermissions): desktopDriver.DesktopError | null uses files {
+  const session = sessionRefusal(permissions)
+  if (session != null) {
+    return session
+  }
+  if (granted(permissions.input)) {
+    return null
+  }
+  return { kind: "permission", note: `input control is not granted (${permissions.input})${reasonTail(permissions)}`, remedy: desktopGrantWords() }
+}
+
+function refusalOf(method: string, permissions: desktopDriver.DesktopPermissions): desktopDriver.DesktopError uses files {
+  const gate = nativeHost.gateOf(method)
+  const refusal = gate == "capture" ? captureRefusal(permissions) : gate == "input" ? inputRefusal(permissions) : sessionRefusal(permissions)
+  return refusal ?? { kind: "defect", note: `the desktop host refused ${method} with every grant in place` }
+}
+
+function hostAsk(method: string): nativeHost.HostAsk {
+  return { method, held: { buttons: [], keys: [] }, request: false, display: 0, region: null, pid: 0, depth: 0, count: 0, scope: "app", web: false, observation: false, element: null, text: "", name: "", identity: "", tty: "", front: null, from: null, to: null, button: "", clicks: 0, key: "", modifiers: [], gapMs: null, deltaX: 0, deltaY: 0, wheel: false }
+}
+
+function hostCall(ask: nativeHost.HostAsk, limitMs: int | null): HostCall uses files, shell, clock {
+  const child = shell.start([shell.program(), DESKTOP_HOST_COMMAND]) catch {
+    return { kind: "failed", note: "the native reader could not be started" }
+  }
+  child.write(`${json.stringify(ask)}\n`) catch {
+    shell.stop(child)
+    return { kind: "failed", note: NO_HOST_ANSWER }
+  }
+  if (limitMs == null) {
+    const whole = child.wait() catch {
+      return { kind: "failed", note: NO_HOST_ANSWER }
+    }
+    return { kind: "answered", text: whole.stdout }
+  }
+  const out = child.wait({ until: clock.now() + limitMs }) catch {
+    shell.stop(child)
+    return { kind: "failed", note: NO_HOST_ANSWER }
+  }
+  if (out == null) {
+    shell.stop(child)
+    return { kind: "deadline" }
+  }
+  return { kind: "answered", text: out.stdout }
+}
+
+function headOf(text: string): nativeHost.HostHead | null {
+  const line = text.split("\n")[0]
+  const head = json.parse<nativeHost.HostHead>(line) catch {
+    return null
+  }
+  return head
+}
+
+function valueText(text: string): string {
+  const at = text.indexOf("\n")
+  return at < 0 ? "null" : text.slice(at + 1).trim()
+}
+
+function unreadable(method: string): desktopDriver.DesktopError uses files {
+  return classifyThrown(`${method} returned an unreadable record`)
+}
+
+function closedError(): desktopDriver.DesktopError | null {
+  return isClosed() ? { kind: "unavailable", note: "the desktop driver is closed \u{2014} resolve it again to drive" } : null
+}
+
+function requestGrantsOnce(refusal: desktopDriver.DesktopError): desktopDriver.DesktopError uses files, shell, clock {
+  if (refusal.kind == "permission" && !grantsAsked()) {
+    let ask = hostAsk("permissions")
+    ask.request = true
+    hostCall(ask, null)
+  }
+  return refusal
+}
+
+function answered(call: HostCall, method: string, unanswered: string): Answered uses files, shell, clock {
+  if (call.kind == "deadline") {
+    return { state: "error", error: classifyThrown(unanswered) }
+  }
+  if (call.kind == "failed") {
+    return { state: "error", error: classifyThrown(call.note) }
+  }
+  const head = headOf(call.text)
+  if (head == null) {
+    return { state: "error", error: unreadable(method) }
+  }
+  const refused = head.refused
+  if (refused != null) {
+    return { state: "error", error: requestGrantsOnce(refusalOf(method, refused)) }
+  }
+  const error = head.error
+  if (error != null) {
+    return { state: "error", error: classifyThrown(error) }
+  }
+  return { state: "ok", head, value: valueText(call.text) }
+}
+
+function readPermissions(): desktopDriver.DesktopAnswer<desktopDriver.DesktopPermissions> uses files, shell, clock {
+  const reply = answered(hostCall(hostAsk("permissions"), null), "permissions", NO_HOST_ANSWER)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const value = json.parse<desktopDriver.DesktopPermissions | null>(reply.value) catch {
+    return { state: "error", error: unreadable("permissions") }
+  }
+  if (value == null) {
+    return { state: "error", error: classifyThrown("permissions returned an unreadable record") }
+  }
+  return { state: "ok", value: { ...value, reason: value.reason == "" ? null : value.reason } }
+}
+
+function nativePermissions(): desktopDriver.DesktopAnswer<desktopDriver.DesktopPermissions> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  return readPermissions()
+}
+
+function nativeRequestPermissions(): desktopDriver.DesktopAnswer<desktopDriver.DesktopPermissions> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  let ask = hostAsk("permissions")
+  ask.request = true
+  const reply = answered(hostCall(ask, null), "permissions", NO_HOST_ANSWER)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const value = json.parse<desktopDriver.DesktopPermissions | null>(reply.value) catch {
+    return { state: "error", error: unreadable("permissions") }
+  }
+  if (value == null) {
+    return { state: "error", error: classifyThrown("permissions returned an unreadable record") }
+  }
+  return { state: "ok", value }
+}
+
+function displaysSpan(): bool uses files, shell {
+  if (files.system() != "macos") {
+    return true
+  }
+  const known = heldSpan()
+  if (known != null) {
+    return known
+  }
+  const ran = shell.run(["/usr/bin/defaults", "read", "com.apple.spaces", "spans-displays"], { timeout: 2000 }) catch {
+    keepSpan(false)
+    return false
+  }
+  const spanning = ran.code == 0 && ran.stdout.trim() == "1"
+  keepSpan(spanning)
+  return spanning
+}
+
+function nativeDisplays(): desktopDriver.DesktopAnswer<desktopDriver.DesktopDisplays> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  const reply = answered(hostCall(hostAsk("displays"), null), "displays", NO_HOST_ANSWER)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const read = json.parse<nativeHost.DisplaysRead | null>(reply.value) catch {
+    return { state: "error", error: unreadable("displays") }
+  }
+  if (read == null || read.displays.length == 0) {
+    return { state: "error", error: { kind: "session", note: read == null ? "no displays" : read.reason ?? "no displays", remedy: desktopGrantWords() } }
+  }
+  return { state: "ok", value: { displays: read.displays, fingerprint: desktopDriver.displaysFingerprint(read.displays), spanning: displaysSpan() } }
+}
+
+function sessionsOnThisBinary(): SessionsFound uses files, shell {
+  if (files.system() != "macos") {
+    return { read: false, named: "" }
+  }
+  const self = shell.self()
+  let listing = ""
+  let read = true
+  const ran = shell.run(["/usr/sbin/lsof", "-t", "--", shell.program()], { timeout: 2000 }) catch {
+    return { read: false, named: "" }
+  }
+  listing = ran.stdout
+  read = ran.code == 0 || listing != ""
+  let peers: int[] = []
+  for (const line of listing.split("\n")) {
+    const pid = parseInt(line.trim())
+    if (pid != null && pid > 0 && pid != self && !peers.includes(pid)) {
+      peers.push(pid)
+    }
+  }
+  if (peers.length == 0) {
+    return { read, named: "" }
+  }
+  let sessions: Map<int, string> = new Map()
+  const projects = transcriptsPaths.getProjectsDir()
+  if (projects != null) {
+    for (const project of entriesIn(projects)) {
+      const inside = paths.join(filesPath.style(), projects, project.name)
+      for (const entry of entriesIn(inside)) {
+        if (!entry.name.endsWith(WRITER_LOCK)) {
+          continue
+        }
+        const text = files.read(paths.join(filesPath.style(), inside, entry.name)) catch {
+          continue
+        }
+        const lock = json.parse(text) catch {
+          continue
+        }
+        const pid = wirecore.number(lock, "pid")
+        if (pid > 0 && peers.includes(pid)) {
+          sessions.set(pid, entry.name.slice(0, 8))
+        }
+      }
+    }
+  }
+  let named: string[] = []
+  for (const pid of peers) {
+    const session = sessions.get(pid)
+    if (session != null) {
+      named.push(`session ${session}\u{2026} (pid ${pid})`)
+    }
+  }
+  return { read, named: named.slice(0, 3).join("; ") + (named.length > 3 ? ` and ${named.length - 3} more` : "") }
+}
+
+function entriesIn(folder: string): files.Entry[] uses files {
+  const entries = files.list(folder) catch {
+    return []
+  }
+  return entries
+}
+
+function captureHeldNote(): string uses files, shell {
+  const sessions = sessionsOnThisBinary()
+  const others = sessions.named != "" ? `the other Mercury sessions on this binary: ${sessions.named}` : sessions.read ? "no other Mercury session was found on this binary" : "the processes on this binary could not be listed"
+  const ending = sessions.named != "" ? "; a session whose screenshots keep clashing with this one can be ended" : ""
+  return `macOS cancelled the screen-capture connection twice: another process on this Mercury node binary was capturing at the same moment, or macOS is still settling after an earlier clash (${others}); Screen Recording is granted \u{2014} wait about fifteen seconds and retry${ending}`
+}
+
+function captureCall(ask: nativeHost.HostAsk): Answered uses files, shell, clock, random {
+  if (files.system() != "macos") {
+    return answered(hostCall(ask, null), "capture", NO_HOST_ANSWER)
+  }
+  const first = hostCall(ask, CAPTURE_CHILD_TIMEOUT_MS)
+  if (first.kind != "deadline") {
+    return answered(first, "capture", NO_HOST_ANSWER)
+  }
+  const spread = CAPTURE_CHILD_RETRY_HIGH_MS - CAPTURE_CHILD_RETRY_LOW_MS
+  const roll = random.bytes(2)
+  clock.sleep(CAPTURE_CHILD_RETRY_LOW_MS + (roll[0] * 256 + roll[1]) % spread)
+  const second = hostCall(ask, CAPTURE_CHILD_TIMEOUT_MS)
+  if (second.kind != "deadline") {
+    return answered(second, "capture", NO_HOST_ANSWER)
+  }
+  return { state: "error", error: { kind: "busy", note: captureHeldNote() } }
+}
+
+function captureAnswer(display: int, region: desktopDriver.DesktopBounds | null): desktopDriver.DesktopAnswer<desktopDriver.DesktopCapture> uses files, shell, clock, screen, random {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  if (display < 0) {
+    return { state: "error", error: { kind: "display", note: `no display ${display}` } }
+  }
+  let ask = hostAsk("capture")
+  ask.display = display
+  ask.region = region
+  const reply = captureCall(ask)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const raw = json.parse<nativeHost.CaptureRead | null>(reply.value) catch {
+    return { state: "error", error: unreadable("capture") }
+  }
+  if (raw == null) {
+    return { state: "error", error: unreadable("capture") }
+  }
+  const bytes = wirebase64.decode(raw.png) ?? []
+  return { state: "ok", value: { png: String.fromCharCode(...bytes), width: raw.width, height: raw.height, scale: raw.scale, display: raw.display, displayId: raw.displayId, originX: raw.originX, originY: raw.originY, capturedAt: clock.now() } }
+}
+
+function nativeCapture(display: int): desktopDriver.DesktopAnswer<desktopDriver.DesktopCapture> uses files, shell, clock, screen, random {
+  return captureAnswer(display, null)
+}
+
+function nativeCaptureRegion(display: int, bounds: desktopDriver.DesktopBounds): desktopDriver.DesktopAnswer<desktopDriver.DesktopCapture> uses files, shell, clock, screen, random {
+  return captureAnswer(display, bounds)
+}
+
+function application(raw: nativeHost.HostApp): desktopDriver.DesktopApplication uses files {
+  const bundle = raw.bundlePath
+  const engine = bundle == null || bundle == "" ? null : webEngine.bundleWebEngine(bundle)
+  const name = raw.name
+  const title = raw.title
+  const windowId = raw.windowId
+  const tty = raw.tty
+  let made: desktopDriver.DesktopApplication = { identity: raw.identity, name: name != null && name != "" ? name : raw.identity, pid: raw.pid, title: title != null && title != "" ? title : null, bounds: raw.bounds, windowId: windowId != null && windowId != "" ? windowId : null, tty: tty != null && tty != "" ? tty : null }
+  if (engine != null) {
+    made.webEngine = engine
+  }
+  return made
+}
+
+function nativeFrontmostApplication(): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  const onMac = files.system() == "macos"
+  const call = hostCall(hostAsk("frontmost"), onMac ? FRONTMOST_TIMEOUT_MS : null)
+  const unread = "the frontmost application could not be read from macOS \u{2014} no cached application was used"
+  if (onMac && call.kind != "answered") {
+    return { state: "error", error: classifyThrown(unread) }
+  }
+  const reply = answered(call, "frontmost", unread)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const raw = json.parse<nativeHost.HostApp | null>(reply.value) catch {
+    return { state: "error", error: unreadable("frontmost") }
+  }
+  if (raw == null || raw.identity == "") {
+    return { state: "error", error: { kind: "display", note: reply.head.reason ?? "no frontmost application" } }
+  }
+  return { state: "ok", value: application(raw) }
+}
+
+function terminalIdentity(program: string): string | null {
+  switch (program) {
+    case "Apple_Terminal": return "com.apple.Terminal"
+    case "iTerm.app": return "com.googlecode.iterm2"
+    case "WezTerm": return "com.github.wez.wezterm"
+    case "vscode": return "com.microsoft.VSCode"
+  }
+  return null
+}
+
+function concourseTerminal(): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell, random {
+  const session = processState.getSessionId()
+  for (const record of concourseStore.readSessionWorkers().values()) {
+    if (record.sessionId == session && record.endedAt == null) {
+      return record
+    }
+  }
+  return null
+}
+
+function stillOwned(record: concourseRecord.ConcourseWorkerRecordV1, attached: concourseRecord.TerminalApplication, pid: int): bool uses files, shell {
+  const current = concourseStore.readSessionWorkers().get(record.runnerId)
+  if (current == null) {
+    return false
+  }
+  const terminal = current.terminalApplication
+  return current.endedAt == null && current.focusedAt == record.focusedAt && current.focusedBy == record.focusedBy && terminal != null && terminal.identity == attached.identity && terminal.tty == attached.tty && ownerWatch.isProcessAlive(pid)
+}
+
+function ownerTimeout(): int uses shell {
+  const configured = parseInt(flagRegistry.flagEnv("MERCURY_DESKTOP_OWNER_TIMEOUT_MS") ?? "1000")
+  return configured != null && configured > 0 && configured <= 5000 ? configured : 1000
+}
+
+function nativeOwnTerminalApplication(front: desktopDriver.DesktopApplication | null): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication | null> uses files, shell, clock, screen, random {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  let terminal: desktopDriver.DesktopApplication | null = null
+  let owner: concourseRecord.ConcourseWorkerRecordV1 | null = null
+  let ownerApp: concourseRecord.TerminalApplication | null = null
+  let ownerPid = 0
+  if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1") {
+    const record = concourseTerminal()
+    const pid = record == null ? null : concourseRecord.stampedTerminalPid(record.focusedBy ?? null)
+    const attached = record == null ? null : record.terminalApplication
+    if (record == null || record.focusedAt == null || pid == null || pid <= 1 || !ownerWatch.isProcessAlive(pid) || attached == null || attached.identity == "" || attached.name == "") {
+      return { state: "ok", value: null }
+    }
+    terminal = { identity: attached.identity, name: attached.name, pid: null, title: null, bounds: null, windowId: null, tty: attached.tty ?? null }
+    owner = record
+    ownerApp = attached
+    ownerPid = pid
+  } else {
+    const reply = answered(hostCall(hostAsk("ownTerminal"), null), "ownTerminal", NO_HOST_ANSWER)
+    if (reply.state != "ok") {
+      return { state: "error", error: reply.error }
+    }
+    const raw = json.parse<nativeHost.HostApp | null>(reply.value) catch {
+    return { state: "error", error: unreadable("ownTerminal") }
+  }
+    if (raw != null && raw.identity != "") {
+      terminal = application(raw)
+    }
+    if (terminal == null && files.system() == "macos") {
+      const program = (shell.env("TERM_PROGRAM") ?? "").trim()
+      const identity = terminalIdentity(program)
+      if (identity != null) {
+        terminal = { identity, name: program, pid: null, title: null, bounds: null }
+      }
+    }
+  }
+  if (terminal == null) {
+    return { state: "ok", value: null }
+  }
+  terminal.windowId = null
+  const tty = terminal.tty ?? ""
+  if (files.system() != "macos" || front == null || front.identity != terminal.identity || tty == "" || !["com.apple.Terminal", "com.googlecode.iterm2"].includes(terminal.identity)) {
+    return { state: "ok", value: terminal }
+  }
+  let ask = hostAsk("ownTerminal")
+  ask.identity = terminal.identity
+  ask.tty = tty
+  ask.front = parseInt(front.windowId ?? "0")
+  const call = hostCall(ask, ownerTimeout())
+  const raw = call.kind == "answered" ? terminalWindow(call.text) : null
+  if (owner != null && ownerApp != null && !stillOwned(owner, ownerApp, ownerPid)) {
+    return { state: "ok", value: null }
+  }
+  if (raw != null && raw.identity == terminal.identity && raw.tty == tty && raw.windowId != null && raw.windowId != "") {
+    terminal = application(raw)
+  }
+  return { state: "ok", value: terminal }
+}
+
+function terminalWindow(text: string): nativeHost.HostApp | null {
+  const raw = json.parse<nativeHost.HostApp | null>(valueText(text)) catch {
+    return null
+  }
+  return raw
+}
+
+function processIdOf(app: desktopDriver.DesktopApplication): int | null {
+  const pid = app.pid
+  return pid != null && pid > 0 ? pid : null
+}
+
+function nativeFocusedText(app: desktopDriver.DesktopApplication): desktopDriver.DesktopAnswer<desktopDriver.DesktopFocusedText | null> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  if (files.system() != "macos") {
+    return { state: "error", error: { kind: "unavailable", note: "terminal text is read through the macOS Accessibility API; this platform has no terminal text reader in this release" } }
+  }
+  const pid = processIdOf(app)
+  if (pid == null) {
+    return { state: "error", error: { kind: "input", note: `${app.name} has no process id` } }
+  }
+  let ask = hostAsk("focusedText")
+  ask.pid = pid
+  const reply = answered(hostCall(ask, TREE_SUBPROCESS_TIMEOUT_MS), "focusedText", `the focused terminal text could not be read: no answer within ${TREE_SUBPROCESS_TIMEOUT_MS / 1000} seconds`)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const value = json.parse<desktopDriver.DesktopFocusedText | null>(reply.value) catch {
+    return { state: "error", error: unreadable("focusedText") }
+  }
+  if (value != null && value.role != "AXTextArea") {
+    return { state: "error", error: { kind: "defect", note: "the desktop host answered focused text \"invalid value or role\" outside its contract" } }
+  }
+  return { state: "ok", value }
+}
+
+function queryPlatforms(method: DesktopQuery): string[] {
+  switch (method) {
+    case "readElement": return ["darwin"]
+    case "readClipboard": return ["darwin"]
+    case "findApplication": return ["darwin"]
+    case "activateApplication": return ["darwin"]
+    case "scrollToVisible": return ["darwin", "win32"]
+    case "setValue": return ["darwin", "win32"]
+    case "clickablePoint": return ["win32"]
+  }
+}
+
+function queryCall(method: DesktopQuery, ask: nativeHost.HostAsk): Answered uses files, shell, clock {
+  if (!queryPlatforms(method).includes(platformName())) {
+    return { state: "error", error: { kind: "unavailable", note: `${method} is unsupported on ${platformName()} in this release` } }
+  }
+  return answered(hostCall(ask, TREE_SUBPROCESS_TIMEOUT_MS), method, `${method} failed: no answer within ${TREE_SUBPROCESS_TIMEOUT_MS / 1000} seconds (the application may not be responding)`)
+}
+
+function elementAsk(method: string, pid: int, element: desktopDriver.DesktopTreeElement): nativeHost.HostAsk {
+  let ask = hostAsk(method)
+  ask.pid = pid
+  ask.element = element
+  return ask
+}
+
+function nativeReadElement(app: desktopDriver.DesktopApplication, element: desktopDriver.DesktopTreeElement): desktopDriver.DesktopAnswer<desktopDriver.DesktopFocusedText | null> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  const pid = processIdOf(app)
+  if (pid == null) {
+    return { state: "error", error: { kind: "input", note: `${app.name} has no process id` } }
+  }
+  const reply = queryCall("readElement", elementAsk("readElement", pid, element))
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const raw = json.parse<nativeHost.ElementText | null>(reply.value) catch {
+    return { state: "error", error: unreadable("readElement") }
+  }
+  if (raw == null) {
+    return { state: "ok", value: null }
+  }
+  return { state: "ok", value: { text: raw.text, role: raw.role, title: raw.title, truncated: raw.truncated } }
+}
+
+function nativeScrollToVisible(app: desktopDriver.DesktopApplication, element: desktopDriver.DesktopTreeElement): desktopDriver.DesktopAnswer<desktopDriver.DesktopScrollReceipt> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  const pid = processIdOf(app)
+  if (pid == null) {
+    return { state: "error", error: { kind: "input", note: `${app.name} has no process id` } }
+  }
+  let ask = elementAsk("scrollToVisible", pid, element)
+  ask.wheel = true
+  const reply = queryCall("scrollToVisible", ask)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const raw = json.parse<nativeHost.ScrollRead | null>(reply.value) catch {
+    return { state: "error", error: unreadable("scrollToVisible") }
+  }
+  if (raw == null) {
+    return { state: "error", error: { kind: "defect", note: "the desktop host answered scroll \"null\" outside its contract" } }
+  }
+  const road: "action" | "wheel" | null = raw.road == "action" ? "action" : raw.road == "wheel" ? "wheel" : null
+  return { state: "ok", value: { scrolled: raw.scrolled, road, frame: raw.frame, note: raw.reason == "" ? null : raw.reason } }
+}
+
+function nativeSetValue(app: desktopDriver.DesktopApplication, element: desktopDriver.DesktopTreeElement, text: string): desktopDriver.DesktopAnswer<desktopDriver.DesktopValueReceipt> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  const pid = processIdOf(app)
+  if (pid == null) {
+    return { state: "error", error: { kind: "input", note: `${app.name} has no process id` } }
+  }
+  let ask = elementAsk("setValue", pid, element)
+  ask.text = text
+  const reply = queryCall("setValue", ask)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const raw = json.parse<nativeHost.ValueRead | null>(reply.value) catch {
+    return { state: "error", error: unreadable("setValue") }
+  }
+  if (raw == null) {
+    return { state: "error", error: { kind: "defect", note: "the desktop host answered value \"null\" outside its contract" } }
+  }
+  const value = raw.value
+  return { state: "ok", value: { set: raw.set, value: value != null && value != "" ? value : null, note: raw.reason == "" ? null : raw.reason } }
+}
+
+function nativeClickablePoint(app: desktopDriver.DesktopApplication, element: desktopDriver.DesktopTreeElement): desktopDriver.DesktopAnswer<desktopDriver.DesktopClickablePoint> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  const pid = processIdOf(app)
+  if (pid == null) {
+    return { state: "error", error: { kind: "input", note: `${app.name} has no process id` } }
+  }
+  const reply = queryCall("clickablePoint", elementAsk("clickablePoint", pid, element))
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const raw = json.parse<nativeHost.ClickRead | null>(reply.value) catch {
+    return { state: "error", error: unreadable("clickablePoint") }
+  }
+  if (raw == null) {
+    return { state: "error", error: { kind: "defect", note: "the desktop host answered clickablePoint \"null\" outside its contract" } }
+  }
+  const x = raw.x
+  const y = raw.y
+  const road: "native" | "hit-test" | null = raw.road == "native" ? "native" : raw.road == "hit-test" ? "hit-test" : null
+  return { state: "ok", value: { point: x != null && y != null ? { x, y } : null, road, note: raw.reason == "" ? null : raw.reason } }
+}
+
+function nativeReadClipboard(): desktopDriver.DesktopAnswer<string> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  const reply = queryCall("readClipboard", hostAsk("readClipboard"))
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const text = json.parse<string | null>(reply.value) catch {
+    return { state: "error", error: unreadable("readClipboard") }
+  }
+  if (text == null) {
+    return { state: "error", error: { kind: "defect", note: "the desktop host answered clipboard \"not text\" outside its contract" } }
+  }
+  return { state: "ok", value: text }
+}
+
+function nativeFindApplication(name: string): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  let ask = hostAsk("findApplication")
+  ask.name = name
+  const reply = queryCall("findApplication", ask)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const raw = json.parse<nativeHost.HostApp | null>(reply.value) catch {
+    return { state: "error", error: unreadable("findApplication") }
+  }
+  if (raw == null || raw.identity == "") {
+    return { state: "error", error: { kind: "input", note: reply.head.reason ?? `no running application named ${name}` } }
+  }
+  return { state: "ok", value: application(raw) }
+}
+
+function nativeActivateApplication(app: desktopDriver.DesktopApplication): desktopDriver.DesktopAnswer<desktopDriver.DesktopApplication> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  const pid = processIdOf(app)
+  if (pid == null) {
+    return { state: "error", error: { kind: "input", note: `${app.name} has no process id` } }
+  }
+  let ask = hostAsk("activateApplication")
+  ask.pid = pid
+  ask.identity = app.identity
+  const reply = queryCall("activateApplication", ask)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const deadline = clock.now() + ACTIVATE_WAIT_MS
+  while (true) {
+    const front = nativeFrontmostApplication()
+    if (front.state == "ok" && front.value.identity == app.identity && front.value.pid == app.pid) {
+      return front
+    }
+    if (clock.now() >= deadline) {
+      return { state: "error", error: { kind: "display", note: `${app.name} did not come to the front` } }
+    }
+    clock.sleep(ACTIVATE_POLL_MS)
+  }
+  return { state: "error", error: { kind: "display", note: `${app.name} did not come to the front` } }
+}
+
+function pageStillEmpty(elements: desktopDriver.DesktopTreeElement[], depthLimit: int): bool {
+  let areas = 0
+  for (let index = 0; index < elements.length; index += 1) {
+    if (!elements[index].role.startsWith("AXWebArea")) {
+      continue
+    }
+    areas += 1
+    const next = index + 1 < elements.length ? elements[index + 1].depth : -1
+    if (elements[index].depth >= depthLimit || next > elements[index].depth) {
+      return false
+    }
+  }
+  return areas > 0
+}
+
+function nativeAccessibilityTree(app: desktopDriver.DesktopApplication, limits: desktopDriver.DesktopTreeLimits): desktopDriver.DesktopAnswer<desktopDriver.DesktopTree> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  const pid = processIdOf(app)
+  if (pid == null) {
+    return { state: "error", error: { kind: "input", note: `${app.name} has no process id to read the accessibility tree from` } }
+  }
+  if (limits.depth < 0 || limits.count < 1) {
+    return { state: "error", error: { kind: "input", note: `the tree limits must be a whole depth and a count of at least one (got depth ${limits.depth}, count ${limits.count})` } }
+  }
+  const requestKey = `${app.identity}:${pid}`
+  const asked = webAskOf(requestKey)
+  const observation = limits.observation == true
+  const requestWeb = !observation && app.webEngine == true && (asked == null || (!asked.page && asked.asks < WEB_ASKS && clock.now() - asked.at >= WEB_PENDING_MS))
+  const scope = limits.scope ?? "app"
+  let ask = hostAsk("tree")
+  ask.pid = pid
+  ask.depth = limits.depth
+  ask.count = limits.count
+  ask.scope = scope
+  ask.web = requestWeb
+  ask.observation = observation
+  const onMac = files.system() == "macos"
+  const reply = answered(hostCall(ask, onMac ? TREE_SUBPROCESS_TIMEOUT_MS : null), "tree", `the accessibility tree of ${app.name} could not be read within ${TREE_SUBPROCESS_TIMEOUT_MS / 1000} seconds (the application may not be responding)`)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  if (requestWeb) {
+    keepWebAsk(requestKey, { at: clock.now(), asks: (asked == null ? 0 : asked.asks) + 1, page: false })
+  }
+  const raw = json.parse<nativeHost.HostTree | null>(reply.value) catch {
+    return { state: "error", error: unreadable("tree") }
+  }
+  if (raw == null) {
+    return { state: "error", error: classifyThrown("macOS returned no accessibility record") }
+  }
+  if (raw.elements.length == 0) {
+    const reason = raw.reason
+    return { state: "error", error: { kind: "display", note: reason != null && reason != "" ? reason : `${app.name} answered no accessibility element` } }
+  }
+  const stated = raw.webContent == "available" && pageStillEmpty(raw.elements, limits.depth) ? "pending" : raw.webContent
+  const request = webAskOf(requestKey)
+  if (request != null && stated == "available") {
+    keepWebAsk(requestKey, { at: request.at, asks: 0, page: true })
+  }
+  if (request != null && (stated == "absent" || stated == "pending")) {
+    keepWebAsk(requestKey, { ...request, page: false })
+  }
+  const latest = webAskOf(requestKey)
+  const webContent = stated == "absent" && clock.now() - (latest == null ? 0 : latest.at) < WEB_PENDING_MS ? "pending" : stated
+  const rawWindow = raw.windowId
+  const windowKey = raw.scope == "window" && rawWindow != null && rawWindow != "" ? `${requestKey}:${rawWindow}` : null
+  if (webContent == "available" && (raw.scope == "window" || raw.scope == "app")) {
+    notePage(requestKey, windowKey)
+  }
+  const shownPage = pageShown(requestKey, windowKey, raw.scope == "app")
+  let tree: desktopDriver.DesktopTree = { elements: raw.elements, truncated: raw.truncated, reason: raw.reason == "" ? null : raw.reason }
+  const focused = raw.focused
+  if (onMac) {
+    tree.focused = focused
+  }
+  if (raw.scope == "window") {
+    tree.scope = "window"
+  } else if (raw.scope == "app") {
+    tree.scope = "app"
+  }
+  if (webContent == "available") {
+    tree.webContent = "available"
+  } else if (webContent == "absent") {
+    tree.webContent = "absent"
+  } else if (webContent == "pending") {
+    tree.webContent = "pending"
+  }
+  if (raw.webSurface == true || shownPage) {
+    tree.webSurface = true
+  }
+  return { state: "ok", value: tree }
+}
+
+function nativeCursor(): desktopDriver.DesktopAnswer<desktopDriver.DesktopCursor> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  const reply = answered(hostCall(hostAsk("cursor"), null), "cursor", NO_HOST_ANSWER)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const raw = json.parse<nativeHost.CursorRead | null>(reply.value) catch {
+    return { state: "error", error: unreadable("cursor") }
+  }
+  if (raw == null) {
+    return { state: "error", error: { kind: "display", note: reply.head.reason ?? "no cursor position" } }
+  }
+  return { state: "ok", value: { x: raw.x, y: raw.y, display: raw.display } }
+}
+
+function act(kind: desktopDriver.DesktopActKind, at: desktopDriver.DesktopPoint | null, ask: nativeHost.HostAsk): desktopDriver.DesktopAnswer<desktopDriver.DesktopActReceipt> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  let sent = ask
+  sent.held = heldState()
+  const reply = answered(hostCall(sent, null), ask.method, NO_HOST_ANSWER)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const held = reply.head.held
+  if (held != null) {
+    keepHeld(held)
+  }
+  return { state: "ok", value: { act: kind, at, completedAt: clock.now() } }
+}
+
+function pointRefusal(point: desktopDriver.DesktopPoint): desktopDriver.DesktopError {
+  return { kind: "input", note: `a point needs finite coordinates (got ${point.x}, ${point.y})` }
+}
+
+function finitePoint(point: desktopDriver.DesktopPoint): bool {
+  return Math.abs(point.x) < 1e300 && Math.abs(point.y) < 1e300
+}
+
+function nativeMouseMove(to: desktopDriver.DesktopPoint): desktopDriver.DesktopAnswer<desktopDriver.DesktopActReceipt> uses files, shell, clock, screen {
+  if (!finitePoint(to)) {
+    return { state: "error", error: pointRefusal(to) }
+  }
+  let ask = hostAsk("mouseMove")
+  ask.to = to
+  return act("move", to, ask)
+}
+
+function nativeMouseDown(button: desktopDriver.DesktopButton): desktopDriver.DesktopAnswer<desktopDriver.DesktopActReceipt> uses files, shell, clock, screen {
+  let ask = hostAsk("mouseDown")
+  ask.button = button
+  return act("down", null, ask)
+}
+
+function nativeMouseUp(button: desktopDriver.DesktopButton): desktopDriver.DesktopAnswer<desktopDriver.DesktopActReceipt> uses files, shell, clock, screen {
+  let ask = hostAsk("mouseUp")
+  ask.button = button
+  return act("up", null, ask)
+}
+
+function nativeClick(at: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton, count: int): desktopDriver.DesktopAnswer<desktopDriver.DesktopActReceipt> uses files, shell, clock, screen {
+  if (!finitePoint(at)) {
+    return { state: "error", error: pointRefusal(at) }
+  }
+  if (count < 1 || count > 3) {
+    return { state: "error", error: { kind: "input", note: `a click count is 1, 2 or 3 (got ${count})` } }
+  }
+  let ask = hostAsk("click")
+  ask.to = at
+  ask.button = button
+  ask.clicks = count
+  return act("click", at, ask)
+}
+
+function nativeDrag(from: desktopDriver.DesktopPoint, to: desktopDriver.DesktopPoint, button: desktopDriver.DesktopButton): desktopDriver.DesktopAnswer<desktopDriver.DesktopActReceipt> uses files, shell, clock, screen {
+  if (!finitePoint(from)) {
+    return { state: "error", error: pointRefusal(from) }
+  }
+  if (!finitePoint(to)) {
+    return { state: "error", error: pointRefusal(to) }
+  }
+  let ask = hostAsk("drag")
+  ask.from = from
+  ask.to = to
+  ask.button = button
+  return act("drag", to, ask)
+}
+
+function nativeScroll(at: desktopDriver.DesktopPoint, deltaX: float, deltaY: float): desktopDriver.DesktopAnswer<desktopDriver.DesktopActReceipt> uses files, shell, clock, screen {
+  if (!finitePoint(at)) {
+    return { state: "error", error: pointRefusal(at) }
+  }
+  let ask = hostAsk("scroll")
+  ask.to = at
+  ask.deltaX = Math.trunc(deltaX)
+  ask.deltaY = Math.trunc(deltaY)
+  return act("scroll", at, ask)
+}
+
+function nativeKeyTap(key: string, modifiers: desktopDriver.DesktopModifier[]): desktopDriver.DesktopAnswer<desktopDriver.DesktopActReceipt> uses files, shell, clock, screen {
+  if (!desktopDriver.isDesktopKey(key)) {
+    return { state: "error", error: { kind: "input", note: `no such key: ${key}` } }
+  }
+  let ask = hostAsk("keyTap")
+  ask.key = key
+  ask.modifiers = modifiers
+  return act("keyTap", null, ask)
+}
+
+function nativeKeyDown(key: string): desktopDriver.DesktopAnswer<desktopDriver.DesktopActReceipt> uses files, shell, clock, screen {
+  if (!desktopDriver.isDesktopKey(key)) {
+    return { state: "error", error: { kind: "input", note: `no such key: ${key}` } }
+  }
+  let ask = hostAsk("keyDown")
+  ask.key = key
+  return act("keyDown", null, ask)
+}
+
+function nativeKeyUp(key: string): desktopDriver.DesktopAnswer<desktopDriver.DesktopActReceipt> uses files, shell, clock, screen {
+  if (!desktopDriver.isDesktopKey(key)) {
+    return { state: "error", error: { kind: "input", note: `no such key: ${key}` } }
+  }
+  let ask = hostAsk("keyUp")
+  ask.key = key
+  return act("keyUp", null, ask)
+}
+
+function nativeTypeText(text: string, options: desktopDriver.DesktopTypeOptions): desktopDriver.DesktopAnswer<desktopDriver.DesktopActReceipt> uses files, shell, clock, screen {
+  const gapMs = options.gapMs
+  if (gapMs != null && (gapMs < 0 || gapMs > DESKTOP_TYPE_GAP_CAP_MS)) {
+    return { state: "error", error: { kind: "input", note: `gapMs is a whole number of milliseconds up to ${DESKTOP_TYPE_GAP_CAP_MS} (got ${gapMs})` } }
+  }
+  if (text == "") {
+    return { state: "ok", value: { act: "type", at: null, completedAt: clock.now() } }
+  }
+  let ask = hostAsk("typeText")
+  ask.text = text
+  ask.gapMs = gapMs
+  return act("type", null, ask)
+}
+
+function nativeHeld(): desktopDriver.DesktopAnswer<desktopDriver.DesktopHeld> uses files, shell, clock, screen {
+  const refused = closedError()
+  if (refused != null) {
+    return { state: "error", error: refused }
+  }
+  return { state: "ok", value: heldState() }
+}
+
+function nativeReleaseAll(): desktopDriver.DesktopAnswer<desktopDriver.DesktopHeld> uses files, shell, clock, screen {
+  let ask = hostAsk("releaseAll")
+  ask.held = heldState()
+  const reply = answered(hostCall(ask, null), "releaseAll", NO_HOST_ANSWER)
+  if (reply.state != "ok") {
+    return { state: "error", error: reply.error }
+  }
+  const held = reply.head.held
+  if (held != null) {
+    keepHeld(held)
+  }
+  const released = json.parse<desktopDriver.DesktopHeld | null>(reply.value) catch {
+    return { state: "error", error: unreadable("releaseAll") }
+  }
+  return { state: "ok", value: released ?? { buttons: [], keys: [] } }
+}
+
+function nativeClose() uses files, shell, clock, screen {
+  if (isClosed()) {
+    return
+  }
+  markClosed(true)
+  nativeReleaseAll()
+}
+
+function nativeDriverRecord(): desktopDriver.DesktopDriver uses files {
+  const base: desktopDriver.DesktopDriver = {
+    describe: nativeDescribeFacts,
+    permissions: nativePermissions,
+    permissionsNow: nativePermissions,
+    requestPermissions: nativeRequestPermissions,
+    displays: nativeDisplays,
+    capture: nativeCapture,
+    focusedText: nativeFocusedText,
+    readElement: nativeReadElement,
+    scrollToVisible: nativeScrollToVisible,
+    setValue: nativeSetValue,
+    clickablePoint: nativeClickablePoint,
+    readClipboard: nativeReadClipboard,
+    findApplication: nativeFindApplication,
+    activateApplication: nativeActivateApplication,
+    frontmostApplication: nativeFrontmostApplication,
+    ownTerminalApplication: nativeOwnTerminalApplication,
+    accessibilityTree: nativeAccessibilityTree,
+    cursor: nativeCursor,
+    mouseMove: nativeMouseMove,
+    mouseDown: nativeMouseDown,
+    mouseUp: nativeMouseUp,
+    click: nativeClick,
+    drag: nativeDrag,
+    scroll: nativeScroll,
+    keyTap: nativeKeyTap,
+    keyDown: nativeKeyDown,
+    keyUp: nativeKeyUp,
+    typeText: nativeTypeText,
+    held: nativeHeld,
+    releaseAll: nativeReleaseAll,
+    close: nativeClose,
+  }
+  if (files.system() == "macos") {
+    return { ...base, captureRegion: nativeCaptureRegion }
+  }
+  return base
+}
+
+let platformSeen: Map<string, string> = new Map()
+
+door function keepPlatform(name: string) {
+  platformSeen.set("platform", name)
+}
+
+door function seenPlatform(): string {
+  return platformSeen.get("platform") ?? ""
+}
+
+function nativeDescribeFacts(): desktopDriver.DesktopDriverFacts {
+  return { kind: "native", version: product.MERCURY_VERSION, platform: seenPlatform(), source: "vendored" }
+}
+
+function resolveNativeDesktopDriver(): DesktopDriverLoad uses files {
+  if (files.system() == "windows") {
+    return { state: "unavailable", note: nativeHost.WINDOWS_NOT_YET, remedy: null }
+  }
+  keepPlatform(platformName())
+  markClosed(false)
+  return { state: "ok", driver: nativeDriverRecord() }
+}
+
+function computerUseSwitchOn(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_COMPUTER_USE")
+}
+
+function drivingWords(): string uses files, shell, clock, random, screen {
+  const holder = desktopClaim.probeDesktopLock()
+  if (holder == null) {
+    return "driving now: none"
+  }
+  const local = localtime.local(localtime.load(), holder.acquiredAt)
+  const hour = Math.floor(local / 3600000) % 24
+  const minute = Math.floor(local / 60000) % 60
+  return `driving now: pid ${holder.pid} since ${`${hour}`.padStart(2, "0")}:${`${minute}`.padStart(2, "0")} (${desktopClaim.claimAgeWords(clock.now() - holder.acquiredAt)})`
+}
+
+function describeDesktopDriver(): DesktopHealthFacts uses files, shell, clock, random, screen {
+  const onWords = `computer use ${computerUseSwitchOn() ? `on \u{b7} ${computerAccess.computerAccessWords()}` : "off"}`
+  const driving = drivingWords()
+  const packWords = `${product.MERCURY_VERSION} ${platformName()} (built in)`
+  const load = resolveNativeDesktopDriver()
+  if (load.state == "unavailable") {
+    return { ready: false, line: `pack: ${packWords} \u{b7} ${load.note} \u{b7} ${onWords}`, detail: [load.note, desktopGrantWords(), driving].join("\n"), fix: null }
+  }
+  const driver = load.driver
+  const permissions = driver.permissions()
+  const displays = driver.displays()
+  const frontmost = driver.frontmostApplication()
+  const p = permissions.state == "ok" ? permissions.value : null
+  const line = `pack: ${packWords} \u{b7} screen: ${p == null ? "unknown" : p.screenCapture} \u{b7} input: ${p == null ? "unknown" : p.input} \u{b7} session: ${p == null ? "unknown" : p.session} \u{b7} ${onWords}`
+  let displayWords = ""
+  if (displays.state == "ok") {
+    const list = displays.value.displays
+    displayWords = `${list.length} display${list.length == 1 ? "" : "s"}: ${list.map(d => `${d.width}\u{d7}${d.height}@${d.scale}${d.primary ? " primary" : ""} at ${d.originX},${d.originY}`).join("; ")}`
+  } else {
+    displayWords = `displays: ${displays.error.note}`
+  }
+  const frontmostWords = frontmost.state == "ok" ? `frontmost: ${frontmost.value.name} (${frontmost.value.identity})` : `frontmost: ${frontmost.error.note}`
+  const permissionWords = p != null ? `screen capture ${p.screenCapture} \u{b7} input ${p.input} \u{b7} session ${p.session}${reasonTail(p)}` : `permissions: ${permissions.state == "ok" ? "unknown" : permissions.error.note}`
+  const detail = [`pack: ${shell.program()} (built in)`, displayWords, frontmostWords, permissionWords, desktopGrantWords(), driving].join("\n")
+  const ready = p != null && p.session == "desktop" && granted(p.screenCapture) && granted(p.input) && computerUseSwitchOn()
+  const denied = p != null && (p.screenCapture == "denied" || p.input == "denied" || p.session != "desktop")
+  return { ready, line, detail, fix: denied ? desktopGrantWords() : null }
 }

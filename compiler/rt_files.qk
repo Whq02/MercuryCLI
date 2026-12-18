@@ -2,6 +2,10 @@ const CHUNK = 65536
 const LAID = 0x40000
 const REFUSED = -13
 
+function unwatched(word: int, watch: int): int fails NotFound {
+  fail NotFound { path: `watch ${watch}` }
+}
+
 function fault(word: int, path: string): int fails NotFound | Denied {
   if (word == -2 || word == -20 || word == -36 || word == -40) {
     fail NotFound { path }
@@ -54,8 +58,8 @@ function upto(h: int, fd: int, most: int): int {
     size += got > 0 ? got : 0
   }
   store(text + layout.LENGTH, size)
-  rt_heap.trim(h, text, layout.TEXT + room + 1, layout.TEXT + size + 1)
-  return got < 0 ? got : text
+  text = rt_heap.trim(h, text, layout.TEXT + room + 1, layout.TEXT + size + 1)
+  return got < 0 ? rt_heap.freed(h, text, got) : text
 }
 
 function raw(h: int, path: int): int {
@@ -78,7 +82,7 @@ function unrecorded(h: int, fd: int): int {
     got = rt_os.read(fd, at + size, CHUNK - size)
     size += got > 0 ? got : 0
   }
-  return got < 0 ? got : size >= 16 && load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8) ? -13 : fill(h, fd, text, size, -1, CHUNK)
+  return got < 0 ? rt_heap.freed(h, text, got) : size >= 16 && load(at + 8) == rt_journal.fold(rt_journal.SEED, at, at + 8) ? rt_heap.freed(h, text, -13) : fill(h, fd, text, size, -1, CHUNK)
 }
 
 function note(h: int, path: int, line: int): int {
@@ -154,8 +158,8 @@ function fill(h: int, fd: int, start: int, had: int, known: int, space: int): in
     size += got > 0 ? got : 0
   }
   store(text + layout.LENGTH, size)
-  rt_heap.trim(h, text, layout.TEXT + room + 1, layout.TEXT + size + 1)
-  return got < 0 ? got : text
+  text = rt_heap.trim(h, text, layout.TEXT + room + 1, layout.TEXT + size + 1)
+  return got < 0 ? rt_heap.freed(h, text, got) : text
 }
 
 function write(h: int, path: int, text: int): int {

@@ -1,0 +1,324 @@
+const ORDER = "submodels "
+const CONTAINER = "advisor"
+const LABEL = "ADVISOR"
+const BLURB = "advises the working model, not you"
+const NAME_CELLS = 28
+const ACTION = "submodels"
+
+type PickerRow = { row: "unset" } | { row: "header", family: subModelSlots.SubModelFamily } | { row: "entry", entry: subModelSlots.SubModelEntry }
+
+type Facts = { registry: subModelSlots.SubModelRegistry, resolved: subModelSlots.SubModelResolution, headerEffort: string, strips: Map<string, subModelSlots.SubModelEffortStrip>, clauses: Map<string, string>, signedIn: Map<string, string>, mainModel: string }
+
+type Strip = { modelId: string, displayName: string, levels: string[], index: int }
+
+type State = { facts: Facts, rows: PickerRow[], sel: int, seed: string | null, note: string | null, strip: Strip | null }
+
+type Pressed = { state: State | null, order: string }
+
+function facts(model: string): Facts uses files, screen, shell, clock, random, secrets {
+  const registry = subModelSlots.composeSubModelRegistry()
+  const resolved = subModelSlots.resolveSubModel(CONTAINER)
+  let strips: Map<string, subModelSlots.SubModelEffortStrip> = new Map()
+  let clauses: Map<string, string> = new Map()
+  for (const entry of registry.entries) {
+    if (entry.kind == "model") {
+      strips.set(entry.modelId, subModelSlots.subModelEffortStrip(CONTAINER, entry.modelId))
+      clauses.set(entry.modelId, subModelSlots.subModelEffortClause(CONTAINER, entry.modelId))
+    }
+  }
+  let signedIn: Map<string, string> = new Map()
+  for (const family of registry.families) {
+    if (family.credentialed) {
+      signedIn.set(family.source, providerIdentityLine.shownIdentityWords(family.source, family.credentialLabel ?? "signed in"))
+    }
+  }
+  const clause = resolved.origin == "unset" ? "" : subModelSlots.subModelEffortClause(CONTAINER, resolved.model)
+  return { registry, resolved, headerEffort: resolved.origin == "unset" ? "" : ` \u{b7} ${clause.startsWith("runs ") ? clause.slice(5) : clause}`, strips, clauses, signedIn, mainModel: engineModel.renderModelName(model) }
+}
+
+function rowsOf(registry: subModelSlots.SubModelRegistry): PickerRow[] {
+  let rows: PickerRow[] = [{ row: "unset" }]
+  for (const family of registry.families) {
+    rows.push({ row: "header", family })
+    for (const entry of registry.entries) {
+      if (entry.source == family.source) {
+        rows.push({ row: "entry", entry })
+      }
+    }
+  }
+  return rows
+}
+
+function rowId(row: PickerRow): string {
+  switch (row.row) {
+    case "unset":
+      return "unset"
+    case "header":
+      return `header:${row.family.source}`
+    case "entry":
+      return `entry:${row.entry.modelId}`
+  }
+}
+
+function unavailable(row: PickerRow): bool {
+  return row.row == "header" || (row.row == "entry" && row.entry.state == "refused")
+}
+
+function firstAvailable(rows: PickerRow[], at: int): int {
+  if (at >= 0 && at < rows.length && !unavailable(rows[at])) {
+    return max(0, at)
+  }
+  const found = rows.findIndex(row => !unavailable(row))
+  return found >= 0 ? found : max(0, at)
+}
+
+function open(known: Facts, note: string | null, modelId: string | null): State {
+  const rows = rowsOf(known.registry)
+  const wanted = modelId != null ? `entry:${modelId}` : known.resolved.origin == "unset" ? "unset" : `entry:${known.resolved.model}`
+  return { facts: known, rows, sel: firstAvailable(rows, rows.findIndex(row => rowId(row) == wanted)), seed: note, note: null, strip: null }
+}
+
+function refreshed(s: State, known: Facts, note: string): State {
+  const rows = rowsOf(known.registry)
+  const kept = s.sel < s.rows.length ? rowId(s.rows[s.sel]) : ""
+  return { ...s, facts: known, rows, sel: firstAvailable(rows, max(0, rows.findIndex(row => rowId(row) == kept))), note }
+}
+
+function effortRange(known: Facts, modelId: string): string {
+  const offered = known.strips.get(modelId)
+  if (offered == null) {
+    return ""
+  }
+  if (offered.kind == "none") {
+    return offered.receipt
+  }
+  return `effort ${offered.levels.join(" \u{b7} ")} \u{2014} ${known.clauses.get(modelId) ?? ""} \u{b7} e sets it`
+}
+
+function detail(s: State): string {
+  if (s.sel >= s.rows.length) {
+    return ""
+  }
+  const row = s.rows[s.sel]
+  if (row.row == "unset") {
+    return `answers "${subModelSlots.SUB_MODEL_UNSET_HINT}" \u{2014} spends nothing`
+  }
+  if (row.row != "entry") {
+    return ""
+  }
+  const entry = row.entry
+  let parts: string[] = []
+  const description = entry.description
+  if (description != null) {
+    parts.push(description)
+  }
+  if (entry.kind == "model") {
+    parts.push(effortRange(s.facts, entry.modelId))
+  }
+  const connect = entry.connect
+  if (entry.state == "signed-out" && connect != null) {
+    parts.push(`\u{21b5} ${connect.note} \u{2014} the pick lands when you return`)
+  }
+  const reason = entry.reason
+  if (entry.state == "refused" && reason != null) {
+    parts.push(reason)
+  }
+  if (entry.state == "selectable") {
+    parts.push(`\u{21b5} sets the ${LABEL.toLowerCase()} model \u{2014} live on the next call, no restart`)
+  }
+  return parts.join(" \u{b7} ")
+}
+
+function originWords(resolved: subModelSlots.SubModelResolution): string {
+  if (resolved.origin == "env") {
+    return `pinned by ${resolved.envVar == "" ? subModelSlots.SUB_MODEL_ENV_VAR : resolved.envVar} \u{2014} LOCKED`
+  }
+  return resolved.origin == "saved" ? "saved pick" : "no model pinned"
+}
+
+function current(s: State, row: PickerRow): bool {
+  const resolved = s.facts.resolved
+  if (row.row == "entry") {
+    return resolved.origin != "unset" && row.entry.kind == "model" && row.entry.modelId == resolved.model
+  }
+  return row.row == "unset" && resolved.origin == "unset"
+}
+
+function span(listRows: int): int {
+  return max(3, listRows)
+}
+
+function listRowsOf(termRows: int): int {
+  return max(4, termRows - 13 - (subModelSlots.SUB_MODEL_CONTAINERS.length - 1))
+}
+
+function windowFrom(s: State, listRows: int): int {
+  const shown = span(listRows)
+  return s.rows.length <= shown ? 0 : min(max(0, s.sel - shown / 2), s.rows.length - shown)
+}
+
+function rowLine(s: State, row: PickerRow, t: mercuryTokens.Tokens): string {
+  if (row.row == "header") {
+    const family = row.family
+    const signedIn = family.credentialed ? s.facts.signedIn.get(family.source) ?? "signed in" : "not signed in"
+    return color.bold(family.label, t.info) + color.paint(`  ${signedIn}`, family.credentialed ? t.textMuted : t.warning)
+  }
+  const cur = current(s, row)
+  const lead = color.paint(`${cur ? glyphs.GLYPH.ok : " "} `, cur ? t.success : t.textMuted)
+  if (row.row == "unset") {
+    return lead + color.paint(glyphs.padTo(glyphs.truncateToWidth("Unset \u{2014} no model pinned", NAME_CELLS), NAME_CELLS), t.textPrimary) + color.paint(" \u{21b5} clears a saved pick", t.textMuted)
+  }
+  const entry = row.entry
+  const name = entry.kind == "model" ? entry.modelId : entry.displayName
+  const named = lead + color.paint(glyphs.padTo(glyphs.truncateToWidth(name, NAME_CELLS), NAME_CELLS), entry.state == "refused" ? t.textMuted : t.textPrimary)
+  const connect = entry.connect
+  if (entry.state == "signed-out" && connect != null) {
+    return named + color.paint(` ${connect.note}`, t.warning)
+  }
+  const description = entry.description
+  return entry.state == "selectable" && description != null ? named + color.paint(` ${description}`, t.textMuted) : named
+}
+
+function body(s: State, width: int, listRows: int, t: mercuryTokens.Tokens): string[] {
+  const resolved = s.facts.resolved
+  const accent = t.accent
+  let lines: string[] = [wrap.clip(color.paint(`main: ${s.facts.mainModel} \u{2014} context only; /model changes it`, t.textMuted), width, "\u{2026}")]
+  const model = resolved.origin == "unset" ? "unset" : engineModel.renderModelName(resolved.model)
+  lines.push(wrap.clip(color.paint(`${glyphs.GLYPH.cursor} `, accent) + color.bold(LABEL, accent) + color.paint(` \u{2014} ${BLURB} \u{b7} `, t.textMuted) + color.paint(model, t.textPrimary) + color.paint(`${s.facts.headerEffort} \u{b7} ${originWords(resolved)}`, resolved.origin == "env" ? t.warning : t.textMuted), width, "\u{2026}"))
+  const from = windowFrom(s, listRows)
+  const shown = span(listRows)
+  if (from > 0) {
+    lines.push(color.paint(`  \u{2191} +${from} more`, t.textMuted))
+  }
+  for (let index = from; index < min(s.rows.length, from + shown); index += 1) {
+    const row = s.rows[index]
+    const reason = row.row == "entry" ? row.entry.reason ?? "unavailable" : ""
+    const spec: InteractiveRow.Spec = { ...InteractiveRow.row(index == s.sel && s.strip == null, unavailable(row)), reasonUnavailable: row.row == "entry" ? reason : "", renders: row.row == "header" }
+    for (const drawn of InteractiveRow.InteractiveRow([rowLine(s, row, t)], width, spec, `${ACTION} ${index}`, t)) {
+      lines.push(drawn)
+    }
+  }
+  const below = max(0, s.rows.length - (from + shown))
+  if (below > 0) {
+    lines.push(color.paint(`  \u{2193} +${below} more`, t.textMuted))
+  }
+  lines.push("")
+  const strip = s.strip
+  if (strip != null) {
+    lines.push(wrap.clip(EffortStrip.EffortStrip(strip.levels, strip.levels[strip.index], accent, t.textMuted), width, "\u{2026}"))
+    lines.push(wrap.clip(color.paint(`${strip.displayName} \u{b7} \u{2190}\u{2192} choose \u{b7} \u{21b5} sets the ${LABEL.toLowerCase()} effort \u{b7} esc keeps it`, t.textSecondary), width, "\u{2026}"))
+    return lines
+  }
+  lines.push(wrap.clip(color.paint(detail(s), t.textMuted), width, "\u{2026}"))
+  const note = s.note ?? s.seed ?? ""
+  lines.push(wrap.clip(color.paint(note, note.includes("refused") || note.includes("not signed in") ? t.warning : t.textSecondary), width, "\u{2026}"))
+  lines.push(wrap.clip(color.paint("\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} select \u{b7} esc close", t.textMuted), width, "\u{2026}"))
+  return lines
+}
+
+function SubModelPicker(s: State, columns: int, termRows: int, isCompact: bool, t: mercuryTokens.Tokens): composerSurface.Surface {
+  const width = max(56, min(100, columns - 6))
+  const listRows = listRowsOf(termRows)
+  const center: widgetsComponents.Center = { view: "submodels", subtitle: "the Advisor's model", footer: "\u{2191}\u{2193} browse \u{b7} \u{21b5} select / sign in \u{b7} e effort \u{b7} esc close", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  const drawn = body(s, width, listRows, t)
+  const from = windowFrom(s, listRows)
+  const at = 2 + (from > 0 ? 1 : 0) + s.sel - from
+  return { rows: widgetsComponents.CommandCenter(center, drawn, columns, termRows, isCompact, t), row: (isCompact ? 1 : 2) + at, column: isCompact ? 0 : 2 }
+}
+
+function chosen(s: State): Pressed {
+  if (s.sel >= s.rows.length) {
+    return { state: s, order: "" }
+  }
+  const row = s.rows[s.sel]
+  if (unavailable(row)) {
+    return { state: s, order: "" }
+  }
+  if (row.row == "unset") {
+    return { state: { ...s, seed: null }, order: `${ORDER}set ` }
+  }
+  if (row.row != "entry") {
+    return { state: s, order: "" }
+  }
+  const entry = row.entry
+  const opened = { ...s, seed: null }
+  if (entry.state == "selectable") {
+    return { state: opened, order: `${ORDER}set ${entry.modelId}` }
+  }
+  if (entry.state == "signed-out") {
+    const connect = entry.connect
+    const command = connect?.command
+    if (connect != null && command != null) {
+      return { state: null, order: `${ORDER}route ${json.stringify({ modelId: entry.kind == "model" ? entry.modelId : "", command, note: `${entry.displayName} \u{2014} ${connect.note}` })}` }
+    }
+    return { state: { ...opened, note: connect?.note ?? entry.reason ?? "not signed in" }, order: "" }
+  }
+  return { state: s, order: "" }
+}
+
+function effortOpened(s: State): State {
+  if (s.sel >= s.rows.length) {
+    return s
+  }
+  const row = s.rows[s.sel]
+  if (row.row != "entry" || row.entry.kind != "model" || unavailable(row)) {
+    return s
+  }
+  const offered = s.facts.strips.get(row.entry.modelId)
+  if (offered == null) {
+    return s
+  }
+  if (offered.kind == "none") {
+    return { ...s, seed: null, note: offered.receipt }
+  }
+  return { ...s, seed: null, note: null, strip: { modelId: row.entry.modelId, displayName: row.entry.displayName, levels: offered.levels, index: max(0, offered.levels.indexOf(offered.current)) } }
+}
+
+function stripPressed(s: State, strip: Strip, key: keys.Key): Pressed {
+  const action = navSemantics.decodeNavKey(key, { orientation: "horizontal", hierarchy: false, leftCloses: false, spaceToggles: false, pageKeys: false, tabFocus: false })
+  if (action == "cancel") {
+    return { state: { ...s, strip: null, seed: `${LABEL.toLowerCase()} effort kept \u{2014} ${strip.displayName} ${s.facts.clauses.get(strip.modelId) ?? ""}` }, order: "" }
+  }
+  if (action == "activate") {
+    return { state: { ...s, strip: null }, order: `${ORDER}effort ${strip.levels[strip.index]}` }
+  }
+  if (action == null) {
+    return { state: s, order: "" }
+  }
+  const target = navSemantics.applyNavMotion(action, strip.index, strip.levels.length, 1, 1)
+  return { state: target == null ? s : { ...s, strip: { ...strip, index: target } }, order: "" }
+}
+
+function moved(s: State, target: int): State {
+  const at = navSemantics.skipDisabled(s.sel, target, s.rows.length, i => unavailable(s.rows[i]))
+  return at == s.sel || unavailable(s.rows[at]) ? s : { ...s, sel: at, note: null }
+}
+
+function press(s: State, key: keys.Key, termRows: int): Pressed {
+  const strip = s.strip
+  if (strip != null) {
+    return stripPressed(s, strip, key)
+  }
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == "cancel") {
+    return { state: null, order: "" }
+  }
+  if (action == "activate") {
+    return chosen(s)
+  }
+  if (action != null) {
+    const target = navSemantics.applyNavMotion(action, s.sel, s.rows.length, 1, span(listRowsOf(termRows)))
+    return { state: target == null ? s : moved(s, target), order: "" }
+  }
+  if (key.name == "text" && key.text == "e" && !key.ctrl && !key.alt) {
+    return { state: effortOpened(s), order: "" }
+  }
+  return { state: s, order: "" }
+}
+
+function clicked(s: State, index: int): State {
+  if (index < 0 || index >= s.rows.length || unavailable(s.rows[index]) || s.strip != null) {
+    return s
+  }
+  return { ...s, sel: index, note: null }
+}

@@ -149,25 +149,31 @@ function word(packed: string, at: int): int {
 }
 
 function begin(h: int, command: int, vars: int, confined: int): int {
-  const parts = counted(command)
+  const skip = placed(command)
+  const at = command + layout.TEXT + skip
+  const parts = counted(at, load(command + layout.LENGTH) - skip)
   if (parts < 0 || !named(vars)) {
     return -22
   }
-  return watching(h, rt_os.start(h, command + layout.TEXT + (parts > 0 ? 1 : 0), vars, confined | parts << 48))
+  return watching(h, rt_os.start(h, at + (parts > 0 ? 1 : 0), vars, confined | parts << 48, skip == 0 ? 0 : command + layout.TEXT + 2))
 }
 
-function counted(command: int): int {
-  const size = load(command + layout.LENGTH)
-  if (size == 0 || load8(command + layout.TEXT) != 0) {
-    return clean(command, 0) ? 0 : -1
-  }
+function placed(command: int): int {
+  const text = command + layout.TEXT
+  return load(command + layout.LENGTH) < 4 || load8(text) != 0 || load8(text + 1) != 0 ? 0 : 3 + rt_bytes.strlen(text + 2)
+}
+
+function counted(at: int, size: int): int {
   let parts = 1
   for (let i = 1; i < size; i += 1) {
-    if (load8(command + layout.TEXT + i) == 0) {
+    if (load8(at + i) == 0) {
       parts += 1
     }
   }
-  return size > 1 && load8(command + layout.TEXT + 1) != 0 && parts < 0x7fff ? parts : -1
+  if (size == 0 || load8(at) != 0) {
+    return parts == 1 ? 0 : -1
+  }
+  return size > 1 && load8(at + 1) != 0 && parts < 0x7fff ? parts : -1
 }
 
 function vector(argv: int, command: int, parts: int) {
@@ -370,17 +376,19 @@ function signal(h: int, pid: int, name: int): int {
 
 function asked(h: int): int {
   store(rt_screen.state(h) + 64, 0)
-  const number = rt_os.signalled(h)
+  const number = rt_screen.heard(h)
   return number == 15 ? literal("TERM") : number == 2 ? literal("INT") : number == 1 ? literal("HUP") : 0
 }
 
 function detach(h: int, command: int, options: int): int {
   const vars = load(options + 16)
-  const parts = counted(command)
+  const skip = placed(command)
+  const at = command + layout.TEXT + skip
+  const parts = counted(at, load(command + layout.LENGTH) - skip)
   if (parts < 0 || !named(vars)) {
     return -22
   }
-  return rt_os.detach(h, command + layout.TEXT + (parts > 0 ? 1 : 0), vars, parts)
+  return rt_os.detach(h, at + (parts > 0 ? 1 : 0), vars, parts, skip == 0 ? 0 : command + layout.TEXT + 2)
 }
 
 function apart(confined: int, session: int): int {

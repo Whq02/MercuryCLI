@@ -7,16 +7,16 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "scratch-leases", label: "Scratch leases", run: () => scratchLeases() },
     { id: "session-scratch", label: "Session scratchpads", run: () => sessionScratch() },
     healthReport.waitsFor("isolation", "Store isolation", "platform/storage/foreignHarness.ts"),
-    healthReport.waitsFor("daemon-sign-ins", "Daemon sign-in view", "daemon/control/controlSocket.ts"),
+    { id: "daemon-sign-ins", label: "Daemon sign-in view", run: () => daemonSignIns() },
     { id: "daemon-control-door", label: "Who may act for you through the daemon", run: () => daemonControlDoor() },
-    healthReport.waitsFor("daemon", "Scheduler daemon", "daemon/control/controlSocket.ts"),
+    { id: "daemon", label: "Scheduler daemon", run: () => schedulerDaemon() },
     { id: "mercury-processes", label: "Mercury processes", run: () => mercuryProcesses() },
     { id: "history", label: "Prompt history appends", run: () => historyAppends() },
     { id: "boot-beacon", label: "Boots complete", run: () => bootBeaconCheck() },
     { id: "invocation-trace", label: "Trace appends", run: () => traceAppends() },
-    healthReport.waitsFor("cache-clock", "Usage metering", "platform/cache-clock/cacheClock.ts"),
+    { id: "cache-clock", label: "Usage metering", run: () => usageMetering() },
     { id: "pid-lock-release", label: "Lock releases", run: () => pidLockRelease() },
-    healthReport.waitsFor("permission-posture", "Sovereign mode", "permissions/rules/permissionSetup.ts"),
+    { id: "permission-posture", label: "Sovereign mode", run: () => sovereignMode() },
     { id: "lifecycle-collection", label: "State cleanup", run: () => lifecycleCollection() },
     { id: "image-decode", label: "Inline image decode", run: () => imageDecode() },
     healthReport.waitsFor("agent-definitions", "Agent definitions", "crew/agents/loadAgentsDir.ts"),
@@ -143,6 +143,89 @@ function scratchLeases(): healthReport.CheckResult uses files, shell, clock, ran
 function daemonControlDoor(): healthReport.CheckResult uses files {
   const read = peerProcess.peerReadingFault()
   return { status: read.status, evidence: read.words, link: "/daemon" }
+}
+
+function usageMetering(): healthReport.CheckResult uses shell, clock, secrets {
+  const snap = cacheClock.cacheClockSnapshot()
+  if (!snap.engaged && snap.reason == cacheClock.NO_REQUEST_YET) {
+    const gate = requestParams.promptCache1hEligibility()
+    return { status: "off", evidence: `clock not engaged in this process: ${cacheClock.cacheClockGateWords({ eligible: gate.eligible, reason: gate.reason })}` }
+  }
+  if (!snap.engaged) {
+    return { status: "off", evidence: `clock not engaged this session: ${snap.reason ?? "the session is not eligible for the 1h tier"}` }
+  }
+  const c = cacheClock.getCacheClockFlushHealth()
+  if (c.streak >= 3) {
+    return { status: "warn", evidence: `session rollup writes failing \u{2014} streak ${c.streak}: ${c.lastFailure?.message ?? "unknown"}`, fix: "Check the project store (projects/<key>/cache-clock/sessions) for permissions/AV holds; metering state is safe in memory and rewrites whole on the next flush." }
+  }
+  const okAt = c.lastRollupOkAt
+  const age = okAt != null ? `last rollup ${Math.max(0, Math.round(float(`${clock.now() - okAt}`) / 1000.0))}s ago` : "no rollup written yet (flushes at 3 requests, then on cadence)"
+  const ttl = snap.ttl
+  const cls = snap.cls
+  return { status: "ok", evidence: `ttl ${ttl != null ? `${ttl}` : "?"} (${cls != null ? `${cls}` : "?"}) \u{b7} ${age}` }
+}
+
+function word(value: json.Value | null): string {
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function sovereignMode(): healthReport.CheckResult uses files, shell {
+  const posture = configProjectConfig.getCurrentProjectConfig().get("permissionPosture")
+  const envArmedNow = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SKIP_PERMISSIONS"))
+  const off = "sovereign mode off \u{2014} every permission question is asked (files, commands, the first act of the session for computer use)"
+  if (posture == null || posture.kind != "map") {
+    if (envArmedNow) {
+      return {
+        status: "info",
+        evidence: "sovereign mode is armed by the Boot Menu's Sovereign mode row (standing consent) but NO posture record exists yet for this project \u{2014} the record is written by an interactive boot in the project's own folder",
+        fix: `Open Mercury interactively once in this project (${configProjectConfig.getProjectPathForConfig()}) \u{2014} its boot records the permission composition; an interactive Mercury open in another folder records that folder's.`
+      }
+    }
+    return { status: "ok", evidence: `${off} \u{b7} no posture recorded yet for this project` }
+  }
+  const accepted = wirecore.at(posture, "trustDialogAccepted")
+  const trust = accepted != null && accepted.kind == "bool" && accepted.bool ? "trust dialog accepted" : "trust dialog NOT accepted"
+  if (word(wirecore.at(posture, "mode")) == "bypass") {
+    const armedBy = word(wirecore.at(posture, "armedBy"))
+    const armed = armedBy == "env-standing-consent" ? "saved in the Boot Menu's Sovereign mode row (standing consent)" : armedBy == "cli-flag" ? "armed by the launch flag" : "armed by the session's own choice"
+    const dialog = word(wirecore.at(posture, "consentDialog")) == "suppressed-by-standing-consent" ? "consent dialog suppressed by settings" : "consent dialog shown and accepted"
+    return { status: "ok", evidence: `sovereign mode on \u{2014} no permission question is asked, computer use included \u{b7} ${armed} \u{b7} ${dialog} \u{b7} ${trust}` }
+  }
+  return { status: "ok", evidence: `${off} \u{b7} ${trust}` }
+}
+
+function daemonSignIns(): healthReport.CheckResult uses files, shell, network, clock fails healthReport.Waits {
+  const d = daemonSnapshot.daemonSnapshot()
+  if (d.state != "live") {
+    return { status: "off", evidence: `no live daemon to compare with \u{2014} ${d.reason}`, link: "/daemon" }
+  }
+  return healthReport.waiting("daemon/session-seat/signInView.ts")
+}
+
+function schedulerDaemon(): healthReport.CheckResult uses files, shell, network, clock, random, screen {
+  const d = daemonSnapshot.daemonSnapshot()
+  if (d.state == "live") {
+    const hs = handshake.handshakeDaemon(1000)
+    const evidence = `daemon.json: ${d.reason} \u{b7} ${handshake.daemonHandshakeEvidence(hs)}`
+    const line = hs.line
+    if (line != null) {
+      return { status: "warn", evidence, fix: hs.heal == "reopen" ? handshake.reopenWayOut(hs) : line, link: "/daemon" }
+    }
+    const skew = handshake.daemonSkewLine(hs)
+    if (skew != null) {
+      return { status: "warn", evidence, fix: skew, link: "/daemon" }
+    }
+    return { status: "ok", evidence, link: "/daemon" }
+  }
+  const rec = reconcileRecords.reconcileDaemonRecords()
+  const receipt = rec.state == "reconciled" && rec.cleaned.length > 0 ? `reconciled stale records: removed ${rec.cleaned.join(", ")}${rec.deadPid != null ? ` (pid ${rec.deadPid} gone)` : ""}` : ""
+  if (d.state == "unavailable") {
+    if (receipt != "") {
+      return { status: "ok", evidence: `${receipt} \u{b7} daemon off (opt-in)`, link: "/daemon" }
+    }
+    return { status: "warn", evidence: `daemon.json: ${d.reason}`, fix: `Run \`${product.binaryName()} daemon\` to restart, or clear the stale record.`, link: "/daemon" }
+  }
+  return { status: "off", evidence: `no daemon record \u{2014} ${d.reason}${receipt != "" ? ` \u{b7} ${receipt}` : ""}`, link: "/daemon" }
 }
 
 function bootBeaconCheck(): healthReport.CheckResult uses files, shell, clock {

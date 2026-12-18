@@ -33,9 +33,10 @@ function composerInputBody(c: useComposerState.Composer, facts: useComposerState
 function composerView(c: useComposerState.Composer, facts: useComposerState.Facts, columns: int, rows: int, argumentHint: string, ghost: textInput.InlineGhostText | null): Body {
   const geometry = composerFrame.composerGeometry(rows, columns, facts.permissionMode, c.mode, c.input.text)
   const body = composerInputBody(c, facts, geometry, argumentHint, ghost)
-  const frame = composerFrame.composerFrame(body.rows, columns, geometry)
-  const edge = geometry.bordered ? 1 : 0
+  const bannered = !facts.compact && facts.banner != null
+  const frame = composerFrame.composerFrame(body.rows, columns, geometry, facts.banner, facts.compact)
+  const edge = geometry.bordered && !bannered ? 1 : 0
   const summary: string[] = facts.compact ? [CompactWorkSummary.CompactWorkSummary(c, facts, columns)] : []
   const stash = ComposerStashNotice.ComposerStashNotice(c.stash != null && !facts.compact)
-  return { rows: [...frame, ...summary, ...stash, ...Notifications.Notifications(facts, columns), ...ComposerFooter.ComposerFooter(c, facts, columns)], row: edge + body.row, column: edge + body.column }
+  return { rows: [...frame, ...summary, ...stash, ...Notifications.Notifications(facts, columns), ...ComposerFooter.ComposerFooter(c, facts, columns)], row: (bannered ? 1 : edge) + body.row, column: edge + body.column }
 }

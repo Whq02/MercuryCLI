@@ -155,7 +155,7 @@ function encoded(mut tail: Tail, entry: Map<string, json.Value>, now: int): stri
   tail.ordinal = ordinal
   let source: Map<string, json.Value> = new Map()
   source.set("channel", processState.getIsNonInteractiveSession() ? "sdk" : "interactive")
-  const ctx: entryCodec.EncodeContext = { sessionId: tail.sessionId, ordinal, observedAt: transcriptMessages.iso(now), source: entryCodec.value(source), recordId: transcriptMessages.mint() }
+  const ctx: entryCodec.EncodeContext = { sessionId: tail.sessionId, ordinal, observedAt: dates.iso(now), source: entryCodec.value(source), recordId: transcriptMessages.mint() }
   return stringified(entryCodec.entryToRecord(entry, ctx))
 }
 
@@ -350,7 +350,7 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
       out.push(encoded(tail, meta("ask", fields), now))
     case "command":
       let chain = chainOf(tail, now)
-      for (const entry of transcriptMessages.commandEntries(chain, note.at, note.echo, note.echoed, note.said, note.answered, note.caveat, note.asWritten)) {
+      for (const entry of transcriptMessages.commandEntries(chain, note.at, note.echo, note.echoed, note.said, note.answered, note.caveat, note.asWritten, note.id)) {
         out.push(encoded(tail, entry, now))
       }
       tail.parent = chain.parent
@@ -461,7 +461,7 @@ function folds(text: string, line: string, mut tail: Tail, now: int, mut out: st
   boundary.set("subtype", "compact_boundary")
   boundary.set("content", "Conversation compacted")
   boundary.set("isMeta", false)
-  boundary.set("timestamp", transcriptMessages.iso(now))
+  boundary.set("timestamp", dates.iso(now))
   let own = entryCodec.object(json.parse(line)) ?? new Map()
   const ledger = own.get("ledger")
   if (ledger != null) {
@@ -686,6 +686,15 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     if (gauge != null) {
       out.push(",\"contextGauge\":")
       out.push(json.stringify(gauge))
+    }
+    const replyTo = turns[i].inReplyTo
+    if (replyTo != null) {
+      out.push(",\"inReplyTo\":")
+      out.push(json.stringify(replyTo))
+    }
+    const thinkingPrefix = turns[i].thinkingPrefix
+    if (thinkingPrefix != null) {
+      text("thinkingPrefix", thinkingPrefix, out)
     }
     const usage = turns[i].usage
     if (usage != null) {

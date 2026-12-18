@@ -1,0 +1,138 @@
+type CompanionSwitched = { state: "switched" } | { state: "refused", reason: string } | { state: "overridden", on: bool, where: string }
+
+type CompanionShortcut = "option" | "ctrl" | "none"
+
+const REST_FILE = "rest.json"
+const SHORTCUT_FILE = "shortcut.json"
+
+let shortcutListeners: Map<int, () => void uses files, shell, clock, random, screen> = new Map()
+let switchListeners: Map<int, () => void uses files, shell, network, clock, random, screen, secrets> = new Map()
+let nextListener = 0
+
+function computerCompanionId(): string | null uses files {
+  const name = bundledExtensions.bundledCompanion("computer")
+  return name == null ? null : extensionManifest.extensionId(name, "mercury")
+}
+
+function readRecord(id: string, file: string): Map<string, json.Value> | null uses files, shell {
+  const text = files.read(paths.join(filesPath.style(), extensionPaths.getExtensionDataDir(id), file)) catch {
+    return null
+  }
+  const parsed = json.parse(text) catch {
+    return null
+  }
+  return parsed != null && parsed.kind == "map" ? parsed.map : null
+}
+
+function writeRecord(id: string, file: string, record: Map<string, json.Value>) uses files, shell, clock, random, screen {
+  const dir = extensionPaths.getExtensionDataDir(id)
+  const temporary = paths.join(filesPath.style(), dir, `${file}.${shell.self()}.tmp`)
+  try {
+    folders.make(dir) catch {}
+    files.remove(temporary) catch {}
+    files.writeNew(temporary, `${json.stringify({ kind: "map", map: record })}\n`, 0o600)
+    durablePublish.renameWithWin32RetrySync(temporary, paths.join(filesPath.style(), dir, file))
+  } catch (e) {
+    debugLog.logForDebugging(`computer companion: ${file} could not be written (${e})`, "warn")
+  }
+}
+
+function companionRest(id: string): companionWire.CompanionRest uses files, shell {
+  const record = readRecord(id, REST_FILE)
+  if (record == null) {
+    return companionWire.COMPANION_REST_DEFAULT
+  }
+  return companionWire.restOf(record.get("edge") ?? null, record.get("fraction") ?? null) ?? companionWire.COMPANION_REST_DEFAULT
+}
+
+function keepCompanionRest(id: string, rest: companionWire.CompanionRest) uses files, shell, clock, random, screen {
+  let record: Map<string, json.Value> = new Map()
+  record.set("edge", { kind: "string", string: rest.edge })
+  record.set("fraction", companionWire.numberValue(rest.fraction))
+  writeRecord(id, REST_FILE, record)
+}
+
+function shortcutOf(value: string): CompanionShortcut | null {
+  switch (value) {
+    case "option": return "option"
+    case "ctrl": return "ctrl"
+    case "none": return "none"
+  }
+  return null
+}
+
+function companionShortcut(id: string): CompanionShortcut | null uses files, shell {
+  const record = readRecord(id, SHORTCUT_FILE)
+  const shortcut = record == null ? null : record.get("shortcut")
+  return shortcut != null && shortcut.kind == "string" ? shortcutOf(shortcut.string) : null
+}
+
+door function shortcutListenersNow(): (() => void uses files, shell, clock, random, screen)[] {
+  let out: (() => void uses files, shell, clock, random, screen)[] = []
+  for (const listener of shortcutListeners.values()) {
+    out.push(listener)
+  }
+  return out
+}
+
+function keepCompanionShortcut(id: string, shortcut: CompanionShortcut) uses files, shell, clock, random, screen {
+  let record: Map<string, json.Value> = new Map()
+  record.set("shortcut", { kind: "string", string: shortcut })
+  writeRecord(id, SHORTCUT_FILE, record)
+  for (const listener of shortcutListenersNow()) {
+    listener()
+  }
+}
+
+door function subscribeCompanionShortcut(listener: () => void uses files, shell, clock, random, screen): int {
+  nextListener += 1
+  shortcutListeners.set(nextListener, listener)
+  return nextListener
+}
+
+door function unsubscribeCompanionShortcut(token: int) {
+  shortcutListeners.delete(token)
+}
+
+function companionOn(id: string): bool uses files, shell {
+  const setting = extensionInstall.readSwitch(id)
+  return setting.scope == "off" || setting.on
+}
+
+door function subscribeCompanionSwitch(listener: () => void uses files, shell, network, clock, random, screen, secrets): int {
+  nextListener += 1
+  switchListeners.set(nextListener, listener)
+  return nextListener
+}
+
+door function unsubscribeCompanionSwitch(token: int) {
+  switchListeners.delete(token)
+}
+
+door function switchListenersNow(): (() => void uses files, shell, network, clock, random, screen, secrets)[] {
+  let out: (() => void uses files, shell, network, clock, random, screen, secrets)[] = []
+  for (const listener of switchListeners.values()) {
+    out.push(listener)
+  }
+  return out
+}
+
+function companionStaysWords(on: bool, where: string): string {
+  const state = on ? "on" : "off"
+  return `Computer Pilot stays ${state} in this project: ${where} turns it ${state} here.`
+}
+
+function switchCompanion(id: string, on: bool): CompanionSwitched uses files, shell, network, clock, random, screen, secrets {
+  const reason = extensionInstall.setSwitch(id, on, "everywhere", "board")
+  if (reason != "") {
+    return { state: "refused", reason }
+  }
+  for (const listener of switchListenersNow()) {
+    listener()
+  }
+  const now = extensionInstall.readSwitch(id)
+  if (now.on == on) {
+    return { state: "switched" }
+  }
+  return { state: "overridden", on: now.on, where: settings.getSettingsFilePathForSource("localSettings") ?? "this project's local settings" }
+}

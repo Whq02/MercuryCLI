@@ -47,6 +47,12 @@ function word(value: string): string | null {
   return value == "" ? null : value
 }
 
+const PANEL_GRACE_MS = 30000
+
+function evicted(seat: helmLanesModelTypes.CrewSeat, nowMs: int): bool {
+  return seat.state != "running" && seat.ended > 0 && nowMs >= seat.ended + PANEL_GRACE_MS
+}
+
 function tokensOf(seat: helmLanesModelTypes.CrewSeat): CrewmateTokens | null {
   if (seat.input + seat.output > 0 || seat.tokens > 0) {
     return { total: max(seat.spent, seat.input + seat.output), context: seat.tokens > 0 ? seat.tokens : null, input: seat.input, output: seat.output }

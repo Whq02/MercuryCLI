@@ -84,7 +84,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     responses: responses.start(),
     completions: completions.start(),
     generatecontent: generatecontent.start(),
-    interactions: interactions.start(),
+    interactions: interactions.startFor(r.maxOutput, wirecore.number(wirecore.parse(r.extra ?? ""), "promptTokens")),
     ollamachat: ollamachat.start(),
     connectwire: connectwire.start(),
     kirowire: kirowire.start(),
@@ -95,7 +95,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
   }
   let request = r
   request.model = target.model
-  request.history = target.wire == "anthropic" ? kept(r.history, target) : apiPlan.projectForFamily(kept(r.history, target))
+  request.history = target.wire == "anthropic" ? r.history : apiPlan.projectForFamily(kept(r.history, target))
   let pictured = true
   for (const turn of request.history) {
     for (const part of turn.parts) {

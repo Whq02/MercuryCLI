@@ -34,7 +34,8 @@ function gatewayHost(): string | null uses shell {
     return null
   }
   if (base == null || base == "") {
-    return null
+    const local = providers.localAnthropicGateway()
+    return local == "" ? null : local
   }
   const at = route.origin(base)
   if (at == null || at.host == "api.anthropic.com") {
@@ -90,7 +91,33 @@ function deferralWireFormFor(model: string): DeferralWireVerdict uses files, she
   if (capability == "text-append" && !textAppendAccepted(family, model)) {
     return { form: "text", why: "model-without-dynamic-tools" }
   }
+  if (family == "openai-compat") {
+    const engine = compatEngineOf(model)
+    if (engine?.dialect == "llamacpp") {
+      return { form: "text", why: "model-without-dynamic-tools" }
+    }
+    if (engine != null && (engine.hostPodId != null || SELF_HOSTED_DIALECTS.includes(engine.dialect ?? ""))) {
+      return { form: "text-append", why: "self-hosted-engine" }
+    }
+  }
   return { form: capability, why: "route-table" }
+}
+
+const SELF_HOSTED_DIALECTS = ["vllm", "sglang", "llamacpp", "ollama", "lmstudio"]
+
+type CompatEngine = { hostPodId: string | null, dialect: string | null }
+
+function compatEngineOf(model: string): CompatEngine | null uses files, shell {
+  const configured = compatEndpoints.configuredCompatEndpoints() catch {
+    return null
+  }
+  const resolved = compatAccounts.compatModelEndpointIn(model, configured)
+  if (resolved != null) {
+    return { hostPodId: resolved.endpoint.hostPodId ?? null, dialect: resolved.endpoint.dialect ?? null }
+  }
+  const name = compatAccounts.compatModelNames(model)?.name
+  const host = name == null ? null : keyHost.keyHosts().find(entry => entry.id == name)
+  return host == null ? null : { hostPodId: null, dialect: host.dialect ?? null }
 }
 
 function textAppendAccepted(family: string, model: string): bool uses shell {

@@ -55,3 +55,9 @@ function BigWordmark(): string[] {
 function wordmarkForm(columns: int, rows: int): "banner" | "compact" {
   return rows >= 34 && columns >= 48 ? "banner" : "compact"
 }
+
+function SessionMark(): string {
+  const accent = sessionAccentState.getSessionAccent()
+  const mark = critterData.critterDefForKey(accent.key).mark
+  return color.paint(mark.pre, accent.accentDeep) + color.paint(mark.core, accent.accent) + color.paint(mark.post, accent.accentDeep)
+}

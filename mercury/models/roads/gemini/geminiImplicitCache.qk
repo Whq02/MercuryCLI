@@ -1,0 +1,13 @@
+const GEMINI_IMPLICIT_CACHE_MODELS = ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"]
+
+function geminiImplicitCacheModel(model: string): bool {
+  return GEMINI_IMPLICIT_CACHE_MODELS.includes(model)
+}
+
+function geminiInteractionsReplayArguments(model: string, raw: string): string {
+  const parsed = wirecore.parse(raw == "" ? "{}" : raw)
+  if (parsed == null) {
+    return raw == "" ? "{}" : raw
+  }
+  return json.stringify(geminiImplicitCacheModel(model) ? hash.sortKeysDeep(parsed) : parsed)
+}

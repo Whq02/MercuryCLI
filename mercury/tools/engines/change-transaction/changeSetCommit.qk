@@ -128,8 +128,8 @@ function removeEmptyParents(made: string[]) uses files {
   }
 }
 
-function recoverChangeSetJournal(): recoveryOrchestrator.JournalRecoverySummary uses files, shell, clock {
-  let summary: recoveryOrchestrator.JournalRecoverySummary = { scanned: 0, rolledForward: [], compensated: [], waiting: [], unrecoverable: [] }
+function recoverChangeSetJournal(): operationJournal.JournalRecoverySummary uses files, shell, clock {
+  let summary: operationJournal.JournalRecoverySummary = { scanned: 0, rolledForward: [], compensated: [], waiting: [], unrecoverable: [] }
   for (const entry of listJournal()) {
     if (entry.kind != TEXT_CHANGE_SET_KIND) {
       continue

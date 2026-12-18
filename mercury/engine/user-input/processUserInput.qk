@@ -1,6 +1,6 @@
 type TurnStart = { blocked: string, block: string, stopped: bool, contexts: dialog.Part[], shown: string[] }
 
-function turnStartHooks(prompt: string, turnId: string, seat: string): TurnStart uses files, shell, clock, random {
+function turnStartHooks(prompt: string, turnId: string, seat: string): TurnStart uses files, shell, clock, random, screen {
   let fields: Map<string, json.Value> = new Map()
   fields.set("turn_id", turnId)
   fields.set("prompt", prompt)

@@ -1,0 +1,65 @@
+type Account = { name: string, uid: int, home: string, shell: string | null }
+
+function read(): Account uses shell, files {
+  const uid = shell.uid()
+  const system = files.system()
+  if (system == "windows") {
+    return { name: last(said(["whoami"]), "\\"), uid: -1, home: shell.env("USERPROFILE") ?? "", shell: null }
+  }
+  let row = system == "macos" ? directory(said(["/usr/bin/dscacheutil", "-q", "user", "-a", "uid", String(uid)])) : listed(passwd(), uid)
+  if (row.length < 7 && system == "linux") {
+    row = said(["getent", "passwd", String(uid)]).trim().split(":")
+  }
+  if (row.length < 7) {
+    return { name: shell.env("USER") ?? "", uid, home: shell.env("HOME") ?? "", shell: shell.env("SHELL") }
+  }
+  return { name: row[0], uid, home: row[5], shell: row[6] == "" ? null : row[6] }
+}
+
+function said(command: string[]): string uses shell {
+  try {
+    const out = shell.run(command, { timeout: 5000 })
+    return out.code == 0 ? out.stdout : ""
+  } catch (e: shell.NotStarted) {
+    return ""
+  } catch (e: shell.TimedOut) {
+    return ""
+  }
+}
+
+function passwd(): string uses files {
+  return files.read("/etc/passwd") catch (e: FileError) {
+    return ""
+  }
+}
+
+function listed(text: string, uid: int): string[] {
+  for (const line of text.split("\n")) {
+    const row = line.split(":")
+    if (row.length >= 7 && !line.startsWith("#") && row[2] == String(uid)) {
+      return row
+    }
+  }
+  return []
+}
+
+function directory(text: string): string[] {
+  let row = ["", "", "", "", "", "", ""]
+  let seen = 0
+  for (const line of text.split("\n")) {
+    const colon = line.indexOf(": ")
+    const key = colon < 0 ? "" : line.slice(0, colon)
+    const at = key == "name" ? 0 : key == "dir" ? 5 : key == "shell" ? 6 : -1
+    if (at >= 0) {
+      row[at] = line.slice(colon + 2, line.length)
+      seen += 1
+    }
+  }
+  return seen == 3 ? row : []
+}
+
+function last(text: string, mark: string): string {
+  const line = text.trim()
+  const at = line.lastIndexOf(mark)
+  return at < 0 ? line : line.slice(at + 1, line.length)
+}

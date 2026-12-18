@@ -48,14 +48,8 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool) uses 
 }
 
 function definitionWaits(definition: agentDefinition.AgentDefinition): string {
-  if (definition.hooks != null) {
-    return "hooks"
-  }
   if ((definition.mcpServers ?? []).length > 0 || (definition.requiredMcpServers ?? []).length > 0) {
     return "mcpServers"
-  }
-  if ((definition.skills ?? []).length > 0) {
-    return "skills"
   }
   return ""
 }
@@ -117,6 +111,11 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
       fail tools.Refused { why: prompts.worktreePreflightRefusal(capability.detail) }
     }
   }
+  const fanout = crewmateDefaults.crewmateConcurrencyCap(crewmateDoctrine.crewmateFanoutCap())
+  const runningAgents = crew.working()
+  if (runningAgents >= fanout.cap) {
+    fail tools.Refused { why: prompts.crewmateFanoutRefused(runningAgents, fanout.cap, fanout.source == "env" ? "MERCURY_AGENT_FANOUT_CAP" : "Crewmates at once in /config") }
+  }
   const leadModel = crew.leadSelector()
   const asked = input.model ?? ""
   const own = definition.model ?? crewmateDefaults.defaultCrewmateModel() ?? crewmateModel.INHERIT
@@ -160,8 +159,8 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   }
   const seatFolder = lane == null ? folder : lane.worktreePath
   const name = named != "" ? named : crew.brief(input.description)
+  const first = boardStore.wave() == ""
   boardSeam.opened()
-  const first = boardStore.seats().length <= 1
   boardStore.reserve(agentId, name, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
   const foreground = input.run_in_background != true && definition.background != true
   crew.defined(name, definition)

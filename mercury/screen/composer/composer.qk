@@ -1,3 +1,5 @@
+const CREWMATE_THINKING_KEY_MS = 8000
+const THINKING_TOGGLED_MS = 3000
 const ESCAPE_CLEAR_NOTIFICATION = "Press escape again to clear the input"
 const ESCAPE_CLEAR_NOTIFICATION_KEY = "escape-again-to-clear"
 const CLEARED_NOTIFICATION = "draft cleared \u{2014} \u{2191} brings it back"
@@ -9,7 +11,7 @@ type Raised = { top: int, rows: int }
 
 type View = { rows: string[], row: int, column: int, overlay: string[], raised: Raised | null }
 
-type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "used" | "sendNow" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript" | "route"
+type Act = "edit" | "order" | "thinking" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "used" | "sendNow" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript" | "route"
 
 type Pressed = { composer: useComposerState.Composer, act: Act, text: string, pastedContents?: Map<int, configSchema.PastedContent> }
 
@@ -28,6 +30,14 @@ function completed(c: useComposerState.Composer, files: fileSuggestions.Suggesti
   if (files[index].id.startsWith("channel-")) {
     const target = useTypeahead.acceptChannelTarget(c.input.text, c.input.at, files[index])
     return target == null ? { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } } : { ...c, input: { ...c.input, text: target.text, at: target.at, goal: -1 }, typeahead: useTypeahead.start() }
+  }
+  if (files[index].id.startsWith("slack-channel-")) {
+    const channel = useTypeahead.acceptSlackChannel(c.input.text, c.input.at, files[index])
+    return channel == null ? { ...c, typeahead: { ...c.typeahead, dismissedFor: c.input.text } } : { ...c, input: { ...c.input, text: channel.text, at: channel.at, goal: -1 }, typeahead: useTypeahead.start() }
+  }
+  if (files[index].id.startsWith("custom-title-")) {
+    const titled = useTypeahead.acceptCustomTitle(files[index])
+    return { ...c, input: { ...c.input, text: titled.text, at: titled.at, goal: -1 }, typeahead: { ...useTypeahead.start(), dismissedFor: titled.text } }
   }
   if (files[index].id.startsWith("dm-")) {
     const mention = useTypeahead.acceptCrewmate(c.input.text, c.input.at, files[index])
@@ -59,18 +69,8 @@ function view(c: useComposerState.Composer, facts: useComposerState.Facts, width
   }
   const shown = suggested(c, facts)
   const body = composerView.composerView(c, facts, width, height, shown.argumentHint, shown.ghost)
-  const overlay = shown.files.length > 0 ? ComposerFooterSuggestions.UnifiedSuggestions(shown.files, useTypeahead.selectedOf(c.typeahead, shown.files.length), width) : ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions, useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width, commandColumnOf(facts.commands))
+  const overlay = shown.files.length > 0 ? ComposerFooterSuggestions.UnifiedSuggestions(shown.files, useTypeahead.selectedOf(c.typeahead, shown.files.length), width) : ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions.map(item => ({ ...item, value: facts.commandValues.get(item.command.name) ?? "" })), useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width)
   return { rows: [...lead, ...body.rows], row: covered(c) || c.search.searching ? -1 : lead.length + body.row, column: body.column, overlay, raised: null }
-}
-
-function commandColumnOf(list: commands.Command[]): int {
-  let longest = 0
-  for (const command of list) {
-    if (!command.isHidden) {
-      longest = max(longest, commands.getCommandName(command).length)
-    }
-  }
-  return longest + 6
 }
 
 function opened(c: useComposerState.Composer, p: picker.Picker): useComposerState.Composer {
@@ -152,6 +152,9 @@ function surfaced(c: useComposerState.Composer, pressed: composerSurface.Pressed
   if (pressed.act == "action") {
     return invokeAction(next, pressed.text) ?? edited({ ...next, surface: composerSurface.unreachable(next.surface, pressed.text) })
   }
+  if (pressed.act == "thinking") {
+    return { composer: next, act: "thinking", text: pressed.text }
+  }
   if (pressed.act == "order") {
     return { composer: next, act: "order", text: pressed.text }
   }
@@ -172,6 +175,9 @@ function owned(c: useComposerState.Composer, action: string, facts: useComposerS
   }
   if (action == "chat:modelPicker") {
     return { composer: c, act: "submit", text: "/model" }
+  }
+  if (action == "chat:thinkingToggle") {
+    return thinkingToggled({ ...c, help: false }, facts)
   }
   if (action.startsWith("command:")) {
     return { composer: c, act: "submit", text: `/${action.slice(8)}` }
@@ -312,6 +318,14 @@ function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerSt
   if (!covered(c) && (chord.action == "chat:undo" || chord.action == "chat:redo")) {
     return rewound(c, chord.action == "chat:undo", facts.now)
   }
+  const routed = composerRouteInput.composerRouteInput(useComposerCompactFocus.settled(c, facts), key, chord.kind == "action" ? chord.action : "", facts)
+  c = routed.composer
+  switch (routed.route) {
+    case "consume":
+      return edited(c)
+    case "detail":
+      return { composer: c, act: "order", text: `${BackgroundTasksDialog.ORDER}${runsCommand.SUMMARY}` }
+  }
   const out = chord.kind == "action" ? acted(c, chord.action, facts) : keyed(c, key, chord.action, facts, columns, rows)
   if (out.act == "submit" && out.composer.input.text != c.input.text) {
     return { ...out, composer: { ...out.composer, buffer: useInputUndo.clearBuffer() } }
@@ -423,7 +437,12 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
       return edited({ ...c, typeahead: useTypeahead.moveSelection(c.typeahead, count, 1) })
     }
     if ((key.name == "tab" && !key.shift) || (key.name == "enter" && !key.shift && !key.alt)) {
-      return suggestions.length > 0 ? accept(c, suggestions, key.name == "enter", facts.now) : edited(completed(c, listed.files, useTypeahead.selectedOf(c.typeahead, count), key.name == "enter"))
+      if (suggestions.length > 0) {
+        return accept(c, suggestions, key.name == "enter", facts.now)
+      }
+      const picked = useTypeahead.selectedOf(c.typeahead, count)
+      const taken = completed(c, listed.files, picked, key.name == "enter")
+      return key.name == "enter" && listed.files[picked].id.startsWith("custom-title-") ? { composer: { ...taken, input: input.clear(taken.input) }, act: "submit", text: taken.input.text } : edited(taken)
     }
   }
   if (c.vim.enabled) {
@@ -464,7 +483,13 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
     case "historyUp":
       return edited(c.input.text.includes("\n") && c.input.at > c.input.text.indexOf("\n") ? c : recalled(c, useArrowKeyHistory.onHistoryUp(c.recall, c.input.text, c.pastedContents, c.mode, useComposerHistory.recallWidth(columns, facts.compact)), facts))
     case "historyDown":
-      return edited(c.input.text.includes("\n") && c.input.at <= c.input.text.lastIndexOf("\n") ? c : recalled(c, useArrowKeyHistory.onHistoryDown(c.recall, useComposerHistory.recallWidth(columns, facts.compact)), facts))
+      if (c.input.text.includes("\n") && c.input.at <= c.input.text.lastIndexOf("\n")) {
+        return edited(c)
+      }
+      if (c.recall.historyIndex == 0) {
+        return edited(composerRouteInput.composerHistoryDown(c, facts, 0))
+      }
+      return edited(recalled(c, useArrowKeyHistory.onHistoryDown(c.recall, useComposerHistory.recallWidth(columns, facts.compact)), facts))
     case "edit":
       const next = changed(c, { ...c.input, text: typedIn.text, at: typedIn.offset, goal: -1 })
       return edited(typedIn.cleared ? { ...next, mode: "prompt", help: false } : next)
@@ -575,4 +600,16 @@ function recalled(c: useComposerState.Composer, step: useArrowKeyHistory.Step, f
   }
   const notifications = step.searchHint ? notificationQueue.enqueueNotification(c.notifications, { key: "history-search-hint", text: KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("history:search", "Global", "ctrl+r", facts.system), "searches history", false), priority: "immediate", timeoutMs: Notifications.FOOTER_TEMPORARY_STATUS_TIMEOUT }, facts.now) : c.notifications
   return { ...c, recall: step.history, notifications, mode: entry.mode, help: false, pastedContents: entry.pastedContents, input: { ...c.input, text: entry.value, at: entry.cursor, goal: -1 } }
+}
+
+function thinkingToggled(c: useComposerState.Composer, facts: useComposerState.Facts): Pressed {
+  if (facts.commandCrewmateName != "") {
+    const key = shortcutFormat.getShortcutDisplay("chat:thinkingToggle", "Chat", "meta+t", facts.system)
+    return edited({ ...c, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "crewmate-thinking-key", text: crewmateWords.crewmateThinkingKeyWords(facts.commandCrewmateName, key), priority: "medium", timeoutMs: CREWMATE_THINKING_KEY_MS }, facts.now) })
+  }
+  const open = c.surface
+  if (open != null && open.kind == "thinkingToggle") {
+    return edited({ ...c, surface: null })
+  }
+  return edited({ ...c, surface: { kind: "thinkingToggle", toggle: ThinkingToggle.start(facts.thinkingEnabled) } })
 }

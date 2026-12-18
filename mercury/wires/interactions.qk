@@ -1,15 +1,32 @@
-type Step = { kind: string, id: string, name: string, seal: string, pieces: string[], open: bool }
+type Step = { kind: string, at: int, id: string, name: string, seal: string, sealFirst: bool, pieces: string[], open: bool, fields: Map<string, json.Value> }
 
-type Stream = { steps: Step[], status: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
+type Stream = { steps: Step[], status: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, asked: int, promptTokens: int }
 
 function body(r: dialog.Request): string {
+  const native = (r.deferral ?? "") == "gemini-native"
+  let deferredNames: string[] = []
+  for (const tool of r.tools) {
+    if (native && tool.deferred == true) {
+      deferredNames.push(tool.name)
+    }
+  }
   let out: string[] = ["{\"model\":"]
   json.quote(r.model, out)
   out.push(",\"input\":[")
   let names: Map<string, string> = new Map()
   let gap = ""
+  let open = ""
+  const note = native ? foldReloadNote(r.foldReloadNames ?? [], deferredNames) : null
+  if (note != null) {
+    enter(out, open, gap, "user_input")
+    out.push("{\"type\":\"text\",\"text\":")
+    json.quote(note, out)
+    out.push("}")
+  }
+  const chat = r.chatSystem
+  let reminder = chat == null || chat.sessionAs != "reminder" ? "" : chat.session
   for (const turn of r.history) {
-    let open = false
+    const own = turn.role == "assistant" ? "model_output" : "user_input"
     let shadow = ""
     for (const part of turn.parts) {
       const shadowed = shadow
@@ -17,14 +34,24 @@ function body(r: dialog.Request): string {
       switch (part.kind) {
         case "text":
           if (part.text != "") {
-            enter(out, open, gap, turn.role)
+            enter(out, open, gap, own)
             out.push("{\"type\":\"text\",\"text\":")
-            json.quote(part.text, out)
+            json.quote(own == "user_input" && reminder != "" ? `${reminder}\n\n${part.text}` : part.text, out)
             out.push("}")
+            if (own == "user_input") {
+              reminder = ""
+            }
           }
         case "image":
-          enter(out, open, gap, turn.role)
-          out.push("{\"type\":\"image\",\"mime_type\":")
+          enter(out, open, gap, "user_input")
+          out.push(part.media.startsWith("image/") ? "{\"type\":\"image\",\"mime_type\":" : "{\"type\":\"document\",\"mime_type\":")
+          json.quote(part.media, out)
+          out.push(",\"data\":")
+          json.quote(part.data, out)
+          out.push("}")
+        case "document":
+          enter(out, open, gap, "user_input")
+          out.push("{\"type\":\"document\",\"mime_type\":")
           json.quote(part.media, out)
           out.push(",\"data\":")
           json.quote(part.data, out)
@@ -37,7 +64,7 @@ function body(r: dialog.Request): string {
           names.set(part.id, part.name)
           if (shadowed == "" || shadowed != part.id) {
             place(out, open, gap)
-            call(part.id, part.name, part.text, "", out)
+            call(part.id, part.name, geminiImplicitCache.geminiInteractionsReplayArguments(r.model, part.text), geminiCodec.GEMINI_SKIP_SIGNATURE_VALIDATION, out)
           }
         case "result":
           place(out, open, gap)
@@ -53,62 +80,118 @@ function body(r: dialog.Request): string {
           out.push(part.failed ? ",\"is_error\":true}" : "}")
       }
     }
-    if (open) {
-      out.push("]}")
-    }
+  }
+  if (open != "") {
+    out.push("]}")
   }
   out.push("],\"stream\":true,\"store\":false")
-  if (dialog.instructions(r) != "") {
+  const system = chat == null ? dialog.instructions(r) : chat.system
+  if (system != "") {
     out.push(",\"system_instruction\":")
-    json.quote(dialog.instructions(r), out)
+    json.quote(system, out)
   }
-  for (let i = 0; i < r.tools.length; i += 1) {
-    out.push(i == 0 ? ",\"tools\":[{\"type\":\"function\",\"name\":" : ",{\"type\":\"function\",\"name\":")
-    json.quote(r.tools[i].name, out)
-    out.push(",\"description\":")
-    json.quote(r.tools[i].description, out)
-    out.push(",\"parameters\":")
-    out.push(r.tools[i].schema)
-    out.push(i + 1 == r.tools.length ? "}]" : "}")
+  if (r.tools.length > 0) {
+    let tools: string[] = []
+    if (native) {
+      tools.push("{\"type\":\"tool_search\"}")
+      for (const name of [...deferredNames].sorted()) {
+        const tool = r.tools.find(each => each.name == name)
+        if (tool != null) {
+          const hint = searchHint(tool.searchHint ?? "")
+          tools.push(`${declared(tool)},"defer_loading":true${hint == "" ? "" : `,"short_description":${json.stringify(hint)}`}}`)
+        }
+      }
+    }
+    for (const tool of r.tools) {
+      if (!deferredNames.includes(tool.name)) {
+        tools.push(`${declared(tool)}}`)
+      }
+    }
+    out.push(`,"tools":[${tools.join(",")}]`)
+  }
+  let config: string[] = []
+  if (r.maxOutput > 0) {
+    config.push(`"max_output_tokens":${r.maxOutput}`)
+  }
+  if (r.effort != "") {
+    config.push(`"thinking_level":${json.stringify(r.effort)}`)
+  }
+  if (wirecore.text(wirecore.parse(r.extra ?? ""), "thinking_summaries") == "auto") {
+    config.push("\"thinking_summaries\":\"auto\"")
   }
   const forced = r.toolChoiceWire ?? ""
   if (forced != "" && r.tools.length > 0) {
-    out.push(`,"tool_choice":${forced}`)
+    config.push(`"tool_choice":${forced}`)
   }
-  out.push(",\"generation_config\":{\"thinking_summaries\":\"auto\"")
-  if (r.maxOutput > 0) {
-    out.push(`,"max_output_tokens":${r.maxOutput}`)
-  }
-  if (r.effort != "") {
-    out.push(",\"thinking_level\":")
-    json.quote(r.effort, out)
-  }
-  out.push("}}")
+  out.push(`,"generation_config":{${config.join(",")}}}`)
   return out.join("")
 }
 
-function enter(mut out: string[], mut open: bool, mut gap: string, role: string) {
-  if (open) {
-    out.push(",")
-  } else {
-    out.push(gap)
-    out.push(role == "assistant" ? "{\"type\":\"model_output\",\"content\":[" : "{\"type\":\"user_input\",\"content\":[")
-    gap = ","
-    open = true
-  }
+function declared(tool: dialog.Tool): string {
+  const parameters = geminiCodec.codeAssistSchema(wirecore.parse(tool.schema == "" ? "{}" : tool.schema), geminiCodec.GEMINI_SCHEMA_GRAMMAR)
+  return `{"type":"function","name":${json.stringify(tool.name)}${tool.description == "" ? "" : `,"description":${json.stringify(tool.description)}`},"parameters":${json.stringify(parameters)}`
 }
 
-function place(mut out: string[], mut open: bool, mut gap: string) {
-  if (open) {
+function searchHint(text: string): string {
+  let words: string[] = []
+  let word = ""
+  for (const c of text.split("")) {
+    if (c == " " || c == "\n" || c == "\t" || c == "\r" || c == "\f" || c == "\v") {
+      if (word != "") {
+        words.push(word)
+      }
+      word = ""
+    } else {
+      word += c
+    }
+  }
+  if (word != "") {
+    words.push(word)
+  }
+  return words.join(" ")
+}
+
+function foldReloadNote(reloaded: string[], deferredNames: string[]): string | null {
+  if (deferredNames.length == 0 || reloaded.length == 0) {
+    return null
+  }
+  let names: string[] = []
+  for (const name of reloaded) {
+    if (deferredNames.includes(name) && !names.includes(name)) {
+      names.push(name)
+    }
+  }
+  if (names.length == 0) {
+    return null
+  }
+  return `Tools loaded before the fold (${names.sorted().join(", ")}) are deferred again after compaction; search for each before calling it.`
+}
+
+function enter(mut out: string[], mut open: string, mut gap: string, kind: string) {
+  if (open == kind) {
+    out.push(",")
+    return
+  }
+  if (open != "") {
     out.push("]}")
-    open = false
+  }
+  out.push(gap)
+  out.push(`{"type":"${kind}","content":[`)
+  gap = ","
+  open = kind
+}
+
+function place(mut out: string[], mut open: string, mut gap: string) {
+  if (open != "") {
+    out.push("]}")
+    open = ""
   }
   out.push(gap)
   gap = ","
 }
 
-function start(): Stream {
-  return { steps: [], status: "", done: false, usage: wirecore.unknown(), fault: null }
+function startFor(asked: int, promptTokens: int): Stream {
+  return { steps: [], status: "", done: false, usage: wirecore.unknown(), fault: null, asked, promptTokens }
 }
 
 function feed(mut state: Stream, e: events.Event): dialog.Event[] {
@@ -128,13 +211,14 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
     case "step.start":
       begin(state, out, index, wirecore.at(data, "step"))
     case "step.delta":
-      if (live(state, out, index)) {
+      if (index >= 0) {
         grow(state, out, index, wirecore.at(data, "delta"))
         tally(state, out, wirecore.at(wirecore.at(data, "metadata"), "total_usage"))
       }
     case "step.stop":
-      if (live(state, out, index)) {
-        close(state, out, index)
+      const stopped = slot(state, index)
+      if (stopped >= 0) {
+        close(state, out, stopped)
         tally(state, out, wirecore.at(data, "usage"))
       }
     case "interaction.completed":
@@ -145,66 +229,132 @@ function feed(mut state: Stream, e: events.Event): dialog.Event[] {
   return out
 }
 
-function live(mut state: Stream, mut out: dialog.Event[], index: int): bool {
-  if (index >= 0 && index < state.steps.length && state.steps[index].open) {
-    return true
+function slot(state: Stream, index: int): int {
+  for (let i = 0; i < state.steps.length; i += 1) {
+    if (state.steps[i].at == index && state.steps[i].open) {
+      return i
+    }
   }
-  failed(state, out, "protocol", "The provider sent a step event out of order.")
-  return false
+  return -1
+}
+
+function shownKind(type: string): string {
+  return type == "thought" || type == "model_output" || type == "function_call" || type == "tool_search_call" || type == "tool_search_result" ? type : ""
+}
+
+function deltaKind(type: string): string {
+  return type == "text" ? "model_output" : type == "arguments_delta" ? "function_call" : type == "thought_summary" || type == "thought_signature" ? "thought" : type == "tool_search_call" || type == "tool_search_result" ? type : ""
+}
+
+function withFields(mut fields: Map<string, json.Value>, given: json.Value) {
+  if (given == null || given.kind != "map") {
+    return
+  }
+  for (const [name, value] of given.map) {
+    if (name != "type" && !(name == "signature" && value != null && value.kind == "string" && value == "")) {
+      fields.set(name, value)
+    }
+  }
+}
+
+function open(mut state: Stream, mut out: dialog.Event[], index: int, kind: string, step: json.Value): int {
+  const seal = kind == "thought" || kind == "function_call" ? wirecore.text(step, "signature") : ""
+  let fields: Map<string, json.Value> = new Map()
+  if (kind == "tool_search_call" || kind == "tool_search_result") {
+    withFields(fields, step)
+  }
+  const id = wirecore.text(step, "id")
+  const name = wirecore.text(step, "name")
+  state.steps.push({ kind, at: index, id, name, seal, sealFirst: seal != "", pieces: [], open: true, fields })
+  const at = state.steps.length - 1
+  if (kind == "function_call") {
+    out.push(wirecore.event("call_start", at, id, name, ""))
+    const lead = wirecore.at(step, "arguments")
+    if (lead != null && lead.kind == "map" && lead.map.size > 0) {
+      add(state, out, at, "arguments", json.stringify(lead))
+    }
+  }
+  return at
 }
 
 function begin(mut state: Stream, mut out: dialog.Event[], index: int, step: json.Value) {
-  if (index != state.steps.length) {
-    failed(state, out, "protocol", "The provider sent a step event out of order.")
+  const type = wirecore.text(step, "type")
+  const kind = shownKind(type)
+  if (index < 0 || step == null || kind == "") {
+    failed(state, out, "protocol", `Gemini returned a step this chat cannot display (${type == "" ? "undefined" : type})`)
     return
   }
-  const kind = wirecore.text(step, "type")
-  const id = wirecore.text(step, "id")
-  const name = wirecore.text(step, "name")
-  state.steps.push({ kind: kind, id: id, name: name, seal: wirecore.text(step, "signature"), pieces: [], open: true })
-  if (kind == "function_call") {
-    out.push(wirecore.event("call_start", index, id, name, ""))
-    const lead = wirecore.at(step, "arguments")
-    if (lead != null && lead.kind == "map" && lead.map.size > 0) {
-      add(state, out, index, "arguments", json.stringify(lead))
-    }
+  if (slot(state, index) >= 0) {
+    return
   }
+  const at = open(state, out, index, kind, step)
   const shown = kind == "model_output" ? "text" : kind == "thought" ? "thinking" : ""
   if (shown != "") {
     for (const item of wirecore.list(step, kind == "thought" ? "summary" : "content")) {
-      add(state, out, index, shown, wirecore.text(item, "text"))
+      add(state, out, at, shown, wirecore.text(item, "text"))
     }
   }
 }
 
 function grow(mut state: Stream, mut out: dialog.Event[], index: int, delta: json.Value) {
-  switch (state.steps[index].kind) {
-    case "model_output":
-      add(state, out, index, "text", wirecore.text(delta, "text"))
-    case "thought":
-      add(state, out, index, "thinking", wirecore.text(wirecore.at(delta, "content"), "text"))
-    case "function_call":
-      add(state, out, index, "arguments", wirecore.text(delta, "arguments"))
+  const type = wirecore.text(delta, "type")
+  if (delta == null || type == "text_annotation_delta") {
+    return
   }
-  const seal = wirecore.text(delta, "signature")
-  if (seal != "") {
-    state.steps[index].seal = seal
+  const kind = deltaKind(type)
+  if (kind == "") {
+    failed(state, out, "protocol", `Gemini returned content this chat cannot display (${type == "" ? "undefined" : type})`)
+    return
+  }
+  let at = slot(state, index)
+  if (at < 0) {
+    at = open(state, out, index, kind, kind == "tool_search_call" || kind == "tool_search_result" ? wirecore.parse(`{"type":${json.stringify(type)}}`) : null)
+  }
+  const step = state.steps[at]
+  if (step.kind == "tool_search_call" || step.kind == "tool_search_result") {
+    if (step.kind == type) {
+      let fields = step.fields
+      withFields(fields, delta)
+      state.steps[at].fields = fields
+    }
+    return
+  }
+  if (type == "thought_signature") {
+    const seal = wirecore.text(delta, "signature")
+    if (seal != "" && step.kind != "model_output") {
+      state.steps[at].seal = seal
+    }
+    return
+  }
+  if (type == "thought_summary" && step.kind == "thought") {
+    add(state, out, at, "thinking", wirecore.text(wirecore.at(delta, "content"), "text"))
+  } else if (type == "text" && step.kind == "model_output") {
+    add(state, out, at, "text", wirecore.text(delta, "text"))
+  } else if (type == "arguments_delta" && step.kind == "function_call") {
+    add(state, out, at, "arguments", wirecore.text(delta, "arguments"))
   }
 }
 
-function add(mut state: Stream, mut out: dialog.Event[], index: int, kind: string, piece: string) {
+function add(mut state: Stream, mut out: dialog.Event[], at: int, kind: string, piece: string) {
   if (piece != "") {
-    state.steps[index].pieces.push(piece)
-    out.push(wirecore.event(kind, index, "", "", piece))
+    state.steps[at].pieces.push(piece)
+    out.push(wirecore.event(kind, at, "", "", piece))
   }
 }
 
-function close(mut state: Stream, mut out: dialog.Event[], index: int) {
-  state.steps[index].open = false
-  const step = state.steps[index]
-  if (step.kind == "function_call") {
-    out.push(wirecore.event("call_stop", index, step.id, step.name, object(step.pieces.join(""))))
+function close(mut state: Stream, mut out: dialog.Event[], at: int) {
+  state.steps[at].open = false
+  const step = state.steps[at]
+  if (step.kind != "function_call") {
+    return
   }
+  for (let i = 0; i < at; i += 1) {
+    if (state.steps[i].kind == "function_call" && state.steps[i].id == step.id) {
+      failed(state, out, "protocol", "Gemini repeated a function call id")
+      return
+    }
+  }
+  out.push(wirecore.event("call_stop", at, step.id, step.name, object(step.pieces.join(""))))
 }
 
 function complete(mut state: Stream, mut out: dialog.Event[], interaction: json.Value) {
@@ -232,21 +382,9 @@ function complete(mut state: Stream, mut out: dialog.Event[], interaction: json.
 
 function tally(mut state: Stream, mut out: dialog.Event[], usage: json.Value) {
   if (usage != null && usage.kind == "map") {
-    const output = wirecore.number(usage, "total_output_tokens")
-    const reasoning = later(wirecore.number(usage, "total_thought_tokens"), state.usage.reasoning)
-    state.usage = {
-      input: later(wirecore.number(usage, "total_input_tokens"), state.usage.input),
-      output: output < 0 ? state.usage.output : output + (reasoning < 0 ? 0 : reasoning),
-      cached: later(wirecore.number(usage, "total_cached_tokens"), state.usage.cached),
-      reasoning: reasoning,
-      total: wirecore.number(usage, "total_tokens"), written: -1
-    }
+    state.usage = geminiInteractionsUsage.geminiInteractionsUsage(usage, state.steps.map(step => step.kind), state.asked, state.promptTokens)
     out.push({ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null })
   }
-}
-
-function later(seen: int, was: int): int {
-  return seen < 0 ? was : seen
 }
 
 function failed(mut state: Stream, mut out: dialog.Event[], kind: string, message: string) {
@@ -282,12 +420,17 @@ function finish(state: Stream): dialog.Reply {
     } else if (sound && step.kind == "thought" && (step.seal != "" || whole != "")) {
       reply.parts.push(dialog.thinking("", thought(step)))
     } else if (sound && step.kind == "function_call" && state.status == "requires_action") {
-      if (step.seal != "") {
-        let replay: string[] = []
-        call(step.id, step.name, whole, step.seal, replay)
-        reply.parts.push(dialog.thinking(step.id, replay.join("")))
-      }
+      let replay: string[] = []
+      call(step.id, step.name, object(whole), step.seal, replay)
+      reply.parts.push(dialog.thinking(step.id, replay.join("")))
       reply.parts.push(dialog.call(step.id, step.name, object(whole)))
+    } else if (sound && (step.kind == "tool_search_call" || step.kind == "tool_search_result")) {
+      let native: Map<string, json.Value> = new Map()
+      native.set("type", step.kind)
+      for (const [name, value] of step.fields) {
+        native.set(name, value)
+      }
+      reply.parts.push(dialog.thinking("", json.stringify(native)))
     }
   }
   return reply
@@ -295,11 +438,16 @@ function finish(state: Stream): dialog.Reply {
 
 function thought(step: Step): string {
   let out: string[] = ["{\"type\":\"thought\""]
-  sign(step.seal, out)
-  for (let i = 0; i < step.pieces.length; i += 1) {
-    out.push(i == 0 ? ",\"summary\":[{\"type\":\"text\",\"text\":" : ",{\"type\":\"text\",\"text\":")
-    json.quote(step.pieces[i], out)
-    out.push(i + 1 == step.pieces.length ? "}]" : "}")
+  if (step.sealFirst) {
+    sign(step.seal, out)
+  }
+  if (step.pieces.length > 0) {
+    out.push(",\"summary\":[{\"type\":\"text\",\"text\":")
+    json.quote(step.pieces.join(""), out)
+    out.push("}]")
+  }
+  if (!step.sealFirst) {
+    sign(step.seal, out)
   }
   out.push("}")
   return out.join("")
@@ -311,7 +459,8 @@ function call(id: string, name: string, args: string, seal: string, mut out: str
   out.push(",\"name\":")
   json.quote(name, out)
   out.push(",\"arguments\":")
-  out.push(object(args))
+  const parsed = wirecore.parse(object(args))
+  out.push(parsed == null ? object(args) : json.stringify(parsed))
   sign(seal, out)
   out.push("}")
 }

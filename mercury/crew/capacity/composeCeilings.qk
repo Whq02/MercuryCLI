@@ -1,0 +1,15 @@
+function liveSeats(): int uses files, shell, clock {
+  const facts = capacityCheck.seatCeilingFacts()
+  if (facts.source == "operator") {
+    return max(1, facts.seats)
+  }
+  return max(1, capacityCheck.stampedSeats() ?? facts.seats)
+}
+
+function refreshGovernorCeilings(): int uses files, shell, clock {
+  const seats = liveSeats()
+  if (seats != governor.governorCeilings()) {
+    governor.setGovernorCeilings(seats)
+  }
+  return governor.governorCeilings()
+}

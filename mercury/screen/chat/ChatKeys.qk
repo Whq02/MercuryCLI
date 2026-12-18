@@ -3,8 +3,9 @@ const HELD = 30
 const IDLE = 250
 const CREW = 80
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
+const SUSPEND_NOTICE = "\nMercury suspended \u{2014} `fg` brings it back (ctrl+z suspends, ctrl+_ undoes input)\n"
 
-function advance(mut s: chat.Screen, bytes: string, now: int): int uses screen {
+function advance(mut s: chat.Screen, bytes: string, now: int): int uses screen, clock {
   press(s, bytes, now)
   useTurnEndPing.fire(s, now)
   renderer.paint(s, now)
@@ -35,7 +36,7 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
   }
 }
 
-function heard(mut s: chat.Screen, event: dialog.Event, now: int) uses screen {
+function heard(mut s: chat.Screen, event: dialog.Event, now: int) uses screen, clock {
   let live = s.state.live
   streamToScreen.handle(live, event, now)
   s.state.live = live
@@ -82,6 +83,14 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
       if (heard.name == "focus") {
         s.previous = { ...s.previous, rows: repeat("", s.previous.rows.length) }
       }
+      continue
+    }
+    if (heard.name == "continue") {
+      s.continued = true
+      continue
+    }
+    if (rootStopContinue.isSuspendKey(heard, s.system)) {
+      s.suspending = true
       continue
     }
     s.interacted = now
@@ -272,6 +281,10 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
         s.imaging = { kind: "paths", text: pressed.text }
       case "shellComplete":
         s.completing = { input: pressed.text, at: s.state.composer.input.at }
+      case "thinking":
+        const enabled = pressed.text == ThinkingToggle.ENABLED
+        s.state.thinkingEnabled = enabled
+        s.state.composer.notifications = notificationQueue.enqueueNotification(s.state.composer.notifications, { key: "thinking-toggled-hotkey", text: enabled ? "Thinking on" : "Thinking off", color: enabled ? "suggestion" : "subtle", priority: "high", timeoutMs: composer.THINKING_TOGGLED_MS }, s.state.now)
       case "cycleMode":
         s.state.permissionMode = getNextPermissionMode.getNextPermissionMode(s.state.permissionMode, s.state.sovereignAvailable, s.state.flowAvailable)
       case "transcript":

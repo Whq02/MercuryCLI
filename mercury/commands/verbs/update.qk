@@ -60,8 +60,8 @@ function ok(text: string): int uses screen {
   return 0
 }
 
-function bad(text: string): int uses screen {
-  screen.error(text)
+function bad(reinstall: string, text: string): int uses screen {
+  screen.error(`${text}\n${reinstall}`)
   return 1
 }
 
@@ -76,7 +76,7 @@ function textOrNull(text: string | null): json.Value {
   return text
 }
 
-function statusJson(status: updateService.ChannelStatus, provenance: Provenance): json.Value {
+function statusJson(status: updateService.ChannelStatus, provenance: Provenance): Map<string, json.Value> {
   const access: Map<string, json.Value> = { state: status.access.state, road: status.access.road, note: status.access.note, remedy: status.access.remedy }
   const record: Map<string, json.Value> = { kind: provenance.kind, activeRoot: provenance.activeRoot }
   let present: json.Value[] = []
@@ -87,7 +87,7 @@ function statusJson(status: updateService.ChannelStatus, provenance: Provenance)
   return out
 }
 
-function checkJson(check: updateService.CheckOutcome): json.Value {
+function checkJson(check: updateService.CheckOutcome): Map<string, json.Value> {
   const out: Map<string, json.Value> = { mode: "check", state: check.state, installed: check.installed, tag: check.tag, version: check.version, assetName: check.assetName, channelRepo: check.channelRepo, road: check.road, note: check.note }
   return out
 }
@@ -95,6 +95,14 @@ function checkJson(check: updateService.CheckOutcome): json.Value {
 function emitJson(value: json.Value, code: int): int uses screen {
   screen.print(slowOperations.jsonStringify(value, 1))
   return code
+}
+
+function emitUpdateJson(value: Map<string, json.Value>, code: int, reinstall: string): int uses screen {
+  let out = value
+  if (code != 0) {
+    out.set("reinstallCommand", reinstall)
+  }
+  return emitJson(out, code)
 }
 
 function moveDaemonAfterUpdate(): handshake.DaemonMoveReceipt uses files, shell, network, clock, random, screen, secrets {
@@ -129,19 +137,20 @@ function updateAction(rest: string[]): int uses files, shell, network, clock, ra
 function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, asJson: bool): int uses files, shell, network, clock, random, screen, secrets {
   const roots = installLayout.resolveLayoutRoots()
   const provenance = resolveInstallProvenance(roots)
+  const reinstall = updateRemedy.updateReinstallCommand(shell.program())
   const sourceCheckout = provenance.kind == "development" && installLayout.readCurrentVersionState(roots).state == "absent"
   const sourceCheckoutReason = `this Mercury is a source checkout at ${provenance.activeRoot} and no managed install lives under ${roots.versionsDir}; \`${cli()} update\` manages installs made by \`${cli()} install\` or the install script`
   const sourceCheckoutRemedy = "rebuild it with `git pull && ./build`"
   const picked = [check, status, rollback].filter(on => on).length
   if (picked > 1) {
-    screen.error(`${cli()} update: --check, --status and --rollback are mutually exclusive`)
+    screen.error(`${cli()} update: --check, --status and --rollback are mutually exclusive\n${reinstall}`)
     return 2
   }
   const progress = asJson ? quietProgress : progressToStderr
   if (status) {
     const read = updateService.channelStatus(roots)
     if (asJson) {
-      return emitJson(statusJson(read, provenance), read.installedPointer == "unreadable" ? 1 : 0)
+      return emitUpdateJson(statusJson(read, provenance), read.installedPointer == "unreadable" ? 1 : 0, reinstall)
     }
     const installedLine = read.installedPointer == "ok" ? read.installedVersion ?? "" : read.installedPointer == "absent" ? "(no managed install)" : read.installedPointer == "empty" ? "(pointer file empty \u{2014} edit <versions>/current.txt to the active version)" : "(pointer file unreadable \u{2014} fix permissions on <versions>/current.txt)"
     const lines = [
@@ -155,23 +164,23 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
       `channel:           ${read.channelRepo} (GitHub releases \u{2014} read anonymously, or through gh when it is signed in)`,
       `channel access:    ${accessWords(read.access)}`,
     ]
-    return read.installedPointer == "unreadable" ? bad(lines.join("\n")) : ok(lines.join("\n"))
+    return read.installedPointer == "unreadable" ? bad(reinstall, lines.join("\n")) : ok(lines.join("\n"))
   }
   if (rollback) {
     if (sourceCheckout) {
-      return bad(`rollback refused: ${sourceCheckoutReason}\n  a checkout has no earlier version to return to \u{2014} ${sourceCheckoutRemedy}, or check out an earlier commit`)
+      return bad(reinstall, `rollback refused: ${sourceCheckoutReason}\n  a checkout has no earlier version to return to \u{2014} ${sourceCheckoutRemedy}, or check out an earlier commit`)
     }
     const rolled = updateService.performRollback(roots, progress)
     if (rolled.state == "rolled-back") {
       installLayout.settleShim(roots, false)
       return ok(`rolled back: ${rolled.from ?? "(unknown)"} \u{2192} ${rolled.to}\nthe newer version stays under the versions directory for diagnosis; \`${cli()} update\` reinstalls it\n${moveDaemonAfterUpdate().line}\n${OPEN_WINDOWS_LINE}`)
     }
-    return bad(`rollback refused: ${rolled.reason}\n  ${rolled.remedy}`)
+    return bad(reinstall, `rollback refused: ${rolled.reason}\n  ${rolled.remedy}`)
   }
   if (check) {
     const found = updateService.checkForUpdate(roots, progress)
     if (asJson) {
-      return emitJson(checkJson(found), found.state == "update-available" || found.state == "current" || found.state == "no-releases" ? 0 : 1)
+      return emitUpdateJson(checkJson(found), found.state == "update-available" || found.state == "current" || found.state == "no-releases" ? 0 : 1, reinstall)
     }
     const thisMercury = provenance.kind != "managed" ? `\n  this Mercury: ${provenanceStatusWords(provenance)}` : ""
     switch (found.state) {
@@ -184,19 +193,19 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
       case "no-releases":
         return ok(`no releases found on ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)}); installed: ${found.installed}${thisMercury}`)
       case "access-unavailable":
-        return bad(`update check unavailable: ${found.access?.note ?? ""}\n  ${found.access?.remedy ?? ""}`)
+        return bad(reinstall, `update check unavailable: ${found.access?.note ?? ""}\n  ${found.access?.remedy ?? ""}`)
       case "unsupported-platform":
-        return bad(`update check unavailable: ${found.note}`)
+        return bad(reinstall, `update check unavailable: ${found.note}`)
       case "malformed-release":
-        return bad(`update check refused: ${found.note}`)
+        return bad(reinstall, `update check refused: ${found.note}`)
       case "invalid-installed-version":
-        return bad(`installed version "${found.installed}" is not a channel version (v<major>.<minor>.<patch>-<label>.<n>) \u{2014} this build cannot compare against the channel`)
+        return bad(reinstall, `installed version "${found.installed}" is not a channel version (v<major>.<minor>.<patch>-<label>.<n>) \u{2014} this build cannot compare against the channel`)
       default:
-        return bad(`update check refused: the current-version pointer is unreadable (${found.note})\n  fix permissions on <versions>/current.txt \u{2014} Mercury never guesses through filesystem damage`)
+        return bad(reinstall, `update check refused: the current-version pointer is unreadable (${found.note})\n  fix permissions on <versions>/current.txt \u{2014} Mercury never guesses through filesystem damage`)
     }
   }
   if (sourceCheckout) {
-    return bad(`update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)
+    return bad(reinstall, `update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)
   }
   const result = updateService.performUpdate(roots, progress, allowUnsigned)
   const installCurrent = result.state == "updated" || (result.state == "no-update" && result.check != null && result.check.state == "current")
@@ -204,7 +213,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
   const shellCommand = installCurrent ? installPath.commandOnPath(roots) : null
   if (asJson) {
     const out: Map<string, json.Value> = { mode: "update", state: result.state, stage: result.stage, reason: result.reason, remedy: result.remedy, from: result.from, to: result.to, road: result.road, signature: result.signature, receiptPath: textOrNull(result.receiptPath) }
-    return emitJson(out, result.state == "updated" || (result.state == "no-update" && result.check != null && (result.check.state == "current" || result.check.state == "no-releases")) ? 0 : 1)
+    return emitUpdateJson(out, result.state == "updated" || (result.state == "no-update" && result.check != null && (result.check.state == "current" || result.check.state == "no-releases")) ? 0 : 1, reinstall)
   }
   switch (result.state) {
     case "updated": {
@@ -217,7 +226,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     case "no-update": {
       const found = result.check
       if (found == null) {
-        return bad("update did not run")
+        return bad(reinstall, "update did not run")
       }
       switch (found.state) {
         case "current":
@@ -225,26 +234,26 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
         case "no-releases":
           return ok(`no releases found on ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)}); installed: ${found.installed}`)
         case "access-unavailable":
-          return bad(`update unavailable: ${found.access?.note ?? ""}\n  ${found.access?.remedy ?? ""}`)
+          return bad(reinstall, `update unavailable: ${found.access?.note ?? ""}\n  ${found.access?.remedy ?? ""}`)
         case "unsupported-platform":
-          return bad(`update unavailable: ${found.note}`)
+          return bad(reinstall, `update unavailable: ${found.note}`)
         case "malformed-release":
-          return bad(`update refused: ${found.note}`)
+          return bad(reinstall, `update refused: ${found.note}`)
         case "invalid-installed-version":
-          return bad(`installed version "${found.installed}" is not a channel version (v<major>.<minor>.<patch>-<label>.<n>)`)
+          return bad(reinstall, `installed version "${found.installed}" is not a channel version (v<major>.<minor>.<patch>-<label>.<n>)`)
         case "pointer-unreadable":
-          return bad(`update refused: the current-version pointer is unreadable (${found.note})\n  fix permissions on <versions>/current.txt \u{2014} Mercury never guesses through filesystem damage`)
+          return bad(reinstall, `update refused: the current-version pointer is unreadable (${found.note})\n  fix permissions on <versions>/current.txt \u{2014} Mercury never guesses through filesystem damage`)
         default:
-          return bad("update did not run")
+          return bad(reinstall, "update did not run")
       }
     }
     case "refused": {
       const receiptLine = result.receiptPath != null ? `\n  receipt: ${result.receiptPath}` : ""
-      return bad(`update refused at ${result.stage}: ${result.reason}\n  ${result.remedy}${result.retryable ? " (retry is appropriate)" : ""}${receiptLine}\nthe active installation was not changed`)
+      return bad(reinstall, `update refused at ${result.stage}: ${result.reason}\n  ${result.remedy}${result.retryable ? " (retry is appropriate)" : ""}${receiptLine}\nthe active installation was not changed`)
     }
     default: {
       const receiptLine = result.receiptPath != null ? `\n  receipt: ${result.receiptPath}` : ""
-      return bad(`update failed at ${result.stage} and the previous version was restored automatically\n  reason: ${result.reason}\n  active version: ${result.activeVersion}${receiptLine}`)
+      return bad(reinstall, `update failed at ${result.stage} and the previous version was restored automatically\n  reason: ${result.reason}\n  active version: ${result.activeVersion}${receiptLine}`)
     }
   }
 }

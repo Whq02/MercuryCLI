@@ -1,3 +1,5 @@
+const PR_STATUS_POLL_MS = 60000
+const PR_STATUS_IDLE_MS = 1000
 const NAP = 20
 const LISTEN = 500
 const METER = 250
@@ -82,6 +84,8 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   watch()
   follow()
   index()
+  pullRequests()
+  suggest()
   hint()
   quietUpdateNotice.scheduleQuietUpdateNotice()
   recents(focusedConnector.conversationIdHere())
@@ -129,6 +133,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       return chatting.status
     }
     if (ran == "done") {
+      chat.adviseShown(adviseWords())
       chat.unstashed()
       chat.repaint(clock.now())
       continue
@@ -193,7 +198,7 @@ function waitingOn(turn: streamToScreen.Live): streamToScreen.Live | null {
 
 function wokenLines(route: string, now: int) uses files, shell {
   for (const wake of sessionScheduleBridge.takeDueLocalWakes(now)) {
-    const step = localWake.localWakeStep(laneWall.sessionLaneWall(route, now), now, transcriptMessages.iso(now), null, wake.facts)
+    const step = localWake.localWakeStep(laneWall.sessionLaneWall(route, now), now, dates.iso(now), null, wake.facts)
     if (step.step == "wait") {
       sessionScheduleBridge.armLocalWake(max(1, (step.delayMs + 999) / 1000), wake.prompt, wake.facts, now)
     } else {
@@ -265,6 +270,10 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
         chat.toast({ key: "send-now", text: words.text, wayOut: words.wayOut, priority: "immediate" }, clock.now())
       }
     }
+    if (chat.suspendAsked()) {
+      instanceStopContinue.stopChatForSuspend()
+    }
+    daemonCommand.tick(clock.now())
     if (chat.backgroundAsked()) {
       const receipt = focusedConnector.backgroundShell()
       if (receipt.outcome != "applied") {
@@ -422,10 +431,19 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   let state = AppStateStore.getDefaultAppState()
   state.model = selector
   state.effort = truth.supportsEffort ? truth.label : ""
+  const seat = focusedConnector.focusedSessionId()
+  if (seat != "") {
+    const facts = daemonConnector.modelFacts(seat)
+    state.model = facts.effective
+    state.effort = facts.effort ?? ""
+  }
   state.system = files.system()
   state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
   state.shiftEnter = composerConfig.supportsShiftEnter()
   state.commands = commands.getCommands(filesCwd.getOriginalCwd())
+  state.prFooter = globalConfig.getGlobalConfig().prStatusFooterEnabled != false
+  state.thinkingEnabled = thinking.shouldEnableThinkingByDefault()
+  state.advise = adviseWords()
   state.depth = compositor.depth()
   messagesMarkdown.detect()
   SystemAPIErrorMessage.detect()
@@ -535,6 +553,76 @@ function hinting(): int uses shell, screen, clock {
   return 0
 }
 
+door function suggest(): int uses files, shell, screen, clock, random, network, secrets {
+  return jobs.kept(spawn suggesting())
+}
+
+function suggesting(): int uses files, shell, screen, clock, random, network, secrets {
+  while (chat.alive()) {
+    const command = fileSuggestions.activeFileSuggesterCommand()
+    fileSuggestions.noteSuggester(command)
+    const query = command == "" ? null : fileSuggestions.suggesterClaimed()
+    if (query != null) {
+      fileSuggestions.suggesterSettled(query, fileSuggestions.runFileSuggester(command, query, clock.now()))
+      chat.repaint(clock.now())
+    }
+    const titled = typeaheadLadder.titleClaimed()
+    if (titled != null) {
+      typeaheadLadder.titleSettled(titled, typeaheadLadder.customTitleItems(titled, clock.now()))
+      chat.repaint(clock.now())
+    }
+    const channel = slackChannelSuggestions.claimed()
+    if (channel != null) {
+      slackChannelSuggestions.settled(channel, slackChannelSuggestions.fetchSlackChannels(channel))
+      chat.repaint(clock.now())
+    }
+    clock.sleep(INDEX)
+  }
+  return 0
+}
+
+door function pullRequests(): int uses files, shell, screen, clock {
+  return jobs.kept(spawn pacingPullRequests())
+}
+
+function pacingPullRequests(): int uses files, shell, screen, clock {
+  const cwd = processState.getOriginalCwd()
+  let askedFor = ""
+  let askedAt = -1
+  let shown: ghPrStatus.PrStatus | null = null
+  while (chat.alive()) {
+    if (!chat.prWanted()) {
+      clock.sleep(PR_STATUS_IDLE_MS)
+      continue
+    }
+    const here = gitFilesystem.getCachedBranch(cwd)
+    if (here != askedFor) {
+      askedFor = here
+      if (shown != null || askedAt >= 0) {
+        askedAt = -1
+        shown = null
+        chat.prSeen(null)
+        chat.repaint(clock.now())
+      }
+    }
+    if (askedAt < 0 || clock.now() - askedAt >= PR_STATUS_POLL_MS) {
+      askedAt = clock.now()
+      const found = ghPrStatus.fetchPrStatus(cwd)
+      if (gitFilesystem.getCachedBranch(cwd) != here) {
+        askedAt = -1
+        continue
+      }
+      if ((shown == null ? -1 : shown.number) != (found == null ? -1 : found.number) || (shown == null ? "" : shown.reviewState) != (found == null ? "" : found.reviewState)) {
+        shown = found
+        chat.prSeen(found)
+        chat.repaint(clock.now())
+      }
+    }
+    clock.sleep(PR_STATUS_IDLE_MS)
+  }
+  return 0
+}
+
 door function index(): int uses files, shell, screen, clock {
   return jobs.kept(spawn indexing())
 }
@@ -588,4 +676,13 @@ function typed(): string | null uses screen, clock {
 function nap(): int uses clock {
   clock.sleep(NAP)
   return 0
+}
+
+function adviseWords(): string uses files, shell {
+  const words = advisorSettings.advisorChipWords(advisorSettings.advisorFacts())
+  if (words == null) {
+    return "off"
+  }
+  const prefix = "advisor \u{b7} "
+  return words.startsWith(prefix) ? words.slice(prefix.length) : words
 }

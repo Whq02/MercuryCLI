@@ -23,6 +23,7 @@ function initialize(params: json.Value): json.Value uses files, shell, screen, n
     fileHistory.requestFileCheckpoints(checkpoints)
   }
   runnerRows.arm(runnerPorts.state().sessionId, params.capabilities.partial_rows)
+  runnerRows.armHookRows()
   const live = runnerPorts.state()
   const answer = runnerMethods.initializeResultOf(live.awaitingClaim ? null : live.sessionId, { capture: fileHistory.fileHistoryEnabled(), source: fileHistory.fileCheckpointSource() }, product.MERCURY_VERSION, shell.self())
   if (offer == null || offer.kind != "bool" || !offer.bool || answer == null || answer.kind != "map") {

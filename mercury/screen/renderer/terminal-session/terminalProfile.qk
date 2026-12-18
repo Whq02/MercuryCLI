@@ -1,0 +1,110 @@
+const TERMINAL_PROFILE_VERSION = 1
+
+const CONPTY_MIN_BUILD = 17763
+
+type ProfileRequirement = "required" | "recommended"
+
+type ProfileCheckResult = { id: string, label: string, requirement: ProfileRequirement, ok: bool, evidence: string, remediation: string }
+
+type TerminalProfileResolution = { version: int, verdict: "full" | "capable" | "unsupported", kind: string, checks: ProfileCheckResult[] }
+
+function isConptyEraBuild(release: string): bool {
+  const parts = release.split(".")
+  if (parts.length < 3) {
+    return false
+  }
+  const major = int(parts[0])
+  const build = capabilities.leading(parts[2])
+  if (major == null || parts[2] == "" || parts[2].charCodeAt(0) < 48 || parts[2].charCodeAt(0) > 57) {
+    return false
+  }
+  if (major > 10) {
+    return true
+  }
+  return major == 10 && build >= CONPTY_MIN_BUILD
+}
+
+function nodePlatform(system: string): string {
+  return system == "windows" ? "win32" : system == "macos" ? "darwin" : system
+}
+
+function set(name: string): bool uses shell {
+  return (shell.env(name) ?? "") != ""
+}
+
+function resolveTerminalProfile(): TerminalProfileResolution uses files, shell, screen {
+  const system = files.system()
+  const platform = nodePlatform(system)
+  const windows = system == "windows"
+  const isTTY = screen.isTerminal()
+  let checks: ProfileCheckResult[] = []
+  checks.push({ id: "interactive-tty", label: "interactive terminal", requirement: "required", ok: isTTY, evidence: `stdout.isTTY=${isTTY}`, remediation: "Run Mercury in an interactive terminal; piped/scripted use goes through mercury run." })
+  const term = shell.env("TERM")
+  checks.push({ id: "term-vocabulary", label: "cursor-addressable terminal", requirement: "required", ok: windows ? true : term != "dumb", evidence: `TERM=${term ?? "(unset)"} platform=${platform}`, remediation: "Use a VT-capable terminal (TERM=dumb has no cursor addressing)." })
+  const release = windows ? files.release() : ""
+  const conptyEra = windows && isConptyEraBuild(release)
+  const program = shell.env("TERM_PROGRAM")
+  const msystem = shell.env("MSYSTEM") ?? ""
+  const fingerprints = `WT_SESSION=${set("WT_SESSION") ? "set" : "unset"} TERM_PROGRAM=${program ?? "(unset)"}${msystem != "" ? ` MSYSTEM=${msystem}` : ""}`
+  if (windows) {
+    const modern = hostTerminal.isModernWindowsTerminalHost()
+    checks.push({ id: "win32-conpty-host", label: "ConPTY-era console", requirement: "required", ok: conptyEra || modern || set("ConEmuANSI") || (term ?? "") != "", evidence: `os=${release != "" ? release : "(unknown)"} \u{b7} ${fingerprints}`, remediation: "Run Mercury on Windows 10 1809+ \u{2014} every console there is ConPTY-era." })
+    const sync = capabilities.syncOutputCapabilityNow()
+    const fingerprinted = set("WT_SESSION") || program == "vscode"
+    const minttyLike = program == "mintty" || msystem != ""
+    const firstClass = fingerprinted || (sync && !minttyLike)
+    checks.push({
+      id: "win32-first-class-host",
+      label: "this window",
+      requirement: "required",
+      ok: firstClass,
+      evidence: fingerprinted ? `Windows Terminal or the VS Code terminal (${fingerprints})` : sync ? `draws frames atomically, as Windows Terminal does when it is the default terminal and names itself to nothing (${fingerprints})` : `the old Windows console \u{2014} it names itself to nothing and does not draw frames atomically (${fingerprints})`,
+      remediation: "Mercury looks right in Windows Terminal (stable) or the VS Code integrated terminal \u{2014} PowerShell 7 preferred. You can continue here knowingly; the screen will not be the complete design."
+    })
+  }
+  const colorterm = shell.env("COLORTERM")
+  const fingerprint = colorize.truecolorFingerprint()
+  checks.push({
+    id: "truecolor",
+    label: "24-bit color",
+    requirement: "recommended",
+    ok: fingerprint != null || conptyEra,
+    evidence: fingerprint ?? (conptyEra ? `Windows console build ${release} \u{2014} every console since build 14931 renders 24-bit color, whatever the host names itself` : `COLORTERM=${colorterm ?? "(unset)"} TERM=${term ?? "(unset)"}`),
+    remediation: "This terminal advertises no 24-bit color, so Mercury paints in 256 colors unless MERCURY_TRUECOLOR=1 forces the full depth. The exact palette needs a terminal with 24-bit color: iTerm2, Ghostty, WezTerm, Kitty or Windows Terminal."
+  })
+  const syncStatus = capabilities.syncOutputStatusNow()
+  checks.push({ id: "synchronized-output", label: "atomic frames (DEC 2026)", requirement: "recommended", ok: syncStatus.armed, evidence: `${syncStatus.armed ? "armed" : "off"} \u{2014} ${syncStatus.why}`, remediation: "A synchronized-output terminal paints frames atomically (no tearing under load). MERCURY_NO_SYNC_OUTPUT=1 forces wrapping off on terminals with broken DEC 2026 implementations." })
+  const extKeys = capabilities.extendedKeysSupportedNow()
+  checks.push({ id: "extended-keys", label: "extended key reporting", requirement: "recommended", ok: extKeys, evidence: `terminal=${environmentEnv.terminalName() ?? "unknown"}`, remediation: "Extended-key terminals distinguish more chords (shift+enter, super bindings)." })
+  const links = capabilities.supportsHyperlinks()
+  checks.push({ id: "hyperlinks", label: "OSC 8 hyperlinks", requirement: "recommended", ok: links, evidence: links ? "supported" : "unsupported", remediation: "Hyperlink-capable terminals make file/evidence references clickable." })
+  const progress = capabilities.isProgressReportingAvailable()
+  checks.push({ id: "progress-reporting", label: "OSC 9;4 progress", requirement: "recommended", ok: progress, evidence: progress ? "available" : "unavailable", remediation: "Progress-capable terminals mirror long-running work in the tab/taskbar." })
+  const requiredFailed = checks.filter(c => c.requirement == "required" && !c.ok)
+  const allOk = checks.every(c => c.ok)
+  return {
+    version: TERMINAL_PROFILE_VERSION,
+    verdict: requiredFailed.length > 0 ? "unsupported" : allOk ? "full" : "capable",
+    kind: [`v${TERMINAL_PROFILE_VERSION}`, `TERM=${term ?? "(unset)"}`, fingerprints, ...requiredFailed.map(c => c.id)].join(", "),
+    checks
+  }
+}
+
+function unrecognisedTerminalNotice(): string | null uses files, shell, screen, clock {
+  const profile = resolveTerminalProfile()
+  if (profile.verdict != "unsupported") {
+    return null
+  }
+  const continued = globalConfig.getGlobalConfig().terminalChecksContinued ?? new Map()
+  const seen = continued.get(profile.kind)
+  if (seen != null && seen.kind == "bool" && seen.bool) {
+    return null
+  }
+  let next = new Map<string, json.Value>()
+  for (const [kind, value] of continued) {
+    next.set(kind, value)
+  }
+  next.set(profile.kind, true)
+  globalConfig.saveGlobalConfig("terminalChecksContinued", next)
+  return "This window cannot show Mercury the way it is designed: the screen will not be the complete design \u{b7} /health"
+}

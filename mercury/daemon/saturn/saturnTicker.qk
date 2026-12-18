@@ -54,15 +54,11 @@ function isSaturnDisabled(): bool uses shell {
   return envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SATURN_DISABLE"))
 }
 
-function iso(ms: int): string {
-  return dates.format(ms) ?? `${ms}`
-}
-
 function saturnFireOrigin(envelope: saturn.SaturnFireEnvelopeV1, nowMs: int, facts: SaturnFireFactsV1): noticeRows.SaturnOrigin {
   const schedule = facts.schedule
   const heldReason = facts.heldReason
   const heldAt = facts.heldAt
-  let origin: noticeRows.SaturnOrigin = { kind: "saturn", fire: "cron", firedAt: iso(nowMs), scheduleId: envelope.scheduleId }
+  let origin: noticeRows.SaturnOrigin = { kind: "saturn", fire: "cron", firedAt: dates.iso(nowMs), scheduleId: envelope.scheduleId }
   if (schedule != null) {
     const spelling = schedule.when.spelling ?? saturn.describeWhen(schedule.when)
     origin.fire = noticeRows.wakeDelayOfSpelling(spelling) != null ? "wake" : "cron"
@@ -71,7 +67,7 @@ function saturnFireOrigin(envelope: saturn.SaturnFireEnvelopeV1, nowMs: int, fac
     origin.reason = schedule.note
   }
   if (heldAt != null) {
-    origin.heldSince = iso(heldAt)
+    origin.heldSince = dates.iso(heldAt)
   }
   if (heldReason == "parked-queued") {
     origin.heldWhy = "parked"
@@ -355,7 +351,7 @@ function replayHeld(ports: SaturnTickerPortsV1, rec: concourseRecord.ConcourseWo
       if (note != null) {
         d.set("note", saturn.str(note))
       }
-      saturn.rowSaturnTickReceipt(home, by, "schedule-fire", `fired late — held since ${iso(h.heldAt)} (${h.reason})${reasonClause(heldSchedule)}`, d)
+      saturn.rowSaturnTickReceipt(home, by, "schedule-fire", `fired late — held since ${dates.iso(h.heldAt)} (${h.reason})${reasonClause(heldSchedule)}`, d)
     } else {
       saturn.holdSaturnFire(sessionId, h)
       report.held += 1
@@ -614,7 +610,7 @@ function tickBox(ports: SaturnTickerPortsV1, now: int, windowMs: int, mut report
       if (landed.ok) {
         report.replayed += 1
         saturnBoxSchedules.spendBoxOneShot(h.scheduleId)
-        screen.error(`[saturn] box birth ${h.scheduleId} landed late (held since ${iso(h.heldAt)}) as ${landed.sessionId ?? "?"}`)
+        screen.error(`[saturn] box birth ${h.scheduleId} landed late (held since ${dates.iso(h.heldAt)}) as ${landed.sessionId ?? "?"}`)
       } else if (saturnBoxSchedules.holdBoxFire({ ...h, reason: "admission-refused", detail: landed.detail ?? h.detail }, box.schedules.some(s => s.id == h.scheduleId)) == "held") {
         report.held += 1
       }

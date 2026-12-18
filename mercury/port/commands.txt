@@ -30,7 +30,7 @@ src/commands/cloud/index.ts -> mercury/commands/catalogue/commandList.qk (folded
 src/commands/cloud/slash.ts -> mercury/commands/cloud/cloudCommand.qk (NotYet inside)
 src/commands/codemode/codemode.ts -> mercury/commands/codemode/codemodeCommand.qk
 src/commands/codemode/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/computerpilot/computerpilot.ts -> mercury/commands/computerpilot/computerpilotCommand.qk (NotYet inside)
+src/commands/computerpilot/computerpilot.ts -> mercury/commands/computerpilot/computerpilotCommand.qk
 src/commands/computerpilot/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/concourse/concourse.ts -> mercury/commands/concourse/concourseCommand.qk (a typed /concourse follows its route alias as today's screen does; the call's own answer is for roads without the alias, none here)
 src/commands/concourse/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -64,7 +64,7 @@ src/commands/kill/unkill.ts -> mercury/commands/kill/unkillCommand.qk
 src/commands/llmhost/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/llmhost/llmhost.tsx -> mercury/commands/llmhost/llmhostCommand.qk (the road runs as a kept job beside the popup)
 src/commands/localsetup/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/localsetup/localsetup.tsx -> mercury/commands/localsetup/localsetupCommand.qk (NotYet inside)
+src/commands/localsetup/localsetup.tsx -> mercury/commands/localsetup/localsetupCommand.qk (opens the Ollama road at once: the list today opens on waits on local-setup/setupList and the GGUF road)
 src/commands/lsp/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/lsp/lsp.ts -> mercury/commands/lsp/lspCommand.qk (NotYet inside)
 src/commands/mcp/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -75,11 +75,11 @@ src/commands/mission/index.ts -> mercury/commands/catalogue/commandList.qk (fold
 src/commands/orient/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/orient/orient.ts -> mercury/commands/orient/orientCommand.qk (NotYet inside)
 src/commands/phone/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/phone/phone.tsx -> mercury/commands/phone/phoneCommand.qk (one home: no other profile keeps the door; the first question is a popup; dates read as en-US or en-GB by LANG)
+src/commands/phone/phone.tsx -> mercury/commands/phone/phoneCommand.qk (one home: no other profile keeps the door; dates read as en-US or en-GB by LANG)
 src/commands/rename/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/rename/rename.ts -> mercury/commands/rename/renameCommand.qk
 src/commands/restart/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/restart/restart.ts -> mercury/commands/restart/restartCommand.qk (NotYet inside)
+src/commands/restart/restart.ts -> mercury/commands/restart/restartCommand.qk
 src/commands/review/index.ts -> mercury/commands/review/reviewCommand.qk
 src/commands/rewind/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/rewind/rewind.ts -> mercury/commands/rewind/rewindCommand.qk (NotYet inside)
@@ -98,7 +98,7 @@ src/commands/sessions/sessions.tsx -> mercury/commands/sessions/sessionsCommand.
 src/commands/skills/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/skills/skills.tsx -> mercury/commands/skills/skillsCommand.qk (NotYet inside)
 src/commands/submodels/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/submodels/submodels.tsx -> mercury/commands/submodels/submodelsCommand.qk (NotYet inside)
+src/commands/submodels/submodels.tsx -> mercury/commands/submodels/submodelsCommand.qk
 src/commands/swarm/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/swarm/swarm.ts -> mercury/commands/swarm/swarmCommand.qk (NotYet inside)
 src/commands/swarmchat/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -241,3 +241,7 @@ src/commands/cloud/words.ts -> mercury/commands/cloud/cloudWords.qk
 src/commands/cloud/vendorKeys.ts -> mercury/commands/cloud/vendorKeys.qk (no vendor needs a tool of its own installed here, Modal included, so there is no setup step before the key)
 src/commands/model/picker/ChoicePicker.tsx -> mercury/commands/model/picker/ChoicePicker.qk (a named compat row's retry waits with DefaultPicker's)
 src/commands/llmhost/LlmHostDialog.tsx -> mercury/commands/llmhost/LlmHostDialog.qk (a list question draws the framed model picker; the road asks by polling the dialog's answer and answers WOKEN when its reads change; the Hugging Face sign-in card waits for models/sign-in/flow-cards/HuggingfaceConnect)
+src/commands/submodels/SubModelPicker.tsx -> mercury/commands/submodels/SubModelPicker.qk
+src/commands/restart/words.ts -> mercury/commands/restart/restartCommand.qk (folded)
+src/commands/localsetup/LocalSetupDialog.tsx -> mercury/commands/localsetup/LocalSetupDialog.qk
+src/commands/verbs/signInAuth.ts -> mercury/signin.qk (folded: `auth login` asks on the terminal there; a provider's own road beside a key, today's slot fields, is asked for Anthropic, OpenAI, OpenRouter and xAI, and the others take a key)

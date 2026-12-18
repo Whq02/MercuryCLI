@@ -216,7 +216,7 @@ function unpackArchive(archivePath: string, folderPath: string) uses files, shel
     return
   }
   const root = shell.env("SystemRoot") ?? shell.env("SYSTEMROOT") ?? "C:\\Windows"
-  if (shell.run(`"${root}\\System32\\tar.exe" -xf ${archive} -C ${into}`).code == 0) {
+  if (shell.run(`${owners.shellQuoted(`${root}\\System32\\tar.exe`)} -xf ${archive} -C ${into}`).code == 0) {
     return
   }
   const expand = `-NoProfile -NonInteractive -Command "& { Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force }" ${archive} ${into}`

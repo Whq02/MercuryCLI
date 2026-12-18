@@ -43,7 +43,14 @@ function kept(note: transcriptEntries.Note, text: string, mut chatting: chat.Cha
   if (!chat.screened()) {
     chat.note(text)
   }
-  if (transcriptsWriter.keep(chatting.kept.record, json.stringify(note))) {
+  const sent = chatting.sendId
+  let line = json.stringify(note)
+  if (note.kind == "command" && sent != null) {
+    const named: transcriptEntries.Note = { ...note, id: sent }
+    line = json.stringify(named)
+    chatting.sendId = null
+  }
+  if (transcriptsWriter.keep(chatting.kept.record, line)) {
     chat.recorded(transcriptReader.history(chatting.kept.record))
   }
 }
@@ -59,13 +66,6 @@ function noticed(name: string, text: string): bool uses screen {
   }
   chat.note(text)
   return true
-}
-
-function receipted(name: string, args: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
-  if (chat.statusReceipt(text)) {
-    return "done"
-  }
-  return painted(name, args, text, chatting)
 }
 
 function painted(name: string, args: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {

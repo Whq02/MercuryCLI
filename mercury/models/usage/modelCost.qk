@@ -18,7 +18,7 @@ type PricedBasis = "wire-stated" | "recorded" | "floor" | "family-estimate" | "u
 
 type Priced = { costUSD: float, basis: PricedBasis }
 
-type Asked = { model: string, promptTokens: int | null, startedAtMs: int | null, canonical: string, today: string, firstPartyDefault: string | null }
+type Asked = { model: string, promptTokens: int | null, startedAtMs: int | null, canonical: string, today: string, firstPartyDefault: string | null, qwenRegion: string | null }
 
 type PricingOwner = { route: string, price: (asked: Asked) => ResolvedModelPricing | null fails NotYet }
 
@@ -140,7 +140,7 @@ function firstPartyPricing(asked: Asked): ResolvedModelPricing | null {
 }
 
 function utcDayOf(ms: int): string {
-  return cacheClock.iso(ms).slice(0, 10)
+  return dates.iso(ms).slice(0, 10)
 }
 
 function openaiPricing(asked: Asked): ResolvedModelPricing | null {
@@ -289,8 +289,8 @@ function orcarouterPricing(asked: Asked): ResolvedModelPricing | null {
   return recorded({ inputTokens: price.input, outputTokens: price.output, promptCacheReadTokens: price.input, promptCacheWriteTokens: price.input, webSearchRequests: 0.0 })
 }
 
-function qwenPricing(asked: Asked): ResolvedModelPricing | null fails NotYet {
-  fail NotYet { asked: `qwenPricing.qwenResolvedPricing for ${asked.model}` }
+function qwenPricing(asked: Asked): ResolvedModelPricing | null {
+  return qwenPricing.qwenResolvedPricing(asked.model, asked.promptTokens, asked.qwenRegion)
 }
 
 function localPricing(asked: Asked): ResolvedModelPricing | null {
@@ -394,7 +394,7 @@ function owned(route: string | null, asked: Asked): ResolvedModelPricing | null 
   return null
 }
 
-function resolveModelPricing(model: string, promptTokens: int | null, startedAtMs: int | null): ResolvedModelPricing uses files, shell, clock, secrets fails NotYet | modelOverrides.NotYet {
+function resolveModelPricing(model: string, promptTokens: int | null, startedAtMs: int | null): ResolvedModelPricing uses files, shell, clock, random, screen, secrets fails NotYet | modelOverrides.NotYet {
   const route = routeLaw.declaredRouteOf(model)
   const canonical = factsCapabilities.getCanonicalName(pinnedModelIds.resolveOverriddenModel(engineModel.normalizeModelStringForAPI(model)))
   let firstPartyDefault: string | null = null
@@ -404,7 +404,8 @@ function resolveModelPricing(model: string, promptTokens: int | null, startedAtM
       firstPartyDefault = pinnedModelIds.resolveOverriddenModel(engineModel.normalizeModelStringForAPI(byDefault))
     }
   }
-  const base = owned(route, { model, promptTokens, startedAtMs, canonical, today: utcDayOf(startedAtMs ?? clock.now()), firstPartyDefault }) ?? { costs: COST_UNPRICED, basis: "unpriced" }
+  const qwenRegion = route == "qwen" ? qwenAccounts.qwenPricingRegion() : null
+  const base = owned(route, { model, promptTokens, startedAtMs, canonical, today: utcDayOf(startedAtMs ?? clock.now()), firstPartyDefault, qwenRegion }) ?? { costs: COST_UNPRICED, basis: "unpriced" }
   const prices = modelOverrides.operatorModelFacts(model, {})?.prices
   if (prices == null) {
     return base
@@ -419,7 +420,7 @@ function resolveModelPricing(model: string, promptTokens: int | null, startedAtM
   return { costs, basis: missing != null || (prices.input != null && prices.output != null) ? "recorded" : base.basis }
 }
 
-function modelPricingBasis(model: string): PricingBasis uses files, shell, clock, secrets fails NotYet | modelOverrides.NotYet {
+function modelPricingBasis(model: string): PricingBasis uses files, shell, screen, clock, random, secrets fails NotYet | modelOverrides.NotYet {
   return resolveModelPricing(model, null, null).basis
 }
 
@@ -435,7 +436,7 @@ function usageCount(value: int | null): int {
   return value != null && value >= 0 ? value : 0
 }
 
-function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | null): Priced uses files, shell, clock, secrets fails NotYet | modelOverrides.NotYet {
+function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | null): Priced uses files, shell, screen, clock, random, secrets fails NotYet | modelOverrides.NotYet {
   const charge = statedChargeUSD(stated)
   if (charge != null) {
     return { costUSD: charge, basis: "wire-stated" }
@@ -459,6 +460,6 @@ function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | n
   return { costUSD: tokens * multiplier + searches * costs.webSearchRequests, basis }
 }
 
-function calculateUSDCost(resolvedModel: string, usage: UsageLike): float uses files, shell, clock, secrets fails NotYet | modelOverrides.NotYet {
+function calculateUSDCost(resolvedModel: string, usage: UsageLike): float uses files, shell, screen, clock, random, secrets fails NotYet | modelOverrides.NotYet {
   return priceRequest(resolvedModel, usage, null).costUSD
 }

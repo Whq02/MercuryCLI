@@ -26,7 +26,7 @@ type ComputedDefault = { setting: string, row: string, provider: string | null, 
 type KeyLaneList = { kind: "live" | "pin" | "unread", count?: int, reading?: bool, error?: string }
 
 function formatSignInTime(ms: int): string {
-  const iso = cacheClock.iso(ms)
+  const iso = dates.iso(ms)
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`
 }
 

@@ -98,7 +98,7 @@ function devinCatalogueRows(): DevinCatalogueRows {
   if (snapshot == null || snapshot.fetchedAtMs == 0) {
     return { rows: [], source: { kind: "unread" } }
   }
-  const observedAt = cacheClock.iso(snapshot.fetchedAtMs).slice(0, 10)
+  const observedAt = dates.iso(snapshot.fetchedAtMs).slice(0, 10)
   const listed = snapshot.models.sorted((a, b) => (b.accountDefault ? 1 : 0) - (a.accountDefault ? 1 : 0))
   let rows: modelOptions.KeyLanePin[] = []
   for (const model of listed) {

@@ -35,10 +35,6 @@ function num(n: int): json.Value {
   return { kind: "int", int: n }
 }
 
-function iso(ms: int): string {
-  return dates.format(ms) ?? ""
-}
-
 door function started(floor: int, through: int, now: int) {
   running = true
   attendedNow = false
@@ -306,9 +302,9 @@ function activityOf(chat: Listed): json.Value {
     return { kind: "map", map: { state: str("needs_you"), since: str(ask.since), waiting: waitingOf(ask), ask: str(ask.id), expires: ask.expires == null ? null : str(ask.expires ?? ""), request: ask.request } }
   }
   if (facts != null && facts.busy && rec.parkedAt == null && rec.stoppedAt == null) {
-    return { kind: "map", map: { state: str("working"), since: str(iso(facts.turnStartedAt ?? facts.turnOpenedAt ?? facts.atMs)), doing: str(rec.activity?.description ?? "working") } }
+    return { kind: "map", map: { state: str("working"), since: str(dates.iso(facts.turnStartedAt ?? facts.turnOpenedAt ?? facts.atMs)), doing: str(rec.activity?.description ?? "working") } }
   }
-  return { kind: "map", map: { state: str("idle"), since: str(iso(rec.lastTurnSettledAt ?? rec.parkedAt ?? rec.stoppedAt ?? rec.lastLiveAt)), turn: null } }
+  return { kind: "map", map: { state: str("idle"), since: str(dates.iso(rec.lastTurnSettledAt ?? rec.parkedAt ?? rec.stoppedAt ?? rec.lastLiveAt)), turn: null } }
 }
 
 function chatTitleOf(rec: concourseRecord.ConcourseWorkerRecordV1): string uses files, shell {

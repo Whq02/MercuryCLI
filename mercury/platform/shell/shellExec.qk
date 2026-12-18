@@ -180,7 +180,7 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
   const streams = options.onStdout ? `2>>${q(options.output)}` : `>${q(options.output)} 2>&1`
   const flags = record != null && record.origin == "engine" ? `${engineSession.ENGINE_FLAGS.join(" ")} ` : ""
   const run = record != null ? `${q(shellPath)} ${flags}-c ${q(built.commandString)}` : shellQuote.quote([shellPath].concat(powershellProvider.buildPowerShellArgs(built.commandString)))
-  const line = `exec </dev/null ${streams}; cd -- ${q(folder)} || exit; exec ${run}`
+  const line = `exec </dev/null ${streams}; cd -- ${q(folder)} || exit; unset OLDPWD; exec ${run}`
   return { refused: "", line, env: starting.env, scrubbed: starting.scrubbed, folder, asked, notes, built, preventCwdChanges: options.preventCwdChanges, seat: options.seat }
 }
 

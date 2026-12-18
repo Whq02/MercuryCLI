@@ -67,11 +67,11 @@ function linuxExecutableName(pid: int, args: string[], commandName: string): str
   return name != "" ? name : commandName
 }
 
-function ps(args: string, waitMs: int): string uses shell fails PsFailed {
-  const out = shell.run(`LC_ALL=C ps ${args}`, { timeout: waitMs }) catch {
+function ps(args: string[], waitMs: int): string uses shell fails PsFailed {
+  const out = shell.run(`LC_ALL=C ps ${shellQuote.quote(args)}`, { timeout: waitMs }) catch {
     e => fail PsFailed { code: e.kind == "timeout" ? "ETIMEDOUT" : "ENOENT" }
   }
-  if (out.code != 0 && !args.includes(" -p ")) {
+  if (out.code != 0 && !args.includes("-p")) {
     fail PsFailed { code: "ps failed" }
   }
   return out.stdout
@@ -81,7 +81,7 @@ failure PsFailed { code: string }
 
 function collectPosixProcessTable(waitMs: int, recordedPids: int[], nowMs: int): processSweep.ProcessSweepTable uses files, shell {
   try {
-    const rows = ps("-Aww -o pid=,ppid=,uid=,tty=,stat=,lstart=", waitMs)
+    const rows = ps(["-Aww", "-o", "pid=,ppid=,uid=,tty=,stat=,lstart="], waitMs)
     if (rows.trim() == "") {
       return unreadTable("the process table read answered no rows")
     }
@@ -89,7 +89,7 @@ function collectPosixProcessTable(waitMs: int, recordedPids: int[], nowMs: int):
     if (!table.complete) {
       return table
     }
-    const argsText = ps("-Aww -o pid=,args=", waitMs)
+    const argsText = ps(["-Aww", "-o", "pid=,args="], waitMs)
     if (argsText.trim() == "") {
       return unreadTable("the command-line read answered no rows")
     }
@@ -105,7 +105,7 @@ function collectPosixProcessTable(waitMs: int, recordedPids: int[], nowMs: int):
       }
     }
     if (candidates.length > 0) {
-      const names = parsePidColumn(ps(`-ww -o pid=,ucomm= -p ${candidates.map(i => `${table.observations[i].process.pid}`).join(",")}`, waitMs))
+      const names = parsePidColumn(ps(["-ww", "-o", "pid=,ucomm=", "-p", candidates.map(i => `${table.observations[i].process.pid}`).join(",")], waitMs))
       const linux = files.system() == "linux"
       for (const i of candidates) {
         const row = table.observations[i]

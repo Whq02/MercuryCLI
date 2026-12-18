@@ -1,0 +1,3 @@
+function deliberateAnswerKey(key: keys.Key): bool {
+  return !key.ctrl && !key.alt && key.name != "paste"
+}

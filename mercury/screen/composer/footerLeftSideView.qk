@@ -1,4 +1,4 @@
-type FooterCluster = { columns: int, paletteChord: string, noticeText: string, noticeDetail: string, noticeWayOut: string, noticeBlock: string[], blockRows: int, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool, rowHasContent: bool, searchField: string, vimInsert: bool }
+type FooterCluster = { columns: int, paletteChord: string, noticeText: string, noticeDetail: string, noticeWayOut: string, noticeBlock: string[], blockRows: int, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool, rowHasContent: bool, searchField: string, vimInsert: bool, prBadge: string }
 
 function dim(text: string): string {
   return ThemedText.dimColor(text)
@@ -12,6 +12,9 @@ function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): 
   let row = cluster.searchField
   if (cluster.vimInsert && cluster.searchField == "") {
     row += `${color.bold("INSERT", tokens.warning)} `
+  }
+  if (cluster.prBadge != "") {
+    row += `${cluster.prBadge} `
   }
   if (cluster.hintsShow) {
     let joined: string[] = []
@@ -36,4 +39,12 @@ function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): 
     }
   }
   return rows.map(line => line == "" ? " " : wrap.clip(line, cluster.columns, "\u{2026}"))
+}
+
+function PrBadge(status: ghPrStatus.PrStatus, linked: bool): string {
+  const theme = useMercuryTokens.theme()
+  const tone = status.reviewState == "approved" ? theme.success : status.reviewState == "changes_requested" ? theme.error : status.reviewState == "pending" ? theme.warning : status.reviewState == "merged" ? theme.merged : -1
+  const label = `#${status.number}`
+  const look = { ...(tone < 0 ? ThemedText.dim() : color.ink(tone)), underline: status.url != "" }
+  return style.paint(`PR ${linked && status.url != "" ? style.link(label, status.url) : label}`, look)
 }

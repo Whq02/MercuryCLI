@@ -1,0 +1,114 @@
+const SETUP_MODEL_TAG = "qwen3.5:9b"
+const SETUP_MODEL_LIBRARY = "ollama.com/library/qwen3.5"
+const SETUP_KEYS_LINE = "\u{21b5} run \u{b7} s skip \u{b7} esc stop"
+const SETUP_STOP = "stop"
+const SETUP_CHOOSE_KEYS = "\u{2191}\u{2193} choose \u{b7} \u{21b5} pick"
+const SETUP_CURRENT_WORDS = "current"
+const SETUP_SHOW_BOUND = 32
+const SETUP_START_WAIT_MS = 60000
+const SETUP_START_POLL_MS = 500
+const SETUP_INSTALL_WAIT_MS = 600000
+const SETUP_INSTALL_POLL_MS = 1000
+const SETUP_READ_TIMEOUT_MS = 900
+const SETUP_PULL_IDLE_MS = 120000
+const SETUP_EXEC_TIMEOUT_MS = 1800000
+const SETUP_SERVE_LOG = "local-setup/ollama-serve.log"
+
+type SetupPlatform = "darwin" | "linux" | "win32"
+
+type OllamaInstallForm = "path" | "app" | "brew" | "systemd" | "windows" | "none"
+
+type InstallVia = "brew" | "dmg" | "script" | "exe"
+
+type SetupStepLabel = "1" | "2" | "2b" | "3" | "4" | "4b" | "5" | "6"
+
+type SetupStepKind = "find-server" | "find-ollama" | "install" | "start" | "choose" | "pull" | "window" | "pick"
+
+type SetupConsent = { kind: "run" | "skip" | "stop" | "pick", pick: string }
+
+type SetupPullCandidate = { tag: string, sizeWords: string, sizeBytes: int, trainedMax: int, geometry: localServerMemory.KvGeometry, note?: string }
+
+type SetupRowFit = { window: int, fits: bool }
+
+type SetupModelRow = { tag: string, on: "server" | "pull", words: string, current?: bool, sizeBytes?: int, trainedMax?: int, fit?: SetupRowFit }
+
+type SetupModelChoice = { rows: SetupModelRow[], current?: string, currentTag?: string, nothingLocal: bool, words: string }
+
+type ExecResult = { rc: int, stdout: string, stderr: string, lastLine: string, pid?: int, detached?: bool }
+
+type ExecOptions = { detached?: bool, logPath?: string, timeoutMs?: int, cwd?: string }
+
+type DetectedServer = { kind: "ollama" | "lmstudio" | "vllm" | "llamacpp" | "mercury" | "openai-compatible" | "none", models: string[], loaded?: string[], root: string, label: string, probed: localDiscovery.ProbeTarget[], words: string }
+
+type OllamaInstallFound = { found: OllamaInstallForm, where: string, looked: string[], words: string }
+
+type InstallSource = { url: string, excerpt: string }
+
+type InstallPlan = { platform: SetupPlatform, via: InstallVia, command: string, says: string[], needsSudo: bool, waitsFor: string, source: InstallSource }
+
+type StartPlan = { form: OllamaInstallForm, command: string, argv: string[], says: string[], needsSudo: bool, detached: bool, logPath?: string, root: string, waitUrl: string, alreadyUp?: string }
+
+type StartResult = { rc: int, lastLine: string, up: bool, version?: string, waitedMs: int, words: string }
+
+type PullProgress = { status: string, digest?: string, completed?: int, total?: int, percent?: int, line: string }
+
+type PullResult = { skipped: bool, success: bool, lastStatus: string, totalBytes?: int, rows: int, error?: string, words: string }
+
+type WindowChoice = { fit: localWindowFit.LocalWindowFit, tag: string, window: int, words: string }
+
+type LocalSelection = {
+  model: string,
+  wireId: string,
+  server: compatWire.LocalServerKind,
+  settled: "applied" | "queued" | "no-op" | "cancelled-pending" | "refused" | "unavailable",
+  settledBy: "daemon" | "in-process" | "none",
+  settledDetail?: string,
+  saved: string,
+  ok: bool,
+  window?: int,
+  words: string
+}
+
+type SetupStepPlan = {
+  step: int,
+  label: SetupStepLabel,
+  kind: SetupStepKind,
+  title: string,
+  found: string,
+  willRun: string,
+  needsSudo: bool,
+  keys: string,
+  skippable: bool,
+  rows?: SetupModelRow[],
+  input?: string
+}
+
+type SetupStepResult = { step: int, label: SetupStepLabel, kind: SetupStepKind, outcome: "ran" | "skipped" | "failed", rc?: int, lastLine: string, selection?: LocalSelection }
+
+type SetupSummary = {
+  ran: SetupStepLabel[],
+  skipped: SetupStepLabel[],
+  failed: SetupStepLabel[],
+  notDone: SetupStepLabel[],
+  stoppedAt?: SetupStepLabel,
+  reason: "stopped" | "finished" | "ended",
+  model?: string,
+  kept?: string,
+  ready?: LocalSelection,
+  words: string
+}
+
+type SetupEvent = { type: "step" | "progress" | "result" | "done", plan?: SetupStepPlan, label?: SetupStepLabel, line?: string, progress?: PullProgress, result?: SetupStepResult, summary?: SetupSummary }
+
+type SessionSwitch = { settled: "applied" | "queued" | "no-op" | "cancelled-pending" | "refused" | "unavailable", settledBy: "daemon" | "in-process" | "none", settledDetail?: string, saved: string }
+
+type SessionModelSwitch = (model: string) => SessionSwitch uses clock, screen
+
+type SetupRun = {
+  ask: (plan: SetupStepPlan) => SetupConsent uses clock, screen,
+  emit: (event: SetupEvent) => void uses clock, screen,
+  stopped: () => bool,
+  switchModel: SessionModelSwitch
+}
+
+failure SetupFailed { message: string }

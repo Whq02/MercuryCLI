@@ -1,0 +1,21 @@
+function truecolorFingerprint(): string | null uses shell {
+  const colorterm = shell.env("COLORTERM") ?? ""
+  if (colorterm == "truecolor" || colorterm == "24bit") {
+    return `COLORTERM=${colorterm}`
+  }
+  if ((shell.env("WT_SESSION") ?? "") != "") {
+    return "WT_SESSION (Windows Terminal)"
+  }
+  const program = shell.env("TERM_PROGRAM") ?? ""
+  if (program == "vscode" || program == "iTerm.app" || program == "WezTerm" || program == "ghostty") {
+    return `TERM_PROGRAM=${program}`
+  }
+  const term = shell.env("TERM") ?? ""
+  if (term == "xterm-kitty" || term == "xterm-ghostty" || term == "wezterm") {
+    return `TERM=${term}`
+  }
+  if ((shell.env("KITTY_WINDOW_ID") ?? "") != "") {
+    return "KITTY_WINDOW_ID (kitty)"
+  }
+  return null
+}

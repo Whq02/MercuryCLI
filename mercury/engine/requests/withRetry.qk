@@ -19,6 +19,12 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (chooseAModel.isChooseAModel(target.model)) {
     return problem("auth", chooseAModel.CHOOSE_A_MODEL_DOOR)
   }
+  if (target.family == "anthropic") {
+    const refusal = homeLaneAdmission.homeLaneAdmissionRefusal(request.model) ?? catalogueAdmission.anthropicCatalogueRefusal(request.model)
+    if (refusal != null) {
+      return problem("bad_request", `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${refusal}`)
+    }
+  }
   const admitted = compatChatCallModel.admit(target, request, clock.now())
   if (admitted.refusal != "") {
     return problem(admitted.kind, apiErrorPrefix.startsWithApiErrorPrefix(admitted.refusal) ? admitted.refusal : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${admitted.refusal}`)
@@ -62,6 +68,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (road.kind == "nous") {
     target = nousOauth.nousTarget(target)
   }
+  let noted = admitted.notes ?? []
   if (target.family == "openai") {
     const prepared = prepareTurn.prepareOpenaiTurn(target, request, road.kind == "chatgpt", typed != null, clock.now())
     if (prepared.refusal != "") {
@@ -69,12 +76,16 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     }
     target = prepared.target
     request = prepared.request
+    if (prepared.note != "") {
+      noted.push(prepared.note)
+    }
+    noted = noted.concat(bridgeMessages.bridgeNotes(request.history, request.model, request.seat ?? null))
   }
   const laned = target.family == "openai" || compatChatCallModel.road(target.family) != null || target.wire == "anthropic"
   const signInAsked = laned ? signInRefusal.captureSignInRequest(target.family, null) : null
   const refusalAsked = target.wire == "anthropic" ? modelRefusal.captureModelRefusalRequest(request.model) : null
   if (show) {
-    for (const note of admitted.notes ?? []) {
+    for (const note of noted) {
       const event: dialog.Event = { kind: "text", index: -1, id: "", name: "", text: `${note}\n\n`, usage: null, fault: null }
       if (!runnerRows.relay(event, clock.now())) {
         chat.relay(event)
@@ -107,7 +118,6 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       geminiUsageState.recordGeminiRateHeaders(fault.headers ?? reply.headers ?? new Map(), clock.now())
     }
   }
-  const noted = admitted.notes ?? []
   if (noted.length > 0) {
     reply.notes = noted
   }
@@ -256,10 +266,13 @@ function refusalWords(target: route.Target, model: string): string uses shell, r
 }
 
 function passed(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road, tries: int): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  if (target.family == "anthropic" && target.wire == "anthropic" && (tries > 1 || anthropicLimits.anthropicLimitVerdict(clock.now()).status == "rejected")) {
+    anthropicUsageState.refreshAnthropicUsage("operator")
+  }
   const sent = wireParams.wireParamsFor(target, request, road, true, false)
   const started = clock.now()
   const asked = compatChatCallModel.prepared(target, sent.request)
-  let reply = compatChatCallModel.observed(target, readStream.attempt(target, asked, show, account, typed, road, tries), clock.now(), asked.tools)
+  let reply = { ...compatChatCallModel.observed(target, readStream.attempt(target, asked, show, account, typed, road, tries), clock.now(), asked.tools), thinkingPrefix: sent.thinkingPrefix }
   if (compatChatCallModel.cacheFieldRefused(target, asked, reply)) {
     reply = compatChatCallModel.observed(target, readStream.attempt(target, compatChatCallModel.prepared(target, sent.request), show, account, typed, road, tries), clock.now(), asked.tools)
   }
@@ -271,7 +284,13 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
     }
     reply = step.reply
   }
+  if (target.family == "openai" && target.wire == "responses") {
+    reply = attemptSettle.settledReply(reply)
+  }
   streamEvents.observeStreamEnd(sent.cacheRequest, reply, sent.turnOwning, sent.prefixKey)
+  if (sent.turnOwning && (reply.headers?.size ?? 0) > 0) {
+    prefixLedger.noteRequestOnWire(sent.prefixOwner)
+  }
   const faulted = reply.fault
   if (faulted != null && target.wire != "anthropic" && reply.usage.input < 0 && reply.usage.output < 0 && (reply.parts.length > 0 || reply.stop != "")) {
     sessionCost.recordReply(request.model, { ...reply, usage: faultUsageEstimate.estimateFaultedRequestUsage(target.family, target.model, json.stringify(asked.history.map(turn => turn.parts.map(part => part.kind == "text" || part.kind == "result" || part.kind == "call" || part.kind == "thinking" ? part.text : "").join(""))).length + dialog.instructions(asked).length, reply, faulted.code ?? faulted.kind) }, started, request.workload ?? null)
@@ -294,7 +313,7 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
       streamEvents.observeStreamEnd(plainWire.cacheRequest, second, plainWire.turnOwning, plainWire.prefixKey)
       sessionCost.recordReply(request.model, second, resent, request.workload ?? null)
       strictTools.noteStrictResend(ask, seat, request.model, refused, second.fault)
-      return second
+      return { ...second, thinkingPrefix: plainWire.thinkingPrefix }
     }
   }
   if (reply.parts.length > 0 || crew.halted(request.seat ?? "") || !thinkingDisplay.thinkingSummaryRefusedBy(sent.display, reply.fault)) {
@@ -306,7 +325,7 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   streamEvents.observeStreamEnd(again.cacheRequest, plain, again.turnOwning, again.prefixKey)
   sessionCost.recordReply(request.model, plain, restarted, request.workload ?? null)
   thinkingDisplay.noteThinkingSummariesRefused(road)
-  return plain
+  return { ...plain, thinkingPrefix: again.thinkingPrefix }
 }
 
 function getDefaultMaxRetries(): int uses shell {

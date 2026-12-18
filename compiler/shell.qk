@@ -21,6 +21,13 @@ function listed(parts: string[]): string fails NotStarted {
   return "\0" + parts.join("\0")
 }
 
+function within(command: string, folder: string): string fails NotStarted {
+  if (folder == "" || folder.indexOf("\0") >= 0) {
+    fail NotStarted { command: folder, code: 22 }
+  }
+  return "\0\0" + folder + "\0" + command
+}
+
 function handing(env: Map<string, string>, names: string[]): Map<string, string> {
   let whole = env
   for (const name of names) {

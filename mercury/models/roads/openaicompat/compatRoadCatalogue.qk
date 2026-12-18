@@ -109,7 +109,7 @@ function live(count: int, tally: int, fetchedAtMs: int): Source {
 }
 
 function day(ms: int): string {
-  return cacheClock.iso(ms).slice(0, 10)
+  return dates.iso(ms).slice(0, 10)
 }
 
 function ordered(a: string, b: string): int {

@@ -1,0 +1,254 @@
+type Issue = { path: string[], code: string, message: string, fatal: bool, keys: string[], arms: int[] }
+
+type Report = { groups: Issue[][] }
+
+type PipelineIssue = { step: string | null, field: string, code: string, message: string }
+
+const IDENTIFIER = regex.compile("\\A[A-Za-z_$][A-Za-z0-9_$]*\\z", "")
+const DIGITS = regex.compile("\\A[0-9]+\\z", "")
+
+function at(row: json.Value, key: string): json.Value {
+  return wirecore.at(row, key)
+}
+
+function text(row: json.Value, key: string): string | null {
+  const value = at(row, key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function numberOf(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return float(`${value}`)
+  }
+  return value.kind == "decimal" ? float(value.literal) : null
+}
+
+function received(value: json.Value, present: bool): string {
+  return present ? mediaConfig.received(value) : "undefined"
+}
+
+function add(mut r: Report, group: int, path: string[], code: string, message: string, fatal: bool) {
+  r.groups[group].push({ path, code, message, fatal, keys: [], arms: [] })
+}
+
+function under(path: string[], key: string): string[] {
+  return path.concat([key])
+}
+
+function check(mut r: Report, group: int, path: string[], value: json.Value, present: bool, schema: json.Value) {
+  const any = wirecore.list(schema, "anyOf")
+  if (any.length > 0) {
+    const nullable = any.some(arm => text(arm, "type") == "null")
+    if (nullable && (!present || value == null)) {
+      return
+    }
+    const arms = any.filter(arm => text(arm, "type") != "null")
+    if (arms.length == 1) {
+      check(r, group, path, value, present, arms[0])
+      return
+    }
+    let tried: int[] = []
+    for (const arm of arms) {
+      const own = r.groups.length
+      r.groups.push([])
+      check(r, own, path, value, present, arm)
+      if (r.groups[own].length == 0) {
+        return
+      }
+      tried.push(own)
+    }
+    const open = tried.filter(own => !r.groups[own].some(each => each.fatal))
+    if (open.length == 1) {
+      for (const each of r.groups[open[0]]) {
+        r.groups[group].push(each)
+      }
+      return
+    }
+    r.groups[group].push({ path, code: "invalid_union", message: "Invalid input", fatal: true, keys: [], arms: tried })
+    return
+  }
+  const constant = at(schema, "const")
+  if (constant != null) {
+    if (!present || value == null || json.stringify(value) != json.stringify(constant)) {
+      add(r, group, path, "invalid_value", `Invalid input: expected ${json.stringify(constant)}`, true)
+    }
+    return
+  }
+  const options = wirecore.list(schema, "enum")
+  if (options.length > 0) {
+    if (!present || value == null || value.kind != "string" || !options.some(option => option != null && option.kind == "string" && option.string == value.string)) {
+      add(r, group, path, "invalid_value", `Invalid option: expected one of ${options.map(option => json.stringify(option)).join("|")}`, true)
+    }
+    return
+  }
+  const wanted = text(schema, "type") ?? ""
+  const expected = wanted == "integer" ? "number" : wanted
+  if (!present || value == null) {
+    if (wanted != "") {
+      add(r, group, path, "invalid_type", `Invalid input: expected ${expected}, received ${received(value, present)}`, true)
+    }
+    return
+  }
+  if (wanted == "string") {
+    if (value.kind != "string") {
+      add(r, group, path, "invalid_type", `Invalid input: expected string, received ${received(value, true)}`, true)
+      return
+    }
+    const least = at(schema, "minLength")
+    if (least != null && least.kind == "int" && value.string.length < least) {
+      add(r, group, path, "too_small", `Too small: expected string to have >=${least} characters`, false)
+    }
+    const most = at(schema, "maxLength")
+    if (most != null && most.kind == "int" && value.string.length > most) {
+      add(r, group, path, "too_big", `Too big: expected string to have <=${most} characters`, false)
+    }
+    const pattern = text(schema, "pattern")
+    if (pattern != null && !mercuryServer.matches(pattern, value.string)) {
+      add(r, group, path, "invalid_format", `Invalid string: must match pattern /${pattern}/`, false)
+    }
+    return
+  }
+  if (wanted == "integer" || wanted == "number") {
+    if (value.kind != "int" && value.kind != "decimal") {
+      add(r, group, path, "invalid_type", `Invalid input: expected number, received ${received(value, true)}`, true)
+      return
+    }
+    if (wanted == "integer" && value.kind != "int") {
+      add(r, group, path, "invalid_type", "Invalid input: expected int, received number", true)
+      return
+    }
+    const figure = numberOf(value) ?? 0.0
+    const least = numberOf(at(schema, "minimum"))
+    if (least != null && figure < least) {
+      add(r, group, path, "too_small", `Too small: expected number to be >=${mediaGeneration.shown(at(schema, "minimum"))}`, false)
+    }
+    const above = numberOf(at(schema, "exclusiveMinimum"))
+    if (above != null && figure <= above) {
+      add(r, group, path, "too_small", `Too small: expected number to be >${mediaGeneration.shown(at(schema, "exclusiveMinimum"))}`, false)
+    }
+    const most = numberOf(at(schema, "maximum"))
+    if (most != null && figure > most) {
+      add(r, group, path, "too_big", `Too big: expected number to be <=${mediaGeneration.shown(at(schema, "maximum"))}`, false)
+    }
+    return
+  }
+  if (wanted == "boolean") {
+    if (value.kind != "bool") {
+      add(r, group, path, "invalid_type", `Invalid input: expected boolean, received ${received(value, true)}`, true)
+    }
+    return
+  }
+  if (wanted == "array") {
+    if (value.kind != "list") {
+      add(r, group, path, "invalid_type", `Invalid input: expected array, received ${received(value, true)}`, true)
+      return
+    }
+    for (let i = 0; i < value.list.length; i += 1) {
+      check(r, group, under(path, `${i}`), value.list[i], true, at(schema, "items"))
+    }
+    const least = at(schema, "minItems")
+    if (least != null && least.kind == "int" && value.list.length < least) {
+      add(r, group, path, "too_small", `Too small: expected array to have >=${least} items`, false)
+    }
+    return
+  }
+  if (wanted == "object") {
+    if (value.kind != "map") {
+      add(r, group, path, "invalid_type", `Invalid input: expected object, received ${received(value, true)}`, true)
+      return
+    }
+    checkObject(r, group, path, value, schema)
+  }
+}
+
+function checkObject(mut r: Report, group: int, path: string[], value: json.Value, schema: json.Value) {
+  let required: string[] = []
+  for (const name of wirecore.list(schema, "required")) {
+    if (name != null && name.kind == "string") {
+      required.push(name.string)
+    }
+  }
+  let known: string[] = []
+  const properties = at(schema, "properties")
+  if (properties != null && properties.kind == "map") {
+    for (const [name, shape] of properties.map) {
+      known.push(name)
+      const present = value != null && value.kind == "map" && value.map.has(name)
+      if (!present && !required.includes(name)) {
+        continue
+      }
+      check(r, group, under(path, name), at(value, name), present, shape)
+    }
+  }
+  const extra = at(schema, "additionalProperties")
+  if (extra != null && extra.kind == "bool" && !extra.bool && value != null && value.kind == "map") {
+    let unknown: string[] = []
+    for (const key of value.map.keys()) {
+      if (!known.includes(key)) {
+        unknown.push(key)
+      }
+    }
+    if (unknown.length > 0) {
+      const named = unknown.map(key => json.stringify(key)).join(", ")
+      r.groups[group].push({ path, code: "unrecognized_keys", message: unknown.length == 1 ? `Unrecognized key: ${named}` : `Unrecognized keys: ${named}`, fatal: true, keys: unknown, arms: [] })
+    }
+  }
+}
+
+function report(value: json.Value, present: bool, schema: json.Value): Report {
+  let r: Report = { groups: [[]] }
+  check(r, 0, [], value, present, schema)
+  return r
+}
+
+function dotted(path: string[]): string {
+  let out = ""
+  for (const part of path) {
+    if (regex.test(DIGITS, part)) {
+      out += `[${part}]`
+    } else if (regex.test(IDENTIFIER, part)) {
+      out += out == "" ? part : `.${part}`
+    } else {
+      out += `[${json.stringify(part)}]`
+    }
+  }
+  return out
+}
+
+function argumentIssues(given: json.Value, schema: json.Value): string {
+  const r = report(given, true, schema)
+  return r.groups[0].map(each => each.path.length == 0 ? each.message : `${each.message} at ${dotted(each.path)}`).join("\n")
+}
+
+function field(parts: string[]): string {
+  return parts.filter(part => part != "").join(".")
+}
+
+function pipelineIssues(r: Report, group: int, step: string | null, prefix: string[], mut out: PipelineIssue[]) {
+  for (const row of r.groups[group]) {
+    const at = field(prefix.concat(row.path))
+    if (row.code == "unrecognized_keys") {
+      for (const key of row.keys) {
+        out.push({ step, field: field([at, key]), code: "unsupported_field", message: `Unsupported field ${key}.` })
+      }
+    } else if (row.code == "invalid_union") {
+      const depth = row.path.length
+      const reference = row.arms.find(arm => r.groups[arm].some(each => each.path.length > depth && (each.path[each.path.length - 1] == "step" || each.path[each.path.length - 1] == "output") || each.code == "unrecognized_keys"))
+      if (reference != null) {
+        pipelineIssues(r, reference, step, prefix, out)
+      } else {
+        out.push({ step, field: at, code: row.code, message: row.message })
+      }
+    } else {
+      out.push({ step, field: at, code: row.code, message: row.message })
+    }
+  }
+}
+
+function checkPipelineValue(step: string | null, prefix: string[], value: json.Value, present: bool, schema: json.Value, mut out: PipelineIssue[]) {
+  const r = report(value, present, schema)
+  pipelineIssues(r, 0, step, prefix, out)
+}

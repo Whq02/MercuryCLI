@@ -287,7 +287,13 @@ function publishProgressNow(mut seat: seatState.SeatState, now: int) uses files,
     }
     tools.set(key, entry)
   }
-  progressQueued({ schema: 1, sessionId, atMs: now, tools, started: seat.started })
+  let calls: Map<string, seatProjections.SessionCallV1> = new Map()
+  for (const [id, call] of seat.calls) {
+    if (seat.started.has(id)) {
+      calls.set(id, call)
+    }
+  }
+  progressQueued({ schema: 1, sessionId, atMs: now, tools, started: seat.started, calls })
 }
 
 function scheduleProgressPublish(mut seat: seatState.SeatState, now: int) uses files, shell, clock, random, screen {
@@ -305,8 +311,18 @@ function clearSeatProgress(mut seat: seatState.SeatState, now: int) uses files, 
   }
   seat.progress = new Map()
   seat.started = new Map()
+  seat.calls = new Map()
   seat.progressDue = 0
   publishProgressNow(seat, now)
+}
+
+function onSeatToolCall(mut seat: seatState.SeatState, row: json.Value) {
+  const callId = text(row, "call_id")
+  const tool = text(row, "tool")
+  if (callId != null && tool != null) {
+    const input = wirecore.at(row, "input")
+    seat.calls.set(callId, { tool, input: input == null ? "{}" : json.stringify(input) })
+  }
 }
 
 function onSeatToolStart(mut seat: seatState.SeatState, row: json.Value, now: int) uses files, shell, clock, random, screen {
@@ -335,6 +351,7 @@ function onSeatToolResult(mut seat: seatState.SeatState, row: json.Value, now: i
     return
   }
   seat.started.delete(callId)
+  seat.calls.delete(callId)
   scheduleProgressPublish(seat, now)
 }
 

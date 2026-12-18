@@ -1,0 +1,13 @@
+function homeLaneAdmissionRefusal(model: string): string | null uses shell {
+  if (!providers.isFirstPartyAnthropicBaseUrl()) {
+    return null
+  }
+  const verdict = routeLaw.canonicalWireModelId(model)
+  if (!verdict.ok) {
+    return verdict.reason
+  }
+  if (idSpaces.recognizeModelId(model).kind != "unrecognised") {
+    return null
+  }
+  return `${idSpaces.unrecognisedModelIdReason(model)}. Refused before any request \u{2014} the /model picker lists the live catalogues.`
+}

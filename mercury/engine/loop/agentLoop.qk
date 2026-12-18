@@ -42,6 +42,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
   let state = turnState.fresh()
   let rounds = 0
   let turnCount = 1
+  let awaitingReply: json.Value[] = []
   if (session.crew.name == crew.LEAD) {
     budgetGuard.begin()
   }
@@ -72,7 +73,25 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       }
       const gauge = boundGauge(target, request)
       earlyStarts.openRound(request.seat ?? "", request.tools, allowed, target, request.model, request.history)
+      const seated = request.seat ?? ""
+      const permitKey = governor.callKey(seated)
+      composeCeilings.refreshGovernorCeilings()
+      if (governor.acquireModelPermit({ lane: session.crew.name == crew.LEAD ? "foreground" : "background-session", callId: permitKey, holder: crew.seatHolder(seated) }, seated, seated == "" ? null : words => foldDoor.seatWaits(seated, words ?? "")) == null) {
+        request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
+        crew.spoken(session.crew, request.history)
+        return 130
+      }
+      const owner = resolveOwner.processOwnerForLane(request.seat ?? null)
+      const receipt = thinkingBinding.modelSwitchReceipt(owner, request.history, request.model)
+      if (receipt != null && thinkingBinding.firstReceipt(receipt.key)) {
+        debugLog.logForDebugging(`preserved thinking: ${receipt.text}`, "debug")
+        chat.noticed("suggestion", receipt.text)
+      }
       const received = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)
+      if (target.wire == "anthropic") {
+        thinkingBinding.settleDroppedThinking(owner, owner, modelEffort.isTurnOwningQuerySource(request.querySource ?? null), request.history, received, request.model, thinkingBinding.spellOperatorSettings(permissionDoor.toolPermissionContext().mode, codeMode.codeModeInPrompt(request.systemPrompt), globalConfig.getGlobalConfig().responseProfile ?? "balanced"))
+      }
+      governor.releaseModelPermitByCall(permitKey)
       const fault = received.fault
       if (fault != null) {
         const backup = received.parts.length == 0 ? backupEngines.next(backups, request.model) : null
@@ -135,7 +154,9 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       }
       const noted: dialog.Part[] = (received.notes ?? []).map(note => ({ kind: "text", id: "", text: note, roadNote: true }))
       const said = noted.length == 0 ? reply.parts : [...noted, ...reply.parts]
-      request.history.push({ role: "assistant", parts: said, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply) })
+      const inReplyTo: json.Value = awaitingReply.length > 0 && attachmentDrain.isReplyText(said) ? { kind: "list", list: awaitingReply } : null
+      awaitingReply = []
+      request.history.push({ role: "assistant", parts: said, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply), inReplyTo, thinkingPrefix: reply.thinkingPrefix })
       runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, said, reply.usage, reply.stop, clock.now())
       crew.replied(session.crew, reply.usage)
       crew.spoken(session.crew, request.history)
@@ -271,7 +292,14 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       }
       const cut = halted || crew.halted(request.seat ?? "")
       if (!cut) {
-        results = results.concat(attachmentDrain.drainQueuedCommands(request.seat ?? "", reply.parts.some(part => part.kind == "call" && part.name == "Sleep")))
+        const drained = attachmentDrain.drainQueuedCommands(request.seat ?? "", reply.parts.some(part => part.kind == "call" && part.name == "Sleep"))
+        for (const part of drained) {
+          const mark = attachmentDrain.replyMarkOf(part, clock.now())
+          if (mark != null) {
+            awaitingReply.push(mark)
+          }
+        }
+        results = results.concat(drained)
         if (seat == "") {
           results = results.concat(attachmentDrain.modeNoticeParts())
         }

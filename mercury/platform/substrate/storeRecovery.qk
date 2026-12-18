@@ -24,12 +24,8 @@ function storeRecoveryLedgerPath(): string uses files, shell {
   return paths.join(filesPath.style(), settings.home() ?? "", "recovery/store-recovery.jsonl")
 }
 
-function isoNow(): string uses clock {
-  return dates.format(clock.now()) ?? ""
-}
-
 function quarantineName(base: string): string uses clock {
-  return `${base}.damaged-${isoNow().replaceAll(":", "-").replaceAll(".", "-")}.recovered`
+  return `${base}.damaged-${dates.iso(clock.now()).replaceAll(":", "-").replaceAll(".", "-")}.recovered`
 }
 
 function cut(reason: string): string {
@@ -73,13 +69,13 @@ function quarantineDamagedStore(store: string, path: string, rawBytes: string | 
       debugLog.logForDebugging(`[${store}] quarantine write failed (recorded): ${e}`, "debug")
     }
   }
-  const event: StoreRecoveryEvent = { ts: isoNow(), store, path, reason: cut(reason), quarantinePath, resumedFrom }
+  const event: StoreRecoveryEvent = { ts: dates.iso(clock.now()), store, path, reason: cut(reason), quarantinePath, resumedFrom }
   appendLedger(event)
   return event
 }
 
 function recordStoreReadDegradation(store: string, path: string, reason: string) uses files, shell, clock, random, screen {
-  appendLedger({ ts: isoNow(), store, path, reason: cut(reason), quarantinePath: null, resumedFrom: "empty", kind: "read-degrade" })
+  appendLedger({ ts: dates.iso(clock.now()), store, path, reason: cut(reason), quarantinePath: null, resumedFrom: "empty", kind: "read-degrade" })
 }
 
 function copiedAside(path: string, asideAt: (stamp: int) => string): string uses files, clock fails files.Exists {
@@ -113,7 +109,7 @@ function renamedAside(path: string, asideAt: (stamp: int) => string): string use
 
 function keepDamagedFileAsideSync(store: string, path: string, reason: string, by: "copy" | "rename", asideAt: (stamp: int) => string): string uses files, shell, clock, random, screen fails files.Exists {
   const aside = by == "copy" ? copiedAside(path, asideAt) : renamedAside(path, asideAt)
-  appendLedger({ ts: isoNow(), store, path, reason: cut(reason), quarantinePath: aside, resumedFrom: "empty", kind: "quarantine" })
+  appendLedger({ ts: dates.iso(clock.now()), store, path, reason: cut(reason), quarantinePath: aside, resumedFrom: "empty", kind: "quarantine" })
   return aside
 }
 
@@ -121,7 +117,7 @@ function recordRefusedDurableFile(store: string, path: string, reason: string): 
   if (!firstRefusal(`${store}\0${path}`)) {
     return null
   }
-  const event: StoreRecoveryEvent = { ts: isoNow(), store, path, reason: cut(reason), quarantinePath: null, resumedFrom: "empty", kind: "refused" }
+  const event: StoreRecoveryEvent = { ts: dates.iso(clock.now()), store, path, reason: cut(reason), quarantinePath: null, resumedFrom: "empty", kind: "refused" }
   return appendLedger(event) ? event : null
 }
 

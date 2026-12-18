@@ -26,16 +26,14 @@ function getTaskOutputDir(): string uses files, shell, random {
   let made = ""
   if (windows) {
     made = `${shell.env("TEMP") ?? "."}\\quicksilver\\${project}\\${run}\\tasks`
-    try {
-      shell.run(`mkdir "${made}"`, ASK)
-    } catch (e: shell.TimedOut | shell.NotStarted) {
+    folders.make(made) catch {
       made = "."
     }
   } else {
-    const wanted = `/tmp/quicksilver-$(id -u)/${project}/${run}/tasks`
+    const wanted = `/tmp/quicksilver-${shell.uid()}/${project}/${run}/tasks`
     made = "."
     try {
-      const said = shell.run(`umask 077; mkdir -p "${wanted}" && cd "${wanted}" && pwd -P`, ASK)
+      const said = shell.run(["/bin/sh", "-c", "umask 077; mkdir -p \"$1\" && cd \"$1\" && pwd -P", "sh", wanted], ASK)
       const line = said.stdout.split("\n")[0]
       if (said.code == 0 && line.startsWith("/")) {
         made = line

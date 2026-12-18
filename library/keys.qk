@@ -1,7 +1,7 @@
 type Name = "text" | "paste" | "enter" | "tab" | "backspace" | "delete" | "insert" | "escape" |
   "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" |
   "f1" | "f2" | "f3" | "f4" | "f5" | "f6" | "f7" | "f8" | "f9" | "f10" |
-  "f11" | "f12" | "f13" | "f14" | "f15" | "f16" | "f17" | "f18" | "f19" | "f20" | "mouse" | "focus" | "blur" | "unknown"
+  "f11" | "f12" | "f13" | "f14" | "f15" | "f16" | "f17" | "f18" | "f19" | "f20" | "mouse" | "focus" | "blur" | "continue" | "reply" | "unknown"
 
 type Key = { name: Name, text: string, ctrl: bool, alt: bool, shift: bool, mouse?: Mouse }
 
@@ -11,9 +11,10 @@ type Action = "press" | "release" | "move" | "wheelup" | "wheeldown" | "wheellef
 
 type Button = "left" | "middle" | "right" | "back" | "forward" | "none"
 
-type Reader = { pending: string, pasting: bool, pasted: string[], size: int, limit: int }
+type Reader = { pending: string, pasting: bool, pasted: string[], size: int, limit: int, cursor: bool }
 
 const PASTED = "\x1b[201~"
+const CONTINUED = "\x1b_quicksilver:continue\x1b\\"
 const KEYPAD = "0123456789./*-+\r=,"
 const APPLICATION = "*+,-./0123456789"
 const REPORTING = "\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h"
@@ -24,7 +25,27 @@ const SCROLLING = "\x1b[?1007h"
 const UNSCROLLING = "\x1b[?1007l"
 
 function start(limit: int): Reader {
-  return { pending: "", pasting: false, pasted: [], size: 0, limit: limit }
+  return { pending: "", pasting: false, pasted: [], size: 0, limit: limit, cursor: false }
+}
+
+function asking(mut r: Reader, on: bool) {
+  r.cursor = on
+}
+
+function position(s: string, at: int, size: int): bool {
+  if (size < 6 || s.charCodeAt(at + 1) != 91 || s.charCodeAt(at + size - 1) != 82) {
+    return false
+  }
+  let parts = 1
+  for (let i = at + 2; i < at + size - 1; i += 1) {
+    const c = s.charCodeAt(i)
+    if (c == 59) {
+      parts += 1
+    } else if (c < 48 || c > 57) {
+      return false
+    }
+  }
+  return parts == 2
 }
 
 function mouseOn(): string {
@@ -90,7 +111,7 @@ function run(mut r: Reader, s: string, ended: bool): Key[] {
         }
         size = cut(s, at)
       }
-      const k = decode(s, at, size)
+      const k = r.cursor && position(s, at, size) ? key("reply", s.slice(at, at + size), false, false, false) : decode(s, at, size)
       at += size
       if (k != null) {
         if (k.name == "paste") {
@@ -305,8 +326,11 @@ function escaped(s: string, at: int, size: int): Key | null {
   if (size > 2 && c == 79) {
     return ss3(s, at, size)
   }
-  if (size > 2 && (c == 93 || c == 80 || c == 95)) {
-    return unknown(s, at, size)
+  if (size > 2 && c == 95) {
+    return s.slice(at, at + size) == CONTINUED ? key("continue", "", false, false, false) : unknown(s, at, size)
+  }
+  if (size > 2 && (c == 93 || c == 80)) {
+    return key("reply", s.slice(at, at + size), false, false, false)
   }
   const inner = decode(s, at + 1, size - 1)
   if (inner == null) {
@@ -338,6 +362,9 @@ function csi(s: string, at: int, size: int): Key | null {
   const end = at + size - 1
   const last = s.charCodeAt(end)
   const lead = s.charCodeAt(at + 2)
+  if (lead == 63 && (last == 99 || last == 117 || last == 121)) {
+    return key("reply", s.slice(at, at + size), false, false, false)
+  }
   if (lead == 91) {
     return key(fkey(last - 64), "", false, false, false)
   }

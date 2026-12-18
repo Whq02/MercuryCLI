@@ -483,8 +483,8 @@ function emit(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       emitexpr.hold(t, p, args[i])
     }
   }
-  ilist.intr(p, t.spawning || t.remembering ? `${INVOKE} ${shape(t, t.nodes[callee].ty, false)}${read(t, callee) ? "\n" + t.nodes[callee].text : ""}` : INVOKE, args.length + 2)
   const sig = t.sigs[t.outer[t.nodes[callee].ty]]
+  ilist.intr(p, t.spawning || t.remembering ? `${INVOKE} ${shape(t, t.nodes[callee].ty, false)}${read(t, callee) ? "\n" + t.nodes[callee].text : ""}\t${sig.doors.join(",")}` : INVOKE, args.length + 2)
   if (sig.failures.length > 0 || sig.doors.length > 0) {
     ilist.check(p, p.handler)
   }

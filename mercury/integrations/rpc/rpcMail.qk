@@ -1,8 +1,10 @@
 type Letter = { serial: int, actor: string, owner: string, body: string }
 
+type Fell = { what: string, at: string }
+
 let letters: Letter[] = []
 let replies: Map<int, string> = new Map()
-let enlisted: string[] = []
+let actors: Map<string, int> = new Map()
 let halts: string[] = []
 let serials = 0
 
@@ -41,16 +43,38 @@ door function collect(serial: int): string | null {
   return body
 }
 
-door function enlist(actor: string): bool {
-  if (enlisted.includes(actor)) {
-    return false
-  }
-  enlisted.push(actor)
-  return true
+door function enlist(actor: string, token: int) {
+  actors.set(actor, token)
 }
 
 door function alive(actor: string): bool {
-  return enlisted.includes(actor)
+  return actors.has(actor)
+}
+
+door function ended(actor: string): int {
+  const token = actors.get(actor)
+  if (token == null || !jobs.ended(token)) {
+    return -1
+  }
+  actors.delete(actor)
+  letters = letters.filter(l => l.actor != actor)
+  return token
+}
+
+door function fallen(actor: string): bool fails Fell {
+  const token = ended(actor)
+  if (token < 0) {
+    return false
+  }
+  const job: Job<int> | null = jobs.taken(token)
+  if (job != null) {
+    try {
+      await job
+    } catch (e: Fault) {
+      fail Fell { what: e.what, at: e.at }
+    }
+  }
+  return true
 }
 
 door function halt(actor: string, owner: string) {
@@ -75,12 +99,15 @@ door function halting(actor: string, owner: string): bool {
   return halts.includes(`${actor}\t${owner}`)
 }
 
-function wait(actor: string, owner: string, serial: int, seat: string): string uses clock {
+function wait(actor: string, owner: string, serial: int, seat: string): string uses clock fails Fell {
   let halted = false
   while (true) {
     const reply = collect(serial)
     if (reply != null) {
       return reply
+    }
+    if (fallen(actor)) {
+      return ""
     }
     if (!halted && crew.halted(seat)) {
       halt(actor, owner)

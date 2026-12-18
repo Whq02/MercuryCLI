@@ -22,7 +22,7 @@ function unreadHookSettings(scope: sessionHooks.HookScope): string[] uses files,
   return lines
 }
 
-function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random {
+function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen {
   const scope = hookFire.scopeOf(seat)
   let fields: Map<string, json.Value> = new Map()
   fields.set("tool", tool)
@@ -31,7 +31,7 @@ function beforeToolHooks(tool: string, callId: string, input: json.Value, seat: 
   return hookFire.fireHooks("tool.before", fields, { scope, budgetMs: 0, permissionMode, crewmateType: "" })
 }
 
-function afterToolHooks(tool: string, callId: string, input: json.Value, result: dialog.Part, wallMs: int, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random {
+function afterToolHooks(tool: string, callId: string, input: json.Value, result: dialog.Part, wallMs: int, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen {
   const scope = hookFire.scopeOf(seat)
   let fields: Map<string, json.Value> = new Map()
   fields.set("tool", tool)
@@ -49,7 +49,7 @@ function afterToolHooks(tool: string, callId: string, input: json.Value, result:
   return hookFire.fireHooks("tool.after", fields, { scope, budgetMs: 0, permissionMode, crewmateType: "" })
 }
 
-function permissionDecidedHooks(tool: string, callId: string, input: json.Value, decision: string, by: string, reason: string, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random {
+function permissionDecidedHooks(tool: string, callId: string, input: json.Value, decision: string, by: string, reason: string, seat: string, permissionMode: string): hookFire.HookFireResult uses files, shell, clock, random, screen {
   let fields: Map<string, json.Value> = new Map()
   fields.set("tool", tool)
   fields.set("input", input)
@@ -100,42 +100,7 @@ function hookContexts(result: hookFire.HookFireResult): dialog.Part[] uses files
 }
 
 function hookRowsOf(result: hookFire.HookFireResult): dialog.HookRow[] uses files, shell, random {
-  let rows: dialog.HookRow[] = []
-  for (const outcome of result.outcomes) {
-    const state = outcome.state
-    if (state.kind == "background") {
-      continue
-    }
-    if (state.kind == "failed") {
-      rows.push({ outcome: "failed", event: outcome.event, name: outcome.name, words: state.text })
-      continue
-    }
-    if (state.kind == "text") {
-      rows.push(noticed(hookAnswer.plainTextIsContext(outcome.event) ? "context" : "text", outcome.event, outcome.name, state.text))
-      continue
-    }
-    const answer = state.answer
-    const context = answer.context
-    if (context != null) {
-      rows.push(noticed("context", outcome.event, outcome.name, context))
-    }
-    const block = answer.block
-    if (block != null) {
-      rows.push(noticed("block", outcome.event, outcome.name, block))
-    }
-    const stop = answer.stop
-    if (stop != null) {
-      rows.push({ outcome: "stop", event: outcome.event, name: outcome.name, words: stop })
-    }
-    const notice = answer.notice
-    if (notice != null) {
-      rows.push({ outcome: "notice", event: outcome.event, name: outcome.name, words: notice })
-    }
-  }
-  for (const conflict of result.answer.conflicts) {
-    rows.push({ outcome: "notice", event: result.event, name: conflict.winner, words: conflict.words })
-  }
-  return rows
+  return hookRows.hookRowsOfResult(result).map(row => noticed(row.outcome, row.event, row.name, row.words))
 }
 
 function withHooks(part: dialog.Part, rows: dialog.HookRow[]): dialog.Part {

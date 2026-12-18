@@ -23,11 +23,11 @@ src/integrations/mcp-shapes/normalization.ts -> mercury/integrations/mcp-shapes/
 src/integrations/mcp-shapes/mcpToolNames.ts -> mercury/integrations/mcp-shapes/mcpToolNames.qk
 src/integrations/event-hooks/contract.ts -> mercury/integrations/event-hooks/contract.qk
 src/integrations/event-hooks/matcherGrammar.ts -> mercury/integrations/event-hooks/matcherGrammar.qk
-src/integrations/event-hooks/matching.ts -> mercury/integrations/event-hooks/hookMatching.qk (NotYet inside)
+src/integrations/event-hooks/matching.ts -> mercury/integrations/event-hooks/hookMatching.qk
 src/integrations/event-hooks/hooksConfigSnapshot.ts -> mercury/integrations/event-hooks/hooksConfigSnapshot.qk
 src/integrations/event-hooks/answer.ts -> mercury/integrations/event-hooks/hookAnswer.qk
 src/integrations/event-hooks/commandRunner.ts -> mercury/integrations/event-hooks/commandRunner.qk
-src/integrations/event-hooks/fire.ts -> mercury/integrations/event-hooks/hookFire.qk (NotYet inside)
+src/integrations/event-hooks/fire.ts -> mercury/integrations/event-hooks/hookFire.qk
 src/integrations/event-hooks/sessionHooks.ts -> mercury/integrations/event-hooks/sessionHooks.qk
 src/integrations/event-hooks/registerFrontmatterHooks.ts -> mercury/integrations/event-hooks/sessionHooks.qk (folded)
 src/integrations/event-hook-schemas/hooks.ts -> mercury/integrations/event-hook-schemas/hookSchema.qk
@@ -68,6 +68,7 @@ src/integrations/mcp/client/transports.ts -> mercury/integrations/mcp/mcpHttp.qk
 src/integrations/mcp/client/callErrors.ts -> mercury/integrations/mcp/client/callErrors.qk
 src/integrations/mcp/client/errors.ts -> mercury/integrations/mcp/client/mcpErrors.qk
 src/integrations/mcp/client/limits.ts -> mercury/integrations/mcp/client/mcpLimits.qk
+src/integrations/mcp/client/mediaLeases.ts -> mercury/integrations/mcp/client/mediaLeases.qk (the workflow import and export paths are comfyui and not in this port)
 src/integrations/mcp/client/nullOptionals.ts -> mercury/integrations/mcp/client/nullOptionals.qk
 src/integrations/mcp/client/protocolClient.ts -> mercury/integrations/mcp/client/protocolClient.qk
 src/integrations/mcp/client/results.ts -> mercury/integrations/mcp/client/mcpResults.qk
@@ -83,6 +84,13 @@ src/integrations/mcp/mcpOutputTruncation.ts -> mercury/integrations/mcp/mcpOutpu
 src/integrations/mcp/stdioCommandSafety.ts -> mercury/integrations/mcp/stdioCommandSafety.qk
 src/integrations/event-hooks/background.ts -> mercury/integrations/event-hooks/background.qk
 src/integrations/event-hooks/contextBound.ts -> mercury/integrations/event-hooks/contextBound.qk
+src/integrations/event-hooks/fileChangedWatcher.ts -> mercury/integrations/event-hooks/fileChangedWatcher.qk (armed where a session's start hooks run, daemon/runner/sessionStart; one watch a folder, a watched file's own folder filtered to its name)
+src/integrations/event-hooks/hookEvents.ts -> mercury/integrations/event-hooks/hookEvents.qk (today's run context is never entered, so ours keeps none)
+src/integrations/event-hooks/hookProgress.ts -> mercury/integrations/event-hooks/hookProgress.qk
+src/integrations/event-hooks/wait.ts -> mercury/integrations/event-hooks/hookWait.qk (the progress frames are the hook_progress data)
+src/integrations/event-hooks/rows.ts -> mercury/integrations/event-hooks/hookRows.qk (a hook row carries no call id: ours hangs it on its tool result; hookProgressMessage gives the hook_progress data)
+src/integrations/event-hooks/hooksSettings.ts -> mercury/integrations/event-hooks/hooksSettings.qk
+src/integrations/event-hooks/hooksConfigManager.ts -> mercury/integrations/event-hooks/hooksConfigManager.qk
 src/integrations/skills/bundledSkills.ts -> mercury/integrations/skills/bundledSkills.qk
 src/integrations/skills/bundled/index.ts -> mercury/integrations/skills/bundledSkills.qk (folded)
 src/integrations/skills/bundled/code-review.ts -> mercury/integrations/skills/bundledSkills.qk (folded)
@@ -173,7 +181,7 @@ src/integrations/extensions/install.ts -> mercury/integrations/extensions/extens
 src/integrations/extensions/load/contributions.ts -> mercury/integrations/extensions/load/extensionContributions.qk
 src/integrations/extensions/load/commands.ts -> mercury/integrations/extensions/load/extensionCommands.qk
 src/integrations/extensions/load/hooks.ts -> mercury/integrations/extensions/load/extensionHooks.qk
-src/integrations/extensions/load/servers.ts -> mercury/integrations/extensions/load/extensionServers.qk (mercury-media waits on integrations/media)
+src/integrations/extensions/load/servers.ts -> mercury/integrations/extensions/load/extensionServers.qk (mercury-media's engine is served in-process; a media host waits for the media engine's remote server)
 src/integrations/extensions/bundled/index.ts -> mercury/integrations/extensions/bundled/bundledExtensions.qk
 src/integrations/extensions/bundled/payload.ts -> mercury/integrations/extensions/bundled/bundledContent.qk (folded: payloads packed at the port)
 src/integrations/extensions/bundled/content.generated.ts -> mercury/integrations/extensions/bundled/bundledContent.qk
@@ -340,7 +348,7 @@ src/integrations/antigravity/agyBinary.ts -> mercury/integrations/antigravity/ag
 src/integrations/antigravity/agyFailures.ts -> mercury/integrations/antigravity/agyFailures.qk (liftAgySuspensionAtStart takes whether this process wrote MERCURY_ENTRYPOINT itself; the suspension record lives under ~/.quicksilver)
 src/integrations/antigravity/agyFailures.ts -> mercury/integrations/antigravity/agyFailures.qk (NotYet inside: noteAgyFailure waits for platform/substrate/pidLock; liftAgySuspensionAtStart takes whether this process wrote MERCURY_ENTRYPOINT itself; the suspension record lives under ~/.quicksilver)
 src/integrations/desktop/desktopClaim.ts -> mercury/integrations/desktop/desktopClaim.qk (the claim is let go 30 s after the last act or at exit; ours has no abort signal on a tool call, so an interrupted act waits for that same release)
-src/integrations/extensions/boot.ts -> mercury/integrations/extensions/extensionBoot.qk (no retired plugins folder to remove: ours never kept one; the pending flag and the readiness rows wait for their readers, screen/extensions and platform/health/readiness; the keybinding layer is read where bindings are assembled)
+src/integrations/extensions/boot.ts -> mercury/integrations/extensions/extensionBoot.qk (no retired plugins folder to remove: ours never kept one; the pending flag waits for its reader, screen/extensions; the keybinding layer is read where bindings are assembled)
 src/integrations/extensions/reload.ts -> mercury/integrations/extensions/extensionReload.qk (commands, skills, hooks and language servers are read from the published set, so no cache is cleared for them; a reload asked while another runs is not queued behind it)
 src/integrations/extensions/load/optionSchema.ts -> mercury/integrations/extensions/extensionOptions.qk (folded)
 src/integrations/desktop/screenshotRetention.ts -> mercury/integrations/desktop/screenshotRetention.qk (NotYet inside: retiring older screenshots waits for engine/message-shapes/wireEdits and the cache clock)
@@ -353,3 +361,9 @@ src/integrations/mcp/dynamicMcpSeed.ts -> mercury/boot/main/mcpConfigs.qk (folde
 src/integrations/mcp/anthropicConnectors.ts -> mercury/integrations/mcp/anthropicConnectors.qk (the claude.ai sign-in's scopes are kept from this build on: one saved before reads as lacking user:mcp_servers until signed in again; its debug lines are not written)
 src/integrations/mcp/client/fetch.ts -> mercury/integrations/mcp/mcpHttp.qk (folded: the claude.ai proxy's bearer, refreshed before and once after a 401; a tools/call is bounded by the tool timeout, other requests by their caller's limit; headers are not logged)
 src/integrations/acp/server/replay.ts -> mercury/integrations/acp/server/replay.qk (the transcript is read and its line elected here, as loadTranscriptFile and sessionLineOf)
+src/integrations/acp/acpLoginScreen.tsx -> mercury/integrations/acp/acpLoginScreen.qk (the sign-in is the logins screen the first run shows, closed at the first sign-in)
+src/integrations/desktop/nativeDriver.ts -> mercury/integrations/desktop/nativeDriver.qk (the native pack is Quicksilver itself: each driver call runs `quicksilver desktop-host` once, as today's capture and tree children do, with macOS through the system door and Linux speaking X11 itself; the Windows driver is not built yet, so Computer stays off there)
+src/integrations/desktop/companionWire.ts -> mercury/integrations/desktop/companionWire.qk (companionWire.json's version, limits and messages are written in it)
+src/integrations/desktop/companionData.ts -> mercury/integrations/desktop/companionData.qk
+src/integrations/desktop/companionScreen.ts -> mercury/integrations/desktop/companionScreen.qk
+src/integrations/desktop/companionHost.ts -> mercury/integrations/desktop/companionHost.qk (the chat pumps it between frames: companionPump reads the bar's lines and settles the receipts; the bar itself, today's native/companion, is not drawn yet, so the driver offers no companion and the host is never started)

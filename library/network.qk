@@ -14,6 +14,8 @@ type Held =
 
 type Target = { secure: bool, host: string, port: int, path: string, bare: bool }
 
+type Downloaded = { status: int, bytes: int, sha256: string, whole: bool }
+
 type Parked = { cut: linecut.Cut, live: Held | null }
 
 const LIMIT = 300000
@@ -35,6 +37,72 @@ door function request(r: Request): Response uses network fails Unreachable | Tim
     }
   }
   return { status: code(h), headers: heads(h), body: parts.join(""), id: mint() }
+}
+
+function download(url: string, path: string, deadlineMs: int, maxBytes: int): Downloaded uses network, files fails Unreachable | TimedOut | Untrusted | Closed | NotFound | Denied {
+  const until = network.now() + deadlineMs
+  let from = url
+  for (let hop = 0; hop <= 20; hop += 1) {
+    const left = until - network.now()
+    if (left <= 0) {
+      fail TimedOut { ms: deadlineMs }
+    }
+    let h = dial(target(from), { method: "GET", url: from, timeoutMs: left }, true)
+    files.write(path, "")
+    let bytes = 0
+    while (!h.ended && bytes <= maxBytes && (code(h) == 0 || code(h) >= 200 && code(h) < 300)) {
+      const got = pull(h)
+      if (got.length > 0 && code(h) >= 200 && code(h) < 300) {
+        bytes += got.length
+        if (bytes <= maxBytes) {
+          files.append(path, String.fromCharCode(...got))
+        }
+      }
+    }
+    const status = code(h)
+    const next = heads(h).get("location")
+    release(h)
+    if (next == null || status < 301 || status > 308 || status == 304) {
+      const whole = bytes <= maxBytes
+      return { status, bytes, sha256: whole && status >= 200 && status < 300 ? files.digest(path) : "", whole }
+    }
+    from = toward(from, next)
+  }
+  fail Unreachable { host: url, code: "ERR_TOO_MANY_REDIRECTS" }
+}
+
+function toward(from: string, next: string): string {
+  if (next.startsWith("http://") || next.startsWith("https://")) {
+    return next
+  }
+  const origin = from.indexOf("/", from.indexOf("://") + 3)
+  const base = origin < 0 ? from : from.slice(0, origin)
+  if (next.startsWith("//")) {
+    return from.slice(0, from.indexOf("://") + 1) + next
+  }
+  if (next.startsWith("/")) {
+    return base + next
+  }
+  let folder = origin < 0 ? "/" : from.slice(origin, from.length)
+  for (const stop of ["#", "?"]) {
+    const cut = folder.indexOf(stop)
+    if (cut >= 0) {
+      folder = folder.slice(0, cut)
+    }
+  }
+  const mark = next.indexOf("?") < 0 ? next.indexOf("#") : next.indexOf("?")
+  const tail = mark < 0 ? "" : next.slice(mark, next.length)
+  let kept: string[] = []
+  for (const part of (folder.slice(0, folder.lastIndexOf("/") + 1) + (mark < 0 ? next : next.slice(0, mark))).split("/")) {
+    if (part == "..") {
+      if (kept.length > 1) {
+        kept.pop()
+      }
+    } else if (part != ".") {
+      kept.push(part)
+    }
+  }
+  return base + kept.join("/") + tail
 }
 
 function get(url: string): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
@@ -328,8 +396,8 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
     body = sent
   }
   if (!at.secure) {
-    if (httpwire.frame(`${at.host}:${at.port}`, r.method, at.path, headers, body) == null) {
-      fail Untrusted { host: at.host, reason: refusal(r.method, at.path) }
+    if (httpwire.frame(`${site(at)}:${at.port}`, r.method, at.path, headers, body) == null) {
+      fail Untrusted { host: at.host, reason: refusal(`${site(at)}:${at.port}`, r.method, at.path, headers) }
     }
     let c = loophttp.reach(at.host, at.port, r.method, at.path, headers, body, limit)
     c.raw = true
@@ -340,12 +408,12 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
     failed(c.fault, at.host, c.error, c.fd, connect, c.code)
     return { kind: "plain", loop: c, fd: c.fd, limit, ended: false }
   }
-  const message = httpwire.frame(at.port == 443 ? at.host : `${at.host}:${at.port}`, r.method, at.path, headers, body)
+  const message = httpwire.frame(at.port == 443 ? site(at) : `${site(at)}:${at.port}`, r.method, at.path, headers, body)
   if (message == null) {
-    fail Untrusted { host: at.host, reason: refusal(r.method, at.path) }
+    fail Untrusted { host: at.host, reason: refusal(at.port == 443 ? site(at) : `${site(at)}:${at.port}`, r.method, at.path, headers) }
   }
   if (at.bare) {
-    network.close(network.open(at.host, at.port, connect))
+    network.close(tunnel.open(at.host, at.port, connect))
     fail Untrusted { host: at.host, reason: `ERR_TLS_CERT_ALTNAME_INVALID: https needs a host name with a dot in it: a certificate is not checked against ${at.host}` }
   }
   let c = secureio.connect(at.host, at.port, message, limit)
@@ -356,6 +424,10 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
   }
   failed(c.fault, at.host, c.error, c.fd, connect, c.code)
   return { kind: "secure", tls: c, fd: c.fd, limit, ended: false }
+}
+
+function site(at: Target): string {
+  return at.host.includes(":") ? `[${at.host}]` : at.host
 }
 
 function pull(mut h: Held): int[] uses network fails TimedOut | Closed {
@@ -434,14 +506,15 @@ function target(url: string): Target fails Unreachable | Untrusted {
     end += 1
   }
   const authority = url.slice(from, end)
-  const colon = authority.indexOf(":")
-  const named = (colon < 0 ? authority : authority.slice(0, colon)).toLowerCase()
+  const close = authority.startsWith("[") ? authority.indexOf("]") : -1
+  const colon = close < 0 ? authority.indexOf(":") : authority.length > close + 1 ? close + 1 : -1
+  const named = (close > 0 ? authority.slice(1, close) : colon < 0 ? authority : authority.slice(0, colon)).toLowerCase()
   const port = colon < 0 ? (secure ? 443 : 80) : number(authority.slice(colon + 1, authority.length))
   if (port < 1 || port > 65535) {
     fail Unreachable { host: authority, code: "" }
   }
-  const host = !secure && named == "localhost" ? "127.0.0.1" : named
-  const canonical = secure ? certnames.host(host) : httpwire.address(host) < 0 ? null : host
+  const host = named
+  const canonical = secure ? certnames.host(host) : httpwire.address(close > 0 ? `[${host}]` : host) < 0 ? null : host
   const bare = canonical == null && secure && (httpwire.address(host) >= 0 || host.indexOf(".") < 0)
   if (!bare && canonical != host) {
     fail Unreachable { host: authority, code: "" }
@@ -457,8 +530,8 @@ function target(url: string): Target fails Unreachable | Untrusted {
   return { secure, host, port, path, bare }
 }
 
-function refusal(method: string, path: string): string {
-  return `HTTP/1.1 cannot carry this ${method} ${path}: write the method in capitals and leave Host, Content-Length, Transfer-Encoding and Connection to the library`
+function refusal(authority: string, method: string, path: string, headers: Map<string, string>): string {
+  return `HTTP/1.1 cannot carry this ${method} ${path}: ${httpwire.objection(authority, method, path, headers)}`
 }
 
 function timeout(r: Request): int {

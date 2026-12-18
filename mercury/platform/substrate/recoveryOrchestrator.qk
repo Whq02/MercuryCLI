@@ -1,7 +1,5 @@
 type BootRecoveryScope = "session" | "daemon"
 
-type JournalRecoverySummary = { scanned: int, rolledForward: string[], compensated: string[], waiting: string[], unrecoverable: string[] }
-
 type SweptTemps = { dirsSwept: int, removed: int }
 
 type EpochSweep = { listsChecked: int, removed: int }
@@ -14,8 +12,8 @@ type BootRecoveryReport = {
   startedAt: string,
   durationMs: int,
   orphanTemps: SweptTemps,
-  runJournal: JournalRecoverySummary | null,
-  changeSetJournal: JournalRecoverySummary | null,
+  runJournal: operationJournal.JournalRecoverySummary | null,
+  changeSetJournal: operationJournal.JournalRecoverySummary | null,
   deadEpochTasks: EpochSweep,
   daemonRecords: DaemonRecords | null,
   quarantine: { total: int, recent: int },

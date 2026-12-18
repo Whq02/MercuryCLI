@@ -5,7 +5,7 @@ const USER = "{\"type\":\"message\",\"role\":\"user\",\"content\":["
 
 type Item = { kind: string, id: string, call: string, name: string, pieces: string[], seal: string, done: bool }
 
-type Stream = { items: Item[], identity: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, cited: string[], citedUrls: string[] }
+type Stream = { items: Item[], identity: string, stop: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null, cited: string[], citedUrls: string[], refused: bool, incomplete: string, unknown: string[], bare: dialog.Fault | null }
 
 function encode(r: dialog.Request, variant: string, family: string): string | null {
   const first = family == "openai"
@@ -350,7 +350,7 @@ function put(mut out: string[], before: string, value: string) {
 }
 
 function start(): Stream {
-  return { items: [], identity: "", stop: "", done: false, usage: wirecore.unknown(), fault: null, cited: [], citedUrls: [] }
+  return { items: [], identity: "", stop: "", done: false, usage: wirecore.unknown(), fault: null, cited: [], citedUrls: [], refused: false, incomplete: "", unknown: [], bare: null }
 }
 
 function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Event[] {
@@ -371,8 +371,10 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
       return [proxy ? wirecore.event("served-model", -1, "", "", key) : wirecore.event("response-id", -1, key, "", "")]
     case "response.output_item.added":
       return begin(state, data, proxy)
-    case "response.output_text.delta":
     case "response.refusal.delta":
+      state.refused = state.refused || wirecore.text(data, "delta") != ""
+      return grow(state, data, "message", "text", wirecore.text(data, "delta"))
+    case "response.output_text.delta":
     case "response.content_part.delta":
       return grow(state, data, "message", "text", wirecore.text(data, "delta"))
     case "response.function_call_arguments.delta":
@@ -400,8 +402,13 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
       return ended(state, data, family, proxy, "failed")
     case "response.done":
       return ended(state, data, family, proxy, wirecore.text(wirecore.at(data, "response"), "status"))
+    case "response.error":
     case "error":
       const nested = wirecore.at(data, "error")
+      if (family == "openai" && bareError(nested != null && nested.kind == "map" ? nested : data, data)) {
+        state.bare = { kind: "bad_request", message: `the provider ended the stream with an error carrying no reason \u{2014} no code, no message (the ${ordinal(nextBare())} this session)`, retryMs: -1, code: "openai-stream-error", retryable: true, inStream: true }
+        return []
+      }
       if (family == "openai") {
         return [lost(state, nested != null && nested.kind == "map" ? nested : data, data, "stream-error", "the provider sent a stream error event with no message", "The provider stopped the reply with an error.")]
       }
@@ -410,8 +417,29 @@ function feedFor(mut state: Stream, e: events.Event, family: string): dialog.Eve
   return []
 }
 
+let bareStreamErrors = 0
+
+door function nextBare(): int {
+  bareStreamErrors += 1
+  return bareStreamErrors
+}
+
+function ordinal(n: int): string {
+  return n == 1 ? "1st" : n == 2 ? "2nd" : n == 3 ? "3rd" : `${n}th`
+}
+
+function bareError(error: json.Value, outer: json.Value): bool {
+  const code = wirecore.at(error, "code")
+  const message = wirecore.at(error, "message")
+  const named = code != null && (code.kind == "string" || code.kind == "int")
+  const typed = error != outer && wirecore.at(error, "type") != null && wirecore.at(error, "type").kind == "string"
+  const errorType = wirecore.text(outer, "error_type") != "" || wirecore.text(error, "error_type") != "" || wirecore.text(wirecore.at(error, "metadata"), "error_type") != ""
+  return !named && message == null && !typed && !errorType
+}
+
 function ended(mut state: Stream, data: json.Value, family: string, proxy: bool, status: string): dialog.Event[] {
   const response = wirecore.at(data, "response")
+  state.bare = null
   switch (status) {
     case "completed":
       if (proxy || family == "openai") {
@@ -424,6 +452,7 @@ function ended(mut state: Stream, data: json.Value, family: string, proxy: bool,
       return settle(state, data, proxy, proxy ? "stop" : "completed")
     case "incomplete":
       const reason = wirecore.text(wirecore.at(response, "incomplete_details"), "reason")
+      state.incomplete = reason == "" ? "no reason stated" : reason
       if (proxy) {
         return settle(state, data, proxy, reason == "max_output_tokens" ? "length" : reason == "content_filter" ? reason : "other")
       }
@@ -489,6 +518,7 @@ function conclude(mut state: Stream, data: json.Value, proxy: bool): dialog.Even
       let words: string[] = []
       for (const part of wirecore.list(item, "content")) {
         words.push(wirecore.text(part, "text") + wirecore.text(part, "refusal"))
+        state.refused = state.refused || wirecore.text(part, "refusal") != ""
       }
       const final = words.join("")
       state.items[index].seal = wirecore.text(item, "phase")
@@ -513,6 +543,13 @@ function conclude(mut state: Stream, data: json.Value, proxy: bool): dialog.Even
       }
       const shown = thought.join("\n\n")
       return streamed != "" || shown == "" ? [] : [wirecore.event("thinking", index, "", "", shown)]
+    case "tool_search_call":
+    case "tool_search_output":
+      return []
+  }
+  const kind = state.items[index].kind
+  if (!state.unknown.includes(kind)) {
+    state.unknown.push(kind)
   }
   return []
 }
@@ -538,12 +575,22 @@ function tally(mut state: Stream, data: json.Value): dialog.Event[] {
   if (usage == null || usage.kind != "map") {
     return []
   }
+  const inputDetails = wirecore.at(usage, "input_tokens_details")
+  const writeDetails = wirecore.at(inputDetails, "cache_write_tokens_details")
+  const halfHour = wirecore.number(writeDetails, "ttl_30m_tokens")
+  const halfDay = wirecore.number(writeDetails, "ttl_12h_tokens")
+  const stated = wirecore.number(inputDetails, "cache_write_tokens")
+  const written = stated >= 0 ? stated : halfHour >= 0 || halfDay >= 0 ? max(halfHour, 0) + max(halfDay, 0) : -1
+  const long = min(max(halfDay, 0), max(written, 0))
   state.usage = {
     input: wirecore.number(usage, "input_tokens"),
     output: wirecore.number(usage, "output_tokens"),
-    cached: wirecore.number(wirecore.at(usage, "input_tokens_details"), "cached_tokens"),
+    cached: wirecore.number(inputDetails, "cached_tokens"),
     reasoning: wirecore.number(wirecore.at(usage, "output_tokens_details"), "reasoning_tokens"),
-    total: -1, written: -1
+    total: -1,
+    written,
+    written5m: written >= 0 ? written - long : null,
+    written1h: written >= 0 ? long : null
   }
   return [{ kind: "usage", index: -1, id: "", name: "", text: "", usage: state.usage, fault: null }]
 }
@@ -594,7 +641,7 @@ function sort(error: json.Value): string {
 function finish(state: Stream): dialog.Reply {
   let reply: dialog.Reply = { parts: [], stop: state.stop, usage: state.usage, fault: state.fault }
   if (reply.fault == null && !state.done) {
-    reply.fault = wirefault.transport("cut_off")
+    reply.fault = state.bare ?? wirefault.transport("cut_off")
   }
   const sound = reply.fault == null
   for (const item of state.items) {
@@ -613,6 +660,8 @@ function finish(state: Stream): dialog.Reply {
       reply.parts.push(dialog.thinking(item.id, item.seal))
     }
   }
+  const said = state.items.some(item => (item.kind == "message" || item.kind == "reasoning") && item.pieces.join("") != "" || (item.kind == "function_call" || item.kind == "web_search_call") && item.done)
+  reply.ended = { reason: state.stop, detail: state.incomplete, refused: state.refused, unknown: state.unknown, said }
   const searches = state.items.filter(item => item.kind == "web_search_call" && item.done)
   if (sound && searches.length > 0) {
     for (const call of searches) {

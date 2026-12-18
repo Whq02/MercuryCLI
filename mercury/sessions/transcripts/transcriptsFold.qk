@@ -2,6 +2,21 @@ type Ask = { turn: int, line: string, own: bool }
 
 type Folded = { past: transcriptReader.Past, own: bool }
 
+type FoldState = {
+  past: transcriptReader.Past,
+  rows: Map<string, Map<string, json.Value>>,
+  order: string[],
+  bridge: Map<string, string>,
+  prunes: pruneToolResults.Replaced[][],
+  asking: Ask | null,
+  turns: int,
+  ownLast: bool,
+  snapshots: Map<string, Map<string, json.Value>>,
+  turnEnd: conversationRecovery.TurnEnded | null,
+  turnOpen: bool,
+}
+
+
 function own(entry: Map<string, json.Value>): Map<string, json.Value> | null {
   return entryCodec.object(entry.get("quicksilver"))
 }
@@ -29,122 +44,129 @@ function promptText(row: Map<string, json.Value>): string | null {
   return null
 }
 
+function freshFold(): FoldState {
+  return { past: transcriptReader.empty(), rows: new Map(), order: [], bridge: new Map(), prunes: [], asking: null, turns: 0, ownLast: false, snapshots: new Map(), turnEnd: null, turnOpen: false }
+}
+
 function fold(text: string): Folded fails json.BadJson | json.Mismatch {
-  let past = transcriptReader.empty()
-  let rows: Map<string, Map<string, json.Value>> = new Map()
-  let order: string[] = []
-  let bridge: Map<string, string> = new Map()
-  let prunes: pruneToolResults.Replaced[][] = []
-  let asking: Ask | null = null
-  let turns = 0
-  let ownLast = false
-  let snapshots: Map<string, Map<string, json.Value>> = new Map()
-  let turnEnd: conversationRecovery.TurnEnded | null = null
-  let turnOpen = false
+  let st = freshFold()
+  stepAll(st, text)
+  return finished(st)
+}
+
+function stepAll(mut st: FoldState, text: string) fails json.BadJson | json.Mismatch {
   for (const entry of transcriptDecode.decodeTranscriptBuffer(text).entries) {
-    const kind = rowGraph.typeOf(entry)
-    const fields = own(entry)
-    switch (kind) {
-      case "user", "assistant", "system", "attachment":
-        const uuid = rowGraph.uuidOf(entry)
-        if (uuid == "") {
-          continue
-        }
-        const parent = rowGraph.parentOf(entry)
-        let row = entry
-        if (parent != "" && bridge.has(parent)) {
-          const bridged = bridge.get(parent) ?? ""
-          row = rowGraph.withParent(entry, bridged)
-        }
-        if (!rows.has(uuid) && !entryCodec.yes(entry.get("isSidechain"))) {
-          const ended = turnEnd
-          if (ended != null && kind == "attachment") {
-            turnEnd = { status: ended.status, trailing: ended.trailing.concat([uuid]) }
-          } else if (ended != null && (kind == "user" || (kind == "assistant" && !entryCodec.yes(entry.get("isApiErrorMessage"))))) {
-            turnEnd = null
-            turnOpen = true
-          }
-        }
-        if (!rows.has(uuid)) {
-          order.push(uuid)
-        }
-        rows.set(uuid, row)
-        if (rowGraph.isFoldBoundary(row)) {
-          prunes = []
-          if (fields != null) {
-            let noted: Map<string, json.Value> = new Map()
-            for (const [key, value] of fields) {
-              noted.set(key, value)
-            }
-            const ledger = wirecore.at(row.get("compactMetadata") ?? null, "ledger")
-            if (ledger != null) {
-              noted.set("ledger", ledger)
-            }
-            const note: transcriptEntries.Note = json.parse(json.stringify(entryCodec.value(noted)))
-            foldResult.recalled(past, note)
-          }
-        }
-        const said: string | null = asking == null ? null : promptText(row)
-        if (asking != null && said != null) {
-          past.asked.push({ turn: asking.turn, at: transcriptMessages.stamp(row) ?? 0, line: asking.own ? asking.line : said })
-          asking = null
-        }
-      case "progress":
-        const parent = rowGraph.parentOf(entry)
-        bridge.set(rowGraph.uuidOf(entry), parent != "" && bridge.has(parent) ? bridge.get(parent) ?? "" : parent)
-      case "custom-title":
-        past.title = rowGraph.str(entry.get("customTitle"))
-      case "turn-start":
-        turnOpen = true
-        turns = fields == null ? turns + 1 : number(fields.get("turn"))
-        asking = { turn: turns, line: fields == null ? "" : rowGraph.str(fields.get("line")), own: fields != null }
-        ownLast = fields != null
-      case "turn-end", "turn-part":
-        if (fields != null && fields.has("user")) {
-          past.user = number(fields.get("user"))
-          past.model = number(fields.get("model"))
-        }
-        if (kind == "turn-end") {
-          ownLast = fields != null
-          turnEnd = { status: rowGraph.str(entry.get("status")), trailing: [] }
-          turnOpen = false
-        }
-      case "clear":
-        past = { ...transcriptReader.empty(), began: number(entry.get("at")) }
-        rows = new Map()
-        order = []
-        prunes = []
-      case "rules":
-        past.rules = json.parse(json.stringify(entryCodec.orList(entry.get("rules"))))
-      case "prune":
-        const replaced: pruneToolResults.Replaced[] = json.parse(json.stringify(entryCodec.orList(entry.get("replacements"))))
-        prunes.push(replaced)
-      case "file-history-snapshot":
-        snapshots.set(rowGraph.str(entry.get("messageId")), entry)
-    }
+    step(st, entry)
   }
-  let g = rowGraph.build(rows, order)
+}
+
+function step(mut st: FoldState, entry: Map<string, json.Value>) fails json.BadJson | json.Mismatch {
+  const kind = rowGraph.typeOf(entry)
+  const fields = own(entry)
+  switch (kind) {
+    case "user", "assistant", "system", "attachment":
+      const uuid = rowGraph.uuidOf(entry)
+      if (uuid == "") {
+        return
+      }
+      const parent = rowGraph.parentOf(entry)
+      let row = entry
+      if (parent != "" && st.bridge.has(parent)) {
+        const bridged = st.bridge.get(parent) ?? ""
+        row = rowGraph.withParent(entry, bridged)
+      }
+      if (!st.rows.has(uuid) && !entryCodec.yes(entry.get("isSidechain"))) {
+        const ended = st.turnEnd
+        if (ended != null && kind == "attachment") {
+          st.turnEnd = { status: ended.status, trailing: ended.trailing.concat([uuid]) }
+        } else if (ended != null && (kind == "user" || (kind == "assistant" && !entryCodec.yes(entry.get("isApiErrorMessage"))))) {
+          st.turnEnd = null
+          st.turnOpen = true
+        }
+      }
+      if (!st.rows.has(uuid)) {
+        st.order.push(uuid)
+      }
+      st.rows.set(uuid, row)
+      if (rowGraph.isFoldBoundary(row)) {
+        st.prunes = []
+        if (fields != null) {
+          let noted: Map<string, json.Value> = new Map()
+          for (const [key, value] of fields) {
+            noted.set(key, value)
+          }
+          const ledger = wirecore.at(row.get("compactMetadata") ?? null, "ledger")
+          if (ledger != null) {
+            noted.set("ledger", ledger)
+          }
+          const note: transcriptEntries.Note = json.parse(json.stringify(entryCodec.value(noted)))
+          foldResult.recalled(st.past, note)
+        }
+      }
+      const said: string | null = st.asking == null ? null : promptText(row)
+      if (st.asking != null && said != null) {
+        st.past.asked.push({ turn: st.asking.turn, at: transcriptMessages.stamp(row) ?? 0, line: st.asking.own ? st.asking.line : said })
+        st.asking = null
+      }
+    case "progress":
+      const parent = rowGraph.parentOf(entry)
+      st.bridge.set(rowGraph.uuidOf(entry), parent != "" && st.bridge.has(parent) ? st.bridge.get(parent) ?? "" : parent)
+    case "custom-title":
+      st.past.title = rowGraph.str(entry.get("customTitle"))
+    case "turn-start":
+      st.turnOpen = true
+      st.turns = fields == null ? st.turns + 1 : number(fields.get("turn"))
+      st.asking = { turn: st.turns, line: fields == null ? "" : rowGraph.str(fields.get("line")), own: fields != null }
+      st.ownLast = fields != null
+    case "turn-end", "turn-part":
+      if (fields != null && fields.has("user")) {
+        st.past.user = number(fields.get("user"))
+        st.past.model = number(fields.get("model"))
+      }
+      if (kind == "turn-end") {
+        st.ownLast = fields != null
+        st.turnEnd = { status: rowGraph.str(entry.get("status")), trailing: [] }
+        st.turnOpen = false
+      }
+    case "clear":
+      st.past = { ...transcriptReader.empty(), began: number(entry.get("at")) }
+      st.rows = new Map()
+      st.order = []
+      st.prunes = []
+    case "rules":
+      st.past.rules = json.parse(json.stringify(entryCodec.orList(entry.get("rules"))))
+    case "prune":
+      const replaced: pruneToolResults.Replaced[] = json.parse(json.stringify(entryCodec.orList(entry.get("replacements"))))
+      st.prunes.push(replaced)
+    case "file-history-snapshot":
+      st.snapshots.set(rowGraph.str(entry.get("messageId")), entry)
+  }
+}
+
+function finished(st: FoldState): Folded fails json.BadJson | json.Mismatch {
+  let past = st.past
+  let g = rowGraph.build(st.rows, st.order)
   rowGraph.finish(g)
   const elected = conversationEnd.electConversationEnd(g)
   let chain: Map<string, json.Value>[] = []
   if (elected != null) {
     chain = elected.rows
   }
-  if (!ownLast) {
-    chain = conversationRecovery.deserializeMessages(chain, turnEnd, turnOpen)
+  if (!st.ownLast) {
+    chain = conversationRecovery.deserializeMessages(chain, st.turnEnd, st.turnOpen)
   }
-  past.fileHistorySnapshots = fileHistorySnapshotChain(snapshots, chain)
+  past.fileHistorySnapshots = fileHistorySnapshotChain(st.snapshots, chain)
   chain = withoutOperatorRewinds(chain)
   let history = transcriptMessages.turnsOfRows(chain)
   const summary = chain.find(row => rowGraph.typeOf(row) == "user" && !entryCodec.yes(row.get("isVirtual")))
   if (past.entries.length > 0 && history.length > 0 && summary != null && entryCodec.yes(summary.get("isCompactSummary")) && history[0].parts.length > 0) {
     history[0].parts[0] = foldConversation.recapTurn(past.entries, past.now, past.closes, [], null, past.ledger).parts[0]
   }
-  for (const replaced of prunes) {
+  for (const replaced of st.prunes) {
     history = pruneToolResults.pruned(history, replaced)
   }
   past.history = history
-  return { past, own: ownLast }
+  return { past, own: st.ownLast }
 }
 
 function withoutOperatorRewinds(chain: Map<string, json.Value>[]): Map<string, json.Value>[] {

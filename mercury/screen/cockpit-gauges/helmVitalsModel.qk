@@ -191,7 +191,7 @@ function usageRowsOf(input: VitalsInput, rowW: int): VitalsRowSpec[] {
       rows.push({ kind: "text", key: "usage:reader", text: `  ${note}`, color: tok.warning, fixed: false })
     }
   }
-  const crewLine = crewFacts.crewUsageLine(crewFacts.crewmatesOf(input.crew))
+  const crewLine = crewFacts.crewUsageLine(crewFacts.crewmatesOf(input.crew.filter(seat => !crewFacts.evicted(seat, now))))
   if (crewLine != null) {
     muted(rows, "usage:crew", crewLine, false, tok)
   }

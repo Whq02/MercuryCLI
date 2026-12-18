@@ -91,10 +91,6 @@ function normalizeSavedPromptText(raw: string): string {
   return regex.replace(SPACES, regex.replace(NEWLINES, raw, " "), " ").trim().slice(0, MAX_SAVED_PROMPT_CHARS)
 }
 
-function nowIso(): string uses clock {
-  return dates.format(clock.now()) ?? "1970-01-01T00:00:00.000Z"
-}
-
 function takeLock(path: string): bool uses files, clock {
   const lock = `${path}.lock`
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -147,7 +143,7 @@ function addSavedPrompt(projectPath: string, rawText: string): SavedPromptsRecei
     if (drafts.length >= MAX_SAVED_PROMPTS) {
       return { next: drafts, receipt: { ok: false, id: "", reason: `the list holds ${MAX_SAVED_PROMPTS} prompts \u{2014} delete one first` } }
     }
-    const now = nowIso()
+    const now = dates.iso(clock.now())
     let id = newSavedPromptId()
     while (drafts.some(d => d.id == id)) {
       id = newSavedPromptId()
@@ -170,7 +166,7 @@ function editSavedPrompt(projectPath: string, id: string, rawText: string): Save
       if (next[i].text == text) {
         return { next: drafts, receipt: { ok: true, id, reason: "" } }
       }
-      next[i] = { id, text, createdAt: next[i].createdAt, updatedAt: nowIso() }
+      next[i] = { id, text, createdAt: next[i].createdAt, updatedAt: dates.iso(clock.now()) }
       return { next, receipt: { ok: true, id, reason: "" } }
     }
     return { next: drafts, receipt: { ok: false, id: "", reason: "that saved prompt is gone" } }

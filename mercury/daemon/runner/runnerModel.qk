@@ -5,9 +5,17 @@ function applySeatModel(selector: string) uses files, shell, screen, network, cl
     return
   }
   runnerPorts.chose(opened.target, opened.selector, live.effort, live.mode, live.allowed)
+  processState.setEngineModelOverride(opened.selector)
+  shell.setenv("MERCURY_MODEL", opened.selector)
+  processState.setModelChoice(opened.selector, providerUsage.choiceSignOuts(opened.selector))
 }
 
 function applySeatEffort(level: string) uses files, shell, screen, network, clock, random, secrets {
+  if (!effortLadder.isEffortLevel(level)) {
+    return
+  }
+  shell.setenv("MERCURY_EFFORT_LEVEL", level)
+  modelEffort.noteSessionEffortFacts()
   const live = runnerPorts.state()
   runnerPorts.chose(live.target, live.selector, level, live.mode, live.allowed)
 }

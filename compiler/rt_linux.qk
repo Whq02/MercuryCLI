@@ -77,24 +77,38 @@ function available(h: int): int {
 }
 
 function usage(h: int, pid: int): int {
-  const folder = rt_text.join(h, literal("/proc/"), rt_num.text(h, pid))
-  const status = pid < 1 ? 0 : pseudo(h, rt_text.join(h, folder, literal("/status")))
-  const stat = status == 0 ? 0 : pseudo(h, rt_text.join(h, folder, literal("/stat")))
+  const number = rt_num.text(h, pid)
+  const folder = rt_text.join(h, literal("/proc/"), number)
+  const one = rt_text.join(h, folder, literal("/status"))
+  const two = rt_text.join(h, folder, literal("/stat"))
+  const status = pid < 1 ? 0 : pseudo(h, one)
+  const stat = status == 0 ? 0 : pseudo(h, two)
   const boot = stat == 0 ? 0 : pseudo(h, literal("/proc/stat"))
-  if (boot == 0) {
-    return 0
+  rt_heap.free(h, number)
+  rt_heap.free(h, folder)
+  rt_heap.free(h, one)
+  rt_heap.free(h, two)
+  let packed = 0
+  if (boot != 0) {
+    let at = stat + layout.TEXT + load(stat + layout.LENGTH)
+    while (at > stat + layout.TEXT && load8(at - 1) != 41) {
+      at -= 1
+    }
+    const resident = labelled(status, literal("VmRSS:"), 0)
+    const peak = labelled(status, literal("VmHWM:"), 0)
+    packed = rt_text.make(h, 32)
+    store(packed + layout.TEXT, resident < 0 ? 0 : resident * 1024)
+    store(packed + layout.TEXT + 8, resident < 0 ? 0 : resident * 1024)
+    store(packed + layout.TEXT + 16, peak < 0 ? 0 : peak * 1024)
+    store(packed + layout.TEXT + 24, labelled(boot, literal("btime"), 0) * 1000 + numbered(at, stat + layout.TEXT + load(stat + layout.LENGTH), 20) * 10)
+    rt_heap.free(h, boot)
   }
-  let at = stat + layout.TEXT + load(stat + layout.LENGTH)
-  while (at > stat + layout.TEXT && load8(at - 1) != 41) {
-    at -= 1
+  if (stat != 0) {
+    rt_heap.free(h, stat)
   }
-  const resident = labelled(status, literal("VmRSS:"), 0)
-  const peak = labelled(status, literal("VmHWM:"), 0)
-  const packed = rt_text.make(h, 32)
-  store(packed + layout.TEXT, resident < 0 ? 0 : resident * 1024)
-  store(packed + layout.TEXT + 8, resident < 0 ? 0 : resident * 1024)
-  store(packed + layout.TEXT + 16, peak < 0 ? 0 : peak * 1024)
-  store(packed + layout.TEXT + 24, labelled(boot, literal("btime"), 0) * 1000 + numbered(at, stat + layout.TEXT + load(stat + layout.LENGTH), 20) * 10)
+  if (status != 0) {
+    rt_heap.free(h, status)
+  }
   return packed
 }
 
@@ -771,7 +785,7 @@ function terminal(h: int, process: int, cols: int, rows: int): int {
   return rt_heap.freed(h, cell, high(slave))
 }
 
-function start(h: int, command: int, env: int, confined: int): int {
+function start(h: int, command: int, env: int, confined: int, folder: int): int {
   const shielded = shield(h)
   const guard = shielded < 0 ? shielded : watch(h)
   if (guard < 0) {
@@ -830,6 +844,9 @@ function start(h: int, command: int, env: int, confined: int): int {
     if (load(h + layout.ASKED) != 0) {
       store(words + 72, 0)
       syscall(SIGNAL_MASK, 2, words + 72, 0, 8, 0, 0)
+    }
+    if (load(words + 64) == 0 && folder != 0) {
+      store(words + 64, syscall(SETTLE, folder, 0, 0, 0, 0, 0))
     }
     if (load(words + 64) == 0) {
       store(words + 64, syscall(EXECUTE, parts > 0 ? found : words, parts > 0 ? words + 80 : words + 16, vars, 0, 0, 0))
@@ -1602,7 +1619,7 @@ function signalled(h: int): int {
   const cell = rt_heap.alloc(h, 136)
   let fd = load(h + layout.ASKED) - 1
   if (fd < 0) {
-    store(cell, 0x4003)
+    store(cell, 0x384003)
     syscall(SIGNAL_MASK, 0, cell, 0, 8, 0, 0)
     fd = high(syscall(SIGNAL_FD, -1, cell, 8, 0x80800, 0, 0))
     if (fd < 0) {
@@ -1615,7 +1632,7 @@ function signalled(h: int): int {
   return got == 128 ? load(cell + 8) & 0xffffffff : 0
 }
 
-function detach(h: int, command: int, env: int, parts: int): int {
+function detach(h: int, command: int, env: int, parts: int, folder: int): int {
   const vars = env == 0 ? load(h + layout.ENVIRONMENT) : rt_args.environment(h, env)
   const found = parts == 0 ? 0 : rt_heldprocess.located(h, command, vars)
   if (found < 0) {
@@ -1648,7 +1665,10 @@ function detach(h: int, command: int, env: int, parts: int): int {
       syscall(MOVE, sink, 2, 0, 0, 0, 0)
       syscall(CLOSE_ALL, 3, 0x7fffffff, 0, 0, 0, 0)
       syscall(SIGNAL_MASK, 2, words + 80, 0, 8, 0, 0)
-      store(words + 64, syscall(EXECUTE, parts > 0 ? found : words, parts > 0 ? words + 96 : words + 16, vars, 0, 0, 0))
+      store(words + 64, folder == 0 ? 0 : syscall(SETTLE, folder, 0, 0, 0, 0, 0))
+      if (load(words + 64) == 0) {
+        store(words + 64, syscall(EXECUTE, parts > 0 ? found : words, parts > 0 ? words + 96 : words + 16, vars, 0, 0, 0))
+      }
       syscall(EXIT, 127, 0, 0, 0, 0, 0)
     }
     store(words + 72, second)
@@ -1706,10 +1726,27 @@ function sync(h: int, path: int): int {
   return done
 }
 
+function adopt(h: int): int {
+  const made = syscall(PROCESS_OPTION, 36, 1, 0, 0, 0, 0)
+  return made == 0 ? 0 : rt_text.join(h, literal("this system did not make the process the reaper of its orphans: errno "), rt_num.text(h, -made))
+}
+
+function reap(h: int, pid: int): int {
+  return pid > 0 && retrying(REAP, pid, 0, 1, 0) == pid ? 1 : 0
+}
+
+function pausing(number: int): bool {
+  return number == 20 || number == 21 || number == 22
+}
+
+function suspend(h: int, number: int): int {
+  return syscall(KILL, syscall(SELF, 0, 0, 0, 0, 0, 0), number, 0, 0, 0, 0)
+}
+
 function unwatch(h: int) {
   if (load(h + layout.ASKED) != 0) {
     const cell = rt_heap.alloc(h, 8)
-    store(cell, 0x4003)
+    store(cell, 0x384003)
     close(load(h + layout.ASKED) - 1)
     store(h + layout.ASKED, 0)
     syscall(SIGNAL_MASK, 1, cell, 0, 8, 0, 0)
@@ -1725,4 +1762,186 @@ function room(h: int, process: int, ms: int): int {
     return 0
   }
   return (load(cell) >> 48 != 0 ? 1 : 0) | ((load(cell + 8) >> 48 | load(cell + 16) >> 48) != 0 ? 2 : 0)
+}
+
+const WATCH_START = 0x1a0126
+const WATCH_ADD = 0x1b00fe
+const WATCH_REMOVE = 0x1c00ff
+
+function watchOpen(h: int, path: int, recursive: int): int {
+  const fd = high(syscall(WATCH_START, 0x80800, 0, 0, 0, 0, 0))
+  if (fd < 0) {
+    return fd
+  }
+  const length = rt_bytes.strlen(path)
+  const state = rt_heap.alloc(h, 64)
+  const root = rt_heap.alloc(h, length + 1)
+  rt_bytes.copy(root, path, length + 1)
+  const table = rt_heap.alloc(h, 512)
+  for (let at = 0; at < 512; at += 8) {
+    store(table + at, 0)
+  }
+  store(state, fd)
+  store(state + 8, recursive)
+  store(state + 16, table)
+  store(state + 24, 64)
+  store(state + 32, root)
+  store(state + 40, rt_heap.alloc(h, 1024))
+  store(state + 48, 0)
+  store(state + 56, 1024)
+  const planted = watchAdd(h, state, root, 0, 0)
+  if (planted < 0) {
+    watchClose(h, state)
+    return planted
+  }
+  return state
+}
+
+function watchAdd(h: int, state: int, name: int, size: int, above: int): int {
+  const root = load(state + 32)
+  const base = rt_bytes.strlen(root)
+  const lead = above == 0 ? 0 : load(above)
+  const length = lead == 0 ? size : lead + 1 + size
+  const held = rt_heap.alloc(h, 16 + length)
+  const full = rt_heap.alloc(h, base + length + 2)
+  if (lead > 0) {
+    rt_bytes.copy(held + 8, above + 8, lead)
+    store8(held + 8 + lead, 47)
+  }
+  rt_bytes.copy(held + 8 + length - size, name, size)
+  store8(held + 8 + length, 0)
+  store(held, length)
+  rt_bytes.copy(full, root, base)
+  store8(full + base, length == 0 ? 0 : 47)
+  rt_bytes.copy(full + base + 1, held + 8, length + 1)
+  const watch = syscall(WATCH_ADD, load(state), full, length == 0 ? 0xfc6 : 0x3000fc6, 0, 0, 0)
+  if (watch < 0) {
+    rt_heap.free(h, full)
+    return rt_heap.freed(h, held, watch)
+  }
+  const room = load(state + 24)
+  if (watch >= room) {
+    const wider = rt_heap.alloc(h, (watch + 64) * 16)
+    rt_bytes.copy(wider, load(state + 16), room * 8)
+    for (let at = room * 8; at < (watch + 64) * 16; at += 8) {
+      store(wider + at, 0)
+    }
+    rt_heap.free(h, load(state + 16))
+    store(state + 16, wider)
+    store(state + 24, (watch + 64) * 2)
+  }
+  const spot = load(state + 16) + watch * 8
+  if (load(spot) != 0) {
+    rt_heap.free(h, load(spot))
+  }
+  store(spot, held)
+  if (load(state + 8) != 0) {
+    const reader = syscall(OPEN, HERE, full, 0x80000, 0, 0, 0)
+    const list = rt_heap.alloc(h, 8192)
+    let got = reader < 0 ? 0 : syscall(LIST, reader, list, 8192, 0, 0, 0)
+    while (got > 0) {
+      let at = 0
+      while (at < got) {
+        const record = list + at
+        const part = rt_bytes.strlen(record + 19)
+        const dots = load8(record + 19) == 46 && (part == 1 || part == 2 && load8(record + 20) == 46)
+        at += load(record + 16) & 0xffff
+        if (load8(record + 18) == 4 && !dots) {
+          watchAdd(h, state, record + 19, part, load(load(state + 16) + watch * 8))
+        }
+      }
+      got = syscall(LIST, reader, list, 8192, 0, 0, 0)
+    }
+    if (reader >= 0) {
+      close(reader)
+    }
+    rt_heap.free(h, list)
+  }
+  rt_heap.free(h, full)
+  return watch
+}
+
+function watchNote(h: int, state: int, kind: int, lead: int, name: int, part: int) {
+  const base = lead == 0 ? 0 : load(lead)
+  const length = base == 0 || part == 0 ? base + part : base + 1 + part
+  const size = load(state + 48)
+  if (size + length + 2 > load(state + 56)) {
+    const wider = rt_heap.alloc(h, (size + length + 2) * 2)
+    rt_bytes.copy(wider, load(state + 40), size)
+    rt_heap.free(h, load(state + 40))
+    store(state + 40, wider)
+    store(state + 56, (size + length + 2) * 2)
+  }
+  const out = load(state + 40) + size
+  store8(out, kind)
+  if (base > 0) {
+    rt_bytes.copy(out + 1, lead + 8, base)
+    store8(out + 1 + base, 47)
+  }
+  rt_bytes.copy(out + 1 + length - part, name, part)
+  store8(out + 1 + length, 0)
+  store(state + 48, size + length + 2)
+}
+
+function watchRead(h: int, state: int, limit: int): int {
+  if (load(state + 48) == 0) {
+    const events = rt_heap.alloc(h, 65536)
+    waited(h, load(state), READABLE, limit)
+    let got = read(load(state), events, 65536)
+    while (got > 0) {
+      let at = 0
+      while (at + 16 <= got) {
+        const record = events + at
+        const watch = load(record) & 0xffffffff
+        const mask = load(record) >> 32 & 0xffffffff
+        const part = load(record + 8) >> 32 & 0xffffffff
+        const named = part == 0 ? 0 : rt_bytes.strlen(record + 16)
+        at += 16 + part
+        const lead = watch < load(state + 24) ? load(load(state + 16) + watch * 8) : 0
+        if ((mask & 0x8000) != 0 && lead != 0) {
+          rt_heap.free(h, lead)
+          store(load(state + 16) + watch * 8, 0)
+        } else if (lead != 0 && (named > 0 || load(lead) == 0)) {
+          watchNote(h, state, (mask & 0xfc0) == 0 ? 99 : 114, lead, record + 16, named)
+          if (named > 0 && (mask & 0x40000040) == 0x40000040) {
+            watchMoved(h, state, lead, record + 16, named)
+          }
+          if (named > 0 && load(state + 8) != 0 && (mask & 0x40000000) != 0 && (mask & 0x180) != 0) {
+            watchAdd(h, state, record + 16, named, lead)
+          }
+        }
+      }
+      got = read(load(state), events, 65536)
+    }
+    rt_heap.free(h, events)
+  }
+  const packed = rt_text.from(h, load(state + 40), load(state + 48))
+  store(state + 48, 0)
+  return packed
+}
+
+function watchMoved(h: int, state: int, lead: int, name: int, part: int) {
+  const base = load(lead)
+  const length = base == 0 ? part : base + 1 + part
+  for (let watch = 0; watch < load(state + 24); watch += 1) {
+    const held = load(load(state + 16) + watch * 8)
+    if (held != 0 && load(held) >= length && (load(held) == length || load8(held + 8 + length) == 47) && rt_bytes.compare(held + 8 + length - part, name, part) == 0 && (base == 0 || rt_bytes.compare(held + 8, lead + 8, base) == 0 && load8(held + 8 + base) == 47)) {
+      syscall(WATCH_REMOVE, load(state), watch, 0, 0, 0, 0)
+    }
+  }
+}
+
+function watchClose(h: int, state: int): int {
+  const table = load(state + 16)
+  for (let watch = 0; watch < load(state + 24); watch += 1) {
+    if (load(table + watch * 8) != 0) {
+      rt_heap.free(h, load(table + watch * 8))
+    }
+  }
+  close(load(state))
+  rt_heap.free(h, table)
+  rt_heap.free(h, load(state + 32))
+  rt_heap.free(h, load(state + 40))
+  rt_heap.free(h, state)
+  return 0
 }

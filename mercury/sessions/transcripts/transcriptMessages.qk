@@ -4,10 +4,6 @@ function value(m: Map<string, json.Value>): json.Value {
   return entryCodec.value(m)
 }
 
-function iso(ms: int): string {
-  return dates.format(ms) ?? "1970-01-01T00:00:00.000Z"
-}
-
 function mint(): string uses random {
   return oauthLifecycle.uuid(random.bytes(16))
 }
@@ -20,7 +16,7 @@ function annotated(mut chain: Chain, at: int | null, uuid: string, extra: Map<st
     entry.set(k, v)
   }
   entry.set("uuid", uuid)
-  entry.set("timestamp", iso(at ?? chain.now))
+  entry.set("timestamp", dates.iso(at ?? chain.now))
   entry.set("entrypoint", "cli")
   entry.set("cwd", chain.cwd)
   entry.set("sessionId", chain.sessionId)
@@ -228,6 +224,14 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   if (turn.apiError == true) {
     extra.set("isApiErrorMessage", true)
   }
+  const inReplyTo = turn.inReplyTo
+  if (inReplyTo != null) {
+    extra.set("inReplyTo", inReplyTo)
+  }
+  const thinkingPrefix = turn.thinkingPrefix
+  if (thinkingPrefix != null) {
+    extra.set("thinkingPrefix", thinkingPrefix)
+  }
   let entry = annotated(chain, turn.at ?? null, uuid, extra)
   entry.set("type", "assistant")
   entry.set("message", value(m))
@@ -312,12 +316,12 @@ function systemEntry(mut chain: Chain, at: int | null, content: string, asWritte
   return entry
 }
 
-function commandEntries(mut chain: Chain, at: int, echo: string, echoed: "user" | "system", said: string, answered: "user" | "system", caveat: bool, asWritten: bool): Map<string, json.Value>[] uses random {
+function commandEntries(mut chain: Chain, at: int, echo: string, echoed: "user" | "system", said: string, answered: "user" | "system", caveat: bool, asWritten: bool, id: string | null): Map<string, json.Value>[] uses random {
   let out: Map<string, json.Value>[] = []
   if (caveat) {
     out.push(metaEntry(chain, at, factories.tagged(messageTags.LOCAL_COMMAND_CAVEAT_TAG, prompts.LOCAL_COMMAND_CAVEAT), "", null))
   }
-  out.push(echoed == "system" ? systemEntry(chain, at, echo, true) : userEntry(chain, at, echo, new Map(), null))
+  out.push(echoed == "system" ? systemEntry(chain, at, echo, true) : userEntry(chain, at, echo, new Map(), id))
   if (answered == "system") {
     out.push(systemEntry(chain, at, said, asWritten))
   } else {
@@ -807,6 +811,14 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
         const gauge = row.get("contextGauge")
         if (gauge != null) {
           turn.contextGauge = gauge
+        }
+        const replyTo = row.get("inReplyTo")
+        if (replyTo != null) {
+          turn.inReplyTo = replyTo
+        }
+        const thinkingPrefix = entryCodec.string(row.get("thinkingPrefix"))
+        if (thinkingPrefix != null && thinkingPrefix != "") {
+          turn.thinkingPrefix = thinkingPrefix
         }
       }
       if (usage != null) {

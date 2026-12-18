@@ -108,7 +108,7 @@ function admit(target: route.Target, request: dialog.Request, now: int): compatC
   }
   catalogueOnDemand.readCatalogueIfPending("gemini", false) catch { }
   const requested = target.model
-  const routed = kind == "api-key" ? geminiPins.geminiKeyRoute(requested, cacheClock.iso(now).slice(0, 10)) : null
+  const routed = kind == "api-key" ? geminiPins.geminiKeyRoute(requested, dates.iso(now).slice(0, 10)) : null
   const model = routed?.id ?? requested
   const notes = routed != null && !toldRouted(requested) ? [routed.notice] : null
   return { refusal: "", kind: "", target: keyTarget(model, kind, geminiAccounts.geminiApiBase()), notes }
@@ -200,6 +200,9 @@ function preparedWith(target: route.Target, request: dialog.Request, plainTools:
   }
   if (target.variant.startsWith("plan")) {
     return preparedPlan(target, request, wireEffort ?? "", plainTools)
+  }
+  if (target.wire == "interactions") {
+    return { ...request, effort: wireEffort ?? "", maxOutput: geminiMaxOutput(target.model, request.maxOutput), extra: `{"promptTokens":${streamIdleBudget.estimateRequestTokens(request)}}` }
   }
   const generation = generationConfig(target.model, request.maxOutput, wireEffort ?? "")
   return { ...request, effort: wireEffort ?? "", extra: generation == null ? "{}" : `{"generationConfig":${generation}}` }

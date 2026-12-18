@@ -1,0 +1,26 @@
+const MISSION_ACTIVE_GLYPH = "\u{25ce}"
+
+type StandingMission = { paused: bool, setAt: int | null }
+
+function standingMission(): StandingMission | null {
+  if (focusedConnector.hasFocusedSession()) {
+    const card = focusedConnector.workRoster().missionCard
+    if (card == null || !missionCard.missionCardStands(card.state)) {
+      return null
+    }
+    const setAt = dates.parse(card.setAt) catch {
+      return { paused: card.state == "paused", setAt: null }
+    }
+    return { paused: card.state == "paused", setAt }
+  }
+  const live = mission.getActiveMission(processState.sessionIdSoFar())
+  return live == null || live.met ? null : { paused: live.paused != null, setAt: live.setAt }
+}
+
+function MercuryMissionIndicator(standing: StandingMission, now: int): string {
+  const theme = useMercuryTokens.theme()
+  const at = standing.setAt
+  const elapsed = at == null ? 0 : now - at
+  const suffix = elapsed < 1000 ? "" : color.paint(` (${textFormat.formatDuration(elapsed, true)})`, mercuryPalette.FAINT)
+  return color.paint(MISSION_ACTIVE_GLYPH, theme.info) + color.paint(` /goal ${standing.paused ? "paused" : "active"}`, mercuryPalette.IVORY) + suffix
+}

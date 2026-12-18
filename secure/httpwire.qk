@@ -56,21 +56,52 @@ function frame(authority: string, method: string, path: string, headers: Map<str
   return compose(authority, method, path, headers, body, true)
 }
 
+function objection(authority: string, method: string, path: string, headers: Map<string, string>): string {
+  if (address(authority) < 0) {
+    return `${authority} is no host a request can name`
+  }
+  if (!verb(method)) {
+    return `write the method ${method} in capitals`
+  }
+  if (!target(path)) {
+    return `the path ${path} cannot stand on a request line`
+  }
+  let seen: Map<string, bool> = new Map()
+  for (const key of headers.keys()) {
+    const name = bytes(key)
+    const folded = spell(name, 0, name.length, true)
+    if (name.length == 0 || token(name, 0) != name.length) {
+      return `${key} is no header name`
+    }
+    if (seen.has(folded)) {
+      return `the header ${key} is given twice`
+    }
+    if (!wired(folded, headers.get(key) ?? "", authority) && (CONTROLLED.indexOf(" " + folded + " ") >= 0 || folded.startsWith("proxy-"))) {
+      return `the wire sets ${key} itself; leave it out`
+    }
+    seen.set(folded, true)
+  }
+  return ""
+}
+
+function wired(folded: string, value: string, authority: string): bool {
+  return folded == "connection" || folded == "keep-alive" || folded == "content-length" || folded == "accept-encoding" || folded == "host" && value == authority
+}
+
 function compose(authority: string, method: string, path: string, headers: Map<string, string>, body: string, close: bool): int[] | null {
-  if (address(authority) < 0 || !verb(method) || !target(path)) {
+  if (objection(authority, method, path, headers) != "") {
     return null
   }
   let seen: Map<string, bool> = new Map()
   let out = bytes(`${method} ${path} HTTP/1.1\r\nHost: ${authority}\r\n`)
   for (const key of headers.keys()) {
-    const value = headers.get(key)
+    const value = headers.get(key) ?? ""
     const name = bytes(key)
     const folded = spell(name, 0, name.length, true)
-    if (value == null || name.length == 0 || token(name, 0) != name.length || seen.has(folded) || CONTROLLED.indexOf(` ${folded} `) >= 0 || folded.startsWith("proxy-")) {
-      return null
+    if (!wired(folded, value, authority)) {
+      seen.set(folded, true)
+      header(out, key, value)
     }
-    seen.set(folded, true)
-    header(out, key, value)
   }
   if (!seen.has("user-agent")) {
     header(out, "User-Agent", "quicksilver")
@@ -90,6 +121,19 @@ function compose(authority: string, method: string, path: string, headers: Map<s
   return out
 }
 
+function wide(host: string): bool {
+  let colons = 0
+  for (let i = 0; i < host.length; i += 1) {
+    const c = host.charCodeAt(i)
+    const lower = c | 32
+    colons += c == 58 ? 1 : 0
+    if (c != 58 && c != 46 && (c < 48 || c > 57) && (lower < 97 || lower > 102)) {
+      return false
+    }
+  }
+  return colons >= 2
+}
+
 function kept(authority: string, method: string, path: string, headers: Map<string, string>, body: string): int[] | null {
   return compose(authority, method, path, headers, body, false)
 }
@@ -105,6 +149,11 @@ function verb(method: string): bool {
 }
 
 function address(authority: string): int {
+  if (authority.startsWith("[")) {
+    const close = authority.indexOf("]")
+    const rest = close < 0 ? "]" : authority.slice(close + 1, authority.length)
+    return close > 1 && wide(authority.slice(1, close)) && (rest == "" || rest.startsWith(":") && decimal(rest.slice(1, rest.length), 1, 65535)) ? 1 : -1
+  }
   const colon = authority.indexOf(":")
   const host = colon < 0 ? authority : authority.slice(0, colon)
   if (colon >= 0 && !decimal(authority.slice(colon + 1, authority.length), 1, 65535)) {

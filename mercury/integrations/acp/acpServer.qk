@@ -70,8 +70,7 @@ function acpCommand(given: string[]): int uses files, shell, screen, network, cl
     return runAcpServer()
   }
   if (given.length == 1 && given[0] == acpSignIn.ACP_LOGIN_FLAG) {
-    screen.error("mercury acp --login is not built yet — waits for integrations/acp/acpLoginScreen")
-    return 1
+    return acpLoginScreen.runAcpLoginScreen()
   }
   let named = acpSignIn.ACP_LOGIN_FLAG
   for (const argument of given) {

@@ -115,7 +115,7 @@ function saveAgentDocument(target: AgentSaveTarget, document: agentContracts.Age
     }
   }
   publish(path, document.raw)
-  const at = cacheClock.iso(clock.now())
+  const at = dates.iso(clock.now())
   const receipt: AgentSaveReceipt = { path, beforeRevision, afterRevision: agentContracts.revisionDigest(document.raw), semanticChanges: fieldChanges(beforeFields, document.fields, beforeBody == null || beforeBody != document.body), bytes: document.raw.bytes().length, at }
   let record: Map<string, json.Value> = new Map()
   record.set("kind", str("save"))
@@ -198,7 +198,7 @@ function deleteAgentToTrash(identity: agentContracts.AgentFileIdentity, agentTyp
   files.mkdir(trashDir()) catch {
     fail AgentStoreError { code: "io", message: `Could not make ${trashDir()}`, path: trashDir() }
   }
-  const deletedAt = cacheClock.iso(clock.now())
+  const deletedAt = dates.iso(clock.now())
   const id = `${deletedAt.split(":").join("-").split(".").join("-")}-${agentType}`
   const entry: AgentTrashEntry = { id, agentType, source, originalPath: identity.filePath, revision: currentRevision, deletedAt }
   publish(join(trashDir(), `${id}.md`), raw)
@@ -250,7 +250,7 @@ function restoreAgentFromTrash(id: string, toPath: string, overwrite: bool): Res
   record.set("path", str(dest))
   record.set("afterRevision", str(agentContracts.revisionDigest(raw)))
   record.set("trashId", str(id))
-  record.set("at", str(cacheClock.iso(clock.now())))
+  record.set("at", str(dates.iso(clock.now())))
   appendReceipt(record)
   return { path: dest, revision: agentContracts.revisionDigest(raw) }
 }
@@ -286,7 +286,7 @@ function draftJson(draft: AgentDraft): json.Value {
 function saveAgentDraft(baseIdentity: agentContracts.AgentFileIdentity | null, newScope: string, newCwd: string, raw: string): string uses files, shell, clock, random fails AgentStoreError {
   files.mkdir(draftsDir()) catch {}
   const path = join(draftsDir(), `${draftKey(baseIdentity)}.json`)
-  publish(path, json.stringify(draftJson({ savedAt: cacheClock.iso(clock.now()), baseIdentity, newScope, newCwd, raw }), 2) + "\n")
+  publish(path, json.stringify(draftJson({ savedAt: dates.iso(clock.now()), baseIdentity, newScope, newCwd, raw }), 2) + "\n")
   return path
 }
 

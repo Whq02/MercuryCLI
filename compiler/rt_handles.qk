@@ -62,7 +62,9 @@ function closeFrom(h: int, first: int): int {
       const native = load(data + i * 8)
       if (native >= 0 || (native & 7) == 0) {
         store(data + i * 8, CLOSED)
-        if (native >= 0) {
+        if (native >= rt_fileops.WATCHER && native < rt_network.LISTENER) {
+          rt_os.watchClose(h, native - rt_fileops.WATCHER)
+        } else if (native >= 0) {
           rt_network.shut(native)
         } else {
           rt_heldprocess.end(h, 0 - native)

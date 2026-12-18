@@ -339,7 +339,12 @@ function logoutAction(operands: string[], _given: Map<string, string[]>): int us
   let notes: string[] = []
   let refused = false
   for (const slot of removable) {
-    const outcome = signin.forgot(slot.kind == "api-key" ? route.login(compat ? normalized : target) ?? target : target, slot.kind)
+    const signIn = accountSlotsCompat.signInOfSlot(slot.id)
+    let outcome = signIn == null ? signin.forgot(slot.kind == "api-key" ? route.login(compat ? normalized : target) ?? target : target, slot.kind) : { note: "", mutated: false }
+    if (signIn != null) {
+      const forgot = accountSlotsCompat.forgetSlotSignIn(signIn)
+      outcome = { note: forgot.note, mutated: forgot.mutated }
+    }
     if (outcome.mutated || !notes.includes(outcome.note)) {
       notes.push(outcome.note)
     }

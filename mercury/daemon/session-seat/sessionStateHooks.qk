@@ -39,7 +39,7 @@ function detailOf(rec: concourseRecord.ConcourseWorkerRecordV1, state: recordSta
   return null
 }
 
-function observeSessionStates(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>) uses files, shell, clock, random {
+function observeSessionStates(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>) uses files, shell, clock, random, screen {
   for (const rec of workers.values()) {
     if (rec.sessionId == "") {
       continue
@@ -68,7 +68,7 @@ function observeSessionStates(workers: Map<string, concourseRecord.ConcourseWork
   }
 }
 
-function noteSessionAsking(sessionId: string, on: bool, workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>) uses files, shell, clock, random {
+function noteSessionAsking(sessionId: string, on: bool, workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>) uses files, shell, clock, random, screen {
   setAsking(sessionId, on)
   observeSessionStates(workers)
 }

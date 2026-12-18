@@ -54,8 +54,8 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
   }
   const sentAt = cmd.sentAt
   if (sentAt != null) {
-    fields.set("sentAt", transcriptMessages.iso(sentAt))
-    fields.set("deliveredAt", transcriptMessages.iso(now))
+    fields.set("sentAt", dates.iso(sentAt))
+    fields.set("deliveredAt", dates.iso(now))
   }
   const framed = origin == "outside-report" ? outsideReport.outsideReportText(cmd.value, { sender: cmd.sender ?? "", sentBy: cmd.sentBy }) : text.wrapCommandText(cmd.value, origin)
   let parts: dialog.Part[] = [{ kind: "text", id: "", text: text.wrapInSystemReminder(framed), meta: true, attachment: "queued_command", fields: entryCodec.value(fields) }]
@@ -70,7 +70,7 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
   return parts
 }
 
-function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses clock, random {
+function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses clock, random, files, shell {
   const now = clock.now()
   const taken = commandQueue.takeDrainable(seat, sleepRan, now)
   let parts: dialog.Part[] = []
@@ -82,12 +82,36 @@ function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses c
     }
   }
   if (seat == "") {
-    for (const note of crew.noted()) {
+    for (const note of summaryRoom.fitCompletionNotices(crew.noted(), chat.history(), crew.leadSelector())) {
       parts.push(dialog.text(text.wrapInSystemReminder(text.wrapCommandText(note, "task-notification"))))
     }
     chat.drained(words, queuedTexts())
   }
   return parts
+}
+
+function replyMarkOf(part: dialog.Part, now: int): json.Value {
+  if (part.kind != "text" || part.attachment != "queued_command" || runtimePosture.isUnattendedRun()) {
+    return null
+  }
+  const fields = part.fields
+  const uuid = wirecore.text(fields, "source_uuid")
+  if (uuid == "" || entryCodec.yes(wirecore.at(fields, "isMeta")) || wirecore.text(fields, "commandMode") == "task-notification") {
+    return null
+  }
+  const origin = wirecore.at(fields, "origin")
+  if (origin != null && wirecore.text(origin, "kind") != "human") {
+    return null
+  }
+  const sentAt = wirecore.text(fields, "sentAt")
+  let mark: Map<string, json.Value> = new Map()
+  mark.set("uuid", uuid)
+  mark.set("at", sentAt != "" ? sentAt : dates.iso(now))
+  return entryCodec.value(mark)
+}
+
+function isReplyText(parts: dialog.Part[]): bool {
+  return parts.some(part => part.kind == "text" && part.text.trim() != "" && part.text != prompts.NO_CONTENT_MESSAGE)
 }
 
 function modeNoticeParts(): dialog.Part[] {

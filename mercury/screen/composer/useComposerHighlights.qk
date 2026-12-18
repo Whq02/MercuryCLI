@@ -24,6 +24,11 @@ function useComposerHighlights(c: useComposerState.Composer, list: commands.Comm
   for (const pos of tokenBudgetMentions.findTokenBudgetPositions(display)) {
     spans.push({ start: pos.start, end: pos.end, color: theme.suggestion, priority: 5 })
   }
+  if (mcpClient.connections().some(client => client.name.toLowerCase().includes("slack"))) {
+    for (const pos of slackChannelSuggestions.findSlackChannelPositions(display)) {
+      spans.push({ start: pos.start, end: pos.end, color: theme.suggestion, priority: 5 })
+    }
+  }
   return spans
 }
 

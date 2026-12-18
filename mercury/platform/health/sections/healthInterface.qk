@@ -1,13 +1,40 @@
 function interfaceChecks(): healthReport.CheckSpec[] {
   return [
-    healthReport.waitsFor("iface-terminal", "Terminal profile", "screen/terminal/terminalProfile.ts"),
+    { id: "iface-terminal", label: "Terminal profile", run: () => terminalProfileRow() },
     healthReport.waitsFor("iface-tokens", "Theme tokens", "screen/theme/tokenAudit.ts"),
     healthReport.browserReadinessCheck(),
     healthReport.waitsFor("iface-voice", "Voice input", "integrations/voice/voiceReadiness.ts"),
     healthReport.waitsFor("iface-computer-use", "Computer use", "integrations/computer-use/computerUseReadiness.ts"),
     healthReport.waitsFor("iface-samples", "Samples", "integrations/samples/samplesState.ts"),
-    healthReport.waitsFor("iface-ocr", "OCR", "tools/kit/ocr.ts"),
+    { id: "iface-ocr", label: "OCR", depth: "fast", probe: "configuration", run: () => ocrReadiness() },
     { id: "iface-image-processor", label: "Image processor", run: () => ({ status: "ok", evidence: "native image processor \u{2014} in the binary: PNG, GIF, BMP and JPEG decoded, PNG and JPEG written; WebP not built yet" }) },
     healthReport.waitsFor("iface-shell-engine", "Shell engine", "platform/shell/engineSession.ts"),
   ]
+}
+
+function ocrReadiness(): healthReport.CheckResult uses files, shell {
+  const engine = ocr.resolveOcrEngine()
+  return engine.kind == "unavailable" ? { status: "info", evidence: `unavailable \u{2014} ${engine.message}`, fix: engine.message } : { status: "ok", evidence: engine.name, detail: `Languages: ${engine.languages.join(", ")}` }
+}
+
+function terminalProfileRow(): healthReport.CheckResult uses files, shell, screen {
+  const handback = terminalHandback.describeTerminalHandback()
+  const p = terminalProfile.resolveTerminalProfile()
+  const depth = compositor.depth()
+  const color = depth == "rgb" ? "truecolor" : depth == "palette" ? "256-color" : depth == "basic" ? "16-color" : "no-color"
+  const missing = p.checks.filter(c => !c.ok)
+  let lines = p.checks.map(c => `${c.ok ? "\u{25cf}" : c.requirement == "required" ? "\u{2715}" : "\u{25cb}"} ${c.label} (${c.requirement}) \u{2014} ${c.evidence}${c.ok ? "" : ` \u{b7} ${c.remediation}`}`)
+  lines.push(handback.line)
+  const detail = lines.join("\n")
+  if (!screen.isTerminal()) {
+    return { status: "info", evidence: `environmental: stdout is piped/redirected \u{2014} interactive-terminal requirements do not apply to this run (profile v${p.version} facts retained in detail)`, detail }
+  }
+  const cannotDraw = missing.some(c => c.requirement == "required" && c.id != "win32-first-class-host")
+  const status: healthCertCore.HealthStatus = p.verdict == "unsupported" ? (cannotDraw ? "fail" : "warn") : p.verdict == "capable" ? "info" : "ok"
+  const evidence = `profile v${p.version} ${p.verdict} \u{b7} ${screen.columns()}x${screen.rows()} \u{b7} ${color}${missing.length > 0 ? ` \u{b7} missing: ${missing.map(c => c.id).join(", ")}` : ""} \u{b7} hand-back: ${handback.native ? "native" : "stop + fg"}`
+  if (p.verdict == "unsupported") {
+    const required = missing.filter(c => c.requirement == "required").at(0)
+    return { status, evidence, detail, fix: required?.remediation }
+  }
+  return { status, evidence, detail }
 }

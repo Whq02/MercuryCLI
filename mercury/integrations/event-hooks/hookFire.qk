@@ -1,12 +1,10 @@
-failure NotYet { asked: string }
-
 type HookFireOptions = { scope: sessionHooks.HookScope, budgetMs: int, permissionMode: string, crewmateType: string }
 
 type HookFireResult = { event: string, answer: hookAnswer.FoldedAnswer, outcomes: hookAnswer.HookOutcome[] }
 
 type PreparedHooks = { event: string, names: string[], timeoutsS: int[], matched: hookMatching.MatchedHook[], payloadJson: string, options: HookFireOptions }
 
-type Running = { match: hookMatching.MatchedHook, name: string, started: commandRunner.Started, startedAt: int, blocks: bool, live: bool, done: hookAnswer.HookOutcome | null }
+type Running = { match: hookMatching.MatchedHook, hookId: string, name: string, started: commandRunner.Started, startedAt: int, blocks: bool, live: bool, done: hookAnswer.HookOutcome | null }
 
 function nothingFired(event: string): HookFireResult {
   return { event, answer: hookAnswer.foldAnswers(event, []), outcomes: [] }
@@ -70,7 +68,7 @@ function readToState(event: string, name: string, read: hookAnswer.ReadAnswer, b
   return hookAnswer.failedState(failedLine("answer", 0, read.text, name, event, blocks))
 }
 
-function prepareHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions): PreparedHooks uses files, shell {
+function prepareHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions): PreparedHooks uses files, shell, clock, random, screen {
   if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) {
     return { event, names: [], timeoutsS: [], matched: [], payloadJson: "", options }
   }
@@ -88,8 +86,19 @@ function prepareHooks(event: string, fields: Map<string, json.Value>, options: H
   return { event, names, timeoutsS, matched, payloadJson: json.stringify({ kind: "map", map: payload }), options }
 }
 
-function outcomeOf(match: hookMatching.MatchedHook, name: string, event: string, durationMs: int, state: hookAnswer.HookState, blocks: bool): hookAnswer.HookOutcome {
-  return { id: match.id, name, event, source: match.source, durationMs, state: closeFailed(state, blocks) }
+function outputOf(state: hookAnswer.HookState): string {
+  return match (state.kind) {
+    "answered" => json.stringify(hookAnswer.answerJson(state.answer)),
+    "text" => state.text,
+    "failed" => state.text,
+    _ => "",
+  }
+}
+
+function outcomeOf(match: hookMatching.MatchedHook, hookId: string, name: string, event: string, durationMs: int, ended: hookAnswer.HookState, blocks: bool): hookAnswer.HookOutcome uses files, shell, clock, random, screen {
+  const state = closeFailed(ended, blocks)
+  hookEvents.emitHookResponse(hookId, name, event, outputOf(state), state.kind == "text" ? state.text : "", state.kind == "failed" ? state.text : "", null, state.kind == "failed" ? "error" : "success")
+  return { id: match.id, name, event, source: match.source, durationMs, state }
 }
 
 function endedState(event: string, name: string, end: commandRunner.CommandHookEnd, blocks: bool): hookAnswer.HookState {
@@ -109,7 +118,7 @@ function endedState(event: string, name: string, end: commandRunner.CommandHookE
   return hookAnswer.failedState(failedLine("exit", end.code, end.stderr.trim(), name, event, blocks))
 }
 
-function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell, clock, random {
+function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell, clock, random, screen {
   const event = prepared.event
   if (prepared.matched.length == 0) {
     return nothingFired(event)
@@ -121,15 +130,19 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
     const blocks = failsClosed(match.entry, event)
     const startedAt = clock.now()
     const live = !match.entry.once || hookMatching.claimOnceHook(match.id, prepared.options.scope)
+    const hookId = live ? uuid.randomUUID() : ""
+    if (live) {
+      hookEvents.emitHookStarted(hookId, name, event)
+    }
     let started: commandRunner.Started = { child: -1, end: null, startedAt, deadline: startedAt, timeoutMs: 0 }
     let done: hookAnswer.HookOutcome | null = null
     const kind = hookSchema.hookKindOf(match.entry)
     if (!live) {
       done = null
     } else if (!contract.hookKindsOf(event).includes(kind)) {
-      done = outcomeOf(match, name, event, 0, hookAnswer.failedState(failedLine("spawn", 1, `${event} runs ${contract.hookKindsOf(event).join(" and ")} hooks only`, name, event, blocks)), blocks)
+      done = outcomeOf(match, hookId, name, event, 0, hookAnswer.failedState(failedLine("spawn", 1, `${event} runs ${contract.hookKindsOf(event).join(" and ")} hooks only`, name, event, blocks)), blocks)
     } else if (kind != "run") {
-      done = outcomeOf(match, name, event, 0, hookAnswer.failedState(failedLine("spawn", 1, `${kind} hooks are not built yet \u{2014} waits for integrations/event-hook-runners/${kind}Runner`, name, event, blocks)), blocks)
+      done = outcomeOf(match, hookId, name, event, 0, hookAnswer.failedState(failedLine("spawn", 1, `${kind} hooks are not built yet \u{2014} waits for integrations/event-hook-runners/${kind}Runner`, name, event, blocks)), blocks)
     } else {
       const run: commandRunner.CommandHookRun = { command: match.entry.run ?? "", shell: match.entry.shell ?? "bash", name, event, index, payloadJson: prepared.payloadJson, timeoutMs: clockOf(match.entry, prepared.options.budgetMs), source: match.source, cwd: prepared.options.scope.cwd }
       if (match.entry.background || match.entry.wake) {
@@ -139,7 +152,7 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
         started = commandRunner.startCommandHook(run, prepared.options.scope.sessionId, startedAt)
       }
     }
-    running.push({ match, name, started, startedAt, blocks, live, done })
+    running.push({ match, hookId, name, started, startedAt, blocks, live, done })
     index += 1
   }
   let outcomes: hookAnswer.HookOutcome[] = []
@@ -153,11 +166,11 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
       continue
     }
     const end = commandRunner.finishCommandHook(hook.started, clock.now())
-    outcomes.push(outcomeOf(hook.match, hook.name, event, end.durationMs, endedState(event, hook.name, end, hook.blocks), hook.blocks))
+    outcomes.push(outcomeOf(hook.match, hook.hookId, hook.name, event, end.durationMs, endedState(event, hook.name, end, hook.blocks), hook.blocks))
   }
   return { event, answer: hookAnswer.foldAnswers(event, outcomes), outcomes }
 }
 
-function fireHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions): HookFireResult uses files, shell, clock, random {
+function fireHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions): HookFireResult uses files, shell, clock, random, screen {
   return runPrepared(prepareHooks(event, fields, options))
 }

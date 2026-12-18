@@ -22,6 +22,7 @@ type State = {
   progressAtMs: int,
   progress: Map<string, seatProjections.SessionProgressEntryV1>,
   toolStarts: Map<string, int> | null,
+  calls: Map<string, seatProjections.SessionCallV1>,
   livenessAtMs: int
 }
 
@@ -61,6 +62,7 @@ function fresh(): State {
     progressAtMs: -1,
     progress: {},
     toolStarts: null,
+    calls: {},
     livenessAtMs: 0
   }
 }
@@ -73,6 +75,7 @@ function detached(mut s: State) {
   s.progress = new Map()
   s.progressAtMs = -1
   s.toolStarts = null
+  s.calls = new Map()
 }
 
 function sameStarts(a: Map<string, int> | null, b: Map<string, int> | null): bool {
@@ -96,10 +99,12 @@ function readProgress(mut s: State, progress: seatProjections.SessionProgressV1)
   }
   s.progressAtMs = progress.atMs
   const starts = seatProjections.progressStarts(progress)
-  const startsMoved = !sameStarts(starts, s.toolStarts)
+  const calls = progress.calls ?? new Map()
+  const startsMoved = !sameStarts(starts, s.toolStarts) || calls.size != s.calls.size
   if (startsMoved) {
     s.toolStarts = starts
   }
+  s.calls = calls
   if (progress.tools.size == 0) {
     const had = s.progress.size > 0
     s.progress = new Map()
@@ -191,8 +196,8 @@ function recomputeLive(mut s: State, x: Inputs): Effects {
   let inProgress: string[] = []
   let started: Map<string, int> = new Map()
   if (inFlight) {
-    const unresolved = x.transcriptLive.unresolvedToolUseIDs
     const known = s.toolStarts
+    const unresolved = x.transcriptLive.unresolvedToolUseIDs.length == 0 && known != null ? [...known.keys()] : x.transcriptLive.unresolvedToolUseIDs
     const starts = known ?? x.issued
     for (const id of unresolved) {
       const at = starts.get(id)
@@ -230,7 +235,7 @@ function recomputeLive(mut s: State, x: Inputs): Effects {
     s.progress = new Map()
     s.toolBudgets = new Map()
   }
-  let next: seatLive.SessionLiveV1 = { inFlight, phase, agentsWaiting, inProgressToolUseIDs: inProgress, toolStartedAtMs: started, turnStartedAtMs }
+  let next: seatLive.SessionLiveV1 = { inFlight, phase, agentsWaiting, inProgressToolUseIDs: inProgress, toolStartedAtMs: started, turnStartedAtMs, calls: s.calls }
   if (waitingOn != null && waitingWords != null) {
     next.waitingOn = waitingOn
   }

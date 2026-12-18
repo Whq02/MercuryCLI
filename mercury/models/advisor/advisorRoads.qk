@@ -63,10 +63,10 @@ function quieted(quiet: advisorQuiet.AdvisorQuiet) uses screen {
 function writeNote(start: NoteStart): int uses files, shell, screen, network, clock, random, secrets {
   const reply = advisorCall.callAdvisorOnceMore({ model: start.model, system: prompts.advisorSystemPrompt(), prompt: start.prompt, effort: advisorSettings.advisorDispatchEffort(start.model) })
   if (!reply.ok) {
-    quieted({ origin: { kind: "advisor", model: start.model, minutes: start.minutes, at: transcriptMessages.iso(clock.now()) }, reason: reply.reason, empty: reply.empty })
+    quieted({ origin: { kind: "advisor", model: start.model, minutes: start.minutes, at: dates.iso(clock.now()) }, reason: reply.reason, empty: reply.empty })
     return 0
   }
-  const at = transcriptMessages.iso(clock.now())
+  const at = dates.iso(clock.now())
   advisorContext.appendAdvisorRow(start.agentId, { kind: "digest", at, text: start.digestText, cursor: start.digestCursor })
   const text = advisorNote.clampNoteLines(reply.text)
   advisorContext.appendAdvisorRow(start.agentId, { kind: "note", at, text, model: start.model })

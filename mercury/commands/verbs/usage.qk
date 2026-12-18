@@ -404,7 +404,7 @@ function formatUsageHistory(report: usageHistory.UsageHistoryReport, columns: in
   return `${wrapped.join("\n")}\n`
 }
 
-function usageHistoryCli(asJson: bool, days: int | null, project: bool) uses files, shell, screen, clock, secrets {
+function usageHistoryCli(asJson: bool, days: int | null, project: bool) uses files, shell, screen, clock, random, secrets {
   const report = usageHistory.readUsageHistory(days, project ? filesCwd.getOriginalCwd() : null)
   if (asJson) {
     const value = json.parse(json.stringify(report)) catch {

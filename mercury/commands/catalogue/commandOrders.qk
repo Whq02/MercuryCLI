@@ -3,6 +3,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order == EffortPopup.EFFORT_POPUP_VIEW) return effortCommand.obey(chatting)
   if (order.startsWith(ExportDialog.ORDER)) return exportCommand.obey(order.slice(ExportDialog.ORDER.length), chatting)
   if (order.startsWith(keysCommand.ORDER)) return keysCommand.obey(order.slice(keysCommand.ORDER.length))
+  if (order.startsWith(SubModelPicker.ORDER)) return submodelsCommand.obey(order.slice(SubModelPicker.ORDER.length), chatting)
   if (order == Config.ORDER) return Config.obey()
   if (order == exitCommand.ORDER) return exitCommand.quit()
   if (order == SurfaceRouter.HOP) return "close"
@@ -20,8 +21,11 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order == MercuryFilesMenu.ORDER) return MercuryFilesMenu.obey()
   if (order == CostThresholdDialog.ORDER) return CostThresholdDialog.obey()
   if (order == MemoryCentreView.ORDER) return MemoryCentreView.obey()
+  if (order == CapabilityManagerView.ORDER) return capabilitiesCommand.obey()
+  if (order == DaemonView.ORDER) return daemonCommand.obey()
   if (order.startsWith(caching.ORDER)) return caching.obey(order.slice(caching.ORDER.length))
   if (order.startsWith(RulesView.ORDER)) return rulesCommand.obey(order.slice(RulesView.ORDER.length), chatting)
+  if (order.startsWith(LocalSetupDialog.ORDER)) return localsetupCommand.obey(order.slice(LocalSetupDialog.ORDER.length), chatting)
   if (order.startsWith(saturnCommand.ORDER)) return saturnCommand.obey(order.slice(saturnCommand.ORDER.length))
   return "done"
 }

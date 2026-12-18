@@ -1,0 +1,84 @@
+const NEEDS_QUOTES = regex.compile("[\\s\"'\\\\$`]", "")
+
+function readOllamaVersion(root: string): string | null uses network {
+  return setupIo.str(wirecore.at(setupIo.readJson(`${root}/api/version`, null), "version"))
+}
+
+function serveLogPath(): string uses files, shell {
+  return paths.join(filesPath.style(), envUtils.getMercuryHome() ?? "", setupTypes.SETUP_SERVE_LOG)
+}
+
+function quoted(path: string): string {
+  return regex.test(NEEDS_QUOTES, path) ? `'${path.replaceAll("'", "'\\''")}'` : path
+}
+
+function upOf(alreadyUp: string | null): string | null {
+  return alreadyUp != null ? `Ollama ${alreadyUp}` : null
+}
+
+function planStart(found: setupTypes.OllamaInstallFound): setupTypes.StartPlan uses files, shell, network {
+  const root = setupDetect.ollamaRootOf() ?? "http://127.0.0.1:11434"
+  const waitUrl = `${root}/api/version`
+  const alreadyUp = upOf(readOllamaVersion(root))
+  const wait = `then GET ${waitUrl} until it answers (60 s at most)`
+  const detached = (argv: string[], words: string): setupTypes.StartPlan => {
+    const logPath = serveLogPath()
+    return { form: found.found, command: `${argv.map(quoted).join(" ")} (detached, log ${logPath})`, argv, says: [words, `the server runs on after Mercury exits; its output goes to ${logPath}`, wait], needsSudo: false, detached: true, logPath, root, waitUrl, alreadyUp }
+  }
+  switch (found.found) {
+    case "app":
+      return { form: "app", command: "open -a Ollama", argv: ["open", "-a", "Ollama"], says: ["opens the Ollama app; it serves on 11434 from the menu bar", wait], needsSudo: false, detached: false, root, waitUrl, alreadyUp }
+    case "brew":
+      const brew = setupIo.whichOnPath("brew")
+      if (brew != null) {
+        return { form: "brew", command: "brew services start ollama", argv: [brew, "services", "start", "ollama"], says: ["starts the Homebrew service now and at login (its plist under ~/Library/LaunchAgents)", wait], needsSudo: false, detached: false, root, waitUrl, alreadyUp }
+      }
+      return detached([found.where != "" ? found.where : "ollama", "serve"], "brew is not on PATH, so the binary is started directly")
+    case "systemd":
+      return { form: "systemd", command: "sudo systemctl start ollama", argv: ["sudo", "systemctl", "start", "ollama"], says: ["starts the ollama systemd service; sudo asks for your password in the terminal that runs it", wait], needsSudo: true, detached: false, root, waitUrl, alreadyUp }
+    case "windows":
+      const exe = found.where != "" ? found.where : "ollama app.exe"
+      return { form: "windows", command: `start "" "${exe}"`, argv: setupInstall.commandShellArgv(`start "" "${exe}"`, "win32"), says: ["starts the Ollama app; it serves on 11434 from the tray", wait], needsSudo: false, detached: false, root, waitUrl, alreadyUp }
+    case "path":
+      const where = found.where != "" ? found.where : "ollama"
+      return detached([where, "serve"], `starts ${where} serve as its own process`)
+    case "none":
+      return { form: "none", command: "", argv: [], says: ["ollama is not installed; step 2b installs it"], needsSudo: false, detached: false, root, waitUrl, alreadyUp }
+  }
+}
+
+function waitForOllama(root: string, run: setupTypes.SetupRun, onWait: (line: string) => void uses clock, screen): setupTypes.StartResult uses network, clock, screen {
+  const started = clock.now()
+  while (true) {
+    const version = readOllamaVersion(root)
+    const waitedMs = clock.now() - started
+    if (version != null) {
+      return { rc: 0, lastLine: `{"version":"${version}"}`, up: true, version, waitedMs, words: `Ollama ${version} answers at ${root} after ${setupIo.seconds(waitedMs)}` }
+    }
+    if (waitedMs >= setupTypes.SETUP_START_WAIT_MS || run.stopped()) {
+      return { rc: 1, lastLine: `no answer from GET ${root}/api/version`, up: false, waitedMs, words: `no answer from ${root}/api/version after ${setupIo.seconds(waitedMs)}` }
+    }
+    onWait(`waiting for GET ${root}/api/version \u{b7} ${setupIo.seconds(waitedMs)}`)
+    clock.sleep(setupTypes.SETUP_START_POLL_MS)
+  }
+  return { rc: 1, lastLine: "", up: false, waitedMs: 0, words: "" }
+}
+
+function startServer(plan: setupTypes.StartPlan, run: setupTypes.SetupRun, onWait: (line: string) => void uses clock, screen): setupTypes.StartResult uses files, shell, network, clock, screen {
+  if (plan.argv.length == 0) {
+    return { rc: 1, lastLine: "nothing to start: ollama was not found", up: false, waitedMs: 0, words: "nothing to start: ollama was not found" }
+  }
+  let opts: setupTypes.ExecOptions = { timeoutMs: setupTypes.SETUP_START_WAIT_MS }
+  if (plan.detached) {
+    opts.detached = true
+  }
+  if (plan.logPath != null) {
+    opts.logPath = plan.logPath
+  }
+  const ran = setupIo.runSetupCommand(plan.argv[0], plan.argv.slice(1), opts)
+  if (ran.rc != 0) {
+    return { rc: ran.rc, lastLine: ran.lastLine, up: false, waitedMs: 0, words: `${plan.command} failed: rc ${ran.rc}${ran.lastLine != "" ? ` \u{b7} ${ran.lastLine}` : ""}` }
+  }
+  const waited = waitForOllama(plan.root, run, onWait)
+  return { ...waited, rc: waited.up ? 0 : 1, lastLine: waited.up ? waited.lastLine : `${plan.command}: rc 0${ran.lastLine != "" ? ` \u{b7} ${ran.lastLine}` : ""} \u{b7} ${waited.lastLine}` }
+}

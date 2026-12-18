@@ -1,4 +1,4 @@
-function readMultiplier(model: string): float | null uses files, shell, clock, secrets {
+function readMultiplier(model: string): float | null uses files, shell, screen, clock, random, secrets {
   const priced = catch modelCost.resolveModelPricing(model, null, null)
   if (!priced.ok) {
     return null

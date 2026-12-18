@@ -231,27 +231,11 @@ function loginRunHandedOver(read: LoginFilesRead): shellRecord.LoginFilesAbsence
   }
 }
 
-function accountShell(): string | null uses shell, clock {
-  let user: string | null = shell.env("USER")
-  if (user == null || user == "") {
-    user = shell.env("LOGNAME")
-  }
-  if (user == null || user == "") {
-    return null
-  }
-  const said = shell.run({ command: `dscl . -read ${quoted(`/Users/${user}`)} UserShell 2>/dev/null || getent passwd ${quoted(user)} 2>/dev/null | cut -d: -f7`, timeout: 5000 }) catch {
-    return null
-  }
-  const text = said.stdout.trim()
-  const shellPath = text.startsWith("UserShell:") ? text.slice(10).trim() : text
-  return shellPath == "" ? null : shellPath
-}
-
 function zshOfTheUser(): string | null uses files, shell, clock {
   if (files.system() == "windows") {
     return null
   }
-  return shellRecord.zshNamedBeforeBash([subprocessEnv.subprocessEnv(false).get("SHELL"), accountShell()])
+  return shellRecord.zshNamedBeforeBash([subprocessEnv.subprocessEnv(false).get("SHELL"), userinfo.read().shell])
 }
 
 function settleAgentOfTheLoginFiles(exported: string | null, reached: bool) uses shell, clock {
@@ -262,7 +246,7 @@ function settleAgentOfTheLoginFiles(exported: string | null, reached: bool) uses
   if (pid == null || pid <= 1) {
     return
   }
-  const named = shell.run({ command: `ps -o comm= -p ${pid}`, timeout: 5000 }) catch {
+  const named = shell.run(["ps", "-o", "comm=", "-p", String(pid)], { timeout: 5000 }) catch {
     return
   }
   if (!named.stdout.trim().endsWith("ssh-agent")) {
@@ -281,10 +265,7 @@ function settleAgentOfTheLoginFiles(exported: string | null, reached: bool) uses
 }
 
 function endAgent(pid: int) uses shell {
-  try {
-    shell.run({ command: `kill ${pid} 2>/dev/null`, timeout: 5000 })
-  } catch (e: shell.TimedOut | shell.NotStarted) {
-  }
+  shell.signal(pid, "TERM")
 }
 
 function carriedBy(run: BoundedRun, supplies: bool): Map<string, string> | null uses files, shell, clock {

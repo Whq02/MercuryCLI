@@ -140,7 +140,7 @@ src/daemon/run/saturn.ts -> mercury/daemon/run/armSaturn.qk (pulsed on the daemo
 src/daemon/runner/boot/openWireDoor.ts -> mercury/daemon/runner/runLaunch.qk (folded: the peer and the schedule edit door; the cloud seat ask door and the editor's tool door are not ported yet)
 src/daemon/process-sweep/processTree.ts -> mercury/daemon/process-sweep/processTree.qk
 src/engine/connector/rosterTerms.ts -> mercury/integrations/skills/loadSkillsDir.qk (folded: skillsRosterOf; mcpRosterEntriesOf is sessionFactsArm.mcpRoster)
-src/daemon/runner/boot/sourceRows.ts -> mercury/daemon/runner/runnerRows.qk (folded: the first-byte wait row and its done, fed from engine/loop/turn/readStream, and the compaction rows, fed from engine/compaction/fold/foldStatusAndRestore; missing: the loading, retry and silence waits, the heartbeat, the hook rows)
+src/daemon/runner/boot/sourceRows.ts -> mercury/daemon/runner/runnerRows.qk (folded: the first-byte wait row and its done, fed from engine/loop/turn/readStream, and the compaction rows, fed from engine/compaction/fold/foldStatusAndRestore; missing: the loading, retry and silence waits, the heartbeat)
 src/daemon/tcp-bridge/entry.ts -> mercury/daemon/tcp-bridge/tcpBridge.qk (the hidden verb tcp-bridge; standard input and the socket are pumped in turn, and an ended standard input closes the socket)
 src/daemon/phone-door/wire/shape.ts -> mercury/daemon/phone-door/wire/wireShape.qk
 src/daemon/phone-door/wire/frames.ts -> mercury/daemon/phone-door/wire/wireFrames.qk (the machine frames are built where they are sent)

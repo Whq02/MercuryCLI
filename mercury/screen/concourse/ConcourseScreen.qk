@@ -1986,6 +1986,10 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       found = keys.flush(reader)
     }
     b.reader = reader
+    if (instanceStopContinue.suspended(found, compositor.enter() + keys.mouseOn() + paste.on())) {
+      b.previous = compositor.start()
+      paint(b, clock.now())
+    }
     for (const key of found) {
       const draftBefore = b.liveDraft.text
       const marksBefore = b.markedIds.join("\n")

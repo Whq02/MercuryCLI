@@ -1,0 +1,16 @@
+type CompanionScreen = { driver: desktopDriver.DesktopDriver, launch: desktopDriver.DesktopCompanionLaunch }
+
+type CompanionScreenAnswer = { state: "ok", screen: CompanionScreen } | { state: "refused", why: string }
+
+function companionScreen(): CompanionScreenAnswer uses files {
+  const resolution = resolveDriver.resolveDesktopDriver()
+  if (resolution.state != "ok") {
+    return { state: "refused", why: `This install cannot show the bar: ${resolution.note}.` }
+  }
+  const companion = resolution.driver.companion
+  const launch = companion == null ? null : companion()
+  if (launch == null) {
+    return { state: "refused", why: "This install cannot show the bar yet: its desktop pack is older than the bar. quicksilver update to a release whose desktop pack draws it." }
+  }
+  return { state: "ok", screen: { driver: resolution.driver, launch } }
+}

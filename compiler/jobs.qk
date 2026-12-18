@@ -10,7 +10,7 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     spots.push(asked(functions[i]))
     let shapes: string[] = []
     for (const spot of spots[i]) {
-      shapes.push(spot.split("\n")[0])
+      shapes.push(spot.split("\t")[0].split("\n")[0])
     }
     asks.push(shapes)
     for (const word of functions[i].ops) {
@@ -152,10 +152,12 @@ function alone(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[
   let loose: Map<string, bool> = new Map()
   fields(t, placed, mixed, loose)
   let held: Map<string, int[]> = new Map()
+  let wants: Map<int, string[]> = new Map()
   for (const id of t.arrows) {
     const piece = index.get(closures.ARROW + String(id))
     const ty = values.get(closures.ARROW + String(id))
     if (piece != null && ty != null && !own.has(piece)) {
+      wants.set(piece, t.sigs[t.outer[ty]].doors)
       const field = placed.get(id)
       for (const bare of [false, true]) {
         const shape = closures.shape(t, ty, bare)
@@ -172,7 +174,7 @@ function alone(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[
   for (const start of doors.keys()) {
     const root = doors.get(start)
     if (root != null && b.error == "") {
-      reaches(t, b, functions, index, asks, held, mixed, own, doors, known, start, root)
+      reaches(t, b, functions, index, asks, held, wants, mixed, own, doors, known, start, root)
     }
   }
 }
@@ -227,7 +229,7 @@ function put(t: schema.Tree, mut placed: Map<int, string>, mut mixed: Map<string
   }
 }
 
-function reaches(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[], index: Map<string, int>, asks: string[][], held: Map<string, int[]>, mixed: Map<string, bool>, own: Map<int, bool>, doors: Map<int, int>, mut known: Map<int, int[]>, start: int, root: int) {
+function reaches(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piece[], index: Map<string, int>, asks: string[][], held: Map<string, int[]>, wants: Map<int, string[]>, mixed: Map<string, bool>, own: Map<int, bool>, doors: Map<int, int>, mut known: Map<int, int[]>, start: int, root: int) {
   const names = memory.learn(t, b, root).names
   const name = t.nodes[root].text
   const kept = t.nodes[names[0]].text
@@ -236,11 +238,11 @@ function reaches(mut t: schema.Tree, mut b: schema.Table, functions: schema.Piec
   seen.set(start, start)
   for (let k = 0; k < queue.length; k += 1) {
     if (!known.has(queue[k])) {
-      known.set(queue[k], reached(functions[queue[k]], index, asks[queue[k]], held, mixed, own))
+      known.set(queue[k], reached(functions[queue[k]], index, asks[queue[k]], held, wants, mixed, own))
     }
     for (const to of pieces(known, queue[k])) {
       if (to < 0) {
-        diag.reject(t, b, root, `call the function outside door function ${name}: ${name} names ${kept} and runs alone, and a function value it calls awaits`)
+        diag.reject(t, b, root, `call the function outside door function ${name}: ${name} names ${kept} and runs alone, and a function value it calls${through(t, functions, seen, start, queue[k])} awaits`)
         return
       }
       const other = doors.get(to)
@@ -283,7 +285,7 @@ function pieces(known: Map<int, int[]>, piece: int): int[] {
   return found == null ? [] : found
 }
 
-function reached(p: schema.Piece, index: Map<string, int>, shapes: string[], held: Map<string, int[]>, mixed: Map<string, bool>, own: Map<int, bool>): int[] {
+function reached(p: schema.Piece, index: Map<string, int>, shapes: string[], held: Map<string, int[]>, wants: Map<int, string[]>, mixed: Map<string, bool>, own: Map<int, bool>): int[] {
   let found: int[] = []
   let count = 0
   for (const word of p.ops) {
@@ -301,19 +303,38 @@ function reached(p: schema.Piece, index: Map<string, int>, shapes: string[], hel
         found.push(to)
       }
     } else if (code == opcode.INTR && count < shapes.length && ilist.text(p, word) == closures.INVOKE) {
-      const cut = shapes[count].indexOf("\n")
-      for (const to of taken(held, shapes[count])) {
-        found.push(to)
-      }
-      if (cut >= 0 && mixed.has(shapes[count].slice(cut + 1, shapes[count].length))) {
-        for (const to of taken(held, shapes[count].slice(0, cut))) {
+      const tab = shapes[count].indexOf("\t")
+      const key = shapes[count].slice(0, tab)
+      const open = shapes[count].slice(tab + 1, shapes[count].length).split(",")
+      const cut = key.indexOf("\n")
+      for (const to of taken(held, key)) {
+        if (flows(wants, to, open)) {
           found.push(to)
+        }
+      }
+      if (cut >= 0 && mixed.has(key.slice(cut + 1, key.length))) {
+        for (const to of taken(held, key.slice(0, cut))) {
+          if (flows(wants, to, open)) {
+            found.push(to)
+          }
         }
       }
       count += 1
     }
   }
   return found
+}
+
+function flows(wants: Map<int, string[]>, piece: int, open: string[]): bool {
+  const doors = wants.get(piece)
+  if (doors != null) {
+    for (const door of doors) {
+      if (open.indexOf(door) < 0) {
+        return false
+      }
+    }
+  }
+  return true
 }
 
 function taken(held: Map<string, int[]>, key: string): int[] {

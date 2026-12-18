@@ -1,7 +1,18 @@
 function open(target: route.Target | null, selector: string, allowed: bool, record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
-  const found = transcriptReader.read(record)
+  let found = transcriptReader.read(record)
   if (found == null) {
     return null
+  }
+  const sessionId = transcriptsPaths.sessionIdOf(record)
+  if (sessionId != null && lastRowSession(found.text) != sessionId && branchManifest.completeBranchSession(record) > 0) {
+    found = transcriptReader.read(record)
+    if (found == null) {
+      return null
+    }
+  }
+  restoreInvokedSkills(found.text)
+  if (found.text.includes("\"bound_prefix\"")) {
+    boundPrefixRecord.restoreBoundPrefixFromMessages(transcriptReader.past(record).history, {})
   }
   const kept: transcriptsWriter.Kept = { record: record, setting: setting, status: found.status, last: found.last, effort: "" }
   const path = `${record}.turn`
@@ -56,6 +67,49 @@ function open(target: route.Target | null, selector: string, allowed: bool, reco
     return null
   }
   return transcriptsWriter.lose(kept, note.turn, note.line, `Turn ${note.turn} was in flight when this chat stopped, under another build of mercury or other options. It was interrupted: its outcome is unknown and it was not repeated. Its record is kept as ${moved}.`)
+}
+
+function restoreInvokedSkills(text: string) uses clock {
+  for (const line of text.split("\n")) {
+    if (!line.includes("\"invoked_skills\"")) {
+      continue
+    }
+    const parsed = json.parse(line) catch {
+      continue
+    }
+    const rec = entryCodec.object(parsed)
+    if (rec == null) {
+      continue
+    }
+    const entry = entryCodec.recordToEntry(rec)
+    const attachment = entry.get("attachment") ?? null
+    if (rowGraph.typeOf(entry) != "attachment" || wirecore.text(attachment, "type") != "invoked_skills") {
+      continue
+    }
+    for (const skill of wirecore.list(attachment, "skills")) {
+      const name = wirecore.text(skill, "name")
+      const path = wirecore.text(skill, "path")
+      const content = wirecore.text(skill, "content")
+      if (name != "" && path != "" && content != "") {
+        processState.addInvokedSkill(name, path, content, null)
+      }
+    }
+  }
+}
+
+function lastRowSession(text: string): string | null {
+  const lines = text.split("\n")
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (lines[i].trim() == "") {
+      continue
+    }
+    const parsed = json.parse(lines[i]) catch {
+      return null
+    }
+    const said = wirecore.at(parsed, "sessionId")
+    return said != null && said.kind == "string" ? said.string : null
+  }
+  return null
 }
 
 function blocksOf(row: Map<string, json.Value>): json.Value[] {

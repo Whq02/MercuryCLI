@@ -99,6 +99,11 @@ function withdrawSend(clientMessageId: string): connectorTypes.WithdrawReceiptV1
   return id == "" ? noSessionConnector.withdrawSend() : daemonDelivery.withdrawSend(id, clientMessageId)
 }
 
+function workRoster(): connectorTypes.WorkRosterV1 {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.EMPTY_WORK : daemonConnector.workRoster(id)
+}
+
 function records(): dialog.Turn[] {
   const id = focusedSessionId()
   return id == "" ? [] : daemonConnector.records(id)

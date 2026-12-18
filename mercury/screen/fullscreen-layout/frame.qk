@@ -77,7 +77,7 @@ function fullscreenFrame(a: Args): Shown {
     const placed = PopupGutter.popupGeometry(host, popup.width, popup.rows.length, null, true)
     rows = PopupGutter.PopupGutter(rows, popup.rows, placed)
     raised = placed
-  } else if (request != null) {
+  } else if (request != null && !request.atInput) {
     const slot = SettingsPopupSlot.SettingsPopupSlot(rows, request, a.state, host, a.rows, a.isCompact)
     rows = slot.rows
     raised = slot.popup
@@ -94,8 +94,9 @@ function fullscreenFrame(a: Args): Shown {
   const tokens = useMercuryTokens.tokens()
   const target = recessBackdrop.recessTargetFor(tokens, a.state.depth)
   const modal = a.state.composer.modal
-  if (modal != null) {
-    const view = panes.ModalPaneBody(modal, useComposerState.facts(a.state), a.columns, a.rows, max(0, a.rows - 1), composer.exitNotice(a.state.composer, a.state.now))
+  const card = request != null && request.atInput ? popupBodies.body(request, a.state, { width: a.columns, inner: max(1, a.columns - 4), rowBudget: a.rows, compact: false }).rows : null
+  if (modal != null || card != null) {
+    const view = modal != null ? panes.ModalPaneBody(modal, useComposerState.facts(a.state), a.columns, a.rows, max(0, a.rows - 1), composer.exitNotice(a.state.composer, a.state.now)) : { rows: card ?? [], row: -1, column: 0 }
     const laid = [color.paint(repeat("\u{2594}", max(1, a.columns)).join(""), tokens.info), ...view.rows].slice(0, a.rows)
     const top = target == null ? (a.rows - laid.length) / 2 : a.rows - laid.length
     if (view.row >= 0 && 1 + view.row < laid.length) {
@@ -104,7 +105,7 @@ function fullscreenFrame(a: Args): Shown {
     rows = [...(target == null ? compositor.block([], a.columns, top) : compositor.block(rows, a.columns, top)), ...laid, ...compositor.block([], a.columns, a.rows - top - laid.length)]
     raised = { left: 0, top, width: a.columns, rows: laid.length }
   }
-  const row = caret != null ? caret.row : below.row < 0 ? -1 : height + below.overlay.length + band.length + below.row
+  const row = caret != null ? caret.row : below.row < 0 || card != null ? -1 : height + below.overlay.length + band.length + below.row
   const drawn = click.read(rows)
   const lit = click.lit(drawn.rows, drawn.zones, a.state.pointer.hover, celltint.ground(tokens.surface2))
   const framed = compositor.frame(lit, a.columns, a.rows, row, caret != null ? caret.column : below.column, mercuryTokens.estateGroundBg(tokens, a.state.depth), a.state.depth)
