@@ -173,7 +173,7 @@ src/models/sign-in/slot/io.ts -> mercury/models/sign-in/slot/slotIo.qk (the sock
 src/models/sign-in/slot/reach.ts -> mercury/models/sign-in/slot/slotReach.qk (the socket waits for cursor and kiro; signedFetch for bedrock-mantle)
 src/models/sign-in/slot/scrub.ts -> mercury/models/sign-in/slot/slotScrub.qk
 src/models/sign-in/slot/words.ts -> mercury/models/sign-in/slot/slotWords.qk
-src/models/sign-in/slot/refresh.ts -> mercury/models/sign-in/slot/slotRefresh.qk (no turn calls it yet: the compat road's signInTurn, slot/road.ts, is not ported)
+src/models/sign-in/slot/refresh.ts -> mercury/models/sign-in/slot/slotRefresh.qk
 src/models/sign-in/slot/kilo/signIn.ts -> mercury/models/sign-in/slot/kilo/kiloSignIn.qk
 src/models/sign-in/slot/qwen-portal/signIn.ts -> mercury/models/sign-in/slot/qwen-portal/qwenPortalSignIn.qk
 src/models/sign-in/credentials/credentialEnvSpellings.ts -> mercury/models/sign-in/credentials/credentialEnvSpellings.qk (key hosts' and sign-ins' own variables join when accounts ports them)
@@ -406,8 +406,8 @@ src/models/roads/anthropic/stream-core/settleCall.ts -> mercury/engine/requests/
 src/models/roads/anthropic/anthropicAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: the provider row; a class's default model, effort and window are engineModel's and modelOptions')
 src/models/roads/openai/openaiAdapter.ts -> mercury/models/roads/openai/openaiAdapter.qk (DEPRECATED_GPT_IDS for the crew's dispatch; the provider row is modelRegistry's, the catalogue rows openaiCatalogue's)
 src/models/roads/anthropic/prefixRecordStore.ts -> mercury/models/roads/anthropic/prefixRecordStore.qk (sweepPrefixRecords takes the live session ids and the clock's now)
-src/models/sign-in/slot/github-copilot/signIn.ts -> mercury/models/sign-in/slot/github-copilot/githubCopilotSignIn.qk (the sign-in, the consent, the wire and the live list; the turn's headers, the responses route and the surface retry wait for slot/road.ts)
-src/models/sign-in/slot/factory-droid/signIn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidSignIn.qk (the sign-in, renewal and wire; the turn's body and routing headers wait for slot/road.ts with factory-droid/turn.ts and gemini.ts)
+src/models/sign-in/slot/github-copilot/signIn.ts -> mercury/models/sign-in/slot/github-copilot/githubCopilotSignIn.qk (the surface retry, another integration id on a refusal, is not built)
+src/models/sign-in/slot/factory-droid/signIn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidSignIn.qk (a Gemini model's turn waits for factory-droid/gemini.ts)
 src/models/sign-in/slot/xiaomi/signIn.ts -> mercury/models/sign-in/slot/xiaomi/xiaomiSignIn.qk
 src/models/sign-in/slot/otari/signIn.ts -> mercury/models/sign-in/slot/otari/otariSignIn.qk
 src/models/sign-in/slot/azure/signIn.ts -> mercury/models/sign-in/slot/azure/azureSignIn.qk
@@ -425,10 +425,10 @@ src/models/roads/callModelContract.ts -> not needed: the types of today's call-m
 src/models/roads/laneWindowFact.ts -> mercury/models/roads/laneWindowFact.qk (OpenRouter's and Gemini's walls; Hugging Face's fails NotYet until its rate headers are read)
 src/models/sign-in/slot/devin-cli/signIn.ts -> mercury/models/sign-in/slot/devin-cli/devinCliSignIn.qk
 src/models/sign-in/slot/devin-cli/credentials.ts -> mercury/models/sign-in/slot/devin-cli/devinCliCredentials.qk
-src/models/sign-in/slot/perplexity/signIn.ts -> mercury/models/sign-in/slot/perplexity/perplexitySignIn.qk (the emailed code and the authenticator step; web search reads it when slot/feed lands)
+src/models/sign-in/slot/perplexity/signIn.ts -> mercury/models/sign-in/slot/perplexity/perplexitySignIn.qk
 src/models/sign-in/slot/snowflake/signIn.ts -> mercury/models/sign-in/slot/snowflake/snowflakeSignIn.qk
 src/models/sign-in/slot/snowflake/account.ts -> mercury/models/sign-in/slot/snowflake/snowflakeAccount.qk
-src/models/sign-in/slot/gitlab-duo/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo/gitlabDuoSignIn.qk (the routing headers ride the wire's headers; the codex models' responses route waits for slot/road.ts)
+src/models/sign-in/slot/gitlab-duo/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo/gitlabDuoSignIn.qk (the routing headers ride the wire's headers)
 src/models/roads/cacheFieldRetry.ts -> mercury/models/roads/cacheFieldRetry.qk (prompt_cache_key on the chat-completions roads; the resend is in withRetry.passed, the field stays off for the session and address after a refusal)
 src/models/sign-in/slot/google-vertex/signIn.ts -> mercury/models/sign-in/slot/google-vertex/googleVertexSignIn.qk (the API key and gcloud's credentials; the Gemini stream a turn takes waits for slot/road.ts and the Gemini road)
 src/models/sign-in/slot/google-vertex/adc.ts -> mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk
@@ -518,7 +518,7 @@ src/models/sign-in/slot/cursor/identity.ts -> mercury/models/sign-in/slot/cursor
 src/models/roads/qwen/qwenLogin.ts -> mercury/models/roads/qwen/qwenLogin.qk
 src/models/roads/qwen/qwenUsageState.ts -> mercury/models/roads/qwen/qwenUsageState.qk (the key command is not run for the view; a key it gives shows when a turn has bound it)
 src/models/roads/devin/devinUsageState.ts -> mercury/models/roads/devin/devinUsageState.qk
-src/models/sign-in/slot/bedrock-mantle/signIn.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSignIn.qk (the API key and the AWS CLI's credentials, renewal; the turn's SigV4 signing waits for slot/road.ts's sign hook)
+src/models/sign-in/slot/bedrock-mantle/signIn.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSignIn.qk
 src/models/sign-in/slot/bedrock-mantle/sigv4.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSigv4.qk
 src/models/sign-in/slot/bedrock-mantle/sts.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSts.qk
 src/models/sign-in/slot/bedrock-mantle/sso.ts -> mercury/models/sign-in/slot/bedrock-mantle/bedrockMantleSso.qk
@@ -571,3 +571,6 @@ src/models/roads/account-slots/gemini.ts -> mercury/models/roads/accountSlots.qk
 src/models/roads/openaicompat/compatSlots.ts -> mercury/models/roads/openaicompat/compatSlots.qk
 src/models/roads/openaicompat/compatPrefill.ts -> mercury/models/roads/openaicompat/compatPrefill.qk (read when the turn is admitted; the stream's first-byte and quiet windows take it from there)
 src/models/roads/openaicompat/compatPrefixCache.ts -> mercury/models/roads/openaicompat/compatPrefixCache.qk
+src/models/sign-in/slot/road.ts -> mercury/models/sign-in/slot/slotRoad.qk (the turn's wire headers, per-model route and request shape ride driver.Shaping; Kiro's, Cursor's, Vertex's and Factory's Gemini turns of their own wait for kiro/turn.ts, cursor/turn.ts and the Gemini stream)
+src/models/sign-in/slot/factory-droid/turn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidTurn.qk
+src/models/sign-in/slot/feed.ts -> mercury/models/sign-in/slot/slotFeed.qk
