@@ -8,7 +8,7 @@ type Export = { name: string, kind: int, index: int }
 
 type Module = { data: string, params: int[], results: int[], keys: string[], imports: Import[], functions: int[], globals: int[], exports: Export[], start: int, elements: int, bodies: int, segments: int, memorySize: int, memoryAlign: int, tableSize: int, tableAlign: int }
 
-type Machine = { code: int[], starts: int[], params: int[], results: int[], locals: int[], sigs: int[], room: int[], table: int[], mem: int[], pages: int, most: int, globals: int[], stack: int[], calls: int[], sp: int, pc: int, fp: int, base: int, depth: int, kinds: Map<string, int> }
+type Machine = { code: int[], starts: int[], params: int[], results: int[], locals: int[], sigs: int[], room: int[], table: int[], mem: int[], pages: int, most: int, globals: int[], stack: int[], calls: int[], at: int[], last: int, kinds: Map<string, int> }
 
 type Instance = { functions: Map<string, int>, globals: Map<string, int>, start: int }
 
@@ -16,55 +16,78 @@ type Cursor = { data: string, at: int }
 
 type Shape = { heights: int[], arities: int[], results: int[], targets: int[], chains: int[], forks: int[] }
 
-const GET = 0
-const CONST = 1
-const LOAD = 2
-const JNZ = 3
-const JMP = 4
-const ADD = 5
-const AND = 6
-const EQ = 7
-const SET = 8
-const TEE = 9
-const JZ = 10
-const STORE = 11
-const EQZ = 12
-const LOAD8 = 13
-const STORE8 = 14
-const STORE16 = 15
-const LOAD16 = 16
-const GLOBAL = 17
-const NE = 18
-const LT_S = 19
-const LT_U = 20
-const GT_S = 21
-const GT_U = 22
-const LE_S = 23
-const LE_U = 24
-const GE_S = 25
-const GE_U = 26
-const SUB = 27
+const GET2 = 0
+const TEE = 1
+const CONST = 2
+const GET = 3
+const JZ = 4
+const GETLOAD = 5
+const STORE64 = 6
+const STORE = 7
+const GETK = 8
+const ADDK = 9
+const JNE = 10
+const LOAD64 = 11
+const SETGET = 12
+const GETADDK = 13
+const JNZ = 14
+const ANDK = 15
+const ADD = 16
+const LOAD = 17
+const SET = 18
+const LOAD8 = 19
+const GETLOAD8 = 20
+const JMP = 21
+const LOADTEE = 22
+const RETURN = 23
+const CALL = 24
+const PUT = 25
+const STORE8 = 26
+const TABLE = 27
 const SHL = 28
-const SHR = 29
-const OR = 30
-const XOR = 31
-const MUL = 32
-const CALL = 33
-const INDIRECT = 34
-const RETURN = 35
-const SELECT = 36
-const DROP = 37
-const JMP_TO = 38
-const JNZ_TO = 39
-const TABLE = 40
-const PUT = 41
-const TRAP = 42
-const SIZE = 43
-const GROW = 44
-const COPY = 45
-const FILL = 46
-const LOADS = 47
-const STORES = 48
+const LE_S = 29
+const GLOBAL = 30
+const JEQ = 31
+const NE = 32
+const LT_S = 33
+const LT_U = 34
+const GT_S = 35
+const GT_U = 36
+const LE_U = 37
+const GE_S = 38
+const GE_U = 39
+const SUB = 40
+const SHR = 41
+const OR = 42
+const XOR = 43
+const MUL = 44
+const AND = 45
+const EQ = 46
+const EQZ = 47
+const STORE16 = 48
+const LOAD16 = 49
+const INDIRECT = 50
+const SELECT = 51
+const DROP = 52
+const JMP_TO = 53
+const JNZ_TO = 54
+const TRAP = 55
+const SIZE = 56
+const GROW = 57
+const COPY = 58
+const FILL = 59
+const LOADS = 60
+const STORES = 61
+const CONST64 = 62
+const OP = 1023
+const SIDE = 0xfffff
+const NEAR = 0x3fffffff
+const PC = 0
+const SP = 1
+const FP = 2
+const BASE = 3
+const DEPTH = 4
+const GROWS = -1
 const BINARY = 0x100
 const UNARY = 0x200
 const WORD = 0xffffffff
@@ -74,7 +97,7 @@ const PAGE = 8192
 const DEEP = 30000
 
 function machine(pages: int, most: int, slots: int): Machine {
-  return { code: [TRAP], starts: [], params: [], results: [], locals: [], sigs: [], room: [], table: [], mem: repeat(0, pages * PAGE), pages, most, globals: [], stack: repeat(0, slots), calls: repeat(0, DEEP), sp: 0, pc: 0, fp: 0, base: 0, depth: 0, kinds: new Map() }
+  return { code: [TRAP], starts: [], params: [], results: [], locals: [], sigs: [], room: [], table: [], mem: repeat(0, pages * PAGE), pages, most, globals: [], stack: repeat(0, slots), calls: repeat(0, DEEP), at: [0, 0, 0, 0, 0], last: -1, kinds: new Map() }
 }
 
 function unsigned(mut c: Cursor): int {
@@ -388,6 +411,7 @@ function body(mut m: Machine, mod: Module, mut c: Cursor, end: int, index: int, 
   }
   m.starts[index] = m.code.length
   m.locals[index] = extra
+  m.last = -1
   const gives = m.results[index]
   let s: Shape = { heights: [0], arities: [gives], results: [gives], targets: [-1], chains: [-1], forks: [-1] }
   let height = 0
@@ -413,36 +437,35 @@ function body(mut m: Machine, mod: Module, mut c: Cursor, end: int, index: int, 
         s.results.push(leaves)
         s.targets.push(op == 0x03 ? m.code.length : -1)
         s.chains.push(-1)
-        s.forks.push(-1)
-        if (op == 0x04) {
-          m.code.push(JZ)
-          s.forks[top + 1] = m.code.length
-          m.code.push(-1)
+        s.forks.push(op == 0x04 ? branch(m, JZ) : -1)
+        if (op == 0x03) {
+          m.last = -1
         }
       }
     } else if (op == 0x05) {
       if (skipped == 0) {
         if (!dead) {
           m.code.push(JMP)
-          m.code.push(s.chains[top])
+          aimed(m, m.code.length - 1, s.chains[top])
           s.chains[top] = m.code.length - 1
         }
-        m.code[s.forks[top]] = m.code.length
+        aimed(m, s.forks[top], m.code.length)
         s.forks[top] = -1
         height = s.heights[top]
         dead = false
+        m.last = -1
       }
     } else if (op == 0x0b) {
       if (skipped > 0) {
         skipped -= 1
       } else {
         if (s.forks[top] >= 0) {
-          m.code[s.forks[top]] = m.code.length
+          aimed(m, s.forks[top], m.code.length)
         }
         let chain = s.chains[top]
         while (chain >= 0) {
-          const next = m.code[chain]
-          m.code[chain] = m.code.length
+          const next = m.code[chain] >> 30
+          aimed(m, chain, m.code.length)
           chain = next
         }
         height = s.heights[top] + s.results[top]
@@ -453,59 +476,63 @@ function body(mut m: Machine, mod: Module, mut c: Cursor, end: int, index: int, 
         s.targets.pop()
         s.chains.pop()
         s.forks.pop()
+        m.last = -1
         if (top == 0) {
-          m.code.push(RETURN)
-          m.code.push(gives)
+          m.code.push(RETURN | gives << 10)
         }
       }
     } else if (op == 0x0c || op == 0x0d) {
       const to = top - unsigned(c)
       if (!dead) {
         height -= op == 0x0d ? 1 : 0
-        const level = height == s.heights[to] + s.arities[to]
-        m.code.push(op == 0x0c ? (level ? JMP : JMP_TO) : level ? JNZ : JNZ_TO)
-        aim(m, s, to)
-        if (!level) {
-          m.code.push(s.heights[to])
-          m.code.push(s.arities[to])
+        if (height == s.heights[to] + s.arities[to]) {
+          if (op == 0x0c) {
+            m.code.push(JMP)
+            aim(m, s, to, m.code.length - 1)
+          } else {
+            aim(m, s, to, branch(m, JNZ))
+          }
+        } else {
+          m.code.push((op == 0x0c ? JMP_TO : JNZ_TO) | (s.heights[to] << 1 | s.arities[to]) << 10)
+          aim(m, s, to, m.code.length - 1)
         }
+        m.last = -1
         dead = op == 0x0c
       }
     } else if (op == 0x0e) {
       const count = unsigned(c)
       if (!dead) {
         height -= 1
-        m.code.push(TABLE)
-        m.code.push(count)
+        m.code.push(TABLE | count << 10)
       }
       for (let k = 0; k <= count; k += 1) {
         const to = top - unsigned(c)
         if (!dead) {
-          aim(m, s, to)
-          m.code.push(s.heights[to])
-          m.code.push(s.arities[to])
+          m.code.push((s.heights[to] << 1 | s.arities[to]) << 10)
+          aim(m, s, to, m.code.length - 1)
         }
       }
+      m.last = -1
       dead = true
     } else if (op == 0x0f || op == 0x00) {
       if (!dead) {
-        m.code.push(op == 0x0f ? RETURN : TRAP)
-        m.code.push(gives)
+        m.code.push((op == 0x0f ? RETURN : TRAP) | gives << 10)
+        m.last = -1
         dead = true
       }
     } else if (op == 0x10) {
       const callee = functions[unsigned(c)]
       if (!dead) {
-        m.code.push(CALL)
-        m.code.push(callee)
+        m.code.push(CALL | callee << 10)
+        m.last = -1
         height += m.results[callee] - m.params[callee]
       }
     } else if (op == 0x11) {
       const sig = unsigned(c)
       unsigned(c)
       if (!dead) {
-        m.code.push(INDIRECT)
-        m.code.push(sigs[sig])
+        m.code.push(INDIRECT | sigs[sig] << 10)
+        m.last = -1
         height += mod.results[sig] - mod.params[sig] - 1
       }
     } else {
@@ -520,45 +547,89 @@ function body(mut m: Machine, mod: Module, mut c: Cursor, end: int, index: int, 
   m.room[index] = room + 4
 }
 
-function aim(mut m: Machine, mut s: Shape, to: int) {
+function aim(mut m: Machine, mut s: Shape, to: int, at: int) {
   if (s.targets[to] >= 0) {
-    m.code.push(s.targets[to])
+    aimed(m, at, s.targets[to])
   } else {
-    m.code.push(s.chains[to])
-    s.chains[to] = m.code.length - 1
+    aimed(m, at, s.chains[to])
+    s.chains[to] = at
   }
+}
+
+function aimed(mut m: Machine, at: int, value: int) {
+  m.code[at] = m.code[at] & NEAR | value << 30
+}
+
+function branch(mut m: Machine, op: int): int {
+  const before = m.last < 0 ? -1 : m.code[m.last]
+  const turned = before == EQZ ? (op == JNZ ? JZ : JNZ) : before == EQ ? (op == JNZ ? JEQ : JNE) : before == NE ? (op == JNZ ? JNE : JEQ) : -1
+  if (turned < 0) {
+    m.code.push(op)
+    m.last = -1
+    return m.code.length - 1
+  }
+  const at = m.last
+  m.code[at] = turned
+  m.last = -1
+  return at
+}
+
+function first(m: Machine): int {
+  return m.last < 0 ? -1 : m.code[m.last] & OP
+}
+
+function joined(mut m: Machine, word: int) {
+  m.code[m.last] = word
+}
+
+function pushed(mut m: Machine, word: int) {
+  m.last = m.code.length
+  m.code.push(word)
 }
 
 function plain(mut m: Machine, mut c: Cursor, op: int, dead: bool, globals: int[]): int {
   if (op == 0x20 || op == 0x21 || op == 0x22 || op == 0x23 || op == 0x24) {
     const index = unsigned(c)
     if (!dead) {
-      m.code.push(op == 0x20 ? GET : op == 0x21 ? SET : op == 0x22 ? TEE : op == 0x23 ? GLOBAL : PUT)
-      m.code.push(op >= 0x23 ? globals[index] : index)
+      const before = first(m)
+      const held = before < 0 ? 0 : m.code[m.last]
+      if (op == 0x20 && before == GET && index <= SIDE && held >> 10 <= SIDE) {
+        joined(m, GET2 | held >> 10 << 10 | index << 30)
+      } else if (op == 0x20 && before == SET && index <= SIDE && held >> 10 <= SIDE) {
+        joined(m, SETGET | held >> 10 << 10 | index << 30)
+      } else if (op == 0x22 && before == LOAD && index <= SIDE) {
+        joined(m, LOADTEE | index << 10 | held >> 10 << 30)
+      } else {
+        pushed(m, (op == 0x20 ? GET : op == 0x21 ? SET : op == 0x22 ? TEE : op == 0x23 ? GLOBAL : PUT) | (op >= 0x23 ? globals[index] : index) << 10)
+      }
     }
     return op == 0x20 || op == 0x23 ? 1 : op == 0x22 ? 0 : -1
   }
   if (op == 0x41 || op == 0x42) {
     const value = signed(c)
     if (!dead) {
-      m.code.push(CONST)
-      m.code.push(op == 0x41 ? value & WORD : value)
+      const before = first(m)
+      if (op == 0x41 && before == GET && m.code[m.last] >> 10 <= SIDE) {
+        joined(m, GETK | m.code[m.last] >> 10 << 10 | (value & WORD) << 30)
+      } else if (op == 0x41) {
+        pushed(m, CONST | (value & WORD) << 10)
+      } else {
+        large(m, value)
+      }
     }
     return 1
   }
   if (op == 0x44) {
     c.at += 8
     if (!dead) {
-      m.code.push(CONST)
-      m.code.push(float8(c.data, c.at - 8))
+      large(m, float8(c.data, c.at - 8))
     }
     return 1
   }
   if (op == 0x43) {
     c.at += 4
     if (!dead) {
-      m.code.push(CONST)
-      m.code.push(c.data.charCodeAt(c.at - 4) | c.data.charCodeAt(c.at - 3) << 8 | c.data.charCodeAt(c.at - 2) << 16 | c.data.charCodeAt(c.at - 1) << 24)
+      pushed(m, CONST | (c.data.charCodeAt(c.at - 4) | c.data.charCodeAt(c.at - 3) << 8 | c.data.charCodeAt(c.at - 2) << 16 | c.data.charCodeAt(c.at - 1) << 24) << 10)
     }
     return 1
   }
@@ -566,19 +637,22 @@ function plain(mut m: Machine, mut c: Cursor, op: int, dead: bool, globals: int[
     unsigned(c)
     const offset = unsigned(c)
     if (!dead) {
-      const quick = op == 0x28 ? LOAD : op == 0x2d ? LOAD8 : op == 0x2f ? LOAD16 : op == 0x36 ? STORE : op == 0x3a ? STORE8 : op == 0x3b ? STORE16 : op < 0x36 ? LOADS : STORES
-      m.code.push(quick)
-      if (quick == LOADS || quick == STORES) {
-        m.code.push(op)
+      const quick = op == 0x28 ? LOAD : op == 0x2d ? LOAD8 : op == 0x2f ? LOAD16 : op == 0x29 || op == 0x2b ? LOAD64 : op == 0x36 ? STORE : op == 0x3a ? STORE8 : op == 0x3b ? STORE16 : op == 0x37 || op == 0x39 ? STORE64 : op < 0x36 ? LOADS : STORES
+      const before = first(m)
+      if ((quick == LOAD || quick == LOAD8) && before == GET && m.code[m.last] >> 10 <= SIDE) {
+        joined(m, (quick == LOAD ? GETLOAD : GETLOAD8) | m.code[m.last] >> 10 << 10 | offset << 30)
+      } else if (quick == LOADS || quick == STORES) {
+        pushed(m, quick | op << 10 | offset << 30)
+      } else {
+        pushed(m, quick | offset << 10)
       }
-      m.code.push(offset)
     }
     return op < 0x36 ? 0 : -2
   }
   if (op == 0x3f || op == 0x40) {
     unsigned(c)
     if (!dead) {
-      m.code.push(op == 0x3f ? SIZE : GROW)
+      pushed(m, op == 0x3f ? SIZE : GROW)
     }
     return op == 0x3f ? 1 : 0
   }
@@ -591,7 +665,7 @@ function plain(mut m: Machine, mut c: Cursor, op: int, dead: bool, globals: int[
       unsigned(c)
     }
     if (!dead) {
-      m.code.push(sub == 10 ? COPY : sub == 11 ? FILL : UNARY + 0xd0 + sub)
+      pushed(m, sub == 10 ? COPY : sub == 11 ? FILL : UNARY + 0xd0 + sub)
     }
     return sub >= 10 ? -3 : 0
   }
@@ -658,9 +732,29 @@ function plain(mut m: Machine, mut c: Cursor, op: int, dead: bool, globals: int[
     delta = one ? 0 : -1
   }
   if (!dead) {
-    m.code.push(made)
+    const before = first(m)
+    const held = before < 0 ? 0 : m.code[m.last]
+    if ((made == ADD || made == SUB) && before == CONST) {
+      joined(m, ADDK | ((made == ADD ? held >> 10 : 0 - (held >> 10)) & WORD) << 10)
+    } else if ((made == ADD || made == SUB) && before == GETK) {
+      joined(m, GETADDK | (held >> 10 & SIDE) << 10 | ((made == ADD ? held >> 30 : 0 - (held >> 30)) & WORD) << 30)
+    } else if (made == AND && before == CONST) {
+      joined(m, ANDK | held >> 10 << 10)
+    } else {
+      pushed(m, made)
+    }
   }
   return delta
+}
+
+function large(mut m: Machine, value: int) {
+  if (value << 10 >> 10 == value) {
+    m.code.push(CONST | value << 10)
+  } else {
+    m.code.push(CONST64)
+    m.code.push(value)
+  }
+  m.last = -1
 }
 
 function read(mem: int[], a: int, bytes: int): int {
@@ -675,19 +769,23 @@ function read(mem: int[], a: int, bytes: int): int {
 }
 
 function write(mut m: Machine, a: int, bytes: int, value: int) {
+  poke(m.mem, a, bytes, value)
+}
+
+function poke(mut mem: int[], a: int, bytes: int, value: int) {
   const shift = (a & 7) << 3
   const bits = bytes << 3
   const at = a >> 3
   if (bits == 64 && shift == 0) {
-    m.mem[at] = value
+    mem[at] = value
     return
   }
   const mask = bits == 64 ? -1 : (1 << bits) - 1
-  m.mem[at] = m.mem[at] & (mask << shift ^ -1) | (value & mask) << shift
+  mem[at] = mem[at] & (mask << shift ^ -1) | (value & mask) << shift
   if (shift + bits > 64) {
     const done = 64 - shift
     const rest = (1 << (bits - done)) - 1
-    m.mem[at + 1] = m.mem[at + 1] & (rest ^ -1) | value >> done & rest
+    mem[at + 1] = mem[at + 1] & (rest ^ -1) | value >> done & rest
   }
 }
 
@@ -730,35 +828,43 @@ function line(m: Machine, from: int): string {
 }
 
 function copy(mut m: Machine, to: int, from: int, count: int) {
+  moved(m.mem, to, from, count)
+}
+
+function moved(mut mem: int[], to: int, from: int, count: int) {
   if (((to | from | count) & 7) == 0 && (to <= from || to >= from + count)) {
     for (let i = 0; i < count; i += 8) {
-      m.mem[(to + i) >> 3] = m.mem[(from + i) >> 3]
+      mem[(to + i) >> 3] = mem[(from + i) >> 3]
     }
   } else if (to <= from) {
     for (let i = 0; i < count; i += 1) {
-      write(m, to + i, 1, read(m.mem, from + i, 1))
+      poke(mem, to + i, 1, read(mem, from + i, 1))
     }
   } else {
     for (let i = count - 1; i >= 0; i -= 1) {
-      write(m, to + i, 1, read(m.mem, from + i, 1))
+      poke(mem, to + i, 1, read(mem, from + i, 1))
     }
   }
 }
 
 function fill(mut m: Machine, to: int, value: int, count: int) {
+  spread(m.mem, to, value, count)
+}
+
+function spread(mut mem: int[], to: int, value: int, count: int) {
   let i = 0
   while (i < count && ((to + i) & 7) != 0) {
-    write(m, to + i, 1, value)
+    poke(mem, to + i, 1, value)
     i += 1
   }
   const byte = value & 255
   const half = byte | byte << 8 | byte << 16 | byte << 24
   while (i + 8 <= count) {
-    m.mem[(to + i) >> 3] = half | half << 32
+    mem[(to + i) >> 3] = half | half << 32
     i += 8
   }
   while (i < count) {
-    write(m, to + i, 1, value)
+    poke(mem, to + i, 1, value)
     i += 1
   }
 }
@@ -775,308 +881,467 @@ function grow(mut m: Machine, pages: int): int {
 }
 
 function enter(mut m: Machine, callee: int, given: int[]) fails Trap {
+  let sp = m.at[SP]
   for (const value of given) {
-    m.stack[m.sp] = value
-    m.sp += 1
+    m.stack[sp] = value
+    sp += 1
   }
-  if (m.starts[callee] < 0 || m.depth + 3 >= DEEP || m.sp + m.locals[callee] + m.room[callee] >= m.stack.length) {
+  const depth = m.at[DEPTH]
+  if (m.starts[callee] < 0 || depth + 3 >= DEEP || sp + m.locals[callee] + m.room[callee] >= m.stack.length) {
     fail Trap { reason: "a call that cannot begin" }
   }
-  m.calls[m.depth] = -1 - m.pc
-  m.calls[m.depth + 1] = m.fp
-  m.calls[m.depth + 2] = m.base
-  m.depth += 3
-  m.fp = m.sp - m.params[callee]
+  m.calls[depth] = -1 - m.at[PC]
+  m.calls[depth + 1] = m.at[FP]
+  m.calls[depth + 2] = m.at[BASE]
+  m.at[DEPTH] = depth + 3
+  m.at[FP] = sp - m.params[callee]
   for (let k = 0; k < m.locals[callee]; k += 1) {
-    m.stack[m.sp] = 0
-    m.sp += 1
+    m.stack[sp] = 0
+    sp += 1
   }
-  m.base = m.sp
-  m.pc = m.starts[callee]
+  m.at[SP] = sp
+  m.at[BASE] = sp
+  m.at[PC] = m.starts[callee]
 }
 
 function answer(mut m: Machine, taken: int, given: int[]) {
-  m.sp -= taken
+  let sp = m.at[SP] - taken
   for (const value of given) {
-    m.stack[m.sp] = value
-    m.sp += 1
+    m.stack[sp] = value
+    sp += 1
   }
+  m.at[SP] = sp
 }
 
 function given(m: Machine, back: int): int {
-  return m.stack[m.sp - back]
+  return m.stack[m.at[SP] - back]
 }
 
 function taken(mut m: Machine): int {
-  m.sp -= 1
-  return m.stack[m.sp]
+  m.at[SP] -= 1
+  return m.stack[m.at[SP]]
 }
 
 function run(mut m: Machine): int fails Trap {
-  const code = m.code
-  let pc = m.pc
-  let sp = m.sp
-  let fp = m.fp
-  let base = m.base
-  let depth = m.depth
   while (true) {
-    const op = code[pc]
-    if (op < 8) {
-      if (op < 4) {
-        if (op == GET) {
-          m.stack[sp] = m.stack[fp + code[pc + 1]]
-          sp += 1
-          pc += 2
-        } else if (op == CONST) {
-          m.stack[sp] = code[pc + 1]
-          sp += 1
-          pc += 2
-        } else if (op == LOAD) {
-          const a = m.stack[sp - 1] + code[pc + 1]
-          const shift = (a & 7) << 3
-          m.stack[sp - 1] = shift <= 32 ? m.mem[a >> 3] >> shift & WORD : read(m.mem, a, 4)
-          pc += 2
+    const status = steps(m.stack, m.mem, m.calls, m.globals, m.at, m.code, m.starts, m.params, m.locals, m.room, m.sigs, m.table, m.pages)
+    if (status != GROWS) {
+      return status
+    }
+    const top = m.at[SP] - 1
+    m.stack[top] = grow(m, m.stack[top])
+  }
+  return 0
+}
+
+function steps(mut stack: int[], mut mem: int[], mut calls: int[], mut globals: int[], mut at: int[], code: int[], starts: int[], params: int[], locals: int[], room: int[], sigs: int[], table: int[], pages: int): int fails Trap {
+  let pc = at[PC]
+  let sp = at[SP]
+  let fp = at[FP]
+  let base = at[BASE]
+  let depth = at[DEPTH]
+  while (true) {
+    const word = code[pc]
+    const op = word & OP
+    if (op < JZ) {
+      if (op < CONST) {
+        if (op == GET2) {
+          stack[sp] = stack[fp + (word >> 10 & SIDE)]
+          stack[sp + 1] = stack[fp + (word >> 30)]
+          sp += 2
+          pc += 1
         } else {
-          sp -= 1
-          pc = m.stack[sp] != 0 ? code[pc + 1] : pc + 2
+          stack[fp + (word >> 10)] = stack[sp - 1]
+          pc += 1
         }
-      } else if (op == JMP) {
-        pc = code[pc + 1]
-      } else if (op == ADD) {
-        sp -= 1
-        m.stack[sp - 1] = (m.stack[sp - 1] + m.stack[sp]) & WORD
-        pc += 1
-      } else if (op == AND) {
-        sp -= 1
-        m.stack[sp - 1] = m.stack[sp - 1] & m.stack[sp]
-        pc += 1
       } else {
-        sp -= 1
-        m.stack[sp - 1] = m.stack[sp - 1] == m.stack[sp] ? 1 : 0
-        pc += 1
+        if (op == CONST) {
+          stack[sp] = word >> 10
+          sp += 1
+          pc += 1
+        } else {
+          stack[sp] = stack[fp + (word >> 10)]
+          sp += 1
+          pc += 1
+        }
       }
-    } else if (op < 16) {
-      if (op < 12) {
-        if (op == SET) {
+    } else if (op < GETK) {
+      if (op < STORE64) {
+        if (op == JZ) {
           sp -= 1
-          m.stack[fp + code[pc + 1]] = m.stack[sp]
-          pc += 2
-        } else if (op == TEE) {
-          m.stack[fp + code[pc + 1]] = m.stack[sp - 1]
-          pc += 2
-        } else if (op == JZ) {
-          sp -= 1
-          pc = m.stack[sp] == 0 ? code[pc + 1] : pc + 2
+          pc = stack[sp] == 0 ? word >> 30 : pc + 1
+        } else {
+          const a = stack[fp + (word >> 10 & SIDE)] + (word >> 30)
+          const shift = (a & 7) << 3
+          stack[sp] = shift <= 32 ? mem[a >> 3] >> shift & WORD : read(mem, a, 4)
+          sp += 1
+          pc += 1
+        }
+      } else {
+        if (op == STORE64) {
+          sp -= 2
+          const a = stack[sp] + (word >> 10)
+          if ((a & 7) == 0) {
+            mem[a >> 3] = stack[sp + 1]
+          } else {
+            poke(mem, a, 8, stack[sp + 1])
+          }
+          pc += 1
         } else {
           sp -= 2
-          const a = m.stack[sp] + code[pc + 1]
+          const a = stack[sp] + (word >> 10)
           const shift = (a & 7) << 3
           if (shift <= 32) {
-            m.mem[a >> 3] = m.mem[a >> 3] & (WORD << shift ^ -1) | m.stack[sp + 1] << shift
+            mem[a >> 3] = mem[a >> 3] & (WORD << shift ^ -1) | stack[sp + 1] << shift
           } else {
-            write(m, a, 4, m.stack[sp + 1])
+            poke(mem, a, 4, stack[sp + 1])
           }
-          pc += 2
+          pc += 1
         }
-      } else if (op == EQZ) {
-        m.stack[sp - 1] = m.stack[sp - 1] == 0 ? 1 : 0
-        pc += 1
-      } else if (op == LOAD8) {
-        const a = m.stack[sp - 1] + code[pc + 1]
-        m.stack[sp - 1] = m.mem[a >> 3] >> ((a & 7) << 3) & 255
-        pc += 2
-      } else if (op == STORE8) {
-        sp -= 2
-        const a = m.stack[sp] + code[pc + 1]
-        const shift = (a & 7) << 3
-        m.mem[a >> 3] = m.mem[a >> 3] & (255 << shift ^ -1) | (m.stack[sp + 1] & 255) << shift
-        pc += 2
-      } else {
-        sp -= 2
-        const a = m.stack[sp] + code[pc + 1]
-        const shift = (a & 7) << 3
-        if (shift <= 48) {
-          m.mem[a >> 3] = m.mem[a >> 3] & (0xffff << shift ^ -1) | (m.stack[sp + 1] & 0xffff) << shift
+      }
+    } else if (op < ADD) {
+      if (op < SETGET) {
+        if (op < JNE) {
+          if (op == GETK) {
+            stack[sp] = stack[fp + (word >> 10 & SIDE)]
+            stack[sp + 1] = word >> 30
+            sp += 2
+            pc += 1
+          } else {
+            stack[sp - 1] = (stack[sp - 1] + (word >> 10)) & WORD
+            pc += 1
+          }
         } else {
-          write(m, a, 2, m.stack[sp + 1])
+          if (op == JNE) {
+            sp -= 2
+            pc = stack[sp] != stack[sp + 1] ? word >> 30 : pc + 1
+          } else {
+            const a = stack[sp - 1] + (word >> 10)
+            stack[sp - 1] = (a & 7) == 0 ? mem[a >> 3] : read(mem, a, 8)
+            pc += 1
+          }
         }
-        pc += 2
-      }
-    } else if (op < 33) {
-      if (op == LOAD16) {
-        const a = m.stack[sp - 1] + code[pc + 1]
-        const shift = (a & 7) << 3
-        m.stack[sp - 1] = shift <= 48 ? m.mem[a >> 3] >> shift & 0xffff : read(m.mem, a, 2)
-        pc += 2
-      } else if (op == GLOBAL) {
-        m.stack[sp] = m.globals[code[pc + 1]]
-        sp += 1
-        pc += 2
       } else {
-        sp -= 1
-        const a = m.stack[sp - 1]
-        const b = m.stack[sp]
-        let value = 0
-        switch (op) {
-          case NE:
-            value = a != b ? 1 : 0
-          case LT_S:
-            value = (a ^ SIGN) < (b ^ SIGN) ? 1 : 0
-          case LT_U:
-            value = a < b ? 1 : 0
-          case GT_S:
-            value = (a ^ SIGN) > (b ^ SIGN) ? 1 : 0
-          case GT_U:
-            value = a > b ? 1 : 0
-          case LE_S:
-            value = (a ^ SIGN) <= (b ^ SIGN) ? 1 : 0
-          case LE_U:
-            value = a <= b ? 1 : 0
-          case GE_S:
-            value = (a ^ SIGN) >= (b ^ SIGN) ? 1 : 0
-          case GE_U:
-            value = a >= b ? 1 : 0
-          case SUB:
-            value = (a - b) & WORD
-          case SHL:
-            value = a << (b & 31) & WORD
-          case SHR:
-            value = a >> (b & 31)
-          case OR:
-            value = a | b
-          case XOR:
-            value = a ^ b
-          case MUL:
-            value = a * b & WORD
+        if (op < JNZ) {
+          if (op == SETGET) {
+            stack[fp + (word >> 10 & SIDE)] = stack[sp - 1]
+            stack[sp - 1] = stack[fp + (word >> 30)]
+            pc += 1
+          } else {
+            stack[sp] = (stack[fp + (word >> 10 & SIDE)] + (word >> 30)) & WORD
+            sp += 1
+            pc += 1
+          }
+        } else {
+          if (op == JNZ) {
+            sp -= 1
+            pc = stack[sp] != 0 ? word >> 30 : pc + 1
+          } else {
+            stack[sp - 1] = stack[sp - 1] & (word >> 10)
+            pc += 1
+          }
         }
-        m.stack[sp - 1] = value
-        pc += 1
       }
-    } else if (op == CALL || op == INDIRECT) {
-      let callee = code[pc + 1]
-      if (op == INDIRECT) {
-        sp -= 1
-        const index = m.stack[sp]
-        const found = index < m.table.length ? m.table[index] : -1
-        if (found < 0 || m.sigs[found] != callee) {
-          fail Trap { reason: found < 0 ? "a call through an empty table slot" : "a call through the table with the wrong type" }
+    } else if (op < NE) {
+      if (op < CALL) {
+        if (op < GETLOAD8) {
+          if (op < SET) {
+            if (op == ADD) {
+              sp -= 1
+              stack[sp - 1] = (stack[sp - 1] + stack[sp]) & WORD
+              pc += 1
+            } else {
+              const a = stack[sp - 1] + (word >> 10)
+              const shift = (a & 7) << 3
+              stack[sp - 1] = shift <= 32 ? mem[a >> 3] >> shift & WORD : read(mem, a, 4)
+              pc += 1
+            }
+          } else {
+            if (op == SET) {
+              sp -= 1
+              stack[fp + (word >> 10)] = stack[sp]
+              pc += 1
+            } else {
+              const a = stack[sp - 1] + (word >> 10)
+              stack[sp - 1] = mem[a >> 3] >> ((a & 7) << 3) & 255
+              pc += 1
+            }
+          }
+        } else {
+          if (op < LOADTEE) {
+            if (op == GETLOAD8) {
+              const a = stack[fp + (word >> 10 & SIDE)] + (word >> 30)
+              stack[sp] = mem[a >> 3] >> ((a & 7) << 3) & 255
+              sp += 1
+              pc += 1
+            } else {
+              pc = word >> 30
+            }
+          } else {
+            if (op == LOADTEE) {
+              const a = stack[sp - 1] + (word >> 30)
+              const shift = (a & 7) << 3
+              const value = shift <= 32 ? mem[a >> 3] >> shift & WORD : read(mem, a, 4)
+              stack[sp - 1] = value
+              stack[fp + (word >> 10 & SIDE)] = value
+              pc += 1
+            } else {
+              const gives = word >> 10
+              for (let k = 0; k < gives; k += 1) {
+                stack[fp + k] = stack[sp - gives + k]
+              }
+              sp = fp + gives
+              depth -= 3
+              pc = calls[depth]
+              fp = calls[depth + 1]
+              base = calls[depth + 2]
+              if (pc < 0) {
+                at[PC] = -1 - pc
+                at[SP] = sp
+                at[FP] = fp
+                at[BASE] = base
+                at[DEPTH] = depth
+                return 0
+              }
+            }
+          }
         }
-        callee = found
+      } else {
+        if (op < SHL) {
+          if (op < STORE8) {
+            if (op == CALL) {
+              const callee = word >> 10
+              const start = starts[callee]
+              if (start < 0) {
+                at[PC] = pc + 1
+                at[SP] = sp
+                at[FP] = fp
+                at[BASE] = base
+                at[DEPTH] = depth
+                return 0 - start
+              }
+              const extra = locals[callee]
+              if (depth + 3 >= DEEP || sp + extra + room[callee] >= stack.length) {
+                fail Trap { reason: "the call stack is full" }
+              }
+              calls[depth] = pc + 1
+              calls[depth + 1] = fp
+              calls[depth + 2] = base
+              depth += 3
+              fp = sp - params[callee]
+              for (let k = 0; k < extra; k += 1) {
+                stack[sp] = 0
+                sp += 1
+              }
+              base = sp
+              pc = start
+            } else {
+              sp -= 1
+              globals[word >> 10] = stack[sp]
+              pc += 1
+            }
+          } else {
+            if (op == STORE8) {
+              sp -= 2
+              const a = stack[sp] + (word >> 10)
+              const shift = (a & 7) << 3
+              mem[a >> 3] = mem[a >> 3] & (255 << shift ^ -1) | (stack[sp + 1] & 255) << shift
+              pc += 1
+            } else {
+              sp -= 1
+              const count = word >> 10
+              const entry = code[pc + 1 + (stack[sp] < count ? stack[sp] : count)]
+              const arity = entry >> 10 & 1
+              const to = base + (entry >> 11 & 0x7ffff)
+              for (let k = 0; k < arity; k += 1) {
+                stack[to + k] = stack[sp - arity + k]
+              }
+              sp = to + arity
+              pc = entry >> 30
+            }
+          }
+        } else {
+          if (op < GLOBAL) {
+            if (op == SHL) {
+              sp -= 1
+              stack[sp - 1] = stack[sp - 1] << (stack[sp] & 31) & WORD
+              pc += 1
+            } else {
+              sp -= 1
+              stack[sp - 1] = (stack[sp - 1] ^ SIGN) <= (stack[sp] ^ SIGN) ? 1 : 0
+              pc += 1
+            }
+          } else {
+            if (op == GLOBAL) {
+              stack[sp] = globals[word >> 10]
+              sp += 1
+              pc += 1
+            } else {
+              sp -= 2
+              pc = stack[sp] == stack[sp + 1] ? word >> 30 : pc + 1
+            }
+          }
+        }
       }
-      const start = m.starts[callee]
+    } else if (op < STORE16) {
+      sp -= 1
+      const a = stack[sp - 1]
+      const b = stack[sp]
+      let value = 0
+      switch (op) {
+        case NE:
+          value = a != b ? 1 : 0
+        case LT_S:
+          value = (a ^ SIGN) < (b ^ SIGN) ? 1 : 0
+        case LT_U:
+          value = a < b ? 1 : 0
+        case GT_S:
+          value = (a ^ SIGN) > (b ^ SIGN) ? 1 : 0
+        case GT_U:
+          value = a > b ? 1 : 0
+        case LE_U:
+          value = a <= b ? 1 : 0
+        case GE_S:
+          value = (a ^ SIGN) >= (b ^ SIGN) ? 1 : 0
+        case GE_U:
+          value = a >= b ? 1 : 0
+        case SUB:
+          value = (a - b) & WORD
+        case SHR:
+          value = a >> (b & 31)
+        case OR:
+          value = a | b
+        case XOR:
+          value = a ^ b
+        case MUL:
+          value = a * b & WORD
+        case AND:
+          value = a & b
+        case EQ:
+          value = a == b ? 1 : 0
+        case EQZ:
+          sp += 1
+          value = b == 0 ? 1 : 0
+      }
+      stack[sp - 1] = value
+      pc += 1
+    } else if (op == STORE16) {
+      sp -= 2
+      const a = stack[sp] + (word >> 10)
+      const shift = (a & 7) << 3
+      if (shift <= 48) {
+        mem[a >> 3] = mem[a >> 3] & (0xffff << shift ^ -1) | (stack[sp + 1] & 0xffff) << shift
+      } else {
+        poke(mem, a, 2, stack[sp + 1])
+      }
+      pc += 1
+    } else if (op == LOAD16) {
+      const a = stack[sp - 1] + (word >> 10)
+      const shift = (a & 7) << 3
+      stack[sp - 1] = shift <= 48 ? mem[a >> 3] >> shift & 0xffff : read(mem, a, 2)
+      pc += 1
+    } else if (op == INDIRECT) {
+      sp -= 1
+      const index = stack[sp]
+      const callee = index < table.length ? table[index] : -1
+      if (callee < 0 || sigs[callee] != word >> 10) {
+        fail Trap { reason: callee < 0 ? "a call through an empty table slot" : "a call through the table with the wrong type" }
+      }
+      const start = starts[callee]
       if (start < 0) {
-        m.pc = pc + 2
-        m.sp = sp
-        m.fp = fp
-        m.base = base
-        m.depth = depth
+        at[PC] = pc + 1
+        at[SP] = sp
+        at[FP] = fp
+        at[BASE] = base
+        at[DEPTH] = depth
         return 0 - start
       }
-      const extra = m.locals[callee]
-      if (depth + 3 >= DEEP || sp + extra + m.room[callee] >= m.stack.length) {
+      const extra = locals[callee]
+      if (depth + 3 >= DEEP || sp + extra + room[callee] >= stack.length) {
         fail Trap { reason: "the call stack is full" }
       }
-      m.calls[depth] = pc + 2
-      m.calls[depth + 1] = fp
-      m.calls[depth + 2] = base
+      calls[depth] = pc + 1
+      calls[depth + 1] = fp
+      calls[depth + 2] = base
       depth += 3
-      fp = sp - m.params[callee]
+      fp = sp - params[callee]
       for (let k = 0; k < extra; k += 1) {
-        m.stack[sp] = 0
+        stack[sp] = 0
         sp += 1
       }
       base = sp
       pc = start
-    } else if (op == RETURN) {
-      const gives = code[pc + 1]
-      for (let k = 0; k < gives; k += 1) {
-        m.stack[fp + k] = m.stack[sp - gives + k]
-      }
-      sp = fp + gives
-      depth -= 3
-      pc = m.calls[depth]
-      fp = m.calls[depth + 1]
-      base = m.calls[depth + 2]
-      if (pc < 0) {
-        m.pc = -1 - pc
-        m.sp = sp
-        m.fp = fp
-        m.base = base
-        m.depth = depth
-        return 0
-      }
     } else if (op == SELECT) {
       sp -= 2
-      if (m.stack[sp + 1] == 0) {
-        m.stack[sp - 1] = m.stack[sp]
+      if (stack[sp + 1] == 0) {
+        stack[sp - 1] = stack[sp]
       }
       pc += 1
     } else if (op == DROP) {
       sp -= 1
       pc += 1
-    } else if (op == JMP_TO || op == JNZ_TO || op == TABLE) {
-      let at = pc + 1
+    } else if (op == JMP_TO || op == JNZ_TO) {
       let go = true
       if (op == JNZ_TO) {
         sp -= 1
-        go = m.stack[sp] != 0
-      } else if (op == TABLE) {
-        sp -= 1
-        const count = code[pc + 1]
-        at = pc + 2 + 3 * (m.stack[sp] < count ? m.stack[sp] : count)
+        go = stack[sp] != 0
       }
       if (go) {
-        const arity = code[at + 2]
-        const to = base + code[at + 1]
+        const arity = word >> 10 & 1
+        const to = base + (word >> 11 & 0x7ffff)
         for (let k = 0; k < arity; k += 1) {
-          m.stack[to + k] = m.stack[sp - arity + k]
+          stack[to + k] = stack[sp - arity + k]
         }
         sp = to + arity
-        pc = code[at]
+        pc = word >> 30
       } else {
-        pc += 4
+        pc += 1
       }
-    } else if (op == PUT) {
-      sp -= 1
-      m.globals[code[pc + 1]] = m.stack[sp]
+    } else if (op == CONST64) {
+      stack[sp] = code[pc + 1]
+      sp += 1
       pc += 2
     } else if (op == LOADS) {
-      const kind = code[pc + 1]
-      const a = m.stack[sp - 1] + code[pc + 2]
-      const bytes = kind == 0x29 || kind == 0x2b ? 8 : kind == 0x2c || kind == 0x30 || kind == 0x31 ? 1 : kind == 0x34 || kind == 0x35 || kind == 0x2a ? 4 : 2
-      const raw = read(m.mem, a, bytes)
+      const kind = word >> 10 & SIDE
+      const a = stack[sp - 1] + (word >> 30)
+      const bytes = kind == 0x2c || kind == 0x30 || kind == 0x31 ? 1 : kind == 0x34 || kind == 0x35 || kind == 0x2a ? 4 : 2
+      const raw = read(mem, a, bytes)
       const turn = 64 - bytes * 8
       const wide = kind == 0x2c || kind == 0x2e || kind == 0x30 || kind == 0x32 || kind == 0x34 ? raw << turn >> turn : raw
-      m.stack[sp - 1] = kind == 0x2c || kind == 0x2e ? wide & WORD : wide
-      pc += 3
+      stack[sp - 1] = kind == 0x2c || kind == 0x2e ? wide & WORD : wide
+      pc += 1
     } else if (op == STORES) {
-      const kind = code[pc + 1]
+      const kind = word >> 10 & SIDE
       sp -= 2
-      write(m, m.stack[sp] + code[pc + 2], kind == 0x37 || kind == 0x39 ? 8 : kind == 0x3c ? 1 : kind == 0x3d ? 2 : 4, m.stack[sp + 1])
-      pc += 3
+      poke(mem, stack[sp] + (word >> 30), kind == 0x3c ? 1 : kind == 0x3d ? 2 : 4, stack[sp + 1])
+      pc += 1
     } else if (op >= UNARY) {
-      m.stack[sp - 1] = unary(op - UNARY, m.stack[sp - 1])
+      stack[sp - 1] = unary(op - UNARY, stack[sp - 1])
       pc += 1
     } else if (op >= BINARY) {
       sp -= 1
-      m.stack[sp - 1] = binary(op - BINARY, m.stack[sp - 1], m.stack[sp])
+      stack[sp - 1] = binary(op - BINARY, stack[sp - 1], stack[sp])
       pc += 1
     } else if (op == SIZE) {
-      m.stack[sp] = m.pages
+      stack[sp] = pages
       sp += 1
       pc += 1
     } else if (op == GROW) {
-      m.stack[sp - 1] = grow(m, m.stack[sp - 1])
-      pc += 1
+      at[PC] = pc + 1
+      at[SP] = sp
+      at[FP] = fp
+      at[BASE] = base
+      at[DEPTH] = depth
+      return GROWS
     } else if (op == COPY || op == FILL) {
       sp -= 3
-      if (m.stack[sp] + m.stack[sp + 2] > m.pages * 65536) {
+      if (stack[sp] + stack[sp + 2] > pages * 65536) {
         fail Trap { reason: "a write past the end of memory" }
       }
       if (op == COPY) {
-        copy(m, m.stack[sp], m.stack[sp + 1], m.stack[sp + 2])
+        moved(mem, stack[sp], stack[sp + 1], stack[sp + 2])
       } else {
-        fill(m, m.stack[sp], m.stack[sp + 1], m.stack[sp + 2])
+        spread(mem, stack[sp], stack[sp + 1], stack[sp + 2])
       }
       pc += 1
     } else {
