@@ -18,3 +18,35 @@ function getGeminiModelOptions(credentialed: bool): modelOptions.ModelOption[] f
     group: GEMINI_MODEL_GROUP
   }]
 }
+
+function geminiGeneration(id: string): int[] {
+  if (!id.startsWith("gemini-")) {
+    return [0, 0]
+  }
+  let at = 7
+  let major = ""
+  while (at < id.length && id[at] >= "0" && id[at] <= "9") {
+    major += id[at]
+    at += 1
+  }
+  if (major == "") {
+    return [0, 0]
+  }
+  let minor = ""
+  if (at < id.length && id[at] == ".") {
+    at += 1
+    while (at < id.length && id[at] >= "0" && id[at] <= "9") {
+      minor += id[at]
+      at += 1
+    }
+  }
+  return [parseInt(major) ?? 0, minor == "" ? 0 : parseInt(minor) ?? 0]
+}
+
+function newestGeminiGenerationFirst(rows: modelOptions.ModelOption[]): modelOptions.ModelOption[] {
+  return rows.sorted((a, b) => {
+    const left = geminiGeneration(engineModel.normalizeModelStringForAPI(a.value))
+    const right = geminiGeneration(engineModel.normalizeModelStringForAPI(b.value))
+    return right[0] != left[0] ? right[0] - left[0] : right[1] - left[1]
+  })
+}

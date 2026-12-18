@@ -41,3 +41,31 @@ function providerFrontierFact(route: string): ProviderFrontierFact | null uses f
   }
   return null
 }
+
+const OPENAI_SESSION_TIER = "sol"
+
+type GptRanked = { major: int, minor: int, variant: string, pin: gptPins.GptDisplayPin }
+
+function openaiSessionDefault(served: string[]): ProviderFrontierFact | null {
+  let general: GptRanked[] = []
+  for (const pin of gptPins.GPT_DISPLAY_PINS) {
+    const identity = gptPins.parseGptModelId(pin.id)
+    if (identity != null && pin.variantKind == null && pin.status != "deprecated" && served.includes(pin.id)) {
+      general.push({ major: identity.major, minor: identity.minor, variant: identity.variant, pin })
+    }
+  }
+  let newest: GptRanked | null = null
+  for (const row of general) {
+    if (newest == null || row.major > newest.major || (row.major == newest.major && row.minor > newest.minor)) {
+      newest = row
+    }
+  }
+  if (newest == null) {
+    return null
+  }
+  const major = newest.major
+  const minor = newest.minor
+  const release = general.filter(row => row.major == major && row.minor == minor)
+  const pick = release.find(row => row.variant == OPENAI_SESSION_TIER) ?? release[0]
+  return { modelId: pick.pin.id, displayName: pick.pin.displayName, observedAt: pick.pin.observedAt }
+}
