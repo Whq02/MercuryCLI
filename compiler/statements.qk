@@ -257,7 +257,7 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
 function declare(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, given: int) {
   const annotation = t.nodes[id].kids[0]
   const value = t.nodes[id].kids[1]
-  const declared = annotation == -1 ? floats.local(t, id, given) : typekey.resolve(t, b, annotation, s.module)
+  const declared = annotation != -1 ? typekey.resolve(t, b, annotation, s.module) : id != s.fn && floats.fallen(t, id, s.fn) ? t.nulls[typekey.STRING] : floats.local(t, id, given)
   const bare = declared == 0 && id != s.fn && t.nodes[value].tag == tag.LIST_LIT && t.nodes[value].kids.length == 0
   if (bare) {
     t.nodes[value].ty = typekey.list(t, typekey.NONE)

@@ -238,6 +238,42 @@ function parsed(t: schema.Tree, id: int): int {
   return target == builtin.PARSE || target == builtin.MAYBE_REAL || named ? t.nodes[call].tok : -1
 }
 
+function fallen(t: schema.Tree, decl: int, fn: int): bool {
+  const chain = t.nodes[decl].kids[1]
+  const body = t.nodes[fn].tag == tag.ARROW ? t.nodes[fn].kids[1] : t.nodes[fn].tag == tag.FN ? t.nodes[fn].kids[3] : -1
+  if (t.nodes[chain].tag != tag.BINARY || t.nodes[chain].text != "??") {
+    return false
+  }
+  let last = t.nodes[chain].kids[1]
+  while (t.nodes[last].tag == tag.BINARY && t.nodes[last].text == "??") {
+    last = t.nodes[last].kids[1]
+  }
+  const said = t.nodes[last].tag == tag.CALL && t.nodes[last].kids.length == 2 && t.nodes[t.nodes[last].kids[1]].tag == tag.STRING_LIT ? t.nodes[last].kids[0] : -1
+  const on = said >= 0 && t.nodes[said].tag == tag.MEMBER && t.nodes[said].text == "env" ? t.nodes[said].kids[0] : -1
+  return on >= 0 && t.nodes[on].tag == tag.NAME && (t.nodes[on].text == "shell" || t.nodes[on].text == "secrets") && probed(t, body, t.nodes[decl].text)
+}
+
+function probed(t: schema.Tree, id: int, name: string): bool {
+  if (id < 0) {
+    return false
+  }
+  const kids = t.nodes[id].kids
+  const text = t.nodes[id].text
+  if (t.nodes[id].tag == tag.BINARY && kids.length == 2 && (text == "==" || text == "!=" || text == "??")) {
+    const first = t.nodes[kids[0]].tag == tag.NAME && t.nodes[kids[0]].text == name
+    const second = t.nodes[kids[1]].tag == tag.NAME && t.nodes[kids[1]].text == name
+    if (first && (text == "??" || t.nodes[kids[1]].tag == tag.NONE_LIT) || second && text != "??" && t.nodes[kids[0]].tag == tag.NONE_LIT) {
+      return true
+    }
+  }
+  for (const kid of kids) {
+    if (probed(t, kid, name)) {
+      return true
+    }
+  }
+  return false
+}
+
 function tested(t: schema.Tree, decl: int): bool {
   for (let i = 0; i < t.nodes.length; i += 1) {
     const kind = t.nodes[i].tag
