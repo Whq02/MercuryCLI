@@ -236,3 +236,23 @@ function usageWireOf(lastRoundTrip: json.Value, model: string): Map<string, json
   out.set("size", { kind: "int", int: factsCapabilities.getContextWindowForModel(model) })
   return out
 }
+
+function planEntriesOf(listed: tasks.Task[]): json.Value[] {
+  const ordered = listed.sorted((a, b) => {
+    const an = int(a.id)
+    const bn = int(b.id)
+    if (an != null && bn != null && `${an}` == a.id && `${bn}` == b.id) {
+      return an - bn
+    }
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  })
+  let entries: json.Value[] = []
+  for (const t of ordered) {
+    let entry: Map<string, json.Value> = new Map()
+    entry.set("content", t.subject)
+    entry.set("priority", "medium")
+    entry.set("status", t.status)
+    entries.push({ kind: "map", map: entry })
+  }
+  return entries
+}

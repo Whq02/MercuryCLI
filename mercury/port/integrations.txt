@@ -292,3 +292,5 @@ src/integrations/mcp/utils.ts -> mercury/integrations/mcp/mcpUtils.qk (filterToo
 src/integrations/mcp/protocolRevision.ts -> mercury/integrations/mcp/protocolRevision.qk
 src/integrations/mcp/clientsChange.ts -> mercury/integrations/mcp/mcpClient.qk (folded: clientsGeneration counts each change of a connection, read where today's subscribes)
 src/integrations/extensions/load/agents.ts -> mercury/integrations/extensions/load/extensionAgents.qk (the memory prompt is joined where an agent's prompt is read, as for a file's agent)
+src/integrations/acp/server/attach.ts -> mercury/integrations/acp/server/attach.qk (editorDoors is folded into the one dispatcher that forwards fs/* and terminal/* to the editor)
+src/integrations/acp/server/toolWire.ts -> mercury/integrations/acp/server/toolWire.qk

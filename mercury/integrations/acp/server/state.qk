@@ -226,3 +226,23 @@ door function doneLoading(id: string) {
     loading = loading.slice(0, at).concat(loading.slice(at + 1))
   }
 }
+
+door function childKeyOf(id: string): string {
+  const found = sessions.get(aliases.get(id) ?? id)
+  return found == null ? id : found.childKey
+}
+
+door function planSent(id: string): bool {
+  const found = sessions.get(aliases.get(id) ?? id)
+  return found != null && found.planEverSent
+}
+
+door function notePlanSent(id: string) {
+  const found = sessions.get(aliases.get(id) ?? id)
+  if (found == null) {
+    return
+  }
+  let s: AcpSessionState = found
+  s.planEverSent = true
+  sessions.set(s.id, s)
+}
