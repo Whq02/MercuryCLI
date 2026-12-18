@@ -77,11 +77,15 @@ door function explain(request: chat.ExplainRequest): int uses files, shell, scre
   return jobs.kept(spawn explaining(request.id, request.seed))
 }
 
-function wait(ask: PermissionRequest.Ask): PermissionRequest.Answer uses clock {
+function wait(ask: PermissionRequest.Ask): PermissionRequest.Answer uses files, shell, clock, random, screen {
   chat.asked(ask)
   while (chat.alive()) {
     const answer = chat.answerOf(ask.id)
     if (answer != null) {
+      const effect = answer.effect
+      if (effect != null) {
+        ComputerPermissionRequest.applied(effect, processState.getSessionId(), clock.now())
+      }
       return answer
     }
     clock.sleep(POLL_MS)
@@ -103,7 +107,7 @@ function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses
   const known = tools.records([ask.toolName])
   const shellOf = known.length > 0 ? known[0].shellCommandOf : null
   const description = projected.description ?? PermissionRequest.describedFor(ask.toolName, projected.input, known.length > 0 ? known[0].description : ask.toolName)
-  const card = shell || file != null ? null : PermissionRequest.cardFor({ toolName: ask.toolName, given: projected.input, description, command: shellOf == null ? null : shellOf(projected.input), seat: "", suggestions: projected.suggestions ?? [], reasonType: wirecore.text(projected.decisionReasonDetail, "type"), reasonText: wirecore.text(projected.decisionReasonDetail, "reason") })
+  const card = shell || file != null ? null : PermissionRequest.cardFor({ toolName: ask.toolName, given: projected.input, description, command: shellOf == null ? null : shellOf(projected.input), seat: "", suggestions: projected.suggestions ?? [], reasonType: wirecore.text(projected.decisionReasonDetail, "type"), reasonText: wirecore.text(projected.decisionReasonDetail, "reason"), message: projected.decisionReason ?? "" })
   return {
     id: ask.id,
     source: "session",

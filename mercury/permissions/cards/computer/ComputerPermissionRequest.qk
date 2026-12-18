@@ -1,0 +1,149 @@
+const ASK_FIRST_ACT = "the first act this session"
+
+const ASK_QUESTION = "Do you want to allow Mercury to drive your mouse and keyboard, and for how long?"
+
+const CHALLENGE_QUESTION = "A human-verification challenge is on screen. Complete it yourself and Mercury carries on, or let Mercury try it?"
+
+const CLIPBOARD_QUESTION = "Allow Mercury to read the clipboard text?"
+
+const ASK_NOTE = "A timed grant covers every application and asks again when it runs out; sovereign mode is saved in the Boot Menu and no permission is asked after it, computer use included."
+
+const CHALLENGE_NOTE = "A Computer(captcha) allow rule in your settings answers yes without asking; a deny rule answers no."
+
+const NO_LABEL = "No, and tell Mercury what to do differently (esc)"
+
+const SOVEREIGN_LABEL = "Enable sovereign mode to avoid further permissions by default"
+
+const SOVEREIGN_MODE_DISABLED = "Sovereign Mode is disabled by settings or organisation policy."
+
+const IN_FRONT = regex.compile("^(.+?) \\((\\S+)\\) is in front of the operator's screen;", "")
+
+const ASKED_IN = regex.compile(" in (.+?) \\((\\S+)\\) \u{2014} ", "")
+
+function group(m: regex.Match, text: string, k: int): string {
+  return text.slice(m.groups[2 * k], m.groups[2 * k + 1])
+}
+
+function computerRules(suggestions: permissions.PermissionUpdate[]): permissions.PermissionRuleValue[] {
+  let rules: permissions.PermissionRuleValue[] = []
+  for (const update of suggestions) {
+    if (update.type == "addRules" || update.type == "replaceRules" || update.type == "removeRules") {
+      for (const rule of update.rules) {
+        if (rule.toolName == namesComputer.COMPUTER_TOOL_NAME) {
+          rules.push(rule)
+        }
+      }
+    }
+  }
+  return rules
+}
+
+function challengeAsk(suggestions: permissions.PermissionUpdate[]): bool {
+  return computerRules(suggestions).some(rule => rule.ruleContent == "captcha")
+}
+
+function judgedAppFromAsk(message: string, suggestions: permissions.PermissionUpdate[], reason: string): desktopSession.DesktopJudgedApp | null {
+  let identity: string | null = null
+  for (const rule of computerRules(suggestions)) {
+    const content = rule.ruleContent ?? ""
+    if (content.startsWith("app:") && content.length > "app:".length) {
+      identity = content.slice("app:".length)
+    }
+  }
+  let text = reason
+  let m = regex.find(IN_FRONT, reason, 0)
+  if (m == null) {
+    text = message
+    m = regex.find(ASKED_IN, message, 0)
+  }
+  if (m != null) {
+    const named = group(m, text, 2)
+    if (identity == null || identity == named) {
+      return { identity: named, name: group(m, text, 1) }
+    }
+  }
+  return identity == null ? null : { identity, name: identity }
+}
+
+function appLine(app: desktopSession.DesktopJudgedApp | null): string {
+  return `in ${app == null ? "the application in front" : `${app.name} (${app.identity})`} \u{2014} ${ASK_FIRST_ACT}`
+}
+
+function challengeLine(app: desktopSession.DesktopJudgedApp | null): string {
+  return `${app == null ? "the application in front" : `${app.name} (${app.identity})`} shows a human-verification challenge`
+}
+
+function sovereignChoice(): PermissionRequest.CardChoice {
+  return { value: "sovereign", label: SOVEREIGN_LABEL, outcome: "allow", rules: [{ type: "setMode", mode: "sovereign", destination: "session" }], feedback: "", effect: "computer-sovereign" }
+}
+
+function noChoice(): PermissionRequest.CardChoice {
+  return { value: "no", label: NO_LABEL, outcome: "deny", rules: [], feedback: "reject" }
+}
+
+function computerCard(ask: PermissionRequest.CardAsk): PermissionRequest.CardFacts uses files, shell, random {
+  const mode = permissionMode.permissionModeFromString(chat.readAppState(state => `${state.permissionMode}`) ?? "default")
+  const owner = resolveOwner.processOwnerForLane(ask.seat == "" ? null : ask.seat)
+  const action = wirecore.text(ask.given, "action")
+  const clipboardGiven = wirecore.at(ask.given, "clipboard")
+  const clipboard = action == "read" && clipboardGiven != null && clipboardGiven.kind == "bool" && clipboardGiven.bool
+  const challenge = challengeAsk(ask.suggestions)
+  const carried = desktopSession.peekCheckedActApp(owner)
+  const judged = carried != null ? carried.app : judgedAppFromAsk(ask.message, ask.suggestions, ask.reasonText)
+  const hideSovereign = permissionMode.modeBypassesPermissions(mode) || permissionSetup.isSovereignDisabled()
+  let choices: PermissionRequest.CardChoice[] = []
+  if (challenge) {
+    choices = [
+      { value: "yes", label: "Yes \u{2014} let Mercury try it in this window until the challenge is gone, at most an hour", outcome: "allow", rules: [], feedback: "" },
+      { value: "no", label: "No \u{2014} I will complete it myself; Mercury waits and re-issues (esc)", outcome: "deny", rules: [], feedback: "", refusal: captcha.CAPTCHA_OPERATOR_COMPLETES }
+    ]
+  } else if (clipboard) {
+    choices = [{ value: "yes", label: "Yes", outcome: "allow", rules: [], feedback: "" }, noChoice()]
+    if (!hideSovereign) {
+      choices.push(sovereignChoice())
+    }
+  } else {
+    choices = [
+      { value: "yes", label: "Yes, for this session \u{2014} every application", outcome: "allow", rules: [], feedback: "", effect: "computer-session" },
+      noChoice(),
+      { value: "hour", label: "Yes, for 1 hour \u{2014} every application", outcome: "allow", rules: [], feedback: "", effect: "computer-hour" },
+      { value: "day", label: "Yes, for 24 hours \u{2014} every application", outcome: "allow", rules: [], feedback: "", effect: "computer-day" }
+    ]
+    if (!hideSovereign) {
+      choices.push(sovereignChoice())
+    }
+  }
+  let lines: string[] = []
+  if (challenge) {
+    lines = [challengeLine(judged), ThemedText.dimColor(CHALLENGE_NOTE)]
+  } else if (!clipboard) {
+    lines = [appLine(judged), ThemedText.dimColor(ASK_NOTE)]
+  }
+  return { title: "Computer", body: toolViewsRegistry.renderToolUseMessage(namesComputer.COMPUTER_TOOL_NAME, ask.given, false) ?? "", after: "", started: "", lines, lead: "", description: "", question: clipboard ? CLIPBOARD_QUESTION : challenge ? CHALLENGE_QUESTION : ASK_QUESTION, prompt: false, choices, unexplained: clipboard || challenge }
+}
+
+function applied(effect: string, sessionId: string, now: int) uses files, shell, clock, random, screen {
+  switch (effect) {
+    case "computer-session", "computer-hour", "computer-day":
+      try {
+        computerGrant.writeComputerGrant(sessionId, effect == "computer-session" ? computerGrant.sessionComputerGrant(now) : computerGrant.timedComputerGrant(effect == "computer-hour" ? 1 : 24, now))
+      } catch (e: files.NotFound | files.Denied) {
+        debugLog.logForDebugging(`computer ask: the grant was not saved \u{2014} ${e.path}`, "debug")
+      }
+    case "computer-sovereign": {
+      if (permissionSetup.isSovereignDisabled()) {
+        debugLog.logForDebugging(`computer ask: sovereign mode was not turned on \u{2014} ${SOVEREIGN_MODE_DISABLED}`, "debug")
+        return
+      }
+      const path = startupMenu.bootEnvPath()
+      if (path == null) {
+        debugLog.logForDebugging("computer ask: sovereign mode was not saved in the Boot Menu \u{2014} no home folder is set", "debug")
+        return
+      }
+      const written = startupMenu.writeBootEnvChoice("MERCURY_SKIP_PERMISSIONS", "1", path)
+      if (!written.ok) {
+        debugLog.logForDebugging(`computer ask: sovereign mode was not saved in the Boot Menu \u{2014} ${written.reason}`, "debug")
+      }
+    }
+  }
+}
