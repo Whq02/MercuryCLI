@@ -1,0 +1,159 @@
+const CHARS_PER_TOKEN = 4
+
+const NO_FIRST_BYTE = regex.compile("no first byte", "")
+
+const CONNECTION_FAULT = regex.compile("connection|socket|ECONN|EPIPE|fetch failed|timed? ?out", "i")
+
+type CrewmateWaitPhase = "request-sent" | "first-byte" | "retry" | "replying" | "reasoning" | "streaming" | "tool"
+
+type CrewmateWaitV1 = { phase: CrewmateWaitPhase, sinceMs: int, budgetMs?: int, reason?: string, attempt?: int, of?: int, streamedChars?: int }
+
+function retryReasonOf(fault: dialog.Fault | null): string {
+  const status = fault?.status ?? 0
+  const message = fault?.message ?? ""
+  if (status == 429) {
+    return "the provider busy (HTTP 429)"
+  }
+  if (status == 529 || message.includes("\"type\":\"overloaded_error\"")) {
+    return "the provider overloaded (HTTP 529)"
+  }
+  if (status == 408) {
+    return "a request timeout (HTTP 408)"
+  }
+  if (status >= 500) {
+    return `a provider error (HTTP ${status})`
+  }
+  if (status > 0) {
+    return `the provider's HTTP ${status}`
+  }
+  if (regex.test(NO_FIRST_BYTE, message)) {
+    return "no first byte"
+  }
+  if (regex.test(CONNECTION_FAULT, message)) {
+    return "a connection fault"
+  }
+  return "a provider fault"
+}
+
+function entered(prev: CrewmateWaitV1 | null, phase: CrewmateWaitPhase, nowMs: int): CrewmateWaitV1 {
+  return prev != null && prev.phase == phase && prev.budgetMs == null && prev.reason == null ? prev : { phase, sinceMs: nowMs }
+}
+
+function requestSent(prev: CrewmateWaitV1 | null, nowMs: int): CrewmateWaitV1 {
+  return entered(prev, "request-sent", nowMs)
+}
+
+function firstByte(prev: CrewmateWaitV1 | null, budgetMs: int, nowMs: int): CrewmateWaitV1 | null {
+  if (budgetMs <= 0) {
+    return waitOver(prev, nowMs)
+  }
+  return prev != null && prev.phase == "first-byte" && prev.budgetMs == budgetMs ? prev : { phase: "first-byte", sinceMs: nowMs, budgetMs }
+}
+
+function waitOver(prev: CrewmateWaitV1 | null, nowMs: int): CrewmateWaitV1 | null {
+  return prev != null && (prev.phase == "first-byte" || prev.phase == "retry") ? { phase: "replying", sinceMs: nowMs } : prev
+}
+
+function headed(prev: CrewmateWaitV1 | null, nowMs: int): CrewmateWaitV1 {
+  return prev != null && (prev.phase == "reasoning" || prev.phase == "streaming") ? prev : entered(prev, "replying", nowMs)
+}
+
+function retrying(prev: CrewmateWaitV1 | null, fault: dialog.Fault | null, waitMs: int, attempt: int, nowMs: int): CrewmateWaitV1 | null {
+  if (waitMs <= 0) {
+    return prev
+  }
+  return { phase: "retry", sinceMs: nowMs, budgetMs: waitMs, reason: retryReasonOf(fault), attempt }
+}
+
+function flowed(prev: CrewmateWaitV1 | null, phase: "reasoning" | "streaming", streamed: int, nowMs: int): CrewmateWaitV1 | null {
+  const carried = prev != null && (prev.phase == "reasoning" || prev.phase == "streaming" || prev.phase == "replying") ? prev.streamedChars ?? 0 : 0
+  const counted = carried + streamed
+  if (prev != null && prev.phase == phase && streamed == 0) {
+    return prev
+  }
+  return { phase, sinceMs: prev != null && prev.phase == phase ? prev.sinceMs : nowMs, streamedChars: counted > 0 ? counted : null }
+}
+
+function foldCrewmateWaitEvent(prev: CrewmateWaitV1 | null, event: dialog.Event, nowMs: int): CrewmateWaitV1 | null {
+  switch (event.kind) {
+    case "thinking":
+      return flowed(prev, "reasoning", event.text.length, nowMs)
+    case "text", "arguments":
+      return flowed(prev, "streaming", event.text.length, nowMs)
+    case "retry":
+      return retrying(prev, event.fault, event.retry?.waitMs ?? 0, event.retry?.attempt ?? 0, nowMs)
+  }
+  return prev
+}
+
+function toolCalled(prev: CrewmateWaitV1 | null, nowMs: int): CrewmateWaitV1 {
+  return entered(prev, "tool", nowMs)
+}
+
+function crewmateWaitElapsed(ms: int): string {
+  const s = max(0, ms / 1000)
+  if (s < 60) {
+    return `${s}s`
+  }
+  const m = s / 60
+  if (m < 60) {
+    return `${m}m ${s % 60}s`
+  }
+  return `${m / 60}h ${m % 60}m`
+}
+
+function crewmateWaitBudget(ms: int): string {
+  const s = max(1, (ms + 500) / 1000)
+  if (s < 60) {
+    return `${s} s`
+  }
+  const m = s / 60
+  const rest = s % 60
+  return rest == 0 ? `${m}m` : `${m}m ${rest}s`
+}
+
+function streamedTokensWords(streamedChars: int | null): string | null {
+  if (streamedChars == null) {
+    return null
+  }
+  const tokens = (streamedChars + CHARS_PER_TOKEN / 2) / CHARS_PER_TOKEN
+  if (tokens < 10) {
+    return null
+  }
+  if (tokens < 1000) {
+    return `~${tokens} tokens so far`
+  }
+  const thousand: float = 1000
+  const tenths = spendSpelling.fixed(tokens / thousand, 1)
+  return `~${tenths.endsWith(".0") ? tenths.slice(0, tenths.length - 2) : tenths}k tokens so far`
+}
+
+function crewmateWaitWords(wait: CrewmateWaitV1 | null, nowMs: int | null): string | null {
+  if (wait == null) {
+    return null
+  }
+  const counter = nowMs == null ? null : crewmateWaitElapsed(nowMs - wait.sinceMs)
+  switch (wait.phase) {
+    case "request-sent":
+      return "request sent"
+    case "first-byte":
+      return `waiting for the first byte${counter != null ? ` \u{b7} ${counter}` : ""}, limit ${crewmateWaitBudget(wait.budgetMs ?? 0)}`
+    case "retry": {
+      const ladder = wait.attempt != null ? ` (retry ${wait.attempt}${wait.of != null ? ` of ${wait.of}` : ""})` : ""
+      return `retrying in ${crewmateWaitBudget(wait.budgetMs ?? 0)} \u{2014} ${wait.reason ?? "a provider fault"}${ladder}`
+    }
+    case "replying":
+      return "first byte in, no tokens yet"
+    case "reasoning": {
+      const streamed = streamedTokensWords(wait.streamedChars)
+      return `reasoning${counter != null ? ` ${counter}` : ""}${streamed != null ? ` \u{b7} ${streamed}` : ", no tokens yet"}`
+    }
+    case "streaming": {
+      const streamed = streamedTokensWords(wait.streamedChars)
+      return streamed != null ? `streaming \u{b7} ${streamed}` : "streaming"
+    }
+    case "tool":
+      return null
+  }
+  return null
+}
