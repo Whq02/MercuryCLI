@@ -678,6 +678,9 @@ function hold(h: int, delta: int): int {
 function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
   const state = load(h + STATE)
   if ((operation & layout.PRIVATE) != 0 || active(h) == 0) {
+    if ((operation & layout.QUIET) == 0 && inside(h) != 0) {
+      rt_journal.settled(h)
+    }
     return parks(h, operation & 63, a, b) ? 0 : rt_door.perform(h, operation & 63, a, b)
   }
   const result = rt_journal.call(h, load(load(state + CURRENT) + ID), operation, a, b)
