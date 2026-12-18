@@ -979,3 +979,7 @@ function deliver(p: int, dispatches: Dispatch[]) uses files, shell, screen, netw
     launch(p, d)
   }
 }
+
+function deadlineFor(method: string): int | null {
+  return wireMethods.deadlineOf(method)
+}
