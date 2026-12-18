@@ -534,9 +534,8 @@ src/models/roads/local/toolCallMarkup.ts -> mercury/models/roads/local/toolCallM
 src/models/roads/local/schemaTyping.ts -> mercury/models/roads/local/schemaTyping.qk
 src/models/hosting/runpod.ts -> mercury/models/hosting/runpod.qk (a client is a record and its shapes, policy and cluster failure are door memory by client; the recipes refresh runs as a job; a reply that is not the shape read is HostVendorShapeError's words where today's shows zod's; a log read takes its 3 s deadline whole; Runpod's live API v2 docs answer 404 and 409 to a create that made nothing, so both are refusals here where today's reads them as maybe created)
 src/models/hosting/retry.ts -> mercury/models/hosting/hostRetry.qk (a read is not cut at the budget's end but the next try is not made; the dialog's stop is a function the reads ask; an exhausted read's counts are found by its message)
-src/models/hosting/boxes.ts -> mercury/models/hosting/boxes.qk (boxFacts; the box store and its discovery wait on hosting's store)
 src/models/hosting/vendors/runpodOnly.ts -> mercury/models/hosting/vendors/runpodOnly.qk
-src/models/hosting/boxes.ts -> mercury/models/hosting/hostBoxes.qk (boxFacts; the box store and its discovery wait on hosting's store)
+src/models/hosting/boxes.ts -> mercury/models/hosting/hostBoxes.qk (NotYet inside: boxFacts and the box store are here; discovering a box waits for ssh.ts and compute/firstContact.ts)
 src/models/local-engine/server/identity.ts -> mercury/models/local-engine/server/localEngineIdentity.qk (ENGINE_BUNDLE is not needed: the engine is this binary run with --local-engine)
 src/models/hosting/cluster.ts -> mercury/models/hosting/hostCluster.qk (NotYet inside: starting a cluster's engines waits for ssh.ts; a cluster read that fails comes back as words beside the pods, as today's onIncomplete)
 src/models/hosting/volumes.ts -> mercury/models/hosting/hostVolumes.qk (a kept record that does not read stops with today's words, naming the record only; the creation lock is files.lock)
@@ -559,3 +558,6 @@ src/models/hosting/fastLoad.ts -> mercury/models/hosting/fastLoad.qk (NotYet ins
 src/models/hosting/jobs.ts -> mercury/models/hosting/hostJobs.qk (NotYet inside: the watch and bank lists are here; queueing and running jobs wait for worker.ts)
 src/models/hosting/reliability.ts -> mercury/models/hosting/hostReliability.qk (a record that does not read is passed over without the debug log line)
 src/models/roads/anthropic/boundPrefixRecord.ts -> mercury/models/roads/anthropic/boundPrefixRecord.qk
+src/models/hosting/boxService.ts -> mercury/models/hosting/boxService.qk (NotYet inside: the service record and its notices are here; installing and steering the service wait for boxExecution.ts)
+src/models/hosting/vendors/vast.ts -> mercury/models/hosting/vendors/vast.qk (NotYet inside: the GPU names are here; the Vast.ai client waits)
+src/models/hosting/hfRecipes.ts -> mercury/models/hosting/hfRecipes.qk (NotYet inside: the search and its rows are here; reading a repository and deriving its recipe wait for ggufHeader.ts; the key read reports ok or absent, since ours keeps keys in the secret store)
