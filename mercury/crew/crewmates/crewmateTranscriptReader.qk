@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 function crewmateTranscriptFileIn(record: string, agentId: string): string {
   return `${record}.${agentId}.seat`
 }
@@ -17,6 +15,18 @@ function row(turn: dialog.Turn): string {
   return out.join("")
 }
 
-function readCrewmateTranscriptFile(file: string): dialog.Turn[] fails NotYet {
-  fail NotYet { asked: `reading a crewmate's transcript back from ${file}` }
+function readCrewmateTranscriptFile(file: string): dialog.Turn[] uses files {
+  const kept = files.notes(file) catch {
+    return []
+  }
+  let history: dialog.Turn[] = []
+  for (const line of (kept ?? "").split("\n")) {
+    if (line != "") {
+      const turn = json.parse<dialog.Turn>(line) catch {
+        continue
+      }
+      history.push(turn)
+    }
+  }
+  return history
 }
