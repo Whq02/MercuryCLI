@@ -142,8 +142,10 @@ door function signed(conn: mcpClient.Conn, message: string, id: string, limitMs:
 
 function carried(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string, bearer: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
   const handshake = message.includes("\"method\":\"initialize\"")
+  const watch = id == "" ? null : mcpProgress.watchOf(`${conn.name}\t${id}`)
+  const readLimit = watch != null && watch.idleMs > 0 && watch.idleMs < limitMs ? watch.idleMs : limitMs
   try {
-    let s = post(conn, message, limitMs, handshake, bearer)
+    let s = post(conn, message, readLimit, handshake, bearer)
     if (handshake && s.status >= 200 && s.status < 300) {
       const session = header(s, "mcp-session-id")
       if (session != "") {
@@ -182,7 +184,7 @@ function carried(conn: mcpClient.Conn, message: string, id: string, limitMs: int
   } catch (e: mcpClient.Failed) {
     return { kind: "http", frame: { kind: "string", string: e.message }, code: 0, oversized: 0, status: 0 }
   } catch (e: network.TimedOut) {
-    return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
+    return { kind: readLimit < limitMs ? "idle" : "timeout", frame: null, code: -1, oversized: 0, status: 0 }
   } catch (e: network.Closed) {
     return { kind: "ended", frame: null, code: -1, oversized: 0, status: 0 }
   }

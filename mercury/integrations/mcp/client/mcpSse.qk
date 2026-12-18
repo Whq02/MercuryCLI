@@ -230,6 +230,9 @@ function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: in
     if (seat != "" && crew.halted(seat)) {
       return { kind: "interrupted", frame: null, code: -1, oversized: 0, status: 0 }
     }
+    if (mcpProgress.idleOver(`${conn.name}\t${id}`, clock.now())) {
+      return { kind: "idle", frame: null, code: -1, oversized: 0, status: 0 }
+    }
     const now = linkOf(conn.name)
     if (now == null || now.ended) {
       return { kind: "ended", frame: null, code: -1, oversized: 0, status: 0 }

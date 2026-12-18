@@ -11,10 +11,56 @@ door function noted(params: json.Value) {
   latest.set(key, { progress: wirecore.at(params, "progress"), total: wirecore.at(params, "total"), message: wirecore.text(params, "message"), at: 0 })
 }
 
+function progressHeard(params: json.Value) uses clock {
+  noted(params)
+  const token = wirecore.at(params, "progressToken")
+  if (token != null) {
+    heard(token.kind == "string" ? token.string : json.stringify(token), clock.now())
+  }
+}
+
 door function progressOf(token: string): Progress | null {
   return latest.get(token)
 }
 
 door function forget(token: string) {
   latest.delete(token)
+}
+
+type CallWatch = { server: string, token: string, idleMs: int, last: int }
+
+let watches: Map<string, CallWatch> = new Map()
+
+door function watchCall(key: string, server: string, token: string, idleMs: int, now: int) {
+  watches.set(key, { server, token, idleMs, last: now })
+}
+
+door function unwatchCall(key: string) {
+  watches.delete(key)
+}
+
+door function heard(token: string, now: int) {
+  for (const [key, watch] of watches) {
+    if (token != "" && watch.token == token) {
+      let touched = watch
+      touched.last = now
+      watches.set(key, touched)
+    }
+  }
+}
+
+door function watchOf(key: string): CallWatch | null {
+  return watches.get(key)
+}
+
+function idleOver(key: string, now: int): bool uses clock {
+  const watch = watchOf(key)
+  if (watch == null || watch.idleMs <= 0) {
+    return false
+  }
+  if (elicitationHandler.pending().some(row => row.serverName == watch.server)) {
+    heard(watch.token, now)
+    return false
+  }
+  return now - watch.last >= watch.idleMs
 }

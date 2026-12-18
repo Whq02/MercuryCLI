@@ -196,7 +196,7 @@ function text(value: string): json.Value {
   return { kind: "string", string: value }
 }
 
-function awaited(serial: int, deadline: int, seat: string): string | null uses clock {
+function awaited(serial: int, deadline: int, seat: string, watchKey: string): string | null uses clock {
   while (true) {
     const reply = rpcMail.collect(serial)
     if (reply != null) {
@@ -204,6 +204,9 @@ function awaited(serial: int, deadline: int, seat: string): string | null uses c
     }
     if (seat != "" && crew.halted(seat)) {
       return "{\"interrupted\":true}"
+    }
+    if (watchKey != "" && mcpProgress.idleOver(watchKey, clock.now())) {
+      return "{\"idle\":true}"
     }
     if (clock.now() >= deadline) {
       return null
@@ -216,7 +219,7 @@ function awaited(serial: int, deadline: int, seat: string): string | null uses c
 function actorCall(fields: Map<string, json.Value>, server: string, deadline: int, seat: string): string | null uses files, network, shell, clock, random {
   mcpActor.ensure()
   const serial = rpcMail.post(mcpActor.ACTOR, server, letter(fields))
-  return awaited(serial, deadline, seat)
+  return awaited(serial, deadline, seat, "")
 }
 
 function answerOf(reply: string | null): Answer {
@@ -226,6 +229,9 @@ function answerOf(reply: string | null): Answer {
   const body = wirecore.parse(reply)
   if (wirecore.at(body, "interrupted") != null) {
     return { kind: "interrupted", frame: null, code: -1, oversized: 0, status: 0 }
+  }
+  if (wirecore.at(body, "idle") != null) {
+    return { kind: "idle", frame: null, code: -1, oversized: 0, status: 0 }
   }
   const closed = wirecore.at(body, "closed")
   if (closed != null) {
@@ -248,8 +254,9 @@ function exchange(conn: Conn, message: string, id: string, limitMs: int, seat: s
     fields.set("server", text(conn.name))
     fields.set("message", text(message))
     fields.set("id", text(id))
-    const answer = answerOf(actorCall(fields, conn.name, deadline, seat))
-    if (answer.kind == "timeout" || answer.kind == "interrupted") {
+    mcpActor.ensure()
+    const answer = answerOf(awaited(rpcMail.post(mcpActor.ACTOR, conn.name, letter(fields)), deadline, seat, id == "" ? "" : `${conn.name}\t${id}`))
+    if (answer.kind == "timeout" || answer.kind == "interrupted" || answer.kind == "idle") {
       let drop: Map<string, json.Value> = new Map()
       drop.set("op", text("drop"))
       drop.set("server", text(conn.name))
@@ -717,7 +724,7 @@ function listWatch(): int uses files, network, shell, clock, random, secrets {
       if (kind != "" && !asked.includes(`${n.server}\t${kind}`)) {
         asked.push(`${n.server}\t${kind}`)
       } else if (n.kind == "notifications/progress") {
-        mcpProgress.noted(n.params)
+        mcpProgress.progressHeard(n.params)
       } else if (n.kind == "notifications/elicitation/complete") {
         elicitationHandler.noteCompleted(n.server, wirecore.text(n.params, "elicitationId"))
       } else if (n.kind == "notifications/cancelled") {
@@ -759,7 +766,14 @@ function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: str
     params.set("_meta", { kind: "map", map: meta })
   }
   const id = nextId(conn.name)
+  const watchKey = `${conn.name}\t${id}`
+  mcpProgress.watchCall(watchKey, conn.name, toolUseId, mcpLimits.mcpCallIdleLimitMs(), clock.now())
   const answer = exchange(conn, protocolClient.request("tools/call", { kind: "map", map: params }, id, conn.era, conn.version), `${id}`, timeoutMs, seat)
+  mcpProgress.unwatchCall(watchKey)
+  if (answer.kind == "idle") {
+    exchange(conn, protocolClient.cancelled(id, "no result and no progress notification within the idle limit", conn.era, conn.version), "", 1000, "")
+    fail Failed { message: prompts.mcpToolUnknownOutcome(tool, conn.name) }
+  }
   if (answer.kind == "timeout") {
     exchange(conn, protocolClient.cancelled(id, "timed out", conn.era, conn.version), "", 1000, "")
     fail Failed { message: prompts.mcpToolTimedOut(tool, conn.name, textFormat.formatTimeLimit(timeoutMs)) }

@@ -282,3 +282,8 @@ src/integrations/mcp/client/urlElicitation.ts -> mercury/integrations/mcp/elicit
 src/integrations/debugger/optionalAdapters.ts -> mercury/integrations/debugger/optionalAdapters.qk (the pins are today's dap-adapters lock; the pinned download, the zip unpack and the tree record it takes from a shared install script are written here)
 src/integrations/debugger/adapterInstallConsent.ts -> mercury/integrations/debugger/adapterInstallConsent.qk
 src/integrations/mcp/normalizeToolSchema.ts -> mercury/integrations/mcp/normalizeToolSchema.qk (wireSchema gives an MCP tool's schema in its road's lane, its local $refs inlined, where the offered tools are made; today's does it where the request's tool schemas are written)
+src/integrations/mcp/client/progress.ts -> mercury/integrations/mcp/client/mcpProgress.qk (a call's progress notices keep its idle watch alive; an open elicitation from its server pauses it)
+src/integrations/mcp/client.ts -> mercury/integrations/mcp/mcpClient.qk (connect, discover, the tool cards, callToolOnce with today's errors, the URL-elicitation retry and the call idle watchdog; the media host attach waits for integrations/media; reconnectMcpServerImpl, supplementaryToolsForMcpClient and pruneStaleMcpResourceTools wait for the /mcp panel)
+src/integrations/mcp/serverHeaders.ts -> mercury/integrations/mcp/mcpHttp.qk (folded: serverHeaders with the headersHelper)
+src/integrations/mcp/InProcessTransport.ts -> mercury/integrations/mcp/mercuryServer.qk (folded: the in-process server is answered in the process, with no transport between)
+src/integrations/mcp/client/forTools.ts -> mercury/integrations/mcp/mcpClient.qk (folded: the tools call mcpClient directly)
