@@ -103,6 +103,7 @@ function reach(state: AppStateStore.AppState, width: int, height: int): int {
 }
 
 function working(state: AppStateStore.AppState, width: int): string[] {
+  const live = useChatStatus.statusLive(state)
   if (state.composer.asks.length > 0) {
     return []
   }
@@ -111,15 +112,15 @@ function working(state: AppStateStore.AppState, width: int): string[] {
     const row = CrewmateStatusRow.CrewmateStatusRow(viewed, !state.chrome.cockpit, state.now, width, state.chrome.cockpit)
     return state.chrome.cockpit ? [...row, color.paint(repeat("\u{2500}", width).join(""), useMercuryTokens.tokens().borderStrong)] : row
   }
-  if (!state.live.busy || width < 1) {
+  if (!live.busy || width < 1 || useChatStatus.onlySleepToolActive(live)) {
     return []
   }
   const theme = useMercuryTokens.theme()
   const reduced = state.motion.reducedMotion
   if (!state.chrome.cockpit) {
-    return Spinner.SpinnerWithVerb(state.live, theme, state.now, width, false, reduced)
+    return Spinner.SpinnerWithVerb(live, theme, state.now, width, false, reduced)
   }
-  const band = Spinner.textActive(state.live) && !reduced ? Spinner.StreamingHoldRow(state.live, state.now, width) : Spinner.SpinnerWithVerb(state.live, theme, state.now, width, true, reduced)
+  const band = Spinner.textActive(live) && !reduced ? Spinner.StreamingHoldRow(live, state.now, width) : Spinner.SpinnerWithVerb(live, theme, state.now, width, true, reduced)
   return [...band, color.paint(repeat("\u{2500}", width).join(""), useMercuryTokens.tokens().borderStrong)]
 }
 
