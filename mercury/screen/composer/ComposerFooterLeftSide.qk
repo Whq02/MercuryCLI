@@ -43,7 +43,8 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
   const noticeStands = !noticeYields && (noticeText != "" || noticeBlock.length > 0)
   const vimInsert = c.vim.enabled && c.vim.mode == "INSERT"
   const pr = facts.prStatus
-  const primaryBits = facts.permissionMode != "default" ? 1 : 0
+  const tasksPill = BackgroundTaskStatus.BackgroundTaskStatus(facts.seats)
+  const primaryBits = (facts.permissionMode != "default" ? 1 : 0) + (tasksPill != "" ? 1 : 0)
   const prBadge = pr != null && primaryBits < 2 && (primaryBits == 0 || columns >= 80) ? footerLeftSideView.PrBadge(pr, messagesMarkdown.linksOn()) : ""
   return footerLeftSideView.footerClusterOf({
     columns,
@@ -56,10 +57,11 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
     parts,
     noticeStands,
     hintsShow: !vimInsert && !noticeStands && parts.length > 0,
-    idleHintShows: parts.length == 0 && prBadge == "" && !noticeStands,
-    rowHasContent: searchField != "" || vimInsert || prBadge != "",
+    idleHintShows: parts.length == 0 && tasksPill == "" && prBadge == "" && !noticeStands,
+    rowHasContent: searchField != "" || vimInsert || tasksPill != "" || prBadge != "",
     searchField,
     vimInsert,
+    tasksPill,
     prBadge
   }, tokens)
 }
