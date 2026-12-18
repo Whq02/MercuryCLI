@@ -22,7 +22,7 @@ function composerInputBody(c: useComposerState.Composer, facts: useComposerState
     }
   }
   const drawn = BaseTextInput.BaseTextInput(value, c.input.at, geometry.textColumns, geometry.maxVisibleLines, placeholder, BaseTextInput.argumentHintText(c.input.text, argumentHint), useMercuryTokens.tokens().accentSoft, focused, selected, highlights, ghosted)
-  const indicator = ComposerModeIndicator.ComposerModeIndicator(c.mode, facts.busy, c.input.text == "", 2, { level: facts.motion, reducedMotion: facts.reducedMotion, typing: typingActivity.isTypingActive(c.typedAt, facts.now), now: facts.now })
+  const indicator = ComposerModeIndicator.ComposerModeIndicator(c.mode, facts.busy, c.input.text == "", 2, { level: facts.motion, reducedMotion: facts.motionState.reducedMotionSetting, typing: typingActivity.isTypingActive(c.typedAt, facts.now), now: facts.now })
   let rows: string[] = []
   for (let i = 0; i < drawn.rows.length; i += 1) {
     rows.push((i == 0 ? indicator : "  ") + click.field(compositor.fit(drawn.rows[i], geometry.textColumns), "input"))
