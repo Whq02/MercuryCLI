@@ -1,6 +1,6 @@
 const UUID_PROPERTY = "{\"type\":\"string\",\"format\":\"uuid\",\"pattern\":\"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$\"}"
 const SCHEMA_HEAD = "{\"type\":\"object\",\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"properties\":"
-const MODES = ["default", "dontAsk", "implement", "sovereign", "flow", "apollo"]
+const MODES = ["default", "dontAsk", "sovereign", "flow"]
 const TEMPLATE = "mercury://{+path}"
 
 type Field = { name: string, kind: "string" | "uuid" | "int" | "mode", min: int, max: int, required: bool }
@@ -16,7 +16,7 @@ function toolSpecs(): ToolSpec[] {
     {
       name: "mercury_run",
       description: "Read an outside report in a client-owned session, only when this client may run. Never joins an operator session or grants permission. Returns SDK rows.",
-      schema: `${SCHEMA_HEAD}{"prompt":{"type":"string","minLength":1},"session_id":${UUID_PROPERTY},"title":{"type":"string","minLength":1},"model":{"type":"string","minLength":1},"mode":{"type":"string","enum":["default","dontAsk","implement","sovereign","flow","apollo"]}},"required":["prompt"],"additionalProperties":false}`,
+      schema: `${SCHEMA_HEAD}{"prompt":{"type":"string","minLength":1},"session_id":${UUID_PROPERTY},"title":{"type":"string","minLength":1},"model":{"type":"string","minLength":1},"mode":{"type":"string","enum":["default","dontAsk","sovereign","flow"]}},"required":["prompt"],"additionalProperties":false}`,
       annotations: "{\"readOnlyHint\":false,\"destructiveHint\":true,\"openWorldHint\":true}",
       fields: [{ name: "prompt", kind: "string", min: 1, max: -1, required: true }, { name: "session_id", kind: "uuid", min: -1, max: -1, required: false }, { name: "title", kind: "string", min: 1, max: -1, required: false }, { name: "model", kind: "string", min: 1, max: -1, required: false }, { name: "mode", kind: "mode", min: -1, max: -1, required: false }],
     },
