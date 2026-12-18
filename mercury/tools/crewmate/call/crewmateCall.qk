@@ -181,6 +181,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     admitted.strictLeases = input.strict_leases
   }
   crew.admit(admitted)
+  runnerRows.taskStarted(agentId, callId, admitted.description, input.prompt, clock.now())
   const shown = crew.brief(engineModel.renderModelName(on.selector))
   crew.keep(name, on, wanted, allowed, [])
   filesCwd.seatIn(name, seatFolder)

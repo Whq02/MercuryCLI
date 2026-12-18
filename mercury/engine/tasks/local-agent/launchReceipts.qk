@@ -25,7 +25,7 @@ function restartStopSummary(description: string, reason: RunnerRestartReason | n
   return `Crewmate "${recordedDescription(description)}" was stopped \u{2014} the session's runner restarted${restartBecause(reason)} before it finished, so nothing it started will be delivered; relaunch it if the result is still wanted`
 }
 
-function reconcileBackgroundLaunchesOnResume(record: string): crew.SeatMeta[] uses files, shell, random {
+function reconcileBackgroundLaunchesOnResume(record: string): crew.SeatMeta[] uses files, shell, random, clock {
   const reason = coerceRestartReason(flagRegistry.flagEnv("MERCURY_RUNNER_RESTART_REASON"))
   let orphans: crew.SeatMeta[] = []
   for (const meta of crew.seatMetas(record)) {
@@ -37,6 +37,7 @@ function reconcileBackgroundLaunchesOnResume(record: string): crew.SeatMeta[] us
     files.write(crew.seatMetaFile(record, meta.name), json.stringify(stopped)) catch {
       continue
     }
+    runnerRows.taskEnded(meta.agentId, meta.toolUseId, 0, 0, -1, restartStopSummary(meta.description, reason), "stopped", "", clock.now())
     const tool = meta.toolUseId == "" ? "" : `\n${crewFrames.crewElement("tool-use-id", meta.toolUseId)}`
     crew.notify(`<task-notification>\n${crewFrames.crewElement("task-id", meta.agentId)}${tool}\n${crewFrames.crewElement("output-file", diskOutput.getTaskOutputPath(meta.agentId))}\n${crewFrames.crewElement("status", "killed")}\n${crewFrames.crewElement("summary", crewFrames.proseForCaller(restartStopSummary(meta.description, reason)))}\n</task-notification>`)
   }

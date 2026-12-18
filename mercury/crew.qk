@@ -37,6 +37,7 @@ let leading = ""
 let opening: Map<string, string[]> = new Map()
 let definitions: Map<string, agentDefinition.AgentDefinition> = new Map()
 let reconciled = ""
+let posters: string[] = []
 
 door function defined(name: string, definition: agentDefinition.AgentDefinition) {
   definitions.set(name, definition)
@@ -369,6 +370,19 @@ door function blamed(name: string): string {
   return why
 }
 
+function rowed(name: string, call: dialog.Part, now: int) {
+  const agent = agentNamed(name)
+  const facts = seatFacts(name)
+  if (agent == null || facts == null || call.kind != "call") {
+    return
+  }
+  const given = json.parse(call.text) catch {
+    return
+  }
+  const verb = given != null && given.kind == "map" ? toolViewsRegistry.activityDescription(call.name, given) : ""
+  runnerRows.taskProgress(agent.id, agent.toolUseId, verb != "" ? verb : agent.description, facts.spent, facts.tools, now - agent.began, call.name, now)
+}
+
 function activity(call: dialog.Part): string {
   if (call.kind != "call") {
     return THINKING
@@ -600,6 +614,25 @@ door function ended(name: string, status: string) {
   if (agent != null) {
     agents.set(name, { ...agent, status })
   }
+}
+
+door function parentCall(seat: string): string {
+  const agent = agents.get(seat)
+  return agent == null ? "" : agent.toolUseId
+}
+
+door function messagedBy(from: string[]) {
+  for (const each of from) {
+    if (!posters.includes(each)) {
+      posters.push(each)
+    }
+  }
+}
+
+door function messagers(): string[] {
+  const had = posters
+  posters = []
+  return had
 }
 
 door function seatOfCall(callId: string): string {
