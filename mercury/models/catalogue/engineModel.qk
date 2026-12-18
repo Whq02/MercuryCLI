@@ -77,6 +77,9 @@ function gptDisplayName(id: string): string | null {
 
 function getPublicModelDisplayName(model: string): string | null {
   const bare = normalizeModelStringForAPI(model)
+  if (chooseAModel.isChooseAModel(bare)) {
+    return chooseAModel.CHOOSE_A_MODEL_WORDS
+  }
   const base = DISPLAY_NAMES.get(bare)
   if (base != null) {
     return hasContext1mSuffix(model) ? `${base} (1M context)` : base
@@ -190,6 +193,9 @@ function parseUserSpecifiedModelCore(input: string, catalogueFold: bool): string
   const alias = ALIASES.get(bare.toLowerCase())
   if (alias != null) {
     return `${alias}${reattach}`
+  }
+  if (chooseAModel.isChooseAModel(bare)) {
+    return chooseAModel.CHOOSE_A_MODEL_ID
   }
   if (catalogueFold && route.pick(bare) == null) {
     const resolved = modelSpellingFold.resolveCatalogueSpelling(bare)

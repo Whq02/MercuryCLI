@@ -11,7 +11,12 @@ function named(model: string): string {
   return matched != null && (matched.kind == "exact" || matched.kind == "match") ? matched.id : model
 }
 
+const CHOOSE_A_MODEL_TARGET: route.Target = { family: "", wire: "", host: "", port: 0, path: "", model: chooseAModel.CHOOSE_A_MODEL_ID, auth: "none", variant: "" }
+
 function resolve(model: string, effort: string): Opened fails Refused {
+  if (chooseAModel.isChooseAModel(model)) {
+    return { target: CHOOSE_A_MODEL_TARGET, selector: chooseAModel.CHOOSE_A_MODEL_ID, effort: "", label: "", adjustedFrom: "" }
+  }
   const selector = engineModel.parseUserSpecifiedModel(named(model))
   const local = localCatalogue.localRecordFor(selector)
   let served: string | null = null
