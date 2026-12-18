@@ -1,0 +1,241 @@
+type Cell = { row: int, col: int, text: string }
+
+type SheetData = { name: string, cells: Cell[], rowCount: int, columnCount: int, tables: int, images: int }
+
+type Book = { sheets: SheetData[], title: string, creator: string, subject: string }
+
+type Picture = { bytes: string, format: string, row: int, width: float, height: float }
+
+type OutSheet = { name: string, rows: json.Value[][], width: int, header: string, footer: string, pictures: Picture[] }
+
+const CELL_REF = regex.compile("^([A-Z]+)(\\d+)$", "")
+
+function columnName(n: int): string {
+  let out = ""
+  let v = n
+  while (v > 0) {
+    const r = (v - 1) % 26
+    out = String.fromCharCode(65 + r) + out
+    v = (v - 1) / 26
+  }
+  return out
+}
+
+function columnNumber(letters: string): int {
+  let n = 0
+  for (let i = 0; i < letters.length; i += 1) {
+    n = n * 26 + (letters.charCodeAt(i) - 64)
+  }
+  return n
+}
+
+function cellXml(ref: string, value: json.Value, style: int, mut strings: string[]): string {
+  const s = style > 0 ? ` s="${style}"` : ""
+  if (value == null) {
+    return ""
+  }
+  switch (value.kind) {
+    case "string": {
+      let index = strings.indexOf(value.string)
+      if (index < 0) {
+        strings.push(value.string)
+        index = strings.length - 1
+      }
+      return `<c r="${ref}"${s} t="s"><v>${index}</v></c>`
+    }
+    case "bool":
+      return `<c r="${ref}"${s} t="b"><v>${value.bool ? 1 : 0}</v></c>`
+    case "int":
+      return `<c r="${ref}"${s}><v>${value.int}</v></c>`
+    case "decimal":
+      return `<c r="${ref}"${s}><v>${value.literal}</v></c>`
+  }
+  return ""
+}
+
+function sheetXml(sheet: OutSheet, drawing: string, mut strings: string[]): string {
+  let columns = 0
+  for (const row of sheet.rows) {
+    columns = math.max(columns, row.length)
+  }
+  let cols = ""
+  if (columns > 0) {
+    cols = "<cols>"
+    for (let c = 1; c <= columns; c += 1) {
+      cols += `<col min="${c}" max="${c}" width="${sheet.width}" customWidth="1"/>`
+    }
+    cols += "</cols>"
+  }
+  let data = ""
+  for (let r = 0; r < sheet.rows.length; r += 1) {
+    let cells = ""
+    for (let c = 0; c < sheet.rows[r].length; c += 1) {
+      cells += cellXml(`${columnName(c + 1)}${r + 1}`, sheet.rows[r][c], r == 0 ? 1 : 0, strings)
+    }
+    data += `<row r="${r + 1}"${sheet.rows[r].length > 0 ? ` spans="1:${sheet.rows[r].length}"` : ""}${r == 0 ? " s=\"1\" customFormat=\"1\"" : ""} x14ac:dyDescent="0.25">${cells}</row>`
+  }
+  const dimension = sheet.rows.length == 0 || columns == 0 ? "A1" : `A1:${columnName(columns)}${sheet.rows.length}`
+  const headerFooter = sheet.header != "" || sheet.footer != "" ? `<headerFooter>${sheet.header != "" ? `<oddHeader>${documentContent.escapeXml(sheet.header)}</oddHeader>` : ""}${sheet.footer != "" ? `<oddFooter>${documentContent.escapeXml(sheet.footer)}</oddFooter>` : ""}</headerFooter>` : ""
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x14ac" xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac"><sheetPr><outlinePr summaryBelow="0" summaryRight="0"/></sheetPr><dimension ref="${dimension}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15" x14ac:dyDescent="0.25"/>${cols}<sheetData>${data}</sheetData><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>${headerFooter}${drawing}</worksheet>`
+}
+
+function anchorXml(picture: Picture, index: int): string {
+  const cx = Math.trunc(picture.width * 9525.0)
+  const cy = Math.trunc(picture.height * 9525.0)
+  return `<xdr:oneCellAnchor editAs="oneCell"><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${picture.row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${cx}" cy="${cy}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${index + 1}" name="Picture ${index + 1}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId${index + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`
+}
+
+function rel(id: string, kind: string, target: string): string {
+  return `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${kind}" Target="${target}"/>`
+}
+
+function writeBook(sheets: OutSheet[], title: string, creator: string, now: int): string {
+  let names: string[] = []
+  let entries: Map<string, string> = new Map()
+  const put = (name: string, data: string) => {
+    names.push(name)
+    entries.set(name, data)
+  }
+  let strings: string[] = []
+  let overrides = ""
+  let workbookSheets = ""
+  let workbookRels = ""
+  let media = 0
+  let drawings = 0
+  let sheetParts: string[][] = []
+  for (let i = 0; i < sheets.length; i += 1) {
+    const sheet = sheets[i]
+    let drawing = ""
+    if (sheet.pictures.length > 0) {
+      drawings += 1
+      let anchors = ""
+      let rels = ""
+      for (let k = 0; k < sheet.pictures.length; k += 1) {
+        media += 1
+        const ext = sheet.pictures[k].format == "jpg" ? "jpeg" : "png"
+        sheetParts.push([`xl/media/image${media}.${ext}`, sheet.pictures[k].bytes])
+        anchors += anchorXml(sheet.pictures[k], k)
+        rels += rel(`rId${k + 1}`, "image", `../media/image${media}.${ext}`)
+      }
+      sheetParts.push([`xl/drawings/drawing${drawings}.xml`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${anchors}</xdr:wsDr>`])
+      sheetParts.push([`xl/drawings/_rels/drawing${drawings}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}</Relationships>`])
+      sheetParts.push([`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rel("rId1", "drawing", `../drawings/drawing${drawings}.xml`)}</Relationships>`])
+      overrides += `<Override PartName="/xl/drawings/drawing${drawings}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`
+      drawing = "<drawing r:id=\"rId1\"/>"
+    }
+    sheetParts.push([`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sheet, drawing, strings)])
+    overrides += `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+    workbookSheets += `<sheet name="${documentContent.escapeXml(sheet.name)}" sheetId="${i + 1}" r:id="rId${i + 4}"/>`
+    workbookRels += rel(`rId${i + 4}`, "worksheet", `worksheets/sheet${i + 1}.xml`)
+  }
+  put("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides}<Override PartName="/xl/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>`)
+  put("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rel("rId1", "officeDocument", "xl/workbook.xml")}<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>${rel("rId3", "extended-properties", "docProps/app.xml")}</Relationships>`)
+  put("docProps/app.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\" xmlns:vt=\"http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes\"><Application>Microsoft Excel</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop><LinksUpToDate>false</LinksUpToDate><SharedDoc>false</SharedDoc><HyperlinksChanged>false</HyperlinksChanged><AppVersion>16.0300</AppVersion></Properties>")
+  const stamp = (dates.format(now) ?? "1970-01-01T00:00:00.000Z").slice(0, 19)
+  put("docProps/core.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:creator>${documentContent.escapeXml(creator)}</dc:creator><dc:title>${documentContent.escapeXml(title)}</dc:title><cp:lastModifiedBy>${documentContent.escapeXml(creator)}</cp:lastModifiedBy><dcterms:created xsi:type="dcterms:W3CDTF">${stamp}Z</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${stamp}Z</dcterms:modified></cp:coreProperties>`)
+  put("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr defaultThemeVersion="164011" filterPrivacy="1"/><bookViews><workbookView xWindow="0" yWindow="0" windowWidth="12000" windowHeight="24000"/></bookViews><sheets>${workbookSheets}</sheets><calcPr calcId="171027"/></workbook>`)
+  put("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rel("rId1", "sharedStrings", "sharedStrings.xml")}${rel("rId2", "styles", "styles.xml")}${rel("rId3", "theme", "theme/theme1.xml")}${workbookRels}</Relationships>`)
+  for (const part of sheetParts) {
+    put(part[0], part[1])
+  }
+  let shared = ""
+  for (const s of strings) {
+    shared += `<si><t xml:space="preserve">${documentContent.escapeXml(s)}</t></si>`
+  }
+  put("xl/sharedStrings.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${strings.length}" uniqueCount="${strings.length}">${shared}</sst>`)
+  put("xl/styles.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"2\"><font><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font><font><b/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/><family val=\"2\"/><scheme val=\"minor\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles><dxfs count=\"0\"/><tableStyles count=\"0\" defaultTableStyle=\"TableStyleMedium2\" defaultPivotStyle=\"PivotStyleLight16\"/></styleSheet>")
+  put("xl/theme/theme1.xml", documentTheme.THEME)
+  return documentArchive.zip(names, entries)
+}
+
+function readBook(bytes: string, filePath: string): Book fails documentSchema.DocumentError {
+  let archive = documentArchive.openDocumentArchive(bytes, filePath)
+  const workbook = documentArchive.xmlPart(archive, "xl/workbook.xml")
+  const rels = documentArchive.has(archive, "xl/_rels/workbook.xml.rels") ? documentArchive.xmlPart(archive, "xl/_rels/workbook.xml.rels") : officeText.parse("")
+  let shared: string[] = []
+  if (documentArchive.has(archive, "xl/sharedStrings.xml")) {
+    const sst = documentArchive.xmlPart(archive, "xl/sharedStrings.xml")
+    for (const si of officeText.all(sst, 0, "si")) {
+      let text = ""
+      for (const t of officeText.all(sst, si, "t")) {
+        text += officeText.text(sst, t)
+      }
+      shared.push(text)
+    }
+  }
+  let book: Book = { sheets: [], title: "", creator: "", subject: "" }
+  if (documentArchive.has(archive, "docProps/core.xml")) {
+    const core = documentArchive.xmlPart(archive, "docProps/core.xml")
+    const t = officeText.first(core, 0, "title")
+    const c = officeText.first(core, 0, "creator")
+    const s = officeText.first(core, 0, "subject")
+    book.title = t < 0 ? "" : officeText.text(core, t)
+    book.creator = c < 0 ? "" : officeText.text(core, c)
+    book.subject = s < 0 ? "" : officeText.text(core, s)
+  }
+  for (const sheetNode of officeText.all(workbook, 0, "sheet")) {
+    const id = officeText.attr(workbook, sheetNode, "id") ?? ""
+    let target = ""
+    for (const r of officeText.all(rels, 0, "Relationship")) {
+      if (officeText.attr(rels, r, "Id") == id) {
+        target = officeText.attr(rels, r, "Target") ?? ""
+      }
+    }
+    const path = target.startsWith("/") ? target.slice(1) : documentArchive.normalized(`xl/${target}`)
+    let data: SheetData = { name: officeText.attr(workbook, sheetNode, "name") ?? "", cells: [], rowCount: 0, columnCount: 0, tables: 0, images: 0 }
+    if (documentArchive.has(archive, path)) {
+      const xml = documentArchive.partText(archive, path)
+      const sheet = officeText.parse(xml)
+      for (const row of officeText.all(sheet, 0, "row")) {
+        const rowNumber = int(officeText.attr(sheet, row, "r") ?? "") ?? data.rowCount + 1
+        let column = 0
+        for (const c of officeText.named(sheet, row, "c")) {
+          const ref = officeText.attr(sheet, c, "r") ?? ""
+          const m = regex.find(CELL_REF, ref, 0)
+          column = m == null ? column + 1 : columnNumber(ref.slice(m.groups[2], m.groups[3]))
+          const kind = officeText.attr(sheet, c, "t") ?? ""
+          const v = officeText.first(sheet, c, "v")
+          let text = v < 0 ? "" : officeText.text(sheet, v)
+          if (kind == "s") {
+            const index = int(text) ?? -1
+            text = index >= 0 && index < shared.length ? shared[index] : ""
+          } else if (kind == "inlineStr") {
+            const is = officeText.first(sheet, c, "is")
+            text = is < 0 ? "" : officeText.text(sheet, is)
+          } else if (kind == "b") {
+            text = text == "1" ? "true" : "false"
+          }
+          if (text != "" || v >= 0) {
+            data.cells.push({ row: rowNumber, col: column, text })
+            data.columnCount = math.max(data.columnCount, column)
+          }
+        }
+        data.rowCount = math.max(data.rowCount, rowNumber)
+      }
+      data.tables = officeText.all(sheet, 0, "tablePart").length
+      const relsPath = `${path.slice(0, path.lastIndexOf("/"))}/_rels/${path.slice(path.lastIndexOf("/") + 1)}.rels`
+      if (documentArchive.has(archive, relsPath)) {
+        const sheetRels = documentArchive.xmlPart(archive, relsPath)
+        for (const r of officeText.all(sheetRels, 0, "Relationship")) {
+          if ((officeText.attr(sheetRels, r, "Type") ?? "").endsWith("/drawing")) {
+            const drawingPath = documentArchive.normalized(`${path.slice(0, path.lastIndexOf("/"))}/${officeText.attr(sheetRels, r, "Target") ?? ""}`)
+            if (documentArchive.has(archive, drawingPath)) {
+              data.images += officeText.all(documentArchive.xmlPart(archive, drawingPath), 0, "pic").length
+            }
+          }
+        }
+      }
+    }
+    book.sheets.push(data)
+  }
+  return book
+}
+
+function cellText(sheet: SheetData, row: int, col: int): string {
+  for (const cell of sheet.cells) {
+    if (cell.row == row && cell.col == col) {
+      return cell.text
+    }
+  }
+  return ""
+}
