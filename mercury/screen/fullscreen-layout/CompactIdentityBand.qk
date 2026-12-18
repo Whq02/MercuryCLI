@@ -16,7 +16,7 @@ function modelFacts(state: AppStateStore.AppState, tok: mercuryTokens.Tokens): s
   const used = state.contextUsedPct
   const ctxColor = used != null && used >= 90 ? tok.failure : used != null && used >= 75 ? tok.warning : tok.textSecondary
   const effort = state.effort == "" ? "" : color.paint(` \u{b7} effort ${state.effort}`, tok.textSecondary)
-  return color.paint(state.model == "" ? "model unreported" : state.model, tok.textSecondary) + effort + color.paint(" \u{b7} ctx ", tok.textMuted) + color.paint(contextPercentLabel(used), ctxColor)
+  return color.paint(state.model == "" ? "model unreported" : engineModel.renderModelChip(state.model), tok.textSecondary) + effort + color.paint(" \u{b7} ctx ", tok.textMuted) + color.paint(contextPercentLabel(used), ctxColor)
 }
 
 function placeFacts(state: AppStateStore.AppState, tok: mercuryTokens.Tokens): string {
