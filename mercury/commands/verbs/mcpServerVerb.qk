@@ -26,7 +26,7 @@ const MCP_SERVER: subcommands.Sub = {
 
 type Served = { name: string, expected: string, server: automationServer.Server }
 
-type Http = { allowed: string[], localOrigin: string, publicOrigin: string, served: Served[] }
+type Http = { allowed: string[], localOrigin: string, publicOrigin: string, served: Served[], gateway: automationGateway.Gateway | null }
 
 failure Refused { message: string }
 
@@ -153,19 +153,30 @@ function startMcpServer(given: Map<string, string[]>) uses files, shell, screen,
   if (port == 0) {
     fail refused("not built yet: --port 0 waits for network.listen to take a port the system chooses")
   }
-  if (oauthClients.length > 0) {
-    fail refused("not built yet: an oauth client waits for integrations/mcp/automationGateway")
-  }
   const listener = network.listen(bind, port) catch (e: network.Taken | network.Untrusted) {
     fail refused(`listen EADDRINUSE: address already in use ${bind}:${port}`)
   }
   const localOrigin = `http://${bracketed}:${port}`
+  let gateway: automationGateway.Gateway | null = null
+  if (oauthClients.length > 0) {
+    try {
+      const made = automationGateway.gatewayOf(publicOrigin != "" ? publicOrigin : localOrigin, oauthClients)
+      automationGateway.start(made)
+      gateway = made
+    } catch (e: automationGateway.Unusable) {
+      network.close(listener)
+      fail refused(e.message)
+    } catch (failed: FileError) {
+      network.close(listener)
+      fail refused(`EACCES: permission denied, open '${failed.path}'`)
+    }
+  }
   if (commandLine.text(given, "tokenFile") == null) {
     const token = grants[0].token ?? ""
     screen.error(`Bearer token: ${token}`)
   }
   screen.error(`${localOrigin}/mcp`)
-  serveHttp(listener, { allowed, localOrigin, publicOrigin, served })
+  serveHttp(listener, { allowed, localOrigin, publicOrigin, served, gateway })
 }
 
 function originOf(text: string): string {
@@ -291,17 +302,6 @@ function hostnameOf(host: string): string {
   return (colon < 0 ? host : host.slice(0, colon)).toLowerCase()
 }
 
-function same(a: string, b: string): bool {
-  if (a.length != b.length) {
-    return false
-  }
-  let diff = 0
-  for (let i = 0; i < a.length; i += 1) {
-    diff = diff | a.charCodeAt(i) ^ b.charCodeAt(i)
-  }
-  return diff == 0
-}
-
 function respond(http: Http, r: listener.Request): listener.Answer uses files, shell, screen, network, clock, random, secrets {
   const host = listener.one(r, "host")
   if (host == null || !http.allowed.includes(hostnameOf(host))) {
@@ -314,14 +314,34 @@ function respond(http: Http, r: listener.Request): listener.Answer uses files, s
   if (!r.target.startsWith("/") || r.target.startsWith("//")) {
     return plain(404, "Not found", [])
   }
+  const gateway = http.gateway
+  if (gateway != null) {
+    const answered = automationGateway.fetch(gateway, r) catch (e: FileError) {
+      return plain(500, "MCP request failed", [])
+    }
+    if (answered != null) {
+      return answered
+    }
+  }
   if (r.target != "/mcp") {
     return plain(404, "Not found", [])
   }
   const authorization = listener.one(r, "authorization") ?? ""
   let selected: Served | null = null
   for (const entry of http.served) {
-    if (entry.expected != "" && same(authorization, entry.expected)) {
+    if (entry.expected != "" && automationGateway.same(authorization, entry.expected)) {
       selected = entry
+    }
+  }
+  if (selected == null && gateway != null) {
+    const verdict = automationGateway.authenticate(gateway, r)
+    if (verdict.kind == "answer") {
+      return verdict.answer
+    }
+    for (const entry of http.served) {
+      if (selected == null && entry.name == verdict.client) {
+        selected = entry
+      }
     }
   }
   if (selected == null) {

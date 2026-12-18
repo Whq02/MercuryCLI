@@ -1,0 +1,790 @@
+const ACCESS_TOKEN_SECONDS = 3600
+const REFRESH_TOKEN_SECONDS = 2592000
+const CODE_SECONDS = 60
+const APPROVAL_SECONDS = 600
+const APPROVAL_ATTEMPTS = 3
+const RETIRED_REFRESH_TOKENS = 8
+const FORM_LIMIT = 65536
+const METADATA_METHODS = "GET, HEAD, OPTIONS"
+const PAGE_STYLE = "body{font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem}input{font:inherit;padding:.4rem;width:8rem}button{font:inherit;padding:.4rem 1rem}"
+const FORM_TYPE = regex.compile("^application\\/x-www-form-urlencoded\\b", "i")
+const CHALLENGE_SHAPE = regex.compile("^[A-Za-z0-9_-]{43}$", "")
+const VERIFIER_SHAPE = regex.compile("^[A-Za-z0-9._~-]{43,128}$", "")
+
+type Gateway = { issuer: string, resource: string, resourceMetadataUrl: string, metadata: json.Value, path: string, clients: automationAccess.OAuthClient[] }
+
+type Grant = { client: string, client_id: string, resource: string, code: string, access: string, accessExpiresAt: int, refresh: string, refreshExpiresAt: int, retired: string[] }
+
+type Pending = { id: string, client: automationAccess.OAuthClient, redirectUri: string, state: string | null, challenge: string, approval: string, attempts: int, expiresAt: int }
+
+type Issued = { client: automationAccess.OAuthClient, redirectUri: string, challenge: string, expiresAt: int }
+
+type Verdict = { kind: "client", client: string } | { kind: "answer", answer: listener.Answer }
+
+type Pairs = [string, string][]
+
+failure Unusable { message: string }
+
+let pending: Map<string, Pending> = new Map()
+let codes: Map<string, Issued> = new Map()
+let grants: Grant[] = []
+
+function same(a: string, b: string): bool {
+  if (a.length != b.length) {
+    return false
+  }
+  let diff = 0
+  for (let i = 0; i < a.length; i += 1) {
+    diff = diff | a.charCodeAt(i) ^ b.charCodeAt(i)
+  }
+  return diff == 0
+}
+
+function digest(value: string): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of shash256.digest(value.bytes())) {
+    out = out + digits[b >> 4] + digits[b & 15]
+  }
+  return out
+}
+
+function fresh(): string uses random {
+  return crypto.base64url(random.bytes(32))
+}
+
+function approvalCode(): string uses random {
+  const span = 4294967296 - 4294967296 % 1000000
+  let n = span
+  while (n >= span) {
+    const b = random.bytes(4)
+    n = ((b[0] * 256 + b[1]) * 256 + b[2]) * 256 + b[3]
+  }
+  let text = `${n % 1000000}`
+  while (text.length < 6) {
+    text = `0${text}`
+  }
+  return text
+}
+
+function escape(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;")
+}
+
+function quoted(value: string): string {
+  let out = ""
+  for (let i = 0; i < value.length; i += 1) {
+    const c = value.charCodeAt(i)
+    out += c == 92 || c == 34 ? `\\${value[i]}` : c < 32 || c > 126 ? " " : value[i]
+  }
+  return out
+}
+
+function texts(values: string[]): json.Value {
+  let list: json.Value[] = []
+  for (const value of values) {
+    list.push(value)
+  }
+  return { kind: "list", list }
+}
+
+function jsonAnswer(status: int, body: json.Value, headers: Pairs): listener.Answer {
+  let sorted: Pairs = []
+  for (const pair of headers) {
+    sorted.push(pair)
+  }
+  sorted.push(["content-type", "application/json"])
+  sorted.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
+  return { status, headers: sorted, body: json.stringify(body), close: false }
+}
+
+function oauthBody(code: string, description: string): json.Value {
+  let body: Map<string, json.Value> = new Map()
+  body.set("error", code)
+  body.set("error_description", description)
+  return { kind: "map", map: body }
+}
+
+function oauthError(status: int, code: string, description: string, headers: Pairs): listener.Answer {
+  let all: Pairs = [["cache-control", "no-store"]]
+  for (const pair of headers) {
+    all.push(pair)
+  }
+  return jsonAnswer(status, oauthBody(code, description), all)
+}
+
+function html(status: int, title: string, body: string): listener.Answer {
+  const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title><style>${PAGE_STYLE}</style></head><body><h1>${title}</h1>${body}</body></html>`
+  return { status, headers: [["cache-control", "no-store"], ["content-security-policy", "default-src 'none'; style-src 'unsafe-inline'"], ["content-type", "text/html; charset=utf-8"], ["referrer-policy", "no-referrer"], ["x-frame-options", "DENY"]], body: page, close: false }
+}
+
+function notice(status: int, text: string): listener.Answer {
+  return html(status, "Mercury", `<p>${escape(text)}</p>`)
+}
+
+function empty(status: int, headers: Pairs): listener.Answer {
+  return { status, headers, body: "", close: false }
+}
+
+function hexValue(c: int): int {
+  return c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1
+}
+
+function formDecoded(text: string): string {
+  let bytes: int[] = []
+  let i = 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    if (c == 43) {
+      bytes.push(32)
+      i += 1
+    } else if (c == 37 && i + 2 < text.length && hexValue(text.charCodeAt(i + 1)) >= 0 && hexValue(text.charCodeAt(i + 2)) >= 0) {
+      bytes.push(hexValue(text.charCodeAt(i + 1)) * 16 + hexValue(text.charCodeAt(i + 2)))
+      i += 3
+    } else {
+      bytes.push(c)
+      i += 1
+    }
+  }
+  return utf8.repair(String.fromCharCode(...bytes))
+}
+
+function pairsOf(text: string): Pairs {
+  let out: Pairs = []
+  for (const piece of text.split("&")) {
+    if (piece == "") {
+      continue
+    }
+    const eq = piece.indexOf("=")
+    out.push(eq < 0 ? [formDecoded(piece), ""] : [formDecoded(piece.slice(0, eq)), formDecoded(piece.slice(eq + 1))])
+  }
+  return out
+}
+
+function param(pairs: Pairs, name: string): string | null {
+  for (const pair of pairs) {
+    if (pair[0] == name) {
+      return pair[1]
+    }
+  }
+  return null
+}
+
+function setParam(mut pairs: Pairs, name: string, value: string) {
+  let out: Pairs = []
+  let placed = false
+  for (const pair of pairs) {
+    if (pair[0] != name) {
+      out.push(pair)
+    } else if (!placed) {
+      out.push([name, value])
+      placed = true
+    }
+  }
+  if (!placed) {
+    out.push([name, value])
+  }
+  pairs = out
+}
+
+function queryOf(target: string): string {
+  const hash = target.indexOf("#")
+  const head = hash < 0 ? target : target.slice(0, hash)
+  const question = head.indexOf("?")
+  return question < 0 ? "" : head.slice(question + 1)
+}
+
+function pathOf(target: string): string {
+  let raw = listener.pathOf(target).replaceAll("\\", "/")
+  let out: string[] = []
+  const parts = raw.split("/")
+  for (let i = 1; i < parts.length; i += 1) {
+    const part = parts[i]
+    const last = i == parts.length - 1
+    if (part == "." || part.toLowerCase() == "%2e") {
+      if (last) {
+        out.push("")
+      }
+    } else if (part == ".." || part.toLowerCase() == ".%2e" || part.toLowerCase() == "%2e." || part.toLowerCase() == "%2e%2e") {
+      if (out.length > 0) {
+        out.pop()
+      }
+      if (last) {
+        out.push("")
+      }
+    } else {
+      out.push(part)
+    }
+  }
+  return `/${out.join("/")}`
+}
+
+function trimmedSlashes(path: string): string {
+  let end = path.length
+  while (end > 0 && path[end - 1] == "/") {
+    end -= 1
+  }
+  return path.slice(0, end)
+}
+
+function strippedSlash(path: string): string {
+  return path.length > 1 && path.endsWith("/") ? path.slice(0, path.length - 1) : path
+}
+
+function metadataOf(issuer: string): json.Value {
+  const methods = texts(["client_secret_basic", "client_secret_post", "none"])
+  let m: Map<string, json.Value> = new Map()
+  m.set("issuer", issuer)
+  m.set("authorization_endpoint", `${issuer}/oauth/authorize`)
+  m.set("token_endpoint", `${issuer}/oauth/token`)
+  m.set("revocation_endpoint", `${issuer}/oauth/revoke`)
+  m.set("response_types_supported", texts(["code"]))
+  m.set("grant_types_supported", texts(["authorization_code", "refresh_token"]))
+  m.set("code_challenge_methods_supported", texts(["S256"]))
+  m.set("token_endpoint_auth_methods_supported", methods)
+  m.set("revocation_endpoint_auth_methods_supported", methods)
+  m.set("authorization_response_iss_parameter_supported", true)
+  return { kind: "map", map: m }
+}
+
+function gatewayOf(issuerText: string, clients: automationAccess.OAuthClient[]): Gateway uses files, shell fails Unusable {
+  const url = automationAccess.urlOf(issuerText)
+  const scheme = issuerText.indexOf("://")
+  let authority = scheme < 0 ? "" : issuerText.slice(scheme + 3)
+  const slash = authority.indexOf("/")
+  if (slash >= 0) {
+    authority = authority.slice(0, slash)
+  }
+  const colon = authority.lastIndexOf(":")
+  const port = colon >= 0 && !authority.endsWith("]") ? authority.slice(colon + 1) : ""
+  const standard = url.protocol == "https:" ? "443" : url.protocol == "http:" ? "80" : ""
+  const issuer = `${url.protocol}//${url.hostname}${port != "" && port != standard ? `:${port}` : ""}`
+  if (url.protocol != "https:" && url.hostname != "localhost" && url.hostname != "127.0.0.1") {
+    fail Unusable { message: "An oauth client needs --origin, an HTTPS origin, unless the server listens on 127.0.0.1 or localhost" }
+  }
+  const resource = `${issuer}/mcp`
+  const home = settings.home() ?? paths.join(filesPath.style(), filesPath.homedir(), ".quicksilver")
+  return { issuer, resource, resourceMetadataUrl: `${issuer}/.well-known/oauth-protected-resource/mcp`, metadata: metadataOf(issuer), path: paths.join(filesPath.style(), paths.join(filesPath.style(), home, "mcp-server"), "oauth-grants.json"), clients }
+}
+
+function msOf(value: json.Value): int | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return value.int * 1000
+  }
+  if (value.kind != "decimal") {
+    return null
+  }
+  const text = value.literal
+  if (text.includes("e") || text.includes("E")) {
+    return null
+  }
+  const dot = text.indexOf(".")
+  const whole = int(dot < 0 ? text : text.slice(0, dot))
+  if (whole == null) {
+    return null
+  }
+  let fraction = dot < 0 ? "" : text.slice(dot + 1)
+  while (fraction.length < 3) {
+    fraction = `${fraction}0`
+  }
+  const part = int(fraction.slice(0, 3)) ?? 0
+  return whole * 1000 + (text.startsWith("-") ? -part : part)
+}
+
+function secondsOf(ms: int): json.Value {
+  const whole = ms / 1000
+  let fraction = `${ms % 1000}`
+  if (fraction == "0") {
+    return whole
+  }
+  while (fraction.length < 3) {
+    fraction = `0${fraction}`
+  }
+  while (fraction.endsWith("0")) {
+    fraction = fraction.slice(0, fraction.length - 1)
+  }
+  return { kind: "decimal", literal: `${whole}.${fraction}` }
+}
+
+function grantOf(value: json.Value): Grant | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  const known = ["client", "client_id", "resource", "code", "access", "accessExpiresAt", "refresh", "refreshExpiresAt", "retired"]
+  for (const key of value.map.keys()) {
+    if (!known.includes(key)) {
+      return null
+    }
+  }
+  let words: string[] = []
+  for (const key of ["client", "client_id", "resource", "code", "access", "refresh"]) {
+    const field = value.map.get(key)
+    if (field == null || field.kind != "string") {
+      return null
+    }
+    words.push(field.string)
+  }
+  const accessExpiresAt = msOf(value.map.get("accessExpiresAt"))
+  const refreshExpiresAt = msOf(value.map.get("refreshExpiresAt"))
+  const retiredList = value.map.get("retired")
+  if (accessExpiresAt == null || refreshExpiresAt == null || retiredList == null || retiredList.kind != "list") {
+    return null
+  }
+  let retired: string[] = []
+  for (const old of retiredList.list) {
+    if (old == null || old.kind != "string") {
+      return null
+    }
+    retired.push(old.string)
+  }
+  return { client: words[0], client_id: words[1], resource: words[2], code: words[3], access: words[4], accessExpiresAt, refresh: words[5], refreshExpiresAt, retired }
+}
+
+function grantValue(grant: Grant): json.Value {
+  let m: Map<string, json.Value> = new Map()
+  m.set("client", grant.client)
+  m.set("client_id", grant.client_id)
+  m.set("resource", grant.resource)
+  m.set("code", grant.code)
+  m.set("access", grant.access)
+  m.set("accessExpiresAt", secondsOf(grant.accessExpiresAt))
+  m.set("refresh", grant.refresh)
+  m.set("refreshExpiresAt", secondsOf(grant.refreshExpiresAt))
+  m.set("retired", texts(grant.retired))
+  return { kind: "map", map: m }
+}
+
+function stored(path: string): Grant[] | null uses files {
+  const text = files.read(path) catch {
+    return null
+  }
+  const value = wirecore.parse(text)
+  if (value == null || value.kind != "map" || value.map.size != 1) {
+    return null
+  }
+  const list = value.map.get("grants")
+  if (list == null || list.kind != "list") {
+    return null
+  }
+  let out: Grant[] = []
+  for (const item of list.list) {
+    const grant = grantOf(item)
+    if (grant == null) {
+      return null
+    }
+    out.push(grant)
+  }
+  return out
+}
+
+function save(g: Gateway, held: Grant[]) uses files, shell fails FileError {
+  const folder = paths.dirname(filesPath.style(), g.path)
+  const there = catch files.stat(folder)
+  if (!there.ok) {
+    files.mkdir(folder)
+    files.chmod(folder, 448)
+  }
+  let list: json.Value[] = []
+  for (const grant of held) {
+    list.push(grantValue(grant))
+  }
+  let record: Map<string, json.Value> = new Map()
+  record.set("grants", { kind: "list", list })
+  const staged = `${g.path}.${shell.self()}.tmp`
+  files.write(staged, json.stringify({ kind: "map", map: record }))
+  files.chmod(staged, 384)
+  files.rename(staged, g.path)
+}
+
+function drop(g: Gateway, mut held: Grant[], at: int) uses files, shell fails FileError {
+  held.splice(at, 1)
+  save(g, held)
+}
+
+function clientNamed(g: Gateway, name: string, id: string): bool {
+  return g.clients.some(client => client.name == name && client.client_id == id)
+}
+
+door function start(g: Gateway) uses files, shell, clock fails FileError {
+  const read = stored(g.path)
+  if (read == null) {
+    return
+  }
+  const now = clock.now()
+  grants = []
+  for (const grant of read) {
+    if (grant.resource == g.resource && grant.refreshExpiresAt > now && clientNamed(g, grant.client, grant.client_id)) {
+      grants.push(grant)
+    }
+  }
+  if (grants.length != read.length) {
+    save(g, grants)
+  }
+}
+
+function challengeAnswer(g: Gateway, description: string): listener.Answer {
+  return jsonAnswer(401, oauthBody("invalid_token", description), [["www-authenticate", `Bearer error="invalid_token", error_description="${quoted(description)}", resource_metadata="${quoted(g.resourceMetadataUrl)}"`]])
+}
+
+door function authenticate(g: Gateway, r: listener.Request): Verdict uses clock {
+  const header = (listener.one(r, "authorization") ?? "").split(",")[0]
+  if (header == "") {
+    return { kind: "answer", answer: challengeAnswer(g, "Missing Authorization header") }
+  }
+  const words = header.split(" ")
+  if (words[0].toLowerCase() != "bearer" || words.length < 2 || words[1] == "") {
+    return { kind: "answer", answer: challengeAnswer(g, "Invalid Authorization header format, expected 'Bearer TOKEN'") }
+  }
+  const hash = digest(words[1])
+  for (const grant of grants) {
+    if (same(grant.access, hash)) {
+      if (grant.accessExpiresAt <= clock.now()) {
+        return { kind: "answer", answer: challengeAnswer(g, "Token has expired") }
+      }
+      return { kind: "client", client: grant.client }
+    }
+  }
+  return { kind: "answer", answer: challengeAnswer(g, "Unknown token") }
+}
+
+function metadataAnswer(r: listener.Request, metadata: json.Value): listener.Answer {
+  if (r.method == "OPTIONS") {
+    let headers: Pairs = []
+    const asked = listener.one(r, "access-control-request-headers")
+    if (asked != null) {
+      headers.push(["access-control-allow-headers", asked])
+    }
+    headers.push(["access-control-allow-methods", METADATA_METHODS])
+    headers.push(["access-control-allow-origin", "*"])
+    if (asked != null) {
+      headers.push(["vary", "Access-Control-Request-Headers"])
+    }
+    return empty(204, headers)
+  }
+  if (r.method != "GET" && r.method != "HEAD") {
+    return jsonAnswer(405, oauthBody("method_not_allowed", `The method ${r.method} is not allowed for this endpoint`), [["access-control-allow-origin", "*"], ["allow", METADATA_METHODS]])
+  }
+  return jsonAnswer(200, metadata, [["access-control-allow-origin", "*"]])
+}
+
+function wellKnown(g: Gateway, r: listener.Request, path: string): listener.Answer | null {
+  const asked = strippedSlash(path)
+  if (asked == "/.well-known/oauth-protected-resource/mcp") {
+    let m: Map<string, json.Value> = new Map()
+    m.set("resource", g.resource)
+    m.set("authorization_servers", texts([g.issuer]))
+    return metadataAnswer(r, { kind: "map", map: m })
+  }
+  if (asked == "/.well-known/oauth-authorization-server") {
+    return metadataAnswer(r, g.metadata)
+  }
+  return null
+}
+
+function form(r: listener.Request): Pairs | null {
+  if (!regex.test(FORM_TYPE, listener.one(r, "content-type") ?? "")) {
+    return null
+  }
+  const length = int((listener.one(r, "content-length") ?? "0").trim())
+  if (length != null && length > FORM_LIMIT) {
+    return null
+  }
+  return pairsOf(r.body)
+}
+
+function bounce(g: Gateway, redirectUri: string, state: string | null, params: Pairs): listener.Answer {
+  const url = automationAccess.urlOf(redirectUri)
+  const hash = redirectUri.indexOf("#")
+  const head = hash < 0 ? redirectUri : redirectUri.slice(0, hash)
+  const scheme = head.indexOf("://")
+  let rest = scheme < 0 ? "" : head.slice(scheme + 3)
+  const question = rest.indexOf("?")
+  const query = question < 0 ? "" : rest.slice(question + 1)
+  if (question >= 0) {
+    rest = rest.slice(0, question)
+  }
+  const slash = rest.indexOf("/")
+  let authority = slash < 0 ? rest : rest.slice(0, slash)
+  const path = slash < 0 ? "/" : rest.slice(slash)
+  authority = authority.slice(authority.lastIndexOf("@") + 1)
+  const colon = authority.lastIndexOf(":")
+  const port = colon >= 0 && !authority.endsWith("]") ? authority.slice(colon + 1) : ""
+  const standard = url.protocol == "https:" ? "443" : "80"
+  let pairs = pairsOf(query)
+  for (const pair of params) {
+    setParam(pairs, pair[0], pair[1])
+  }
+  if (state != null) {
+    setParam(pairs, "state", state)
+  }
+  setParam(pairs, "iss", g.issuer)
+  const location = `${url.protocol}//${url.hostname}${port != "" && port != standard ? `:${port}` : ""}${path}?${percent.query(pairs.map(pair => [pair[0], pair[1]]))}${hash < 0 ? "" : redirectUri.slice(hash)}`
+  return empty(303, [["cache-control", "no-store"], ["location", location]])
+}
+
+function consent(row: Pending, warning: string | null): listener.Answer {
+  const name = escape(row.client.name)
+  const targets = row.client.send.length
+  const reach = `${name} can send outside reports to ${targets} session${targets == 1 ? "" : "s"}${row.client.run ? " and read reports in its own sessions, which spends your model usage. It cannot enter your sessions or approve anything." : ". It cannot start work, approve anything or spend your model usage."}`
+  return html(200, `Connect ${name} to Mercury`, `<p>${reach}</p><p>Enter the approval code shown by <code>mercury mcp-server</code>.</p>${warning != null ? `<p>${escape(warning)}</p>` : ""}<form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="${row.id}"><label>Approval code <input name="code" inputmode="numeric" autocomplete="one-time-code" required></label> <button name="decision" value="approve">Approve</button> <button name="decision" value="deny" formnovalidate>Deny</button></form>`)
+}
+
+function authorize(g: Gateway, mut waiting: Map<string, Pending>, query: Pairs): listener.Answer uses screen, clock, random {
+  const clientId = param(query, "client_id")
+  let client: automationAccess.OAuthClient | null = null
+  for (const row of g.clients) {
+    if (client == null && row.client_id == clientId) {
+      client = row
+    }
+  }
+  const redirectUri = param(query, "redirect_uri")
+  if (client == null || redirectUri == null || !client.redirect_uris.includes(redirectUri)) {
+    return notice(400, "This sign-in request names a client or redirect address that the token file does not allow.")
+  }
+  const state = param(query, "state")
+  if (param(query, "response_type") != "code") {
+    return bounce(g, redirectUri, state, [["error", "unsupported_response_type"], ["error_description", "Only response_type=code is supported"]])
+  }
+  const challenge = param(query, "code_challenge")
+  if (challenge == null || !regex.test(CHALLENGE_SHAPE, challenge) || param(query, "code_challenge_method") != "S256") {
+    return bounce(g, redirectUri, state, [["error", "invalid_request"], ["error_description", "PKCE with S256 is required"]])
+  }
+  if (param(query, "resource") != g.resource) {
+    return bounce(g, redirectUri, state, [["error", "invalid_target"], ["error_description", `The resource must be ${g.resource}`]])
+  }
+  if (state != null && state.length > 1024) {
+    return bounce(g, redirectUri, state, [["error", "invalid_request"], ["error_description", "state is too long"]])
+  }
+  const now = clock.now()
+  for (const id of waiting.keys()) {
+    const row = waiting.get(id)
+    if (row != null && (row.client.name == client.name || row.expiresAt <= now)) {
+      waiting.delete(id)
+    }
+  }
+  const row: Pending = { id: fresh(), client, redirectUri, state, challenge, approval: approvalCode(), attempts: 0, expiresAt: now + APPROVAL_SECONDS * 1000 }
+  waiting.set(row.id, row)
+  screen.error(`Approve ${client.name} with code ${row.approval} within ${APPROVAL_SECONDS / 60} minutes`)
+  return consent(row, null)
+}
+
+function decide(g: Gateway, mut waiting: Map<string, Pending>, mut issued: Map<string, Issued>, r: listener.Request): listener.Answer uses clock, random {
+  const asked = form(r)
+  if (asked == null) {
+    return notice(400, "The form was not understood.")
+  }
+  const id = param(asked, "request") ?? ""
+  const found = waiting.get(id)
+  if (found == null || found.expiresAt <= clock.now()) {
+    if (found != null) {
+      waiting.delete(id)
+    }
+    return notice(400, "This sign-in request has ended. Connect again from the client.")
+  }
+  let row: Pending = found
+  if (param(asked, "decision") != "approve") {
+    waiting.delete(id)
+    return bounce(g, row.redirectUri, row.state, [["error", "access_denied"], ["error_description", "The operator denied the request"]])
+  }
+  if (!same(row.approval, (param(asked, "code") ?? "").trim())) {
+    row.attempts += 1
+    if (row.attempts >= APPROVAL_ATTEMPTS) {
+      waiting.delete(id)
+      return notice(403, "The approval code was wrong three times. Connect again from the client.")
+    }
+    waiting.set(id, row)
+    const left = APPROVAL_ATTEMPTS - row.attempts
+    return consent(row, `That code was not accepted. ${left} ${left == 1 ? "try" : "tries"} left.`)
+  }
+  waiting.delete(id)
+  const code = fresh()
+  issued.set(digest(code), { client: row.client, redirectUri: row.redirectUri, challenge: row.challenge, expiresAt: clock.now() + CODE_SECONDS * 1000 })
+  return bounce(g, row.redirectUri, row.state, [["code", code]])
+}
+
+function decodedPart(value: string): string {
+  return webUrl.decodeURIComponent(value) ?? value
+}
+
+function basicBytes(text: string): int[] {
+  let out: int[] = []
+  let bits = 0
+  let held = 0
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c == 61) {
+      break
+    }
+    const v = c == 45 ? 62 : c == 95 ? 63 : wirebase64.value(c)
+    if (v < 0) {
+      continue
+    }
+    bits = (bits << 6 | v) & 0xffffff
+    held += 6
+    if (held >= 8) {
+      held -= 8
+      out.push(bits >> held & 255)
+    }
+  }
+  return out
+}
+
+type Authed = { kind: "client", client: automationAccess.OAuthClient } | { kind: "refused", answer: listener.Answer }
+
+function clientAuth(g: Gateway, r: listener.Request, pairs: Pairs): Authed {
+  const header = listener.one(r, "authorization") ?? ""
+  const basic = header.length > 5 && header.slice(0, 5).toLowerCase() == "basic" && (header[5] == " " || header[5] == "\t" || header[5] == "\n" || header[5] == "\r" || header[5] == "\f")
+  const refused: Authed = { kind: "refused", answer: oauthError(401, "invalid_client", "Client authentication failed", basic ? [["www-authenticate", "Basic realm=\"mercury\""]] : []) }
+  let id = param(pairs, "client_id")
+  let secret = param(pairs, "client_secret")
+  if (basic) {
+    const parts = utf8.repair(String.fromCharCode(...basicBytes(header.slice(6).trim()))).split(":")
+    const user = decodedPart(parts[0])
+    if (id != null && id != user) {
+      return refused
+    }
+    id = user
+    secret = decodedPart(parts.slice(1).join(":"))
+  }
+  for (const client of g.clients) {
+    if (client.client_id == id) {
+      const expected = client.client_secret
+      const wrong = expected == null ? secret != null && secret != "" : secret == null || !same(digest(expected), digest(secret))
+      return wrong ? refused : { kind: "client", client }
+    }
+  }
+  return refused
+}
+
+function mint(g: Gateway, mut held: Grant[], at: int): listener.Answer uses files, shell, clock, random fails FileError {
+  const access = fresh()
+  const refresh = fresh()
+  const now = clock.now()
+  let grant = held[at]
+  grant.access = digest(access)
+  grant.accessExpiresAt = now + ACCESS_TOKEN_SECONDS * 1000
+  if (grant.refresh != "") {
+    grant.retired = [grant.refresh].concat(grant.retired).slice(0, RETIRED_REFRESH_TOKENS)
+  }
+  grant.refresh = digest(refresh)
+  grant.refreshExpiresAt = now + REFRESH_TOKEN_SECONDS * 1000
+  held[at] = grant
+  save(g, held)
+  let body: Map<string, json.Value> = new Map()
+  body.set("access_token", access)
+  body.set("token_type", "Bearer")
+  body.set("expires_in", ACCESS_TOKEN_SECONDS)
+  body.set("refresh_token", refresh)
+  return jsonAnswer(200, { kind: "map", map: body }, [["cache-control", "no-store"], ["pragma", "no-cache"]])
+}
+
+function exchange(g: Gateway, mut issued: Map<string, Issued>, mut held: Grant[], client: automationAccess.OAuthClient, pairs: Pairs): listener.Answer uses files, shell, screen, clock, random fails FileError {
+  const hash = digest(param(pairs, "code") ?? "")
+  const found = issued.get(hash)
+  if (found == null) {
+    for (let i = 0; i < held.length; i += 1) {
+      if (same(held[i].code, hash)) {
+        drop(g, held, i)
+        break
+      }
+    }
+    return oauthError(400, "invalid_grant", "The authorization code is unknown, used or expired", [])
+  }
+  issued.delete(hash)
+  const verifier = param(pairs, "code_verifier") ?? ""
+  const bound = found.expiresAt > clock.now() && found.client.name == client.name && param(pairs, "redirect_uri") == found.redirectUri && regex.test(VERIFIER_SHAPE, verifier) && same(crypto.generateCodeChallenge(verifier), found.challenge)
+  if (!bound) {
+    return oauthError(400, "invalid_grant", "The authorization code does not match this request", [])
+  }
+  held.push({ client: client.name, client_id: client.client_id, resource: g.resource, code: hash, access: "", accessExpiresAt: 0, refresh: "", refreshExpiresAt: 0, retired: [] })
+  const tokens = mint(g, held, held.length - 1)
+  screen.error(`${client.name} connected`)
+  return tokens
+}
+
+function refreshed(g: Gateway, mut held: Grant[], client: automationAccess.OAuthClient, pairs: Pairs): listener.Answer uses files, shell, clock, random fails FileError {
+  const hash = digest(param(pairs, "refresh_token") ?? "")
+  let at = -1
+  for (let i = 0; i < held.length; i += 1) {
+    if (at < 0 && same(held[i].refresh, hash)) {
+      at = i
+    }
+  }
+  if (at < 0 || held[at].client != client.name || held[at].refreshExpiresAt <= clock.now()) {
+    for (let i = 0; i < held.length; i += 1) {
+      if (held[i].retired.some(old => same(old, hash))) {
+        drop(g, held, i)
+        break
+      }
+    }
+    return oauthError(400, "invalid_grant", "The refresh token is unknown, rotated or expired", [])
+  }
+  return mint(g, held, at)
+}
+
+function token(g: Gateway, mut issued: Map<string, Issued>, mut held: Grant[], r: listener.Request): listener.Answer uses files, shell, screen, clock, random fails FileError {
+  const pairs = form(r)
+  if (pairs == null) {
+    return oauthError(400, "invalid_request", "Send application/x-www-form-urlencoded parameters", [])
+  }
+  const authed = clientAuth(g, r, pairs)
+  if (authed.kind == "refused") {
+    return authed.answer
+  }
+  const resource = param(pairs, "resource")
+  if (resource != null && resource != g.resource) {
+    return oauthError(400, "invalid_target", `The resource must be ${g.resource}`, [])
+  }
+  const grantType = param(pairs, "grant_type")
+  if (grantType == "authorization_code") {
+    return exchange(g, issued, held, authed.client, pairs)
+  }
+  if (grantType == "refresh_token") {
+    return refreshed(g, held, authed.client, pairs)
+  }
+  return oauthError(400, "unsupported_grant_type", "Use authorization_code or refresh_token", [])
+}
+
+function revoke(g: Gateway, mut held: Grant[], r: listener.Request): listener.Answer uses files, shell fails FileError {
+  const pairs = form(r)
+  if (pairs == null) {
+    return oauthError(400, "invalid_request", "Send application/x-www-form-urlencoded parameters", [])
+  }
+  const authed = clientAuth(g, r, pairs)
+  if (authed.kind == "refused") {
+    return authed.answer
+  }
+  const hash = digest(param(pairs, "token") ?? "")
+  for (let i = 0; i < held.length; i += 1) {
+    const row = held[i]
+    if (row.client == authed.client.name && (same(row.access, hash) || same(row.refresh, hash) || row.retired.some(old => same(old, hash)))) {
+      drop(g, held, i)
+      break
+    }
+  }
+  return empty(200, [["cache-control", "no-store"]])
+}
+
+door function fetch(g: Gateway, r: listener.Request): listener.Answer | null uses files, shell, screen, clock, random fails FileError {
+  const raw = pathOf(r.target)
+  const path = trimmedSlashes(raw)
+  if (path == "/.well-known/oauth-protected-resource") {
+    return wellKnown(g, r, "/.well-known/oauth-protected-resource/mcp")
+  }
+  if (path.startsWith("/.well-known/")) {
+    return wellKnown(g, r, raw)
+  }
+  if (path == "/oauth/authorize") {
+    return r.method == "GET" ? authorize(g, pending, pairsOf(queryOf(r.target))) : r.method == "POST" ? decide(g, pending, codes, r) : empty(405, [["allow", "GET, POST"]])
+  }
+  if (path == "/oauth/token") {
+    return r.method == "POST" ? token(g, codes, grants, r) : empty(405, [["allow", "POST"]])
+  }
+  if (path == "/oauth/revoke") {
+    return r.method == "POST" ? revoke(g, grants, r) : empty(405, [["allow", "POST"]])
+  }
+  return null
+}
