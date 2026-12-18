@@ -84,3 +84,4 @@ src/daemon/runner-link/runnerCapabilityCensus.ts -> mercury/daemon/runner-link/r
 src/daemon/runner/parkRefusal.ts -> mercury/daemon/runner/parkRefusal.qk
 src/daemon/concourse-workers/concourseWorktrees.ts -> mercury/daemon/concourse-workers/concourseWorktrees.qk
 src/daemon/concourse-workers/admission.ts -> mercury/daemon/concourse-workers/concourseAdmission.qk
+src/daemon/runner/boot/catalogueModels.ts -> mercury/daemon/runner/boot/catalogueModels.qk (missing: each entry's effort levels and adaptive thinking)

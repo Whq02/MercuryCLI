@@ -11,6 +11,7 @@ function seatVerbAt(held: bool): string {
 }
 
 function initialize(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const offer = wirecore.at(wirecore.at(params, "capabilities"), "models")
   if (!(params is wireMethods.InitializeParams)) {
     const refusal = wireErrors.invalidParams("initialize", { kind: "list", list: [] })
     fail refusal
@@ -19,7 +20,14 @@ function initialize(params: json.Value): json.Value uses files, shell, screen, n
   runnerPorts.capable(params.capabilities)
   runnerRows.arm(runnerPorts.state().sessionId, params.capabilities.partial_rows)
   const live = runnerPorts.state()
-  return runnerMethods.initializeResultOf(live.awaitingClaim ? null : live.sessionId, { capture: false, source: "headless" }, product.MERCURY_VERSION, shell.self())
+  const answer = runnerMethods.initializeResultOf(live.awaitingClaim ? null : live.sessionId, { capture: false, source: "headless" }, product.MERCURY_VERSION, shell.self())
+  if (offer == null || offer.kind != "bool" || !offer.bool || answer == null || answer.kind != "map") {
+    return answer
+  }
+  let fields: Map<string, json.Value> = answer.map
+  fields.set("model", str(live.selector != "" ? live.selector : engineModel.getEngineModel()))
+  fields.set("models", catalogueModels.runnableModels(catalogueModels.buildModelCatalogue()))
+  return { kind: "map", map: fields }
 }
 
 function claim(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
