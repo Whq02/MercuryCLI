@@ -571,7 +571,8 @@ function partsOf(row: Map<string, json.Value>): dialog.Part[] {
     } else if (assistant && (kind == "thinking" || kind == "redacted_thinking" || kind == "reasoning")) {
       const binding = listed(qk, "bindings", i)
       const id = listed(qk, "ids", i)
-      parts.push({ kind: "thinking", id: id != "" ? id : rowGraph.str(b.get("id")), binding: binding != "" ? binding : kind == "reasoning" ? `responses/openai/${model}` : `anthropic/anthropic/${model}`, text: json.stringify(content.list[i]) })
+      const bare = kind == "thinking" && !b.has("signature")
+      parts.push({ kind: "thinking", id: id != "" ? id : rowGraph.str(b.get("id")), binding: binding != "" ? binding : kind == "reasoning" ? `responses/openai/${model}` : `anthropic/anthropic/${model}`, text: bare ? rowGraph.str(b.get("thinking")) : json.stringify(content.list[i]) })
     } else if (kind == "tool_use") {
       const input = b.get("input")
       parts.push(dialog.call(rowGraph.str(b.get("id")), rowGraph.str(b.get("name")), input == null ? "{}" : json.stringify(input)))
