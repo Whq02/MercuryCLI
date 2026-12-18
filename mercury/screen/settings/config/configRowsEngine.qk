@@ -6,7 +6,9 @@ const PATIENCE_MODES = ["normal", "patient", "custom"]
 
 const ROUTING_MODES = ["strict", "balanced", "open"]
 
-const MODE_OPTIONS: permissionMode.PermissionMode[] = ["default", "implement", "apollo", "flow", "dontAsk"]
+const MODE_OPTIONS: permissionMode.PermissionMode[] = ["flow", "default", "dontAsk"]
+
+const SAVED_MODES: permissionMode.PermissionMode[] = [...MODE_OPTIONS, "sovereign"]
 
 type Routing = { collection: string, parameters: bool, fallbacks: bool, zdr: bool }
 
@@ -62,12 +64,12 @@ function routingValue(mode: string): json.Value {
 
 function defaultModeOf(config: Map<string, json.Value>): permissionMode.PermissionMode {
   const mode = settings.valueAt(config, ["guardrails", "mode"])
-  for (const one of permissions.PERMISSION_MODES) {
+  for (const one of SAVED_MODES) {
     if (mode != null && mode.kind == "string" && mode.string == one) {
       return one
     }
   }
-  return "default"
+  return "flow"
 }
 
 function nextMode(current: permissionMode.PermissionMode, direction: int): permissionMode.PermissionMode {
