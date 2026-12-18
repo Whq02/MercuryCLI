@@ -32,7 +32,7 @@ function fix(value: int): int {
   } else if (kind == layout.REFS_TAG) {
     each(load(value + layout.DATA), load(value + layout.LENGTH))
   } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
-    if (load(value + layout.STRING_KEYS) != 0) {
+    if (load(rt_map.settle(value) + layout.STRING_KEYS) != 0) {
       each(load(value + layout.DATA), load(value + layout.LENGTH))
     }
     if (kind == layout.MAP_REFS_TAG) {

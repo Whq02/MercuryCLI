@@ -476,6 +476,11 @@ function sequence(t: schema.Tree, mut p: schema.Piece, ty: int, shape: int) {
   holds.made(p)
   holds.taken(p)
   holds.store(p, parts)
+  if (shape == typekey.MAP) {
+    ilist.load(p, 0)
+    ilist.call(p, "rt_map.settle", 1)
+    ilist.drop(p)
+  }
   emitloop.head(p, 0, i, top, done)
   ilist.heap(p)
   ilist.load(p, parts)

@@ -34,6 +34,7 @@ function has(ptr: int, key: int): int {
 }
 
 function keys(h: int, ptr: int): int {
+  rt_map.settle(ptr)
   return listed(h, load(ptr + layout.DATA), load(ptr + layout.LENGTH), load(ptr + layout.STRING_KEYS))
 }
 
@@ -54,5 +55,6 @@ function objectKeys(h: int, ptr: int): int {
 }
 
 function values(h: int, ptr: int): int {
+  rt_map.settle(ptr)
   return listed(h, load(ptr + layout.VALUES), load(ptr + layout.LENGTH), load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE ? 1 : 0)
 }

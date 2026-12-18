@@ -180,7 +180,7 @@ function walk(h: int, at: int, value: int, heap: int, room: int): int {
     }
     return 2 + count * 2
   }
-  const keys = kind == layout.REFS_TAG ? 1 : load(value + layout.STRING_KEYS)
+  const keys = kind == layout.REFS_TAG ? 1 : load(rt_map.settle(value) + layout.STRING_KEYS)
   n = kind == layout.REFS_TAG ? 2 : 3
   if (at != 0 && n == 3) {
     store(at + 16, keys)

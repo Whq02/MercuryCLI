@@ -3,6 +3,7 @@ type LateName = { id: int, text: string }
 const BUCKETS = 4096
 
 function begin(mut t: schema.Tree, unit: int) {
+  t.mended = []
   t.start = unit == 0 ? 0 : t.starts[unit - 1] + t.files[unit - 1].text.length + 1
   if (unit == 0 && t.lexed == 0) {
     for (let c = 0; c < 256; c += 1) {

@@ -9,6 +9,7 @@ const FIELDS = 16
 const VALUES = 40
 const STRING_KEYS = 48
 const BUCKETS = 56
+const HOLES = 64
 const NEXT = 0
 const LIMIT = 8
 const ENVIRONMENT = 96

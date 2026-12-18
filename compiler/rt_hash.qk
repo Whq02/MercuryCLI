@@ -70,17 +70,6 @@ function drop(ptr: int, key: int): int {
     entry = load(buckets + at * 8)
   }
   store(buckets + hole * 8, 0)
-  if (found + 1 < load(ptr + layout.LENGTH)) {
-    let slot = buckets
-    const end = buckets + mask * 8 + 8
-    while (slot < end) {
-      const word = load(slot)
-      if ((word & 4294967295) > found + 1) {
-        store(slot, word - 1)
-      }
-      slot += 8
-    }
-  }
   return found
 }
 
