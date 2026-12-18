@@ -2056,6 +2056,14 @@ function sync(h: int, path: int): int {
 function unwatch(h: int) {
 }
 
+function pausing(number: int): bool {
+  return number < 0
+}
+
+function suspend(h: int, number: int): int {
+  return h - h + number - number
+}
+
 function room(h: int, process: int, ms: int): int {
   return 0
 }

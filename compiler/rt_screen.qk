@@ -4,7 +4,8 @@ const NEVER = 0x7fffffff
 function state(h: int): int {
   let current = load(h + layout.SCREEN)
   if (current == 0) {
-    current = rt_heap.alloc(h, 72)
+    current = rt_heap.alloc(h, 80)
+    store(current + 72, 0)
     store(h + layout.SCREEN, current)
   }
   return current
@@ -213,11 +214,36 @@ function back(h: int, less: int): int {
 }
 
 function stopped(h: int, state: int) {
-  const number = load(state + 64) == 0 ? 0 : rt_os.signalled(h)
+  const number = load(state + 64) == 0 ? 0 : heard(h)
   if (number != 0) {
     cooked(h)
     rt_os.leave(128 + number)
   }
+}
+
+function heard(h: int): int {
+  const number = rt_os.signalled(h)
+  if (!rt_os.pausing(number)) {
+    return number
+  }
+  const state = rt_screen.state(h)
+  const watching = load(state + 64)
+  if (load(state + 40) == 0) {
+    rt_os.unwatch(h)
+    rt_os.suspend(h, number)
+    rt_os.signalled(h)
+    return 0
+  }
+  const kept = load(state + 48)
+  const again = rt_text.from(h, kept + layout.TEXT, load(kept + layout.LENGTH) - OFF)
+  cooked(h)
+  rt_os.unwatch(h)
+  rt_os.suspend(h, number)
+  raw(h, again)
+  store(state + 64, watching)
+  rt_heap.free(h, again)
+  store(state + 72, 1)
+  return 0
 }
 
 function keys(h: int, limit: int): int {
@@ -238,6 +264,11 @@ function keys(h: int, limit: int): int {
   let waiting = rt_os.awaited(h, 0)
   while (waiting == 0) {
     stopped(h, state)
+    if (load(state + 72) != 0) {
+      const mark = literal("\x1b_quicksilver:continue\x1b\\")
+      store(state + 72, 0)
+      return rt_text.from(h, mark + layout.TEXT, load(mark + layout.LENGTH))
+    }
     const left = until - rt_os.steady(h) / 1000000
     if (left <= 0) {
       return rt_text.from(h, data, 0)
