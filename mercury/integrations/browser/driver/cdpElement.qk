@@ -146,18 +146,10 @@ function boxesOf(value: json.Value): Box[] {
 function intersect(mut boxes: Box[], width: float, height: float) {
   for (let i = 0; i < boxes.length; i += 1) {
     const box = boxes[i]
-    const wide = box.x >= 0.0 ? lesser(width - box.x, box.width) : lesser(width, box.width + box.x)
-    const tall = box.y >= 0.0 ? lesser(height - box.y, box.height) : lesser(height, box.height + box.y)
-    boxes[i] = { x: greater(box.x, 0.0), y: greater(box.y, 0.0), width: greater(wide, 0.0), height: greater(tall, 0.0) }
+    const wide = box.x >= 0.0 ? Math.min(width - box.x, box.width) : Math.min(width, box.width + box.x)
+    const tall = box.y >= 0.0 ? Math.min(height - box.y, box.height) : Math.min(height, box.height + box.y)
+    boxes[i] = { x: Math.max(box.x, 0.0), y: Math.max(box.y, 0.0), width: Math.max(wide, 0.0), height: Math.max(tall, 0.0) }
   }
-}
-
-function lesser(a: float, b: float): float {
-  return a < b ? a : b
-}
-
-function greater(a: float, b: float): float {
-  return a > b ? a : b
 }
 
 function intersectWithFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, mut boxes: Box[], until: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
