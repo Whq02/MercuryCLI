@@ -1,6 +1,3 @@
-const ENTRIES_WINDOW_SHARE = 5
-const ENTRIES_OVERSHOOT_SHARE = 10
-
 type Entry = { from: string, to: string, text: string }
 
 type Split = { entry: string, now: string }
@@ -16,13 +13,17 @@ function split(answer: string): Split {
   return { entry: lines.slice(start).join("\n").trim(), now: "" }
 }
 
-function headed(entry: Entry): string {
-  return `${prompts.entryHeading(entry.from, entry.to)}\n${entry.text}`
-}
-
-function closing(keptTail: bool, newestMessageFollows: bool, resumes: bool): string {
+function closing(keptTail: bool, newestMessageFollows: bool, resumes: bool, seat: string): string uses files, shell, random {
   let lines: string[] = []
-  if (keptTail && (newestMessageFollows || resumes)) {
+  const transcript = transcriptsPaths.getTranscriptPathForSession(processState.getSessionId())
+  if (transcript != null && transcript != "") {
+    lines.push(prompts.foldTranscriptNote(historyParts.historyPartDir(transcript), transcript))
+  }
+  const shellNote = filesCwd.shellDirectoryLeftByCd(seat)
+  if (shellNote != null) {
+    lines.push(shellNote)
+  }
+  if (keptTail) {
     lines.push(prompts.PRESERVED_TURNS)
   }
   if (newestMessageFollows) {
@@ -34,29 +35,16 @@ function closing(keptTail: bool, newestMessageFollows: bool, resumes: bool): str
 }
 
 function recap(entries: Entry[], now: string, closes: string): string {
-  let blocks = [`${prompts.TURNOVER_INTRO}\n${prompts.ENTRIES_ORDER}`]
+  let body: string[] = []
   for (const entry of entries) {
-    blocks.push(headed(entry))
+    body.push(entry.text)
   }
   if (now != "") {
-    blocks.push(`${prompts.NOW_HEADING}\n${now}`)
+    body.push(now)
   }
-  blocks.push(prompts.SUMMARY_STYLE_NOTE)
+  let blocks = [prompts.TURNOVER_INTRO, `Summary:\n${body.join("\n")}`, prompts.SUMMARY_STYLE_NOTE]
   if (closes != "") {
     blocks.push(closes)
   }
   return blocks.join("\n\n")
-}
-
-function tokens(entries: Entry[]): int {
-  let quarters = 0
-  for (const entry of entries) {
-    quarters += headed(entry).length
-  }
-  return (quarters + 3) / 4
-}
-
-function over(entries: Entry[], window: int): bool {
-  const cap = window / ENTRIES_WINDOW_SHARE
-  return entries.length >= 2 && tokens(entries) > cap + cap / ENTRIES_OVERSHOOT_SHARE
 }

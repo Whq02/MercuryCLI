@@ -7,7 +7,6 @@ type Note =
   | { kind: "lost", turn: int, line: string }
   | { kind: "clear", at: int }
   | { kind: "fold", at: int, summary: string, folded: int, kept: int, rounds?: int, tail?: int, budget?: int, reason?: string, before?: int, after?: int, from?: string, to?: string, trigger?: string, closes?: string, ask?: dialog.Part[], results?: pruneToolResults.Replacement[], who?: string }
-  | { kind: "merge", at: int, text: string }
   | { kind: "rewound", turn: string, turns: dialog.Turn[] }
   | { kind: "title", at: int, title: string }
   | { kind: "agentName", at: int, name: string }

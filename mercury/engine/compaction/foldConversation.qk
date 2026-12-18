@@ -22,17 +22,6 @@ function obligationsOverThresholdMessage(estimate: int, threshold: int): string 
   return `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: the fixed material (${estimate} tokens: the system prompt, the tool definitions and the entries of earlier folds) exceeds the window's ceiling (${threshold} tokens) \u{2014} compaction cannot run here, so no summary was requested and the original context is kept whole; nothing moved. Start a fresh conversation with /clear, or switch to a model with a larger window.`
 }
 
-function turnsListed(asked: transcriptReader.Asked[], from: int, zone: localtime.Zone): string[] {
-  let lines: string[] = []
-  for (const each of asked) {
-    if (each.at >= from) {
-      const words = operatorRules.normal(each.line)
-      lines.push(prompts.turnLine(each.turn, entryPage.stampLocal(zone, each.at), words.length > 100 ? words.slice(0, utf8.start(words, 100)) : words))
-    }
-  }
-  return lines
-}
-
 type FitsParams = { messages: dialog.Turn[], turnAsk: verbatimTail.Ask | null, count: (rows: dialog.Turn[]) => int }
 
 function makeFitsUnder(params: FitsParams): foldTail.FitsUnder {
@@ -90,10 +79,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const start = firstWorking(history)
   const fitsUnder = makeFitsUnder({ messages: history, turnAsk: ask, count: verbatimTail.verbatimTailTokens })
   const selectTail: foldTail.TailSelector = opts => verbatimTail.computeVerbatimRecentTail(history, { tokenBudget, maxRounds: opts.maxRounds, fits: opts.fits, ask })
-  const provisional = keepTail ? selectTail({}) : null
-  const provisionalCut = history.length - (provisional == null ? 0 : provisional.keep)
-  const listedFrom = provisionalCut > start ? history[start].at ?? 0 : 0
-  const promptText = prompts.foldPrompt(input.instructions, turnsListed(input.asked, listedFrom, input.zone))
+  const promptText = prompts.foldPrompt(input.instructions, false)
   const instructed = input.instructions.trim() != ""
   const s: summarise.Summariser = { target: input.target, base: { ...input.request, history: [] }, seat: input.seat, family: input.target.family, rules: operatorRules.block(input.rules), instructed }
   const priorBase = meter.fixed + meter.carry + roughTokenEstimation.roughTokenCountEstimationForMessages([recapTurn(input.entries, input.now, "", [], null)])
@@ -120,7 +106,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   foldStatusAndRestore.progress(input.seat, { kind: "stage", stage: "restoring" })
   const parts = foldEntries.split(answer)
   const now = parts.now == "" ? input.now : parts.now
-  const closes = foldEntries.closing(true, newestMessageFollows, input.auto || overflow != null)
+  const closes = foldEntries.closing(true, newestMessageFollows, input.auto || overflow != null, input.seat)
   const sample = entryPage.stampLocal(input.zone, clock.now())
   const base = meter.fixed + meter.carry + roughTokenEstimation.roughTokenCountEstimationForMessages([recapTurn([...input.entries, { from: sample, to: sample, text: parts.entry }], now, closes, [], null)])
   const wants: foldTail.Needs = { keepTail, tokenBudget, ask, selectTail, fitsUnder, base, landing, ceiling, wall }
@@ -139,15 +125,15 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const stamps = history.slice(start, cut).filter(turn => turn.at != null).map(turn => entryPage.stampLocal(input.zone, turn.at ?? 0))
   const from = stamps.length > 0 ? stamps[0] : ""
   const to = stamps.length > 0 ? stamps[stamps.length - 1] : ""
-  const entries: foldEntries.Entry[] = [...input.entries, { from, to, text: parts.entry }]
+  const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry }]
   const carriedAsk = turnAsk.turnAskRows(ask, cut)
+  const closed = foldEntries.closing(landed.keep > 0, newestMessageFollows, input.auto || overflow != null, input.seat)
   let replaced: Map<string, string> = new Map()
   for (const result of landed.results) {
     replaced.set(result.id, result.text)
   }
   const tail = verbatimTail.withFoldedResults(history.slice(cut), replaced).map(turn => verbatimTail.carried(turn))
   const tokensAfter = mustShrink ? foldMeasure.afterFold(meter, landed.truePostFoldTokenCount) : landed.truePostFoldTokenCount
-  const offered = prompts.rulesIn(answer)
   return {
     summary: answer,
     folded: cut,
@@ -166,23 +152,13 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     },
     from,
     to,
-    closes: foldEntries.closing(landed.keep > 0, newestMessageFollows, input.auto || overflow != null),
+    closes: closed,
     ask: carriedAsk,
     results: landed.results,
-    rules: offered == null ? null : operatorRules.checked(offered, input.rules, history, cut),
     entries,
     now,
-    history: [recapTurn(entries, now, foldEntries.closing(landed.keep > 0, newestMessageFollows, input.auto || overflow != null), carriedAsk, clock.now()), ...tail],
+    history: [recapTurn(entries, now, closed, carriedAsk, clock.now()), ...tail],
     preFoldTokenCount,
     truePostFoldTokenCount: landed.truePostFoldTokenCount
   }
-}
-
-function mergedEntries(target: route.Target, request: dialog.Request, entries: foldEntries.Entry[], seated: autoFoldWindow.Seated): string uses files, shell, screen, network, clock, random, secrets {
-  if (!foldEntries.over(entries, autoFoldWindow.chosenWindow(seated))) {
-    return ""
-  }
-  const merging: dialog.Request = { ...request, tools: [], history: [ladder.userTurn(prompts.mergeAsk(foldEntries.headed(entries[0]), foldEntries.headed(entries[1])))], querySource: "compact", skipCacheWrite: true }
-  const one = sideQuestion.ask(target, merging, "", 1, "")
-  return one.reply.fault == null && !chat.stopped() ? one.text.trim() : ""
 }

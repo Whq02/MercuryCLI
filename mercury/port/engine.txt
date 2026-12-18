@@ -206,3 +206,4 @@ src/engine/tool-dispatch/withheldTools.ts -> mercury/platform/health/sections/he
 src/daemon/runner/boot/watchMode.ts -> mercury/engine/posture/runtimePosture.qk (folded: noteOperatorMode, takeModeNotice; the mode row is runnerRows')
 src/engine/system-prompt/apolloMode.ts -> mercury/prompts.qk (folded: apolloAppendix)
 src/engine/attachment-shapes/dateAndModeNotices.ts -> mercury/engine/attachments/turnAttachments.qk (folded: dateChange, modePack)
+src/engine/compaction/summariserPrompt.ts -> mercury/prompts.qk (folded: foldPrompt, the recap's words; mercury/engine/compaction/foldEntries.qk lays the summary message out; the folded-work lines, the memory note and the ledger are not in it yet)

@@ -10,18 +10,6 @@ function computeHarnessMapLines(): string[] uses files, shell {
   if (flagRegistry.flagEnabled("MERCURY_DAP") && dapAdapters.reachableDapAdapterKeys(filesCwd.getOriginalCwd()).length == 0) {
     lines.push(prompts.debugWithheldLine(dapAdapters.lldbDapInstallHint()))
   }
-  if (flagRegistry.flagEnabled("MERCURY_GODOT")) {
-    lines.push(prompts.HARNESS_GODOT_LINE)
-  }
-  if (flagRegistry.flagEnabled("MERCURY_GODOT_TOOLS")) {
-    lines.push(prompts.HARNESS_VULCAN_LINE)
-  }
-  if (flagRegistry.flagEnabled("MERCURY_UNITY")) {
-    lines.push(prompts.HARNESS_UNITY_LINE)
-  }
-  if (flagRegistry.flagEnabled("MERCURY_ASEPRITE")) {
-    lines.push(prompts.HARNESS_ASEPRITE_LINE)
-  }
   return lines
 }
 
