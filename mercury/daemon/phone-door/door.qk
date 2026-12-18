@@ -411,6 +411,7 @@ function ended(why: string): string[] uses files, shell, screen, network, clock,
   }
   directory.stop()
   chatPart.end()
+  phoneVoice.end()
   pairing.closed()
   notices.end()
   let left: string[] = []
