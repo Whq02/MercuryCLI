@@ -341,7 +341,7 @@ function applyToolResultBudget(history: dialog.Turn[], mut state: ContentReplace
     for (const candidate of batch) {
       state.seenIds.set(candidate.id, true)
     }
-    if (fresh.length == 0 || size <= limit) {
+    if (fresh.length == 0 || limit == UNBOUNDED || size <= limit) {
       continue
     }
     for (const candidate of fresh.sort((a, b) => b.size - a.size)) {

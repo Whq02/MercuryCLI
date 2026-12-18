@@ -20,6 +20,8 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
     try {
       crew.parked(session.crew, "")
       boarded(request)
+      const rung = session.fold.pending
+      const pruning = rung != null && rung.rung == "prune"
       const step = makeRequest.makeRequest(target, request, session)
       if (step == "again") {
         continue
@@ -27,9 +29,16 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       if (step == "end") {
         return 1
       }
-      let budget = toolResultStorage.budgetStateFor(request.seat ?? "")
-      const budgeted = toolResultStorage.applyToolResultBudget(checkpointRewind.projectRewoundWindows(request.history), budget, pruneProtections.PROTECTED_TOOL_NAMES, request.model)
-      toolResultStorage.keepBudgetState(request.seat ?? "", budget)
+      const held = toolResultStorage.budgetStateFor(request.seat ?? "")
+      let budget = pruning ? held : toolResultStorage.cloneContentReplacementState(held)
+      if (!pruning) {
+        budget.budgetChars = toolResultStorage.UNBOUNDED
+      }
+      const unbounded = tools.records(request.tools.map(t => t.name)).filter(t => t.maxResultSizeChars == toolResultStorage.UNBOUNDED).map(t => t.name)
+      const budgeted = toolResultStorage.applyToolResultBudget(checkpointRewind.projectRewoundWindows(request.history), budget, [...pruneProtections.PROTECTED_TOOL_NAMES, ...unbounded], request.model)
+      if (pruning) {
+        toolResultStorage.keepBudgetState(request.seat ?? "", budget)
+      }
       const tailed = operatorRules.tailed({ ...request, history: budgeted }, session.rules)
       const override = state.maxOutputTokensOverride
       const asking = turnAttachments.withFirstTurnContext(override == null ? tailed : { ...tailed, maxOutput: override })
