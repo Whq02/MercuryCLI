@@ -1,10 +1,11 @@
 type PreparedOpenaiTurn = { refusal: string, target: route.Target, request: dialog.Request, note: string }
 
 function servedWords(live: openaiCatalogue.OpenaiLiveModel): string {
+  const blind = images.imagesSupportedForLiveModel(live) ? "" : "noimage"
   if (live.supportedReasoningEfforts.length > 0) {
-    return live.supportedReasoningEfforts.join("+")
+    return [live.supportedReasoningEfforts.join("+"), blind].filter(word => word != "").join("+")
   }
-  return live.reasoningEffortsStated ? "noeffort" : ""
+  return [live.reasoningEffortsStated ? "noeffort" : "", blind].filter(word => word != "").join("+")
 }
 
 door function keyInEnvironment(): bool uses secrets {
