@@ -349,3 +349,13 @@ src/tools/kit/toolLimits.ts -> mercury/tools/kit/toolLimits.qk
 src/tools/lsp/mercury-ops/moveSymbol.ts -> mercury/tools/lsp/mercury-ops/moveSymbol.qk (NotYet inside: a Rust move waits for tools/lsp/mercury-ops/rustModule)
 src/tools/lsp/mercury-ops/pathRename.ts -> mercury/tools/lsp/mercury-ops/pathRename.qk
 src/tools/lsp/mercury-ops/pathRenameFanOut.ts -> mercury/tools/lsp/mercury-ops/pathRenameFanOut.qk
+src/tools/enter-worktree/EnterWorktreeTool.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (the transcript's worktree-state entry waits for sessions/transcripts/sessionStorage.saveWorktreeState)
+src/tools/enter-worktree/call.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (folded)
+src/tools/enter-worktree/constants.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (folded)
+src/tools/enter-worktree/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/exit-worktree/ExitWorktreeTool.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (NotYet inside: merge waits for crew/fold)
+src/tools/exit-worktree/call.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (folded)
+src/tools/exit-worktree/constants.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (folded)
+src/tools/exit-worktree/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/meta/enterWorktree.ts -> mercury/tools/enter-worktree/EnterWorktreeTool.qk (folded)
+src/tools/kit/meta/exitWorktree.ts -> mercury/tools/exit-worktree/ExitWorktreeTool.qk (folded)
