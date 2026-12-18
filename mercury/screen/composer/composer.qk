@@ -91,6 +91,11 @@ function covered(c: useComposerState.Composer): bool {
   return c.permission != null || c.picker != null || c.popup != null || c.surface != null || c.modal != null || c.model || c.command
 }
 
+function parked(c: useComposerState.Composer, now: int): useComposerState.Composer {
+  const at = c.modal != null ? (c.parkedAt == 0 ? now : c.parkedAt) : 0
+  return at == c.parkedAt ? c : { ...c, parkedAt: at }
+}
+
 function dismissed(c: useComposerState.Composer): useComposerState.Composer {
   return { ...c, surface: null, modal: null }
 }
