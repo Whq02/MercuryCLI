@@ -330,7 +330,7 @@ src/screen/renderer/bindings/use-search-highlight.ts -> mercury/screen/chat/useC
 src/screen/composer/text-input/useSearchInput.ts -> mercury/screen/composer/text-input/useSearchInput.qk
 src/screen/fullscreen-layout/MercuryHome.tsx -> mercury/screen/fullscreen-layout/MercuryHome.qk
 src/screen/memory/memoryCentreLayout.ts -> mercury/screen/memory/memoryCentreLayout.qk
-src/screen/concourse/route/rowControls.ts -> mercury/screen/concourse/route/rowControls.qk (pause, resume and interrupt over controlSocket.daemonControlRpc; set-model and set-effort wait for screen/concourse/RowPickModal.tsx)
+src/screen/concourse/route/rowControls.ts -> mercury/screen/concourse/route/rowControls.qk (pause, resume, interrupt and redirect over controlSocket.daemonControlRpc; set-model and set-effort wait for screen/concourse/RowPickModal.tsx, the mirror's resident line for the redirect waits for screen/concourse/route/useConcourseSnapshot.ts)
 src/screen/concourse/route/receipts.ts -> mercury/screen/concourse/route/rowControls.qk (folded)
 src/screen/concourse/screen/rowControls.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
 src/screen/concourse/screen/useConcourseRowLine.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
@@ -571,3 +571,4 @@ src/screen/messages/messageActions.tsx -> mercury/screen/messages/messageActions
 src/screen/concourse/screen/useConcourseCloseChord.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
 src/screen/concourse-model/closeChordStage.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the stage is the board's closeStageId and closeStageAt)
 src/screen/messages-list/foldShellNotices.ts -> mercury/screen/messages/Messages.qk (folded: foldShellNotices) + mercury/engine/message-shapes/noticeRows.qk (foldedBlock, foldedSummaryRuns)
+src/screen/concourse/screen/useConcourseDraft.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: sends, the two-step broadcast and rename; answering waits for screen/concourse/route/obligationControls.ts)

@@ -54,3 +54,19 @@ function interruptSession(sessionId: string, zone: localtime.Zone): contracts.Co
   const outcome = field(reply, "outcome") ?? "applied"
   return outcome == "applied" ? { state: "applied", reason: rowReceipt("interrupted \u{b7} idle", zone, clock.now()) } : outcome == "noop" ? { state: "applied", reason: field(reply, "detail") ?? "no turn to interrupt" } : { state: "refused", reason: field(reply, "detail") ?? "the session refused the interrupt" }
 }
+
+function redirectSession(sessionId: string, instruction: string, clientMessageId: string): contracts.ControlNote uses files, shell, network, clock {
+  const reply = ask({ op: "sessionDispatch", clientMessageId, prompt: instruction, workspaceDir: "", targetSessionId: sessionId, by: "operator" })
+  const heldReason = field(reply, "heldReason")
+  const heldOpen = !reply.ok && field(reply, "state") == "queued" && heldReason != null
+  const outcome = reply.ok ? "applied" : lost(reply) ? "failed" : heldOpen ? "queued" : "refused"
+  const detail = reply.ok ? `instruction delivered (${field(reply, "state") ?? "working"})` : heldOpen ? `instruction queued (${heldReason ?? ""}) \u{2014} it delivers when the hold lifts` : reply.error != "" ? reply.error : lost(reply) ? "the daemon did not answer" : "dispatch refused"
+  if (detail.startsWith("session-paused") || outcome == "failed") {
+    return { state: "held", reason: detail, next: "\u{21b5} again replays after resume" }
+  }
+  return match (outcome) {
+    "applied" => { state: "applied" },
+    "queued" => { state: "refused", reason: detail, next: "the draft is kept \u{b7} \u{21b5} retries" },
+    _ => { state: "refused", reason: detail, next: "the draft is kept \u{b7} \u{21b5} retries" }
+  }
+}
