@@ -15,7 +15,7 @@ type CheckSpec = {
   label: string,
   depth?: string,
   probe?: string,
-  run: () => CheckResult uses files, shell, clock, secrets, random, screen, network fails Waits | ShellError | FileError
+  run: () => CheckResult uses files, shell, clock, secrets, random, screen, network fails Waits | ShellError | FileError | Error
 }
 
 type HealthContext = { cwd: string, version: string, repo: git.GitRepoState | null, head: healthCertCore.CertHead }
@@ -89,6 +89,8 @@ function ran(spec: CheckSpec, started: int): healthCertCore.HealthCheck uses fil
     result = spec.run()
   } catch (e: Waits) {
     result = { status: "unknown", evidence: `not built yet \u{2014} waits for ${e.file}` }
+  } catch (e: Error) {
+    result = { status: "unknown", evidence: `probe threw: ${e.message != "" ? e.message.slice(0, 140) : "error"} \u{2014} no evidence either way` }
   } catch {
     result = { status: "unknown", evidence: "probe threw: error \u{2014} no evidence either way" }
   }

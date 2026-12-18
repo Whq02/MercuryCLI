@@ -4,7 +4,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "transcript-store", label: "Transcript store", run: () => transcriptStore() },
     healthReport.waitsFor("config-writes", "Config writes", "platform/storage/lockfile.ts"),
     { id: "config-fields", label: "Config fields", run: () => configFields() },
-    healthReport.waitsFor("scratch-leases", "Scratch leases", "crew/leases/scratchLeases.ts"),
+    { id: "scratch-leases", label: "Scratch leases", run: () => scratchLeases() },
     { id: "session-scratch", label: "Session scratchpads", run: () => sessionScratch() },
     healthReport.waitsFor("isolation", "Store isolation", "platform/storage/foreignHarness.ts"),
     healthReport.waitsFor("daemon-sign-ins", "Daemon sign-in view", "daemon/control/controlSocket.ts"),
@@ -122,6 +122,22 @@ function traceAppends(): healthReport.CheckResult uses files, shell, clock {
     }
   }
   return { status: "ok", evidence: t.pending == 0 ? `appends healthy \u{b7} ${ageNote}` : `${t.pending} pending (flush scheduled) \u{b7} ${ageNote}` }
+}
+
+function scratchLeases(): healthReport.CheckResult uses files, shell, clock, random, screen {
+  const leftovers = scratchLeases.listScratchLeftovers()
+  if (leftovers.length == 0) {
+    return { status: "ok", evidence: "no leftover scratch leases for this project" }
+  }
+  let total = 0
+  let rows: string[] = []
+  for (const l of leftovers) {
+    total += l.sizeBytes
+    if (rows.length < 5) {
+      rows.push(`${l.lease.owner.kind}:${l.lease.owner.id.slice(0, 12)} ${fixed1(l.sizeBytes)}MB ${l.lease.root} (${l.lease.recovery})`)
+    }
+  }
+  return { status: "warn", evidence: `${leftovers.length} leftover lease(s), ${fixed1(total)}MB total \u{b7} ${rows.join(" \u{b7} ")}`, fix: "Delete only the named lease paths, not all of /tmp." }
 }
 
 function bootBeaconCheck(): healthReport.CheckResult uses files, shell, clock {
