@@ -1,0 +1,216 @@
+const OPERATOR_TYPES = ["&&", "||", ";"]
+const STATEMENT_CONTAINERS = ["negated_command", "if_statement", "while_statement", "for_statement", "case_statement", "function_definition"]
+
+type QuoteContext = { withDoubleQuotes: string, fullyUnquoted: string, unquotedKeepQuoteChars: string }
+
+type CompoundStructure = { hasCompoundOperators: bool, hasPipeline: bool, hasSubshell: bool, hasCommandGroup: bool, operators: string[], segments: string[] }
+
+type DangerousPatterns = { hasCommandSubstitution: bool, hasProcessSubstitution: bool, hasParameterExpansion: bool, hasHeredoc: bool, hasComment: bool }
+
+type TreeSitterAnalysis = { quoteContext: QuoteContext, compoundStructure: CompoundStructure, dangerousPatterns: DangerousPatterns, hasActualOperatorNodes: bool }
+
+type QuotedSpan = { start: int, end: int, kind: string }
+
+type Range = { start: int, end: int }
+
+function heredocIsQuoted(node: bashParser.TsNode): bool {
+  const start = exactWords.childOfKind(node, "heredoc_start")
+  if (start == null || start.text == "") {
+    return false
+  }
+  const first = start.text[0]
+  return first == "'" || first == "\"" || first == "\\"
+}
+
+function quotedSpans(node: bashParser.TsNode, mut spans: QuotedSpan[]) {
+  if (node.type == "raw_string") {
+    spans.push({ start: node.startIndex, end: node.endIndex, kind: "single" })
+    return
+  }
+  if (node.type == "ansi_c_string") {
+    spans.push({ start: node.startIndex, end: node.endIndex, kind: "ansiC" })
+    return
+  }
+  if (node.type == "string") {
+    spans.push({ start: node.startIndex, end: node.endIndex, kind: "double" })
+  } else if (node.type == "heredoc_redirect" && heredocIsQuoted(node)) {
+    spans.push({ start: node.startIndex, end: node.endIndex, kind: "quotedHeredoc" })
+    return
+  }
+  for (const child of node.children) {
+    quotedSpans(child, spans)
+  }
+}
+
+function dropContainedSpans(spans: QuotedSpan[]): QuotedSpan[] {
+  let kept: QuotedSpan[] = []
+  for (let i = 0; i < spans.length; i += 1) {
+    const span = spans[i]
+    let contained = false
+    for (let j = 0; j < spans.length; j += 1) {
+      const other = spans[j]
+      if (j != i && other.start <= span.start && other.end >= span.end && !(other.start == span.start && other.end == span.end)) {
+        contained = true
+      }
+    }
+    if (!contained) {
+      kept.push(span)
+    }
+  }
+  return kept
+}
+
+function charAt(text: string, at: int): string {
+  return at >= 0 && at < text.length ? text[at] : ""
+}
+
+function extractQuoteContext(root: bashParser.TsNode | null, command: string): QuoteContext {
+  if (root == null) {
+    return { withDoubleQuotes: command, fullyUnquoted: command, unquotedKeepQuoteChars: command }
+  }
+  let spans: QuotedSpan[] = []
+  quotedSpans(root, spans)
+  let deletes: Range[] = []
+  for (const span of spans) {
+    let ranges: Range[] = []
+    if (span.kind == "double") {
+      if (charAt(command, span.start) == "\"") {
+        ranges.push({ start: span.start, end: span.start + 1 })
+      }
+      if (span.end > span.start + 1 && charAt(command, span.end - 1) == "\"") {
+        ranges.push({ start: span.end - 1, end: span.end })
+      }
+    } else {
+      ranges.push({ start: span.start, end: span.end })
+    }
+    for (const range of ranges) {
+      let at = deletes.length
+      while (at > 0 && (deletes[at - 1].start > range.start || (deletes[at - 1].start == range.start && deletes[at - 1].end > range.end))) {
+        at -= 1
+      }
+      deletes = deletes.slice(0, at).concat([range], deletes.slice(at))
+    }
+  }
+  let merged: Range[] = []
+  for (const range of deletes) {
+    if (merged.length > 0 && range.start <= merged[merged.length - 1].end) {
+      if (range.end > merged[merged.length - 1].end) {
+        merged[merged.length - 1].end = range.end
+      }
+    } else {
+      merged.push(range)
+    }
+  }
+  let withDoubleQuotes = command
+  for (let i = merged.length - 1; i >= 0; i -= 1) {
+    withDoubleQuotes = withDoubleQuotes.slice(0, merged[i].start) + withDoubleQuotes.slice(merged[i].end)
+  }
+  let outer: QuotedSpan[] = []
+  for (const span of dropContainedSpans(spans)) {
+    let at = outer.length
+    while (at > 0 && outer[at - 1].start < span.start) {
+      at -= 1
+    }
+    outer = outer.slice(0, at).concat([span], outer.slice(at))
+  }
+  let fullyUnquoted = command
+  let unquotedKeepQuoteChars = command
+  for (const span of outer) {
+    fullyUnquoted = fullyUnquoted.slice(0, span.start) + fullyUnquoted.slice(span.end)
+    let replacement = "''"
+    if (span.kind == "double") {
+      replacement = "\"\""
+    } else if (span.kind == "ansiC") {
+      replacement = "\$''"
+    } else if (span.kind == "quotedHeredoc") {
+      replacement = ""
+    }
+    unquotedKeepQuoteChars = unquotedKeepQuoteChars.slice(0, span.start) + replacement + unquotedKeepQuoteChars.slice(span.end)
+  }
+  return { withDoubleQuotes, fullyUnquoted, unquotedKeepQuoteChars }
+}
+
+function extractCompound(node: bashParser.TsNode, inList: bool, mut result: CompoundStructure) {
+  for (const child of node.children) {
+    if (child.type == "&&" || child.type == "||" || child.type == ";") {
+      result.operators.push(child.type)
+    } else if (child.type == "list") {
+      extractCompound(child, true, result)
+    } else if (child.type == "redirected_statement") {
+      for (const inner of child.children) {
+        extractCompound(inner, false, result)
+      }
+    } else if (child.type == "pipeline") {
+      result.hasPipeline = true
+      result.segments.push(child.text)
+    } else if (child.type == "subshell") {
+      result.hasSubshell = true
+      result.segments.push(child.text)
+    } else if (child.type == "compound_statement") {
+      result.hasCommandGroup = true
+      result.segments.push(child.text)
+    } else if (child.type == "command" || child.type == "declaration_command" || child.type == "variable_assignment") {
+      result.segments.push(child.text)
+    } else if (child.type == "test_command") {
+      if (inList) {
+        result.segments.push(child.text)
+      }
+    } else if (STATEMENT_CONTAINERS.includes(child.type)) {
+      result.segments.push(child.text)
+      extractCompound(child, false, result)
+    }
+  }
+}
+
+function extractCompoundStructure(root: bashParser.TsNode | null, command: string): CompoundStructure {
+  let result: CompoundStructure = { hasCompoundOperators: false, hasPipeline: false, hasSubshell: false, hasCommandGroup: false, operators: [], segments: [] }
+  if (root == null) {
+    result.segments.push(command)
+    return result
+  }
+  extractCompound(root, false, result)
+  if (result.segments.length == 0) {
+    result.segments.push(command)
+  }
+  result.hasCompoundOperators = result.operators.length > 0
+  return result
+}
+
+function hasActualOperatorNodes(root: bashParser.TsNode | null): bool {
+  if (root == null) {
+    return false
+  }
+  if (OPERATOR_TYPES.includes(root.type) || root.type == "list") {
+    return true
+  }
+  return root.children.some(child => hasActualOperatorNodes(child))
+}
+
+function dangerousIn(node: bashParser.TsNode, mut result: DangerousPatterns) {
+  if (node.type == "command_substitution") {
+    result.hasCommandSubstitution = true
+  } else if (node.type == "process_substitution") {
+    result.hasProcessSubstitution = true
+  } else if (node.type == "expansion") {
+    result.hasParameterExpansion = true
+  } else if (node.type == "heredoc_redirect") {
+    result.hasHeredoc = true
+  } else if (node.type == "comment") {
+    result.hasComment = true
+  }
+  for (const child of node.children) {
+    dangerousIn(child, result)
+  }
+}
+
+function extractDangerousPatterns(root: bashParser.TsNode | null): DangerousPatterns {
+  let result: DangerousPatterns = { hasCommandSubstitution: false, hasProcessSubstitution: false, hasParameterExpansion: false, hasHeredoc: false, hasComment: false }
+  if (root != null) {
+    dangerousIn(root, result)
+  }
+  return result
+}
+
+function analyzeCommand(root: bashParser.TsNode | null, command: string): TreeSitterAnalysis {
+  return { quoteContext: extractQuoteContext(root, command), compoundStructure: extractCompoundStructure(root, command), dangerousPatterns: extractDangerousPatterns(root), hasActualOperatorNodes: hasActualOperatorNodes(root) }
+}
