@@ -107,3 +107,11 @@ function ggufOnDisk(recipe: recipes.HostRecipe, folder: string): string | null u
   }
   return childFolders(folder).find(directory => listed.every(file => sizeOf(paths.join(filesPath.style(), directory, nativePath(file.path))) == file.size))
 }
+
+function adoptGgufOnDisk(recipe: recipes.HostRecipe, folder: string, directory: string, progress: hostBank.BankProgress, stopped: () => bool): hostBank.BankReceipt uses files, shell, clock, random fails hostStore.HostFailed {
+  const registry = hostBank.readBankRegistry()
+  let models = registry.models
+  models.set(hostVolumes.volumeModel(recipe), { path: directory, bytes: 0, recipeRow: json.parse(json.stringify(recipe)) })
+  hostBank.writeBankRegistry({ ...registry, models })
+  return hostBank.sealBank(recipe, folder, progress, stopped)
+}
