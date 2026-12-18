@@ -275,3 +275,48 @@ function ensureBinDirOnPath(roots: installLayout.LayoutRoots): PathEntryOutcome 
 function describePathTarget(target: string): string uses files, shell {
   return spellUnderHome(target, filesPath.homedir(), "~")
 }
+
+type CommandOnPath = { state: "stable" | "other" | "absent", resolved: string }
+
+function sameFile(a: string, b: string, isWindows: bool): bool uses files {
+  const x = files.realpath(a) catch {
+    return isWindows ? a.toLowerCase() == b.toLowerCase() : a == b
+  }
+  const y = files.realpath(b) catch {
+    return isWindows ? x.toLowerCase() == b.toLowerCase() : x == b
+  }
+  return isWindows ? x.toLowerCase() == y.toLowerCase() : x == y
+}
+
+function commandOnPath(roots: installLayout.LayoutRoots): CommandOnPath uses files, shell {
+  const raw = which.whichSync(product.binaryName())
+  if (raw == null) {
+    return { state: "absent", resolved: "" }
+  }
+  const resolved = roots.isWindows ? windowsPaths.stripExtendedLengthPrefix(raw) : raw
+  return { state: sameFile(roots.shimPath, resolved, roots.isWindows) ? "stable" : "other", resolved }
+}
+
+function commandOnPathWarning(roots: installLayout.LayoutRoots, found: CommandOnPath): string[] | null uses files, shell {
+  if (found.state == "stable") {
+    return null
+  }
+  const name = product.binaryName()
+  const fact = found.state == "other" ? `the \`${name}\` your shell runs is ${found.resolved}; the stable command is ${roots.shimPath}` : `no \`${name}\` is on your PATH; the stable command is ${roots.shimPath}`
+  const fix = roots.isWindows ? `put ${roots.binDir} ${found.state == "other" ? "ahead of it in" : "on"} your user PATH (Settings \u{203a} System \u{203a} Advanced system settings \u{203a} Environment Variables \u{203a} User variables \u{203a} Path)` : `put ${roots.binDir} ${found.state == "other" ? "ahead of it " : ""}on PATH \u{2014} in this terminal: ${manualPathLine(roots)}`
+  return [fact, fix]
+}
+
+function staleStableCommandWarning(roots: installLayout.LayoutRoots, found: CommandOnPath, own: installProvenance.InstallProvenanceV1): string[] | null uses files {
+  if (found.state != "stable" || own.kind == "managed" || installProvenance.isSourceCheckout(own)) {
+    return null
+  }
+  const managed = installLayout.readCurrentVersion(roots)
+  const theirs = managed == null ? null : channelCore.parsePrivateVersion(managed)
+  const ours = channelCore.parsePrivateVersion(own.version)
+  if (managed == null || theirs == null || ours == null || channelCore.comparePrivateVersions(theirs, ours) >= 0) {
+    return null
+  }
+  const name = product.binaryName()
+  return [`the \`${name}\` your shell runs is ${found.resolved} \u{2014} the stable command of the managed install (${managed}), older than this Mercury (${own.version}), which runs from ${own.activeRoot}`, `run \`${name} update\` to bring that install up to date, or \`${name} install --uninstall\` to remove it`]
+}

@@ -88,7 +88,7 @@ function installTransaction(roots: installLayout.LayoutRoots, progress: updateSe
     } catch (e: files.NotFound | files.Denied) {
       return refusedInstall("staging", `staging into the versions directory failed: ${e.path} could not be written`, `${updateService.NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${product.binaryName()} install\``)
     }
-    const installed = installLayout.installPayload(roots, copy, version, digest)
+    const installed = installLayout.installPayload(roots, copy, version, digest, null)
     if (installed.state == "failed") {
       return refusedInstall("staging", `staging into the versions directory failed: ${installed.note}`, `${updateService.NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${product.binaryName()} install\``)
     }

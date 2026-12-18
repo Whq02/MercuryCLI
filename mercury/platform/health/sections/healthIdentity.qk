@@ -3,10 +3,10 @@ function identityChecks(): healthReport.CheckSpec[] {
     { id: "build-identity", label: "Mercury build", run: () => buildIdentity() },
     { id: "client-contract", label: "Client contract", run: () => clientContract() },
     healthReport.waitsFor("model-refusals", "Refused models", "models/roads/anthropic/modelRefusal.ts"),
-    healthReport.waitsFor("install-provenance", "Install provenance", "platform/update-channel/installProvenance.ts"),
-    healthReport.waitsFor("command-on-path", "Command on PATH", "platform/update-channel/installPath.ts"),
-    healthReport.waitsFor("artifact-signature", "Artifact signature", "platform/update-channel/artifactVerify.ts"),
-    { ...healthReport.waitsFor("artifact-signature-payload", "Payload signature", "platform/update-channel/artifactVerify.ts"), depth: "deep", probe: "functional" },
+    { id: "install-provenance", label: "Install provenance", run: () => installProvenanceRow() },
+    { id: "command-on-path", label: "Command on PATH", run: () => commandOnPathRow() },
+    { id: "artifact-signature", label: "Artifact signature", run: () => signatureRow("fast") },
+    { id: "artifact-signature-payload", label: "Payload signature", depth: "deep", probe: "functional", run: () => signatureRow("deep") },
     { id: "wrapper", label: "Mercury constitution", run: () => constitution() },
     { id: "build-fresh", label: "Running build", run: () => buildFresh() },
     { id: "deployed-assets", label: "Deployed assets", run: () => deployedAssets() },
@@ -30,6 +30,43 @@ function clientContract(): healthReport.CheckResult uses files, shell, clock {
     }
   }
   return { status: "ok", evidence: `subscription door presents cc_version ${contract.presented} \u{b7} ${source}${record}` }
+}
+
+function installProvenanceRow(): healthReport.CheckResult uses files, shell {
+  const p = installProvenance.resolveInstallProvenance()
+  if (p.kind == "unknown" || p.disagreements.length > 0) {
+    return { status: "warn", evidence: `${installProvenance.provenanceLine(p)} \u{2014} ${p.evidence.join(" \u{b7} ")}`, fix: installProvenance.provenanceGuidance(p) }
+  }
+  return { status: "ok", evidence: `${installProvenance.provenanceLine(p)} \u{b7} ${installProvenance.provenanceGuidance(p)}` }
+}
+
+function commandOnPathRow(): healthReport.CheckResult uses files, shell {
+  const p = installProvenance.resolveInstallProvenance()
+  const roots = installLayout.resolveLayoutRoots()
+  const found = installPath.commandOnPath(roots)
+  const name = product.binaryName()
+  if (p.kind == "managed") {
+    const warning = installPath.commandOnPathWarning(roots, found)
+    if (warning == null) {
+      return { status: "ok", evidence: `the \`${name}\` your shell runs is the stable command ${found.state == "stable" ? found.resolved : roots.shimPath}` }
+    }
+    return { status: "warn", evidence: warning[0], fix: warning[1] }
+  }
+  if (found.state == "absent") {
+    return { status: "info", evidence: `no \`${name}\` is on your PATH; this Mercury runs from ${p.activeRoot}` }
+  }
+  const stale = installPath.staleStableCommandWarning(roots, found, p)
+  if (stale != null) {
+    return { status: "warn", evidence: stale[0], fix: stale[1] }
+  }
+  const current = p.managedCoResident?.current
+  const managedWords = found.state == "stable" ? ` \u{2014} the stable command of the managed install${current != null ? ` (${current})` : ""}` : ""
+  return { status: "info", evidence: `the \`${name}\` your shell runs is ${found.resolved}${managedWords}; this Mercury runs from ${p.activeRoot}` }
+}
+
+function signatureRow(depth: artifactVerify.VerifyDepth): healthReport.CheckResult uses files, shell {
+  const row = artifactVerify.artifactSignatureCheck(installProvenance.resolveInstallProvenance(), depth)
+  return { status: row.status, evidence: row.evidence, fix: row.fix }
 }
 
 function sourceTree(): string | null uses files, shell {

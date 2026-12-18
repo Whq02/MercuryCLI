@@ -1,0 +1,79 @@
+type VerifyDepth = "fast" | "deep"
+
+type SignatureVerdict = { state: "signed", keyId: string, keyLabel: string, version: string, target: string } | { state: "unsigned" } | { state: "unrecognized-key", keyId: string } | { state: "tampered", note: string } | { state: "malformed", note: string }
+
+type SignatureCheckRow = { status: healthCertCore.HealthStatus, evidence: string, fix?: string }
+
+function verifyInstalledVersion(dir: string): SignatureVerdict uses files {
+  const s = filesPath.style()
+  const manifestPath = paths.join(s, dir, "manifest.json")
+  let text = ""
+  try {
+    text = files.read(manifestPath)
+  } catch (e: NotFound) {
+    return { state: "malformed", note: `no manifest.json in ${dir} \u{2014} not a release payload` }
+  } catch (e: Denied) {
+    return { state: "malformed", note: `manifest.json unreadable: ${e.path} could not be read` }
+  }
+  let manifest: json.Value = null
+  try {
+    manifest = json.parse(text)
+  } catch {
+    return { state: "malformed", note: `manifest.json unreadable: ${(jsonfault.message(text) ?? "").slice(0, 120)}` }
+  }
+  const signing = wirecore.at(manifest, "signing")
+  if (signing == null) {
+    return { state: "unsigned" }
+  }
+  const version = wirecore.text(manifest, "version")
+  const target = wirecore.text(manifest, "target")
+  const primary = releaseTarget.commandFileFor(target)
+  const primaryPath = paths.join(s, dir, primary)
+  const actual = files.digest(primaryPath) catch {
+    return { state: "tampered", note: `declared primary ${primary} is absent from the payload` }
+  }
+  const signed = wirecore.text(manifest, "sha256")
+  if (signed != actual) {
+    return { state: "tampered", note: `primary bundle bytes differ from the signed sha256 (signed ${signed.slice(0, 12)}\u{2026}, actual ${actual.slice(0, 12)}\u{2026})` }
+  }
+  const verdict = artifactSigning.verifyArchiveSignature(json.stringify(signing), releaseTarget.archiveNameFor(target), actual, signingTrust.trustedSigningKeys())
+  return match (verdict.state) {
+    "signed" => { state: "signed", keyId: verdict.keyId, keyLabel: verdict.keyLabel, version, target },
+    "unrecognized-key" => { state: "unrecognized-key", keyId: verdict.keyId },
+    "tampered" => { state: "tampered", note: verdict.note },
+    "malformed" => { state: "malformed", note: verdict.note }
+  }
+}
+
+function describeSignatureVerdict(verdict: SignatureVerdict): string {
+  return match (verdict) {
+    { state: "signed", keyId, keyLabel, version, target } => `signed \u{2014} key ${keyId} (${keyLabel}) \u{b7} ${version} for ${target}`,
+    { state: "unsigned" } => "unsigned \u{2014} the payload manifest carries no signing block; provenance is unattested",
+    { state: "unrecognized-key", keyId } => `signature valid but key ${keyId} is NOT in this build's trusted roster \u{2014} provenance unattested`,
+    { state: "tampered", note } => `TAMPERED \u{2014} ${note}`,
+    { state: "malformed", note } => `signing block malformed \u{2014} ${note}`
+  }
+}
+
+function releasesPage(): string {
+  return `${product.PACKAGE_URL.slice("https://".length)}/releases`
+}
+
+function artifactSignatureCheck(provenance: installProvenance.InstallProvenanceV1, depth: VerifyDepth): SignatureCheckRow uses files {
+  if (provenance.kind == "development") {
+    return { status: "info", evidence: "development build \u{2014} signatures are produced at packaging time (./build ready); there is no release payload here to verify" }
+  }
+  if (provenance.kind == "unknown") {
+    return { status: "info", evidence: "installation shape unrecognized \u{2014} no release payload manifest to verify a signature against" }
+  }
+  const verdict = verifyInstalledVersion(provenance.activeRoot)
+  const depthNote = depth == "fast" ? "fast depth: primary bundle bytes bound; the deep probe evaluates the whole payload tree" : "deep: whole payload tree bound to the signed digest"
+  const evidence = `${describeSignatureVerdict(verdict)} \u{b7} ${depthNote}`
+  return match (verdict.state) {
+    "signed" => { status: "ok", evidence },
+    "unsigned" => { status: "warn", evidence, fix: `Run \`${product.binaryName()} update\`, or download a signed release from ${releasesPage()}.` },
+    "unrecognized-key" => { status: "warn", evidence, fix: `a trusted payload is signed by the Mercury release key compiled into this build (the roster in mercury/platform/update-channel/signingTrust.qk); one signed by another key is unattested \u{2014} re-download from ${releasesPage()}` },
+    "tampered" => { status: "fail", evidence, fix: "re-download or reinstall the release archive \u{2014} the payload does not match what was signed" },
+    "malformed" => { status: "fail", evidence, fix: "the signing block is undecodable \u{2014} re-download the release archive and report it if this repeats" }
+  }
+}

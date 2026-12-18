@@ -398,3 +398,7 @@ src/platform/substrate/identity/operatorKey.ts -> mercury/platform/substrate/ide
 src/platform/substrate/identity/identity.ts -> mercury/platform/substrate/identity/identity.qk
 src/platform/substrate/identity/principal.ts -> mercury/platform/substrate/identity/identity.qk (folded)
 src/platform/substrate/identity/operatorDisplayName.ts -> mercury/platform/substrate/identity/operatorDisplayName.qk (the account name is read from USER, or USERNAME on Windows, where today's asks the system's user record)
+src/platform/update-channel/installProvenance.ts -> mercury/platform/update-channel/installProvenance.qk (managed, a source checkout of ours and unknown; Homebrew and npm wait on a formula and a package for this product, nix and a run-in-place release archive have no shape of ours)
+src/platform/update-channel/artifactVerify.ts -> mercury/platform/update-channel/artifactVerify.qk (an installed version's manifest keeps its release archive's signature and the binary's digest: the binary is the whole payload, so the fast and the deep checks are one; no chunks, vendored runtime or python to bind)
+src/platform/update-channel/payloadDigest.ts -> not needed: a release of ours is one binary, its digest the archive's SHA-256
+src/platform/update-channel/provenanceNotice.ts -> not needed: its once-a-version notice reads today's payload manifest verdict at boot, and the managed install of ours keeps its verdict in the install health rows
