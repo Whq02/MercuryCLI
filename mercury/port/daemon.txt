@@ -43,3 +43,14 @@ src/daemon/run/owner.ts -> mercury/daemon/run/owner.qk (NotYet inside: parking t
 src/daemon/control/clientPresence.ts -> mercury/daemon/control/clientPresence.qk
 src/daemon/concourse-workers/windowHold.ts -> mercury/daemon/concourse-workers/concourseWindowHold.qk
 src/daemon/concourse-workers/focus.ts -> mercury/daemon/concourse-workers/concourseFocus.qk (nextLiveCockpitOwner only; the rest is not ported yet)
+src/daemon/run/owner.ts -> mercury/daemon/run/owner.qk (NotYet inside: ownership passing to another open window, parking a window's sessions)
+src/daemon/roster/roster.ts -> mercury/daemon/roster/roster.qk
+src/daemon/roster/types.ts -> mercury/daemon/roster/rosterTypes.qk
+src/daemon/roster/spawn.ts -> mercury/daemon/roster/rosterSpawn.qk
+src/daemon/roster/life.ts -> mercury/daemon/roster/rosterLife.qk (NotYet inside: a parked seat's fenced retirement completing at exit waits on concourse-workers/park)
+src/daemon/roster/end.ts -> mercury/daemon/roster/rosterEnd.qk
+src/daemon/roster/retarget.ts -> mercury/daemon/roster/retarget.qk
+src/daemon/roster/longLivedRespawn.ts -> mercury/daemon/roster/longLivedRespawn.qk
+src/daemon/roster/spawnedBy.ts -> mercury/daemon/roster/spawnedBy.qk
+src/daemon/concourse-workers/marks.ts -> mercury/daemon/concourse-workers/concourseMarks.qk (NotYet inside: markConcourseWorkerActivity waits on the store's working-time memo)
+src/daemon/concourse-workers/stop.ts -> mercury/daemon/concourse-workers/stop.qk

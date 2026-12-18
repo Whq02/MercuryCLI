@@ -49,7 +49,7 @@ function sessionlessBeat(now: int) uses files, shell, screen, clock {
     return
   }
   const boot = daemonRunState.facts()
-  const live = daemonRoster.liveWorkers().live
+  const live = daemonMain.liveWorkers().live
   const births = daemonRunState.births()
   const state = daemonRunState.sessionlessNow()
   const superseded = planeRecords.supersededByLivePlaneOwnerSync() != null

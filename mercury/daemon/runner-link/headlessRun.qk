@@ -17,6 +17,7 @@ type SessionPin = { sessionId: string, cwd: string }
 type RunnerChildSpec = {
   unclaimed: bool,
   model: string,
+  modelSignOuts?: int,
   keyless: bool,
   effort: string,
   appendSystemPrompt: string,
@@ -132,6 +133,10 @@ function buildRunnerInvocation(spec: RunnerChildSpec, respawn: bool): RunnerInvo
     env.set(name, value)
   }
   env.set("MERCURY_MODEL", spec.model)
+  const signOuts = spec.modelSignOuts
+  if (signOuts != null) {
+    env.set("MERCURY_MODEL_SIGN_OUTS", `${signOuts}`)
+  }
   env.set("MERCURY_EFFORT_LEVEL", spec.effort)
   for (const name of sweptRoleSpellings()) {
     env.delete(name)

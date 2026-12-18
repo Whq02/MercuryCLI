@@ -3,6 +3,20 @@ const MAX_INFLIGHT = 4
 const ACCEPT_BEAT_MS = 100
 const ANSWERS_OUT_MS = 250
 
+type LiveWorkers = { live: int, liveSessions: int }
+
+function liveWorkers(): LiveWorkers {
+  let live = 0
+  let liveSessions = 0
+  for (const w of roster.liveWorkerFacts()) {
+    live += 1
+    if (w.short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)) {
+      liveSessions += 1
+    }
+  }
+  return { live, liveSessions }
+}
+
 function freeThePlaneWords(): string {
   return `\`${product.binaryName()} daemon stop\` asks the daemon that holds this home to leave (it answers over the control pipe from any Mercury build); if it does not answer, end its pid by hand, then start again`
 }

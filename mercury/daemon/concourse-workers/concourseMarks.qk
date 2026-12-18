@@ -1,0 +1,80 @@
+type PidFields = { pid?: int, procStart?: string }
+
+function markConcourseWorkerDelivery(runnerId: string) uses files, shell, clock, screen {
+  const now = clock.now()
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const rec = workers.get(runnerId)
+      if (rec != null && rec.endedAt == null) {
+        const activity = rec.activity
+        workers.set(runnerId, { ...rec, lastDeliveryAt: now, activity: { state: "working", subagents: activity == null ? 0 : activity.subagents, description: "working", lastTurnAt: activity == null ? null : activity.lastTurnAt }, crash: null, parkRefused: null })
+      }
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    screen.error(`[daemon] ${runnerId}: the delivery was not stamped on its session record: ${e.words}`)
+  }
+}
+
+function markConcourseWorkerTurnSettled(runnerId: string) uses files, shell, clock, screen {
+  const now = clock.now()
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const rec = workers.get(runnerId)
+      if (rec != null && rec.endedAt == null) {
+        const activity = rec.activity
+        workers.set(runnerId, { ...rec, lastTurnSettledAt: now, activity: concourseRecord.sessionActivityOf(false, null, activity == null ? 0 : activity.subagents, now) })
+      }
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    screen.error(`[daemon] ${runnerId}: the settled turn was not stamped on its session record, it reads as working until a later turn settles: ${e.words}`)
+  }
+}
+
+function markConcourseWorkerCrash(runnerId: string, reason: string, respawning: bool) uses files, shell, clock, screen {
+  const now = clock.now()
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const rec = workers.get(runnerId)
+      if (rec != null && rec.endedAt == null) {
+        workers.set(runnerId, { ...rec, crash: { at: now, reason, respawning }, restartReason: null })
+      }
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    screen.error(`[daemon] ${runnerId}: the crash was not stamped on its session record, the board does not show it: ${e.words}`)
+  }
+}
+
+function pidFieldsOf(pid: int | null, startToken: string | null): PidFields uses shell {
+  if (pid == null) {
+    return {}
+  }
+  const token = startToken ?? ownerWatch.getProcessStartInstant(pid)
+  if (token != null && token != "") {
+    return { pid, procStart: token }
+  }
+  return { pid }
+}
+
+function markConcourseWorkerRespawn(runnerId: string, pid: int, startInstant: string | null) uses files, shell, clock, screen {
+  const fields = pidFieldsOf(pid, startInstant)
+  const now = clock.now()
+  try {
+    concourseStore.updateConcourseWorkers(held => {
+      let workers = held
+      const rec = workers.get(runnerId)
+      if (rec != null && rec.endedAt == null) {
+        workers.set(runnerId, { ...rec, pid, procStart: fields.procStart, lastLiveAt: now })
+      }
+      return workers
+    })
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    concourseStore.rememberUnstampedRunnerPid(runnerId, fields)
+    screen.error(`[daemon] ${runnerId}: the respawned runner's pid ${pid} was not stamped on its session record, which still names the dead pid: ${e.words}`)
+  }
+}

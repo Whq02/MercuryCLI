@@ -1,0 +1,58 @@
+type ConcourseStopOutcome =
+  | { outcome: "applied", runnerId: string, acknowledged: bool }
+  | { outcome: "noop", reason: "already-stopped" }
+  | { outcome: "refused", reason: "unknown-session" | "no-kill-channel", detail?: string }
+
+function stopConcourseSession(sessionId: string, by: string, retired: concourseRecord.Retired | null): ConcourseStopOutcome uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  let out: ConcourseStopOutcome = { outcome: "refused", reason: "unknown-session" }
+  const now = clock.now()
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    for (const rec of workers.values()) {
+      if (rec.sessionId != sessionId || rec.endedAt != null) {
+        continue
+      }
+      if (rec.stoppedAt != null || rec.parkedAt != null) {
+        out = { outcome: "noop", reason: "already-stopped" }
+        return workers
+      }
+      if (workerIdentity.workerPidAlive(rec)) {
+        if (!roster.kill(rec.runnerId, "SIGTERM")) {
+          out = { outcome: "refused", reason: "no-kill-channel", detail: `worker ${rec.runnerId} has a live child (pid ${rec.pid ?? 0}) and no kill channel — record left live` }
+          return workers
+        }
+        if (rec.stopRequestedAt == null) {
+          workers.set(rec.runnerId, { ...rec, stopRequestedAt: now, stopRequestedBy: by, turnCutAt: now, turnCutBy: by, stopRequestedRetired: retired ?? rec.stopRequestedRetired })
+        }
+        out = { outcome: "applied", runnerId: rec.runnerId, acknowledged: false }
+        return workers
+      }
+      roster.kill(rec.runnerId, "SIGTERM")
+      workers.set(rec.runnerId, concourseRecord.stampStopped(rec, by, retired, now))
+      out = { outcome: "applied", runnerId: rec.runnerId, acknowledged: true }
+      return workers
+    }
+    return workers
+  })
+  return out
+}
+
+function completeRequestedStop(runnerId: string): bool uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const standing = concourseStore.readSessionWorkers().get(runnerId)
+  if (standing == null || standing.endedAt != null || standing.stoppedAt != null || standing.stopRequestedAt == null) {
+    return false
+  }
+  let completed = false
+  const now = clock.now()
+  concourseStore.updateConcourseWorkers(held => {
+    let workers = held
+    const rec = workers.get(runnerId)
+    if (rec == null || rec.endedAt != null || rec.stoppedAt != null || rec.stopRequestedAt == null || workerIdentity.workerPidAlive(rec)) {
+      return workers
+    }
+    workers.set(runnerId, concourseRecord.stampStopped(rec, rec.stopRequestedBy ?? "daemon", rec.stopRequestedRetired, now))
+    completed = true
+    return workers
+  })
+  return completed
+}

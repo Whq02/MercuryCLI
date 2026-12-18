@@ -18,6 +18,7 @@ const SESSION_RECORDS = "the session records"
 
 let lastPublished: Map<string, string> = new Map()
 let unread: Map<string, int> = new Map()
+let unstampedRunnerPids: Map<string, Map<string, concourseMarks.PidFields>> = new Map()
 
 function daemonHome(): string | null uses files, shell {
   const home = settings.home()
@@ -83,6 +84,38 @@ door function rememberPublished(path: string, text: string) {
 
 door function publishedBefore(path: string): string | null {
   return lastPublished.get(path)
+}
+
+door function rememberUnstampedRunnerPid(runnerId: string, fields: concourseMarks.PidFields) uses files, shell {
+  const dir = daemonHome()
+  if (fields.pid == null || dir == null) {
+    return
+  }
+  const path = concourseWorkersPath(dir)
+  let pending = unstampedRunnerPids.get(path) ?? new Map()
+  pending.set(runnerId, fields)
+  unstampedRunnerPids.set(path, pending)
+}
+
+door function rememberedRunnerPids(path: string): Map<string, concourseMarks.PidFields> {
+  return unstampedRunnerPids.get(path) ?? new Map()
+}
+
+door function forgetRememberedRunnerPids(path: string) {
+  unstampedRunnerPids.delete(path)
+}
+
+function stampRememberedRunnerPids(path: string, held: Map<string, concourseRecord.ConcourseWorkerRecordV1>): Map<string, concourseRecord.ConcourseWorkerRecordV1> uses shell, clock {
+  let workers = held
+  for (const [runnerId, fields] of rememberedRunnerPids(path)) {
+    const rec = workers.get(runnerId)
+    const pid = fields.pid
+    if (rec == null || rec.endedAt != null || pid == null || !ownerWatch.isProcessAlive(pid)) {
+      continue
+    }
+    workers.set(runnerId, { ...rec, pid, procStart: fields.procStart, lastLiveAt: clock.now() })
+  }
+  return workers
 }
 
 door function noteRefused(path: string): int {
@@ -169,7 +202,7 @@ function updateConcourseWorkers<D, F>(mutate: (workers: Map<string, concourseRec
   ensureDaemonHome(dir)
   const path = concourseWorkersPath(dir)
   return storeLock.withDaemonStoreLock(SESSION_RECORDS, path, () => {
-    const changed = mutate(freshWorkers(path))
+    const changed = mutate(stampRememberedRunnerPids(path, freshWorkers(path)))
     let next: Map<string, concourseRecord.ConcourseWorkerRecordV1> = new Map()
     for (const [runnerId, rec] of changed) {
       next.set(runnerId, settledActivity(rec))
@@ -177,6 +210,7 @@ function updateConcourseWorkers<D, F>(mutate: (workers: Map<string, concourseRec
     const text = publishedText(next)
     files.write(path, text)
     rememberPublished(path, text)
+    forgetRememberedRunnerPids(path)
     return next
   })
 }

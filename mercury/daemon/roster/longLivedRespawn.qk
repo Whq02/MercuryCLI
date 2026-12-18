@@ -1,0 +1,176 @@
+type LongLivedRespawnConfig = { maxRespawns: int, backoffBaseMs: int, backoffCapMs: int, healthyResetMs?: int, maxLifetimeCrashes?: int }
+
+type RespawnDecision =
+  | { action: "respawn", delayMs: int, respawns: int }
+  | { action: "degrade", reason: string, respawns: int }
+
+type RowUsage = { input_tokens: int, cache_creation_input_tokens: int, cache_read_input_tokens: int, output_tokens: int }
+
+type WireSpecView = { model: string, effort: string, pendingModel?: string, pendingEffort?: string }
+
+type WorkerBusyDecision = { busy: bool, basis: "turn" | "turn-capped" | "delivery-clock" }
+
+const DEFAULT_HEALTHY_RESET_MS = 300000
+
+const DEFAULT_MAX_LIFETIME_CRASHES = 20
+
+const DEFAULT_LONG_LIVED_CONFIG: LongLivedRespawnConfig = { maxRespawns: 5, backoffBaseMs: 1000, backoffCapMs: 60000, healthyResetMs: DEFAULT_HEALTHY_RESET_MS, maxLifetimeCrashes: DEFAULT_MAX_LIFETIME_CRASHES }
+
+const DEFAULT_RECONFIGURE_IDLE_MS = 15000
+
+const DEFAULT_MAX_TURN_MS = 1200000
+
+const ERROR_TEXT_CAP = 240
+
+const STDERR_TAIL_BYTES = 4096
+
+const SPACES = regex.compile("\\s+", "")
+
+function longLivedBackoffMs(respawns: int, cfg: LongLivedRespawnConfig): int {
+  const n = max(1, respawns)
+  if (n == 1) {
+    return 0
+  }
+  let delay = cfg.backoffBaseMs
+  let step = 1
+  while (step < n - 1 && delay < cfg.backoffCapMs) {
+    delay = delay * 2
+    step += 1
+  }
+  return min(cfg.backoffCapMs, delay)
+}
+
+function decideRespawn(respawns: int, cfg: LongLivedRespawnConfig, lifetimeCrashes: int | null): RespawnDecision {
+  const lifetimeCap = cfg.maxLifetimeCrashes ?? DEFAULT_MAX_LIFETIME_CRASHES
+  if (lifetimeCrashes != null && lifetimeCrashes > lifetimeCap) {
+    return { action: "degrade", reason: `long-lived worker exceeded ${lifetimeCap} lifetime crashes (slow crash-loop)`, respawns }
+  }
+  if (respawns > cfg.maxRespawns) {
+    return { action: "degrade", reason: `long-lived worker exceeded ${cfg.maxRespawns} respawns`, respawns }
+  }
+  return { action: "respawn", delayMs: longLivedBackoffMs(respawns, cfg), respawns }
+}
+
+function workerIsIdle(lastDeliveredAt: int | null, now: int, idleMs: int): bool {
+  return lastDeliveredAt == null || now - lastDeliveredAt > idleMs
+}
+
+function count(v: json.Value): int {
+  if (v == null) {
+    return 0
+  }
+  if (v.kind == "int") {
+    return v.int
+  }
+  if (v.kind == "decimal") {
+    const n = parseFloat(v.literal)
+    return isNaN(n) ? 0 : Math.floor(n)
+  }
+  return 0
+}
+
+function occupancyOfRow(row: json.Value): RowUsage | null {
+  if (!read.mainThreadStep(row)) {
+    return null
+  }
+  const usage = wirecore.at(row, "usage")
+  if (usage == null || usage.kind != "map") {
+    return null
+  }
+  const cached = count(wirecore.at(usage, "cached_input_tokens"))
+  const written = count(wirecore.at(usage, "cache_write_input_tokens"))
+  return {
+    input_tokens: max(0, count(wirecore.at(usage, "input_tokens")) - cached - written),
+    cache_creation_input_tokens: written,
+    cache_read_input_tokens: cached,
+    output_tokens: count(wirecore.at(usage, "output_tokens"))
+  }
+}
+
+function contextUsageOf(usage: RowUsage): dialog.Usage {
+  const input = usage.input_tokens + usage.cache_creation_input_tokens + usage.cache_read_input_tokens
+  return { input, output: usage.output_tokens, cached: usage.cache_read_input_tokens, reasoning: 0, total: input + usage.output_tokens, written: usage.cache_creation_input_tokens }
+}
+
+function deriveWireSpec(running: rosterTypes.RunningSpec | null, spec: rosterTypes.RunningSpec, pendingReconfigure: bool, reconfiguring: bool): WireSpecView {
+  const model = running == null ? spec.model : running.model
+  const effort = running == null ? spec.effort : running.effort
+  const owed = pendingReconfigure || reconfiguring
+  let view: WireSpecView = { model, effort }
+  if (owed && spec.model != model) {
+    view.pendingModel = spec.model
+  }
+  if (owed && spec.effort != effort) {
+    view.pendingEffort = spec.effort
+  }
+  return view
+}
+
+function getMaxTurnMs(env: string | null): int {
+  const n = int(env ?? "", 10)
+  return n != null && n > 0 ? n : DEFAULT_MAX_TURN_MS
+}
+
+function isOutcomeRow(row: json.Value): bool {
+  return read.isOutcome(row)
+}
+
+function isTurnOpenRow(row: json.Value): bool {
+  return read.turnOpened(row)
+}
+
+function errorTextOfOutcome(row: json.Value): string | null {
+  if (!read.isOutcome(row) || !read.outcomeFailed(row)) {
+    return null
+  }
+  let entries: string[] = [read.outcomeErrorText(row) ?? ""]
+  for (const v of wirecore.list(wirecore.at(row, "error"), "detail")) {
+    if (v != null && v.kind == "string") {
+      entries.push(v.string)
+    }
+  }
+  let listed: string[] = []
+  for (const entry of entries) {
+    const tidy = regex.replace(SPACES, entry, " ").trim()
+    if (tidy != "") {
+      listed.push(tidy)
+    }
+  }
+  const status = wirecore.at(row, "status")
+  const said = listed.length > 0 ? listed.join("; ") : `the turn ended ${status != null && status.kind == "string" ? status.string : "without an answer"}`
+  return said.slice(0, ERROR_TEXT_CAP)
+}
+
+function keepStderrTail(tail: string, chunk: string): string {
+  const joined = tail + chunk
+  return joined.length > STDERR_TAIL_BYTES ? joined.slice(joined.length - STDERR_TAIL_BYTES) : joined
+}
+
+function lastStderrLine(tail: string): string | null {
+  if (tail == "") {
+    return null
+  }
+  const lines = tail.split("\n")
+  let i = lines.length - 1
+  while (i >= 0) {
+    const line = lines[i].trim()
+    if (line != "") {
+      return line.slice(0, ERROR_TEXT_CAP)
+    }
+    i -= 1
+  }
+  return null
+}
+
+function decideWorkerBusy(turnActive: bool | null, turnStartedAt: int | null, now: int, lastDeliveredAt: int | null, idleMs: int, maxTurnMs: int): WorkerBusyDecision {
+  if (turnActive == true) {
+    if (turnStartedAt != null && now - turnStartedAt > maxTurnMs) {
+      return { busy: false, basis: "turn-capped" }
+    }
+    return { busy: true, basis: "turn" }
+  }
+  if (turnActive == false) {
+    return { busy: false, basis: "turn" }
+  }
+  return { busy: !workerIsIdle(lastDeliveredAt, now, idleMs), basis: "delivery-clock" }
+}

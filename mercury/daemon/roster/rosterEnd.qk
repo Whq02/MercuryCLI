@@ -1,0 +1,69 @@
+type RunnerEnd = "close-input" | "term" | "kill"
+
+const RUNNER_ASK_BOUND_MS = 5000
+
+function supportsGracefulSigterm(): bool uses files {
+  return files.system() != "windows"
+}
+
+function plainSignal(signal: string): string {
+  return signal.startsWith("SIG") ? signal.slice(3) : signal
+}
+
+function decideRunnerEnd(signal: string, longLived: bool, turnActive: bool, waitingOnAgents: int, inputOpen: bool, graceful: bool): RunnerEnd {
+  if (!longLived || plainSignal(signal) != "TERM") {
+    return "kill"
+  }
+  if (graceful) {
+    return "term"
+  }
+  return !turnActive && waitingOnAgents == 0 && inputOpen ? "close-input" : "kill"
+}
+
+function killGroup(child: int, pid: int, signal: string) uses shell {
+  if (plainSignal(signal) == "KILL" || pid <= 0) {
+    shell.stop(child)
+    return
+  }
+  shell.signal(0 - pid, plainSignal(signal))
+}
+
+function endChild(short: string, child: int, pid: int, longLived: bool, turnActive: bool, waiting: int, signal: string) uses files, shell, screen, network, clock, random, secrets {
+  if (roster.askStanding(short)) {
+    if (plainSignal(signal) == "TERM") {
+      return
+    }
+    roster.dropAsked(short, child)
+  }
+  const verdict = decideRunnerEnd(signal, longLived, turnActive, waiting, !runnerConnection.closed(short), supportsGracefulSigterm())
+  if (verdict == "kill") {
+    killGroup(child, pid, signal)
+    return
+  }
+  roster.noteAsked(short, child)
+  boundAsk(short, child)
+  if (verdict == "term") {
+    killGroup(child, pid, signal)
+    return
+  }
+  rosterSpawn.log(`[daemon] kill(${short}): the runner is idle, so its input is ended and it ends itself; its tree is killed if it stands after the bound`)
+  runnerConnection.close(short, "the runner's input was ended")
+}
+
+door function boundAsk(short: string, child: int): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn killAfterBound(short, child))
+}
+
+function killAfterBound(short: string, child: int): int uses shell, clock {
+  clock.sleep(RUNNER_ASK_BOUND_MS)
+  if (roster.dropAsked(short, child) && !roster.childExitedNow(short, child)) {
+    shell.stop(child)
+  }
+  return 0
+}
+
+function askedSettled() uses clock {
+  while (roster.askedCount() > 0 || roster.stopsStanding() > 0) {
+    clock.sleep(20)
+  }
+}

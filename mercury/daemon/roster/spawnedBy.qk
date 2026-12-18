@@ -1,0 +1,21 @@
+type CwdGate =
+  | { kind: "ok" }
+  | { kind: "no", reason: string }
+
+const SPAWNED_BY_ENV = "MERCURY_SPAWNED_BY"
+
+function spawnedByStamp(kind: string, id: string): string uses shell {
+  return `${kind}:${id}#${shell.self()}`
+}
+
+function assertSpawnCwd(cwd: string): CwdGate uses files {
+  if (cwd == "") {
+    return { kind: "ok" }
+  }
+  try {
+    files.stat(cwd)
+    return { kind: "ok" }
+  } catch (e: NotFound | Denied) {
+    return { kind: "no", reason: `spawn cwd does not exist: ${cwd}` }
+  }
+}

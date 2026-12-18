@@ -1,0 +1,122 @@
+type RosterState = "spawning" | "running" | "retiring" | "settled" | "crashed"
+
+type DispatchSource = "user" | "cron" | "dispatch"
+
+type DispatchBody = { short?: string, prompt: string, cwd?: string, source?: DispatchSource, model?: string, workflow?: string }
+
+type RosterEntry = {
+  short: string,
+  sessionId: string,
+  prompt: string,
+  source: DispatchSource,
+  state: RosterState,
+  pid?: int,
+  startedAt: int,
+  cliVersion: string,
+  outcome?: string,
+  via?: string,
+  cwd?: string,
+  worktree?: string
+}
+
+type SeatPause = { why: string, words: string, resumesAtMs?: int }
+
+type RunningSpec = { model: string, effort: string }
+
+type LongLivedSeat = {
+  spec: headlessRun.RunnerChildSpec,
+  cfg: longLivedRespawn.LongLivedRespawnConfig,
+  respawns: int,
+  lifetimeCrashes: int,
+  lastSpawnAt: int,
+  intentionalStop: bool,
+  respawnDue?: int,
+  reconfiguring?: bool,
+  pendingReconfigure?: bool,
+  lastDeliveredAt?: int,
+  contextPct?: int,
+  turnActive?: bool,
+  turnStartedAt?: int,
+  waitingOnAgents?: int,
+  turnEdges: int,
+  seenDispatchIds: string[],
+  clearInFlight?: bool,
+  spawnGeneration: int,
+  startInstant?: string,
+  lastErrorText?: string,
+  stderrTail: string,
+  connected: bool,
+  stormNotified?: bool,
+  running?: RunningSpec,
+  paused?: SeatPause,
+  ready?: bool,
+  claimedAt?: int,
+  claimedSession?: string,
+  crashedAt?: int
+}
+
+type WorkerHandle = { entry: RosterEntry, child: int, childExited: bool, longLived?: LongLivedSeat, releasing: bool, stopping: bool }
+
+type RosterOptions = {
+  dir: string,
+  maxInflight: int,
+  onDegraded: ((reason: string, short: string | null) => void uses files, shell, screen, network, clock, random, secrets) | null,
+  onIdle: ((short: string) => void uses files, shell, screen, network, clock, random, secrets) | null,
+  onRow: ((short: string, row: json.Value) => void uses files, shell, screen, network, clock, random, secrets) | null,
+  onApplied: ((short: string, params: json.Value) => void uses files, shell, screen, network, clock, random, secrets) | null,
+  onChildRelaunched: ((short: string, pid: int) => void uses files, shell, screen, network, clock, random, secrets) | null,
+  onChildReady: ((short: string) => void uses files, shell, screen, network, clock, random, secrets) | null,
+  onChildCrashed: ((short: string) => void uses files, shell, screen, network, clock, random, secrets) | null,
+  onAsk: ((short: string, params: json.Value, requestId: int) => json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError) | null,
+  onScheduleEdit: ((short: string, params: json.Value) => json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError) | null,
+  onCloudSeatAsk: ((short: string, params: json.Value, requestId: int) => json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError) | null
+}
+
+type DispatchOutcome = { ok: bool, short: string, pid?: int, via?: string, code?: "EALIVE" | "ENOCONN", error?: string }
+
+type WirePause = { why: string, words: string, resumesAtMs?: int }
+
+type WireRosterEntry = {
+  warm?: bool,
+  short: string,
+  sessionId: string,
+  prompt: string,
+  source: DispatchSource,
+  state: string,
+  pid?: int,
+  startedAt: int,
+  cliVersion: string,
+  outcome?: string,
+  via?: string,
+  turnStartedAt?: int,
+  turnOpenedAt?: int,
+  model?: string,
+  effort?: string,
+  pendingModel?: string,
+  pendingEffort?: string,
+  respawns?: int,
+  contextPct?: int,
+  busy?: bool,
+  turnActive?: bool,
+  turnElapsedMs?: int,
+  cwd?: string,
+  worktree?: string,
+  paused?: WirePause,
+  maxRespawns?: int,
+  ready?: bool,
+  spawnedAt?: int,
+  crashedAt?: int,
+  lastError?: string
+}
+
+type RosterPresence = { alive: bool, present: bool, ready: bool }
+
+type LiveWorkerFact = { short: string, kind: "long-lived" | "one-shot", purpose: string, pid?: int }
+
+type RespawnState = { degraded: bool, reason: string }
+
+type Registered = { ok: bool, pid?: int, error?: string, startInstant?: string }
+
+type Reconfigured = { ok: bool, respawned: bool, pending: bool, error?: string, note?: string }
+
+type SeatClaimPatch = { sessionId: string, model: string, modelSignOuts?: int, effort: string, respawnExtraArgv: string[], permissionMode: string, permissionModeTyped: bool }
