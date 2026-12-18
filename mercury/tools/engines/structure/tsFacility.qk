@@ -1,0 +1,406 @@
+const SOURCE_EXTENSIONS = [".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"]
+const PLAIN_TYPESCRIPT = [".ts", ".mts", ".cts"]
+const DECLARATION_TYPES = ["function_declaration", "generator_function_declaration", "function_signature", "class_declaration", "abstract_class_declaration", "interface_declaration", "type_alias_declaration", "enum_declaration", "module", "internal_module", "lexical_declaration", "variable_declaration", "import_alias"]
+const UNNAMED_TYPES = ["program", "class_body", "enum_body", "interface_body", "arguments", "formal_parameters", "type_annotation", "else_clause", "finally_clause", "class_heritage", "type_arguments", "type_parameters", "comment"]
+const WORD_TYPES = ["identifier", "property_identifier", "type_identifier", "shorthand_property_identifier"]
+
+const KIND_NAMES: Map<string, string> = {
+  variable_declarator: "VariableDeclaration",
+  function_declaration: "FunctionDeclaration",
+  generator_function_declaration: "FunctionDeclaration",
+  function_signature: "FunctionDeclaration",
+  class_declaration: "ClassDeclaration",
+  abstract_class_declaration: "ClassDeclaration",
+  interface_declaration: "InterfaceDeclaration",
+  type_alias_declaration: "TypeAliasDeclaration",
+  enum_declaration: "EnumDeclaration",
+  module: "ModuleDeclaration",
+  internal_module: "ModuleDeclaration",
+  import_alias: "ImportEqualsDeclaration",
+  abstract_method_signature: "MethodDeclaration",
+  pair: "PropertyAssignment",
+  shorthand_property_identifier: "ShorthandPropertyAssignment",
+  string: "StringLiteral",
+  number: "FirstLiteralToken",
+  jsx_self_closing_element: "JsxSelfClosingElement",
+  jsx_closing_element: "JsxClosingElement",
+  jsx_expression: "JsxExpression",
+  jsx_attribute: "JsxAttribute",
+  jsx_text: "JsxText",
+  arrow_function: "ArrowFunction",
+  expression_statement: "ExpressionStatement",
+  parenthesized_expression: "ParenthesizedExpression",
+  object: "ObjectLiteralExpression",
+  array: "ArrayLiteralExpression",
+  member_expression: "PropertyAccessExpression",
+  subscript_expression: "ElementAccessExpression",
+  new_expression: "NewExpression",
+  await_expression: "AwaitExpression",
+  yield_expression: "YieldExpression",
+  binary_expression: "BinaryExpression",
+  assignment_expression: "BinaryExpression",
+  augmented_assignment_expression: "BinaryExpression",
+  sequence_expression: "BinaryExpression",
+  ternary_expression: "ConditionalExpression",
+  template_substitution: "TemplateSpan",
+  as_expression: "AsExpression",
+  satisfies_expression: "SatisfiesExpression",
+  non_null_expression: "NonNullExpression",
+  type_assertion: "TypeAssertionExpression",
+  return_statement: "ReturnStatement",
+  if_statement: "IfStatement",
+  for_statement: "ForStatement",
+  while_statement: "WhileStatement",
+  do_statement: "DoStatement",
+  try_statement: "TryStatement",
+  catch_clause: "CatchClause",
+  throw_statement: "ThrowStatement",
+  switch_statement: "SwitchStatement",
+  switch_body: "CaseBlock",
+  switch_case: "CaseClause",
+  switch_default: "DefaultClause",
+  labeled_statement: "LabeledStatement",
+  public_field_definition: "PropertyDeclaration",
+  class_static_block: "ClassStaticBlockDeclaration",
+  decorator: "Decorator",
+  property_signature: "PropertySignature",
+  object_type: "TypeLiteral",
+  union_type: "UnionType",
+  intersection_type: "IntersectionType",
+  literal_type: "LiteralType",
+  generic_type: "TypeReference",
+  array_type: "ArrayType",
+  tuple_type: "TupleType",
+  function_type: "FunctionType",
+  parenthesized_type: "ParenthesizedType",
+  conditional_type: "ConditionalType",
+  enum_assignment: "EnumMember",
+  required_parameter: "Parameter",
+  optional_parameter: "Parameter",
+  import_clause: "ImportClause",
+  named_imports: "NamedImports",
+  namespace_import: "NamespaceImport",
+  import_specifier: "ImportSpecifier",
+  export_clause: "NamedExports",
+  namespace_export: "NamespaceExport",
+  export_specifier: "ExportSpecifier",
+  extends_clause: "HeritageClause",
+  implements_clause: "HeritageClause",
+  object_pattern: "ObjectBindingPattern",
+  array_pattern: "ArrayBindingPattern",
+  pair_pattern: "BindingElement",
+  computed_property_name: "ComputedPropertyName",
+  identifier: "Identifier",
+  property_identifier: "Identifier",
+  type_identifier: "Identifier",
+  private_property_identifier: "PrivateIdentifier"
+}
+
+type ParsedSource = { tree: treesitter.Tree, parseErrors: string[] }
+
+function extname(fileName: string): string {
+  const base = fileName.slice(fileName.lastIndexOf("/") + 1)
+  const dot = base.lastIndexOf(".")
+  return dot <= 0 ? "" : base.slice(dot).toLowerCase()
+}
+
+function isSupportedSourceFile(fileName: string): bool {
+  return SOURCE_EXTENSIONS.includes(extname(fileName))
+}
+
+function parseSource(mut engine: grammarFacility.LoadedEngine, fileName: string, text: string): ParsedSource fails grammarFacility.Unavailable {
+  const grammar = PLAIN_TYPESCRIPT.includes(extname(fileName)) ? "typescript" : "tsx"
+  const lang = grammarFacility.languageByName(grammar)
+  if (lang == null) {
+    fail grammarFacility.Unavailable { note: `no ${grammar} grammar in the packaged tree-sitter set \u{2014} structural queries need one` }
+  }
+  const parsed = grammarFacility.parsePolyglot(engine, lang, text, false)
+  return { tree: parsed.tree, parseErrors: parsed.parseErrors }
+}
+
+function field(tree: treesitter.Tree, i: int, name: string): int {
+  for (const c of tree.nodes[i].children) {
+    if (tree.nodes[c].field == name) {
+      return c
+    }
+  }
+  return -1
+}
+
+function token(tree: treesitter.Tree, i: int, shape: string): int {
+  for (const c of tree.nodes[i].children) {
+    if (!tree.nodes[c].named && tree.nodes[c].type == shape) {
+      return c
+    }
+  }
+  return -1
+}
+
+function childOfType(tree: treesitter.Tree, i: int, shape: string): int {
+  for (const c of tree.nodes[i].children) {
+    if (tree.nodes[c].named && tree.nodes[c].type == shape) {
+      return c
+    }
+  }
+  return -1
+}
+
+function textOf(tree: treesitter.Tree, i: int): string {
+  return tree.text.slice(tree.nodes[i].start, tree.nodes[i].end)
+}
+
+function carried(tree: treesitter.Tree, i: int): int {
+  for (const c of tree.nodes[i].children) {
+    if (DECLARATION_TYPES.includes(tree.nodes[c].type)) {
+      return c
+    }
+  }
+  return -1
+}
+
+function defaultDeclaration(tree: treesitter.Tree, i: int): bool {
+  const n = tree.nodes[i]
+  if (n.field != "value" || n.parent < 0 || tree.nodes[n.parent].type != "export_statement") {
+    return false
+  }
+  return (n.type == "class" || n.type == "function_expression" || n.type == "generator_function") && token(tree, n.parent, "default") >= 0
+}
+
+function carrier(tree: treesitter.Tree, i: int): int {
+  const n = tree.nodes[i]
+  if (n.parent < 0) {
+    return -1
+  }
+  const p = tree.nodes[n.parent]
+  if (p.type == "export_statement" && (n.field == "declaration" || defaultDeclaration(tree, i))) {
+    return n.parent
+  }
+  if (p.type == "ambient_declaration" && carried(tree, n.parent) == i) {
+    return n.parent
+  }
+  return -1
+}
+
+function outermost(tree: treesitter.Tree, i: int): int {
+  let at = i
+  while (true) {
+    const up = carrier(tree, at)
+    if (up < 0) {
+      return at
+    }
+    at = up
+  }
+  return at
+}
+
+function exported(tree: treesitter.Tree, i: int): bool {
+  let at = i
+  while (true) {
+    const up = carrier(tree, at)
+    if (up < 0) {
+      return false
+    }
+    if (tree.nodes[up].type == "export_statement") {
+      return true
+    }
+    at = up
+  }
+  return false
+}
+
+function pascal(shape: string): string {
+  let out = ""
+  for (const part of shape.split("_")) {
+    out += part.slice(0, 1).toUpperCase() + part.slice(1)
+  }
+  return out
+}
+
+function substituted(tree: treesitter.Tree, i: int): bool {
+  return childOfType(tree, i, "template_substitution") >= 0 || childOfType(tree, i, "template_type") >= 0
+}
+
+function kindOf(tree: treesitter.Tree, i: int): string {
+  const n = tree.nodes[i]
+  if (!n.named || UNNAMED_TYPES.includes(n.type)) {
+    return ""
+  }
+  const parent = n.parent < 0 ? "" : tree.nodes[n.parent].type
+  if (n.type == "export_statement") {
+    const value = field(tree, i, "value")
+    if (field(tree, i, "declaration") >= 0 || (value >= 0 && defaultDeclaration(tree, value))) {
+      return ""
+    }
+    if (value >= 0 || token(tree, i, "=") >= 0) {
+      return "ExportAssignment"
+    }
+    return token(tree, i, "namespace") >= 0 ? "NamespaceExportDeclaration" : "ExportDeclaration"
+  }
+  if (n.type == "ambient_declaration") {
+    return carried(tree, i) >= 0 ? "" : "ModuleDeclaration"
+  }
+  if (n.type == "class") {
+    return defaultDeclaration(tree, i) ? "ClassDeclaration" : "ClassExpression"
+  }
+  if (n.type == "function_expression" || n.type == "generator_function") {
+    return defaultDeclaration(tree, i) ? "FunctionDeclaration" : "FunctionExpression"
+  }
+  if (n.type == "lexical_declaration" || n.type == "variable_declaration") {
+    return parent == "for_statement" ? "VariableDeclarationList" : "FirstStatement"
+  }
+  if (n.type == "method_definition") {
+    if (token(tree, i, "get") >= 0) {
+      return "GetAccessor"
+    }
+    if (token(tree, i, "set") >= 0) {
+      return "SetAccessor"
+    }
+    const name = field(tree, i, "name")
+    return parent == "class_body" && name >= 0 && textOf(tree, name) == "constructor" ? "Constructor" : "MethodDeclaration"
+  }
+  if (n.type == "method_signature") {
+    return parent == "class_body" ? "MethodDeclaration" : "MethodSignature"
+  }
+  if (n.type == "call_expression") {
+    const args = field(tree, i, "arguments")
+    return args >= 0 && tree.nodes[args].type == "template_string" ? "TaggedTemplateExpression" : "CallExpression"
+  }
+  if (n.type == "import_statement") {
+    return childOfType(tree, i, "import_require_clause") >= 0 ? "ImportEqualsDeclaration" : "ImportDeclaration"
+  }
+  if (n.type == "template_string") {
+    return substituted(tree, i) ? "TemplateExpression" : "FirstTemplateToken"
+  }
+  if (n.type == "template_literal_type") {
+    return substituted(tree, i) ? "TemplateLiteralType" : "FirstTemplateToken"
+  }
+  if (n.type == "jsx_element") {
+    const open = field(tree, i, "open_tag")
+    return open >= 0 && field(tree, open, "name") < 0 ? "JsxFragment" : "JsxElement"
+  }
+  if (n.type == "jsx_opening_element") {
+    return field(tree, i, "name") < 0 ? "JsxOpeningFragment" : "JsxOpeningElement"
+  }
+  if (n.type == "statement_block") {
+    return parent == "module" || parent == "internal_module" || parent == "ambient_declaration" ? "ModuleBlock" : "Block"
+  }
+  if (n.type == "for_in_statement") {
+    const operator = field(tree, i, "operator")
+    return operator >= 0 && textOf(tree, operator) == "of" ? "ForOfStatement" : "ForInStatement"
+  }
+  if (n.type == "unary_expression") {
+    const operator = field(tree, i, "operator")
+    const word = operator < 0 ? "" : textOf(tree, operator)
+    return word == "typeof" ? "TypeOfExpression" : word == "void" ? "VoidExpression" : word == "delete" ? "DeleteExpression" : "PrefixUnaryExpression"
+  }
+  if (n.type == "update_expression") {
+    return n.children.length > 0 && tree.nodes[n.children[0]].field == "operator" ? "PrefixUnaryExpression" : "PostfixUnaryExpression"
+  }
+  if (n.type == "spread_element") {
+    return parent == "object" ? "SpreadAssignment" : "SpreadElement"
+  }
+  return KIND_NAMES.get(n.type) ?? pascal(n.type)
+}
+
+function ancestorKinds(tree: treesitter.Tree, i: int): string[] {
+  const n = tree.nodes[i]
+  if (n.type == "lexical_declaration" || n.type == "variable_declaration") {
+    return n.parent >= 0 && tree.nodes[n.parent].type == "for_statement" ? ["VariableDeclarationList"] : ["FirstStatement", "VariableDeclarationList"]
+  }
+  if (n.type == "jsx_attribute") {
+    return ["JsxAttributes", "JsxAttribute"]
+  }
+  const kind = kindOf(tree, i)
+  return kind == "" ? [] : [kind]
+}
+
+function hex(c: string): int {
+  const at = "0123456789abcdef".indexOf(c.toLowerCase())
+  return c == "" ? -1 : at
+}
+
+function encoded(point: int): string {
+  if (point < 0x80) {
+    return String.fromCharCode(point)
+  }
+  if (point < 0x800) {
+    return String.fromCharCode(...[0xc0 | (point >> 6), 0x80 | (point & 63)])
+  }
+  if (point < 0x10000) {
+    return String.fromCharCode(...[0xe0 | (point >> 12), 0x80 | ((point >> 6) & 63), 0x80 | (point & 63)])
+  }
+  return String.fromCharCode(...[0xf0 | (point >> 18), 0x80 | ((point >> 12) & 63), 0x80 | ((point >> 6) & 63), 0x80 | (point & 63)])
+}
+
+function hexRun(text: string, from: int, count: int): int {
+  let value = 0
+  for (let k = 0; k < count; k += 1) {
+    const digit = hex(text.slice(from + k, from + k + 1))
+    if (digit < 0) {
+      return -1
+    }
+    value = value * 16 + digit
+  }
+  return value
+}
+
+function cooked(literal: string): string {
+  const body = literal.slice(1, literal.length - 1)
+  if (!body.includes("\\")) {
+    return body
+  }
+  let out = ""
+  let i = 0
+  while (i < body.length) {
+    const c = body.slice(i, i + 1)
+    if (c != "\\" || i + 1 >= body.length) {
+      out += c
+      i += 1
+      continue
+    }
+    const e = body.slice(i + 1, i + 2)
+    i += 2
+    if (e == "n") {
+      out += "\n"
+    } else if (e == "t") {
+      out += "\t"
+    } else if (e == "r") {
+      out += "\r"
+    } else if (e == "b") {
+      out += "\u{8}"
+    } else if (e == "f") {
+      out += "\u{c}"
+    } else if (e == "v") {
+      out += "\u{b}"
+    } else if (e == "0") {
+      out += "\u{0}"
+    } else if (e == "x" && hexRun(body, i, 2) >= 0) {
+      out += encoded(hexRun(body, i, 2))
+      i += 2
+    } else if (e == "u" && body.slice(i, i + 1) == "{") {
+      const close = body.indexOf("}", i)
+      const point = close < 0 ? -1 : hexRun(body, i + 1, close - i - 1)
+      if (point >= 0) {
+        out += encoded(point)
+        i = close + 1
+      } else {
+        out += e
+      }
+    } else if (e == "u" && hexRun(body, i, 4) >= 0) {
+      let point = hexRun(body, i, 4)
+      i += 4
+      if (point >= 0xd800 && point < 0xdc00 && body.slice(i, i + 2) == "\\u" && hexRun(body, i + 2, 4) >= 0xdc00) {
+        point = 0x10000 + ((point - 0xd800) << 10) + (hexRun(body, i + 2, 4) - 0xdc00)
+        i += 6
+      }
+      out += encoded(point)
+    } else if (e == "\r") {
+      if (body.slice(i, i + 1) == "\n") {
+        i += 1
+      }
+    } else if (e != "\n") {
+      out += e
+    }
+  }
+  return out
+}

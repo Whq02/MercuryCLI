@@ -1,0 +1,148 @@
+const QUERY_RING = 16
+const PREVIEW_RING = 16
+const OWNER_CAP = 32
+const EVICTED_CAP = 128
+
+type OwnerStructure = { queries: Map<string, structureContracts.StructureQueryResult>, queryOrder: string[], previews: Map<string, structureContracts.StructurePreview>, previewOrder: string[], evicted: string[] }
+
+let byOwner: Map<string, OwnerStructure> = new Map()
+let installed = false
+
+function fresh(): OwnerStructure {
+  return { queries: new Map(), queryOrder: [], previews: new Map(), previewOrder: [], evicted: [] }
+}
+
+function dropped(evicted: string[], id: string): string[] {
+  const all = evicted.includes(id) ? evicted : evicted.concat([id])
+  return all.length > EVICTED_CAP ? all.slice(all.length - EVICTED_CAP) : all
+}
+
+door function rememberQuery(owner: string, result: structureContracts.StructureQueryResult) {
+  let o = byOwner.get(owner) ?? fresh()
+  if (!o.queries.has(result.id)) {
+    o.queryOrder.push(result.id)
+  }
+  o.queries.set(result.id, result)
+  while (o.queryOrder.length > QUERY_RING) {
+    const id = o.queryOrder[0]
+    o.queryOrder = o.queryOrder.slice(1)
+    o.queries.delete(id)
+    o.evicted = dropped(o.evicted, id)
+  }
+  while (!byOwner.has(owner) && byOwner.size >= OWNER_CAP) {
+    byOwner.delete(byOwner.keys()[0])
+  }
+  byOwner.set(owner, o)
+}
+
+door function getQuery(owner: string, id: string): structureContracts.StructureQueryResult | null {
+  const o = byOwner.get(owner)
+  return o == null ? null : o.queries.get(id)
+}
+
+door function claimInstall(): bool {
+  if (installed) {
+    return false
+  }
+  installed = true
+  return true
+}
+
+door function keepPreview(owner: string, preview: structureContracts.StructurePreview) {
+  let o = byOwner.get(owner) ?? fresh()
+  if (!o.previews.has(preview.id)) {
+    o.previewOrder.push(preview.id)
+  }
+  o.previews.set(preview.id, preview)
+  while (o.previewOrder.length > PREVIEW_RING) {
+    const id = o.previewOrder[0]
+    o.previewOrder = o.previewOrder.slice(1)
+    o.previews.delete(id)
+    o.evicted = dropped(o.evicted, id)
+  }
+  while (!byOwner.has(owner) && byOwner.size >= OWNER_CAP) {
+    byOwner.delete(byOwner.keys()[0])
+  }
+  byOwner.set(owner, o)
+}
+
+function rememberPreview(owner: string, preview: structureContracts.StructurePreview) {
+  if (claimInstall()) {
+    receipts.subscribeChangeReceipts(backref)
+  }
+  keepPreview(owner, preview)
+}
+
+door function getPreview(owner: string, id: string): structureContracts.StructurePreview | null {
+  const o = byOwner.get(owner)
+  return o == null ? null : o.previews.get(id)
+}
+
+door function replacePreview(owner: string, next: structureContracts.StructurePreview): bool {
+  let o = byOwner.get(owner)
+  if (o == null || !o.previews.has(next.id)) {
+    return false
+  }
+  o.previews.set(next.id, next)
+  byOwner.set(owner, o)
+  return true
+}
+
+function setPreviewState(owner: string, id: string, state: structureContracts.PreviewState, note: string | null): structureContracts.StructurePreview | null {
+  const cur = getPreview(owner, id)
+  if (cur == null) {
+    return null
+  }
+  const next: structureContracts.StructurePreview = note == null ? { ...cur, state } : { ...cur, state, note }
+  replacePreview(owner, next)
+  return next
+}
+
+door function listQueries(owner: string): structureContracts.StructureQueryResult[] {
+  const o = byOwner.get(owner)
+  if (o == null) {
+    return []
+  }
+  let out: structureContracts.StructureQueryResult[] = []
+  for (const id of o.queryOrder) {
+    const q = o.queries.get(id)
+    if (q != null) {
+      out.push(q)
+    }
+  }
+  return out
+}
+
+door function listPreviews(owner: string): structureContracts.StructurePreview[] {
+  const o = byOwner.get(owner)
+  if (o == null) {
+    return []
+  }
+  let out: structureContracts.StructurePreview[] = []
+  for (const id of o.previewOrder) {
+    const p = o.previews.get(id)
+    if (p != null) {
+      out.push(p)
+    }
+  }
+  return out
+}
+
+door function structureIdExpired(owner: string, id: string): bool {
+  const o = byOwner.get(owner)
+  return o != null && o.evicted.includes(id)
+}
+
+function backref(receipt: changeContracts.ChangeReceipt) {
+  if (receipt.effect.operation != "structure.apply") {
+    return
+  }
+  const previewId = wirecore.text(receipt.effect.details ?? null, "previewId")
+  if (previewId == "") {
+    return
+  }
+  const preview = getPreview(receipt.owner, previewId)
+  if (preview != null) {
+    replacePreview(receipt.owner, { ...preview, receiptRef: `mercury://receipt/${receipt.id}`, transactionRef: `mercury://transaction/txn-${receipt.id}` })
+  }
+}
