@@ -717,6 +717,82 @@ function restoreStaged(root: string, chosenFiles: string[]): IndexOp uses files,
   return { ok: true, detail: `unstaged (working copy untouched): ${chosenFiles.join(", ")}`, reason: "" }
 }
 
+const SIDES_HELD: Map<string, string> = { DD: "base", AU: "ours", UD: "base ours", UA: "theirs", DU: "base theirs", AA: "ours theirs" }
+
+function leadHex(text: string, width: int): string {
+  return transactionPlane.hex(text.slice(0, width).bytes())
+}
+
+function resolveConflict(owner: string, root: string, path: string, take: string, content: string | null): IndexOp uses files, shell, clock, random {
+  const read = observe.gitStatus(root)
+  const status = read.status
+  if (status == null) {
+    return refusedIndex(read.unavailable?.note ?? "")
+  }
+  let entry: gitGraphContracts.GitFileState | null = null
+  for (const f of status.files) {
+    if (f.path == path && f.kind == "unmerged") {
+      entry = f
+    }
+  }
+  if (entry == null) {
+    return refusedIndex(`'${path}' is not an unmerged conflict here`)
+  }
+  const wide = take == "base" || take == "both"
+  if (wide) {
+    const held = SIDES_HELD.get(`${entry.staged}${entry.unstaged}`)
+    if (held != null) {
+      for (const side of take == "base" ? ["base"] : ["ours", "theirs"]) {
+        if (!held.split(" ").includes(side)) {
+          return refusedIndex(`'${path}' has no ${side} version in this conflict — nothing written`)
+        }
+      }
+    }
+  }
+  const env = subprocessEnv.subprocessEnv(false)
+  const target = paths.join(filesPath.style(), root, path)
+  let fault = ""
+  if (wide) {
+    let pieces: string[] = []
+    for (const n of take == "base" ? [1] : [2, 3]) {
+      const side = ran(root, ["cat-file", "--filters", `--path=${path}`, `:${n}:${path}`], env, null)
+      if (side.status != 0) {
+        fault = side.message
+      }
+      pieces.push(side.stdout)
+    }
+    if (fault == "" && pieces.length == 2) {
+      const declared = (observe.tryGit(root, ["check-attr", "-z", "working-tree-encoding", "--", path]) ?? "").split("\u{0}")
+      const encoding = declared.length > 2 ? declared[2] : ""
+      const width = encoding.includes("32") ? 4 : encoding.includes("16") ? 2 : 0
+      if (width > 0 && leadHex(pieces[0], width) == leadHex(pieces[1], width) && (width == 4 ? ["0000feff", "fffe0000"] : ["feff", "fffe"]).includes(leadHex(pieces[0], width))) {
+        pieces[1] = pieces[1].slice(width)
+      }
+    }
+    if (fault == "") {
+      files.write(target, pieces.join("")) catch {
+        fault = `EACCES: permission denied, open '${target}'`
+      }
+    }
+  } else if (take != "") {
+    const checked = ran(root, ["checkout", take == "ours" ? "--ours" : "--theirs", "--", path], env, null)
+    fault = checked.status == 0 ? "" : checked.message
+  } else {
+    files.write(target, content ?? "") catch {
+      fault = `EACCES: permission denied, open '${target}'`
+    }
+  }
+  if (fault == "") {
+    const added = ran(root, ["add", "--", path], env, null)
+    fault = added.status == 0 ? "" : added.message
+  }
+  if (fault != "") {
+    return refusedIndex(`resolve failed: ${fault.slice(0, 200)}`)
+  }
+  const ev = evidencePlane.recordCanonicalEvidence({ owner, kind: "change", origin: "observed", claim: `conflict '${path}' resolved (${take != "" ? take : "explicit content"}) and staged`, refs: ["mercury://git/status"] })
+  return { ok: true, detail: [`resolved '${path}' — staged; evidence mercury://evidence/${ev.id}`, ...spawnArgs.gitFilterSkipMessages(root)].join("\n"), reason: "" }
+}
+
 function verifyPlan(owner: string, root: string, planId: string): string uses files, shell {
   const plan = getPlan(owner, planId)
   if (plan == null) {
