@@ -123,7 +123,7 @@ function glob(filePattern: string, cwd: string, limit: int, offset: int, seat: s
   }
   let readableMatches: string[] = []
   for (const file of matchAnswer.lines) {
-    if (!rules.active() || !tools.unreadable(file, seat)) {
+    if (!ruleBook.active() || !tools.unreadable(file, seat)) {
       readableMatches.push(file)
     }
   }

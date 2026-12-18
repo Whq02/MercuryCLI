@@ -1,2 +1,7 @@
 src/permissions/rules/getNextPermissionMode.ts -> mercury/permissions/rules/getNextPermissionMode.qk
 src/permissions/rules/permissionMode.ts -> mercury/permissions/rules/permissionMode.qk
+src/permissions/rules/permissions.ts -> mercury/permissions/rules/permissions.qk
+src/permissions/rules/PermissionRule.ts -> mercury/permissions/rules/permissions.qk (folded)
+src/permissions/rules/permissionResult.ts -> mercury/permissions/rules/permissionResult.qk
+src/permissions/rules/permissionRuleParser.ts -> mercury/permissions/rules/permissionRuleParser.qk
+src/permissions/rules/ruleBraces.ts -> mercury/permissions/rules/ruleBraces.qk

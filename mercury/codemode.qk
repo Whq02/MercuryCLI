@@ -63,7 +63,7 @@ function make(image: string, text: string, target: schema.Target): string uses f
     if (!HANDED.includes(door)) {
       return refused(door)
     }
-    const refusal = rules.judge("door", door)
+    const refusal = ruleBook.judge("door", door)
     if (refusal != "") {
       return refusal
     }

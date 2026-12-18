@@ -82,7 +82,7 @@ function invoke(part: dialog.Part, allowed: bool, confined: bool, scope: string)
       if (adapter.trim() == "") {
         fail Refused { why: prompts.ADAPTER }
       }
-      const check = rules.command(adapter)
+      const check = ruleBook.command(adapter)
       if (check.refusal != "") {
         fail Refused { why: check.refusal }
       }

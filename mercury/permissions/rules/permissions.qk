@@ -1,0 +1,147 @@
+
+type ExternalPermissionMode = "default" | "dontAsk" | "implement" | "sovereign"
+
+type PermissionBehavior = "allow" | "deny" | "ask"
+
+type RiskLevel = "LOW" | "MEDIUM" | "HIGH"
+
+type PermissionRuleSource = "userSettings" | "projectSettings" | "localSettings" | "flagSettings" | "policySettings" | "cliArg" | "command" | "session" | "toolsNarrowing" | "mcpServerPolicy"
+
+type PermissionUpdateDestination = "userSettings" | "projectSettings" | "localSettings" | "session" | "cliArg"
+
+type PermissionRuleValue = { toolName: string, ruleContent?: string, reason?: string }
+
+type PermissionRule = { source: PermissionRuleSource, ruleBehavior: PermissionBehavior, ruleValue: PermissionRuleValue }
+
+type PermissionUpdate =
+  | { type: "addRules", rules: PermissionRuleValue[], behavior: PermissionBehavior, destination: PermissionUpdateDestination }
+  | { type: "replaceRules", rules: PermissionRuleValue[], behavior: PermissionBehavior, destination: PermissionUpdateDestination }
+  | { type: "removeRules", rules: PermissionRuleValue[], behavior: PermissionBehavior, destination: PermissionUpdateDestination }
+  | { type: "setMode", mode: ExternalPermissionMode, destination: PermissionUpdateDestination }
+
+type BypassedAskRoad = "toolAskRule" | "contentAskRule" | "orgAskCeiling" | "safetyCheckAsk"
+
+type LeaseRefusal = { kind: "held" | "unowned" | "outside_workspace" | "leases_lost" | "store_busy" | "store_unreadable", target: string, leasedPath?: string, holder?: string, remedy: string, message: string }
+
+type PermissionDecisionReason =
+  | { type: "rule", rule: PermissionRule }
+  | { type: "mode", mode: permissionMode.PermissionMode }
+  | { type: "subcommandResults", reasons: Map<string, PermissionResult> }
+  | { type: "permissionPromptTool", permissionPromptToolName?: string, toolResult?: json.Value }
+  | { type: "hook", hookName: string, hookSource?: string, reason: string }
+  | { type: "guard", guard: string, reason: string }
+  | { type: "asyncAgent", reason: string }
+  | { type: "workingDir", reason: string }
+  | { type: "safetyCheck", reason: string, operatorOnly: bool, unchecked?: bool }
+  | { type: "lease", reason: string, refusal: LeaseRefusal }
+  | { type: "other", reason: string }
+  | { type: "bypassedAsk", mode: permissionMode.PermissionMode, road: BypassedAskRoad, cause: PermissionDecisionReason }
+
+type PermissionResult = {
+  behavior: "allow" | "deny" | "ask" | "passthrough",
+  message: string,
+  decisionReason?: PermissionDecisionReason,
+  updatedInput?: json.Value,
+  suggestions?: PermissionUpdate[],
+  blockedPath?: string,
+  userModified?: bool,
+  toolUseID?: string,
+  acceptFeedback?: string,
+  unanswered?: bool
+}
+
+type PermissionExplanation = { risk: RiskLevel, explanation: string, reasoning: string, riskStatement: string }
+
+type ToolPermissionContext = {
+  mode: permissionMode.PermissionMode,
+  baseTools?: string[],
+  alwaysAllowRules: Map<string, string[]>,
+  alwaysDenyRules: Map<string, string[]>,
+  alwaysAskRules: Map<string, string[]>,
+  ruleReasons?: Map<string, Map<string, string>>,
+  isBypassPermissionsModeAvailable: bool,
+  isFlowAvailable?: bool,
+  shouldAvoidPermissionPrompts?: bool,
+  awaitAutomatedChecksBeforeDialog?: bool,
+  strippedDangerousRules?: Map<string, string[]>
+}
+
+type McpInfo = { serverName: string, toolName: string, effectiveMaxPermission?: string }
+
+type PermissionTool = {
+  name: string,
+  aliases: string[],
+  mcpInfo?: McpInfo,
+  checkPermissions?: ((given: json.Value, context: ToolPermissionContext) => PermissionResult uses files, shell, clock),
+  requiresUserInteraction?: ((given: json.Value) => bool),
+  shellCommandOf?: ((given: json.Value) => string),
+  inputValid: bool
+}
+
+type DecisionEntry = "full" | "ruleSubset"
+
+type DecisionStageId = "killSwitch" | "toolDenyRule" | "toolAskRule" | "toolVerdict" | "toolVerdictDeny" | "uncheckedAsk" | "userInteractionAsk" | "toolAskRuleCarried" | "contentAskRule" | "orgAskCeiling" | "safetyCheckAsk" | "bypassPosture" | "toolAllowRule" | "resolution"
+
+type DecisionStageRecord = { stage: DecisionStageId, outcome: "pass" | "decided", note?: string }
+
+type DecisionTrace = { entry: DecisionEntry, toolName: string, mode: string, stages: DecisionStageRecord[], decidedBy: string }
+
+type WrapperStageId = "dontAskConversion" | "flowFloors" | "flowLaw" | "flowAllow" | "headlessHooks" | "headlessAutoDeny"
+
+type WrapperStageRecord = { stage: WrapperStageId, outcome: "pass" | "decided", note?: string }
+
+type WrapperTrace = { stages: WrapperStageRecord[], decidedBy: string }
+
+const EXTERNAL_PERMISSION_MODES: permissionMode.PermissionMode[] = ["default", "dontAsk", "implement", "sovereign"]
+
+const PERMISSION_MODES: permissionMode.PermissionMode[] = ["default", "dontAsk", "implement", "sovereign", "flow", "apollo"]
+
+const RULE_SOURCES: PermissionRuleSource[] = ["userSettings", "projectSettings", "localSettings", "flagSettings", "policySettings", "cliArg", "command", "session", "toolsNarrowing", "mcpServerPolicy"]
+
+function bypassedAskRoadWords(road: BypassedAskRoad): string {
+  switch (road) {
+    case "toolAskRule":
+      return "a tool ask rule"
+    case "contentAskRule":
+      return "an ask rule"
+    case "orgAskCeiling":
+      return "the server's ask ceiling"
+    case "safetyCheckAsk":
+      return "the path-safety check"
+  }
+}
+
+function getEmptyToolPermissionContext(): ToolPermissionContext {
+  return { mode: "default", alwaysAllowRules: new Map(), alwaysDenyRules: new Map(), alwaysAskRules: new Map(), isBypassPermissionsModeAvailable: false }
+}
+
+function passthrough(message: string): PermissionResult {
+  return { behavior: "passthrough", message }
+}
+
+function allowed(input: json.Value, reason: PermissionDecisionReason | null): PermissionResult {
+  return reason == null ? { behavior: "allow", message: "", updatedInput: input } : { behavior: "allow", message: "", updatedInput: input, decisionReason: reason }
+}
+
+function asked(message: string, reason: PermissionDecisionReason | null): PermissionResult {
+  return reason == null ? { behavior: "ask", message } : { behavior: "ask", message, decisionReason: reason }
+}
+
+function denied(message: string, reason: PermissionDecisionReason): PermissionResult {
+  return { behavior: "deny", message, decisionReason: reason }
+}
+
+function rulesOf(context: ToolPermissionContext, behavior: PermissionBehavior): Map<string, string[]> {
+  switch (behavior) {
+    case "allow":
+      return context.alwaysAllowRules
+    case "deny":
+      return context.alwaysDenyRules
+    case "ask":
+      return context.alwaysAskRules
+  }
+}
+
+function isRuleSource(source: string): source is PermissionRuleSource {
+  return source is PermissionRuleSource
+}
