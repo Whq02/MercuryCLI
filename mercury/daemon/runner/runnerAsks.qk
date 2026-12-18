@@ -5,11 +5,12 @@ function armed(): bool {
   return live.peer > 0 && live.capabilities.holds_asks
 }
 
-function askPermission(toolName: string, toolUseId: string, input: json.Value, title: string, description: string, reason: string) : AskAnswer uses clock {
+function askPermission(toolName: string, toolUseId: string, input: json.Value, title: string, description: string, reason: string, seat: string): AskAnswer uses files, shell, clock, random {
   const live = runnerPorts.state()
   if (live.peer == 0 || !live.capabilities.holds_asks) {
     return unanswered(toolName, "this run has no host to answer it")
   }
+  const key = transcriptMessages.mint()
   let params: Map<string, json.Value> = new Map()
   params.set("kind", { kind: "string", string: "tool" })
   params.set("tool_use_id", { kind: "string", string: toolUseId })
@@ -25,8 +26,25 @@ function askPermission(toolName: string, toolUseId: string, input: json.Value, t
     params.set("reason", { kind: "string", string: reason })
   }
   params.set("mode", { kind: "string", string: live.mode })
+  params.set("request_id", { kind: "string", string: key })
+  const recorded = seat == "" && live.record != "" && transcriptsWriter.askRaised(live.record, key, toolUseId, toolName, null)
+  const answer = asked(live.peer, params, toolName)
+  if (recorded) {
+    transcriptsWriter.askLeft(live.record, key, toolUseId, leftHow(answer), answer.outcome == "allow", answer.by == "" || answer.unanswered ? null : answer.by)
+  }
+  return answer
+}
+
+function leftHow(answer: AskAnswer): string {
+  if (answer.by == sessionVerbs.ASK_LEFT_BY_TIMEOUT) {
+    return "expired"
+  }
+  return answer.by == sessionVerbs.ASK_LEFT_BY_NOBODY || answer.unanswered ? "withdrawn" : "answered"
+}
+
+function asked(peerId: int, params: Map<string, json.Value>, toolName: string): AskAnswer uses clock {
   try {
-    const answer = peer.request(live.peer, "permission/request", { kind: "map", map: params }, null)
+    const answer = peer.request(peerId, "permission/request", { kind: "map", map: params }, null)
     const by = wirecore.text(answer, "by")
     const stop = wirecore.at(answer, "stop")
     if (wirecore.text(answer, "outcome") == "allow") {

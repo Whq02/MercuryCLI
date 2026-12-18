@@ -1,4 +1,4 @@
-function hydrateResumedRun(history: dialog.Turn[]) uses files, shell, clock, random, screen {
+function hydrateResumedRun(record: string, history: dialog.Turn[]) uses files, shell, clock, random, screen {
   if (crew.attached() != "") {
     boardSeam.kept()
     launchReceipts.reconcileBackgroundLaunchesOnResume(crew.attached())
@@ -7,6 +7,10 @@ function hydrateResumedRun(history: dialog.Turn[]) uses files, shell, clock, ran
   const launches = taskLaunchLedger.reconcileTaskLaunchesOnResume(processState.getSessionId(), liveIds)
   if (launches.endedPids.length > 0) {
     debugLog.logForDebugging(`[session-runner] resume: ${launches.endedPids.length} background process(es) had outlived the runner and were ended \u{2014} pids ${launches.endedPids.map(pid => String(pid)).join(", ")}`, "debug")
+  }
+  const closed = transcriptsWriter.closeAsksLeftStanding(record)
+  if (closed > 0) {
+    debugLog.logForDebugging(`[session-runner] resume: ${closed} ask(s) the session's log showed standing died with their runner and are written as withdrawn`, "debug")
   }
   const reason = launchReceipts.coerceRestartReason(null)
   const deadWatches = watchReceipts.reconcileWatchesOnResume(history, liveIds, reason, launches.orphans, launches.settledTaskIds)

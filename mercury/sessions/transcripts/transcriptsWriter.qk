@@ -228,7 +228,7 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
       out.push(encoded(tail, meta("turn-start", fields), now))
     case "end":
       messagesOf(tail, note.turns, now, out)
-      out.push(encoded(tail, turnEnd(tail, note.turn, note.status, note.user, note.model, ""), now))
+      out.push(encoded(tail, turnEnd(tail, note.turn, note.status, note.user, note.model, "", standingAsks(text, tail.sessionId).length == 0), now))
       if (tail.line != "") {
         let fields: Map<string, json.Value> = new Map()
         fields.set("lastPrompt", tail.line)
@@ -247,7 +247,7 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
       out.push(encoded(tail, meta("turn-part", fields), now))
     case "lost":
       messagesOf(tail, [{ role: "user", parts: [dialog.text(prompts.lost(note.line))], at: now }], now, out)
-      out.push(encoded(tail, turnEnd(tail, note.turn, 1, -1, -1, note.line), now))
+      out.push(encoded(tail, turnEnd(tail, note.turn, 1, -1, -1, note.line, standingAsks(text, tail.sessionId).length == 0), now))
     case "prune":
       let fields: Map<string, json.Value> = new Map()
       fields.set("at", note.at)
@@ -321,6 +321,33 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
       fields.set("snapshot", note.snapshot)
       fields.set("isSnapshotUpdate", note.update)
       out.push(encoded(tail, meta("file-history-snapshot", fields), now))
+    case "ask":
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("sessionId", tail.sessionId)
+      fields.set("step", note.step)
+      fields.set("requestId", note.requestId)
+      fields.set("callId", note.callId)
+      const tool = note.tool
+      if (tool != null) {
+        fields.set("tool", tool)
+      }
+      const expires = note.expires
+      if (expires != null) {
+        fields.set("expires", expires)
+      }
+      const how = note.how
+      if (how != null) {
+        fields.set("how", how)
+      }
+      const allow = note.allow
+      if (allow != null) {
+        fields.set("allow", allow)
+      }
+      const by = note.by
+      if (by != null) {
+        fields.set("by", by)
+      }
+      out.push(encoded(tail, meta("ask", fields), now))
     case "command":
       let chain = chainOf(tail, now)
       for (const entry of transcriptMessages.commandEntries(chain, note.at, note.echo, note.echoed, note.said, note.answered, note.caveat, note.asWritten)) {
@@ -331,7 +358,7 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
   return out
 }
 
-function turnEnd(tail: Tail, turn: int, status: int, user: int, model: int, lost: string): Map<string, json.Value> {
+function turnEnd(tail: Tail, turn: int, status: int, user: int, model: int, lost: string, asksClear: bool): Map<string, json.Value> {
   let own: Map<string, json.Value> = new Map()
   own.set("turn", turn)
   own.set("status", status)
@@ -347,7 +374,73 @@ function turnEnd(tail: Tail, turn: int, status: int, user: int, model: int, lost
   fields.set("turnId", tail.turnId)
   fields.set("status", turnWord(status))
   fields.set("quicksilver", entryCodec.value(own))
+  if (asksClear) {
+    fields.set("asksClear", true)
+  }
   return meta("turn-end", fields)
+}
+
+type AskRow = { requestId: string, callId: string }
+
+function standingAsks(text: string, sessionId: string): AskRow[] {
+  let seen: string[] = []
+  let standing: AskRow[] = []
+  const lines = text.split("\n")
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i]
+    if (!line.includes("\"metaKind\":\"ask\"") && !line.includes("\"asksClear\":true")) {
+      continue
+    }
+    const parsed = json.parse(line) catch {
+      continue
+    }
+    const rec = entryCodec.object(parsed)
+    if (rec == null || entryCodec.str(rec.get("sessionId")) != sessionId) {
+      continue
+    }
+    const payload = entryCodec.object(rec.get("payload")) ?? new Map()
+    const meta = entryCodec.str(payload.get("metaKind"))
+    const fields = entryCodec.object(payload.get("fields")) ?? new Map()
+    if (meta == "turn-end" && entryCodec.yes(fields.get("asksClear"))) {
+      break
+    }
+    const requestId = entryCodec.str(fields.get("requestId"))
+    const callId = entryCodec.str(fields.get("callId"))
+    const step = entryCodec.str(fields.get("step"))
+    if (meta != "ask" || requestId == "" || callId == "" || seen.includes(requestId)) {
+      continue
+    }
+    if (step == "raised") {
+      standing.unshift({ requestId, callId })
+    }
+    if (step == "raised" || step == "left") {
+      seen.push(requestId)
+    }
+  }
+  return standing
+}
+
+function askRaised(record: string, requestId: string, callId: string, tool: string, expires: string | null): bool uses files, shell, clock, random {
+  const note: transcriptEntries.Note = { kind: "ask", step: "raised", requestId, callId, tool, expires }
+  return kept(record, json.stringify(note))
+}
+
+function askLeft(record: string, requestId: string, callId: string, how: string, allow: bool, by: string | null): bool uses files, shell, clock, random {
+  const note: transcriptEntries.Note = { kind: "ask", step: "left", requestId, callId, how, allow, by }
+  return kept(record, json.stringify(note))
+}
+
+function closeAsksLeftStanding(record: string): int uses files, shell, clock, random {
+  const text = files.read(record) catch {
+    return 0
+  }
+  let closed = 0
+  for (const row of standingAsks(text, transcriptsPaths.sessionIdOf(record) ?? processState.getSessionId())) {
+    if (askLeft(record, row.requestId, row.callId, "withdrawn", false, null)) {
+      closed += 1
+    }
+  }
+  return closed
 }
 
 function folds(text: string, line: string, mut tail: Tail, now: int, mut out: string[]) uses files, shell, random fails json.BadJson | json.Mismatch {

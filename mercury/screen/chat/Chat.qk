@@ -19,7 +19,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     screen.error(`${glyphs.GLYPH.warn} ${briefWarning}`)
   }
   runCoordinator.foldResumedRunForBoot(resolveOwner.processMainOwner())
-  resumeHydration.hydrateResumedRun(transcriptReader.past(record).history)
+  resumeHydration.hydrateResumedRun(record, transcriptReader.past(record).history)
   const hosted = focusedConnector.hasFocusedSession()
   if (!hosted) {
     sessionStart.runSessionStartHooks(transcriptReader.past(record).history.length > 0 ? "resumed" : "new", processState.getSessionId(), selector)
