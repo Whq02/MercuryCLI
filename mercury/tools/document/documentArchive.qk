@@ -1,0 +1,157 @@
+type Archive = { names: string[], entries: Map<string, string> }
+
+const RISKY_NAME = regex.compile("\\.(bin|vba)$", "i")
+const XML_NAME = regex.compile("\\.(xml|rels)$", "i")
+const FIELD_CODES = regex.compile("\\b(?:DDEAUTO|DDE|INCLUDETEXT|INCLUDEPICTURE)\\b", "i")
+const DOCTYPE = regex.compile("<!DOCTYPE|<!ENTITY", "i")
+
+function openDocumentArchive(bytes: string, filePath: string): Archive fails documentSchema.DocumentError {
+  if (bytes.length > sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_OVER_CONTAINER }
+  }
+  let names: string[] = []
+  let entries: Map<string, string> = new Map()
+  let total = 0
+  try {
+    for (const entry of readRichFormats.readZipEntries(bytes, filePath)) {
+      const name = entry.name
+      if (name.startsWith("/") || name.split("\\").join("/").split("/").includes("..")) {
+        fail documentSchema.DocumentError { message: prompts.documentBadEntry(name) }
+      }
+      total += entry.uncompressedSize
+      if (total > sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES) {
+        fail documentSchema.DocumentError { message: prompts.DOCUMENT_OVER_EXTRACTION }
+      }
+      names.push(name)
+      entries.set(name, readRichFormats.extractZipEntryBuffer(bytes, entry))
+    }
+  } catch (e: readRichFormats.RichRefusal) {
+    fail documentSchema.DocumentError { message: e.message }
+  }
+  return { names, entries }
+}
+
+function partText(archive: Archive, name: string): string fails documentSchema.DocumentError {
+  const bytes = archive.entries.get(name)
+  if (bytes == null) {
+    fail documentSchema.DocumentError { message: prompts.documentLacksPart(name) }
+  }
+  if (regex.test(DOCTYPE, bytes)) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_XML_DOCTYPE }
+  }
+  return bytes
+}
+
+function xmlPart(archive: Archive, name: string): officeText.Doc fails documentSchema.DocumentError {
+  return officeText.parse(partText(archive, name))
+}
+
+function has(archive: Archive, name: string): bool {
+  return archive.entries.has(name)
+}
+
+function safeForOffice(archive: Archive): bool fails documentSchema.DocumentError {
+  for (const name of archive.names) {
+    if (regex.test(RISKY_NAME, name)) {
+      return false
+    }
+    if (!regex.test(XML_NAME, name)) {
+      continue
+    }
+    const doc = xmlPart(archive, name)
+    let words = officeText.text(doc, 0)
+    for (const node of doc.nodes) {
+      if (node.isText) {
+        continue
+      }
+      for (const [key, value] of node.attrs) {
+        if (key == "TargetMode" && value.toLowerCase() == "external") {
+          return false
+        }
+        words += ` ${value}`
+      }
+    }
+    if (regex.test(FIELD_CODES, words)) {
+      return false
+    }
+  }
+  return true
+}
+
+function normalized(path: string): string {
+  let parts: string[] = []
+  for (const part of path.split("/")) {
+    if (part == "" || part == ".") {
+      continue
+    }
+    if (part == "..") {
+      if (parts.length > 0) {
+        parts.pop()
+      }
+      continue
+    }
+    parts.push(part)
+  }
+  return parts.join("/")
+}
+
+function presentationSlides(archive: Archive): string[] fails documentSchema.DocumentError {
+  const presentation = xmlPart(archive, "ppt/presentation.xml")
+  const relationships = xmlPart(archive, "ppt/_rels/presentation.xml.rels")
+  let out: string[] = []
+  for (const slide of officeText.all(presentation, 0, "sldId")) {
+    const id = officeText.attr(presentation, slide, "id") ?? ""
+    let target = ""
+    let external = true
+    for (const rel of officeText.all(relationships, 0, "Relationship")) {
+      if (officeText.attr(relationships, rel, "Id") == id) {
+        target = officeText.attr(relationships, rel, "Target") ?? ""
+        external = officeText.attr(relationships, rel, "TargetMode") == "External"
+      }
+    }
+    if (target == "" || external) {
+      fail documentSchema.DocumentError { message: prompts.DOCUMENT_BAD_SLIDE_RELATION }
+    }
+    const path = normalized(`ppt/${target}`)
+    if (!archive.entries.has(path) || !path.startsWith("ppt/")) {
+      fail documentSchema.DocumentError { message: prompts.DOCUMENT_SLIDE_ABSENT }
+    }
+    out.push(path)
+  }
+  return out
+}
+
+function le16(n: int): string {
+  return String.fromCharCode(n & 255) + String.fromCharCode((n >> 8) & 255)
+}
+
+function le32(n: int): string {
+  return le16(n & 65535) + le16((n >> 16) & 65535)
+}
+
+function zip(names: string[], entries: Map<string, string>): string {
+  let out: string[] = []
+  let central: string[] = []
+  let offset = 0
+  for (const name of names) {
+    const data = entries.get(name) ?? ""
+    const crc = zlib.crc32(data)
+    const packed = zlib.deflateRaw(data)
+    const deflated = packed.length < data.length
+    const body = deflated ? packed : data
+    const method = deflated ? 8 : 0
+    const head = `${le32(0x04034b50)}${le16(20)}${le16(2048)}${le16(method)}${le16(0)}${le16(33)}${le32(crc)}${le32(body.length)}${le32(data.length)}${le16(name.length)}${le16(0)}${name}`
+    central.push(`${le32(0x02014b50)}${le16(20)}${le16(20)}${le16(2048)}${le16(method)}${le16(0)}${le16(33)}${le32(crc)}${le32(body.length)}${le32(data.length)}${le16(name.length)}${le16(0)}${le16(0)}${le16(0)}${le16(0)}${le32(0)}${le32(offset)}${name}`)
+    out.push(head)
+    out.push(body)
+    offset += head.length + body.length
+  }
+  const directory = central.join("")
+  out.push(directory)
+  out.push(`${le32(0x06054b50)}${le16(0)}${le16(0)}${le16(names.length)}${le16(names.length)}${le32(directory.length)}${le32(offset)}${le16(0)}`)
+  return out.join("")
+}
+
+function pack(archive: Archive): string {
+  return zip(archive.names, archive.entries)
+}

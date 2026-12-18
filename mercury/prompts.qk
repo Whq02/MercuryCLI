@@ -3362,3 +3362,10 @@ function documentPathChanged(path: string): string { return `Output path changed
 function documentOutputChanged(path: string): string { return `Output changed during rendering: ${path}` }
 function documentReadBackDiffers(path: string): string { return `Document read-back differs: ${path}` }
 function documentRollbackIncomplete(paths: string, why: string): string { return `Document rollback incomplete for ${paths}: Error: ${why}` }
+const DOCUMENT_OVER_CONTAINER = "Document exceeds the 16 MiB container limit."
+const DOCUMENT_OVER_EXTRACTION = "Document contents exceed the 16 MiB extraction limit."
+const DOCUMENT_XML_DOCTYPE = "Document XML must not contain a document type or entity declaration"
+const DOCUMENT_BAD_SLIDE_RELATION = "Invalid presentation slide relationship"
+const DOCUMENT_SLIDE_ABSENT = "Presentation slide is absent or outside its package"
+function documentBadEntry(name: string): string { return `Invalid document archive entry: ${name}` }
+function documentLacksPart(name: string): string { return `Document archive lacks ${name}` }
