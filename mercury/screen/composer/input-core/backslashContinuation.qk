@@ -1,0 +1,16 @@
+function isBackslashContinuation(value: string, offset: int): bool {
+  if (offset <= 0 || value[offset - 1] != "\\") {
+    return false
+  }
+  const lineStart = value.lastIndexOf("\n", offset - 1) + 1
+  let start = offset
+  while (start > lineStart && !input.blank(value.charCodeAt(start - 1))) {
+    start -= 1
+  }
+  const word = value.slice(start, offset)
+  const drive = word.length >= 3 && (word.charCodeAt(0) | 32) >= 97 && (word.charCodeAt(0) | 32) <= 122 && word[1] == ":" && word[2] == "\\"
+  if (drive || word.startsWith("\\\\")) {
+    return false
+  }
+  return !word.slice(0, word.length - 1).includes("\\")
+}

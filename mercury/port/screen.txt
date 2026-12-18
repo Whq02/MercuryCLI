@@ -688,3 +688,19 @@ src/screen/boot-face/saturn/actions.ts -> mercury/commands/saturn/saturnCommand.
 src/screen/boot-face/saturn/menu.tsx -> mercury/commands/saturn/saturnCommand.qk (folded: the popup's menu; the face's rows view is not needed)
 src/screen/boot-face/BootResumeScreen.tsx -> not needed: no row or key of today's opens the face's resume door (only a splash receipt nothing writes); quicksilver --resume is the session chooser
 src/screen/boot-face/resume/resumeView.tsx -> not needed: drawn only by BootResumeScreen
+src/screen/composer/vim/textCursor.ts -> mercury/screen/composer/vim/textCursor.qk (its render, caret line and viewport are drawn by text-input/BaseTextInput.qk on library/drawinput.qk)
+src/screen/composer/text-input/keys.ts -> mercury/screen/composer/text-input/textInputKeys.qk
+src/screen/composer/text-input/useTextInput.ts -> mercury/screen/composer/text-input/useTextInput.qk
+src/screen/composer/input-core/backslashContinuation.ts -> mercury/screen/composer/input-core/backslashContinuation.qk
+src/screen/composer/useComposerState.ts -> mercury/screen/composer/useComposerState.qk
+src/screen/composer/composerOverlay.ts -> not needed: a type naming React overlays; the composer's covers are fields of useComposerState.Composer
+src/screen/composer/suggestions.ts -> mercury/screen/composer/typeahead/fileSuggestions.qk (folded)
+src/screen/composer/typeahead/state.ts -> mercury/screen/composer/typeahead/useTypeahead.qk (folded)
+src/screen/composer/input-core/composerHelpers.ts -> not needed: a type of React callbacks
+src/screen/composer/useFoldWarningSuppression.ts -> not needed: a React subscription to the fold-warning store
+src/screen/composer/anthropicLimitsHook.ts -> not needed: a React subscription to the limits store
+src/screen/composer/typeahead/timers.ts -> not needed: React timers; the typeahead is worked out on each key
+src/screen/composer/suggestionSelectionStore.ts -> not needed: a React store of the picked suggestion, kept in useTypeahead.State
+src/screen/composer/useComposerSuggestions.ts -> not needed: React state for the suggestions, kept in useTypeahead.State
+src/screen/composer/useComposerWiring.ts -> not needed: React hook wiring; composer.qk calls each part
+src/screen/composer/useComposerCrewmateRefs.ts -> not needed: React refs to the viewed crewmate; useComposerState.Facts carries its name

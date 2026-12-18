@@ -10,6 +10,20 @@ type Position = { line: int, column: int }
 
 type Span = { start: int, end: int }
 
+type Killed = { cursor: Cursor, killed: string }
+
+type Popped = { text: string, start: int, length: int }
+
+type YankRegion = { start: int, length: int }
+
+const KILL_RING_CAPACITY = 10
+
+let killRing: string[] = []
+let lastActionWasKill = false
+let lastActionWasYank = false
+let yankRegion: YankRegion | null = null
+let ringCursor = 0
+
 function isVimWordChar(ch: string): bool {
   return ch != "" && regex.test(VIM_WORD_CHAR, ch)
 }
@@ -45,7 +59,12 @@ function snapToGraphemeBoundary(text: string, offset: int, edge: "start" | "end"
 }
 
 function fromText(text: string, columns: int, offset: int): Cursor {
-  return { text, columns: max(1, columns - 1), offset: snapToGraphemeBoundary(text, offset, "start") }
+  const normal = unicodeNormalize.normalize(text, "NFC")
+  return { text: normal, columns: max(1, columns - 1), offset: snapToGraphemeBoundary(normal, offset, "start") }
+}
+
+function equals(a: Cursor, b: Cursor): bool {
+  return a.offset == b.offset && a.text == b.text
 }
 
 function moved(c: Cursor, offset: int): Cursor {
@@ -486,8 +505,196 @@ function findCharacter(c: Cursor, char: string, kind: string, count: int): int {
   return -1
 }
 
-function insert(c: Cursor, s: string): Cursor {
-  const prefix = c.text.slice(0, c.offset) + s
-  const next = prefix + c.text.slice(c.offset)
+function getLineLength(c: Cursor, line: int): int {
+  const lines = wrappedLines(c)
+  return cells.width(displayTextOf(lines[max(0, min(line, lines.length - 1))]))
+}
+
+function endOfLine(c: Cursor): Cursor {
+  const line = getPosition(c).line
+  return moved(c, getOffsetFromPosition(c, { line, column: getLineLength(c, line) }))
+}
+
+function wordLikeBoundaries(c: Cursor): textSegments.WordBoundary[] {
+  return textSegments.wordBoundaries(c.text).filter(w => w.isWordLike)
+}
+
+function nextWord(c: Cursor): Cursor {
+  if (isAtEnd(c)) {
+    return c
+  }
+  for (const w of wordLikeBoundaries(c)) {
+    if (w.start > c.offset) {
+      return moved(c, w.start)
+    }
+  }
+  return moved(c, c.text.length)
+}
+
+function prevWord(c: Cursor): Cursor {
+  if (c.offset == 0) {
+    return c
+  }
+  const words = wordLikeBoundaries(c)
+  for (const w of words) {
+    if (c.offset > w.start && c.offset <= w.end) {
+      return moved(c, w.start)
+    }
+  }
+  let candidate = 0
+  for (const w of words) {
+    if (w.start >= c.offset) {
+      break
+    }
+    candidate = w.start
+  }
+  return moved(c, candidate)
+}
+
+function endOfWord(c: Cursor): Cursor {
+  if (isAtEnd(c)) {
+    return c
+  }
+  const words = wordLikeBoundaries(c)
+  for (let i = 0; i < words.length; i += 1) {
+    const last = prevOffset(c.text, words[i].end)
+    if (c.offset >= words[i].start && c.offset < words[i].end) {
+      if (c.offset < last) {
+        return moved(c, last)
+      }
+      return i + 1 < words.length ? moved(c, prevOffset(c.text, words[i + 1].end)) : c
+    }
+    if (words[i].start > c.offset) {
+      return moved(c, last)
+    }
+  }
+  return c
+}
+
+function modifyText(c: Cursor, end: Cursor, insertString: string): Cursor {
+  const start = min(c.offset, end.offset)
+  const stop = max(c.offset, end.offset)
+  const prefix = c.text.slice(0, start) + insertString
+  const next = unicodeNormalize.normalize(prefix + c.text.slice(stop), "NFC")
   return { text: next, columns: c.columns, offset: snapToGraphemeBoundary(next, unicodeNormalize.normalize(prefix, "NFC").length, "end") }
+}
+
+function insert(c: Cursor, s: string): Cursor {
+  return modifyText(c, c, s)
+}
+
+function del(c: Cursor): Cursor {
+  return isAtEnd(c) ? c : modifyText(c, right(c), "")
+}
+
+function backspace(c: Cursor): Cursor {
+  return isAtStart(c) ? c : modifyText(left(c), c, "")
+}
+
+function deleteToLineStart(c: Cursor): Killed {
+  if (c.offset > 0 && c.text[c.offset - 1] == "\n") {
+    return { cursor: modifyText(moved(c, c.offset - 1), c, ""), killed: "\n" }
+  }
+  const start = startOfLine(c)
+  return { cursor: modifyText(start, c, ""), killed: c.text.slice(start.offset, c.offset) }
+}
+
+function deleteToLineEnd(c: Cursor): Killed {
+  if (c.offset < c.text.length && c.text[c.offset] == "\n") {
+    return { cursor: modifyText(c, moved(c, c.offset + 1), ""), killed: "\n" }
+  }
+  const end = endOfLine(c)
+  return { cursor: modifyText(c, end, ""), killed: c.text.slice(c.offset, end.offset) }
+}
+
+function deleteWordBefore(c: Cursor): Killed {
+  if (c.offset == 0) {
+    return { cursor: c, killed: "" }
+  }
+  const start = snapOutOfImageRef(c, prevWord(c).offset, "start")
+  return { cursor: modifyText(moved(c, start), c, ""), killed: c.text.slice(start, c.offset) }
+}
+
+function deleteWordAfter(c: Cursor): Cursor {
+  if (isAtEnd(c)) {
+    return c
+  }
+  return modifyText(c, moved(c, snapOutOfImageRef(c, nextWord(c).offset, "end")), "")
+}
+
+function deleteTokenBefore(c: Cursor): Cursor | null {
+  const selected = chipStartingAt(c.text, c.offset)
+  if (selected != null) {
+    const end = c.text.slice(selected.end, selected.end + 1) == " " ? selected.end + 1 : selected.end
+    return modifyText(c, moved(c, end), "")
+  }
+  if (c.offset == 0) {
+    return null
+  }
+  const after = charAt(c, c.offset)
+  if (after != "" && !isVimWhitespace(after)) {
+    return null
+  }
+  const chip = chipEndingAt(c.text, c.offset)
+  if (chip == null) {
+    return null
+  }
+  const preceding = c.text.slice(0, chip.start)
+  if (preceding != "" && !isVimWhitespace(preceding.slice(prevOffset(preceding, preceding.length)))) {
+    return null
+  }
+  return modifyText(moved(c, chip.start), c, "")
+}
+
+door function pushToKillRing(text: string, direction: "prepend" | "append") {
+  if (text == "") {
+    return
+  }
+  if (lastActionWasKill && killRing.length > 0) {
+    killRing[0] = direction == "prepend" ? text + killRing[0] : killRing[0] + text
+  } else {
+    killRing = [text, ...killRing]
+    if (killRing.length > KILL_RING_CAPACITY) {
+      killRing.pop()
+    }
+  }
+  lastActionWasKill = true
+  lastActionWasYank = false
+  yankRegion = null
+  ringCursor = 0
+}
+
+door function resetKillAccumulation() {
+  lastActionWasKill = false
+}
+
+door function getLastKill(): string {
+  return killRing.length > 0 ? killRing[0] : ""
+}
+
+door function recordYank(start: int, length: int) {
+  yankRegion = { start, length }
+  lastActionWasYank = true
+  ringCursor = 0
+}
+
+door function yankPop(): Popped | null {
+  const region = yankRegion
+  if (!lastActionWasYank || killRing.length <= 1 || region == null) {
+    return null
+  }
+  ringCursor = (ringCursor + 1) % killRing.length
+  return { text: killRing[ringCursor], start: region.start, length: region.length }
+}
+
+door function updateYankLength(length: int) {
+  const region = yankRegion
+  if (region != null) {
+    yankRegion = { start: region.start, length }
+  }
+}
+
+door function resetYankState() {
+  lastActionWasYank = false
+  yankRegion = null
 }

@@ -1,0 +1,122 @@
+function upOrHistoryOf(o: useTextInput.Options, cursor: textCursor.Cursor): useTextInput.Routed {
+  if (o.disableCursorMovementForUpDownKeys) {
+    return useTextInput.signalled("historyUp", cursor)
+  }
+  const visual = textCursor.up(cursor)
+  if (!textCursor.equals(visual, cursor)) {
+    return useTextInput.edited(visual)
+  }
+  if (o.multiline) {
+    const logical = textCursor.upLogicalLine(cursor)
+    if (!textCursor.equals(logical, cursor)) {
+      if (logical.offset == 0 && !cursor.text.slice(0, cursor.offset).includes("\n")) {
+        return useTextInput.signalled("historyUp", cursor)
+      }
+      return useTextInput.edited(logical)
+    }
+  }
+  return useTextInput.signalled("historyUp", cursor)
+}
+
+function killed(k: textCursor.Killed, direction: "prepend" | "append"): useTextInput.Routed {
+  if (k.killed != "") {
+    textCursor.pushToKillRing(k.killed, direction)
+  }
+  return useTextInput.edited(k.cursor)
+}
+
+function routeKeyOf(o: useTextInput.Options, cursor: textCursor.Cursor, key: keys.Key): useTextInput.Routed {
+  const word = key.ctrl || key.alt
+  switch (key.name) {
+    case "enter":
+      return useTextInput.handleEnter(o, cursor, key)
+    case "escape":
+      return useTextInput.signalled("escape", cursor)
+    case "up":
+      return key.shift ? useTextInput.edited(cursor) : upOrHistoryOf(o, cursor)
+    case "down":
+      return key.shift ? useTextInput.edited(cursor) : useTextInput.downOrHistory(o, cursor)
+    case "left":
+      return useTextInput.edited(word ? textCursor.prevWord(cursor) : textCursor.left(cursor))
+    case "right":
+      return useTextInput.edited(word ? textCursor.nextWord(cursor) : textCursor.right(cursor))
+    case "home":
+      return useTextInput.edited(textCursor.startOfLine(cursor))
+    case "end":
+      return useTextInput.edited(textCursor.endOfLine(cursor))
+    case "backspace":
+      return word ? killed(textCursor.deleteWordBefore(cursor), "prepend") : useTextInput.edited(textCursor.deleteTokenBefore(cursor) ?? textCursor.backspace(cursor))
+    case "delete":
+      return key.alt ? killed(textCursor.deleteToLineEnd(cursor), "append") : useTextInput.edited(textCursor.del(cursor))
+    case "pageup", "pagedown":
+      if (o.fullscreen || o.disablePageKeyCursorMovement) {
+        return useTextInput.signalled("none", cursor)
+      }
+      return useTextInput.edited(key.name == "pageup" ? textCursor.startOfLine(cursor) : textCursor.endOfLine(cursor))
+    case "text", "paste":
+      return typed(o, cursor, key)
+  }
+  return useTextInput.signalled("none", cursor)
+}
+
+function typed(o: useTextInput.Options, cursor: textCursor.Cursor, key: keys.Key): useTextInput.Routed {
+  if (key.ctrl) {
+    switch (key.text) {
+      case "a":
+        return useTextInput.edited(textCursor.startOfLine(cursor))
+      case "b":
+        return useTextInput.edited(textCursor.left(cursor))
+      case "c":
+        return useTextInput.signalled("ctrlC", cursor)
+      case "d":
+        return cursor.text == "" ? useTextInput.signalled("ctrlD", cursor) : useTextInput.edited(textCursor.del(cursor))
+      case "e":
+        return useTextInput.edited(textCursor.endOfLine(cursor))
+      case "h":
+        return useTextInput.edited(textCursor.deleteTokenBefore(cursor) ?? textCursor.backspace(cursor))
+      case "j":
+        return useTextInput.edited(textCursor.insert(cursor, "\n"))
+      case "k":
+        return killed(textCursor.deleteToLineEnd(cursor), "append")
+      case "n":
+        return useTextInput.downOrHistory(o, cursor)
+      case "p":
+        return upOrHistoryOf(o, cursor)
+      case "u":
+        return killed(textCursor.deleteToLineStart(cursor), "prepend")
+      case "w":
+        return killed(textCursor.deleteWordBefore(cursor), "prepend")
+      case "y":
+        return useTextInput.yank(cursor)
+    }
+    return useTextInput.signalled("none", cursor)
+  }
+  if (key.alt) {
+    switch (key.text) {
+      case "b":
+        return useTextInput.edited(textCursor.prevWord(cursor))
+      case "f":
+        return useTextInput.edited(textCursor.nextWord(cursor))
+      case "d":
+        return useTextInput.edited(textCursor.deleteWordAfter(cursor))
+      case "y":
+        return useTextInput.yankPopRoute(cursor)
+    }
+    return useTextInput.signalled("none", cursor)
+  }
+  if (cursor.offset == 0 && inputModes.isInputModeCharacter(key.text)) {
+    return useTextInput.edited(textCursor.left(textCursor.insert(cursor, key.text)))
+  }
+  return useTextInput.edited(textCursor.insert(cursor, inserted(key.text)))
+}
+
+function inserted(raw: string): string {
+  let text = sliceAnsi.stripAnsi(raw)
+  if (text.length >= 2 && text.endsWith("\r")) {
+    const beforeCR = text[text.length - 2]
+    if (beforeCR != "\\" && beforeCR != "\r" && beforeCR != "\n") {
+      text = text.slice(0, text.length - 1)
+    }
+  }
+  return text.replaceAll("\r", "\n")
+}

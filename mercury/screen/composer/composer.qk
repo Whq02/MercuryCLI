@@ -377,7 +377,6 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
     return edited(useComposerAttachments.handleTextPaste({ ...c, typeahead: useTypeahead.start() }, key.text, rows))
   }
   const width = composerFrame.textColumnsOf(rows, columns)
-  const shape = BaseTextInput.look("", "", composerFrame.maxVisibleLinesOf(rows), 0)
   const typed = key.name == "text" && !key.ctrl && !key.alt
   const ranged = composerSelection.key(c, key)
   if (ranged.done) {
@@ -444,17 +443,19 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
   if (typed && c.mode == "prompt" && c.input.at == 0 && inputModes.isInputModeCharacter(key.text)) {
     return edited({ ...c, mode: "bash", help: false })
   }
-  if ((key.name == "up" && !key.shift) || (key.name == "text" && key.ctrl && key.text == "p")) {
-    return edited(climb(c, width, shape, useComposerHistory.recallWidth(columns, facts.compact), facts))
+  const typedIn = useTextInput.onInput({ columns: width, multiline: true, disableCursorMovementForUpDownKeys: false, disablePageKeyCursorMovement: false, suppressEnterSubmit: false, fullscreen: true }, c.input.text, c.input.at, key)
+  switch (typedIn.act) {
+    case "historyUp":
+      return edited(c.input.text.includes("\n") && c.input.at > c.input.text.indexOf("\n") ? c : recalled(c, useArrowKeyHistory.onHistoryUp(c.recall, c.input.text, c.pastedContents, c.mode, useComposerHistory.recallWidth(columns, facts.compact)), facts))
+    case "historyDown":
+      return edited(c.input.text.includes("\n") && c.input.at <= c.input.text.lastIndexOf("\n") ? c : recalled(c, useArrowKeyHistory.onHistoryDown(c.recall, useComposerHistory.recallWidth(columns, facts.compact)), facts))
+    case "edit":
+      const next = changed(c, { ...c.input, text: typedIn.text, at: typedIn.offset, goal: -1 })
+      return edited(typedIn.cleared ? { ...next, mode: "prompt", help: false } : next)
+    case "none":
+      return { composer: c, act: "other", text: "" }
   }
-  if ((key.name == "down" && !key.shift) || (key.name == "text" && key.ctrl && key.text == "n")) {
-    return edited(descend(c, width, shape, useComposerHistory.recallWidth(columns, facts.compact), facts))
-  }
-  const step = input.apply(c.input, key, width, shape)
-  if (step.act == "other") {
-    return { composer: c, act: "other", text: "" }
-  }
-  return edited(changed(c, step.input))
+  return edited(c)
 }
 
 function changed(c: useComposerState.Composer, next: input.Input): useComposerState.Composer {
@@ -545,22 +546,6 @@ function trimEnd(text: string): string {
     end -= 1
   }
   return text.slice(0, end)
-}
-
-function climb(c: useComposerState.Composer, width: int, shape: drawinput.Look, recallWidth: int, facts: useComposerState.Facts): useComposerState.Composer {
-  const row = input.up(c.input, width, shape)
-  if (row != null) {
-    return { ...c, input: row }
-  }
-  return recalled(c, useArrowKeyHistory.onHistoryUp(c.recall, c.input.text, c.pastedContents, c.mode, recallWidth), facts)
-}
-
-function descend(c: useComposerState.Composer, width: int, shape: drawinput.Look, recallWidth: int, facts: useComposerState.Facts): useComposerState.Composer {
-  const row = input.down(c.input, width, shape)
-  if (row != null) {
-    return { ...c, input: row }
-  }
-  return recalled(c, useArrowKeyHistory.onHistoryDown(c.recall, recallWidth), facts)
 }
 
 function recalled(c: useComposerState.Composer, step: useArrowKeyHistory.Step, facts: useComposerState.Facts): useComposerState.Composer {

@@ -1,0 +1,85 @@
+type Options = { columns: int, multiline: bool, disableCursorMovementForUpDownKeys: bool, disablePageKeyCursorMovement: bool, suppressEnterSubmit: bool, fullscreen: bool }
+
+type Act = "edit" | "none" | "submit" | "escape" | "historyUp" | "historyDown" | "ctrlC" | "ctrlD"
+
+type Routed = { act: Act, cursor: textCursor.Cursor, backslash: bool }
+
+type Typed = { act: Act, text: string, offset: int, cleared: bool, backslash: bool }
+
+function isKillKey(key: keys.Key): bool {
+  if (key.name == "text" && key.ctrl && (key.text == "k" || key.text == "u" || key.text == "w")) {
+    return true
+  }
+  return key.alt && (key.name == "backspace" || key.name == "delete")
+}
+
+function isYankKey(key: keys.Key): bool {
+  return key.name == "text" && (key.ctrl || key.alt) && key.text == "y"
+}
+
+function edited(cursor: textCursor.Cursor): Routed {
+  return { act: "edit", cursor, backslash: false }
+}
+
+function signalled(act: Act, cursor: textCursor.Cursor): Routed {
+  return { act, cursor, backslash: false }
+}
+
+function yank(cursor: textCursor.Cursor): Routed {
+  const killed = textCursor.getLastKill()
+  if (killed == "") {
+    return signalled("none", cursor)
+  }
+  const next = textCursor.insert(cursor, killed)
+  textCursor.recordYank(cursor.offset, next.offset - cursor.offset)
+  return edited(next)
+}
+
+function yankPopRoute(cursor: textCursor.Cursor): Routed {
+  const popped = textCursor.yankPop()
+  if (popped == null) {
+    return signalled("none", cursor)
+  }
+  const nextText = cursor.text.slice(0, popped.start) + popped.text + cursor.text.slice(popped.start + popped.length)
+  textCursor.updateYankLength(popped.text.length)
+  return edited({ text: nextText, columns: cursor.columns, offset: textCursor.snapToGraphemeBoundary(nextText, popped.start + popped.text.length, "start") })
+}
+
+function downOrHistory(o: Options, cursor: textCursor.Cursor): Routed {
+  if (o.disableCursorMovementForUpDownKeys) {
+    return signalled("historyDown", cursor)
+  }
+  const visual = textCursor.down(cursor)
+  if (!textCursor.equals(visual, cursor)) {
+    return edited(visual)
+  }
+  if (o.multiline) {
+    const logical = textCursor.downLogicalLine(cursor)
+    if (!textCursor.equals(logical, cursor)) {
+      return edited(logical)
+    }
+  }
+  return signalled("historyDown", cursor)
+}
+
+function handleEnter(o: Options, cursor: textCursor.Cursor, key: keys.Key): Routed {
+  if (o.multiline && backslashContinuation.isBackslashContinuation(cursor.text, cursor.offset)) {
+    return { act: "edit", cursor: textCursor.insert(textCursor.backspace(cursor), "\n"), backslash: true }
+  }
+  if (key.alt || key.shift) {
+    return edited(textCursor.insert(cursor, "\n"))
+  }
+  return signalled(o.suppressEnterSubmit ? "none" : "submit", cursor)
+}
+
+function onInput(o: Options, value: string, offset: int, key: keys.Key): Typed {
+  if (!isKillKey(key)) {
+    textCursor.resetKillAccumulation()
+  }
+  if (!isYankKey(key)) {
+    textCursor.resetYankState()
+  }
+  const routed = textInputKeys.routeKeyOf(o, textCursor.fromText(value, o.columns, offset), key)
+  const next = routed.cursor
+  return { act: routed.act, text: next.text, offset: next.offset, cleared: routed.act == "edit" && next.text == "" && value != "" && isKillKey(key), backslash: routed.backslash }
+}
