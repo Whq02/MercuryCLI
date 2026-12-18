@@ -1,0 +1,22 @@
+const API = "https://api2.cursor.sh"
+const LOGIN_PAGE = "https://cursor.com/loginDeepControl"
+const RENEWAL_CLIENT = "KbZUR41cY7W6zRSdpSUJ7I7mLYBKOCmB"
+const CLIENT_VERSION = "cli-2026.09.02-c22c1a3"
+const POLL_ROUTE = "/auth/poll"
+const TOKEN_ROUTE = "/oauth/token"
+const ME_ROUTE = "/aiserver.v1.DashboardService/GetMe"
+
+type Claims = { exp: int, sub: string }
+
+function clientHeaders(token: string, contentType: string): Map<string, string> {
+  return { "content-type": contentType, authorization: `Bearer ${token}`, "x-cursor-client-type": "cli", "x-cursor-client-version": CLIENT_VERSION, "x-ghost-mode": "true", "connect-protocol-version": "1" }
+}
+
+function claims(token: string): Claims {
+  if (token.split(".").length != 3) {
+    return { exp: 0, sub: "" }
+  }
+  const payload = openaiAccounts.decodeJwtPayload(token)
+  const exp = wirecore.at(payload, "exp")
+  return { exp: exp != null && exp.kind == "int" ? exp.int : 0, sub: wirecore.text(payload, "sub").trim() }
+}

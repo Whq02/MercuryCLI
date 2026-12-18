@@ -1,0 +1,119 @@
+const POLL_FIRST_MS = 1000
+const POLL_LONGEST_MS = 10000
+const POLL_TRIES = 150
+const POLL_FAULTS = 3
+const POLL_WINDOW_MS = 1800000
+const PROFILE_DEADLINE_MS = 3000
+const EXPIRY_MARGIN_MS = 300000
+const UNSTATED_LIFETIME_MS = 3600000
+
+function hosts(_fields: Map<string, string>): string[] {
+  return ["cursor.com", "api2.cursor.sh"]
+}
+
+function expiryOf(token: string, now: int): int {
+  const exp = cursorIdentity.claims(token).exp
+  return exp > 0 ? exp * 1000 - EXPIRY_MARGIN_MS : now + UNSTATED_LIFETIME_MS
+}
+
+function emailOf(run: slotSignIn.Run, token: string): string | null uses network {
+  const subject = cursorIdentity.claims(token).sub
+  if (subject == "") {
+    return null
+  }
+  try {
+    const answer = slotIo.fetchWithin(run, "POST", `${cursorIdentity.API}${cursorIdentity.ME_ROUTE}`, { accept: "application/json", authorization: `Bearer ${token}`, "connect-protocol-version": "1", "content-type": "application/json" }, "{}", PROFILE_DEADLINE_MS)
+    if (answer.status < 200 || answer.status > 299) {
+      return null
+    }
+    const profile = wirecore.parse(answer.text)
+    const email = wirecore.text(profile, "email").trim()
+    return wirecore.text(profile, "authId") == subject && email != "" ? email : null
+  } catch (e: slotSignIn.Failed | slotSignIn.Stopped) {
+    return null
+  }
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  const verifier = crypto.base64url(random.bytes(96))
+  const challenge = crypto.generateCodeChallenge(verifier)
+  const id = uuid.randomUUID()
+  slotIo.secret(verifier)
+  slotRun.open(run, `${cursorIdentity.LOGIN_PAGE}?${percent.query([["challenge", challenge], ["uuid", id], ["mode", "login"], ["redirectTarget", "cli"]])}`, "")
+  let interval = POLL_FIRST_MS
+  let tries = 0
+  let faults = 0
+  const granted = slotRenewals.wait(run, POLL_FIRST_MS, POLL_WINDOW_MS, () => {
+    tries += 1
+    if (tries > POLL_TRIES) {
+      fail slotSignIn.Failed { message: "Cursor did not see the sign-in approved in time; start it again." }
+    }
+    let answer: slotSignIn.Answer = { status: 0, text: "", headers: new Map() }
+    try {
+      answer = slotIo.fetch(run, "GET", `${cursorIdentity.API}${cursorIdentity.POLL_ROUTE}?${percent.query([["uuid", id], ["verifier", verifier]])}`, new Map(), "")
+    } catch (e: slotSignIn.Failed) {
+      faults += 1
+      if (faults >= POLL_FAULTS) {
+        fail slotSignIn.Failed { message: e.message }
+      }
+      return { state: "pending" }
+    }
+    if (answer.status == 404) {
+      faults = 0
+      interval = min(interval * 12 / 10, POLL_LONGEST_MS)
+      return { state: "slow-down", intervalMs: interval }
+    }
+    if (answer.status < 200 || answer.status > 299) {
+      faults += 1
+      if (faults >= POLL_FAULTS) {
+        fail slotSignIn.Failed { message: `Cursor's sign-in answered HTTP ${answer.status} three times in a row; start it again.` }
+      }
+      return { state: "pending" }
+    }
+    const body = wirecore.parse(answer.text)
+    const accessToken = wirecore.text(body, "accessToken")
+    const refreshToken = wirecore.text(body, "refreshToken")
+    if (accessToken == "" || refreshToken == "") {
+      fail slotSignIn.Failed { message: "Cursor approved the sign-in but sent no token; start it again." }
+    }
+    slotIo.secret(accessToken)
+    slotIo.secret(refreshToken)
+    return { state: "granted", value: body }
+  })
+  const accessToken = wirecore.text(granted, "accessToken")
+  return { accessToken, refreshToken: wirecore.text(granted, "refreshToken"), expiresAtMs: expiryOf(accessToken, slotIo.now()), who: emailOf(run, accessToken) }
+}
+
+function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped | shell.NotStarted {
+  const standing = login.refreshToken
+  if (standing == null) {
+    fail slotSignIn.Ended { message: "Cursor gave this sign-in no refresh token" }
+  }
+  const answer = slotIo.fetch(run, "POST", `${cursorIdentity.API}${cursorIdentity.TOKEN_ROUTE}`, { "content-type": "application/json" }, `{"grant_type":"refresh_token","client_id":"${cursorIdentity.RENEWAL_CLIENT}","refresh_token":${wirecore.quote(standing ?? "")}}`)
+  if (answer.status < 200 || answer.status > 299) {
+    fail slotSignIn.Failed { message: `Cursor did not renew the sign-in (HTTP ${answer.status})` }
+  }
+  const body = wirecore.parse(answer.text)
+  const logout = wirecore.at(body, "shouldLogout")
+  if (logout != null && logout.kind == "bool" && logout.bool) {
+    fail slotSignIn.Ended { message: "Cursor ended this session" }
+  }
+  const accessToken = wirecore.text(body, "access_token")
+  if (accessToken == "") {
+    fail slotSignIn.Failed { message: "Cursor renewed the sign-in with no token" }
+  }
+  slotIo.secret(accessToken)
+  const given = wirecore.text(body, "refresh_token")
+  const refreshToken = given != "" ? given : standing ?? ""
+  slotIo.secret(refreshToken)
+  const renewed: slotSignIn.Login = { ...login, accessToken, refreshToken, expiresAtMs: expiryOf(accessToken, slotIo.now()) }
+  if (login.who != null) {
+    return renewed
+  }
+  const who = emailOf(run, accessToken)
+  return who == null ? renewed : { ...renewed, who }
+}
+
+function wire(_login: slotSignIn.Login): slotSignIn.SignInWire {
+  return { baseUrl: cursorIdentity.API, dialect: "chat-completions", models: [], liveList: true }
+}

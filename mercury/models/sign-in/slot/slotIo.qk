@@ -44,8 +44,16 @@ function stillOn(run: slotSignIn.Run) fails slotSignIn.Stopped {
 }
 
 function sent(run: slotSignIn.Run, method: string, url: string, headers: Map<string, string>, body: string, follow: bool): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  return sentWithin(run, method, url, headers, body, follow, REQUEST_DEADLINE_MS)
+}
+
+function fetchWithin(run: slotSignIn.Run, method: string, url: string, headers: Map<string, string>, body: string, ms: int): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  return sentWithin(run, method, url, headers, body, true, ms)
+}
+
+function sentWithin(run: slotSignIn.Run, method: string, url: string, headers: Map<string, string>, body: string, follow: bool, ms: int): slotSignIn.Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
   stillOn(run)
-  const answer = slotReach.signInFetch(signInOf(run), fieldsOf(run), method, url, headers, body, follow, REQUEST_DEADLINE_MS)
+  const answer = slotReach.signInFetch(signInOf(run), fieldsOf(run), method, url, headers, body, follow, ms)
   stillOn(run)
   if (answer.status == 0) {
     fail slotSignIn.Failed { message: answer.error }
