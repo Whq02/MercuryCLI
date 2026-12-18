@@ -6,3 +6,45 @@ function isMcpServerDisabledIn(project: Map<string, json.Value>, name: string): 
   }
   return false
 }
+
+const DEFAULT_DISABLED_BUILTIN_SERVERS: string[] = []
+
+function namesAt(project: Map<string, json.Value>, key: string): string[] {
+  let out: string[] = []
+  for (const entry of wirecore.list({ kind: "map", map: project }, key)) {
+    if (entry != null && entry.kind == "string") {
+      out.push(entry.string)
+    }
+  }
+  return out
+}
+
+function disabledMcpServerNamesIn(project: Map<string, json.Value>): string[] {
+  let out: string[] = []
+  for (const name of namesAt(project, "disabledMcpServers")) {
+    if (!out.includes(name)) {
+      out.push(name)
+    }
+  }
+  for (const name of DEFAULT_DISABLED_BUILTIN_SERVERS) {
+    if (isMcpServerDisabledIn(project, name) && !out.includes(name)) {
+      out.push(name)
+    }
+  }
+  return out
+}
+
+function withMcpServerEnabled(current: Map<string, json.Value>, name: string, enabled: bool): Map<string, json.Value> {
+  const builtin = DEFAULT_DISABLED_BUILTIN_SERVERS.includes(name)
+  const key = builtin ? "enabledMcpServers" : "disabledMcpServers"
+  const list = namesAt(current, key)
+  const listed = list.includes(name)
+  if (builtin ? enabled == listed : enabled == !listed) {
+    return current
+  }
+  const keep = builtin ? enabled : !enabled
+  const names = keep ? list.concat([name]) : list.filter(entry => entry != name)
+  let next = current
+  next.set(key, { kind: "list", list: names.map(n => ({ kind: "string", string: n })) })
+  return next
+}

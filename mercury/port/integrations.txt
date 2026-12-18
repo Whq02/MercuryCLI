@@ -253,3 +253,5 @@ src/integrations/resources/adapters/service.ts -> mercury/integrations/resources
 src/integrations/lsp/confinedCodeAction.ts -> mercury/integrations/lsp/confinedCodeAction.qk (NotYet inside: withSnapshotCommand waits for integrations/lsp/goSnapshot)
 src/integrations/lsp/readOnlyLspLaunch.ts -> mercury/integrations/lsp/readOnlyLspLaunch.qk (NotYet inside: startOnSnapshot waits for integrations/lsp/goSnapshot)
 src/integrations/skills/skillUsage.ts -> mercury/integrations/skills/skillUsage.qk
+src/integrations/mcp/kitStore.ts -> mercury/integrations/mcp/kitStore.qk
+src/integrations/mcp/presetStore.ts -> mercury/integrations/mcp/presetStore.qk
