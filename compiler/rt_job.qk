@@ -54,7 +54,8 @@ const KEPT = 128
 const GIVES = 136
 const ARGS = 144
 const HARD = 152
-const TASK = 160
+const HELD = 160
+const TASK = 168
 
 const KIND = 0
 const HANDLE = 8
@@ -79,6 +80,7 @@ const SLICE = 10
 const LONGEST = 0x7fffffff
 const NEVER = 0x7fffffffffffffff
 const ROUSE = 8
+const FELL = 2
 
 const PC = 8
 const PARENT = 16
@@ -165,6 +167,7 @@ function create(h: int, f: int, g: int, inner: int, gives: int): int {
   store(task + PARK, 0)
   store(task + KEPT, 0)
   store(task + HARD, 0)
+  store(task + HELD, 0)
   store(task + OWNER, rt_share.gain(load(state + CURRENT)))
   if (inner == 0) {
     const serial = load(g + SERIAL) + 1
@@ -838,6 +841,18 @@ function faulted(h: int, state: int, what: int, at: int): int {
     f = parent
   }
   store(task + FAULT, failure)
+  store(state + HOLD, load(state + HOLD) - load(task + HELD))
+  store(task + HELD, 0)
+  if (load(state + OPEN) == task) {
+    store(task + ATOMIC, 0)
+    store(state + OPEN, 0)
+    const data = rt_codec.start(h, FELL)
+    rt_codec.put(h, data, failure, 1)
+    const packet = rt_codec.bytes(h, data)
+    rt_journal.conclude(h, packet, load(task + HARD) != 0 ? rt_journal.WRITE : rt_journal.KEEP)
+    rt_heap.free(h, packet)
+    rt_handles.closeFrom(h, load(task + OPENED))
+  }
   return settle(h, state, task, 0)
 }
 
@@ -863,7 +878,9 @@ function inside(h: int): int {
 function hold(h: int, delta: int): int {
   const state = load(h + STATE)
   if (state != 0) {
+    const task = load(state + CURRENT)
     store(state + HOLD, load(state + HOLD) + delta)
+    store(task + HELD, load(task + HELD) + delta)
   }
   return 0
 }
@@ -1064,6 +1081,10 @@ function inspect(h: int, request: int, name: string): int fails Interrupted {
   if (load(state + PENDING) != 0) {
     store(state + PENDING, 0)
     fail Interrupted { door: "function", call: name }
+  }
+  if (answer != 0 && rt_codec.failed(answer) == FELL) {
+    const failure = rt_codec.value(h, answer, 1)
+    return rt_fault.thrown(h, load(failure + layout.FIELDS), load(failure + layout.FIELDS + 8))
   }
   if (answer == 0) {
     store(task + ATOMIC, 1)

@@ -23,7 +23,10 @@ function signalled(h: int, pc: int, signal: int, sp: int, address: int): int {
 }
 
 function raise(h: int, what: int, pc: int, sp: int): int {
-  const at = place(h, pc, sp)
+  return thrown(h, what, place(h, pc, sp))
+}
+
+function thrown(h: int, what: int, at: int): int {
   const state = load(h + rt_job.STATE)
   const buf = state == 0 ? 0 : load(state + rt_job.LAND)
   if (buf == 0 || able() == 0 || load(state + rt_job.FAULTS) == 0 || load(state + rt_job.CURRENT) == load(state + rt_job.ROOT)) {
