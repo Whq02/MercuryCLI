@@ -2046,6 +2046,20 @@ function start(now: int): Board uses files, shell, clock, random, secrets, scree
   }
 }
 
+function pumped(mut b: Board, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const out = useConcourseAdmissionPump.useConcourseAdmissionPump(b.snapshot, now)
+  for (const drain of out.drains) {
+    drainQueuedStack(drain.dispatchId, drain.sessionId, now)
+  }
+  const note = out.note
+  if (note != null) {
+    noteControl(b, "strip:composer", note)
+  }
+  if (out.refresh) {
+    rebuild(b, clock.now())
+  }
+}
+
 function reopenedPicker(mut b: Board) uses files, shell, clock, random, screen, secrets {
   const picker = signInPicker.consumeSignInPickerReturn()
   if (picker == null) {
@@ -2065,6 +2079,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
   let b = start(clock.now())
   b.chatPresent = chatPresent
   reopenedPicker(b)
+  pumped(b, clock.now())
   paint(b, clock.now())
   while (b.landing == null) {
     const now = clock.now()
@@ -2106,6 +2121,7 @@ function ConcourseScreen(chatPresent: bool): Landing uses files, shell, screen, 
       if (stamp != b.stamp || after - b.builtAt >= SNAPSHOT_EVERY_MS) {
         b.stamp = stamp
         rebuild(b, after)
+        pumped(b, after)
       }
     }
     if (b.landing == null) {

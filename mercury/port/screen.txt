@@ -933,3 +933,4 @@ src/screen/concourse/screen/useConcourseMarks.ts -> mercury/screen/concourse/Con
 src/screen/concourse/screen/keys/chordKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: chatKeys and liveKeys)
 src/screen/concourse/route/useConcourseControlNotes.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: noteControl and settleControlNotes)
 src/screen/concourse/route/useConcourseSnapshot.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: rebuild on the watched stamp, the focused session among it, or every fifteen seconds; the snapshot is built before the first paint, so no last coherent one is kept)
+src/screen/concourse/route/useConcourseAdmissionPump.ts -> mercury/screen/concourse/route/useConcourseAdmissionPump.qk (the boot ground's seed reset has no twin: the board keeps no seed overrides, the repo choice moves the ground itself)
