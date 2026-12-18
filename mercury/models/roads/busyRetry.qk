@@ -1,0 +1,54 @@
+const BUSY_RETRY_RUNGS_MS = [1000, 2000, 4000, 8000, 16000, 30000]
+const BUSY_RETRY_QUIET_MS = 30000
+
+type BusyRetryLadder = { budgetMs: int, startedAtMs: int, rung: int, spentMs: int, waitsMs: int[] }
+
+type BusyRetryStep = { waitMs: int, quiet: bool, attempt: int, total: int }
+
+function isBusyRefusal(fault: dialog.Fault): bool {
+  const status = fault.status ?? 0
+  return status == 503 || status == 529 || fault.message.includes("overloaded_error")
+}
+
+function openBusyRetryLadder(nowMs: int): BusyRetryLadder {
+  let whole = 0
+  for (const ms of BUSY_RETRY_RUNGS_MS) {
+    whole += ms
+  }
+  return { budgetMs: whole, startedAtMs: nowMs, rung: 0, spentMs: 0, waitsMs: [] }
+}
+
+function floorOf(ms: int): int {
+  return max(1, (ms * 3 + 3) / 4)
+}
+
+function nextBusyRetry(mut ladder: BusyRetryLadder, askedMs: int, nowMs: int, spread: float): BusyRetryStep | null {
+  const left = ladder.budgetMs - ladder.spentMs
+  if (ladder.rung >= BUSY_RETRY_RUNGS_MS.length || left <= 0 || askedMs > left) {
+    return null
+  }
+  const rungMs = BUSY_RETRY_RUNGS_MS[ladder.rung]
+  const floorMs = floorOf(rungMs)
+  let reserveMs = 0
+  for (let rung = ladder.rung + 1; rung < BUSY_RETRY_RUNGS_MS.length; rung += 1) {
+    reserveMs += floorOf(BUSY_RETRY_RUNGS_MS[rung])
+  }
+  const availableMs = left >= floorMs + reserveMs ? left - reserveMs : left
+  const jittered = Math.round(rungMs + rungMs * (2.0 * spread - 0.25))
+  let waitMs = min(min(max(floorMs, jittered), BUSY_RETRY_RUNGS_MS[BUSY_RETRY_RUNGS_MS.length - 1]), availableMs)
+  if (askedMs > waitMs) {
+    waitMs = askedMs
+  }
+  const attempt = ladder.rung + 1
+  let total = attempt
+  let remaining = left - waitMs
+  for (let rung = ladder.rung + 1; rung < BUSY_RETRY_RUNGS_MS.length && remaining > 0; rung += 1) {
+    total += 1
+    remaining -= min(BUSY_RETRY_RUNGS_MS[rung], remaining)
+  }
+  const quiet = nowMs - ladder.startedAtMs < BUSY_RETRY_QUIET_MS
+  ladder.rung += 1
+  ladder.spentMs += waitMs
+  ladder.waitsMs.push(waitMs)
+  return { waitMs, quiet, attempt, total }
+}

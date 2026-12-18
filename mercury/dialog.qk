@@ -92,6 +92,8 @@ type Fault = {
   status?: int,
 }
 
+type Retry = { attempt: int, total: int, waitMs: int }
+
 type Event = {
   kind: string,
   index: int,
@@ -100,6 +102,7 @@ type Event = {
   text: string,
   usage: Usage | null,
   fault: Fault | null,
+  retry?: Retry,
 }
 
 type Reply = {

@@ -1,3 +1,12 @@
+const BASE_DELAY_MS = 500
+const MAX_DELAY_MS = 32000
+const MAX_RETRY_AFTER_MS = 21600000
+const MAX_CONSECUTIVE_529_ERRORS = 3
+const OVERFLOW_SUBSTRING = "input length and `max_tokens` exceed context limit: "
+const FOREGROUND_QUERY_SOURCES = ["main_thread", "sdk", "agent:custom", "agent:default", "agent:builtin", "compact", "hook_agent", "hook_prompt", "verification_agent", "side_question"]
+
+type Overflow = { inputTokens: int, maxTokens: int, contextLimit: int }
+
 function problem(kind: string, message: string): dialog.Reply {
   return { parts: [], stop: "", usage: wirecore.unknown(), fault: { kind: kind, message: message, retryMs: -1 } }
 }
@@ -33,11 +42,11 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (way != null) {
     way.before(clock.now())
   }
-  let reply = passed(target, request, show, account, typed, road)
+  let reply = retried(target, request, show, account, typed, road)
   let fault = reply.fault
   if (way != null && fault != null && fault.kind == "auth" && reply.parts.length == 0) {
     const why = way.refused(clock.now())
-    reply = passed(target, request, show, account, typed, way.fresh ? signin.road(account, request.seat ?? "") : road)
+    reply = retried(target, request, show, account, typed, way.fresh ? signin.road(account, request.seat ?? "") : road)
     fault = reply.fault
     if (fault != null && fault.kind == "auth") {
       reply.fault = { kind: fault.kind, message: way.words(fault.message, why), retryMs: fault.retryMs }
@@ -69,4 +78,179 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   sessionCost.recordReply(request.model, plain, restarted)
   thinkingDisplay.noteThinkingSummariesRefused(road)
   return plain
+}
+
+function getDefaultMaxRetries(): int uses shell {
+  const env = flagRegistry.flagEnv("MERCURY_MAX_RETRIES") ?? ""
+  return env == "" ? 10 : parseInt(env) ?? -1
+}
+
+function isForegroundQuerySource(source: string): bool {
+  return FOREGROUND_QUERY_SOURCES.includes(source) || source.startsWith("agent:")
+}
+
+function recoveryBudgetMs(): int uses shell {
+  const raw = (flagRegistry.flagEnv("MERCURY_RECOVERY_BUDGET_MINUTES") ?? "").trim()
+  let minutes = 20.0
+  const pinned = float(raw)
+  if (raw != "" && pinned != null && pinned >= 0.0) {
+    minutes = pinned
+  }
+  return minutes == 0.0 ? MAX_RETRY_AFTER_MS * 1000 : Math.round(minutes * 60000.0)
+}
+
+function parseMaxTokensContextOverflowError(fault: dialog.Fault): Overflow | null {
+  const at = fault.message.indexOf(OVERFLOW_SUBSTRING)
+  if (fault.status != 400 || at < 0) {
+    return null
+  }
+  const rest = fault.message.slice(at + OVERFLOW_SUBSTRING.length)
+  const plus = rest.indexOf(" + ")
+  const over = rest.indexOf(" > ")
+  if (plus < 0 || over < plus) {
+    return null
+  }
+  let end = over + 3
+  while (end < rest.length && rest[end] >= "0" && rest[end] <= "9") {
+    end += 1
+  }
+  const input = parseInt(rest.slice(0, plus))
+  const asked = parseInt(rest.slice(plus + 3, over))
+  const limit = parseInt(rest.slice(over + 3, end))
+  if (input == null || asked == null || limit == null) {
+    return null
+  }
+  return { inputTokens: input, maxTokens: asked, contextLimit: limit }
+}
+
+function isRetryableFault(fault: dialog.Fault, road: anthropicClient.Road): bool uses shell {
+  const status = fault.status ?? 0
+  if (status == 401 || fault.kind == "auth") {
+    return false
+  }
+  if (fault.retryMs > recoveryBudgetMs()) {
+    return false
+  }
+  if (fault.message.includes("overloaded_error") || parseMaxTokensContextOverflowError(fault) != null) {
+    return true
+  }
+  if (fault.kind == "transport" || fault.kind == "cut_off" || fault.kind == "timeout" || fault.kind == "unreachable") {
+    return status == 0
+  }
+  if (status == 408 || status == 409 || status >= 500) {
+    return true
+  }
+  if (status == 429) {
+    return !(road.kind == "claude" && anthropicLimits.anthropicLimitedWindow() != null)
+  }
+  return false
+}
+
+function spread(): float uses random {
+  const bytes = random.bytes(2)
+  const whole: float = 65536
+  return (bytes[0] * 256 + bytes[1]) / whole * 0.25
+}
+
+function getRetryDelay(attempt: int, asked: int): int uses random {
+  if (asked > 0) {
+    return min(asked + 1 + Math.floor(min(250, asked / 10) * spread() * 4.0), MAX_RETRY_AFTER_MS)
+  }
+  let base = BASE_DELAY_MS
+  for (let i = 1; i < attempt && base < MAX_DELAY_MS; i += 1) {
+    base *= 2
+  }
+  base = min(base, MAX_DELAY_MS)
+  return Math.round(base + base * spread())
+}
+
+function stopped(request: dialog.Request): bool uses screen {
+  return acp.stopped() || crew.halted(request.seat ?? "")
+}
+
+function notice(fault: dialog.Fault, waitMs: int, attempt: int, total: int, show: bool, request: dialog.Request) uses screen, clock {
+  const event: dialog.Event = { kind: "retry", index: attempt, id: "", name: "", text: "", usage: null, fault, retry: { attempt, total, waitMs } }
+  if (show) {
+    chat.relay(event)
+  } else {
+    crew.streaming(request.seat ?? "", [event])
+  }
+}
+
+function paused(waitMs: int, request: dialog.Request): bool uses screen, clock {
+  const until = clock.now() + waitMs
+  while (clock.now() < until) {
+    if (stopped(request)) {
+      return false
+    }
+    clock.sleep(min(100, until - clock.now()))
+  }
+  return !stopped(request)
+}
+
+function retried(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
+  const maxRetries = getDefaultMaxRetries()
+  if (maxRetries < 0) {
+    return problem("bad_request", prompts.maxRetriesUnreadable(flagRegistry.flagEnv("MERCURY_MAX_RETRIES") ?? ""))
+  }
+  let asking = request
+  let busy: busyRetry.BusyRetryLadder | null = null
+  let consecutive529Errors = 0
+  let attempt = 1
+  while (true) {
+    const reply = passed(target, asking, show, account, typed, road)
+    const fault = reply.fault
+    if (fault == null || reply.parts.length > 0 || stopped(request)) {
+      return reply
+    }
+    if (target.wire == "anthropic" && cacheDiagnostics.cacheDiagnosticsRefusal() == null && cacheDiagnostics.isCacheDiagnosticsRefusal(fault)) {
+      cacheDiagnostics.refuseCacheDiagnostics(fault.message)
+      continue
+    }
+    const overloaded = busyRetry.isBusyRefusal(fault)
+    if (overloaded) {
+      if (!isForegroundQuerySource(request.querySource ?? "main_thread")) {
+        return reply
+      }
+      consecutive529Errors += 1
+    } else {
+      consecutive529Errors = 0
+    }
+    if (overloaded && isRetryableFault(fault, road)) {
+      let ladder = busy ?? busyRetry.openBusyRetryLadder(clock.now())
+      const step = busyRetry.nextBusyRetry(ladder, fault.retryMs, clock.now(), spread())
+      busy = ladder
+      if (step == null) {
+        return consecutive529Errors >= MAX_CONSECUTIVE_529_ERRORS ? { ...reply, fault: { ...fault, message: prompts.REPEATED_529_ERROR_MESSAGE } } : reply
+      }
+      if (!step.quiet) {
+        notice(fault, step.waitMs, step.attempt, step.total, show, request)
+      }
+      if (!paused(step.waitMs, request)) {
+        return reply
+      }
+      attempt += 1
+      continue
+    }
+    if (attempt > maxRetries || !isRetryableFault(fault, road)) {
+      return reply
+    }
+    const overflow = parseMaxTokensContextOverflowError(fault)
+    if (overflow != null) {
+      const available = max(0, overflow.contextLimit - overflow.inputTokens - outputFit.OUTPUT_FIT_HEADWAY_TOKENS)
+      if (available < outputFit.OUTPUT_FIT_FLOOR_TOKENS) {
+        return reply
+      }
+      asking = { ...asking, maxOutput: max(outputFit.OUTPUT_FIT_FLOOR_TOKENS, available) }
+      attempt += 1
+      continue
+    }
+    const delayMs = getRetryDelay(attempt, fault.retryMs)
+    notice(fault, delayMs, attempt, maxRetries, show, request)
+    if (!paused(delayMs, request)) {
+      return reply
+    }
+    attempt += 1
+  }
+  return problem("bad_request", "")
 }

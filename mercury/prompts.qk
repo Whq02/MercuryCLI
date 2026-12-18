@@ -1954,3 +1954,5 @@ function browserIncompleteInstallation(outputPath: string, executablePath: strin
 function browserIncompleteBuild(buildId: string, buildDir: string): string { return `incomplete Chrome for Testing ${buildId} build at ${buildDir} (executable missing) \u{2014} run /browser remove ${buildId}, then provision again` }
 function browserAllProvidersFailed(buildId: string, message: string): string { return `All providers failed for chrome ${buildId}:\n  - DefaultProvider: ${message}` }
 const NO_CONTENT_MESSAGE = "(no content)"
+const REPEATED_529_ERROR_MESSAGE = "Repeated API overload errors (529). The provider is under sustained load; try again shortly."
+function maxRetriesUnreadable(raw: string): string { return `MERCURY_MAX_RETRIES=${raw} is not a non-negative integer — no request was attempted; unset it or set a number` }
