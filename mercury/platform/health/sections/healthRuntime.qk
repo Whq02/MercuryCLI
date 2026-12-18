@@ -28,7 +28,23 @@ function extensionsCheck(): healthReport.CheckResult uses files, shell, clock, r
     return { status: "off", evidence: "no extensions installed" }
   }
   if (summary.status == "fail") {
-    return { status: "fail", evidence: `${summary.evidence} \u{2014} broken: ${row.brokenReasons.map(b => `${b.id} (${b.reason})`).join(", ")}`, fix: "/extensions shows each reason; a copy whose folder is gone is removed with x." }
+    const evidence = `${summary.evidence} \u{2014} broken: ${row.brokenReasons.map(b => `${b.id} (${b.reason})`).join(", ")}`
+    const fix = "/extensions shows each reason; a copy whose folder is gone is removed with x."
+    const gone = row.brokenReasons.filter(b => b.reason.startsWith("folder missing"))
+    if (!healthFix.healthFixEnabled() || gone.length == 0) {
+      return { status: "fail", evidence, fix }
+    }
+    return {
+      status: "fail",
+      evidence,
+      fix,
+      remedy: {
+        plan: `remove the installed record(s) whose folder is gone: ${gone.map(b => b.id).join(", ")}`,
+        class: "safe",
+        apply: () => removedGone(gone),
+        verify: () => goneLeft(),
+      },
+    }
   }
   if (summary.status == "warn") {
     if (row.onlyPlatformUnavailable) {
@@ -37,6 +53,24 @@ function extensionsCheck(): healthReport.CheckResult uses files, shell, clock, r
     return { status: "warn", evidence: summary.evidence, fix: "/extensions shows each partial extension's reasons (a missing binary, an unset env var or option, a dead contribution)." }
   }
   return { status: "ok", evidence: summary.evidence }
+}
+
+function removedGone(gone: extensionBoot.BrokenReason[]): healthCertCore.RemedyOutcome uses files, shell, clock, secrets {
+  for (const b of gone) {
+    try {
+      extensionInstall.uninstall(b.id, true)
+    } catch (e: FileError) {
+    }
+  }
+  return { ok: true, note: `${gone.length} record(s) removed (data folders kept)` }
+}
+
+function goneLeft(): healthCertCore.RemedyOutcome uses files, shell, clock, random {
+  const rescan = extensionBoot.extensionsHealthRow() catch (failed: FileError) {
+    return { ok: false, note: `${failed.path} could not be read` }
+  }
+  const remaining = rescan.brokenReasons.filter(b => b.reason.startsWith("folder missing"))
+  return remaining.length == 0 ? { ok: true, note: rescan.summary.evidence } : { ok: false, note: `${remaining.length} record(s) still point at a missing folder` }
 }
 
 function terminalColor(): healthReport.CheckResult uses shell {
