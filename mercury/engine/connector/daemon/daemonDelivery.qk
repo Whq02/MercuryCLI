@@ -59,10 +59,7 @@ function settle(id: string, begun: daemonConnector.Begun, draftKey: string, stat
 }
 
 function openQuestion(id: string): string | null uses files, shell {
-  const open = obligations.openObligations("switchboard", null, null, null) catch (e) {
-    daemonConnector.questionRead(id, `${e}`)
-    return null
-  }
+  const open = obligations.openObligations("switchboard", null, null, null)
   daemonConnector.questionRead(id, null)
   for (const row of open) {
     if (row.sessionId == id && !row.ref.startsWith("permission:")) {

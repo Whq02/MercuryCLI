@@ -910,13 +910,9 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
     }
   }
   noteControl(b, "board:open", { state: "pending", reason: "opening\u{2026}" })
-  const hop = catch hopIntoSession.hopIntoBoardSession(sessionId)
+  const hop = hopIntoSession.hopIntoBoardSession(sessionId)
   if (!hop.ok) {
-    noteControl(b, "board:open", { state: "failed", reason: "the session could not be opened", next: "\u{21b5} retries" })
-    return
-  }
-  if (!hop.value.ok) {
-    noteControl(b, "board:open", { state: "refused", reason: hop.value.reason })
+    noteControl(b, "board:open", { state: "refused", reason: hop.reason })
     return
   }
   if (splitFrameStands()) {

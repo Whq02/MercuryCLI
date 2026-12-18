@@ -413,21 +413,8 @@ function gathered(mut t: schema.Tree, mut b: schema.Table, start: int, limit: in
 
 function failures(t: schema.Tree, fn: int): string[] {
   let found: string[] = []
-  let shellDoor = false
-  for (const door of t.nodes[t.nodes[fn].kids[2]].kids) {
-    if (t.nodes[door].text == "shell") {
-      shellDoor = true
-    }
-  }
   for (const failed of ast.tail(t, fn, 4)) {
-    const key = t.types[t.nodes[failed].ty]
-    found.push(key)
-    if (key == "shell.NotStarted") {
-      shellDoor = false
-    }
-  }
-  if (shellDoor) {
-    found.push("shell.NotStarted")
+    found.push(t.types[t.nodes[failed].ty])
   }
   return found
 }

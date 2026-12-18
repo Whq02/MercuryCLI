@@ -42,7 +42,7 @@ function stay(): Outcome {
 
 function start(logs: transcriptEntries.SessionListing[], maxHeight: int, showAllProjects: bool, canToggleAllProjects: bool, initialQuery: string): Browser uses files, shell {
   const cwd = processState.getOriginalCwd()
-  const branch = catch git.getBranch(cwd)
+  const branch = git.getBranch(cwd)
   return {
     logs,
     maxHeight,
@@ -61,7 +61,7 @@ function start(logs: transcriptEntries.SessionListing[], maxHeight: int, showAll
     renameError: null,
     previewLog: null,
     expanded: [],
-    currentBranch: branch.ok ? branch.value : "",
+    currentBranch: branch,
     multipleWorktrees: worktreePaths.getWorktreePaths(cwd).length > 1,
     exitUntil: 0,
     exitKey: ""
