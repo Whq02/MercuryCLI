@@ -15,7 +15,7 @@ src/commands/advise/advise.ts -> mercury/commands/advise/adviseCommand.qk
 src/commands/advise/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/agents/agents.tsx -> mercury/commands/agents/agentsCommand.qk (NotYet inside)
 src/commands/agents/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/appearance/appearance.tsx -> mercury/commands/appearance/appearanceCommand.qk (NotYet inside)
+src/commands/appearance/appearance.tsx -> mercury/commands/appearance/appearanceCommand.qk
 src/commands/appearance/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/audit/index.ts -> mercury/commands/audit/auditCommand.qk
 src/commands/bootmenu/bootmenu.ts -> mercury/commands/bootmenu/bootmenuCommand.qk
@@ -261,3 +261,4 @@ src/commands/exit/ExitFlow.tsx -> mercury/commands/exit/exitCommand.qk (folded)
 src/commands/exit/WorktreeExitDialog.tsx -> mercury/commands/exit/WorktreeExitDialog.qk (no saved worktree-state to clear: sessionListings' saveWorktreeState has no twin yet)
 src/commands/memory/memoryPage.ts -> mercury/commands/memory/memoryPage.qk
 src/commands/feedback/issueForms.ts -> mercury/commands/feedback/issueForms.qk
+src/commands/appearance/ThemePicker.tsx -> mercury/commands/appearance/ThemePicker.qk
