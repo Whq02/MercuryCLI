@@ -1,0 +1,267 @@
+const SOCIAL_DEFAULT_PROFILE = "arn:aws:codewhisperer:us-east-1:699475941385:profile/EHGA3GRVQMUK"
+const TOKEN_LIFETIME_MS = 3600000
+const ENDED_BY_AWS = ["invalid_grant", "InvalidGrantException", "expired_token", "ExpiredTokenException", "invalid_client", "InvalidClientException"]
+
+type Answer = { ok: bool, status: int, data: json.Value }
+
+type Tokens = { accessToken: string, refreshToken: string, expiresAtMs: int }
+
+function hosts(fields: Map<string, string>): string[] {
+  return kiroAddresses.kiroHosts(fields)
+}
+
+function post(run: slotSignIn.Run, url: string, body: string, headers: Map<string, string>): Answer uses network fails slotSignIn.Failed | slotSignIn.Stopped {
+  const answer = slotIo.fetch(run, "POST", url, headers, body)
+  const parsed = wirecore.parse(answer.text)
+  return { ok: answer.status >= 200 && answer.status <= 299, status: answer.status, data: parsed != null && parsed.kind == "map" ? parsed : null }
+}
+
+function text(data: json.Value, key: string, what: string): string fails slotSignIn.Failed {
+  const value = wirecore.text(data, key)
+  if (value == "") {
+    fail slotSignIn.Failed { message: `${what} came without its ${key}; try again.` }
+  }
+  return value
+}
+
+function positive(data: json.Value, key: string, what: string): int fails slotSignIn.Failed {
+  const value = wirecore.at(data, key)
+  if (value == null || value.kind != "int" || value.int <= 0) {
+    fail slotSignIn.Failed { message: `${what} came without its ${key}; try again.` }
+  }
+  return value.int
+}
+
+function tokensOf(data: json.Value, now: int, standing: string | null): Tokens fails slotSignIn.Failed {
+  const accessToken = text(data, "accessToken", "Kiro's token answer")
+  const given = wirecore.text(data, "refreshToken")
+  const refreshToken = given != "" ? given : standing
+  if (refreshToken == null) {
+    fail slotSignIn.Failed { message: "Kiro's token answer came without its refreshToken; try again." }
+  }
+  const lasts = wirecore.at(data, "expiresIn")
+  let at = 0
+  try {
+    at = dates.parse(wirecore.text(data, "expiresAt"))
+  } catch {
+    at = 0
+  }
+  const expiresAtMs = lasts != null && lasts.kind == "int" && lasts.int > 0 ? now + lasts.int * 1000 : at > now ? at : now + TOKEN_LIFETIME_MS
+  return { accessToken, refreshToken: refreshToken ?? "", expiresAtMs }
+}
+
+function pickProfile(run: slotSignIn.Run, profiles: kiroManagement.KiroProfile[]): kiroManagement.KiroProfile uses clock, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+  if (profiles.length == 1) {
+    return profiles[0]
+  }
+  let choices: string[][] = []
+  for (const profile of profiles) {
+    choices.push([profile.arn, profile.name ?? profile.arn.slice(profile.arn.lastIndexOf("/") + 1)])
+  }
+  const arn = slotRun.ask(run, { name: "profile", label: "Your Kiro profile", choices })
+  return profiles.find(profile => profile.arn == arn) ?? profiles[0]
+}
+
+function awsLogin(run: slotSignIn.Run, method: string, startUrl: string, oidcRegion: string): slotSignIn.Login uses files, shell, network, clock, random, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+  const oidc = kiroAddresses.oidcBase(oidcRegion)
+  const client = post(run, `${oidc}/client/register`, "{\"clientName\":\"Kiro CLI\",\"clientType\":\"public\",\"scopes\":[\"codewhisperer:completions\",\"codewhisperer:analysis\",\"codewhisperer:conversations\"]}", kiroIdentity.oidcHeaders())
+  if (!client.ok) {
+    fail slotSignIn.Failed { message: `AWS did not register Kiro's sign-in in ${oidcRegion} (HTTP ${client.status}); try again.` }
+  }
+  const clientId = text(client.data, "clientId", "AWS's client registration")
+  const clientSecret = text(client.data, "clientSecret", "AWS's client registration")
+  slotIo.secret(clientSecret)
+  const device = post(run, `${oidc}/device_authorization`, `{"clientId":${wirecore.quote(clientId)},"clientSecret":${wirecore.quote(clientSecret)},"startUrl":${wirecore.quote(startUrl)}}`, kiroIdentity.oidcHeaders())
+  if (!device.ok) {
+    fail slotSignIn.Failed { message: `AWS did not start the sign-in (HTTP ${device.status})${method == "idc" ? ": check the Start URL and the Region" : ""}; nothing was stored.` }
+  }
+  const deviceCode = text(device.data, "deviceCode", "AWS's device authorization")
+  slotIo.secret(deviceCode)
+  slotRun.open(run, text(device.data, "verificationUriComplete", "AWS's device authorization"), text(device.data, "userCode", "AWS's device authorization"))
+  const interval = positive(device.data, "interval", "AWS's device authorization") * 1000
+  const lifetime = positive(device.data, "expiresIn", "AWS's device authorization") * 1000
+  const granted = slotRenewals.wait(run, interval, lifetime, () => {
+    const answer = post(run, `${oidc}/token`, `{"clientId":${wirecore.quote(clientId)},"clientSecret":${wirecore.quote(clientSecret)},"deviceCode":${wirecore.quote(deviceCode)},"grantType":"urn:ietf:params:oauth:grant-type:device_code"}`, kiroIdentity.oidcHeaders())
+    const error = wirecore.text(answer.data, "error")
+    if (error == "authorization_pending") {
+      return { state: "pending" }
+    }
+    if (error == "slow_down") {
+      return { state: "slow-down" }
+    }
+    if (error == "access_denied") {
+      fail slotSignIn.Failed { message: "The Kiro sign-in was declined in the browser; nothing was stored." }
+    }
+    if (error == "expired_token") {
+      fail slotSignIn.Failed { message: "Kiro's code ran out before it was approved; start the sign-in again." }
+    }
+    if (!answer.ok || answer.data == null) {
+      fail slotSignIn.Failed { message: `AWS refused the sign-in (HTTP ${answer.status}${error != "" ? `, ${error}` : ""}); nothing was stored.` }
+    }
+    return { state: "granted", value: answer.data }
+  })
+  const tokens = tokensOf(granted, slotIo.now(), null)
+  if (method == "builder") {
+    return { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresAtMs: tokens.expiresAtMs, secrets: { clientSecret }, fields: { method, oidcRegion, clientId, region: kiroAddresses.BUILDER_ID_REGION } }
+  }
+  const profiles = kiroManagement.listProfiles(run, tokens.accessToken, kiroAddresses.profileRegions(oidcRegion))
+  if (profiles.length == 0) {
+    fail slotSignIn.Failed { message: "Kiro lists no profile for this account: ask whoever runs your Identity Center to give you Kiro, then sign in again." }
+  }
+  const profile = pickProfile(run, profiles)
+  return { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresAtMs: tokens.expiresAtMs, who: profile.name, secrets: { clientSecret }, fields: { method, oidcRegion, clientId, startUrl, region: kiroAddresses.profileRegion(profile.arn) ?? "", profileArn: profile.arn } }
+}
+
+function socialLogin(run: slotSignIn.Run, method: string): slotSignIn.Login uses files, shell, network, clock, random, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+  const named = method == "github" ? "GitHub" : "Google"
+  const device = post(run, `${kiroAddresses.SOCIAL_AUTH}/oauth/device/authorization`, `{"clientId":"Kiro-CLI","loginProvider":"${method == "github" ? "Github" : "Google"}"}`, kiroIdentity.socialHeaders())
+  if (!device.ok) {
+    fail slotSignIn.Failed { message: `Kiro did not start the ${named} sign-in (HTTP ${device.status}); try again.` }
+  }
+  const deviceCode = text(device.data, "deviceCode", "Kiro's device authorization")
+  slotIo.secret(deviceCode)
+  slotRun.open(run, text(device.data, "verificationUriComplete", "Kiro's device authorization"), text(device.data, "userCode", "Kiro's device authorization"))
+  const interval = positive(device.data, "intervalInMilliseconds", "Kiro's device authorization")
+  const lifetime = positive(device.data, "expiresInMilliseconds", "Kiro's device authorization")
+  const granted = slotRenewals.wait(run, interval, lifetime, () => {
+    const answer = post(run, `${kiroAddresses.SOCIAL_AUTH}/oauth/device/poll`, `{"deviceCode":${wirecore.quote(deviceCode)},"clientId":"Kiro-CLI"}`, kiroIdentity.socialHeaders())
+    if (!answer.ok) {
+      fail slotSignIn.Failed { message: `Kiro did not answer the sign-in check (HTTP ${answer.status}); start it again.` }
+    }
+    const status = wirecore.text(answer.data, "status")
+    if (status == "authorization_pending") {
+      return { state: "pending" }
+    }
+    if (status == "slow_down") {
+      return { state: "slow-down" }
+    }
+    if (wirecore.text(answer.data, "accessToken") == "") {
+      fail slotSignIn.Failed { message: `The ${named} sign-in to Kiro was not completed; nothing was stored.` }
+    }
+    return { state: "granted", value: answer.data }
+  })
+  const tokens = tokensOf(granted, slotIo.now(), null)
+  let profile: kiroManagement.KiroProfile = { arn: SOCIAL_DEFAULT_PROFILE }
+  const offered = wirecore.text(granted, "profileArn")
+  if (kiroAddresses.profileRegion(offered) != null) {
+    profile = { arn: offered }
+  } else {
+    const profiles = kiroManagement.listProfiles(run, tokens.accessToken, kiroAddresses.BOOTSTRAP_REGIONS)
+    if (profiles.length > 0) {
+      profile = pickProfile(run, profiles)
+    }
+  }
+  return { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresAtMs: tokens.expiresAtMs, who: profile.name, fields: { method, region: kiroAddresses.profileRegion(profile.arn) ?? "", profileArn: profile.arn } }
+}
+
+function keyLogin(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen fails slotSignIn.Failed | slotSignIn.Stopped {
+  const key = slotRun.ask(run, { name: "key", label: "Kiro API key", hint: "ksk_\u{2026}, made on app.kiro.dev under API Keys", secret: "masked" })
+  if (!key.startsWith(kiroAddresses.API_KEY_PREFIX)) {
+    fail slotSignIn.Failed { message: "A Kiro API key starts with ksk_; nothing was stored." }
+  }
+  const pinned = (slotIo.env(run, "KIRO_API_REGION") ?? "").trim()
+  if (pinned != "" && !kiroAddresses.isRegion(pinned)) {
+    fail slotSignIn.Failed { message: `KIRO_API_REGION is ${pinned}, which is not an AWS Region; nothing was stored.` }
+  }
+  const region = pinned != "" ? pinned : kiroManagement.keyRegion(run, key) ?? ""
+  if (region == "") {
+    fail slotSignIn.Failed { message: `Kiro took this key in neither ${kiroAddresses.BOOTSTRAP_REGIONS.join(" nor ")} alone: check the key, or set KIRO_API_REGION to its AWS Region, then sign in again.` }
+  }
+  slotIo.field(run, "region", region)
+  const login: slotSignIn.Login = { accessToken: key, fields: { method: "key", region } }
+  if (kiroManagement.kiroModels(run, login, region).length == 0) {
+    fail slotSignIn.Failed { message: `Kiro lists no model for this key in ${region}; nothing was stored.` }
+  }
+  return login
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  const method = slotRun.ask(run, { name: "method", label: "How you sign in to Kiro", choices: [["idc", "IAM Identity Center, your organization's AWS access portal"], ["builder", "AWS Builder ID, a personal account"], ["key", "a Kiro API key (ksk_\u{2026}), on a paid plan"], ["google", "Google"], ["github", "GitHub"]] })
+  if (method == "key") {
+    return keyLogin(run)
+  }
+  if (method == "google" || method == "github") {
+    return socialLogin(run, method)
+  }
+  if (method == "builder") {
+    return awsLogin(run, "builder", kiroAddresses.BUILDER_ID_START_URL, kiroAddresses.BUILDER_ID_REGION)
+  }
+  const startUrl = slotRun.ask(run, { name: "startUrl", label: "Your AWS access portal's Start URL", hint: "https://\u{2026}awsapps.com/start" })
+  if (kiroAddresses.portalHost(startUrl) == null) {
+    fail slotSignIn.Failed { message: `${startUrl} is not the https address of an AWS access portal (\u{2026}.awsapps.com or \u{2026}.app.aws); nothing was stored.` }
+  }
+  const oidcRegion = slotRun.ask(run, { name: "oidcRegion", label: "The AWS Region of your Identity Center", hint: "such as us-east-1" })
+  if (!kiroAddresses.isRegion(oidcRegion)) {
+    fail slotSignIn.Failed { message: `${oidcRegion} is not an AWS Region; nothing was stored.` }
+  }
+  return awsLogin(run, "idc", startUrl, oidcRegion)
+}
+
+function ambient(env: Map<string, string>): slotStore.Ambient | null {
+  const key = (env.get("KIRO_API_KEY") ?? "").trim()
+  if (key == "") {
+    return null
+  }
+  const region = (env.get("KIRO_API_REGION") ?? "").trim()
+  if (region == "") {
+    return { login: null, envName: "KIRO_API_KEY", lacks: "KIRO_API_REGION" }
+  }
+  return key.startsWith(kiroAddresses.API_KEY_PREFIX) && kiroAddresses.isRegion(region) ? { login: { accessToken: key, fields: { method: "key", region } }, envName: "KIRO_API_KEY", lacks: "" } : null
+}
+
+function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped | shell.NotStarted {
+  const method = login.fields?.get("method")
+  const standing = login.refreshToken
+  if (method == "key" || standing == null) {
+    fail slotSignIn.Ended { message: "Kiro refused this API key" }
+  }
+  if (method == "google" || method == "github") {
+    const answer = post(run, `${kiroAddresses.SOCIAL_AUTH}/refreshToken`, `{"refreshToken":${wirecore.quote(standing ?? "")}}`, kiroIdentity.socialHeaders())
+    if (answer.status == 400 || answer.status == 401) {
+      fail slotSignIn.Ended { message: `Kiro answered HTTP ${answer.status} to the renewal` }
+    }
+    if (!answer.ok) {
+      fail slotSignIn.Failed { message: `Kiro did not renew the sign-in (HTTP ${answer.status})` }
+    }
+    const offered = wirecore.text(answer.data, "profileArn")
+    const profileArn = kiroAddresses.profileRegion(offered) != null ? offered : login.fields?.get("profileArn") ?? ""
+    const region = kiroAddresses.profileRegion(profileArn)
+    if (region == null) {
+      fail slotSignIn.Ended { message: "Kiro left this sign-in with no profile" }
+    }
+    const tokens = tokensOf(answer.data, slotIo.now(), standing)
+    let fields = login.fields ?? new Map()
+    fields.set("profileArn", profileArn)
+    fields.set("region", region ?? "")
+    return { ...login, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresAtMs: tokens.expiresAtMs, fields }
+  }
+  const clientId = login.fields?.get("clientId")
+  const clientSecret = login.secrets?.get("clientSecret")
+  const oidcRegion = login.fields?.get("oidcRegion")
+  if (clientId == null || clientSecret == null || !kiroAddresses.isRegion(oidcRegion)) {
+    fail slotSignIn.Ended { message: "this sign-in was stored without what renews it" }
+  }
+  const answer = post(run, `${kiroAddresses.oidcBase(oidcRegion ?? "")}/token`, `{"grantType":"refresh_token","refreshToken":${wirecore.quote(standing ?? "")},"clientId":${wirecore.quote(clientId ?? "")},"clientSecret":${wirecore.quote(clientSecret ?? "")}}`, kiroIdentity.oidcHeaders())
+  if (!answer.ok) {
+    const named = wirecore.text(answer.data, "error")
+    const typed = wirecore.text(answer.data, "__type")
+    const parts = (named != "" ? named : typed).split("#")
+    const code = parts[parts.length - 1]
+    if (ENDED_BY_AWS.includes(code)) {
+      fail slotSignIn.Ended { message: `AWS answered ${code} to the renewal` }
+    }
+    fail slotSignIn.Failed { message: `AWS did not renew the sign-in (HTTP ${answer.status})` }
+  }
+  const tokens = tokensOf(answer.data, slotIo.now(), standing)
+  return { ...login, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresAtMs: tokens.expiresAtMs }
+}
+
+function list(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.SignInModel[] uses files, network, clock, random fails slotSignIn.Failed | slotSignIn.Stopped {
+  const region = login.fields?.get("region")
+  return kiroManagement.kiroModels(run, login, kiroAddresses.isRegion(region) ? region ?? "" : kiroAddresses.BUILDER_ID_REGION)
+}
+
+function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
+  const region = login.fields?.get("region")
+  return { baseUrl: kiroAddresses.runtimeBase(kiroAddresses.isRegion(region) ? region ?? "" : kiroAddresses.BUILDER_ID_REGION), dialect: "chat-completions", models: [], liveList: true }
+}

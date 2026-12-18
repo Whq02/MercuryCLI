@@ -23,7 +23,7 @@ function fresh(login: slotSignIn.Login, now: int): bool {
   return lasts == 0 || lasts > now + REFRESH_SKEW_MS
 }
 
-function renewed(signIn: signInList.SignIn, standing: slotSignIn.Login, force: bool): Renewal uses files, shell, network, clock, secrets {
+function renewed(signIn: signInList.SignIn, standing: slotSignIn.Login, force: bool): Renewal uses files, shell, network, clock, random, secrets {
   const again = slotStore.storedSignIn(signIn.id)
   const login = again?.login ?? standing
   if (!force && again != null && fresh(login, clock.now())) {
@@ -57,7 +57,7 @@ function renewed(signIn: signInList.SignIn, standing: slotSignIn.Login, force: b
   }
 }
 
-function freshSignIn(signIn: signInList.SignIn, force: bool): Fresh uses files, shell, network, clock, secrets {
+function freshSignIn(signIn: signInList.SignIn, force: bool): Fresh uses files, shell, network, clock, random, secrets {
   const standing = slotStore.standingSignIn(signIn)
   const login = standing.login
   if (standing.state == "absent" || login == null) {

@@ -490,3 +490,7 @@ src/models/roads/devin/devinProto.ts -> mercury/transport/protobuf.qk
 src/models/roads/openaicompat/compatResponsesTransport.ts -> mercury/models/roads/openaicompat/compatResponsesTransport.qk (the system text; the body and the replayed items are wires/responses.qk's proxy family)
 src/models/roads/openaicompat/compatLogin.ts -> mercury/models/roads/openaicompat/compatLogin.qk
 src/models/llm-host/index.ts -> mercury/models/llm-host/llmHost.qk (the road's ask and emit are function values the /llmhost dialog hands it; a stop is a null answer)
+src/models/sign-in/slot/kiro/signIn.ts -> mercury/models/sign-in/slot/kiro/kiroSignIn.qk (IAM Identity Center, Builder ID, Google and GitHub device codes and the API key, renewal and the live list; Kiro's own turn waits for kiro/turn.ts, request.ts and eventStream.ts)
+src/models/sign-in/slot/kiro/addresses.ts -> mercury/models/sign-in/slot/kiro/kiroAddresses.qk
+src/models/sign-in/slot/kiro/identity.ts -> mercury/models/sign-in/slot/kiro/kiroIdentity.qk
+src/models/sign-in/slot/kiro/management.ts -> mercury/models/sign-in/slot/kiro/kiroManagement.qk

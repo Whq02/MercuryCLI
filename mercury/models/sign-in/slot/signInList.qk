@@ -15,11 +15,11 @@ type SignIn = {
   feeds?: string,
   hosts?: ((fields: Map<string, string>) => string[]),
   start?: ((run: slotSignIn.Run) => slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped | shell.NotStarted),
-  refresh?: ((login: slotSignIn.Login, run: slotSignIn.Run) => slotSignIn.Login uses files, shell, network, clock fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped | shell.NotStarted),
+  refresh?: ((login: slotSignIn.Login, run: slotSignIn.Run) => slotSignIn.Login uses files, shell, network, clock, random fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped | shell.NotStarted),
   wire?: ((login: slotSignIn.Login) => slotSignIn.SignInWire),
   paths?: ((env: Map<string, string>, home: string, windows: bool) => string[]),
   keep?: ((login: slotSignIn.Login) => string uses files, shell, clock, random, screen, secrets fails shell.NotStarted),
-  list?: ((login: slotSignIn.Login, run: slotSignIn.Run) => slotSignIn.SignInModel[] uses network, clock fails slotSignIn.Failed | slotSignIn.Stopped),
+  list?: ((login: slotSignIn.Login, run: slotSignIn.Run) => slotSignIn.SignInModel[] uses files, network, clock, random fails slotSignIn.Failed | slotSignIn.Stopped),
   ambient?: ((env: Map<string, string>) => slotStore.Ambient | null),
 }
 
@@ -36,7 +36,7 @@ const SIGN_INS: SignIn[] = [
   { id: "gitlab-duo-agent", label: "GitLab Duo Agent", how: "browser sign-in and a pasted address", plainEnv: ["GITLAB_DUO_NAMESPACE_ID", "GITLAB_DUO_PROJECT_ID"], wired: true },
   { id: "google-vertex", label: "Google Vertex AI", how: "gcloud's credentials or an API key", note: "Gemini 4 needs a project; an express-mode key reaches Gemini 2.5 to 3.1", env: ["GOOGLE_CLOUD_API_KEY", "GOOGLE_CLOUD_ACCESS_TOKEN"], sharedEnv: ["CLOUDSDK_AUTH_ACCESS_TOKEN"], plainEnv: ["GOOGLE_CLOUD_PROJECT", "GCP_PROJECT", "GCLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GOOGLE_VERTEX_LOCATION", "VERTEX_LOCATION", "APPDATA", "GOOGLE_APPLICATION_CREDENTIALS"], borrows: "gcloud", wired: true, hosts: googleVertexSignIn.hosts, start: googleVertexSignIn.start, refresh: googleVertexSignIn.refresh, wire: googleVertexSignIn.wire, ambient: googleVertexSignIn.ambient, paths: googleVertexSignIn.adcPaths },
   { id: "kilo", label: "Kilo Gateway", how: "device-code sign-in", env: ["KILO_API_KEY"], wired: true, hosts: kiloSignIn.hosts, start: kiloSignIn.start, wire: kiloSignIn.wire },
-  { id: "kiro", label: "Kiro", how: "AWS, Google or GitHub sign-in, or a Kiro API key", sharedEnv: ["KIRO_API_KEY"], plainEnv: ["KIRO_API_REGION"], wired: true },
+  { id: "kiro", label: "Kiro", how: "AWS, Google or GitHub sign-in, or a Kiro API key", sharedEnv: ["KIRO_API_KEY"], plainEnv: ["KIRO_API_REGION"], wired: true, hosts: kiroSignIn.hosts, start: kiroSignIn.start, refresh: kiroSignIn.refresh, wire: kiroSignIn.wire, list: kiroSignIn.list, ambient: kiroSignIn.ambient },
   { id: "otari", label: "Otari", how: "workspace API key, US, EU or your own gateway", env: ["OTARI_API_KEY"], plainEnv: ["OTARI_BASE_URL"], wired: true, hosts: otariSignIn.hosts, start: otariSignIn.start, wire: otariSignIn.wire, list: otariSignIn.list, ambient: otariSignIn.ambient },
   { id: "perplexity", label: "Perplexity", how: "Pro or Max, by an emailed code, for web search", env: ["PERPLEXITY_API_KEY"], wired: false, feeds: "web-search", hosts: perplexitySignIn.hosts, start: perplexitySignIn.start },
   { id: "qwen-portal", label: "Qwen Portal", how: "device-code sign-in", env: ["QWEN_OAUTH_TOKEN", "QWEN_PORTAL_API_KEY"], note: "for a Qwen Plus or Pro plan from chat.qwen.ai", wired: true, hosts: qwenPortalSignIn.hosts, start: qwenPortalSignIn.start, refresh: qwenPortalSignIn.refresh, wire: qwenPortalSignIn.wire },
