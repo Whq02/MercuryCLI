@@ -11,7 +11,7 @@ src/boot/main/defaultAction.ts -> mercury/boot/main/defaultAction.qk
 src/boot/entrypoints/commandHelp.ts -> mercury/boot/entrypoints/commandHelp.qk
 src/boot/sessionArgs.ts -> not needed: the command line is read once, by commandLine.qk
 src/boot/process-state/runtime/usage-ledger.ts -> mercury/boot/process-state/processState.qk (folded)
-src/boot/releaseNotes.ts -> mercury/boot/releaseNotes.qk (NotYet inside: the notes wait for commands/update-notes/changelog)
+src/boot/releaseNotes.ts -> mercury/boot/releaseNotes.qk
 src/boot/words.ts -> mercury/boot/slugWords.qk
 src/boot/plans.ts -> mercury/boot/plans.qk
 src/boot/launchGraph.ts -> mercury/boot/launchGraph.qk

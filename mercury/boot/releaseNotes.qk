@@ -1,11 +1,57 @@
-failure NotYet { asked: string }
+const RECENT_NOTES_CAP = 5
 
-function getRecentReleaseNotes(currentVersion: string, previousVersion: string | null): string[] fails NotYet {
-  fail NotYet { asked: `commands/update-notes/changelog, to read the notes after ${previousVersion ?? "the first run"} up to ${currentVersion}` }
+type Section = { version: string, notes: string[] }
+
+function parseChangelog(content: string): Section[] {
+  let sections: Section[] = []
+  const pieces = ("\n" + content).split("\n## ")
+  for (const piece of pieces.slice(1)) {
+    const lines = piece.split("\n")
+    const header = lines[0] ?? ""
+    const dash = header.indexOf(" - ")
+    const version = (dash >= 0 ? header.slice(0, dash) : header).trim()
+    if (version == "") {
+      continue
+    }
+    const notes = lines.slice(1).map(line => line.trim()).filter(line => line.startsWith("- ")).map(line => line.slice(2).trim()).filter(note => note != "")
+    if (notes.length == 0) {
+      continue
+    }
+    let at = -1
+    for (let i = 0; i < sections.length; i += 1) {
+      if (sections[i].version == version) {
+        at = i
+      }
+    }
+    if (at >= 0) {
+      sections[at] = { version, notes }
+    } else {
+      sections.push({ version, notes })
+    }
+  }
+  return sections
 }
 
-function getAllReleaseNotes(): [string, string[]][] fails NotYet {
-  fail NotYet { asked: "commands/update-notes/changelog" }
+function getRecentReleaseNotes(currentVersion: string, previousVersion: string | null): string[] {
+  const current = semver.coerce(currentVersion)
+  const previous = semver.coerce(previousVersion)
+  if (previous != null && (current == null || current == previous)) {
+    return []
+  }
+  const reset = previous != null && current != null && semver.gt(previous, current)
+  let kept = parseChangelog(changelog.getMercuryChangelog()).filter(section => previous == null || reset || semver.gt(section.version, previous))
+  kept.sort((a, b) => semver.gt(a.version, b.version) ? -1 : semver.gt(b.version, a.version) ? 1 : 0)
+  let notes: string[] = []
+  for (const section of kept) {
+    notes = notes.concat(section.notes)
+  }
+  return notes.slice(0, RECENT_NOTES_CAP)
+}
+
+function getAllReleaseNotes(): [string, string[]][] {
+  let kept = parseChangelog(changelog.getMercuryChangelog()).filter(section => section.notes.length > 0)
+  kept.sort((a, b) => semver.gt(a.version, b.version) ? 1 : -1)
+  return kept.map(section => [section.version, section.notes])
 }
 
 function earlierReleasesLine(count: int): string {

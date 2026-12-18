@@ -1,0 +1,132 @@
+const COERCE = regex.compile("(\\d{1,16})(?:\\.(\\d{1,16}))?(?:\\.(\\d{1,16}))?", "")
+
+type Version = { major: int, minor: int, patch: int, prerelease: string[] }
+
+function numeric(part: string): bool {
+  if (part == "") {
+    return false
+  }
+  for (let i = 0; i < part.length; i += 1) {
+    if (part[i] < "0" || part[i] > "9") {
+      return false
+    }
+  }
+  return true
+}
+
+function identifier(part: string): bool {
+  if (part == "") {
+    return false
+  }
+  for (let i = 0; i < part.length; i += 1) {
+    const c = part[i]
+    if (!((c >= "0" && c <= "9") || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c == "-")) {
+      return false
+    }
+  }
+  return true
+}
+
+function parse(text: string): Version | null {
+  let rest = text.trim()
+  if (rest.startsWith("=") || rest.startsWith("v")) {
+    rest = rest.slice(1).trim()
+  }
+  const plus = rest.indexOf("+")
+  if (plus >= 0) {
+    const build = rest.slice(plus + 1).split(".")
+    if (!build.every(identifier)) {
+      return null
+    }
+    rest = rest.slice(0, plus)
+  }
+  let prerelease: string[] = []
+  const dash = rest.indexOf("-")
+  if (dash >= 0) {
+    prerelease = rest.slice(dash + 1).split(".")
+    if (!prerelease.every(identifier)) {
+      return null
+    }
+    rest = rest.slice(0, dash)
+  }
+  const core = rest.split(".")
+  if (core.length != 3 || !core.every(numeric) || core.some(part => part.length > 1 && part[0] == "0")) {
+    return null
+  }
+  if (prerelease.some(part => numeric(part) && part.length > 1 && part[0] == "0")) {
+    return null
+  }
+  return { major: int(core[0]) ?? 0, minor: int(core[1]) ?? 0, patch: int(core[2]) ?? 0, prerelease }
+}
+
+function valid(text: string): string | null {
+  const v = parse(text)
+  return v == null ? null : format(v)
+}
+
+function format(v: Version): string {
+  return `${v.major}.${v.minor}.${v.patch}${v.prerelease.length > 0 ? `-${v.prerelease.join(".")}` : ""}`
+}
+
+function coerce(text: string | null): string | null {
+  if (text == null) {
+    return null
+  }
+  const m = regex.find(COERCE, text, 0)
+  if (m == null) {
+    return null
+  }
+  return `${int(regex.group(m, text, 1) ?? "0") ?? 0}.${int(regex.group(m, text, 2) ?? "0") ?? 0}.${int(regex.group(m, text, 3) ?? "0") ?? 0}`
+}
+
+function compareIdentifiers(a: string, b: string): int {
+  const an = numeric(a)
+  const bn = numeric(b)
+  if (an && bn) {
+    const x = int(a) ?? 0
+    const y = int(b) ?? 0
+    return x == y ? 0 : x < y ? -1 : 1
+  }
+  if (an) {
+    return -1
+  }
+  if (bn) {
+    return 1
+  }
+  return a == b ? 0 : a < b ? -1 : 1
+}
+
+function compareParsed(a: Version, b: Version): int {
+  for (const [x, y] of [[a.major, b.major], [a.minor, b.minor], [a.patch, b.patch]]) {
+    if (x != y) {
+      return x < y ? -1 : 1
+    }
+  }
+  if (a.prerelease.length == 0 || b.prerelease.length == 0) {
+    return a.prerelease.length == b.prerelease.length ? 0 : a.prerelease.length == 0 ? 1 : -1
+  }
+  for (let i = 0; i < a.prerelease.length && i < b.prerelease.length; i += 1) {
+    const c = compareIdentifiers(a.prerelease[i], b.prerelease[i])
+    if (c != 0) {
+      return c
+    }
+  }
+  return a.prerelease.length == b.prerelease.length ? 0 : a.prerelease.length < b.prerelease.length ? -1 : 1
+}
+
+function order(a: string, b: string): int {
+  const x = parse(a)
+  const y = parse(b)
+  if (x == null || y == null) {
+    return x == null && y == null ? 0 : x == null ? -1 : 1
+  }
+  return compareParsed(x, y)
+}
+
+function gt(a: string, b: string): bool {
+  return order(a, b) > 0
+}
+
+function gte(a: string, b: string): bool {
+  return order(a, b) >= 0
+}
