@@ -398,3 +398,5 @@ src/platform/substrate/identity/operatorKey.ts -> mercury/platform/substrate/ide
 src/platform/substrate/identity/identity.ts -> mercury/platform/substrate/identity/identity.qk
 src/platform/substrate/identity/principal.ts -> mercury/platform/substrate/identity/identity.qk (folded)
 src/platform/substrate/identity/operatorDisplayName.ts -> mercury/platform/substrate/identity/operatorDisplayName.qk (the account name is read from USER, or USERNAME on Windows, where today's asks the system's user record)
+src/platform/substrate/sourceState.ts -> mercury/platform/substrate/sourceState.qk (a read failure is classified from its error code and words, which the caller hands over)
+src/platform/substrate/splashHandover.ts -> not needed: the splash's receipt (splash-action.json, its truecolor answer and its door) is the splash process's, and no splash runs before the binary; the face doors a sessions board or a sign-in card opens are those screens' own landings (screen/routes/SurfaceRouter.qk)
