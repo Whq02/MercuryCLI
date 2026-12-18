@@ -1,0 +1,195 @@
+const DROID = "You are Droid, an AI software engineering agent built by Factory."
+const OPENAI_PLATFORM = "org-bHuLtG1fGmYk5YaOihAAXFBw"
+const LOCKED_UPSTREAMS = ["xai", "google"]
+const OPENAI_UPSTREAMS = ["openai", "azure_openai"]
+
+function responsesModel(model: string): bool {
+  return model.startsWith("gpt-") || model.startsWith("grok-")
+}
+
+function geminiModel(model: string): bool {
+  return model.startsWith("gemini-")
+}
+
+function textAt(row: json.Value, key: string): string | null {
+  const value = wirecore.at(row, key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function mapOf(value: json.Value): Map<string, json.Value> {
+  return value != null && value.kind == "map" ? value.map : new Map()
+}
+
+function upstreamOf(model: string, region: string): string fails slotSignIn.Failed {
+  for (const seat of factoryDroidSignIn.SEATS) {
+    if (seat.model.id == model) {
+      const upstream = factoryDroidSignIn.upstreamIn(seat, region)
+      if (upstream == "") {
+        fail slotSignIn.Failed { message: `Factory does not serve ${model} in this account's region; choose another model.` }
+      }
+      return upstream
+    }
+  }
+  return "fireworks"
+}
+
+function uuidOf(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (let i = 0; i < 16; i += 1) {
+    const b = i == 6 ? (bytes[i] & 15) | 64 : i == 8 ? (bytes[i] & 63) | 128 : bytes[i]
+    if (i == 4 || i == 6 || i == 8 || i == 10) {
+      out += "-"
+    }
+    out += digits[b >> 4]
+    out += digits[b & 15]
+  }
+  return out
+}
+
+function sessionOf(key: string | null): string uses random {
+  if (key == null || key == "") {
+    return uuidOf(random.bytes(16))
+  }
+  const hex = hash.sha256Hex(key)
+  let bytes: int[] = []
+  for (let i = 0; i < 16; i += 1) {
+    bytes.push(parseInt(hex.slice(i * 2, i * 2 + 2), 16) ?? 0)
+  }
+  return uuidOf(bytes)
+}
+
+function withDroid(text: string | null): string {
+  return text != null && text != "" ? `${DROID}\n\n${text}` : DROID
+}
+
+function chatBody(body: Map<string, json.Value>, upstream: string): Map<string, json.Value> {
+  const listed = body.get("messages")
+  const messages = listed != null && listed.kind == "list" ? listed.list : []
+  let named: Map<string, string> = new Map()
+  for (const message of messages) {
+    const calls = wirecore.at(message, "tool_calls")
+    for (const call of calls != null && calls.kind == "list" ? calls.list : []) {
+      const id = textAt(call, "id")
+      const name = textAt(wirecore.at(call, "function"), "name")
+      if (id != null && name != null) {
+        named.set(id, name)
+      }
+    }
+  }
+  const model = body.get("model")
+  const kimi = model != null && model.kind == "string" && model.string.startsWith("kimi-")
+  let shaped: json.Value[] = []
+  for (const message of messages) {
+    const called = textAt(message, "tool_call_id")
+    const name = called == null ? null : named.get(called)
+    if (kimi && textAt(message, "role") == "tool" && wirecore.at(message, "name") == null && name != null) {
+      let row = mapOf(message)
+      row.set("name", name)
+      shaped.push({ kind: "map", map: row })
+    } else {
+      shaped.push(message)
+    }
+  }
+  let system: json.Value[] = []
+  const first = shaped.length > 0 ? shaped[0] : null
+  const content = textAt(first, "content")
+  if (first != null && textAt(first, "role") == "system" && content != null) {
+    let row = mapOf(first)
+    row.set("content", withDroid(content))
+    system.push({ kind: "map", map: row })
+    system.push(...shaped.slice(1))
+  } else {
+    system.push({ kind: "map", map: { role: "system", content: DROID } })
+    system.push(...shaped)
+  }
+  let out = body
+  out.set("messages", { kind: "list", list: system })
+  const effort = body.get("reasoning_effort")
+  if (effort != null && effort.kind == "string" && upstream == "fireworks") {
+    out.set("reasoning_history", "preserved")
+  }
+  return out
+}
+
+function responsesBody(body: Map<string, json.Value>, upstream: string, session: string): Map<string, json.Value> {
+  const named = body.get("model")
+  const model = named != null && named.kind == "string" ? named.string : ""
+  const gpt = model.startsWith("gpt-")
+  const listed = body.get("tools")
+  let tools: json.Value[] = []
+  for (const tool of listed != null && listed.kind == "list" ? listed.list : []) {
+    let row = mapOf(tool)
+    row.set("strict", false)
+    tools.push({ kind: "map", map: row })
+  }
+  let out = body
+  if (gpt) {
+    out.delete("max_output_tokens")
+  }
+  const instructions = body.get("instructions")
+  out.set("instructions", withDroid(instructions != null && instructions.kind == "string" ? instructions.string : null))
+  if (tools.length > 0) {
+    out.set("tools", { kind: "list", list: tools })
+    out.set("parallel_tool_calls", true)
+    if (gpt && !body.has("tool_choice")) {
+      out.set("tool_choice", "auto")
+    }
+  }
+  let reasoning = mapOf(body.get("reasoning"))
+  const effort = reasoning.get("effort")
+  if (effort != null && effort.kind == "string" && !model.startsWith("grok-")) {
+    reasoning.set("summary", "auto")
+    out.set("reasoning", { kind: "map", map: reasoning })
+  }
+  if (gpt) {
+    let text = mapOf(body.get("text"))
+    text.set("verbosity", "low")
+    out.set("text", { kind: "map", map: text })
+    out.set("safety_identifier", session)
+    if (upstream == "openai") {
+      out.set("prompt_cache_retention", "24h")
+    }
+  }
+  return out
+}
+
+function routingHeaders(upstream: string, session: string, answered: bool): Map<string, string> uses random {
+  let headers: Map<string, string> = {
+    "x-api-provider": upstream,
+    "x-provider-routing-source": answered || LOCKED_UPSTREAMS.includes(upstream) ? "session_lock" : "registry_default",
+    "x-session-id": session,
+    "x-assistant-message-id": uuidOf(random.bytes(16))
+  }
+  if (OPENAI_UPSTREAMS.includes(upstream)) {
+    headers.set("openai-platform", OPENAI_PLATFORM)
+  }
+  return headers
+}
+
+function route(_login: slotSignIn.Login, model: string): slotSignIn.Route | null {
+  return responsesModel(model) ? { dialect: "responses" } : null
+}
+
+function shape(login: slotSignIn.Login, _method: string, _url: string, text: string): slotSignIn.Shaped uses clock, random fails slotSignIn.Failed {
+  const unchanged: slotSignIn.Shaped = { body: text, headers: new Map() }
+  const parsed = json.parse(text) catch {
+    return unchanged
+  }
+  const model = textAt(parsed, "model")
+  if (model == null || parsed == null || parsed.kind != "map") {
+    return unchanged
+  }
+  if (geminiModel(model)) {
+    fail slotSignIn.Failed { message: `Factory's ${model} is not ported yet: its turn waits for factory-droid/gemini.ts.` }
+  }
+  const region = factoryDroidSignIn.regionOf(login.fields?.get("inference") ?? (login.fields?.get("residency") == "eu" ? "eu" : null))
+  const upstream = upstreamOf(model, region)
+  const session = sessionOf(textAt(parsed, "prompt_cache_key"))
+  const messages = wirecore.at(parsed, "messages")
+  const input = wirecore.at(parsed, "input")
+  const rows = messages != null && messages.kind == "list" ? messages.list : input != null && input.kind == "list" ? input.list : []
+  const answered = rows.some(row => textAt(row, "role") == "assistant" || textAt(row, "type") == "function_call")
+  const shaped = messages != null && messages.kind == "list" ? chatBody(parsed.map, upstream) : responsesBody(parsed.map, upstream, session)
+  return { body: json.stringify({ kind: "map", map: shaped }), headers: routingHeaders(upstream, session, answered) }
+}

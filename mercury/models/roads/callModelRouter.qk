@@ -108,6 +108,7 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
   let headers: Map<string, string> = new Map()
   let sender = connectwire.empty()
   let bound = target
+  let slot: driver.Shaping | null = null
   const way = roadList.way(road.kind)
   if (target.wire == "anthropic") {
     headers = anthropicClientFactory.defaultHeaders(road, request.betas ?? "")
@@ -123,6 +124,10 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     const key = typed ?? (target.family == "local" ? localCallModel.credential() : target.family == "qwen" ? qwenCallModel.credential() : compatCallModel.credential(target))
     if (key != null) {
       headers.set("authorization", `Bearer ${key}`)
+    }
+    const shape = target.family == "openai-compat" ? compatCallModel.signInShape(target) : null
+    if (shape != null) {
+      slot = (method: string, url: string, body: string): driver.Shaped => slotRoad.shapedFor(shape, method, url, body)
     }
   } else if (target.family == "gemini" && typed == null) {
     for (const [name, value] of geminiCallModel.headers()) {
@@ -157,19 +162,19 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     const asked = planned.nativeWebSearch
     const apiKey = road.kind != "chatgpt"
     const nativeWebSearch = asked == null ? null : { ...asked, apiKey, nativeKey: apiKey && openaiHost.nativeOpenaiPromptHost(bases) }
-    return driver.openWith({ ...planned, cacheKey: cacheKey(planned, road), systemText, nativeWebSearch }, target, headers, streamWindows(target, request), sender, road, bases)
+    return driver.openWith({ ...planned, cacheKey: cacheKey(planned, road), systemText, nativeWebSearch }, target, headers, streamWindows(target, request), sender, road, bases, slot)
   }
   if (target.family == "openrouter" && target.wire == "responses") {
-    return driver.openWith({ ...planned, systemText: openrouterResponsesTransport.openrouterSystemText(contract, target.model) }, target, headers, streamWindows(target, request), sender, road, bases)
+    return driver.openWith({ ...planned, systemText: openrouterResponsesTransport.openrouterSystemText(contract, target.model) }, target, headers, streamWindows(target, request), sender, road, bases, slot)
   }
   if (target.family == "openai-compat" && target.wire == "responses") {
-    return driver.openWith({ ...planned, systemText: compatResponsesTransport.compatSystemText(contract) }, target, headers, streamWindows(target, request), sender, road, bases)
+    return driver.openWith({ ...planned, systemText: compatResponsesTransport.compatSystemText(contract) }, target, headers, streamWindows(target, request), sender, road, bases, slot)
   }
   if (target.family == "zen" && target.wire == "responses") {
-    return driver.openWith({ ...planned, systemText: zenResponsesTransport.zenSystemText(contract, target.model) }, target, headers, streamWindows(target, request), sender, road, bases)
+    return driver.openWith({ ...planned, systemText: zenResponsesTransport.zenSystemText(contract, target.model) }, target, headers, streamWindows(target, request), sender, road, bases, slot)
   }
   const chatSystem = target.wire == "completions" || target.wire == "generatecontent" || target.wire == "connectwire" ? prepare.chatSystemOf(contract, target.family, false) : null
-  return driver.openWith({ ...planned, chatSystem }, bound, headers, streamWindows(target, request), sender, road, bases)
+  return driver.openWith({ ...planned, chatSystem }, bound, headers, streamWindows(target, request), sender, road, bases, slot)
 }
 
 function spelt(wire: string, forced: toolRules.SettledChoice): string | null {

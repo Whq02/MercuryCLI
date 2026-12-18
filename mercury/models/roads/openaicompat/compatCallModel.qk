@@ -31,9 +31,10 @@ function roadNamed(name: string, wireId: string): Road | null uses files, shell,
   const wire = signIn == null ? null : slotStore.wireOf(signIn)
   let dialect = endpoint.dialect ?? "chat-completions"
   let baseUrl = endpoint.baseUrl
-  if (wire != null) {
-    dialect = wire.dialect
-    baseUrl = wire.baseUrl
+  if (signIn != null && wire != null) {
+    const routed = slotRoad.routed(signIn, wireId)
+    dialect = routed?.dialect ?? wire.dialect
+    baseUrl = routed?.baseUrl ?? wire.baseUrl
   }
   return { endpoint, wireId, dialect, baseUrl, signIn }
 }
@@ -195,6 +196,11 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
 function credential(target: route.Target): string | null uses files, shell, network, clock, random, screen, secrets {
   const road = roadOf(target)
   return road == null ? null : keyOf(road).key
+}
+
+function signInShape(target: route.Target): slotRoad.Shape | null uses files, shell, secrets {
+  const name = target.endpoint
+  return name == null ? null : slotRoad.turnShape(name)
 }
 
 function remedy(target: route.Target): compatChatCallModel.Remedy uses files, shell, secrets {

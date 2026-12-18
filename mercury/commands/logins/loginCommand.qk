@@ -109,9 +109,17 @@ function adding(first: string): int uses files, shell, screen, network, random, 
   }
 }
 
+door function readSignedIn(id: string) uses files, shell, network, clock, random, screen, secrets {
+  jobs.kept(spawn compatCatalogue.refreshCompatCatalogues(false, id, clock.now()))
+}
+
 function signingIn(id: string, name: string, first: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
   if (first == "slot") {
-    const status = slotRun.cardRun(name.startsWith("compat/") ? name.slice(7) : name.startsWith("sign-in/") ? name.slice(8) : name)
+    const id = name.startsWith("compat/") ? name.slice(7) : name.startsWith("sign-in/") ? name.slice(8) : name
+    const status = slotRun.cardRun(id)
+    if (status == 0) {
+      readSignedIn(id)
+    }
     const receipt = SignInFlow.slotEnded(states(), slots())
     if (receipt != "") {
       chat.unpop("logins")

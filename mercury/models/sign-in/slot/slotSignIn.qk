@@ -6,6 +6,10 @@ type SignInModel = { id: string, contextWindow?: int, maxOutputTokens?: int, ima
 
 type SignInWire = { baseUrl: string, dialect: "chat-completions" | "responses", headers?: Map<string, string>, models: SignInModel[], liveList: bool, skip?: string[] }
 
+type Route = { baseUrl?: string, dialect?: "chat-completions" | "responses" }
+
+type Shaped = { body: string, headers: Map<string, string> }
+
 type Run = { id: string, label: string, card: bool, fields: Map<string, string> }
 
 type Answer = { status: int, text: string, headers: Map<string, string> }

@@ -36,11 +36,15 @@ type Windows = { firstByteMs: int, quietMs: int, idleMs: int }
 type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, fault: string, error: string, code: int, retry: string, framed: bool, headers: Map<string, string> }
 
 function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>): Stream uses clock, network, random, secrets {
-  return begin(r, target, headers, { firstByteMs: limitMs, quietMs: 0, idleMs: limitMs }, sender, road, bases)
+  return begin(r, target, headers, { firstByteMs: limitMs, quietMs: 0, idleMs: limitMs }, sender, road, bases, null)
 }
 
-function openWith(r: dialog.Request, target: route.Target, headers: Map<string, string>, wait: Windows, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>): Stream uses clock, network, random, secrets {
-  return begin(r, target, headers, wait, sender, road, bases)
+type Shaped = { body: string, headers: Map<string, string>, refused: string }
+
+type Shaping = ((method: string, url: string, body: string) => Shaped uses clock, random)
+
+function openWith(r: dialog.Request, target: route.Target, headers: Map<string, string>, wait: Windows, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>, shaping: Shaping | null): Stream uses clock, network, random, secrets {
+  return begin(r, target, headers, wait, sender, road, bases, shaping)
 }
 
 function local(r: dialog.Request, target: route.Target, limitMs: int): Stream uses files, clock, network, random, secrets {
@@ -49,10 +53,10 @@ function local(r: dialog.Request, target: route.Target, limitMs: int): Stream us
 
 function localWith(r: dialog.Request, target: route.Target, wait: Windows): Stream uses files, clock, network, random, secrets {
   const sender = target.wire == "connectwire" ? connectwire.client(files.target(), "", random.bytes(16)) : connectwire.empty()
-  return begin(r, target, new Map(), wait, sender, anthropicClient.keyRoad(), new Map())
+  return begin(r, target, new Map(), wait, sender, anthropicClient.keyRoad(), new Map(), null)
 }
 
-function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, wait: Windows, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>): Stream uses clock, network, random, secrets {
+function begin(r: dialog.Request, target: route.Target, headers: Map<string, string>, wait: Windows, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>, shaping: Shaping | null): Stream uses clock, network, random, secrets {
   const limitMs = wait.firstByteMs
   let s: Stream = {
     done: false,
@@ -164,6 +168,16 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     s.fault = { kind: "bad_request", message: !pictured ? "an image in the request cannot be sent to this model" : "this model cannot take the request's effort or content", retryMs: -1 }
     return s
   }
+  let slotHeaders: Map<string, string> = new Map()
+  if (shaping != null) {
+    const turned = shaping("POST", `https://${at.host}${at.path}`, body)
+    if (turned.refused != "") {
+      s.fault = { kind: "bad_request", message: turned.refused, retryMs: -1 }
+      return s
+    }
+    body = turned.body
+    slotHeaders = turned.headers
+  }
   const payload = target.wire == "connectwire" ? connectwire.frame(body, sender) : body
   if (target.wire == "duowire") {
     let socket = websocket.open(target.host, target.port, target.path, headers, limitMs, local)
@@ -180,6 +194,9 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
       if (value != null) {
         joined.set(name, value)
       }
+    }
+    for (const [name, value] of slotHeaders) {
+      joined.set(name, value)
     }
     if (at.plain) {
       s.loop = at.host == "127.0.0.1" ? loophttp.request(at.port, "POST", at.path, joined, payload, limitMs) : loophttp.reach(at.host, at.port, "POST", at.path, joined, payload, limitMs)
