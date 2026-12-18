@@ -1,0 +1,12 @@
+const GIT_OPTION_VALUED = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"]
+
+function sharesEarlierStage(earlier: reading.ReadCommand, later: reading.ReadCommand): bool {
+  for (const a of earlier.stages) {
+    for (const b of later.stages) {
+      if (a.pipeline == b.pipeline && a.stage < b.stage) {
+        return true
+      }
+    }
+  }
+  return false
+}

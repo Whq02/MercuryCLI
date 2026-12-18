@@ -41,7 +41,7 @@ src/permissions/rules/decision/command-analysis/reading.ts -> mercury/permission
 src/permissions/rules/decision/command-analysis/textReader.ts -> mercury/permissions/rules/decision/command-analysis/textReader.qk
 src/permissions/wards/wards.ts -> mercury/permissions/wards/wards.qk (the three rule tables are data in wardRules.qk; the work counters are not carried)
 src/permissions/wards/wardsShellRead.ts -> mercury/permissions/rules/decision/command-analysis/textReader.qk (folded)
-src/permissions/wards/wardsRefusals.ts -> mercury/permissions/wards/wardsRefusals.qk (not ported yet: the refusal wards over a shell command wait for the total shell reader; a shell command meets the built-in, autonomous and project wards)
+src/permissions/wards/wardsRefusals.ts -> mercury/permissions/wards/wardsRefusals.qk (this machine's own host name and addresses wait for the language, so an ssh to this machine by its own name is not yet refused as a brokered start)
 src/permissions/guards/wardsGuard.ts -> mercury/permissions/guards/wardsGuard.qk
 src/permissions/rules/askClock.ts -> mercury/permissions/rules/askClock.qk
 src/permissions/rules/askWords.ts -> mercury/permissions/rules/askWords.qk (missing: parkedAskRowWords, waits for engine/tasks/local-agent/crewmatePause)
@@ -55,3 +55,5 @@ src/permissions/rules/decision/command-analysis/total.ts -> mercury/permissions/
 src/permissions/rules/decision/command-analysis/totalPosix.ts -> mercury/permissions/rules/decision/command-analysis/totalPosix.qk
 src/permissions/rules/decision/command-analysis/textCommands.ts -> mercury/permissions/rules/decision/command-analysis/textCommands.qk
 src/permissions/rules/decision/command-analysis/totalPowerShell.ts -> mercury/permissions/rules/decision/command-analysis/totalPowerShell.qk
+src/permissions/rules/decision/command-analysis/oldFolder.ts -> mercury/permissions/rules/decision/command-analysis/oldFolder.qk
+src/permissions/rules/shell-protected-paths/listings.ts -> mercury/permissions/rules/shell-protected-paths/listings.qk (sharesEarlierStage and GIT_OPTION_VALUED; the rest comes with shell-protected-paths)
