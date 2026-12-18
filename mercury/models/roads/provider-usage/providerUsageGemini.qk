@@ -1,0 +1,32 @@
+const GEMINI_USAGE_ABSENCE_NOTE = "Usage is metered per model on the Google Cloud project behind this credential; the Gemini API states no usage, quota or credit figure to it (no usage endpoint, no quota headers on its replies) \u{2014} the Cloud console Quotas page for the Generative Language API, or Google AI Studio, is the view."
+
+door function geminiKeyed(): bool uses secrets {
+  for (const name of ["GEMINI_API_KEY", "GOOGLE_API_KEY"]) {
+    if (secrets.env(name) != null) {
+      return true
+    }
+  }
+  const stored = catch secrets.get("gemini")
+  return stored.ok && stored.value != null
+}
+
+function geminiUsageView(): providerUsage.ActiveSourceUsage uses secrets {
+  if (!geminiKeyed()) {
+    return { provider: "gemini", sourceKind: "none", label: "Gemini usage", identity: "", shape: "none", windows: [], pools: [], spend: providerUsage.noSpend(), whyNot: "not connected \u{2014} /logins adds Gemini" }
+  }
+  const wall = geminiUsageState.geminiObservedWall()
+  return {
+    provider: "gemini",
+    sourceKind: "api-key",
+    label: "API usage",
+    identity: "Gemini API key",
+    shape: "api-spend",
+    windows: [],
+    pools: [],
+    credits: { state: "unreported", reason: providerUsage.CREDITS_UNREPORTED_WORDS, compact: "not reported" },
+    spend: providerUsage.noSpend(),
+    absence: GEMINI_USAGE_ABSENCE_NOTE,
+    tier: providerUsageShared.API_BILLING_TIER,
+    limited: wall == null ? null : { resetsAtMs: wall.resetsAtMs }
+  }
+}

@@ -13,7 +13,7 @@ function activeLaneWindow(family: string, now: int): LaneLimitWindow uses files,
     return openrouterAccounts.resolveOpenrouterApiKey() == null ? { state: "clear" } : openrouterUsageState.openrouterLimitWindow(now)
   }
   if (family == "gemini") {
-    fail NotYet { what: "the Gemini rate wall waits for models/roads/gemini/geminiUsageState.ts and geminiAccounts" }
+    return providerUsageGemini.geminiKeyed() ? geminiUsageState.geminiLimitWindow(now) : { state: "clear" }
   }
   fail NotYet { what: "the Hugging Face rate wall waits for huggingfaceUsageState's rate headers" }
 }

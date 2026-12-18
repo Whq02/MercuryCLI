@@ -571,6 +571,9 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "openrouter") {
     return providerUsageOpenrouter.openrouterUsageView()
   }
+  if (provider == "gemini") {
+    return providerUsageGemini.geminiUsageView()
+  }
   if (provider == "together" || provider == "cohere") {
     return providerUsageTogether.togetherUsageView(provider)
   }
