@@ -189,3 +189,4 @@ src/tools/engines/change-transaction/seenLines.ts -> mercury/tools/engines/chang
 src/tools/engines/web-search/htmlText.ts -> mercury/tools/engines/web-search/htmlText.qk
 src/tools/engines/web-search/searchPacing.ts -> mercury/tools/engines/web-search/searchPacing.qk (coolDownWindowMs; engines grows the rest)
 src/tools/web-fetch/webUserAgent.ts -> mercury/tools/web-fetch/webUserAgent.qk
+src/tools/kit/toolErrorReason.ts -> mercury/screen/tool-views/kit/toolErrorReason.qk

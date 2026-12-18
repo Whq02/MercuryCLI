@@ -257,3 +257,15 @@ src/screen/settings/usage/plan.ts -> mercury/screen/settings/usage/usagePlan.qk
 src/screen/settings/usage/sections.tsx -> mercury/screen/settings/usage/usageSections.qk
 src/screen/widgets/theme.ts -> mercury/screen/widgets/widgetsTheme.qk
 src/screen/widgets/faces/keyPasteGuards.ts -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded)
+src/screen/tool-views/read.tsx -> mercury/screen/tool-views/toolViewsRead.qk
+src/screen/tool-views/grep.tsx -> mercury/screen/tool-views/toolViewsGrep.qk
+src/screen/tool-views/glob.tsx -> mercury/screen/tool-views/toolViewsGlob.qk
+src/screen/tool-views/edit.tsx -> mercury/screen/tool-views/toolViewsEdit.qk
+src/screen/tool-views/write.tsx -> mercury/screen/tool-views/toolViewsWrite.qk
+src/screen/tool-views/kit/SearchResultSummary.tsx -> mercury/screen/tool-views/kit/SearchResultSummary.qk
+src/screen/tool-views/kit/FilePathLink.tsx -> mercury/screen/tool-views/kit/FilePathLink.qk
+src/screen/messages/toolResultSummary.ts -> mercury/screen/messages/toolResultSummary.qk
+src/screen/messages/Markdown.tsx -> mercury/screen/messages/messagesMarkdown.qk (folded; library/markdown.qk draws it)
+src/screen/messages/markdownText.ts -> mercury/screen/messages/messagesMarkdown.qk (folded; library/markdown.qk draws it)
+src/screen/messages/MarkdownTable.tsx -> mercury/screen/messages/messagesMarkdown.qk (folded; library/markdown.qk draws it)
+src/screen/widgets/toolCardMeta.tsx -> mercury/screen/tool-views/kit/SearchResultSummary.qk (folded)
