@@ -454,3 +454,9 @@ src/screen/messages/DiagnosticsDisplay.tsx -> mercury/screen/messages/Diagnostic
 src/screen/concourse/CompactConcourse.tsx -> mercury/screen/concourse/CompactConcourse.qk
 src/screen/concourse/compactBoard.ts -> mercury/screen/concourse/compactBoard.qk
 src/screen/tool-views/browser.tsx -> mercury/screen/tool-views/toolViewsBrowser.qk
+src/screen/memory/MemoryCentreView.tsx -> mercury/screen/memory/MemoryCentreView.qk
+src/screen/memory/centre/refs.ts -> mercury/screen/memory/centre/centreRefs.qk
+src/screen/memory/centre/rows.ts -> mercury/screen/memory/centre/centreRows.qk
+src/screen/memory/centre/keys.ts -> mercury/screen/memory/centre/centreKeys.qk
+src/screen/memory/centre/actions.ts -> mercury/screen/memory/centre/centreActions.qk (NotYet inside: pin, correct and retire wait for sessions' mnemeUsage writes and mnemeCorrect, maintenance and intake for mnemeConsolidate)
+src/screen/memory/centre/views.tsx -> mercury/screen/memory/centre/centreViews.qk

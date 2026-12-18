@@ -1,3 +1,78 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "sessions/mneme" }
+function statsReply(): string uses files, shell, clock {
+  const status = mnemeMaintenance.mnemeStatus()
+  if (!status.enabled) {
+    return "memory is off (memory.enabled is false in settings) \u{2014} no buffer, no topic pages, no memory verbs."
+  }
+  const receipts = mnemeMaintenance.readMaintenanceReceipts(50)
+  let refusals = 0
+  for (const r of receipts) {
+    if (r.reason.toLowerCase().includes("refus")) {
+      refusals += 1
+    }
+  }
+  const verbs = memoryVerbs.memoryVerbsEnabled() ? "Retain/Recall/Reflect/Correct available" : "memory verbs absent \u{2014} unknown"
+  const key = mnemePaths.mnemeProjectKey()
+  const own = mnemePaths.mnemeLibraryDir()
+  const records = key == null ? null : mnemePaths.projectRecordsDir(key)
+  const base = mnemePaths.getMemoryBaseDir()
+  let roots: string[] = []
+  if (own != null) {
+    roots.push(own)
+  }
+  if (records != null) {
+    roots.push(records)
+  }
+  const unread = mnemeUnread.mnemeUnreadSentence(roots, base == null ? [] : [paths.join(gitRoot.style(), base, "projects")])
+  let lines = [
+    `buffer: ${memoryCentreLayout.plurals(status.buffered, "row")}${status.pendingConsuming > 0 ? ` (+${status.pendingConsuming} mid-consolidation)` : ""}`,
+    `library: ${memoryCentreLayout.plurals(status.topicCount, "topic page")} \u{b7} ${memoryCentreLayout.plurals(status.entryCount, "live fact")} \u{b7} ${status.historyCount} in history`,
+    `last consolidation: ${status.lastConsolidatedAt ?? "never"} \u{b7} due now: ${status.due ? `yes (${status.dueReason ?? ""})` : "no"}`,
+    `validator refusals (last ${memoryCentreLayout.plurals(receipts.length, "maintenance run")}): ${refusals}`,
+    verbs
+  ]
+  if (status.degraded.length > 0) {
+    lines.push(`degraded: ${status.degraded.join(" \u{b7} ")}`)
+  }
+  if (unread != null) {
+    lines.push(unread)
+  }
+  return lines.join("\n")
+}
+
+function enqueueReply(): string uses files, shell, clock fails command.NotYet {
+  const outcome = mnemeMaintenance.runDueMaintenance("operator", true) catch (e: mnemeMaintenance.NotYet) {
+    fail command.NotYet { asked: e.asked }
+  }
+  if (!outcome.ran) {
+    return `maintenance did not run: ${outcome.reason}`
+  }
+  return `maintenance ran (${outcome.reason}) \u{2014} consolidated: ${outcome.consolidated ? `yes, ${outcome.entries} entr(ies) into ${outcome.docsTouched.join(",")} doc(s)` : "nothing to do"} \u{b7} ${outcome.wallMs}ms`
+}
+
+function popupLineNow(): string uses files, shell {
+  const home = mnemePaths.getMnemeHome() ?? ""
+  return memoryCentreLayout.memoryPopupLine(filesCwd.getOriginalCwd(), filesPath.toTildePath(home))
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random fails command.NotYet {
+  const trimmed = args.trim()
+  if (trimmed == "stats") {
+    return processSlashCommand.closed("memory", args, statsReply(), "system", false, chatting)
+  }
+  if (trimmed == "enqueue") {
+    return processSlashCommand.closed("memory", args, enqueueReply(), "system", false, chatting)
+  }
+  if (trimmed == "page") {
+    fail command.NotYet { asked: "sessions/mneme/mnemeMeshPage" }
+  }
+  if (trimmed == "off" || trimmed == "on") {
+    return processSlashCommand.closed("memory", args, memorySwitch.memorySwitchReceipt(memorySwitch.setMemory(trimmed == "on")), "system", false, chatting)
+  }
+  instructionFiles.clearInstructionFileCaches()
+  instructionFiles.getInstructionFiles()
+  MemoryCentreView.opening(localtime.load(), lineage.sessionHere())
+  const hint = memoryCentreLayout.memoryFooter(memoryCentreLayout.footerState("overview"))
+  chat.popup({ ...settingsPopup.request(memoryCentreLayout.MEMORY_POPUP_TITLE_VIEW, popupLineNow(), hint, memoryCentreLayout.MEMORY_POPUP_WIDTH, memoryCentreLayout.MEMORY_POPUP_ROWS), bodyOwnsEscape: true })
+  MemoryCentreView.obey()
+  return "done"
 }
