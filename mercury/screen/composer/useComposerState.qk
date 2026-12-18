@@ -142,7 +142,7 @@ function facts(state: AppStateStore.AppState): Facts {
     tokenWarning: state.tokenWarning,
     receipt: SwitchboardTagBar.heldReceipt(state.receipt, state.now),
     signIn: state.homeFacts.signIn,
-    escapeOwned: state.composer.permission != null,
+    escapeOwned: composer.covered(state.composer) || state.composer.help || state.composer.search.searching || Messages.holds(state.messages),
     hasMessages: state.history.length > 0,
     terminal: state.terminal,
     commands: state.commands,
