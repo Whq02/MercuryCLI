@@ -826,7 +826,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     said.push(color.paint(CONTINUE, tok.textMuted))
     return { rows: said.slice(max(0, said.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
   }
-  const spaced = view.way == "device" && (view.id == "nous" || view.id == "meta" || view.id == "orcarouter")
+  const spaced = view.way == "device" && (view.id == "nous" || view.id == "meta" || view.id == "orcarouter" || view.id == "xai")
   const coded = view.way == "device" && (view.id == "moonshot" || view.id == "huggingface")
   const chatgpt = view.id == "openai" && (view.way == "browser" || view.way == "device")
   const cardPad = view.id == "moonshot" || coded || spaced || chatgpt ? " " : ""
