@@ -67,7 +67,15 @@ door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files,
     if (check.refusal != "") {
       return dialog.result(use.id, check.refusal, true)
     }
-    const refusal = prompt(input.command, liveAllowed(use.allowed, use.seat) || check.granted, files.system())
+    const allowed = liveAllowed(use.allowed, use.seat) || check.granted
+    if (!allowed && runnerAsks.armed()) {
+      const answer = runnerAsks.askPermission(BashTool.TOOL.name, use.id, given, "", input.description, "")
+      if (answer.outcome == "deny") {
+        return dialog.result(use.id, answer.message, true)
+      }
+      return shellCall.bashCall(use.id, input, confined(), use.seat, use.offered)
+    }
+    const refusal = prompt(input.command, allowed, files.system())
     if (refusal != "") {
       return dialog.result(use.id, refusal, true)
     }
