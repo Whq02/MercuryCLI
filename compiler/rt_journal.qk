@@ -14,6 +14,7 @@ const OWED = 88
 const HELD = 96
 const USED = 104
 const ROOM = 112
+const END_TURN = 120
 const KEEP = 0
 const SYNC = 1
 const WRITE = 2
@@ -47,7 +48,8 @@ function begin(h: int, args: int, program: int): int {
   if (tape > 0) {
     const base = tape + layout.TEXT
     const length = load(tape + layout.LENGTH)
-    const j = rt_heap.alloc(h, 120)
+    const j = rt_heap.alloc(h, 128)
+    store(j + END_TURN, 0)
     store(j + PLAN, 0)
     store(j + SAVED, 0)
     store(j + OWED, 0)
@@ -165,7 +167,7 @@ function ask(h: int, task: int, word: int, a: int, b: int): int {
   } else {
     const after = settle(h, j)
     const kind = after == 0 ? LOST : load(after) & 7
-    found = kind == ANSWER ? pass(j, after) : kind == LOST ? lose(h, operation, after == 0 ? 0 : pass(j, after)) : WAITS
+    found = after == 0 && (word & layout.ENDS) != 0 ? 0 : kind == ANSWER ? pass(j, after) : kind == LOST ? lose(h, operation, after == 0 ? 0 : pass(j, after)) : WAITS
   }
   rt_heap.free(h, frame)
   if (first != a) {
@@ -227,11 +229,25 @@ function arrived(h: int, task: int, word: int): int {
 
 function pendingEnd(h: int, j: int): int {
   const task = load(j + END_TASK)
-  if (task != 0) {
+  const turn = load(j + END_TURN)
+  if (task != 0 && turn != 0) {
+    store(j + END_TASK, 0)
+    store(j + END_TURN, 0)
+    late(h, task, turn, 0, load(j + END_OPERATION))
+  } else if (task != 0) {
     store(j + END_TASK, 0)
     seek(h, task, load(j + END_OPERATION), 0, 0, KEEP)
     conclude(h, 0, WRITE)
   }
+  return 0
+}
+
+function ended(h: int, task: int, turn: int, word: int): int {
+  const j = load(h + STATE)
+  pendingEnd(h, j)
+  store(j + END_TASK, task)
+  store(j + END_OPERATION, word)
+  store(j + END_TURN, turn)
   return 0
 }
 

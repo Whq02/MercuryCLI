@@ -26,7 +26,8 @@ const TURNS = 128
 const TAPED = 136
 const LAND = 144
 const FAULTS = 152
-const POOL = 160
+const READING = 160
+const POOL = 168
 const INSIDE = 0x100000000
 
 const SERIAL = 8
@@ -67,6 +68,7 @@ const RECORD = 128
 
 const SOCKET = 1
 const TIMER = 2
+const LINE = 24
 const INPUT = 3
 const PROCESS = 4
 const OUTPUT = 5
@@ -337,6 +339,9 @@ function settle(h: int, state: int, task: int, value: int): int {
   }
   store(task + FRAME, 0)
   store(task + VALUE, value)
+  if (load(state + READING) == task) {
+    store(state + READING, 0)
+  }
   store(state + LIVE, load(state + LIVE) - 1)
   store(state + INNER, load(state + INNER) - load(task + ATOMIC))
   store(state + ASIDE, load(state + ASIDE) - load(g + APART))
@@ -420,7 +425,9 @@ function recall(h: int, state: int): int {
     if (kind == TAPE && load(g + OWED) == 0) {
       attend(h, load(g))
       const turn = rt_journal.waited(h, load(task + ID))
-      if (turn == 0) {
+      if (turn == 0 && (load(load(task + PARK) + CALL) & layout.OPERATION) == LINE) {
+        kind = INPUT
+      } else if (turn == 0) {
         rt_journal.cut(h, load(task + ID), mine)
         kind = CUT
       } else if (turn == mine) {
@@ -431,6 +438,19 @@ function recall(h: int, state: int): int {
     }
     if (kind == TAPE) {
       before = task
+    } else if (kind == INPUT) {
+      const record = load(task + PARK)
+      store(record + KIND, INPUT)
+      store(record + HANDLE, 0)
+      store(record + END, NEVER)
+      store(record + NOTED, load(record + CALL))
+      store(before == 0 ? state + TAPED : before + NEXT, rest)
+      store(task + NEXT, 0)
+      let last = state + PARKED
+      while (load(last) != 0) {
+        last = load(last) + NEXT
+      }
+      store(last, task)
     } else {
       store(load(task + PARK) + KIND, kind)
       store(g + OWED, 1)
@@ -500,17 +520,38 @@ function pick(state: int): int {
   return task
 }
 
+function reads(task: int): bool {
+  const record = load(task + PARK)
+  return load(record + KIND) == INPUT && (load(record + CALL) & layout.OPERATION) == LINE
+}
+
+function reader(state: int): int {
+  let first = 0
+  let task = load(state + PARKED)
+  while (task != 0) {
+    if (reads(task)) {
+      first = task
+    }
+    task = load(task + NEXT)
+  }
+  return first
+}
+
 function rouse(h: int, state: int): int {
   let woke = 0
   let before = 0
   let task = load(state + PARKED)
+  const first = load(state + READING) != 0 ? 0 : reader(state)
   while (task != 0) {
     const rest = load(task + NEXT)
-    if (check(h, load(task + PARK), 0)) {
+    if ((!reads(task) || task == first) && check(h, load(task + PARK), 0)) {
       if (before == 0) {
         store(state + PARKED, rest)
       } else {
         store(before + NEXT, rest)
+      }
+      if (task == first) {
+        store(state + READING, task)
       }
       ready(state, task)
       woke += 1
@@ -559,7 +600,9 @@ function check(h: int, record: int, wait: int): bool {
   const kind = load(record + KIND)
   const handle = load(record + HANDLE)
   let ready = false
-  if (kind == SOCKET || kind == INPUT) {
+  if (kind == INPUT) {
+    ready = ((load(record + CALL) & layout.OPERATION) == LINE ? rt_screen.held(rt_screen.state(h)) : rt_screen.buffered(h)) || rt_os.arrived(h, record + SCRATCH, handle, wait) != 0
+  } else if (kind == SOCKET) {
     ready = rt_os.arrived(h, record + SCRATCH, handle, wait) != 0
   } else if (kind == PROCESS) {
     ready = handle < 0 || rt_heldprocess.progress(h, handle, wait) != 0
@@ -597,8 +640,8 @@ function parks(h: int, operation: int, a: int, b: int): bool {
       const child = rt_heldprocess.held(h, a)
       return child >= 0 && load(b) > 0 && park(h, state, OUTPUT, child, load(b), operation, a, b)
     }
-    case 24:
-      return !rt_screen.held(rt_screen.state(h)) && park(h, state, INPUT, 0, LONGEST, operation, a, b)
+    case LINE:
+      return (queued(state) || !rt_screen.held(rt_screen.state(h))) && park(h, state, INPUT, 0, LONGEST, operation, a, b)
     case 56:
       return a > 0 && !rt_screen.buffered(h) && park(h, state, INPUT, 0, a, operation, a, b)
   }
@@ -618,11 +661,15 @@ function park(h: int, state: int, kind: int, handle: int, limit: int, operation:
   store(record + CALL, operation)
   store(record + FIRST, a)
   store(record + SECOND, b)
-  if ((kind == SOCKET || kind == INPUT || kind == OUTPUT) && check(h, record, 0)) {
+  if ((kind == SOCKET || kind == INPUT || kind == OUTPUT) && !(reads(task) && queued(state)) && check(h, record, 0)) {
     store(record + KIND, 0)
     return false
   }
   return true
+}
+
+function queued(state: int): bool {
+  return load(state + READING) != 0 || reader(state) != 0
 }
 
 function settled(h: int, value: int): int fails Interrupted {
@@ -636,6 +683,9 @@ function settled(h: int, value: int): int fails Interrupted {
   const noted = load(record + NOTED)
   store(record + KIND, 0)
   store(record + NOTED, 0)
+  if (load(state + READING) == task) {
+    store(state + READING, 0)
+  }
   let result = 0
   if (kind == LATE || kind == CUT) {
     store(load(task + GROUP) + OWED, 0)
@@ -647,7 +697,11 @@ function settled(h: int, value: int): int fails Interrupted {
   } else {
     result = resumed(h, record)
     if (noted != 0 && load(h + JOURNAL) != 0 && load(task + ATOMIC) == 0) {
-      rt_journal.late(h, load(task + ID), load(load(task + GROUP) + WENT), result, noted)
+      if (result == 0 && (noted & layout.ENDS) != 0) {
+        rt_journal.ended(h, load(task + ID), load(load(task + GROUP) + WENT), noted)
+      } else {
+        rt_journal.late(h, load(task + ID), load(load(task + GROUP) + WENT), result, noted)
+      }
     }
   }
   const pending = load(state + PENDING)
@@ -825,7 +879,7 @@ function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
   const task = load(state + CURRENT)
   const call = operation & layout.OPERATION
   let result = 0
-  if (call == 9 || call == 12 || call == 13 || call == 37 || call == 38 || call == 45 || call == 48) {
+  if (call == 9 || call == 12 || call == 13 || call == 37 || call == 38 || call == 45 || call == 48 || call == LINE && load(load(task + GROUP) + MEMBERS) > 1) {
     const found = rt_journal.ask(h, load(task + ID), operation, a, b)
     if (found > 0) {
       result = rt_journal.replayed(h, found + 16, rt_journal.edge(found), operation)
