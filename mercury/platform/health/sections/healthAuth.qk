@@ -15,16 +15,17 @@ function modelLists(): healthReport.CheckResult uses files, shell, clock, secret
 }
 
 function extraCaCerts(): healthReport.CheckResult uses files, shell {
-  const named = shell.env("NODE_EXTRA_CA_CERTS") ?? ""
-  if (named == "") {
+  const outcome = caCerts.getExtraCaCertsOutcome()
+  if (outcome == null) {
     return { status: "ok", evidence: "NODE_EXTRA_CA_CERTS unset \u{2014} the runtime trust store alone" }
   }
-  try {
-    const text = files.read(named)
-    const count = text.split("-----BEGIN CERTIFICATE-----").length - 1
-    return { status: count > 0 ? "ok" : "warn", evidence: `NODE_EXTRA_CA_CERTS=${named} \u{b7} ${count} certificate(s)` }
-  } catch {
-    return { status: "warn", evidence: `NODE_EXTRA_CA_CERTS=${named} cannot be read`, fix: "Point NODE_EXTRA_CA_CERTS at a readable PEM bundle, or unset it." }
+  if (outcome.loaded) {
+    return { status: "ok", evidence: `${outcome.path} read and appended to the bundled roots` }
+  }
+  return {
+    status: "fail",
+    evidence: `${outcome.path} could not be read (${outcome.error ?? "unreadable"}) \u{2014} the bundled roots alone are in use; behind TLS interception every request will fail verification`,
+    fix: "Put the bundle back at that path (or point NODE_EXTRA_CA_CERTS at the file that exists) and restart; the variable itself is already set."
   }
 }
 

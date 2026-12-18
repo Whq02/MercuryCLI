@@ -426,3 +426,6 @@ src/platform/processes/watchRoot.ts -> mercury/platform/processes/watchRoot.qk (
 src/platform/host-os/terminal.ts -> mercury/platform/host-os/hostTerminal.qk
 src/platform/observability/frictionStopwatch.ts -> mercury/platform/observability/frictionStopwatch.qk (the caller hands the time over)
 src/platform/observability/activityManager.ts -> not needed: nothing reads the activity states it keeps
+src/platform/network/caCerts.ts -> mercury/platform/network/caCerts.qk (the network door trusts the PEM file NODE_EXTRA_CA_CERTS names beside the system's roots at each connection, secure/sysroots.qk; this reads its outcome for health; node's --use-system-ca has no counterpart: the door reads the system's roots)
+src/platform/network/caCertsConfig.ts -> mercury/platform/network/caCertsConfig.qk (main.qk applies it after the settings environment)
+src/platform/network/proxy.ts -> not needed: the network door reads https_proxy, HTTPS_PROXY, http_proxy, HTTP_PROXY and no_proxy itself with today's rules, CONNECT for https, plain http and websockets (secure/tunnel.qk)

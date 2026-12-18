@@ -238,3 +238,4 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - health rows OCR, Project services, Web search, Skill files, Usage metering, Default model · quicksilver health · platform/health/sections · equal (fresh home, beside today's)
 - health rows OCR, Project services, Web search, Skill files, Usage metering, Default model, Sovereign mode · quicksilver health · platform/health/sections · equal (fresh home, beside today's)
 - the cap on crewmates at once · MERCURY_AGENT_FANOUT_CAP or Crewmates at once in /config, then one launch more · tools/crewmate/call/crewmateCall.qk · equal beside today's: `Crewmate dispatch refused: 1 crewmate is already running and the cap is 1 (MERCURY_AGENT_FANOUT_CAP). …`
+- health "Extra CA bundle" row; NODE_EXTRA_CA_CERTS from the environment or user settings · quicksilver health · platform/network/caCerts.qk · equal (unset and unreadable, beside today's)

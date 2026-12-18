@@ -154,6 +154,7 @@ function main(given: string[]): int uses files, shell, screen, network, clock, r
     return refused.code
   }
   settingsEnv.applyStartupConfigEnvironment()
+  caCertsConfig.applyExtraCACertsFromConfig()
   modelEffort.noteSessionEffortFacts()
   stampEntrypoint(argv)
   startupProfiler.profileCheckpoint("main_before_run")
