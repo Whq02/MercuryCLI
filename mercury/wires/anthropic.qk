@@ -52,7 +52,10 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
   const marker: dialog.CacheMarker | null = prefix == null ? null : prefix.marker
   let gap = ""
   let sent = 0
-  for (const turn of normalizeAnthropicToolIds(r.history)) {
+  const steps = r.effortSteps ?? []
+  const turns = normalizeAnthropicToolIds(r.history)
+  for (let at = 0; at < turns.length; at += 1) {
+    const turn = turns[at]
     if (turn.parts.length > 0) {
       out.push(`${gap}{"role":"${turn.role}","content":[`)
       gap = ","
@@ -65,6 +68,12 @@ function body(r: dialog.Request, road: anthropicClient.Road): string | null {
       }
       out.push("]}")
       sent += 1
+    }
+    for (const step of steps) {
+      if (step.after == at) {
+        out.push(`${gap}${messageEffort.messageEffortRow(step.effort)}`)
+        gap = ","
+      }
     }
   }
   out.push("],\"system\":[")

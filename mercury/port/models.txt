@@ -721,3 +721,4 @@ src/models/local-engine/pull.ts -> mercury/models/local-engine/enginePull.qk
 src/models/local-engine/serve.ts -> mercury/models/local-engine/engineServe.qk
 src/models/roads/gemini/geminiFiles.ts -> mercury/models/roads/gemini/geminiFiles.qk (the pin is made in prepared, before the body; a pinned part carries its uri, which the interactions wire puts first in its user_input step; pinnedSources waits with the result-media nesting)
 src/models/roads/local/engineLoading.ts -> mercury/models/roads/local/engineLoading.qk (the turn waits in admit; the spinner's loading line waits on the stream's wait record)
+src/models/roads/anthropic/messageEffort.ts -> mercury/models/roads/anthropic/messageEffort.qk (a turn's replyEffort, set on the handoff's asks; a refused field is sent again at once from withRetry.passed)

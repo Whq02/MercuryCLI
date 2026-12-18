@@ -69,7 +69,10 @@ type Turn = {
   inReplyTo?: json.Value,
   thinkingPrefix?: string,
   mediaRefusal?: mediaRefusal.MediaRefusal,
+  replyEffort?: string,
 }
+
+type MessageEffortStep = { after: int, effort: string }
 
 type CacheControl = { type: string, ttl?: string }
 
@@ -97,6 +100,7 @@ type Request = {
   chatSystem?: ChatSystem,
   strictTool?: StrictAsk,
   outputFormat?: string,
+  effortSteps?: MessageEffortStep[],
   toolChoice?: string,
   nativeWebSearch?: NativeWebSearch,
   toolChoiceWire?: string,

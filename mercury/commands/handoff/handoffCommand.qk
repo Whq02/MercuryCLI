@@ -57,7 +57,7 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
       }
     }
   }
-  const ask: dialog.Turn = { role: "user", parts: [dialog.text([prompts.HANDOFF_ASK, ...closing.map(each => each.line.trim())].join("\n"))] }
+  const ask: dialog.Turn = { role: "user", parts: [dialog.text([prompts.HANDOFF_ASK, ...closing.map(each => each.line.trim())].join("\n"))], replyEffort: "low" }
   const turns = allowed.length > 0 ? 4 : HANDOFF_TURNS
   const run = (part: dialog.Part) => {
     try {
@@ -67,7 +67,7 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
     }
   }
   const rules = operatorRules.block(past.rules)
-  const asking: dialog.Request = { ...request, history: [...history, ask], effort: modelEffort.requestEffort(chatting.target, "low"), querySource: "side_question", skipCacheWrite: true }
+  const asking: dialog.Request = { ...request, history: [...history, ask], effort: modelEffort.requestEffort(chatting.target, chatting.effort), querySource: "side_question", skipCacheWrite: true }
   const first = sideQuestion.askWith(chatting.target, asking, prompts.HANDOFF_TOOLS, turns, rules, allowed, run)
   if (chat.stopped()) {
     return unkept(chatting, history, STOPPED)
@@ -78,7 +78,7 @@ function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   let text = first.text
   const measure = handoffNovelty.measureNovelty(text, lineage.previousNote())
   if (measure.reask) {
-    const again: dialog.Request = { ...asking, history: [...asking.history, ...first.asked, { role: "assistant", parts: first.reply.parts }, { role: "user", parts: [dialog.text(handoffNovelty.handoffReask(measure))] }] }
+    const again: dialog.Request = { ...asking, history: [...asking.history, ...first.asked, { role: "assistant", parts: first.reply.parts }, { role: "user", parts: [dialog.text(handoffNovelty.handoffReask(measure))], replyEffort: "low" }] }
     const second = sideQuestion.askWith(chatting.target, again, prompts.HANDOFF_TOOLS, turns, rules, allowed, run)
     if (chat.stopped()) {
       return unkept(chatting, history, STOPPED)

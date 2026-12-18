@@ -288,6 +288,11 @@ function passed(target: route.Target, request: dialog.Request, show: bool, accou
   const started = clock.now()
   const asked = compatChatCallModel.prepared(target, sent.request)
   let reply = { ...compatChatCallModel.observed(target, readStream.attempt(target, asked, show, account, typed, road, tries), clock.now(), asked.tools), thinkingPrefix: sent.thinkingPrefix }
+  const refusedEffort = reply.fault
+  if (refusedEffort != null && reply.parts.length == 0 && messageEffort.noteMessageEffortRefusal(target.model, sent.request.effortSteps ?? [], refusedEffort)) {
+    debugLog.logForDebugging(`per-message effort: the provider refused the field (${refusedEffort.said ?? refusedEffort.message}); this model is sent it no more in this process and the request goes out again without it`, "warn")
+    return passed(target, request, show, account, typed, road, tries)
+  }
   if (compatChatCallModel.cacheFieldRefused(target, asked, reply) || bedrockCallModel.usageOptionRefused(target, asked, reply)) {
     reply = compatChatCallModel.observed(target, readStream.attempt(target, compatChatCallModel.prepared(target, sent.request), show, account, typed, road, tries), clock.now(), asked.tools)
   }
