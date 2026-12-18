@@ -157,6 +157,30 @@ function dateChange(request: dialog.Request, seat: string): contextCapsule.Raw[]
   return [{ type: "date_change", text: attachmentText.reminder(prompts.dateChange(today)), fields: wirecore.parse(json.stringify({ newDate: today })) }]
 }
 
+function modePack(history: dialog.Turn[]): contextCapsule.Raw[] uses files, shell {
+  const wanted = permissionDoor.toolPermissionContext().mode == "apollo"
+  let active = false
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "mode_pack") {
+        active = true
+      } else if (part.kind == "text" && part.attachment == "mode_pack_exit") {
+        active = false
+      }
+    }
+  }
+  if (wanted == active) {
+    return []
+  }
+  if (!wanted) {
+    const transition = modeTransitions.lastModeTransitionFrom("apollo")
+    const reason = transition == null ? null : prompts.apolloEndedBy(modeTransitions.describeModeRoad(transition.road), permissionMode.permissionModeTitle(transition.to))
+    return [{ type: "mode_pack_exit", text: attachmentText.reminder(prompts.exitedApollo(reason)), fields: wirecore.parse(json.stringify(reason == null ? { mode: "apollo" } : { mode: "apollo", reason })) }]
+  }
+  const words = prompts.apolloAppendix(filesystem.apolloSpecDirectory(processState.getOriginalCwd()), settings.getApolloPreflightQuestions(), namesApolloReview.APOLLO_REVIEW_TOOL_NAME)
+  return [{ type: "mode_pack", text: attachmentText.reminder(words), fields: wirecore.parse(json.stringify({ mode: "apollo", text: words })) }]
+}
+
 function mcpServersFailed(history: dialog.Turn[]): contextCapsule.Raw[] {
   let told: string[] = []
   for (const turn of history) {
@@ -261,7 +285,7 @@ function missionStatus(history: dialog.Turn[], opening: bool): contextCapsule.Ra
 }
 
 function getAttachmentParts(request: dialog.Request, seat: string, input: string | null): dialog.Part[] uses files, shell, clock, random, screen, network {
-  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...diagnostics.getLSPDiagnosticAttachments(request.tools, seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat), ...workingSet(request, seat, input)]
+  let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...diagnostics.getLSPDiagnosticAttachments(request.tools, seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat), ...(seat == "" ? modePack(request.history) : []), ...workingSet(request, seat, input)]
   if (seat == "") {
     for (const part of userContext.getUserContextAttachment(request.history, firstTurnUserContext(request, input), opening(request.history))) {
       if (part.kind == "text") {

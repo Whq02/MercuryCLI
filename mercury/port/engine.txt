@@ -204,3 +204,5 @@ src/engine/connector/workRoster.ts -> mercury/engine/connector/workRoster.qk (cr
 src/engine/tool-dispatch/toolPool.ts -> mercury/tools.qk (folded: tools.all orders the pool)
 src/engine/tool-dispatch/withheldTools.ts -> mercury/platform/health/sections/healthToolCapabilityFast.qk (folded there; the tools a deny rule withholds are tools.toolsWithheldByDeny)
 src/daemon/runner/boot/watchMode.ts -> mercury/engine/posture/runtimePosture.qk (folded: noteOperatorMode, takeModeNotice; the mode row is runnerRows')
+src/engine/system-prompt/apolloMode.ts -> mercury/prompts.qk (folded: apolloAppendix)
+src/engine/attachment-shapes/dateAndModeNotices.ts -> mercury/engine/attachments/turnAttachments.qk (folded: dateChange, modePack)
