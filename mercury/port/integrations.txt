@@ -145,7 +145,7 @@ src/integrations/lsp/LSPServerManager.ts -> mercury/integrations/lsp/lspServerMa
 src/integrations/lsp/serverManagerLifecycle.ts -> mercury/integrations/lsp/lspActor.qk (folded)
 src/integrations/lsp/types.ts -> mercury/integrations/lsp/lspTypes.qk
 src/integrations/lsp/lspServerConfigSchema.ts -> mercury/integrations/lsp/lspTypes.qk (folded)
-src/integrations/lsp/config.ts -> mercury/integrations/lsp/lspConfig.qk (NotYet inside: extension servers wait for integrations/extensions/load/language)
+src/integrations/lsp/config.ts -> mercury/integrations/lsp/lspConfig.qk
 src/integrations/lsp/builtinServers.ts -> mercury/integrations/lsp/builtinServers.qk (NotYet inside: mercury-ts waits for integrations/lsp/ts-sidecar, mercury-web for integrations/lsp/web-sidecar)
 src/integrations/lsp/serverCatalogue.ts -> mercury/integrations/lsp/serverCatalogue.qk
 src/integrations/lsp/clangdLane.ts -> mercury/integrations/lsp/clangdLane.qk
@@ -259,3 +259,5 @@ src/integrations/extensions/validate.ts -> mercury/integrations/extensions/exten
 docs/templates/extension-source-README.md -> mercury/integrations/extensions/extensionsCli.qk (README_TEMPLATE)
 src/integrations/mcp/auth.ts -> mercury/integrations/mcp/mcpOAuth.qk (the callback page is plain text until platform/network/signInPage lands; readClientSecret waits for the mcp add command)
 src/integrations/mcp/oauthPort.ts -> mercury/integrations/mcp/oauthPort.qk
+src/integrations/extensions/load/keybindings.ts -> mercury/integrations/extensions/load/extensionKeybindings.qk
+src/integrations/extensions/load/language.ts -> mercury/integrations/extensions/load/extensionLanguage.qk
