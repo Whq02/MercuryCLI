@@ -331,7 +331,7 @@ function footerWords(entry: extensionRoster.RosterEntry, facts: Facts, kb: exten
 function framed(header: string, body: string[], footer: string, cols: int, termRows: int, t: mercuryTokens.Tokens): string[] {
   const bodyHeight = max(3, termRows - 6)
   let rows = [header, ...body.slice(0, bodyHeight)]
-  while (rows.length < max(1 + bodyHeight, termRows - 4)) {
+  while (rows.length < max(1 + bodyHeight, termRows - 5)) {
     rows.push("")
   }
   rows.push("", footer)

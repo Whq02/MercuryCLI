@@ -27,6 +27,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order == DaemonView.ORDER) return daemonCommand.obey()
   if (order.startsWith(AccountView.ORDER)) return accountsCommand.obey(order.slice(AccountView.ORDER.length))
   if (order == PromptsPanel.ORDER) return workbenchCommand.obey()
+  if (order.startsWith(ExtensionsBoard.ORDER)) return extensionsCommand.obey(order.slice(ExtensionsBoard.ORDER.length))
   if (order.startsWith(caching.ORDER)) return caching.obey(order.slice(caching.ORDER.length))
   if (order.startsWith(RulesView.ORDER)) return rulesCommand.obey(order.slice(RulesView.ORDER.length), chatting)
   if (order.startsWith(LocalSetupDialog.ORDER)) return localsetupCommand.obey(order.slice(LocalSetupDialog.ORDER.length), chatting)

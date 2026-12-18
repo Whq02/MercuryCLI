@@ -371,24 +371,6 @@ function press(s: State, key: keys.Key, now: int, cols: int, termRows: int): Pre
   return stay(s)
 }
 
-function clicked(s: State, verb: string, index: int, now: int, cols: int, termRows: int): State {
-  const t = useMercuryTokens.tokens()
-  if (s.view.kind == "board") {
-    const p = boardProps(s, cols, t)
-    const seed = s.seed
-    const start = seed != null ? NavigablePanes.seeded(p, seed.section, seed.row) : s.panes
-    const r = NavigablePanes.clicked(p, start, verb, index, cols, termRows, now)
-    const after = NavigablePanes.activeSectionId(p, r.state)
-    return { ...s, panes: r.state, seed: null, activeSection: after == "sources" ? "sources" : "installed" }
-  }
-  if (s.view.kind == "source") {
-    const p = sourcePropsOf(s, cols, t)
-    const start = s.sourceSeeded ? s.sourcePanes : NavigablePanes.seeded(p, null, null)
-    return { ...s, sourcePanes: NavigablePanes.clicked(p, start, verb, index, cols, termRows, now).state, sourceSeeded: true }
-  }
-  return s
-}
-
 function ExtensionsBoard(s: State, cols: int, termRows: int, compact: bool, g: LiveGlyphs.Glyphs): string[] {
   const t = useMercuryTokens.tokens()
   switch (s.view.kind) {
