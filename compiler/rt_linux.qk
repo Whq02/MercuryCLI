@@ -584,6 +584,7 @@ const CLOSE_ALL = 0x1b401b4
 const LIMITS = 0x105012e
 const SIGNAL_MASK = 0x87000e
 const SIGNAL_WAIT = 0x890080
+const WINDOW_SIZE = 0x5414
 const PROCESS_OPTION = 0xa7009d
 const DUMPABLE = 4
 const UNSHARE = 0x610110
@@ -607,13 +608,39 @@ const NEW_PID = 0x20000000
 const OWN_PIDS = -3
 
 function resize(h: int, process: int, cols: int, rows: int): int {
-  return -38
+  const cell = rt_heap.alloc(h, 8)
+  store(cell, rows & 0xffff | (cols & 0xffff) << 16)
+  return rt_heap.freed(h, cell, load(process) < 0 ? -9 : syscall(IOCTL, load(process), WINDOW_SIZE, cell, 0, 0, 0))
+}
+
+function terminal(h: int, process: int, cols: int, rows: int): int {
+  const cell = rt_heap.alloc(h, 16)
+  store(cell, 0x6d74702f7665642f)
+  store(cell + 8, 0x78)
+  const master = retrying(OPEN, HERE, cell, 0x80102, 0)
+  store(cell, 0)
+  const unlocked = master < 0 ? master : syscall(IOCTL, master, 0x40045431, cell, 0, 0, 0)
+  const slave = unlocked < 0 ? unlocked : syscall(IOCTL, master, 0x5441, 0x80102, 0, 0, 0)
+  const twin = slave < 0 ? slave : syscall(CONTROL, master, 0x406, 3, 0, 0, 0)
+  if (twin < 0) {
+    if (master >= 0) {
+      close(master)
+    }
+    if (slave >= 0) {
+      close(slave)
+    }
+    store(process, -1)
+    store(process + 40, -1)
+    return rt_heap.freed(h, cell, twin)
+  }
+  store(cell, rows & 0xffff | (cols & 0xffff) << 16)
+  syscall(IOCTL, slave, WINDOW_SIZE, cell, 0, 0, 0)
+  store(process + 40, master)
+  store(process, twin)
+  return rt_heap.freed(h, cell, high(slave))
 }
 
 function start(h: int, command: int, env: int, confined: int): int {
-  if ((confined & 4) != 0) {
-    return -38
-  }
   const shielded = shield(h)
   const guard = shielded < 0 ? shielded : watch(h)
   if (guard < 0) {
@@ -634,17 +661,24 @@ function start(h: int, command: int, env: int, confined: int): int {
   store(words + 16, words)
   store(words + 24, words + 8)
   store(words + 32, command)
-  const feed = pipe(h, process + 40, 32)
+  const tty = (confined & 4) != 0
+  const feed = tty ? terminal(h, process, confined >> 16 & 0xffff, confined >> 32 & 0xffff) : pipe(h, process + 40, 32)
   syscall(CONTROL, load(process + 40), 4, 0x800, 0, 0, 0)
-  const out = pipe(h, process, 0)
+  const out = tty ? feed : pipe(h, process, 0)
   const err = pipe(h, process + 8, 0)
   const parent = syscall(SELF, 0, 0, 0, 0, 0, 0)
   const pid = feed < 0 ? feed : out < 0 ? out : err < 0 ? err : syscall(CLONE, VFORK, 0, 0, 0, 0, 0)
   if (pid == 0) {
+    if (tty) {
+      syscall(SESSION, 0, 0, 0, 0, 0, 0)
+      syscall(IOCTL, feed, 0x540e, 0, 0, 0, 0)
+    }
     syscall(MOVE, feed, 0, 0, 0, 0, 0)
     syscall(MOVE, out, 1, 0, 0, 0, 0)
-    syscall(MOVE, err, 2, 0, 0, 0, 0)
-    syscall((confined & 2) == 0 ? GROUP : SESSION, 0, 0, 0, 0, 0, 0)
+    syscall(MOVE, tty ? feed : err, 2, 0, 0, 0, 0)
+    if (!tty) {
+      syscall((confined & 2) == 0 ? GROUP : SESSION, 0, 0, 0, 0, 0, 0)
+    }
     store(words + 64, tether(parent))
     if (load(words + 64) == 0) {
       store(words + 64, enroll(guard, words + 72))
@@ -665,7 +699,9 @@ function start(h: int, command: int, env: int, confined: int): int {
     release(plan)
   }
   close(feed)
-  close(out)
+  if (!tty) {
+    close(out)
+  }
   close(err)
   if (pid < 0) {
     close(load(process))
