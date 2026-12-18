@@ -302,6 +302,13 @@ door function finished(parent: string, result: dialog.Part, now: int) {
   }
 }
 
+door function moded(mode: string, now: int) {
+  if (armed) {
+    const f = flight
+    rows.push(project.stamp(project.modeRow(scopeOf(session, f == null ? 0 : f.turn), mode), now))
+  }
+}
+
 door function noticed(level: "warning" | "error", text: string, code: string, now: int) {
   if (!armed) {
     return

@@ -21,7 +21,7 @@ src/permissions/rules/flowAsk.ts -> mercury/permissions/rules/flowAsk.qk
 src/permissions/rules/flowPolicy.ts -> mercury/permissions/rules/flowPolicy.qk
 src/permissions/rules/flowLaw.ts -> mercury/permissions/rules/flowLaw.qk
 src/permissions/rules/decision/requestMessage.ts -> mercury/permissions/rules/decision/requestMessage.qk (a Bash part's redirections come off with platform/shell/bash/commands)
-src/permissions/rules/decision/engine.ts -> mercury/permissions/rules/decision/engine.qk (the composed instruction imports wait for filesystem's instruction estate)
+src/permissions/rules/decision/engine.ts -> mercury/permissions/rules/decision/engine.qk
 src/permissions/rules/decision/wrapper.ts -> mercury/permissions/rules/decision/wrapper.qk
 src/permissions/rules/decision/decisionDoor.ts -> mercury/permissions/rules/decision/decisionDoor.qk
 src/permissions/capability/contract.ts -> mercury/permissions/capability/capabilityContract.qk
@@ -143,3 +143,9 @@ src/permissions/cards/rule-manager/PermissionRuleList.tsx -> mercury/permissions
 src/permissions/cards/rule-manager/AddPermissionRules.tsx -> mercury/permissions/cards/rule-manager/AddPermissionRules.qk (the destinations' paths are read when /permissions opens)
 src/permissions/cards/rule-manager/PermissionRuleDescription.tsx -> mercury/permissions/cards/rule-manager/PermissionRuleDescription.qk
 src/permissions/cards/rule-manager/PermissionRuleInput.tsx -> mercury/permissions/cards/rule-manager/PermissionRuleInput.qk
+src/permissions/rules/rootNotice.ts -> mercury/permissions/rules/rootNotice.qk
+src/permissions/rules/sovereignKillswitch.ts -> mercury/permissions/rules/sovereignKillswitch.qk (the check gives the notice back; the window shows it, the runner applies it at launch)
+src/permissions/guards/structuredOutput.ts -> mercury/permissions/guards/structuredOutput.qk (its caller, the crewmate hook runner, is not ported)
+src/permissions/rules/decision/loadedInstructionsPeek.ts -> mercury/permissions/rules/decision/engine.qk (folded: composedInstructionImportsRead reads instructionFiles.cachedFiles by name)
+src/permissions/rules/permissionModeListener.ts -> mercury/daemon/runner/runnerRows.qk (folded: moded is called where the runner sets a mode; the root notice is permissionSetup's)
+src/permissions/rules/permissionFocus.ts -> missing: a rail gesture made while a permission card is open is not refused with `… waits — answer the open question first (esc dismisses it)`

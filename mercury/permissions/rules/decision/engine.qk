@@ -45,7 +45,26 @@ function standDown(mut chain: Chain, stage: permissions.DecisionStageId, road: p
   return null
 }
 
+let composedFrom = -1
+
+door function composedInstructionsDue(generation: int): bool {
+  if (composedFrom == generation) {
+    return false
+  }
+  composedFrom = generation
+  return true
+}
+
+function composedInstructionImportsRead() uses files, shell {
+  const loaded = instructionFiles.cachedFiles()
+  if (loaded == null || !composedInstructionsDue(instructionFiles.generationOf())) {
+    return
+  }
+  filesystem.noteComposedInstructionImports(loaded.filter(entry => entry.parent != null).map(entry => entry.path))
+}
+
 function runDecisionChain(entry: permissions.DecisionEntry, tool: permissions.PermissionTool, input: json.Value, read: ContextRead, agentType: string | null): DecisionOutcome uses files, shell, clock, random, screen, network, secrets {
+  composedInstructionImportsRead()
   const initialPermissionContext = read()
   const initialMode = initialPermissionContext.mode
   let chain: Chain = { entry, tool, mode: initialMode, stages: [] }

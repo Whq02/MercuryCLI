@@ -81,7 +81,11 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   derived.loadCopyOnSelect()
   promptHistory.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
   promptDraft.opened(settings.home() ?? "", processState.getOriginalCwd(), processState.getSessionId())
+  const switchedOff = sovereignKillswitch.checkAndDisableSovereignIfNeeded()
   chat.dressed(fresh(chatting), clock.now())
+  if (switchedOff != null) {
+    chat.toast(switchedOff, clock.now())
+  }
   chat.queue(first)
   chat.entitled(transcriptReader.past(chatting.kept.record).title)
   watch()
