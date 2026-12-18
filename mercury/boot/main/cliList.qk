@@ -20,6 +20,7 @@ function run(command: string, rest: string[], given: Map<string, string[]>): int
     case "schedule": return main.scheduled(rest, given)
     case "sessions": return subcommands.runGroup(sessionsVerb.GROUP, rest)
     case "trust": return trustVerb.trustAction(rest)
+    case "usage": return subcommands.runAlone(usage.USAGE, rest)
     case "version": return subcommands.runAlone(subcommands.VERSION, rest)
   }
   return main.invalid()
