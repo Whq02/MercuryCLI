@@ -40,3 +40,5 @@ src/sessions/mneme/mnemePolarity.ts -> mercury/sessions/mneme/mnemePolarity.qk
 src/tools/memory/MemoryTools.ts -> mercury/tools/memory/MemoryTools.qk (Retain and Recall; Correct, Reflect and the rule card next)
 src/tools/memory/calls.ts -> mercury/tools/memory/MemoryTools.qk (folded)
 src/tools/kit/names/memory.ts -> mercury/tools/kit/names/namesMemory.qk
+src/sessions/mneme/entryKnapsack.ts -> mercury/sessions/mneme/entryKnapsack.qk (the # Memory at start section; the meaning channel and stale marks wait for the embedding pack and memoryRefs)
+src/sessions/mneme/entryState.ts -> mercury/sessions/mneme/entryState.qk (branch and the files git calls touched; the ledger's touched files come with lineageSession)

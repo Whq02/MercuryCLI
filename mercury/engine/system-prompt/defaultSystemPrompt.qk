@@ -122,6 +122,7 @@ function getSystemPrompt(toolNames: string[], model: string, entryPage: string |
     { name: "env_info_simple", cacheClass: "project", text: computeSimpleEnvInfo(model) },
     { name: "runtime_posture", cacheClass: "project", text: runtimePosture.getRuntimePostureSection() },
     { name: "mission", cacheClass: "project", text: served.missionSection(mission.servedMission(processState.getSessionId())) },
+    { name: "memory_at_start", cacheClass: "session", text: entryKnapsack.memoryAtStartForSession("") },
     { name: "entry_page", cacheClass: "session", text: entryPage },
     { name: "scratchpad", cacheClass: "session", text: scratchpadLineFor(null) }
   ]

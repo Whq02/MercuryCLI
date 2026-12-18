@@ -1,0 +1,132 @@
+type Note = { text: string, session: int, at: int }
+
+type ProjectState = { branch: string | null, files: string[], note: Note | null, at: int }
+
+const STATE_FILES_CAP = 60
+const STATE_CHUNK_STEMS = 16
+const STATUS_TIMEOUT_MS = 10000
+const UNIT_BREAK = regex.compile("[^a-zA-Z0-9_.\\-/]+", "")
+const NAME_BREAK = regex.compile("[^a-zA-Z0-9]+", "")
+const CAMEL = regex.compile("([a-z0-9])([A-Z])", "")
+const BRANCH_BREAK = regex.compile("[/._-]+", "")
+
+function nameWords(name: string): string[] {
+  return regex.split(NAME_BREAK, regex.replace(CAMEL, name, "$1 $2")).filter(word => word.length >= 3)
+}
+
+function branchWords(branch: string): string[] {
+  return [branch].concat(regex.split(BRANCH_BREAK, branch).filter(word => word.length >= 3))
+}
+
+function fileWords(path: string, root: string | null): string[] uses files {
+  const style = gitRoot.style()
+  let out = [path]
+  if (root != null && paths.isAbsolute(style, path) && path.startsWith(`${root}/`)) {
+    out.push(path.slice(root.length + 1))
+  }
+  const base = paths.basename(style, path)
+  if (base != "" && base != path) {
+    out.push(base)
+  }
+  return out.concat(nameWords(base))
+}
+
+function stateUnits(state: ProjectState, root: string | null): string[] uses files {
+  let out: string[] = []
+  const branch = state.branch
+  if (branch != null) {
+    out = out.concat(branchWords(branch))
+  }
+  for (const file of state.files) {
+    out = out.concat(fileWords(file, root))
+  }
+  const note = state.note
+  if (note != null) {
+    out = out.concat(regex.split(UNIT_BREAK, note.text))
+  }
+  return out.filter(unit => unit != "")
+}
+
+function stateQueryChunks(units: string[], chunkStems: int): string[] {
+  let seen: string[] = []
+  let chunks: string[][] = []
+  let open: string[] = []
+  let openStems = 0
+  for (const unit of units) {
+    const fresh = mnemeText.distinct(mnemeLookup.lookupTerms(unit).filter(stem => !seen.includes(stem)))
+    if (fresh.length == 0) {
+      continue
+    }
+    seen = seen.concat(fresh)
+    if (openStems + fresh.length > chunkStems && open.length > 0) {
+      chunks.push(open)
+      open = []
+      openStems = 0
+    }
+    open.push(unit)
+    openStems += fresh.length
+  }
+  if (open.length > 0) {
+    chunks.push(open)
+  }
+  return chunks.map(chunk => chunk.join(" "))
+}
+
+function stateQuery(state: ProjectState, root: string | null): string[] uses files {
+  return stateQueryChunks(stateUnits(state, root), STATE_CHUNK_STEMS)
+}
+
+function lastNoteOf(previous: ledger.Entry[]): Note | null {
+  for (let i = previous.length - 1; i >= 0; i -= 1) {
+    const handoff = previous[i].handoff
+    if (handoff != null) {
+      return { text: handoff.text, session: previous[i].ordinal, at: handoff.at }
+    }
+  }
+  return null
+}
+
+function readBranch(root: string): string | null uses files {
+  const gitDir = gitFilesystem.resolveGitDir(root)
+  if (gitDir == null) {
+    return null
+  }
+  const head = gitFilesystem.readGitHead(gitDir)
+  if (head == null || head.type != "branch") {
+    return null
+  }
+  return head.name
+}
+
+function parseStatusPaths(porcelain: string): string[] {
+  let out: string[] = []
+  for (const line of porcelain.split("\n")) {
+    if (line.length < 4) {
+      continue
+    }
+    let path = line.slice(3)
+    const arrow = path.indexOf(" -> ")
+    if (arrow >= 0) {
+      path = path.slice(arrow + 4)
+    }
+    if (path.startsWith("\"") && path.endsWith("\"") && path.length >= 2) {
+      path = path.slice(1, path.length - 1)
+    }
+    if (path != "") {
+      out.push(path)
+    }
+  }
+  return out
+}
+
+function readModifiedFiles(root: string): string[] uses files, shell {
+  const result = git.execGit(root, [gitExe.gitExe(), "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"].concat(projectBoundary.projectScopePathspec(root)), subprocessEnv.subprocessEnv(false), STATUS_TIMEOUT_MS)
+  if (result.fault != null || result.status != 0) {
+    return []
+  }
+  return parseStatusPaths(result.stdout)
+}
+
+function readProjectState(previous: ledger.Entry[], root: string, now: int): ProjectState uses files, shell {
+  return { branch: readBranch(root), files: mnemeText.distinct(readModifiedFiles(root).filter(path => path != "")).slice(0, STATE_FILES_CAP), note: lastNoteOf(previous), at: now }
+}

@@ -1,0 +1,356 @@
+type StartCandidate = { lookup: mnemeLookup.LookupCandidate, block: string, chars: int }
+
+type StartScored = { candidate: StartCandidate, block: string, chars: int, score: float, density: float, tier: int, pointer: bool, names: int, latest: int }
+
+type StartChoice = { rode: StartScored[], left: StartScored[], limit: int, pinnedChars: int, used: int }
+
+type MemoryAtStartStatus = { limit: int, pinnedCount: int, pinnedChars: int, used: int, facts: int, rodeFacts: int, notes: int, rodeNotes: int, pending: int, rodePending: int, pointers: int }
+
+type PinnedNow = { count: int, chars: int, excluded: int[] }
+
+type ChannelHit = { score: float, names: int, latest: int }
+
+const MEMORY_AT_START_HEADING = "# Memory at start"
+const EARLIER_NOTE_HEADING = "## An earlier note left"
+const FUSE_K = 60
+const ZERO: float = 0
+const ONE: float = 1
+
+let lastStatus: MemoryAtStartStatus | null = null
+
+door function memoryAtStartStatus(): MemoryAtStartStatus | null {
+  return lastStatus
+}
+
+door function keepStatus(status: MemoryAtStartStatus) {
+  lastStatus = status
+}
+
+function plural(n: int, word: string): string {
+  return `${n} ${word}${n == 1 ? "" : "s"}`
+}
+
+function joinWords(parts: string[]): string {
+  if (parts.length <= 1) {
+    return parts.join("")
+  }
+  return `${parts.slice(0, parts.length - 1).join(", ")} and ${parts[parts.length - 1]}`
+}
+
+function factCandidate(entry: mnemeTopicDocs.MnemeEntry, doc: mnemeTopicDocs.MnemeTopicDoc, dir: string, usage: Map<string, mnemeUsage.UsageRecord>): StartCandidate uses files {
+  const block = `- ${memoryEvidence.recordGrade(`seq:${entry.seq}`, entry.source, dir)} ${entry.text} <seq=${entry.seq}>`
+  const used = usage.get(String(entry.seq))
+  return { lookup: { id: `seq:${entry.seq}`, text: entry.text, signature: mnemeTopicDocs.serializeSignature(entry), slug: doc.slug, dir, seq: entry.seq, pending: false, time: entry.time, pinned: false, kind: "fact", useCount: used == null ? 0 : used.count }, block, chars: block.length + 1 }
+}
+
+function noteCandidate(entry: ledger.Entry, zone: localtime.Zone): StartCandidate | null {
+  const handoff = entry.handoff
+  if (handoff == null) {
+    return null
+  }
+  const block = `${EARLIER_NOTE_HEADING} (session ${entry.ordinal}, ${entryPage.stampLocal(zone, handoff.at)})\n${memoryEvidence.gradeLines(handoff.text, prompts.memoryHandoffGrade())}`
+  return { lookup: { id: `note:${entry.ordinal}`, text: handoff.text, signature: "", slug: "lineage", dir: "", seq: -1, pending: false, time: mnemeFootnotes.iso(handoff.at), pinned: false, kind: "handoff", useCount: 0 }, block, chars: block.length + 1 }
+}
+
+function pinnedNow(dirs: string[]): PinnedNow uses files {
+  let count = 0
+  let chars = 0
+  let excluded: int[] = []
+  for (const dir of dirs) {
+    const pins = mnemeUsage.readPins(dir)
+    excluded = excluded.concat(pins.map(pin => pin.seq))
+    for (const row of mnemeFrontPage.pinnedView(pins, mnemeFrontPage.liveEntryIndex(mnemeLibrary.listTopicDocs(dir)))) {
+      count += 1
+      chars += mnemeFrontPage.pinnedLine(row.entry, row.pin).length + 1
+    }
+  }
+  return { count, chars, excluded }
+}
+
+function libraryCandidates(dir: string, excluded: int[]): StartCandidate[] uses files {
+  const usage = mnemeUsage.readUsage(dir)
+  const docs = mnemeLibrary.listTopicDocs(dir).concat(mnemeLibrary.listArchiveDocs(dir))
+  let out: StartCandidate[] = []
+  let texts: string[] = []
+  for (const doc of docs) {
+    for (const section of doc.sections) {
+      for (const entry of section.entries) {
+        texts.push(entry.text)
+        if (!excluded.includes(entry.seq)) {
+          out.push(factCandidate(entry, doc, dir, usage))
+        }
+      }
+    }
+  }
+  for (const row of mnemeBuffer.pendingRows(dir)) {
+    if (texts.includes(row.text)) {
+      continue
+    }
+    const id = `pending:${row.ts}`
+    const block = `- ${memoryEvidence.recordGrade(id, row.source, dir)} ${row.text} [${id}]`
+    out.push({ lookup: { id, text: row.text, signature: `[unconsolidated, ${row.ts}, ${row.source}]`, slug: row.topicHint ?? "general", dir, seq: -1, pending: true, time: row.ts, pinned: false, kind: "fact", useCount: 0 }, block, chars: block.length + 1 })
+    texts.push(row.text)
+  }
+  return out
+}
+
+function historicalMark(names: int, latest: int): string {
+  return ` [historical \u{2014} names beta.${names}; the library's latest cycle is beta.${latest}; not a current obligation]`
+}
+
+function taskChannel(text: string, pool: mnemeLookup.LookupCandidate[], now: int): Map<string, ChannelHit> {
+  let scores: Map<string, ChannelHit> = new Map()
+  if (text.trim() == "") {
+    return scores
+  }
+  const units = text.split("\n").join(" ").split("\t").join(" ").split(" ").filter(word => word != "")
+  for (const chunk of entryState.stateQueryChunks(units, 16)) {
+    const hits = mnemeLookup.automaticMemoryCandidates(chunk, pool, [], now, -1, true)
+    for (let rank = 0; rank < hits.length; rank += 1) {
+      const hit = hits[rank]
+      const score = ONE / (FUSE_K + rank + 1)
+      const known = scores.get(hit.id)
+      if (known == null || score > known.score) {
+        scores.set(hit.id, { score, names: hit.names > 0 ? hit.names : known == null ? 0 : known.names, latest: hit.names > 0 ? hit.latest : known == null ? 0 : known.latest })
+      }
+    }
+  }
+  return scores
+}
+
+function channelScores(chunks: string[], pool: mnemeLookup.LookupCandidate[], now: int): Map<string, float> {
+  let words: Map<string, float> = new Map()
+  for (const chunk of mnemeText.distinct(chunks)) {
+    let lexical = mnemeLookup.scoreCandidates(chunk, pool, now).filter(row => row.score > ZERO)
+    lexical.sort((a, b) => a.score > b.score ? -1 : a.score < b.score ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    for (let rank = 0; rank < lexical.length; rank += 1) {
+      const score = ONE / (FUSE_K + rank + 1)
+      const known = words.get(lexical[rank].id) ?? ZERO
+      words.set(lexical[rank].id, score > known ? score : known)
+    }
+  }
+  return words
+}
+
+function byScore(a: StartScored, b: StartScored): int {
+  if (a.tier != b.tier) {
+    return b.tier - a.tier
+  }
+  const ah = a.names > 0 ? 1 : 0
+  const bh = b.names > 0 ? 1 : 0
+  if (ah != bh) {
+    return ah - bh
+  }
+  if (a.score != b.score) {
+    return a.score > b.score ? -1 : 1
+  }
+  return a.candidate.lookup.id < b.candidate.lookup.id ? -1 : a.candidate.lookup.id > b.candidate.lookup.id ? 1 : 0
+}
+
+function chooseAtStart(candidates: StartCandidate[], chunks: string[], limit: int, pinnedChars: int, now: int, prompt: string): StartChoice uses files {
+  const pool = candidates.map(candidate => candidate.lookup)
+  const promptHits = taskChannel(prompt, pool, now)
+  const fallback: Map<string, float> = promptHits.size > 0 ? new Map() : channelScores(chunks, pool, now)
+  let scored: StartScored[] = []
+  for (const candidate of candidates) {
+    const id = candidate.lookup.id
+    const hit = promptHits.get(id)
+    const tier = hit != null ? 3 : fallback.has(id) ? 1 : 0
+    const score = hit != null ? hit.score : fallback.get(id) ?? ZERO
+    const names = hit == null ? 0 : hit.names
+    const latest = hit == null ? 0 : hit.latest
+    const mark = names > 0 ? historicalMark(names, latest) : ""
+    const chars = candidate.chars + mark.length
+    scored.push({ candidate, block: `${candidate.block}${mark}`, chars, score, density: chars > 0 ? score / Math.sqrt(chars) : ZERO, tier, pointer: false, names, latest })
+  }
+  let order = scored.slice(0)
+  order.sort((a, b) => {
+    if (a.tier != b.tier) {
+      return b.tier - a.tier
+    }
+    const ah = a.names > 0 ? 1 : 0
+    const bh = b.names > 0 ? 1 : 0
+    if (ah != bh) {
+      return ah - bh
+    }
+    if (a.density != b.density) {
+      return a.density > b.density ? -1 : 1
+    }
+    return a.candidate.lookup.id < b.candidate.lookup.id ? -1 : a.candidate.lookup.id > b.candidate.lookup.id ? 1 : 0
+  })
+  const scoring = scored.filter(row => row.score > ZERO).length
+  const ceiling = 600 * Math.ceil(Math.log2(ONE + scoring))
+  const cap = limit < ceiling ? limit : ceiling
+  let rode: StartScored[] = []
+  let left: StartScored[] = []
+  let used = 0
+  for (const row of order) {
+    if (row.score > ZERO && used + row.chars <= cap) {
+      rode.push(row)
+      used += row.chars
+    } else if (row.score > ZERO && row.candidate.lookup.kind == "fact" && row.tier >= 2) {
+      const id = row.candidate.lookup.id
+      const block = `- ${memoryEvidence.recordGrade(id, row.candidate.lookup.signature, row.candidate.lookup.dir)} [${id}] Recall read:"${id}" before the affected decision; full text did not fit.${row.names > 0 ? historicalMark(row.names, row.latest) : ""}`
+      if (used + block.length + 1 <= cap) {
+        rode.push({ ...row, block, chars: block.length + 1, pointer: true })
+        used += block.length + 1
+      } else {
+        left.push(row)
+      }
+    } else {
+      left.push(row)
+    }
+  }
+  rode.sort(byScore)
+  left.sort(byScore)
+  return { rode, left, limit: cap, pinnedChars, used }
+}
+
+function rodeWords(status: MemoryAtStartStatus, noteWord: string): string {
+  const pointers = status.pointers
+  let parts: string[] = []
+  if (status.facts > 0) {
+    parts.push(`${status.rodeFacts} of ${plural(status.facts, "fact")}${pointers > 0 ? ` (${pointers} as ${pointers == 1 ? "a pointer" : "pointers"})` : ""}`)
+  }
+  if (status.rodePending > 0) {
+    parts.push(`${status.rodePending} of ${plural(status.pending, "pending fact")}`)
+  }
+  if (status.notes > 0) {
+    parts.push(`${status.rodeNotes} of ${plural(status.notes, noteWord)}`)
+  }
+  return joinWords(parts)
+}
+
+function memoryAtStartLine(prompt: string, choice: StartChoice, status: MemoryAtStartStatus, state: entryState.ProjectState): string {
+  const pins = status.pinnedCount == 0 ? "no pinned rule" : `${plural(status.pinnedCount, "pinned rule")} (${mnemeBuffer.withThousands(choice.pinnedChars)} characters)`
+  if (status.facts + status.notes == 0 && status.rodePending == 0) {
+    return `Memory at start: ${pins}; nothing rode (${plural(status.pending, "fact")} pending); Recall finds them.`
+  }
+  let pool: string[] = []
+  if (status.facts > 0) {
+    pool.push(plural(status.facts, "fact"))
+  }
+  if (status.pending > 0) {
+    pool.push(plural(status.pending, "pending fact"))
+  }
+  if (status.notes > 0) {
+    pool.push(plural(status.notes, "earlier note"))
+  }
+  let target: string[] = []
+  if (prompt.trim() != "") {
+    target.push("the current prompt")
+  }
+  const branch = state.branch
+  if (branch != null) {
+    target.push(`branch ${branch}`)
+  }
+  if (state.files.length > 0) {
+    target.push("the files touched lately")
+  }
+  if (state.note != null) {
+    target.push("the last note")
+  }
+  if (target.length == 0) {
+    return `Memory at start: ${pins}; the ${joinWords(pool)} wait for a branch, touched files or a note to match against; Recall finds them.`
+  }
+  return `Memory at start: ${pins} and ${rodeWords(status, "earlier note")} most relevant to ${joinWords(target)}; Recall finds the rest.`
+}
+
+function memoryAtStartRowWords(status: MemoryAtStartStatus): string {
+  const pins: string | null = status.pinnedCount > 0 ? plural(status.pinnedCount, "pinned rule") : null
+  const pending = status.pending > 0 && status.rodePending == 0 ? ` (${plural(status.pending, "fact")} pending)` : ""
+  if (status.facts + status.notes == 0 && status.rodePending == 0) {
+    if (pins == null && status.pending == 0) {
+      return "nothing on record yet"
+    }
+    return `${pins == null ? "nothing" : `${pins}; nothing else`} loaded${pending}`
+  }
+  return `${pins == null ? "" : `${pins} and `}${rodeWords(status, "note")} loaded${pending}`
+}
+
+function composeMemoryAtStart(prompt: string, sessionId: string, root: string, now: int): string | null uses files, shell {
+  if (!mnemePaths.isMnemeEnabled()) {
+    return null
+  }
+  const dirs = mnemePaths.libraryDirs()
+  const key = mnemePaths.mnemeProjectKey()
+  const path = key == null ? null : mnemePaths.lineagePath(key)
+  let entries: ledger.Entry[] = []
+  if (path != null) {
+    entries = ledger.readLedger(path)
+  }
+  const previous = entries.filter(entry => entry.sessionId != sessionId)
+  const state = entryState.readProjectState(previous, root, now)
+  const zone = localtime.load()
+  const pinned = pinnedNow(dirs)
+  let facts: StartCandidate[] = []
+  let pending = 0
+  for (const dir of dirs) {
+    facts = facts.concat(libraryCandidates(dir, pinned.excluded))
+    pending += mnemeBuffer.pendingRows(dir).length
+  }
+  const riding = ledger.lastThatAsked(entries, sessionId)
+  const ridingOrdinal = ledger.noteGivenBy(riding) == null || riding == null ? -1 : riding.ordinal
+  let notes: StartCandidate[] = []
+  for (const entry of previous) {
+    if (entry.ordinal == ridingOrdinal) {
+      continue
+    }
+    const note = noteCandidate(entry, zone)
+    if (note != null) {
+      notes.push(note)
+    }
+  }
+  const choice = chooseAtStart(facts.concat(notes), entryState.stateQuery(state, root), mnemeUsage.startTextLimit(), pinned.chars, now, prompt)
+  const consolidated = facts.filter(candidate => !candidate.lookup.pending).length
+  const status: MemoryAtStartStatus = {
+    limit: choice.limit,
+    pinnedCount: pinned.count,
+    pinnedChars: pinned.chars,
+    used: choice.used,
+    facts: consolidated,
+    rodeFacts: choice.rode.filter(row => row.candidate.lookup.kind == "fact" && !row.candidate.lookup.pending && !row.pointer).length,
+    notes: notes.length,
+    rodeNotes: choice.rode.filter(row => row.candidate.lookup.kind == "handoff").length,
+    pending,
+    rodePending: choice.rode.filter(row => row.candidate.lookup.kind == "fact" && row.candidate.lookup.pending).length,
+    pointers: choice.rode.filter(row => row.pointer).length,
+  }
+  keepStatus(status)
+  if (consolidated + notes.length + pending == 0) {
+    return null
+  }
+  let lines: string[] = [MEMORY_AT_START_HEADING, memoryAtStartLine(prompt, choice, status, state)]
+  for (const row of choice.rode) {
+    if (row.candidate.lookup.kind == "fact") {
+      lines.push(row.block)
+    }
+  }
+  for (const row of choice.rode) {
+    if (row.candidate.lookup.kind == "handoff") {
+      lines.push("", row.block)
+    }
+  }
+  return lines.join("\n")
+}
+
+let composedBySession: Map<string, string> = new Map()
+
+door function composedFor(key: string): string | null {
+  return composedBySession.get(key)
+}
+
+door function keepComposed(key: string, text: string) {
+  composedBySession.set(key, text)
+}
+
+function memoryAtStartForSession(prompt: string): string | null uses files, shell, clock, random {
+  const key = `${processState.getSessionId()}:${prompt.trim() == "" ? "preview" : "request"}${mnemePaths.isMnemeEnabled() ? "" : ":off"}`
+  const known = composedFor(key)
+  if (known != null) {
+    return known == "" ? null : known
+  }
+  const composed = composeMemoryAtStart(prompt, processState.getSessionId(), filesCwd.getOriginalCwd(), clock.now())
+  keepComposed(key, composed ?? "")
+  return composed
+}
