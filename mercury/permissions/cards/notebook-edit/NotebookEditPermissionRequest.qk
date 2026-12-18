@@ -1,0 +1,95 @@
+type NotebookFacts = { displayPath: string, action: string, useDiff: bool, hunks: diff.StructuredPatchHunk[], code: string[] }
+
+const FRAME_COLUMNS = 4
+
+function cellSourceText(cell: json.Value): string {
+  const source = wirecore.at(cell, "source")
+  if (source == null) {
+    return ""
+  }
+  if (source.kind == "string") {
+    return source.string
+  }
+  return source.kind == "list" ? source.list.map(piece => piece != null && piece.kind == "string" ? piece.string : "").join("") : ""
+}
+
+function targetCell(cells: json.Value[], cellId: string): json.Value {
+  if (cellId == "") {
+    return null
+  }
+  for (const cell of cells) {
+    if (wirecore.text(cell, "id") == cellId) {
+      return cell
+    }
+  }
+  const index = metaNotebookEdit.parseCellId(cellId)
+  return index != null && index >= 0 && index < cells.length ? cells[index] : null
+}
+
+function notebookFacts(given: json.Value): FilePermissionDialog.FileFacts uses files, shell {
+  const path = wirecore.text(given, "notebook_path")
+  const cellId = wirecore.text(given, "cell_id")
+  const newSource = wirecore.text(given, "new_source")
+  const cellType = wirecore.text(given, "cell_type")
+  const asked = wirecore.text(given, "edit_mode")
+  const mode = asked == "" ? "replace" : asked
+  let cells: json.Value[] | null = null
+  if (path != "") {
+    let raw = ""
+    try {
+      raw = files.read(path)
+    } catch (e: files.NotFound) {
+      raw = ""
+    } catch (e: files.Denied) {
+      raw = ""
+    }
+    const parsed = raw == "" ? null : wirecore.parse(raw)
+    if (parsed != null && parsed.kind == "map") {
+      const listed = parsed.map.get("cells")
+      cells = listed == null ? [] : listed.kind == "list" ? listed.list : null
+    }
+  }
+  const target = cells == null ? null : targetCell(cells, cellId)
+  const oldSource = cellSourceText(target)
+  const markdown = (cellType != "" ? cellType : wirecore.text(target, "cell_type")) == "markdown"
+  const hunks = mode == "replace" && cells != null ? diff.getPatchForDisplay(markdown ? `${path}.md` : path, oldSource, [{ old_string: oldSource, new_string: newSource, replace_all: false }]) : []
+  const action = mode == "insert" ? "Insert new cell" : mode == "delete" ? "Delete cell" : "Replace cell contents"
+  const facts: NotebookFacts = {
+    displayPath: path == "" ? path : paths.relative(filesPath.style(), filesCwd.getCwd(""), path) ?? path,
+    action: `${action} ${cellId}${cellType != "" ? ` (${cellType})` : ""}`,
+    useDiff: mode == "replace" && cells != null && hunks.length > 0,
+    hunks,
+    code: (mode == "delete" ? oldSource : newSource).split("\n")
+  }
+  const verb = asked == "insert" ? "insert this cell into" : asked == "delete" ? "delete this cell from" : "make this edit to"
+  return FilePermissionDialog.facts(path, "write", "Edit notebook", path == "" ? "" : FilePermissionDialog.relativeSubtitle(path), FilePermissionDialog.question(`Do you want to ${verb} ${FilePermissionDialog.basename(path)}?`), { kind: "notebook", path, hunks: [], lines: [], text: "", notebook: facts })
+}
+
+function NotebookEditDiff(theme: themeTheme.Theme, facts: NotebookFacts, width: int, budget: int | null): string[] {
+  const inner = max(1, width - FRAME_COLUMNS)
+  let body = [style.paint(facts.displayPath, { ...style.plain(), bold: true }), ThemedText.dimColor(facts.action)]
+  let hidden = 0
+  if (facts.useDiff) {
+    const bounded = consentBodyBudget.boundHunks(facts.hunks, consentBodyBudget.diffPaintWidth(inner, facts.hunks), budget)
+    hidden = bounded.hiddenLines
+    body = body.concat(StructuredDiffList.StructuredDiffList(theme, bounded.hunks, false, inner))
+  } else {
+    const paintWidth = consentBodyBudget.filePaintWidth(inner, facts.code.length)
+    const bounded = consentBodyBudget.boundLines(facts.code, paintWidth, budget)
+    hidden = bounded.hiddenLines
+    body = body.concat(FileWritePermissionRequest.numbered(bounded.lines, paintWidth))
+  }
+  if (hidden > 0) {
+    body.push(ThemedText.dimColor(`\u{2026} +${hidden} more line${hidden == 1 ? "" : "s"} \u{b7} ctrl+f expands (the whole edit applies)`))
+  }
+  if (budget == null) {
+    body.push(ThemedText.dimColor("ctrl+f collapses the preview"))
+  }
+  const edge = (text: string) => color.paint(text, theme.subtle)
+  let rows = [edge(`\u{256d}${repeat("\u{2500}", max(0, width - 2)).join("")}\u{256e}`)]
+  for (const row of body) {
+    rows = rows.concat(wrap.lines(row, inner).map(piece => `${edge("\u{2502}")} ${compositor.fit(piece, inner)} ${edge("\u{2502}")}`))
+  }
+  rows.push(edge(`\u{2570}${repeat("\u{2500}", max(0, width - 2)).join("")}\u{256f}`))
+  return rows
+}

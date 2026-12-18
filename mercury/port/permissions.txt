@@ -120,3 +120,9 @@ src/permissions/cards/git/GitPermissionRequest.tsx -> mercury/permissions/cards/
 src/permissions/rules/serviceInputHistory.ts -> mercury/permissions/rules/serviceInputHistory.qk (stateStatements is synchronous here, so serviceInputAsSent is serviceInputSoFar)
 src/permissions/cards/apollo-review/ApolloReviewPermissionRequest.tsx -> mercury/permissions/cards/apollo-review/ApolloReviewPermissionRequest.qk
 src/permissions/cards/change-set/ChangeSetPermissionRequest.tsx -> mercury/permissions/cards/change-set/ChangeSetPermissionRequest.qk (the preview is planned when the ask is made)
+src/permissions/cards/browser/BrowserPermissionRequest.tsx -> mercury/permissions/cards/browser/BrowserPermissionRequest.qk (the card's description is the tool's description(input) from today's, kept beside the card)
+src/permissions/cards/memory-rule/MemoryRulePermissionRequest.tsx -> mercury/permissions/cards/memory-rule/MemoryRulePermissionRequest.qk
+src/permissions/cards/notebook-edit/NotebookEditPermissionRequest.tsx -> mercury/permissions/cards/notebook-edit/NotebookEditPermissionRequest.qk
+src/permissions/cards/notebook-edit/NotebookEditDiff.tsx -> mercury/permissions/cards/notebook-edit/NotebookEditPermissionRequest.qk (folded; a new or deleted cell's code shows without syntax colours, which wait for screen/highlighted-code)
+src/permissions/cards/record-convention/RecordConventionPermissionRequest.tsx -> mercury/permissions/cards/record-convention/RecordConventionPermissionRequest.qk
+src/permissions/cards/sed-edit/SedEditPermissionRequest.tsx -> not ported: today's screen asks for a sed command's parse made earlier in its own process, and a chat's commands are parsed in its runner, so a `sed -i` asks on the Bash card there; ours asks on the Bash card too

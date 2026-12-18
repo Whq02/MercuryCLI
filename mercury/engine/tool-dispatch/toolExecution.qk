@@ -275,7 +275,7 @@ function answeredOnCard(t: tool.Tool, given: json.Value, use: tool.Use, decided:
     QuestionPermissionRequest.present(given, use.id)
   }
   const file = shell ? null : FilePermissionDialog.factsFor(t, given, use.seat)
-  const card = shell || file != null ? null : PermissionRequest.cardFor(t.name, given, PermissionRequest.describedFor(t.name, given, t.description), command, use.seat)
+  const card = shell || file != null ? null : PermissionRequest.cardFor({ toolName: t.name, given, description: PermissionRequest.describedFor(t.name, given, t.description), command, seat: use.seat, suggestions: decided.suggestions ?? [], reasonType: PermissionRequest.reasonTypeOf(decided.decisionReason ?? null), reasonText: PermissionRequest.reasonTextOf(decided.decisionReason ?? null) })
   const answer = QuestionPermissionRequest.settle(useChatAsks.wait({ id: use.id, source: "local", toolName: t.name, kind: shell ? "shell" : file != null ? "file" : "card", title: shell ? `${t.name} command` : "Tool use", text: shell ? command ?? "" : "", description: shell ? wirecore.text(given, "description") : "", folder, crewmate: use.seat, reason: askReason(decided), input: given, shell: shell ? PermissionRequest.shellFacts(command ?? "", offered, reasonType(decided), filesCwd.getOriginalCwd()) : null, file, card }), given)
   if (answer.outcome == "deny") {
     const message = rejection(use.seat, answer.feedback)
