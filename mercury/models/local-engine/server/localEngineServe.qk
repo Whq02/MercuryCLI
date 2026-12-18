@@ -1079,7 +1079,7 @@ function placedRepo(root: string, repo: string, gguf: hfCache.GgufSource) uses f
     fail refusal(`${repo} is whole in the Hugging Face cache, but the path llama.cpp opens could not be made (${hfCache.ggufPaths(root, gguf).snapshotFile}): ${e}`)
   }
   if (file == null) {
-    fail refusal(`${repo} is not in the Hugging Face cache; the engine does not download: run mercury ${localEngineIdentity.ENGINE_FLAG} pull ${repo} first`)
+    fail refusal(`${repo} is not in the Hugging Face cache; the engine does not download: run ${product.binaryName()} ${localEngineIdentity.ENGINE_FLAG} pull ${repo} first`)
   }
 }
 

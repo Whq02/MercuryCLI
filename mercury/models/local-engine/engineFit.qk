@@ -1,0 +1,123 @@
+type EngineMachine = { platform: string, ramBytes: int, usableBytes: int, chip: string, gpu?: localEngineModels.EngineGpu, llamaBuild?: int, verdicts?: localEngineServe.EngineVerdicts, freeBytes?: int }
+
+type EngineLineAsked = { point: localEngineModels.EngineCheckpoint, window: int, name?: string }
+
+function readEngineMachine(gpu: localEngineModels.EngineGpu | null, llamaBuild: int | null): EngineMachine uses files, shell {
+  let input: localFitMachine.MachineInput = {}
+  if (gpu != null) {
+    input.given = { backend: gpu.backend, name: gpu.name, totalBytes: gpu.totalBytes, usableBytes: gpu.usableBytes, freeBytes: gpu.freeBytes, estimated: gpu.estimated, contextAllowanceBytes: gpu.contextAllowanceBytes }
+  }
+  const base = localFitMachine.localMachineFrom(input)
+  let machine: EngineMachine = { platform: base.platform, ramBytes: base.ramBytes, usableBytes: base.ramUsableBytes, chip: base.chip }
+  const seen = base.gpu
+  if (gpu != null) {
+    machine.gpu = gpu
+  } else if (seen != null) {
+    let held: localEngineModels.EngineGpu = { backend: seen.backend == "metal" ? "metal" : seen.backend == "cuda" ? "cuda" : "vulkan", name: seen.name, totalBytes: seen.totalBytes, usableBytes: seen.usableBytes, freeBytes: seen.freeBytes }
+    if (seen.estimated == true) {
+      held.estimated = true
+      held.contextAllowanceBytes = seen.contextAllowanceBytes
+    }
+    machine.gpu = held
+  }
+  if (base.availableRamBytes != null) {
+    machine.freeBytes = base.availableRamBytes
+  }
+  if (llamaBuild != null) {
+    machine.llamaBuild = llamaBuild
+  }
+  return machine
+}
+
+function gibOf(bytes: int): float {
+  const gib: float = localEngineModels.GIB
+  return bytes / gib
+}
+
+function engineLimits(machine: EngineMachine, line: EngineLineAsked | null): localEngineModels.EngineLimits {
+  let limits: localEngineModels.EngineLimits = { cpuBytes: machine.usableBytes }
+  if (machine.freeBytes != null) {
+    limits.availableRamBytes = machine.freeBytes
+  }
+  const gpu = machine.gpu
+  if (gpu != null) {
+    limits.gpu = localEngineServe.limitsGpuOf(gpu)
+  }
+  if (machine.llamaBuild != null) {
+    limits.llamaBuild = machine.llamaBuild
+  }
+  const verdicts = machine.verdicts
+  if (line != null && verdicts != null) {
+    const point = line.point
+    const promptCacheGib: float = point.promptCacheGib
+    const kept: localEngineServe.EngineLine = { name: line.name ?? point.shortName, window: line.window, promptCacheGib }
+    limits.projected = seat => localEngineServe.verdictSaid(verdicts, point, kept, seat)
+  }
+  return limits
+}
+
+function engineStartTight(placed: localEngineModels.EnginePlacement, freeBytes: int): bool {
+  return localFitEvaluate.localStartShort(localEngineModels.engineStartNeed(placed.fits, placed.backend, placed.placement, placed.baseMemoryBytes), freeBytes)
+}
+
+function fitEngine(point: localEngineModels.EngineCheckpoint, window: int, machine: EngineMachine): localEngineContracts.EngineFit {
+  const placed = localEngineModels.placeEngine(localEngineModels.loadOf(point), window, engineLimits(machine, { point, window }))
+  let fit: localEngineContracts.EngineFit = {
+    verdict: placed.fits ? "fits" : "too-big",
+    neededGib: gibOf(placed.needBytes),
+    availableGib: gibOf(placed.limitBytes),
+    memoryGib: gibOf(placed.memoryBytes),
+    baseMemoryGib: gibOf(placed.baseMemoryBytes),
+    promptCacheGib: placed.promptCacheGib,
+    backend: placed.backend,
+    placement: placed.placement,
+    kv: placed.kv,
+    parts: { weightsGib: gibOf(placed.parts.weights), cacheGib: gibOf(placed.parts.cache), promptCacheGib: gibOf(placed.parts.promptCache), runtimeGib: gibOf(placed.parts.runtime) }
+  }
+  const free = machine.freeBytes
+  if (free != null && engineStartTight(placed, free)) {
+    fit.tight = true
+  }
+  if (placed.cpuFallback == true) {
+    fit.cpuFallback = true
+  }
+  if (placed.estimatedGpu == true) {
+    fit.estimatedGpu = true
+    const allowance = placed.contextAllowanceBytes
+    if (allowance != null) {
+      const mib: float = 1048576
+      fit.contextAllowanceMib = Math.round(allowance / mib)
+    }
+  }
+  if (placed.fitTargetMib != null) {
+    fit.fitTargetMib = placed.fitTargetMib
+  }
+  const allocated = placed.gpuAllocatedBytes
+  if (allocated != null) {
+    fit.gpuAllocatedGib = gibOf(allocated)
+  }
+  return fit
+}
+
+function engineLadder(point: localEngineModels.EngineCheckpoint, machine: EngineMachine): localEngineContracts.EngineLadderRung[] {
+  return localWindowFit.localWindowRungs(point.trainedMax)
+    .filter(window => window <= point.trainedMax)
+    .map(window => {
+      const rung: localEngineContracts.EngineLadderRung = { window, fit: fitEngine(point, window, machine) }
+      return rung
+    })
+}
+
+function chosenEngineWindow(ladder: localEngineContracts.EngineLadderRung[]): int {
+  const startingWholeGpu = ladder.filter(rung => rung.fit.verdict == "fits" && rung.fit.tight != true && rung.fit.placement == "gpu")
+  const last = startingWholeGpu.at(-1)
+  if (last != null) {
+    return last.window
+  }
+  const first = ladder.at(0)
+  return first != null ? first.window : localEngineModels.ENGINE_AGENT_FLOOR
+}
+
+function reachesAgentFloor(ladder: localEngineContracts.EngineLadderRung[]): bool {
+  return ladder.some(rung => rung.window >= localEngineModels.ENGINE_AGENT_FLOOR && rung.fit.verdict == "fits")
+}

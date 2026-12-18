@@ -273,3 +273,11 @@ function localAppDataFolders(home: string, segments: string[], win32Segments: st
   const local = home == filesPath.homedir() ? shell.env("LOCALAPPDATA") : null
   return [joinedAll(local != null && local != "" ? local : joinedAll(home, ["AppData", "Local"]), win32Segments), homeFolder]
 }
+
+function homeDisplayPath(segments: string[], platform: string): string {
+  return platform == "win32" ? `~\\${segments.join("\\")}` : `~/${segments.join("/")}`
+}
+
+function localAppDataDisplayPath(segments: string[], win32Segments: string[], platform: string): string {
+  return platform == "win32" ? ["%LOCALAPPDATA%", ...win32Segments].join("\\") : homeDisplayPath(segments, platform)
+}

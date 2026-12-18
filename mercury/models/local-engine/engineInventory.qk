@@ -1,0 +1,85 @@
+type EngineServedRow = { repo: string, window: int, port: int, promptCacheGib: float, host?: string }
+
+function hfCacheWords(root: string): string uses files, shell {
+  const home = filesPath.homedir()
+  return root.startsWith(home) ? `~${root.slice(home.length)}` : root
+}
+
+function rowOfCheckpoint(point: localEngineModels.EngineCheckpoint, machine: engineFit.EngineMachine, disk: hfCache.GgufOnDisk, served: EngineServedRow | null, lastWindow: int | null): localEngineContracts.EngineModelRow {
+  const ladder = engineFit.engineLadder(point, machine)
+  const remembered = lastWindow != null && ladder.some(rung => rung.window == lastWindow) ? lastWindow : null
+  const window = served != null ? served.window : remembered ?? engineFit.chosenEngineWindow(ladder)
+  const rung = ladder.find(r => r.window == window) ?? ladder[0]
+  const promptCacheGib: float = point.promptCacheGib
+  let row: localEngineContracts.EngineModelRow = {
+    repo: point.repo,
+    shortName: point.shortName,
+    label: point.label,
+    state: served != null ? "serving" : disk.complete ? "on-disk" : "not-pulled",
+    fit: rung.fit,
+    window,
+    qualified: point.qualified,
+    promptCacheGib: served != null ? served.promptCacheGib : promptCacheGib,
+    bytesOnDisk: disk.bytes,
+    ladder,
+    quantisation: point.gguf.quant
+  }
+  if (served != null) {
+    row.port = served.port
+    if (served.host != null) {
+      row.host = served.host
+    }
+  }
+  if (!disk.complete) {
+    row.downloadBytes = point.downloadBytes
+  }
+  return row
+}
+
+function servedRows(): EngineServedRow[] uses files, shell, clock, random, screen {
+  return engineServe.servedByEngine("session").map(served => {
+    const row: EngineServedRow = { repo: served.repo, window: served.window, port: served.port, promptCacheGib: served.promptCacheGib }
+    return row
+  })
+}
+
+function readEngineInventory(machine: engineFit.EngineMachine | null, served: EngineServedRow[] | null): localEngineContracts.EngineModelRow[] uses files, shell, clock, random, screen {
+  const root = hfCache.hfCacheRoot()
+  const held = machine ?? engineFit.readEngineMachine(null, null)
+  const serving = served ?? servedRows()
+  let rows: localEngineContracts.EngineModelRow[] = []
+  for (const point of localEngineModels.ENGINE_CHECKPOINTS) {
+    const mine = serving.find(row => row.repo.toLowerCase() == point.repo.toLowerCase())
+    rows.push(rowOfCheckpoint(point, held, hfCache.ggufOnDisk(root, point.gguf), mine, localEngineRemembered.rememberedEngineWindow(point.repo)))
+  }
+  const live = rows.filter(row => row.state == "serving")
+  const rest = rows.filter(row => row.state != "serving")
+  const best = bestEngineFit(rest)
+  if (best == null) {
+    return [...live, ...rest]
+  }
+  return [...live, best, ...rest.filter(row => row.repo != best.repo)]
+}
+
+function heaviest(rows: localEngineContracts.EngineModelRow[]): localEngineContracts.EngineModelRow | null {
+  let held: localEngineContracts.EngineModelRow | null = null
+  for (const row of rows) {
+    if (held == null || row.fit.parts.weightsGib > held.fit.parts.weightsGib) {
+      held = row
+    }
+  }
+  return held
+}
+
+function bestEngineFit(rows: localEngineContracts.EngineModelRow[]): localEngineContracts.EngineModelRow | null {
+  const largestWhole = heaviest(rows.filter(row => row.qualified && engineFit.reachesAgentFloor(row.ladder.filter(rung => rung.fit.placement == "gpu"))))
+  if (largestWhole != null) {
+    return largestWhole
+  }
+  const largestAnyWhole = heaviest(rows.filter(row => row.qualified && row.ladder.some(rung => rung.fit.verdict == "fits" && rung.fit.placement == "gpu")))
+  if (largestAnyWhole != null) {
+    return largestAnyWhole
+  }
+  const largestPartial = heaviest(rows.filter(row => row.qualified && row.ladder.some(rung => rung.fit.verdict == "fits" && rung.fit.placement == "gpu-cpu")))
+  return largestPartial ?? rows.find(row => row.qualified && engineFit.reachesAgentFloor(row.ladder)) ?? rows.find(row => row.repo == localEngineModels.QWEN_2B_GGUF.repo) ?? rows.at(0)
+}

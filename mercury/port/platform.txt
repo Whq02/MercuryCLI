@@ -153,7 +153,7 @@ src/platform/git/spawnArgs.ts -> mercury/platform/git/spawnArgs.qk
 src/platform/git/worktrees.ts -> mercury/platform/git/worktrees.qk
 src/platform/git/detectRepository.ts -> mercury/platform/git/detectRepository.qk
 src/platform/git/ghPrStatus.ts -> mercury/platform/git/ghPrStatus.qk
-src/platform/host-os/paths.ts -> mercury/platform/host-os/hostPaths.qk (foldDriveCase, documentPath, documentUri and their URL helpers, foldCaseInsensitivePath, the path case and tilde helpers, the shell and Windows spellings, localAppDataFolders; the rest come with their callers)
+src/platform/host-os/paths.ts -> mercury/platform/host-os/hostPaths.qk (foldDriveCase, documentPath, documentUri and their URL helpers, foldCaseInsensitivePath, the path case and tilde helpers, the shell and Windows spellings, localAppDataFolders and localAppDataDisplayPath; the rest come with their callers)
 src/platform/host-os/processes.ts -> mercury/platform/host-os/processes.qk
 src/platform/processes/availableCores.ts -> mercury/platform/processes/availableCores.qk
 src/platform/processes/processLiveness.ts -> mercury/platform/processes/processLiveness.qk
