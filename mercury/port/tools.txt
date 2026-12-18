@@ -652,3 +652,8 @@ src/tools/tool-search/call.ts -> mercury/tools/tool-search/toolSearchCall.qk
 src/tools/tool-search/cooccurPrior.ts -> mercury/tools/tool-search/cooccurPrior.qk
 src/tools/read/readViewPage.ts -> mercury/tools/read/readViewPage.qk
 src/tools/read/readViewSource.ts -> mercury/tools/read/readViewSource.qk (the source is checked and handed back as a path; a file on another machine waits on remote-files remoteCopy)
+src/tools/read/profileJson.ts -> mercury/tools/read/profileJson.qk (one streamed pass over the report gathers what today's two passes read)
+src/tools/read/profileModel.ts -> mercury/tools/read/profileModel.qk
+src/tools/read/profileParse.ts -> mercury/tools/read/profileParse.qk
+src/tools/read/profileStream.ts -> mercury/tools/read/profileStream.qk
+src/tools/read/readProfiles.ts -> mercury/tools/read/readProfiles.qk

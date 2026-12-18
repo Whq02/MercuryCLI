@@ -374,6 +374,14 @@ function stoppedTask(id: string, command: string): string { return `Stopped task
 function finishedCrewmate(id: string, description: string, ended: string, at: string, path: string): string { return `Task ${id} (${description}) had already ${ended} at ${at}; nothing was stopped; its output file is ${path} \u{2014} read it directly; ResumeCrewmate to that id resumes it` }
 
 const STOP_SETTLED = " It settled."
+const PROFILE_CHANGED_WHILE_READ = "The profiler report changed while it was read; read it again."
+const PROFILE_CHANGED_SINCE_PAGE = "The profiler report changed since the preceding page; read its first page again."
+const PROFILE_NOT_COMPARABLE = "Not comparable: different profiler formats, sampling intervals or measurement units; read each summary separately."
+const PROFILE_DELTA_NOTE = "Absolute deltas are after minus before; share deltas are percentage points of each profile's own on-CPU estimate, not a speedup measurement."
+const PROFILE_BEFORE_UNRECOGNISED = "Not comparable: the before file is not a recognised profiler report."
+function profileUnavailable(source: string, raw: string): string { return `(target: profile \u{b7} source: ${source} \u{b7} state: unavailable)\nNo recognised profiler report; read the original with Read(file_path: ${raw}).` }
+function profileWeighted(weighted: string, cpu: string, idle: string, unit: string): string { return `weighted samples: ${weighted} ${unit} \u{b7} on-CPU estimate: ${cpu} ${unit} \u{b7} idle: ${idle} ${unit}; CPU-share uses the on-CPU estimate.` }
+function profileRawText(raw: string): string { return `Raw text: Read(file_path: ${raw}).` }
 const READ_VIEW_IDENTITY = "A query's result, not the file's bytes: it gives no edit anchor and does not count as reading the file."
 const READ_VIEW_WINDOW = "Result offset is a nonnegative integer; limit is a positive integer."
 function readViewHead(kind: string, source: string, results: string, state: string): string { return `(target: ${kind} \u{b7} source: ${source} \u{b7} results: ${results} \u{b7} state: ${state})` }
