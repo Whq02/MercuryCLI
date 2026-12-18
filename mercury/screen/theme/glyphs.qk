@@ -47,12 +47,10 @@ type Glyphs = {
   foldOpen: string,
   chevronRight: string,
   modeDefault: string,
-  modeImplement: string,
   modeFlow: string,
   modeDontAsk: string,
   modeSovereign: string,
   modeScribe: string,
-  modeApollo: string,
   thinking: string,
   compacted: string
 }
@@ -106,12 +104,10 @@ const GLYPH: Glyphs = {
   foldOpen: "\u{25be}",
   chevronRight: "\u{203a}",
   modeDefault: "\u{25e6}",
-  modeImplement: "\u{b1}",
   modeFlow: "\u{226b}",
   modeDontAsk: "\u{ac}",
   modeSovereign: "\u{22a0}",
   modeScribe: "\u{270e}",
-  modeApollo: "\u{25c7}",
   thinking: "\u{2234}",
   compacted: "\u{2261}"
 }
