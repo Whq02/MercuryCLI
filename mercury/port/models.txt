@@ -728,3 +728,4 @@ src/models/agent-host/local/relayStrike.ts -> mercury/models/agent-host/local/re
 src/models/agent-host/remote/ownFilesOnly.ts -> not needed: a cloud runner is the one quicksilver binary Mercury sent; it loads no other code from the machine
 src/models/agent-host/remote/relayToolRows.ts -> not needed: ours' dialog.Request carries each tool's name, description and schema as data
 src/models/agent-host/local/relayedTools.ts -> not needed: the relay host sends the request's tools as they came and never builds a tool from them
+src/models/local-setup/ggufRecover.ts -> mercury/models/local-setup/ggufRecover.qk (a restart in flight is stopped through a stopAsked check where today's reads its abort signal)
