@@ -149,3 +149,8 @@ src/tools/edit/call/typography.ts -> mercury/platform/text/typography.qk (folded
 src/tools/kit/names/edit.ts -> mercury/tools/kit/names/namesEdit.qk
 src/tools/change-set/ChangeSetTool.ts -> mercury/tools/change-set/ChangeSetTool.qk
 src/tools/change-set/call.ts -> mercury/tools/change-set/changeSetCall.qk
+src/tools/kit/toolList.ts -> mercury/tools/kit/toolList.qk, mercury/tools/kit/toolOrder.qk, mercury/tools.qk (folded)
+src/tools/kit/crewmateBarredTools.ts -> mercury/tools/kit/crewmateBarredTools.qk
+src/tools/kit/names/toolSearch.ts -> mercury/tools/kit/names/namesToolSearch.qk
+src/tools/tool-search/ToolSearchTool.ts -> mercury/tools/tool-search/ToolSearchTool.qk
+src/tools/tool-search/prompt.ts -> mercury/tools/tool-search/toolSearchPrompt.qk
