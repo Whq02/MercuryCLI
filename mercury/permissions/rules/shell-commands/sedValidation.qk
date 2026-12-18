@@ -270,15 +270,14 @@ function sedCommandIsAllowedByAllowlist(command: string, allowFileWrites: bool):
   return expressions.length == 1 && flags.every(flag => isAllowedFlag(flag, allowedSubLong, allowedSubShort)) && isStrictSlashSubstitution(expressions[0])
 }
 
-function checkSedConstraints(command: string, context: permissions.ToolPermissionContext): permissions.PermissionResult uses random {
-  const allowFileWrites = context.mode == "implement"
+function checkSedConstraints(command: string): permissions.PermissionResult uses random {
   for (const subcommand of bashCommands.splitCommand(command)) {
     const trimmed = subcommand.trim()
     const firstToken = regex.split(SPACE_RUNS, trimmed)[0]
     if (firstToken != "sed") {
       continue
     }
-    if (!sedCommandIsAllowedByAllowlist(trimmed, allowFileWrites)) {
+    if (!sedCommandIsAllowedByAllowlist(trimmed, false)) {
       return { behavior: "ask", message: "This sed command needs approval because it contains potentially dangerous operations.", decisionReason: { type: "other", reason: "The command contains sed operations that require explicit approval, such as write or execute commands." } }
     }
   }

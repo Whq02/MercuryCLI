@@ -373,37 +373,6 @@ function isSettingsFilePath(filePath: string): bool uses files, shell {
   return false
 }
 
-function apolloSpecDirectory(root: string): string uses files {
-  return paths.join(filesPath.style(), paths.join(filesPath.style(), root, projectConfig.MERCURY_PROJECT_DIR), "apollo")
-}
-
-function isApolloPlanningDocument(forms: string[]): bool uses files, shell {
-  let roots: string[] = []
-  for (const root of protectedPaths.protectedPathForms(getStartingCwd(), cwd())) {
-    roots.push(`${apolloSpecDirectory(root).split("\\").join("/").toLowerCase()}/`)
-  }
-  const controls = INSTRUCTION_FILES.concat(DANGEROUS_FILES, ["skill.md", "settings.json", "settings.local.json", "launch.json", "wards.json"])
-  let all: string[] = []
-  for (const path of forms) {
-    all = all.concat(protectedPaths.protectedPathForms(path, cwd()))
-  }
-  if (all.length == 0) {
-    return false
-  }
-  return all.every(path => {
-    let root: string | null = null
-    for (const r of roots) {
-      if (root == null && path.startsWith(r)) {
-        root = r
-      }
-    }
-    if (root == null || controls.includes(paths.basename("posix", path))) {
-      return false
-    }
-    return !path.slice(root.length).split("\\").join("/").split("/").some(part => DANGEROUS_DIRECTORIES.includes(part) || part == "agents" || part == "skills")
-  })
-}
-
 function isMercuryWorkingFile(expandedPath: string): bool uses files, shell {
   const forms = protectedPaths.protectedPathForms(joinWithSep(getStartingCwd(), projectConfig.MERCURY_PROJECT_DIR), cwd())
   return MERCURY_WORKING_FOLDERS.some(folder => forms.some(form => expandedPath == `${form}/${folder}` || expandedPath.startsWith(`${form}/${folder}/`)))
@@ -1019,7 +988,7 @@ function remoteFloorRefusal(path: string, toolType: string, context: permissions
       return `Writing ${path} is refused: ${runtime} is part of Mercury\u{2019}s running runtime.`
     }
     const credential = protectedPaths.credentialStorePath(local, cwd())
-    if (credential != null && (context.mode == "apollo" || exactCredentialStoreGrant(local, credential, context) == null)) {
+    if (credential != null && exactCredentialStoreGrant(local, credential, context) == null) {
       return `Writing ${path} is refused: ${credential} is a protected system or credential path.`
     }
   }
@@ -1040,9 +1009,6 @@ function checkRemotePermission(path: string, input: json.Value, context: permiss
   if (narrowed != null) {
     return narrowed
   }
-  if (toolType == "edit" && context.mode == "apollo") {
-    return denied(apolloWriteRefusal(path), { type: "mode", mode: "apollo" })
-  }
   const askedRule = matchingRuleForInput(path, context, toolType, "ask")
   if (askedRule != null) {
     return ruleDecision("ask", subject, context, askedRule, path, toolType)
@@ -1055,7 +1021,7 @@ function checkRemotePermission(path: string, input: json.Value, context: permiss
     return allowed(input, { type: "rule", rule: allowedRule })
   }
   const local = thisMachine.remoteLocalForms(path, false)
-  return { behavior: "ask", message: `Permission to ${toolType == "read" ? "read from" : "write to"} ${path} has not been granted.`, decisionReason: { type: "workingDir", reason: local == null ? "the path is on another machine" : "the path is reached over ssh on this machine" }, suggestions: generateSuggestions(path, toolType == "read" ? "read" : "write", context, null) }
+  return { behavior: "ask", message: `Permission to ${toolType == "read" ? "read from" : "write to"} ${path} has not been granted.`, decisionReason: { type: "workingDir", reason: local == null ? "the path is on another machine" : "the path is reached over ssh on this machine" }, suggestions: generateSuggestions(path, toolType == "read" ? "read" : "write", null) }
 }
 
 function envFileAsk(subject: string): permissions.PermissionResult {
@@ -1165,7 +1131,7 @@ function checkReadPermissionForTool(tool: ToolLike, input: json.Value, context: 
   if (allowRule != null) {
     return allowed(input, { type: "rule", rule: allowRule })
   }
-  return { behavior: "ask", message: `Permission to read from ${path} has not been granted.`, decisionReason: { type: "workingDir", reason: "the path is outside the starting folder" }, suggestions: generateSuggestions(path, "read", context, resolutionSet) }
+  return { behavior: "ask", message: `Permission to read from ${path} has not been granted.`, decisionReason: { type: "workingDir", reason: "the path is outside the starting folder" }, suggestions: generateSuggestions(path, "read", resolutionSet) }
 }
 
 function exactCredentialStoreGrant(path: string, credential: string, context: permissions.ToolPermissionContext): permissions.PermissionRule | null uses files, shell {
@@ -1191,7 +1157,7 @@ const UNREAD_SUFFIX = regex.compile(" \\(Mercury could not read this command[^)]
 
 function credentialStoreWriteRefusal(written: string, standing: string, context: permissions.ToolPermissionContext, command: string): string | null uses files, shell {
   const store = shellWordPaths.credentialStoreBehind(regex.replace(UNREAD_SUFFIX, written, ""), standing, command)
-  if (store != null && store.unknown == null && context.mode != "apollo" && exactCredentialStoreGrant(filesPath.expandPath(shellWordPaths.spelling(shellWordPaths.shellWord(written, standing, command, null)), standing), store.path, context) != null) {
+  if (store != null && store.unknown == null && exactCredentialStoreGrant(filesPath.expandPath(shellWordPaths.spelling(shellWordPaths.shellWord(written, standing, command, null)), standing), store.path, context) != null) {
     return null
   }
   const refusal = `Writing ${written} is refused: ${store == null ? written : store.path} is a protected system or credential path.`
@@ -1285,16 +1251,14 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
   }
   const credential = protectedPaths.credentialStorePath(path, cwd()) ?? protectedPaths.credentialStorePath(runtimeInput, cwd())
   if (credential != null) {
-    if (context.mode != "apollo") {
-      const named = exactCredentialStoreGrant(path, credential, context)
-      if (named != null) {
-        return allowed(input, { type: "rule", rule: named })
-      }
+    const named = exactCredentialStoreGrant(path, credential, context)
+    if (named != null) {
+      return allowed(input, { type: "rule", rule: named })
     }
     const message = `Writing ${path} is refused: ${credential} is a protected system or credential path.`
     return denied(message, { type: "other", reason: message })
   }
-  if (tool.name != "RecordConvention" && (context.mode == "default" || context.mode == "implement" || context.mode == "flow") && [path, runtimeInput].some(goal => isInstructionEstatePath(goal, context.mode == "flow"))) {
+  if (tool.name != "RecordConvention" && (context.mode == "default" || context.mode == "flow") && [path, runtimeInput].some(goal => isInstructionEstatePath(goal, context.mode == "flow"))) {
     for (const resolved of resolutionSet) {
       const rule = matchingRuleForInput(resolved, context, "edit", "ask")
       if (rule != null) {
@@ -1309,10 +1273,8 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
     if (estateGrant != null) {
       return estateGrant
     }
-    if (!isApolloPlanningDocument([path, runtimeInput].concat(resolutionSet))) {
-      const message = `Permission to write ${path} is required: this file steers every later session.`
-      return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: context.mode == "flow" }, suggestions: generateSuggestions(path, "write", context, resolutionSet) }
-    }
+    const message = `Permission to write ${path} is required: this file steers every later session.`
+    return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: context.mode == "flow" }, suggestions: generateSuggestions(path, "write", resolutionSet) }
   }
   const internal = checkEditableInternalPath(expand(path), input)
   if (internal.behavior != "passthrough") {
@@ -1322,19 +1284,10 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
   if (estate != null) {
     return estate
   }
-  if ((context.mode == "apollo" || context.mode == "implement") && pathInAllowedWorkingPath(path, resolutionSet)) {
-    const specForms = getResolvedWorkingDirPaths(apolloSpecDirectory(getStartingCwd()))
-    if (resolutionSet.length > 0 && resolutionSet.every(candidate => specForms.some(form => pathInWorkingPath(candidate, form))) && isApolloPlanningDocument([path, runtimeInput].concat(resolutionSet))) {
-      return allowed(input, { type: "mode", mode: context.mode })
-    }
-  }
-  if (context.mode == "apollo") {
-    return denied(apolloWriteRefusal(path), { type: "mode", mode: "apollo" })
-  }
   const safety = checkPathSafetyForAutoEdit(path, resolutionSet, context)
   if (!safety.safe) {
     const skill = getSkillScope(path)
-    const suggestions = skill != null ? [narrowedSkillGrant(skill.pattern)] : generateSuggestions(path, "write", context, resolutionSet)
+    const suggestions = skill != null ? [narrowedSkillGrant(skill.pattern)] : generateSuggestions(path, "write", resolutionSet)
     return { behavior: "ask", message: safety.message, decisionReason: { type: "safetyCheck", reason: safety.message, operatorOnly: safety.operatorOnly }, suggestions }
   }
   for (const resolved of resolutionSet) {
@@ -1343,14 +1296,11 @@ function writeRuleDecision(tool: ToolLike, input: json.Value, context: permissio
       return ruleDecision("ask", `Editing ${path}`, context, rule, resolved, "edit")
     }
   }
-  if (context.mode == "implement" && pathInAllowedWorkingPath(path, resolutionSet)) {
-    return allowed(input, { type: "mode", mode: "implement" })
-  }
   const allowRule = allowRuleForEveryForm(resolutionSet, context, "edit")
   if (allowRule != null) {
     return allowed(input, { type: "rule", rule: allowRule })
   }
-  let ask: permissions.PermissionResult = { behavior: "ask", message: `Permission to write to ${path} has not been granted.`, suggestions: generateSuggestions(path, "write", context, resolutionSet) }
+  let ask: permissions.PermissionResult = { behavior: "ask", message: `Permission to write to ${path} has not been granted.`, suggestions: generateSuggestions(path, "write", resolutionSet) }
   if (!pathInAllowedWorkingPath(path, resolutionSet)) {
     ask.decisionReason = { type: "workingDir", reason: "the path is outside the starting folder" }
   }
@@ -1452,11 +1402,11 @@ function getDirectoryForPath(path: string): string uses files, shell {
   return seen.kind == "folder" ? expanded : paths.dirname(system, expanded)
 }
 
-function generateSuggestions(filePath: string, operationType: string, context: permissions.ToolPermissionContext, precomputed: string[] | null): permissions.PermissionUpdate[] uses files, shell {
+function generateSuggestions(filePath: string, operationType: string, precomputed: string[] | null): permissions.PermissionUpdate[] uses files, shell {
   const remote = target.remoteSessionRule(filePath)
   if (remote != null) {
     const grant: permissions.PermissionUpdate = { type: "addRules", rules: [{ toolName: operationType == "read" ? "Read" : "Edit", ruleContent: remote }], behavior: "allow", destination: "session" }
-    return operationType == "read" ? [grant] : modeSuggestion(context).concat([grant])
+    return [grant]
   }
   if (target.isRemotePath(filePath)) {
     return []
@@ -1474,9 +1424,9 @@ function generateSuggestions(filePath: string, operationType: string, context: p
       }
       return suggestions
     }
-    return modeSuggestion(context)
+    return []
   }
-  let suggestions = modeSuggestion(context)
+  let suggestions: permissions.PermissionUpdate[] = []
   if (outside) {
     const grant = permissionUpdate.createEditRuleSuggestion(parent, "session")
     if (grant != null) {
@@ -1484,17 +1434,6 @@ function generateSuggestions(filePath: string, operationType: string, context: p
     }
   }
   return suggestions
-}
-
-function apolloWriteRefusal(path: string): string uses files, shell {
-  return `Apollo Mode refused writing ${path}: during the pre-flight interview the only files that may be written are the spec files under ${apolloSpecDirectory(getStartingCwd())}/ \u{2014} the build begins only after the user approves the closing review (ApolloReview). Write the spec there, then present the review.`
-}
-
-function modeSuggestion(context: permissions.ToolPermissionContext): permissions.PermissionUpdate[] {
-  if (context.mode == "default") {
-    return [{ type: "setMode", mode: "implement", destination: "session" }]
-  }
-  return []
 }
 
 function getFileReadIgnorePatterns(context: permissions.ToolPermissionContext): Map<string, string[]> uses files, shell {

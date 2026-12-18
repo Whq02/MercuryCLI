@@ -158,8 +158,7 @@ function dateChange(request: dialog.Request, seat: string): contextCapsule.Raw[]
   return [{ type: "date_change", text: attachmentText.reminder(prompts.dateChange(today)), fields: wirecore.parse(json.stringify({ newDate: today })) }]
 }
 
-function modePack(history: dialog.Turn[]): contextCapsule.Raw[] uses files, shell {
-  const wanted = permissionDoor.toolPermissionContext().mode == "apollo"
+function modePack(history: dialog.Turn[]): contextCapsule.Raw[] {
   let active = false
   for (const turn of history) {
     for (const part of turn.parts) {
@@ -170,16 +169,10 @@ function modePack(history: dialog.Turn[]): contextCapsule.Raw[] uses files, shel
       }
     }
   }
-  if (wanted == active) {
+  if (!active) {
     return []
   }
-  if (!wanted) {
-    const transition = modeTransitions.lastModeTransitionFrom("apollo")
-    const reason = transition == null ? null : prompts.apolloEndedBy(modeTransitions.describeModeRoad(transition.road), permissionMode.permissionModeTitle(transition.to))
-    return [{ type: "mode_pack_exit", text: attachmentText.reminder(prompts.exitedApollo(reason)), fields: wirecore.parse(json.stringify(reason == null ? { mode: "apollo" } : { mode: "apollo", reason })) }]
-  }
-  const words = prompts.apolloAppendix(filesystem.apolloSpecDirectory(processState.getOriginalCwd()), settings.getApolloPreflightQuestions(), namesApolloReview.APOLLO_REVIEW_TOOL_NAME)
-  return [{ type: "mode_pack", text: attachmentText.reminder(words), fields: wirecore.parse(json.stringify({ mode: "apollo", text: words })) }]
+  return [{ type: "mode_pack_exit", text: attachmentText.reminder(prompts.exitedApollo(null)), fields: wirecore.parse(json.stringify({ mode: "apollo" })) }]
 }
 
 function mcpServersFailed(history: dialog.Turn[]): contextCapsule.Raw[] {

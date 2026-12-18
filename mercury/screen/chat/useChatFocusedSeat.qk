@@ -24,7 +24,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
     if (wanted != null && wanted != chosen) {
       chosen = wanted
       if (wanted != daemonConnector.permissionMode(id)) {
-        daemonConnector.setPermissionMode(id, wanted)
+        dials.setPermissionMode(id, wanted, now)
       }
     }
     if (now - beatAt >= projectionFeed.HEARTBEAT_MS) {
@@ -36,6 +36,7 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
       shown = version
       const facts = daemonConnector.modelFacts(id)
       chat.seated(facts.effective, facts.effort ?? "", daemonConnector.permissionMode(id))
+      chosen = chat.shownPermissionMode()
       const live = daemonConnector.sessionLive(id)
       if (chat.mirrored(daemonConnector.records(id), daemonConnector.tailText(id) ?? "", live.inFlight, live.turnStartedAtMs ?? now, daemonConnector.queuedWords(id), live.inProgressToolUseIDs, live.calls, now)) {
         daemonConnector.interrupt(id, now)

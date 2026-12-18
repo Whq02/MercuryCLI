@@ -70,7 +70,7 @@ function AttachmentMessage(tok: mercuryTokens.Tokens, attachment: string, fields
     case "hook":
       return hookRows(tok, { outcome: wirecore.text(fields, "outcome"), event: wirecore.text(fields, "event"), name: wirecore.text(fields, "name"), words: wirecore.text(fields, "words") }, verbose, isTranscriptMode, width)
     case "bypassed_ask":
-      return MessageResponse.MessageResponse(ThemedText.dimColor(`allowed by ${permissionMode.permissionModeTitle(permissionMode.permissionModeFromString(wirecore.text(fields, "mode"))).toLowerCase()}`), width, 0)
+      return MessageResponse.MessageResponse(ThemedText.dimColor(`allowed by ${permissionMode.permissionModeName(permissionMode.permissionModeFromString(wirecore.text(fields, "mode"))).toLowerCase()}`), width, 0)
   }
   return []
 }

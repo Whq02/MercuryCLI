@@ -34,6 +34,10 @@ function resolvePermissions(opts: Map<string, string[]>, runMode: bool): string 
     return `mercury run: ${word} is disabled by permissions policy`
   }
   const resolved = permissionSetup.initialPermissionModeFromCLI(explicitMode, dangerouslySkipPermissions)
+  const removed = permissionSetup.removedModeAsked(explicitMode)
+  if (removed != null) {
+    bootNotes.addBootNote("warn", permissionMode.removedModeNote(removed))
+  }
   processState.setSessionSovereign(permissionMode.modeBypassesPermissions(resolved.mode))
   const init = permissionSetup.initializeToolPermissionContext(commandLine.list(opts, "allowedTools"), commandLine.list(opts, "blockTools"), opts.has("toolset") ? commandLine.list(opts, "toolset") : null, resolved.mode, sovereignAvailable)
   let context = init.toolPermissionContext

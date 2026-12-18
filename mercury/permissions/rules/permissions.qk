@@ -1,5 +1,5 @@
 
-type ExternalPermissionMode = "default" | "dontAsk" | "implement" | "sovereign"
+type ExternalPermissionMode = "default" | "dontAsk" | "sovereign"
 
 type PermissionBehavior = "allow" | "deny" | "ask"
 
@@ -60,7 +60,6 @@ type ToolPermissionContext = {
   alwaysAskRules: Map<string, string[]>,
   ruleReasons?: Map<string, Map<string, string>>,
   isBypassPermissionsModeAvailable: bool,
-  isFlowAvailable?: bool,
   shouldAvoidPermissionPrompts?: bool,
   awaitAutomatedChecksBeforeDialog?: bool,
   strippedDangerousRules?: Map<string, string[]>
@@ -94,9 +93,9 @@ type WrapperStageRecord = { stage: WrapperStageId, outcome: "pass" | "decided", 
 
 type WrapperTrace = { stages: WrapperStageRecord[], decidedBy: string }
 
-const EXTERNAL_PERMISSION_MODES: permissionMode.PermissionMode[] = ["default", "dontAsk", "implement", "sovereign"]
+const EXTERNAL_PERMISSION_MODES: permissionMode.PermissionMode[] = ["default", "dontAsk", "sovereign"]
 
-const PERMISSION_MODES: permissionMode.PermissionMode[] = ["default", "dontAsk", "implement", "sovereign", "flow", "apollo"]
+const PERMISSION_MODES: permissionMode.PermissionMode[] = ["default", "dontAsk", "sovereign", "flow"]
 
 const RULE_SOURCES: PermissionRuleSource[] = ["userSettings", "projectSettings", "localSettings", "flagSettings", "policySettings", "cliArg", "command", "session", "toolsNarrowing", "mcpServerPolicy"]
 

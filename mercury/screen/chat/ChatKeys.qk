@@ -295,7 +295,7 @@ function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell {
         s.state.thinkingEnabled = enabled
         s.state.composer.notifications = notificationQueue.enqueueNotification(s.state.composer.notifications, { key: "thinking-toggled-hotkey", text: enabled ? "Thinking on" : "Thinking off", color: enabled ? "suggestion" : "subtle", priority: "high", timeoutMs: composer.THINKING_TOGGLED_MS }, s.state.now)
       case "cycleMode":
-        s.state.permissionMode = getNextPermissionMode.getNextPermissionMode(s.state.permissionMode, s.state.sovereignAvailable, s.state.flowAvailable)
+        s.state.permissionMode = getNextPermissionMode.getNextPermissionMode(s.state.permissionMode, s.state.sovereignAvailable)
       case "transcript":
         let flipped = s.state
         useChatSearch.toggle(flipped)

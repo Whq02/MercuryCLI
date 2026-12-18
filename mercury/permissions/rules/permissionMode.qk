@@ -6,8 +6,32 @@ function modeBypassesPermissions(mode: PermissionMode): bool {
   return mode == "sovereign"
 }
 
+const REMOVED_MODES = ["implement", "apollo"]
+
+function isRemovedMode(str: string): bool {
+  return REMOVED_MODES.includes(str)
+}
+
+function removedModeNote(str: string): string {
+  return `The ${str} mode no longer exists \u{2014} this session starts in Flow.`
+}
+
 function permissionModeFromString(str: string): PermissionMode {
+  if (isRemovedMode(str)) {
+    return "flow"
+  }
   return str is PermissionMode ? str : "default"
+}
+
+function permissionModeName(mode: PermissionMode): string {
+  switch (mode) {
+    case "default":
+      return "Ask mode - Asks before everything"
+    case "sovereign":
+      return "Yolo mode - No permissions"
+    case "apollo", "implement", "dontAsk", "flow":
+      return permissionModeTitle(mode)
+  }
 }
 
 function isDefaultMode(mode: PermissionMode | null): bool {

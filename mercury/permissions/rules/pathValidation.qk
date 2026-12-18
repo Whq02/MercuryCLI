@@ -47,7 +47,7 @@ function isPathAllowed(resolvedPath: string, context: permissions.ToolPermission
       return { allowed: false, decisionReason: { type: "rule", rule: denyRule } }
     }
   }
-  const steering = operationType != "read" && (context.mode == "default" || context.mode == "implement" || context.mode == "flow") && filesystem.isInstructionEstatePath(resolvedPath, context.mode == "flow")
+  const steering = operationType != "read" && (context.mode == "default" || context.mode == "flow") && filesystem.isInstructionEstatePath(resolvedPath, context.mode == "flow")
   if (operationType != "read") {
     if (!steering && filesystem.checkEditableInternalPath(resolvedPath, null).behavior == "allow") {
       return { allowed: true, decisionReason: null }
@@ -59,9 +59,6 @@ function isPathAllowed(resolvedPath: string, context: permissions.ToolPermission
   }
   if (filesystem.pathInAllowedWorkingPath(resolvedPath, pathsToCheck)) {
     if (operationType == "read") {
-      return { allowed: true, decisionReason: null }
-    }
-    if (context.mode == "implement" && !steering) {
       return { allowed: true, decisionReason: null }
     }
   }

@@ -20,7 +20,6 @@ const VALID_DESTINATIONS = ["userSettings", "projectSettings", "localSettings", 
 
 const POWERSHELL_TOOL_NAME = "PowerShell"
 
-failure FlowUnavailable { message: string }
 
 function contentMatchesDangerousPattern(content: string | null, patterns: string[]): bool {
   if (content == null || content.trim() == "" || content.trim() == "*") {
@@ -164,14 +163,11 @@ function restoreDangerousPermissions(context: permissions.ToolPermissionContext)
   return next
 }
 
-function transitionPermissionMode(fromMode: permissionMode.PermissionMode, toMode: permissionMode.PermissionMode, context: permissions.ToolPermissionContext): permissions.ToolPermissionContext uses files, shell, clock, random, screen fails FlowUnavailable {
+function transitionPermissionMode(fromMode: permissionMode.PermissionMode, toMode: permissionMode.PermissionMode, context: permissions.ToolPermissionContext): permissions.ToolPermissionContext uses files, shell, clock, random, screen {
   if (fromMode == toMode) {
     return context
   }
   if (toMode == "flow") {
-    if (!isFlowGateEnabled()) {
-      fail FlowUnavailable { message: "Flow is not available." }
-    }
     return stripDangerousPermissionsForFlow(context)
   }
   if (fromMode == "flow") {
@@ -192,12 +188,7 @@ function setPermissionModeWithGuards(mode: permissionMode.PermissionMode, road: 
   if (context.mode == mode) {
     return validation
   }
-  let transitioned = context
-  try {
-    transitioned = transitionPermissionMode(context.mode, mode, context)
-  } catch (e: FlowUnavailable) {
-    return { ok: false, mode, error: e.message }
-  }
+  const transitioned = transitionPermissionMode(context.mode, mode, context)
   modeTransitions.recordModeTransition(context.mode, mode, road, null)
   permissionDoor.setToolPermissionContext({ ...transitioned, mode })
   return validation
@@ -206,14 +197,11 @@ function setPermissionModeWithGuards(mode: permissionMode.PermissionMode, road: 
 function validateModeEntry(mode: permissionMode.PermissionMode, context: permissions.ToolPermissionContext): SetPermissionModeResult uses files, shell {
   if (mode == "sovereign") {
     if (isSovereignDisabled()) {
-      return { ok: false, mode, error: "Sovereign Mode is disabled by settings or organisation policy." }
+      return { ok: false, mode, error: `${permissionMode.permissionModeName("sovereign")} is disabled by settings or organisation policy.` }
     }
     if (!context.isBypassPermissionsModeAvailable) {
-      return { ok: false, mode, error: "Sovereign Mode requires launching with --sovereign." }
+      return { ok: false, mode, error: `${permissionMode.permissionModeName("sovereign")} requires launching with --yolo.` }
     }
-  }
-  if (mode == "flow" && !isFlowGateEnabled()) {
-    return { ok: false, mode, error: isFlowDisabledBySettings() ? "Flow is not available. Flow is closed by your settings." : "Flow is not available." }
   }
   return { ok: true, mode, error: "" }
 }
@@ -221,14 +209,6 @@ function validateModeEntry(mode: permissionMode.PermissionMode, context: permiss
 function guardrailsFlag(name: string): bool uses files, shell {
   const flag = wirecore.at(wirecore.at(settings.getInitialSettings(), "guardrails"), name)
   return flag != null && flag.kind == "bool" && flag.bool
-}
-
-function isFlowDisabledBySettings(): bool uses files, shell {
-  return guardrailsFlag("disableFlowMode")
-}
-
-function isFlowGateEnabled(): bool uses files, shell {
-  return !isFlowDisabledBySettings()
 }
 
 function isSovereignDisabled(): bool uses files, shell {
@@ -295,7 +275,7 @@ function sessionPermissionModeSourceWords(source: SessionPermissionModeSource): 
 }
 
 function describeSessionPermissionMode(mode: permissionMode.PermissionMode, source: SessionPermissionModeSource): string {
-  return `${permissionMode.permissionModeTitle(mode)} \u{b7} from ${sessionPermissionModeSourceWords(source)}`
+  return `${permissionMode.permissionModeName(mode)} \u{b7} from ${sessionPermissionModeSourceWords(source)}`
 }
 
 function resolveSessionPermissionMode(permissionModeCli: string | null, dangerouslySkipPermissions: bool, envSovereignArmed: bool): SessionPermissionModeResolution uses files, shell {
@@ -323,22 +303,23 @@ function resolveSessionPermissionMode(permissionModeCli: string | null, dangerou
       break
     }
   }
-  const notification = result.notification
+  const removed = removedModeAsked(permissionModeCli)
+  const notification = result.notification ?? (removed == null ? null : permissionMode.removedModeNote(removed))
   return notification == null ? { mode: result.mode, source } : { mode: result.mode, source, notification }
 }
 
 function resolvePermissionModeCandidates(candidates: permissionMode.PermissionMode[], dangerouslySkipPermissions: bool): ResolvedMode uses files, shell {
   const sovereignDisabled = isSovereignDisabled()
   let notification: string | null = null
-  let resolvedMode: permissionMode.PermissionMode = "default"
+  let resolvedMode: permissionMode.PermissionMode = "flow"
   for (const candidate of candidates) {
     if (candidate == "sovereign") {
       if (sovereignDisabled) {
-        notification = "Sovereign Mode has been disabled by your settings."
+        notification = `${permissionMode.permissionModeName("sovereign")} has been disabled by your settings.`
         continue
       }
       if (!dangerouslySkipPermissions) {
-        notification = "Sovereign Mode requires launching with --sovereign because it is a bypass-posture mode."
+        notification = `${permissionMode.permissionModeName("sovereign")} requires launching with --yolo because it is a bypass-posture mode.`
         continue
       }
     }
@@ -348,7 +329,7 @@ function resolvePermissionModeCandidates(candidates: permissionMode.PermissionMo
   return { mode: resolvedMode, notification }
 }
 
-function savedPermissionModeCandidate(): permissionMode.PermissionMode | null uses files, shell {
+function savedPermissionModeWord(): string | null uses files, shell {
   const read = settings.getSettingsWithErrors()
   const raw = read.settings.guardrails.mode
   if (raw == null || raw.kind != "string" || raw.string == "") {
@@ -360,15 +341,29 @@ function savedPermissionModeCandidate(): permissionMode.PermissionMode | null us
     }
     return wrong ? "default" : null
   }
-  return permissionMode.permissionModeFromString(raw.string)
+  return raw.string
+}
+
+function savedPermissionModeCandidate(): permissionMode.PermissionMode | null uses files, shell {
+  const word = savedPermissionModeWord()
+  return word == null ? null : permissionMode.permissionModeFromString(word)
+}
+
+function removedModeAsked(permissionModeCli: string | null): string | null uses files, shell {
+  if (permissionModeCli != null && permissionMode.isRemovedMode(permissionModeCli)) {
+    return permissionModeCli
+  }
+  const saved = savedPermissionModeWord()
+  return saved != null && permissionMode.isRemovedMode(saved) ? saved : null
 }
 
 function resolveSavedPermissionMode(): ResolvedMode | null uses files, shell {
-  const saved = savedPermissionModeCandidate()
-  if (saved == null) {
+  const word = savedPermissionModeWord()
+  if (word == null) {
     return null
   }
-  return resolvePermissionModeCandidates([saved], false)
+  const resolved = resolvePermissionModeCandidates([permissionMode.permissionModeFromString(word)], false)
+  return permissionMode.isRemovedMode(word) && resolved.notification == null ? { mode: resolved.mode, notification: permissionMode.removedModeNote(word) } : resolved
 }
 
 function initializeToolPermissionContext(allowedToolsCli: string[], disallowedToolsCli: string[], baseToolsCli: string[] | null, mode: permissionMode.PermissionMode, allowDangerouslySkipPermissions: bool): PermissionInit uses files, shell, clock, random, screen {
@@ -414,7 +409,7 @@ function initializeToolPermissionContext(allowedToolsCli: string[], disallowedTo
   allow.set("cliArg", allowedTools)
   let deny: Map<string, string[]> = new Map()
   deny.set("cliArg", disallowedTools)
-  let initialContext: permissions.ToolPermissionContext = { mode, alwaysAllowRules: allow, alwaysDenyRules: deny, alwaysAskRules: new Map(), isBypassPermissionsModeAvailable, isFlowAvailable: isFlowGateEnabled() }
+  let initialContext: permissions.ToolPermissionContext = { mode, alwaysAllowRules: allow, alwaysDenyRules: deny, alwaysAskRules: new Map(), isBypassPermissionsModeAvailable }
   if (baseToolsCli != null) {
     initialContext.baseTools = parseToolListFromCLI(baseToolsCli)
   }
@@ -431,9 +426,6 @@ function normalizeRuleString(rule: string): string {
 }
 
 function exactOperatorAllows(context: permissions.ToolPermissionContext): string[] {
-  if (context.mode == "apollo") {
-    return []
-  }
   return (context.alwaysAllowRules.get("userSettings") ?? []).filter(rule => !rule.includes("*") && !rule.includes("?"))
 }
 

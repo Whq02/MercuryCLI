@@ -85,10 +85,6 @@ function applyPermissionUpdate(context: permissions.ToolPermissionContext, updat
       return next
     }
     case "setMode": {
-      if (context.mode == "apollo") {
-        modeTransitions.holdModeTransition(context.mode, update.mode, road, `setMode at the ${update.destination} scope \u{2014} Apollo Mode leaves only through the review card or the operator's own mode change`)
-        return context
-      }
       if (context.mode != update.mode) {
         modeTransitions.recordModeTransition(context.mode, update.mode, road, `setMode at the ${update.destination} scope`)
       }

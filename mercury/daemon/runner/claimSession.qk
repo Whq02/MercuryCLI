@@ -64,11 +64,12 @@ function claimSession(params: wireMethods.ClaimParams): json.Value uses files, s
     const refusal = refusedClaim(`claim refused — session_id must be a UUID (got ${json.stringify(sid)})`)
     fail refusal
   }
-  const claimedMode = params.mode ?? ""
+  const askedMode = params.mode ?? ""
+  const claimedMode = permissionMode.isRemovedMode(askedMode) ? "flow" : askedMode
   const claimedEffort = params.effort ?? ""
   const claimedTitle = (params.title ?? "").trim()
   if (claimedMode != "") {
-    const transition = controlHandlers.resolvePermissionModeTransition(claimedMode, live.mode, live.bypassAvailable)
+    const transition = controlHandlers.resolvePermissionModeTransition(claimedMode, live.bypassAvailable)
     if (transition != "") {
       const refusal = refusedClaim(`claim refused — ${transition}`)
       fail refusal
@@ -104,6 +105,9 @@ function claimSession(params: wireMethods.ClaimParams): json.Value uses files, s
   runnerPorts.settlingAs(true)
   peer.holdScope(live.peer, "session")
   debugLog.logForDebugging(`[session-runner] claim bound: session ${sid}${selector != "" ? ` on ${selector}` : ""}${resume ? " — loading the conversation" : ""}`, "debug")
+  if (askedMode != claimedMode) {
+    runnerRows.noticed("warning", permissionMode.removedModeNote(askedMode), "", clock.now())
+  }
   settleLater({ sid, record, resume, target, selector, effort: claimedEffort, mode: claimedMode, title: claimedTitle, boundAt })
   return { kind: "map", map: { session_id: { kind: "string", string: sid } } }
 }
