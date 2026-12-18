@@ -12,43 +12,13 @@ type GhSignIn = { state: "ok" | "gh-missing" | "not-signed-in", note: string, re
 
 type GhRepoAccess = { state: "ok" | "no-repo-access", note: string, remedy: string }
 
-function windowsArg(arg: string): string {
-  if (arg != "" && !arg.includes(" ") && !arg.includes("\t") && !arg.includes("\"") && !arg.includes("&") && !arg.includes("|") && !arg.includes("<") && !arg.includes(">") && !arg.includes("^")) {
-    return arg
-  }
-  let out = "\""
-  let slashes = 0
-  for (let i = 0; i < arg.length; i += 1) {
-    const c = arg[i]
-    if (c == "\\") {
-      slashes += 1
-      continue
-    }
-    if (c == "\"") {
-      out += "\\".repeat(slashes * 2 + 1)
-    } else {
-      out += "\\".repeat(slashes)
-    }
-    slashes = 0
-    out += c
-  }
-  return `${out}${"\\".repeat(slashes * 2)}"`
-}
-
-function ghCommandLine(args: string[], cwd: string | null): string uses files {
-  if (files.system() == "windows") {
-    const call = ["gh"].concat(args).map(windowsArg).join(" ")
-    return cwd == null ? `${call} <NUL` : `cd /d ${windowsArg(cwd)} && ${call} <NUL`
-  }
-  const call = ["gh"].concat(args).map(shellRecord.quoted).join(" ")
-  return cwd == null ? `${call} </dev/null` : `cd ${shellRecord.quoted(cwd)} && ${call} </dev/null`
-}
-
 function gh(args: string[], opts: GhSpawnOptions): GhResult uses files, shell {
   const deadlineMs = opts.timeoutMs ?? GH_TIMEOUT_MS
   const maxBuffer = opts.maxBuffer ?? MAX_GH_BYTES
   try {
-    const out = shell.run({ command: ghCommandLine(args, opts.cwd), timeout: deadlineMs, env: subprocessEnv.subprocessEnv(false) })
+    const env = subprocessEnv.subprocessEnv(false)
+    const folder = opts.cwd
+    const out = folder == null ? shell.run(["gh", ...args], { timeout: deadlineMs, env }) : shell.run(["gh", ...args], { timeout: deadlineMs, env, cwd: folder })
     const words = out.stderr.trim()
     if (out.stdout.length > maxBuffer || out.stderr.length > maxBuffer) {
       return { state: "error", enoent: false, stderr: words != "" ? words : "stdout maxBuffer length exceeded" }
@@ -56,8 +26,7 @@ function gh(args: string[], opts: GhSpawnOptions): GhResult uses files, shell {
     if (out.code == 0) {
       return { state: "ok", stdout: out.stdout }
     }
-    const missing = (out.code == 127 && words.includes("not found")) || out.code == 9009 || words.includes("is not recognized as an internal or external command")
-    return { state: "error", enoent: missing, stderr: words != "" ? words : `Command failed: gh ${args.join(" ")}` }
+    return { state: "error", enoent: false, stderr: words != "" ? words : `Command failed: gh ${args.join(" ")}` }
   } catch (e: shell.TimedOut) {
     return { state: "error", enoent: false, stderr: `gh did not answer within ${textFormat.formatTimeLimit(deadlineMs)} and was ended` }
   } catch (e: shell.NotStarted) {
