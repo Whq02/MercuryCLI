@@ -3,12 +3,22 @@ const ADD_ENDPOINT_KEY_PROMPT = "Key (leave empty for a server without one): "
 const ADD_ENDPOINT_MODEL_PROMPT = "The server listed no models. Model id: "
 const UNNAMED_BECOMES_DEFAULT = "Your unnamed endpoint becomes \"default\": its models are then compat/default/<model>."
 const UNNAMED_CONFIRM_ROWS = [["Add", "add"], ["Keep it as it is", "keep"]]
+const ENDPOINT_ACTION_ROWS = [["Change the key", "key"], ["Remove this endpoint", "remove"]]
+const ENDPOINT_REMOVE_ROWS = [["Remove", "remove"], ["Keep it", "keep"]]
+const HTTP_STATUS = regex.compile("HTTP \\d+", "")
+const KEY_REFUSED = regex.compile("HTTP 40[13]", "")
 
 type AddEndpointState = { step: string, baseUrl: string, name: string, key: string, model: string, note: string, found: string }
 
 type AddEndpointMove = { state: AddEndpointState, draft: string, next: string, done: string, ok: bool, back: bool }
 
 type Reading = { kind: string, models: string[], status: int, words: string }
+
+type HostCardState = { step: string, host: keyHost.KeyHost, address: string, key: string, note: string, page: string, limit: string, envWords: string }
+
+type HostCardDone = { ok: bool, receipt: string }
+
+type HostCardMove = { state: HostCardState, draft: string, next: string, done: HostCardDone | null, back: bool }
 
 const ADD_ENDPOINT_START: AddEndpointState = { step: "address", baseUrl: "", name: "", key: "", model: "", note: "", found: "" }
 
@@ -261,4 +271,233 @@ function addEndpointRun(state: AddEndpointState, next: string): AddEndpointMove 
     return moved({ ...state, step: "model", found }, "")
   }
   return afterModels({ ...state, found })
+}
+
+function hostLimitLine(host: keyHost.KeyHost): string uses files, shell, secrets {
+  return !(host.addressIsYours ?? false) && writeNamesUnnamedEndpoint() ? `Beside your unnamed custom endpoint, ${host.label} is not offered. Name that endpoint in settings (compatProvider.<name>) to offer it.` : ""
+}
+
+function hostKeyEnvWords(host: keyHost.KeyHost): string {
+  const own = compatAccounts.compatKeyEnvName(host.id) catch {
+    return host.keyEnv.join(" or ")
+  }
+  return [own, ...host.keyEnv].join(" or ")
+}
+
+function hostPrefixLine(host: keyHost.KeyHost, key: string): string {
+  const prefix = host.keyPrefix
+  return prefix != null && !key.startsWith(prefix) ? `This key does not start with ${prefix}, as ${host.label} keys do; it was stored anyway.` : ""
+}
+
+function hostListLine(host: keyHost.KeyHost): string uses files, shell, clock, random, screen, secrets {
+  const endpoint = loginFamilyRows.configuredEndpoints().find(entry => entry.name == host.id)
+  if (endpoint == null) {
+    const limit = hostLimitLine(host)
+    return limit != "" ? limit : `${host.label} is not offered yet.`
+  }
+  const where = addressHostPort(endpoint.baseUrl)
+  const builtIn = endpoint.builtIn ?? false
+  const shownUnder = builtIn ? host.label : endpoint.name
+  if (!host.liveList && builtIn) {
+    return `Mercury lists ${countWords(host.models.length)} for ${host.label} \u{b7} /model shows them under ${host.label}`
+  }
+  const error = compatCatalogue.cachedCompatCatalogue(endpoint)?.error ?? ""
+  if (error != "") {
+    const found = regex.find(HTTP_STATUS, error, 0)
+    const status = found == null ? error : regex.group(found, error, 0) ?? error
+    const next = regex.find(KEY_REFUSED, error, 0) != null ? " \u{2014} check the key" : " \u{2014} /model retries it"
+    return `${where} did not list its models (${status})${next}${builtIn && host.models.length > 0 ? ` \u{b7} the ${countWords(host.models.length)} Mercury knows stay in /model` : ""}`
+  }
+  const models = compatCatalogue.compatEndpointModelIds(endpoint)
+  if (models.length == 0) {
+    const note = host.note
+    return `${where} listed no models yet${note != null ? ` \u{b7} ${host.label} \u{2014} ${note}` : ""}`
+  }
+  return `${where} listed ${countWords(models.length)} \u{b7} /model shows them under ${shownUnder}`
+}
+
+function hostAddressRows(host: keyHost.KeyHost): string[][] {
+  let rows = [[`${host.baseUrl} \u{b7} Mercury's default`, host.baseUrl]]
+  for (const address of host.otherAddresses ?? []) {
+    rows.push([address, address])
+  }
+  return rows
+}
+
+function storedBaseUrl(id: string): string | null uses files, shell {
+  const held = llmHost.userCompatEndpointSettings(id)
+  if (held == null || held.kind != "map") {
+    return null
+  }
+  const base = held.map.get("baseUrl") ?? null
+  return base != null && base.kind == "string" ? base.string : null
+}
+
+function hostAddressWrite(host: keyHost.KeyHost, address: string, key: string): string uses files, shell {
+  const held = llmHost.userCompatEndpointSettings(host.id)
+  const kept = held != null && held.kind == "map"
+  let bare = kept
+  if (held != null && held.kind == "map") {
+    for (const field of held.map.keys()) {
+      bare = bare && field == "baseUrl"
+    }
+  }
+  const base = storedBaseUrl(host.id)
+  if (address == host.baseUrl && (key != "" || !(host.addressIsYours ?? false))) {
+    return bare ? "remove" : !kept || base == address ? "" : "write"
+  }
+  return base == address ? "" : "write"
+}
+
+function hostMoved(state: HostCardState, draft: string): HostCardMove {
+  return { state, draft, next: "", done: null, back: false }
+}
+
+function hostAsksAddress(host: keyHost.KeyHost): bool {
+  return (host.addressIsYours ?? false) || (host.otherAddresses ?? []).length > 0
+}
+
+function hostCardStart(host: keyHost.KeyHost): HostCardMove uses files, shell, secrets {
+  const address = storedBaseUrl(host.id) ?? host.baseUrl
+  return hostMoved({ step: hostAsksAddress(host) ? "address" : "key", host, address, key: "", note: "", page: "", limit: hostLimitLine(host), envWords: hostKeyEnvWords(host) }, (host.addressIsYours ?? false) ? address : "")
+}
+
+function hostCardKeyPage(state: HostCardState): string {
+  return state.step == "key" && state.page == "" ? state.host.keyPage : ""
+}
+
+function hostCardPicksAddress(state: HostCardState): bool {
+  return state.step == "address" && !(state.host.addressIsYours ?? false)
+}
+
+function hostCardPrompt(state: HostCardState): string {
+  const yours = state.host.addressIsYours ?? false
+  if (state.step == "address") {
+    return yours ? "Address: " : ""
+  }
+  if (state.step == "key") {
+    return yours ? ADD_ENDPOINT_KEY_PROMPT : "Key: "
+  }
+  return ""
+}
+
+function hostCardLines(state: HostCardState): string[] {
+  const host = state.host
+  const yours = host.addressIsYours ?? false
+  const title = loginFamilyRows.hostRowLabel(host)
+  if (state.step == "address") {
+    return yours ? [title, `${host.label} runs on your machine or network; \u{21b5} keeps the address shown.`] : [`${host.label} \u{2014} which address?`]
+  }
+  if (state.step == "confirm") {
+    return [title, UNNAMED_BECOMES_DEFAULT]
+  }
+  if (state.step == "storing") {
+    return [title, "Storing the key and reading the model list\u{2026}"]
+  }
+  let lines = [title]
+  const note = host.note
+  if (note != null) {
+    lines.push(`${host.label} \u{2014} ${note}`)
+  }
+  lines.push(state.page == "opened" ? `${host.keyPage} is open in your browser: make a key there, then paste the key here.` : `Make a key at ${host.keyPage}, then paste it here.`)
+  if (state.limit != "") {
+    lines.push(state.limit)
+  }
+  lines.push(`The key is stored for compat/${host.id} (auth-scoped, mode 600); ${state.envWords}, when set, wins over it.`)
+  return lines
+}
+
+function hostCardChoose(state: HostCardState, address: string): HostCardMove {
+  return hostMoved({ ...state, step: "key", address, note: "" }, "")
+}
+
+function hostCardSubmit(state: HostCardState, raw: string): HostCardMove uses files, shell, secrets {
+  const host = state.host
+  const yours = host.addressIsYours ?? false
+  const text = raw.trim()
+  if (state.step == "address") {
+    if (!yours) {
+      return hostMoved(state, raw)
+    }
+    const address = compatProbe.compatServerBase(text != "" ? text : host.baseUrl) catch (e: compatEndpoints.CompatSettingsError) {
+      return hostMoved({ ...state, note: e.message }, raw)
+    }
+    return hostCardChoose(state, address)
+  }
+  if (state.step != "key" || (text == "" && !yours)) {
+    return hostMoved(state, raw)
+  }
+  const next: HostCardState = { ...state, key: text, note: "" }
+  if (hostAddressWrite(host, state.address, text) != "" && writeNamesUnnamedEndpoint()) {
+    return hostMoved({ ...next, step: "confirm" }, "")
+  }
+  return { ...hostMoved({ ...next, step: "storing" }, ""), next: "store" }
+}
+
+function hostCardConfirm(state: HostCardState, choice: string): HostCardMove {
+  return choice == "add" ? { ...hostMoved({ ...state, step: "storing" }, ""), next: "store" } : { ...hostMoved(state, ""), back: true }
+}
+
+function hostCardBack(state: HostCardState): HostCardMove {
+  if (state.step == "confirm") {
+    return hostMoved({ ...state, step: "key", note: "" }, "")
+  }
+  if (state.step == "key" && hostAsksAddress(state.host)) {
+    return hostMoved({ ...state, step: "address", note: "" }, (state.host.addressIsYours ?? false) ? state.address : "")
+  }
+  if (state.step == "storing") {
+    return hostMoved(state, "")
+  }
+  return { ...hostMoved(state, ""), back: true }
+}
+
+function hostCardRun(state: HostCardState): HostCardMove uses files, shell, network, clock, random, screen, secrets {
+  const host = state.host
+  const write = hostAddressWrite(host, state.address, state.key)
+  const existing = loginFamilyRows.configuredEndpoints().find(endpoint => endpoint.name == host.id)
+  try {
+    if (write == "write") {
+      llmHost.writeEndpoint(host.id, llmHost.withField(llmHost.userCompatEndpointSettings(host.id), "baseUrl", { kind: "string", string: state.address }), existing)
+    }
+    if (write == "remove") {
+      llmHost.writeEndpoint(host.id, null, existing)
+    }
+  } catch (e: llmHost.HostRefused) {
+    return hostMoved({ ...state, step: "key", note: e.message }, "")
+  }
+  if (state.key == "") {
+    compatCatalogue.refreshCompatCatalogues(true, host.id, clock.now())
+    return { ...hostMoved(state, ""), done: { ok: true, receipt: hostListLine(host) } }
+  }
+  const outcome = compatLogin.storeCompatApiKeyLogin(host.id, state.key, clock.now())
+  if (!outcome.stored) {
+    return hostMoved({ ...state, step: "key", note: outcome.receipt }, "")
+  }
+  let receipt = [`${host.label} API key stored for compat/${host.id} (auth-scoped, mode 600); ${hostKeyEnvWords(host)}, when set, wins over it.`, hostListLine(host)]
+  const prefix = hostPrefixLine(host, state.key)
+  if (prefix != "") {
+    receipt.push(prefix)
+  }
+  return { ...hostMoved(state, ""), done: { ok: outcome.ok, receipt: receipt.join("\n") } }
+}
+
+function compatCardHostOf(name: string): keyHost.KeyHost | null {
+  const host = keyHost.keyHostById(name)
+  if (host == null || (host.addressIsYours ?? false)) {
+    return host
+  }
+  return loginFamilyRows.heldEndpoints().user.includes(name) ? null : host
+}
+
+function endpointRemoveLine(name: string): string uses files, shell, secrets {
+  const endpoint = loginFamilyRows.configuredEndpoints().find(entry => entry.name == name)
+  const rented = endpoint != null && endpoint.hostPodId != null && !compatCatalogue.compatEndpointPodTerminated(endpoint)
+  return `Remove ${name}: its settings block and its stored key. Environment keys and the server are untouched.${rented ? " Its server was started in /llmhost and is not ended by this: end it there." : ""}`
+}
+
+function removeEndpoint(name: string): HostCardDone uses files, shell, clock, random, screen, secrets {
+  llmHost.removeLlmHostProvider(name) catch (e: llmHost.HostRefused) {
+    return { ok: false, receipt: e.message }
+  }
+  return { ok: true, receipt: `${name} removed: its settings block and its stored key.` }
 }
