@@ -334,7 +334,7 @@ function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: co
     let out: string[] = []
     for (let i = 0; i < paneRows; i += 1) {
       const at = i - top
-      out.push(at >= 0 && at < lines.length ? glyphs.truncateToWidth(lines[at], paneWidth) : "")
+      out.push(at >= 0 && at < lines.length ? " " + glyphs.truncateToWidth(lines[at], max(0, paneWidth - 2)) : "")
     }
     return out
   }
@@ -1286,6 +1286,10 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     if (rows.length == 0 || (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows))) {
       return false
     }
+    if (sel != null && sel.sessionId.startsWith("dispatch:")) {
+      openQueuedRoom(b, rows, sel.sessionId, now)
+      return true
+    }
     notBuilt(b, "a session's model", "commands/model/mercuryModel.tsx")
     return true
   }
@@ -1380,6 +1384,33 @@ function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
   }
 }
 
+function drainQueuedStack(dispatchId: string, sessionId: string, now: int) uses files, shell, network, clock {
+  for (const entry of concourseSnapshot.readConcourseQueuedStack(dispatchId)) {
+    const reply = controlSocket.daemonControlRpc({ op: "concourseDispatch", clientMessageId: entry.clientMessageId, prompt: entry.text, workspaceDir: "", targetSessionId: sessionId, by: "operator" }, { timeoutMs: 15000 })
+    if (reply.ok || rowControls.field(reply, "refusal") == "edited-replay") {
+      concourseSnapshot.removeConcourseQueuedStackEntry(dispatchId, entry.clientMessageId, now)
+    } else {
+      break
+    }
+  }
+}
+
+function openQueuedRoom(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const row = rows.find(r => r.sessionId == sessionId)
+  const dispatchId = sessionId.slice(9)
+  const admitted = SessionWaitingRoom.SessionWaitingRoom(dispatchId, row?.title ?? "queued session", row?.projectLabel ?? "", b.system, b.newlineShift, b.motion)
+  b.previous = compositor.start()
+  b.reader = keys.start(PASTE)
+  if (admitted == null) {
+    rebuild(b, clock.now())
+    return
+  }
+  drainQueuedStack(dispatchId, admitted, clock.now())
+  b.peek = admitted
+  rebuild(b, clock.now())
+  enterSession(b, sessionRowsOf(boardGroups(b)), admitted, true, now)
+}
+
 function openObligation(mut b: Board, rows: contracts.ConcourseRowV1[], obligationId: string, now: int) uses files, shell, screen, network, clock, random, secrets {
   const row = obligations.obligationOf(obligationId, "switchboard")
   if (row == null) {
@@ -1387,7 +1418,7 @@ function openObligation(mut b: Board, rows: contracts.ConcourseRowV1[], obligati
     return
   }
   if (row.sessionId.startsWith("dispatch:")) {
-    notBuilt(b, "the waiting room", "screen/concourse/SessionWaitingRoom.tsx")
+    openQueuedRoom(b, rows, row.sessionId, now)
     return
   }
   enterSession(b, rows, row.sessionId, true, now)

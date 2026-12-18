@@ -312,7 +312,7 @@ src/screen/concourse/ConcourseStrips.tsx -> mercury/screen/concourse/ConcourseSt
 src/screen/concourse/SessionMirror.tsx -> mercury/screen/concourse/SessionMirror.qk
 src/screen/concourse/mirrorHeader.ts -> mercury/screen/concourse/SessionMirror.qk (folded)
 src/screen/concourse/session-mirror/sessionMirrorView.tsx -> mercury/screen/concourse/SessionMirror.qk (folded)
-src/screen/concourse-model/concourseSnapshot.ts -> mercury/screen/concourse-model/concourseSnapshot.qk (queued and retained-fork rows wait for daemon/concourse-workers/concourseDispatch.ts and collisions.ts, model labels for screen/concourse-model/workerModels.ts)
+src/screen/concourse-model/concourseSnapshot.ts -> mercury/screen/concourse-model/concourseSnapshot.qk (retained-fork rows wait for daemon/concourse-workers/collisions.ts, model labels for screen/concourse-model/workerModels.ts)
 src/screen/concourse-model/olderChats.ts -> mercury/screen/concourse-model/olderChats.qk
 src/screen/concourse-model/projectActivity.ts -> mercury/screen/concourse-model/projectActivity.qk
 src/screen/concourse-model/sessionNaming.ts -> mercury/screen/concourse-model/sessionNaming.qk
@@ -557,7 +557,7 @@ src/screen/tasks/background-tasks/context.ts -> mercury/screen/tasks/BackgroundT
 src/screen/tasks/BackgroundTask.tsx -> mercury/screen/tasks/BackgroundTask.qk
 src/screen/tasks/taskStatus.tsx -> mercury/screen/tasks/taskStatus.qk
 src/screen/tasks/ShellProgress.tsx -> mercury/screen/tasks/taskStatus.qk (folded)
-src/screen/concourse/route/useConcourseEntry.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: ↵↵ on a live row hops into it through daemon/switchboard/hopIntoSession.qk and opens its chat; the waiting room, queued-stack drain and entry warmth wait for screen/concourse/SessionWaitingRoom.tsx and screen/concourse-model/sessionWarmth.ts)
+src/screen/concourse/route/useConcourseEntry.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: ↵↵ on a live row hops into it through daemon/switchboard/hopIntoSession.qk and opens its chat; m on a queued row opens the waiting room, and its start drains the stacked messages into the session; entry warmth waits for screen/concourse-model/sessionWarmth.ts)
 src/screen/composer/Notifications.tsx -> mercury/screen/composer/Notifications.qk (the extra-usage, keyCommand wait, debug and token-count rows wait on the limits and helper state reaching the screen)
 src/screen/composer/footerLeftSideView.tsx -> mercury/screen/composer/footerLeftSideView.qk (the tasks pill waits on screen/tasks/BackgroundTaskStatus, the PR badge on usePrStatus)
 src/screen/composer/ComposerFooterLeftSide.tsx -> mercury/screen/composer/ComposerFooterLeftSide.qk (the voice and desktop-driving rows wait on their state reaching the composer)
@@ -633,3 +633,4 @@ src/screen/skills/SkillsMenu.tsx -> mercury/screen/skills/SkillsMenu.qk (extensi
 src/screen/skills/SessionSkillsDial.tsx -> mercury/screen/skills/SessionSkillsDial.qk
 src/screen/concourse/GitOfferCard.tsx -> mercury/screen/concourse/GitOfferCard.qk
 src/screen/concourse/route/useConcourseDraftDispatch.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: nothing in today's screen calls submitSessionDraft, so the dispatch has no road here either; the board's n starts a session through the face's New Session)
+src/screen/concourse/SessionWaitingRoom.tsx -> mercury/screen/concourse/SessionWaitingRoom.qk

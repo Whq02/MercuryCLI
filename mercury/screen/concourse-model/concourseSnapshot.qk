@@ -396,6 +396,44 @@ function needsYouRowOf(o: obligations.ObligationV1, allRecords: concourseRecord.
   }
 }
 
+function heldDispatchRows(project: bootCardFacts.ProjectIdentity, allRecords: concourseRecord.ConcourseWorkerRecordV1[], nowMs: int, mut live: Liveness): contracts.ConcourseRowV1[] uses files, shell {
+  let out: contracts.ConcourseRowV1[] = []
+  for (const d of concourseDispatch.readConcourseDispatches().values()) {
+    const workspace = d.workspaceId
+    if (d.state != "queued" || d.sessionId != null || d.heldReason == null || (workspace != null && !bootCardFacts.inProject(project, workspace, nowMs))) {
+      continue
+    }
+    let waitReason = concourseDispatch.normalizeHoldReason(d.heldReason)
+    if (waitReason == "repo-held") {
+      const holderLive = allRecords.some(r => r.endedAt == null && r.workspaceId == workspace && r.isolation == "exclusive" && (workerIdentity.workerPidAlive(r) || r.attachedAt != null))
+      if (!holderLive) {
+        waitReason = "unblocked"
+      }
+    }
+    const sessionId = `dispatch:${d.clientMessageId}`
+    if (workspace != null) {
+      live.workspaces.set(sessionId, workspace)
+    }
+    const byTitle = d.heldByTitle
+    let row: contracts.ConcourseRowV1 = {
+      sessionId,
+      title: olderChats.sanitizeLabel(d.title ?? "queued dispatch"),
+      state: "queued",
+      projectLabel: olderChats.sanitizeLabel(workspace != null ? (paths.basename("posix", workspace) != "" ? paths.basename("posix", workspace) : workspace) : "\u{2014}"),
+      ownerLabel: "\u{2014}",
+      ageLabel: ageLabelOf(nowMs, d.acceptedAt)
+    }
+    if (waitReason != null) {
+      row.waitReason = waitReason
+    }
+    if (waitReason != "unblocked" && byTitle != null) {
+      row.waitDetail = olderChats.sanitizeLabel(byTitle)
+    }
+    out.push(row)
+  }
+  return out
+}
+
 function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zone: localtime.Zone, system: string, nowMs: int): contracts.ConcourseSnapshotV1 uses files, shell {
   const project = bootCardFacts.currentProject(nowMs)
   let allRecords: concourseRecord.ConcourseWorkerRecordV1[] = []
@@ -417,6 +455,9 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
     allRows.push(recordRowOf(rec, nowMs, draftFile.sessionSeenAt, needsYouSessions, live))
   }
   let sectionNotices: string[] = []
+  for (const row of heldDispatchRows(project, allRecords, nowMs, live)) {
+    allRows.push(row)
+  }
   let rows: contracts.ConcourseRowV1[] = []
   for (const r of allRows) {
     const workspace = live.workspaces.get(r.sessionId)
@@ -523,4 +564,115 @@ function markDraftMap(field: string, sessionId: string, now: int, cap: int) uses
 
 function markParkedCleared(sessionId: string, now: int) uses files, shell {
   markDraftMap("parkedCleared", sessionId, now, PARKED_CLEARED_CAP)
+}
+
+type HeldDispatch = { clientMessageId: string, envelopeKey: string, prompt: string | null }
+
+type QueuedEntry = { clientMessageId: string, text: string, mintedAtMs: int }
+
+function draftRaw(): Map<string, json.Value> uses files, shell {
+  const path = draftPath()
+  if (path == null) {
+    return new Map()
+  }
+  const text = catch files.read(path)
+  const parsed = wirecore.parse(text.ok ? text.value : "")
+  return parsed != null && parsed.kind == "map" ? parsed.map : new Map()
+}
+
+function writeDraftRaw(raw: Map<string, json.Value>) uses files, shell {
+  const path = draftPath()
+  if (path != null) {
+    files.write(path, json.stringify(entryCodec.value(raw)))
+  }
+}
+
+function readConcourseHeldDispatch(): HeldDispatch | null uses files, shell {
+  const held = draftRaw().get("heldDispatch")
+  if (held == null || held.kind != "map") {
+    return null
+  }
+  const id = wirecore.at(held, "clientMessageId")
+  const key = wirecore.at(held, "envelopeKey")
+  const prompt = wirecore.at(held, "prompt")
+  if (id == null || id.kind != "string" || key == null || key.kind != "string") {
+    return null
+  }
+  return { clientMessageId: id.string, envelopeKey: key.string, prompt: prompt != null && prompt.kind == "string" ? prompt.string : null }
+}
+
+function stacksOf(raw: Map<string, json.Value>): Map<string, QueuedEntry[]> {
+  let out: Map<string, QueuedEntry[]> = new Map()
+  const held = raw.get("queuedStacks")
+  if (held == null || held.kind != "map") {
+    return out
+  }
+  for (const [k, v] of held.map) {
+    if (out.size >= 8) {
+      break
+    }
+    if (k.length == 0 || k.length > 128 || v == null || v.kind != "list") {
+      continue
+    }
+    let list: QueuedEntry[] = []
+    for (const e of v.list.slice(0, 10)) {
+      const id = wirecore.at(e, "clientMessageId")
+      const text = wirecore.at(e, "text")
+      const at = wirecore.at(e, "mintedAtMs")
+      if (id != null && id.kind == "string" && id.string.length > 0 && text != null && text.kind == "string" && text.string.length > 0) {
+        list.push({ clientMessageId: id.string, text: text.string, mintedAtMs: at != null && at.kind == "int" ? at.int : 0 })
+      }
+    }
+    if (list.length > 0) {
+      out.set(k, list)
+    }
+  }
+  return out
+}
+
+function writeStacks(mut raw: Map<string, json.Value>, stacks: Map<string, QueuedEntry[]>, now: int) uses files, shell {
+  if (stacks.size == 0) {
+    raw.delete("queuedStacks")
+  } else {
+    let encoded: Map<string, json.Value> = new Map()
+    for (const [k, list] of stacks) {
+      encoded.set(k, { kind: "list", list: list.map(e => entryCodec.value({ clientMessageId: e.clientMessageId, text: e.text, mintedAtMs: e.mintedAtMs })) })
+    }
+    raw.set("queuedStacks", entryCodec.value(encoded))
+  }
+  raw.set("updatedAtMs", now)
+  writeDraftRaw(raw)
+}
+
+function readConcourseQueuedStack(dispatchId: string): QueuedEntry[] uses files, shell {
+  return stacksOf(draftRaw()).get(dispatchId) ?? []
+}
+
+function appendConcourseQueuedStackEntry(dispatchId: string, text: string, now: int): string | null uses files, shell {
+  let raw = draftRaw()
+  let stacks = stacksOf(raw)
+  const list = stacks.get(dispatchId) ?? []
+  if (list.length >= 10) {
+    return null
+  }
+  if (!stacks.has(dispatchId) && stacks.size >= 8) {
+    const oldest = stacks.keys()[0]
+    stacks.delete(oldest)
+  }
+  const clientMessageId = `${dispatchId}-stack-${sessionStoragePortable.base36(now)}-${list.length}`
+  stacks.set(dispatchId, [...list, { clientMessageId, text: splashCore.graphemesOf(text).slice(0, 4000).join(""), mintedAtMs: now }])
+  writeStacks(raw, stacks, now)
+  return clientMessageId
+}
+
+function removeConcourseQueuedStackEntry(dispatchId: string, clientMessageId: string, now: int) uses files, shell {
+  let raw = draftRaw()
+  let stacks = stacksOf(raw)
+  const list = (stacks.get(dispatchId) ?? []).filter(e => e.clientMessageId != clientMessageId)
+  if (list.length == 0) {
+    stacks.delete(dispatchId)
+  } else {
+    stacks.set(dispatchId, list)
+  }
+  writeStacks(raw, stacks, now)
 }

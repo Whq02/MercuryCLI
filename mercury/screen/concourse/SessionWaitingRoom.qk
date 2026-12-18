@@ -1,0 +1,206 @@
+const TICK = 80
+
+const IDLE = 500
+
+const HELD = 30
+
+const PASTE = 1048576
+
+type Record = { state: string, heldReason: string | null, heldByTitle: string | null, reason: string | null, sessionId: string | null }
+
+type Room = {
+  dispatchId: string,
+  title: string,
+  project: string,
+  system: string,
+  newlineShift: bool,
+  motion: motionGovernor.Motion,
+  draft: lineDraft.LineDraft,
+  stack: concourseSnapshot.QueuedEntry[],
+  brief: string | null,
+  record: Record | null,
+  admitted: string | null,
+  back: bool,
+  reader: keys.Reader,
+  previous: compositor.Frame,
+  fed: int,
+  depth: style.Depth,
+  ground: style.Style
+}
+
+function load(mut r: Room) uses files, shell {
+  const rec = concourseDispatch.readConcourseDispatches().get(r.dispatchId)
+  r.record = rec == null ? null : { state: rec.state, heldReason: rec.heldReason ?? null, heldByTitle: rec.heldByTitle ?? null, reason: rec.reason ?? null, sessionId: rec.sessionId ?? null }
+  const sessionId = rec?.sessionId
+  if (rec != null && sessionId != null && rec.state != "queued" && rec.state != "failed") {
+    r.admitted = sessionId
+    return
+  }
+  const held = concourseSnapshot.readConcourseHeldDispatch()
+  r.brief = held != null && held.clientMessageId == r.dispatchId ? held.prompt : null
+  r.stack = concourseSnapshot.readConcourseQueuedStack(r.dispatchId)
+}
+
+function press(mut r: Room, key: keys.Key, now: int) uses files, shell {
+  if ((key.shift && key.name == "left") || key.name == "escape") {
+    r.back = true
+    return
+  }
+  if (key.name == "enter") {
+    const text = r.draft.text.trim()
+    if (text.length == 0) {
+      return
+    }
+    r.draft = { text: "", caret: 0 }
+    concourseSnapshot.appendConcourseQueuedStackEntry(r.dispatchId, text, now)
+    load(r)
+    return
+  }
+  if (key.name == "backspace") {
+    r.draft = lineDraft.backspaceAt(r.draft)
+    return
+  }
+  if (key.name == "delete") {
+    r.draft = lineDraft.deleteAt(r.draft)
+    return
+  }
+  const motion = lineDraft.editorMotion(r.draft, key.name)
+  if (motion != null) {
+    r.draft = motion
+    return
+  }
+  if ((key.name == "text" || key.name == "paste") && key.text.length > 0 && !key.ctrl && !key.alt) {
+    r.draft = lineDraft.insertAt(r.draft, lineDraft.editorText(key.text))
+  }
+}
+
+function headerLine(r: Room, cols: int, t: mercuryTokens.Tokens): string {
+  const right = color.paint(keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back to sessions ", r.system), t.textMuted)
+  const room = max(0, cols - wrap.width(right))
+  const left = wrap.clip(color.paint(" SESSION MANAGER \u{2039} ", t.textMuted) + color.bold(r.title, t.accent) + color.paint(` \u{b7} ${r.project}`, t.textMuted), room, "\u{2026}")
+  return glyphs.padTo(left, room) + right
+}
+
+function bodyLines(r: Room, width: int, t: mercuryTokens.Tokens): string[] {
+  let out: string[] = []
+  const brief = r.brief
+  if (brief != null) {
+    out.push(color.paint("you", t.textMuted))
+    for (const line of wrap.lines(brief, width)) {
+      out.push(color.paint(line, t.accentSoft))
+    }
+  } else {
+    out.push(wrap.clip(color.paint(`${glyphs.GLYPH.squareOpen} queued \u{2014} ${r.title}`, t.textMuted), width, "\u{2026}"))
+  }
+  if (r.stack.length > 0) {
+    out.push("")
+    for (let i = 0; i < r.stack.length; i += 1) {
+      const lead = color.paint(`${i + 1} \u{b7} `, t.textMuted)
+      const tail = i == 0 ? color.paint(" delivers in order", t.textMuted) : ""
+      const room = max(0, width - wrap.width(lead) - wrap.width(tail))
+      const text = wrap.clip(color.paint(r.stack[i].text, t.accentSoft), room, "\u{2026}")
+      out.push(i == 0 ? lead + glyphs.padTo(text, room) + tail : lead + text)
+    }
+  }
+  const record = r.record
+  if (record != null && record.state == "failed") {
+    out.push("")
+    out.push(wrap.clip(color.paint(`\u{2715} ${record.reason ?? "the launch failed"} \u{b7} ${keyHintLabel.keyHintLabel("\u{21e7}\u{2190} back to sessions", r.system)}`, t.failureText), width, "\u{2026}"))
+  }
+  return out
+}
+
+function paint(mut r: Room, now: int) uses screen {
+  const cols = screen.columns()
+  const termRows = screen.rows()
+  if (cols < 1 || termRows < 1) {
+    return
+  }
+  const t = useMercuryTokens.tokens()
+  const record = r.record
+  const failed = record != null && record.state == "failed"
+  const composer: ConcourseStrips.Composer = {
+    width: max(20, cols - 4),
+    bandRows: lineDraft.draftWindow(r.draft, 5).bandRows,
+    focused: true,
+    draft: r.draft,
+    pending: false,
+    note: null,
+    restHint: "add a message \u{2014} it delivers when the session starts",
+    contextLine: failed ? null : { tone: "info", text: `${glyphs.GLYPH.squareOpen} queued \u{2014} ${contracts.concourseWaitCopy(record?.heldReason ?? null, record?.heldByTitle ?? null)}` },
+    composerNote: null,
+    keysHint: ConcourseStrips.composerSendKeysHint(false, r.newlineShift),
+    minimal: false,
+    foot: true,
+    termRows,
+    caretOn: ((now / 530) % 2) == 0
+  }
+  const drawn = ConcourseStrips.ConcourseComposer(composer, { level: motionGovernor.idleMotionLevel(r.motion, "glyphs", true), reducedMotion: r.motion.reducedMotion, typing: false, now }, r.system, t, useMercuryTokens.theme())
+  const bodyRows = max(0, termRows - 2 - drawn.length)
+  const body = bodyLines(r, max(1, cols - 4), t).slice(0, bodyRows)
+  let lines = [headerLine(r, cols, t), ""]
+  for (let i = 0; i < bodyRows; i += 1) {
+    lines.push(i < body.length ? `  ${body[i]}` : "")
+  }
+  lines = [...lines, ...drawn]
+  const next = compositor.frame(lines, cols, termRows, -1, 0, r.ground, r.depth)
+  const changed = compositor.draw(r.previous, next)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  r.previous = next
+}
+
+function SessionWaitingRoom(dispatchId: string, title: string, project: string, system: string, newlineShift: bool, motion: motionGovernor.Motion): string | null uses files, shell, screen, clock {
+  const now = clock.now()
+  const tokens = useMercuryTokens.tokens()
+  const depth = compositor.depth()
+  let r: Room = {
+    dispatchId,
+    title,
+    project,
+    system,
+    newlineShift,
+    motion,
+    draft: { text: "", caret: 0 },
+    stack: [],
+    brief: null,
+    record: null,
+    admitted: null,
+    back: false,
+    reader: keys.start(PASTE),
+    previous: compositor.start(),
+    fed: now,
+    depth,
+    ground: mercuryTokens.estateGroundBg(tokens, depth)
+  }
+  load(r)
+  let loadedAt = now
+  while (r.admitted == null && !r.back) {
+    paint(r, clock.now())
+    const bytes = screen.keys(r.reader.pending != "" ? HELD : TICK * 6)
+    if (bytes == null) {
+      break
+    }
+    let reader = r.reader
+    let found: keys.Key[] = []
+    if (bytes != "") {
+      found = keys.feed(reader, bytes)
+      r.fed = clock.now()
+    } else if (clock.now() - r.fed >= HELD) {
+      found = keys.flush(reader)
+    }
+    r.reader = reader
+    for (const key of found) {
+      press(r, key, clock.now())
+      if (r.back) {
+        break
+      }
+    }
+    if (clock.now() - loadedAt >= IDLE) {
+      load(r)
+      loadedAt = clock.now()
+    }
+  }
+  return r.admitted
+}
