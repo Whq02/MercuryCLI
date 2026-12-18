@@ -155,7 +155,7 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   return { ...request, extra: json.stringify(extras), extraHeaders: headers == null ? null : headers(conversationKey) }
 }
 
-function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | null uses shell {
+function elsewhere(target: route.Target, reply: dialog.Reply): route.Target | null uses shell, secrets {
   const fault = reply.fault
   const other = road(target.family)?.elsewhere
   return other == null || fault == null || reply.parts.length > 0 ? null : other(target, fault)

@@ -20,6 +20,7 @@ function storeZaiApiKeyLogin(typed: string, chosen: string): compatRoadLogin.Sto
     return { ok: false, stored: false, receipt: `Could not store the key: ${trouble.split(key).join("[redacted]")}` }
   }
   zaiCatalogue.remember(plan)
+  zaiCatalogue.keepStoredZaiKeyPlan(plan)
   const shadowNote = signin.shadowOf(["ZAI_API_KEY"]) != "" ? " (ZAI_API_KEY is set in the environment and overrides the stored key this session; its plan is ZAI_KEY_PLAN, or read from its own models list.)" : ""
   const proof = probe.state == "accepted" ? `${probe.models} GLM ${probe.models == 1 ? "model" : "models"} listed for the key` : `UNVERIFIED \u{2014} the models list could not confirm the key (${probe.message}); the first turn proves it`
   return { ok: true, stored: true, receipt: `${zaiPlanLabel(plan)} stored (auth-scoped, mode 600). Requests ride ${host}${plan == "coding" ? " (the Coding Plan base)" : " under usage-based billing"}; the GLM rows join /model; ${proof}.${shadowNote}` }

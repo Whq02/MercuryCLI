@@ -732,3 +732,10 @@ src/models/local-setup/ggufRecover.ts -> mercury/models/local-setup/ggufRecover.
 src/models/roads/openaicompat/compatRedirect.ts -> mercury/models/roads/openaicompat/compatRedirect.qk (the driver follows a guarded target's redirects)
 src/models/roads/openaicompat/compatRefusalText.ts -> mercury/models/roads/openaicompat/compatRefusalText.qk (the driver takes the sent key out of a guarded target's refusal)
 src/models/hosting/worker.ts -> mercury/models/hosting/worker.qk (part: the job's stop watch and log tail as kept jobs, its marks and log, the renting session's model switch and restore, the paused and failed words, serving with the reconnect loop; the job, setup, watch and bank runs are still to come)
+src/models/roads/account-slots/keyLane.ts -> mercury/models/roads/account-slots/accountSlotsKeyLane.qk (the lane's slot names and the usage-only keys, Mistral's Admin key; the env and stored key slots are accountSlots.keySlot over signin.slots, with the shadowed note)
+src/models/roads/account-slots/generic.ts -> mercury/models/roads/accountSlots.qk (folded: a family with no builder of its own is read from its store by slotsOfStore)
+src/models/roads/account-slots/openai.ts -> mercury/models/roads/account-slots/accountSlotsOpenai.qk (the subscription's credits ride the usage view, not the slot)
+src/models/roads/account-slots/xai.ts -> mercury/models/roads/account-slots/accountSlotsXai.qk (the Grok subscription and key slots are accountSlots.slotsOfStore's)
+src/models/roads/account-slots/zai.ts -> mercury/models/roads/account-slots/accountSlotsZai.qk
+src/models/roads/account-slots/devin.ts -> mercury/models/roads/account-slots/accountSlotsDevin.qk
+src/models/roads/account-slots/local.ts -> mercury/models/roads/account-slots/accountSlotsLocal.qk

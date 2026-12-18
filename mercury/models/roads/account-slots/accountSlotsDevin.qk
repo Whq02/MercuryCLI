@@ -1,0 +1,35 @@
+function devinSlots(keys: accountSlots.AccountSlot[]): accountSlots.AccountSlot[] uses files, shell, secrets {
+  const envKey = devinAccounts.envDevinKey()
+  const signIn = devinAccounts.readDevinSignIn()
+  const usable = signIn != null && signIn.expiredMessage == null
+  const refusal = signInRefusal.readSignInRefusal("devin")
+  const refused = refusal == null ? null : signInRefusal.signInRefusalWords(refusal, "devin")
+  const envSlot = keys.find(slot => slot.envPinned)
+  const storedSlot = keys.find(slot => !slot.envPinned)
+  let slots: accountSlots.AccountSlot[] = []
+  if (envSlot != null) {
+    slots.push(envSlot)
+  }
+  if (signIn != null) {
+    const snapshot = devinCatalogue.getCachedDevinCatalogue()
+    const email = envKey == "" && usable && snapshot != null && snapshot.source == "sign-in" ? snapshot.status?.email ?? "" : ""
+    let slot: accountSlots.AccountSlot = { family: "devin", id: "devin:sign-in", name: "devin", kind: "subscription", kindLabel: devinAccounts.DEVIN_SIGN_IN_LABEL, identity: accountSlots.slotLabel(["Devin account", email]), active: envKey == "" && usable, envPinned: false, signedIn: usable, removal: { kind: "signed", route: "devin-signin" } }
+    if (email != "") {
+      slot.signInEmail = email
+    }
+    if (!usable) {
+      slot.expired = true
+      slot.stateNote = devinAccounts.DEVIN_SIGN_IN_EXPIRED_WORDS
+    } else if (envKey != "") {
+      slot.stateNote = accountSlotsKeyLane.SHADOWED_BY_ENV
+    } else if (refused != null) {
+      slot.stateNote = refused
+    }
+    slots.push(slot)
+  }
+  if (storedSlot != null) {
+    const note = envKey != "" ? accountSlotsKeyLane.SHADOWED_BY_ENV : usable ? "shadowed \u{2014} the Devin sign-in wins" : refused ?? storedSlot.stateNote
+    slots.push({ ...storedSlot, active: envKey == "" && !usable, stateNote: note })
+  }
+  return slots
+}
