@@ -33,7 +33,7 @@ function queuedParts(cmd: commandQueue.QueuedCommand): dialog.Part[] {
 }
 
 function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses clock {
-  const taken = commandQueue.takeDrainable(seat, sleepRan)
+  const taken = commandQueue.takeDrainable(seat, sleepRan, clock.now())
   let parts: dialog.Part[] = []
   let words: string[] = []
   for (const cmd of taken) {

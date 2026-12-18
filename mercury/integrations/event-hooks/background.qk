@@ -30,7 +30,7 @@ function readBackgroundAnswer(hook: BackgroundHook, stdout: string, stderr: stri
     if (!hook.wake) {
       return hookAnswer.failedState(failedLine("answer", 2, prompts.BACKGROUND_HOOK_CANNOT_BLOCK, hook))
     }
-    commandQueue.enqueuePendingNotification({ value: prompts.systemReminder(prompts.hookWokeBlocked(hook.name, hook.event, contextBound.boundHookContext(words, `${hook.name}-wake`).text)), mode: "task-notification" })
+    commandQueue.enqueuePendingNotification({ value: prompts.systemReminder(prompts.hookWokeBlocked(hook.name, hook.event, contextBound.boundHookContext(words, `${hook.name}-wake`).text)), mode: "task-notification" }, clock.now())
     let answer = hookAnswer.empty()
     answer.notice = prompts.hookBlockedNotice(hook.name, hook.event, words)
     return hookAnswer.answered(answer)

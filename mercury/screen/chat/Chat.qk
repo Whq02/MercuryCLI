@@ -155,7 +155,7 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool): Asked 
   let waited = LISTEN
   let act = chat.taken()
   while (act.kind == "none") {
-    const queued = commandQueue.dequeueOperatorLine()
+    const queued = commandQueue.dequeueOperatorLine(clock.now())
     if (queued != null) {
       chat.drained([], attachmentDrain.queuedTexts(), clock.now())
       return { act: { kind: "submit", text: queued.value, pastedContents: queued.pastedContents ?? new Map() }, released }
