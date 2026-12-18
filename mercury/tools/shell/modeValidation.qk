@@ -1,5 +1,3 @@
-const IMPLEMENT_MODE_COMMANDS = ["mkdir", "touch", "rm", "rmdir", "mv", "cp", "sed"]
-
 function checkPermissionMode(input: bashPermissions.BashInput, context: permissions.ToolPermissionContext): permissions.PermissionResult uses files, shell, random {
   const parsed = bashAst.preparedSecurityParse(input.command)
   if (parsed.kind == "simple" && parsed.commands.length > 0) {
@@ -20,9 +18,6 @@ function checkPermissionMode(input: bashPermissions.BashInput, context: permissi
   for (const simple of parsed.commands) {
     if (simple.argv.length == 0 || simple.argv[0] == "") {
       return { behavior: "passthrough", message: "No command to evaluate for mode auto-allow." }
-    }
-    if (context.mode == "implement" && IMPLEMENT_MODE_COMMANDS.includes(simple.argv[0])) {
-      return { behavior: "allow", message: "", updatedInput: bashPermissions.givenOf(simple.text, null), decisionReason: { type: "mode", mode: "implement" } }
     }
   }
   return { behavior: "passthrough", message: "No mode handling was required." }

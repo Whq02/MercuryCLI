@@ -15,9 +15,9 @@ function optionsOf(ctx: Ctx): optionMap.SelectOption[] {
   let out: optionMap.SelectOption[] = []
   for (let i = 0; i < q.options.length; i += 1) {
     const option = q.options[i]
-    out.push({ ...optionMap.textOption(option.label, option.label, option.description), indexLabel: ctx.apollo ? apolloLetters.apolloIndexLabel(i) : "" })
+    out.push({ ...optionMap.textOption(option.label, option.label, option.description), indexLabel: "" })
   }
-  out.push({ ...optionMap.inputOption(questionState.OTHER_OPTION_VALUE, "Other", q.multiSelect ? "Type something" : "Type something.", ctx.state.textInputValue), indexLabel: ctx.apollo ? apolloLetters.apolloCustomIndexLabel() : "" })
+  out.push({ ...optionMap.inputOption(questionState.OTHER_OPTION_VALUE, "Other", q.multiSelect ? "Type something" : "Type something.", ctx.state.textInputValue), indexLabel: "" })
   return out
 }
 

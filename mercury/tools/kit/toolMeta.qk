@@ -35,7 +35,7 @@ function userFacingName(name: string, input: json.Value): string {
       return "Structural search"
     case "AstEdit":
       return "Structural edit"
-    case "ApolloReview", "AskUserQuestion", "ToolSearch":
+    case "AskUserQuestion", "ToolSearch":
       return ""
     case "ReadMcpResource":
       return "readMcpResource"

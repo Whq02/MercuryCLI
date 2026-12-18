@@ -300,7 +300,7 @@ function decideResolved(resolved: string, context: permissions.ToolPermissionCon
       return notAllowed(resolved, { type: "safetyCheck", reason: safety.message, operatorOnly: safety.operatorOnly })
     }
   }
-  if (filesystem.pathInAllowedWorkingPath(resolved, null) && (operation == "read" || context.mode == "implement")) {
+  if (filesystem.pathInAllowedWorkingPath(resolved, null) && operation == "read") {
     return { allowed: true, resolvedPath: resolved, reason: null }
   }
   if (operation == "read" && filesystem.checkReadableInternalPath(resolved, null).behavior == "allow") {
@@ -367,7 +367,6 @@ function askForPath(canonical: string, decision: ResolveResult, operation: strin
       }
     } else {
       suggestions.push(editGrant(decision.resolvedPath))
-      suggestions.push({ type: "setMode", destination: "session", mode: "implement" })
     }
   }
   const asked: permissions.PermissionResult = { behavior: "ask", message, decisionReason: decision.reason ?? { type: "workingDir", reason: message } }
@@ -460,7 +459,7 @@ function checkPathConstraints(parsed: powershellParser.ParsedPowerShellCommand, 
       }
       if (firstAsk == null) {
         const asked: permissions.PermissionResult = { behavior: "ask", message, decisionReason: reason ?? { type: "workingDir", reason: message } }
-        firstAsk = decision.resolvedPath != "" ? { ...asked, suggestions: [editGrant(decision.resolvedPath), { type: "setMode", destination: "session", mode: "implement" }] } : asked
+        firstAsk = decision.resolvedPath != "" ? { ...asked, suggestions: [editGrant(decision.resolvedPath)] } : asked
       }
     }
   }
