@@ -1,4 +1,4 @@
-type GateVerdict = { admit: bool, code: string, error: string }
+type GateVerdict = { admit: bool, code: string, error: string, passagePid: int }
 
 function callerOf(op: string, action: string): string {
   let whole = ""
@@ -30,13 +30,16 @@ function canonicalOp(op: string): string {
   return op
 }
 
-function gateControlRequest(controlKey: string, op: string, raw: Map<string, json.Value>): GateVerdict {
+function gateControlRequest(controlKey: string, conn: int, op: string, raw: Map<string, json.Value>): GateVerdict uses network {
   const caller = callerOf(op, protocol.text(raw, "action"))
   if (caller == "" || caller == "anyone") {
-    return { admit: true, code: "", error: "" }
+    return { admit: true, code: "", error: "", passagePid: 0 }
   }
   if (!controlSocket.verifyControlAuth(protocol.text(raw, "auth"), controlKey)) {
-    return { admit: false, code: "EAUTH", error: `${op} rejected: this client didn't present the daemon control key` }
+    return { admit: false, code: "EAUTH", error: `${op} rejected: this client didn't present the daemon control key`, passagePid: 0 }
   }
-  return { admit: true, code: "", error: "" }
+  if (caller == "keyholder") {
+    return { admit: true, code: "", error: "", passagePid: 0 }
+  }
+  return { admit: true, code: "", error: "", passagePid: network.peer(conn).pid }
 }

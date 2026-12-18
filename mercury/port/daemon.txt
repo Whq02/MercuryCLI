@@ -27,7 +27,7 @@ src/daemon/control/controlSocket.ts -> mercury/daemon/control/controlSocket.qk
 src/daemon/control/daemonHome.ts -> mercury/daemon/control/daemonHome.qk
 src/daemon/control/daemonState.ts -> mercury/daemon/control/daemonHome.qk (folded)
 src/daemon/control/controlServer.ts -> mercury/daemon/control/controlServer.qk (NotYet inside: every session op, in controlOps.qk)
-src/daemon/control/controlGate.ts -> mercury/daemon/control/controlGate.qk (missing: telling the operator from a session's own process, waits for network.peer)
+src/daemon/control/controlGate.ts -> mercury/daemon/control/controlGate.qk (missing: telling the operator from a session's own process, waits for platform/processes/operatorCaller and the roster)
 src/daemon/control/planeBoot.ts -> mercury/daemon/control/planeBoot.qk
 src/daemon/control/planeRecords.ts -> mercury/daemon/control/planeRecords.qk
 src/daemon/control/ownerWatch.ts -> mercury/daemon/control/ownerWatch.qk
@@ -39,4 +39,7 @@ src/daemon/control/status.ts -> mercury/daemon/control/status.qk
 src/daemon/control/ownedDaemon.ts -> mercury/daemon/control/ownedDaemon.qk
 src/daemon/run/state.ts -> mercury/daemon/run/daemonRunState.qk
 src/daemon/run/shutdown.ts -> mercury/daemon/run/shutdown.qk (NotYet inside: parking every session on stop)
-src/daemon/run/owner.ts -> mercury/daemon/run/owner.qk (NotYet inside: ownership passing to another open window, parking a window's sessions)
+src/daemon/run/owner.ts -> mercury/daemon/run/owner.qk (NotYet inside: parking the sessions no window holds; missing: the phone's door keeping the daemon, warm runners retired with their window)
+src/daemon/control/clientPresence.ts -> mercury/daemon/control/clientPresence.qk
+src/daemon/concourse-workers/windowHold.ts -> mercury/daemon/concourse-workers/concourseWindowHold.qk
+src/daemon/concourse-workers/focus.ts -> mercury/daemon/concourse-workers/concourseFocus.qk (nextLiveCockpitOwner only; the rest is not ported yet)

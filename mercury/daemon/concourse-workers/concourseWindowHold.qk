@@ -1,0 +1,121 @@
+type OpenWindow = { pid: int, folder: string }
+
+type WorkNow = "runs" | "nothing" | "unanswered"
+
+const START_CLOCK_SLACK_MS = 2000
+
+function startedBy(pid: int, recordedAtMs: int): bool uses shell {
+  const startedAtMs = ownerWatch.processStartMs(pid)
+  return startedAtMs == null || startedAtMs <= recordedAtMs + START_CLOCK_SLACK_MS
+}
+
+function openWindows(gone: int | null): OpenWindow[] uses files, shell {
+  let open: OpenWindow[] = []
+  for (const window of concurrentSessions.recordedWindows()) {
+    if (window.pid != gone && ownerWatch.isProcessAlive(window.pid) && startedBy(window.pid, window.recordedAtMs)) {
+      open.push({ pid: window.pid, folder: window.folder })
+    }
+  }
+  return open
+}
+
+function recordedWindow(pid: int | null): OpenWindow | null uses files, shell {
+  for (const window of concurrentSessions.recordedWindows()) {
+    if (window.pid == pid) {
+      return { pid: window.pid, folder: window.folder }
+    }
+  }
+  return null
+}
+
+function repositoryOrFolder(folder: string): string uses files {
+  return git.findCanonicalGitRoot(folder) ?? folder
+}
+
+function onItsProject(window: OpenWindow, workspaceDir: string): bool uses files, shell {
+  const windows = repositoryOrFolder(window.folder)
+  const sessions = repositoryOrFolder(workspaceDir)
+  const a = sessionStoragePortable.getProjectDir(windows)
+  const b = sessionStoragePortable.getProjectDir(sessions)
+  return a == null || b == null ? windows == sessions : a == b
+}
+
+function aWindowIsOn(workspaceDir: string, windows: OpenWindow[]): bool uses files, shell {
+  return windows.some(window => onItsProject(window, workspaceDir))
+}
+
+function heldByThePhone(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses shell {
+  const hold = rec.phoneHold
+  return hold != null && hold.letGo == null && workerIdentity.processAlive(hold.pid)
+}
+
+function runsWork(rec: concourseRecord.ConcourseWorkerRecordV1, facts: seatProjections.SessionFactsV1 | null): bool {
+  const activity = rec.activity
+  if (concourseRecord.turnInFlightOf(rec) || (activity != null && activity.state != "idle")) {
+    return true
+  }
+  return facts != null && (facts.busy || (facts.work ?? []).some(workCounts.workRowRuns))
+}
+
+function sessionRests(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell {
+  const facts = seatProjections.readSessionFacts(rec.sessionId, null)
+  if (runsWork(rec, facts) || facts == null || facts.queue.length > 0) {
+    return false
+  }
+  if ((rec.schedules ?? []).length > 0 || (rec.heldFires ?? []).length > 0 || (seatProjections.readSessionAsks(rec.sessionId, null)?.asks ?? []).length > 0) {
+    return false
+  }
+  return !(facts.notices ?? []).some(notice => notice.state == "unread" || notice.state == "nudged")
+}
+
+function sessionRunsWork(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses files, shell {
+  return runsWork(rec, seatProjections.readSessionFacts(rec.sessionId, null))
+}
+
+function workOfASessionNow(rec: concourseRecord.ConcourseWorkerRecordV1, withinMs: int): WorkNow uses files, shell, clock {
+  if (sessionRunsWork(rec)) {
+    return "runs"
+  }
+  if (runnerConnection.connectionOf(rec.runnerId) == null || runnerConnection.closed(rec.runnerId)) {
+    return workerIdentity.workerPidAlive(rec) ? "unanswered" : "nothing"
+  }
+  try {
+    const answered = runnerConnection.request(rec.runnerId, sessionVerbs.runnerName("sessionFacts"), { kind: "map", map: new Map() }, withinMs)
+    const work = answered.kind == "map" ? answered.map.get("work") : null
+    if (work == null || work.kind != "list") {
+      return "unanswered"
+    }
+    for (const row of work.list) {
+      const status = row.kind == "map" ? protocol.text(row.map, "status") : ""
+      if (status == "running" || status == "pending") {
+        return "runs"
+      }
+    }
+    return "nothing"
+  } catch (e: peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError) {
+    return "unanswered"
+  }
+}
+
+function heldByAWindow(rec: concourseRecord.ConcourseWorkerRecordV1, windows: OpenWindow[], gone: int | null): bool uses files, shell {
+  if (heldByThePhone(rec) || aWindowIsOn(rec.workspaceId, windows)) {
+    return true
+  }
+  return concourseRecord.terminalStampsOf(rec).some(stamp => {
+    const pid = concourseRecord.stampedTerminalPid(stamp)
+    return pid != null && pid != gone && ownerWatch.isProcessAlive(pid)
+  })
+}
+
+function heldByThatWindow(rec: concourseRecord.ConcourseWorkerRecordV1, window: OpenWindow | null): bool uses files, shell {
+  if (window == null) {
+    return true
+  }
+  return onItsProject(window, rec.workspaceId) || concourseRecord.terminalStampsOf(rec).some(stamp => concourseRecord.stampedTerminalPid(stamp) == window.pid)
+}
+
+function workingWhereNoWindowStays(gone: int, interrupted: string): int uses files, shell {
+  const leaving = recordedWindow(gone)
+  const windows = openWindows(gone)
+  return concourseStore.readSessionWorkers().values().filter(rec => rec.sessionId != interrupted && rec.endedAt == null && rec.parkedAt == null && rec.stoppedAt == null && concourseRecord.turnInFlightOf(rec) && heldByThatWindow(rec, leaving) && !heldByAWindow(rec, windows, gone)).length
+}

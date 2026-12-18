@@ -197,9 +197,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   daemonLogStamp.say("[daemon] control socket up \u{2014} RPC: list/has/status/dispatch/reply/kill/shutdown")
   shell.asked()
   let watch: ownerWatch.OwnerWatch | null = null
-  if (ownedBy != null && !daemonRunState.facts().persist) {
-    watch = ownerWatch.startOwnerWatch(ownedBy, ownerWatch.getProcessStartToken(ownedBy))
-  }
+  clientPresence.tableOpened(startedAt)
   let nextSessionless = startedAt + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
   let nextOwner = startedAt + ownerWatch.OWNER_WATCH_INTERVAL_MS
   while (true) {
@@ -224,6 +222,10 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     if (now >= nextSessionless) {
       owner.sessionlessBeat(now)
       nextSessionless = now + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
+    }
+    const owned = daemonRunState.ownerPid()
+    if (owned != null && !daemonRunState.facts().persist && (watch == null || watch.ownerPid != owned)) {
+      watch = ownerWatch.startOwnerWatch(owned, ownerWatch.getProcessStartToken(owned))
     }
     if (watch != null && now >= nextOwner) {
       const why = ownerWatch.beat(watch)
