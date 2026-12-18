@@ -57,7 +57,13 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   if (runMode && prompt == "-") {
     prompt = null
   }
-  if (headless && !screen.canAsk()) {
+  const rowsOut = runMode && commandLine.text(opts, "format") == "rows"
+  const rowsIn = rowsOut && commandLine.text(opts, "input") == "rows"
+  if (runMode && commandLine.text(opts, "format") == "json") {
+    screen.error(cli.notBuilt("--format json", "daemon/runner/runLaunch (the one JSON result)"))
+    return 1
+  }
+  if (headless && !screen.canAsk() && !rowsIn) {
     const collected = runPrompt.readStdinWithPeek(!runMode ? 3000 : prompt == null ? -1 : 1000)
     if (collected == null && prompt == null) {
       if (runMode) {
@@ -100,6 +106,18 @@ function defaultAction(inputPromptArg: string | null, opts: Map<string, string[]
   if (!runMode && commandLine.on(opts, "codeMode") && !codeMode.codeModeRunsIn(bootMode)) {
     screen.error(prompts.codeModeFlagRefused(permissionMode.permissionModeTitle(bootMode)))
     return 2
+  }
+  if (rowsOut && (rowsIn || (prompt != null && prompt.trim() != ""))) {
+    let record: string | null = resumed.record
+    if (record == "") {
+      const sessionId = commandLine.text(opts, "sessionId") ?? ""
+      record = sessionId != "" ? transcriptsPaths.getTranscriptPathForSession(sessionId) : transcriptsPaths.begin()
+    }
+    if (record == null) {
+      screen.error("Cannot keep this session: no home folder is set.")
+      return 1
+    }
+    return main.ended(runLaunch.rows(opts, prompt, record, resumed.record != ""))
   }
   const request = main.launch(opts)
   if (!headless) {

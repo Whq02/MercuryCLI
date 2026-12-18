@@ -19,7 +19,66 @@ function reader(p: int): int uses files, shell, screen, network, clock, random, 
   return 0
 }
 
+let plain = false
+
+door function plainRows(): bool {
+  return plain
+}
+
+function inputRefusal(row: json.Value): string {
+  const type = wirecore.text(row, "type")
+  if (type == "") {
+    return "input refused: a row needs a type (prompt, shell or note)"
+  }
+  if (type != "prompt" && type != "shell" && type != "note" && type != "outside-report") {
+    return `input refused: unknown row type '${type}' (prompt, shell or note)`
+  }
+  if (type == "prompt" && inputDoor.contentText(inputDoor.contentParts(wirecore.at(row, "content"))).trim() == "") {
+    return "input refused: a prompt row with no content"
+  }
+  if (type == "shell" && wirecore.text(row, "command").trim() == "") {
+    return "input refused: a shell row with no command"
+  }
+  if (type == "note" && (wirecore.text(row, "to") == "" || wirecore.text(row, "content") == "")) {
+    return "input refused: a note row with no agent or no content"
+  }
+  return ""
+}
+
+function rowReader(): int uses files, shell, screen, network, clock, random, secrets {
+  while (true) {
+    const line = screen.readLine()
+    if (line == null) {
+      runnerPorts.closeInput()
+      return 0
+    }
+    if (line.trim() == "") {
+      continue
+    }
+    const row = json.parse(line) catch (e: json.BadJson) {
+      screen.error(`Error parsing stdin line: ${line}`)
+      runnerPorts.endWith(1)
+      return 1
+    }
+    const refusal = inputRefusal(row)
+    if (refusal != "") {
+      debugLog.logForDebugging(refusal, "debug")
+      continue
+    }
+    inputDoor.acceptInputRow(row) catch (e: wireErrors.RpcError) {
+      debugLog.logForDebugging(`input refused: ${e.message}`, "debug")
+    }
+  }
+  return 0
+}
+
 function flush(p: int) uses screen {
+  if (plainRows()) {
+    for (const row of runnerRows.take()) {
+      screen.print(json.stringify(row))
+    }
+    return
+  }
   for (const row of runnerRows.take()) {
     peer.notify(p, "row", row)
   }
@@ -38,5 +97,13 @@ function writer(p: int): int uses screen, clock {
 
 door function open(p: int): int uses files, shell, screen, network, clock, random, secrets {
   jobs.kept(spawn reader(p))
+  return jobs.kept(spawn writer(p))
+}
+
+door function openRows(p: int, input: bool): int uses files, shell, screen, network, clock, random, secrets {
+  plain = true
+  if (input) {
+    jobs.kept(spawn rowReader())
+  }
   return jobs.kept(spawn writer(p))
 }

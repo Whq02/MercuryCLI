@@ -1,4 +1,4 @@
-function runLaunch(given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+function booted(given: Map<string, string[]>): bool uses files, shell, screen, network, clock, random, secrets, memory {
   const sovereign = commandLine.on(given, "sovereign")
   budgetGuard.armedBy(given, clock.now())
   const mode = sovereign ? "sovereign" : commandLine.text(given, "mode") ?? "default"
@@ -15,7 +15,7 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     screen.error(callModelRouter.words(e))
   }
   if (!main.enroll()) {
-    return 1
+    return false
   }
   const refused = sessionChoices.resolvePermissions(given, true)
   if (refused != "") {
@@ -31,6 +31,48 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   concurrentSessions.registerSession("headless")
   runnerPorts.chose(target, selector, effortWord, mode, allowed)
   runnerPorts.booted(commandLine.text(given, "model") != null, sovereign)
+  return true
+}
+
+function rows(given: Map<string, string[]>, prompt: string | null, record: string, resumedRun: bool): int uses files, shell, screen, network, clock, random, secrets, memory {
+  if (!booted(given)) {
+    return 1
+  }
+  const sid = transcriptsPaths.sessionIdOf(record)
+  if (sid == null) {
+    screen.error("No conversation could be loaded from: " + record)
+    return 1
+  }
+  ledger.ensured(paths.dirname(gitRoot.style(), record))
+  processState.switchSession(sid)
+  if (resumedRun) {
+    runnerPorts.resumed(sid)
+    runnerRows.resumedAt(claimSession.priorTurnCount(transcriptReader.past(record).history))
+  } else {
+    sessionStart.runSessionStartHooks("new", sid, runnerPorts.state().selector)
+  }
+  runnerPorts.seated(sid, record, (commandLine.text(given, "title") ?? "").trim())
+  runnerRows.arm(sid, commandLine.on(given, "partial"))
+  const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
+  runnerPorts.opened(p)
+  const input = commandLine.text(given, "input") == "rows"
+  if (prompt != null && prompt.trim() != "") {
+    runnerPorts.enqueue({ id: "", kind: "prompt", text: prompt, parts: [dialog.text(prompt)], priority: "" })
+  }
+  if (!input) {
+    runnerPorts.closeInput()
+  }
+  structuredIO.openRows(p, input)
+  const status = turnDriver.drive(p)
+  dapActor.reap()
+  lspActor.reap()
+  return status
+}
+
+function runLaunch(given: Map<string, string[]>): int uses files, shell, screen, network, clock, random, secrets, memory {
+  if (!booted(given)) {
+    return 1
+  }
   let pinned = commandLine.text(given, "sessionId")
   if (pinned == null) {
     pinned = commandLine.text(given, "resume")
