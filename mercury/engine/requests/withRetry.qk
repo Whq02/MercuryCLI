@@ -472,7 +472,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       }
       const subscription = road.kind == "chatgpt"
       const label = prepareTurn.sourceOf(subscription, typed != null).label
-      const line = (fault.status ?? 0) == 429 ? usageLimitWords(fault, label, request.model) : openaiCallModel.refusalWords(fault, label, subscription)
+      const line = (fault.status ?? 0) == 429 ? usageLimitWords(fault, label, request.model, subscription ? "chatgpt-subscription" : "api-key") : openaiCallModel.refusalWords(fault, label, subscription)
       const stayed = busy
       return { ...reply, fault: { ...fault, message: stayed != null && busyRetry.takesBusyLadder(fault) ? openaiCallModel.busyPrefix(line, stayed.waitsMs.length, now - stayed.startedAtMs) : line } }
     }
@@ -528,7 +528,14 @@ function sharedTurnRetries(target: route.Target): bool {
   return target.wire != "anthropic" && (target.family == "openai" || compatChatCallModel.road(target.family) != null)
 }
 
-function usageLimitWords(fault: dialog.Fault, label: string, model: string): string uses files, shell, clock, secrets {
+function usageLimitWords(fault: dialog.Fault, label: string, model: string, source: string): string uses files, shell, network, clock, secrets {
+  const now = clock.now()
+  openaiLimitState.recordOpenaiUsageLimit(fault.retryMs >= 0 ? now + fault.retryMs : null, source, now, fault.retryMs >= 0)
+  const slot = slotSwitch.slotWallAppendix("openai")
+  catalogueOnDemand.readCataloguesForOtherFamilies("openai")
+  const lane = rateLimitMessages.crossFamilyLaneRemedy("openai")
+  providerUsage.refreshProviderUsage(model, "operator")
   const carry = providerUsage.usageCarryProse(providerUsage.usageForProvider("openai", model).carry, clock.now())
-  return `API Error: the ${label} request was refused (${fault.code ?? "http-429"}) \u{2014} ${fault.message}${carry == null ? "" : ` \u{b7} ${carry}`}. ${prompts.USAGE_LIMIT_ADVICE}`
+  const advice = retryAfter.retryBeyondClock(fault.headers, now) != null ? " Pick another model via /model." : ` ${prompts.USAGE_LIMIT_RETURNS}${slot != "" ? slot : prompts.USAGE_LIMIT_OPTIONS}`
+  return `API Error: the ${label} request was refused (${fault.code ?? "http-429"}) \u{2014} ${fault.message}${carry == null ? "" : ` \u{b7} ${carry}`}.${advice}${lane == null ? "" : ` ${lane}`}`
 }
