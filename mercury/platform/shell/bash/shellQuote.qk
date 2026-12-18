@@ -107,7 +107,7 @@ function quoteOne(s: string): string {
     return `'${s}'`
   }
   if (special(s, "\"' ")) {
-    return `"${escapedAll(s, "\"\\$`!")}"`
+    return `"${escapedAll(s, "\"\\$`")}"`
   }
   const specials = "#!\"$&'()*,:;<=>?@[\\]^`{|}"
   let out = ""
