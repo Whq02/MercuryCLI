@@ -244,12 +244,13 @@ function settle(name: string, agent: crew.Agent, status: int, history: dialog.Tu
   }
   crew.settled(agent.id, settledOutcome)
   if (agent.foreground) {
+    runnerRows.taskEnded(agent.id, crew.parentCall(name), tokens, toolUses, now - began, agent.description, settledOutcome.status, crew.outputFile(name), now)
     return
   }
   let notice: crewmateTask.Notification = { taskId: agent.id, description: agent.description, status: settledOutcome.status, error: settledOutcome.error, finalMessage: report, usage: { totalTokens: tokens, toolUses, durationMs: now - began }, toolUseId: agent.toolUseId, outputFile: crew.outputFile(name), worktreePath: agent.worktreePath, worktreeBranch: agent.resumed == true ? "" : agent.worktreeBranch, envelopeBlock: completed && report.trim() != "" && report.length <= cutOutput.CREWMATE_RESULT_CAP_CHARS ? settledOutcome.envelopeWhole : settledOutcome.envelope, structuredBlock, stopReason: settledOutcome.stopReason, statusWord: settledOutcome.statusWord, lastCalls: settledOutcome.lastCalls }
   if (!completed && !schemaFailed) {
     notice.landedWrites = landedWritesOf(history)
   }
-  runnerRows.taskEnded(agent.id, agent.toolUseId, tokens, toolUses, now - began, crewmateTask.summaryOf(notice), settledOutcome.status, crew.outputFile(name), now)
+  runnerRows.taskEnded(agent.id, crew.parentCall(name), tokens, toolUses, now - began, crewmateTask.summaryOf(notice), settledOutcome.status, crew.outputFile(name), now)
   crew.notify(crewmateTask.crewmateNotification(notice))
 }

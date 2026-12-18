@@ -59,6 +59,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - /rewind · /rewind · screen/rewind-picker · on main end to end (lane note)
 - a crewmate launched by the lead, its row, its notice · the Crewmate tool · tools/crewmate, crew · differs: the notice's "changed (observed)" is the path as written, today's is absolute with a "records Mercury observed" block (7048f6e5)
 - a wave run from a monitor: a lead on rows launching, answering, stopping and resuming crewmates · `quicksilver run --input rows --format rows` · daemon/runner/runLaunch.qk, crew.qk · equal on the scripted wave beside today's but for the observed records (7048f6e5)
+- typed records on a brief, a resume or a board post · `payloads` on Crewmate, ResumeCrewmate, CrewBoard · crew/payloads/payloadContracts.qk · equal for declared records; passing on observed ones missing
 - stopping a crewmate · TaskStop with its id or name · tools/task-stop · equal (c0dc5665)
 - a session reopened after its process was lost, with crewmates cut off · `-c` · engine/tasks/local-agent/launchReceipts.qk · equal (ee4383e3)
 - file leases: a crewmate's `leases`, lease_take, lease_list, lease_release, lease_transfer · Crewmate `leases` / the `mercury` MCP tools · crew/leases, integrations/mcp/mercuryServer.qk · equal (01986060, f6de196e): launch refusal, write refusal, the four tools' answers and the receiver's board post beside today's

@@ -1,0 +1,745 @@
+const CREW_PAYLOAD_SCHEMA = 1
+const CREW_PAYLOAD_KINDS = ["changed_symbols", "test_results", "diagnostics", "lease_handoff", "merge_verdict", "cited_source"]
+const COUNT_LIMIT = 8
+const PAYLOAD_BYTES = 8192
+const TOTAL_BYTES = 24576
+const SYMBOL_KINDS = ["function", "method", "constructor", "class", "interface", "type", "enum", "struct", "trait", "namespace", "module", "variable", "constant", "property", "field", "macro"]
+const SYMBOL_ACTIONS = ["added", "removed", "modified", "renamed"]
+const MERGE_STATUSES = ["landed", "set_aside", "merge_blocked"]
+const MERGE_REASONS = ["verify_failed", "verify_timed_out", "diagnostics", "conflicts", "reconcile_failed", "outside_leases", "leased_elsewhere", "target_overlap", "target_moved", "target_busy", "no_target", "lane_unreadable", "interrupted"]
+const MERGE_STAGES = ["fast_forward", "disjoint", "line_merge", "reconciled"]
+const VERIFICATION_STATES = ["verified", "unverified", "diagnostics_clean", "failed", "timed_out"]
+const STAMPED_KEYS = ["origin", "source", "agent"]
+const PASS_ON_FIELDS = "{schema, from: a crewmate's id or name, \"self\" or \"main\", kinds?: the kinds to pass on}"
+const UNDERSTOOD = "this Mercury understands schema 1 with kinds changed_symbols, test_results, diagnostics, lease_handoff, merge_verdict, cited_source"
+const OBSERVED_LEGEND = "records Mercury observed:"
+const MIXED_LEGEND = "records (observed: Mercury recorded it; declared: the sender says so, unchecked):"
+const RELATIVE_ERROR = "write the path relative to the repository root, with no leading / and no .."
+const SHA_ERROR = "write the 64 lowercase hex characters of the file content sha256"
+const COMMIT_ERROR = "write a git commit id, 7 to 64 lowercase hex characters"
+const TREE_ERROR = "write a git tree id, 40 to 64 lowercase hex characters"
+const DIGEST_ERROR = "write 16 to 64 lowercase hex characters of the sha256 of the whole failure message"
+const RANGE_ERROR = "write [firstLine, lastLine], both 1-based"
+const RENDERED_COMMAND = 100
+const CITED_CAP_CHARS = 6000
+const LINE_BREAKS = regex.compile("\\s*[\\r\\n\\u{b}\\f\\u{85}\\u{2028}\\u{2029}]+\\s*", "g")
+
+type Shape =
+  | { kind: "string", min: int, max: int, pattern: string, error: string, relative: bool }
+  | { kind: "int", min: int }
+  | { kind: "true" }
+  | { kind: "bool" }
+  | { kind: "one", value: string }
+  | { kind: "enum", values: string[] }
+  | { kind: "array", of: Shape, min: int, max: int }
+  | { kind: "object", fields: Field[] }
+  | { kind: "range" }
+  | { kind: "either", arms: Shape[] }
+
+type Field = { name: string, shape: Shape, optional: bool, nullable: bool }
+
+type Issue = { path: string, message: string, keys: string[], arms: Issue[][] }
+
+type Written = { ok: bool, reason: string, declared: json.Value[], passedOn: PassOn[] }
+
+type PassOn = { from: string, kinds: string[] }
+
+type Sent = { ok: bool, reason: string, payloads: json.Value[] }
+
+type Lines = { head: string, rows: string[] }
+
+function text(min: int, max: int): Shape {
+  return { kind: "string", min, max, pattern: "", error: "", relative: false }
+}
+
+function hex(pattern: string, error: string): Shape {
+  return { kind: "string", min: -1, max: -1, pattern, error, relative: false }
+}
+
+function relativePath(): Shape {
+  return { kind: "string", min: 1, max: 512, pattern: "", error: RELATIVE_ERROR, relative: true }
+}
+
+function commitId(): Shape {
+  return hex("^[a-f0-9]{7,64}$", COMMIT_ERROR)
+}
+
+function sha256(): Shape {
+  return hex("^[a-f0-9]{64}$", SHA_ERROR)
+}
+
+function count(): Shape {
+  return { kind: "int", min: 0 }
+}
+
+function lineNumber(): Shape {
+  return { kind: "int", min: 1 }
+}
+
+function anyInt(): Shape {
+  return { kind: "int", min: -9007199254740991 }
+}
+
+function list(of: Shape, min: int, max: int): Shape {
+  return { kind: "array", of, min, max }
+}
+
+function need(name: string, shape: Shape): Field {
+  return { name, shape, optional: false, nullable: false }
+}
+
+function may(name: string, shape: Shape): Field {
+  return { name, shape, optional: true, nullable: false }
+}
+
+function orNull(name: string, shape: Shape, optional: bool): Field {
+  return { name, shape, optional, nullable: true }
+}
+
+function head(kind: string): Field[] {
+  return [need("schema", { kind: "one", value: "1" }), need("kind", { kind: "one", value: json.stringify(kind) })]
+}
+
+function symbolShape(): Shape {
+  return { kind: "object", fields: [need("name", text(1, 200)), need("kind", { kind: "enum", values: SYMBOL_KINDS }), need("signature", text(-1, 400)), need("action", { kind: "enum", values: SYMBOL_ACTIONS }), need("lineRange", { kind: "range" }), may("previousName", text(1, 200)), may("previousSignature", text(-1, 400))] }
+}
+
+function bodyShape(kind: string): Shape {
+  if (kind == "changed_symbols") {
+    const file: Shape = { kind: "object", fields: [need("path", relativePath()), orNull("sha256", sha256(), false), may("since", commitId()), need("symbols", list(symbolShape(), -1, 48)), may("omittedSymbols", count())] }
+    return { kind: "object", fields: [...head(kind), may("base", commitId()), need("files", list(file, 1, 32)), may("omittedFiles", count())] }
+  }
+  if (kind == "test_results") {
+    const failure: Shape = { kind: "object", fields: [need("node", text(1, 400)), may("file", text(1, 512)), may("line", lineNumber()), need("message", text(-1, 400)), need("digest", hex("^[a-f0-9]{16,64}$", DIGEST_ERROR))] }
+    return { kind: "object", fields: [
+      ...head(kind), need("runId", text(1, 120)), need("framework", text(1, 40)), need("passed", count()), need("failed", count()), need("skipped", count()), may("errored", count()), orNull("exitCode", anyInt(), true),
+      may("verdict", { kind: "enum", values: ["no-match", "zero-run", "uncollected"] }), may("command", list(text(-1, 400), -1, 64)), orNull("tree", hex("^[a-f0-9]{40,64}$", TREE_ERROR), true), need("failures", list(failure, -1, 20)), may("omittedFailures", count())
+    ] }
+  }
+  if (kind == "diagnostics") {
+    const error: Shape = { kind: "object", fields: [need("path", relativePath()), need("line", lineNumber()), may("code", text(1, 80)), need("message", text(1, 400)), may("source", text(1, 80))] }
+    return { kind: "object", fields: [...head(kind), need("errors", list(error, -1, 40)), may("omittedErrors", count()), may("checked", count()), may("unchecked", list(relativePath(), -1, 16)), may("omittedUnchecked", count())] }
+  }
+  if (kind == "lease_handoff") {
+    return { kind: "object", fields: [...head(kind), need("paths", list(relativePath(), 1, 64)), need("fromAgent", text(1, 160)), need("toAgent", text(1, 160)), orNull("commitSha", commitId(), false)] }
+  }
+  if (kind == "merge_verdict") {
+    const conflict: Shape = { kind: "object", fields: [need("path", relativePath()), may("regions", count())] }
+    const verification: Shape = { kind: "object", fields: [need("state", { kind: "enum", values: VERIFICATION_STATES }), may("command", text(1, 400)), may("started", { kind: "true" }), orNull("exitCode", anyInt(), true), may("durationMs", count()), may("diagnostics", count()), may("checked", count()), may("unchecked", count()), may("outputTail", text(-1, 600))] }
+    return { kind: "object", fields: [
+      ...head(kind), need("laneId", text(1, 160)), need("status", { kind: "enum", values: MERGE_STATUSES }), may("reason", { kind: "enum", values: MERGE_REASONS }), may("target", text(1, 200)), may("baseSha", commitId()), may("laneTip", commitId()), may("commitSha", commitId()),
+      may("laneBranch", text(1, 200)), may("stage", { kind: "enum", values: MERGE_STAGES }), may("conflicts", list(conflict, -1, 64)), may("omittedConflicts", count()), may("paths", list(relativePath(), -1, 64)), may("omittedPaths", count()), may("verification", verification),
+      may("reconciler", { kind: "object", fields: [need("ran", { kind: "bool" })] }), may("waitedMs", count()), may("next", text(1, 300))
+    ] }
+  }
+  const resolved: Shape = { kind: "object", fields: [need("path", text(1, 512)), need("lineRange", { kind: "range" }), need("sha256", sha256()), need("text", text(-1, 2424)), may("omittedLines", count()), may("changedSince", { kind: "true" })] }
+  const unresolved: Shape = { kind: "object", fields: [need("path", text(1, 512)), need("lineRange", { kind: "range" }), need("unresolved", text(1, 200))] }
+  return { kind: "object", fields: [...head(kind), need("citations", list({ kind: "either", arms: [resolved, unresolved] }, 1, 12)), may("omittedCitations", count())] }
+}
+
+function passOnShape(): Shape {
+  return { kind: "object", fields: [need("schema", { kind: "one", value: "1" }), need("from", text(1, 160)), may("kinds", list({ kind: "enum", values: CREW_PAYLOAD_KINDS }, 1, 6))] }
+}
+
+function received(value: json.Value, present: bool): string {
+  if (!present) {
+    return "undefined"
+  }
+  if (value == null) {
+    return "null"
+  }
+  return match (value.kind) {
+    "bool" => "boolean",
+    "int" => "number",
+    "decimal" => "number",
+    "string" => "string",
+    "list" => "array",
+    _ => "object"
+  }
+}
+
+function units(written: string): int {
+  let total = 0
+  for (const each of written) {
+    total += each.codePointAt(0) > 0xffff ? 2 : 1
+  }
+  return total
+}
+
+function plain(path: string, message: string): Issue {
+  return { path, message, keys: [], arms: [] }
+}
+
+function relativeOk(path: string): bool {
+  if (path.startsWith("/")) {
+    return false
+  }
+  if (path.length >= 3 && path[1] == ":" && (path[2] == "/" || path[2] == "\\") && ((path[0] >= "a" && path[0] <= "z") || (path[0] >= "A" && path[0] <= "Z"))) {
+    return false
+  }
+  return !path.split("\\").join("/").split("/").includes("..")
+}
+
+function check(shape: Shape, value: json.Value, present: bool, at: string, mut issues: Issue[]) {
+  switch (shape.kind) {
+    case "string": {
+      if (!present || value == null || value.kind != "string") {
+        issues.push(plain(at, `Invalid input: expected string, received ${received(value, present)}`))
+        return
+      }
+      const size = units(value.string)
+      if (shape.min >= 0 && size < shape.min) {
+        issues.push(plain(at, `Too small: expected string to have >=${shape.min} characters`))
+      }
+      if (shape.max >= 0 && size > shape.max) {
+        issues.push(plain(at, `Too big: expected string to have <=${shape.max} characters`))
+      }
+      if (shape.pattern != "") {
+        const re = regex.compile(shape.pattern, "") catch {
+          return
+        }
+        if (!regex.test(re, value.string)) {
+          issues.push(plain(at, shape.error))
+        }
+      }
+      if (shape.relative && !relativeOk(value.string)) {
+        issues.push(plain(at, shape.error))
+      }
+      return
+    }
+    case "int": {
+      if (present && value != null && value.kind == "decimal") {
+        issues.push(plain(at, "Invalid input: expected int, received number"))
+        return
+      }
+      if (!present || value == null || value.kind != "int") {
+        issues.push(plain(at, `Invalid input: expected number, received ${received(value, present)}`))
+        return
+      }
+      if (value.int < shape.min) {
+        issues.push(plain(at, `Too small: expected number to be >=${shape.min}`))
+      }
+      return
+    }
+    case "true": {
+      if (!present || value == null || value.kind != "bool" || !value.bool) {
+        issues.push(plain(at, "Invalid input: expected true"))
+      }
+      return
+    }
+    case "bool": {
+      if (!present || value == null || value.kind != "bool") {
+        issues.push(plain(at, `Invalid input: expected boolean, received ${received(value, present)}`))
+      }
+      return
+    }
+    case "one": {
+      if (!present || json.stringify(value) != shape.value) {
+        issues.push(plain(at, `Invalid input: expected ${shape.value}`))
+      }
+      return
+    }
+    case "enum": {
+      if (!present || value == null || value.kind != "string" || !shape.values.includes(value.string)) {
+        issues.push(plain(at, `Invalid option: expected one of ${shape.values.map(each => json.stringify(each)).join("|")}`))
+      }
+      return
+    }
+    case "array": {
+      if (!present || value == null || value.kind != "list") {
+        issues.push(plain(at, `Invalid input: expected array, received ${received(value, present)}`))
+        return
+      }
+      for (let i = 0; i < value.list.length; i += 1) {
+        check(shape.of, value.list[i], true, `${at}[${i}]`, issues)
+      }
+      if (shape.min >= 0 && value.list.length < shape.min) {
+        issues.push(plain(at, `Too small: expected array to have >=${shape.min} items`))
+      }
+      if (shape.max >= 0 && value.list.length > shape.max) {
+        issues.push(plain(at, `Too big: expected array to have <=${shape.max} items`))
+      }
+      return
+    }
+    case "range": {
+      if (!present || value == null || value.kind != "list" || value.list.length != 2) {
+        issues.push(plain(at, RANGE_ERROR))
+        return
+      }
+      check(lineNumber(), value.list[0], true, `${at}[0]`, issues)
+      check(lineNumber(), value.list[1], true, `${at}[1]`, issues)
+      return
+    }
+    case "either": {
+      let arms: Issue[][] = []
+      for (const arm of shape.arms) {
+        let found: Issue[] = []
+        check(arm, value, present, at, found)
+        if (found.length == 0) {
+          return
+        }
+        arms.push(found)
+      }
+      issues.push({ path: at, message: "Invalid input", keys: [], arms })
+      return
+    }
+    case "object": {
+      if (!present || value == null || value.kind != "map") {
+        issues.push(plain(at, `Invalid input: expected object, received ${received(value, present)}`))
+        return
+      }
+      let known: string[] = []
+      for (const field of shape.fields) {
+        known.push(field.name)
+        const has = value.map.has(field.name)
+        const held = value.map.get(field.name) ?? null
+        if (!has && field.optional) {
+          continue
+        }
+        if (has && held == null && field.nullable) {
+          continue
+        }
+        check(field.shape, held, has, `${at}.${field.name}`, issues)
+      }
+      let extra: string[] = []
+      for (const key of value.map.keys()) {
+        if (!known.includes(key)) {
+          extra.push(key)
+        }
+      }
+      if (extra.length > 0) {
+        issues.push({ path: at, message: "", keys: extra, arms: [] })
+      }
+      return
+    }
+  }
+}
+
+function issueWords(issue: Issue): string {
+  if (issue.keys.length > 0) {
+    const stamped = issue.keys.filter(key => STAMPED_KEYS.includes(key))
+    const unknown = issue.keys.filter(key => !STAMPED_KEYS.includes(key))
+    let words: string[] = []
+    if (stamped.length > 0) {
+      words.push(`${stamped.map(key => `${issue.path}.${key}`).join(" and ")}: remove ${stamped.length == 1 ? "it" : "them"}; Mercury stamps origin itself, and a payload you write is recorded as declared`)
+    }
+    if (unknown.length > 0) {
+      words.push(`${unknown.map(key => `${issue.path}.${key}`).join(", ")}: not a field of this kind; remove ${unknown.length == 1 ? "it" : "them"}`)
+    }
+    return words.join("; ")
+  }
+  if (issue.arms.length > 0) {
+    let nearest = issue.arms[0]
+    for (const arm of issue.arms) {
+      if (arm.length < nearest.length) {
+        nearest = arm
+      }
+    }
+    return nearest.slice(0, 3).map(inner => issueWords(inner)).join("; ")
+  }
+  return `${issue.path}: ${issue.message}`
+}
+
+function ordered(shape: Shape, value: json.Value): json.Value {
+  if (value == null) {
+    return null
+  }
+  if (shape.kind == "object" && value.kind == "map") {
+    let out: Map<string, json.Value> = new Map()
+    for (const field of shape.fields) {
+      if (value.map.has(field.name)) {
+        out.set(field.name, ordered(field.shape, value.map.get(field.name) ?? null))
+      }
+    }
+    return { kind: "map", map: out }
+  }
+  if (shape.kind == "array" && value.kind == "list") {
+    const of = shape.of
+    return { kind: "list", list: value.list.map(each => ordered(of, each)) }
+  }
+  if (shape.kind == "either" && value.kind == "map") {
+    for (const arm of shape.arms) {
+      let found: Issue[] = []
+      check(arm, value, true, "", found)
+      if (found.length == 0) {
+        return ordered(arm, value)
+      }
+    }
+  }
+  return value
+}
+
+function spelled(value: json.Value, present: bool): string {
+  return present ? json.stringify(value) : "missing"
+}
+
+function parseCrewPayloadBody(where: string, value: json.Value): Written {
+  if (value == null || value.kind != "map") {
+    return { ok: false, reason: `${where}: write an object {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}; ${UNDERSTOOD}`, declared: [], passedOn: [] }
+  }
+  const schema = value.map.get("schema") ?? null
+  if (schema == null || schema.kind != "int" || schema.int != CREW_PAYLOAD_SCHEMA) {
+    return { ok: false, reason: `${where}.schema is ${spelled(schema, value.map.has("schema"))}; ${UNDERSTOOD}. Resend it as schema ${CREW_PAYLOAD_SCHEMA}, or put what it cannot hold in the message text`, declared: [], passedOn: [] }
+  }
+  const kind = value.map.get("kind") ?? null
+  if (kind == null || kind.kind != "string" || !CREW_PAYLOAD_KINDS.includes(kind.string)) {
+    return { ok: false, reason: `${where}.kind is ${spelled(kind, value.map.has("kind"))}; ${UNDERSTOOD}. Use one of those kinds, or put the rest in the message text`, declared: [], passedOn: [] }
+  }
+  const shape = bodyShape(kind.string)
+  let issues: Issue[] = []
+  check(shape, value, true, where, issues)
+  if (issues.length > 0) {
+    return { ok: false, reason: `${issues.slice(0, 6).map(issue => issueWords(issue)).join("; ")}. ${kind.string} takes ${kindFields(kind.string)}`, declared: [], passedOn: [] }
+  }
+  return { ok: true, reason: "", declared: [ordered(shape, value)], passedOn: [] }
+}
+
+function kindFields(kind: string): string {
+  return match (kind) {
+    "changed_symbols" => "{files: [{path, sha256, symbols: [{name, kind, signature, action: added|removed|modified|renamed, lineRange: [first, last], previousName?, previousSignature?}]}], base?}",
+    "test_results" => "{runId, framework, passed, failed, skipped, failures: [{node, file?, line?, message, digest}], errored?, exitCode?, verdict?, command?, tree?}",
+    "diagnostics" => "{errors: [{path, line, code?, message, source?}], checked?, unchecked?, omittedUnchecked?}",
+    "lease_handoff" => "{paths, fromAgent, toAgent, commitSha}",
+    "merge_verdict" => "{laneId, status: landed|set_aside|merge_blocked, reason?, target?, baseSha?, laneTip?, commitSha?, laneBranch?, stage?, conflicts?: [{path, regions?}], paths?, verification?: {state: verified|unverified|diagnostics_clean|failed|timed_out, command?, started?, exitCode?, durationMs?, diagnostics?, checked?, unchecked?}, next?}",
+    _ => "{citations: [{path, lineRange: [first, last], sha256, text, changedSince?: true} or {path, lineRange, unresolved}]}"
+  }
+}
+
+function crewPayloadLimitRefusal(payloads: json.Value[], where: string): string {
+  if (payloads.length > COUNT_LIMIT) {
+    return `${where} holds ${payloads.length} records; the limit is ${COUNT_LIMIT} per post or message. Send the rest in a second one`
+  }
+  let total = 0
+  for (let index = 0; index < payloads.length; index += 1) {
+    const bytes = json.stringify(payloads[index]).length
+    if (bytes > PAYLOAD_BYTES) {
+      return `${where}[${index}] is ${bytes} bytes as JSON; the limit is ${PAYLOAD_BYTES} bytes per record. Keep the entries the receiver must act on and count the rest in its omitted field`
+    }
+    total += bytes
+  }
+  return total > TOTAL_BYTES ? `${where} is ${total} bytes as JSON; the limit is ${TOTAL_BYTES} bytes per post or message. Send fewer records, or split them over two` : ""
+}
+
+function stamped(body: json.Value, origin: string): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  if (body != null && body.kind == "map") {
+    for (const [key, value] of body.map) {
+      out.set(key, value)
+    }
+  }
+  out.set("origin", { kind: "string", string: origin })
+  return { kind: "map", map: out }
+}
+
+function refused(reason: string): Written {
+  return { ok: false, reason, declared: [], passedOn: [] }
+}
+
+function writtenPayloads(input: json.Value, where: string): Written {
+  if (input == null) {
+    return { ok: true, reason: "", declared: [], passedOn: [] }
+  }
+  if (input.kind != "list") {
+    return refused(`${where}: write an array of records, each {schema: ${CREW_PAYLOAD_SCHEMA}, kind, ...}`)
+  }
+  if (input.list.length > COUNT_LIMIT) {
+    return refused(`${where} holds ${input.list.length} records; the limit is ${COUNT_LIMIT} per post or message. Send the rest in a second one`)
+  }
+  let declared: json.Value[] = []
+  let passedOn: PassOn[] = []
+  for (let index = 0; index < input.list.length; index += 1) {
+    const at = `${where}[${index}]`
+    const written = input.list[index]
+    let value = written
+    if (written != null && written.kind == "string") {
+      value = json.parse(written.string) catch {
+        return refused(`${at}: write one JSON object as text, {"schema": ${CREW_PAYLOAD_SCHEMA}, "kind": \u{2026}}; ${UNDERSTOOD}`)
+      }
+      if (value == null || value.kind != "map") {
+        return refused(`${at}: write one JSON object as text, {"schema": ${CREW_PAYLOAD_SCHEMA}, "kind": \u{2026}}; ${UNDERSTOOD}`)
+      }
+    }
+    if (value != null && value.kind == "map" && json.stringify(value.map.get("schema") ?? null) == "1" && !value.map.has("kind") && value.map.has("from")) {
+      let issues: Issue[] = []
+      check(passOnShape(), value, true, at, issues)
+      if (issues.length > 0) {
+        return refused(`${issues.slice(0, 4).map(issue => issueWords(issue)).join("; ")}. A pass-on takes ${PASS_ON_FIELDS}`)
+      }
+      let kinds: string[] = []
+      for (const each of wirecore.list(value, "kinds")) {
+        if (each != null && each.kind == "string") {
+          kinds.push(each.string)
+        }
+      }
+      passedOn.push({ from: wirecore.text(value, "from"), kinds })
+      continue
+    }
+    const parsed = parseCrewPayloadBody(at, value)
+    if (!parsed.ok) {
+      return parsed
+    }
+    declared.push(stamped(parsed.declared[0], "declared"))
+  }
+  const over = crewPayloadLimitRefusal(declared, where)
+  return over == "" ? { ok: true, reason: "", declared, passedOn } : refused(over)
+}
+
+function kindOf(payload: json.Value): string {
+  return wirecore.text(payload, "kind")
+}
+
+function sentPayloads(input: json.Value, seat: string, where: string): Sent {
+  const written = writtenPayloads(input, where)
+  if (!written.ok) {
+    return { ok: false, reason: written.reason, payloads: [] }
+  }
+  let passed: json.Value[] = []
+  if (written.passedOn.length > 0) {
+    return { ok: false, reason: prompts.CREW_PASS_ON_NOT_YET, payloads: [] }
+  }
+  for (const reference of written.passedOn) {
+    const agentId = reference.from == "self" ? (seat == "" ? boardStore.LEAD : crew.agentOf(seat)) : reference.from.toLowerCase() == boardStore.LEAD ? boardStore.LEAD : crew.addressed(reference.from) == "" ? "" : crew.agentOf(crew.addressed(reference.from))
+    if (agentId == "") {
+      return { ok: false, reason: `${where}: no crewmate "${reference.from}" is known here; write a crewmate's id or launch name, "self" or "main"`, payloads: [] }
+    }
+    const held = observedPayloads.passedOnRecordsOf(agentId)
+    const wanted = reference.kinds.length == 0 ? held : held.filter(record => reference.kinds.includes(kindOf(record)))
+    if (wanted.length == 0) {
+      let kinds: string[] = []
+      for (const record of held) {
+        if (!kinds.includes(kindOf(record))) {
+          kinds.push(kindOf(record))
+        }
+      }
+      const holds = held.length == 0 ? "a record exists once that agent has written a file, run the Test tool or had a language-server report" : `it holds ${kinds.join(", ")}`
+      return { ok: false, reason: `${where}: Mercury holds no observed ${reference.kinds.length == 0 ? "record" : reference.kinds.join(" or ")} of ${reference.from}; ${holds}. Write the facts as records of your own, which arrive as declared, or put them in the message`, payloads: [] }
+    }
+    passed = passed.concat(wanted)
+  }
+  const payloads = written.declared.concat(passed)
+  const over = crewPayloadLimitRefusal(payloads, where)
+  if (over == "") {
+    return { ok: true, reason: "", payloads }
+  }
+  return { ok: false, reason: passed.length == 0 ? over : `${over}. ${passed.length} of them are passed on; "kinds" on the from entry narrows them`, payloads: [] }
+}
+
+function short(hexText: string, length: int): string {
+  return hexText.slice(0, length)
+}
+
+function more(omitted: int, noun: string): string[] {
+  return omitted > 0 ? [`  \u{2026} ${omitted} more ${noun}`] : []
+}
+
+function num(v: json.Value, key: string): int {
+  const found = wirecore.at(v, key)
+  return found != null && found.kind == "int" ? found.int : 0
+}
+
+function has(v: json.Value, key: string): bool {
+  return v != null && v.kind == "map" && v.map.has(key) && v.map.get(key) != null
+}
+
+function strings(v: json.Value, key: string): string[] {
+  let out: string[] = []
+  for (const each of wirecore.list(v, key)) {
+    if (each != null && each.kind == "string") {
+      out.push(each.string)
+    }
+  }
+  return out
+}
+
+function sigil(action: string): string {
+  return action == "added" ? "+" : action == "removed" ? "-" : action == "modified" ? "~" : ">"
+}
+
+function unverifiedWords(command: string, started: bool): string {
+  return `unverified: ${command} ${started ? "did not finish" : "did not run"}`
+}
+
+function bodyLines(payload: json.Value): Lines {
+  const kind = kindOf(payload)
+  const declared = wirecore.text(payload, "origin") == "declared"
+  if (kind == "changed_symbols") {
+    let rows: string[] = []
+    for (const file of wirecore.list(payload, "files")) {
+      const symbols = wirecore.list(file, "symbols")
+      const omitted = num(file, "omittedSymbols")
+      const total = symbols.length + omitted
+      const names = declared && symbols.length > 0 && symbols.length <= 3 && omitted == 0 ? `: ${symbols.map(entry => `${sigil(wirecore.text(entry, "action"))} ${wirecore.text(entry, "name")}`).join(", ")}` : ""
+      rows.push(`  ${wirecore.text(file, "path")} ${has(file, "sha256") ? `sha256 ${short(wirecore.text(file, "sha256"), 12)}` : "deleted"}${has(file, "since") ? ` since ${short(wirecore.text(file, "since"), 10)}` : ""} (${total} ${total == 1 ? "symbol" : "symbols"}${names})`)
+    }
+    return { head: has(payload, "base") ? `since ${short(wirecore.text(payload, "base"), 10)}` : "", rows: rows.concat(more(num(payload, "omittedFiles"), "files")) }
+  }
+  if (kind == "test_results") {
+    let facts = [`${wirecore.text(payload, "framework")}: ${num(payload, "passed")} passed, ${num(payload, "failed")} failed, ${num(payload, "skipped")} skipped${num(payload, "errored") > 0 ? `, ${num(payload, "errored")} errored` : ""}`]
+    if (has(payload, "verdict")) {
+      facts.push(wirecore.text(payload, "verdict"))
+    }
+    if (payload != null && payload.kind == "map" && payload.map.has("exitCode")) {
+      facts.push(`exit ${has(payload, "exitCode") ? `${num(payload, "exitCode")}` : "none"}`)
+    }
+    if (has(payload, "tree")) {
+      facts.push(`tree ${short(wirecore.text(payload, "tree"), 10)}`)
+    }
+    const command = strings(payload, "command").join(" ")
+    if (has(payload, "command") && command.length <= RENDERED_COMMAND) {
+      facts.push(`ran ${command}`)
+    }
+    const runId = wirecore.text(payload, "runId")
+    const named = !declared && strings(payload, "source").some(ref => ref.endsWith(`/${runId}`))
+    let rows: string[] = []
+    for (const failure of wirecore.list(payload, "failures")) {
+      rows.push(`  FAIL ${wirecore.text(failure, "node")}${has(failure, "file") ? ` (${wirecore.text(failure, "file")}${has(failure, "line") ? `:${num(failure, "line")}` : ""})` : ""}: ${wirecore.text(failure, "message")}`)
+    }
+    return { head: `${named ? "" : `${runId} `}${facts.join("; ")}`, rows: rows.concat(more(num(payload, "omittedFailures"), "failures")) }
+  }
+  if (kind == "diagnostics") {
+    const errors = wirecore.list(payload, "errors")
+    const total = errors.length + num(payload, "omittedErrors")
+    const unchecked = strings(payload, "unchecked")
+    const unreported = unchecked.length + num(payload, "omittedUnchecked")
+    const checked = num(payload, "checked")
+    const report = unreported == 0 ? "" : `; no language-server report for ${unchecked.length > 0 ? `${unchecked.join(", ")}${num(payload, "omittedUnchecked") > 0 ? ` and ${num(payload, "omittedUnchecked")} more` : ""}` : `${unreported} changed ${unreported == 1 ? "file" : "files"}`}`
+    let rows: string[] = []
+    for (const error of errors) {
+      rows.push(`  ${wirecore.text(error, "path")}:${num(error, "line")}${has(error, "code") ? ` ${wirecore.text(error, "code")}` : ""}${has(error, "source") ? ` (${wirecore.text(error, "source")})` : ""}: ${wirecore.text(error, "message")}`)
+    }
+    return { head: `${total} ${total == 1 ? "error" : "errors"}${has(payload, "checked") ? ` in ${checked} checked ${checked == 1 ? "file" : "files"}` : ""}${report}`, rows: rows.concat(more(num(payload, "omittedErrors"), "errors")) }
+  }
+  if (kind == "lease_handoff") {
+    return { head: `${wirecore.text(payload, "fromAgent")} -> ${wirecore.text(payload, "toAgent")}${has(payload, "commitSha") ? ` at ${short(wirecore.text(payload, "commitSha"), 10)}` : ""}: ${strings(payload, "paths").join(", ")}`, rows: [] }
+  }
+  if (kind == "cited_source") {
+    let rows: string[] = []
+    let any = false
+    for (const cited of wirecore.list(payload, "citations")) {
+      if (has(cited, "unresolved")) {
+        continue
+      }
+      any = true
+      const range = wirecore.list(cited, "lineRange")
+      const first = range.length > 0 && range[0] != null && range[0].kind == "int" ? range[0].int : 0
+      const last = range.length > 1 && range[1] != null && range[1].kind == "int" ? range[1].int : first
+      rows.push(`  ${wirecore.text(cited, "path")}:${first}${last == first ? "" : `-${last}`} sha256 ${short(wirecore.text(cited, "sha256"), 12)}${has(cited, "changedSince") ? " (the file has changed since these lines were taken)" : ""}`)
+      const lines = wirecore.text(cited, "text").split("\n")
+      for (let i = 0; i < lines.length; i += 1) {
+        rows.push(`    ${first + i}| ${lines[i]}`)
+      }
+      for (const row of more(num(cited, "omittedLines"), "lines")) {
+        rows.push(`  ${row}`)
+      }
+    }
+    if (!any) {
+      return { head: "", rows: [] }
+    }
+    rows = rows.concat(more(num(payload, "omittedCitations"), "citations"))
+    return { head: "", rows: cutOutput.cutForModel(rows.join("\n"), CITED_CAP_CHARS, 1.0, "citations").split("\n") }
+  }
+  const verification = wirecore.at(payload, "verification")
+  const checked = num(verification, "checked")
+  const covered = has(verification, "checked") ? ` in ${checked} of ${checked + num(verification, "unchecked")} changed files` : ""
+  const state = wirecore.text(verification, "state")
+  let headParts = [`${wirecore.text(payload, "laneId")} ${wirecore.text(payload, "status")}${has(payload, "reason") ? ` ${wirecore.text(payload, "reason")}` : ""}${has(payload, "commitSha") ? ` ${short(wirecore.text(payload, "commitSha"), 10)}` : ""}${has(payload, "target") ? ` on ${wirecore.text(payload, "target")}` : ""}${has(payload, "stage") ? ` (${wirecore.text(payload, "stage")})` : ""}`]
+  if (verification != null) {
+    if (state == "diagnostics_clean") {
+      headParts.push(`diagnostics clean${covered} (no verify command)`)
+    } else if (state == "unverified" && has(verification, "command")) {
+      headParts.push(unverifiedWords(wirecore.text(verification, "command"), has(verification, "started")))
+    } else {
+      const exit = verification.kind == "map" && verification.map.has("exitCode") ? `: exit ${has(verification, "exitCode") ? `${num(verification, "exitCode")}` : "none"}` : ""
+      headParts.push(`${state}${has(verification, "command") ? ` by ${wirecore.text(verification, "command")}` : ""}${exit}${has(verification, "durationMs") ? ` in ${num(verification, "durationMs")}ms` : ""}${has(verification, "diagnostics") ? `, ${num(verification, "diagnostics")} diagnostics${covered}` : ""}`)
+    }
+  }
+  const ran = wirecore.at(wirecore.at(payload, "reconciler"), "ran")
+  if (ran != null && ran.kind == "bool" && ran.bool) {
+    headParts.push("a reconciler round ran")
+  }
+  if (has(payload, "laneBranch")) {
+    headParts.push(`work kept on ${wirecore.text(payload, "laneBranch")}${has(payload, "laneTip") ? ` at ${short(wirecore.text(payload, "laneTip"), 10)}` : ""}`)
+  }
+  if (has(payload, "next")) {
+    headParts.push(`next: ${wirecore.text(payload, "next")}`)
+  }
+  let rows: string[] = []
+  for (const conflict of wirecore.list(payload, "conflicts")) {
+    rows.push(`  conflict ${wirecore.text(conflict, "path")}${has(conflict, "regions") ? ` (${num(conflict, "regions")} ${num(conflict, "regions") == 1 ? "region" : "regions"})` : ""}`)
+  }
+  rows = rows.concat(more(num(payload, "omittedConflicts"), "conflicts"))
+  const paths = strings(payload, "paths")
+  if (paths.length > 0) {
+    rows.push(`  paths: ${paths.join(", ")}${num(payload, "omittedPaths") > 0 ? ` and ${num(payload, "omittedPaths")} more` : ""}`)
+  }
+  const tail = wirecore.text(verification, "outputTail")
+  if (tail != "") {
+    for (const line of tail.split("\n")) {
+      rows.push(`  | ${line}`)
+    }
+  }
+  return { head: headParts.join("; "), rows }
+}
+
+function onOneRow(written: string): string {
+  return crewFrames.proseForCaller(regex.replace(LINE_BREAKS, written, " "))
+}
+
+function renderCrewPayload(payload: json.Value): string | null {
+  const lines = bodyLines(payload)
+  const kind = kindOf(payload)
+  if (kind == "cited_source" && lines.rows.length == 0) {
+    return null
+  }
+  const source = strings(payload, "source")
+  const stamp = wirecore.text(payload, "origin") == "observed" ? `observed ${regex.replace(LINE_BREAKS, source.length == 0 ? "" : source[source.length - 1], " ")}${source.length > 1 ? ` +${source.length - 1}` : ""}` : "declared"
+  return [`[${kind} ${stamp}]${lines.head == "" ? "" : ` ${onOneRow(lines.head)}`}`, ...lines.rows.map(row => onOneRow(row))].join("\n")
+}
+
+function agentOf(payload: json.Value): string {
+  return wirecore.text(payload, "origin") == "observed" ? wirecore.text(payload, "agent") : ""
+}
+
+function renderCrewPayloads(payloads: json.Value[]): string {
+  const own = payloads.filter(payload => agentOf(payload) == "")
+  let lines: string[] = []
+  let renderedOwn: string[] = []
+  for (const payload of own) {
+    const rendered = renderCrewPayload(payload)
+    if (rendered != null) {
+      renderedOwn.push(rendered)
+    }
+  }
+  if (renderedOwn.length > 0) {
+    lines.push(own.every(payload => wirecore.text(payload, "origin") == "observed") ? OBSERVED_LEGEND : MIXED_LEGEND)
+    lines = lines.concat(renderedOwn)
+  }
+  let agents: string[] = []
+  for (const payload of payloads) {
+    const agent = agentOf(payload)
+    if (agent != "" && !agents.includes(agent)) {
+      agents.push(agent)
+    }
+  }
+  for (const agent of agents) {
+    let blocks: string[] = []
+    for (const payload of payloads) {
+      if (agentOf(payload) == agent) {
+        const rendered = renderCrewPayload(payload)
+        if (rendered != null) {
+          blocks.push(rendered)
+        }
+      }
+    }
+    if (blocks.length > 0) {
+      lines.push(prompts.crewPayloadsObservedOf(agent))
+      lines = lines.concat(blocks)
+    }
+  }
+  return lines.join("\n")
+}
+
+function messageWithPayloads(message: string, payloads: json.Value[]): string {
+  const prose = crewFrames.proseForCaller(message)
+  return payloads.length == 0 ? prose : `${prose}\n${renderCrewPayloads(payloads)}`
+}

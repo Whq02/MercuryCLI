@@ -210,7 +210,7 @@ function swarmPayloadNotice(byAgent: string, toAgents: string[], text: string, p
     return false
   }
   try {
-    const receipt = post({ agent: poster.agent, name: poster.name }, { ...emptyPost(`payloads:${hash.sha256Hex(json.stringify({ seated, payloads })).slice(0, 40)}`, "result", text), taskId: seated[0], mentions: names, payloads }, false)
+    const receipt = post({ agent: poster.agent, name: poster.name }, { ...emptyPost(`payloads:${hash.sha256Hex(json.stringify({ seated, payloads })).slice(0, 40)}`, "result", text), taskId: seated[0], mentions: names, payloads: payloads.map(each => wirecore.parse(json.stringify(each))) }, false)
     if (!receipt.ok) {
       debugLog.logForDebugging(`crew board: the payload notice for ${seated.join(", ")} was not posted: ${receipt.reason}`, "error")
     }

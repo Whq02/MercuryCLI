@@ -3,7 +3,6 @@ const WAIT = 200
 type Input = {
   description: string,
   prompt: string,
-  payloads?: string[],
   crewmate_type?: string,
   model?: string,
   effort?: string,
@@ -49,9 +48,6 @@ function prelaunch(part: dialog.Part, target: route.Target, allowed: bool) uses 
 }
 
 function notYet(input: Input): string uses files, shell {
-  if (input.payloads != null && input.payloads.length > 0) {
-    return "payloads"
-  }
   if (input.merge_back == true || (input.isolation == "worktree" && input.merge_back == null && foldAuto())) {
     return "merge_back"
   }
@@ -90,6 +86,11 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   if (missing != "") {
     fail tools.Refused { why: prompts.crewmateParamNotYet(missing) }
   }
+  const brief = payloadContracts.sentPayloads(wirecore.at(given, "payloads"), "", "payloads")
+  if (!brief.ok) {
+    fail tools.Refused { why: prompts.crewmateDispatchRefused(brief.reason) }
+  }
+  const prompt = payloadContracts.messageWithPayloads(input.prompt, brief.payloads)
   const asking = input.crewmate_type ?? ""
   const kind = asking == "" ? crewmate.MERCURY_CREW_AGENT_TYPE : asking
   const standing = permissionDoor.toolPermissionContext()
@@ -194,7 +195,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   if (first) {
     boardSeam.notice(boardStore.LEAD, boardStore.LEAD, "launched", prompts.BOARD_SWARM_LAUNCHED, "", "")
   }
-  crew.begin(name, input.prompt)
+  crew.begin(name, prompt)
   boardSeam.saved()
   const stepped = on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.effort == "" ? { model: on.selector, name: shown, asked: on.adjustedFrom } : { model: on.selector, name: shown, asked: on.adjustedFrom, sent: on.effort })
   const note = [prompts.crewmateEngineNote(routeLaw.providerDisplayName(on.target.family), on.selector), stepped].filter(line => line != "").join("\n")

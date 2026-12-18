@@ -2588,9 +2588,9 @@ function crewmateNoType(kind: string, offered: string): string { return `No crew
 
 const CREWMATE_NAME_ADDRESSABLE = "A crewmate name must be addressable on the crew board and by ResumeCrewmate: it cannot contain \"@\" or be \"*\"."
 
-function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "payloads" ? "crew/payloads" : param == "merge_back" ? "crew/fold" : param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
+function crewmateParamNotYet(param: string): string { return `${param} is not built yet \u{2014} waits for ${param == "merge_back" ? "crew/fold" : param == "review_receipt" ? "tools/crewmate/reviewerPolicy" : "tools/structured-output/schemaBound"}` }
 
-const CREW_PAYLOADS_NOT_YET = "payloads are not built yet \u{2014} waits for crew/payloads"
+const CREW_PASS_ON_NOT_YET = "passing on what Mercury observed of an agent is not built yet \u{2014} waits for crew/agent-results/observedLedger; declare the records yourself, or put the facts in the message"
 
 const BOARD_BAD_INPUT = "pass one JSON object with the fields CrewBoard lists"
 
@@ -2673,6 +2673,8 @@ function crewmateCwdMissing(spelling: string, session: string): string { return 
 function crewmateCwdNotFolder(spelling: string): string { return `cwd is not a folder: ${spelling}` }
 
 function crewmateCwdAsk(dir: string): string { return `Allow the crewmate to start in ${dir}, outside this session's starting folder?` }
+
+function crewmateDispatchRefused(reason: string): string { return `Crewmate dispatch refused: ${reason}. Nothing was launched.` }
 
 function crewmateCwdReason(dir: string): string { return `The crewmate would start in ${dir}` }
 function browserSecretNotRegistered(ref: string, variable: string, file: string): string { return `secret ${ref} is not registered \u{2014} set ${variable}, or add "${ref}" to ${file} (owner-only file mode)` }

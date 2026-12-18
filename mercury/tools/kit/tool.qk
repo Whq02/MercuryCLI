@@ -11,6 +11,7 @@ type Tool = {
   promptFor?: ((model: string) => string uses files, shell, clock fails FileError | ShellError),
   inputSchema?: (() => string uses files, shell fails FileError | ShellError),
   parseSchema?: string,
+  payloadRecords?: bool,
   enabled?: (() => bool uses files, shell, secrets fails FileError | ShellError),
   enabledFor?: ((model: string) => bool uses files, shell, clock fails FileError | ShellError),
   deferred?: bool,
@@ -61,7 +62,8 @@ function shape(t: Tool): string uses files, shell fails FileError | ShellError {
 }
 
 function parsing(t: Tool): string uses files, shell fails FileError | ShellError {
-  return t.parseSchema ?? shape(t)
+  const read = t.parseSchema ?? shape(t)
+  return t.payloadRecords == true ? payloadSchema.widened(read) : read
 }
 
 function readsOnly(t: Tool, given: json.Value, seat: string): bool uses files, shell, clock, random, screen {

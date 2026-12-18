@@ -13,7 +13,7 @@ type Crew = { name: string, target: route.Target, selector: string, allowed: boo
 type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, phase?: string, streamed?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
 type Told = { outcome: "queued" | "resumed" | "refused", detail: string }
-type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, resumed?: bool, output?: string }
+type Agent = { id: string, name: string, description: string, agentType: string, outputSchema: string, schemaMode: string, worktreePath: string, worktreeBranch: string, gitRoot: string, background: bool, toolUseId: string, began: int, turnBegan: int, team: string, captain: bool, foreground: bool, status: string, stopReason: string, leases?: string[], strictLeases?: bool, resumed?: bool, output?: string, rowCallId?: string }
 type Outcome = { status: "completed" | "failed" | "stopped", report: string, error: string, tokens: int, context: int, toolUses: int, durationMs: int, lastCalls: string[], envelope: string, envelopeWhole: string, structuredBlock: string, statusWord: string, stopReason: string }
 type Launch = { text: string, failed: bool, agentId: string, wait: bool, prompt: string, output: json.Value }
 
@@ -380,7 +380,7 @@ function rowed(name: string, call: dialog.Part, now: int) {
     return
   }
   const verb = given != null && given.kind == "map" ? toolViewsRegistry.activityDescription(call.name, given) : ""
-  runnerRows.taskProgress(agent.id, agent.toolUseId, verb != "" ? verb : agent.description, facts.spent, facts.tools, now - agent.began, call.name, now)
+  runnerRows.taskProgress(agent.id, parentCall(name), verb != "" ? verb : agent.description, facts.spent, facts.tools, now - agent.began, call.name, now)
 }
 
 function activity(call: dialog.Part): string {
@@ -605,7 +605,7 @@ door function revive(name: string) {
 door function resumedBy(name: string, toolUseId: string) {
   const agent = agents.get(name)
   if (agent != null) {
-    agents.set(name, { ...agent, toolUseId, resumed: true })
+    agents.set(name, { ...agent, toolUseId, resumed: true, rowCallId: toolUseId != "" ? toolUseId : agent.rowCallId ?? agent.toolUseId })
   }
 }
 
@@ -618,7 +618,7 @@ door function ended(name: string, status: string) {
 
 door function parentCall(seat: string): string {
   const agent = agents.get(seat)
-  return agent == null ? "" : agent.toolUseId
+  return agent == null ? "" : agent.rowCallId ?? agent.toolUseId
 }
 
 door function messagedBy(from: string[]) {
@@ -856,6 +856,9 @@ function begin(name: string, prompt: string) uses files, shell, screen, network,
 }
 
 function wake(name: string, packet: string) uses files, shell, screen, network, clock, random, secrets {
+  if (!held(name)) {
+    resumedBy(name, "")
+  }
   begin(name, packet)
 }
 
