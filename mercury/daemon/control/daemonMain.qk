@@ -137,7 +137,7 @@ function planeBootFacts(successorOf: int | null, handoverFrom: int | null): plan
   if (owner != null && owner.alive) {
     record = { pid: owner.pid, buildTree: owner.buildTree }
   }
-  return { selfPid: shell.self(), selfBuildTree: null, successorOf, handoverFrom, lockHolder: planeRecords.lockHeldByLivePidSync(), record, plane: planeAnswer() }
+  return { selfPid: shell.self(), selfBuildTree: daemonBuild.selfBuildTree(), successorOf, handoverFrom, lockHolder: planeRecords.lockHeldByLivePidSync(), record, plane: planeAnswer() }
 }
 
 function handoverPid(name: string): int | null uses shell {
@@ -164,7 +164,8 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   if (!foreground) {
     daemonLogStamp.installStampedDaemonLog()
   }
-  daemonLogStamp.say(`[daemon] build unstamped at ${shell.program()} (no manifest beside the bundle)`)
+  const bootBuildTree = daemonBuild.selfBuildTree()
+  daemonLogStamp.say(`[daemon] build ${bootBuildTree ?? "unstamped"} at ${daemonBuild.selfScriptPath() == "" ? "?" : daemonBuild.selfScriptPath()}${daemonBuild.manifestBeside() ? "" : " (no manifest beside the bundle)"}`)
   const home = controlSocket.daemonDir()
   const stays = daemonHome.standInDaemonHome(home)
   if (stays != null) {
@@ -177,7 +178,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
   const handoverFrom = handoverPid("MERCURY_DAEMON_HANDOVER_FROM")
   const stamp = successorOf != null ? `successor of pid ${successorOf}` : handoverFrom != null ? `handover from pid ${handoverFrom}` : "boot"
   const startedAt = clock.now()
-  daemonRunState.makeDaemonRunState({ dir, bootBuildTree: null, foreground, maxInflight: MAX_INFLIGHT, persist: envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DAEMON_PERSIST")), startedAt }, ownerWatch.parseOwnerPid())
+  daemonRunState.makeDaemonRunState({ dir, bootBuildTree, foreground, maxInflight: MAX_INFLIGHT, persist: envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DAEMON_PERSIST")), startedAt }, ownerWatch.parseOwnerPid())
   let lock: int | null = null
   let waitingFor = ""
   while (true) {
@@ -234,9 +235,9 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     return giveHomeBack(lock, `the control socket ${plane} could not be opened`)
   }
   daemonRunState.atBootStep("the daemon record")
-  const ownedBy = daemonRunState.ownerPid()
-  const startToken = ownerWatch.getProcessStartToken(shell.self())
-  controlSocket.writeDaemonState({ pid: shell.self(), version: controlSocket.currentVersion(), origin: "transient", startedAt, dir, controlSock: plane, proto: protocol.MERCURY_DAEMON_PROTO, buildTree: null, script: shell.program(), ownerPid: ownedBy, foreground, startToken, persist: daemonRunState.facts().persist })
+  daemonRunState.keepStartToken(ownerWatch.getProcessStartToken(shell.self()))
+  persistDaemonRecord()
+  heal.armPlaneHeal(clock.now())
   daemonHome.armDaemonHomeWatch(home)
   sweep.bootReconcile()
   daemonRunState.markDaemonReady()
@@ -281,6 +282,7 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
       sessionStateHooks.observeSessionStates(concourseStore.readSessionWorkers())
     }
     armSaturn.armSaturn(now)
+    heal.beat(now)
     phoneDoor.beat(now)
     if (now >= nextReconcile) {
       sweep.reconcileTick()
@@ -307,6 +309,14 @@ function daemonRun(args: string[]): int uses files, shell, screen, network, cloc
     }
   }
   return 0
+}
+
+function persistDaemonRecord() uses files, shell {
+  const boot = daemonRunState.facts()
+  const plane = controlSocket.controlSockPath() catch {
+    return
+  }
+  controlSocket.writeDaemonState({ pid: shell.self(), version: controlSocket.currentVersion(), origin: "transient", startedAt: boot.startedAt, dir: boot.dir, controlSock: plane, proto: protocol.MERCURY_DAEMON_PROTO, buildTree: boot.bootBuildTree, script: daemonBuild.invokedScriptPath(), ownerPid: daemonRunState.ownerPid(), foreground: boot.foreground, startToken: daemonRunState.bootStartToken(), persist: boot.persist })
 }
 
 function giveHomeBack(lock: int | null, why: string): int uses files, shell, screen, clock {

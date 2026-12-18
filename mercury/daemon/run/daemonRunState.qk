@@ -13,6 +13,9 @@ let shuttingDown = false
 let controlKey = ""
 let answering = 0
 let lastHold = ""
+let servedByOther: planeRecords.PlaneOwnerV1 | null = null
+let startToken: string | null = null
+let daemonLock = -1
 
 door function makeDaemonRunState(facts: Boot, owner: int | null) {
   boot = facts
@@ -141,4 +144,28 @@ door function heldBy(words: string): bool {
   }
   lastHold = words
   return true
+}
+
+door function planeServedByOther(): planeRecords.PlaneOwnerV1 | null {
+  return servedByOther
+}
+
+door function planeNowServedBy(owner: planeRecords.PlaneOwnerV1 | null) {
+  servedByOther = owner
+}
+
+door function keepStartToken(token: string | null) {
+  startToken = token
+}
+
+door function bootStartToken(): string | null {
+  return startToken
+}
+
+door function lockTaken(lock: int) {
+  daemonLock = lock
+}
+
+door function lockHeld(): int | null {
+  return daemonLock < 0 ? null : daemonLock
 }

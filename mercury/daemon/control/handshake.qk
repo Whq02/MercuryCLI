@@ -8,8 +8,8 @@ type HandshakeHeal = "none" | "wait" | "spawn" | "restart-when-idle" | "operator
 
 type DaemonHandshakeVerdict = { state: HandshakeState, daemon: DaemonVersionFacts | null, client: ClientVersionFacts, live: int, liveSessions: int, heal: HandshakeHeal, healState: string, line: string | null, at: int }
 
-function clientVersionFacts(): ClientVersionFacts {
-  return { proto: protocol.MERCURY_DAEMON_PROTO, version: controlSocket.currentVersion(), buildTree: null }
+function clientVersionFacts(): ClientVersionFacts uses files, shell {
+  return { proto: protocol.MERCURY_DAEMON_PROTO, version: controlSocket.currentVersion(), buildTree: daemonBuild.selfBuildTree() }
 }
 
 function liveNoun(v: DaemonHandshakeVerdict): string {

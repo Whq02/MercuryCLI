@@ -1,0 +1,207 @@
+const PLANE_HEAL_COALESCE_MS = 250
+const PLANE_HEAL_FLOOR_MS = 30000
+
+let recordUnreadSaid = ""
+let planeSeen = ""
+let installedSeen = ""
+let installedTreeSeen: string | null = null
+let nextLook = 0
+let nextFloor = 0
+
+door function unreadSaid(): string {
+  return recordUnreadSaid
+}
+
+door function sayUnread(why: string) {
+  recordUnreadSaid = why
+}
+
+door function planeStampNow(): string {
+  return planeSeen
+}
+
+door function planeStamped(stamp: string) {
+  planeSeen = stamp
+}
+
+door function installedStampNow(): string {
+  return installedSeen
+}
+
+door function installedStamped(stamp: string, tree: string | null) {
+  installedSeen = stamp
+  installedTreeSeen = tree
+}
+
+door function installedTree(): string | null {
+  return installedTreeSeen
+}
+
+door function looksDue(now: int): string {
+  let due = ""
+  if (now >= nextLook) {
+    nextLook = now + PLANE_HEAL_COALESCE_MS
+    due = "look"
+  }
+  if (now >= nextFloor) {
+    nextFloor = now + PLANE_HEAL_FLOOR_MS
+    due = "floor"
+  }
+  return due
+}
+
+function stampOf(path: string): string uses files {
+  const found = files.lstat(path) catch {
+    return "-"
+  }
+  return `${found.kind}:${found.inode}:${found.modified}`
+}
+
+function ownSockPath(): string | null uses files, shell {
+  if (controlSocket.planeShared()) {
+    return null
+  }
+  return controlSocket.ownControlSockPath() catch {
+    return null
+  }
+}
+
+function planeStamp(): string uses files, shell {
+  let names = [controlSocket.controlKeyPath(), controlSocket.daemonStatePath()]
+  if (!controlSocket.planeShared()) {
+    try {
+      names.push(controlSocket.controlSockPath())
+    } catch (e: controlSocket.ControlFolder) {
+      names.push("")
+    }
+  }
+  const own = ownSockPath()
+  if (own != null) {
+    names.push(own)
+  }
+  return names.map(path => path == "" ? "-" : stampOf(path)).join("|")
+}
+
+function installedStamp(): string uses files, shell {
+  const roots = installLayout.resolveLayoutRoots()
+  const shim = roots.shimPath
+  return [stampOf(shim), stampOf(daemonBuild.resolveScriptPath(shim)), stampOf(paths.join(filesPath.style(), roots.versionsDir, "current.txt"))].join("|")
+}
+
+function askLiveSessionsForFacts(): int uses files, shell, screen, network, clock, random, secrets {
+  const warm = warmRunner.warmRunnerShorts()
+  let asked = 0
+  for (const w of roster.liveWorkerFacts()) {
+    if (warm.includes(w.short) || !w.short.startsWith(concourseAdmission.CONCOURSE_SHORT_PREFIX)) {
+      continue
+    }
+    seatFacts.requestSessionFacts(w.short, true)
+    asked += 1
+  }
+  return asked
+}
+
+function healCheck() uses files, shell, screen, network, clock, random, secrets {
+  if (!daemonHome.daemonHomeStands("the plane heal")) {
+    return
+  }
+  let sockMissing = false
+  if (!controlSocket.planeShared()) {
+    try {
+      sockMissing = !filesFile.pathExists(controlSocket.controlSockPath())
+    } catch (e: controlSocket.ControlFolder) {
+      sockMissing = true
+    }
+  }
+  const keyMissing = !filesFile.pathExists(controlSocket.controlKeyPath())
+  let foreignOwner = false
+  let stateMissing = false
+  let takeBack = false
+  const record = planeRecords.readPlaneRecordSync()
+  if (record.state == "unreadable") {
+    if (record.why != unreadSaid()) {
+      sayUnread(record.why)
+      daemonLogStamp.say(`[daemon] the daemon record ${controlSocket.daemonStatePath()} is there and could not be read (${record.why}), so a live owner of the plane cannot be ruled out: the key, the record and the socket are left as they stand \u{2014} the next beat reads it again; if it stays so, move it away`)
+    }
+    return
+  }
+  sayUnread("")
+  let foreign: planeRecords.PlaneOwnerV1 | null = null
+  if (record.state == "read") {
+    foreign = record.owner
+  }
+  const bootTree = daemonRunState.facts().bootBuildTree
+  if (foreign == null) {
+    stateMissing = true
+  } else if (foreign.pid != shell.self()) {
+    foreignOwner = foreign.alive
+    stateMissing = !foreignOwner
+    if (foreignOwner) {
+      const deployed = handover.deployedRuntime()?.buildTree
+      takeBack = planeBoot.sameBuildTree(deployed, bootTree) && !planeBoot.sameBuildTree(deployed, foreign.buildTree)
+    }
+  }
+  const servedByOther = foreignOwner && !takeBack ? foreign : null
+  const planeMoved = (daemonRunState.planeServedByOther() == null) != (servedByOther == null)
+  daemonRunState.planeNowServedBy(servedByOther)
+  if (planeMoved) {
+    phoneDoor.follow()
+  }
+  const ownDoorOnly = foreignOwner && !takeBack
+  const own = ownSockPath()
+  const ownSockMissing = ownDoorOnly && own != null && !filesFile.pathExists(own)
+  if (ownDoorOnly && !ownSockMissing) {
+    return
+  }
+  if (takeBack) {
+    daemonLogStamp.say(`[daemon] pid ${foreign?.pid ?? 0} of build ${foreign?.buildTree ?? "unstamped"} took the plane from the deployed build ${bootTree ?? "unstamped"} \u{2014} taking it back`)
+  } else if (!ownDoorOnly && !sockMissing && !keyMissing && !stateMissing) {
+    return
+  }
+  debugLog.logForDebugging(`[daemon] control plane degraded (sock:${sockMissing} own:${ownSockMissing} key:${keyMissing} state:${stateMissing} takeBack:${takeBack}) \u{2014} re-asserting`, "debug")
+  if (!ownDoorOnly) {
+    controlSocket.reassertControlKey(daemonRunState.key())
+    daemonMain.persistDaemonRecord()
+  }
+  if ((sockMissing || ownSockMissing || takeBack) && daemonHome.daemonHomeStands("the plane heal")) {
+    try {
+      controlServer.rebind()
+    } catch (e: controlSocket.ControlFolder) {
+      debugLog.logForDebugging(`[daemon] plane self-heal failed (the next signal or floor retries): ${e.words}`, "debug")
+    }
+  }
+  planeStamped(planeStamp())
+}
+
+function installedCheck() uses files, shell, screen, network, clock, random, secrets {
+  const stamp = installedStamp()
+  if (stamp == installedStampNow()) {
+    return
+  }
+  const before = installedTree()
+  const tree = handover.deployedRuntime()?.buildTree
+  installedStamped(stamp, tree)
+  if (tree == before || tree == null) {
+    return
+  }
+  const asked = askLiveSessionsForFacts()
+  daemonLogStamp.say(`[daemon] the installed build moved to ${tree} \u{2014} ${asked} live session(s) asked for their facts now`)
+}
+
+function armPlaneHeal(now: int) uses files, shell {
+  planeStamped(planeStamp())
+  installedStamped(installedStamp(), handover.deployedRuntime()?.buildTree)
+  looksDue(now)
+}
+
+function beat(now: int) uses files, shell, screen, network, clock, random, secrets {
+  const due = looksDue(now)
+  if (due == "") {
+    return
+  }
+  if (due == "floor" || planeStamp() != planeStampNow()) {
+    healCheck()
+    planeStamped(planeStamp())
+  }
+  installedCheck()
+}
