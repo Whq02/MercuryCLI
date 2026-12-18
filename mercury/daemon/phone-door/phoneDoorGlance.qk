@@ -1,3 +1,10 @@
 type PhoneReach = "ready" | "consent" | "off" | "unreachable"
 
 type PhoneGlance = { at: int, reach: PhoneReach }
+
+const PHONE_GLANCE_MS = 10000
+const PHONE_IDLE_MS = 60000
+
+function reachOf(text: string): PhoneReach | null {
+  return text == "ready" || text == "consent" || text == "off" || text == "unreachable" ? text : null
+}

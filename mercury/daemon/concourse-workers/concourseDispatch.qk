@@ -656,3 +656,34 @@ function denyProceedLaunchesFor(folder: string): permissionAsks.Starting[] uses 
 function replayDenyProceedDispatches(folder: string): Replayed[] uses files, shell, screen, network, clock, random, secrets {
   return denyProceedRecords(folder).map(rec => replayHeldRecord(rec))
 }
+
+type ConcourseControlOpRecordV1 = { clientOpId: string, action: string, sessionId: string, outcome: "applied" | "noop" | "refused" | "queued", detail?: string, atMs: int }
+
+function concourseControlOpsPath(): string uses files, shell {
+  return paths.join(gitRoot.style(), controlSocket.daemonDir(), "concourse-control-ops.json")
+}
+
+function readConcourseControlOps(): Map<string, ConcourseControlOpRecordV1> uses files, shell {
+  let ops: Map<string, ConcourseControlOpRecordV1> = new Map()
+  const text = files.read(concourseControlOpsPath()) catch {
+    return ops
+  }
+  const raw = json.parse(text) catch {
+    return ops
+  }
+  const version = wirecore.at(raw, "version")
+  const rows = wirecore.at(raw, "ops")
+  if (version == null || version.kind != "int" || version.int != 1 || rows == null || rows.kind != "map") {
+    return ops
+  }
+  for (const [key, row] of rows.map) {
+    const outcome = wirecore.text(row, "outcome")
+    const at = wirecore.at(row, "atMs")
+    const detail = wirecore.at(row, "detail")
+    if (wirecore.text(row, "clientOpId") != key || wirecore.at(row, "action")?.kind != "string" || wirecore.at(row, "sessionId")?.kind != "string" || (outcome != "applied" && outcome != "noop" && outcome != "refused" && outcome != "queued") || (detail != null && detail.kind != "string") || at == null || at.kind != "int") {
+      continue
+    }
+    ops.set(key, { clientOpId: key, action: wirecore.text(row, "action"), sessionId: wirecore.text(row, "sessionId"), outcome, detail: detail?.string, atMs: at.int })
+  }
+  return ops
+}

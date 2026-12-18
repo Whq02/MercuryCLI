@@ -1,0 +1,133 @@
+const LOGINS_KEPT = "phone-logins.json"
+const LOCAL_ENGINES = "local"
+
+type Runs = { model: string, login: string, next: json.Value }
+
+type Offered = { logins: json.Value[], accounts: accounts.KeptAccounts }
+
+let held: Offered | null = null
+let heldAt = 0
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function ofLocalEngines(family: string): bool {
+  return family == LOCAL_ENGINES
+}
+
+function withLocalModelsInUse(logins: json.Value[], runs: Runs[]): json.Value[] uses files, shell {
+  const known = logins.find(login => ofLocalEngines(wirecore.text(login, "id")))
+  if (known != null && (wirecore.at(known, "models")?.list ?? []).length > 0) {
+    return logins
+  }
+  let inUse: string[] = []
+  for (const on of runs) {
+    if (ofLocalEngines(on.login) && modelAllowlist.isModelAllowed(on.model) && !inUse.includes(on.model)) inUse.push(on.model)
+    const next = on.next
+    const model = wirecore.text(next, "model")
+    if (next != null && ofLocalEngines(wirecore.text(next, "login")) && modelAllowlist.isModelAllowed(model) && !inUse.includes(model)) inUse.push(model)
+  }
+  if (inUse.length == 0) {
+    return logins
+  }
+  let models: json.Value[] = []
+  for (const model of inUse) {
+    models.push({ kind: "map", map: { id: str(model), name: str(engineModel.renderModelName(model)) } })
+  }
+  let local: Map<string, json.Value> = new Map()
+  local.set("id", str(LOCAL_ENGINES))
+  local.set("provider", str(routeLaw.providerDisplayName(LOCAL_ENGINES)))
+  local.set("by", str("api_key"))
+  local.set("local", { kind: "bool", bool: true })
+  local.set("windows", { kind: "list", list: [] })
+  if (known != null && known.kind == "map") {
+    for (const [key, value] of known.map) local.set(key, value)
+  }
+  local.set("models", { kind: "list", list: models })
+  if (known == null) {
+    return logins.concat([{ kind: "map", map: local }])
+  }
+  return logins.map(login => wirecore.text(login, "id") == LOCAL_ENGINES ? { kind: "map", map: local } : login)
+}
+
+function bySignIn(family: string, providers: modelRegistry.ProviderRow[]): bool uses secrets {
+  if (family == "anthropic") {
+    return oauthLifecycle.subscribed()
+  }
+  const row = providers.find(provider => provider.id == family)
+  const kind: string = row == null ? "" : row.account.kind
+  return kind == "chatgpt-login" || kind == "provider-oauth" || kind == "oauth" || kind == "subscription"
+}
+
+function offeredByThisHome(daemonDir: string, now: int): Offered uses files, shell, random, secrets {
+  const providers = modelRegistry.buildProviderSnapshot()
+  const signIns = computedDefault.recentSignIns()
+  const families = signIns.map(signIn => signIn.family)
+  const kept = accounts.accountsOfThisHome(daemonDir, families)
+  const all = phoneUsage.factsOfThisHome(daemonDir)
+  let logins: json.Value[] = []
+  for (const signIn of signIns) {
+    const family = signIn.family
+    const by = bySignIn(family, providers) ? "oauth" : "api_key"
+    const identity = providerIdentityLine.providerIdentityLine(family)
+    const account = accounts.sendingAccountOf(kept, family)
+    const source = phoneUsage.sourceOf(family)
+    const since = by == "oauth" ? kept.get(family)?.get(accounts.SIGN_IN)?.since ?? null : null
+    const read = phoneUsage.readingsOfThisHome({ family, by, source, accounts: kept, account, since }, all, now)
+    const billing = source == null ? null : phoneUsage.billingOf(source, read.meters.some(meter => wirecore.text(wirecore.at(meter, "value"), "kind") == "percent"))
+    let m: Map<string, json.Value> = new Map()
+    m.set("id", str(family))
+    m.set("provider", str(routeLaw.providerDisplayName(family)))
+    m.set("by", str(by))
+    if (identity.kind == "account") m.set("account", str(identity.text))
+    if (account != null) m.set("account_id", str(account))
+    if (billing != null) m.set("billing", str(billing))
+    if (ofLocalEngines(family)) m.set("local", { kind: "bool", bool: true })
+    const limited = read.limitedUntil
+    if (limited != null) m.set("limited_until", str(limited))
+    if (read.meters.length > 0) m.set("meters", { kind: "list", list: read.meters })
+    m.set("windows", { kind: "list", list: [] })
+    m.set("models", { kind: "list", list: [] })
+    logins.push({ kind: "map", map: m })
+  }
+  return { logins, accounts: kept }
+}
+
+function loginsKeptIn(daemonDir: string): json.Value[] uses files {
+  const path = record.joined(daemonDir, LOGINS_KEPT)
+  const text = accounts.textIn(path)
+  if (text == null) {
+    return []
+  }
+  const kept = json.parse(text) catch {
+    return []
+  }
+  return kept != null && kept.kind == "list" ? sound.soundLogins(kept.list, path) : []
+}
+
+function keepLoginsOfThisHome(daemonDir: string, now: int) uses files, shell, random, secrets {
+  const path = record.joined(daemonDir, LOGINS_KEPT)
+  const offered = offeredByThisHome(daemonDir, now)
+  const text = `${json.stringify({ kind: "list", list: offered.logins })}\n`
+  accounts.keepAccountsOfThisHome(daemonDir, offered.accounts)
+  if (accounts.textIn(path) != text) {
+    daemonHome.publishInDaemonHome("the logins kept for the phone", path, text)
+  }
+}
+
+door function heldFor(now: int, freshMs: int): Offered | null {
+  return held != null && now - heldAt < freshMs ? held : null
+}
+
+door function keep(offered: Offered, now: int) {
+  held = offered
+  heldAt = now
+}
+
+function offeredFor(profile: directory.Profile, runs: Runs[], now: int): Offered uses files, shell, random, secrets {
+  const offered = heldFor(now, 30000) ?? offeredByThisHome(profile.daemonDir, now)
+  keep(offered, now)
+  const accountsKept = accounts.accountsKeptIn(profile.daemonDir)
+  return { logins: phoneUsage.loginsNow(withLocalModelsInUse(offered.logins, runs), now), accounts: accountsKept.size > 0 ? accountsKept : offered.accounts }
+}

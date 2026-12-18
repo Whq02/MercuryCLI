@@ -1,0 +1,293 @@
+const SUBJECT = "https://mercury-cli.ai/"
+const KEY_FILE = "push-key.json"
+const TOKEN_HOURS = 12
+const SEND_WITHIN_MS = 8000
+const RECORD_SIZE = 4096
+const PKCS8_HEAD = [0x30, 0x81, 0x87, 0x02, 0x01, 0x00, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x04, 0x6d, 0x30, 0x6b, 0x02, 0x01, 0x01, 0x04, 0x20]
+const PKCS8_MIDDLE = [0xa1, 0x44, 0x03, 0x42, 0x00]
+const KNOWN_HOSTS = ["fcm.googleapis.com", "updates.push.services.mozilla.com"]
+
+type Subscription = { endpoint: string, auth: int[], p256dh: int[] }
+
+type Token = { aud: string, authorization: string, exp: int }
+
+type Notice = { chat: string, ask: string, expires: string | null }
+
+let secret: int[] = []
+let publicKey = ""
+let tokens: Token[] = []
+let loadedFrom = ""
+
+function base64url(bytes: int[]): string {
+  return pairing.base64url(bytes)
+}
+
+function fromBase64url(text: string): int[] | null {
+  let standard = ""
+  for (const c of text) {
+    standard += c == "-" ? "+" : c == "_" ? "/" : c
+  }
+  while (standard.length % 4 != 0) {
+    standard += "="
+  }
+  return wirebase64.decode(standard)
+}
+
+function keyBytes(value: json.Value, length: int): int[] | null {
+  if (value == null || value.kind != "string") {
+    return null
+  }
+  const raw = fromBase64url(value.string)
+  return raw != null && raw.length == length && base64url(raw) == value.string ? raw : null
+}
+
+function endpointFits(endpoint: string): bool {
+  if (!endpoint.startsWith("https://")) {
+    return false
+  }
+  const rest = endpoint.slice(8)
+  const slash = rest.indexOf("/")
+  const authority = slash < 0 ? rest : rest.slice(0, slash)
+  const path = slash < 0 ? "/" : rest.slice(slash)
+  if (authority.includes("@") || authority.includes(":") || endpoint.includes("#") || authority == "") {
+    return false
+  }
+  const host = authority.toLowerCase()
+  const known = host.endsWith(".push.apple.com") || KNOWN_HOSTS.includes(host)
+  const pathOnly = path.includes("?") ? path.slice(0, path.indexOf("?")) : path
+  return known && pathOnly.length > 1
+}
+
+function subscriptionOf(value: json.Value): Subscription | null {
+  const endpoint = wirecore.at(value, "endpoint")
+  const keys = wirecore.at(value, "keys")
+  const auth = keyBytes(wirecore.at(keys, "auth"), 16)
+  const point = keyBytes(wirecore.at(keys, "p256dh"), 65)
+  if (endpoint == null || endpoint.kind != "string" || !endpointFits(endpoint.string) || auth == null || point == null || point[0] != 4 || !p256.validPoint(p256.curve(), point)) {
+    return null
+  }
+  return { endpoint: endpoint.string, auth, p256dh: point }
+}
+
+function pem(der: int[]): string {
+  const text = wirebase64.encode(der)
+  let lines: string[] = []
+  for (let at = 0; at < text.length; at += 64) {
+    lines.push(text.slice(at, at + 64))
+  }
+  return `-----BEGIN PRIVATE KEY-----\n${lines.join("\n")}\n-----END PRIVATE KEY-----\n`
+}
+
+function scalarOf(text: string): int[] | null {
+  let body = ""
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim()
+    if (trimmed != "" && !trimmed.startsWith("-----")) body += trimmed
+  }
+  const der = wirebase64.decode(body)
+  if (der == null) {
+    return null
+  }
+  for (let i = 0; i + 34 <= der.length; i += 1) {
+    if (der[i] == 0x02 && der[i + 1] == 0x01 && der[i + 2] == 0x01 && der[i + 3] == 0x04 && der[i + 4] == 0x20) {
+      const d = der.slice(i + 5, i + 37)
+      return d.length == 32 && p256.inRange(d, p256.curve().n, 1) ? d : null
+    }
+  }
+  return null
+}
+
+function freshScalar(): int[] uses random {
+  while (true) {
+    const d = random.bytes(32)
+    if (p256.inRange(d, p256.curve().n, 1)) {
+      return d
+    }
+  }
+  return []
+}
+
+door function loaded(folder: string, d: int[], key: string) {
+  loadedFrom = folder
+  secret = d
+  publicKey = key
+  tokens = []
+}
+
+door function loadedIn(): string {
+  return loadedFrom
+}
+
+door function keyOf(): { secret: int[], publicKey: string } {
+  return { secret, publicKey }
+}
+
+door function tokenFor(aud: string, now: int): string | null {
+  const prior = tokens.find(one => one.aud == aud)
+  return prior != null && prior.exp > now / 1000 + 60 ? prior.authorization : null
+}
+
+door function keepToken(token: Token) {
+  tokens = tokens.filter(one => one.aud != token.aud)
+  tokens.push(token)
+}
+
+function ensure(folder: string) uses files, shell, random {
+  if (loadedIn() == folder) {
+    return
+  }
+  let d: int[] | null = null
+  try {
+    const stored = phoneState.readAway(folder, KEY_FILE)
+    if (stored != null && stored.kind == "string") {
+      d = scalarOf(stored.string)
+    }
+  } catch (e: phoneState.Unreadable) {
+    d = null
+  }
+  if (d == null) {
+    const made = freshScalar()
+    const point = p256.publicKey(made) ?? []
+    try {
+      phoneState.writeAway(folder, KEY_FILE, { kind: "string", string: pem(PKCS8_HEAD.concat(made, PKCS8_MIDDLE, point)) })
+    } catch (e: phoneState.Unwritten) {
+      return
+    }
+    d = made
+  }
+  const key = d ?? []
+  loaded(folder, key, base64url(p256.publicKey(key) ?? []))
+}
+
+function publicKeyIn(folder: string): string uses files, shell, random {
+  ensure(folder)
+  return keyOf().publicKey
+}
+
+function addMod(a: int[], b: int[], n: int[]): int[] {
+  let sum = repeat(0, 32)
+  let carry = 0
+  for (let i = 31; i >= 0; i -= 1) {
+    const digit = a[i] + b[i] + carry
+    sum[i] = digit & 255
+    carry = digit >> 8
+  }
+  let less = repeat(0, 32)
+  let borrow = 0
+  for (let i = 31; i >= 0; i -= 1) {
+    const digit = sum[i] - n[i] - borrow
+    less[i] = digit & 255
+    borrow = digit < 0 ? 1 : 0
+  }
+  return carry == 1 || borrow == 0 ? less : sum
+}
+
+function signDigest(d: int[], digest: int[]): int[] uses random {
+  const c = p256.curve()
+  const n = c.n
+  const z = p256.reduce(digest, n)
+  while (true) {
+    const k = freshScalar()
+    const point = p256.publicKey(k)
+    if (point == null || point.length != 65) {
+      continue
+    }
+    const r = p256.reduce(point.slice(1, 33), n)
+    if (r.length != 32 || r.every(b => b == 0)) {
+      continue
+    }
+    const f = p256.field(n)
+    let w: int[] = []
+    p256.init(w, f, p256.T2 + 1)
+    if (!p256verify.inverse(w, f, n, k)) {
+      continue
+    }
+    p256.put(w, f, p256.T0, r)
+    p256.put(w, f, p256.T2, d)
+    p256.mul(w, f, p256.T0, p256.T0, p256.T2)
+    let rd: int[] = []
+    p256.encode(w, f, p256.T0, rd)
+    p256.put(w, f, p256.T0, addMod(rd, z, n))
+    p256.mul(w, f, p256.T0, p256.T0, p256.T1)
+    let s: int[] = []
+    p256.encode(w, f, p256.T0, s)
+    if (s.every(b => b == 0)) {
+      continue
+    }
+    return r.concat(s)
+  }
+  return []
+}
+
+function authorization(aud: string, now: int): string uses random {
+  const held = tokenFor(aud, now)
+  if (held != null) {
+    return held
+  }
+  const key = keyOf()
+  const exp = now / 1000 + TOKEN_HOURS * 3600
+  const header = base64url(json.stringify({ kind: "map", map: { typ: { kind: "string", string: "JWT" }, alg: { kind: "string", string: "ES256" } } }).bytes())
+  const claims = base64url(json.stringify({ kind: "map", map: { aud: { kind: "string", string: aud }, exp: { kind: "int", int: exp }, sub: { kind: "string", string: SUBJECT } } }).bytes())
+  const jwt = `${header}.${claims}`
+  const signature = signDigest(key.secret, shash256.digest(jwt.bytes()))
+  const said = `vapid t=${jwt}.${base64url(signature)}, k=${key.publicKey}`
+  keepToken({ aud, authorization: said, exp })
+  return said
+}
+
+function encrypt(to: Subscription, message: string): int[] | null uses random {
+  const sender = freshScalar()
+  const point = p256.publicKey(sender)
+  const shared = p256.shared(sender, to.p256dh)
+  if (point == null || shared == null) {
+    return null
+  }
+  const info = "WebPush: info\0".bytes().concat(to.p256dh, point)
+  const ikm = shkdf.expand(256, shkdf.extract(256, to.auth, shared), info, 32)
+  const salt = random.bytes(16)
+  if (ikm == null) {
+    return null
+  }
+  const prk = shkdf.extract(256, salt, ikm)
+  const key = shkdf.expand(256, prk, "Content-Encoding: aes128gcm\0".bytes(), 16)
+  const nonce = shkdf.expand(256, prk, "Content-Encoding: nonce\0".bytes(), 12)
+  if (key == null || nonce == null) {
+    return null
+  }
+  const sealed = aesgcm.seal(key, nonce, [], message.bytes().concat([2]))
+  if (sealed == null) {
+    return null
+  }
+  const header = salt.concat([(RECORD_SIZE >> 24) & 255, (RECORD_SIZE >> 16) & 255, (RECORD_SIZE >> 8) & 255, RECORD_SIZE & 255, point.length])
+  return header.concat(point, sealed)
+}
+
+function originOf(endpoint: string): string {
+  const rest = endpoint.slice(8)
+  const slash = rest.indexOf("/")
+  return `https://${slash < 0 ? rest : rest.slice(0, slash)}`
+}
+
+function send(folder: string, to: Subscription, notice: Notice): string uses files, shell, network, clock, random {
+  ensure(folder)
+  const now = clock.now()
+  const expires = notice.expires
+  const ttl = expires == null ? 3600 : min(3600, ((siblingPairing.instantMs(expires) ?? 0) - now) / 1000)
+  if (ttl <= 0) {
+    return "expired"
+  }
+  const body = encrypt(to, json.stringify({ kind: "map", map: { chat: { kind: "string", string: notice.chat }, ask: { kind: "string", string: notice.ask } } }))
+  if (body == null || body.length > 4096) {
+    return "failed"
+  }
+  const topic = base64url(shmac.mac(256, to.auth, notice.chat.bytes())).slice(0, 32)
+  try {
+    const response = network.request({ method: "POST", url: to.endpoint, headers: { Authorization: authorization(originOf(to.endpoint), now), "Content-Type": "application/octet-stream", "Content-Encoding": "aes128gcm", TTL: String(ttl), Urgency: "high", Topic: topic }, body: String.fromCharCode(...body), timeoutMs: SEND_WITHIN_MS })
+    if (response.status == 410 || response.status == 404) {
+      return "gone"
+    }
+    return response.status == 201 ? "accepted" : "failed"
+  } catch (e: NetFailure) {
+    return "failed"
+  }
+}

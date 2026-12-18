@@ -1,0 +1,29 @@
+type PortKeeper = { by: "nobody" | "another program" | "a program not named" | "this version", profile: int }
+
+function whoKeepsThePort(port: int): PortKeeper uses files, shell, network {
+  if (!doorPlace.listensAt(port)) {
+    return { by: "nobody", profile: 0 }
+  }
+  const pid = otherEnd.listenerOf(port)
+  if (pid == null) {
+    return { by: "a program not named", profile: 0 }
+  }
+  if (pid == 0) {
+    return { by: "nobody", profile: 0 }
+  }
+  return pid == shell.self() ? { by: "this version", profile: profiles.currentProfileId() } : { by: "another program", profile: 0 }
+}
+
+function stillOpenWords(keeper: PortKeeper, port: int): string | null {
+  switch (keeper.by) {
+    case "nobody":
+      return null
+    case "another program":
+      return `The phone\u{2019}s door is turned off, and a program that is not Mercury\u{2019}s listens on port ${port}.`
+    case "a program not named":
+      return `The phone\u{2019}s door is turned off, but a program Mercury could not name still listens on port ${port}: if it is Mercury\u{2019}s daemon of another profile, type /daemon restart in a window of that profile, and the door closes.`
+    case "this version":
+      return `The phone\u{2019}s door is turned off, but profile ${keeper.profile}\u{2019}s Mercury daemon still keeps it open and did not close it: type /daemon restart in a window of profile ${keeper.profile}, and the door closes.`
+  }
+  return null
+}

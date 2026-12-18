@@ -1,0 +1,155 @@
+const ACCOUNTS_KEPT = "phone-accounts.json"
+const SECRET_KEPT = "phone-account.key"
+const SECRET = regex.compile("^[0-9a-f]{64}$", "")
+const SIGN_IN = "sign-in"
+const WALLET_PROVIDERS = ["anthropic", "openai", "openrouter", "gemini", "moonshot", "huggingface"]
+
+type KeptAccount = { account_id: string, since: int | null }
+
+type KeptFamily = Map<string, KeptAccount>
+
+type KeptAccounts = Map<string, KeptFamily>
+
+function textIn(path: string): string | null uses files {
+  try {
+    return files.read(path)
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function secretIn(daemonDir: string): string | null uses files, shell, random {
+  const path = record.joined(daemonDir, SECRET_KEPT)
+  const kept = textIn(path)?.trim() ?? null
+  if (kept != null && regex.test(SECRET, kept)) {
+    return kept
+  }
+  const made = phoneApp.hex(random.bytes(32))
+  return daemonHome.publishInDaemonHome("the secret of this profile\u{2019}s account ids for the phone", path, `${made}\n`) ? made : null
+}
+
+function accountIdOf(secret: string, family: string, identity: string): string {
+  return phoneApp.hex(shmac.mac(256, secret.bytes(), `${family}\0${identity}`.bytes())).slice(0, 20)
+}
+
+function signedInAs(family: string, stated: string | null): string | null uses files, shell, secrets {
+  if (!WALLET_PROVIDERS.includes(family)) {
+    return stated
+  }
+  const entry = wallet.activeWalletEntry(family)
+  if (entry == null || entry.kind == "api-key") {
+    return stated
+  }
+  return entry.accountId ?? entry.email ?? stated
+}
+
+function accountsOfThisHome(daemonDir: string, families: string[]): KeptAccounts uses files, shell, random, secrets {
+  const secret = secretIn(daemonDir)
+  let kept: KeptAccounts = new Map()
+  if (secret == null) {
+    return kept
+  }
+  const groups = accountSlots.deriveFamilySlotGroups()
+  for (const family of families) {
+    const group = groups.find(candidate => candidate.family == family)
+    let of: Map<string, KeptAccount> = new Map()
+    for (const slot of (group?.slots ?? []).filter(slot => slot.signedIn)) {
+      const fingerprint = slot.keyFingerprint
+      if (fingerprint != null) {
+        const sentOn = `key:${fingerprint}`
+        of.set(sentOn, { account_id: accountIdOf(secret, family, sentOn), since: null })
+        continue
+      }
+      if (of.has(SIGN_IN)) {
+        continue
+      }
+      const since = signInLedger.readSignInRecord(family)?.at ?? null
+      const identity = (group?.identity ?? "").trim()
+      const who = signedInAs(family, identity != "" ? identity : slot.signInEmail ?? null) ?? (since == null ? null : `at:${since}`)
+      if (who != null) {
+        of.set(SIGN_IN, { account_id: accountIdOf(secret, family, `${SIGN_IN}\0${who}`), since })
+      }
+    }
+    if (of.size > 0) {
+      kept.set(family, of)
+    }
+  }
+  return kept
+}
+
+function sendingAccountOf(accounts: KeptAccounts, family: string): string | null {
+  const sentOn = spendCredential.familySpendCredential(family)
+  return sentOn == null ? null : accounts.get(family)?.get(sentOn)?.account_id ?? null
+}
+
+function accountsJson(accounts: KeptAccounts): json.Value {
+  let m: Map<string, json.Value> = new Map()
+  for (const [family, of] of accounts) {
+    let inner: Map<string, json.Value> = new Map()
+    for (const [sentOn, account] of of) {
+      let a: Map<string, json.Value> = new Map()
+      a.set("account_id", { kind: "string", string: account.account_id })
+      const since = account.since
+      if (since != null) a.set("since", { kind: "int", int: since })
+      inner.set(sentOn, { kind: "map", map: a })
+    }
+    m.set(family, { kind: "map", map: inner })
+  }
+  return { kind: "map", map: m }
+}
+
+function keepAccountsOfThisHome(daemonDir: string, accounts: KeptAccounts) uses files, shell {
+  const path = record.joined(daemonDir, ACCOUNTS_KEPT)
+  const text = `${json.stringify(accountsJson(accounts))}\n`
+  if (textIn(path) != text) {
+    daemonHome.publishInDaemonHome("the account ids kept for the phone", path, text)
+  }
+}
+
+function accountsKeptIn(daemonDir: string): KeptAccounts uses files {
+  let kept: KeptAccounts = new Map()
+  const text = textIn(record.joined(daemonDir, ACCOUNTS_KEPT))
+  if (text == null) {
+    return kept
+  }
+  const read = json.parse(text) catch {
+    return kept
+  }
+  if (read == null || read.kind != "map") {
+    return kept
+  }
+  for (const [family, of] of read.map) {
+    if (of == null || of.kind != "map") continue
+    let known: Map<string, KeptAccount> = new Map()
+    for (const [sentOn, account] of of.map) {
+      const id = wirecore.at(account, "account_id")
+      if (spendCredential.recordedCredential(sentOn) == null || id == null || id.kind != "string" || id.string == "") continue
+      const since = wirecore.at(account, "since")
+      known.set(sentOn, { account_id: id.string, since: since != null && since.kind == "int" && since.int > 0 ? since.int : null })
+    }
+    kept.set(family, known)
+  }
+  return kept
+}
+
+function accountSentOn(accounts: KeptAccounts, family: string, sentOn: string, sentAt: int | null): string | null {
+  const known = accounts.get(family)?.get(sentOn) ?? null
+  if (known == null) {
+    return null
+  }
+  if (sentOn != SIGN_IN) {
+    return known.account_id
+  }
+  const since = known.since
+  return since != null && sentAt != null && sentAt >= since ? known.account_id : null
+}
+
+function accountThatSent(accounts: KeptAccounts, spend: connectorTypes.ModelSpendRowV1[], family: string): string | null {
+  let last: connectorTypes.ModelSpendRowV1 | null = null
+  for (const row of spend) {
+    if (row.sentOn == null || row.workload != null || routeLaw.declaredRouteOf(row.model) != family) continue
+    if (last == null || (row.lastUsedAtMs ?? 0) > (last.lastUsedAtMs ?? 0)) last = row
+  }
+  const sentOn = last?.sentOn ?? null
+  return sentOn == null ? null : accountSentOn(accounts, family, sentOn, last?.lastUsedAtMs ?? null)
+}

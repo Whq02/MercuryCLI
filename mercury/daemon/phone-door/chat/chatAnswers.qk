@@ -1,0 +1,142 @@
+const WORDS_CAP = 4000
+const DECISIONS = ["build", "build-ask-first", "more-questions"]
+
+type Built = { ok: bool, answer: json.Value, words: string }
+
+function refused(words: string): Built {
+  return { ok: false, answer: null, words }
+}
+
+function fine(fields: Map<string, json.Value>): Built {
+  return { ok: true, answer: { kind: "map", map: fields }, words: "" }
+}
+
+function wordsIn(value: json.Value): bool {
+  return value != null && value.kind == "string" && value.string.length <= WORDS_CAP
+}
+
+function fieldsOf(value: json.Value): Map<string, json.Value> | null {
+  return value != null && value.kind == "map" ? value.map : null
+}
+
+function strangerIn(given: Map<string, json.Value>, shown: Map<string, json.Value>, taken: string[]): string | null {
+  for (const key of given.keys()) {
+    if (!taken.includes(key) && !shown.has(key)) {
+      return key
+    }
+  }
+  return null
+}
+
+function merged(shown: Map<string, json.Value>, more: Map<string, json.Value>): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of shown) out.set(key, value)
+  for (const [key, value] of more) out.set(key, value)
+  return { kind: "map", map: out }
+}
+
+function questionAnswer(shown: Map<string, json.Value>, given: Map<string, json.Value>): Built {
+  const stranger = strangerIn(given, shown, ["answers", "annotations", "outcome"])
+  if (stranger != null) {
+    return refused(`an answer to a question carries answers, annotations and outcome, and it carries ${stranger}`)
+  }
+  let keys: string[] = []
+  for (const asked of shown.get("questions")?.list ?? []) {
+    const id = wirecore.at(asked, "id")
+    keys.push(id != null && id.kind == "string" ? id.string : wirecore.text(asked, "question"))
+  }
+  const answers = given.has("answers") ? fieldsOf(given.get("answers") ?? null) : new Map()
+  if (answers == null) {
+    return refused("the answers to a question are a map from each question to its answer")
+  }
+  for (const [key, value] of answers) {
+    if (!keys.includes(key)) return refused(`an answer names a question that was not asked: ${key.slice(0, 80)}`)
+    if (!wordsIn(value) || (value != null && value.kind == "string" && value.string == "")) return refused(`the answer to ${key.slice(0, 80)} is a string of 1 to ${WORDS_CAP} characters`)
+  }
+  const annotations = given.has("annotations") ? fieldsOf(given.get("annotations") ?? null) : new Map()
+  if (annotations == null) {
+    return refused("the annotations of a question are a map from a question to its notes")
+  }
+  for (const [key, value] of annotations) {
+    const note = fieldsOf(value)
+    if (!keys.includes(key)) return refused(`an annotation names a question that was not asked: ${key.slice(0, 80)}`)
+    if (note == null || note.keys().some(part => (part != "notes" && part != "preview") || !wordsIn(note.get(part) ?? null))) return refused(`the annotation of ${key.slice(0, 80)} is notes and preview, each a string of at most ${WORDS_CAP} characters`)
+  }
+  const outcome = given.has("outcome") ? fieldsOf(given.get("outcome") ?? null) : { kind: { kind: "string", string: "answers-submitted" } }
+  let more: Map<string, json.Value> = new Map()
+  more.set("answers", { kind: "map", map: answers })
+  if (annotations.size > 0) more.set("annotations", { kind: "map", map: annotations })
+  const kind = outcome == null ? "" : wirecore.text({ kind: "map", map: outcome }, "kind")
+  if (kind == "discussion-requested") {
+    const question = outcome?.get("questionId") ?? null
+    if (question == null || question.kind != "string" || !keys.includes(question.string)) return refused("a wish to talk a question over names one of the questions asked")
+    more.set("outcome", { kind: "map", map: { kind: { kind: "string", string: "discussion-requested" }, questionId: question } })
+    return fine({ updatedInput: merged(shown, more) })
+  }
+  if (kind != "answers-submitted") {
+    return refused("an answer to a question is answers-submitted or discussion-requested; to cancel it, deny it")
+  }
+  const unanswered = keys.find(key => !answers.has(key))
+  if (unanswered != null) {
+    return refused(`a question was left without an answer: ${unanswered.slice(0, 80)}`)
+  }
+  more.set("outcome", { kind: "map", map: { kind: { kind: "string", string: "answers-submitted" } } })
+  return fine({ updatedInput: merged(shown, more) })
+}
+
+function reviewAnswer(shown: Map<string, json.Value>, given: Map<string, json.Value>): Built {
+  const stranger = strangerIn(given, shown, ["decision", "refineNote"])
+  if (stranger != null) {
+    return refused(`an answer to a review carries decision and refineNote, and it carries ${stranger}`)
+  }
+  const decision = given.get("decision") ?? null
+  if (decision == null || decision.kind != "string" || !DECISIONS.includes(decision.string)) {
+    return refused(`an allowed review names its decision, one of ${DECISIONS.join(", ")}`)
+  }
+  const raw = given.get("refineNote") ?? null
+  let note: string | null = ""
+  if (given.has("refineNote")) {
+    note = decision.string == "more-questions" && wordsIn(raw) && raw != null && raw.kind == "string" ? raw.string.trim() : null
+  }
+  if (note == null) {
+    return refused(`refineNote goes with more-questions and is a string of at most ${WORDS_CAP} characters`)
+  }
+  let more: Map<string, json.Value> = new Map()
+  more.set("decision", decision)
+  if (note != "") more.set("refineNote", { kind: "string", string: note })
+  return fine({ updatedInput: merged(shown, more) })
+}
+
+function answerFor(toolName: string, input: json.Value, suggestions: permissions.PermissionUpdate[], answer: json.Value): Built {
+  if (wirecore.text(answer, "outcome") == "deny") {
+    let fields: Map<string, json.Value> = new Map()
+    const message = wirecore.at(answer, "message")
+    if (message != null && message.kind == "string") fields.set("feedback", message)
+    const stop = wirecore.at(answer, "stop")
+    if (stop != null && stop.kind == "bool" && stop.bool) fields.set("interrupt", { kind: "bool", bool: true })
+    return fine(fields)
+  }
+  const rules = wirecore.at(answer, "rules")?.list ?? []
+  const offered = suggestions.map(one => json.stringify(one))
+  if (rules.some(rule => !offered.includes(json.stringify(rule)))) {
+    return refused("an answer may carry only the rules the ask itself suggested")
+  }
+  const shown = fieldsOf(input) ?? new Map()
+  const given = fieldsOf(wirecore.at(answer, "input"))
+  let built = refused("")
+  if (toolName == namesAskUserQuestion.ASK_USER_QUESTION_TOOL_NAME) {
+    built = questionAnswer(shown, given ?? new Map())
+  } else if (toolName == namesApolloReview.APOLLO_REVIEW_TOOL_NAME) {
+    built = reviewAnswer(shown, given ?? new Map())
+  } else if (given == null) {
+    built = fine(new Map())
+  } else {
+    built = refused(`an allow for ${toolName} carries no input: the tool runs with what the ask showed`)
+  }
+  if (built.ok && rules.length > 0) {
+    let fields = fieldsOf(built.answer) ?? new Map()
+    fields.set("permissionUpdates", { kind: "list", list: rules })
+    return fine(fields)
+  }
+  return built
+}

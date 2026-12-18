@@ -1,0 +1,541 @@
+const DICTIONARY = carried("vendor/brotli/dictionary.bin")
+const CONTEXT = carried("vendor/brotli/context.bin")
+const TRANSFORMS = carried("vendor/brotli/transforms.bin")
+const PREFIX_SUFFIX_MAP_AT = 217
+const TRANSFORM_TRIPLES_AT = 317
+const TRANSFORM_COUNT = 121
+const MAX_LENGTH = 15
+const CODE_LENGTH_ORDER = [1, 2, 3, 4, 0, 5, 17, 6, 16, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+const CODE_LENGTH_PREFIX_LENGTH = [2, 2, 2, 3, 2, 2, 2, 4, 2, 2, 2, 3, 2, 2, 2, 4]
+const CODE_LENGTH_PREFIX_VALUE = [0, 4, 3, 2, 0, 4, 3, 1, 0, 4, 3, 2, 0, 4, 3, 5]
+const BLOCK_LENGTH_BASE = [1, 5, 9, 13, 17, 25, 33, 41, 49, 65, 81, 97, 113, 145, 177, 209, 241, 305, 369, 497, 753, 1265, 2289, 4337, 8433, 16625]
+const BLOCK_LENGTH_BITS = [2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 7, 8, 9, 10, 11, 12, 13, 24]
+const INSERT_BASE = [0, 1, 2, 3, 4, 5, 6, 8, 10, 14, 18, 26, 34, 50, 66, 98, 130, 194, 322, 578, 1090, 2114, 6210, 22594]
+const INSERT_BITS = [0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 7, 8, 9, 10, 12, 14, 24]
+const COPY_BASE = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 18, 22, 30, 38, 54, 70, 102, 134, 198, 326, 582, 1094, 2118]
+const COPY_BITS = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 7, 8, 9, 10, 24]
+const CELL_INSERT = [0, 0, 0, 0, 8, 8, 0, 16, 8, 16, 16]
+const CELL_COPY = [0, 8, 0, 8, 0, 8, 16, 0, 16, 8, 16]
+const DICTIONARY_BITS = [0, 0, 0, 0, 10, 10, 11, 11, 10, 10, 10, 10, 10, 9, 9, 8, 7, 7, 8, 7, 7, 6, 6, 5, 5]
+const DICTIONARY_OFFSET = [0, 0, 0, 0, 0, 4096, 9216, 21504, 35840, 44032, 53248, 63488, 74752, 87040, 93696, 100864, 104704, 106752, 108928, 113536, 115968, 118528, 119872, 121280, 122016]
+const SHORT_OFFSET = [0, 0, 0, 0, -1, 1, -2, 2, -3, 3, -1, 1, -2, 2, -3, 3]
+
+failure BadData { at: int }
+
+type Bits = { data: string, pos: int, over: bool }
+
+type Code = { counts: int[], symbols: int[], single: int }
+
+type Category = { types: int, codes: Code[], typeCode: Code, countCode: Code, left: int, last: int, before: int }
+
+function bit(mut b: Bits): int {
+  const at = b.pos >> 3
+  if (at >= b.data.length) {
+    b.over = true
+    b.pos += 1
+    return 0
+  }
+  const v = (b.data.charCodeAt(at) >> (b.pos & 7)) & 1
+  b.pos += 1
+  return v
+}
+
+function bits(mut b: Bits, n: int): int {
+  let v = 0
+  let got = 0
+  while (got < n) {
+    const at = b.pos >> 3
+    const off = b.pos & 7
+    const take = min(8 - off, n - got)
+    if (at >= b.data.length) {
+      b.over = true
+    } else {
+      v |= ((b.data.charCodeAt(at) >> off) & ((1 << take) - 1)) << got
+    }
+    got += take
+    b.pos += take
+  }
+  return v
+}
+
+function peek(b: Bits, n: int): int {
+  let v = 0
+  for (let k = 0; k < n; k += 1) {
+    const at = (b.pos + k) >> 3
+    if (at < b.data.length) {
+      v |= ((b.data.charCodeAt(at) >> ((b.pos + k) & 7)) & 1) << k
+    }
+  }
+  return v
+}
+
+function align(mut b: Bits) {
+  b.pos = (b.pos + 7) & -8
+}
+
+function codeOf(lengths: int[]): Code fails BadData {
+  let counts = repeat(0, MAX_LENGTH + 1)
+  let used = 0
+  let only = -1
+  for (let s = 0; s < lengths.length; s += 1) {
+    if (lengths[s] > 0) {
+      counts[lengths[s]] += 1
+      used += 1
+      only = s
+    }
+  }
+  if (used == 1) {
+    return { counts, symbols: [only], single: only }
+  }
+  let offsets = repeat(0, MAX_LENGTH + 2)
+  for (let n = 1; n <= MAX_LENGTH; n += 1) {
+    offsets[n + 1] = offsets[n] + counts[n]
+  }
+  let symbols = repeat(0, used)
+  for (let s = 0; s < lengths.length; s += 1) {
+    if (lengths[s] > 0) {
+      symbols[offsets[lengths[s]]] = s
+      offsets[lengths[s]] += 1
+    }
+  }
+  return { counts, symbols, single: -1 }
+}
+
+function symbol(mut b: Bits, c: Code): int fails BadData {
+  if (c.single >= 0) {
+    return c.single
+  }
+  let code = 0
+  let first = 0
+  let index = 0
+  for (let n = 1; n <= MAX_LENGTH; n += 1) {
+    code |= bit(b)
+    const count = c.counts[n]
+    if (code - count < first) {
+      return c.symbols[index + (code - first)]
+    }
+    index += count
+    first += count
+    first <<= 1
+    code <<= 1
+  }
+  fail BadData { at: b.pos >> 3 }
+}
+
+function alphabetBits(size: int): int {
+  let n = 0
+  while ((1 << n) < size) {
+    n += 1
+  }
+  return n
+}
+
+function readCode(mut b: Bits, size: int): Code fails BadData {
+  let lengths = repeat(0, size)
+  const skip = bits(b, 2)
+  if (skip == 1) {
+    const count = bits(b, 2) + 1
+    const width = alphabetBits(size)
+    let symbols: int[] = []
+    for (let i = 0; i < count; i += 1) {
+      const s = bits(b, width)
+      if (s >= size || symbols.includes(s)) {
+        fail BadData { at: b.pos >> 3 }
+      }
+      symbols.push(s)
+    }
+    if (count == 1) {
+      return { counts: repeat(0, MAX_LENGTH + 1), symbols, single: symbols[0] }
+    }
+    if (count == 2) {
+      lengths[symbols[0]] = 1
+      lengths[symbols[1]] = 1
+    } else if (count == 3) {
+      lengths[symbols[0]] = 1
+      lengths[symbols[1]] = 2
+      lengths[symbols[2]] = 2
+    } else if (bits(b, 1) == 0) {
+      for (const s of symbols) lengths[s] = 2
+    } else {
+      lengths[symbols[0]] = 1
+      lengths[symbols[1]] = 2
+      lengths[symbols[2]] = 3
+      lengths[symbols[3]] = 3
+    }
+    return codeOf(lengths)
+  }
+  let lengthLengths = repeat(0, 18)
+  let space = 32
+  let codes = 0
+  for (let i = skip; i < 18 && space > 0; i += 1) {
+    const v = peek(b, 4)
+    bits(b, CODE_LENGTH_PREFIX_LENGTH[v])
+    const length = CODE_LENGTH_PREFIX_VALUE[v]
+    lengthLengths[CODE_LENGTH_ORDER[i]] = length
+    if (length != 0) {
+      space -= 32 >> length
+      codes += 1
+    }
+  }
+  if (codes != 1 && space != 0) {
+    fail BadData { at: b.pos >> 3 }
+  }
+  const lengthCode = codeOf(lengthLengths)
+  let s = 0
+  let previous = 8
+  let repeated = 0
+  let repeatedLength = 0
+  let room = 32768
+  while (s < size && room > 0) {
+    const length = symbol(b, lengthCode)
+    if (length < 16) {
+      repeated = 0
+      lengths[s] = length
+      s += 1
+      if (length != 0) {
+        previous = length
+        room -= 32768 >> length
+      }
+      continue
+    }
+    const extra = length == 16 ? 2 : 3
+    const wanted = length == 16 ? previous : 0
+    if (repeatedLength != wanted) {
+      repeated = 0
+      repeatedLength = wanted
+    }
+    const before = repeated
+    if (repeated > 0) {
+      repeated -= 2
+      repeated <<= extra
+    }
+    repeated += bits(b, extra) + 3
+    const delta = repeated - before
+    if (s + delta > size) {
+      fail BadData { at: b.pos >> 3 }
+    }
+    for (let k = 0; k < delta; k += 1) {
+      lengths[s] = repeatedLength
+      s += 1
+    }
+    if (repeatedLength != 0) {
+      room -= delta << (15 - repeatedLength)
+    }
+  }
+  if (room != 0) {
+    fail BadData { at: b.pos >> 3 }
+  }
+  return codeOf(lengths)
+}
+
+function varUint8(mut b: Bits): int {
+  if (bits(b, 1) == 0) {
+    return 0
+  }
+  const n = bits(b, 3)
+  return n == 0 ? 1 : (1 << n) + bits(b, n)
+}
+
+function blockLength(mut b: Bits, c: Code): int fails BadData {
+  const code = symbol(b, c)
+  return BLOCK_LENGTH_BASE[code] + bits(b, BLOCK_LENGTH_BITS[code])
+}
+
+function category(mut b: Bits): Category fails BadData {
+  const types = varUint8(b) + 1
+  if (types < 2) {
+    return { types, codes: [], typeCode: { counts: [], symbols: [0], single: 0 }, countCode: { counts: [], symbols: [0], single: 0 }, left: 16777216, last: 0, before: 1 }
+  }
+  const typeCode = readCode(b, types + 2)
+  const countCode = readCode(b, 26)
+  return { types, codes: [], typeCode, countCode, left: blockLength(b, countCode), last: 0, before: 1 }
+}
+
+function switched(mut b: Bits, mut c: Category) fails BadData {
+  const code = symbol(b, c.typeCode)
+  let next = code == 0 ? c.before : code == 1 ? c.last + 1 : code - 2
+  if (next >= c.types) {
+    next -= c.types
+  }
+  c.before = c.last
+  c.last = next
+  c.left = blockLength(b, c.countCode)
+}
+
+function contextMap(mut b: Bits, size: int, trees: int): int[] fails BadData {
+  let map = repeat(0, size)
+  if (trees < 2) {
+    return map
+  }
+  let rleMax = 0
+  if (bits(b, 1) == 1) {
+    rleMax = bits(b, 4) + 1
+  }
+  const code = readCode(b, trees + rleMax)
+  let i = 0
+  while (i < size) {
+    const s = symbol(b, code)
+    if (s == 0) {
+      map[i] = 0
+      i += 1
+    } else if (s <= rleMax) {
+      const run = (1 << s) + bits(b, s)
+      if (i + run > size) {
+        fail BadData { at: b.pos >> 3 }
+      }
+      for (let k = 0; k < run; k += 1) {
+        map[i] = 0
+        i += 1
+      }
+    } else {
+      map[i] = s - rleMax
+      i += 1
+    }
+  }
+  if (bits(b, 1) == 1) {
+    let order: int[] = []
+    for (let k = 0; k < 256; k += 1) order.push(k)
+    for (let k = 0; k < size; k += 1) {
+      const index = map[k]
+      const value = order[index]
+      map[k] = value
+      for (let j = index; j > 0; j -= 1) {
+        order[j] = order[j - 1]
+      }
+      order[0] = value
+    }
+  }
+  return map
+}
+
+function upper(mut word: int[], at: int): int {
+  const c = word[at]
+  if (c < 0xc0) {
+    if (c >= 97 && c <= 122) {
+      word[at] = c ^ 32
+    }
+    return 1
+  }
+  if (c < 0xe0) {
+    if (at + 1 < word.length) {
+      word[at + 1] = word[at + 1] ^ 32
+    }
+    return 2
+  }
+  if (at + 2 < word.length) {
+    word[at + 2] = word[at + 2] ^ 5
+  }
+  return 3
+}
+
+function affix(id: int): string {
+  const at = TRANSFORMS.charCodeAt(PREFIX_SUFFIX_MAP_AT + 2 * id) | TRANSFORMS.charCodeAt(PREFIX_SUFFIX_MAP_AT + 2 * id + 1) << 8
+  const n = TRANSFORMS.charCodeAt(at)
+  return TRANSFORMS.slice(at + 1, at + 1 + n)
+}
+
+function dictionaryWord(mut out: int[], length: int, index: int, transform: int) {
+  const prefix = affix(TRANSFORMS.charCodeAt(TRANSFORM_TRIPLES_AT + 3 * transform))
+  const kind = TRANSFORMS.charCodeAt(TRANSFORM_TRIPLES_AT + 3 * transform + 1)
+  const suffix = affix(TRANSFORMS.charCodeAt(TRANSFORM_TRIPLES_AT + 3 * transform + 2))
+  const start = DICTIONARY_OFFSET[length] + index * length
+  let from = 0
+  let to = length
+  if (kind >= 1 && kind <= 9) {
+    to = max(0, length - kind)
+  } else if (kind >= 12 && kind <= 20) {
+    from = min(length, kind - 11)
+  }
+  let word: int[] = []
+  for (let i = from; i < to; i += 1) word.push(DICTIONARY.charCodeAt(start + i))
+  if (kind == 10 && word.length > 0) {
+    upper(word, 0)
+  } else if (kind == 11) {
+    let at = 0
+    while (at < word.length) {
+      at += upper(word, at)
+    }
+  }
+  for (let i = 0; i < prefix.length; i += 1) out.push(prefix.charCodeAt(i))
+  for (const c of word) out.push(c)
+  for (let i = 0; i < suffix.length; i += 1) out.push(suffix.charCodeAt(i))
+}
+
+function decompress(data: string): string fails BadData {
+  let b: Bits = { data, pos: 0, over: false }
+  let windowBits = 16
+  if (bits(b, 1) == 1) {
+    const n = bits(b, 3)
+    if (n != 0) {
+      windowBits = 17 + n
+    } else {
+      const m = bits(b, 3)
+      if (m == 1) {
+        fail BadData { at: 0 }
+      }
+      windowBits = m == 0 ? 17 : 8 + m
+    }
+  }
+  const maxBackward = (1 << windowBits) - 16
+  let out: int[] = []
+  let distances = [4, 11, 15, 16]
+  let last = false
+  while (!last) {
+    last = bits(b, 1) == 1
+    if (last && bits(b, 1) == 1) {
+      break
+    }
+    const nibbles = bits(b, 2)
+    if (nibbles == 3) {
+      if (bits(b, 1) != 0) {
+        fail BadData { at: b.pos >> 3 }
+      }
+      const skipBytes = bits(b, 2)
+      let skip = 0
+      for (let i = 0; i < skipBytes; i += 1) {
+        skip |= bits(b, 8) << (8 * i)
+      }
+      align(b)
+      b.pos += 8 * (skipBytes > 0 ? skip + 1 : 0)
+      continue
+    }
+    let remaining = bits(b, 4 * (nibbles + 4)) + 1
+    if (!last && bits(b, 1) == 1) {
+      align(b)
+      for (let i = 0; i < remaining; i += 1) {
+        out.push(bits(b, 8))
+      }
+      if (b.over) {
+        fail BadData { at: data.length }
+      }
+      continue
+    }
+    let literal = category(b)
+    let command = category(b)
+    let distance = category(b)
+    const postfix = bits(b, 2)
+    const direct = bits(b, 4) << postfix
+    const postfixMask = (1 << postfix) - 1
+    let modes: int[] = []
+    for (let i = 0; i < literal.types; i += 1) {
+      modes.push(bits(b, 2))
+    }
+    const literalTrees = varUint8(b) + 1
+    const literalMap = contextMap(b, 64 * literal.types, literalTrees)
+    const distanceTrees = varUint8(b) + 1
+    const distanceMap = contextMap(b, 4 * distance.types, distanceTrees)
+    for (let i = 0; i < literalTrees; i += 1) {
+      literal.codes.push(readCode(b, 256))
+    }
+    for (let i = 0; i < command.types; i += 1) {
+      command.codes.push(readCode(b, 704))
+    }
+    const distanceAlphabet = 16 + direct + (48 << postfix)
+    for (let i = 0; i < distanceTrees; i += 1) {
+      distance.codes.push(readCode(b, distanceAlphabet))
+    }
+    if (b.over) {
+      fail BadData { at: data.length }
+    }
+    while (remaining > 0) {
+      if (command.left == 0) {
+        switched(b, command)
+      }
+      command.left -= 1
+      const cmd = symbol(b, command.codes[command.last])
+      const cell = cmd >> 6
+      if (cell > 10) {
+        fail BadData { at: b.pos >> 3 }
+      }
+      const insertCode = CELL_INSERT[cell] + ((cmd >> 3) & 7)
+      const copyCode = CELL_COPY[cell] + (cmd & 7)
+      const insert = INSERT_BASE[insertCode] + bits(b, INSERT_BITS[insertCode])
+      const copy = COPY_BASE[copyCode] + bits(b, COPY_BITS[copyCode])
+      for (let i = 0; i < insert; i += 1) {
+        if (literal.left == 0) {
+          switched(b, literal)
+        }
+        literal.left -= 1
+        const p1 = out.length > 0 ? out[out.length - 1] : 0
+        const p2 = out.length > 1 ? out[out.length - 2] : 0
+        const mode = modes[literal.last]
+        const context = CONTEXT.charCodeAt(mode * 512 + p1) | CONTEXT.charCodeAt(mode * 512 + 256 + p2)
+        out.push(symbol(b, literal.codes[literalMap[literal.last * 64 + context]]))
+      }
+      remaining -= insert
+      if (remaining <= 0) {
+        if (remaining < 0) {
+          fail BadData { at: b.pos >> 3 }
+        }
+        break
+      }
+      let dist = 0
+      let code = 0
+      if (cell < 2) {
+        dist = distances[0]
+      } else {
+        if (distance.left == 0) {
+          switched(b, distance)
+        }
+        distance.left -= 1
+        const context = copy > 4 ? 3 : copy - 2
+        code = symbol(b, distance.codes[distanceMap[distance.last * 4 + context]])
+        if (code < 16) {
+          if (code < 4) {
+            dist = distances[code]
+          } else if (code < 10) {
+            dist = distances[0] + SHORT_OFFSET[code]
+          } else {
+            dist = distances[1] + SHORT_OFFSET[code]
+          }
+          if (dist <= 0) {
+            fail BadData { at: b.pos >> 3 }
+          }
+        } else if (code < 16 + direct) {
+          dist = code - 15
+        } else {
+          const above = code - direct - 16
+          const extraBits = 1 + (above >> (postfix + 1))
+          const high = (above >> postfix) & 1
+          const offset = ((2 + high) << extraBits) - 4
+          dist = ((offset + bits(b, extraBits)) << postfix) + (above & postfixMask) + direct + 1
+        }
+      }
+      const maxDistance = min(maxBackward, out.length)
+      if (dist > maxDistance) {
+        if (copy < 4 || copy > 24) {
+          fail BadData { at: b.pos >> 3 }
+        }
+        const word = dist - maxDistance - 1
+        const shift = DICTIONARY_BITS[copy]
+        const index = word & ((1 << shift) - 1)
+        const transform = word >> shift
+        if (transform >= TRANSFORM_COUNT) {
+          fail BadData { at: b.pos >> 3 }
+        }
+        const before = out.length
+        dictionaryWord(out, copy, index, transform)
+        remaining -= out.length - before
+      } else {
+        if (cell >= 2 && code != 0) {
+          distances = [dist, distances[0], distances[1], distances[2]]
+        }
+        const from = out.length - dist
+        for (let i = 0; i < copy; i += 1) {
+          out.push(out[from + i])
+        }
+        remaining -= copy
+      }
+      if (remaining < 0) {
+        fail BadData { at: b.pos >> 3 }
+      }
+    }
+    if (b.over) {
+      fail BadData { at: data.length }
+    }
+  }
+  if (b.over) {
+    fail BadData { at: data.length }
+  }
+  return String.fromCharCode(...out)
+}

@@ -1,0 +1,225 @@
+const STILL_WORKING = "The computer is still working through earlier requests here. Try again in a moment."
+const HELD_ACTS = 1024
+const HELD_WORDS = 16777216
+
+type Held = { acts: int, words: int, pictures: int }
+
+type Weight = { words: int, pictures: int }
+
+let held: Map<string, Held> = new Map()
+let lines: Map<string, int[]> = new Map()
+let tickets = 0
+let running: Map<int, int> = new Map()
+let finished: int[] = []
+let open = false
+
+function heldPictures(): int {
+  return 2 * phoneImages.PHONE_IMAGES.count * ((phoneImages.PHONE_IMAGES.bytes + 2) / 3) * 4
+}
+
+door function opened() {
+  held = new Map()
+  lines = new Map()
+  tickets = 0
+  running = new Map()
+  finished = []
+  open = true
+}
+
+door function closing(): int[] {
+  open = false
+  const out = running.values()
+  running = new Map()
+  finished = []
+  return out
+}
+
+function fits(has: int, more: int, most: int): bool {
+  return more == 0 || has == 0 || has + more <= most
+}
+
+door function admitted(keys: string[], weighs: Weight): int {
+  for (const key of keys) {
+    const has = held.get(key) ?? { acts: 0, words: 0, pictures: 0 }
+    if (has.acts >= HELD_ACTS || !fits(has.words, weighs.words, HELD_WORDS) || !fits(has.pictures, weighs.pictures, heldPictures())) {
+      return -1
+    }
+  }
+  tickets += 1
+  for (const key of keys) {
+    const has = held.get(key) ?? { acts: 0, words: 0, pictures: 0 }
+    held.set(key, { acts: has.acts + 1, words: has.words + weighs.words, pictures: has.pictures + weighs.pictures })
+    lines.set(key, (lines.get(key) ?? []).concat([tickets]))
+  }
+  return tickets
+}
+
+door function inTurn(keys: string[], ticket: int): bool {
+  for (const key of keys) {
+    const line = lines.get(key) ?? []
+    if (line.length == 0 || line[0] != ticket) {
+      return false
+    }
+  }
+  return true
+}
+
+door function released(keys: string[], ticket: int, weighs: Weight) {
+  for (const key of keys) {
+    const has = held.get(key) ?? { acts: 1, words: 0, pictures: 0 }
+    if (has.acts > 1) {
+      held.set(key, { acts: has.acts - 1, words: has.words - weighs.words, pictures: has.pictures - weighs.pictures })
+    } else {
+      held.delete(key)
+    }
+    const rest = (lines.get(key) ?? []).filter(one => one != ticket)
+    if (rest.length == 0) {
+      lines.delete(key)
+    } else {
+      lines.set(key, rest)
+    }
+  }
+  finished.push(ticket)
+}
+
+door function spawnAct(ticket: int, keys: string[], weighs: Weight, from: machine.Conn, kind: string, got: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  running.set(ticket, jobs.kept(spawn act(ticket, keys, weighs, from, kind, got)))
+}
+
+door function settledTokens(): int[] {
+  let out: int[] = []
+  for (const ticket of finished) {
+    const token = running.get(ticket)
+    if (token != null) {
+      out.push(token)
+      running.delete(ticket)
+    }
+  }
+  finished = []
+  return out
+}
+
+door function reapedAct(token: int) uses files, shell, screen, network, clock, random, secrets {
+  const job: Job<int> | null = jobs.taken(token)
+  if (job != null) {
+    try {
+      await job
+    } catch (e: Fault) {
+      debugLog.logForDebugging(`[phone-door] an act failed: ${e.what} at ${e.at}`, "warn")
+    }
+  }
+}
+
+function reap() uses files, shell, screen, network, clock, random, secrets {
+  for (const token of settledTokens()) {
+    reapedAct(token)
+  }
+}
+
+function weightOf(prompt: json.Value): Weight {
+  const content = wirecore.at(prompt, "content")
+  if (content != null && content.kind == "string") {
+    return { words: content.string.length, pictures: 0 }
+  }
+  let words = 0
+  let pictures = 0
+  for (const block of content?.list ?? []) {
+    if (wirecore.text(block, "type") == "text") {
+      words += wirecore.text(block, "text").length
+    } else {
+      pictures += wirecore.text(block, "data").length
+    }
+  }
+  return { words, pictures }
+}
+
+function act(ticket: int, keys: string[], weighs: Weight, from: machine.Conn, kind: string, got: json.Value): int uses files, shell, screen, network, clock, random, secrets {
+  while (!inTurn(keys, ticket)) {
+    clock.sleep(5)
+  }
+  const op = wirecore.text(got, "op")
+  const chat = wirecore.text(got, "chat")
+  try {
+    if (kind == "start") {
+      chatActs.startAct(from, op, wirecore.text(got, "profile"), wirecore.text(got, "folder"), wirecore.at(got, "prompt"))
+    } else if (kind == "say") {
+      chatActs.sayAct(from, op, chat, wirecore.at(got, "prompt"))
+    } else if (kind == "withdraw") {
+      chatActs.withdrawAct(from, op, chat, wirecore.text(got, "id"))
+    } else if (kind == "interrupt") {
+      chatActs.interruptAct(from, op, chat, wirecore.text(got, "turn"))
+    } else if (kind == "answer") {
+      chatActs.answerAct(from, op, chat, wirecore.text(got, "ask"), wirecore.at(got, "answer"))
+    } else if (kind == "archive") {
+      chatArchive.archiveChat(from, op, chat)
+    } else if (kind == "set_model") {
+      chatActs.setModelAct(from, op, chat, wirecore.text(got, "model"))
+    }
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`[phone-door] the act ${kind} failed: ${e.what} at ${e.at}`, "warn")
+  }
+  released(keys, ticket, weighs)
+  return ticket
+}
+
+function whenFull(kind: string): json.Value {
+  const str = (text: string): json.Value => ({ kind: "string", string: text })
+  if (kind == "interrupt") {
+    return { kind: "map", map: { to: str("interrupt"), result: { kind: "map", map: { interrupted: { kind: "bool", bool: false } } } } }
+  }
+  if (kind == "answer") {
+    return { kind: "map", map: { to: str("not_answered"), words: str(STILL_WORKING) } }
+  }
+  if (kind == "set_model") {
+    return { kind: "map", map: { to: str("not_switched"), words: str(STILL_WORKING) } }
+  }
+  return { kind: "map", map: { to: str("not_delivered"), words: str(STILL_WORKING) } }
+}
+
+function inLine(from: machine.Conn, kind: string, got: json.Value, keys: string[], weighs: Weight) uses files, shell, screen, network, clock, random, secrets {
+  const ticket = admitted(keys, weighs)
+  if (ticket < 0) {
+    machine.receipt(from.id, wirecore.text(got, "op"), whenFull(kind))
+    return
+  }
+  spawnAct(ticket, keys, weighs, from, kind, got)
+}
+
+function heard(from: machine.Conn, kind: string, got: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  const nothing: Weight = { words: 0, pictures: 0 }
+  const chat = wirecore.text(got, "chat")
+  if (kind == "watch") {
+    const least = wirecore.at(got, "least")
+    chatWatch.watch(from.id, from.device, chat, wirecore.number(got, "after"), least != null && least.kind == "int" ? least.int : null)
+  } else if (kind == "earlier") {
+    chatWatch.earlier(from.id, chat, wirecore.number(got, "before"), wirecore.number(got, "least"))
+  } else if (kind == "unwatch") {
+    chatWatch.unwatch(from.id)
+  } else if (kind == "start") {
+    const prompt = wirecore.at(got, "prompt")
+    inLine(from, kind, got, [wirecore.text(prompt, "id")], weightOf(prompt))
+  } else if (kind == "say") {
+    const prompt = wirecore.at(got, "prompt")
+    inLine(from, kind, got, [chat, wirecore.text(prompt, "id")], weightOf(prompt))
+  } else if (kind == "withdraw" || kind == "interrupt" || kind == "answer" || kind == "archive" || kind == "set_model") {
+    inLine(from, kind, got, [chat], nothing)
+  } else if (kind == "set_mute") {
+    notices.setMute(from, wirecore.text(got, "op"), chat, wirecore.at(got, "muted")?.bool ?? false)
+  } else {
+    machine.unheard(from, kind, got)
+  }
+}
+
+function begin(at: string) uses files, shell, screen, clock, random {
+  opened()
+  chatLines.linesOf(at)
+  chatKnown.knownFacts(at)
+  chatWatch.begin(at)
+}
+
+function end() uses files, shell, screen, network, clock, random, secrets {
+  for (const token of closing()) {
+    reapedAct(token)
+  }
+  chatWatch.end()
+}

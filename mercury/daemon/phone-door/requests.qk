@@ -1,0 +1,447 @@
+const DOOR_PATH = "/door"
+const VOUCH_PATH = "/phone/vouch"
+const UNPAIR_PATH = "/phone/unpair"
+const DOORS_OWN_PATHS = "/phone/"
+const BODY_CAP_BYTES = 65536
+const OPEN_ON_PHONE = "Open this address on your phone."
+const WRONG_PAGE = "Open the phone app from one of your Mercury computers."
+const UNNAMED = "The computer\u{2019}s Tailscale did not tell Mercury which device is calling. Tailscale before 1.106 cannot: update Tailscale on the computer, then open this address again."
+const NOT_THE_OWNERS = "This address is for the computer owner\u{2019}s devices. Sign this device in to the same Tailscale account as the computer, then open the address again."
+const RETRY_PAGE = "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Mercury</title><style>html{color-scheme:light dark;font:1.1rem system-ui}body{margin:12vh 8vw}button{font:inherit;padding:.6em 1.2em}</style><p>Mercury didn't answer in time.</p><button onclick=\"location.reload()\">Try again</button>"
+const RANGE = regex.compile("^bytes=(\\d*)-(\\d*)$", "")
+
+const FILE_TYPES: Map<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".wasm": "application/wasm",
+  ".mp4": "video/mp4",
+}
+
+type Origin = { origin: string, kind: "local" | "web" | "tcp", id: string, login: string }
+
+type Admitted = { forwarder: reach.Forwarder, unnamed: string | null }
+
+type Asked = {
+  via: "local" | "serve",
+  device: Device | null,
+  method: string,
+  path: string,
+  host: string,
+  origin: string | null,
+  cookies: bool,
+  request: listener.Request,
+}
+
+type Device = { id: string, name: string, login: string | null }
+
+type Road = { kind: "road", asked: Asked, own: bool } | { kind: "refused", words: string }
+
+type Admission = { admit: bool, paired: string | null, helloDevice: string | null, answer: listener.Answer | null }
+
+type Upgrade = { kind: "admitted", paired: string | null, helloDevice: string | null } | { kind: "refused", bytes: string }
+
+type Part = { kind: "whole" } | { kind: "unmet" } | { kind: "span", start: int, end: int }
+
+type Found = { path: string, size: int, tag: string, bytes: string }
+
+let origins: Map<string, Origin> = new Map()
+let localOrigin = ""
+let localHost = ""
+let appDir: string | null = null
+
+door function serving(origin: string, app: string | null) {
+  localOrigin = origin
+  localHost = reach.hostOfUrl(origin)
+  appDir = app
+  origins = new Map()
+}
+
+door function appFolder(): string | null {
+  return appDir
+}
+
+door function ownOrigin(address: string, kind: "web" | "tcp", id: string, login: string) {
+  origins.set(reach.hostOfUrl(address), { origin: address, kind, id, login })
+}
+
+door function dropOrigin(address: string) {
+  origins.delete(reach.hostOfUrl(address))
+}
+
+door function originOf(host: string): Origin | null {
+  if (host == localHost) {
+    return { origin: localOrigin, kind: "local", id: "", login: "" }
+  }
+  return origins.get(host)
+}
+
+door function local(): Origin {
+  return { origin: localOrigin, kind: "local", id: localHost, login: "" }
+}
+
+function admits(serving: Origin, peer: reach.Forwarder): bool {
+  if (serving.kind == "local") {
+    return peer.kind == "none" || peer.kind == "web"
+  }
+  if (serving.kind == "web") {
+    return peer.kind == "web"
+  }
+  return peer.kind == "device" && serving.id != "" && peer.id != serving.id && (peer.login == null || peer.login == serving.login)
+}
+
+function everyAnswer(): [string, string][] {
+  return [["Content-Security-Policy", "frame-ancestors 'self'"], ["X-Content-Type-Options", "nosniff"], ["Referrer-Policy", "no-referrer"]]
+}
+
+function withHeaders(base: [string, string][], more: [string, string][]): [string, string][] {
+  let out: [string, string][] = []
+  for (const pair of base) {
+    const over = more.find(one => one[0].toLowerCase() == pair[0].toLowerCase())
+    out.push(over ?? pair)
+  }
+  for (const pair of more) {
+    if (!out.some(one => one[0].toLowerCase() == pair[0].toLowerCase())) {
+      out.push(pair)
+    }
+  }
+  return out
+}
+
+function words(status: int, said: string, more: [string, string][]): listener.Answer {
+  const headers = withHeaders(withHeaders(everyAnswer(), [["Content-Type", "text/plain; charset=utf-8"], ["Cache-Control", "no-store"]]), more)
+  return { status, headers, body: `${said}\n`, close: more.some(pair => pair[0] == "Connection" && pair[1] == "close") }
+}
+
+function sent(status: int, body: json.Value | null, more: [string, string][]): listener.Answer {
+  let headers = withHeaders(everyAnswer(), [["Cache-Control", "no-store"]])
+  if (body != null) {
+    headers = withHeaders(headers, [["Content-Type", "application/json; charset=utf-8"]])
+  }
+  headers = withHeaders(headers, more)
+  return { status, headers, body: body == null ? "" : json.stringify(body), close: false }
+}
+
+function bare(status: int): listener.Answer {
+  return sent(status, null, [])
+}
+
+function isNavigation(r: listener.Request): bool {
+  if (r.method != "GET") {
+    return false
+  }
+  if (r.names.some(name => name.startsWith("sec-fetch-"))) {
+    return listener.one(r, "sec-fetch-mode") == "navigate"
+  }
+  return listener.all(r, "accept").some(value => value.split(",").some(item => item.split(";")[0].trim().toLowerCase() == "text/html"))
+}
+
+function header(asked: Asked, name: string): string | null {
+  const key = name.toLowerCase()
+  if (key == "cookie" && !asked.cookies) {
+    return null
+  }
+  return listener.one(asked.request, key)
+}
+
+function cookie(asked: Asked, name: string): string | null {
+  const said = header(asked, "cookie")
+  if (said == null) {
+    return null
+  }
+  let found: string[] = []
+  for (const pair of said.split(";")) {
+    if (pair.trim().startsWith(`${name}=`)) {
+      found.push(pair.trim().slice(name.length + 1))
+    }
+  }
+  return found.length == 1 ? found[0] : null
+}
+
+function normalizedPath(raw: string): string {
+  let names: string[] = []
+  const parts = raw.split("/")
+  for (let i = 1; i < parts.length; i += 1) {
+    const part = parts[i]
+    const lower = part.toLowerCase()
+    if (part == "." || lower == "%2e") {
+      if (i == parts.length - 1) names.push("")
+      continue
+    }
+    if (part == ".." || lower == ".%2e" || lower == "%2e." || lower == "%2e%2e") {
+      if (names.length > 0) names.pop()
+      if (i == parts.length - 1) names.push("")
+      continue
+    }
+    names.push(part)
+  }
+  return `/${names.join("/")}`
+}
+
+function namedPeer(asked: Asked): bool {
+  const device = asked.device
+  return asked.via == "serve" && device != null && device.login != null
+}
+
+function siblingSocket(asked: Asked): bool {
+  const origin = asked.origin
+  if (!namedPeer(asked) || asked.method != "GET" || (header(asked, "upgrade") ?? "").toLowerCase() != "websocket" || origin == null) {
+    return false
+  }
+  return origin.startsWith("https://") && origin.indexOf("/", 8) < 0 && !origin.includes("?") && !origin.includes("#")
+}
+
+function refusedRoad(peer: reach.Forwarder, host: string | null): string {
+  if (peer.kind == "self") return OPEN_ON_PHONE
+  if (peer.kind == "refused" || peer.kind == "device") return NOT_THE_OWNERS
+  if (peer.kind == "none" && host != null && originOf(host) != null && host != local().id) return UNNAMED
+  return `The phone\u{2019}s door answers only at ${local().origin}.`
+}
+
+function roadOf(r: listener.Request, admitted: Admitted): Road uses files, shell, clock, random, network {
+  const host = listener.one(r, "host")
+  const peer = admitted.forwarder
+  if (host == null || peer.kind == "self") {
+    return { kind: "refused", words: refusedRoad(peer, host) }
+  }
+  const here = local()
+  if (host != here.id && (r.method == "GET" || peer.kind == "device")) {
+    reach.approach(host)
+  }
+  const serving = originOf(host)
+  if (serving == null || !admits(serving, peer)) {
+    return { kind: "refused", words: refusedRoad(peer, host) }
+  }
+  const via: "local" | "serve" = serving.kind == "local" ? "local" : "serve"
+  const unnamed = admitted.unnamed
+  if (via == "local" && unnamed != null) {
+    return { kind: "refused", words: unnamed }
+  }
+  const origin = listener.one(r, "origin")
+  const cookies = origin == serving.origin || (!listener.present(r, "origin") && (r.method == "GET" || r.method == "HEAD"))
+  const asked: Asked = { via, device: peer.kind == "device" ? { id: peer.id, name: peer.name, login: peer.login } : null, method: r.method, path: normalizedPath(listener.pathOf(r.target)), host, origin, cookies, request: r }
+  return { kind: "road", asked, own: origin == serving.origin }
+}
+
+function partOf(range: string | null, size: int): Part {
+  if (range == null) {
+    return { kind: "whole" }
+  }
+  const text = range.trim()
+  const m = regex.find(RANGE, text, 0)
+  const first = m == null ? "" : regex.group(m, text, 1) ?? ""
+  const second = m == null ? "" : regex.group(m, text, 2) ?? ""
+  if (m == null || (first == "" && second == "")) {
+    return { kind: "whole" }
+  }
+  if (first == "") {
+    const last = int(second) ?? 0
+    return last == 0 || size == 0 ? { kind: "unmet" } : { kind: "span", start: max(0, size - last), end: size - 1 }
+  }
+  const start = int(first) ?? 0
+  const end = second == "" ? size - 1 : min(int(second) ?? 0, size - 1)
+  return start >= size || start > end ? { kind: "unmet" } : { kind: "span", start, end }
+}
+
+function decodedPath(path: string): string | null {
+  let out: int[] = []
+  let i = 0
+  while (i < path.length) {
+    const c = path.charCodeAt(i)
+    if (c == 37) {
+      const value = i + 2 < path.length ? int(path.slice(i + 1, i + 3), 16) : null
+      if (value == null) {
+        return null
+      }
+      out.push(value)
+      i += 3
+    } else {
+      out.push(c)
+      i += 1
+    }
+  }
+  const text = String.fromCharCode(...out)
+  return utf8.valid(text) ? text : null
+}
+
+function builtFile(path: string): Found | null uses files {
+  const wanted = decodedPath(path)
+  if (wanted == null || wanted.includes("\0")) {
+    return null
+  }
+  const name = wanted.endsWith("/") ? `${wanted}${record.APP_PAGE}` : wanted
+  const dir = appFolder()
+  if (dir == null) {
+    const file = phoneApp.bundledPhoneFile(name)
+    return file == null ? null : { path: file.path, size: file.size, tag: file.tag, bytes: file.bytes }
+  }
+  try {
+    const root = files.realpath(dir)
+    const found = files.realpath(paths.join(gitRoot.style(), root, name.slice(1)))
+    if (!found.startsWith(`${root}/`)) {
+      return null
+    }
+    const read = files.stat(found)
+    if (read.kind != "file") {
+      return null
+    }
+    const mtime = (read.modified + 500000) / 1000000
+    return { path: found, size: read.size, tag: `W/"${read.size.toString(16)}-${mtime.toString(16)}"`, bytes: files.read(found) }
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function extensionOf(path: string): string {
+  const slash = path.lastIndexOf("/")
+  const dot = path.lastIndexOf(".")
+  return dot > slash + 1 ? path.slice(dot).toLowerCase() : ""
+}
+
+function fileAnswer(r: listener.Request, path: string): listener.Answer uses files {
+  if (path == DOOR_PATH || path.startsWith(DOORS_OWN_PATHS)) {
+    return words(404, "The phone\u{2019}s door has nothing at this path.", [])
+  }
+  const found = builtFile(path) ?? (isNavigation(r) ? builtFile("/") : null)
+  if (found == null) {
+    return words(404, "This file is not in the phone app. Reload the app to get the current files.", [])
+  }
+  const headers = withHeaders(everyAnswer(), [["Content-Type", FILE_TYPES.get(extensionOf(found.path)) ?? "application/octet-stream"], ["Cache-Control", "no-cache"], ["Accept-Ranges", "bytes"], ["ETag", found.tag]])
+  if (listener.one(r, "if-none-match") == found.tag) {
+    return { status: 304, headers, body: "", close: false }
+  }
+  const part = partOf(listener.one(r, "range"), found.size)
+  if (part.kind == "unmet") {
+    return { status: 416, headers: withHeaders(headers, [["Content-Range", `bytes */${found.size}`]]), body: "", close: false }
+  }
+  const start = part.kind == "span" ? part.start : 0
+  const end = part.kind == "span" ? part.end : found.size - 1
+  let out = withHeaders(headers, [["Content-Length", String(end - start + 1)]])
+  if (part.kind == "span") {
+    out = withHeaders(out, [["Content-Range", `bytes ${start}-${end}/${found.size}`]])
+  }
+  return { status: part.kind == "whole" ? 200 : 206, headers: out, body: r.method == "HEAD" || found.size == 0 ? "" : found.bytes.slice(start, end + 1), close: false }
+}
+
+function tryAgain(r: listener.Request): listener.Answer {
+  const dest = listener.one(r, "sec-fetch-dest")
+  const document = r.method == "GET" && (dest == "document" || (dest == null && (listener.one(r, "accept") ?? "").includes("text/html")))
+  const body = document ? RETRY_PAGE : ""
+  return { status: 503, headers: withHeaders(everyAnswer(), [["Retry-After", "1"], ["Connection", "close"], ["Cache-Control", "no-store"], ["Content-Type", "text/html; charset=utf-8"], ["Content-Length", String(body.length)]]), body, close: true }
+}
+
+function jsonType(asked: Asked): bool {
+  return (header(asked, "content-type") ?? "").split(";")[0].trim().toLowerCase() == "application/json"
+}
+
+function routed(asked: Asked, body: string): listener.Answer | null uses files, shell, screen, network, clock, random, secrets {
+  const key = `${asked.method} ${asked.path}`
+  if (key == "POST /phone/setup") return pairing.setupRoute(asked, body)
+  if (key == `POST ${wirePairing.PAIRING_PATH}`) return pairing.pairRoute(asked, body)
+  if (key == `POST ${VOUCH_PATH}`) return pairing.vouchRoute(asked, body)
+  if (key == `POST ${UNPAIR_PATH}`) return pairing.unpairRoute(asked, body)
+  if (key == `GET ${wireReach.REACH_PATH}`) return pairing.reachRoute(asked)
+  if (asked.path == notices.PATH && (asked.method == "GET" || asked.method == "POST" || asked.method == "DELETE")) return notices.pushRoute(asked, body)
+  if (key == `GET ${siblings.MACHINE_PATH}`) return machineRoute(asked)
+  return null
+}
+
+function routes(asked: Asked): bool {
+  const key = `${asked.method} ${asked.path}`
+  return key == "POST /phone/setup" || key == `POST ${wirePairing.PAIRING_PATH}` || key == `POST ${VOUCH_PATH}` || key == `POST ${UNPAIR_PATH}` || key == `GET ${wireReach.REACH_PATH}` || (asked.path == notices.PATH && (asked.method == "GET" || asked.method == "POST" || asked.method == "DELETE")) || key == `GET ${siblings.MACHINE_PATH}`
+}
+
+function machineRoute(asked: Asked): listener.Answer uses files, shell {
+  if (!namedPeer(asked) || asked.origin != null) {
+    return bare(403)
+  }
+  const here = door.machine()
+  return sent(200, { kind: "map", map: { id: { kind: "string", string: here.id }, name: { kind: "string", string: here.name } } }, [])
+}
+
+function answer(r: listener.Request, admitted: Admitted): listener.Answer uses files, shell, screen, network, clock, random, secrets {
+  if (admitted.forwarder.kind == "retry") {
+    return tryAgain(r)
+  }
+  const road = roadOf(r, admitted)
+  if (road.kind == "refused") {
+    return words(403, road.words, [])
+  }
+  const asked = road.asked
+  const reads = asked.method == "GET" || asked.method == "HEAD"
+  const noOrigin = !listener.present(r, "origin")
+  if (asked.method == "POST" && (asked.path == VOUCH_PATH || asked.path == UNPAIR_PATH)) {
+    if (!noOrigin || !namedPeer(asked)) return words(403, WRONG_PAGE, [])
+    if (!jsonType(asked)) return words(415, "The phone\u{2019}s door takes JSON here.", [])
+  } else if (!road.own && !(reads && noOrigin)) {
+    return words(403, WRONG_PAGE, [])
+  }
+  if (routes(asked)) {
+    if (r.oversize) {
+      return words(413, `The phone\u{2019}s door takes at most ${BODY_CAP_BYTES / 1024} KB in a request.`, [["Connection", "close"]])
+    }
+    return routed(asked, reads ? "" : r.body) ?? bare(404)
+  }
+  if (!reads) {
+    return words(405, "The phone\u{2019}s door has nothing to do with this request.", [["Allow", "GET, HEAD"]])
+  }
+  if (asked.path == wirePairing.PAIRING_PATH) {
+    const admission = pairing.gate(asked)
+    const refused = admission.answer
+    if (!admission.admit && refused != null) {
+      return refused
+    }
+    let listed: json.Value[] = []
+    for (const one of machines.machineList(door.folderOf(), door.localMachine(), asked)) {
+      listed.push({ kind: "map", map: { id: { kind: "string", string: one.id }, name: { kind: "string", string: one.name }, door: { kind: "string", string: one.door }, reachable: { kind: "bool", bool: one.reachable } } })
+    }
+    const device = admission.paired
+    return sent(200, { kind: "map", map: { device: device == null ? null : { kind: "string", string: device }, machines: { kind: "list", list: listed } } }, [])
+  }
+  return fileAnswer(r, asked.path)
+}
+
+function refusalBytes(status: int, said: string): string {
+  const body = `${said}\n`
+  return listener.headOf(status, withHeaders(withHeaders(everyAnswer(), [["Cache-Control", "no-store"], ["Connection", "close"]]), [["Content-Type", "text/plain; charset=utf-8"], ["Content-Length", String(body.length)]])) + body
+}
+
+function admitUpgrade(r: listener.Request, admitted: Admitted): Upgrade uses files, shell, screen, network, clock, random, secrets {
+  if (admitted.forwarder.kind == "retry") {
+    return { kind: "refused", bytes: listener.headOf(503, withHeaders(withHeaders(everyAnswer(), [["Cache-Control", "no-store"], ["Connection", "close"]]), [["Retry-After", "1"], ["Connection", "close"], ["Cache-Control", "no-store"], ["Content-Length", "0"]])) }
+  }
+  const road = roadOf(r, admitted)
+  if (road.kind == "refused") {
+    return { kind: "refused", bytes: refusalBytes(403, road.words) }
+  }
+  const asked = road.asked
+  if (asked.path != DOOR_PATH) {
+    return { kind: "refused", bytes: refusalBytes(404, `The phone\u{2019}s door has its socket at ${DOOR_PATH}.`) }
+  }
+  if (!road.own && !siblingSocket(asked)) {
+    return { kind: "refused", bytes: refusalBytes(403, WRONG_PAGE) }
+  }
+  const admission = pairing.gate(asked)
+  if (admission.admit) {
+    if (!road.own && (admission.paired == null || admission.helloDevice == null)) {
+      return { kind: "refused", bytes: refusalBytes(403, WRONG_PAGE) }
+    }
+    return { kind: "admitted", paired: admission.paired, helloDevice: admission.helloDevice ?? admission.paired }
+  }
+  const refused = admission.answer ?? bare(403)
+  const headers = withHeaders(withHeaders(everyAnswer(), [["Cache-Control", "no-store"], ["Connection", "close"]]), refused.headers.filter(pair => !["Content-Security-Policy", "X-Content-Type-Options", "Referrer-Policy", "Cache-Control"].includes(pair[0])).concat([["Content-Length", String(refused.body.length)]]))
+  return { kind: "refused", bytes: listener.headOf(refused.status, headers) + refused.body }
+}

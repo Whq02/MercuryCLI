@@ -1,0 +1,139 @@
+const LOGIN_MAY_BE_ABSENT = ["account", "account_id", "billing", "local", "limited_until", "meters", "stale", "as_of"]
+const CHAT_MAY_BE_ABSENT = ["account_id", "binding", "main_spent_usd"]
+const CREWMATE_MAY_BE_ABSENT = ["login", "account_id", "binding", "context", "spent_usd", "tokens"]
+const FAULTY = regex.compile("\\.profiles\\[(\\d+)\\]\\.(?:logins\\[(\\d+)\\]|folders\\[(\\d+)\\]\\.chats\\[(\\d+)\\](?:\\.crew\\[(\\d+)\\])?)\\.([a-z_]+)", "")
+const MOST_CUTS = 64
+
+type Sounded = { body: json.Value, read: json.Value }
+
+function without(held: json.Value, key: string): json.Value {
+  if (held == null || held.kind != "map") {
+    return held
+  }
+  let m: Map<string, json.Value> = new Map()
+  for (const [name, value] of held.map) {
+    if (name != key) m.set(name, value)
+  }
+  return { kind: "map", map: m }
+}
+
+function listAt(held: json.Value, key: string): json.Value[] {
+  return wirecore.at(held, key)?.list ?? []
+}
+
+function setAt(held: json.Value, key: string, list: json.Value[]): json.Value {
+  if (held == null || held.kind != "map") {
+    return held
+  }
+  let m = held.map
+  m.set(key, { kind: "list", list })
+  return { kind: "map", map: m }
+}
+
+function group(m: regex.Match, text: string, k: int): int | null {
+  const found = regex.group(m, text, k)
+  return found == null ? null : int(found)
+}
+
+function withoutTheFaulty(body: json.Value, faultAt: string): json.Value | null {
+  const m = regex.find(FAULTY, faultAt, 0)
+  if (m == null) {
+    return null
+  }
+  const profile = group(m, faultAt, 1) ?? 0
+  const login = group(m, faultAt, 2)
+  const folder = group(m, faultAt, 3) ?? 0
+  const chat = group(m, faultAt, 4) ?? 0
+  const crewmate = group(m, faultAt, 5)
+  const key = regex.group(m, faultAt, 6) ?? ""
+  if (login == null && !(crewmate == null ? CHAT_MAY_BE_ABSENT : CREWMATE_MAY_BE_ABSENT).includes(key)) {
+    return null
+  }
+  let profiles = listAt(body, "profiles")
+  if (profile >= profiles.length) {
+    return null
+  }
+  let held = profiles[profile]
+  if (login != null) {
+    let logins = listAt(held, "logins")
+    if (login >= logins.length) return null
+    const each = logins[login]
+    if (LOGIN_MAY_BE_ABSENT.includes(key)) {
+      logins[login] = without(each, key)
+    } else if (key == "windows" && listAt(each, "windows").length > 0) {
+      logins[login] = setAt(each, "windows", [])
+    } else {
+      logins = logins.slice(0, login).concat(logins.slice(login + 1))
+    }
+    held = setAt(held, "logins", logins)
+  } else {
+    let folders = listAt(held, "folders")
+    if (folder >= folders.length) return null
+    let chats = listAt(folders[folder], "chats")
+    if (chat >= chats.length) return null
+    if (crewmate == null) {
+      chats[chat] = without(chats[chat], key)
+    } else {
+      let crew = listAt(chats[chat], "crew")
+      if (crewmate >= crew.length) return null
+      crew[crewmate] = without(crew[crewmate], key)
+      chats[chat] = setAt(chats[chat], "crew", crew)
+    }
+    folders[folder] = setAt(folders[folder], "chats", chats)
+    held = setAt(held, "folders", folders)
+  }
+  profiles[profile] = held
+  return setAt(body, "profiles", profiles)
+}
+
+function namedTwice(login: json.Value): bool {
+  const meters = wirecore.at(login, "meters")
+  if (meters == null || meters.kind != "list") {
+    return false
+  }
+  let keys: string[] = []
+  for (const meter of meters.list) {
+    const key = wirecore.text(meter, "key")
+    if (keys.includes(key)) return true
+    keys.push(key)
+  }
+  return false
+}
+
+function once(held: json.Value): json.Value {
+  let profiles: json.Value[] = []
+  for (const profile of listAt(held, "profiles")) {
+    profiles.push(setAt(profile, "logins", listAt(profile, "logins").map(login => namedTwice(login) ? without(login, "meters") : login)))
+  }
+  return setAt(held, "profiles", profiles)
+}
+
+function sound(built: json.Value, at: string): Sounded {
+  let body = built
+  for (let cuts = 0; cuts < MOST_CUTS; cuts += 1) {
+    let whole: Map<string, json.Value> = new Map()
+    whole.set("rev", { kind: "int", int: 0 })
+    for (const [key, value] of body?.map ?? new Map()) whole.set(key, value)
+    const read = wireShape.readValue(wireDirectory.directory(), { kind: "map", map: whole }, true, at)
+    const fault = read.fault
+    if (read.ok || fault == null) {
+      return { body: once(body), read: once({ kind: "map", map: { profiles: wirecore.at(read.value, "profiles") } }) }
+    }
+    const less = withoutTheFaulty(body, fault.at)
+    if (less == null) {
+      break
+    }
+    body = less
+  }
+  return { body, read: null }
+}
+
+function soundDirectory(built: json.Value): json.Value {
+  return sound(built, "directory").body
+}
+
+function soundLogins(kept: json.Value[], at: string): json.Value[] {
+  const read = sound({ kind: "map", map: { profiles: { kind: "list", list: [{ kind: "map", map: { id: { kind: "string", string: "kept" }, name: { kind: "string", string: "kept" }, logins: { kind: "list", list: kept }, folders: { kind: "list", list: [] } } }] } } }, at).read
+  const profiles = wirecore.at(read, "profiles")?.list ?? []
+  return profiles.length == 0 ? [] : listAt(profiles[0], "logins")
+}

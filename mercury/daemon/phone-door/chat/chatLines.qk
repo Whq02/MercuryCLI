@@ -1,0 +1,166 @@
+type ReadTo = { chat: string, readTo: int }
+
+type Sent = { device: string, proved: ReadTo | null }
+
+type Switch = { chat: string, model: string, at: string }
+
+let sent: Map<string, Sent> = new Map()
+let switches: Map<string, Switch> = new Map()
+let whole = false
+let asOldAsItsDoor = false
+let file = ""
+
+function linesFileIn(folder: string): string uses files {
+  return record.joined(record.joined(folder, "chat"), "lines.jsonl")
+}
+
+function readToOf(row: json.Value): ReadTo | null {
+  const chat = wirecore.at(row, "chat")
+  const readTo = wirecore.at(row, "readTo")
+  return chat != null && chat.kind == "string" && readTo != null && readTo.kind == "int" && readTo.int >= 0 ? { chat: chat.string, readTo: readTo.int } : null
+}
+
+function switchOf(row: json.Value): Switch | null {
+  const chat = wirecore.at(row, "chat")
+  const model = wirecore.at(row, "model")
+  const switched = wirecore.text(row, "switched")
+  return chat != null && chat.kind == "string" && model != null && model.kind == "string" && (switched == "now" || switched == "turn_end") ? { chat: chat.string, model: model.string, at: switched } : null
+}
+
+door function held(at: string, read: Map<string, Sent>, made: Map<string, Switch>, readWhole: bool, old: bool) {
+  file = at
+  sent = read
+  switches = made
+  whole = readWhole
+  asOldAsItsDoor = old
+}
+
+function linesBornWith(folder: string, door: string) uses files {
+  chatJournal.beginJournal(linesFileIn(folder), door)
+}
+
+function linesOf(folder: string) uses files {
+  let door: string | null = null
+  try {
+    door = record.readDoorRecord(folder)?.id ?? null
+  } catch (e: record.Unreadable) {
+    door = null
+  }
+  const path = linesFileIn(folder)
+  let read: Map<string, Sent> = new Map()
+  let made: Map<string, Switch> = new Map()
+  let lines: string[] = []
+  try {
+    lines = chatJournal.wholeLinesOf(path)
+  } catch (e: Denied) {
+    held(path, read, made, false, false)
+    return
+  }
+  let readWhole = true
+  let born: json.Value = null
+  for (let i = 0; i < lines.length; i += 1) {
+    const row = json.parse(lines[i]) catch {
+      readWhole = false
+      continue
+    }
+    if (i == 0 && wirecore.at(row, "born")?.kind == "string" && wirecore.at(row, "file")?.kind == "string" && wirecore.at(row, "at")?.kind == "string") {
+      born = row
+      continue
+    }
+    const op = wirecore.at(row, "op")
+    const switched = op != null && op.kind == "string" ? switchOf(row) : null
+    if (op != null && op.kind == "string" && switched != null) {
+      made.set(op.string, switched)
+      continue
+    }
+    const id = wirecore.at(row, "id")
+    const device = wirecore.text(row, "device")
+    if (id == null || id.kind != "string" || device == "") {
+      readWhole = false
+      continue
+    }
+    const before = read.get(id.string)
+    read.set(id.string, { device, proved: before == null ? readToOf(row) : before.proved })
+  }
+  const now = chatJournal.journalFileOf(path)
+  const old = readWhole && door != null && born != null && now != null && wirecore.text(born, "born") == door && wirecore.text(born, "file") == now.id && wirecore.text(born, "at") == now.at
+  held(path, read, made, readWhole, old)
+}
+
+door function sentOf(id: string): Sent | null {
+  return sent.get(id)
+}
+
+door function keepSent(id: string, kept: Sent) {
+  sent.set(id, kept)
+}
+
+door function keepSwitch(op: string, made: Switch) {
+  switches.set(op, made)
+}
+
+door function where(): string {
+  return file
+}
+
+door function proof(): { whole: bool, old: bool } {
+  return { whole, old: asOldAsItsDoor }
+}
+
+function said(id: string, device: string, proved: ReadTo | null) uses files {
+  const before = sentOf(id)
+  if (before != null && before.device == device) {
+    return
+  }
+  const kept = before == null ? proved : before.proved
+  let m: Map<string, json.Value> = new Map()
+  m.set("id", { kind: "string", string: id })
+  m.set("device", { kind: "string", string: device })
+  if (kept != null) {
+    m.set("chat", { kind: "string", string: kept.chat })
+    m.set("readTo", { kind: "int", int: kept.readTo })
+  }
+  try {
+    chatJournal.addWholeLine(where(), json.stringify({ kind: "map", map: m }))
+  } catch (e: Denied) {
+    return
+  }
+  keepSent(id, { device, proved: kept })
+}
+
+function notSentBefore(id: string, chat: string, place: int): bool {
+  const before = sentOf(id)
+  const known = proof()
+  if (before == null) {
+    return known.old
+  }
+  const proved = before.proved
+  return known.whole && proved != null && proved.chat == chat && proved.readTo >= place
+}
+
+function switched(op: string, chat: string, model: string, at: string) uses files fails Denied {
+  chatJournal.addWholeLine(where(), json.stringify({ kind: "map", map: { op: { kind: "string", string: op }, chat: { kind: "string", string: chat }, model: { kind: "string", string: model }, switched: { kind: "string", string: at } } }))
+  keepSwitch(op, { chat, model, at })
+}
+
+door function switchedBefore(op: string, chat: string, model: string): string | null {
+  const before = switches.get(op)
+  return before != null && before.chat == chat && before.model == model ? before.at : null
+}
+
+function dressed(entry: json.Value): json.Value {
+  const is = wirecore.text(entry, "is")
+  if ((is != "queued" && is != "prompt") || entry == null || entry.kind != "map") {
+    return entry
+  }
+  const prompt = wirecore.at(entry, "prompt")
+  const device = sentOf(wirecore.text(prompt, "id"))?.device ?? null
+  if (device == null || prompt == null || prompt.kind != "map") {
+    return entry
+  }
+  let p = prompt.map
+  p.set("origin", { kind: "map", map: { kind: { kind: "string", string: "phone" }, device: { kind: "string", string: device } } })
+  let m = entry.map
+  m.set("prompt", { kind: "map", map: p })
+  return { kind: "map", map: m }
+}

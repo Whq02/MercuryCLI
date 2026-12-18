@@ -1,0 +1,780 @@
+const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+const AFTER_PAIR_MS = 300000
+const INVITATION_MS = 600000
+const PHONES_FILE = "phones.json"
+const DEVICE = regex.compile("^[a-zA-Z0-9_.-]{1,64}$", "")
+const NODE_NAME = regex.compile("^[a-z0-9-]{1,63}$", "")
+
+type Node = { id: string, name: string }
+
+type Phone = { device: string, pairedAt: string, origin: string, login: string | null, node: Node | null, digest: string, push: json.Value, muted: string[], muteRequests: json.Value, held: json.Value }
+
+type PairedPhone = { device: string, name: string, pairedAt: string, by: "code" | "tailscale", earlierBrowser: bool }
+
+type Identity = { origin: string, login: string | null, node: Node | null }
+
+type Opening = { expires: int, setup: string, paired: bool, digest: string, wrong: int, device: string }
+
+type Told = { told: string[], missed: string[] }
+
+type Unpaired = { removed: bool, told: string[], missed: string[], tellable: bool }
+
+type Standing = { device: string, pairedAt: string }
+
+type Sibling = { address: string, login: string, node: string }
+
+type Authenticated = { kind: "phone", phone: Phone } | { kind: "answer", answer: listener.Answer }
+
+let phones: Phone[] = []
+let loadedFrom = ""
+let opening: Opening | null = null
+
+function cookieName(via: string): string {
+  return via == "serve" ? "__Host-mercury-phone" : "mercury-phone-local"
+}
+
+function hash(value: string): string {
+  return phoneApp.hex(shash256.digest(value.bytes()))
+}
+
+function nodeOf(id: string): string {
+  return hash(id)
+}
+
+function sameText(one: string, other: string): bool {
+  if (one.length != other.length) {
+    return false
+  }
+  let diff = 0
+  for (let i = 0; i < one.length; i += 1) {
+    diff |= one.charCodeAt(i) ^ other.charCodeAt(i)
+  }
+  return diff == 0
+}
+
+function base64url(bytes: int[]): string {
+  let out = ""
+  for (const c of wirebase64.encode(bytes)) {
+    out += c == "+" ? "-" : c == "/" ? "_" : c == "=" ? "" : c
+  }
+  return out
+}
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function phoneOf(value: json.Value): Phone | null {
+  const device = wirecore.text(value, "device")
+  const pairedAt = wirecore.at(value, "pairedAt")
+  const origin = wirecore.at(value, "origin")
+  const login = wirecore.at(value, "login")
+  const digest = wirecore.text(value, "digest")
+  const node = wirecore.at(value, "node")
+  if (!regex.test(DEVICE, device) || pairedAt == null || pairedAt.kind != "string" || origin == null || origin.kind != "string" || (login != null && login.kind != "string") || !regex.test(reach.DIGEST, digest)) {
+    return null
+  }
+  let named: Node | null = null
+  if (node != null) {
+    const id = wirecore.text(node, "id")
+    const name = wirecore.text(node, "name")
+    if (!regex.test(reach.DIGEST, id) || !regex.test(NODE_NAME, name)) {
+      return null
+    }
+    named = { id, name }
+  }
+  let muted: string[] = []
+  const mutedValue = wirecore.at(value, "muted")
+  if (mutedValue != null && mutedValue.kind == "list") {
+    for (const one of mutedValue.list) {
+      if (one != null && one.kind == "string") muted.push(one.string)
+    }
+  }
+  return { device, pairedAt: pairedAt.string, origin: origin.string, login: login == null ? null : login.string, node: named, digest, push: wirecore.at(value, "push"), muted, muteRequests: wirecore.at(value, "muteRequests"), held: value }
+}
+
+function phoneJson(phone: Phone): json.Value {
+  let m: Map<string, json.Value> = new Map()
+  const held = phone.held
+  if (held != null && held.kind == "map") {
+    for (const [key, value] of held.map) {
+      m.set(key, value)
+    }
+  }
+  m.set("device", str(phone.device))
+  if (!m.has("origin")) {
+    m.set("origin", str(phone.origin))
+    m.set("login", phone.login == null ? null : str(phone.login))
+    const node = phone.node
+    if (node != null) {
+      m.set("node", { kind: "map", map: { id: str(node.id), name: str(node.name) } })
+    }
+  } else {
+    m.set("origin", str(phone.origin))
+    m.set("login", phone.login == null ? null : str(phone.login))
+    const node = phone.node
+    if (node != null) {
+      m.set("node", { kind: "map", map: { id: str(node.id), name: str(node.name) } })
+    } else {
+      m.delete("node")
+    }
+  }
+  m.set("pairedAt", str(phone.pairedAt))
+  m.set("digest", str(phone.digest))
+  if (phone.push != null) {
+    m.set("push", phone.push)
+  } else {
+    m.delete("push")
+  }
+  if (phone.muted.length > 0 || m.has("muted")) {
+    m.set("muted", { kind: "list", list: phone.muted.map(id => str(id)) })
+  }
+  if (phone.muteRequests != null) {
+    m.set("muteRequests", phone.muteRequests)
+  }
+  return { kind: "map", map: m }
+}
+
+function readPhones(folder: string): Phone[] uses files {
+  const read = phoneState.readAway(folder, PHONES_FILE) catch {
+    return []
+  }
+  let found: Phone[] = []
+  if (read != null && read.kind == "list") {
+    for (const value of read.list) {
+      const phone = phoneOf(value)
+      if (phone != null) found.push(phone)
+    }
+  }
+  return found
+}
+
+door function loaded(folder: string, read: Phone[]) {
+  if (loadedFrom != folder) {
+    loadedFrom = folder
+    phones = read
+    opening = null
+  }
+}
+
+door function saved(): Phone[] {
+  return phones
+}
+
+door function keep(next: Phone[]) {
+  phones = next
+}
+
+door function invitation(): Opening | null {
+  return opening
+}
+
+door function invite(next: Opening | null) {
+  opening = next
+}
+
+door function wrongCode(): bool {
+  const was = opening
+  if (was == null) {
+    return false
+  }
+  let next: Opening = was
+  next.wrong += 1
+  opening = next.wrong >= 20 ? null : next
+  return opening == null
+}
+
+function store(folder: string, next: Phone[]) uses files, shell fails phoneState.Unwritten {
+  phoneState.writeAway(folder, PHONES_FILE, { kind: "list", list: next.map(phone => phoneJson(phone)) })
+  keep(next)
+}
+
+function listed(all: Phone[]): PairedPhone[] {
+  const labels = all.map(phone => phone.node?.name ?? phone.device)
+  let out: PairedPhone[] = []
+  for (let i = 0; i < all.length; i += 1) {
+    const phone = all[i]
+    const label = labels[i]
+    const name = labels.indexOf(label) == labels.lastIndexOf(label) ? label : `${label}:${phone.device}`
+    out.push({ device: phone.device, name, pairedAt: phone.pairedAt, by: phone.node != null || phone.login != null ? "tailscale" : "code", earlierBrowser: phone.node == null && phone.origin.startsWith("https:") })
+  }
+  return out
+}
+
+function pairedPhonesIn(folder: string): PairedPhone[] uses files {
+  return listed(readPhones(folder))
+}
+
+function iso(ms: int): string {
+  return dates.format(ms) ?? ""
+}
+
+function noEarlierThan(at: string | null, by: int, now: int): string {
+  const parsed = at == null ? 0 : siblingPairing.instantMs(at) ?? 0
+  return iso(max(now, parsed + by))
+}
+
+function withoutNode(folder: string, node: string, at: string): Phone[] uses files, shell {
+  const limit = siblingPairing.instantMs(at) ?? 0
+  const all = saved()
+  const gone = all.filter(phone => phone.node?.id == node && !((siblingPairing.instantMs(phone.pairedAt) ?? 0) > limit))
+  if (gone.length > 0) {
+    try {
+      store(folder, all.filter(phone => !gone.some(one => one.device == phone.device)))
+    } catch (e: phoneState.Unwritten) {
+      return gone
+    }
+  }
+  return gone
+}
+
+function tellSiblings(folder: string, port: int, login: string, node: string, at: string): Told uses files, shell, clock, network {
+  const all = siblings.siblingDoors(port, login).filter(sibling => nodeOf(sibling.id) != node)
+  const doors = machines.rememberedDoors(folder, login)
+  let told: siblings.SiblingDoor[] = []
+  let jobs: Job<bool>[] = []
+  const online = all.filter(sibling => sibling.online)
+  for (const sibling of online) {
+    jobs.push(spawn siblingPairing.tellUnpaired(sibling, node, at))
+  }
+  for (let i = 0; i < online.length; i += 1) {
+    if (await jobs[i]) {
+      told.push(online[i])
+    }
+  }
+  const name = (sibling: siblings.SiblingDoor): string => doors.get(sibling.id) ?? reach.hostnameOfUrl(sibling.origin).split(".")[0]
+  const read = reach.tailscaleRunning()
+  let missed: string[] = []
+  for (const [id, door] of doors) {
+    const stillHis = !read || all.some(sibling => sibling.id == id)
+    if (stillHis && !told.some(sibling => sibling.id == id)) {
+      missed.push(door)
+    }
+  }
+  return { told: told.map(name), missed }
+}
+
+function unpairIn(folder: string, device: string, port: int): Unpaired uses files, shell, clock, network {
+  loaded(folder, readPhones(folder))
+  const all = saved()
+  const found = all.find(phone => phone.device == device)
+  if (found == null) {
+    return { removed: false, told: [], missed: [], tellable: false }
+  }
+  try {
+    store(folder, all.filter(phone => phone.device != device))
+  } catch (e: phoneState.Unwritten) {
+    return { removed: false, told: [], missed: [], tellable: false }
+  }
+  const node = found.node
+  const login = found.login
+  if (node == null || login == null) {
+    return { removed: true, told: [], missed: [], tellable: false }
+  }
+  const at = noEarlierThan(found.pairedAt, 0, clock.now())
+  withoutNode(folder, node.id, siblingPairing.markUnpaired(folder, node.id, at))
+  const told = tellSiblings(folder, port, login, node.id, at)
+  return { removed: true, told: told.told, missed: told.missed, tellable: true }
+}
+
+function begin(folder: string) uses files {
+  loaded(folder, readPhones(folder))
+}
+
+function phoneCount(): int {
+  return saved().length
+}
+
+function disconnected() uses files, shell, clock, random, network {
+  const local = requests.local().origin
+  for (const phone of saved()) {
+    if (phone.origin != local) {
+      machine.cut(phone.device)
+    }
+  }
+}
+
+function searchParam(text: string): string {
+  let out = ""
+  for (const b of text.bytes()) {
+    const c = String.fromCharCode(b)
+    if ((b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || c == "*" || c == "-" || c == "." || c == "_") {
+      out += c
+    } else if (b == 32) {
+      out += "+"
+    } else {
+      out += `%${"0123456789ABCDEF"[b >> 4]}${"0123456789ABCDEF"[b & 15]}`
+    }
+  }
+  return out
+}
+
+function setUpFragment(): string | null uses files, shell, clock, random, network {
+  invite(null)
+  const serve = reach.refresh()
+  let code = ""
+  for (const b of random.bytes(12)) {
+    code += ALPHABET[b & 31]
+  }
+  const expires = clock.now() + INVITATION_MS
+  const setup = base64url(random.bytes(24))
+  invite({ expires, setup: hash(setup), paired: false, digest: hash(code), wrong: 0, device: "" })
+  let fragment = `pair=${searchParam(code)}&expires=${searchParam(iso(expires))}`
+  if (serve != null) {
+    fragment += `&address=${searchParam(serve.address)}`
+  }
+  fragment += `&setup=${searchParam(setup)}`
+  return fragment
+}
+
+function setupRoute(asked: requests.Asked, body: string): listener.Answer uses files, shell, clock, random, network {
+  if (asked.via != "local" || asked.origin != requests.local().origin) {
+    return requests.bare(403)
+  }
+  if (!requests.jsonType(asked)) {
+    return requests.bare(415)
+  }
+  const input = json.parse(body) catch {
+    return requests.bare(404)
+  }
+  const setup = wirecore.at(input, "setup")
+  const current = invitation()
+  if (input == null || input.kind != "map" || input.map.size != 1 || setup == null || setup.kind != "string" || setup.string.length != 32 || current == null || !sameText(hash(setup.string), current.setup)) {
+    return requests.bare(404)
+  }
+  if (clock.now() >= current.expires + (current.paired ? AFTER_PAIR_MS : 0)) {
+    return requests.bare(404)
+  }
+  const seen = reach.forSetup()
+  if (seen == null) {
+    return requests.sent(503, null, [["Retry-After", "1"]])
+  }
+  return requests.sent(200, { kind: "map", map: { reach: str(seen), paired: { kind: "bool", bool: current.paired }, expires: str(iso(current.expires)) } }, [])
+}
+
+function callerOf(asked: requests.Asked): Identity | null uses files, shell, clock, random, network {
+  const serve = reach.current()
+  const origin = asked.via == "local" ? requests.local().origin : serve?.address ?? ""
+  if (origin == "" || asked.host != reach.hostOfUrl(origin)) {
+    return null
+  }
+  const peer = asked.device
+  if (asked.via == "serve" && serve != null && serve.kind == "tcp") {
+    if (peer == null || peer.id == serve.id || (peer.login != null && peer.login != serve.login)) {
+      return null
+    }
+    const login = peer.login
+    return { origin, login: login == null ? null : reach.loginDigest(login), node: { id: nodeOf(peer.id), name: peer.name } }
+  }
+  if (peer != null) {
+    return null
+  }
+  if (asked.via == "serve") {
+    if (requests.header(asked, "tailscale-funnel-request") != null) {
+      return null
+    }
+    const forwarded = requests.header(asked, "x-forwarded-for")
+    if (forwarded != null && forwarded != "" && forwarded.split(",").some(ip => (serve?.addresses ?? []).includes(ip.trim()))) {
+      return null
+    }
+  }
+  const login = requests.header(asked, "tailscale-user-login")
+  if (login == null) {
+    return { origin, login: null, node: null }
+  }
+  if (asked.via != "serve" || serve == null || login != serve.login) {
+    return null
+  }
+  return { origin, login: reach.loginDigest(login), node: null }
+}
+
+function identityOf(asked: requests.Asked): Identity | null uses files, shell, clock, random, network {
+  const who = callerOf(asked)
+  const origin = asked.origin
+  return who != null && (origin == null || origin == who.origin) ? who : null
+}
+
+function nodePhone(origin: string, login: string | null, node: string): Phone | null {
+  return saved().find(phone => phone.origin == origin && phone.login == login && phone.node?.id == node)
+}
+
+function pairedNode(who: Identity): Phone | null {
+  const node = who.node
+  return node == null ? null : nodePhone(who.origin, who.login, node.id)
+}
+
+function challenge(pair: string): listener.Answer {
+  return requests.sent(401, { kind: "map", map: { pair: str(pair) } }, [])
+}
+
+function missing(now: int): listener.Answer {
+  const at = invitation()
+  if (at == null || at.paired || now >= at.expires) {
+    return challenge("closed")
+  }
+  return challenge("code")
+}
+
+function codeText(raw: string): string {
+  let out = ""
+  for (const c of raw.toUpperCase()) {
+    if (c == " " || c == "-") continue
+    out += c == "O" ? "0" : c == "I" || c == "L" ? "1" : c
+  }
+  return out
+}
+
+function pairRoute(asked: requests.Asked, body: string): listener.Answer uses files, shell, clock, random, network {
+  const who = identityOf(asked)
+  if (who == null || asked.origin != who.origin) {
+    return requests.bare(403)
+  }
+  const attempt = invitation()
+  if (attempt == null || attempt.paired || clock.now() >= attempt.expires) {
+    return challenge("closed")
+  }
+  if (!requests.jsonType(asked)) {
+    return requests.bare(415)
+  }
+  const read = wireShape.readJson(wirePairing.pairByCode(), body, "pairing")
+  const requested = wirecore.text(read.value, "device")
+  if (!read.ok || !regex.test(DEVICE, requested)) {
+    return requests.bare(400)
+  }
+  if (!sameText(hash(codeText(wirecore.text(read.value, "code"))), attempt.digest)) {
+    wrongCode()
+    return missing(clock.now())
+  }
+  if (asked.via == "serve") {
+    if (!reach.confirmPairing()) {
+      return requests.bare(403)
+    }
+    const fresh = identityOf(asked)
+    if (fresh == null || fresh.login != who.login || fresh.origin != who.origin || fresh.node?.id != who.node?.id) {
+      return requests.bare(403)
+    }
+    const now = invitation()
+    if (now == null || now.setup != attempt.setup || now.paired || clock.now() >= attempt.expires) {
+      return missing(clock.now())
+    }
+  }
+  const folder = door.folderOf()
+  const known = pairedNode(who)
+  if (known != null) {
+    invite({ ...attempt, paired: true, device: known.device })
+    return requests.bare(204)
+  }
+  const paired = saved().some(phone => phone.device == requested) ? oauthLifecycle.uuid(random.bytes(16)) : requested
+  const secret = base64url(random.bytes(32))
+  const node = who.node
+  const pairedAt = noEarlierThan(node == null ? null : siblingPairing.unpairedAt(folder, node.id), 1, clock.now())
+  const phone: Phone = { device: paired, pairedAt, origin: who.origin, login: who.login, node: who.node, digest: hash(secret), push: null, muted: [], muteRequests: null, held: null }
+  try {
+    store(folder, saved().concat([phone]))
+  } catch (e: phoneState.Unwritten) {
+    return requests.bare(500)
+  }
+  invite({ ...attempt, paired: true, device: paired })
+  door.phonesPaired(phoneCount())
+  return requests.sent(204, null, [["Set-Cookie", `${cookieName(asked.via)}=${secret}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict${asked.via == "serve" ? "; Secure" : ""}`]])
+}
+
+function recognised(who: Identity, asked: requests.Asked): Phone | null uses files, shell, clock, random, network {
+  const known = pairedNode(who)
+  const secret = requests.cookie(asked, cookieName(asked.via))
+  if (secret == null || secret == "") {
+    return known
+  }
+  const digest = hash(secret)
+  const previous = saved().find(phone => phone.node == null && phone.origin == who.origin && phone.login == who.login && sameText(digest, phone.digest))
+  if (previous == null) {
+    return known
+  }
+  const node = who.node
+  if (node == null) {
+    return previous
+  }
+  const folder = door.folderOf()
+  if (known != null) {
+    try {
+      store(folder, saved().filter(phone => phone.device != previous.device))
+    } catch (e: phoneState.Unwritten) {
+      return known
+    }
+    const at = invitation()
+    if (at != null && at.paired && at.device == previous.device) {
+      invite({ ...at, device: known.device })
+    }
+    machine.cut(previous.device)
+    door.phonesPaired(phoneCount())
+    return known
+  }
+  const bound: Phone = { ...previous, node }
+  try {
+    store(folder, saved().map(phone => phone.device == previous.device ? bound : phone))
+  } catch (e: phoneState.Unwritten) {
+    return previous
+  }
+  return bound
+}
+
+function left(gone: Phone[]) uses files, shell, clock, random, network {
+  for (const phone of gone) {
+    const at = invitation()
+    if (at != null && at.paired && at.device == phone.device) {
+      invite(null)
+    }
+    machine.cut(phone.device)
+  }
+  if (gone.length > 0) {
+    door.phonesPaired(phoneCount())
+  }
+}
+
+function unpairNode(node: string, at: string) uses files, shell, clock, random, network {
+  const folder = door.folderOf()
+  left(withoutNode(folder, node, siblingPairing.markUnpaired(folder, node, at)))
+}
+
+function heardUnpaired(node: string, vouch: siblingPairing.Vouch | null) uses files, shell, clock, random, network {
+  const at = vouch?.unpaired ?? null
+  if (vouch != null && vouch.device == null && at != null) {
+    unpairNode(node, at)
+  }
+}
+
+function standingOf(node: string, vouch: siblingPairing.Vouch | null): Standing | null uses files {
+  const device = vouch?.device ?? null
+  if (vouch == null || device == null || !regex.test(DEVICE, device)) {
+    return null
+  }
+  const since = siblingPairing.unpairedAt(door.folderOf(), node)
+  if (since != null && !((siblingPairing.instantMs(vouch.pairedAt) ?? 0) > (siblingPairing.instantMs(since) ?? 0))) {
+    return null
+  }
+  return { device, pairedAt: vouch.pairedAt }
+}
+
+function adopt(who: Identity, vouched: Standing): Phone uses files, shell, random {
+  const taken = saved().some(phone => phone.device == vouched.device)
+  const phone: Phone = { device: taken ? oauthLifecycle.uuid(random.bytes(16)) : vouched.device, pairedAt: vouched.pairedAt, origin: who.origin, login: who.login, node: who.node, digest: phoneApp.hex(random.bytes(32)), push: null, muted: [], muteRequests: null, held: null }
+  try {
+    store(door.folderOf(), saved().concat([phone]))
+  } catch (e: phoneState.Unwritten) {
+    return phone
+  }
+  door.phonesPaired(phoneCount())
+  return phone
+}
+
+function vouchJob(sibling: siblings.SiblingDoor, node: string, owner: string): siblingPairing.Vouch | null uses files, shell, clock, random, network {
+  const vouch = siblingPairing.vouchOf(sibling, node, clock.now())
+  siblings.answeredWithin(owner, sibling, vouch != null, clock.now())
+  heardUnpaired(node, vouch)
+  return vouch
+}
+
+function bySiblings(who: Identity, peer: string): Phone | null uses files, shell, clock, random, network {
+  const node = who.node
+  const login = who.login
+  if (node == null || login == null) {
+    return null
+  }
+  const all = siblings.siblingDoors(443, login).filter(sibling => sibling.online && sibling.id != peer)
+  const met = machines.rememberedDoors(door.folderOf(), login)
+  let jobs: Job<siblingPairing.Vouch | null fails shell.NotStarted>[] = []
+  for (const sibling of all) {
+    jobs.push(spawn vouchJob(sibling, node.id, login))
+  }
+  let found: Phone | null = null
+  for (let i = 0; i < all.length; i += 1) {
+    const vouch = await jobs[i]
+    if (found != null) {
+      continue
+    }
+    const stands = standingOf(node.id, vouch)
+    if (stands != null) {
+      found = pairedNode(who) ?? adopt(who, stands)
+    }
+    if (found == null && !met.has(all[i].id)) {
+      siblings.answeredWithin(login, all[i], vouch != null, clock.now())
+    }
+  }
+  return found
+}
+
+function authenticated(asked: requests.Asked): Authenticated uses files, shell, clock, random, network {
+  const who = identityOf(asked)
+  if (who == null) {
+    return { kind: "answer", answer: requests.bare(403) }
+  }
+  const found = recognised(who, asked)
+  const peer = asked.device
+  if (peer == null || who.node == null || who.login == null) {
+    return found == null ? { kind: "answer", answer: missing(clock.now()) } : { kind: "phone", phone: found }
+  }
+  if (found != null) {
+    return { kind: "phone", phone: found }
+  }
+  const vouched = bySiblings(who, peer.id)
+  return vouched == null ? { kind: "answer", answer: missing(clock.now()) } : { kind: "phone", phone: vouched }
+}
+
+function fromSiblingPage(asked: requests.Asked): requests.Admission uses files, shell, clock, random, network {
+  const refused: requests.Admission = { admit: false, paired: null, helloDevice: null, answer: requests.bare(403) }
+  const peer = asked.device
+  const who = callerOf(asked)
+  const serve = reach.current()
+  const origin = asked.origin
+  if (serve == null || serve.kind != "tcp" || asked.path != requests.DOOR_PATH || origin == null || peer == null || who == null || who.node == null || who.login == null) {
+    return refused
+  }
+  const node = who.node?.id ?? ""
+  const page = siblings.siblingDoors(443, who.login).find(sibling => sibling.origin == origin)
+  if (page == null || page.id == peer.id) {
+    return refused
+  }
+  const vouch = siblingPairing.vouchOf(page, node, clock.now())
+  heardUnpaired(node, vouch)
+  const vouched = standingOf(node, vouch)
+  if (vouched == null) {
+    return refused
+  }
+  const phone = pairedNode(who) ?? adopt(who, vouched)
+  return { admit: true, paired: phone.device, helloDevice: vouched.device, answer: null }
+}
+
+function gate(asked: requests.Asked): requests.Admission uses files, shell, clock, random, network {
+  const origin = asked.origin
+  if (asked.via == "serve" && origin != null && origin != reach.current()?.address) {
+    return fromSiblingPage(asked)
+  }
+  const found = authenticated(asked)
+  if (found.kind == "phone") {
+    return { admit: true, paired: found.phone.device, helloDevice: null, answer: null }
+  }
+  return { admit: false, paired: null, helloDevice: null, answer: found.answer }
+}
+
+function siblingOf(asked: requests.Asked): Sibling | null uses files, shell, clock, random, network {
+  const serve = reach.current()
+  const peer = asked.device
+  if (asked.via != "serve" || serve == null || serve.kind != "tcp" || asked.origin != null || asked.host != reach.hostOfUrl(serve.address)) {
+    return null
+  }
+  if (peer == null || peer.id == serve.id || peer.login != serve.login) {
+    return null
+  }
+  return { address: serve.address, login: reach.loginDigest(serve.login), node: nodeOf(peer.id) }
+}
+
+function vouchRoute(asked: requests.Asked, body: string): listener.Answer uses files, shell, clock, random, network {
+  const from = siblingOf(asked)
+  if (from == null) {
+    return requests.bare(403)
+  }
+  const read = json.parse(body) catch {
+    return requests.bare(400)
+  }
+  const node = wirecore.text(read, "node")
+  if (!regex.test(reach.DIGEST, node)) {
+    return requests.bare(400)
+  }
+  if (node == from.node) {
+    return requests.bare(403)
+  }
+  const known = nodePhone(from.address, from.login, node)
+  if (known != null) {
+    return requests.sent(200, { kind: "map", map: { device: str(known.device), pairedAt: str(known.pairedAt) } }, [])
+  }
+  const at = siblingPairing.unpairedAt(door.folderOf(), node)
+  return requests.sent(200, { kind: "map", map: { device: null, unpaired: at == null ? null : str(at) } }, [])
+}
+
+function unpairRoute(asked: requests.Asked, body: string): listener.Answer uses files, shell, clock, random, network {
+  const from = siblingOf(asked)
+  if (from == null) {
+    return requests.bare(403)
+  }
+  const read = json.parse(body) catch {
+    return requests.bare(400)
+  }
+  const node = wirecore.text(read, "node")
+  const at = wirecore.text(read, "at")
+  if (!regex.test(reach.DIGEST, node) || !siblingPairing.agreeable(at, clock.now())) {
+    return requests.bare(400)
+  }
+  if (saved().some(phone => phone.node?.id == node) || siblings.siblingDoors(443, from.login).some(peer => nodeOf(peer.id) == node)) {
+    unpairNode(node, at)
+  }
+  return requests.bare(204)
+}
+
+function reachRoute(asked: requests.Asked): listener.Answer uses files, shell, clock, random, network {
+  const found = authenticated(asked)
+  if (found.kind == "answer") {
+    return found.answer
+  }
+  let addresses: json.Value[] = []
+  const serve = reach.current()
+  if (serve != null) {
+    addresses.push(str(serve.address))
+  }
+  if (asked.via == "local") {
+    addresses.push(str(requests.local().origin))
+  }
+  return requests.sent(200, { kind: "map", map: { addresses: { kind: "list", list: addresses } } }, [])
+}
+
+function phonesAct(): json.Value uses files {
+  let list: json.Value[] = []
+  for (const phone of listed(saved())) {
+    let m: Map<string, json.Value> = new Map()
+    m.set("device", str(phone.device))
+    m.set("name", str(phone.name))
+    m.set("pairedAt", str(phone.pairedAt))
+    m.set("by", str(phone.by))
+    if (phone.earlierBrowser) {
+      m.set("earlierBrowser", { kind: "bool", bool: true })
+    }
+    list.push({ kind: "map", map: m })
+  }
+  return { kind: "map", map: { phones: { kind: "list", list } } }
+}
+
+function unpairAct(device: string): Unpaired uses files, shell, clock, random, network {
+  const folder = door.folderOf()
+  const found = saved().find(phone => phone.device == device)
+  if (found == null) {
+    return { removed: false, told: [], missed: [], tellable: false }
+  }
+  try {
+    store(folder, saved().filter(phone => phone.device != device))
+  } catch (e: phoneState.Unwritten) {
+    return { removed: false, told: [], missed: [], tellable: false }
+  }
+  left([found])
+  const node = found.node
+  const login = found.login
+  if (node == null || login == null) {
+    return { removed: true, told: [], missed: [], tellable: false }
+  }
+  const at = noEarlierThan(found.pairedAt, 0, clock.now())
+  unpairNode(node.id, at)
+  const told = tellSiblings(folder, 443, login, node.id, at)
+  return { removed: true, told: told.told, missed: told.missed, tellable: true }
+}
+
+function unpairedJson(result: Unpaired): json.Value {
+  let m: Map<string, json.Value> = new Map()
+  m.set("removed", { kind: "bool", bool: result.removed })
+  if (result.tellable) {
+    m.set("told", { kind: "list", list: result.told.map(name => str(name)) })
+    m.set("missed", { kind: "list", list: result.missed.map(name => str(name)) })
+  }
+  return { kind: "map", map: m }
+}
+
+function closed() {
+  invite(null)
+}

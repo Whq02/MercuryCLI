@@ -1,0 +1,186 @@
+const MISSED_DOOR_MS = 180000
+const MACHINES_FILE = "machines.json"
+
+type Machine = { id: string, name: string }
+
+type ListedMachine = { id: string, name: string, door: string, reachable: bool }
+
+let known: Map<string, Machine> = new Map()
+let missedUntil: Map<string, int> = new Map()
+let loadedFrom = ""
+
+function machineOf(value: json.Value): Machine | null {
+  const id = wirecore.text(value, "id")
+  const name = wirecore.text(value, "name")
+  return id == "" || name == "" ? null : { id, name }
+}
+
+function readMachines(folder: string): Map<string, Machine> uses files {
+  let found: Map<string, Machine> = new Map()
+  const read = phoneState.readAway(folder, MACHINES_FILE) catch {
+    return found
+  }
+  for (const key of reach.keysOf(read)) {
+    const one = machineOf(wirecore.at(read, key))
+    if (one != null) {
+      found.set(key, one)
+    }
+  }
+  return found
+}
+
+door function loaded(folder: string, read: Map<string, Machine>) {
+  if (loadedFrom != folder) {
+    loadedFrom = folder
+    known = read
+    missedUntil = new Map()
+  }
+}
+
+door function knownOf(key: string): Machine | null {
+  return known.get(key)
+}
+
+door function keptAll(): Map<string, Machine> {
+  return known
+}
+
+door function remember(key: string, one: Machine): bool {
+  const previous = known.get(key)
+  if (previous != null && previous.id == one.id && previous.name == one.name) {
+    return false
+  }
+  known.set(key, one)
+  return true
+}
+
+door function missed(key: string, until: int) {
+  if (until <= 0) {
+    missedUntil.delete(key)
+  } else {
+    missedUntil.set(key, until)
+  }
+}
+
+door function stillMissed(key: string): bool {
+  return missedUntil.has(key)
+}
+
+door function forgetMissed(present: string[], now: int) {
+  for (const key of missedUntil.keys()) {
+    if ((missedUntil.get(key) ?? 0) <= now || !present.includes(key)) {
+      missedUntil.delete(key)
+    }
+  }
+}
+
+function rememberedDoors(folder: string, owner: string): Map<string, string> uses files {
+  const prefix = `${owner}:`
+  let doors: Map<string, string> = new Map()
+  for (const [key, door] of readMachines(folder)) {
+    if (key.startsWith(prefix)) {
+      doors.set(key.slice(prefix.length), door.name)
+    }
+  }
+  return doors
+}
+
+function machineName(): string uses shell {
+  try {
+    const out = shell.run("hostname", 2000)
+    const name = out.stdout.trim().split(".")[0]
+    return name == "" ? "This computer" : name
+  } catch (e: shell.TimedOut | shell.NotStarted) {
+    return "This computer"
+  }
+}
+
+function askMachine(peer: siblings.SiblingDoor): Machine | null uses network {
+  try {
+    const response = network.request({ method: "GET", url: peer.origin + siblings.MACHINE_PATH, timeoutMs: siblings.DOOR_ANSWER_MS })
+    const type = response.headers.get("content-type") ?? ""
+    if (response.status < 200 || response.status > 299 || !type.startsWith("application/json")) {
+      return null
+    }
+    const read = json.parse(response.body) catch {
+      return null
+    }
+    return machineOf(read)
+  } catch (e: NetFailure) {
+    return null
+  }
+}
+
+function contact(folder: string, owner: string, peer: siblings.SiblingDoor, key: string, local: string): Machine | null uses files, shell, clock, network {
+  const answer = askMachine(peer)
+  siblings.answeredWithin(owner, peer, answer != null, clock.now())
+  const previous = knownOf(key)
+  if (answer == null || answer.id == local) {
+    if (previous != null) {
+      missed(key, clock.now() + MISSED_DOOR_MS)
+    }
+    return null
+  }
+  missed(key, 0)
+  if (remember(key, answer)) {
+    let m: Map<string, json.Value> = new Map()
+    for (const [name, one] of keptAll()) {
+      m.set(name, { kind: "map", map: { id: { kind: "string", string: one.id }, name: { kind: "string", string: one.name } } })
+    }
+    try {
+      phoneState.writeAway(folder, MACHINES_FILE, { kind: "map", map: m })
+    } catch (e: phoneState.Unwritten) {
+      return answer
+    }
+  }
+  return answer
+}
+
+function listedMachine(folder: string, owner: string, peer: siblings.SiblingDoor, local: string): ListedMachine | null uses files, shell, clock, network {
+  const key = `${owner}:${peer.id}`
+  const previous = knownOf(key)
+  let answer: Machine | null = null
+  if (peer.online) {
+    const wait = siblings.patienceFor(owner, peer, previous != null, clock.now())
+    if (wait == 0) {
+      return null
+    }
+    if (previous == null || !stillMissed(key)) {
+      answer = contact(folder, owner, peer, key, local)
+    }
+  }
+  const identity = answer ?? previous
+  if (identity == null || identity.id == local) {
+    return null
+  }
+  return { id: identity.id, name: identity.name, door: peer.origin + requests.DOOR_PATH, reachable: answer != null }
+}
+
+function machineList(folder: string, local: ListedMachine, asked: requests.Asked): ListedMachine[] uses files, shell, clock, network {
+  loaded(folder, readMachines(folder))
+  const phone = asked.device
+  if (!requests.namedPeer(asked) || phone == null || phone.login == null) {
+    return [local]
+  }
+  const owner = reach.loginDigest(phone.login ?? "")
+  const others = siblings.siblingDoors(443, owner).filter(peer => peer.id != phone.id)
+  forgetMissed(others.map(peer => `${owner}:${peer.id}`), clock.now())
+  let jobs: Job<ListedMachine | null fails shell.NotStarted>[] = []
+  for (const peer of others) {
+    jobs.push(spawn listedMachine(folder, owner, peer, local.id))
+  }
+  let listed: ListedMachine[] = [local]
+  for (const job of jobs) {
+    const answer = await job
+    if (answer == null) {
+      continue
+    }
+    const at = listed.findIndex(one => one.id == answer.id)
+    if (at < 0) {
+      listed.push(answer)
+    } else if (!listed[at].reachable) {
+      listed[at] = answer
+    }
+  }
+  return listed
+}

@@ -1,0 +1,462 @@
+const LOOKS_AFTER_MS = 250
+const LOOKS_ANYWAY_EVERY_MS = 10000
+const SUMMARY_CHARS = 80
+const TITLE_CHARS = 48
+const PROJECT_CONFIG_FOLDER = ".mercury"
+
+type Profile = { id: int, name: string, home: string, daemonDir: string }
+
+type Place = { transcript: string, workspace: string, daemonDir: string }
+
+type Placed = { profile: int, session: string, transcript: string, daemonDir: string }
+
+type Listed = { chat: string, session: string, record: concourseRecord.ConcourseWorkerRecordV1, face: string, facts: seatProjections.SessionFactsV1 | null, asksRead: seatProjections.SessionAsksV1 | null, asksKey: string, asks: chatLog.LiveAsk[], place: Place }
+
+type Committed = { changed: bool, frame: json.Value, left: string[], asks: Listed[], fresh: chatLog.LiveAsk[] }
+
+let running = false
+let attendedNow = false
+let primed = false
+let mutes = false
+let body = ""
+let rev = 0
+let revsThrough = 0
+let soonAt = 0
+let floorAt = 0
+let sent: Map<string, Listed> = new Map()
+let seenAsks: string[] = []
+let lastLook = 0
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function num(n: int): json.Value {
+  return { kind: "int", int: n }
+}
+
+function iso(ms: int): string {
+  return dates.format(ms) ?? ""
+}
+
+door function started(floor: int, through: int, now: int) {
+  running = true
+  attendedNow = false
+  primed = false
+  mutes = false
+  body = ""
+  rev = floor
+  revsThrough = through
+  soonAt = now
+  floorAt = 0
+  sent = new Map()
+  seenAsks = []
+}
+
+door function stop() {
+  running = false
+  attendedNow = false
+  soonAt = 0
+}
+
+door function frame(): json.Value {
+  const parsed = json.parse(body) catch {
+    return { kind: "map", map: { kind: str("directory"), directory: { kind: "map", map: { rev: num(rev), profiles: { kind: "list", list: [] } } } } }
+  }
+  let m: Map<string, json.Value> = new Map()
+  m.set("rev", num(rev))
+  if (parsed != null && parsed.kind == "map") {
+    for (const [key, value] of parsed.map) m.set(key, value)
+  }
+  return { kind: "map", map: { kind: str("directory"), directory: { kind: "map", map: m } } }
+}
+
+door function place(chat: string): Place | null {
+  return sent.get(chat)?.place ?? null
+}
+
+door function workspaceOf(folder: string): { profile: int, workspace: string } | null {
+  for (const listed of sent.values()) {
+    if (folderIdOf(1, listed.place.workspace) == folder) {
+      return { profile: 1, workspace: listed.place.workspace }
+    }
+  }
+  return null
+}
+
+door function chatChanged() {
+  if (attendedNow && soonAt == 0) {
+    soonAt = 1
+  }
+}
+
+door function mutesChanged() {
+  mutes = true
+  if (running) {
+    soonAt = 1
+  }
+}
+
+door function attended(phones: int) {
+  if (!running) {
+    return
+  }
+  if (phones == 0) {
+    attendedNow = false
+    return
+  }
+  if (!attendedNow) {
+    attendedNow = true
+    soonAt = 1
+  }
+}
+
+door function due(now: int): bool {
+  if (!running) {
+    return false
+  }
+  if (soonAt == 1) {
+    soonAt = now + LOOKS_AFTER_MS
+  }
+  if (soonAt > 0 && now >= soonAt) {
+    soonAt = 0
+    lastLook = now
+    return true
+  }
+  if (attendedNow && now - lastLook >= LOOKS_ANYWAY_EVERY_MS) {
+    lastLook = now
+    return true
+  }
+  return false
+}
+
+door function sentNow(): Map<string, Listed> {
+  return sent
+}
+
+door function revsNow(): { rev: int, through: int } {
+  return { rev, through: revsThrough }
+}
+
+door function reserved(through: int) {
+  revsThrough = max(revsThrough, through)
+}
+
+door function commit(built: string, next: Map<string, Listed>, now: int): Committed {
+  const before = sent
+  const changed = built != body || !primed || mutes
+  const nextRev = max(now, rev + 1)
+  let out: Committed = { changed: false, frame: null, left: [], asks: [], fresh: [] }
+  if (changed && nextRev <= revsThrough) {
+    mutes = false
+    body = built
+    rev = nextRev
+    sent = next
+    out.changed = true
+    for (const id of before.keys()) {
+      if (!next.has(id)) out.left.push(id)
+    }
+  } else if (!changed) {
+    sent = next
+  }
+  for (const [id, chat] of next) {
+    if (before.get(id)?.asksKey != chat.asksKey) {
+      out.asks.push(chat)
+    }
+    for (const ask of chat.asks) {
+      const key = `${id} ${ask.id}`
+      if (seenAsks.includes(key)) continue
+      seenAsks.push(key)
+      if (primed) out.fresh.push(ask)
+    }
+  }
+  primed = true
+  return out
+}
+
+function folderIdOf(profile: int, workspace: string): string {
+  return `${profile}.${phoneApp.hex(shash256.digest(workspace.bytes())).slice(0, 12)}`
+}
+
+function folderNameOf(workspace: string): string uses files {
+  const name = paths.basename(gitRoot.style(), workspace)
+  return name == PROJECT_CONFIG_FOLDER ? paths.basename(gitRoot.style(), paths.dirname(gitRoot.style(), workspace)) : name
+}
+
+function clipped(text: string): string {
+  return text.length > SUMMARY_CHARS ? `${text.slice(0, SUMMARY_CHARS)}\u{2026}` : text
+}
+
+function own(): Profile uses files, shell {
+  const id = profiles.currentProfileId()
+  let labels: profiles.Label[] = []
+  try {
+    labels = profiles.labelsOf(profiles.firstProfileHome())
+  } catch (e: profiles.ProfileRefused) {
+    labels = []
+  }
+  const home = settings.home() ?? ""
+  return { id, name: profiles.labelOf(labels, id), home, daemonDir: controlSocket.daemonDir() }
+}
+
+function profileOf(id: int): Profile | null uses files, shell {
+  const mine = own()
+  return id == mine.id ? mine : null
+}
+
+function deityOf(face: string | null): string | null {
+  return face != null && wireDirectory.DEITIES.includes(face) ? face : null
+}
+
+function leastUsed(taken: string[]): string {
+  let least = wireDirectory.DEITIES[0]
+  let uses = taken.filter(one => one == least).length
+  for (const deity of wireDirectory.DEITIES) {
+    const count = taken.filter(one => one == deity).length
+    if (count < uses) {
+      least = deity
+      uses = count
+    }
+  }
+  return least
+}
+
+function listedOf(workers: Map<string, concourseRecord.ConcourseWorkerRecordV1>): concourseRecord.ConcourseWorkerRecordV1[] {
+  let out = workers.values().filter(rec => rec.endedAt == null && !(rec.parkedAt != null && rec.parkReason == concourseRecord.ARCHIVE_REASON))
+  out.sort((one, other) => one.spawnedAt != other.spawnedAt ? one.spawnedAt - other.spawnedAt : one.sessionId < other.sessionId ? -1 : one.sessionId > other.sessionId ? 1 : 0)
+  return out
+}
+
+function faced(listed: concourseRecord.ConcourseWorkerRecordV1[]): [concourseRecord.ConcourseWorkerRecordV1, string][] {
+  let taken: string[] = []
+  for (const rec of listed) {
+    const kept = deityOf(rec.phoneFace ?? null)
+    if (kept != null) taken.push(kept)
+  }
+  let out: [concourseRecord.ConcourseWorkerRecordV1, string][] = []
+  for (const rec of listed) {
+    const kept = deityOf(rec.phoneFace ?? null)
+    if (kept != null) {
+      out.push([rec, kept])
+      continue
+    }
+    const face = leastUsed(taken)
+    taken.push(face)
+    out.push([rec, face])
+  }
+  return out
+}
+
+function facedRecords(): [concourseRecord.ConcourseWorkerRecordV1, string][] uses files, shell, clock, screen {
+  const seen = faced(listedOf(concourseStore.readSessionWorkers()))
+  if (seen.every(pair => pair[0].phoneFace == pair[1])) {
+    return seen
+  }
+  try {
+    const kept = concourseStore.updateConcourseWorkers(workers => {
+      let next = workers
+      for (const [rec, face] of faced(listedOf(workers))) {
+        next.set(rec.runnerId, { ...rec, phoneFace: face })
+      }
+      return next
+    })
+    return faced(listedOf(kept))
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    return seen
+  }
+}
+
+function asksKeyOf(sessionId: string, daemonDir: string): string uses files, shell {
+  const found = chatLog.statOf(seatProjections.sessionAsksPath(sessionId, daemonDir))
+  return found == null ? "absent" : `${found.mtime}:${found.size}:${found.ino}`
+}
+
+function listedChats(profile: Profile): Listed[] uses files, shell, clock, screen {
+  let chats: Listed[] = []
+  for (const [rec, face] of facedRecords()) {
+    const chat = `${profile.id}.${rec.sessionId}`
+    const asksRead = seatProjections.readSessionAsks(rec.sessionId, profile.daemonDir)
+    let asks: chatLog.LiveAsk[] = []
+    for (const ask of asksRead?.asks ?? []) {
+      asks.push(chatLog.liveAskOf(chat, ask))
+    }
+    chats.push({ chat, session: rec.sessionId, record: rec, face, facts: seatProjections.readSessionFacts(rec.sessionId, profile.daemonDir), asksRead, asksKey: asksKeyOf(rec.sessionId, profile.daemonDir), asks, place: { transcript: workerTranscript.workerTranscriptPath(rec.sessionId, rec.workspaceId), workspace: rec.workspaceId, daemonDir: profile.daemonDir } })
+  }
+  return chats
+}
+
+function waitingOf(ask: chatLog.LiveAsk): json.Value {
+  const request = ask.request
+  const tool = wirecore.text(request, "tool_name")
+  if (tool != "AskUserQuestion") {
+    const description = wirecore.at(request, "description")
+    return { kind: "map", map: { kind: str("permission"), tool: str(tool), summary: str(clipped(description != null && description.kind == "string" ? description.string : `Wants to use ${tool}`)) } }
+  }
+  const questions = wirecore.at(wirecore.at(request, "input"), "questions")
+  const first = questions != null && questions.kind == "list" && questions.list.length > 0 ? questions.list[0] : null
+  const question = wirecore.at(first, "question")
+  return { kind: "map", map: { kind: str("question"), summary: str(clipped(question != null && question.kind == "string" ? question.string : "Has a question")) } }
+}
+
+function activityOf(chat: Listed): json.Value {
+  const rec = chat.record
+  const facts = chat.facts
+  if (chat.asks.length > 0) {
+    const ask = chat.asks[0]
+    return { kind: "map", map: { state: str("needs_you"), since: str(ask.since), waiting: waitingOf(ask), ask: str(ask.id), expires: ask.expires == null ? null : str(ask.expires ?? ""), request: ask.request } }
+  }
+  if (facts != null && facts.busy && rec.parkedAt == null && rec.stoppedAt == null) {
+    return { kind: "map", map: { state: str("working"), since: str(iso(facts.turnStartedAt ?? facts.turnOpenedAt ?? facts.atMs)), doing: str(rec.activity?.description ?? "working") } }
+  }
+  return { kind: "map", map: { state: str("idle"), since: str(iso(rec.lastTurnSettledAt ?? rec.parkedAt ?? rec.stoppedAt ?? rec.lastLiveAt)), turn: null } }
+}
+
+function chatTitleOf(rec: concourseRecord.ConcourseWorkerRecordV1): string uses files, shell {
+  return sessionNaming.sessionTitleOf(rec.title ?? null, rec.workspaceId, olderChats.headBriefLabel(rec.sessionId, rec.workspaceId, TITLE_CHARS, false))
+}
+
+function crewOf(facts: seatProjections.SessionFactsV1 | null, offered: logins.Offered): json.Value[] uses files, shell, secrets {
+  let crew: json.Value[] = []
+  for (const row of facts?.work ?? []) {
+    if (row.kind != "agent") continue
+    const status = row.status == "running" ? "running" : row.status == "completed" ? "completed" : row.status == "failed" ? "failed" : "stopped"
+    const model = row.model ?? null
+    const sentOn = row.sentOn ?? null
+    const family = sentOn == null || model == null ? null : routeLaw.declaredRouteOf(model)
+    const account = family == null || sentOn == null ? null : accounts.accountSentOn(offered.accounts, family, sentOn, row.startTime ?? null)
+    const served = account == null ? null : offered.logins.find(each => wirecore.text(each, "id") == family && wirecore.text(each, "account_id") == account)
+    const binding = served == null || model == null ? null : phoneUsage.bindingOf(served, model)
+    let m: Map<string, json.Value> = new Map()
+    m.set("id", str(row.id))
+    m.set("name", str(row.name))
+    m.set("model", str(model ?? ""))
+    if (family != null) m.set("login", str(family))
+    if (account != null) m.set("account_id", str(account))
+    if (binding != null) m.set("binding", str(binding))
+    const contextTokens = row.contextTokens ?? -1
+    const contextWindow = row.contextWindow ?? -1
+    if (contextTokens >= 0 && contextWindow > 0) m.set("context", { kind: "map", map: { used: num(contextTokens), window: num(contextWindow) } })
+    const cost = row.costUSD ?? -1.0
+    if (served != null && wirecore.text(served, "billing") == "metered" && cost >= 0.0 && (row.unpricedTurns ?? 0) == 0) m.set("spent_usd", sessionCost.amount(cost))
+    const tokens = row.totalTokens ?? -1
+    if (tokens >= 0) m.set("tokens", num(tokens))
+    m.set("status", str(status))
+    m.set("doing", str(row.activity ?? row.description ?? ""))
+    crew.push({ kind: "map", map: m })
+  }
+  return crew
+}
+
+function runsOf(chat: Listed): { model: string, login: string, next: json.Value } {
+  const model = chat.facts?.model.effective ?? chat.record.modelKey
+  const pending = chat.facts?.pendingModel ?? chat.record.pendingModelKey ?? null
+  const next: json.Value = pending == null || pending == model ? null : { kind: "map", map: { model: str(pending), login: str(modelTransition.providerFamilyOfSetting(pending)) } }
+  return { model, login: modelTransition.providerFamilyOfSetting(model), next }
+}
+
+function chatOf(chat: Listed, offered: logins.Offered): json.Value uses files, shell, secrets {
+  const facts = chat.facts
+  const runs = runsOf(chat)
+  const account = accounts.accountThatSent(offered.accounts, facts?.usage.modelSpend ?? [], runs.login)
+  const served = account == null ? null : offered.logins.find(each => wirecore.text(each, "id") == runs.login && wirecore.text(each, "account_id") == account)
+  const binding = served == null ? null : phoneUsage.bindingOf(served, runs.model)
+  const context = facts?.usage.context ?? null
+  const used = context?.usedTokens ?? null
+  const log = chatWatch.facts(chat.chat)
+  let m: Map<string, json.Value> = new Map()
+  m.set("id", str(chat.chat))
+  m.set("title", str(chatTitleOf(chat.record)))
+  m.set("face", str(chat.face))
+  const recorded = chat.record.permissionMode
+  const stated = facts?.permissionMode ?? null
+  const mode: string = stated != null ? stated : recorded != null ? recorded : "default"
+  m.set("mode", str(mode))
+  m.set("model", str(runs.model))
+  m.set("login", str(runs.login))
+  if (account != null) m.set("account_id", str(account))
+  if (binding != null) m.set("binding", str(binding))
+  m.set("next", runs.next)
+  m.set("context", context == null || used == null ? null : { kind: "map", map: { used: num(max(0, used)), window: num(max(0, context?.window ?? 0)) } })
+  const metered = served != null && wirecore.text(served, "billing") == "metered"
+  const unknownFree = facts != null && facts.usage.hasUnknownModelCost && facts.usage.totalCostUSD == 0.0
+  m.set("spent_usd", !metered || facts == null || unknownFree ? null : sessionCost.amount(Math.max(0.0, facts.usage.totalCostUSD)))
+  m.set("activity", activityOf(chat))
+  m.set("last", log?.last ?? null)
+  m.set("head", num(log?.head ?? 0))
+  m.set("unread", num(log?.unread ?? 0))
+  m.set("crew", { kind: "list", list: crewOf(facts, offered) })
+  return { kind: "map", map: m }
+}
+
+function directoryOf(profile: Profile, chats: Listed[], now: int): json.Value uses files, shell, clock, random, secrets {
+  let runs: logins.Runs[] = []
+  for (const chat of chats) {
+    const run = runsOf(chat)
+    runs.push({ model: run.model, login: run.login, next: run.next })
+  }
+  const offered = logins.offeredFor(profile, runs, now)
+  let folders: Map<string, json.Value[]> = new Map()
+  for (const chat of chats) {
+    folders.set(chat.record.workspaceId, (folders.get(chat.record.workspaceId) ?? []).concat([chatOf(chat, offered)]))
+  }
+  let folderRows: json.Value[] = []
+  for (const [workspace, held] of folders) {
+    folderRows.push({ kind: "map", map: { id: str(folderIdOf(profile.id, workspace)), name: str(folderNameOf(workspace)), chats: { kind: "list", list: held } } })
+  }
+  let p: Map<string, json.Value> = new Map()
+  p.set("id", str(String(profile.id)))
+  p.set("name", str(profile.name))
+  p.set("logins", { kind: "list", list: offered.logins })
+  p.set("folders", { kind: "list", list: folderRows })
+  return { kind: "map", map: { profiles: { kind: "list", list: [{ kind: "map", map: p }] } } }
+}
+
+function settle(now: int) uses files, shell, screen, network, clock, random, secrets {
+  const profile = own()
+  const chats = listedChats(profile)
+  let placed: Placed[] = []
+  for (const chat of chats) {
+    placed.push({ profile: profile.id, session: chat.session, transcript: chat.place.transcript, daemonDir: chat.place.daemonDir })
+  }
+  chatWatch.listed(placed)
+  let next: Map<string, Listed> = new Map()
+  for (const chat of chats) next.set(chat.chat, chat)
+  const built = json.stringify(sound.soundDirectory(directoryOf(profile, chats, now)))
+  const revs = revsNow()
+  if (max(now, revs.rev + 1) > revs.through || revs.through - max(now, revs.rev + 1) < record.REVS_RESERVED_AHEAD / 2) {
+    const through = record.reserveUnderLock(door.folderOf(), max(now, revs.rev))
+    if (through != null) {
+      reserved(through)
+    }
+  }
+  const out = commit(built, next, now)
+  if (out.changed) {
+    machine.tellEveryPhone(frame())
+    for (const chat of out.left) {
+      chatWatch.left(chat)
+    }
+  }
+  for (const chat of out.asks) {
+    chatWatch.asks(chat.chat, chat.asksRead)
+  }
+  for (const ask of out.fresh) {
+    notices.onAsk(ask)
+  }
+}
+
+function look(now: int) uses files, shell, screen, network, clock, random, secrets {
+  settle(now)
+}
+
+function beat(now: int) uses files, shell, screen, network, clock, random, secrets {
+  if (due(now)) {
+    look(now)
+  }
+}
+
+function start(at: string, now: int) uses files, shell, screen, network, clock, random, secrets {
+  const floor = record.revsReservedIn(at)
+  const through = record.reserveUnderLock(at, max(now, floor)) ?? floor
+  started(floor, through, now)
+  settle(now)
+}

@@ -1,0 +1,24 @@
+function archiveChat(from: machine.Conn, op: string, chat: string) uses files, shell, screen, network, clock, random, secrets {
+  const unavailable = "Mercury could not confirm the archive. Check the chat list on the computer."
+  const name = chatWatch.chatNameOf(chat)
+  if (name == null || chatWatch.chatIdOf(name) != chat || directory.place(chat) == null || directory.profileOf(name.profile) == null) {
+    chatActs.receipt(from, op, chatActs.refused("no_such_chat"))
+    return
+  }
+  const reply = chatActs.control(from, sessionVerbs.daemonAction("archiveIdle"), name.session, { clientOpId: { kind: "string", string: chatActs.once(from, op) } })
+  if (!reply.ok) {
+    chatActs.receipt(from, op, chatActs.notDelivered(unavailable))
+    return
+  }
+  if (chatActs.text(reply, "outcome") != "applied") {
+    const detail = chatActs.text(reply, "detail")
+    if (detail.startsWith("unknown-session:")) {
+      chatActs.receipt(from, op, chatActs.refused("no_such_chat"))
+      return
+    }
+    chatActs.receipt(from, op, chatActs.notDelivered(detail != "" ? detail : unavailable))
+    return
+  }
+  chatActs.receipt(from, op, { kind: "map", map: { to: { kind: "string", string: "archive" }, chat: { kind: "string", string: chat } } })
+  directory.chatChanged()
+}

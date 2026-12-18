@@ -1,0 +1,414 @@
+const OUT_OF_TURN = 1002
+const UNREADABLE = 1003
+const NOT_THIS_PHONE = 1008
+const FAILED = 1011
+const REASON_BYTES = 123
+const NO_VOICE_PART = "This computer takes no recordings from the phone."
+
+type Greeted = { device: string, life: string }
+
+type Socket = { id: int, paired: string | null, helloDevice: string | null, greeted: Greeted | null, directed: bool, ofAnotherWire: bool, outbox: string[], outBytes: int, closeCode: int, closeReason: string, drop: bool }
+
+type Conn = { id: int, device: string, life: string }
+
+type Drained = { frames: string[], closeCode: int, closeReason: string, drop: bool }
+
+let sockets: Map<int, Socket> = new Map()
+let serial = 0
+let directoryOut = false
+
+door function opened() {
+  sockets = new Map()
+  directoryOut = false
+}
+
+door function taken(paired: string | null, helloDevice: string | null): int {
+  serial += 1
+  sockets.set(serial, { id: serial, paired, helloDevice, greeted: null, directed: false, ofAnotherWire: false, outbox: [], outBytes: 0, closeCode: 0, closeReason: "", drop: false })
+  return serial
+}
+
+door function socketOf(id: int): Socket | null {
+  return sockets.get(id)
+}
+
+door function queue(id: int, text: string) {
+  const held = sockets.get(id)
+  if (held != null && held.closeCode == 0 && !held.drop) {
+    let next: Socket = held
+    next.outbox.push(text)
+    next.outBytes += text.length
+    sockets.set(id, next)
+  }
+}
+
+door function closeWith(id: int, code: int, reason: string) {
+  const held = sockets.get(id)
+  if (held != null && held.closeCode == 0) {
+    sockets.set(id, { ...held, closeCode: code, closeReason: reason })
+  }
+}
+
+door function dropping(id: int) {
+  const held = sockets.get(id)
+  if (held != null) {
+    sockets.set(id, { ...held, drop: true })
+  }
+}
+
+door function drained(id: int): Drained {
+  const held = sockets.get(id)
+  if (held == null) {
+    return { frames: [], closeCode: 0, closeReason: "", drop: true }
+  }
+  sockets.set(id, { ...held, outbox: [], outBytes: 0 })
+  return { frames: held.outbox, closeCode: held.closeCode, closeReason: held.closeReason, drop: held.drop }
+}
+
+door function backlog(id: int): int {
+  return sockets.get(id)?.outBytes ?? 0
+}
+
+door function greetedCount(): int {
+  let n = 0
+  for (const socket of sockets.values()) {
+    if (socket.greeted != null) n += 1
+  }
+  return n
+}
+
+door function greet(id: int, device: string, life: string): bool {
+  const held = sockets.get(id)
+  if (held == null) {
+    return false
+  }
+  const was = held.greeted
+  sockets.set(id, { ...held, greeted: { device, life } })
+  return was == null || was.device != device || was.life != life
+}
+
+door function ungreet(id: int): Greeted | null {
+  const held = sockets.get(id)
+  if (held == null || held.greeted == null) {
+    return null
+  }
+  sockets.set(id, { ...held, greeted: null })
+  return held.greeted
+}
+
+door function anotherWire(id: int) {
+  const held = sockets.get(id)
+  if (held != null) {
+    sockets.set(id, { ...held, ofAnotherWire: true, greeted: null })
+  }
+}
+
+door function direct(id: int) {
+  const held = sockets.get(id)
+  if (held != null) {
+    sockets.set(id, { ...held, directed: true })
+  }
+}
+
+door function forget(id: int): Socket | null {
+  const held = sockets.get(id)
+  sockets.delete(id)
+  return held
+}
+
+door function all(): Socket[] {
+  return sockets.values()
+}
+
+door function directoryReady(): bool {
+  const was = directoryOut
+  directoryOut = true
+  return !was
+}
+
+door function directoryIsOut(): bool {
+  return directoryOut
+}
+
+function reasonOf(words: string): string {
+  let reason = words
+  while (reason.length > REASON_BYTES) {
+    reason = reason.slice(0, reason.length - 1)
+    while (reason.length > 0 && (reason.charCodeAt(reason.length - 1) & 0xc0) == 0x80) {
+      reason = reason.slice(0, reason.length - 1)
+    }
+    if (reason.length > 0 && reason.charCodeAt(reason.length - 1) >= 0xc0) {
+      reason = reason.slice(0, reason.length - 1)
+    }
+  }
+  return reason
+}
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function frame(fields: Map<string, json.Value>): json.Value {
+  return { kind: "map", map: fields }
+}
+
+function forPhone(socket: Socket, out: json.Value): json.Value uses files, shell {
+  const paired = socket.paired
+  if (wirecore.text(out, "kind") != "directory" || paired == null) {
+    return out
+  }
+  const ids = notices.mutedOf(paired)
+  if (ids.length == 0) {
+    return out
+  }
+  const directory = wirecore.at(out, "directory")
+  if (directory == null || directory.kind != "map") {
+    return out
+  }
+  let profiles: json.Value[] = []
+  for (const profile of wirecore.at(directory, "profiles")?.list ?? []) {
+    let folders: json.Value[] = []
+    for (const folder of wirecore.at(profile, "folders")?.list ?? []) {
+      let chats: json.Value[] = []
+      for (const chat of wirecore.at(folder, "chats")?.list ?? []) {
+        if (chat != null && chat.kind == "map" && ids.includes(wirecore.text(chat, "id"))) {
+          let m = chat.map
+          m.set("muted", { kind: "bool", bool: true })
+          chats.push({ kind: "map", map: m })
+        } else {
+          chats.push(chat)
+        }
+      }
+      if (folder != null && folder.kind == "map") {
+        let m = folder.map
+        m.set("chats", { kind: "list", list: chats })
+        folders.push({ kind: "map", map: m })
+      }
+    }
+    if (profile != null && profile.kind == "map") {
+      let m = profile.map
+      m.set("folders", { kind: "list", list: folders })
+      profiles.push({ kind: "map", map: m })
+    }
+  }
+  let d = directory.map
+  d.set("profiles", { kind: "list", list: profiles })
+  return frame({ kind: str("directory"), directory: { kind: "map", map: d } })
+}
+
+function inItsOwnName(socket: Socket, out: json.Value): json.Value {
+  const paired = socket.paired
+  const hello = socket.helloDevice
+  if (wirecore.text(out, "kind") != "entry" || paired == null || hello == null || hello == paired) {
+    return out
+  }
+  const entry = wirecore.at(out, "entry")
+  const itself: json.Value = { kind: "map", map: { kind: str("phone"), device: str(hello) } }
+  const is = wirecore.text(entry, "is")
+  if (entry == null || entry.kind != "map" || out == null || out.kind != "map") {
+    return out
+  }
+  let changed = entry.map
+  if (is == "queued" || is == "prompt") {
+    const prompt = wirecore.at(entry, "prompt")
+    const origin = wirecore.at(prompt, "origin")
+    if (prompt == null || prompt.kind != "map" || wirecore.text(origin, "kind") != "phone" || wirecore.text(origin, "device") != paired) {
+      return out
+    }
+    let p = prompt.map
+    p.set("origin", itself)
+    changed.set("prompt", { kind: "map", map: p })
+  } else if (is == "settled") {
+    const by = wirecore.at(entry, "by")
+    if (wirecore.text(by, "kind") != "phone" || wirecore.text(by, "device") != paired) {
+      return out
+    }
+    changed.set("by", itself)
+  } else {
+    return out
+  }
+  let m = out.map
+  m.set("entry", { kind: "map", map: changed })
+  return { kind: "map", map: m }
+}
+
+function told(socket: Socket, out: json.Value) uses files, shell {
+  queue(socket.id, json.stringify(inItsOwnName(socket, out)))
+}
+
+function tell(id: int, out: json.Value) uses files, shell {
+  const socket = socketOf(id)
+  if (socket != null) {
+    told(socket, out)
+  }
+}
+
+function tellEveryPhone(out: json.Value) uses files, shell {
+  for (const socket of all()) {
+    if (socket.greeted == null || !socket.directed) {
+      continue
+    }
+    told(socket, forPhone(socket, out))
+  }
+}
+
+function directed(id: int) uses files, shell {
+  const socket = socketOf(id)
+  if (socket == null) {
+    return
+  }
+  direct(id)
+  told(socket, forPhone(socket, directory.frame()))
+}
+
+function firstDirectory() uses files, shell {
+  if (!directoryReady()) {
+    return
+  }
+  for (const socket of all()) {
+    if (socket.greeted != null && !socket.directed) {
+      directed(socket.id)
+    }
+  }
+}
+
+function leave(id: int) uses files, shell, clock, random, network {
+  if (ungreet(id) == null) {
+    return
+  }
+  chatWatch.unwatchSocket(id)
+  directory.attended(greetedCount())
+}
+
+function drop(id: int) uses files, shell, clock, random, network {
+  dropping(id)
+  leave(id)
+}
+
+function features(paired: string | null): json.Value {
+  let m: Map<string, json.Value> = new Map()
+  m.set("archive", { kind: "bool", bool: true })
+  m.set("mute", { kind: "bool", bool: paired != null })
+  m.set("images", { kind: "map", map: { count: { kind: "int", int: phoneImages.PHONE_IMAGES.count }, bytes: { kind: "int", int: phoneImages.PHONE_IMAGES.bytes }, side: { kind: "int", int: phoneImages.PHONE_IMAGES.side }, types: { kind: "list", list: phoneImages.PHONE_IMAGES.types.map(type => str(type)) } } })
+  return { kind: "map", map: m }
+}
+
+function welcome(id: int, plain: bool) uses files, shell {
+  const socket = socketOf(id)
+  let m: Map<string, json.Value> = new Map()
+  m.set("kind", str("welcome"))
+  m.set("wire", { kind: "int", int: wireFrames.WIRE })
+  m.set("epoch", str(door.epoch()))
+  if (!plain && socket != null) {
+    m.set("features", features(socket.paired))
+  }
+  tell(id, frame(m))
+}
+
+function greeted(id: int, device: string, life: string) uses files, shell, clock, random, network {
+  const socket = socketOf(id)
+  if (socket == null) {
+    return
+  }
+  const hello = socket.helloDevice
+  if (hello != null && hello != device) {
+    closeWith(id, NOT_THIS_PHONE, "this phone is paired as another device")
+    return
+  }
+  const named = socket.paired ?? device
+  for (const earlier of all()) {
+    if (earlier.id != id && earlier.greeted?.life == life) {
+      drop(earlier.id)
+    }
+  }
+  const was = socket.greeted
+  if (was == null || was.device != named || was.life != life) {
+    leave(id)
+    greet(id, named, life)
+    directory.attended(greetedCount())
+  }
+  welcome(id, false)
+  if (directoryIsOut()) {
+    directed(id)
+  }
+}
+
+function connOf(id: int): Conn | null {
+  const socket = socketOf(id)
+  const greetedAs = socket?.greeted ?? null
+  return socket == null || greetedAs == null ? null : { id, device: greetedAs.device, life: greetedAs.life }
+}
+
+function receipt(id: int, op: string, receipt: json.Value) uses files, shell {
+  tell(id, frame({ kind: str("receipt"), op: str(op), receipt }))
+}
+
+function heard(id: int, data: string) uses files, shell, screen, network, clock, random, secrets {
+  const socket = socketOf(id)
+  if (socket == null || socket.ofAnotherWire) {
+    return
+  }
+  const read = wireShape.readJson(wireFrames.phoneFrame(), data, "frame")
+  const fault = read.fault
+  if (!read.ok || fault != null) {
+    closeWith(id, UNREADABLE, reasonOf(fault == null ? "frame: unreadable" : wireShape.faultText(fault)))
+    return
+  }
+  const got = read.value
+  const kind = wirecore.text(got, "kind")
+  if (kind == "hello") {
+    const wire = wirecore.at(got, "wire")
+    if (wire != null && wire.kind == "int" && wire.int == wireFrames.WIRE) {
+      greeted(id, wirecore.text(got, "device"), wirecore.text(got, "life"))
+    } else {
+      leave(id)
+      anotherWire(id)
+      welcome(id, true)
+    }
+    return
+  }
+  if (kind == "ping") {
+    tell(id, frame({ kind: str("pong"), n: wirecore.at(got, "n"), at: str(dates.format(clock.now()) ?? "") }))
+    return
+  }
+  const conn = connOf(id)
+  if (conn == null) {
+    closeWith(id, OUT_OF_TURN, "hello comes first")
+    return
+  }
+  try {
+    chatPart.heard(conn, kind, got)
+  } catch (e: Fault) {
+    debugLog.logForDebugging(`[phone-door] the handler of ${kind} failed: ${e.what} at ${e.at}`, "error")
+    closeWith(id, FAILED, reasonOf(`the door failed on ${kind}`))
+  }
+}
+
+function unheard(conn: Conn, kind: string, got: json.Value) uses files, shell {
+  if (kind == "watch" || kind == "earlier") {
+    tell(conn.id, frame({ kind: str("gone"), chat: wirecore.at(got, "chat") }))
+  } else if (kind == "transcribe" || kind == "cancel") {
+    receipt(conn.id, wirecore.text(got, "op"), frame({ to: str("not_transcribed"), why: str(kind == "cancel" ? "cancelled" : "unsupported"), words: str(NO_VOICE_PART) }))
+  } else if (kind != "unwatch") {
+    receipt(conn.id, wirecore.text(got, "op"), frame({ to: str("refused"), why: str(kind == "start" ? "no_such_folder" : "no_such_chat") }))
+  }
+}
+
+function cut(device: string) uses files, shell, clock, random, network {
+  for (const socket of all()) {
+    if (socket.paired == device || socket.greeted?.device == device) {
+      drop(socket.id)
+    }
+  }
+}
+
+function closeAll() uses files, shell, clock, random, network {
+  for (const socket of all()) {
+    drop(socket.id)
+  }
+}
+
+function ended(id: int) uses files, shell, clock, random, network {
+  leave(id)
+  forget(id)
+}

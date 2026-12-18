@@ -1,0 +1,537 @@
+const DOOR_IS_CLOSED = "The phone\u{2019}s door is off: type /phone on to turn it on."
+const NOT_THE_PLANE = "A newer Mercury daemon serves this home now, and the phone\u{2019}s door goes with it: type /phone on again."
+const NOT_AGREED = "The phone\u{2019}s door turns on only once its first question is answered in a Mercury window: type /phone on there."
+const TAILSCALE_SAID_NOTHING = "Tailscale gave no answer Mercury could read: type /phone on again in a moment."
+const TURNING_ON = "Another Mercury window is turning the phone\u{2019}s door on right now: type /phone in a moment to see where it stands."
+const LOGINS_KEPT_EVERY_MS = 30000
+
+type Answer = { refused: string, elsewhere: bool, door: json.Value, result: json.Value }
+
+let said = ""
+let unopenedWhy = ""
+let ended = false
+let loginsKeptAt = 0
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function refused(words: string): Answer {
+  return { refused: words, elsewhere: false, door: null, result: null }
+}
+
+function answered(door: json.Value, result: json.Value): Answer {
+  return { refused: "", elsewhere: false, door, result }
+}
+
+door function heard(line: string): bool {
+  if (line == said) {
+    return false
+  }
+  said = line
+  return true
+}
+
+door function unopened(why: string) {
+  unopenedWhy = why
+}
+
+door function unopenedNow(): string {
+  return unopenedWhy
+}
+
+door function leaving() {
+  ended = true
+}
+
+door function hasEnded(): bool {
+  return ended
+}
+
+door function loginsDue(now: int): bool {
+  if (now - loginsKeptAt < LOGINS_KEPT_EVERY_MS) {
+    return false
+  }
+  loginsKeptAt = now
+  return true
+}
+
+function say(line: string) uses screen, clock {
+  if (heard(line)) {
+    daemonLogStamp.say(`[daemon] ${line}`)
+  }
+}
+
+function folder(): string uses files, shell {
+  return record.familyDoorFolder()
+}
+
+function keeper(): record.DoorHost uses files, shell fails controlSocket.ControlFolder {
+  return { home: settings.home() ?? "", pid: shell.self(), sock: controlSocket.controlSockPath() }
+}
+
+function knownRecord(): record.DoorRecord | null uses files, shell {
+  try {
+    return record.readDoorRecord(folder())
+  } catch (e: record.Unreadable) {
+    return null
+  }
+}
+
+function hostOf(rec: record.DoorRecord | null): record.DoorHost | null uses shell {
+  const host = rec?.host ?? null
+  return host != null && host.pid != shell.self() && shell.alive(host.pid) ? host : null
+}
+
+function keptElsewhere(host: record.DoorHost): Answer {
+  return { refused: `The phone\u{2019}s door is kept by the Mercury daemon of ${host.home} now: type /phone again.`, elsewhere: true, door: null, result: null }
+}
+
+function servesThePlane(): bool uses files, shell, clock {
+  return planeRecords.supersededByLivePlaneOwnerSync() == null && !daemonRunState.isShuttingDown() && !hasEnded()
+}
+
+function openAt(): Map<string, json.Value> uses files, shell {
+  let m: Map<string, json.Value> = new Map()
+  m.set("state", str("open"))
+  m.set("address", str(door.originOf()))
+  const taken = knownRecord()?.appTakenAt ?? null
+  m.set("appTakenAt", taken == null ? null : str(taken))
+  return m
+}
+
+function standing(): Map<string, json.Value> uses files, shell {
+  if (door.isOpen()) {
+    return openAt()
+  }
+  let m: Map<string, json.Value> = new Map()
+  m.set("state", str("closed"))
+  const why = unopenedNow()
+  if (why != "") {
+    m.set("unopenedWhy", str(why))
+  }
+  return m
+}
+
+function thisVersion(m: Map<string, json.Value>): json.Value {
+  let out = m
+  out.set("oneSwitch", { kind: "bool", bool: true })
+  out.set("family", { kind: "bool", bool: true })
+  return { kind: "map", map: out }
+}
+
+function lackOf(reach: reach.Status | null, why: string): json.Value {
+  if (reach != null && reach.state == "consent" && reach.consent != "") {
+    return { kind: "map", map: { lacks: str("consent"), link: str(reach.consent) } }
+  }
+  const words = reach != null && reach.reason != "" ? reach.reason : why != "" ? why : TAILSCALE_SAID_NOTHING
+  if (reach != null && reach.state == "lacking" && ["app", "running", "sign-in", "approval", "names"].includes(reach.lacks)) {
+    return { kind: "map", map: { lacks: str(reach.lacks), why: str(words) } }
+  }
+  if (reach != null && reach.state == "busy") {
+    return { kind: "map", map: { lacks: str("busy"), why: str(words) } }
+  }
+  return { kind: "map", map: { lacks: str("unpublished"), why: str(words) } }
+}
+
+function start(rec: record.DoorRecord, held: record.HeldDoorLock): string | null uses files, shell, screen, network, clock, random, secrets {
+  const port = doorPlace.doorPortOf(rec)
+  const custom = rec.app != null || rec.appTakenAt != null
+  const from = custom ? null : doorPlace.phoneSettings().app?.trim() ?? null
+  let recovered = false
+  if (custom) {
+    recovered = record.recoverApp(folder(), null)
+  } else if (from != null && from != "") {
+    recovered = record.recoverApp(folder(), filesPath.expandPath(from, shell.env("HOME") ?? ""))
+    if (recovered) {
+      try {
+        record.writeDoorRecord(held, { app: from, appTakenAt: dates.format(clock.now()) })
+      } catch (e: record.Unreadable | durablePublish.DurablePublishError) {
+        say("the family\u{2019}s door record could not be written (the phone app taken)")
+      }
+    }
+  }
+  if (custom && !recovered) {
+    return "The custom phone app is incomplete. Restore it or remove phone.app from your user settings, then type /phone on."
+  }
+  if (door.isOpen()) {
+    return null
+  }
+  const opened = door.opened(folder(), rec.id, port, recovered ? record.servedAppIn(folder()) : null)
+  if (opened.kind == "taken") {
+    return `Port ${port} on this computer is taken by another program, so the phone\u{2019}s door could not open there: end that program or set phone.port in your user settings, then type /phone on again.`
+  }
+  if (opened.kind == "failed") {
+    return `The phone\u{2019}s door could not open: ${opened.why}.`
+  }
+  try {
+    record.writeDoorRecord(held, { host: keeper() })
+  } catch (e: record.Unreadable | durablePublish.DurablePublishError | controlSocket.ControlFolder) {
+    say("the family\u{2019}s door record could not be written (this daemon keeps the door)")
+  }
+  return null
+}
+
+function started(rec: record.DoorRecord, held: record.HeldDoorLock): string | null uses files, shell, screen, network, clock, random, secrets {
+  const why = start(rec, held)
+  unopened(why ?? "")
+  return why
+}
+
+function stop(why: string, held: record.HeldDoorLock | null): string[] uses files, shell, screen, network, clock, random, secrets {
+  if (!door.isOpen()) {
+    return []
+  }
+  const left = door.ended(why)
+  unclaim(held)
+  return left
+}
+
+function unclaim(held: record.HeldDoorLock | null) uses files, shell, clock, random {
+  if (knownRecord()?.host?.pid != shell.self()) {
+    return
+  }
+  const lock = held ?? record.familyDoorLock(folder())
+  if (lock == null) {
+    return
+  }
+  try {
+    if (record.readDoorRecord(folder())?.host?.pid == shell.self()) {
+      record.writeDoorRecord(lock, { clearHost: true })
+    }
+  } catch (e: record.Unreadable | durablePublish.DurablePublishError) {
+    return
+  }
+  if (held == null) {
+    record.releaseDoorLock(lock)
+  }
+}
+
+function opened(held: record.HeldDoorLock, agreed: bool, app: string | null, port: int | null): Answer uses files, shell, screen, network, clock, random, secrets fails record.Unreadable | durablePublish.DurablePublishError {
+  const at = folder()
+  const before = record.readDoorRecord(at)
+  if (before == null || before.agreedAt == null) {
+    if (!agreed) {
+      return refused(NOT_AGREED)
+    }
+    const made = record.writeDoorRecord(held, { agreedAt: dates.format(clock.now()), on: "off" })
+    if (before == null) {
+      chatLines.linesBornWith(at, made.id)
+    }
+  }
+  const stood = door.isOpen() || (before != null && before.on && before.agreedAt != null)
+  const settings = doorPlace.phoneSettings()
+  const known = record.readDoorRecord(at)
+  const from = doorPlace.selectedPhoneApp(app, settings.app)
+  const toPort = port ?? known?.port ?? settings.port ?? null
+  let rec: record.DoorRecord | null = null
+  if (from == null) {
+    const legacy = known != null && known.app == null && known.appTakenAt != null && record.recoverApp(at, null)
+    rec = record.writeDoorRecord(held, { port: toPort, clearPort: toPort == null, clearApp: true, appTakenAt: legacy ? known?.appTakenAt ?? null : null, clearAppTakenAt: !legacy })
+  } else {
+    try {
+      const took = record.takeApp(at, filesPath.expandPath(from, shell.env("HOME") ?? ""))
+      if (took.kind == "unfit") {
+        return refused(took.unfit)
+      }
+      const fresh = took.taken || known?.appTakenAt == null
+      rec = record.writeDoorRecord(held, { appTakenAt: fresh ? dates.format(clock.now()) : null, app: from, port: toPort, clearPort: toPort == null })
+    } catch (e: record.Unfit) {
+      return refused(`The phone app\u{2019}s files could not be copied from ${from}: ${e.words}.`)
+    }
+  }
+  const now = rec ?? before
+  if (now == null) {
+    return refused(DOOR_IS_CLOSED)
+  }
+  if (door.isOpen() && door.portOf() != doorPlace.doorPortOf(now)) {
+    for (const sentence of stop("off", held)) say(sentence)
+  }
+  const why = started(now, held)
+  if (why != null || !door.isOpen()) {
+    return refused(why ?? DOOR_IS_CLOSED)
+  }
+  const looked = reach.request("on")
+  if (looked.state != "on" || looked.address == "") {
+    const lack = lackOf(looked, "")
+    if (stood) {
+      let m = openAt()
+      m.set("unreachable", lack)
+      return answered({ kind: "map", map: m }, null)
+    }
+    const left = stop("off", held)
+    let m: Map<string, json.Value> = new Map()
+    m.set("state", str("closed"))
+    m.set("unreachable", lack)
+    if (left.length > 0) m.set("leftBehind", { kind: "list", list: left.map(sentence => str(sentence)) })
+    return answered({ kind: "map", map: m }, null)
+  }
+  record.writeDoorRecord(held, { on: "on" })
+  keepLogins(clock.now())
+  let m = openAt()
+  m.set("reach", str(looked.address))
+  m.set("setUp", str(door.setUpAddress()))
+  return answered({ kind: "map", map: m }, looked.reason != "" ? str(looked.reason) : null)
+}
+
+function open(agreed: bool, app: string | null, port: int | null): Answer uses files, shell, screen, network, clock, random, secrets {
+  if (!servesThePlane()) {
+    return refused(NOT_THE_PLANE)
+  }
+  const held = record.familyDoorLock(folder())
+  if (held == null) {
+    return refused(TURNING_ON)
+  }
+  let out = refused(DOOR_IS_CLOSED)
+  try {
+    const host = hostOf(record.readDoorRecord(folder()))
+    out = host != null ? keptElsewhere(host) : opened(held, agreed, app, port)
+  } catch (e: record.Unreadable) {
+    out = refused(`The phone\u{2019}s door could not be turned on: ${e.words}.`)
+  } catch (e: durablePublish.DurablePublishError) {
+    out = refused("The phone\u{2019}s door could not be turned on: its record could not be written.")
+  }
+  record.releaseDoorLock(held)
+  return out
+}
+
+function close(): Answer uses files, shell, screen, network, clock, random, secrets {
+  const keeping = hostOf(knownRecord())
+  if (keeping != null) {
+    return keptElsewhere(keeping)
+  }
+  const held = record.familyDoorLock(folder())
+  if (held == null) {
+    return refused(record.OPENING_ELSEWHERE)
+  }
+  const heldHere = door.isOpen()
+  let port = doorPlace.PHONE_DOOR_PORT
+  let heldElsewhere = false
+  try {
+    const rec = record.readDoorRecord(folder())
+    const host = hostOf(rec)
+    if (host != null) {
+      record.releaseDoorLock(held)
+      return keptElsewhere(host)
+    }
+    port = doorPlace.doorPortOf(rec)
+    heldElsewhere = !heldHere && rec?.on == true && doorPlace.listensAt(port)
+    if (rec?.on == true) {
+      record.writeDoorRecord(held, { on: "off-requested" })
+    }
+  } catch (e: record.Unreadable | durablePublish.DurablePublishError) {
+    record.releaseDoorLock(held)
+    return refused("The phone\u{2019}s door could not be turned off: its record could not be read. Type /phone off again.")
+  }
+  record.releaseDoorLock(held)
+  const left = stop("off", null)
+  door.phonesPaired(0)
+  const released = hold.release("door-closed")
+  if (heldElsewhere && doorPlace.listensAt(port)) {
+    const words = keeper.stillOpenWords(keeper.whoKeepsThePort(port), port)
+    if (words != null) {
+      return refused(words)
+    }
+  }
+  const leftBehind = heldHere ? left : notEmpty(reach.closePhoneReach(folder(), port))
+  let m: Map<string, json.Value> = new Map()
+  m.set("state", str("closed"))
+  if (leftBehind.length > 0) m.set("leftBehind", { kind: "list", list: leftBehind.map(sentence => str(sentence)) })
+  if (released.stopped.length > 0) m.set("stopped", { kind: "list", list: released.stopped.map(title => str(title)) })
+  if (released.unanswered.length > 0) m.set("unanswered", { kind: "list", list: released.unanswered.map(title => str(title)) })
+  if (released.heldElsewhere > 0) m.set("heldElsewhere", { kind: "int", int: released.heldElsewhere })
+  return answered({ kind: "map", map: m }, null)
+}
+
+function notEmpty(sentence: string): string[] {
+  return sentence == "" ? [] : [sentence]
+}
+
+function act(name: string, params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets {
+  if (name == "phones") return pairing.phonesAct()
+  if (name == "unpair") return pairing.unpairedJson(pairing.unpairAct(wirecore.text(params, "device")))
+  if (name == "serve-on") return statusJson(reach.request("on"))
+  if (name == "serve-look") return statusJson(reach.request("look"))
+  if (name == "serve-off") return statusJson(reach.request("off"))
+  if (name == "serve-glance") {
+    const seen = reach.glance()
+    return seen == null ? null : { kind: "map", map: { at: { kind: "int", int: seen.at }, reach: str(seen.reach) } }
+  }
+  return null
+}
+
+function knownAct(name: string): bool {
+  return ["phones", "unpair", "serve-on", "serve-look", "serve-off", "serve-glance"].includes(name)
+}
+
+function statusJson(s: reach.Status): json.Value {
+  let m: Map<string, json.Value> = new Map()
+  m.set("state", str(s.state))
+  if (s.address != "") m.set("address", str(s.address))
+  if (s.reason != "") m.set("reason", str(s.reason))
+  if (s.consent != "") m.set("consent", str(s.consent))
+  if (s.lacks != "") m.set("lacks", str(s.lacks))
+  return { kind: "map", map: m }
+}
+
+function ask(raw: Map<string, json.Value>): Answer uses files, shell, screen, network, clock, random, secrets {
+  const what = wirecore.text({ kind: "map", map: raw }, "do")
+  if (what == "open") {
+    const agreed = raw.get("agreed") ?? null
+    const app = raw.get("app") ?? null
+    const port = raw.get("port") ?? null
+    return open(agreed != null && agreed.kind == "bool" && agreed.bool, app != null && app.kind == "string" ? app.string : null, port != null && port.kind == "int" && port.int > 0 && port.int < 65536 ? port.int : null)
+  }
+  if (what == "close") {
+    return close()
+  }
+  if (door.isOpen()) {
+    settle(false)
+  } else {
+    const rec = knownRecord()
+    const host = hostOf(rec)
+    if (host != null) {
+      return keptElsewhere(host)
+    }
+    if (rec != null && rec.on && rec.agreedAt != null) {
+      settle(false)
+    }
+  }
+  if (what == "pair") {
+    if (!door.isOpen()) {
+      const why = unopenedNow()
+      return refused(knownRecord()?.on == true && why != "" ? why : DOOR_IS_CLOSED)
+    }
+    let m = openAt()
+    m.set("setUp", str(door.setUpAddress()))
+    return answered({ kind: "map", map: m }, null)
+  }
+  if (what == "unpair") {
+    const device = wirecore.text({ kind: "map", map: raw }, "device")
+    if (!door.isOpen()) {
+      return answered({ kind: "map", map: standing() }, pairing.unpairedJson(pairing.unpairIn(folder(), device, 443)))
+    }
+    return answered({ kind: "map", map: standing() }, pairing.unpairedJson(pairing.unpairAct(device)))
+  }
+  const look = raw.get("look") ?? null
+  if (what == "state" && (!(look != null && look.kind == "bool" && look.bool) || !door.isOpen())) {
+    return answered(thisVersion(standing()), null)
+  }
+  if (!door.isOpen()) {
+    return refused(DOOR_IS_CLOSED)
+  }
+  if (what == "act") {
+    const name = wirecore.text({ kind: "map", map: raw }, "name")
+    if (!knownAct(name)) {
+      return refused(`the phone's door has no act named ${name}`)
+    }
+    return answered({ kind: "map", map: standing() }, act(name, raw.get("params") ?? null))
+  }
+  const looked = reach.request("look")
+  let m = openAt()
+  if (looked.state == "off") {
+    return answered(thisVersion(m), null)
+  }
+  if (looked.state == "on" && looked.address != "") {
+    m.set("reach", str(looked.address))
+  } else {
+    m.set("unreachable", lackOf(looked, ""))
+  }
+  return answered(thisVersion(m), null)
+}
+
+function answer(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets {
+  const what = wirecore.text({ kind: "map", map: raw }, "do")
+  if (!["open", "state", "close", "pair", "unpair", "act"].includes(what) || (what == "unpair" && raw.get("device")?.kind != "string") || (what == "act" && raw.get("name")?.kind != "string")) {
+    return protocol.refusal("EUNKNOWN", "phone-door needs do: open, close, state, pair, unpair with a device, or act with a name")
+  }
+  const done = ask(raw)
+  if (done.refused != "") {
+    return protocol.refusal(done.elsewhere ? "EELSEWHERE" : "EREFUSED", done.refused)
+  }
+  let m: Map<string, json.Value> = new Map()
+  m.set("ok", { kind: "bool", bool: true })
+  m.set("op", str(sessionVerbs.daemonOp("phoneDoor")))
+  m.set("door", done.door)
+  if (done.result != null) {
+    m.set("result", done.result)
+  }
+  return json.stringify({ kind: "map", map: m })
+}
+
+function settle(startsServing: bool) uses files, shell, screen, network, clock, random, secrets {
+  if (hasEnded() || daemonRunState.isShuttingDown()) {
+    return
+  }
+  if (!servesThePlane()) {
+    if (door.isOpen()) {
+      say("the phone\u{2019}s door is closed here: another daemon serves this home now and holds it")
+      for (const sentence of stop("daemon-leaves", null)) say(sentence)
+    }
+    return
+  }
+  const rec = knownRecord()
+  if (door.isOpen()) {
+    if (rec == null || !rec.on || rec.agreedAt == null) {
+      say("the family\u{2019}s door record says the phone\u{2019}s door is off, so this daemon closes it")
+      for (const sentence of stop("off", null)) say(sentence)
+      door.phonesPaired(0)
+      hold.release("door-closed")
+    }
+    return
+  }
+  if (rec == null || rec.agreedAt == null || !rec.on) {
+    if (startsServing && rec != null && rec.offRequested) {
+      const left = reach.closePhoneReach(folder(), 0)
+      if (left != "") say(left)
+    }
+    return
+  }
+  if (hostOf(rec) != null) {
+    return
+  }
+  const held = record.familyDoorLock(folder())
+  if (held == null) {
+    say("the phone\u{2019}s door is being opened by another daemon of the family")
+    return
+  }
+  let port = 0
+  let why: string | null = null
+  try {
+    const now = record.readDoorRecord(folder())
+    if (now != null && now.on && now.agreedAt != null && hostOf(now) == null) {
+      port = doorPlace.doorPortOf(now)
+      why = started(now, held)
+    }
+  } catch (e: record.Unreadable) {
+    why = `The phone\u{2019}s door stays closed: ${e.words}`
+  }
+  record.releaseDoorLock(held)
+  if (port == 0) {
+    return
+  }
+  if (why == null) {
+    say(`the phone\u{2019}s door is open on port ${port}, and this daemon keeps it`)
+    return
+  }
+  say(`the phone\u{2019}s door is on and could not open: ${why}`)
+}
+
+function follow() uses files, shell, screen, network, clock, random, secrets {
+  settle(true)
+}
+
+function keepLogins(now: int) uses files, shell, random, secrets {
+  if (record.agreedOn(folder()) && loginsDue(now)) {
+    logins.keepLoginsOfThisHome(controlSocket.daemonDir(), now)
+  }
+}
+
+function keepsTheDaemon(): bool {
+  return door.isOpen() && door.pairedCount() > 0
+}
+
+function end() uses files, shell, screen, network, clock, random, secrets {
+  leaving()
+  for (const sentence of stop("daemon-leaves", null)) say(sentence)
+}

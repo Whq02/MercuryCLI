@@ -1,0 +1,194 @@
+const LSOF = "/usr/sbin/lsof"
+const PS = "/bin/ps"
+const LOOPBACK = "127.0.0.1"
+const PROC_LOOPBACK = "0100007F"
+const PROC_TICKS_PER_SECOND = 100
+const READ_WITHIN_MS = 3000
+const STARTED = regex.compile("^\\s*(\\d+)\\s+(.+?)\\s*$", "")
+const LISTENER_PID = regex.compile("^p(\\d+)$", "m")
+
+type OtherEnd = { kind: "holders", holders: operatorCaller.PeerProcess[] } | { kind: "unread", unread: string }
+
+type Ran = { said: string, fault: string | null }
+
+function unnamed(fault: string): string {
+  return `the process on the other end of the connection could not be named (${fault})`
+}
+
+function baseOf(file: string): string {
+  return file.slice(file.lastIndexOf("/") + 1)
+}
+
+function ran(file: string, args: string[], prefix: string): Ran uses files, shell {
+  const words = [file].concat(args).map(word => shellQuote.quote([word])).join(" ")
+  try {
+    const out = shell.run(`${prefix}${words} < /dev/null`, READ_WITHIN_MS)
+    if (out.timedOut) {
+      return { said: "", fault: `${baseOf(file)} did not answer within ${READ_WITHIN_MS / 1000} s` }
+    }
+    if (out.code == 0) {
+      return { said: out.stdout, fault: null }
+    }
+    const complaint = out.stderr.trim().split("\n")[0] ?? ""
+    return { said: out.stdout, fault: complaint == "" ? null : `${baseOf(file)} said: ${complaint}` }
+  } catch (e: shell.NotStarted) {
+    return { said: "", fault: `${file} could not be run (ENOENT)` }
+  }
+}
+
+function startedAtOf(text: string): int | null uses files, shell {
+  return processSweep.parseProcessStartToken(text)
+}
+
+function holdersOnDarwin(doorPort: int, remotePort: int): OtherEnd uses files, shell {
+  const listed = ran(LSOF, ["-nP", `-iTCP@${LOOPBACK}:${remotePort}`, "-sTCP:ESTABLISHED", "-Fpn"], "")
+  const theirs = `n${LOOPBACK}:${remotePort}->${LOOPBACK}:${doorPort}`
+  let pids: int[] = []
+  let pid = 0
+  for (const line of listed.said.split("\n")) {
+    if (line.startsWith("p")) {
+      pid = int(line.slice(1)) ?? 0
+    } else if (line == theirs && pid > 0 && !pids.includes(pid)) {
+      pids.push(pid)
+    }
+  }
+  const fault = listed.fault
+  if (pids.length == 0) {
+    return fault == null ? { kind: "holders", holders: [] } : { kind: "unread", unread: unnamed(fault) }
+  }
+  const started = ran(PS, ["-o", "pid=,lstart=", "-p", pids.map(one => String(one)).join(",")], "LC_ALL=C TZ=UTC ")
+  let holders: operatorCaller.PeerProcess[] = []
+  for (const line of started.said.split("\n")) {
+    const m = regex.find(STARTED, line, 0)
+    if (m == null) continue
+    const holder = int(regex.group(m, line, 1) ?? "") ?? 0
+    const at = startedAtOf(regex.group(m, line, 2) ?? "")
+    if (pids.includes(holder) && at != null) {
+      holders.push({ pid: holder, startedAtMs: at })
+    }
+  }
+  const unstarted = pids.find(holder => !holders.some(one => one.pid == holder))
+  if (unstarted == null) {
+    return { kind: "holders", holders }
+  }
+  const late = started.fault
+  return { kind: "unread", unread: late == null ? `process ${unstarted} ended before it could be read` : unnamed(late) }
+}
+
+function hex4(n: int): string {
+  const digits = "0123456789ABCDEF"
+  return `${digits[(n >> 12) & 15]}${digits[(n >> 8) & 15]}${digits[(n >> 4) & 15]}${digits[n & 15]}`
+}
+
+function socketInode(doorPort: int, remotePort: int): string | null uses files, shell fails NotFound | Denied {
+  const local = `${PROC_LOOPBACK}:${hex4(remotePort)}`
+  const remote = `${PROC_LOOPBACK}:${hex4(doorPort)}`
+  const uid = String(shell.uid())
+  for (const line of files.read("/proc/net/tcp").split("\n")) {
+    const fields = line.trim().split(" ").filter(field => field != "")
+    if (fields.length > 9 && fields[1] == local && fields[2] == remote && fields[7] == uid && fields[9] != "0") {
+      return fields[9]
+    }
+  }
+  return null
+}
+
+function startedAtOnLinux(pid: int): int | null uses files {
+  try {
+    const stat = files.read(`/proc/${pid}/stat`)
+    const ticks = int(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? "")
+    let booted: int | null = null
+    for (const line of files.read("/proc/stat").split("\n")) {
+      if (line.startsWith("btime ")) booted = int(line.slice(6).trim())
+    }
+    return ticks == null || booted == null ? null : booted * 1000 + ticks * 1000 / PROC_TICKS_PER_SECOND
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function holdingPids(socket: string, skipSelf: bool): int[] uses files, shell fails NotFound | Denied {
+  const held = `socket:[${socket}]`
+  let pids: int[] = []
+  for (const entry of files.list("/proc")) {
+    const pid = int(entry.name)
+    if (pid == null || (skipSelf && pid == shell.self())) continue
+    const descriptors = record.listed(`/proc/${pid}/fd`)
+    for (const descriptor of descriptors) {
+      const link = files.readlink(`/proc/${pid}/fd/${descriptor.name}`) catch {
+        continue
+      }
+      if (link == held) {
+        pids.push(pid)
+        break
+      }
+    }
+  }
+  return pids
+}
+
+function holdersOnLinux(doorPort: int, remotePort: int): OtherEnd uses files, shell {
+  try {
+    const inode = socketInode(doorPort, remotePort)
+    if (inode == null) {
+      return { kind: "holders", holders: [] }
+    }
+    let holders: operatorCaller.PeerProcess[] = []
+    for (const pid of holdingPids(inode, true)) {
+      const at = startedAtOnLinux(pid)
+      if (at == null) {
+        return { kind: "unread", unread: `process ${pid} ended before it could be read` }
+      }
+      holders.push({ pid, startedAtMs: at })
+    }
+    return { kind: "holders", holders }
+  } catch (e: NotFound | Denied) {
+    return { kind: "unread", unread: `the system's list of open connections could not be read (${e})` }
+  }
+}
+
+function holdersOfOtherEnd(doorPort: int, remotePort: int): OtherEnd uses files, shell {
+  const system = files.system()
+  if (system == "macos") return holdersOnDarwin(doorPort, remotePort)
+  if (system == "linux") return holdersOnLinux(doorPort, remotePort)
+  return { kind: "unread", unread: `Mercury names the process on the other end of a TCP connection only on macOS and Linux, and this is ${system}` }
+}
+
+function listenerOnDarwin(port: int): int | null uses files, shell {
+  const listed = ran(LSOF, ["-nP", `-iTCP@${LOOPBACK}:${port}`, "-sTCP:LISTEN", "-Fp"], "")
+  const m = regex.find(LISTENER_PID, listed.said, 0)
+  const pid = m == null ? null : int(regex.group(m, listed.said, 1) ?? "")
+  if (pid != null && pid > 0) {
+    return pid
+  }
+  return listed.fault == null ? 0 : null
+}
+
+function listenerOnLinux(port: int): int | null uses files, shell {
+  const local = `${PROC_LOOPBACK}:${hex4(port)}`
+  const uid = String(shell.uid())
+  try {
+    let inode = ""
+    for (const line of files.read("/proc/net/tcp").split("\n")) {
+      const fields = line.trim().split(" ").filter(field => field != "")
+      if (fields.length > 9 && fields[1] == local && fields[3] == "0A" && fields[7] == uid) {
+        inode = fields[9]
+        break
+      }
+    }
+    if (inode == "" || inode == "0") {
+      return 0
+    }
+    const pids = holdingPids(inode, false)
+    return pids.length > 0 ? pids[0] : null
+  } catch (e: NotFound | Denied) {
+    return null
+  }
+}
+
+function listenerOf(port: int): int | null uses files, shell {
+  const system = files.system()
+  if (system == "macos") return listenerOnDarwin(port)
+  if (system == "linux") return listenerOnLinux(port)
+  return null
+}

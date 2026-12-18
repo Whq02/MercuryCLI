@@ -1,0 +1,210 @@
+const PATH = "/phone/push"
+const RECENT_MUTE_REQUESTS = 200
+
+type Pending = { device: string, notice: webPush.Notice }
+
+let sending: Map<string, Pending> = new Map()
+let busy: string[] = []
+let closing = true
+let running: Map<int, int> = new Map()
+let finished: int[] = []
+let serial = 0
+
+door function begin() {
+  sending = new Map()
+  busy = []
+  closing = false
+  running = new Map()
+  finished = []
+}
+
+door function closingNow(): int[] {
+  closing = true
+  const out = running.values()
+  running = new Map()
+  return out
+}
+
+door function isClosing(): bool {
+  return closing
+}
+
+function end() uses files, shell, screen, network, clock, random, secrets {
+  for (const token of closingNow()) {
+    reapedSend(token)
+  }
+}
+
+function replace(device: string, push: json.Value) uses files, shell {
+  const all = pairing.saved()
+  if (!all.some(phone => phone.device == device)) {
+    return
+  }
+  try {
+    pairing.store(door.folderOf(), all.map(phone => phone.device == device ? { ...phone, push } : phone))
+  } catch (e: phoneState.Unwritten) {
+    return
+  }
+}
+
+function pushRoute(asked: requests.Asked, body: string): listener.Answer uses files, shell, clock, random, network {
+  const found = pairing.authenticated(asked)
+  if (found.kind == "answer") {
+    return found.answer
+  }
+  const phone = found.phone
+  if (asked.method == "GET") {
+    return requests.sent(200, { kind: "map", map: { key: { kind: "string", string: webPush.publicKeyIn(door.folderOf()) } } }, [])
+  }
+  if (asked.origin != phone.origin) {
+    return requests.bare(403)
+  }
+  if (asked.method == "DELETE") {
+    replace(phone.device, null)
+    return requests.bare(204)
+  }
+  if (!requests.jsonType(asked)) {
+    return requests.bare(415)
+  }
+  const value = json.parse(body) catch {
+    return requests.bare(400)
+  }
+  const read = webPush.subscriptionOf(value)
+  if (read == null) {
+    return requests.bare(400)
+  }
+  replace(phone.device, value)
+  return requests.bare(204)
+}
+
+function mutedOf(device: string): string[] uses files, shell {
+  return pairing.saved().find(phone => phone.device == device)?.muted ?? []
+}
+
+function setMute(from: machine.Conn, op: string, chat: string, muted: bool) uses files, shell, clock, random, network {
+  const str = (text: string): json.Value => ({ kind: "string", string: text })
+  const phone = pairing.saved().find(row => row.device == from.device)
+  const name = chatWatch.chatNameOf(chat)
+  if (phone == null || name == null || chatWatch.chatIdOf(name) != chat || directory.place(chat) == null) {
+    machine.receipt(from.id, op, { kind: "map", map: { to: str("refused"), why: str("no_such_chat") } })
+    return
+  }
+  const id = phoneApp.hex(shash256.digest(op.bytes()))
+  const requests = phone.muteRequests?.list ?? []
+  const prior = requests.find(item => wirecore.text(item, "id") == id)
+  if (prior != null && (wirecore.text(prior, "chat") != chat || (wirecore.at(prior, "muted")?.bool ?? false) != muted)) {
+    machine.receipt(from.id, op, { kind: "map", map: { to: str("not_delivered"), words: str("This request already changed a notification setting.") } })
+    return
+  }
+  if (prior == null) {
+    let ids = phone.muted.filter(one => one != chat)
+    if (muted) ids.push(chat)
+    let kept = requests.concat([{ kind: "map", map: { id: str(id), chat: str(chat), muted: { kind: "bool", bool: muted } } }])
+    if (kept.length > RECENT_MUTE_REQUESTS) kept = kept.slice(kept.length - RECENT_MUTE_REQUESTS)
+    try {
+      pairing.store(door.folderOf(), pairing.saved().map(row => row.device == phone.device ? { ...row, muted: ids, muteRequests: { kind: "list", list: kept } } : row))
+    } catch (e: phoneState.Unwritten) {
+      machine.receipt(from.id, op, { kind: "map", map: { to: str("not_delivered"), words: str("Mercury could not save the notification setting.") } })
+      return
+    }
+  }
+  machine.receipt(from.id, op, { kind: "map", map: { to: str("set_mute"), chat: str(chat), muted: { kind: "bool", bool: muted } } })
+  if (prior == null) {
+    directory.mutesChanged()
+  }
+}
+
+door function queued(key: string, pending: Pending): bool {
+  sending.set(key, pending)
+  if (busy.includes(key)) {
+    return false
+  }
+  busy.push(key)
+  return true
+}
+
+door function nextOf(key: string): Pending | null {
+  const next = sending.get(key)
+  sending.delete(key)
+  if (next == null || closing) {
+    busy = busy.filter(one => one != key)
+    return null
+  }
+  return next
+}
+
+door function spawnDelivery(key: string) uses files, shell, screen, network, clock, random {
+  serial += 1
+  running.set(serial, jobs.kept(spawn deliver(key, serial)))
+}
+
+door function delivered(id: int) {
+  finished.push(id)
+}
+
+door function settledTokens(): int[] {
+  let out: int[] = []
+  for (const id of finished) {
+    const token = running.get(id)
+    if (token != null) {
+      out.push(token)
+      running.delete(id)
+    }
+  }
+  finished = []
+  return out
+}
+
+door function reapedSend(token: int) uses files, shell, screen, network, clock, random, secrets {
+  const job: Job<int> | null = jobs.taken(token)
+  if (job != null) {
+    try {
+      await job
+    } catch (e: Fault) {
+      debugLog.logForDebugging(`[phone-door] a notification failed: ${e.what} at ${e.at}`, "warn")
+    }
+  }
+}
+
+function reap() uses files, shell, screen, network, clock, random, secrets {
+  for (const token of settledTokens()) {
+    reapedSend(token)
+  }
+}
+
+function deliver(key: string, id: int): int uses files, shell, screen, network, clock, random {
+  let next = nextOf(key)
+  while (next != null) {
+    const pending = next
+    const phone = pairing.saved().find(row => row.device == pending.device)
+    const push = phone?.push ?? null
+    const to = push == null ? null : webPush.subscriptionOf(push)
+    if (phone != null && to != null && !phone.muted.includes(pending.notice.chat)) {
+      const outcome = webPush.send(door.folderOf(), to, pending.notice)
+      if (outcome == "gone") {
+        replace(phone.device, null)
+      }
+      if (outcome == "failed") {
+        debugLog.logForDebugging("[phone-door] The push service did not accept a notification.", "debug")
+      }
+    }
+    next = nextOf(key)
+  }
+  delivered(id)
+  return id
+}
+
+function onAsk(ask: chatLog.LiveAsk) uses files, shell, screen, network, clock, random {
+  if (isClosing()) {
+    return
+  }
+  for (const phone of pairing.saved()) {
+    if (phone.push == null || phone.muted.includes(ask.chat)) {
+      continue
+    }
+    const key = `${phone.device}:${ask.chat}`
+    if (queued(key, { device: phone.device, notice: { chat: ask.chat, ask: ask.id, expires: ask.expires } })) {
+      spawnDelivery(key)
+    }
+  }
+}
