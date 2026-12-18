@@ -1,0 +1,46 @@
+let usageLimitNoticed: string[] = []
+
+door function noticedUsageLimit(key: string): bool {
+  if (usageLimitNoticed.includes(key)) {
+    return true
+  }
+  usageLimitNoticed.push(key)
+  return false
+}
+
+function usageLimitNoticeAlreadyInTranscript(history: dialog.Turn[], key: string): bool {
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.attachment == "usage_limit_notice" && wirecore.text(part.fields ?? null, "key") == key) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function getUsageLimitNoticeAttachment(model: string, history: dialog.Turn[]): contextCapsule.Raw[] uses files, shell, secrets, clock {
+  const wanted = wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "usageNotice")
+  if (wanted == null || wanted.kind != "bool" || !wanted.bool) {
+    return []
+  }
+  const facts = limitWarning.providerLimitWarningFacts(model, clock.now())
+  if (facts == null) {
+    return []
+  }
+  const resets = facts.resetsAtSeconds
+  const key = facts.view.key ?? `${facts.view.provider}|${facts.windowKey}|${resets == null ? "" : `${resets}`}`
+  if (usageLimitNoticeAlreadyInTranscript(history, key) || noticedUsageLimit(key)) {
+    return []
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("key", { kind: "string", string: key })
+  fields.set("provider", { kind: "string", string: facts.view.provider })
+  fields.set("window", { kind: "string", string: facts.windowName })
+  fields.set("pct", { kind: "int", int: facts.pct })
+  if (resets != null) {
+    fields.set("resetsAt", { kind: "int", int: resets })
+  }
+  fields.set("text", { kind: "string", string: facts.view.text })
+  return [{ type: "usage_limit_notice", text: attachmentText.reminder(limitWarning.usageWarningNoticeText(facts.view.text, facts.pct)), fields: { kind: "map", map: fields } }]
+}

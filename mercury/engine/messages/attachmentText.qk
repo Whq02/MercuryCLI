@@ -139,6 +139,18 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
       return reminder(on != null && on.kind == "bool" && on.bool ? prompts.SAMPLES_ROAD_ON : prompts.SAMPLES_ROAD_OFF)
     case "mission_status":
       return reminder(wirecore.text(fields, "text"))
+    case "task_reminder":
+      let listed: string[] = []
+      const items = wirecore.at(fields, "content")
+      if (items != null && items.kind == "list") {
+        for (const item of items.list) {
+          listed.push(prompts.taskReminderLine(wirecore.text(item, "id"), wirecore.text(item, "status"), wirecore.text(item, "subject")))
+        }
+      }
+      return reminder(prompts.taskReminder(namesTaskCreate.TASK_CREATE_TOOL_NAME, namesTaskUpdate.TASK_UPDATE_TOOL_NAME, listed))
+    case "usage_limit_notice":
+      const pct = wirecore.at(fields, "pct")
+      return reminder(limitWarning.usageWarningNoticeText(wirecore.text(fields, "text"), pct != null && pct.kind == "int" ? pct.int : 0))
     case "mode_pack":
       return wirecore.text(fields, "mode") == "apollo" ? reminder(wirecore.text(fields, "text")) : null
     case "mode_pack_exit":

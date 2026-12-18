@@ -1,0 +1,59 @@
+const TURNS_SINCE_WRITE = 10
+const TURNS_BETWEEN_REMINDERS = 10
+
+type ReminderClock = { turnsSinceTouch: int, turnsSinceReminder: int }
+
+function reminderClock(history: dialog.Turn[], kind: string, names: string[]): ReminderClock {
+  let touched = false
+  let reminded = false
+  let turnsSinceTouch = 0
+  let turnsSinceReminder = 0
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (touched && reminded) {
+      break
+    }
+    const turn = history[i]
+    if (turn.role == "user") {
+      if (!reminded && turn.parts.some(part => part.kind == "text" && part.attachment == kind)) {
+        reminded = true
+      }
+      continue
+    }
+    if (turn.parts.length > 0 && turn.parts.every(part => part.kind == "thinking")) {
+      continue
+    }
+    if (!touched) {
+      if (turn.parts.some(part => part.kind == "call" && names.includes(part.name))) {
+        touched = true
+      } else {
+        turnsSinceTouch += 1
+      }
+    }
+    if (!reminded) {
+      turnsSinceReminder += 1
+    }
+  }
+  return { turnsSinceTouch, turnsSinceReminder }
+}
+
+function taskReminderDue(history: dialog.Turn[]): bool {
+  const clock = reminderClock(history, "task_reminder", [namesTaskCreate.TASK_CREATE_TOOL_NAME, namesTaskUpdate.TASK_UPDATE_TOOL_NAME])
+  return clock.turnsSinceTouch >= TURNS_SINCE_WRITE && clock.turnsSinceReminder >= TURNS_BETWEEN_REMINDERS
+}
+
+function getTaskReminderAttachments(history: dialog.Turn[], offered: dialog.Tool[]): contextCapsule.Raw[] uses files, shell, random {
+  if (!tasks.isTaskToolsEnabled() || !offered.some(tool => tool.name == namesTaskUpdate.TASK_UPDATE_TOOL_NAME) || history.length == 0 || !taskReminderDue(history)) {
+    return []
+  }
+  const content = tasks.listTasks(tasks.getTaskListId()) catch {
+    return []
+  }
+  let lines: string[] = []
+  let items: json.Value[] = []
+  for (const task of content) {
+    lines.push(prompts.taskReminderLine(task.id, task.status, task.subject))
+    items.push({ kind: "map", map: { id: { kind: "string", string: task.id }, status: { kind: "string", string: task.status }, subject: { kind: "string", string: task.subject } } })
+  }
+  const body = prompts.taskReminder(namesTaskCreate.TASK_CREATE_TOOL_NAME, namesTaskUpdate.TASK_UPDATE_TOOL_NAME, lines)
+  return [{ type: "task_reminder", text: attachmentText.reminder(body), fields: { kind: "map", map: { content: { kind: "list", list: items }, itemCount: { kind: "int", int: items.length } } } }]
+}
