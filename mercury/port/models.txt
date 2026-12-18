@@ -651,3 +651,4 @@ src/models/roads/account-slots/signin.ts -> mercury/models/roads/account-slots/a
 src/models/roads/account-slots/mainLoopIdentity.ts -> mercury/models/roads/account-slots/mainLoopIdentity.qk
 src/models/roads/account-slots/anthropic.ts -> mercury/models/roads/account-slots/accountSlotsAnthropic.qk (the time-bound expiry of a sign-in without a refresh token is read where a clock is held: the accounts view)
 src/models/roads/account-slots/removal.ts -> mercury/models/roads/account-slots/accountSlotsRemoval.qk (executeSlotRemoval; the global sign-out and the account-file reads stay in commands/verbs/auth's logout)
+src/models/hosting/download.ts -> mercury/models/hosting/download.qk (whole: the remote download watch script and the failure words)
