@@ -1,0 +1,207 @@
+type InstallOutcome = { state: "installed" | "refused", stage: string, reason: string, remedy: string, version: string, versionDir: string, changed: bool, pruned: string[], left: string[], shim: installLayout.ShimOutcome | null, path: installPath.PathEntryOutcome | null, unsignedOverride: bool }
+
+const INSTALL_OPTIONS: commandLine.Option[] = [
+  { flags: "--allow-unsigned", words: "Explicitly allow an unsigned payload; invalid or untrusted signatures still refuse" },
+  { flags: "--dry-run", words: "Preview only" },
+  { flags: "--uninstall", words: "Remove the shims" },
+  { flags: "--force", words: "Overwrite unexpected files" },
+  { flags: "--json", words: "JSON output" },
+]
+
+function installPage(): commandLine.Page {
+  return { usage: `${product.binaryName()} install [options]`, words: `Install the release archive this command runs from, for your user only (a stable \`${product.binaryName()}\` command and its managed launcher shims); a build tree is refused`, arguments: [], options: INSTALL_OPTIONS, commands: [] }
+}
+
+function refusedInstall(stage: string, reason: string, remedy: string): InstallOutcome {
+  return { state: "refused", stage, reason, remedy, version: "", versionDir: "", changed: false, pruned: [], left: [], shim: null, path: null, unsignedOverride: false }
+}
+
+function describePathOutcome(path: installPath.PathEntryOutcome, isWindows: bool, repeat: bool): string uses files, shell {
+  const targets = path.targets.map(t => installPath.describePathTarget(t)).join(" and ")
+  const openNew = isWindows ? "open a new terminal" : `open a new terminal, or run: ${path.line}`
+  const names = path.targets.length > 1 ? "name" : "names"
+  switch (path.state) {
+    case "on-path":
+      return `PATH: ${path.dir} is already on your PATH`
+    case "reachable":
+      return `PATH: unchanged \u{2014} a \`${product.binaryName()}\` command already runs from ${path.resolved}`
+    case "present": {
+      const lists = isWindows ? "your user PATH lists it" : `${targets} ${names} it`
+      if (repeat) {
+        return `PATH: ${path.dir} is already on your PATH \u{2014} ${lists}`
+      }
+      return isWindows ? `PATH: your user PATH already lists ${path.dir} \u{2014} ${openNew}` : `PATH: ${targets} already ${names} ${path.dir} \u{2014} ${openNew}`
+    }
+    case "would-write":
+      return isWindows ? `PATH: would add ${path.dir} to your user PATH` : `PATH: would add ${path.dir} in ${targets}`
+    case "written":
+      return isWindows ? `PATH: added ${path.dir} to your user PATH \u{2014} ${openNew}` : `PATH: added ${path.dir} in ${targets} \u{2014} ${openNew}`
+    default:
+      return `note: ${path.dir} is not on your PATH \u{2014} ${path.reason}; add it yourself: ${path.line}`
+  }
+}
+
+function performInstall(roots: installLayout.LayoutRoots, progress: updateService.Progress, force: bool, allowUnsigned: bool): InstallOutcome uses files, shell, clock, random, screen {
+  const roots0 = roots
+  const provenance = update.resolveInstallProvenance(roots0)
+  const program = shell.program()
+  if (provenance.kind == "development") {
+    return refusedInstall("", `this is a build tree at ${provenance.activeRoot}, not a release archive`, `run \`${product.binaryName()} install\` from a release binary (./build ready writes them as mercury-<target>)`)
+  }
+  if (!allowUnsigned) {
+    return refusedInstall("verify", "signature verdict unsigned: this binary carries no release signature", updateService.SIGNATURE_REMEDY)
+  }
+  const lock = installLayout.acquireUpdateLock(roots)
+  if (lock.state != "acquired") {
+    return refusedInstall("lock", "another install/update is already running", "wait for it to finish; if it crashed, remove <versions>/.update.lock and retry")
+  }
+  const outcome = installTransaction(roots, progress, force, program)
+  installLayout.releaseUpdateLock(lock.lock)
+  return outcome
+}
+
+function installTransaction(roots: installLayout.LayoutRoots, progress: updateService.Progress, force: bool, program: string): InstallOutcome uses files, shell, clock, random, screen {
+  const version = product.MERCURY_VERSION
+  const staged = updateService.smokeVersion(program, version)
+  if (staged.state != "ok") {
+    return refusedInstall("staged-smoke", `staged smoke failed: ${staged.note}`, `re-download the release binary and rerun \`${product.binaryName()} install\``)
+  }
+  const digest = files.digest(program) catch {
+    return refusedInstall("staging", `${program} could not be read`, `rerun \`${product.binaryName()} install\``)
+  }
+  const target = installLayout.commandPathOf(roots, version)
+  let present = ""
+  try {
+    present = files.digest(target)
+  } catch {
+  }
+  const changed = present != digest
+  if (changed) {
+    progress("staging", version)
+    const copy = paths.join(filesPath.style(), roots.versionsDir, `.install-${shell.self()}`)
+    try {
+      bashPack.made(roots.versionsDir)
+      if (filesFile.pathExists(copy)) {
+        files.remove(copy)
+      }
+      files.copy(program, copy)
+    } catch (e: files.NotFound | files.Denied) {
+      return refusedInstall("staging", `staging into the versions directory failed: ${e.path} could not be written`, `${updateService.NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${product.binaryName()} install\``)
+    }
+    const installed = installLayout.installPayload(roots, copy, version, digest)
+    if (installed.state == "failed") {
+      return refusedInstall("staging", `staging into the versions directory failed: ${installed.note}`, `${updateService.NOTHING_ACTIVATED_WORDS}; free disk space and rerun \`${product.binaryName()} install\``)
+    }
+  }
+  if (installLayout.readCurrentVersion(roots) != version) {
+    progress("activating", version)
+  }
+  let switched: installLayout.PointerSwitch = { previous: null, priorPrevious: null }
+  try {
+    switched = installLayout.switchCurrent(roots, version)
+  } catch (e: files.NotFound | files.Denied) {
+    return refusedInstall("pointer", `pointer selection failed: ${e.path} could not be written`, `the active installation is unchanged; rerun \`${product.binaryName()} install\``)
+  }
+  const post = updateService.smokeVersion(target, version)
+  if (post.state != "ok") {
+    try {
+      installLayout.restoreCurrent(roots, switched)
+    } catch {
+    }
+    return refusedInstall("", `post-activation smoke failed: ${post.note}`, "the previous pointer was restored")
+  }
+  const shim = installLayout.settleShim(roots, force)
+  const pruned = installLayout.pruneSupersededVersions(roots, program)
+  const path = shim.state == "refused-foreign" ? installPath.refusal(roots, "the stable command was not written") : installPath.ensureBinDirOnPath(roots)
+  progress("complete", changed ? version : `${version} (already present \u{2014} no bytes changed)`)
+  return { state: "installed", stage: "complete", reason: "", remedy: "", version, versionDir: installLayout.versionDir(roots, version), changed, pruned: pruned.removed, left: pruned.left, shim, path, unsignedOverride: true }
+}
+
+function uninstall(roots: installLayout.LayoutRoots): int uses files, shell, screen {
+  const status = installLayout.shimStatus(roots)
+  if (status == "foreign") {
+    screen.error(`${roots.shimPath} is not a launcher this installer wrote, so it was left as found`)
+    return 1
+  }
+  if (status == "managed") {
+    try {
+      files.remove(roots.shimPath)
+    } catch (e: files.NotFound | files.Denied) {
+      screen.error(`${e.path} could not be removed`)
+      return 1
+    }
+    screen.print(`removed: ${roots.shimPath}`)
+  } else {
+    screen.print(`nothing to remove: no launcher at ${roots.shimPath}`)
+  }
+  screen.print(`the installed versions under ${roots.versionsDir} and your settings and sessions were left as found`)
+  return 0
+}
+
+function installAction(rest: string[]): int uses files, shell, clock, random, screen {
+  const parsed = commandLine.parse(INSTALL_OPTIONS, [], rest)
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
+    return 2
+  }
+  if (commandLine.helpAsked(parsed.unknown)) {
+    screen.print(commandHelp.page(installPage(), commandHelp.helpWidth()))
+    return 0
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], INSTALL_OPTIONS))
+    return 2
+  }
+  const dryRun = commandLine.on(parsed.given, "dryRun")
+  const removing = commandLine.on(parsed.given, "uninstall")
+  if (dryRun && removing) {
+    screen.error(`${product.binaryName()} install: --dry-run and --uninstall are mutually exclusive`)
+    return 2
+  }
+  const roots = installLayout.resolveLayoutRoots()
+  if (removing) {
+    return uninstall(roots)
+  }
+  if (dryRun) {
+    const version = product.MERCURY_VERSION
+    screen.print([
+      `would install version: ${version}`,
+      `would install to:      ${installLayout.versionDir(roots, version)}`,
+      `stable command:        ${roots.shimPath}`,
+      describePathOutcome(installPath.planBinDirOnPath(roots), roots.isWindows, false),
+      "note: no changes made (dry run); configuration and sessions are never touched",
+    ].join("\n"))
+    return 0
+  }
+  const asJson = commandLine.on(parsed.given, "json")
+  const progress = asJson ? update.quietProgress : update.progressToStderr
+  const result = performInstall(roots, progress, commandLine.on(parsed.given, "force"), commandLine.on(parsed.given, "allowUnsigned"))
+  if (asJson) {
+    const out: Map<string, json.Value> = { mode: "install", state: result.state, stage: result.stage, reason: result.reason, remedy: result.remedy, version: result.version, versionDir: result.versionDir, changed: result.changed }
+    return update.emitJson(out, result.state == "installed" ? 0 : 1)
+  }
+  if (result.state != "installed") {
+    screen.error(`install refused${result.stage != "" ? ` at ${result.stage}` : ""}: ${result.reason}\n  ${result.remedy}`)
+    return 1
+  }
+  let lines = [`installed: ${result.version} \u{2192} ${result.versionDir}${result.changed ? "" : " (already present \u{2014} no bytes changed)"}`, `active version: ${result.version} (pointer: ${roots.versionsDir})`]
+  if (result.pruned.length > 0) {
+    lines.push(`removed older versions: ${result.pruned.join(", ")}`)
+  }
+  if (result.left.length > 0) {
+    lines.push(`older versions not removed whole (a file in them is still in use, or could not be deleted; the next install tries again): ${result.left.join(", ")}`)
+  }
+  lines.push(`signature: unsigned${result.unsignedOverride ? " (accepted by explicit --allow-unsigned)" : ""}`)
+  const shim = result.shim
+  if (shim != null) {
+    lines.push(shim.state == "refused-foreign" ? `stable command NOT written: ${shim.note}` : shim.state == "unchanged" ? `stable command: ${shim.path} (already current)` : `stable command: ${shim.path}`)
+  }
+  const path = result.path
+  if (path != null) {
+    lines.push(describePathOutcome(path, roots.isWindows, !result.changed))
+  }
+  lines.push("your settings and sessions live in your Mercury home; this install changed neither")
+  lines.push(`next: \`${product.binaryName()} update\` keeps this install current (no GitHub sign-in needed)`)
+  screen.print(lines.join("\n"))
+  return 0
+}

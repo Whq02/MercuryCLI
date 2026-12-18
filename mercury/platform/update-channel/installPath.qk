@@ -1,0 +1,277 @@
+type PathEntryOutcome = { state: "on-path" | "reachable" | "present" | "would-write" | "written" | "refused", dir: string, targets: string[], resolved: string, reason: string, line: string, note: string }
+
+type UserPathRead = { state: "ok" | "absent" | "failed", value: string, kind: "ExpandString" | "String", note: string }
+
+type Decision = { outcome: PathEntryOutcome, unnamed: string[], texts: string[], windowsValue: string, windowsRead: UserPathRead | null }
+
+const PATH_SENTINEL = "quicksilver-managed-path"
+
+const MADE_FILE_MARK = "quicksilver-made-this-file"
+
+const WIN32_USER_PATH_STORE = "the user PATH (HKCU\\Environment)"
+
+const BASH_LOGIN_FILES = [".bash_profile", ".bash_login", ".profile"]
+
+const WIN32_READ_USER_PATH_PS1 = "$ErrorActionPreference = 'Stop'\ntry { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }\n$key = $null\ntry {\n  $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $false)\n} catch {\n  Write-Output ('FAILED ' + $PSItem.Exception.Message)\n  exit 0\n}\nif ($null -eq $key) { Write-Output 'FAILED HKCU\\Environment could not be opened'; exit 0 }\ntry {\n  $raw = $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)\n  if ($null -eq $raw) { Write-Output 'ABSENT'; exit 0 }\n  $kind = $key.GetValueKind('Path')\n  Write-Output ('KIND ' + $kind.ToString())\n  Write-Output ('VALUE ' + [string]$raw)\n} finally { $key.Close() }\n"
+
+const WIN32_WRITE_USER_PATH_PS1 = "$ErrorActionPreference = 'Stop'\ntry { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }\n$expected = [string]$env:QUICKSILVER_PATH_EXPECTED\n$value = [string]$env:QUICKSILVER_PATH_VALUE\n$kindName = [string]$env:QUICKSILVER_PATH_KIND\nif (-not $value) { Write-Output 'EMPTY refusing to write an empty PATH'; exit 0 }\n$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)\nif ($null -eq $key) { Write-Output 'FAILED HKCU\\Environment could not be opened for writing'; exit 0 }\ntry {\n  $current = $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)\n  if (($null -eq $current) -or ([string]$current -cne $expected)) { Write-Output 'MOVED the user PATH changed since it was read; nothing was written'; exit 0 }\n  $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString\n  if ($kindName -eq 'String') { $kind = [Microsoft.Win32.RegistryValueKind]::String }\n  $key.SetValue('Path', $value, $kind)\n} finally { $key.Close() }\ntry {\n  Add-Type -Namespace QuicksilverInstall -Name Env -MemberDefinition @'\n[DllImport(\"user32.dll\", SetLastError = true, CharSet = CharSet.Auto)]\npublic static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);\n'@\n  $result = [UIntPtr]::Zero\n  [QuicksilverInstall.Env]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result) | Out-Null\n} catch { }\nWrite-Output 'WRITTEN'\n"
+
+function blank(state: "on-path" | "reachable" | "present" | "would-write" | "written" | "refused", dir: string, line: string): PathEntryOutcome {
+  return { state, dir, targets: [], resolved: "", reason: "", line, note: "" }
+}
+
+function spellUnderHome(dir: string, home: string, prefix: string): string {
+  let root = home
+  while (root.endsWith("/")) {
+    root = root.slice(0, root.length - 1)
+  }
+  if (root != "" && (dir == root || dir.startsWith(`${root}/`))) {
+    return `${prefix}${dir.slice(root.length)}`
+  }
+  return dir
+}
+
+function shGuardedLine(spelled: string, madeFile: bool): string {
+  return `case ":$PATH:" in *":${spelled}:"*) ;; *) export PATH="${spelled}:$PATH" ;; esac #${madeFile ? ` ${MADE_FILE_MARK} #` : ""} ${PATH_SENTINEL}`
+}
+
+function fishConfText(spelled: string): string {
+  return [`# ${PATH_SENTINEL} \u{2014} the stable quicksilver command's folder, written by \`quicksilver install\``, "if type -q fish_add_path", `    fish_add_path --path "${spelled}"`, `else if not contains -- "${spelled}" $PATH`, `    set -gx PATH "${spelled}" $PATH`, "end", ""].join("\n")
+}
+
+function textNamesDir(text: string, dir: string, home: string): bool {
+  if (text.includes(PATH_SENTINEL)) {
+    return true
+  }
+  let spellings = [dir]
+  const root = spellUnderHome(home, home, "")
+  if (root == "" && dir.startsWith(`${home}/`)) {
+    const rest = dir.slice(home.length)
+    for (const prefix of ["$HOME", "${HOME}", "~"]) {
+      spellings.push(`${prefix}${rest}`)
+    }
+  }
+  return spellings.some(s => text.includes(s))
+}
+
+function shellName(): string uses shell {
+  return paths.basename("posix", shell.env("SHELL") ?? "")
+}
+
+function manualPathLine(roots: installLayout.LayoutRoots): string uses files, shell {
+  if (roots.isWindows) {
+    return `Settings \u{203a} System \u{203a} Advanced system settings \u{203a} Environment Variables \u{203a} User variables \u{203a} Path \u{203a} New: ${roots.binDir}`
+  }
+  const spelled = spellUnderHome(roots.binDir, filesPath.homedir(), "$HOME")
+  return shellName() == "fish" ? `fish_add_path "${spelled}"` : `export PATH="${spelled}:$PATH"`
+}
+
+function refusal(roots: installLayout.LayoutRoots, reason: string): PathEntryOutcome uses files, shell {
+  return { ...blank("refused", roots.binDir, manualPathLine(roots)), reason }
+}
+
+function decided(outcome: PathEntryOutcome): Decision {
+  return { outcome, unnamed: [], texts: [], windowsValue: "", windowsRead: null }
+}
+
+function zshStartupDir(home: string): string uses files, shell {
+  const fromEnv = shell.env("ZDOTDIR") ?? ""
+  if (fromEnv.startsWith("/")) {
+    return fromEnv
+  }
+  const zsh = which.whichSync("zsh")
+  if (zsh == null) {
+    return home
+  }
+  try {
+    const asked = shell.run(`${shellRecord.quoted(zsh)} -c 'printf %s "\${ZDOTDIR-}"'`, { timeout: 5000 }).stdout.trim()
+    return asked.startsWith("/") ? asked : home
+  } catch {
+    return home
+  }
+}
+
+function decidePosix(roots: installLayout.LayoutRoots): Decision uses files, shell {
+  const dir = roots.binDir
+  const home = filesPath.homedir()
+  const line = manualPathLine(roots)
+  const name = shellName()
+  const spelled = spellUnderHome(dir, home, "$HOME")
+  const join = (a: string, b: string): string => paths.join("posix", a, b)
+  let targets: string[] = []
+  if (name == "zsh") {
+    targets = [join(zshStartupDir(home), ".zshrc")]
+  } else if (name == "bash") {
+    let login = join(home, ".profile")
+    for (const candidate of BASH_LOGIN_FILES) {
+      if (filesFile.readFileSafe(join(home, candidate)) != null) {
+        login = join(home, candidate)
+        break
+      }
+    }
+    targets = [join(home, ".bashrc"), login]
+  } else if (name == "fish") {
+    targets = [join(join(join(home, ".config"), "fish"), "conf.d/quicksilver.fish")]
+  } else {
+    return decided(refusal(roots, name != "" ? `your shell (${name}) has no startup file this installer knows` : "SHELL is not set, so no startup file can be chosen"))
+  }
+  const consulted = name == "fish" ? targets.concat([join(join(join(home, ".config"), "fish"), "config.fish")]) : targets
+  const naming = consulted.filter(target => {
+    const content = filesFile.readFileSafe(target)
+    return content != null && textNamesDir(content, dir, home)
+  })
+  const unnamed = name == "bash" ? targets.filter(target => !naming.includes(target)) : naming.length > 0 ? [] : targets
+  if (unnamed.length == 0) {
+    return decided({ ...blank("present", dir, line), targets: naming })
+  }
+  let texts: string[] = []
+  for (const target of unnamed) {
+    const current = filesFile.readFileSafe(target)
+    const lead = current == null || current == "" || current.endsWith("\n") ? "" : "\n"
+    texts.push(`${lead}${name == "fish" ? fishConfText(spelled) : `${shGuardedLine(spelled, current == null)}\n`}`)
+  }
+  return { outcome: { ...blank("would-write", dir, line), targets: unnamed }, unnamed, texts, windowsValue: "", windowsRead: null }
+}
+
+function encodedPowerShell(script: string): string {
+  let bytes: int[] = []
+  for (const b of script.bytes()) {
+    bytes.push(b)
+    bytes.push(0)
+  }
+  return wirebase64.encode(bytes)
+}
+
+function runPowerShell(script: string, extra: Map<string, string>): string | null uses files, shell {
+  const exe = powershellDetection.powerShellPath()
+  if (exe == null) {
+    return null
+  }
+  let env = subprocessEnv.subprocessEnv(false)
+  for (const [key, value] of extra) {
+    env.set(key, value)
+  }
+  try {
+    return shell.run(`"${exe}" -NoProfile -NonInteractive -EncodedCommand ${encodedPowerShell(script)}`, { timeout: 60000, env }).stdout
+  } catch {
+    return null
+  }
+}
+
+function readUserPath(): UserPathRead uses files, shell {
+  const failed: UserPathRead = { state: "failed", value: "", kind: "ExpandString", note: "" }
+  const out = runPowerShell(WIN32_READ_USER_PATH_PS1, new Map())
+  if (out == null) {
+    return { ...failed, note: "no PowerShell found (pwsh or powershell)" }
+  }
+  const lines = out.split("\n").map(l => l.endsWith("\r") ? l.slice(0, l.length - 1) : l)
+  const first = lines.at(0) ?? ""
+  if (first == "ABSENT") {
+    return { ...failed, state: "absent" }
+  }
+  if (first.startsWith("FAILED")) {
+    const why = first.slice(6).trim()
+    return { ...failed, note: why != "" ? why : "the registry read failed" }
+  }
+  let kind = ""
+  let value: string | null = null
+  for (const l of lines) {
+    if (l.startsWith("KIND ")) {
+      kind = l.slice(5).trim()
+    } else if (l.startsWith("VALUE ")) {
+      value = l.slice(6)
+    }
+  }
+  if (kind == "" || value == null) {
+    return { ...failed, note: `unexpected reader output: ${out.slice(0, 120)}` }
+  }
+  if (kind != "ExpandString" && kind != "String") {
+    return { ...failed, note: `the user PATH value has kind ${kind}; only REG_EXPAND_SZ and REG_SZ are written` }
+  }
+  return { state: "ok", value, kind: kind == "String" ? "String" : "ExpandString", note: "" }
+}
+
+function userPathListsDir(value: string, dir: string): bool {
+  const wanted = dir.toLowerCase()
+  return value.split(";").some(entry => entry.trim() != "" && entry.trim().toLowerCase() == wanted)
+}
+
+function decideWin32(roots: installLayout.LayoutRoots): Decision uses files, shell {
+  const dir = roots.binDir
+  const line = manualPathLine(roots)
+  const read = readUserPath()
+  if (read.state == "failed") {
+    return decided(refusal(roots, `the user PATH could not be read (${read.note}); nothing was written`))
+  }
+  if (read.state == "absent") {
+    return decided(refusal(roots, "the user PATH has no value to append to; nothing was written"))
+  }
+  if (read.value.split(";").every(entry => entry.trim() == "")) {
+    return decided(refusal(roots, "the user PATH read back empty \u{2014} a value that can be empty is never written over; nothing was written"))
+  }
+  if (userPathListsDir(read.value, dir)) {
+    return decided({ ...blank("present", dir, line), targets: [WIN32_USER_PATH_STORE] })
+  }
+  let base = read.value
+  while (base.endsWith(";")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return { outcome: { ...blank("would-write", dir, line), targets: [WIN32_USER_PATH_STORE] }, unnamed: [], texts: [], windowsValue: `${base};${dir}`, windowsRead: read }
+}
+
+function decide(roots: installLayout.LayoutRoots): Decision uses files, shell {
+  const dir = roots.binDir
+  const line = manualPathLine(roots)
+  const entries = (shell.env("PATH") ?? "").split(roots.isWindows ? ";" : ":")
+  if (entries.some(entry => roots.isWindows ? entry.toLowerCase() == dir.toLowerCase() : entry == dir)) {
+    return decided(blank("on-path", dir, line))
+  }
+  const resolved = which.whichSync(product.binaryName())
+  if (resolved != null) {
+    if (resolved == roots.shimPath) {
+      return decided(blank("on-path", dir, line))
+    }
+    return decided({ ...blank("reachable", dir, line), resolved })
+  }
+  return roots.isWindows ? decideWin32(roots) : decidePosix(roots)
+}
+
+function planBinDirOnPath(roots: installLayout.LayoutRoots): PathEntryOutcome uses files, shell {
+  return decide(roots).outcome
+}
+
+function ensureBinDirOnPath(roots: installLayout.LayoutRoots): PathEntryOutcome uses files, shell {
+  const decision = decide(roots)
+  if (decision.outcome.state != "would-write") {
+    return decision.outcome
+  }
+  const read = decision.windowsRead
+  if (roots.isWindows && read != null) {
+    const extra: Map<string, string> = { QUICKSILVER_PATH_EXPECTED: read.value, QUICKSILVER_PATH_VALUE: decision.windowsValue, QUICKSILVER_PATH_KIND: read.kind }
+    const out = runPowerShell(WIN32_WRITE_USER_PATH_PS1, extra)
+    const first = (out ?? "").split("\n").at(0) ?? ""
+    if (!first.startsWith("WRITTEN")) {
+      return refusal(roots, out == null ? "no PowerShell found (pwsh or powershell)" : first != "" ? first : "the registry write printed nothing")
+    }
+    shell.setenv("PATH", `${shell.env("PATH") ?? ""};${roots.binDir}`)
+    return { ...decision.outcome, state: "written" }
+  }
+  let written: string[] = []
+  for (let i = 0; i < decision.unnamed.length; i += 1) {
+    const target = decision.unnamed[i]
+    try {
+      bashPack.made(paths.dirname("posix", target))
+      files.append(target, decision.texts[i])
+    } catch (e: files.NotFound | files.Denied) {
+      const partial = written.length > 0 ? ` (already written: ${written.map(w => spellUnderHome(w, filesPath.homedir(), "~")).join(", ")})` : ""
+      return refusal(roots, `could not write ${spellUnderHome(target, filesPath.homedir(), "~")}: ${e.path} could not be written${partial}`)
+    }
+    written.push(target)
+  }
+  shell.setenv("PATH", `${roots.binDir}:${shell.env("PATH") ?? ""}`)
+  return { ...decision.outcome, state: "written", targets: written }
+}
+
+function describePathTarget(target: string): string uses files, shell {
+  return spellUnderHome(target, filesPath.homedir(), "~")
+}

@@ -235,3 +235,4 @@ src/commands/saturn/index.ts -> mercury/commands/catalogue/commandList.qk (folde
 src/commands/crewmates/spawnSwitch.ts -> mercury/commands/crewmates/crewmatesCommand.qk (folded: today's receipts through crew.flip)
 src/commands/verbs/update.ts -> mercury/commands/verbs/update.qk (a Homebrew or npm install's own upgrade and the daemon's move after an update are not built yet)
 src/commands/verbs/tuneDoor.ts -> mercury/commands/verbs/tuneDoor.qk (mercury-tune runs under the node on PATH, on this terminal)
+src/commands/verbs/installVerb.ts -> mercury/commands/verbs/installVerb.qk (a release binary is installed whole into the versions folder; --uninstall removes the launcher and leaves the versions; the profile commands and the Homebrew/npm road are not built yet)

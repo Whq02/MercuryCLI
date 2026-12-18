@@ -353,3 +353,4 @@ src/platform/health/sections/crew/scratch.ts -> mercury/platform/health/sections
 src/platform/network/signInPage.ts -> mercury/platform/network/signInPage.qk
 src/platform/network/signInPageArt.ts -> mercury/platform/network/signInPageArt.qk (today's styles and marks, byte for byte)
 src/platform/network/userAgent.ts -> mercury/models/roads/requestHeaders.qk (folded: getMercuryUserAgent)
+src/platform/update-channel/installPath.ts -> mercury/platform/update-channel/installPath.qk (zsh, bash and fish start files on macOS and Linux, the user PATH in the registry on Windows through PowerShell with the values in the environment)

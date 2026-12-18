@@ -10,7 +10,7 @@ const COMMANDS: commandLine.Term[] = [
   { term: "help [command...]", words: "Show help: this page, or one command's page (help mcp serve reaches a sub-command)" },
   { term: "host [subcommand]", words: "Run a model on one of your computers: start | status | stop | restart | logs | uninstall | add | remove | recipes", waits: "commands/host" },
   { term: "image [options] <image>", words: "Render an image to the terminal", page: imagePage },
-  { term: "install [options]", words: "Install the release archive this command runs from, for your user only (a stable `quicksilver` command and its managed launcher shims); a build tree is refused", waits: "platform/update" },
+  { term: "install [options]", words: "Install the release archive this command runs from, for your user only (a stable `quicksilver` command and its managed launcher shims); a build tree is refused", page: installVerb.installPage },
   { term: "lsp", words: "Language servers: list the ones Mercury knows (the catalogue), install one", page: lspPage },
   { term: "mcp", words: "Manage MCP servers", page: mcpPage },
   { term: "mcp-server [options]", words: "Serve Mercury tools over MCP (stdio or authenticated HTTP)", waits: "integrations/mcp/automationServer, automationBridge, automationAccess and automationGateway" },

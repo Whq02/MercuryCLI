@@ -22,6 +22,7 @@ function run(command: string, rest: string[], given: Map<string, string[]>): int
     case "schedule": return main.scheduled(rest, given)
     case "sessions": return subcommands.runGroup(sessionsVerb.GROUP, rest)
     case "trust": return trustVerb.trustAction(rest)
+    case "install": return installVerb.installAction(rest)
     case "update": return update.updateAction(rest)
     case "upgrade": return update.updateAction(rest)
     case "tune": return tuneDoor.tuneMain(rest)
