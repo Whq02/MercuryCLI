@@ -264,7 +264,7 @@ function press(mut m: Menu, key: keys.Key, now: int) uses files, shell, network,
     activate(m, 1, now)
   } else if (plain && key.text == "a") {
     m.apply = m.apply.phase == "closed" ? readApply(m.ctx.path) : { phase: "closed", workers: [], error: null }
-  } else if (plain && key.text == "o" && fullscreen.isFullscreenEnvEnabled()) {
+  } else if (plain && key.text == "o" && fullscreen.isFullscreenEnvEnabled() && !surfaceRoute.chatBootMarked()) {
     m.concourse = true
     m.done = true
   }
@@ -292,7 +292,7 @@ function paint(mut m: Menu, now: int) uses files, shell, screen {
   }
   const glow = m.motion ? splashCore.glowPhaseAt(now - m.began, splashCore.WORD_W) : null
   const environment = bootEnvironment.bootEnvironment(m.mainModel, processState.getOriginalCwd(), m.dirTail)
-  const data = settingsMenuModel.settingsMenuModel(m.ctx, m.rows, m.sel, m.note, m.apply, fullscreen.isFullscreenEnvEnabled(), false, false, environment, glow, changedCount(m.ctx))
+  const data = settingsMenuModel.settingsMenuModel(m.ctx, m.rows, m.sel, m.note, m.apply, fullscreen.isFullscreenEnvEnabled(), surfaceRoute.chatBootMarked(), surfaceRoute.chatOnlyBoot(), environment, glow, changedCount(m.ctx))
   const menu = splashCore.composeBootMenu(m.core, columns, rows, data)
   const placed = splashCore.placeBlock(menu.lines, rows)
   let entryAt: Map<int, int> = new Map()

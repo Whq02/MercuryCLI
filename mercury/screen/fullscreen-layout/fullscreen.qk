@@ -35,3 +35,11 @@ function isFullscreenEnvEnabled(): bool uses shell {
 function isHelmHomeEnabled(): bool uses shell {
   return isFullscreenEnvEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_HELM_HOME"))
 }
+
+function isDeckPaneEnabled(): bool uses shell {
+  return envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_DECK_PANE")) || derived.isMercurySubstrateProfileOn()
+}
+
+function isDeckPaneActive(): bool uses shell {
+  return isDeckPaneEnabled() && isFullscreenEnvEnabled()
+}

@@ -51,7 +51,8 @@ function framed(geometry: SettingsPopupSlot.SettingsPopupPlacement): settingsPop
 
 function Settings(request: settingsPopup.SettingsPopupRequest, geometry: SettingsPopupSlot.SettingsPopupPlacement, state: AppStateStore.AppState, plain: bool): string[] {
   if (request.bodyOwnsFrame) {
-    return compositor.block(popupBodies.body(request, state, framed(geometry)).rows, geometry.width, geometry.rows)
+    const rows = popupBodies.body(request, state, framed(geometry)).rows
+    return compositor.block(rows, geometry.width, min(rows.length, geometry.rows))
   }
   const tok = useMercuryTokens.tokens()
   const inner = geometry.inner

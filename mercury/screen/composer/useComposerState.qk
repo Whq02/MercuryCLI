@@ -28,6 +28,8 @@ type Facts = {
   seats: helmLanesModelTypes.CrewSeat[],
   selected: bool,
   editor: string,
+  strip: string,
+  deck: bool,
 }
 
 type Composer = {
@@ -139,5 +141,7 @@ function facts(state: AppStateStore.AppState): Facts {
     seats: state.crew,
     selected: selection.held(state.pointer.selection) || composerSelection.text(state.composer) != "",
     editor: state.homeFacts.editor,
+    strip: state.strip,
+    deck: state.deck,
   }
 }
