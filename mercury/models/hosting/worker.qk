@@ -1325,7 +1325,10 @@ function bankRun(ctx: JobCtx, recipe: recipes.HostRecipe | null, verifying: bool
     return
   }
   mark(ctx, `downloading from Hugging Face${token != null ? " with your Hugging Face token" : ""}`)
-  fail hostStore.HostFailed { message: "not built yet \u{2014} waits for src/models/hosting/bankPull.ts (pullIntoBank)" }
+  const receipt = bankPull.pullIntoBank(recipe, folder, token, progress, stopped)
+  mark(ctx, "banked")
+  hostNotices.hostNotice(initial, "banked", `${initial.name} \u{b7} banked on ${hostBank.shortFolder(folder)} \u{b7} ${hostBank.bytesWords(receipt.bytes)}`)
+  hostStore.removeHostRecord(ctx.id)
 }
 
 function runHostJob(id: string, generation: string) uses files, shell, network, clock, random, screen, secrets {
