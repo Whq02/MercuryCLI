@@ -35,9 +35,12 @@ function validate(input: documentSchema.Input, cwd: string) uses files, shell fa
 
 function readFor(cwd: string, path: string): string uses files, shell fails documentSchema.DocumentError {
   const file = documentFiles.documentPath(path, cwd)
-  const denied = ruleBook.judge("read", file)
-  if (denied != "") {
-    fail documentSchema.DocumentError { message: denied }
+  try {
+    const denied = filesystem.matchingRuleForInput(file, permissionDoor.toolPermissionContext(), "read", "deny")
+    if (denied != null) {
+      fail documentSchema.DocumentError { message: ruleReason.ruleSentence(`Reading ${file}`, "deny", denied) }
+    }
+  } catch (e: files.Denied) {
   }
   const max = documentCreate.extensionOf(file) == ".pdf" ? mediaLimits.PDF_MAX_EXTRACT_SIZE : sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES
   let bytes = ""
@@ -97,7 +100,7 @@ function render(input: documentSchema.Input, io: documentCreate.Io): documentSch
   fail documentSchema.DocumentError { message: prompts.documentUnsupportedOp(input.op) }
 }
 
-function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files, network, shell, clock, random, secrets fails tools.Refused {
+function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random, secrets fails tools.Refused {
   const startedAt = clock.now()
   const cwd = filesCwd.getCwd(use.seat)
   let input: documentSchema.Input = documentSchema.blank()
@@ -108,9 +111,9 @@ function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files,
     fail tools.Refused { why: `Error: ${e.message}` }
   }
   try {
-    const denied = documentFiles.documentPermission(input, cwd)
-    if (denied != "") {
-      fail tools.Refused { why: denied }
+    const checked = documentFiles.documentPermission(input, given, permissionDoor.toolPermissionContext(), cwd)
+    if (checked.behavior == "deny") {
+      fail tools.Refused { why: checked.message }
     }
     const io: documentCreate.Io = { seat: use.seat, cwd, read: path => readFor(cwd, path) }
     const targets = documentFiles.captureDestinations(input, cwd)
@@ -142,5 +145,14 @@ function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files,
     return { kind: "result", id: use.id, text: json.stringify(value, null, 2), failed: false, toolUseResult: value, effect: { outcome: "succeeded", operation: `document.${input.op}`, changedPaths, evidence: json.stringify({ kind: "list", list: written }), startedAt, completedAt: clock.now() } }
   } catch (e: documentSchema.DocumentError) {
     fail tools.Refused { why: e.message }
+  }
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const cwd = filesCwd.getCwd(seat)
+  try {
+    return documentFiles.documentPermission(documentSchema.readInput(given), given, context, cwd)
+  } catch (e: documentSchema.DocumentError) {
+    return { behavior: "allow", message: "", updatedInput: given }
   }
 }

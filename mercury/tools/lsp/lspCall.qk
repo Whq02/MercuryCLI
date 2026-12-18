@@ -49,7 +49,7 @@ function failed(operation: string, result: string, filePath: string): Map<string
   return settled(operation, result, filePath, "failed", -1, -1)
 }
 
-function serve(mut w: lspServerManager.World, owner: string, body: string): string uses files, shell, network, clock, random {
+function serve(mut w: lspServerManager.World, owner: string, body: string): string uses files, network, clock, shell, screen, random {
   const letter = json.parse<Letter>(body) catch {
     return ""
   }
@@ -290,7 +290,7 @@ function positionParams(uri: string, input: lspSchemas.Input): string {
   return `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${(input.line ?? 1) - 1},"character":${(input.character ?? 1) - 1}}}`
 }
 
-function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchemas.Input, operation: string, filePath: string, absolutePath: string, cwd: string): Ran uses files, shell, network, clock, random {
+function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchemas.Input, operation: string, filePath: string, absolutePath: string, cwd: string): Ran uses files, network, clock, shell, screen, random {
   if (!mercuryLsp.mercuryLspEnabled()) {
     return plain(failed(operation, prompts.lspBridgeDisabled(letter.tool), filePath))
   }
@@ -342,7 +342,7 @@ function bridged(mut w: lspServerManager.World, letter: Letter, input: lspSchema
   }
 }
 
-function runLspOperation(mut w: lspServerManager.World, letter: Letter, input: lspSchemas.Input, operation: string): Ran uses files, shell, network, clock, random {
+function runLspOperation(mut w: lspServerManager.World, letter: Letter, input: lspSchemas.Input, operation: string): Ran uses files, network, clock, shell, screen, random {
   const cwd = letter.cwd
   const filePath = input.filePath ?? ""
   const absolutePath = filePath != "" ? hostPaths.foldDriveCase(filesPath.expandPath(filePath, cwd)) : ""

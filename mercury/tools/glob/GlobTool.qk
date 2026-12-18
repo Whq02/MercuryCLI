@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globAnswer, isReadOnly: _ => true, isConcurrencySafe: _ => true, getPath: given => wirecore.text(given, "path"), maxResultSizeChars: 100000 }
+const TOOL: tool.Tool = { name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globAnswer, isReadOnly: _ => true, isConcurrencySafe: _ => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => checkPermissions(given, context, seat), maxResultSizeChars: 100000 }
 
 const DEFAULT_RESULT_LIMIT = 100
 
@@ -56,7 +56,6 @@ function globAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, s
   const cwd = filesCwd.getCwd(use.seat)
   validateInput(input, cwd)
   const root = searchRootFor(input, cwd)
-  tools.searchable(root, use.seat)
   const found = globSearch.glob(input.pattern, root, DEFAULT_RESULT_LIMIT, 0, use.seat)
   let filenames: string[] = []
   for (const file of found.files) {
@@ -73,4 +72,29 @@ function globAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, s
     return tool.answer(use, tools.cut(content))
   }
   return { kind: "result", id: use.id, text: tools.cut(content), failed: false, toolUseResult: shown }
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const path = wirecore.text(given, "path")
+  const pattern = wirecore.text(given, "pattern")
+  const remote = target.remoteSearchRoot(path == "" ? null : path, pattern)
+  if (remote != null) {
+    return bridge.remotePermission("Glob", remote.root, null, given, context, "read")
+  }
+  if (path != "") {
+    const pathUnc = filesystem.checkUncPathPermission(path, context, "read")
+    if (pathUnc != null && pathUnc.behavior != "allow") {
+      return pathUnc
+    }
+  }
+  const patternUnc = filesystem.checkUncPathPermission(pattern, context, "read")
+  if (patternUnc != null && patternUnc.behavior != "allow") {
+    return patternUnc
+  }
+  const cwd = filesCwd.getCwd(seat)
+  const literalDecision = filesystem.checkReadPermissionForTool({ name: "Glob", path: filesPath.expandPath(pattern, path == "" ? cwd : filesPath.expandPath(path, cwd)) }, given, context)
+  if (literalDecision.behavior == "deny") {
+    return literalDecision
+  }
+  return filesystem.checkReadPermissionForTool({ name: "Glob", path: searchRootFor({ pattern, path }, cwd) }, given, context)
 }

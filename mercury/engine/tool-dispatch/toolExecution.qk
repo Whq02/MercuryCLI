@@ -122,12 +122,7 @@ function shellOutcomeOf(data: json.Value): effectObserver.ShellOutcome | null {
 
 door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, clock, random {
   try {
-    const input = BashTool.read(given)
-    const check = ruleBook.command(input.command)
-    if (check.refusal != "") {
-      return dialog.result(use.id, check.refusal, true)
-    }
-    return shellCall.bashCall(use.id, input, confined(), use.seat, use.offered)
+    return shellCall.bashCall(use.id, BashTool.read(given), confined(), use.seat, use.offered)
   } catch (e: tools.Refused) {
     return dialog.result(use.id, prompts.toolUseError(e.why), true)
   }

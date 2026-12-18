@@ -10,7 +10,7 @@ type PlanContext = {
   hunkRead: ((requested: string, canonical: string) => fileStateCache.FileState | null uses files) | null,
   exactEdit: (target: ExactTarget, edit: changeSetContracts.ChangeSetMemberEdit) => changeSetContracts.ExactEditOutcome uses files, shell, random fails ShellError,
   readEvidence: (target: EvidenceTarget) => Verdict uses files, shell, random fails ShellError,
-  scopeCheck: ((canonicalPath: string) => string | null uses files, shell fails ShellError) | null,
+  scopeCheck: ((canonicalPath: string, rules: permissions.ToolPermissionContext) => string | null uses files, shell, clock, random, screen fails ShellError | files.Denied) | null,
   lastRead: ((canonicalPath: string, requestedPath: string) => string | null uses files) | null,
   seenLinesCheck: ((canonicalPath: string, requestedPath: string, spans: editHunks.HunkSpan[]) => Verdict uses files, shell, random fails ShellError) | null
 }
@@ -377,7 +377,7 @@ function emptyDiff(): diffBudget.BoundedDiff {
   return { hunks: [], omittedHunks: 0, added: 0, removed: 0 }
 }
 
-function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: PlanContext, now: int): changeSetContracts.ChangeSetPlanResult uses files, shell, random {
+function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: PlanContext, now: int): changeSetContracts.ChangeSetPlanResult uses files, clock, shell, screen, random {
   const bounds = memberBoundsRefusal(members)
   if (bounds != null) {
     return refused(bounds)
@@ -402,14 +402,14 @@ function planChangeSet(members: changeSetContracts.ChangeSetMemberInput[], ctx: 
     const canonical = r.canonical
     const scopeCheck = ctx.scopeCheck
     if (scopeCheck != null) {
-      const scopeErr = scopeCheck(canonical)
+      const scopeErr = scopeCheck(canonical, permissionDoor.toolPermissionContext())
       if (scopeErr != null) {
         failures.push({ path: member.file_path, code: "scope", message: scopeErr })
         continue
       }
       const dest = r.destination
       if (dest != null) {
-        const destErr = scopeCheck(dest)
+        const destErr = scopeCheck(dest, permissionDoor.toolPermissionContext())
         if (destErr != null) {
           failures.push({ path: member.file_path, code: "scope", message: `destination ${dest}: ${destErr}` })
           continue

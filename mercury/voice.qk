@@ -161,7 +161,7 @@ door function speak(target: route.Target, text: string, path: string): string us
     fail tools.Refused { why: "Use /speak PATH to save the last reply as speech in the project." }
   }
   const way = chosen(target)
-  const out = tools.target(path)
+  const out = tools.file(path)
   const shape = format(out)
   if (!way.formats.includes(shape)) {
     fail tools.Refused { why: `${way.speaker} speaks only ${way.formats.map((f) => `.${f}`).join(", ")}, not ${out}` }

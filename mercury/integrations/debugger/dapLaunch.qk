@@ -58,7 +58,7 @@ function dialListener(host: string, port: int): int uses network fails dapClient
   }
 }
 
-function connectTcp(mut w: dapClient.World, i: int, host: string, port: int) uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function connectTcp(mut w: dapClient.World, i: int, host: string, port: int) uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const serial = w.sessions[i].serial
   const deadline = clock.now() + CONNECT_DEADLINE_MS
   while (true) {
@@ -79,7 +79,7 @@ function connectTcp(mut w: dapClient.World, i: int, host: string, port: int) use
   }
 }
 
-function open(mut w: dapClient.World, i: int) uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function open(mut w: dapClient.World, i: int) uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const s = w.sessions[i]
   if (s.listenerPort >= 0) {
     if (w.sessions[i].channel.fd < 0) {
@@ -107,7 +107,7 @@ function open(mut w: dapClient.World, i: int) uses files, shell, network, clock 
   }
 }
 
-function create(mut w: dapClient.World, owner: string, id: string, adapterKey: string, opts: Options): int uses files, shell, network, clock, random fails dapClient.DapFailed | dapClient.DapCancelled {
+function create(mut w: dapClient.World, owner: string, id: string, adapterKey: string, opts: Options): int uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   dapClient.check(w)
   const resolved = dapAdapters.resolveAdapter(adapterKey, opts.cwd)
   if (resolved == null) {
@@ -231,7 +231,7 @@ function startBody(spec: dapAdapters.Adapter, cwd: string, opts: Options, attach
   return json.stringify(body)
 }
 
-function launch(mut w: dapClient.World, i: int, opts: Options) uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function launch(mut w: dapClient.World, i: int, opts: Options) uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const serial = w.sessions[i].serial
   w.sessions[i].requested = opts.breakpoints
   const key = w.sessions[i].adapterKey
@@ -279,7 +279,7 @@ function launch(mut w: dapClient.World, i: int, opts: Options) uses files, shell
   dapClient.answered(w, serial, started, command, left < 1 ? 1 : left)
 }
 
-function initialized(mut w: dapClient.World, serial: int, limitMs: int): bool uses files, shell, network, clock fails dapClient.DapCancelled {
+function initialized(mut w: dapClient.World, serial: int, limitMs: int): bool uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
   const deadline = clock.now() + limitMs
   while (true) {
     dapClient.check(w)
@@ -325,7 +325,7 @@ function specJson(s: dapClient.BreakSpec): string {
   return `{${parts.join(",")}}`
 }
 
-function setBreakpoints(mut w: dapClient.World, i: int, path: string, specs: dapClient.BreakSpec[]): dapClient.Mark[] uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function setBreakpoints(mut w: dapClient.World, i: int, path: string, specs: dapClient.BreakSpec[]): dapClient.Mark[] uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const serial = w.sessions[i].serial
   let rows: string[] = []
   for (const s of specs) {
@@ -373,7 +373,7 @@ function conditions(condition: string | null, hitCondition: string | null): stri
   return parts.join("")
 }
 
-function setFunctionBreakpoints(mut w: dapClient.World, i: int, specs: dapClient.FunctionSpec[]): dapClient.Verdict[] uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function setFunctionBreakpoints(mut w: dapClient.World, i: int, specs: dapClient.FunctionSpec[]): dapClient.Verdict[] uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const serial = w.sessions[i].serial
   let rows: string[] = []
   for (const s of specs) {
@@ -388,7 +388,7 @@ function setFunctionBreakpoints(mut w: dapClient.World, i: int, specs: dapClient
   return found
 }
 
-function setBreakpointsTree(mut w: dapClient.World, i: int, path: string, specs: dapClient.BreakSpec[]): dapClient.Mark[] uses files, shell, network, clock fails dapClient.DapCancelled {
+function setBreakpointsTree(mut w: dapClient.World, i: int, path: string, specs: dapClient.BreakSpec[]): dapClient.Mark[] uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
   const root = dapClient.root(w, i)
   const rootSerial = w.sessions[root].serial
   if (specs.length == 0) {
@@ -423,7 +423,7 @@ function acceptsFunctionBreakpoints(s: dapClient.Session): bool {
   return caps == null || dapClient.yes(caps.get("supportsFunctionBreakpoints"))
 }
 
-function setFunctionBreakpointsTree(mut w: dapClient.World, i: int, specs: dapClient.FunctionSpec[]): dapClient.Named[] uses files, shell, network, clock fails dapClient.DapCancelled {
+function setFunctionBreakpointsTree(mut w: dapClient.World, i: int, specs: dapClient.FunctionSpec[]): dapClient.Named[] uses files, network, clock, shell, screen, random fails dapClient.DapCancelled {
   const root = dapClient.root(w, i)
   const rootSerial = w.sessions[root].serial
   w.sessions[root].requestedFunctions = specs.length > 0 ? specs : null
@@ -498,7 +498,7 @@ function childBoundRefusal(w: dapClient.World, i: int): string {
   return ""
 }
 
-function reverse(mut w: dapClient.World, i: int, m: json.Value) uses files, shell, network, clock {
+function reverse(mut w: dapClient.World, i: int, m: json.Value) uses files, network, clock, shell, screen, random {
   const command = wirecore.text(m, "command")
   if (command == "startDebugging") {
     const args = wirecore.at(m, "arguments")
@@ -533,7 +533,7 @@ function reverse(mut w: dapClient.World, i: int, m: json.Value) uses files, shel
   dapClient.respond(w, i, m, false, prompts.dapUnsupportedReverse(command), "{}")
 }
 
-function dance(mut w: dapClient.World, serial: int) uses files, shell, network, clock {
+function dance(mut w: dapClient.World, serial: int) uses files, network, clock, shell, screen, random {
   const k = dapClient.find(w, serial)
   if (k < 0) {
     return
@@ -558,7 +558,7 @@ function dance(mut w: dapClient.World, serial: int) uses files, shell, network, 
   }
 }
 
-function childDance(mut w: dapClient.World, serial: int, requestKind: string, configuration: string) uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+function childDance(mut w: dapClient.World, serial: int, requestKind: string, configuration: string) uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   let k = dapClient.find(w, serial)
   const key = w.sessions[k].adapterKey
   const caps = dapClient.request(w, k, "initialize", initArgs(key), dapClient.REQUEST_TIMEOUT_MS)

@@ -129,7 +129,7 @@ function saved(path: string): string uses files fails tools.Refused {
   if (path == "") {
     fail tools.Refused { why: prompts.VIDEO_PATH }
   }
-  const inside = tools.target(path)
+  const inside = tools.file(path)
   if (!inside.toLowerCase().endsWith(".mp4")) {
     fail tools.Refused { why: prompts.videoEnding(path) }
   }

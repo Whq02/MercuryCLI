@@ -1,11 +1,11 @@
 const ACTOR = "dap"
 const REAP = "reap"
 
-door function summon(): int uses files, shell, network, clock, random {
+door function summon(): int uses files, network, clock, shell, screen, random {
   return jobs.kept(spawn run())
 }
 
-function run(): int uses files, shell, network, clock, random {
+function run(): int uses files, network, clock, shell, screen, random {
   if (!rpcMail.enlist(ACTOR)) {
     return 0
   }
@@ -27,7 +27,7 @@ function run(): int uses files, shell, network, clock, random {
   return 0
 }
 
-function ask(owner: string, body: string, seat: string): string uses files, shell, network, clock, random {
+function ask(owner: string, body: string, seat: string): string uses files, network, clock, shell, screen, random {
   const serial = rpcMail.post(ACTOR, owner, body)
   if (!rpcMail.alive(ACTOR)) {
     summon()

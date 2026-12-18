@@ -8,7 +8,7 @@ type Letter = { input: json.Value, owner: string, cwd: string, allowed: bool, co
 
 type Answer = { result: string, outcome: string, debuggee: string }
 
-function serve(mut w: dapClient.World, owner: string, body: string): string uses files, shell, network, clock, random {
+function serve(mut w: dapClient.World, owner: string, body: string): string uses files, network, clock, shell, screen, random {
   const letter = json.parse<Letter>(body) catch {
     return ""
   }
@@ -130,7 +130,7 @@ function requested(input: debugSchema.Input): dapClient.BreakSpec[] | null {
   return null
 }
 
-function launchOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, cwd: string): debugSchema.Result uses files, shell, network, clock, random fails dapClient.DapFailed | dapClient.DapCancelled {
+function launchOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, cwd: string): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const id = input.session
   const attach = input.op == "attach"
   const program = input.program ?? ""
@@ -191,7 +191,7 @@ function breakpointNote(w: dapClient.World, serial: int, any: bool, caveat: stri
   return detail != "" ? `breakpoints — ${detail};${caveat} ` : caveat != "" ? `${caveat} ` : ""
 }
 
-function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, cwd: string): debugSchema.Result uses files, shell, network, clock, random fails dapClient.DapFailed | dapClient.DapCancelled {
+function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, cwd: string): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   dapClient.check(w)
   const id = input.session
   switch (input.op) {

@@ -206,11 +206,11 @@ function post(mut w: World, i: int, command: string, args: string): int uses fil
   return seq
 }
 
-function request(mut w: World, i: int, command: string, args: string, timeoutMs: int): json.Value uses files, shell, network, clock fails DapFailed | DapCancelled {
+function request(mut w: World, i: int, command: string, args: string, timeoutMs: int): json.Value uses files, network, clock, shell, screen, random fails DapFailed | DapCancelled {
   return answered(w, w.sessions[i].serial, post(w, i, command, args), command, timeoutMs)
 }
 
-function answered(mut w: World, serial: int, seq: int, command: string, timeoutMs: int): json.Value uses files, shell, network, clock fails DapFailed | DapCancelled {
+function answered(mut w: World, serial: int, seq: int, command: string, timeoutMs: int): json.Value uses files, network, clock, shell, screen, random fails DapFailed | DapCancelled {
   const deadline = clock.now() + timeoutMs
   const key = String(seq)
   while (true) {
@@ -271,7 +271,7 @@ function number(v: json.Value, name: string): int {
   return found != null && found.kind == "int" ? found : -1
 }
 
-function step(mut w: World, limitMs: int) uses files, shell, network, clock {
+function step(mut w: World, limitMs: int) uses files, network, clock, shell, screen, random {
   let live: int[] = []
   for (let i = 0; i < w.sessions.length; i += 1) {
     if (!w.sessions[i].channel.ended || w.sessions[i].terminals.length > 0) {
@@ -303,7 +303,7 @@ function step(mut w: World, limitMs: int) uses files, shell, network, clock {
   }
 }
 
-function pump(mut w: World, i: int, limitMs: int) uses files, shell, network, clock {
+function pump(mut w: World, i: int, limitMs: int) uses files, network, clock, shell, screen, random {
   const serial = w.sessions[i].serial
   let c = w.sessions[i].channel
   const got = rpcChild.pump(c, limitMs)
@@ -339,7 +339,7 @@ function pump(mut w: World, i: int, limitMs: int) uses files, shell, network, cl
   }
 }
 
-function onMessage(mut w: World, i: int, m: json.Value) uses files, shell, network, clock {
+function onMessage(mut w: World, i: int, m: json.Value) uses files, network, clock, shell, screen, random {
   const kind = wirecore.text(m, "type")
   if (kind == "request") {
     dapLaunch.reverse(w, i, m)
@@ -584,7 +584,7 @@ function target(w: World, i: int): int fails DapFailed {
   fail DapFailed { message: prompts.dapAmbiguousTarget(live.length, listing.join(" · ")) }
 }
 
-function waitForStop(mut w: World, i: int, timeoutMs: int, since: int): string uses files, shell, network, clock fails DapCancelled {
+function waitForStop(mut w: World, i: int, timeoutMs: int, since: int): string uses files, network, clock, shell, screen, random fails DapCancelled {
   const serial = w.sessions[i].serial
   const deadline = clock.now() + timeoutMs
   while (true) {
@@ -608,7 +608,7 @@ function waitForStop(mut w: World, i: int, timeoutMs: int, since: int): string u
   return "timeout"
 }
 
-function drainOutput(mut w: World, i: int, quietMs: int, mostMs: int) uses files, shell, network, clock fails DapCancelled {
+function drainOutput(mut w: World, i: int, quietMs: int, mostMs: int) uses files, network, clock, shell, screen, random fails DapCancelled {
   const serial = w.sessions[i].serial
   const start = clock.now()
   let seen = w.sessions[i].output.length
@@ -633,7 +633,7 @@ function drainOutput(mut w: World, i: int, quietMs: int, mostMs: int) uses files
   }
 }
 
-function stoppedFrameId(mut w: World, i: int): int uses files, shell, network, clock fails DapFailed | DapCancelled {
+function stoppedFrameId(mut w: World, i: int): int uses files, network, clock, shell, screen, random fails DapFailed | DapCancelled {
   const stopped = w.sessions[i].lastStopped
   if (stopped == null) {
     return -1
@@ -685,7 +685,7 @@ function disconnectArguments(s: Session): string {
   return `{"terminateDebuggee":${s.startMode != "attach"}}`
 }
 
-function dispose(mut w: World, i: int) uses files, shell, network, clock {
+function dispose(mut w: World, i: int) uses files, network, clock, shell, screen, random {
   const serial = w.sessions[i].serial
   dapTerminal.reap(w, i)
   for (const child of w.sessions[i].children) {
@@ -723,7 +723,7 @@ function kill(mut w: World, i: int) uses files, shell, network {
   w.sessions[i].answers = new Map()
 }
 
-function remove(mut w: World, i: int): bool uses files, shell, network, clock {
+function remove(mut w: World, i: int): bool uses files, network, clock, shell, screen, random {
   if (i < 0) {
     return false
   }
@@ -743,7 +743,7 @@ function remove(mut w: World, i: int): bool uses files, shell, network, clock {
   return true
 }
 
-function reap(mut w: World, owner: string) uses files, shell, network, clock {
+function reap(mut w: World, owner: string) uses files, network, clock, shell, screen, random {
   for (let i = w.sessions.length - 1; i >= 0; i -= 1) {
     if (i < w.sessions.length && w.sessions[i].parent == 0 && w.sessions[i].owner == owner) {
       remove(w, i)

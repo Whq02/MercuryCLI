@@ -92,7 +92,7 @@ function planContext(use: tool.Use, cwd: string, lowered: anchorPatchLower.Lower
       }
       return { ok: false, message: refused }
     },
-    scopeCheck: canonicalPath => ruleBook.judge("write", canonicalPath) == "" ? null : RULE_DENIED,
+    scopeCheck: (canonicalPath, rules) => writeDenial(canonicalPath, rules),
     lastRead: (canonicalPath, requestedPath) => {
       let entry = fileStateCache.get(seat, canonicalPath)
       if (entry == null) {
@@ -250,7 +250,7 @@ function displayPaths(list: string[]): string uses files, shell {
   return shown.join(", ")
 }
 
-function runPreview(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, shell, clock, random {
+function runPreview(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, clock, shell, screen, random {
   let members = input.changes ?? []
   let lowered: anchorPatchLower.LoweredPatch | null = null
   const patch = input.patch
@@ -381,7 +381,7 @@ function commitTargetsOf(changedTargets: changeSetContracts.ChangeSetTargetPlan[
   return out
 }
 
-function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, shell, clock, random, network {
+function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, network, clock, shell, screen, random {
   const owner = use.seat
   let plan: changeSetContracts.ChangeSetPlan | null = null
   let bytes: Map<string, changeSetContracts.ChangeSetTargetBytes> = new Map()
@@ -435,8 +435,9 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
   }
   let denied: string[] = []
   for (const path of plan.changedPaths) {
-    if (ruleBook.judge("write", path) != "") {
-      denied.push(`  ${displayPath(path)} — ${RULE_DENIED}`)
+    const decision = filesystem.checkWritePermissionForTool({ name: "ChangeSet", path }, null, permissionDoor.toolPermissionContext(), null)
+    if (decision.behavior == "deny") {
+      denied.push(`  ${displayPath(path)} — ${filesystem.isLeaseDenial(decision) ? decision.message : RULE_DENIED}`)
     }
   }
   if (denied.length > 0) {
@@ -694,4 +695,129 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   }
   const outcome: dialog.ToolEffectOutcome = done.outcome ?? (done.failed ? "failed" : "no-change")
   return { kind: "result", id: use.id, text: done.result, failed: outcome == "failed", effect: { outcome, operation: input.op == "apply" ? "file.changeSet" : `changeset.${input.op}`, changedPaths: done.changedPaths ?? [], evidence: done.result.split("\n")[0].slice(0, 200), startedAt, completedAt: clock.now() } }
+}
+
+function writeDenial(path: string, rules: permissions.ToolPermissionContext): string | null uses files, shell, clock, random, screen {
+  const memory = memoryFileDetection.memoryWriteRefusal(path)
+  if (memory != null) {
+    return memory
+  }
+  const decision = filesystem.checkWritePermissionForTool({ name: "ChangeSet", path }, null, rules, null)
+  if (decision.behavior != "deny") {
+    return null
+  }
+  return filesystem.isLeaseDenial(decision) ? decision.message : RULE_DENIED
+}
+
+function createLabel(path: string, bytes: int): string {
+  return `${path} (create, ${bytes} bytes)`
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const input = json.parse<ChangeSetTool.Input>(json.stringify(given)) catch {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  const cwd = filesCwd.getCwd(seat)
+  let creations: string[] = []
+  let remotePaths: string[] = []
+  let named: string[] = []
+  const changes = input.changes
+  for (const c of changes ?? []) {
+    if (c.op == "create") {
+      creations.push(createLabel(filesPath.expandPath(c.file_path, cwd), (c.content ?? "").length))
+    }
+    remotePaths.push(c.file_path)
+    named.push(filesPath.expandPath(c.file_path, cwd))
+    const moved = c.new_path
+    if (c.op == "move" && moved != null) {
+      remotePaths.push(moved)
+      named.push(filesPath.expandPath(moved, cwd))
+    }
+  }
+  const patch = input.patch
+  const parsed = patch == null || patch == "" ? null : anchorPatch.parseAnchorPatch(patch).parse
+  let patched: string[] = []
+  if (parsed != null) {
+    for (const section of parsed.sections) {
+      const made = section.create
+      if (made != null && made.length > 0) {
+        creations.push(createLabel(filesPath.expandPath(section.path, cwd), made.join("\n").length))
+      }
+      remotePaths.push(section.path)
+      patched.push(filesPath.expandPath(section.path, cwd))
+      for (const op of section.ops) {
+        const moved = op.newPath
+        if (op.kind == "move-to" && moved != null) {
+          remotePaths.push(moved)
+          patched.push(filesPath.expandPath(moved, cwd))
+        }
+      }
+    }
+  }
+  const planId = input.plan_id ?? ""
+  const plan = planId == "" ? null : changeSetStore.getChangeSetPlan(seat, planId)
+  if (plan != null) {
+    remotePaths = remotePaths.concat(plan.changedPaths)
+    for (const t of plan.targets) {
+      if (t.fileOp == "create") {
+        creations.push(targetLabel(t))
+      }
+    }
+  }
+  for (const path of remotePaths) {
+    const remote = filesystem.checkUncPathPermission(path, context, "edit")
+    if (remote != null && remote.behavior != "allow") {
+      return remote
+    }
+  }
+  if (input.op != "apply") {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  let writes: string[] = []
+  if (patch != null) {
+    if (parsed == null) {
+      return { behavior: "allow", message: "", updatedInput: given }
+    }
+    writes = patched
+  } else if (changes != null) {
+    writes = named
+  } else if (plan != null) {
+    writes = plan.changedPaths
+  }
+  let paths: string[] = []
+  for (const path of writes) {
+    if (!paths.includes(path)) {
+      paths.push(path)
+    }
+  }
+  if (paths.length == 0) {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  let every = paths
+  for (const path of remotePaths) {
+    if (!every.includes(path)) {
+      every.push(path)
+    }
+  }
+  let needsAsk = false
+  let safetyAsk: permissions.PermissionResult | null = null
+  for (const p of every) {
+    const decision = filesystem.checkWritePermissionForTool({ name: "ChangeSet", path: p }, null, context, null)
+    if (decision.behavior == "deny") {
+      const reason = decision.decisionReason
+      return { ...decision, message: reason != null && reason.type == "rule" ? ruleReason.refusalWithReason(`Editing ${p} is denied by ${ruleReason.ruleWords(reason.rule)} \u{2014} a denied path refuses the whole change set (zero writes).`, ruleReason.reasonForRule(context, reason.rule)) : `${decision.message} A denied path refuses the whole change set (zero writes).` }
+    }
+    if (decision.behavior != "allow") {
+      needsAsk = true
+    }
+    const why = decision.decisionReason
+    if (decision.behavior == "ask" && why != null && why.type == "safetyCheck" && safetyAsk == null) {
+      safetyAsk = decision
+    }
+  }
+  if (needsAsk) {
+    const words = `Apply this change set (${paths.length} file${paths.length == 1 ? "" : "s"})? One decision covers every path; any denied path means zero writes.${safetyAsk == null ? "" : ` ${safetyAsk.message}`}${creations.length > 0 ? `\n${creations.join("\n")}` : ""}`
+    return safetyAsk == null ? { behavior: "ask", message: words } : { behavior: "ask", message: words, decisionReason: safetyAsk.decisionReason }
+  }
+  return { behavior: "allow", message: "", updatedInput: given }
 }

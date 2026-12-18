@@ -117,13 +117,16 @@ function glob(filePattern: string, cwd: string, limit: int, offset: int, seat: s
   }
   const matchAnswer = answered([...matchArgs, ...sharedExcludes], searchDir, seat)
   const universeAnswer = answered([...sharedPrefix, ...sharedExcludes], searchDir, seat)
+  const denial = filesystem.readDenial(permissionDoor.toolPermissionContext(), searchDir)
   let readableUniverse: Map<string, bool> = new Map()
   for (const file of universeAnswer.lines) {
-    readableUniverse.set(file, true)
+    if (!filesystem.readDeniedBy(denial, file)) {
+      readableUniverse.set(file, true)
+    }
   }
   let readableMatches: string[] = []
   for (const file of matchAnswer.lines) {
-    if (!ruleBook.active() || !tools.unreadable(file, seat)) {
+    if (!filesystem.readDeniedBy(denial, file)) {
       readableMatches.push(file)
     }
   }
