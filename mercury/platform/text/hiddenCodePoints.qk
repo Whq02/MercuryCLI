@@ -199,10 +199,10 @@ function findHiddenCodePoints(text: string): HiddenCodePoint[] {
       column = 0
       continue
     }
-    column += cp >= 0x10000 ? 2 : 1
+    column += 1
     const kind = classify(all, i)
     if (kind != "") {
-      found.push({ line, column: cp >= 0x10000 ? column - 1 : column, codePoint: cp, class: kind })
+      found.push({ line, column, codePoint: cp, class: kind })
     }
   }
   return found

@@ -25,5 +25,5 @@ function attachedInstructionText(entry: instructionContracts.InstructionSourceEn
   const globs = entry.globs
   const scoped = globs != null && compositionOrder.sharedRuleFormatOf(entry.convention) != null
   attach({ path: entry.path, convention: entry.convention, globs })
-  return prompts.attachedInstruction(entry.path, scoped && globs != null ? globs.join(", ") : "", entry.content)
+  return prompts.attachedInstruction(entry.path, scoped && globs != null ? globs.join(", ") : null, entry.content)
 }

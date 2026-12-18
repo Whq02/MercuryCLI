@@ -22,10 +22,6 @@ function spelled(relative: string): string uses files {
   return relative.split("/").join(sep())
 }
 
-function projectConfigDirs(root: string): string[] uses files {
-  return [join(root, [projectConfig.MERCURY_PROJECT_DIR])]
-}
-
 function userHomes(): string[] uses files, shell {
   let homes = [profiles.firstProfileHome()]
   const today = envUtils.getMercuryHome()
@@ -41,14 +37,14 @@ function userHomes(): string[] uses files, shell {
 
 function projectDirFiles(convention: instructionContracts.InstructionConvention, dir: string): string[] uses files {
   if (convention.family == "native") {
-    return [join(dir, ["MERCURY.md"]), ...projectConfigDirs(dir).map(home => join(home, ["MERCURY.md"]))]
+    return [join(dir, ["MERCURY.md"]), ...projectConfig.projectConfigDirs(dir).map(home => join(home, ["MERCURY.md"]))]
   }
   return convention.guides.map(guide => under(dir, guide))
 }
 
 function projectRulesDirs(convention: instructionContracts.InstructionConvention, dir: string): string[] uses files {
   if (convention.family == "native") {
-    return projectConfigDirs(dir).map(home => join(home, ["rules"]))
+    return projectConfig.projectConfigDirs(dir).map(home => join(home, ["rules"]))
   }
   const sources = convention.ruleSources.map(source => under(dir, source))
   if (convention.id == "windsurf" && fsOperations.exists(under(dir, compositionOrder.WINDSURF_PREFERRED_GLOBAL))) {
@@ -60,7 +56,7 @@ function projectRulesDirs(convention: instructionContracts.InstructionConvention
 
 function localDirFiles(convention: instructionContracts.InstructionConvention, dir: string): string[] uses files {
   if (convention.family == "native") {
-    return [join(dir, ["MERCURY.local.md"]), ...projectConfigDirs(dir).map(home => join(home, ["MERCURY.local.md"]))]
+    return [join(dir, ["MERCURY.local.md"]), ...projectConfig.projectConfigDirs(dir).map(home => join(home, ["MERCURY.local.md"]))]
   }
   return convention.locals.map(local => under(dir, local))
 }
@@ -82,7 +78,7 @@ function managedRulesDir(convention: instructionContracts.InstructionConvention)
 }
 
 function rulesPathMarkers(convention: instructionContracts.InstructionConvention): string[] uses files {
-  return convention.family == "native" ? [`${sep()}${projectConfig.MERCURY_PROJECT_DIR}${sep()}rules${sep()}`] : []
+  return convention.family == "native" ? projectConfig.PROJECT_CONFIG_DIR_NAMES.map(home => `${sep()}${home}${sep()}rules${sep()}`) : []
 }
 
 function entryNames(convention: instructionContracts.InstructionConvention): string[] | null {
