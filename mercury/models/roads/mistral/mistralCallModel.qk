@@ -36,5 +36,21 @@ function mistralAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | nu
   if (snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("mistral", snapshot, model) == null) {
     return { refusal: compatChatCallModel.notOffered("mistral", model, snapshot.models.map(row => row.id)), kind, model }
   }
-  return { refusal: "", kind: "", model: model, notes: compatChatCallModel.namedNote("Mistral", model, snapshot, true, "provider") }
+  let notes = compatChatCallModel.namedNote("Mistral", model, snapshot, true, "provider") ?? []
+  const pin = mistralPins.mistralDisplayPin(model)
+  const retirement = pin?.retirement
+  if (pin != null && retirement != null && firstRetirementNotice(pin.id)) {
+    notes.push(`Mistral lists ${retirement} for retirement of ${pin.id}. Use /model to choose a newer model.`)
+  }
+  return { refusal: "", kind: "", model: model, notes: notes.length > 0 ? notes : null }
+}
+
+let retirementNotices: string[] = []
+
+door function firstRetirementNotice(id: string): bool {
+  if (retirementNotices.includes(id)) {
+    return false
+  }
+  retirementNotices.push(id)
+  return true
 }
