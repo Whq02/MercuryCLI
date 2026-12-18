@@ -1,0 +1,115 @@
+type TestCoverage = { framework: string, all: bool, complete: bool, passed: string[], failed: string[] }
+
+type CheckTarget = { dir: string, tree: string | null, startedAt?: int, command?: string, scope?: string, covered?: string[], tests?: TestCoverage }
+
+type CheckObservation = { kind: string, at: int, outcome: "ok" | "failed" | "indeterminate" | "info", check?: CheckTarget }
+
+type Reconciled = { outstanding: CheckObservation[], resolved: int }
+
+function isTestCoverage(value: json.Value): bool {
+  return value is TestCoverage
+}
+
+function containsCases(passed: string[], required: string[]): bool {
+  let available: Map<string, int> = new Map()
+  for (const id of passed) {
+    available.set(id, (available.get(id) ?? 0) + 1)
+  }
+  for (const id of required) {
+    const n = available.get(id) ?? 0
+    if (n == 0) {
+      return false
+    }
+    available.set(id, n - 1)
+  }
+  return true
+}
+
+function covers(failure: CheckObservation, pass: CheckObservation): bool {
+  const prior = failure.check
+  const next = pass.check
+  const priorCommand = prior?.command
+  if (prior == null || priorCommand == null) {
+    return true
+  }
+  if (next == null || prior.dir != next.dir || prior.scope != next.scope || failure.kind != pass.kind) {
+    return false
+  }
+  const scope = next.scope
+  const covered = next.covered
+  if (scope != null && scope.startsWith("fold:") && covered != null && covered.includes(priorCommand)) {
+    return true
+  }
+  const tests = prior.tests
+  const green = next.tests
+  if (tests == null || green == null) {
+    return tests == null && priorCommand == next.command
+  }
+  if (tests.framework != green.framework || green.failed.length > 0 || !containsCases(green.passed, tests.failed)) {
+    return false
+  }
+  if (!green.all && (tests.all || (tests.framework == "cargo" && priorCommand != next.command))) {
+    return false
+  }
+  if (!tests.complete || tests.failed.length == 0) {
+    return priorCommand == next.command
+  }
+  if (!green.complete) {
+    return false
+  }
+  return containsCases(green.passed, tests.passed.concat(tests.failed))
+}
+
+function sameCheck(a: CheckObservation, b: CheckObservation): bool {
+  const x = a.check
+  const y = b.check
+  return a.kind == b.kind && x?.command == y?.command && x?.dir == y?.dir && x?.scope == y?.scope && json.stringify(x?.tests ?? null) == json.stringify(y?.tests ?? null)
+}
+
+function reconcileChecks(pending: CheckObservation[], step: CheckObservation, current: () => bool): Reconciled {
+  if (step.outcome == "failed" || step.outcome == "indeterminate") {
+    let outstanding = pending.slice()
+    let same = -1
+    for (let i = 0; i < outstanding.length && same < 0; i += 1) {
+      if (sameCheck(outstanding[i], step)) {
+        same = i
+      }
+    }
+    if (same >= 0) {
+      outstanding[same] = step
+    } else {
+      outstanding.push(step)
+    }
+    return { outstanding, resolved: 0 }
+  }
+  const check = step.check
+  if (pending.length == 0 || step.outcome != "ok" || check == null) {
+    return { outstanding: pending.slice(), resolved: 0 }
+  }
+  const start = check.startedAt ?? step.at
+  let outstanding: CheckObservation[] = []
+  for (const failure of pending) {
+    if (start < failure.at || !covers(failure, step)) {
+      outstanding.push(failure)
+    }
+  }
+  if (outstanding.length < pending.length && !current()) {
+    return { outstanding: pending.slice(), resolved: 0 }
+  }
+  return { outstanding, resolved: pending.length - outstanding.length }
+}
+
+function selectionNote(target: CheckTarget | null): string | null {
+  const tests = target?.tests
+  if (target == null || tests == null) {
+    return target?.scope == "Test" ? "case coverage unknown" : null
+  }
+  if (!tests.complete) {
+    return "incomplete case records"
+  }
+  return tests.all ? null : "selected tests only"
+}
+
+function resolutionNote(count: int): string {
+  return `resolved ${count} earlier failure${count == 1 ? "" : "s"}`
+}
