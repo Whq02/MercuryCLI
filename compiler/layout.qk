@@ -39,7 +39,6 @@ const ARENA = 160
 const KEPT = 168
 const EMPTY_INTS = 176
 const EMPTY_REFS = 216
-const FREE = 256
 const CONSTS = 264
 const JOB_SHAPE = 272
 const HELD = 280

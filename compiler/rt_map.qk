@@ -6,16 +6,25 @@ function make(h: int, stringKeys: int, heap: int): int {
 }
 
 function set(h: int, ptr: int, key: int, value: int): int {
-  const kept = load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE ? rt_share.mark(value) : value
   const length = load(ptr + layout.LENGTH)
   if (length == load(ptr + layout.CAPACITY) && load(rt_hash.find(ptr, key, 0)) == 0) {
     resize(h, ptr, ptr, length == 0 ? 4 : length * 2)
   }
   const found = rt_hash.place(ptr, key, length)
-  store(load(ptr + layout.VALUES) + (found < 0 ? length : found) * 8, kept)
   if (found < 0) {
+    store(load(ptr + layout.VALUES) + length * 8, value)
     store(load(ptr + layout.DATA) + length * 8, key)
     store(ptr + layout.LENGTH, length + 1)
+    return 0
+  }
+  const at = load(ptr + layout.VALUES) + found * 8
+  const old = load(at)
+  store(at, value)
+  if (load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE) {
+    rt_share.lose(h, old)
+  }
+  if (load(ptr + layout.STRING_KEYS) != 0) {
+    rt_share.lose(h, key)
   }
   return 0
 }
@@ -28,20 +37,27 @@ function erase(h: int, ptr: int, key: int): int {
   const length = load(ptr + layout.LENGTH) - 1
   const keys = load(ptr + layout.DATA) + found * 8
   const values = load(ptr + layout.VALUES) + found * 8
+  const gone = load(keys)
+  const old = load(values)
   rt_bytes.copy(keys, keys + 8, (length - found) * 8)
   rt_bytes.copy(values, values + 8, (length - found) * 8)
   store(ptr + layout.LENGTH, length)
+  if (load(ptr + layout.STRING_KEYS) != 0) {
+    rt_share.lose(h, gone)
+  }
+  if (load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE) {
+    rt_share.lose(h, old)
+  }
   return 1
 }
 
 function copy(h: int, ptr: int): int {
+  const count = load(ptr + layout.LENGTH)
+  if (load(ptr + layout.STRING_KEYS) != 0) {
+    each(load(ptr + layout.DATA), count)
+  }
   if (load(ptr + layout.SHAPE) == h + layout.MAP_REFS_SHAPE) {
-    const values = load(ptr + layout.VALUES)
-    let i = 0
-    while (i < load(ptr + layout.LENGTH)) {
-      rt_share.mark(load(values + i * 8))
-      i += 1
-    }
+    each(load(ptr + layout.VALUES), count)
   }
   const fresh = rt_heap.alloc(h, 64)
   store(fresh + layout.SHAPE, load(ptr + layout.SHAPE))
@@ -49,13 +65,21 @@ function copy(h: int, ptr: int): int {
   return resize(h, ptr, fresh, load(ptr + layout.CAPACITY))
 }
 
+function each(at: int, count: int): int {
+  for (let i = 0; i < count; i += 1) {
+    rt_share.gain(load(at + i * 8))
+  }
+  return 0
+}
+
 function resize(h: int, source: int, target: int, capacity: int): int {
   const length = load(source + layout.LENGTH)
   const before = load(source + layout.CAPACITY)
+  const old = load(source + layout.DATA)
   const buckets = load(source + layout.BUCKETS)
   const keys = rt_heap.alloc(h, capacity * 32)
   const values = keys + capacity * 8
-  rt_bytes.copy(keys, load(source + layout.DATA), length * 8)
+  rt_bytes.copy(keys, old, length * 8)
   rt_bytes.copy(values, load(source + layout.VALUES), length * 8)
   store(target + layout.LENGTH, length)
   store(target + layout.CAPACITY, capacity)
@@ -66,6 +90,9 @@ function resize(h: int, source: int, target: int, capacity: int): int {
     rt_bytes.copy(values + capacity * 8, buckets, capacity * 16)
   } else {
     rt_hash.grow(target, buckets, before)
+  }
+  if (source == target && old != 0) {
+    rt_heap.free(h, old)
   }
   return target
 }

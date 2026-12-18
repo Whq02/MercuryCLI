@@ -2,7 +2,7 @@ const MADE = 1
 const KEPT = 2
 const STORE = 3
 const PUT = 4
-const GAIN = "rt_share.mark"
+const GAIN = "rt_share.gain"
 
 function tag(kind: int): int {
   return opcode.HOLD | kind << 32

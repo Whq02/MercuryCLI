@@ -32,26 +32,17 @@ function set(ptr: int, index: int, value: int): int {
   if (index < 0 || index >= load(ptr + layout.LENGTH)) {
     return rt_fail.stop(1)
   }
+  const at = load(ptr + layout.DATA) + index * 8
+  const old = load(at)
+  store(at, value)
   if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
-    rt_share.mark(value)
+    rt_share.lose(heap(), old)
   }
-  store(load(ptr + layout.DATA) + index * 8, value)
   return 0
 }
 
 function push(h: int, ptr: int, value: int): int {
-  const length = load(ptr + layout.LENGTH)
-  if (length == load(ptr + layout.CAPACITY)) {
-    const capacity = length * 2 + 8
-    store(ptr + layout.DATA, rt_heap.regrow(h, ptr, length * 8, capacity * 8))
-    store(ptr + layout.CAPACITY, capacity)
-  }
-  if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
-    rt_share.mark(value)
-  }
-  store(load(ptr + layout.DATA) + length * 8, value)
-  store(ptr + layout.LENGTH, length + 1)
-  return 0
+  return add(ptr, value, h)
 }
 
 function add(ptr: int, value: int, h: int): int {
@@ -92,7 +83,7 @@ function fill(ptr: int, at: int, from: int, count: int): int {
   rt_bytes.copy(at, from, count * 8)
   if (load(load(ptr + layout.SHAPE)) == layout.REFS_TAG) {
     for (let i = 0; i < count; i += 1) {
-      rt_share.mark(load(at + i * 8))
+      rt_share.gain(load(at + i * 8))
     }
   }
   return 0

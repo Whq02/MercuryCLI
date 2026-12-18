@@ -15,6 +15,87 @@ function gain(ptr: int): int {
   return ptr
 }
 
+function lose(h: int, ptr: int): int {
+  if (ptr == 0 || load(h + layout.COUNTED) == 0) {
+    return 0
+  }
+  const held = load(ptr + layout.SHARED)
+  if (held > 0) {
+    store(ptr + layout.SHARED, held - 1)
+  } else if (held == 0) {
+    release(h, ptr)
+  }
+  return 0
+}
+
+function drop(ptr: int, todo: int): int {
+  if (ptr == 0) {
+    return todo
+  }
+  const held = load(ptr + layout.SHARED)
+  if (held != 0) {
+    if (held > 0) {
+      store(ptr + layout.SHARED, held - 1)
+    }
+    return todo
+  }
+  store(ptr + layout.SHARED, todo)
+  return ptr
+}
+
+function each(at: int, count: int, todo: int): int {
+  let list = todo
+  const end = at + count * 8
+  for (let p = at; p < end; p += 8) {
+    list = drop(load(p), list)
+  }
+  return list
+}
+
+function release(h: int, ptr: int): int {
+  let todo = ptr
+  while (todo != 0) {
+    const block = todo
+    todo = load(block + layout.SHARED)
+    const shape = load(block + layout.SHAPE)
+    const kind = shape == 0 ? layout.STRING_TAG : load(shape)
+    if (kind > 0) {
+      let heap = shape + 16
+      const end = block + layout.FIELDS + kind * 8
+      for (let field = block + layout.FIELDS; field < end; field += 8) {
+        if (load(heap) != 0) {
+          todo = drop(load(field), todo)
+        }
+        heap += 16
+      }
+    } else if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
+      const data = load(block + layout.DATA)
+      if (kind == layout.REFS_TAG) {
+        todo = each(data, load(block + layout.LENGTH), todo)
+      }
+      if (data != block + layout.ITEMS) {
+        rt_heap.free(h, data)
+      }
+    } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
+      const keys = load(block + layout.DATA)
+      if (keys != 0) {
+        const count = load(block + layout.LENGTH)
+        if (load(block + layout.STRING_KEYS) != 0) {
+          todo = each(keys, count, todo)
+        }
+        if (kind == layout.MAP_REFS_TAG) {
+          todo = each(load(block + layout.VALUES), count, todo)
+        }
+        rt_heap.free(h, keys)
+      }
+    }
+    if (kind != layout.JOB_TAG) {
+      rt_heap.free(h, block)
+    }
+  }
+  return 0
+}
+
 function kind(ptr: int): int {
   const shape = load(ptr + layout.SHAPE)
   return shape == 0 ? layout.STRING_TAG : load(shape)
@@ -24,13 +105,9 @@ function unique(h: int, ptr: int): int {
   if (ptr != 0) {
     if (load(ptr + layout.SHARED) != 0) {
       const kind = load(load(ptr + layout.SHAPE))
-      if (kind >= 0) {
-        return rt_record.copy(h, ptr)
-      }
-      if (kind == layout.INTS_TAG || kind == layout.REFS_TAG) {
-        return rt_list.copy(h, ptr)
-      }
-      return rt_map.copy(h, ptr)
+      const copy = kind >= 0 ? rt_record.copy(h, ptr) : kind == layout.INTS_TAG || kind == layout.REFS_TAG ? rt_list.copy(h, ptr) : rt_map.copy(h, ptr)
+      lose(h, ptr)
+      return copy
     }
   }
   return ptr

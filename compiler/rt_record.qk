@@ -26,7 +26,7 @@ function copy(h: int, ptr: int): int {
   while (to < end) {
     const value = load(from)
     if (load(heap) != 0) {
-      rt_share.mark(value)
+      rt_share.gain(value)
     }
     store(to, value)
     to += 8
@@ -53,9 +53,11 @@ function slot(ptr: int, key: int): int {
 }
 
 function put(ptr: int, i: int, value: int): int {
+  const at = ptr + layout.FIELDS + i * 8
+  const old = load(at)
+  store(at, value)
   if (load(load(ptr + layout.SHAPE) + 16 + i * 16) != 0) {
-    rt_share.mark(value)
+    rt_share.lose(heap(), old)
   }
-  store(ptr + layout.FIELDS + i * 8, value)
   return 0
 }
