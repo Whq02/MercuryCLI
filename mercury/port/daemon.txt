@@ -87,7 +87,7 @@ src/daemon/concourse-workers/admission.ts -> mercury/daemon/concourse-workers/co
 src/daemon/runner/boot/catalogueModels.ts -> mercury/daemon/runner/boot/catalogueModels.qk (missing: each entry's effort levels and adaptive thinking)
 src/daemon/concourse-workers/concourseLifecycle.ts -> mercury/daemon/concourse-workers/concourseLifecycle.qk
 src/daemon/concourse-workers/settle.ts -> mercury/daemon/concourse-workers/settle.qk (NotYet inside: reaping a settled session's worktree)
-src/daemon/concourse-workers/park.ts -> mercury/daemon/concourse-workers/park.qk (missing: a requested park retired through the fence, ending runners left without a host)
+src/daemon/concourse-workers/park.ts -> mercury/daemon/concourse-workers/park.qk (a requested park is retired at its runner's idle edge on the daemon's own beat; missing: ending runners left without a host)
 src/daemon/concourse-workers/collisions.ts -> mercury/daemon/concourse-workers/collisions.qk
 src/daemon/concourse-workers/workerRecon.ts -> mercury/daemon/concourse-workers/workerRecon.qk
 src/daemon/concourse-workers/concourseWorkers.ts -> not needed: a file of re-exports
