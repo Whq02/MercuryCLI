@@ -351,6 +351,10 @@ function walk(p: schema.Piece): Walk {
     const word = p.ops[i]
     const code = word & 127
     const n = ilist.value(p, word)
+    if (!open && code != opcode.LABEL) {
+      tagged = 0
+      continue
+    }
     if (code == opcode.HOLD) {
       tagged = mark(w, i, n)
       continue
