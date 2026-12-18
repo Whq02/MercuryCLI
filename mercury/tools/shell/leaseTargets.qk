@@ -1696,7 +1696,10 @@ function unless(mut stage: Stage, named: string[], argv: string[], reach: "named
 }
 
 function readsOnly(command: reading.ReadCommand, argv: string[], seat: string): bool uses files, shell, clock, random, screen {
-  return command.dialect != "powershell" && readOnlyValidation.describeBashNotReadOnly(shellQuote.quote(argv), seat) == null
+  if (command.dialect == "powershell") {
+    return powershellReadOnlyValidation.isReadOnlyCommand(command.text, powershellParser.parsePowerShellCommand(command.text))
+  }
+  return readOnlyValidation.describeBashNotReadOnly(shellQuote.quote(argv), seat) == null
 }
 
 function filesText(named: string[], here: string): string | null uses files {
