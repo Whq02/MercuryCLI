@@ -193,7 +193,9 @@ function either(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, one: M
   for (const key of one.keys()) {
     const mine = one.get(key)
     const theirs = other.get(key)
-    if (mine != null && theirs != null && (mine == theirs || typekey.quoted(t, mine) && typekey.quoted(t, theirs))) {
+    if (mine != null && theirs != null && tagged.masked(t, key)) {
+      s.narrow.set(key, mine | theirs)
+    } else if (mine != null && theirs != null && (mine == theirs || typekey.quoted(t, mine) && typekey.quoted(t, theirs))) {
       s.narrow.set(key, mine == theirs ? mine : typekey.joined(t, b, mine, theirs))
     }
   }
