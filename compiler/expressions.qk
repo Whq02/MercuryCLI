@@ -133,9 +133,35 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
       needs.end(b, start)
   }
   t.nodes[id].ty = t.plains[actual]
-  if (expected != 0 && expected != actual) {
+  if (b.open == id && expected != 0 && expected != actual) {
+    if (nullable(t, b, id, actual, expected)) {
+      b.wide = id
+    }
+  } else if (expected != 0 && expected != actual) {
     fit(t, b, id, actual, expected)
   }
+  return actual
+}
+
+function nullable(mut t: schema.Tree, mut b: schema.Table, id: int, actual: int, expected: int): bool {
+  if (b.error != "" || actual != typekey.NONE && actual != t.nulls[expected]) {
+    fit(t, b, id, actual, expected)
+    return false
+  }
+  if (fit(t, b, id, actual, expected)) {
+    return false
+  }
+  b.error = ""
+  b.misfit = -1
+  b.wanted = 0
+  return true
+}
+
+function open(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
+  const outer = b.open
+  b.open = id
+  const actual = infer(t, b, s, id, expected)
+  b.open = outer
   return actual
 }
 
@@ -466,6 +492,11 @@ function coalesce(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, 
   const right = t.nodes[id].kids[1]
   if (t.nodes[right].tag == tag.FAIL_STMT) {
     statements.walk(t, b, s, right)
+  } else if (ty != whole && t.nulls[ty] == whole) {
+    open(t, b, s, right, ty)
+    if (b.wide == right) {
+      return whole
+    }
   } else {
     infer(t, b, s, right, ty)
   }
@@ -624,26 +655,40 @@ function held(t: schema.Tree, b: schema.Table, ty: int, mut seen: Map<int, bool>
 
 function choose(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, expected: int): int {
   const condition = t.nodes[id].kids[0]
+  const first = t.nodes[id].kids[1]
+  const second = t.nodes[id].kids[2]
+  const lenient = b.open == id
   test(t, b, s, condition)
   const narrow = s.narrow
   scopes.branch(t, b, s, condition, true)
-  const ty = infer(t, b, s, t.nodes[id].kids[1], expected)
+  const ty = lenient ? open(t, b, s, first, expected) : infer(t, b, s, first, expected)
+  const loose = b.wide == first
   s.narrow = narrow
   scopes.branch(t, b, s, condition, false)
   if (expected == 0 && ty == typekey.INT) {
-    const other = infer(t, b, s, t.nodes[id].kids[2], 0)
+    const other = infer(t, b, s, second, 0)
     s.narrow = narrow
     if (other == typekey.FLOAT) {
-      fit(t, b, t.nodes[id].kids[1], ty, other)
+      fit(t, b, first, ty, other)
       return other
     }
-    fit(t, b, t.nodes[id].kids[2], other, ty)
-    return ty
+    return nullable(t, b, second, other, ty) ? either(t, b, id, ty, other, t.nulls[ty]) : ty
+  }
+  if (expected == 0 && ty == typekey.NONE) {
+    const other = infer(t, b, s, second, 0)
+    s.narrow = narrow
+    return other == 0 || other == typekey.NONE || other == typekey.VOID ? other : either(t, b, id, ty, other, t.nulls[other])
   }
   const wanted = expected == 0 ? ty : expected
-  infer(t, b, s, t.nodes[id].kids[2], wanted)
+  const other = lenient || expected == 0 && ty != 0 ? open(t, b, s, second, wanted) : infer(t, b, s, second, wanted)
   s.narrow = narrow
-  return wanted
+  return loose || b.wide == second ? either(t, b, id, ty, other, t.nulls[wanted]) : wanted
+}
+
+function either(mut t: schema.Tree, mut b: schema.Table, id: int, first: int, second: int, wide: int): int {
+  fit(t, b, t.nodes[id].kids[1], first, wide)
+  fit(t, b, t.nodes[id].kids[2], second, wide)
+  return wide
 }
 
 function indexed(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int): int {

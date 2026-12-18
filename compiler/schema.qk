@@ -107,6 +107,8 @@ type Table = {
   pending: int[],
   misfit: int,
   wanted: int,
+  open: int,
+  wide: int,
   floating: Map<int, int>,
   kept: int[],
   spans: int[],
