@@ -210,21 +210,7 @@ const STARTUP_MENU: MenuRow[] = [
 
 
 
-  {
-    env: "MERCURY_ASEPRITE",
-    label: "Aseprite dev lanes",
-    group: "miscellaneous",
-    kind: "toggle",
-    options: ["1"],
-    defaultLabel: "off",
-    applicationClass: "live",
-    summary: "sprite awareness + the Aseprite batch door (sprite census, PNG/GIF/sprite-sheet exports, new sprites, Lua scripts) \u{2014} Aseprite located (Steam and itch installs count), never installed or launched as a GUI for you",
-    detail: {
-      controls: "Arms the Aseprite lanes: .aseprite/.ase discovery (bounded), the app located your way \u{2014} a PATH aseprite, /Applications/Aseprite.app (the direct download), the Steam library, the win32 installer/itch homes, or a MERCURY_ASEPRITE_BIN pin (the road for source builds) \u{2014} with its version probed, and the `Aseprite` tool driving the app's own batch mode: sprite census (layers, tags, frames, size), exports with the CLI options (scaling, layer/tag selection, split files, sprite-sheet layouts with JSON metadata), new sprites, and Lua scripts. Every operation is a bounded background run of `aseprite -b` \u{2014} the GUI is never started. Exports and new sprites ask permission naming the destination; running a script always asks (it is code). Mercury never installs or launches Aseprite for you.",
-      on: ["the `Aseprite` tool joins the catalog beside sprite files, or anywhere the app is located (creating from nothing works)", "sprite census reads are free; exports and new sprites ask naming their files; Lua scripts always ask", "no Aseprite on the box \u{21d2} honest teaching notes naming every install road"],
-      off: ["no Aseprite surface exists \u{2014} identical to a build without it"]
-    }
-  },
+
   {
     env: "MERCURY_CAP_FAILOVER",
     label: "Cap failover posture",

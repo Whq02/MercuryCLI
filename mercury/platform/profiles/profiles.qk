@@ -140,7 +140,7 @@ function currentProfileId(): int uses files, shell {
   return standsAs().id
 }
 
-const PROFILES_NOT_YET = "waits for two answers: a profile's home pinned by its own command, and that command written beside quicksilver on the PATH"
+const PROFILES_NOT_YET = "waits for a profile's home pinned by its own command, and that command written beside quicksilver on the PATH"
 
 type Label = { id: int, name: string | null }
 
