@@ -31,13 +31,16 @@ function liveWorkWords(counts: LiveWorkCounts): string {
 function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
   const t = useMercuryTokens.tokens()
   const counts = liveWorkAtExit()
-  const head = `${color.bold("Leave Mercury?", t.textPrimary)} ${color.paint(`${liveWorkWords(counts)} still running`, t.textSecondary)}`
+  const head = `${assets.SessionMark()} ${color.bold("Leave Mercury?", t.textPrimary)} ${color.paint(`${liveWorkWords(counts)} still running`, t.textSecondary)}`
   const second = color.paint(counts.total > 0 ? "quitting stops them \u{b7} see them with /runs \u{b7} the session itself stays resumable" : "the session itself stays resumable", t.textMuted)
   const keysLine = `${color.paint("[y]", t.failure)} ${color.paint("quit", t.textSecondary)}${color.paint(" \u{b7} \u{21b5} quit", t.textMuted)}   ${color.paint("[n]", t.success)} ${color.paint("stay", t.textSecondary)}${color.paint(" \u{b7} esc stay", t.textMuted)}`
   return { rows: [wrap.clip(head, geometry.inner, "\u{2026}"), wrap.clip(second, geometry.inner, "\u{2026}"), keysLine] }
 }
 
 function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
+  if (key.name != "escape" && !settingsPopup.deliberateAnswerKey(key)) {
+    return { position: request.position }
+  }
   if (key.name == "escape" || (key.name == "text" && (key.text == "n" || key.text == "N"))) {
     return { position: request.position, close: true }
   }
@@ -55,7 +58,7 @@ function quit(): processSlashCommand.Answer uses screen {
 }
 
 function call(): processSlashCommand.Answer uses screen {
-  if (liveWorkAtExit().total > 0 && chat.popup(settingsPopup.request(VIEW, "", "", modelPickerGroups.MODEL_PICKER_PANEL_CAP, 9))) {
+  if (liveWorkAtExit().total > 0 && chat.popup(settingsPopup.inputCard(VIEW))) {
     return "done"
   }
   return quit()

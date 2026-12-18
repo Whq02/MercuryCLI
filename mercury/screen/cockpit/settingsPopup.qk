@@ -1,6 +1,6 @@
 type SettingsPopupGeometry = { width: int, inner: int, rowBudget: int, compact: bool }
 
-type SettingsPopupRequest = { view: string, width: int, rows: int, line: string, hint: string, bodyOwnsEscape: bool, bodyOwnsFrame: bool, position: int, note: string, door: "" | "crew" }
+type SettingsPopupRequest = { view: string, width: int, rows: int, line: string, hint: string, bodyOwnsEscape: bool, bodyOwnsFrame: bool, position: int, note: string, door: "" | "crew", atInput: bool }
 
 type Spot = { row: int, column: int }
 
@@ -21,7 +21,15 @@ const SETTINGS_POPUP_MOUSE_CLAUSE = " or click outside closes"
 const SETTINGS_POPUP_HINT_SEPARATOR = " \u{b7} "
 
 function request(view: string, line: string, hint: string, width: int, rows: int): SettingsPopupRequest {
-  return { view, width, rows, line, hint, bodyOwnsEscape: false, bodyOwnsFrame: false, position: 0, note: "", door: "" }
+  return { view, width, rows, line, hint, bodyOwnsEscape: false, bodyOwnsFrame: false, position: 0, note: "", door: "", atInput: false }
+}
+
+function inputCard(view: string): SettingsPopupRequest {
+  return { ...request(view, "", "", 0, 0), atInput: true }
+}
+
+function deliberateAnswerKey(key: keys.Key): bool {
+  return !key.ctrl && !key.alt && key.name != "paste"
 }
 
 function settingsPopupHintText(hint: string, inner: int): string {
