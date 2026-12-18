@@ -647,6 +647,10 @@ function pipelineGeneration(where: string, given: json.Value, project: string, d
   return generated(planned(where, given, "image", s, dir, true), jobId)
 }
 
+function workOf(plan: Generation): mediaJobs.Work {
+  return jobId => generated(plan, jobId)
+}
+
 function runGeneration(where: string, given: json.Value, kind: string, cwd: string): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
   const s = settled(where, given, kind, cwd)
   if (kind == "image" && flagAt(given, "dry")) {
@@ -654,14 +658,11 @@ function runGeneration(where: string, given: json.Value, kind: string, cwd: stri
   }
   const plan = planned(where, given, kind, s, null, false)
   const plannedPath = joined(plan.dir, `${plan.model.id}-${plan.outputId}.${kind == "image" ? "png" : "webm"}`)
-  function work(jobId: string): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
-    return generated(plan, jobId)
-  }
   let fields: Map<string, json.Value> = new Map()
   fields.set("model", plan.model.id)
   fields.set("kind", kind)
   fields.set("outputPath", plannedPath)
-  const submitted = mediaJobs.submit(where, fields, work)
+  const submitted = mediaJobs.submit(where, fields, workOf(plan))
   if (flagAt(given, "wait")) {
     return jobResult(mediaJobs.result(where, text(submitted, "jobId") ?? "", 86400.0))
   }

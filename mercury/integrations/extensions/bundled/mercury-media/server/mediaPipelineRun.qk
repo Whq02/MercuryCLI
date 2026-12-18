@@ -474,11 +474,8 @@ function started(where: string, input: json.Value, cwd: string): json.Value uses
   fields.set("outputPath", recordPath)
   fields.set("pipeline", map(metadata))
   const data = mediaStorage.loadCatalog(where)
-  function work(jobId: string): json.Value uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed {
-    const run: Run = { root: where, loaded: ready.loaded, expanded: ready.expanded, step, resume, dir, runId, job: jobId, data, d: { job: jobId, until: 0 } }
-    return executePipeline(run, metadata)
-  }
-  const submitted = mediaJobs.submit(where, fields, work)
+  const run: Run = { root: where, loaded: ready.loaded, expanded: ready.expanded, step, resume, dir, runId, job: "", data, d: { job: "", until: 0 } }
+  const submitted = mediaJobs.submit(where, fields, pipelineWork(run, metadata))
   const wait = at(input, "wait")
   if (wait != null && wait.kind == "bool" && wait.bool) {
     return mediaServer.jobResult(mediaJobs.result(where, text(submitted, "jobId") ?? "", 86400.0))
@@ -486,6 +483,17 @@ function started(where: string, input: json.Value, cwd: string): json.Value uses
   let out = copy(submitted)
   out.set("pipeline", map(metadata))
   return mediaServer.answer(map(out))
+}
+
+function pipelineWork(run: Run, metadata: Map<string, json.Value>): mediaJobs.Work {
+  return jobId => executePipeline(jobRun(run, jobId), metadata)
+}
+
+function jobRun(run: Run, jobId: string): Run {
+  let out = run
+  out.job = jobId
+  out.d = { job: jobId, until: 0 }
+  return out
 }
 
 function resolveInputs(value: json.Value, outputs: Map<string, json.Value>): json.Value fails mediaSettings.MediaFailed {
