@@ -1,0 +1,172 @@
+const GEMINI_KEY_PAGE = "https://aistudio.google.com/apikey"
+const GEMINI_CONNECT_TITLE = "Connect Google Gemini"
+const GEMINI_CONNECT_INTRO = "Sign in with Google runs Gemini on your plan's quota through Google's own Antigravity client (free, AI Pro or AI Ultra). An API key or your own OAuth client bills a Cloud project instead."
+const GEMINI_CONNECT_COMPACT_INTRO = "Google sign-in: your plan's quota; a key: a Cloud project."
+const GEMINI_KEY_BILLING_NOTE = "Cloud project: free Flash ~20/day, Pro 0; pay for more."
+const GEMINI_KEY_ROW = "API key \u{2014} the easiest: create one in AI Studio, paste it here"
+const GEMINI_PLAN_ROW = "Sign in with Google \u{2014} your plan's quota: AI Pro, AI Ultra or a free account"
+const GEMINI_AI_PLAN_ROW = "Sign in with Google (AI Ultra) \u{2014} Gemini on your Google AI Ultra plan's daily quota"
+const GEMINI_PLAN_GATE_LINE = "Check Google's latest terms for your plan \u{b7} \u{21b5} twice signs in"
+const GEMINI_PLAN_GATE_MS = 20000
+const GEMINI_PLAN_GATE_PRESSES = 3
+const GEMINI_PLAN_LEG_TITLE = "Sign in with Google"
+const GEMINI_PLAN_LEG_DETAIL = "Google's sign-in page opens in your browser: pick the account that holds your plan and allow access. Mercury uses Google's own Antigravity client (no Cloud project or custom client needed), and Gemini runs on that plan's quota."
+const GEMINI_KEY_LEG_TITLE = "Connect Google Gemini \u{2014} API key"
+const GEMINI_KEY_STORAGE_SENTENCE = "Stored auth-scoped (mode 600), never logged; GOOGLE_API_KEY / GEMINI_API_KEY env vars always win over the store (GOOGLE_API_KEY outranks \u{2014} the documented precedence)."
+
+type Step = { number: int, title: string, detail: string, page: string, overviewPage: string }
+
+const STEPS: Step[] = [
+  { number: 1, title: "Create a Google Cloud project", detail: "Name a project on the page that opens and press Create \u{2014} a project you already own works as well.", page: "https://console.cloud.google.com/projectcreate", overviewPage: "" },
+  { number: 2, title: "Enable the Gemini API on it", detail: "Pick that project on the page that opens (it can create one too) and press Enable: it switches on the Generative Language API.", page: "https://console.cloud.google.com/flows/enableapi?apiid=generativelanguage.googleapis.com", overviewPage: "" },
+  { number: 3, title: "Set up the consent screen for testing", detail: "On the Audience page choose External as the user type and add your own Google address under Test users \u{2014} Google lets an unpublished app sign in only its listed test users. A project not set up yet asks you to press Get started first (name the app, External, a contact email) on the overview page.", page: "https://console.developers.google.com/auth/audience", overviewPage: "https://console.developers.google.com/auth/overview" },
+  { number: 4, title: "Create an OAuth client for a desktop app", detail: "Press Create client, choose the application type Desktop app, name it anything and create \u{2014} copy the client id it shows.", page: "https://console.developers.google.com/auth/clients", overviewPage: "" },
+  { number: 5, title: "Paste the client id", detail: "The client secret is optional for a desktop app. The id is kept for good: your next sign-in starts at step 6.", page: "", overviewPage: "" },
+  { number: 6, title: "Sign in with Google in the browser", detail: "Pick your account, choose Continue past \"Google hasn't verified this app\", then Allow \u{2014} Google sends the browser back here and the sign-in completes.", page: "", overviewPage: "" }
+]
+
+type Facts = { keySource: string, clientSource: string, oauthConnected: bool, planConnected: bool, planTier: string, planTierReadAtMs: int, aiPlanClient: bool, active: string }
+
+function geminiGuideStep(number: int): Step {
+  return STEPS[max(1, min(6, number)) - 1]
+}
+
+function keySourceOf(): string uses secrets {
+  const key = geminiCatalogue.resolveGeminiApiKey()
+  return key == null ? "" : key.source
+}
+
+function liveGeminiConnectFacts(): Facts uses files, shell, secrets {
+  const plan = geminiAccounts.geminiPlanFacts()
+  const active = geminiAccounts.activeGeminiSource()
+  return {
+    keySource: keySourceOf(),
+    clientSource: geminiAccounts.geminiOauthClientConfig()?.source ?? "",
+    oauthConnected: geminiAccounts.geminiOauthConnected(),
+    planConnected: plan != null,
+    planTier: plan == null ? "" : geminiPlanAccess.geminiPlanTierWords(plan.tier),
+    planTierReadAtMs: plan?.tierReadAtMs ?? 0,
+    aiPlanClient: geminiAccounts.geminiAiPlanClient(),
+    active: active?.kind ?? ""
+  }
+}
+
+function storedSourceCount(facts: Facts): int {
+  return (facts.planConnected ? 1 : 0) + (facts.oauthConnected ? 1 : 0) + (facts.keySource != "" ? 1 : 0)
+}
+
+function geminiConnectRowAction(facts: Facts, value: string): string {
+  if (facts.active != "ended-plan" && storedSourceCount(facts) < 2) {
+    return "enter"
+  }
+  if (value == "plan") {
+    return facts.planConnected && facts.active != "plan" ? "activate" : "enter"
+  }
+  if (value == "key") {
+    return facts.keySource != "" && facts.active != "api-key" ? "activate" : "enter"
+  }
+  if (value == "google") {
+    return facts.oauthConnected && facts.active != "oauth" ? "activate" : "enter"
+  }
+  return "enter"
+}
+
+function tierWithAge(facts: Facts, now: int): string {
+  const tier = facts.planTier != "" ? facts.planTier : "tier unknown"
+  return facts.planTierReadAtMs > 0 ? `${tier}, read ${healthCertCore.formatAge(now - facts.planTierReadAtMs)}` : tier
+}
+
+function planRowLabel(facts: Facts, now: int): string {
+  if (!facts.planConnected) {
+    return GEMINI_PLAN_ROW
+  }
+  const tier = tierWithAge(facts, now)
+  return geminiConnectRowAction(facts, "plan") == "activate" ? `Sign in with Google \u{2014} connected (${tier}), not active \u{b7} \u{21b5} makes it active` : `Sign in with Google \u{2014} connected (${tier}) \u{b7} \u{21b5} signs in again`
+}
+
+function envKeyName(source: string): string {
+  return source == "env-google" ? "GOOGLE_API_KEY" : "GEMINI_API_KEY"
+}
+
+function geminiConnectRows(facts: Facts, now: int): string[][] {
+  const activate = (value: string): bool => geminiConnectRowAction(facts, value) == "activate"
+  const keyRow = facts.keySource == "" ? GEMINI_KEY_ROW : activate("key") ? (facts.keySource == "stored" ? "API key \u{2014} stored, not active \u{b7} \u{21b5} makes it active" : `API key \u{2014} ${envKeyName(facts.keySource)} in the environment, not active \u{b7} \u{21b5} makes it active`) : facts.keySource == "stored" ? "API key \u{2014} connected (stored locally) \u{b7} \u{21b5} pastes a replacement" : `API key \u{2014} connected (${envKeyName(facts.keySource)} in the environment) \u{b7} \u{21b5} pastes a stored one`
+  const googleRow = facts.oauthConnected ? (activate("google") ? "Google account \u{2014} connected, not active \u{b7} \u{21b5} makes it active" : "Google account \u{2014} connected \u{b7} \u{21b5} signs in again (step 6)") : facts.clientSource == "env" ? "Google account \u{2014} the client id comes from MERCURY_GEMINI_OAUTH_CLIENT_ID \u{b7} \u{21b5} signs in (step 6)" : facts.clientSource == "stored" ? "Google account \u{2014} the client id is stored \u{b7} \u{21b5} signs in (step 6)" : "Google account \u{2014} six steps, each opens its Console page"
+  let rows = [[planRowLabel(facts, now), "plan"]]
+  if (facts.aiPlanClient) {
+    rows.push([GEMINI_AI_PLAN_ROW, "ai-plan"])
+  }
+  rows.push([keyRow, "key"])
+  rows.push([googleRow, "google"])
+  if (facts.clientSource == "stored") {
+    rows.push(["Change the stored client id (step 5 again)", "client"])
+  }
+  return rows
+}
+
+function geminiGuideOpeningStep(facts: Facts): int {
+  return facts.clientSource == "" ? 1 : 6
+}
+
+function geminiGuideTitle(step: int): string {
+  return `Connect a Google account \u{2014} step ${step} of 6`
+}
+
+function geminiGuideOpenWords(opened: string): string {
+  return opened == "opened" ? "opened in your browser" : opened == "opening" ? "opening your browser\u{2026}" : "no browser opened here \u{2014} open the address above yourself"
+}
+
+function geminiGuidePaneLines(step: int, opened: string, note: string, compact: bool): string[] {
+  const shown = geminiGuideStep(step)
+  let lines = [geminiGuideTitle(step)]
+  for (const each of STEPS) {
+    if (compact && each.number != step) {
+      continue
+    }
+    const mark = each.number < step ? "\u{2713}" : each.number == step ? "\u{203a}" : " "
+    lines.push(`${mark} ${each.number}. ${each.title}`)
+  }
+  lines.push(shown.detail)
+  if (shown.page != "") {
+    lines.push(shown.page)
+  }
+  if (shown.overviewPage != "") {
+    lines.push(`the overview page: ${shown.overviewPage}`)
+  }
+  if (shown.page != "" && opened != "") {
+    lines.push(geminiGuideOpenWords(opened))
+  }
+  if (note != "") {
+    lines.push(note)
+  }
+  return lines
+}
+
+function geminiGuideHint(step: int, field: string): string {
+  if (step == 5) {
+    return field == "secret" ? "\u{21b5} stores (secret optional) \u{b7} esc back to the id" : "\u{21b5} continues to the secret \u{b7} esc back"
+  }
+  if (step == 6) {
+    return "c copies the URL \u{b7} ESC cancels."
+  }
+  return "\u{21b5} done, next step \u{b7} o opens the page again \u{b7} esc back"
+}
+
+function geminiKeyLegLines(opened: string): string[] {
+  return [GEMINI_KEY_LEG_TITLE, opened == "opened" ? "AI Studio opened: create a key there." : opened == "opening" ? "Opening AI Studio: create a key there." : "Open AI Studio below; create a key.", GEMINI_KEY_PAGE, GEMINI_KEY_STORAGE_SENTENCE, GEMINI_KEY_BILLING_NOTE]
+}
+
+function geminiPlanLegLines(opened: string): string[] {
+  let lines = [GEMINI_PLAN_LEG_TITLE, GEMINI_PLAN_LEG_DETAIL]
+  if (opened != "") {
+    lines.push(geminiGuideOpenWords(opened))
+  }
+  return lines
+}
+
+function pressGeminiPlanGate(firstAtMs: int, presses: int, now: int): int {
+  if (firstAtMs > 0 && now - firstAtMs < GEMINI_PLAN_GATE_MS) {
+    return presses + 1 < GEMINI_PLAN_GATE_PRESSES ? presses + 1 : 0
+  }
+  return 1
+}

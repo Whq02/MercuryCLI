@@ -1,0 +1,156 @@
+const ANTIGRAVITY_OAUTH_CLIENT_ID = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
+const ANTIGRAVITY_OAUTH_CLIENT_SECRET = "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"
+const ANTIGRAVITY_OAUTH_SCOPE = "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/cclog https://www.googleapis.com/auth/experimentsandconfigs"
+const ANTIGRAVITY_CLIENT_CONTRACT_VERSION = "2.41.1"
+const ANTIGRAVITY_CLIENT_CONTRACT_CHANGELIST = "1044616450"
+const ANTIGRAVITY_CLIENT_OS = "darwin"
+const ANTIGRAVITY_CLIENT_ARCH = "arm64"
+const ANTIGRAVITY_MANIFEST_DEFAULT_BASE = "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app"
+const ANTIGRAVITY_MANIFEST_PATH = "/manifest/latest-arm64-mac.yml"
+const ANTIGRAVITY_CLIENT_CONTRACT_FILE = ".antigravity-client-contract.json"
+const ANTIGRAVITY_MANIFEST_DEADLINE_MS = 5000
+const ANTIGRAVITY_CLIENT_PEEK_EVERY_MS = 86400000
+const RECORD_MAX_BYTES = 8192
+const ANSWER_MAX_BYTES = 65536
+
+type Learned = { version: string, learnedAtMs: int, from: string }
+
+type Failure = { atMs: int, words: string }
+
+type Record = { version?: int, learned?: Learned, lastPeekAtMs?: int, lastFailure?: Failure }
+
+type Manifest = { ok: bool, version: string, from: string, words: string }
+
+function contractPath(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? ".", ANTIGRAVITY_CLIENT_CONTRACT_FILE)
+}
+
+function isVersion(value: string): bool {
+  const parts = value.split(".")
+  if (parts.length != 3) {
+    return false
+  }
+  for (const part of parts) {
+    if (part == "" || part.length > 9 || (part.length > 1 && part.startsWith("0")) || !part.split("").every(c => c >= "0" && c <= "9")) {
+      return false
+    }
+  }
+  return true
+}
+
+function readRecord(): Record uses files, shell {
+  try {
+    const path = contractPath()
+    if (files.stat(path).size > RECORD_MAX_BYTES) {
+      return {}
+    }
+    const read: Record = json.parse(files.read(path))
+    const learned = read.learned
+    return { learned: learned != null && isVersion(learned.version) ? learned : null, lastPeekAtMs: read.lastPeekAtMs, lastFailure: read.lastFailure }
+  } catch {
+    return {}
+  }
+}
+
+function writeRecord(next: Record) uses files, shell {
+  try {
+    const record: Record = { ...next, version: 1 }
+    signInLedger.publishSignInRecord(contractPath(), `${json.stringify(record)}\n`)
+  } catch (e: Denied | NotFound) {
+  }
+}
+
+function presentedVersion(): string uses files, shell {
+  const learned = readRecord().learned
+  return learned != null && nousClientContract.compareClientContractVersions(learned.version, ANTIGRAVITY_CLIENT_CONTRACT_VERSION) > 0 ? learned.version : ANTIGRAVITY_CLIENT_CONTRACT_VERSION
+}
+
+function antigravityUserAgent(): string uses files, shell {
+  return `antigravity/hub/${presentedVersion()} (aidev_client; os_type=${ANTIGRAVITY_CLIENT_OS}; arch=${ANTIGRAVITY_CLIENT_ARCH}; cl=${ANTIGRAVITY_CLIENT_CONTRACT_CHANGELIST})`
+}
+
+function manifestBase(): string uses shell {
+  let pinned = (flagRegistry.flagEnv("MERCURY_ANTIGRAVITY_MANIFEST_BASE") ?? "").trim()
+  if (!(pinned.toLowerCase().startsWith("http://") || pinned.toLowerCase().startsWith("https://"))) {
+    return ANTIGRAVITY_MANIFEST_DEFAULT_BASE
+  }
+  while (pinned.endsWith("/")) {
+    pinned = pinned.slice(0, pinned.length - 1)
+  }
+  return pinned
+}
+
+function manifestVersion(text: string): string | null {
+  for (const raw of text.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    const trimmed = line.trim()
+    if (!trimmed.startsWith("version")) {
+      continue
+    }
+    const rest = trimmed.slice(7).trim()
+    if (!rest.startsWith(":")) {
+      continue
+    }
+    let value = rest.slice(1).trim()
+    if (value.startsWith("\"") || value.startsWith("'")) {
+      const close = value.indexOf(value[0], 1)
+      if (close < 0) {
+        continue
+      }
+      const tail = value.slice(close + 1).trim()
+      if (tail != "" && !tail.startsWith("#")) {
+        continue
+      }
+      value = value.slice(1, close).trim()
+    } else {
+      const hash = value.indexOf("#")
+      value = (hash >= 0 ? value.slice(0, hash) : value).trim()
+      if (value.includes(" ") || value.includes("\t")) {
+        continue
+      }
+    }
+    return isVersion(value) ? value : null
+  }
+  return null
+}
+
+function readManifest(): Manifest uses shell, network {
+  const url = `${manifestBase()}${ANTIGRAVITY_MANIFEST_PATH}`
+  const answer = fetchDeadline.fetchWithProviderDeadline("antigravity", ANTIGRAVITY_MANIFEST_DEADLINE_MS, "GET", url, { accept: "text/yaml, text/plain;q=0.9, */*;q=0.8", "cache-control": "no-cache", "user-agent": "electron-builder" }, "")
+  if (answer.status == 0) {
+    return { ok: false, version: "", from: "", words: answer.error.includes("timed out") || answer.error.includes("did not answer") ? `timeout after ${ANTIGRAVITY_MANIFEST_DEADLINE_MS / 1000} s` : "no network" }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    return { ok: false, version: "", from: "", words: `HTTP ${answer.status}` }
+  }
+  if (answer.body.length > ANSWER_MAX_BYTES) {
+    return { ok: false, version: "", from: "", words: `the manifest ran past ${ANSWER_MAX_BYTES / 1024} KiB` }
+  }
+  const version = manifestVersion(answer.body)
+  if (version == null) {
+    return { ok: false, version: "", from: "", words: "the manifest named no three-part version" }
+  }
+  return { ok: true, version, from: url, words: "" }
+}
+
+function peekAntigravityClient() uses files, shell, network, clock {
+  if (privacyLevel.getEssentialTrafficOnlyReason() != null) {
+    return
+  }
+  const before = readRecord()
+  const at = clock.now()
+  const last = before.lastPeekAtMs
+  if (last != null && at - last >= 0 && at - last < ANTIGRAVITY_CLIENT_PEEK_EVERY_MS) {
+    return
+  }
+  const answer = readManifest()
+  const fresh = readRecord()
+  if (!answer.ok) {
+    writeRecord({ ...fresh, lastFailure: { atMs: clock.now(), words: answer.words.slice(0, 256) } })
+    return
+  }
+  const learned = fresh.learned
+  const floor = learned != null && nousClientContract.compareClientContractVersions(learned.version, ANTIGRAVITY_CLIENT_CONTRACT_VERSION) > 0 ? learned.version : ANTIGRAVITY_CLIENT_CONTRACT_VERSION
+  const newest = nousClientContract.compareClientContractVersions(answer.version, floor) > 0
+  writeRecord({ learned: newest ? { version: answer.version, learnedAtMs: clock.now(), from: answer.from } : learned, lastPeekAtMs: clock.now() })
+}

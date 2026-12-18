@@ -1,0 +1,284 @@
+const ANTIGRAVITY_CODE_ASSIST_BASES = ["https://daily-cloudcode-pa.googleapis.com", "https://daily-cloudcode-pa.sandbox.googleapis.com"]
+const ANTIGRAVITY_CODE_ASSIST_VERSION = "v1internal"
+const GEMINI_PLAN_FREE_TIER_ID = "free-tier"
+const GEMINI_PLAN_CALL_DEADLINE_MS = 15000
+const GEMINI_PLAN_ONBOARD_DEADLINE_MS = 30000
+const GEMINI_PLAN_ONBOARD_POLL_MS = 1000
+const ANSWER_MAX_BYTES = 1048576
+const ERROR_BODY_LIMIT = 600
+
+type GeminiPlanTier = { id?: string, name?: string, description?: string }
+
+type GeminiPlanIneligibleTier = { tierId?: string, reasonMessage?: string, validationUrl?: string }
+
+type GeminiPlanAccessAnswer = { currentTier?: GeminiPlanTier, paidTier?: GeminiPlanTier, allowedTiers: GeminiPlanTier[], ineligibleTiers: GeminiPlanIneligibleTier[], projectId?: string }
+
+type GeminiPlanTierFacts = { current?: GeminiPlanTier, paid?: GeminiPlanTier }
+
+type GeminiPlanRosterQuota = { remainingFraction?: float, resetTime?: string }
+
+type GeminiPlanRosterModel = { id: string, displayName?: string, supportsThinking?: bool, supportsImages?: bool, recommended?: bool, maxTokens?: int, maxOutputTokens?: int, quota?: GeminiPlanRosterQuota }
+
+type GeminiPlanRoster = { models: GeminiPlanRosterModel[], imageModelIds: string[], endpoint: string, fetchedAtMs: int }
+
+type Discovered = { projectId: string, tier: GeminiPlanTierFacts }
+
+type Called = { base: string, answer: json.Value }
+
+failure GeminiPlanHttpError { message: string, status: int, method: string }
+
+failure GeminiPlanStopped { message: string }
+
+function antigravityCodeAssistBases(): string[] uses shell {
+  let pinned = (flagRegistry.flagEnv("MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE") ?? "").trim()
+  if (pinned.toLowerCase().startsWith("http://") || pinned.toLowerCase().startsWith("https://")) {
+    while (pinned.endsWith("/")) {
+      pinned = pinned.slice(0, pinned.length - 1)
+    }
+    return [pinned]
+  }
+  return ANTIGRAVITY_CODE_ASSIST_BASES
+}
+
+function str(value: json.Value): string | null {
+  return value != null && value.kind == "string" && value.string.trim() != "" ? value.string : null
+}
+
+function tierOf(value: json.Value): GeminiPlanTier | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  return { id: str(wirecore.at(value, "id")), name: str(wirecore.at(value, "name")), description: str(wirecore.at(value, "description")) }
+}
+
+function decodeLoadCodeAssist(raw: json.Value): GeminiPlanAccessAnswer {
+  let allowed: GeminiPlanTier[] = []
+  for (const each of wirecore.list(raw, "allowedTiers")) {
+    const tier = tierOf(each)
+    if (tier != null) {
+      allowed.push(tier)
+    }
+  }
+  let ineligible: GeminiPlanIneligibleTier[] = []
+  for (const row of wirecore.list(raw, "ineligibleTiers")) {
+    if (row != null && row.kind == "map") {
+      ineligible.push({ tierId: str(wirecore.at(row, "tierId")), reasonMessage: str(wirecore.at(row, "reasonMessage")), validationUrl: str(wirecore.at(row, "validationUrl")) })
+    }
+  }
+  return { currentTier: tierOf(wirecore.at(raw, "currentTier")), paidTier: tierOf(wirecore.at(raw, "paidTier")), allowedTiers: allowed, ineligibleTiers: ineligible, projectId: str(wirecore.at(raw, "cloudaicompanionProject")) }
+}
+
+function fraction(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    const whole: float = value.int
+    return whole
+  }
+  return value.kind == "decimal" ? float(value.literal) : null
+}
+
+function quotaOf(value: json.Value): GeminiPlanRosterQuota | null {
+  const first = value != null && value.kind == "list" ? (value.list.length > 0 ? value.list[0] : null) : value
+  if (first == null || first.kind != "map") {
+    return null
+  }
+  const left = fraction(wirecore.at(first, "remainingFraction"))
+  const reset = str(wirecore.at(first, "resetTime"))
+  if (left == null && reset == null) {
+    return null
+  }
+  return { remainingFraction: left == null ? null : min(1.0, max(0.0, left ?? 0.0)), resetTime: reset }
+}
+
+function flag(value: json.Value): bool | null {
+  return value != null && value.kind == "bool" ? value.bool : null
+}
+
+function positive(value: json.Value): int | null {
+  return value != null && value.kind == "int" && value.int > 0 ? value.int : null
+}
+
+function decodeFetchAvailableModels(raw: json.Value): GeminiPlanRoster | null {
+  const table = wirecore.at(raw, "models")
+  if (raw == null || raw.kind != "map" || table == null || table.kind != "map") {
+    return null
+  }
+  let models: GeminiPlanRosterModel[] = []
+  for (const id of table.map.keys()) {
+    const row = table.map.get(id)
+    const internal = wirecore.at(row, "isInternal")
+    if (row == null || row.kind != "map" || id.trim() == "" || (internal != null && internal.kind == "bool" && internal.bool)) {
+      continue
+    }
+    const quotaInfo = wirecore.at(row, "quotaInfo")
+    models.push({ id, displayName: str(wirecore.at(row, "displayName")), supportsThinking: flag(wirecore.at(row, "supportsThinking")), supportsImages: flag(wirecore.at(row, "supportsImages")), recommended: flag(wirecore.at(row, "recommended")), maxTokens: positive(wirecore.at(row, "maxTokens")), maxOutputTokens: positive(wirecore.at(row, "maxOutputTokens")), quota: quotaOf(quotaInfo != null ? quotaInfo : wirecore.at(row, "quotaInfos")) })
+  }
+  let images: string[] = []
+  for (const id of wirecore.list(raw, "imageGenerationModelIds")) {
+    if (id != null && id.kind == "string" && id.string != "") {
+      images.push(id.string)
+    }
+  }
+  return { models, imageModelIds: images, endpoint: "", fetchedAtMs: 0 }
+}
+
+function hostOf(url: string): string {
+  const parsed = webUrl.parse(url)
+  return parsed == null ? url : parsed.port == "" ? parsed.hostname : `${parsed.hostname}:${parsed.port}`
+}
+
+function collapsed(text: string): string {
+  let out: string[] = []
+  for (const part of text.split(" ").join("\n").split("\t").join("\n").split("\r").join("\n").split("\n")) {
+    if (part != "") {
+      out.push(part)
+    }
+  }
+  return out.join(" ")
+}
+
+function codeAssistCall(accessToken: string, userAgent: string, base: string, method: string, body: string, httpMethod: string, path: string): json.Value uses shell, network fails GeminiPlanHttpError | GeminiPlanStopped {
+  const url = path != "" ? `${base}/${ANTIGRAVITY_CODE_ASSIST_VERSION}/${path}` : `${base}/${ANTIGRAVITY_CODE_ASSIST_VERSION}:${method}`
+  const answer = fetchDeadline.fetchWithProviderDeadline("gemini", GEMINI_PLAN_CALL_DEADLINE_MS, httpMethod, url, { authorization: `Bearer ${accessToken}`, "content-type": "application/json", accept: "application/json", "user-agent": userAgent }, body)
+  if (answer.status == 0) {
+    fail GeminiPlanHttpError { message: `Google's Code Assist endpoint did not answer ${method} (${hostOf(url)}): ${answer.error}`, status: 0, method }
+  }
+  if (geminiRedirect.isGoogleRedirect(answer.status)) {
+    fail GeminiPlanStopped { message: geminiRedirect.googleRedirectWords(answer.status, "MERCURY_ANTIGRAVITY_CODE_ASSIST_BASE") }
+  }
+  if (answer.status < 200 || answer.status > 299) {
+    const said = collapsed(answer.body).slice(0, ERROR_BODY_LIMIT)
+    const tail = said != "" ? `: ${said}` : ""
+    fail GeminiPlanHttpError { message: answer.status == 401 || answer.status == 403 ? `Google's Code Assist endpoint refused the sign-in at ${method} (HTTP ${answer.status})${tail}` : `Google's Code Assist endpoint answered ${method} with HTTP ${answer.status}${tail}`, status: answer.status, method }
+  }
+  if (answer.body.length > ANSWER_MAX_BYTES) {
+    fail GeminiPlanHttpError { message: `Google's Code Assist answer ran past ${ANSWER_MAX_BYTES / 1024} KiB`, status: 0, method }
+  }
+  const parsed = wirecore.parse(answer.body)
+  if (parsed == null && answer.body.trim() != "null") {
+    fail GeminiPlanHttpError { message: `Google's Code Assist endpoint answered ${method} with something other than JSON`, status: 0, method }
+  }
+  return parsed
+}
+
+function overBases(accessToken: string, userAgent: string, method: string, body: string): Called uses shell, network fails GeminiPlanHttpError | GeminiPlanStopped {
+  const bases = antigravityCodeAssistBases()
+  for (let i = 0; i < bases.length; i += 1) {
+    try {
+      return { base: bases[i], answer: codeAssistCall(accessToken, userAgent, bases[i], method, body, "POST", "") }
+    } catch (e: GeminiPlanHttpError) {
+      const transient = e.status == 0 || e.status == 429 || e.status >= 500
+      if (i == bases.length - 1 || !transient) {
+        fail GeminiPlanHttpError { message: e.message, status: e.status, method: e.method }
+      }
+    }
+  }
+  fail GeminiPlanHttpError { message: `Google's Code Assist endpoint did not answer ${method}`, status: 0, method }
+}
+
+function loadGeminiPlanAccess(accessToken: string, userAgent: string, projectId: string | null): GeminiPlanAccessAnswer uses shell, network fails GeminiPlanHttpError | GeminiPlanStopped {
+  const body = projectId != null ? `{"cloudaicompanionProject":${wirecore.quote(projectId ?? "")},"metadata":{"ideType":"ANTIGRAVITY"}}` : "{\"metadata\":{\"ideType\":\"ANTIGRAVITY\"}}"
+  return decodeLoadCodeAssist(overBases(accessToken, userAgent, "loadCodeAssist", body).answer)
+}
+
+function onboardGeminiPlanFreeTier(accessToken: string, userAgent: string) uses shell, network, clock fails GeminiPlanHttpError | GeminiPlanStopped {
+  const deadline = clock.now() + GEMINI_PLAN_ONBOARD_DEADLINE_MS
+  const first = overBases(accessToken, userAgent, "onboardUser", `{"tierId":"${GEMINI_PLAN_FREE_TIER_ID}","metadata":{"ideType":"ANTIGRAVITY"}}`)
+  let operation = first.answer
+  while (true) {
+    const done = wirecore.at(operation, "done")
+    if (done != null && done.kind == "bool" && done.bool) {
+      const failure = wirecore.at(operation, "error")
+      if (failure != null && failure.kind == "map") {
+        fail GeminiPlanStopped { message: `Google could not provision the free tier: ${str(wirecore.at(failure, "message")) ?? json.stringify(failure)}` }
+      }
+      const response = wirecore.at(operation, "response")
+      if (response == null || response.kind != "map") {
+        fail GeminiPlanStopped { message: "Google answered the free-tier provisioning without a result" }
+      }
+      return
+    }
+    const remaining = deadline - clock.now()
+    if (remaining <= 0) {
+      fail GeminiPlanStopped { message: `Google's free-tier provisioning did not finish within ${GEMINI_PLAN_ONBOARD_DEADLINE_MS / 1000} s \u{2014} sign in again in a moment` }
+    }
+    clock.sleep(min(GEMINI_PLAN_ONBOARD_POLL_MS, remaining))
+    const name = str(wirecore.at(operation, "name"))
+    if (name == null) {
+      fail GeminiPlanStopped { message: "Google answered the free-tier provisioning without an operation name" }
+    }
+    operation = codeAssistCall(accessToken, userAgent, first.base, "onboardUser operation", "", "GET", name ?? "")
+  }
+}
+
+function ineligibility(answer: GeminiPlanAccessAnswer): string | null {
+  if (answer.allowedTiers.some(t => t.id == GEMINI_PLAN_FREE_TIER_ID)) {
+    return null
+  }
+  for (const t of answer.ineligibleTiers) {
+    const reason = t.reasonMessage
+    if (t.tierId == GEMINI_PLAN_FREE_TIER_ID && reason != null) {
+      const url = t.validationUrl
+      return url != null ? `${reason} \u{2014} ${url}` : reason
+    }
+  }
+  return null
+}
+
+function discoverGeminiPlan(accessToken: string, userAgent: string): Discovered uses shell, network, clock fails GeminiPlanHttpError | GeminiPlanStopped {
+  let answer = loadGeminiPlanAccess(accessToken, userAgent, null)
+  if (answer.paidTier == null && answer.projectId != null) {
+    answer = loadGeminiPlanAccess(accessToken, userAgent, answer.projectId)
+  }
+  const refused = ineligibility(answer)
+  if (refused != null) {
+    fail GeminiPlanStopped { message: refused }
+  }
+  if (answer.currentTier == null) {
+    onboardGeminiPlanFreeTier(accessToken, userAgent)
+    answer = loadGeminiPlanAccess(accessToken, userAgent, null)
+    if (answer.paidTier == null && answer.projectId != null) {
+      answer = loadGeminiPlanAccess(accessToken, userAgent, answer.projectId)
+    }
+  }
+  const projectId = answer.projectId
+  if (projectId == null) {
+    fail GeminiPlanStopped { message: "Google named no Code Assist project for this account \u{2014} sign in again, or use an API key" }
+  }
+  return { projectId, tier: { current: answer.currentTier, paid: answer.paidTier } }
+}
+
+function fetchGeminiPlanRoster(accessToken: string, userAgent: string, now: int): GeminiPlanRoster uses shell, network fails GeminiPlanHttpError | GeminiPlanStopped {
+  const called = overBases(accessToken, userAgent, "fetchAvailableModels", "{}")
+  const decoded = decodeFetchAvailableModels(called.answer)
+  if (decoded == null) {
+    fail GeminiPlanStopped { message: "Google answered the model roster without a models table" }
+  }
+  return { ...decoded, endpoint: called.base, fetchedAtMs: now }
+}
+
+function geminiPlanTierWords(tier: GeminiPlanTierFacts | null): string {
+  if (tier == null) {
+    return "tier unknown"
+  }
+  const paid = tier.paid
+  if (paid != null && paid.name != null) {
+    return paid.name ?? ""
+  }
+  if (paid != null && paid.id != null) {
+    return paid.id ?? ""
+  }
+  const id = tier.current?.id
+  if (id == GEMINI_PLAN_FREE_TIER_ID) {
+    return "free"
+  }
+  if (id == "standard-tier") {
+    return "a Code Assist licence"
+  }
+  if (id == "legacy-tier") {
+    return "a Code Assist licence (legacy)"
+  }
+  return tier.current?.name ?? id ?? "tier unknown"
+}

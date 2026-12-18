@@ -39,6 +39,38 @@ type Shot = {
 
 let legRows: Map<string, string[][]> = new Map()
 
+type Guide = { step: int, note: string, field: string, clientId: string, back: string, gateAt: int, gatePresses: int }
+
+type Entered = { flow: Flow, guide: Guide, pressed: settingsPopup.Pressed }
+
+let guide: Guide = { step: 1, note: "", field: "id", clientId: "", back: "step4", gateAt: 0, gatePresses: 0 }
+
+door function geminiClientId(clientId: string) {
+  guide.clientId = clientId
+}
+
+door function guideBack(step: int, note: string) {
+  const entered = entering(flow, guide, step, note)
+  flow = { ...entered.flow, page: "" }
+  guide = entered.guide
+}
+
+door function guideNote(note: string) {
+  flow = { ...flow, level: "guide", note }
+}
+
+door function guideShot(): Guide {
+  return guide
+}
+
+function entering(f: Flow, g: Guide, step: int, note: string): Entered {
+  if (step == 6) {
+    return { flow: { ...f, level: "card", pending: "browser", way: "google", lines: [], status: -1, field: "", note: "" }, guide: { ...g, step, note, field: "id" }, pressed: { position: 0, run: START_LINE } }
+  }
+  const page = step <= 4 ? geminiConnectGuide.geminiGuideStep(step).page : ""
+  return { flow: { ...f, level: "guide", field: step == 5 ? g.clientId : "", note: "", page, opened: "" }, guide: { ...g, step, note, field: "id" }, pressed: pageRun(page) }
+}
+
 door function legged(name: string, rows: string[][]) {
   legRows.set(name, rows)
 }
@@ -69,6 +101,9 @@ function ported(name: string, way: string): string {
   if (way == "key" || way == "coding" || way == "general") {
     return ""
   }
+  if (name == "gemini" && (way == "plan" || way == "google" || way == "google6" || way == "client" || way.startsWith("activate:"))) {
+    return ""
+  }
   if ((way == "claudeai" && name == "anthropic") || (way == "subscription" && name == "openai") || ((way == "browser" || way == "headless") && name == "openrouter") || (way == "device" && deviceRuns.offers(name)) || (name == "moonshot" && way == "region")) {
     return ""
   }
@@ -80,7 +115,7 @@ function waitsFor(name: string, way: string): string {
     return `src/models/sign-in/slot/${way.slice(8)}/signIn.ts`
   }
   if (name == "gemini") {
-    return way == "agy" ? "src/models/sign-in/agy-connect/agyConnectRow.ts" : "src/models/roads/gemini/geminiLogin.ts"
+    return way == "agy" ? "src/models/sign-in/agy-connect/agyConnectRow.ts" : "src/models/roads/gemini/geminiAiPlan.ts"
   }
   if (name == "nous") {
     return "src/models/roads/nous/nousOauth.ts"
@@ -229,7 +264,7 @@ door function asked(): Asked {
 }
 
 door function wanted(): Wanted {
-  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: flow.pending == "key" || flow.pending == "stored" ? flow.field : "", plan: flow.way }
+  const want: Wanted = { way: flow.running ? "" : flow.pending, id: flow.id, name: flow.name, key: flow.pending == "key" || flow.pending == "stored" || flow.pending == "client" ? flow.field : "", plan: flow.pending == "client" ? guide.clientId : flow.way }
   if (want.way == "stored") {
     flow = { ...flow, pending: "", running: true }
     return want
@@ -287,6 +322,14 @@ door function pageWanted(): string {
 
 door function pageOpened(page: string) {
   flow.opened = page
+}
+
+door function pageMissed(page: string) {
+  flow.opened = `failed:${page}`
+}
+
+function openedWord(opened: string, page: string): string {
+  return opened == page ? "opened" : opened == `failed:${page}` ? "failed" : "opening"
 }
 
 function storesOf(name: string): string {
@@ -352,7 +395,7 @@ door function changed(): string {
 }
 
 door function shot(): Shot {
-  const masked = flow.level == "key" || (flow.level == "card" && flow.id == "anthropic")
+  const masked = flow.level == "key" || (flow.level == "card" && (flow.id == "anthropic" || flow.id == "gemini"))
   return {
     opened: flow.opened, receipt: flow.receipt, level: flow.level, name: flow.name, id: flow.id, filter: flow.filter, searching: flow.searching, cursor: flow.cursor, offset: flow.offset, leg: flow.leg, way: flow.way,
     lines: [...flow.lines], offered: flow.offered, typed: masked ? maskLine(flow.field) : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states, slots: flow.slots.get(flow.id) ?? [], regionLine: flow.regionLine, arms: legRows.get(flow.name) ?? armsOf(flow.name)
@@ -460,10 +503,28 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
         flow = { ...flow, pending: "switch", way, note: "" }
         return { position: 0, run: START_LINE }
       }
+      if (flow.name == "gemini" && way != "plan") {
+        guide = { ...guide, gateAt: 0, gatePresses: 0 }
+      }
+      if (flow.name == "gemini" && way.startsWith("activate:")) {
+        flow = { ...flow, pending: "switch", way: way.slice(9), note: "" }
+        return { position: 0, run: START_LINE }
+      }
       const missing = ported(flow.name, way)
       if (missing != "") {
         flow.note = missing
         return { position: 0 }
+      }
+      if (flow.name == "gemini" && (way == "google" || way == "google6" || way == "client")) {
+        const entered = entering(flow, { ...guide, back: way == "client" ? "choice" : "step4" }, way == "google" ? 1 : way == "google6" ? 6 : 5, "")
+        flow = entered.flow
+        guide = entered.guide
+        return entered.pressed
+      }
+      if (flow.name == "gemini" && way == "key") {
+        const page = geminiConnectGuide.GEMINI_KEY_PAGE
+        flow = { ...flow, level: "key", way, field: "", note: "", page, opened: "" }
+        return pageRun(page)
       }
       if (way == "key" || way == "coding" || way == "general") {
         const page = keyPageOf(flow.name)
@@ -473,6 +534,17 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
       if (flow.running) {
         flow.note = BUSY
         return { position: 0 }
+      }
+      if (flow.name == "gemini" && way == "plan") {
+        const presses = geminiConnectGuide.pressGeminiPlanGate(guide.gateAt, guide.gatePresses, now)
+        if (presses != 0) {
+          guide = { ...guide, gateAt: presses == 1 ? now : guide.gateAt, gatePresses: presses }
+          flow.note = geminiConnectGuide.GEMINI_PLAN_GATE_LINE
+          return { position: 0 }
+        }
+        guide = { ...guide, gateAt: 0, gatePresses: 0 }
+        flow = { ...flow, level: "card", pending: "browser", way: "plan", lines: [], status: -1, field: "", note: "" }
+        return { position: 0, run: START_LINE }
       }
       if (way == "region") {
         flow = { ...flow, level: "region", leg: moonshotAccounts.KIMI_REGIONS.indexOf(flow.regionHeld) < 0 ? 0 : moonshotAccounts.KIMI_REGIONS.indexOf(flow.regionHeld), note: "" }
@@ -520,6 +592,73 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
     }
     if (erase || typed != "") {
       flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
+    }
+    return { position: 0 }
+  }
+  if (flow.level == "guide") {
+    if (guide.step == 5) {
+      if (key.name == "escape") {
+        if (guide.field == "secret") {
+          guide.field = "id"
+          flow = { ...flow, field: guide.clientId, note: "" }
+          return { position: 0 }
+        }
+        if (guide.back == "choice") {
+          flow = { ...flow, level: "legs", field: "", note: "" }
+          return { position: 0 }
+        }
+        const back = entering(flow, guide, 4, "")
+        flow = back.flow
+        guide = back.guide
+        return back.pressed
+      }
+      if (key.name == "enter") {
+        if (guide.field == "id") {
+          const value = flow.field.trim()
+          if (value == "") {
+            flow.note = "The client id is required (the secret is optional for Desktop clients)."
+            return { position: 0 }
+          }
+          guide = { ...guide, clientId: value, field: "secret" }
+          flow = { ...flow, field: "", note: "" }
+          return { position: 0 }
+        }
+        if (flow.running) {
+          flow.note = BUSY
+          return { position: 0 }
+        }
+        flow = { ...flow, pending: "client", note: "" }
+        return { position: 0, run: START_LINE }
+      }
+      if (erase || typed != "") {
+        flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
+      }
+      return { position: 0 }
+    }
+    if (key.name == "escape") {
+      if (guide.step <= 1) {
+        flow = { ...flow, level: "legs", field: "", note: "" }
+        return { position: 0 }
+      }
+      const back = entering(flow, guide, guide.step - 1, "")
+      flow = back.flow
+      guide = back.guide
+      return back.pressed
+    }
+    if (key.name == "enter") {
+      if (flow.running) {
+        flow.note = BUSY
+        return { position: 0 }
+      }
+      const next = entering(flow, guide.step == 4 ? { ...guide, back: "step4" } : guide, guide.step + 1, "")
+      flow = next.flow
+      guide = next.guide
+      return next.pressed
+    }
+    if (typed == "o") {
+      const page = geminiConnectGuide.geminiGuideStep(guide.step).page
+      flow = { ...flow, page, opened: "" }
+      return pageRun(page)
     }
     return { position: 0 }
   }
@@ -584,7 +723,7 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
     return { position: 0 }
   }
   if (key.name == "escape") {
-    const stopped = flow.id == "openrouter" && (flow.way == "browser" || flow.way == "headless") ? openrouterLogin.OPENROUTER_CONNECT_STOPPED_RECEIPT : flow.id != "openai" ? "" : flow.way == "browser" ? openaiLogin.OPENAI_CONNECT_STOPPED_RECEIPT : flow.way == "device" ? openaiLogin.OPENAI_DEVICE_STOPPED_RECEIPT : ""
+    const stopped = flow.id == "gemini" && flow.way == "browser" ? geminiLogin.GEMINI_CONNECT_STOPPED_RECEIPT : flow.id == "openrouter" && (flow.way == "browser" || flow.way == "headless") ? openrouterLogin.OPENROUTER_CONNECT_STOPPED_RECEIPT : flow.id != "openai" ? "" : flow.way == "browser" ? openaiLogin.OPENAI_CONNECT_STOPPED_RECEIPT : flow.way == "device" ? openaiLogin.OPENAI_DEVICE_STOPPED_RECEIPT : ""
     flow = stopped == "" ? { ...flow, cancel: true, next: "", level: home, field: "", note: "" } : { ...flow, cancel: true, next: "", level: "receipt", receipt: stopped, field: "", note: "" }
     return { position: 0 }
   }
@@ -673,6 +812,21 @@ function plainWrapped(mut rows: string[], text: string, inner: int, pad: string)
   }
 }
 
+function geminiRow(rows: string[], said: string, first: bool, inner: int, pad: string, tok: mercuryTokens.Tokens): string[] {
+  let out = rows
+  if (first) {
+    out.push(pad + color.bold(wrap.clip(said, inner, "\u{2026}"), tok.accent))
+  } else if (said.startsWith("\u{203a} ")) {
+    out.push(pad + style.paint(wrap.clip(said, inner, "\u{2026}"), { ...style.plain(), bold: true }))
+  } else if (said.startsWith("\u{2713} ")) {
+    out.push(pad + color.paint(wrap.clip(said, inner, "\u{2026}"), tok.success))
+  } else {
+    const ink = said.startsWith("  ") || said == "If nothing opened, visit:" || said == "opened in your browser" || said == "opening your browser\u{2026}" ? tok.textMuted : said.startsWith("https://") || said.startsWith("http://") || said.startsWith("the overview page: ") ? tok.info : said.startsWith("loopback listener unavailable") || said.startsWith("no browser opened here") || said.startsWith("Google refused") ? tok.warning : tok.textSecondary
+    wrapped(out, said, inner, pad, ink)
+  }
+  return out
+}
+
 function chatgptInk(said: string, tok: mercuryTokens.Tokens): int {
   if (said.startsWith("https://") || said.startsWith("http://")) {
     return tok.info
@@ -700,6 +854,9 @@ function wrapped(mut rows: string[], text: string, inner: int, pad: string, ink:
 }
 
 function keyLines(view: Shot): string[] {
+  if (view.name == "gemini") {
+    return geminiConnectGuide.geminiKeyLegLines(openedWord(view.opened, geminiConnectGuide.GEMINI_KEY_PAGE))
+  }
   const card = loginFamilyRows.cardOf(view.name)
   if (view.name == "openai") {
     return [view.opened != "" ? `platform.openai.com/api-keys is open in your browser: sign in, API Keys, create, paste it here.` : loginFamilyRows.keyPageLine("openai"), "Paste your OpenAI API key. Stored auth-scoped (mode 600), never logged; an OPENAI_API_KEY env var always wins over the store."]
@@ -740,10 +897,14 @@ function keyCard(mut rows: string[], view: Shot, inner: int, tok: mercuryTokens.
   for (let i = 0; i < lines.length; i += 1) {
     if (i == 0 && padded) {
       rows.push(pad + color.bold(wrap.clip(lines[0], inner - 2, "\u{2026}"), tok.accent))
+    } else if (view.name == "gemini") {
+      wrapped(rows, lines[i], inner - 2, pad, lines[i].startsWith("https://") ? tok.info : tok.textSecondary)
     } else {
       plainWrapped(rows, lines[i], inner - 2, pad)
     }
-    rows.push("")
+    if (view.name != "gemini" || i == lines.length - 1) {
+      rows.push("")
+    }
   }
   rows.push(pad + keyField("Key: ", view.typed, inner - 2, !view.running))
   rows.push("")
@@ -912,11 +1073,12 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
         rows.push(clickable(pad + "  " + color.paint(part.trimEnd(), i == view.leg ? tok.textPrimary : tok.textSecondary), i))
       }
     }
-    if (view.note != "") {
+    if (view.note != "" && view.note != geminiConnectGuide.GEMINI_PLAN_GATE_LINE) {
       rows.push("")
       wrapped(rows, view.note, inner - 2, pad, tok.warning)
     }
-    return { rows, line: "", hint: view.name == "anthropic" || view.name == "openai" ? LOGINS_PICK_HINT : KEY_CARD_HINT }
+    const legsHint = view.name == "anthropic" || view.name == "openai" ? LOGINS_PICK_HINT : KEY_CARD_HINT
+    return view.note == geminiConnectGuide.GEMINI_PLAN_GATE_LINE ? { rows, line: "", hint: legsHint, warning: view.note } : { rows, line: "", hint: legsHint }
   }
   if (view.level == "region") {
     rows.push(" " + color.bold(wrap.clip("Connect Kimi \u{2014} which deployment holds your account?", inner - 2, "\u{2026}"), tok.accent))
@@ -932,6 +1094,28 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   if (view.level == "key") {
     keyCard(rows, view, inner, tok)
     return { rows, line: "", hint: KEY_CARD_HINT }
+  }
+  if (view.level == "guide") {
+    const g = guideShot()
+    const step = geminiConnectGuide.geminiGuideStep(g.step)
+    const lines = geminiConnectGuide.geminiGuidePaneLines(g.step, step.page != "" ? openedWord(view.opened, step.page) : "", g.note, geometry.compact)
+    for (let i = 0; i < lines.length; i += 1) {
+      rows = geminiRow(rows, lines[i], i == 0, inner - 2, " ", tok)
+    }
+    if (g.step == 5) {
+      wrapped(rows, geminiAccounts.GEMINI_CLIENT_STORED_UNVERIFIED_NOTE, inner - 2, " ", tok.textSecondary)
+      if (g.field == "id") {
+        rows.push(" " + keyField("Client id: ", view.typed, inner - 2, true))
+      } else {
+        rows.push(" Client id: " + color.paint(g.clientId, tok.success) + " \u{2713}")
+        rows.push(" " + keyField("Client secret (optional, \u{21b5} skips): ", repeat("*", view.typed.length).join(""), inner - 2, true))
+      }
+    }
+    if (view.note != "") {
+      wrapped(rows, view.note, inner - 2, " ", tok.warning)
+    }
+    rows.push(" " + color.paint(geminiConnectGuide.geminiGuideHint(g.step, g.field), tok.textMuted))
+    return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
   }
   if (view.level == "slot" && slotStarts(view.name)) {
     slotCardRows(rows, geometry, view.typed, view.leg, tok)
@@ -966,6 +1150,17 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     said.push("")
     said.push(color.paint(CONTINUE, tok.textMuted))
     return { rows: said.slice(max(0, said.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
+  }
+  if (view.id == "gemini" && view.way == "browser") {
+    for (let i = 0; i < view.lines.length; i += 1) {
+      rows = geminiRow(rows, view.lines[i], i == 0, inner - 2, " ", tok)
+    }
+    const exchanging = view.lines.length > 0 && view.lines[view.lines.length - 1].startsWith("Exchanging the authorization code")
+    if (!exchanging && view.offered != "") {
+      rows.push(" " + field("or paste the redirected URL: ", view.typed, inner - 1, tok))
+    }
+    rows.push(" " + color.paint(geminiConnectGuide.geminiGuideHint(6, ""), tok.textMuted))
+    return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
   }
   const spaced = view.way == "device" && (view.id == "nous" || view.id == "meta" || view.id == "orcarouter" || view.id == "xai")
   const coded = view.way == "device" && (view.id == "moonshot" || view.id == "huggingface")
