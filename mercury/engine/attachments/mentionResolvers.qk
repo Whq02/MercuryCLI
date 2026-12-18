@@ -1,0 +1,61 @@
+const DIRECTORY_MENTION_ENTRIES = 1000
+
+function networkPath(path: string): bool {
+  return path.startsWith("\\\\") || path.startsWith("//")
+}
+
+function directoryMention(seat: string, path: string): contextCapsule.Raw[] uses files, shell {
+  let entries: files.Entry[] = []
+  try {
+    entries = files.list(path)
+  } catch (e: NotFound) {
+    return []
+  } catch (e: Denied) {
+    return [fileAttachments.mentionReadFailed(seat, path, "permission denied")]
+  }
+  let lines: string[] = []
+  for (let i = 0; i < entries.length && i < DIRECTORY_MENTION_ENTRIES; i += 1) {
+    lines.push(entries[i].name)
+  }
+  if (entries.length > lines.length) {
+    lines.push(prompts.directoryMore(entries.length - lines.length))
+  }
+  const content = lines.join("\n")
+  const input = `{"command":${json.stringify(`ls ${shellQuote.quoteOne(path)}`)},"description":${json.stringify(prompts.listsFilesIn(path))}}`
+  const blocks = [attachmentText.reminder(prompts.mercuryRan(bash.BASH_TOOL_NAME, input)), attachmentText.reminder(prompts.toolReturned(bash.BASH_TOOL_NAME, content == "" ? prompts.noOutput("Bash") : content))]
+  return [{ type: "directory", text: blocks.join(""), fields: wirecore.parse(json.stringify({ path, content, displayPath: fileAttachments.displayOf(seat, path) })), blocks }]
+}
+
+function readMention(seat: string, path: string, range: mentions.AtMentionedFileLines) : contextCapsule.Raw[] uses files, shell, clock, random {
+  const context = permissionDoor.toolPermissionContext()
+  if (fileReadDenied.isFileReadDenied(path, context)) {
+    if (!fileAttachments.standing(path)) {
+      return []
+    }
+    const denied = fileAttachments.mentionDeniedByRule(seat, path, context)
+    return denied == null ? [] : [denied]
+  }
+  const stats = files.stat(path) catch (e: NotFound | Denied) {
+    return []
+  }
+  if (stats.kind == "folder") {
+    return directoryMention(seat, path)
+  }
+  const lineStart = range.lineStart
+  const lineEnd = range.lineEnd
+  const limit: int | null = lineStart != null && lineEnd != null ? lineEnd - lineStart + 1 : null
+  const row = fileAttachments.generateFileAttachment(seat, path, lineStart, limit)
+  return row == null ? [] : [row]
+}
+
+function processAtMentionedFiles(input: string, seat: string): contextCapsule.Raw[] uses files, shell, clock, random {
+  let out: contextCapsule.Raw[] = []
+  for (const word of mentions.extractAtMentionedFiles(input)) {
+    const range = mentions.parseAtMentionedFileLines(word)
+    const path = filesPath.expandPath(range.filename, filesCwd.getCwd(seat))
+    if (!networkPath(range.filename) && !networkPath(path)) {
+      out = out.concat(readMention(seat, path, range))
+    }
+  }
+  return out
+}

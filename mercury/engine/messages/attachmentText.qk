@@ -119,6 +119,9 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
       return reminder(wirecore.text(fields, "body"))
     case "date_change":
       return reminder(prompts.dateChange(wirecore.text(fields, "newDate")))
+    case "dropped_image_file":
+      const unread = wirecore.text(fields, "unread")
+      return reminder(unread == "" ? prompts.droppedImageMention(wirecore.text(fields, "filename"), wirecore.text(fields, "reason")) : prompts.droppedUnreadMention(wirecore.text(fields, "filename"), wirecore.text(fields, "reason"), unread == "retry", namesRead.READ_TOOL_NAME))
     case "edited_text_file":
       return reminder(prompts.editedTextFile(wirecore.text(fields, "filename"), wirecore.text(fields, "snippet")))
   }

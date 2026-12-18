@@ -1,0 +1,149 @@
+type AtMentionedFileLines = { filename: string, lineStart: int | null, lineEnd: int | null }
+
+type ParsedMentions = { files: string[], agents: string[], resources: string[] }
+
+function isSpace(c: string): bool {
+  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\u{b}" || c == "\u{c}"
+}
+
+function isWord(c: string): bool {
+  return c >= "a" && c <= "z" || c >= "A" && c <= "Z" || c >= "0" && c <= "9" || c == "_"
+}
+
+function trimNonWordEnd(word: string): string {
+  let end = word.length
+  while (end > 0 && !isWord(word[end - 1])) {
+    end -= 1
+  }
+  return word.slice(0, end)
+}
+
+function unique(items: string[]): string[] {
+  let out: string[] = []
+  for (const item of items) {
+    if (!out.includes(item)) {
+      out.push(item)
+    }
+  }
+  return out
+}
+
+function atStarts(content: string): int[] {
+  let starts: int[] = []
+  for (let i = 0; i < content.length; i += 1) {
+    if (content[i] == "@" && (i == 0 || isSpace(content[i - 1]))) {
+      starts.push(i + 1)
+    }
+  }
+  return starts
+}
+
+function agentWord(name: string): bool {
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name[i]
+    if (!isWord(c) && c != ":" && c != "." && c != "@" && c != "-") {
+      return false
+    }
+  }
+  return name != ""
+}
+
+function parseMentions(content: string): ParsedMentions {
+  let quotedFiles: string[] = []
+  let quotedAgents: string[] = []
+  let words: string[] = []
+  for (const start of atStarts(content)) {
+    if (start < content.length && content[start] == "\"") {
+      const close = content.indexOf("\"", start + 1)
+      if (close > start + 1) {
+        const inner = content.slice(start + 1, close)
+        if (inner.endsWith(" (agent)")) {
+          const name = inner.slice(0, inner.length - " (agent)".length)
+          if (agentWord(name)) {
+            quotedAgents.push(name)
+          }
+        } else {
+          quotedFiles.push(inner)
+        }
+      }
+    }
+    let end = start
+    while (end < content.length && !isSpace(content[end])) {
+      end += 1
+    }
+    if (end > start) {
+      const word = trimNonWordEnd(content.slice(start, end))
+      if (word != "") {
+        words.push(word)
+      }
+    }
+  }
+  const plainFiles = words.filter(word => !word.startsWith("\""))
+  let plainAgents: string[] = []
+  for (const word of words) {
+    if (word.startsWith("agent-")) {
+      let end = 6
+      while (end < word.length && (isWord(word[end]) || word[end] == ":" || word[end] == "." || word[end] == "@" || word[end] == "-")) {
+        end += 1
+      }
+      if (end > 6) {
+        plainAgents.push(word.slice(0, end))
+      }
+    }
+  }
+  const resources = words.filter(word => word.indexOf(":") > 0 && word.indexOf(":") < word.length - 1)
+  return { files: unique([...quotedFiles, ...plainFiles]), agents: unique([...quotedAgents, ...plainAgents]), resources: unique(resources) }
+}
+
+function extractAtMentionedFiles(content: string): string[] {
+  return parseMentions(content).files
+}
+
+function extractMcpResourceMentions(content: string): string[] {
+  return parseMentions(content).resources
+}
+
+function extractAgentMentions(content: string): string[] {
+  return parseMentions(content).agents
+}
+
+function digitsAt(textIn: string, at: int): int {
+  let end = at
+  while (end < textIn.length && textIn[end] >= "0" && textIn[end] <= "9") {
+    end += 1
+  }
+  return end
+}
+
+function parseAtMentionedFileLines(mention: string): AtMentionedFileLines {
+  const hash = mention.indexOf("#")
+  if (hash == 0) {
+    return { filename: mention, lineStart: null, lineEnd: null }
+  }
+  if (hash < 0) {
+    return { filename: mention, lineStart: null, lineEnd: null }
+  }
+  const filename = mention.slice(0, hash)
+  const rest = mention.slice(hash)
+  if (rest.startsWith("#L")) {
+    const startEnd = digitsAt(rest, 2)
+    if (startEnd > 2) {
+      const lineStart = int.parse(rest.slice(2, startEnd)) ?? 0
+      let lineEnd = lineStart
+      let at = startEnd
+      if (at < rest.length && rest[at] == "-") {
+        const endEnd = digitsAt(rest, at + 1)
+        if (endEnd > at + 1) {
+          lineEnd = max(lineStart, int.parse(rest.slice(at + 1, endEnd)) ?? lineStart)
+          at = endEnd
+        }
+      }
+      const tail = rest.slice(at)
+      if (tail == "" || tail.startsWith("#") && tail.indexOf("#", 1) < 0) {
+        return { filename, lineStart, lineEnd }
+      }
+      return { filename: mention, lineStart: null, lineEnd: null }
+    }
+  }
+  return rest.indexOf("#", 1) < 0 ? { filename, lineStart: null, lineEnd: null } : { filename: mention, lineStart: null, lineEnd: null }
+}

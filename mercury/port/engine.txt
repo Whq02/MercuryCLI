@@ -120,3 +120,6 @@ src/engine/requests/apiErrorPrefix.ts -> mercury/engine/requests/apiErrorPrefix.
 src/engine/requests/retryAfter.ts -> mercury/engine/requests/retryAfter.qk
 src/engine/requests/recoveryBudget.ts -> mercury/engine/requests/recoveryBudget.qk
 src/engine/requests/retryJitter.ts -> mercury/engine/requests/withRetry.qk (folded: spread)
+src/engine/attachment-shapes/mentions.ts -> mercury/engine/attachment-shapes/mentions.qk
+src/engine/attachments/mentionResolvers.ts -> mercury/engine/attachments/mentionResolvers.qk
+src/engine/attachment-shapes/fileReadDenied.ts -> mercury/engine/attachment-shapes/fileReadDenied.qk

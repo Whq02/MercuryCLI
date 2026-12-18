@@ -1,4 +1,4 @@
-type Raw = { type: string, text: string, fields: json.Value }
+type Raw = { type: string, text: string, fields: json.Value, blocks?: string[] }
 
 type Prior = { digest: string, refs: string[] }
 
@@ -115,7 +115,10 @@ function foldAttachmentsIntoCapsule(attachments: Raw[], history: dialog.Turn[], 
       }
       const at = sections.length - 1
       sections[at].kinds.push(attachments[index].type)
-      sections[at].content.push(capsuleBody(attachments[index].text))
+      const blocks = attachments[index].blocks ?? [attachments[index].text]
+      for (const block of blocks) {
+        sections[at].content.push(capsuleBody(block))
+      }
       const ref = workingRefOf(attachments[index])
       if (ref != null) {
         workingSet.push(ref)
