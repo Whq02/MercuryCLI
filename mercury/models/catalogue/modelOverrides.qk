@@ -23,13 +23,13 @@ const RECORDED: Recorded[] = [
   { route: "melious", has: model => meliousCatalogue.meliousListedModel(model) != null },
   { route: "cerebras", has: model => cerebrasPins.cerebrasDisplayPin(model) != null },
   { route: "fireworks", has: model => fireworksPins.fireworksDisplayPin(model) != null },
-  { route: "bedrock", has: model => bedrockPins.bedrockDisplayPin(model) != null }
+  { route: "bedrock", has: model => bedrockPins.bedrockDisplayPin(model) != null },
+  { route: "gemini", has: model => geminiPins.geminiPricePin(model) != null },
+  { route: "huggingface", has: model => huggingfacePins.huggingfaceDisplayPin(model.startsWith("huggingface/") ? model.slice(12) : model) != null },
+  { route: "qwen", has: model => qwenPins.qwenDisplayPin(model) != null }
 ]
 
 const AWAITED = [
-  ["gemini", "geminiPins.geminiPricePin"],
-  ["huggingface", "huggingfacePins.huggingfaceDisplayPin"],
-  ["qwen", "qwenPins.qwenDisplayPin"],
   ["orcarouter", "orcarouterCatalogue.orcarouterListedModel"],
   ["devin", "devinCatalogue.devinListedModel"]
 ]
