@@ -682,7 +682,7 @@ function executePipeline(run: Run, metadata: Map<string, json.Value>): json.Valu
   record.set("pipelineHash", hashed)
   record.set("document", run.loaded.document)
   record.set("expandedDocument", run.expanded)
-  record.set("startedAt", mediaRuntime.now())
+  record.set("startedAt", dates.iso(clock.now()))
   record.set("status", "running")
   if (run.step != null) {
     record.set("fromStep", run.step ?? "")
@@ -699,7 +699,7 @@ function executePipeline(run: Run, metadata: Map<string, json.Value>): json.Valu
   let failure = ""
   for (let index = 0; index < steps.length && failure == ""; index += 1) {
     const step = steps[index]
-    let noted: StepNote = { startedAt: mediaRuntime.now(), ticks: clock.ticks(), inputHash: "", settings: map(new Map()) }
+    let noted: StepNote = { startedAt: dates.iso(clock.now()), ticks: clock.ticks(), inputHash: "", settings: map(new Map()) }
     const outcome = catch ranStep(run, metadata, step, index, from, previous, config, outputs, recordPath, noted)
     if (outcome.ok) {
       last = outcome.value
@@ -719,7 +719,7 @@ function executePipeline(run: Run, metadata: Map<string, json.Value>): json.Valu
       row.set("model", at(noted.settings, "model"))
       row.set("seed", at(noted.settings, "seed"))
       row.set("startedAt", noted.startedAt)
-      row.set("finishedAt", mediaRuntime.now())
+      row.set("finishedAt", dates.iso(clock.now()))
       row.set("wallSeconds", seconds(noted.ticks))
       row.set("error", failure)
       stepRows.push(map(row))
@@ -740,7 +740,7 @@ function executePipeline(run: Run, metadata: Map<string, json.Value>): json.Valu
     record.set("status", mediaRuntime.aborted(run.d) ? "cancelled" : "failed")
     record.set("error", failure)
   }
-  record.set("finishedAt", mediaRuntime.now())
+  record.set("finishedAt", dates.iso(clock.now()))
   record.set("wallSeconds", seconds(started))
   mediaConfig.writeJson(recordPath, map(record))
   if (failure != "") {
@@ -828,7 +828,7 @@ function ranStep(run: Run, metadata: Map<string, json.Value>, step: json.Value, 
     let row = copy(old)
     row.set("status", "reused")
     row.set("startedAt", startedAt)
-    row.set("finishedAt", mediaRuntime.now())
+    row.set("finishedAt", dates.iso(clock.now()))
     row.set("wallSeconds", seconds(ticks))
     row.set("reusedFrom", previous?.path ?? "")
     return map(row)
@@ -874,7 +874,7 @@ function ranStep(run: Run, metadata: Map<string, json.Value>, step: json.Value, 
   row.set("outputs", done.outputs)
   row.set("files", { kind: "list", list: kept })
   row.set("startedAt", startedAt)
-  row.set("finishedAt", mediaRuntime.now())
+  row.set("finishedAt", dates.iso(clock.now()))
   row.set("wallSeconds", seconds(ticks))
   return map(row)
 }
