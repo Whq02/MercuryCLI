@@ -1,0 +1,68 @@
+const NAME_CAP = 8
+const BYTES_CAP = 524288
+const PER_REGISTER_BYTES = 262144
+const OWNER_CAP = 32
+const EVICTED_KEPT = 64
+
+type PatchRegister = { content: string, fromPath: string, cutAt: int }
+
+type RegisterState = { registers: Map<string, PatchRegister>, evicted: string[] }
+
+let owners: Map<string, RegisterState> = new Map()
+
+door function peek(owner: string): RegisterState | null {
+  return owners.get(owner)
+}
+
+door function put(owner: string, state: RegisterState) {
+  owners.delete(owner)
+  owners.set(owner, state)
+  while (owners.size > OWNER_CAP) {
+    owners.delete(owners.keys()[0])
+  }
+}
+
+function totalBytes(state: RegisterState): int {
+  let n = 0
+  for (const [_, r] of state.registers) {
+    n += r.content.length
+  }
+  return n
+}
+
+function publishPatchRegister(owner: string, name: string, register: PatchRegister): string {
+  if (register.content.length > PER_REGISTER_BYTES) {
+    return `register '${name}' would hold ${register.content.length} bytes — the cap is ${PER_REGISTER_BYTES}`
+  }
+  let state = peek(owner) ?? { registers: new Map(), evicted: [] }
+  state.registers.delete(name)
+  state.registers.set(name, register)
+  let evicted: string[] = []
+  for (const e of state.evicted) {
+    if (e != name) {
+      evicted.push(e)
+    }
+  }
+  while (state.registers.size > NAME_CAP || totalBytes(state) > BYTES_CAP) {
+    const oldest = state.registers.keys()[0]
+    state.registers.delete(oldest)
+    if (!evicted.includes(oldest)) {
+      evicted.push(oldest)
+    }
+    if (evicted.length > EVICTED_KEPT) {
+      evicted = evicted.slice(1)
+    }
+  }
+  put(owner, { ...state, evicted })
+  return ""
+}
+
+function readPatchRegister(owner: string, name: string): PatchRegister | null {
+  const state = peek(owner)
+  return state == null ? null : state.registers.get(name)
+}
+
+function patchRegisterEvicted(owner: string, name: string): bool {
+  const state = peek(owner)
+  return state != null && state.evicted.includes(name)
+}
