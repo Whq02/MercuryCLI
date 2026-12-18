@@ -58,6 +58,7 @@ type Board = {
   capacityAsk: bool,
   helpOpen: bool,
   rowPick: RowPickModal.RowPick | null,
+  gitPrompt: PermissionPrompt.State,
   broadcastArmed: bool,
   redirectIds: Map<string, string[]>,
   closeStageId: string,
@@ -602,7 +603,7 @@ function overlay(under: string[], popup: string[], width: int, top: int, cols: i
   return PopupGutter.PopupGutter(under, popup, PopupGutter.popupGeometry(host, width, popup.length, top, true))
 }
 
-function withModals(b: Board, drawn: string[], cols: int, termRows: int): string[] uses files, shell {
+function withModals(b: Board, drawn: string[], cols: int, termRows: int): string[] uses files, shell, screen, clock {
   const t = useMercuryTokens.tokens()
   let lines = drawn
   if (b.helpOpen) {
@@ -620,6 +621,14 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
   if (b.trustAsk != "") {
     lines = overlay(lines, modals.TrustAskModal(cols, b.trustAsk, b.hover, t), min(70, max(44, cols - 8)), termRows / 2 - 5, cols, termRows)
   }
+  const offer = GitOfferCard.deriveGitOffer(b.snapshot)
+  if (offer != null && modalOwner(b) == "git-offer" && !compactNow(cols, termRows)) {
+    const rows = sessionRowsOf(boardGroups(b))
+    const geo = geometryOf(b, boardGroups(b), rows, cols, termRows)
+    const card = GitOfferCard.GitOfferCard(offer, b.gitPrompt, geo.interior, t)
+    const host: PopupGutter.PopupBounds = { left: 0, top: 0, columns: cols, rows: geo.mainBand.to + 1 }
+    lines = PopupGutter.PopupGutter(lines, card, PopupGutter.popupGeometry(host, geo.interior, card.length, geo.mainBand.to - GitOfferCard.gitOfferCardRows(offer.folder, geo.interior, offer.folderHeld), true))
+  }
   const pick = b.rowPick
   if (pick != null) {
     const drawn = RowPickModal.RowPickModal(pick, cols, termRows, b.hover, t)
@@ -629,7 +638,7 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
   return lines
 }
 
-function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: int) uses screen, files, shell {
+function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: int) uses screen, files, shell, clock {
   let lines = withModals(b, drawn, cols, termRows)
   if (b.exitUntil > now && termRows > 0) {
     lines[termRows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
@@ -962,7 +971,7 @@ function clearLiveDraft(mut b: Board) {
 }
 
 function modalOwner(b: Board): string {
-  return b.rowPick != null ? "row-pick" : b.trustAsk != "" ? "trust-ask" : b.groundPickerOpen ? "ground-picker" : b.capacityAsk ? "capacity-ask" : b.helpOpen ? "help" : ""
+  return b.rowPick != null ? "row-pick" : b.trustAsk != "" ? "trust-ask" : b.groundPickerOpen ? "ground-picker" : b.capacityAsk ? "capacity-ask" : b.helpOpen ? "help" : GitOfferCard.deriveGitOffer(b.snapshot) != null ? "git-offer" : ""
 }
 
 function openGroundPicker(mut b: Board, now: int) uses files, shell {
@@ -1030,7 +1039,22 @@ function setEffort(mut b: Board, pick: RowPickModal.RowPick, effort: string, now
   rebuild(b, now)
 }
 
+function answerGitOffer(mut b: Board, offer: GitOfferCard.GitOffer, allow: bool, now: int) uses files, shell, network, clock {
+  b.gitPrompt = PermissionPrompt.start()
+  noteControl(b, "strip:composer", obligationControls.answerPermission(offer.requestId, allow, offer.obligationId))
+  rebuild(b, now)
+}
+
 function modalKeys(mut b: Board, owner: string, key: keys.Key, now: int) uses files, shell, screen, network, clock, random {
+  const offer = GitOfferCard.deriveGitOffer(b.snapshot)
+  if (owner == "git-offer" && offer != null) {
+    const pressed = PermissionPrompt.press(b.gitPrompt, GitOfferCard.options(offer), key, "no", screen.columns())
+    b.gitPrompt = pressed.state
+    if (pressed.chosen != "") {
+      answerGitOffer(b, offer, pressed.chosen == "yes", now)
+    }
+    return
+  }
   const pick = b.rowPick
   if (pick != null) {
     const all = RowPickModal.options()
@@ -1675,6 +1699,7 @@ function start(now: int): Board uses files, shell, clock, random, secrets {
     capacityAsk: capacityCheck.needsCapacityAsk(),
     helpOpen: false,
     rowPick: null,
+    gitPrompt: PermissionPrompt.start(),
     broadcastArmed: false,
     redirectIds: new Map(),
     closeStageId: "",

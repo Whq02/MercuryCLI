@@ -46,3 +46,12 @@ function withdrawObligation(obligationId: string): contracts.ControlNote uses fi
   }
   return res.value.settled ? { state: "applied", reason: `withdrew ${subject}` } : { state: "refused", reason: `${subject} already settled (${res.value.status})` }
 }
+
+function answerPermission(requestId: string, allow: bool, obligationId: string): contracts.ControlNote uses files, shell, network, clock {
+  const row = obligations.obligationOf(obligationId, "switchboard")
+  const reply = controlSocket.daemonControlRpc({ op: "concourseControl", action: "answer-permission", sessionId: row?.sessionId ?? "unknown", by: "operator", requestId, allow }, { timeoutMs: 15000 })
+  if (!reply.ok) {
+    return { state: "failed", reason: "the daemon was unreachable", next: "answer again from the rail" }
+  }
+  return rowControls.field(reply, "outcome") == "applied" ? { state: "applied", reason: allow ? "allowed" : "denied" } : { state: "refused", reason: rowControls.field(reply, "detail") ?? "the ask was already answered" }
+}

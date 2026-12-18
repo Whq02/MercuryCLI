@@ -589,12 +589,12 @@ src/screen/messages-list/transcript.ts -> mercury/screen/messages/Messages.qk (f
 src/screen/widgets/faces/sessionPickerModel.ts -> mercury/screen/widgets/faces/sessionPickerModel.qk
 src/screen/widgets/faces/SessionManagerView.tsx -> mercury/screen/widgets/faces/SessionManagerView.qk (d prune waits on sessions/transcripts/retentionSweep and daemon/switchboard/transcriptPruneDoor)
 src/screen/widgets/faces/session-manager/views.tsx -> mercury/screen/widgets/faces/SessionManagerView.qk (folded; the prune pane waits with d prune)
-src/screen/concourse/route/obligationControls.ts -> mercury/screen/concourse/route/obligationControls.qk (answerPermission waits for screen/concourse/GitOfferCard.tsx; claimObligation has no caller in today's screen)
+src/screen/concourse/route/obligationControls.ts -> mercury/screen/concourse/route/obligationControls.qk (claimObligation has no caller in today's screen)
 src/screen/concourse/GroundPicker.tsx -> mercury/screen/concourse/GroundPicker.qk
-src/screen/concourse/screen/modals.tsx -> mercury/screen/concourse/screen/modals.qk (gitOfferCardRows waits for screen/concourse/GitOfferCard.tsx)
+src/screen/concourse/screen/modals.tsx -> mercury/screen/concourse/screen/modals.qk (gitOfferCardRows lives with the card in GitOfferCard.qk)
 src/screen/concourse/screen/useConcourseAsks.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the repo choice is not yet written to the draft's seed overrides, which wait for screen/concourse/route/useConcourseDraftDispatch.ts, their reader)
 src/screen/concourse/screen/keys/modalKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded; the daemon offer waits for screen/concourse/route/useConcourseDraftDispatch.ts)
-src/screen/concourse/boardModalOwner.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: modalOwner; model-default, row-pick and git-offer wait for their modals)
+src/screen/concourse/boardModalOwner.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: modalOwner; the board's model-default picker waits for its m door on the board)
 src/screen/concourse/splitView.ts -> mercury/screen/concourse/splitView.qk (splitAvailableAt; the toggle, ratio and geometry wait for screen/concourse/SplitChatPane.tsx)
 src/screen/composer/composerEffortNotice.ts -> mercury/screen/composer/composerEffortNotice.qk
 src/screen/composer/useComposerEffortNotice.ts -> mercury/screen/composer/composerEffortNotice.qk (folded)
@@ -631,3 +631,5 @@ src/screen/boot-face/BootProfilesScreen.tsx -> mercury/screen/boot-face/BootProf
 src/screen/boot-face/typedName.ts -> mercury/screen/boot-face/typedName.qk
 src/screen/skills/SkillsMenu.tsx -> mercury/screen/skills/SkillsMenu.qk (extension and MCP skills join when their loaders hand them over)
 src/screen/skills/SessionSkillsDial.tsx -> mercury/screen/skills/SessionSkillsDial.qk
+src/screen/concourse/GitOfferCard.tsx -> mercury/screen/concourse/GitOfferCard.qk
+src/screen/concourse/route/useConcourseDraftDispatch.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: nothing in today's screen calls submitSessionDraft, so the dispatch has no road here either; the board's n starts a session through the face's New Session)
