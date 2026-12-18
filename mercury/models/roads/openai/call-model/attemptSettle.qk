@@ -49,12 +49,9 @@ function settledCut(reply: dialog.Reply, label: string): dialog.Reply uses files
   }
   const last = reply.parts.length == 0 ? null : reply.parts[reply.parts.length - 1]
   const stands = last != null && last.kind == "text" && !reply.parts.some(part => part.kind == "call") && reply.ended?.settled == true
-  if (stands && code == "idle-timeout") {
-    chat.noticed("warning", `the OpenAI stream went silent ${patience.patienceSeconds(fault.cut?.silentMs ?? 0, "elapsed")} after its last item; the reply stands`)
-    return settledReply({ ...reply, fault: null })
-  }
-  if (stands && code == "no-terminal-event") {
-    chat.noticed("warning", "the OpenAI stream closed without its end event after its last item; the reply stands")
+  const end = streamIdleBudget.typedStreamEndOf(code, "OpenAI", stands, fault.cut?.silentMs ?? 0)
+  if (end != null) {
+    chat.noticed("warning", streamIdleBudget.streamEndReceiptLine(end))
     return settledReply({ ...reply, fault: null })
   }
   return { ...reply, fault: { ...fault, message: apiErrorRows.streamFaultAfterPartialText(label, code, message) } }
