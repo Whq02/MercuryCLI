@@ -16,7 +16,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "invocation-trace", label: "Trace appends", run: () => traceAppends() },
     { id: "cache-clock", label: "Usage metering", run: () => usageMetering() },
     { id: "pid-lock-release", label: "Lock releases", run: () => pidLockRelease() },
-    healthReport.waitsFor("permission-posture", "Sovereign mode", "permissions/rules/permissionSetup.ts"),
+    { id: "permission-posture", label: "Sovereign mode", run: () => sovereignMode() },
     { id: "lifecycle-collection", label: "State cleanup", run: () => lifecycleCollection() },
     { id: "image-decode", label: "Inline image decode", run: () => imageDecode() },
     healthReport.waitsFor("agent-definitions", "Agent definitions", "crew/agents/loadAgentsDir.ts"),
@@ -163,6 +163,35 @@ function usageMetering(): healthReport.CheckResult uses shell, clock, secrets {
   const ttl = snap.ttl
   const cls = snap.cls
   return { status: "ok", evidence: `ttl ${ttl != null ? `${ttl}` : "?"} (${cls != null ? `${cls}` : "?"}) \u{b7} ${age}` }
+}
+
+function word(value: json.Value | null): string {
+  return value != null && value.kind == "string" ? value.string : ""
+}
+
+function sovereignMode(): healthReport.CheckResult uses files, shell {
+  const posture = configProjectConfig.getCurrentProjectConfig().get("permissionPosture")
+  const envArmedNow = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_SKIP_PERMISSIONS"))
+  const off = "sovereign mode off \u{2014} every permission question is asked (files, commands, the first act of the session for computer use)"
+  if (posture == null || posture.kind != "map") {
+    if (envArmedNow) {
+      return {
+        status: "info",
+        evidence: "sovereign mode is armed by the Boot Menu's Sovereign mode row (standing consent) but NO posture record exists yet for this project \u{2014} the record is written by an interactive boot in the project's own folder",
+        fix: `Open Mercury interactively once in this project (${configProjectConfig.getProjectPathForConfig()}) \u{2014} its boot records the permission composition; an interactive Mercury open in another folder records that folder's.`
+      }
+    }
+    return { status: "ok", evidence: `${off} \u{b7} no posture recorded yet for this project` }
+  }
+  const accepted = wirecore.at(posture, "trustDialogAccepted")
+  const trust = accepted != null && accepted.kind == "bool" && accepted.bool ? "trust dialog accepted" : "trust dialog NOT accepted"
+  if (word(wirecore.at(posture, "mode")) == "bypass") {
+    const armedBy = word(wirecore.at(posture, "armedBy"))
+    const armed = armedBy == "env-standing-consent" ? "saved in the Boot Menu's Sovereign mode row (standing consent)" : armedBy == "cli-flag" ? "armed by the launch flag" : "armed by the session's own choice"
+    const dialog = word(wirecore.at(posture, "consentDialog")) == "suppressed-by-standing-consent" ? "consent dialog suppressed by settings" : "consent dialog shown and accepted"
+    return { status: "ok", evidence: `sovereign mode on \u{2014} no permission question is asked, computer use included \u{b7} ${armed} \u{b7} ${dialog} \u{b7} ${trust}` }
+  }
+  return { status: "ok", evidence: `${off} \u{b7} ${trust}` }
 }
 
 function bootBeaconCheck(): healthReport.CheckResult uses files, shell, clock {
