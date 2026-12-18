@@ -347,7 +347,7 @@ src/tools/kit/pdf.ts -> mercury/tools/kit/pdf.qk
 src/tools/kit/pdfSupport.ts -> mercury/tools/read/call/readValidate.qk (parsePDFPageRange), mercury/models/facts/factsCapabilities.qk (media.pdf)
 src/tools/read/call/pdfLane.ts -> mercury/tools/read/call/pdfLane.qk
 src/tools/kit/toolLimits.ts -> mercury/tools/kit/toolLimits.qk
-src/tools/lsp/mercury-ops/moveSymbol.ts -> mercury/tools/lsp/mercury-ops/moveSymbol.qk (NotYet inside: a Rust move waits for tools/lsp/mercury-ops/rustModule)
+src/tools/lsp/mercury-ops/moveSymbol.ts -> mercury/tools/lsp/mercury-ops/moveSymbol.qk
 src/tools/lsp/mercury-ops/pathRename.ts -> mercury/tools/lsp/mercury-ops/pathRename.qk
 src/tools/lsp/mercury-ops/pathRenameFanOut.ts -> mercury/tools/lsp/mercury-ops/pathRenameFanOut.qk
 src/tools/document/DocumentTool.ts -> mercury/tools/document/DocumentTool.qk
@@ -554,3 +554,4 @@ src/tools/lsp/workspace/affected.ts -> mercury/tools/lsp/workspace/affected.qk
 src/tools/lsp/workspace/evidence.ts -> mercury/tools/lsp/workspace/impactEvidence.qk (what is kept lives in the language-server actor's world)
 src/tools/lsp/workspace/semantic.ts -> mercury/tools/lsp/workspace/semanticReach.qk (the dependent-program reads through mercury/projectUses wait on the built-in TypeScript server, held)
 src/tools/lsp/workspace/impact.ts -> mercury/tools/lsp/workspace/workspaceImpact.qk
+src/tools/lsp/mercury-ops/rustModule.ts -> mercury/tools/lsp/mercury-ops/rustModule.qk
