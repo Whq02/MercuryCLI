@@ -344,6 +344,7 @@ function fresh(chatting: chat.Chatting, allowCommands: bool): AppStateStore.AppS
   state.composer.nextPasteId = useComposerAttachments.highestHistoryReferenceId(past.history) + 1
   state.composer.hasUsedStash = globalConfig.hasUsedStash()
   state.composer = pendingInput.initSession(state.composer, promptDraft.readDraftSync(promptDraft.owner()))
+  state.composer.vim = useVimInput.start(globalConfig.getGlobalConfig().editorMode == "vim")
   state.contextUsedPct = contextUsageLive.getLiveContextUsage(state.history, selector).usedPct
   state.chrome = { ...state.chrome, zen: zenMode.zenModeOn() }
   state.motion = motionGovernor.readMotion()

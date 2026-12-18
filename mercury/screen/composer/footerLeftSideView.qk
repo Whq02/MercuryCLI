@@ -1,4 +1,4 @@
-type FooterCluster = { columns: int, paletteChord: string, noticeText: string, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool, rowHasContent: bool, searchField: string }
+type FooterCluster = { columns: int, paletteChord: string, noticeText: string, parts: string[], noticeStands: bool, hintsShow: bool, idleHintShows: bool, rowHasContent: bool, searchField: string, vimInsert: bool }
 
 function dim(text: string): string {
   return ThemedText.dimColor(text)
@@ -10,6 +10,9 @@ function muted(text: string, tokens: mercuryTokens.Tokens): string {
 
 function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): string {
   let row = cluster.searchField
+  if (cluster.vimInsert && cluster.searchField == "") {
+    row += `${color.bold("INSERT", tokens.warning)} `
+  }
   if (cluster.hintsShow) {
     let joined: string[] = []
     for (let i = 0; i < cluster.parts.length; i += 1) {
@@ -17,7 +20,7 @@ function footerClusterOf(cluster: FooterCluster, tokens: mercuryTokens.Tokens): 
     }
     row += joined.join("")
   }
-  if (cluster.idleHintShows) {
+  if (cluster.idleHintShows && !cluster.vimInsert) {
     row += click.bare(cluster.columns >= 50 ? dim("? for shortcuts ") + muted("\u{b7} ", tokens) + dim(`${cluster.paletteChord} commands + files`) : dim("? for shortcuts"), "run /help")
   }
   if (cluster.noticeStands && cluster.noticeText != "") {

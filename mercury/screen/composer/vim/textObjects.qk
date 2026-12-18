@@ -1,0 +1,149 @@
+type Grapheme = { index: int, segment: string }
+
+type Range = { start: int, end: int }
+
+function graphemesOf(text: string): Grapheme[] {
+  let out: Grapheme[] = []
+  let at = 0
+  while (at < text.length) {
+    const end = grapheme.next(text, at)
+    out.push({ index: at, segment: text.slice(at, end) })
+    at = end
+  }
+  return out
+}
+
+function classify(ch: string, wordType: string): string {
+  if (textCursor.isVimWhitespace(ch)) {
+    return "space"
+  }
+  if (wordType == "W") {
+    return "word"
+  }
+  return textCursor.isVimWordChar(ch) ? "word" : "punct"
+}
+
+function findWordObject(text: string, offset: int, wordType: string, isInner: bool): Range | null {
+  const gs = graphemesOf(text)
+  if (gs.length == 0) {
+    return null
+  }
+  const clamped = max(0, min(offset, text.length - 1))
+  let idx = 0
+  for (let i = 0; i < gs.length; i += 1) {
+    if (gs[i].index <= clamped) {
+      idx = i
+    } else {
+      break
+    }
+  }
+  const cls = classify(gs[idx].segment, wordType)
+  let startIdx = idx
+  let endIdx = idx
+  while (startIdx > 0 && classify(gs[startIdx - 1].segment, wordType) == cls) {
+    startIdx -= 1
+  }
+  while (endIdx + 1 < gs.length && classify(gs[endIdx + 1].segment, wordType) == cls) {
+    endIdx += 1
+  }
+  if (!isInner && cls != "space") {
+    if (endIdx + 1 < gs.length && textCursor.isVimWhitespace(gs[endIdx + 1].segment)) {
+      while (endIdx + 1 < gs.length && textCursor.isVimWhitespace(gs[endIdx + 1].segment)) {
+        endIdx += 1
+      }
+    } else if (startIdx > 0 && textCursor.isVimWhitespace(gs[startIdx - 1].segment)) {
+      while (startIdx > 0 && textCursor.isVimWhitespace(gs[startIdx - 1].segment)) {
+        startIdx -= 1
+      }
+    }
+  }
+  return { start: gs[startIdx].index, end: gs[endIdx].index + gs[endIdx].segment.length }
+}
+
+function findQuoteObject(text: string, offset: int, quote: string, isInner: bool): Range | null {
+  const clamped = max(0, min(offset, text.length))
+  const prevNl = clamped > 0 ? text.lastIndexOf("\n", clamped - 1) : -1
+  const lineStart = prevNl < 0 ? 0 : prevNl + 1
+  const nextNl = text.indexOf("\n", clamped)
+  const lineEnd = nextNl < 0 ? text.length : nextNl
+  let positions: int[] = []
+  for (let i = lineStart; i < lineEnd; i += 1) {
+    if (text[i] == quote) {
+      positions.push(i)
+    }
+  }
+  for (let i = 0; i + 1 < positions.length; i += 2) {
+    const open = positions[i]
+    const close = positions[i + 1]
+    if (open <= offset && offset <= close) {
+      return isInner ? { start: open + 1, end: close } : { start: open, end: close + 1 }
+    }
+  }
+  return null
+}
+
+function findBracketObject(text: string, offset: int, open: string, close: string, isInner: bool): Range | null {
+  const pos = max(0, min(offset, text.length - 1))
+  let openIdx = -1
+  let depth = 0
+  for (let i = pos; i >= 0; i -= 1) {
+    const ch = text[i]
+    if (ch == close && i < pos) {
+      depth += 1
+    } else if (ch == open) {
+      if (depth == 0) {
+        openIdx = i
+        break
+      }
+      depth -= 1
+    }
+  }
+  if (openIdx < 0) {
+    return null
+  }
+  let closeIdx = -1
+  depth = 0
+  for (let i = openIdx + 1; i < text.length; i += 1) {
+    const ch = text[i]
+    if (ch == open) {
+      depth += 1
+    } else if (ch == close) {
+      if (depth == 0) {
+        closeIdx = i
+        break
+      }
+      depth -= 1
+    }
+  }
+  if (closeIdx < 0) {
+    return null
+  }
+  return isInner ? { start: openIdx + 1, end: closeIdx } : { start: openIdx, end: closeIdx + 1 }
+}
+
+function bracketOf(objectType: string): string {
+  switch (objectType) {
+    case "(", ")", "b": return "()"
+    case "[", "]": return "[]"
+    case "{", "}", "B": return "{}"
+    case "<", ">": return "<>"
+  }
+  return ""
+}
+
+function findTextObject(text: string, offset: int, objectType: string, isInner: bool): Range | null {
+  if (text.length == 0) {
+    return null
+  }
+  if (objectType == "w" || objectType == "W") {
+    return findWordObject(text, offset, objectType, isInner)
+  }
+  if (objectType == "\"" || objectType == "'" || objectType == "`") {
+    return findQuoteObject(text, offset, objectType, isInner)
+  }
+  const bracket = bracketOf(objectType)
+  if (bracket != "") {
+    return findBracketObject(text, offset, bracket[0], bracket[1], isInner)
+  }
+  return null
+}

@@ -1,0 +1,493 @@
+const VIM_WORD_CHAR = regex.compile("^[\\p{L}\\p{N}\\p{M}_]", "u")
+const WHITESPACE = regex.compile("^\\s", "u")
+const CHIP = regex.compile("\\[(?:Pasted text #\\d+(?: \\+\\d+ lines)?|Image #\\d+|\\.\\.\\.Truncated text #\\d+ \\+\\d+ lines\\.\\.\\.)\\]", "")
+
+type Cursor = { text: string, columns: int, offset: int }
+
+type WrappedLine = { text: string, startOffset: int, isPrecededByNewline: bool, endsWithNewline: bool }
+
+type Position = { line: int, column: int }
+
+type Span = { start: int, end: int }
+
+function isVimWordChar(ch: string): bool {
+  return ch != "" && regex.test(VIM_WORD_CHAR, ch)
+}
+
+function isVimWhitespace(ch: string): bool {
+  return ch != "" && regex.test(WHITESPACE, ch)
+}
+
+function nextOffset(text: string, offset: int): int {
+  if (offset >= text.length) {
+    return text.length
+  }
+  return min(text.length, grapheme.next(text, max(0, offset)))
+}
+
+function prevOffset(text: string, offset: int): int {
+  if (offset <= 0) {
+    return 0
+  }
+  return max(0, grapheme.previous(text, min(offset, text.length)))
+}
+
+function snapToGraphemeBoundary(text: string, offset: int, edge: "start" | "end"): int {
+  const at = max(0, min(offset, text.length))
+  if (at == 0 || at == text.length) {
+    return at
+  }
+  const before = prevOffset(text, at + 1)
+  if (edge == "end" && before != at) {
+    return nextOffset(text, at)
+  }
+  return before
+}
+
+function fromText(text: string, columns: int, offset: int): Cursor {
+  return { text, columns: max(1, columns - 1), offset: snapToGraphemeBoundary(text, offset, "start") }
+}
+
+function moved(c: Cursor, offset: int): Cursor {
+  return { ...c, offset: snapToGraphemeBoundary(c.text, offset, "start") }
+}
+
+function isAtStart(c: Cursor): bool {
+  return c.offset == 0
+}
+
+function isAtEnd(c: Cursor): bool {
+  return c.offset == c.text.length
+}
+
+function chipEndingAt(text: string, offset: int): Span | null {
+  for (const m of regex.all(CHIP, text.slice(0, offset))) {
+    if (m.end == offset) {
+      return { start: m.start, end: m.end }
+    }
+  }
+  return null
+}
+
+function chipStartingAt(text: string, offset: int): Span | null {
+  const m = regex.find(CHIP, text, offset)
+  return m != null && m.start == offset ? { start: m.start, end: m.end } : null
+}
+
+function snapOutOfImageRef(c: Cursor, offset: int, direction: "start" | "end"): int {
+  for (const m of regex.all(CHIP, c.text)) {
+    if (offset > m.start && offset < m.end) {
+      return direction == "start" ? m.start : m.end
+    }
+    if (m.start > offset) {
+      break
+    }
+  }
+  return offset
+}
+
+function left(c: Cursor): Cursor {
+  if (isAtStart(c)) {
+    return c
+  }
+  const chip = chipEndingAt(c.text, c.offset)
+  return moved(c, chip != null ? chip.start : prevOffset(c.text, c.offset))
+}
+
+function right(c: Cursor): Cursor {
+  if (isAtEnd(c)) {
+    return c
+  }
+  const chip = chipStartingAt(c.text, c.offset)
+  return moved(c, chip != null ? chip.end : nextOffset(c.text, c.offset))
+}
+
+function wrappedLines(c: Cursor): WrappedLine[] {
+  let out: WrappedLine[] = []
+  let base = 0
+  const logical = c.text.split("\n")
+  for (let i = 0; i < logical.length; i += 1) {
+    const line = logical[i]
+    const starts = wrap.rows(line, c.columns)
+    for (let k = 0; k < starts.length; k += 1) {
+      const from = starts[k]
+      const to = k + 1 < starts.length ? starts[k + 1] : line.length
+      const last = k + 1 == starts.length
+      out.push({ text: line.slice(from, to), startOffset: base + from, isPrecededByNewline: k == 0, endsWithNewline: last && i + 1 < logical.length })
+    }
+    base += line.length + 1
+  }
+  return out
+}
+
+function displayTextOf(line: WrappedLine): string {
+  return line.isPrecededByNewline ? line.text : line.text.trimStart()
+}
+
+function trimCountOf(line: WrappedLine): int {
+  return line.text.length - displayTextOf(line).length
+}
+
+function displayWidthToStringIndex(text: string, targetWidth: int): int {
+  let width = 0
+  let index = 0
+  let at = 0
+  while (at < text.length) {
+    const end = grapheme.next(text, at)
+    const w = cells.width(text.slice(at, end))
+    if (width + w > targetWidth) {
+      return at
+    }
+    width += w
+    index = end
+    at = end
+  }
+  return index
+}
+
+function getPositionFromOffset(c: Cursor, offset: int): Position {
+  const lines = wrappedLines(c)
+  const clamped = max(0, min(offset, c.text.length))
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
+    const end = line.startOffset + line.text.length + (line.endsWithNewline ? 1 : 0)
+    const isLast = i == lines.length - 1
+    if (clamped < end || (isLast && clamped >= end)) {
+      if (clamped < line.startOffset) {
+        return { line: i, column: 0 }
+      }
+      const display = displayTextOf(line)
+      if (isLast && clamped > line.startOffset + line.text.length) {
+        return { line: i, column: cells.width(display) }
+      }
+      const rel = min(clamped - line.startOffset, line.text.length)
+      const trim = trimCountOf(line)
+      if (rel <= trim) {
+        return { line: i, column: 0 }
+      }
+      return { line: i, column: cells.width(display.slice(0, rel - trim)) }
+    }
+  }
+  const last = lines.length - 1
+  return { line: last, column: cells.width(displayTextOf(lines[last])) }
+}
+
+function getOffsetFromPosition(c: Cursor, position: Position): int {
+  const lines = wrappedLines(c)
+  const line = lines[max(0, min(position.line, lines.length - 1))]
+  const display = displayTextOf(line)
+  const offset = line.startOffset + trimCountOf(line) + displayWidthToStringIndex(display, max(0, position.column))
+  return min(offset, line.startOffset + line.text.length)
+}
+
+function getPosition(c: Cursor): Position {
+  return getPositionFromOffset(c, c.offset)
+}
+
+function onVisualLine(c: Cursor, line: int, column: int): Cursor {
+  const offset = getOffsetFromPosition(c, { line, column })
+  const lines = wrappedLines(c)
+  const next = line + 1 < lines.length ? lines[line + 1].startOffset : -1
+  return moved(c, offset == next ? prevOffset(c.text, offset) : offset)
+}
+
+function down(c: Cursor): Cursor {
+  const p = getPosition(c)
+  if (p.line >= wrappedLines(c).length - 1) {
+    return c
+  }
+  return onVisualLine(c, p.line + 1, p.column)
+}
+
+function up(c: Cursor): Cursor {
+  const p = getPosition(c)
+  if (p.line == 0) {
+    return c
+  }
+  return onVisualLine(c, p.line - 1, p.column)
+}
+
+function startOfLine(c: Cursor): Cursor {
+  const p = getPosition(c)
+  if (p.column == 0 && p.line > 0) {
+    return moved(c, getOffsetFromPosition(c, { line: p.line - 1, column: 0 }))
+  }
+  return moved(c, getOffsetFromPosition(c, { line: p.line, column: 0 }))
+}
+
+function logicalLineStart(c: Cursor, offset: int): int {
+  return offset > 0 ? c.text.lastIndexOf("\n", offset - 1) + 1 : 0
+}
+
+function logicalLineEnd(c: Cursor, offset: int): int {
+  const end = c.text.indexOf("\n", offset)
+  return end < 0 ? c.text.length : end
+}
+
+function startOfLogicalLine(c: Cursor): Cursor {
+  return moved(c, logicalLineStart(c, c.offset))
+}
+
+function endOfLogicalLine(c: Cursor): Cursor {
+  return moved(c, logicalLineEnd(c, c.offset))
+}
+
+function firstNonBlankIn(text: string): int {
+  let at = 0
+  while (at < text.length) {
+    const end = grapheme.next(text, at)
+    if (!isVimWhitespace(text.slice(at, end))) {
+      return at
+    }
+    at = end
+  }
+  return -1
+}
+
+function firstNonBlankInLogicalLine(c: Cursor): Cursor {
+  const start = logicalLineStart(c, c.offset)
+  const end = logicalLineEnd(c, c.offset)
+  const first = firstNonBlankIn(c.text.slice(start, end))
+  return moved(c, first < 0 ? end : start + first)
+}
+
+function atLogicalColumn(c: Cursor, start: int, from: int, to: int): Cursor {
+  const column = cells.width(c.text.slice(start, c.offset))
+  return moved(c, from + displayWidthToStringIndex(c.text.slice(from, to), column))
+}
+
+function upLogicalLine(c: Cursor): Cursor {
+  const start = logicalLineStart(c, c.offset)
+  if (start == 0) {
+    return moved(c, 0)
+  }
+  return atLogicalColumn(c, start, logicalLineStart(c, start - 1), start - 1)
+}
+
+function downLogicalLine(c: Cursor): Cursor {
+  const end = logicalLineEnd(c, c.offset)
+  if (end == c.text.length) {
+    return moved(c, c.text.length)
+  }
+  return atLogicalColumn(c, logicalLineStart(c, c.offset), end + 1, logicalLineEnd(c, end + 1))
+}
+
+function startOfFirstLine(c: Cursor): Cursor {
+  return moved(c, 0)
+}
+
+function startOfLastLine(c: Cursor): Cursor {
+  const last = c.text.lastIndexOf("\n")
+  return last < 0 ? startOfLine(c) : moved(c, last + 1)
+}
+
+function goToLine(c: Cursor, lineNumber: int): Cursor {
+  const lines = c.text.split("\n")
+  const wanted = max(1, min(lineNumber, lines.length))
+  let offset = 0
+  for (let i = 0; i < wanted - 1; i += 1) {
+    offset += lines[i].length + 1
+  }
+  return moved(c, offset)
+}
+
+function charAt(c: Cursor, offset: int): string {
+  return offset >= c.text.length ? "" : c.text.slice(offset, nextOffset(c.text, offset))
+}
+
+function classOf(ch: string): "word" | "space" | "punct" | "none" {
+  return ch == "" ? "none" : isVimWhitespace(ch) ? "space" : isVimWordChar(ch) ? "word" : "punct"
+}
+
+function isEmptyLine(c: Cursor, offset: int): bool {
+  return offset < c.text.length && c.text[offset] == "\n" && (offset == 0 || c.text[offset - 1] == "\n")
+}
+
+function wsAt(c: Cursor): bool {
+  return isVimWhitespace(charAt(c, c.offset))
+}
+
+function nextVimWord(c: Cursor): Cursor {
+  let pos = c.offset
+  const cls = classOf(charAt(c, pos))
+  if (cls == "word" || cls == "punct") {
+    while (pos < c.text.length && classOf(charAt(c, pos)) == cls) {
+      pos = nextOffset(c.text, pos)
+    }
+  }
+  while (pos < c.text.length && classOf(charAt(c, pos)) == "space") {
+    if (pos > c.offset && isEmptyLine(c, pos)) {
+      break
+    }
+    pos = nextOffset(c.text, pos)
+  }
+  return moved(c, pos)
+}
+
+function endOfVimWord(c: Cursor): Cursor {
+  let pos = nextOffset(c.text, c.offset)
+  while (pos < c.text.length && classOf(charAt(c, pos)) == "space") {
+    pos = nextOffset(c.text, pos)
+  }
+  if (pos >= c.text.length) {
+    return moved(c, c.text.length)
+  }
+  const cls = classOf(charAt(c, pos))
+  while (pos < c.text.length) {
+    const next = nextOffset(c.text, pos)
+    if (next >= c.text.length || classOf(charAt(c, next)) != cls) {
+      break
+    }
+    pos = next
+  }
+  return moved(c, pos)
+}
+
+function prevVimWord(c: Cursor): Cursor {
+  if (c.offset == 0) {
+    return c
+  }
+  let pos = prevOffset(c.text, c.offset)
+  while (pos > 0 && classOf(charAt(c, pos)) == "space") {
+    if (isEmptyLine(c, pos)) {
+      return moved(c, pos)
+    }
+    pos = prevOffset(c.text, pos)
+  }
+  if (pos == 0 && classOf(charAt(c, pos)) == "space") {
+    return moved(c, 0)
+  }
+  const cls = classOf(charAt(c, pos))
+  while (pos > 0) {
+    const prev = prevOffset(c.text, pos)
+    if (classOf(charAt(c, prev)) != cls) {
+      break
+    }
+    pos = prev
+  }
+  return moved(c, pos)
+}
+
+function nextWORD(c: Cursor): Cursor {
+  let at = c
+  while (!isAtEnd(at) && !wsAt(at)) {
+    const n = right(at)
+    if (n.offset == at.offset) {
+      break
+    }
+    at = n
+  }
+  while (!isAtEnd(at) && wsAt(at)) {
+    if (at.offset > c.offset && isEmptyLine(c, at.offset)) {
+      break
+    }
+    const n = right(at)
+    if (n.offset == at.offset) {
+      break
+    }
+    at = n
+  }
+  return at
+}
+
+function followingIsBreak(cur: Cursor): bool {
+  const n = right(cur)
+  if (n.offset == cur.offset || isAtEnd(n)) {
+    return n.offset == cur.offset || wsAt(n) || isAtEnd(n)
+  }
+  return wsAt(n)
+}
+
+function endOfWORD(c: Cursor): Cursor {
+  if (isAtEnd(c)) {
+    return c
+  }
+  let at = c
+  if (!wsAt(at) && followingIsBreak(at)) {
+    at = right(at)
+  }
+  while (!isAtEnd(at) && wsAt(at)) {
+    const n = right(at)
+    if (n.offset == at.offset) {
+      break
+    }
+    at = n
+  }
+  while (!isAtEnd(at)) {
+    const n = right(at)
+    if (n.offset == at.offset || isAtEnd(n) || wsAt(n)) {
+      break
+    }
+    at = n
+  }
+  return at
+}
+
+function prevWORD(c: Cursor): Cursor {
+  if (c.offset == 0) {
+    return c
+  }
+  let at = c
+  const leftChar = c.text.slice(prevOffset(c.text, c.offset), c.offset)
+  if (leftChar != "" && isVimWhitespace(leftChar)) {
+    at = left(at)
+  }
+  while (at.offset > 0 && wsAt(at)) {
+    if (isEmptyLine(c, at.offset)) {
+      return at
+    }
+    const l = left(at)
+    if (l.offset == at.offset) {
+      break
+    }
+    at = l
+  }
+  while (at.offset > 0 && !isVimWhitespace(c.text.slice(prevOffset(c.text, at.offset), at.offset))) {
+    const l = left(at)
+    if (l.offset == at.offset) {
+      break
+    }
+    at = l
+  }
+  return at
+}
+
+function findCharacter(c: Cursor, char: string, kind: string, count: int): int {
+  if (char == "") {
+    return -1
+  }
+  let remaining = max(1, count)
+  if (kind == "f" || kind == "t") {
+    let pos = nextOffset(c.text, c.offset)
+    while (pos < c.text.length) {
+      if (charAt(c, pos) == char) {
+        remaining -= 1
+        if (remaining == 0) {
+          return kind == "f" ? pos : max(c.offset, prevOffset(c.text, pos))
+        }
+      }
+      pos = nextOffset(c.text, pos)
+    }
+    return -1
+  }
+  let pos = c.offset > 0 ? prevOffset(c.text, c.offset) : -1
+  while (pos >= 0) {
+    if (charAt(c, pos) == char) {
+      remaining -= 1
+      if (remaining == 0) {
+        return kind == "F" ? pos : min(c.offset, nextOffset(c.text, pos))
+      }
+    }
+    if (pos == 0) {
+      break
+    }
+    pos = prevOffset(c.text, pos)
+  }
+  return -1
+}
+
+function insert(c: Cursor, s: string): Cursor {
+  const prefix = c.text.slice(0, c.offset) + s
+  const next = prefix + c.text.slice(c.offset)
+  return { text: next, columns: c.columns, offset: snapToGraphemeBoundary(next, unicodeNormalize.normalize(prefix, "NFC").length, "end") }
+}

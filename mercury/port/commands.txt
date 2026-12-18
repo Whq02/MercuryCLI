@@ -109,7 +109,7 @@ src/commands/update-notes/index.ts -> mercury/commands/catalogue/commandList.qk 
 src/commands/update-notes/update-notes.ts -> mercury/commands/update-notes/updateNotesCommand.qk (NotYet inside)
 src/commands/verify/index.ts -> mercury/commands/verify/verifyCommand.qk
 src/commands/vim/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/vim/vim.ts -> mercury/commands/vim/vimCommand.qk (NotYet inside)
+src/commands/vim/vim.ts -> mercury/commands/vim/vimCommand.qk
 src/commands/voice/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/voice/voice.ts -> mercury/commands/voice/voiceCommand.qk (NotYet inside)
 src/commands/workbench/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -140,3 +140,12 @@ src/commands/rename/generateSessionName.ts -> mercury/commands/rename/generateSe
 src/commands/general/index.ts -> mercury/commands/general/generalCommand.qk
 src/commands/team/index.ts -> mercury/commands/team/teamCommand.qk
 src/commands/whisper/index.ts -> mercury/commands/whisper/whisperCommand.qk
+src/screen/composer/vim/vimState.ts -> mercury/screen/composer/vim/vimState.qk
+src/screen/composer/vim/motions.ts -> mercury/screen/composer/vim/motions.qk
+src/screen/composer/vim/textObjects.ts -> mercury/screen/composer/vim/textObjects.qk
+src/screen/composer/vim/operators.ts -> mercury/screen/composer/vim/operators.qk
+src/screen/composer/vim/transitions.ts -> mercury/screen/composer/vim/transitions.qk
+src/screen/composer/vim/useVimInput.ts -> mercury/screen/composer/vim/useVimInput.qk
+src/screen/composer/vim/textCursor.ts -> mercury/screen/composer/vim/textCursor.qk
+src/screen/composer/text-input/VimTextInput.tsx -> mercury/screen/composer/composer.qk (folded)
+src/screen/composer/text-input/inputRange.ts -> mercury/screen/composer/vim/textCursor.qk (folded)

@@ -1,0 +1,208 @@
+function isDigit(input: string): bool {
+  return input.length == 1 && input >= "0" && input <= "9"
+}
+
+function clampCount(count: int): int {
+  return min(count, vimState.MAX_VIM_COUNT)
+}
+
+function effectiveCount(count: int): int {
+  return count > 0 ? count : 1
+}
+
+function reverseFind(kind: string): string {
+  return kind == "f" ? "F" : kind == "F" ? "f" : kind == "t" ? "T" : "t"
+}
+
+function counted(kind: vimState.CommandState["type"], count: int): vimState.CommandState {
+  return { ...vimState.idle(), type: kind, count }
+}
+
+function pending(kind: vimState.CommandState["type"], operator: string, count: int): vimState.CommandState {
+  return { ...vimState.idle(), type: kind, operator, count }
+}
+
+function moveBy(motion: string, count: int, mut ctx: operators.OperatorContext) {
+  ctx.offset = motions.resolveMotion(motion, operators.cursorOf(ctx), count).offset
+}
+
+function transitionNormal(count: int, inCount: bool, input: string, mut ctx: operators.OperatorContext): vimState.CommandState {
+  if (isDigit(input)) {
+    if (inCount) {
+      return counted("count", clampCount(count * 10 + Number(input)))
+    }
+    if (input != "0") {
+      return counted("count", Number(input))
+    }
+  }
+  if (vimState.OPERATOR_KEYS.includes(input)) {
+    return pending("operator", vimState.operatorOf(input), count)
+  }
+  if (vimState.SIMPLE_MOTIONS.includes(input)) {
+    moveBy(input, effectiveCount(count), ctx)
+    return vimState.idle()
+  }
+  if (vimState.FIND_KEYS.includes(input)) {
+    return { ...counted("find", count), findType: input }
+  }
+  if (input == ";" || input == ",") {
+    const last = ctx.persistent.lastFind
+    if (last != null) {
+      const pos = textCursor.findCharacter(operators.cursorOf(ctx), last.char, input == "," ? reverseFind(last.type) : last.type, effectiveCount(count))
+      if (pos >= 0) {
+        ctx.offset = pos
+      }
+    }
+    return vimState.idle()
+  }
+  if (input == "g") {
+    return counted("g", count)
+  }
+  if (input == "r") {
+    return counted("replace", count)
+  }
+  if (input == ">" || input == "<") {
+    return { ...counted("indent", count), direction: input }
+  }
+  const n = effectiveCount(count)
+  switch (input) {
+    case "~": operators.executeToggleCase(n, ctx)
+    case "x": operators.executeX(n, ctx)
+    case "J": operators.executeJoin(n, ctx)
+    case "p": operators.executePaste(true, n, ctx)
+    case "P": operators.executePaste(false, n, ctx)
+    case "D": operators.executeOperatorMotion("delete", "$", n, ctx)
+    case "C": operators.executeOperatorMotion("change", "$", n, ctx)
+    case "Y": operators.executeLineOp("yank", n, ctx)
+    case "G":
+      const c = operators.cursorOf(ctx)
+      ctx.offset = (count > 0 ? textCursor.goToLine(c, count) : textCursor.startOfLastLine(c)).offset
+    case ".": replayLastChange(ctx)
+    case "u": ctx.undo = true
+    case "i": operators.enterInsert(ctx, operators.cursorOf(ctx).offset)
+    case "I": operators.enterInsert(ctx, textCursor.firstNonBlankInLogicalLine(operators.cursorOf(ctx)).offset)
+    case "a":
+      const here = operators.cursorOf(ctx)
+      const atLineEnd = here.offset >= ctx.text.length || ctx.text[here.offset] == "\n"
+      operators.enterInsert(ctx, atLineEnd ? here.offset : textCursor.nextOffset(here.text, here.offset))
+    case "A": operators.enterInsert(ctx, textCursor.endOfLogicalLine(operators.cursorOf(ctx)).offset)
+    case "o": operators.executeOpenLine("below", ctx)
+    case "O": operators.executeOpenLine("above", ctx)
+  }
+  return vimState.idle()
+}
+
+function transitionOperator(operator: string, count: int, motionCount: int, input: string, mut ctx: operators.OperatorContext): vimState.CommandState {
+  if (isDigit(input)) {
+    return { ...pending("operatorCount", operator, count), motionCount: motionCount < 0 ? Number(input) : clampCount(motionCount * 10 + Number(input)) }
+  }
+  const rawCount = motionCount >= 0 ? clampCount((count > 0 ? count : 1) * motionCount) : count
+  const totalCount = motionCount >= 0 ? clampCount((count > 0 ? count : 1) * motionCount) : effectiveCount(count)
+  if (vimState.OPERATOR_KEYS.includes(input) && vimState.operatorOf(input) == operator) {
+    operators.executeLineOp(operator, totalCount, ctx)
+    return vimState.idle()
+  }
+  if (vimState.TEXT_OBJ_SCOPE_KEYS.includes(input)) {
+    return { ...pending("operatorTextObj", operator, totalCount), scope: vimState.scopeOf(input) }
+  }
+  if (vimState.FIND_KEYS.includes(input)) {
+    return { ...pending("operatorFind", operator, totalCount), findType: input }
+  }
+  if (vimState.SIMPLE_MOTIONS.includes(input)) {
+    operators.executeOperatorMotion(operator, input, totalCount, ctx)
+    return vimState.idle()
+  }
+  if (input == "G") {
+    operators.executeOperatorG(operator, rawCount, ctx)
+    return vimState.idle()
+  }
+  if (input == "g") {
+    return pending("operatorG", operator, rawCount)
+  }
+  return vimState.idle()
+}
+
+function transition(state: vimState.CommandState, input: string, mut ctx: operators.OperatorContext): vimState.CommandState {
+  switch (state.type) {
+    case "idle":
+      return transitionNormal(0, false, input, ctx)
+    case "count":
+      return transitionNormal(state.count, true, input, ctx)
+    case "operator":
+      return transitionOperator(state.operator, state.count, -1, input, ctx)
+    case "operatorCount":
+      return transitionOperator(state.operator, state.count, state.motionCount, input, ctx)
+    case "g":
+      if (input == "j" || input == "k") {
+        moveBy(`g${input}`, effectiveCount(state.count), ctx)
+      } else if (input == "g") {
+        ctx.offset = textCursor.goToLine(operators.cursorOf(ctx), state.count > 0 ? state.count : 1).offset
+      }
+      return vimState.idle()
+    case "operatorG":
+      if (input == "j" || input == "k") {
+        operators.executeOperatorMotion(state.operator, `g${input}`, effectiveCount(state.count), ctx)
+      } else if (input == "g") {
+        operators.executeOperatorGg(state.operator, state.count, ctx)
+      }
+      return vimState.idle()
+    case "replace":
+      if (input != "") {
+        operators.executeReplace(input, effectiveCount(state.count), ctx)
+      }
+      return vimState.idle()
+    case "find":
+      if (input != "") {
+        ctx.persistent.lastFind = { type: state.findType, char: input }
+        const pos = textCursor.findCharacter(operators.cursorOf(ctx), input, state.findType, effectiveCount(state.count))
+        if (pos >= 0) {
+          ctx.offset = pos
+        }
+      }
+      return vimState.idle()
+    case "indent":
+      if (input == state.direction) {
+        operators.executeIndent(state.direction, effectiveCount(state.count), ctx)
+      }
+      return vimState.idle()
+    case "operatorFind":
+      if (input != "") {
+        operators.executeOperatorFind(state.operator, state.findType, input, effectiveCount(state.count), ctx)
+      }
+      return vimState.idle()
+    case "operatorTextObj":
+      if (vimState.TEXT_OBJ_TYPES.includes(input)) {
+        operators.executeOperatorTextObj(state.operator, state.scope, input, effectiveCount(state.count), ctx)
+      }
+      return vimState.idle()
+  }
+  return vimState.idle()
+}
+
+function replay(change: vimState.RecordedChange, mut ctx: operators.OperatorContext) {
+  switch (change.type) {
+    case "insert":
+      const next = textCursor.insert(operators.cursorOf(ctx), change.text)
+      ctx.text = next.text
+      ctx.offset = next.offset
+    case "operator": operators.executeOperatorMotion(change.op, change.motion, change.count, ctx)
+    case "operatorTextObj": operators.executeOperatorTextObj(change.op, change.scope, change.objType, change.count, ctx)
+    case "operatorFind": operators.executeOperatorFind(change.op, change.find, change.char, change.count, ctx)
+    case "replace": operators.executeReplace(change.char, change.count, ctx)
+    case "x": operators.executeX(change.count, ctx)
+    case "toggleCase": operators.executeToggleCase(change.count, ctx)
+    case "indent": operators.executeIndent(change.direction, change.count, ctx)
+    case "openLine": operators.executeOpenLine(change.direction, ctx)
+    case "join": operators.executeJoin(change.count, ctx)
+  }
+}
+
+function replayLastChange(mut ctx: operators.OperatorContext) {
+  const change = ctx.persistent.lastChange
+  if (change == null) {
+    return
+  }
+  ctx.replaying = true
+  replay(change, ctx)
+  ctx.replaying = false
+}

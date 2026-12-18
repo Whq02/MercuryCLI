@@ -1,0 +1,41 @@
+function step(key: string, c: textCursor.Cursor): textCursor.Cursor {
+  switch (key) {
+    case "h": return textCursor.left(c)
+    case "l": return textCursor.right(c)
+    case "j": return textCursor.downLogicalLine(c)
+    case "k": return textCursor.upLogicalLine(c)
+    case "gj": return textCursor.down(c)
+    case "gk": return textCursor.up(c)
+    case "w": return textCursor.nextVimWord(c)
+    case "b": return textCursor.prevVimWord(c)
+    case "e": return textCursor.endOfVimWord(c)
+    case "W": return textCursor.nextWORD(c)
+    case "B": return textCursor.prevWORD(c)
+    case "E": return textCursor.endOfWORD(c)
+    case "0": return textCursor.startOfLogicalLine(c)
+    case "^": return textCursor.firstNonBlankInLogicalLine(c)
+    case "$": return textCursor.endOfLogicalLine(c)
+    case "G": return textCursor.startOfLastLine(c)
+  }
+  return c
+}
+
+function resolveMotion(key: string, cursor: textCursor.Cursor, count: int): textCursor.Cursor {
+  let current = cursor
+  for (let i = 0; i < count; i += 1) {
+    const next = step(key, current)
+    if (next.offset == current.offset) {
+      break
+    }
+    current = next
+  }
+  return current
+}
+
+function isInclusiveMotion(key: string): bool {
+  return key == "e" || key == "E" || key == "$"
+}
+
+function isLinewiseMotion(key: string): bool {
+  return key == "j" || key == "k" || key == "G" || key == "gg"
+}

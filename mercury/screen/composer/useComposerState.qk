@@ -53,6 +53,7 @@ type Composer = {
   peakLength: int,
   deferredSpace: bool,
   pasting: bool,
+  vim: useVimInput.Vim,
 }
 
 function create(): Composer {
@@ -70,6 +71,7 @@ function create(): Composer {
     peakLength: 0,
     deferredSpace: false,
     pasting: false,
+    vim: useVimInput.start(false),
     mode: "prompt",
     help: false,
     exit: useDoublePress.idle(),

@@ -685,6 +685,12 @@ door function began(line: string, typed: bool, now: int) {
   }
 }
 
+door function vimmed(enabled: bool) {
+  if (app != null) {
+    app.state.composer.vim = { ...app.state.composer.vim, enabled, mode: "INSERT", command: vimState.idle(), inserted: "" }
+  }
+}
+
 door function recorded(history: dialog.Turn[]) {
   if (app != null) {
     app.state.history = history
