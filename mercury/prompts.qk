@@ -2602,6 +2602,8 @@ function mediaInvalidArguments(tool: string, issues: string): string { return `M
 function mediaToolMissing(tool: string): string { return `MCP error -32602: Tool ${tool} not found` }
 const MEDIA_UNKNOWN_DEFAULT = "Unknown model for this kind. Choose one from media_models."
 const MEDIA_GIVE_PROMPT = "Give a prompt."
+function mediaSavesConfigured(tool: string, folder: string): string { return `${tool} saves into ${folder}, the outputs folder of the media configuration.` }
+function mediaSavesProject(tool: string, project: string): string { return `${tool} saves into the media folder of its cwd argument, here ${project}.` }
 const MEDIA_PIPELINE_PATH = "Use an absolute pipeline path, or supply cwd."
 function mediaPipelineUnreadable(path: string): string { return `The pipeline file cannot be read: ${path}.` }
 const MEDIA_PIPELINE_NOT_JSON = "The pipeline file is not JSON."

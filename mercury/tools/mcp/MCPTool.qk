@@ -19,7 +19,7 @@ function record(def: mcpClient.ToolDef): tool.Tool {
   const server = def.server
   const name = def.name
   const schema = def.schema
-  return { name: def.wire, maxResultSizeChars: 100000, description: def.description, schema: json.stringify(schema), call: (given, use) => call(server, name, schema, given, use), checkPermissions: (_given, _context, _seat) => mcpAsks(), alwaysLoad: def.alwaysLoad, searchHint: def.searchHint, mcpInfo: { serverName: server, toolName: name, effectiveMaxPermission: def.ceiling } }
+  return { name: def.wire, maxResultSizeChars: 100000, description: def.description, schema: json.stringify(schema), call: (given, use) => call(server, name, schema, given, use), checkPermissions: (given, _context, seat) => mcpPermission(server, name, def.wire, given, seat), alwaysLoad: def.alwaysLoad, searchHint: def.searchHint, mcpInfo: { serverName: server, toolName: name, effectiveMaxPermission: def.ceiling } }
 }
 
 function call(server: string, toolName: string, schema: json.Value, given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
@@ -27,8 +27,15 @@ function call(server: string, toolName: string, schema: json.Value, given: json.
   if (def != null && !toolPolicy.mcpToolAllowed(server, def.annotations)) {
     fail tools.Refused { why: toolPolicy.mcpPolicyDenyReason(server, toolName, def.annotations) }
   }
+  const restored = normalizeToolSchema.restoreRenamedArgumentKeys(mcpToolNames.wireSafeMcpToolName(server, toolName), given)
+  if (server == mediaSettings.MEDIA_SERVER_NAME) {
+    const leased = mediaLeases.mediaLeaseRefusal(toolName, mediaPipeline.mediaPipelineArguments(server, toolName, restored, filesCwd.getCwd(use.seat)), use.seat)
+    if (leased != null) {
+      fail tools.Refused { why: leased.message }
+    }
+  }
   try {
-    const result = mcpClient.callTool(server, toolName, normalizeToolSchema.restoreRenamedArgumentKeys(mcpToolNames.wireSafeMcpToolName(server, toolName), given), use.id, schema, use.seat)
+    const result = mcpClient.callTool(server, toolName, restored, use.id, schema, use.seat)
     return answered(use, result)
   } catch (e: mcpClient.Failed) {
     fail tools.Refused { why: e.message }
@@ -58,6 +65,16 @@ function answered(use: tool.Use, result: mcpContentSize.McpResult): dialog.Part 
     }
   }
   return { kind: "result", id: use.id, text: texts.join("\n"), failed: false, images, blocks: result.blocks }
+}
+
+function mcpPermission(server: string, toolName: string, wire: string, given: json.Value, seat: string): permissions.PermissionResult uses files, shell, clock, random {
+  if (server == mediaSettings.MEDIA_SERVER_NAME) {
+    const leased = mediaLeases.mediaLeaseRefusal(toolName, normalizeToolSchema.restoreRenamedArgumentKeys(wire, given), seat)
+    if (leased != null) {
+      return { behavior: "deny", message: leased.message, decisionReason: { type: "lease", reason: leased.message, refusal: leased } }
+    }
+  }
+  return mcpAsks()
 }
 
 function mcpAsks(): permissions.PermissionResult {
