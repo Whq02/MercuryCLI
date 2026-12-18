@@ -1,0 +1,121 @@
+const SAVED_TAG = "mercury-envelope"
+const DRAWN_OPEN = "<mercury-envelope drawn>"
+const SAVED_OPEN = "<mercury-envelope>"
+const SAVED_CLOSE = "</mercury-envelope>"
+const SUMMARY_MOST = 2000
+const ENTRY_MOST = 500
+const CHECK_MOST = 200
+const LIST_MOST = 20
+
+type SavedCloseNote = { summary: string | null, findings: string[] | null, unresolved: string[] | null, recommendedNextAction: string | null, checks: string[] | null }
+
+type Parsed = { declared: SavedCloseNote | null, malformedRaw: string | null, prose: string }
+
+type Read = { ok: bool, note: SavedCloseNote }
+
+function cutTo(most: int, text: string): string {
+  return splashCore.jsLength(text) <= most ? text : `${textSegments.sliceHeadAtGrapheme(text, most - 1)}\u{2026}`
+}
+
+function strings(items: string[]): json.Value {
+  let list: json.Value[] = []
+  for (const item of items) {
+    list.push({ kind: "string", string: item })
+  }
+  return { kind: "list", list }
+}
+
+function savedCloseNoteOf(summary: string, findings: string[], unresolved: string[], recommendedNextAction: string, checks: string[]): string {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("summary", { kind: "string", string: cutTo(SUMMARY_MOST, summary) })
+  fields.set("findings", strings(findings.map(entry => cutTo(ENTRY_MOST, entry))))
+  fields.set("unresolved", strings(unresolved.map(entry => cutTo(ENTRY_MOST, entry))))
+  fields.set("recommendedNextAction", { kind: "string", string: cutTo(ENTRY_MOST, recommendedNextAction) })
+  fields.set("checks", strings(checks.map(entry => cutTo(CHECK_MOST, entry))))
+  const written = json.stringify({ kind: "map", map: fields })
+  return `${DRAWN_OPEN}${written.split(`<${SAVED_TAG}`).join(`\\u003c${SAVED_TAG}`).split(`</${SAVED_TAG}`).join(`\\u003c/${SAVED_TAG}`)}${SAVED_CLOSE}`
+}
+
+function holdsSavedCloseNote(text: string): bool {
+  return text.includes(SAVED_OPEN) || text.includes(DRAWN_OPEN)
+}
+
+function word(value: json.Value, most: int): string | null {
+  return value != null && value.kind == "string" && splashCore.jsLength(value.string) <= most ? value.string : null
+}
+
+function words(value: json.Value, most: int, entries: int): string[] | null {
+  if (value == null || value.kind != "list" || (entries >= 0 && value.list.length > entries)) {
+    return null
+  }
+  let out: string[] = []
+  for (const entry of value.list) {
+    const text = word(entry, most)
+    if (text == null) {
+      return null
+    }
+    out.push(text)
+  }
+  return out
+}
+
+function read(raw: string, drawn: bool): Read {
+  const empty: SavedCloseNote = { summary: null, findings: null, unresolved: null, recommendedNextAction: null, checks: null }
+  const parsed = json.parse(raw) catch {
+    return { ok: false, note: empty }
+  }
+  if (parsed == null || parsed.kind != "map") {
+    return { ok: false, note: empty }
+  }
+  const entries = drawn ? -1 : LIST_MOST
+  let note = empty
+  for (const [name, value] of parsed.map) {
+    switch (name) {
+      case "summary":
+        note.summary = word(value, SUMMARY_MOST)
+        if (note.summary == null) {
+          return { ok: false, note: empty }
+        }
+      case "recommendedNextAction":
+        note.recommendedNextAction = word(value, ENTRY_MOST)
+        if (note.recommendedNextAction == null) {
+          return { ok: false, note: empty }
+        }
+      case "findings":
+        note.findings = words(value, ENTRY_MOST, entries)
+        if (note.findings == null) {
+          return { ok: false, note: empty }
+        }
+      case "unresolved":
+        note.unresolved = words(value, ENTRY_MOST, entries)
+        if (note.unresolved == null) {
+          return { ok: false, note: empty }
+        }
+      case "checks":
+        note.checks = words(value, CHECK_MOST, entries)
+        if (note.checks == null) {
+          return { ok: false, note: empty }
+        }
+      default:
+        return { ok: false, note: empty }
+    }
+  }
+  return { ok: true, note }
+}
+
+function savedCloseNoteIn(text: string): Parsed {
+  const drawn = text.lastIndexOf(DRAWN_OPEN) > text.lastIndexOf(SAVED_OPEN)
+  const open = drawn ? DRAWN_OPEN : SAVED_OPEN
+  const start = text.lastIndexOf(open)
+  if (start < 0) {
+    return { declared: null, malformedRaw: null, prose: text }
+  }
+  const end = text.indexOf(SAVED_CLOSE, start)
+  if (end < 0) {
+    return { declared: null, malformedRaw: null, prose: text }
+  }
+  const raw = text.slice(start + open.length, end).trim()
+  const prose = (text.slice(0, start) + text.slice(end + SAVED_CLOSE.length)).trim()
+  const got = read(raw, drawn)
+  return got.ok ? { declared: got.note, malformedRaw: null, prose } : { declared: null, malformedRaw: raw, prose }
+}

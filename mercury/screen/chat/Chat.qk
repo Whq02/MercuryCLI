@@ -386,6 +386,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", shell.env("PWD") ?? "")
   state.branch = branch()
   state.homeFacts = MercuryHome.homeFacts(selector, shell.env("PWD") ?? "")
+  state.faultFacts = AssistantTextMessage.readFacts()
   state.turnEndPing = useTurnEndPing.pingBytes()
   const permissionContext = permissionDoor.toolPermissionContext()
   state.permissionMode = permissionContext.mode

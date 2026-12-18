@@ -19,7 +19,7 @@ type Row =
   | { kind: "command", text: string, asWritten: bool }
   | { kind: "echo", text: string }
   | { kind: "view", text: string }
-  | { kind: "fault", text: string }
+  | { kind: "fault", at: int | null, text: string }
   | { kind: "retry", retry: streamToScreen.Retrying }
   | { kind: "attachment", attachment: string, fields: json.Value }
   | { kind: "bash-input", at: int | null, text: string }
@@ -368,7 +368,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         if (part.kind == "thinking") {
           thought(w, wirethought.read(part))
         } else if (part.kind == "text" && turn.apiError == true) {
-          w.rows.push({ kind: "fault", text: part.text })
+          w.rows.push({ kind: "fault", at: turn.at, text: part.text })
         } else if (part.kind == "text") {
           w.rows.push({ kind: "reply", at: turn.at, text: part.text, live: false, withheld: false, model: turn.model ?? "" })
           const said = part.text.trim()
@@ -477,7 +477,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         }
       }
     }
-    w.rows.push({ kind: "fault", text: live.fault })
+    w.rows.push({ kind: "fault", at: null, text: live.fault })
   }
   if (!live.busy || turnReceipt.hasActivity(tally)) {
     settle(w, tally)
@@ -833,7 +833,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
         body = LiveStreamingTail.LiveStreamingTail(tok, theme, row.text, width)
       } else {
         const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
-        body = AssistantTextMessage.AssistantTextMessage(theme, row.text, plate, width)
+        body = AssistantTextMessage.AssistantTextMessage(theme, tok, row.text, plate, state.faultFacts, state.model, verbose, state.crewmatePlate != null, width)
         skip = wrap.width(plate)
         if (verbose) {
           header = MessageModel.transcriptHeader(MessageTimestamp.MessageTimestamp(zone, row.at), MessageModel.MessageModel(row.model), width)
@@ -874,10 +874,11 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = UserLocalCommandOutputMessage.UserLocalCommandOutputMessage(theme, row.text, verbose, row.asWritten, state.system, width)
     case "view":
       body = MessageResponse.MessageResponse(row.text.trimEnd(), width, 0)
-    case "fault":
-      body = row.text.startsWith(overflowRecovery.PROMPT_TOO_LONG_ERROR_MESSAGE)
-        ? AssistantTextMessage.AssistantTextMessage(theme, row.text, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: null, agent: true, queued: false }, user, state.crewmatePlate), width)
-        : AssistantTextMessage.ErrorCard(tok, apiErrorPrefix.startsWithApiErrorPrefix(row.text) ? row.text : `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: ${row.text}`, expanded, width)
+    case "fault": {
+      const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
+      body = AssistantTextMessage.AssistantTextMessage(theme, tok, row.text, plate, state.faultFacts, state.model, expanded, state.crewmatePlate != null, width)
+      skip = wrap.width(plate)
+    }
     case "bash-input":
       body = UserBashInputMessage.UserBashInputMessage(theme, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: false, queued: false }, user, state.crewmatePlate), row.text, width)
     case "bash-output":

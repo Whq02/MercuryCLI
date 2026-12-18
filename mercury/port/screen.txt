@@ -654,3 +654,5 @@ src/screen/kit-menu-model/menuStore.ts -> mercury/screen/kit-menu-model/menuStor
 src/screen/kit-menu-model/presetHook.ts -> mercury/screen/boot-face/KitMenuScreen.qk (folded: the hook is presetStore.saveKitPreset)
 src/screen/kit-menu-model/presetWear.ts -> mercury/screen/kit-menu-model/presetWear.qk
 src/screen/kit-menu-model/resolvedKit.ts -> mercury/screen/kit-menu-model/resolvedKit.qk
+src/screen/messages/RateLimitMessage.tsx -> mercury/screen/messages/RateLimitMessage.qk
+src/screen/messages/savedCloseNote.ts -> mercury/screen/messages/savedCloseNote.qk

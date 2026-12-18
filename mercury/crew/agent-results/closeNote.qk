@@ -1,0 +1,24 @@
+function crewmateCloseNoteOf(declared: savedCloseNote.SavedCloseNote): string {
+  let parts: string[] = []
+  const summary = strings.collapseWhitespace(declared.summary ?? "").trim()
+  if (summary != "") {
+    parts.push(summary)
+  }
+  const findings = declared.findings
+  if (findings != null && findings.length > 0) {
+    parts.push(`${findings.length} finding${findings.length == 1 ? "" : "s"}`)
+  }
+  const unresolved = declared.unresolved
+  if (unresolved != null && unresolved.length > 0) {
+    parts.push(`${unresolved.length} unresolved: ${unresolved.map(entry => strings.collapseWhitespace(entry).trim()).join("; ")}`)
+  }
+  const next = declared.recommendedNextAction
+  if (next != null && next.trim() != "") {
+    parts.push(`next: ${strings.collapseWhitespace(next).trim()}`)
+  }
+  const checks = declared.checks
+  if (checks != null) {
+    parts.push(checks.length == 0 ? "no checks named" : `checks: ${checks.join(", ")}`)
+  }
+  return `close note \u{2014} ${parts.length > 0 ? parts.join(" \u{b7} ") : "nothing declared"}`
+}
