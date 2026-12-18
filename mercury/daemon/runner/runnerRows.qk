@@ -68,10 +68,6 @@ function scopeOf(id: string, turn: int): project.RowScope {
   return { session_id: id, turn, parent_call_id: "" }
 }
 
-function zero(): dialog.Usage {
-  return { input: 0, output: 0, cached: 0, reasoning: 0, total: 0, written: 0 }
-}
-
 function messageIdOf(f: Flight): string {
   return f.named != "" ? f.named : `${f.turnId}.m${f.message}`
 }
@@ -184,7 +180,7 @@ door function began(turnId: string, model: string, messageIds: string[], now: in
   }
   lastTurnId = turnId
   turns += 1
-  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, answer: "", stop: "", denials: [], notices: [], usage: zero(), model, costAtStart: processState.getTotalCostUSD(), unpricedAtStart: processState.getTotalUnpricedTurns() }
+  flight = { turn: turns, turnId, message: 1, named: "", block: 0, open: "", callId: "", steps: 0, startedAt: now, answer: "", stop: "", denials: [], notices: [], usage: emptyUsage.EMPTY_USAGE, model, costAtStart: processState.getTotalCostUSD(), unpricedAtStart: processState.getTotalUnpricedTurns() }
   rows.push(project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, messageIds, model), now))
 }
 

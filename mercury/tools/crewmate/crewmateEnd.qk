@@ -1,5 +1,5 @@
 function usageOfRun(history: dialog.Turn[], began: int): dialog.Usage {
-  let usage: dialog.Usage = { input: 0, output: 0, cached: 0, reasoning: 0, total: 0, written: 0 }
+  let usage = emptyUsage.EMPTY_USAGE
   for (const turn of history) {
     const spent = turn.usage
     if (turn.role == "assistant" && spent != null && (turn.at ?? 0) >= began) {
