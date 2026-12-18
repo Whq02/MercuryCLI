@@ -406,3 +406,14 @@ function completeFencedRetirement(runnerId: string): bool uses files, shell, scr
   })
   return completed
 }
+
+function retireRequestedPark(runnerId: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const rec = recordOf(runnerId)
+  if (rec == null || rec.endedAt != null || rec.parkedAt != null || rec.parkRequestedAt == null) {
+    return false
+  }
+  if (stopOutranksPark(rec) || rec.parkIntent != null || runnerQuiescence.fenceOf(runnerId).phase != "open" || concourseRecord.turnInFlightOf(rec) || !workerIdentity.workerPidAlive(rec)) {
+    return false
+  }
+  return retireConcourseSession(rec.sessionId, rec.parkRequestedBy ?? "daemon", rec.parkRequestedReason, true).outcome == "parked"
+}

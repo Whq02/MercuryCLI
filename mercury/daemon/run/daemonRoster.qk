@@ -19,7 +19,7 @@ function idle(short: string) uses files, shell, screen, network, clock, random, 
     return
   }
   try {
-    if (park.completeRequestedPark(short)) {
+    if (park.completeRequestedPark(short) || park.retireRequestedPark(short)) {
       daemonLogStamp.say(`[daemon] ${short} finished its turn and parked (a park was requested while it worked)`)
     }
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
