@@ -637,3 +637,11 @@ src/tools/computer/roads/sequence.ts -> mercury/tools/computer/call/computerCall
 src/tools/kit/meta/computer.ts -> mercury/tools/kit/meta/metaComputer.qk
 src/tools/lsp/mercury-ops/rustModule.ts -> mercury/tools/lsp/mercury-ops/rustModule.qk
 src/tools/engines/web-search/perplexity.ts -> mercury/tools/engines/web-search/perplexity.qk
+src/tools/context-left/constants.ts -> mercury/tools/context-left/contextLeftConstants.qk
+src/tools/edit/readEditContext.ts -> mercury/screen/tool-views/kit/EditDiff.qk (a re-export of platform/files/readEditContext.ts, folded there)
+src/tools/shell/commentLabel.ts -> mercury/platform/shell/bash/commentLabel.qk (a re-export)
+src/tools/shell/sedEditParser.ts -> mercury/platform/shell/bash/sedEditParser.qk (a re-export)
+src/tools/glob/prompt.ts -> mercury/prompts.qk (GLOB_DESCRIPTION; the name is tools/kit/names)
+src/tools/grep/prompt.ts -> mercury/tools/grep/grepPrompt.qk
+src/tools/task-stop/stopSettlement.ts -> mercury/tools/task-stop/stopSettlement.qk
+src/tools/write/rowRewind.ts -> mercury/tools/write/rowRewind.qk

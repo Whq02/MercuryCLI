@@ -77,7 +77,7 @@ function taskStopCall(given: json.Value, seat: string): string uses files, shell
   const settlement = killShellTasks.killTask(taskId, "operator")
   let message = prompts.stoppedTask(task.id, task.command)
   if (settlement.settled) {
-    message += prompts.settledStop(settlement.exitCode, settlement.interrupted)
+    message += stopSettlement.settledStopSentence(settlement.exitCode, settlement.interrupted)
     if (settlement.counted) {
       message += prompts.stopEnded(settlement.processesEnded, settlement.processSurvivors)
     }
