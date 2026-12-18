@@ -1,4 +1,4 @@
-const RETAIN: tool.Tool = { name: namesMemory.RETAIN_TOOL_NAME, description: prompts.RETAIN_DESCRIPTION, schema: prompts.RETAIN_SCHEMA, prompt: retainPrompt, enabled: memoryOn, call: retainCall, deferred: true, searchHint: prompts.RETAIN_SEARCH_HINT }
+const RETAIN: tool.Tool = { name: namesMemory.RETAIN_TOOL_NAME, description: prompts.RETAIN_DESCRIPTION, schema: prompts.RETAIN_SCHEMA, prompt: retainPrompt, enabled: memoryOn, call: retainCall, deferred: true, searchHint: prompts.RETAIN_SEARCH_HINT, searchKeywords: ["durable"] }
 
 const RECALL: tool.Tool = { name: namesMemory.RECALL_TOOL_NAME, description: prompts.RECALL_DESCRIPTION, schema: prompts.RECALL_SCHEMA, prompt: recallPrompt, enabled: memoryOn, call: recallCall, deferred: true, searchHint: prompts.RECALL_SEARCH_HINT }
 

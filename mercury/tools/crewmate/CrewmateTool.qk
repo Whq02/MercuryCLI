@@ -1,1 +1,1 @@
-const TOOL: tool.Tool = { name: "Crewmate", description: prompts.CREWMATE_WIRE_DESCRIPTION, schema: prompts.CREWMATE_SCHEMA, call: crewmateCall.call, enabled: crewmateCall.enabled, searchHint: prompts.CREWMATE_SEARCH_HINT }
+const TOOL: tool.Tool = { name: "Crewmate", description: prompts.CREWMATE_WIRE_DESCRIPTION, schema: prompts.CREWMATE_SCHEMA, call: crewmateCall.call, enabled: crewmateCall.enabled, searchHint: prompts.CREWMATE_SEARCH_HINT, searchKeywords: ["swarm", "agents", "seats", "team", "launch", "wave", "delegate", "crew", "subagent"] }

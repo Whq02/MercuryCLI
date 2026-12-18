@@ -3,7 +3,7 @@ const MCP_PREFIX = "mcp__"
 
 type NameParts = { parts: string[], full: string }
 
-type Scored = { name: string, score: int, enabled: bool, index: int }
+type Scored = { name: string, score: float, enabled: bool, index: int }
 
 function parseToolName(name: string): NameParts {
   if (name.startsWith(MCP_PREFIX)) {
@@ -57,11 +57,68 @@ function hasWord(text: string, term: string): bool {
   return false
 }
 
+function tokeniseForIntents(text: string): string[] {
+  let tokens: string[] = []
+  let token = ""
+  const lowered = text.toLowerCase()
+  for (let i = 0; i <= lowered.length; i += 1) {
+    const c = i < lowered.length ? lowered.charCodeAt(i) : 32
+    if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+      token += lowered[i]
+    } else {
+      if (token.length >= 2 && !STOP_WORDS.includes(token)) {
+        tokens.push(token)
+      }
+      token = ""
+    }
+  }
+  return tokens
+}
+
+function intentBoost(t: tool.Tool, queryTokens: string[]): float {
+  if (queryTokens.length == 0) {
+    return 0.0
+  }
+  const declared = capabilityContract.declaredCapability(t.name, t.capability ?? null)
+  if (declared == null) {
+    return 0.0
+  }
+  let best = 0.0
+  for (const intent of declared.intents) {
+    const intentTokens = tokeniseForIntents(intent)
+    const shared = queryTokens.filter(token => intentTokens.includes(token)).length
+    if (shared == 0) {
+      continue
+    }
+    const sharedFloat: float = shared
+    const total: float = queryTokens.length
+    const score = 6.0 + 4.0 * (sharedFloat / total)
+    if (score > best) {
+      best = score
+    }
+  }
+  return best
+}
+
+function capabilityToolOf(t: tool.Tool): manifest.CapabilityTool uses files, shell {
+  const info = t.mcpInfo
+  if (info != null) {
+    const def = MCPTool.defOf(info.serverName, info.toolName)
+    const annotations = def == null ? toolCard.noAnnotations() : def.annotations
+    return { name: t.name, isMcp: true, mcpServerName: info.serverName, readOnly: annotations.readOnlyHint ?? false, destructive: annotations.destructiveHint ?? true, openWorld: annotations.openWorldHint, enabled: probeEnabled(t), capability: t.capability ?? null }
+  }
+  return { name: t.name, isMcp: false, mcpServerName: null, readOnly: tool.readsOnly(t, { kind: "map", map: new Map() }), destructive: false, openWorld: null, enabled: probeEnabled(t), capability: t.capability ?? null }
+}
+
 function described(t: tool.Tool, model: string): string uses files, shell, clock {
-  const text = tool.describe(t, model) catch {
+  const prompt = tool.describe(t, model) catch {
     return ""
   }
-  return text
+  const card = manifest.compileToolCapabilityCard(capabilityToolOf(t))
+  if (card != "" && prompt != "") {
+    return `${card}\n\n${prompt}`
+  }
+  return card != "" ? card : prompt
 }
 
 function probeEnabled(t: tool.Tool): bool uses files, shell {
@@ -106,19 +163,26 @@ function searchToolsWithKeywords(query: string, deferred: tool.Tool[], all: tool
     }
   }
   const terms = required.concat(optional)
+  let queryTokens: string[] = []
+  for (const token of tokeniseForIntents(queryLower)) {
+    if (!queryTokens.includes(token)) {
+      queryTokens.push(token)
+    }
+  }
   let scored: Scored[] = []
   for (let index = 0; index < deferred.length; index += 1) {
     const t = deferred[index]
     const nameParts = parseToolName(t.name)
     const isMcp = t.name.startsWith(MCP_PREFIX)
     const hintLower = (t.searchHint ?? "").toLowerCase()
+    const keywordsLower = (t.searchKeywords ?? []).map(keyword => keyword.toLowerCase())
     const descriptionLower = described(t, model).toLowerCase()
     let requiredOk = true
     for (const req of required) {
       if (nameParts.parts.some(part => part.includes(req))) {
         continue
       }
-      if (hintLower != "" && hasWord(hintLower, req)) {
+      if ((hintLower != "" && hasWord(hintLower, req)) || keywordsLower.some(keyword => hasWord(keyword, req))) {
         continue
       }
       if (descriptionLower != "" && hasWord(descriptionLower, req)) {
@@ -130,27 +194,28 @@ function searchToolsWithKeywords(query: string, deferred: tool.Tool[], all: tool
     if (!requiredOk) {
       continue
     }
-    let score = 0
+    let score = 0.0
     for (const term of terms) {
       if (nameParts.parts.includes(term)) {
-        score += isMcp ? 12 : 10
+        score += isMcp ? 12.0 : 10.0
       } else if (nameParts.parts.some(part => part.includes(term))) {
-        score += isMcp ? 6 : 5
-      } else if (score == 0 && nameParts.full.includes(term)) {
-        score += 3
+        score += isMcp ? 6.0 : 5.0
+      } else if (score == 0.0 && nameParts.full.includes(term)) {
+        score += 3.0
       }
-      if (hintLower != "" && hasWord(hintLower, term)) {
-        score += 4
+      if ((hintLower != "" && hasWord(hintLower, term)) || keywordsLower.some(keyword => hasWord(keyword, term))) {
+        score += 4.0
       }
       if (descriptionLower != "" && hasWord(descriptionLower, term)) {
-        score += 2
+        score += 2.0
       }
     }
-    if (score > 0) {
+    score += intentBoost(t, queryTokens)
+    if (score > 0.0) {
       scored.push({ name: t.name, score, enabled: probeEnabled(t), index })
     }
   }
-  scored.sort((a, b) => a.enabled != b.enabled ? (a.enabled ? -1 : 1) : b.score != a.score ? b.score - a.score : a.index - b.index)
+  scored.sort((a, b) => a.enabled != b.enabled ? (a.enabled ? -1 : 1) : b.score != a.score ? (b.score > a.score ? 1 : -1) : a.index - b.index)
   let ranked: string[] = []
   const first = exact
   if (first != null) {

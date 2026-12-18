@@ -33,4 +33,4 @@ function runOf(pid: int | null, startedAt: int | null): string {
   return `${pid == null ? "" : `${pid}`}:${startedAt == null ? "" : `${startedAt}`}`
 }
 
-const TOOL: tool.Tool = { name: namesService.SERVICE_TOOL_NAME, description: prompts.SERVICE_DESCRIPTION, schema: prompts.SERVICE_SCHEMA, call: serviceCall.call, deferred: true, searchHint: prompts.SERVICE_SEARCH_HINT, enabled: serviceContracts.servicesEnabled, isReadOnly: given => metaService.isReadOnly(wirecore.text(given, "op")) }
+const TOOL: tool.Tool = { name: namesService.SERVICE_TOOL_NAME, description: prompts.SERVICE_DESCRIPTION, schema: prompts.SERVICE_SCHEMA, call: serviceCall.call, deferred: true, searchHint: prompts.SERVICE_SEARCH_HINT, enabled: serviceContracts.servicesEnabled, isReadOnly: given => metaService.isReadOnly(wirecore.text(given, "op")), searchKeywords: ["services", "start", "observe", "wait", "stop", "long-lived", "web servers", "watch builds", "local APIs"] }
