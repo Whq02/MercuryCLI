@@ -30,7 +30,7 @@ let talks: Map<string, Kept> = new Map()
 let inked: Map<string, int> = new Map()
 let recorded = ""
 
-function kit(): dialog.Tool[] uses shell {
+function kit(): dialog.Tool[] uses files, shell {
   let offered: dialog.Tool[] = []
   for (const tool of tools.catalogue()) {
     if (tool.name == "read" || tool.name == "write" || tool.name == "replace" || tool.name == "Grep" || tool.name == "Glob" || tool.name == "Bash" || tool.name == "TaskStop" || tool.name == namesBrowser.BROWSER_TOOL_NAME) {

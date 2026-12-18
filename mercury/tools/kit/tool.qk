@@ -1,0 +1,37 @@
+type Use = { id: string, seat: string, allowed: bool, target: route.Target, offered: string[] }
+
+type Tool = {
+  name: string,
+  description: string,
+  schema: string,
+  call: ((given: json.Value, use: Use) => dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError),
+  prompt?: (() => string uses files, shell fails FileError | ShellError),
+  inputSchema?: (() => string uses files, shell fails FileError | ShellError),
+  enabled?: (() => bool uses files, shell fails FileError | ShellError),
+  deferred?: bool,
+  alwaysLoad?: bool,
+  searchHint?: string,
+}
+
+function answer(use: Use, text: string): dialog.Part {
+  return dialog.result(use.id, text, false)
+}
+
+function failed(use: Use, text: string): dialog.Part {
+  return dialog.result(use.id, text, true)
+}
+
+function describe(t: Tool): string uses files, shell fails FileError | ShellError {
+  const prompt = t.prompt
+  return prompt == null ? t.description : prompt()
+}
+
+function shape(t: Tool): string uses files, shell fails FileError | ShellError {
+  const made = t.inputSchema
+  return made == null ? t.schema : made()
+}
+
+function on(t: Tool): bool uses files, shell fails FileError | ShellError {
+  const enabled = t.enabled
+  return enabled == null || enabled()
+}

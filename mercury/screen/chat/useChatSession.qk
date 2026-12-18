@@ -1,13 +1,13 @@
-function initial(selector: string): dialog.Request uses shell, random {
+function initial(selector: string): dialog.Request uses shell, random, files {
   return { model: selector, systemPrompt: defaultSystemPrompt.getSystemPrompt(null, processState.getSessionId()), history: [], tools: tools.catalogue(), maxOutput: 0, effort: "", querySource: processState.getIsNonInteractiveSession() ? "sdk" : "main_thread" }
 }
 
-function briefed(selector: string): dialog.Request uses shell, random {
+function briefed(selector: string): dialog.Request uses shell, random, files {
   const entry = lineage.page()
   return { ...crew.offer(initial(selector)), systemPrompt: defaultSystemPrompt.getSystemPrompt(entry == "" ? null : entry, processState.getSessionId()) }
 }
 
-function offered(chatting: chat.Chatting): dialog.Request uses shell, random {
+function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files {
   return briefed(chatting.selector)
 }
 

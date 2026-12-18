@@ -1,47 +1,43 @@
 type Letter = { kind: string, input: opsSchema.Input }
 
+const TOOL: tool.Tool = { name: namesBrowser.BROWSER_TOOL_NAME, description: prompts.BROWSER_DESCRIPTION, schema: prompts.BROWSER_SCHEMA, call, enabled: opsSchema.browserToolEnabled, deferred: true, searchHint: prompts.BROWSER_SEARCH_HINT }
+
 function owner(seat: string): string {
   return seat == "" ? "main" : seat
 }
 
-function call(part: dialog.Part, allowed: bool, seat: string): dialog.Part uses files, network, shell, screen, clock, random, secrets {
-  let given: json.Value = null
-  try {
-    given = json.parse(part.text)
-  } catch (e: json.BadJson) {
-    return dialog.result(part.id, prompts.unreadable(e.at), true)
-  }
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, network, shell, screen, clock, random, secrets {
   let asked = opsSchema.blank("status")
   try {
     asked = opsSchema.read(given)
   } catch (e: opsSchema.Invalid) {
-    return dialog.result(part.id, prompts.toolUseError(prompts.browserIssues(e.lines)), true)
+    return dialog.result(use.id, prompts.toolUseError(prompts.browserIssues(e.lines)), true)
   }
   const refusal = opsValidate.validateBrowserInput(asked)
   if (refusal != "") {
-    return dialog.result(part.id, prompts.toolUseError(refusal), true)
+    return dialog.result(use.id, prompts.toolUseError(refusal), true)
   }
-  const who = owner(seat)
-  if (!allowed) {
-    const checked = browserActor.ask(who, who, json.stringify({ kind: "check", input: asked }), seat)
+  const who = owner(use.seat)
+  if (!use.allowed) {
+    const checked = browserActor.ask(who, who, json.stringify({ kind: "check", input: asked }), use.seat)
     const decision = json.parse<opsPermissions.Decision>(checked) catch {
-      return dialog.result(part.id, prompts.browserNoOp(asked.op), true)
+      return dialog.result(use.id, prompts.browserNoOp(asked.op), true)
     }
     if (decision.behavior == "deny") {
-      return dialog.result(part.id, decision.message, true)
+      return dialog.result(use.id, decision.message, true)
     }
     if (decision.behavior == "ask") {
       const answer = consent(decision.message, decision.reason)
       if (answer != "") {
-        return dialog.result(part.id, answer, true)
+        return dialog.result(use.id, answer, true)
       }
     }
   }
-  const reply = browserActor.ask(who, who, json.stringify({ kind: "op", input: asked }), seat)
+  const reply = browserActor.ask(who, who, json.stringify({ kind: "op", input: asked }), use.seat)
   const out = json.parse<opsSchema.Output>(reply) catch {
-    return dialog.result(part.id, prompts.browserNoOp(asked.op), true)
+    return dialog.result(use.id, prompts.browserNoOp(asked.op), true)
   }
-  return imageResultBlock(out, part.id)
+  return imageResultBlock(out, use.id)
 }
 
 function imageResultBlock(out: opsSchema.Output, id: string): dialog.Part uses files {

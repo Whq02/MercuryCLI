@@ -9,6 +9,8 @@ const RECEIPTS = ".quicksilver/receipts"
 const TURNS = ".quicksilver/turns"
 const USAGE = "usage: quicksilver schedule list | add JSON | cancel ID\n       quicksilver [--secrets DIR] [--ask] [--confine] [--login NAME] schedule [--at TIME] chat RECORDS MODEL\n       quicksilver [--secrets DIR] [--ask] [--confine] [--login NAME] schedule [--at TIME] local RECORDS [WIRE] MODEL PORT"
 
+const TOOL: tool.Tool = { name: "schedule", description: prompts.SCHEDULE_DESCRIPTION, schema: prompts.scheduleSchema(YEAR), call: (given, use) => tools.native("schedule", given, use) }
+
 type Entry = { id: string, at: int, every: int, cron: string, text: string, soon: bool, fault: string }
 type Claim = "won" | "taken" | "refused"
 type Cron = { minutes: int, hours: int, days: int, months: int, weekdays: int, anyDay: bool, anyWeekday: bool }

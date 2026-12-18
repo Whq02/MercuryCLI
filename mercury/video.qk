@@ -15,15 +15,17 @@ type Order = { prompt: string, path: string, seconds: int, ratio: string, resolu
 
 type Task = { status: string, size: int, problem: string }
 
-function call(part: dialog.Part, chat: route.Target): dialog.Part uses files, screen, network, clock, secrets {
-  const target = endpoint(chat)
+const TOOL: tool.Tool = { name: "video", description: prompts.VIDEO_DESCRIPTION, schema: prompts.VIDEO_SCHEMA, call }
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, screen, network, clock, secrets {
+  const target = endpoint(use.target)
   try {
-    const order = read(part.text)
+    const order = read(given)
     if (order.cancel) {
       try {
-        return dialog.result(part.id, cancel(target, order.task), false)
+        return dialog.result(use.id, cancel(target, order.task), false)
       } catch (e: Interrupted) {
-        return dialog.result(part.id, prompts.cancelCut(order.task), true)
+        return dialog.result(use.id, prompts.cancelCut(order.task), true)
       }
     }
     let id = order.task
@@ -32,16 +34,16 @@ function call(part: dialog.Part, chat: route.Target): dialog.Part uses files, sc
       try {
         id = create(target, order)
       } catch (e: Interrupted) {
-        return dialog.result(part.id, prompts.VIDEO_CUT, true)
+        return dialog.result(use.id, prompts.VIDEO_CUT, true)
       }
       if (order.path == "") {
-        return dialog.result(part.id, prompts.submitted(id), false)
+        return dialog.result(use.id, prompts.submitted(id), false)
       }
       screen.error(`video ${id}: submitted`)
     }
-    return dialog.result(part.id, follow(target, id, order.path), false)
+    return dialog.result(use.id, follow(target, id, order.path), false)
   } catch (e: tools.Refused) {
-    return dialog.result(part.id, tools.cut(e.why), true)
+    return dialog.result(use.id, tools.cut(e.why), true)
   }
 }
 
@@ -52,17 +54,11 @@ function endpoint(chat: route.Target): route.Target {
   return { family: "minimax", wire: "video", host: HOST, port: 443, path: CREATE, model: MODEL, auth: "bearer", variant: "" }
 }
 
-door function read(text: string): Order uses files fails tools.Refused {
-  let args: Map<string, json.Value> = new Map()
-  try {
-    const given = json.parse(text)
-    if (given == null || given.kind != "map") {
-      fail tools.Refused { why: prompts.VIDEO_OBJECT }
-    }
-    args = given.map
-  } catch (e: json.BadJson) {
-    fail tools.Refused { why: prompts.unreadable(e.at) }
+door function read(given: json.Value): Order uses files fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.VIDEO_OBJECT }
   }
+  const args = given.map
   for (const name of args.keys()) {
     if (!FIELDS.includes(name)) {
       fail tools.Refused { why: prompts.videoField(name) }

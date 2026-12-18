@@ -1,3 +1,5 @@
+const TOOL: tool.Tool = { name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: (given, use) => tool.answer(use, tools.cut(globCall(read(given), use.seat))) }
+
 const DEFAULT_RESULT_LIMIT = 100
 
 type Input = { pattern: string, path: string }

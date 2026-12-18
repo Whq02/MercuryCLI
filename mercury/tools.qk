@@ -8,26 +8,74 @@ type Order = { command: string, limit: int }
 
 type Reach = { path: string, shown: string, bound: string | null, linked: bool }
 
-function catalogue(): dialog.Tool[] uses shell {
-  const browsing = opsSchema.browserToolEnabled()
-  return prompts.offered(LONGEST, debug.LONGEST, schedule.YEAR, timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength()).filter(tool => browsing || tool.name != namesBrowser.BROWSER_TOOL_NAME)
+type Native = "read" | "write" | "replace" | "copy" | "changes" | "apply" | "schedule"
+
+const READ: tool.Tool = { name: "read", description: prompts.READ_DESCRIPTION, schema: prompts.READ_SCHEMA, call: (given, use) => native("read", given, use) }
+
+const WRITE: tool.Tool = { name: "write", description: prompts.WRITE_DESCRIPTION, schema: prompts.WRITE_SCHEMA, call: (given, use) => native("write", given, use) }
+
+const REPLACE: tool.Tool = { name: "replace", description: prompts.REPLACE_DESCRIPTION, schema: prompts.REPLACE_SCHEMA, call: (given, use) => native("replace", given, use) }
+
+const COPY: tool.Tool = { name: "copy", description: prompts.COPY_DESCRIPTION, schema: prompts.COPY_SCHEMA, call: (given, use) => native("copy", given, use) }
+
+const CHANGES: tool.Tool = { name: "changes", description: prompts.CHANGES_DESCRIPTION, schema: prompts.CHANGES_SCHEMA, call: (given, use) => native("changes", given, use) }
+
+const APPLY: tool.Tool = { name: "apply", description: prompts.APPLY_DESCRIPTION, schema: prompts.APPLY_SCHEMA, call: (given, use) => native("apply", given, use) }
+
+function catalogue(): dialog.Tool[] uses files, shell {
+  let offered: dialog.Tool[] = []
+  for (const t of toolList.TOOLS.sorted((a, b) => localeOrder(a.name, b.name))) {
+    try {
+      if (tool.on(t)) {
+        offered.push({ name: t.name, description: tool.describe(t), schema: tool.shape(t) })
+      }
+    } catch (e: FileError | ShellError) {
+    }
+  }
+  return offered
 }
 
-function invoke(part: dialog.Part, seat: string): dialog.Part uses files, shell, clock {
+function localeOrder(a: string, b: string): int {
+  const x = a.toLowerCase()
+  const y = b.toLowerCase()
+  if (x != y) {
+    return x < y ? -1 : 1
+  }
+  return a == b ? 0 : a < b ? 1 : -1
+}
+
+function invoke(part: dialog.Part, seat: string, allowed: bool, target: route.Target, offered: string[]): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  for (const t of toolList.TOOLS) {
+    if (t.name == part.name) {
+      try {
+        const checked = toolErrors.checked(t.name, tool.shape(t), json.parse(part.text))
+        if (checked.problem != "") {
+          return dialog.result(part.id, cut(prompts.toolUseError(checked.problem)), true)
+        }
+        return t.call(checked.value, { id: part.id, seat, allowed, target, offered })
+      } catch (e: json.BadJson) {
+        return dialog.result(part.id, prompts.unreadable(e.at), true)
+      } catch (e: Refused) {
+        return dialog.result(part.id, cut(prompts.toolUseError(e.why)), true)
+      }
+    }
+  }
+  return dialog.result(part.id, prompts.UNKNOWN_TOOL, true)
+}
+
+function native(name: Native, given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock {
   try {
-    return dialog.result(part.id, fileCall(part, seat), false)
+    return dialog.result(use.id, fileCall(name, given, use.seat), false)
   } catch (e: Refused) {
-    return dialog.result(part.id, cut(e.why), true)
-  } catch (e: json.BadJson) {
-    return dialog.result(part.id, prompts.unreadable(e.at), true)
+    return dialog.result(use.id, cut(e.why), true)
   }
 }
 
-door function fileCall(part: dialog.Part, seat: string): string uses files, shell, clock fails Refused | json.BadJson {
-  return cut(run(part.name, json.parse(part.text), seat))
+door function fileCall(name: Native, given: json.Value, seat: string): string uses files, shell, clock fails Refused {
+  return cut(run(name, given, seat))
 }
 
-function run(name: string, given: json.Value, seat: string): string uses files, shell, clock fails Refused {
+function run(name: Native, given: json.Value, seat: string): string uses files, shell, clock fails Refused {
   switch (name) {
     case "read":
       return text(judged("read", reach(field(only(given, 1), "path"), seat)))
@@ -41,34 +89,9 @@ function run(name: string, given: json.Value, seat: string): string uses files, 
       return worktree.changes(only(given, 1))
     case "apply":
       return worktree.apply(only(given, 1))
-    case "Grep", "Glob", "TaskStop":
-      return ported(name, given, seat)
     case "schedule":
       return schedule.call(given)
   }
-  fail Refused { why: prompts.callOffered(offered(), name) }
-}
-
-function ported(name: string, given: json.Value, seat: string): string uses files, shell, clock fails Refused {
-  try {
-    switch (name) {
-      case "Grep":
-        return GrepTool.mapGrepResultToBlock(grepCall.grepCall(GrepTool.read(given), seat))
-      case "Glob":
-        return GlobTool.globCall(GlobTool.read(given), seat)
-    }
-    return TaskStopTool.taskStopCall(given, seat)
-  } catch (e: Refused) {
-    fail Refused { why: prompts.toolUseError(e.why) }
-  }
-}
-
-function offered(): string uses shell {
-  let names: string[] = []
-  for (const t of catalogue()) {
-    names.push(t.name)
-  }
-  return names.join(", ")
 }
 
 function only(given: json.Value, count: int): Map<string, json.Value> fails Refused {
@@ -294,17 +317,13 @@ function searchable(root: string, seat: string) uses files, shell fails Refused 
   }
 }
 
-function order(part: dialog.Part, name: string): Order fails Refused {
-  try {
-    const args = only(json.parse(part.text), 2)
-    const limit = args.get("timeoutMs")
-    if (limit == null || limit.kind != "int" || limit.int < 1 || limit.int > LONGEST) {
-      fail Refused { why: prompts.timeoutRange(LONGEST) }
-    }
-    return { command: field(args, name), limit: limit.int }
-  } catch (e: json.BadJson) {
-    fail Refused { why: prompts.unreadable(e.at) }
+function order(given: json.Value, name: string): Order fails Refused {
+  const args = only(given, 2)
+  const limit = args.get("timeoutMs")
+  if (limit == null || limit.kind != "int" || limit.int < 1 || limit.int > LONGEST) {
+    fail Refused { why: prompts.timeoutRange(LONGEST) }
   }
+  return { command: field(args, name), limit: limit.int }
 }
 
 function output(id: string, done: shell.Output): dialog.Part {
