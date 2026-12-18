@@ -622,6 +622,37 @@ function writeDraftRaw(raw: Map<string, json.Value>) uses files, shell {
   }
 }
 
+type PendingHandback = { kind: "detach" | "valve-resume" | "grant-workflows", sessionId: string, mintedAtMs: int }
+
+function writeConcoursePendingHandback(h: PendingHandback | null, now: int) uses files, shell {
+  let raw = draftRaw()
+  if (h == null) {
+    raw.delete("pendingHandback")
+  } else {
+    let marker: Map<string, json.Value> = new Map()
+    marker.set("kind", { kind: "string", string: h.kind })
+    marker.set("sessionId", { kind: "string", string: h.sessionId })
+    marker.set("mintedAtMs", { kind: "int", int: h.mintedAtMs })
+    raw.set("pendingHandback", { kind: "map", map: marker })
+  }
+  raw.set("updatedAtMs", { kind: "int", int: now })
+  writeDraftRaw(raw)
+}
+
+function readConcoursePendingHandback(): PendingHandback | null uses files, shell {
+  const held = draftRaw().get("pendingHandback")
+  if (held == null || held.kind != "map") {
+    return null
+  }
+  const kind = wirecore.text(held, "kind")
+  const sessionId = wirecore.text(held, "sessionId")
+  if ((kind != "detach" && kind != "valve-resume" && kind != "grant-workflows") || sessionId == "") {
+    return null
+  }
+  const minted = wirecore.at(held, "mintedAtMs")
+  return { kind, sessionId: sessionId.slice(0, 128), mintedAtMs: minted != null && minted.kind == "int" ? minted.int : 0 }
+}
+
 function readConcourseHeldDispatch(): HeldDispatch | null uses files, shell {
   const held = draftRaw().get("heldDispatch")
   if (held == null || held.kind != "map") {
