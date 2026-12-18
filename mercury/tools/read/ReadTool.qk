@@ -8,7 +8,7 @@ function inputSchema(): string uses shell {
   return prompts.readSchema(lineAnchors.lineAnchorsEnabled())
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, screen, network fails tools.Refused {
   try {
     const output = readCall.readCall(given, use.seat, use.model, use.history)
     const answer = readCall.answer(output)
@@ -19,6 +19,8 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     return { kind: "result", id: use.id, text: answer.text, failed: false, images: answer.images, toolUseResult: result }
   } catch (e: textLane.Failed) {
     fail tools.Refused { why: e.message }
+  } catch (e: Fault) {
+    fail tools.Refused { why: `${e.what} at ${e.at}` }
   } catch (e: readFileInRange.IsDirectory) {
     fail tools.Refused { why: prompts.isDirectoryRead(e.path) }
   } catch (e: regularFile.NotARegularFile) {
