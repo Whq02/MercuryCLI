@@ -1,0 +1,127 @@
+const NOTICE_DEADLINE_DEFAULT_MS = 180000
+const NOTICE_DEADLINE_FLOOR_MS = 1000
+const SWEEP_FLOOR_MS = 25
+
+type NoticeRecipientState = { state: "idle" } | { state: "busy" } | { state: "gone", why: string }
+
+type IdleNudgePorts = {
+  recipient: ((agentId: string) => NoticeRecipientState uses files, shell, clock, random, screen),
+  wake: ((agentId: string, notices: unreadLedger.NoticeRecord[]) => bool uses files, shell, clock, random, screen),
+  discard: ((notices: unreadLedger.NoticeRecord[]) => void uses files, shell, clock, random, screen),
+}
+
+type NudgeSweepReceipt = { nudged: unreadLedger.NoticeRecord[], retired: unreadLedger.NoticeRecord[], waiting: int, nextInMs: int | null }
+
+function noticeDeadlineMs(): int uses shell {
+  const raw = (flagRegistry.flagEnv("MERCURY_NOTICE_DEADLINE_MS") ?? "").trim()
+  if (raw == "" || !raw.split("").every(c => c >= "0" && c <= "9")) {
+    return NOTICE_DEADLINE_DEFAULT_MS
+  }
+  const parsed = parseInt(raw) ?? 0
+  return parsed >= NOTICE_DEADLINE_FLOOR_MS ? parsed : NOTICE_DEADLINE_DEFAULT_MS
+}
+
+function endedWords(status: string): string {
+  switch (status) {
+    case "completed":
+      return "its run ended"
+    case "failed":
+      return "its run failed"
+    case "killed":
+      return "it was stopped"
+  }
+  return `its run ${status}`
+}
+
+function crewmateRecipientState(status: string | null, paused: bool, ownerGone: string | null): NoticeRecipientState {
+  if (status == null) {
+    return { state: "gone", why: "no crewmate by that id in this session" }
+  }
+  if (status == "running") {
+    return ownerGone == null ? { state: "busy" } : { state: "gone", why: ownerGone }
+  }
+  if (status == "pending" || paused) {
+    return { state: "busy" }
+  }
+  return { state: "gone", why: endedWords(status) }
+}
+
+function crewmateWaitElapsed(ms: int): string {
+  const s = max(0, ms / 1000)
+  if (s < 60) {
+    return `${s}s`
+  }
+  const m = s / 60
+  if (m < 60) {
+    return `${m}m ${s % 60}s`
+  }
+  return `${m / 60}h ${m % 60}m`
+}
+
+function nudgeWords(notices: unreadLedger.NoticeRecord[], waitedMs: int, bodies: string[] | null): string {
+  const n = notices.length
+  const one = n == 1
+  const road = bodies != null ? `${one ? "here it is" : "here they are"}, oldest first` : `${one ? "it arrives as the turn" : "they arrive as the turns"} just before this one; read ${one ? "it" : "them"} and act on anything still open`
+  let lines = [`${n} notice${one ? "" : "s"} waited unread for ${crewmateWaitElapsed(waitedMs)} while you were idle \u{2014} ${road}:`]
+  for (const notice of notices) {
+    lines.push(`- ${notice.words}`)
+  }
+  if (bodies != null) {
+    for (const body of bodies) {
+      lines.push("")
+      lines.push(body)
+    }
+  }
+  return `<system-reminder>\n${lines.join("\n")}\n</system-reminder>`
+}
+
+function nextInMs(now: int): int | null uses shell {
+  const limit = noticeDeadlineMs()
+  let soonest: int | null = null
+  for (const notice of unreadLedger.openNotices()) {
+    if (notice.nudgedAtMs != null) {
+      continue
+    }
+    const remaining = notice.deliveredAtMs + limit - now
+    const wait = remaining > 0 ? remaining : limit
+    if (soonest == null || wait < soonest) {
+      soonest = wait
+    }
+  }
+  return soonest == null ? null : max(SWEEP_FLOOR_MS, soonest)
+}
+
+function sweep(ports: IdleNudgePorts): NudgeSweepReceipt uses files, shell, clock, random, screen {
+  const at = clock.now()
+  const limit = noticeDeadlineMs()
+  let due: Map<string, unreadLedger.NoticeRecord[]> = new Map()
+  for (const notice of unreadLedger.openNotices()) {
+    if (notice.nudgedAtMs != null || at - notice.deliveredAtMs < limit) {
+      continue
+    }
+    due.set(notice.agentId, [...(due.get(notice.agentId) ?? []), notice])
+  }
+  let receipt: NudgeSweepReceipt = { nudged: [], retired: [], waiting: 0, nextInMs: null }
+  for (const [agentId, notices] of due) {
+    const recipient = ports.recipient(agentId)
+    if (recipient.state == "gone") {
+      for (const notice of notices) {
+        if (unreadLedger.retireNotice(notice.id, `the agent is gone \u{2014} ${recipient.why}`, at)) {
+          receipt.retired.push(notice)
+        }
+      }
+      ports.discard(notices)
+      continue
+    }
+    if (recipient.state == "busy") {
+      receipt.waiting += notices.length
+      continue
+    }
+    if (ports.wake(agentId, notices)) {
+      unreadLedger.markNudged(notices.map(notice => notice.id), clock.now())
+      receipt.nudged.push(...notices)
+    }
+  }
+  receipt.nextInMs = nextInMs(clock.now())
+  return receipt
+}

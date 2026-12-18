@@ -124,3 +124,6 @@ src/sessions/transcripts/writer/settle.ts -> not needed: a reply is written once
 src/sessions/transcripts/writer/chainLinks.ts -> mercury/sessions/transcripts/transcriptMessages.qk (folded: the parent chain is laid as a turn's rows are made)
 src/sessions/transcripts/writer/files.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (folded: a chat writes the record it was opened on)
 src/sessions/transcripts/retentionSweep.ts -> mercury/sessions/transcripts/retentionSweep.qk (ours keeps no error or MCP log files in a cache folder, so there is none of those to sweep, and no prompt draft holds pastes; platform/housekeeping starts it)
+src/sessions/notices/idleNudge.ts -> mercury/sessions/notices/idleNudge.qk (the runner's loop sleeps nextInMs between sweeps where today's re-arms a timer; crewmateWaitElapsed from engine/tasks/local-agent/crewmateWait.ts lives here until that file comes)
+src/sessions/auto-docs/magicDocs.ts -> not needed: today's initMagicDocs does nothing
+src/sessions/auto-docs/updatePrompt.ts -> not needed: only today's empty magicDocs names its prompt
