@@ -644,3 +644,5 @@ src/screen/concourse/SplitChatPane.tsx -> mercury/screen/concourse/SplitChatPane
 src/screen/messages/GroupedToolUseContent.tsx -> mercury/screen/messages/GroupedToolUseContent.qk
 src/screen/messages/groupToolUses.ts -> mercury/screen/messages/Messages.qk (groupedCrewCalls: the walk groups a turn's finished Crewmate calls as applyGrouping does)
 src/screen/tool-views/kit/CrewmateProgressLine.tsx -> mercury/screen/tool-views/kit/CrewmateProgressLine.qk
+src/screen/messages/MessageModel.tsx -> mercury/screen/messages/MessageModel.qk (transcriptHeader is Message.tsx's right-aligned header row)
+src/screen/messages/MessageTimestamp.tsx -> mercury/screen/messages/MessageTimestamp.qk

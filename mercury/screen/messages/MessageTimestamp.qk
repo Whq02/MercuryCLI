@@ -1,0 +1,10 @@
+function MessageTimestamp(zone: localtime.Zone, at: int | null): string {
+  if (at == null) {
+    return ""
+  }
+  const c = dates.civil(localtime.local(zone, at))
+  if (c == null) {
+    return ""
+  }
+  return `${TranscriptNameplate.pad2(c.hour)}:${TranscriptNameplate.pad2(c.minute)}`
+}

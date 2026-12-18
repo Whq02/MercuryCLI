@@ -11,7 +11,7 @@ type Row =
   | { kind: "cut", why: string }
   | { kind: "fold", text: string, landing: int }
   | { kind: "thinking", texts: string[], signed: bool, redacted: bool, live: bool, seq: int }
-  | { kind: "reply", at: int | null, text: string, live: bool, withheld: bool }
+  | { kind: "reply", at: int | null, text: string, live: bool, withheld: bool, model: string }
   | { kind: "call", at: int | null, call: dialog.Part, result: dialog.Part | null, running: bool, started: int, withheld: bool }
   | { kind: "group", at: int | null, group: collapseReadSearch.CollapsedReadSearchGroup, withheld: bool }
   | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null, withheld: bool }
@@ -368,7 +368,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         if (part.kind == "thinking") {
           thought(w, wirethought.read(part))
         } else if (part.kind == "text") {
-          w.rows.push({ kind: "reply", at: turn.at, text: part.text, live: false, withheld: false })
+          w.rows.push({ kind: "reply", at: turn.at, text: part.text, live: false, withheld: false, model: turn.model ?? "" })
           const said = part.text.trim()
           if (said != "") {
             w.answer = w.rows.length - 1
@@ -424,7 +424,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     if (block.kind == "thinking") {
       pondering(w, block.text)
     } else if (block.kind == "text") {
-      w.rows.push({ kind: "reply", at: null, text: block.text, live: true, withheld: false })
+      w.rows.push({ kind: "reply", at: null, text: block.text, live: true, withheld: false, model: "" })
     } else if (block.kind == "queued") {
       w.rows.push({ kind: "prompt", at: block.at, text: block.text, drained: true })
     } else {
@@ -674,7 +674,7 @@ function disclose(mut w: Walk, target: int) {
   const row = w.rows[target]
   switch (row.kind) {
     case "reply":
-      w.rows[target] = { kind: "reply", at: row.at, text: row.text, live: row.live, withheld: true }
+      w.rows[target] = { kind: "reply", at: row.at, text: row.text, live: row.live, withheld: true, model: row.model }
     case "call":
       w.rows[target] = { kind: "call", at: row.at, call: row.call, result: row.result, running: row.running, started: row.started, withheld: true }
     case "crewgroup":
@@ -804,6 +804,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const continuation = isAssistantContinuationRow(list, index)
   let body: string[] = []
   let under: string[] = []
+  let header = ""
   let clickable = false
   let underClickable = false
   let skip = 0
@@ -829,13 +830,16 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       if (row.live) {
         body = LiveStreamingTail.LiveStreamingTail(tok, theme, row.text, width)
       } else {
-        const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
+        const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
         body = AssistantTextMessage.AssistantTextMessage(theme, row.text, plate, width)
         skip = wrap.width(plate)
+        if (verbose) {
+          header = MessageModel.transcriptHeader(MessageTimestamp.MessageTimestamp(zone, row.at), MessageModel.MessageModel(row.model), width)
+        }
       }
     }
     case "call": {
-      const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
+      const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
       body = AssistantToolUseMessage.AssistantToolUseMessage(tok, theme, { call: row.call, result: row.result, running: row.running, queued: false, startedAt: row.started, now, sessionModel: state.model, crewmate: row.call.name == "Crewmate" && row.running ? crewmateOfCall(state, row.call.id) : null }, plate, expanded, width)
       skip = wrap.width(plate) + 2
       const result = row.result
@@ -846,11 +850,11 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       }
     }
     case "crewgroup": {
-      const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
+      const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
       body = GroupedToolUseContent.GroupedToolUseContent(tok, theme, row.members.map(member => ({ call: member.call, result: member.result, facts: crewmateOfCall(state, member.call.id), enlisted: state.crewmatePlate == null && crewmateNamed(member.call) })), plate, now, width)
     }
     case "group": {
-      const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
+      const plate = continuation || verbose ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
       body = CollapsedReadSearchContent.CollapsedReadSearchContent(tok, theme, row.group, plate, expanded, true, now, width)
       clickable = !verbose
       skip = wrap.width(plate) + 2
@@ -915,6 +919,9 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     under = under.map(line => color.ground(glyphs.padTo(line, width), theme.messageActionsBackground))
   }
   let top: string[] = disclosure.length > 0 ? ["", ...disclosure] : []
+  if (header != "" && body.length > 0) {
+    top.push("", header)
+  }
   if (addMargin && body.length > 0) {
     top.push("")
   }
