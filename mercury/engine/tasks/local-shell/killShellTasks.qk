@@ -1,22 +1,118 @@
 const SETTLEMENT_GRACE_MS = 3000
 const STEP = 20
+const REAP_BOUND_MS = 800
+const REAP_POLL_MS = 40
 
-type KillSettlement = { settled: bool, running: bool, exitCode: int, interrupted: bool }
+type KillSettlement = { settled: bool, running: bool, exitCode: int, interrupted: bool, counted: bool, processesEnded: int, processSurvivors: int }
 
-function killTask(taskId: string, killedBy: string): KillSettlement uses clock {
+type Row = { pid: int, ppid: int, pgid: int }
+
+function processTable(): Row[] uses shell {
+  let rows: Row[] = []
+  try {
+    const listed = shell.run("ps -A -o pid=,ppid=,pgid=", 3000)
+    for (const line of listed.stdout.split("\n")) {
+      const parts = line.trim().split(" ").filter(p => p != "")
+      if (parts.length < 3) {
+        continue
+      }
+      const pid = parseInt(parts[0])
+      const ppid = parseInt(parts[1])
+      const pgid = parseInt(parts[2])
+      if (pid != null && ppid != null && pgid != null) {
+        rows.push({ pid, ppid, pgid })
+      }
+    }
+  } catch (e: shell.TimedOut) {
+  }
+  return rows
+}
+
+function treeOf(root: int): int[] uses shell {
+  const table = processTable()
+  let inGroup = false
+  for (const row of table) {
+    if (row.pid == root && row.pgid == root) {
+      inGroup = true
+    }
+  }
+  let targets: int[] = []
+  let queue = [root]
+  while (queue.length > 0) {
+    const pid = queue[queue.length - 1]
+    queue = queue.slice(0, queue.length - 1)
+    if (targets.includes(pid)) {
+      continue
+    }
+    targets.push(pid)
+    for (const row of table) {
+      if (row.ppid == pid) {
+        queue.push(row.pid)
+      }
+    }
+  }
+  if (inGroup) {
+    for (const row of table) {
+      if (row.pgid == root && !targets.includes(row.pid)) {
+        targets.push(row.pid)
+      }
+    }
+  }
+  const own = shell.self()
+  return targets.filter(pid => pid > 1 && pid != own)
+}
+
+function living(pids: int[]): int[] uses shell {
+  if (pids.length == 0) {
+    return []
+  }
+  let alive: int[] = []
+  try {
+    const listed = shell.run(`ps -o pid=,stat= -p ${pids.map(pid => `${pid}`).join(",")}`, 3000)
+    for (const line of listed.stdout.split("\n")) {
+      const parts = line.trim().split(" ").filter(p => p != "")
+      const pid = parts.length < 2 ? null : parseInt(parts[0])
+      if (pid != null && !parts[1].startsWith("Z")) {
+        alive.push(pid)
+      }
+    }
+  } catch (e: shell.TimedOut) {
+    return pids
+  }
+  return pids.filter(pid => alive.includes(pid))
+}
+
+function reaped(targets: int[]): int[] uses shell, clock {
+  let remaining = targets.filter(pid => shell.alive(pid))
+  let waited = 0
+  while (remaining.length > 0 && waited < REAP_BOUND_MS) {
+    clock.sleep(REAP_POLL_MS)
+    waited += REAP_POLL_MS
+    remaining = remaining.filter(pid => shell.alive(pid))
+  }
+  return living(remaining)
+}
+
+function killTask(taskId: string, killedBy: string): KillSettlement uses files, shell, clock {
+  const pid = shellTaskState.look(taskId)?.pid ?? 0
+  const targets = pid > 0 && files.system() != "windows" ? treeOf(pid) : []
   if (!shellTaskState.stopping(taskId, killedBy)) {
-    return { settled: true, running: false, exitCode: 0, interrupted: false }
+    return { settled: true, running: false, exitCode: 0, interrupted: false, counted: false, processesEnded: 0, processSurvivors: 0 }
   }
   let waited = 0
   while (waited < SETTLEMENT_GRACE_MS) {
     const state = shellTaskState.glance(taskId)
     if (state != null && state.status != "running" && state.status != "starting") {
-      return { settled: true, running: true, exitCode: state.code, interrupted: state.killedBy == "operator" || state.killedBy == "agent-end" }
+      const survivors = reaped(targets)
+      return {
+        settled: true, running: true, exitCode: state.code, interrupted: state.killedBy == "operator" || state.killedBy == "agent-end",
+        counted: targets.length > 0, processesEnded: targets.length - survivors.length, processSurvivors: survivors.length
+      }
     }
     clock.sleep(STEP)
     waited += STEP
   }
-  return { settled: false, running: true, exitCode: 0, interrupted: false }
+  return { settled: false, running: true, exitCode: 0, interrupted: false, counted: false, processesEnded: 0, processSurvivors: 0 }
 }
 
 function killShellTasksForCrewmate(seat: string) {
