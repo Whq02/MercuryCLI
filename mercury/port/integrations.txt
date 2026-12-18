@@ -1,4 +1,4 @@
-src/integrations/browser/browserEmulation.ts -> mercury/integrations/browser/browserEmulation.qk (NotYet inside)
+src/integrations/browser/browserEmulation.ts -> mercury/integrations/browser/browserEmulation.qk
 src/integrations/browser/browserInstall.ts -> mercury/integrations/browser/browserInstall.qk (NotYet inside)
 src/integrations/browser/browserLibraries.ts -> mercury/integrations/browser/browserLibraries.qk
 src/integrations/browser/browserResolver.ts -> mercury/integrations/browser/browserResolver.qk
@@ -14,3 +14,7 @@ src/integrations/browser/session/owners.ts -> mercury/integrations/browser/sessi
 src/integrations/browser/session/sessionCap.ts -> mercury/integrations/browser/session/sessionCap.qk
 src/integrations/browser/session/stealth.ts -> mercury/integrations/browser/session/stealth.qk
 src/integrations/browser/session/wiring.ts -> mercury/integrations/browser/session/wiring.qk
+src/integrations/browser/session/attach.ts -> mercury/integrations/browser/session/sessionAttach.qk (NotYet inside)
+src/integrations/browser/session/launch.ts -> mercury/integrations/browser/session/sessionLaunch.qk
+src/integrations/browser/session/navigation.ts -> mercury/integrations/browser/session/sessionNavigation.qk
+src/integrations/browser/session/shapes.ts -> mercury/integrations/browser/session/sessionShapes.qk
