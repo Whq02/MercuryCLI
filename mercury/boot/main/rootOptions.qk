@@ -25,7 +25,7 @@ const OPTIONS: commandLine.Option[] = [
   { flags: "--brief-add <prompt>", words: "Append to the session system brief" },
   { flags: "--brief-add-file <file>", words: "Append to the session system brief from a file", hidden: true },
   { flags: "--host-brief-add <prompt>", words: "The note of the host that runs this session: it rides behind the session system brief and is never recorded with the session", hidden: true },
-  { flags: "--mode <mode>", words: "Permission mode: flow (the start): everything runs except sudo, git push and history rewrites, publishing and deploying, and writes outside the project (the temp folders and this run's own scratch aside), which ask; sovereign, Yolo mode - No permissions: no prompts at all, a deny rule still refuses; default, Ask mode - Asks before everything: asks before each action no rule already allows; dontAsk: never asks, what would have asked is refused", choices: ["flow", "sovereign", "default", "dontAsk"], retired: ["implement", "apollo"] },
+  { flags: "--mode <mode>", words: "Permission mode: default: asks before each action no rule already allows; dontAsk: never asks, what would have asked is refused; sovereign, Yolo mode - No permissions: no prompts at all, a deny rule still refuses; flow: everything runs except sudo, git push and history rewrites, publishing and deploying, and writes outside the project (the temp folders and this run's own scratch aside), which ask", choices: ["default", "dontAsk", "sovereign", "flow"], retired: ["implement", "apollo"] },
   { flags: "-c, --continue", words: "Continue the most recent conversation" },
   { flags: "-r, --resume [value]", words: "Resume a conversation (session id, title, or picker)" },
   { flags: "--fork", words: "Fork to a new session id on resume" },
