@@ -130,3 +130,5 @@ src/sessions/mission/sentinel.ts -> mercury/sessions/mission/sentinel.qk
 src/sessions/mission/served.ts -> mercury/sessions/mission/served.qk
 src/sessions/mission/goalJudge.ts -> mercury/sessions/mission/goalJudge.qk (NotYet inside: the Jev road waits for models/jev, the utility effort for models/catalogue/utilityModel, the verification record for platform/verification/verificationState)
 src/sessions/mission-card/missionCard.ts -> mercury/sessions/mission-card/missionCard.qk
+src/commands/verbs/healthPresentation.ts -> mercury/commands/verbs/healthPresentation.qk
+src/commands/verbs/verbActions.ts -> mercury/commands/verbs/verbActions.qk (NotYet inside)

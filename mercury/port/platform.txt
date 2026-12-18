@@ -116,3 +116,24 @@ src/platform/files/mercuryTempDir.ts -> mercury/platform/files/mercuryTempDir.qk
 src/platform/files/fileTree.ts -> mercury/platform/files/fileTree.qk
 src/platform/files/fileTreeGit.ts -> mercury/platform/files/fileTreeGit.qk
 src/platform/text/sectionEdit.ts -> mercury/platform/text/sectionEdit.qk
+src/platform/health/healthCertCore.ts -> mercury/platform/health/healthCertCore.qk
+src/platform/health/healthCertSnapshot.ts -> mercury/platform/health/healthCertSnapshot.qk
+src/platform/health/healthReport.ts -> mercury/platform/health/healthReport.qk
+src/platform/health/sections.ts -> mercury/platform/health/healthSections.qk
+src/platform/health/sections/identity.ts -> mercury/platform/health/sections/healthIdentity.qk (NotYet inside)
+src/platform/health/sections/git.ts -> mercury/platform/health/sections/healthGit.qk
+src/platform/health/sections/crew.ts -> mercury/platform/health/sections/healthCrew.qk (NotYet inside)
+src/platform/health/sections/crew/home.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside)
+src/platform/health/sections/memory.ts -> mercury/platform/health/sections/healthMemory.qk (NotYet inside)
+src/platform/health/sections/settings.ts -> mercury/platform/health/sections/healthSettings.qk (NotYet inside)
+src/platform/health/sections/settings/sources.ts -> mercury/platform/health/sections/healthSettings.qk (folded) (NotYet inside)
+src/platform/health/sections/settings/model.ts -> mercury/platform/health/sections/healthSettings.qk (folded) (NotYet inside)
+src/platform/health/sections/auth.ts -> mercury/platform/health/sections/healthAuth.qk (NotYet inside)
+src/platform/health/sections/interface.ts -> mercury/platform/health/sections/healthInterface.qk (NotYet inside)
+src/platform/health/sections/runtime.ts -> mercury/platform/health/sections/healthRuntime.qk (NotYet inside)
+src/platform/health/sections/runtime/host.ts -> mercury/platform/health/sections/healthRuntime.qk (folded) (NotYet inside)
+src/platform/health/sections/durability.ts -> mercury/platform/health/sections/healthDurability.qk (NotYet inside)
+src/platform/health/sections/native-ownership.ts -> mercury/platform/health/sections/healthNativeOwnership.qk (NotYet inside)
+src/platform/health/sections/profile.ts -> mercury/platform/health/sections/healthProfile.qk (NotYet inside)
+src/platform/health/sections/coding-loop-fast.ts -> mercury/platform/health/sections/healthCodingLoopFast.qk (NotYet inside)
+src/platform/health/sections/tool-capability-fast.ts -> mercury/platform/health/sections/healthToolCapabilityFast.qk (NotYet inside)

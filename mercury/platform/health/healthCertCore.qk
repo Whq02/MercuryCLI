@@ -1,3 +1,268 @@
+type HealthStatus = "ok" | "warn" | "fail" | "stale" | "unknown" | "off" | "info"
+
 type CertVerdict = "certified" | "caution" | "fault"
 
+type RemedyOutcome = { ok: bool, note: string }
+
+type HealthRemedy = { plan: string, class: "safe" | "destructive", apply: () => RemedyOutcome uses files, shell, clock, verify: (() => RemedyOutcome uses files, shell, clock) }
+
+type HealthCheck = {
+  id: string,
+  label: string,
+  status: HealthStatus,
+  evidence: string,
+  detail?: string,
+  fix?: string,
+  link?: string,
+  remedy?: HealthRemedy,
+  probe?: string,
+  depth?: string,
+  durationMs?: int,
+  evidenceAt?: int,
+}
+
+type HealthSection = { id: string, title: string, checks: HealthCheck[] }
+
+type CertHead = { sha: string | null, branch: string | null, dirty: bool | null }
+
+type HealthCertificate = { verdict: CertVerdict, sections: HealthSection[], ranAt: string, head: CertHead, version: string, durationMs: int, depth?: string }
+
+
+type AttentionRow = { id: string, label: string, status: HealthStatus, evidence: string, depth?: string, ranAt?: string }
+
+type LastCertSummary = { verdict: CertVerdict, ranAt: string, head: CertHead, version: string, counts: Map<string, int>, attention: AttentionRow[], depth?: string }
+
 type CertChip = { verdict: CertVerdict | null, ageMs: int | null, ageLabel: string, stale: bool }
+
+type NextAction = { label: string, fix: string, status: HealthStatus }
+
+const ACTION_SEVERITY: HealthStatus[] = ["fail", "stale", "warn", "unknown"]
+const ATTENTION_SEVERITY: HealthStatus[] = ["fail", "stale", "warn"]
+const ATTENTION_ROWS_MAX = 12
+const CERT_CHIP_STALE_MS = 86400000
+
+function verdictFromStatuses(statuses: HealthStatus[]): CertVerdict {
+  if (statuses.includes("fail")) {
+    return "fault"
+  }
+  if (statuses.includes("warn") || statuses.includes("stale") || statuses.includes("unknown")) {
+    return "caution"
+  }
+  return "certified"
+}
+
+function flattenChecks(sections: HealthSection[]): HealthCheck[] {
+  let out: HealthCheck[] = []
+  for (const section of sections) {
+    out = out.concat(section.checks)
+  }
+  return out
+}
+
+function filterCertificateToCheck(cert: HealthCertificate, checkId: string): HealthCertificate | null {
+  let sections: HealthSection[] = []
+  for (const section of cert.sections) {
+    const checks = section.checks.filter(c => c.id == checkId)
+    if (checks.length > 0) {
+      sections.push({ id: section.id, title: section.title, checks })
+    }
+  }
+  if (sections.length == 0) {
+    return null
+  }
+  return { ...cert, sections, verdict: verdictFromStatuses(flattenChecks(sections).map(c => c.status)) }
+}
+
+function countByStatus(checks: HealthCheck[]): Map<string, int> {
+  let counts: Map<string, int> = new Map()
+  for (const status of ["ok", "warn", "fail", "stale", "unknown", "off", "info"]) {
+    counts.set(status, 0)
+  }
+  for (const c of checks) {
+    counts.set(c.status, (counts.get(c.status) ?? 0) + 1)
+  }
+  return counts
+}
+
+function isFixable(check: HealthCheck): bool {
+  return check.remedy != null && (check.status == "fail" || check.status == "warn" || check.status == "stale")
+}
+
+function remedyPermitted(remedy: HealthRemedy, yes: bool): bool {
+  return remedy.class == "safe" || yes
+}
+
+function nextActions(checks: HealthCheck[], most: int): NextAction[] {
+  let ranked: NextAction[] = []
+  for (const sev of ACTION_SEVERITY) {
+    for (const c of checks) {
+      if (c.status == sev && (c.fix ?? "") != "") {
+        ranked.push({ label: c.label, fix: c.fix ?? "", status: c.status })
+      }
+    }
+  }
+  return ranked.slice(0, most)
+}
+
+function formatAge(ms: int): string {
+  if (ms < 0) {
+    return "clock skew"
+  }
+  const s = Math.round(float(`${ms}`) / 1000.0)
+  if (s < 90) {
+    return `${s}s ago`
+  }
+  const m = Math.round(float(`${s}`) / 60.0)
+  if (m < 90) {
+    return `${m}m ago`
+  }
+  const h = Math.round(float(`${m}`) / 60.0)
+  if (h < 36) {
+    return `${h}h ago`
+  }
+  return `${Math.round(float(`${h}`) / 24.0)}d ago`
+}
+
+function sha7(sha: string | null): string {
+  return sha == null || sha == "" ? "???????" : sha.slice(0, 7)
+}
+
+function attentionRows(checks: HealthCheck[]): AttentionRow[] {
+  let rows: AttentionRow[] = []
+  for (const sev of ATTENTION_SEVERITY) {
+    for (const c of checks) {
+      if (c.status == sev) {
+        rows.push({ id: c.id, label: c.label, status: c.status, evidence: c.evidence, depth: c.depth })
+      }
+    }
+  }
+  return rows.slice(0, ATTENTION_ROWS_MAX)
+}
+
+function summarizeCert(cert: HealthCertificate): LastCertSummary {
+  const checks = flattenChecks(cert.sections)
+  return { verdict: cert.verdict, ranAt: cert.ranAt, head: cert.head, version: cert.version, counts: countByStatus(checks), attention: attentionRows(checks), depth: cert.depth }
+}
+
+function verdictRank(v: CertVerdict): int {
+  return match (v) {
+    "certified" => 0,
+    "caution" => 1,
+    "fault" => 2
+  }
+}
+
+function carryDeepReadings(fresh: LastCertSummary, previous: LastCertSummary | null, freshCheckIds: string[]): LastCertSummary {
+  if (fresh.depth == "deep" || previous == null) {
+    return fresh
+  }
+  let carried: AttentionRow[] = []
+  for (const row of previous.attention) {
+    if (row.depth == "deep" && !freshCheckIds.includes(row.id)) {
+      carried.push({ ...row, ranAt: row.ranAt ?? previous.ranAt })
+    }
+  }
+  if (carried.length == 0) {
+    return fresh
+  }
+  let merged: HealthCheck[] = []
+  for (const row of carried) {
+    merged.push({ id: row.id, label: row.label, status: row.status, evidence: row.evidence })
+  }
+  let counts = fresh.counts
+  for (const [status, more] of countByStatus(merged)) {
+    counts.set(status, (counts.get(status) ?? 0) + more)
+  }
+  let rows: AttentionRow[] = []
+  const all = fresh.attention.concat(carried)
+  for (const sev of ATTENTION_SEVERITY) {
+    for (const row of all) {
+      if (row.status == sev) {
+        rows.push(row)
+      }
+    }
+  }
+  const carriedVerdict = verdictFromStatuses(carried.map(row => row.status))
+  return { ...fresh, verdict: verdictRank(fresh.verdict) >= verdictRank(carriedVerdict) ? fresh.verdict : carriedVerdict, counts, attention: rows.slice(0, ATTENTION_ROWS_MAX) }
+}
+
+function decodeLastCertSummary(text: string): LastCertSummary | null {
+  const summary = json.parse<LastCertSummary>(text) catch {
+    return null
+  }
+  return summary
+}
+
+function chipFromLastCert(summary: LastCertSummary | null, nowMs: int): CertChip {
+  if (summary == null) {
+    return { verdict: null, ageMs: null, ageLabel: "never", stale: false }
+  }
+  let ageMs = -1
+  try {
+    ageMs = nowMs - dates.parse(summary.ranAt)
+  } catch {
+    ageMs = -1
+  }
+  return { verdict: summary.verdict, ageMs, ageLabel: formatAge(ageMs), stale: ageMs < 0 || ageMs > CERT_CHIP_STALE_MS }
+}
+
+function text(value: string | null): json.Value {
+  if (value == null) {
+    return null
+  }
+  return value
+}
+
+function checkJson(c: HealthCheck): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("id", c.id)
+  out.set("label", c.label)
+  out.set("probe", text(c.probe))
+  out.set("depth", text(c.depth))
+  if (c.durationMs != null) {
+    out.set("durationMs", c.durationMs)
+  }
+  if (c.evidenceAt != null) {
+    out.set("evidenceAt", c.evidenceAt)
+  }
+  out.set("status", c.status)
+  out.set("evidence", c.evidence)
+  for (const [key, value] of [["detail", c.detail], ["fix", c.fix], ["link", c.link]]) {
+    if (value != null) {
+      out.set(key, value)
+    }
+  }
+  const remedy = c.remedy
+  if (remedy != null) {
+    let shown: Map<string, json.Value> = new Map()
+    shown.set("plan", remedy.plan)
+    shown.set("class", remedy.class)
+    out.set("remedy", { kind: "map", map: shown })
+  }
+  return { kind: "map", map: out }
+}
+
+function certJson(cert: HealthCertificate): json.Value {
+  let sections: json.Value[] = []
+  for (const section of cert.sections) {
+    let one: Map<string, json.Value> = new Map()
+    one.set("id", section.id)
+    one.set("title", section.title)
+    one.set("checks", { kind: "list", list: section.checks.map(checkJson) })
+    sections.push({ kind: "map", map: one })
+  }
+  let head: Map<string, json.Value> = new Map()
+  head.set("sha", text(cert.head.sha))
+  head.set("branch", text(cert.head.branch))
+  const dirty = cert.head.dirty
+  head.set("dirty", dirty == null ? null : { kind: "bool", bool: dirty })
+  let out: Map<string, json.Value> = new Map()
+  out.set("verdict", cert.verdict)
+  out.set("sections", { kind: "list", list: sections })
+  out.set("ranAt", cert.ranAt)
+  out.set("head", { kind: "map", map: head })
+  out.set("version", cert.version)
+  out.set("durationMs", cert.durationMs)
+  out.set("depth", text(cert.depth))
+  return { kind: "map", map: out }
+}

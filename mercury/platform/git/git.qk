@@ -29,3 +29,86 @@ function findCanonicalGitRoot(startPath: string): string | null uses files {
     return inputRoot
   }
 }
+
+type GitRepoState = {
+  branchName: string,
+  commitHash: string,
+  isClean: bool,
+  isHeadOnRemote: bool,
+  remoteUrl: string | null,
+  unpushedCount: int,
+  worktreeCount: int,
+}
+
+function quoted(text: string): string {
+  return `'${text.split("'").join("'\\''")}'`
+}
+
+function gitLines(cwd: string, args: string): string[] | null uses files, shell {
+  try {
+    const out = shell.run(`cd ${quoted(cwd)} && ${quoted(gitExe.gitExe())} ${args} 2>/dev/null`, 30000)
+    if (out.code != 0) {
+      return null
+    }
+    return out.stdout.split("\n").filter(line => line != "")
+  } catch {
+    return null
+  }
+}
+
+function getBranch(cwd: string): string uses files, shell {
+  const lines = gitLines(cwd, "rev-parse --abbrev-ref HEAD")
+  return lines == null || lines.length == 0 ? "HEAD" : lines[0].trim()
+}
+
+function getIsGit(cwd: string): bool uses files {
+  return gitRoot.findGitRoot(cwd) != null
+}
+
+function redactGitRemoteCredentials(url: string): string {
+  const scheme = url.indexOf("://")
+  if (scheme < 0) {
+    return url
+  }
+  const at = url.indexOf("@", scheme + 3)
+  const slash = url.indexOf("/", scheme + 3)
+  if (at < 0 || (slash >= 0 && slash < at)) {
+    return url
+  }
+  return `${url.slice(0, scheme + 3)}***${url.slice(at)}`
+}
+
+function getGitState(cwd: string): GitRepoState | null uses files, shell {
+  if (gitRoot.findGitRoot(cwd) == null) {
+    return null
+  }
+  const head = gitLines(cwd, "rev-parse HEAD")
+  const branch = getBranch(cwd)
+  const commitHash = head == null || head.length == 0 ? "" : head[0].trim()
+  if (commitHash == "" && branch == "HEAD") {
+    return null
+  }
+  const remote = gitLines(cwd, "remote get-url origin")
+  const status = gitLines(cwd, "status --porcelain --untracked-files=all")
+  const ahead = gitLines(cwd, "rev-list --count @{upstream}..HEAD")
+  const worktrees = gitLines(cwd, "worktree list --porcelain")
+  let count = 0
+  for (const line of worktrees ?? []) {
+    if (line.startsWith("worktree ")) {
+      count += 1
+    }
+  }
+  return {
+    branchName: branch,
+    commitHash,
+    isClean: status != null && status.length == 0,
+    isHeadOnRemote: ahead != null,
+    remoteUrl: remote == null || remote.length == 0 ? null : remote[0].trim(),
+    unpushedCount: ahead == null || ahead.length == 0 ? 0 : int(ahead[0].trim()) ?? 0,
+    worktreeCount: max(count, 1),
+  }
+}
+
+function gitProbeNote(): string | null {
+  return null
+}

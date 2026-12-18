@@ -1,0 +1,115 @@
+function settingsChecks(): healthReport.CheckSpec[] {
+  return [
+    { id: "managed-policy", label: "Managed policy", run: () => managedPolicy() },
+    { id: "settings", label: "Settings", run: () => settingsRow() },
+    { id: "env-limits", label: "Env output limits", run: () => envLimits() },
+    healthReport.waitsFor("keybindings", "Keybindings", "screen/keys/loadUserBindings.ts"),
+    { id: "model", label: "Model pins", run: () => modelPins() },
+    healthReport.waitsFor("frontier", "Default model", "models/catalogue/frontierPolicy.ts"),
+    healthReport.waitsFor("instruction-profile", "Instruction profile", "sessions/instruction-profile/instructionProfile.ts"),
+    healthReport.waitsFor("hidden-characters", "Hidden characters", "platform/text/hiddenCharacterFindings.ts"),
+    healthReport.waitsFor("request-context", "Request context", "engine/requests/requestContext.ts"),
+    { id: "flags", label: "Env overrides", run: () => envOverrides() },
+    healthReport.waitsFor("kills", "Killed tools", "tools/kit/capabilityGate.ts"),
+    healthReport.waitsFor("rule-tools", "Permission rules", "permissions/rules/permissionsLoader.ts"),
+    healthReport.waitsFor("wards", "Content wards", "permissions/wards/wards.ts"),
+    healthReport.waitsFor("memory-lifecycle", "Memory lifecycle", "sessions/mneme/mnemeLifecycle.ts"),
+  ]
+}
+
+function managedPolicy(): healthReport.CheckResult uses files, shell {
+  const policy = paths.join(filesPath.style(), managedPath.getManagedFilePath(), "managed-settings.json")
+  try {
+    files.stat(policy)
+    return { status: "ok", evidence: `managed policy at ${policy} read clean` }
+  } catch {
+    return { status: "info", evidence: `no managed policy (nothing at ${policy})` }
+  }
+}
+
+function settingsRow(): healthReport.CheckResult uses files, shell {
+  settings.resetSettingsCache()
+  const errors = settings.getSettingsWithErrors().errors
+  const sourcesLine = `sources: ${settingSources.getEnabledSettingSources().join(" + ")}`
+  const lock = wirecore.at(wirecore.at(settings.getSettingsForSource("policySettings"), "extensions"), "exclusive")
+  let lockLine = ""
+  if (lock != null && lock.kind == "bool" && lock.bool) {
+    lockLine = " \u{b7} managed extension-only lock: ALL surfaces"
+  } else if (lock != null && lock.kind == "list" && lock.list.length > 0) {
+    lockLine = ` \u{b7} managed extension-only lock: ${lock.list.map(item => wirecore.text(item, "")).join(", ")}`
+  }
+  if (errors.length == 0) {
+    return { status: "ok", evidence: `${sourcesLine}${lockLine} \u{b7} 0 validation errors (getSettingsWithAllErrors)` }
+  }
+  const first = errors[0]
+  let parts: string[] = []
+  for (const part of [first.file ?? "", first.path, first.message]) {
+    if (part != "") {
+      parts.push(part)
+    }
+  }
+  return { status: "warn", evidence: `${errors.length} settings validation error(s) \u{2014} first: ${parts.join(" \u{b7} ").slice(0, 120)}`, fix: "Fix the named settings file; run /health again for the refreshed list." }
+}
+
+function envLimits(): healthReport.CheckResult uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_SHELL_MAX_OUTPUT")
+  if (raw == null || raw.trim() == "") {
+    return { status: "ok", evidence: "output-limit env rows unset or within bounds" }
+  }
+  const asked = int(raw.trim())
+  if (asked == null || asked <= 0) {
+    return { status: "warn", evidence: `MERCURY_SHELL_MAX_OUTPUT: Invalid value "${raw}" (using default: ${outputLimits.BASH_MAX_OUTPUT_DEFAULT})` }
+  }
+  if (asked > outputLimits.BASH_MAX_OUTPUT_UPPER_LIMIT) {
+    return { status: "warn", evidence: `MERCURY_SHELL_MAX_OUTPUT: Capped from ${asked} to ${outputLimits.BASH_MAX_OUTPUT_UPPER_LIMIT}` }
+  }
+  return { status: "ok", evidence: "output-limit env rows unset or within bounds" }
+}
+
+function modelPins(): healthReport.CheckResult uses files, shell, secrets {
+  const session = engineModel.getEngineModel()
+  const pin = settings.text("engine", "model")
+  if (pin == "") {
+    return { status: "ok", evidence: `session model ${session} \u{b7} no settings pin` }
+  }
+  const resolved = engineModel.parseUserSpecifiedModel(pin)
+  if (resolved == session) {
+    return { status: "ok", evidence: pin == session ? `session model ${session} = settings pin` : `session model ${session} = settings pin '${pin}' (resolved)` }
+  }
+  return {
+    status: "info",
+    evidence: `session model ${session} \u{b7} settings pin ${pin}${resolved != pin ? ` (resolves to ${resolved})` : ""} \u{2014} the live session overrides the pin`,
+    detail: "The settings pin is not the live session model \u{2014} crewmates inherit the session. Pass model: explicitly where drift matters.",
+  }
+}
+
+function shortValue(env: string, value: string): string {
+  return `${env}=${value.slice(0, 12)}`
+}
+
+function envOverrides(): healthReport.CheckResult uses shell {
+  let overrides: string[] = []
+  let detail: string[] = []
+  let stamped: string[] = []
+  let boot: string[] = []
+  for (const spec of flagList.FLAG_REGISTRY) {
+    const value = flagRegistry.held(spec.env)
+    if (value == null) {
+      continue
+    }
+    if (spec.selfStamped == true) {
+      stamped.push(shortValue(spec.env, value))
+    } else if (shell.env(spec.env) == null) {
+      boot.push(shortValue(spec.env, value))
+    } else {
+      overrides.push(`${spec.env}=${value.length > 12 ? `${value.slice(0, 12)}\u{2026}` : value}`)
+      detail.push(`${spec.env}=${value.slice(0, 40)} (${spec.kind})`)
+    }
+  }
+  const stampNote = (stamped.length > 0 ? ` \u{b7} self-stamped (not an override): ${stamped.join(", ")}` : "") + (boot.length > 0 ? ` \u{b7} saved boot defaults (boot-env.json, not an override): ${boot.join(", ")}` : "")
+  if (overrides.length == 0) {
+    return { status: "ok", evidence: `no env overrides \u{2014} all ${flagList.FLAG_REGISTRY.length} registered flags at their defaults${stampNote}` }
+  }
+  const more = overrides.length > 4 ? ` \u{2026} +${overrides.length - 4} more` : ""
+  return { status: "info", evidence: `${overrides.length} flag(s) overridden in env: ${overrides.slice(0, 4).join(", ")}${more}${stampNote}`, detail: detail.join(" \u{b7} "), link: "/capabilities" }
+}

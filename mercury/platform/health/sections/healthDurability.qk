@@ -1,0 +1,10 @@
+function durabilityChecks(): healthReport.CheckSpec[] {
+  return [
+    healthReport.waitsFor("durable-journals", "Operation journals", "platform/substrate/operationJournal.ts"),
+    healthReport.waitsFor("store-quarantines", "Store quarantines", "platform/substrate/storeRecovery.ts"),
+    healthReport.waitsFor("interview-persistence", "Interview settlement", "tools/engines/interview/interviewStore.ts"),
+    healthReport.waitsFor("publish-retry-budget", "Publish retry budget", "platform/substrate/durablePublish.ts"),
+    healthReport.waitsFor("orphan-temps", "Orphan publish temps", "platform/substrate/durablePublish.ts"),
+    healthReport.waitsFor("boot-recovery", "Boot reconciliation", "platform/substrate/recoveryOrchestrator.ts"),
+  ]
+}

@@ -1,0 +1,51 @@
+const HEALTH_OPTIONS: commandLine.Option[] = [
+  { flags: "--deep", words: "Run the slower, deeper checks too" },
+  { flags: "--end-stale", words: "With `health processes`: end the stale processes the listing names \u{2014} first by asking the background process that runs them (the daemon), then a termination signal, then a kill", waits: "commands/verbs/healthProcesses" },
+  { flags: "--fix", words: "Run the guided fix flow", waits: "platform/health/healthFix" },
+  { flags: "--json", words: "The full health report as JSON (the certificate)" },
+  { flags: "--only <id>", words: "Limit to one check" },
+  { flags: "--yes", words: "Assume yes at fix prompts", waits: "platform/health/healthFix" },
+]
+
+function healthPage(): commandLine.Page {
+  return { usage: `${product.binaryName()} health [options] [topic]`, words: "Check the installation health: configured MCP servers are validated WITHOUT starting them; `health processes` lists Mercury's own processes as JSON", arguments: [], options: HEALTH_OPTIONS, commands: [] }
+}
+
+function healthAction(rest: string[]): int uses files, shell, screen, clock, secrets {
+  const parsed = commandLine.parse(HEALTH_OPTIONS, [], rest)
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
+    return 2
+  }
+  if (commandLine.helpAsked(parsed.unknown)) {
+    screen.print(commandHelp.page(healthPage(), commandHelp.helpWidth()))
+    return 0
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], HEALTH_OPTIONS))
+    return 2
+  }
+  if (parsed.operands.length > 0) {
+    screen.error(`health ${parsed.operands[0]} is not built yet \u{2014} waits for commands/verbs/healthProcesses`)
+    return 1
+  }
+  const depth = commandLine.on(parsed.given, "deep") ? "deep" : "fast"
+  const asJson = commandLine.on(parsed.given, "json")
+  const cert = healthReport.runAndRecordHealthReport(depth, !asJson)
+  const only = commandLine.text(parsed.given, "only")
+  let shown = cert
+  if (only != null) {
+    const filtered = healthCertCore.filterCertificateToCheck(cert, only)
+    if (filtered == null) {
+      screen.error(`No health check has id '${only}'. Known ids: ${healthCertCore.flattenChecks(cert.sections).map(c => c.id).join(", ")}`)
+      return 1
+    }
+    shown = filtered
+  }
+  if (asJson) {
+    screen.print(slowOperations.jsonStringify(healthCertCore.certJson(shown), 2))
+    return shown.verdict == "fault" ? 3 : 0
+  }
+  screen.write(healthPresentation.renderPlainCertificate(shown))
+  return shown.verdict == "fault" ? 3 : 0
+}

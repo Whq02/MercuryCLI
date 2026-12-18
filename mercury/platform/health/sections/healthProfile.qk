@@ -1,0 +1,7 @@
+function profileChecks(): healthReport.CheckSpec[] {
+  return [
+    healthReport.waitsFor("appearance", "Resolved appearance", "screen/theme/appearanceFacts.ts"),
+    healthReport.waitsFor("roster-normalization", "Agent roster", "crew/agents/roster.ts"),
+    healthReport.waitsFor("crew-launch", "Crewmate launch", "tools/crewmate/launchMode.ts"),
+  ]
+}

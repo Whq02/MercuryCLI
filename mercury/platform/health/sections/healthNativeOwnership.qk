@@ -1,0 +1,3 @@
+function nativeOwnershipChecks(): healthReport.CheckSpec[] {
+  return [healthReport.waitsFor("terminal-runtime", "Terminal runtime", "screen/renderer/cellLayout.ts")]
+}

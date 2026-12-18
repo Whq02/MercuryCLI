@@ -1,0 +1,7 @@
+function toolCapabilityFastChecks(): healthReport.CheckSpec[] {
+  return [
+    healthReport.waitsFor("skills-refused", "Skill files", "integrations/skills/loadSkillsDir.ts"),
+    healthReport.waitsFor("tools-withheld", "Tools withheld", "tools/kit/toolList.ts"),
+    healthReport.waitsFor("capability-search", "Capability search", "tools/tool-search/capabilityIndex.ts"),
+  ]
+}

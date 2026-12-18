@@ -1,0 +1,24 @@
+function authChecks(): healthReport.CheckSpec[] {
+  return [
+    healthReport.waitsFor("auth-sign-in", "Sign-in", "models/sign-in/signInState.ts"),
+    healthReport.waitsFor("local-engine", "Mercury's engine", "models/roads/local/helperModel.ts"),
+    healthReport.waitsFor("provider-slots", "Provider slots", "models/roads/account-slots/providerSlots.ts"),
+    healthReport.waitsFor("model-lists", "Model lists", "models/catalogue/liveModelLists.ts"),
+    healthReport.waitsFor("web-search-door", "Web search", "tools/engines/web-search/searchDoor.ts"),
+    { id: "extra-ca-certs", label: "Extra CA bundle", run: () => extraCaCerts() },
+  ]
+}
+
+function extraCaCerts(): healthReport.CheckResult uses files, shell {
+  const named = shell.env("NODE_EXTRA_CA_CERTS") ?? ""
+  if (named == "") {
+    return { status: "ok", evidence: "NODE_EXTRA_CA_CERTS unset \u{2014} the runtime trust store alone" }
+  }
+  try {
+    const text = files.read(named)
+    const count = text.split("-----BEGIN CERTIFICATE-----").length - 1
+    return { status: count > 0 ? "ok" : "warn", evidence: `NODE_EXTRA_CA_CERTS=${named} \u{b7} ${count} certificate(s)` }
+  } catch {
+    return { status: "warn", evidence: `NODE_EXTRA_CA_CERTS=${named} cannot be read`, fix: "Point NODE_EXTRA_CA_CERTS at a readable PEM bundle, or unset it." }
+  }
+}

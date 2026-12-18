@@ -1,0 +1,14 @@
+function renderPlainCertificate(cert: healthCertCore.HealthCertificate): string {
+  let lines: string[] = []
+  for (const section of cert.sections) {
+    lines.push("")
+    lines.push(section.title)
+    for (const c of section.checks) {
+      lines.push(`  [${c.status.toUpperCase()}] ${c.label} \u{2014} ${c.evidence}`)
+    }
+  }
+  lines.push("")
+  lines.push(`verdict: ${cert.verdict.toUpperCase()} (${cert.durationMs}ms)`)
+  lines.push("")
+  return lines.join("\n")
+}

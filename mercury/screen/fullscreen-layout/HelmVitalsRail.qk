@@ -24,11 +24,7 @@ function otherWindowUsages(state: AppStateStore.AppState, primary: string): prov
 }
 
 function certSnapshot(): cockpitTypes.Snapshot<healthCertCore.CertChip> {
-  const read = catch healthCertSnapshot.healthCertSnapshot()
-  if (read.ok) {
-    return read.value
-  }
-  return { state: "unavailable", reason: read.failure.asked, source: "health", data: healthCertSnapshot.noChip() }
+  return healthCertSnapshot.healthCertSnapshot()
 }
 
 function caret(selected: bool, tok: mercuryTokens.Tokens): string {

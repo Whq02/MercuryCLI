@@ -1,0 +1,9 @@
+function memoryChecks(): healthReport.CheckSpec[] {
+  return [
+    healthReport.waitsFor("memory", "Memory front page", "sessions/mneme/mnemeFrontPage.ts"),
+    healthReport.waitsFor("memory-verbs", "Memory verbs", "sessions/mneme/mnemeVerbs.ts"),
+    healthReport.waitsFor("memory-embedder", "Semantic embedder", "sessions/mneme/embedder.ts"),
+    healthReport.waitsFor("context", "Context & resume", "engine/context/contextSample.ts"),
+    healthReport.waitsFor("preserved-thinking", "Preserved thinking", "engine/thinking/preservedThinking.ts"),
+  ]
+}

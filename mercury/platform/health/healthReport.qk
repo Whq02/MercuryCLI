@@ -1,0 +1,262 @@
+failure Waits { file: string }
+
+type CheckResult = {
+  status: healthCertCore.HealthStatus,
+  evidence: string,
+  detail?: string,
+  fix?: string,
+  link?: string,
+  remedy?: healthCertCore.HealthRemedy,
+  probe?: string,
+}
+
+type CheckSpec = {
+  id: string,
+  label: string,
+  depth?: string,
+  probe?: string,
+  run: () => CheckResult uses files, shell, clock, secrets fails Waits | ShellError | FileError
+}
+
+type HealthContext = { cwd: string, version: string, repo: git.GitRepoState | null, head: healthCertCore.CertHead }
+
+type HealthSectionRows = { id: string, title: string, checks: () => CheckSpec[] }
+
+const EARLY_FAST_CHECKS = ["build-fresh", "ide-plane-fast", "mercury-processes", "session-scratch", "local-engine", "iface-computer-use", "shell"]
+
+const QUIT_FIRST_WORDS = "quit every Mercury window and its background process (sign out and back in on Windows if unsure)"
+
+const USER_ROOT_NAMES = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public", "Projects", "Developer", "Code", "src", "dev", "repos", "workspace"]
+
+function waitsFor(id: string, label: string, file: string): CheckSpec {
+  return { id, label, run: () => waiting(file) }
+}
+
+function waiting(file: string): CheckResult fails Waits {
+  fail Waits { file }
+}
+
+function healthCertEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_HEALTH_CERT")
+}
+
+function healthStateRoot(): string uses files, shell {
+  return filesCwd.getCwd("")
+}
+
+function lastCertPath(): string uses files, shell {
+  const root = healthStateRoot()
+  const style = filesPath.style()
+  const store = sessionStoragePortable.getProjectDir(root) ?? paths.join(style, root, projectConfig.MERCURY_PROJECT_DIR)
+  return paths.join(style, paths.join(style, store, "health"), "last-cert.json")
+}
+
+function flagAsSet(env: flagNames.Flag): string uses shell {
+  const value = (flagRegistry.flagEnv(env) ?? "").trim()
+  return `${env}=${value == "" ? "0" : value}`
+}
+
+function healthContext(): HealthContext uses files, shell {
+  const cwd = filesCwd.getCwd("")
+  const repo = git.getGitState(cwd)
+  if (repo == null) {
+    return { cwd, version: product.MERCURY_VERSION, repo, head: { sha: null, branch: null, dirty: null } }
+  }
+  return { cwd, version: product.MERCURY_VERSION, repo, head: { sha: repo.commitHash, branch: repo.branchName, dirty: !repo.isClean } }
+}
+
+function ran(spec: CheckSpec, started: int): healthCertCore.HealthCheck uses files, shell, clock, secrets {
+  let result: CheckResult = { status: "unknown", evidence: "" }
+  try {
+    result = spec.run()
+  } catch (e: Waits) {
+    result = { status: "unknown", evidence: `not built yet \u{2014} waits for ${e.file}` }
+  } catch {
+    result = { status: "unknown", evidence: "probe threw: error \u{2014} no evidence either way" }
+  }
+  const now = clock.now()
+  return {
+    id: spec.id,
+    label: spec.label,
+    status: result.status,
+    evidence: result.evidence,
+    detail: result.detail,
+    fix: result.fix,
+    link: result.link,
+    remedy: result.remedy,
+    probe: result.probe ?? spec.probe ?? "configuration",
+    depth: spec.depth ?? "fast",
+    durationMs: now - started,
+    evidenceAt: now,
+  }
+}
+
+function runHealthReport(depth: string, report: bool): healthCertCore.HealthCertificate uses files, shell, clock, screen, secrets {
+  const t0 = clock.now()
+  const context = healthContext()
+  let specs: HealthSectionRows[] = []
+  let lists: CheckSpec[][] = []
+  for (const section of healthSections.HEALTH_SECTIONS) {
+    specs.push(section)
+    lists.push(section.checks())
+  }
+  let order: CheckSpec[] = []
+  for (const rowsDepth of ["fast", "deep"]) {
+    let early: CheckSpec[] = []
+    let later: CheckSpec[] = []
+    for (const checks of lists) {
+      for (const spec of checks) {
+        const own = spec.depth ?? "fast"
+        if (own != rowsDepth || (own == "deep" && depth != "deep")) {
+          continue
+        }
+        if (rowsDepth == "fast" && EARLY_FAST_CHECKS.includes(spec.id)) {
+          early.push(spec)
+        } else {
+          later.push(spec)
+        }
+      }
+    }
+    order = order.concat(early, later)
+  }
+  let results: Map<string, healthCertCore.HealthCheck> = new Map()
+  let done = 0
+  for (const spec of order) {
+    const check = ran(spec, clock.now())
+    results.set(check.id, check)
+    done += 1
+    if (report) {
+      screen.error(`[health] ${done}/${order.length} ${check.id}: ${check.status}`)
+    }
+  }
+  let sections: healthCertCore.HealthSection[] = []
+  for (let i = 0; i < specs.length; i += 1) {
+    let checks: healthCertCore.HealthCheck[] = []
+    for (const spec of lists[i]) {
+      const found = results.get(spec.id)
+      if (found != null) {
+        checks.push(found)
+      }
+    }
+    if (checks.length > 0) {
+      sections.push({ id: specs[i].id, title: specs[i].title, checks })
+    }
+  }
+  return {
+    verdict: healthCertCore.verdictFromStatuses(healthCertCore.flattenChecks(sections).map(c => c.status)),
+    sections,
+    ranAt: dates.format(clock.now()) ?? "",
+    head: context.head,
+    version: context.version,
+    durationMs: clock.now() - t0,
+    depth,
+  }
+}
+
+function runAndRecordHealthReport(depth: string, report: bool): healthCertCore.HealthCertificate uses files, shell, clock, screen, secrets {
+  const cert = runHealthReport(depth, report)
+  if (!healthCertEnabled()) {
+    return cert
+  }
+  const path = lastCertPath()
+  let previous: healthCertCore.LastCertSummary | null = null
+  try {
+    previous = healthCertCore.decodeLastCertSummary(files.read(path))
+  } catch {
+    previous = null
+  }
+  const ids = healthCertCore.flattenChecks(cert.sections).map(c => c.id)
+  const summary = healthCertCore.carryDeepReadings(healthCertCore.summarizeCert(cert), previous, ids)
+  const text = json.stringify(summary)
+  const stored = json.parse(text) catch {
+    return cert
+  }
+  let body: Map<string, json.Value> = new Map()
+  if (stored != null && stored.kind == "map") {
+    for (const [key, value] of stored.map) {
+      if (value != null) {
+        body.set(key, value)
+      }
+    }
+  }
+  body.set("_v", 1)
+  settings.made(paths.dirname(filesPath.style(), path))
+  try {
+    files.write(path, slowOperations.jsonStringify({ kind: "map", map: body }, 2))
+  } catch {
+  }
+  healthCertSnapshot.refreshHealthCertSnapshot()
+  return cert
+}
+
+function homeDirectory(): string uses files, shell {
+  return filesPath.homedir()
+}
+
+function isDirectory(path: string): bool uses files {
+  try {
+    return files.stat(path).kind == "folder"
+  } catch {
+    return false
+  }
+}
+
+function homeRepositoryCheck(): CheckResult uses files, shell {
+  const home = homeDirectory()
+  const style = filesPath.style()
+  let candidates: string[] = [home]
+  try {
+    for (const entry of files.list(home)) {
+      const lower = entry.name.toLowerCase()
+      if (USER_ROOT_NAMES.some(name => name.toLowerCase() == lower) || lower.startsWith("onedrive")) {
+        candidates.push(paths.join(style, home, entry.name))
+      }
+    }
+  } catch {
+  }
+  let repositories: string[] = []
+  for (const dir of candidates) {
+    if (isDirectory(paths.join(style, dir, ".git"))) {
+      repositories.push(dir)
+    }
+  }
+  if (repositories.length == 0) {
+    return { status: "ok", evidence: `no git repository at ${home} or its user folders`, probe: "functional" }
+  }
+  let evidence: string[] = []
+  for (const dir of repositories) {
+    const subjects = git.gitLines(dir, "log --max-count=20 --format=%s")
+    const who = subjects == null ? "history unreadable" : `not Mercury's (${subjects.length}${subjects.length >= 20 ? "+" : ""} commits, none is Mercury's base commit)`
+    evidence.push(`${dir} is a git repository (${who})`)
+  }
+  return {
+    status: "fail",
+    evidence: evidence.join(" \u{b7} "),
+    detail: "every folder beneath it without its own .git resolves to this repository, so repository-wide probes walk the whole profile; Mercury bounds its own probes to the launch folder and removes nothing here \u{2014} remove it only with Mercury quit, or the deletion races the objects a live writer is still writing",
+    fix: `Mercury keys every project beneath it as one: memory and project settings mix, and a forked worktree is a worktree of the home \u{2014} keep it if it is yours; to remove it: ${QUIT_FIRST_WORDS}`,
+    probe: "functional",
+  }
+}
+
+function projectEstateCheck(): CheckResult uses files, shell {
+  const root = healthStateRoot()
+  const style = filesPath.style()
+  const folder = paths.join(style, root, projectConfig.MERCURY_PROJECT_DIR)
+  let leftovers: string[] = []
+  for (const store of [["workflows", "runs"], ["test-runs"], ["agent-memory-local"], ["ide-transactions"], ["reviews"], ["health"]]) {
+    const relative = `${projectConfig.MERCURY_PROJECT_DIR}/${store.join("/")}`
+    if (isDirectory(paths.join(style, folder, store.join("/")))) {
+      leftovers.push(relative)
+    }
+  }
+  if (leftovers.length == 0) {
+    return { status: "ok", evidence: `${projectConfig.MERCURY_PROJECT_DIR} holds shared configuration only \u{2014} every machine-local store lives under the config home`, probe: "functional" }
+  }
+  return {
+    status: "warn",
+    evidence: `machine-local stores still standing in the project folder: ${leftovers.join(" \u{b7} ")}`,
+    detail: "each was read once and migrated to the config home on its first touch; the project folder keeps its copy (Mercury never deletes it, and never writes an ignore rule)",
+    fix: "delete the folder copies when you are done with them",
+    probe: "functional",
+  }
+}

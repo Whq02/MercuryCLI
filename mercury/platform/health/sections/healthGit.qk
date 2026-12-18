@@ -1,0 +1,23 @@
+function gitChecks(): healthReport.CheckSpec[] {
+  return [
+    { id: "git", label: "Working tree", run: () => workingTree() },
+    { id: "home-repository", label: "Home repository", probe: "functional", run: () => healthReport.homeRepositoryCheck() },
+    { id: "project-estate", label: "Project estate", probe: "functional", run: () => healthReport.projectEstateCheck() },
+  ]
+}
+
+function workingTree(): healthReport.CheckResult uses files, shell {
+  const repo = git.getGitState(filesCwd.getCwd(""))
+  if (repo == null) {
+    return { status: "info", evidence: "not a git repository" }
+  }
+  let parts = [`\u{2325} ${repo.branchName} @ ${healthCertCore.sha7(repo.commitHash)}`, repo.isClean ? "clean" : "uncommitted changes"]
+  if (repo.unpushedCount > 0) {
+    parts.push(`${repo.unpushedCount} unpushed`)
+  } else if (repo.remoteUrl == null) {
+    parts.push("no remote configured")
+  } else if (!repo.isHeadOnRemote) {
+    parts.push("no upstream for this branch")
+  }
+  return { status: "ok", evidence: `${parts.join(" \u{b7} ")} (getGitState)` }
+}

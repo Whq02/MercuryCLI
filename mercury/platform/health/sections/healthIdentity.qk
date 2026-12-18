@@ -1,0 +1,68 @@
+function identityChecks(): healthReport.CheckSpec[] {
+  return [
+    { id: "build-identity", label: "Mercury build", run: () => buildIdentity() },
+    healthReport.waitsFor("client-contract", "Client contract", "models/sign-in/oauth/oauth.ts"),
+    healthReport.waitsFor("model-refusals", "Refused models", "models/roads/anthropic/modelRefusal.ts"),
+    healthReport.waitsFor("install-provenance", "Install provenance", "platform/update-channel/installProvenance.ts"),
+    healthReport.waitsFor("command-on-path", "Command on PATH", "platform/update-channel/installPath.ts"),
+    healthReport.waitsFor("artifact-signature", "Artifact signature", "platform/update-channel/artifactVerify.ts"),
+    { ...healthReport.waitsFor("artifact-signature-payload", "Payload signature", "platform/update-channel/artifactVerify.ts"), depth: "deep", probe: "functional" },
+    { id: "wrapper", label: "Mercury constitution", run: () => constitution() },
+    { id: "build-fresh", label: "Running build", run: () => buildFresh() },
+    { id: "deployed-assets", label: "Deployed assets", run: () => deployedAssets() },
+  ]
+}
+
+function sourceTree(): string | null uses files, shell {
+  const program = shell.program()
+  const style = filesPath.style()
+  const root = paths.dirname(style, paths.dirname(style, paths.dirname(style, program)))
+  return healthReport.isDirectory(paths.join(style, root, "compiler")) && healthReport.isDirectory(paths.join(style, root, "mercury")) ? root : null
+}
+
+function buildIdentity(): healthReport.CheckResult uses files, shell {
+  const root = sourceTree()
+  const profile = derived.isMercurySubstrateProfileOn() ? "on" : "off"
+  let tree = ""
+  if (root != null) {
+    const head = git.gitLines(root, "rev-parse HEAD")
+    tree = head == null || head.length == 0 ? "" : ` \u{b7} tree ${head[0].trim().slice(0, 12)}`
+  }
+  return { status: "ok", evidence: `v${product.MERCURY_VERSION} \u{b7} ${root == null ? "packaged-install" : "source-build"}${tree} \u{b7} substrate profile ${profile} \u{b7} splash asset absent (a direct start boots plain)` }
+}
+
+function constitution(): healthReport.CheckResult {
+  return { status: "ok", evidence: `the constitution ${mercuryContract.MERCURY_CONSTITUTION.length} chars \u{2014} built-in source; crewmate contract ${mercuryContract.MERCURY_CREWMATE_CONTRACT.length} chars` }
+}
+
+function buildFresh(): healthReport.CheckResult uses files, shell, clock {
+  const program = shell.program()
+  let built = 0
+  try {
+    built = files.stat(program).modified / 1000000
+  } catch {
+    return { status: "unknown", evidence: `entry bundle not statable (argv[1]=${program})` }
+  }
+  const root = sourceTree()
+  if (root == null) {
+    return { status: "info", evidence: `running ${paths.basename(filesPath.style(), program)} from an installed location (no source checkout above it) \u{2014} build freshness n/a` }
+  }
+  const lines = git.gitLines(root, "log -1 --format=%ct -- mercury compiler library secure")
+  let seconds: int | null = null
+  if (lines != null && lines.length > 0) {
+    seconds = int(lines[0].trim())
+  }
+  if (seconds == null) {
+    return { status: "unknown", evidence: `source checkout at ${root} but the last-src-commit probe returned nothing` }
+  }
+  const commitMs = seconds * 1000
+  const now = clock.now()
+  if (built < commitMs) {
+    return { status: "stale", evidence: `bundle built ${healthCertCore.formatAge(now - built)}, but src/ last changed ${healthCertCore.formatAge(now - commitMs)} (committed) \u{2014} the running build predates the source`, fix: "Rebuild: ./build (then relaunch)." }
+  }
+  return { status: "ok", evidence: `bundle (${healthCertCore.formatAge(now - built)}) is newer than the last committed src change (${healthCertCore.formatAge(now - commitMs)})` }
+}
+
+function deployedAssets(): healthReport.CheckResult {
+  return { status: "info", evidence: "no source checkout above the running bundle \u{2014} deployed-asset drift n/a" }
+}

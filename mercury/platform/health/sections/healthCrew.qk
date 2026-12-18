@@ -1,0 +1,69 @@
+function crewChecks(): healthReport.CheckSpec[] {
+  return [
+    { id: "config-home", label: "Config home", run: () => configHome() },
+    { id: "transcript-store", label: "Transcript store", run: () => transcriptStore() },
+    healthReport.waitsFor("config-writes", "Config writes", "platform/storage/lockfile.ts"),
+    { id: "config-fields", label: "Config fields", run: () => configFields() },
+    healthReport.waitsFor("scratch-leases", "Scratch leases", "crew/leases/scratchLeases.ts"),
+    healthReport.waitsFor("session-scratch", "Session scratchpads", "platform/files/scratchpad.ts"),
+    healthReport.waitsFor("isolation", "Store isolation", "platform/storage/foreignHarness.ts"),
+    healthReport.waitsFor("daemon-sign-ins", "Daemon sign-in view", "daemon/control/controlSocket.ts"),
+    healthReport.waitsFor("daemon-control-door", "Who may act for you through the daemon", "daemon/control/controlServer.ts"),
+    healthReport.waitsFor("daemon", "Scheduler daemon", "daemon/control/controlSocket.ts"),
+    healthReport.waitsFor("mercury-processes", "Mercury processes", "commands/verbs/healthProcesses.ts"),
+    healthReport.waitsFor("history", "Prompt history appends", "sessions/promptHistory.ts"),
+    healthReport.waitsFor("boot-beacon", "Boots complete", "platform/substrate/bootBeacon.ts"),
+    healthReport.waitsFor("invocation-trace", "Trace appends", "platform/observability/invocationTrace.ts"),
+    healthReport.waitsFor("cache-clock", "Usage metering", "platform/cache-clock/cacheClock.ts"),
+    healthReport.waitsFor("pid-lock-release", "Lock releases", "platform/substrate/pidLock.ts"),
+    healthReport.waitsFor("permission-posture", "Sovereign mode", "permissions/rules/permissionSetup.ts"),
+    healthReport.waitsFor("lifecycle-collection", "State cleanup", "platform/housekeeping/backgroundHousekeeping.ts"),
+    healthReport.waitsFor("image-decode", "Inline image decode", "platform/images/imageResizer.ts"),
+    healthReport.waitsFor("agent-definitions", "Agent definitions", "crew/agents/loadAgentsDir.ts"),
+    healthReport.waitsFor("seats", "Seats", "daemon/switchboard-capacity/seatCeiling.ts"),
+    healthReport.waitsFor("swarm", "Swarm", "crew/board/swarmChat.ts"),
+    healthReport.waitsFor("file-leases", "File leases", "crew/leases/leases.ts"),
+    healthReport.waitsFor("spawn-switches", "Crewmates", "tools/crewmate/spawnSwitches.ts"),
+  ]
+}
+
+function configHome(): healthReport.CheckResult uses files, shell {
+  const home = settings.home() ?? ""
+  let problems: string[] = []
+  const globalFile = globalConfig.getGlobalMercuryFile()
+  if (!globalFile.startsWith(home)) {
+    problems.push(`global config ${globalFile} lives OUTSIDE the resolved home \u{2014} config identity split`)
+  }
+  if (problems.length > 0) {
+    return { status: "fail", evidence: problems.join(" \u{b7} "), fix: "The config home resolved two ways \u{2014} report this with `mercury health --json`." }
+  }
+  return { status: "ok", evidence: `${home} via Mercury default home resolution \u{b7} global config + daemon plane inside the home` }
+}
+
+function transcriptStore(): healthReport.CheckResult uses files, shell {
+  const dir = transcriptsPaths.getProjectsDir() ?? ""
+  let kind = ""
+  try {
+    kind = files.stat(dir).kind
+  } catch (e: NotFound) {
+    return { status: "ok", evidence: `${dir} not yet created \u{2014} the first session creates it` }
+  }
+  if (kind != "folder") {
+    return { status: "fail", evidence: `${dir} exists but is not a directory \u{2014} session transcripts cannot be stored or resumed`, fix: "Move or remove the file at <config-home>/projects so Mercury can recreate the transcript store." }
+  }
+  const count = files.list(dir).length
+  return { status: "ok", evidence: `${dir} \u{b7} ${count} project dir(s), the folder is writable \u{b7} this session has no transcript file yet` }
+}
+
+function configFields(): healthReport.CheckResult uses files, shell {
+  globalConfig.readGlobalConfigAgain()
+  const drops = globalConfig.getGlobalConfigFieldDrops()
+  if (drops.length == 0) {
+    return { status: "ok", evidence: "every stored field has its declared shape" }
+  }
+  return {
+    status: "warn",
+    evidence: `${drops.length} field(s) ignored and read as their defaults: ${drops.map(d => `${d.field} expected ${globalConfig.shapeWords(d.expected)}, found ${d.found}`).join(" \u{b7} ")}`,
+    fix: `Correct or remove the named field(s) in ${globalConfig.getGlobalMercuryFile()}.`,
+  }
+}

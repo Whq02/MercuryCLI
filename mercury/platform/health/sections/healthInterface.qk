@@ -1,0 +1,13 @@
+function interfaceChecks(): healthReport.CheckSpec[] {
+  return [
+    healthReport.waitsFor("iface-terminal", "Terminal profile", "screen/terminal/terminalProfile.ts"),
+    healthReport.waitsFor("iface-tokens", "Theme tokens", "screen/theme/tokenAudit.ts"),
+    healthReport.waitsFor("iface-browser", "Browser", "integrations/browser/browserResolver.ts"),
+    healthReport.waitsFor("iface-voice", "Voice input", "integrations/voice/voiceReadiness.ts"),
+    healthReport.waitsFor("iface-computer-use", "Computer use", "integrations/computer-use/computerUseReadiness.ts"),
+    healthReport.waitsFor("iface-samples", "Samples", "integrations/samples/samplesState.ts"),
+    healthReport.waitsFor("iface-ocr", "OCR", "tools/kit/ocr.ts"),
+    healthReport.waitsFor("iface-image-processor", "Image processor", "platform/images/imageProcessorJs.ts"),
+    healthReport.waitsFor("iface-shell-engine", "Shell engine", "platform/shell/shellEngineArm.ts"),
+  ]
+}

@@ -15,6 +15,7 @@ models/roads/laneRoads.qk merge=union
 models/roads/laneList.qk merge=union
 platform/settings/settingsSchema.qk merge=union
 platform/config/configFields.qk merge=union
+platform/health/healthSections.qk merge=union
 prompts.qk merge=union
 dialog.qk merge=union
 engine/loop/turn/turnState.qk merge=union
