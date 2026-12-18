@@ -1,0 +1,300 @@
+type ZaiQuotaDetail = { code: string, used: float }
+
+type ZaiQuotaWindow = { kind: "credit" | "tool-calls", windowMinutes?: int, usedPct: float, used?: float, limit?: float, remaining?: float, resetsAtMs?: int, details?: ZaiQuotaDetail[] }
+
+type ZaiObservedQuota = { observedAtMs: int, level?: string, windows: ZaiQuotaWindow[] }
+
+type ZaiQuotaFailure = { kind: "refused" | "unreachable", atMs: int, status?: int, code?: int, message?: string }
+
+type ZaiQuotaVerdict = { ok: bool, code?: int, message?: string }
+
+type ZaiHeld = { quota: ZaiObservedQuota | null, failure: ZaiQuotaFailure | null }
+
+type Asked = { state: "confirmed", quota: ZaiObservedQuota } | { state: "refused", status: int, code?: int, message?: string, auth: bool } | { state: "unreachable", message: string }
+
+type StatedWindow = { resetsAtMs: int, identity: string }
+
+const QUOTA_PATH = "/api/monitor/usage/quota/limit"
+const PROBE_TIMEOUT_MS = 10000
+const MESSAGE_LIMIT = 80
+const ZAI_AUTH_CODES = [401, 1000, 1001, 1002, 1003, 1005]
+const PLAN_EXPIRED_CODE = 1309
+
+let observed: ZaiObservedQuota | null = null
+let lastFailure: ZaiQuotaFailure | null = null
+let authForm = "raw"
+let stateIdentity = "none"
+let statedWindow: StatedWindow | null = null
+
+function zaiQuotaLimitUrl(): string uses shell {
+  const base = zaiCatalogue.zaiApiBase("coding")
+  const scheme = base.indexOf("://")
+  const slash = scheme < 0 ? -1 : base.indexOf("/", scheme + 3)
+  return (slash < 0 ? base : base.slice(0, slash)) + QUOTA_PATH
+}
+
+function wireNumber(value: json.Value): float | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "string") {
+    const text = value.string.trim()
+    if (text == "") {
+      return null
+    }
+    const read = parseNumber(text)
+    return read == null || Number.isNaN(read) || read - read != 0.0 ? null : read
+  }
+  const read = catalogueBody.amount(value)
+  return read == null || Number.isNaN(read) || read - read != 0.0 ? null : read
+}
+
+function wireText(value: json.Value): string | null {
+  if (value == null || value.kind != "string") {
+    return null
+  }
+  let words: string[] = []
+  for (const piece of value.string.split(" ")) {
+    for (const part of piece.split("\n")) {
+      const clean = part.trim()
+      if (clean != "") {
+        words.push(clean)
+      }
+    }
+  }
+  const text = words.join(" ")
+  if (text == "") {
+    return null
+  }
+  return text.length > MESSAGE_LIMIT ? text.slice(0, MESSAGE_LIMIT - 1) + "\u{2026}" : text
+}
+
+function zaiQuotaVerdict(body: json.Value): ZaiQuotaVerdict {
+  if (body == null || body.kind != "map") {
+    return { ok: false }
+  }
+  const read = wireNumber(wirecore.at(body, "code"))
+  const code = read == null ? null : Math.trunc(read)
+  const okCode = code == null || code == 0 || code == 200
+  const success = wirecore.at(body, "success")
+  if (!(success != null && success.kind == "bool" && !success.bool) && okCode) {
+    return { ok: true }
+  }
+  return { ok: false, code, message: wireText(wirecore.at(body, "msg")) ?? wireText(wirecore.at(body, "message")) }
+}
+
+function isZaiAuthCode(code: int | null): bool {
+  return code != null && ZAI_AUTH_CODES.includes(code)
+}
+
+function isZaiNoPlanFailure(failure: ZaiQuotaFailure): bool {
+  return failure.kind == "refused" && !isZaiAuthCode(failure.code) && failure.code != PLAN_EXPIRED_CODE && (failure.message ?? "").toLowerCase().includes("coding plan")
+}
+
+function zaiQuotaFailureWords(failure: ZaiQuotaFailure): string {
+  if (isZaiNoPlanFailure(failure)) {
+    return "usage: not on a coding plan"
+  }
+  const said = failure.message
+  const message = said == null ? null : wireText(said)
+  if (failure.kind == "unreachable") {
+    return `no usage read (unreachable \u{b7} ${message ?? "no answer"})`
+  }
+  const code = failure.code
+  if (code != null) {
+    return `no usage read (${code}${message != null ? " " + message : ""})`
+  }
+  const status = failure.status
+  return `no usage read (HTTP ${status == null ? "?" : `${status}`})`
+}
+
+function unitMinutes(unit: int): int | null {
+  return match (unit) {
+    3 => 60,
+    5 => 43200,
+    6 => 10080,
+    _ => null
+  }
+}
+
+function decodeRow(raw: json.Value): ZaiQuotaWindow | null {
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  const type = wirecore.text(raw, "type")
+  let kind: "credit" | "tool-calls" = "credit"
+  if (type == "TIME_LIMIT") {
+    kind = "tool-calls"
+  } else if (type != "CREDIT_LIMIT" && type != "TOKENS_LIMIT") {
+    return null
+  }
+  const percentage = wireNumber(wirecore.at(raw, "percentage"))
+  if (percentage == null) {
+    return null
+  }
+  const unit = wireNumber(wirecore.at(raw, "unit"))
+  const count = wireNumber(wirecore.at(raw, "number"))
+  const minutes = unit == null || unit - Math.trunc(unit) != 0.0 ? null : unitMinutes(Math.trunc(unit))
+  let windowMinutes: int | null = null
+  if (minutes != null && count != null && count > 0.0) {
+    windowMinutes = Math.round(count * minutes)
+  }
+  let details: ZaiQuotaDetail[] = []
+  const rows = wirecore.at(raw, "usageDetails")
+  if (rows != null && rows.kind == "list") {
+    for (const entry of rows.list) {
+      const code = wirecore.text(entry, "modelCode").trim()
+      const used = wireNumber(wirecore.at(entry, "usage"))
+      if (code != "" && used != null) {
+        details.push({ code, used })
+      }
+    }
+  }
+  return {
+    kind,
+    windowMinutes,
+    usedPct: Math.min(100.0, Math.max(0.0, percentage)),
+    used: wireNumber(wirecore.at(raw, "currentValue")),
+    limit: wireNumber(wirecore.at(raw, "usage")),
+    remaining: wireNumber(wirecore.at(raw, "remaining")),
+    resetsAtMs: moonshotUsageState.wireInstant(wirecore.at(raw, "nextResetTime")),
+    details: details.length > 0 ? details : null
+  }
+}
+
+function decodeZaiQuota(body: json.Value, nowMs: int): ZaiObservedQuota | null {
+  if (!zaiQuotaVerdict(body).ok) {
+    return null
+  }
+  const data = wirecore.at(body, "data")
+  if (data == null || data.kind != "map") {
+    return null
+  }
+  let windows: ZaiQuotaWindow[] = []
+  const limits = wirecore.at(data, "limits")
+  if (limits != null && limits.kind == "list") {
+    for (const entry of limits.list) {
+      const row = decodeRow(entry)
+      if (row != null) {
+        windows.push(row)
+      }
+    }
+  }
+  if (windows.length == 0) {
+    return null
+  }
+  const level = wirecore.text(data, "level").trim().toLowerCase()
+  return { observedAtMs: nowMs, level: level == "" ? null : level, windows }
+}
+
+function activeKeyIdentity(): string uses shell, secrets {
+  return credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("zai")?.key)
+}
+
+door function held(identity: string): ZaiHeld {
+  if (stateIdentity != identity) {
+    observed = null
+    lastFailure = null
+    authForm = "raw"
+    stateIdentity = "none"
+  }
+  return { quota: observed, failure: lastFailure }
+}
+
+door function begin(identity: string): string {
+  if (stateIdentity != identity) {
+    observed = null
+    lastFailure = null
+    authForm = "raw"
+    stateIdentity = identity
+  }
+  return authForm
+}
+
+door function confirmed(quota: ZaiObservedQuota, form: string, identity: string) {
+  observed = quota
+  lastFailure = null
+  authForm = form
+  stateIdentity = identity
+}
+
+door function failed(failure: ZaiQuotaFailure) {
+  lastFailure = failure
+}
+
+door function recordZaiStatedWindow(resetsAtMs: int, identity: string) {
+  statedWindow = { resetsAtMs, identity }
+}
+
+door function statedReset(identity: string, nowMs: int): int | null {
+  const window = statedWindow
+  return window != null && window.resetsAtMs > nowMs && window.identity == identity ? window.resetsAtMs : null
+}
+
+function zaiStatedWindowResetMs(nowMs: int): int | null uses shell, secrets {
+  return statedReset(activeKeyIdentity(), nowMs)
+}
+
+function zaiObservedQuota(): ZaiObservedQuota | null uses shell, secrets {
+  return held(activeKeyIdentity()).quota
+}
+
+function zaiLastQuotaFailure(): ZaiQuotaFailure | null uses shell, secrets {
+  return held(activeKeyIdentity()).failure
+}
+
+function askQuota(key: string, form: string): Asked uses shell, network, clock {
+  const got = fetchDeadline.fetchWithProviderDeadline("zai", PROBE_TIMEOUT_MS, "GET", zaiQuotaLimitUrl(), { accept: "application/json", "accept-language": "en-US,en", authorization: form == "bearer" ? "Bearer " + key : key, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+  if (got.status == 0) {
+    return { state: "unreachable", message: got.error }
+  }
+  if (got.status < 200 || got.status > 299) {
+    return { state: "refused", status: got.status, auth: got.status == 401 || got.status == 403 }
+  }
+  const body = wirecore.parse(got.body)
+  if (body == null) {
+    return { state: "refused", status: got.status, message: "the answer was not JSON", auth: false }
+  }
+  const verdict = zaiQuotaVerdict(body)
+  if (!verdict.ok) {
+    return { state: "refused", status: got.status, code: verdict.code, message: verdict.message, auth: isZaiAuthCode(verdict.code) }
+  }
+  const quota = decodeZaiQuota(body, clock.now())
+  if (quota == null) {
+    return { state: "refused", status: got.status, message: "the answer stated no quota row", auth: false }
+  }
+  return { state: "confirmed", quota }
+}
+
+function fetchZaiQuota(key: string) uses shell, network, clock {
+  const identity = credentialIdentity.credentialFingerprint(key)
+  let form = begin(identity)
+  let answer = askQuota(key, form)
+  if (answer.state == "refused" && answer.auth) {
+    form = form == "raw" ? "bearer" : "raw"
+    answer = askQuota(key, form)
+  }
+  const atMs = clock.now()
+  switch (answer.state) {
+    case "confirmed":
+      confirmed(answer.quota, form, identity)
+    case "refused":
+      failed({ kind: "refused", atMs, status: answer.status, code: answer.code, message: answer.message })
+    case "unreachable":
+      failed({ kind: "unreachable", atMs, message: answer.message })
+  }
+}
+
+function refreshZaiQuota(force: bool): ZaiObservedQuota | null uses shell, network, clock, secrets {
+  const now = clock.now()
+  const seen = zaiObservedQuota()
+  if (!force && seen != null && now - seen.observedAtMs < usageFreshness.USAGE_POLL_TTL_MS) {
+    return seen
+  }
+  const key = compatRoadAccounts.resolveApiKey("zai")
+  if (key == null || zaiCatalogue.zaiPlan().plan != "coding") {
+    return seen
+  }
+  fetchZaiQuota(key.key)
+  return zaiObservedQuota()
+}

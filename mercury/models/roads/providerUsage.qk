@@ -560,6 +560,9 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "melious") {
     return meliousUsageState.meliousUsageView()
   }
+  if (provider == "zai") {
+    return providerUsageZai.zaiUsageView()
+  }
   if (provider == "together" || provider == "cohere") {
     return providerUsageTogether.togetherUsageView(provider)
   }
@@ -715,6 +718,9 @@ function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason)
   const muse = (reason != "open" || family == "meta") && metaUsageState.refreshMetaMuseCodeUsage(reason == "operator")
   const orca = (reason != "open" || family == "orcarouter") && orcarouterUsageState.refreshOrcarouterUsage(force)
   let lanes = false
+  if (reason != "open" || family == "zai") {
+    lanes = zaiUsageState.refreshZaiQuota(force) != null || lanes
+  }
   if (reason != "open" || family == "deepseek") {
     lanes = deepseekUsageState.refreshDeepseekBalance(force) != null || lanes
   }

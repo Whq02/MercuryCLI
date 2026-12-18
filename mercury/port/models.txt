@@ -369,3 +369,5 @@ src/models/roads/minimax/minimaxAdapter.ts -> mercury/models/roads/laneRoads.qk 
 src/models/roads/minimax/minimaxCallModel.ts -> mercury/models/roads/minimax/minimaxCallModel.qk (the after-turn plan read is providerUsageMinimax.minimaxSeen; the model-list-unavailable road note waits for road notes)
 src/models/roads/mistral/mistralAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
 src/models/roads/mistral/mistralCallModel.ts -> mercury/models/roads/mistral/mistralCallModel.qk (response_format waits for a request that asks for an output format; the retirement and model-list-unavailable road notes wait for road notes)
+src/models/roads/zai/zaiUsageState.ts -> mercury/models/roads/zai/zaiUsageState.qk
+src/models/roads/provider-usage/zai.ts -> mercury/models/roads/provider-usage/providerUsageZai.qk (zaiAccountFacts is zaiCatalogue.zaiPlan)
