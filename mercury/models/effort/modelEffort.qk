@@ -266,11 +266,16 @@ function resolveEffortTruthWithEnv(target: route.Target, sessionEffortValue: str
   const rawRequest = deferred ? "" : envLevel != "" ? envLevel : sessionEffortValue
   const stated = effortLadder.isEffortLevel(rawRequest) ? rawRequest : ""
   if (target.family == "openai") {
-    const vocabulary = wireWords(target.variant)
+    const row = openaiCatalogue.liveGptModel(target.model)
+    const live = row != null && row.supportedReasoningEfforts.length > 0
+    const vocabulary = row != null && live ? row.supportedReasoningEfforts : wireWords(target.variant)
     if (vocabulary.length == 0) {
-      return { supportsEffort: false, selectable: [], requested: rawRequest, requestedSource, wire: "", label: NO_EFFORT_CONTROL_LABEL, adjustedFrom: stated }
+      if (target.variant == "noeffort" || (row != null && row.reasoningEffortsStated)) {
+        return { supportsEffort: false, selectable: [], requested: rawRequest, requestedSource, wire: "", label: NO_EFFORT_CONTROL_LABEL, adjustedFrom: stated }
+      }
+      return { supportsEffort: true, selectable: effortLadder.EFFORT_LEVELS, requested: rawRequest, requestedSource, wire: stated, label: EXTERNAL_DEFAULT_LABEL, adjustedFrom: "" }
     }
-    const fallback = gptPins.wireEffortForListDefault(gptListDefault(target.model), vocabulary, false) ?? ""
+    const fallback = (row != null && live ? gptPins.wireEffortForListDefault(row.defaultReasoningEffort, vocabulary, row.effortWordsFromRow == true) : gptPins.wireEffortForListDefault(gptListDefault(target.model), vocabulary, false)) ?? ""
     const wire = rawRequest == "" ? fallback : gptPins.nearestSupportedWireEffort(rawRequest, vocabulary) ?? fallback
     return { supportsEffort: true, selectable: effortLadder.EFFORT_LEVELS.filter(level => vocabulary.includes(level)), requested: rawRequest, requestedSource, wire, label: wire == "" ? EXTERNAL_DEFAULT_LABEL : wire, adjustedFrom: stated != wire ? stated : "" }
   }

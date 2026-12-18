@@ -1,0 +1,51 @@
+type QualificationOutcome = { kind: "ok" | "degraded" | "refused", modelId: string, candidate?: openaiCatalogue.GptCandidate, note: string, message: string }
+
+function qualifyRequestedModel(requestedId: string, account: openaiCatalogue.OpenaiAccount, now: int): QualificationOutcome uses files, shell, network, secrets {
+  const sourceKind = account.kind
+  openaiCatalogue.refreshOpenaiCatalogue(sourceKind, false, now)
+  const snapshot = openaiCatalogue.getCachedOpenaiCatalogue(sourceKind)
+  if (requestedId == "gpt") {
+    const candidates = openaiCatalogue.qualifiedGptCandidates(sourceKind)
+    if (candidates.length > 0) {
+      return { kind: "ok", modelId: candidates[0].canonicalId, candidate: candidates[0], note: "", message: "" }
+    }
+    const failed = snapshot?.lastError
+    return {
+      kind: "refused",
+      modelId: requestedId,
+      note: "",
+      message: failed != null && failed != ""
+        ? `the GPT class alias cannot resolve \u{2014} the live model catalogue is unavailable (${failed}). Name an exact id (e.g. gpt-5.6-sol) or retry when the catalogue reachability recovers.`
+        : `the GPT class alias cannot resolve \u{2014} the ${account.label} catalogue offers no usable GPT model.`
+    }
+  }
+  const evaluated = openaiCatalogue.evaluateGptCandidate(requestedId, sourceKind)
+  const candidate = evaluated.candidate
+  if (candidate != null) {
+    return { kind: "ok", modelId: candidate.canonicalId, candidate, note: "", message: "" }
+  }
+  const why = evaluated.why
+  const reason: string = why == null ? "" : why.reason
+  const detail = why?.detail ?? ""
+  if (reason == "catalogue-unavailable") {
+    return {
+      kind: "degraded",
+      modelId: requestedId,
+      note: `[openai] the live model catalogue is unavailable${detail != "" ? ` (${detail})` : ""} \u{2014} proceeding with '${requestedId}' on the provider's default reasoning effort (no live effort vocabulary to resolve against).`,
+      message: ""
+    }
+  }
+  const qualified = openaiCatalogue.qualifiedGptCandidates(sourceKind).map(c => c.canonicalId)
+  if (reason == "not-in-live-catalogue") {
+    return { kind: "refused", modelId: requestedId, note: "", message: catalogueAdmission.modelNotOfferedByCatalogue(requestedId, account.label, qualified) }
+  }
+  const catalogueHint = qualified.length > 0 ? ` The catalogue offers: ${qualified.join(", ")}.` : ""
+  const reasonText = reason == "hidden-or-retired"
+    ? `is hidden/retired in the live catalogue (${detail})`
+    : reason == "other-endpoint"
+      ? `is an OpenAI ${detail} model, which answers on its own endpoint and not as a session's model`
+      : reason == "unparseable-id"
+        ? "is not a parseable GPT model id"
+        : `is not accepted by the live catalogue (${reason})`
+  return { kind: "refused", modelId: requestedId, note: "", message: `model '${requestedId}' ${reasonText}.${catalogueHint}` }
+}

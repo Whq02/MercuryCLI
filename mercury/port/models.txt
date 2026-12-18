@@ -310,3 +310,6 @@ src/models/roads/openai/openaiSystemText.ts -> mercury/models/roads/openai/opena
 src/models/roads/openai/openaiHost.ts -> mercury/models/roads/openai/openaiHost.qk
 src/models/roads/openai/openaiCacheBreakpoint.ts -> mercury/models/roads/openai/openaiCacheBreakpoint.qk
 src/models/catalogue/crewmateModel.ts -> mercury/models/catalogue/crewmateModel.qk (the parent's family read from route.pick)
+src/models/roads/openai/call-model/qualify.ts -> mercury/models/roads/openai/call-model/qualify.qk
+src/models/roads/openai/call-model/prepareTurn.ts -> mercury/models/roads/openai/call-model/prepareTurn.qk (the catalogue read, the candidate and the effort it serves; the degraded note as a road note, the effort-adjusted receipt, screenshot retiring and the image fit wait)
+src/models/roads/openai/call-model/turnEffort.ts -> mercury/models/roads/openai/openaiCatalogue.qk (resolveGptReasoningProfile; the remembered vocabulary and the receipt wait)

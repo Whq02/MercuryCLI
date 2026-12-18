@@ -29,7 +29,7 @@ function choose(model: string): route.Target | null {
     case "gpt-6-cyber":
       variant = "noeffort"
   }
-  if (variant == "") {
+  if (id.trim() == "") {
     return null
   }
   return { family: "openai", wire: "responses", host: "api.openai.com", port: 443, path: "/v1/responses", model: id, auth: "bearer", variant: variant }

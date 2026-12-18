@@ -1,0 +1,39 @@
+type PreparedOpenaiTurn = { refusal: string, target: route.Target, request: dialog.Request, note: string }
+
+function servedWords(live: openaiCatalogue.OpenaiLiveModel): string {
+  if (live.supportedReasoningEfforts.length > 0) {
+    return live.supportedReasoningEfforts.join("+")
+  }
+  return live.reasoningEffortsStated ? "noeffort" : ""
+}
+
+door function keyInEnvironment(): bool uses secrets {
+  return secrets.env("OPENAI_API_KEY") != null
+}
+
+function sourceOf(subscription: bool, typed: bool): openaiCatalogue.OpenaiAccount uses secrets {
+  const held = openaiCatalogue.resolveOpenaiAccount()
+  if (subscription) {
+    return held != null && held.kind == "chatgpt-subscription" ? held : { kind: "chatgpt-subscription", label: "ChatGPT subscription" }
+  }
+  return { kind: "api-key", label: `OpenAI API key (${!typed && keyInEnvironment() ? "env" : "stored"})` }
+}
+
+function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscription: bool, typed: bool, now: int): PreparedOpenaiTurn uses files, shell, network, secrets {
+  const account = sourceOf(subscription, typed)
+  const qualification = qualify.qualifyRequestedModel(target.model, account, now)
+  if (qualification.kind == "refused") {
+    return { refusal: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${qualification.message}`, target, request, note: "" }
+  }
+  const candidate = qualification.candidate
+  if (candidate == null) {
+    return { refusal: "", target: { ...target, variant: "" }, request: { ...request, effort: "" }, note: qualification.note }
+  }
+  const profile = openaiCatalogue.resolveGptReasoningProfile(request.effort, candidate.live)
+  return {
+    refusal: "",
+    target: { ...target, model: qualification.modelId, variant: servedWords(candidate.live) },
+    request: { ...request, model: qualification.modelId, effort: profile.wireEffort ?? "" },
+    note: ""
+  }
+}
