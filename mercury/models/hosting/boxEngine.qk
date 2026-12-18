@@ -65,7 +65,7 @@ function runtimeDir(box: hostBoxes.HostBox): string {
   return boxService.joinAll(box.os, box.home, [".local", "share", "mercury-host", "runtime"])
 }
 
-function engineBinary(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, step: (words: string) => void uses clock, screen): string uses files, shell, clock, screen fails hostStore.HostFailed {
+function engineBinary(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, step: (words: string) => void uses files, shell, clock, screen): string uses files, shell, clock, screen fails hostStore.HostFailed {
   const existing = box.engines.find(engine => engine.kind == recipe.engine)
   if (existing != null) {
     return existing.path
@@ -129,7 +129,7 @@ function boxContext(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, port: 
   return served
 }
 
-function startBoxEngine(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, options: BoxStart, step: (words: string) => void uses clock, screen): boxService.BoxServiceRecord uses files, shell, clock, random, screen fails hostStore.HostFailed {
+function startBoxEngine(box: hostBoxes.HostBox, recipe: boxRecipes.BoxRecipe, options: BoxStart, step: (words: string) => void uses files, shell, clock, screen): boxService.BoxServiceRecord uses files, shell, clock, random, screen fails hostStore.HostFailed {
   if (!options.confirmed) {
     fail hostStore.HostFailed { message: "Confirm the engine installation, download size and destination before starting." }
   }

@@ -4,7 +4,7 @@ const STOPPED: llmHost.LlmHostResult = { ok: false, words: "No computer changed.
 
 const BACK: llmHost.LlmHostRow = { value: "back", label: "Back to this computer" }
 
-function asked(ask: llmHost.LlmHostAsk, mut preset: Map<string, string>, plan: llmHost.LlmHostQuestion): string | null uses clock, screen {
+function asked(ask: llmHost.LlmHostAsk, mut preset: Map<string, string>, plan: llmHost.LlmHostQuestion): string | null uses files, shell, clock, screen {
   const answer = preset.get(plan.step)
   const rows = plan.rows
   if (answer != null && (rows == null || rows.some(row => row.value == answer))) {
@@ -86,7 +86,7 @@ function savedBox(selected: string): hostBoxes.HostBox uses files, shell, clock,
   return hostBoxes.discoverBox(target == null ? { name: saved.name, kind: saved.kind } : { name: saved.name, kind: saved.kind, target }, saved.os, false, clock.now()).box
 }
 
-function chosenRecipe(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset: Map<string, string>, box: hostBoxes.HostBox): boxRecipes.BoxRecipe | null uses clock, screen fails hostStore.HostFailed {
+function chosenRecipe(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit, mut preset: Map<string, string>, box: hostBoxes.HostBox): boxRecipes.BoxRecipe | null uses files, shell, clock, screen fails hostStore.HostFailed {
   let rows: llmHost.LlmHostRow[] = boxRecipes.BOX_RECIPES.map(recipe => ({ value: recipe.id, label: `${recipe.label} \u{b7} ${boxRecipes.boxFitWords(recipe, box)}` }))
   rows.push(BACK)
   while (true) {
