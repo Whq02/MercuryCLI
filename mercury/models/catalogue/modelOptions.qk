@@ -637,11 +637,8 @@ function getModelOptions(): ModelOption[] {
   for (const row of localCatalogue.getLocalModelOptions()) {
     pushIfAbsent(options, row)
   }
-  try {
-    for (const row of nousCatalogue.getNousModelOptions(accountSlots.credentialed("nous"))) {
-      pushIfAbsent(options, row)
-    }
-  } catch (e: nousCatalogue.NotYet) {
+  for (const row of nousCatalogue.getNousModelOptions(accountSlots.credentialed("nous"))) {
+    pushIfAbsent(options, row)
   }
   options = applyModelAllowlist(options)
   if (!isProviderDisabled("anthropic") && !accountSlots.credentialed("anthropic")) {

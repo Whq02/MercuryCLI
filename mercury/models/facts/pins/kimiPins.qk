@@ -104,3 +104,7 @@ function kimiShortName(id: string): string | null {
 function kimiPreservesThinking(id: string): bool {
   return [...KIMI_PLAN_PINS, ...KIMI_DISPLAY_PINS].some(pin => pin.thinking == "always-on" && pin.id == id)
 }
+
+function kimiEffortSteps(_: string): Map<string, string> {
+  return KIMI_EFFORT_STEPS
+}

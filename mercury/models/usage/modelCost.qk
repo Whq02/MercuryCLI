@@ -236,8 +236,26 @@ function openrouterCataloguePricing(asked: Asked): ResolvedModelPricing | null f
   fail NotYet { asked: `openrouterCatalogue.openrouterListedModel for ${asked.model}` }
 }
 
-function nousCataloguePricing(asked: Asked): ResolvedModelPricing | null fails NotYet {
-  fail NotYet { asked: `nousCatalogue.nousListedModel for ${asked.model}` }
+function nousCataloguePricing(asked: Asked): ResolvedModelPricing | null {
+  const base = nousCatalogue.nousListedModel(asked.model)?.pricing
+  if (base == null) {
+    return null
+  }
+  const prompt = asked.promptTokens
+  let tier: compatRoadCatalogue.PriceTier | null = null
+  for (const row of base.tiers ?? []) {
+    if (prompt != null && prompt >= row.minPromptTokens && (tier == null || row.minPromptTokens > tier.minPromptTokens)) {
+      tier = row
+    }
+  }
+  const input = tier?.input ?? base.input
+  const output = tier?.output ?? base.output
+  if (input < 0 || output < 0) {
+    return null
+  }
+  const cacheRead = tier?.cacheRead ?? base.cacheRead
+  const cacheWrite = tier?.cacheWrite ?? base.cacheWrite
+  return recorded({ inputTokens: input, outputTokens: output, promptCacheWriteTokens: cacheWrite ?? input, promptCacheReadTokens: cacheRead ?? input, webSearchRequests: 0.0 })
 }
 
 function huggingfaceFloorPricing(asked: Asked): ResolvedModelPricing | null {

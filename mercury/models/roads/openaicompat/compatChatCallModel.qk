@@ -11,6 +11,10 @@ function admit(target: route.Target, request: dialog.Request, now: int): Admitte
     return { refusal: "", kind: "", target }
   }
   const label = line.label ?? target.family
+  const named = routeLaw.canonicalWireModelId(request.model)
+  if (!named.ok) {
+    return { refusal: named.reason, kind: "bad_request", target }
+  }
   const id = lane.wireId(target.model)
   const own = lane.admit
   const textModel = lane.textModel
