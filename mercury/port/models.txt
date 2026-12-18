@@ -536,3 +536,8 @@ src/models/hosting/runpod.ts -> mercury/models/hosting/runpod.qk (a client is a 
 src/models/hosting/retry.ts -> mercury/models/hosting/hostRetry.qk (a read is not cut at the budget's end but the next try is not made; the dialog's stop is a function the reads ask; an exhausted read's counts are found by its message)
 src/models/hosting/boxes.ts -> mercury/models/hosting/hostBoxes.qk (boxFacts; the box store and its discovery wait on hosting's store)
 src/models/local-engine/server/identity.ts -> mercury/models/local-engine/server/localEngineIdentity.qk (ENGINE_BUNDLE is not needed: the engine is this binary run with --local-engine)
+src/models/local-fit/evaluate.ts -> mercury/models/local-fit/localFitEvaluate.qk (a load's llama.cpp projections come as a map by seat, read before the fit)
+src/models/local-fit/machine.ts -> mercury/models/local-fit/localFitMachine.qk
+src/models/local-fit/promptCache.ts -> mercury/models/local-fit/localFitPromptCache.qk
+src/models/local-fit/index.ts -> not needed: each local-fit file is named where it is used
+src/models/local-engine/server/projection.ts -> mercury/models/local-engine/server/localEngineProjection.qk

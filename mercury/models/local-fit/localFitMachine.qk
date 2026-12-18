@@ -1,0 +1,216 @@
+type LocalGpuBackend = "metal" | "cuda" | "vulkan"
+
+type LocalBackend = "metal" | "cuda" | "vulkan" | "cpu"
+
+type LocalGpuState = "present" | "none" | "unreadable"
+
+type LocalMachineGpu = { kind: "unified" | "discrete", backend: LocalGpuBackend, name: string, totalBytes: int, usableBytes: int, freeBytes: int, reserveBytes: int, source: string, estimated?: bool, contextAllowanceBytes?: int }
+
+type LocalMachine = { platform: string, ramBytes: int, ramUsableBytes: int, availableRamBytes?: int, chip: string, gpuState: LocalGpuState, gpu?: LocalMachineGpu }
+
+type LlamaGpu = { backend: LocalGpuBackend, name: string, totalBytes: int, usableBytes: int, freeBytes: int }
+
+type GivenGpu = { backend: LocalGpuBackend, name: string, totalBytes: int, usableBytes: int, freeBytes: int, source?: string, estimated?: bool, contextAllowanceBytes?: int }
+
+type MachineInput = { platform?: string, ramBytes?: int, ramUsableBytes?: int, availableRamBytes?: int, chip?: string, gpuState?: LocalGpuState, gpu?: LocalMachineGpu, given?: GivenGpu }
+
+type DiscreteOptions = { usableBytes?: int, estimated?: bool, contextAllowanceBytes?: int }
+
+type WindowsAdapterProbe = { state: LocalGpuState, name: string, totalBytes: int }
+
+type Card = { name: string, totalBytes: int, freeBytes?: int }
+
+const MIB = 1048576
+const GIB = 1073741824
+const METAL_WORKING_SET_SCRIPT = "ObjC.import('Metal'); var d = $.MTLCreateSystemDefaultDevice(); d ? String(d.recommendedMaxWorkingSetSize) + ' ' + d.name.js : ''"
+const ADAPTER_RAM_CEILING = 4293918720
+const LOCAL_FIT_CPU_SHARE = 0.7
+const LOCAL_FIT_METAL_TARGET_BYTES = 1073741824
+const LOCAL_FIT_EXTERNAL_MARGIN_BYTES = 536870912
+const LOCAL_FIT_CPU_RUNTIME_BYTES = 2147483648
+const LOCAL_FIT_CONTEXT_ALLOWANCE_BYTES = 367001600
+const VRAM_TOTAL = regex.compile("VRAM Total Memory", "i")
+
+function positive(text: string): float | null {
+  const trimmed = text.trim()
+  if (trimmed == "") {
+    return null
+  }
+  const n = parseNumber(trimmed)
+  return n != null && Number.isFinite(n) && n > 0.0 ? n : null
+}
+
+function usableShare(ramBytes: int): int {
+  return Math.round(LOCAL_FIT_CPU_SHARE * ramBytes)
+}
+
+function parseMetalWorkingSet(text: string | null): { bytes: int, name: string } | null {
+  const said = (text ?? "").trim()
+  let end = 0
+  while (end < said.length && said.charCodeAt(end) >= 48 && said.charCodeAt(end) <= 57) {
+    end += 1
+  }
+  if (end == 0) {
+    return null
+  }
+  const bytes = int(said.slice(0, end))
+  return bytes == null || bytes <= 0 ? null : { bytes, name: said.slice(end).trim() }
+}
+
+function parseNvidiaSmiLine(text: string | null): Card | null {
+  const line = (text ?? "").split("\n").map(row => row.trim()).find(row => row != "")
+  if (line == null) {
+    return null
+  }
+  const cells = line.split(",").map(cell => cell.trim())
+  const name = cells[0] ?? ""
+  const total = positive(cells[1] ?? "")
+  if (name == "" || total == null) {
+    return null
+  }
+  const free = positive(cells[2] ?? "")
+  return { name, totalBytes: Math.round(total * MIB), freeBytes: free == null ? null : Math.round(free * MIB) }
+}
+
+function parseRocmVramBytes(text: string | null): Card | null {
+  if (text == null || text == "") {
+    return null
+  }
+  let parsed: json.Value = null
+  try {
+    parsed = json.parse(text)
+  } catch (e: json.BadJson) {
+    return null
+  }
+  if (parsed == null || parsed.kind != "map") {
+    return null
+  }
+  let total = 0
+  for (const card of parsed.map.values()) {
+    if (card == null || card.kind != "map") {
+      continue
+    }
+    for (const [key, value] of card.map) {
+      if (!regex.test(VRAM_TOTAL, key)) {
+        continue
+      }
+      let bytes: float | null = null
+      if (value != null && value.kind == "string") {
+        bytes = positive(value.string)
+      } else if (value != null && value.kind == "int" && value.int > 0) {
+        bytes = value.int
+      }
+      if (bytes != null) {
+        total += Math.round(bytes)
+      }
+    }
+  }
+  return total > 0 ? { name: "AMD GPU", totalBytes: total } : null
+}
+
+function probeWindowsAdapters(): WindowsAdapterProbe uses files, shell, clock {
+  try {
+    const inspected = hostSsh.inspectBoxMachine(null, "windows")
+    if (!inspected.ok) {
+      return { state: "unreadable", name: "", totalBytes: 0 }
+    }
+    const box = hostBoxes.boxFacts({ name: "this-computer", kind: "this-computer" }, inspected.text, clock.now())
+    let best: WindowsAdapterProbe = { state: "none", name: "", totalBytes: 0 }
+    for (const gpu of box.gpus) {
+      const bytes = Math.round(gpu.memory * GIB)
+      if (!gpu.name.toLowerCase().includes("nvidia") && bytes >= ADAPTER_RAM_CEILING) {
+        return { state: "unreadable", name: "", totalBytes: 0 }
+      }
+      if (bytes > best.totalBytes) {
+        best = { state: "present", name: gpu.name, totalBytes: bytes }
+      }
+    }
+    return best
+  } catch (e: hostSsh.NotYet) {
+    return { state: "unreadable", name: "", totalBytes: 0 }
+  }
+}
+
+function discreteGpuRoomBytes(totalBytes: int, freeBytes: int, contextAllowanceBytes: int): int {
+  const effectiveFree = Math.max(0, Math.min(totalBytes, freeBytes) - Math.max(0, contextAllowanceBytes))
+  return Math.max(0, effectiveFree - localEngineProjection.llamaCardKeptBytes(totalBytes))
+}
+
+function discreteGpuOf(backend: LocalGpuBackend, name: string, totalBytes: int, freeBytes: int, source: string, opts: DiscreteOptions): LocalMachineGpu {
+  const reserveBytes = localEngineProjection.llamaCardKeptBytes(totalBytes)
+  const contextAllowanceBytes = opts.contextAllowanceBytes ?? (opts.estimated == true ? LOCAL_FIT_CONTEXT_ALLOWANCE_BYTES : 0)
+  const usable = opts.usableBytes ?? discreteGpuRoomBytes(totalBytes, freeBytes, contextAllowanceBytes)
+  const estimated = opts.estimated == true
+  return { kind: "discrete", backend, name, totalBytes, usableBytes: usable, freeBytes, reserveBytes, source, estimated: estimated ? true : null, contextAllowanceBytes: estimated ? contextAllowanceBytes : null }
+}
+
+function unifiedGpuOf(name: string, workingSetBytes: int, source: string): LocalMachineGpu {
+  return { kind: "unified", backend: "metal", name, totalBytes: workingSetBytes, usableBytes: workingSetBytes, freeBytes: workingSetBytes, reserveBytes: LOCAL_FIT_METAL_TARGET_BYTES, source }
+}
+
+function machineOf(input: MachineInput, platform: string, ramBytes: int, chip: string): LocalMachine {
+  const ramUsableBytes = input.ramUsableBytes ?? usableShare(ramBytes)
+  let gpu = input.gpu
+  const given = input.given
+  if (gpu == null && given != null) {
+    gpu = given.backend == "metal" ? unifiedGpuOf(given.name, given.usableBytes, given.source ?? "llama.cpp") : discreteGpuOf(given.backend, given.name, given.totalBytes, given.freeBytes, given.source ?? "llama.cpp", { usableBytes: given.usableBytes, estimated: given.estimated == true ? true : null, contextAllowanceBytes: given.contextAllowanceBytes })
+  }
+  const gpuState: LocalGpuState = input.gpuState ?? (gpu != null ? "present" : "none")
+  return { platform, ramBytes, ramUsableBytes, availableRamBytes: input.availableRamBytes, chip, gpuState, gpu }
+}
+
+function localMachineFrom(input: MachineInput): LocalMachine uses files, shell {
+  const platform = input.platform ?? localEngineIdentity.nodePlatform()
+  const ramBytes = input.ramBytes ?? availableMemory.totalmem()
+  const chip = input.chip ?? localEngineIdentity.cpuModelWords() ?? (platform == "darwin" ? "this Mac" : "this machine")
+  return machineOf(input, platform, ramBytes, chip)
+}
+
+function sizedMachine(ramBytes: int, ramUsableBytes: int): LocalMachine {
+  return machineOf({ ramBytes, ramUsableBytes, gpuState: "none" }, "", ramBytes, "")
+}
+
+function probe(file: string, args: string[]): string | null uses files, shell {
+  return availableMemory.runProbeOutput(spawnPlan.commandLineOf([file, ...args]))
+}
+
+function readLocalMachineHardware(llamaGpu: LlamaGpu | null): LocalMachine uses files, shell, clock {
+  const platform = localEngineIdentity.nodePlatform()
+  const ramBytes = availableMemory.totalmem()
+  const ramUsableBytes = usableShare(ramBytes)
+  if (llamaGpu != null) {
+    return machineOf({ ramUsableBytes, gpuState: "present", given: { backend: llamaGpu.backend, name: llamaGpu.name, totalBytes: llamaGpu.totalBytes, usableBytes: llamaGpu.usableBytes, freeBytes: llamaGpu.freeBytes, source: "llama.cpp" } }, platform, ramBytes, llamaGpu.name)
+  }
+  const system = files.system()
+  if (system == "macos") {
+    const wiredText = (probe("sysctl", ["-n", "iogpu.wired_limit_mb"]) ?? "").trim()
+    const wired = wiredText != "" && wiredText.split("").every(c => c >= "0" && c <= "9") ? int(wiredText) : null
+    const brand = (probe("sysctl", ["-n", "machdep.cpu.brand_string"]) ?? "").trim()
+    const metal = parseMetalWorkingSet(probe("osascript", ["-l", "JavaScript", "-e", METAL_WORKING_SET_SCRIPT]))
+    const named = metal?.name ?? ""
+    const chip = named != "" ? named : brand != "" ? brand : "Apple silicon"
+    if (metal != null) {
+      return { platform, ramBytes, ramUsableBytes, chip, gpuState: "present", gpu: unifiedGpuOf(chip, metal.bytes, "Metal's working set") }
+    }
+    if (wired != null && wired > 0) {
+      return { platform, ramBytes, ramUsableBytes, chip, gpuState: "present", gpu: unifiedGpuOf(chip, wired * MIB, "iogpu.wired_limit_mb") }
+    }
+    return { platform, ramBytes, ramUsableBytes, chip, gpuState: "none" }
+  }
+  const card = parseNvidiaSmiLine(probe("nvidia-smi", ["--query-gpu=name,memory.total,memory.free", "--format=csv,noheader,nounits"]))
+  if (card != null) {
+    return { platform, ramBytes, ramUsableBytes, chip: card.name, gpuState: "present", gpu: discreteGpuOf("cuda", card.name, card.totalBytes, card.freeBytes ?? card.totalBytes, "nvidia-smi", { estimated: true }) }
+  }
+  if (system == "linux") {
+    const amd = parseRocmVramBytes(probe("rocm-smi", ["--showmeminfo", "vram", "--json"]))
+    if (amd != null) {
+      return { platform, ramBytes, ramUsableBytes, chip: amd.name, gpuState: "present", gpu: discreteGpuOf("vulkan", amd.name, amd.totalBytes, amd.totalBytes, "rocm-smi", { estimated: true }) }
+    }
+    return { platform, ramBytes, ramUsableBytes, chip: localEngineIdentity.cpuModelWords() ?? "Linux", gpuState: "none" }
+  }
+  const win = probeWindowsAdapters()
+  if (win.state == "present") {
+    return { platform, ramBytes, ramUsableBytes, chip: win.name, gpuState: "present", gpu: discreteGpuOf("vulkan", win.name, win.totalBytes, win.totalBytes, "Windows display adapter", { estimated: true }) }
+  }
+  return { platform, ramBytes, ramUsableBytes, chip: localEngineIdentity.cpuModelWords() ?? "Windows", gpuState: win.state }
+}
