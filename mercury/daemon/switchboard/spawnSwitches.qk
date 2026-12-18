@@ -1,0 +1,179 @@
+type SpawnSwitchKind = "subagents"
+
+type SpawnSwitchSource = "default" | "boot-menu" | "env" | "in-session"
+
+type SpawnSwitchState = { on: bool, source: SpawnSwitchSource }
+
+type SpawnSwitchFacts = { subagents: SpawnSwitchState, workflows: SpawnSwitchState }
+
+type SpawnSwitchOp = { op: "on" | "off" | "show" | "unknown", word: string }
+
+type SpawnSwitchToggle = { changed: bool, state: SpawnSwitchState }
+
+const WIRE_WORKFLOWS: SpawnSwitchState = { on: true, source: "default" }
+
+const SPAWN_SWITCH_KINDS: SpawnSwitchKind[] = ["subagents"]
+
+let latched: Map<string, SpawnSwitchState> = new Map()
+
+function spawnSwitchEnv(_: SpawnSwitchKind): flagNames.Flag {
+  return "MERCURY_SESSION_SUBAGENTS"
+}
+
+function spawnSwitchLabel(kind: string): string {
+  return kind == "subagents" ? "crewmates" : "workflows"
+}
+
+function spawnSwitchCommand(_: SpawnSwitchKind): string {
+  return "/crewmates"
+}
+
+function spawnSwitchTool(_: SpawnSwitchKind): string {
+  return "the Crewmate tool"
+}
+
+function spawnSwitchKindOfEnv(env: string): SpawnSwitchKind | null {
+  for (const kind of SPAWN_SWITCH_KINDS) {
+    if (spawnSwitchEnv(kind) == env) {
+      return kind
+    }
+  }
+  return null
+}
+
+function spawnSwitchOffReceipt(kind: SpawnSwitchKind): string {
+  return prompts.spawnSwitchOff(spawnSwitchLabel(kind), spawnSwitchCommand(kind))
+}
+
+function spawnSwitchOnFromValue(value: string | null): bool {
+  return value != "0"
+}
+
+function bornSpawnSwitch(kind: SpawnSwitchKind): SpawnSwitchState uses shell {
+  const env = hostEnv.hostEnv()
+  const row = spawnSwitchEnv(kind)
+  let value: string | null = null
+  for (const spelling of flagRegistry.flagSpellings(row)) {
+    const held = env.get(spelling)
+    if (held != null) {
+      value = held
+      break
+    }
+  }
+  if (value == null) {
+    return { on: true, source: "default" }
+  }
+  return { on: spawnSwitchOnFromValue(value), source: startupMenu.realEnvPin(row) != null ? "env" : "boot-menu" }
+}
+
+door function latchedSwitch(kind: SpawnSwitchKind): SpawnSwitchState | null {
+  return latched.get(kind)
+}
+
+door function latchSwitch(kind: SpawnSwitchKind, state: SpawnSwitchState) {
+  latched.set(kind, state)
+}
+
+function spawnSwitch(kind: SpawnSwitchKind): SpawnSwitchState uses shell {
+  const held = latchedSwitch(kind)
+  if (held != null) {
+    return held
+  }
+  const born = bornSpawnSwitch(kind)
+  latchSwitch(kind, born)
+  return born
+}
+
+function setSpawnSwitch(kind: SpawnSwitchKind, on: bool): SpawnSwitchToggle uses shell {
+  const before = spawnSwitch(kind)
+  if (before.on == on && before.source == "in-session") {
+    return { changed: false, state: before }
+  }
+  const state: SpawnSwitchState = { on, source: "in-session" }
+  latchSwitch(kind, state)
+  return { changed: before.on != on, state }
+}
+
+function spawnSwitchFacts(): SpawnSwitchFacts uses shell {
+  return { subagents: spawnSwitch("subagents"), workflows: WIRE_WORKFLOWS }
+}
+
+function spawnSwitchOfRecord(rec: concourseRecord.ConcourseWorkerRecordV1 | null, kind: SpawnSwitchKind): SpawnSwitchState {
+  const toggles = rec == null ? null : rec.spawnSwitches
+  const toggled = toggles == null ? null : toggles.subagents
+  if (toggled != null) {
+    return { on: toggled == "on", source: "in-session" }
+  }
+  const snapshot = rec == null ? null : rec.settingsSnapshot
+  if (snapshot == null) {
+    return { on: true, source: "default" }
+  }
+  for (const row of snapshot.rows) {
+    if (row.env != spawnSwitchEnv(kind)) {
+      continue
+    }
+    if (row.source == "default") {
+      return { on: true, source: "default" }
+    }
+    return { on: spawnSwitchOnFromValue(row.value), source: row.source == "profile" ? "boot-menu" : "env" }
+  }
+  return { on: true, source: "default" }
+}
+
+function spawnSwitchFactsOfRecord(rec: concourseRecord.ConcourseWorkerRecordV1 | null): SpawnSwitchFacts {
+  return { subagents: spawnSwitchOfRecord(rec, "subagents"), workflows: WIRE_WORKFLOWS }
+}
+
+function spawnSwitchSourceLabel(source: SpawnSwitchSource): string {
+  if (source == "boot-menu") {
+    return "boot menu"
+  }
+  if (source == "in-session") {
+    return "in-session"
+  }
+  if (source == "env") {
+    return "environment"
+  }
+  return "default"
+}
+
+function spawnSwitchLine(kind: SpawnSwitchKind, state: SpawnSwitchState): string {
+  return `${spawnSwitchLabel(kind)} ${state.on ? "on" : "off"} (${spawnSwitchSourceLabel(state.source)})`
+}
+
+function spawnSwitchBoundaryNote(kind: SpawnSwitchKind, on: bool): string {
+  return on ? `${spawnSwitchTool(kind)} rejoins the roster from the next turn; reasoning restarts on the next turn` : `${spawnSwitchTool(kind)} leaves the roster from the next turn; reasoning restarts on the next turn; a spawn already running finishes`
+}
+
+function spawnSwitchToggleReceipt(kind: SpawnSwitchKind, on: bool, outcome: "applied" | "queued" | "noop" | "refused", detail: string | null): string {
+  const label = spawnSwitchLabel(kind)
+  const word = on ? "on" : "off"
+  if (outcome == "applied") {
+    return `${label} ${word} for this session \u{2014} ${spawnSwitchBoundaryNote(kind, on)}`
+  }
+  if (outcome == "queued") {
+    return `${label} ${word} for this session \u{2014} applies when this turn ends: ${spawnSwitchBoundaryNote(kind, on)}`
+  }
+  if (outcome == "noop") {
+    return `${label} already ${word} for this session`
+  }
+  return `${label} ${word} refused \u{2014} ${detail ?? "the session did not take the toggle"}`
+}
+
+function spawnSwitchTransitionLine(kind: SpawnSwitchKind, on: bool): string {
+  return prompts.spawnSwitchTransition(spawnSwitchLabel(kind), on, spawnSwitchTool(kind))
+}
+
+function parseSpawnSwitchArg(raw: string): SpawnSwitchOp {
+  const word = raw.trim().toLowerCase()
+  if (word == "") {
+    return { op: "show", word }
+  }
+  if (word == "on") {
+    return { op: "on", word }
+  }
+  if (word == "off") {
+    return { op: "off", word }
+  }
+  return { op: "unknown", word }
+}

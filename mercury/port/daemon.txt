@@ -94,3 +94,6 @@ src/daemon/concourse-workers/concourseWorkers.ts -> not needed: a file of re-exp
 src/daemon/run/sweep.ts -> mercury/daemon/run/sweep.qk (missing: asks withdrawn after a runner exits, the process census at boot, the process sweep's daemon road, the warm runner sweep, idle retirement)
 src/daemon/session-seat/sessionKit.ts -> mercury/daemon/session-seat/sessionKit.qk
 src/daemon/session-seat/sessionSeat.ts -> not needed: it only re-exports; callers name the file that defines each
+src/daemon/switchboard/runnerArgv.ts -> mercury/daemon/switchboard/runnerArgv.qk
+src/daemon/switchboard/spawnSwitches.ts -> mercury/daemon/switchboard/spawnSwitches.qk
+src/daemon/switchboard/launchAuthority.ts -> mercury/daemon/switchboard/launchAuthority.qk
