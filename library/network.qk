@@ -107,6 +107,14 @@ function toward(from: string, next: string): string {
   return base + kept.join("/") + tail
 }
 
+door function keep(conn: int): int uses network {
+  return network.kept(conn)
+}
+
+door function take(token: int): int uses network {
+  return network.taken(token)
+}
+
 function identity(certPem: string, keyPem: string): string {
   return clientcert.set(certPem, keyPem)
 }
