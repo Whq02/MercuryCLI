@@ -309,6 +309,10 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
     if (cacheKey != "") {
       put(out, ',"prompt_cache_key":', cacheKey)
     }
+    const format = r.outputFormat ?? ""
+    if (format != "") {
+      out.push(`,"text":{"format":{"type":"json_schema","name":"mercury_structured_output","schema":${json.stringify(structuredOutputDialect.toOpenaiStrictSchema(wirecore.at(wirecore.parse(format), "schema")))}}}`)
+    }
   } else if (r.maxOutput > 0) {
     out.push(',"max_output_tokens":' + String(r.maxOutput))
   }
