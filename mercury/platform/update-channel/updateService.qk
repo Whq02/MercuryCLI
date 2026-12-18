@@ -97,7 +97,7 @@ function smokeVersion(binary: string, version: string): Smoke uses files, shell 
   }
 }
 
-function archiveSignatureRefusal(check: CheckOutcome, allowUnsigned: bool): UpdateOutcome | null {
+function archiveSignatureRefusal(check: CheckOutcome, staging: string, sha256: string, allowUnsigned: bool): UpdateOutcome | null uses files {
   const signature = check.archiveSignature
   if (signature == null || signature.state == "before-signing") {
     return null
@@ -105,7 +105,16 @@ function archiveSignatureRefusal(check: CheckOutcome, allowUnsigned: bool): Upda
   if (signature.state == "removed") {
     return allowUnsigned ? null : refused("archive-signature", `release ${check.tag} carries no ${signature.name}, and every release from v${channelCore.SIGNED_ARCHIVES_FIRST_VERSION} on carries one for each archive: it was removed after the release was published`, SIGNATURE_REMEDY, false)
   }
-  return refused("archive-signature", `${signature.name} could not be checked: this build carries no Ed25519 verifier to read today's release signature with`, SIGNATURE_REMEDY, false)
+  const text = filesFile.readFileSafe(paths.join(filesPath.style(), staging, signature.name))
+  if (text == null) {
+    return refused("download", `download finished but ${signature.name} is absent`, `rerun \`${rerun()}\``, true)
+  }
+  const verdict = artifactSigning.verifyArchiveSignature(text, check.assetName, sha256, signingTrust.trustedSigningKeys())
+  return match (verdict.state) {
+    "signed" => null,
+    "unrecognized-key" => refused("archive-signature", `${signature.name} is signed by key ${verdict.keyId}, which is not in this build's trusted roster`, SIGNATURE_REMEDY, false),
+    _ => refused("archive-signature", `${signature.name} does not vouch for the downloaded ${check.assetName}: ${verdict.note}`, SIGNATURE_REMEDY, false)
+  }
 }
 
 function performUpdate(roots: installLayout.LayoutRoots, progress: Progress, allowUnsigned: bool): UpdateOutcome uses files, shell, network, clock, random, screen {
@@ -165,7 +174,7 @@ function activate(roots: installLayout.LayoutRoots, progress: Progress, check: C
   if (actual != looked.sha256) {
     return refused("checksum", `SHA-256 mismatch for ${check.assetName} (expected ${looked.sha256.slice(0, 12)}\u{2026}, got ${actual.slice(0, 12)}\u{2026})`, `the downloaded bytes do not match the release manifest \u{2014} rerun \`${rerun()}\`; ${NOTHING_ACTIVATED_WORDS}`, true)
   }
-  const unvouched = archiveSignatureRefusal(check, allowUnsigned)
+  const unvouched = archiveSignatureRefusal(check, staging, actual, allowUnsigned)
   if (unvouched != null) {
     return unvouched
   }
