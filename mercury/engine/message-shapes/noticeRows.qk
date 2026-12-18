@@ -152,6 +152,10 @@ function unquote(text: string): string {
   return value != null && value.kind == "string" ? value.string : text
 }
 
+function isMonitorText(text: string): bool {
+  return regex.test(MONITOR_OPEN, text.trimStart())
+}
+
 type MonitorHead = { block: TaskNotice, end: int }
 
 function monitorHead(rest: string): MonitorHead | null {

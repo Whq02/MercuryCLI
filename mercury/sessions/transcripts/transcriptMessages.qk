@@ -224,6 +224,10 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   if (turn.apiError == true) {
     extra.set("isApiErrorMessage", true)
   }
+  const errorClass = turn.error
+  if (errorClass != null) {
+    extra.set("error", errorClass)
+  }
   const inReplyTo = turn.inReplyTo
   if (inReplyTo != null) {
     extra.set("inReplyTo", inReplyTo)
@@ -793,6 +797,10 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
       }
       if (role == "assistant" && entryCodec.yes(row.get("isApiErrorMessage"))) {
         turn.apiError = true
+        const errorClass = entryCodec.string(row.get("error"))
+        if (errorClass != null) {
+          turn.error = errorClass
+        }
       }
       if (role == "assistant") {
         turn.row = rowGraph.uuidOf(row)

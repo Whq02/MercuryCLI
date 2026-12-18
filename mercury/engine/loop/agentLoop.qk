@@ -118,7 +118,8 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         if (session.crew.name != crew.LEAD || !chat.screened()) {
           crew.failed(session.crew, fault.message)
         }
-        request.history.push({ role: "assistant", parts: [dialog.text(apiErrorPrefix.startsWithApiErrorPrefix(fault.message) ? fault.message : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${fault.message}`)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true })
+        const errorClass = fault.error ?? (fault.kind == "auth" ? "authentication_failed" : "unknown")
+        request.history.push({ role: "assistant", parts: [dialog.text(fault.error != null || apiErrorPrefix.startsWithApiErrorPrefix(fault.message) ? fault.message : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${fault.message}`)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true, error: errorClass })
         crew.spoken(session.crew, request.history)
         ended.reason = "model_error"
         return 1
