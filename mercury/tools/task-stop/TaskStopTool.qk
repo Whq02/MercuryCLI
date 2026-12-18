@@ -4,7 +4,7 @@ function text(value: string): json.Value {
   return { kind: "string", string: value }
 }
 
-function taskStopCall(given: json.Value, seat: string): string uses clock fails tools.Refused {
+function taskStopCall(given: json.Value, seat: string): string uses files, shell, clock fails tools.Refused {
   if (given == null || given.kind != "map") {
     fail tools.Refused { why: prompts.FIELDS }
   }
@@ -41,6 +41,9 @@ function taskStopCall(given: json.Value, seat: string): string uses clock fails 
   let message = prompts.stoppedTask(task.id, task.command)
   if (settlement.settled) {
     message += prompts.settledStop(settlement.exitCode, settlement.interrupted)
+    if (settlement.counted) {
+      message += prompts.stopEnded(settlement.processesEnded, settlement.processSurvivors)
+    }
   } else {
     message += prompts.STOP_UNSETTLED
   }
@@ -52,6 +55,12 @@ function taskStopCall(given: json.Value, seat: string): string uses clock fails 
   if (settlement.settled) {
     out.set("exit_code", { kind: "int", int: settlement.exitCode })
     out.set("interrupted", { kind: "bool", bool: settlement.interrupted })
+    if (settlement.counted) {
+      out.set("processes_ended", { kind: "int", int: settlement.processesEnded })
+      if (settlement.processSurvivors > 0) {
+        out.set("process_survivors", { kind: "int", int: settlement.processSurvivors })
+      }
+    }
   }
   return json.stringify({ kind: "map", map: out })
 }

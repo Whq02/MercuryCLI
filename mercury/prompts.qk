@@ -2918,3 +2918,4 @@ function cronListPushed(iso: string): string { return ` Roster as the daemon pus
 function cronListHidden(count: int): string { return ` ${count} fire row${count == 1 ? "" : "s"} whose fire time has passed ${count == 1 ? "is" : "are"} not shown.` }
 function cronListEmpty(pushed: string, hidden: string): string { return `No schedules on this session.${pushed}${hidden}` }
 function cronListRow(id: string, title: string, when: string, kind: string, next: string): string { return `${id}${title == "" ? "" : ` \u{b7} ${title}`}: ${when} (${kind}) \u{2014} ${next}` }
+function stopEnded(ended: int, survivors: int): string { return ` The stop ended ${ended} ${ended == 1 ? "process" : "processes"}${survivors > 0 ? `; ${survivors} did not confirm ending within the reap bound` : ""}.` }
