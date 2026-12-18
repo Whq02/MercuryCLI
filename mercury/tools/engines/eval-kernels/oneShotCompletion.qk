@@ -1,7 +1,7 @@
 failure CompletionFailed { message: string }
 
 function oneShotCompletion(target: route.Target, prompt: string, system: string): string uses files, shell, screen, network, clock, random, secrets fails CompletionFailed {
-  const request: dialog.Request = { model: target.model, systemPrompt: system == "" ? [] : [system], history: [{ role: "user", parts: [dialog.text(prompt)] }], tools: [], maxOutput: 0, effort: "", querySource: "eval_completion", enablePromptCaching: false, thinking: "disabled" }
+  const request: dialog.Request = { model: target.model, systemPrompt: system == "" ? [] : [system], history: [{ role: "user", parts: [dialog.text(prompt)] }], tools: [], maxOutput: 0, effort: "", querySource: "eval_completion", enablePromptCaching: false, thinking: "" }
   const reply = withRetry.receive(target, request, false)
   let final = ""
   for (const part of reply.parts) {
