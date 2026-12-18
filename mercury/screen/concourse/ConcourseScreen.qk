@@ -57,6 +57,7 @@ type Board = {
   trustAsk: string,
   capacityAsk: bool,
   helpOpen: bool,
+  rowPick: RowPickModal.RowPick | null,
   broadcastArmed: bool,
   redirectIds: Map<string, string[]>,
   closeStageId: string,
@@ -619,6 +620,12 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
   if (b.trustAsk != "") {
     lines = overlay(lines, modals.TrustAskModal(cols, b.trustAsk, b.hover, t), min(70, max(44, cols - 8)), termRows / 2 - 5, cols, termRows)
   }
+  const pick = b.rowPick
+  if (pick != null) {
+    const drawn = RowPickModal.RowPickModal(pick, cols, termRows, b.hover, t)
+    const host: PopupGutter.PopupBounds = { left: 0, top: 0, columns: cols, rows: termRows }
+    lines = PopupGutter.PopupGutter(lines, drawn, PopupGutter.popupGeometry(host, RowPickModal.width(cols), drawn.length, null, true))
+  }
   return lines
 }
 
@@ -955,7 +962,7 @@ function clearLiveDraft(mut b: Board) {
 }
 
 function modalOwner(b: Board): string {
-  return b.trustAsk != "" ? "trust-ask" : b.groundPickerOpen ? "ground-picker" : b.capacityAsk ? "capacity-ask" : b.helpOpen ? "help" : ""
+  return b.rowPick != null ? "row-pick" : b.trustAsk != "" ? "trust-ask" : b.groundPickerOpen ? "ground-picker" : b.capacityAsk ? "capacity-ask" : b.helpOpen ? "help" : ""
 }
 
 function openGroundPicker(mut b: Board, now: int) uses files, shell {
@@ -1016,7 +1023,30 @@ function deliberate(key: keys.Key, letter: string): bool {
   return key.name == "text" && !key.ctrl && !key.alt && key.text.toLowerCase() == letter
 }
 
-function modalKeys(mut b: Board, owner: string, key: keys.Key, now: int) uses files, shell, screen, clock, random {
+function setEffort(mut b: Board, pick: RowPickModal.RowPick, effort: string, now: int) uses files, shell, network, clock {
+  b.rowPick = null
+  noteControl(b, `board:row-control:${pick.sessionId}`, { state: "pending", reason: `effort \u{2192} ${effort}\u{2026}` })
+  noteControl(b, `board:row-control:${pick.sessionId}`, rowControls.setSessionEffort(pick.sessionId, effort, b.zone))
+  rebuild(b, now)
+}
+
+function modalKeys(mut b: Board, owner: string, key: keys.Key, now: int) uses files, shell, screen, network, clock, random {
+  const pick = b.rowPick
+  if (pick != null) {
+    const all = RowPickModal.options()
+    if (key.name == "escape") {
+      b.rowPick = null
+    } else if (key.name == "up" || key.name == "down") {
+      b.rowPick = { ...pick, at: max(0, min(all.length - 1, pick.at + (key.name == "down" ? 1 : -1))) }
+    } else if (key.name == "enter") {
+      if (pick.at < all.length) {
+        setEffort(b, pick, all[pick.at], now)
+      } else {
+        b.rowPick = null
+      }
+    }
+    return
+  }
   if (owner == "help") {
     if (key.name == "escape" || key.name == "enter" || plainText(key, "?")) {
       b.helpOpen = false
@@ -1050,7 +1080,14 @@ function modalKeys(mut b: Board, owner: string, key: keys.Key, now: int) uses fi
   }
 }
 
-function modalClick(mut b: Board, owner: string, action: string, now: int) uses files, shell, screen, clock, random {
+function modalClick(mut b: Board, owner: string, action: string, now: int) uses files, shell, screen, network, clock, random {
+  const pick = b.rowPick
+  if (pick != null) {
+    if (action.startsWith("row-pick:")) {
+      setEffort(b, pick, action.slice(9), now)
+    }
+    return
+  }
   match (action) {
     "trust-ask:allow" => answerTrustAsk(b, true, now),
     "trust-ask:decline" => answerTrustAsk(b, false, now),
@@ -1206,7 +1243,16 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     }
     return true
   }
-  for (const [letter, what, waits] of [["e", "a session's effort", "screen/concourse/RowPickModal.tsx"], ["s", "the split view", "screen/concourse/splitView.ts"]]) {
+  if (plainText(key, "e")) {
+    const refusal = rowControlRefusal(b, sel)
+    if (sel == null || refusal != "") {
+      noteControl(b, `board:row-control:${b.boardSel ?? "none"}`, { state: "refused", reason: refusal != "" ? refusal : "no session to set" })
+    } else {
+      b.rowPick = { kind: "effort", sessionId: sel.sessionId, title: sel.title, at: 0 }
+    }
+    return true
+  }
+  for (const [letter, what, waits] of [["s", "the split view", "screen/concourse/splitView.ts"]]) {
     if (plainText(key, letter)) {
       notBuilt(b, what, waits)
       return true
@@ -1628,6 +1674,7 @@ function start(now: int): Board uses files, shell, clock, random, secrets {
     trustAsk: "",
     capacityAsk: capacityCheck.needsCapacityAsk(),
     helpOpen: false,
+    rowPick: null,
     broadcastArmed: false,
     redirectIds: new Map(),
     closeStageId: "",

@@ -74,3 +74,20 @@ function redirectSession(sessionId: string, instruction: string, clientMessageId
     _ => { state: "refused", reason: detail, next: "the draft is kept \u{b7} \u{21b5} retries" }
   }
 }
+
+function setSessionEffort(sessionId: string, effort: string, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock {
+  const reply = ask({ op: "concourseControl", action: "set-effort", sessionId, by: "operator", effort })
+  const outcome = field(reply, "outcome")
+  const detail = field(reply, "detail")
+  const now = clock.now()
+  if (reply.ok && outcome == "applied") {
+    return { state: "applied", reason: rowReceipt(`effort \u{2192} ${effort}`, zone, now) }
+  }
+  if (reply.ok && outcome == "queued") {
+    return { state: "held", reason: rowReceipt(detail ?? `${effort} applies when this turn ends`, zone, now) }
+  }
+  if (reply.ok && outcome == "noop") {
+    return { state: "applied", reason: detail ?? `already at ${effort}` }
+  }
+  return { state: lost(reply) ? "failed" : "refused", reason: (reply.ok ? detail : reply.error != "" ? reply.error : null) ?? "the effort was not set", next: "e retries" }
+}

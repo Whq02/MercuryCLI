@@ -330,7 +330,7 @@ src/screen/renderer/bindings/use-search-highlight.ts -> mercury/screen/chat/useC
 src/screen/composer/text-input/useSearchInput.ts -> mercury/screen/composer/text-input/useSearchInput.qk
 src/screen/fullscreen-layout/MercuryHome.tsx -> mercury/screen/fullscreen-layout/MercuryHome.qk
 src/screen/memory/memoryCentreLayout.ts -> mercury/screen/memory/memoryCentreLayout.qk
-src/screen/concourse/route/rowControls.ts -> mercury/screen/concourse/route/rowControls.qk (pause, resume, interrupt and redirect over controlSocket.daemonControlRpc; set-model and set-effort wait for screen/concourse/RowPickModal.tsx, the mirror's resident line for the redirect waits for screen/concourse/route/useConcourseSnapshot.ts)
+src/screen/concourse/route/rowControls.ts -> mercury/screen/concourse/route/rowControls.qk (pause, resume, interrupt, redirect and set-effort over controlSocket.daemonControlRpc; set-model waits for commands/model/mercuryModel.tsx's session picker, the mirror's resident line for the redirect waits for screen/concourse/route/useConcourseSnapshot.ts)
 src/screen/concourse/route/receipts.ts -> mercury/screen/concourse/route/rowControls.qk (folded)
 src/screen/concourse/screen/rowControls.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
 src/screen/concourse/screen/useConcourseRowLine.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
@@ -603,3 +603,4 @@ src/screen/routes/surfaceRoute.ts -> mercury/screen/routes/surfaceRoute.qk (the 
 src/screen/routes/SurfaceRouter.tsx -> mercury/screen/routes/SurfaceRouter.qk (the host over a chat: the chat's key pump holds it, the Session Manager and the boot face run over it, a turn in flight keeps running; a picked or new session opens once that turn ends)
 src/screen/routes/SurfaceExitChord.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded: each surface's own ctrl+c twice)
 src/screen/routes/routeAliases.ts -> mercury/screen/routes/routeAliases.qk
+src/screen/concourse/RowPickModal.tsx -> mercury/screen/concourse/RowPickModal.qk (the effort pick; the model pick is commands/model's session picker)
