@@ -1,0 +1,115 @@
+const PATH_TOKEN_PATTERN = regex.compile("(?:[A-Za-z]:[/\\\\]|/)[^\\s\"'`]*", "")
+const TOKEN_TAIL = regex.compile("[,;|&>]+$", "")
+
+function comparable(path: string): string uses files {
+  const slashed = path.split("\\").join("/")
+  return files.system() == "windows" ? slashed.toLowerCase() : slashed
+}
+
+function trimmedDir(directory: string): string uses files {
+  let dir = comparable(directory)
+  while (dir.length > 1 && dir.endsWith("/")) {
+    dir = dir.slice(0, dir.length - 1)
+  }
+  return dir
+}
+
+function underDirectory(path: string, directory: string): bool uses files {
+  const dir = trimmedDir(directory)
+  return path == dir || path.startsWith(`${dir}/`)
+}
+
+function mnemeHomes(): string[] uses files, shell {
+  let out: string[] = []
+  const own = mnemePaths.getMnemeHome()
+  if (own != null) {
+    out.push(own)
+  }
+  const today = mnemePaths.todaysLibraryDir()
+  if (today != null) {
+    out.push(paths.dirname(gitRoot.style(), today))
+  }
+  return out
+}
+
+function mercuryHomes(): string[] uses files, shell {
+  let out: string[] = []
+  const own = settings.home()
+  if (own != null) {
+    out.push(own)
+  }
+  const today = envUtils.getMercuryHome()
+  if (today != null && !out.includes(today)) {
+    out.push(today)
+  }
+  return out
+}
+
+function isMnemeFile(filePath: string): bool uses files, shell {
+  if (!mnemePaths.isMnemeEnabled()) {
+    return false
+  }
+  const path = comparable(paths.normalize(gitRoot.style(), filePath))
+  return mnemeHomes().some(home => underDirectory(path, home))
+}
+
+function memoryWriteRefusal(filePath: string): string | null uses files, shell {
+  return isMnemeFile(filePath) ? prompts.memoryWriteRefusalWords(filePath, namesMemory.RETAIN_TOOL_NAME, namesMemory.CORRECT_TOOL_NAME) : null
+}
+
+function isAutoManagedMemoryFile(filePath: string): bool uses files, shell {
+  if (isMnemeFile(filePath)) {
+    return true
+  }
+  const path = comparable(filePath)
+  if (mercuryHomes().some(home => underDirectory(path, home)) && ((path.includes("/session-memory/") && path.endsWith(".md")) || (path.includes("/projects/") && path.endsWith(".jsonl")))) {
+    return true
+  }
+  return mnemePaths.isMnemeEnabled() && agentMemory.isAgentMemoryPath(filePath)
+}
+
+function isMemoryDirectory(dirPath: string): bool uses files, shell {
+  const path = comparable(paths.normalize(gitRoot.style(), dirPath))
+  const parts = `${path}/`
+  const enabled = mnemePaths.isMnemeEnabled()
+  if (enabled) {
+    if (parts.includes("/agent-memory/") || parts.includes("/agent-memory-local/")) {
+      return true
+    }
+    for (const home of mnemeHomes()) {
+      const folded = comparable(home)
+      if (path == trimmedDir(folded) || path.startsWith(folded)) {
+        return true
+      }
+    }
+  }
+  const inHome = mercuryHomes().some(home => underDirectory(path, home))
+  const base = mnemePaths.getMemoryBaseDir()
+  if (!inHome && (base == null || !underDirectory(path, base))) {
+    return false
+  }
+  return parts.includes("/session-memory/") || (inHome && parts.includes("/projects/")) || (enabled && parts.includes("/memory/"))
+}
+
+function isShellCommandTargetingMemory(command: string): bool uses files, shell {
+  const folded = comparable(command)
+  const roots = mercuryHomes().concat(mnemeHomes())
+  if (!roots.some(root => folded.includes(comparable(root)))) {
+    return false
+  }
+  for (const m of regex.all(PATH_TOKEN_PATTERN, command)) {
+    const candidate = regex.replace(TOKEN_TAIL, command.slice(m.start, m.end), "")
+    if (isAutoManagedMemoryFile(candidate) || isMemoryDirectory(candidate)) {
+      return true
+    }
+  }
+  return false
+}
+
+function isAutoManagedMemoryPattern(pattern: string): bool uses files, shell {
+  const path = pattern.split("\\").join("/")
+  if (path.includes(".jsonl") || (path.includes("session-memory") && (path.includes(".md") || path.endsWith("*")))) {
+    return true
+  }
+  return mnemePaths.isMnemeEnabled() && (path.includes("agent-memory/") || path.includes("agent-memory-local/"))
+}

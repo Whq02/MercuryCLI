@@ -2760,3 +2760,8 @@ function taskUpdated(id: string, fields: string): string { return `Updated task 
 const TASK_VERIFICATION_NUDGE = "Three or more tasks just went to completed without a verification step among them. Run /verify to check the work before you write the final summary. Caveats listed in your summary are not a verdict — verdicts come from the verifier alone."
 
 function toolManualHead(name: string): string { return `# Tool manual: ${name}` }
+const AGENT_MEMORY_PROMPT_HEAD = "You share this project's memory. Retain saves a durable fact for future sessions; Recall searches what is remembered or reads a page; Correct fixes a wrong fact and keeps the old one as history."
+const AGENT_MEMORY_SCOPE_USER = "Keep what you save general rather than project-specific."
+const AGENT_MEMORY_SCOPE_PROJECT = "Tailor what you save to this project."
+const AGENT_MEMORY_SCOPE_LOCAL = "Tailor what you save to this project and this machine."
+function memoryWriteRefusalWords(path: string, retain: string, correct: string): string { return `${path} is Mercury's memory: save with ${retain} and change with ${correct} \u{2014} a direct write is refused.` }
