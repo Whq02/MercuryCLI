@@ -1,87 +1,20 @@
 const FREE_SPACE_NAME = "Free space"
-const RESERVE_NAME = "Compact buffer"
-const MANUAL_FOLD_BUFFER_TOKENS = 3000
+const RESERVE_NAMES = ["Autocompact buffer", "Compact buffer"]
+const SECTION_ROWS = 8
+const SOURCE_ORDER = ["project", "user", "managed", "extension", "built-in"]
 
-type Category = { name: string, tokens: int, tint: int }
+type DetailRow = { label: string, tokens: int | null, note: string }
 
-type ContextData = { model: string, totalTokens: int, maxTokens: int, percentage: int, categories: Category[], reserve: int, free: int, countsAvailable: bool }
+type Sourced = { name: string, source: string, tokens: int }
 
-function rough(text: string): int {
-  return (text.length + 2) / 4
-}
-
-function toolTokens(tools: dialog.Tool[]): int {
-  let tokens = 0
-  for (const tool of tools) {
-    tokens += rough(tool.name) + rough(tool.description) + rough(tool.schema)
+function meterGlyph(square: analyzeContext.GridSquare): string {
+  if (square.categoryName == FREE_SPACE_NAME) {
+    return "\u{b7}"
   }
-  return tokens
-}
-
-function analyzeContextUsage(history: dialog.Turn[], request: dialog.Request, theme: themeTheme.Theme): ContextData {
-  const window = factsCapabilities.resolveContextWindow(request.model).effectiveWindow
-  const systemPromptTokens = rough(dialog.instructions(request))
-  const builtinToolTokens = toolTokens(request.tools)
-  const messageTokens = roughTokenEstimation.roughTokenCountEstimationForMessages(history)
-  let categories: Category[] = []
-  if (systemPromptTokens > 0) {
-    categories.push({ name: "System prompt", tokens: systemPromptTokens, tint: theme.promptBorder })
+  if (RESERVE_NAMES.includes(square.categoryName)) {
+    return "\u{2592}"
   }
-  if (builtinToolTokens > 0) {
-    categories.push({ name: "System tools", tokens: builtinToolTokens, tint: theme.inactive })
-  }
-  if (messageTokens > 0) {
-    categories.push({ name: "Messages", tokens: messageTokens, tint: theme.purple_FOR_SUBAGENTS_ONLY })
-  }
-  const measured = systemPromptTokens + builtinToolTokens + messageTokens
-  const fill = messageContextFill.messageContextFill(history)
-  const total = fill.source == "usage" ? fill.tokens : measured
-  if (total > measured) {
-    categories.push({ name: "Unmeasured (recorded usage)", tokens: total - measured, tint: theme.inactive })
-  }
-  const reserve = min(MANUAL_FOLD_BUFFER_TOKENS, window / 8)
-  const used = max(measured, total)
-  return {
-    model: request.model,
-    totalTokens: total,
-    maxTokens: window,
-    percentage: window > 0 ? (total * 100 + window / 2) / window : 0,
-    categories,
-    reserve,
-    free: max(0, window - used - reserve),
-    countsAvailable: measured > 0
-  }
-}
-
-function buildContextGrid(data: ContextData, theme: themeTheme.Theme, narrow: bool): string[] {
-  const width = data.maxTokens >= 1000000 ? (narrow ? 5 : 20) : (narrow ? 5 : 10)
-  const height = data.maxTokens >= 1000000 ? 10 : (narrow ? 5 : 10)
-  const totalSquares = width * height
-  const safeWindow = max(1, data.maxTokens)
-  let squares: string[] = []
-  for (const category of data.categories) {
-    const scaled = category.tokens * totalSquares * 100 / safeWindow
-    const count = max(1, (scaled + 50) / 100)
-    const whole = scaled / 100
-    const part = scaled % 100
-    for (let i = 0; i < count && squares.length < totalSquares; i += 1) {
-      const fullness = i == whole && part > 0 ? part : 100
-      squares.push(color.paint(fullness >= 70 ? "\u{2588}" : "\u{2593}", category.tint))
-    }
-  }
-  const reserveCount = data.reserve > 0 ? max(1, (data.reserve * totalSquares + safeWindow / 2) / safeWindow) : 0
-  const freeTarget = max(squares.length, totalSquares - reserveCount)
-  while (squares.length < freeTarget && squares.length < totalSquares) {
-    squares.push(color.paint("\u{b7}", theme.promptBorder))
-  }
-  while (squares.length < totalSquares) {
-    squares.push(color.paint("\u{2592}", theme.inactive))
-  }
-  let rows: string[] = []
-  for (let row = 0; row < height; row += 1) {
-    rows.push(squares.slice(row * width, (row + 1) * width).join(""))
-  }
-  return rows
+  return square.squareFullness >= 0.7 ? "\u{2588}" : "\u{2593}"
 }
 
 function gaugeColor(theme: themeTheme.Theme, percentage: int): int {
@@ -94,49 +27,120 @@ function gaugeColor(theme: themeTheme.Theme, percentage: int): int {
   return theme.success
 }
 
+function sourceRank(source: string): int {
+  const at = SOURCE_ORDER.indexOf(source)
+  return at == -1 ? 99 : at
+}
+
+function bySourceThenTokens(rows: Sourced[]): Sourced[] {
+  return rows.sorted((a, b) => sourceRank(a.source) != sourceRank(b.source) ? sourceRank(a.source) - sourceRank(b.source) : b.tokens - a.tokens)
+}
+
 function percent(tokens: int, window: int): string {
   const tenths = window > 0 ? (tokens * 1000 + window / 2) / window : 0
   return `${tenths / 10}.${tenths % 10}%`
 }
 
-function ContextVisualization(data: ContextData, signedOut: bool, columns: int): string {
+function DetailSection(title: string, board: string, rows: DetailRow[], extraHeader: string): string[] {
+  if (rows.length == 0) {
+    return []
+  }
+  const dim = ThemedText.dim()
+  let lines = ["", style.paint(title, { ...style.plain(), bold: true }) + " " + style.paint(`\u{b7} ${board}`, dim) + extraHeader]
+  for (const row of rows.slice(0, SECTION_ROWS)) {
+    const tokens = row.tokens
+    lines.push(style.paint(`  ${row.label}${tokens != null ? ` \u{b7} ${textFormat.formatNumber(tokens)}` : ""}${row.note != "" ? ` ${row.note}` : ""}`, dim))
+  }
+  const hidden = rows.length - SECTION_ROWS
+  if (hidden > 0) {
+    lines.push(style.paint(`  +${hidden} more \u{b7} ${board}`, dim))
+  }
+  return lines
+}
+
+function ContextVisualization(data: analyzeContext.ContextData, signedOut: bool, columns: int): string {
   const theme = useMercuryTokens.theme()
   const dim = ThemedText.dim()
+  const bold = { ...style.plain(), bold: true }
+  const visible = data.categories.filter(category => category.name != FREE_SPACE_NAME && !RESERVE_NAMES.includes(category.name) && !category.isDeferred && category.tokens > 0)
+  const freeSpace = data.categories.find(category => category.name == FREE_SPACE_NAME)
+  const reserved = data.categories.filter(category => RESERVE_NAMES.includes(category.name))
   let lines = [assets.Wordmark("") + style.paint(" \u{2014} context", dim), ""]
-  lines.push(style.paint(data.model, { ...style.plain(), bold: true }) + style.paint(` ${textFormat.formatNumber(data.totalTokens)}/${textFormat.formatModelWindow(data.maxTokens, false)} tokens `, dim) + color.paint(`(${data.percentage}%)`, gaugeColor(theme, data.percentage)))
+  lines.push(style.paint(data.model, bold) + style.paint(` ${textFormat.formatNumber(data.totalTokens)}/${textFormat.formatModelWindow(data.maxTokens, localCatalogue.isLocalModelId(data.model))} tokens `, dim) + color.paint(`(${data.percentage}%)`, gaugeColor(theme, data.percentage)))
   if (signedOut) {
     lines.push(style.paint("not logged in \u{2014} /logins connects", dim))
   }
   if (!data.countsAvailable) {
     lines.push(style.paint("category sizes not measured on this source \u{2014} the total, the grid and free space follow the recorded usage", dim))
   }
+  if (data.toolDefinitionsUnmeasured) {
+    lines.push(style.paint("Some tool definitions could not be measured; tool token counts may be understated.", dim))
+  }
+  if (data.messageBlocksUnmeasured) {
+    lines.push(style.paint("Some message blocks could not be measured; message breakdown figures may be understated.", dim))
+  }
   lines.push("")
-  const grid = buildContextGrid(data, theme, columns < 80)
-  let side = [style.paint("Breakdown", { ...style.plain(), bold: true })]
-  for (const category of data.categories) {
+  let grid: string[] = []
+  for (const row of data.gridRows) {
+    grid.push(row.map(square => color.paint(meterGlyph(square), square.tint)).join(""))
+  }
+  let side = [style.paint("Breakdown", bold)]
+  for (const category of visible) {
     side.push(color.paint("\u{25a0} ", category.tint) + category.name + style.paint(` ${textFormat.formatNumber(category.tokens)} (${percent(category.tokens, data.maxTokens)})`, dim))
   }
-  if (data.categories.length == 0) {
+  if (visible.length == 0) {
     side.push(style.paint(data.countsAvailable ? "nothing measured yet" : "unmeasured", dim))
   }
-  if (data.free > 0) {
-    side.push(style.paint("\u{b7} ", dim) + FREE_SPACE_NAME + style.paint(` ${textFormat.formatNumber(data.free)}`, dim))
+  if (freeSpace != null && freeSpace.tokens > 0) {
+    side.push(style.paint("\u{b7} ", dim) + FREE_SPACE_NAME + style.paint(` ${textFormat.formatNumber(freeSpace.tokens)}`, dim))
   }
-  if (data.reserve > 0) {
-    side.push(style.paint("\u{2592} ", dim) + RESERVE_NAME + style.paint(` ${textFormat.formatNumber(data.reserve)}`, dim))
+  for (const category of reserved) {
+    if (category.tokens > 0) {
+      side.push(style.paint("\u{2592} ", dim) + category.name + style.paint(` ${textFormat.formatNumber(category.tokens)}`, dim))
+    }
   }
-  const gridWidth = wrap.width(grid[0])
+  const gridWidth = grid.length > 0 ? wrap.width(grid[0]) : 0
   for (let i = 0; i < max(grid.length, side.length); i += 1) {
     const left = i < grid.length ? grid[i] : glyphs.padTo("", gridWidth)
     lines.push(i < side.length ? `${left}  ${side[i]}` : left)
   }
+  const deferredMcp = data.mcpTools.filter(tool => !tool.isLoaded)
+  let mcpRows: DetailRow[] = []
+  for (const tool of data.mcpTools.filter(tool => tool.isLoaded).sorted((a, b) => b.tokens - a.tokens)) {
+    mcpRows.push({ label: `${tool.serverName} \u{b7} ${tool.name}`, tokens: tool.tokens, note: "" })
+  }
+  lines = lines.concat(DetailSection("MCP tools", "/mcp", mcpRows, deferredMcp.length > 0 ? style.paint(` (${deferredMcp.length} load on demand)`, dim) : ""))
+  let agentRows: DetailRow[] = []
+  for (const agent of bySourceThenTokens(data.agents.map(agent => ({ name: agent.agentType, source: agent.source, tokens: agent.tokens })))) {
+    agentRows.push({ label: `${agent.name} (${agent.source})`, tokens: agent.tokens, note: "" })
+  }
+  lines = lines.concat(DetailSection("Custom agents", "/agents", agentRows, ""))
+  let memoryRows: DetailRow[] = []
+  for (const file of data.memoryFiles) {
+    memoryRows.push({ label: file.path, tokens: file.tokens, note: "" })
+  }
+  lines = lines.concat(DetailSection("Memory files", "/memory", memoryRows, ""))
+  const skills = data.skills
+  let skillRows: DetailRow[] = []
+  if (skills != null) {
+    for (const skill of bySourceThenTokens(skills.skillFrontmatter.map(skill => ({ name: skill.name, source: skill.source, tokens: skill.tokens })))) {
+      skillRows.push({ label: `${skill.name} (${skill.source})`, tokens: skill.tokens, note: "" })
+    }
+  }
+  lines = lines.concat(DetailSection("Skills", "/skills", skillRows, ""))
+  const truncation = skills == null ? null : skills.listingTruncation
+  if (truncation != null && (truncation.nameOnly > 0 || truncation.withheld > 0)) {
+    lines.push("  " + style.paint(glyphs.truncateToWidth(`skill listing degraded by its budget: ${truncation.nameOnly} entr${truncation.nameOnly == 1 ? "y" : "ies"} name-only${truncation.withheld > 0 ? ` \u{b7} ${truncation.withheld} name(s) withheld` : ""}`, max(1, columns - 2)), dim))
+  }
+  lines = lines.concat(ContextSuggestions.ContextSuggestions(contextSuggestions.generateContextSuggestions(data), theme, columns))
   return `${lines.join("\n")}\n`
 }
 
 function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, random, clock, network {
   const history = transcriptReader.history(chatting.kept.record)
-  const request = useChatSession.offered(chatting)
-  const data = analyzeContextUsage(history, request, useMercuryTokens.theme())
+  const offered = useChatSession.offeredParts(chatting)
+  const columns = max(20, screen.columns())
+  const data = analyzeContext.analyzeContextUsage(history, offered.request, offered.effective, offered.context, useMercuryTokens.theme(), columns, history)
   const usage = providerUsage.activeSourceUsage(chatting.selector)
-  return processSlashCommand.closed("context", "", ContextVisualization(data, usage.sourceKind == "none", max(20, screen.columns())), "user", false, chatting)
+  return processSlashCommand.closed("context", "", ContextVisualization(data, usage.sourceKind == "none", columns), "user", false, chatting)
 }

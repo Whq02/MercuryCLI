@@ -8,7 +8,7 @@ type Split = { retiring: dialog.Turn[], rounds: int }
 type Prefitted = { input: dialog.Turn[], shaped: bool }
 
 function estimateFixedRequestTokens(request: dialog.Request): int {
-  return contextCommand.rough(dialog.instructions(request)) + contextCommand.toolTokens(request.tools)
+  return roughTokenEstimation.estimateContentTokens(json.stringify(request.systemPrompt)) + roughTokenEstimation.estimateContentTokens(tokenEstimation.toolsJson(request.model, request.tools))
 }
 
 function fixedRequestTokens(history: dialog.Turn[], request: dialog.Request): int {

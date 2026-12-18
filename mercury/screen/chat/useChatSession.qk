@@ -13,19 +13,35 @@ function briefed(selector: string, task: string): dialog.Request uses shell, ran
   return composed(bare(selector), entry == "" ? null : entry, task)
 }
 
-function composed(request: dialog.Request, entry: string | null, task: string): dialog.Request uses files, clock, shell, screen, random {
+type Composition = { effective: string[], context: string[][], custom: bool }
+
+type Offered = { request: dialog.Request, effective: string[], context: string[][] }
+
+function composition(request: dialog.Request, entry: string | null, task: string): Composition uses files, clock, shell, screen, random {
   let names: string[] = []
   for (const tool of request.tools) {
     names.push(tool.name)
   }
   if (turnPrompt.briefs().custom != null) {
-    return { ...request, systemPrompt: turnPrompt.sections(request.model, []) }
+    return { effective: turnPrompt.sections(request.model, []), context: [], custom: true }
   }
-  return { ...request, systemPrompt: defaultSystemPrompt.withSystemContext(turnPrompt.sections(request.model, defaultSystemPrompt.getSystemPrompt(names, request.model, entry, task)), requestContext.getSystemContext(), request.model) }
+  return { effective: turnPrompt.sections(request.model, defaultSystemPrompt.getSystemPrompt(names, request.model, entry, task)), context: requestContext.getSystemContext(), custom: false }
+}
+
+function composed(request: dialog.Request, entry: string | null, task: string): dialog.Request uses files, clock, shell, screen, random {
+  const parts = composition(request, entry, task)
+  return { ...request, systemPrompt: parts.custom ? parts.effective : defaultSystemPrompt.withSystemContext(parts.effective, parts.context, request.model) }
 }
 
 function offered(chatting: chat.Chatting): dialog.Request uses shell, random, files, clock, network, screen, secrets {
   return briefed(chatting.selector, "")
+}
+
+function offeredParts(chatting: chat.Chatting): Offered uses shell, random, files, clock, network, screen, secrets {
+  const entry = lineage.page()
+  const request = bare(chatting.selector)
+  const parts = composition(request, entry == "" ? null : entry, "")
+  return { request: { ...request, systemPrompt: parts.custom ? parts.effective : defaultSystemPrompt.withSystemContext(parts.effective, parts.context, request.model) }, effective: parts.effective, context: parts.context }
 }
 
 function joined(record: string, selector: string): string uses files, shell, screen, clock, random, secrets {
