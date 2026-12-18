@@ -35,6 +35,6 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
 }
 
 
-function manual(): string uses shell {
-  return prompts.debugManual(flagRegistry.flagEnabled("MERCURY_GODOT"))
+function manual(): string {
+  return prompts.debugManual()
 }

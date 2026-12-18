@@ -18,7 +18,7 @@ const PREAPPROVED_HOSTS = [
   "cloud.google.com", "devcenter.heroku.com", "docs.aws.amazon.com", "docs.netlify.com", "kubernetes.io",
   "vercel.com/docs", "www.ansible.com", "www.docker.com", "www.terraform.io",
   "cypress.io", "selenium.dev",
-  "docs.unity.com", "docs.unrealengine.com",
+  "docs.unrealengine.com",
   "git-scm.com", "httpd.apache.org", "nginx.org",
 ]
 
