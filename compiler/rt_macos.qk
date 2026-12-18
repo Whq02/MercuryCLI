@@ -57,6 +57,12 @@ function link(h: int, existing: int, path: int): int {
   return linux(retry(9, existing, path, 0))
 }
 
+function spare(h: int, path: int): int {
+  const facts = rt_heap.alloc(h, 2168)
+  const found = linux(retry(345, path, facts, 0))
+  return rt_heap.freed(h, facts, found < 0 ? found : load(facts + 24) * (load(facts) & 0xffffffff))
+}
+
 function runnable(h: int, path: int): int {
   const facts = rt_heap.alloc(h, 144)
   const found = linux(retry(338, path, facts, 0))
