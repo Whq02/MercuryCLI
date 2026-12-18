@@ -1,0 +1,6 @@
+const TOOL_RESULTS_SUBDIR = "tool-results"
+
+function getToolResultsDir(): string | null uses files, shell, random {
+  const project = transcriptsPaths.activeProjectDir()
+  return project == null ? null : paths.join(gitRoot.style(), paths.join(gitRoot.style(), project, processState.getSessionId()), TOOL_RESULTS_SUBDIR)
+}
