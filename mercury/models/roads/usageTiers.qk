@@ -1,0 +1,13 @@
+const FIRST_WARNING_PCT = 80
+const SECOND_WARNING_PCT = 90
+
+function usageWarningTier(pct: float | null): int | null {
+  if (pct == null || Number.isNaN(pct) || pct - pct != 0.0 || pct < 80.0) {
+    return null
+  }
+  return pct >= 90.0 ? SECOND_WARNING_PCT : FIRST_WARNING_PCT
+}
+
+function usageWindowState(pct: float | null): "allowed" | "warning" | "rejected" {
+  return usageWarningTier(pct) == null ? "allowed" : "warning"
+}

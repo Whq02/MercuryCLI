@@ -1,0 +1,410 @@
+const PREFIX = "API Error"
+const STREAM_FAULT_AFTER_PARTIAL_MARKER = "stream fault after partial content"
+const STREAM_FAULT_RECOVERY_NUDGE = "The provider stream dropped mid-response after partial content. Pick up exactly where your output stopped rather than restarting. Do not apologise and do not restate anything you already produced. Finish the outstanding work and end with a complete final message."
+const STREAM_FAULT_RECOVERY_TAIL_CHARS = 160
+const EMPTY_REPLY_RECOVERY_NUDGE = "[System: the previous reply came back empty \u{2014} no text and no tool call reached the user. Give the final answer now, or make the tool call you meant to make.]"
+const REASONING_ONLY_RECOVERY_NUDGE = "[System: your last turn carried thinking only \u{2014} say your reply, or call the tool you meant.]"
+const REASONING_ONLY_FEWER_WORDS_NUDGE = "[System: your last turn carried thinking only \u{2014} say your reply, or call the tool you meant; you ran out of output while thinking \u{2014} answer in fewer words.]"
+const REASONING_CUT_MARKER = "[output ran out while thinking \u{2014} no reply was written yet]"
+const PROMPT_TOO_LONG_ERROR_MESSAGE = "Prompt is too long"
+const CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE = "Credit balance is too low"
+const INVALID_API_KEY_ERROR_MESSAGE = "Not logged in \u{b7} Please run /logins"
+const INVALID_API_KEY_ERROR_MESSAGE_EXTERNAL = "Invalid API key \u{b7} Fix external API key"
+const REPEATED_529_ERROR_MESSAGE = "Repeated API overload errors (529). The provider is under sustained load; try again shortly."
+const CUSTOM_OFF_SWITCH_MESSAGE = "The top-tier model is under high load. Switch to the mid-tier model with /model for faster replies."
+const API_TIMEOUT_ERROR_MESSAGE = "Request timed out. Check your internet connection and proxy settings."
+const ADJACENCY_PHRASE = "`tool_use` ids were found without `tool_result` blocks immediately after"
+const DUPLICATE_TOOL_USE_PHRASE = "`tool_use` ids must be unique"
+const PDF_PASSWORD_PHRASE = "The PDF specified is password protected"
+const PDF_INVALID_PHRASE = "The PDF specified was not valid"
+const CREDIT_BALANCE_PROVIDER_PHRASE = "Your credit balance is too low"
+const LONG_CONTEXT_EXTRA_USAGE_PHRASE = "Extra usage is required for long context"
+const ANTHROPIC_WORKSPACE_FIX = "Open /logins \u{2192} Anthropic \u{2192} API key and enter the key\u{2019}s workspace ID from Console \u{2192} Settings \u{2192} Workspaces."
+const PDF_PAGES_PATTERN = regex.compile("maximum of \\d+ PDF pages", "")
+const MANY_IMAGES = regex.compile("many[- ]images?\\b", "i")
+const MANY_IMAGE_LIMIT = regex.compile("(\\d+)\\s*(?:px|pixels)", "i")
+const PROMPT_TOO_LONG_COUNTS = regex.compile("prompt is too long[\\s\\S]*?(\\d+)\\s*tokens\\s*>\\s*(\\d+)", "i")
+const MESSAGE_FIELD = regex.compile("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", "")
+const JSON_OPENING = regex.compile("\\{\\s*\"", "")
+const WORKSPACE_HEADER = regex.compile("anthropic-workspace-id", "i")
+const WORKSPACE_NEED = regex.compile("not scoped|must include|required", "i")
+
+type ApiErrorRow = { content: string, error: string, errorDetails?: string, failover?: string, providerWaitEndsAtMs?: int }
+
+type ProviderDetail = { text: string, providerSentence: bool }
+
+type StreamFaultFacts = { provider: string, code: string, message: string }
+
+function streamFaultRecoveryTailLine(replyText: string): string | null {
+  const settled = replyText.trimEnd()
+  if (settled == "") {
+    return null
+  }
+  const tail = settled.length > STREAM_FAULT_RECOVERY_TAIL_CHARS ? `\u{2026}${settled.slice(settled.length - STREAM_FAULT_RECOVERY_TAIL_CHARS)}` : settled
+  return `Your reply so far is the assistant message directly above this one; the stream was cut right after its last words: \u{201c}${tail}\u{201d}. Continue from exactly that point.`
+}
+
+function streamFaultRecoveryContent(replyText: string): string[] {
+  const tailLine = streamFaultRecoveryTailLine(replyText)
+  return tailLine == null ? [STREAM_FAULT_RECOVERY_NUDGE] : [STREAM_FAULT_RECOVERY_NUDGE, tailLine]
+}
+
+function reasoningOnlyRecoveryNudge(fewerWords: bool): string {
+  return fewerWords ? REASONING_ONLY_FEWER_WORDS_NUDGE : REASONING_ONLY_RECOVERY_NUDGE
+}
+
+function reasoningOnlyNoticeLine(outputLimit: string | null, again: bool, action: string): string {
+  const head = outputLimit == null ? "the model's turn carried thinking only" : `thinking ran to the output limit (${outputLimit})`
+  return `${head}${again ? " again" : ""} \u{2014} ${action}`
+}
+
+function malformedStreamFrameText(frameType: string, missingField: string): string {
+  return `the model stream returned a '${frameType}' frame without its '${missingField}' body \u{2014} the endpoint did not answer in the Anthropic stream shape this lane decodes, so the frame cannot be read`
+}
+
+function nonInteractiveWords(nonInteractive: bool, headless: string, interactive: string): string {
+  return nonInteractive ? headless : interactive
+}
+
+function getPdfTooLargeErrorMessage(nonInteractive: bool): string {
+  const limit = "PDFs are limited to 100 pages and 20MB."
+  return nonInteractive ? `The PDF is too large for the API. ${limit} Try reading the file another way, e.g. extracting its text with a PDF-to-text tool.` : `The PDF is too large for the API. ${limit} Use /rewind (or shift+up) to edit your last message, then retry with a smaller PDF or convert it to text first.`
+}
+
+function getPdfPasswordProtectedErrorMessage(nonInteractive: bool): string {
+  return nonInteractiveWords(nonInteractive, "The API cannot read a password-protected PDF. Extract or convert its contents with a CLI tool first.", "The API cannot read a password-protected PDF. Use /rewind (or shift+up) to edit your message.")
+}
+
+function getPdfInvalidErrorMessage(nonInteractive: bool): string {
+  return nonInteractiveWords(nonInteractive, "The API could not read this invalid PDF. Convert it to text first.", "The API could not read this invalid PDF. Use /rewind (or shift+up) to edit your message and try another file.")
+}
+
+function getImageTooLargeErrorMessage(nonInteractive: bool): string {
+  return nonInteractiveWords(nonInteractive, "The image is too large for the API. Resize it or take another approach.", "The image is too large for the API. Use /rewind (or shift+up) to edit your last message, then retry with a smaller image.")
+}
+
+function getRequestTooLargeErrorMessage(nonInteractive: bool): string {
+  return nonInteractiveWords(nonInteractive, "The request is too large for the API (32 MB maximum). Use a smaller file.", "The request is too large for the API (32 MB maximum). Use /rewind (or shift+up) to edit your message and remove or shrink the attached content.")
+}
+
+function streamFaultAfterPartialText(provider: string, code: string, message: string): string {
+  return `${PREFIX}: ${provider} ${STREAM_FAULT_AFTER_PARTIAL_MARKER} (${code}) \u{2014} ${message}`
+}
+
+function streamFaultFactsOf(text: string): StreamFaultFacts | null {
+  if (!apiErrorPrefix.startsWithApiErrorPrefix(text)) {
+    return null
+  }
+  const marker = ` ${STREAM_FAULT_AFTER_PARTIAL_MARKER} (`
+  const at = text.indexOf(marker)
+  if (at < 0) {
+    return null
+  }
+  const rest = text.slice(at + marker.length)
+  const close = rest.indexOf(") \u{2014} ")
+  if (close < 0) {
+    return null
+  }
+  return { provider: text.slice(PREFIX.length + 2, at), code: rest.slice(0, close), message: rest.slice(close + 5) }
+}
+
+function streamFaultNoticeLine(text: string | null, action: string): string {
+  const facts = text == null ? null : streamFaultFactsOf(text)
+  if (facts == null) {
+    return `The provider stream dropped after partial content \u{2014} ${action}`
+  }
+  return `${facts.provider} ended the stream after partial content \u{2014} ${facts.message} (${facts.code}); ${action}`
+}
+
+function isContinuableStreamFaultText(text: string): bool {
+  return apiErrorPrefix.startsWithApiErrorPrefix(text) && text.includes(STREAM_FAULT_AFTER_PARTIAL_MARKER)
+}
+
+function isStreamFaultRecoveryNudgeText(text: string): bool {
+  return text == STREAM_FAULT_RECOVERY_NUDGE
+}
+
+function isStreamFaultRecoveryNudgeEcho(text: string): bool {
+  return text.trim().startsWith(STREAM_FAULT_RECOVERY_NUDGE)
+}
+
+function isInvalidCredentialWords(text: string): bool {
+  return text == INVALID_API_KEY_ERROR_MESSAGE_EXTERNAL || text.startsWith("Invalid API key \u{b7} Fix ") || text.startsWith("Invalid credential \u{b7} Fix ")
+}
+
+function getPromptTooLongTokenGap(text: string): int | null {
+  const found = regex.find(PROMPT_TOO_LONG_COUNTS, text, 0)
+  if (found == null) {
+    return null
+  }
+  const actual = parseInt(regex.group(found, text, 1) ?? "")
+  const limit = parseInt(regex.group(found, text, 2) ?? "")
+  if (actual == null || limit == null || actual <= limit) {
+    return null
+  }
+  return actual - limit
+}
+
+function unescapeJsonString(body: string): string {
+  const parsed = json.parse(`"${body}"`) catch {
+    return body
+  }
+  return parsed != null && parsed.kind == "string" ? parsed.string : body
+}
+
+function extractProviderDetail(status: int | null, message: string): ProviderDetail | null {
+  const prefix = status == null ? " " : `${status} `
+  const stripped = status != null && message.startsWith(prefix) ? message.slice(prefix.length) : message
+  const inner = regex.find(MESSAGE_FIELD, stripped, 0)
+  if (inner != null) {
+    const text = regex.group(inner, stripped, 1) ?? ""
+    if (text != "") {
+      return { text: unescapeJsonString(text), providerSentence: true }
+    }
+  }
+  if (stripped.trim() != "" && !regex.test(JSON_OPENING, stripped)) {
+    return { text: stripped, providerSentence: false }
+  }
+  return null
+}
+
+function routeOfModel(model: string): string {
+  return routeLaw.declaredRouteOf(model) ?? "gateway"
+}
+
+function providerNameOfModel(model: string): string {
+  return routeLaw.providerDisplayName(routeOfModel(model))
+}
+
+function needsAnthropicWorkspace(message: string): bool {
+  return regex.test(WORKSPACE_HEADER, message) && regex.test(WORKSPACE_NEED, message)
+}
+
+function requestIdOf(fault: dialog.Fault): string {
+  const space = (fault.wire ?? "").indexOf(" ")
+  const body = wirecore.parse(space < 0 ? "" : (fault.wire ?? "").slice(space + 1))
+  const direct = wirecore.text(body, "request_id")
+  if (direct != "") {
+    return direct
+  }
+  const header = retryAfter.headerValue(fault.headers, "request-id")
+  return header != null && header != "" ? header : "unknown"
+}
+
+door function wireCredentialSource(): string uses secrets {
+  return secrets.env("ANTHROPIC_API_KEY") != null ? "ANTHROPIC_API_KEY" : oauthLifecycle.subscribed() ? "managed" : providerUsability.anthropicKeyPresent() ? "managed" : "none"
+}
+
+function invalidCredentialWords(source: string): string {
+  if (source == "ANTHROPIC_API_KEY") {
+    return "Invalid API key \u{b7} Fix ANTHROPIC_API_KEY"
+  }
+  return INVALID_API_KEY_ERROR_MESSAGE
+}
+
+function anthropicWireCredential(model: string, status: int | null): credentialWall.WireCredentialKind | null uses secrets {
+  if ((status != 401 && status != 403) || !(routeOfModel(model) == "anthropic" || routeOfModel(model) == "gateway")) {
+    return null
+  }
+  if (oauthLifecycle.subscribed()) {
+    return "sign-in"
+  }
+  return wireCredentialSource() == "none" ? null : "key"
+}
+
+function connectionWords(fault: dialog.Fault): string {
+  const reason = fault.message
+  if (reason.includes("timed out") || reason.includes("timeout")) {
+    return "The request timed out. Check your internet connection and proxy settings."
+  }
+  return "Connection failed. Check your internet connection."
+}
+
+function composeRateLimitErrorMessage(fault: dialog.Fault, model: string, message: string, nonInteractive: bool, isWindow: bool, nowMs: int): ApiErrorRow uses files, shell, clock, secrets {
+  const headers = fault.headers
+  const claim = retryAfter.headerValue(headers, "anthropic-ratelimit-unified-representative-claim")
+  const overageStatus = retryAfter.headerValue(headers, "anthropic-ratelimit-unified-overage-status")
+  if (isWindow && ((claim != null && claim != "") || (overageStatus != null && overageStatus != ""))) {
+    let limits: anthropicLimits.AnthropicLimits = { status: "rejected", unifiedRateLimitFallbackAvailable: false, isUsingOverage: false }
+    const reset = retryAfter.headerValue(headers, "anthropic-ratelimit-unified-reset")
+    const overageReset = retryAfter.headerValue(headers, "anthropic-ratelimit-unified-overage-reset")
+    const disabled = retryAfter.headerValue(headers, "anthropic-ratelimit-unified-overage-disabled-reason")
+    if (reset != null && reset != "") {
+      limits.resetsAt = parseInt(reset.trim()) ?? 0
+    }
+    if (overageReset != null && overageReset != "") {
+      limits.overageResetsAt = parseInt(overageReset.trim()) ?? 0
+    }
+    if (claim != null && claim != "") {
+      limits.rateLimitType = anthropicLimits.rateLimitTypeOfClaim(claim)
+    }
+    if (overageStatus != null && overageStatus != "") {
+      limits.overageStatus = overageStatus
+    }
+    if (disabled != null && disabled != "") {
+      limits.overageDisabledReason = disabled
+    }
+    const text = rateLimitMessages.getRateLimitErrorMessage(limits, model, nowMs)
+    const content = text != null ? `${text}${rateLimitMessages.composeAnthropicWallRemedies(anthropicRefusal.anthropicCarryWords(limits, nowMs))}` : prompts.NO_RESPONSE_REQUESTED
+    return { content, error: "rate_limit" }
+  }
+  if (message.includes(LONG_CONTEXT_EXTRA_USAGE_PHRASE)) {
+    const remedy = nonInteractive ? "Enable extra usage in your Claude settings on the web, or switch to standard context with --model." : "Enable extra usage in your Claude settings on the web, or switch to standard context with /model."
+    return { content: `${PREFIX}: Anthropic says "${LONG_CONTEXT_EXTRA_USAGE_PHRASE}". ${remedy}`, error: "rate_limit", errorDetails: message }
+  }
+  const detail = extractProviderDetail(429, message)
+  const content = detail == null ? `${PREFIX} (429, request rejected): Anthropic sent no detail; check https://status.anthropic.com.` : detail.providerSentence ? `${PREFIX} (429, request rejected): Anthropic says: ${detail.text}` : `${PREFIX} (429, request rejected): ${detail.text}`
+  return { content, error: "rate_limit", errorDetails: message }
+}
+
+function composeAuthFailureMessage(status: int, model: string, message: string, nonInteractive: bool): ApiErrorRow uses secrets {
+  const detail = extractProviderDetail(status, message)
+  const family = providerNameOfModel(model)
+  const evidence = detail == null ? `${PREFIX} (${status}): ${family} sent no detail` : detail.providerSentence ? `${PREFIX} (${status}): ${family} says: ${detail.text}` : `${PREFIX} (${status}): ${detail.text}`
+  const source = wireCredentialSource()
+  if (status == 401 && source == "ANTHROPIC_API_KEY") {
+    return { content: `${invalidCredentialWords(source)}. ${evidence}`, error: "authentication_failed" }
+  }
+  return { content: nonInteractive ? `Authentication failed. ${evidence}` : `Run /logins. ${evidence}`, error: "authentication_failed" }
+}
+
+function composeAssistantMessageFromError(fault: dialog.Fault, model: string, nonInteractive: bool, nowMs: int): ApiErrorRow uses files, shell, clock, secrets {
+  const message = fault.wire ?? fault.message
+  const status = fault.status
+  if (fault.kind == "timeout") {
+    return { content: message.startsWith("no first byte from ") ? `${message} \u{2014} the turn was aborted` : API_TIMEOUT_ERROR_MESSAGE, error: "unknown" }
+  }
+  if (message.includes(CUSTOM_OFF_SWITCH_MESSAGE)) {
+    return { content: CUSTOM_OFF_SWITCH_MESSAGE, error: "rate_limit" }
+  }
+  const beyond = retryAfter.retryBeyondClock(fault.headers, nowMs)
+  if (beyond != null && (status == 429 || (status ?? 0) >= 500)) {
+    const limited = status == 429
+    return { content: `${PREFIX}: ${limited ? "rate limited \u{2014} " : ""}${beyond}: ${extractProviderDetail(429, message)?.text ?? message}`, error: limited ? "rate_limit" : "unknown", errorDetails: message }
+  }
+  const refusal = anthropicRefusal.classifyAnthropicRefusal(anthropicRefusal.anthropicRefusalFactsOf(fault, null), nowMs)
+  if (refusal == "rate-limit") {
+    const waitMs = retryAfter.retryAfterHeaderMs(retryAfter.headerValue(fault.headers, "retry-after"), nowMs)
+    if (waitMs != null) {
+      const detail = extractProviderDetail(429, message)?.text ?? message
+      return { content: `${PREFIX}: Anthropic is rate limited (${recoveryBudget.providerWaitWords(waitMs)} wait): ${detail}`, error: "rate_limit", errorDetails: message, providerWaitEndsAtMs: nowMs + waitMs }
+    }
+  }
+  if ((refusal == "window" || refusal == "rate-limit") && oauthLifecycle.subscribed()) {
+    return composeRateLimitErrorMessage(fault, model, message, nonInteractive, refusal == "window", nowMs)
+  }
+  if (regex.test(PDF_PAGES_PATTERN, message)) {
+    return { content: getPdfTooLargeErrorMessage(nonInteractive), error: "invalid_request", errorDetails: message }
+  }
+  if (message.includes(PDF_PASSWORD_PHRASE)) {
+    return { content: getPdfPasswordProtectedErrorMessage(nonInteractive), error: "invalid_request" }
+  }
+  if (message.includes(PDF_INVALID_PHRASE)) {
+    return { content: getPdfInvalidErrorMessage(nonInteractive), error: "invalid_request" }
+  }
+  if (status == 400 && message.includes("image exceeds") && message.includes("maximum")) {
+    return { content: getImageTooLargeErrorMessage(nonInteractive), error: "unknown", errorDetails: message }
+  }
+  if (status == 400 && message.includes("image dimensions exceed") && regex.test(MANY_IMAGES, message)) {
+    const stated = regex.find(MANY_IMAGE_LIMIT, message, 0)
+    const limit = stated == null ? "2000" : regex.group(stated, message, 1) ?? "2000"
+    const suffix = nonInteractive ? "" : " Continue, or run /compact to drop old images."
+    return { content: `An image exceeds the API's stricter ${limit}-pixel limit for a request with more than 20 images. The images in this conversation are sized to that limit at the next send, and an image that cannot be sized is left out of the request; nothing is dropped from the transcript.${suffix}`, error: "invalid_request", errorDetails: message }
+  }
+  if (status == 400 && message.includes("image dimensions exceed") && message.includes("max allowed size")) {
+    const suffix = nonInteractive ? "" : " Continue, or run /compact to drop old images."
+    return { content: `An image exceeds the API limit of 8000px on any side. The oversized image is sized to that limit at the next send, and an image that cannot be sized is left out of the request; nothing is dropped from the transcript.${suffix}`, error: "invalid_request", errorDetails: message }
+  }
+  if (status == 400 && message.includes(ADJACENCY_PHRASE)) {
+    return { content: `${PREFIX} (400): a tool-use concurrency problem left a tool use without its result.${nonInteractive ? "" : " Run /rewind to recover from an earlier point."}`, error: "invalid_request", errorDetails: message }
+  }
+  if (status == 400 && message.includes(DUPLICATE_TOOL_USE_PHRASE)) {
+    return { content: `${PREFIX} (400): a duplicate tool-use id exists in conversation history.${nonInteractive ? "" : " Run /rewind to recover from an earlier point."}`, error: "invalid_request", errorDetails: message }
+  }
+  if ((status == 400 || status == 403 || status == 404) && routeOfModel(model) == "anthropic") {
+    const refused = modelRefusal.modelRefusalFromError(fault, modelRefusal.captureModelRefusalRequest(model), nowMs)
+    if (refused != null) {
+      modelRefusal.noteModelRefusal(refused)
+      let row: ApiErrorRow = { content: `${PREFIX} (${status ?? 0}): ${refused.words}`, error: "invalid_request" }
+      if (status == 404) {
+        row.errorDetails = `HTTP 404 \u{b7} model: ${model} \u{b7} request_id: ${requestIdOf(fault)}`
+      }
+      return row
+    }
+  }
+  if (message.includes(CREDIT_BALANCE_PROVIDER_PHRASE)) {
+    return { content: CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE, error: "billing_error", errorDetails: message }
+  }
+  if (needsAnthropicWorkspace(message)) {
+    return { content: ANTHROPIC_WORKSPACE_FIX, error: "invalid_request" }
+  }
+  if (message.toLowerCase().includes("x-api-key")) {
+    return { content: invalidCredentialWords(wireCredentialSource()), error: "authentication_failed" }
+  }
+  const wall = credentialWall.classifyCredentialWall(status, message, anthropicWireCredential(model, status))
+  if (wall != null) {
+    return { content: `${PREFIX}: ${credentialWall.credentialWallLine(routeOfModel(model), wall, nonInteractive, null, null)}`, error: "authentication_failed" }
+  }
+  if (anthropicRefusal.classifyAnthropicRefusal(anthropicRefusal.anthropicRefusalFactsOf(fault, oauthLifecycle.signInExpired(nowMs)), nowMs) == "sign-in") {
+    return { content: `${PREFIX}: ${credentialWall.credentialWallLine(routeOfModel(model), "sign-in", nonInteractive, null, null)}`, error: "authentication_failed" }
+  }
+  if (status == 401 || status == 403) {
+    return composeAuthFailureMessage(status ?? 401, model, message, nonInteractive)
+  }
+  if (status == 404) {
+    return { content: `Model ${model} was not found or is not accessible (HTTP 404, request_id: ${requestIdOf(fault)}). Run \`${nonInteractive ? "--model" : "/model"}\` to pick another model.`, error: "invalid_request" }
+  }
+  if (status == null && (fault.kind == "transport" || fault.kind == "unreachable")) {
+    return { content: `${PREFIX}: ${connectionWords(fault)}`, error: "unknown" }
+  }
+  if (status != null && status >= 400 && status <= 499) {
+    const detail = extractProviderDetail(status, message)
+    const family = providerNameOfModel(model)
+    const words = detail == null ? `${family} sent no detail` : detail.providerSentence ? `${family} says: ${detail.text}` : detail.text
+    return { content: `${PREFIX} (${status}): ${words}`, error: "unknown" }
+  }
+  return { content: `${PREFIX}: ${message}`, error: "unknown" }
+}
+
+function homeFailoverCauseOf(fault: dialog.Fault, row: ApiErrorRow): string | null {
+  if (row.error == "authentication_failed") {
+    return "sign-in"
+  }
+  const status = fault.status
+  if (status == 404) {
+    return "unknown-model"
+  }
+  if (fault.kind == "timeout" || fault.kind == "transport" || fault.kind == "unreachable") {
+    return "unreachable"
+  }
+  if (status != null && status >= 500 && status != 529) {
+    return "unreachable"
+  }
+  return null
+}
+
+function getAssistantMessageFromError(fault: dialog.Fault, model: string, nonInteractive: bool, nowMs: int): ApiErrorRow uses files, shell, clock, secrets {
+  let row = composeAssistantMessageFromError(fault, model, nonInteractive, nowMs)
+  row.failover = homeFailoverCauseOf(fault, row)
+  if (row.error == "authentication_failed" && credentialWall.classifyCredentialWall(fault.status, fault.wire ?? fault.message, null) != "key-limit") {
+    return row
+  }
+  const asked = recoveryBudget.providerAskedWaitMs(fault, nowMs)
+  if (asked != null) {
+    row.providerWaitEndsAtMs = nowMs + asked
+  }
+  return row
+}
+
+function getErrorMessageIfRefusal(stopReason: string, model: string, requestId: string | null, nonInteractive: bool): ApiErrorRow | null uses shell {
+  if (stopReason != "refusal") {
+    return null
+  }
+  let content = nonInteractive ? prompts.REFUSAL_HEADLESS : prompts.REFUSAL_INTERACTIVE
+  const route = routeLaw.declaredRouteOf(model)
+  const light = route == "anthropic" ? engineModel.getDefaultSonnetModel() : null
+  if (light != null && model != light) {
+    content = `${content} ${prompts.refusalLighter(light)}`
+  }
+  return { content, error: "invalid_request", errorDetails: `stop_reason: refusal \u{b7} model: ${model} \u{b7} request_id: ${requestId ?? "unknown"}` }
+}

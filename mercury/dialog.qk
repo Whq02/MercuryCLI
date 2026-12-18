@@ -98,6 +98,8 @@ type Fault = {
   status?: int,
   code?: string,
   said?: string,
+  wire?: string,
+  headers?: Map<string, string>,
 }
 
 type Retry = { attempt: int, total: int, waitMs: int }

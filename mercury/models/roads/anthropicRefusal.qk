@@ -1,0 +1,92 @@
+const INVALID_GRANT = regex.compile("\\binvalid_grant\\b", "")
+const STATED_WINDOW = regex.compile("usage_limit_reached|(?:usage|weekly|session|plan) limit (?:is |was |has been )?reached", "i")
+
+type AnthropicRefusalKind = "window" | "rate-limit" | "sign-in" | "other"
+
+type AnthropicRefusalFacts = { status: int | null, wireText: string, oauthErrorType: string | null, signInExpired: bool | null, headers: Map<string, string> | null }
+
+type AnthropicWindowObservation = { account: string, observedAtMs: int, resetsAtMs?: int, lapsesAtMs?: int, claim?: string }
+
+type StandingAnthropicRefusal = { kind: "window" | "sign-in", words: string }
+
+function classifyAnthropicRefusal(facts: AnthropicRefusalFacts, nowMs: int): AnthropicRefusalKind {
+  const text = facts.wireText
+  if (facts.oauthErrorType == "invalid_grant" || regex.test(INVALID_GRANT, text)) {
+    return "sign-in"
+  }
+  if (facts.status == 429) {
+    if (retryAfter.retryAfterHeaderMs(retryAfter.headerValue(facts.headers, "retry-after"), nowMs) != null) {
+      return "rate-limit"
+    }
+    const claimed = retryAfter.headerValue(facts.headers, "anthropic-ratelimit-unified-representative-claim")
+    const statedWindow = retryAfter.headerValue(facts.headers, "anthropic-ratelimit-unified-status") == "rejected" || (claimed != null && claimed != "")
+    return statedWindow || regex.test(STATED_WINDOW, text) ? "window" : "rate-limit"
+  }
+  if ((facts.status == 401 || facts.status == 403) && credentialWall.isRevokedSignInText(text)) {
+    return "sign-in"
+  }
+  if (facts.status == 401 && facts.signInExpired == true) {
+    return "sign-in"
+  }
+  return "other"
+}
+
+function anthropicRefusalFactsOf(fault: dialog.Fault, signInExpired: bool | null): AnthropicRefusalFacts {
+  return { status: fault.status, wireText: fault.wire ?? fault.message, oauthErrorType: null, signInExpired, headers: fault.headers }
+}
+
+function clockWords(ms: int): string uses files, shell, clock {
+  const zone = localtime.load()
+  const at = dates.civil(localtime.local(zone, ms))
+  const today = dates.civil(localtime.local(zone, clock.now()))
+  if (at == null || today == null) {
+    return ""
+  }
+  const hhmm = `${at.hour < 10 ? "0" : ""}${at.hour}:${at.minute < 10 ? "0" : ""}${at.minute}`
+  if (at.year == today.year && at.month == today.month && at.day == today.day) {
+    return hhmm
+  }
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+  return `${days[dates.weekday(localtime.local(zone, ms))]} ${hhmm}`
+}
+
+function anthropicWindowWords(seen: AnthropicWindowObservation | null, carry: string | null): string uses files, shell, clock {
+  const tail = carry != null && carry != "" ? ` \u{b7} ${carry}` : ""
+  if (seen == null) {
+    return `the Anthropic usage window is reached \u{2014} the reset time is not known${tail}`
+  }
+  const head = `the Anthropic usage window is reached for ${seen.account}, seen at ${clockWords(seen.observedAtMs)}`
+  const resets = seen.resetsAtMs
+  if (resets != null) {
+    return `${head} \u{2014} resets at ${clockWords(resets)}${tail}`
+  }
+  const lapses = seen.lapsesAtMs
+  if (lapses != null) {
+    return `${head} \u{2014} no reset time was given; the reading expires at ${clockWords(lapses)}${tail}`
+  }
+  return `${head}${tail}`
+}
+
+function anthropicCarryWords(limits: anthropicLimits.AnthropicLimits | null, nowMs: int): string | null {
+  return providerUsage.usageCarryProse(providerUsage.anthropicExtraUsageCarry(anthropicLimits.getEndpointExtraUsage(), limits ?? anthropicLimits.getCurrentLimits()), nowMs)
+}
+
+function anthropicSignInWords(nonInteractive: bool): string {
+  return credentialWall.credentialWallLine("anthropic", "sign-in", nonInteractive, null, null)
+}
+
+function standingAnthropicRefusal(nowMs: int): StandingAnthropicRefusal | null uses files, shell, clock, secrets {
+  if (credentialWall.observedCredentialWall("anthropic") == "sign-in") {
+    return { kind: "sign-in", words: anthropicSignInWords(false) }
+  }
+  const verdict = anthropicLimits.anthropicLimitVerdict(nowMs)
+  if (verdict.status != "rejected") {
+    return null
+  }
+  const observedAtMs = verdict.observedAtMs
+  let seen: AnthropicWindowObservation | null = null
+  if (observedAtMs != null) {
+    seen = { account: anthropicUsageState.anthropicAccountEmail(), observedAtMs, resetsAtMs: verdict.resetsAtMs, lapsesAtMs: verdict.lapsesAtMs }
+  }
+  return { kind: "window", words: anthropicWindowWords(seen, anthropicCarryWords(null, nowMs)) }
+}

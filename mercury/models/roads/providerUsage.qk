@@ -205,13 +205,26 @@ function anthropicExtraUsageCredits(record: anthropicLimits.AnthropicExtraUsageR
   return { state: "reported", display: `extra usage ${figure.display}${reached}${held}`, compact: `extra ${figure.compact}`, source: record.source, observedAtMs: record.observedAtMs, freshForMs }
 }
 
-function anthropicExtraUsageCarry(record: anthropicLimits.AnthropicExtraUsageRecord | null): UsageCarryView {
-  if (record == null) {
-    return { state: "unstated", display: `extra usage ${EXTRA_USAGE_NOT_READ_WORDS}`, compact: "extra usage not read yet" }
-  }
+function anthropicExtraUsageCarry(record: anthropicLimits.AnthropicExtraUsageRecord | null, limits: anthropicLimits.AnthropicLimits | null): UsageCarryView {
   const freshForMs = usageFreshness.usageStaleAfterMs()
-  if (record.stated && record.enabled && record.limitReached) {
+  if (record != null && record.stated && record.enabled && record.limitReached) {
     return { state: "nothing", display: `extra usage limit reached \u{2014} ${CARRY_NOTHING_TAIL}`, compact: "extra usage limit reached", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
+  }
+  if (limits != null && limits.status == "rejected" && limits.overageStatus == "rejected") {
+    const reason = limits.overageDisabledReason
+    if (reason == "out_of_credits") {
+      return { state: "nothing", display: `extra usage out of credits \u{2014} ${CARRY_NOTHING_TAIL}`, compact: "extra usage out of credits", source: "headers" }
+    }
+    if (reason == null) {
+      return { state: "nothing", display: `extra usage refused \u{2014} ${CARRY_NOTHING_TAIL}`, compact: "extra usage refused", source: "headers" }
+    }
+    return { state: "nothing", display: `${extraUsageDisabledWords(reason)} \u{2014} ${CARRY_NOTHING_TAIL}`, compact: EXTRA_USAGE_OFF_WORDS, source: "headers" }
+  }
+  if (record == null) {
+    if (limits != null && limits.isUsingOverage) {
+      return { state: "carries", display: "on extra usage", compact: "on extra usage", source: "headers" }
+    }
+    return { state: "unstated", display: `extra usage ${EXTRA_USAGE_NOT_READ_WORDS}`, compact: "extra usage not read yet" }
   }
   if (!record.stated) {
     return { state: "unstated", display: `extra usage ${EXTRA_USAGE_UNSTATED_WORDS}`, compact: "extra usage not stated", source: record.source, observedAtMs: record.observedAtMs, freshForMs }
@@ -337,7 +350,7 @@ function anthropicSubscriptionUsage(model: string): ActiveSourceUsage {
     windows,
     pools,
     credits: anthropicExtraUsageCredits(record),
-    carry: anthropicExtraUsageCarry(record),
+    carry: anthropicExtraUsageCarry(record, anthropicLimits.getCurrentLimits()),
     spend: noSpend(),
     limited: anthropicLimits.anthropicLimitedWindow(),
     readerNoteCompact: anthropicUsageState.anthropicUsageReaderNote(0, true),

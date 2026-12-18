@@ -1,0 +1,43 @@
+type ProviderFrontierFact = { modelId: string, displayName: string, observedAt?: string }
+
+function providerFrontierFact(route: string): ProviderFrontierFact | null uses files, shell, secrets {
+  switch (route) {
+    case "anthropic": {
+      const decision = frontierPolicy.frontierOperatorDecision()
+      if (decision.candidates.length == 0) {
+        return null
+      }
+      const id = decision.candidates[0].id
+      return { modelId: id, displayName: engineModel.getMarketingNameForModel(id) ?? id }
+    }
+    case "openai": {
+      let best: gptPins.GptDisplayPin | null = null
+      let bestMajor = -1
+      let bestMinor = -1
+      for (const pin of gptPins.GPT_DISPLAY_PINS) {
+        const identity = gptPins.parseGptModelId(pin.id)
+        if (identity == null) {
+          continue
+        }
+        if (best == null || identity.major > bestMajor || (identity.major == bestMajor && identity.minor > bestMinor)) {
+          best = pin
+          bestMajor = identity.major
+          bestMinor = identity.minor
+        }
+      }
+      if (best == null) {
+        return null
+      }
+      return { modelId: best.id, displayName: best.displayName, observedAt: best.observedAt }
+    }
+    case "huggingface": {
+      const pin = huggingfacePins.HUGGINGFACE_DISPLAY_PINS.at(0)
+      return pin == null ? null : { modelId: `huggingface/${pin.id}`, displayName: pin.displayName, observedAt: pin.observedAt }
+    }
+    case "xai", "meta", "mistral", "zai", "moonshot", "deepseek", "minimax", "cohere", "qwen", "nous": {
+      const row = compatRoadCatalogue.rows(route).rows.at(0)
+      return row == null ? null : { modelId: row.id, displayName: row.displayName }
+    }
+  }
+  return null
+}

@@ -59,10 +59,15 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     const why = way.refused(clock.now())
     reply = retried(target, request, show, account, typed, way.fresh ? signin.road(account, request.seat ?? "") : road)
     fault = reply.fault
-    if (fault != null && fault.kind == "auth") {
+    if (fault != null && fault.kind == "auth" && target.wire != "anthropic") {
       reply.fault = { kind: fault.kind, message: way.words(fault.message, why), retryMs: fault.retryMs }
       return reply
     }
+  }
+  if (target.wire == "anthropic" && fault != null && fault.kind != "cut_off" && !overflowed(target, fault)) {
+    anthropicLimits.extractQuotaStatusFromError(fault, clock.now())
+    reply.fault = { ...fault, message: apiErrorRows.getAssistantMessageFromError(fault, request.model, processState.getIsNonInteractiveSession(), clock.now()).content }
+    return reply
   }
   if (fault != null && compatChatCallModel.road(target.family) != null) {
     reply.fault = compatChatCallModel.worded(target, fault)
@@ -80,6 +85,10 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     reply.fault = { kind: "refusal", message: refusalWords(target, request.model), retryMs: -1 }
   }
   return reply
+}
+
+function overflowed(target: route.Target, fault: dialog.Fault): bool {
+  return fault.kind == "context_length" || overflowSignal.classifyOverflowFault({ family: target.family, status: fault.status ?? null, code: "", message: fault.message, measured: null }) != null
 }
 
 function refusalWords(target: route.Target, model: string): string uses shell, random {
@@ -115,22 +124,12 @@ function isForegroundQuerySource(source: string): bool {
   return FOREGROUND_QUERY_SOURCES.includes(source) || source.startsWith("agent:")
 }
 
-function recoveryBudgetMs(): int uses shell {
-  const raw = (flagRegistry.flagEnv("MERCURY_RECOVERY_BUDGET_MINUTES") ?? "").trim()
-  let minutes = 20.0
-  const pinned = float(raw)
-  if (raw != "" && pinned != null && pinned >= 0.0) {
-    minutes = pinned
-  }
-  return minutes == 0.0 ? MAX_RETRY_AFTER_MS * 1000 : Math.round(minutes * 60000.0)
-}
-
 function parseMaxTokensContextOverflowError(fault: dialog.Fault): Overflow | null {
-  const at = fault.message.indexOf(OVERFLOW_SUBSTRING)
+  const at = (fault.wire ?? fault.message).indexOf(OVERFLOW_SUBSTRING)
   if (fault.status != 400 || at < 0) {
     return null
   }
-  const rest = fault.message.slice(at + OVERFLOW_SUBSTRING.length)
+  const rest = (fault.wire ?? fault.message).slice(at + OVERFLOW_SUBSTRING.length)
   const plus = rest.indexOf(" + ")
   const over = rest.indexOf(" > ")
   if (plus < 0 || over < plus) {
@@ -149,15 +148,29 @@ function parseMaxTokensContextOverflowError(fault: dialog.Fault): Overflow | nul
   return { inputTokens: input, maxTokens: asked, contextLimit: limit }
 }
 
-function isRetryableFault(fault: dialog.Fault, road: anthropicClient.Road): bool uses shell {
+function askedMs(fault: dialog.Fault, nowMs: int): int {
+  return fault.headers == null ? fault.retryMs : retryAfter.providerRetryMs(fault, nowMs) ?? -1
+}
+
+function isRetryableFault(fault: dialog.Fault, nowMs: int): bool uses files, shell, secrets {
   const status = fault.status ?? 0
-  if (status == 401 || fault.kind == "auth") {
+  const wire = fault.wire ?? fault.message
+  if (status == 401 || (status == 403 && credentialWall.isRevokedSignInText(wire))) {
     return false
   }
-  if (fault.retryMs > recoveryBudgetMs()) {
+  if (retryAfter.retryBeyondClock(fault.headers, nowMs) != null || recoveryBudget.providerWaitIsWindow(recoveryBudget.providerAskedWaitMs(fault, nowMs), recoveryBudget.recoveryBudgetMs())) {
     return false
   }
-  if (fault.message.includes("overloaded_error") || parseMaxTokensContextOverflowError(fault) != null) {
+  const shouldRetry = retryAfter.headerValue(fault.headers, "x-should-retry")
+  if (shouldRetry == "false") {
+    return false
+  }
+  if (wire.includes("\"type\":\"overloaded_error\"") || parseMaxTokensContextOverflowError(fault) != null) {
+    return true
+  }
+  const subscriber = oauthLifecycle.subscribed()
+  const enterprise = oauthLifecycle.subscriptionType() == "enterprise"
+  if (shouldRetry == "true" && (!subscriber || enterprise)) {
     return true
   }
   if (fault.kind == "transport" || fault.kind == "cut_off" || fault.kind == "timeout" || fault.kind == "unreachable") {
@@ -167,7 +180,7 @@ function isRetryableFault(fault: dialog.Fault, road: anthropicClient.Road): bool
     return true
   }
   if (status == 429) {
-    return !(road.kind == "claude" && anthropicLimits.anthropicLimitedWindow() != null)
+    return !(subscriber && !enterprise && recoveryBudget.isSpentUsageWindowAnswer(fault))
   }
   return false
 }
@@ -242,9 +255,9 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     } else {
       consecutive529Errors = 0
     }
-    if (overloaded && isRetryableFault(fault, road)) {
+    if (overloaded && isRetryableFault(fault, clock.now())) {
       let ladder = busy ?? busyRetry.openBusyRetryLadder(clock.now())
-      const step = busyRetry.nextBusyRetry(ladder, fault.retryMs, clock.now(), spread())
+      const step = busyRetry.nextBusyRetry(ladder, recoveryBudget.providerAskedWaitMs(fault, clock.now()) ?? -1, clock.now(), spread())
       busy = ladder
       if (step == null) {
         return consecutive529Errors >= MAX_CONSECUTIVE_529_ERRORS ? { ...reply, fault: { ...fault, message: prompts.REPEATED_529_ERROR_MESSAGE } } : reply
@@ -258,7 +271,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       attempt += 1
       continue
     }
-    if (attempt > maxRetries || !isRetryableFault(fault, road)) {
+    if (attempt > maxRetries || !isRetryableFault(fault, clock.now())) {
       return reply
     }
     const overflow = parseMaxTokensContextOverflowError(fault)
@@ -271,7 +284,7 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
       attempt += 1
       continue
     }
-    const delayMs = getRetryDelay(attempt, fault.retryMs)
+    const delayMs = getRetryDelay(attempt, askedMs(fault, clock.now()))
     notice(fault, delayMs, attempt, maxRetries, show, request)
     if (!paused(delayMs, request)) {
       return reply

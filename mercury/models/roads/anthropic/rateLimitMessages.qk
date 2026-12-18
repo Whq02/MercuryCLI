@@ -1,0 +1,196 @@
+const SEPARATOR = " \u{b7} "
+
+const RATE_LIMIT_ERROR_PREFIXES = [
+  "Anthropic says this account's",
+  "Anthropic says this account has used",
+  "Anthropic says this account is now using extra usage \u{b7} ",
+  "Anthropic says this account is close to its extra usage",
+  "You've reached your",
+  "You've used",
+  "You're now using extra usage \u{b7} ",
+  "You're close to your extra usage",
+  "You've run out of extra usage"
+]
+
+type RateLimitMessage = { message: string, severity: "error" | "warning" }
+
+function isRateLimitErrorMessage(text: string): bool {
+  return RATE_LIMIT_ERROR_PREFIXES.some(prefix => text.startsWith(prefix))
+}
+
+function sonnetWindowName(): string uses secrets {
+  const subscription = oauthLifecycle.subscriptionType()
+  return subscription == "pro" || subscription == "enterprise" ? "weekly limit" : "Sonnet limit"
+}
+
+function limitReachedName(claim: string | null): string uses secrets {
+  switch (claim ?? "") {
+    case "seven_day_opus":
+      return "Opus limit"
+    case "seven_day_fable":
+      return "Fable limit"
+    case "seven_day_sonnet":
+      return sonnetWindowName()
+    case "seven_day":
+      return "weekly limit"
+    case "five_hour":
+      return "session limit"
+  }
+  return "usage limit"
+}
+
+function earlyWarningName(claim: string): string uses secrets {
+  return claim == "overage" ? "extra usage" : limitReachedName(claim)
+}
+
+function rateLimitWindowName(claim: string): string uses secrets {
+  return earlyWarningName(claim)
+}
+
+function warningUpsell(claim: string | null): string | null uses secrets {
+  if (claim != "five_hour") {
+    return null
+  }
+  const subscription = oauthLifecycle.subscriptionType()
+  return subscription == "pro" || subscription == "max" ? "raise your Claude plan limits at claude.ai" : null
+}
+
+function onModelClause(model: string): string {
+  if (model == "") {
+    return ""
+  }
+  const marketing = engineModel.getMarketingNameForModel(model)
+  return ` on ${marketing != null && marketing != "" ? marketing : model}`
+}
+
+function inFamilyClause(claim: string | null): string | null {
+  if (claim == "seven_day_opus" || claim == "seven_day_sonnet" || claim == "seven_day_fable") {
+    return "the other Claude model pools are separate \u{2014} /model switches inside this account"
+  }
+  return null
+}
+
+function resetWords(seconds: int | null, nowMs: int): string uses files, shell {
+  if (seconds == null) {
+    return ""
+  }
+  const shown = textFormat.formatResetTime(seconds, nowMs)
+  return `${SEPARATOR}resets ${shown ?? "undefined"}`
+}
+
+function limitReachedMessage(limits: anthropicLimits.AnthropicLimits, model: string, nowMs: int): string uses files, shell, secrets {
+  const onModel = onModelClause(model)
+  const inFamily = inFamilyClause(limits.rateLimitType)
+  const fixes = inFamily != null ? `${SEPARATOR}${inFamily}` : ""
+  if (limits.overageStatus == "rejected") {
+    let earliest: int | null = limits.resetsAt
+    const overage = limits.overageResetsAt
+    if (overage != null && (earliest == null || overage < earliest)) {
+      earliest = overage
+    }
+    const resetClause = resetWords(earliest, nowMs)
+    if (limits.overageDisabledReason == "out_of_credits") {
+      return `Anthropic says this account's extra usage is used up${onModel}${resetClause}${fixes}`
+    }
+    return `Anthropic says this account's ${limitReachedName(limits.rateLimitType)} is reached${onModel}${resetClause}${fixes}`
+  }
+  return `Anthropic says this account's ${limitReachedName(limits.rateLimitType)} is reached${onModel}${resetWords(limits.resetsAt, nowMs)}${fixes}`
+}
+
+function earlyWarningMessage(limits: anthropicLimits.AnthropicLimits, nowMs: int): string | null uses files, shell, secrets {
+  const claim = limits.rateLimitType
+  if (claim == null) {
+    return null
+  }
+  const name = earlyWarningName(claim)
+  const upsell = warningUpsell(claim)
+  const upsellClause = upsell != null ? `${SEPARATOR}${upsell}` : ""
+  const resets = limits.resetsAt
+  const resetClause = resets != null && resets != 0 ? resetWords(resets, nowMs) : ""
+  const utilization = limits.utilization
+  const percentage = utilization != null ? Math.floor(utilization * 100.0) : 0
+  if (percentage != 0 && resets != null && resets != 0) {
+    return `Anthropic says this account has used ${percentage}% of its ${name}${resetClause}${upsellClause}`
+  }
+  if (percentage != 0) {
+    return `Anthropic says this account has used ${percentage}% of its ${name}${upsellClause}`
+  }
+  const approachName = claim == "overage" ? "extra usage limit" : name
+  return `Anthropic says this account is approaching its ${approachName}${resetClause}${upsellClause}`
+}
+
+function getUsingOverageText(limits: anthropicLimits.AnthropicLimits, nowMs: int): string uses files, shell, secrets {
+  const base = "Anthropic says this account is now using extra usage"
+  const claim = limits.rateLimitType
+  if (claim != "five_hour" && claim != "seven_day" && claim != "seven_day_opus" && claim != "seven_day_sonnet" && claim != "seven_day_fable") {
+    return base
+  }
+  const windowName = limitReachedName(claim)
+  const resets = limits.resetsAt
+  if (resets != null) {
+    return `${base}${SEPARATOR}its ${windowName} resets ${textFormat.formatResetTime(resets, nowMs) ?? "undefined"}`
+  }
+  return `${base}${SEPARATOR}its ${windowName} has been reached`
+}
+
+function getRateLimitMessage(limits: anthropicLimits.AnthropicLimits, model: string, nowMs: int): RateLimitMessage | null uses files, shell, secrets {
+  if (limits.isUsingOverage) {
+    if (limits.overageStatus == "allowed_warning") {
+      return { message: "Anthropic says this account is close to its extra usage spending limit", severity: "warning" }
+    }
+    return null
+  }
+  if (limits.status == "rejected") {
+    return { message: limitReachedMessage(limits, model, nowMs), severity: "error" }
+  }
+  if (limits.status == "allowed_warning") {
+    const utilization = limits.utilization
+    if (utilization != null && usageTiers.usageWarningTier(utilization * 100.0) == null) {
+      return null
+    }
+    const message = earlyWarningMessage(limits, nowMs)
+    if (message == null) {
+      return null
+    }
+    return { message, severity: "warning" }
+  }
+  return null
+}
+
+function getRateLimitErrorMessage(limits: anthropicLimits.AnthropicLimits, model: string, nowMs: int): string | null uses files, shell, secrets {
+  const result = getRateLimitMessage(limits, model, nowMs)
+  return result != null && result.severity == "error" ? result.message : null
+}
+
+function getRateLimitWarning(limits: anthropicLimits.AnthropicLimits, model: string, nowMs: int): string | null uses files, shell, secrets {
+  const result = getRateLimitMessage(limits, model, nowMs)
+  return result != null && result.severity == "warning" ? result.message : null
+}
+
+function getUpsellMessage(shouldShowUpsell: bool): string | null {
+  return shouldShowUpsell ? "Switch accounts with /logins to keep working past this window." : null
+}
+
+function composeAnthropicWallRemedies(carry: string | null): string uses files, shell, clock, secrets {
+  const appendix = slotSwitch.slotWallAppendix("anthropic").trim()
+  const slotRemedy: string | null = appendix == "" ? null : appendix
+  const upsell = getUpsellMessage(oauthLifecycle.subscribed())
+  const laneRemedy = crossFamilyLaneRemedy("anthropic")
+  const carried: string | null = carry == null || carry == "" ? null : carry
+  let lines: string[] = []
+  for (const line of [carried, slotRemedy, upsell, laneRemedy]) {
+    if (line != null) {
+      lines.push(line)
+    }
+  }
+  return lines.length == 0 ? "" : `\n${lines.join("\n")}`
+}
+
+function crossFamilyLaneRemedy(home: string): string | null uses files, shell, clock, secrets {
+  const target = capFailover.liveCapFailoverTarget(home)
+  if (target == null) {
+    return null
+  }
+  const name = routeLaw.providerDisplayName(target.route)
+  return target.route == "local" ? `The ${name} lane is usable now \u{2014} /model moves there (your own server; no API billing, not this window).` : `The ${name} lane is usable now \u{2014} /model moves there (bills under your ${name} account, not this window).`
+}

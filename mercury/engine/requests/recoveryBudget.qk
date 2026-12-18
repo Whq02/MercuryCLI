@@ -1,0 +1,353 @@
+const UNBOUNDED = 9007199254740991
+const OVERLOADED_MARKER = "\"type\":\"overloaded_error\""
+const EMPTY_STREAM_END_MARKER = "ended the stream before its first event"
+const EMPTY_STREAM_REASON_WORDS = "an empty stream"
+const RECONNECT_KNOB_WORDS = "raise patience in /config"
+const RESUME_WORDS = "the crewmate stopped; its work is kept \u{2014} a message to it resumes it, or raise MERCURY_RECOVERY_BUDGET_MINUTES"
+const STATED_RESET_SENTENCE = regex.compile("\\b(?:will\\s+)?resets?\\s+(at\\s+\\d{4}-\\d{2}-\\d{2}(?:[ T]\\d{2}:\\d{2}(?::\\d{2})?)?|in\\s+\\d+\\s*(?:hours?|minutes?|seconds?|[hms])(?:\\s*\\d+\\s*(?:hours?|minutes?|seconds?|[hms]))*)\\b", "i")
+const BLANKS = regex.compile("\\s+", "")
+const OUTAGE_HEAD = regex.compile("^network unreachable \\(.+\\)$", "")
+const CAUSE_DETAIL = regex.compile("\\((.+)\\)$", "")
+const QUIET_WORDS = regex.compile("watchdog|no stream events|went quiet|silen", "i")
+const REISSUE_WORDS = regex.compile("reissu", "i")
+
+type RecoveryWaitClass = "throttle" | "fault" | "recovery" | "outage"
+
+type OutageWaitFacts = { cause: string, code: string, reconnect: int, of: int, waitMs: int, rungMs: int, capMs: int, leftMs: int, spent: bool, sinceMs: int }
+
+type RecoveryBudget = { capMs: int, spentMs: int, waits: int, refusals: int, faults: int, recoveries: int, lastStatus: int | null, lastCause: string | null, outage: OutageWaitFacts | null }
+
+type RecoveryNoticeFacts = { declaredMs: int, attempt: int | null, of: int | null, status: int | null, kind: RecoveryWaitClass, providerDeclared: bool, cause: string, message: string, outage?: OutageWaitFacts }
+
+type RecoveryReservation = { kind: RecoveryWaitClass, honoredMs: int, startedAtMs: int, settled: bool }
+
+type Honoured = { honoredMs: int, spent: bool, reservation: RecoveryReservation }
+
+type RecoveryBudgetSpent = { words: string, capMs: int, waits: int, refusals: int, faults: int, recoveries: int, lastStatus: int | null, lastCause: string | null, resumeAfterMs: int, networkOutage: bool }
+
+function recoveryBudgetMs(): int uses files, shell {
+  const raw = flagRegistry.flagEnv("MERCURY_RECOVERY_BUDGET_MINUTES")
+  const pinned = raw == null || raw.trim() == "" ? null : float(raw)
+  const minutes: float = pinned != null && !Number.isNaN(pinned) && pinned - pinned == 0.0 && pinned >= 0.0 ? pinned : patience.recoveryBudgetMinutesSetting()
+  return minutes == 0.0 ? UNBOUNDED : minutes * 60000.0 >= 9007199254740991.0 ? UNBOUNDED : Math.round(minutes * 60000.0)
+}
+
+function providerWaitIsWindow(waitMs: int | null, capMs: int): bool {
+  return waitMs != null && capMs < UNBOUNDED && waitMs > capMs
+}
+
+function providerAskedWaitMs(fault: dialog.Fault, nowMs: int): int | null {
+  const asked = retryAfter.providerRetryMs(fault, nowMs)
+  if (asked != null && asked > 0) {
+    return asked
+  }
+  const reset = retryAfter.headerValue(retryAfter.errorHeaders(fault), "anthropic-ratelimit-unified-reset")
+  if (reset == null || reset.trim() == "") {
+    return null
+  }
+  const seconds = parseNumber(reset.trim())
+  if (seconds == null || Number.isNaN(seconds) || seconds - seconds != 0.0 || seconds > 9000000000000.0) {
+    return null
+  }
+  const resetsAtMs = Math.round(seconds * 1000.0)
+  return resetsAtMs > nowMs ? resetsAtMs - nowMs : null
+}
+
+function isSpentUsageWindowAnswer(fault: dialog.Fault): bool {
+  return retryAfter.headerValue(retryAfter.errorHeaders(fault), "anthropic-ratelimit-unified-status") == "rejected"
+}
+
+function stampProviderWait(askedMs: int | null, nowMs: int): int | null {
+  return askedMs == null || askedMs <= 0 ? null : nowMs + askedMs
+}
+
+function makeRecoveryBudget(capMs: int): RecoveryBudget {
+  return { capMs, spentMs: 0, waits: 0, refusals: 0, faults: 0, recoveries: 0, lastStatus: null, lastCause: null, outage: null }
+}
+
+function recoveryBudgetRemainingMs(budget: RecoveryBudget): int {
+  return budget.capMs >= UNBOUNDED ? UNBOUNDED : max(0, budget.capMs - budget.spentMs)
+}
+
+function refillRecoveryBudget(mut budget: RecoveryBudget) {
+  budget.spentMs = 0
+  budget.waits = 0
+  budget.refusals = 0
+  budget.faults = 0
+  budget.recoveries = 0
+  budget.lastStatus = null
+  budget.lastCause = null
+  budget.outage = null
+}
+
+function recoveryAnswerRefills(event: dialog.Event): bool {
+  return event.kind == "start" || event.kind == "text" || event.kind == "thinking" || event.kind == "call_start"
+}
+
+function chargeRecoveryWait(mut budget: RecoveryBudget, declaredMs: int, status: int | null, cause: string | null, kind: RecoveryWaitClass): Honoured {
+  const declared = declaredMs > 0 ? declaredMs : 0
+  const reservation: RecoveryReservation = { kind, honoredMs: declared, startedAtMs: 0, settled: false }
+  if (kind == "outage") {
+    budget.lastStatus = null
+    if (cause != null) {
+      budget.lastCause = cause
+    }
+    return { honoredMs: declared, spent: false, reservation }
+  }
+  const honoredMs = min(declared, recoveryBudgetRemainingMs(budget))
+  budget.spentMs += honoredMs
+  budget.waits += 1
+  budget.outage = null
+  if (kind == "throttle") {
+    budget.refusals += 1
+  } else if (kind == "fault") {
+    budget.faults += 1
+  } else {
+    budget.recoveries += 1
+  }
+  if (status != null) {
+    budget.lastStatus = status
+  }
+  if (cause != null) {
+    budget.lastCause = cause
+  }
+  return { honoredMs, spent: recoveryBudgetRemainingMs(budget) <= 0, reservation: { ...reservation, honoredMs } }
+}
+
+function honourRecoveryWait(mut budget: RecoveryBudget, facts: RecoveryNoticeFacts, nowMs: int): Honoured {
+  const charged = chargeRecoveryWait(budget, facts.declaredMs, facts.status, facts.cause, facts.kind)
+  let spent = charged.spent
+  if (facts.kind == "outage") {
+    budget.outage = facts.outage
+    const outage = facts.outage
+    spent = outage != null && outage.spent
+  }
+  return { honoredMs: charged.honoredMs, spent, reservation: { kind: facts.kind, honoredMs: charged.honoredMs, startedAtMs: nowMs, settled: false } }
+}
+
+function settleRecoveryWait(mut budget: RecoveryBudget, mut reservation: RecoveryReservation, nowMs: int): int {
+  if (reservation.settled) {
+    return 0
+  }
+  reservation.settled = true
+  if (reservation.kind != "recovery") {
+    return 0
+  }
+  const refund = max(0, reservation.honoredMs - max(0, nowMs - reservation.startedAtMs))
+  budget.spentMs = max(0, budget.spentMs - refund)
+  return refund
+}
+
+function providerWaitWords(ms: int): string {
+  const s = max(0, (ms + 999) / 1000)
+  if (s < 60) {
+    return `${s} s`
+  }
+  const minutes = (s + 30) / 60
+  if (minutes < 60) {
+    return `${minutes} min`
+  }
+  const hours = minutes / 60
+  if (hours < 24) {
+    return `${hours} h ${minutes % 60} min`
+  }
+  return `${hours / 24} d ${hours % 24} h`
+}
+
+function statedResetWordsOf(message: string): string | null {
+  const found = regex.find(STATED_RESET_SENTENCE, message, 0)
+  if (found == null) {
+    return null
+  }
+  return regex.replace(BLANKS, regex.group(found, message, 1) ?? "", " ").trim()
+}
+
+function configuredSeconds(ms: int): string {
+  const whole = ms / 1000
+  let fraction = `${ms % 1000 + 1000}`.slice(1)
+  while (fraction.endsWith("0")) {
+    fraction = fraction.slice(0, fraction.length - 1)
+  }
+  return `${whole}.${fraction} s`
+}
+
+function retrySeconds(ms: int, kind: "configured" | "wait"): string {
+  if (kind == "configured" && ms % 1000 != 0) {
+    return configuredSeconds(ms)
+  }
+  const s = max(0, (ms + 500) / 1000)
+  if (s < 60) {
+    return `${s} s`
+  }
+  const m = s / 60
+  const rest = s % 60
+  return rest == 0 ? `${m}m` : `${m}m ${rest}s`
+}
+
+function trimSpacedSeconds(words: string): string {
+  return words.endsWith(" s") ? `${words.slice(0, words.length - 2)}s` : words
+}
+
+function recoveryBudgetWords(budget: RecoveryBudget): string {
+  return budget.capMs >= UNBOUNDED ? "no retry budget" : `${trimSpacedSeconds(retrySeconds(budget.capMs, "configured"))} retry budget`
+}
+
+function reconnectBudgetWords(capMs: int): string {
+  return capMs >= UNBOUNDED ? "no reconnect budget" : `${trimSpacedSeconds(retrySeconds(capMs, "configured"))} reconnect budget`
+}
+
+function outageWaitWords(outage: OutageWaitFacts): string {
+  const words = reconnectBudgetWords(outage.capMs)
+  if (outage.spent && outage.waitMs <= 0) {
+    return `${outage.cause} \u{2014} no further reconnect; the ${words} is spent after ${outage.reconnect} reconnect${outage.reconnect == 1 ? "" : "s"}`
+  }
+  const head = `${outage.cause} \u{2014} waiting ${retrySeconds(outage.waitMs, "wait")} before reconnect ${outage.reconnect}`
+  if (outage.capMs >= UNBOUNDED) {
+    return head
+  }
+  return outage.leftMs <= 0 ? `${head}; the ${words} ends with this wait` : `${head}; ${retrySeconds(outage.leftMs, "wait")} of the ${words} left`
+}
+
+function outageSpentLine(cause: string, reconnects: int, capMs: int, elapsedMs: int | null, road: "seat" | "turn"): string {
+  const found = regex.find(CAUSE_DETAIL, cause, 0)
+  const detail = found == null ? cause : regex.group(found, cause, 1) ?? cause
+  const over = road == "turn" && elapsedMs != null ? ` over ${retrySeconds(elapsedMs, "wait")}` : ""
+  const head = `the network was unreachable through ${reconnects} reconnect${reconnects == 1 ? "" : "s"}${over} (${detail}) \u{2014} the ${reconnectBudgetWords(capMs)} is spent`
+  if (road == "seat") {
+    return `${head} and the crewmate stopped; its work is kept \u{2014} a message to it resumes it, or ${RECONNECT_KNOB_WORDS}`
+  }
+  return `${head} and the turn was ended; check the connection and send again, or ${RECONNECT_KNOB_WORDS}`
+}
+
+function outageCauseWordsOf(text: string): string | null {
+  const head = text.split(" \u{2014} ")[0]
+  return regex.test(OUTAGE_HEAD, head) ? head : null
+}
+
+function causeWords(kind: RecoveryWaitClass, status: int | null, message: string): string {
+  if (kind == "throttle") {
+    if (status == 429) {
+      return "provider busy (HTTP 429)"
+    }
+    if (status == 529 || message.includes(OVERLOADED_MARKER)) {
+      return "provider overloaded (HTTP 529)"
+    }
+    return status != null ? `provider asked for a wait (HTTP ${status})` : "provider asked for a wait"
+  }
+  if (kind == "recovery") {
+    if (status == 404) {
+      return "the streaming door refused (HTTP 404)"
+    }
+    return regex.test(QUIET_WORDS, message) ? "the stream went quiet" : "the stream dropped"
+  }
+  if (message.includes(EMPTY_STREAM_END_MARKER)) {
+    return EMPTY_STREAM_REASON_WORDS
+  }
+  if (status == 408) {
+    return "the request timed out (HTTP 408)"
+  }
+  if (status == 409) {
+    return "provider conflict (HTTP 409)"
+  }
+  if (status == 401 || status == 403) {
+    return `the sign-in is refreshing (HTTP ${status})`
+  }
+  if (status != null && status >= 500) {
+    return `provider error (HTTP ${status})`
+  }
+  if (status != null) {
+    return `provider answered HTTP ${status}`
+  }
+  return message.includes("no first byte") ? "no first byte" : "connection lost"
+}
+
+function retryWaitWords(facts: RecoveryNoticeFacts, honoredMs: int, budget: RecoveryBudget): string {
+  if (facts.kind == "outage") {
+    const outage = facts.outage
+    return outage != null ? outageWaitWords(outage) : facts.message
+  }
+  const words = recoveryBudgetWords(budget)
+  const off = budget.capMs >= UNBOUNDED
+  const total = facts.of
+  const ladder = `retry ${facts.attempt ?? budget.waits}${total != null && total > 0 ? ` of ${total}` : ""}`
+  if (facts.kind == "recovery") {
+    const action = regex.test(REISSUE_WORDS, facts.message) ? "reissuing the stream" : "one non-streamed answer"
+    const head = `${facts.cause} \u{2014} ${action}, up to ${retrySeconds(facts.declaredMs, "configured")}`
+    if (honoredMs < facts.declaredMs) {
+      return `${head}; the ${words} ends it after ${retrySeconds(honoredMs, "wait")}`
+    }
+    return off ? head : `${head}, within the ${words}`
+  }
+  if (honoredMs < facts.declaredMs) {
+    const ask = facts.providerDeclared ? `the provider asked for ${retrySeconds(facts.declaredMs, "wait")}` : `waiting ${retrySeconds(facts.declaredMs, "wait")} before ${ladder}`
+    return `${facts.cause} \u{2014} ${ask}; the ${words} ends this wait after ${retrySeconds(honoredMs, "wait")}`
+  }
+  const head = `${facts.cause} \u{2014} waiting ${retrySeconds(honoredMs, "wait")} before ${ladder}`
+  const left = recoveryBudgetRemainingMs(budget)
+  if (left >= UNBOUNDED) {
+    return head
+  }
+  return left <= 0 ? `${head}; the ${words} ends with this wait` : `${head}; ${retrySeconds(left, "wait")} of the ${words} left`
+}
+
+function shortAnswer(budget: RecoveryBudget): string {
+  const cause = budget.lastCause ?? ""
+  if (cause.includes("busy")) {
+    return "HTTP 429, busy"
+  }
+  if (cause.includes("overloaded")) {
+    return "HTTP 529, overloaded"
+  }
+  const status = budget.lastStatus
+  return status != null ? `HTTP ${status}, a wait it asked for` : "no status"
+}
+
+function recoveryBudgetSpentLine(budget: RecoveryBudget): string {
+  const outage = budget.outage
+  if (outage != null && outage.spent) {
+    return outageSpentLine(outage.cause, outage.reconnect, outage.capMs, null, "seat")
+  }
+  const words = recoveryBudgetWords(budget)
+  const n = budget.waits
+  if (n > 0 && budget.refusals == n) {
+    return `the provider refused ${n} time${n == 1 ? "" : "s"} in a row (${shortAnswer(budget)}) \u{2014} the ${words} is spent and ${RESUME_WORDS}`
+  }
+  let parts: string[] = []
+  if (budget.recoveries > 0) {
+    parts.push(`${budget.recoveries} stream recover${budget.recoveries == 1 ? "y" : "ies"}`)
+  }
+  if (budget.faults > 0) {
+    parts.push(`${budget.faults} provider fault${budget.faults == 1 ? "" : "s"}`)
+  }
+  if (budget.refusals > 0) {
+    parts.push(`${budget.refusals} refusal${budget.refusals == 1 ? "" : "s"}`)
+  }
+  const last = budget.lastCause != null ? `; the last: ${budget.lastCause}` : ""
+  return `the ${words} is spent waiting on the provider after ${n} wait${n == 1 ? "" : "s"} in a row (${parts.join(", ")}${last}); ${RESUME_WORDS}`
+}
+
+function recoveryBudgetSpent(budget: RecoveryBudget, declaredMs: int, honoredMs: int): RecoveryBudgetSpent {
+  const outage = budget.outage
+  const spentOutage = outage != null && outage.spent ? outage : null
+  if (spentOutage != null) {
+    return { words: recoveryBudgetSpentLine(budget), capMs: spentOutage.capMs, waits: spentOutage.reconnect, refusals: 0, faults: 0, recoveries: 0, lastStatus: null, lastCause: spentOutage.cause, resumeAfterMs: max(0, spentOutage.rungMs - spentOutage.waitMs), networkOutage: true }
+  }
+  return { words: recoveryBudgetSpentLine(budget), capMs: budget.capMs, waits: budget.waits, refusals: budget.refusals, faults: budget.faults, recoveries: budget.recoveries, lastStatus: budget.lastStatus, lastCause: budget.lastCause, resumeAfterMs: max(0, declaredMs - honoredMs), networkOutage: false }
+}
+
+function recoveryNoticeFacts(fault: dialog.Fault, waitMs: int, attempt: int, total: int, recoveryTimeoutMs: int, outage: OutageWaitFacts | null, nowMs: int): RecoveryNoticeFacts | null {
+  const retryInMs = waitMs > 0 ? waitMs : 0
+  const ceilingMs = recoveryTimeoutMs > 0 ? recoveryTimeoutMs : 0
+  const declared = retryInMs > 0 ? retryInMs : ceilingMs
+  if (declared <= 0 && !(outage != null && outage.spent)) {
+    return null
+  }
+  const status = fault.status
+  const words = fault.message
+  if (outage != null) {
+    return { declaredMs: retryInMs, attempt, of: total, status: null, kind: "outage", providerDeclared: false, cause: outage.cause, message: words, outage }
+  }
+  const providerDeclared = retryAfter.providerRetryMs(fault, nowMs) != null
+  const kind: RecoveryWaitClass = retryInMs <= 0 && ceilingMs > 0 ? "recovery" : status == 429 || status == 529 || (fault.wire ?? words).includes(OVERLOADED_MARKER) || providerDeclared ? "throttle" : "fault"
+  return { declaredMs: declared, attempt, of: total, status, kind, providerDeclared: kind == "throttle" && providerDeclared, cause: causeWords(kind, status, fault.wire ?? words), message: words }
+}

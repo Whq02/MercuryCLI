@@ -273,7 +273,7 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
   }
   const body = parts.join("")
   const said = wirefault.said(body)
-  const worded = said == "" ? fault : { kind: fault.kind, message: `${fault.message} ${said}`, retryMs: fault.retryMs, status: fault.status }
+  const worded: dialog.Fault = { kind: fault.kind, message: said == "" ? fault.message : `${fault.message} ${said}`, retryMs: fault.retryMs, status: fault.status, wire: wirefault.sdkMessage(fault.status ?? 0, body), headers: first.headers }
   if (s.target.wire == "responses" && fault.status == 429) {
     return responses.usageLimit(body, first.headers) ?? worded
   }
