@@ -800,13 +800,17 @@ function start(h: int, command: int, env: int, boxed: int): int {
   if (size == 0 || size >= 240) {
     return size == 0 ? failure() : -206
   }
-  const given = order(h, command, units)
+  const parts = boxed >> 48 & 0x7fff
+  const given = parts > 0 ? 0 : order(h, command, units)
   const shelter = confined == 0 ? 0 : temp(h)
   const vars = env == 0 ? 0 : rt_args.block(h, env, app, size, confined == 0 ? variable(h, literal("TEMP")) : shelter, given)
   if (vars < 0) {
     return vars
   }
-  const line = outer(h, app, size)
+  const line = parts > 0 ? spelled(h, command, parts) : outer(h, app, size)
+  if (line == 0) {
+    return -22
+  }
   store(app + 2 * size, 0x64006d0063005c)
   store(app + 2 * size + 8, 0x6500780065002e)
   store(app + 2 * size + 16, 0)
@@ -819,8 +823,8 @@ function start(h: int, command: int, env: int, boxed: int): int {
   if (shelter != 0) {
     point(h, shelter, shelter)
   }
-  const prior = vars == 0 ? variable(h, literal("QUICKSILVER_COMMAND")) : 0
-  if (vars == 0) {
+  const prior = given != 0 && vars == 0 ? variable(h, literal("QUICKSILVER_COMMAND")) : 0
+  if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), given, 0, 0, 0, 0)
   }
   const process = rt_heap.alloc(h, 72)
@@ -843,14 +847,15 @@ function start(h: int, command: int, env: int, boxed: int): int {
       store(cell + 120, load(process + 56))
     }
     const flags = (ours ? 4 : 0x8000004) | (vars == 0 ? 0 : 0x400)
-    const made = token == 0 ? syscall(CREATE_PROCESS, app, line, 0, 0, 1, flags, vars, 0, cell + 24, cell + 128) : syscall(CREATE_PROCESS_AS, token, app, line, 0, 0, 1, flags, vars, 0, cell + 24, cell + 128)
+    const image = parts > 0 ? 0 : app
+    const made = token == 0 ? syscall(CREATE_PROCESS, image, line, 0, 0, 1, flags, vars, 0, cell + 24, cell + 128) : syscall(CREATE_PROCESS_AS, token, image, line, 0, 0, 1, flags, vars, 0, cell + 24, cell + 128)
     ok = (made & 0xffffffff) != 0
   }
   let failed = ok ? 0 : failure()
   if (shelter != 0) {
     point(h, before, after)
   }
-  if (vars == 0) {
+  if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), prior == 0 ? 0 : widen(h, prior + layout.TEXT), 0, 0, 0, 0)
   }
   if (token != 0) {
@@ -874,6 +879,62 @@ function start(h: int, command: int, env: int, boxed: int): int {
     return failed
   }
   return process
+}
+
+function spelled(h: int, command: int, parts: int): int {
+  let room = 1
+  let at = command
+  for (let i = 0; i < parts; i += 1) {
+    const length = rt_bytes.strlen(at)
+    room += 2 * length + 3
+    at += length + 1
+  }
+  const bytes = rt_heap.alloc(h, room)
+  let out = 0
+  at = command
+  for (let i = 0; i < parts; i += 1) {
+    const length = rt_bytes.strlen(at)
+    let bare = length > 0
+    for (let k = 0; k < length; k += 1) {
+      const c = load8(at + k)
+      bare = bare && c != 32 && c != 9 && c != 34
+    }
+    if (i > 0) {
+      store8(bytes + out, 32)
+      out += 1
+    }
+    if (!bare) {
+      store8(bytes + out, 34)
+      out += 1
+    }
+    let slashes = 0
+    for (let k = 0; k < length; k += 1) {
+      const c = load8(at + k)
+      for (let j = c == 34 ? 0 : slashes + 1; j <= slashes; j += 1) {
+        store8(bytes + out, 92)
+        out += 1
+      }
+      slashes = c == 92 ? slashes + 1 : 0
+      store8(bytes + out, c)
+      out += 1
+    }
+    for (let j = bare ? slashes : 0; j < slashes; j += 1) {
+      store8(bytes + out, 92)
+      out += 1
+    }
+    if (!bare) {
+      store8(bytes + out, 34)
+      out += 1
+    }
+    at += length + 1
+  }
+  store8(bytes + out, 0)
+  const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, bytes, -1, 0, 0) & 0xffffffff
+  const wide = units == 0 ? 0 : rt_heap.alloc(h, units * 2)
+  if (wide != 0) {
+    syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, bytes, -1, wide, units)
+  }
+  return rt_heap.freed(h, bytes, wide)
 }
 
 function order(h: int, command: int, units: int): int {
@@ -1141,6 +1202,12 @@ function openNew(h: int, path: int): int {
 
 function fresh(h: int): int {
   return 0
+}
+
+function runnable(h: int, path: int): int {
+  const name = widen(h, path)
+  const marks = name == 0 ? 0xffffffff : syscall(GET_FILE_ATTRIBUTES, name, 0, 0, 0, 0, 0) & 0xffffffff
+  return marks == 0xffffffff ? -2 : (marks & 0x10) != 0 ? -13 : 0
 }
 
 function link(h: int, existing: int, path: int): int {
@@ -1729,7 +1796,7 @@ function signalled(h: int): int {
   return 0
 }
 
-function detach(h: int, command: int, env: int): int {
+function detach(h: int, command: int, env: int, parts: int): int {
   const units = syscall(MULTI_BYTE_TO_WIDE_CHAR, 65001, 8, command, -1, 0, 0) & 0xffffffff
   if (units == 0) {
     return failure()
@@ -1739,17 +1806,20 @@ function detach(h: int, command: int, env: int): int {
   if (size == 0 || size >= 240) {
     return size == 0 ? failure() : -206
   }
-  const given = order(h, command, units)
+  const given = parts > 0 ? 0 : order(h, command, units)
   const vars = env == 0 ? 0 : rt_args.block(h, env, app, size, variable(h, literal("TEMP")), given)
   if (vars < 0) {
     return vars
   }
-  const line = outer(h, app, size)
+  const line = parts > 0 ? spelled(h, command, parts) : outer(h, app, size)
+  if (line == 0) {
+    return -22
+  }
   store(app + 2 * size, 0x64006d0063005c)
   store(app + 2 * size + 8, 0x6500780065002e)
   store(app + 2 * size + 16, 0)
-  const prior = vars == 0 ? variable(h, literal("QUICKSILVER_COMMAND")) : 0
-  if (vars == 0) {
+  const prior = given != 0 && vars == 0 ? variable(h, literal("QUICKSILVER_COMMAND")) : 0
+  if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), given, 0, 0, 0, 0)
   }
   const cell = rt_heap.alloc(h, 152)
@@ -1757,9 +1827,9 @@ function detach(h: int, command: int, env: int): int {
     store(cell + at, 0)
   }
   store(cell, 104)
-  const made = syscall(CREATE_PROCESS, app, line, 0, 0, 0, vars == 0 ? 0x8000200 : 0x8000600, vars, 0, cell, cell + 104)
+  const made = syscall(CREATE_PROCESS, parts > 0 ? 0 : app, line, 0, 0, 0, vars == 0 ? 0x8000200 : 0x8000600, vars, 0, cell, cell + 104)
   const failed = (made & 0xffffffff) != 0 ? 0 : failure()
-  if (vars == 0) {
+  if (given != 0 && vars == 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, widen(h, literal("QUICKSILVER_COMMAND") + layout.TEXT), prior == 0 ? 0 : widen(h, prior + layout.TEXT), 0, 0, 0, 0)
   }
   if (failed != 0) {

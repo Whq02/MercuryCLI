@@ -143,10 +143,76 @@ function word(packed: string, at: int): int {
 }
 
 function begin(h: int, command: int, vars: int, confined: int): int {
-  if (!clean(command, 0) || !named(vars)) {
+  const parts = counted(command)
+  if (parts < 0 || !named(vars)) {
     return -22
   }
-  return watching(h, rt_os.start(h, command + layout.TEXT, vars, confined))
+  return watching(h, rt_os.start(h, command + layout.TEXT + (parts > 0 ? 1 : 0), vars, confined | parts << 48))
+}
+
+function counted(command: int): int {
+  const size = load(command + layout.LENGTH)
+  if (size == 0 || load8(command + layout.TEXT) != 0) {
+    return clean(command, 0) ? 0 : -1
+  }
+  let parts = 1
+  for (let i = 1; i < size; i += 1) {
+    if (load8(command + layout.TEXT + i) == 0) {
+      parts += 1
+    }
+  }
+  return size > 1 && load8(command + layout.TEXT + 1) != 0 && parts < 0x7fff ? parts : -1
+}
+
+function vector(argv: int, command: int, parts: int) {
+  let at = command
+  for (let i = 0; i < parts; i += 1) {
+    store(argv + 8 * i, at)
+    at += rt_bytes.strlen(at) + 1
+  }
+  store(argv + 8 * parts, 0)
+}
+
+function located(h: int, program: int, vars: int): int {
+  const size = rt_bytes.strlen(program)
+  for (let i = 0; i < size; i += 1) {
+    if (load8(program + i) == 47) {
+      return program
+    }
+  }
+  let path = literal("/usr/bin:/bin") + layout.TEXT
+  let at = vars
+  while (at != 0 && load(at) != 0) {
+    if ((load(load(at)) & 0xffffffffff) == 0x3d48544150) {
+      path = load(at) + 5
+    }
+    at += 8
+  }
+  const room = rt_heap.alloc(h, rt_bytes.strlen(path) + size + 3)
+  let seen = -2
+  let start = path
+  let going = true
+  while (going) {
+    let end = start
+    while (load8(end) != 0 && load8(end) != 58) {
+      end += 1
+    }
+    let used = end - start
+    rt_bytes.copy(room, start, used)
+    if (used > 0 && load8(room + used - 1) != 47) {
+      store8(room + used, 47)
+      used += 1
+    }
+    rt_bytes.copy(room + used, program, size + 1)
+    const able = rt_os.runnable(h, room)
+    if (able == 0) {
+      return room
+    }
+    seen = able == -13 ? -13 : seen
+    going = load8(end) != 0
+    start = end + 1
+  }
+  return rt_heap.freed(h, room, seen)
 }
 
 function watching(h: int, process: int): int {
@@ -303,10 +369,11 @@ function asked(h: int): int {
 
 function detach(h: int, command: int, options: int): int {
   const vars = load(options + 16)
-  if (!clean(command, 0) || !named(vars)) {
+  const parts = counted(command)
+  if (parts < 0 || !named(vars)) {
     return -22
   }
-  return rt_os.detach(h, command + layout.TEXT, vars)
+  return rt_os.detach(h, command + layout.TEXT + (parts > 0 ? 1 : 0), vars, parts)
 }
 
 function apart(confined: int, session: int): int {

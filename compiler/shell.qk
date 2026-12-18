@@ -10,6 +10,17 @@ function spawnedFor(ms: int, command: string): Output uses shell fails TimedOut 
   return spawnedWithin(command, ms)
 }
 
+function listed(parts: string[]): string fails NotStarted {
+  let bad = parts.length == 0 || parts[0] == ""
+  for (const part of parts) {
+    bad = bad || part.indexOf("\0") >= 0
+  }
+  if (bad) {
+    fail NotStarted { command: parts.join(" "), code: 22 }
+  }
+  return "\0" + parts.join("\0")
+}
+
 type Output = { code: int, stdout: string, stderr: string }
 
 type TimedOutput = { code: int, stdout: string, stderr: string, timedOut: bool }
