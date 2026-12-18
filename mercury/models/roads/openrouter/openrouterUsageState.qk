@@ -1,0 +1,126 @@
+const KEY_PROBE_TIMEOUT_MS = 10000
+const OPENROUTER_LOW_BALANCE_FLOOR_USD = 10
+const BUDGET_SCOPES = ["workspace_default_member", "workspace_default_key", "member", "api_key", "workspace", "key_limit"]
+
+type OpenrouterBudget = { scope: string, guardrailId?: string, budgetId?: string, limitUsd: float, spendUsd: float, remainingUsd: float, resetInterval?: string, resetsAt?: string, includeByok?: bool }
+
+type OpenrouterFreeRequests = { used: float, limit?: float, remaining?: float }
+
+type OpenrouterKeyUsage = {
+  label?: string,
+  usage?: float,
+  usageDaily?: float,
+  usageWeekly?: float,
+  usageMonthly?: float,
+  limit?: float,
+  limitRemaining?: float,
+  limitReset?: string,
+  budgets?: OpenrouterBudget[],
+  effectiveBudget?: OpenrouterBudget,
+  freeModelDailyRequests?: OpenrouterFreeRequests,
+  isFreeTier?: bool,
+  observedAtMs: int
+}
+
+type OpenrouterKeyProbe = { state: "accepted", usage: OpenrouterKeyUsage } | { state: "refused", status: int, message: string } | { state: "unreachable", message: string }
+
+function num(v: json.Value): float | null {
+  return v != null && (v.kind == "int" || v.kind == "decimal") ? catalogueBody.amount(v) : null
+}
+
+function text(v: json.Value): string | null {
+  return v != null && v.kind == "string" ? v.string : null
+}
+
+function openrouterLowBalanceNote(usage: OpenrouterKeyUsage | null): string | null {
+  const remaining = usage?.limitRemaining
+  if (usage == null || usage.limit == null || remaining == null || remaining >= 10.0) {
+    return null
+  }
+  return `remaining under the key cap is $${spendSpelling.fixed(remaining, 2)} \u{2014} below Mercury\u{2019}s $${OPENROUTER_LOW_BALANCE_FLOOR_USD} floor; check the key cap and credits at openrouter.ai/settings/credits`
+}
+
+function decodeBudget(row: json.Value): OpenrouterBudget | null {
+  const scope = text(wirecore.at(row, "scope"))
+  if (scope == null || !BUDGET_SCOPES.includes(scope)) {
+    return null
+  }
+  const limitUsd = num(wirecore.at(row, "limit_usd"))
+  const spendUsd = num(wirecore.at(row, "spend_usd"))
+  const remainingUsd = num(wirecore.at(row, "remaining_usd"))
+  if (limitUsd == null || spendUsd == null || remainingUsd == null) {
+    return null
+  }
+  const byok = wirecore.at(row, "include_byok")
+  return { scope, limitUsd, spendUsd, remainingUsd, guardrailId: text(wirecore.at(row, "guardrail_id")), budgetId: text(wirecore.at(row, "budget_id")), resetInterval: text(wirecore.at(row, "reset_interval")), resetsAt: text(wirecore.at(row, "resets_at")), includeByok: byok != null && byok.kind == "bool" ? byok.bool : null }
+}
+
+function decodeFreeRequests(row: json.Value): OpenrouterFreeRequests | null {
+  const used = num(wirecore.at(row, "used"))
+  return used == null ? null : { used, limit: num(wirecore.at(row, "limit")), remaining: num(wirecore.at(row, "remaining")) }
+}
+
+function decodeKeyPayload(parsed: json.Value, now: int): OpenrouterKeyUsage | null {
+  const d = wirecore.at(parsed, "data")
+  if (d == null || d.kind != "map") {
+    return null
+  }
+  let budgets: OpenrouterBudget[] | null = null
+  const listed = wirecore.at(d, "budgets")
+  if (listed != null && listed.kind == "list") {
+    let read: OpenrouterBudget[] = []
+    for (const row of listed.list) {
+      const budget = decodeBudget(row)
+      if (budget != null) {
+        read.push(budget)
+      }
+    }
+    budgets = read
+  }
+  const label = text(wirecore.at(d, "label"))
+  const free = wirecore.at(d, "is_free_tier")
+  return {
+    label: label != null && label != "" ? label : null,
+    usage: num(wirecore.at(d, "usage")),
+    usageDaily: num(wirecore.at(d, "usage_daily")),
+    usageWeekly: num(wirecore.at(d, "usage_weekly")),
+    usageMonthly: num(wirecore.at(d, "usage_monthly")),
+    limit: num(wirecore.at(d, "limit")),
+    limitRemaining: num(wirecore.at(d, "limit_remaining")),
+    limitReset: text(wirecore.at(d, "limit_reset")),
+    budgets,
+    effectiveBudget: decodeBudget(wirecore.at(d, "effective_budget")),
+    freeModelDailyRequests: decodeFreeRequests(wirecore.at(d, "free_model_daily_requests")),
+    isFreeTier: free != null && free.kind == "bool" ? free.bool : null,
+    observedAtMs: now
+  }
+}
+
+function keyErrorMessage(status: int, body: string): string {
+  const message = wirecore.text(wirecore.at(wirecore.parse(body), "error"), "message").trim()
+  if (message == "") {
+    return `key endpoint returned HTTP ${status}`
+  }
+  let flat: string[] = []
+  for (const line of message.split("\n")) {
+    const trimmed = line.trim()
+    if (trimmed != "") {
+      flat.push(trimmed)
+    }
+  }
+  return flat.join(" ")
+}
+
+function probeOpenrouterKey(key: string): OpenrouterKeyProbe uses shell, network, clock {
+  const got = fetchDeadline.fetchWithProviderDeadline("openrouter", KEY_PROBE_TIMEOUT_MS, "GET", `${compatRoadAccounts.apiBase("openrouter")}/key`, { authorization: `Bearer ${key}`, "user-agent": requestHeaders.getMercuryUserAgent() }, "")
+  if (got.status == 0) {
+    return { state: "unreachable", message: got.error.split(key).join("[redacted]") }
+  }
+  if (got.status < 200 || got.status > 299) {
+    const message = keyErrorMessage(got.status, got.body).split(key).join("[redacted]")
+    const refused = got.status == 401 || got.status == 403 || (got.status == 400 && catalogueBody.wordsNameTheKey({ message }))
+    return refused ? { state: "refused", status: got.status, message } : { state: "unreachable", message: `the key endpoint returned HTTP ${got.status}: ${message}` }
+  }
+  const usage = decodeKeyPayload(wirecore.parse(got.body), clock.now())
+  return usage != null ? { state: "accepted", usage } : { state: "unreachable", message: "key endpoint payload undecodable" }
+}

@@ -16,7 +16,6 @@ function storeBedrockApiKeyLogin(typed: string): compatRoadLogin.Stored uses fil
   if (trouble != "") {
     return { ok: false, stored: false, receipt: `Could not store the key: ${bedrockAccounts.withoutKey(trouble, key)}` }
   }
-  signInLedger.recordSignIn("bedrock", "api-key")
   const ambient = bedrockAccounts.bedrockEnvKey()
   const shadow = ambient != null ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""
   const where = bedrockAccounts.bedrockRegion()

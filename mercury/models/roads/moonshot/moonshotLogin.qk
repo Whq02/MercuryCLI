@@ -1,0 +1,21 @@
+function figure(value: float): string {
+  const whole = Math.round(value)
+  const back: float = whole
+  return back == value ? `${whole}` : `${value}`
+}
+
+function storeMoonshotApiKeyLogin(key: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const probe = moonshotUsageState.fetchMoonshotBalance(key)
+  if (probe.state == "refused") {
+    return { ok: false, stored: false, receipt: `Moonshot refused this key (HTTP ${probe.status}) \u{2014} it is not a valid Moonshot API key; check platform.kimi.ai \u{2192} API keys and paste again.` }
+  }
+  const trouble = signin.kept("moonshot", key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
+  }
+  const shadowNote = signin.shadowOf(["MOONSHOT_API_KEY"]) != "" ? " NOTE: MOONSHOT_API_KEY is set in the environment and WINS over the store this session." : ""
+  if (probe.state == "confirmed") {
+    return { ok: true, stored: true, receipt: `Moonshot API key stored (auth-scoped, mode 600) \u{b7} balance USD ${figure(probe.balance.availableBalance)} (provider-stated). Requests ride api.moonshot.ai under usage-based billing; the Kimi rows join /model.${shadowNote}` }
+  }
+  return { ok: true, stored: true, receipt: `Moonshot API key stored UNVERIFIED (auth-scoped, mode 600) \u{2014} the platform could not be reached to confirm it (${probe.message}); the first turn refuses if the key is wrong.${shadowNote}` }
+}

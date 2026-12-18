@@ -10,7 +10,6 @@ function storeOrcarouterApiKeyLogin(typed: string): compatRoadLogin.Stored uses 
   if (signin.kept("orcarouter", key) != "") {
     return { ok: false, stored: false, receipt: "Could not store the OrcaRouter key \u{2014} retry from /logins orcarouter." }
   }
-  signInLedger.recordSignIn("orcarouter", "api-key")
   const shadow = signin.shadowOf(["ORCAROUTER_API_KEY"]) != "" ? " ORCAROUTER_API_KEY is set and wins over this stored key." : ""
   return { ok: true, stored: true, receipt: `OrcaRouter API key stored. Requests bill OrcaRouter credits.${shadow}` }
 }
