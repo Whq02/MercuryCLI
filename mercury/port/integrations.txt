@@ -282,3 +282,4 @@ src/integrations/ide/runComparison.ts -> mercury/integrations/ide/runComparison.
 src/integrations/ide/reproducers.ts -> mercury/integrations/ide/reproducers.qk
 src/integrations/ide/nativeReproducers.ts -> mercury/integrations/ide/nativeReproducers.qk
 src/integrations/ide/testDebugPlans.ts -> mercury/integrations/ide/testDebugPlans.qk (a JS test's line is found with the carried tree-sitter grammar where today's loads the project's own typescript)
+src/integrations/debugger/client/launch.ts -> mercury/integrations/debugger/dapLaunch.qk (folded; runtimeArgs, launchExtras, env and module go in the launch body as today's; buildLaunchArgs and buildAttachArgs wait on the godot and unity lanes)

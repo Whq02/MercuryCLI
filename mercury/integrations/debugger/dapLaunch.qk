@@ -12,7 +12,11 @@ type Options = {
   pid: int,
   port: int,
   host: string,
-  noDebug: bool
+  noDebug: bool,
+  runtimeArgs?: string[],
+  launchExtras?: Map<string, json.Value>,
+  env?: Map<string, string>,
+  module?: string
 }
 
 function initArgs(adapterKey: string): string {
@@ -218,12 +222,44 @@ function startBody(spec: dapAdapters.Adapter, cwd: string, opts: Options, attach
   for (const [k, v] of spec.launchDefaults) {
     body.set(k, v)
   }
-  body.set("program", opts.program)
+  for (const [k, v] of opts.launchExtras ?? new Map()) {
+    body.set(k, v)
+  }
+  const module = opts.module
+  if (module != null) {
+    body.set("module", module)
+  } else {
+    body.set("program", opts.program)
+  }
   let args: json.Value[] = []
   for (const a of opts.args) {
     args.push(a)
   }
   body.set("args", args)
+  const runtimeArgs = opts.runtimeArgs
+  if (runtimeArgs != null) {
+    let given: json.Value[] = []
+    for (const a of runtimeArgs) {
+      given.push(a)
+    }
+    body.set("runtimeArgs", given)
+  }
+  const env = opts.env
+  if (env != null) {
+    if (spec.envShape == "pairs") {
+      let pairs: json.Value[] = []
+      for (const [k, v] of env) {
+        pairs.push(`${k}=${v}`)
+      }
+      body.set("env", pairs)
+    } else {
+      let named: Map<string, json.Value> = new Map()
+      for (const [k, v] of env) {
+        named.set(k, v)
+      }
+      body.set("env", named)
+    }
+  }
   body.set("cwd", cwd)
   body.set("stopOnEntry", opts.stopOnEntry)
   body.set("noDebug", opts.noDebug)
