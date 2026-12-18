@@ -2,7 +2,7 @@ type RowScope = { session_id: string, turn: int, parent_call_id: string }
 
 type SessionFacts = { version: string, build: string, resumeOf: string, cwd: string, model: string, mode: string, tools: string[], mcpServers: json.Value[], commands: string[], agents: string[], skills: string[], extensions: json.Value[] }
 
-type OutcomeFacts = { turnId: string, status: vocabulary.OutcomeStatus, stopReason: string | null, answer: string | null, error: json.Value, steps: int, wallMs: int, apiMs: int, usage: dialog.Usage, models: json.Value, denials: json.Value[], notices: json.Value[] }
+type OutcomeFacts = { turnId: string, status: vocabulary.OutcomeStatus, stopReason: string | null, answer: string | null, error: json.Value, steps: int, wallMs: int, apiMs: int, costUsd: float | null, usage: dialog.Usage, models: json.Value, denials: json.Value[], notices: json.Value[] }
 
 let seq = 0
 
@@ -145,6 +145,10 @@ function outcomeRow(scope: RowScope, facts: OutcomeFacts): json.Value {
   fields.set("wall_ms", int(facts.wallMs))
   if (facts.apiMs >= 0) {
     fields.set("api_ms", int(facts.apiMs))
+  }
+  const cost = facts.costUsd
+  if (cost != null) {
+    fields.set("cost_usd", sessionCost.amount(cost))
   }
   fields.set("usage", vocabulary.usageOf(facts.usage))
   fields.set("models", facts.models)

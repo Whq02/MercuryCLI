@@ -1,4 +1,4 @@
-type Flight = { turn: int, turnId: string, message: int, block: int, open: string, callId: string, steps: int, startedAt: int, answer: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string }
+type Flight = { turn: int, turnId: string, message: int, block: int, open: string, callId: string, steps: int, startedAt: int, answer: string, denials: json.Value[], notices: json.Value[], usage: dialog.Usage, model: string, costAtStart: float, unpricedAtStart: int }
 
 let armed = false
 let partial = false
@@ -54,7 +54,7 @@ door function began(turnId: string, model: string, now: int) {
     return
   }
   turns += 1
-  flight = { turn: turns, turnId, message: 1, block: 0, open: "", callId: "", steps: 0, startedAt: now, answer: "", denials: [], notices: [], usage: zero(), model }
+  flight = { turn: turns, turnId, message: 1, block: 0, open: "", callId: "", steps: 0, startedAt: now, answer: "", denials: [], notices: [], usage: zero(), model, costAtStart: processState.getTotalCostUSD(), unpricedAtStart: processState.getTotalUnpricedTurns() }
   rows.push(project.stamp(project.turnStartedRow(scopeOf(session, turns), turnId, [`${turnId}.m1`], model), now))
 }
 
@@ -164,7 +164,10 @@ door function settled(status: vocabulary.OutcomeStatus, error: json.Value, now: 
   }
   let models: Map<string, json.Value> = new Map()
   models.set(f.model, vocabulary.usageOf(f.usage))
-  rows.push(project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: null, answer: f.answer, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: -1, usage: f.usage, models: { kind: "map", map: models }, denials: f.denials, notices: f.notices }), now))
+  const spent = processState.getTotalCostUSD() - f.costAtStart
+  const costKnown = processState.getTotalUnpricedTurns() == f.unpricedAtStart || spent > 0.0
+  const costUsd: float | null = costKnown ? Math.max(0.0, spent) : null
+  rows.push(project.stamp(project.outcomeRow(scopeOf(session, f.turn), { turnId: f.turnId, status, stopReason: null, answer: f.answer, error, steps: f.steps, wallMs: now - f.startedAt, apiMs: -1, costUsd, usage: f.usage, models: { kind: "map", map: models }, denials: f.denials, notices: f.notices }), now))
   flight = null
 }
 

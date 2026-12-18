@@ -1,0 +1,19 @@
+type ModelCatalogueEntry = { value: string, display_name: string, description: string, unavailable: string }
+
+function buildModelCatalogue(): ModelCatalogueEntry[] {
+  let out: ModelCatalogueEntry[] = []
+  for (const option of modelOptions.getModelOptions()) {
+    out.push({ value: option.value, display_name: option.label, description: option.description, unavailable: option.unavailable ?? "" })
+  }
+  return out
+}
+
+function runnableModels(catalogue: ModelCatalogueEntry[]): json.Value {
+  let out: json.Value[] = []
+  for (const entry of catalogue) {
+    if (entry.unavailable == "" && !modelOptions.isProviderActionRow(entry.value)) {
+      out.push({ kind: "map", map: { value: { kind: "string", string: entry.value }, name: { kind: "string", string: entry.display_name != "" ? entry.display_name : entry.value } } })
+    }
+  }
+  return { kind: "list", list: out }
+}
