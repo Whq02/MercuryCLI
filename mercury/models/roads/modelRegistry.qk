@@ -13,7 +13,7 @@ function accountOf(family: string, slot: accountSlots.AccountSlot | null): Provi
     return { kind: slot.kind, label: slot.kind == "api-key" ? "Anthropic API key" : `Claude subscription${plan == "" ? "" : ` (${plan})`}` }
   }
   if (slot.kind != "api-key") {
-    return { kind: slot.kind, label: `ChatGPT ${slot.kindLabel}` }
+    return { kind: slot.kind, label: family == "openai" ? `ChatGPT ${slot.kindLabel}` : slot.kindLabel }
   }
   return { kind: "api-key", label: route.lane(family) != null ? compatRoadAccounts.accountLabel(family) : `${routeLaw.providerDisplayName(family)} API key` }
 }
