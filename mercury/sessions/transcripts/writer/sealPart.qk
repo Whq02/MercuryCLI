@@ -79,7 +79,7 @@ function sealHistoryPart(file: string, text: string, line: string, boundary: Map
     carrySize += row.len
   }
   let source: Map<string, json.Value> = new Map()
-  source.set("channel", "sdk")
+  source.set("channel", processState.getIsNonInteractiveSession() ? "sdk" : "interactive")
   let header: Map<string, json.Value> = new Map()
   header.set("type", "mercury-transcript-header")
   header.set("fileVersion", 1)

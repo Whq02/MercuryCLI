@@ -154,7 +154,7 @@ function encoded(mut tail: Tail, entry: Map<string, json.Value>, now: int): stri
   const ordinal = ordinal.nextOrdinal(tail.ordinal == "" ? null : tail.ordinal)
   tail.ordinal = ordinal
   let source: Map<string, json.Value> = new Map()
-  source.set("channel", "sdk")
+  source.set("channel", processState.getIsNonInteractiveSession() ? "sdk" : "interactive")
   const ctx: entryCodec.EncodeContext = { sessionId: tail.sessionId, ordinal, observedAt: transcriptMessages.iso(now), source: entryCodec.value(source), recordId: transcriptMessages.mint() }
   return stringified(entryCodec.entryToRecord(entry, ctx))
 }

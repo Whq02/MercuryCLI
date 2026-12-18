@@ -135,3 +135,10 @@ src/sessions/mission/sentinel.ts -> mercury/sessions/mission/sentinel.qk
 src/sessions/mission/served.ts -> mercury/sessions/mission/served.qk
 src/sessions/mission-card/missionCard.ts -> mercury/sessions/mission-card/missionCard.qk
 src/sessions/transcripts/transcriptReader.ts -> mercury/sessions/transcripts/transcriptReader.qk (a record is read whole through files.notes, so there is no reader cache, growth read or chain cursor; a line that does not parse is passed over with today's degraded-load words, said once)
+src/sessions/transcripts/vnext.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (folded: encoded lays the header, the ordinals and the interactive or sdk source as today's encodeTranscriptLine; ours writes no permission ask rows, so a turn's end carries no asksClear and there are no standing asks to withdraw)
+src/sessions/transcripts/streamFold.ts -> mercury/sessions/transcripts/transcriptsFold.qk (folded: the record is folded whole from its last seal)
+src/sessions/transcripts/branchSelection.ts -> mercury/sessions/transcripts/conversationEnd.qk (folded: the conversation's branch is elected over the whole row graph)
+src/sessions/transcripts/recordFacts.ts -> mercury/sessions/transcripts/rowGraph.qk (folded: a row's facts are read from the decoded row; recordedCrewmateCall reads today's subagents/agent-ID.jsonl, which ours' crew does not write: a crewmate's conversation is RECORD.NAME.crewmate)
+src/sessions/transcripts/paths.ts -> mercury/sessions/transcripts/transcriptsPaths.qk (a crewmate's conversation and launch facts are the crew's own files beside the record, RECORD.NAME.crewmate and RECORD.NAME.seat.json)
+src/sessions/transcripts/fileWatch.ts -> not needed: the readers of a changing record (the phone door's chat watch, the session board) look at its size and time when they tick; nothing is pushed to them in-process
+src/sessions/transcripts/resumeSnapshot.ts -> missing: a resume folds the record whole from its last seal; today's keeps a digest-checked snapshot of the fold beside the record and reads only what came after it
