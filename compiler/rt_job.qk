@@ -19,12 +19,15 @@ const ASIDE = 104
 const STEPPER = 112
 const PARKED = 120
 const TURNS = 128
-const POOL = 136
+const TAPED = 136
+const POOL = 144
 const INSIDE = 0x100000000
 
 const SERIAL = 8
 const MEMBERS = 16
 const APART = 40
+const WENT = 48
+const OWED = 56
 
 const FRAME = 16
 const VALUE = 24
@@ -52,6 +55,7 @@ const END = 16
 const CALL = 24
 const FIRST = 32
 const SECOND = 40
+const NOTED = 48
 const SCRATCH = 64
 const RECORD = 128
 
@@ -60,6 +64,9 @@ const TIMER = 2
 const INPUT = 3
 const PROCESS = 4
 const OUTPUT = 5
+const TAPE = 6
+const LATE = 7
+const CUT = 8
 const SLICE = 10
 const LONGEST = 0x7fffffff
 const NEVER = 0x7fffffffffffffff
@@ -136,7 +143,7 @@ function scoped(h: int): bool {
 }
 
 function group(h: int): int {
-  const g = rt_heap.alloc(h, 48)
+  const g = rt_heap.alloc(h, 64)
   store(g, load(h + JOURNAL))
   return g
 }
@@ -202,8 +209,9 @@ function again(h: int, f: int, pc: int): int {
   const task = load(state + CURRENT)
   store(f + PC, pc)
   if (parked(task)) {
-    store(task + NEXT, load(state + PARKED))
-    store(state + PARKED, task)
+    const list = state + (load(load(task + PARK) + KIND) == TAPE ? TAPED : PARKED)
+    store(task + NEXT, load(list))
+    store(list, task)
     return 0
   }
   return ready(state, task)
@@ -368,6 +376,9 @@ function leave(h: int, f: int, failure: int, value: int): int {
 
 function next(h: int): int {
   const state = load(h + STATE)
+  if (load(state + TAPED) != 0 && load(state + OPEN) == 0) {
+    recall(h, state)
+  }
   if (load(state + PARKED) != 0 && load(state + HOLD) == 0) {
     const turns = load(state + TURNS) + 1
     store(state + TURNS, turns < ROUSE ? turns : 0)
@@ -383,8 +394,51 @@ function next(h: int): int {
     return 0
   }
   store(state + CURRENT, task)
-  attend(h, load(load(task + GROUP)))
+  const g = load(task + GROUP)
+  if (load(task + ATOMIC) == 0) {
+    store(g + WENT, load(g + WENT) + 1)
+  }
+  attend(h, load(g))
   return load(task + FRAME)
+}
+
+function recall(h: int, state: int): int {
+  const journal = load(h + JOURNAL)
+  let before = 0
+  let task = load(state + TAPED)
+  while (task != 0) {
+    const rest = load(task + NEXT)
+    const g = load(task + GROUP)
+    const mine = load(g + WENT) + 1
+    let kind = load(g) == 0 ? CUT : TAPE
+    if (kind == TAPE && load(g + OWED) == 0) {
+      attend(h, load(g))
+      const turn = rt_journal.waited(h, load(task + ID))
+      if (turn == 0) {
+        rt_journal.cut(h, load(task + ID), mine)
+        kind = CUT
+      } else if (turn == mine) {
+        kind = LATE
+      } else if (turn > 0 && turn < mine) {
+        return rt_journal.wrong()
+      }
+    }
+    if (kind == TAPE) {
+      before = task
+    } else {
+      store(load(task + PARK) + KIND, kind)
+      store(g + OWED, 1)
+      store(before == 0 ? state + TAPED : before + NEXT, rest)
+      store(task + NEXT, load(state + HEAD))
+      store(state + HEAD, task)
+      if (load(state + TAIL) == 0) {
+        store(state + TAIL, task)
+      }
+    }
+    task = rest
+  }
+  attend(h, journal)
+  return 0
 }
 
 function attend(h: int, journal: int) {
@@ -565,13 +619,41 @@ function park(h: int, state: int, kind: int, handle: int, limit: int, operation:
   return true
 }
 
-function settled(h: int, value: int): int {
-  const task = load(load(h + STATE) + CURRENT)
+function settled(h: int, value: int): int fails Interrupted {
+  const state = load(h + STATE)
+  const task = load(state + CURRENT)
   if (!parked(task)) {
     return value
   }
   const record = load(task + PARK)
+  const kind = load(record + KIND)
+  const noted = load(record + NOTED)
   store(record + KIND, 0)
+  store(record + NOTED, 0)
+  let result = 0
+  if (kind == LATE || kind == CUT) {
+    store(load(task + GROUP) + OWED, 0)
+    if (kind == CUT) {
+      interrupt(h, load(record + CALL) & layout.OPERATION)
+    } else {
+      result = rt_journal.arrived(h, load(task + ID), load(record + CALL))
+    }
+  } else {
+    result = resumed(h, record)
+    if (noted != 0 && load(h + JOURNAL) != 0 && load(task + ATOMIC) == 0) {
+      rt_journal.late(h, load(task + ID), load(load(task + GROUP) + WENT), result, noted)
+    }
+  }
+  const pending = load(state + PENDING)
+  if (pending != 0) {
+    store(state + PENDING, 0)
+    const lost = fault(pending)
+    fail Interrupted { door: lost.door, call: lost.call }
+  }
+  return result
+}
+
+function resumed(h: int, record: int): int {
   const operation = load(record + CALL)
   const a = load(record + FIRST)
   const b = load(record + SECOND)
@@ -697,7 +779,33 @@ function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
     }
     return parks(h, operation & layout.OPERATION, a, b) ? 0 : rt_door.perform(h, operation & layout.OPERATION, a, b)
   }
-  const result = rt_journal.call(h, load(load(state + CURRENT) + ID), operation, a, b)
+  const task = load(state + CURRENT)
+  const call = operation & layout.OPERATION
+  let result = 0
+  if (call == 9 || call == 12 || call == 13 || call == 37 || call == 38 || call == 45 || call == 48) {
+    const found = rt_journal.ask(h, load(task + ID), operation, a, b)
+    if (found > 0) {
+      result = rt_journal.replayed(h, found + 16, rt_journal.edge(found), operation)
+    } else if (found == rt_journal.WAITS) {
+      if (load(task + PARK) == 0) {
+        store(task + PARK, rt_heap.alloc(h, RECORD))
+      }
+      store(load(task + PARK) + KIND, TAPE)
+      store(load(task + PARK) + CALL, operation)
+      return 0
+    } else if (found == 0) {
+      if ((operation & layout.LINK) != 0 && rt_handles.find(h, a) == rt_handles.RETIRED) {
+        rt_journal.lose(h, call, 0)
+      } else if (parks(h, call, a, b)) {
+        store(load(task + PARK) + NOTED, operation)
+        return 0
+      } else {
+        result = rt_journal.answer(h, rt_door.perform(h, call, a, b), operation)
+      }
+    }
+  } else {
+    result = rt_journal.call(h, load(task + ID), operation, a, b)
+  }
   const pending = load(state + PENDING)
   if (pending != 0) {
     store(state + PENDING, 0)
@@ -774,7 +882,7 @@ function detach(h: int, task: int): int {
   if (state == 0 || task == load(state + CURRENT)) {
     return 0
   }
-  const g = rt_heap.alloc(h, 48)
+  const g = rt_heap.alloc(h, 64)
   store(g + APART, 1)
   const from = load(task + GROUP)
   const all = live(h, state)
@@ -821,6 +929,7 @@ function live(h: int, state: int): int {
   rt_list.push(h, all, load(state + CURRENT))
   gather(h, all, load(state + HEAD))
   gather(h, all, load(state + PARKED))
+  gather(h, all, load(state + TAPED))
   for (let i = 0; i < load(all + layout.LENGTH); i += 1) {
     let waiter = load(rt_list.get(all, i) + WAITING)
     while (waiter != 0) {

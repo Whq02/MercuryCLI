@@ -571,6 +571,8 @@ function step(p: schema.Piece, codes: Map<string, int>, sizes: Map<string, int>,
         ilist.heap(q)
         ilist.swap(q)
         ilist.call(q, "rt_job.settled", 2)
+        raised = raised || handler < 0
+        ilist.check(q, handler < 0 ? exit : handler)
       }
     }
   }
