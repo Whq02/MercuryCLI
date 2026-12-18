@@ -374,6 +374,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     const asked = live.asked
     if (asked != null && !kept(history, asked)) {
       for (const part of asked.parts) {
+        if (part.kind == "text" && (part.meta ?? false)) {
+          continue
+        }
         if (part.kind == "text" && board != null && crew.posted(part.text)) {
           heard(w, board, part.text, asked.at)
         } else if (part.kind == "text" && part.text.trim() != "") {

@@ -125,10 +125,10 @@ function countResult(mut c: TurnReceiptCounts, call: dialog.Part, result: dialog
   }
 }
 
-function countHunkLines(hunks: json.Value, mut c: TurnReceiptCounts) {
-  for (const hunk of hunks?.list ?? []) {
-    for (const line of hunk.lines?.list ?? []) {
-      const text = line?.string ?? ""
+function countHunkLines(hunks: json.Value[], mut c: TurnReceiptCounts) {
+  for (const hunk of hunks) {
+    for (const line of wirecore.list(hunk, "lines")) {
+      const text = line != null && line.kind == "string" ? line.string : ""
       if (text.startsWith("+")) {
         c.adds += 1
       } else if (text.startsWith("-")) {
@@ -152,45 +152,23 @@ function countEditResult(mut c: TurnReceiptCounts, call: dialog.Part, result: di
   }
   const r = result.toolUseResult
   if (r == null) {
-    return result.failed ? false : countUnrecordedEdit(c, call)
-  }
-  const patch = r.structuredPatch
-  if (r.filePath?.kind != "string" || patch == null || patch.kind != "list") {
     return false
   }
-  if (r.noChange != null || r.type == "no-change") {
+  const patch = wirecore.at(r, "structuredPatch")
+  if (wirecore.text(r, "filePath") == "" || patch == null || patch.kind != "list") {
     return false
   }
-  c.fileEdits += 1
-  if (r.type == "create" && patch.list.length == 0 && r.content?.kind == "string") {
-    c.adds += createdLineCount(r.content?.string ?? "")
-    return true
-  }
-  countHunkLines(patch, c)
-  return true
-}
-
-function countUnrecordedEdit(mut c: TurnReceiptCounts, call: dialog.Part): bool {
-  if (call.kind != "call" || (call.name != "write" && call.name != "replace")) {
-    return false
-  }
-  const input = json.parse(call.text) catch {
+  const kind = wirecore.text(r, "type")
+  if (wirecore.at(r, "noChange") != null || kind == "no-change") {
     return false
   }
   c.fileEdits += 1
-  if (call.name == "Write") {
-    c.adds += createdLineCount(input.content?.string ?? "")
+  const content = wirecore.at(r, "content")
+  if (kind == "create" && patch.list.length == 0 && content != null && content.kind == "string") {
+    c.adds += createdLineCount(content.string)
     return true
   }
-  for (const hunk of diff.getPatchFromContents("", input["old_string"]?.string ?? "", input["new_string"]?.string ?? "", false)) {
-    for (const line of hunk.lines) {
-      if (line.startsWith("+")) {
-        c.adds += 1
-      } else if (line.startsWith("-")) {
-        c.dels += 1
-      }
-    }
-  }
+  countHunkLines(patch.list, c)
   return true
 }
 
@@ -198,14 +176,14 @@ function countDelegatedResult(mut c: TurnReceiptCounts, call: dialog.Part, resul
   if (call.kind != "call" || result.kind != "result" || result.failed) {
     return false
   }
-  const agent = result.toolUseResult?.agentId
-  if (call.name != "launch" && (agent == null || agent.kind != "string" || agent.string == "")) {
+  const r = result.toolUseResult
+  if (call.name != "launch" && wirecore.text(r, "agentId") == "") {
     return false
   }
   c.agents += 1
-  const tokens = result.toolUseResult?.totalTokens
-  if (tokens != null && tokens.kind == "int") {
-    c.delegatedTokens += tokens.int
+  const tokens = wirecore.number(r, "totalTokens")
+  if (tokens > 0) {
+    c.delegatedTokens += tokens
   }
   return true
 }

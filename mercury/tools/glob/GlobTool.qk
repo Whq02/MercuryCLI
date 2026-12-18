@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: (given, use) => tool.answer(use, tools.cut(globCall(read(given), use.seat))) }
+const TOOL: tool.Tool = { name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globAnswer }
 
 const DEFAULT_RESULT_LIMIT = 100
 
@@ -50,12 +50,14 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
   }
 }
 
-function globCall(input: Input, seat: string): string uses files, shell, clock fails tools.Refused {
-  const cwd = filesCwd.getCwd(seat)
+function globAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock fails tools.Refused {
+  const start = clock.now()
+  const input = read(given)
+  const cwd = filesCwd.getCwd(use.seat)
   validateInput(input, cwd)
   const root = searchRootFor(input, cwd)
-  tools.searchable(root, seat)
-  const found = globSearch.glob(input.pattern, root, DEFAULT_RESULT_LIMIT, 0, seat)
+  tools.searchable(root, use.seat)
+  const found = globSearch.glob(input.pattern, root, DEFAULT_RESULT_LIMIT, 0, use.seat)
   let filenames: string[] = []
   for (const file of found.files) {
     filenames.push(filesPath.toRelativePath(file, cwd))
@@ -67,5 +69,8 @@ function globCall(input: Input, seat: string): string uses files, shell, clock f
   if (found.incomplete != "") {
     content += `\n${prompts.incompleteSearch(found.incomplete)}`
   }
-  return content
+  const shown = json.parse(json.stringify({ durationMs: clock.now() - start, numFiles: filenames.length, filenames, truncated: found.truncated })) catch {
+    return tool.answer(use, tools.cut(content))
+  }
+  return { kind: "result", id: use.id, text: tools.cut(content), failed: false, toolUseResult: shown }
 }

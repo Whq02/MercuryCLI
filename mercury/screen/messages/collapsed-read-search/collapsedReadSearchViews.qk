@@ -69,10 +69,11 @@ function memberResult(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: 
   if (call.kind != "call" || result.kind != "result") {
     return []
   }
-  if (call.name == "Read") {
-    return MessageResponse.MessageResponse(toolViewsRegistry.summarizeToolResult(call.name, result.text), width, 1)
+  const raw = result.toolUseResult
+  if (raw == null) {
+    return call.name == "Bash" && result.text.trim() != "" ? OutputLine.OutputLine(result.text, verbose, -1, width) : []
   }
-  return UserToolResultMessage.UserToolResultMessage(tok, theme, call, result, true, verbose, width)
+  return toolViewsRegistry.renderToolResultMessage(tok, theme, call.name, raw, verbose, false, width)
 }
 
 function collapsedGroupView(tok: mercuryTokens.Tokens, group: collapseReadSearch.CollapsedReadSearchGroup, plate: string, active: bool, sentence: string, tail: string, hint: string | null, width: int): string[] {

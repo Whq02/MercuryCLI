@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Grep", description: prompts.GREP_DESCRIPTION, schema: prompts.GREP_SCHEMA, call: (given, use) => tool.answer(use, tools.cut(mapGrepResultToBlock(grepCall.grepCall(read(given), use.seat)))) }
+const TOOL: tool.Tool = { name: "Grep", description: prompts.GREP_DESCRIPTION, schema: prompts.GREP_SCHEMA, call: grepAnswer }
 
 const DEFAULT_HEAD_LIMIT = 250
 const DEFAULT_PER_FILE_MATCHES = 25
@@ -155,4 +155,28 @@ function mapGrepResultToBlock(output: Output): string {
     text += `\n${prompts.incompleteSearch(output.incomplete)}`
   }
   return text
+}
+
+function grepAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock fails tools.Refused {
+  const output = grepCall.grepCall(read(given), use.seat)
+  return { kind: "result", id: use.id, text: tools.cut(mapGrepResultToBlock(output)), failed: false, toolUseResult: toolUseResultOf(output) }
+}
+
+function toolUseResultOf(output: Output): json.Value {
+  const page: Map<string, json.Value> = new Map()
+  if (output.limited) {
+    page.set("appliedLimit", output.appliedLimit)
+    if (output.appliedOffset > 0) {
+      page.set("appliedOffset", output.appliedOffset)
+    }
+  }
+  const shown = json.parse(json.stringify(output.mode == "files_with_matches" ? { mode: output.mode, numFiles: output.numFiles, filenames: output.filenames } : { mode: output.mode, numFiles: output.numFiles, filenames: output.filenames, content: output.content, numLines: output.numLines, numMatches: output.numMatches })) catch {
+    return null
+  }
+  if (shown != null && shown.kind == "map") {
+    for (const [key, value] of page) {
+      shown.map.set(key, value)
+    }
+  }
+  return shown
 }

@@ -1,0 +1,33 @@
+function labelForCount(count: int, pluralLabel: string): string {
+  if (count != 1) {
+    return pluralLabel
+  }
+  if (pluralLabel.endsWith("ches") || pluralLabel.endsWith("shes") || pluralLabel.endsWith("sses") || pluralLabel.endsWith("xes") || pluralLabel.endsWith("zes")) {
+    return pluralLabel.slice(0, pluralLabel.length - 2)
+  }
+  return pluralLabel.endsWith("s") ? pluralLabel.slice(0, pluralLabel.length - 1) : pluralLabel
+}
+
+function SearchResultSummary(theme: themeTheme.Theme, count: int, label: string, secondaryCount: int, secondaryLabel: string, body: string, verbose: bool, trailer: string, width: int): string[] {
+  let summary = `Found ${color.bold(`${count}`, theme.text)} ${labelForCount(count, label)}`
+  if (secondaryLabel != "") {
+    summary += ` across ${color.bold(`${secondaryCount}`, theme.text)} ${labelForCount(secondaryCount, secondaryLabel)}`
+  }
+  summary += ToolCardMeta(theme, trailer)
+  if (count > 0 && body != "" && !verbose) {
+    summary += ` ${CtrlOToExpand.CtrlOToExpand(true, false)}`
+  }
+  let rows = MessageResponse.MessageResponse(summary, width, 0)
+  if (verbose && body != "") {
+    for (const line of wrap.plain(body).split("\n")) {
+      for (const piece of wrap.flowed(line == "" ? " " : line, max(1, width - 6))) {
+        rows.push(`      ${piece}`)
+      }
+    }
+  }
+  return rows
+}
+
+function ToolCardMeta(theme: themeTheme.Theme, text: string): string {
+  return text == "" ? "" : color.paint(` \u{b7} ${text}`, theme.inactive)
+}
