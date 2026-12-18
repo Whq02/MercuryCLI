@@ -179,6 +179,7 @@ src/models/sign-in/slot/kilo/signIn.ts -> mercury/models/sign-in/slot/kilo/kiloS
 src/models/sign-in/slot/qwen-portal/signIn.ts -> mercury/models/sign-in/slot/qwen-portal/qwenPortalSignIn.qk
 src/models/sign-in/credentials/credentialEnvSpellings.ts -> mercury/models/sign-in/credentials/credentialEnvSpellings.qk (key hosts' and sign-ins' own variables join when accounts ports them)
 src/models/usage/usageActivity.ts -> mercury/models/usage/usageActivity.qk
+src/models/usage/usageHistory.ts -> mercury/models/usage/usageHistory.qk
 src/models/usage/sessionCost.ts -> mercury/models/usage/sessionCost.qk (NotYet inside)
 src/models/usage/spendCredential.ts -> mercury/models/usage/spendCredential.qk (NotYet inside)
 src/models/catalogue/modelOverrides.ts -> mercury/models/catalogue/modelOverrides.qk (NotYet inside)
