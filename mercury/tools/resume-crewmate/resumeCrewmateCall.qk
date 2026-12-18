@@ -201,6 +201,12 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (input.model != null || input.effort != null) {
     const kept = crew.current(name)
     if (kept != null) {
+      const modelWord = input.model
+      if (modelWord != null) {
+        crewmateModelWord.crewmateModelOverride(modelWord, crew.leadSelector()) catch (e: crewmateModelWord.ModelWordRefused) {
+          return answer(use, false, prompts.resumeUnresumed(named, endedWords(agent.id), e.message, true))
+        }
+      }
       const level = input.effort
       if (level != null && level != "max") {
         const wanted = callModelRouter.resolve(input.model ?? kept.on.selector, "") catch (e: callModelRouter.Refused) {

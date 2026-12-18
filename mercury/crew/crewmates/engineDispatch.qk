@@ -1,0 +1,68 @@
+const ENGINE_DISPATCH_MODELS = ["gpt", "glm", "kimi", "deepseek", "grok", "muse", "compat", "huggingface", "local", "gemini", "openrouter", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+const SIGN_IN_DOORS = ["openai", "zai", "moonshot", "deepseek", "xai", "meta", "huggingface", "gemini", "openrouter", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
+const ENGINE_ID_SHAPES = "gpt-*, glm-*, kimi-*, deepseek-*, grok-*, muse-spark-*, gemini-*, google/*, mistral-*, minimax-*, command-*, qwen3*, qwen-*, compat/*, huggingface/*, local/*, openrouter/*, nous/*, together/*"
+const SIGNED_OUT = regex.compile("^no-(api-key|credential|account):", "")
+
+function routeOfClass(word: string): string {
+  return word == "gpt" ? "openai" : word == "glm" ? "zai" : word == "kimi" ? "moonshot" : word == "grok" ? "xai" : word == "muse" ? "meta" : word == "compat" ? "openai-compat" : word
+}
+
+function isEngineDispatchModel(word: string): bool uses files, shell {
+  return ENGINE_DISPATCH_MODELS.includes(word) && !modelOptions.isProviderDisabled(routeOfClass(word))
+}
+
+function engineProviderOf(modelParam: string): string | null uses files, shell {
+  const word = modelParam.trim()
+  if (word == "") {
+    return null
+  }
+  if (isEngineDispatchModel(word.toLowerCase())) {
+    return routeOfClass(word.toLowerCase())
+  }
+  if (disabledProviders.isModelFromDisabledProvider(word)) {
+    return null
+  }
+  const route = routeLaw.declaredRouteOf(word)
+  return route == null || route == "anthropic" ? null : route
+}
+
+function providerUnavailableRefusal(provider: string, reason: string | null): string {
+  const why = reason ?? "unknown"
+  if (SIGN_IN_DOORS.includes(provider) && regex.test(SIGNED_OUT, why)) {
+    return `Engine provider ${provider} is unavailable (${why}) \u{2014} the operator is not signed in to ${routeLaw.providerDisplayName(provider)}; /logins ${provider} connects it. mercury://models lists the providers that are signed in; never switch to another provider on your own.`
+  }
+  if (provider == "local") {
+    return `Engine provider local is unavailable (${why}) \u{2014} no local server lists a model; start Ollama, LM Studio, vLLM or llama.cpp-server, or set MERCURY_LOCAL_BASE_URL. mercury://models lists what is reachable.`
+  }
+  if (provider == "openai-compat") {
+    return `Engine provider openai-compat is unavailable (${why}) \u{2014} MERCURY_COMPAT_BASE_URL (or the compatProvider config block) configures the endpoint slot. mercury://models lists what is reachable.`
+  }
+  return `Engine provider ${provider} is unavailable (${why}). /health ROUTER names the fix; mercury://models lists the providers that are signed in.`
+}
+
+function providerRefusal(provider: string): string | null uses files, shell, secrets {
+  const entry = modelRegistry.buildProviderSnapshot().find(each => each.id == provider)
+  if (entry != null && entry.available) {
+    return null
+  }
+  return providerUnavailableRefusal(provider, entry?.reason)
+}
+
+function unrecognisedModelWordRefusal(model: string): string | null uses files, shell {
+  const word = model.trim()
+  if (word == "") {
+    return null
+  }
+  const lowered = word.toLowerCase()
+  if (isEngineDispatchModel(lowered) || engineProviderOf(word) != null) {
+    return null
+  }
+  if (modelFamilies.isModelFamilyWord(lowered) || (!modelOptions.isProviderDisabled("anthropic") && modelAliases.isModelAlias(lowered))) {
+    return null
+  }
+  const verdict = idSpaces.recognizeModelId(engineModel.parseUserSpecifiedModel(word))
+  if (verdict.kind != "unrecognised" && verdict.kind != "carrier-shaped" && !modelOptions.isProviderDisabled(verdict.route)) {
+    return null
+  }
+  return `model '${word}' names no model: no provider family declares it. Pass a family word (${modelFamilies.modelFamilyWords().join(" \u{b7} ")}), a first-party alias, an exact id of a listed row, or an engine id (${ENGINE_ID_SHAPES}). mercury://models lists the providers the operator is signed into and the models each reaches. ${modelLookup.MODEL_LOOKUP_LADDER}`
+}

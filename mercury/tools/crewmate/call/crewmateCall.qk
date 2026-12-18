@@ -117,7 +117,13 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     fail tools.Refused { why: prompts.crewmateFanoutRefused(runningAgents, fanout.cap, fanout.source == "env" ? "MERCURY_AGENT_FANOUT_CAP" : "Crewmates at once in /config") }
   }
   const leadModel = crew.leadSelector()
-  const asked = input.model ?? ""
+  const typedModel = input.model ?? ""
+  let asked = ""
+  if (typedModel.trim() != "") {
+    asked = crewmateModelWord.crewmateModelOverride(typedModel, leadModel) catch (e: crewmateModelWord.ModelWordRefused) {
+      fail tools.Refused { why: e.message }
+    }
+  }
   const own = definition.model ?? crewmateDefaults.defaultCrewmateModel() ?? crewmateModel.INHERIT
   const wanted = input.effort ?? definition.effort ?? crewmateDefaults.defaultCrewmateEffort()
   const on = callModelRouter.open(asked != "" ? asked : own != crewmateModel.INHERIT ? crewmateModel.getCrewmateModel(own, leadModel, "", null) : target.family == "local" ? localfamily.name(target) : leadModel, wanted) catch (e: callModelRouter.Refused) {
