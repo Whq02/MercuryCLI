@@ -1334,6 +1334,11 @@ const TURN_ASK_NOTE = "The operator's message that opened the turn in flight fol
 
 function foldTranscriptNote(historyDir: string, transcript: string): string { return `When a precise artifact from before the turnover matters \u{2014} an exact snippet, an error text, something you wrote \u{2014} the complete transcript is on disk: the parts before each turnover in ${historyDir}, the live part at ${transcript}` }
 
+const FOLDED_WORK_HEADING = "## Folded work (deterministic \u{2014} from the fold's receipts, not summarized)"
+function foldedWorkTotals(turns: int, toolWords: string, failures: int): string { return `Operator turns folded: ${turns} \u{b7} tool calls: ${toolWords} \u{b7} failed tool calls: ${failures}` }
+function foldedWorkMore(more: int): string { return ` \u{2026}+${more} more` }
+function foldedWorkPart(words: string): string { return `Folded part of a turn that continues below: ${words}` }
+function foldedWorkFiles(shown: string, more: int): string { return `Files the folded tools touched (re-READ on demand \u{2014} contents not carried): ${shown}${more > 0 ? foldedWorkMore(more) : ""}` }
 const PRESERVED_TURNS = "The most recent messages of the conversation are preserved verbatim after this summary."
 
 const NEWEST_MESSAGE_HAS_THE_FLOOR = "The operator's newest message follows below, after the preserved messages: it was sent after everything above and it has the floor. Answer it first and in full; carry the task in flight on only afterwards, and only if that message does not change it. No acknowledgement of the summary, no recap of what was happening."

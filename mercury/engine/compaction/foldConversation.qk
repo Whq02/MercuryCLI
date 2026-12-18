@@ -125,7 +125,8 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const stamps = history.slice(start, cut).filter(turn => turn.at != null).map(turn => entryPage.stampLocal(input.zone, turn.at ?? 0))
   const from = stamps.length > 0 ? stamps[0] : ""
   const to = stamps.length > 0 ? stamps[stamps.length - 1] : ""
-  const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry }]
+  const prior = input.entries.length > 0 ? input.entries[input.entries.length - 1].work ?? null : null
+  const entries: foldEntries.Entry[] = [{ from, to, text: parts.entry, work: foldEntries.foldedWorkOf(history, start, cut, prior) }]
   const carriedAsk = turnAsk.turnAskRows(ask, cut)
   const closed = foldEntries.closing(landed.keep > 0, newestMessageFollows, input.auto || overflow != null, input.seat)
   let replaced: Map<string, string> = new Map()
