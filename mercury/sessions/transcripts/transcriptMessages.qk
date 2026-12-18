@@ -58,8 +58,8 @@ function message(role: string, content: json.Value): Map<string, json.Value> {
   return m
 }
 
-function userEntry(mut chain: Chain, at: int | null, content: json.Value, extra: Map<string, json.Value>) : Map<string, json.Value> uses random {
-  let entry = annotated(chain, at, mint(), extra)
+function userEntry(mut chain: Chain, at: int | null, content: json.Value, extra: Map<string, json.Value>, row: string | null) : Map<string, json.Value> uses random {
+  let entry = annotated(chain, at, row ?? mint(), extra)
   entry.set("type", "user")
   entry.set("message", value(message("user", content)))
   return entry
@@ -189,7 +189,7 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
         calls = true
     }
   }
-  const uuid = mint()
+  const uuid = turn.row ?? mint()
   let m: Map<string, json.Value> = new Map()
   m.set("id", turn.id ?? `msg_${uuid}`)
   m.set("type", "message")
@@ -230,7 +230,7 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   return entry
 }
 
-function said(mut chain: Chain, at: int | null, blocks: json.Value[], mut out: Map<string, json.Value>[], origin: json.Value, mut id: string) uses random {
+function said(mut chain: Chain, at: int | null, blocks: json.Value[], mut out: Map<string, json.Value>[], origin: json.Value, mut id: string, row: string) uses random {
   if (blocks.length == 0) {
     return
   }
@@ -240,14 +240,14 @@ function said(mut chain: Chain, at: int | null, blocks: json.Value[], mut out: M
   if (origin != null) {
     extra.set("origin", origin)
   }
-  let entry = annotated(chain, at, id == "" ? mint() : id, extra)
+  let entry = annotated(chain, at, row != "" ? row : id != "" ? id : mint(), extra)
   id = ""
   entry.set("type", "user")
   entry.set("message", value(message("user", only && first != null ? first.get("text") : entryCodec.list(blocks))))
   out.push(entry)
 }
 
-function attachmentEntry(mut chain: Chain, at: int | null, kind: string, text: string, fields: json.Value): Map<string, json.Value> uses random {
+function attachmentEntry(mut chain: Chain, at: int | null, kind: string, text: string, fields: json.Value, row: string | null): Map<string, json.Value> uses random {
   let own: Map<string, json.Value> = new Map()
   own.set("text", text)
   let attachment: Map<string, json.Value> = new Map()
@@ -262,17 +262,17 @@ function attachmentEntry(mut chain: Chain, at: int | null, kind: string, text: s
       }
     }
   }
-  let entry = annotated(chain, at, mint(), new Map())
+  let entry = annotated(chain, at, row ?? mint(), new Map())
   entry.set("type", "attachment")
   entry.set("attachment", value(attachment))
   entry.set("quicksilver", value(own))
   return entry
 }
 
-function metaEntry(mut chain: Chain, at: int | null, text: string, kind: string): Map<string, json.Value> uses random {
+function metaEntry(mut chain: Chain, at: int | null, text: string, kind: string, row: string | null): Map<string, json.Value> uses random {
   let extra: Map<string, json.Value> = new Map()
   extra.set("isMeta", true)
-  let entry = userEntry(chain, at, text, extra)
+  let entry = userEntry(chain, at, text, extra, row)
   if (kind != "") {
     let own: Map<string, json.Value> = new Map()
     own.set("attachment", kind)
@@ -298,9 +298,9 @@ function systemEntry(mut chain: Chain, at: int | null, content: string, asWritte
 function commandEntries(mut chain: Chain, at: int, echo: string, echoed: "user" | "system", said: string, answered: "user" | "system", caveat: bool, asWritten: bool): Map<string, json.Value>[] uses random {
   let out: Map<string, json.Value>[] = []
   if (caveat) {
-    out.push(metaEntry(chain, at, factories.tagged(messageTags.LOCAL_COMMAND_CAVEAT_TAG, prompts.LOCAL_COMMAND_CAVEAT), ""))
+    out.push(metaEntry(chain, at, factories.tagged(messageTags.LOCAL_COMMAND_CAVEAT_TAG, prompts.LOCAL_COMMAND_CAVEAT), "", null))
   }
-  out.push(echoed == "system" ? systemEntry(chain, at, echo, true) : userEntry(chain, at, echo, new Map()))
+  out.push(echoed == "system" ? systemEntry(chain, at, echo, true) : userEntry(chain, at, echo, new Map(), null))
   if (answered == "system") {
     out.push(systemEntry(chain, at, said, asWritten))
   } else {
@@ -308,7 +308,7 @@ function commandEntries(mut chain: Chain, at: int, echo: string, echoed: "user" 
     if (asWritten) {
       extra.set("asWritten", true)
     }
-    out.push(userEntry(chain, at, said, extra))
+    out.push(userEntry(chain, at, said, extra, null))
   }
   return out
 }
@@ -323,6 +323,7 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
   let id = turn.id ?? ""
   let out: Map<string, json.Value>[] = []
   let blocks: json.Value[] = []
+  let row = ""
   let attached: dialog.Part[] = []
   for (const part of turn.parts) {
     if (part.kind == "text") {
@@ -333,18 +334,25 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       if (kind == "user_context" || (kind != "" && part.fields != null)) {
         attached.push(part)
       } else if (kind != "" || (part.meta ?? false)) {
-        said(chain, at, blocks, out, turn.origin, id)
+        said(chain, at, blocks, out, turn.origin, id, row)
         blocks = []
-        out.push(metaEntry(chain, at, part.text, kind))
+        out.push(metaEntry(chain, at, part.text, kind, part.row ?? null))
       } else {
+        if (blocks.length > 0 && part.row != null && part.row != row) {
+          said(chain, at, blocks, out, turn.origin, id, row)
+          blocks = []
+        }
+        row = blocks.length == 0 ? part.row ?? "" : row
         blocks.push(textBlock(part.text))
       }
     } else if (part.kind == "image") {
+      row = blocks.length == 0 ? part.row ?? "" : row
       blocks.push(imageBlock(part.media, part.data))
     } else if (part.kind == "document") {
+      row = blocks.length == 0 ? part.row ?? "" : row
       blocks.push(mediaBlock("document", part.media, part.data))
     } else if (part.kind == "result") {
-      said(chain, at, blocks, out, turn.origin, id)
+      said(chain, at, blocks, out, turn.origin, id, row)
       blocks = []
       let extra: Map<string, json.Value> = new Map()
       const shaped = part.toolUseResult
@@ -356,16 +364,16 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       for (const hook of hooks.filter(each => each.event != "tool.after")) {
         out.push(hookEntry(chain, at, part.id, hook))
       }
-      out.push(userEntry(chain, at, entryCodec.list([resultBlock(part)]), extra))
+      out.push(userEntry(chain, at, entryCodec.list([resultBlock(part)]), extra, part.row ?? null))
       for (const hook of hooks.filter(each => each.event == "tool.after")) {
         out.push(hookEntry(chain, at, part.id, hook))
       }
     }
   }
-  said(chain, at, blocks, out, turn.origin, id)
+  said(chain, at, blocks, out, turn.origin, id, row)
   for (const part of attached) {
     if (part.kind == "text") {
-      out.push(attachmentEntry(chain, at, part.attachment ?? "", part.text, part.fields))
+      out.push(attachmentEntry(chain, at, part.attachment ?? "", part.text, part.fields, part.row ?? null))
     }
   }
   return out
@@ -379,7 +387,7 @@ function hookEntry(mut chain: Chain, at: int | null, callId: string, hook: dialo
   attachment.set("name", hook.name)
   attachment.set("words", hook.words)
   attachment.set("callId", callId)
-  let entry = annotated(chain, at, mint(), new Map())
+  let entry = annotated(chain, at, hook.row ?? mint(), new Map())
   entry.set("type", "attachment")
   entry.set("attachment", value(attachment))
   const notice = hook.notice
@@ -630,7 +638,7 @@ function hookOf(row: Map<string, json.Value>): dialog.HookRow {
   const own = entryCodec.object(row.get("quicksilver"))
   const kept: string | null = own == null ? null : entryCodec.string(own.get("text"))
   const notice = kept ?? attachmentText.attachmentPart("hook", attachment)
-  let hook: dialog.HookRow = { outcome: wirecore.text(attachment, "outcome"), event: wirecore.text(attachment, "event"), name: wirecore.text(attachment, "name"), words: wirecore.text(attachment, "words") }
+  let hook: dialog.HookRow = { outcome: wirecore.text(attachment, "outcome"), event: wirecore.text(attachment, "event"), name: wirecore.text(attachment, "name"), words: wirecore.text(attachment, "words"), row: rowGraph.uuidOf(row) }
   if (notice != null) {
     hook.notice = notice
   }
@@ -726,6 +734,9 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
       continue
     }
     const role = kind == "assistant" ? "assistant" : "user"
+    if (role == "user") {
+      parts = parts.map(part => rowed(part, rowGraph.uuidOf(row)))
+    }
     const id = rowGraph.messageIdOf(row)
     const at = stamp(row)
     const usage = kind == "assistant" ? usageOf(row) : null
@@ -754,6 +765,7 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
         turn.apiError = true
       }
       if (role == "assistant") {
+        turn.row = rowGraph.uuidOf(row)
         const message = rowGraph.messageOf(row)
         const stop = entryCodec.string(message.get("stop_reason"))
         const model = entryCodec.string(message.get("model"))
@@ -780,6 +792,133 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
     lastId = role == "assistant" ? id : ""
   }
   return turns
+}
+
+function rowed(part: dialog.Part, row: string): dialog.Part {
+  let each = part
+  if (each.kind == "text" || each.kind == "result" || each.kind == "image" || each.kind == "document") {
+    each.row = row
+  }
+  return each
+}
+
+function rowOf(part: dialog.Part): string | null {
+  return part.kind == "text" || part.kind == "result" || part.kind == "image" || part.kind == "document" ? part.row ?? null : null
+}
+
+function lacksRows(turn: dialog.Turn): bool {
+  if (turn.role == "assistant") {
+    return turn.row == null
+  }
+  for (const part of turn.parts) {
+    if (part.kind == "text" && part.attachment == "operator_rules") {
+      continue
+    }
+    if (part.kind != "thinking" && part.kind != "call" && rowOf(part) == null) {
+      return true
+    }
+    if (part.kind == "result" && (part.hooks ?? []).some(hook => hook.row == null)) {
+      return true
+    }
+  }
+  return false
+}
+
+function withRows(turn: dialog.Turn): dialog.Turn uses random {
+  if (!lacksRows(turn)) {
+    return turn
+  }
+  if (turn.role == "assistant") {
+    return { ...turn, row: mint() }
+  }
+  let id = turn.id ?? ""
+  let group = ""
+  let parts: dialog.Part[] = []
+  for (const part of turn.parts) {
+    let each = part
+    if (each.kind == "result") {
+      group = ""
+      each.row = each.row ?? mint()
+      const hooks = each.hooks
+      if (hooks != null) {
+        let kept: dialog.HookRow[] = []
+        for (const hook of hooks) {
+          kept.push({ ...hook, row: hook.row ?? mint() })
+        }
+        each.hooks = kept
+      }
+    } else if (each.kind == "text" && each.attachment == "operator_rules") {
+      parts.push(each)
+      continue
+    } else if (each.kind == "text" && ((each.attachment ?? "") != "" || (each.meta ?? false))) {
+      if (!(each.attachment == "user_context" || ((each.attachment ?? "") != "" && each.fields != null))) {
+        group = ""
+      }
+      each.row = each.row ?? mint()
+    } else if (each.kind == "text") {
+      const own = each.row
+      if (group == "" || (own != null && own != group)) {
+        group = own ?? (id != "" ? id : mint())
+        id = ""
+      }
+      each.row = group
+    } else if (each.kind == "image" || each.kind == "document") {
+      if (group == "") {
+        group = each.row ?? (id != "" ? id : mint())
+        id = ""
+      }
+      each.row = group
+    }
+    parts.push(each)
+  }
+  return { ...turn, parts }
+}
+
+function ensureRows(mut history: dialog.Turn[]) uses random {
+  for (let i = 0; i < history.length; i += 1) {
+    if (lacksRows(history[i])) {
+      history[i] = withRows(history[i])
+    }
+  }
+}
+
+function derived(row: string, salt: string): string {
+  const hex = hash.sha256Hex(`${row}:${salt}`)
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
+}
+
+function rekeyedPart(part: dialog.Part, salt: string): dialog.Part {
+  let each = part
+  if (each.kind == "text" || each.kind == "image" || each.kind == "document") {
+    const row = each.row
+    if (row != null) {
+      each.row = derived(row, salt)
+    }
+  } else if (each.kind == "result") {
+    const row = each.row
+    if (row != null) {
+      each.row = derived(row, salt)
+    }
+    const hooks = each.hooks
+    if (hooks != null) {
+      let kept: dialog.HookRow[] = []
+      for (const hook of hooks) {
+        const was = hook.row
+        kept.push(was == null ? hook : { ...hook, row: derived(was, salt) })
+      }
+      each.hooks = kept
+    }
+  }
+  return each
+}
+
+function rekeyed(turn: dialog.Turn, salt: string): dialog.Turn {
+  const row = turn.row
+  let out: dialog.Turn = { ...turn, parts: turn.parts.map(part => rekeyedPart(part, salt)) }
+  if (row != null) {
+    out.row = derived(row, salt)
+  }
+  return out
 }
 
 function prompt(row: Map<string, json.Value>): bool {

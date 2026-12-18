@@ -71,6 +71,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     rules: past.rules,
     asked: past.asked,
     openerAt: -1,
+    ledger: past.ledger,
     instructions: args,
     auto: false,
     refold: { isRefold: false, turnsSincePreviousFold: -1, autoFoldThreshold: ceiling, previousFoldTurnId: "", mustShrink: true },

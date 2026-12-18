@@ -59,6 +59,7 @@ type Asking = {
   rules: operatorRules.Rule[],
   asked: transcriptReader.Asked[],
   openerAt: int,
+  ledger: foldLedger.FoldLedger | null,
   zone: localtime.Zone,
   nonInteractive: bool,
   turnCounter: int | null
@@ -195,6 +196,7 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
       rules: a.rules,
       asked: a.asked,
       openerAt: a.openerAt,
+      ledger: a.ledger,
       instructions: "",
       auto: true,
       refold,

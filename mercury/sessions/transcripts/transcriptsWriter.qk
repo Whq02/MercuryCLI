@@ -369,11 +369,18 @@ function folds(text: string, line: string, mut tail: Tail, now: int, mut out: st
   boundary.set("content", "Conversation compacted")
   boundary.set("isMeta", false)
   boundary.set("timestamp", transcriptMessages.iso(now))
-  const uuid = transcriptMessages.mint()
+  let own = entryCodec.object(json.parse(line)) ?? new Map()
+  const ledger = own.get("ledger")
+  if (ledger != null) {
+    compact.set("ledger", ledger)
+    own.delete("ledger")
+  }
+  const kept = note.ledger
+  const uuid = kept == null ? transcriptMessages.mint() : kept.boundary
   boundary.set("uuid", uuid)
   boundary.set("level", "info")
   boundary.set("compactMetadata", entryCodec.value(compact))
-  boundary.set("quicksilver", json.parse(line))
+  boundary.set("quicksilver", entryCodec.value(own))
   boundary.set("cwd", processState.getOriginalCwd())
   boundary.set("sessionId", tail.sessionId)
   boundary.set("version", requestHeaders.VERSION)
@@ -567,6 +574,10 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     if (stop != null) {
       text("stop", stop, out)
     }
+    const row = turns[i].row
+    if (row != null) {
+      text("row", row, out)
+    }
     if (turns[i].apiError == true) {
       out.push(",\"apiError\":true")
     }
@@ -618,6 +629,10 @@ function parts(given: dialog.Part[], mut out: string[]) {
           out.push(",\"fields\":")
           out.push(json.stringify(fields))
         }
+        const row = p.row
+        if (row != null) {
+          text("row", row, out)
+        }
       case "thinking":
         text("id", p.id, out)
         text("binding", p.binding, out)
@@ -655,9 +670,17 @@ function parts(given: dialog.Part[], mut out: string[]) {
           out.push(",\"hooks\":")
           out.push(json.stringify(hooks))
         }
+        const row = p.row
+        if (row != null) {
+          text("row", row, out)
+        }
       case "image", "document":
         text("media", p.media, out)
         text("data", p.data, out)
+        const row = p.row
+        if (row != null) {
+          text("row", row, out)
+        }
     }
     out.push("}")
   }

@@ -37,3 +37,12 @@ function collectPreservedReadPaths(preserved: dialog.Turn[], resultIds: string[]
   }
   return paths
 }
+
+function assembleAttachments(seat: string): dialog.Part[] uses files, shell, random {
+  let attached: dialog.Part[] = []
+  const roster = agentRoster.agentRosterText(seat)
+  if (roster != "") {
+    attached.push({ kind: "text", id: "", text: roster, meta: true, attachment: "agent_roster", row: transcriptMessages.mint() })
+  }
+  return attached
+}

@@ -15,7 +15,8 @@ type FoldResult = {
   entries: foldEntries.Entry[],
   now: string,
   history: dialog.Turn[],
-  roster: string,
+  attached: dialog.Part[],
+  ledger: foldLedger.FoldLedger,
   preFoldTokenCount: int,
   truePostFoldTokenCount: int
 }
@@ -42,9 +43,12 @@ function foldNote(at: int, result: FoldResult): string {
   }
   out.push("]")
   transcriptsWriter.text("who", facts.who, out)
-  if (result.roster != "") {
-    transcriptsWriter.text("roster", result.roster, out)
+  if (result.attached.length > 0) {
+    out.push(",\"attached\":[")
+    transcriptsWriter.parts(result.attached, out)
+    out.push("]")
   }
+  out.push(`,"ledger":${json.stringify(result.ledger)}`)
   const work = result.entries.length > 0 ? result.entries[result.entries.length - 1].work : null
   if (work != null) {
     out.push(`,"work":${json.stringify(work)}`)
@@ -65,13 +69,15 @@ function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note)
   for (const each of note.results ?? []) {
     replaced.set(each.id, each.text)
   }
-  const tail = verbatimTail.withFoldedResults(past.history.slice(max(0, past.history.length - note.kept)), replaced).map(turn => verbatimTail.carried(turn))
+  const ledger = note.ledger ?? null
+  const tail = verbatimTail.withFoldedResults(past.history.slice(max(0, past.history.length - note.kept)), replaced).map(turn => ledger == null ? verbatimTail.carried(turn) : transcriptMessages.rekeyed(verbatimTail.carried(turn), ledger.boundary))
+  past.ledger = ledger
   const parts = foldEntries.split(note.summary)
   past.entries = [{ from: note.from ?? "", to: note.to ?? "", text: parts.entry, work: note.work }]
   if (parts.now != "") {
     past.now = parts.now
   }
   past.closes = note.closes ?? ""
-  past.history = [foldConversation.recapTurn(past.entries, past.now, past.closes, note.ask ?? [], note.at), ...tail, ...agentRoster.rosterTurns(note.roster ?? "", note.at)]
+  past.history = [foldConversation.recapTurn(past.entries, past.now, past.closes, note.ask ?? [], note.at, ledger), ...tail, ...foldConversation.attachedTurns(note.attached ?? [], note.at)]
   past.fold = { rounds: note.rounds ?? 0, tail: note.tail ?? 0, budget: note.budget ?? 0, reason: note.reason ?? "", before: note.before ?? 0, after: note.after ?? -1, trigger: note.trigger ?? "manual", folded: (note.results ?? []).length, turnAsk: (note.ask ?? []).length > 0, who: note.who ?? "" }
 }
