@@ -147,6 +147,10 @@ function readlink(h: int, path: int): int {
   return named
 }
 
+function symlink(h: int, target: int, path: int): int {
+  return retrying(0x24010a, target, HERE, path, 0)
+}
+
 function setTimes(h: int, path: int, accessed: int, modified: int): int {
   const cell = rt_heap.alloc(h, 32)
   store(cell, accessed / 1000000000)

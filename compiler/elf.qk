@@ -112,7 +112,7 @@ function output(p: schema.Piece, mut writes: Span[]): int | null {
           return null
         }
         const code = ilist.value(p, stack[1])
-        const operation = code & 63
+        const operation = code & layout.OPERATION
         const name = ilist.text(p, word)
         const text = ilist.text(p, stack[2])
         if (name == "rt_stream.line" && n == 3) {
