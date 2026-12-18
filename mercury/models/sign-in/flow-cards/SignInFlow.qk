@@ -34,7 +34,13 @@ type Wanted = { way: string, id: string, name: string, key: string, plan: string
 
 type Shot = {
   opened: string, receipt: string, level: string, name: string, id: string, filter: string, searching: bool, cursor: int, offset: int, leg: int, way: string,
-  lines: string[], typed: string, note: string, running: bool, status: int, states: Map<string, string>, slots: signin.Slot[], regionLine: string
+  lines: string[], typed: string, note: string, running: bool, status: int, states: Map<string, string>, slots: signin.Slot[], regionLine: string, arms: string[][]
+}
+
+let legRows: Map<string, string[][]> = new Map()
+
+door function legged(name: string, rows: string[][]) {
+  legRows.set(name, rows)
 }
 
 let flow: Flow = {
@@ -324,7 +330,7 @@ door function shot(): Shot {
   const masked = flow.level == "key" || (flow.level == "card" && flow.id == "anthropic")
   return {
     opened: flow.opened, receipt: flow.receipt, level: flow.level, name: flow.name, id: flow.id, filter: flow.filter, searching: flow.searching, cursor: flow.cursor, offset: flow.offset, leg: flow.leg, way: flow.way,
-    lines: [...flow.lines], typed: masked ? maskLine(flow.field) : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states, slots: flow.slots.get(flow.id) ?? [], regionLine: flow.regionLine
+    lines: [...flow.lines], typed: masked ? maskLine(flow.field) : flow.field, note: flow.note, running: flow.running || flow.pending != "", status: flow.status, states: flow.states, slots: flow.slots.get(flow.id) ?? [], regionLine: flow.regionLine, arms: legRows.get(flow.name) ?? armsOf(flow.name)
   }
 }
 
@@ -417,13 +423,17 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
     return { position: 0 }
   }
   if (flow.level == "legs") {
-    const arms = armsOf(flow.name)
+    const arms = legRows.get(flow.name) ?? armsOf(flow.name)
     if (key.name == "escape") {
       flow = { ...flow, level: "idle", note: "" }
       return { position: 0 }
     }
     if (key.name == "enter") {
       const way = arms[max(0, min(flow.leg, arms.length - 1))][1]
+      if (way == metaLogin.META_ACTIVATE_MUSE || way == metaLogin.META_ACTIVATE_KEY) {
+        flow = { ...flow, pending: "switch", way, note: "" }
+        return { position: 0, run: START_LINE }
+      }
       const missing = ported(flow.name, way)
       if (missing != "") {
         flow.note = missing
@@ -735,7 +745,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
   }
   if (view.level == "legs") {
     const card = loginFamilyRows.cardOf(view.name)
-    const arms = armsOf(view.name)
+    const arms = view.arms
     const pad = card?.pickIntro != null ? " " : ""
     rows.push(card?.pickIntro != null ? pad + color.bold(card?.pickTitle ?? title, tok.accent) : color.paint(card?.pickTitle ?? title, tok.textPrimary))
     rows.push("")
@@ -748,7 +758,11 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
       }
     }
     for (let i = 0; i < arms.length; i += 1) {
-      rows.push(clickable(pad + chosen(`${i + 1}. ${arms[i][0]}`, i == view.leg, tok), i))
+      const parts = wrap.lines(`${i + 1}. ${arms[i][0]}`, max(1, inner - 4))
+      rows.push(clickable(pad + chosen(parts[0].trimEnd(), i == view.leg, tok), i))
+      for (const part of parts.slice(1)) {
+        rows.push(clickable(pad + "  " + color.paint(part.trimEnd(), i == view.leg ? tok.textPrimary : tok.textSecondary), i))
+      }
     }
     if (view.note != "") {
       rows.push("")
@@ -801,7 +815,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     said.push(color.paint(CONTINUE, tok.textMuted))
     return { rows: said.slice(max(0, said.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
   }
-  const spaced = view.way == "device" && view.id == "nous"
+  const spaced = view.way == "device" && (view.id == "nous" || view.id == "meta")
   const coded = view.way == "device" && (view.id == "moonshot" || view.id == "huggingface")
   const cardPad = view.id == "moonshot" || coded || spaced ? " " : ""
   for (const said of view.lines) {
@@ -810,7 +824,7 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     } else if (spaced && said == view.lines[0]) {
       rows.push(cardPad + color.bold(wrap.clip(said, inner - 2, "\u{2026}"), tok.accent))
     } else {
-      wrapped(rows, said, inner - cardPad.length, cardPad, spaced ? tok.textPrimary : said.startsWith("https://") || said.startsWith("http://") ? tok.info : tok.textSecondary)
+      wrapped(rows, said, inner - cardPad.length, cardPad, spaced && view.id == "nous" ? tok.textPrimary : said.startsWith("https://") || said.startsWith("http://") ? tok.info : tok.textSecondary)
     }
   }
   if (spaced) {

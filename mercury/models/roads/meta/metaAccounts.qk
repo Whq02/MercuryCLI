@@ -1,0 +1,339 @@
+const MUSE_CODE_OAUTH_CLIENT_ID = "1031625952748946"
+const META_API_VERSION = "1.0.0"
+const META_DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+const META_AUTH_FILE_NAME = ".meta-auth.json"
+const META_EXCHANGE_TIMEOUT_MS = 20000
+const META_DEFAULT_INTERVAL_SEC = 5
+const META_ENV_KEYS = ["MODEL_API_KEY", "META_API_KEY"]
+const MUSE_KEY = "meta-muse"
+const MUSE_ACCESS = "meta-muse-access"
+const PREFERS_KEY = "meta-prefers-key"
+const PREFERRED = "api-key-preferred"
+const MUSE_CODE_LABEL = "Muse Code sign-in"
+const MUSE_AUTH_REMEDY = "the Muse Code key was refused \u{2014} /logins signs in with Meta again."
+const MUSE_BILLING_REMEDY = "check your Muse Code subscription plan, or /logins meta signs in with Meta again."
+const NUMERIC = regex.compile("^\\d+(?:\\.\\d+)?$", "")
+
+type MetaUsageWindowRecord = { usedPercent?: float, resetsAtMs?: int, windowDurationMins?: float }
+
+type MetaSubsUsageRecord = { window?: MetaUsageWindowRecord, weekly?: MetaUsageWindowRecord }
+
+type MetaMuseCodeFacts = { userId?: string, email?: string, tierId?: string, tierName?: string, usage?: MetaSubsUsageRecord, observedAtMs: int }
+
+type MetaAuthFile = { version: int, museCode?: MetaMuseCodeFacts }
+
+type MetaDeviceAuthStart = { deviceCode: string, userCode: string, verificationUri: string, verificationUriComplete: string, intervalSec: int, expiresAtMs: int }
+
+type Started = { start: MetaDeviceAuthStart | null, error: string }
+
+type MetaDevicePollResult = { state: "authorized", accessToken: string } | { state: "pending" } | { state: "slow-down" } | { state: "denied", code: string, description: string } | { state: "unreachable", message: string }
+
+type MuseCodeKey = { apiKey?: string, userId?: string, email?: string, isSubsActive?: bool, tierId?: string, tierName?: string, usage?: MetaSubsUsageRecord, requirePayment: bool, actionUrl?: string, message?: string, observedAtMs: int }
+
+type MuseCodeKeyExchangeResult = { state: "ok", key: MuseCodeKey } | { state: "refused", status: int, message: string } | { state: "unreachable", message: string }
+
+type Posted = { status: int, body: json.Value, error: string }
+
+type Row = { env: string, held: bool, saved: bool, keyPreferred: bool }
+
+function stripped(base: string): string {
+  let out = base
+  while (out.endsWith("/")) {
+    out = out.slice(0, out.length - 1)
+  }
+  return out
+}
+
+function hostOf(standing: string): string uses shell {
+  const pinned = (flagRegistry.flagEnv("MERCURY_META_API_BASE") ?? "").trim()
+  if (pinned == "") {
+    return standing
+  }
+  const base = stripped(pinned)
+  return stripped(base.endsWith("/v1") ? base.slice(0, base.length - 3) : base)
+}
+
+function metaDeviceAuthUrl(): string uses shell {
+  return `${hostOf("https://auth.meta.com")}/oidc/device/authorization/`
+}
+
+function metaDeviceTokenUrl(): string uses shell {
+  return `${hostOf("https://auth.meta.com")}/oidc/device/token/`
+}
+
+function metaMuseCodeKeyUrl(): string uses shell {
+  return `${hostOf("https://api.meta.ai")}/muse-code/key`
+}
+
+function metaAuthPathForDisplay(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? ".", META_AUTH_FILE_NAME)
+}
+
+function readAuthFile(): MetaAuthFile uses files, shell {
+  try {
+    const file: MetaAuthFile = json.parse(files.read(metaAuthPathForDisplay()))
+    return file
+  } catch {
+    return { version: 1 }
+  }
+}
+
+function writeAuthFile(file: MetaAuthFile): bool uses files, shell {
+  const record: MetaAuthFile = { ...file, version: 1 }
+  try {
+    signInLedger.publishSignInRecord(metaAuthPathForDisplay(), `${json.stringify(record)}\n`)
+  } catch (e: Denied | NotFound) {
+    return false
+  }
+  signInLedger.noteCredentialChange()
+  catalogueEpoch.bumpCatalogueEpoch()
+  return true
+}
+
+function scaled(value: float): int | null {
+  if (Number.isNaN(value) || value <= 0.0) {
+    return null
+  }
+  return value < 100000000000.0 ? Math.round(value * 1000.0) : Math.round(value)
+}
+
+function parseMetaResetAtMs(value: json.Value): int | null {
+  if (value != null && value.kind == "string") {
+    const trimmed = value.string.trim()
+    if (trimmed == "") {
+      return null
+    }
+    if (regex.test(NUMERIC, trimmed)) {
+      const numeric = parseNumber(trimmed)
+      if (numeric != null && scaled(numeric) != null) {
+        return scaled(numeric)
+      }
+    }
+    const parsed = dates.parse(trimmed) catch {
+      return null
+    }
+    return parsed > 0 ? parsed : null
+  }
+  const stated = catalogueBody.amount(value)
+  return stated == null ? null : scaled(stated)
+}
+
+function decodeWindowRecord(raw: json.Value): MetaUsageWindowRecord | null {
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  const hundred: float = 100
+  const zero: float = 0
+  const used = catalogueBody.amount(wirecore.at(raw, "used_percent") ?? wirecore.at(raw, "usedPercent"))
+  const usedPercent = used == null || Number.isNaN(used) ? null : min(hundred, max(zero, used))
+  const resetsAtMs = parseMetaResetAtMs(wirecore.at(raw, "resets_at") ?? wirecore.at(raw, "resetsAtMs"))
+  const mins = catalogueBody.amount(wirecore.at(raw, "window_duration_mins") ?? wirecore.at(raw, "windowDurationMins"))
+  const windowDurationMins = mins != null && !Number.isNaN(mins) && mins > 0.0 ? mins : null
+  if (usedPercent == null && resetsAtMs == null && windowDurationMins == null) {
+    return null
+  }
+  return { usedPercent, resetsAtMs, windowDurationMins }
+}
+
+function decodeMetaSubsUsage(raw: json.Value): MetaSubsUsageRecord | null {
+  if (raw == null || raw.kind != "map") {
+    return null
+  }
+  const window = decodeWindowRecord(wirecore.at(raw, "window"))
+  const weekly = decodeWindowRecord(wirecore.at(raw, "weekly"))
+  return window == null && weekly == null ? null : { window, weekly }
+}
+
+door function row(): Row uses secrets {
+  try {
+    let env = ""
+    for (const name of META_ENV_KEYS) {
+      if (env == "" && (secrets.env(name) ?? "").trim() != "") {
+        env = name
+      }
+    }
+    return { env, held: secrets.get(MUSE_KEY) != null && secrets.get(MUSE_ACCESS) != null, saved: secrets.get("meta") != null, keyPreferred: secrets.get(PREFERS_KEY) != null }
+  } catch {
+    return { env: "", held: false, saved: false, keyPreferred: false }
+  }
+}
+
+function connected(): bool uses secrets {
+  return row().held
+}
+
+function wins(): bool uses secrets {
+  const stored = row()
+  return stored.held && !(stored.keyPreferred && (stored.env != "" || stored.saved))
+}
+
+function museRemedy(): compatChatCallModel.Remedy | null uses secrets {
+  return wins() ? { auth: MUSE_AUTH_REMEDY, billing: MUSE_BILLING_REMEDY } : null
+}
+
+door function museKey(): string | null uses secrets {
+  try {
+    const key = secrets.get(MUSE_KEY)
+    if (key == null || secrets.get(MUSE_ACCESS) == null) {
+      return null
+    }
+    if (secrets.get(PREFERS_KEY) != null) {
+      for (const name of META_ENV_KEYS) {
+        if ((secrets.env(name) ?? "").trim() != "") {
+          return null
+        }
+      }
+      if (secrets.get("meta") != null) {
+        return null
+      }
+    }
+    return key
+  } catch {
+    return null
+  }
+}
+
+door function museAccessToken(): string | null uses secrets {
+  try {
+    return secrets.get(MUSE_ACCESS)
+  } catch {
+    return null
+  }
+}
+
+door function museFingerprint(): string uses secrets {
+  try {
+    return credentialIdentity.credentialFingerprint(secrets.get(MUSE_ACCESS))
+  } catch {
+    return "none"
+  }
+}
+
+function metaMuseCodeFacts(): MetaMuseCodeFacts | null uses files, shell, secrets {
+  return connected() ? readAuthFile().museCode ?? { observedAtMs: 0 } : null
+}
+
+door function writeMetaMuseCodeGrant(accessToken: string | null, apiKey: string | null, facts: MetaMuseCodeFacts): string uses files, shell, secrets {
+  try {
+    if (accessToken != null) {
+      secrets.set(MUSE_ACCESS, accessToken)
+    }
+    if (apiKey != null) {
+      secrets.set(MUSE_KEY, apiKey)
+    }
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+  return writeAuthFile({ version: 1, museCode: facts }) ? "" : "the Meta auth file could not be written"
+}
+
+door function disconnectMetaMuseCode() uses files, shell, secrets fails secrets.Exposed | secrets.Denied {
+  for (const name of [MUSE_KEY, MUSE_ACCESS]) {
+    if (secrets.get(name) != null) {
+      secrets.remove(name)
+    }
+  }
+  writeAuthFile({ version: 1 })
+}
+
+door function writePreferredMetaSource(kind: "muse-code" | "api-key"): string uses secrets {
+  try {
+    if (kind == "api-key") {
+      secrets.set(PREFERS_KEY, PREFERRED)
+    } else if (secrets.get(PREFERS_KEY) != null) {
+      secrets.remove(PREFERS_KEY)
+    }
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+  catalogueEpoch.bumpCatalogueEpoch()
+  return ""
+}
+
+function postMetaOidcForm(url: string, pairs: string[][]): Posted uses shell, network {
+  const answer = fetchDeadline.fetchWithProviderDeadline("meta", META_EXCHANGE_TIMEOUT_MS, "POST", url, { "content-type": "application/x-www-form-urlencoded", accept: "application/json", "x-api-version": META_API_VERSION, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, percent.query(pairs))
+  if (answer.status == 0) {
+    return { status: 0, body: null, error: answer.error }
+  }
+  const parsed = wirecore.parse(answer.body)
+  return { status: answer.status, body: parsed != null && parsed.kind == "map" ? parsed : null, error: "" }
+}
+
+function positive(body: json.Value, key: string, otherwise: int): int {
+  const stated = wirecore.at(body, key)
+  return stated != null && stated.kind == "int" && stated.int > 0 ? stated.int : otherwise
+}
+
+function startMetaDeviceAuth(now: int): Started uses shell, network {
+  const posted = postMetaOidcForm(metaDeviceAuthUrl(), [["client_id", MUSE_CODE_OAUTH_CLIENT_ID]])
+  if (posted.error != "") {
+    return { start: null, error: posted.error }
+  }
+  const body = posted.body
+  const deviceCode = wirecore.text(body, "device_code").trim()
+  const userCode = wirecore.text(body, "user_code").trim()
+  const verificationUri = wirecore.text(body, "verification_uri").trim()
+  if (posted.status != 200 || deviceCode == "" || userCode == "" || verificationUri == "") {
+    const said = wirecore.text(body, "error")
+    return { start: null, error: `Meta device authorization refused (HTTP ${posted.status}${said != "" ? ` \u{2014} ${said}` : ""})` }
+  }
+  return { start: { deviceCode, userCode, verificationUri, verificationUriComplete: wirecore.text(body, "verification_uri_complete").trim(), intervalSec: positive(body, "interval", META_DEFAULT_INTERVAL_SEC), expiresAtMs: now + positive(body, "expires_in", 300) * 1000 }, error: "" }
+}
+
+function pollMetaDeviceToken(start: MetaDeviceAuthStart): MetaDevicePollResult uses shell, network {
+  const posted = postMetaOidcForm(metaDeviceTokenUrl(), [["client_id", MUSE_CODE_OAUTH_CLIENT_ID], ["device_code", start.deviceCode], ["grant_type", META_DEVICE_GRANT]])
+  if (posted.error != "") {
+    return { state: "unreachable", message: posted.error }
+  }
+  const accessToken = wirecore.text(posted.body, "access_token").trim()
+  if (posted.status == 200 && accessToken != "") {
+    return { state: "authorized", accessToken }
+  }
+  const said = wirecore.text(posted.body, "error")
+  const code = said != "" ? said : `http-${posted.status}`
+  if (code == "authorization_pending") {
+    return { state: "pending" }
+  }
+  if (code == "slow_down") {
+    return { state: "slow-down" }
+  }
+  return { state: "denied", code, description: wirecore.text(posted.body, "error_description") }
+}
+
+function scrubToken(text: string, token: string): string {
+  return token != "" ? text.split(token).join("[redacted]") : text
+}
+
+function word(body: json.Value, key: string): string | null {
+  const said = wirecore.text(body, key).trim()
+  return said != "" ? said : null
+}
+
+function requestMuseCodeKey(accessToken: string, onboard: bool, now: int): MuseCodeKeyExchangeResult uses shell, network {
+  const answer = fetchDeadline.fetchWithProviderDeadline("meta", META_EXCHANGE_TIMEOUT_MS, "POST", metaMuseCodeKeyUrl(), { accept: "application/json", authorization: `Bearer ${accessToken}`, "content-type": "application/json", "x-api-version": META_API_VERSION, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, onboard ? "{\"onboard\":true}" : "{}")
+  if (answer.status == 0) {
+    return { state: "unreachable", message: scrubToken(answer.error, accessToken) }
+  }
+  const read = wirecore.parse(answer.body)
+  const parsed: json.Value = read != null && read.kind == "map" ? read : null
+  if (answer.status < 200 || answer.status > 299) {
+    const said = word(wirecore.at(parsed, "error"), "message") ?? word(parsed, "message") ?? word(parsed, "error_description") ?? word(parsed, "error") ?? answer.body.trim().slice(0, 300)
+    return { state: "refused", status: answer.status, message: scrubToken(said, accessToken) }
+  }
+  if (parsed == null) {
+    return { state: "refused", status: answer.status, message: "invalid JSON from key endpoint" }
+  }
+  const stated = wirecore.at(parsed, "subs_usage")
+  if (!onboard && stated != null && stated.kind != "map") {
+    return { state: "refused", status: answer.status, message: "invalid subscription usage" }
+  }
+  const active = wirecore.at(parsed, "is_subs_active")
+  const pays = wirecore.at(parsed, "require_payment")
+  const message = word(parsed, "message") ?? word(parsed, "error_description")
+  const email = word(parsed, "user_email")
+  return { state: "ok", key: { apiKey: word(parsed, "api_key"), userId: word(parsed, "user_id"), email: email == null ? null : email.toLowerCase(), isSubsActive: active != null && active.kind == "bool" ? active.bool : null, tierId: word(parsed, "subs_tier_id"), tierName: word(parsed, "subs_tier_name"), usage: decodeMetaSubsUsage(stated), requirePayment: pays != null && pays.kind == "bool" && pays.bool, actionUrl: word(parsed, "action_url") ?? word(parsed, "require_payment_action_url"), message: message == null ? null : scrubToken(message, accessToken), observedAtMs: now } }
+}

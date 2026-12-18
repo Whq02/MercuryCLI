@@ -114,7 +114,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     return reply
   }
   if (fault != null && compatChatCallModel.road(target.family) != null) {
-    reply.fault = compatChatCallModel.worded(target, fault, way?.authRemedy)
+    reply.fault = compatChatCallModel.worded(target, fault, compatChatCallModel.remedyOf(target, way?.authRemedy))
   } else if (target.family != "local" && target.family != "openai" && fault != null && fault.kind == "auth") {
     reply.fault = { kind: fault.kind, message: `${fault.message} Sign in again.`, retryMs: fault.retryMs }
   }

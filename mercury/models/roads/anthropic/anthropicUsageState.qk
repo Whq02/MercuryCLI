@@ -1,6 +1,6 @@
 type AnthropicUsageReadFailure = { kind: "http" | "timeout" | "network" | "token", status: int, host: string, detail: string, atMs: int, refresh: string, retryAfterMs?: int }
 
-type Reason = "open" | "operator" | "sign-in"
+type Reason = "open" | "pane" | "operator" | "sign-in"
 
 const READ_TIMEOUT_S = 5
 
@@ -103,7 +103,7 @@ door function reading(): bool {
 }
 
 door function want(reason: Reason) {
-  if (wanted != "operator" && wanted != "sign-in") {
+  if (wanted != "operator" && wanted != "sign-in" && !(wanted == "pane" && reason == "open")) {
     wanted = reason
   }
 }

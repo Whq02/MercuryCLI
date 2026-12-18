@@ -1,21 +1,6 @@
 const CLASS_WORDS = ["default", "gpt", "glm", "kimi", "deepseek", "grok", "compat", "huggingface", "local", "gemini", "openrouter", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "orcarouter", "melious", "cerebras", "fireworks", "qwen", "devin", "bedrock", "meta", "inherit"]
-const QUALIFIED = ["compat/", "huggingface/", "local/", "openrouter/", "nous/", "zen/"]
 const FIRST_PARTY_FAMILY_WORDS = ["fable", "mythos", "opus", "sonnet", "haiku"]
-
-function isModelFamilyWord(word: string): bool {
-  const lowered = word.trim().toLowerCase()
-  if (lowered == "anthropic" || FIRST_PARTY_FAMILY_WORDS.includes(lowered)) {
-    return true
-  }
-  for (const row of route.logins()) {
-    const name = modelaccess.loginName(row[0])
-    const mark = name.indexOf("/")
-    if ((mark < 0 ? name : name.slice(0, mark)) == lowered) {
-      return true
-    }
-  }
-  return false
-}
+const QUALIFIED = ["compat/", "huggingface/", "local/", "openrouter/", "nous/", "zen/"]
 
 function reachableModelEntries(): modelNameMatcher.ModelNameEntry[] {
   let entries: modelNameMatcher.ModelNameEntry[] = []
@@ -51,7 +36,7 @@ function isIdShapedModelWord(word: string): bool {
 
 function matchReachableModelName(typed: string, unlistedIds: "ask" | "pass"): modelNameMatcher.ModelNameMatch | null {
   const lowered = typed.trim().toLowerCase()
-  if (lowered == "" || modelAliases.isModelAlias(lowered) || isModelFamilyWord(lowered) || CLASS_WORDS.includes(lowered)) {
+  if (lowered == "" || modelAliases.isModelAlias(lowered) || modelFamilies.isModelFamilyWord(lowered) || CLASS_WORDS.includes(lowered)) {
     return null
   }
   for (const prefix of QUALIFIED) {

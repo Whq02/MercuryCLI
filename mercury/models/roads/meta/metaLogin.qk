@@ -1,0 +1,231 @@
+const META_MUSE_CODE_ROW = "Sign in with Meta \u{2014} a Muse Code subscription, a device code in your browser"
+const META_KEY_ROW = "API key \u{2014} pay-as-you-go Model API key (stored locally, mode 600)"
+const META_KEY_RIDES = "requests ride api.meta.ai/v1 under pay-as-you-go billing"
+const META_MUSE_CODE_RIDES = "requests ride api.meta.ai/v1 with your Muse Code subscription's minted key"
+const META_CONNECT_STOPPED_RECEIPT = "Meta sign-in cancelled \u{2014} if the approval was already in flight it still lands; /accounts shows and removes it."
+const META_SETTLED_AFTER_CANCEL_RECEIPT = "Meta sign-in completed after cancel \u{2014} the approval landed while this flow was being cancelled, so the account IS signed in (an unstored copy would orphan the live grant). \u{232b} on its /accounts row signs it out."
+const META_EXPIRED_RECEIPT = "Meta sign-in expired before the code was entered \u{2014} retry from /logins meta."
+const META_CONNECT_TITLE = "Connect Meta (device code)"
+const META_ACTIVATE_MUSE = "activate-muse"
+const META_ACTIVATE_KEY = "activate-key"
+const RFC_SLOW_DOWN_STEP_SEC = 5
+
+type MetaConnectFacts = { keySource: "env" | "stored" | "", keyEnvName: string, museCodeConnected: bool, museCodeTier?: string, museCodeEmail?: string, museCodeReadAtMs: int, active: "muse-code" | "api-key" | "" }
+
+function metaConnectRowAction(facts: MetaConnectFacts, value: "device" | "key"): "activate" | "enter" {
+  if ((facts.museCodeConnected ? 1 : 0) + (facts.keySource != "" ? 1 : 0) < 2) {
+    return "enter"
+  }
+  if (value == "device") {
+    return facts.museCodeConnected && facts.active != "muse-code" ? "activate" : "enter"
+  }
+  return facts.keySource != "" && facts.active != "api-key" ? "activate" : "enter"
+}
+
+function metaMuseCodeTierWordsWithAge(facts: MetaConnectFacts, now: int): string {
+  const tier = facts.museCodeTier ?? "Muse Code"
+  return facts.museCodeReadAtMs > 0 ? `${tier}, read ${healthCertCore.formatAge(now - facts.museCodeReadAtMs)}` : tier
+}
+
+function metaConnectRows(facts: MetaConnectFacts, now: int): string[][] {
+  const envName = facts.keyEnvName != "" ? facts.keyEnvName : "MODEL_API_KEY"
+  let muse = META_MUSE_CODE_ROW
+  if (facts.museCodeConnected) {
+    const tier = metaMuseCodeTierWordsWithAge(facts, now)
+    muse = metaConnectRowAction(facts, "device") == "activate" ? `Sign in with Meta \u{2014} connected (${tier}), not active \u{b7} \u{21b5} makes it active` : `Sign in with Meta \u{2014} connected (${tier}) \u{b7} \u{21b5} signs in again`
+  }
+  let key = META_KEY_ROW
+  if (facts.keySource != "") {
+    if (metaConnectRowAction(facts, "key") == "activate") {
+      key = facts.keySource == "stored" ? "API key \u{2014} stored, not active \u{b7} \u{21b5} makes it active" : `API key \u{2014} ${envName} in the environment, not active \u{b7} \u{21b5} makes it active`
+    } else {
+      key = facts.keySource == "stored" ? "API key \u{2014} connected (stored locally) \u{b7} \u{21b5} pastes a replacement" : `API key \u{2014} connected (${envName} in the environment) \u{b7} \u{21b5} pastes a stored one`
+    }
+  }
+  return [[muse, metaConnectRowAction(facts, "device") == "activate" ? META_ACTIVATE_MUSE : "device"], [key, metaConnectRowAction(facts, "key") == "activate" ? META_ACTIVATE_KEY : "key"]]
+}
+
+function liveMetaConnectFacts(): MetaConnectFacts uses files, shell, secrets {
+  const stored = metaAccounts.row()
+  const muse = metaAccounts.metaMuseCodeFacts()
+  const keyed = stored.env != "" || stored.saved
+  return { keySource: stored.env != "" ? "env" : stored.saved ? "stored" : "", keyEnvName: stored.env, museCodeConnected: muse != null, museCodeTier: muse?.tierName ?? muse?.tierId, museCodeEmail: muse?.email, museCodeReadAtMs: muse?.observedAtMs ?? 0, active: metaAccounts.wins() ? "muse-code" : keyed ? "api-key" : "" }
+}
+
+function metaStoredSourcesNote(facts: MetaConnectFacts): string | null {
+  if (facts.active == "" || !facts.museCodeConnected || facts.keySource == "") {
+    return null
+  }
+  const envName = facts.keyEnvName != "" ? facts.keyEnvName : "MODEL_API_KEY"
+  const activeWords = facts.active == "muse-code" ? "the Muse Code sign-in" : facts.keySource == "env" ? `the API key (${envName})` : "the API key"
+  const otherWords = facts.active == "muse-code" ? "an API key" : "the Muse Code sign-in"
+  return `Active source: ${activeWords} \u{b7} ${otherWords} is also stored \u{2014} \u{21b5} on its /logins meta row makes it active`
+}
+
+function metaSourceRides(kind: "muse-code" | "api-key"): string {
+  return kind == "api-key" ? META_KEY_RIDES : META_MUSE_CODE_RIDES
+}
+
+function otherSourceTail(active: "muse-code" | "api-key"): string uses files, shell, secrets {
+  const facts = liveMetaConnectFacts()
+  if (active == "api-key" && facts.museCodeConnected) {
+    return " The Muse Code sign-in stays stored \u{2014} \u{21b5} on its /logins row makes it active."
+  }
+  if (active == "muse-code" && facts.keySource != "") {
+    return " An API key is also stored \u{2014} \u{21b5} on its /logins row makes it active."
+  }
+  return ""
+}
+
+function activateMetaSource(kind: "muse-code" | "api-key"): compatRoadLogin.Stored uses files, shell, secrets {
+  const trouble = metaAccounts.writePreferredMetaSource(kind)
+  if (trouble != "") {
+    return { ok: false, stored: true, receipt: `Could not make it the active source: ${trouble}` }
+  }
+  const rides = metaSourceRides(kind)
+  return { ok: true, stored: true, receipt: `Meta: ${kind == "api-key" ? "the API key" : "the Muse Code sign-in"} is now the active source \u{2014} ${rides}.${otherSourceTail(kind)}` }
+}
+
+function metaMuseCodeUsageReceiptLine(usage: metaAccounts.MetaSubsUsageRecord | null): string {
+  let parts: string[] = []
+  const window = usage?.window?.usedPercent
+  if (window != null) {
+    parts.push(`window ${Math.round(window)}%`)
+  }
+  const weekly = usage?.weekly?.usedPercent
+  if (weekly != null) {
+    parts.push(`weekly ${Math.round(weekly)}%`)
+  }
+  return parts.join(" \u{b7} ")
+}
+
+function metaWaitLines(start: metaAccounts.MetaDeviceAuthStart, address: string, polls: int, note: string, expires: string): string[] {
+  let lines = [META_CONNECT_TITLE, "", `Enter code: ${start.userCode}`, "", address, "", `Waiting for approval${polls > 0 ? ` (${polls} check${polls == 1 ? "" : "s"})` : ""} \u{b7} expires ${expires}`]
+  if (note != "") {
+    lines.push("")
+    lines.push(note)
+  }
+  return lines
+}
+
+door function runMetaDeviceLogin(): int uses files, screen, shell, network, clock, random, secrets {
+  SignInFlow.show([META_CONNECT_TITLE, "", "Requesting a device code from Meta\u{2026}"])
+  const started = metaAccounts.startMetaDeviceAuth(clock.now())
+  const start = started.start
+  if (start == null) {
+    return SignInFlow.landed(`Meta sign-in could not start: ${started.error} \u{2014} retry from /logins meta, or paste a Meta Model API key.`, false)
+  }
+  const address = start.verificationUriComplete != "" ? start.verificationUriComplete : start.verificationUri
+  const expires = slotSwitch.timeWords(start.expiresAtMs)
+  SignInFlow.offer(address)
+  SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+  SignInFlow.show(metaWaitLines(start, address, 0, "", expires))
+  SignInFlow.visit(start.verificationUri, start.userCode)
+  authCodeListener.openBrowser(address)
+  let intervalSec = start.intervalSec
+  let polls = 0
+  while (true) {
+    if (clock.now() >= start.expiresAtMs) {
+      return SignInFlow.landed(META_EXPIRED_RECEIPT, false)
+    }
+    if (SignInFlow.closed(intervalSec * 1000)) {
+      return SignInFlow.landed(META_CONNECT_STOPPED_RECEIPT, false)
+    }
+    polls += 1
+    const result = metaAccounts.pollMetaDeviceToken(start)
+    switch (result.state) {
+      case "unreachable":
+        const note = `the Meta authorization host did not answer (${result.message}) \u{2014} still trying until the code expires`
+        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, note)
+        SignInFlow.show(metaWaitLines(start, address, polls, note, expires))
+        continue
+      case "pending":
+        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+        SignInFlow.show(metaWaitLines(start, address, polls, "", expires))
+        continue
+      case "slow-down":
+        intervalSec += RFC_SLOW_DOWN_STEP_SEC
+        SignInFlow.waited("waiting", start.userCode, address, start.expiresAtMs, "")
+        SignInFlow.show(metaWaitLines(start, address, polls, "", expires))
+        continue
+      case "denied":
+        return SignInFlow.landed(result.code == "expired_token" ? META_EXPIRED_RECEIPT : result.code == "access_denied" ? "Meta sign-in was denied on the Meta page \u{2014} nothing stored." : `Meta sign-in refused (${result.code}${result.description != "" ? `: ${result.description}` : ""}) \u{2014} nothing stored.`, false)
+      case "authorized":
+        SignInFlow.waited("finishing", start.userCode, address, start.expiresAtMs, "")
+        SignInFlow.show([META_CONNECT_TITLE, "", "Authorized \u{2014} minting the Muse Code key and reading your plan\u{2026}"])
+        const late = SignInFlow.asked().cancel
+        return minted(result.accessToken, late)
+    }
+  }
+}
+
+function minted(accessToken: string, late: bool): int uses files, screen, shell, network, clock, random, secrets {
+  const mint = metaAccounts.requestMuseCodeKey(accessToken, true, clock.now())
+  switch (mint.state) {
+    case "unreachable":
+      return SignInFlow.landed(`Meta key mint could not reach api.meta.ai (${mint.message}) \u{2014} nothing stored; retry from /logins meta.`, false)
+    case "refused":
+      return SignInFlow.landed(`Meta key mint refused the account token (HTTP ${mint.status}${mint.message != "" ? `: ${mint.message}` : ""}) \u{2014} nothing stored; retry from /logins meta.`, false)
+    case "ok":
+      const key = mint.key
+      const apiKey = key.apiKey
+      const page = key.actionUrl
+      const said = key.message
+      if (key.requirePayment || (apiKey == null && page != null)) {
+        let words = ["require_payment"]
+        if (key.isSubsActive == false) {
+          words.push("is_subs_active: false")
+        }
+        if (said != null) {
+          words.push(said)
+        }
+        return SignInFlow.landed(`Meta requires an active Muse Code subscription (${words.join(" \u{b7} ")})${page != null ? ` \u{2014} visit ${page} to activate a Muse Code plan` : ""} \u{2014} nothing stored as active.`, false)
+      }
+      if (key.isSubsActive == false) {
+        return SignInFlow.landed(`Meta reports the Muse Code subscription is inactive (is_subs_active: false${said != null ? ` \u{b7} ${said}` : ""})${page != null ? ` \u{2014} visit ${page}` : ""} \u{2014} nothing stored as active.`, false)
+      }
+      if (apiKey == null) {
+        return SignInFlow.landed("Meta key response returned no api_key \u{2014} nothing stored as active.", false)
+      }
+      let trouble = metaAccounts.writeMetaMuseCodeGrant(accessToken, apiKey, { userId: key.userId, email: key.email, tierId: key.tierId, tierName: key.tierName, usage: key.usage, observedAtMs: key.observedAtMs })
+      if (trouble == "") {
+        trouble = metaAccounts.writePreferredMetaSource("muse-code")
+      }
+      if (trouble != "") {
+        return SignInFlow.landed(`Meta authorized but the grant could not be stored: ${trouble} \u{2014} retry from /logins meta.`, false)
+      }
+      signInLedger.recordSignIn("meta", "oauth")
+      compatRoadCatalogue.forget()
+      if (late || SignInFlow.asked().cancel) {
+        screen.error(META_SETTLED_AFTER_CANCEL_RECEIPT)
+        return 0
+      }
+      compatRoadCatalogue.refresh("meta", true, clock.now())
+      const email = key.email
+      const usageWords = metaMuseCodeUsageReceiptLine(key.usage)
+      const rides = metaSourceRides("muse-code")
+      return SignInFlow.landed(`Meta connected: Muse Code sign-in${email != null ? ` as ${email}` : ""} (${key.tierName ?? key.tierId ?? "Muse Code subscription"}) \u{2014} the active source, ${rides} \u{b7} stored auth-scoped (mode 600)${usageWords != "" ? ` \u{b7} ${usageWords}` : ""}. The Muse Spark rows join /model; /usage shows the plan windows; /accounts manages the sign-in.${otherSourceTail("muse-code")}`, true)
+  }
+}
+
+function storeMetaApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: "Paste a non-empty Meta Model API key." }
+  }
+  const listed = compatRoadCatalogue.fetchLiveOn("meta", key, null)
+  if (listed.status == 401 || listed.status == 403) {
+    return { ok: false, stored: false, receipt: `Meta refused this key (HTTP ${listed.status}) \u{2014} nothing stored; create a Model API key at dev.meta.ai and paste again.` }
+  }
+  const note = listed.error == "" ? `${listed.models.length} Muse Spark ${listed.models.length == 1 ? "model" : "models"} listed` : `UNVERIFIED \u{2014} the model list could not confirm the key (${listed.error.split(key).join("[redacted]")})`
+  let trouble = metaAccounts.writePreferredMetaSource("api-key")
+  if (trouble == "") {
+    trouble = signin.kept("meta", key)
+  }
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
+  }
+  const ambient = metaAccounts.row().env
+  const rides = metaSourceRides("api-key")
+  return { ok: true, stored: true, receipt: `Meta API key stored (auth-scoped, mode 600) \u{2014} the active source, ${rides} \u{b7} ${note}. Requests use pay-as-you-go billing.${otherSourceTail("api-key")}${ambient != "" ? ` NOTE: ${ambient} is set and wins over this stored key.` : ""}` }
+}

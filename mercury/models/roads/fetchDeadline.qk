@@ -5,7 +5,7 @@ function deadlineBreachLine(provider: string, ms: int): string {
 }
 
 function fetchWithProviderDeadline(provider: string, ms: int, method: string, url: string, headers: Map<string, string>, body: string): Answered uses network {
-  const at = route.origin(url)
+  const at = route.address(url)
   if (at == null || at.path == "") {
     return { status: 0, body: "", error: `${url} is not an http or https address`, headers: new Map() }
   }

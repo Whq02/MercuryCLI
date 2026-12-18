@@ -5,6 +5,6 @@ function call(command: commands.Command, mut chatting: chat.Chatting): processSl
     return "done"
   }
   chat.popup(settingsPopup.request("usage", line, Usage.USAGE_HINT, 150, 29))
-  anthropicUsageState.want("operator")
+  anthropicUsageState.want("pane")
   return "done"
 }

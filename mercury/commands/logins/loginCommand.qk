@@ -32,6 +32,10 @@ door function slots(): Map<string, signin.Slot[]> uses files, shell, secrets {
   return found
 }
 
+function legs() uses files, shell, clock, secrets {
+  SignInFlow.legged("meta", metaLogin.metaConnectRows(metaLogin.liveMetaConnectFacts(), clock.now()))
+}
+
 door function begin(id: string, name: string, way: string, key: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
   return way == "stored" ? jobs.kept(spawn storing(name, key, plan)) : jobs.kept(spawn signingIn(id, name, way, plan))
 }
@@ -42,6 +46,7 @@ function storing(name: string, key: string, plan: string): int uses files, shell
   const storePlan = card?.storePlan
   const outcome: compatRoadLogin.Stored = store != null ? store(key.trim()) : storePlan != null ? storePlan(key.trim(), plan) : { ok: false, stored: false, receipt: "" }
   SignInFlow.stored(outcome, states(), slots())
+  legs()
   chat.repaint(clock.now())
   return outcome.ok ? 0 : 1
 }
@@ -52,6 +57,7 @@ function signingIn(id: string, name: string, first: string, plan: string): int u
   while (way != "") {
     status = way == "device" ? deviceRuns.run(id, plan) : id == "anthropic" ? oauthIndex.signIn() : id == "openai" ? openaiLogin.signIn() : browser.signIn(name, false)
     way = SignInFlow.ended(status, states(), slots())
+    legs()
     chat.repaint(clock.now())
   }
   return status
@@ -72,8 +78,12 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
       const status = signin.keep(want.id, want.key)
       SignInFlow.settled(status != 0 ? "" : want.id == "openai" ? OPENAI_KEY_RECEIPT : loginSuccessReceipt(""))
       SignInFlow.ended(status, states(), slots())
+    } else if (want.way == "switch" && want.id == "meta") {
+      SignInFlow.stored(metaLogin.activateMetaSource(want.plan == metaLogin.META_ACTIVATE_KEY ? "api-key" : "muse-code"), states(), slots())
+      legs()
     } else if (want.way == "switch" || want.way.startsWith("remove ")) {
       SignInFlow.told(want.way == "switch" ? signin.switched(want.id) : signin.forgot(want.id, want.way.slice(7)), states(), slots())
+      legs()
     } else if (want.way != "") {
       begin(want.id, want.name, want.way, "", want.plan)
     }
@@ -105,6 +115,7 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
   }
   const named = words.filter(word => !word.startsWith("--"))
   const focus = named.length == 0 ? "" : named[0] == "console" ? "anthropic" : named[0] == "kimi" ? "moonshot/global" : named[0] == "glm" ? "zai" : named[0]
+  legs()
   SignInFlow.opened(focus, states(), slots(), bedrockLogin.bedrockKeyStoreLine(), moonshotAccounts.moonshotLoginRegion())
   if (!chat.popup({ ...settingsPopup.request("logins", "", "esc or click outside closes", 100, 29), bodyOwnsEscape: true })) {
     chatting.status = 1

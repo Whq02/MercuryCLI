@@ -1,0 +1,37 @@
+function metaMuseCodeUsage(): providerUsage.ActiveSourceUsage | null uses files, shell, secrets {
+  const observed = metaUsageState.metaObservedMuseCodeUsage()
+  const usage = observed.usage
+  if (usage == null) {
+    return null
+  }
+  const failed = observed.failure
+  const note = failed != null ? metaUsageState.metaMuseCodeFailureWords(failed) : null
+  const windows = metaUsageState.metaMuseCodeWindowViews(usage)
+  const read = usage.observedAtMs > 0
+  return {
+    provider: "meta",
+    sourceKind: "subscription-oauth",
+    label: "Muse Code subscription",
+    identity: usage.email ?? metaAccounts.MUSE_CODE_LABEL,
+    shape: "subscription-windows",
+    windows,
+    pools: [],
+    credits: { state: "unreported", reason: "plan windows meter the subscription", compact: "plan windows", observedAtMs: read ? usage.observedAtMs : null, source: read ? "endpoint" : null, freshForMs: read ? usageFreshness.usageStaleAfterMs() : null },
+    carry: { state: "unstated", display: providerUsage.CARRY_UNSTATED_WORDS, compact: providerUsage.CARRY_UNSTATED_COMPACT },
+    spend: providerUsage.noSpend(),
+    tier: usage.tierName ?? usage.tierId ?? "Muse Code",
+    readerNote: note,
+    readerNoteCompact: note,
+    absence: windows.length == 0 ? "Plan windows: not stated on the last read." : null
+  }
+}
+
+function metaUsageView(): providerUsage.ActiveSourceUsage uses files, shell, secrets {
+  if (metaAccounts.wins()) {
+    const subscription = metaMuseCodeUsage()
+    if (subscription != null) {
+      return subscription
+    }
+  }
+  return { provider: "meta", sourceKind: "api-key", label: "API usage", identity: "Meta API key", shape: "api-spend", windows: [], pools: [], credits: { state: "unreported", reason: providerUsage.CREDITS_UNREPORTED_WORDS, compact: "not reported" }, spend: providerUsage.noSpend(), tier: providerUsageNous.API_BILLING_TIER, absence: metaUsageState.META_USAGE_ABSENCE }
+}

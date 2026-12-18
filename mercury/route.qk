@@ -236,14 +236,19 @@ function endpoint(host: string, path: string, set: Map<string, string>): Endpoin
 }
 
 function origin(url: string): Origin | null {
+  let whole = url
+  while (whole.endsWith("/")) {
+    whole = whole.slice(0, whole.length - 1)
+  }
+  return address(whole)
+}
+
+function address(url: string): Origin | null {
   const plain = url.startsWith("http://")
   if (!plain && !url.startsWith("https://")) {
     return null
   }
-  let rest = url.slice(plain ? 7 : 8)
-  while (rest.endsWith("/")) {
-    rest = rest.slice(0, rest.length - 1)
-  }
+  const rest = url.slice(plain ? 7 : 8)
   const slash = rest.indexOf("/")
   const authority = slash < 0 ? rest : rest.slice(0, slash)
   const colon = authority.lastIndexOf(":")

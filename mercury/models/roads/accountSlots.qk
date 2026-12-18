@@ -59,6 +59,8 @@ function slotsOfStore(family: string, id: string, plan: string, email: string): 
       out.push({ family, id: "moonshot:oauth", name: "kimi", kind: "oauth", kindLabel: slot.label, identity: slot.identity, active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note })
     } else if (family == "huggingface") {
       out.push({ family, id: "huggingface:oauth", name: huggingfaceAccounts.huggingfaceOauthIdentity()?.username ?? "hf", kind: "oauth", kindLabel: slot.label, identity: slot.identity, active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note })
+    } else if (family == "meta") {
+      out.push({ family, id: "meta:muse-code", name: "muse-code", kind: "subscription", kindLabel: slot.label, identity: slot.identity, signInEmail: metaAccounts.readAuthFile().museCode?.email, active: slot.active, envPinned: false, signedIn: true, stateNote: slot.note })
     } else if (family == "nous") {
       out.push({ family, id: "nous:signin", name: "sign-in", kind: "oauth", kindLabel: slot.label, identity: slot.identity, active: slot.active, envPinned: false, signedIn: !(slot.expired ?? false), expired: slot.expired, stateNote: slot.note })
     } else if (family == "xai") {

@@ -545,6 +545,9 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "huggingface" && (huggingfaceAccounts.subscribed() || keyed("huggingface"))) {
     return providerUsageHuggingface.huggingfaceUsageView()
   }
+  if (provider == "meta" && (metaAccounts.wins() || keyed("meta"))) {
+    return providerUsageMeta.metaUsageView()
+  }
   for (const row of route.accounts()) {
     if (row[1] == provider && keyed(row[0])) {
       return keyUsage(provider)
@@ -571,6 +574,9 @@ door function providerFamilyPresences(families: string[], model: string): Provid
       subscription = moonshotAccounts.KIMI_SIGN_IN_LABEL
     } else if (id == "huggingface" && huggingfaceAccounts.connected()) {
       subscription = huggingfaceAccounts.HUGGINGFACE_SIGN_IN_LABEL
+    } else if (id == "meta" && metaAccounts.connected()) {
+      const facts = metaAccounts.metaMuseCodeFacts()
+      subscription = `Muse Code (${facts?.tierName ?? facts?.tierId ?? "subscription"})`
     }
     const key: string | null = id == "nous" && nousOauth.wins() ? nousOauth.NOUS_SIGN_IN_LABEL : stored ? `${routeLaw.providerDisplayName(id)} API key` : null
     presences.push({ id, usage: usageForProvider(id, model), subscriptionLabel: subscription, keyLabel: key })
@@ -602,6 +608,9 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses files, sh
   if (provider == "huggingface" && (huggingfaceAccounts.subscribed() || keyed("huggingface"))) {
     return providerUsageHuggingface.huggingfaceUsageView()
   }
+  if (provider == "meta" && (metaAccounts.wins() || keyed("meta"))) {
+    return providerUsageMeta.metaUsageView()
+  }
   const account = route.account(target)
   if (account == null || !keyed(account)) {
     return absent(provider)
@@ -611,13 +620,16 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses files, sh
 
 function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason): bool uses files, shell, network, secrets, clock {
   const family = routeLaw.declaredRouteOf(model)
-  const anthropic = (reason != "open" || family == "anthropic") && anthropicUsageState.refreshAnthropicUsage(reason)
-  const openai = (reason != "open" || family == "openai") && openaiUsageState.refreshOpenaiUsage(reason)
-  const grok = (reason != "open" || family == "xai") && xaiUsageState.refreshXaiSubscriptionCredits(reason)
-  const kimi = (reason != "open" || family == "moonshot") && moonshotUsageState.refreshKimiManagedUsage(reason != "open")
-  const nous = (reason != "open" || family == "nous") && nousUsageState.refreshNousAccount(reason != "open")
-  const hub = (reason != "open" || family == "huggingface") && huggingfaceUsageState.refreshHuggingfaceAccountFacts(reason != "open")
-  return anthropic || openai || grok || kimi || nous || hub
+  const paced: openaiUsageState.Reason = reason == "operator" ? "operator" : reason == "sign-in" ? "sign-in" : "open"
+  const force = paced != "open"
+  const anthropic = (reason != "open" || family == "anthropic") && anthropicUsageState.refreshAnthropicUsage(paced)
+  const openai = (reason != "open" || family == "openai") && openaiUsageState.refreshOpenaiUsage(paced)
+  const grok = (reason != "open" || family == "xai") && xaiUsageState.refreshXaiSubscriptionCredits(paced)
+  const kimi = (reason != "open" || family == "moonshot") && moonshotUsageState.refreshKimiManagedUsage(force)
+  const nous = (reason != "open" || family == "nous") && nousUsageState.refreshNousAccount(force)
+  const hub = (reason != "open" || family == "huggingface") && huggingfaceUsageState.refreshHuggingfaceAccountFacts(force)
+  const muse = (reason != "open" || family == "meta") && metaUsageState.refreshMetaMuseCodeUsage(reason == "operator")
+  return anthropic || openai || grok || kimi || nous || hub || muse
 }
 
 function recordRateHeaders(road: string, headers: Map<string, string>, now: int): bool {

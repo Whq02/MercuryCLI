@@ -330,3 +330,10 @@ src/models/roads/huggingface/huggingfaceUsageState.ts -> mercury/models/roads/hu
 src/models/roads/provider-usage/huggingface.ts -> mercury/models/roads/provider-usage/providerUsageHuggingface.qk (the plan figure; the rate figure waits with the rate headers)
 src/models/roads/account-slots/huggingface.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)
 src/models/sign-in/flow-cards/HuggingfaceConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card; folded)
+
+src/models/roads/meta/metaAccounts.ts -> mercury/models/roads/meta/metaAccounts.qk (the minted key and the account token live in the secrets store; the plan facts in .meta-auth.json; META key by providerKeyCommand waits)
+src/models/roads/meta/metaLogin.ts -> mercury/models/roads/meta/metaLogin.qk
+src/models/roads/meta/metaUsageState.ts -> mercury/models/roads/meta/metaUsageState.qk
+src/models/roads/provider-usage/meta.ts -> mercury/models/roads/provider-usage/providerUsageMeta.qk
+src/models/roads/account-slots/meta.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)
+src/models/sign-in/flow-cards/MetaConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card, the rows that follow what is stored, ↵ makes a stored source active; folded)

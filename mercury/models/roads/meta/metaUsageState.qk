@@ -1,0 +1,117 @@
+const META_USAGE_ABSENCE = "account credit balance and remaining plan allowance are not reported by the Meta Model API; API keys are billed pay-as-you-go"
+
+type MetaMuseCodeUsageFailure = { kind: "refused" | "inactive" | "unreachable", status?: int, actionUrl?: string, message?: string, atMs: int }
+
+type Observed = { usage: metaAccounts.MetaMuseCodeFacts | null, failure: MetaMuseCodeUsageFailure | null }
+
+let lastFailure: MetaMuseCodeUsageFailure | null = null
+let lastFailureIdentity = "none"
+let lastAttemptAtMs = 0
+
+door function failureFor(identity: string): MetaMuseCodeUsageFailure | null {
+  if (lastFailureIdentity != identity) {
+    lastFailure = null
+    lastFailureIdentity = identity
+  }
+  return lastFailure
+}
+
+door function attempted(): int {
+  return lastAttemptAtMs
+}
+
+door function settled(failed: MetaMuseCodeUsageFailure | null, identity: string, now: int) {
+  lastFailure = failed
+  lastFailureIdentity = identity
+  lastAttemptAtMs = now
+}
+
+function metaObservedMuseCodeUsage(): Observed uses files, shell, secrets {
+  const facts = metaAccounts.metaMuseCodeFacts()
+  const failure = failureFor(facts == null ? "none" : metaAccounts.museFingerprint())
+  return facts == null ? { usage: null, failure: null } : { usage: facts, failure }
+}
+
+function windowDurationLabel(windowMinutes: float | null): string {
+  if (windowMinutes == null) {
+    return "5h"
+  }
+  if (windowMinutes >= 8640.0) {
+    return "wk"
+  }
+  if (windowMinutes >= 1440.0) {
+    return `${Math.round(windowMinutes / 1440.0)}d`
+  }
+  if (windowMinutes >= 60.0) {
+    return `${Math.round(windowMinutes / 60.0)}h`
+  }
+  return `${Math.round(windowMinutes)}m`
+}
+
+function metaMuseCodeWindowViews(observed: metaAccounts.MetaMuseCodeFacts | null): providerUsage.UsageWindowView[] {
+  const usage = observed?.usage
+  if (observed == null || usage == null) {
+    return []
+  }
+  let views: providerUsage.UsageWindowView[] = []
+  const freshForMs = usageFreshness.usageStaleAfterMs()
+  const hundred: float = 100
+  const zero: float = 0
+  const window = usage.window
+  const used = window?.usedPercent
+  if (window != null && used != null) {
+    const label = windowDurationLabel(window.windowDurationMins)
+    views.push({ key: label == "wk" ? "window" : label, label: label == "wk" ? "win" : label, state: "live", usedPct: min(hundred, max(zero, used)), resetsAtMs: window.resetsAtMs, observedAtMs: observed.observedAtMs, source: "endpoint", freshForMs })
+  }
+  const weekly = usage.weekly
+  const week = weekly?.usedPercent
+  if (weekly != null && week != null) {
+    views.push({ key: "7d", label: "wk", state: "live", usedPct: min(hundred, max(zero, week)), resetsAtMs: weekly.resetsAtMs, observedAtMs: observed.observedAtMs, source: "endpoint", freshForMs })
+  }
+  return views
+}
+
+function metaMuseCodeFailureWords(failure: MetaMuseCodeUsageFailure): string {
+  const status = failure.status ?? 0
+  if (failure.kind == "refused") {
+    if (status == 401 || status == 403) {
+      return `the Muse Code key was refused (HTTP ${status}) \u{2014} /logins signs in with Meta again`
+    }
+    return `Meta key endpoint returned HTTP ${status} on usage read \u{2014} retry /usage`
+  }
+  if (failure.kind == "inactive") {
+    const page = failure.actionUrl
+    return `Muse Code subscription is not active${page != null ? ` \u{2014} visit ${page}` : ""} \u{2014} /logins signs in with Meta again`
+  }
+  return "Meta key endpoint could not be reached for usage read \u{2014} retry /usage"
+}
+
+function refreshMetaMuseCodeUsage(force: bool): bool uses files, shell, network, clock, secrets {
+  const now = clock.now()
+  const facts = metaAccounts.metaMuseCodeFacts()
+  const token = metaAccounts.museAccessToken()
+  if (!metaAccounts.wins() || facts == null || token == null) {
+    return false
+  }
+  const lastReadAt = max(facts.observedAtMs, attempted())
+  if (!force && lastReadAt > 0 && now - lastReadAt < usageFreshness.USAGE_POLL_TTL_MS) {
+    return false
+  }
+  const identity = metaAccounts.museFingerprint()
+  const res = metaAccounts.requestMuseCodeKey(token, false, now)
+  switch (res.state) {
+    case "refused":
+      settled({ kind: "refused", status: res.status, message: res.message != "" ? res.message : null, atMs: now }, identity, now)
+    case "unreachable":
+      settled({ kind: "unreachable", message: res.message, atMs: now }, identity, now)
+    case "ok":
+      const key = res.key
+      if (key.requirePayment || key.isSubsActive == false) {
+        settled({ kind: "inactive", actionUrl: key.actionUrl, message: key.message, atMs: now }, identity, now)
+        return true
+      }
+      settled(null, identity, now)
+      metaAccounts.writeMetaMuseCodeGrant(null, key.apiKey, { userId: key.userId ?? facts.userId, email: key.email ?? facts.email, tierId: key.tierId ?? facts.tierId, tierName: key.tierName ?? facts.tierName, usage: key.usage, observedAtMs: now })
+  }
+  return true
+}
