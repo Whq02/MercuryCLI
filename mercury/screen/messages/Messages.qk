@@ -318,6 +318,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         settle(w, tally)
         w.anchored = true
       }
+      let advised: Row[] = []
       for (const part of turn.parts) {
         if (part.kind == "text" && part.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
           w.rows.push({ kind: "notice", level: "warning", text: turnCut.interruptedToolsLine(called) })
@@ -327,7 +328,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           const fields = part.fields
           const advisor = part.attachment == "queued_command" && fields != null ? noticeRows.advisorOriginOf(wirecore.at(fields, "origin")) : null
           if (advisor != null) {
-            w.rows.push({ kind: "advisor", at: turn.at, origin: advisor, lines: noticeRows.advisorPromptLines(AttachmentMessage.queuedPrompt(fields, true) ?? "") })
+            advised.push({ kind: "advisor", at: turn.at, origin: advisor, lines: noticeRows.advisorPromptLines(AttachmentMessage.queuedPrompt(fields, true) ?? "") })
           } else if (part.attachment == "queued_command" && fields != null) {
             const queued = AttachmentMessage.queuedPrompt(fields, verbose)
             if (queued != null && userText(w, board, queued, false, transcriptMessages.sentAtOf(fields) ?? turn.at)) {
@@ -357,6 +358,9 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             turnReceipt.countResult(tally, call, part)
           }
         }
+      }
+      for (const row of advised) {
+        w.rows.push(row)
       }
     } else {
       const prompt = turnReceipt.promptTokensOf(turn.usage)
