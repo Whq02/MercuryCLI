@@ -1,23 +1,55 @@
+type FoldableRow = { value: string, label: string }
+
+const SPELLING_SEPARATORS = regex.compile("[\\s.-]+", "")
+
 function foldModelSpelling(value: string): string {
-  let folded = ""
-  for (const ch of value.toLowerCase()) {
-    if (!" \t.-".includes(ch)) {
-      folded += ch
+  return regex.replace(SPELLING_SEPARATORS, value.toLowerCase(), "")
+}
+
+function foldableRows(catalogue: modelOptions.ModelOption[]): FoldableRow[] {
+  let rows: FoldableRow[] = []
+  for (const opt of catalogue) {
+    if (opt.value.length == 0 || opt.value.startsWith("__") || modelOptions.isProviderActionRow(opt.value)) {
+      continue
     }
+    rows.push({ value: opt.value, label: opt.label })
   }
-  return folded
+  return rows
+}
+
+function rowTarget(value: string): string {
+  return engineModel.normalizeModelStringForAPI(engineModel.parseUserSpecifiedModelRaw(engineModel.normalizeModelStringForAPI(value)))
 }
 
 function resolveCatalogueSpelling(bare: string): string | null {
+  const catalogue = modelOptions.getModelOptions()
   const want = foldModelSpelling(engineModel.normalizeModelStringForAPI(bare))
   if (want.length == 0) {
     return null
   }
   let hits: string[] = []
-  for (const row of modelOptions.getModelOptions()) {
-    if ((foldModelSpelling(row.value) == want || foldModelSpelling(row.label) == want) && !hits.includes(row.value)) {
-      hits.push(row.value)
+  for (const row of foldableRows(catalogue)) {
+    const target = rowTarget(row.value)
+    if ((foldModelSpelling(engineModel.normalizeModelStringForAPI(row.value)) == want || foldModelSpelling(engineModel.normalizeModelStringForAPI(row.label)) == want) && !hits.includes(target)) {
+      hits.push(target)
     }
   }
   return hits.length == 1 ? hits[0] : null
+}
+
+function catalogueSpellingExamples(limit: int): string[] {
+  let out: string[] = []
+  let seen: string[] = []
+  for (const row of foldableRows(modelOptions.getModelOptions())) {
+    const target = rowTarget(row.value)
+    if (seen.includes(target)) {
+      continue
+    }
+    seen.push(target)
+    out.push(engineModel.normalizeModelStringForAPI(row.label))
+    if (out.length >= limit) {
+      break
+    }
+  }
+  return out
 }
