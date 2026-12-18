@@ -884,3 +884,17 @@ src/screen/cockpit-gauges/harnessMap.ts -> mercury/screen/cockpit-gauges/harness
 src/screen/cockpit-gauges/index.ts -> not needed: a barrel; each gauge is named by its own module
 src/screen/cockpit/traceSnapshot.ts -> mercury/screen/cockpit/traceSnapshot.qk
 src/screen/cockpit/awaySummary.ts -> mercury/screen/cockpit/awaySummary.qk (collectAwayWork is engine/compaction/foldEntries.qk foldedWorkOf; the fold's prior work is handed in)
+src/screen/overlays/overlayStack.ts -> mercury/screen/composer/composer.qk (folded: the open overlays are Composer's popup, modal, picker, surface, permission, model and command; covered() is anyOverlayActive)
+src/screen/overlays/overlayHooks.tsx -> mercury/screen/composer/composer.qk (folded: an overlay is open while its Composer field is set)
+src/screen/overlays/modalContext.tsx -> mercury/screen/settings/popupBodies.qk (folded: a popup body is handed its geometry)
+src/screen/overlays/popupFormContext.ts -> mercury/screen/cockpit/settingsPopup.qk (folded: settingsPopupCompact and settingsPopupMarker)
+src/screen/overlays/PopupForm.tsx -> mercury/screen/cockpit/settingsPopup.qk (folded: a body draws its rows in the popup's height and pages them through settingsPopupWindow)
+src/screen/overlays/PopupHost.tsx -> mercury/screen/fullscreen-layout/frame.qk (folded: the popup's host bounds come from the frame's own layout, nothing is measured)
+src/screen/overlays/promptOverlay.tsx -> mercury/screen/composer/ComposerFooterSuggestions.qk (folded: the suggestions are the typeahead state the composer draws)
+src/screen/focused-session/useSeatReceipts.ts -> mercury/screen/focused-session/useSeatReceipts.qk (a receipt is a notice row of the window)
+src/screen/focused-session/useCwdState.ts -> mercury/platform/files/filesCwd.qk (folded: getCwd is read where it is drawn)
+src/screen/focused-session/useFocusedWorkspaceCwd.ts -> mercury/platform/files/filesCwd.qk (folded: getCwd and getOriginalCwd are read where they are drawn)
+src/screen/focused-session/useFocusedWorkspaceBranch.ts -> mercury/screen/chat/Chat.qk (folded: AppState's folder and branch, read from .git/HEAD by branch())
+src/screen/focused-session/useFocusedTranscript.ts -> mercury/screen/app-state/AppStateStore.qk (folded: the transcript is AppState.history)
+src/screen/focused-session/useSessionConnector.ts -> mercury/screen/app-state/AppStateStore.qk (folded: the window draws the session it runs, from its AppState)
+src/screen/focused-session/useSessionSignInGate.ts -> mercury/screen/fullscreen-layout/MercuryHome.qk (folded: sessionSignIn.sessionSignInGate is read where the home facts are made)
