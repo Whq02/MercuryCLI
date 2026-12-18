@@ -1,0 +1,127 @@
+type WalletEntry = {
+  id: string,
+  provider: string,
+  kind: string,
+  label: string,
+  email?: string,
+  name?: string,
+  accountId?: string,
+  plan?: string,
+  source?: string,
+  keyTail?: string,
+  host?: string,
+  state?: string,
+  stateNote?: string,
+  custodian: string,
+}
+
+type Held = { claude: bool, anthropicKey: string, chatgpt: bool, openaiKey: string, openrouterKey: string, geminiKey: string, moonshotKey: string, huggingfaceKey: string }
+
+type NotLoggedInGate = { state: "ok" } | { state: "not-logged-in" } | { state: "provider-missing", missingProvider: string, steering: string }
+
+door function held(): Held uses secrets {
+  let found: Held = { claude: false, anthropicKey: "", chatgpt: false, openaiKey: "", openrouterKey: "", geminiKey: "", moonshotKey: "", huggingfaceKey: "" }
+  try {
+    found.claude = secrets.get(oauthLifecycle.REFRESH) != null
+    found.anthropicKey = secrets.env("ANTHROPIC_API_KEY") != null ? "ANTHROPIC_API_KEY" : secrets.get("anthropic") != null ? "/login managed key" : ""
+    found.chatgpt = secrets.get(openaiAccounts.REFRESH) != null
+    found.openaiKey = secrets.env("OPENAI_API_KEY") != null ? "env" : secrets.get("openai") != null ? "stored" : ""
+    found.openrouterKey = secrets.env("OPENROUTER_API_KEY") != null ? "env" : secrets.get("openrouter") != null ? "stored" : ""
+    found.geminiKey = secrets.env("GOOGLE_API_KEY") != null ? "env-google" : secrets.env("GEMINI_API_KEY") != null ? "env-gemini" : secrets.get("gemini") != null ? "stored" : ""
+    found.moonshotKey = secrets.env("MOONSHOT_API_KEY") != null ? "env" : secrets.get("moonshot-global") != null || secrets.get("moonshot-kimi-ai") != null || secrets.get("moonshot-kimi-com") != null ? "stored" : ""
+    found.huggingfaceKey = secrets.env("HF_TOKEN") != null ? "env" : secrets.get("huggingface") != null ? "stored" : ""
+  } catch {
+  }
+  return found
+}
+
+function claudeEntry(): WalletEntry uses files, shell {
+  const info = globalConfig.getGlobalConfig().oauthAccount
+  const email = wirecore.text(info, "emailAddress")
+  const uuid = wirecore.text(info, "accountUuid")
+  const name = email != "" ? email : "default"
+  let entry: WalletEntry = { id: `anthropic:oauth:${name}`, provider: "anthropic", kind: "subscription-oauth", label: `Claude account (${name})`, custodian: "anthropic-slots" }
+  if (email != "") {
+    entry.email = email
+    entry.source = "profile"
+  }
+  if (uuid != "") {
+    entry.accountId = uuid
+  }
+  return entry
+}
+
+function walletEntries(): WalletEntry[] uses files, shell, secrets {
+  const found = held()
+  let entries: WalletEntry[] = []
+  if (found.claude) {
+    entries.push(claudeEntry())
+  }
+  if (found.anthropicKey != "" && !found.claude) {
+    entries.push({ id: `anthropic:api-key:${found.anthropicKey == "ANTHROPIC_API_KEY" ? "env" : "managed"}`, provider: "anthropic", kind: "api-key", label: `Anthropic API key (${found.anthropicKey})`, custodian: "anthropic-auth" })
+  }
+  if (found.chatgpt) {
+    const file = openaiAccounts.readAuthFile()
+    const accountId = file.accountId ?? ""
+    let entry: WalletEntry = { id: `openai:oauth:${accountId != "" ? accountId.slice(0, 8) : "subscription"}`, provider: "openai", kind: "subscription-oauth", label: openaiAccounts.label(file.planType ?? ""), custodian: "openai-accounts" }
+    if ((file.email ?? "") != "") {
+      entry.email = file.email ?? ""
+      entry.source = "receipt"
+    }
+    if (accountId != "") {
+      entry.accountId = accountId
+    }
+    if ((file.planType ?? "") != "") {
+      entry.plan = file.planType ?? ""
+    }
+    entries.push(entry)
+  }
+  if (found.openaiKey != "") {
+    entries.push({ id: `openai:api-key:${found.openaiKey}`, provider: "openai", kind: "api-key", label: `OpenAI API key (${found.openaiKey})`, custodian: found.openaiKey == "env" ? "openai-accounts" : "provider-secrets" })
+  }
+  if (found.openrouterKey != "") {
+    const env = found.openrouterKey == "env"
+    entries.push({ id: `openrouter:api-key:${found.openrouterKey}`, provider: "openrouter", kind: "api-key", label: env ? "OpenRouter API key (env)" : "OpenRouter API key (stored)", custodian: env ? "openrouter-accounts" : "provider-secrets" })
+  }
+  if (found.geminiKey != "") {
+    const label = found.geminiKey == "env-google" ? "Gemini API key (GOOGLE_API_KEY env)" : found.geminiKey == "env-gemini" ? "Gemini API key (GEMINI_API_KEY env)" : "Gemini API key (stored)"
+    entries.push({ id: `gemini:api-key:${found.geminiKey}`, provider: "gemini", kind: "api-key", label, custodian: found.geminiKey == "stored" ? "provider-secrets" : "gemini-accounts" })
+  }
+  if (found.moonshotKey != "") {
+    const env = found.moonshotKey == "env"
+    entries.push({ id: `moonshot:api-key:${found.moonshotKey}`, provider: "moonshot", kind: "api-key", label: env ? "MOONSHOT_API_KEY (env)" : "Moonshot API key (stored, auth-scoped)", custodian: env ? "moonshot-accounts" : "provider-secrets" })
+  }
+  if (found.huggingfaceKey != "") {
+    const env = found.huggingfaceKey == "env"
+    entries.push({ id: `huggingface:api-key:${found.huggingfaceKey}`, provider: "huggingface", kind: "api-key", label: env ? "HF_TOKEN (env)" : "Hugging Face token (stored, auth-scoped)", custodian: env ? "huggingface-accounts" : "provider-secrets" })
+  }
+  return entries
+}
+
+function notLoggedInGateDecision(entries: WalletEntry[], road: string | null): NotLoggedInGate {
+  if (road != "anthropic" && road != "openai") {
+    return { state: "ok" }
+  }
+  const connected = entries.filter(entry => entry.provider == road).length > 0
+  if (connected) {
+    return { state: "ok" }
+  }
+  if (entries.length == 0) {
+    return { state: "not-logged-in" }
+  }
+  const missingProvider = routeLaw.providerDisplayName(road ?? "")
+  return { state: "provider-missing", missingProvider, steering: `No ${missingProvider} account for the current model \u{b7} /model switches to a connected provider \u{b7} ${road == "openai" ? "/logins openai or OPENAI_API_KEY" : "/logins anthropic or ANTHROPIC_API_KEY"} adds one` }
+}
+
+function activeWalletEntry(provider: string): WalletEntry | null uses files, shell, secrets {
+  const entries = walletEntries().filter(entry => entry.provider == provider)
+  if (provider == "openai") {
+    const subscribed = openaiAccounts.subscribed()
+    return entries.find(entry => subscribed ? entry.kind == "subscription-oauth" : entry.kind == "api-key")
+  }
+  if (provider == "anthropic") {
+    const keyFirst = entries.find(entry => entry.kind == "api-key")
+    return keyFirst ?? entries.find(entry => entry.kind == "subscription-oauth")
+  }
+  return entries.length > 0 ? entries[0] : null
+}

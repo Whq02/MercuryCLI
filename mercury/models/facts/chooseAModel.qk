@@ -1,0 +1,7 @@
+const CHOOSE_A_MODEL_ID = "choose-a-model"
+const CHOOSE_A_MODEL_WORDS = "choose a model"
+const CHOOSE_A_MODEL_DOOR = "choose a model \u{b7} /model"
+
+function isChooseAModel(model: string | null): bool {
+  return model != null && model.trim().toLowerCase() == CHOOSE_A_MODEL_ID
+}

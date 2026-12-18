@@ -1,0 +1,23 @@
+const NOT_SIGNED_IN_WORDS = "not signed in"
+const SIGN_IN_COMMAND = "/logins"
+
+function sessionSignInGate(mainModel: string): wallet.NotLoggedInGate uses files, shell, secrets {
+  let family = sessionAccount.sessionAccountFamily(mainModel)
+  if (family == null) {
+    family = routeLaw.declaredRouteOf(mainModel)
+  }
+  if (family == null && chooseAModel.isChooseAModel(mainModel)) {
+    return { state: "not-logged-in" }
+  }
+  return wallet.notLoggedInGateDecision(wallet.walletEntries(), family)
+}
+
+function signedOutStatusWords(gate: wallet.NotLoggedInGate): string | null {
+  if (gate.state == "not-logged-in") {
+    return `${NOT_SIGNED_IN_WORDS} \u{b7} ${SIGN_IN_COMMAND}`
+  }
+  if (gate.state == "provider-missing") {
+    return `no ${gate.missingProvider} account \u{b7} ${SIGN_IN_COMMAND}`
+  }
+  return null
+}

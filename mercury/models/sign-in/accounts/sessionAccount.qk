@@ -1,0 +1,11 @@
+function sessionAccountFamily(mainModel: string): string | null uses files, shell, secrets {
+  const road = routeLaw.declaredRouteOf(mainModel)
+  if (engineModel.getUserSpecifiedModelSetting() != null) {
+    return road
+  }
+  const decision = computedDefault.computedDefault()
+  if (decision.provider != null) {
+    return decision.provider
+  }
+  return decision.considered.length > 0 ? decision.considered[0].family : null
+}
