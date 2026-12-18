@@ -424,3 +424,5 @@ src/platform/logs/errorLog.ts -> mercury/platform/logs/errorLog.qk (logError, lo
 src/platform/substrate/operationJournal.ts -> mercury/platform/substrate/operationJournal.qk (a run of one directory is serialised by its .lock file, as across processes; a step gives its digest, "" for none, and fails JournalStepFailed)
 src/platform/processes/watchRoot.ts -> mercury/platform/processes/watchRoot.qk (a watch is read in a loop on files.changes where today's takes a callback; node's close-on-exit patch is not needed)
 src/platform/host-os/terminal.ts -> mercury/platform/host-os/hostTerminal.qk
+src/platform/observability/frictionStopwatch.ts -> mercury/platform/observability/frictionStopwatch.qk (the caller hands the time over)
+src/platform/observability/activityManager.ts -> not needed: nothing reads the activity states it keeps
