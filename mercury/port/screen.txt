@@ -1051,3 +1051,4 @@ src/screen/copyedit/copyeditRows.ts -> mercury/screen/copyedit/copyeditRows.qk
 src/screen/chat/useChatCloudSeatAsk.tsx -> mercury/screen/chat/useChatCloudSeatAsk.qk (a kept job beside the chat reads ask mode, this process's asks and the daemon's projected asks every 250 ms and shows the head as a card)
 src/screen/memory/InstructionFileSelector.tsx -> mercury/screen/memory/InstructionFileSelector.qk (with memory.tsx's files route: /memory files, or the centre's instruction files row, opens a file in the editor)
 src/screen/copyedit/CopyeditPanel.tsx -> mercury/screen/copyedit/CopyeditPanel.qk (a settings popup with its own frame; its download runs in a job of its own, esc stops it; /copyedit opens it with CopyeditPanel.open)
+src/screen/model-picker/ModelPicker.tsx -> mercury/screen/model-picker/ModelPicker.qk (meta+p's picker, a modal over the composer; the choice goes through /model's select with its transition card)

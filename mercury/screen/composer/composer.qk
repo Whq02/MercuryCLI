@@ -179,7 +179,7 @@ function owned(c: useComposerState.Composer, action: string, facts: useComposerS
     return edited({ ...c, surface, help: false })
   }
   if (action == "chat:modelPicker") {
-    return { composer: c, act: "submit", text: "/model" }
+    return { composer: c, act: "order", text: ModelPicker.OPEN }
   }
   if (action.startsWith("command:")) {
     return { composer: c, act: "submit", text: `/${action.slice(8)}` }
