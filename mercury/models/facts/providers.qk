@@ -1,7 +1,19 @@
+let localAnthropicBase = ""
+
+door function servedOnAnthropicWire(target: route.Target) {
+  if (target.family == "local" && target.wire == "anthropic" && target.port != 0) {
+    localAnthropicBase = target.port == 80 ? target.host : `${target.host}:${target.port}`
+  }
+}
+
+door function localAnthropicGateway(): string {
+  return localAnthropicBase
+}
+
 function isFirstPartyAnthropicBaseUrl(): bool uses shell {
   const baseUrl = shell.env("ANTHROPIC_BASE_URL") ?? ""
   if (baseUrl == "") {
-    return true
+    return localAnthropicGateway() == ""
   }
   const at = baseUrl.indexOf("://")
   if (at < 0) {
