@@ -37,6 +37,8 @@ type CopySaid = { text: string, what: string, copied: bool, copyNote: string, at
 
 type CopyAsk = { text: string, what: string, again: bool }
 
+type Landed = { label: string, shadow: string }
+
 type RunWait = { phase: string, code: string, url: string, expiresAt: int, note: string }
 
 type Wanted = { way: string, id: string, name: string, key: string, plan: string }
@@ -364,6 +366,20 @@ door function copyShot(): CopySaid {
   return copySaid
 }
 
+let landedAs: Landed = { label: "", shadow: "" }
+
+door function anthropicLanded(label: string, shadow: string) {
+  landedAs = { label, shadow }
+}
+
+door function landedShot(): Landed {
+  return landedAs
+}
+
+function anthropicBrowser(id: string, way: string): bool {
+  return id == "anthropic" && way == "browser"
+}
+
 function copyRows(mut rows: string[], offered: string, inner: int, pad: string, now: int, quiet: bool, address: bool, tok: mercuryTokens.Tokens) {
   const said = copyShot()
   if (said.text == "" || said.text != offered) {
@@ -403,6 +419,7 @@ door function wanted(): Wanted {
   flow.pending = ""
   flow.field = ""
   if (want.way == "key" || want.way == "browser" || want.way == "device" || want.way == "headless" || want.way == "slot") {
+    landedAs = { label: "", shadow: "" }
     flow = { ...flow, running: true, cancel: false, lines: [], offered: "", receipt: "", status: -1, way: want.way, line: "", next: "" }
   }
   return want
@@ -928,6 +945,13 @@ door function pressed(key: keys.Key, capacity: int, header: int, now: int): sett
   if (flow.pending != "") {
     return { position: 0 }
   }
+  if (!flow.running && anthropicBrowser(flow.id, flow.way) && flow.status != 0 && key.name == "enter") {
+    flow = { ...flow, level: "card", pending: "browser", lines: [], status: -1, field: "", note: "" }
+    return { position: 0, run: START_LINE }
+  }
+  if (!flow.running && anthropicBrowser(flow.id, flow.way) && key.name == "escape") {
+    return { position: 0, close: true, run: CLOSE_LINE }
+  }
   if (!flow.running) {
     if (key.name == "enter" || key.name == "escape") {
       if (flow.status == 0) {
@@ -936,6 +960,10 @@ door function pressed(key: keys.Key, capacity: int, header: int, now: int): sett
       flow = { ...flow, level: flow.way == "key" ? "key" : home, field: "", note: "" }
     }
     return { position: 0 }
+  }
+  if (key.name == "escape" && anthropicBrowser(flow.id, flow.way)) {
+    flow = { ...flow, cancel: true, next: "" }
+    return { position: 0, close: true, run: CLOSE_LINE }
   }
   if (key.name == "escape") {
     const stopped = flow.id == "devin" && (flow.way == "browser" || flow.way == "headless") ? devinLogin.DEVIN_CONNECT_STOPPED_RECEIPT : flow.id == "gemini" && flow.way == "browser" ? geminiLogin.GEMINI_CONNECT_STOPPED_RECEIPT : flow.id == "openrouter" && (flow.way == "browser" || flow.way == "headless") ? openrouterLogin.OPENROUTER_CONNECT_STOPPED_RECEIPT : flow.id != "openai" ? "" : flow.way == "browser" ? openaiLogin.OPENAI_CONNECT_STOPPED_RECEIPT : flow.way == "device" ? openaiLogin.OPENAI_DEVICE_STOPPED_RECEIPT : ""
@@ -1306,6 +1334,65 @@ function slotCardRows(mut rows: string[], geometry: settingsPopup.SettingsPopupG
   }
 }
 
+function anthropicCard(mut rows: string[], view: Shot, inner: int, compact: bool, now: int, tok: mercuryTokens.Tokens) {
+  let blocks: string[][] = []
+  if (view.running && view.offered == "") {
+    blocks.push([color.paint("Opening your browser\u{2026}", tok.textMuted)])
+  } else if (view.running) {
+    const headline = anthropicLoginModel.waitingNow(now)
+    if (!compact || headline.warns) {
+      let block: string[] = []
+      wrapped(block, headline.words, inner, "", headline.warns ? tok.warning : tok.textPrimary)
+      blocks.push(block)
+    }
+    const said = copyShot()
+    const noted = said.text == view.offered && !said.copied && said.copyNote != ""
+    let address: string[] = []
+    if (compact && !noted) {
+      address.push(color.paint(wrap.clip(view.offered, inner, "\u{2026}"), tok.textMuted))
+    } else {
+      if (!compact) {
+        address.push(color.paint("Browser did not open? Use this URL:", tok.textMuted))
+      }
+      wrapped(address, view.offered, inner, "", tok.textMuted)
+    }
+    blocks.push(address)
+    let copy: string[] = []
+    copyRows(copy, view.offered, inner, "", now, false, false, tok)
+    if (copy.length > 0) {
+      blocks.push(copy)
+    } else if (!compact) {
+      blocks.push([color.paint("press c to copy the URL", tok.textMuted)])
+    }
+    blocks.push([field("Paste code here if prompted > ", view.typed, inner, tok)])
+    if (compact) {
+      blocks.push([color.paint("c copies the URL \u{b7} esc cancels", tok.textMuted)])
+    }
+  } else if (view.status == 0) {
+    const landed = landedShot()
+    blocks.push([color.paint(`Signed in${landed.label != "" ? ` as ${landed.label}` : ""}.`, tok.success)])
+    if (landed.shadow != "") {
+      let block: string[] = []
+      wrapped(block, landed.shadow, inner, "", tok.warning)
+      blocks.push(block)
+    }
+    blocks.push([color.paint(CONTINUE, tok.textMuted)])
+  } else {
+    let block: string[] = []
+    wrapped(block, view.lines.length > 0 ? view.lines[view.lines.length - 1] : "", inner, "", tok.failureText)
+    blocks.push(block)
+    blocks.push([color.paint("press Enter to retry", tok.textMuted)])
+  }
+  for (let i = 0; i < blocks.length; i += 1) {
+    if (i > 0 && !compact) {
+      rows.push("")
+    }
+    for (const row of blocks[i]) {
+      rows.push(row)
+    }
+  }
+}
+
 function listed(geometry: settingsPopup.SettingsPopupGeometry): int {
   return max(1, geometry.rowBudget - (geometry.compact ? 1 : LIST_CHROME))
 }
@@ -1516,6 +1603,10 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
     said.push("")
     said.push(color.paint(CONTINUE, tok.textMuted))
     return { rows: said, line: "", hint: KEY_CARD_HINT }
+  }
+  if (anthropicBrowser(view.id, view.way)) {
+    anthropicCard(rows, view, inner, geometry.compact, now, tok)
+    return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
   }
   if (!view.running) {
     let said: string[] = []
