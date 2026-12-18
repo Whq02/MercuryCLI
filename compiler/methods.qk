@@ -430,6 +430,9 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "concat":
         return lists.concat(t, b, s, id, ty)
       case "join":
+        if (spelled(t, ty, name, t.nodes[id].kids.length - 1) != "") {
+          return lent(t, b, s, id, spelled(t, ty, name, t.nodes[id].kids.length - 1), expected)
+        }
         if (t.plains[item] != typekey.STRING) {
           diag.reject(t, b, id, "call join on a string list")
         }
@@ -474,10 +477,16 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         return fold.method(t, b, s, id, item, expected)
       case "filter":
       case "find":
+      case "findLast":
+      case "findIndex":
+      case "findLastIndex":
       case "some":
       case "every":
         closures.each(t, b, s, id, "#" + name, item, typekey.BOOL)
-        return name == "filter" ? ty : name == "find" ? t.nulls[item] : typekey.BOOL
+        return name == "filter" ? ty : name == "find" || name == "findLast" ? t.nulls[item] : name.endsWith("Index") ? typekey.INT : typekey.BOOL
+      case "forEach":
+        closures.each(t, b, s, id, builtin.FOR_EACH, item, typekey.VOID)
+        return typekey.VOID
     }
   }
   if (form == typekey.MAP) {
@@ -499,12 +508,62 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
         return apply(t, b, s, id, name, [], builtin.ENTRIES, ty)
     }
   }
+  const helper = spelled(t, ty, name, t.nodes[id].kids.length - 1)
+  if (helper != "") {
+    return lent(t, b, s, id, helper, expected)
+  }
   const called = closures.method(t, b, s, id, ty)
   if (called != 0 || b.error != "") {
     return called
   }
   diag.reject(t, b, id, missing(t, t.nodes[t.nodes[id].kids[0]].kids[0], name, ty))
   return typekey.VOID
+}
+
+function spelled(t: schema.Tree, ty: int, name: string, count: int): string {
+  if (t.plains[ty] == typekey.STRING) {
+    switch (name) {
+      case "replace":
+      case "replaceAll": return count == 2 ? name : ""
+      case "padStart": return count == 2 ? name : count == 1 ? "padLeft" : ""
+      case "padEnd": return count == 2 ? name : count == 1 ? "padRight" : ""
+      case "repeat": return count == 1 ? "times" : ""
+      case "substring": return count == 2 ? name : count == 1 ? "rest" : ""
+      case "toString": return count == 0 ? "shown" : ""
+    }
+    return ""
+  }
+  if (t.forms[ty] == typekey.LIST) {
+    const item = typekey.element(t, ty)
+    const plain = typekey.scalar(item) || t.plains[item] == typekey.STRING
+    switch (name) {
+      case "join": return !typekey.scalar(item) ? "" : count == 1 ? "joined" : count == 0 ? "listed" : ""
+      case "lastIndexOf": return count == 1 && plain ? name : ""
+      case "flat": return count == 0 && t.forms[item] == typekey.LIST ? name : ""
+      case "unshift": return count == 1 ? name : ""
+      case "shift": return count == 0 ? name : ""
+      case "splice": return count == 2 ? name : count == 1 ? "cut" : count == 3 ? "spliced" : ""
+    }
+    return ""
+  }
+  if (ty == typekey.INT || ty == typekey.FLOAT || ty == typekey.BOOL) {
+    switch (name) {
+      case "toString": return count == 0 ? "shown" : count == 1 && ty == typekey.INT ? "radix" : ""
+      case "toFixed": return ty == typekey.BOOL ? "" : count == 1 ? (ty == typekey.INT ? "whole" : "fixed") : count == 0 ? (ty == typekey.INT ? "shown" : "rounded") : ""
+    }
+  }
+  return ""
+}
+
+function lent(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, expected: int): int {
+  const tok = t.nodes[id].tok
+  let kids = [ast.add(t, tag.MEMBER, name, tok, [ast.add(t, tag.NAME, "spelt", tok, t.emptyKids)]), t.nodes[t.nodes[id].kids[0]].kids[0]]
+  for (const arg of ast.tail(t, id, 1)) {
+    kids.push(arg)
+  }
+  t.nodes[id].kids = kids
+  bindings.note(t, b)
+  return calls.infer(t, b, s, id, expected)
 }
 
 function missing(t: schema.Tree, receiver: int, name: string, ty: int): string {
@@ -534,16 +593,12 @@ function texts(r: string, name: string): string {
     case "substring": return `${r}.slice(start, end)`
     case "substr": return `${r}.slice(start, start + count)`
     case "replace":
-    case "replaceAll": return `${r}.split(from).join(to), which replaces every from`
-    case "repeat": return `repeat(${r}, count).join("")`
-    case "padStart": return `repeat(" ", width - ${r}.length).join("") + ${r}`
-    case "padEnd": return `${r} + repeat(" ", width - ${r}.length).join("")`
+    case "replaceAll": return `${r}.${name}(from, to), with from and to as strings`
     case "concat": return `${r} + other`
     case "trimLeft": return `${r}.trimStart()`
     case "trimRight": return `${r}.trimEnd()`
     case "toLocaleLowerCase": return `${r}.toLowerCase()`
     case "toLocaleUpperCase": return `${r}.toUpperCase()`
-    case "toString": return r
     case "length": return `${r}.length, without ()`
     case "localeCompare": return `${r} < other or ${r} > other, which compare bytes`
   }
@@ -552,8 +607,6 @@ function texts(r: string, name: string): string {
 
 function items(t: schema.Tree, r: string, name: string, ty: int): string {
   switch (name) {
-    case "forEach": return `for (const x of ${r}) and put the arrow's body after it, or for (let i = 0; i < ${r}.length; i += 1) when it takes an index too`
-    case "findIndex": return `a loop, for (let i = 0; i < ${r}.length; i += 1), that stops at the first match`
     case "shift": return `${r}[0] to read the first, then ${r} = ${r}.slice(1)`
     case "unshift": return `${r} = [x, ...${r}]`
     case "splice": return `${r} = [...${r}.slice(0, at), ...${r}.slice(at + count)]`

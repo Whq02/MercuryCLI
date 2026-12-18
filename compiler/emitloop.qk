@@ -157,7 +157,10 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const target = t.nodes[id].target
   const keep = target == builtin.FILTER
   const flat = target == builtin.FLATMAP
-  const ask = !keep && !flat && target != builtin.MAP
+  const act = target == builtin.FOR_EACH
+  const ask = !keep && !flat && !act && target != builtin.MAP
+  const place = target == builtin.FIND_INDEX || target == builtin.FIND_LAST_INDEX
+  const whole = target == builtin.FIND_LAST || target == builtin.FIND_LAST_INDEX
   const list = ilist.temp(p)
   const index = ilist.temp(p)
   const out = ilist.temp(p)
@@ -172,8 +175,8 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     closures.value(t, b, p, arrow)
     ilist.save(p, env)
   }
-  if (ask) {
-    ilist.number(p, target == builtin.EVERY ? 1 : 0)
+  if (ask || act) {
+    ilist.number(p, target == builtin.EVERY ? 1 : place ? -1 : 0)
   } else {
     ilist.heap(p)
     ilist.number(p, typekey.heap(typekey.element(t, t.nodes[id].ty)) ? 1 : 0)
@@ -186,6 +189,14 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.load(p, index)
   ilist.call(p, "rt_list.get", 2)
   ilist.save(p, item)
+  if (params.length > 1) {
+    ilist.load(p, index)
+    ilist.save(p, ast.home(t, params[1]))
+  }
+  if (act) {
+    apply(t, b, p, arrow, env, typekey.VOID)
+    ilist.drop(p)
+  }
   if (keep || ask) {
     apply(t, b, p, arrow, env, typekey.BOOL)
     if (target == builtin.EVERY) {
@@ -194,7 +205,9 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.zero(p, next)
   }
   if (ask) {
-    if (target == builtin.FIND) {
+    if (place) {
+      ilist.load(p, index)
+    } else if (target == builtin.FIND || target == builtin.FIND_LAST) {
       ilist.load(p, item)
       if (typekey.scalar(typekey.element(t, emitbuiltin.held(t, id)))) {
         emitexpr.box(p)
@@ -203,14 +216,16 @@ function each(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       ilist.number(p, target == builtin.SOME ? 1 : 0)
     }
     ilist.save(p, out)
-    ilist.jump(p, done)
+    if (!whole) {
+      ilist.jump(p, done)
+    }
   } else if (flat) {
     ilist.heap(p)
     ilist.load(p, out)
     apply(t, b, p, arrow, env, t.nodes[id].ty)
     ilist.call(p, "rt_list.extend", 3)
     ilist.drop(p)
-  } else {
+  } else if (!act) {
     ilist.heap(p)
     ilist.load(p, out)
     if (keep) {

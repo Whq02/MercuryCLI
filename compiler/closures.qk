@@ -227,14 +227,15 @@ function each(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int,
     return ty
   }
   const arrow = kind == tag.ARROW ? args[0] : named(t, b, id, args[0])
-  const types: int[] = t.nodes[t.nodes[arrow].kids[0]].kids.length == 0 ? [] : [item]
+  const count = t.nodes[t.nodes[arrow].kids[0]].kids.length
+  const types: int[] = count == 0 ? [] : count == 2 ? [item, typekey.INT] : [item]
   const start = b.needed.length
   t.nodes[arrow].target = target
   const found = ty == 0 ? result(t, b, s, arrow, types) : ty
   while (b.needed.length > start) { b.needed.pop() }
   check(t, b, s, arrow, types, found)
   ast.locate(t, s.fn, ast.home(t, arrow))
-  if (found == typekey.VOID) {
+  if (found == typekey.VOID && target != builtin.FOR_EACH) {
     diag.reject(t, b, arrow, "return a value from the arrow, or loop with for (const x of xs) to act on each item")
   }
   return found
@@ -315,6 +316,13 @@ function check(mut t: schema.Tree, mut b: schema.Table, s: schema.Scope, id: int
     if (ty != typekey.VOID && (out & 1) == 1) {
       diag.reject(t, b, id, "end every path through the arrow with a return")
     }
+  }
+  let later = false
+  for (let i = params.length - 1; i >= 0; i -= 1) {
+    if (later && (t.nodes[params[i]].m & 16) == 0) {
+      scopes.read(t, b, params[i])
+    }
+    later = later || (t.nodes[params[i]].m & 16) != 0
   }
   for (const each of captures(t, b, id)) {
     if (!shared(t, each)) {
