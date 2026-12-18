@@ -458,6 +458,7 @@ function BootSplashScreen(): Landing uses files, shell, screen, network, clock, 
   }
   screen.write(compositor.enter() + keys.mouseOn() + paste.on())
   oasisBg.syncOasisBgToTheme(useMercuryTokens.themeName())
+  ensureDaemon.ensureAtBoot()
   let f = start(clock.now(), false)
   const landing = faceLoop(f)
   if (landing.kind == "quit") {
