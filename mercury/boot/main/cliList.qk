@@ -12,7 +12,6 @@ function run(command: string, rest: string[], given: Map<string, string[]>): int
     case "logout": return rest.length == 1 ? signin.remove(rest[0]) : main.invalid()
     case "prompt": return main.told(rest)
     case "pty-host": return ptyHost.ptyHostMain(rest)
-    case "tcp-bridge": return tcpBridge.tcpBridgeMain(rest)
     case "run": return sessionDoors.run(rest, given)
     case "runner": return runLaunch.runner(rest, given)
     case "schedule": return main.scheduled(rest, given)

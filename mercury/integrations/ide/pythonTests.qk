@@ -15,7 +15,7 @@ type TestFramework = "pytest" | "unittest"
 
 type RunnerFramework = "node-test" | "vitest" | "jest" | "cargo" | "go"
 
-type RecordFramework = "pytest" | "unittest" | "node-test" | "vitest" | "jest" | "cargo" | "go" | "unity"
+type RecordFramework = "pytest" | "unittest" | "node-test" | "vitest" | "jest" | "cargo" | "go"
 
 type TestOutcome = "passed" | "failed" | "skipped" | "errored"
 

@@ -151,3 +151,4 @@ src/daemon/phone-door/wire/directory.ts -> mercury/daemon/phone-door/wire/wireDi
 src/daemon/phone-door/wire/SOURCE.md -> not needed: the wire files are ported, not copied
 src/daemon/phone-door/record.ts -> mercury/daemon/phone-door/record.qk (one home: the family of profiles waits for an answer on profiles)
 src/daemon/phone-door/place.ts -> mercury/daemon/phone-door/doorPlace.qk (one home: phone.app is read from this home's settings only)
+src/daemon/tcp-bridge/entry.ts -> not needed: nothing in this port reaches an editor's loopback listener through a bridge

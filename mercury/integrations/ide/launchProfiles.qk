@@ -1,5 +1,4 @@
 const PROFILE_CAP = 80
-const BLEND_PROFILE_FILE_CAP = 10
 const VSCODE_PY_TYPES = ["python", "debugpy"]
 const VSCODE_TYPE_FAMILIES: TypeFamily[] = [
   { types: ["python", "debugpy"], adapter: "python", language: "python" },
@@ -15,11 +14,11 @@ const ENV_LINE = regex.compile("^(?:export\\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\\s*=\
 const LINE_BREAK = regex.compile("\\r?\\n", "")
 const DIGITS = regex.compile("^\\d+$", "")
 
-type LaunchProfileSource = "vscode" | "python-tests" | "cmake" | "godot" | "unity" | "blender" | "runners"
+type LaunchProfileSource = "vscode" | "python-tests" | "cmake" | "runners"
 
 type LaunchProfileKind = "debug" | "run" | "test" | "build"
 
-type LaunchLanguage = "python" | "cpp" | "js" | "go" | "dotnet" | "ruby" | "godot" | "unity" | "blender" | "other"
+type LaunchLanguage = "python" | "cpp" | "js" | "go" | "dotnet" | "ruby" | "other"
 
 type TypeFamily = { types: string[], adapter: string, language: LaunchLanguage }
 
@@ -33,19 +32,11 @@ type LaunchTest = { framework: "pytest" | "unittest", selection: string[], selec
 
 type LaunchBuild = { preset?: string, conventional?: bool }
 
-type GodotScene = { scene: string, path?: string }
-
-type GodotIdPayload = { root: string, scene: string, path?: string }
-
-type UnityHeadless = { editorPath?: string, args: string[], commandLine: string, note: string }
-
-type BlenderHeadless = { blenderPath?: string, args: string[], commandLine: string, note: string }
-
 type RunnerRef = { profileId: string, runner: string }
 
 type RunnerIdPayload = { rp: string, cmd: string[] }
 
-type LaunchProfile = { id: string, source: LaunchProfileSource, kind: LaunchProfileKind, label: string, language: LaunchLanguage, godotScene?: GodotScene, debug?: LaunchDebug, attach?: LaunchAttach, test?: LaunchTest, build?: LaunchBuild, unityHeadless?: UnityHeadless, blenderHeadless?: BlenderHeadless, runnerRef?: RunnerRef, preLaunchTask?: launchTasks.PreLaunchTask, provenance: string, droppedFields?: string[] }
+type LaunchProfile = { id: string, source: LaunchProfileSource, kind: LaunchProfileKind, label: string, language: LaunchLanguage, debug?: LaunchDebug, attach?: LaunchAttach, test?: LaunchTest, build?: LaunchBuild, runnerRef?: RunnerRef, preLaunchTask?: launchTasks.PreLaunchTask, provenance: string, droppedFields?: string[] }
 
 type Skipped = { name: string, reason: string }
 
@@ -340,10 +331,6 @@ function vscodeProfiles(root: string): VsCodeRead uses files, shell fails Config
 
 failure ConfigFault { message: string }
 
-function spell(head: string, args: string[]): string {
-  return [head, ...args].map(a => a.includes(" ") ? `"${a}"` : a).join(" ")
-}
-
 function pythonTestProfiles(from: string, mut profiles: LaunchProfile[]) uses files, shell, clock, random, screen fails pythonTests.TestRecordFault {
   const pyProfile = pythonProject.buildPythonProjectProfile(from)
   const interpreter = pyProfile.interpreter
@@ -385,70 +372,6 @@ function cmakeProfiles(from: string, mut profiles: LaunchProfile[], mut sourceEr
   }
 }
 
-function godotProfiles(from: string, mut profiles: LaunchProfile[], mut sourceErrors: SourceError[]) uses files, shell fails godotSession.NotYet {
-  const godotRoot = godotLane.findGodotProjectRoot(from)
-  if (godotRoot == null) {
-    return
-  }
-  const discovery = godotSession.discoverGodotLaunchProfiles(godotRoot)
-  for (const scene of discovery.profiles) {
-    const payload: GodotScene = { scene: scene.scene, path: scene.path }
-    const idPayload: GodotIdPayload = { root: godotRoot, scene: scene.scene, path: scene.path }
-    profiles.push({ id: profileId("godot", "run", json.stringify(idPayload)), source: "godot", kind: "run", label: scene.label, language: "godot", godotScene: payload, debug: { adapter: "godot", program: godotRoot, args: [scene.kind == "main" ? "main" : scene.kind == "current" ? "current" : scene.scene] }, provenance: prompts.launchGodotProvenance(scene.kind, godotRoot) })
-  }
-  if (discovery.truncatedScenes > 0) {
-    sourceErrors.push({ source: "godot", error: prompts.launchGodotTruncated(discovery.truncatedScenes) })
-  }
-}
-
-function unityProfile(kind: LaunchProfileKind, label: string, args: string[], editor: string | null, provenance: string): LaunchProfile {
-  const payload: UnityHeadless = { editorPath: editor, args, commandLine: spell(editor ?? "<unity-editor>", args), note: unityProject.UNITY_LICENSE_DISCLAIMER }
-  return { id: profileId("unity", kind, json.stringify(payload)), source: "unity", kind, label, language: "unity", unityHeadless: payload, provenance }
-}
-
-function unityProfiles(from: string, mut profiles: LaunchProfile[]) uses files, shell {
-  if (!unityProject.mercuryUnityEnabled()) {
-    return
-  }
-  const unity = unityProject.buildUnityProjectProfile(from)
-  if (unity.state != "ok") {
-    return
-  }
-  const editor = unity.projectEditor?.path ?? null
-  const provenance = prompts.launchUnityProvenance(unity.root, unity.projectVersion.version, unity.editorDetail)
-  for (const mode of ["EditMode", "PlayMode"]) {
-    const results = unityProject.unityTestResultsPath(unity.root, mode)
-    profiles.push(unityProfile("test", prompts.launchUnityTests(mode, paths.relative(filesPath.style(), unity.root, results) ?? results), ["-runTests", "-batchmode", "-projectPath", unity.root, "-testResults", results, "-testPlatform", mode], editor, provenance))
-  }
-  profiles.push(unityProfile("build", prompts.LAUNCH_UNITY_BUILD, ["-batchmode", "-nographics", "-quit", "-projectPath", unity.root, "-executeMethod", "<Your.Editor.BuildMethod>", "-logFile", "-"], editor, provenance))
-}
-
-function blenderProfile(kind: LaunchProfileKind, label: string, args: string[], note: string, bin: string | null, provenance: string): LaunchProfile {
-  const payload: BlenderHeadless = { blenderPath: bin, args, commandLine: spell(bin ?? "<blender>", args), note }
-  return { id: profileId("blender", kind, json.stringify(payload)), source: "blender", kind, label, language: "blender", blenderHeadless: payload, provenance }
-}
-
-function blenderProfiles(from: string, mut profiles: LaunchProfile[], mut sourceErrors: SourceError[]) uses files, shell, clock {
-  if (!blenderProject.mercuryBlenderEnabled()) {
-    return
-  }
-  const ctx = blenderProject.buildBlenderContextProfile(from)
-  const bin = ctx.blender?.path ?? null
-  const provenance = prompts.launchBlenderProvenance(ctx.from, ctx.detail)
-  const style = filesPath.style()
-  for (const rel of ctx.blendFiles.files.slice(0, BLEND_PROFILE_FILE_CAP)) {
-    const abs = paths.join(style, ctx.from, rel)
-    profiles.push(blenderProfile("run", prompts.launchBlenderRenderFrame(rel), ["-b", abs, "-o", "//render/", "-f", "1"], prompts.LAUNCH_BLENDER_ORDER_NOTE, bin, provenance))
-    profiles.push(blenderProfile("run", prompts.launchBlenderRenderAnimation(rel), ["-b", abs, "-o", "//render/", "-a"], prompts.LAUNCH_BLENDER_ORDER_NOTE, bin, provenance))
-  }
-  if (ctx.blendFiles.files.length > BLEND_PROFILE_FILE_CAP) {
-    sourceErrors.push({ source: "blender", error: prompts.launchBlendTruncated(ctx.blendFiles.files.length - BLEND_PROFILE_FILE_CAP) })
-  }
-  profiles.push(blenderProfile("run", prompts.LAUNCH_BLENDER_HERMETIC, ["--background", "--factory-startup", "--python", "<your-script.py>", "--python-exit-code", "1"], prompts.LAUNCH_BLENDER_HERMETIC_NOTE, bin, provenance))
-  const recipe = blenderDebug.blenderDebugRecipe(bin ?? "<blender>")
-  profiles.push(blenderProfile("debug", prompts.launchBlenderDebugRecipe(recipe.port, recipe.debugpySource), ["--python-expr", recipe.expr], recipe.steps.join("\n"), bin, provenance))
-}
-
 function runnerProfiles(from: string, mut profiles: LaunchProfile[]) uses files, shell {
   for (const r of projectRunners.discoverRunnerProfiles(from).profiles) {
     const idPayload: RunnerIdPayload = { rp: r.id, cmd: r.command }
@@ -479,15 +402,6 @@ function discoverLaunchProfiles(from: string): LaunchDiscovery uses files, shell
     sourceErrors.push({ source: "python-tests", error: e.message })
   }
   cmakeProfiles(from, profiles, sourceErrors)
-  try {
-    godotProfiles(from, profiles, sourceErrors)
-  } catch (e: godotSession.NotYet) {
-    sourceErrors.push({ source: "godot", error: prompts.notBuiltYet(e.waits) })
-  } catch (e: files.Denied) {
-    sourceErrors.push({ source: "godot", error: `EACCES: permission denied, open '${e.path}'` })
-  }
-  unityProfiles(from, profiles)
-  blenderProfiles(from, profiles, sourceErrors)
   runnerProfiles(from, profiles)
   return { profiles: profiles.slice(0, PROFILE_CAP), skipped, sourceErrors, collectedAt: clock.now() }
 }
