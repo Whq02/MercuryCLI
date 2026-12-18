@@ -189,7 +189,7 @@ src/platform/git-graph/conflictRegionStore.ts -> mercury/platform/git-graph/conf
 src/platform/settings/projectConsent.ts -> mercury/platform/settings/projectConsent.qk (a record a settings read seals or approves is written when the command ends or the next notice, approval or trust runs)
 src/platform/substrate/durablePublish.ts -> mercury/platform/substrate/durablePublish.qk
 src/platform/substrate/fileStore.ts -> mercury/platform/substrate/fileStore.qk (publishAtomic and publishAtomicSync; defineStore comes next)
-src/platform/processes/operatorCaller.ts -> mercury/platform/processes/operatorCaller.qk (NotYet inside)
+src/platform/processes/operatorCaller.ts -> mercury/platform/processes/operatorCaller.qk (the family is this home alone while profiles wait; another command's home is read from its environment through /proc or ps -E; on Windows NotYet: today's tells a session by its named process job, which needs a door to name and query a job object)
 src/platform/remote-files/bridge.ts -> mercury/platform/remote-files/bridge.qk (a mirror's matching, pull and rename are functions over the mirror record; remoteLeadLooks and remoteCopy hand back the private file with a Done call to remove it)
 src/platform/async/deadline.ts -> mercury/platform/async/deadline.qk (minutesKnobToMs, formatLimit added)
 src/platform/environment/settingsEnv.ts -> mercury/platform/environment/settingsEnv.qk (no CA, mTLS or proxy cache to clear here: the network door reads them per request)

@@ -1,0 +1,108 @@
+const TRUST_OPTIONS: commandLine.Option[] = [
+  { flags: "--yes", words: "Approve without asking, for a terminal with no one at it" },
+]
+
+function trustPage(): commandLine.Page {
+  return { usage: `${product.binaryName()} trust [options]`, words: "Show what changed in this project's settings since you approved them, and approve it", arguments: [], options: TRUST_OPTIONS, commands: [] }
+}
+
+function relativeTo(cwd: string, path: string): string uses files {
+  const rel = paths.relative(filesPath.style(), cwd, path)
+  return rel == null || rel == "" ? path : rel
+}
+
+function linkLine(cwd: string, link: discovery.HeldInstructionLink, where: string): string uses files {
+  return `INSTRUCTION FILE \u{b7} ${hiddenCodePoints.escapeControlCharacters(relativeTo(cwd, link.link), false)} \u{2192} ${hiddenCodePoints.escapeControlCharacters(link.target, false)} \u{b7} ${where}`
+}
+
+function externalIncludesApproved(): bool uses files, shell {
+  const approved = configProjectConfig.getCurrentProjectConfig().get("hasExternalIncludesApproved")
+  return approved != null && approved.kind == "bool" && approved.bool
+}
+
+function trustAction(rest: string[]): int uses files, shell, clock, random, screen {
+  const parsed = commandLine.parse(TRUST_OPTIONS, [], rest)
+  if (parsed.fault != "") {
+    screen.error(parsed.fault)
+    return 2
+  }
+  if (commandLine.helpAsked(parsed.unknown)) {
+    screen.print(commandHelp.page(trustPage(), commandHelp.helpWidth()))
+    return 0
+  }
+  if (parsed.unknown.length > 0) {
+    screen.error(commandLine.unknownOption(parsed.unknown[0], TRUST_OPTIONS))
+    return 2
+  }
+  if (parsed.operands.length > 0) {
+    screen.error(commandLine.excess("trust", 0, parsed.operands))
+    return 2
+  }
+  return trustVerb(commandLine.on(parsed.given, "yes"))
+}
+
+function trustVerb(yes: bool): int uses files, shell, clock, random, screen {
+  let inside: string | null = null
+  try {
+    inside = operatorCaller.callerInsideMercury()
+  } catch (e: operatorCaller.NotYet) {
+    screen.error(`mercury trust is not built yet on this system \u{2014} waits for ${e.asked}`)
+    return 1
+  }
+  if (inside != null) {
+    screen.error(`Approving project settings needs your own yes, so nothing was approved: ${inside}. Run mercury trust in a terminal of your own, outside any Mercury session.`)
+    return 1
+  }
+  const cwd = filesCwd.getOriginalCwd()
+  if (!trust.isPathTrusted(cwd)) {
+    screen.print("This folder is not trusted, so nothing was approved. Start mercury here once and accept the trust card.")
+    return 1
+  }
+  projectConsent.sealProjectSettings(cwd)
+  const changes = projectConsent.pendingProjectChanges(cwd)
+  if (!externalIncludesApproved()) {
+    instructionFiles.getInstructionFiles()
+  }
+  const approvedBefore = externalIncludesApproved()
+  const links = approvedBefore ? discovery.heldInstructionLinks().filter(link => link.inConfigFolder) : discovery.heldInstructionLinks()
+  const approvable = links.filter(link => !link.inConfigFolder)
+  if (changes.length == 0 && approvable.length == 0) {
+    const at = projectConsent.lastProjectApproval(cwd)
+    screen.print(at == null ? "Project settings are the ones you approved." : `Project settings are the ones you approved on ${(dates.format(at) ?? "").slice(0, 10)}.`)
+    for (const link of links) {
+      screen.print(linkLine(cwd, link, "never read"))
+    }
+    return 0
+  }
+  for (const change of changes) {
+    for (const row of change.rows) {
+      screen.print(row)
+    }
+  }
+  for (const link of links) {
+    screen.print(linkLine(cwd, link, link.inConfigFolder ? "never read" : "outside this project"))
+  }
+  const asked = !yes && screen.isTerminal("in") && screen.isTerminal("error")
+  if (!yes && !asked) {
+    screen.print("Add --yes to approve these. Nothing was approved.")
+    return 1
+  }
+  if (asked && !installerUpgrade.askYesNo("Use these settings?")) {
+    screen.print("Approved settings kept \u{b7} mercury trust shows the changes again")
+    return 0
+  }
+  if (changes.length > 0) {
+    const kept = projectConsent.approveProjectChanges(changes)
+    screen.print(kept.length == changes.length ? "Project settings approved." : "A settings file changed again while you read it, so it was not approved. Run mercury trust again to see it.")
+  }
+  if (approvable.length > 0) {
+    configProjectConfig.saveCurrentProjectConfig(current => {
+      let next = current
+      next.set("hasExternalIncludesApproved", true)
+      next.set("hasExternalIncludesWarningShown", true)
+      return next
+    })
+    screen.print(`Approved \u{b7} ${approvable.length} instruction ${approvable.length == 1 ? "file" : "files"} will be read from the next run.`)
+  }
+  return 0
+}
