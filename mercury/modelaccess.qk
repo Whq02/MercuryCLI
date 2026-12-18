@@ -13,15 +13,25 @@ function variable(id: string): string | null {
   return route.variable(id)
 }
 
+function variables(id: string): string[] {
+  const keys = route.lane(id)?.envKeys
+  if (keys != null) {
+    return keys
+  }
+  const name = variable(id)
+  return name == null ? [] : [name]
+}
+
 type Unsigned = { why: string }
 
 door function credential(id: string, preferred: bool): string uses secrets fails Unsigned {
   try {
-    const name = variable(id)
-    if (name != null && !preferred) {
-      const set = secrets.env(name)
-      if (set != null) {
-        return set
+    if (!preferred) {
+      for (const name of variables(id)) {
+        const set = secrets.env(name)
+        if (set != null) {
+          return set
+        }
       }
     }
     const kept = secrets.get(id)
