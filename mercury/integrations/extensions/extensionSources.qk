@@ -1,0 +1,504 @@
+const SOURCE_FETCH_TIMEOUT_MS = 120000
+const STALE_AFTER_MS = 604800000
+const REMOTE = regex.compile("^https?://", "i")
+const PATHLIKE = regex.compile("^(\\.{1,2}[\\\\/]|/|~|[A-Za-z]:\\\\)", "")
+const FOLDERLIKE = regex.compile("^(\\.{1,2}([\\\\/]|$)|/|~|[A-Za-z]:\\\\)", "")
+const GIT_URL = regex.compile("^(https?|ssh|git|file)://", "i")
+const SCP_URL = regex.compile("^[^@\\s/]+@[^:\\s]+:.+", "")
+const SHORT_NAME = regex.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "")
+const CREDENTIALS = regex.compile("(\\w+://)[^@\\s/]+@", "")
+const DRIVE = regex.compile("^[A-Za-z]:\\\\", "")
+
+type SourceInput = { kind: "git" | "folder" | "archive" | "refused", where: string, ref: string | null, remote: bool, format: string, reason: string }
+
+type Materialised = { ok: bool, root: string, commit: string | null, step: string, reason: string }
+
+type AddOutcome = { ok: bool, label: string, record: Map<string, json.Value>, catalogue: extensionCatalogue.Catalogue | null, warnings: string[], step: string, reason: string }
+
+type CatalogueRead = { ok: bool, catalogue: extensionCatalogue.Catalogue | null, root: string, error: string }
+
+type Update = { id: string, from: string, to: string }
+
+type Compared = { updates: Update[], delisted: string[] }
+
+type RefreshOutcome = { ok: bool, label: string, catalogue: extensionCatalogue.Catalogue | null, updates: Update[], delisted: string[], reason: string }
+
+type SourceRow = { label: string, record: Map<string, json.Value>, state: string, reason: string | null, offered: int, installed: int, updates: int, catalogue: extensionCatalogue.Catalogue | null }
+
+function refused(reason: string): SourceInput {
+  return { kind: "refused", where: "", ref: null, remote: false, format: "", reason }
+}
+
+function archiveFormat(where: string): string {
+  let clean = where
+  const cut = clean.indexOf("?")
+  if (cut >= 0) {
+    clean = clean.slice(0, cut)
+  }
+  const hash = clean.indexOf("#")
+  if (hash >= 0) {
+    clean = clean.slice(0, hash)
+  }
+  const lower = clean.toLowerCase()
+  if (lower.endsWith(".zip")) {
+    return "zip"
+  }
+  return lower.endsWith(".tgz") || lower.endsWith(".tar.gz") ? "tgz" : ""
+}
+
+function absolute(path: string): string uses files, shell {
+  const style = filesPath.style()
+  return paths.join(style, filesCwd.getCwd(""), paths.expandHome(style, filesPath.homedir(), path))
+}
+
+function classifySourceInput(raw: string): SourceInput uses files, shell {
+  const text = raw.trim()
+  if (text == "") {
+    return refused("nothing typed \u{2014} a git URL, a folder or an archive")
+  }
+  const format = archiveFormat(text)
+  if (format != "" && (regex.test(REMOTE, text) || regex.test(PATHLIKE, text))) {
+    const remote = regex.test(REMOTE, text)
+    return { kind: "archive", where: remote ? text : absolute(text), ref: null, remote, format, reason: "" }
+  }
+  let url = text
+  let ref: string | null = null
+  const hash = text.lastIndexOf("#")
+  if (hash > 0 && !regex.test(DRIVE, text)) {
+    url = text.slice(0, hash)
+    const after = text.slice(hash + 1)
+    ref = after != "" ? after : null
+  }
+  if (regex.test(GIT_URL, url) || regex.test(SCP_URL, url)) {
+    return { kind: "git", where: url, ref, remote: true, format: "", reason: "" }
+  }
+  if (regex.test(FOLDERLIKE, text)) {
+    return { kind: "folder", where: absolute(text), ref: null, remote: false, format: "", reason: "" }
+  }
+  if (regex.test(SHORT_NAME, text)) {
+    return refused(`"${text}" names no host \u{2014} type the full URL (https://host/${text}.git)`)
+  }
+  return refused("not a git URL, a folder or an archive")
+}
+
+function scrubCredentials(text: string): string {
+  return regex.replace(CREDENTIALS, text, "$1")
+}
+
+function exists(path: string): bool uses files {
+  const found = catch files.stat(path)
+  return found.ok
+}
+
+function sourceState(record: Map<string, json.Value>, now: int): string uses files {
+  if (extensionRecords.text(record, "lastError") != null) {
+    return "unreachable"
+  }
+  if (extensionRecords.textOr(record, "kind") == "folder") {
+    return exists(extensionRecords.textOr(record, "where")) ? "ok" : "unreachable"
+  }
+  const checked = extensionRecords.text(record, "checkedAt")
+  if (checked == null) {
+    return "unchecked"
+  }
+  const at = dates.parse(checked) catch {
+    return "ok"
+  }
+  return now - at > STALE_AFTER_MS ? "stale" : "ok"
+}
+
+function sourceStateReason(record: Map<string, json.Value>): string | null uses files {
+  const lastError = extensionRecords.text(record, "lastError")
+  if (lastError != null) {
+    return lastError
+  }
+  const where = extensionRecords.textOr(record, "where")
+  if (extensionRecords.textOr(record, "kind") == "folder" && !exists(where)) {
+    return `folder missing \u{b7} ${where}`
+  }
+  return null
+}
+
+function sourceRoot(label: string, record: Map<string, json.Value>): string uses files, shell {
+  return extensionRecords.textOr(record, "kind") == "folder" ? extensionRecords.textOr(record, "where") : extensionPaths.getSourceCacheDir(label)
+}
+
+function readSourceCatalogue(label: string, record: Map<string, json.Value>): CatalogueRead uses files, shell {
+  const root = sourceRoot(label, record)
+  if (!exists(root)) {
+    return { ok: false, catalogue: null, root, error: extensionRecords.textOr(record, "kind") == "folder" ? `folder missing \u{b7} ${extensionRecords.textOr(record, "where")}` : "not fetched yet" }
+  }
+  const read = extensionCatalogue.readSourceRoot(root, false)
+  if (read.status == "catalogue" || read.status == "single") {
+    return { ok: true, catalogue: read.catalogue, root, error: "" }
+  }
+  if (read.status == "invalid") {
+    return { ok: false, catalogue: null, root, error: `catalogue invalid: ${read.errors.length > 0 ? read.errors[0] : "unknown"}` }
+  }
+  return { ok: false, catalogue: null, root, error: read.reason }
+}
+
+function quoted(text: string): string {
+  return `'${text.split("'").join("'\\''")}'`
+}
+
+function hostLabel(url: string): string {
+  const host = extensionBlocklist.hostOf(url)
+  return host ?? url
+}
+
+function gitFailureLine(stderr: string, url: string): string {
+  const text = stderr.toLowerCase()
+  const shown = scrubCredentials(url)
+  if (text.includes("host key verification failed")) {
+    return `ssh refused the host key for ${hostLabel(url)} \u{2014} connect once by hand (ssh -T git@${hostLabel(url)}) so the key is known, then retry`
+  }
+  if (text.includes("permission denied") || text.includes("authentication failed") || text.includes("could not read username") || text.includes("terminal prompts disabled")) {
+    return `authentication refused by ${hostLabel(url)} \u{2014} check your SSH key or credential helper for ${shown}`
+  }
+  if (text.includes("could not resolve host") || text.includes("unable to access") || text.includes("connection refused") || text.includes("network is unreachable") || text.includes("timed out")) {
+    return `unreachable host ${hostLabel(url)} \u{2014} check the network and the URL ${shown}`
+  }
+  if (text.includes("not found") || text.includes("does not exist") || text.includes("repository not found")) {
+    return `no repository at ${shown}`
+  }
+  const lines = stderr.split("\n").map(line => line.trim()).filter(line => line != "")
+  return scrubCredentials(lines.length > 0 ? lines[lines.length - 1] : "git failed")
+}
+
+function gitEnv(): Map<string, string> uses shell {
+  let env = shell.environ()
+  env.set("GIT_TERMINAL_PROMPT", "0")
+  env.set("GIT_ASKPASS", "")
+  env.set("GIT_SSH_COMMAND", shell.env("GIT_SSH_COMMAND") ?? "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes")
+  return env
+}
+
+function cloneGit(url: string, ref: string | null, into: string): Materialised uses files, shell {
+  const probe = catch shell.run({ command: "git --version", timeout: 10000 })
+  if (!probe.ok || probe.value.code != 0) {
+    return { ok: false, root: "", commit: null, step: "git", reason: "git is not on PATH \u{2014} install git, or add a folder or archive source" }
+  }
+  const branch = ref != null ? ` --branch ${quoted(ref)}` : ""
+  const cloned = catch shell.run({ command: `git clone --depth 1 --quiet${branch} -- ${quoted(url)} ${quoted(into)} </dev/null`, timeout: SOURCE_FETCH_TIMEOUT_MS, env: gitEnv() })
+  if (!cloned.ok || cloned.value.code != 0) {
+    bundledExtensions.removeTree(into)
+    if (!cloned.ok) {
+      return { ok: false, root: "", commit: null, step: "clone", reason: `the clone timed out after ${SOURCE_FETCH_TIMEOUT_MS / 1000}s \u{2014} check the network and retry` }
+    }
+    return { ok: false, root: "", commit: null, step: "clone", reason: gitFailureLine(cloned.value.stderr, url) }
+  }
+  const head = catch shell.run({ command: `cd ${quoted(into)} && git rev-parse HEAD`, timeout: 10000, env: gitEnv() })
+  return { ok: true, root: into, commit: head.ok && head.value.code == 0 ? head.value.stdout.trim() : null, step: "", reason: "" }
+}
+
+function cloneRepository(url: string, ref: string | null, into: string): Materialised uses files, shell {
+  const made = cloneGit(url, ref, into)
+  if (made.ok) {
+    bundledExtensions.removeTree(extensionPaths.joined(into, ".git"))
+  }
+  return made
+}
+
+function u16(data: string, at: int): int {
+  return data.charCodeAt(at) | (data.charCodeAt(at + 1) << 8)
+}
+
+function u32(data: string, at: int): int {
+  return u16(data, at) | (u16(data, at + 2) << 16)
+}
+
+function unzipInto(bytes: string, into: string) uses files fails zlib.BadData | files.NotFound | files.Denied {
+  let end = bytes.length - 22
+  while (end >= 0 && u32(bytes, end) != 0x06054b50) {
+    end -= 1
+  }
+  if (end < 0) {
+    fail zlib.BadData { at: 0 }
+  }
+  const count = u16(bytes, end + 10)
+  let at = u32(bytes, end + 16)
+  for (let i = 0; i < count; i += 1) {
+    const method = u16(bytes, at + 10)
+    const compressed = u32(bytes, at + 20)
+    const nameLength = u16(bytes, at + 28)
+    const extraLength = u16(bytes, at + 30)
+    const commentLength = u16(bytes, at + 32)
+    const external = u32(bytes, at + 38)
+    const local = u32(bytes, at + 42)
+    const name = bytes.slice(at + 46, at + 46 + nameLength)
+    at += 46 + nameLength + extraLength + commentLength
+    if (name.includes("..") || name.startsWith("/")) {
+      continue
+    }
+    const target = extensionPaths.joined(into, name)
+    if (name.endsWith("/")) {
+      extensionRecords.makeFolder(target)
+      continue
+    }
+    const dataAt = local + 30 + u16(bytes, local + 26) + u16(bytes, local + 28)
+    const raw = bytes.slice(dataAt, dataAt + compressed)
+    extensionRecords.makeFolder(paths.dirname(filesPath.style(), target))
+    files.write(target, method == 8 ? zlib.inflateRaw(raw) : raw)
+    const mode = (external >> 16) & 0o777
+    if (mode != 0 && files.system() != "windows") {
+      files.chmod(target, mode)
+    }
+  }
+}
+
+function extractArchive(where: string, remote: bool, format: string, into: string): Materialised uses files, shell, network {
+  let bytes = ""
+  if (remote) {
+    const got = catch network.request({ method: "GET", url: where, headers: { "user-agent": requestHeaders.getMercuryUserAgent() }, timeoutMs: SOURCE_FETCH_TIMEOUT_MS })
+    if (!got.ok) {
+      return { ok: false, root: "", commit: null, step: "download", reason: `unreachable ${hostLabel(where)} \u{2014} the request failed` }
+    }
+    if (got.value.status < 200 || got.value.status >= 300) {
+      return { ok: false, root: "", commit: null, step: "download", reason: `${scrubCredentials(where)} answered ${got.value.status}` }
+    }
+    bytes = got.value.body
+  } else {
+    bytes = files.read(where) catch {
+      NotFound => return { ok: false, root: "", commit: null, step: "read", reason: `archive missing \u{b7} ${where}` }
+      e => return { ok: false, root: "", commit: null, step: "read", reason: `archive unreadable \u{b7} ${where}` }
+    }
+  }
+  extensionRecords.makeFolder(into)
+  if (format == "zip") {
+    try {
+      unzipInto(bytes, into)
+    } catch (e) {
+      bundledExtensions.removeTree(into)
+      return { ok: false, root: "", commit: null, step: "extract", reason: `could not extract ${scrubCredentials(where)}: invalid zip data` }
+    }
+  } else {
+    const style = filesPath.style()
+    const archivePath = paths.join(style, paths.dirname(style, into), `${paths.basename(style, into)}.tgz`)
+    files.write(archivePath, bytes)
+    const untar = catch shell.run({ command: `cd ${quoted(paths.dirname(style, into))} && tar -xzf ${quoted(paths.basename(style, archivePath))} -C ${quoted(paths.basename(style, into))}`, timeout: SOURCE_FETCH_TIMEOUT_MS })
+    bundledExtensions.removeTree(archivePath)
+    if (!untar.ok || untar.value.code != 0) {
+      bundledExtensions.removeTree(into)
+      const said = untar.ok ? untar.value.stderr.trim() : ""
+      return { ok: false, root: "", commit: null, step: "extract", reason: `could not extract ${scrubCredentials(where)}: ${said != "" ? said : "tar failed"}` }
+    }
+  }
+  return { ok: true, root: descendOnce(into), commit: null, step: "", reason: "" }
+}
+
+function descendOnce(dir: string): string uses files {
+  if (extensionCatalogue.readSourceRoot(dir, false).status != "none") {
+    return dir
+  }
+  const listed = catch files.list(dir)
+  if (!listed.ok) {
+    return dir
+  }
+  const entries = listed.value.filter(e => !e.name.startsWith(".") && !e.name.startsWith("__MACOSX"))
+  if (entries.length == 1 && entries[0].kind == "folder") {
+    return extensionPaths.joined(dir, entries[0].name)
+  }
+  return dir
+}
+
+function hoist(root: string, into: string) uses files {
+  if (root == into) {
+    return
+  }
+  const staging = `${into}.hoist`
+  try {
+    files.rename(root, staging)
+    bundledExtensions.removeTree(into)
+    files.rename(staging, into)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+}
+
+function materialise(input: SourceInput, into: string): Materialised uses files, shell, network {
+  if (input.kind == "git") {
+    return cloneGit(input.where, input.ref, into)
+  }
+  if (input.kind == "archive") {
+    const out = extractArchive(input.where, input.remote, input.format, into)
+    if (!out.ok) {
+      return out
+    }
+    hoist(out.root, into)
+    return { ok: true, root: into, commit: null, step: "", reason: "" }
+  }
+  const stat = catch files.stat(input.where)
+  if (!stat.ok) {
+    return { ok: false, root: "", commit: null, step: "folder", reason: `folder missing \u{b7} ${input.where}` }
+  }
+  if (stat.value.kind != "folder") {
+    return { ok: false, root: "", commit: null, step: "folder", reason: `not a folder \u{b7} ${input.where}` }
+  }
+  return { ok: true, root: input.where, commit: null, step: "", reason: "" }
+}
+
+function failed(step: string, reason: string): AddOutcome {
+  return { ok: false, label: "", record: new Map(), catalogue: null, warnings: [], step, reason }
+}
+
+function addSource(raw: string, label: string | null, progress: (line: string) => void uses screen): AddOutcome uses files, shell, network, clock, random, screen {
+  const input = classifySourceInput(raw)
+  if (input.kind == "refused") {
+    return failed("classify", input.reason)
+  }
+  const where = input.where
+  const blocked = extensionBlocklist.matchBlock([raw, where, label])
+  if (blocked != null) {
+    return failed("blocklist", extensionBlocklist.blockReason(blocked, "board"))
+  }
+  if (label != null) {
+    if (!regex.test(extensionManifest.NAME_PATTERN, label)) {
+      return failed("label", `label "${label}" \u{2014} lowercase letters, digits and hyphens only`)
+    }
+    if (extensionManifest.isReservedLabel(label)) {
+      return failed("label", `"${label}" is a reserved label`)
+    }
+  }
+  const sourcesRead = extensionRecords.readSources()
+  if (!sourcesRead.ok) {
+    return failed("records", `sources.json is ${sourcesRead.error} \u{2014} fix or remove it first`)
+  }
+  for (const [known, record] of sourcesRead.data) {
+    if (extensionRecords.text(record, "where") == where) {
+      return failed("duplicate", `already added as ${known}`)
+    }
+  }
+  extensionRecords.makeFolder(extensionPaths.getSourcesDir())
+  const staging = extensionPaths.joined(extensionPaths.getSourcesDir(), `.adding-${shell.self()}-${clock.now()}`)
+  progress(input.kind == "git" ? "cloning\u{2026}" : input.kind == "archive" ? (input.remote ? "downloading\u{2026}" : "extracting\u{2026}") : "reading\u{2026}")
+  const made = materialise(input, staging)
+  if (!made.ok) {
+    bundledExtensions.removeTree(staging)
+    return failed(made.step, made.reason)
+  }
+  progress("validating catalogue\u{2026}")
+  const read = extensionCatalogue.readSourceRoot(made.root, false)
+  const catalogue = read.catalogue
+  if (catalogue == null) {
+    if (input.kind != "folder") {
+      bundledExtensions.removeTree(staging)
+    }
+    return failed("catalogue", read.status == "none" ? read.reason : `catalogue invalid: ${read.errors.length > 0 ? read.errors[0] : "unknown"}`)
+  }
+  const chosen = label ?? catalogue.name
+  const blockedLabel = extensionBlocklist.matchBlock([chosen, catalogue.name])
+  if (blockedLabel != null) {
+    if (input.kind != "folder") {
+      bundledExtensions.removeTree(staging)
+    }
+    return failed("blocklist", extensionBlocklist.blockReason(blockedLabel, "board"))
+  }
+  if (sourcesRead.data.has(chosen)) {
+    if (input.kind != "folder") {
+      bundledExtensions.removeTree(staging)
+    }
+    return failed("label", `label "${chosen}" is taken \u{2014} add with --label <another>`)
+  }
+  if (input.kind != "folder") {
+    const cache = extensionPaths.getSourceCacheDir(chosen)
+    bundledExtensions.removeTree(cache)
+    try {
+      files.rename(staging, cache)
+    } catch (e: files.NotFound | files.Denied) {
+      return failed("records", `could not keep the source under ${cache}`)
+    }
+  }
+  const now = extensionInstall.nowIso()
+  let record: Map<string, json.Value> = new Map()
+  record.set("kind", input.kind)
+  record.set("where", where)
+  record.set("ref", input.kind == "git" ? extensionCatalogue.textValue(input.ref) : null)
+  record.set("addedAt", now)
+  record.set("checkedAt", now)
+  record.set("commit", extensionCatalogue.textValue(made.commit))
+  record.set("lastError", null)
+  const error = extensionRecords.updateSources(current => {
+    let next = current
+    next.set(chosen, record)
+    return next
+  })
+  if (error != "") {
+    if (input.kind != "folder") {
+      bundledExtensions.removeTree(extensionPaths.getSourceCacheDir(chosen))
+    }
+    return failed("records", error)
+  }
+  extensionRecords.logAct(`source added: ${chosen} (${input.kind}) ${scrubCredentials(where)}`)
+  return { ok: true, label: chosen, record, catalogue, warnings: read.warnings, step: "", reason: "" }
+}
+
+function compareWithCatalogue(label: string, catalogue: extensionCatalogue.Catalogue): Compared uses files, shell {
+  let updates: Update[] = []
+  let delisted: string[] = []
+  for (const [id, record] of extensionRecords.installedOrEmpty()) {
+    if (extensionRecords.textOr(record, "label") != label) {
+      continue
+    }
+    const entry = catalogue.extensions.find(e => e.name == extensionRecords.textOr(record, "name"))
+    if (entry == null) {
+      delisted.push(id)
+      continue
+    }
+    if (entry.version != extensionRecords.textOr(record, "version")) {
+      updates.push({ id, from: extensionRecords.textOr(record, "version"), to: entry.version })
+    }
+  }
+  return { updates, delisted }
+}
+
+function installedFromSource(label: string): string[] uses files, shell {
+  let out: string[] = []
+  for (const [id, record] of extensionRecords.installedOrEmpty()) {
+    if (extensionRecords.textOr(record, "label") == label) {
+      out.push(id)
+    }
+  }
+  return out
+}
+
+function removeSource(label: string): string uses files, shell, clock {
+  const record = extensionRecords.sourcesOrEmpty().get(label)
+  if (record == null) {
+    return `no source named ${label}`
+  }
+  if (extensionRecords.textOr(record, "kind") != "folder") {
+    bundledExtensions.removeTree(extensionPaths.getSourceCacheDir(label))
+  }
+  const error = extensionRecords.updateSources(current => {
+    let next: Map<string, Map<string, json.Value>> = new Map()
+    for (const [key, value] of current) {
+      if (key != label) {
+        next.set(key, value)
+      }
+    }
+    return next
+  })
+  if (error != "") {
+    return error
+  }
+  extensionRecords.logAct(`source removed: ${label}`)
+  return ""
+}
+
+function listSources(now: int): SourceRow[] uses files, shell {
+  const sources = extensionRecords.sourcesOrEmpty()
+  let labels = sources.keys()
+  labels.sort()
+  let rows: SourceRow[] = []
+  for (const label of labels) {
+    const record = sources.get(label) ?? new Map()
+    const read = readSourceCatalogue(label, record)
+    const catalogue = read.catalogue
+    rows.push({
+      label, record, state: sourceState(record, now), reason: sourceStateReason(record) ?? (read.ok ? null : read.error),
+      offered: catalogue != null ? catalogue.extensions.length : 0, installed: installedFromSource(label).length,
+      updates: catalogue != null ? compareWithCatalogue(label, catalogue).updates.length : 0, catalogue,
+    })
+  }
+  return rows
+}

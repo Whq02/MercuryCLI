@@ -1,6 +1,6 @@
-const WAITING = ["sources", "add", "remove", "refresh", "install", "trust", "update", "uninstall", "inspect", "scaffold"]
+const WAITING = ["refresh", "install", "trust", "update", "uninstall", "inspect", "scaffold"]
 
-type Parsed = { verb: string, words: string[], json: bool, project: bool, source: string }
+type Parsed = { verb: string, words: string[], json: bool, project: bool, source: string, label: string | null, andExtensions: bool }
 
 function pad(text: string, width: int): string {
   let out = text
@@ -158,6 +158,8 @@ function parse(rest: string[]): Parsed {
   let json = false
   let project = false
   let source = ""
+  let label: string | null = null
+  let andExtensions = false
   for (let i = 1; i < rest.length; i += 1) {
     const word = rest[i]
     if (word == "--json") {
@@ -167,22 +169,37 @@ function parse(rest: string[]): Parsed {
     } else if (word == "--source" && i + 1 < rest.length) {
       source = rest[i + 1]
       i += 1
+    } else if (word == "--label" && i + 1 < rest.length) {
+      label = rest[i + 1]
+      i += 1
+    } else if (word == "--and-extensions") {
+      andExtensions = true
     } else {
       words.push(word)
     }
   }
-  return { verb: rest.length > 0 ? rest[0] : "", words, json, project, source }
+  return { verb: rest.length > 0 ? rest[0] : "", words, json, project, source, label, andExtensions }
 }
 
-function extensionsMain(rest: string[]): int uses files, shell, screen, clock, random {
+function extensionsMain(rest: string[]): int uses files, shell, screen, network, clock, random {
   const given = parse(rest)
   switch (given.verb) {
     case "list":
-      if (given.source != "") {
-        screen.error("extensions list --source is not built yet \u{2014} waits for integrations/extensions/sources.ts")
+      return given.source != "" ? sourceListVerb(given.source) : listVerb(given.json)
+    case "sources":
+      return sourcesVerb()
+    case "add":
+      if (given.words.length != 1) {
+        screen.error(`error: missing required argument 'source'`)
         return 1
       }
-      return listVerb(given.json)
+      return addVerb(given.words[0], given.label)
+    case "remove":
+      if (given.words.length != 1) {
+        screen.error(`error: missing required argument 'label'`)
+        return 1
+      }
+      return removeVerb(given.words[0], given.andExtensions)
     case "enable", "disable":
       if (given.words.length != 1) {
         screen.error(`error: missing required argument 'id'`)
@@ -197,8 +214,86 @@ function extensionsMain(rest: string[]): int uses files, shell, screen, clock, r
       return fenceVerb(given.words[0], given.verb == "fence")
   }
   if (WAITING.includes(given.verb)) {
-    screen.error(`extensions ${given.verb} is not built yet \u{2014} waits for integrations/extensions/${given.verb == "inspect" ? "validate" : given.verb == "scaffold" ? "cli" : given.verb == "sources" || given.verb == "add" || given.verb == "remove" || given.verb == "refresh" ? "sources" : "install"}.ts`)
+    screen.error(`extensions ${given.verb} is not built yet \u{2014} waits for integrations/extensions/${given.verb == "inspect" ? "validate" : given.verb == "scaffold" ? "cli" : given.verb == "refresh" ? "sources" : "install"}.ts`)
     return 1
   }
   return commandHelp.showCommandHelp(["extensions"])
+}
+
+function sourceListVerb(label: string): int uses files, shell, screen, clock {
+  const row = extensionSources.listSources(clock.now()).find(each => each.label == label)
+  if (row == null) {
+    screen.error(`no source named ${label}`)
+    return 1
+  }
+  const catalogue = row.catalogue
+  const offered = catalogue != null ? catalogue.extensions : []
+  if (offered.length == 0) {
+    screen.print("this source offers nothing yet")
+  }
+  const installed = extensionRecords.installedOrEmpty()
+  for (const entry of offered) {
+    const record = installed.get(extensionManifest.extensionId(entry.name, label))
+    const state = record == null ? "\u{2014}" : extensionRecords.textOr(record, "version") != entry.version ? `\u{2191} ${entry.version} available` : "installed"
+    screen.print(`${pad(state, 20)} ${pad(entry.name, 24)} ${pad(entry.version, 10)} ${entry.description}`)
+  }
+  return 0
+}
+
+function sourcesVerb(): int uses files, shell, screen, clock {
+  const rows = extensionSources.listSources(clock.now())
+  if (rows.length == 0) {
+    screen.print("no sources \u{2014} add a git URL, a folder or an archive: mercury extensions add <url|path>")
+    return 0
+  }
+  for (const row of rows) {
+    const glyph = row.state == "ok" ? "\u{25cf} ok" : row.state == "stale" ? "\u{21bb} stale" : row.state == "unreachable" ? "\u{2715} unreach" : "\u{25cb} unchecked"
+    const reason = row.reason
+    screen.print(`${pad(glyph, 12)} ${pad(row.label, 16)} ${pad(extensionRecords.textOr(row.record, "kind"), 8)} ${extensionRecords.textOr(row.record, "where")} \u{b7} ${row.offered} offered \u{b7} ${row.installed} installed${row.updates > 0 ? ` \u{b7} ${row.updates} update${row.updates == 1 ? "" : "s"}` : ""}${reason != null ? ` \u{b7} ${reason}` : ""}`)
+  }
+  return 0
+}
+
+function told(line: string) uses screen {
+  screen.error(line)
+}
+
+function addVerb(text: string, label: string | null): int uses files, shell, screen, network, clock, random {
+  const outcome = extensionSources.addSource(text, label, told)
+  const catalogue = outcome.catalogue
+  if (!outcome.ok || catalogue == null) {
+    screen.error(`add failed at ${outcome.step}: ${outcome.reason}`)
+    return 1
+  }
+  const count = catalogue.extensions.length
+  screen.print(`added ${outcome.label} (${extensionRecords.textOr(outcome.record, "kind")}) \u{2014} ${count} extension${count == 1 ? "" : "s"} offered; nothing installed`)
+  for (const entry of catalogue.extensions) {
+    screen.print(`  ${pad(entry.name, 24)} ${pad(entry.version, 10)} ${entry.description}`)
+  }
+  for (const warning of outcome.warnings) {
+    screen.error(`warning: ${warning}`)
+  }
+  return 0
+}
+
+function removeVerb(label: string, andExtensions: bool): int uses files, shell, screen, clock {
+  if (!extensionRecords.sourcesOrEmpty().has(label)) {
+    screen.error(`no source named ${label}`)
+    return 1
+  }
+  if (andExtensions) {
+    screen.error("extensions remove --and-extensions is not built yet \u{2014} waits for integrations/extensions/install.ts")
+    return 1
+  }
+  const installed = extensionSources.installedFromSource(label)
+  if (installed.length > 0) {
+    screen.print(`${installed.length} installed from ${label}: ${installed.join(", ")} \u{2014} they keep working as copies and can no longer update (--and-extensions uninstalls them too)`)
+  }
+  const error = extensionSources.removeSource(label)
+  if (error != "") {
+    screen.error(error)
+    return 1
+  }
+  screen.print(`removed source ${label}`)
+  return 0
 }
