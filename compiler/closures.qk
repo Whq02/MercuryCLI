@@ -525,6 +525,7 @@ function entry(t: schema.Tree, b: schema.Table, id: int, held: int[]): schema.Pi
     }
     ilist.save(p, ast.home(t, held[i]))
   }
+  holds.enter(p)
   const body = t.nodes[id].kids[1]
   if (t.nodes[body].tag == tag.BLOCK) {
     emitstmt.walk(t, b, p, body)

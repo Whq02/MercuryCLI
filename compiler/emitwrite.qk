@@ -226,8 +226,10 @@ function install(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, 
 }
 
 function commit(t: schema.Tree, mut p: schema.Piece, id: int, at: int) {
-  if (direct(t, id, at)) {
+  if (direct(t, id, at) && typekey.heap(t.nodes[id].ty)) {
     holds.put(p)
+  } else if (direct(t, id, at)) {
+    ilist.put(p)
   } else {
     ilist.call(p, access(t, id, "set"), keyed(t, id) ? 4 : 3)
     ilist.drop(p)

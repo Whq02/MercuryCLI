@@ -88,7 +88,7 @@ function lower(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
       functions[i] = step(functions[i], codes, sizes, gives, asks[i], waiting)
     }
   }
-  functions.push(driver(t, b, codes, at(sizes, "main.main"), named))
+  functions.push(holds.bare(driver(t, b, codes, at(sizes, "main.main"), named)))
   functions.push(stepper(codes))
   for (let i = 0; i < functions.length; i += 1) {
     for (let k = 0; k < functions[i].ops.length; k += 1) {

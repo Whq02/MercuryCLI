@@ -46,18 +46,30 @@ function close(mut t: schema.Tree, mut b: schema.Table, mut functions: schema.Pi
     }
   }
   closures.lift(t, b, functions, shapes)
-  holds.lower(functions)
+  const held = holds.lower(t, functions)
+  if (held != "") {
+    t.error = held
+  }
   doorwrap.lower(t, b, functions)
   const scheduled = jobs.lower(t, b, functions)
   let made: Map<string, bool> = new Map()
-  for (let i = 0; i < functions.length; i += 1) {
-    for (const ty of functions[i].shows) {
+  let shows: schema.Piece[] = []
+  for (let i = 0; i < functions.length + shows.length; i += 1) {
+    const wanted = i < functions.length ? functions[i].shows : shows[i - functions.length].shows
+    for (const ty of wanted) {
       if (!made.has(ty)) {
         made.set(ty, true)
         const each = typekey.id(t, b, ty)
-        functions.push(shown(t, b, each))
+        shows.push(shown(t, b, each))
       }
     }
+  }
+  const showing = holds.lower(t, shows)
+  if (showing != "") {
+    t.error = showing
+  }
+  for (const piece of shows) {
+    functions.push(piece)
   }
   wrapMain(t, functions, b.mains.length == 0 ? -1 : b.mains[0])
   const views = t.target.debug ? dwarfvalues.resolve(t, b, functions) : dwarfvalues.table()
@@ -139,7 +151,7 @@ function lowered(t: schema.Tree, b: schema.Table, fn: int): schema.Piece {
   if (failures.length > 0) {
     const payload = ilist.temp(p)
     ilist.here(p, p.handler)
-    ilist.save(p, payload)
+    holds.store(p, payload)
     ilist.heap(p)
     ilist.call(p, "rt_screen.cooked", 1)
     ilist.drop(p)
@@ -307,12 +319,16 @@ function record(t: schema.Tree, mut p: schema.Piece, arm: int, decl: int, slot: 
     }
     ilist.data(p, text)
     field(t, p, fields, slot, j)
+    if (fresh(t, t.nodes[fields[j]].ty)) {
+      holds.made(p)
+    }
     kinds = kinds + "tt"
     text = ""
   }
   ilist.data(p, top ? text : text + (pair ? "]" : "}"))
   joins.call(p, kinds + "t")
   if (top) {
+    holds.made(p)
     ilist.number(p, 0)
     ilist.call(p, "rt_door.call", 4)
     ilist.drop(p)
@@ -328,6 +344,10 @@ function field(t: schema.Tree, mut p: schema.Piece, fields: int[], slot: int, j:
   ilist.load(p, slot)
   emitexpr.raw(p, layout.FIELDS + 8 * j)
   show(t, p, t.nodes[fields[j]].ty)
+}
+
+function fresh(t: schema.Tree, ty: int): bool {
+  return t.forms[ty] != typekey.NONE && t.forms[ty] != typekey.FUNCTION
 }
 
 function show(t: schema.Tree, mut p: schema.Piece, ty: int) {
@@ -436,6 +456,9 @@ function failed(t: schema.Tree, b: schema.Table, mut p: schema.Piece, keys: stri
         ilist.data(p, t.nodes[decl].text + " ")
         ilist.load(p, 0)
         show(t, p, typekey.find(t, keys[k]))
+        if (fresh(t, typekey.find(t, keys[k]))) {
+          holds.made(p)
+        }
         joins.call(p, "tt")
       }
       ilist.finish(p)
@@ -450,7 +473,9 @@ function sequence(t: schema.Tree, mut p: schema.Piece, ty: int, shape: int) {
   const top = ilist.label(p)
   const done = ilist.label(p)
   lists.make(t, p, t.lists[typekey.STRING], 0)
-  ilist.save(p, parts)
+  holds.made(p)
+  holds.taken(p)
+  holds.store(p, parts)
   emitloop.head(p, 0, i, top, done)
   ilist.heap(p)
   ilist.load(p, parts)
@@ -459,11 +484,17 @@ function sequence(t: schema.Tree, mut p: schema.Piece, ty: int, shape: int) {
   ilist.call(p, "rt_list.get", 2)
   if (shape == typekey.MAP) {
     show(t, p, typekey.key(t, ty))
+    if (fresh(t, typekey.key(t, ty))) {
+      holds.made(p)
+    }
     ilist.data(p, ": ")
     ilist.load(p, 0)
     ilist.load(p, i)
     ilist.call(p, "rt_lookup.value", 2)
     show(t, p, typekey.value(t, ty))
+    if (fresh(t, typekey.value(t, ty))) {
+      holds.made(p)
+    }
     joins.call(p, "ttt")
   } else {
     show(t, p, typekey.element(t, ty))
@@ -478,6 +509,7 @@ function sequence(t: schema.Tree, mut p: schema.Piece, ty: int, shape: int) {
   ilist.load(p, parts)
   ilist.data(p, ", ")
   ilist.call(p, "rt_sequence.join", 3)
+  holds.made(p)
   ilist.data(p, shape == typekey.MAP ? "}" : "]")
   joins.call(p, "ttt")
   ilist.finish(p)

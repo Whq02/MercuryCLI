@@ -531,6 +531,7 @@ function run(t: schema.Tree, b: schema.Table, mut p: schema.Piece, statement: bo
     emitstmt.walk(t, b, p, body)
   } else if (t.nodes[body].tag == tag.FAIL_STMT) {
     emitexpr.value(t, b, p, t.nodes[body].kids[1])
+    holds.keep(t, p, t.nodes[body].kids[1])
     if (p.handler < 0) {
       ilist.raise(p)
     } else {

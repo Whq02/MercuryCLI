@@ -111,6 +111,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   ilist.drop(p)
   ilist.heap(p)
   emitexpr.value(t, b, p, call)
+  holds.keep(t, p, call)
   ilist.number(p, typekey.heap(t.nodes[call].ty) ? 1 : 0)
   ilist.call(p, "rt_arena.close", 3)
 }

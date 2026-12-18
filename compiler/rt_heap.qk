@@ -154,55 +154,43 @@ function file(h: int, ptr: int): int {
   if (born != 0 && born != load(h + layout.ROOM)) {
     return 0
   }
+  store(h + layout.FREED, load(h + layout.FREED) + total)
+  if (born == load(h + layout.ROOM) && ptr - 8 + total == load(h + layout.NEXT)) {
+    clear(ptr - 8, total + 8)
+    store(h + layout.NEXT, ptr - 8)
+    store(h + layout.SPENT, load(h + layout.SPENT) + total)
+    return 0
+  }
   const bin = (born == 0 ? h + layout.BINS : load(h + layout.SHELF)) + (total > SMALL ? slot(total) : total)
   store(ptr, load(bin))
   store(bin, ptr)
-  store(h + layout.FREED, load(h + layout.FREED) + total)
   return 0
 }
 
-function stretch(h: int, ptr: int, size: int): int {
-  const start = ptr - 8
-  const word = load(start)
-  const born = word & -WIDE
-  const have = word - born
-  const total = span(size)
-  if (total <= have) {
-    return 1
-  }
-  if (start + have != load(h + layout.NEXT) || start + total > load(h + layout.LIMIT)) {
-    return 0
-  }
-  store(h + layout.NEXT, start + total)
-  store(start, total | born)
-  return 1
+function fits(ptr: int, size: int): bool {
+  const word = load(ptr - 8)
+  return span(size) <= word - (word & -WIDE)
 }
 
 function resize(h: int, ptr: int, old: int, size: int): int {
-  if (size <= old) {
+  if (size <= old || fits(ptr, size)) {
     return size < 0 ? rt_fail.stop(4) : ptr
   }
-  if (stretch(h, ptr, size) != 0) {
-    return ptr
-  }
   const out = rt_bytes.copy(alloc(h, size), ptr, old)
-  free(h, ptr)
+  file(h, ptr)
   return out
 }
 
 function regrow(h: int, list: int, old: int, size: int): int {
   const ptr = load(list + layout.DATA)
-  if (size <= old) {
+  const inline = ptr == list + layout.ITEMS
+  if (size <= old || (inline ? fits(list, layout.ITEMS + size) : fits(ptr, size))) {
     return size < 0 ? rt_fail.stop(4) : ptr
   }
-  if (ptr == list + layout.ITEMS) {
-    return stretch(h, list, layout.ITEMS + size) != 0 ? ptr : rt_bytes.copy(spare(h, size), ptr, old)
-  }
-  if (stretch(h, ptr, size) != 0) {
-    return ptr
-  }
   const out = rt_bytes.copy(spare(h, size), ptr, old)
-  file(h, ptr)
+  if (!inline) {
+    file(h, ptr)
+  }
   return out
 }
 
