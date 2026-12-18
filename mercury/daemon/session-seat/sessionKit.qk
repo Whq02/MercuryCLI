@@ -1,0 +1,548 @@
+type SessionKitV1 = {
+  schema: int,
+  mcp: string[],
+  mcpKnown?: string[],
+  skills: string[],
+  invocable: string[],
+  skillsOff?: string[],
+  extensions?: Map<string, string>,
+  resolved?: bool,
+  deltas?: kitStore.KitDeltasV1,
+  deltasReadError?: string,
+}
+
+type KitValidation = { ok: bool, kit: SessionKitV1, reason: string }
+
+type NamesValidation = { ok: bool, names: string[], reason: string }
+
+type DeltasValidation = { ok: bool, deltas: kitStore.KitDeltasV1, reason: string }
+
+type KitStampSource = "carried" | "derived" | "preset"
+
+type McpDial = { name: string, on: bool }
+
+type SkillDial = { name: string, state: string }
+
+type SessionKitEditV1 = { mcp?: McpDial[], mcpKnown?: string[], skills?: SkillDial[], extensions?: McpDial[] }
+
+type KitEditValidation = { ok: bool, edit: SessionKitEditV1, reason: string }
+
+type PresetKitDerivation = { ok: bool, kit: SessionKitV1, note: string, reason: string }
+
+const KIT_MCP_NAME_PATTERN = regex.compile("^[a-zA-Z0-9_-]+$", "")
+const KIT_EXTENSION_NAME_PATTERN = regex.compile("^[a-z0-9][a-z0-9-]{0,39}$", "")
+const KIT_EXTENSION_SERVER_PATTERN = regex.compile("^ext:[a-z0-9][a-z0-9-]{0,39}:[^\\s\\x00-\\x1f\\x7f]{1,128}$", "")
+const KIT_SKILL_NAME_PATTERN = regex.compile("^[^\\s/\\\\\\x00-\\x1f\\x7f]{1,200}$", "")
+const KIT_LIST_CAP = 2000
+
+const MCP_GRAMMAR = "an MCP server name (letters, digits, hyphen, underscore — or ext:<extension>:<server>)"
+const SKILL_GRAMMAR = "a skill name (1–200 chars, no whitespace, no path separators)"
+const EXTENSION_GRAMMAR = "an extension name (lowercase letters, digits and hyphens, 1–40 chars)"
+
+function kitDeltasUnreadNote(error: string): string {
+  return `this repo's MCP servers could not be read (${error}) — its MCP deltas are not checked`
+}
+
+function isKitMcpName(name: string): bool {
+  return regex.test(KIT_MCP_NAME_PATTERN, name) || regex.test(KIT_EXTENSION_SERVER_PATTERN, name)
+}
+
+function isKitSkillName(name: string): bool {
+  return regex.test(KIT_SKILL_NAME_PATTERN, name)
+}
+
+function isKitExtensionName(name: string): bool {
+  return regex.test(KIT_EXTENSION_NAME_PATTERN, name)
+}
+
+function emptyKit(): SessionKitV1 {
+  return { schema: 1, mcp: [], skills: [], invocable: [] }
+}
+
+function quoted(text: string): string {
+  return json.stringify(text)
+}
+
+function validateNames(raw: json.Value, field: string, grammar: string, accept: (name: string) => bool): NamesValidation {
+  if (raw == null || raw.kind != "list") {
+    return { ok: false, names: [], reason: `${field} must be an array of names` }
+  }
+  if (raw.list.length > KIT_LIST_CAP) {
+    return { ok: false, names: [], reason: `${field} lists ${raw.list.length} names (cap ${KIT_LIST_CAP})` }
+  }
+  let names: string[] = []
+  for (const entry of raw.list) {
+    if (entry == null || entry.kind != "string") {
+      return { ok: false, names: [], reason: `${field} carries a non-string entry` }
+    }
+    if (!accept(entry.string)) {
+      return { ok: false, names: [], reason: `${field} name ${quoted(entry.string.slice(0, 64))} is not ${grammar}` }
+    }
+    if (names.includes(entry.string)) {
+      return { ok: false, names: [], reason: `${field} lists ${quoted(entry.string)} twice` }
+    }
+    names.push(entry.string)
+  }
+  return { ok: true, names, reason: "" }
+}
+
+function validateKitDeltas(raw: json.Value): DeltasValidation {
+  const empty = kitStore.emptyKitDeltas()
+  if (raw == null || raw.kind != "map") {
+    return { ok: false, deltas: empty, reason: "deltas must be an object" }
+  }
+  const mcpOff = validateNames(raw.map.get("mcpOff"), "deltas.mcpOff", MCP_GRAMMAR, isKitMcpName)
+  if (!mcpOff.ok) {
+    return { ok: false, deltas: empty, reason: mcpOff.reason }
+  }
+  const extensionsOff = validateNames(raw.map.get("extensionsOff"), "deltas.extensionsOff", EXTENSION_GRAMMAR, isKitExtensionName)
+  if (!extensionsOff.ok) {
+    return { ok: false, deltas: empty, reason: extensionsOff.reason }
+  }
+  const states = raw.map.get("skillStates")
+  if (states == null || states.kind != "map") {
+    return { ok: false, deltas: empty, reason: "deltas.skillStates must be an object" }
+  }
+  if (states.map.size > KIT_LIST_CAP) {
+    return { ok: false, deltas: empty, reason: `deltas.skillStates names ${states.map.size} skills (cap ${KIT_LIST_CAP})` }
+  }
+  let skillStates: Map<string, string> = new Map()
+  for (const [name, state] of states.map) {
+    if (!isKitSkillName(name)) {
+      return { ok: false, deltas: empty, reason: `deltas.skillStates name ${quoted(name.slice(0, 64))} is not ${SKILL_GRAMMAR}` }
+    }
+    if (state == null || state.kind != "string" || (state.string != "off" && state.string != "invocable")) {
+      return { ok: false, deltas: empty, reason: `deltas.skillStates[${quoted(name)}] must be 'off' or 'invocable'` }
+    }
+    skillStates.set(name, state.string)
+  }
+  return { ok: true, deltas: { mcpOff: mcpOff.names, skillStates, extensionsOff: extensionsOff.names }, reason: "" }
+}
+
+function refusedKit(reason: string): KitValidation {
+  return { ok: false, kit: emptyKit(), reason }
+}
+
+function validateSessionKit(raw: json.Value): KitValidation {
+  if (raw == null || raw.kind != "map") {
+    return refusedKit("a kit must be an object")
+  }
+  const schema = raw.map.get("schema")
+  if (schema == null || schema.kind != "int" || schema.int != 1) {
+    return refusedKit(`kit schema ${schema == null ? "undefined" : json.stringify(schema)} is not 1`)
+  }
+  const mcp = validateNames(raw.map.get("mcp"), "mcp", MCP_GRAMMAR, isKitMcpName)
+  if (!mcp.ok) {
+    return refusedKit(mcp.reason)
+  }
+  const skills = validateNames(raw.map.get("skills"), "skills", SKILL_GRAMMAR, isKitSkillName)
+  if (!skills.ok) {
+    return refusedKit(skills.reason)
+  }
+  const invocable = validateNames(raw.map.get("invocable"), "invocable", SKILL_GRAMMAR, isKitSkillName)
+  if (!invocable.ok) {
+    return refusedKit(invocable.reason)
+  }
+  const both = skills.names.find(name => invocable.names.includes(name))
+  if (both != null) {
+    return refusedKit(`skill ${quoted(both)} is listed both ambient and invocable — a skill has one state`)
+  }
+  let kit: SessionKitV1 = { schema: 1, mcp: mcp.names, skills: skills.names, invocable: invocable.names }
+  const knownRaw = raw.map.get("mcpKnown")
+  if (raw.map.has("mcpKnown")) {
+    const known = validateNames(knownRaw, "mcpKnown", MCP_GRAMMAR, isKitMcpName)
+    if (!known.ok) {
+      return refusedKit(known.reason)
+    }
+    kit.mcpKnown = known.names
+  }
+  const offRaw = raw.map.get("skillsOff")
+  if (raw.map.has("skillsOff")) {
+    const skillsOff = validateNames(offRaw, "skillsOff", SKILL_GRAMMAR, isKitSkillName)
+    if (!skillsOff.ok) {
+      return refusedKit(skillsOff.reason)
+    }
+    const contradicted = skillsOff.names.find(name => skills.names.includes(name) || invocable.names.includes(name))
+    if (contradicted != null) {
+      return refusedKit(`skill ${quoted(contradicted)} is listed both off and on/invocable — a skill has one state`)
+    }
+    if (skillsOff.names.length > 0) {
+      kit.skillsOff = skillsOff.names
+    }
+  }
+  const extensionsRaw = raw.map.get("extensions")
+  if (raw.map.has("extensions")) {
+    if (extensionsRaw == null || extensionsRaw.kind != "map") {
+      return refusedKit("extensions must be an object of on|off")
+    }
+    if (extensionsRaw.map.size > KIT_LIST_CAP) {
+      return refusedKit(`extensions names ${extensionsRaw.map.size} extensions (cap ${KIT_LIST_CAP})`)
+    }
+    let extensions: Map<string, string> = new Map()
+    for (const [name, state] of extensionsRaw.map) {
+      if (!isKitExtensionName(name)) {
+        return refusedKit(`extension name ${quoted(name.slice(0, 64))} is not ${EXTENSION_GRAMMAR}`)
+      }
+      if (state == null || state.kind != "string" || (state.string != "on" && state.string != "off")) {
+        return refusedKit(`extensions[${quoted(name)}] must be 'on' or 'off'`)
+      }
+      extensions.set(name, state.string)
+    }
+    kit.extensions = extensions
+  }
+  const resolvedRaw = raw.map.get("resolved")
+  if (raw.map.has("resolved")) {
+    if (resolvedRaw == null || resolvedRaw.kind != "bool" || resolvedRaw.bool) {
+      return refusedKit("resolved carries only false (a resolved kit omits the field)")
+    }
+    const deltas = validateKitDeltas(raw.map.get("deltas"))
+    if (!deltas.ok) {
+      return refusedKit(`an unresolved kit needs its deltas — ${deltas.reason}`)
+    }
+    kit.resolved = false
+    kit.deltas = deltas.deltas
+  } else if (raw.map.has("deltas")) {
+    return refusedKit("deltas ride only an unresolved kit (resolved: false)")
+  }
+  const readError = raw.map.get("deltasReadError")
+  if (readError != null && readError.kind == "string" && readError.string.length > 0) {
+    kit.deltasReadError = readError.string
+  }
+  return { ok: true, kit, reason: "" }
+}
+
+function stringsJson(names: string[]): json.Value {
+  return { kind: "list", list: names.map(n => ({ kind: "string", string: n })) }
+}
+
+function kitJson(kit: SessionKitV1): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("schema", { kind: "int", int: kit.schema })
+  out.set("mcp", stringsJson(kit.mcp))
+  out.set("skills", stringsJson(kit.skills))
+  out.set("invocable", stringsJson(kit.invocable))
+  const known = kit.mcpKnown
+  if (known != null) {
+    out.set("mcpKnown", stringsJson(known))
+  }
+  const off = kit.skillsOff
+  if (off != null) {
+    out.set("skillsOff", stringsJson(off))
+  }
+  const extensions = kit.extensions
+  if (extensions != null) {
+    let states: Map<string, json.Value> = new Map()
+    for (const [name, state] of extensions) {
+      states.set(name, { kind: "string", string: state })
+    }
+    out.set("extensions", { kind: "map", map: states })
+  }
+  if (kit.resolved == false) {
+    out.set("resolved", { kind: "bool", bool: false })
+  }
+  const deltas = kit.deltas
+  if (deltas != null) {
+    out.set("deltas", presetStore.deltasJson(deltas))
+  }
+  const readError = kit.deltasReadError
+  if (readError != null) {
+    out.set("deltasReadError", { kind: "string", string: readError })
+  }
+  return { kind: "map", map: out }
+}
+
+function sameKit(a: SessionKitV1, b: SessionKitV1): bool {
+  return json.stringify(kitJson(a)) == json.stringify(kitJson(b))
+}
+
+function cloneSessionKit(kit: SessionKitV1): SessionKitV1 {
+  return kit
+}
+
+function kitStampOf(kit: SessionKitV1 | null): json.Value {
+  return kit == null ? null : kitJson(kit)
+}
+
+function kitReceipt(workspaceId: string, sessionId: string, by: string, summary: string, details: json.Value, failing: string) uses files, shell, clock, random, screen {
+  const home = sessionStoragePortable.getProjectDir(workspaceId)
+  if (home == null) {
+    debugLog.logForDebugging(`[kit] ${failing} for ${sessionId}: no home folder is set`, "debug")
+    return
+  }
+  try {
+    settings.made(home)
+    sessionReceipts.appendSessionReceipt(home, sessionId, { at: dates.format(clock.now()) ?? "", by, kind: "kit-restamp", summary, details })
+  } catch (e: FileError) {
+    debugLog.logForDebugging(`[kit] ${failing} for ${sessionId}: ${e.path} could not be written`, "debug")
+  }
+}
+
+function restampSessionKit(mut rec: concourseRecord.ConcourseWorkerRecordV1, next: SessionKitV1, source: KitStampSource, by: string) uses files, shell, clock, random, screen {
+  const displaced = rec.kit
+  rec.kit = kitJson(next)
+  if (displaced == null) {
+    return
+  }
+  const summary = source == "preset" ? "kit re-stamped from the named preset (preset); the kit this session parked with is history here, never reloaded" : `kit re-stamped from the current menu (${source}); the kit this session parked with is history here, never reloaded`
+  kitReceipt(rec.workspaceId, rec.sessionId, by, summary, { kind: "map", map: { source: { kind: "string", string: source }, was: displaced, now: kitJson(next) } }, "re-stamp receipt failed")
+}
+
+function noteRecordlessResumeKit(workspaceId: string, sessionId: string, kit: SessionKitV1, source: KitStampSource, by: string) uses files, shell, clock, random, screen {
+  const summary = `kit ${source == "carried" ? "carried by the screen's menu" : "derived fresh from the current menu"} (record-less resume); the transcript's past life left no kit to displace`
+  kitReceipt(workspaceId, sessionId, by, summary, { kind: "map", map: { source: { kind: "string", string: source }, now: kitJson(kit) } }, "record-less-resume receipt failed")
+}
+
+function refusedEdit(reason: string): KitEditValidation {
+  return { ok: false, edit: {}, reason }
+}
+
+function dialsOf(raw: Map<string, json.Value>, field: string): json.Value[] | null {
+  const v = raw.get(field)
+  return v != null && v.kind == "list" ? v.list : null
+}
+
+function validateSessionKitEdit(raw: json.Value): KitEditValidation {
+  if (raw == null || raw.kind != "map") {
+    return refusedEdit("kitEdit must be an object")
+  }
+  let edit: SessionKitEditV1 = {}
+  let dials = 0
+  for (const field of ["mcp", "skills", "extensions"]) {
+    const v = raw.map.get(field)
+    if (raw.map.has(field) && (v == null || v.kind != "list")) {
+      return refusedEdit(`kitEdit.${field} must be an array of dials`)
+    }
+    if (v != null && v.kind == "list" && v.list.length > KIT_LIST_CAP) {
+      return refusedEdit(`kitEdit.${field} names ${v.list.length} dials (cap ${KIT_LIST_CAP})`)
+    }
+  }
+  if (raw.map.has("mcpKnown")) {
+    const known = validateNames(raw.map.get("mcpKnown"), "kitEdit.mcpKnown", MCP_GRAMMAR, isKitMcpName)
+    if (!known.ok) {
+      return refusedEdit(known.reason)
+    }
+    edit.mcpKnown = known.names
+    dials += 1
+  }
+  const mcp = dialsOf(raw.map, "mcp")
+  if (mcp != null) {
+    let out: McpDial[] = []
+    for (const entry of mcp) {
+      const name = wirecore.at(entry, "name")
+      const on = wirecore.at(entry, "on")
+      if (name == null || name.kind != "string" || on == null || on.kind != "bool") {
+        return refusedEdit("kitEdit.mcp dials are { name, on }")
+      }
+      if (!isKitMcpName(name.string)) {
+        return refusedEdit(`kitEdit.mcp name ${quoted(name.string.slice(0, 64))} is not ${MCP_GRAMMAR}`)
+      }
+      out.push({ name: name.string, on: on.bool })
+      dials += 1
+    }
+    edit.mcp = out
+  }
+  const skills = dialsOf(raw.map, "skills")
+  if (skills != null) {
+    let out: SkillDial[] = []
+    for (const entry of skills) {
+      const name = wirecore.at(entry, "name")
+      const state = wirecore.text(entry, "state")
+      if (name == null || name.kind != "string" || (state != "on" && state != "invocable" && state != "off")) {
+        return refusedEdit("kitEdit.skills dials are { name, state: on|invocable|off }")
+      }
+      if (!isKitSkillName(name.string)) {
+        return refusedEdit(`kitEdit.skills name ${quoted(name.string.slice(0, 64))} is not ${SKILL_GRAMMAR}`)
+      }
+      out.push({ name: name.string, state })
+      dials += 1
+    }
+    edit.skills = out
+  }
+  const extensions = dialsOf(raw.map, "extensions")
+  if (extensions != null) {
+    let out: McpDial[] = []
+    for (const entry of extensions) {
+      const name = wirecore.at(entry, "name")
+      const on = wirecore.at(entry, "on")
+      if (name == null || name.kind != "string" || on == null || on.kind != "bool") {
+        return refusedEdit("kitEdit.extensions dials are { name, on }")
+      }
+      if (!isKitExtensionName(name.string)) {
+        return refusedEdit(`kitEdit.extensions name ${quoted(name.string.slice(0, 64))} is not ${EXTENSION_GRAMMAR}`)
+      }
+      out.push({ name: name.string, on: on.bool })
+      dials += 1
+    }
+    edit.extensions = out
+  }
+  if (dials == 0) {
+    return refusedEdit("kitEdit names no dial")
+  }
+  return { ok: true, edit, reason: "" }
+}
+
+function materializedWholeConfigKit(mcpOff: string[]): SessionKitV1 {
+  return { schema: 1, mcp: [], skills: [], invocable: [], resolved: false, deltas: { mcpOff: mcpOff.filter(name => isKitMcpName(name)), skillStates: new Map(), extensionsOff: [] } }
+}
+
+function materializedKitForWorkspace(workspaceDir: string): SessionKitV1 uses files, shell, clock, random, screen {
+  return materializedWholeConfigKit(kitStore.kitDeltasForWorkspace(workspaceDir).mcpOff)
+}
+
+function without(list: string[], name: string): string[] {
+  return list.filter(entry => entry != name)
+}
+
+function applyKitEdit(kit: SessionKitV1, edit: SessionKitEditV1): SessionKitV1 {
+  let next = kit
+  let changed = false
+  const known = edit.mcpKnown
+  if (known != null && json.stringify(stringsJson(next.mcpKnown ?? [])) != json.stringify(stringsJson(known))) {
+    next.mcpKnown = known
+    changed = true
+  }
+  if (next.resolved == false) {
+    let deltas = next.deltas ?? kitStore.emptyKitDeltas()
+    for (const dial of edit.mcp ?? []) {
+      const off = deltas.mcpOff.includes(dial.name)
+      if (dial.on && off) {
+        deltas.mcpOff = without(deltas.mcpOff, dial.name)
+        changed = true
+      } else if (!dial.on && !off) {
+        deltas.mcpOff.push(dial.name)
+        changed = true
+      }
+    }
+    for (const dial of edit.skills ?? []) {
+      const standing = deltas.skillStates.get(dial.name) ?? "on"
+      if (standing == dial.state) {
+        continue
+      }
+      if (dial.state == "on") {
+        deltas.skillStates.delete(dial.name)
+      } else {
+        deltas.skillStates.set(dial.name, dial.state)
+      }
+      changed = true
+    }
+    for (const dial of edit.extensions ?? []) {
+      const off = deltas.extensionsOff.includes(dial.name)
+      if (dial.on && off) {
+        deltas.extensionsOff = without(deltas.extensionsOff, dial.name)
+        changed = true
+      } else if (!dial.on && !off) {
+        deltas.extensionsOff.push(dial.name)
+        changed = true
+      }
+    }
+    next.deltas = deltas
+    return changed ? next : kit
+  }
+  for (const dial of edit.mcp ?? []) {
+    const listed = next.mcp.includes(dial.name)
+    if (dial.on && !listed) {
+      next.mcp.push(dial.name)
+      changed = true
+    } else if (!dial.on && listed) {
+      next.mcp = without(next.mcp, dial.name)
+      changed = true
+    }
+  }
+  for (const dial of edit.skills ?? []) {
+    const off = next.skillsOff ?? []
+    const standing = next.skills.includes(dial.name) ? "on" : next.invocable.includes(dial.name) ? "invocable" : off.includes(dial.name) ? "off" : "absent"
+    if (standing == dial.state) {
+      continue
+    }
+    next.skills = without(next.skills, dial.name)
+    next.invocable = without(next.invocable, dial.name)
+    let stillOff = without(off, dial.name)
+    if (dial.state == "on") {
+      next.skills.push(dial.name)
+    } else if (dial.state == "invocable") {
+      next.invocable.push(dial.name)
+    } else {
+      stillOff.push(dial.name)
+    }
+    next.skillsOff = stillOff.length == 0 ? null : stillOff
+    changed = true
+  }
+  for (const dial of edit.extensions ?? []) {
+    let extensions = next.extensions ?? new Map()
+    const standingOn = (extensions.get(dial.name) ?? "on") == "on"
+    if (standingOn == dial.on) {
+      continue
+    }
+    extensions.set(dial.name, dial.on ? "on" : "off")
+    next.extensions = extensions
+    changed = true
+  }
+  return changed ? next : kit
+}
+
+function setSessionKit(mut rec: concourseRecord.ConcourseWorkerRecordV1, kit: SessionKitV1) {
+  rec.kit = kitJson(kit)
+}
+
+function resolveSessionKitOnRecord(mut rec: concourseRecord.ConcourseWorkerRecordV1, resolved: SessionKitV1): bool {
+  const standing = rec.kit
+  if (standing == null) {
+    return false
+  }
+  const read = validateSessionKit(standing)
+  if (!read.ok || read.kit.resolved != false || resolved.resolved == false) {
+    return false
+  }
+  rec.kit = kitJson(resolved)
+  return true
+}
+
+function namesOfMap(v: json.Value): string[] {
+  let out: string[] = []
+  if (v != null && v.kind == "map") {
+    for (const name of v.map.keys()) {
+      out.push(name)
+    }
+  }
+  return out
+}
+
+function knownMcpNamesForWorkspace(workspaceDir: string): string[] uses files, shell {
+  let known = namesOfMap(globalConfig.getGlobalConfigRaw().get("mcpServers"))
+  for (const name of namesOfMap(configProjectConfig.getProjectConfigForWorkspace(workspaceDir).get("mcpServers"))) {
+    if (!known.includes(name)) {
+      known.push(name)
+    }
+  }
+  return known
+}
+
+function deriveSessionKitForWorkspace(workspaceDir: string): SessionKitV1 uses files, shell {
+  const deltas = kitStore.kitDeltasForWorkspace(workspaceDir)
+  const known = knownMcpNamesForWorkspace(workspaceDir)
+  return { schema: 1, mcp: known.filter(name => isKitMcpName(name) && !deltas.mcpOff.includes(name)), skills: [], invocable: [], resolved: false, deltas }
+}
+
+function deriveSessionKitForPreset(presetName: string, workspaceDir: string): PresetKitDerivation uses files, shell {
+  const resolved = presetStore.kitPresetDeltas(presetName)
+  if (!resolved.ok) {
+    return { ok: false, kit: emptyKit(), note: "", reason: resolved.reason }
+  }
+  const verdict = validateKitDeltas(presetStore.deltasJson(resolved.deltas))
+  if (!verdict.ok) {
+    return { ok: false, kit: emptyKit(), note: "", reason: `preset '${presetName}' refused — ${verdict.reason}` }
+  }
+  const deltas = verdict.deltas
+  const known = knownMcpNamesForWorkspace(workspaceDir)
+  const unbiting = deltas.mcpOff.filter(name => !known.includes(name))
+  let parts: string[] = []
+  if (unbiting.length > 0) {
+    const one = unbiting.length == 1
+    parts.push(`${unbiting.length} MCP delta${one ? "" : "s"} name${one ? "s" : ""} servers this repo lacks (${unbiting.slice(0, 6).join(", ")}${unbiting.length > 6 ? ", …" : ""}) — they don't bite`)
+  }
+  if (deltas.skillStates.size > 0 || deltas.extensionsOff.length > 0) {
+    parts.push("skill and extension deltas resolve at the session's first boot")
+  }
+  const kit: SessionKitV1 = { schema: 1, mcp: known.filter(name => isKitMcpName(name) && !deltas.mcpOff.includes(name)), skills: [], invocable: [], resolved: false, deltas }
+  return { ok: true, kit, note: parts.length > 0 ? `preset '${presetName}': ${parts.join("; ")}` : "", reason: "" }
+}

@@ -92,3 +92,5 @@ src/daemon/concourse-workers/collisions.ts -> mercury/daemon/concourse-workers/c
 src/daemon/concourse-workers/workerRecon.ts -> mercury/daemon/concourse-workers/workerRecon.qk
 src/daemon/concourse-workers/concourseWorkers.ts -> not needed: a file of re-exports
 src/daemon/run/sweep.ts -> mercury/daemon/run/sweep.qk (missing: asks withdrawn after a runner exits, the process census at boot, the process sweep's daemon road, the warm runner sweep, idle retirement)
+src/daemon/session-seat/sessionKit.ts -> mercury/daemon/session-seat/sessionKit.qk
+src/daemon/session-seat/sessionSeat.ts -> not needed: it only re-exports; callers name the file that defines each

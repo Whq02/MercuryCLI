@@ -1,0 +1,69 @@
+type KitDeltasV1 = { mcpOff: string[], skillStates: Map<string, string>, extensionsOff: string[] }
+
+function emptyKitDeltas(): KitDeltasV1 {
+  return { mcpOff: [], skillStates: new Map(), extensionsOff: [] }
+}
+
+function kitDeltasOf(project: Map<string, json.Value>): KitDeltasV1 {
+  let skillStates: Map<string, string> = new Map()
+  const skills = project.get("skillStates")
+  if (skills != null && skills.kind == "map") {
+    for (const [name, state] of skills.map) {
+      if (state != null && state.kind == "string" && (state.string == "off" || state.string == "invocable")) {
+        skillStates.set(name, state.string)
+      }
+    }
+  }
+  let extensionsOff: string[] = []
+  const extensions = project.get("extensionStates")
+  if (extensions != null && extensions.kind == "map") {
+    for (const [name, state] of extensions.map) {
+      if (state != null && state.kind == "string" && state.string == "off" && !extensionsOff.includes(name)) {
+        extensionsOff.push(name)
+      }
+    }
+  }
+  return { mcpOff: disabledRecord.disabledMcpServerNamesIn(project), skillStates, extensionsOff }
+}
+
+function kitDeltasForWorkspace(workspaceDir: string): KitDeltasV1 uses files, shell {
+  return kitDeltasOf(configProjectConfig.getProjectConfigForWorkspace(workspaceDir))
+}
+
+function withState(current: Map<string, json.Value>, field: string, name: string, state: string, standingDefault: string, offWord: string): Map<string, json.Value> {
+  let states: Map<string, json.Value> = new Map()
+  const found = current.get(field)
+  if (found != null && found.kind == "map") {
+    states = found.map
+  }
+  const was = states.get(name)
+  const standing = was != null && was.kind == "string" ? was.string : standingDefault
+  if (standing == state) {
+    return current
+  }
+  let next = current
+  if (state == standingDefault) {
+    states.delete(name)
+    if (states.size == 0) {
+      next.delete(field)
+    } else {
+      next.set(field, { kind: "map", map: states })
+    }
+    return next
+  }
+  states.set(name, { kind: "string", string: offWord == "" ? state : offWord })
+  next.set(field, { kind: "map", map: states })
+  return next
+}
+
+function setMcpServerEnabledForWorkspace(workspaceDir: string, name: string, enabled: bool) uses files, shell, clock {
+  configProjectConfig.saveProjectConfigForWorkspace(workspaceDir, current => disabledRecord.withMcpServerEnabled(current, name, enabled))
+}
+
+function setSkillStateForWorkspace(workspaceDir: string, name: string, state: string) uses files, shell, clock {
+  configProjectConfig.saveProjectConfigForWorkspace(workspaceDir, current => withState(current, "skillStates", name, state, "on", ""))
+}
+
+function setExtensionStateForWorkspace(workspaceDir: string, name: string, on: bool) uses files, shell, clock {
+  configProjectConfig.saveProjectConfigForWorkspace(workspaceDir, current => withState(current, "extensionStates", name, on ? "on" : "off", "on", "off"))
+}

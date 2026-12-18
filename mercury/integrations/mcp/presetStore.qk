@@ -12,3 +12,161 @@ function presetNameProblem(name: string): string | null {
   }
   return null
 }
+
+const KIT_PRESET_CAP = 200
+
+const PRESET_LIST_CAP = 2000
+
+type KitPresetReceipt = { ok: bool, receipt: string, reason: string }
+
+type KitPresetResolve = { ok: bool, deltas: kitStore.KitDeltasV1, reason: string }
+
+type PresetEntry = { ok: bool, deltas: kitStore.KitDeltasV1, problem: string }
+
+function presetDeltaCount(deltas: kitStore.KitDeltasV1): int {
+  return deltas.mcpOff.length + deltas.skillStates.size + deltas.extensionsOff.length
+}
+
+function rawPresetsOf(config: Map<string, json.Value>): Map<string, json.Value> {
+  const raw = config.get("kitPresets")
+  return raw != null && raw.kind == "map" ? raw.map : new Map()
+}
+
+type Names = { names: string[], problem: string }
+
+function presetNames(entry: Map<string, json.Value>, field: string): Names {
+  const list = entry.get(field)
+  if (list == null || list.kind != "list") {
+    return { names: [], problem: `${field} is not an array` }
+  }
+  if (list.list.length > PRESET_LIST_CAP) {
+    return { names: [], problem: `${field} lists ${list.list.length} names (cap ${PRESET_LIST_CAP})` }
+  }
+  let out: string[] = []
+  for (const item of list.list) {
+    if (item == null || item.kind != "string") {
+      return { names: [], problem: `${field} carries a non-string entry` }
+    }
+    if (!out.includes(item.string)) {
+      out.push(item.string)
+    }
+  }
+  return { names: out, problem: "" }
+}
+
+function narrowPresetEntry(raw: json.Value): PresetEntry {
+  const empty = kitStore.emptyKitDeltas()
+  if (raw == null || raw.kind != "map") {
+    return { ok: false, deltas: empty, problem: "not an object" }
+  }
+  const mcpOff = presetNames(raw.map, "mcpOff")
+  if (mcpOff.problem != "") {
+    return { ok: false, deltas: empty, problem: mcpOff.problem }
+  }
+  const extensionsOff = presetNames(raw.map, "extensionsOff")
+  if (extensionsOff.problem != "") {
+    return { ok: false, deltas: empty, problem: extensionsOff.problem }
+  }
+  const skills = raw.map.get("skillStates")
+  if (skills == null || skills.kind != "map") {
+    return { ok: false, deltas: empty, problem: "skillStates is not an object" }
+  }
+  if (skills.map.size > PRESET_LIST_CAP) {
+    return { ok: false, deltas: empty, problem: `skillStates names ${skills.map.size} skills (cap ${PRESET_LIST_CAP})` }
+  }
+  let skillStates: Map<string, string> = new Map()
+  for (const [name, state] of skills.map) {
+    if (state == null || state.kind != "string" || (state.string != "off" && state.string != "invocable")) {
+      return { ok: false, deltas: empty, problem: `skillStates[${json.stringify(name)}] is not 'off' or 'invocable'` }
+    }
+    skillStates.set(name, state.string)
+  }
+  return { ok: true, deltas: { mcpOff: mcpOff.names, skillStates, extensionsOff: extensionsOff.names }, problem: "" }
+}
+
+function deltasJson(deltas: kitStore.KitDeltasV1): json.Value {
+  let skills: Map<string, json.Value> = new Map()
+  for (const [name, state] of deltas.skillStates) {
+    skills.set(name, { kind: "string", string: state })
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("mcpOff", { kind: "list", list: deltas.mcpOff.map(n => ({ kind: "string", string: n })) })
+  out.set("skillStates", { kind: "map", map: skills })
+  out.set("extensionsOff", { kind: "list", list: deltas.extensionsOff.map(n => ({ kind: "string", string: n })) })
+  return { kind: "map", map: out }
+}
+
+function presetNamesOf(raw: Map<string, json.Value>): string[] {
+  let names: string[] = []
+  for (const name of raw.keys()) {
+    names.push(name)
+  }
+  return names.sorted()
+}
+
+function listKitPresets(): string[] uses files, shell {
+  return presetNamesOf(rawPresetsOf(globalConfig.getGlobalConfigRaw()))
+}
+
+function rosterWordsOf(names: string[]): string {
+  if (names.length == 0) {
+    return "none saved yet — 'p' on the MCPs & Skills menu saves the current record under a name"
+  }
+  const shown = names.slice(0, 8).map(n => `'${n}'`).join(" · ")
+  return `saved presets: ${shown}${names.length > 8 ? ` (+${names.length - 8} more)` : ""}`
+}
+
+function kitPresetDeltas(name: string): KitPresetResolve uses files, shell {
+  const raw = rawPresetsOf(globalConfig.getGlobalConfigRaw())
+  const found = raw.get(name)
+  if (!raw.has(name)) {
+    return { ok: false, deltas: kitStore.emptyKitDeltas(), reason: `unknown preset '${name.slice(0, PRESET_NAME_MAX)}' — ${rosterWordsOf(presetNamesOf(raw))}` }
+  }
+  const entry = narrowPresetEntry(found)
+  if (!entry.ok) {
+    return { ok: false, deltas: kitStore.emptyKitDeltas(), reason: `preset '${name}' is damaged in the config (${entry.problem}) — save it again from the menu` }
+  }
+  return { ok: true, deltas: entry.deltas, reason: "" }
+}
+
+function saveKitPreset(name: string, deltas: kitStore.KitDeltasV1): KitPresetReceipt uses files, shell, clock {
+  const problem = presetNameProblem(name)
+  if (problem != null) {
+    return { ok: false, receipt: "", reason: problem }
+  }
+  const trimmed = name.trim()
+  const canonical = narrowPresetEntry(deltasJson(deltas))
+  if (!canonical.ok) {
+    return { ok: false, receipt: "", reason: `the snapshot is not the deltas shape (${canonical.problem})` }
+  }
+  const count = presetDeltaCount(canonical.deltas)
+  const countWord = `${count} delta${count == 1 ? "" : "s"}`
+  let raw = rawPresetsOf(globalConfig.getGlobalConfigRaw())
+  const standingRaw = raw.get(trimmed)
+  if (!raw.has(trimmed) && raw.size >= KIT_PRESET_CAP) {
+    return { ok: false, receipt: "", reason: `the store holds ${raw.size} presets (cap ${KIT_PRESET_CAP}) — delete one first` }
+  }
+  let receipt = `preset '${trimmed}' saved (${countWord})`
+  if (raw.has(trimmed)) {
+    const standing = narrowPresetEntry(standingRaw)
+    if (standing.ok && json.stringify(deltasJson(standing.deltas)) == json.stringify(deltasJson(canonical.deltas))) {
+      return { ok: true, receipt: `preset '${trimmed}' already saved — unchanged (${countWord})`, reason: "" }
+    }
+    const was = standing.ok ? presetDeltaCount(standing.deltas) : -1
+    const wasWord = standing.ok ? `${was} delta${was == 1 ? "" : "s"}` : "damaged"
+    receipt = `preset '${trimmed}' updated (was ${wasWord}, now ${countWord})`
+  }
+  raw.set(trimmed, deltasJson(canonical.deltas))
+  globalConfig.saveGlobalConfig("kitPresets", { kind: "map", map: raw })
+  return { ok: true, receipt, reason: "" }
+}
+
+function deleteKitPreset(name: string): KitPresetReceipt uses files, shell, clock {
+  let raw = rawPresetsOf(globalConfig.getGlobalConfigRaw())
+  if (!raw.has(name)) {
+    return { ok: false, receipt: "", reason: `unknown preset '${name.slice(0, PRESET_NAME_MAX)}' — ${rosterWordsOf(presetNamesOf(raw))}` }
+  }
+  raw.delete(name)
+  globalConfig.saveGlobalConfig("kitPresets", raw.size == 0 ? null : { kind: "map", map: raw })
+  return { ok: true, receipt: `preset '${name}' deleted`, reason: "" }
+}
