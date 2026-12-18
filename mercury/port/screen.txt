@@ -570,3 +570,4 @@ src/screen/concourse/route/sessionControls.ts -> mercury/screen/concourse/route/
 src/screen/messages/messageActions.tsx -> mercury/screen/messages/messageActions.qk
 src/screen/concourse/screen/useConcourseCloseChord.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
 src/screen/concourse-model/closeChordStage.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the stage is the board's closeStageId and closeStageAt)
+src/screen/messages-list/foldShellNotices.ts -> mercury/screen/messages/Messages.qk (folded: foldShellNotices) + mercury/engine/message-shapes/noticeRows.qk (foldedBlock, foldedSummaryRuns)

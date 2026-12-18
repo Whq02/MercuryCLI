@@ -10,10 +10,26 @@ function statusColor(tok: mercuryTokens.Tokens, status: string): int {
   return tok.accent
 }
 
+function runColor(tok: mercuryTokens.Tokens, crewmate: bool, said: string): int | null {
+  if (said == "") {
+    return null
+  }
+  return crewmate ? statusColor(tok, said) : said == "completed" ? tok.success : said == "failed" ? tok.failure : null
+}
+
 function UserCrewmateNotificationMessage(tok: mercuryTokens.Tokens, zone: localtime.Zone, block: noticeRows.TaskNotice, completedAt: int | null, deliveredAt: int | null, expanded: bool, width: int): string[] {
   const column = TranscriptNameplate.clockColumnOf(zone, { at: completedAt, agent: false, queued: false })
   const clock = column == null ? "" : color.paint(column, mercuryPalette.FAINT)
   const late = completedAt != null && deliveredAt != null && deliveredAt - completedAt >= noticeRows.ROW_SECOND_CLOCK_GAP_MS
   const deliveredClock: string | null = late ? TranscriptNameplate.formatClock(zone, deliveredAt) : null
-  return UserNoticeMessage.UserNoticeMessage(clock, block, deliveredClock, expanded, [{ text: block.plate, color: null }], statusColor(tok, block.status), width)
+  const crewmate = block.plate.startsWith("[Crewmate]")
+  let runs: UserNoticeMessage.PlateRun[] = []
+  if (block.folded) {
+    for (const run of noticeRows.foldedSummaryRuns(block.plate)) {
+      runs.push({ text: run.text, color: runColor(tok, crewmate, run.status) })
+    }
+  } else {
+    runs.push({ text: block.plate, color: block.outcome == "" && block.status == "failed" ? runColor(tok, crewmate, "failed") : null })
+  }
+  return UserNoticeMessage.UserNoticeMessage(clock, block, deliveredClock, expanded, runs, runColor(tok, crewmate, block.status), width)
 }

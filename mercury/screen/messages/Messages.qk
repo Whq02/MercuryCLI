@@ -437,7 +437,33 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   if (!live.busy || turnReceipt.hasActivity(tally)) {
     settle(w, tally)
   }
-  return collapseReadSearch.collapseReadSearchGroups(w.rows)
+  return collapseReadSearch.collapseReadSearchGroups(verbose ? w.rows : foldShellNotices(w.rows))
+}
+
+function foldShellNotices(list: Row[]): Row[] {
+  let out: Row[] = []
+  let i = 0
+  while (i < list.length) {
+    const row = list[i]
+    let end = i
+    let run: noticeRows.TaskNotice[] = []
+    while (end < list.length) {
+      const next = list[end]
+      if (next.kind != "task" || !noticeRows.isShellNotice(next.block)) {
+        break
+      }
+      run.push(next.block)
+      end += 1
+    }
+    if (run.length > 1 && row.kind == "task") {
+      out.push({ ...row, block: noticeRows.foldedBlock(run) })
+      i = end
+    } else {
+      out.push(row)
+      i += 1
+    }
+  }
+  return out
 }
 
 function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritten: bool, at: int | null): bool {
