@@ -418,6 +418,8 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   let preEventReissued = false
   let hadInvisible = false
   let cutReissued = false
+  let reconnect: reconnectLadder.ReconnectLadder | null = null
+  let waitStartedAtMs = -1
   let contractHealed = false
   let lastContractHeal: clientContractLearned.ClientContractHeal | null = null
   const startedAtMs = clock.now()
@@ -432,6 +434,28 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
     }
     if (fault == null || reply.parts.length > 0 || stopped(request)) {
       return reply
+    }
+    const outage = maxRetries != 0 ? reconnectLadder.outageCauseOf(fault) : null
+    if (outage != null) {
+      const now = clock.now()
+      const capMs = recoveryBudget.recoveryBudgetMs()
+      if (waitStartedAtMs < 0) {
+        waitStartedAtMs = now
+      }
+      let ladder = reconnect ?? reconnectLadder.openReconnectLadder(now, outage, capMs < recoveryBudget.UNBOUNDED ? capMs - (now - waitStartedAtMs) : capMs)
+      const step = reconnectLadder.nextReconnect(ladder, outage, now)
+      reconnect = ladder
+      notice({ ...fault, message: recoveryBudget.outageWaitWords(step) }, step.waitMs, step.reconnect, step.of, show, request)
+      if (step.waitMs <= 0) {
+        return { ...reply, fault: { ...fault, kind: "outage", message: reconnectLadder.reconnectBudgetSpentWords(ladder, now) } }
+      }
+      if (!paused(step.waitMs, request)) {
+        return reply
+      }
+      continue
+    }
+    if ((fault.status ?? 0) > 0) {
+      reconnect = null
     }
     const cutFacts = fault.cut
     const sawFirstEvent = reply.id != null

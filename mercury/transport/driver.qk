@@ -34,7 +34,7 @@ type Stream = {
 
 type Windows = { firstByteMs: int, quietMs: int, idleMs: int }
 
-type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, fault: string, error: string, code: int, retry: string, framed: bool, headers: Map<string, string> }
+type Pull = { body: int[], messages: events.Event[], status: string, media: string, done: bool, fault: string, error: string, code: int, retry: string, framed: bool, headers: Map<string, string>, system: string }
 
 function open(r: dialog.Request, target: route.Target, headers: Map<string, string>, limitMs: int, sender: connectwire.Client, road: anthropicClient.Road, bases: Map<string, string>): Stream uses clock, network, random, secrets {
   return begin(r, target, headers, { firstByteMs: limitMs, quietMs: 0, idleMs: limitMs }, sender, road, bases, null)
@@ -312,7 +312,8 @@ function within(mut s: Stream, cap: int): dialog.Event[] uses clock, network, ra
       const cut = wirefault.transport("cut_off")
       const silent = p.fault == "timeout"
       const code = !silent ? "read-failed" : s.heard ? "idle-timeout" : "silent-after-headers"
-      const fault: dialog.Fault = s.head ? { ...cut, code, cut: { events: s.events, blocks: 0, silentMs: silent ? (s.heard || s.quietMs == 0 ? s.idleMs : s.quietMs) : 0, words: p.error } } : wirefault.transport(p.error)
+      const unreached = wirefault.transport(p.error)
+      const fault: dialog.Fault = s.head ? { ...cut, code, cut: { events: s.events, blocks: 0, silentMs: silent ? (s.heard || s.quietMs == 0 ? s.idleMs : s.quietMs) : 0, words: p.error } } : p.system == "" ? unreached : { ...unreached, code: p.system }
       s.fault = fault
       out.push(failure(fault))
     }
@@ -491,16 +492,16 @@ function pull(mut s: Stream, cap: int): Pull uses clock, network {
     let c = tls
     const body = secureio.within(c, cap)
     s.tls = c
-    return view(body, c.messages, c.status, c.done, c.fault, c.error, c.http)
+    return view(body, c.messages, c.status, c.done, c.fault, c.error, c.http, c.code)
   }
   const loop = s.loop
   if (loop != null) {
     let c = loop
     const body = loophttp.within(c, cap)
     s.loop = c
-    return view(body, c.messages, c.status, c.done, c.fault, c.error, c.http)
+    return view(body, c.messages, c.status, c.done, c.fault, c.error, c.http, c.code)
   }
-  return { body: [], messages: [], status: "", media: "", done: true, fault: "", error: "", code: 0, retry: "", framed: false, headers: new Map() }
+  return { body: [], messages: [], status: "", media: "", done: true, fault: "", error: "", code: 0, retry: "", framed: false, headers: new Map(), system: "" }
 }
 
 function quieten(mut s: Stream, ms: int) {
@@ -518,9 +519,9 @@ function quieten(mut s: Stream, ms: int) {
   }
 }
 
-function view(body: int[], messages: events.Event[], status: string, done: bool, fault: string, error: string, http: httpwire.Response): Pull {
+function view(body: int[], messages: events.Event[], status: string, done: bool, fault: string, error: string, http: httpwire.Response, system: string): Pull {
   const retry = http.headers.get("retry-after")
-  return { body: body, messages: messages, status: status, media: http.media, done: done, fault: fault, error: error, code: http.code, retry: retry == null ? "" : retry, framed: http.declared >= 0 || http.chunked == 1, headers: http.headers }
+  return { body: body, messages: messages, status: status, media: http.media, done: done, fault: fault, error: error, code: http.code, retry: retry == null ? "" : retry, framed: http.declared >= 0 || http.chunked == 1, headers: http.headers, system }
 }
 
 function stop(mut s: Stream, fault: dialog.Fault): dialog.Event[] uses clock, network, random {

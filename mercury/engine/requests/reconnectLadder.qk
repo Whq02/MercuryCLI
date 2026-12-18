@@ -1,0 +1,114 @@
+const RECONNECT_FIRST_WAIT_MS = 5000
+const RECONNECT_WAIT_CEILING_MS = 60000
+const CONNECT_TIMEOUT_WORDS = "connect timed out"
+const CONNECT_TIMEOUT_CODES = ["UND_ERR_CONNECT_TIMEOUT", "ETIMEDOUT"]
+const STALE_SOCKET_CODES = ["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]
+const OUTAGE_WORDS: [string, string][] = [
+  ["ENOTFOUND", "host not found"],
+  ["EAI_AGAIN", "host not found"],
+  ["EAI_FAIL", "host not found"],
+  ["EAI_NONAME", "host not found"],
+  ["EAI_NODATA", "host not found"],
+  ["ECONNREFUSED", "connection refused"],
+  ["ConnectionRefused", "connection refused"],
+  ["ENETUNREACH", "no route to the host"],
+  ["EHOSTUNREACH", "no route to the host"],
+  ["EHOSTDOWN", "no route to the host"],
+  ["ENETDOWN", "the network is down"],
+  ["ENETRESET", "the network is down"],
+  ["EADDRNOTAVAIL", "no local address to connect from"],
+]
+
+type OutageCause = { code: string, words: string }
+
+type ReconnectLadder = { capMs: int, startedAtMs: int, firstWaitMs: int, ceilingMs: int, reconnects: int, spent: bool, cause: OutageCause }
+
+function reconnectBudgetMs(): int uses files, shell {
+  return recoveryBudget.recoveryBudgetMs()
+}
+
+function outageWordsOf(code: string): string | null {
+  for (const pair of OUTAGE_WORDS) {
+    if (pair[0] == code) {
+      return pair[1]
+    }
+  }
+  return null
+}
+
+function outageCauseOfCode(code: string): OutageCause | null {
+  if (code == "" || STALE_SOCKET_CODES.includes(code) || apiErrorDetails.SSL_ERROR_CODES.includes(code)) {
+    return null
+  }
+  if (CONNECT_TIMEOUT_CODES.includes(code)) {
+    return { code, words: CONNECT_TIMEOUT_WORDS }
+  }
+  const words = outageWordsOf(code)
+  return words == null ? null : { code, words }
+}
+
+function outageCauseOf(fault: dialog.Fault): OutageCause | null {
+  if (fault.kind != "transport" || (fault.status ?? 0) > 0) {
+    return null
+  }
+  return outageCauseOfCode(fault.code ?? "")
+}
+
+function outageCauseWords(cause: OutageCause): string {
+  return `network unreachable (${cause.words})`
+}
+
+function outageIsRefusal(code: string): bool {
+  return outageWordsOf(code) == "connection refused"
+}
+
+function openReconnectLadder(nowMs: int, cause: OutageCause, capMs: int): ReconnectLadder {
+  return { capMs, startedAtMs: nowMs, firstWaitMs: RECONNECT_FIRST_WAIT_MS, ceilingMs: RECONNECT_WAIT_CEILING_MS, reconnects: 0, spent: false, cause }
+}
+
+function reconnectRungMs(ladder: ReconnectLadder, reconnect: int): int {
+  let rung = ladder.firstWaitMs
+  for (let i = 1; i < reconnect && rung < ladder.ceilingMs; i += 1) {
+    rung *= 2
+  }
+  return min(rung, ladder.ceilingMs)
+}
+
+function reconnectsWithin(ladder: ReconnectLadder, fromReconnect: int, leftMs: int): int {
+  if (leftMs <= 0) {
+    return 0
+  }
+  let count = 0
+  let remaining = leftMs
+  for (let rung = fromReconnect; remaining > 0; rung += 1) {
+    const rungMs = reconnectRungMs(ladder, rung)
+    if (rungMs >= ladder.ceilingMs) {
+      return count + (remaining + ladder.ceilingMs - 1) / ladder.ceilingMs
+    }
+    count += 1
+    remaining -= rungMs
+  }
+  return count
+}
+
+function nextReconnect(mut ladder: ReconnectLadder, cause: OutageCause, nowMs: int): recoveryBudget.OutageWaitFacts {
+  ladder.cause = cause
+  const words = outageCauseWords(cause)
+  const left = ladder.spent ? 0 : ladder.capMs - max(0, nowMs - ladder.startedAtMs)
+  if (left <= 0) {
+    ladder.spent = true
+    return { cause: words, code: cause.code, reconnect: ladder.reconnects, of: ladder.reconnects, waitMs: 0, rungMs: reconnectRungMs(ladder, ladder.reconnects + 1), capMs: ladder.capMs, leftMs: 0, spent: true, sinceMs: ladder.startedAtMs }
+  }
+  const reconnect = ladder.reconnects + 1
+  const rungMs = reconnectRungMs(ladder, reconnect)
+  const waitMs = min(rungMs, left)
+  const leftMs = left - waitMs
+  ladder.reconnects = reconnect
+  ladder.spent = leftMs <= 0
+  const of = ladder.capMs >= recoveryBudget.UNBOUNDED ? reconnect : reconnect + reconnectsWithin(ladder, reconnect + 1, leftMs)
+  return { cause: words, code: cause.code, reconnect, of, waitMs, rungMs, capMs: ladder.capMs, leftMs, spent: leftMs <= 0, sinceMs: ladder.startedAtMs }
+}
+
+function reconnectBudgetSpentWords(ladder: ReconnectLadder, nowMs: int): string {
+  return recoveryBudget.outageSpentLine(outageCauseWords(ladder.cause), ladder.reconnects, ladder.capMs, max(0, nowMs - ladder.startedAtMs), "turn")
+}

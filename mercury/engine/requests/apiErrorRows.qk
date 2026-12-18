@@ -367,7 +367,7 @@ function homeFailoverCauseOf(fault: dialog.Fault, row: ApiErrorRow): string | nu
   if (status == 404) {
     return "unknown-model"
   }
-  if (fault.kind == "timeout" || fault.kind == "transport" || fault.kind == "unreachable") {
+  if (fault.kind == "timeout" || fault.kind == "transport" || fault.kind == "unreachable" || fault.kind == "outage") {
     return "unreachable"
   }
   if (status != null && status >= 500 && status != 529) {
