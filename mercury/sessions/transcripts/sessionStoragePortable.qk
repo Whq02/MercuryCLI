@@ -69,3 +69,165 @@ function getProjectDir(projectDir: string): string | null uses files, shell {
   const identity = projectStoreIdentity.projectDirectoryIdentity(projectDir, foldProjectConfigHomeTail)
   return projectStoreIdentity.resolveProjectStore(projects, identity, projectSlug(identity.canonical))
 }
+
+const LITE_READ_BUF_SIZE = 65536
+
+type HeadAndTail = { head: string, tail: string }
+
+function validateUuid(maybe: string): string | null {
+  if (maybe.length != 36) {
+    return null
+  }
+  for (let i = 0; i < 36; i += 1) {
+    const c = maybe[i]
+    const dash = i == 8 || i == 13 || i == 18 || i == 23
+    if (dash ? c != "-" : !((c >= "0" && c <= "9") || (c >= "a" && c <= "f") || (c >= "A" && c <= "F"))) {
+      return null
+    }
+  }
+  return maybe
+}
+
+function unescapeJsonString(raw: string): string {
+  if (!raw.includes("\\")) {
+    return raw
+  }
+  const parsed = wirecore.parse(`"${raw}"`)
+  return parsed != null && parsed.kind == "string" ? parsed.string : raw
+}
+
+function scanQuotedValue(text: string, start: int): string | null {
+  let index = start
+  while (index < text.length) {
+    const ch = text.charCodeAt(index)
+    if (ch == 92) {
+      index += 2
+      continue
+    }
+    if (ch == 34) {
+      return text.slice(start, index)
+    }
+    index += 1
+  }
+  return null
+}
+
+function extractJsonStringField(text: string, key: string): string | null {
+  let first = -1
+  let start = -1
+  for (const pattern of [`"${key}":"`, `"${key}": "`]) {
+    const index = text.indexOf(pattern)
+    if (index >= 0 && (first < 0 || index < first)) {
+      first = index
+      start = index + pattern.length
+    }
+  }
+  if (start < 0) {
+    return null
+  }
+  const raw = scanQuotedValue(text, start)
+  return raw == null ? null : unescapeJsonString(raw)
+}
+
+function extractLastJsonStringField(text: string, key: string): string | null {
+  let best = -1
+  let valueStart = -1
+  for (const pattern of [`"${key}":"`, `"${key}": "`]) {
+    const index = text.lastIndexOf(pattern)
+    if (index > best) {
+      best = index
+      valueStart = index + pattern.length
+    }
+  }
+  if (best == -1) {
+    return null
+  }
+  const raw = scanQuotedValue(text, valueStart)
+  return raw == null ? null : unescapeJsonString(raw)
+}
+
+function scanTailForEndedOnError(tail: string): bool | null {
+  if (tail == "") {
+    return null
+  }
+  const lines = tail.split("\n")
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]
+    if (!line.includes("\"kind\":\"output\"") && !line.includes("\"noticeKind\":\"api_error\"")) {
+      continue
+    }
+    const record = wirecore.parse(line)
+    if (record == null || record.kind != "map") {
+      continue
+    }
+    const version = wirecore.at(record, "schemaVersion")
+    const payload = wirecore.at(record, "payload")
+    if (version == null || (version.kind != "int" && version.kind != "decimal") || payload == null || payload.kind != "map") {
+      continue
+    }
+    if (wirecore.text(payload, "kind") == "output") {
+      const ann = wirecore.at(record, "annotations")
+      const flag = wirecore.at(ann, "isApiErrorMessage")
+      return wirecore.at(ann, "error") != null || (flag != null && flag.kind == "bool" && flag.bool)
+    }
+    if (wirecore.text(payload, "kind") == "notice" && wirecore.text(payload, "noticeKind") == "api_error") {
+      return true
+    }
+  }
+  return null
+}
+
+function decodeWindow(buffer: string, trimLeading: bool, trimTrailing: bool): string {
+  let start = 0
+  let end = buffer.length
+  if (trimLeading) {
+    while (start < end && (buffer.charCodeAt(start) & 0xc0) == 0x80) {
+      start += 1
+    }
+  }
+  if (trimTrailing) {
+    let index = end - 1
+    let continuations = 0
+    while (index >= start && (buffer.charCodeAt(index) & 0xc0) == 0x80) {
+      continuations += 1
+      index -= 1
+    }
+    if (index >= start) {
+      const lead = buffer.charCodeAt(index)
+      const expected = (lead & 0xf8) == 0xf0 ? 3 : (lead & 0xf0) == 0xe0 ? 2 : (lead & 0xe0) == 0xc0 ? 1 : 0
+      if (expected > continuations) {
+        end = index
+      }
+    }
+  }
+  return utf8.repair(buffer.slice(start, end))
+}
+
+function readHeadAndTail(filePath: string, fileSize: int): HeadAndTail uses files {
+  const extent = historyParts.historyHead(filePath)
+  if (extent.before != 0) {
+    const size = extent.before + extent.end - extent.start
+    const width = min(LITE_READ_BUF_SIZE, size)
+    const first = historyParts.historyRange(extent, 0, width)
+    const head = decodeWindow(first, false, first.length < size)
+    if (size <= width) {
+      return { head, tail: head }
+    }
+    return { head, tail: decodeWindow(historyParts.historyRange(extent, size - width, size), true, false) }
+  }
+  const width = LITE_READ_BUF_SIZE
+  const first = files.part(filePath, 0, min(width, fileSize)) catch {
+    return { head: "", tail: "" }
+  }
+  if (first.length == 0) {
+    return { head: "", tail: "" }
+  }
+  const head = decodeWindow(first, false, first.length < fileSize)
+  if (fileSize <= width) {
+    return { head, tail: head }
+  }
+  const last = files.part(filePath, fileSize - width, width) catch {
+    return { head, tail: "" }
+  }
+  return { head, tail: decodeWindow(last, true, false) }
+}

@@ -1,0 +1,6 @@
+const SESSION_DEFAULTS_KEY_HINT = "to select model-default"
+
+function sessionDefaultsKeyOn(): bool uses files, shell {
+  const on = wirecore.at(wirecore.at(settings.getInitialSettings(), "engine"), "sessionDefaults")
+  return on == null || on.kind != "bool" || on.bool
+}

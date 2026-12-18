@@ -147,3 +147,53 @@ function past(record: string): Past uses files {
   }
   return found
 }
+
+function readTranscriptTailSync(path: string, bytes: int): string uses files {
+  const size = files.stat(path).size catch {
+    return ""
+  }
+  const from = max(0, size - bytes)
+  const tail = files.part(path, from, size - from) catch {
+    return ""
+  }
+  return tail
+}
+
+function scanTranscriptLinesBackward(path: string, visit: (line: string) => bool, maxBytes: int) uses files {
+  const size = files.stat(path).size catch {
+    return
+  }
+  if (size == 0) {
+    return
+  }
+  let remaining = maxBytes
+  const each = (bytes: string): bool => {
+    const line = bytes.endsWith("\n") ? bytes.slice(0, bytes.length - 1) : bytes
+    return line != "" && visit(line)
+  }
+  const walk = (partPath: string, start: int, end: int): bool => {
+    if (remaining == 0) {
+      return true
+    }
+    const span = remaining > 0 ? min(end - start, remaining) : end - start
+    const stopped = transcriptBytes.transcriptLinesInReverse(partPath, start, end, remaining, each) catch {
+      return true
+    }
+    if (stopped) {
+      return true
+    }
+    if (remaining > 0) {
+      remaining = max(0, remaining - span)
+    }
+    return remaining == 0
+  }
+  const head = historyParts.historyHead(path)
+  if (walk(path, 0, size)) {
+    return
+  }
+  for (const part of historyParts.sealedExtents(head).reverse()) {
+    if (walk(part.path, part.start, part.end)) {
+      return
+    }
+  }
+}

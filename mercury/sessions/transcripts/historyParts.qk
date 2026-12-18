@@ -1,0 +1,92 @@
+const PREFIX = "{\"annotations\":{\"historyPart\":1,"
+const HEADER_MAX = 2048
+
+type HistoryExtent = { path: string, before: int, start: int, end: int }
+
+function historyPartDir(file: string): string {
+  const name = paths.basename("posix", file)
+  return paths.join("posix", paths.dirname("posix", file), `${name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name}/history`)
+}
+
+function sealedFile(file: string, end: int): string {
+  return paths.join("posix", historyPartDir(file), `${end}.jsonl`)
+}
+
+function historyHead(file: string): HistoryExtent uses files {
+  const size = files.stat(file).size catch {
+    return { path: file, before: 0, start: 0, end: 0 }
+  }
+  const plain: HistoryExtent = { path: file, before: 0, start: 0, end: size }
+  const prefix = files.part(file, 0, min(HEADER_MAX, size)) catch {
+    return plain
+  }
+  if (!prefix.startsWith(PREFIX)) {
+    return plain
+  }
+  const nl = prefix.indexOf("\n")
+  if (nl < 0) {
+    return plain
+  }
+  const header = wirecore.parse(prefix.slice(0, nl))
+  if (header == null) {
+    return plain
+  }
+  const payload = wirecore.at(header, "payload")
+  if (wirecore.text(payload, "kind") != "session-meta" || wirecore.text(payload, "metaKind") != "mercury-transcript-header") {
+    return plain
+  }
+  const row = wirecore.at(header, "annotations")
+  const before = wirecore.number(row, "before")
+  const carry = wirecore.number(row, "carry")
+  if (before < 1 || carry < 0 || carry > size - nl - 1 || wirecore.at(row, "boundary") == null) {
+    return plain
+  }
+  return { path: file, before, start: nl + 1 + carry, end: size }
+}
+
+function sealedExtents(head: HistoryExtent): HistoryExtent[] uses files {
+  let extents: HistoryExtent[] = []
+  let end = head.before
+  while (end > 0) {
+    const path = sealedFile(head.path, end)
+    const meta = files.part(`${path}.index`, 0, 256) catch {
+      break
+    }
+    const line = meta.indexOf("\n")
+    if (line < 0) {
+      break
+    }
+    const row = wirecore.parse(meta.slice(0, line))
+    if (row == null || row.kind != "list" || row.list.length < 3) {
+      break
+    }
+    const numbers = row.list
+    const before = numbers[0] != null && numbers[0].kind == "int" ? numbers[0].int : -1
+    const start = numbers[1] != null && numbers[1].kind == "int" ? numbers[1].int : -1
+    const size = numbers[2] != null && numbers[2].kind == "int" ? numbers[2].int : -1
+    if (before < 0 || before >= end || start < 0 || size - start != end - before) {
+      break
+    }
+    files.stat(path) catch {
+      break
+    }
+    extents.push({ path, before, start, end: size })
+    end = before
+  }
+  return extents.reverse()
+}
+
+function historyRange(head: HistoryExtent, start: int, end: int): string uses files {
+  const extents = start < head.before ? [...sealedExtents(head), head] : [head]
+  let out = ""
+  for (const extent of extents) {
+    const from = extent.start + max(0, start - extent.before)
+    const to = min(extent.end, extent.start + end - extent.before)
+    if (from < to) {
+      out += files.part(extent.path, from, to - from) catch {
+        return out
+      }
+    }
+  }
+  return out
+}

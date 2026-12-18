@@ -1,0 +1,35 @@
+const REVERSE_CHUNK = 65536
+
+function transcriptLinesInReverse(path: string, start: int, end: int, maxBytes: int, visit: (line: string) => bool): bool uses files fails files.NotFound | files.Denied {
+  if (end <= start) {
+    return false
+  }
+  const floor = maxBytes >= 0 ? max(start, end - maxBytes) : start
+  let pending = ""
+  let to = end
+  while (to > floor) {
+    const from = max(floor, to - REVERSE_CHUNK)
+    const chunk = files.part(path, from, to - from)
+    if (chunk.length != to - from) {
+      fail files.Denied { path }
+    }
+    let right = chunk.length
+    let nl = chunk.lastIndexOf("\n")
+    while (nl >= 0) {
+      const endOfLine = chunk.slice(nl + 1, right)
+      if (endOfLine.length > 0 || pending.length > 0) {
+        if (visit(endOfLine + pending)) {
+          return true
+        }
+        pending = ""
+      }
+      right = nl + 1
+      nl = nl == 0 ? -1 : chunk.lastIndexOf("\n", nl - 1)
+    }
+    if (right > 0) {
+      pending = chunk.slice(0, right) + pending
+    }
+    to = from
+  }
+  return pending.length > 0 && floor == start && visit(pending)
+}

@@ -1,0 +1,23 @@
+const GROUND_NOTE_MARK = "[ground] "
+
+type IsolationFactV1 = { isolation: "exclusive" | "shared" | "worktree-isolated" | "read-only", workspaceId: string, branchName?: string }
+
+function stripGroundNote(raw: string): string {
+  if (!raw.startsWith(GROUND_NOTE_MARK)) {
+    return raw
+  }
+  const cut = raw.indexOf("\n\n")
+  return cut >= 0 ? raw.slice(cut + 2) : ""
+}
+
+function isolationAwarenessNote(fact: IsolationFactV1): string {
+  const base = paths.basename("posix", fact.workspaceId)
+  const name = base != "" ? base : fact.workspaceId
+  if (fact.isolation == "worktree-isolated") {
+    return prompts.groundWorktreeNote(GROUND_NOTE_MARK, fact.branchName, name)
+  }
+  if (fact.isolation == "read-only") {
+    return prompts.groundReadOnlyNote(GROUND_NOTE_MARK, name)
+  }
+  return prompts.groundSharedNote(GROUND_NOTE_MARK, name)
+}

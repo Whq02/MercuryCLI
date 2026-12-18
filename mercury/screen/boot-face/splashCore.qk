@@ -1,0 +1,809 @@
+type Accent = { main: int, deep: int, soft: int, ramp: int[], t256: int, t256deep: int, t256mid: int, t16: int, t16deep: int, t16mid: int }
+
+type Core = { ansi16: bool, acc: Accent, mid: int, ground: int }
+
+type Phase = { peakCell: int, gainLevel: int, radiusCells: int }
+
+type CardRow = { label: string, ctx: string, dim: bool }
+
+type HintSegment = { key: string, label: string, tone: "ivory" | "faint" }
+
+type Chips = { model: string, dir: string }
+
+type Card = { lines: string[], rowLines: int[] }
+
+type Raster = { lines: string[], width: int }
+
+type Placed = { placed: string[], top: int }
+
+type LockupOptions = { cardRows: CardRow[], cardSel: int, hintSegments: HintSegment[], tinyHint: string, chips: Chips, glowWord: Phase | null }
+
+type Lockup = { lines: string[], wordRow: int, cardShown: bool, actionLines: int[] }
+
+type CompactOptions = { cardRows: CardRow[], cardSel: int, hintSegments: HintSegment[], keyMap: string, chips: Chips, pointer: string, glowWord: Phase | null }
+
+type CompactAction = { line: int, index: int }
+
+type CompactFace = { lines: string[], actions: CompactAction[], hero: string[], wordRow: int, top: int, framed: bool }
+
+type ProjectRow = { base: string, dirShown: string, ageMs: int, running: int }
+
+type Window = { start: int, count: int, above: int, below: int }
+
+const CREAM = 0xF0E8D6
+const RED = 0xDD4444
+const MIDCREAM = 0xA89880
+const DEEPRED = 0x7B3232
+const MIDRED = 0xAC3B3B
+const DUNE = 0x2F4B52
+const TEALC = 0x3FBFA0
+const AMBERC = 0xDBA13D
+const CRIMSONC = 0xE8556A
+const FAINT = 0x71807B
+const IVORY = 0xEDE8DD
+const DARK_GROUND = 0x0D181B
+const BLACK_GROUND = 0x000000
+
+const T256_CREAM = 254
+const T256_FAINT = 244
+
+const R = "\x1b[0m"
+const BOLD = "\x1b[1m"
+
+const HEADSTD = [
+  ".........EEEEEE......................................",
+  "..........EEEEEEEEEE......EEEEEE.....................",
+  ".............EEEEEEEEEE..EEEEEEEEE...................",
+  "...........EEE..EEEEEEEE.E......EEE..................",
+  "...........EEEEEEE..EEEEE.........EE.................",
+  "............EEEEEEEEE..EE..........E.................",
+  "............EEE...EEEE.EE..........RRRRRR............",
+  "............EEEEEEE..E.EE.......rRRRRR...............",
+  "..............EEEEEEE..E......RRRRr..EEEEE...........",
+  "...............E..EEEE......RRRr...EEEE..............",
+  "...............EEEEE.EE...rRRR....EEEE...............",
+  "................EEEEEE..rRRr...EEE..EEE..............",
+  ".......................RRR...eEe...eeEE..............",
+  "..................EE.rRRr..EEE....ee..E..............",
+  "....................EE..EEEE....EEe..Ee..............",
+  "...................EE..EEEe....EEEeE.EE..............",
+  "..................EE..EEe..eEe.EEEEEEEE..............",
+  ".................EE...Ee......eEEEEEEEEe.............",
+  "................EE..EEEe.eE.EEEEEEEEEEEEe............",
+  "..................EEEEEE..eEEEEEEEEEEeee.............",
+  "...................E..EEe...EEEEEEEEEE...............",
+  ".....................EEE.....EEEEEEEee...............",
+  "...................EEEEE......EEEEEEEe...............",
+  "......................Ee..e....EEEEEE................",
+  ".....................EE...eE....eEEEEe...............",
+  ".....................EE....EE......EE................",
+  "....................EE....EEEe.......................",
+  "...........................EEE.......................",
+  "............................eEE......................",
+  "..............................Ee.....................",
+  ".....................................................",
+  "....................................................."
+]
+
+const WORD = [
+  "RR.RR...RRRRR...RRRRR...RRRRR...R...R...RRRRR...R...R",
+  "RRRRR...R.......R...R...R.......R...R...R...R...R...R",
+  "R...R...RRRR....RRRR....R.......R...R...RRRR.....RRR.",
+  "R...R...R.......R..R....R.......R...R...R..R......R..",
+  "d...d...ddddd...d...d...ddddd...ddddd...d...d.....d..",
+  "....................................................."
+]
+
+const WORD_W = 53
+const CARD_LABEL_W = 23
+const HINT_GAP = "     "
+const COMPACT_HINT_GAP = "   "
+const COMPACT_FRAME_INNER = 62
+
+const GLOW_TICK_MS = 80
+const GLOW_GREETING_MS = 2700
+const GLOW_EASE_IN_MS = 350
+const GLOW_EASE_OUT_MS = 600
+const GLOW_LIFT = 0.45
+const GLOW_GAIN_LEVELS = 5
+const PI = 3.141592653589793
+
+function crab(): Accent {
+  return { main: 0xDD4444, deep: 0x7B3232, soft: 0xE58484, ramp: [0xDD4444, 0xE58484, 0xE8B7AF], t256: 167, t256deep: 88, t256mid: 124, t16: 91, t16deep: 31, t16mid: 31 }
+}
+
+function create(ansi16: bool, accent: Accent, ground: int): Core {
+  return { ansi16, acc: accent, mid: mixc(accent.deep, accent.main, 0.5), ground }
+}
+
+function groundOf(themeName: string): int {
+  return themeName == "true-black" ? BLACK_GROUND : DARK_GROUND
+}
+
+function channel(a: int, b: int, t: float): int {
+  return Math.round(a + (b - a) * t)
+}
+
+function mixc(a: int, b: int, t: float): int {
+  return (channel((a >> 16) & 255, (b >> 16) & 255, t) << 16) | (channel((a >> 8) & 255, (b >> 8) & 255, t) << 8) | channel(a & 255, b & 255, t)
+}
+
+function spaces(n: int): string {
+  return compositor.spaces(n)
+}
+
+function rule(n: int): string {
+  return repeat("\u{2500}", n).join("")
+}
+
+function vis(s: string): int {
+  return wrap.width(s)
+}
+
+function padVis(s: string, w: int): string {
+  return s + spaces(w - vis(s))
+}
+
+function clipVis(s: string, w: int): string {
+  if (vis(s) <= w) {
+    return s
+  }
+  return wrap.clip(s, w, "\u{2026}") + R
+}
+
+function rgbFg(c: int): string {
+  return `\x1b[38;2;${(c >> 16) & 255};${(c >> 8) & 255};${c & 255}m`
+}
+
+function rgbBg(c: int): string {
+  return `\x1b[48;2;${(c >> 16) & 255};${(c >> 8) & 255};${c & 255}m`
+}
+
+function code16(core: Core, c: int): int {
+  if (c == core.mid) {
+    return core.acc.t16mid
+  }
+  if (c == core.acc.deep) {
+    return core.acc.t16deep
+  }
+  if (c == core.acc.main) {
+    return core.acc.t16
+  }
+  if (c == BLACK_GROUND || c == DARK_GROUND) {
+    return 30
+  }
+  if (c == CRIMSONC || c == RED) {
+    return 91
+  }
+  if (c == AMBERC) {
+    return 33
+  }
+  if (c == TEALC) {
+    return 36
+  }
+  if (c == DUNE) {
+    return 90
+  }
+  if (c == MIDRED || c == DEEPRED) {
+    return 31
+  }
+  return c == CREAM ? 97 : 37
+}
+
+function hexFg(core: Core, c: int): string {
+  if (core.ansi16) {
+    const code = c == IVORY ? 97 : c == FAINT ? 90 : core.acc.t16
+    return `\x1b[${code}m`
+  }
+  return rgbFg(c)
+}
+
+function paint(core: Core, c: int): string {
+  return core.ansi16 ? `\x1b[${code16(core, c)}m` : rgbFg(c)
+}
+
+function paintBg(core: Core, c: int): string {
+  return core.ansi16 ? "" : rgbBg(c)
+}
+
+function accentFg(core: Core): string {
+  return hexFg(core, core.acc.main)
+}
+
+function faint(core: Core): string {
+  return hexFg(core, FAINT)
+}
+
+function ivory(core: Core): string {
+  return hexFg(core, IVORY)
+}
+
+function ink(core: Core, ch: string): int {
+  return match (ch) {
+    "E" => CREAM,
+    "e" => MIDCREAM,
+    "R" => core.acc.main,
+    "r" => core.acc.deep,
+    _ => core.mid
+  }
+}
+
+function glowRadius(span: int): int {
+  return max(3, min(8, Math.round(span * 0.28)))
+}
+
+function glowEnvelope(t: int): float {
+  if (t <= 0 || t >= GLOW_GREETING_MS) {
+    return 0.0
+  }
+  const outStart = GLOW_GREETING_MS - GLOW_EASE_OUT_MS
+  if (t < GLOW_EASE_IN_MS) {
+    const elapsed: float = t
+    const x = elapsed / GLOW_EASE_IN_MS
+    return x * x
+  }
+  if (t > outStart) {
+    const left: float = GLOW_GREETING_MS - t
+    const x = left / GLOW_EASE_OUT_MS
+    return x * x
+  }
+  return 1.0
+}
+
+function cosine(angle: float): float {
+  let x = angle
+  let sign = 1.0
+  if (x > PI / 2.0) {
+    x = PI - x
+    sign = -1.0
+  }
+  const x2 = x * x
+  let term = 1.0
+  let sum = 1.0
+  for (let n = 1; n <= 10; n += 1) {
+    term = 0.0 - term * x2 / (2 * n - 1) / (2 * n)
+    sum += term
+  }
+  return sign * sum
+}
+
+function glowPeakAt(t: int, span: int): float {
+  if (span <= 1) {
+    return 0.0
+  }
+  const elapsed: float = t
+  const u = elapsed / GLOW_GREETING_MS
+  const clamped = u < 0.0 ? 0.0 : u > 1.0 ? 1.0 : u
+  return ((1.0 - cosine(clamped * PI)) / 2.0) * (span - 1)
+}
+
+function glowPhaseAt(elapsedMs: int, spanCells: int): Phase | null {
+  if (elapsedMs >= GLOW_GREETING_MS) {
+    return null
+  }
+  const gainLevel = Math.round(glowEnvelope(elapsedMs) * GLOW_GAIN_LEVELS)
+  if (gainLevel <= 0) {
+    return null
+  }
+  return { peakCell: Math.round(glowPeakAt(elapsedMs, spanCells)), gainLevel, radiusCells: glowRadius(spanCells) }
+}
+
+function glowBoostAt(cellCenter: int, phase: Phase | null): float {
+  if (phase == null) {
+    return 0.0
+  }
+  const d = cellCenter > phase.peakCell ? cellCenter - phase.peakCell : phase.peakCell - cellCenter
+  if (d >= phase.radiusCells) {
+    return 0.0
+  }
+  const distance: float = d
+  const gain: float = phase.gainLevel
+  const w = cosine((distance / phase.radiusCells) * (PI / 2.0))
+  return GLOW_LIFT * (gain / GLOW_GAIN_LEVELS) * w * w
+}
+
+function glowSettled(elapsedMs: int): bool {
+  return elapsedMs >= GLOW_GREETING_MS
+}
+
+function sampleFace(core: Core, u: float): int {
+  const ramp = core.acc.ramp
+  const clamped = u < 0.0 ? 0.0 : u > 1.0 ? 1.0 : u
+  const s = clamped * (ramp.length - 1)
+  const i = min(ramp.length - 2, Math.floor(s))
+  return mixc(ramp[i], ramp[i + 1], s - i)
+}
+
+function wordTone(core: Core, ch: string, x: int, w: int, phase: Phase | null): int {
+  if ((ch != "R" && ch != "d") || core.ansi16) {
+    return ink(core, ch)
+  }
+  const at: float = x
+  let u = at / (w - 1)
+  const boost = glowBoostAt(x, phase)
+  if (boost > 0.0) {
+    u = u + boost * (1.0 - u)
+  }
+  const face = sampleFace(core, u)
+  return ch == "R" ? face : mixc(core.acc.deep, face, 0.5)
+}
+
+function rasterHard(core: Core, grid: string[], word: bool, phase: Phase | null): Raster {
+  let w = 0
+  for (const row of grid) {
+    w = max(w, row.length)
+  }
+  let lines: string[] = []
+  for (let y = 0; y < grid.length; y += 2) {
+    let line = ""
+    let run = "\x00"
+    for (let x = 0; x < w; x += 1) {
+      const t = x < grid[y].length ? grid[y][x] : "."
+      const b = y + 1 < grid.length && x < grid[y + 1].length ? grid[y + 1][x] : "."
+      let sgr = ""
+      let cell = " "
+      if (t == "." && b != ".") {
+        sgr = paint(core, word ? wordTone(core, b, x, w, phase) : ink(core, b))
+        cell = "\u{2584}"
+      } else if (t != "." && b == ".") {
+        sgr = paint(core, word ? wordTone(core, t, x, w, phase) : ink(core, t))
+        cell = "\u{2580}"
+      } else if (t != "." && t == b) {
+        sgr = paint(core, word ? wordTone(core, t, x, w, phase) : ink(core, t))
+        cell = "\u{2588}"
+      } else if (t != "." && !core.ansi16) {
+        sgr = paint(core, word ? wordTone(core, b, x, w, phase) : ink(core, b)) + paintBg(core, word ? wordTone(core, t, x, w, phase) : ink(core, t))
+        cell = "\u{2584}"
+      } else if (t != ".") {
+        sgr = paint(core, word ? wordTone(core, t, x, w, phase) : ink(core, t))
+        cell = "\u{2580}"
+      }
+      if (sgr != run) {
+        line += R + sgr
+        run = sgr
+      }
+      line += cell
+    }
+    lines.push(line + R)
+  }
+  return { lines, width: w }
+}
+
+function dividerLine(core: Core, width: int): string {
+  const total = 16 + 2 * max(2, (width - 20) / 2)
+  return accentFg(core) + rule(total) + R
+}
+
+function rampLabel(core: Core, text: string): string {
+  if (core.ansi16) {
+    return ivory(core) + text
+  }
+  let chars: string[] = []
+  for (const ch of text) {
+    chars.push(ch)
+  }
+  let out = ""
+  let run = ""
+  for (let i = 0; i < chars.length; i += 1) {
+    const u: float = (i + 0.5) / chars.length
+    const sgr = rgbFg(sampleFace(core, u))
+    if (sgr != run) {
+      out += sgr
+      run = sgr
+    }
+    out += chars[i]
+  }
+  return out
+}
+
+function onPlate(core: Core, s: string): string {
+  const p = paintBg(core, core.ground)
+  return p == "" ? s + R : p + s.split(R).join(R + p) + R
+}
+
+function boxTop(core: Core, w: int, bc: string): string {
+  return onPlate(core, `${bc}\u{256d}${rule(w)}\u{256e}`)
+}
+
+function boxBot(core: Core, w: int, bc: string): string {
+  return onPlate(core, `${bc}\u{2570}${rule(w)}\u{256f}`)
+}
+
+function boxSep(core: Core, w: int, bc: string): string {
+  return onPlate(core, `${bc}\u{251c}${rule(w)}\u{2524}`)
+}
+
+function boxRow(core: Core, content: string, w: int, bc: string): string {
+  return onPlate(core, `${bc}\u{2502}${R}${padVis(content, w)}${bc}\u{2502}`)
+}
+
+function composeHint(core: Core, segments: HintSegment[], withCard: bool): string {
+  const red = accentFg(core)
+  let s = red + ">_" + R
+  for (const seg of segments) {
+    s += HINT_GAP + red + seg.key + R + (seg.tone == "ivory" ? ivory(core) : faint(core)) + seg.label + R
+  }
+  if (withCard) {
+    s += HINT_GAP + red + "\u{2191}\u{2193}" + R
+  }
+  return s
+}
+
+function composeCard(core: Core, rows: CardRow[], selIdx: int, w: int, seps: bool): Card {
+  if (rows.length == 0) {
+    return { lines: [], rowLines: [] }
+  }
+  const bc = paint(core, DUNE)
+  const dim = faint(core)
+  const red = accentFg(core)
+  const inner = w - 2
+  let lines = [boxTop(core, inner, bc)]
+  let rowLines: int[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]
+    const sel = i == selIdx
+    const caret = sel ? red + "\u{276f} " + R : "  "
+    const padded = padVis(row.label, CARD_LABEL_W)
+    const label = (sel ? BOLD + rampLabel(core, padded) : (row.dim ? dim : paint(core, MIDCREAM)) + padded) + R
+    const left = " " + caret + label
+    const arrow = row.dim ? " " : (sel ? red : dim) + "\u{2192}" + R
+    const budget = inner - vis(left) - 4
+    let ctx = row.ctx
+    if (vis(ctx) > budget) {
+      ctx = budget > 1 ? clipVis(ctx, budget) : "\u{2026}"
+    }
+    const gap = max(0, inner - vis(left) - vis(ctx) - 3)
+    rowLines.push(lines.length)
+    lines.push(boxRow(core, row.ctx != "" ? left + spaces(gap) + dim + ctx + R + " " + arrow + " " : left, inner, bc))
+    if (seps && i < rows.length - 1) {
+      lines.push(boxSep(core, inner, bc))
+    }
+  }
+  lines.push(boxBot(core, inner, bc))
+  return { lines, rowLines }
+}
+
+function composeStrip(core: Core, chips: Chips, w: int): string[] {
+  const budget = max(2, w - 16)
+  const model = clipVis(chips.model, max(1, budget - min(vis(chips.dir), budget / 2)))
+  const dir = clipVis(chips.dir, max(1, budget - vis(model)))
+  const line = faint(core) + "Model " + R + accentFg(core) + model + R + "   " + faint(core) + "Dir: " + R + ivory(core) + dir + R
+  return [clipVis(line, w)]
+}
+
+function fmtAge(ms: int): string {
+  const minutes: float = ms
+  const m = Math.round(minutes / 60000)
+  if (m < 1) {
+    return "now"
+  }
+  if (m < 60) {
+    return `${m}m`
+  }
+  const hours: float = m
+  const h = Math.round(hours / 60)
+  if (h < 48) {
+    return `${h}h`
+  }
+  const days: float = h
+  return `${Math.round(days / 24)}d`
+}
+
+function composeProjects(core: Core, projects: ProjectRow[], selIdx: int, w: int): Card {
+  const bc = paint(core, DUNE)
+  const dim = faint(core)
+  const red = accentFg(core)
+  const inner = min(w - 2, 76)
+  let lines = ["", red + " \u{25c6} Projects" + R + dim + " \u{2014} repos Mercury has worked in" + R, ""]
+  let rowLines: int[] = []
+  lines.push(boxTop(core, inner, bc))
+  for (let i = 0; i < projects.length; i += 1) {
+    const p = projects[i]
+    const sel = i == selIdx
+    const caret = sel ? red + "\u{276f} " + R : "  "
+    const base = (sel ? BOLD + ivory(core) : paint(core, MIDCREAM)) + padVis(clipped(p.base, 24), 24) + R
+    const age = fmtAge(p.ageMs)
+    const note = p.running > 0 ? `${p.running} running` : ""
+    let dir = p.dirShown
+    const dirBudget = inner - 24 - age.length - 10 - (note != "" ? note.length + 2 : 0)
+    if (dirBudget < 8) {
+      dir = ""
+    } else if (dir.length > dirBudget) {
+      dir = "\u{2026}" + dir.slice(dir.length - (dirBudget - 1))
+    }
+    const left = " " + caret + base + (dir != "" ? " " + dim + dir + R : "")
+    const gap = max(0, inner - vis(left) - age.length - 2 - (note != "" ? note.length + 2 : 0))
+    rowLines.push(lines.length)
+    lines.push(boxRow(core, clipVis(left + spaces(gap) + (note != "" ? red + note + R + "  " : "") + dim + age + R + " ", inner), inner, bc))
+  }
+  lines.push(boxBot(core, inner, bc))
+  lines.push("")
+  lines.push(dim + " \u{2191}\u{2193} pick \u{b7} \u{21b5} open there \u{b7} esc back" + R)
+  let out: string[] = []
+  for (const line of lines) {
+    out.push("  " + line)
+  }
+  return { lines: out, rowLines }
+}
+
+function clipped(text: string, n: int): string {
+  let out = ""
+  let count = 0
+  for (const ch of text) {
+    if (count == n) {
+      break
+    }
+    out += ch
+    count += 1
+  }
+  return out
+}
+
+function placeBlock(block: string[], rows: int): Placed {
+  const pad = rows - block.length
+  if (pad <= 0) {
+    return { placed: block, top: 0 }
+  }
+  const top = max(0, Math.round(pad * 0.42))
+  return { placed: [...repeat("", top), ...block], top }
+}
+
+function composeLockup(core: Core, cols: int, rows: int, opts: LockupOptions): Lockup {
+  const word = rasterHard(core, WORD, true, opts.glowWord)
+  const std = rasterHard(core, HEADSTD, false, null)
+  const fitsHead = cols >= max(std.width, word.width) + 2 && rows >= std.lines.length + word.lines.length + 8
+  const red = accentFg(core)
+  const n = opts.cardRows.length
+  const cardH = n > 0 ? n + 2 : 0
+  const strip = composeStrip(core, opts.chips, min(cols - 2, 84))
+  const stripHeight = strip.length + 1
+  const stackOf = (ch: int): int => ch > 0 ? ch + stripHeight + 2 : 0
+  let widest = 32
+  let anyCtx = false
+  for (const r of opts.cardRows) {
+    widest = max(widest, vis(r.label) + 10)
+    anyCtx = anyCtx || r.ctx != ""
+  }
+  const cardW = min(cols - 2, anyCtx ? 84 : widest)
+  const baseNeed = std.lines.length + word.lines.length + 8
+  const cardStack = std.lines.length + word.lines.length + 6 + 1 + cardH + stripHeight
+  const wantFull = fitsHead && n > 0 && cols >= cardW + 2 && rows >= cardStack
+  const wantBare = fitsHead && !wantFull && n > 0 && cols >= cardW + 2 && rows >= baseNeed + cardH + 1
+  const wordBase = word.lines.length + 8
+  const hlColsOk = n > 0 && cols >= cardW + 2 && cols >= word.width + 4
+  const headStackFits = wantFull || wantBare
+  const hlFull = !headStackFits && hlColsOk && rows >= wordBase + stackOf(cardH)
+  const hlBare = !headStackFits && !hlFull && hlColsOk && rows >= wordBase + cardH + 1
+  const headlessCard = hlFull || hlBare
+  const wordCentre = word.lines.length / 2
+  let block: string[] = []
+  let wordRow = 0
+  let cardShown = false
+  let cardAt = -1
+  let cardIdx: int[] = []
+  if (fitsHead && (headStackFits || !headlessCard)) {
+    cardShown = headStackFits
+    block = ["", ...std.lines, "", dividerLine(core, word.width), "", ...word.lines, "", composeHint(core, opts.hintSegments, headStackFits)]
+    if (headStackFits) {
+      const card = composeCard(core, opts.cardRows, opts.cardSel, cardW, false)
+      block.push("")
+      cardAt = block.length
+      cardIdx = card.rowLines
+      block = block.concat(card.lines)
+      if (!wantBare) {
+        block.push("")
+        block = block.concat(strip)
+      }
+    }
+    wordRow = std.lines.length + 4 + wordCentre
+  } else if (headlessCard) {
+    cardShown = true
+    const card = composeCard(core, opts.cardRows, opts.cardSel, cardW, false)
+    block = ["", dividerLine(core, word.width + 2), "", ...word.lines, "", composeHint(core, opts.hintSegments, true), ""]
+    cardAt = block.length
+    cardIdx = card.rowLines
+    block = block.concat(card.lines)
+    if (!hlBare) {
+      block.push("")
+      block = block.concat(strip)
+    }
+    wordRow = 3 + wordCentre
+  } else if (rows >= 11 && cols >= word.width + 4) {
+    block = ["", dividerLine(core, word.width + 2), "", ...word.lines, "", composeHint(core, opts.hintSegments, false)]
+    if (n > 0) {
+      const cardFloor = wordBase + cardH + 1
+      const cutFull = faint(core) + `the ${n}-row card needs ${cardFloor} rows \u{2014} this window is ${cols}\u{d7}${rows}` + R
+      const cutShort = faint(core) + `card hidden \u{2014} needs ${cardFloor} rows` + R
+      if (vis(cutFull) <= cols) {
+        block.push("")
+        block.push(cutFull)
+      } else if (vis(cutShort) <= cols) {
+        block.push("")
+        block.push(cutShort)
+      }
+    }
+    wordRow = 3 + wordCentre
+  } else {
+    const tinyFull = red + "(>_) " + ivory(core) + "MERCURY" + R + "  " + faint(core) + opts.tinyHint + R
+    const tinyWord = red + "(>_) " + ivory(core) + "MERCURY" + R
+    const tinyMark = red + "(>_)" + R
+    block = [vis(tinyFull) <= cols ? tinyFull : vis(tinyWord) <= cols ? tinyWord : tinyMark]
+  }
+  let blockW = 0
+  for (const l of block) {
+    blockW = max(blockW, vis(l))
+  }
+  const left = max(0, (cols - blockW) / 2)
+  let lines: string[] = []
+  for (const l of block) {
+    lines.push(spaces(left + max(0, (blockW - vis(l)) / 2)) + l)
+  }
+  let actionLines: int[] = []
+  if (cardAt >= 0) {
+    for (const k of cardIdx) {
+      actionLines.push(cardAt + k)
+    }
+  }
+  return { lines, wordRow, cardShown, actionLines }
+}
+
+function compactScrollWindow(n: int, sel: int, slots: int): Window {
+  if (n <= slots) {
+    return { start: 0, count: n, above: 0, below: 0 }
+  }
+  const s = max(0, min(n - 1, sel))
+  if (slots <= 2) {
+    const count = max(1, slots)
+    return { start: min(max(0, s - count + 1), n - count), count, above: 0, below: 0 }
+  }
+  let count = slots - 1
+  if (s < count) {
+    return { start: 0, count, above: 0, below: n - count }
+  }
+  if (s >= n - count) {
+    return { start: n - count, count, above: n - count, below: 0 }
+  }
+  count = slots - 2
+  const start = min(max(1, s - count + 1), n - count - 1)
+  return { start, count, above: start, below: n - start - count }
+}
+
+function compactText(r: CardRow, withCtx: bool): string {
+  return r.label + (withCtx && r.ctx != "" ? " \u{b7} " + r.ctx : "")
+}
+
+function compactWidest(rows: CardRow[], withCtx: bool): int {
+  let w = 0
+  for (const r of rows) {
+    w = max(w, 3 + vis(compactText(r, withCtx)))
+  }
+  return w
+}
+
+function centre(line: string, width: int, cols: int): string {
+  return spaces(max(0, (cols - width) / 2)) + line
+}
+
+function compactRow(core: Core, r: CardRow, selected: bool, withCtx: bool, pointer: string): string {
+  const gutter = " " + (selected ? accentFg(core) + pointer + R : " ") + " "
+  const label = selected ? BOLD + rampLabel(core, r.label) + R : (r.dim ? faint(core) : paint(core, MIDCREAM)) + r.label + R
+  const ctx = withCtx && r.ctx != "" ? faint(core) + " \u{b7} " + r.ctx + R : ""
+  return gutter + label + ctx
+}
+
+function composeCompactFace(core: Core, cols: int, rows: int, opts: CompactOptions): CompactFace {
+  const red = accentFg(core)
+  const bc = paint(core, DUNE)
+  const cardRows = opts.cardRows
+  const n = cardRows.length
+  const sel = opts.cardSel
+  const keyRows = rows > 2 && opts.keyMap != "" ? 1 : 0
+  const strip = composeStrip(core, opts.chips, max(1, cols - 2))
+  const showStrip = rows - keyRows >= strip.length + 4
+  const avail = max(1, rows - keyRows - (showStrip ? strip.length + 1 : 0))
+  const hintRows = avail >= 2 && opts.hintSegments.length > 0 ? 1 : 0
+  const word = rasterHard(core, WORD, true, opts.glowWord)
+  const divider = dividerLine(core, word.width - 2)
+  const withCtx = compactWidest(cardRows, true) + 1 <= cols - 2
+  let anyCtx = false
+  for (const r of cardRows) {
+    anyCtx = anyCtx || r.ctx != ""
+  }
+  const inner = min(cols - 2, max(anyCtx ? COMPACT_FRAME_INNER : 34, compactWidest(cardRows, withCtx) + 5))
+  const framed = compactWidest(cardRows, withCtx) + 1 <= inner && 2 + n + hintRows <= avail
+  const banner = cols >= word.width && 5 + (framed ? 2 : 0) + n + hintRows <= avail
+  const slots = framed ? n : max(1, avail - hintRows)
+  const win = compactScrollWindow(n, sel, slots)
+  let list: string[] = []
+  let indexes: int[] = []
+  if (win.above > 0) {
+    list.push("   " + faint(core) + `\u{2191} ${win.above} more` + R)
+    indexes.push(-1)
+  }
+  for (let i = win.start; i < win.start + win.count; i += 1) {
+    list.push(compactRow(core, cardRows[i], i == sel, withCtx, opts.pointer))
+    indexes.push(i)
+  }
+  if (win.below > 0) {
+    list.push("   " + faint(core) + `\u{2193} ${win.below} more` + R)
+    indexes.push(-1)
+  }
+  let hintParts: string[] = []
+  for (const seg of opts.hintSegments) {
+    hintParts.push(red + seg.key + R + (seg.tone == "ivory" ? ivory(core) : faint(core)) + seg.label + R)
+  }
+  const hint = hintParts.join(COMPACT_HINT_GAP)
+  let block: string[] = []
+  let actions: CompactAction[] = []
+  let wordRow = -1
+  if (banner) {
+    wordRow = word.lines.length / 2
+    for (const l of word.lines) {
+      block.push(centre(l, word.width, cols))
+    }
+    block.push(centre(divider, vis(divider), cols))
+    block.push("")
+  }
+  const cardAt = block.length
+  if (framed) {
+    const pad = spaces(max(0, (cols - inner - 2) / 2))
+    block.push(pad + boxTop(core, inner, bc))
+    for (let k = 0; k < list.length; k += 1) {
+      if (indexes[k] >= 0) {
+        actions.push({ line: block.length, index: indexes[k] })
+      }
+      block.push(pad + boxRow(core, clipVis(list[k], inner - 1), inner, bc))
+    }
+    if (hintRows > 0) {
+      block.push(pad + boxRow(core, " " + hint, inner, bc))
+    }
+    block.push(pad + boxBot(core, inner, bc))
+  } else {
+    let bare: string[] = []
+    let width = 0
+    for (const line of list) {
+      const cut = clipVis(line, cols)
+      bare.push(cut)
+      width = max(width, vis(cut))
+    }
+    const bareHint = clipVis(hint, cols)
+    if (hintRows > 0) {
+      width = max(width, vis(bareHint))
+    }
+    const pad = spaces(max(0, (cols - width) / 2))
+    for (let k = 0; k < bare.length; k += 1) {
+      if (indexes[k] >= 0) {
+        actions.push({ line: block.length, index: indexes[k] })
+      }
+      block.push(pad + bare[k])
+    }
+    if (hintRows > 0) {
+      block.push(pad + bareHint)
+    }
+  }
+  if (showStrip) {
+    block.push("")
+    for (const l of strip) {
+      block.push(centre(l, vis(l), cols))
+    }
+  }
+  const placed = placeBlock(block, rows - keyRows)
+  let lines = placed.placed.slice(0, rows)
+  while (lines.length < rows) {
+    lines.push("")
+  }
+  if (keyRows > 0) {
+    const shown = vis(opts.keyMap) + 2 <= cols ? opts.keyMap : clipVis(opts.keyMap, cols)
+    lines[rows - 1] = spaces(max(0, cols - vis(shown) - 2)) + faint(core) + shown + R
+  }
+  const signs = red + ">_" + R + HINT_GAP + red + "\u{21b5}" + R
+  const tiny = red + "(>_) " + ivory(core) + "MERCURY" + R + "  " + red + "\u{21b5}" + R
+  const heroLine = banner || vis(tiny) > cols ? signs : tiny
+  let hero = placed.placed.slice(0, placed.top + cardAt)
+  hero.push(centre(heroLine, vis(heroLine), cols))
+  let moved: CompactAction[] = []
+  for (const a of actions) {
+    moved.push({ line: a.line + placed.top, index: a.index })
+  }
+  return { lines, actions: moved, hero, wordRow: wordRow < 0 ? -1 : wordRow + placed.top, top: placed.top, framed }
+}

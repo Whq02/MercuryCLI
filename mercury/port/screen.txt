@@ -227,3 +227,7 @@ src/screen/widgets/useMercuryTokens.ts -> mercury/screen/widgets/useMercuryToken
 src/screen/structured-diff/Fallback.tsx -> mercury/screen/structured-diff/structuredDiffFallback.qk
 src/screen/structured-diff/lineBudget.ts -> mercury/screen/structured-diff/StructuredDiffList.qk (folded)
 src/screen/structured-diff/tabExpansion.ts -> mercury/screen/structured-diff/StructuredDiffList.qk (folded)
+src/screen/boot-face/BootSplashScreen.tsx -> mercury/screen/boot-face/BootSplashScreen.qk (NotYet inside)
+src/screen/boot-face/splash/face.tsx -> mercury/screen/boot-face/splash/face.qk
+src/screen/boot-face/splash/rowActions.ts -> mercury/screen/boot-face/splash/rowActions.qk
+src/screen/concourse-model/concourseEnabled.ts -> mercury/screen/concourse-model/concourseEnabled.qk

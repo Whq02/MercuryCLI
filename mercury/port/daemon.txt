@@ -2,3 +2,4 @@ src/daemon/runner-wire/errors.ts -> mercury/daemon/runner-wire/wireErrors.qk
 src/daemon/runner-wire/methods.ts -> mercury/daemon/runner-wire/wireMethods.qk
 src/daemon/runner-wire/sessionVerbs.ts -> mercury/daemon/runner-wire/sessionVerbs.qk
 src/daemon/runner-wire/peer.ts -> mercury/daemon/runner-wire/peer.qk
+src/daemon/switchboard/sessionDefaultsKey.ts -> mercury/daemon/switchboard/sessionDefaultsKey.qk
