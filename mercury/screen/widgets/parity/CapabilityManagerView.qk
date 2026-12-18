@@ -1,0 +1,220 @@
+type Section = { key: string, title: string, kinds: readiness.ReadinessKind[] }
+
+type FlatRow = { record: readiness.ReadinessRecord, section: int }
+
+type State = { filter: string, filterMode: bool, sel: int, detailOpen: bool, openedAt: int }
+
+type Pressed = { state: State | null, rescan: bool }
+
+const ORDER = "capabilities:rescan"
+
+type Fit = { wide: bool, detailW: int, listW: int, visible: int }
+
+const SECTIONS: Section[] = [
+  { key: "1", title: "TOOLS", kinds: ["tool"] },
+  { key: "2", title: "MCP SERVERS", kinds: ["mcp"] },
+  { key: "3", title: "LANGUAGE & DEBUG LANES", kinds: ["lane"] },
+  { key: "4", title: "ENGINES & BACKGROUND", kinds: ["engine"] },
+  { key: "5", title: "EXTENSIONS & SKILLS", kinds: ["extension", "skill"] },
+  { key: "6", title: "ENVIRONMENT (flag registry)", kinds: ["env"] }
+]
+
+const PAST_BUFFER_MS = 150
+
+let report: readiness.ReadinessReport = { records: [], collectedAt: 0 }
+
+door function keep(collected: readiness.ReadinessReport) {
+  report = collected
+}
+
+door function held(): readiness.ReadinessReport {
+  return report
+}
+
+function opened(now: int): State {
+  return { filter: "", filterMode: false, sel: 0, detailOpen: true, openedAt: now }
+}
+
+function buildRows(records: readiness.ReadinessRecord[]): FlatRow[] {
+  let rows: FlatRow[] = []
+  for (let si = 0; si < SECTIONS.length; si += 1) {
+    for (const r of records) {
+      if (SECTIONS[si].kinds.includes(r.kind)) {
+        rows.push({ record: r, section: si })
+      }
+    }
+  }
+  return rows
+}
+
+function filteredRows(s: State): FlatRow[] {
+  const all = buildRows(held().records)
+  if (s.filter == "") {
+    return all
+  }
+  const q = s.filter.toLowerCase()
+  return all.filter(row => row.record.label.toLowerCase().includes(q) || row.record.detail.toLowerCase().includes(q) || row.record.state.includes(q))
+}
+
+function fitOf(s: State, rowCount: int, columns: int, termRows: int): Fit {
+  const wide = columns >= 100
+  const detailW = wide ? min(46, max(34, columns * 38 / 100)) : max(40, columns - 6)
+  const listW = wide ? columns - detailW - 8 : columns - 6
+  const chrome = 24 + (wide ? 0 : s.detailOpen ? 8 : 0)
+  return { wide, detailW, listW, visible: max(4, min(rowCount, (termRows > 0 ? termRows : 24) - chrome)) }
+}
+
+function clampedSel(s: State, rowCount: int): int {
+  return min(s.sel, max(0, rowCount - 1))
+}
+
+function press(s: State, key: keys.Key, columns: int, termRows: int, now: int): Pressed {
+  const rows = filteredRows(s)
+  const fit = fitOf(s, rows.length, columns, termRows)
+  const plain = !key.ctrl && !key.alt
+  const typed = key.name == "text" && plain ? key.text : ""
+  if (s.filterMode) {
+    if (key.name == "escape") {
+      return { state: { ...s, filterMode: false, filter: "" }, rescan: false }
+    }
+    if (key.name == "enter") {
+      return { state: { ...s, filterMode: false }, rescan: false }
+    }
+    if (key.name == "backspace" || key.name == "delete") {
+      return { state: { ...s, filter: s.filter.slice(0, -1) }, rescan: false }
+    }
+    if (typed != "" || (key.name == "paste" && key.text != "")) {
+      return { state: { ...s, filter: s.filter + key.text }, rescan: false }
+    }
+    return { state: s, rescan: false }
+  }
+  const moved = popupList.usePopupListNavigation(key, clampedSel(s, rows.length), rows.length, fit.visible, false)
+  if (moved != null) {
+    return { state: { ...s, sel: moved }, rescan: false }
+  }
+  if (key.name == "escape") {
+    return { state: s.filter != "" ? { ...s, filter: "" } : null, rescan: false }
+  }
+  if (key.name == "text" && key.ctrl && key.text == "u") {
+    return { state: { ...s, sel: max(0, s.sel - fit.visible / 2) }, rescan: false }
+  }
+  if (key.name == "text" && key.ctrl && key.text == "d") {
+    return { state: { ...s, sel: min(max(0, rows.length - 1), s.sel + fit.visible / 2) }, rescan: false }
+  }
+  if (now - s.openedAt <= PAST_BUFFER_MS) {
+    return { state: s, rescan: false }
+  }
+  if (typed == "/") {
+    return { state: { ...s, filterMode: true, filter: "" }, rescan: false }
+  }
+  if (typed == "r") {
+    return { state: s, rescan: true }
+  }
+  if (key.name == "enter") {
+    return { state: { ...s, detailOpen: !s.detailOpen }, rescan: false }
+  }
+  const si = SECTIONS.findIndex(section => section.key == typed)
+  if (si >= 0) {
+    const target = rows.findIndex(row => row.section == si)
+    if (target >= 0) {
+      return { state: { ...s, sel: target }, rescan: false }
+    }
+  }
+  return { state: s, rescan: false }
+}
+
+function ageLabel(t: int, now: int): string {
+  const s = max(0, (now - t + 500) / 1000)
+  if (s < 2) {
+    return "just now"
+  }
+  if (s < 120) {
+    return `${s}s ago`
+  }
+  return `${(s + 30) / 60}m ago`
+}
+
+function rowLine(row: FlatRow, cursor: bool, width: int, accent: int, t: mercuryTokens.Tokens): string {
+  const r = row.record
+  const labelW = min(24, max(12, width * 3 / 10))
+  const noteW = max(8, width - labelW - 6)
+  const line = color.paint(cursor ? "\u{25b8} " : "  ", cursor ? accent : mercuryPalette.FAINT) + widgetsComponents.StateBadge(r.state, glyphs.padTo(glyphs.truncateToWidth(r.label, labelW), labelW), true, t) + color.paint(` ${glyphs.truncateToWidth(r.detail, noteW)}`, cursor ? mercuryPalette.IVORY : mercuryPalette.FAINT)
+  return wrap.clip(line, width, "")
+}
+
+function detailCard(r: readiness.ReadinessRecord | null, width: int, least: int, now: int, t: mercuryTokens.Tokens): string[] {
+  if (r == null) {
+    return []
+  }
+  const inner = max(1, width - 4)
+  let lines: string[] = [widgetsComponents.StateBadge(r.state, r.label, false, t)]
+  lines.push(...wrap.lines(color.paint(r.detail, mercuryPalette.IVORY), inner))
+  const remedy = r.remedy ?? ""
+  if (remedy != "") {
+    lines.push(...wrap.lines(color.paint(`fix: ${remedy}`, mercuryPalette.AMBER), inner))
+  }
+  lines.push(...wrap.lines(color.paint(`source: ${r.source}`, mercuryPalette.FAINT), inner))
+  lines.push(color.paint(`checked ${ageLabel(r.lastCheckedAt, now)}${r.restartRequired ?? false ? " \u{b7} change needs relaunch" : ""}`, mercuryPalette.FAINT))
+  return compositor.box(lines, width, max(least, lines.length + 2), color.ink(mercuryPalette.FAINT), 1)
+}
+
+function listLines(s: State, rows: FlatRow[], fit: Fit, accent: int, t: mercuryTokens.Tokens): string[] {
+  if (rows.length == 0) {
+    return widgetsComponents.EmptyStateWith("\u{2014}", s.filter != "" ? `nothing matches "${s.filter}"` : "no capability rows", s.filter != "" ? "esc clears the filter" : "r to rescan", "idle", t)
+  }
+  const sel = clampedSel(s, rows.length)
+  const winStart = max(0, min(sel - fit.visible / 2, rows.length - fit.visible))
+  const windowRows = rows.slice(winStart, winStart + fit.visible)
+  let out: string[] = []
+  if (winStart > 0) {
+    out.push(color.paint(`  \u{2191} ${winStart} more`, mercuryPalette.FAINT))
+  }
+  let lastSection = winStart > 0 ? windowRows[0]?.section ?? -1 : -1
+  for (let i = 0; i < windowRows.length; i += 1) {
+    const row = windowRows[i]
+    if (row.section != lastSection) {
+      const header = SECTIONS[row.section]
+      out.push(color.paint(`${header.key} \u{b7} ${header.title}`, mercuryPalette.IVORY))
+    }
+    lastSection = row.section
+    out.push(rowLine(row, winStart + i == sel, fit.listW, accent, t))
+  }
+  if (winStart + fit.visible < rows.length) {
+    out.push(color.paint(`  \u{2193} ${rows.length - winStart - fit.visible} more`, mercuryPalette.FAINT))
+  }
+  return out
+}
+
+function CapabilityManagerView(s: State, columns: int, termRows: int, slotRows: int, isCompact: bool, now: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const accent = sessionAccentState.getSessionAccent().accent
+  const rows = filteredRows(s)
+  const fit = fitOf(s, rows.length, columns, termRows)
+  const sel = clampedSel(s, rows.length)
+  const selected = sel < rows.length ? rows[sel].record : null
+  let ready = 0
+  let attention = 0
+  for (const row of rows) {
+    if (row.record.state == "ready") {
+      ready += 1
+    } else if (row.record.state == "failed" || row.record.state == "degraded" || row.record.state == "unavailable") {
+      attention += 1
+    }
+  }
+  let body: string[] = ["", widgetsComponents.StateBadge("live", "capability center", false, t) + color.paint(` \u{b7} ${rows.length} row(s) \u{b7} `, mercuryPalette.FAINT) + color.paint(`${ready} ready`, mercuryPalette.TEAL) + (attention > 0 ? color.paint(` \u{b7} ${attention} need attention`, mercuryPalette.AMBER) : "") + color.paint(" \u{b7} local runtime truth \u{2014} configured is never called ready", mercuryPalette.FAINT)]
+  if (s.filterMode || s.filter != "") {
+    body.push(color.paint("/ ", accent) + color.paint(s.filter, mercuryPalette.IVORY) + color.paint(s.filterMode ? "\u{258c} (\u{21b5} keep \u{b7} esc clear)" : " \u{b7} esc clears", mercuryPalette.FAINT))
+  }
+  body.push("")
+  const list = listLines(s, rows, fit, accent, t)
+  const card = s.detailOpen ? detailCard(selected, fit.detailW, fit.wide ? list.length : 0, now, t) : []
+  if (fit.wide && card.length > 0) {
+    const height = max(list.length, card.length)
+    body.push(...compositor.beside([compositor.block(list, fit.listW, height), compositor.block([], 2, height), compositor.block(card, fit.detailW, height)]))
+  } else {
+    body.push(...list, ...card)
+  }
+  const inner = isCompact ? max(1, columns) : max(1, columns - 4)
+  const center: widgetsComponents.Center = { view: "capabilities", subtitle: "", footer: "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} 1-6 section \u{b7} / filter \u{b7} \u{21b5} detail \u{b7} r refresh", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  return widgetsComponents.CommandCenter(center, body.map(line => wrap.clip(line, inner, "\u{2026}")), columns, slotRows, isCompact, t)
+}

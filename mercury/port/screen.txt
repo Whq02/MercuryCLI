@@ -848,3 +848,4 @@ src/screen/composer/useCrewBanner.ts -> mercury/screen/composer/useCrewBanner.qk
 src/screen/composer/PrBadge.tsx -> mercury/screen/composer/footerLeftSideView.qk (folded: PrBadge)
 src/screen/composer/usePrStatus.ts -> mercury/screen/chat/Chat.qk (folded: pacingPullRequests asks gh once a minute and again when the branch moves, in a job of its own)
 src/screen/renderer/terminal-session/terminalProfile.ts -> mercury/screen/renderer/terminal-session/terminalProfile.qk (the 24-bit check's answered-at-start branch comes with the terminal querier)
+src/screen/widgets/parity/CapabilityManagerView.tsx -> mercury/screen/widgets/parity/CapabilityManagerView.qk (the report is held beside the view; r rescans through the command's order)
