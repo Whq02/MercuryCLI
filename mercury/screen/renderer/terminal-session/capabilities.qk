@@ -86,14 +86,52 @@ function isExtendedCsiSafe(): bool uses shell {
   return first < 48 || first > 57 || leading(version) >= 5300
 }
 
+let extendedKeysProved = false
+
 function extendedKeysSupportedNow(): bool uses shell, screen {
-  return EXTENDED_KEYS_TERMINALS.includes(environmentEnv.terminalName() ?? "")
+  return extendedKeysProvedNow() || EXTENDED_KEYS_TERMINALS.includes(environmentEnv.terminalName() ?? "")
+}
+
+door function extendedKeysProvedNow(): bool {
+  return extendedKeysProved
+}
+
+door function upgradeExtendedKeysSupport() {
+  extendedKeysProved = true
+}
+
+function extendedKeysReenable(): string {
+  return DISABLE_KITTY_KEYBOARD + ENABLE_KITTY_KEYBOARD + ENABLE_MODIFY_OTHER_KEYS
+}
+
+function isDecrqmProbeSafe(): bool uses shell {
+  return shell.env("TERM_PROGRAM") != "Apple_Terminal"
+}
+
+let xtversionName = ""
+
+door function setXtversionName(name: string) {
+  if (xtversionName == "") {
+    xtversionName = name
+  }
+}
+
+door function xtversionNameNow(): string {
+  return xtversionName
+}
+
+function isXtermJs(): bool uses shell {
+  return shell.env("TERM_PROGRAM") == "vscode" || xtversionNameNow().startsWith("xterm.js")
 }
 
 function keyboardModes(): KeyboardModes uses shell, screen {
   if (!isExtendedCsiSafe() || !extendedKeysSupportedNow()) {
     return { on: "", off: "" }
   }
+  return provedKeyboardModes()
+}
+
+function provedKeyboardModes(): KeyboardModes {
   return { on: ENABLE_KITTY_KEYBOARD + ENABLE_MODIFY_OTHER_KEYS, off: DISABLE_KITTY_KEYBOARD + DISABLE_MODIFY_OTHER_KEYS }
 }
 
@@ -141,8 +179,28 @@ function sniffSynchronizedOutput(): bool uses shell {
   return namedTerm || hostMarker || (vte != "" && leading(vte) >= 6800)
 }
 
+let syncUpgradedByProbe = false
+
+door function syncUpgradedByProbeNow(): bool {
+  return syncUpgradedByProbe
+}
+
+door function upgradeSyncOutputSupport() {
+  syncUpgradedByProbe = true
+}
+
+let syncDelivery = true
+
+door function noteSyncDelivery(on: bool) {
+  syncDelivery = on
+}
+
+door function syncDeliveryNow(): bool {
+  return syncDelivery
+}
+
 function syncOutputCapabilityNow(): bool uses shell {
-  return sniffSynchronizedOutput()
+  return syncUpgradedByProbeNow() || sniffSynchronizedOutput()
 }
 
 function syncOutputSupportedNow(): bool uses shell {
@@ -154,7 +212,7 @@ function syncOutputStatusNow(): SyncOutputStatus uses shell {
     return { armed: false, why: "forced off (MERCURY_NO_SYNC_OUTPUT)" }
   }
   if (syncOutputCapabilityNow()) {
-    return { armed: true, why: "terminal identity sniff" }
+    return { armed: true, why: syncUpgradedByProbeNow() ? "DECRQM 2026 probe reply" : "terminal identity sniff" }
   }
   if ((shell.env("TMUX") ?? "") != "") {
     return { armed: false, why: "tmux re-chunks BSU/ESU \u{2014} atomicity broken" }

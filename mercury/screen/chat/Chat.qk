@@ -29,6 +29,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   const opening = first != "" ? first : sessionStart.takeFirstPrompt() ?? ""
   terminalExperience.armTitles(terminalExperience.resolveTerminalExperience().terminalTitle.effective)
   terminalWrite.armTabRing(globalConfig.getGlobalConfig().terminalProgressBarEnabled && capabilities.isProgressReportingAvailable(), terminalWrite.multiplexer())
+  terminalQuerier.armTerminalProbe(terminalQuerier.planTerminalProbe())
   if (chat.begin(mouseCapture.isMouseCaptureEnabled(), flagRegistry.flagEnabled("MERCURY_POINTER_SHAPE"), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())) {
     processState.setIsInteractive(true)
     concurrentSessions.registerSession("interactive")
@@ -265,6 +266,7 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       continue
     }
     wait = chat.pass(screen.keys(wait), clock.now())
+    terminalQuerier.applyGroundReply()
     holdToTalk.tick(clock.now())
     useComposerVoice.useComposerVoiceReceipt(clock.now())
     wait = useComposerVoice.holdWait(wait)

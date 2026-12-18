@@ -142,7 +142,7 @@ function sent(cwd: string, params: json.Value): json.Value uses files, shell, ne
   return { kind: "map", map: out }
 }
 
-function recalled(params: json.Value): json.Value uses files, shell, clock fails wireErrors.RpcError {
+function recalled(params: json.Value): json.Value uses files, shell, clock, random fails wireErrors.RpcError {
   const query = wirecore.text(params, "query")
   if (query.trim() == "") {
     fail badParameter("query is required", ["query"])

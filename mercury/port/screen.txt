@@ -907,3 +907,6 @@ src/screen/focused-session/useFocusedWorkspaceBranch.ts -> mercury/screen/chat/C
 src/screen/focused-session/useFocusedTranscript.ts -> mercury/screen/app-state/AppStateStore.qk (folded: the transcript is AppState.history)
 src/screen/focused-session/useSessionConnector.ts -> mercury/screen/app-state/AppStateStore.qk (folded: the window draws the session it runs, from its AppState)
 src/screen/focused-session/useSessionSignInGate.ts -> mercury/screen/fullscreen-layout/MercuryHome.qk (folded: sessionSignIn.sessionSignInGate is read where the home facts are made)
+src/screen/renderer/terminal-session/terminalQuerier.ts -> mercury/screen/renderer/terminal-session/terminalQuerier.qk (with the probe App.tsx sends when the chat opens: XTVERSION, DECRQM 2026, the kitty flags, OSC 11 under MERCURY_WARM_BG and the width probe in one batch ended by DA1; the answers arrive as keys.feed's reply keys)
+src/screen/renderer/terminal-session/widthProbe.ts -> mercury/screen/renderer/terminal-session/widthProbe.qk
+src/screen/renderer/width-probe-table.ts -> library/compositor.qk (folded: widthMayDisagree is read where a row is written; an East Asian ambiguous character is never two columns here, so that class never decides)

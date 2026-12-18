@@ -1,5 +1,11 @@
 type Frame = { rows: string[], width: int, height: int, row: int, column: int }
 
+type Measured = { vs16: int, skin: int, zwj: int, flag: int, combining: int, zeroWidth: int, sextant: int, ambiguous: int }
+
+const UNMEASURED: Measured = { vs16: -1, skin: -1, zwj: -1, flag: -1, combining: -1, zeroWidth: -1, sextant: -1, ambiguous: -1 }
+
+const MARK = regex.compile("\\p{M}", "")
+
 const ENTER = "\x1b[?1049h\x1b[2J\x1b[H"
 
 const LEAVE = "\x1b[?25h\x1b[?1049l"
@@ -127,12 +133,12 @@ function box(rows: string[], width: int, height: int, edge: style.Style, pad: in
   return out
 }
 
-function draw(previous: Frame, next: Frame): string {
-  const body = compose(previous, next)
+function draw(previous: Frame, next: Frame, measured: Measured | null = null): string {
+  const body = compose(previous, next, measured)
   return body.startsWith(HIDE) ? HOLD + body + RELEASE : body
 }
 
-function compose(previous: Frame, next: Frame): string {
+function compose(previous: Frame, next: Frame, measured: Measured | null = null): string {
   const whole = previous.width != next.width || previous.height != next.height
   let body: string[] = []
   if (whole) {
@@ -141,7 +147,7 @@ function compose(previous: Frame, next: Frame): string {
   for (let i = 0; i < next.rows.length; i += 1) {
     if (whole || previous.rows[i] != next.rows[i]) {
       body.push(`\x1b[${i + 1};1H`)
-      body.push(next.rows[i])
+      body.push(anchored(next.rows[i], next.width, measured ?? UNMEASURED))
     }
   }
   if (body.length == 0 && previous.row == next.row && previous.column == next.column) {
@@ -152,4 +158,90 @@ function compose(previous: Frame, next: Frame): string {
     return cursor
   }
   return HIDE + body.join("") + cursor
+}
+
+function anchored(row: string, width: int, measured: Measured): string {
+  if (simple(row)) {
+    return row
+  }
+  let out = ""
+  let from = 0
+  let column = 0
+  let at = 0
+  while (at < row.length) {
+    if (row.charCodeAt(at) == 27) {
+      at = wrap.sequence(row, at)
+      continue
+    }
+    const end = wrap.step(row, at)
+    const cells = wrap.measure(row, at, end)
+    if (cells == 2 && column + 2 < width && widthMayDisagree(row.slice(at, end), cells, measured)) {
+      out += `${row.slice(from, at)}\x1b[${column + 2}G \x1b[${column + 1}G${row.slice(at, end)}\x1b[${column + 3}G`
+      from = end
+    }
+    column += cells
+    at = end
+  }
+  return from == 0 ? row : out + row.slice(from)
+}
+
+function textWidthClass(cluster: string, cells: int): string {
+  let points: int[] = []
+  for (let i = 0; i < cluster.length; i = utf8.next(cluster, i)) {
+    points.push(utf8.point(cluster, i))
+  }
+  if (points.includes(0x20E3)) {
+    return ""
+  }
+  const joined = points.includes(0x200D) && utf8.count(cluster) > 1
+  const toned = points.some(p => p >= 0x1F3FB && p <= 0x1F3FF)
+  const presentation = points.includes(0xFE0F)
+  if ((joined ? 1 : 0) + (toned ? 1 : 0) + (presentation ? 1 : 0) > 1) {
+    return ""
+  }
+  if (joined) {
+    return "zwj"
+  }
+  if (toned && points.length > 1) {
+    return "skin"
+  }
+  if (points.length == 2 && points.every(p => p >= 0x1F1E6 && p <= 0x1F1FF)) {
+    return "flag"
+  }
+  if (presentation) {
+    return cells == 2 ? "vs16" : ""
+  }
+  if (cells == 0 && cluster.length > 0) {
+    return "zeroWidth"
+  }
+  if (regex.test(MARK, cluster)) {
+    return "combining"
+  }
+  if (points.length != 1) {
+    return ""
+  }
+  return points[0] >= 0x1FB00 && points[0] <= 0x1FB3B ? "sextant" : ""
+}
+
+function advance(measured: Measured, kind: string): int {
+  return match (kind) {
+    "vs16" => measured.vs16,
+    "skin" => measured.skin,
+    "zwj" => measured.zwj,
+    "flag" => measured.flag,
+    "combining" => measured.combining,
+    "zeroWidth" => measured.zeroWidth,
+    "sextant" => measured.sextant,
+    _ => -1
+  }
+}
+
+function widthMayDisagree(cluster: string, cells: int, measured: Measured): bool {
+  const kind = textWidthClass(cluster, cells)
+  const measuredAdvance = kind == "" ? -1 : advance(measured, kind)
+  if (measuredAdvance >= 0) {
+    return measuredAdvance != cells
+  }
+  const point = utf8.point(cluster, 0)
+  return point >= 0x1FA70 && point <= 0x1FBFF || utf8.count(cluster) >= 2 && cluster.indexOf("\u{fe0f}") >= 0
 }

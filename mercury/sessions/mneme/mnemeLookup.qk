@@ -2,7 +2,7 @@ const ZERO: float = 0
 const ONE: float = 1
 type LookupCandidate = { id: string, text: string, signature: string, slug: string, dir: string, seq: int, pending: bool, time: string, pinned: bool, kind: string, useCount: int }
 
-type Scored = { id: string, text: string, pinned: bool, score: float, useCount: int, seq: int, discriminating: bool, bm25: float, discriminatingStems: int, rareStems: int, maxIdf: float }
+type Scored = { id: string, text: string, pinned: bool, score: float, useCount: int, seq: int, recency: float, kind: string, discriminating: bool, bm25: float, discriminatingStems: int, rareStems: int, maxIdf: float }
 
 type AutomaticHit = { id: string, score: float, admission: string, names: int, latest: int }
 
@@ -167,7 +167,10 @@ function scoreCandidates(query: string, pool: LookupCandidate[], now: int): Scor
   let out: Scored[] = []
   for (let at = 0; at < pool.length; at += 1) {
     const candidate = pool[at]
-    out.push({ id: candidate.id, text: candidate.text, pinned: candidate.pinned || candidate.kind == "ruling", score: discriminating[at] ? bm25[at] * recencyOf(candidate, now) : ZERO, useCount: candidate.useCount, seq: candidate.seq, discriminating: discriminating[at], bm25: bm25[at], discriminatingStems: discriminatingStems[at], rareStems: rareStems[at], maxIdf: maxIdf[at] })
+    const pinned = candidate.pinned || candidate.kind == "ruling"
+    const recency = recencyOf(candidate, now)
+    const kind = candidate.kind != "" ? candidate.kind : pinned ? "ruling" : candidate.pending ? "pending" : "fact"
+    out.push({ id: candidate.id, text: candidate.text, pinned, score: discriminating[at] ? bm25[at] * recency : ZERO, useCount: candidate.useCount, seq: candidate.seq, recency, kind, discriminating: discriminating[at], bm25: bm25[at], discriminatingStems: discriminatingStems[at], rareStems: rareStems[at], maxIdf: maxIdf[at] })
   }
   return out
 }
@@ -197,10 +200,19 @@ function fuseRankings(rankings: string[][]): string[] {
   return ranked
 }
 
-function fuseRecallRankings(query: string, pool: LookupCandidate[], grepIds: string[], now: int): string[] {
-  let lexical = scoreCandidates(query, pool, now).filter(hit => hit.discriminating)
+function fuseRecallRankings(query: string, pool: LookupCandidate[], grepIds: string[], now: int, dir: string): string[] uses files, shell, clock, random {
+  const scored = scoreCandidates(query, pool, now)
+  const signals = scored.map(hit => ({ id: hit.id, score: hit.score, useCount: hit.useCount, features: { bm25: hit.bm25, recency: hit.recency, pinned: hit.pinned, kind: hit.kind } }))
+  mnemeSignal.noteMemoryScores(query, signals.map(hit => ({ id: hit.id, features: hit.features })), dir)
+  let lexical = scored.filter(hit => hit.discriminating)
   lexical.sort((a, b) => a.score > b.score ? -1 : a.score < b.score ? 1 : a.useCount != b.useCount ? b.useCount - a.useCount : (b.seq < 0 ? 9007199254740991 : b.seq) - (a.seq < 0 ? 9007199254740991 : a.seq))
-  return fuseRankings([grepIds, lexical.map(hit => hit.id)])
+  let grep: string[] = []
+  for (const id of grepIds) {
+    if (!grep.includes(id)) {
+      grep.push(id)
+    }
+  }
+  return mnemeSignalRanking.fuseSignalRanking([grep, lexical.map(hit => hit.id)], signals, dir)
 }
 
 const CONSTRAINT_WORDS = regex.compile("\\b(?:always|never|must|only|rule|constraint|census|guard|do not)\\b", "i")
