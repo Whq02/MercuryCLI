@@ -1013,3 +1013,5 @@ src/screen/tasks/BackgroundTaskStatus.tsx -> mercury/screen/tasks/BackgroundTask
 src/screen/help/Commands.tsx -> mercury/screen/help/helpCommands.qk (named so beside commands.qk)
 src/screen/status-notices/statusNoticeDefinitions.tsx -> mercury/screen/status-notices/statusNoticeDefinitions.qk (a notice's rows are read once when the window opens, as today's reads its memory files once)
 src/screen/messages/StatusNotices.tsx -> mercury/screen/messages/StatusNotices.qk (drawn above the conversation by screen/mouse/pane.qk)
+
+src/screen/chat/chatStore.ts -> mercury/screen/chat/chatStore.qk (the store is door memory, one a process, as today's is one a chat; useChatAsks records the answered head and numbers the card from it)

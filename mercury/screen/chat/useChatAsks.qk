@@ -34,6 +34,7 @@ function answeredWith(c: useComposerState.Composer, answer: PermissionRequest.An
     return c
   }
   const ask = c.asks[0]
+  chatStore.recordChatConsentResolved(c.asks.map(held => held.id))
   return head({ ...c, asks: c.asks.slice(1), answered: [...c.answered, { id: ask.id, source: ask.source, answer }] }, now)
 }
 
@@ -64,7 +65,9 @@ function holdsQuestion(c: useComposerState.Composer): bool {
 }
 
 function queueOf(c: useComposerState.Composer): [int, int] | null {
-  return c.asks.length > 1 ? [1, c.asks.length] : null
+  const resolved = chatStore.selectResolvedConsentCount(chatStore.chatScreenStore(), c.asks.map(held => held.id))
+  const total = resolved + c.asks.length
+  return total > 1 ? [resolved + 1, total] : null
 }
 
 function view(c: useComposerState.Composer, asking: PermissionRequest.State, facts: useComposerState.Facts, columns: int, termRows: int): string[] {
