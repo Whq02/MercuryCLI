@@ -37,7 +37,7 @@ function foldReceiptWords(fold: foldResult.Fold, landing: int): string[] {
   return words
 }
 
-function FoldBoundaryMessage(summary: string, fold: foldResult.Fold | null, landing: int, expanded: bool, width: int): string[] {
+function FoldBoundaryMessage(fold: foldResult.Fold | null, landing: int, width: int): string[] {
   const dim = ThemedText.dim()
   let words: string[] = []
   if (fold != null) {
@@ -50,12 +50,5 @@ function FoldBoundaryMessage(summary: string, fold: foldResult.Fold | null, land
   } else if (fold != null && fold.trigger == "auto") {
     head = "Context compacted automatically"
   }
-  let rows = wrap.flowed(`${glyphs.GLYPH.compacted} ${head}${facts} (ctrl+o for history)`, max(1, width)).map(row => style.paint(row, dim))
-  if (expanded) {
-    rows.push("")
-    for (const line of wrap.flowed(summary, max(1, width))) {
-      rows.push(style.paint(line, dim))
-    }
-  }
-  return rows
+  return wrap.flowed(`${glyphs.GLYPH.compacted} ${head}${facts} (ctrl+o for history)`, max(1, width)).map(row => style.paint(row, dim))
 }

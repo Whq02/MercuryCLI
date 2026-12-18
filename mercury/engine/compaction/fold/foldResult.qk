@@ -1,4 +1,6 @@
-type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int, trigger: string, folded: int, turnAsk: bool, who: string }
+type FoldLive = { summarized: int, kept: int, focus: string }
+
+type Fold = { rounds: int, tail: int, budget: int, reason: string, before: int, after: int, trigger: string, folded: int, turnAsk: bool, who: string, live?: FoldLive }
 
 type RefoldInfo = { isRefold: bool, turnsSincePreviousFold: int, autoFoldThreshold: int, previousFoldTurnId: string, mustShrink: bool }
 
@@ -44,6 +46,10 @@ function foldNote(at: int, result: FoldResult): string {
   }
   out.push("]")
   transcriptsWriter.text("who", facts.who, out)
+  const live = facts.live ?? null
+  if (live != null) {
+    out.push(`,"live":${json.stringify(live)}`)
+  }
   if (result.attached.length > 0) {
     out.push(",\"attached\":[")
     transcriptsWriter.parts(result.attached, out)
@@ -90,4 +96,8 @@ function recalled(mut past: transcriptReader.Past, note: transcriptEntries.Note)
   past.closes = note.closes ?? ""
   past.history = [foldConversation.recapTurn(past.entries, past.now, past.closes, note.ask ?? [], note.at, ledger), ...tail, ...foldConversation.attachedTurns(note.attached ?? [], note.at)]
   past.fold = { rounds: note.rounds ?? 0, tail: note.tail ?? 0, budget: note.budget ?? 0, reason: note.reason ?? "", before: note.before ?? 0, after: note.after ?? -1, trigger: note.trigger ?? "manual", folded: (note.results ?? []).length, turnAsk: (note.ask ?? []).length > 0, who: note.who ?? "" }
+  const live = note.live ?? null
+  if (live != null) {
+    past.fold = { ...past.fold, live }
+  }
 }
