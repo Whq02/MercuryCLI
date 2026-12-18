@@ -196,7 +196,7 @@ src/integrations/acp/server/editorContext.ts -> mercury/integrations/acp/server/
 src/integrations/acp/server/modes.ts -> mercury/integrations/acp/server/modes.qk
 src/integrations/acp/server/prompt.ts -> mercury/integrations/acp/server/prompt.qk
 src/integrations/acp/server/state.ts -> mercury/integrations/acp/server/state.qk
-src/integrations/acp/server/sessionRequests.ts -> mercury/integrations/acp/server/sessionRequests.qk (NotYet inside: session/load waits for the transcript loader and the replay over it)
+src/integrations/acp/server/sessionRequests.ts -> mercury/integrations/acp/server/sessionRequests.qk (a second session/load of a session still loading is not joined to the first)
 src/integrations/acp/server/mercuryRequests.ts -> mercury/integrations/acp/server/mercuryRequests.qk (NotYet inside)
 src/integrations/extensions/catalogue.ts -> mercury/integrations/extensions/extensionCatalogue.qk
 src/integrations/extensions/sources.ts -> mercury/integrations/extensions/extensionSources.qk
@@ -352,3 +352,4 @@ src/integrations/mcp/liveConfig.ts -> mercury/integrations/mcp/liveConfig.qk (wa
 src/integrations/mcp/dynamicMcpSeed.ts -> mercury/boot/main/mcpConfigs.qk (folded: the --mcp servers and --only-mcp are kept there)
 src/integrations/mcp/anthropicConnectors.ts -> mercury/integrations/mcp/anthropicConnectors.qk (the claude.ai sign-in's scopes are kept from this build on: one saved before reads as lacking user:mcp_servers until signed in again; its debug lines are not written)
 src/integrations/mcp/client/fetch.ts -> mercury/integrations/mcp/mcpHttp.qk (folded: the claude.ai proxy's bearer, refreshed before and once after a 401; a tools/call is bounded by the tool timeout, other requests by their caller's limit; headers are not logged)
+src/integrations/acp/server/replay.ts -> mercury/integrations/acp/server/replay.qk (the transcript is read and its line elected here, as loadTranscriptFile and sessionLineOf)

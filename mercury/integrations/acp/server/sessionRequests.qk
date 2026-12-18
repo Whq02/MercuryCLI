@@ -37,7 +37,7 @@ function route(method: string, params: json.Value): json.Value uses files, shell
     case "session/new":
       return sessionNew(params)
     case "session/load":
-      fail acpConnection.RequestError { code: -32603, message: "Internal error", data: acpConnection.details("not built yet — session/load waits for sessions/transcripts/loading (loadTranscriptFile) and the replay over it") }
+      return sessionLoad(params)
     case "session/list":
       return sessionList(params)
     case "session/prompt":
@@ -144,6 +144,63 @@ function sessionNew(params: json.Value): json.Value uses files, shell, screen, n
   out.set("modes", modes.modesFor("default"))
   out.set("configOptions", modes.configOptionsFor("default", s == null ? null : s.offer))
   return map(out)
+}
+
+function internal(message: string): acpConnection.RequestError {
+  return { code: -32603, message: "Internal error", data: acpConnection.details(message) }
+}
+
+function loaded(modeId: string, offer: childSession.ModelOffer | null): json.Value uses files, shell {
+  let out: Map<string, json.Value> = new Map()
+  out.set("modes", modes.modesFor(modeId))
+  out.set("configOptions", modes.configOptionsFor(modeId, offer))
+  return map(out)
+}
+
+function sessionLoad(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails acpConnection.RequestError {
+  requireSignIn()
+  const requested = wirecore.text(params, "sessionId")
+  const cwd = wirecore.text(params, "cwd")
+  const attached = state.sessionOf(requested)
+  if (attached != null) {
+    return loaded(attached.modeId, attached.offer)
+  }
+  const dir = sessionStoragePortable.getProjectDir(cwd) ?? ""
+  const transcriptPath = paths.join(filesPath.style(), dir, `${requested}.jsonl`)
+  const savedMode = modes.readSavedMode(cwd, requested)
+  let transcript: string | null = null
+  try {
+    transcript = files.read(transcriptPath)
+  } catch (e: FileError) {
+  }
+  if (transcript == null && savedMode == null) {
+    fail internal(`unknown session '${requested}' — no transcript or saved mode exists for it here`)
+  }
+  const read = replay.loadTranscript(transcript ?? "")
+  if (state.closedTransport()) {
+    fail internal("the ACP connection closed during session/load")
+  }
+  let modeId = savedMode
+  if (modeId == null) {
+    for (const row of read.rows) {
+      const mode = row.get("permissionMode")
+      if (rowGraph.typeOf(row) == "user" && !entryCodec.yes(row.get("isSidechain") ?? null) && !entryCodec.yes(row.get("isMeta") ?? null) && mode != null && mode.kind == "string") {
+        modeId = mode.string
+      }
+    }
+  }
+  let chosen = modeId ?? "default"
+  if (!modes.permissionModesOffered().some(mode => mode.id == chosen) || chosen == "flow" && !permissionSetup.isFlowGateEnabled() || chosen == "sovereign") {
+    screen.error(`[acp] saved permission mode '${chosen}' is not resumed here — resuming in the default mode`)
+    chosen = "default"
+  }
+  const s = attach.attachSession(requested, cwd, transcript != null ? requested : "", chosen, modes.rememberedOffer(), wirecore.at(params, "mcpServers"))
+  settleModelOffer(requested, false)
+  for (const update of replay.replayUpdatesOf(replay.withoutRetractedReplies(read.line))) {
+    attach.sessionUpdate(requested, update)
+  }
+  const held = state.sessionOf(requested)
+  return loaded(chosen, held == null ? s.offer : held.offer)
 }
 
 function sessionPrompt(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails acpConnection.RequestError {
