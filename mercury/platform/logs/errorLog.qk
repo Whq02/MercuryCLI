@@ -1,3 +1,50 @@
+type InMemoryError = { error: string, timestamp: string }
+
+const IN_MEMORY_ERROR_CAP = 100
+
+const STACK_FRAME = regex.compile("^\\s+at (?:async )?\\S", "")
+
+let inMemoryErrors: InMemoryError[] = []
+
+door function remember(error: string, timestamp: string) {
+  inMemoryErrors.push({ error, timestamp })
+  while (inMemoryErrors.length > IN_MEMORY_ERROR_CAP) {
+    inMemoryErrors = inMemoryErrors.slice(1, inMemoryErrors.length)
+  }
+}
+
+door function getInMemoryErrors(): InMemoryError[] {
+  return inMemoryErrors
+}
+
+function errorLoggingSuppressed(): bool uses shell {
+  return !flagRegistry.flagEnabled("MERCURY_ERROR_REPORTING") || privacyLevel.isEssentialTrafficOnly()
+}
+
+function logError(message: string) uses files, shell, clock, random, screen {
+  if (errorLoggingSuppressed()) {
+    return
+  }
+  remember(message, dates.format(clock.now()) ?? "")
+  errorLogSink.writeError(message)
+}
+
+function logMCPError(serverName: string, error: string) uses files, shell, clock, random, screen {
+  errorLogSink.writeMCP(serverName, "error", error)
+}
+
+function logMCPDebug(serverName: string, message: string) uses files, shell, clock, random, screen {
+  errorLogSink.writeMCP(serverName, "debug", message)
+}
+
+function withoutStackFrames(text: string): string {
+  return text.split("\n").filter(line => !regex.test(STACK_FRAME, line)).join("\n")
+}
+
+function dateToFilename(ms: int): string {
+  return (dates.format(ms) ?? "").replaceAll(":", "-").replaceAll(".", "-")
+}
+
 function isAutonomousPrompt(firstPrompt: string | null): bool {
   return firstPrompt != null && firstPrompt.trimStart().startsWith(`<${messageTags.TICK_TAG}`)
 }
