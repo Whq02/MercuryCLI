@@ -97,6 +97,25 @@ function name(mut t: schema.Tree): int {
   return at
 }
 
+function field(mut t: schema.Tree): int {
+  const at = t.cursor
+  if (((t.tokens[at] >> 24) & 7) != tokenkind.ID) {
+    return name(t)
+  }
+  advance(t, 1)
+  return at
+}
+
+function plain(word: string): bool {
+  for (let i = 0; i < word.length; i += 1) {
+    const c = word.charCodeAt(i)
+    if (!(c >= 97 && c <= 122 || c >= 65 && c <= 90 || c == 95 || c == 36 || i > 0 && c >= 48 && c <= 57)) {
+      return false
+    }
+  }
+  return word.length > 0
+}
+
 function end(mut t: schema.Tree) {
   if (!eat(t, lex.SEMI) && more(t)) {
     const instead = stray(t)

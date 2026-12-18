@@ -37,7 +37,7 @@ function fields(mut t: schema.Tree, fixed: bool, mut items: int[]) {
       diag.bad(t, t.cursor, "name each field to take: a record pattern takes no ...rest")
       return
     }
-    const field = syntax.name(t)
+    const field = (t.tokens[t.cursor + 1] & 16777215) == lex.COLON ? syntax.field(t) : syntax.name(t)
     let read = ast.at(t, tag.MEMBER, syntax.at(t, field), field, [ast.leaf(t, tag.NAME, hidden(open), field)])
     const target = syntax.eat(t, lex.COLON) ? t.cursor : field
     const nested = target != field && syntax.sees(t, lex.LC)

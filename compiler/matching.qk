@@ -60,7 +60,7 @@ function pattern(mut t: schema.Tree): int {
   let entries: int[] = []
   while (t.error == "" && !syntax.eat(t, lex.RC)) {
     const label = syntax.text(t)
-    const tok = syntax.name(t)
+    const tok = (t.tokens[t.cursor + 1] & 16777215) == lex.COLON ? syntax.field(t) : syntax.name(t)
     const value = syntax.eat(t, lex.COLON) ? part(t) : ast.at(t, tag.CONST_DECL, label, tok, [-1, -1])
     entries.push(ast.at(t, tag.ENTRY, label, tok, [value]))
     if (!syntax.eat(t, lex.COMMA)) {

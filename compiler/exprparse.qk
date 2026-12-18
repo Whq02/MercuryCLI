@@ -75,7 +75,7 @@ function expr(mut t: schema.Tree, floor: int): int {
         const kids = atoms.items(t, lex.RP, left)
         left = ast.put(t, tag.CALL, closures.MAYBE, -1, t.nodes[left].tok, kids)
       } else {
-        const field = syntax.name(t)
+        const field = syntax.field(t)
         left = ast.word(t, op == lex.OPTION ? tag.OPTIONAL_MEMBER : tag.MEMBER, field, [left])
       }
       suffix = op
