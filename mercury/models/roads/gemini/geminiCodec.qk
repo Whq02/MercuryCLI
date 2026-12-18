@@ -291,3 +291,117 @@ function codeAssistSchema(value: json.Value, grammar: string[]): json.Value {
   }
   return out
 }
+
+function planContent(content: json.Value): json.Value {
+  const map = mapOf(content)
+  if (map == null || wirecore.text(content, "role") != "user") {
+    return content
+  }
+  const parts = listOf(map.get("parts") ?? null) ?? []
+  let last = -1
+  let texts: string[] = []
+  for (let i = 0; i < parts.length; i += 1) {
+    if (wirecore.at(parts[i], "functionResponse") != null) {
+      last = i
+    }
+    const said = wirecore.at(parts[i], "text")
+    if (said != null && said.kind == "string") {
+      texts.push(said)
+    }
+  }
+  if (last < 0 || texts.length == 0) {
+    return content
+  }
+  let kept: json.Value[] = []
+  for (let i = 0; i < parts.length; i += 1) {
+    if (wirecore.at(parts[i], "text") != null) {
+      continue
+    }
+    if (i != last) {
+      kept.push(parts[i])
+      continue
+    }
+    let part = mapOf(parts[i]) ?? new Map()
+    let answer = mapOf(part.get("functionResponse") ?? null) ?? new Map()
+    let response = mapOf(answer.get("response") ?? null) ?? new Map()
+    const output = response.get("output")
+    let joined: string[] = []
+    if (output != null) {
+      joined.push(output.kind == "string" ? output : json.stringify(output))
+    }
+    for (const said of texts) {
+      joined.push(said)
+    }
+    response.set("output", joined.join("\n\n"))
+    answer.set("response", response)
+    part.set("functionResponse", answer)
+    kept.push(part)
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const [key, value] of map) {
+    out.set(key, key == "parts" ? kept : value)
+  }
+  return out
+}
+
+function buildGeminiPlanRequest(request: json.Value, model: string, envelope: json.Value): string {
+  let inner: Map<string, json.Value> = new Map()
+  let contents: json.Value[] = []
+  for (const content of listOf(wirecore.at(request, "contents")) ?? []) {
+    contents.push(planContent(content))
+  }
+  inner.set("contents", contents)
+  const system = wirecore.at(request, "systemInstruction")
+  if (system != null) {
+    let instruction: Map<string, json.Value> = new Map()
+    instruction.set("role", "user")
+    instruction.set("parts", wirecore.at(system, "parts"))
+    inner.set("systemInstruction", instruction)
+  }
+  const toolMode = wirecore.text(envelope, "toolMode")
+  let plainMode: Map<string, json.Value> = new Map()
+  plainMode.set("mode", toolMode == "" ? "VALIDATED" : toolMode)
+  const tools = listOf(wirecore.at(request, "tools")) ?? []
+  if (tools.length > 0) {
+    let declared: json.Value[] = []
+    for (const tool of tools) {
+      let declarations: json.Value[] = []
+      for (const declaration of listOf(wirecore.at(tool, "functionDeclarations")) ?? []) {
+        let named: Map<string, json.Value> = new Map()
+        named.set("name", wirecore.at(declaration, "name"))
+        const description = wirecore.text(declaration, "description")
+        if (description != "") {
+          named.set("description", description)
+        }
+        named.set("parameters", codeAssistSchema(wirecore.at(declaration, "parametersJsonSchema"), codeAssistGrammarFor(model)))
+        declarations.push(named)
+      }
+      let group: Map<string, json.Value> = new Map()
+      group.set("functionDeclarations", declarations)
+      declared.push(group)
+    }
+    inner.set("tools", declared)
+    const asked = wirecore.at(wirecore.at(request, "toolConfig"), "functionCallingConfig")
+    let config: Map<string, json.Value> = new Map()
+    config.set("functionCallingConfig", asked != null && wirecore.text(asked, "mode") != "AUTO" ? asked : plainMode)
+    inner.set("toolConfig", config)
+  } else if (geminiPlanServesClaude(model)) {
+    let config: Map<string, json.Value> = new Map()
+    config.set("functionCallingConfig", plainMode)
+    inner.set("toolConfig", config)
+  }
+  const generation = wirecore.at(request, "generationConfig")
+  if (generation != null) {
+    inner.set("generationConfig", generation)
+  }
+  inner.set("sessionId", wirecore.at(envelope, "sessionId"))
+  inner.set("labels", wirecore.at(envelope, "labels"))
+  let outer: Map<string, json.Value> = new Map()
+  outer.set("model", model)
+  outer.set("project", wirecore.at(envelope, "projectId"))
+  outer.set("requestId", wirecore.at(envelope, "requestId"))
+  outer.set("request", inner)
+  outer.set("userAgent", "antigravity")
+  outer.set("requestType", "agent")
+  return json.stringify(outer)
+}

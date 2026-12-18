@@ -70,12 +70,43 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   if (vocabulary.length > 0) {
     wireEffort = !thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : effortValue == null ? null : vocabulary.includes(effortValue) ? effortValue : gptPins.nearestSupportedWireEffort(effortValue, vocabulary)
   }
-  const segment = geminiPins.geminiRequestPin(target.model)?.segmentOutputTokens
-  const ceiling = request.maxOutput > 0 && segment != null ? min(request.maxOutput, segment) : request.maxOutput
-  return { ...request, effort: wireEffort ?? "", maxOutput: ceiling }
+  const generation = generationConfig(target.model, request.maxOutput, wireEffort ?? "")
+  return { ...request, effort: wireEffort ?? "", extra: generation == null ? "{}" : `{"generationConfig":${generation}}` }
 }
 
 function headers(): Map<string, string> uses files, shell, network, clock, secrets {
   const auth = geminiAccounts.resolveGeminiRequestAuth(null, false)
   return auth == null ? new Map() : auth.headers
+}
+
+function geminiThinkingConfig(model: string, effort: string): string | null {
+  const budget = effort == "low" ? 1024 : effort == "medium" ? 8192 : effort == "high" ? 24576 : 0
+  if (budget == 0) {
+    return effort == "xhigh" && !model.endsWith("-xhigh") && (geminiPins.geminiRequestPin(model)?.thinkingLevels ?? []).includes("xhigh") ? `{"thinkingLevel":"XHIGH"}` : null
+  }
+  if (geminiCodec.geminiPlanServesClaude(model)) {
+    return `{"includeThoughts":true,"thinkingBudget":${budget}}`
+  }
+  return model.startsWith("gemini-2.5") ? `{"thinkingBudget":${budget}}` : `{"thinkingLevel":${json.stringify(effort.toUpperCase())}}`
+}
+
+function geminiMaxOutput(model: string, requested: int): int {
+  if (geminiCodec.geminiPlanServesClaude(model)) {
+    return min(requested > 0 ? requested : geminiCodec.GEMINI_PLAN_CLAUDE_OUTPUT_CAP, geminiCodec.GEMINI_PLAN_CLAUDE_OUTPUT_CAP)
+  }
+  const segment = geminiPins.geminiRequestPin(model)?.segmentOutputTokens
+  return requested > 0 && segment != null ? min(requested, segment) : requested
+}
+
+function generationConfig(model: string, maxOutput: int, effort: string): string | null {
+  const ceiling = geminiMaxOutput(model, maxOutput)
+  const thought = effort == "" ? null : geminiThinkingConfig(model, effort)
+  let fields: string[] = []
+  if (ceiling > 0) {
+    fields.push(`"maxOutputTokens":${ceiling}`)
+  }
+  if (thought != null) {
+    fields.push(`"thinkingConfig":${thought}`)
+  }
+  return fields.length == 0 ? null : `{${fields.join(",")}}`
 }
