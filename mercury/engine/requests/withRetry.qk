@@ -174,7 +174,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     reply.fault = { ...fault, message: row.content, failover: row.failover }
     return reply
   }
-  if (fault != null && compatChatCallModel.road(target.family) != null) {
+  if (fault != null && (compatChatCallModel.road(target.family) != null || target.family == "local" || target.family == "openai-compat" || target.family == "qwen")) {
     reply.fault = compatChatCallModel.worded(target, fault, compatChatCallModel.remedyOf(target, way?.authRemedy))
   } else if (fault != null && target.family == "bedrock") {
     reply.fault = bedrockCallModel.worded(target, fault, request.maxOutput, typed ?? bedrockKey(account))
@@ -402,7 +402,7 @@ function askedMs(fault: dialog.Fault, nowMs: int): int {
 function isRetryableFault(fault: dialog.Fault, nowMs: int): bool uses files, shell, secrets {
   const status = fault.status ?? 0
   const wire = fault.wire ?? fault.message
-  if (status == 401 || (status == 403 && credentialWall.isRevokedSignInText(wire))) {
+  if (status == 401 || (status == 403 && credentialWall.isRevokedSignInText(wire)) || localLiveness.isLocalLivenessCut(fault)) {
     return false
   }
   if (retryAfter.retryBeyondClock(fault.headers, nowMs) != null || recoveryBudget.providerWaitIsWindow(recoveryBudget.providerAskedWaitMs(fault, nowMs), recoveryBudget.recoveryBudgetMs())) {

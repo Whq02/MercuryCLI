@@ -771,3 +771,4 @@ src/models/hosting/compute/firstContact.ts -> mercury/models/hosting/compute/fir
 src/models/effort/effortStamp.ts -> mercury/models/effort/effortStamp.qk
 src/models/usage/billing.ts -> mercury/models/usage/billing.qk
 src/models/jev/jevSessionFacts.ts -> mercury/models/jev/jevSessionFacts.qk (an unknown status kind from the session reads as unreported)
+src/models/roads/localLiveness.ts -> mercury/models/roads/localLiveness.qk (the probe loop runs inside the driver between reads, from the Liveness on driver.Windows; the spinner's wait states, loading and its size, wait for a stream wait channel)
