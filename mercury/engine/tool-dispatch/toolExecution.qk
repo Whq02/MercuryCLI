@@ -77,6 +77,7 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
   } catch (e: Interrupted) {
     result = dialog.result(part.id, prompts.interrupted(part.name), true)
   }
+  result = toolResultStorage.processToolResult(result, named.name, named.maxResultSizeChars ?? toolLimits.DEFAULT_MAX_RESULT_SIZE_CHARS, model, null)
   const effect = result.kind == "result" ? result.effect ?? null : null
   effectObserver.observeToolTerminal({ owner, toolName: named.name, toolUseId: part.id, input: wirecore.parse(part.text), ok: result.kind == "result" && !result.failed, durationMs: clock.now() - started, effect, cwd: filesCwd.getCwd(seat) })
   return result

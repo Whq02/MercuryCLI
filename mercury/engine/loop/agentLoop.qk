@@ -24,7 +24,10 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       if (step == "end") {
         return 1
       }
-      const tailed = operatorRules.tailed({ ...request, history: checkpointRewind.projectRewoundWindows(request.history) }, session.rules)
+      let budget = toolResultStorage.budgetStateFor(request.seat ?? "")
+      const budgeted = toolResultStorage.applyToolResultBudget(checkpointRewind.projectRewoundWindows(request.history), budget, pruneProtections.PROTECTED_TOOL_NAMES, request.model)
+      toolResultStorage.keepBudgetState(request.seat ?? "", budget)
+      const tailed = operatorRules.tailed({ ...request, history: budgeted }, session.rules)
       const override = state.maxOutputTokensOverride
       const asking = override == null ? tailed : { ...tailed, maxOutput: override }
       const gauge = boundGauge(target, request)
