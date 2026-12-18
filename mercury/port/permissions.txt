@@ -89,3 +89,5 @@ src/permissions/rules/shell-protected-paths/secretReach.ts -> mercury/permission
 src/permissions/rules/shell-protected-paths/selfProtection.ts -> mercury/permissions/rules/shell-protected-paths/selfProtection.qk
 src/permissions/rules/shellProtectedPaths.ts -> mercury/permissions/rules/shellProtectedPaths.qk (mercurySecretRefusal takes its second word, "it" where today's defaults it)
 src/permissions/rules/decision/command-analysis/commandViews.ts -> mercury/permissions/rules/decision/command-analysis/commandViews.qk (the feed a command hands down the pipe is one type, the one denyRuleReach reads, where today's takes it as a type parameter)
+src/permissions/guards/runStopAdapter.ts -> mercury/permissions/guards/runStopAdapter.qk (the delivered walkthrough a completed interactive run with changes is given waits for sessions/walkthrough/assembleWalkthrough)
+src/permissions/guards/runStop.ts -> mercury/permissions/guards/runStop.qk (armed for the main session at each turn by agentLoop, where today's runner arms it in engine/rows/turn/guards; a turn guard here runs without today's 30 s limit)
