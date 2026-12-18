@@ -358,7 +358,6 @@ function send(api: VendorApi, path: string, method: string, body: json.Value, pa
     }
     fail unreadable(api, method, path)
   }
-  const fresh = method != "GET" && !url.pathname.endsWith("/bundles/")
   let headers: Map<string, string> = new Map()
   const own = api.headers
   if (own != null) {
@@ -369,9 +368,6 @@ function send(api: VendorApi, path: string, method: string, body: json.Value, pa
     headers.set("Authorization", `Bearer ${api.key}`)
   }
   headers.set("Content-Type", "application/json")
-  if (fresh) {
-    headers.set("Connection", "close")
-  }
   const answer = fetchDeadline.fetchWithProviderDeadline(api.label, REQUEST_TIMEOUT_MS, method, address, headers, body == null ? "" : json.stringify(body))
   if (answer.status == 0) {
     if (paid) {
