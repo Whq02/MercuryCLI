@@ -19,6 +19,30 @@ function installed(h: int): int {
   return syscall(202, cell, 2, cell + 8, cell + 16, 0, 0) == 0 ? load(cell + 8) : 0
 }
 
+function available(h: int): int {
+  return (counted(h, literal("vm.page_free_count")) + counted(h, literal("vm.page_speculative_count"))) * counted(h, literal("hw.pagesize"))
+}
+
+function counted(h: int, name: int): int {
+  const cell = h + layout.SCRATCH
+  store(cell, 0)
+  store(cell + 8, 8)
+  return syscall(274, name + layout.TEXT, load(name + layout.LENGTH), cell, cell + 8, 0, 0) == 0 ? load(cell) : 0
+}
+
+function usage(h: int, pid: int): int {
+  const cell = rt_heap.alloc(h, 432)
+  if (pid < 1 || syscall(336, 9, pid, 4, 0, cell, 0) < 0 || syscall(336, 2, pid, 3, 0, cell + 296, 136) != 136) {
+    return rt_heap.freed(h, cell, 0)
+  }
+  const packed = rt_text.make(h, 32)
+  store(packed + layout.TEXT, load(cell + 64))
+  store(packed + layout.TEXT + 8, load(cell + 72))
+  store(packed + layout.TEXT + 16, load(cell + 240))
+  store(packed + layout.TEXT + 24, load(cell + 416) * 1000 + load(cell + 424) / 1000)
+  return rt_heap.freed(h, cell, packed)
+}
+
 function faulty(h: int, entry: int): int {
   const cell = rt_heap.alloc(h, 32)
   store(cell, entry)

@@ -57,6 +57,90 @@ function installed(h: int): int {
   return syscall(SYSINFO, facts, 0, 0, 0, 0, 0) == 0 ? load(facts + 32) * (load(facts + 104) & 0xffffffff) : 0
 }
 
+function available(h: int): int {
+  const facts = h + layout.SCRATCH
+  const text = pseudo(h, literal("/proc/meminfo"))
+  const spare = text == 0 ? -1 : labelled(text, literal("MemAvailable:"), 0)
+  if (text != 0) {
+    rt_heap.free(h, text)
+  }
+  if (spare >= 0) {
+    return spare * 1024
+  }
+  return syscall(SYSINFO, facts, 0, 0, 0, 0, 0) == 0 ? load(facts + 40) * (load(facts + 104) & 0xffffffff) : 0
+}
+
+function usage(h: int, pid: int): int {
+  const folder = rt_text.join(h, literal("/proc/"), rt_num.text(h, pid))
+  const status = pid < 1 ? 0 : pseudo(h, rt_text.join(h, folder, literal("/status")))
+  const stat = status == 0 ? 0 : pseudo(h, rt_text.join(h, folder, literal("/stat")))
+  const boot = stat == 0 ? 0 : pseudo(h, literal("/proc/stat"))
+  if (boot == 0) {
+    return 0
+  }
+  let at = stat + layout.TEXT + load(stat + layout.LENGTH)
+  while (at > stat + layout.TEXT && load8(at - 1) != 41) {
+    at -= 1
+  }
+  const resident = labelled(status, literal("VmRSS:"), 0)
+  const peak = labelled(status, literal("VmHWM:"), 0)
+  const packed = rt_text.make(h, 32)
+  store(packed + layout.TEXT, resident < 0 ? 0 : resident * 1024)
+  store(packed + layout.TEXT + 8, resident < 0 ? 0 : resident * 1024)
+  store(packed + layout.TEXT + 16, peak < 0 ? 0 : peak * 1024)
+  store(packed + layout.TEXT + 24, labelled(boot, literal("btime"), 0) * 1000 + numbered(at, stat + layout.TEXT + load(stat + layout.LENGTH), 20) * 10)
+  return packed
+}
+
+function pseudo(h: int, path: int): int {
+  const fd = retrying(OPEN, HERE, path + layout.TEXT, 0x80000, 0)
+  if (fd < 0) {
+    return 0
+  }
+  const text = rt_text.make(h, 16384)
+  let size = 0
+  let got = 1
+  while (got > 0 && size < 16384) {
+    got = read(fd, text + layout.TEXT + size, 16384 - size)
+    size += got > 0 ? got : 0
+  }
+  close(fd)
+  store(text + layout.LENGTH, size)
+  return text
+}
+
+function labelled(text: int, label: int, skip: int): int {
+  const end = text + layout.TEXT + load(text + layout.LENGTH)
+  const size = load(label + layout.LENGTH)
+  let at = text + layout.TEXT
+  while (at < end) {
+    if (at + size < end && rt_bytes.compare(at, label + layout.TEXT, size) == 0) {
+      return numbered(at + size, end, skip + 1)
+    }
+    while (at < end && load8(at) != 10) {
+      at += 1
+    }
+    at += 1
+  }
+  return -1
+}
+
+function numbered(from: int, end: int, nth: int): int {
+  let at = from
+  let value = 0
+  for (let field = 0; field < nth; field += 1) {
+    while (at < end && (load8(at) == 32 || load8(at) == 9)) {
+      at += 1
+    }
+    value = 0
+    while (at < end && load8(at) > 32) {
+      value = value * 10 + load8(at) - 48
+      at += 1
+    }
+  }
+  return value
+}
+
 function faulty(h: int, entry: int): int {
   return h - h + entry - entry
 }

@@ -162,6 +162,8 @@ function doors(): string[] {
     "89 files.writeNew.timed(string, string, int): void raise rt_files.taken ask rt_door.sending",
     "90 files.free(string): int raise rt_files.fault scalar quiet",
     "91 network.port(int): int word scalar quiet",
+    "92 shell.usage(int): rt_heldprocess.Usage|null then rt_heldprocess.measured word quiet",
+    "93 memory.free(): int scalar quiet",
     "11 network.now(): int scalar quiet own",
     "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
     "34 network.judged(int[][]): int[][]|null quiet own"

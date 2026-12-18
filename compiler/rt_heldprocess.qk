@@ -1,3 +1,5 @@
+type Usage = { resident: int, footprint: int, peak: int, started: int }
+
 const CLOSED = -9
 const EXPIRED = -110
 const FULL = -11
@@ -113,6 +115,10 @@ function end(h: int, child: int): int {
 function output(packed: string): shell.Output {
   const size = word(packed, 8)
   return { code: word(packed, 0), stdout: packed.slice(16, 16 + size), stderr: packed.slice(16 + size, packed.length) }
+}
+
+function measured(packed: string | null): Usage | null {
+  return packed == null ? null : { resident: word(packed, 0), footprint: word(packed, 8), peak: word(packed, 16), started: word(packed, 24) }
 }
 
 function waited(packed: string | null): shell.Output | null {
