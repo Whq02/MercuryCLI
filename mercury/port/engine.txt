@@ -150,3 +150,5 @@ src/engine/attachments/fileAttachments.ts -> mercury/engine/attachments/fileAtta
 src/engine/attachments/turnAttachments.ts -> mercury/engine/attachments/turnAttachments.qk (queued commands, held tools, the schema delta, diagnostics, dynamic skills, the mode pack, task reminders, the crew board, advisor notes, tasks, background hooks, the budget, the usage notice and the mission status are not gathered here yet)
 src/engine/attachments/toolAndServerDeltas.ts -> mercury/engine/attachments/turnAttachments.qk (folded)
 src/engine/notifications/notificationQueue.ts -> mercury/engine/notifications/notificationQueue.qk
+src/engine/loop/turn/modelReply.ts -> mercury/engine/loop/turn/modelReply.qk (the stream, its chant trim and Esc are agentLoop's and readStream's here; a refused call is read from the reply's call parts, so collectRefusedToolCalls has no stamped messages to gather)
+src/engine/tool-dispatch/toolNameDisplay.ts -> mercury/engine/tool-dispatch/toolNameDisplay.qk

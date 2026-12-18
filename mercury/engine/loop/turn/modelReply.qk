@@ -1,0 +1,85 @@
+type CutToolCall = { name: string, cutAt: int }
+
+function shapeOf(value: json.Value): string {
+  if (value == null) {
+    return "null"
+  }
+  return match (value.kind) {
+    "list" => "an array",
+    "string" => "a string",
+    "bool" => "a boolean",
+    _ => "a number",
+  }
+}
+
+function refusalOf(part: dialog.Part): toolCallGate.RefusedToolCall | null {
+  if (part.kind != "call") {
+    return null
+  }
+  const raw = part.text.trim() == "" ? "{}" : part.text
+  try {
+    const parsed = json.parse(raw)
+    if (parsed != null && parsed.kind == "map") {
+      return null
+    }
+    return { id: part.id, name: part.name, argumentsRaw: part.text, argumentsLength: part.text.length, code: "not-an-object", reason: prompts.notAnObjectReason(shapeOf(parsed)) }
+  } catch (e: json.BadJson) {
+    return { id: part.id, name: part.name, argumentsRaw: part.text, argumentsLength: part.text.length, code: "invalid-json", reason: prompts.cutArgumentsReason(part.text.length) }
+  }
+}
+
+function refusalsOf(reply: dialog.Reply): toolCallGate.RefusedToolCall[] {
+  let refused: toolCallGate.RefusedToolCall[] = []
+  for (const part of reply.parts) {
+    const refusal = refusalOf(part)
+    if (refusal != null) {
+      refused.push(refusal)
+    }
+  }
+  return refused
+}
+
+function withRefusalNotes(parts: dialog.Part[], refused: toolCallGate.RefusedToolCall[], lane: string): dialog.Part[] {
+  return parts.map(part => {
+    if (part.kind != "call") {
+      return part
+    }
+    for (const refusal of refused) {
+      if (refusal.id == part.id && refusal.name == part.name) {
+        return dialog.text(toolCallGate.toolCallRefusalNote(lane, refusal))
+      }
+    }
+    return part
+  })
+}
+
+function cutToolCallOf(reply: dialog.Reply, refused: toolCallGate.RefusedToolCall[]): CutToolCall | null {
+  if (reply.stop != "max_tokens") {
+    return null
+  }
+  for (const refusal of refused) {
+    if (refusal.code == "invalid-json") {
+      return { name: refusal.name == "" ? "unnamed" : refusal.name, cutAt: max(0, reply.usage.output) }
+    }
+  }
+  return null
+}
+
+function cutToolCallRecovered(target: route.Target, request: dialog.Request, session: chat.Session, mut state: turnState.TurnState, reply: dialog.Reply, refused: toolCallGate.RefusedToolCall[]): bool uses screen {
+  const cut = cutToolCallOf(reply, refused)
+  if (cut == null) {
+    return false
+  }
+  const limits = factsCapabilities.getModelMaxOutputTokens(target.model)
+  const sent = request.maxOutput > 0 ? request.maxOutput : target.wire == "anthropic" ? limits.byDefault : null
+  const fixed = wireParams.fixedTokens(request.systemPrompt.map(words => ({ text: words, cacheControl: null })), request.tools)
+  const decision = judgements.decideCutToolCallRecovery(state.cutToolCallRecoveryCount, state.maxOutputTokensOverride ?? sent, cut.cutAt, limits.upperLimit, outputFit.outputRoomOf(request.history, target.model, fixed), target.family != "openai")
+  if (decision.kind != "retry") {
+    return false
+  }
+  noToolReply.noted(session, "warning", `the reply was cut at ${prompts.grouped(cut.cutAt)} output tokens inside a tool call (${cut.name}) \u{2014} re-asking with room for ${prompts.grouped(decision.outputTokens)} (${decision.attempt} of ${judgements.CUT_TOOL_CALL_RECOVERY_LIMIT}); nothing ran`)
+  state.maxOutputTokensOverride = decision.outputTokens
+  state.cutToolCallRecoveryCount = decision.attempt
+  state.stopHookActive = false
+  return true
+}

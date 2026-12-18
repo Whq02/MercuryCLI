@@ -98,11 +98,11 @@ function lastIsEmptyReplyNudge(history: dialog.Turn[]): bool {
   return tail.kind == "text" && tail.text == apiErrorRows.EMPTY_REPLY_RECOVERY_NUDGE
 }
 
-function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut state: turnState.TurnState, reply: dialog.Reply, turnId: string): Settled uses files, shell, screen, network, clock, random, secrets {
+function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut state: turnState.TurnState, reply: dialog.Reply, turnId: string, refused: toolCallGate.RefusedToolCall[]): Settled uses files, shell, screen, network, clock, random, secrets {
   const seat = request.seat ?? ""
   const said = replyTextOf(reply.parts)
   const chant = chantGuard.takeStreamChant(seat) ?? chantGuard.detectChant(said)
-  const reasoningOnly = chant == null ? reasoningOnlyTurnOf(reply) : null
+  const reasoningOnly = chant == null && refused.length == 0 ? reasoningOnlyTurnOf(reply) : null
   const silentAlone = chant == null && reasoningOnly == null && state.emptyReplyRecoveryCount < judgements.EMPTY_REPLY_RECOVERY_LIMIT && endedWithoutWords(reply) && runLeftAlone(seat)
 
   if (reply.stop == "pause_turn" && reply.parts.length > 0) {
@@ -136,7 +136,7 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
     noted(session, "warning", apiErrorRows.reasoningOnlyNoticeLine(limitWords, true, capped ? `the turn ends here after ${recoveryCount} continuations; the next step is yours` : "the turn ends here"))
   }
 
-  if (reply.stop == "max_tokens" && chant == null && reasoningOnly == null) {
+  if (reply.stop == "max_tokens" && chant == null && reasoningOnly == null && refused.length == 0) {
     if (!continuationAdded(state.lastOutputLimitReply, said)) {
       noted(session, "warning", OUTPUT_LIMIT_STOP_REPEAT)
     } else if (crew.halted(seat)) {
@@ -165,6 +165,24 @@ function noToolReply(mut request: dialog.Request, mut session: chat.Session, mut
       return AGAIN
     }
     noted(session, "warning", emptyReply.emptyReplyEndedLine(state.emptyReplyRecoveryCount))
+  }
+
+  if (refused.length > 0) {
+    const names = toolCallGate.distinctNames(refused.map(refusal => ({ ...refusal, name: refusal.name == "" ? "unnamed" : refusal.name }))).join(", ")
+    const decision = judgements.decideToolCallRefusalRecovery(refused.length, state.toolCallRefusalRecoveryCount)
+    if (decision.kind == "continue") {
+      noted(session, "warning", `Tool call refused before execution (${names}) \u{2014} asking the model to correct it (${decision.attempt}/${judgements.TOOL_CALL_REFUSAL_RECOVERY_LIMIT}).`)
+      pushed(request, session, [meta(toolCallGate.toolCallRefusalCorrection(refused))])
+      state.toolCallRefusalRecoveryCount += 1
+      state.stopHookActive = false
+      return AGAIN
+    }
+    noted(session, "warning", `Tool call refused before execution (${names}) \u{2014} the model was asked to correct it ${state.toolCallRefusalRecoveryCount} times and could not; the turn ends without an answer.`)
+    const lost = toolCallGate.memoryWriteRefusals(refused)
+    if (lost.length > 0) {
+      noted(session, "warning", toolCallGate.memoryWriteLostNotice(lost))
+    }
+    return { kind: "end", status: 1 }
   }
 
   if (chant != null) {
