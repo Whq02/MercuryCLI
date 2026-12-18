@@ -504,7 +504,8 @@ function escape(c: useComposerState.Composer, facts: useComposerState.Facts): Pr
   }
   const cleared: useComposerState.Composer = { ...c, mode: "prompt", escape: useDoublePress.idle() }
   if (c.input.text == "") {
-    return { composer: { ...cleared, notifications: notificationQueue.removeNotification(c.notifications, ESCAPE_CLEAR_NOTIFICATION_KEY, facts.now) }, act: "order", text: rewindCommand.OPEN }
+    const emptied = { ...cleared, notifications: notificationQueue.removeNotification(c.notifications, ESCAPE_CLEAR_NOTIFICATION_KEY, facts.now) }
+    return facts.hasMessages && !facts.busy ? { composer: emptied, act: "order", text: rewindCommand.OPEN } : edited(emptied)
   }
   if (c.input.text.trim() != "") {
     promptHistory.addToHistory({ display: c.input.text, pastedContents: new Map() }, facts.now)
