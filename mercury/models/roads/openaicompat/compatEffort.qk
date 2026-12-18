@@ -1,0 +1,35 @@
+function hostModelEfforts(wireModel: string, dialect: string, reported: string[] | null): string[] {
+  if (reported != null) {
+    return reported.filter(gptPins.isRankedWireEffort)
+  }
+  if (dialect == "lmstudio" || dialect == "responses" || dialect == "ollama") {
+    return []
+  }
+  const id = wireModel.toLowerCase().split(":")[0]
+  if (id == "kimi-k3" || id == "moonshotai/kimi-k3") {
+    return ["low", "high", "max"]
+  }
+  return dialect == "chat-completions" ? [] : compatWire.localServerEfforts(dialect)
+}
+
+function compatModelEfforts(model: string): string[] uses files, shell, clock, random, screen, secrets {
+  const resolved = compatAccounts.compatModelEndpoint(model) catch {
+    return []
+  }
+  if (resolved == null) {
+    return []
+  }
+  let stated: string[] | null = null
+  try {
+    stated = modelOverrides.operatorModelFacts(model, {})?.efforts
+  } catch {
+  }
+  return hostModelEfforts(resolved.wireId, resolved.endpoint.dialect ?? "chat-completions", stated ?? compatCatalogue.cachedCompatCatalogue(resolved.endpoint)?.efforts.get(resolved.wireId))
+}
+
+function compatModelThinkingOffWire(model: string): string | null uses files, shell, secrets {
+  const resolved = compatAccounts.compatModelEndpoint(model) catch {
+    return null
+  }
+  return resolved?.endpoint.dialect == "llamacpp" && !kimiReplay.isKimiK3WireModel(resolved.wireId) ? compatWire.localThinkingOffWireEffort("llamacpp") : null
+}

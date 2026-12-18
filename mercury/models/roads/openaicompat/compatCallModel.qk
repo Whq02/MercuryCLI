@@ -1,0 +1,216 @@
+const SLOT_HINT = "the OpenAI-compatible endpoint slot is not configured \u{2014} set MERCURY_COMPAT_BASE_URL (and MERCURY_COMPAT_API_KEY if the endpoint needs one)."
+const SLOT_AUTH_REMEDY = "set MERCURY_COMPAT_API_KEY to the key this endpoint expects; a keyless endpoint needs neither."
+
+type Road = { endpoint: compatEndpoints.CompatEndpoint, wireId: string, dialect: string, baseUrl: string, signIn: signInList.SignIn | null }
+
+type Key = { key: string | null, refusal: string }
+
+function refused(words: string, kind: string, target: route.Target): compatChatCallModel.Admitted {
+  return { refusal: apiErrorPrefix.startsWithApiErrorPrefix(words) ? words : `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${words}`, kind, target }
+}
+
+function wiredSignIn(name: string): signInList.SignIn | null {
+  const signIn = signInList.signInOf(name)
+  return signIn == null || signIn.wire == null || signIn.into != null ? null : signIn
+}
+
+function slotHint(): string uses files, shell {
+  const failure = providerKeyCommand.providerKeyCommandFailure("compat:default")
+  return failure != null ? `the configured ${failure.message} \u{2014} no credential was sent.` : SLOT_HINT
+}
+
+function roadNamed(name: string, wireId: string): Road | null uses files, shell, secrets {
+  const endpoints = compatAccounts.configuredCompatEndpoints() catch {
+    return null
+  }
+  const endpoint = endpoints.find(each => each.name == name)
+  if (endpoint == null) {
+    return null
+  }
+  const signIn = endpoint.builtIn ?? false ? wiredSignIn(name) : null
+  const wire = signIn == null ? null : slotStore.wireOf(signIn)
+  let dialect = endpoint.dialect ?? "chat-completions"
+  let baseUrl = endpoint.baseUrl
+  if (wire != null) {
+    dialect = wire.dialect
+    baseUrl = wire.baseUrl
+  }
+  return { endpoint, wireId, dialect, baseUrl, signIn }
+}
+
+function roadOf(target: route.Target): Road | null uses files, shell, secrets {
+  const name = target.endpoint
+  return name == null ? null : roadNamed(name, target.model)
+}
+
+function keyOf(road: Road): Key uses files, shell, network, clock, random, screen, secrets {
+  const signIn = road.signIn
+  if (signIn != null) {
+    const fresh = slotRefresh.freshSignIn(signIn, false)
+    const login = fresh.login
+    return login == null || fresh.refusal != "" ? { key: null, refusal: fresh.refusal } : { key: login.accessToken, refusal: "" }
+  }
+  const name = road.endpoint.name
+  const key = compatAccounts.resolveCompatApiKey(name) catch (e: compatEndpoints.CompatSettingsError) {
+    return { key: null, refusal: e.message }
+  }
+  if (key == null) {
+    const failure = providerKeyCommand.providerKeyCommandFailure(`compat:${name}`)
+    if (failure != null) {
+      return { key: null, refusal: `the configured ${failure.message} \u{2014} no credential was sent.` }
+    }
+  }
+  return { key: key?.key, refusal: "" }
+}
+
+function preservedReasoning(road: Road): bool uses files, shell, secrets {
+  const id = road.wireId.toLowerCase()
+  return road.dialect == "vllm" || road.dialect == "sglang" || road.dialect == "llamacpp" || id == "kimi-k3" || id == "moonshotai/kimi-k3" || hostRequest.hostNeedsReasoningBack(hostRequest.hostRequestFacts(road.endpoint), road.wireId)
+}
+
+function imagesSupported(model: string): bool uses files, shell, secrets {
+  return compatProbe.compatModelImageReading(model)?.supported ?? true
+}
+
+function admit(target: route.Target, request: dialog.Request, now: int): compatChatCallModel.Admitted uses files, shell, network, clock, random, screen, secrets {
+  const model = `${idSpaces.COMPAT_MODEL_PREFIX}${target.model}`
+  const modelId = engineModel.normalizeModelStringForAPI(model)
+  const resolved = compatAccounts.compatModelEndpoint(model) catch (e: compatEndpoints.CompatSettingsError) {
+    return refused(e.message, "bad_request", target)
+  }
+  let road: Road | null = null
+  if (resolved == null) {
+    road = roadNamed("default", target.model.trim())
+    if (road == null) {
+      return refused(`${slotHint()} Model '${modelId}' cannot run.`, "auth", target)
+    }
+  } else {
+    const refusal = compatAccounts.compatModelRefusal(model) catch (e: compatEndpoints.CompatSettingsError) {
+      return refused(e.message, "bad_request", target)
+    }
+    if (refusal != null) {
+      return refused(refusal, "bad_request", target)
+    }
+    const withdrawn = providerUsage.withdrawnRequestFamily(model, null)
+    if (withdrawn != null) {
+      return refused(`${providerUsage.withdrawnChoiceWords(model, model)}: /model or /defaultprovider ${defaultProviderRung.defaultProviderWord(withdrawn)} picks it again (--model on a headless run).`, "bad_request", target)
+    }
+    compatCatalogue.refreshCompatCatalogues(false, resolved.endpoint.name, now)
+    road = roadNamed(resolved.endpoint.name, resolved.wireId)
+    if (road == null) {
+      return refused(`${slotHint()} Model '${modelId}' cannot run.`, "auth", target)
+    }
+  }
+  const key = keyOf(road)
+  if (key.key == null && key.refusal != "") {
+    return refused(`${key.refusal} Model '${modelId}' cannot run.`, "auth", target)
+  }
+  for (const tool of request.tools) {
+    const schema = compatToolSchemas.compatToolSchemaRefusal(road.dialect, tool)
+    if (schema != null) {
+      return refused(schema, "bad_request", target)
+    }
+  }
+  if (request.tools.length > 0 && compatCatalogue.cachedCompatCatalogue(road.endpoint)?.capabilities.get(road.wireId)?.tools == false) {
+    return refused(compatRefusals.compatToolSupportRefusal(road.dialect, road.wireId), "bad_request", target)
+  }
+  const responses = road.dialect == "responses"
+  const at = route.address(`${road.baseUrl}${responses ? "/responses" : "/chat/completions"}`)
+  if (at == null) {
+    return refused(`${slotHint()} Model '${modelId}' cannot run.`, "auth", target)
+  }
+  let words: string[] = []
+  if (!imagesSupported(model)) {
+    words.push("noimage")
+  }
+  if (preservedReasoning(road)) {
+    words.push("replay")
+  }
+  return { refusal: "", kind: "", target: { family: "openai-compat", wire: responses ? "responses" : "completions", host: at.host, port: at.port, path: at.path, model: road.wireId, auth: key.key == null ? "none" : "bearer", variant: words.join("+"), plain: at.plain, endpoint: road.endpoint.name } }
+}
+
+function outputCeiling(road: Road, modelId: string): int | null uses files, shell, secrets {
+  if (road.dialect == "ollama") {
+    return factsCapabilities.getModelMaxOutputTokens(modelId).byDefault
+  }
+  const facts = hostRequest.hostRequestFacts(road.endpoint)
+  if (facts?.needsReplyCap ?? false) {
+    const ceiling = hostRequest.hostReplyCeiling(facts, road.wireId)
+    const stated = factsCapabilities.getModelMaxOutputTokens(modelId).byDefault
+    return ceiling == null ? stated : Math.min(stated, ceiling)
+  }
+  return null
+}
+
+function extras(road: Road, args: compatWire.LaneExtrasArgs, model: string): Map<string, json.Value> uses files, shell, clock, random, screen, secrets {
+  const facts = hostRequest.hostRequestFacts(road.endpoint)
+  if (road.dialect != "responses" && kimiReplay.isKimiK3WireModel(road.wireId)) {
+    let kimi = compatWire.buildCompatSlotExtras(args)
+    if (road.dialect == "llamacpp") {
+      kimi.set("cache_prompt", true)
+    }
+    const effort = kimiPins.kimiWireEffort("kimi-k3", args.effortValue ?? "max") ?? gptPins.nearestSupportedWireEffort(args.effortValue ?? "max", kimiPins.kimiEffortsFor("kimi-k3"))
+    if (effort != null) {
+      kimi.set("reasoning_effort", effort)
+    }
+    if (road.dialect == "sglang") {
+      let template: Map<string, json.Value> = new Map()
+      template.set("clear_thinking", false)
+      kimi.set("chat_template_kwargs", template)
+    }
+    return hostRequest.shapeHostExtras(facts, road.wireId, road.dialect, kimi)
+  }
+  let hosted = compatWire.buildHostedExtras(args, road.dialect, compatEffort.compatModelEfforts(model), null)
+  if (road.dialect == "llamacpp") {
+    hosted.set("cache_prompt", true)
+  }
+  return hostRequest.shapeHostExtras(facts, road.wireId, road.dialect, hosted)
+}
+
+function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, network, clock, random, screen, secrets {
+  const road = roadOf(target)
+  if (road == null) {
+    return request
+  }
+  const model = road.endpoint.named ? `${idSpaces.COMPAT_MODEL_PREFIX}${road.endpoint.name}/${road.wireId}` : `${idSpaces.COMPAT_MODEL_PREFIX}${road.wireId}`
+  const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
+  const cacheDomainKey = compatChatCallModel.cacheDomainKeyOf(target, request)
+  const asked = request.maxOutput > 0 ? request.maxOutput : outputCeiling(road, model)
+  let built = extras(road, { wireModel: road.wireId, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: asked, conversationKey: cacheDomainKey, session: processState.getSessionId(), owner, cacheDomainKey, policy: null }, model)
+  built.set("prompt_cache_key", cacheDomainKey)
+  for (const name of hostRequest.hostRequestFacts(road.endpoint)?.neverSend ?? []) {
+    built.delete(name)
+  }
+  let headers: Map<string, string> = new Map()
+  for (const [name, value] of road.endpoint.headers ?? new Map()) {
+    headers.set(name, value)
+  }
+  const affinity = road.endpoint.sessionAffinityHeader
+  if (affinity != null) {
+    headers.set(affinity, processState.getSessionId())
+  }
+  return { ...request, extra: json.stringify(built), extraHeaders: headers.size == 0 ? null : headers }
+}
+
+function credential(target: route.Target): string | null uses files, shell, network, clock, random, screen, secrets {
+  const road = roadOf(target)
+  return road == null ? null : keyOf(road).key
+}
+
+function remedy(target: route.Target): compatChatCallModel.Remedy uses files, shell, secrets {
+  const road = roadOf(target)
+  if (road == null || !road.endpoint.named) {
+    return { auth: SLOT_AUTH_REMEDY }
+  }
+  if (road.signIn != null) {
+    return { auth: `/logins compat/${road.endpoint.name} signs in again.` }
+  }
+  const variable = compatAccounts.compatKeyEnvName(road.endpoint.name) catch {
+    return { auth: SLOT_AUTH_REMEDY }
+  }
+  return { auth: `/logins compat/${road.endpoint.name} replaces this endpoint's key; ${variable} takes precedence when set.` }
+}
+
+function label(target: route.Target): string uses files, shell, secrets {
+  return roadOf(target)?.endpoint.label ?? "Custom endpoint"
+}

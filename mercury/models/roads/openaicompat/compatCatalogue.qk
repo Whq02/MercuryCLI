@@ -1,0 +1,265 @@
+const STALE_MS = 300000
+
+type Catalogue = { models: string[], contextWindows: Map<string, int>, efforts: Map<string, string[]>, capabilities: Map<string, compatProbe.Caps>, dialect?: string, fetchedAtMs: int, attemptedAtMs: int, error?: string }
+
+let cache: Map<string, Catalogue> = new Map()
+
+door function cached(id: string): Catalogue | null {
+  return cache.get(id)
+}
+
+door function remember(id: string, catalogue: Catalogue) {
+  cache.set(id, catalogue)
+}
+
+function keyText(name: string): string | null uses files, shell, clock, random, screen, secrets {
+  const key = compatAccounts.resolveCompatApiKey(name) catch {
+    return null
+  }
+  return key?.key
+}
+
+function catalogueOf(reading: compatProbe.Reading, fetchedAtMs: int, attemptedAtMs: int, error: string | null): Catalogue {
+  let held: Catalogue = { models: reading.models, contextWindows: reading.contextWindows, efforts: reading.efforts, capabilities: reading.capabilities, dialect: reading.dialect, fetchedAtMs, attemptedAtMs }
+  if (error != null) {
+    held.error = error
+  }
+  return held
+}
+
+function identity(endpoint: compatEndpoints.CompatEndpoint): string uses files, shell, clock, random, screen, secrets {
+  const key = keyText(endpoint.name)
+  let headers: string[] = []
+  for (const [name, value] of endpoint.headers ?? new Map()) {
+    headers.push(`${name}\0${value}`)
+  }
+  return cacheDomain.digest([endpoint.name, endpoint.baseUrl, headers.join("\0"), endpoint.dialect ?? "", key ?? ""].join("\u{1}"), 64)
+}
+
+function cachedCompatCatalogue(endpoint: compatEndpoints.CompatEndpoint): Catalogue | null uses files, shell, clock, random, screen, secrets {
+  return cached(identity(endpoint))
+}
+
+function keyHostOf(endpoint: compatEndpoints.CompatEndpoint): keyHost.KeyHost | null {
+  return endpoint.builtIn ?? false ? keyHost.keyHostById(endpoint.name) : null
+}
+
+function keyHostReading(host: keyHost.KeyHost, reading: compatProbe.Reading): compatProbe.Reading {
+  const listed = reading.models.filter(id => !keyHost.keyHostSkips(host, id))
+  let contextWindows = reading.contextWindows
+  let efforts = reading.efforts
+  let capabilities = reading.capabilities
+  for (const model of host.models) {
+    const window = model.contextWindow
+    if (window != null && !contextWindows.has(model.id)) {
+      contextWindows.set(model.id, window)
+    }
+    const levels = model.efforts
+    if (levels != null && !efforts.has(model.id)) {
+      efforts.set(model.id, levels)
+    }
+    const images = model.images
+    if (images != null && capabilities.get(model.id)?.images == null) {
+      capabilities.set(model.id, { ...(capabilities.get(model.id) ?? compatProbe.NONE), images })
+    }
+  }
+  return { ...reading, models: listed.length > 0 ? listed : host.models.map(model => model.id), contextWindows, efforts, capabilities }
+}
+
+function wireReading(wire: slotSignIn.SignInWire): compatProbe.Reading {
+  let contextWindows: Map<string, int> = new Map()
+  let efforts: Map<string, string[]> = new Map()
+  let capabilities: Map<string, compatProbe.Caps> = new Map()
+  for (const model of wire.models) {
+    const window = model.contextWindow
+    if (window != null) {
+      contextWindows.set(model.id, window)
+    }
+    const levels = model.efforts
+    if (levels != null) {
+      efforts.set(model.id, levels)
+    }
+    const images = model.images
+    if (images != null) {
+      capabilities.set(model.id, { images })
+    }
+  }
+  return { models: wire.models.map(model => model.id), contextWindows, efforts, capabilities }
+}
+
+function emptyReading(): compatProbe.Reading {
+  return { models: [], contextWindows: new Map(), efforts: new Map(), capabilities: new Map() }
+}
+
+function builtInSeeds(endpoint: compatEndpoints.CompatEndpoint): compatProbe.Reading | null uses files, shell, secrets {
+  if (!(endpoint.builtIn ?? false)) {
+    return null
+  }
+  const host = keyHost.keyHostById(endpoint.name)
+  if (host != null) {
+    return keyHostReading(host, emptyReading())
+  }
+  const wire = slotStore.standingWire(endpoint.name)
+  return wire == null ? null : wireReading(wire)
+}
+
+function compatEndpointModelIds(endpoint: compatEndpoints.CompatEndpoint): string[] uses files, shell, clock, random, screen, secrets {
+  if (endpoint.models.length > 0) {
+    return endpoint.models
+  }
+  return cachedCompatCatalogue(endpoint)?.models ?? builtInSeeds(endpoint)?.models ?? []
+}
+
+function compatContextWindowFor(model: string): int | null uses files, shell, clock, random, screen, secrets {
+  const resolved = compatAccounts.compatModelEndpoint(model) catch {
+    return null
+  }
+  if (resolved == null) {
+    return null
+  }
+  const listed = cachedCompatCatalogue(resolved.endpoint)?.contextWindows.get(resolved.wireId)
+  if (listed != null) {
+    return listed
+  }
+  const host = keyHostOf(resolved.endpoint)
+  return host != null ? keyHost.keyHostModel(host, resolved.wireId)?.contextWindow : builtInSeeds(resolved.endpoint)?.contextWindows.get(resolved.wireId)
+}
+
+function rememberCompatCatalogue(endpoint: compatEndpoints.CompatEndpoint, reading: compatProbe.Reading, now: int) uses files, shell, clock, random, screen, secrets {
+  remember(identity(endpoint), catalogueOf(reading, now, now, null))
+  catalogueEpoch.bumpCatalogueEpoch()
+}
+
+function skipped(sources: string[], id: string): bool {
+  for (const source of sources) {
+    try {
+      if (regex.test(regex.compile(source, "i"), id)) {
+        return true
+      }
+    } catch {
+    }
+  }
+  return false
+}
+
+function readEndpoint(endpoint: compatEndpoints.CompatEndpoint, key: string | null): compatProbe.Reading uses files, shell, network, secrets fails compatProbe.ProbeFailed {
+  const host = keyHostOf(endpoint)
+  if (host == null && (endpoint.builtIn ?? false)) {
+    const wire = slotStore.standingWire(endpoint.name)
+    if (wire == null) {
+      return emptyReading()
+    }
+    const seeds = wireReading(wire)
+    if (!wire.liveList) {
+      return seeds
+    }
+    const read = compatProbe.inspectCompatServer({ ...endpoint, baseUrl: wire.baseUrl, headers: wire.headers }, key, false)
+    const kept = read.models.filter(id => !skipped(wire.skip ?? [], id))
+    return { ...read, models: kept.length > 0 ? kept : seeds.models }
+  }
+  if (host != null && !host.liveList) {
+    return emptyReading()
+  }
+  return compatProbe.inspectCompatServer(endpoint, key, false)
+}
+
+function refreshCompatCatalogues(force: bool, name: string | null, now: int) uses files, shell, network, clock, random, screen, secrets {
+  const endpoints = compatAccounts.configuredCompatEndpoints() catch {
+    return
+  }
+  if (!catalogueGate.catalogueTrafficVerdict("openai-compat").allowed) {
+    return
+  }
+  for (const endpoint of endpoints) {
+    if (!endpoint.named || (name != null && endpoint.name != name)) {
+      continue
+    }
+    const id = identity(endpoint)
+    const held = cached(id)
+    if (!force && held != null && now - held.attemptedAtMs < STALE_MS) {
+      continue
+    }
+    const key = keyText(endpoint.name)
+    const host = keyHostOf(endpoint)
+    try {
+      const listed = readEndpoint(endpoint, key)
+      remember(id, catalogueOf(host == null ? listed : keyHostReading(host, listed), now, now, null))
+    } catch (e: compatProbe.ProbeFailed) {
+      remember(id, catalogueOf(builtInSeeds(endpoint) ?? emptyReading(), 0, now, key == null ? e.message : e.message.split(key).join("[redacted]")))
+    }
+    catalogueEpoch.bumpCatalogueEpoch()
+  }
+}
+
+function wiredSignIn(name: string): signInList.SignIn | null {
+  const signIn = signInList.signInOf(name)
+  return signIn == null || signIn.wire == null || signIn.into != null ? null : signIn
+}
+
+function hostOf(baseUrl: string): string {
+  const at = route.address(baseUrl)
+  if (at == null) {
+    return baseUrl
+  }
+  const standard = (at.plain && at.port == 80) || (!at.plain && at.port == 443)
+  return standard ? at.host : `${at.host}:${at.port}`
+}
+
+function compatCatalogueStatusWords(endpoint: compatEndpoints.CompatEndpoint): string uses files, shell, clock, random, screen, secrets {
+  const snapshot = cachedCompatCatalogue(endpoint)
+  const error = snapshot?.error
+  if (endpoint.builtIn ?? false) {
+    if (error != null) {
+      return `${endpoint.label} \u{b7} ${hostOf(endpoint.baseUrl)} did not list its models (${error}) \u{2014} \u{21b5} retries \u{b7} /logins compat/${endpoint.name} ${wiredSignIn(endpoint.name) != null ? "signs in again" : "replaces the key"}`
+    }
+    return `${endpoint.label} \u{b7} ${snapshot != null ? "no models listed" : "reading models"} \u{2014} \u{21b5} retries`
+  }
+  if (error != null) {
+    return `${endpoint.label} \u{b7} server at ${hostOf(endpoint.baseUrl)} not answering (${error}) \u{2014} \u{21b5} retries \u{b7} /llmhost checks it`
+  }
+  return `${endpoint.label} \u{b7} ${snapshot != null ? "no models listed" : "reading models"} \u{2014} \u{21b5} retries \u{b7} /llmhost checks it`
+}
+
+function namedCompatModelOptions(now: int): modelOptions.ModelOption[] uses files, shell, network, clock, random, screen, secrets {
+  const configured = compatAccounts.configuredCompatEndpoints() catch {
+    return []
+  }
+  const endpoints = configured.filter(endpoint => endpoint.named)
+  if (endpoints.length == 0) {
+    return []
+  }
+  refreshCompatCatalogues(false, null, now)
+  let out: modelOptions.ModelOption[] = []
+  for (const endpoint of endpoints) {
+    const models = compatEndpointModelIds(endpoint)
+    const group = endpoint.builtIn ?? false ? endpoint.label : `Custom endpoint \u{b7} ${endpoint.label} (${endpoint.name})`
+    const snapshot = cachedCompatCatalogue(endpoint)
+    let credentialed = false
+    try {
+      credentialed = compatAccounts.isCompatEndpointCredentialed(endpoint)
+    } catch {
+    }
+    const ended = !credentialed && (endpoint.builtIn ?? false) ? wiredSignIn(endpoint.name) : null
+    if (ended != null) {
+      out.push({ value: `__mercury_connect__:compat/${endpoint.name}`, label: `${endpoint.label} \u{b7} ended, sign in again \u{2014} /logins compat/${endpoint.name}`, group, description: slotWords.endedWords(ended, "") })
+      continue
+    }
+    if (!credentialed) {
+      out.push({ value: `__mercury_connect__:compat/${endpoint.name}`, label: `${endpoint.label} \u{b7} needs a key \u{2014} /logins compat/${endpoint.name}`, group, description: `The endpoint '${endpoint.name}' needs a key: /logins compat/${endpoint.name}` })
+      continue
+    }
+    const error = snapshot?.error
+    const unlisted = (endpoint.builtIn ?? false) && error != null && models.length > 0 ? `${hostOf(endpoint.baseUrl)} did not list its models (${error}); these come with Mercury` : null
+    const unavailable = error != null && unlisted == null
+    if (models.length == 0 || unavailable) {
+      const words = compatCatalogueStatusWords(endpoint)
+      out.push({ value: `__mercury_connect__:compat/${endpoint.name}`, label: words, group, description: words })
+      continue
+    }
+    const keyed = keyText(endpoint.name) != null
+    for (const id of models) {
+      out.push({ value: `compat/${endpoint.name}/${id}`, label: id, description: unlisted ?? (keyed ? "" : "no key (local/auth-free endpoint)"), group })
+    }
+  }
+  return out
+}

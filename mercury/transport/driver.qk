@@ -155,8 +155,9 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     case "duowire":
       body = duowire.body(request, target.model)
   }
-  const local = target.host == "127.0.0.1"
-  const at = route.endpoint(openaiClient.host(road, target.host), target.wire == "anthropic" ? anthropicClient.path(target.path) : openaiClient.path(road, target.path), bases)
+  const local = target.host == "127.0.0.1" && target.endpoint == null
+  const own = target.plain
+  const at = own != null ? { plain: own, host: target.host, port: target.port, path: target.path } : route.endpoint(openaiClient.host(road, target.host), target.wire == "anthropic" ? anthropicClient.path(target.path) : openaiClient.path(road, target.path), bases)
   if (body == null || !pictured) {
     s.fault = { kind: "bad_request", message: !pictured ? "an image in the request cannot be sent to this model" : "this model cannot take the request's effort or content", retryMs: -1 }
     return s

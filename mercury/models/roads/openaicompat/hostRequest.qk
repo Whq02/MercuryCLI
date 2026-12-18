@@ -1,0 +1,58 @@
+type Facts = { models: keyHost.KeyHostModel[], replyCapField?: string, needsReplyCap?: bool, alwaysSend?: string, neverSend?: string[], needsReasoningBack?: string[] }
+
+function hostRequestFacts(endpoint: compatEndpoints.CompatEndpoint): Facts | null uses files, shell, secrets {
+  if (!(endpoint.builtIn ?? false)) {
+    return null
+  }
+  const host = keyHost.keyHostById(endpoint.name)
+  if (host != null) {
+    return { models: host.models, replyCapField: host.replyCapField, needsReplyCap: host.needsReplyCap, alwaysSend: host.alwaysSend, neverSend: host.neverSend, needsReasoningBack: host.needsReasoningBack }
+  }
+  const wire = slotStore.standingWire(endpoint.name)
+  return wire == null ? null : { models: wire.models.map(model => ({ id: model.id, contextWindow: model.contextWindow, maxOutputTokens: model.maxOutputTokens, images: model.images, efforts: model.efforts })) }
+}
+
+function hostNeedsReasoningBack(facts: Facts | null, wireId: string): bool {
+  for (const source of facts?.needsReasoningBack ?? []) {
+    try {
+      if (regex.test(regex.compile(source, "i"), wireId)) {
+        return true
+      }
+    } catch {
+    }
+  }
+  return false
+}
+
+function hostReplyCeiling(facts: Facts | null, wireId: string): int | null {
+  return facts?.models.find(model => model.id == wireId)?.maxOutputTokens
+}
+
+function shapeHostExtras(facts: Facts | null, wireId: string, dialect: string, extras: Map<string, json.Value>): Map<string, json.Value> {
+  if (facts == null) {
+    return extras
+  }
+  const asked = extras.get("max_tokens")
+  let shaped: Map<string, json.Value> = new Map()
+  for (const [name, value] of extras) {
+    if (name != "max_tokens") {
+      shaped.set(name, value)
+    }
+  }
+  const chat = dialect != "responses"
+  const always = facts.alwaysSend
+  if (chat && always != null) {
+    const parsed = wirecore.parse(always)
+    if (parsed != null && parsed.kind == "map") {
+      for (const [name, value] of parsed.map) {
+        shaped.set(name, value)
+      }
+    }
+  }
+  const ceiling = hostReplyCeiling(facts, wireId)
+  if (asked != null) {
+    const cap: json.Value = asked.kind == "int" && ceiling != null ? Math.min(asked.int, ceiling) : asked
+    shaped.set(chat ? facts.replyCapField ?? "max_tokens" : "max_tokens", cap)
+  }
+  return shaped
+}
