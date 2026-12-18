@@ -56,21 +56,21 @@ function getMercuryDaemonStatus(): MercuryDaemonStatus uses files, shell, networ
     workersLive: null, workersTotal: null, maxInflight: null, leaseCount: null, proto: null, degraded: false, degradedReason: "", warmRunners: null, versionLine: null, workers: [], helpers: []
   }
   if (!ping.ok) {
-    if (record != null && shell.alive(record.pid)) {
-      snapshot.helpers.push({ pid: record.pid, live: null })
-    }
+    snapshot.helpers = helperCensus(record != null && shell.alive(record.pid) ? [{ pid: record.pid, live: null }] : [], [])
     return snapshot
   }
   const verdict = handshake.handshakeDaemon(1000)
   snapshot.versionLine = handshake.daemonHandshakeEvidence(verdict)
   const answering = verdict.daemon?.pid
+  let known: HelperRow[] = []
   if (answering != null) {
     let helper: HelperRow = { pid: answering, live: null }
     if (verdict.state != "starting") {
       helper.live = verdict.live
     }
-    snapshot.helpers.push(helper)
+    known.push(helper)
   }
+  snapshot.helpers = helperCensus(known, verdict.daemon?.predecessorPids ?? [])
   const listed = controlSocket.daemonControlRpc(controlSocket.request("list"), { timeoutMs: 1000 })
   if (listed.ok) {
     snapshot.workers = protocol.rows(listed.fields, "jobs")
@@ -170,15 +170,77 @@ function formatMercuryDaemonStatus(status: MercuryDaemonStatus, cwd: string): st
   return lines.join("\n")
 }
 
-function helperPidsOfHome(): int[] uses files, shell, network, clock, random, screen {
-  let pids: int[] = []
-  const daemon = controlSocket.readDaemonState()
-  if (daemon != null && ownerWatch.isProcessAlive(daemon.pid)) {
-    pids.push(daemon.pid)
+function helperPidSocketsOnDisk(): int[] uses files, shell {
+  if (controlSocket.planeShared()) {
+    return []
   }
-  const plane = handshake.handshakeDaemon(1500).daemon?.pid
-  if (plane != null && !pids.includes(plane)) {
-    pids = [plane, ...pids]
+  const plane = controlSocket.controlSockPath() catch {
+    return []
+  }
+  const names = files.list(paths.dirname(filesPath.style(), plane)) catch {
+    return []
+  }
+  let pids: int[] = []
+  for (const entry of names) {
+    const pid = controlSocket.predecessorSockPidOf(entry.name, plane)
+    if (pid != null) {
+      pids.push(pid)
+    }
   }
   return pids
+}
+
+function helperPidsOfHome(): int[] uses files, shell, network, clock, random, screen {
+  let known: HelperRow[] = []
+  const daemon = controlSocket.readDaemonState()
+  if (daemon != null && ownerWatch.isProcessAlive(daemon.pid)) {
+    known.push({ pid: daemon.pid, live: null })
+  }
+  const plane = handshake.handshakeDaemon(1000)
+  const pid = plane.daemon?.pid
+  if (pid != null && !known.some(helper => helper.pid == pid)) {
+    known = [{ pid, live: plane.daemon?.ready == true ? plane.live : null }, ...known]
+  }
+  return helperCensus(known, plane.daemon?.predecessorPids ?? []).map(helper => helper.pid)
+}
+
+type Pending = { pid: int, vouched: bool }
+
+function helperCensus(known: HelperRow[], predecessors: int[]): HelperRow[] uses files, shell, network, clock {
+  let helpers = known
+  let seen = known.map(helper => helper.pid)
+  let pending: Pending[] = predecessors.map(pid => ({ pid, vouched: true }))
+  for (const pid of helperPidSocketsOnDisk()) {
+    if (ownerWatch.isProcessAlive(pid)) {
+      pending.push({ pid, vouched: false })
+    }
+  }
+  while (pending.length > 0) {
+    const next = pending[0]
+    pending = pending.slice(1)
+    if (seen.includes(next.pid)) {
+      continue
+    }
+    seen.push(next.pid)
+    const path = controlSocket.predecessorSockPath(next.pid) catch {
+      continue
+    }
+    let hello: Map<string, json.Value> = new Map()
+    hello.set("op", { kind: "string", string: "hello" })
+    const reply = handover.forwardFrame(path, json.stringify({ kind: "map", map: hello }), 1000)
+    if (reply.ok && protocol.text(reply.fields, "op") == "hello" && protocol.number(reply.fields, "pid") == next.pid) {
+      helpers.push({ pid: next.pid, live: protocol.flag(reply.fields, "ready") ? protocol.number(reply.fields, "live") : null })
+      let earlier = protocol.numbers(reply.fields, "predecessorPids")
+      const one = protocol.number(reply.fields, "predecessorPid")
+      if (earlier.length == 0 && one != null && one > 0) {
+        earlier = [one]
+      }
+      for (const each of earlier) {
+        pending.push({ pid: each, vouched: true })
+      }
+    } else if (next.vouched && ownerWatch.isProcessAlive(next.pid)) {
+      helpers.push({ pid: next.pid, live: null })
+    }
+  }
+  return helpers
 }

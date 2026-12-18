@@ -1,0 +1,126 @@
+const IDLE_PREDECESSOR_READS = 3
+const FIRST_IDLE_SWEEP_MS = 1000
+const HANDOVER_LOCK_BEAT_MS = 2000
+
+let idleReads: Map<int, int> = new Map()
+let nextSweep = 0
+let nextLockBeat = 0
+let lockBeatOn = false
+
+door function armHandoverBeats(now: int, lockWanted: bool) {
+  nextSweep = now + FIRST_IDLE_SWEEP_MS
+  nextLockBeat = now + HANDOVER_LOCK_BEAT_MS
+  lockBeatOn = lockWanted
+}
+
+door function readsOf(pid: int): int {
+  return idleReads.get(pid) ?? 0
+}
+
+door function noteRead(pid: int, reads: int) {
+  if (reads == 0) {
+    idleReads.delete(pid)
+  } else {
+    idleReads.set(pid, reads)
+  }
+}
+
+door function sweepDue(now: int): bool {
+  if (now < nextSweep) {
+    return false
+  }
+  nextSweep = now + sessionlessExit.SESSIONLESS_EXIT_BEAT_MS
+  return true
+}
+
+door function lockBeatDue(now: int): bool {
+  if (!lockBeatOn || now < nextLockBeat) {
+    return false
+  }
+  nextLockBeat = now + HANDOVER_LOCK_BEAT_MS
+  return true
+}
+
+door function stopLockBeat() {
+  lockBeatOn = false
+}
+
+function helloFrame(): string uses files, shell {
+  let frame: Map<string, json.Value> = new Map()
+  frame.set("op", { kind: "string", string: "hello" })
+  frame.set("proto", { kind: "int", int: protocol.MERCURY_DAEMON_PROTO })
+  frame.set("clientVersion", { kind: "string", string: controlSocket.currentVersion() })
+  const tree = daemonRunState.facts().bootBuildTree
+  if (tree != null) {
+    frame.set("clientBuildTree", { kind: "string", string: tree })
+  }
+  return json.stringify({ kind: "map", map: frame })
+}
+
+function leaveFrame(): string {
+  let frame: Map<string, json.Value> = new Map()
+  frame.set("op", { kind: "string", string: "shutdown" })
+  frame.set("reapWorkers", { kind: "bool", bool: false })
+  frame.set("forwarded", { kind: "bool", bool: true })
+  return json.stringify({ kind: "map", map: frame })
+}
+
+function askPreGatePredecessorsToLeave() uses files, shell, screen, network, clock, random {
+  if (daemonRunState.planeServedByOther() != null || restart.successorRuntime() != null) {
+    return
+  }
+  for (const pid of status.helperPidSocketsOnDisk()) {
+    if (pid != shell.self() && !ownerWatch.isProcessAlive(pid) && daemonHome.daemonHomeStands("the departed-helper sweep")) {
+      try {
+        daemonHome.removed(controlSocket.predecessorSockPath(pid))
+      } catch (e: controlSocket.ControlFolder) {
+        continue
+      }
+    }
+  }
+  for (const pid of handover.predecessorPids()) {
+    if (handover.heldRunners(pid).length > 0) {
+      noteRead(pid, 0)
+      continue
+    }
+    const path = controlSocket.predecessorSockPath(pid) catch {
+      continue
+    }
+    const reply = handover.forwardFrame(path, helloFrame(), 1500)
+    if (!reply.ok || protocol.text(reply.fields, "op") != "hello" || protocol.number(reply.fields, "pid") != pid || (protocol.number(reply.fields, "proto") ?? 0) >= handover.OPERATOR_GATE_PROTO || (protocol.number(reply.fields, "live") ?? 0) > 0 || !ownerWatch.isProcessAlive(pid)) {
+      noteRead(pid, 0)
+      continue
+    }
+    const reads = readsOf(pid) + 1
+    noteRead(pid, reads)
+    const holdsLock = daemonRunState.lockHeld() == null && planeRecords.lockHeldByLivePidSync() == pid
+    if (reads < (holdsLock ? 1 : IDLE_PREDECESSOR_READS)) {
+      continue
+    }
+    noteRead(pid, 0)
+    daemonLogStamp.say(`[daemon] the daemon this one took over from (pid ${pid}, v${protocol.text(reply.fields, "version")}) predates the operator gate, holds no live session and has not left on its own \u{2014} asking it to leave`)
+    handover.forwardFrame(path, leaveFrame(), 3000)
+  }
+}
+
+function lockBeat() uses files, shell, random, screen, clock {
+  if (daemonRunState.lockHeld() != null || planeRecords.lockHeldByLivePidSync() != null) {
+    return
+  }
+  const taken = controlSocket.acquireDaemonLock(daemonRunState.facts().startedAt)
+  if (taken == null) {
+    return
+  }
+  daemonRunState.lockTaken(taken)
+  stopLockBeat()
+  daemonLogStamp.say(`[daemon] handover from pid ${handover.predecessorPid()}: the predecessor released the daemon lock \u{2014} this daemon holds it now`)
+}
+
+function beat(now: int) uses files, shell, screen, network, clock, random {
+  if (handover.active() && sweepDue(now)) {
+    askPreGatePredecessorsToLeave()
+  }
+  if (lockBeatDue(now)) {
+    lockBeat()
+  }
+}

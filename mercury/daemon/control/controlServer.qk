@@ -299,10 +299,11 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
   }
   if (op == "hello") {
     debugLog.logForDebugging(`[daemon] hello from client v${protocol.text(raw, "clientVersion") == "" ? "?" : protocol.text(raw, "clientVersion")} proto ${protocol.number(raw, "proto") ?? -1} (this daemon v${controlSocket.currentVersion()} proto ${protocol.MERCURY_DAEMON_PROTO})`, "debug")
+    const predecessors = handover.predecessorPids()
     const hello: Hello = {
       ok: true, op: "hello", proto: protocol.MERCURY_DAEMON_PROTO, minProto: protocol.MIN_PROTO, ready: daemonRunState.isReady(), version: controlSocket.currentVersion(), buildTree: boot.bootBuildTree,
       pid: shell.self(), startedAt: boot.startedAt, ownerPid: daemonRunState.ownerPid(), foreground: boot.foreground, live: live.live, liveSessions: live.liveSessions, warm: warmRunner.warmRunnerCount(),
-      restartArmed: daemonRunState.isRestartArmed(), predecessorPid: null, predecessorPids: []
+      restartArmed: daemonRunState.isRestartArmed(), predecessorPid: predecessors.length > 0 ? predecessors[0] : null, predecessorPids: predecessors
     }
     return json.stringify(hello)
   }
@@ -320,6 +321,11 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
   }
   const verdict = controlGate.gateControlRequest(daemonRunState.key(), conn, op, raw)
   if (!verdict.admit) {
+    if (verdict.code == "EREDIRECT") {
+      let redirect = protocol.refusalFields(verdict.code, verdict.error)
+      redirect.set("host", { kind: "int", int: verdict.host })
+      return json.stringify({ kind: "map", map: redirect })
+    }
     return protocol.refusal(verdict.code, verdict.error)
   }
   if (op == "shutdown") {
@@ -351,6 +357,9 @@ function routeControlRequest(conn: int, line: string): string uses files, shell,
   }
   if (!daemonRunState.isReady()) {
     return protocol.refusal("ESTARTING", op == "list" || op == "has" || op == "status" || op == "sessionList" ? "daemon starting (adoption / lock acquisition in progress)" : `daemon starting (adoption / lock acquisition in progress) \u{2014} held ${ESTARTING_HOLD_MS}ms for readiness; retry`)
+  }
+  if (handover.handoverRoadOf(raw) == "predecessor") {
+    return handover.forward(line, raw)
   }
   if (op == "list") {
     const listed: Listed = { ok: true, op: "list", jobs: roster.list() }

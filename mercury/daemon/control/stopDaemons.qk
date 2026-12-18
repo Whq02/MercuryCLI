@@ -1,7 +1,47 @@
 type DaemonsStopped = { reply: protocol.DaemonReply, stayed: string[] }
 
 function stopEveryDaemon(timeoutMs: int): DaemonsStopped uses files, shell, network, clock {
+  const hello = controlSocket.daemonControlRpc(controlSocket.request("hello"), { timeoutMs: timeoutMs < 1500 ? timeoutMs : 1500 })
+  const earlier = hello.ok && protocol.text(hello.fields, "op") == "hello" ? protocol.numbers(hello.fields, "predecessorPids") : []
   let stop = controlSocket.request("shutdown")
   stop.set("reapWorkers", { kind: "bool", bool: true })
-  return { reply: controlSocket.daemonControlRpc(stop, { timeoutMs }), stayed: [] }
+  const plane = controlSocket.daemonControlRpc(stop, { timeoutMs })
+  let stayed: string[] = []
+  let reaped = protocol.number(plane.fields, "reaped") ?? 0
+  let workers: json.Value[] = []
+  const planeWorkers = plane.fields.get("workers")
+  if (planeWorkers != null && planeWorkers.kind == "list") {
+    workers = planeWorkers.list
+  }
+  for (const pid of earlier) {
+    let path = ""
+    try {
+      path = controlSocket.predecessorSockPath(pid)
+    } catch (e: controlSocket.ControlFolder) {
+      stayed.push(`the earlier daemon (process ${pid}) did not stop: ${e.words}`)
+      continue
+    }
+    let again = controlSocket.request("shutdown")
+    again.set("reapWorkers", { kind: "bool", bool: true })
+    const reply = controlSocket.daemonControlRpc(again, { timeoutMs, path })
+    if (!reply.ok) {
+      stayed.push(`the earlier daemon (process ${pid}) did not stop: ${reply.error}`)
+      continue
+    }
+    if (protocol.text(reply.fields, "op") != "shutdown") {
+      continue
+    }
+    reaped += protocol.number(reply.fields, "reaped") ?? 0
+    const theirs = reply.fields.get("workers")
+    if (theirs != null && theirs.kind == "list") {
+      workers = workers.concat(theirs.list)
+    }
+  }
+  if (!plane.ok || protocol.text(plane.fields, "op") != "shutdown") {
+    return { reply: plane, stayed }
+  }
+  let fields = plane.fields
+  fields.set("reaped", { kind: "int", int: reaped })
+  fields.set("workers", { kind: "list", list: workers })
+  return { reply: { ...plane, fields }, stayed }
 }
