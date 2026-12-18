@@ -23,6 +23,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (order.startsWith(useComposerModelDoors.ORDER)) return composerModelDoorsParts.obey(order.slice(useComposerModelDoors.ORDER.length), chatting)
   if (order == MemoryCentreView.ORDER) return MemoryCentreView.obey()
   if (order == CapabilityManagerView.ORDER) return capabilitiesCommand.obey()
+  if (order.startsWith(PermissionRuleList.ORDER)) return permissionsCommand.obey(order.slice(PermissionRuleList.ORDER.length))
   if (order == DaemonView.ORDER) return daemonCommand.obey()
   if (order.startsWith(AccountView.ORDER)) return accountsCommand.obey(order.slice(AccountView.ORDER.length))
   if (order.startsWith(caching.ORDER)) return caching.obey(order.slice(caching.ORDER.length))

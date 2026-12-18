@@ -1,0 +1,24 @@
+function bold(text: string): string {
+  return style.paint(text, { ...ThemedText.dim(), bold: true })
+}
+
+function PermissionRuleDescription(ruleValue: permissions.PermissionRuleValue): string | null {
+  const content = ruleValue.ruleContent ?? ""
+  if (ruleValue.toolName == "Bash") {
+    if (content == "") {
+      return ThemedText.dimColor("any Bash command")
+    }
+    const prefix = shellRuleMatching.permissionRuleExtractPrefix(content)
+    if (prefix != null) {
+      return ThemedText.dimColor("any Bash command starting with ") + bold(prefix)
+    }
+    if (shellRuleMatching.hasWildcards(content)) {
+      return ThemedText.dimColor("any Bash command matching ") + bold(content)
+    }
+    return ThemedText.dimColor("the Bash command ") + bold(content)
+  }
+  if (content == "") {
+    return ThemedText.dimColor("any use of the ") + bold(ruleValue.toolName) + ThemedText.dimColor(" tool")
+  }
+  return null
+}
