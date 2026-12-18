@@ -32,7 +32,7 @@ src/permissions/rules/protectedPaths.ts -> mercury/permissions/rules/protectedPa
 src/permissions/rules/windowsPath.ts -> mercury/permissions/rules/windowsPath.qk
 src/permissions/rules/uncPath.ts -> mercury/permissions/rules/uncPath.qk (its options are a value: uncPath.PLAIN where today's passes none)
 src/permissions/rules/runtimeProtection.ts -> mercury/permissions/rules/runtimeProtection.qk (the paths; the own-process checks come with Bash)
-src/permissions/rules/ownGround.ts -> mercury/permissions/rules/ownGround.qk (the shell command half comes with Bash)
+src/permissions/rules/ownGround.ts -> mercury/permissions/rules/ownGround.qk
 src/permissions/rules/thisMachine.ts -> mercury/permissions/rules/thisMachine.qk (this machine's own addresses and host name wait for the language)
 src/permissions/rules/decision/command-analysis/exactCommands.ts -> mercury/permissions/rules/decision/command-analysis/exactCommands.qk
 src/permissions/rules/decision/command-analysis/exactWords.ts -> mercury/permissions/rules/decision/command-analysis/exactWords.qk
@@ -56,7 +56,7 @@ src/permissions/rules/decision/command-analysis/totalPosix.ts -> mercury/permiss
 src/permissions/rules/decision/command-analysis/textCommands.ts -> mercury/permissions/rules/decision/command-analysis/textCommands.qk
 src/permissions/rules/decision/command-analysis/totalPowerShell.ts -> mercury/permissions/rules/decision/command-analysis/totalPowerShell.qk
 src/permissions/rules/decision/command-analysis/oldFolder.ts -> mercury/permissions/rules/decision/command-analysis/oldFolder.qk
-src/permissions/rules/shell-protected-paths/listings.ts -> mercury/permissions/rules/shell-protected-paths/listings.qk (sharesEarlierStage and GIT_OPTION_VALUED; the rest comes with shell-protected-paths)
+src/permissions/rules/shell-protected-paths/listings.ts -> mercury/permissions/rules/shell-protected-paths/listings.qk (searchesNamesAsText takes the lister's place among the commands, where today's compares the command itself)
 src/permissions/rules/decision/command-analysis/sequence.ts -> mercury/permissions/rules/decision/command-analysis/sequence.qk
 src/permissions/rules/decision/command-analysis/stateStatements.ts -> mercury/permissions/rules/decision/command-analysis/stateStatements.qk
 src/permissions/rules/decision/command-analysis/commandSpans.ts -> mercury/permissions/rules/decision/command-analysis/commandSpans.qk
@@ -71,3 +71,9 @@ src/permissions/rules/bashRuleVerdict.ts -> mercury/permissions/rules/bashRuleVe
 src/permissions/rules/pathValidation.ts -> mercury/permissions/rules/pathValidation.qk
 src/permissions/rules/shell-commands/sedValidation.ts -> mercury/permissions/rules/shell-commands/sedValidation.qk
 src/permissions/rules/shell-commands/readOnlyCommandValidation.ts -> mercury/permissions/rules/shell-commands/readOnlyCommandValidation.qk (a rule's form and operand check are named, not functions: fitsForm and operandsRead)
+src/permissions/rules/shell-protected-paths/paths.ts -> mercury/permissions/rules/shell-protected-paths/shellWordPaths.qk (named shellWordPaths: the library holds the name paths)
+src/permissions/rules/shell-protected-paths/homes.ts -> mercury/permissions/rules/shell-protected-paths/storeHomes.qk (named storeHomes: a module named homes would take every local named homes)
+src/permissions/rules/shell-protected-paths/words.ts -> mercury/permissions/rules/shell-protected-paths/shellWords.qk (named shellWords: platform/host-os/words holds the name; groups gives each group its operand end beside it, where today's keys a map by the group)
+src/permissions/rules/shell-protected-paths/walk.ts -> mercury/permissions/rules/shell-protected-paths/shellWalk.qk (named shellWalk: the library holds the name walk)
+src/permissions/rules/shell-protected-paths/folders.ts -> mercury/permissions/rules/shell-protected-paths/shellFolders.qk (named shellFolders: a module named folders would take every local named folders; a folder can be entered when its execute bit for this user is set, as the files door has no access())
+src/permissions/rules/shell-protected-paths/inlineScripts.ts -> mercury/permissions/rules/shell-protected-paths/inlineScripts.qk

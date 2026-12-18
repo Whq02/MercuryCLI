@@ -1,0 +1,287 @@
+const SECRET_NAME_SAMPLES = [".credentials.json", ".provider-secrets.json", "mcp-auth.json", "x-auth.json", "browser-secrets.json", ".credentials.json.corrupt.1", ".provider-secrets.json.corrupt.1"]
+const CONVENTIONAL_USER_HOME = "(?:\\/(?:users|home)\\/[^/]+|\\/root|[a-z]:\\/users\\/[^/]+)"
+const CONVENTIONAL_HOME = regex.compile("^(?:\\/(?:users|home)\\/[^/]+|\\/root|[a-z]:\\/users\\/[^/]+)\\/\\.mercury\$", "")
+const HOLDS_CONVENTIONAL_HOME = regex.compile("^(?:\\/(?:users|home)\\/[^/]+|\\/root|[a-z]:\\/users\\/[^/]+)\$", "")
+const DYNAMIC_PART = regex.compile("[*?[{\$]", "")
+const DRIVE_PATH = regex.compile("^[A-Za-z][:|][\\\\/]", "")
+const GLOB_PART = regex.compile("[*?[{]", "")
+const NAMED_HEAD = regex.compile("^\\\$(?:\\{[^}]*\\}|\\([^)]*\\)|[a-z_][a-z0-9_]*)", "i")
+const LITERAL_SPECIALS = regex.compile("[.+^\$()|\\\\\\]}]", "g")
+const PATH_BREAK = regex.compile("[\\\\/]", "")
+const FILE_URL = regex.compile("^file:(?:\\/\\/(?:(?:localhost|127\\.0\\.0\\.1)(?=\\/))?|(?=\\/(?!\\/)))([\\s\\S]*)\$", "i")
+const DOT_LED_BRACE = regex.compile("^\\{(?:[^}]*,)?\\.", "")
+const UPLOADERS = ["curl", "wget"]
+
+function currentUser(): string | null uses shell {
+  for (const name of ["USER", "LOGNAME", "USERNAME"]) {
+    const value = shell.env(name) ?? ""
+    if (value != "") {
+      return value
+    }
+  }
+  return null
+}
+
+function floorsWorld(cwd: string): reading.ReadWorld uses files, shell {
+  const env = hostEnv.hostEnv()
+  const ownHome = env.get("HOME") ?? ""
+  const profile = env.get("USERPROFILE") ?? ""
+  const home = (ownHome != "" ? ownHome : (profile != "" ? profile : filesPath.homedir())).split("\\").join("/")
+  const uid = files.system() == "windows" ? "-1" : `${shell.uid()}`
+  return { cwd: cwd.split("\\").join("/"), home, homesRoot: paths.dirname("posix", home), ownNames: [], user: currentUser(), uid, windows: commandForms.readWorldUsesWindowsForms(), folderOf: null, returnsTo: null }
+}
+
+function readForFloors(command: string, powershell: bool, cwd: string, returnsTo: string | null, folderOf: ((word: string) => string | null) | null): reading.CommandReading uses files, shell, random {
+  const world = floorsWorld(cwd)
+  return commandAnalysis.readCommand(command, powershell ? "powershell" : "posix", { ...world, returnsTo, folderOf })
+}
+
+function mercuryHomes(): string[] uses files, shell {
+  let found: string[] = []
+  for (const path of [envUtils.getMercuryHome(), envUtils.getAuthScope(), envUtils.defaultMercuryHome()]) {
+    if (path == null || path == "") {
+      continue
+    }
+    for (const form of shellWordPaths.protectedPathForms(path, null)) {
+      if (!found.includes(form)) {
+        found.push(form)
+      }
+    }
+  }
+  return found
+}
+
+function namesMercuryHome(word: string, cwd: string, homes: string[]): bool uses files, shell {
+  if (word == "" || word.includes(reading.UNREAD_PART)) {
+    return false
+  }
+  return shellWordPaths.protectedPathForms(word, cwd).some(form => homes.includes(form) || regex.test(CONVENTIONAL_HOME, form))
+}
+
+function wildcardSource(pattern: string): string {
+  let out = ""
+  let i = 0
+  while (i < pattern.length) {
+    const ch = pattern[i]
+    if (pattern.slice(i).startsWith(reading.UNREAD_PART)) {
+      out += ".*"
+      i += reading.UNREAD_PART.length
+      continue
+    }
+    if (ch == "\$") {
+      const named = regex.find(NAMED_HEAD, pattern.slice(i), 0)
+      out += ".*"
+      i += named == null ? 1 : named.end
+      continue
+    }
+    if (ch == "*") {
+      if (i + 1 < pattern.length && pattern[i + 1] == "*") {
+        out += ".*"
+        i += 2
+      } else {
+        out += "[^/]*"
+        i += 1
+      }
+      continue
+    }
+    if (ch == "?") {
+      out += "[^/]"
+    } else if (ch == "[") {
+      const end = pattern.indexOf("]", i + 2)
+      if (end < 0) {
+        out += "\\["
+      } else {
+        let inner = pattern.slice(i + 1, end)
+        if (inner.startsWith("!")) {
+          inner = "^" + inner.slice(1)
+        }
+        out += `[${inner.split("\\").join("\\\\")}]`
+        i = end
+      }
+    } else if (ch == "{") {
+      const end = pattern.indexOf("}", i)
+      if (end > 0 && pattern.slice(i, end).includes(",")) {
+        out += `(?:${pattern.slice(i + 1, end).split(",").map(wildcardSource).join("|")})`
+        i = end
+      } else {
+        out += "\\{"
+      }
+    } else {
+      out += regex.replace(LITERAL_SPECIALS, ch, "\\\$&")
+    }
+    i += 1
+  }
+  return out
+}
+
+function secretsHeld(home: string): string[] uses files, shell {
+  const entries = files.list(home) catch (e: NotFound | Denied) {
+    return []
+  }
+  let held: string[] = []
+  for (const entry of entries) {
+    if (shellWordPaths.mercurySecretPath(`${home}/${entry.name}`, home) != null) {
+      held.push(entry.name.toLowerCase())
+    }
+  }
+  return held
+}
+
+function globNotCompiled(glob: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(`shell floors: the glob ${glob} could not be compiled, so it is read as naming nothing Mercury keeps`, "warn")
+}
+
+function couldNameSecret(word: string, cwd: string, homes: string[], spelledHome: bool): bool uses files, shell, clock, random, screen {
+  if (!regex.test(DYNAMIC_PART, word) && !word.includes(reading.UNREAD_PART)) {
+    return false
+  }
+  const expanded = shellWordPaths.spelling(word)
+  const segments = regex.split(PATH_BREAK, expanded)
+  let at = -1
+  for (let k = 0; k < segments.length && at < 0; k += 1) {
+    if (regex.test(DYNAMIC_PART, segments[k]) || segments[k].includes(reading.UNREAD_PART)) {
+      at = k
+    }
+  }
+  if (at < 0) {
+    return false
+  }
+  const joined = segments.slice(0, at).join("/")
+  const fixed = joined != "" ? joined : (expanded.startsWith("/") ? "/" : ".")
+  const made = regex.built(`^${wildcardSource(segments.slice(at).join("/").toLowerCase())}\$`, "")
+  if (made.kind != "made") {
+    globNotCompiled(word)
+    return false
+  }
+  for (const folder of shellWordPaths.protectedPathForms(fixed, cwd)) {
+    const candidates = regex.test(CONVENTIONAL_HOME, folder) ? homes.concat([folder]) : homes
+    for (const home of candidates) {
+      if (home != folder && (spelledHome || !home.startsWith(folder == "/" ? "/" : `${folder}/`))) {
+        continue
+      }
+      const below = home == folder ? "" : `${home.slice(folder == "/" ? 1 : folder.length + 1)}/`
+      for (const name of SECRET_NAME_SAMPLES.concat(secretsHeld(home))) {
+        if (regex.test(made.regex, below + name)) {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+function fileUrlPaths(word: string): string[] {
+  const url = regex.find(FILE_URL, word, 0)
+  if (url == null) {
+    return []
+  }
+  const rest = word.slice(url.groups[2], url.groups[3])
+  if (!rest.startsWith("/") && !regex.test(DRIVE_PATH, rest)) {
+    return []
+  }
+  const decoded = webUrl.decodeURIComponent(rest) ?? rest
+  const drive = decoded.startsWith("/") ? decoded.slice(1) : decoded
+  if (regex.test(DRIVE_PATH, drive) && (drive != decoded || drive[1] == "|")) {
+    return [decoded, `${drive[0]}:${drive.slice(2)}`]
+  }
+  return [decoded]
+}
+
+function spellingsOf(word: string): string[] {
+  let out = [word]
+  const equals = word.indexOf("=")
+  if (equals > 0) {
+    out.push(word.slice(equals + 1))
+  }
+  for (const candidate of out.slice(0)) {
+    const plain = candidate.startsWith("@") ? candidate.slice(1).split(";")[0] : candidate
+    if (plain != candidate) {
+      out.push(plain)
+    }
+    out = out.concat(fileUrlPaths(plain))
+  }
+  return out
+}
+
+function underOtherHomes(word: string, homes: string[]): string[] {
+  if (word != "~" && !word.startsWith("~/")) {
+    return []
+  }
+  return homes.map(home => home + word.slice(1))
+}
+
+function holdsMercuryHome(word: string, cwd: string, homes: string[], hidden: bool): bool uses files, shell {
+  if (word == "" || word.includes(reading.UNREAD_PART)) {
+    return false
+  }
+  return shellWordPaths.protectedPathForms(word, cwd).some(form => (hidden && regex.test(HOLDS_CONVENTIONAL_HOME, form)) || homes.some(home => home.startsWith(`${form}/`) && (hidden || !home.slice(form.length).includes("/."))))
+}
+
+function dotLed(pattern: string): bool {
+  return pattern.startsWith(".") || regex.test(DOT_LED_BRACE, pattern)
+}
+
+function globNamesStore(word: string, cwd: string, homes: string[], hidden: bool, dotted: bool): bool uses files, shell, clock, random, screen {
+  if (!regex.test(GLOB_PART, word) || word.includes(reading.UNREAD_PART)) {
+    return false
+  }
+  const expanded = shellWordPaths.spelling(word)
+  const segments = regex.split(PATH_BREAK, expanded)
+  let at = -1
+  for (let k = 0; k < segments.length && at < 0; k += 1) {
+    if (regex.test(GLOB_PART, segments[k])) {
+      at = k
+    }
+  }
+  if (at < 0) {
+    return false
+  }
+  const joined = segments.slice(0, at).join("/")
+  const fixed = joined != "" ? joined : (expanded.startsWith("/") ? "/" : ".")
+  const patterns = segments.slice(at).filter(segment => segment != "").map(segment => segment.toLowerCase())
+  let tests: regex.Regex[] = []
+  for (const pattern of patterns) {
+    const made = regex.built(`^${wildcardSource(pattern)}\$`, "")
+    if (made.kind != "made") {
+      globNotCompiled(word)
+      return false
+    }
+    tests.push(made.regex)
+  }
+  const ownHomeName = paths.basename("posix", envUtils.defaultMercuryHome().split("\\").join("/")).toLowerCase()
+  for (const folder of shellWordPaths.protectedPathForms(fixed, cwd)) {
+    const under = `${folder}/`
+    const candidates = regex.test(HOLDS_CONVENTIONAL_HOME, folder) ? homes.concat([under + ownHomeName]) : homes
+    for (const home of candidates) {
+      if (!home.startsWith(under)) {
+        continue
+      }
+      const below = regex.split(PATH_BREAK, home.slice(under.length))
+      if (patterns.length > below.length && !dotted) {
+        continue
+      }
+      let fits = true
+      for (let index = 0; index < below.length && index < patterns.length && fits; index += 1) {
+        fits = regex.test(tests[index], below[index]) && (dotted || dotLed(patterns[index]) || !below[index].startsWith("."))
+      }
+      if (!fits) {
+        continue
+      }
+      if (hidden || !below.slice(patterns.length).some(segment => segment.startsWith("."))) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function secretNameBehindUnread(word: string, homes: string[]): bool uses files, shell {
+  if (layers.wordKnown(word)) {
+    return false
+  }
+  const name = paths.basename("posix", word.split("\\").join("/"))
+  if (name == "" || !layers.wordKnown(name) || regex.test(GLOB_PART, name)) {
+    return false
+  }
+  return homes.some(home => shellWordPaths.mercurySecretPath(name, home) != null)
+}

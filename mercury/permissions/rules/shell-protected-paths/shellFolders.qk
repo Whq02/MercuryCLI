@@ -1,0 +1,425 @@
+const CD_PROGRAMS = ["cd", "chdir", "pushd", "set-location", "sl", "push-location"]
+const FOLDER_CAP = 16
+const ON_CONVENTIONAL_WAY = regex.compile("^(?:\\/(?:users|home)|[a-z]:\\/users|(?:\\/(?:users|home)\\/[^/]+|\\/root|[a-z]:\\/users\\/[^/]+)(?:\\/\\.mercury(?:\\/.*)?)?)\$", "")
+const SYSTEM_STORE_WAY = regex.compile("^\\/(?:private\\/)?(?:etc|library)(?:\\/|\$)", "")
+const DRIVE_PART = regex.compile("^[a-z]:\$", "i")
+const PATH_BREAK = regex.compile("[\\\\/]", "")
+const DOT_LED_BRACE = regex.compile("^\\{(?:[^}]*,)?\\.", "")
+const ENV_STANDING = regex.compile("%(?:USERPROFILE|HOME|MERCURY_CONFIG_DIR)%|\\\$env:(?:USERPROFILE|MERCURY_CONFIG_DIR)", "i")
+const UNSETTLED_TARGET = regex.compile("[\$`\\s]", "")
+const DRIVE_ROOTED = regex.compile("^[A-Za-z]:\\/", "")
+const UNCERTAIN_PLACE_WORDS = regex.compile("\\b(?:OLDPWD|DIRSTACK|CDPATH|trap)\\b", "")
+const UNCERTAIN_SYNTAX = regex.compile("(?:^|[\\s;|&{(])(?:function|export|declare|typeset|local|readonly|unset)(?=\$|[ \\t\\r\\n])|(?:^|[\\s;|&(])(?:HOME|PWD)\\+?=|[A-Za-z_][\\w.-]*\\s*\\(\\s*\\)|\\\$\\{[^}]*:?=", "")
+const UNCERTAIN_MOVE_WORD = regex.compile("[`\$*?[\\]{}\\\\<>()!'\"]", "")
+const PLAIN_SEP = regex.compile("^[ \\t]*(?:;|\\r?\\n)[ \\t]*", "")
+const AFTER_RETURN = regex.compile("^[ \\t]*(?:\$|;(?!;)|\\r?\\n|&&(?!&))", "")
+const PRINTF_ASSIGNS = regex.compile("^-[A-Za-z]*v", "")
+const SHELL_BUILTINS = [".", "alias", "autoload", "bg", "bind", "bindkey", "break", "builtin", "caller", "cd", "chdir", "command", "compgen", "complete", "compopt", "continue", "coproc", "declare", "dirs", "disable", "disown", "emulate", "enable", "eval", "exec", "exit", "export", "fc", "fg", "float", "functions", "getopts", "hash", "help", "history", "integer", "jobs", "kill", "let", "local", "logout", "mapfile", "noglob", "popd", "print", "pushd", "read", "readarray", "readonly", "rehash", "return", "set", "setopt", "shift", "shopt", "source", "suspend", "times", "trap", "type", "typeset", "ulimit", "umask", "unalias", "unfunction", "unhash", "unset", "unsetopt", "wait", "whence", "zmodload"]
+
+type FoldersReached = { folders: string[], lost: bool }
+
+type NamedFolders = { at: int, folders: string[] }
+
+let namedFolders: Map<string, NamedFolders> = new Map()
+
+door function namedFoldersKept(pattern: string): NamedFolders | null {
+  return namedFolders.get(pattern)
+}
+
+door function keepNamedFolders(pattern: string, kept: NamedFolders) {
+  if (namedFolders.size >= 32) {
+    namedFolders = new Map()
+  }
+  namedFolders.set(pattern, kept)
+}
+
+function onGuardedWay(folder: string, mercury: string[], home: string[]): bool uses files, shell {
+  const lower = unicodeNormalize.normalize(folder, "NFC").toLowerCase()
+  if (regex.test(ON_CONVENTIONAL_WAY, lower)) {
+    return true
+  }
+  if (mercury.some(way => way == lower || way.startsWith(`${lower}/`) || lower.startsWith(`${way}/`))) {
+    return true
+  }
+  if (home.some(way => way == lower || way.startsWith(`${lower}/`))) {
+    return true
+  }
+  return (home.some(way => lower.startsWith(`${way}/`)) || regex.test(SYSTEM_STORE_WAY, lower)) && shellWordPaths.credentialStorePath(folder, "/", null) != null
+}
+
+function foldersNamedBy(pattern: string): string[] uses files, shell, clock, random, screen {
+  const known = namedFoldersKept(pattern)
+  const now = clock.now()
+  if (known != null && now - known.at < 2000) {
+    return known.folders
+  }
+  const folders = foldersOnDisk(pattern)
+  keepNamedFolders(pattern, { at: now, folders })
+  return folders
+}
+
+function protectedFormsOf(path: string | null): string[] uses files, shell {
+  return path == null || path == "" ? [] : shellWordPaths.protectedPathForms(path, null)
+}
+
+function foldersOnDisk(pattern: string): string[] uses files, shell, clock, random, screen {
+  let mercury: string[] | null = null
+  let home: string[] = []
+  let parts = regex.split(PATH_BREAK, shellWordPaths.spelling(pattern)).filter(part => part != "")
+  let found: string[] = ["/"]
+  if (parts.length > 0 && regex.test(DRIVE_PART, parts[0])) {
+    found = [`${parts[0]}/`]
+    parts = parts.slice(1)
+  }
+  for (const part of parts) {
+    let next: string[] = []
+    for (const folder of found) {
+      if (!regex.test(storeHomes.GLOB_PART, part)) {
+        next.push(paths.join("posix", folder, part))
+        continue
+      }
+      const made = regex.built(`^${storeHomes.wildcardSource(part)}\$`, "")
+      if (made.kind != "made") {
+        storeHomes.globNotCompiled(part)
+        continue
+      }
+      if (regex.test(made.regex, "")) {
+        next.push(folder)
+      }
+      let names: string[] = []
+      try {
+        names = files.list(folder).map(entry => entry.name)
+      } catch (e: NotFound | Denied) {
+      }
+      const dotLed = part.startsWith(".") || regex.test(DOT_LED_BRACE, part)
+      const named = names.filter(name => regex.test(made.regex, name) && (dotLed || !name.startsWith(".")))
+      for (const name of named.length > 0 ? named : [part]) {
+        next.push(paths.join("posix", folder, name))
+      }
+    }
+    if (next.length > FOLDER_CAP) {
+      if (mercury == null) {
+        mercury = storeHomes.mercuryHomes().concat(protectedFormsOf(envUtils.getMercuryHome()))
+        const env = hostEnv.hostEnv()
+        home = protectedFormsOf(env.get("HOME")).concat(protectedFormsOf(env.get("USERPROFILE")), protectedFormsOf(filesPath.homedir()))
+      }
+      const ways: string[] = mercury == null ? [] : mercury
+      const guarded = next.filter(folder => onGuardedWay(folder, ways, home))
+      found = guarded.concat(next.filter(folder => !guarded.includes(folder)).slice(0, FOLDER_CAP))
+    } else {
+      found = next
+    }
+    if (found.length == 0) {
+      return []
+    }
+  }
+  return found.filter(canBeEntered)
+}
+
+function canBeEntered(path: string): bool uses files, shell {
+  const seen = files.stat(path) catch (e: NotFound | Denied) {
+    return false
+  }
+  if (seen.kind != "folder") {
+    return false
+  }
+  if (files.system() == "windows") {
+    return true
+  }
+  return seen.owner == shell.uid() ? (seen.mode & 0o100) != 0 : (seen.mode & 0o011) != 0
+}
+
+function insideGates(gates: int[][] | null, index: int): bool {
+  return (gates ?? []).some(gate => index >= gate[0] && index < gate[1])
+}
+
+function foldersAfter(read: reading.ShellRead, at: int, cwd: string): FoldersReached uses files, shell, clock, random, screen {
+  const reached = foldersRead(read, at, cwd)
+  if (at < 0 || at >= read.commands.length) {
+    return reached
+  }
+  const simple = read.commands[at]
+  const stands = simple.cwd
+  if (stands == null) {
+    return reached
+  }
+  let stayed: string[] = []
+  for (let index = at - 1; index >= 0; index -= 1) {
+    const turn = read.commands[index]
+    const move = layers.moveOf(turn.argv, turn.dialect)
+    const turnCwd = turn.cwd
+    if (move == null || !CD_PROGRAMS.includes(move.program) || turnCwd == null) {
+      continue
+    }
+    const operands = move.operands
+    const switched = commandForms.isCmdDriveSwitchCd(operands)
+    const target: string | null = switched ? operands[1] : (operands.length > 0 ? operands[0] : null)
+    let bare: string | null = null
+    if (target == null && turn.dialect == "powershell" && move.program != "pushd" && move.program != "push-location") {
+      bare = read.homes.length > 0 ? read.homes[read.homes.length - 1] : storeHomes.floorsWorld(turnCwd).home
+    }
+    if (bare == null && (target == null || target == "-" || !layers.wordKnown(target))) {
+      continue
+    }
+    const written = target ?? ""
+    const named = bare ?? layers.absolutePath(turn.dialect == "powershell" ? written.split("\\").join("/") : written, turnCwd, storeHomes.floorsWorld(turnCwd))
+    if (named == null || (stands != named && !stands.startsWith(`${named}/`))) {
+      continue
+    }
+    const gated = insideGates(simple.gates, index)
+    const ran = !turn.background && (turn.maybes ?? []).every(context => (simple.maybes ?? []).includes(context)) && (turn.gates ?? []).every(gate => (simple.gates ?? []).some(own => (own[0] == gate[0] && own[1] == gate[1]) || (index >= own[0] && index < own[1])))
+    const moved = bare == null && (gated || ((operands.length == 1 || switched) && (regex.test(storeHomes.GLOB_PART, named) ? foldersNamedBy(named).length > 0 : canBeEntered(named))))
+    if (ran && moved) {
+      continue
+    }
+    stayed.push(paths.join("posix", turnCwd, stands.slice(named.length)))
+    stayed.push(turnCwd)
+  }
+  let called: string[] = []
+  for (let index = 0; index < at; index += 1) {
+    const turn = read.commands[index]
+    if (turn.body == null && turn.argv.length > 0 && !called.includes(turn.argv[0])) {
+      called.push(turn.argv[0])
+    }
+  }
+  if (called.length > 0) {
+    for (let index = 0; index < at; index += 1) {
+      const turn = read.commands[index]
+      const body = turn.body
+      const turnCwd = turn.cwd
+      if (body == null || !called.includes(body) || turnCwd == null) {
+        continue
+      }
+      const move = layers.moveOf(turn.argv, turn.dialect)
+      if (move == null || !CD_PROGRAMS.includes(move.program) || move.operands.length == 0) {
+        continue
+      }
+      const target = move.operands[0]
+      if (target == "-" || !layers.wordKnown(target)) {
+        continue
+      }
+      const named = layers.absolutePath(target, turnCwd, storeHomes.floorsWorld(turnCwd))
+      if (named != null) {
+        stayed.push(named)
+      }
+    }
+  }
+  if (stayed.length == 0) {
+    return reached
+  }
+  let folders: string[] = []
+  for (const folder of reached.folders.concat(stayed)) {
+    if (!folders.includes(folder)) {
+      folders.push(folder)
+    }
+  }
+  return { folders, lost: reached.lost }
+}
+
+function foldersRead(read: reading.ShellRead, at: int, cwd: string): FoldersReached uses files, shell, clock, random, screen {
+  if (at < 0 || at >= read.commands.length) {
+    return { folders: [cwd], lost: false }
+  }
+  const simple = read.commands[at]
+  const simpleCwd = simple.cwd
+  if (simpleCwd != null) {
+    const envAt = regex.find(ENV_STANDING, simpleCwd, 0)
+    const standing = envAt != null ? shellWordPaths.spelling(simpleCwd.slice(envAt.start)) : simpleCwd
+    if (!regex.test(storeHomes.GLOB_PART, standing)) {
+      return { folders: [standing], lost: false }
+    }
+    return { folders: foldersNamedBy(standing).concat([standing]), lost: false }
+  }
+  for (let index = at - 1; index >= 0; index -= 1) {
+    const turn = read.commands[index]
+    const move = layers.moveOf(turn.argv, turn.dialect)
+    if (move == null || !CD_PROGRAMS.includes(move.program)) {
+      continue
+    }
+    const before = turn.cwd ?? cwd
+    let target: string | null = move.operands.length > 0 ? move.operands[0] : null
+    if (target == reading.UNREAD_PART) {
+      let fed: int[] = []
+      for (const group of turn.inner) {
+        fed = fed.concat(group)
+      }
+      const printed = fed.length == 1 ? scripts.printedBy(read.commands, fed[0]) : null
+      if (printed != null && printed.trim() != "") {
+        target = printed.trim()
+      }
+    }
+    if (target == null || target == "-" || target.includes(reading.UNREAD_PART) || regex.test(UNSETTLED_TARGET, shellWordPaths.spelling(target))) {
+      return { folders: [before], lost: true }
+    }
+    const spelled = shellWordPaths.spelling(target)
+    const placed = runtimeProtection.placedUnder(target, before)
+    const pattern = regex.test(DRIVE_ROOTED, spelled) ? spelled : (placed != target ? placed : filesPath.expandPath(spelled, before))
+    const named = regex.test(storeHomes.GLOB_PART, pattern) ? foldersNamedBy(pattern) : (canBeEntered(pattern) ? [pattern] : [])
+    const gated = insideGates(simple.gates, index)
+    let folders = named.slice(0)
+    if (!named.includes(pattern)) {
+      folders.push(pattern)
+    }
+    if (named.length == 0 && !gated) {
+      folders.push(before)
+    }
+    return { folders, lost: false }
+  }
+  return { folders: [cwd], lost: true }
+}
+
+function printfAssigns(argv: string[]): bool {
+  for (const word of argv.slice(1)) {
+    if (word == "--") {
+      return false
+    }
+    if (word == "-v" || regex.test(PRINTF_ASSIGNS, word)) {
+      return true
+    }
+  }
+  return false
+}
+
+function plainLiteralOperand(arg: string): bool {
+  if (arg == "" || regex.test(UNCERTAIN_MOVE_WORD, arg)) {
+    return false
+  }
+  return !(arg.startsWith("~") && arg != "~" && !arg.startsWith("~/"))
+}
+
+function plainMoveKind(turn: reading.ReadCommand): string {
+  const move = layers.moveOf(turn.argv, turn.dialect)
+  if (move == null) {
+    return ""
+  }
+  if ((turn.gates ?? []).length > 0 || (turn.maybes ?? []).length > 0 || turn.background || turn.stages.length > 0 || turn.substituted) {
+    return "uncertain"
+  }
+  if (turn.redirects.length > 0 || turn.env.length > 0) {
+    return "uncertain"
+  }
+  const raw = written.wordsAsWritten(turn)
+  if (raw == null || raw.length != turn.argv.length) {
+    return "uncertain"
+  }
+  const found = layers.layersOf(turn.argv, null).filter(layer => layer.program == move.program)
+  if (found.length == 0 || found[0].wrappers.length > 0 || found[0].argv.length != turn.argv.length) {
+    return "uncertain"
+  }
+  const head = raw[0]
+  if (head == "cd") {
+    if (raw.length != 2) {
+      return "uncertain"
+    }
+    if (raw[1] == "-") {
+      return "cd-return"
+    }
+    return raw[1].startsWith("-") || !plainLiteralOperand(raw[1]) ? "uncertain" : "cd-entry"
+  }
+  if (head == "pushd") {
+    if (raw.length != 2 || raw[1].startsWith("-") || raw[1].startsWith("+") || !plainLiteralOperand(raw[1])) {
+      return "uncertain"
+    }
+    return "pushd-entry"
+  }
+  if (head == "popd") {
+    return raw.length == 1 ? "popd-return" : "uncertain"
+  }
+  return "uncertain"
+}
+
+function startsWithReturnPair(text: string, prevText: string, turnText: string): bool {
+  const start = text.length - text.trimStart().length
+  if (!text.startsWith(prevText, start)) {
+    return false
+  }
+  const afterPrev = start + prevText.length
+  const sep = regex.find(PLAIN_SEP, text.slice(afterPrev), 0)
+  if (sep == null) {
+    return false
+  }
+  const turnAt = afterPrev + sep.end
+  return text.startsWith(turnText, turnAt) && regex.test(AFTER_RETURN, text.slice(turnAt + turnText.length))
+}
+
+function placesCertain(read: reading.ShellRead, text: string): bool {
+  if (regex.test(UNCERTAIN_PLACE_WORDS, text) || regex.test(UNCERTAIN_SYNTAX, text) || read.exported.size > 0) {
+    return false
+  }
+  let prevKind = ""
+  let prevText = ""
+  for (let at = 0; at < read.commands.length; at += 1) {
+    const turn = read.commands[at]
+    if (turn.body != null) {
+      return false
+    }
+    const kind = plainMoveKind(turn)
+    if (kind == "uncertain") {
+      return false
+    }
+    if (kind != "") {
+      if (kind == "cd-return" || kind == "popd-return") {
+        const expected = kind == "cd-return" ? "cd-entry" : "pushd-entry"
+        if (at != 1 || prevKind != expected || !startsWithReturnPair(text, prevText, turn.text)) {
+          return false
+        }
+        prevKind = ""
+        prevText = ""
+      } else {
+        prevKind = kind
+        prevText = turn.text
+      }
+      continue
+    }
+    prevKind = ""
+    prevText = ""
+    if (turn.argv.length == 0) {
+      continue
+    }
+    const head = turn.argv[0]
+    if (!layers.wordKnown(head) || head.startsWith("\$")) {
+      return false
+    }
+    for (const layer of layers.layersOf(turn.argv, null)) {
+      if (SHELL_BUILTINS.includes(layer.program) || (layer.program == "printf" && printfAssigns(layer.argv))) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function oldFolderPlaces(read: reading.ShellRead, text: string, cwd: string | null, home: string | null, extra: string[]): string[] uses files, shell {
+  const back = oldFolder.oldFolderReturn(read.commands, text)
+  if (back == null) {
+    return []
+  }
+  let out: string[] = []
+  if (cwd != null && cwd != "") {
+    out.push(cwd)
+  }
+  const writtenWords = back.written
+  if (writtenWords != null) {
+    for (const folder of [home ?? ""].concat(extra)) {
+      if (folder != "" && !out.includes(folder)) {
+        out.push(folder)
+      }
+    }
+    for (const word of writtenWords) {
+      if (word == "" || word.includes(reading.UNREAD_PART) || filesPath.hasNulByte(word)) {
+        continue
+      }
+      const folder = filesPath.expandPath(shellWordPaths.spelling(word), cwd ?? home ?? "/")
+      if (folder != "" && !out.includes(folder)) {
+        out.push(folder)
+      }
+    }
+  }
+  for (const one of read.commands) {
+    const folder = one.cwd
+    if (folder != null && folder != "" && !out.includes(folder)) {
+      out.push(folder)
+    }
+  }
+  return out.slice(0, 8)
+}

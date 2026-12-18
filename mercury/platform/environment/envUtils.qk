@@ -30,3 +30,27 @@ function getMercuryHome(): string | null uses files, shell {
 function defaultMercuryHome(): string uses files, shell {
   return paths.join(filesPath.style(), filesPath.homedir(), ".mercury")
 }
+
+let authScope = ""
+
+door function getAuthScope(): string | null {
+  return authScope == "" ? null : authScope
+}
+
+door function setAuthScope(dir: string) {
+  authScope = dir
+}
+
+door function clearAuthScope() {
+  authScope = ""
+}
+
+function rawConfigHomePinSpelling(): string | null uses shell {
+  const named = flagRegistry.flagEnv("MERCURY_CONFIG_DIR") ?? ""
+  const raw = named != "" ? named : (flagRegistry.flagEnv("MERCURY_HOME") ?? "")
+  return raw == "" ? null : unicodeNormalize.normalize(raw, "NFC")
+}
+
+function getAuthConfigHomeDir(): string uses files, shell {
+  return getAuthScope() ?? getMercuryHome() ?? ""
+}

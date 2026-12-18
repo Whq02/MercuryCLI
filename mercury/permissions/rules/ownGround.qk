@@ -152,3 +152,63 @@ function made(folder: string) uses files {
     return
   }
 }
+
+const OWN_GROUND_VERBS = ["mkdir", "rmdir", "touch", "rm", "mv", "cp"]
+const DIGITS = regex.compile("^\\d+\$", "")
+
+type CreationSnapshot = { cwd: string, targets: string[] }
+
+function isOwnGround(path: string, cwd: string): bool uses files, shell, random {
+  return ownGroundCategory(canonical(path, cwd)) != null
+}
+
+function ownGroundCommand(command: reading.SimpleCommand, cwd: string): bool uses files, shell, random {
+  if (command.argv.length == 0 || !OWN_GROUND_VERBS.includes(command.argv[0])) {
+    return false
+  }
+  const operands = pathOperands(command.argv.slice(1))
+  if (operands.length == 0) {
+    return false
+  }
+  if (command.redirects.some(redirect => redirect.op != "<" && !regex.test(DIGITS, redirect.target) && !isOwnGround(redirect.target, cwd))) {
+    return false
+  }
+  return operands.every(operand => isOwnGround(operand, cwd))
+}
+
+function snapshotCreations(command: string, cwd: string): CreationSnapshot uses files, random {
+  let snapshot: CreationSnapshot = { cwd, targets: [] }
+  const parsed = bashAst.preparedSecurityParse(command)
+  if (parsed.kind != "simple") {
+    return snapshot
+  }
+  const system = filesPath.style()
+  let current: string | null = cwd
+  for (const simple of parsed.commands) {
+    const name = simple.argv.length > 0 ? simple.argv[0] : ""
+    const operands = pathOperands(simple.argv.slice(1))
+    if (name == "cd" || name == "pushd" || name == "popd") {
+      const here = current
+      current = name == "cd" && operands.length == 1 && here != null && !operands[0].startsWith("~") && !operands[0].includes("\$") ? paths.join(system, here, operands[0]) : null
+      continue
+    }
+    const here = current
+    if (name != "mkdir" || here == null) {
+      continue
+    }
+    for (const operand of operands) {
+      const created = topmostMissing(paths.join(system, here, operand))
+      if (created != null) {
+        snapshot.targets.push(created)
+      }
+    }
+  }
+  return snapshot
+}
+
+function settleCreations(snapshot: CreationSnapshot, exitCode: int | null) uses files, shell, random {
+  if (exitCode != 0 || snapshot.targets.length == 0) {
+    return
+  }
+  recordCreatedPaths(snapshot.targets.filter(target => fsOperations.exists(target)), snapshot.cwd)
+}
