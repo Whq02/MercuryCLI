@@ -117,7 +117,8 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - the usage card per provider · /usage · screen/settings/usage · differs: Anthropic, OpenAI, xAI, Meta, OrcaRouter as today's; OpenRouter, Gemini, Hugging Face, Local, Moonshot, MiniMax, Zen, Z.AI cards missing
 - JevEval · ToolSearch "select:JevEval" with JEV on in /jev and a TypeSafe or OpenRouter key · tools/jev-eval · equal (d1e2feb6, 8 calls, the requests byte for byte)
 - Journal · memory.journal on in settings, then a model's call · tools/journal, sessions/mneme/journal · equal (3 calls, and the entry written to the journal at session end); the handoff ask's journal line not seen
-- Copyedit, AskAdvisor, PowerShell · gated in today's (local engine, advisor, Windows) · missing
+- Copyedit, AskAdvisor · gated in today's (local engine, advisor) · missing
+- PowerShell · a model's call on Windows with no bash, or MERCURY_USE_POWERSHELL_TOOL · tools/powershell · not seen (no Windows box and no pwsh here; ported whole from today's)
 - (the models lanes keep one line a provider: equal, or what differs; fold it in here)
 - an MCP server over HTTP or SSE · `"type": "http"` or `"sse"` in .mcp.json, or `--mcp` · integrations/mcp/mcpHttp.qk, client/mcpSse.qk · equal (189d3bc2: tool calls and the HTTP wire, on the SDK's streamable HTTP server and an SSE server)
 - a server's tools, prompts or resources changing while connected · its list_changed notice · integrations/mcp/mcpClient.qk · not seen

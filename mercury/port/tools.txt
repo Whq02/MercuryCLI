@@ -495,3 +495,18 @@ src/tools/kit/meta/journal.ts -> mercury/tools/kit/meta/metaJournal.qk
 src/tools/lsp/mercury-ops/pythonRefactor.ts -> mercury/tools/lsp/mercury-ops/pythonRefactor.qk
 src/tools/lsp/mercury-ops/refactorSyntax.ts -> mercury/tools/lsp/mercury-ops/refactorSyntax.qk
 src/tools/lsp/mercury-ops/fixDiagnostic.ts -> not needed: no tool reaches it in today's (lspEngineOperation never names fixDiagnostic)
+src/tools/powershell/PowerShellTool.ts -> mercury/tools/powershell/PowerShellTool.qk
+src/tools/powershell/call.ts -> mercury/tools/powershell/powershellCall.qk (the pull request link note waits for the session's link to a pull request, as Bash's does)
+src/tools/powershell/commandSemantics.ts -> mercury/tools/powershell/powershellCommandSemantics.qk
+src/tools/powershell/commonParameters.ts -> mercury/platform/shell/powershell/commonParameters.qk (folded)
+src/tools/powershell/readOnlyValidation.ts -> mercury/platform/shell/powershell/powershellReadOnlyValidation.qk (folded)
+src/tools/powershell/constrainedLanguageTypes.ts -> mercury/tools/powershell/constrainedLanguageTypes.qk
+src/tools/powershell/gitSafety.ts -> mercury/tools/powershell/powershellGitSafety.qk
+src/tools/powershell/modeValidation.ts -> mercury/tools/powershell/powershellModeValidation.qk
+src/tools/powershell/pathValidation.ts -> mercury/tools/powershell/powershellPathValidation.qk
+src/tools/powershell/powershellPermissions.ts -> mercury/tools/powershell/powershellPermissions.qk
+src/tools/powershell/powershellSecurity.ts -> mercury/tools/powershell/powershellSecurity.qk
+src/tools/powershell/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/meta/powershell.ts -> mercury/tools/kit/meta/metaPowerShell.qk
+src/tools/kit/names/powershell.ts -> mercury/tools/powershell/PowerShellTool.qk (folded)
+src/tools/kit/shellTools.ts -> mercury/tools/kit/shellTools.qk
