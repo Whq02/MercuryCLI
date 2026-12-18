@@ -68,14 +68,62 @@ function relativeToCwd(cwd: string, filePath: string): string {
   return rest.startsWith("/") || rest.startsWith("\\") ? rest.slice(1, rest.length) : rest
 }
 
+type ManagedPolicyWarning = { issue: string, fix: string }
+
+const CUSTOMIZATION_SURFACES = ["skills", "agents", "hooks", "mcp"]
+
+function jsType(value: json.Value): string {
+  if (typeof value == "string") {
+    return "string"
+  }
+  if (typeof value == "number") {
+    return "number"
+  }
+  if (value != null && value.kind == "decimal") {
+    return "number"
+  }
+  return "object"
+}
+
+function managedPolicyWarnings(policy: string): ManagedPolicyWarning[] uses files {
+  let raw = ""
+  try {
+    raw = files.read(policy)
+  } catch (e: files.NotFound) {
+    return []
+  } catch (e: files.Denied) {
+    return [{ issue: "managed-settings.json could not be read (EACCES).", fix: `The managed policy at ${policy} exists but is unreadable, so none of its settings apply. Check its permissions and file type.` }]
+  }
+  const parsed = json.parse(raw) catch (e) {
+    throw new Error(`${e}`)
+  }
+  const value = json.field(json.field(parsed, "extensions"), "exclusive")
+  const known = CUSTOMIZATION_SURFACES.join(", ")
+  if (value == null || typeof value == "boolean") {
+    return []
+  }
+  if (!Array.isArray(value)) {
+    return [{ issue: `managed-settings.json: extensions.exclusive has an invalid value of type ${jsType(value)}.`, fix: `The value reads as a full lock \u{2014} every customization surface is restricted to extensions. Acceptable forms: true, or an array of surface names (${known}).` }]
+  }
+  let unrecognised: string[] = []
+  for (const entry of value) {
+    if (typeof entry == "string" && !CUSTOMIZATION_SURFACES.includes(entry)) {
+      unrecognised.push(entry)
+    }
+  }
+  if (unrecognised.length > 0) {
+    return [{ issue: `managed-settings.json: extensions.exclusive contains ${unrecognised.length} unrecognised surface name(s): ${unrecognised.join(", ")}.`, fix: `Unrecognised names are ignored for forwards compatibility. Known surfaces for this version: ${known}. Either remove them, or this client is older than the settings intended.` }]
+  }
+  return []
+}
+
 function managedPolicy(): healthReport.CheckResult uses files, shell {
   const policy = paths.join(filesPath.style(), managedPath.getManagedFilePath(), "managed-settings.json")
-  try {
-    files.stat(policy)
-    return { status: "ok", evidence: `managed policy at ${policy} read clean` }
-  } catch {
-    return { status: "info", evidence: `no managed policy (nothing at ${policy})` }
+  const warnings = managedPolicyWarnings(policy)
+  if (warnings.length > 0) {
+    return { status: "warn", evidence: warnings.map(w => w.issue).join(" \u{b7} "), fix: warnings.map(w => w.fix).join("\n") }
   }
+  return fsOperations.exists(policy) ? { status: "ok", evidence: `managed policy at ${policy} read clean` } : { status: "info", evidence: `no managed policy (nothing at ${policy})` }
 }
 
 function settingsRow(): healthReport.CheckResult uses files, shell {
