@@ -81,7 +81,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - a Groq rate limit or a blocked key · a 429 or 403 from Groq · models/roads/groq · equal (a32e671a)
 - a GPT usage limit · a 429 usage_limit_reached · engine/requests/withRetry · equal (a0d29aac)
 - a crewmate's StructuredOutput sent strict to Claude · a crewmate with a structured contract · models/roads/anthropic/strictTools · not seen (the crew sets dialog.Request.strictTool)
-- a Gemini turn on a key · --model gemini-4-argon · families/geminifamily, wires/generatecontent · differs: argon now goes to gemini-4-carbon as today's, but the body is not today's yet (one merged user content, deferred tools, the session's place, the list read first)
+- a Gemini turn on a key · --model gemini-4-argon · families/geminifamily, wires/generatecontent · equal off Google's base (the list read, argon routed to gemini-4-carbon, one merged content, ten tools, the systemInstruction); the interactions road on Google's own base not seen
 - OpenRouter models · /model, type openrouter · models/roads/openrouter/openrouterCatalogue · differs: the effort row (05b0bb17); rows and heading equal
 - Gemini models with an API key · /model with GEMINI_API_KEY · models/roads/gemini/geminiCatalogue · differs: the effort row (5bce3b3d); rows equal
 - Kilo Gateway and Qwen Portal sign-ins · /logins compat/kilo, /logins compat/qwen-portal · models/sign-in/slot · equal (card, code, receipt and the stored facts, against a stand-in)

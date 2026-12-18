@@ -34,6 +34,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     account = id
   }
   if (target.family == "gemini") {
+    catalogueOnDemand.readCatalogueIfPending("gemini", false) catch { }
     target = geminiKeyTarget(target, clock.now())
   }
   if (target.family == "bedrock") {
