@@ -606,3 +606,4 @@ src/tools/mcp/absentToolShim.ts -> not needed: the screen draws a call by its na
 src/tools/copyedit/engines/table.ts -> mercury/tools/copyedit/engines/copyeditTable.qk
 src/tools/copyedit/engines/local/recipes.ts -> mercury/tools/copyedit/engines/local/copyeditRecipes.qk
 src/tools/copyedit/engine.ts -> mercury/tools/copyedit/copyeditEngine.qk (the engine's rewrite and close are the local host's own functions)
+src/tools/computer/screenMap.ts -> mercury/tools/computer/screenMap.qk
