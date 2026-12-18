@@ -6,8 +6,13 @@ function interfaceChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("iface-voice", "Voice input", "integrations/voice/voiceReadiness.ts"),
     healthReport.waitsFor("iface-computer-use", "Computer use", "integrations/computer-use/computerUseReadiness.ts"),
     healthReport.waitsFor("iface-samples", "Samples", "integrations/samples/samplesState.ts"),
-    healthReport.waitsFor("iface-ocr", "OCR", "tools/kit/ocr.ts"),
+    { id: "iface-ocr", label: "OCR", depth: "fast", probe: "configuration", run: () => ocrReadiness() },
     { id: "iface-image-processor", label: "Image processor", run: () => ({ status: "ok", evidence: "native image processor \u{2014} in the binary: PNG, GIF, BMP and JPEG decoded, PNG and JPEG written; WebP not built yet" }) },
     healthReport.waitsFor("iface-shell-engine", "Shell engine", "platform/shell/engineSession.ts"),
   ]
+}
+
+function ocrReadiness(): healthReport.CheckResult uses files, shell {
+  const engine = ocr.resolveOcrEngine()
+  return engine.kind == "unavailable" ? { status: "info", evidence: `unavailable \u{2014} ${engine.message}`, fix: engine.message } : { status: "ok", evidence: engine.name, detail: `Languages: ${engine.languages.join(", ")}` }
 }
