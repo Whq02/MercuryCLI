@@ -54,7 +54,7 @@ function sessionAlive(w: sessionShapes.World, h: int, session: string): bool {
   return cdpPage.pageOfSession(w, h, session) >= 0
 }
 
-function event(mut w: sessionShapes.World, h: int, method: string, session: string, params: json.Value) uses files, network, shell, clock, random {
+function event(mut w: sessionShapes.World, h: int, method: string, session: string, params: json.Value) uses files, network, shell, clock, random, secrets {
   if (session == "") {
     browserEvent(w, h, method, params)
     return
@@ -86,6 +86,9 @@ function event(mut w: sessionShapes.World, h: int, method: string, session: stri
     finished = requestOf(w, h, p, cdp.text(params, "requestId"))
   }
   cdpPage.applyEvent(w, h, p, method, session, params)
+  if (method == "Page.fileChooserOpened") {
+    w.holds[h].pages[p].chooser = params
+  }
   browserEmulation.challenged(w, h, p, method, params)
   listenProtocol(w, h, p, method, params)
   if (w.holds[h].downloads == null && (method == "Browser.downloadWillBegin" || method == "Browser.downloadProgress")) {
@@ -115,7 +118,7 @@ function requestOf(w: sessionShapes.World, h: int, p: int, id: string): sessionS
   return w.holds[h].pages[p].requests[at]
 }
 
-function redirected(mut w: sessionShapes.World, h: int, p: int, params: json.Value) uses files, network, shell, clock, random {
+function redirected(mut w: sessionShapes.World, h: int, p: int, params: json.Value) uses files, network, shell, clock, random, secrets {
   const before = requestOf(w, h, p, cdp.text(params, "requestId"))
   if (before == null) {
     return
@@ -154,7 +157,7 @@ function settleFrame(mut w: sessionShapes.World, h: int, p: int) {
   w.holds[h].pages[p].wiring.navWatch.frames = frames > 0 ? frames - 1 : 0
 }
 
-function browserEvent(mut w: sessionShapes.World, h: int, method: string, params: json.Value) uses files, network, shell, clock, random {
+function browserEvent(mut w: sessionShapes.World, h: int, method: string, params: json.Value) uses files, network, shell, clock, random, secrets {
   switch (method) {
     case "Target.attachedToTarget": {
       births.pageAttached(w, h, params)
@@ -180,7 +183,7 @@ function browserEvent(mut w: sessionShapes.World, h: int, method: string, params
   }
 }
 
-function pageClosed(mut w: sessionShapes.World, h: int, target: string) uses files, network, shell, clock, random {
+function pageClosed(mut w: sessionShapes.World, h: int, target: string) uses files, network, shell, clock, random, secrets {
   const p = cdpPage.pageAt(w, h, target)
   if (p < 0) {
     return
@@ -210,7 +213,7 @@ function crashed(mut w: sessionShapes.World, h: int, p: int) uses clock {
   }
 }
 
-function answered(mut w: sessionShapes.World, h: int, id: int, response: json.Value) uses files, network, shell, clock, random {
+function answered(mut w: sessionShapes.World, h: int, id: int, response: json.Value) uses files, network, shell, clock, random, secrets {
   for (let i = 0; i < w.holds[h].waits.length; i += 1) {
     if (w.holds[h].waits[i].id == id) {
       const wait = w.holds[h].waits[i]
@@ -246,7 +249,7 @@ function waitFor(mut w: sessionShapes.World, h: int, id: int, kind: string, targ
   w.holds[h].waits.push({ id, kind, target, session })
 }
 
-function disconnected(mut w: sessionShapes.World, h: int) uses files, network, shell, clock, random {
+function disconnected(mut w: sessionShapes.World, h: int) uses files, network, shell, clock, random, secrets {
   owners.holdGone(w, h, prompts.BROWSER_EXITED)
 }
 
@@ -292,7 +295,7 @@ function docType(w: sessionShapes.World, h: int, p: int, url: string): string | 
   return null
 }
 
-function listenPage(mut w: sessionShapes.World, h: int, p: int, t: int, method: string, session: string, params: json.Value, navigated: bool, failed: sessionShapes.Request | null, finished: sessionShapes.Request | null) uses files, network, shell, clock, random {
+function listenPage(mut w: sessionShapes.World, h: int, p: int, t: int, method: string, session: string, params: json.Value, navigated: bool, failed: sessionShapes.Request | null, finished: sessionShapes.Request | null) uses files, network, shell, clock, random, secrets {
   if (navigated) {
     framenavigated(w, h, p, t)
   }
@@ -362,7 +365,7 @@ function listenPage(mut w: sessionShapes.World, h: int, p: int, t: int, method: 
   }
 }
 
-function framenavigated(mut w: sessionShapes.World, h: int, p: int, t: int) uses clock, network, random {
+function framenavigated(mut w: sessionShapes.World, h: int, p: int, t: int) uses clock, network, random, secrets {
   forgetClicked(w, t)
   w.holds[h].pages[p].wiring.navWatch.frames = 0
   w.holds[h].pages[p].wiring.nav.seq += 1
@@ -411,7 +414,7 @@ function said(mut w: sessionShapes.World, h: int, p: int, kind: string, text: st
   }
 }
 
-function consoleCalled(mut w: sessionShapes.World, h: int, p: int, params: json.Value) uses clock, network, random {
+function consoleCalled(mut w: sessionShapes.World, h: int, p: int, params: json.Value) uses clock, network, random, secrets {
   const called = cdp.text(params, "type")
   const kind = called == "warning" ? "warn" : called
   const args = cdp.list(params, "args")
@@ -632,7 +635,7 @@ function listenDownloads(mut w: sessionShapes.World, h: int, p: int, method: str
   }
 }
 
-function downloadBegan(mut w: sessionShapes.World, h: int, params: json.Value) uses files, network, shell, clock, random {
+function downloadBegan(mut w: sessionShapes.World, h: int, params: json.Value) uses files, network, shell, clock, random, secrets {
   const frame = cdp.text(params, "frameId")
   const guid = cdp.text(params, "guid")
   let tab = -1
@@ -668,6 +671,7 @@ function downloadBegan(mut w: sessionShapes.World, h: int, params: json.Value) u
     }
     return
   }
+  scratchpad.ensureScratchpadDir(downloads.agent == "" ? null : downloads.agent)
   browserTransfers.makeFolders(downloads.home)
   let notice = downloadNotice(w, h, page, params)
   const id = browserTransfers.beginTransfer(w, guid, w.tabs[actor].tab, notice.url, notice.filename, notice.type, downloads.home)
@@ -678,7 +682,7 @@ function downloadBegan(mut w: sessionShapes.World, h: int, params: json.Value) u
   w.holds[h].pages[page].wiring.downloads.late.push({ transfer: id, words: "" })
 }
 
-function downloadMoved(mut w: sessionShapes.World, h: int, params: json.Value) uses files, network, shell, clock, random {
+function downloadMoved(mut w: sessionShapes.World, h: int, params: json.Value) uses files, network, shell, clock, random, secrets {
   const guid = cdp.text(params, "guid")
   const state = cdp.text(params, "state")
   const downloads = w.holds[h].downloads

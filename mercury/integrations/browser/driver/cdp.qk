@@ -13,7 +13,7 @@ function hold(w: sessionShapes.World, id: int): int {
   return -1
 }
 
-function post(mut w: sessionShapes.World, h: int, session: string, method: string, params: string): int uses network, random {
+function post(mut w: sessionShapes.World, h: int, session: string, method: string, params: string): int uses network, random, secrets {
   const id = w.holds[h].seq
   w.holds[h].seq += 1
   if (!w.holds[h].connected) {
@@ -29,11 +29,11 @@ function post(mut w: sessionShapes.World, h: int, session: string, method: strin
   return id
 }
 
-function call(mut w: sessionShapes.World, h: int, session: string, method: string, params: string): json.Value uses files, network, shell, clock, random fails Protocol | Halted {
+function call(mut w: sessionShapes.World, h: int, session: string, method: string, params: string): json.Value uses files, network, shell, clock, random, secrets fails Protocol | Halted {
   return callWithin(w, h, session, method, params, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS)
 }
 
-function callWithin(mut w: sessionShapes.World, h: int, session: string, method: string, params: string, limitMs: int): json.Value uses files, network, shell, clock, random fails Protocol | Halted {
+function callWithin(mut w: sessionShapes.World, h: int, session: string, method: string, params: string, limitMs: int): json.Value uses files, network, shell, clock, random, secrets fails Protocol | Halted {
   if (h < 0 || h >= w.holds.length || !w.holds[h].connected) {
     fail Protocol { method, message: `Protocol error (${method}): Connection closed.` }
   }
@@ -72,7 +72,7 @@ function callWithin(mut w: sessionShapes.World, h: int, session: string, method:
 
 type Soft = { got: json.Value, abandoned: bool }
 
-function callSoft(mut w: sessionShapes.World, h: int, session: string, method: string, params: string, soft: int, target: string): Soft uses files, network, shell, clock, random fails Protocol | Halted {
+function callSoft(mut w: sessionShapes.World, h: int, session: string, method: string, params: string, soft: int, target: string): Soft uses files, network, shell, clock, random, secrets fails Protocol | Halted {
   if (h < 0 || h >= w.holds.length || !w.holds[h].connected) {
     fail Protocol { method, message: `Protocol error (${method}): Connection closed.` }
   }
@@ -118,11 +118,11 @@ function callSoft(mut w: sessionShapes.World, h: int, session: string, method: s
   return { got: null, abandoned: false }
 }
 
-function pump(mut w: sessionShapes.World, h: int, until: int) uses files, network, shell, clock, random {
+function pump(mut w: sessionShapes.World, h: int, until: int) uses files, network, shell, clock, random, secrets {
   pumpFor(w, h, until, -1)
 }
 
-function pumpFor(mut w: sessionShapes.World, h: int, until: int, awaited: int): json.Value uses files, network, shell, clock, random {
+function pumpFor(mut w: sessionShapes.World, h: int, until: int, awaited: int): json.Value uses files, network, shell, clock, random, secrets {
   const holdId = w.holds[h].id
   let wire = w.holds[h].wire
   const messages = cdpSocket.poll(wire, until)

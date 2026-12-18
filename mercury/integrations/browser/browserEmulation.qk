@@ -755,7 +755,7 @@ function browserWords(message: string): string {
   return regex.replace(PROTOCOL_PREFIX, message, "")
 }
 
-function present(mut w: sessionShapes.World, h: int, p: int, environment: sessionShapes.Environment) uses network, random {
+function present(mut w: sessionShapes.World, h: int, p: int, environment: sessionShapes.Environment) uses network, random, secrets {
   w.holds[h].pages[p].kit.presented = { identity: environment.identity, languages: environment.languages, timeZone: environment.timezone, locale: environment.locale, headers: environment.headers, touch: environment.viewport.hasTouch }
   births.presentToFrames(w, h, p)
 }
@@ -784,7 +784,7 @@ function ignorable(message: string): bool {
   return message.includes("Target closed") || message.includes("Session closed") || message.includes("Connection closed")
 }
 
-function applyToFrames(mut w: sessionShapes.World, h: int, p: int, method: string, params: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function applyToFrames(mut w: sessionShapes.World, h: int, p: int, method: string, params: string) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   for (const session of sessions(w, h, p)) {
     try {
       cdp.call(w, h, session, method, params)
@@ -796,7 +796,7 @@ function applyToFrames(mut w: sessionShapes.World, h: int, p: int, method: strin
   }
 }
 
-function frameJoined(mut w: sessionShapes.World, h: int, p: int, session: string) uses network, random {
+function frameJoined(mut w: sessionShapes.World, h: int, p: int, session: string) uses network, random, secrets {
   const headers = w.holds[h].pages[p].extraHeaders
   if (headers != null) {
     cdp.post(w, h, session, "Network.setExtraHTTPHeaders", `{"headers":${headersJson(headers)}}`)
@@ -807,7 +807,7 @@ function frameJoined(mut w: sessionShapes.World, h: int, p: int, session: string
   }
 }
 
-function setViewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShapes.Viewport): bool uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function setViewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShapes.Viewport): bool uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const session = w.holds[h].pages[p].session
   const orientation = v.isLandscape ? `{"angle":90,"type":"landscapePrimary"}` : `{"angle":0,"type":"portraitPrimary"}`
   const scale = v.deviceScaleFactor == 0.0 ? "1" : cdp.floatText(v.deviceScaleFactor)
@@ -826,11 +826,11 @@ function setViewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShape
   return reload
 }
 
-function setGrant(mut w: sessionShapes.World, h: int, origin: string, state: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function setGrant(mut w: sessionShapes.World, h: int, origin: string, state: string) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   cdp.call(w, h, "", "Browser.setPermission", `{"origin":${cdp.quote(origin)},"permission":{"name":"geolocation"},"setting":${cdp.quote(state)}}`)
 }
 
-function grantLocation(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function grantLocation(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const origin = owners.originOf(w.holds[h].pages[p].url)
   let state = stateOf(w, h, p)
   if (!origin.startsWith("http") || state.grants.includes(origin)) {
@@ -862,7 +862,7 @@ function grantLocation(mut w: sessionShapes.World, h: int, p: int) uses files, n
   w.holds[h].pages[p].emulation = state
 }
 
-function releaseLocation(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function releaseLocation(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const target = w.holds[h].pages[p].target
   let state = stateOf(w, h, p)
   let kept: string[] = []
@@ -903,7 +903,7 @@ function releaseLocation(mut w: sessionShapes.World, h: int, p: int) uses files,
   w.holds[h].pages[p].emulation = state
 }
 
-function regrant(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+function regrant(mut w: sessionShapes.World, h: int, p: int) uses network, random, secrets {
   const held = w.holds[h].pages[p].emulation
   if (held == null || !held.regrant) {
     return
@@ -959,7 +959,7 @@ function grantRefused(mut w: sessionShapes.World, h: int, p: int, origin: string
   w.holds[h].pages[p].emulation = state
 }
 
-function closed(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+function closed(mut w: sessionShapes.World, h: int, p: int) uses network, random, secrets {
   const held = w.holds[h].pages[p].emulation
   if (held == null || !held.regrant) {
     return
@@ -988,14 +988,20 @@ function closed(mut w: sessionShapes.World, h: int, p: int) uses network, random
   w.holds[h].pages[p].emulation = state
 }
 
-function authAnswer(mut w: sessionShapes.World, h: int, p: int, requestId: string, challenge: json.Value): string {
+type AuthReply = { answer: string, held: string, ref: string, username: string }
+
+function cancelled(): AuthReply {
+  return { answer: `{"response":"CancelAuth"}`, held: "", ref: "", username: "" }
+}
+
+function authAnswer(mut w: sessionShapes.World, h: int, p: int, requestId: string, challenge: json.Value): AuthReply uses files, shell, clock, secrets {
   let state = stateOf(w, h, p)
   const held = state.credentials
   if (held == null || cdp.text(challenge, "source") == "Proxy" || owners.originOf(cdp.text(challenge, "origin")) != held.origin) {
-    return `{"response":"CancelAuth"}`
+    return cancelled()
   }
   if (state.answered.includes(requestId)) {
-    return `{"response":"CancelAuth"}`
+    return cancelled()
   }
   state.answered.push(requestId)
   if (state.answered.length > 256) {
@@ -1003,13 +1009,18 @@ function authAnswer(mut w: sessionShapes.World, h: int, p: int, requestId: strin
   }
   let password = held.password ?? ""
   if (held.password == null) {
-    const resolved = browserSecrets.resolveBrowserSecret(held.secret ?? "", held.origin) catch {
-      w.holds[h].pages[p].emulation = state
-      return `{"response":"CancelAuth"}`
-    }
+    const ref = held.secret ?? ""
+    const resolved = browserSecrets.resolveBrowserSecret(ref, held.origin)
     if (resolved.state != "ok") {
       w.holds[h].pages[p].emulation = state
-      return `{"response":"CancelAuth"}`
+      return cancelled()
+    }
+    if (resolved.source != "file") {
+      if (!state.usedFor.includes(held.origin)) {
+        state.usedFor.push(held.origin)
+      }
+      w.holds[h].pages[p].emulation = state
+      return { answer: "", held: resolved.source, ref, username: held.username }
     }
     password = resolved.value
   }
@@ -1017,10 +1028,10 @@ function authAnswer(mut w: sessionShapes.World, h: int, p: int, requestId: strin
     state.usedFor.push(held.origin)
   }
   w.holds[h].pages[p].emulation = state
-  return `{"response":"ProvideCredentials","username":${cdp.quote(held.username)},"password":${cdp.quote(password)}}`
+  return { answer: `{"response":"ProvideCredentials","username":${cdp.quote(held.username)},"password":${cdp.quote(password)}}`, held: "", ref: "", username: held.username }
 }
 
-function challenged(mut w: sessionShapes.World, h: int, p: int, method: string, params: json.Value) uses network, random {
+function challenged(mut w: sessionShapes.World, h: int, p: int, method: string, params: json.Value) uses files, network, shell, clock, random, secrets {
   const state = w.holds[h].pages[p].emulation
   if (state == null || !state.answering) {
     return
@@ -1052,7 +1063,7 @@ function challenged(mut w: sessionShapes.World, h: int, p: int, method: string, 
     case "Fetch.authRequired": {
       const requestId = cdp.text(params, "requestId")
       const challenge = cdp.field(params, "authChallenge")
-      const answer = authAnswer(w, h, p, requestId, challenge)
+      const reply = authAnswer(w, h, p, requestId, challenge)
       let held = stateOf(w, h, p)
       let network = ""
       for (const link of held.intercepted) {
@@ -1060,14 +1071,20 @@ function challenged(mut w: sessionShapes.World, h: int, p: int, method: string, 
           network = link.network
         }
       }
-      if (answer.includes("ProvideCredentials") && network != "") {
+      if ((reply.held != "" || reply.answer.includes("ProvideCredentials")) && network != "") {
         held.authed.push({ network, origin: owners.originOf(cdp.text(challenge, "origin")) })
         if (held.authed.length > 256) {
           held.authed = held.authed.slice(1)
         }
         w.holds[h].pages[p].emulation = held
       }
-      cdp.post(w, h, session, "Fetch.continueWithAuth", `{"requestId":${cdp.quote(requestId)},"authChallengeResponse":${answer}}`)
+      if (reply.held != "") {
+        const id = w.holds[h].seq
+        w.holds[h].seq += 1
+        browserSecrets.answerHeldAuth(w.holds[h].wire.fd, session, id, requestId, reply.username, reply.ref, reply.held)
+      } else {
+        cdp.post(w, h, session, "Fetch.continueWithAuth", `{"requestId":${cdp.quote(requestId)},"authChallengeResponse":${reply.answer}}`)
+      }
     }
   }
 }
@@ -1101,7 +1118,7 @@ function forgetRequest(mut w: sessionShapes.World, h: int, p: int, requestId: st
   w.holds[h].pages[p].emulation = state
 }
 
-function answerChallenges(mut w: sessionShapes.World, h: int, p: int, on: bool) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function answerChallenges(mut w: sessionShapes.World, h: int, p: int, on: bool) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const session = w.holds[h].pages[p].session
   w.holds[h].pages[p].kit.fetchHeld = on
   let state = stateOf(w, h, p)
@@ -1116,7 +1133,7 @@ function answerChallenges(mut w: sessionShapes.World, h: int, p: int, on: bool) 
   cdp.call(w, h, session, "Fetch.enable", `{"handleAuthRequests":true,"patterns":[{"urlPattern":"*"}]}`)
 }
 
-function applyAspect(mut w: sessionShapes.World, h: int, p: int, aspect: string, environment: sessionShapes.Environment) : Applied uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function applyAspect(mut w: sessionShapes.World, h: int, p: int, aspect: string, environment: sessionShapes.Environment) : Applied uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const session = w.holds[h].pages[p].session
   switch (aspect) {
     case "headers": {

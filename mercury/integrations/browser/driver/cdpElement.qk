@@ -119,7 +119,7 @@ function parentOf(w: sessionShapes.World, h: int, target: string, frame: string)
   return f < 0 ? "" : w.holds[h].pages[p].frames[f].parent
 }
 
-function onElement(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function onElement(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   let all: string[] = [cdpPage.handle(object)]
   for (const arg of args) {
     all.push(arg)
@@ -127,7 +127,7 @@ function onElement(mut w: sessionShapes.World, h: int, target: string, frame: st
   return cdpPage.onObject(w, h, sessionOf(w, h, target, frame), object, fn, all, byValue, until)
 }
 
-function onIsolated(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function onIsolated(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const isolated = cdpQuery.transfer(w, h, target, frame, object, "utility", until)
   return onElement(w, h, target, frame, isolated, fn, args, byValue, until)
 }
@@ -160,13 +160,13 @@ function greater(a: float, b: float): float {
   return a > b ? a : b
 }
 
-function intersectWithFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, mut boxes: Box[], until: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function intersectWithFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, mut boxes: Box[], until: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const got = cdpPage.evaluate(w, h, target, frame, "utility", DOCUMENT_SIZE, [], true, until)
   const size = cdp.field(got, "value")
   intersect(boxes, cdp.number(size, "documentWidth"), cdp.number(size, "documentHeight"))
 }
 
-function frameElement(mut w: sessionShapes.World, h: int, target: string, frame: string, until: int): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
+function frameElement(mut w: sessionShapes.World, h: int, target: string, frame: string, until: int): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
   const parent = parentOf(w, h, target, frame)
   if (parent == "") {
     return ""
@@ -180,13 +180,13 @@ function frameElement(mut w: sessionShapes.World, h: int, target: string, frame:
   return cdp.text(cdp.field(resolved, "object"), "objectId")
 }
 
-function contentFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
+function contentFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached {
   const left = until - clock.now()
   const described = cdp.callWithin(w, h, sessionOf(w, h, target, frame), "DOM.describeNode", `{"objectId":${cdp.quote(object)}}`, left < 1000 ? 1000 : left)
   return cdp.text(cdp.field(described, "node"), "frameId")
 }
 
-function frameCorner(mut w: sessionShapes.World, h: int, target: string, frame: string, until: int): Corner | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function frameCorner(mut w: sessionShapes.World, h: int, target: string, frame: string, until: int): Corner | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const holder = frameElement(w, h, target, frame, until)
   if (holder == "") {
     fail cdpPage.Thrown { message: "Unsupported frame type" }
@@ -199,7 +199,7 @@ function frameCorner(mut w: sessionShapes.World, h: int, target: string, frame: 
   return { left: cdp.number(box, "left"), top: cdp.number(box, "top") }
 }
 
-function clickableBox(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): Box | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function clickableBox(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): Box | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const got = onIsolated(w, h, target, frame, object, CLIENT_RECTS, [], true, until)
   let boxes = boxesOf(cdp.field(got, "value"))
   if (boxes.length == 0) {
@@ -227,7 +227,7 @@ function clickableBox(mut w: sessionShapes.World, h: int, target: string, frame:
   return null
 }
 
-function clickablePoint(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): sessionShapes.Point uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function clickablePoint(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): sessionShapes.Point uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const box = clickableBox(w, h, target, frame, object, until)
   if (box == null) {
     fail cdpPage.Thrown { message: "Node is either not clickable or not an Element" }
@@ -235,7 +235,7 @@ function clickablePoint(mut w: sessionShapes.World, h: int, target: string, fram
   return { x: box.x + box.width / 2.0, y: box.y + box.height / 2.0 }
 }
 
-function boundingBox(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): Box | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function boundingBox(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): Box | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const got = onIsolated(w, h, target, frame, object, BOUNDING_BOX, [], true, until)
   const read = cdp.field(got, "value")
   if (read == null) {
@@ -256,7 +256,7 @@ function boundingBox(mut w: sessionShapes.World, h: int, target: string, frame: 
   return { x, y, width: cdp.number(read, "width"), height: cdp.number(read, "height") }
 }
 
-function scrollIntoView(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function scrollIntoView(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const isolated = cdpQuery.transfer(w, h, target, frame, object, "utility", until)
   const checked = onElement(w, h, target, frame, isolated, CONNECTED, [], true, until)
   const error = cdp.text(checked, "value")
@@ -302,7 +302,7 @@ const PAGE_OFFSET = `() => {
       ];
     }`
 
-function screenshotClip(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function screenshotClip(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const isolated = cdpQuery.transfer(w, h, target, frame, object, "utility", until)
   const checked = onElement(w, h, target, frame, isolated, CONNECTED, [], true, until)
   const error = cdp.text(checked, "value")
@@ -361,7 +361,7 @@ function numberOf(value: json.Value): float {
   return 0.0
 }
 
-function select(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, values: string[], until: int): string[] uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function select(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, values: string[], until: int): string[] uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   let quoted: string[] = []
   for (const v of values) {
     quoted.push(cdp.quote(v))
@@ -379,6 +379,6 @@ function select(mut w: sessionShapes.World, h: int, target: string, frame: strin
   return out
 }
 
-function focus(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function focus(mut w: sessionShapes.World, h: int, target: string, frame: string, object: string, until: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   onIsolated(w, h, target, frame, object, FOCUS, [], true, until)
 }

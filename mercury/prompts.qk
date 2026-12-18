@@ -2285,3 +2285,45 @@ function crewmateCwdMissing(spelling: string, session: string): string { return 
 function crewmateCwdNotFolder(spelling: string): string { return `cwd is not a folder: ${spelling}` }
 
 const CREWMATE_CWD_ASK_NOT_YET = "starting a crewmate outside the session's folder is not built yet \u{2014} waits for permissions/rules/filesystem.pathInAllowedWorkingPath and the ask it raises"
+function browserSecretNotRegistered(ref: string, variable: string, file: string): string { return `secret ${ref} is not registered \u{2014} set ${variable}, or add "${ref}" to ${file} (owner-only file mode)` }
+function browserSecretsExposed(file: string, mode: int): string { let octal = ""; let rest = mode; while (rest > 0) { octal = `${rest % 8}${octal}`; rest = rest / 8 }; return `${file} is readable beyond its owner (mode ${octal == "" ? "0" : octal}) \u{2014} chmod 600 it; the secret was not read` }
+function browserSecretsUnreadable(file: string, detail: string): string { return `${file} could not be read (${detail}) \u{2014} check its permissions and try again; the secret was not read` }
+function browserSecretsNotJson(file: string): string { return `${file} is not valid JSON \u{2014} expected a flat {"NAME": "value"} object` }
+function browserUploadUnreadable(at: string, code: string): string { return `${at} cannot be read (${code})` }
+function browserUploadUnlisted(at: string, code: string): string { return `${at} cannot be listed (${code})` }
+function browserUploadUnreached(at: string, code: string): string { return `${at} cannot be reached (${code})` }
+function browserUploadNotRegular(at: string): string { return `${at} is not a regular file` }
+const BROWSER_UPLOAD_EMPTY_PATH = "a file path is empty"
+function browserUploadMissing(given: string): string { return `${given} does not exist` }
+function browserUploadEmptyFolder(given: string): string { return `${given} is a folder that holds no file` }
+function browserUploadNotFileOrFolder(given: string): string { return `${given} is not a regular file or a folder` }
+function browserUploadUnjudged(given: string): string { return `${given} was not among the files the permission check saw` }
+function browserUploadOtherFile(given: string, before: string, after: string): string { return `${given} is another file than the permission check saw (it led to ${before}, it leads to ${after} now)` }
+function browserUploadAdded(path: string, given: string): string { return `${path} was not there when the permission check saw ${given}` }
+function browserUploadReplaced(path: string): string { return `${path} was replaced while it was being sent` }
+function browserUploadCopyFailed(path: string, failed: string): string { return `EACCES: permission denied, open '${failed == "" ? path : failed}'` }
+function browserUploadNoStaging(root: string): string { return `ENOENT: no such file or directory, mkdtemp '${root}/u-XXXXXX'` }
+function browserUploadRefused(why: string): string { return `upload refused: ${why} \u{2014} nothing sent` }
+function browserUploadRejudge(changed: string): string { return `${changed}; re-issue to have what is there now judged` }
+function browserThenNavigated(where: string, from: string): string { return `\n  note: the page then navigated to ${where} (from ${from})` }
+function browserUploadDisabled(selector: string): string { return `${selector} is disabled` }
+const BROWSER_NO_FILE = "no file"
+function browserUploadCleared(selector: string, where: string, held: string): string { return `upload: ${selector} cleared at ${where} (it held ${held})` }
+function browserUploadNotFolderInput(given: string, selector: string): string { return `${given} is a folder and ${selector} is not a folder input (webkitdirectory); name its files` }
+function browserUploadTakesOne(selector: string, folder: bool, count: int): string { return `${selector} takes one ${folder ? "folder" : "file"} (it has no multiple attribute) and ${count} were given` }
+function browserHeldFile(name: string, size: string, kind: string): string { return `${name} (${size}, ${kind == "" ? "type unknown" : kind})` }
+function browserHeldWords(count: string, shown: string[], more: int): string { return `${count} \u{2014} ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}` }
+function browserUploadHolds(selector: string, held: string, where: string): string { return `upload: ${selector} holds ${held} at ${where} (set on the page; nothing reaches the site until the page sends it)` }
+function browserUploadEmptyNotInput(selector: string): string { return `an empty list clears a file input, and ${selector} is not one` }
+function browserUploadDropRefused(selector: string): string { return `upload: ${selector} accepted the drag and did not take the drop \u{2014} the page received nothing` }
+function browserDroppedFolder(name: string, count: string): string { return `${name} (a folder of ${count})` }
+function browserDroppedFile(name: string, size: string): string { return `${name} (${size})` }
+function browserUploadDropped(count: string, selector: string, where: string, names: string[]): string { return `upload: ${count} dropped on ${selector} at ${where} and taken by the page \u{2014} ${names.join(", ")} (whether the site accepted them is the page\u{2019}s to show)` }
+function browserUploadNoChooserClick(selector: string, covered: string): string { return `${selector} took no dropped file, and a click to open its file chooser is refused: ${covered}` }
+function browserUploadNoChooser(selector: string): string { return `upload: ${selector} is not a file input, took no dropped file and opened no file chooser when clicked \u{2014} the click went through and nothing was sent` }
+function browserUploadOwnPicker(selector: string): string { return `upload: ${selector} asks for a file through the page\u{2019}s own file picker (showOpenFilePicker), which cannot be filled \u{2014} nothing sent; a file input or a drop zone takes files` }
+const BROWSER_ANOTHER_PAGE = "another page"
+function browserUploadForeignChooser(selector: string, origin: string): string { return `the file chooser that ${selector} opened belongs to a frame of ${origin}, which this permission check did not judge` }
+function browserUploadChooserNotFolder(given: string, desc: string, selector: string): string { return `${given} is a folder and ${desc}, which ${selector} opens a chooser for, is not a folder input (webkitdirectory); name its files` }
+function browserUploadChooserTakesOne(desc: string, selector: string, folder: bool, count: int): string { return `${desc}, which ${selector} opens a chooser for, takes one ${folder ? "folder" : "file"} (it has no multiple attribute) and ${count} were given` }
+function browserUploadChosen(desc: string, held: string, selector: string, where: string): string { return `upload: ${desc} holds ${held}, chosen through the file chooser that ${selector} opened at ${where} (set on the page; nothing reaches the site until the page sends it)` }

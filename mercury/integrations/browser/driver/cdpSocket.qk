@@ -6,7 +6,7 @@ function closed(error: string): Wire {
   return { fd: -1, buffer: "", parts: [], arrived: 0, message: [], open: false, error }
 }
 
-function open(port: int, path: string, limitMs: int): Wire uses network, clock, random {
+function open(port: int, path: string, limitMs: int): Wire uses network, clock, random, secrets {
   const began = clock.now()
   let fd = -1
   try {
@@ -61,7 +61,7 @@ function accepted(answer: string): string {
   return ""
 }
 
-function send(mut w: Wire, text: string) uses network, random {
+function send(mut w: Wire, text: string) uses network, random, secrets {
   if (!w.open) {
     return
   }
@@ -115,7 +115,7 @@ function gone(mut w: Wire, why: string) uses network {
   }
 }
 
-function poll(mut w: Wire, until: int): string[] uses network, clock, random {
+function poll(mut w: Wire, until: int): string[] uses network, clock, random, secrets {
   let found = frames(w)
   while (found.length == 0 && w.open) {
     const left = until - clock.now()
@@ -149,7 +149,7 @@ function gather(mut w: Wire) {
   }
 }
 
-function frames(mut w: Wire): string[] uses network, random {
+function frames(mut w: Wire): string[] uses network, random, secrets {
   let out: string[] = []
   while (w.open) {
     if (w.buffer.length < 14 && w.arrived > 0) {
@@ -227,7 +227,7 @@ function unmask(payload: string, frame: string, at: int): string {
   return String.fromCharCode(...out)
 }
 
-function close(mut w: Wire) uses network, random {
+function close(mut w: Wire) uses network, random, secrets {
   if (w.open) {
     try {
       network.send(w.fd, masked(8, "\x03\xe8", random.bytes(4)))

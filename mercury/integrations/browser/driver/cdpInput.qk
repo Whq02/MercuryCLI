@@ -311,7 +311,40 @@ function describe(w: sessionShapes.World, h: int, p: int, name: string): KeyDesc
   return { key, keyCode, code: d.code, text, location: d.location }
 }
 
-function keyDown(mut w: sessionShapes.World, h: int, p: int, name: string, commands: bool) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function typedMessages(char: string, modifiers: int, id: int, session: string): string[] {
+  const tail = `,"sessionId":${cdp.quote(session)}`
+  const d = definition(char)
+  if (d == null) {
+    return [`{"id":${id},"method":"Input.insertText","params":{"text":${cdp.quote(char)}}${tail}}`]
+  }
+  const shift = (modifiers & 8) != 0
+  let key = d.key
+  if (shift && d.shiftKey != "") {
+    key = d.shiftKey
+  }
+  let keyCode = d.keyCode
+  if (shift && d.shiftKeyCode != 0) {
+    keyCode = d.shiftKeyCode
+  }
+  let text = key.length == 1 ? key : ""
+  if (d.text != "") {
+    text = d.text
+  }
+  if (shift && d.shiftText != "") {
+    text = d.shiftText
+  }
+  if ((modifiers & 7) != 0) {
+    text = ""
+  }
+  const down = modifiers | modifierBit(key)
+  const up = down & (15 ^ modifierBit(key))
+  return [
+    `{"id":${id},"method":"Input.dispatchKeyEvent","params":{"type":${cdp.quote(text != "" ? "keyDown" : "rawKeyDown")},"modifiers":${down},"windowsVirtualKeyCode":${keyCode},"code":${cdp.quote(d.code)},"key":${cdp.quote(key)},"text":${cdp.quote(text)},"unmodifiedText":${cdp.quote(text)},"autoRepeat":false,"location":${d.location},"isKeypad":${d.location == 3}}${tail}}`,
+    `{"id":${id + 1},"method":"Input.dispatchKeyEvent","params":{"type":"keyUp","modifiers":${up},"key":${cdp.quote(key)},"windowsVirtualKeyCode":${keyCode},"code":${cdp.quote(d.code)},"location":${d.location}}${tail}}`
+  ]
+}
+
+function keyDown(mut w: sessionShapes.World, h: int, p: int, name: string, commands: bool) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const d = describe(w, h, p, name)
   const autoRepeat = w.holds[h].pages[p].input.pressed.includes(d.code)
   if (!autoRepeat) {
@@ -323,7 +356,7 @@ function keyDown(mut w: sessionShapes.World, h: int, p: int, name: string, comma
   cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchKeyEvent", `{"type":${cdp.quote(d.text != "" ? "keyDown" : "rawKeyDown")},"modifiers":${modifiers},"windowsVirtualKeyCode":${d.keyCode},"code":${cdp.quote(d.code)},"key":${cdp.quote(d.key)},"text":${cdp.quote(d.text)},"unmodifiedText":${cdp.quote(d.text)},"autoRepeat":${autoRepeat},"location":${d.location},"isKeypad":${d.location == 3}${listed}}`)
 }
 
-function keyUp(mut w: sessionShapes.World, h: int, p: int, name: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function keyUp(mut w: sessionShapes.World, h: int, p: int, name: string) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const d = describe(w, h, p, name)
   w.holds[h].pages[p].input.modifiers = w.holds[h].pages[p].input.modifiers & (15 ^ modifierBit(d.key))
   let kept: string[] = []
@@ -337,12 +370,12 @@ function keyUp(mut w: sessionShapes.World, h: int, p: int, name: string) uses fi
   cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchKeyEvent", `{"type":"keyUp","modifiers":${modifiers},"key":${cdp.quote(d.key)},"windowsVirtualKeyCode":${d.keyCode},"code":${cdp.quote(d.code)},"location":${d.location}}`)
 }
 
-function press(mut w: sessionShapes.World, h: int, p: int, name: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function press(mut w: sessionShapes.World, h: int, p: int, name: string) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   keyDown(w, h, p, name, false)
   keyUp(w, h, p, name)
 }
 
-function typeText(mut w: sessionShapes.World, h: int, p: int, text: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function typeText(mut w: sessionShapes.World, h: int, p: int, text: string) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   for (const char of text) {
     if (definition(char) != null) {
       press(w, h, p, char)
@@ -371,14 +404,14 @@ function buttonOf(buttons: int): string {
   return "none"
 }
 
-function mouseMove(mut w: sessionShapes.World, h: int, p: int, x: float, y: float) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function mouseMove(mut w: sessionShapes.World, h: int, p: int, x: float, y: float) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const state = w.holds[h].pages[p].input
   cdp.call(w, h, w.holds[h].pages[p].session, "Input.dispatchMouseEvent", `{"type":"mouseMoved","modifiers":${state.modifiers},"buttons":${state.buttons},"button":${cdp.quote(buttonOf(state.buttons))},"x":${cdp.floatText(x)},"y":${cdp.floatText(y)}}`)
   w.holds[h].pages[p].input.x = x
   w.holds[h].pages[p].input.y = y
 }
 
-function mouseDown(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function mouseDown(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const state = w.holds[h].pages[p].input
   if ((state.buttons & 1) != 0) {
     fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: "'left' is already pressed." }
@@ -388,7 +421,7 @@ function mouseDown(mut w: sessionShapes.World, h: int, p: int) uses files, netwo
   w.holds[h].pages[p].input.buttons = buttons
 }
 
-function mouseUp(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function mouseUp(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const state = w.holds[h].pages[p].input
   if ((state.buttons & 1) == 0) {
     fail cdp.Protocol { method: "Input.dispatchMouseEvent", message: "'left' is not pressed." }

@@ -67,7 +67,7 @@ function actDetail(input: opsSchema.Input): string {
   return ""
 }
 
-function checkBrowserPermissions(mut w: sessionShapes.World, asked: opsSchema.Input): Decision uses files, network, shell, clock, random {
+function checkBrowserPermissions(mut w: sessionShapes.World, asked: opsSchema.Input): Decision uses files, network, shell, clock, random, secrets {
   const input = downloads.downloadAct(asked)
   const url = input.url
   if (url != null) {

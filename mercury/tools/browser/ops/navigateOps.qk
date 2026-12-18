@@ -8,7 +8,7 @@ const TEXT_STEP_MS = 100
 
 type Read = { done: bool, value: int }
 
-function bodyChars(mut w: sessionShapes.World, t: int, frame: string, until: int): Read uses files, network, shell, clock, random fails cdp.Halted {
+function bodyChars(mut w: sessionShapes.World, t: int, frame: string, until: int): Read uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const at = page.where(w, t)
   if (at.p < 0) {
     return { done: true, value: -1 }
@@ -26,7 +26,7 @@ function bodyChars(mut w: sessionShapes.World, t: int, frame: string, until: int
   }
 }
 
-function unlessNavigatingChars(mut w: sessionShapes.World, t: int, until: int): Read uses files, network, shell, clock, random fails cdp.Halted {
+function unlessNavigatingChars(mut w: sessionShapes.World, t: int, until: int): Read uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const first = bodyChars(w, t, "", until > clock.now() ? until : clock.now() + 1)
   if (first.done) {
     return first
@@ -53,7 +53,10 @@ function openOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.O
   const held = target == null ? run.sessionAtEntry : -1
   let s = held
   if (held < 0) {
-    const ensured = sessionLaunch.ensureBrowserSession(w, { origin: target, headless: null, tab: run.tab, births: true, downloads: null })
+    const agent = owners.agentOf(w)
+    const scratch = filesystem.getScratchpadDir(agent)
+    const home: sessionShapes.DownloadHome = { home: filesystem.joinWithSep(scratch, "browser-downloads"), staging: filesystem.joinWithSep(scratch, "browser-uploads"), agent: agent ?? "" }
+    const ensured = sessionLaunch.ensureBrowserSession(w, { origin: target, headless: null, tab: run.tab, births: true, downloads: home })
     if (ensured.tab < 0) {
       return { result: ensured.state == "unavailable" ? prompts.browserUnavailableOpen(ensured.note) : prompts.browserSessionRefused(ensured.note), outcome: "failed" }
     }
@@ -222,7 +225,7 @@ function flat(text: string): string {
   return out.toLowerCase()
 }
 
-function rendersText(mut w: sessionShapes.World, t: int, frame: string, needle: string, until: int): bool uses files, network, shell, clock, random fails cdp.Halted {
+function rendersText(mut w: sessionShapes.World, t: int, frame: string, needle: string, until: int): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const at = page.where(w, t)
   if (at.p < 0) {
     return false
@@ -235,7 +238,7 @@ function rendersText(mut w: sessionShapes.World, t: int, frame: string, needle: 
   }
 }
 
-function holdsText(mut w: sessionShapes.World, t: int, frame: string, needle: string, rendered: bool, until: int): bool uses files, network, shell, clock, random fails cdp.Halted {
+function holdsText(mut w: sessionShapes.World, t: int, frame: string, needle: string, rendered: bool, until: int): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const at = page.where(w, t)
   if (at.p < 0) {
     return false
@@ -248,7 +251,7 @@ function holdsText(mut w: sessionShapes.World, t: int, frame: string, needle: st
   }
 }
 
-function textShows(mut w: sessionShapes.World, t: int, frame: string, needle: string, deadline: int): bool uses files, network, shell, clock, random fails cdp.Halted {
+function textShows(mut w: sessionShapes.World, t: int, frame: string, needle: string, deadline: int): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const until = clock.now() + deadline
   while (true) {
     const asked = clock.now()
@@ -268,7 +271,7 @@ function textShows(mut w: sessionShapes.World, t: int, frame: string, needle: st
   return false
 }
 
-function textElsewhere(mut w: sessionShapes.World, t: int, needle: string, input: opsSchema.Input): string uses files, network, shell, clock, random fails cdp.Halted | failures.Failed {
+function textElsewhere(mut w: sessionShapes.World, t: int, needle: string, input: opsSchema.Input): string uses files, network, shell, clock, random, secrets fails cdp.Halted | failures.Failed {
   let children: string[] = []
   if (!opsSchema.frameGiven(input)) {
     children = page.childFrames(w, t)
@@ -290,7 +293,7 @@ function textElsewhere(mut w: sessionShapes.World, t: int, needle: string, input
   return ""
 }
 
-function waitMissWords(mut w: sessionShapes.World, t: int, input: opsSchema.Input, deadline: int): string uses files, network, shell, clock, random fails cdp.Halted | failures.Failed {
+function waitMissWords(mut w: sessionShapes.World, t: int, input: opsSchema.Input, deadline: int): string uses files, network, shell, clock, random, secrets fails cdp.Halted | failures.Failed {
   const where = page.pageWhere(w, t)
   const selector = input.selector
   if (selector != null && selector != "") {
@@ -305,7 +308,7 @@ function waitMissWords(mut w: sessionShapes.World, t: int, input: opsSchema.Inpu
   return prompts.browserWaitNavigationFailed(deadline, where)
 }
 
-function waitForOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, deadline: int, t0: int, waited: string): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed {
+function waitForOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, deadline: int, t0: int, waited: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed {
   const input = run.input
   const selector = input.selector
   const text = input.text
@@ -359,7 +362,7 @@ function waitForOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, de
   }
 }
 
-function backOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | failures.Failed {
+function backOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | failures.Failed {
   const gate = opsTargets.actOriginGate(w, s, run.input)
   if (gate != "") {
     return { result: gate, outcome: "failed" }
@@ -380,7 +383,7 @@ function backOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): brow
   return { result: prompts.browserBack(after, response == null ? -1 : response.status, page.titleOf(w, s, sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS), how), outcome: "succeeded" }
 }
 
-function reloadOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | failures.Failed {
+function reloadOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | failures.Failed {
   const input = run.input
   const gate = opsTargets.actOriginGate(w, s, input)
   if (gate != "") {

@@ -250,7 +250,7 @@ function find(t: Tree, i: int, backend: int): int {
   return -1
 }
 
-function snapshot(mut w: sessionShapes.World, h: int, target: string, frame: string, includeIframes: bool, rootBackend: int, until: int): Serialized | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function snapshot(mut w: sessionShapes.World, h: int, target: string, frame: string, includeIframes: bool, rootBackend: int, until: int): Serialized | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const p = cdpPage.pageAt(w, h, target)
   if (p < 0) {
     fail cdp.Protocol { method: "Accessibility.getFullAXTree", message: "Protocol error (Accessibility.getFullAXTree): Session closed. Most likely the page has been closed." }
@@ -297,7 +297,7 @@ function snapshot(mut w: sessionShapes.World, h: int, target: string, frame: str
   return out[0]
 }
 
-function contentFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, backend: int, until: int): string uses files, network, shell, clock, random {
+function contentFrame(mut w: sessionShapes.World, h: int, target: string, frame: string, backend: int, until: int): string uses files, network, shell, clock, random, secrets {
   const p = cdpPage.pageAt(w, h, target)
   if (p < 0) {
     return ""

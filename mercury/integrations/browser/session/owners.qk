@@ -16,7 +16,7 @@ function armIdleLease(mut w: sessionShapes.World) uses clock {
   w.idleDue = clock.now() + sessionShapes.BROWSER_IDLE_MS
 }
 
-function idleLapse(mut w: sessionShapes.World) uses files, network, shell, clock, random {
+function idleLapse(mut w: sessionShapes.World) uses files, network, shell, clock, random, secrets {
   w.idleDue = 0
   if (w.activeCalls > 0 || w.launching || liveTabs(w) == 0) {
     return
@@ -138,7 +138,7 @@ function childGone(w: sessionShapes.World, h: int): bool uses shell {
   return !w.holds[h].connected || childExited(w, h)
 }
 
-function closeChild(mut w: sessionShapes.World, h: int): CloseOutcome uses files, network, shell, clock, random {
+function closeChild(mut w: sessionShapes.World, h: int): CloseOutcome uses files, network, shell, clock, random, secrets {
   if (childGone(w, h)) {
     endChild(w, h)
     return "gone"
@@ -165,7 +165,7 @@ function closeChild(mut w: sessionShapes.World, h: int): CloseOutcome uses files
   return "closed"
 }
 
-function closePage(mut w: sessionShapes.World, h: int, target: string) uses files, network, shell, clock, random {
+function closePage(mut w: sessionShapes.World, h: int, target: string) uses files, network, shell, clock, random, secrets {
   try {
     cdp.callWithin(w, h, "", "Target.closeTarget", `{"targetId":${cdp.quote(target)}}`, sessionShapes.BROWSER_CLOSE_BOUND_MS)
   } catch (e: cdp.Protocol | cdp.Halted) {
@@ -222,7 +222,7 @@ function compact(mut w: sessionShapes.World) {
   }
 }
 
-function endHold(mut w: sessionShapes.World, h: int): CloseOutcome uses files, network, shell, clock, random {
+function endHold(mut w: sessionShapes.World, h: int): CloseOutcome uses files, network, shell, clock, random, secrets {
   if (h < 0) {
     return "gone"
   }
@@ -247,7 +247,7 @@ function endHold(mut w: sessionShapes.World, h: int): CloseOutcome uses files, n
   return "detached"
 }
 
-function dropHold(mut w: sessionShapes.World, h: int) uses files, network, shell, clock, random {
+function dropHold(mut w: sessionShapes.World, h: int) uses files, network, shell, clock, random, secrets {
   if (h < 0 || h >= w.holds.length) {
     return
   }
@@ -590,7 +590,7 @@ function sessionOver(mut w: sessionShapes.World, gone: bool) uses clock {
   }
 }
 
-function holdGone(mut w: sessionShapes.World, h: int, reason: string) uses files, network, shell, clock, random {
+function holdGone(mut w: sessionShapes.World, h: int, reason: string) uses files, network, shell, clock, random, secrets {
   if (h < 0 || h >= w.holds.length) {
     return
   }
@@ -613,7 +613,7 @@ function holdGone(mut w: sessionShapes.World, h: int, reason: string) uses files
   }
 }
 
-function reapDeadHolds(mut w: sessionShapes.World) uses files, network, shell, clock, random {
+function reapDeadHolds(mut w: sessionShapes.World) uses files, network, shell, clock, random, secrets {
   for (let i = 0; i < w.holds.length; i += 1) {
     if (!w.holds[i].gone && !w.holds[i].connected) {
       holdGone(w, i, prompts.BROWSER_EXITED)
@@ -625,7 +625,7 @@ function holdOf(w: sessionShapes.World, t: int): int {
   return cdp.hold(w, w.tabs[t].hold)
 }
 
-function takeFront(mut w: sessionShapes.World, t: int) uses network, random {
+function takeFront(mut w: sessionShapes.World, t: int) uses network, random, secrets {
   const h = holdOf(w, t)
   if (h < 0) {
     return
@@ -645,7 +645,7 @@ function takeFront(mut w: sessionShapes.World, t: int) uses network, random {
   }
 }
 
-function leaveHold(mut w: sessionShapes.World, t: int, moved: bool): CloseOutcome uses files, network, shell, clock, random {
+function leaveHold(mut w: sessionShapes.World, t: int, moved: bool): CloseOutcome uses files, network, shell, clock, random, secrets {
   const h = holdOf(w, t)
   const name = w.tabs[t].tab
   const target = w.tabs[t].target
@@ -694,7 +694,7 @@ function removeTab(mut w: sessionShapes.World, t: int) {
   w.tabs[t].left = true
 }
 
-function tabClosed(mut w: sessionShapes.World, t: int) uses files, network, shell, clock, random {
+function tabClosed(mut w: sessionShapes.World, t: int) uses files, network, shell, clock, random, secrets {
   if (w.tabs[t].left) {
     return
   }
@@ -709,6 +709,17 @@ function tabClosed(mut w: sessionShapes.World, t: int) uses files, network, shel
   if (liveTabs(w) == 0 && !w.launching) {
     sessionOver(w, false)
   }
+}
+
+function agentOf(w: sessionShapes.World): string | null {
+  if (w.lane == "main") {
+    return null
+  }
+  return w.lane
+}
+
+function cwdOf(w: sessionShapes.World): string uses files, shell {
+  return filesCwd.getCwd(w.lane == "main" ? "" : w.lane)
 }
 
 function attachedBrowser(w: sessionShapes.World): sessionShapes.AttachedBrowser | null {
@@ -772,7 +783,7 @@ function approveSecretPairing(mut w: sessionShapes.World, ref: string, origin: s
   }
 }
 
-function disposeBrowserOwner(mut w: sessionShapes.World) uses files, network, shell, clock, random {
+function disposeBrowserOwner(mut w: sessionShapes.World) uses files, network, shell, clock, random, secrets {
   w.disposed = true
   w.emulated = []
   clearIdleLease(w)

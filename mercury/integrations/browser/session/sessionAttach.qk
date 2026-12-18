@@ -99,7 +99,7 @@ function connectFailure(wire: cdpSocket.Wire, port: int): string {
   return wire.error
 }
 
-function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoint): AttachOutcome uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoint): AttachOutcome uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   owners.reapDeadHolds(w)
   for (let h = 0; h < w.holds.length; h += 1) {
     const held = w.holds[h].attached
@@ -195,7 +195,7 @@ function attachBrowserSession(mut w: sessionShapes.World, endpoint: AttachEndpoi
   }
 }
 
-function attachPage(mut w: sessionShapes.World, h: int, info: json.Value) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function attachPage(mut w: sessionShapes.World, h: int, info: json.Value) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const target = cdp.text(info, "targetId")
   if (cdpPage.pageAt(w, h, target) >= 0) {
     return
@@ -207,7 +207,7 @@ function attachPage(mut w: sessionShapes.World, h: int, info: json.Value) uses f
   births.armAttached(w, h, p)
 }
 
-function refreshAttachedTabs(mut w: sessionShapes.World) uses files, network, shell, clock, random {
+function refreshAttachedTabs(mut w: sessionShapes.World) uses files, network, shell, clock, random, secrets {
   for (let h = 0; h < w.holds.length; h += 1) {
     const attached = w.holds[h].attached
     if (attached != null && w.holds[h].connected && !w.holds[h].gone) {
@@ -216,7 +216,7 @@ function refreshAttachedTabs(mut w: sessionShapes.World) uses files, network, sh
   }
 }
 
-function adoptPages(mut w: sessionShapes.World, h: int): int uses files, network, shell, clock, random {
+function adoptPages(mut w: sessionShapes.World, h: int): int uses files, network, shell, clock, random, secrets {
   let adopted = 0
   for (let p = 0; p < w.holds[h].pages.length; p += 1) {
     const birth = w.holds[h].pages[p].birth
@@ -231,11 +231,11 @@ function adoptPages(mut w: sessionShapes.World, h: int): int uses files, network
   return adopted
 }
 
-function armAttachedPage(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+function armAttachedPage(mut w: sessionShapes.World, h: int, p: int) uses network, random, secrets {
   cdp.post(w, h, w.holds[h].pages[p].session, "Network.enable", "{}")
 }
 
-function adoptAttachedPage(mut w: sessionShapes.World, h: int, p: int): int uses network, random {
+function adoptAttachedPage(mut w: sessionShapes.World, h: int, p: int): int uses network, random, secrets {
   const target = w.holds[h].pages[p].target
   const known = wiring.tabOf(w, h, target)
   if (known >= 0) {
@@ -255,7 +255,7 @@ function adoptAttachedPage(mut w: sessionShapes.World, h: int, p: int): int uses
   return t
 }
 
-function adoptPopup(mut w: sessionShapes.World, h: int, p: int, t: int) uses files, network, shell, clock, random {
+function adoptPopup(mut w: sessionShapes.World, h: int, p: int, t: int) uses files, network, shell, clock, random, secrets {
   const url = w.holds[h].pages[p].url
   const target = w.holds[h].pages[p].target
   const openerTarget = w.tabs[t].target

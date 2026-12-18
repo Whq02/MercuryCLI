@@ -6,7 +6,7 @@ function noSession(w: sessionShapes.World, tab: string): OpDone {
   return { result: failures.noSessionWords(w, tab), outcome: "failed" }
 }
 
-function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed | imageResizer.NotYet | sessionOps.NotYet | browserSecrets.NotYet | upload.NotYet {
+function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed | imageResizer.NotYet | upload.NotYet {
   const input = run.input
   const op = run.crashedAtEntry && !failures.CRASH_OPEN_OPS.includes(input.op) ? "crashed" : input.op
   switch (op) {
@@ -139,8 +139,12 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
             if (resolved.state != "ok") {
               return { result: prompts.browserViewportRefused(resolved.note), outcome: "failed" }
             }
-            w.call.secretValue = resolved.value
             w.call.secretRef = secret
+            if (resolved.source == "file") {
+              w.call.secretValue = resolved.value
+            } else {
+              w.call.secretSource = resolved.source
+            }
           }
         }
       }
@@ -198,7 +202,8 @@ function runOp(mut w: sessionShapes.World, run: OpRun): OpDone uses files, netwo
           return { result: prompts.browserNoDownload(id, w.transfers.list.length), outcome: "failed" }
         }
         if (w.transfers.list[at].state == "pending") {
-          return sessionOps.downloadOp(id)
+          const asked = Math.floor(input.timeoutMs ?? 0.0 + opsSchema.WAIT_DEFAULT_MS)
+          return sessionOps.downloadOp(w, id, asked < 250 ? 250 : asked > opsSchema.WAIT_CAP_MS ? opsSchema.WAIT_CAP_MS : asked)
         }
         const state = w.transfers.list[at].state
         return { result: prompts.browserDownloadLine(downloads.transferWords(w, at)), outcome: state == "failed" ? "failed" : state == "complete" ? "succeeded" : "no-change" }

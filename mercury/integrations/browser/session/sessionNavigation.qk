@@ -12,7 +12,7 @@ function leftForHost(origins: string[], url: string): bool {
   return false
 }
 
-function firstNavigation(mut w: sessionShapes.World, t: int, url: string, waitUntil: string, timeoutMs: int): cdpPage.Response | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.NavigationTimeout {
+function firstNavigation(mut w: sessionShapes.World, t: int, url: string, waitUntil: string, timeoutMs: int): cdpPage.Response | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.NavigationTimeout {
   const h = owners.holdOf(w, t)
   const target = w.tabs[t].target
   const arrivals = w.holds[h].launchArrivals
@@ -88,7 +88,7 @@ function popupInFlight(w: sessionShapes.World, t: int): bool {
   return births.pending(w, w.tabs[t].tab)
 }
 
-function popupsSettled(mut w: sessionShapes.World, t: int) uses files, network, shell, clock, random {
+function popupsSettled(mut w: sessionShapes.World, t: int) uses files, network, shell, clock, random, secrets {
   const deadline = clock.now() + sessionShapes.POPUP_SETTLE_MS
   const tab = w.tabs[t].tab
   while (births.pending(w, tab) && clock.now() < deadline) {
@@ -100,7 +100,7 @@ function popupsSettled(mut w: sessionShapes.World, t: int) uses files, network, 
   }
 }
 
-function bringTabToFront(mut w: sessionShapes.World, t: int) uses files, network, shell, clock, random {
+function bringTabToFront(mut w: sessionShapes.World, t: int) uses files, network, shell, clock, random, secrets {
   const h = owners.holdOf(w, t)
   if (h < 0 || w.holds[h].front == w.tabs[t].tab) {
     return

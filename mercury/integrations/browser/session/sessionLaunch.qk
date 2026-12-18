@@ -226,7 +226,7 @@ function ensureBrowserSession(mut w: sessionShapes.World, opts: sessionShapes.En
   return placeTab(w, tab, opts)
 }
 
-function newHoldPage(mut w: sessionShapes.World, h: int): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function newHoldPage(mut w: sessionShapes.World, h: int): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   w.holds[h].creating += 1
   const holdId = w.holds[h].id
   let made = ""
@@ -285,7 +285,7 @@ function attachedOf(w: sessionShapes.World, h: int): bool {
   return h >= 0 && w.holds[h].attached != null
 }
 
-function attachClaimed(mut w: sessionShapes.World, h: int, target: string): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function attachClaimed(mut w: sessionShapes.World, h: int, target: string): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const holdId = w.holds[h].id
   w.holds[h].claiming.push(target)
   try {
@@ -312,7 +312,7 @@ function unclaim(mut w: sessionShapes.World, holdId: int, target: string) {
   w.holds[h].claiming = kept
 }
 
-function armLate(mut w: sessionShapes.World, h: int, target: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function armLate(mut w: sessionShapes.World, h: int, target: string) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const session = attachClaimed(w, h, target)
   const baseline = w.holds[h].baseline
   const kit: sessionShapes.PageKit = { session, identity: baseline.identity, languages: baseline.languages, timeZone: baseline.timeZone, presented: null, born: null, fetchHeld: false, firstRequestUnarmed: false, frames: [] }
@@ -502,7 +502,7 @@ function placeTab(mut w: sessionShapes.World, tab: string, opts: sessionShapes.E
   return { tab: landed, state: "", note: "" }
 }
 
-function cleanup(mut w: sessionShapes.World, launchedHold: int, strayHold: int, strayTarget: string, proxy: int) uses files, network, shell, clock, random {
+function cleanup(mut w: sessionShapes.World, launchedHold: int, strayHold: int, strayTarget: string, proxy: int) uses files, network, shell, clock, random, secrets {
   if (launchedHold >= 0) {
     const h = cdp.hold(w, launchedHold)
     if (h >= 0) {
@@ -532,11 +532,11 @@ function finishPlacing(mut w: sessionShapes.World, landed: int, moving: string) 
   }
 }
 
-function closeBrowserSession(mut w: sessionShapes.World): bool uses files, network, shell, clock, random {
+function closeBrowserSession(mut w: sessionShapes.World): bool uses files, network, shell, clock, random, secrets {
   return closeBrowserSessionDetailed(w, null).outcome != "none"
 }
 
-function closeBrowserSessionDetailed(mut w: sessionShapes.World, tab: string | null): Closed uses files, network, shell, clock, random {
+function closeBrowserSessionDetailed(mut w: sessionShapes.World, tab: string | null): Closed uses files, network, shell, clock, random, secrets {
   owners.clearIdleLease(w)
   if (tab == null) {
     w.emulated = []

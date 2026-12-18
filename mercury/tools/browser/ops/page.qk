@@ -176,7 +176,7 @@ function elementName(tag: string, id: string, cls: string): string {
   return pageWords(`${tag}${id == "" ? "" : `#${id}`}${joined == "" ? "" : `.${joined}`}`)
 }
 
-function titleOf(mut w: sessionShapes.World, t: int, limit: int): string uses files, network, shell, clock, random {
+function titleOf(mut w: sessionShapes.World, t: int, limit: int): string uses files, network, shell, clock, random, secrets {
   const at = where(w, t)
   if (at.p < 0) {
     return ""
@@ -189,7 +189,7 @@ function titleOf(mut w: sessionShapes.World, t: int, limit: int): string uses fi
   }
 }
 
-function tabLine(mut w: sessionShapes.World, t: int): string uses files, network, shell, clock, random {
+function tabLine(mut w: sessionShapes.World, t: int): string uses files, network, shell, clock, random, secrets {
   const title = w.tabs[t].crashed ? "" : titleOf(w, t, 1000)
   const at = where(w, t)
   let viewport = ""
@@ -209,7 +209,7 @@ function tabLine(mut w: sessionShapes.World, t: int): string uses files, network
   return prompts.browserTabLine(w.tabs[t].tab, pageWhere(w, t), title, w.tabs[t].serial, viewport, device, w.tabs[t].persist, w.tabs[t].crashed)
 }
 
-function statusReport(mut w: sessionShapes.World, input: opsSchema.Input): string uses files, network, shell, clock, random {
+function statusReport(mut w: sessionShapes.World, input: opsSchema.Input): string uses files, network, shell, clock, random, secrets {
   let lines: string[] = [prompts.BROWSER_DRIVER_LINE]
   const resolution = browserResolver.resolveBrowser()
   const ok = resolution.ok
@@ -409,7 +409,7 @@ function targetSurface(w: sessionShapes.World, t: int, input: opsSchema.Input): 
   return matches[0]
 }
 
-function surfaceOrigin(mut w: sessionShapes.World, t: int, frame: string): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function surfaceOrigin(mut w: sessionShapes.World, t: int, frame: string): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = where(w, t)
   if (frame == cdpPage.mainFrame(w, at.h, at.p)) {
     return owners.originOf(url(w, t))
@@ -419,7 +419,7 @@ function surfaceOrigin(mut w: sessionShapes.World, t: int, frame: string): strin
   return origin == "null" ? "opaque:" : owners.originOf(origin)
 }
 
-function targetOrigin(mut w: sessionShapes.World, t: int, input: opsSchema.Input): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function targetOrigin(mut w: sessionShapes.World, t: int, input: opsSchema.Input): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   return surfaceOrigin(w, t, targetSurface(w, t, input))
 }
 
@@ -444,7 +444,7 @@ const FRAME_CENTER = `el => ({ x: el.clientWidth / 2, y: el.clientHeight / 2 })`
 
 type Landing = { frame: string, point: sessionShapes.Point | null }
 
-function innerFrameAt(mut w: sessionShapes.World, t: int, frame: string, point: sessionShapes.Point | null): Landing | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function innerFrameAt(mut w: sessionShapes.World, t: int, frame: string, point: sessionShapes.Point | null): Landing | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = where(w, t)
   const until = clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
   for (const child of cdpPage.children(w, at.h, at.p, frame)) {
@@ -465,7 +465,7 @@ function innerFrameAt(mut w: sessionShapes.World, t: int, frame: string, point: 
   return null
 }
 
-function landingOrigin(mut w: sessionShapes.World, t: int, from: Landing): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function landingOrigin(mut w: sessionShapes.World, t: int, from: Landing): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   let landing = from
   while (true) {
     const inner = innerFrameAt(w, t, landing.frame, landing.point)
@@ -477,7 +477,7 @@ function landingOrigin(mut w: sessionShapes.World, t: int, from: Landing): strin
   return surfaceOrigin(w, t, landing.frame)
 }
 
-function heldFrameOrigin(mut w: sessionShapes.World, t: int, holder: opsTargets.Found): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function heldFrameOrigin(mut w: sessionShapes.World, t: int, holder: opsTargets.Found): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = where(w, t)
   const until = clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
   const held = cdpElement.contentFrame(w, at.h, at.target, holder.frame, holder.object, until)
@@ -488,7 +488,7 @@ function heldFrameOrigin(mut w: sessionShapes.World, t: int, holder: opsTargets.
   return landingOrigin(w, t, { frame: held, point: { x: cdp.number(center, "x"), y: cdp.number(center, "y") } })
 }
 
-function actOrigin(mut w: sessionShapes.World, t: int, input: opsSchema.Input): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function actOrigin(mut w: sessionShapes.World, t: int, input: opsSchema.Input): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   if (!owners.sessionAttached(w, t)) {
     return targetOrigin(w, t, input)
   }
@@ -543,7 +543,7 @@ function frameListing(w: sessionShapes.World, t: int): string {
   return prompts.browserFrames(parts)
 }
 
-function layerOf(mut w: sessionShapes.World, t: int, world: string): Face | null uses files, network, shell, clock, random {
+function layerOf(mut w: sessionShapes.World, t: int, world: string): Face | null uses files, network, shell, clock, random, secrets {
   const at = where(w, t)
   if (at.p < 0) {
     return null
@@ -565,12 +565,12 @@ function layerNote(tag: string, id: string, cls: string, words: string): string 
   return prompts.browserLayerNote(elementName(tag, id, cls), words == "" ? "" : cdp.quote(pageWords(words)))
 }
 
-function coveringLayerNote(mut w: sessionShapes.World, t: int): string uses files, network, shell, clock, random {
+function coveringLayerNote(mut w: sessionShapes.World, t: int): string uses files, network, shell, clock, random, secrets {
   const seen = layerOf(w, t, "main")
   return seen == null ? "" : seen.layer
 }
 
-function titleAndLayerNote(mut w: sessionShapes.World, t: int): Face uses files, network, shell, clock, random {
+function titleAndLayerNote(mut w: sessionShapes.World, t: int): Face uses files, network, shell, clock, random, secrets {
   const seen = layerOf(w, t, "utility")
   if (seen != null) {
     return seen

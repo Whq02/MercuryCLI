@@ -96,7 +96,7 @@ function replacedSinceCheck(op: string, w: sessionShapes.World, t: int, bound: s
   return ""
 }
 
-function actOriginGate(mut w: sessionShapes.World, t: int, input: opsSchema.Input): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function actOriginGate(mut w: sessionShapes.World, t: int, input: opsSchema.Input): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const op = input.op
   const checked = owners.consumeCheckedActOrigin(w, op)
   const live = page.actOrigin(w, t, input)
@@ -128,7 +128,7 @@ function actDeadline(input: opsSchema.Input): int {
   return n < 250 ? 250 : n > opsSchema.WAIT_CAP_MS ? opsSchema.WAIT_CAP_MS : n
 }
 
-function framedOnly(mut w: sessionShapes.World, t: int, selector: string): string uses files, network, shell, clock, random fails cdp.Halted {
+function framedOnly(mut w: sessionShapes.World, t: int, selector: string): string uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const at = page.where(w, t)
   if (at.p < 0) {
     return ""
@@ -157,7 +157,7 @@ function framedOnly(mut w: sessionShapes.World, t: int, selector: string): strin
   return ""
 }
 
-function hiddenWords(mut w: sessionShapes.World, t: int, frame: string, object: string): string uses files, network, shell, clock, random fails cdp.Halted {
+function hiddenWords(mut w: sessionShapes.World, t: int, frame: string, object: string): string uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const at = page.where(w, t)
   try {
     const session = cdpPage.frameSession(w, at.h, at.p, frame)
@@ -178,7 +178,7 @@ function hiddenWords(mut w: sessionShapes.World, t: int, frame: string, object: 
   }
 }
 
-function shadowHostOf(mut w: sessionShapes.World, t: int, selector: string, frame: string): string uses files, network, shell, clock, random fails cdp.Halted {
+function shadowHostOf(mut w: sessionShapes.World, t: int, selector: string, frame: string): string uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const at = page.where(w, t)
   try {
     const got = cdpPage.evaluate(w, at.h, at.target, frame, "main", SHADOW_HOST_OF, [cdpPage.value(cdp.quote(selector))], true, clock.now() + page.MISS_LOOK_MS)
@@ -192,7 +192,7 @@ function shadowHostOf(mut w: sessionShapes.World, t: int, selector: string, fram
   }
 }
 
-function selectorMissWords(mut w: sessionShapes.World, t: int, selector: string, deadline: int, input: opsSchema.Input, watched: string, absentNote: string): string uses files, network, shell, clock, random fails cdp.Halted | failures.Failed {
+function selectorMissWords(mut w: sessionShapes.World, t: int, selector: string, deadline: int, input: opsSchema.Input, watched: string, absentNote: string): string uses files, network, shell, clock, random, secrets fails cdp.Halted | failures.Failed {
   const frame = page.targetSurface(w, t, input)
   const at = page.where(w, t)
   let attached = "absent"
@@ -223,7 +223,7 @@ function selectorMissWords(mut w: sessionShapes.World, t: int, selector: string,
   return prompts.browserNoElement(selector, deadline, absentNote, where, layer)
 }
 
-function resolveReadTarget(mut w: sessionShapes.World, t: int, selector: string, deadline: int, input: opsSchema.Input): Found uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function resolveReadTarget(mut w: sessionShapes.World, t: int, selector: string, deadline: int, input: opsSchema.Input): Found uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const frame = page.targetSurface(w, t, input)
   const at = page.where(w, t)
   try {
@@ -373,7 +373,7 @@ function protocolUntil(): int uses clock {
   return clock.now() + sessionShapes.BROWSER_PROTOCOL_TIMEOUT_MS
 }
 
-function heldFrameRefusal(mut w: sessionShapes.World, t: int, op: string, holder: Found): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function heldFrameRefusal(mut w: sessionShapes.World, t: int, op: string, holder: Found): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   if (!owners.sessionAttached(w, t)) {
     return ""
   }
@@ -381,7 +381,7 @@ function heldFrameRefusal(mut w: sessionShapes.World, t: int, op: string, holder
   return origin == "" || !origin.startsWith("http") || owners.originApproved(w, origin) ? "" : prompts.browserOtherFrame(op)
 }
 
-function resolveActTarget(mut w: sessionShapes.World, t: int, selector: string, deadline: int, input: opsSchema.Input): Found uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function resolveActTarget(mut w: sessionShapes.World, t: int, selector: string, deadline: int, input: opsSchema.Input): Found uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const frame = page.targetSurface(w, t, input)
   const framed = opsSchema.frameGiven(input) ? "" : framedOnly(w, t, selector)
   if (framed != "") {
@@ -395,12 +395,12 @@ function resolveActTarget(mut w: sessionShapes.World, t: int, selector: string, 
   }
 }
 
-function onFound(mut w: sessionShapes.World, t: int, found: Found, fn: string, args: string[]): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function onFound(mut w: sessionShapes.World, t: int, found: Found, fn: string, args: string[]): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = page.where(w, t)
   return cdpElement.onElement(w, at.h, at.target, found.frame, found.object, fn, args, true, protocolUntil())
 }
 
-function settleBoundingBox(mut w: sessionShapes.World, t: int, found: Found, deadline: int) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function settleBoundingBox(mut w: sessionShapes.World, t: int, found: Found, deadline: int) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const cap = deadline < 2000 ? deadline : 2000
   const t0 = clock.now()
   while (true) {
@@ -411,11 +411,11 @@ function settleBoundingBox(mut w: sessionShapes.World, t: int, found: Found, dea
   }
 }
 
-function isDisabledTarget(mut w: sessionShapes.World, t: int, found: Found): bool uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function isDisabledTarget(mut w: sessionShapes.World, t: int, found: Found): bool uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   return cdp.flag(onFound(w, t, found, DISABLED, []), "value")
 }
 
-function coverOf(mut w: sessionShapes.World, t: int, found: Found): Cover | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function coverOf(mut w: sessionShapes.World, t: int, found: Found): Cover | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = page.where(w, t)
   const until = protocolUntil()
   const point = cdpElement.clickablePoint(w, at.h, at.target, found.frame, found.object, until)
@@ -459,7 +459,7 @@ function coveredWords(cover: Cover): string {
   return prompts.browserCovered(Math.round(cover.point.x), Math.round(cover.point.y), cover.occluder)
 }
 
-function clickGate(mut w: sessionShapes.World, t: int, found: Found): Refusal uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function clickGate(mut w: sessionShapes.World, t: int, found: Found): Refusal uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   if (isDisabledTarget(w, t, found)) {
     return { words: prompts.BROWSER_TARGET_DISABLED, covered: false }
   }
@@ -470,13 +470,13 @@ function clickGate(mut w: sessionShapes.World, t: int, found: Found): Refusal us
   return { words: coveredWords(cover), covered: true }
 }
 
-function coverMotion(mut w: sessionShapes.World, t: int, cover: Cover): Motion uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function coverMotion(mut w: sessionShapes.World, t: int, cover: Cover): Motion uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const read = cdp.field(onFound(w, t, cover.hop, COVER_MOTION, [cdpPage.value(cdp.floatText(cover.x)), cdpPage.value(cdp.floatText(cover.y)), cdpPage.value(`${COVER_SETTLE_MS}`)]), "value")
   const settles = cdp.field(read, "settlesIn")
   return { settlesIn: cdp.number(read, "settlesIn"), settles: settles != null, drifts: cdp.flag(read, "drifts") }
 }
 
-function coverHoldsClick(mut w: sessionShapes.World, t: int, cover: Cover): bool uses files, network, shell, clock, random fails cdp.Halted {
+function coverHoldsClick(mut w: sessionShapes.World, t: int, cover: Cover): bool uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const clicked = w.tabs[t].clicked
   if (clicked == null || clicked.frame != cover.hop.frame || clock.now() >= clicked.at + COVER_CLICKED_MS) {
     return false
@@ -493,7 +493,7 @@ function rememberClick(mut w: sessionShapes.World, t: int, found: Found) uses cl
   w.tabs[t].clicked = { object: found.object, frame: found.frame, at: clock.now() }
 }
 
-function clickGateWhenClear(mut w: sessionShapes.World, t: int, found: Found, until: int): ClickGate uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function clickGateWhenClear(mut w: sessionShapes.World, t: int, found: Found, until: int): ClickGate uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const began = clock.now()
   const wired = opsSettle.wiringOf(w, t)
   const seq = wired == null ? 0 : wired.nav.seq
@@ -549,13 +549,13 @@ function probeArg(requested: Found | null): string {
   return cdpPage.handle(requested.object)
 }
 
-function probeEditableTarget(mut w: sessionShapes.World, t: int, requested: Found | null, input: opsSchema.Input, until: int): Probe | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function probeEditableTarget(mut w: sessionShapes.World, t: int, requested: Found | null, input: opsSchema.Input, until: int): Probe | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const frame = page.targetSurface(w, t, input)
   const at = page.where(w, t)
   return probeOf(cdp.field(cdpPage.evaluate(w, at.h, at.target, frame, "main", PROBE_EDITABLE, [probeArg(requested)], true, until), "value"))
 }
 
-function probeSoft(mut w: sessionShapes.World, t: int, requested: Found | null, input: opsSchema.Input, soft: int): Probed uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function probeSoft(mut w: sessionShapes.World, t: int, requested: Found | null, input: opsSchema.Input, soft: int): Probed uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const frame = page.targetSurface(w, t, input)
   const at = page.where(w, t)
   const read = cdpPage.evaluateSoft(w, at.h, at.target, frame, "main", PROBE_EDITABLE, [probeArg(requested)], true, soft)

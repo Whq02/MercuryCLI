@@ -347,7 +347,7 @@ function requestAt(w: sessionShapes.World, h: int, p: int, id: string): int {
   return -1
 }
 
-function arm(mut w: sessionShapes.World, h: int, session: string, frame: bool) uses network, random {
+function arm(mut w: sessionShapes.World, h: int, session: string, frame: bool) uses network, random, secrets {
   cdp.post(w, h, session, "Network.enable", "{}")
   cdp.post(w, h, session, "Page.enable", "{}")
   cdp.post(w, h, session, "Page.getFrameTree", "{}")
@@ -361,11 +361,11 @@ function arm(mut w: sessionShapes.World, h: int, session: string, frame: bool) u
   }
 }
 
-function isolate(mut w: sessionShapes.World, h: int, p: int, frame: string) uses network, random {
+function isolate(mut w: sessionShapes.World, h: int, p: int, frame: string) uses network, random, secrets {
   cdp.post(w, h, frameSession(w, h, p, frame), "Page.createIsolatedWorld", `{"frameId":${cdp.quote(frame)},"worldName":${cdp.quote(UTILITY_WORLD)},"grantUniveralAccess":true}`)
 }
 
-function viewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShapes.Viewport) uses network, random {
+function viewport(mut w: sessionShapes.World, h: int, p: int, v: sessionShapes.Viewport) uses network, random, secrets {
   const session = w.holds[h].pages[p].session
   const orientation = v.isLandscape ? `{"angle":90,"type":"landscapePrimary"}` : `{"angle":0,"type":"portraitPrimary"}`
   const scale = v.deviceScaleFactor == 0.0 ? "1" : cdp.floatText(v.deviceScaleFactor)
@@ -384,7 +384,7 @@ function contextOf(w: sessionShapes.World, h: int, p: int, frame: string, world:
   return -1
 }
 
-function waitContext(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, until: int): int uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached {
+function waitContext(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, until: int): int uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached {
   let asked = false
   while (true) {
     const p = pageAt(w, h, target)
@@ -422,11 +422,11 @@ function handle(object: string): string {
   return `{"objectId":${cdp.quote(object)}}`
 }
 
-function evaluate(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | Thrown {
+function evaluate(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | Thrown {
   return evaluating(w, h, target, frame, world, fn, args, byValue, until, 1000)
 }
 
-function evaluateBy(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | Thrown {
+function evaluateBy(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | Thrown {
   return evaluating(w, h, target, frame, world, fn, args, byValue, until, 1)
 }
 
@@ -435,7 +435,7 @@ function navigating(w: sessionShapes.World, h: int, target: string): bool {
   return p >= 0 && w.holds[h].pages[p].wiring.navWatch.pendingUrl != null
 }
 
-function evaluateSoft(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, soft: int): cdp.Soft uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | Thrown {
+function evaluateSoft(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, soft: int): cdp.Soft uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | Thrown {
   let tries = 0
   while (true) {
     let at = -1
@@ -472,7 +472,7 @@ function evaluateSoft(mut w: sessionShapes.World, h: int, target: string, frame:
   return { got: null, abandoned: false }
 }
 
-function evaluating(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, until: int, floor: int): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | Thrown {
+function evaluating(mut w: sessionShapes.World, h: int, target: string, frame: string, world: string, fn: string, args: string[], byValue: bool, until: int, floor: int): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | Thrown {
   let tries = 0
   while (true) {
     const at = waitContext(w, h, target, frame, world, until)
@@ -526,7 +526,7 @@ function exceptionText(details: json.Value): string {
   return cdp.text(details, "text")
 }
 
-function onObject(mut w: sessionShapes.World, h: int, session: string, object: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Thrown {
+function onObject(mut w: sessionShapes.World, h: int, session: string, object: string, fn: string, args: string[], byValue: bool, until: int): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Thrown {
   const call = `{"functionDeclaration":${cdp.quote(fn)},"objectId":${cdp.quote(object)},"arguments":[${args.join(",")}],"returnByValue":${byValue},"awaitPromise":true,"userGesture":true}`
   const left = until - clock.now()
   const got = cdp.callWithin(w, h, session, "Runtime.callFunctionOn", call, left < 1000 ? 1000 : left)
@@ -595,7 +595,7 @@ function watching(w: sessionShapes.World, h: int, target: string, waitUntil: str
   return { target, frame, initial: loaderOf(w, h, p, frame), mark: w.holds[h].pages[p].wiring.nav.seq, newDocumentOnly: false, expected: lifecycleNames(waitUntil), until: clock.now() + timeoutMs, timeoutMs }
 }
 
-function watch(mut w: sessionShapes.World, h: int, x: Watch): Response | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
+function watch(mut w: sessionShapes.World, h: int, x: Watch): Response | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
   while (true) {
     const p = pageAt(w, h, x.target)
     if (p < 0 || frameAt(w, h, p, x.frame) < 0) {
@@ -626,7 +626,7 @@ function watch(mut w: sessionShapes.World, h: int, x: Watch): Response | null us
   return null
 }
 
-function bounded(mut w: sessionShapes.World, h: int, session: string, method: string, params: string, x: Watch): json.Value uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | NavigationTimeout {
+function bounded(mut w: sessionShapes.World, h: int, session: string, method: string, params: string, x: Watch): json.Value uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | NavigationTimeout {
   const left = x.until - clock.now()
   try {
     return cdp.callWithin(w, h, session, method, params, left < 1 ? 1 : left)
@@ -638,7 +638,7 @@ function bounded(mut w: sessionShapes.World, h: int, session: string, method: st
   }
 }
 
-function goto(mut w: sessionShapes.World, h: int, target: string, url: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
+function goto(mut w: sessionShapes.World, h: int, target: string, url: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
   let x = watching(w, h, target, waitUntil, timeoutMs)
   const p = pageAt(w, h, target)
   const answer = bounded(w, h, w.holds[h].pages[p].session, "Page.navigate", `{"url":${cdp.quote(url)},"frameId":${cdp.quote(x.frame)}}`, x)
@@ -650,11 +650,11 @@ function goto(mut w: sessionShapes.World, h: int, target: string, url: string, w
   return watch(w, h, x)
 }
 
-function waitNavigation(mut w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
+function waitNavigation(mut w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
   return watch(w, h, watching(w, h, target, waitUntil, timeoutMs))
 }
 
-function reload(mut w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
+function reload(mut w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
   let x = watching(w, h, target, waitUntil, timeoutMs)
   x.newDocumentOnly = true
   const p = pageAt(w, h, target)
@@ -662,7 +662,7 @@ function reload(mut w: sessionShapes.World, h: int, target: string, waitUntil: s
   return watch(w, h, x)
 }
 
-function captureScreenshot(mut w: sessionShapes.World, h: int, target: string, beyond: bool, clip: string): string uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached {
+function captureScreenshot(mut w: sessionShapes.World, h: int, target: string, beyond: bool, clip: string): string uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached {
   const p = pageAt(w, h, target)
   if (p < 0) {
     fail Detached { message: "Execution context is not available in detached frame (are you trying to evaluate?)" }
@@ -672,7 +672,7 @@ function captureScreenshot(mut w: sessionShapes.World, h: int, target: string, b
   return cdp.text(got, "data")
 }
 
-function goBack(mut w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
+function goBack(mut w: sessionShapes.World, h: int, target: string, waitUntil: string, timeoutMs: int): Response | null uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | Detached | NavigationTimeout {
   const p = pageAt(w, h, target)
   const session = w.holds[h].pages[p].session
   const history = cdp.call(w, h, session, "Page.getNavigationHistory", "{}")

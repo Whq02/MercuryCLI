@@ -106,14 +106,43 @@ function humanCursorPath(start: sessionShapes.Point, end: sessionShapes.Point): 
   return points
 }
 
-function pause(mut w: sessionShapes.World, t: int, ms: int) uses files, network, shell, clock, random fails cdp.Halted {
+function humanTypeHeld(mut w: sessionShapes.World, t: int, ref: string, source: string) uses files, network, shell, clock, random, secrets fails cdp.Halted {
+  const n = browserSecrets.heldLength(ref, source)
+  if (n <= 0) {
+    return
+  }
+  const share = HUMAN_TYPE_BUDGET_MS / n
+  const maxMeanMs = share < 2 ? 2 : share > 20 ? 20 : share
+  const mean: float = maxMeanMs
+  const floorKey = Math.floor(mean * 0.45)
+  const minKeyMs = floorKey < 1 ? 1 : floorKey
+  const spanMs = maxMeanMs - minKeyMs < 2 ? 2 : maxMeanMs - minKeyMs
+  const half = (spanMs + 1) / 2
+  for (let i = 0; i < n; i += 1) {
+    const at = page.where(w, t)
+    if (at.p < 0) {
+      return
+    }
+    const id = w.holds[at.h].seq
+    w.holds[at.h].seq += 2
+    browserSecrets.typeHeldPiece(w.holds[at.h].wire.fd, w.holds[at.h].pages[at.p].session, id, ref, source, i, w.holds[at.h].pages[at.p].input.modifiers)
+    if (i + 1 < n) {
+      const wave = (i * 7) % (spanMs + 1)
+      const jitter = Math.floor(unit() * (half < 2 ? 2.0 : 0.0 + half))
+      const paced = minKeyMs + (wave + jitter) / 2
+      pause(w, t, maxMeanMs < paced ? maxMeanMs : paced)
+    }
+  }
+}
+
+function pause(mut w: sessionShapes.World, t: int, ms: int) uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const until = clock.now() + ms
   while (clock.now() < until) {
     opsSettle.pumpTab(w, t, until)
   }
 }
 
-function humanMoveTo(mut w: sessionShapes.World, t: int, to: sessionShapes.Point) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function humanMoveTo(mut w: sessionShapes.World, t: int, to: sessionShapes.Point) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   const points = humanCursorPath(w.tabs[t].cursor, to)
   const share = HUMAN_MOVE_BUDGET_MS / points.length
   const stepWaitMs = share < 2 ? 2 : share
@@ -126,7 +155,7 @@ function humanMoveTo(mut w: sessionShapes.World, t: int, to: sessionShapes.Point
   }
 }
 
-function pickTargetPoint(mut w: sessionShapes.World, t: int, found: opsTargets.Found, until: int): sessionShapes.Point uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function pickTargetPoint(mut w: sessionShapes.World, t: int, found: opsTargets.Found, until: int): sessionShapes.Point uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = page.where(w, t)
   const base = cdpElement.clickablePoint(w, at.h, at.target, found.frame, found.object, until)
   let box: cdpElement.Box | null = null
@@ -154,7 +183,7 @@ function pickTargetPoint(mut w: sessionShapes.World, t: int, found: opsTargets.F
   return base
 }
 
-function humanClickPoint(mut w: sessionShapes.World, t: int, x: float, y: float, recheck: opsTargets.Found | null): opsTargets.Refusal uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function humanClickPoint(mut w: sessionShapes.World, t: int, x: float, y: float, recheck: opsTargets.Found | null): opsTargets.Refusal uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   humanMoveTo(w, t, { x, y })
   pause(w, t, HUMAN_CLICK_DWELL_MIN_MS + Math.floor(unit() * (HUMAN_CLICK_DWELL_MAX_MS - HUMAN_CLICK_DWELL_MIN_MS + 1)))
   if (recheck != null) {
@@ -174,7 +203,7 @@ function boundary(c: int): bool {
   return c >= 9 && c <= 13 || c == 32 || c == 160 || c == 5760 || c >= 8192 && c <= 8202 || c == 8232 || c == 8233 || c == 8239 || c == 8287 || c == 12288 || c == 65279 || c == 46 || c == 44 || c == 59 || c == 33 || c == 63 || c == 45
 }
 
-function humanTypeText(mut w: sessionShapes.World, t: int, text: string) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function humanTypeText(mut w: sessionShapes.World, t: int, text: string) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   let chars: string[] = []
   for (const piece of text) {
     chars.push(piece)

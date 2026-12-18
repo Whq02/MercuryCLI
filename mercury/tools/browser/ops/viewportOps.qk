@@ -1,4 +1,4 @@
-function reloadIfNeeded(mut w: sessionShapes.World, s: int, needed: bool) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.NavigationTimeout {
+function reloadIfNeeded(mut w: sessionShapes.World, s: int, needed: bool) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.NavigationTimeout {
   if (!needed) {
     return
   }
@@ -6,7 +6,7 @@ function reloadIfNeeded(mut w: sessionShapes.World, s: int, needed: bool) uses f
   cdpPage.reload(w, at.h, at.target, "load", 30000)
 }
 
-function viewportSizeOp(mut w: sessionShapes.World, s: int, width: int, height: int, scale: float | null): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.NavigationTimeout {
+function viewportSizeOp(mut w: sessionShapes.World, s: int, width: int, height: int, scale: float | null): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.NavigationTimeout {
   const at = page.where(w, s)
   const reload = browserEmulation.setViewport(w, at.h, at.p, { width, height, deviceScaleFactor: scale ?? 0.0, isMobile: false, hasTouch: false, isLandscape: false })
   reloadIfNeeded(w, s, reload)

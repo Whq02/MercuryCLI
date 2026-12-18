@@ -160,7 +160,7 @@ function reportWorld(w: sessionShapes.World) {
   report({ owner: w.owner, lane: w.lane, url, live: live || w.launching })
 }
 
-function idle(mut w: sessionShapes.World) uses files, network, shell, clock, random {
+function idle(mut w: sessionShapes.World) uses files, network, shell, clock, random, secrets {
   let live: int[] = []
   for (let h = 0; h < w.holds.length; h += 1) {
     if (w.holds[h].connected && !w.holds[h].gone) {

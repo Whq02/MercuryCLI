@@ -3,11 +3,11 @@ const GENERIC_MAX_BASE64_BYTES = 5242880
 
 type Pixels = { width: int, height: int }
 
-function statusOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random {
+function statusOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets {
   return { result: page.statusReport(w, run.input), outcome: "no-change" }
 }
 
-function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, scope: string): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function extractOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, scope: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const input = run.input
   const deadline = opsTargets.actDeadline(input)
   const until = clock.now() + deadline
@@ -86,7 +86,7 @@ function consoleOp(w: sessionShapes.World, s: int, run: browserOps.OpRun): brows
   return { result: lines.join("\n"), outcome: "no-change" }
 }
 
-function infoOp(mut w: sessionShapes.World, s: int, origin: string, approval: string, active: string[]): browserOps.OpDone uses files, network, shell, clock, random {
+function infoOp(mut w: sessionShapes.World, s: int, origin: string, approval: string, active: string[]): browserOps.OpDone uses files, network, shell, clock, random, secrets {
   const pendingUrl = opsSettle.pending(w, s, false)
   const wired = opsSettle.wiringOf(w, s)
   let target: string | null = null
@@ -160,7 +160,7 @@ function precision6(x: float): float {
   return shift >= 0 ? whole / scale : whole * scale
 }
 
-function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, file: string): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed | imageResizer.NotYet {
+function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, file: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed | imageResizer.NotYet {
   const input = run.input
   const selector = input.selector ?? ""
   const at = page.where(w, s)

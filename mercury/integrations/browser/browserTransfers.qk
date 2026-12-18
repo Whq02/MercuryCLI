@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 type Transfer = {
   id: string, guid: string, tab: string, url: string, name: string, type: string | null, state: "pending" | "complete" | "failed", received: int, total: int,
   path: string | null, bytes: int, sha256: string | null, failure: string | null, startedAt: int, movedAt: int, home: string, landing: bool, named: bool
@@ -151,21 +149,14 @@ function publish(mut w: sessionShapes.World, i: int) uses files, shell {
     }
     files.rename(source, target)
     w.transfers.list[i].bytes = files.stat(target).size
-    w.transfers.list[i].sha256 = digestOf(target)
+    w.transfers.list[i].sha256 = files.digest(target)
     w.transfers.list[i].path = target
     w.transfers.list[i].state = "complete"
   } catch (e: files.NotFound | files.Denied) {
     removeQuietly(source)
     w.transfers.list[i].failure = `the bytes arrived but the file could not be put in place: ${e.path}`
     w.transfers.list[i].state = "failed"
-  } catch (e: NotYet) {
-    w.transfers.list[i].failure = `the bytes arrived but the file could not be put in place: ${e.asked} is not built yet`
-    w.transfers.list[i].state = "failed"
   }
-}
-
-function digestOf(path: string): string fails NotYet {
-  fail NotYet { asked: `the sha256 of ${path}` }
 }
 
 function makeFolders(path: string) uses files {

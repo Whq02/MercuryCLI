@@ -67,7 +67,7 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
   } catch (e: cdpPage.Detached | cdpPage.Thrown | cdpPage.NavigationTimeout | cdpQuery.WaitTimeout | failures.Failed) {
     result = failed(w, input, tab, sessionAtEntry, entryTarget, crashedAtEntry, startedAt, e.message)
     outcome = "failed"
-  } catch (e: imageResizer.NotYet | sessionOps.NotYet | browserSecrets.NotYet | upload.NotYet) {
+  } catch (e: imageResizer.NotYet | upload.NotYet) {
     result = prompts.browserNotYet(input.op)
     outcome = "failed"
   }
@@ -90,6 +90,8 @@ function call(mut w: sessionShapes.World, asked: opsSchema.Input): string uses f
   owners.endBrowserActivity(w)
   if (w.call.secretValue != "") {
     result = browserSecrets.scrubSecretFromText(result, w.call.secretValue, w.call.secretRef)
+  } else if (w.call.secretSource != "") {
+    result = browserSecrets.redacted(result, w.call.secretRef, w.call.secretSource)
   }
   const atExit = owners.activeSession(w, tab)
   if (input.op == "open" && atExit >= 0) {

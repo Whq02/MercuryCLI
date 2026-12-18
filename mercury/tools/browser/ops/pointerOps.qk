@@ -72,7 +72,7 @@ function listJson(values: string[]): string {
   return `[${quoted.join(",")}]`
 }
 
-function clickOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function clickOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const input = run.input
   const originGate = opsTargets.actOriginGate(w, s, input)
   if (originGate != "") {
@@ -144,7 +144,7 @@ function clickOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): bro
   return { result, outcome: "succeeded" }
 }
 
-function uploadOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed | upload.NotYet {
+function uploadOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed | upload.NotYet {
   const input = run.input
   const originGate = opsTargets.actOriginGate(w, s, input)
   if (originGate != "") {
@@ -153,7 +153,7 @@ function uploadOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): br
   return upload.sendUpload(input.selector ?? "")
 }
 
-function scrolled(mut w: sessionShapes.World, s: int, handle: opsTargets.Found | null, dy: float, until: int): cdp.Soft uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
+function scrolled(mut w: sessionShapes.World, s: int, handle: opsTargets.Found | null, dy: float, until: int): cdp.Soft uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown {
   const at = page.where(w, s)
   const main = cdpPage.mainFrame(w, at.h, at.p)
   const moved = handle != null ? cdpPage.evaluateSoft(w, at.h, at.target, handle.frame, "main", SCROLL_TO, [cdpPage.handle(handle.object)], true, until) : cdpPage.evaluateSoft(w, at.h, at.target, main, "main", SCROLL_BY, [cdpPage.value(cdp.floatText(dy))], true, until)
@@ -178,7 +178,7 @@ function scrolled(mut w: sessionShapes.World, s: int, handle: opsTargets.Found |
   return cdpPage.evaluateSoft(w, at.h, at.target, main, "main", SCROLL_Y, [], true, until)
 }
 
-function scrollOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function scrollOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const input = run.input
   const originGate = opsTargets.actOriginGate(w, s, input)
   if (originGate != "") {
@@ -204,7 +204,7 @@ function scrollOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): br
   return { result: prompts.browserScrolledBy(dy, scrollY, page.pageWhere(w, s)), outcome: "succeeded" }
 }
 
-function selectOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function selectOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const input = run.input
   const originGate = opsTargets.actOriginGate(w, s, input)
   if (originGate != "") {
@@ -235,7 +235,7 @@ function selectOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): br
   return { result: prompts.browserSelected(selector, via, chosen, page.pageWhere(w, s)), outcome: "succeeded" }
 }
 
-function pressOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function pressOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const input = run.input
   const originGate = opsTargets.actOriginGate(w, s, input)
   if (originGate != "") {
@@ -267,13 +267,13 @@ function pressOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): bro
   return { result, outcome: "succeeded" }
 }
 
-function release(mut w: sessionShapes.World, h: int, p: int, mods: string[]) uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted {
+function release(mut w: sessionShapes.World, h: int, p: int, mods: string[]) uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted {
   for (let i = mods.length - 1; i >= 0; i -= 1) {
     cdpInput.keyUp(w, h, p, mods[i])
   }
 }
 
-function hoverOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
+function hoverOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const input = run.input
   const originGate = opsTargets.actOriginGate(w, s, input)
   if (originGate != "") {

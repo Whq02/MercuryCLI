@@ -27,7 +27,7 @@ function pending(w: sessionShapes.World, t: int, frames: bool): bool {
   return wired.navWatch.pendingUrl != null || frames && wired.navWatch.frames > 0
 }
 
-function pumpTab(mut w: sessionShapes.World, t: int, until: int) uses files, network, shell, clock, random fails cdp.Halted {
+function pumpTab(mut w: sessionShapes.World, t: int, until: int) uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const h = owners.holdOf(w, t)
   if (h < 0) {
     clock.sleep(until - clock.now() < 20 ? 1 : 20)
@@ -40,14 +40,14 @@ function pumpTab(mut w: sessionShapes.World, t: int, until: int) uses files, net
   cdp.pump(w, h, until)
 }
 
-function navigationQuiet(mut w: sessionShapes.World, t: int, until: int, frames: bool) uses files, network, shell, clock, random fails cdp.Halted {
+function navigationQuiet(mut w: sessionShapes.World, t: int, until: int, frames: bool) uses files, network, shell, clock, random, secrets fails cdp.Halted {
   while (pending(w, t, frames) && clock.now() < until) {
     const step = clock.now() + 50
     pumpTab(w, t, step < until ? step : until)
   }
 }
 
-function navigationLanded(mut w: sessionShapes.World, t: int, until: int, parsed: bool) uses files, network, shell, clock, random fails cdp.Halted | cdp.Protocol | cdpPage.Thrown {
+function navigationLanded(mut w: sessionShapes.World, t: int, until: int, parsed: bool) uses files, network, shell, clock, random, secrets fails cdp.Halted | cdp.Protocol | cdpPage.Thrown {
   navigationQuiet(w, t, until, false)
   if (pending(w, t, false)) {
     return
@@ -76,7 +76,7 @@ function navigationLanded(mut w: sessionShapes.World, t: int, until: int, parsed
   }
 }
 
-function settleAfterAct(mut w: sessionShapes.World, t: int, deadline: int, marks: ActMarks) uses files, network, shell, clock, random fails cdp.Halted {
+function settleAfterAct(mut w: sessionShapes.World, t: int, deadline: int, marks: ActMarks) uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const wired = wiringOf(w, t)
   if (wired != null && wired.popups.count == marks.popups && !sessionNavigation.popupInFlight(w, t)) {
     const at = page.where(w, t)
@@ -129,7 +129,7 @@ function noticeDone(w: sessionShapes.World, t: int): bool {
   return notice.done
 }
 
-function errorPageSettled(mut w: sessionShapes.World, t: int) uses files, network, shell, clock, random fails cdp.Halted {
+function errorPageSettled(mut w: sessionShapes.World, t: int) uses files, network, shell, clock, random, secrets fails cdp.Halted {
   const wired = wiringOf(w, t)
   if (wired == null || wired.navFailure == null || sessionShapes.isBrowserErrorPage(page.url(w, t))) {
     return

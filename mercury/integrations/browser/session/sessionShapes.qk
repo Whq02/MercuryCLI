@@ -111,7 +111,7 @@ type InputState = { x: float, y: float, buttons: int, modifiers: int, pressed: s
 type Page = {
   target: string, session: string, url: string, frames: Frame[], contexts: Context[], requests: Request[], viewport: Viewport | null, closed: bool, crashed: bool, kit: PageKit,
   wiring: Wiring, birth: Birth | null, observe: FirstRequest | null, mend: Mend | null, opening: string | null, consoleWaits: ConsoleWait[], shown: string, emulation: PageEmulation | null,
-  input: InputState, emulatingMobile: bool, emulatingTouch: bool, emulatedNetwork: NetworkState | null, extraHeaders: Header[] | null
+  input: InputState, emulatingMobile: bool, emulatingTouch: bool, emulatedNetwork: NetworkState | null, extraHeaders: Header[] | null, chooser: json.Value
 }
 
 type Mend = { armed: bool, own: Header[] | null, hints: Header[] }
@@ -154,7 +154,7 @@ type Emulated = { tab: string, page: string }
 
 type Acted = { tab: string, popups: int }
 
-type CallState = { acted: Acted[], secretValue: string, secretRef: string, imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, unread: string }
+type CallState = { acted: Acted[], secretValue: string, secretRef: string, secretSource: string, imagePath: string | null, inlinePath: string | null, inlineMediaType: string | null, unread: string }
 
 type World = {
   owner: string, lane: string, holds: Hold[], tabs: Tab[], ended: Ended[], emulated: Emulated[], pages: int, popups: int,
@@ -163,7 +163,7 @@ type World = {
 }
 
 function freshCall(): CallState {
-  return { acted: [], secretValue: "", secretRef: "", imagePath: null, inlinePath: null, inlineMediaType: null, unread: "" }
+  return { acted: [], secretValue: "", secretRef: "", secretSource: "", imagePath: null, inlinePath: null, inlineMediaType: null, unread: "" }
 }
 
 const BROWSER_CLOSE_BOUND_MS = 3000

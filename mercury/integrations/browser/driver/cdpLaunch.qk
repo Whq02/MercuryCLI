@@ -132,7 +132,7 @@ function suffix(): string uses random {
   return out
 }
 
-function launch(executable: string, args: string[], ignored: string[], userDataDir: string | null, headless: bool): Launched uses files, network, shell, clock, random fails LaunchFailed {
+function launch(executable: string, args: string[], ignored: string[], userDataDir: string | null, headless: bool): Launched uses files, network, shell, clock, random, secrets fails LaunchFailed {
   const root = tempRoot()
   const windows = files.system() == "windows"
   const separator = windows ? "\\" : "/"

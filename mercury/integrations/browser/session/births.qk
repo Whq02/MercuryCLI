@@ -114,7 +114,7 @@ function presentedOf(kit: sessionShapes.PageKit): sessionShapes.PagePresented {
   return { identity: kit.identity, languages: kit.languages, timeZone: kit.timeZone, locale: null, headers: null, touch: false }
 }
 
-function presentToFrame(mut w: sessionShapes.World, h: int, session: string, kit: sessionShapes.PageKit, born: bool) uses network, random {
+function presentToFrame(mut w: sessionShapes.World, h: int, session: string, kit: sessionShapes.PageKit, born: bool) uses network, random, secrets {
   const presented = presentedOf(kit)
   const identity = presented.identity
   if (identity != null) {
@@ -125,7 +125,7 @@ function presentToFrame(mut w: sessionShapes.World, h: int, session: string, kit
   }
 }
 
-function presentToFrames(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+function presentToFrames(mut w: sessionShapes.World, h: int, p: int) uses network, random, secrets {
   const kit = w.holds[h].pages[p].kit
   for (const frame of kit.frames) {
     presentToFrame(w, h, frame.session, kit, false)
@@ -146,11 +146,11 @@ function sessionOfFrame(w: sessionShapes.World, h: int, p: int, frame: string): 
   return w.holds[h].pages[p].kit.session
 }
 
-function watchFrames(mut w: sessionShapes.World, h: int, session: string) uses network, random {
+function watchFrames(mut w: sessionShapes.World, h: int, session: string) uses network, random, secrets {
   cdp.post(w, h, session, "Target.setAutoAttach", `{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true,"filter":[{"type":"iframe","exclude":false}]}`)
 }
 
-function childAttached(mut w: sessionShapes.World, h: int, p: int, parent: string, params: json.Value) uses files, network, shell, clock, random {
+function childAttached(mut w: sessionShapes.World, h: int, p: int, parent: string, params: json.Value) uses files, network, shell, clock, random, secrets {
   const session = cdp.text(params, "sessionId")
   const info = cdp.field(params, "targetInfo")
   if (cdp.text(info, "type") != "iframe") {
@@ -219,12 +219,12 @@ function newPage(mut w: sessionShapes.World, h: int, target: string, session: st
   w.holds[h].pages.push({
     target, session, url, frames: [{ id: target, parent: "", url, name: "", loader: "", events: [], started: false, session }], contexts: [], requests: [], viewport: null,
     closed: false, crashed: false, kit, wiring: sessionShapes.newWiring(), birth, observe: null, mend: null, opening: null, consoleWaits: [], shown: "", emulation: null,
-    input: { x: 0.0, y: 0.0, buttons: 0, modifiers: 0, pressed: [] }, emulatingMobile: false, emulatingTouch: false, emulatedNetwork: null, extraHeaders: null
+    input: { x: 0.0, y: 0.0, buttons: 0, modifiers: 0, pressed: [] }, emulatingMobile: false, emulatingTouch: false, emulatedNetwork: null, extraHeaders: null, chooser: null
   })
   return w.holds[h].pages.length - 1
 }
 
-function initPage(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+function initPage(mut w: sessionShapes.World, h: int, p: int) uses network, random, secrets {
   const session = w.holds[h].pages[p].session
   cdpPage.arm(w, h, session, false)
   const id = cdp.post(w, h, session, "Page.getFrameTree", "{}")
@@ -232,7 +232,7 @@ function initPage(mut w: sessionShapes.World, h: int, p: int) uses network, rand
   cdpPage.viewport(w, h, p, DEFAULT_VIEWPORT)
 }
 
-function pageAttached(mut w: sessionShapes.World, h: int, params: json.Value) uses files, network, shell, clock, random {
+function pageAttached(mut w: sessionShapes.World, h: int, params: json.Value) uses files, network, shell, clock, random, secrets {
   const info = cdp.field(params, "targetInfo")
   const session = cdp.text(params, "sessionId")
   if (cdp.text(info, "type") != "page" || w.holds[h].claiming.includes(cdp.text(info, "targetId"))) {
@@ -256,7 +256,7 @@ function openerTab(w: sessionShapes.World, h: int, opener: string): int {
   return wiring.tabOf(w, h, opener)
 }
 
-function armAttached(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+function armAttached(mut w: sessionShapes.World, h: int, p: int) uses network, random, secrets {
   const session = w.holds[h].pages[p].session
   cdpPage.arm(w, h, session, false)
   const id = cdp.post(w, h, session, "Page.getFrameTree", "{}")
@@ -265,7 +265,7 @@ function armAttached(mut w: sessionShapes.World, h: int, p: int) uses network, r
   cdp.post(w, h, session, "Runtime.runIfWaitingForDebugger", "{}")
 }
 
-function bornAttached(mut w: sessionShapes.World, h: int, session: string, info: json.Value) uses network, random {
+function bornAttached(mut w: sessionShapes.World, h: int, session: string, info: json.Value) uses network, random, secrets {
   const opener = openerTab(w, h, cdp.text(info, "openerId"))
   let openerName: string | null = null
   if (opener >= 0) {
@@ -277,7 +277,7 @@ function bornAttached(mut w: sessionShapes.World, h: int, session: string, info:
   armAttached(w, h, newPage(w, h, cdp.text(info, "targetId"), session, cdp.text(info, "url"), kit, birth))
 }
 
-function bornPage(mut w: sessionShapes.World, h: int, session: string, info: json.Value) uses files, network, shell, clock, random {
+function bornPage(mut w: sessionShapes.World, h: int, session: string, info: json.Value) uses files, network, shell, clock, random, secrets {
   if (w.holds[h].attached != null) {
     bornAttached(w, h, session, info)
     return
@@ -359,12 +359,12 @@ function dropBirth(mut w: sessionShapes.World, h: int, target: string) {
   owners.dropPage(w, h, target)
 }
 
-function mendFirstRequest(mut w: sessionShapes.World, h: int, p: int, hints: sessionShapes.Header[] | null, own: sessionShapes.Header[] | null) uses network, random {
+function mendFirstRequest(mut w: sessionShapes.World, h: int, p: int, hints: sessionShapes.Header[] | null, own: sessionShapes.Header[] | null) uses network, random, secrets {
   w.holds[h].pages[p].mend = { armed: own != null, own, hints: hints ?? [] }
   cdp.post(w, h, w.holds[h].pages[p].session, "Fetch.enable", `{"patterns":[{"resourceType":"Document","requestStage":"Request"}]}`)
 }
 
-function disarm(mut w: sessionShapes.World, h: int, p: int) uses network, random {
+function disarm(mut w: sessionShapes.World, h: int, p: int) uses network, random, secrets {
   const mend = w.holds[h].pages[p].mend
   if (mend == null || !mend.armed) {
     return
@@ -375,7 +375,7 @@ function disarm(mut w: sessionShapes.World, h: int, p: int) uses network, random
   cdp.post(w, h, w.holds[h].pages[p].session, "Network.setExtraHTTPHeaders", `{"headers":${headersJson(m.own ?? [])}}`)
 }
 
-function observed(mut w: sessionShapes.World, h: int, p: int, method: string, params: json.Value) uses network, random {
+function observed(mut w: sessionShapes.World, h: int, p: int, method: string, params: json.Value) uses network, random, secrets {
   const mend = w.holds[h].pages[p].mend
   if (mend != null) {
     if (method == "Fetch.requestPaused") {
@@ -445,7 +445,7 @@ function inspect(mut w: sessionShapes.World, h: int, p: int, headers: json.Value
   w.holds[h].pages[p].observe = { first: null, early: [], done: true }
 }
 
-function mended(mut w: sessionShapes.World, h: int, p: int, params: json.Value) uses network, random {
+function mended(mut w: sessionShapes.World, h: int, p: int, params: json.Value) uses network, random, secrets {
   const request = cdp.field(params, "request")
   const birth = w.holds[h].pages[p].birth
   if (cdp.text(request, "method") != "GET" && birth != null) {
@@ -488,7 +488,7 @@ function mended(mut w: sessionShapes.World, h: int, p: int, params: json.Value) 
   cdp.post(w, h, w.holds[h].pages[p].session, "Fetch.continueRequest", `{"requestId":${cdp.quote(cdp.text(params, "requestId"))}${tail}}`)
 }
 
-function birthEvent(mut w: sessionShapes.World, h: int, p: int, method: string, params: json.Value, navigated: bool) uses files, network, shell, clock, random {
+function birthEvent(mut w: sessionShapes.World, h: int, p: int, method: string, params: json.Value, navigated: bool) uses files, network, shell, clock, random, secrets {
   if (method == "Network.loadingFailed") {
     const at = cdpPage.requestAt(w, h, p, cdp.text(params, "requestId"))
     if (at >= 0) {
@@ -522,7 +522,7 @@ function birthEvent(mut w: sessionShapes.World, h: int, p: int, method: string, 
   }
 }
 
-function watchBirths(mut w: sessionShapes.World, h: int, downloads: sessionShapes.DownloadHome | null) uses files, network, shell, clock, random {
+function watchBirths(mut w: sessionShapes.World, h: int, downloads: sessionShapes.DownloadHome | null) uses files, network, shell, clock, random, secrets {
   try {
     cdp.call(w, h, "", "Target.setAutoAttach", `{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true,"filter":[{"type":"page","exclude":false}]}`)
   } catch (e: cdp.Protocol) {
@@ -542,7 +542,7 @@ function watchBirths(mut w: sessionShapes.World, h: int, downloads: sessionShape
   }
 }
 
-function pageDetached(mut w: sessionShapes.World, h: int, session: string) uses files, network, shell, clock, random {
+function pageDetached(mut w: sessionShapes.World, h: int, session: string) uses files, network, shell, clock, random, secrets {
   for (let p = 0; p < w.holds[h].pages.length; p += 1) {
     if (w.holds[h].pages[p].session == session) {
       if (w.holds[h].pages[p].birth != null) {
@@ -555,7 +555,7 @@ function pageDetached(mut w: sessionShapes.World, h: int, session: string) uses 
   }
 }
 
-function birthGone(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random {
+function birthGone(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets {
   const birth = w.holds[h].pages[p].birth
   if (birth == null) {
     return
@@ -585,7 +585,7 @@ function birthGone(mut w: sessionShapes.World, h: int, p: int) uses files, netwo
   w.holds[h].pages[p].closed = true
 }
 
-function tick(mut w: sessionShapes.World, h: int) uses files, network, shell, clock, random {
+function tick(mut w: sessionShapes.World, h: int) uses files, network, shell, clock, random, secrets {
   const now = clock.now()
   let i = 0
   while (i < w.holds[h].pages.length) {
@@ -613,7 +613,7 @@ function tick(mut w: sessionShapes.World, h: int) uses files, network, shell, cl
   }
 }
 
-function popup(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random {
+function popup(mut w: sessionShapes.World, h: int, p: int) uses files, network, shell, clock, random, secrets {
   const birth = w.holds[h].pages[p].birth
   if (birth == null) {
     return

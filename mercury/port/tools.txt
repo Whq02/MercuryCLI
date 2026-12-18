@@ -2,14 +2,6 @@ src/tools/browser/BrowserTool.ts -> mercury/tools/browser/BrowserTool.qk
 src/tools/browser/ops/downloads.ts -> mercury/tools/browser/ops/downloads.qk
 src/tools/browser/ops/failures.ts -> mercury/tools/browser/ops/failures.qk
 src/tools/browser/ops/human.ts -> mercury/tools/browser/ops/human.qk
-src/tools/browser/ops/navigateOps.ts -> mercury/tools/browser/ops/navigateOps.qk
-src/tools/browser/ops/page.ts -> mercury/tools/browser/ops/page.qk
-src/tools/browser/ops/pointerOps.ts -> mercury/tools/browser/ops/pointerOps.qk (NotYet inside)
-src/tools/browser/ops/readOps.ts -> mercury/tools/browser/ops/readOps.qk (NotYet inside)
-src/tools/browser/ops/sessionOps.ts -> mercury/tools/browser/ops/sessionOps.qk (NotYet inside)
-src/tools/browser/ops/typeOp.ts -> mercury/tools/browser/ops/typeOp.qk (NotYet inside)
-src/tools/browser/ops/upload.ts -> mercury/tools/browser/ops/upload.qk (NotYet inside)
-src/tools/browser/ops/viewportOps.ts -> mercury/tools/browser/ops/viewportOps.qk (NotYet inside)
 src/tools/crewmate/promptCategory.ts -> mercury/tools/crewmate/promptCategory.qk
 src/tools/glob/GlobTool.ts -> mercury/tools/glob/GlobTool.qk
 src/tools/glob/globPattern.ts -> mercury/tools/glob/globPattern.qk
@@ -34,10 +26,10 @@ src/tools/browser/ops/navigateOps.ts -> mercury/tools/browser/ops/navigateOps.qk
 src/tools/browser/ops/ops.ts -> mercury/tools/browser/ops/browserOps.qk
 src/tools/browser/ops/page.ts -> mercury/tools/browser/ops/page.qk
 src/tools/browser/ops/permissions.ts -> mercury/tools/browser/ops/opsPermissions.qk
-src/tools/browser/ops/pointerOps.ts -> mercury/tools/browser/ops/pointerOps.qk
-src/tools/browser/ops/readOps.ts -> mercury/tools/browser/ops/readOps.qk
+src/tools/browser/ops/pointerOps.ts -> mercury/tools/browser/ops/pointerOps.qk (NotYet inside)
+src/tools/browser/ops/readOps.ts -> mercury/tools/browser/ops/readOps.qk (NotYet inside)
 src/tools/browser/ops/schema.ts -> mercury/tools/browser/ops/opsSchema.qk
-src/tools/browser/ops/sessionOps.ts -> mercury/tools/browser/ops/sessionOps.qk (NotYet inside)
+src/tools/browser/ops/sessionOps.ts -> mercury/tools/browser/ops/sessionOps.qk
 src/tools/browser/ops/settle.ts -> mercury/tools/browser/ops/opsSettle.qk
 src/tools/browser/ops/targets.ts -> mercury/tools/browser/ops/opsTargets.qk
 src/tools/browser/ops/typeOp.ts -> mercury/tools/browser/ops/typeOp.qk
