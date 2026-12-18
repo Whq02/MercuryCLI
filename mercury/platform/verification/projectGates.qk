@@ -1,14 +1,13 @@
 const MAX_GATES = 32
 const CACHE_TTL_MS = 5000
 const GATE_ID_RE = regex.compile("^[a-z0-9][a-z0-9-_.]{0,63}$", "i")
-const GATE_SCOPES = ["full-gate", "typecheck", "suite", "proof", "build", "artifact-smoke", "fast", "test", "lint", "check"]
 const QUOTES = regex.compile("[\"']", "")
 
-type DeclaredGate = { id: string, argv: string[], match: regex.Regex | null, scope: string, coverage: string, minRuns: int }
+type DeclaredGate = { id: string, argv: string[], match: regex.Regex | null, scope: verificationState.VerificationScope, coverage: string, minRuns: int }
 
 type CacheEntry = { gates: DeclaredGate[], fingerprint: string, at: int }
 
-type GateMatch = { scope: string, coverage: string, gateId: string, minRuns: int }
+type GateMatch = { scope: verificationState.VerificationScope, coverage: string, gateId: string, minRuns: int }
 
 failure GatesUnreadable { message: string }
 
@@ -27,6 +26,13 @@ function fingerprintOf(path: string): string | null uses files {
     return null
   }
   return `${info.modified}:${info.size}`
+}
+
+function scopeOf(scope: string): verificationState.VerificationScope {
+  if (scope == "full-gate" || scope == "typecheck" || scope == "suite" || scope == "proof" || scope == "build" || scope == "artifact-smoke" || scope == "fast" || scope == "test" || scope == "lint") {
+    return scope
+  }
+  return "check"
 }
 
 function parseGates(raw: string): DeclaredGate[] fails GatesUnreadable {
@@ -67,7 +73,7 @@ function parseGates(raw: string): DeclaredGate[] fails GatesUnreadable {
     const scope = wirecore.text(g, "scope")
     const coverage = wirecore.text(g, "coverage")
     const runs = wirecore.at(g, "minRuns")
-    out.push({ id, argv, match, scope: GATE_SCOPES.includes(scope) ? scope : "check", coverage: coverage != "" ? coverage : `declared gate ${id}`, minRuns: runs != null && runs.kind == "int" && runs.int > 1 ? min(runs.int, 100) : 1 })
+    out.push({ id, argv, match, scope: scopeOf(scope), coverage: coverage != "" ? coverage : `declared gate ${id}`, minRuns: runs != null && runs.kind == "int" && runs.int > 1 ? min(runs.int, 100) : 1 })
   }
   return out
 }
