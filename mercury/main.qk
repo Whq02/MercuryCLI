@@ -153,7 +153,7 @@ function scheduled(rest: string[], given: Map<string, string[]>): int uses files
   return ended(talk(args, args[0] == "chat", { ...launch(given), starting, scheduling: true, at, fixed }))
 }
 
-function ended(status: int): int uses files, clock, shell, screen, random {
+function ended(status: int): int uses files, clock, shell, screen, network, random {
   cleanupRegistry.runCleanupFunctions()
   return status
 }

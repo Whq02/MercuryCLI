@@ -1,27 +1,105 @@
 const LOG_ROTATE_BYTES = 5242880
+const OWNED_SPAWN_COOLDOWN_MS = 30000
+const OWNED_SPAWN_SESSION_CAP = 5
+const LOG_TAIL_MAX_BYTES = 8192
+const LOG_TAIL_MAX_LINES = 3
+const LOG_TAIL_MAX_CHARS = 240
 
-function rotateLog(logPath: string) uses files {
+type OwnedSpawnHistory = { lastAt: int, count: int }
+
+type Spawned = { ok: bool, pid: int, logPath: string, logOffset: int, refusal: "" | "cooldown" | "capped" | "spawn-error", detail: string }
+
+let spawnHistory: Map<string, OwnedSpawnHistory> = new Map()
+
+function decideOwnedSpawn(history: OwnedSpawnHistory | null, now: int): "spawn" | "cooldown" | "capped" {
+  if (history == null) {
+    return "spawn"
+  }
+  if (history.count >= OWNED_SPAWN_SESSION_CAP) {
+    return "capped"
+  }
+  return now - history.lastAt < OWNED_SPAWN_COOLDOWN_MS ? "cooldown" : "spawn"
+}
+
+door function historyOf(label: string): OwnedSpawnHistory | null {
+  return spawnHistory.get(label)
+}
+
+door function noteSpawn(label: string, now: int) {
+  spawnHistory.set(label, { lastAt: now, count: (spawnHistory.get(label)?.count ?? 0) + 1 })
+}
+
+function stampless(line: string): string {
+  const stamped = line.length > 18 && line[4] == "-" && line[7] == "-" && line[10] == "T" && line[0] >= "0" && line[0] <= "9"
+  if (!stamped) {
+    return line.trim()
+  }
+  const space = line.indexOf(" ")
+  return space < 0 ? "" : line.slice(space).trim()
+}
+
+function readDaemonLogTail(logPath: string, offset: int): string uses files {
   try {
-    if (files.stat(logPath).size > LOG_ROTATE_BYTES) {
-      files.rename(logPath, `${logPath}.1`)
+    const size = files.stat(logPath).size
+    if (size <= 0) {
+      return ""
     }
+    const floor = size - LOG_TAIL_MAX_BYTES > 0 ? size - LOG_TAIL_MAX_BYTES : 0
+    const start = offset > 0 && offset <= size && offset > floor ? offset : floor
+    const lines = files.part(logPath, start, size - start).split("\r").join("").split("\n").map(stampless).filter(line => line.length > 0)
+    if (lines.length == 0) {
+      return ""
+    }
+    const joined = lines.slice(lines.length > LOG_TAIL_MAX_LINES ? lines.length - LOG_TAIL_MAX_LINES : 0).join(" \u{b7} ")
+    return joined.length > LOG_TAIL_MAX_CHARS ? `\u{2026}${joined.slice(joined.length - (LOG_TAIL_MAX_CHARS - 1))}` : joined
   } catch (e: NotFound | Denied) {
-    return
+    return ""
   }
 }
 
-function spawnOwnedDaemon(projectDir: string): int | null uses files, shell {
+function logSizeAfterRotation(logPath: string): int uses files {
+  try {
+    const size = files.stat(logPath).size
+    if (size <= LOG_ROTATE_BYTES) {
+      return size
+    }
+    files.rename(logPath, `${logPath}.1`)
+  } catch (e: NotFound | Denied) {
+    return 0
+  }
+  return 0
+}
+
+function spawnOwnedDaemonHandle(projectDir: string, label: string, allowRetry: bool, extraEnv: Map<string, string>): Spawned uses files, shell, clock {
   const dir = controlSocket.daemonDir()
   const logPath = `${dir}/daemon.log`
+  const now = clock.now()
+  const history = historyOf(label)
+  const verdict = decideOwnedSpawn(history, now)
+  if (verdict == "capped" || (verdict == "cooldown" && !allowRetry)) {
+    const detail = verdict == "capped" ? `the daemon kept exiting at boot (${OWNED_SPAWN_SESSION_CAP} tries reached; read ${logPath})` : `daemon start cooling down (${(now - (history?.lastAt ?? 0) + 500) / 1000}s since the last start)`
+    return { ok: false, pid: 0, logPath, logOffset: 0, refusal: verdict, detail }
+  }
+  noteSpawn(label, now)
   daemonHome.ensureDaemonHomeDir(dir)
-  rotateLog(logPath)
+  const logOffset = logSizeAfterRotation(logPath)
   let env: Map<string, string> = new Map()
   for (const [name, value] of shell.environ()) {
     env.set(name, value)
   }
   env.set(ownerWatch.OWNER_PID_ENV, `${shell.self()}`)
-  const pid = shell.detach(`cd ${shellQuote.quote([projectDir])} && exec ${shellQuote.quote([shell.program(), "daemon", "run", projectDir])} >>${shellQuote.quote([logPath])} 2>&1`, { env }) catch {
-    return null
+  for (const [name, value] of extraEnv) {
+    env.set(name, value)
   }
-  return pid
+  try {
+    const pid = shell.detach(`cd ${shellQuote.quote([projectDir])} && exec ${shellQuote.quote([shell.program(), "daemon", "run", projectDir])} >>${shellQuote.quote([logPath])} 2>&1`, { env })
+    return { ok: true, pid, logPath, logOffset, refusal: "", detail: "" }
+  } catch (e: shell.NotStarted) {
+    return { ok: false, pid: 0, logPath, logOffset, refusal: "spawn-error", detail: `could not start the daemon process (${shell.program()})` }
+  }
+}
+
+function spawnOwnedDaemon(projectDir: string): int | null uses files, shell, clock {
+  const spawned = spawnOwnedDaemonHandle(projectDir, "daemon", false, new Map())
+  return spawned.ok ? spawned.pid : null
 }

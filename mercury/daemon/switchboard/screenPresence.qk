@@ -1,0 +1,27 @@
+let beating = false
+
+function sendScreenPresence() uses files, shell, network, clock {
+  let frame = controlSocket.request("screen-presence")
+  frame.set("clientKind", { kind: "string", string: "screen" })
+  controlSocket.daemonControlRpc(frame, { timeoutMs: 1000, protoRetry: false })
+}
+
+function beat(): int uses files, shell, network, clock {
+  while (true) {
+    sendScreenPresence()
+    clock.sleep(clientPresence.CLIENT_PRESENCE_BEAT_MS)
+  }
+  return 0
+}
+
+door function startScreenPresenceBeat(): bool uses files, shell, network, clock {
+  if (beating) {
+    return true
+  }
+  if (processState.getIsNonInteractiveSession()) {
+    return false
+  }
+  beating = true
+  jobs.kept(spawn beat())
+  return true
+}

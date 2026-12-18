@@ -11,6 +11,15 @@ type RecordedWindow = { pid: int, folder: string, recordedAtMs: int }
 const PRIVATE_FILE = 0o600
 
 let ownShells: int[] = []
+let ownRecordStaysUntil: cleanupRegistry.Cleanup | null = null
+
+door function keepOwnRecordUntil(settled: cleanupRegistry.Cleanup) {
+  ownRecordStaysUntil = settled
+}
+
+door function recordStaysUntil(): cleanupRegistry.Cleanup | null {
+  return ownRecordStaysUntil
+}
 
 function sessionsDir(): string uses files, shell {
   return `${settings.home() ?? ""}/sessions`
@@ -53,6 +62,10 @@ function patchOwnRecord(key: string, value: string) uses files, shell {
 function registerSession(kind: SessionKind): bool uses files, shell, clock, random {
   const own = recordPathOf(shell.self())
   cleanupRegistry.registerCleanup(() => {
+    const settled = recordStaysUntil()
+    if (settled != null) {
+      settled()
+    }
     unlinkQuietly(own)
   })
   let record: Map<string, json.Value> = new Map()

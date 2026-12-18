@@ -36,7 +36,7 @@ src/daemon/control/daemonLogStamp.ts -> mercury/daemon/control/daemonLogStamp.qk
 src/daemon/control/handshake.ts -> mercury/daemon/control/handshake.qk (NotYet inside: heal, a rebuilt daemon)
 src/daemon/control/stopDaemons.ts -> mercury/daemon/control/stopDaemons.qk (NotYet inside: predecessors still holding sessions)
 src/daemon/control/status.ts -> mercury/daemon/control/status.qk
-src/daemon/control/ownedDaemon.ts -> mercury/daemon/control/ownedDaemon.qk
+src/daemon/control/ownedDaemon.ts -> mercury/daemon/control/ownedDaemon.qk (missing: the sign-in and extensions pokes, the stored-token scrub, the owner pipe)
 src/daemon/run/state.ts -> mercury/daemon/run/daemonRunState.qk
 src/daemon/run/shutdown.ts -> mercury/daemon/run/shutdown.qk (NotYet inside: parking every session on stop)
 src/daemon/run/owner.ts -> mercury/daemon/run/owner.qk (NotYet inside: parking the sessions no window holds; missing: the phone's door keeping the daemon, warm runners retired with their window)
@@ -54,3 +54,6 @@ src/daemon/roster/longLivedRespawn.ts -> mercury/daemon/roster/longLivedRespawn.
 src/daemon/roster/spawnedBy.ts -> mercury/daemon/roster/spawnedBy.qk
 src/daemon/concourse-workers/marks.ts -> mercury/daemon/concourse-workers/concourseMarks.qk (NotYet inside: markConcourseWorkerActivity waits on the store's working-time memo)
 src/daemon/concourse-workers/stop.ts -> mercury/daemon/concourse-workers/stop.qk
+src/daemon/switchboard/ensureDaemon.ts -> mercury/daemon/switchboard/ensureDaemon.qk (missing: warmSessionRunner and the self-warm stamps, heal of another build, the halt stand-down)
+src/daemon/switchboard/screenPresence.ts -> mercury/daemon/switchboard/screenPresence.qk
+src/daemon/switchboard/windowLeaves.ts -> mercury/daemon/switchboard/windowLeaves.qk

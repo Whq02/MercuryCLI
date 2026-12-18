@@ -19,6 +19,9 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   const opening = first != "" ? first : sessionStart.takeFirstPrompt() ?? ""
   if (chat.begin(mouseCapture.isMouseCaptureEnabled(), files.system(), shell.env("TERM_PROGRAM") == "vscode")) {
     processState.setIsInteractive(true)
+    concurrentSessions.registerSession("interactive")
+    windowLeaves.armWindowLeaves()
+    ensureDaemon.ensureAtBoot()
     const status = shown(allowCommands, chatting, opening)
     useChatSession.left(record, chatting.kept.status)
     crew.leave()

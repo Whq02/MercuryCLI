@@ -1,4 +1,4 @@
-type Cleanup = () => void uses files, shell, clock, random, screen
+type Cleanup = () => void uses files, shell, network, clock, random, screen
 
 let cleanupFunctions: Map<int, Cleanup> = new Map()
 let registrations = 0
@@ -20,7 +20,7 @@ door function registered(): Cleanup[] {
   return cleanupFunctions.values()
 }
 
-function runCleanupFunctions() uses files, shell, clock, random, screen {
+function runCleanupFunctions() uses files, shell, network, clock, random, screen {
   for (const fn of registered()) {
     fn()
   }
