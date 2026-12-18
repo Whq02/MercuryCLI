@@ -1,0 +1,84 @@
+const HF_HUB_BASE_URL = "https://huggingface.co"
+const HF_WHOAMI_PATH = "/api/whoami-v2"
+const WHOAMI_TIMEOUT_MS = 10000
+const AUTH_FILE_NAME = ".huggingface-auth.json"
+
+type HuggingfaceIdentity = { username: string, fullName?: string, observedAtMs: int }
+
+type HuggingfaceIdentityProbe = { state: "confirmed", identity: HuggingfaceIdentity } | { state: "refused", status: int } | { state: "unreachable", message: string }
+
+function huggingfaceHubBase(): string uses shell {
+  let base = (shell.env("MERCURY_HUGGINGFACE_HUB_BASE") ?? "").trim()
+  if (base == "") {
+    base = HF_HUB_BASE_URL
+  }
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  return base
+}
+
+function huggingfaceAuthPathForDisplay(): string uses files, shell {
+  return paths.join(filesPath.style(), settings.home() ?? ".", AUTH_FILE_NAME)
+}
+
+function readAuthFile(): Map<string, json.Value> | null uses files, shell {
+  const text = files.read(huggingfaceAuthPathForDisplay()) catch {
+    return null
+  }
+  const parsed = wirecore.parse(text)
+  return parsed != null && parsed.kind == "map" ? parsed.map : null
+}
+
+function huggingfaceKeyTail(key: string): string {
+  const trimmed = key.trim()
+  return trimmed.length >= 10 ? trimmed.slice(trimmed.length - 4) : ""
+}
+
+function writeHuggingfaceTokenIdentity(key: string, identity: HuggingfaceIdentity | null) uses files, shell fails Denied | NotFound {
+  let next: Map<string, json.Value> = new Map()
+  for (const [k, v] of readAuthFile() ?? new Map()) {
+    if (k != "tokenIdentity") {
+      next.set(k, v)
+    }
+  }
+  if (identity != null) {
+    let held: Map<string, json.Value> = new Map()
+    held.set("username", identity.username)
+    const fullName = identity.fullName
+    if (fullName != null) {
+      held.set("fullName", fullName)
+    }
+    held.set("observedAtMs", identity.observedAtMs)
+    held.set("keyTail", huggingfaceKeyTail(key))
+    next.set("tokenIdentity", { kind: "map", map: held })
+  }
+  signInLedger.publishSignInRecord(huggingfaceAuthPathForDisplay(), `${slowOperations.jsonStringify({ kind: "map", map: next }, 2)}\n`)
+}
+
+function huggingfaceStoredTokenIdentity(key: string | null): HuggingfaceIdentity | null uses files, shell {
+  const file = readAuthFile()
+  const stored = file == null ? null : file.get("tokenIdentity")
+  if (stored == null || key == null || wirecore.text(stored, "keyTail") != huggingfaceKeyTail(key)) {
+    return null
+  }
+  const fullName = wirecore.text(stored, "fullName")
+  return { username: wirecore.text(stored, "username"), fullName: fullName != "" ? fullName : null, observedAtMs: max(0, wirecore.number(stored, "observedAtMs")) }
+}
+
+function fetchHuggingfaceIdentity(token: string): HuggingfaceIdentityProbe uses shell, network, clock {
+  const got = fetchDeadline.fetchWithProviderDeadline("huggingface", WHOAMI_TIMEOUT_MS, "GET", `${huggingfaceHubBase()}${HF_WHOAMI_PATH}`, { authorization: `Bearer ${token}`, accept: "application/json", "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+  if (got.status == 0) {
+    return { state: "unreachable", message: got.error }
+  }
+  if (got.status < 200 || got.status > 299) {
+    return { state: "refused", status: got.status }
+  }
+  const body = wirecore.parse(got.body)
+  const username = wirecore.text(body, "name").trim()
+  if (username == "") {
+    return { state: "refused", status: got.status }
+  }
+  const fullName = wirecore.text(body, "fullname").trim()
+  return { state: "confirmed", identity: { username, fullName: fullName != "" ? fullName : null, observedAtMs: clock.now() } }
+}

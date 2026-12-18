@@ -263,3 +263,5 @@ src/models/roads/openrouter/openrouterLogin.ts -> mercury/models/roads/openroute
 src/models/roads/openrouter/openrouterUsageState.ts -> mercury/models/roads/openrouter/openrouterUsageState.qk (the key probe and payload; the observed read waits on openrouter's request auth)
 src/models/roads/providerKeyCommand.ts -> mercury/models/roads/providerKeyCommand.qk
 src/models/sign-in/account-ledger/providerSecrets.ts -> mercury/models/sign-in/account-ledger/providerSecrets.qk (familyHoldsStoredKey; stored keys live behind the secrets door)
+src/models/roads/huggingface/huggingfaceLogin.ts -> mercury/models/roads/huggingface/huggingfaceLogin.qk (the token; the device sign-in waits)
+src/models/roads/huggingface/huggingfaceAccounts.ts -> mercury/models/roads/huggingface/huggingfaceAccounts.qk (hub base, whoami, the token's identity in the auth file; the device sign-in and OAuth tokens wait)
