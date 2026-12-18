@@ -2,7 +2,7 @@ type PendingHistory = { ts: string, text: string }
 
 type MnemeObservation = { ts: string, source: string, text: string, topicHint?: string, pin?: bool, asked?: bool, applicability?: memoryApplicability.MemoryApplicability, replaces?: int, history?: PendingHistory }
 
-type Observed = { text: string, source: string, topicHint: string, pin: bool, asked: bool, replaces: int, applicability: memoryApplicability.MemoryApplicability | null }
+type Observed = { text: string, source: string, topicHint: string, pin: bool, asked: bool, replaces: int, applicability: memoryApplicability.MemoryApplicability | null, history?: PendingHistory }
 
 const OBSERVATION_TEXT_LIMIT = 2000
 const SOURCE_CAP = 60
@@ -115,6 +115,13 @@ function appendObservation(input: Observed, dir: string): bool uses files, shell
       }
       row.set("applicability", shaped)
     }
+  }
+  const history = input.history
+  if (history != null && history.ts.trim() != "" && history.text.trim() != "") {
+    let was: Map<string, json.Value> = new Map()
+    was.set("ts", history.ts)
+    was.set("text", clamp(history.text, OBSERVATION_TEXT_LIMIT))
+    row.set("history", entryCodec.value(was))
   }
   ledger.ensured(dir)
   files.append(currentBufferPath(dir), `${json.stringify(entryCodec.value(row))}\n`) catch {
