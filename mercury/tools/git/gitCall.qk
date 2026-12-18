@@ -19,6 +19,148 @@ function needsRepository(op: string, args: Map<string, json.Value>): bool {
   return !(op == "runWatch" && cancel != null && cancel.kind == "bool" && cancel.bool)
 }
 
+function choicesOf(resolutions: json.Value[]): conflictRegions.RegionChoice[] {
+  let choices: conflictRegions.RegionChoice[] = []
+  for (const item of resolutions) {
+    let choice: conflictRegions.RegionChoice = { region: wirecore.text(item, "region") }
+    const take = wirecore.at(item, "take")
+    if (take != null && take.kind == "string") {
+      choice.take = take.string
+    }
+    const content = wirecore.at(item, "content")
+    if (content != null && content.kind == "string") {
+      choice.content = content.string
+    }
+    choices.push(choice)
+  }
+  return choices
+}
+
+function editDenial(file: string, root: string, given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+  const judged = filesystem.checkWritePermissionForTool({ name: "Git", path: filesPath.expandPath(file, root), seat }, given, context, null)
+  const reason = judged.decisionReason
+  return judged.behavior == "deny" && (reason != null && reason.type == "rule" || filesystem.isLeaseDenial(judged)) ? judged : null
+}
+
+function validateInput(given: json.Value, use: tool.Use): string uses files, shell {
+  if (!gitGraphContracts.gitGraphEnabled()) {
+    return prompts.GIT_GRAPH_DISABLED
+  }
+  const args = given != null && given.kind == "map" ? given.map : new Map()
+  const cwd = text(args, "cwd")
+  if (cwd.trim() != "") {
+    const folder = folderOf(args, use.seat)
+    try {
+      if (files.stat(folder).kind != "folder") {
+        return prompts.gitCwdNotFolder(cwd, folder)
+      }
+    } catch (e: NotFound) {
+      return prompts.gitCwdMissing(cwd, folder, filesCwd.getCwd(use.seat))
+    } catch (e: Denied) {
+      return prompts.gitCwdDenied(e.path)
+    }
+  }
+  let named: string[][] = []
+  for (const key of ["ref", "sha", "refA", "refB", "path"]) {
+    const value = args.get(key)
+    if (value != null && value.kind == "string") {
+      named.push([key, value.string])
+    }
+  }
+  for (const key of ["paths", "files"]) {
+    for (const value of strings(wirecore.at(given, key))) {
+      named.push([key, value])
+    }
+  }
+  const hunks = args.get("hunks")
+  if (hunks != null && hunks.kind == "map") {
+    for (const key of hunks.map.keys()) {
+      named.push(["hunks", key])
+    }
+  }
+  for (const group of wirecore.list(given, "groups")) {
+    for (const value of strings(wirecore.at(group, "files"))) {
+      named.push(["groups.files", value])
+    }
+  }
+  for (const pair of named) {
+    if (pair[1].trimStart().startsWith("-")) {
+      return prompts.gitDashed(pair[0])
+    }
+  }
+  const op = text(args, "op")
+  if (op == "resolve" && args.get("resolutions") != null && (args.get("path") != null || args.get("take") != null || args.get("content") != null)) {
+    return prompts.GIT_RESOLVE_BOTH
+  }
+  if (op == "plan" && wirecore.list(given, "groups").length == 0) {
+    return prompts.GIT_PLAN_GROUPS
+  }
+  if ((op == "apply" || op == "verify") && text(args, "planId") == "") {
+    return prompts.gitNeedsPlanId(op)
+  }
+  return ""
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const args = given != null && given.kind == "map" ? given.map : new Map()
+  const op = text(args, "op")
+  const cwd = text(args, "cwd")
+  const named = cwd.trim() != ""
+  const folder = folderOf(args, seat)
+  let resolutionFiles: string[] = []
+  const resolutions = args.get("resolutions") ?? null
+  if (op == "resolve" && resolutions != null && resolutions.kind == "list") {
+    const placed = repoFolder.resolveRepoFolder(folder)
+    if (placed.state != "refused") {
+      const plan = conflictRegions.prepareResolution(seat == "" ? "main" : seat, placed.root, choicesOf(resolutions.list), json.stringify(resolutions)).plan
+      if (plan != null) {
+        for (const file of plan.files) {
+          const judged = referencePaths.repositoryReadDecision("Git", file.path, given, context, placed.root)
+          if (judged != null && judged.behavior == "deny") {
+            return judged
+          }
+          const refused = editDenial(file.path, placed.root, given, context, seat)
+          if (refused != null) {
+            return refused
+          }
+        }
+        resolutionFiles = plan.files.map(file => file.path)
+      }
+    }
+  }
+  const path = text(args, "path")
+  if (path != "" && (op == "fileAtRef" || op == "tree" || op == "resolve")) {
+    const placed = needsRepository(op, args) ? repoFolder.resolveRepoFolder(folder) : null
+    const root = placed != null && placed.state != "refused" ? placed.root : folder
+    const judged = referencePaths.repositoryReadDecision("Git", path, given, context, root)
+    if (judged != null && (judged.behavior == "deny" || (judged.behavior == "ask" && op != "resolve"))) {
+      return judged
+    }
+    const refused = op == "resolve" ? editDenial(path, root, given, context, seat) : null
+    if (refused != null) {
+      return refused
+    }
+  }
+  if (!GitTool.MUTATING_OPS.includes(op)) {
+    if (named) {
+      return filesystem.checkReadPermissionForTool({ name: "Git", path: folder, seat }, given, context)
+    }
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  const listed = strings(wirecore.at(given, "files")).join(", ")
+  let what = prompts.gitAskResolveConflict(path)
+  if (op == "apply") {
+    what = prompts.gitAskApply(text(args, "planId"))
+  } else if (op == "stage") {
+    what = prompts.gitAskStage(listed)
+  } else if (op == "restore") {
+    what = prompts.gitAskUnstage(listed)
+  } else if (resolutions != null && resolutions.kind == "list") {
+    what = prompts.gitAskResolveRegions(resolutions.list.length, resolutions.list.length == 1 ? "region" : "regions", resolutionFiles)
+  }
+  return { behavior: "ask", message: `Git ${what}${named ? ` in ${cwd}` : ""}` }
+}
+
 function failedOp(result: string): OpAnswer {
   return { result, outcome: "failed" }
 }
@@ -552,29 +694,15 @@ function runOp(op: string, args: Map<string, json.Value>, root: string, owner: s
     case "resolve": {
       const resolutions = args.get("resolutions") ?? null
       if (resolutions != null && resolutions.kind == "list") {
-        let choices: conflictRegions.RegionChoice[] = []
-        for (const item of resolutions.list) {
-          let choice: conflictRegions.RegionChoice = { region: wirecore.text(item, "region") }
-          const take = wirecore.at(item, "take")
-          if (take != null && take.kind == "string") {
-            choice.take = take.string
-          }
-          const content = wirecore.at(item, "content")
-          if (content != null && content.kind == "string") {
-            choice.content = content.string
-          }
-          choices.push(choice)
-        }
-        const prepared = conflictRegions.prepareResolution(owner, root, choices, json.stringify(resolutions))
+        const prepared = conflictRegions.prepareResolution(owner, root, choicesOf(resolutions.list), json.stringify(resolutions))
         const plan = prepared.plan
         if (plan == null) {
           return failedOp(`resolve refused: ${prepared.reason}`)
         }
         for (const file of plan.files) {
-          const judged = filesystem.checkWritePermissionForTool({ name: "Git", path: paths.join(filesPath.style(), root, file.path), seat: owner == "main" ? "" : owner }, { kind: "map", map: args }, permissionDoor.toolPermissionContext(), null)
-          const reason = judged.decisionReason
-          if (judged.behavior == "deny" && (reason != null && reason.type == "rule" || filesystem.isLeaseDenial(judged))) {
-            return failedOp(judged.message)
+          const refused = editDenial(file.path, root, { kind: "map", map: args }, permissionDoor.toolPermissionContext(), owner == "main" ? "" : owner)
+          if (refused != null) {
+            return failedOp(refused.message)
           }
         }
         const out = conflictRegions.applyResolution(plan, owner != "main" && crew.halted(owner))

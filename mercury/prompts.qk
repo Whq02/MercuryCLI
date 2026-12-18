@@ -3535,6 +3535,19 @@ function gitStagesFailed(code: int): string { return `git cat-file failed readin
 function gitRefNotCommit(ref: string): string { return `ref '${ref}' does not resolve to a commit here` }
 
 function gitPathNotAtRef(path: string, ref: string): string { return `'${path}' does not exist at ${ref} (check the path as of that ref)` }
+const GIT_GRAPH_DISABLED = "the git work graph is disabled (MERCURY_GIT_GRAPH=0)"
+function gitCwdMissing(cwd: string, folder: string, session: string): string { return `cwd does not exist: ${cwd} (looked at ${folder}; the session folder is ${session})` }
+function gitCwdDenied(path: string): string { return `EACCES: permission denied, stat '${path}'` }
+function gitCwdNotFolder(cwd: string, folder: string): string { return `cwd is not a folder: ${cwd} (${folder})` }
+function gitDashed(field: string): string { return `${field} may not begin with a dash` }
+const GIT_RESOLVE_BOTH = "resolve takes region choices or a whole-file path, not both"
+const GIT_PLAN_GROUPS = "plan requires groups"
+function gitNeedsPlanId(op: string): string { return `${op} requires planId` }
+function gitAskApply(planId: string): string { return `apply commit plan ${planId} (creates local commits; never pushes; pre-commit and commit-msg hooks are not run)` }
+function gitAskStage(files: string): string { return `stage ${files}` }
+function gitAskUnstage(files: string): string { return `unstage ${files} (index only, working copy untouched)` }
+function gitAskResolveRegions(count: int, regions: string, files: string[]): string { return `resolve ${count} conflict ${regions}${files.length > 0 ? ` in ${files.join(", ")}` : ""}` }
+function gitAskResolveConflict(path: string): string { return `resolve conflict ${path}` }
 
 function gitNotATree(spec: string): string { return `'${spec}' does not resolve to a tree (bad ref, or the path is a file/absent at that ref)` }
 
