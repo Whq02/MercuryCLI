@@ -39,3 +39,35 @@ function listTopicDocs(dir: string): mnemeTopicDocs.MnemeTopicDoc[] uses files {
 function listArchiveDocs(dir: string): mnemeTopicDocs.MnemeTopicDoc[] uses files {
   return listArchivePages(dir).map(page => page.doc)
 }
+
+type LibraryMeta = { version: int, seqCounter: int, lastConsolidatedAt: string | null }
+
+function libraryMetaPath(dir: string): string uses files {
+  return paths.join(gitRoot.style(), dir, "library.json")
+}
+
+function readLibraryMeta(dir: string): LibraryMeta uses files {
+  const p = libraryMetaPath(dir)
+  let raw = ""
+  try {
+    raw = files.read(p)
+  } catch (e: files.NotFound) {
+    mnemeUnread.clearMnemeUnread(p)
+    return { version: 1, seqCounter: 0, lastConsolidatedAt: null }
+  } catch (e: files.Denied) {
+    mnemeUnread.recordMnemeUnread(p, mnemeUnread.deniedWords(p))
+    return { version: 1, seqCounter: 0, lastConsolidatedAt: null }
+  }
+  const parsed = json.parse(raw) catch {
+    mnemeUnread.recordMnemeUnread(p, `memory library meta unreadable at ${p}`)
+    return { version: 1, seqCounter: 0, lastConsolidatedAt: null }
+  }
+  const counter = wirecore.at(parsed, "seqCounter")
+  if (counter == null || counter.kind != "int" || counter < 0) {
+    mnemeUnread.recordMnemeUnread(p, `memory library meta unreadable at ${p}`)
+    return { version: 1, seqCounter: 0, lastConsolidatedAt: null }
+  }
+  mnemeUnread.clearMnemeUnread(p)
+  const last = wirecore.at(parsed, "lastConsolidatedAt")
+  return { version: 1, seqCounter: counter, lastConsolidatedAt: last != null && last.kind == "string" ? last : null }
+}

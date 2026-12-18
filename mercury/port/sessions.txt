@@ -40,3 +40,10 @@ src/sessions/mneme/mnemePolarity.ts -> mercury/sessions/mneme/mnemePolarity.qk
 src/tools/memory/MemoryTools.ts -> mercury/tools/memory/MemoryTools.qk (Retain and Recall; Correct, Reflect and the rule card next)
 src/tools/memory/calls.ts -> mercury/tools/memory/MemoryTools.qk (folded)
 src/tools/kit/names/memory.ts -> mercury/tools/kit/names/namesMemory.qk
+src/sessions/mneme/mnemeUnread.ts -> mercury/sessions/mneme/mnemeUnread.qk
+src/sessions/mneme/journal.ts -> mercury/sessions/mneme/journal.qk (reading and appending; staging and the close ask come with tools/journal and sessionClose)
+src/sessions/mneme/journalSetting.ts -> mercury/sessions/mneme/journal.qk (folded)
+src/sessions/mneme/memorySwitch.ts -> mercury/sessions/mneme/memorySwitch.qk
+src/sessions/mneme/mnemeMaintenance.ts -> mercury/sessions/mneme/mnemeMaintenance.qk (NotYet inside)
+src/sessions/mneme/mnemeHandover.ts -> mercury/sessions/mneme/mnemeHandover.qk (reading; the intake comes with consolidation)
+src/sessions/mneme/memoryRefs.ts -> mercury/sessions/mneme/memoryRefs.qk

@@ -1,0 +1,616 @@
+type Spacing = { roomy: bool, fixedRows: int, detailLines: int }
+
+type FileListLayout = { layout: "compact" | "compact-vertical", visibleOptionCount: int }
+
+type FileOption = { label: string, description: string }
+
+type OverviewRow = { id: string, section: string, count: string, newest: string, state: string, detail: string, action: string | null }
+
+type PinnedStatus = { pinned: int, used: int, limit: int, over: bool }
+
+type Journal = { enabled: bool, entries: journal.JournalEntry[] }
+
+type Intake = { kind: "done" | "due", receipt: mnemeHandover.HandoverReceipt | null }
+
+type Maintenance = { due: bool, dueReason: string | null, running: bool, degraded: string[], lastConsolidatedAt: string | null, receipts: mnemeMaintenance.MnemeMaintenanceReceipt[] }
+
+type FileFacts = { count: int, profile: string }
+
+type OverviewFacts = {
+  enabled: bool,
+  offStep: string,
+  entryCount: int,
+  recent: int,
+  historyCount: int,
+  topicCount: int,
+  newestFact: string | null,
+  pinned: PinnedStatus | null,
+  pinnedLimit: int,
+  newestPin: string | null,
+  newestTopic: string | null,
+  ledger: ledger.Entry[],
+  sessionId: string,
+  journal: Journal,
+  intake: Intake | null,
+  maintenance: Maintenance,
+  files: FileFacts | null
+}
+
+type LineageTableRow = { id: string, entry: ledger.Entry, cells: string[], current: bool }
+
+type PageLineKind = "heading" | "text" | "item" | "blank" | "meta"
+
+type PageLine = { kind: PageLineKind, text: string, seq?: int, marked?: bool }
+
+type PageWindow = { start: int, end: int, above: int, below: int }
+
+type InstructionText = { path: string, text: string }
+
+type ConventionHit = { path: string, file: string, line: int, text: string }
+
+type MemoryFooterState = { kind: "overview" | "search" | "list" | "page" | "fact" | "correcting" | "files", action: string | null, empty: bool, open: string | null, scrolls: bool, editable: bool, verbs: string | null, direct: bool }
+
+const MEMORY_POPUP_WIDTH = 92
+const MEMORY_POPUP_ROWS = 36
+const MEMORY_POPUP_TITLE_VIEW = "memory"
+const MEMORY_SEARCH_PLACEHOLDER = "type to search facts, rules and instruction files"
+const MEMORY_SEARCH_READS = "the search reads topic pages, pinned rules, recent facts and the instruction files"
+const MEMORY_CLOSE_HINT = "esc or click outside closes"
+const MEMORY_ROOMY_BUDGET = 12
+const NO_DATE = "\u{2014}"
+const MEMORY_TWO_LINE_BUDGET = 16
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+const OVERVIEW_COLUMNS = ["section", "count", "newest", "state"]
+const LINEAGE_COLUMNS = ["session", "engine", "started", "ended", "note"]
+const HEADING_LINE = regex.compile("^#{1,6}\\s+(.*)$", "")
+const ITEM_LINE = regex.compile("^(\\s*)([-*\u{2022}]|\\d+\\.)\\s+(.*)$", "")
+const HEADING_START = regex.compile("^#{1,6}\\s", "")
+const ITEM_LEAD = regex.compile("^([-*\u{2022}]|\\d+\\.)\\s+", "")
+const SPACES = regex.compile("\\s+", "")
+
+function memoryBodySpacing(rowBudget: int): Spacing {
+  const roomy = rowBudget >= MEMORY_ROOMY_BUDGET
+  const detailLines = rowBudget >= MEMORY_TWO_LINE_BUDGET ? 2 : 1
+  return { roomy, fixedRows: roomy ? 3 + detailLines : 2, detailLines }
+}
+
+function wrappedCount(text: string, width: int): int {
+  return max(1, wrap.lines(text, max(1, width)).length)
+}
+
+function instructionFileListLayout(options: FileOption[], width: int, rowBudget: int, firstVisible: int): FileListLayout {
+  const room = max(1, width - 1)
+  const digits = String(options.length).length
+  let labelWidth = 0
+  for (const option of options) {
+    labelWidth = max(labelWidth, glyphs.displayWidth(option.label))
+  }
+  labelWidth += digits + 4
+  const vertical = options.some(option => labelWidth + 2 + glyphs.displayWidth(option.description) > room)
+  let heights: int[] = []
+  for (let index = 0; index < options.length; index += 1) {
+    const option = options[index]
+    if (!vertical) {
+      heights.push(1)
+      continue
+    }
+    const number = `${index + 1}`
+    const lead = `${number}${repeat(" ", max(0, digits + 1 - number.length)).join("")} ${option.label}`
+    heights.push(wrappedCount(lead, max(1, room - 2)) + (option.description != "" ? wrappedCount(option.description, max(1, room - digits - 5)) : 0))
+  }
+  const start = min(firstVisible, max(0, options.length - 1))
+  let used = 0
+  let count = 0
+  for (let index = start; index < heights.length && used + heights[index] <= rowBudget; index += 1) {
+    used += heights[index]
+    count += 1
+  }
+  if (start + count == heights.length) {
+    for (let index = start - 1; index >= 0 && used + heights[index] <= rowBudget; index -= 1) {
+      used += heights[index]
+      count += 1
+    }
+  }
+  return { layout: vertical ? "compact-vertical" : "compact", visibleOptionCount: max(1, count) }
+}
+
+function two(n: int): string {
+  return n < 10 ? `0${n}` : `${n}`
+}
+
+function humanStampMs(zone: localtime.Zone, ms: int): string {
+  const civil = dates.civil(localtime.local(zone, ms))
+  if (civil == null) {
+    return NO_DATE
+  }
+  return `${two(civil.day)} ${MONTHS[civil.month - 1]} ${two(civil.hour)}:${two(civil.minute)}`
+}
+
+function humanStamp(zone: localtime.Zone, iso: string | null): string {
+  if (iso == null || iso == "") {
+    return NO_DATE
+  }
+  const ms = dates.parse(iso) catch {
+    return iso.slice(0, 16)
+  }
+  return humanStampMs(zone, ms)
+}
+
+function stampMs(iso: string): int | null {
+  const ms = dates.parse(iso) catch {
+    return null
+  }
+  return ms
+}
+
+function newestOf(stamps: string[]): string | null {
+  let best: string | null = null
+  let bestMs = 0
+  for (const stamp of stamps) {
+    if (stamp == "") {
+      continue
+    }
+    const t = stampMs(stamp)
+    if (t == null) {
+      continue
+    }
+    if (best == null || t > bestMs) {
+      best = stamp
+      bestMs = t
+    }
+  }
+  return best
+}
+
+function plural(n: int, one: string, many: string): string {
+  return `${n} ${n == 1 ? one : many}`
+}
+
+function plurals(n: int, one: string): string {
+  return plural(n, one, `${one}s`)
+}
+
+function memoryPopupLine(projectRoot: string, memoryHome: string): string uses files {
+  let root = projectRoot
+  while (root.length > 1 && (root.endsWith("/") || root.endsWith("\\"))) {
+    root = root.slice(0, root.length - 1)
+  }
+  const named = paths.basename(gitRoot.style(), root)
+  let home = memoryHome
+  while (home.endsWith("/") || home.endsWith("\\")) {
+    home = home.slice(0, home.length - 1)
+  }
+  return `${named == "" ? projectRoot : named} \u{b7} ${home}`
+}
+
+function tableLine(cells: string[], widths: int[]): string {
+  let out: string[] = []
+  for (let i = 0; i < cells.length; i += 1) {
+    const width = i < widths.length ? widths[i] : 0
+    const text = glyphs.truncateToWidth(cells[i], width)
+    out.push(i == cells.length - 1 ? text : glyphs.padTo(text, width))
+  }
+  return out.join(" ").trimEnd()
+}
+
+function overviewWidths(inner: int): int[] {
+  const section = 19
+  const newest = 12
+  const state = 9
+  const count = max(12, inner - 2 - section - newest - state - 3)
+  return [section, count, newest, state]
+}
+
+function lineageWidths(inner: int): int[] {
+  const session = 9
+  const started = 12
+  const ended = 12
+  const note = 4
+  const engine = max(10, inner - 2 - session - started - ended - note - 4)
+  return [session, engine, started, ended, note]
+}
+
+function factsRow(facts: OverviewFacts, zone: localtime.Zone): OverviewRow {
+  if (!facts.enabled) {
+    return { id: "facts", section: "facts and decisions", count: NO_DATE, newest: NO_DATE, state: "off", detail: `${facts.offStep} \u{b7} memory is disabled in settings (memory.enabled) \u{2014} nothing is loaded, saved or looked up`, action: null }
+  }
+  const recent = facts.recent > 0 ? ` \u{b7} ${facts.recent} recent` : ""
+  return {
+    id: "facts",
+    section: "facts and decisions",
+    count: `${facts.entryCount} current${recent}`,
+    newest: humanStamp(zone, facts.newestFact),
+    state: "on",
+    detail: `facts live in topic pages \u{b7} ${facts.historyCount} in history${facts.recent > 0 ? ` \u{b7} ${facts.recent} recent, consolidated at the next pass` : ""} \u{b7} corrections keep history`,
+    action: facts.entryCount + facts.recent > 0 ? "list the facts" : null
+  }
+}
+
+function pinnedRow(status: PinnedStatus | null, limit: int, newestPin: string | null, zone: localtime.Zone): OverviewRow {
+  if (status == null || status.pinned == 0) {
+    return { id: "pinned", section: "pinned rules", count: "none", newest: NO_DATE, state: "none", detail: `${mnemeUsage.formatTextSize(status?.limit ?? limit)} of room; open a fact and press p to pin it as said`, action: null }
+  }
+  const fill = `${mnemeUsage.formatTextSize(status.used)} of ${mnemeUsage.formatTextSize(status.limit)}`
+  return {
+    id: "pinned",
+    section: "pinned rules",
+    count: `${status.pinned} \u{b7} ${fill}`,
+    newest: humanStamp(zone, newestPin),
+    state: status.over ? "over" : "loaded",
+    detail: status.over ? "over the limit, all still loaded \u{b7} /config raises the limit" : "loaded word for word every session",
+    action: "list the rules"
+  }
+}
+
+function topicsRow(count: int, newestTopic: string | null, zone: localtime.Zone): OverviewRow {
+  if (count == 0) {
+    return { id: "topics", section: "topics", count: "none", newest: NO_DATE, state: "none", detail: "the first fact Mercury saves opens one", action: null }
+  }
+  return { id: "topics", section: "topics", count: plurals(count, "page"), newest: humanStamp(zone, newestTopic), state: "indexed", detail: "the index the model reads, one page per topic", action: "list the topics" }
+}
+
+function lineageRow(entries: ledger.Entry[], sessionId: string, zone: localtime.Zone): OverviewRow {
+  const previous = entries.filter(entry => entry.sessionId != sessionId)
+  if (previous.length == 0) {
+    return { id: "lineage", section: "lineage", count: "first session", newest: NO_DATE, state: "first", detail: "first session of this work \u{2014} no record before it", action: "open the sessions" }
+  }
+  const own = entries.find(entry => entry.sessionId == sessionId)
+  const ordinal = own?.ordinal ?? entries.length + 1
+  const last = previous[previous.length - 1]
+  let lastNoted: ledger.Entry | null = null
+  for (const entry of previous) {
+    if (entry.handoff != null) {
+      lastNoted = entry
+    }
+  }
+  return {
+    id: "lineage",
+    section: "lineage",
+    count: `session ${ordinal} \u{b7} ${previous.length} before`,
+    newest: humanStampMs(zone, last.endedAt ?? last.startedAt),
+    state: last.handoff != null ? "noted" : "no note",
+    detail: `${plurals(previous.length, "session")} before this one \u{b7} ${lastNoted != null ? `last note from session ${lastNoted.ordinal}` : "no note left yet"}`,
+    action: "open the sessions"
+  }
+}
+
+function journalRow(j: Journal, zone: localtime.Zone): OverviewRow {
+  if (!j.enabled) {
+    return { id: "journal", section: "journal", count: NO_DATE, newest: NO_DATE, state: "off", detail: "memory.journal in /config turns it on", action: null }
+  }
+  if (j.entries.length == 0) {
+    return { id: "journal", section: "journal", count: "none", newest: NO_DATE, state: "on", detail: "the model writes one, in its own words, when a session ends", action: null }
+  }
+  return {
+    id: "journal",
+    section: "journal",
+    count: plural(j.entries.length, "entry", "entries"),
+    newest: humanStamp(zone, newestOf(j.entries.map(entry => entry.at))),
+    state: "on",
+    detail: "the model's own account of each session \u{b7} kept in the home, never synced",
+    action: "read the entries"
+  }
+}
+
+function intakeRow(intake: Intake | null, zone: localtime.Zone): OverviewRow | null {
+  if (intake == null) {
+    return null
+  }
+  const r = intake.receipt
+  if (intake.kind == "due" || r == null) {
+    return { id: "intake", section: "notes to take in", count: NO_DATE, newest: NO_DATE, state: "due", detail: "the existing notes are not in memory yet", action: "take them in now" }
+  }
+  let slugs = [...r.pages.keys()]
+  slugs.sort()
+  const pages = slugs.map(slug => `${slug} ${r.pages.get(slug) ?? 0}`).join(" \u{b7} ")
+  const waiting = !r.consolidated && r.facts > 0 ? " \u{b7} the facts wait in the buffer \u{2014} run maintenance" : ""
+  return {
+    id: "intake",
+    section: "notes taken in",
+    count: `${plurals(r.notes, "note")} \u{2192} ${plurals(r.facts, "fact")}`,
+    newest: humanStamp(zone, r.ranAt),
+    state: "done",
+    detail: `${r.pinned} pinned \u{b7} pages: ${pages == "" ? "none" : pages}${r.skipped.length > 0 ? ` \u{b7} skipped ${r.skipped.length}` : ""}${waiting}`,
+    action: null
+  }
+}
+
+function maintenanceRow(m: Maintenance, zone: localtime.Zone): OverviewRow {
+  const last = m.receipts.length > 0 ? m.receipts[0] : null
+  const state = m.due ? "due" : m.running ? "running" : m.degraded.length > 0 ? "degraded" : "idle"
+  let lastWords = "no run yet"
+  if (last != null) {
+    const entries = last.entries ?? 0
+    lastWords = `last run ${humanStamp(zone, last.ts)} (${last.trigger}): ${last.reason}${entries > 0 ? ` \u{2014} ${plural(entries, "entry", "entries")}` : ""}`
+  }
+  const degraded = m.degraded.length > 0 ? ` \u{b7} ${glyphs.GLYPH.warn} ${m.degraded[0]}` : ""
+  return {
+    id: "maintenance",
+    section: "maintenance",
+    count: m.receipts.length == 0 ? "none" : plurals(m.receipts.length, "run"),
+    newest: humanStamp(zone, last != null ? last.ts : m.lastConsolidatedAt),
+    state,
+    detail: `${m.due ? `due \u{2014} ${m.dueReason ?? "work is waiting"} \u{b7} ` : ""}${lastWords}${degraded}`,
+    action: "run now"
+  }
+}
+
+function filesRow(files: FileFacts | null): OverviewRow {
+  const profile = files?.profile ?? "auto"
+  return {
+    id: "files",
+    section: "instruction files",
+    count: files == null ? NO_DATE : plurals(files.count, "file"),
+    newest: NO_DATE,
+    state: profile,
+    detail: `${profile == "native" ? "MERCURY.md only" : "MERCURY.md, or other tools' files when there is none"} \u{b7} editor and the memory switch`,
+    action: "open the picker"
+  }
+}
+
+function overviewRows(facts: OverviewFacts, zone: localtime.Zone): OverviewRow[] {
+  let rows: OverviewRow[] = [factsRow(facts, zone)]
+  if (facts.enabled) {
+    rows.push(pinnedRow(facts.pinned, facts.pinnedLimit, facts.newestPin, zone))
+    rows.push(topicsRow(facts.topicCount, facts.newestTopic, zone))
+    rows.push(lineageRow(facts.ledger, facts.sessionId, zone))
+    rows.push(journalRow(facts.journal, zone))
+    const intake = intakeRow(facts.intake, zone)
+    if (intake != null) {
+      rows.push(intake)
+    }
+    rows.push(maintenanceRow(facts.maintenance, zone))
+  }
+  rows.push(filesRow(facts.files))
+  return rows
+}
+
+function overviewCells(row: OverviewRow): string[] {
+  return [row.section, row.count, row.newest, row.state]
+}
+
+function enginesOf(entry: ledger.Entry): string[] {
+  let out: string[] = []
+  for (const engine of entry.engines) {
+    if (!out.includes(engine.model)) {
+      out.push(engine.model)
+    }
+  }
+  return out
+}
+
+function lineageRows(entries: ledger.Entry[], sessionId: string, zone: localtime.Zone): LineageTableRow[] {
+  let sorted = entries.slice()
+  sorted.sort((a, b) => b.ordinal - a.ordinal)
+  return sorted.map(entry => {
+    const current = entry.sessionId == sessionId
+    const engines = enginesOf(entry)
+    const ended = entry.endedAt
+    return {
+      id: `session-${entry.ordinal}`,
+      entry,
+      current,
+      cells: [
+        current ? `${entry.ordinal} (this)` : String(entry.ordinal),
+        engines.length > 0 ? engines.join(", ") : NO_DATE,
+        humanStampMs(zone, entry.startedAt),
+        ended == null ? (current ? "open" : "unclosed") : humanStampMs(zone, ended),
+        entry.handoff == null ? "no" : "yes"
+      ]
+    }
+  })
+}
+
+function lineageHeading(entries: ledger.Entry[], sessionId: string): string {
+  const previous = entries.filter(entry => entry.sessionId != sessionId).length
+  if (previous == 0) {
+    return "first session of this work \u{b7} the ledger starts here"
+  }
+  return `${plurals(previous, "session")} before this one, newest first`
+}
+
+function pinnedHeading(status: PinnedStatus | null, limit: int): string {
+  const fill = `${mnemeUsage.formatTextSize(status?.used ?? 0)} of ${mnemeUsage.formatTextSize(status?.limit ?? limit)}`
+  return status?.over ?? false ? `${fill} \u{b7} over the limit, all still loaded` : `${fill} \u{b7} loaded word for word every session`
+}
+
+function topicsHeading(count: int): string {
+  return `${plurals(count, "topic")} on the index, as the model reads ${count == 1 ? "it" : "them"}`
+}
+
+function journalHeading(count: int): string {
+  return `${plural(count, "entry", "entries")}, newest first \u{b7} the model's own words`
+}
+
+function viewLegend(view: string): string {
+  switch (view) {
+    case "pinned": return "\u{21b5} opens a rule: c corrects it, x retires it, u unpins it \u{b7} /config raises the limit"
+    case "topics": return "one page per topic \u{b7} a page holds its facts and their history"
+    case "lineage": return "every session of this work \u{b7} a noted session left words for the next one"
+    case "journal": return "kept in the Mercury home, never pushed or synced \u{b7} /config turns it off"
+  }
+  return ""
+}
+
+function wrapText(text: string, width: int): string[] {
+  let out: string[] = []
+  const room = max(8, width)
+  for (const paragraph of text.split("\n")) {
+    if (paragraph.trim() == "") {
+      out.push("")
+      continue
+    }
+    let line = ""
+    for (const word of regex.split(SPACES, paragraph)) {
+      if (line == "") {
+        line = word
+      } else if (glyphs.displayWidth(line) + 1 + glyphs.displayWidth(word) <= room) {
+        line = `${line} ${word}`
+      } else {
+        out.push(line)
+        line = word
+      }
+    }
+    if (line != "") {
+      out.push(line)
+    }
+  }
+  return out
+}
+
+function itemLines(text: string, width: int, seq: int | null, indent: int): PageLine[] {
+  const lead = `${repeat(" ", indent).join("")}\u{2022} `
+  const hang = repeat(" ", glyphs.displayWidth(lead)).join("")
+  const pieces = wrapText(text, max(8, width) - glyphs.displayWidth(lead))
+  let out: PageLine[] = []
+  for (let i = 0; i < pieces.length; i += 1) {
+    let line: PageLine = { kind: "item", text: `${i == 0 ? lead : hang}${pieces[i]}` }
+    if (seq != null) {
+      line.seq = seq
+    }
+    out.push(line)
+  }
+  return out
+}
+
+function pageLines(text: string, width: int): PageLine[] {
+  let out: PageLine[] = []
+  const room = max(8, width)
+  for (const raw of text.split("\n")) {
+    const line = raw.trimEnd()
+    if (line.trim() == "") {
+      if (out.length > 0 && out[out.length - 1].kind != "blank") {
+        out.push({ kind: "blank", text: "" })
+      }
+      continue
+    }
+    const heading = regex.find(HEADING_LINE, line, 0)
+    if (heading != null) {
+      for (const piece of wrapText(regex.group(heading, line, 1) ?? "", room)) {
+        out.push({ kind: "heading", text: piece })
+      }
+      continue
+    }
+    const item = regex.find(ITEM_LINE, line, 0)
+    if (item != null) {
+      const indent = (regex.group(item, line, 1) ?? "").length
+      const mark = regex.group(item, line, 2) ?? ""
+      const body = regex.group(item, line, 3) ?? ""
+      if (utf8.next(mark, 0) == mark.length) {
+        out = out.concat(itemLines(body, room, null, indent))
+        continue
+      }
+      const lead = `${repeat(" ", indent).join("")}${mark} `
+      const hang = repeat(" ", glyphs.displayWidth(lead)).join("")
+      const pieces = wrapText(body, room - glyphs.displayWidth(lead))
+      for (let i = 0; i < pieces.length; i += 1) {
+        out.push({ kind: "item", text: `${i == 0 ? lead : hang}${pieces[i]}` })
+      }
+      continue
+    }
+    for (const piece of wrapText(line, room)) {
+      out.push({ kind: "text", text: piece })
+    }
+  }
+  while (out.length > 0 && out[out.length - 1].kind == "blank") {
+    out.pop()
+  }
+  return out
+}
+
+function pageWindow(total: int, offset: int, rows: int): PageWindow {
+  const size = max(1, rows)
+  const start = max(0, min(offset, max(0, total - size)))
+  const end = min(total, start + size)
+  return { start, end, above: start, below: max(0, total - end) }
+}
+
+function searchWords(query: string): string[] {
+  return regex.split(SPACES, query.toLowerCase()).map(w => w.trim()).filter(w => w.length >= 2)
+}
+
+function conventionHits(query: string, texts: InstructionText[]): ConventionHit[] uses files {
+  const most = 8
+  const words = searchWords(query)
+  let out: ConventionHit[] = []
+  if (words.length == 0) {
+    return out
+  }
+  for (const file of texts) {
+    const lines = file.text.split("\n")
+    for (let i = 0; i < lines.length && out.length < most; i += 1) {
+      const line = lines[i].trimEnd()
+      const plain = line.toLowerCase()
+      if (line.trim() == "" || regex.test(HEADING_START, line) || !words.every(w => plain.includes(w))) {
+        continue
+      }
+      out.push({ path: file.path, file: paths.basename(gitRoot.style(), file.path), line: i + 1, text: regex.replace(ITEM_LEAD, line.trim(), "") })
+    }
+    if (out.length >= most) {
+      break
+    }
+  }
+  return out
+}
+
+function conventionRowLabel(hit: ConventionHit): string {
+  return `${hit.file}:${hit.line} \u{b7} ${hit.text}`
+}
+
+function filePageLines(text: string, width: int, markLine: int | null): PageLine[] {
+  let out: PageLine[] = []
+  const raw = text.split("\n")
+  for (let i = 0; i < raw.length; i += 1) {
+    const pieces = pageLines(raw[i], width)
+    if (pieces.length == 0) {
+      if (out.length > 0 && out[out.length - 1].kind != "blank") {
+        out.push({ kind: "blank", text: "" })
+      }
+      continue
+    }
+    const marked = markLine != null && i + 1 == markLine
+    for (const piece of pieces) {
+      out.push(marked ? { ...piece, marked: true } : piece)
+    }
+  }
+  while (out.length > 0 && out[out.length - 1].kind == "blank") {
+    out.pop()
+  }
+  return out
+}
+
+function searchPlaceholder(where: "overview" | "list" | "open"): string {
+  if (where == "overview") {
+    return MEMORY_SEARCH_PLACEHOLDER
+  }
+  if (where == "list") {
+    return "type to filter the list"
+  }
+  return "esc back, then type to search"
+}
+
+function footerState(kind: "overview" | "search" | "list" | "page" | "fact" | "correcting" | "files"): MemoryFooterState {
+  return { kind, action: null, empty: false, open: null, scrolls: false, editable: false, verbs: null, direct: false }
+}
+
+function memoryFooter(state: MemoryFooterState): string {
+  switch (state.kind) {
+    case "overview": {
+      const action = state.action
+      return `\u{2191}\u{2193} move \u{b7} pgup/pgdn page${action != null ? ` \u{b7} \u{21b5} ${action}` : ""} \u{b7} ${MEMORY_CLOSE_HINT}`
+    }
+    case "search": return state.empty ? "esc clears the search" : "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} open \u{b7} esc clears the search"
+    case "list": {
+      const open = state.open
+      return state.empty ? "esc back" : `\u{2191}\u{2193} move \u{b7} pgup/pgdn page${open != null ? ` \u{b7} \u{21b5} ${open}` : ""} \u{b7} esc back`
+    }
+    case "page": return `${state.editable ? "e open in editor \u{b7} " : ""}${state.scrolls ? "\u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} " : ""}esc back`
+    case "fact": {
+      const verbs = state.verbs
+      return `\u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} ${verbs != null && verbs != "" ? `${verbs} \u{b7} ` : ""}esc back`
+    }
+    case "correcting": return "\u{21b5} save correction \u{b7} esc cancel"
+    case "files": return state.direct ? `\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} open in editor \u{b7} ${MEMORY_CLOSE_HINT}` : "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} open in editor \u{b7} esc back"
+  }
+  return ""
+}

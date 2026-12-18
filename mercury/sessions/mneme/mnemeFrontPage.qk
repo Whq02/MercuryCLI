@@ -2,6 +2,12 @@ type Loaded = { pin: mnemeUsage.PinRecord, entry: mnemeTopicDocs.MnemeEntry, slu
 
 const INDEX_LINE_CAP = 160
 
+type IndexLine = { key: string, slugs: string[], facts: int, line: string }
+
+type PinnedStatus = { pinned: int, used: int, limit: int, over: bool, loaded: int[], asked: int[], renderedAt: string }
+
+const PINNED_STATUS_FILE = "pinned-status.json"
+
 function liveEntryIndex(docs: mnemeTopicDocs.MnemeTopicDoc[]): Map<int, Loaded> {
   let out: Map<int, Loaded> = new Map()
   for (const d of docs) {
@@ -37,8 +43,8 @@ function pinnedLine(entry: mnemeTopicDocs.MnemeEntry, pin: mnemeUsage.PinRecord)
   return `- ${memoryEvidence.pinGrade(asked)} ${entry.text} <seq=${entry.seq}${asked ? ", asked for by the user" : ""}>`
 }
 
-function indexLines(topics: mnemeTopicDocs.MnemeTopicDoc[]): string[] {
-  let out: string[] = []
+function indexLines(topics: mnemeTopicDocs.MnemeTopicDoc[]): IndexLine[] {
+  let out: IndexLine[] = []
   for (const [key, docs] of mnemeArchive.indexTopics(topics)) {
     let facts = 0
     for (const d of docs) {
@@ -51,7 +57,7 @@ function indexLines(topics: mnemeTopicDocs.MnemeTopicDoc[]): string[] {
     const lowered = summary.toLowerCase()
     const bare = summary == "" || lowered == key || slugged(lowered) == key
     const pages = docs.length > 1 ? `, ${docs.length} pages: ${docs.map(d => d.slug).join(", ")}` : ""
-    out.push(clipLine(`- ${key}${bare ? "" : ` \u{2014} ${summary}`} (${facts} fact${facts == 1 ? "" : "s"}${pages})`, INDEX_LINE_CAP))
+    out.push({ key, slugs: docs.map(d => d.slug), facts, line: clipLine(`- ${key}${bare ? "" : ` \u{2014} ${summary}`} (${facts} fact${facts == 1 ? "" : "s"}${pages})`, INDEX_LINE_CAP) })
   }
   return out
 }
@@ -121,7 +127,7 @@ function renderFrontPage(libraries: Library[], limit: int, role: string): string
     lines.push(prompts.MEMORY_EMPTY_INDEX_LINE)
   } else {
     for (const row of index) {
-      lines.push(row)
+      lines.push(row.line)
     }
   }
   if (archivedFacts > 0) {
@@ -212,4 +218,28 @@ function loadMemoryPrompt(verbs: string, role: string): string | null uses files
     parts.push(prompts.MEMORY_EVIDENCE_CONTRACT)
   }
   return forReader(parts.concat(global).join("\n"), verbs)
+}
+
+function pinnedStatusPath(dir: string): string uses files {
+  return paths.join(gitRoot.style(), dir, PINNED_STATUS_FILE)
+}
+
+function readPinnedStatus(dir: string): PinnedStatus | null uses files {
+  const p = pinnedStatusPath(dir)
+  let raw = ""
+  try {
+    raw = files.read(p)
+  } catch (e: files.NotFound) {
+    mnemeUnread.clearMnemeUnread(p)
+    return null
+  } catch (e: files.Denied) {
+    mnemeUnread.recordMnemeUnread(p, mnemeUnread.deniedWords(p))
+    return null
+  }
+  const parsed: PinnedStatus = json.parse(raw) catch {
+    mnemeUnread.recordMnemeUnread(p, `pinned status unreadable at ${p}`)
+    return null
+  }
+  mnemeUnread.clearMnemeUnread(p)
+  return parsed
 }

@@ -78,3 +78,14 @@ function readUsage(dir: string): Map<string, UsageRecord> uses files {
   }
   return out
 }
+
+function formatTextSize(chars: int): string {
+  if (chars < 1000) {
+    return `${chars}`
+  }
+  if (chars >= 10000) {
+    return `${(chars + 500) / 1000}k`
+  }
+  const tenths = (chars + 50) / 100
+  return tenths % 10 == 0 ? `${tenths / 10}k` : `${tenths / 10}.${tenths % 10}k`
+}
