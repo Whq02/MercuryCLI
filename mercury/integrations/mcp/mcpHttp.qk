@@ -72,11 +72,23 @@ function serverHeaders(name: string, config: mcpServerRecords.ServerConfig): Map
   return out
 }
 
+function proxied(config: mcpServerRecords.ServerConfig): bool {
+  return config.type == "claudeai-proxy"
+}
+
+function endpoint(config: mcpServerRecords.ServerConfig): string {
+  return proxied(config) ? anthropicConnectors.proxyUrl(config) : config.url
+}
+
 function headersFor(conn: mcpClient.Conn, message: string, handshake: bool): Map<string, string> uses files, shell, network, clock, random fails mcpClient.Failed {
   let headers: Map<string, string> = new Map()
   headers.set("User-Agent", getMCPUserAgent())
-  for (const [key, value] of serverHeaders(conn.name, conn.config)) {
-    headers.set(key, value)
+  if (proxied(conn.config)) {
+    headers.set("X-Mcp-Client-Session-Id", processState.getSessionId())
+  } else {
+    for (const [key, value] of serverHeaders(conn.name, conn.config)) {
+      headers.set(key, value)
+    }
   }
   if (conn.session != "" && !handshake) {
     headers.set("mcp-session-id", conn.session)
@@ -111,7 +123,7 @@ function post(conn: mcpClient.Conn, message: string, limitMs: int, handshake: bo
     headers.set("Authorization", bearer)
   }
   try {
-    return network.stream({ method: "POST", url: conn.config.url, headers, body: message, timeoutMs: limitMs })
+    return network.stream({ method: "POST", url: endpoint(conn.config), headers, body: message, timeoutMs: limitMs })
   } catch (e: network.Unreachable) {
     fail mcpClient.Failed { message: `fetch failed: connection refused (${e.host})` }
   } catch (e: network.TimedOut) {
@@ -133,7 +145,29 @@ function header(s: network.Stream, name: string): string {
 }
 
 function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
+  if (proxied(conn.config)) {
+    return viaProxy(conn, message, id, limitMs, seat)
+  }
   return mcpOAuth.stored(conn.name, conn.config) ? signed(conn, message, id, limitMs, seat) : carried(conn, message, id, limitMs, seat, "")
+}
+
+function viaProxy(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
+  oauthLifecycle.checkAndRefreshOAuthTokenIfNeeded(clock.now())
+  const sent = oauthLifecycle.accessToken() catch {
+    return { kind: "http", frame: { kind: "string", string: "No claude.ai OAuth token available for the MCP proxy" }, code: 0, oversized: 0, status: 0 }
+  }
+  const answer = carried(conn, message, id, limitMs, seat, `Bearer ${sent}`)
+  if (answer.kind != "auth" || answer.status != 401) {
+    return answer
+  }
+  const refreshed = oauthLifecycle.handleOAuth401Error(clock.now()) == ""
+  const next = oauthLifecycle.accessToken() catch {
+    return answer
+  }
+  if (!refreshed && next == sent) {
+    return answer
+  }
+  return carried(conn, message, id, limitMs, seat, `Bearer ${next}`)
 }
 
 door function signed(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
@@ -274,11 +308,6 @@ function handle(conn: mcpClient.Conn, message: json.Value, id: string): mcpClien
 }
 
 function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets {
-  const transport = mcpServerRecords.transportOf(config)
-  if (transport != "http") {
-    mcpClient.keep(mcpClient.failedConn(name, config, `not built yet: the ${transport} transport (integrations/mcp/client/transports proxyTransportFor)`))
-    return
-  }
   const timeoutMs = mcpLimits.connectTimeoutMs()
   const deadline = clock.now() + timeoutMs
   let conn = mcpClient.fresh(name, config, "pending")
@@ -293,6 +322,7 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
     conn.version = protocolClient.MODERN_PROTOCOL_VERSION
     mcpClient.settle(conn, wirecore.at(probe.frame, "result"))
     mcpClient.keep(conn)
+    connected(name, config)
     return
   }
   if (probe.kind == "http" && probe.status >= 500 || probe.kind == "timeout") {
@@ -306,12 +336,19 @@ function connect(name: string, config: mcpServerRecords.ServerConfig) uses files
   }
   try {
     mcpClient.handshake(conn, deadline)
+    connected(name, config)
   } catch (e: mcpClient.Failed) {
     const latest = mcpClient.connection(name)
     if (latest != null && latest.type == "needs-auth") {
       return
     }
     mcpClient.keep(mcpClient.failedConn(name, config, mcpUtils.describeMcpConnectFailure(e.message, "http", "", config.url, "")))
+  }
+}
+
+function connected(name: string, config: mcpServerRecords.ServerConfig) uses files, shell, clock {
+  if (proxied(config)) {
+    anthropicConnectors.markAnthropicConnectorConnected(name)
   }
 }
 
@@ -331,7 +368,7 @@ function close(conn: mcpClient.Conn) uses files, shell, network, clock, random {
     if (conn.era == "legacy") {
       headers.set("mcp-protocol-version", conn.version)
     }
-    network.request({ method: "DELETE", url: conn.config.url, headers, timeoutMs: 5000 })
+    network.request({ method: "DELETE", url: endpoint(conn.config), headers, timeoutMs: 5000 })
   } catch {
   }
 }

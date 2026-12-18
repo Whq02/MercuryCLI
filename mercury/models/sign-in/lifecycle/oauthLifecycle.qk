@@ -2,6 +2,7 @@ const ACCESS = "claude-subscription"
 const REFRESH = "claude-subscription-refresh"
 const PREFERS_KEY = "anthropic-prefers-key"
 const PLAN = "claude-subscription-plan"
+const SCOPES = "claude-subscription-scopes"
 const PREFERRED = "api-key-preferred"
 const REFRESH_SETTLE_MS = 30000
 
@@ -115,6 +116,7 @@ door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): boo
   }
   secrets.set(ACCESS, tokens.accessToken)
   secrets.set(REFRESH, tokens.refreshToken)
+  secrets.set(SCOPES, tokens.scopes.join(" "))
   if (tokens.subscriptionType != "") {
     secrets.set(PLAN, tokens.subscriptionType)
   } else if (secrets.get(PLAN) != null) {
@@ -127,7 +129,7 @@ door function saveOAuthTokensIfNeeded(tokens: oauthShapesTypes.OAuthTokens): boo
 }
 
 door function forget() uses secrets fails secrets.Exposed | secrets.Denied {
-  for (const name of [ACCESS, REFRESH, PREFERS_KEY, PLAN]) {
+  for (const name of [ACCESS, REFRESH, PREFERS_KEY, PLAN, SCOPES]) {
     if (secrets.get(name) != null) {
       secrets.remove(name)
     }
@@ -148,6 +150,15 @@ door function accessToken(): string uses secrets fails modelaccess.Unsigned {
     fail modelaccess.Unsigned { why: prompts.STORE_EXPOSED }
   } catch (e: secrets.Denied) {
     fail modelaccess.Unsigned { why: prompts.STORE_UNREADABLE }
+  }
+}
+
+door function grantedScopes(): string[] uses secrets {
+  try {
+    const held = secrets.get(SCOPES) ?? ""
+    return held == "" ? [] : held.split(" ")
+  } catch (e: secrets.Exposed | secrets.Denied) {
+    return []
   }
 }
 
