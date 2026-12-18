@@ -1,0 +1,19 @@
+const IDLE_TTL_MS = 300000
+
+type CrewmateLifecycle = { state: "running" | "idle" | "parked" | "aborted", revivable: bool, basis: string }
+
+function deriveCrewmateLifecycle(taskStatus: string | null, finishedAtMs: int | null, transcriptExists: bool, now: int): CrewmateLifecycle {
+  if (taskStatus == "pending" || taskStatus == "running") {
+    return { state: "running", revivable: false, basis: "running \u{2014} messages queue and deliver at its next tool round" }
+  }
+  if (taskStatus == "killed" || taskStatus == "failed") {
+    return { state: "aborted", revivable: transcriptExists, basis: transcriptExists ? `aborted (${taskStatus}) \u{2014} ResumeCrewmate revives it from its transcript with your message` : `aborted (${taskStatus}) \u{2014} no transcript persisted; nothing to revive` }
+  }
+  if (!transcriptExists) {
+    return { state: "aborted", revivable: false, basis: "no transcript persisted; nothing to revive" }
+  }
+  if (finishedAtMs != null && now - finishedAtMs <= IDLE_TTL_MS) {
+    return { state: "idle", revivable: true, basis: "finished moments ago \u{2014} ResumeCrewmate revives it warm (the prompt cache still holds its prefix)" }
+  }
+  return { state: "parked", revivable: true, basis: "parked \u{2014} the transcript is retained; ResumeCrewmate revives it (cold replay)" }
+}

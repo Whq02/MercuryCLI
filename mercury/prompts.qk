@@ -2852,6 +2852,7 @@ function crewmateCwdNotFolder(spelling: string): string { return `cwd is not a f
 function crewmateCwdAsk(dir: string): string { return `Allow the crewmate to start in ${dir}, outside this session's starting folder?` }
 
 function crewmateDispatchRefused(reason: string): string { return `Crewmate dispatch refused: ${reason}. Nothing was launched.` }
+function crewmateFanoutRefused(running: int, cap: int, door: string): string { return `Crewmate dispatch refused: ${running} crewmate${running == 1 ? " is" : "s are"} already running and the cap is ${cap} (${door}). Wait for one to finish, stop one, or continue the work directly.` }
 
 function crewmateCwdReason(dir: string): string { return `The crewmate would start in ${dir}` }
 function browserSecretNotRegistered(ref: string, variable: string, file: string): string { return `secret ${ref} is not registered \u{2014} set ${variable}, or add "${ref}" to ${file} (owner-only file mode)` }

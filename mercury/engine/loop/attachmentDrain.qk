@@ -70,7 +70,7 @@ function queuedParts(cmd: commandQueue.QueuedCommand, now: int): dialog.Part[] {
   return parts
 }
 
-function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses clock, random {
+function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses clock, random, files, shell {
   const now = clock.now()
   const taken = commandQueue.takeDrainable(seat, sleepRan, now)
   let parts: dialog.Part[] = []
@@ -82,7 +82,7 @@ function drainQueuedCommands(seat: string, sleepRan: bool): dialog.Part[] uses c
     }
   }
   if (seat == "") {
-    for (const note of crew.noted()) {
+    for (const note of summaryRoom.fitCompletionNotices(crew.noted(), chat.history(), crew.leadSelector())) {
       parts.push(dialog.text(text.wrapInSystemReminder(text.wrapCommandText(note, "task-notification"))))
     }
     chat.drained(words, queuedTexts())
