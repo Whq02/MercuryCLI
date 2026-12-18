@@ -1187,6 +1187,18 @@ function exactCredentialStoreGrant(path: string, credential: string, context: pe
   return null
 }
 
+const UNREAD_SUFFIX = regex.compile(" \\(Mercury could not read this command[^)]*\\)\$", "")
+
+function credentialStoreWriteRefusal(written: string, standing: string, context: permissions.ToolPermissionContext, command: string): string | null uses files, shell {
+  const store = shellWordPaths.credentialStoreBehind(regex.replace(UNREAD_SUFFIX, written, ""), standing, command)
+  if (store != null && store.unknown == null && context.mode != "apollo" && exactCredentialStoreGrant(filesPath.expandPath(shellWordPaths.spelling(shellWordPaths.shellWord(written, standing, command, null)), standing), store.path, context) != null) {
+    return null
+  }
+  const refusal = `Writing ${written} is refused: ${store == null ? written : store.path} is a protected system or credential path.`
+  const unknown = store == null ? null : store.unknown
+  return unknown == null ? refusal : `${refusal} Mercury cannot tell what ${unknown} holds when this runs, and it may hold what leads there: write the path itself, or use the Write tool.`
+}
+
 function stringField(input: json.Value, name: string): string | null {
   const value = input[name]
   return value != null && value.kind == "string" ? value.string : null
