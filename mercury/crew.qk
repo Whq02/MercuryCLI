@@ -8,7 +8,7 @@ const VIA_LAUNCH = "launch"
 const VIA_REPLY = "reply"
 const VIA_MESSAGE = "message"
 
-type Line = { from: string, to: string, kind: string, text: string, at: int, via: string }
+type Line = { from: string, to: string[], kind: string, text: string, at: int, via: string }
 type Crew = { name: string, target: route.Target, selector: string, allowed: bool, seen: int }
 type Change = { state?: "running" | "idle" | "stopped" | "ended" | "failed", doing?: string, tokens?: int, last?: string, since?: int, ended?: int, input?: int, output?: int, spent?: int, reason?: string, wait?: string, model?: string, effort?: string, selector?: string, next?: string }
 type Kept = { on: callModelRouter.Opened, wanted: string, allowed: bool, history: dialog.Turn[] }
@@ -931,8 +931,7 @@ function boardLines(): Line[] uses files, shell {
     if (!parked && event.authorRole != "owner" && !(shown && chat.on && party.partyAdmits(event, chat))) {
       continue
     }
-    const to = event.addresses.length == 0 ? "all" : event.addresses.join(" ")
-    out.push({ from: event.authorName, to, kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: event.post.lifecycle.kind == "parked" ? VIA_REPLY : "" })
+    out.push({ from: event.authorName, to: event.addresses, kind: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.event : event.post.kind, text: event.post.lifecycle.kind == "parked" ? event.post.lifecycle.result : event.post.text, at: event.at, via: event.post.lifecycle.kind == "parked" ? VIA_REPLY : "" })
   }
   return out
 }
@@ -954,7 +953,7 @@ function hearing(text: string): Line[] {
     const end = text.indexOf("</task-notification>", at)
     const block = end < 0 ? text.slice(at) : text.slice(at, end)
     const status = element(block, "status")
-    found.push({ from: seatOf(element(block, "task-id")), to: LEAD, kind: status, text: element(block, "result"), at: 0, via: VIA_REPLY })
+    found.push({ from: seatOf(element(block, "task-id")), to: [LEAD], kind: status, text: element(block, "result"), at: 0, via: VIA_REPLY })
     at = end < 0 ? -1 : text.indexOf("<task-notification>", end)
   }
   let head = text.indexOf("crew-board-event:")
@@ -971,7 +970,7 @@ function hearing(text: string): Line[] {
       if (body.startsWith("[") && colon > 0) {
         const name = body.slice(1, body.indexOf("]"))
         let kind = body.slice(body.lastIndexOf("[", colon) + 1, colon)
-        found.push({ from: name.startsWith("captain ") ? name.slice(8) : name, to: LEAD, kind: kindAt < 0 ? kind : kind, text: body.slice(colon + 3), at: 0, via: "" })
+        found.push({ from: name.startsWith("captain ") ? name.slice(8) : name, to: [LEAD], kind: kindAt < 0 ? kind : kind, text: body.slice(colon + 3), at: 0, via: "" })
       }
     }
     head = next < 0 ? -1 : next + 1
@@ -983,7 +982,7 @@ function origin(board: Line[], heard: Line): Line {
   for (let i = board.length - 1; i >= 0; i -= 1) {
     const row = board[i]
     if (row.from == heard.from && row.text == heard.text) {
-      return { ...heard, at: row.at }
+      return { ...heard, at: row.at, to: row.to }
     }
   }
   return heard

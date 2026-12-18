@@ -1,13 +1,15 @@
 const SWARM_LAUNCHED = "Swarm launched"
 const JOINED = "joined"
 
-function addressedWords(text: string, to: string): string {
-  for (const word of wrap.plain(text).split("\n").join(" ").split(" ")) {
-    if (word.startsWith(`@${to}`) && boardLabelKey(word.slice(1)) == boardLabelKey(to)) {
-      return text
+function addressedWords(text: string, addresses: string[]): string {
+  const said = boardStore.namesIn(text).map(name => boardLabelKey(name))
+  let unsaid: string[] = []
+  for (const address of addresses) {
+    if (address != "" && !said.includes(boardLabelKey(address)) && !unsaid.includes(address)) {
+      unsaid.push(address)
     }
   }
-  return `@${to} ${text}`
+  return unsaid.length == 0 ? text : `${unsaid.map(name => `@${name}`).join(" ")} ${text}`
 }
 
 function boardLabelKey(label: string): string {

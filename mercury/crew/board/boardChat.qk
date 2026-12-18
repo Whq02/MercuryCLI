@@ -24,11 +24,10 @@ function chatRows(lines: crew.Line[], seats: string[], descriptions: Map<string,
       continue
     }
     const name = line.from == crew.OPERATOR ? crew.LEAD : line.from
-    const said = party.addressedWords(line.text, line.to)
     rows.push({
       id: `${i}`, at: line.at, name, colorName: name, slot: chatSeatSlot(seats, name),
       kind: line.via == crew.VIA_REPLY ? "notice" : line.via == crew.VIA_MESSAGE ? "message" : line.kind,
-      text: line.via == crew.VIA_REPLY ? noticeRows.crewmateSummary(descriptions.get(line.from) ?? line.from, noticeRows.taskStatusOf(line.kind), line.text) : said,
+      text: line.via == crew.VIA_REPLY ? noticeRows.crewmateSummary(descriptions.get(line.from) ?? line.from, noticeRows.taskStatusOf(line.kind), line.text) : line.text,
       thread: `${i}`, reply: false, traffic: line.via != "", crowded: (minutes.get(minuteOf(line.at)) ?? 0) > 1
     })
   }

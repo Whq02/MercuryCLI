@@ -36,7 +36,7 @@ type Row =
 
 type CrewCall = { call: dialog.Part, result: dialog.Part }
 
-type Enlist = { text: string, at: int | null, launching: bool }
+type Enlist = { text: string, at: int | null, launching: bool, posted: bool }
 
 type Piece = { index: int, rows: string[] }
 
@@ -393,12 +393,19 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             w.work = w.rows.length - 1
           }
           if (part.name == "Crewmate" && result != null && result.kind == "result" && board != null && !result.failed) {
-            enlists.push({ text: part.text, at: turn.at, launching: false })
+            enlists.push({ text: part.text, at: turn.at, launching: false, posted: false })
+          }
+          if (part.name == crewBoard.CREW_BOARD_TOOL_NAME && result != null && result.kind == "result" && board != null && !result.failed) {
+            enlists.push({ text: part.text, at: turn.at, launching: false, posted: true })
           }
         }
       }
       for (const enlist of enlists) {
-        enlisted(w, enlist.text, enlist.at, enlist.launching)
+        if (enlist.posted) {
+          leadPosted(w, board ?? [], enlist.text)
+        } else {
+          enlisted(w, enlist.text, enlist.at, enlist.launching)
+        }
       }
     }
   }
@@ -417,7 +424,11 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   for (const block of live.blocks) {
     if (block.round != enlistRound) {
       for (const enlist of liveEnlists) {
-        enlisted(w, enlist.text, enlist.at, enlist.launching)
+        if (enlist.posted) {
+          leadPosted(w, board ?? [], enlist.text)
+        } else {
+          enlisted(w, enlist.text, enlist.at, enlist.launching)
+        }
       }
       liveEnlists = []
       enlistRound = block.round
@@ -447,12 +458,19 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         w.rows.push({ kind: "crewgroup", at: liveAt, members: grouped, withheld: false })
       }
       if (board != null && block.name == "Crewmate" && (result == null ? live.running.includes(block.id) : result.kind == "result" && !result.failed)) {
-        liveEnlists.push({ text: block.text, at: result == null ? liveAt : null, launching: result == null })
+        liveEnlists.push({ text: block.text, at: result == null ? liveAt : null, launching: result == null, posted: false })
+      }
+      if (board != null && block.name == crewBoard.CREW_BOARD_TOOL_NAME && result != null && result.kind == "result" && !result.failed) {
+        liveEnlists.push({ text: block.text, at: liveAt, launching: false, posted: true })
       }
     }
   }
   for (const enlist of liveEnlists) {
-    enlisted(w, enlist.text, enlist.at, enlist.launching)
+    if (enlist.posted) {
+      leadPosted(w, board ?? [], enlist.text)
+    } else {
+      enlisted(w, enlist.text, enlist.at, enlist.launching)
+    }
   }
   const retry = live.retry
   if (retry != null) {
@@ -587,6 +605,14 @@ function groupedCrewCalls(calls: dialog.Part[], results: Map<string, dialog.Part
   return members.length >= 2 ? members : []
 }
 
+function leadPosted(mut w: Walk, board: crew.Line[], input: string) {
+  const text = toolViewsRegistry.field(toolViewsRegistry.parsed(input), "text")
+  const origin = crew.origin(board, { from: crew.LEAD, to: [], kind: "", text, at: 0, via: "" })
+  if (text != "" && origin.at > 0) {
+    w.rows.push({ kind: "crew", at: origin.at, name: crew.LEAD, slot: null, words: party.addressedWords(text, origin.to), seat: "", blocker: false })
+  }
+}
+
 function enlisted(mut w: Walk, input: string, at: int | null, launching: bool) {
   const given = toolViewsRegistry.parsed(input)
   const description = toolViewsRegistry.field(given, "description")
@@ -619,7 +645,7 @@ function heard(mut w: Walk, board: crew.Line[], text: string, delivered: int | n
     if (origin.via == crew.VIA_REPLY || line.kind == crew.INTERRUPTED || line.kind == "stopped") {
       w.rows.push({ kind: "task", at, delivered, block: noticeRows.taskNoticeBlock(w.described.get(line.from) ?? line.from, noticeRows.taskStatusOf(line.kind), line.text) })
     } else {
-      w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words: party.addressedWords(line.text, crew.LEAD), seat: "", blocker: line.kind == "blocker" })
+      w.rows.push({ kind: "crew", at, name: line.from, slot: w.slots.get(line.from), words: party.addressedWords(line.text, origin.to), seat: "", blocker: line.kind == "blocker" })
     }
   }
 }

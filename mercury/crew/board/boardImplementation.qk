@@ -219,14 +219,14 @@ function press(mut state: State, all: boardChat.ChatRow[], key: keys.Key, width:
 
 type Input = { op: string, seat?: string, team?: string, clientOpId?: string, kind?: string, corrects?: string, text?: string, threadId?: string, replyTo?: string, taskId?: string, about?: string, mentions?: string[], to?: string[], relatedTasks?: string[], files?: string[], refs?: boardStore.Ref[], urgent?: bool, since?: int, snapshot?: int, thread?: string, task?: string, mentioned?: string, acknowledge?: string[] }
 
-type Answer = { text: string, failed: bool }
+type Answer = { text: string, failed: bool, output: json.Value }
 
 function answered(value: json.Value): Answer {
-  return { text: crewFrames.crewFrameJson(value), failed: false }
+  return { text: crewFrames.crewFrameJson(value), failed: false, output: value }
 }
 
 function failed(reason: string): Answer {
-  return reason.startsWith("no seat named ") ? { text: crewFrames.proseForCaller(reason), failed: true } : answered({ ok: false, reason })
+  return reason.startsWith("no seat named ") ? { text: crewFrames.proseForCaller(reason), failed: true, output: null } : answered({ ok: false, reason })
 }
 
 function validated(given: json.Value, _use: tool.Use): string {
@@ -363,5 +363,5 @@ function urgentSeats(p: boardStore.Principal, input: Input): string[] {
 function toolCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const answer = call(given, use.seat, use.id)
   boardSeam.saved()
-  return dialog.result(use.id, answer.text, answer.failed)
+  return { ...dialog.result(use.id, answer.text, answer.failed), toolUseResult: answer.output }
 }
