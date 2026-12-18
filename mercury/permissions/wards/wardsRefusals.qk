@@ -2020,7 +2020,7 @@ function deletesAnywhere(read: reading.ShellRead): bool {
   return read.commands.some(command => layers.layersOf(command.argv, null).some(layer => DELETE_PROGRAMS.includes(layer.program) || layer.program == "find" || layer.program == "rsync"))
 }
 
-function windowsStanding(text: string, dialect: reading.ShellDialect, world: RefusalWorld, cwd: string, read: reading.ShellRead, returnsTo: string | null): string[] | null uses random {
+function windowsStanding(text: string, dialect: reading.ShellDialect, world: RefusalWorld, cwd: string, read: reading.ShellRead, returnsTo: string | null): string[] | null uses files, shell, random {
   if (!wardHost.wardTracksWindowsStandingFolder(world.platform) || !deletesAnywhere(read)) {
     return null
   }

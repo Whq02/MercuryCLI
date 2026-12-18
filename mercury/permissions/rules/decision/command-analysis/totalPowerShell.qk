@@ -342,7 +342,7 @@ function valueOf(words: PsToken[]): Valued {
   return { words, assigned: false }
 }
 
-function handed(mut w: Walk, mut r: total.Reading, stages: reading.Stage[]): int[] uses random {
+function handed(mut w: Walk, mut r: total.Reading, stages: reading.Stage[]): int[] uses files, shell, random {
   let made: int[] = []
   let parts: PsToken[] = []
   const typed = w.typed
@@ -401,7 +401,7 @@ function blank(mut w: Walk, lines: bool) {
   }
 }
 
-function group(mut w: Walk, mut r: total.Reading, closer: string, stages: reading.Stage[], typed: bool): int[] uses random {
+function group(mut w: Walk, mut r: total.Reading, closer: string, stages: reading.Stage[], typed: bool): int[] uses files, shell, random {
   const before = r.commands.length
   const cwd = r.cwd
   const outer = w.typed
@@ -419,7 +419,7 @@ function group(mut w: Walk, mut r: total.Reading, closer: string, stages: readin
   return made
 }
 
-function statements(mut w: Walk, mut r: total.Reading, closer: string | null, stages: reading.Stage[]): int[] uses random {
+function statements(mut w: Walk, mut r: total.Reading, closer: string | null, stages: reading.Stage[]): int[] uses files, shell, random {
   let made: int[] = []
   const text = w.source
   const outerGates = w.gates
@@ -502,7 +502,7 @@ function redirectAt(text: string): string {
   return text.slice(0, j)
 }
 
-function pipeline(mut w: Walk, mut r: total.Reading, closer: string | null, outer: reading.Stage[]): int[] uses random {
+function pipeline(mut w: Walk, mut r: total.Reading, closer: string | null, outer: reading.Stage[]): int[] uses files, shell, random {
   const text = w.source
   let made: int[] = []
   r.pipelineSizes.push(1)
@@ -671,7 +671,7 @@ function pipeline(mut w: Walk, mut r: total.Reading, closer: string | null, oute
   return made
 }
 
-function token(mut w: Walk, mut r: total.Reading, stages: reading.Stage[]): PsToken | null uses random {
+function token(mut w: Walk, mut r: total.Reading, stages: reading.Stage[]): PsToken | null uses files, shell, random {
   const text = w.source
   const start = w.at
   let value = ""
