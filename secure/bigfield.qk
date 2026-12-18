@@ -281,18 +281,17 @@ function powmod(signature: int[], exponent: int[], modulus: int[]): int[] | null
 
 function power(signature: int[], exponent: int[], modulus: int[]): int[] | null {
   const width = modulus.length
-  if (width < 256 || width > 1024 || signature.length != width || exponent.length == 0 || exponent.length > 4) {
+  if (width < 256 || width > 1024 || signature.length != width || exponent.length == 0 || exponent.length > width) {
     return null
   }
   if (modulus[0] == 0 || (width == 256 && modulus[0] < 128) || (modulus[width - 1] & 1) == 0 || exponent[0] == 0) {
     return null
   }
   let all = 0
-  let e = 0
   for (const b of exponent) {
     all = all | b
-    e = e << 8 | b
   }
+  const last = exponent.length - 1
   const size = ((width * 8 + 3) / (2 * BLOCK * WORD) + 1) * 2 * BLOCK
   let x = 2 * size
   const base = 3 * size
@@ -320,7 +319,7 @@ function power(signature: int[], exponent: int[], modulus: int[]): int[] | null 
       a = s >> (8 - used)
     }
   }
-  if (all >> 8 != 0 || borrow == 0 || e < 3 || (e & 1) == 0) {
+  if (all >> 8 != 0 || borrow == 0 || last == 0 && exponent[0] < 3 || (exponent[last] & 1) == 0) {
     return null
   }
   w[j] = n
@@ -334,15 +333,16 @@ function power(signature: int[], exponent: int[], modulus: int[]): int[] | null 
     top += 1
   }
   convert(w, x, size, top)
-  let bit = 1
-  while (bit <= e / 2) {
-    bit *= 2
-  }
-  while (bit > 1) {
-    bit = bit >> 1
-    x = multiply(w, x, x, size, factor)
-    if ((e & bit) != 0) {
-      x = multiply(w, x, bit == 1 ? raw : base, size, factor)
+  let begun = false
+  for (let i = 0; i <= last; i += 1) {
+    for (let bit = 128; bit > 0; bit = bit >> 1) {
+      const on = (exponent[i] & bit) == 0 ? 0 : 1
+      if (begun) {
+        x = multiply(w, x, x, size, factor)
+        const next = multiply(w, x, i == last && bit == 1 ? raw : base, size, factor)
+        x += (next - x) * on
+      }
+      begun = begun || on == 1
     }
   }
   let carry = 0

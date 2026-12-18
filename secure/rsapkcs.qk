@@ -43,3 +43,52 @@ function padding(m: int[], width: int, tail: int): bool {
   }
   return true
 }
+
+function sign(pkcs8: int[], digest: int[]): int[] | null {
+  const outer = der.read(pkcs8, 0, pkcs8.length)
+  if (outer == null || outer.tag != 0x30 || outer.end != pkcs8.length || digest.length != 32) {
+    return null
+  }
+  const version = der.read(pkcs8, outer.start, outer.end)
+  const algorithm = version == null ? null : der.read(pkcs8, version.end, outer.end)
+  const held = algorithm == null ? null : der.read(pkcs8, algorithm.end, outer.end)
+  if (version == null || algorithm == null || held == null || algorithm.tag != 0x30 || held.tag != 4) {
+    return null
+  }
+  const named = der.read(pkcs8, algorithm.start, algorithm.end)
+  if (named == null || der.oid(pkcs8, named) != "1.2.840.113549.1.1.1") {
+    return null
+  }
+  const key = der.read(pkcs8, held.start, held.end)
+  if (key == null || key.tag != 0x30 || key.end != held.end) {
+    return null
+  }
+  const form = der.read(pkcs8, key.start, key.end)
+  const first = form == null ? null : der.read(pkcs8, form.end, key.end)
+  const second = first == null ? null : der.read(pkcs8, first.end, key.end)
+  const third = second == null ? null : der.read(pkcs8, second.end, key.end)
+  if (first == null || third == null) {
+    return null
+  }
+  const modulus = der.uint(pkcs8, first)
+  const exponent = der.uint(pkcs8, third)
+  if (modulus == null || exponent == null) {
+    return null
+  }
+  const t = [0x00, 0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20]
+  const fill = modulus.length - t.length - digest.length - 2
+  if (fill < 8) {
+    return null
+  }
+  let message = [0, 1]
+  for (let i = 0; i < fill; i += 1) {
+    message.push(255)
+  }
+  for (const b of t) {
+    message.push(b)
+  }
+  for (const b of digest) {
+    message.push(b)
+  }
+  return bigfield.powmod(message, exponent, modulus)
+}
