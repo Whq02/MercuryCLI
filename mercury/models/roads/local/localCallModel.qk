@@ -115,9 +115,58 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
     effortValue = gptPins.nearestSupportedWireEffort(asked, stated)
   }
   const ceiling = record.server == "mercury" ? mercuryEngineOutputCeiling(record) : record.server == "ollama" ? factsCapabilities.getModelMaxOutputTokens(nameOf(target)).byDefault : null
+  if (record.server == "ollama") {
+    return { ...request, extra: ollamaExtras(record, request, effortValue, ceiling ?? 0) }
+  }
   const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
   const args: compatWire.LaneExtrasArgs = { wireModel: target.model, effortValue, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : ceiling, conversationKey: "", session: processState.getSessionId(), owner, cacheDomainKey: "", policy: null }
   return { ...request, extra: json.stringify(compatWire.buildLocalExtras(args, record.server, localModelAcceptsEffort(record), null, stated)) }
+}
+
+function ollamaThinkingValue(record: localDiscovery.LocalModelRecord, effortValue: string | null, thinkingEnabled: bool): json.Value {
+  const stated = record.thinking
+  if (stated == null) {
+    return record.thinkingDeclared == true ? !compatWire.localThinkingOff(record.server, localModelAcceptsEffort(record), thinkingEnabled) : null
+  }
+  if (!thinkingEnabled && stated.values.some(value => typeof value == "boolean" && !value)) {
+    return false
+  }
+  if (stated.values.some(value => typeof value == "string") && effortValue != null) {
+    return effortValue
+  }
+  if (!stated.values.some(value => typeof value == "string") && stated.values.some(value => typeof value == "boolean" && value == thinkingEnabled)) {
+    return thinkingEnabled
+  }
+  return thinkingWire(stated.byDefault)
+}
+
+function thinkingWire(value: localDiscovery.ThinkingValue): json.Value {
+  if (typeof value == "string") {
+    return value
+  }
+  return value
+}
+
+function ollamaExtras(record: localDiscovery.LocalModelRecord, request: dialog.Request, effortValue: string | null, ceiling: int): string uses files, shell {
+  const decision = localWindow.decideLocalWindow(record, streamIdleBudget.estimateRequestTokens(request))
+  const knobs = localWindow.heldLocalKnobs(record)
+  let extras: Map<string, json.Value> = new Map()
+  const think = ollamaThinkingValue(record, effortValue, request.thinking != "" && thinking.sessionThinkingEnabled())
+  if (think != null) {
+    extras.set("think", think)
+  }
+  let options: Map<string, json.Value> = new Map()
+  const numCtx = decision.window
+  if (numCtx != null && knobs.numCtx != null) {
+    options.set("num_ctx", knobs.numCtx)
+  }
+  options.set("num_batch", knobs.numBatch)
+  const output = request.maxOutput > 0 ? request.maxOutput : ceiling
+  if (output > 0) {
+    options.set("num_predict", output)
+  }
+  extras.set("options", options)
+  return json.stringify(extras)
 }
 
 function credential(): string | null uses files, shell, clock, random, screen, secrets {

@@ -143,7 +143,7 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     case "interactions":
       body = permits(target, request.effort) ? interactions.body(request) : null
     case "ollamachat":
-      body = ollamachat.body(request)
+      body = target.plain == null ? ollamachat.body(request) : ollamachat.fromChat(completions.encode(request, target.variant, target.family, "{}"), request.extra ?? "{}")
     case "connectwire":
       wired.set("content-type", "application/connect+proto")
       wired.set("connect-protocol-version", "1")
