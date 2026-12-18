@@ -943,3 +943,4 @@ src/screen/messages/withheldThinkingDisclosure.ts -> mercury/screen/messages/Mes
 src/screen/messages-list/useRowExpansion.ts -> mercury/screen/messages/Messages.qk (folded: keyOf names a row's expansion key, the draw marks what a click opens, the pointer holds the opened keys)
 src/screen/messages-list/useSearchFacets.ts -> mercury/screen/virtual-message-list/transcriptSearch.qk (folded: facetsOf and the row's search text)
 src/screen/messages-list/header.tsx -> mercury/screen/mouse/pane.qk (folded: the home above a conversation not yet begun; below the cockpit every frame is compact, so the hero and brand row never draw, as today's tiers; the status notices row waits on screen/status-notices)
+src/screen/concourse/route/useConcourseAdmissionPump.ts -> mercury/screen/concourse/route/useConcourseAdmissionPump.qk (the boot ground's seed reset has no twin: the board keeps no seed overrides, the repo choice moves the ground itself)
