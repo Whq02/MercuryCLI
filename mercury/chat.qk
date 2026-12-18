@@ -368,7 +368,7 @@ door function transcriptEntered() {
 
 door function asked(ask: PermissionRequest.Ask) {
   if (app != null) {
-    app.state.composer = useChatAsks.queued(app.state.composer, ask)
+    app.state.composer = useChatAsks.queued(app.state.composer, ask, app.state.now)
   }
 }
 
@@ -442,7 +442,7 @@ door function answerOf(id: string): PermissionRequest.Answer | null {
 
 door function sessionAsks(asks: PermissionRequest.Ask[]) {
   if (app != null) {
-    app.state.composer = useChatAsks.synced(app.state.composer, asks)
+    app.state.composer = useChatAsks.synced(app.state.composer, asks, app.state.now)
   }
 }
 

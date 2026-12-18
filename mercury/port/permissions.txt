@@ -134,3 +134,5 @@ src/permissions/cards/PermissionRuleExplanation.tsx -> mercury/permissions/cards
 src/permissions/cards/PermissionDecisionDebugInfo.tsx -> mercury/permissions/cards/PermissionDecisionDebugInfo.qk
 src/permissions/cards/consentReasonBudget.ts -> mercury/permissions/cards/consentReasonBudget.qk
 src/permissions/rules/shadowedRuleDetection.ts -> mercury/permissions/rules/shadowedRuleDetection.qk
+src/permissions/cards/CardQueuedWords.tsx -> mercury/permissions/cards/CardQueuedWords.qk
+src/permissions/cards/cardArrival.ts -> mercury/permissions/cards/cardArrival.qk (the keys are held for 400 ms after a card comes and a letter typed in that time goes to the waiting words, as the ones typed ahead of its first paint do; the request logging logs nothing: not needed)

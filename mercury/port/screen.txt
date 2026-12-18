@@ -872,3 +872,4 @@ src/screen/cockpit/hoverOwner.ts -> mercury/screen/mouse/pointer.qk (folded: Poi
 src/screen/cockpit/inputSelectionBridge.ts -> mercury/screen/composer/composerSelection.qk (folded: the input's selection is Composer.selection)
 src/screen/cockpit/pointerShape.ts -> mercury/screen/mouse/pointer.qk (folded: pointerShapeSeq and POINTER_SHAPE_RESET; the renderer writes a changed shape only under MERCURY_POINTER_SHAPE)
 src/screen/composer/input-core/messageQueueTypes.ts -> mercury/screen/composer/input-core/messageQueueTypes.qk (commandQueue logs each operation; the chat loop and the runner's turn driver write them as queue-operation rows through transcriptsWriter.recordQueueOperation)
+src/screen/cockpit/composerSeed.ts -> mercury/screen/cockpit/composerSeed.qk (the seeder, trimmer, arming and decline-row report are folded: the card hands its seed and trim to the composer's own text in useChatAsks.pressed and reads its decline row itself)

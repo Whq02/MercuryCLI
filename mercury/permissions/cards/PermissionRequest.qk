@@ -32,9 +32,9 @@ type Seed = { prefix: string | null, hadWildcard: bool }
 
 type Answered = { id: string, source: "local" | "session", answer: Answer }
 
-type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null, expanded: bool, explaining: bool, explained: Explained, debug: bool }
+type State = { ask: Ask, prompt: PermissionPrompt.State, canEdit: bool, hadWildcard: bool, question: QuestionPermissionRequest.State | null, expanded: bool, explaining: bool, explained: Explained, debug: bool, arrived: int }
 
-type Pressed = { state: State, answer: Answer | null, edit?: string, explain?: bool }
+type Pressed = { state: State, answer: Answer | null, edit?: string, explain?: bool, seed?: string, trim?: bool }
 
 const UNEXPLAINED: Explained = { asked: false, settled: false, value: null }
 
@@ -112,24 +112,24 @@ function powershellSeed(command: string): Seed {
   return prefix == null ? { prefix: command, hadWildcard: false } : { prefix: `${prefix} *`, hadWildcard: true }
 }
 
-function start(ask: Ask): State {
+function start(ask: Ask, now: int): State {
   if (ask.toolName == QuestionPermissionRequest.ASK_USER_QUESTION) {
-    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: QuestionPermissionRequest.start(), expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: QuestionPermissionRequest.start(), expanded: false, explaining: false, explained: UNEXPLAINED, debug: false, arrived: now }
   }
   const facts = ask.shell
   if (facts == null || facts.suggestions.length == 0) {
-    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
+    return { ask, prompt: PermissionPrompt.start(), canEdit: false, hadWildcard: false, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false, arrived: now }
   }
   if (ask.toolName == POWERSHELL_TOOL_NAME) {
     const seeded = powershellSeed(ask.text)
     const text = seeded.prefix
     const editable = text != null && editableCanRepresent(facts.suggestions, POWERSHELL_TOOL_NAME)
-    return { ask, prompt: PermissionPrompt.seeded(editable ? (text ?? "") : ""), canEdit: editable, hadWildcard: seeded.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
+    return { ask, prompt: PermissionPrompt.seeded(editable ? (text ?? "") : ""), canEdit: editable, hadWildcard: seeded.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false, arrived: now }
   }
   const seed = seedEditablePrefix(ask.text, facts.suggestions, facts.reasonType)
   const prefix = seed.prefix
   const canEdit = prefix != null && editableCanRepresent(facts.suggestions, SHELL_TOOL_NAME) && (facts.reasonType != "subcommandResults" || suggestedBashRuleContents(facts.suggestions).length <= 1)
-  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false }
+  return { ask, prompt: PermissionPrompt.seeded(canEdit ? (prefix ?? "") : ""), canEdit, hadWildcard: seed.hadWildcard, question: null, expanded: false, explaining: false, explained: UNEXPLAINED, debug: false, arrived: now }
 }
 
 function options(s: State): PermissionPrompt.Option[] {
@@ -161,11 +161,33 @@ function editedRules(s: State, typed: string): permissions.PermissionUpdate[] {
   return [{ type: "addRules", rules: [{ toolName: ruleToolOf(s.ask.toolName), ruleContent: s.hadWildcard && !trimmed.includes("*") ? `${trimmed} *` : trimmed }], behavior: "allow", destination: "localSettings" }]
 }
 
-function press(s: State, key: keys.Key, columns: int, mode: string): Pressed {
+function declineRow(s: State): int | null {
+  const choices = options(s)
+  for (let i = 0; i < choices.length; i += 1) {
+    const choice = choices[i]
+    if ((choice.value == "no" || choice.value == "reject") && !PermissionPrompt.inInput(s.prompt, choice)) {
+      return i + 1
+    }
+  }
+  return null
+}
+
+function press(s: State, key: keys.Key, columns: int, mode: string, now: int, words: string): Pressed {
   const question = s.question
   if (question != null) {
     const out = QuestionPermissionRequest.press(question, key, mode, columns)
     return { state: { ...s, question: out.state }, answer: out.answer, edit: out.edit }
+  }
+  if (cardArrival.heldPastArrival(s.arrived, now, key)) {
+    return composerSeed.isSeedableInput(key) ? { state: s, answer: null, seed: key.text } : { state: s, answer: null }
+  }
+  const choices = options(s)
+  const typing = choices.length > 0 && PermissionPrompt.focusedInInputMode(s.prompt, choices)
+  if (!typing && (key.name == "backspace" || key.name == "delete") && !key.ctrl && !key.alt) {
+    return { state: s, answer: null, trim: true }
+  }
+  if (!typing && key.name == "enter" && composerSeed.enterHeldByQueuedWords(words)) {
+    return { state: s, answer: null }
   }
   if (key.name == "text" && key.ctrl && key.text == "f" && !key.alt) {
     return { state: { ...s, expanded: !s.expanded }, answer: null }
@@ -184,8 +206,11 @@ function press(s: State, key: keys.Key, columns: int, mode: string): Pressed {
     return { state: s, answer: { outcome: "allow", feedback: "", rules: session.rules } }
   }
   const card = s.ask.card
-  const pressed = PermissionPrompt.press(s.prompt, options(s), key, card?.cancel ?? "no", PermissionDialog.contentWidth(columns))
+  const pressed = PermissionPrompt.press(s.prompt, choices, key, card?.cancel ?? "no", PermissionDialog.contentWidth(columns))
   const next: State = { ...s, prompt: pressed.state }
+  if (!typing && pressed.chosen == "" && pressed.state == s.prompt && key.text != "j" && key.text != "k" && composerSeed.isSeedableInput(key)) {
+    return { state: next, answer: null, seed: key.text }
+  }
   if (card != null && pressed.chosen != "") {
     const choice = card.choices.find(one => one.value == pressed.chosen)
     if (choice == null || choice.outcome == "deny") {
