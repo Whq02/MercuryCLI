@@ -486,7 +486,7 @@ function listStateOf(source: compatRoadCatalogue.Source, failed: string | null):
 }
 
 function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails orcarouterCatalogue.NotYet | qwenCatalogue.NotYet | devinCatalogue.NotYet | moonshotCatalogue.NotYet {
-  if (compatChatCallModel.road(provider) != null) {
+  if (compatChatCallModel.road(provider) != null && provider != "together") {
     const lane = compatRoadCatalogue.rows(provider)
     return { pins: lane.rows.map(row => pinOf(row, compatRoadCatalogue.pinOf(provider, row.id) == null)), state: listStateOf(lane.source, compatRoadCatalogue.getCached(provider)?.lastError) }
   }
@@ -522,9 +522,9 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails or
       const minimaxRead = minimaxCatalogue.getCachedMinimaxCatalogue()
       return { pins: minimax.rows.map(row => pinOf(row, minimaxPins.minimaxDisplayPin(row.id) == null)), state: listStateOf(minimax.source, minimaxRead?.lastError) }
     case "together":
-      const together = togetherCatalogue.togetherCatalogueRows()
-      const togetherRead = togetherCatalogue.getCachedTogetherCatalogue()
-      return { pins: together.rows.map(row => ({ id: row.id, displayName: row.free && !row.displayName.endsWith("(free)") ? `${row.displayName} (free)` : row.displayName, observedAt: row.observedAt, contextWindow: row.contextWindow, listedLive: row.listedLive, liveUnknown: togetherPins.togetherDisplayPin(row.id) == null ? true : null })), state: listStateOf(together.source, togetherRead?.lastError) }
+      const together = compatRoadCatalogue.rows("together")
+      const togetherRead = compatRoadCatalogue.getCached("together")
+      return { pins: together.rows.map(row => ({ id: row.id, displayName: (row.free ?? false) && !row.displayName.endsWith("(free)") ? `${row.displayName} (free)` : row.displayName, observedAt: row.observedAt, contextWindow: row.contextWindow, listedLive: row.listedLive, liveUnknown: togetherPins.togetherDisplayPin(row.id) == null ? true : null })), state: listStateOf(together.source, togetherRead?.lastError) }
     case "melious":
       const melious = meliousCatalogue.meliousCatalogueRows()
       const meliousRead = meliousCatalogue.getCachedMeliousCatalogue()

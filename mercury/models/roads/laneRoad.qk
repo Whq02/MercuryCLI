@@ -1,8 +1,8 @@
 type LaneRoad = {
   lane: string,
-  textModel: (id: string) => bool,
+  textModel?: (id: string) => bool,
   wireId: (id: string) => string,
-  efforts: (id: string) => string[],
+  efforts?: (id: string) => string[],
   images: (id: string) => bool,
   extras: (args: compatWire.LaneExtrasArgs) => Map<string, json.Value>,
   decode: (raw: json.Value) => compatRoadCatalogue.Live | null,
@@ -15,4 +15,5 @@ type LaneRoad = {
   headers?: (conversationKey: string) => Map<string, string>,
   admit?: (id: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string) => compatChatCallModel.Verdict,
   toolRefusal?: (model: string) => string,
+  bareList?: bool,
 }

@@ -1,5 +1,0 @@
-const TOGETHER_API_BASE = "https://api.together.ai/v1"
-
-function togetherApiBase(): string {
-  return TOGETHER_API_BASE
-}

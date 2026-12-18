@@ -9,8 +9,9 @@ function vocabulary(target: route.Target): string[] {
     return target.wire == "responses" ? effortLadder.EFFORT_LEVELS : []
   }
   const road = compatChatCallModel.road(target.family)
+  const efforts = road?.efforts
   if (road != null) {
-    return road.efforts(target.model)
+    return efforts == null ? [] : efforts(target.model)
   }
   let words: string[] = []
   for (const word of target.variant.split("+")) {
