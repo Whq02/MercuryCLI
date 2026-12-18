@@ -3,7 +3,7 @@ function wrap(mut t: schema.Tree, id: int): int {
     return id
   }
   const kind = t.nodes[id].tag
-  if (kind != tag.CONST_DECL && kind != tag.LET_DECL && kind != tag.ASSIGN && kind != tag.CALL_STMT) {
+  if (kind != tag.CONST_DECL && kind != tag.LET_DECL && kind != tag.ASSIGN && kind != tag.CALL_STMT && kind != tag.RETURN_STMT) {
     return id
   }
   return stmtparse.caught(t, t.cursor, id, false)

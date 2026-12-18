@@ -480,7 +480,7 @@ function attempt(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, i
     const handled = ast.catchBody(t, handler)
     const out = walk(t, b, s, handled)
     paths = paths | out
-    if ((out & 1) == 1 && t.nodes[body].tag != tag.BLOCK) {
+    if ((out & 1) == 1 && t.nodes[body].tag != tag.BLOCK && t.nodes[body].tag != tag.CALL_STMT && t.nodes[body].tag != tag.RETURN_STMT) {
       diag.reject(t, b, handled, "end the catch with return, fail, continue or break")
       return 1
     }
