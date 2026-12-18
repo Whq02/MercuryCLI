@@ -134,14 +134,14 @@ function arrived(run: slotSignIn.Run, fd: int, path: string, state: string): str
   const code = fields.get("code") ?? ""
   const error = fields.get("error") ?? ""
   if (fields.get("state") != state || (code == "" && error == "")) {
-    authCodeListener.answer(fd, 400, "This reply is not for the sign-in Mercury is waiting for.")
+    authCodeListener.pagedMismatch(fd, run.label)
     return null
   }
   if (error != "") {
-    authCodeListener.answer(fd, 200, `${run.label} did not authorize Mercury. Return to the terminal.`)
+    authCodeListener.pagedRefused(fd, run.label, authCodeListener.visible(error))
     fail slotSignIn.Failed { message: `${run.label} refused the sign-in in the browser (${authCodeListener.visible(error)}); start it again.` }
   }
-  authCodeListener.answer(fd, 200, `${run.label} is signed in. Return to the terminal.`)
+  authCodeListener.holdBrowser(fd)
   return code
 }
 

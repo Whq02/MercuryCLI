@@ -109,6 +109,7 @@ function runSignIn(signIn: signInList.SignIn): Outcome uses files, shell, networ
       signInLedger.recordSignIn("openai-compat", "oauth")
     }
     const who = login.who
+    authCodeListener.settleBrowser(signIn.label, true, who ?? "", "", "")
     return { ok: true, stopped: false, words: `${signIn.label} is signed in${who != null ? ` as ${who}` : ""}.` }
   } catch (e: slotSignIn.Stopped) {
     return { ok: false, stopped: true, words: slotSignIn.STOPPED_WORDS }
@@ -118,6 +119,7 @@ function runSignIn(signIn: signInList.SignIn): Outcome uses files, shell, networ
     if (slotCard.stopping()) {
       return { ok: false, stopped: true, words: slotSignIn.STOPPED_WORDS }
     }
+    authCodeListener.settleBrowser(signIn.label, false, "", "", slotScrub.clean(e.message))
     return { ok: false, stopped: false, words: slotScrub.clean(e.message) }
   }
 }
