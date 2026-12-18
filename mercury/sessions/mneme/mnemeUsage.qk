@@ -92,13 +92,6 @@ function formatTextSize(chars: int): string {
 
 type PinOutcome = { ok: bool, pinned: int }
 
-function publishLibraryFile(path: string, content: string) uses files {
-  ledger.ensured(paths.dirname(gitRoot.style(), path))
-  files.write(path, content) catch {
-    return
-  }
-}
-
 function pinValue(pin: PinRecord): json.Value {
   let row: Map<string, json.Value> = new Map()
   row.set("seq", pin.seq)
@@ -116,18 +109,18 @@ function pinValue(pin: PinRecord): json.Value {
   return entryCodec.value(row)
 }
 
-function writePins(pins: PinRecord[], dir: string) uses files {
+function writePins(pins: PinRecord[], dir: string) uses files, shell, clock, random {
   let file: Map<string, json.Value> = new Map()
   file.set("version", 1)
   file.set("pins", entryCodec.list(pins.map(pinValue)))
-  publishLibraryFile(paths.join(gitRoot.style(), dir, "pins.json"), spaced(entryCodec.value(file), ""))
+  mnemeLibrary.publishLibraryFile(paths.join(gitRoot.style(), dir, "pins.json"), mnemeLibrary.oneSpaced(entryCodec.value(file), ""))
 }
 
 function isPinned(seq: int, dir: string): bool uses files {
   return readPins(dir).some(p => p.seq == seq)
 }
 
-function pinFact(seq: int, dir: string, now: int, asked: bool, applicability: memoryApplicability.MemoryApplicability | null): PinOutcome uses files {
+function pinFact(seq: int, dir: string, now: int, asked: bool, applicability: memoryApplicability.MemoryApplicability | null): PinOutcome uses files, shell, clock, random {
   let pins = readPins(dir)
   for (let i = 0; i < pins.length; i += 1) {
     if (pins[i].seq != seq) {
@@ -159,7 +152,7 @@ function pinFact(seq: int, dir: string, now: int, asked: bool, applicability: me
   return { ok: true, pinned: pins.length }
 }
 
-function unpinFact(seq: int, dir: string): PinOutcome uses files {
+function unpinFact(seq: int, dir: string): PinOutcome uses files, shell, clock, random {
   const pins = readPins(dir)
   const kept = pins.filter(p => p.seq != seq)
   if (kept.length != pins.length) {
@@ -168,7 +161,7 @@ function unpinFact(seq: int, dir: string): PinOutcome uses files {
   return { ok: true, pinned: kept.length }
 }
 
-function movePin(fromSeq: int, toSeq: int, dir: string, asked: bool): bool uses files {
+function movePin(fromSeq: int, toSeq: int, dir: string, asked: bool): bool uses files, shell, clock, random {
   const pins = readPins(dir)
   const from = pins.find(p => p.seq == fromSeq)
   if (from == null) {
@@ -192,7 +185,7 @@ function movePin(fromSeq: int, toSeq: int, dir: string, asked: bool): bool uses 
   return true
 }
 
-function bumpUsage(seqs: int[], dir: string, now: int, opened: bool) uses files {
+function bumpUsage(seqs: int[], dir: string, now: int, opened: bool) uses files, shell, clock, random {
   let distinct: int[] = []
   for (const seq of seqs) {
     if (seq > 0 && !distinct.includes(seq)) {
@@ -219,7 +212,7 @@ function bumpUsage(seqs: int[], dir: string, now: int, opened: bool) uses files 
   let file: Map<string, json.Value> = new Map()
   file.set("version", 1)
   file.set("rows", entryCodec.value(rows))
-  publishLibraryFile(paths.join(gitRoot.style(), dir, "usage.json"), json.stringify(entryCodec.value(file)))
+  mnemeLibrary.publishLibraryFile(paths.join(gitRoot.style(), dir, "usage.json"), json.stringify(entryCodec.value(file)))
 }
 
 function usageValue(row: UsageRecord): json.Value {
@@ -229,17 +222,20 @@ function usageValue(row: UsageRecord): json.Value {
   return entryCodec.value(out)
 }
 
-function spaced(v: json.Value, indent: string): string {
-  if (v != null && v.kind == "list" && v.list.length > 0) {
-    return `[\n${v.list.map(item => `${indent} ${spaced(item, `${indent} `)}`).join(",\n")}\n${indent}]`
+
+function lastUsedMs(seq: int, observedIso: string, usage: Map<string, UsageRecord>): int {
+  const row = usage.get(String(seq))
+  const observed = msOf(observedIso)
+  const used = row == null ? 0 : msOf(row.last)
+  return observed > used ? observed : used
+}
+
+function msOf(iso: string): int {
+  if (iso == "") {
+    return 0
   }
-  const row = entryCodec.object(v)
-  if (row != null && row.size > 0) {
-    let items: string[] = []
-    for (const [k, item] of row) {
-      items.push(`${indent} ${json.stringify(k)}: ${spaced(item, `${indent} `)}`)
-    }
-    return `{\n${items.join(",\n")}\n${indent}}`
+  const ms = dates.parse(iso) catch {
+    return 0
   }
-  return json.stringify(v)
+  return ms
 }

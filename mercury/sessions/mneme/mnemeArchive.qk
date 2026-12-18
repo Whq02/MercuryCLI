@@ -28,3 +28,308 @@ function indexTopics(topics: mnemeTopicDocs.MnemeTopicDoc[]): Map<string, mnemeT
   }
   return out
 }
+
+type TidyResult = { archived: int, restored: int, merged: int, topicsArchived: string[], conserved: bool, touchedTopics: string[], touchedArchives: string[], removedTopics: string[], pinMoves: int[][] }
+
+type LiveHolder = { slug: string, heading: string, seq: int }
+
+type Placed = { entry: mnemeTopicDocs.MnemeEntry, heading: string }
+
+const ARCHIVE_AFTER_DAYS = 90
+const INDEX_LIMIT = 40
+const DAY_MS = 86400000
+const NOT_WORD = regex.compile("[^\\p{L}\\p{N}]+", "u")
+
+function normaliseFact(text: string): string {
+  return regex.replace(NOT_WORD, text.toLowerCase(), " ").trim()
+}
+
+function noted(list: string[], slug: string): string[] {
+  return list.includes(slug) ? list : [...list, slug]
+}
+
+function entryOf(doc: mnemeTopicDocs.MnemeTopicDoc, seq: int): mnemeTopicDocs.MnemeEntry | null {
+  for (const s of doc.sections) {
+    for (const e of s.entries) {
+      if (e.seq == seq) {
+        return e
+      }
+    }
+  }
+  return null
+}
+
+function withoutEntry(doc: mnemeTopicDocs.MnemeTopicDoc, seq: int): mnemeTopicDocs.MnemeTopicDoc {
+  let out = doc
+  for (let i = 0; i < out.sections.length; i += 1) {
+    out.sections[i].entries = out.sections[i].entries.filter(e => e.seq != seq)
+  }
+  return out
+}
+
+function placed(doc: mnemeTopicDocs.MnemeTopicDoc, entry: mnemeTopicDocs.MnemeEntry, heading: string): mnemeTopicDocs.MnemeTopicDoc {
+  let out = doc
+  for (let i = 0; i < out.sections.length; i += 1) {
+    if (out.sections[i].heading == heading) {
+      out.sections[i].entries.push(entry)
+      return out
+    }
+  }
+  out.sections.push({ heading, entries: [entry] })
+  return out
+}
+
+function rank(h: LiveHolder, asked: int[], pinned: int[]): int {
+  return asked.includes(h.seq) ? 2 : pinned.includes(h.seq) ? 1 : 0
+}
+
+function mergeDuplicates(mut topics: Map<string, mnemeTopicDocs.MnemeTopicDoc>, pins: mnemeUsage.PinRecord[], nowIso: string, mut result: TidyResult) {
+  const asked = pins.filter(p => p.asked ?? false).map(p => p.seq)
+  const pinned = pins.map(p => p.seq)
+  let keys: string[] = []
+  let groups: Map<string, LiveHolder[]> = new Map()
+  for (const [slug, doc] of topics) {
+    for (const section of doc.sections) {
+      for (const entry of section.entries) {
+        const key = normaliseFact(entry.text)
+        if (key == "") {
+          continue
+        }
+        if (!groups.has(key)) {
+          keys.push(key)
+        }
+        let list = groups.get(key) ?? []
+        list.push({ slug, heading: section.heading, seq: entry.seq })
+        groups.set(key, list)
+      }
+    }
+  }
+  for (const key of keys) {
+    const holders = groups.get(key) ?? []
+    if (holders.length < 2) {
+      continue
+    }
+    let keeper = holders[0]
+    for (const h of holders) {
+      if (rank(h, asked, pinned) > rank(keeper, asked, pinned) || (rank(h, asked, pinned) == rank(keeper, asked, pinned) && h.seq > keeper.seq)) {
+        keeper = h
+      }
+    }
+    for (const h of holders) {
+      if ((h.slug == keeper.slug && h.seq == keeper.seq) || asked.includes(h.seq)) {
+        continue
+      }
+      const holderDoc = topics.get(h.slug)
+      if (holderDoc == null) {
+        continue
+      }
+      const entry = entryOf(holderDoc, h.seq)
+      if (entry == null) {
+        continue
+      }
+      let doc = withoutEntry(holderDoc, h.seq)
+      doc.history.push({ ...entry, supersededBy: keeper.seq })
+      doc.updated = nowIso
+      doc.updateLog.push(`${nowIso} seq ${h.seq} merged into seq ${keeper.seq} (the same fact twice)`)
+      topics.set(h.slug, doc)
+      let keeperDoc = topics.get(keeper.slug)
+      if (keeperDoc != null) {
+        for (let i = 0; i < keeperDoc.sections.length; i += 1) {
+          for (let j = 0; j < keeperDoc.sections[i].entries.length; j += 1) {
+            if (keeperDoc.sections[i].entries[j].seq == keeper.seq) {
+              const was = keeperDoc.sections[i].entries[j].supersedes ?? ""
+              keeperDoc.sections[i].entries[j].supersedes = was != "" ? `${was},${h.seq}` : String(h.seq)
+            }
+          }
+        }
+        keeperDoc.updated = nowIso
+        topics.set(keeper.slug, keeperDoc)
+      }
+      if (pinned.includes(h.seq)) {
+        result.pinMoves.push([h.seq, keeper.seq])
+      }
+      result.merged += 1
+      result.touchedTopics = noted(result.touchedTopics, h.slug)
+      result.touchedTopics = noted(result.touchedTopics, keeper.slug)
+    }
+  }
+}
+
+function seqCensus(docs: mnemeTopicDocs.MnemeTopicDoc[]): string {
+  let seqs: int[] = []
+  for (const d of docs) {
+    for (const s of d.sections) {
+      for (const e of s.entries) {
+        seqs.push(e.seq)
+      }
+    }
+    for (const e of d.history) {
+      seqs.push(e.seq)
+    }
+  }
+  seqs.sort((a, b) => a - b)
+  return seqs.map(n => String(n)).join(",")
+}
+
+function liveCount(doc: mnemeTopicDocs.MnemeTopicDoc): int {
+  return mnemeTopicDocs.liveCount(doc)
+}
+
+function topicLastUsedMs(doc: mnemeTopicDocs.MnemeTopicDoc, usage: Map<string, mnemeUsage.UsageRecord>): int {
+  let best = 0
+  for (const s of doc.sections) {
+    for (const e of s.entries) {
+      const used = mnemeUsage.lastUsedMs(e.seq, e.time, usage)
+      if (used > best) {
+        best = used
+      }
+    }
+  }
+  return best
+}
+
+function archiveFor(slug: string, topic: mnemeTopicDocs.MnemeTopicDoc | null, archives: Map<string, mnemeTopicDocs.MnemeTopicDoc>, nowIso: string): mnemeTopicDocs.MnemeTopicDoc {
+  const archive = archives.get(slug)
+  if (archive != null) {
+    return archive
+  }
+  return mnemeTopicDocs.emptyArchiveDoc(slug, topic == null ? slug.split("-").join(" ") : topic.summary, nowIso)
+}
+
+function topicFor(slug: string, archive: mnemeTopicDocs.MnemeTopicDoc, topics: Map<string, mnemeTopicDocs.MnemeTopicDoc>, nowIso: string): mnemeTopicDocs.MnemeTopicDoc {
+  const topic = topics.get(slug)
+  if (topic != null) {
+    return topic
+  }
+  const summary = archive.summary.endsWith(" (archived)") ? archive.summary.slice(0, archive.summary.length - 11) : archive.summary
+  return mnemeTopicDocs.emptyDoc(slug, summary, nowIso)
+}
+
+function tidyLibrary(mut topics: Map<string, mnemeTopicDocs.MnemeTopicDoc>, mut archives: Map<string, mnemeTopicDocs.MnemeTopicDoc>, pins: mnemeUsage.PinRecord[], usage: Map<string, mnemeUsage.UsageRecord>, now: int): TidyResult {
+  const nowIso = mnemeFootnotes.iso(now)
+  const pinned = pins.map(p => p.seq)
+  const coldBefore = now - ARCHIVE_AFTER_DAYS * DAY_MS
+  const before = seqCensus(topics.values().concat(archives.values()))
+  let result: TidyResult = { archived: 0, restored: 0, merged: 0, topicsArchived: [], conserved: true, touchedTopics: [], touchedArchives: [], removedTopics: [], pinMoves: [] }
+
+  mergeDuplicates(topics, pins, nowIso, result)
+
+  for (const slug of archives.keys()) {
+    const found = archives.get(slug)
+    if (found == null || !mnemeTopicDocs.isArchiveDoc(found)) {
+      continue
+    }
+    let archive = found
+    let warm: Placed[] = []
+    for (const s of archive.sections) {
+      for (const e of s.entries) {
+        if (mnemeUsage.lastUsedMs(e.seq, e.time, usage) >= coldBefore || pinned.includes(e.seq)) {
+          warm.push({ entry: e, heading: s.heading })
+        }
+      }
+    }
+    if (warm.length == 0) {
+      continue
+    }
+    let topic = topicFor(slug, archive, topics, nowIso)
+    for (const w of warm) {
+      archive = withoutEntry(archive, w.entry.seq)
+      topic = placed(topic, w.entry, w.heading)
+    }
+    result.restored += warm.length
+    topic.updated = nowIso
+    topic.updateLog.push(`${nowIso} restored ${warm.length} fact(s) from the archive (used again)`)
+    archive.updated = nowIso
+    archive.updateLog.push(`${nowIso} ${warm.length} fact(s) restored to topic-${slug}`)
+    topics.set(slug, topic)
+    archives.set(slug, archive)
+    result.touchedTopics = noted(result.touchedTopics, slug)
+    result.touchedArchives = noted(result.touchedArchives, slug)
+  }
+
+  for (const slug of topics.keys()) {
+    const found = topics.get(slug)
+    if (found == null) {
+      continue
+    }
+    let topic = found
+    let cold: Placed[] = []
+    for (const s of topic.sections) {
+      for (const e of s.entries) {
+        if (!pinned.includes(e.seq) && mnemeUsage.lastUsedMs(e.seq, e.time, usage) < coldBefore) {
+          cold.push({ entry: e, heading: s.heading })
+        }
+      }
+    }
+    if (cold.length == 0) {
+      continue
+    }
+    let archive = archiveFor(slug, topic, archives, nowIso)
+    for (const c of cold) {
+      topic = withoutEntry(topic, c.entry.seq)
+      archive = placed(archive, c.entry, c.heading)
+    }
+    result.archived += cold.length
+    topic.updated = nowIso
+    topic.updateLog.push(`${nowIso} archived ${cold.length} fact(s) not used for ${ARCHIVE_AFTER_DAYS} days`)
+    archive.updated = nowIso
+    archive.updateLog.push(`${nowIso} +${cold.length} fact(s) from topic-${slug} (not used for ${ARCHIVE_AFTER_DAYS} days)`)
+    topics.set(slug, topic)
+    archives.set(slug, archive)
+    result.touchedTopics = noted(result.touchedTopics, slug)
+    result.touchedArchives = noted(result.touchedArchives, slug)
+  }
+
+  let groups = indexTopics(topics.values())
+  if (groups.size > INDEX_LIMIT) {
+    let candidates: Candidate[] = []
+    for (const [key, docs] of groups) {
+      if (docs.every(d => !d.sections.some(s => s.entries.some(e => pinned.includes(e.seq))))) {
+        let used = 0
+        for (const d of docs) {
+          const last = topicLastUsedMs(d, usage)
+          if (last > used) {
+            used = last
+          }
+        }
+        candidates.push({ key, slugs: docs.map(d => d.slug), used })
+      }
+    }
+    candidates.sort((a, b) => a.used != b.used ? a.used - b.used : a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+    for (const candidate of candidates) {
+      if (groups.size <= INDEX_LIMIT) {
+        break
+      }
+      for (const slug of candidate.slugs) {
+        const topic = topics.get(slug)
+        if (topic == null) {
+          continue
+        }
+        let archive = archiveFor(slug, topic, archives, nowIso)
+        let moved = 0
+        for (const s of topic.sections) {
+          for (const e of s.entries) {
+            archive = placed(archive, e, s.heading)
+            moved += 1
+          }
+        }
+        archive.history = archive.history.concat(topic.history)
+        archive.updated = nowIso
+        archive.updateLog.push(`${nowIso} whole topic archived to keep the index under ${INDEX_LIMIT} lines (${moved} fact(s))`)
+        archives.set(slug, archive)
+        result.archived += moved
+        result.touchedArchives = noted(result.touchedArchives, slug)
+        result.removedTopics = noted(result.removedTopics, slug)
+        result.touchedTopics = result.touchedTopics.filter(t => t != slug)
+        topics.delete(slug)
+      }
+      result.topicsArchived.push(candidate.key)
+      groups = indexTopics(topics.values())
+    }
+  }
+
+  result.conserved = before == seqCensus(topics.values().concat(archives.values()))
+  return result
+}
+
+type Candidate = { key: string, slugs: string[], used: int }

@@ -75,7 +75,7 @@ function retainCall(given: json.Value, use: tool.Use): dialog.Part uses files, s
   return dialog.result(use.id, text, refusedCount > 0 && stored == 0)
 }
 
-function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock {
+function recallCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random {
   const query = wirecore.text(given, "query")
   const read = wirecore.text(given, "read")
   if ((query == "") == (read == "")) {

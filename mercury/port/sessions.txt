@@ -81,3 +81,4 @@ src/sessions/mneme/mnemeSignal.ts -> mercury/sessions/mneme/mnemeSignal.qk (offe
 src/sessions/mneme/memoryCitations.ts -> mercury/sessions/mneme/memoryCitations.qk
 src/sessions/instructions/projectInstructionWriter.ts -> mercury/sessions/instructions/projectInstructionWriter.qk
 src/sessions/notices/unreadLedger.ts -> mercury/sessions/notices/unreadLedger.qk
+src/sessions/mneme/mnemeSimilarity.ts -> mercury/sessions/mneme/mnemeSimilarity.qk

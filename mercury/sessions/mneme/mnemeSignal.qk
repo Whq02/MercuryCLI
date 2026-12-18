@@ -55,7 +55,7 @@ door function takeDrafts(): Draft[] {
   return out
 }
 
-function finishMemorySignal(answer: string) uses files, shell {
+function finishMemorySignal(answer: string) uses files, shell, clock, random {
   const own = mnemePaths.mnemeLibraryDir()
   const citations = memoryCitations.pointerCitations(answer)
   for (const draft of takeDrafts()) {
@@ -81,7 +81,7 @@ function finishMemorySignal(answer: string) uses files, shell {
     let file: Map<string, json.Value> = new Map()
     file.set("version", 1)
     file.set("turns", entryCodec.list(turns.slice(turns.length > SIGNAL_TURN_LIMIT ? turns.length - SIGNAL_TURN_LIMIT : 0)))
-    mnemeUsage.publishLibraryFile(path, json.stringify(entryCodec.value(file)))
+    mnemeLibrary.publishLibraryFile(path, json.stringify(entryCodec.value(file)))
   }
 }
 

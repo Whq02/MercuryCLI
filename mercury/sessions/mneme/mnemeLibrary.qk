@@ -71,3 +71,57 @@ function readLibraryMeta(dir: string): LibraryMeta uses files {
   const last = wirecore.at(parsed, "lastConsolidatedAt")
   return { version: 1, seqCounter: counter, lastConsolidatedAt: last != null && last.kind == "string" ? last : null }
 }
+
+function publishLibraryFile(path: string, content: string): bool uses files, shell, clock, random {
+  durablePublish.durableAtomicPublishSync(path, content, {}) catch {
+    return false
+  }
+  return true
+}
+
+function oneSpaced(v: json.Value, indent: string): string {
+  if (v != null && v.kind == "list" && v.list.length > 0) {
+    return `[\n${v.list.map(item => `${indent} ${oneSpaced(item, `${indent} `)}`).join(",\n")}\n${indent}]`
+  }
+  const row = entryCodec.object(v)
+  if (row != null && row.size > 0) {
+    let items: string[] = []
+    for (const [k, item] of row) {
+      items.push(`${indent} ${json.stringify(k)}: ${oneSpaced(item, `${indent} `)}`)
+    }
+    return `{\n${items.join(",\n")}\n${indent}}`
+  }
+  return json.stringify(v)
+}
+
+function libraryMetaReadable(dir: string): bool uses files {
+  let raw = ""
+  try {
+    raw = files.read(libraryMetaPath(dir))
+  } catch (e: files.NotFound) {
+    return true
+  } catch (e: files.Denied) {
+    return false
+  }
+  const parsed = json.parse(raw) catch {
+    return false
+  }
+  const counter = wirecore.at(parsed, "seqCounter")
+  return counter != null && counter.kind == "int" && counter >= 0
+}
+
+function writeLibraryMeta(meta: LibraryMeta, dir: string): bool uses files, shell, clock, random {
+  if (!libraryMetaReadable(dir)) {
+    return false
+  }
+  let row: Map<string, json.Value> = new Map()
+  row.set("version", 1)
+  row.set("seqCounter", meta.seqCounter)
+  const last = meta.lastConsolidatedAt
+  row.set("lastConsolidatedAt", last == null ? null : last)
+  return publishLibraryFile(libraryMetaPath(dir), oneSpaced(entryCodec.value(row), ""))
+}
+
+function writeDoc(doc: mnemeTopicDocs.MnemeTopicDoc, dir: string): bool uses files, shell, clock, random {
+  return publishLibraryFile(paths.join(gitRoot.style(), dir, mnemeTopicDocs.fileNameFor(doc)), mnemeTopicDocs.serializeTopicDoc(doc))
+}

@@ -161,7 +161,7 @@ function openDetail(mut c: MemoryCentreView.Centre, ref: memoryRefs.MemoryRef, m
   c.detail = { ref, missing, lines: [], pinned: false, asked: false, live: false, pendingTs: null, pendingPinned: false, acts: false, correctText: "" }
 }
 
-function opened(mut c: MemoryCentreView.Centre, rowId: string, lib: centreRows.Libraries) uses files, shell, clock {
+function opened(mut c: MemoryCentreView.Centre, rowId: string, lib: centreRows.Libraries) uses files, shell, clock, random {
   const row = (c.rows ?? []).find(r => r.id == rowId)
   if (row == null) {
     return
@@ -226,7 +226,7 @@ function runMaintenanceOf(mut c: MemoryCentreView.Centre) uses files, shell, clo
   c.note = out.ran ? { text: `${glyphs.GLYPH.check} maintenance: ${out.reason}${out.entries > 0 ? ` \u{2014} ${out.entries} entr${out.entries == 1 ? "y" : "ies"} consolidated` : ""}`, kind: "ok" } : { text: `maintenance skipped: ${out.reason}`, kind: "warn" }
 }
 
-function togglePinOf(mut c: MemoryCentreView.Centre, seq: int, pin: bool) uses files, shell, clock {
+function togglePinOf(mut c: MemoryCentreView.Centre, seq: int, pin: bool) uses files, shell, clock, random {
   const dir = mnemePaths.mnemeLibraryDir()
   if (dir == null) {
     return
@@ -246,7 +246,7 @@ function togglePinOf(mut c: MemoryCentreView.Centre, seq: int, pin: bool) uses f
   c.note = { text: `${glyphs.GLYPH.check} seq ${seq} ${pin ? "pinned word for word, asked for by you" : "unpinned"} \u{b7} ${undo} \u{b7} ${centreRefs.NEXT_SESSION_WORDS}${over}`, kind: over != "" ? "warn" : "ok" }
 }
 
-function act(mut c: MemoryCentreView.Centre, w: MemoryCentreView.Want) uses files, shell, clock {
+function act(mut c: MemoryCentreView.Centre, w: MemoryCentreView.Want) uses files, shell, clock, random {
   switch (w.kind) {
     case "open": {
       opened(c, w.rowId, centreRows.libraries())

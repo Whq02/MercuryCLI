@@ -163,7 +163,7 @@ function settled(mut c: Centre, rows: centreRefs.CentreRow[]) {
   c.loadError = null
 }
 
-function obey(): processSlashCommand.Answer uses files, shell, clock {
+function obey(): processSlashCommand.Answer uses files, shell, clock, random {
   let c = snapshot()
   const wants = c.wants
   c.wants = []
