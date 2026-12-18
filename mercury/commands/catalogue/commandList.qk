@@ -59,7 +59,7 @@ const COMMANDS: commands.Command[] = [
   { type: "prompt", name: "orient", aliases: [], description: "Analyze the codebase and create (or improve) MERCURY.md", argumentHint: "", immediate: false, isHidden: false, waits: "engine/user-input/processSlashCommand.executePromptCommand" },
   { type: "local-jsx", name: "phone", aliases: [], description: "Your phone as a second window: says where things stand; on, off, pair, unpair", argumentHint: "[on|off|pair|unpair <phone>]", immediate: false, isHidden: false },
   { type: "local-jsx", name: "rename", aliases: [], description: "Retitle this session", argumentHint: "[name]", immediate: true, isHidden: false },
-  { type: "local", name: "restart", aliases: [], description: "Restart this chat on the installed build; background jobs stop", argumentHint: "", immediate: false, isHidden: false, seat: "screen", waits: "daemon/control/handover" },
+  { type: "local", name: "restart", aliases: [], description: "Restart this chat on the installed build; background jobs stop", argumentHint: "", immediate: false, isHidden: false, seat: "screen" },
   { type: "prompt", name: "review", aliases: [], description: "Have Mercury review a pull request (bare: pick from open PRs)", argumentHint: "[PR number]", immediate: false, isHidden: false },
   { type: "local", name: "rewind", aliases: ["checkpoint"], description: "Wind back to a saved point \u{2014} the files, the conversation, or both", argumentHint: "", immediate: false, isHidden: false, seat: "screen" },
   { type: "local-jsx", name: "run", aliases: [], description: "Live run inspector \u{2014} objective, deliverables, effects, evidence, next action", argumentHint: "", immediate: false, isHidden: false, waits: "commands/run/runInspectorModel" },

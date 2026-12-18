@@ -172,6 +172,39 @@ function focusResumedSession(sessionId: string, transcriptPath: string | null, o
   return outcome
 }
 
+type Cleared = { ok: bool, cleared: bool, reason: string }
+
+function clearFocusedSession(): Cleared uses files, shell, network, clock, random, screen, secrets {
+  if (!focusedConnector.hasFocusedSession()) {
+    return { ok: true, cleared: false, reason: "" }
+  }
+  const oldSessionId = focusedConnector.focusedSessionId()
+  if (daemonConnector.turnActive(oldSessionId)) {
+    return { ok: false, cleared: false, reason: "this session is mid-turn \u{2014} esc to interrupt it, then /clear" }
+  }
+  const model = daemonConnector.modelFacts(oldSessionId).effective
+  const mode = daemonConnector.permissionMode(oldSessionId)
+  const asked: bornSession.BirthRequest = { workspaceDir: daemonConnector.workspace(oldSessionId).cwd, model: model == "" ? null : model, titleGiven: false, title: null, vacatingSessionId: oldSessionId, permissionMode: mode }
+  const born = bornSession.bornSession(asked)
+  if (!born.ok) {
+    const again = model != "" && born.modelRefused ? bornSession.bornSession({ ...asked, model: null }) : null
+    if (again == null || !again.ok) {
+      return { ok: false, cleared: false, reason: `a fresh session could not start, so this one stands \u{2014} ${born.reason}` }
+    }
+  }
+  const unparked = parkSessionById(oldSessionId)
+  const marked = clearedSessions.markSessionClearedRidingOut(oldSessionId, clock.now())
+  if (unparked != null) {
+    debugLog.logForDebugging(`[clear] session ${oldSessionId} is still running after its park was asked: ${unparked}`, "warn")
+    seatReceipts.mintImmediateReceipt("the cleared session is still running \u{2014} park it from the Session Manager", "warning", null)
+  }
+  if (!marked.ok) {
+    debugLog.logForDebugging(`[clear] the cleared mark of session ${oldSessionId} was not saved (${marked.kind}): ${marked.error}`, "warn")
+    seatReceipts.mintImmediateReceipt("the cleared mark could not be saved, so this session may show in the list again", "warning", null)
+  }
+  return { ok: true, cleared: true, reason: "" }
+}
+
 function parkSessionById(sessionId: string): string | null uses files, shell, network, clock {
   if (concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null) == null) {
     return null

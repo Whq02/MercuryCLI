@@ -60,7 +60,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "orient": return orientCommand.call()
     case "phone": return phoneCommand.call(args, chatting)
     case "rename": return renameCommand.call(args, chatting)
-    case "restart": return restartCommand.call()
+    case "restart": return restartCommand.call(args, chatting)
     case "review": return reviewCommand.call(command, args, chatting)
     case "rewind": return rewindCommand.call(chatting)
     case "run": return runCommand.call()

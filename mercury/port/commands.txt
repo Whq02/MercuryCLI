@@ -79,7 +79,7 @@ src/commands/phone/phone.tsx -> mercury/commands/phone/phoneCommand.qk (one home
 src/commands/rename/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/rename/rename.ts -> mercury/commands/rename/renameCommand.qk
 src/commands/restart/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/restart/restart.ts -> mercury/commands/restart/restartCommand.qk (NotYet inside)
+src/commands/restart/restart.ts -> mercury/commands/restart/restartCommand.qk
 src/commands/review/index.ts -> mercury/commands/review/reviewCommand.qk
 src/commands/rewind/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/rewind/rewind.ts -> mercury/commands/rewind/rewindCommand.qk (NotYet inside)
@@ -242,3 +242,4 @@ src/commands/cloud/vendorKeys.ts -> mercury/commands/cloud/vendorKeys.qk (no ven
 src/commands/model/picker/ChoicePicker.tsx -> mercury/commands/model/picker/ChoicePicker.qk (a named compat row's retry waits with DefaultPicker's)
 src/commands/llmhost/LlmHostDialog.tsx -> mercury/commands/llmhost/LlmHostDialog.qk (a list question draws the framed model picker; the road asks by polling the dialog's answer and answers WOKEN when its reads change; the Hugging Face sign-in card waits for models/sign-in/flow-cards/HuggingfaceConnect)
 src/commands/submodels/SubModelPicker.tsx -> mercury/commands/submodels/SubModelPicker.qk
+src/commands/restart/words.ts -> mercury/commands/restart/restartCommand.qk (folded)

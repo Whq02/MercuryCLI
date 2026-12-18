@@ -1,3 +1,174 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "daemon/control/handover" }
+const RESTART_DURING_TURN = "This chat is still working. Wait for it to finish, then run /restart."
+
+const STOP_SETTLE_MS = 20000
+
+const INSTALLED_DAEMON_WAIT_ROUNDS = 40
+
+type Outcome = { ok: bool, line: string }
+
+function restartAlreadyCurrentWords(build: string): string {
+  return `This chat already uses the installed Mercury build (${build.slice(0, 12)}). Nothing needs restarting.`
+}
+
+function refused(reason: string): Outcome {
+  return { ok: false, line: reason }
+}
+
+function startInstalledDaemon(installed: handover.DeployedRuntimeV1): handshake.DaemonHandshakeVerdict uses files, shell, network, clock, random, screen, secrets {
+  ownedDaemon.spawnOwnedDaemonHandle(filesCwd.getCwd(""), "switchboard", false, new Map(), [], installed.script)
+  let rounds = 0
+  while (true) {
+    const verdict = handshake.handshakeDaemon(500)
+    const daemon = verdict.daemon
+    if (daemon != null && verdict.state != "starting" && planeBoot.sameBuildTree(daemon.buildTree, installed.buildTree)) {
+      return verdict
+    }
+    if (rounds >= INSTALLED_DAEMON_WAIT_ROUNDS) {
+      return verdict
+    }
+    rounds += 1
+    clock.sleep(250)
+  }
+}
+
+function standing(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell {
+  return concourseStore.readSessionWorkers().values().find(r => r.sessionId == sessionId && r.endedAt == null)
+}
+
+function runnerAlive(rec: concourseRecord.ConcourseWorkerRecordV1): bool uses shell {
+  const pid = rec.pid
+  return pid != null && ownerWatch.isProcessAlive(pid)
+}
+
+function stopped(sessionId: string): concourseRecord.ConcourseWorkerRecordV1 | null uses files, shell, clock {
+  const deadline = clock.now() + STOP_SETTLE_MS
+  while (clock.now() < deadline) {
+    const now = standing(sessionId)
+    if (now == null) {
+      return null
+    }
+    if (now.stoppedAt != null && !runnerAlive(now)) {
+      return now
+    }
+    clock.sleep(100)
+  }
+  return standing(sessionId)
+}
+
+function moved(installed: handover.DeployedRuntimeV1): handshake.DaemonMoveReceipt uses files, shell, network, clock, secrets, random, screen {
+  return handshake.moveDaemonToDeployedBuild("operator:/restart", installed, false)
+}
+
+function serving(movedState: string, installed: handover.DeployedRuntimeV1): handshake.DaemonHandshakeVerdict uses files, shell, network, clock, random, screen, secrets {
+  return movedState == "absent" ? startInstalledDaemon(installed) : handshake.handshakeDaemon(1000)
+}
+
+function resumed(sessionId: string, update: bool): string | null uses files, shell, network, clock, random, screen, secrets {
+  const outcome = hopIntoSession.focusResumedSession(sessionId, null, { title: null, permissionMode: null, model: null, effort: null, restart: update })
+  return outcome.ok ? null : outcome.reason
+}
+
+function restartSessionOnInstalledBuild(sessionId: string, turnActive: bool, work: watchReceipts.WorkRow[], clears: bool): Outcome uses files, shell, network, clock, random, screen, secrets {
+  if (turnActive) {
+    return refused(RESTART_DURING_TURN)
+  }
+  const facts = seatProjections.readSessionFacts(sessionId, null)
+  if (facts != null && facts.buildTree == null) {
+    return refused("this session runs a source build; /restart moves installed builds only")
+  }
+  const installed = handover.deployedRuntime()
+  const tree = installed?.buildTree
+  if (installed == null || tree == null) {
+    return refused(`no installed build to move onto \u{2014} /restart moves a session onto the build that \`${product.binaryName()} update\` or a deploy installed`)
+  }
+  const rec = standing(sessionId)
+  const pid = rec?.pid
+  const script = pid == null ? null : runnerScript.runnerScriptOf(pid)
+  if (runnerScript.sameScript(script, installed.script)) {
+    return refused(restartAlreadyCurrentWords(tree))
+  }
+  const recordedTree = facts?.buildTree ?? rec?.buildTree
+  if (script == null && recordedTree != null && planeBoot.sameBuildTree(recordedTree, tree)) {
+    return refused(restartAlreadyCurrentWords(tree))
+  }
+  if (rec == null) {
+    return refused("no daemon record owns this chat, so there is no runner to move")
+  }
+  if (script == null && recordedTree == null) {
+    return refused("this session runs a source build; /restart moves installed builds only")
+  }
+  if (files.system() == "windows") {
+    const plane = handshake.handshakeDaemon(1500)
+    const others = plane.daemon == null ? 0 : max(0, plane.liveSessions - 1)
+    if (others > 0) {
+      return refused(`this chat stays as it is \u{2014} ${handover.pipeHeldWords(others + 1)}; close the other ${others == 1 ? "chat" : `${others} chats`} on this daemon, then /restart`)
+    }
+  }
+  const transcript = revive.concourseTranscriptPath(rec)
+  if (transcript == null || !fsOperations.exists(transcript)) {
+    if (!clears) {
+      return refused(`this chat has not started yet, so there is nothing to move \u{2014} a new chat starts on the installed build (${tree}) once the daemon has moved`)
+    }
+    const movedBlank = moved(installed)
+    const servingBlank = serving(movedBlank.state, installed)
+    const blankDaemon = servingBlank.daemon
+    if (blankDaemon == null || !planeBoot.sameBuildTree(blankDaemon.buildTree, tree)) {
+      return refused(`this chat has not started yet and stays as it is \u{2014} no daemon of the installed build (${tree}) was serving within the handover wait: ${movedBlank.line}`)
+    }
+    const fresh = hopIntoSession.clearFocusedSession()
+    if (!fresh.ok) {
+      return refused(`this chat has not started yet and stays as it is \u{2014} a fresh chat could not open on the installed build (${tree}): ${fresh.reason}`)
+    }
+    return { ok: true, line: `This chat had not started yet, so nothing was moved: a fresh chat opened on the installed build (${tree}) in its place` }
+  }
+  const ending = watchReceipts.endingWorkWords(work)
+  seatReceipts.mintImmediateReceipt(`Restarting this session on the installed build (${tree}) \u{2014} this ends ${ending}`, "warning", null)
+  if (runnerAlive(rec)) {
+    let ask = controlSocket.request("sessionControl")
+    ask.set("action", { kind: "string", string: "stop" })
+    ask.set("sessionId", { kind: "string", string: sessionId })
+    ask.set("by", { kind: "string", string: `operator:${shell.self()}` })
+    const stop = controlSocket.daemonControlRpc(ask, { timeoutMs: 15000 })
+    if (!stop.ok || protocol.text(stop.fields, "outcome") == "refused") {
+      const detail = stop.ok ? protocol.text(stop.fields, "detail") : stop.error
+      return refused(`the session was not stopped, so it stays as it is \u{2014} ${detail == "" ? "the daemon refused the stop" : detail}`)
+    }
+    const settled = stopped(sessionId)
+    if (settled == null) {
+      return refused("the session record left the board while it stopped \u{2014} /sessions finds its transcript")
+    }
+    if (settled.stoppedAt == null || runnerAlive(settled)) {
+      return refused(`the stop did not settle within ${STOP_SETTLE_MS / 1000} s \u{2014} the board's \u{21b5} resumes the session once it reads stopped`)
+    }
+  }
+  const move = moved(installed)
+  let verdict = serving(move.state, installed)
+  if (verdict.state == "absent") {
+    verdict = startInstalledDaemon(installed)
+  }
+  const daemon = verdict.daemon
+  if (daemon == null || !planeBoot.sameBuildTree(daemon.buildTree, tree)) {
+    const restored = resumed(sessionId, false)
+    return refused(restored == null ? `the installed build (${tree}) was not serving within the handover wait; the session resumed on the available daemon \u{2014} ${move.line} \u{b7} ended: ${ending} \u{b7} re-arm what you still want` : `the session stopped but no daemon of the installed build (${tree}) was serving within the handover wait \u{2014} ${move.line}; resume also refused: ${restored}; the board's \u{21b5} resumes it`)
+  }
+  const refusal = resumed(sessionId, true)
+  if (refusal != null) {
+    return refused(`the session stopped but did not resume on the installed build \u{2014} ${refusal}; the board's \u{21b5} resumes it`)
+  }
+  return { ok: true, line: `Restarted on the installed build (${tree}) \u{2014} ended: ${ending} \u{b7} restart any watches or background commands you still need` }
+}
+
+function workRows(id: string): watchReceipts.WorkRow[] {
+  let rows: watchReceipts.WorkRow[] = []
+  for (const row of daemonConnector.workRoster(id).rows) {
+    rows.push({ id: row.id, kind: row.kind, name: row.name, status: row.status, description: row.description })
+  }
+  return rows
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, network, clock, random, screen, secrets {
+  const focused = focusedConnector.hasFocusedSession()
+  const sessionId = focused ? focusedConnector.focusedSessionId() : processState.getSessionId()
+  const out = restartSessionOnInstalledBuild(sessionId, focused && daemonConnector.turnActive(sessionId), focused ? workRows(sessionId) : [], focused)
+  return processSlashCommand.said("restart", args, out.line, false, chatting)
 }
