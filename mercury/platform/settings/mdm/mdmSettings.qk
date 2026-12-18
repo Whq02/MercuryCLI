@@ -4,6 +4,8 @@ type Tiers = { mdm: MdmTierResult, hkcu: MdmTierResult }
 
 let tiersCache: Tiers | null = null
 
+let registryPresence: bool | null = null
+
 function emptyTier(): MdmTierResult {
   return { settings: { kind: "map", map: new Map() }, errors: [] }
 }
@@ -93,6 +95,24 @@ function registryStdout(key: string): string | null uses shell {
   }
 }
 
+function windowsTiers(hklmStdout: string | null, hkcuStdout: string | null): Tiers uses files, shell {
+  const machineValue = hklmStdout == null ? null : registryValueOf(hklmStdout)
+  if (machineValue != null) {
+    const tier = parseCommandOutputAsSettings(machineValue, `${mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKLM}\\${mdmSources.WINDOWS_REGISTRY_VALUE_NAME}`)
+    if (keyCount(tier) > 0) {
+      return { mdm: tier, hkcu: emptyTier() }
+    }
+  }
+  if (managedFileSettingsExist()) {
+    return { mdm: emptyTier(), hkcu: emptyTier() }
+  }
+  const userValue = hkcuStdout == null ? null : registryValueOf(hkcuStdout)
+  if (userValue == null) {
+    return { mdm: emptyTier(), hkcu: emptyTier() }
+  }
+  return { mdm: emptyTier(), hkcu: parseCommandOutputAsSettings(userValue, `${mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKCU}\\${mdmSources.WINDOWS_REGISTRY_VALUE_NAME}`) }
+}
+
 function readTiers(): Tiers uses files, shell {
   const system = files.system()
   if (system == "macos") {
@@ -118,22 +138,17 @@ function readTiers(): Tiers uses files, shell {
     return { mdm: emptyTier(), hkcu: emptyTier() }
   }
   const machine = registryStdout(mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKLM)
-  const machineValue = registryValueOf(machine ?? "")
-  if (machineValue != null) {
-    const tier = parseCommandOutputAsSettings(machineValue, `${mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKLM}\\${mdmSources.WINDOWS_REGISTRY_VALUE_NAME}`)
-    if (keyCount(tier) > 0) {
-      return { mdm: tier, hkcu: emptyTier() }
-    }
-  }
-  if (managedFileSettingsExist()) {
-    return { mdm: emptyTier(), hkcu: emptyTier() }
-  }
   const user = registryStdout(mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKCU)
-  const userValue = registryValueOf(user ?? "")
-  if (userValue == null) {
-    return { mdm: emptyTier(), hkcu: emptyTier() }
-  }
-  return { mdm: emptyTier(), hkcu: parseCommandOutputAsSettings(userValue, `${mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKCU}\\${mdmSources.WINDOWS_REGISTRY_VALUE_NAME}`) }
+  notePresence(machine != null || user != null)
+  return windowsTiers(machine, user)
+}
+
+door function notePresence(present: bool) {
+  registryPresence = present
+}
+
+door function presence(): bool | null {
+  return registryPresence
 }
 
 door function cachedTiers(): Tiers | null {
@@ -166,4 +181,34 @@ function refreshMdmSettings(): Tiers uses files, shell {
   const tiers = readTiers()
   keepTiers(tiers)
   return tiers
+}
+
+function recordProbe() uses files, shell, clock {
+  const present = presence()
+  if (present != null) {
+    probeMemo.recordMdmProbeOutcome(present)
+  }
+}
+
+function loadInBackground(): int uses files, shell, clock {
+  const tiers = refreshMdmSettings()
+  recordProbe()
+  if (keyCount(tiers.mdm) > 0 || keyCount(tiers.hkcu) > 0) {
+    changeDetector.notifyChange("policySettings")
+  }
+  return 0
+}
+
+function loadMdmSettingsAtBoot() uses files, shell, clock {
+  if (cachedTiers() != null || probeMemo.mdmBootAwaitsRawRead()) {
+    ensureMdmSettingsLoaded()
+    recordProbe()
+    return
+  }
+  keepTiers({ mdm: emptyTier(), hkcu: emptyTier() })
+  keepBackgroundLoad()
+}
+
+door function keepBackgroundLoad() uses files, shell, clock {
+  jobs.kept(spawn loadInBackground())
 }

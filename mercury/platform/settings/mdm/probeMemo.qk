@@ -1,0 +1,62 @@
+type MdmProbeMemo = { present: bool, checkedAt: int }
+
+function mdmProbeMemoPath(): string | null uses files, shell {
+  const home = envUtils.getMercuryHome()
+  return home == null ? null : paths.join(filesPath.style(), home, "mdm-probe.json")
+}
+
+function readMdmProbeMemo(): MdmProbeMemo | null uses files, shell {
+  const path = mdmProbeMemoPath()
+  if (path == null) {
+    return null
+  }
+  try {
+    const raw = json.parse(files.read(path))
+    if (raw == null || raw.kind != "map") {
+      return null
+    }
+    const schema = raw.map.get("schema")
+    const present = raw.map.get("present")
+    const checkedAt = raw.map.get("checkedAt")
+    if (schema == null || schema.kind != "int" || schema.int != 1 || present == null || present.kind != "bool" || checkedAt == null || checkedAt.kind != "int") {
+      return null
+    }
+    return { present: present.bool, checkedAt: checkedAt.int }
+  } catch {
+    return null
+  }
+}
+
+function writeMdmProbeMemo(present: bool) uses files, shell, clock {
+  const path = mdmProbeMemoPath()
+  if (path == null) {
+    return
+  }
+  const memo: Map<string, json.Value> = { schema: 1, present, checkedAt: clock.now() }
+  try {
+    files.mkdir(paths.dirname(filesPath.style(), path))
+  } catch {
+  }
+  try {
+    files.write(path, `${json.stringify(memo)}\n`)
+  } catch {
+  }
+}
+
+function recordMdmProbeOutcome(present: bool) uses files, shell, clock {
+  if (files.system() != "windows") {
+    return
+  }
+  if (readMdmProbeMemo()?.present == present) {
+    return
+  }
+  writeMdmProbeMemo(present)
+}
+
+function mdmBootAwaitsRawRead(): bool uses files, shell {
+  if (files.system() != "windows") {
+    return true
+  }
+  const memo = readMdmProbeMemo()
+  return memo == null || memo.present != false
+}

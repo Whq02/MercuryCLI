@@ -296,3 +296,7 @@ src/platform/files/path.ts -> mercury/platform/files/filesPath.qk (localPath's W
 src/platform/files/cwd.ts -> mercury/platform/files/filesCwd.qk (a crewmate's own folder is its seat's, seatIn/seatFolder, where today's keeps it per async context)
 src/platform/health/healthFix.ts -> mercury/platform/health/healthFix.qk
 src/platform/processes/spawnPlan.ts -> mercury/platform/processes/spawnPlan.qk (a plan is one command line for the shell door, quoted for sh or cmd.exe; runShown streams its output as it runs)
+src/platform/settings/applySettingsChange.ts -> mercury/platform/settings/applySettingsChange.qk (ours keeps the permission context in permissionDoor, so it is set there; the caller keeps the engine effort it last applied and takes the effort value it gets back)
+src/platform/settings/mdm/probeMemo.ts -> mercury/platform/settings/mdm/probeMemo.qk (main loads the managed settings first thing; on Windows with the memo saying none, they load in a kept job and a find is told as a policySettings change)
+src/platform/settings/modelFacts.ts -> mercury/platform/settings/validation.qk (folded: the models key's shape is settingsSchema's, its per-id check is modelFactsRefinement)
+src/platform/storage/jsonRead.ts -> not needed: each reader of a settings or config file strips the byte-order mark itself (settings, globalConfig, sourceText, transcriptDecode, loadUserBindings)

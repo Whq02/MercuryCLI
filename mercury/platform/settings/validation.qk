@@ -30,7 +30,7 @@ const REMOVED = "\u{0}settings-salvage-removed"
 const EDIT_STRICT_GROUPS = ["credentials", "files", "records", "briefs", "memory", "turns", "environment", "credit", "engine", "kit", "events", "voice", "activity", "view", "context", "input", "shell", "routing", "workspace", "local", "fold", "crew"]
 
 function schema(): json.Value {
-  return schemaOutput.settingsSchemaTree()
+  return schemaOutput.rawSettingsSchemaTree(false)
 }
 
 function fault(file: string, path: string, message: string): ValidationError {
@@ -391,9 +391,30 @@ function formatIssues(found: Issue[], filePath: string, severity: string): Valid
   return out
 }
 
+function modelFactsRefinement(value: json.Value, mut found: Issue[]) {
+  const models = field(value, "models")
+  if (models == null || models.kind != "map") {
+    return
+  }
+  const node = field(field(schema(), "properties"), "models")
+  let base: Issue[] = []
+  check(node, models, ["models"], base)
+  if (base.length > 0) {
+    return
+  }
+  const branches = field(field(node, "additionalProperties"), "anyOf")
+  if (branches == null || branches.kind != "list" || branches.list.length < 2) {
+    return
+  }
+  for (const id of models.map.keys()) {
+    check(id == "_default" ? branches.list[1] : branches.list[0], models.map.get(id), ["models", id], found)
+  }
+}
+
 function issuesOf(value: json.Value): Issue[] {
   let found: Issue[] = []
   check(schema(), value, [], found)
+  modelFactsRefinement(value, found)
   return found
 }
 
