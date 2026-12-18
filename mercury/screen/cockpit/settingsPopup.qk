@@ -2,7 +2,9 @@ type SettingsPopupGeometry = { width: int, inner: int, rowBudget: int, compact: 
 
 type SettingsPopupRequest = { view: string, width: int, rows: int, line: string, hint: string, bodyOwnsEscape: bool, bodyOwnsFrame: bool, position: int, note: string, door: "" | "crew" }
 
-type Body = { rows: string[], line?: string, hint?: string, warning?: string, marker?: string, subtitle?: string, bleed?: bool, view?: string }
+type Spot = { row: int, column: int }
+
+type Body = { rows: string[], line?: string, hint?: string, warning?: string, marker?: string, subtitle?: string, bleed?: bool, view?: string, cursor?: Spot }
 
 type Pressed = { position: int, note?: string, run?: string, close?: bool }
 

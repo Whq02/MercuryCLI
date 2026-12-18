@@ -14,6 +14,9 @@ type ConfigState = {
   offset: int,
   subMenu: configItems.SubMenu,
   subCursor: int,
+  field: input.Input,
+  choice: ChoicePicker.ChoicePick | null,
+  run: string,
   undo: configUndo.ConfigUndo[],
   changes: Map<string, string>,
   dirty: bool,
@@ -28,7 +31,7 @@ type ConfigState = {
   geometry: settingsPopup.SettingsPopupGeometry
 }
 
-type Pressed = { close: bool, order: bool, verbose: bool, reduced: bool }
+type Pressed = { close: bool, order: bool, verbose: bool, reduced: bool, run: string }
 
 type Drained = { writes: useConfigWrites.Write[], receipt: string, closed: bool }
 
@@ -39,7 +42,7 @@ function request(): settingsPopup.SettingsPopupRequest uses files, shell {
 }
 
 door function opened(facts: configItems.ConfigFacts, config: Map<string, json.Value>, theme: string) {
-  view = { facts, config, verbose: false, searchMode: false, query: "", selected: 0, offset: 0, subMenu: "", subCursor: -1, undo: [], changes: new Map(), dirty: false, thinkingWarning: false, windowHeld: false, windowValue: null, windowSince: 0, writes: [], themeAtOpen: theme, receipt: "", closing: false, geometry: { width: configLayout.CONFIG_POPUP_WIDTH, inner: configLayout.CONFIG_POPUP_WIDTH - 4, rowBudget: configLayout.CONFIG_POPUP_ROWS - 8, compact: false } }
+  view = { facts, config, verbose: false, searchMode: false, query: "", selected: 0, offset: 0, subMenu: "", subCursor: -1, field: input.create(history.create(0)), choice: null, run: "", undo: [], changes: new Map(), dirty: false, thinkingWarning: false, windowHeld: false, windowValue: null, windowSince: 0, writes: [], themeAtOpen: theme, receipt: "", closing: false, geometry: { width: configLayout.CONFIG_POPUP_WIDTH, inner: configLayout.CONFIG_POPUP_WIDTH - 4, rowBudget: configLayout.CONFIG_POPUP_ROWS - 8, compact: false } }
 }
 
 door function isOpen(): bool {
@@ -61,13 +64,19 @@ function items(kit: configItems.ConfigRowKit): configItems.SettingsItem[] {
   for (const row of configRowsEngine.configEngineRows(kit)) {
     out.push(row)
   }
-  for (const row of configRowsMemory.configMemoryRows(kit.themeSetting)) {
+  for (const row of configRowsMemory.configMemoryRows(kit)) {
     out.push(row)
   }
   for (const row of configRowsModel.configModelRows(kit)) {
     out.push(row)
   }
   for (const row of configRowsView.configSessionRows(kit)) {
+    out.push(row)
+  }
+  for (const row of configRowsModel.configApiKeyRows(kit)) {
+    out.push(row)
+  }
+  for (const row of configRowsCrew.configCrewRows(kit)) {
     out.push(row)
   }
   return out
@@ -83,7 +92,16 @@ function change(mut s: ConfigState, id: string, direction: int, kit: configItems
   if (configRowsEngine.changeEngine(id, direction, s)) {
     return
   }
+  if (configRowsMemory.changeMemory(id, direction, s)) {
+    return
+  }
+  if (configRowsModel.changeModel(id, s)) {
+    return
+  }
   if (Advisor.changeAdvisor(id, direction, s)) {
+    return
+  }
+  if (configRowsCrew.changeCrew(id, direction, s)) {
     return
   }
   configRowsView.changeSession(id, s)
@@ -99,6 +117,14 @@ door function body(geometry: settingsPopup.SettingsPopupGeometry, verbose: bool)
   const kit = { ...kitOf(s, tokens), verbose }
   const all = items(kit)
   const line = useConfigList.line(all, s.facts.folder)
+  if (s.subMenu == "language") {
+    return { ...LanguagePicker.LanguagePicker(s.field, geometry.inner, tokens), line, bleed: true }
+  }
+  const choice = s.choice
+  if (s.subMenu == "agent-model" && choice != null) {
+    const picked = ChoicePicker.drawn(choice, tokens)
+    return { rows: picked == null ? [] : picked.rows.map(row => "  " + compositor.fit(row, geometry.inner - 1) + " "), line, bleed: true }
+  }
   const sub = ConfigViews.configSubMenuView(s, kit.themeSetting, geometry, tokens)
   if (sub != null) {
     return { rows: sub, line }
@@ -121,6 +147,27 @@ function keyed(mut s: ConfigState, key: keys.Key, geometry: settingsPopup.Settin
       useConfigExits.escape(s, true)
       return
     }
+    let choice = s.choice
+    if (s.subMenu == "agent-model" && choice != null) {
+      const outcome = ChoicePicker.press(choice, key, tokens)
+      s.choice = choice
+      configRowsCrew.chooseModel(s, outcome)
+      return
+    }
+    if (s.subMenu == "language") {
+      const step = LanguagePicker.pressed(s.field, key)
+      s.field = step.field
+      const picked = step.picked
+      if (picked != null) {
+        s.subMenu = ""
+        if (picked.done) {
+          const language = picked.language
+          useConfigWrites.writeSource(s, "userSettings", ["voice", "language"], language == null ? null : language)
+          useConfigWrites.recordSet(s, "language", `set language to ${picked.language ?? "auto"}`)
+        }
+      }
+      return
+    }
     const chosen = ConfigViews.subMenuKeys(s, key, kit.themeSetting)
     if (chosen != "") {
       useMercuryTokens.chooseTheme(chosen)
@@ -135,16 +182,16 @@ function keyed(mut s: ConfigState, key: keys.Key, geometry: settingsPopup.Settin
 
 door function pressed(key: keys.Key, geometry: settingsPopup.SettingsPopupGeometry, verbose: bool, reduced: bool, outside: bool, now: int): Pressed {
   if (view == null) {
-    return { close: true, order: false, verbose, reduced }
+    return { close: true, order: false, verbose, reduced, run: "" }
   }
   view.verbose = verbose
   keyed(view, key, geometry, outside, now)
-  return { close: view.closing, order: view.writes.length > 0 || view.closing, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]) }
+  return { close: view.closing, order: view.writes.length > 0 || view.closing, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]), run: view.run }
 }
 
 door function clickedRow(index: int, verbose: bool, reduced: bool, now: int): Pressed {
   if (view == null) {
-    return { close: true, order: false, verbose, reduced }
+    return { close: true, order: false, verbose, reduced, run: "" }
   }
   view.verbose = verbose
   const geometry = view.geometry
@@ -159,12 +206,12 @@ door function clickedRow(index: int, verbose: bool, reduced: bool, now: int): Pr
       useConfigList.moveTo(view, shown, index, geometry)
     }
   }
-  return { close: view.closing, order: view.writes.length > 0 || view.closing, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]) }
+  return { close: view.closing, order: view.writes.length > 0 || view.closing, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]), run: view.run }
 }
 
 door function clickedOption(index: int): Pressed {
   if (view == null || view.subMenu != "theme") {
-    return { close: false, order: false, verbose: false, reduced: false }
+    return { close: false, order: false, verbose: false, reduced: false, run: "" }
   }
   const options = ConfigViews.themeOptions()
   if (index >= 0 && index < options.length) {
@@ -172,7 +219,7 @@ door function clickedOption(index: int): Pressed {
     useMercuryTokens.chooseTheme(options[index])
     view.writes.push({ path: ["theme"], value: options[index], prune: false, source: "global" })
   }
-  return { close: false, order: view.writes.length > 0, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]) }
+  return { close: false, order: view.writes.length > 0, verbose: view.verbose, reduced: configItems.isTrue(view.config, ["view", "reducedMotion"]), run: "" }
 }
 
 door function ripe(now: int): bool {
@@ -216,7 +263,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
   if (done.order) {
     state.order = ORDER
   }
-  return { position: request.position, close: done.close }
+  return done.run == "" ? { position: request.position, close: done.close } : { position: request.position, close: done.close, run: done.run }
 }
 
 function clicked(mut state: AppStateStore.AppState, rest: string) {

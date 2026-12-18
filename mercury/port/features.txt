@@ -71,6 +71,7 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - /critter · /critter · commands/critter · differs: the jellyfish frame under reduced motion
 - /schedule (Saturn: the schedules board, a schedule birth form, x delete, n run-now, p pause) · /schedule · commands/saturn, screen/boot-face/BootSaturnScreen · equal for the board and the form but the live-session count (today's counts its own --chat chat)
 - /update-notes · /update-notes · commands/update-notes · differs: today's bullets show their first line only
+- /config · /config · screen/settings/Config, settings/config · differs: engine, crewmate, language and crewmate-model rows equal; the memory rows are held; Local model window, Helper model, the local server rows and the media rows missing
 
 ## Sessions, daemon, crew
 

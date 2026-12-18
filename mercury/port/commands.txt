@@ -239,3 +239,4 @@ src/commands/verbs/mcpServer.ts -> mercury/commands/verbs/mcpServerVerb.qk (NotY
 src/commands/verbs/installVerb.ts -> mercury/commands/verbs/installVerb.qk (a release binary is installed whole into the versions folder; --uninstall removes the launcher and leaves the versions; the profile commands and the Homebrew/npm road are not built yet)
 src/commands/cloud/words.ts -> mercury/commands/cloud/cloudWords.qk
 src/commands/cloud/vendorKeys.ts -> mercury/commands/cloud/vendorKeys.qk (no vendor needs a tool of its own installed here, Modal included, so there is no setup step before the key)
+src/commands/model/picker/ChoicePicker.tsx -> mercury/commands/model/picker/ChoicePicker.qk (a named compat row's retry waits with DefaultPicker's)

@@ -1,0 +1,89 @@
+type ChoicePick = { props: MercuryModelPicker.Props, state: MercuryModelPicker.State, slot: MercuryModelPicker.Slot }
+
+type Outcome = { closed: bool, selected: string | null, signIn: string | null }
+
+function MercuryModelChoicePicker(leading: modelPickerChoice.ModelChoice[], current: string, facts: mercuryModel.Facts, slot: MercuryModelPicker.Slot): ChoicePick {
+  let catalogue: modelPickerChoice.ModelChoice[] = []
+  for (const option of modelOptions.getModelOptions()) {
+    catalogue.push(pickerRows.modelChoiceOf(option, facts.no1m))
+  }
+  const models = [...leading, ...pickerRows.orderedModelChoices(catalogue, current, facts.ledger)]
+  const props: MercuryModelPicker.Props = {
+    models,
+    current,
+    ctxPct: null,
+    efforts: [],
+    effort: "",
+    selects: true,
+    notice: null,
+    pendingNext: null,
+    headings: pickerHeadings.providerHeadingsOf(facts.identityShown),
+    topGroup: pickerRows.seatGroupOf(models, current),
+    expand: null,
+    initialFilter: "",
+    engine: null,
+    recentAt: null,
+    hint: null,
+    frame: null,
+    gpt: mercuryModel.listing(facts).gpt,
+    no1m: facts.no1m
+  }
+  let state: MercuryModelPicker.State = MercuryModelPicker.closed()
+  try {
+    state = MercuryModelPicker.open(props, slot)
+  } catch (e: engineRows.NotYet) {
+  }
+  return { props, state, slot }
+}
+
+function settled(events: MercuryModelPicker.Event[]): Outcome {
+  let out: Outcome = { closed: false, selected: null, signIn: null }
+  for (const event of events) {
+    switch (event.kind) {
+      case "close":
+        out.closed = true
+      case "select":
+        if (modelOptions.isCatalogueDoorRow(event.id)) {
+          continue
+        }
+        if (modelOptions.isProviderActionRow(event.id)) {
+          out.signIn = event.id
+        } else {
+          out.selected = event.id
+        }
+      case "effort":
+      case "engine":
+      case "window":
+      case "truth":
+    }
+  }
+  return out
+}
+
+function press(mut p: ChoicePick, key: keys.Key, tokens: mercuryTokens.Tokens): Outcome {
+  try {
+    const out = MercuryModelPicker.press(p.props, p.state, key, false, p.slot, tokens)
+    p.state = out.state
+    return settled(out.events)
+  } catch (e: engineRows.NotYet | localWindow.NotYet) {
+    return { closed: false, selected: null, signIn: null }
+  }
+}
+
+function clicked(mut p: ChoicePick, action: string): Outcome {
+  try {
+    const out = MercuryModelPicker.clicked(p.props, p.state, action, p.slot)
+    p.state = out.state
+    return settled(out.events)
+  } catch (e: engineRows.NotYet) {
+    return { closed: false, selected: null, signIn: null }
+  }
+}
+
+function drawn(p: ChoicePick, tokens: mercuryTokens.Tokens): MercuryModelPicker.Drawn | null {
+  try {
+    return MercuryModelPicker.draw(p.props, p.state, p.slot, tokens)
+  } catch (e: engineRows.NotYet) {
+    return null
+  }
+}
