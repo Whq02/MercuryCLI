@@ -430,6 +430,12 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   let state = AppStateStore.getDefaultAppState()
   state.model = selector
   state.effort = truth.supportsEffort ? truth.label : ""
+  const seat = focusedConnector.focusedSessionId()
+  if (seat != "") {
+    const facts = daemonConnector.modelFacts(seat)
+    state.model = facts.effective
+    state.effort = facts.effort ?? ""
+  }
   state.system = files.system()
   state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
   state.shiftEnter = composerConfig.supportsShiftEnter()

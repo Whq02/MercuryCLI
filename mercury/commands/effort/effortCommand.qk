@@ -5,6 +5,10 @@ const INFO_TOKENS = ["", "status", "current"]
 
 type EffortCommandResult = { message: string, changed: bool, value: string }
 
+type EffortReceipt = { text: string, seat: bool }
+
+const SAVED_FOR_LATER = " Saved as your default for future sessions."
+
 function helpText(): string {
   let lines = [`Usage: /effort [${OPTION_LIST}]`]
   for (const level of effortLadder.EFFORT_LEVELS) {
@@ -123,41 +127,40 @@ function opened(chatting: chat.Chatting): bool uses files, shell, screen, secret
   return true
 }
 
+function seated(session: string, level: string, result: EffortCommandResult, model: string, mut chatting: chat.Chatting): EffortReceipt uses files, shell, screen, secrets, network, clock, random {
+  if (level == "") {
+    return { text: `Effort settings cleared for future sessions \u{2014} this session keeps running ${focusedConnector.modelFacts().effort ?? "its own word"}; pick a level to change it.`, seat: true }
+  }
+  const receipt = dials.setEffort(session, level, clock.now())
+  if (receipt.state == "refused") {
+    return { text: `${level} was not applied to this session: ${receipt.detail}.${SAVED_FOR_LATER}`, seat: true }
+  }
+  chatting.effort = result.value
+  if (receipt.state == "no-op") {
+    return { text: `Already on ${level} \u{2014} nothing to change.`, seat: true }
+  }
+  if (receipt.state == "queued") {
+    return { text: `Effort switch queued: ${level} applies when this session's turn settles \u{2014} the running turn keeps its effort.${SAVED_FOR_LATER}`, seat: true }
+  }
+  if (!modelEffort.modelSupportsEffort(chatting.target)) {
+    return { text: `${model} takes no effort setting \u{2014} ${level} is kept for the next model that takes one.${SAVED_FOR_LATER}`, seat: true }
+  }
+  return { text: `Effort set to ${level} for this session \u{2014} its next request runs it.${SAVED_FOR_LATER}`, seat: true }
+}
+
 function applied(result: EffortCommandResult, mut chatting: chat.Chatting) uses files, shell, screen, secrets {
   chatting.effort = result.value
   const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
   chat.switched(chatting.selector, truth.supportsEffort ? truth.label : "", providerUsage.activeSourceUsage(chatting.selector))
 }
 
-function seated(session: string, level: string, result: EffortCommandResult, model: string, mut chatting: chat.Chatting): string uses files, shell, screen, secrets, network, clock, random {
-  if (level == "") {
-    return `Effort settings cleared for future sessions \u{2014} this session keeps running ${focusedConnector.modelFacts().effort ?? "its own word"}; pick a level to change it.`
-  }
-  const receipt = dials.setEffort(session, level, clock.now())
-  const saved = " Saved as your default for future sessions."
-  if (receipt.state == "refused") {
-    return `${level} was not applied to this session: ${receipt.detail}.${saved}`
-  }
-  applied(result, chatting)
-  if (receipt.state == "no-op") {
-    return `Already on ${level} \u{2014} nothing to change.`
-  }
-  if (receipt.state == "queued") {
-    return `Effort switch queued: ${level} applies when this session's turn settles \u{2014} the running turn keeps its effort.${saved}`
-  }
-  if (!modelEffort.modelSupportsEffort(chatting.target)) {
-    return `${model} takes no effort setting \u{2014} ${level} is kept for the next model that takes one.${saved}`
-  }
-  return `Effort set to ${level} for this session \u{2014} its next request runs it.${saved}`
-}
-
-function settle(args: string, mut chatting: chat.Chatting): string uses files, shell, screen, secrets, network, clock, random {
+function settle(args: string, mut chatting: chat.Chatting): EffortReceipt uses files, shell, screen, secrets, network, clock, random {
   const want = wanted(args)
   const model = engineModel.renderModelName(chatting.selector)
   const session = focusedConnector.focusedSessionId()
   const lower = args.trim().toLowerCase()
   if (session != "" && (lower == "status" || lower == "current")) {
-    return showSeatEffort(focusedConnector.modelFacts())
+    return { text: showSeatEffort(focusedConnector.modelFacts()), seat: false }
   }
   const trouble = want == null ? "" : settings.updateSettingsAt(["engine", "effort"], want == "" ? null : { kind: "string", string: want })
   const result = executeEffort(args, chatting.effort, chatting.target, model, trouble, modelEffort.describeEffortEnvOverride())
@@ -169,10 +172,17 @@ function settle(args: string, mut chatting: chat.Chatting): string uses files, s
   } else if (want != null || !(HELP_TOKENS.includes(args.trim().toLowerCase()) || INFO_TOKENS.includes(args.trim().toLowerCase()))) {
     chatting.status = 1
   }
-  return result.message
+  return { text: result.message, seat: false }
 }
 
-function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, network, clock, random {
+function delivered(receipt: EffortReceipt, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  if (receipt.seat && chat.statusReceipt(receipt.text)) {
+    return "done"
+  }
+  return processSlashCommand.closed("effort", args, receipt.text, "user", false, chatting)
+}
+
+function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, network, screen, secrets, clock, random {
   const now = EffortPopup.view()
   if (now == null || now.event == "") {
     return "done"
@@ -186,16 +196,12 @@ function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   if (now.seat != "") {
     return processSlashCommand.closed("effort", "", crewmateCommands.setEffort(now.seat, value), "user", false, chatting)
   }
-  return processSlashCommand.receipted("effort", value, settle(value, chatting), chatting)
+  return delivered(settle(value, chatting), value, chatting)
 }
 
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, network, clock, random {
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, network, screen, secrets, clock, random {
   if (args.trim() == "" && opened(chatting)) {
     return "done"
   }
-  const text = settle(args, chatting)
-  if (wanted(args) != null) {
-    return processSlashCommand.receipted("effort", args.trim(), text, chatting)
-  }
-  return processSlashCommand.closed("effort", args, text, "user", false, chatting)
+  return delivered(settle(args, chatting), args.trim(), chatting)
 }
