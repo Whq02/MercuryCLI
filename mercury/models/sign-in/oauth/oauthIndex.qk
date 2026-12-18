@@ -1,6 +1,10 @@
 const WAIT = 600000
 const SCOPE_REFUSAL = "This token does not include the Claude subscription scope (user:inference). Sign in with a Claude subscription, or store an Anthropic API key with quicksilver login anthropic."
 
+function unsaved(): signInPage.SignInPageResponse {
+  return signInPage.renderSignInPage({ roadKind: "sign-in", look: null, providerName: "Anthropic", outcome: "unsaved" })
+}
+
 door function signIn(): int uses files, screen, shell, network, random, clock, secrets {
   const verifier = crypto.generateCodeVerifier()
   const codeChallenge = crypto.generateCodeChallenge(verifier)
@@ -44,29 +48,29 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
     }
   } catch (e: oauthClient.ExchangeFailed) {
     const why = e.why.endsWith(".") ? e.why : `${e.why}.`
-    authCodeListener.answer(got.fd, 200, `Sign-in failed: ${why} Return to the terminal.`)
+    authCodeListener.answerPage(got.fd, signInPage.renderSignInPage({ roadKind: "sign-in", look: null, providerName: "Anthropic", outcome: "exchange-failed", reasonDetail: e.why }))
     SignInFlow.say(`Sign-in failed: ${why} Sign-in unchanged.`)
     return 1
   }
   if (!oauthShapesScopes.shouldUseClaudeAIAuth(tokens.scopes)) {
-    authCodeListener.answer(got.fd, 200, `Sign-in failed. ${SCOPE_REFUSAL}`)
+    authCodeListener.answerPage(got.fd, unsaved())
     SignInFlow.say(SCOPE_REFUSAL)
     return 1
   }
   try {
     if (!oauthLifecycle.saveOAuthTokensIfNeeded(tokens)) {
-      authCodeListener.answer(got.fd, 200, "Sign-in failed: Anthropic sent no refresh token. Return to the terminal.")
+      authCodeListener.answerPage(got.fd, unsaved())
       SignInFlow.say("Sign-in failed: Anthropic sent no refresh token, so the sign-in could not last. Sign-in unchanged.")
       return 1
     }
     oauthLifecycle.preferKey(false)
     signin.unselect("anthropic")
   } catch (e: secrets.Exposed) {
-    authCodeListener.answer(got.fd, 200, "Sign-in was not saved. Return to the terminal.")
+    authCodeListener.answerPage(got.fd, unsaved())
     SignInFlow.say("The sign-in store is not private.")
     return 1
   } catch (e: secrets.Denied) {
-    authCodeListener.answer(got.fd, 200, "Sign-in was not saved. Return to the terminal.")
+    authCodeListener.answerPage(got.fd, unsaved())
     SignInFlow.say("Cannot update the sign-in store.")
     return 1
   }
@@ -76,7 +80,7 @@ door function signIn(): int uses files, screen, shell, network, random, clock, s
   oauthRefresh.storeOAuthAccountInfo(info)
   const who = tokens.email == "" ? "" : ` as ${tokens.email}`
   const plan = tokens.subscriptionType == "" ? "Claude subscription" : `Claude ${tokens.subscriptionType} subscription`
-  authCodeListener.answer(got.fd, 200, `Signed in to your ${plan}${who}. Return to the terminal.`)
+  authCodeListener.answerPage(got.fd, signInPage.renderSignInPage({ roadKind: "sign-in", look: null, providerName: "Anthropic", outcome: "connected", accountLabel: tokens.email != "" ? tokens.email : null, planBadge: tokens.subscriptionType != "" ? tokens.subscriptionType : null, credentialsSaved: true }))
   const shadow = credentialsAuth.loginShadowWarning()
   const receipt = loginReceipt.loginSuccessReceipt(tokens.email)
   SignInFlow.settled(shadow != null ? `${receipt}\n${shadow}` : receipt)

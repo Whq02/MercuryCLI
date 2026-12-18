@@ -640,3 +640,4 @@ src/models/roads/gemini/geminiAiPlanModels.ts -> mercury/models/roads/gemini/gem
 src/models/roads/gemini/geminiAiPlanDpop.ts -> mercury/models/roads/gemini/geminiAiPlanDpop.qk (ES256 through secure/p256sign)
 src/models/sign-in/oauth/client.ts -> mercury/models/sign-in/oauth/oauthClient.qk (refreshSignInGrant is the refresh's own: oauthRefresh.refreshOAuthToken)
 src/models/sign-in/oauth/refresh.ts -> mercury/models/sign-in/oauth/oauthRefresh.qk (NotYet inside: the background daemon's restart after a fresh sign-in waits for daemon/control/ownedDaemon's restartOwnedDaemonForFreshSignin; readStoredCredential is oauthLifecycle's secrets)
+src/models/sign-in/oauth/index.ts -> mercury/models/sign-in/oauth/oauthIndex.qk
