@@ -206,7 +206,7 @@ function asked(holding: streamToScreen.Live | null, awaitOperator: bool, target:
     wokenLines(target.family, clock.now())
     const queued = commandQueue.dequeueOperatorLine(clock.now())
     if (queued != null) {
-      chat.drained([], attachmentDrain.queuedTexts(), clock.now())
+      chat.drained([], attachmentDrain.queuedTexts())
       if (queued.origin == "saturn") {
         return { act: { kind: "board", text: queued.value, parts: [queued.value] }, released }
       }

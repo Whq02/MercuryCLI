@@ -235,3 +235,5 @@ src/engine/user-input/processUserInput.ts -> mercury/engine/user-input/processUs
 src/engine/message-shapes/outsideReport.ts -> mercury/engine/message-shapes/outsideReport.qk
 src/engine/tasks/local-agent/crewmateWait.ts -> mercury/engine/tasks/local-agent/crewmateWait.qk (the fold reads the turn's own events: requestSent, firstByte, headed, foldCrewmateWaitEvent, toolCalled)
 src/engine/connector/sendNowLive.ts -> mercury/engine/connector/focusedConnector.qk (folded: sendNow; the live fact is useComposerState.facts.sendNow)
+src/engine/attachments/queuedCommands.ts -> mercury/engine/loop/attachmentDrain.qk (folded: queuedParts; advisor notes are models/advisor/advisorRoads.qk; differs: a queued prompt's images are recorded as their own user row, today's keeps them in the attachment's prompt)
+src/engine/attachment-shapes/attachmentMessage.ts -> mercury/sessions/transcripts/transcriptMessages.qk (folded: attachmentEntry stamps a queued command's row when it was sent)

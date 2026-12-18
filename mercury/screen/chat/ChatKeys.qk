@@ -21,7 +21,7 @@ function queuedWith(mut s: chat.Screen, line: string, fromKeybinding: bool, past
   s.state = state
   if (forward != null) {
     if (s.state.busy && !forward.startsWith("/") && !useComposerSubmit.sessionLine(forward)) {
-      commandQueue.enqueue({ value: forward, mode: "prompt", pastedContents }, s.state.now)
+      commandQueue.enqueue({ value: forward, mode: "prompt", sentAt: s.state.now, pastedContents }, s.state.now)
       s.state.queued.push(forward)
       if (!commandQueue.queuedWordsWaitForTurnEnd()) {
         crew.handOverForegroundCrewmatesToQueuedMessage()

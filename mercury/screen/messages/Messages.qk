@@ -326,7 +326,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           const fields = part.fields
           if (part.attachment == "queued_command" && fields != null) {
             const queued = AttachmentMessage.queuedPrompt(fields, verbose)
-            if (queued != null && userText(w, board, queued, false, turn.at)) {
+            if (queued != null && userText(w, board, queued, false, transcriptMessages.sentAtOf(fields) ?? turn.at)) {
               w.rows.push({ kind: "fold", text: queued, landing: landing(history) })
               break
             }

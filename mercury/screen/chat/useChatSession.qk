@@ -133,16 +133,12 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
     const ended = shellTaskState.drain("")
     let parts: dialog.Part[] = []
     for (const notice of commandQueue.takeRidingNotices(clock.now())) {
-      for (const part of attachmentDrain.queuedParts(notice)) {
-        parts.push(part.kind == "text" ? { ...part, meta: true, attachment: "queued_command" } : part)
-      }
+      parts = parts.concat(attachmentDrain.queuedParts(notice, clock.now()))
     }
     for (const raw of ended) {
       parts.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw), meta: true, attachment: "queued_command" })
     }
-    for (const part of modeNotice) {
-      parts.push(part.kind == "text" ? { ...part, meta: true, attachment: "queued_command" } : part)
-    }
+    parts = parts.concat(modeNotice)
     request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request, "", note.line), ...started, ...note.parts], at: clock.now(), id: note.id })
     makeRequest.opened(session, request.history)
     status = agentLoop.answer(target, request, session, allowed)
