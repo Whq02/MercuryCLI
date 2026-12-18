@@ -1,0 +1,128 @@
+type OperatorKeyFileV1 = { v: int, alg: string, createdAt?: int, publicKey: string, privateKey: string }
+
+failure OperatorKeyRefused { message: string }
+
+const OPERATOR_KEY_VERSION = 1
+
+let keyByHome: Map<string, string> = new Map()
+
+door function knownKey(home: string): string | null {
+  return keyByHome.get(home)
+}
+
+door function keepKey(home: string, id: string) {
+  keyByHome.set(home, id)
+}
+
+function operatorKeyPath(home: string): string uses files {
+  return paths.join(filesPath.style(), home, "identity/operator.json")
+}
+
+function deriveOperatorIdFromPublicKey(publicKeyRaw: int[]): string {
+  return `op-${hash.sha256Hex(fromCharCode(...publicKeyRaw)).slice(0, 12)}`
+}
+
+function corruptKeyError(path: string, cause: string): OperatorKeyRefused {
+  return { message: `[identity] the operator identity key at ${path} is unreadable or corrupt (${cause}). This file IS the operator identity: restore it from a backup, or delete it to mint a NEW identity \u{2014} records keyed by a lost key stay with that key, never re-owned by a silent re-mint.` }
+}
+
+function parseKeyFile(path: string, raw: string): string fails OperatorKeyRefused {
+  const f = json.parse<OperatorKeyFileV1>(raw) catch (e) {
+    fail corruptKeyError(path, `${e}`)
+  }
+  if (f.v != OPERATOR_KEY_VERSION || f.alg != "Ed25519") {
+    fail corruptKeyError(path, "not a v1 Ed25519 key file")
+  }
+  const publicKeyRaw = webPush.fromBase64url(f.publicKey)
+  if (publicKeyRaw == null || publicKeyRaw.length != 32) {
+    fail corruptKeyError(path, "public key is not 32 bytes")
+  }
+  const seed = webPush.fromBase64url(f.privateKey)
+  if (seed == null || seed.length != 32 || ed25519.public(seed) != publicKeyRaw) {
+    fail corruptKeyError(path, "the private key does not make the public key")
+  }
+  return deriveOperatorIdFromPublicKey(publicKeyRaw)
+}
+
+function guardKeyFileMode(path: string) uses files, shell, clock, random, screen fails OperatorKeyRefused {
+  if (files.system() == "windows") {
+    return
+  }
+  let stats: files.Stat | null = null
+  try {
+    stats = files.stat(path)
+  } catch (e: files.NotFound) {
+    return
+  } catch (e: files.Denied) {
+    debugLog.logForDebugging(`[identity] the mode of the operator identity key at ${path} could not be checked (${e}), so the key is used as it was read`, "error")
+    return
+  }
+  if (stats == null) {
+    return
+  }
+  const mode = stats.mode & 0o777
+  if ((mode & 0o077) == 0) {
+    return
+  }
+  try {
+    files.chmod(path, mode & 0o700)
+  } catch (e) {
+    if (stats.owner != shell.uid()) {
+      fail { message: `[identity] the operator identity key at ${path} belongs to another user and could not be made private (${e}) \u{2014} make the file yours and run: chmod 600 ${path}, or restore your own key from a backup` }
+    }
+    debugLog.logForDebugging(`[identity] the operator identity key at ${path} could not be made private (${e}): its filesystem takes no file mode, so other users of this machine may read it`, "error")
+  }
+}
+
+door function mintSeed(): int[] uses secrets {
+  return secrets.random(32)
+}
+
+function readOrBirthKey(path: string): string uses files, shell, clock, random, screen, secrets fails OperatorKeyRefused {
+  let lastCause = "unreadable after bounded retries"
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    let raw: string | null = null
+    try {
+      raw = files.read(path)
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+      fail corruptKeyError(path, `${e}`)
+    }
+    if (raw != null) {
+      guardKeyFileMode(path)
+      try {
+        return parseKeyFile(path, raw)
+      } catch (e: OperatorKeyRefused) {
+        lastCause = e.message
+        clock.sleep(30)
+        continue
+      }
+    }
+    const seed = mintSeed()
+    const contents = `${slowOperations.jsonStringify(json.parse(json.stringify({ v: OPERATOR_KEY_VERSION, alg: "Ed25519", createdAt: clock.now(), publicKey: crypto.base64url(ed25519.public(seed)), privateKey: crypto.base64url(seed) })), 2)}\n`
+    try {
+      folders.make(paths.dirname(filesPath.style(), path))
+      files.chmod(paths.dirname(filesPath.style(), path), 0o700) catch {
+      }
+      files.writeNew(path, contents, 0o600)
+      files.sync(path)
+    } catch (e: files.Exists) {
+      continue
+    } catch (e) {
+      fail corruptKeyError(path, `${e}`)
+    }
+    return parseKeyFile(path, contents)
+  }
+  fail corruptKeyError(path, lastCause)
+}
+
+function operatorKeyId(): string uses files, shell, clock, random, screen, secrets fails OperatorKeyRefused {
+  const home = settings.home() ?? ""
+  const cached = knownKey(home)
+  if (cached != null) {
+    return cached
+  }
+  const id = readOrBirthKey(operatorKeyPath(home))
+  keepKey(home, id)
+  return id
+}

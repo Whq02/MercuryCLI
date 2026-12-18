@@ -394,3 +394,7 @@ src/platform/secure-storage/otherBuildsRegistry.ts -> not needed: a registration
 src/platform/logs/crashReport.ts -> mercury/platform/logs/crashReport.qk (a fault is the crash: its words are the message and its file and line the stack; a surface that stops writes one, the notice at the next chat start and its resume card come with the chat's boot)
 src/platform/observability/invocationTrace.ts -> mercury/platform/observability/invocationTrace.qk (each record is appended in the call that makes it, kept pending when the append fails; a refused or killed call reads ok false with its duration, where today's writes neither duration nor killed for those)
 src/platform/health/sections/crew/boot.ts -> mercury/platform/health/sections/healthCrew.qk (folded)
+src/platform/substrate/identity/operatorKey.ts -> mercury/platform/substrate/identity/operatorKey.qk (the seed comes from secrets.random and the public key from ed25519.public; the file keeps today's v1 JWK fields)
+src/platform/substrate/identity/identity.ts -> mercury/platform/substrate/identity/identity.qk
+src/platform/substrate/identity/principal.ts -> mercury/platform/substrate/identity/identity.qk (folded)
+src/platform/substrate/identity/operatorDisplayName.ts -> mercury/platform/substrate/identity/operatorDisplayName.qk (the account name is read from USER, or USERNAME on Windows, where today's asks the system's user record)
