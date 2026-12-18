@@ -1,0 +1,304 @@
+const SCHEME = regex.compile("^[a-z][a-z0-9+.-]*:", "i")
+const DRIVE = regex.compile("^[a-z]:[\\\\/]", "i")
+
+type Paths = { reads: string[], writes: string[] }
+
+type Destination = { path: string, physical: string, before: string | null, existed: bool, mode: int }
+
+function digest(bytes: string): string {
+  return hash.sha256Hex(bytes)
+}
+
+function documentPath(path: string, cwd: string): string uses files, shell fails documentSchema.DocumentError {
+  const refusal = filesPath.controlCharacterPathRefusal(path)
+  if (refusal != null) {
+    fail documentSchema.DocumentError { message: refusal }
+  }
+  if (regex.test(SCHEME, path) && !regex.test(DRIVE, path)) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_LOCAL_PATHS }
+  }
+  return filesPath.expandPath(path, cwd)
+}
+
+function inlineImages(text: string, mut out: string[]) {
+  for (const t of marked.lexInline(text)) {
+    if (t.kind == "image") {
+      out.push(t.href)
+    } else if (t.kind == "strong" || t.kind == "em" || t.kind == "del" || t.kind == "link") {
+      inlineImages(t.inner, out)
+    }
+  }
+}
+
+function blockImages(tokens: marked.Token[], mut out: string[]) {
+  for (const t of tokens) {
+    switch (t.kind) {
+      case "paragraph", "heading", "text":
+        inlineImages(t.text, out)
+      case "blockquote":
+        blockImages(marked.lex(t.inner), out)
+      case "list":
+        for (const item of t.items) {
+          blockImages(marked.lex(item), out)
+        }
+      case "table": {
+        for (const cell of t.header) {
+          inlineImages(cell, out)
+        }
+        for (const row of t.rows) {
+          for (const cell of row) {
+            inlineImages(cell, out)
+          }
+        }
+      }
+    }
+  }
+}
+
+function imagePaths(markdown: string): string[] {
+  let out: string[] = []
+  blockImages(marked.lex(markdown), out)
+  return out
+}
+
+function documentPaths(input: documentSchema.Input, cwd: string): Paths uses files, shell fails documentSchema.DocumentError {
+  let raw: string[] = []
+  for (const given of [input.source, input.template]) {
+    if (given != null) {
+      raw.push(given)
+    }
+  }
+  raw = raw.concat(input.sources ?? [])
+  for (const b of input.blocks ?? []) {
+    if (b.kind == "image") {
+      raw.push(b.path)
+    }
+  }
+  raw = raw.concat(imagePaths(input.markdown ?? ""))
+  let reads: string[] = []
+  for (const path of raw) {
+    const full = documentPath(path, cwd)
+    if (!reads.includes(full)) {
+      reads.push(full)
+    }
+  }
+  let writes: string[] = []
+  let wanted: string[] = []
+  const output = input.output
+  if (output != null) {
+    wanted.push(output)
+  }
+  for (const part of input.parts ?? []) {
+    wanted.push(part.output)
+  }
+  for (const path of wanted) {
+    const full = documentPath(path, cwd)
+    if (writes.includes(full)) {
+      fail documentSchema.DocumentError { message: prompts.DOCUMENT_DISTINCT_OUTPUTS }
+    }
+    writes.push(full)
+  }
+  for (const file of writes) {
+    const refusal = memoryFileDetection.memoryWriteRefusal(file)
+    if (refusal != null) {
+      fail documentSchema.DocumentError { message: refusal }
+    }
+  }
+  return { reads, writes }
+}
+
+function documentPermission(input: documentSchema.Input, cwd: string): string uses files, shell fails documentSchema.DocumentError {
+  const p = documentPaths(input, cwd)
+  for (const path of p.reads) {
+    const denied = ruleBook.judge("read", path)
+    if (denied != "") {
+      return denied
+    }
+  }
+  for (const path of p.writes) {
+    const denied = ruleBook.judge("write", path)
+    if (denied != "") {
+      return denied
+    }
+  }
+  return ""
+}
+
+function physical(path: string): string uses files, shell {
+  try {
+    return files.realpath(path)
+  } catch (e: files.NotFound | files.Denied) {
+  }
+  const parent = paths.dirname(filesPath.style(), path)
+  return parent == path ? path : paths.join(filesPath.style(), physical(parent), paths.basename(filesPath.style(), path))
+}
+
+function captureDestinations(input: documentSchema.Input, cwd: string): Destination[] uses files, shell fails documentSchema.DocumentError {
+  let targets: Destination[] = []
+  let seen: string[] = []
+  for (const path of documentPaths(input, cwd).writes) {
+    let before: string | null = null
+    let mode = 0o600
+    let existed = false
+    try {
+      const stat = files.lstat(path)
+      if (stat.kind != "file") {
+        fail documentSchema.DocumentError { message: prompts.documentNotRegularOutput(path) }
+      }
+      existed = true
+      mode = stat.mode
+      before = files.read(path)
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+      fail documentSchema.DocumentError { message: prompts.lspNoAccess("open", path) }
+    }
+    if (before != null) {
+      const expected = input.expectedSha256 ?? new Map()
+      if (expected.get(path) != digest(before)) {
+        fail documentSchema.DocumentError { message: prompts.documentNeedsSha(path) }
+      }
+    }
+    const where = physical(path)
+    if (seen.includes(where)) {
+      fail documentSchema.DocumentError { message: prompts.DOCUMENT_SAME_FILE }
+    }
+    seen.push(where)
+    targets.push({ path, physical: where, before, existed, mode })
+  }
+  return targets
+}
+
+function current(path: string): string | null uses files {
+  try {
+    return files.read(path)
+  } catch (e: files.NotFound | files.Denied) {
+    return null
+  }
+}
+
+function check(t: Destination) uses files, shell fails documentSchema.DocumentError {
+  if (physical(t.path) != t.physical) {
+    fail documentSchema.DocumentError { message: prompts.documentPathChanged(t.path) }
+  }
+  const now = current(t.path)
+  const before = t.before
+  if ((now == null) != (before == null) || (now != null && before != null && now != before)) {
+    fail documentSchema.DocumentError { message: prompts.documentOutputChanged(t.path) }
+  }
+}
+
+function rollback(changed: Destination[], why: string) uses files fails documentSchema.DocumentError {
+  let failed: string[] = []
+  for (let i = changed.length - 1; i >= 0; i -= 1) {
+    const target = changed[i]
+    const before = target.before
+    try {
+      if (before != null) {
+        files.write(target.path, before)
+      } else {
+        files.remove(target.path)
+      }
+    } catch (e: files.NotFound | files.Denied) {
+      failed.push(target.path)
+    }
+  }
+  if (failed.length > 0) {
+    fail documentSchema.DocumentError { message: prompts.documentRollbackIncomplete(failed.join(", "), why) }
+  }
+  fail documentSchema.DocumentError { message: why }
+}
+
+function staged(staging: string[]) uses files {
+  for (const temp of staging) {
+    try {
+      files.remove(temp)
+    } catch (e: files.NotFound | files.Denied) {
+    }
+  }
+}
+
+function commitDocuments(product: documentSchema.Product, targets: Destination[]): string[] uses files, shell, random fails documentSchema.DocumentError {
+  let names: string[] = []
+  for (const file of product.files) {
+    if (!names.includes(file.path)) {
+      names.push(file.path)
+    }
+  }
+  let known = true
+  for (const file of product.files) {
+    let found = false
+    for (const t of targets) {
+      if (t.path == file.path) {
+        found = true
+      }
+    }
+    known = known && found
+  }
+  if (product.files.length != targets.length || names.length != targets.length || !known) {
+    fail documentSchema.DocumentError { message: prompts.DOCUMENT_PATHS_CHANGED }
+  }
+  let staging: string[] = []
+  let moves: string[][] = []
+  let changed: Destination[] = []
+  try {
+    for (const t of targets) {
+      check(t)
+    }
+    for (const file of product.files) {
+      let target = targets[0]
+      for (const t of targets) {
+        if (t.path == file.path) {
+          target = t
+        }
+      }
+      const dir = paths.dirname(filesPath.style(), target.path)
+      makeFolders(dir)
+      const temp = paths.join(filesPath.style(), dir, `.document-${oauthLifecycle.uuid(random.bytes(16))}`)
+      staging.push(temp)
+      files.write(temp, file.bytes)
+      files.chmod(temp, target.existed ? target.mode : 0o600)
+      moves.push([temp, target.path])
+    }
+    for (const t of targets) {
+      check(t)
+    }
+    for (let i = 0; i < moves.length; i += 1) {
+      files.rename(moves[i][0], moves[i][1])
+      for (const t of targets) {
+        if (t.path == moves[i][1]) {
+          changed.push(t)
+        }
+      }
+    }
+    for (const file of product.files) {
+      if (current(file.path) != file.bytes) {
+        fail documentSchema.DocumentError { message: prompts.documentReadBackDiffers(file.path) }
+      }
+    }
+  } catch (e: documentSchema.DocumentError) {
+    staged(staging)
+    rollback(changed, e.message)
+  } catch (e: files.NotFound | files.Denied) {
+    staged(staging)
+    rollback(changed, prompts.lspNoAccess("open", e.path))
+  }
+  staged(staging)
+  let out: string[] = []
+  for (const t of changed) {
+    out.push(t.path)
+  }
+  return out
+}
+
+function makeFolders(dir: string) uses files, shell fails files.NotFound | files.Denied {
+  try {
+    files.stat(dir)
+    return
+  } catch (e: files.NotFound) {
+  }
+  const parent = paths.dirname(filesPath.style(), dir)
+  if (parent != dir) {
+    makeFolders(parent)
+  }
+  files.mkdir(dir)
+}

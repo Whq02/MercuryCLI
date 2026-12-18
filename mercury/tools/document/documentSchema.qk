@@ -1,0 +1,76 @@
+type Block =
+  | { kind: "heading", text: string, level?: int }
+  | { kind: "paragraph", text: string }
+  | { kind: "list", items: string[], ordered?: bool }
+  | { kind: "table", rows: json.Value[][], name?: string }
+  | { kind: "image", path: string, alt?: string, width?: float, height?: float }
+  | { kind: "pageBreak" }
+  | { kind: "footnote", id: string, text: string }
+
+type Sheet = { name: string, rows: json.Value[][] }
+
+type TitlePage = { title: string, subtitle?: string, author?: string }
+
+type Metadata = { title?: string, author?: string, subject?: string, keywords?: string[] }
+
+type Part = { pages: string, output: string }
+
+type Author = { family: string, given?: string }
+
+type Reference = { id: string, title: string, authors: Author[], year?: string, container?: string, volume?: string, issue?: string, pages?: string, publisher?: string, doi?: string, url?: string }
+
+type Input = {
+  op: "create" | "convert" | "merge" | "split" | "inspect" | "cite",
+  output?: string,
+  source?: string,
+  sources?: string[],
+  markdown?: string,
+  blocks?: Block[],
+  sheets?: Sheet[],
+  csv?: string,
+  rowsJson?: Map<string, json.Value>[],
+  sheet?: string,
+  template?: string,
+  replacements?: Map<string, string>,
+  append?: bool,
+  titlePage?: TitlePage,
+  header?: string,
+  footer?: string,
+  metadata?: Metadata,
+  paper?: "A4" | "Letter",
+  margin?: float,
+  pageNumbers?: bool,
+  renderer?: "auto" | "browser" | "plain" | "libreoffice" | "pandoc",
+  pages?: string,
+  parts?: Part[],
+  rotate?: int,
+  expectedSha256?: Map<string, string>,
+  bibtex?: string,
+  dois?: string[],
+  references?: Reference[],
+  style?: "apa" | "ieee" | "chicago" | "harvard",
+}
+
+type ProductFile = { path: string, bytes: string }
+
+type Product = { files: ProductFile[], road: string, detail: json.Value | null }
+
+type DocumentError = { message: string }
+
+function readInput(given: json.Value): Input fails DocumentError {
+  let fields: Map<string, json.Value> = new Map()
+  if (given != null && given.kind == "map") {
+    for (const [key, value] of given.map) {
+      fields.set(key == "json" ? "rowsJson" : key, value)
+    }
+  }
+  try {
+    return json.parse<Input>(json.stringify({ kind: "map", map: fields }))
+  } catch (e: json.BadJson | json.Mismatch) {
+    fail DocumentError { message: prompts.DOCUMENT_INPUT_INVALID }
+  }
+}
+
+function blank(): Input {
+  return { op: "create" }
+}

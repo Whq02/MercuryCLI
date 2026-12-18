@@ -3409,3 +3409,16 @@ function pdfInlineAnswer(path: string, size: string): string { return `PDF file:
 function pdfPagesAnswer(count: int, path: string, size: string): string { return `Extracted ${count} page(s) from ${path} (${size}) as images.` }
 function browserSourcesAsk(op: string, detail: string, origin: string, inTab: string, message: string): string { return `Browser ${op}${detail} on ${origin}${inTab} \u{2014} ${message}` }
 const READ_STEERING_LINE = " Orientation shortcut: before opening files one by one to learn a repo, Inspect mercury://project/current (topology \u{b7} changes \u{b7} checks \u{b7} a task-scoped working set via ?child=context&q=<task>)."
+const DOCUMENT_INPUT_INVALID = "Document input does not match its schema"
+const CSV_MALFORMED_QUOTE = "Malformed CSV quotation"
+const CSV_UNCLOSED_QUOTE = "Unclosed CSV quotation"
+const DOCUMENT_LOCAL_PATHS = "Document paths must be local files"
+const DOCUMENT_DISTINCT_OUTPUTS = "Document outputs must have distinct paths"
+const DOCUMENT_SAME_FILE = "Document outputs resolve to the same file"
+const DOCUMENT_PATHS_CHANGED = "Document output paths changed during rendering"
+function documentNotRegularOutput(path: string): string { return `Not a regular output file: ${path}` }
+function documentNeedsSha(path: string): string { return `Existing output needs its current expectedSha256 from inspect: ${path}` }
+function documentPathChanged(path: string): string { return `Output path changed during rendering: ${path}` }
+function documentOutputChanged(path: string): string { return `Output changed during rendering: ${path}` }
+function documentReadBackDiffers(path: string): string { return `Document read-back differs: ${path}` }
+function documentRollbackIncomplete(paths: string, why: string): string { return `Document rollback incomplete for ${paths}: Error: ${why}` }

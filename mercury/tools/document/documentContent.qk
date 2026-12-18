@@ -1,0 +1,339 @@
+const FOOTNOTE_DEF = regex.compile("^\\[\\^([^\\]]+)\\]:[ \\t]*(.*)$", "")
+const PAGEBREAK_COMMENT = regex.compile("^<!--\\s*pagebreak\\s*-->\\s*$", "")
+const NOTE_REF = regex.compile("\\[\\^([^\\]]+)\\]", "")
+const HTML_TAG = regex.compile("<[^>]*>", "")
+const CSV_SPECIAL = regex.compile("[\",\\r\\n]", "")
+
+type CsvError = { message: string }
+
+function escapeXml(text: string): string {
+  let out = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    out += c == "&" ? "&amp;" : c == "<" ? "&lt;" : c == ">" ? "&gt;" : c == "\"" ? "&quot;" : c == "'" ? "&apos;" : c
+  }
+  return out
+}
+
+function textOf(value: json.Value): string {
+  if (value == null) {
+    return ""
+  }
+  switch (value.kind) {
+    case "string":
+      return value.string
+    case "bool":
+      return value.bool ? "true" : "false"
+    case "int":
+      return `${value.int}`
+    case "decimal": {
+      const f = float(value.literal)
+      return f == null ? value.literal : json.stringify(f)
+    }
+  }
+  return json.stringify(value)
+}
+
+function parseCsv(csv: string): string[][] fails CsvError {
+  let rows: string[][] = []
+  let row: string[] = []
+  let field = ""
+  let quoted = false
+  let closed = false
+  let i = 0
+  while (i < csv.length) {
+    const c = csv[i]
+    if (quoted) {
+      if (c == "\"" && i + 1 < csv.length && csv[i + 1] == "\"") {
+        field += "\""
+        i += 1
+      } else if (c == "\"") {
+        quoted = false
+        closed = true
+      } else {
+        field += c
+      }
+    } else if (c == "," || c == "\r" || c == "\n") {
+      row.push(field)
+      field = ""
+      closed = false
+      if (c != ",") {
+        rows.push(row)
+        row = []
+        if (c == "\r" && i + 1 < csv.length && csv[i + 1] == "\n") {
+          i += 1
+        }
+      }
+    } else if (c == "\"" && field == "" && !closed) {
+      quoted = true
+    } else {
+      if (closed || c == "\"") {
+        fail CsvError { message: prompts.CSV_MALFORMED_QUOTE }
+      }
+      field += c
+    }
+    i += 1
+  }
+  if (quoted) {
+    fail CsvError { message: prompts.CSV_UNCLOSED_QUOTE }
+  }
+  if (field != "" || row.length > 0 || closed || csv.endsWith(",")) {
+    row.push(field)
+    rows.push(row)
+  }
+  return rows
+}
+
+function writeCsv(rows: string[][]): string {
+  let lines: string[] = []
+  for (const row of rows) {
+    let cells: string[] = []
+    for (const s of row) {
+      cells.push(regex.test(CSV_SPECIAL, s) ? `"${s.split("\"").join("\"\"")}"` : s)
+    }
+    lines.push(cells.join(","))
+  }
+  return `${lines.join("\r\n")}\r\n`
+}
+
+function cellRows(rows: json.Value[][]): string[][] {
+  let out: string[][] = []
+  for (const row of rows) {
+    let cells: string[] = []
+    for (const value of row) {
+      cells.push(textOf(value))
+    }
+    out.push(cells)
+  }
+  return out
+}
+
+function stringRows(rows: string[][]): json.Value[][] {
+  let out: json.Value[][] = []
+  for (const row of rows) {
+    let cells: json.Value[] = []
+    for (const value of row) {
+      cells.push({ kind: "string", string: value })
+    }
+    out.push(cells)
+  }
+  return out
+}
+
+function walkBlocks(tokens: marked.Token[], mut blocks: documentSchema.Block[]) {
+  for (const t of tokens) {
+    switch (t.kind) {
+      case "heading":
+        blocks.push({ kind: "heading", level: t.depth, text: t.text })
+      case "table": {
+        let rows: json.Value[][] = [stringRows([t.header])[0]]
+        rows = rows.concat(stringRows(t.rows))
+        blocks.push({ kind: "table", rows })
+      }
+      case "list":
+        blocks.push({ kind: "list", ordered: t.ordered, items: t.items })
+      case "blockquote":
+        walkBlocks(marked.lex(t.inner), blocks)
+      case "hr":
+        blocks.push({ kind: "pageBreak" })
+      case "paragraph": {
+        let images: marked.Token[] = []
+        let rest = ""
+        for (const inline of marked.lexInline(t.text)) {
+          if (inline.kind == "image") {
+            images.push(inline)
+          } else {
+            rest += inline.raw
+          }
+        }
+        if (rest.trim() != "") {
+          blocks.push({ kind: "paragraph", text: rest.trim() })
+        }
+        for (const image of images) {
+          blocks.push({ kind: "image", path: image.href, alt: image.text })
+        }
+      }
+      default:
+        if (marked.hasText(t)) {
+          blocks.push({ kind: "paragraph", text: t.text })
+        } else if (t.kind == "html") {
+          blocks.push({ kind: "paragraph", text: t.raw })
+        }
+    }
+    if (t.kind == "html" && regex.test(PAGEBREAK_COMMENT, t.raw)) {
+      blocks.pop()
+      blocks.push({ kind: "pageBreak" })
+    }
+  }
+}
+
+function markdownBlocks(markdown: string): documentSchema.Block[] {
+  let notes: documentSchema.Block[] = []
+  let lines: string[] = []
+  for (const line of markdown.split("\n")) {
+    const m = regex.find(FOOTNOTE_DEF, line, 0)
+    if (m != null) {
+      notes.push({ kind: "footnote", id: line.slice(m.groups[2], m.groups[3]), text: m.groups[4] < 0 ? "" : line.slice(m.groups[4], m.groups[5]) })
+      lines.push("")
+    } else {
+      lines.push(line)
+    }
+  }
+  let blocks: documentSchema.Block[] = []
+  walkBlocks(marked.lex(lines.join("\n")), blocks)
+  return blocks.concat(notes)
+}
+
+function contentBlocks(input: documentSchema.Input): documentSchema.Block[] {
+  let blocks = markdownBlocks(input.markdown ?? "").concat(input.blocks ?? [])
+  const title = input.titlePage
+  if (title != null) {
+    let lead: documentSchema.Block[] = [{ kind: "heading", level: 1, text: title.title }]
+    for (const text of [title.subtitle ?? "", title.author ?? ""]) {
+      if (text != "") {
+        lead.push({ kind: "paragraph", text })
+      }
+    }
+    lead.push({ kind: "pageBreak" })
+    blocks = lead.concat(blocks)
+  }
+  return blocks
+}
+
+function contentSheets(input: documentSchema.Input, blocks: documentSchema.Block[]): documentSchema.Sheet[] fails CsvError {
+  let sheets = input.sheets ?? []
+  const csv = input.csv
+  if (csv != null) {
+    sheets.push({ name: input.sheet ?? "Sheet1", rows: stringRows(parseCsv(csv)) })
+  }
+  const records = input.rowsJson
+  if (records != null) {
+    let keys: string[] = []
+    for (const row of records) {
+      for (const key of row.keys()) {
+        if (!keys.includes(key)) {
+          keys.push(key)
+        }
+      }
+    }
+    let rows: json.Value[][] = [stringRows([keys])[0]]
+    for (const row of records) {
+      let cells: json.Value[] = []
+      for (const key of keys) {
+        cells.push(row.get(key) ?? null)
+      }
+      rows.push(cells)
+    }
+    sheets.push({ name: input.sheet ?? "Sheet1", rows })
+  }
+  for (const b of blocks) {
+    if (b.kind == "table") {
+      sheets.push({ name: b.name ?? `Table${sheets.length + 1}`, rows: b.rows })
+    }
+  }
+  if (sheets.length == 0) {
+    let rows: json.Value[][] = []
+    for (const b of blocks) {
+      if (b.kind == "heading" || b.kind == "paragraph") {
+        rows.push([{ kind: "string", string: b.text }])
+      } else if (b.kind == "list") {
+        for (const item of b.items) {
+          rows.push([{ kind: "string", string: item }])
+        }
+      }
+    }
+    sheets.push({ name: input.sheet ?? "Sheet1", rows })
+  }
+  return sheets
+}
+
+function blocksMarkdown(blocks: documentSchema.Block[]): string {
+  let parts: string[] = []
+  for (const b of blocks) {
+    switch (b.kind) {
+      case "heading":
+        parts.push(`${repeat("#", b.level ?? 1).join("")} ${b.text}`)
+      case "paragraph":
+        parts.push(b.text)
+      case "list": {
+        let lines: string[] = []
+        for (let i = 0; i < b.items.length; i += 1) {
+          lines.push(`${b.ordered ?? false ? `${i + 1}.` : "-"} ${b.items[i]}`)
+        }
+        parts.push(lines.join("\n"))
+      }
+      case "image":
+        parts.push(`![${b.alt ?? ""}](${b.path})`)
+      case "pageBreak":
+        parts.push("<!-- pagebreak -->")
+      case "footnote":
+        parts.push(`[^${b.id}]: ${b.text}`)
+      case "table": {
+        let lines: string[] = []
+        const rows = cellRows(b.rows)
+        for (let i = 0; i < rows.length; i += 1) {
+          let cells: string[] = []
+          for (const v of rows[i]) {
+            cells.push(v.split("|").join("\\|").split("\n").join("<br>"))
+          }
+          let line = `| ${cells.join(" | ")} |`
+          if (i == 0) {
+            line += `\n| ${repeat("---", rows[i].length).join(" | ")} |`
+          }
+          lines.push(line)
+        }
+        parts.push(lines.join("\n"))
+      }
+    }
+  }
+  return `${parts.join("\n\n")}\n`
+}
+
+function renderInline(tokens: marked.Token[]): string {
+  let out = ""
+  for (const t of tokens) {
+    switch (t.kind) {
+      case "strong":
+        out += `<strong>${renderInline(marked.lexInline(t.inner))}</strong>`
+      case "em":
+        out += `<em>${renderInline(marked.lexInline(t.inner))}</em>`
+      case "del":
+        out += `<del>${renderInline(marked.lexInline(t.inner))}</del>`
+      case "codespan":
+        out += `<code>${escapeXml(t.text)}</code>`
+      case "link": {
+        const lower = t.href.toLowerCase()
+        const inner = renderInline(marked.lexInline(t.inner))
+        out += lower.startsWith("http:") || lower.startsWith("https:") || lower.startsWith("mailto:") ? `<a href="${escapeXml(t.href)}">${inner}</a>` : inner
+      }
+      case "br":
+        out += "<br>"
+      default:
+        out += escapeXml(marked.hasText(t) ? t.text : t.raw)
+    }
+  }
+  return out
+}
+
+function inlineHtml(text: string): string {
+  const html = renderInline(marked.lexInline(text))
+  let out = ""
+  let at = 0
+  for (const m of regex.all(NOTE_REF, html)) {
+    out += `${html.slice(at, m.groups[0])}<sup>[${html.slice(m.groups[2], m.groups[3])}]</sup>`
+    at = m.groups[1]
+  }
+  return out + html.slice(at)
+}
+
+function plainInline(text: string): string {
+  const html = inlineHtml(text)
+  let out = ""
+  let at = 0
+  for (const m of regex.all(HTML_TAG, html)) {
+    out += html.slice(at, m.groups[0])
+    at = m.groups[1]
+  }
+  out += html.slice(at)
+  return out.split("&lt;").join("<").split("&gt;").join(">").split("&quot;").join("\"").split("&apos;").join("'").split("&amp;").join("&")
+}
