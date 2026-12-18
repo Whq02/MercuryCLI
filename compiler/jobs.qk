@@ -327,6 +327,7 @@ function depths(p: schema.Piece): int[] {
   let known: Map<int, int> = new Map()
   let depth = 0
   let peak = 0
+  let live = true
   for (const word of p.ops) {
     const code = word & 127
     const n = word >> 32
@@ -335,16 +336,20 @@ function depths(p: schema.Piece): int[] {
       if (joined != null) {
         depth = joined
       }
+      live = true
     }
     before.push(depth)
     depth += shift(word)
     const high = code == opcode.READ && n != 0 ? depth + 1 : depth
     peak = high > peak ? high : peak
-    if (code == opcode.JUMP || code == opcode.ZERO) {
+    if (live && (code == opcode.JUMP || code == opcode.ZERO)) {
       known.set(n, depth)
     }
-    if (code == opcode.CHECK && n >= 0) {
+    if (live && code == opcode.CHECK && n >= 0) {
       known.set(n, 1)
+    }
+    if (code == opcode.JUMP || code == opcode.RETURN || code == opcode.RAISE) {
+      live = false
     }
   }
   before.push(peak)
