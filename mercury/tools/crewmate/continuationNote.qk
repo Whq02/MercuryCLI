@@ -13,25 +13,29 @@ function continuationDirectoryNote(resumed: ContinuationDirectoryFacts, sessionD
   return ""
 }
 
-function existingDirectory(path: string, kind: "worktree" | "directory"): bool uses files, shell, clock, random, screen {
+function existingDirectory(path: string, kind: "worktree" | "directory", silent: bool): bool uses files, shell, clock, random, screen {
   if (path == "") {
     return false
   }
   const prefix = kind == "worktree" ? "resumeAgent: recorded worktree" : "resumeAgent: recorded directory"
   const facts = files.stat(path) catch {
-    debugLog.logForDebugging(`${prefix} ${path} is gone \u{2014} resuming in the parent cwd`, "debug")
+    if (!silent) {
+      debugLog.logForDebugging(`${prefix} ${path} is gone \u{2014} resuming in the parent cwd`, "debug")
+    }
     return false
   }
   if (facts.kind == "folder") {
     return true
   }
-  debugLog.logForDebugging(`${prefix} ${path} is not a directory \u{2014} resuming in the parent cwd`, "debug")
+  if (!silent) {
+    debugLog.logForDebugging(`${prefix} ${path} is not a directory \u{2014} resuming in the parent cwd`, "debug")
+  }
   return false
 }
 
 function directoryFactsOf(name: string, agent: crew.Agent): ContinuationDirectoryFacts uses files, shell, clock, random, screen {
   if (agent.worktreePath != "") {
-    if (existingDirectory(agent.worktreePath, "worktree")) {
+    if (existingDirectory(agent.worktreePath, "worktree", false)) {
       const now = clock.now() * 1000000
       files.setTimes(agent.worktreePath, now, now) catch {
         return { cwdFallback: "", recordedCwd: "" }
@@ -43,7 +47,7 @@ function directoryFactsOf(name: string, agent: crew.Agent): ContinuationDirector
     return { cwdFallback: "parent-checkout", recordedCwd: agent.worktreePath }
   }
   const recorded = filesCwd.seatFolder(name)
-  if (recorded != "" && !existingDirectory(recorded, "directory")) {
+  if (recorded != "" && !existingDirectory(recorded, "directory", false)) {
     filesCwd.seatIn(name, "")
     filesCwd.seatIn(agent.id, "")
     return { cwdFallback: "parent-directory", recordedCwd: recorded }
