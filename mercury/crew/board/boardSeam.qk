@@ -151,3 +151,15 @@ function leadWakeFree(): string[] {
   boardStore.presented(LEAD, packet.eventIds)
   return [wrap(packet.text), wrap(prompts.BOARD_WAKE_ADVICE)]
 }
+
+function swarmOwnerPost(input: boardStore.OwnerPost): boardStore.OwnerReceipt uses random, clock {
+  if (boardStore.wave() == "") {
+    return boardStore.ownerRefused(prompts.BOARD_OWNER_NO_WAVE, [])
+  }
+  const now = clock.now()
+  const receipt = boardStore.postOwner(input, uuid(), uuid(), now, stamp(now))
+  if (receipt.ok && !receipt.replay) {
+    crew.boardChanged()
+  }
+  return receipt
+}

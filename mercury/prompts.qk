@@ -2877,3 +2877,13 @@ function worktreePreflightRefusal(detail: string): string { return `Worktree pre
 function frozenWorktreeNotice(worktreeCwd: string, commit: string): string { return `Your working directory is ${worktreeCwd}: a worktree of the repository detached at commit ${commit}. It is frozen \u{2014} no later commit or edit elsewhere moves it \u{2014} so every file you read there stands on exactly that commit. Nothing you write there reaches any branch.` }
 
 function worktreePrepareNotice(failure: string): string { return `${failure}; the worktree is used anyway, so what that command would have set up may be missing.` }
+
+const BOARD_OWNER_NO_WAVE = "No live wave; /swarm on opens it."
+
+const BOARD_OWNER_NAME_TEAM = "Name one team on the board."
+
+const BOARD_OWNER_PROMPT_FOR_MAIN = "Use the prompt line for main."
+
+const BOARD_OWNER_NAME_ONE = "Name one enrolled crewmate."
+
+const BOARD_OWNER_CHANNELS = "Use general, team or whisper."
