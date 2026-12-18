@@ -96,7 +96,12 @@ function itemRowsOf(scope: RowScope, messageId: string, parts: dialog.Part[], fi
         rows.push(scoped(scope, { type: str("text"), message_id: str(messageId), block: int(index), text: str(part.text) }))
       }
     } else if (part.kind == "thinking") {
-      rows.push(scoped(scope, { type: str("reasoning"), message_id: str(messageId), block: int(index), text: str(part.text) }))
+      const thought = wirethought.read(part)
+      if (thought.kind == "redacted") {
+        rows.push(scoped(scope, { type: str("reasoning"), message_id: str(messageId), block: int(index), text: str(""), redacted: { kind: "bool", bool: true } }))
+      } else {
+        rows.push(scoped(scope, { type: str("reasoning"), message_id: str(messageId), block: int(index), text: str(thought.text) }))
+      }
     } else if (part.kind == "call") {
       const given = wirecore.parse(part.text)
       const input: json.Value = given != null && given.kind == "map" ? given : { kind: "map", map: new Map() }
