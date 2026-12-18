@@ -95,7 +95,7 @@ function getShellCompletions(input: string, cursorOffset: int): fileSuggestions.
   if (context.prefix == "" && context.type != "file") {
     return []
   }
-  const ran = shell.run(`bash -c ${shellQuote.quote([buildCompgenCommand(context)])}`, { timeout: COMPLETION_TIMEOUT_MS }) catch {
+  const ran = shell.run(["bash", "-c", buildCompgenCommand(context)], { timeout: COMPLETION_TIMEOUT_MS }) catch {
     return []
   }
   let items: fileSuggestions.SuggestionItem[] = []
