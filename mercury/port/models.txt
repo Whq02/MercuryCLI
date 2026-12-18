@@ -468,8 +468,8 @@ src/models/hosting/costs.ts -> mercury/models/hosting/hostCosts.qk
 src/models/hosting/jobCredentials.ts -> mercury/models/hosting/jobCredentials.qk (the dispatch credential's refresh waits for the worker)
 src/models/hosting/vendors/vendor.ts -> mercury/models/hosting/vendors/hostVendor.qk (the vendor info and Modal's token join; the HostVendor driver is hostVendors.HostVendor)
 src/models/hosting/vendors/client.ts -> mercury/models/hosting/vendors/hostVendors.qk (a vendor's client is a record and its calls go by its vendor; a vendor not built yet fails NotYet naming its file; the keys live in the secret store)
-src/models/hosting/ssh.ts -> mercury/models/hosting/hostSsh.qk (SshTarget; the runner, tunnels and engine start wait)
-src/models/hosting/tune.ts -> mercury/models/hosting/hostTune.qk (the preference shapes; the Tune screen waits)
+src/models/hosting/ssh.ts -> mercury/models/hosting/hostSsh.qk (SshTarget, the box inspection and ensureHostKey; the runner, tunnels, closeHostTunnel and engine start wait)
+src/models/hosting/tune.ts -> mercury/models/hosting/hostTune.qk (preferences, defaultTune, tuneBudget, tunedRecipe, the Tune screen and confirmTunedRental; reload in place, reconcileHostTune and the claim set wait for ssh.ts)
 src/models/hosting/weightsSource.ts -> mercury/models/hosting/weightsSource.qk (NotYet inside: the default source and its words are here; choosing a source and fetching a private repository wait for the rental)
 src/commands/llmhost/words.ts -> mercury/commands/llmhost/llmhostWords.qk
 
@@ -555,7 +555,7 @@ src/models/hosting/keepSafe.ts -> mercury/models/hosting/keepSafe.qk (NotYet ins
 src/models/hosting/vastVolumes.ts -> mercury/models/hosting/vastVolumes.qk (NotYet inside: the boot estimate is here; Vast.ai volumes wait for vendors/vast.ts)
 src/models/hosting/privateRecipes.ts -> mercury/models/hosting/privateRecipes.qk
 src/models/hosting/fastLoad.ts -> mercury/models/hosting/fastLoad.qk (NotYet inside: the Bank's list and keys are here; the Bank door and its actions wait)
-src/models/hosting/jobs.ts -> mercury/models/hosting/hostJobs.qk (NotYet inside: the watch and bank lists are here; queueing and running jobs wait for worker.ts)
+src/models/hosting/jobs.ts -> mercury/models/hosting/hostJobs.qk (NotYet inside: the watch and bank lists, requireHostJobOwner, queueHostSetup, stopHostSetup, hostJobRunning, hostLogTail; queueHostWatch, sweepHostJobs and running jobs wait for worker.ts)
 src/models/hosting/reliability.ts -> mercury/models/hosting/hostReliability.qk (a record that does not read is passed over without the debug log line)
 src/models/roads/anthropic/boundPrefixRecord.ts -> mercury/models/roads/anthropic/boundPrefixRecord.qk
 src/models/hosting/boxService.ts -> mercury/models/hosting/boxService.qk (NotYet inside: the service record and its notices are here; installing and steering the service wait for boxExecution.ts)
@@ -574,3 +574,4 @@ src/models/roads/openaicompat/compatPrefixCache.ts -> mercury/models/roads/opena
 src/models/sign-in/slot/road.ts -> mercury/models/sign-in/slot/slotRoad.qk (the turn's wire headers, per-model route and request shape ride driver.Shaping; Kiro's, Cursor's, Vertex's and Factory's Gemini turns of their own wait for kiro/turn.ts, cursor/turn.ts and the Gemini stream)
 src/models/sign-in/slot/factory-droid/turn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidTurn.qk
 src/models/sign-in/slot/feed.ts -> mercury/models/sign-in/slot/slotFeed.qk
+src/models/hosting/index.ts -> mercury/models/hosting/hostRoad.qk (NotYet inside: the door's reads, keys and connect, renting (vendor, budget, models, shapes, tuned confirm, key, create, setup record), Machines I'm paying for and the machine controls (logs, resume, stop, terminate) are here; the read-failure rows, the SSH box, the stock watch, Vast.ai renting and choosing the weights wait)
