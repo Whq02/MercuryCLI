@@ -1,0 +1,18 @@
+const EMPTY_STREAM_TRIES = 3
+const NO_VISIBLE_OUTPUT_MARKER = "ended the stream before any visible output"
+const EMPTY_CLOSE_DETAIL = "closed with no events"
+
+function emptyStreamRetryWaitMs(spread: float): int {
+  const rungMs = busyRetry.BUSY_RETRY_RUNGS_MS[0]
+  const floorMs = max(1, Math.ceil(rungMs * 0.75))
+  const jittered = Math.round(rungMs + rungMs * (2.0 * spread - 0.25))
+  return min(max(floorMs, jittered), Math.ceil(rungMs * 1.25))
+}
+
+function emptyStreamEndWords(provider: string, detail: string, hadInvisibleEvents: bool): string {
+  return `${provider} ${hadInvisibleEvents ? NO_VISIBLE_OUTPUT_MARKER : recoveryBudget.EMPTY_STREAM_END_MARKER} (${detail})`
+}
+
+function emptyStreamSpentWords(provider: string, elapsedMs: int, tries: int, hadInvisibleEvents: bool): string {
+  return `${provider} ${hadInvisibleEvents ? NO_VISIBLE_OUTPUT_MARKER : recoveryBudget.EMPTY_STREAM_END_MARKER} ${tries} times in a row over ${recoveryBudget.retrySeconds(elapsedMs, "wait")}`
+}

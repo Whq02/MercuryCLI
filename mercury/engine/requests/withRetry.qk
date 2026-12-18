@@ -64,6 +64,10 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       return reply
     }
   }
+  if (target.wire == "anthropic" && fault != null && fault.kind == "cut_off" && reply.parts.length > 0) {
+    reply.fault = { ...fault, message: apiErrorRows.streamFaultAfterPartialText("Anthropic", "stream-closed", "the stream closed before the reply finished") }
+    return reply
+  }
   if (target.wire == "anthropic" && fault != null && fault.kind != "cut_off" && !overflowed(target, fault)) {
     anthropicLimits.extractQuotaStatusFromError(fault, clock.now())
     reply.fault = { ...fault, message: apiErrorRows.getAssistantMessageFromError(fault, request.model, processState.getIsNonInteractiveSession(), clock.now()).content }
@@ -235,12 +239,30 @@ function retried(target: route.Target, request: dialog.Request, show: bool, acco
   let asking = request
   let busy: busyRetry.BusyRetryLadder | null = null
   let consecutive529Errors = 0
+  let emptyStreamEnds = 0
+  const startedAtMs = clock.now()
   let attempt = 1
   while (true) {
     const reply = passed(target, asking, show, account, typed, road)
     const fault = reply.fault
     if (fault == null || reply.parts.length > 0 || stopped(request)) {
       return reply
+    }
+    if (fault.kind == "cut_off" && (fault.status ?? 0) == 0) {
+      if (streamFaultPolicy.roadStreamFaultPolicy(target.family).empty200 == "stop") {
+        return reply
+      }
+      const provider = routeLaw.providerDisplayName(target.family)
+      emptyStreamEnds += 1
+      if (emptyStreamEnds >= emptyStreamRetry.EMPTY_STREAM_TRIES) {
+        return { ...reply, fault: { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${emptyStreamRetry.emptyStreamSpentWords(provider, clock.now() - startedAtMs, emptyStreamRetry.EMPTY_STREAM_TRIES, false)} \u{2014} ${emptyStreamRetry.EMPTY_CLOSE_DETAIL}; try again shortly` } }
+      }
+      const emptyWaitMs = emptyStreamRetry.emptyStreamRetryWaitMs(spread())
+      notice({ ...fault, message: emptyStreamRetry.emptyStreamEndWords(provider, emptyStreamRetry.EMPTY_CLOSE_DETAIL, false) }, emptyWaitMs, emptyStreamEnds + 1, emptyStreamRetry.EMPTY_STREAM_TRIES, show, request)
+      if (!paused(emptyWaitMs, request)) {
+        return reply
+      }
+      continue
     }
     if (target.wire == "anthropic" && cacheDiagnostics.cacheDiagnosticsRefusal() == null && cacheDiagnostics.isCacheDiagnosticsRefusal(fault)) {
       cacheDiagnostics.refuseCacheDiagnostics(fault.message)
