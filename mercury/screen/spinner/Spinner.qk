@@ -96,7 +96,19 @@ door function noteStacked(epoch: int, stacked: bool) {
   stacking = { epoch, stacked }
 }
 
-function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: int, columns: int, inWorkCapsule: bool, reduced: bool): string[] {
+type SpinnerTail = { mission: tasks.Task[], expanded: bool, seats: helmLanesModelTypes.CrewSeat[], columns: int, rows: int }
+
+function nextPendingTask(mission: tasks.Task[]): tasks.Task | null {
+  const pending = mission.filter(task => task.status == "pending")
+  for (const task of pending) {
+    if (task.blockedBy.every(blocker => mission.every(other => other.id != blocker || other.status == "completed"))) {
+      return task
+    }
+  }
+  return pending.length > 0 ? pending[0] : null
+}
+
+function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: int, columns: int, inWorkCapsule: bool, reduced: bool, tail: SpinnerTail | null): string[] {
   const elapsedMs = l.began == 0 ? 0 : max(0, now - l.began)
   const label = l.label != "" ? l.label : toolVerb.activeToolVerb(l)
   const rawMessage = label != "" ? label : spinnerVerbs.sampleSpinnerVerb(spinnerVerbs.spinnerVerbTags(l.mode, elapsedMs, toolVerb.lastToolKind(l)), l.began + elapsedMs / WHIMSY_ROTATE_MS)
@@ -126,6 +138,17 @@ function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: i
     rows.push(wrap.clip(head, columns, "\u{2026}"), plan.segBVisible ? wrap.clip(figures, columns, "\u{2026}") : "")
   } else {
     rows.push(wrap.clip(head + (plan.segBVisible ? figures : ""), columns, "\u{2026}"))
+  }
+  if (tail == null) {
+    return rows
+  }
+  if (tail.expanded && tail.mission.length > 0) {
+    return rows.concat(TaskList.TaskList(tail.mission, tail.seats, tail.columns, tail.rows, false, now))
+  }
+  const nextTask = nextPendingTask(tail.mission)
+  if (nextTask != null) {
+    rows.push(ThemedText.dimColor(wrap.clip(`next: ${nextTask.subject}`, columns, "\u{2026}")))
+    return rows
   }
   const tip = elapsedMs > LONG_TURN_TIP_MS && tipScheduler.tipsEnabled() ? LONG_TURN_TIP : l.tip
   if (tip != "") {

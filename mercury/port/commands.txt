@@ -260,3 +260,4 @@ src/commands/feedback/testerDoor.ts -> mercury/commands/feedback/testerDoor.qk
 src/commands/exit/ExitFlow.tsx -> mercury/commands/exit/exitCommand.qk (folded)
 src/commands/exit/WorktreeExitDialog.tsx -> mercury/commands/exit/WorktreeExitDialog.qk (no saved worktree-state to clear: sessionListings' saveWorktreeState has no twin yet)
 src/commands/memory/memoryPage.ts -> mercury/commands/memory/memoryPage.qk
+src/commands/feedback/issueForms.ts -> mercury/commands/feedback/issueForms.qk

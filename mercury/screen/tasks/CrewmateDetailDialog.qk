@@ -3,11 +3,14 @@ function CrewmateDetailDialog(tok: mercuryTokens.Tokens, facts: crewFacts.Crewma
   const count = tokens == null ? 0 : tokens.total
   let out = [style.paint(wrap.plain(facts.name), { ...style.plain(), bold: true }) + ThemedText.dimColor(` \u{b7} ${wrap.plain(facts.description ?? "background task")}`)]
   out.push(ThemedText.dimColor(`${crewFacts.crewTimeWords(facts, now)}${count > 0 ? ` \u{b7} ${count} tokens` : ""}`))
-  const activity = facts.activity
-  if (facts.running && activity != null && activity != "") {
+  const newestFirst = (facts.recent ?? []).reverse()
+  if (facts.running && newestFirst.length > 0) {
     out.push("")
     out.push(style.paint("Progress", { ...style.plain(), bold: true }))
-    out.push(`\u{25b8} ${wrap.plain(activity)}`)
+    for (let i = 0; i < newestFirst.length; i += 1) {
+      const line = wrap.plain(renderToolActivity.renderToolActivity(newestFirst[i]))
+      out.push(i == 0 ? `\u{25b8} ${line}` : ThemedText.dimColor(`  ${line}`))
+    }
   }
   const error = facts.error
   if (facts.status == "failed" && error != null && error != "") {

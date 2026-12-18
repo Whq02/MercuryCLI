@@ -64,6 +64,8 @@ type AppState = {
   motion: motionGovernor.Motion,
   strip: string,
   deck: bool,
+  mission: tasks.Task[],
+  expandedView: "none" | "tasks",
 }
 
 function getDefaultAppState(): AppState {
@@ -133,5 +135,7 @@ function getDefaultAppState(): AppState {
     motion: { posture: "auto", glyphs: true, reducedMotion: false, reducedMotionSetting: false },
     strip: "",
     deck: false,
+    mission: [],
+    expandedView: "none",
   }
 }
