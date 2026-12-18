@@ -49,6 +49,11 @@ function describeMcpConnectFailure(message: string, transport: string, command: 
     if (message.includes("ENOENT")) {
       return `command not found: ${named} — check the path (or install it), then retry from /mcp`
     }
+    for (const code of ["EACCES", "EPERM"]) {
+      if (message.includes(code)) {
+        return `command not executable: ${named} (${code}) — check its permissions, then retry from /mcp`
+      }
+    }
     const tail = stderrTail.trim()
     return tail.length > 0 ? `${message} — server stderr: ${tail}` : `${message} — the server wrote nothing to stderr before closing (run the command by hand to see why it exits)`
   }

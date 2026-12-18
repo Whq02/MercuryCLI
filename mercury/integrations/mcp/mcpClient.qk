@@ -326,7 +326,28 @@ function settled(answer: Answer): json.Value fails Failed {
   return wirecore.at(answer.frame, "result")
 }
 
+function spawnable(config: mcpServerRecords.ServerConfig): string uses files, shell {
+  const prefix = flagRegistry.flagEnv("MERCURY_SHELL_PREFIX")
+  if (prefix != null && prefix != "") {
+    return ""
+  }
+  const platform = files.system()
+  if (programs.commandHasDirectoryPart(config.command, platform)) {
+    const seen = files.stat(config.command) catch {
+      return "ENOENT"
+    }
+    return seen.kind == "folder" ? "EACCES" : ""
+  }
+  const env = config.env
+  const pathValue = env?.get("PATH") ?? env?.get("Path") ?? shell.env("PATH") ?? shell.env("Path") ?? ""
+  return programs.resolveProgramInPath(config.command, pathValue, platform) == null ? "ENOENT" : ""
+}
+
 function startStdio(name: string, config: mcpServerRecords.ServerConfig, deadline: int) uses files, network, shell, clock, random fails Failed {
+  const refused = spawnable(config)
+  if (refused != "") {
+    fail Failed { message: `spawn ${config.command} ${refused}` }
+  }
   let fields: Map<string, json.Value> = new Map()
   fields.set("op", text("start"))
   fields.set("server", text(name))

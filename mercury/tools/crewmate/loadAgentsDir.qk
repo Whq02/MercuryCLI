@@ -350,7 +350,7 @@ function loadAgentDefinitionsUncached(cwd: string, nonInteractive: bool): agentD
       failedFiles.push({ path: file.filePath, error: "unknown error parsing agent file" })
     }
   }
-  const allAgents = [...builtInAgents.getBuiltInAgents(nonInteractive), ...customAgents]
+  const allAgents = [...builtInAgents.getBuiltInAgents(nonInteractive), ...extensionAgents.getExtensionAgents(), ...customAgents]
   const overrides = agentOverrides.loadAgentOverrides(cwd)
   let withOverrides: agentDefinition.AgentDefinition[] = []
   for (const agent of allAgents) {
@@ -404,5 +404,6 @@ function getAgentDefinitionsWithOverrides(cwd: string, nonInteractive: bool): ag
 
 function clearAgentDefinitionsCache() {
   forget()
+  extensionAgents.clearExtensionAgentCache()
   markdownConfigLoader.clearMarkdownFileCache()
 }
