@@ -3,6 +3,7 @@ const REAP = "reap"
 const CREATE = "create "
 const STOP = "stop "
 const REMOVE = "remove "
+const PRESENT = "present "
 
 door function summon(): int uses files, network, clock, shell, screen, random {
   return jobs.kept(spawn run())
@@ -26,6 +27,8 @@ function run(): int uses files, network, clock, shell, screen, random {
     } else if (letter != null && letter.body.startsWith(STOP)) {
       rpcMail.unhalt(ACTOR, letter.owner)
       rpcMail.answer(letter.serial, dapSessions.stopped(w, letter.body.slice(STOP.length)))
+    } else if (letter != null && letter.body.startsWith(PRESENT)) {
+      rpcMail.answer(letter.serial, dapSessions.present(w, letter.body.slice(PRESENT.length)))
     } else if (letter != null && letter.body.startsWith(REMOVE)) {
       rpcMail.answer(letter.serial, dapSessions.removed(w, letter.body.slice(REMOVE.length)))
     } else if (letter != null) {
@@ -70,4 +73,12 @@ function waitForStopOutcome(owner: string, id: string, timeoutMs: int, seat: str
 function removeSession(owner: string, id: string, seat: string) uses files, network, clock, shell, screen, random {
   const asked: dapSessions.StopAsk = { owner, id, timeoutMs: 0 }
   ask(owner, `${REMOVE}${json.stringify(asked)}`, seat)
+}
+
+function hasSession(owner: string, id: string, seat: string): bool uses files, network, clock, shell, screen, random {
+  if (!rpcMail.alive(ACTOR)) {
+    return false
+  }
+  const asked: dapSessions.StopAsk = { owner, id, timeoutMs: 0 }
+  return ask(owner, `${PRESENT}${json.stringify(asked)}`, seat) == "live"
 }

@@ -474,3 +474,7 @@ src/tools/test/TestTool.ts -> mercury/tools/test/TestTool.qk
 src/tools/test/call.ts -> mercury/tools/test/testCall.qk (debug and reproduce say they are not built yet; no progress line while a runner runs, and a run is not noted on the crew's observed ledger, crew/agent-results/observedLedger not ported)
 src/tools/kit/names/test.ts -> mercury/tools/kit/names/namesTest.qk
 src/tools/kit/meta/test.ts -> mercury/tools/kit/meta/metaTest.qk
+src/tools/launch/LaunchTool.ts -> mercury/tools/launch/LaunchTool.qk (its description names no game engine or 3D app: their profiles are not part of this port)
+src/tools/launch/call.ts -> mercury/tools/launch/launchCall.qk (no progress line while a routed test runs)
+src/tools/kit/names/launch.ts -> mercury/tools/kit/names/namesLaunch.qk
+src/tools/kit/meta/launch.ts -> mercury/tools/kit/meta/metaLaunch.qk

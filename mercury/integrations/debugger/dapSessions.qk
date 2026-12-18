@@ -78,3 +78,10 @@ function removed(mut w: dapClient.World, body: string): string uses files, netwo
   dapClient.remove(w, dapClient.named(w, asked.owner, asked.id))
   return ""
 }
+
+function present(w: dapClient.World, body: string): string {
+  const asked = json.parse<StopAsk>(body) catch {
+    return ""
+  }
+  return dapClient.named(w, asked.owner, asked.id) >= 0 ? "live" : ""
+}

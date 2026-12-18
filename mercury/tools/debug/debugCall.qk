@@ -4,7 +4,9 @@ const DISASSEMBLE_MAX_INSTRUCTIONS = 64
 const DISASSEMBLE_DEFAULT_INSTRUCTIONS = 16
 const DEBUGGEE_TEXT_FIELDS = ["expression", "value", "condition", "hitCondition", "logMessage"]
 
-type Letter = { input: json.Value, owner: string, cwd: string, allowed: bool, confined: bool }
+type Letter = { input: json.Value, owner: string, cwd: string, allowed: bool, confined: bool, env?: Map<string, string>, module?: string }
+
+type Launched = { env: Map<string, string> | null, module: string | null }
 
 type Answer = { result: string, outcome: string, debuggee: string }
 
@@ -17,7 +19,7 @@ function serve(mut w: dapClient.World, owner: string, body: string): string uses
   w.confined = letter.confined
   const input = debugSchema.read(letter.input)
   try {
-    const done = runOp(w, input, owner, letter.cwd)
+    const done = runOp(w, input, owner, letter.cwd, { env: letter.env ?? null, module: letter.module ?? null })
     const answer: Answer = { result: done.result, outcome: done.outcome, debuggee: done.debuggee }
     return json.stringify(answer)
   } catch (e: dapClient.DapCancelled) {
@@ -130,7 +132,7 @@ function requested(input: debugSchema.Input): dapClient.BreakSpec[] | null {
   return null
 }
 
-function launchOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, cwd: string): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
+function launchOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, cwd: string, launched: Launched): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   const id = input.session
   const attach = input.op == "attach"
   const program = input.program ?? ""
@@ -148,7 +150,7 @@ function launchOp(mut w: dapClient.World, input: debugSchema.Input, owner: strin
     breakpoints.set(filesPath.expandPath(file, cwd), wanted)
   }
   const display = program != "" ? program : input.pid != null ? `pid ${input.pid}` : `${input.host ?? "127.0.0.1"}:${input.port ?? 0}`
-  const opts: dapLaunch.Options = {
+  let opts: dapLaunch.Options = {
     program: program != "" ? filesPath.expandPath(program, cwd) : input.pid != null ? `pid:${input.pid}` : `port:${input.port ?? 0}`,
     args: input.args ?? [],
     cwd,
@@ -159,6 +161,14 @@ function launchOp(mut w: dapClient.World, input: debugSchema.Input, owner: strin
     port: input.port ?? -1,
     host: input.host ?? "",
     noDebug: false
+  }
+  const env = launched.env
+  if (env != null) {
+    opts.env = env
+  }
+  const module = launched.module
+  if (module != null) {
+    opts.module = module
   }
   const i = dapLaunch.create(w, owner, id, adapterKey, opts)
   const serial = w.sessions[i].serial
@@ -191,12 +201,12 @@ function breakpointNote(w: dapClient.World, serial: int, any: bool, caveat: stri
   return detail != "" ? `breakpoints — ${detail};${caveat} ` : caveat != "" ? `${caveat} ` : ""
 }
 
-function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, cwd: string): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
+function runOp(mut w: dapClient.World, input: debugSchema.Input, owner: string, cwd: string, launched: Launched): debugSchema.Result uses files, network, clock, shell, screen, random fails dapClient.DapFailed | dapClient.DapCancelled {
   dapClient.check(w)
   const id = input.session
   switch (input.op) {
     case "launch", "attach":
-      return launchOp(w, input, owner, cwd)
+      return launchOp(w, input, owner, cwd, launched)
     case "breakpoints": {
       const i = requireSession(w, owner, id)
       const wanted = requested(input)

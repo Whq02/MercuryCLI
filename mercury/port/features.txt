@@ -64,7 +64,7 @@ Use his words for the name where he has used some. Add a line when a piece lands
 - Test, Launch · ToolSearch · tools/test, tools/launch · missing
 - LspRead and LspRequest on C with clangd (definition, hover, references, symbols, callers, callees, type definition, diagnostics, serverStatus) · a model's call · integrations/lsp, tools/lsp · differs: serverStatus lists no mercury-ts, mercury-pyright or mercury-web (they ship node inside today's), check and impact wait for tools/lsp/workspace; the other 14 calls equal (78e0a97f)
 - Test · ToolSearch "select:Test" then a call · tools/test · differs: debug and reproduce say not built yet; discover, run, rerunFailed, report and compare equal (2bfb8293: 16 calls on a unittest project, 11 on a node --test package)
-- Launch · ToolSearch · tools/launch · missing
+- Launch · ToolSearch "select:Launch" then a call · tools/launch · differs: run and debug of a JavaScript profile need the js-debug adapter, which ours does not carry; list, inspect, test, build, last and the refusals equal (18 calls on a node package with a launch.json)
 - Computer · ToolSearch · tools/computer · missing
 - Meta sign-in (Muse Code) · /logins meta · models/roads/meta · equal (b6842afd: card, code, receipt; its /usage card 78ca39e4)
 - OrcaRouter sign-in · /logins orcarouter · models/roads/orcarouter · equal (649cc291: card, receipt, /usage card)
