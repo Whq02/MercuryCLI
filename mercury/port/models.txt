@@ -242,3 +242,7 @@ src/models/roads/zai/zaiLogin.ts -> mercury/models/roads/zai/zaiLogin.qk
 src/models/roads/bedrock/bedrockLogin.ts -> mercury/models/roads/bedrock/bedrockLogin.qk
 src/models/roads/bedrock/bedrockAccounts.ts -> mercury/models/roads/bedrock/bedrockAccounts.qk
 src/models/roads/bedrock/BedrockConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (its region line under the key card)
+src/models/roads/xai/xaiLogin.ts -> mercury/models/roads/xai/xaiLogin.qk (the API key; the management key, the Grok sign-in wait)
+src/models/roads/orcarouter/orcarouterLogin.ts -> mercury/models/roads/orcarouter/orcarouterLogin.qk (the API key; the device sign-in waits)
+src/models/roads/nous/nousLogin.ts -> mercury/models/roads/nous/nousLogin.qk (the API key; the device sign-in waits)
+src/models/roads/nous/nousUsageState.ts -> mercury/models/roads/nous/nousUsageState.qk

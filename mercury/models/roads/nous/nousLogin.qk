@@ -1,0 +1,43 @@
+const NOUS_KEY_LEG_OFFER = "/logins nous retries the sign-in or stores an API key."
+
+function wholeOr(value: float): string {
+  const whole = Math.round(value)
+  const back: float = whole
+  return back == value ? `${whole}` : `${value}`
+}
+
+function nousAccountReceiptLine(account: nousUsageState.NousObservedAccount): string {
+  let parts: string[] = []
+  const plan = account.subscription?.plan
+  if (plan != null) {
+    const tier = account.subscription?.tier
+    parts.push(`plan ${plan}${tier != null ? ` (tier ${wholeOr(tier)})` : ""}`)
+  }
+  const credits = nousUsageState.nousCreditsDisplay(account)
+  if (credits != null) {
+    parts.push(`${credits} (provider-stated)`)
+  }
+  if (account.accountTier != null && plan == null && credits == null) {
+    parts.push(`account tier ${account.accountTier}`)
+  }
+  return parts.length > 0 ? parts.join(" \u{b7} ") : "the Portal account endpoint answered (no plan or credit figures stated)"
+}
+
+function storeNousApiKeyLogin(key: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const trouble = signin.kept("nous", key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
+  }
+  signInLedger.recordSignIn("nous", "api-key")
+  const shadowNote = signin.shadowOf(["NOUS_API_KEY"]) != "" ? " NOTE: NOUS_API_KEY is set in the environment and WINS over the store this session." : ""
+  const ride = `Requests ride ${compatRoadAccounts.apiBase("nous")} against the Portal credits or subscription behind the key (portal.nousresearch.com manages both); the Portal rows join /model.`
+  const probe = nousUsageState.fetchNousAccount(key, "stored")
+  switch (probe.state) {
+    case "confirmed":
+      return { ok: true, stored: true, receipt: `Nous Portal API key stored (auth-scoped, mode 600) \u{b7} ${nousAccountReceiptLine(probe.account)}. ${ride}${shadowNote}` }
+    case "refused":
+      return { ok: true, stored: true, receipt: `Nous Portal API key stored (auth-scoped, mode 600) \u{2014} the Portal account endpoint did not confirm it (HTTP ${probe.status}${probe.message != "" ? `: ${probe.message}` : ""}); the first turn proves the key and refuses if it is wrong. ${ride}${shadowNote}` }
+    case "unreachable":
+      return { ok: true, stored: true, receipt: `Nous Portal API key stored UNVERIFIED (auth-scoped, mode 600) \u{2014} the Portal could not be reached to confirm it (${probe.message}); the first turn refuses if the key is wrong. ${ride}${shadowNote}` }
+  }
+}

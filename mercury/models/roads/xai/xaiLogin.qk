@@ -1,0 +1,23 @@
+function storeXaiApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: "Paste a non-empty xAI API key." }
+  }
+  const safe = (message: string): string => message.split(key).join("[redacted]")
+  const listed = compatRoadCatalogue.fetchLiveWith("xai", key)
+  let note = ""
+  if ((listed.status == 401 || listed.status == 403) && listed.models.length == 0) {
+    const said = listed.said
+    return { ok: false, stored: false, receipt: `xAI refused this key (HTTP ${listed.status})${said != null ? ` \u{2014} ${safe(said)}` : ""} \u{2014} nothing stored; check the key and its model-list permissions at console.x.ai and paste again.` }
+  } else if (listed.models.length == 0 && listed.error != "") {
+    note = `UNVERIFIED \u{2014} the model list could not confirm the key (${safe(listed.error)})`
+  } else {
+    note = `${listed.models.length} chat ${listed.models.length == 1 ? "model" : "models"} listed`
+  }
+  const trouble = signin.kept("xai", key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${safe(trouble)}` }
+  }
+  const shadow = signin.shadowOf(["XAI_API_KEY"]) != "" ? " (XAI_API_KEY is set and overrides this stored key.)" : ""
+  return { ok: true, stored: true, receipt: `xAI API key stored (auth-scoped, mode 600) \u{b7} ${note}. Requests use api.x.ai under usage-based billing.${shadow}` }
+}
