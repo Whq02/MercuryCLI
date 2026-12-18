@@ -54,7 +54,13 @@ function resolvePermissionModeTransition(mode: string, from: string, bypassAvail
     return `'${mode}' is not a permission mode; the modes are ${permissions.PERMISSION_MODES.join(", ")}`
   }
   if (mode == "sovereign") {
-    if (permissionSetup.isSovereignDisabled()) {
+    let disabled = false
+    try {
+      disabled = permissionSetup.isSovereignDisabled()
+    } catch (e: json.Mismatch) {
+      disabled = false
+    }
+    if (disabled) {
       return "Cannot set permission mode to sovereign because it is disabled by settings or configuration"
     }
     if (!bypassAvailable) {

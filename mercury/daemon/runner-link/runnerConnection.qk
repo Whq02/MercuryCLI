@@ -15,7 +15,7 @@ type RunnerHooks = {
 
 type BootMark = { since: int, wait: string, marks: int }
 
-type Connection = { short: string, peer: int, child: int, startedAt: int, initialized: json.Value, initState: "waiting" | "done" | "failed", loaded: "unknown" | "waiting" | "yes" | "no", loadStartedAt: int, exited: int, closed: bool, mark: BootMark | null }
+type Connection = { short: string, peer: int, child: int, startedAt: int, initialized: json.Value, initState: "waiting" | "done" | "failed", loaded: "unknown" | "waiting" | "yes" | "no", loadStartedAt: int, exited: int, closed: bool, mark: BootMark | null, logs: string[] }
 
 type QueueAck = { accepted: bool, reason: string, pending: bool }
 
@@ -63,6 +63,27 @@ door function exitedAs(short: string, code: int) {
 
 door function forget(short: string) {
   connections.delete(short)
+}
+
+door function noteLog(short: string, line: string) {
+  const found = connections.get(short)
+  if (found != null) {
+    let c: Connection = found
+    c.logs.push(line)
+    connections.set(short, c)
+  }
+}
+
+door function takeLogs(short: string): string[] {
+  const found = connections.get(short)
+  if (found == null || found.logs.length == 0) {
+    return []
+  }
+  let c: Connection = found
+  const out = c.logs
+  c.logs = []
+  connections.set(short, c)
+  return out
 }
 
 door function markBoot(short: string, since: int, wait: string) {
@@ -152,6 +173,9 @@ function writer(short: string, p: int, child: int, hooks: RunnerHooks): int uses
         return 0
       }
     }
+    for (const line of takeLogs(short)) {
+      hooks.log(short, line)
+    }
     const c = connectionOf(short)
     if (c == null || c.closed) {
       return 0
@@ -209,7 +233,7 @@ function connect(short: string, child: int, capabilities: wireMethods.Capabiliti
   if (cloudSeatAsk != null) {
     peer.onRequest(p, "cloud_seat/ask", asked => cloudSeatAsk(short, asked.params, asked.id))
   }
-  track({ short, peer: p, child, startedAt: now, initialized: null, initState: "waiting", loaded: "unknown", loadStartedAt: 0, exited: -1, closed: false, mark: { since: now, wait: "answered initialize", marks: 0 } })
+  track({ short, peer: p, child, startedAt: now, initialized: null, initState: "waiting", loaded: "unknown", loadStartedAt: 0, exited: -1, closed: false, mark: { since: now, wait: "answered initialize", marks: 0 }, logs: [] })
   start(short, p, child, capabilities, hooks)
   return p
 }
@@ -228,7 +252,7 @@ function initialized(short: string): json.Value uses clock {
   return null
 }
 
-function sessionLoaded(short: string, hooks: RunnerHooks): bool uses files, shell, screen, network, clock, random, secrets {
+function sessionLoaded(short: string): bool uses clock {
   const c = connectionOf(short)
   if (c == null) {
     return false
@@ -248,7 +272,7 @@ function sessionLoaded(short: string, hooks: RunnerHooks): bool uses files, shel
   }
   clearBootMark(short)
   if (failed != "") {
-    hooks.log(short, `the runner did not load its claimed session: ${failed}`)
+    noteLog(short, `the runner did not load its claimed session: ${failed}`)
     loadedAs(short, "no", clock.now())
     return false
   }
