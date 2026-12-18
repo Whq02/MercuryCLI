@@ -64,3 +64,13 @@ function enterSessionWorktree(cwd: string, ask: WorktreeAsk): Entered uses files
   hooksConfigSnapshot.captureHooksSnapshot()
   return { cwd: active, refusal: "" }
 }
+
+function recoverTerminalBackup() uses files, shell, screen, clock {
+  const outcome = appleTerminalBackup.checkAndRestoreTerminalBackup()
+  const t = useMercuryTokens.tokens()
+  if (outcome.status == "restored") {
+    screen.print(color.paint("Detected an interrupted Terminal.app setup from a previous run; your original terminal settings were restored. A terminal restart may be needed for them to take effect.", t.warning))
+  } else if (outcome.status == "failed") {
+    screen.error(color.paint(`An interrupted Terminal.app setup was detected but the settings could not be restored automatically. Restore them manually with: defaults import com.apple.Terminal ${outcome.backupPath}`, t.failure))
+  }
+}
