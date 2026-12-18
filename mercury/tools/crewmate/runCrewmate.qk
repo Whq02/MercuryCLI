@@ -22,6 +22,58 @@ function seatTurn(name: string, prompt: string): int uses files, shell, screen, 
   return status
 }
 
+function lastAnswer(history: dialog.Turn[]): string {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role == "assistant") {
+      return history[i].parts.filter(part => part.kind == "text").map(part => part.text).join("\n")
+    }
+  }
+  return ""
+}
+
+function forkedTurn(name: string, text: string): string uses files, shell, screen, network, clock, random, secrets {
+  const first = crew.current(name)
+  const agent = crew.agentNamed(name)
+  if (first == null || agent == null) {
+    return ""
+  }
+  const began = clock.now()
+  const opening = crewmateStart.fireCrewmateStart(name, agent, text, first.on.selector, filesCwd.getCwd(name)).concat(crewmateStart.preloadSkills(name, { id: "", seat: name, allowed: first.allowed, target: first.on.target, model: first.on.selector, offered: [], history: [] }))
+  crewmateWatch.guarded(name, crewmateWatch.armed(name, crewmateWatch.crewmateIdleLimitMs(), began))
+  boardSeam.running(agent.id, agent.agentType)
+  let request = crew.asked(first.on.selector, name, first.on.effort)
+  let session: chat.Session = { user: 0, model: 0, crew: { name, target: first.on.target, selector: first.on.selector, allowed: first.allowed, seen: 0 }, rules: "", fold: makeRequest.unrecorded() }
+  request.history.push({ role: "user", parts: [dialog.text(text)].concat(opening), at: clock.now() })
+  makeRequest.opened(session, request.history)
+  const status = answered(name, first.on.target, request, session)
+  killShellTasks.killShellTasksForCrewmate(name)
+  boardStore.settle(agent.id, "")
+  boardSeam.saved()
+  const watched = crewmateWatch.disarmed(name)
+  const stalled = watched != null && watched.stalled
+  const report = lastAnswer(request.history)
+  const why = status == 0 && !stalled ? "" : crew.blamed(name)
+  if (status != 0 || stalled) {
+    crew.blame(name, why != "" ? why : status == 130 ? prompts.SEAT_INTERRUPTED : prompts.TURN_FAILED)
+  }
+  const now = clock.now()
+  crewmateEnd.fireCrewmateEnd(name, agent, { status: status == 0 && !stalled ? "completed" : status == 130 && !stalled ? "stopped" : "failed", report, error: why, tokens: 0, context: 0, toolUses: 0, durationMs: now - began, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" }, request.history, began, now)
+  return report
+}
+
+function forked(name: string, text: string): int uses files, shell, screen, network, clock, random, secrets {
+  const turn = spawn forkedTurn(name, text)
+  try {
+    crew.forkEnded(name, await turn)
+  } catch (e: Fault) {
+    crewmateWatch.disarmed(name)
+    governor.releaseSeat(name)
+    crew.blame(name, `${e.what} at ${e.at}`)
+    crew.forkEnded(name, "")
+  }
+  return 0
+}
+
 function faulted(name: string, what: string): int uses files, shell, screen, network, clock, random, secrets {
   const agent = crew.agentNamed(name)
   const kept = crew.current(name)
