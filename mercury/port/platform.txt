@@ -145,3 +145,4 @@ src/platform/remote-files/prelude.ts -> mercury/platform/remote-files/prelude.qk
 src/platform/remote-files/connection.ts -> mercury/platform/remote-files/connection.qk
 src/platform/remote-files/ops.ts -> mercury/platform/remote-files/ops.qk
 src/platform/remote-files/hosts.ts -> mercury/platform/remote-files/hosts.qk
+src/platform/files/fsOperations.ts -> mercury/platform/files/fsOperations.qk (getPathsForPermissionCheck and safeResolvePath: the rest of today's file is node's fs wrapper, which the files door is)

@@ -1,0 +1,145 @@
+const MAX_SYMLINK_HOPS = 40
+
+type Resolved = { resolvedPath: string, isSymlink: bool, isCanonical: bool }
+
+function style(): paths.Style uses files {
+  return files.system() == "windows" ? "windows" : "posix"
+}
+
+function isUncLikePath(path: string): bool {
+  return path.startsWith("\\\\") || path.startsWith("//")
+}
+
+function special(kind: string): bool {
+  return kind == "pipe" || kind == "socket" || kind == "device"
+}
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function safeResolvePath(filePath: string): Resolved uses files {
+  const unresolved: Resolved = { resolvedPath: filePath, isSymlink: false, isCanonical: false }
+  if (isUncLikePath(filePath)) {
+    return unresolved
+  }
+  const seen = files.lstat(filePath) catch (e: NotFound | Denied) {
+    return unresolved
+  }
+  if (special(seen.kind)) {
+    return unresolved
+  }
+  const resolvedPath = files.realpath(filePath) catch (e: NotFound | Denied) {
+    return unresolved
+  }
+  return { resolvedPath, isSymlink: resolvedPath != filePath, isCanonical: true }
+}
+
+function deepestExistingAncestor(absolutePath: string): string | null uses files {
+  const system = style()
+  let tail: string[] = []
+  let current = absolutePath
+  while (true) {
+    const seen = catch files.lstat(current)
+    if (!seen.ok) {
+      const parent = paths.dirname(system, current)
+      if (parent == current) {
+        return null
+      }
+      tail = [paths.basename(system, current), ...tail]
+      current = parent
+      continue
+    }
+    if (seen.value.kind == "link") {
+      let landing = ""
+      const real = catch files.realpath(current)
+      if (real.ok) {
+        landing = real.value
+      } else {
+        const link = files.readlink(current) catch (e: NotFound | Denied) {
+          return null
+        }
+        landing = paths.isAbsolute(system, link) ? link : paths.join(system, paths.dirname(system, current), link)
+      }
+      return tail.length > 0 ? paths.join(system, landing, tail.join("/")) : landing
+    }
+    const real = files.realpath(current) catch (e: NotFound | Denied) {
+      return null
+    }
+    if (real == current) {
+      return null
+    }
+    return tail.length > 0 ? paths.join(system, real, tail.join("/")) : real
+  }
+  return null
+}
+
+function getPathsForPermissionCheck(inputPath: string, baseDir: string | null): string[] uses files, shell {
+  const system = style()
+  const home = shell.env("HOME") ?? ""
+  let start = inputPath
+  if (inputPath == "~") {
+    start = home
+  } else if (inputPath.startsWith("~/")) {
+    start = paths.join(system, home, inputPath.slice(2))
+  }
+  let found: string[] = [start]
+  if (isUncLikePath(start)) {
+    return found
+  }
+  if (baseDir != null && !paths.isAbsolute(system, start)) {
+    start = paths.join(system, baseDir, start)
+    if (!found.includes(start)) {
+      found.push(start)
+    }
+  }
+  let visited: string[] = []
+  let current = start
+  while (visited.length < MAX_SYMLINK_HOPS && !visited.includes(current)) {
+    visited.push(current)
+    if (!exists(current)) {
+      const ancestor = deepestExistingAncestor(current)
+      if (ancestor == null || visited.includes(ancestor)) {
+        break
+      }
+      current = ancestor
+    } else {
+      const seen = files.lstat(current) catch (e: NotFound | Denied) {
+        break
+      }
+      if (special(seen.kind)) {
+        const folder = files.realpath(paths.dirname(system, current)) catch (e: NotFound | Denied) {
+          break
+        }
+        const named = paths.join(system, folder, paths.basename(system, current))
+        if (!found.includes(named)) {
+          found.push(named)
+        }
+        break
+      }
+      if (seen.kind != "link") {
+        break
+      }
+      const link = files.readlink(current) catch (e: NotFound | Denied) {
+        break
+      }
+      current = paths.isAbsolute(system, link) ? link : paths.join(system, paths.dirname(system, current), link)
+    }
+    if (!found.includes(current)) {
+      found.push(current)
+    }
+    if (isUncLikePath(current)) {
+      return found
+    }
+  }
+  const result = safeResolvePath(start)
+  if (result.isSymlink && result.resolvedPath != start && !found.includes(result.resolvedPath)) {
+    found.push(result.resolvedPath)
+  }
+  return found
+}
