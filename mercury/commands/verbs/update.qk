@@ -97,7 +97,15 @@ function emitJson(value: json.Value, code: int): int uses screen {
   return code
 }
 
-function updateAction(rest: string[]): int uses files, shell, network, clock, random, screen {
+function moveDaemonAfterUpdate(): handshake.DaemonMoveReceipt uses files, shell, network, clock, random, screen, secrets {
+  return handshake.moveDaemonToDeployedBuild(`${cli()} update`, null, null)
+}
+
+function shellCommandWords(lines: string[] | null): string {
+  return lines == null ? "" : `\n  ${lines[0]}\n  ${lines[1]}`
+}
+
+function updateAction(rest: string[]): int uses files, shell, network, clock, random, screen, secrets {
   const parsed = commandLine.parse(UPDATE_OPTIONS, [], rest)
   if (parsed.fault != "") {
     screen.error(parsed.fault)
@@ -118,7 +126,7 @@ function updateAction(rest: string[]): int uses files, shell, network, clock, ra
   return update(commandLine.on(parsed.given, "check"), commandLine.on(parsed.given, "status"), commandLine.on(parsed.given, "rollback"), commandLine.on(parsed.given, "allowUnsigned"), commandLine.on(parsed.given, "json"))
 }
 
-function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, asJson: bool): int uses files, shell, network, clock, random, screen {
+function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, asJson: bool): int uses files, shell, network, clock, random, screen, secrets {
   const roots = installLayout.resolveLayoutRoots()
   const provenance = resolveInstallProvenance(roots)
   const sourceCheckout = provenance.kind == "development" && installLayout.readCurrentVersionState(roots).state == "absent"
@@ -156,7 +164,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     const rolled = updateService.performRollback(roots, progress)
     if (rolled.state == "rolled-back") {
       installLayout.settleShim(roots, false)
-      return ok(`rolled back: ${rolled.from ?? "(unknown)"} \u{2192} ${rolled.to}\nthe newer version stays under the versions directory for diagnosis; \`${cli()} update\` reinstalls it\n${OPEN_WINDOWS_LINE}`)
+      return ok(`rolled back: ${rolled.from ?? "(unknown)"} \u{2192} ${rolled.to}\nthe newer version stays under the versions directory for diagnosis; \`${cli()} update\` reinstalls it\n${moveDaemonAfterUpdate().line}\n${OPEN_WINDOWS_LINE}`)
     }
     return bad(`rollback refused: ${rolled.reason}\n  ${rolled.remedy}`)
   }
@@ -191,6 +199,9 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
     return bad(`update refused: ${sourceCheckoutReason}\n  ${sourceCheckoutRemedy}\nthe active installation was not changed`)
   }
   const result = updateService.performUpdate(roots, progress, allowUnsigned)
+  const installCurrent = result.state == "updated" || (result.state == "no-update" && result.check != null && result.check.state == "current")
+  const daemonLine = installCurrent ? `\n${moveDaemonAfterUpdate().line}` : ""
+  const shellCommand = installCurrent ? installPath.commandOnPath(roots) : null
   if (asJson) {
     const out: Map<string, json.Value> = { mode: "update", state: result.state, stage: result.stage, reason: result.reason, remedy: result.remedy, from: result.from, to: result.to, road: result.road, signature: result.signature, receiptPath: textOrNull(result.receiptPath) }
     return emitJson(out, result.state == "updated" || (result.state == "no-update" && result.check != null && (result.check.state == "current" || result.check.state == "no-releases")) ? 0 : 1)
@@ -201,7 +212,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
       const shimLine = shim == null ? "" : shim.state == "refused-foreign" ? `\n  stable command NOT refreshed: ${shim.note}` : shim.state == "written" ? `\n  stable command refreshed: ${shim.path}` : ""
       const prunedLine = result.pruned.length > 0 ? `\n  removed older versions: ${result.pruned.join(", ")}` : ""
       const leftLine = result.left.length > 0 ? `\n  older versions not removed whole (a file in them is still in use, or could not be deleted; the next update tries again): ${result.left.join(", ")}` : ""
-      return ok(`updated: ${result.from} \u{2192} ${result.to} (${channelTransport.describeChannelRoad(result.road)})\n  signature: ${result.signature}${result.unsignedOverride ? " (accepted by explicit --allow-unsigned)" : ""}\n  ${result.previousKept ? `previous version kept \u{2014} \`${cli()} update --rollback\` returns to it` : "no earlier version was installed, so there is nothing to roll back to"}${prunedLine}${leftLine}${shimLine}\n${OPEN_WINDOWS_LINE}`)
+      return ok(`updated: ${result.from} \u{2192} ${result.to} (${channelTransport.describeChannelRoad(result.road)})\n  signature: ${result.signature}${result.unsignedOverride ? " (accepted by explicit --allow-unsigned)" : ""}\n  ${result.previousKept ? `previous version kept \u{2014} \`${cli()} update --rollback\` returns to it` : "no earlier version was installed, so there is nothing to roll back to"}${prunedLine}${leftLine}${shimLine}${shellCommand == null ? "" : shellCommandWords(installPath.commandOnPathWarning(roots, shellCommand, "the updated one"))}${daemonLine}\n${OPEN_WINDOWS_LINE}`)
     }
     case "no-update": {
       const found = result.check
@@ -210,7 +221,7 @@ function update(check: bool, status: bool, rollback: bool, allowUnsigned: bool, 
       }
       switch (found.state) {
         case "current":
-          return ok(`Mercury is current: ${found.installed} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road)})`)
+          return ok(`Mercury is current: ${found.installed} (channel: ${found.channelRepo}, ${channelTransport.describeChannelRoad(found.road)})${shellCommand == null ? "" : shellCommandWords(installPath.commandOnPathWarning(roots, shellCommand))}${daemonLine}`)
         case "no-releases":
           return ok(`no releases found on ${found.channelRepo} (${channelTransport.describeChannelRoad(found.road)}); installed: ${found.installed}`)
         case "access-unavailable":
