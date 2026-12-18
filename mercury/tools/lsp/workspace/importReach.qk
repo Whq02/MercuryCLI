@@ -1,0 +1,889 @@
+const SCAN_LIMIT = 8000
+const PARSE_LIMIT = 4000
+const WAVE = 64
+const SOURCES = regex.compile("\\.(?:[cm]?[jt]sx?|pyi?)$", "")
+const SCRIPTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".d.ts"]
+const OUTPUTS = ["dist", "build", "lib", "out", "esm", "cjs", "es", "types"]
+const GRAMMARS = ["javascript", "typescript", "tsx", "python"]
+const ENTRY_FIELDS = ["source", "module", "main", "types", "typings"]
+const SCRIPT_IMPORT = regex.compile("(?:\\bfrom\\s*|\\bimport\\s*|\\b(?:require(?:\\s*\\.\\s*resolve)?|import|requireActual|importActual)\\s*\\(\\s*)(['\"`])([^'\"`\\n$\\\\]+)\\1", "g")
+const SCRIPT_CALL = regex.compile("^(?:require(?:\\.resolve)?|import|[\\w$.]+\\.(?:requireActual|importActual))$", "")
+const PYTHON_IMPORT = regex.compile("(?:^|[;:])[ \\t]*(?:from[ \\t]+(\\.*[\\w.]*)[ \\t]+import[ \\t]*(\\([^)]*\\)|[^\\n;]*)|import[ \\t]+([^\\n;]+))", "gm")
+const LINE_JOIN = regex.compile("\\\\\\r?\\n", "g")
+const HASH_COMMENT = regex.compile("#[^\\n]*", "g")
+const PARENS = regex.compile("[()]", "g")
+const BLANKS = regex.compile("\\s+", "")
+const DOTTED_NAME = regex.compile("^[\\w.]+$", "")
+const ESCAPE_CODE = regex.compile("^\\\\(?:u\\{([0-9a-fA-F]+)\\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))$", "")
+const IMPORT_WORD = regex.compile("\\b(?:require|import|export|requireActual|importActual)\\b", "")
+const PYTHON_IMPORT_WORD = regex.compile("\\bimport\\b", "")
+const TYPE_CHECKING = regex.compile("^(?:typing\\.)?TYPE_CHECKING$", "")
+const SCRIPT_EXTENSION = regex.compile("(?:\\.d)?\\.[cm]?[jt]sx?$", "")
+const PACKAGE_NAME = regex.compile("^((?:@[^/]+/)?[^/]+)(?:/(.*))?$", "")
+const QUERY = regex.compile("[?#].*$", "")
+const SCHEMED = regex.compile("^(?:/|[a-z]+:)", "")
+const LEADING_DOTS = regex.compile("^\\.*", "")
+const NO_STAR = 1099511627776
+
+type Resolved = { files: string[], unit: int }
+
+type AliasRow = { pattern: string, targets: string[] }
+
+type Aliases = { base: string | null, rows: AliasRow[] }
+
+type Resolver = {
+  known: Set<string>,
+  packages: Map<string, int[]>,
+  manifests: Map<int, Map<string, json.Value>>,
+  settings: Map<string, Map<string, json.Value>>,
+  configs: Map<string, Aliases>,
+  answers: Map<string, Resolved>
+}
+
+type Hop = { to: string, unit: int }
+
+type Fact = { read: bool, files: Set<string>, units: Set<int> }
+
+type Link = { files: string[], unit: string }
+
+type Reach = {
+  resolver: Resolver,
+  declared: Set<string>,
+  importers: Map<string, string[]>,
+  dependents: Map<int, string[]>,
+  unread: Set<string>,
+  queued: int,
+  facts: Map<string, Fact>,
+  unparsed: Set<string>,
+  cut: bool,
+  origin: Set<string>,
+  packages: int[],
+  refuted: Set<string>,
+  hops: Map<string, Hop>,
+  grown: bool
+}
+
+function unique(items: string[]): string[] {
+  let out: string[] = []
+  let seen: Set<string> = new Set()
+  for (const item of items) {
+    if (!seen.has(item)) {
+      seen.add(item)
+      out.push(item)
+    }
+  }
+  return out
+}
+
+function pythonNames(list: string): string[] {
+  let out: string[] = []
+  for (const item of regex.replace(PARENS, regex.replace(HASH_COMMENT, list, ""), "").split(",")) {
+    const name = regex.split(BLANKS, item.trim())[0] ?? ""
+    if (regex.test(DOTTED_NAME, name)) {
+      out.push(name)
+    }
+  }
+  return out
+}
+
+function pythonSpecifiers(text: string): string[] {
+  const joined = regex.replace(LINE_JOIN, text, " ")
+  let found: string[] = []
+  for (const m of regex.all(PYTHON_IMPORT, joined)) {
+    const plain = regex.group(m, joined, 3)
+    const from = regex.group(m, joined, 1) ?? ""
+    if (plain != null) {
+      found = found.concat(pythonNames(plain))
+    } else if (from != "") {
+      found.push(from)
+      for (const name of pythonNames(regex.group(m, joined, 2) ?? "")) {
+        found.push(`${from}${from.endsWith(".") ? "" : "."}${name}`)
+      }
+    }
+  }
+  return found
+}
+
+function likelyImports(file: string, text: string): string[] uses files {
+  if (workspaceGraph.family(file) == "python") {
+    return pythonSpecifiers(text)
+  }
+  let found: string[] = []
+  for (const m of regex.all(SCRIPT_IMPORT, text)) {
+    found.push(regex.group(m, text, 2) ?? "")
+  }
+  return found
+}
+
+function unescaped(text: string): string {
+  const code = regex.find(ESCAPE_CODE, text, 0)
+  if (code != null) {
+    const digits = regex.group(code, text, 1) ?? regex.group(code, text, 2) ?? regex.group(code, text, 3) ?? "0"
+    const point = parseInt(digits, 16) ?? 0
+    return point > 1114111 ? "\u{FFFD}" : fromCodePoint(point)
+  }
+  return match (text.slice(1, 2)) {
+    "n" => "\n",
+    "t" => "\t",
+    "r" => "\r",
+    "b" => "\x08",
+    "f" => "\x0c",
+    "v" => "\x0b",
+    _ => text.slice(1)
+  }
+}
+
+function nodeText(tree: treesitter.Tree, i: int): string {
+  return workspaceSyntax.nodeText(tree, i)
+}
+
+function namedKids(tree: treesitter.Tree, i: int): int[] {
+  return workspaceSyntax.namedKids(tree, i)
+}
+
+function quoted(tree: treesitter.Tree, i: int): string | null {
+  if (i < 0) {
+    return null
+  }
+  if (tree.nodes[i].type == "template_string") {
+    const text = nodeText(tree, i)
+    return text.includes("${") ? null : text.slice(1, text.length - 1)
+  }
+  if (tree.nodes[i].type != "string") {
+    return null
+  }
+  let out = ""
+  for (const part of namedKids(tree, i)) {
+    out += tree.nodes[part].type == "escape_sequence" ? unescaped(nodeText(tree, part)) : nodeText(tree, part)
+  }
+  return out
+}
+
+function firstOfType(tree: treesitter.Tree, i: int, type: string): int {
+  for (const child of namedKids(tree, i)) {
+    if (tree.nodes[child].type == type) {
+      return child
+    }
+  }
+  return -1
+}
+
+function scriptImports(tree: treesitter.Tree, i: int, mut found: string[]) {
+  const node = tree.nodes[i]
+  if (node.type == "ERROR") {
+    return
+  }
+  if (!node.error && (node.type == "import_statement" || node.type == "export_statement")) {
+    let marks: string[] = []
+    for (const child of node.children) {
+      if (!tree.nodes[child].named) {
+        marks.push(tree.nodes[child].type)
+      }
+    }
+    let source = -1
+    if (node.type == "import_statement" || marks.includes("from")) {
+      source = firstOfType(tree, i, "string")
+      if (source < 0) {
+        const clause = firstOfType(tree, i, "import_require_clause")
+        source = clause < 0 ? -1 : firstOfType(tree, clause, "string")
+      }
+    }
+    const name = quoted(tree, source)
+    if (name != null) {
+      if (!marks.includes("type")) {
+        found.push(name)
+      }
+      return
+    }
+  }
+  if (!node.error && node.type == "call_expression") {
+    const kids = namedKids(tree, i)
+    if (kids.length > 0 && regex.test(SCRIPT_CALL, nodeText(tree, kids[0]))) {
+      const args = kids.length > 1 ? namedKids(tree, kids[1]) : []
+      const name = quoted(tree, args[0] ?? -1)
+      if (name != null) {
+        found.push(name)
+      }
+    }
+  }
+  for (const child of namedKids(tree, i)) {
+    if (regex.test(IMPORT_WORD, nodeText(tree, child))) {
+      scriptImports(tree, child, found)
+    }
+  }
+}
+
+function pythonImports(tree: treesitter.Tree, i: int, mut found: string[]) {
+  const node = tree.nodes[i]
+  if (node.type == "ERROR") {
+    return
+  }
+  if (node.type == "import_statement" || node.type == "import_from_statement") {
+    if (!node.error) {
+      for (const name of pythonSpecifiers(nodeText(tree, i))) {
+        found.push(name)
+      }
+    }
+    return
+  }
+  const kids = namedKids(tree, i)
+  const typing = node.type == "if_statement" && kids.length > 0 && regex.test(TYPE_CHECKING, nodeText(tree, kids[0]))
+  for (let index = 0; index < kids.length; index += 1) {
+    if (!(typing && index == 1) && regex.test(PYTHON_IMPORT_WORD, nodeText(tree, kids[index]))) {
+      pythonImports(tree, kids[index], found)
+    }
+  }
+}
+
+function importsOf(file: string, text: string): string[] | null {
+  const language = grammarFacility.languageForFile(file)
+  if (language == null || !GRAMMARS.includes(language.name)) {
+    return null
+  }
+  const tree = workspaceSyntax.tree(language, text)
+  if (tree == null) {
+    return null
+  }
+  let found: string[] = []
+  if (language.name == "python") {
+    pythonImports(tree, 0, found)
+  } else {
+    scriptImports(tree, 0, found)
+  }
+  return unique(found)
+}
+
+function starred(pattern: string, value: string): string | null {
+  const star = pattern.indexOf("*")
+  if (star < 0) {
+    return pattern == value ? "" : null
+  }
+  const tail = pattern.slice(star + 1)
+  return value.length >= pattern.length - 1 && value.startsWith(pattern.slice(0, star)) && value.endsWith(tail) ? value.slice(star, value.length - tail.length) : null
+}
+
+function leaves(value: json.Value): string[] {
+  if (value == null) {
+    return []
+  }
+  if (value.kind == "string") {
+    return [value.string]
+  }
+  let out: string[] = []
+  if (value.kind == "list") {
+    for (const item of value.list) {
+      out = out.concat(leaves(item))
+    }
+  }
+  if (value.kind == "map") {
+    for (const item of value.map.values()) {
+      out = out.concat(leaves(item))
+    }
+  }
+  return out
+}
+
+function entriesOf(value: json.Value): [string, json.Value][] {
+  let out: [string, json.Value][] = []
+  if (value != null && value.kind == "map") {
+    for (const [key, item] of value.map) {
+      out.push([key, item])
+    }
+  }
+  if (value != null && value.kind == "list") {
+    for (let i = 0; i < value.list.length; i += 1) {
+      out.push([String(i), value.list[i]])
+    }
+  }
+  return out
+}
+
+function mapped(map: json.Value, key: string): string[] {
+  let out: string[] = []
+  for (const [pattern, value] of entriesOf(map)) {
+    const middle = starred(pattern, key)
+    if (middle != null) {
+      for (const target of leaves(value)) {
+        out.push(target.split("*").join(middle))
+      }
+    }
+  }
+  return out
+}
+
+function entryTargets(data: Map<string, json.Value>, subpath: string): string[] {
+  const exported = data.get("exports") ?? null
+  let conditions = exported == null || exported.kind != "map"
+  if (exported != null && exported.kind == "map") {
+    for (const key of exported.map.keys()) {
+      if (!key.startsWith(".")) {
+        conditions = true
+      }
+    }
+  }
+  let wrapped: Map<string, json.Value> = new Map()
+  wrapped.set(".", exported)
+  const holder: json.Value = { kind: "map", map: wrapped }
+  const targets = mapped(conditions ? holder : exported, subpath != "" ? `./${subpath}` : ".")
+  if (subpath != "") {
+    return targets.concat([subpath])
+  }
+  let fields: string[] = []
+  for (const field of ENTRY_FIELDS) {
+    const value = data.get(field) ?? null
+    if (value != null && value.kind == "string") {
+      fields.push(value.string)
+    }
+  }
+  return targets.concat(fields, ["index"])
+}
+
+function emitted(extension: string): string[] {
+  return match (extension) {
+    ".js" => [".ts", ".tsx"],
+    ".jsx" => [".tsx"],
+    ".mjs" => [".mts"],
+    ".cjs" => [".cts"],
+    _ => []
+  }
+}
+
+function joined(base: string, parts: string[]): string uses files {
+  let path = base
+  for (const part of parts) {
+    if (part != "") {
+      path = paths.join(filesPath.style(), path, part)
+    }
+  }
+  return path
+}
+
+function resolver(graph: workspaceGraph.Graph): Resolver {
+  let packages: Map<string, int[]> = new Map()
+  for (const unit of graph.units) {
+    if (unit.kind == "node") {
+      let named = packages.get(unit.name) ?? []
+      named.push(unit.id)
+      packages.set(unit.name, named)
+    }
+  }
+  return { known: new Set(graph.files), packages, manifests: new Map(), settings: new Map(), configs: new Map(), answers: new Map() }
+}
+
+function script(r: Resolver, path: string): string | null uses files {
+  if (r.known.has(path)) {
+    return path
+  }
+  const style = filesPath.style()
+  const extension = paths.extname(style, path)
+  let names: string[] = []
+  for (const next of emitted(extension)) {
+    names.push(path.slice(0, path.length - extension.length) + next)
+  }
+  for (const suffix of SCRIPTS) {
+    names.push(path + suffix)
+  }
+  for (const suffix of SCRIPTS) {
+    names.push(paths.join(style, path, `index${suffix}`))
+  }
+  for (const name of names) {
+    if (r.known.has(name)) {
+      return name
+    }
+  }
+  return null
+}
+
+function place(r: Resolver, graph: workspaceGraph.Graph, unit: int, target: string): string | null uses files {
+  const style = filesPath.style()
+  const dir = graph.units[unit].dir
+  const path = paths.join(style, dir, target)
+  if (!workspaceFiles.inside(dir, path)) {
+    return null
+  }
+  const bare = regex.replace(SCRIPT_EXTENSION, path, "")
+  let parts = workspaceFiles.relativeKey(dir, bare).split("/")
+  while (parts.length > 1 && OUTPUTS.includes(parts[0])) {
+    parts = parts.slice(1)
+  }
+  return script(r, path) ?? script(r, bare) ?? script(r, joined(paths.join(style, dir, "src"), parts)) ?? script(r, joined(dir, parts))
+}
+
+function readJson(file: string, mut scope: workspaceScope.ReadScope): Map<string, json.Value> uses files, shell, random {
+  try {
+    return manifests.jsonManifest(workspaceFiles.readWorkspaceText(file, scope))
+  } catch (e: workspaceFiles.WorkspaceRead) {
+    return new Map()
+  } catch (e: manifests.InvalidManifest) {
+    return new Map()
+  }
+}
+
+function manifest(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, unit: int): Map<string, json.Value> uses files, shell, random {
+  const known = r.manifests.get(unit)
+  if (known != null) {
+    return known
+  }
+  const data = readJson(paths.join(filesPath.style(), graph.units[unit].dir, "package.json"), scope)
+  r.manifests.set(unit, data)
+  return data
+}
+
+function aliases(mut r: Resolver, mut scope: workspaceScope.ReadScope, file: string, depth: int): Aliases uses files, shell, random {
+  const id = `${depth}\n${file}`
+  const known = r.configs.get(id)
+  if (known != null) {
+    return known
+  }
+  const style = filesPath.style()
+  let data = r.settings.get(file) ?? new Map()
+  if (!r.settings.has(file)) {
+    data = readJson(file, scope)
+    r.settings.set(file, data)
+  }
+  let found: Aliases = { base: null, rows: [] }
+  const extended = data.get("extends") ?? null
+  let parents: json.Value[] = []
+  if (extended != null && extended.kind == "string") {
+    parents = [extended]
+  } else if (extended != null && extended.kind == "list") {
+    parents = extended.list
+  }
+  for (const parent of parents) {
+    if (parent == null || parent.kind != "string" || !parent.string.startsWith(".") || depth > 4) {
+      continue
+    }
+    const named = parent.string
+    const inherited = aliases(r, scope, paths.join(style, paths.dirname(style, file), named.endsWith(".json") ? named : `${named}.json`), depth + 1)
+    found.base = inherited.base ?? found.base
+    if (inherited.rows.length > 0) {
+      found.rows = inherited.rows
+    }
+  }
+  const compiler = data.get("compilerOptions") ?? null
+  if (compiler != null && compiler.kind == "map") {
+    const baseUrl = compiler.map.get("baseUrl") ?? null
+    if (baseUrl != null && baseUrl.kind == "string") {
+      found.base = paths.join(style, paths.dirname(style, file), baseUrl.string)
+    }
+    const listed = compiler.map.get("paths") ?? null
+    if (listed != null && (listed.kind == "map" || listed.kind == "list")) {
+      const home = found.base ?? paths.dirname(style, file)
+      let rows: AliasRow[] = []
+      for (const [pattern, targets] of entriesOf(listed)) {
+        rows.push({ pattern, targets: leaves(targets).map(target => paths.join(style, home, target)) })
+      }
+      rows.sort((a, b) => prefixOf(b.pattern) - prefixOf(a.pattern))
+      found.rows = rows
+    }
+  }
+  r.configs.set(id, found)
+  return found
+}
+
+function prefixOf(pattern: string): int {
+  return pattern.includes("*") ? pattern.indexOf("*") : NO_STAR
+}
+
+function aliased(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, from: string, specifier: string): string[] uses files, shell, random {
+  let home = -1
+  for (const unit of graph.units) {
+    if (home < 0 && unit.kind == "node" && unit.configs.length > 0 && workspaceFiles.inside(unit.dir, from)) {
+      home = unit.id
+    }
+  }
+  if (home < 0) {
+    return []
+  }
+  for (const config of graph.units[home].configs) {
+    const found = aliases(r, scope, config, 0)
+    for (const row of found.rows) {
+      const middle = starred(row.pattern, specifier)
+      let files: string[] = []
+      if (middle != null) {
+        for (const target of row.targets) {
+          const star = target.indexOf("*")
+          const file = script(r, star < 0 ? target : target.slice(0, star) + middle + target.slice(star + 1))
+          if (file != null) {
+            files.push(file)
+          }
+        }
+      }
+      if (files.length > 0) {
+        return files
+      }
+    }
+    const base = found.base
+    if (base != null && base != "") {
+      const file = script(r, paths.join(filesPath.style(), base, specifier))
+      if (file != null) {
+        return [file]
+      }
+    }
+  }
+  return []
+}
+
+function pythonModule(r: Resolver, root: string, name: string): string[] | null uses files {
+  const style = filesPath.style()
+  let files: string[] = []
+  let path = root
+  for (const part of name.split(".")) {
+    const parent = paths.join(style, path, "__init__.py")
+    if (path != root && r.known.has(parent)) {
+      files.push(parent)
+    }
+    path = part == "" ? path : paths.join(style, path, part)
+  }
+  for (const candidate of [`${path}.py`, paths.join(style, path, "__init__.py"), `${path}.pyi`, paths.join(style, path, "__init__.pyi")]) {
+    if (r.known.has(candidate)) {
+      files.push(candidate)
+      return files
+    }
+  }
+  return null
+}
+
+function python(r: Resolver, graph: workspaceGraph.Graph, from: string, specifier: string): string[] uses files {
+  const style = filesPath.style()
+  const dots = regex.find(LEADING_DOTS, specifier, 0)?.end ?? 0
+  const name = specifier.slice(dots)
+  if (dots > 0) {
+    let base = paths.dirname(style, from)
+    for (let level = 1; level < dots; level += 1) {
+      base = paths.dirname(style, base)
+    }
+    const init = paths.join(style, base, "__init__.py")
+    if (name != "") {
+      return pythonModule(r, base, name) ?? []
+    }
+    return r.known.has(init) ? [init] : []
+  }
+  let home = paths.dirname(style, from)
+  while (home != graph.root && workspaceFiles.inside(graph.root, home) && r.known.has(paths.join(style, home, "__init__.py"))) {
+    home = paths.dirname(style, home)
+  }
+  let near: int[] = []
+  let far: int[] = []
+  for (const unit of graph.units) {
+    if (unit.kind == "python") {
+      if (workspaceFiles.inside(unit.dir, from)) {
+        near.push(unit.id)
+      } else {
+        far.push(unit.id)
+      }
+    }
+  }
+  let roots = [home]
+  for (const unit of near.concat(far)) {
+    roots.push(paths.join(style, graph.units[unit].dir, "src"))
+    roots.push(graph.units[unit].dir)
+  }
+  roots.push(paths.join(style, graph.root, "src"))
+  roots.push(graph.root)
+  for (const root of unique(roots)) {
+    const files = pythonModule(r, root, name)
+    if (files != null) {
+      return files
+    }
+  }
+  return []
+}
+
+function named(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, name: string): Resolved uses files, shell, random {
+  const parts = regex.find(PACKAGE_NAME, name, 0)
+  const owner = parts == null ? "" : regex.group(parts, name, 1) ?? ""
+  const subpath = parts == null ? "" : regex.group(parts, name, 2) ?? ""
+  const units = r.packages.get(owner) ?? []
+  if (units.length == 0) {
+    return { files: [], unit: -1 }
+  }
+  let files: string[] = []
+  for (const unit of units) {
+    for (const target of entryTargets(manifest(r, graph, scope, unit), subpath)) {
+      const file = place(r, graph, unit, target)
+      if (file != null) {
+        files.push(file)
+      }
+    }
+  }
+  return { files: unique(files), unit: units[0] }
+}
+
+function internal(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, from: string, name: string): Resolved uses files, shell, random {
+  let home = -1
+  for (const unit of graph.units) {
+    if (home < 0 && unit.kind == "node" && r.known.has(paths.join(filesPath.style(), unit.dir, "package.json")) && workspaceFiles.inside(unit.dir, from)) {
+      home = unit.id
+    }
+  }
+  if (home < 0) {
+    return { files: [], unit: -1 }
+  }
+  const targets = mapped(manifest(r, graph, scope, home).get("imports") ?? null, name)
+  let files: string[] = []
+  for (const target of targets) {
+    if (target.startsWith(".")) {
+      const file = place(r, graph, home, target)
+      if (file != null) {
+        files.push(file)
+      }
+    }
+  }
+  let unit = -1
+  for (const target of targets) {
+    if (!target.startsWith(".")) {
+      const row = named(r, graph, scope, target)
+      if (unit < 0 && row.unit >= 0) {
+        unit = row.unit
+      }
+      files = files.concat(row.files)
+    }
+  }
+  return { files: unique(files), unit }
+}
+
+function resolveImport(mut r: Resolver, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, from: string, specifier: string): Resolved uses files, shell, random {
+  const style = filesPath.style()
+  const kind = workspaceGraph.family(from)
+  const id = `${kind}\n${paths.dirname(style, from)}\n${specifier}`
+  const known = r.answers.get(id)
+  if (known != null) {
+    return known
+  }
+  let found: Resolved = { files: [], unit: -1 }
+  if (kind == "python") {
+    found = { files: python(r, graph, from, specifier), unit: -1 }
+  } else if (specifier.startsWith("#")) {
+    found = internal(r, graph, scope, from, specifier)
+  } else {
+    const name = regex.replace(QUERY, specifier, "")
+    if (name.startsWith(".")) {
+      const file = script(r, paths.join(style, paths.dirname(style, from), name))
+      found = { files: file != null ? [file] : [], unit: -1 }
+    } else if (!regex.test(SCHEMED, name)) {
+      const files = aliased(r, graph, scope, from, name)
+      found = files.length > 0 ? { files, unit: -1 } : named(r, graph, scope, name)
+    }
+  }
+  r.answers.set(id, found)
+  return found
+}
+
+function conftests(reach: Reach, graph: workspaceGraph.Graph, file: string): string[] uses files {
+  if (!file.endsWith(".py") || !reach.declared.has(file)) {
+    return []
+  }
+  const style = filesPath.style()
+  const owner = workspaceGraph.firstOwner(graph, file)
+  const top = owner >= 0 ? graph.units[owner].dir : graph.root
+  let found: string[] = []
+  let dir = paths.dirname(style, file)
+  while (workspaceFiles.inside(top, dir)) {
+    const conftest = paths.join(style, dir, "conftest.py")
+    if (reach.resolver.known.has(conftest)) {
+      found.push(conftest)
+    }
+    if (dir == top) {
+      break
+    }
+    dir = paths.dirname(style, dir)
+  }
+  return found
+}
+
+function importReach(graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, starts: string[], seeds: string[], declared: Set<string>): Reach uses files, shell, random {
+  let reach: Reach = {
+    resolver: resolver(graph),
+    declared,
+    importers: new Map(),
+    dependents: new Map(),
+    unread: new Set(),
+    queued: 0,
+    facts: new Map(),
+    unparsed: new Set(),
+    cut: false,
+    origin: new Set(seeds),
+    packages: workspaceGraph.dependants(graph, workspaceGraph.ownersOfAll(graph, seeds)),
+    refuted: new Set(),
+    hops: new Map(),
+    grown: false
+  }
+  let queue = unique(starts)
+  let queued: Set<string> = new Set(queue)
+  let at = 0
+  while (at < math.min(queue.length, SCAN_LIMIT)) {
+    const wave = queue.slice(at, math.min(at + WAVE, SCAN_LIMIT))
+    at += wave.length
+    let reached: string[] = []
+    for (const file of wave) {
+      reached = reached.concat(scan(reach, graph, scope, file))
+    }
+    for (const target of reached) {
+      if (queued.has(target) || !regex.test(SOURCES, target)) {
+        continue
+      }
+      queued.add(target)
+      queue.push(target)
+    }
+  }
+  reach.queued = queue.length
+  for (const key of reach.importers.keys()) {
+    reach.importers.set(key, (reach.importers.get(key) ?? []).sorted())
+  }
+  for (const key of reach.dependents.keys()) {
+    reach.dependents.set(key, (reach.dependents.get(key) ?? []).sorted())
+  }
+  return reach
+}
+
+function scan(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): string[] uses files, shell, random {
+  const text = workspaceFiles.readWorkspaceText(file, scope) catch {
+    reach.unread.add(file)
+    return []
+  }
+  let found: Resolved[] = []
+  for (const specifier of unique(likelyImports(file, text))) {
+    found.push(resolveImport(reach.resolver, graph, scope, file, specifier))
+  }
+  let units: int[] = []
+  for (const row of found) {
+    if (row.unit >= 0 && row.files.length == 0 && !units.includes(row.unit)) {
+      units.push(row.unit)
+    }
+  }
+  for (const unit of units) {
+    let callers = reach.dependents.get(unit) ?? []
+    callers.push(file)
+    reach.dependents.set(unit, callers)
+  }
+  let all: string[] = []
+  for (const row of found) {
+    all = all.concat(row.files)
+  }
+  const targets = unique(all.concat(conftests(reach, graph, file))).filter(target => target != file)
+  for (const target of targets) {
+    let callers = reach.importers.get(target) ?? []
+    callers.push(file)
+    reach.importers.set(target, callers)
+  }
+  return targets
+}
+
+function confirmed(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): Fact uses files, shell, random {
+  const known = reach.facts.get(file)
+  if (known != null) {
+    return known
+  }
+  let fact: Fact = { read: false, files: new Set(), units: new Set() }
+  if (reach.facts.size > PARSE_LIMIT) {
+    reach.cut = true
+  } else {
+    try {
+      const specifiers = importsOf(file, workspaceFiles.readWorkspaceText(file, scope))
+      if (specifiers == null) {
+        reach.unparsed.add(file)
+      } else {
+        fact.read = true
+        for (const specifier of specifiers) {
+          const row = resolveImport(reach.resolver, graph, scope, file, specifier)
+          for (const target of row.files) {
+            fact.files.add(target)
+          }
+          if (row.unit >= 0 && row.files.length == 0) {
+            fact.units.add(row.unit)
+          }
+        }
+        for (const target of conftests(reach, graph, file)) {
+          fact.files.add(target)
+        }
+      }
+    } catch (e: workspaceFiles.WorkspaceRead) {
+      reach.unparsed.add(file)
+    }
+  }
+  reach.facts.set(file, fact)
+  return fact
+}
+
+function edge(graph: workspaceGraph.Graph, caller: string, hop: Hop): string {
+  return `${caller}\n${hop.unit >= 0 ? graph.units[hop.unit].dir : hop.to}`
+}
+
+function grow(reach: Reach, graph: workspaceGraph.Graph): Map<string, Hop> {
+  let next: Map<string, Hop> = new Map()
+  let order: string[] = [...reach.origin]
+  function visit(caller: string, hop: Hop) {
+    if (reach.origin.has(caller) || next.has(caller) || reach.refuted.has(caller) || reach.refuted.has(edge(graph, caller, hop))) {
+      return
+    }
+    next.set(caller, hop)
+    order.push(caller)
+  }
+  function imported() {
+    for (let at = 0; at < order.length; at += 1) {
+      const target = order[at]
+      for (const caller of reach.importers.get(target) ?? []) {
+        visit(caller, { to: target, unit: -1 })
+      }
+    }
+  }
+  imported()
+  for (const unit of reach.packages) {
+    for (const caller of reach.dependents.get(unit) ?? []) {
+      visit(caller, { to: "", unit })
+    }
+  }
+  imported()
+  return next
+}
+
+function link(mut reach: Reach, graph: workspaceGraph.Graph, mut scope: workspaceScope.ReadScope, file: string): Link | null uses files, shell, random {
+  while (true) {
+    if (!reach.grown) {
+      reach.hops = grow(reach, graph)
+      reach.grown = true
+    }
+    if (!reach.origin.has(file) && !reach.hops.has(file)) {
+      return null
+    }
+    let found: Link = { files: [file], unit: "" }
+    let hop = reach.hops.get(file)
+    while (hop != null) {
+      const at = found.files[found.files.length - 1]
+      const real = confirmed(reach, graph, scope, at)
+      const holds = real.read && (hop.unit >= 0 ? real.units.has(hop.unit) : real.files.has(hop.to))
+      if (!holds) {
+        reach.refuted.add(real.read ? edge(graph, at, hop) : at)
+        reach.grown = false
+        break
+      }
+      if (hop.unit >= 0) {
+        found.unit = graph.units[hop.unit].name
+        hop = null
+      } else {
+        found.files.push(hop.to)
+        hop = reach.hops.get(hop.to)
+      }
+    }
+    if (hop == null) {
+      return found
+    }
+  }
+  return null
+}
+
+function gaps(reach: Reach, graph: workspaceGraph.Graph): string[] uses files {
+  let out: string[] = []
+  if (reach.queued > SCAN_LIMIT) {
+    out.push(prompts.impactImportsScanCut(SCAN_LIMIT, reach.queued - SCAN_LIMIT))
+  }
+  if (reach.unparsed.size > 0) {
+    const shown = [...reach.unparsed].sorted().slice(0, 3).map(file => workspaceFiles.relativeKey(graph.root, file))
+    out.push(prompts.impactImportsUnparsed(reach.unparsed.size, `${shown.join(", ")}${reach.unparsed.size > 3 ? ", \u{2026}" : ""}`))
+  }
+  if (reach.cut) {
+    out.push(prompts.impactImportChainsCut(PARSE_LIMIT))
+  }
+  return out
+}
