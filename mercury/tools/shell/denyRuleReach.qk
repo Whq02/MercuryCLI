@@ -695,15 +695,15 @@ const ENV_FILES = regex.compile("(?:^|[\\s;&|(])(?:export\\s+)?ENV=(\"[^\"]*\"|'
 const QUOTED_WHOLE = regex.compile("^([\"'])([\\s\\S]*)\\1\$", "")
 
 type DenyRuleReachPorts = {
-  judge: (command: string, cwd: string, budget: ReachBudget) => DenyRuleReach uses files, shell, clock, random, screen fails shell.NotStarted,
-  bashDenyRule: (candidate: string) => permissions.PermissionRule | null uses files, shell fails shell.NotStarted,
-  estate: ((path: string) => bool uses files, shell fails shell.NotStarted) | null,
-  readOnly: ((command: string, cwd: string) => bool uses files, shell, clock, random, screen fails shell.NotStarted) | null
+  judge: (command: string, cwd: string, budget: ReachBudget) => DenyRuleReach uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied,
+  bashDenyRule: (candidate: string) => permissions.PermissionRule | null uses files, shell, random fails shell.NotStarted,
+  estate: ((path: string) => bool uses files, shell fails shell.NotStarted | files.Denied) | null,
+  readOnly: ((command: string, cwd: string) => bool uses files, shell, clock, random, screen fails shell.NotStarted | files.Denied) | null
 }
 
 type Reach = {
   context: permissions.ToolPermissionContext,
-  estate: ((path: string) => bool uses files, shell fails shell.NotStarted) | null,
+  estate: ((path: string) => bool uses files, shell fails shell.NotStarted | files.Denied) | null,
   kinds: string[],
   anyRule: permissions.PermissionRule | null,
   fileRule: permissions.PermissionRule | null,
@@ -1303,7 +1303,9 @@ function denyRuleReach(command: string, cwd: string, seat: string, context: perm
   if (bashRules.length == 0 && fileRules.length == 0 && ports.estate == null) {
     return { denied: null, hidden: null, unread: null, budget: held }
   }
-  return reachOf(command, cwd, seat, context, ports, depth, held, bashRules, fileRules)
+  return reachOf(command, cwd, seat, context, ports, depth, held, bashRules, fileRules) catch {
+    return hiddenBy(bashRules.length > 0 ? bashRules[0] : (fileRules.length > 0 ? fileRules[0] : null), "the reading of it failed", held)
+  }
 }
 
 function reachOf(command: string, cwd: string, seat: string, context: permissions.ToolPermissionContext, ports: DenyRuleReachPorts, depth: int, given: ReachBudget, bashRules: permissions.PermissionRule[], fileRules: permissions.PermissionRule[]): DenyRuleReach uses files, shell, clock, random, screen {

@@ -1,0 +1,29 @@
+const IMPLEMENT_MODE_COMMANDS = ["mkdir", "touch", "rm", "rmdir", "mv", "cp", "sed"]
+
+function checkPermissionMode(input: bashPermissions.BashInput, context: permissions.ToolPermissionContext): permissions.PermissionResult uses files, shell, random {
+  const parsed = bashAst.preparedSecurityParse(input.command)
+  if (parsed.kind == "simple" && parsed.commands.length > 0) {
+    const resolved = shellExec.resolveShellCwd(input.cwd, input.seat)
+    if (parsed.commands.every(simple => ownGround.ownGroundCommand(simple, resolved))) {
+      return { behavior: "allow", message: "", updatedInput: bashPermissions.inputJson(input), decisionReason: { type: "other", reason: "the run's own ground" } }
+    }
+  }
+  if (permissionMode.modeBypassesPermissions(context.mode)) {
+    return { behavior: "passthrough", message: "Bypass-posture mode handles this command." }
+  }
+  if (context.mode == "dontAsk") {
+    return { behavior: "passthrough", message: "Never-ask mode handles this command." }
+  }
+  if (parsed.kind != "simple") {
+    return { behavior: "passthrough", message: "The command has no proven mode handling." }
+  }
+  for (const simple of parsed.commands) {
+    if (simple.argv.length == 0 || simple.argv[0] == "") {
+      return { behavior: "passthrough", message: "No command to evaluate for mode auto-allow." }
+    }
+    if (context.mode == "implement" && IMPLEMENT_MODE_COMMANDS.includes(simple.argv[0])) {
+      return { behavior: "allow", message: "", updatedInput: bashPermissions.givenOf(simple.text, null), decisionReason: { type: "mode", mode: "implement" } }
+    }
+  }
+  return { behavior: "passthrough", message: "No mode handling was required." }
+}

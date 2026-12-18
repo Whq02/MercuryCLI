@@ -420,3 +420,6 @@ src/tools/transaction/TransactionTool.ts -> mercury/tools/transaction/Transactio
 src/tools/transaction/call.ts -> mercury/tools/transaction/TransactionTool.qk
 src/tools/kit/meta/transaction.ts -> mercury/tools/transaction/TransactionTool.qk
 src/tools/kit/names/transaction.ts -> mercury/tools/transaction/TransactionTool.qk
+src/tools/shell/modeValidation.ts -> mercury/tools/shell/modeValidation.qk
+src/tools/shell/compoundCommandPermissions.ts -> mercury/tools/shell/compoundCommandPermissions.qk (the check of each segment takes the segment's text)
+src/tools/shell/bashPermissions.ts -> mercury/tools/shell/bashPermissions.qk (BashInput carries the tool's input as given and the seat whose folder the command runs in, and an allow hands the input back as JSON; startedCommandVerdict takes the permission context itself; the lease gate waits on leaseTargets, which is not ported yet)
