@@ -113,6 +113,12 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
     if (owner == "float" && name == "of") {
       return apply(t, b, s, id, "float.of", [typekey.INT], builtin.OF, typekey.FLOAT)
     }
+    if ((owner == "Object" || owner == "Number" || owner == "Array" || owner == "Math" || owner == "math") && bindings.found(b, syntax.named(s.module, owner)) < 0) {
+      const made = global(t, b, s, id, owner, name, expected)
+      if (made != 0) {
+        return made
+      }
+    }
     const word = bindings.receiver(t, b, s.module, receiver)
     if (word != owner) {
       ast.rename(t, receiver, word)
@@ -530,6 +536,7 @@ function spelled(t: schema.Tree, ty: int, name: string, count: int): string {
       case "repeat": return count == 1 ? "times" : ""
       case "substring": return count == 2 ? name : count == 1 ? "rest" : ""
       case "toString": return count == 0 ? "shown" : ""
+      case "localeCompare": return count == 1 ? name : ""
     }
     return ""
   }
@@ -553,6 +560,68 @@ function spelled(t: schema.Tree, ty: int, name: string, count: int): string {
     }
   }
   return ""
+}
+
+function global(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, owner: string, name: string, expected: int): int {
+  const args = ast.tail(t, id, 1)
+  const tok = t.nodes[id].tok
+  if (owner == "Object" && (name == "entries" || name == "values") && args.length == 1) {
+    t.nodes[id].kids = [ast.add(t, tag.MEMBER, name, tok, [args[0]])]
+    return calls.infer(t, b, s, id, expected)
+  }
+  if (owner == "Number" && (name == "parseFloat" || name == "parseInt")) {
+    let kids = [ast.add(t, tag.NAME, name, tok, t.emptyKids)]
+    for (const arg of args) {
+      kids.push(arg)
+    }
+    t.nodes[id].kids = kids
+    return calls.infer(t, b, s, id, expected)
+  }
+  if (owner == "Number" && (name == "isInteger" || name == "isFinite") && args.length == 1) {
+    if (expressions.infer(t, b, s, args[0], 0) == typekey.INT) {
+      t.nodes[id].tag = tag.BOOL_LIT
+      t.nodes[id].text = "true"
+      t.nodes[id].kids = t.emptyKids
+      return typekey.BOOL
+    }
+    t.nodes[id].kids = [ast.add(t, tag.MEMBER, name == "isInteger" ? "integral" : "finite", tok, [ast.add(t, tag.NAME, "spelt", tok, t.emptyKids)]), args[0]]
+    bindings.note(t, b)
+    return calls.infer(t, b, s, id, expected)
+  }
+  if (owner == "Array" && name == "from" && (args.length == 1 || args.length == 2)) {
+    const first = args[0]
+    const counted = t.nodes[first].tag == tag.RECORD_LIT && t.nodes[first].kids.length == 1 && t.nodes[t.nodes[first].kids[0]].text == "length"
+    if (counted && args.length == 1) {
+      return 0
+    }
+    const list = counted ? ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.NAME, "range", tok, t.emptyKids), t.nodes[t.nodes[first].kids[0]].kids[0]]) : first
+    t.nodes[id].kids = args.length == 2 ? [ast.add(t, tag.MEMBER, "map", tok, [list]), args[1]] : [ast.add(t, tag.MEMBER, "slice", tok, [list])]
+    return calls.infer(t, b, s, id, expected)
+  }
+  let spread = false
+  for (const arg of args) {
+    spread = spread || t.nodes[arg].tag == tag.ENTRY
+  }
+  if ((owner == "Math" || owner == "math") && (name == "max" || name == "min") && (spread || args.length > 2)) {
+    let folded = -1
+    for (const arg of args) {
+      let value = arg
+      if (t.nodes[arg].tag == tag.ENTRY) {
+        const list = t.nodes[arg].kids[0]
+        const ty = expressions.infer(t, b, s, list, 0)
+        const real = t.forms[ty] == typekey.LIST && typekey.element(t, ty) == typekey.FLOAT
+        value = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, (name == "max" ? "most" : "least") + (real ? "Real" : ""), tok, [ast.add(t, tag.NAME, "spelt", tok, t.emptyKids)]), list])
+      }
+      folded = folded < 0 ? value : ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, name, tok, [ast.add(t, tag.NAME, "math", tok, t.emptyKids)]), folded, value])
+    }
+    if (folded < 0 || t.nodes[folded].tag != tag.CALL) {
+      return 0
+    }
+    t.nodes[id].kids = t.nodes[folded].kids
+    bindings.note(t, b)
+    return calls.infer(t, b, s, id, expected)
+  }
+  return 0
 }
 
 function lent(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, name: string, expected: int): int {
@@ -600,7 +669,6 @@ function texts(r: string, name: string): string {
     case "toLocaleLowerCase": return `${r}.toLowerCase()`
     case "toLocaleUpperCase": return `${r}.toUpperCase()`
     case "length": return `${r}.length, without ()`
-    case "localeCompare": return `${r} < other or ${r} > other, which compare bytes`
   }
   return ""
 }

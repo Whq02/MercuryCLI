@@ -280,6 +280,16 @@ function callee(t: schema.Tree, mut b: schema.Table, s: schema.Scope, call: int)
 function assign(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int) {
   const destination = t.nodes[id].kids[0]
   const op = t.nodes[id].text
+  if (op == "=" && t.nodes[destination].tag == tag.MEMBER && t.nodes[destination].text == "length" && t.forms[expressions.infer(t, b, s, t.nodes[destination].kids[0], 0)] == typekey.LIST) {
+    const tok = t.nodes[id].tok
+    const cut = ast.add(t, tag.CALL, "", tok, [ast.add(t, tag.MEMBER, "cut", tok, [ast.add(t, tag.NAME, "spelt", tok, t.emptyKids)]), t.nodes[destination].kids[0], t.nodes[id].kids[1]])
+    t.nodes[id].tag = tag.CALL_STMT
+    t.nodes[id].text = ""
+    t.nodes[id].kids = [cut]
+    bindings.note(t, b)
+    expressions.infer(t, b, s, cut, 0)
+    return
+  }
   const ty = place.reach(t, b, s, destination, true, op)
   let operand = ty
   if (t.forms[ty] == typekey.OPTIONAL) {

@@ -210,3 +210,94 @@ function spliced<T>(mut xs: T[], start: int, count: int, x: T): T[] {
   xs = [...xs.slice(0, from), x, ...xs.slice(from + size)]
   return gone
 }
+
+const RANKS = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 12, 16, 28, 38, 29, 27, 15, 17, 18, 24, 32, 9, 8, 14, 25, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 11, 10, 33, 34, 35, 13, 23, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 19, 26, 20, 31, 7, 30, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 21, 36, 22, 37, 0]
+
+function ranked(c: int): int {
+  return c >= 128 ? 1000 + c : RANKS[c]
+}
+
+function localeCompare(a: string, b: string): int {
+  let i = 0
+  let j = 0
+  let cased = 0
+  while (true) {
+    while (i < a.length && ranked(a.charCodeAt(i)) == 0) {
+      i += 1
+    }
+    while (j < b.length && ranked(b.charCodeAt(j)) == 0) {
+      j += 1
+    }
+    if (i >= a.length || j >= b.length) {
+      break
+    }
+    const x = a.charCodeAt(i)
+    const y = b.charCodeAt(j)
+    if (ranked(x) != ranked(y)) {
+      return ranked(x) < ranked(y) ? -1 : 1
+    }
+    if (cased == 0 && x != y) {
+      cased = x >= 65 && x <= 90 ? 1 : -1
+    }
+    i += 1
+    j += 1
+  }
+  if (i < a.length || j < b.length) {
+    return i < a.length ? 1 : -1
+  }
+  return cased
+}
+
+function most(xs: int[]): int {
+  let best = 1 << 63
+  for (const x of xs) {
+    if (x > best) {
+      best = x
+    }
+  }
+  return best
+}
+
+function least(xs: int[]): int {
+  let best = (1 << 63) - 1
+  for (const x of xs) {
+    if (x < best) {
+      best = x
+    }
+  }
+  return best
+}
+
+function mostReal(xs: float[]): float {
+  let best = 0 - infinity()
+  for (const x of xs) {
+    if (x > best) {
+      best = x
+    }
+  }
+  return best
+}
+
+function leastReal(xs: float[]): float {
+  let best = infinity()
+  for (const x of xs) {
+    if (x < best) {
+      best = x
+    }
+  }
+  return best
+}
+
+function infinity(): float {
+  const one: float = 1
+  const zero: float = 0
+  return one / zero
+}
+
+function finite(x: float): bool {
+  return x - x == 0.0
+}
+
+function integral(x: float): bool {
+  return x - x == 0.0 && (x >= 9007199254740992.0 || x <= 0.0 - 9007199254740992.0 || float.of(Math.trunc(x)) == x)
+}

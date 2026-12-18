@@ -454,9 +454,9 @@ function foreign(key: string): string {
     case "process": return `take arguments as main's parameters, read a variable with shell.env(name), and give the exit code as main's int result: there is no process`
     case "setTimeout":
     case "setInterval": return `wait with clock.sleep(ms) in a function that uses clock: there is no ${name}`
-    case "Object": return `take a map apart with for (const [key, value] of m), m.keys() or m.values(): Object gives only Object.keys`
-    case "Number": return `read text with parseInt(s), parseFloat(s) or Number(s): Number gives only Number.isNaN`
-    case "Array": return `copy a list with xs.slice(), or make one with repeat(x, n) or range(n): Array gives only Array.isArray`
+    case "Object": return `take a map apart with for (const [key, value] of m), m.keys() or m.values(): Object gives only Object.keys, Object.values and Object.entries`
+    case "Number": return `read text with parseInt(s), parseFloat(s) or Number(s): Number gives only Number.isNaN, Number.isInteger, Number.isFinite, Number.parseInt and Number.parseFloat`
+    case "Array": return `copy a list with xs.slice(), or make one with repeat(x, n) or range(n): Array gives only Array.isArray and Array.from`
     case "Error": return `declare a failure of your own, as in type Broken = { message: string }, and fail Broken { message }: there is no Error`
     case "Promise": return `spawn f(x) gives a Job<T>, and await gives its T; for Promise.all, spawn each call into a list of jobs and await each one: there is no Promise`
     case "object": return `name the type the value has, or json.Value for any JSON: there is no ${name}`
