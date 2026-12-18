@@ -327,7 +327,7 @@ function reconcileWatchesOnResume(history: dialog.Turn[], liveTaskIds: string[],
   const now = clock.now()
   const orphans = orphanedWatches(history, liveTaskIds, ledger, ended, now)
   for (const receipt of orphans) {
-    commandQueue.enqueuePendingNotification({ value: monitorCall.monitorNoticeBlock(receipt.taskId, receipt.description, deadWatchLine(receipt, reason), 1, ""), mode: "task-notification", priority: "next" }, now)
+    commandQueue.enqueuePendingNotification({ value: monitorCall.monitorNoticeBlock(receipt.taskId, receipt.description, deadWatchLine(receipt, reason), 1, ""), mode: "task-notification", priority: "next", ridesNextWords: true }, now)
   }
   return orphans
 }
@@ -342,7 +342,7 @@ function reconcileBackgroundShellsOnResume(history: dialog.Turn[], liveTaskIds: 
     lines.push(moreShellsLine(rest, reason))
   }
   for (const line of lines) {
-    commandQueue.enqueuePendingNotification({ value: text.wrapInSystemReminder(line), mode: "task-notification", priority: "next" }, now)
+    commandQueue.enqueuePendingNotification({ value: text.wrapInSystemReminder(line), mode: "task-notification", priority: "next", ridesNextWords: true }, now)
   }
   return orphans
 }
