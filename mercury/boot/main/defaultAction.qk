@@ -199,6 +199,15 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
     }
   }
   foldAtStart.recoverFoldsAtStart(filesCwd.getOriginalCwd())
+  const title = (commandLine.text(opts, "title") ?? "").trim()
+  if (request.message == null && (interactive || prompt == null)) {
+    const mode = commandLine.text(opts, "mode")
+    const posture = permissionDoor.toolPermissionContext()
+    bootBirthFacts.setBootBirthFacts({
+      ...bootBirthFacts.bootBirthFacts(), title: title == "" ? null : title, model: named ? processState.getEngineModelOverride() : null, effort: commandLine.text(opts, "effort"), permissionMode: posture.mode,
+      permissionModeTyped: mode != null && permissionMode.permissionModeFromString(mode) == posture.mode, bypassConsent: posture.isBypassPermissionsModeAvailable, runnerArgv: runnerArgv.runnerArgvFromBoot(debugLog.givenArgs())
+    })
+  }
   let chosen = resumed
   if (chosen == "" && prompt == null && request.message == null) {
     const landing = BootSplashScreen.BootSplashScreen()
@@ -236,7 +245,6 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
     screen.error("Cannot keep this session: no home folder is set.")
     return 1
   }
-  const title = (commandLine.text(opts, "title") ?? "").trim()
   if (title != "" && (transcriptReader.read(record) == null || !sessionListings.saveCustomTitle(record, title, clock.now()))) {
     return 1
   }
@@ -244,12 +252,6 @@ function session(request: main.Launch, prompt: string | null, named: bool, resum
     return 1
   }
   if (request.message == null && (interactive || prompt == null)) {
-    const mode = commandLine.text(opts, "mode")
-    const posture = permissionDoor.toolPermissionContext()
-    bootBirthFacts.setBootBirthFacts({
-      ...bootBirthFacts.bootBirthFacts(), title: title == "" ? null : title, model: named ? processState.getEngineModelOverride() : null, effort: commandLine.text(opts, "effort"), permissionMode: posture.mode,
-      permissionModeTyped: mode != null && permissionMode.permissionModeFromString(mode) == posture.mode, bypassConsent: posture.isBypassPermissionsModeAvailable, runnerArgv: runnerArgv.runnerArgvFromBoot(debugLog.givenArgs())
-    })
     const resumedId = chosen == "" ? null : transcriptsPaths.sessionIdOf(chosen)
     if (resumedId != null) {
       const back = hopIntoSession.focusResumedSession(resumedId, chosen, { title: title == "" ? null : title, permissionMode: null, model: null, effort: null, restart: false })
