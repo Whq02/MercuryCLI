@@ -86,6 +86,9 @@ function declaration(mut t: schema.Tree): int {
 
 function functionDecl(mut t: schema.Tree): int {
   const at = syntax.name(t)
+  if (t.error == "" && ((t.tokens[at] & 16777215) == lex.NONE || (t.tokens[at] & 16777215) == lex.NULL)) {
+    diag.bad(t, at, `rename ${syntax.at(t, at)}: ${syntax.at(t, at)} is the value null, so a call of it would call nothing`)
+  }
   let typeParams = generics(t)
   const params = fields(t, true)
   const written = syntax.eat(t, lex.COLON) ? t.cursor : -1
