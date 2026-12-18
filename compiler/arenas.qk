@@ -104,6 +104,7 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   const call = t.nodes[id].kids[0]
   if (t.nodes[id].target != RUNTIME) {
     emitexpr.value(t, b, p, call)
+    holds.keep(t, p, call)
     return
   }
   ilist.heap(p)
