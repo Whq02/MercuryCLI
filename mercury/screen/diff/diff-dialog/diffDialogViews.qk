@@ -34,7 +34,7 @@ function sourceStripOf(sources: diffSources.WorkspaceDiffSource[], columns: int,
 }
 
 function columnsOf(geometry: settingsPopup.SettingsPopupGeometry): int {
-  return geometry.inner + 4
+  return geometry.inner + 2
 }
 
 function bodyBudgetOf(geometry: settingsPopup.SettingsPopupGeometry): int {
@@ -76,6 +76,7 @@ function footerOf(model: DiffDialog.Model, now: DiffDialog.Seen): string {
       parts.push("o open")
     }
   }
+  parts.push("esc close")
   return parts.join(" \u{b7} ")
 }
 
@@ -169,7 +170,7 @@ function diffDialogViewOf(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, mo
   const budget = bodyBudgetOf(geometry)
   const wide = columns >= DiffDialog.SUMMARY_SIDE_BY_SIDE_MIN_COLS
   const innerWidth = max(40, columns - 6)
-  const summaryWidth = wide ? min(44, max(32, columns * 32 / 100)) : innerWidth
+  const summaryWidth = wide ? min(44, max(32, columns * 32 / 100)) : geometry.inner
   const listWidth = wide ? max(28, innerWidth - summaryWidth - 2) : innerWidth
   if (files.length == 0) {
     const message = emptyMessageOf(now)
@@ -178,7 +179,7 @@ function diffDialogViewOf(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, mo
       rows.push("")
     }
   } else if (model.viewMode == "list") {
-    let list = DiffFileList.DiffFileList(tok, files, now.selectedIndex, listRowsOf(geometry), listWidth)
+    let list = DiffFileList.DiffFileList(tok, files, now.selectedIndex, listRowsOf(geometry), listWidth, wide ? listWidth : geometry.inner)
     while (list.length < budget) {
       list.push("")
     }

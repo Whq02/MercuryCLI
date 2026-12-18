@@ -29,7 +29,7 @@ function fileStats(tok: mercuryTokens.Tokens, file: useDiffData.DiffFile, select
   return out
 }
 
-function DiffFileList(tok: mercuryTokens.Tokens, files: useDiffData.DiffFile[], selectedIndex: int, visibleRows: int, listWidth: int): string[] {
+function DiffFileList(tok: mercuryTokens.Tokens, files: useDiffData.DiffFile[], selectedIndex: int, visibleRows: int, listWidth: int, rowWidth: int): string[] {
   if (files.length == 0) {
     return [ThemedText.dimColor("No changed files")]
   }
@@ -44,7 +44,7 @@ function DiffFileList(tok: mercuryTokens.Tokens, files: useDiffData.DiffFile[], 
     const selected = i == selectedIndex
     const name = style.paint(`${selected ? "\u{276f} " : "  "}${truncate.truncateStartToWidth(wrap.plain(file.path), maxPathWidth)}`, { ...style.plain(), bold: selected, inverse: selected })
     const stats = fileStats(tok, file, selected)
-    rows.push(name + glyphs.padTo("", max(1, listWidth - wrap.width(name) - wrap.width(stats))) + stats)
+    rows.push(name + glyphs.padTo("", max(1, rowWidth - wrap.width(name) - wrap.width(stats))) + stats)
   }
   if (win.below > 0) {
     rows.push(color.paint(` \u{2193} ${win.below} more ${plural(win.below, "file")}`, tok.textMuted))
