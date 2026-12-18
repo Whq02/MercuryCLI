@@ -2066,7 +2066,7 @@ const DAP_GDB_HINT_WINDOWS = "install gdb 14+ from MSYS2 (pacman -S mingw-w64-uc
 const DAP_GO_HINT = "go install github.com/go-delve/delve/cmd/dlv@latest"
 const DAP_INSTRUCTION_BREAKPOINTS_CLEARED = "instruction breakpoints cleared"
 const DAP_INSTRUCTION_BREAKPOINTS_NEEDS = "instructionBreakpoints needs instructionBreakpoints (empty array clears the set)"
-const DAP_JS_DORMANT = "point MERCURY_JS_DEBUG_DAP at dapDebugServer.js, or unpack js-debug-dap to ~/.js-debug"
+const DAP_JS_DORMANT = "allow the pinned js-debug download at Debug launch, point MERCURY_JS_DEBUG_DAP at dapDebugServer.js, or unpack js-debug-dap to ~/.js-debug"
 const DAP_JS_USER_DIR = "the ~/.js-debug unpack"
 const DAP_KOTLIN_HINT = "download the kotlin-debug-adapter release (github.com/fwcd/kotlin-debug-adapter/releases) and put its bin directory on PATH"
 const DAP_LAUNCH_NEEDS_PROGRAM = "launch needs program"
@@ -4075,3 +4075,6 @@ const DAP_PHP_NEEDS_XDEBUG = "PHP with Xdebug is required \u{2014} check that ph
 const DAP_BASH_TOO_OLD = "Bash 4 or newer is required; macOS /bin/bash 3.2 is not supported by vscode-bash-debug"
 const DAP_NO_BASHDB_LIBRARY = "no bashdb library beside bashdb or under its prefix/share/bashdb; set pathBashdbLib in a custom adapter row"
 function debugOpFailed(op: string, message: string): string { return `${op} failed: ${message}` }
+const ADAPTER_ARCHIVE_UNSUPPORTED = "Unsupported release archive"
+function adapterTarUnsafe(path: string): string { return `Unsafe TAR entry: ${path}` }
+const DAP_JS_VENDORED = "the vendored bundle"

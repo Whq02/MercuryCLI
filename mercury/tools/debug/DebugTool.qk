@@ -14,9 +14,11 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
   const cwd = filesCwd.getCwd(use.seat)
   if (input.op == "launch") {
     const adapter = input.adapter ?? dapAdapters.inferAdapter(input.program ?? "", cwd)
-    if (dapAdapters.resolveAdapter(adapter, cwd) == null) {
+    const resolved = dapAdapters.resolveAdapter(adapter, cwd)
+    const missing = resolved == null ? adapter : adapter == "python" && resolved.preflightError != "" ? "debugpy" : ""
+    if (missing != "") {
       try {
-        adapterInstallConsent.provisionDebugAdapter(adapter, TOOL, given, use)
+        adapterInstallConsent.provisionDebugAdapter(missing, TOOL, given, use)
       } catch (e: optionalAdapters.AdapterInstall) {
         const said = prompts.debugOpFailed(input.op, e.message)
         let output: Map<string, json.Value> = new Map()

@@ -1,12 +1,16 @@
 function digest(data: int[]): int[] {
-  let a = 0xcbbb9d5dc1059ed8
-  let b = 0x629a292a367cd507
-  let c = 0x9159015a3070dd17
-  let d = 0x152fecd8f70e5939
-  let e = 0x67332667ffc00b31
-  let f = 0x8eb44a8768581511
-  let g = 0xdb0c2e0d64f98fa7
-  let h = 0x47b5481dbefa4fa4
+  return run(data, [0xcbbb9d5dc1059ed8, 0x629a292a367cd507, 0x9159015a3070dd17, 0x152fecd8f70e5939, 0x67332667ffc00b31, 0x8eb44a8768581511, 0xdb0c2e0d64f98fa7, 0x47b5481dbefa4fa4], 6)
+}
+
+function run(data: int[], iv: int[], take: int): int[] {
+  let a = iv[0]
+  let b = iv[1]
+  let c = iv[2]
+  let d = iv[3]
+  let e = iv[4]
+  let f = iv[5]
+  let g = iv[6]
+  let h = iv[7]
   let x = 0
   let y = 0
   let w0 = 0
@@ -93,7 +97,7 @@ function digest(data: int[]): int[] {
     h += s[7]
   }
   let out: int[] = []
-  for (const v of [a, b, c, d, e, f]) {
+  for (const v of [a, b, c, d, e, f, g, h].slice(0, take)) {
     for (let i = 56; i >= 0; i -= 8) {
       out.push(v >> i & 255)
     }

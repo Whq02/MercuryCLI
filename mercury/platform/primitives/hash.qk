@@ -104,3 +104,7 @@ function sha1Hex(data: string): string {
   }
   return hex
 }
+
+function sha512Hex(data: string): string {
+  return hexOf(shash512.digest(data.bytes()))
+}
