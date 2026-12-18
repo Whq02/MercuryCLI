@@ -4,7 +4,7 @@ type CommandScope = "session" | "agent"
 
 type CommandSeat = "session" | "screen"
 
-type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool, scope?: CommandScope, seat?: CommandSeat, waits?: string }
+type Command = { type: CommandType, name: string, aliases: string[], description: string, argumentHint: string, immediate: bool, isHidden: bool, scope?: CommandScope, seat?: CommandSeat, userPrivate?: bool, waits?: string }
 
 function builtinCommands(): Command[] {
   return commandList.COMMANDS

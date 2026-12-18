@@ -1,0 +1,35 @@
+failure NotYet { asked: string }
+
+function getRecentReleaseNotes(currentVersion: string, previousVersion: string | null): string[] fails NotYet {
+  fail NotYet { asked: `commands/update-notes/changelog, to read the notes after ${previousVersion ?? "the first run"} up to ${currentVersion}` }
+}
+
+function getAllReleaseNotes(): [string, string[]][] fails NotYet {
+  fail NotYet { asked: "commands/update-notes/changelog" }
+}
+
+function earlierReleasesLine(count: int): string {
+  return `+${count} earlier ${count == 1 ? "release" : "releases"}`
+}
+
+function earlierReleasesCount(line: string): int | null {
+  const trimmed = line.trim()
+  if (!trimmed.startsWith("+")) {
+    return null
+  }
+  const space = trimmed.indexOf(" ")
+  if (space < 2) {
+    return null
+  }
+  const digits = trimmed.slice(1, space)
+  for (let i = 0; i < digits.length; i += 1) {
+    if (digits[i] < "0" || digits[i] > "9") {
+      return null
+    }
+  }
+  const rest = trimmed.slice(space)
+  if (rest != " earlier releases" && rest != " earlier release") {
+    return null
+  }
+  return Number(digits)
+}

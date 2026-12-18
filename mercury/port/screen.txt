@@ -448,3 +448,4 @@ src/screen/renderer/instance/console-patch.ts -> not needed: nothing writes to t
 src/screen/virtual-message-list/VirtualMessageList.tsx -> mercury/screen/mouse/pane.qk (folded: the pane draws only the pieces that show)
 src/screen/virtual-message-list/useVirtualScroll.ts -> mercury/screen/mouse/pane.qk (folded)
 src/screen/virtual-message-list/virtualListKeys.ts -> not needed: no React keys; an item is its row in Messages.rows
+src/screen/messages/UserLocalCommandOutputMessage.tsx -> mercury/screen/messages/UserLocalCommandOutputMessage.qk

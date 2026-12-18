@@ -22,7 +22,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "rules": return rulesCommand.call(chatting)
     case "title": return titleCommand.call(args, chatting)
     case "usage": return usageCommand.call(command, chatting)
-    case "zen": return zenCommand.call(args)
+    case "zen": return zenCommand.call(args, chatting)
     case "permissions": return permissionsCommand.call()
     case "accounts": return accountsCommand.call()
     case "advise": return adviseCommand.call()

@@ -254,6 +254,12 @@ function recordsOf(record: string, text: string, line: string): string[] uses fi
       fields.set("rules", json.parse(json.stringify(note.rules)))
       fields.set("sessionId", tail.sessionId)
       out.push(encoded(tail, meta("rules", fields), now))
+    case "command":
+      let chain = chainOf(tail, now)
+      for (const entry of transcriptMessages.commandEntries(chain, note.at, note.echo, note.echoed, note.said, note.answered, note.caveat, note.asWritten)) {
+        out.push(encoded(tail, entry, now))
+      }
+      tail.parent = chain.parent
   }
   return out
 }

@@ -174,3 +174,4 @@ src/platform/environment/terminalDetection.ts -> mercury/platform/environment/te
 src/platform/text/hiddenCodePoints.ts -> mercury/platform/text/hiddenCodePoints.qk
 src/platform/text/hiddenCharacterFindings.ts -> mercury/platform/text/hiddenCharacterFindings.qk
 src/platform/text/unicodeSanitization.ts -> mercury/platform/text/unicodeSanitization.qk
+src/platform/text/hyperlink.ts -> mercury/platform/text/hyperlink.qk

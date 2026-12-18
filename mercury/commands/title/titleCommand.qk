@@ -48,8 +48,7 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     const generated = generateSessionTitle(extractConversationText(history), chatting)
     chat.settled(history, providerUsage.activeSourceUsage(chatting.selector), clock.now())
     if (generated == null) {
-      chat.note(NO_CONVERSATION)
-      return "done"
+      return processSlashCommand.closed("title", args, NO_CONVERSATION, "system", false, chatting)
     }
     title = generated
   }
@@ -58,6 +57,5 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     return "done"
   }
   chat.entitled(title)
-  chat.note(`Titled this session "${title}"`)
-  return "done"
+  return processSlashCommand.closed("title", args, `Titled this session "${title}"`, "system", false, chatting)
 }

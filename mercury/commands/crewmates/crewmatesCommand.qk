@@ -1,21 +1,30 @@
-const USAGE = "usage: /crewmates on|off \u{2014} flips this session's switch at the next turn boundary"
+const USAGE = "usage: /crewmates on|off \u{2014} flips this session's switch at the next turn boundary; /health's Crewmates row reads it"
+
+function boundaryNote(on: bool): string {
+  return on
+    ? "the Crewmate tool rejoins the roster from the next turn; reasoning restarts on the next turn"
+    : "the Crewmate tool leaves the roster from the next turn; reasoning restarts on the next turn; a spawn already running finishes"
+}
 
 function switched(on: bool, changed: bool): string {
   if (!changed) {
     return `crewmates already ${on ? "on" : "off"} for this session`
   }
-  return on
-    ? "crewmates on for this session \u{2014} launch rejoins the model's tools from the next turn"
-    : "crewmates off for this session \u{2014} launch leaves the model's tools from the next turn; a crewmate already running finishes"
+  return `crewmates ${on ? "on" : "off"} for this session \u{2014} ${boundaryNote(on)}`
 }
 
-function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses screen {
+function broken(receipt: string): string {
+  const at = receipt.indexOf(" \u{2014} ")
+  return at < 0 ? receipt : `${receipt.slice(0, at)}\n${receipt.slice(at + 5)}`
+}
+
+function call(command: commands.Command, args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
   const word = args.trim().toLowerCase()
   if (word == "on" || word == "off") {
-    chat.note(switched(word == "on", crew.flip(word == "on")))
+    return processSlashCommand.closed("crewmates", args, broken(switched(word == "on", crew.flip(word == "on"))), "user", false, chatting)
   } else if (word != "") {
-    chat.note(USAGE)
     chatting.status = 1
+    return processSlashCommand.closed("crewmates", args, USAGE, "user", false, chatting)
   } else if (!chat.crewViewed()) {
     chat.note(processSlashCommand.unavailableCommandLine(command))
   }

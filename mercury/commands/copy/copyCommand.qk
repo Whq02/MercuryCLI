@@ -84,15 +84,14 @@ function copied(text: string, system: string): string uses shell, screen {
   return `copied through the terminal \u{b7} ${n} characters (if nothing pastes, allow clipboard writes in your terminal)`
 }
 
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen {
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
   const replies = collectReplies(transcriptReader.history(chatting.kept.record))
   const trimmed = args.trim()
   let text = ""
   if (trimmed == "code") {
     const block = lastFencedCodeBlock(replies)
     if (block == null) {
-      chat.note(replies.length == 0 ? "nothing to copy yet: no reply in this session" : "nothing to copy: no fenced code block in the recent replies")
-      return "done"
+      return processSlashCommand.closed("copy", args, replies.length == 0 ? "nothing to copy yet: no reply in this session" : "nothing to copy: no fenced code block in the recent replies", "user", false, chatting)
     }
     text = block
   } else {
@@ -100,18 +99,15 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     if (trimmed != "") {
       const n = parseInt(trimmed)
       if (n == null || n < 1) {
-        chat.note(`/copy takes a whole number (1 is the last reply) or code; received: ${trimmed}`)
-        return "done"
+        return processSlashCommand.closed("copy", args, `/copy takes a whole number (1 is the last reply) or code; received: ${trimmed}`, "user", false, chatting)
       }
       offset = n - 1
     }
     if (replies.length == 0) {
-      chat.note("nothing to copy yet: no reply in this session")
-      return "done"
+      return processSlashCommand.closed("copy", args, "nothing to copy yet: no reply in this session", "user", false, chatting)
     }
     if (offset >= replies.length) {
-      chat.note(replies.length == 1 ? "only 1 reply to copy" : `only ${replies.length} replies to copy`)
-      return "done"
+      return processSlashCommand.closed("copy", args, replies.length == 1 ? "only 1 reply to copy" : `only ${replies.length} replies to copy`, "user", false, chatting)
     }
     text = replies[offset]
   }
@@ -119,6 +115,5 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   if (line.startsWith("nothing")) {
     chatting.status = 1
   }
-  chat.note(line)
-  return "done"
+  return processSlashCommand.closed("copy", args, line, "user", false, chatting)
 }

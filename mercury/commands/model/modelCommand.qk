@@ -67,7 +67,7 @@ function setting(target: route.Target, selector: string, allowed: bool): string 
   return target.family == "local" ? `${asking}local ${target.wire} ${target.model} ${target.port}` : `${asking}chat ${selector}`
 }
 
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets {
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, secrets, random {
   const trimmed = args.trim()
   const lowered = trimmed.toLowerCase()
   mercuryModel.facts()
@@ -75,18 +75,16 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
     return "done"
   }
   if (trimmed == "" || COMMON_INFO_ARGS.includes(lowered)) {
-    chat.note(trimmed == "" ? `${readout(current(chatting), chatting.effort)} \u{b7} /model <modelName> sets the model` : readout(current(chatting), chatting.effort))
-    return "done"
+    return processSlashCommand.closed("model", args, trimmed == "" ? `${readout(current(chatting), chatting.effort)} \u{b7} /model <modelName> sets the model` : readout(current(chatting), chatting.effort), "user", false, chatting)
   }
   if (COMMON_HELP_ARGS.includes(lowered)) {
-    chat.note(USAGE)
-    return "done"
+    return processSlashCommand.closed("model", args, USAGE, "system", false, chatting)
   }
   const matched = modelNameRoad.matchReachableModelName(trimmed, "ask")
   if (matched != null && (matched.kind == "ambiguous" || matched.kind == "none")) {
     if (!mercuryModel.call(chatting, { notice: modelNameRoad.modelNameAskWords(matched), filter: trimmed })) {
       chatting.status = 1
-      chat.note(modelNameRoad.modelNameHeadlessRefusal(matched, "/model"))
+      return processSlashCommand.closed("model", args, modelNameRoad.modelNameHeadlessRefusal(matched, "/model"), "system", false, chatting)
     }
     return "done"
   }
@@ -99,10 +97,9 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
       chatting.kept.setting = setting(chatting.target, chatting.selector, chatting.allowed)
       chat.switched(chatting.selector, result.opened.label, providerUsage.activeSourceUsage(chatting.selector))
     }
-    chat.note(`${said}${result.message}`)
+    return processSlashCommand.closed("model", args, `${said}${result.message}`, "user", false, chatting)
   } catch (e: callModelRouter.Refused) {
     chatting.status = 1
-    chat.note(callModelRouter.words(e))
+    return processSlashCommand.closed("model", args, callModelRouter.words(e), "system", false, chatting)
   }
-  return "done"
 }

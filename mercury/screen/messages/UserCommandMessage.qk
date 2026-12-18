@@ -32,3 +32,19 @@ function UserCommandMessage(text: string): string {
   }
   return `/${commandName}${args != "" ? ` ${args}` : ""}`
 }
+
+function UserCommandRow(theme: themeTheme.Theme, text: string, width: int): string[] {
+  const commandName = extractTag(text, messageTags.COMMAND_MESSAGE_TAG)
+  if (commandName == null) {
+    return []
+  }
+  const args = extractTag(text, messageTags.COMMAND_ARGS_TAG) ?? ""
+  const ground: style.Color = { kind: "rgb", value: theme.userMessageBackground }
+  const plain = { ...style.plain(), bg: ground }
+  const lead = style.paint(`${glyphs.GLYPH.prompt} `, { ...plain, fg: { kind: "rgb", value: theme.suggestion } })
+  if (extractTag(text, "skill-format") == "true") {
+    const said = style.paint("Skill ", plain) + style.paint(commandName, { ...plain, bold: true }) + (args != "" ? style.paint(` ${args}`, { ...plain, dim: true }) : "")
+    return wrap.lines(lead + said, max(1, width))
+  }
+  return wrap.lines(lead + style.paint(`/${commandName}${args != "" ? ` ${args}` : ""}`, plain), max(1, width))
+}

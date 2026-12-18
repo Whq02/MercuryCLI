@@ -259,6 +259,38 @@ function metaEntry(mut chain: Chain, at: int | null, text: string, kind: string)
   return entry
 }
 
+function systemEntry(mut chain: Chain, at: int | null, content: string, asWritten: bool): Map<string, json.Value> uses random {
+  let extra: Map<string, json.Value> = new Map()
+  if (asWritten) {
+    extra.set("asWritten", true)
+  }
+  extra.set("isMeta", false)
+  let entry = annotated(chain, at, mint(), extra)
+  entry.set("content", content)
+  entry.set("level", "info")
+  entry.set("type", "system")
+  entry.set("subtype", "local_command")
+  return entry
+}
+
+function commandEntries(mut chain: Chain, at: int, echo: string, echoed: "user" | "system", said: string, answered: "user" | "system", caveat: bool, asWritten: bool): Map<string, json.Value>[] uses random {
+  let out: Map<string, json.Value>[] = []
+  if (caveat) {
+    out.push(metaEntry(chain, at, factories.tagged(messageTags.LOCAL_COMMAND_CAVEAT_TAG, prompts.LOCAL_COMMAND_CAVEAT), ""))
+  }
+  out.push(echoed == "system" ? systemEntry(chain, at, echo, true) : userEntry(chain, at, echo, new Map()))
+  if (answered == "system") {
+    out.push(systemEntry(chain, at, said, asWritten))
+  } else {
+    let extra: Map<string, json.Value> = new Map()
+    if (asWritten) {
+      extra.set("asWritten", true)
+    }
+    out.push(userEntry(chain, at, said, extra))
+  }
+  return out
+}
+
 function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Value>[] uses random {
   if (turn.role == "assistant") {
     const entry = assistantEntry(chain, turn)
@@ -558,6 +590,9 @@ function marked(parts: dialog.Part[], row: Map<string, json.Value>): dialog.Part
   let out: dialog.Part[] = []
   for (const part of parts) {
     let each = part
+    if (each.kind == "text" && entryCodec.yes(row.get("asWritten"))) {
+      each.asWritten = true
+    }
     if (each.kind == "text" && meta) {
       each.meta = true
       if (kind != "") {
@@ -580,7 +615,8 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
       hooked(turns, row)
       continue
     }
-    if (kind != "user" && kind != "assistant" && kind != "attachment") {
+    const command = kind == "system" && rowGraph.subtypeOf(row) == "local_command"
+    if (kind != "user" && kind != "assistant" && kind != "attachment" && !command) {
       continue
     }
     if (kind == "assistant" && entryCodec.yes(row.get("isApiErrorMessage"))) {
@@ -592,6 +628,8 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
       if (said != null) {
         parts.push(said)
       }
+    } else if (command) {
+      parts.push({ kind: "text", id: "", text: rowGraph.str(row.get("content")), asWritten: entryCodec.yes(row.get("asWritten")) })
     } else {
       parts = marked(partsOf(row), row)
     }

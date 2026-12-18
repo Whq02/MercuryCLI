@@ -10,3 +10,4 @@ type Note =
   | { kind: "merge", at: int, text: string }
   | { kind: "title", at: int, title: string }
   | { kind: "rules", at: int, rules: operatorRules.Rule[] }
+  | { kind: "command", at: int, echo: string, echoed: "user" | "system", said: string, answered: "user" | "system", caveat: bool, asWritten: bool }

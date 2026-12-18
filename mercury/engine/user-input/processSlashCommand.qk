@@ -31,6 +31,52 @@ function unavailableCommandLine(command: commands.Command): string {
   return `The /${commands.getCommandName(command)} command is an interactive surface \u{2014} it needs the foreground session and has no headless form.`
 }
 
+function stdoutWrapped(text: string): string {
+  return factories.tagged(messageTags.LOCAL_COMMAND_STDOUT_TAG, text)
+}
+
+function stderrWrapped(text: string): string {
+  return factories.tagged(messageTags.LOCAL_COMMAND_STDERR_TAG, text)
+}
+
+function kept(note: transcriptEntries.Note, text: string, mut chatting: chat.Chatting) uses files, shell, screen, clock, random {
+  if (!chat.screened()) {
+    chat.note(text)
+  }
+  if (transcriptsWriter.keep(chatting.kept.record, json.stringify(note))) {
+    chat.recorded(transcriptReader.history(chatting.kept.record))
+  }
+}
+
+function said(name: string, args: string, text: string, markdown: bool, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  const command = commands.findCommand(name, commands.builtinCommands())
+  if (command != null && (command.userPrivate ?? false)) {
+    chat.note(text)
+    return "done"
+  }
+  kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stdoutWrapped(text), answered: "system", caveat: true, asWritten: !markdown }, text, chatting)
+  return "done"
+}
+
+function failed(name: string, args: string, text: string, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  kept({ kind: "command", at: clock.now(), echo: factories.formatCommandInputTags(name, args), echoed: "user", said: stderrWrapped(text), answered: "system", caveat: true, asWritten: true }, text, chatting)
+  return "done"
+}
+
+function closed(name: string, args: string, text: string, display: "user" | "system", markdown: bool, mut chatting: chat.Chatting): Answer uses files, shell, screen, clock, random {
+  const echo = factories.formatCommandInputTags(name, args)
+  if (display == "system") {
+    const dismissal = text.toLowerCase().includes("closed") || text.toLowerCase().includes("dismissed") || text.toLowerCase().includes("cancelled")
+    if (chat.screened() && dismissal) {
+      return "done"
+    }
+    kept({ kind: "command", at: clock.now(), echo, echoed: "system", said: stdoutWrapped(text), answered: "system", caveat: false, asWritten: !markdown }, text, chatting)
+    return "done"
+  }
+  kept({ kind: "command", at: clock.now(), echo, echoed: "user", said: stdoutWrapped(text), answered: "user", caveat: true, asWritten: !markdown }, text, chatting)
+  return "done"
+}
+
 function unbuilt(command: commands.Command): Answer uses screen {
   chat.note(`/${command.name} is not built yet`)
   return "done"
@@ -56,8 +102,7 @@ function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer
     if (!looksLikeCommand(parsed.commandName) || isExistingPath(parsed.commandName)) {
       return "raw"
     }
-    chat.note(unknownCommandLine(parsed.commandName, list))
-    return "done"
+    return failed(parsed.commandName, parsed.args, unknownCommandLine(parsed.commandName, list), chatting)
   }
   return call(command, parsed.args, chatting)
 }

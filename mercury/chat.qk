@@ -685,6 +685,12 @@ door function began(line: string, typed: bool, now: int) {
   }
 }
 
+door function recorded(history: dialog.Turn[]) {
+  if (app != null) {
+    app.state.history = history
+  }
+}
+
 door function settled(history: dialog.Turn[], usage: providerUsage.ActiveSourceUsage, now: int) uses screen {
   if (app != null) {
     finish(app, history, usage, now)

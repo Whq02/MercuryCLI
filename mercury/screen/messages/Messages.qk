@@ -16,6 +16,8 @@ type Row =
   | { kind: "group", at: int | null, group: collapseReadSearch.CollapsedReadSearchGroup, withheld: bool }
   | { kind: "receipt", counts: turnReceipt.TurnReceiptCounts, delta: int | null, withheld: bool }
   | { kind: "output", text: string }
+  | { kind: "command", text: string, asWritten: bool }
+  | { kind: "echo", text: string }
   | { kind: "view", text: string }
   | { kind: "fault", text: string }
   | { kind: "retry", retry: streamToScreen.Retrying }
@@ -297,10 +299,11 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
             heard(w, board, part.text, turn.at)
           } else if (text.operatorWordsOf(part.text) != null) {
             w.rows.push({ kind: "prompt", at: turn.at, text: text.operatorWordsOf(part.text) ?? "", drained: true })
+          } else if (UserLocalCommandOutputMessage.isLocalCommandOutput(part.text)) {
+            w.rows.push({ kind: "command", text: part.text, asWritten: part.asWritten ?? false })
           } else if (UserCommandMessage.isCommand(part.text)) {
-            const shown = UserCommandMessage.UserCommandMessage(part.text)
-            if (shown != "") {
-              w.rows.push({ kind: "prompt", at: turn.at, text: shown })
+            if (UserCommandMessage.UserCommandMessage(part.text) != "") {
+              w.rows.push({ kind: "echo", text: part.text })
             }
           } else if (part.text.trim() != "") {
             w.rows.push({ kind: "prompt", at: turn.at, text: part.text })
@@ -554,7 +557,7 @@ function settle(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts) {
 }
 
 function userSide(row: Row): bool {
-  return row.kind == "prompt" || row.kind == "queued" || row.kind == "cut" || row.kind == "output" || row.kind == "view" || row.kind == "task"
+  return row.kind == "prompt" || row.kind == "queued" || row.kind == "cut" || row.kind == "output" || row.kind == "command" || row.kind == "echo" || row.kind == "view" || row.kind == "task"
 }
 
 function agentSide(row: Row): bool {
@@ -610,7 +613,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const verbose = state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
-  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "retry" && !(userSide(row) && userSide(list[index - 1]))
+  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "retry" && row.kind != "command" && (row.kind == "echo" || !(userSide(row) && userSide(list[index - 1])))
   const continuation = isAssistantContinuationRow(list, index)
   let body: string[] = []
   let under: string[] = []
@@ -668,6 +671,10 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = [TurnReceiptRow.TurnReceiptRow(tok, row.counts, row.delta)]
     case "output":
       body = MessageResponse.MessageResponse(wrap.plain(row.text).trimEnd(), width, 0)
+    case "echo":
+      body = UserCommandMessage.UserCommandRow(theme, row.text, width)
+    case "command":
+      body = UserLocalCommandOutputMessage.UserLocalCommandOutputMessage(theme, row.text, verbose, row.asWritten, state.system, width)
     case "view":
       body = MessageResponse.MessageResponse(row.text.trimEnd(), width, 0)
     case "fault":

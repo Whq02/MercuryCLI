@@ -1,0 +1,126 @@
+const LABEL_SEPARATOR = " \u{b7} "
+
+type Notice = { diamond: string, label: string, remainder: string, rest: string[] }
+
+type Folded = { shown: string, fold: string | null }
+
+function noticeOf(text: string): Notice | null {
+  if (!(text.startsWith("\u{25c7} ") || text.startsWith("\u{25c6} "))) {
+    return null
+  }
+  const lines = text.split("\n")
+  const header = lines[0].slice(4)
+  const at = header.indexOf(LABEL_SEPARATOR)
+  return { diamond: lines[0].slice(0, 3), label: at < 0 ? header : header.slice(0, at), remainder: at < 0 ? "" : header.slice(at), rest: lines.slice(1) }
+}
+
+function gutter(rows: string[]): string[] {
+  let out: string[] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    out.push((i == 0 ? click.unselectable(ThemedText.dimColor(`  ${rowGlyphs.OUTPUT_CONNECTOR}`)) : click.unselectable("    ")) + rows[i])
+  }
+  return out
+}
+
+function CloudLaunchNotice(theme: themeTheme.Theme, notice: Notice, width: int): string[] {
+  let head = style.paint(`${notice.diamond} `, color.ink(theme.background)) + style.paint(notice.label, { ...style.plain(), bold: true })
+  if (notice.remainder != "") {
+    head += ThemedText.dimColor(notice.remainder)
+  }
+  let out = wrap.lines(head, max(1, width))
+  if (notice.rest.length > 0) {
+    for (const row of MessageResponse.MessageResponse(ThemedText.dimColor(notice.rest.join("\n")), width, 0)) {
+      out.push(row)
+    }
+  }
+  return out
+}
+
+function withoutEarlierReleases(lines: string[], at: int): string {
+  let kept = [...lines.slice(0, at), ...lines.slice(at + 1)].join("\n")
+  while (kept.includes("\n\n\n")) {
+    kept = kept.split("\n\n\n").join("\n\n")
+  }
+  return kept
+}
+
+function foldedEarlierReleases(text: string, verbose: bool, system: string): Folded {
+  const lines = text.split("\n")
+  let at = -1
+  for (let i = 0; i < lines.length; i += 1) {
+    if (releaseNotes.earlierReleasesCount(lines[i]) != null) {
+      at = i
+      break
+    }
+  }
+  if (at < 0) {
+    return { shown: text, fold: null }
+  }
+  if (verbose) {
+    return { shown: withoutEarlierReleases(lines, at), fold: null }
+  }
+  return { shown: lines.slice(0, at).join("\n").trimEnd(), fold: `${lines[at].trim()} (${shortcutFormat.getShortcutDisplay("app:toggleTranscript", "Global", "ctrl+o", system)} to expand)` }
+}
+
+function Written(theme: themeTheme.Theme, text: string): string {
+  const plain = wrap.plain(text.split("\r\n").join("\n").split("\r").join("\n"))
+  let out = ""
+  let at = 0
+  while (at < plain.length) {
+    const open = plain.indexOf("`", at)
+    const close = open < 0 ? -1 : plain.indexOf("`", open + 1)
+    const span = close > open + 1 && !plain.slice(open + 1, close).includes("\n")
+    if (open < 0 || close < 0) {
+      out += hyperlink.linkifyUrls(plain.slice(at))
+      break
+    }
+    if (!span) {
+      out += hyperlink.linkifyUrls(plain.slice(at, open + 1))
+      at = open + 1
+      continue
+    }
+    out += hyperlink.linkifyUrls(plain.slice(at, open)) + style.paint(plain.slice(open + 1, close), color.ink(theme.info))
+    at = close + 1
+  }
+  return style.paint(out, color.ink(theme.text))
+}
+
+function FoldedAnswer(theme: themeTheme.Theme, folded: Folded, asWritten: bool, width: int): string[] {
+  const room = max(1, width - 4)
+  let body = asWritten ? wrap.lines(Written(theme, folded.shown), room) : messagesMarkdown.Markdown(theme, folded.shown, "", theme.text, room)
+  const fold = folded.fold
+  if (fold != null) {
+    for (const row of wrap.lines(ThemedText.dimColor(fold), room)) {
+      body.push(row)
+    }
+  }
+  return gutter(body.length == 0 ? [""] : body)
+}
+
+function Stream(theme: themeTheme.Theme, text: string, verbose: bool, asWritten: bool, system: string, width: int): string[] {
+  const notice = noticeOf(text)
+  return notice != null ? CloudLaunchNotice(theme, notice, width) : FoldedAnswer(theme, foldedEarlierReleases(text, verbose, system), asWritten, width)
+}
+
+function taggedText(content: string, tag: string): string {
+  return (UserCommandMessage.extractTag(content, tag) ?? "").trim()
+}
+
+function UserLocalCommandOutputMessage(theme: themeTheme.Theme, content: string, verbose: bool, asWritten: bool, system: string, width: int): string[] {
+  const streams = [messageTags.LOCAL_COMMAND_STDOUT_TAG, messageTags.LOCAL_COMMAND_STDERR_TAG].map(tag => taggedText(content, tag)).filter(text => text != "")
+  if (streams.length == 0) {
+    return MessageResponse.MessageResponse(ThemedText.dimColor("(no content)"), width, 1)
+  }
+  let out: string[] = []
+  for (const text of streams) {
+    for (const row of Stream(theme, text, verbose, asWritten, system, width)) {
+      out.push(row)
+    }
+  }
+  return out
+}
+
+function isLocalCommandOutput(text: string): bool {
+  const head = text.trimStart()
+  return head.startsWith(`<${messageTags.LOCAL_COMMAND_STDOUT_TAG}>`) || head.startsWith(`<${messageTags.LOCAL_COMMAND_STDERR_TAG}>`)
+}

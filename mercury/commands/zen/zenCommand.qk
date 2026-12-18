@@ -20,12 +20,11 @@ function executeZen(args: string): ZenCommandResult uses files, shell {
   return { message: next ? "zen on \u{2014} rails hidden \u{b7} saved for later boots" : "zen off \u{2014} rails back \u{b7} saved for later boots", zen: next }
 }
 
-function call(args: string): processSlashCommand.Answer uses files, shell, screen {
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
   const result = executeZen(args)
   const zen = result.zen
   if (zen != null) {
     chat.zen(zen)
   }
-  chat.note(result.message)
-  return "done"
+  return processSlashCommand.closed("zen", args, result.message, "user", false, chatting)
 }

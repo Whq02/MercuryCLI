@@ -138,7 +138,7 @@ function settle(args: string, mut chatting: chat.Chatting): string uses files, s
   return result.message
 }
 
-function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
+function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, clock, random {
   const now = EffortPopup.view()
   if (now == null || now.event == "") {
     return "done"
@@ -146,18 +146,15 @@ function obey(mut chatting: chat.Chatting): processSlashCommand.Answer uses file
   commandPopup.releaseCommandPopup(EffortPopup.lower())
   chat.commandPopped(false)
   if (now.event == "cancel") {
-    chat.note(`Effort unchanged (${now.props.standingLabel})`)
-    return "done"
+    return processSlashCommand.closed("effort", "", `Effort unchanged (${now.props.standingLabel})`, "user", false, chatting)
   }
   const value = now.event.slice(6)
-  chat.note(now.seat != "" ? crewmateCommands.setEffort(now.seat, value) : settle(value, chatting))
-  return "done"
+  return processSlashCommand.closed("effort", "", now.seat != "" ? crewmateCommands.setEffort(now.seat, value) : settle(value, chatting), "user", false, chatting)
 }
 
-function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets {
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, secrets, clock, random {
   if (args.trim() == "" && opened(chatting)) {
     return "done"
   }
-  chat.note(settle(args, chatting))
-  return "done"
+  return processSlashCommand.closed("effort", args, settle(args, chatting), "user", false, chatting)
 }

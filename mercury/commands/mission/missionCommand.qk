@@ -36,32 +36,26 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   if (arg == "") {
     const read = missionCard.inspectMissionCard(sessionId)
     if (mission.getActiveMission(sessionId) == null && read.state == "unreadable") {
-      chat.show(missionCard.missionCardUnreadWords(read.path, read.error))
-      return "done"
+      return processSlashCommand.closed("goal", args, missionCard.missionCardUnreadWords(read.path, read.error), "user", false, chatting)
     }
     const card = liveCard(sessionId)
     if (card == null) {
-      chat.show("No goal set. Usage: `/goal <goal>`")
-      return "done"
+      return processSlashCommand.closed("goal", args, "No goal set. Usage: `/goal <goal>`", "user", false, chatting)
     }
     if (card.state != "armed" && card.state != "paused" && card.state != "met") {
-      chat.show(`Goal card ${card.state}: ${card.goal}${card.nextStep != null ? `\nNext step: ${card.nextStep}` : ""}`)
-      return "done"
+      return processSlashCommand.closed("goal", args, `Goal card ${card.state}: ${card.goal}${card.nextStep != null ? `\nNext step: ${card.nextStep}` : ""}`, "user", false, chatting)
     }
-    chat.show(statusPanel(card))
-    return "done"
+    return processSlashCommand.closed("goal", args, statusPanel(card), "user", false, chatting)
   }
   if (mission.isMissionClearKeyword(arg)) {
     const cleared = mission.clearActiveMission(sessionId)
-    chat.note(cleared == null ? "Goal cleared" : `Goal cleared: ${cleared}`)
-    return "done"
+    return processSlashCommand.closed("goal", args, cleared == null ? "Goal cleared" : `Goal cleared: ${cleared}`, "system", false, chatting)
   }
   if (arg.length > mission.MISSION_CONDITION_MAX_LENGTH) {
-    chat.note(`A goal is limited to ${mission.MISSION_CONDITION_MAX_LENGTH} characters (got ${arg.length})`)
-    return "done"
+    return processSlashCommand.closed("goal", args, `A goal is limited to ${mission.MISSION_CONDITION_MAX_LENGTH} characters (got ${arg.length})`, "system", false, chatting)
   }
   const directive = mission.setActiveMission(sessionId, arg, clock.now(), chatting.target, chatting.selector)
   chatting.prompted = [{ kind: "text", id: "", text: directive, meta: true }]
-  chat.note(`Goal set: ${arg}`)
+  processSlashCommand.closed("goal", args, `Goal set: ${arg}`, "user", false, chatting)
   return "raw"
 }
