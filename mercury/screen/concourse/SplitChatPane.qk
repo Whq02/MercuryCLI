@@ -1,0 +1,56 @@
+function header(focused: bool, width: int, t: mercuryTokens.Tokens): string {
+  const right = color.paint(focused ? "tab board \u{b7} s full board" : "tab chat pane", focused ? t.textPrimary : t.textMuted)
+  const inner = max(0, width - 2)
+  const room = max(0, inner - wrap.width(right))
+  const left = wrap.clip(focused ? color.bold("FOCUSED CHAT", t.info) : color.paint("FOCUSED CHAT", t.textMuted), room, "\u{2026}")
+  return " " + glyphs.padTo(left, room) + wrap.clip(right, inner, "\u{2026}") + " "
+}
+
+function centred(lines: string[], rows: int, width: int): string[] {
+  const top = max(0, (rows - lines.length) / 2)
+  let out: string[] = []
+  for (let i = 0; i < rows; i += 1) {
+    const at = i - top
+    if (at >= 0 && at < lines.length) {
+      const line = wrap.clip(lines[at], width, "\u{2026}")
+      out.push(repeat(" ", max(0, (width - wrap.width(line)) / 2)).join("") + line)
+    } else {
+      out.push("")
+    }
+  }
+  return out
+}
+
+function focusedRow(snapshot: contracts.ConcourseSnapshotV1): contracts.ConcourseRowV1 | null {
+  if (!focusedConnector.hasFocusedSession()) {
+    return null
+  }
+  const focusedId = focusedConnector.focusedSessionId()
+  for (const g of snapshot.groups) {
+    for (const r of g.rows) {
+      if (r.sessionId == focusedId) {
+        return r
+      }
+    }
+  }
+  return null
+}
+
+function SplitChatPane(rows: int, width: int, focused: bool, snapshot: contracts.ConcourseSnapshotV1, hover: string, mirror: string[], t: mercuryTokens.Tokens): string[] {
+  const head = header(focused, width, t)
+  if (!focusedConnector.hasFocusedSession()) {
+    let body: string[] = []
+    if (focusedConnector.landingInFlight()) {
+      body = [color.paint(ensureDaemon.currentDaemonStartWait()?.line ?? "opening the focused chat\u{2026}", t.textInstruction)]
+    } else {
+      const lit = hover == "split:chat:new-session" || focused
+      body = [click.zone(color.paint("\u{21b5} new session", lit ? t.textPrimary : t.info) + color.paint(` \u{b7} ${snapshot.projectLabel}`, t.textMuted), "split:chat:new-session")]
+    }
+    return [head, ...centred(body, max(0, rows - 1), width)]
+  }
+  const row = focusedRow(snapshot)
+  if (row == null || row.workspaceDir == null) {
+    return [head, ...centred([color.paint("the focused chat is coming onto the board\u{2026}", t.textInstruction), color.paint("\u{21b5} opens it whole", t.textMuted)], max(0, rows - 1), width)]
+  }
+  return [head, ...mirror]
+}

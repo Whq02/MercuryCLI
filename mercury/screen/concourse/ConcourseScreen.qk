@@ -60,6 +60,7 @@ type Board = {
   rowPick: RowPickModal.RowPick | null,
   defaultPick: DefaultPicker.DefaultPick | null,
   sessionPick: SessionPicker.SessionPick | null,
+  splitFold: SessionMirror.Fold | null,
   gitPrompt: PermissionPrompt.State,
   broadcastArmed: bool,
   redirectIds: Map<string, string[]>,
@@ -290,6 +291,20 @@ function appStateOf(b: Board, now: int): AppStateStore.AppState {
   return state
 }
 
+function splitGeoNow(): splitView.SplitGeometry | null uses files, shell, screen {
+  const cols = screen.columns()
+  const rows = screen.rows()
+  return splitView.splitActiveAt(cols, rows, compactNow(cols, rows)) ? splitView.splitGeometryAt(cols, splitView.splitViewRatio()) : null
+}
+
+function boardCols(): int uses files, shell, screen {
+  return splitGeoNow()?.boardCols ?? screen.columns()
+}
+
+function splitFrameStands(): bool uses files, shell, screen {
+  return splitView.splitViewOn() && splitView.splitAvailableAt(screen.columns(), screen.rows())
+}
+
 function glyphsOf(b: Board, now: int): LiveGlyphs.Glyphs {
   return { level: motionGovernor.idleMotionLevel(b.motion, "glyphs", true), reducedMotion: b.motion.reducedMotion, typing: false, now }
 }
@@ -342,6 +357,10 @@ function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: co
   }
   const fold = SessionMirror.readFold(sel.sessionId, workspace, b.fold)
   b.fold = fold
+  return mirrorOf(b, sel, workspace, fold, paneRows, paneWidth, b.region == "live", b.hover == "mirror-enter", b.controlNotes.get("board:open"), b.mirrorScroll, b.mirrorScroll > 0 ? max(0, fold.history.length - b.mirrorSeen) : 0, now, t)
+}
+
+function mirrorOf(b: Board, sel: contracts.ConcourseRowV1, workspace: string, fold: SessionMirror.Fold, paneRows: int, paneWidth: int, focused: bool, hover: bool, note: contracts.ControlNote | null, scroll: int, newSince: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell, clock, random, screen {
   const store = sessionStoragePortable.getProjectDir(workspace)
   let receipts: sessionReceipts.SessionReceiptEntry[] = []
   if (store != null) {
@@ -365,19 +384,31 @@ function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: co
     accent: sessionAccentState.getSessionAccent().accent,
     paneRows,
     paneWidth,
-    focused: b.region == "live",
-    hover: b.hover == "mirror-enter",
+    focused,
+    hover,
     hintVisible: true,
-    note: b.controlNotes.get("board:open"),
+    note,
     state: sel.state,
     nowLabel: sel.nowLabel,
     nowLive: sel.nowLive == true,
     bare: false,
     liveTailLine: null,
-    scroll: b.mirrorScroll,
-    newSince: b.mirrorScroll > 0 ? max(0, fold.history.length - b.mirrorSeen) : 0
+    scroll,
+    newSince
   }
   return SessionMirror.SessionMirror(mirror, fold, receipts, appStateOf(b, now), glyphsOf(b, now), t)
+}
+
+function splitPaneRows(mut b: Board, chatCols: int, termRows: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell, clock, random, screen {
+  const row = SplitChatPane.focusedRow(b.snapshot)
+  const workspace = row?.workspaceDir ?? ""
+  let mirror: string[] = []
+  if (row != null && workspace != "") {
+    const fold = SessionMirror.readFold(row.sessionId, workspace, b.splitFold)
+    b.splitFold = fold
+    mirror = mirrorOf(b, row, workspace, fold, max(0, termRows - 1), chatCols, b.region == "chat", b.hover == "mirror-enter", null, 0, 0, now, t)
+  }
+  return SplitChatPane.SplitChatPane(termRows, chatCols, b.region == "chat", b.snapshot, b.hover, mirror, t)
 }
 
 function mirrorPrompt(b: Board, sel: contracts.ConcourseRowV1 | null): string {
@@ -536,17 +567,24 @@ function paintCompact(mut b: Board, rows: contracts.ConcourseRowV1[], cols: int,
 }
 
 function paint(mut b: Board, now: int) uses files, shell, screen, clock, random {
-  const cols = screen.columns()
   const termRows = screen.rows()
-  if (cols < 1 || termRows < 1) {
+  if (screen.columns() < 1 || termRows < 1) {
     return
   }
+  const collapse = splitView.collapseSplitForFrame(screen.columns(), termRows)
+  if (collapse.collapsed) {
+    b.note = { tone: "warning", text: collapse.line }
+  }
+  if (splitGeoNow() == null && b.region == "chat") {
+    b.region = "live"
+  }
+  const cols = boardCols()
   const t = useMercuryTokens.tokens()
   const theme = useMercuryTokens.theme()
   const groups = boardGroups(b)
   const rows = sessionRowsOf(groups)
   settleSelection(b, rows)
-  if (compactNow(cols, termRows)) {
+  if (compactNow(screen.columns(), termRows)) {
     let lines = paintCompact(b, rows, cols, termRows, now, t, theme)
     while (lines.length < termRows) {
       lines.push("")
@@ -584,7 +622,7 @@ function paint(mut b: Board, now: int) uses files, shell, screen, clock, random 
     degraded: b.failing,
     seatCeiling: b.seatCeiling,
     chat: b.chatPresent,
-    splitOn: false,
+    splitOn: splitGeoNow() != null,
     system: b.system,
     boardScroll: b.boardScroll,
     groundPickerOpen: b.groundPickerOpen,
@@ -656,7 +694,7 @@ function settleSessionPick(mut b: Board, s: SessionPicker.SessionPick, target: R
 function openSessionPick(mut b: Board, sel: contracts.ConcourseRowV1) uses files, shell, clock, random, screen, secrets {
   const peek = b.snapshot.peek
   b.rowPick = { kind: "model", sessionId: sel.sessionId, title: sel.title, at: 0 }
-  b.sessionPick = SessionPicker.open(sel.modelId ?? null, peek != null && peek.sessionId == sel.sessionId ? b.snapshot.effortLabel : null, defaultPickerSlot(b, screen.columns(), screen.rows()))
+  b.sessionPick = SessionPicker.open(sel.modelId ?? null, peek != null && peek.sessionId == sel.sessionId ? b.snapshot.effortLabel : null, defaultPickerSlot(b, boardCols(), screen.rows()))
 }
 
 function withModals(b: Board, drawn: string[], cols: int, termRows: int): string[] uses files, shell, screen, clock {
@@ -678,7 +716,7 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
     lines = overlay(lines, modals.TrustAskModal(cols, b.trustAsk, b.hover, t), min(70, max(44, cols - 8)), termRows / 2 - 5, cols, termRows)
   }
   const offer = GitOfferCard.deriveGitOffer(b.snapshot)
-  if (offer != null && modalOwner(b) == "git-offer" && !compactNow(cols, termRows)) {
+  if (offer != null && modalOwner(b) == "git-offer" && !compactNow(screen.columns(), termRows)) {
     const rows = sessionRowsOf(boardGroups(b))
     const geo = geometryOf(b, boardGroups(b), rows, cols, termRows)
     const card = GitOfferCard.GitOfferCard(offer, b.gitPrompt, geo.interior, t)
@@ -686,7 +724,7 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
     lines = PopupGutter.PopupGutter(lines, card, PopupGutter.popupGeometry(host, geo.interior, card.length, geo.mainBand.to - GitOfferCard.gitOfferCardRows(offer.folder, geo.interior, offer.folderHeld), true))
   }
   const picker = b.defaultPick
-  if (picker != null && !compactNow(cols, termRows)) {
+  if (picker != null && !compactNow(screen.columns(), termRows)) {
     const rows = sessionRowsOf(boardGroups(b))
     const geo = geometryOf(b, boardGroups(b), rows, cols, termRows)
     const host = defaultPickerHost(geo, cols)
@@ -697,7 +735,7 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
     }
   }
   const sessionPick = b.sessionPick
-  if (sessionPick != null && !compactNow(cols, termRows)) {
+  if (sessionPick != null && !compactNow(screen.columns(), termRows)) {
     const rows = sessionRowsOf(boardGroups(b))
     const geo = geometryOf(b, boardGroups(b), rows, cols, termRows)
     const host = defaultPickerHost(geo, cols)
@@ -716,14 +754,27 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
   return lines
 }
 
-function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: int) uses screen, files, shell, clock {
+function present(mut b: Board, drawn: string[], cols: int, termRows: int, now: int) uses screen, files, shell, clock, random {
   let lines = withModals(b, drawn, cols, termRows)
+  const split = splitGeoNow()
+  let width = cols
+  if (split != null && !compactNow(screen.columns(), termRows)) {
+    const t = useMercuryTokens.tokens()
+    const pane = splitPaneRows(b, split.chatCols, termRows, now, t)
+    const divider = color.paint("\u{2502}", b.region == "chat" ? t.info : t.borderSubtle)
+    let joined: string[] = []
+    for (let i = 0; i < termRows; i += 1) {
+      joined.push(compositor.fit(i < lines.length ? lines[i] : "", split.boardCols) + divider + (i < pane.length ? pane[i] : ""))
+    }
+    lines = joined
+    width = screen.columns()
+  }
   if (b.exitUntil > now && termRows > 0) {
     lines[termRows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
   }
   const read = click.read(lines)
   b.zones = read.zones
-  const next = compositor.frame(read.rows, cols, termRows, -1, 0, b.ground, b.depth)
+  const next = compositor.frame(read.rows, width, termRows, -1, 0, b.ground, b.depth)
   const changed = compositor.draw(b.previous, next)
   if (changed != "") {
     screen.write(changed)
@@ -803,7 +854,7 @@ function unfoldOlderList(mut b: Board, row: contracts.ConcourseRowV1, rows: cont
       groupCount += 1
     }
   }
-  const wouldGrant = ConcourseLayout.switchboardGeometry(screen.columns(), screen.rows(), b.snapshot.needsYou.length, rows.length + (newSessionLineNow(b, rows) ? 1 : 0), groupCount, lineDraft.draftWindow(b.liveDraft, 3).bandRows, wouldAsk, b.region, 0).peekRows
+  const wouldGrant = ConcourseLayout.switchboardGeometry(boardCols(), screen.rows(), b.snapshot.needsYou.length, rows.length + (newSessionLineNow(b, rows) ? 1 : 0), groupCount, lineDraft.draftWindow(b.liveDraft, 3).bandRows, wouldAsk, b.region, 0).peekRows
   if (wouldGrant < 2) {
     b.note = { tone: "muted", text: `no room to unfold the older chats \u{2014} this height gives the list ${wouldGrant} row${wouldGrant == 1 ? "" : "s"}, it needs 2` }
     return
@@ -868,6 +919,11 @@ function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId:
     noteControl(b, "board:open", { state: "refused", reason: hop.value.reason })
     return
   }
+  if (splitFrameStands()) {
+    noteControl(b, "board:open", { state: "applied", reason: "in the chat pane" })
+    rebuild(b, now)
+    return
+  }
   noteControl(b, "board:open", { state: "applied" })
   openRecord(b, row?.transcriptPath ?? daemonConnector.recordPathOf(sessionId), row?.workspaceDir ?? "")
 }
@@ -908,15 +964,40 @@ function escape(mut b: Board) {
   b.landing = { kind: b.chatPresent ? "chat" : "face", record: "", dir: "" }
 }
 
-function regionsInOrder(b: Board): string[] {
+function regionsInOrder(b: Board): string[] uses files, shell, screen {
   let ring = ["live", "list"]
   if (b.snapshot.needsYou.length > 0) {
     ring.push("rail")
   }
+  if (splitGeoNow() != null) {
+    ring.push("chat")
+  }
   return ring
 }
 
-function filterKeys(mut b: Board, key: keys.Key): bool {
+function chatKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[], now: int): bool uses files, shell, screen, network, clock, random, secrets {
+  if (b.region != "chat") {
+    return false
+  }
+  if (key.name == "enter") {
+    if (focusedConnector.hasFocusedSession()) {
+      b.landing = { kind: "chat", record: "", dir: "" }
+    } else if (!focusedConnector.landingInFlight()) {
+      b.landing = { kind: "new", record: "", dir: "" }
+    }
+  } else if (plainText(key, "s")) {
+    splitView.toggleSplitView(screen.columns(), screen.rows())
+  } else if (plainText(key, "[") || plainText(key, "]")) {
+    splitView.nudgeSplitRatio(key.text == "[" ? -1 : 1)
+  } else if (key.name == "up" || key.name == "down") {
+    moveBoardSelection(b, rows, key.name == "down" ? 1 : -1, now)
+  } else if (plainText(key, "?")) {
+    b.helpOpen = true
+  }
+  return true
+}
+
+function filterKeys(mut b: Board, key: keys.Key): bool uses files, shell, screen {
   if (key.name == "tab" && !b.filtering) {
     const ring = regionsInOrder(b)
     const at = max(0, ring.indexOf(b.region))
@@ -1346,7 +1427,7 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
         selIdx = i
       }
     }
-    const geo = geometryOf(b, boardGroups(b), rows, screen.columns(), screen.rows())
+    const geo = geometryOf(b, boardGroups(b), rows, boardCols(), screen.rows())
     const page = max(1, geo.listContentRows - 1)
     const base = b.boardScroll ?? max(0, selIdx - 1)
     b.boardScroll = max(0, min(max(0, rows.length - 1), base + (key.name == "pagedown" ? page : 0 - page)))
@@ -1382,16 +1463,21 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
     }
     return true
   }
-  for (const [letter, what, waits] of [["s", "the split view", "screen/concourse/splitView.ts"]]) {
-    if (plainText(key, letter)) {
-      notBuilt(b, what, waits)
-      return true
+  if (plainText(key, "s")) {
+    if (!compactNow(screen.columns(), screen.rows())) {
+      const out = splitView.toggleSplitView(screen.columns(), screen.rows())
+      b.note = out.ok ? null : { tone: "muted", text: out.reason }
     }
+    return true
+  }
+  if ((plainText(key, "[") || plainText(key, "]")) && splitGeoNow() != null) {
+    splitView.nudgeSplitRatio(key.text == "[" ? -1 : 1)
+    return true
   }
   if (plainText(key, "m")) {
     if (rows.length == 0 || (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows))) {
       if (!b.filtering && b.filter.text.trim().length == 0 && b.snapshot.newSession.door != null && !compactNow(screen.columns(), screen.rows())) {
-        b.defaultPick = DefaultPicker.open(defaultPickerSlot(b, screen.columns(), screen.rows()))
+        b.defaultPick = DefaultPicker.open(defaultPickerSlot(b, boardCols(), screen.rows()))
         return true
       }
       return false
@@ -1619,7 +1705,7 @@ function railKeys(mut b: Board, rows: contracts.ConcourseRowV1[], key: keys.Key,
 }
 
 function wheel(mut b: Board, m: keys.Mouse, rows: contracts.ConcourseRowV1[]) uses screen, files, shell, clock {
-  const geo = geometryOf(b, boardGroups(b), rows, screen.columns(), screen.rows())
+  const geo = geometryOf(b, boardGroups(b), rows, boardCols(), screen.rows())
   const y = m.row + 1
   const x = m.column + 1
   const listFrom = geo.profile == "wide" ? geo.rightCols.from : 3
@@ -1694,6 +1780,7 @@ function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[],
     "ground" => openGroundPicker(b, now),
     "mirror-enter" => enterSession(b, rows, b.boardSel ?? "", true, now),
     "mirror-newest" => b.mirrorScroll = 0,
+    "split:chat:new-session" => b.landing = { kind: "new", record: "", dir: "" },
     "retry" => rebuild(b, now),
     _ => {}
   }
@@ -1727,6 +1814,14 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
     if (m.action == "wheelup" || m.action == "wheeldown") {
       wheel(b, m, rows)
     } else if (m.action == "press" && m.button == "left" && b.hover != "") {
+      const split = splitGeoNow()
+      if (split != null && m.column > split.dividerCol) {
+        b.region = "chat"
+        if (b.hover == "mirror-enter") {
+          b.landing = { kind: "chat", record: "", dir: "" }
+          return
+        }
+      }
       clicked(b, b.hover, rows, now)
     }
     return
@@ -1775,6 +1870,9 @@ function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen,
     return
   }
   if (railKeys(b, rows, key, now)) {
+    return
+  }
+  if (chatKeys(b, key, rows, now)) {
     return
   }
   if (listKeys(b, key, rows, now)) {
@@ -1849,6 +1947,7 @@ function start(now: int): Board uses files, shell, clock, random, secrets, scree
     rowPick: null,
     defaultPick: null,
     sessionPick: null,
+    splitFold: null,
     gitPrompt: PermissionPrompt.start(),
     broadcastArmed: false,
     redirectIds: new Map(),

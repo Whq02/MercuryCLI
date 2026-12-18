@@ -6,10 +6,95 @@ const SPLIT_MIN_ROWS = 22
 
 const SPLIT_DIVIDER_COLS = 1
 
+const SPLIT_RATIOS = ["board-min", "even", "chat-min"]
+
+type SplitGeometry = { boardCols: int, chatCols: int, dividerCol: int }
+
+type SplitToggleOutcome = { ok: bool, on: bool, code: string, reason: string }
+
+type SplitCollapse = { collapsed: bool, line: string }
+
+let on = false
+
+let ratio = "board-min"
+
 function splitMinCols(): int {
   return BOARD_PANE_MIN_COLS + SPLIT_DIVIDER_COLS + CHAT_PANE_MIN_COLS
 }
 
 function splitAvailableAt(cols: int, rows: int): bool {
   return cols >= splitMinCols() && rows >= SPLIT_MIN_ROWS
+}
+
+function splitGeometryAt(cols: int, at: string): SplitGeometry {
+  const floor = BOARD_PANE_MIN_COLS
+  const ceil = max(floor, cols - SPLIT_DIVIDER_COLS - CHAT_PANE_MIN_COLS)
+  const ideal = at == "board-min" ? floor : at == "even" ? (cols - SPLIT_DIVIDER_COLS) / 2 : ceil
+  const boardCols = max(floor, min(ceil, ideal))
+  return { boardCols, chatCols: max(0, cols - SPLIT_DIVIDER_COLS - boardCols), dividerCol: boardCols }
+}
+
+function splitNeedsFrameLine(cols: int, rows: int): string {
+  const narrow = cols < splitMinCols()
+  const short = rows < SPLIT_MIN_ROWS
+  if (narrow && short) {
+    return `split needs ${splitMinCols()} columns and ${SPLIT_MIN_ROWS} rows \u{2014} this frame is ${cols}\u{d7}${rows}`
+  }
+  if (short) {
+    return `split needs ${SPLIT_MIN_ROWS} rows for two panes \u{2014} this frame is ${cols}\u{d7}${rows}`
+  }
+  return `split needs ${splitMinCols()} columns (board ${BOARD_PANE_MIN_COLS} + chat ${CHAT_PANE_MIN_COLS} + the divider) \u{2014} this frame is ${cols}`
+}
+
+door function splitViewOn(): bool {
+  return on
+}
+
+door function splitViewRatio(): string {
+  return ratio
+}
+
+function plainWorld(): bool uses files, shell {
+  return !concourseEnabled.concourseEnabled()
+}
+
+function splitActiveAt(cols: int, rows: int, compact: bool): bool uses files, shell {
+  return splitViewOn() && !plainWorld() && !compact && splitAvailableAt(cols, rows)
+}
+
+door function setSplit(next: bool) {
+  on = next
+}
+
+function toggleSplitView(cols: int, rows: int): SplitToggleOutcome uses files, shell {
+  if (splitViewOn()) {
+    setSplit(false)
+    return { ok: true, on: false, code: "", reason: "" }
+  }
+  if (plainWorld()) {
+    return { ok: false, on: false, code: "plain-world", reason: "no split in the plain world \u{2014} there is no board to split with" }
+  }
+  if (!splitAvailableAt(cols, rows)) {
+    return { ok: false, on: false, code: cols < splitMinCols() ? "too-narrow" : "too-short", reason: splitNeedsFrameLine(cols, rows) }
+  }
+  setSplit(true)
+  return { ok: true, on: true, code: "", reason: "" }
+}
+
+door function nudgeSplitRatio(dir: int): bool {
+  const at = SPLIT_RATIOS.indexOf(ratio)
+  const next = max(0, min(SPLIT_RATIOS.length - 1, at + dir))
+  if (next == at) {
+    return false
+  }
+  ratio = SPLIT_RATIOS[next]
+  return true
+}
+
+function collapseSplitForFrame(cols: int, rows: int): SplitCollapse {
+  if (!splitViewOn() || splitAvailableAt(cols, rows)) {
+    return { collapsed: false, line: "" }
+  }
+  setSplit(false)
+  return { collapsed: true, line: `split collapsed \u{2014} ${splitNeedsFrameLine(cols, rows)}` }
 }

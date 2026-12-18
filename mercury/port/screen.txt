@@ -595,7 +595,7 @@ src/screen/concourse/screen/modals.tsx -> mercury/screen/concourse/screen/modals
 src/screen/concourse/screen/useConcourseAsks.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the repo choice is not yet written to the draft's seed overrides, which wait for screen/concourse/route/useConcourseDraftDispatch.ts, their reader)
 src/screen/concourse/screen/keys/modalKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded; the daemon offer waits for screen/concourse/route/useConcourseDraftDispatch.ts)
 src/screen/concourse/boardModalOwner.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: modalOwner)
-src/screen/concourse/splitView.ts -> mercury/screen/concourse/splitView.qk (splitAvailableAt; the toggle, ratio and geometry wait for screen/concourse/SplitChatPane.tsx)
+src/screen/concourse/splitView.ts -> mercury/screen/concourse/splitView.qk (the plain world is the Session Manager switched off; ours has no --chat boot to add to it)
 src/screen/composer/composerEffortNotice.ts -> mercury/screen/composer/composerEffortNotice.qk
 src/screen/composer/useComposerEffortNotice.ts -> mercury/screen/composer/composerEffortNotice.qk (folded)
 src/screen/routes/surfaceRoute.ts -> mercury/screen/routes/surfaceRoute.qk (the strip's stops, moves and key-map hint; the surfaces are screen loops here, so the route stack, generations and initial-surface policy have no twin; --chat's chatBoot waits for screen/boot-face's --chat)
@@ -640,3 +640,4 @@ src/screen/agents/ToolSelector.tsx -> mercury/screen/agents/ToolSelector.qk
 src/screen/agents/ColorPicker.tsx -> mercury/screen/agents/ColorPicker.qk
 src/screen/agents/generateAgent.ts -> mercury/screen/agents/generateAgent.qk (runs in a kept job; the answer lands through chat.agentsGenerated)
 src/screen/concourse/SessionWaitingRoom.tsx -> mercury/screen/concourse/SessionWaitingRoom.qk
+src/screen/concourse/SplitChatPane.tsx -> mercury/screen/concourse/SplitChatPane.qk
