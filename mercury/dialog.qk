@@ -20,7 +20,6 @@ type Part =
     meta?: bool,
     attachment?: string,
   }
-  | { kind: "text", id: string, text: string, meta?: bool }
   | { kind: "thinking", id: string, binding: string, text: string }
   | { kind: "call", id: string, name: string, text: string }
   | {
