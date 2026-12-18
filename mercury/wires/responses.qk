@@ -9,7 +9,7 @@ type Stream = { items: Item[], identity: string, stop: string, done: bool, usage
 
 function encode(r: dialog.Request, variant: string, family: string): string | null {
   const first = family == "openai"
-  const system = first ? r.systemText : null
+  const system = first || family == "zen" ? r.systemText : null
   const router = family == "openrouter"
   const search = router && completions.has(variant, "toolsearch")
   const proxy = family == "zen" || family == "openai-compat"
@@ -261,7 +261,7 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   }
   if (router) {
     out.push(',"stream":true')
-  } else if (proxy && completions.has(variant, "replay")) {
+  } else if (proxy) {
     out.push(',"include":["reasoning.encrypted_content"],"store":false,"stream":true')
   } else if (!first) {
     out.push(',"store":false,"stream":true,"include":["reasoning.encrypted_content"]')
