@@ -7,9 +7,12 @@ type LocalShellTaskState = {
   verifyCwd: string, verificationStart: verificationState.VerificationStart | null
 }
 
+type LiveView = { recent: string, all: string, lines: int, bytes: int, incomplete: bool, tail: string }
+
 type Glance = { status: string, backgrounded: bool, code: int, killedBy: string, stop: string, capAt: int, notified: bool }
 
 let tasks: Map<string, LocalShellTaskState> = new Map()
+let views: Map<string, LiveView> = new Map()
 let notices: string[] = []
 let owners: string[] = []
 let lifetime = "session"
@@ -26,7 +29,27 @@ door function look(id: string): LocalShellTaskState | null {
 door function forget(id: string): LocalShellTaskState | null {
   const task = tasks.get(id)
   tasks.delete(id)
+  views.delete(id)
   return task
+}
+
+door function viewed(id: string, view: LiveView) {
+  if (tasks.has(id)) {
+    views.set(id, view)
+  }
+}
+
+door function viewOf(id: string): LiveView | null {
+  return views.get(id)
+}
+
+door function runningFor(toolUseId: string): LocalShellTaskState | null {
+  for (const task of tasks.values()) {
+    if (task.toolUseId == toolUseId && task.status == "running") {
+      return task
+    }
+  }
+  return null
 }
 
 door function glance(id: string): Glance | null {
@@ -52,6 +75,7 @@ door function settle(id: string, code: int, killedBy: string, now: int): Glance 
   const status = killedBy == "operator" || killedBy == "agent-end" ? "killed" : code == 0 ? "completed" : "failed"
   const settled = { ...task, status, code, killedBy, endTime: now }
   tasks.set(id, settled)
+  views.delete(id)
   return { status, backgrounded: task.backgrounded, code, killedBy, stop: task.stop, capAt: task.capAt, notified: task.notified }
 }
 

@@ -1,6 +1,10 @@
 const HARD_CAP_MULTIPLIER = 10
 const SIZE_WATCHDOG_INTERVAL_MS = 5000
 const GLANCE = 1
+const POLL_SAMPLE_BYTES = 4096
+const TAIL_BYTES = 8192
+const RECENT_VIEW_LINES = 5
+const FULL_VIEW_LINES = 100
 
 door function begin(id: string): int uses files, shell, clock, random, screen {
   return jobs.kept(spawn watched(id))
@@ -26,6 +30,7 @@ function watched(id: string): int uses files, shell, clock, random, screen {
   let killedBy = ""
   let checked = clock.now()
   let watch = shellTask.armStallWatchdog(clock.now())
+  let sampled = 0
   while (code == -1) {
     try {
       if (task.pump) {
@@ -63,6 +68,14 @@ function watched(id: string): int uses files, shell, clock, random, screen {
     } catch (e: shell.Closed) {
       code = 1
     }
+    const size = sized(task.outputFile)
+    if (code == -1 && size != sampled) {
+      sampled = size
+      const view = sampleFileProgress(task.outputFile, size, shellTaskState.viewOf(id)?.lines ?? 0)
+      if (view != null) {
+        shellTaskState.viewed(id, view)
+      }
+    }
   }
   const settled = shellTaskState.settle(id, code, killedBy, clock.now())
   if (settled != null && settled.backgrounded) {
@@ -86,6 +99,47 @@ function pumped(path: string, piece: string) uses files {
   try {
     files.append(path, piece)
   } catch (e: NotFound | Denied) {
+  }
+}
+
+function sampleFileProgress(path: string, size: int, known: int): shellTaskState.LiveView | null uses files {
+  const wanted = min(size, TAIL_BYTES)
+  const tail = files.part(path, size - wanted, wanted) catch {
+    return null
+  }
+  const read = min(tail.length, POLL_SAMPLE_BYTES)
+  const content = tail.slice(tail.length - read)
+  if (content.length == 0) {
+    return { recent: "", all: "", lines: known, bytes: size, incomplete: false, tail }
+  }
+  let cursor = content.length
+  let count = 0
+  let newlines = 0
+  let recentBoundary = 0
+  let fullBoundary = 0
+  while (cursor > 0) {
+    const newline = content.lastIndexOf("\n", cursor - 1)
+    count += 1
+    if (newline != -1) {
+      newlines += 1
+    }
+    if (count == RECENT_VIEW_LINES) {
+      recentBoundary = newline <= 0 ? 0 : newline + 1
+    }
+    if (count == FULL_VIEW_LINES) {
+      fullBoundary = newline <= 0 ? 0 : newline + 1
+    }
+    cursor = newline
+  }
+  const lines = content.endsWith("\n") ? newlines : newlines + 1
+  const whole = read == size
+  return {
+    recent: content.slice(recentBoundary),
+    all: content.slice(fullBoundary),
+    lines: whole ? lines : max((lines * size * 2 + read) / (read * 2), known),
+    bytes: size,
+    incomplete: !whole,
+    tail
   }
 }
 
