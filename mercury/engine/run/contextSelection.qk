@@ -85,11 +85,11 @@ function uuidOf(turn: dialog.Turn): string {
 }
 
 function isMetaTurn(turn: dialog.Turn): bool {
-  return turn.role == "user" && turn.parts.length > 0 && turn.parts.every(part => part.meta == true || (part.attachment ?? "") != "")
+  return turn.role == "user" && turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && (part.meta == true || (part.attachment ?? "") != ""))
 }
 
 function typeOf(turn: dialog.Turn): string {
-  return turn.role == "assistant" ? "assistant" : turn.parts.length > 0 && turn.parts.every(part => (part.attachment ?? "") != "") ? "attachment" : "user"
+  return turn.role == "assistant" ? "assistant" : turn.parts.length > 0 && turn.parts.every(part => part.kind == "text" && (part.attachment ?? "") != "") ? "attachment" : "user"
 }
 
 function charsOf(turn: dialog.Turn): int {
