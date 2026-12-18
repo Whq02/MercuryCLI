@@ -42,7 +42,7 @@ const OPTIONS: commandLine.Option[] = [
   { flags: "--provider-preview <betas...>", words: "Provider beta headers", waits: "models/roads/betas" },
   { flags: "--backup-model <model>", words: "Fallback model when the primary is overloaded", waits: "models/roads" },
   { flags: "--meter-tag <tag>", words: "Workload tag", hidden: true, waits: "models/roads/workloadContext" },
-  { flags: "--project <directory>", words: "Start in this folder. Pass it before the command word (quicksilver --project <dir> run \u{2026}); later positions are refused", invalid: cli.projectInvalid, waits: "boot/entrypoints/projectRoot" },
+  { flags: "--project <directory>", words: "Start in this folder. Pass it before the command word (quicksilver --project <dir> run \u{2026}); later positions are refused", invalid: cli.projectInvalid },
   { flags: "--config <file-or-json>", words: "Extra settings (path or inline JSON)" },
   { flags: "--session-id <uuid>", words: "Use a specific session id" },
   { flags: "--title <name>", words: "Session title" },

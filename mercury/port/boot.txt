@@ -26,3 +26,4 @@ src/boot/process-state/runtime/model-config.ts -> mercury/boot/process-state/pro
 src/boot/process-state/runtime/posture.ts -> mercury/boot/process-state/processState.qk (folded; the ask channel and the session kind are kept by engine/posture/runtimePosture, which processState reads)
 src/boot/process-state/runtime/session-identity.ts -> mercury/boot/process-state/processState.qk (folded; the start folder is platform/files/filesCwd's)
 src/boot/settingsFlags.ts -> mercury/boot/settingsFlags.qk
+src/boot/entrypoints/projectRoot.ts -> mercury/boot/entrypoints/projectRoot.qk (called first in main.qk, as today's preflight does)
