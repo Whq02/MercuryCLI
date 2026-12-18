@@ -1,0 +1,335 @@
+type MissionPause = { why: string, boundary: string | null }
+
+type ActiveMission = { condition: string, goal: goal.GoalStatement, iterations: int, idleTurns: int, lastReason: string | null, met: bool, closed: string, outcome: missionCard.MissionOutcome | null, paused: MissionPause | null, verdict: goalJudge.GoalVerdict | null, setAt: int, hookId: string }
+
+const MISSION_CONDITION_MAX_LENGTH = 4000
+const MISSION_IDLE_TURNS = 3
+const GOAL_CLOSING_CLIP = 4000
+const CLEAR_WORDS = ["clear", "stop", "off", "reset", "none", "cancel"]
+const ASKS_OPERATOR = regex.compile("[?\u{ff1f}]['\"\u{201d}\u{2019})*_~\\]]*\\s*$", "")
+
+let missions: Map<string, ActiveMission> = new Map()
+
+door function getActiveMission(sessionId: string): ActiveMission | null {
+  return missions.get(sessionId)
+}
+
+door function storeMission(sessionId: string, mission: ActiveMission) {
+  missions.set(sessionId, mission)
+}
+
+door function dropMission(sessionId: string) {
+  missions.delete(sessionId)
+}
+
+function isMissionClearKeyword(text: string): bool {
+  return CLEAR_WORDS.includes(text.trim().toLowerCase())
+}
+
+function servedMission(sessionId: string): served.ServedMission | null {
+  const mission = getActiveMission(sessionId)
+  return mission == null || mission.met ? null : { condition: mission.condition, setAt: mission.setAt }
+}
+
+function cardStateOf(mission: ActiveMission): string {
+  return mission.met ? "met" : mission.paused != null ? "paused" : "armed"
+}
+
+function iso(ms: int): string {
+  return dates.format(ms) ?? ""
+}
+
+function persistCard(sessionId: string, mission: ActiveMission, state: string): string | null uses files, shell, clock {
+  const standing = missionCard.readMissionCard(sessionId)
+  if (standing != null && missionCard.missionCardStands(standing.state)) {
+    const standingAt = dates.parse(standing.setAt) catch {
+      return null
+    }
+    if (standingAt > mission.setAt) {
+      return null
+    }
+  }
+  if (mission.closed != "" && mission.closed != state) {
+    return null
+  }
+  const done = state == "met" || state == "cleared"
+  const card: missionCard.MissionCard = { schema: 1, sessionId, goal: mission.condition, state, nextStep: done ? null : (mission.lastReason ?? `keep working toward the goal; end a turn with one evidence line per criterion and the ${sentinel.MISSION_MET_SENTINEL} line once its end state holds`), iterations: mission.iterations, setAt: iso(mission.setAt), updatedAt: iso(clock.now()), outcome: mission.outcome }
+  const written = missionCard.writeMissionCard(card)
+  return written.ok ? null : missionCard.missionCardUnwrittenWords()
+}
+
+function indented(words: string): string {
+  return words.split("\n").map(line => `    ${line}`).join("\n")
+}
+
+function buildMissionDirective(condition: string): string {
+  return prompts.missionDirective(indented(goal.goalWords(goal.compileGoal(condition))), sentinel.MISSION_MET_SENTINEL)
+}
+
+function missionCompletedLine(condition: string, setAt: int, outcome: missionCard.MissionOutcome): string {
+  const metAt = dates.parse(outcome.metAt) catch {
+    return `${prompts.MISSION_COMPLETED_HEAD} ${condition} \u{2014} ${outcome.reason} \u{b7} ${outcome.turns} ${outcome.turns == 1 ? "turn" : "turns"}`
+  }
+  const elapsed = textFormat.formatDuration(math.max(0, metAt - setAt), true)
+  return `${prompts.MISSION_COMPLETED_HEAD} ${condition} \u{2014} ${outcome.reason} \u{b7} ${outcome.turns} ${outcome.turns == 1 ? "turn" : "turns"} \u{b7} ${elapsed}`
+}
+
+function textOf(turn: dialog.Turn): string {
+  let out = ""
+  for (const part of turn.parts) {
+    if (part.kind == "text") {
+      out += `${part.text}\n`
+    }
+  }
+  return out
+}
+
+function resulted(turn: dialog.Turn): bool {
+  return turn.parts.some(part => part.kind == "result")
+}
+
+function operatorTurn(turn: dialog.Turn): bool {
+  return turn.role == "user" && !resulted(turn) && turn.parts.some(part => part.kind == "text" && part.meta != true)
+}
+
+function endsOnSentinel(text: string): bool {
+  const lines = text.split("\n")
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i].trim()
+    if (line != "") {
+      return line == sentinel.MISSION_MET_SENTINEL
+    }
+  }
+  return false
+}
+
+function sawMissionMetSentinel(history: dialog.Turn[]): bool {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const text = textOf(history[i])
+    if (history[i].role == "assistant" && endsOnSentinel(text)) {
+      return true
+    }
+    if (text.includes(prompts.MISSION_DIRECTIVE_HEADER) || history[i].role == "user") {
+      return false
+    }
+  }
+  return false
+}
+
+function closingText(history: dialog.Turn[]): string {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const turn = history[i]
+    const text = textOf(turn).trim()
+    if (turn.role == "user" && !resulted(turn)) {
+      return ""
+    }
+    if (text.includes(prompts.MISSION_DIRECTIVE_HEADER)) {
+      return ""
+    }
+    if (turn.role == "assistant" && text != "") {
+      return text.length > GOAL_CLOSING_CLIP ? text.slice(utf8.start(text, text.length - GOAL_CLOSING_CLIP)) : text
+    }
+  }
+  return ""
+}
+
+function closingQuestion(closing: string): string {
+  const lines = closing.split("\n").map(line => line.trim()).filter(line => line != "")
+  return lines.length > 0 ? lines[lines.length - 1] : closing
+}
+
+function closingAsksOperator(closing: string): bool {
+  return regex.test(ASKS_OPERATOR, closingQuestion(closing))
+}
+
+function boundsToolWindow(turn: dialog.Turn): bool {
+  if (turn.role != "user" || resulted(turn)) {
+    return false
+  }
+  if (operatorTurn(turn)) {
+    return true
+  }
+  const text = textOf(turn)
+  return text.startsWith(prompts.MISSION_HOLD_HEAD) || text.includes(prompts.MISSION_DIRECTIVE_HEADER)
+}
+
+function toolCallsSinceLastStop(history: dialog.Turn[]): string[] {
+  let names: string[] = []
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const turn = history[i]
+    if (boundsToolWindow(turn)) {
+      break
+    }
+    if (turn.role == "assistant") {
+      let these: string[] = []
+      for (const part of turn.parts) {
+        if (part.kind == "call") {
+          these.push(part.name)
+        }
+      }
+      names = [...these, ...names]
+    }
+  }
+  return names
+}
+
+function operatorBoundary(history: dialog.Turn[]): string | null {
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (operatorTurn(history[i])) {
+      return `#${i}`
+    }
+  }
+  return null
+}
+
+function gatherGoalEvidence(history: dialog.Turn[], mission: ActiveMission): goalJudge.GoalEvidence {
+  const closing = closingText(history)
+  const toolNames = toolCallsSinceLastStop(history)
+  if (sawMissionMetSentinel(history)) {
+    const close = goal.readItemisedClose(closing, mission.goal)
+    return { closing, claimedMet: close.met, claimDefect: close.met ? "" : close.reason, asksOperator: false, toolCalls: toolNames.length, toolNames, verification: "", checks: mission.iterations }
+  }
+  return { closing, claimedMet: false, claimDefect: "", asksOperator: closingAsksOperator(closing), toolCalls: toolNames.length, toolNames, verification: "", checks: mission.iterations }
+}
+
+function pausedNote(mission: ActiveMission, saveWarning: string | null): guards.TurnNote {
+  const why = mission.paused?.why ?? "waiting on you"
+  const base = `goal paused \u{2014} ${why} \u{b7} your next message resumes it; /goal clear ends it`
+  return { level: "warning", text: saveWarning == null ? base : `${base} \u{b7} ${saveWarning}` }
+}
+
+function idleNote(saveWarning: string | null): guards.TurnNote {
+  const base = `goal paused after ${MISSION_IDLE_TURNS} turns without a tool call \u{2014} your next message resumes it`
+  return { level: "warning", text: saveWarning == null ? base : `${base} \u{b7} ${saveWarning}` }
+}
+
+function pauseMission(sessionId: string, mission: ActiveMission, why: string, history: dialog.Turn[]): ActiveMission uses files, shell, clock {
+  let paused = { ...mission, paused: { why, boundary: operatorBoundary(history) }, idleTurns: 0, lastReason: `paused \u{2014} ${why}` }
+  storeMission(sessionId, paused)
+  persistCard(sessionId, paused, "paused")
+  return paused
+}
+
+function resumeMission(sessionId: string, mission: ActiveMission, why: string): ActiveMission uses files, shell, clock {
+  let resumed = { ...mission, paused: null, idleTurns: 0, lastReason: `resumed \u{2014} ${why}` }
+  storeMission(sessionId, resumed)
+  persistCard(sessionId, resumed, "armed")
+  return resumed
+}
+
+function resumeMissionOnOperatorInput(sessionId: string): bool uses files, shell, clock {
+  const mission = getActiveMission(sessionId)
+  if (mission == null || mission.paused == null) {
+    return false
+  }
+  resumeMission(sessionId, mission, "the operator spoke")
+  return true
+}
+
+function holdWords(mission: ActiveMission, verdict: goalJudge.GoalVerdict): string {
+  return prompts.missionHoldWords(mission.condition, verdict.reason)
+}
+
+function judgeMission(sessionId: string, setAt: int, target: route.Target, selector: string, history: dialog.Turn[]): guards.TurnVerdict uses files, shell, screen, network, clock, random, secrets {
+  const found = getActiveMission(sessionId)
+  if (found == null || found.setAt != setAt || found.met) {
+    return { hold: false, words: "", note: null }
+  }
+  let mission = found
+  const pause = mission.paused
+  if (pause != null) {
+    const now = operatorBoundary(history)
+    if (now == null || now == pause.boundary) {
+      return { hold: false, words: "", note: null }
+    }
+    mission = resumeMission(sessionId, mission, "the operator spoke")
+  }
+  const evidence = gatherGoalEvidence(history, mission)
+  const verdict = goalJudge.judgeGoal(target, selector, mission.goal, evidence)
+  const still = getActiveMission(sessionId)
+  if (still == null || still.setAt != setAt) {
+    return { hold: false, words: "", note: null }
+  }
+  mission = { ...mission, verdict, iterations: mission.iterations + 1 }
+  if (verdict.kind == "met") {
+    const outcome: missionCard.MissionOutcome = { reason: verdict.reason, metAt: iso(clock.now()), turns: mission.iterations }
+    mission = { ...mission, met: true, closed: "met", outcome, lastReason: `met \u{2014} ${verdict.reason}` }
+    storeMission(sessionId, mission)
+    const saveWarning = persistCard(sessionId, mission, "met")
+    chat.say(missionCompletedLine(mission.condition, mission.setAt, outcome))
+    return { hold: false, words: "", note: saveWarning == null ? null : { level: "warning", text: saveWarning } }
+  }
+  if (evidence.asksOperator) {
+    const paused = pauseMission(sessionId, mission, `the model asked: "${closingQuestion(evidence.closing)}"`, history)
+    return { hold: false, words: "", note: pausedNote(paused, null) }
+  }
+  if (verdict.kind == "impossible") {
+    const paused = pauseMission(sessionId, mission, verdict.reason, history)
+    return { hold: false, words: "", note: pausedNote(paused, null) }
+  }
+  mission = { ...mission, idleTurns: evidence.toolCalls == 0 ? mission.idleTurns + 1 : 0 }
+  if (mission.idleTurns >= MISSION_IDLE_TURNS) {
+    pauseMission(sessionId, mission, `${MISSION_IDLE_TURNS} turns without a tool call`, history)
+    return { hold: false, words: "", note: idleNote(null) }
+  }
+  mission = { ...mission, lastReason: `not yet met (check ${mission.iterations}) \u{2014} ${verdict.reason}` }
+  storeMission(sessionId, mission)
+  const saveWarning = persistCard(sessionId, mission, "armed")
+  return { hold: true, words: holdWords(mission, verdict), note: saveWarning == null ? null : { level: "warning", text: saveWarning } }
+}
+
+function setActiveMission(sessionId: string, condition: string, setAt: int, target: route.Target, selector: string): string uses files, shell, clock {
+  const prior = getActiveMission(sessionId)
+  if (prior != null) {
+    guards.disengageTurnGuard(sessionId, prior.hookId)
+    dropMission(sessionId)
+  }
+  const hookId = `mission-${sessionId}-${setAt}`
+  const record: ActiveMission = { condition, goal: goal.compileGoal(condition), iterations: 0, idleTurns: 0, lastReason: null, met: false, closed: "", outcome: null, paused: null, verdict: null, setAt, hookId }
+  guards.engageTurnGuard(sessionId, { id: hookId, silent: false, judge: (history: dialog.Turn[]) => judgeMission(sessionId, setAt, target, selector, history) })
+  storeMission(sessionId, record)
+  const saveWarning = persistCard(sessionId, record, "armed")
+  const directive = buildMissionDirective(condition)
+  return saveWarning == null ? directive : `${directive}\n\n${saveWarning}`
+}
+
+function clearActiveMission(sessionId: string): string | null uses files, shell, clock {
+  const mission = getActiveMission(sessionId)
+  if (mission == null) {
+    return null
+  }
+  guards.disengageTurnGuard(sessionId, mission.hookId)
+  dropMission(sessionId)
+  const saveWarning = persistCard(sessionId, { ...mission, closed: "cleared" }, "cleared")
+  return saveWarning == null ? mission.condition : `${mission.condition} \u{2014} ${saveWarning}`
+}
+
+function rearmMissionFromCard(sessionId: string, target: route.Target, selector: string): bool uses files, shell, clock {
+  if (getActiveMission(sessionId) != null) {
+    return false
+  }
+  const card = missionCard.readMissionCard(sessionId)
+  if (card == null || !missionCard.missionCardStands(card.state)) {
+    return false
+  }
+  const armedAt = dates.parse(card.setAt) catch {
+    return false
+  }
+  setActiveMission(sessionId, card.goal, armedAt, target, selector)
+  const mission = getActiveMission(sessionId)
+  if (mission != null) {
+    if (card.state == "paused") {
+      const step = card.nextStep
+      const prefix = "paused \u{2014} "
+      const why = step == null ? "waiting on the operator" : step.startsWith(prefix) ? step.slice(prefix.length) : step
+      const kept = { ...mission, iterations: card.iterations, paused: { why, boundary: null }, lastReason: `re-armed on resume, still paused (the previous run closed at check ${card.iterations})` }
+      storeMission(sessionId, kept)
+      persistCard(sessionId, kept, "paused")
+    } else {
+      const kept = { ...mission, iterations: card.iterations, lastReason: `re-armed on resume (the previous run closed at check ${card.iterations})` }
+      storeMission(sessionId, kept)
+      persistCard(sessionId, kept, "armed")
+    }
+  }
+  return true
+}

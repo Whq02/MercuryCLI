@@ -1,0 +1,21 @@
+type ServedMission = { condition: string, setAt: int }
+
+type MissionStatusFacts = { iterations: int, verdict: string, verdictReason: string, paused: string }
+
+function missionSectionKey(mission: ServedMission | null): string {
+  return mission == null ? "off" : `${mission.setAt}:${mission.condition}`
+}
+
+function missionSection(mission: ServedMission | null): string | null {
+  if (mission == null) {
+    return null
+  }
+  const g = goal.compileGoal(mission.condition)
+  return prompts.missionSection(g.endState, g.constraints, goal.goalCriteria(g), prompts.MISSION_HOLD_HEAD, sentinel.MISSION_MET_SENTINEL)
+}
+
+function missionStatusLine(mission: MissionStatusFacts): string {
+  const verdict = mission.verdict == "" ? "none yet" : `${mission.verdict} (${mission.verdictReason})`
+  const state = mission.paused == "" ? "armed" : `paused \u{2014} ${mission.paused}`
+  return `${prompts.MISSION_STATUS_HEAD} checks ${mission.iterations} \u{b7} last verdict ${verdict} \u{b7} ${state}`
+}

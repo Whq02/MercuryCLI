@@ -1,0 +1,84 @@
+type MissionOutcome = { reason: string, metAt: string, turns: int }
+
+type MissionCard = { schema: int, sessionId: string, goal: string, state: string, nextStep: string | null, iterations: int, setAt: string, updatedAt: string, outcome?: MissionOutcome }
+
+type MissionCardWrite = { ok: bool, path: string, error: string }
+
+type MissionCardRead = { state: "absent" | "ok" | "unreadable", card: MissionCard | null, path: string, error: string }
+
+function missionCardStands(state: string): bool {
+  return state == "armed" || state == "paused"
+}
+
+function missionCardsDir(store: string): string uses files {
+  return paths.join(gitRoot.style(), store, "missions")
+}
+
+function missionCardPath(sessionId: string, store: string): string uses files {
+  return paths.join(gitRoot.style(), missionCardsDir(store), `${tasks.sanitizePathComponent(sessionId)}.json`)
+}
+
+function missionCardUnwrittenWords(): string {
+  return "the goal could not be saved, so it will not survive this session"
+}
+
+function missionCardUnreadWords(path: string, error: string): string {
+  return `${path} could not be read (${error}) \u{2014} the goal is not shown`
+}
+
+function cardJson(card: MissionCard): string {
+  let lines = [
+    ` "schema": ${card.schema}`,
+    ` "sessionId": ${json.stringify(card.sessionId)}`,
+    ` "goal": ${json.stringify(card.goal)}`,
+    ` "state": ${json.stringify(card.state)}`,
+    ` "nextStep": ${card.nextStep == null ? "null" : json.stringify(card.nextStep)}`,
+    ` "iterations": ${card.iterations}`,
+    ` "setAt": ${json.stringify(card.setAt)}`,
+    ` "updatedAt": ${json.stringify(card.updatedAt)}`,
+  ]
+  const outcome = card.outcome
+  if (outcome != null) {
+    lines.push(` "outcome": {\n  "reason": ${json.stringify(outcome.reason)},\n  "metAt": ${json.stringify(outcome.metAt)},\n  "turns": ${outcome.turns}\n }`)
+  }
+  return `{\n${lines.join(",\n")}\n}`
+}
+
+function writeMissionCard(card: MissionCard): MissionCardWrite uses files, shell {
+  const store = transcriptsPaths.activeProjectDir()
+  if (store == null) {
+    return { ok: false, path: "", error: "no project store" }
+  }
+  const path = missionCardPath(card.sessionId, store)
+  ledger.ensured(missionCardsDir(store))
+  files.write(path, cardJson(card)) catch {
+    return { ok: false, path, error: "the card could not be written" }
+  }
+  return { ok: true, path, error: "" }
+}
+
+function inspectCard(path: string): MissionCardRead uses files {
+  const raw = files.read(path) catch {
+    NotFound => return { state: "absent", card: null, path, error: "" }
+    _ => return { state: "unreadable", card: null, path, error: "permission denied" }
+  }
+  const card: MissionCard = json.parse(raw) catch {
+    return { state: "unreadable", card: null, path, error: `invalid goal card at ${path}` }
+  }
+  if (card.schema != 1) {
+    return { state: "unreadable", card: null, path, error: `invalid goal card at ${path}` }
+  }
+  return { state: "ok", card, path, error: "" }
+}
+
+function inspectMissionCard(sessionId: string): MissionCardRead uses files, shell {
+  const store = transcriptsPaths.activeProjectDir()
+  if (store == null) {
+    return { state: "absent", card: null, path: "", error: "" }
+  }
+  return inspectCard(missionCardPath(sessionId, store))
+}
+
+function readMissionCard(sessionId: string): MissionCard | null uses files, shell {
+  return inspectMissionCard(sessionId).card
+}

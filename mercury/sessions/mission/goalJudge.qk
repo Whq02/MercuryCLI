@@ -1,0 +1,83 @@
+type GoalEvidence = { closing: string, claimedMet: bool, claimDefect: string, asksOperator: bool, toolCalls: int, toolNames: string[], verification: string, checks: int }
+
+type GoalVerdict = { kind: "met" | "not yet" | "impossible", confidence: int, reason: string, road: "model" | "jev" | "claim" }
+
+type JudgeAnswer = { verdict: string, reason: string }
+
+const CLOSING_CLIP = 4000
+const JUDGE_UNREADABLE = "the judge gave no readable verdict"
+const JUDGE_UNREACHABLE = "the judge could not be reached"
+
+function toolTally(names: string[]): string {
+  let order: string[] = []
+  let counts: Map<string, int> = new Map()
+  for (const name of names) {
+    const had = counts.get(name)
+    if (had == null) {
+      order.push(name)
+      counts.set(name, 1)
+    } else {
+      counts.set(name, had + 1)
+    }
+  }
+  return order.map(name => (counts.get(name) ?? 1) == 1 ? name : `${name} \u{d7}${counts.get(name) ?? 1}`).join(", ")
+}
+
+function verificationWords(evidence: GoalEvidence): string {
+  return evidence.verification == "" ? "no verification record" : evidence.verification
+}
+
+function toolWords(evidence: GoalEvidence): string {
+  if (evidence.toolCalls == 0) {
+    return "no tool call this turn"
+  }
+  return `${evidence.toolCalls} tool call(s) this turn: ${toolTally(evidence.toolNames)}`
+}
+
+function clippedClosing(evidence: GoalEvidence): string {
+  const closing = evidence.closing.trim()
+  if (closing == "") {
+    return "(the turn ended without closing words)"
+  }
+  return closing.length > CLOSING_CLIP ? closing.slice(utf8.start(closing, closing.length - CLOSING_CLIP)) : closing
+}
+
+function readJudgeAnswer(text: string): GoalVerdict | null {
+  const parsed: JudgeAnswer = json.parse(text.trim()) catch {
+    return null
+  }
+  const reason = parsed.reason.trim()
+  if (reason == "" || parsed.reason.includes("\n")) {
+    return null
+  }
+  if (parsed.verdict == "met") {
+    return { kind: "met", confidence: 1, reason, road: "model" }
+  }
+  if (parsed.verdict == "not yet") {
+    return { kind: "not yet", confidence: 1, reason, road: "model" }
+  }
+  if (parsed.verdict == "impossible") {
+    return { kind: "impossible", confidence: 1, reason, road: "model" }
+  }
+  return null
+}
+
+function judgeWithModel(target: route.Target, selector: string, g: goal.GoalStatement, evidence: GoalEvidence): GoalVerdict uses files, shell, screen, network, clock, random, secrets {
+  const user = prompts.goalJudgeUser(goal.goalWords(g), goal.goalCriteria(g), clippedClosing(evidence), toolWords(evidence), verificationWords(evidence), evidence.checks, evidence.claimedMet ? "yes" : `no (${evidence.claimDefect == "" ? "no completion line" : evidence.claimDefect})`)
+  const request: dialog.Request = { model: selector, systemPrompt: [prompts.goalJudgeSystem(sentinel.MISSION_MET_SENTINEL)], history: [{ role: "user", parts: [dialog.text(user)] }], tools: [], maxOutput: 0, effort: "", thinking: "", querySource: "side_question", enablePromptCaching: false, skipCacheWrite: true }
+  const answered = sideQuestion.ask(target, request, "", 1, "") catch {
+    return { kind: "not yet", confidence: 0, reason: JUDGE_UNREACHABLE, road: "model" }
+  }
+  if (answered.reply.fault != null) {
+    return { kind: "not yet", confidence: 0, reason: JUDGE_UNREACHABLE, road: "model" }
+  }
+  return readJudgeAnswer(answered.text) ?? { kind: "not yet", confidence: 0, reason: JUDGE_UNREADABLE, road: "model" }
+}
+
+function judgeGoal(target: route.Target, selector: string, g: goal.GoalStatement, evidence: GoalEvidence): GoalVerdict uses files, shell, screen, network, clock, random, secrets {
+  const verdict = judgeWithModel(target, selector, g, evidence)
+  if (verdict.kind == "met" && !evidence.claimedMet) {
+    return { kind: "not yet", confidence: verdict.confidence, reason: `${evidence.claimDefect == "" ? "the turn ended without the completion line" : evidence.claimDefect}; the judge read the goal as met, but the itemised close is the prerequisite`, road: verdict.road }
+  }
+  return verdict
+}

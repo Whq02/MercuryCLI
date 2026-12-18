@@ -1,3 +1,67 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "commands/mission/mission" }
+function metLine(card: missionCard.MissionCard): string {
+  const outcome = card.outcome
+  if (outcome == null) {
+    return "\u{2713} Goal met \u{2014} stops are allowed; a new /goal replaces it"
+  }
+  const setAt = dates.parse(card.setAt) catch {
+    return `\u{2713} Goal completed \u{2014} ${outcome.reason} \u{b7} ${outcome.turns} ${outcome.turns == 1 ? "turn" : "turns"} \u{b7} a new /goal replaces it`
+  }
+  const metAt = dates.parse(outcome.metAt) catch {
+    return `\u{2713} Goal completed \u{2014} ${outcome.reason} \u{b7} ${outcome.turns} ${outcome.turns == 1 ? "turn" : "turns"} \u{b7} a new /goal replaces it`
+  }
+  return `\u{2713} Goal completed \u{2014} ${outcome.reason} \u{b7} ${outcome.turns} ${outcome.turns == 1 ? "turn" : "turns"} \u{b7} ${textFormat.formatDuration(math.max(0, metAt - setAt), true)} \u{b7} a new /goal replaces it`
+}
+
+function statusPanel(card: missionCard.MissionCard): string {
+  const checked = card.iterations == 0 ? "not yet checked" : `checked ${card.iterations} ${card.iterations == 1 ? "time" : "times"}`
+  const next = card.nextStep
+  const stateLine = card.state == "met" ? metLine(card) : card.state == "paused" ? `\u{26a0} Goal paused \u{2014} ${next ?? "waiting on you"}; your next message resumes it` : `Goal active \u{b7} ${checked}${next != null ? ` \u{b7} ${next}` : ""} \u{b7} the session checks it at every turn end`
+  const bold = { ...style.plain(), bold: true }
+  const dim = { ...style.plain(), dim: true }
+  return [style.paint("Standing goal", bold), "", style.paint(stateLine, dim), "", card.goal, "", style.paint("\"/goal clear\" to drop it", dim)].join("\n")
+}
+
+function liveCard(sessionId: string): missionCard.MissionCard | null uses files, shell, clock {
+  const live = mission.getActiveMission(sessionId)
+  if (live == null) {
+    return missionCard.readMissionCard(sessionId)
+  }
+  const state = live.met ? "met" : live.paused != null ? "paused" : "armed"
+  return { schema: 1, sessionId, goal: live.condition, state, nextStep: state == "met" ? null : live.lastReason, iterations: live.iterations, setAt: dates.format(live.setAt) ?? "", updatedAt: dates.format(clock.now()) ?? "", outcome: live.outcome }
+}
+
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  const arg = args.trim()
+  const sessionId = processState.getSessionId()
+  if (arg == "") {
+    const read = missionCard.inspectMissionCard(sessionId)
+    if (mission.getActiveMission(sessionId) == null && read.state == "unreadable") {
+      chat.show(missionCard.missionCardUnreadWords(read.path, read.error))
+      return "done"
+    }
+    const card = liveCard(sessionId)
+    if (card == null) {
+      chat.show("No goal set. Usage: `/goal <goal>`")
+      return "done"
+    }
+    if (card.state != "armed" && card.state != "paused" && card.state != "met") {
+      chat.show(`Goal card ${card.state}: ${card.goal}${card.nextStep != null ? `\nNext step: ${card.nextStep}` : ""}`)
+      return "done"
+    }
+    chat.show(statusPanel(card))
+    return "done"
+  }
+  if (mission.isMissionClearKeyword(arg)) {
+    const cleared = mission.clearActiveMission(sessionId)
+    chat.note(cleared == null ? "Goal cleared" : `Goal cleared: ${cleared}`)
+    return "done"
+  }
+  if (arg.length > mission.MISSION_CONDITION_MAX_LENGTH) {
+    chat.note(`A goal is limited to ${mission.MISSION_CONDITION_MAX_LENGTH} characters (got ${arg.length})`)
+    return "done"
+  }
+  const directive = mission.setActiveMission(sessionId, arg, clock.now(), chatting.target, chatting.selector)
+  chatting.prompted = [{ kind: "text", id: "", text: directive, meta: true }]
+  chat.note(`Goal set: ${arg}`)
+  return "raw"
 }
