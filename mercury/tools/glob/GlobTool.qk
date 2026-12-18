@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globAnswer, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => checkPermissions(given, context, seat), maxResultSizeChars: 100000 }
+const TOOL: tool.Tool = { validateInput: validated, name: "Glob", description: prompts.GLOB_DESCRIPTION, schema: prompts.GLOB_SCHEMA, call: globAnswer, isReadOnly: (_given, _seat) => true, isConcurrencySafe: (_given, _seat) => true, getPath: given => wirecore.text(given, "path"), checkPermissions: (given, context, seat) => checkPermissions(given, context, seat), maxResultSizeChars: 100000 }
 
 const DEFAULT_RESULT_LIMIT = 100
 
@@ -50,11 +50,19 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
   }
 }
 
+function validated(given: json.Value, use: tool.Use): string uses files, shell {
+  try {
+    validateInput(read(given), filesCwd.getCwd(use.seat))
+  } catch (e: tools.Refused) {
+    return e.why
+  }
+  return ""
+}
+
 function globAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock fails tools.Refused {
   const start = clock.now()
   const input = read(given)
   const cwd = filesCwd.getCwd(use.seat)
-  validateInput(input, cwd)
   const root = searchRootFor(input, cwd)
   const found = globSearch.glob(input.pattern, root, DEFAULT_RESULT_LIMIT, 0, use.seat)
   let filenames: string[] = []

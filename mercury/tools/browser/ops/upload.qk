@@ -6,7 +6,7 @@ type Field = { multiple: bool, folder: bool, desc: string }
 
 type Checked = { call: string, sources: browserUploads.UploadSource[] }
 
-type SourceAsk = { message: string, reason: string }
+type SourceAsk = { message: string, decisionReason: permissions.PermissionDecisionReason }
 
 type Judged = { deny: string, ask: SourceAsk | null }
 
@@ -171,7 +171,14 @@ function judgeUploadSources(owner: string, input: opsSchema.Input, cwd: string):
     }
   }
   const message = messages.join("\n")
-  return { deny: "", ask: { message, reason: shareAsks > 0 && asks.length > shareAsks ? message : asks[0].message } }
+  const reason = asks[0].decisionReason
+  if (reason != null && reason.type == "safetyCheck" && shareAsks > 0 && asks.length > shareAsks) {
+    return { deny: "", ask: { message, decisionReason: { ...reason, reason: message } } }
+  }
+  if (reason != null && (reason.type == "rule" || reason.type == "safetyCheck")) {
+    return { deny: "", ask: { message, decisionReason: reason } }
+  }
+  return { deny: "", ask: { message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: false } } }
 }
 
 function refused(why: string): browserOps.OpDone {

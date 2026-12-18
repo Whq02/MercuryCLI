@@ -159,13 +159,13 @@ function followShownMode() uses files, shell, clock, random, screen {
   }
 }
 
-function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets {
+function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
   return decidedCall(t, given, use) catch {
     return { behavior: "deny", message: "Tool permission request failed: the permission check could not run", decisionReason: { type: "other", reason: "permission request failed" } }
   }
 }
 
-function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets {
+function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
   const call: wrapper.Call = { tool: permissionToolOf(t, use.model, use.seat), input: given, toolUseID: use.id, seat: use.seat, agentType: use.seat == "" ? processState.getMainThreadAgentType() : crew.agentTypeOf(use.seat) }
   const decided = decisionDoor.hasPermissionsToUseTool(call, permissionDoor.toolPermissionContext)
   if (decided.behavior != "ask") {
@@ -297,10 +297,18 @@ function headlessPermissionWords(toolName: string): string {
   return `This session runs headless and cannot ask for approval, so the request was auto-denied \u{2014} it was not run. To allow it, pre-approve the tool at launch with --allowed-tools (for example --allowed-tools "${toolName}"), or start in a permission mode that does not stop here with --mode. (Interactive-only shortcuts such as the "!" prefix do not apply to a headless run.)`
 }
 
-function refusalWords(t: tool.Tool, decision: permissions.PermissionResult): string {
+function headlessQuestionWords(toolName: string): string {
+  return `This session runs headless with no host, so no operator can answer ${toolName} \u{2014} the request was auto-denied and nothing was asked. Choose the most reasonable option yourself, state the assumption in your reply, and continue; a host on the runner door (mercury runner) can answer such asks. If nothing reasonable remains without the answer, end your turn here: the run then ends blocked, with your question on its outcome row.`
+}
+
+function refusalWords(t: tool.Tool, given: json.Value, decision: permissions.PermissionResult): string {
   const own = decision.message != "" ? decision.message : `Permission to use ${t.name} was denied.`
   const nobodyToAsk = !chat.alive() && !runnerAsks.armed()
-  return decision.behavior == "ask" && nobodyToAsk ? `${own}\n\n${headlessPermissionWords(t.name)}` : own
+  if (decision.behavior != "ask" || !nobodyToAsk) {
+    return own
+  }
+  const interaction = t.requiresUserInteraction
+  return `${own}\n\n${interaction != null && interaction(given) ? headlessQuestionWords(t.name) : headlessPermissionWords(t.name)}`
 }
 
 function liveAllowed(allowed: bool, seat: string): bool {

@@ -23,7 +23,7 @@ function hookFields(call: Call, suggestions: permissions.PermissionUpdate[] | nu
   return fields
 }
 
-function consultHeadlessPermissionHooks(call: Call, read: engine.ContextRead, permissionMode: string, suggestions: permissions.PermissionUpdate[] | null): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+function consultHeadlessPermissionHooks(call: Call, read: engine.ContextRead, permissionMode: string, suggestions: permissions.PermissionUpdate[] | null): permissions.PermissionResult | null uses files, shell, clock, random, screen, network, secrets {
   const fired = hookFire.fireHooks("permission.ask", hookFields(call, suggestions), { scope: hookFire.scopeOf(call.seat), budgetMs: 0, permissionMode, crewmateType: "" })
   const names = fired.outcomes.map(outcome => outcome.name).join(", ")
   const answer = fired.answer
@@ -67,7 +67,7 @@ function underStandingAllowRules(read: engine.ContextRead): engine.ContextRead {
   }
 }
 
-function decisionOnceGranted(call: Call, held: permissions.ToolPermissionContext, grant: permissions.PermissionUpdate[]): Granted | null uses files, shell, clock, random, screen {
+function decisionOnceGranted(call: Call, held: permissions.ToolPermissionContext, grant: permissions.PermissionUpdate[]): Granted | null uses files, shell, clock, random, screen, network, secrets {
   if (grant.length == 0) {
     return null
   }
@@ -79,7 +79,7 @@ function decisionOnceGranted(call: Call, held: permissions.ToolPermissionContext
   return { decision: decided, rules: granted }
 }
 
-function askWithCoveringGrant(call: Call, held: permissions.ToolPermissionContext, asked: permissions.PermissionResult): permissions.PermissionResult uses files, shell, clock, random, screen {
+function askWithCoveringGrant(call: Call, held: permissions.ToolPermissionContext, asked: permissions.PermissionResult): permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets {
   const suggestions = asked.suggestions ?? []
   if (call.tool.shellCommandOf == null || suggestions.length == 0) {
     return asked
@@ -94,7 +94,7 @@ function askWithCoveringGrant(call: Call, held: permissions.ToolPermissionContex
   return bare
 }
 
-function suggestionsAllowCall(call: Call, held: permissions.ToolPermissionContext, suggestions: permissions.PermissionUpdate[]): bool uses files, shell, clock, random, screen {
+function suggestionsAllowCall(call: Call, held: permissions.ToolPermissionContext, suggestions: permissions.PermissionUpdate[]): bool uses files, shell, clock, random, screen, network, secrets {
   if (suggestions.some(update => update.type == "setMode")) {
     return false
   }
@@ -115,7 +115,7 @@ function recordStage(mut stages: permissions.WrapperStageRecord[], stage: permis
   stages.push(note == null ? { stage, outcome } : { stage, outcome, note })
 }
 
-function decideToolPermissionWithModes(call: Call, read: engine.ContextRead): FullDecisionOutcome uses files, shell, clock, random, screen {
+function decideToolPermissionWithModes(call: Call, read: engine.ContextRead): FullDecisionOutcome uses files, shell, clock, random, screen, network, secrets {
   const decided = engine.decideToolPermission(call.tool, call.input, underStandingAllowRules(read), call.agentType)
   const engineTrace = decided.trace
   const engineDecision = decided.decision ?? { behavior: "ask", message: requestMessage.createPermissionRequestMessage(call.tool.name, null) }

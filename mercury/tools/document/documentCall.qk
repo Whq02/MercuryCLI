@@ -100,13 +100,21 @@ function render(input: documentSchema.Input, io: documentCreate.Io): documentSch
   fail documentSchema.DocumentError { message: prompts.documentUnsupportedOp(input.op) }
 }
 
+function validated(given: json.Value, use: tool.Use): string uses files, shell {
+  try {
+    validate(documentSchema.readInput(given), filesCwd.getCwd(use.seat))
+  } catch (e: documentSchema.DocumentError) {
+    return `Error: ${e.message}`
+  }
+  return ""
+}
+
 function documentCall(given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random, secrets fails tools.Refused {
   const startedAt = clock.now()
   const cwd = filesCwd.getCwd(use.seat)
   let input: documentSchema.Input = documentSchema.blank()
   try {
     input = documentSchema.readInput(given)
-    validate(input, cwd)
   } catch (e: documentSchema.DocumentError) {
     fail tools.Refused { why: `Error: ${e.message}` }
   }

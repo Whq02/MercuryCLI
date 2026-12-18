@@ -4,7 +4,7 @@ type Input = { action: "keep" | "remove" | "merge", discard_changes?: bool }
 
 type WorktreeChangeCounts = { uncommittedFiles: int, unmergedCommits: int }
 
-const TOOL: tool.Tool = { name: EXIT_WORKTREE_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.EXIT_WORKTREE_DESCRIPTION, schema: prompts.EXIT_WORKTREE_SCHEMA, call, deferred: true, searchHint: prompts.EXIT_WORKTREE_SEARCH_HINT, isReadOnly: (_given, _seat) => false }
+const TOOL: tool.Tool = { validateInput: validated, name: EXIT_WORKTREE_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.EXIT_WORKTREE_DESCRIPTION, schema: prompts.EXIT_WORKTREE_SCHEMA, call, deferred: true, searchHint: prompts.EXIT_WORKTREE_SEARCH_HINT, isReadOnly: (_given, _seat) => false }
 
 function countWorktreeChanges(held: session.WorktreeSession): WorktreeChangeCounts | null uses files, shell {
   const status = worktreeGit.git(["-C", held.worktreePath, "status", "--porcelain"], held.worktreePath)
@@ -58,6 +58,17 @@ function endTmux(held: session.WorktreeSession) uses files, shell {
   }
 }
 
+function validated(given: json.Value, _use: tool.Use): string uses files, shell {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    return prompts.FIELDS
+  }
+  const held = session.getCurrentWorktreeSession()
+  if (held == null) {
+    return prompts.WORKTREE_NO_SESSION
+  }
+  return validateInput(input, held)
+}
+
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
   const input = json.parse<Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
@@ -65,10 +76,6 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   const held = session.getCurrentWorktreeSession()
   if (held == null) {
     fail tools.Refused { why: prompts.WORKTREE_NO_SESSION }
-  }
-  const invalid = validateInput(input, held)
-  if (invalid != "") {
-    fail tools.Refused { why: invalid }
   }
   let out: Map<string, json.Value> = { action: input.action, originalCwd: held.originalCwd, worktreePath: held.worktreePath }
   const branch = held.worktreeBranch

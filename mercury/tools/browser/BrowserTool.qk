@@ -1,9 +1,36 @@
-type Letter = { kind: string, input: opsSchema.Input }
+type Letter = { kind: string, input: opsSchema.Input, rules?: opsPermissions.BrowserRule[] }
 
-const TOOL: tool.Tool = { name: namesBrowser.BROWSER_TOOL_NAME, maxResultSizeChars: 20000, description: prompts.BROWSER_DESCRIPTION, schema: prompts.BROWSER_SCHEMA, call, enabled: opsSchema.browserToolEnabled, deferred: true, manual, searchHint: prompts.BROWSER_SEARCH_HINT, isReadOnly: (given, _seat) => metaBrowser.isReadOnlyGiven(given), searchKeywords: ["playwright", "puppeteer", "selenium", "end-to-end", "e2e", "automation", "test", "verify", "web app", "frontend UI journey", "localhost dev server", "website", "fill", "submit", "form", "log in", "page", "reproduce", "UI bug", "click", "type", "scroll", "wait", "selector", "text", "navigation", "extract", "render", "accessibility tree", "DOM", "console errors", "screenshot", "headless", "chrome", "edge", "chromium", "provenance", "status", "emulate", "emulation", "mobile", "device", "iphone", "android", "responsive", "timezone", "locale", "geolocation", "offline", "throttle", "dark mode", "tab", "tabs", "several pages", "popup", "new window", "attach", "remote debugging", "running browser"] }
+const TOOL: tool.Tool = { name: namesBrowser.BROWSER_TOOL_NAME, maxResultSizeChars: 20000, description: prompts.BROWSER_DESCRIPTION, schema: prompts.BROWSER_SCHEMA, call, enabled: opsSchema.browserToolEnabled, deferred: true, manual, searchHint: prompts.BROWSER_SEARCH_HINT, isReadOnly: (given, _seat) => metaBrowser.isReadOnlyGiven(given), validateInput: validated, checkPermissions, searchKeywords: ["playwright", "puppeteer", "selenium", "end-to-end", "e2e", "automation", "test", "verify", "web app", "frontend UI journey", "localhost dev server", "website", "fill", "submit", "form", "log in", "page", "reproduce", "UI bug", "click", "type", "scroll", "wait", "selector", "text", "navigation", "extract", "render", "accessibility tree", "DOM", "console errors", "screenshot", "headless", "chrome", "edge", "chromium", "provenance", "status", "emulate", "emulation", "mobile", "device", "iphone", "android", "responsive", "timezone", "locale", "geolocation", "offline", "throttle", "dark mode", "tab", "tabs", "several pages", "popup", "new window", "attach", "remote debugging", "running browser"] }
 
 function owner(seat: string): string {
   return seat == "" ? "main" : seat
+}
+
+function validated(given: json.Value, _use: tool.Use): string uses files, shell, network, clock, random, secrets {
+  try {
+    return opsValidate.validateBrowserInput(opsSchema.read(given))
+  } catch (e: opsSchema.Invalid) {
+    return prompts.browserIssues(e.lines)
+  }
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen, network, secrets {
+  const asked = opsSchema.read(given) catch {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  let listed: opsPermissions.BrowserRule[] = []
+  const behaviors: permissions.PermissionBehavior[] = ["deny", "ask", "allow"]
+  for (const behavior of behaviors) {
+    for (const [content, rule] of rules.getRuleByContentsForToolName(context, namesBrowser.BROWSER_TOOL_NAME, behavior)) {
+      listed.push({ content, rule, words: ruleReason.ruleWords(rule) })
+    }
+  }
+  const who = owner(seat)
+  const checked = browserActor.ask(who, who, json.stringify({ kind: "check", input: asked, rules: listed }), seat)
+  const decision = json.parse<permissions.PermissionResult>(checked) catch {
+    return { behavior: "deny", message: prompts.browserNoOp(asked.op), decisionReason: { type: "other", reason: prompts.browserNoOp(asked.op) } }
+  }
+  return decision.behavior == "allow" ? { ...decision, updatedInput: given } : decision
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, network, shell, screen, clock, random, secrets {
@@ -13,25 +40,8 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, network
   } catch (e: opsSchema.Invalid) {
     return dialog.result(use.id, prompts.toolUseError(prompts.browserIssues(e.lines)), true)
   }
-  const refusal = opsValidate.validateBrowserInput(asked)
-  if (refusal != "") {
-    return dialog.result(use.id, prompts.toolUseError(refusal), true)
-  }
   const startedAt = clock.now()
   const who = owner(use.seat)
-  const checked = browserActor.ask(who, who, json.stringify({ kind: "check", input: asked }), use.seat)
-  const decision = json.parse<opsPermissions.Decision>(checked) catch {
-    return dialog.result(use.id, prompts.browserNoOp(asked.op), true)
-  }
-  if (decision.behavior == "deny") {
-    return dialog.result(use.id, decision.message, true)
-  }
-  if (decision.behavior == "ask" && !use.allowed) {
-    const answer = consent(decision.message, decision.reason)
-    if (answer != "") {
-      return dialog.result(use.id, answer, true)
-    }
-  }
   const reply = browserActor.ask(who, who, json.stringify({ kind: "op", input: asked }), use.seat)
   const out = json.parse<opsSchema.Output>(reply) catch {
     return dialog.result(use.id, prompts.browserNoOp(asked.op), true)
@@ -77,25 +87,12 @@ function imageResultBlock(out: opsSchema.Output, id: string): dialog.Part uses f
   return { kind: "result", id, text: out.result, failed, images: [{ media, data: wirebase64.encode(httpwire.bytes(bytes)) }] }
 }
 
-function consent(message: string, reason: string): string uses screen {
-  if (!screen.canAsk()) {
-    return prompts.browserAutoReject(namesBrowser.BROWSER_TOOL_NAME)
-  }
-  const away = chat.suspend()
-  screen.error(prompts.browserConsentQuestion(message, reason))
-  const reply = screen.readLine()
-  if (away) {
-    chat.resume()
-  }
-  return reply == "y" || reply == "yes" ? "" : prompts.BROWSER_REJECT_MESSAGE
-}
-
 function serve(mut w: sessionShapes.World, body: string): string uses files, network, shell, clock, random, secrets {
   const letter = json.parse<Letter>(body) catch {
     return browserCall.output("status", prompts.browserNoOp("?"), "failed")
   }
   if (letter.kind == "check") {
-    return json.stringify(opsPermissions.checkBrowserPermissions(w, letter.input))
+    return json.stringify(opsPermissions.checkBrowserPermissions(w, letter.input, letter.rules ?? []))
   }
   return browserCall.call(w, letter.input)
 }

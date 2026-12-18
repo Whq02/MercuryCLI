@@ -13,11 +13,11 @@ function decideAt(mut chain: Chain, stage: permissions.DecisionStageId, decision
   return { decision, trace: { entry: chain.entry, toolName: chain.tool.name, mode: chain.mode, stages: chain.stages, decidedBy: stage } }
 }
 
-function decideToolPermission(tool: permissions.PermissionTool, input: json.Value, read: ContextRead, agentType: string | null): DecisionOutcome uses files, shell, clock, random, screen {
+function decideToolPermission(tool: permissions.PermissionTool, input: json.Value, read: ContextRead, agentType: string | null): DecisionOutcome uses files, shell, clock, random, screen, network, secrets {
   return runDecisionChain("full", tool, input, read, agentType)
 }
 
-function decideRuleBasedPermissions(tool: permissions.PermissionTool, input: json.Value, read: ContextRead, agentType: string | null): DecisionOutcome uses files, shell, clock, random, screen {
+function decideRuleBasedPermissions(tool: permissions.PermissionTool, input: json.Value, read: ContextRead, agentType: string | null): DecisionOutcome uses files, shell, clock, random, screen, network, secrets {
   return runDecisionChain("ruleSubset", tool, input, read, agentType)
 }
 
@@ -45,7 +45,7 @@ function standDown(mut chain: Chain, stage: permissions.DecisionStageId, road: p
   return null
 }
 
-function runDecisionChain(entry: permissions.DecisionEntry, tool: permissions.PermissionTool, input: json.Value, read: ContextRead, agentType: string | null): DecisionOutcome uses files, shell, clock, random, screen {
+function runDecisionChain(entry: permissions.DecisionEntry, tool: permissions.PermissionTool, input: json.Value, read: ContextRead, agentType: string | null): DecisionOutcome uses files, shell, clock, random, screen, network, secrets {
   const initialPermissionContext = read()
   const initialMode = initialPermissionContext.mode
   let chain: Chain = { entry, tool, mode: initialMode, stages: [] }

@@ -290,13 +290,16 @@ function checkPermissions(given: json.Value, _context: permissions.ToolPermissio
   return { behavior: "passthrough", message, decisionReason: { type: "other", reason: message } }
 }
 
+function validated(given: json.Value, use: tool.Use): string uses shell {
+  const input = json.parse<StructureTool.Input>(json.stringify(given)) catch {
+    return prompts.FIELDS
+  }
+  return validateInput(input, use.offered)
+}
+
 function structureCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
   const input = json.parse<StructureTool.Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
-  }
-  const invalid = validateInput(input, use.offered)
-  if (invalid != "") {
-    fail tools.Refused { why: invalid }
   }
   const startedAt = clock.now()
   const op = runOp(input, resolveOwner.processOwnerForLane(use.seat == "" ? null : use.seat), filesCwd.getCwd(use.seat))

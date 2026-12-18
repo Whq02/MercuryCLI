@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { name: namesCron.CRON_CREATE_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.CRON_CREATE_DESCRIPTION, schema: prompts.CRON_CREATE_SCHEMA, call, enabled: cronToolsMountable, deferred: true, searchHint: prompts.CRON_CREATE_SEARCH_HINT }
+const TOOL: tool.Tool = { validateInput, name: namesCron.CRON_CREATE_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.CRON_CREATE_DESCRIPTION, schema: prompts.CRON_CREATE_SCHEMA, call, enabled: cronToolsMountable, deferred: true, searchHint: prompts.CRON_CREATE_SEARCH_HINT }
 
 function cronToolsMountable(): bool uses shell {
   return namesCron.isSaturnSchedulingEnabled() && !processState.getIsSessionOneShotHeadless()
@@ -34,6 +34,15 @@ function shaped(o: createAnswer.CreateOutput): json.Value {
     }
   }
   return { kind: "map", map: out }
+}
+
+function validateInput(given: json.Value, _use: tool.Use): string uses files, shell, clock {
+  try {
+    createCall.validated(given != null && given.kind == "map" ? given.map : new Map(), clock.now())
+  } catch (e: tools.Refused) {
+    return e.why
+  }
+  return ""
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {

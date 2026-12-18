@@ -185,10 +185,10 @@ function row(mut b: Bridge, name: string, a: Answer) {
   b.calls.push({ seq: b.calls.length + 1, name, target: a.target, ok: a.ok, error: a.ok ? "" : (a.error == "" ? "failed" : a.error).slice(0, 160), code: a.code })
 }
 
-function rawRead(t: tool.Tool, given: json.Value, use: tool.Use, path: string): dialog.Part uses files, shell, screen, clock, random, secrets {
+function rawRead(t: tool.Tool, given: json.Value, use: tool.Use, path: string): dialog.Part uses files, shell, screen, clock, random, secrets, network {
   const decision = toolExecution.canUseTool(t, given, use)
   if (decision.behavior != "allow") {
-    return dialog.result(use.id, tools.cut(toolExecution.refusalWords(t, decision)), true)
+    return dialog.result(use.id, tools.cut(toolExecution.refusalWords(t, given, decision)), true)
   }
   try {
     const raw = files.read(path)

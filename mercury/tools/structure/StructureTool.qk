@@ -33,6 +33,7 @@ const TOOL: tool.Tool = {
   maxResultSizeChars: 60000,
   isReadOnly: (given, _seat) => wirecore.text(given, "op") != "apply",
   isConcurrencySafe: (given, _seat) => wirecore.text(given, "op") == "query" || wirecore.text(given, "op") == "explain",
+  validateInput: structureCall.validated,
   checkPermissions: structureCall.checkPermissions,
   call: (given, use) => structureCall.structureCall(given, use)
 }

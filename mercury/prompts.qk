@@ -482,11 +482,8 @@ const BROWSER_RESTARTED = "was closed when its browser restarted in another wind
 const BROWSER_IDLE_DETACHED = "was let go after 5 minutes idle (its browser stays open)"
 const BROWSER_CLOSED_IN_BROWSER = "was closed in its browser"
 
-const BROWSER_REJECT_MESSAGE = "The operator declined this tool call; it was not run and nothing was changed. Do not try to reach the same effect by another route. If the task cannot continue without this action, stop and say plainly what was not run and why the task needs it, then wait for the operator."
 
-function browserAutoReject(tool: string): string { return `Permission to use ${tool} has been denied: this session cannot show the operator a consent card, so the action was not run. The operator can allow it with a permission rule for ${tool}, or by running the session interactively and approving it there. Do not try to reach the same effect by another route. If the task cannot continue without this action, stop and say plainly what was not run and why the task needs it, then wait for the operator.` }
 
-function browserConsentQuestion(message: string, reason: string): string { return `${message}${reason == "" ? "" : `\n${reason}`}\ny allows, anything else refuses:` }
 
 function browserNotYet(what: string): string { return `not built here yet: ${what}` }
 
@@ -869,6 +866,19 @@ function browserOpenAttachedReason(target: string): string { return `${target} o
 
 function browserOpenAsk(url: string, inTab: string, target: string): string { return `Browser open: ${url == "" ? "(no url)" : url}${inTab} \u{2014} first visit to ${target} this session (drives a real headless browser)` }
 
+function browserRuleCarried(content: string): string { return `${content} carries a deny rule` }
+function browsingDeed(origin: string): string { return `Browsing ${origin}` }
+function browserSecretNonWebReason(origin: string): string { return `secret fill refused on non-web scheme ${origin}` }
+function browserCredentialsNonWebReason(origin: string): string { return `credentials refused on non-web scheme ${origin}` }
+function browserSecretDeed(secret: string, origin: string): string { return `Filling the secret ${secret} on ${origin}` }
+function browserCredentialsDeed(origin: string, secret: string): string { return `Answering ${origin} with the secret ${secret}` }
+function browserSecretReason(secret: string, origin: string): string { return `filling registered secret ${secret} into ${origin} needs the operator's own consent for the pairing` }
+function browserCredentialsReason(origin: string, secret: string): string { return `answering ${origin} with registered secret ${secret} needs the operator's own consent for the pairing` }
+function browserNonWebAttachedReason(origin: string): string { return `${origin} content is open in your own browser; a page that is not a web origin asks every time.` }
+function browserNonWebReason(origin: string): string { return `the top frame is ${origin} content the page itself conjured` }
+function browserAttachedActReason(origin: string): string { return `${origin} is open in your own browser, signed in as you. Yes approves it for this session: Mercury reads and drives its pages without asking again; every other origin asks.` }
+function browserUnloadedReason(origin: string): string { return `${origin} did not load, and no page of it is approved` }
+function browserCrossedReason(origin: string): string { return `${origin} was reached by navigation, not requested by the operator` }
 function browserSecretNonWeb(origin: string): string { return `secret fills only land on real web origins \u{2014} the page is ${origin} content` }
 
 function browserCredentialsNonWeb(origin: string): string { return `credentials answer a real web origin only \u{2014} the page is ${origin} content` }

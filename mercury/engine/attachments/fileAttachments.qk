@@ -152,7 +152,11 @@ function fileRow(seat: string, filename: string, offset: int | null, limit: int 
   if (limit != null) {
     input += `,"limit":${limit}`
   }
-  const read = readCall.readCall(wirecore.parse(`${input}}`), seat, "", [])
+  const asked = wirecore.parse(`${input}}`)
+  if (readCall.validated(asked, seat) != "") {
+    return null
+  }
+  const read = readCall.readCall(asked, seat, "", [])
   if (read.type == "image" || read.type == "file_unchanged") {
     return null
   }

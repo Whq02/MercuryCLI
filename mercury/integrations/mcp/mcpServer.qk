@@ -123,7 +123,7 @@ function called(params: json.Value, callId: string): ServedCall uses files, shel
   }
   const decision = toolExecution.canUseTool(t, given, use)
   if (decision.behavior != "allow") {
-    return textResult(`PermissionRefused: ${t.name} \u{2014} ${toolExecution.refusalWords(t, decision)}`, true)
+    return textResult(`PermissionRefused: ${t.name} \u{2014} ${toolExecution.refusalWords(t, given, decision)}`, true)
   }
   try {
     const part = t.call(decision.updatedInput ?? given, use)

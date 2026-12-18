@@ -100,12 +100,12 @@ function ruleContentFor(given: json.Value): string {
 }
 
 function matchingRule(context: permissions.ToolPermissionContext, requestContent: string, behavior: permissions.PermissionBehavior): permissions.PermissionRule | null {
-  const rules = rules.getRuleByContentsForToolName(context, WebFetchTool.WEB_FETCH_TOOL_NAME, behavior)
-  const exact = rules.get(requestContent)
+  const found = rules.getRuleByContentsForToolName(context, WebFetchTool.WEB_FETCH_TOOL_NAME, behavior)
+  const exact = found.get(requestContent)
   if (exact != null) {
     return exact
   }
-  for (const [content, rule] of rules) {
+  for (const [content, rule] of found) {
     if (webFetchRuleMatches.webFetchRuleMatches(content, requestContent)) {
       return rule
     }
