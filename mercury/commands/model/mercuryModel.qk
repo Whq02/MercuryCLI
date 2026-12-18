@@ -275,6 +275,14 @@ function call(chatting: chat.Chatting, ask: Ask | null): bool uses files, shell,
   return true
 }
 
+function select(mut chatting: chat.Chatting, id: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
+  if (!call(chatting, null)) {
+    return "done"
+  }
+  const now = view()
+  return now == null ? "done" : handleSelect(now, chatting, id, null)
+}
+
 function done(words: string) uses screen {
   lower()
   chat.modelled(false)
