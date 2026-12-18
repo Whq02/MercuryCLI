@@ -983,3 +983,5 @@ src/screen/concourse/workerTranscriptFold.ts -> mercury/screen/concourse/Session
 src/screen/concourse/screen/stage.tsx -> mercury/screen/concourse/ConcourseScreen.qk (folded: paint, paintCompact and withModals)
 src/screen/frame-rate/fpsTracker.ts -> mercury/screen/frame-rate/fpsTracker.qk
 src/screen/frame-rate/fpsMetrics.tsx -> mercury/screen/frame-rate/fpsTracker.qk (folded: no React context; the renderer records each frame and the cost save reads it)
+src/screen/status-notices/agentDescriptionTokens.ts -> mercury/screen/status-notices/agentDescriptionTokens.qk
+src/screen/model-picker/useProviderUsageOnShow.ts -> mercury/screen/chat/Chat.qk (folded: the metering job refreshes the session model's family on open, on a model switch and on sign-in, through anthropicUsageState.want)
