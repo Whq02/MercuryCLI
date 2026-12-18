@@ -1,0 +1,8 @@
+function localUsageView(spend: providerUsage.ProviderSessionSpend): providerUsage.ActiveSourceUsage uses files, shell, secrets {
+  const account = localAccounts.resolveLocalAccount()
+  if (account == null) {
+    return { provider: "local", sourceKind: "none", label: "Local usage", identity: "", shape: "none", windows: [], pools: [], spend, whyNot: "no local server \u{2014} start one, or set MERCURY_LOCAL_BASE_URL" }
+  }
+  const remote = localDiscovery.cachedLocalModels().some(model => model.executionOrigin?.kind == "remote")
+  return { provider: "local", sourceKind: account.kind == "keyless" ? "keyless" : "api-key", label: "Local usage", identity: "", shape: "none", windows: [], pools: [], spend, absence: remote ? "local inference $0 \u{b7} remote pricing unknown" : "local \u{b7} no metering", tier: remote ? "remote pricing unknown" : "local \u{b7} no metering" }
+}
