@@ -672,3 +672,5 @@ src/models/roads/registerCapabilities.ts -> not needed: the capability facts cal
 src/models/roads/gemini/geminiAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: Gemini's provider row, its account and no-account reason, as providerAdapter's 26 adapters are)
 src/models/roads/patience.ts -> mercury/models/roads/patience.qk
 src/models/sign-in/accounts/signInFreshness.ts -> mercury/models/sign-in/accounts/signInFreshness.qk
+src/models/local-engine/remembered.ts -> mercury/models/local-engine/localEngineRemembered.qk
+src/models/local-engine/refusal.ts -> mercury/models/local-engine/localEngineRefusal.qk
