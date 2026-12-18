@@ -258,3 +258,4 @@ function checkPermissions(given: json.Value, context: permissions.ToolPermission
   }
   return { behavior: "allow", message: "", updatedInput: given }
 }
+
