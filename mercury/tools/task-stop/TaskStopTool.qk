@@ -1,4 +1,4 @@
-const TOOL: tool.Tool = { validateInput: validated, name: "TaskStop", maxResultSizeChars: 100000, description: prompts.TASK_STOP_DESCRIPTION, schema: prompts.TASK_STOP_SCHEMA, deferred: true, searchHint: prompts.TASK_STOP_SEARCH_HINT, call: (given, use) => tool.answer(use, tools.cut(taskStopCall(given, use.seat))) }
+const TOOL: tool.Tool = { checkPermissions: tool.allows, validateInput: validated, name: "TaskStop", maxResultSizeChars: 100000, description: prompts.TASK_STOP_DESCRIPTION, schema: prompts.TASK_STOP_SCHEMA, deferred: true, searchHint: prompts.TASK_STOP_SEARCH_HINT, call: (given, use) => tool.answer(use, tools.cut(taskStopCall(given, use.seat))) }
 
 function text(value: string): json.Value {
   return { kind: "string", string: value }
