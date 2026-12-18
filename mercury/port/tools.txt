@@ -665,3 +665,4 @@ src/tools/copyedit/engines/local/fit.ts -> mercury/tools/copyedit/engines/local/
 src/tools/copyedit/engines/local/files.ts -> mercury/tools/copyedit/engines/local/copyeditFiles.qk (installCopyeditFile goes in with hosting's bankPull.pullIntoBank)
 src/tools/read/sqliteQuery.ts -> mercury/tools/read/sqliteQuery.qk (a leftover WAL is read in place by the engine, the label as today's; a file on another machine waits on remote-files remoteCopy)
 src/tools/read/sqliteQueryProcess.ts -> mercury/tools/read/sqliteQueryProcess.qk (the query runs on the SQL engine in tools/read/sql, no node child; EXPLAIN's bytecode listing is not built)
+src/tools/copyedit/engines/local/host.ts -> mercury/tools/copyedit/engines/local/copyeditHost.qk (its node -e keeper is copyeditKeeper.qk, run as the binary's copyedit-engine word)

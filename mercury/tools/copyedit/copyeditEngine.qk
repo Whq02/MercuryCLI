@@ -1,4 +1,4 @@
-type CopyeditReply = { ok: bool, text: string, asWritten?: string, sentence: string }
+type CopyeditReply = { ok: bool, text: string, asWritten?: string, sentence: string, stopped?: bool }
 
 type CopyeditSample = { text: string, capped: bool }
 
