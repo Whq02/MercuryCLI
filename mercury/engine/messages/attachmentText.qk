@@ -125,6 +125,8 @@ function attachmentPart(kind: string, fields: json.Value): string | null {
     case "samples_road":
       const on = wirecore.at(fields, "on")
       return reminder(on != null && on.kind == "bool" && on.bool ? prompts.SAMPLES_ROAD_ON : prompts.SAMPLES_ROAD_OFF)
+    case "mission_status":
+      return reminder(wirecore.text(fields, "text"))
     case "edited_text_file":
       return reminder(prompts.editedTextFile(wirecore.text(fields, "filename"), wirecore.text(fields, "snippet")))
     case "nested_memory":

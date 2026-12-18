@@ -215,6 +215,35 @@ function samplesRoadAttachment(input: string, history: dialog.Turn[]): contextCa
   return [{ type: "samples_road", text: attachmentText.reminder(on ? prompts.SAMPLES_ROAD_ON : prompts.SAMPLES_ROAD_OFF), fields: wirecore.parse(json.stringify({ on })) }]
 }
 
+function statusAlreadyThisTurn(history: dialog.Turn[], words: string): bool {
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    for (const part of history[at].parts) {
+      if (part.kind == "text" && part.attachment == "mission_status" && part.fields != null && wirecore.text(part.fields, "text") == words) {
+        return true
+      }
+    }
+    if (history[at].role == "user" && history[at].parts.some(part => part.kind == "text" && part.meta != true && (part.attachment ?? "") == "")) {
+      return false
+    }
+  }
+  return false
+}
+
+function missionStatus(history: dialog.Turn[], opening: bool): contextCapsule.Raw[] uses shell, random {
+  const active = mission.getActiveMission(processState.getSessionId())
+  if (active == null || active.met) {
+    return []
+  }
+  const verdict = active.verdict
+  const paused = active.paused
+  const words = served.missionStatusLine({ iterations: active.iterations, verdict: verdict == null ? "" : verdict.kind, verdictReason: verdict == null ? "" : verdict.reason, paused: paused == null ? "" : paused.why })
+  if (!opening && statusAlreadyThisTurn(history, words)) {
+    return []
+  }
+  const fields = `{"text":${json.stringify(words)},"checks":${active.iterations},"state":${paused == null ? "\"armed\"" : "\"paused\""}${verdict == null ? "" : `,"verdict":${json.stringify(verdict.kind)}`}}`
+  return [{ type: "mission_status", text: attachmentText.reminder(words), fields: wirecore.parse(fields) }]
+}
+
 function getAttachmentParts(request: dialog.Request, seat: string, input: string | null): dialog.Part[] uses files, shell, clock, random, screen {
   let collected: contextCapsule.Raw[] = [...(input == null ? [] : mentionResolvers.processAtMentionedFiles(input, seat)), ...(input == null ? [] : samplesRoadAttachment(input, request.history)), ...dateChange(request, seat), ...deferredToolsDelta(request), ...mcpInstructionsDelta(request.history), ...mcpServersFailed(request.history), ...(seat == "" ? harnessMapDelta(request.history) : []), ...fileAttachments.getChangedFiles(seat), ...nestedInstructions.getNestedInstructionAttachments(seat, request.model), ...skillListingAttachment(request, seat)]
   if (seat == "") {
@@ -225,6 +254,9 @@ function getAttachmentParts(request: dialog.Request, seat: string, input: string
     }
   }
   collected = collected.concat(toolManuals.getToolManualAttachments(request.history, request.tools, null))
+  if (seat == "") {
+    collected = collected.concat(missionStatus(request.history, input != null))
+  }
   let parts: dialog.Part[] = []
   for (const each of contextCapsule.foldAttachmentsIntoCapsule(collected, request.history, input)) {
     parts.push({ kind: "text", id: "", text: each.text, meta: true, attachment: each.type, fields: each.fields })
