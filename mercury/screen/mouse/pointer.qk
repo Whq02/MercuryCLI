@@ -197,7 +197,7 @@ function clicked(mut state: AppStateStore.AppState, action: string): string | nu
   const rest = cut < 0 ? "" : action.slice(cut + 1)
   switch (verb) {
     case "run":
-      return rest
+      return permissionFocus.refuseGestureWhileModal(state, rest, state.now) ? null : rest
     case "bottom":
       state.messages.scroll = 0
     case "model":

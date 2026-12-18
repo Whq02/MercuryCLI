@@ -1,5 +1,3 @@
-const ERROR_BODY_LINES = 4
-
 function deriveDisplayedError(text: string): string {
   const plain = wrap.plain(text)
   const open = plain.indexOf(prompts.TOOL_USE_ERROR_OPEN)
@@ -22,21 +20,26 @@ function FallbackToolUseErrorMessage(result: string, verbose: bool, tok: mercury
     return MessageResponse.MessageResponse(color.bold(`${glyphs.GLYPH.failed} ${said}`, tok.failure), width, 0)
   }
   const error = deriveDisplayedError(result)
-  const lines = error.split("\n")
-  const head = color.bold(`${glyphs.GLYPH.warn} ${lines[0]}`, tok.warning)
   if (verbose) {
     return MessageResponse.MessageResponse(color.paint(`${glyphs.GLYPH.warn} ${error}`, tok.warning), width, 0)
   }
-  let out = MessageResponse.MessageResponse(head, width, 0)
-  const shown = min(lines.length - 1, ERROR_BODY_LINES)
-  for (let i = 1; i <= shown; i += 1) {
-    for (const row of wrap.flowed(color.paint(lines[i], tok.textMuted), max(1, width - 4))) {
+  const classified = classifyToolError.classifyToolError(error, classifyToolError.DEFAULT_BODY_CAP)
+  let out = MessageResponse.MessageResponse(color.bold(`${glyphs.GLYPH.warn} ${classified.firstLine}`, tok.warning), width, 0)
+  for (const line of classified.bodyLines) {
+    for (const row of wrap.flowed(color.paint(line, tok.textMuted), max(1, width - 4))) {
       out.push(`    ${row}`)
     }
   }
-  const hiddenLines = lines.length - 1 - shown
+  const hiddenLines = classifyToolError.classifyToolError(error, classifyToolError.UNCAPPED).bodyLines.length - classified.bodyLines.length
   if (hiddenLines > 0) {
     out.push(`    ${color.paint(`\u{2026} +${hiddenLines} ${hiddenLines == 1 ? "line" : "lines"} `, tok.textMuted)}${CtrlOToExpand.CtrlOToExpand(true, false)}`)
+  }
+  if (classified.stackFrameCount > 0) {
+    out.push(`    ${color.paint(`${rowGlyphs.OUTPUT_CONNECTOR}+${classified.stackFrameCount} stack ${classified.stackFrameCount == 1 ? "frame" : "frames"} `, tok.textMuted)}${CtrlOToExpand.CtrlOToExpand(true, false)}`)
+  }
+  const hint = classified.hint
+  if (hint != null) {
+    out.push(`    ${color.paint(`${rowGlyphs.OUTPUT_CONNECTOR}${hint}`, tok.textMuted)}`)
   }
   return out
 }

@@ -91,6 +91,7 @@ function monitorCall(given: json.Value, toolUseId: string, seat: string, route: 
     timeout: 0, capAt: 0, stop: "", killedBy: "", pid: 0,
     verifyCwd: "", verificationStart: null
   })
+  taskExecution.projectShellTask(id, "monitor_mcp")
   begin({ id, description, outputFile, seat, toolUseId, route, timeoutMs: deadline.timeoutMs, persistent, began: now })
   return { taskId: id, timeoutMs: deadline.timeoutMs, shown: deadline.shown, persistent, clamped: deadline.clamped }
 }
@@ -167,6 +168,7 @@ function watching(w: Watch): int uses files, shell, clock, random, screen {
     child = shell.start(task.frame, { confine: confined, session: true })
   } catch (e: shell.NotStarted) {
     shellTaskState.settle(w.id, 1, "unstarted", clock.now())
+    taskExecution.projectShellTask(w.id, "monitor_mcp")
     return 0
   }
   shellTaskState.running(w.id, shell.pid(child))
@@ -215,6 +217,7 @@ function watching(w: Watch): int uses files, shell, clock, random, screen {
   }
   const settled = shellTaskState.settle(w.id, code, killedBy, clock.now())
   if (settled != null) {
+    taskExecution.projectShellTask(w.id, "monitor_mcp")
     ended(w.id)
   }
   while (!watchMailbox.idle(box)) {

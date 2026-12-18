@@ -1,0 +1,45 @@
+type TaskType = "local_bash" | "monitor_mcp" | "local_agent" | "remote_agent"
+
+type ProjectedTask = { id: string, type: TaskType, description: string, status: string }
+
+function taskExecutionKind(type: TaskType): execution.ExecutionKind {
+  switch (type) {
+    case "local_bash", "monitor_mcp":
+      return "background-job"
+    case "local_agent", "remote_agent":
+      return "agent"
+  }
+}
+
+function taskExecutionState(status: string): execution.ExecutionState {
+  switch (status) {
+    case "pending":
+      return "queued"
+    case "completed":
+      return "succeeded"
+    case "failed":
+      return "failed"
+    case "killed":
+      return "stopped"
+    default:
+      return "running"
+  }
+}
+
+function projectTaskExecution(task: ProjectedTask) uses files, shell, clock, random {
+  let metadata: Map<string, json.Value> = new Map()
+  metadata.set("taskType", { kind: "string", string: task.type })
+  externalProjection.projectExternalState(
+    resolveOwner.processMainOwner(),
+    { id: task.id, kind: taskExecutionKind(task.type), label: task.description, lifecycle: "session", metadata: { kind: "map", map: metadata } },
+    taskExecutionState(task.status),
+    { outputRef: `mercury://task/${task.id}` }
+  )
+}
+
+function projectShellTask(id: string, type: TaskType) uses files, shell, clock, random {
+  const task = shellTaskState.look(id)
+  if (task != null && task.backgrounded) {
+    projectTaskExecution({ id, type, description: task.description, status: task.status })
+  }
+}

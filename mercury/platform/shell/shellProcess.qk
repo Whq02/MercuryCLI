@@ -79,6 +79,7 @@ function watched(id: string): int uses files, shell, clock, random, screen {
   }
   const settled = shellTaskState.settle(id, code, killedBy, clock.now())
   if (settled != null && settled.backgrounded) {
+    taskExecution.projectShellTask(id, "local_bash")
     if (task.markFile != "") {
       for (const left of [task.markFile, `${task.markFile}-pipeline`, `${task.markFile}-closing`, `${task.markFile}-closing-1`]) {
         try {
