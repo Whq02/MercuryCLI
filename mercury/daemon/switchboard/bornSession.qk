@@ -1,0 +1,228 @@
+type BirthOutcome = { ok: bool, sessionId: string, title: string, reason: string, modelRefused: bool }
+
+type BirthRequest = { workspaceDir: string, model: string | null, titleGiven: bool, title: string | null, vacatingSessionId: string | null, permissionMode: string | null }
+
+type BirthModel = { setting: string | null, receipt: string | null }
+
+const SEAT_WAIT_MS = 20000
+const SEAT_LEVERS = "stop or park a session in the Session Manager, or /seats N raises the ceiling"
+const ASK_THE_OPERATOR = regex.compile("\\bask the operator to ", "g")
+const NEWEST_ROW = regex.compile("leave the model out for its newest row \\(([^)]+)\\), or name '[a-z-]+' to pick that family", "g")
+
+function refusedBirth(reason: string, modelRefused: bool): BirthOutcome {
+  return { ok: false, sessionId: "", title: "", reason, modelRefused }
+}
+
+function seatReasonHead(reply: protocol.DaemonReply): string {
+  const reason = reply.error == "" ? "every seat is taken" : reply.error
+  const cut = reason.indexOf(" \u{2014} ")
+  return cut < 0 ? reason : reason.slice(0, cut)
+}
+
+function seatReasonTail(reply: protocol.DaemonReply): string {
+  const reason = reply.error == "" ? "every seat is taken" : reply.error
+  const cut = reason.indexOf(" \u{2014} ")
+  return cut < 0 ? "" : reason.slice(cut + 3)
+}
+
+function seatRefusalWords(reply: protocol.DaemonReply): string {
+  const tail = seatReasonTail(reply)
+  return `${SEAT_LEVERS} \u{2014} ${seatReasonHead(reply)}${tail == "" ? "" : ` \u{2014} ${tail}`} \u{b7} \u{21b5} waits for a seat again`
+}
+
+function seatWaitWords(reply: protocol.DaemonReply): string {
+  const tail = seatReasonTail(reply)
+  return `${seatReasonHead(reply)} \u{2014} waiting up to ${(SEAT_WAIT_MS + 500) / 1000} s for one to free \u{2014} ${SEAT_LEVERS}${tail == "" ? "" : ` \u{2014} ${tail}`}`
+}
+
+function operatorFacingBirthReason(reason: string): string {
+  return regex.replace(NEWEST_ROW, regex.replace(ASK_THE_OPERATOR, reason, ""), "/model \$1 picks its newest row")
+}
+
+function savedModel(): string uses files, shell {
+  return wirecore.text(wirecore.at(settings.getInitialSettings(), "engine"), "model")
+}
+
+function savedDefaultRoad(resolved: string): bool uses files, shell {
+  if (processState.getEngineModelOverride() != null) {
+    return false
+  }
+  const saved = savedModel()
+  return saved.trim() != "" && engineModel.parseUserSpecifiedModel(saved) == resolved
+}
+
+function settledCatalogueRefusal(family: string): string | null {
+  if (family == "openai") {
+    const a = openaiCatalogue.getGptSeatAvailability()
+    return a.state == "disabled" && a.why == "auth-expired" ? a.reason : null
+  }
+  return null
+}
+
+function fallbackOf(decision: computedDefault.ComputedDefault): bootBirthFacts.Fallback | null {
+  const provider = decision.provider
+  return decision.source == "keyless" || provider == null ? null : { setting: decision.setting, family: provider, row: decision.row }
+}
+
+function passedOverDefaultNote(): string | null uses files, shell, secrets fails providerUsage.NotYet {
+  if (processState.getEngineModelOverride() != null || (flagRegistry.flagEnv("MERCURY_MODEL") ?? "") != "") {
+    return null
+  }
+  const saved = savedModel()
+  if (saved.trim() == "") {
+    return null
+  }
+  const family = routeLaw.declaredRouteOf(saved)
+  if (family == null || !providerUsage.savedDefaultWithdrawn(saved)) {
+    return null
+  }
+  return bootBirthFacts.passedOverDefaultReceipt(saved, defaultProviderRung.defaultProviderWord(family), providerUsage.passedOverDefaultWords(saved), fallbackOf(computedDefault.computedDefault()))
+}
+
+function birthModelForSignedInFamily(resolved: string | null, screenRoad: bool): BirthModel uses files, shell, secrets {
+  if (!screenRoad) {
+    return { setting: resolved, receipt: null }
+  }
+  try {
+    const passedOver = passedOverDefaultNote()
+    if (passedOver != null || resolved == null) {
+      return { setting: resolved, receipt: passedOver }
+    }
+    if (!savedDefaultRoad(resolved)) {
+      return { setting: resolved, receipt: null }
+    }
+    const family = routeLaw.declaredRouteOf(resolved)
+    if (family == "local" || agyModel.isAgyModel(resolved)) {
+      return { setting: resolved, receipt: null }
+    }
+    const decision = computedDefault.computedDefault()
+    const considered = family != null && decision.considered.some(c => c.family == family)
+    const swap = bootBirthFacts.birthFallbackModel(family, family ?? resolved, considered, considered && family != null ? settledCatalogueRefusal(family) : null, fallbackOf(decision))
+    return swap == null ? { setting: resolved, receipt: null } : { setting: swap.setting, receipt: swap.receipt }
+  } catch (e: providerUsage.NotYet) {
+    return { setting: resolved, receipt: null }
+  }
+}
+
+function str(words: string): json.Value {
+  return { kind: "string", string: words }
+}
+
+function admitFields(req: BirthRequest, birthKey: string, model: string | null, title: string | null, effort: string | null, worn: bootBirthFacts.PresetKit | null, facts: bootBirthFacts.BootBirthFacts, waitForSeatMs: int): Map<string, json.Value> {
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", str("sessionAdmit"))
+  asked.set("workspaceDir", str(req.workspaceDir))
+  asked.set("birthKey", str(birthKey))
+  asked.set("by", str("operator"))
+  if (waitForSeatMs > 0) {
+    asked.set("waitForSeatMs", { kind: "int", int: waitForSeatMs })
+  }
+  asked.set("isolation", str("shared"))
+  if (model != null) {
+    asked.set("model", str(model))
+  }
+  asked.set("bornBlank", { kind: "bool", bool: true })
+  if (title != null) {
+    asked.set("title", str(title))
+  }
+  if (effort != null) {
+    asked.set("effort", str(effort))
+  }
+  const typed = req.permissionMode
+  const carried = facts.permissionMode
+  if (typed != null) {
+    asked.set("permissionMode", str(typed))
+    asked.set("permissionModeTyped", { kind: "bool", bool: true })
+  } else if (carried != null) {
+    asked.set("permissionMode", str(carried))
+    if (facts.permissionModeTyped) {
+      asked.set("permissionModeTyped", { kind: "bool", bool: true })
+    }
+  }
+  if (facts.bypassConsent) {
+    asked.set("bypassConsent", { kind: "bool", bool: true })
+  }
+  if (facts.runnerArgv.length > 0) {
+    asked.set("runnerArgv", { kind: "list", list: facts.runnerArgv.map(token => str(token)) })
+  }
+  const kit = worn != null ? worn.kit : facts.kit
+  if (kit != null) {
+    asked.set("kit", sessionKit.kitStampOf(kit))
+  }
+  const vacating = req.vacatingSessionId
+  if (vacating != null) {
+    asked.set("vacatingSessionId", str(vacating))
+  }
+  return asked
+}
+
+function admitAndEnter(req: BirthRequest, model: string | null, title: string | null, effort: string | null, worn: bootBirthFacts.PresetKit | null, facts: bootBirthFacts.BootBirthFacts, fallbackNote: string | null): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
+  const birthKey = oauthLifecycle.uuid(random.bytes(16))
+  let reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, worn, facts, 0), { timeoutMs: 60000 })
+  if (!reply.ok && reply.code == "ENOCONN" && ensureDaemon.ensureOwnedDaemon()) {
+    reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, worn, facts, 0), { timeoutMs: 60000 })
+  }
+  if (!reply.ok && protocol.text(reply.fields, "refusal") == "runtime-ceiling") {
+    seatReceipts.mintImmediateReceipt(`\u{25b2} ${seatWaitWords(reply)}`, "warning", null)
+    reply = controlSocket.daemonControlRpc(admitFields(req, birthKey, model, title, effort, worn, facts, SEAT_WAIT_MS), { timeoutMs: 60000 })
+  }
+  const sessionId = protocol.text(reply.fields, "sessionId")
+  if (!reply.ok || sessionId == "") {
+    if (reply.code == "ENOCONN" || reply.code == "ETIMEDOUT") {
+      return refusedBirth(`the daemon was unreachable \u{2014} ${reply.error}`, false)
+    }
+    if (protocol.text(reply.fields, "refusal") == "runtime-ceiling") {
+      return refusedBirth(seatRefusalWords(reply), false)
+    }
+    return refusedBirth(operatorFacingBirthReason(reply.error == "" ? "the session could not start" : reply.error), protocol.text(reply.fields, "refusal") == "model-refused")
+  }
+  bootCardFacts.catalogFirstChat(req.workspaceDir, sessionId, clock.now())
+  const hop = hopIntoSession.hopIntoBoardSession(sessionId)
+  if (!hop.ok) {
+    debugLog.logForDebugging(`[switchboard] born session ${sessionId} could not be entered: ${hop.reason}`, "debug")
+    return refusedBirth(operatorFacingBirthReason(hop.reason), false)
+  }
+  const note = protocol.text(reply.fields, "note")
+  if (note != "") {
+    daemonConnector.addDisplayRow(sessionId, { kind: "seat_receipt", content: `\u{25b2} ${note}`, level: "warning", previous: "", applied: "", atMs: clock.now() })
+  }
+  if (fallbackNote != null && fallbackNote != "" && focusedConnector.focusedSessionId() == sessionId) {
+    seatReceipts.mintImmediateReceipt(fallbackNote, fallbackNote.startsWith("\u{25b2}") ? "warning" : "info", null)
+  }
+  return { ok: true, sessionId, title: hop.title, reason: "", modelRefused: false }
+}
+
+function birth(req: BirthRequest): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
+  if (req.vacatingSessionId != null) {
+    settings.resetSettingsCache()
+  }
+  const facts = bootBirthFacts.bootBirthFacts()
+  const screenRoad = facts.model == null && req.model == null
+  if (screenRoad) {
+    computedDefault.readComputedDefaultCatalogue()
+  }
+  const shown = bootBirthFacts.screenBirthModel()
+  const resolved = shown == null && !agyModel.isAgyModel(req.model ?? "") ? null : bootBirthFacts.birthModelOf(facts, req.model, shown)
+  const born = birthModelForSignedInFamily(resolved, screenRoad)
+  const saved = modelEffort.getInitialEffortSetting()
+  const effort = facts.effort ?? (saved == "" ? null : saved)
+  bootBirthFacts.armLandingWords({ model: born.setting, effort, permissionMode: req.permissionMode ?? facts.permissionMode })
+  focusedConnector.emitFocusedSessionConnectorChanged()
+  const ensured = ensureDaemon.ensureOwnedDaemonWithOutcome(true)
+  if (!ensured.ok) {
+    bootBirthFacts.settleLandingWords()
+    return refusedBirth(`${ensured.reason} \u{2014} \u{21b5} retries`, false)
+  }
+  const given = (req.title ?? "").trim()
+  const title = req.titleGiven ? given == "" ? null : given : bootBirthFacts.takeBootTitle()
+  const outcome = admitAndEnter(req, born.setting, title, effort, bootBirthFacts.takeWornPresetKit(), facts, born.receipt)
+  bootBirthFacts.settleLandingWords()
+  return outcome
+}
+
+function bornSession(req: BirthRequest): BirthOutcome uses files, shell, network, clock, random, screen, secrets {
+  focusedConnector.landingBegan()
+  const outcome = birth(req)
+  focusedConnector.landingEnded()
+  return outcome
+}
