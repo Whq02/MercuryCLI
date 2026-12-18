@@ -128,7 +128,7 @@ src/sessions/mission/goalJudge.ts -> mercury/sessions/mission/goalJudge.qk (NotY
 src/sessions/mission-card/missionCard.ts -> mercury/sessions/mission-card/missionCard.qk
 src/commands/verbs/healthPresentation.ts -> mercury/commands/verbs/healthPresentation.qk
 src/commands/verbs/verbActions.ts -> mercury/commands/verbs/verbActions.qk (NotYet inside)
-src/commands/exit/exit.tsx -> mercury/commands/exit/exitCommand.qk (the worktree exit waits for WorktreeExitDialog)
+src/commands/exit/exit.tsx -> mercury/commands/exit/exitCommand.qk
 src/commands/exit/MercuryExitConfirm.tsx -> mercury/commands/exit/exitCommand.qk (folded)
 src/commands/exit/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/health/health.tsx -> mercury/commands/health/healthCommand.qk
@@ -256,3 +256,5 @@ src/commands/verbs/setupTokenAndHealth.tsx -> mercury/commands/verbs/setupTokenA
 src/commands/context/ContextSuggestions.tsx -> mercury/commands/context/ContextSuggestions.qk
 src/commands/context/contextHeadless.ts -> mercury/commands/context/contextHeadless.qk (the inspection plan applies the session's own result budget with an unbounded ceiling, as the next request would, so no "contentReplacementState absent" line: this lane holds that state)
 src/commands/feedback/testerDoor.ts -> mercury/commands/feedback/testerDoor.qk
+src/commands/exit/ExitFlow.tsx -> mercury/commands/exit/exitCommand.qk (folded)
+src/commands/exit/WorktreeExitDialog.tsx -> mercury/commands/exit/WorktreeExitDialog.qk (no saved worktree-state to clear: sessionListings' saveWorktreeState has no twin yet)
