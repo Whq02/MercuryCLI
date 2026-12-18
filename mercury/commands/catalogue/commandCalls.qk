@@ -77,7 +77,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "trace": return traceCommand.call()
     case "update-notes": return updateNotesCommand.call()
     case "verify": return verifyCommand.call(command, args, chatting)
-    case "vim": return vimCommand.call()
+    case "vim": return vimCommand.call(args, chatting)
     case "voice": return voiceCommand.call()
     case "whisper": return whisperCommand.call(args, chatting)
     case "workbench": return workbenchCommand.call()

@@ -390,6 +390,21 @@ function keyed(c: useComposerState.Composer, key: keys.Key, bound: string, facts
       return suggestions.length > 0 ? accept(c, suggestions, key.name == "enter", facts.now) : edited(completed(c, listed.files, useTypeahead.selectedOf(c.typeahead, count), key.name == "enter"))
     }
   }
+  if (c.vim.enabled) {
+    const vimmed = useVimInput.press(c.vim, key, c.input.text, c.input.at, width)
+    const held = { ...c, vim: vimmed.vim }
+    switch (vimmed.kind) {
+      case "done":
+        return edited(changed(held, { ...c.input, text: vimmed.text, at: vimmed.offset, goal: -1 }))
+      case "undo":
+        return rewound(held, true, facts.now)
+      case "help":
+        return edited({ ...held, help: !c.help })
+      case "escape":
+        return facts.busy ? { composer: held, act: "interrupt", text: "" } : edited(held)
+    }
+    c = held
+  }
   if (key.name == "escape") {
     return escape(c, facts)
   }

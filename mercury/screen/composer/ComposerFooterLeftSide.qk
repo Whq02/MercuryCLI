@@ -24,15 +24,17 @@ function ComposerFooterLeftSide(c: useComposerState.Composer, facts: useComposer
   }
   const noticeText = facts.now < c.notice.until ? c.notice.text : ""
   const noticeStands = noticeText != ""
+  const vimInsert = c.vim.enabled && c.vim.mode == "INSERT"
   return footerLeftSideView.footerClusterOf({
     columns,
     paletteChord: shortcutFormat.getShortcutDisplay("app:commandPalette", "Global", "ctrl+k", facts.system),
     noticeText,
     parts,
     noticeStands,
-    hintsShow: !noticeStands && parts.length > 0,
+    hintsShow: !vimInsert && !noticeStands && parts.length > 0,
     idleHintShows: parts.length == 0 && !noticeStands,
-    rowHasContent: searchField != "",
-    searchField
+    rowHasContent: searchField != "" || vimInsert,
+    searchField,
+    vimInsert
   }, tokens)
 }

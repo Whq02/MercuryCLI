@@ -1,3 +1,9 @@
-function call(): processSlashCommand.Answer fails command.NotYet {
-  fail command.NotYet { asked: "screen/composer/vim/useVimInput" }
+function call(args: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+  const stored = globalConfig.getGlobalConfig().editorMode ?? "normal"
+  const current = stored == "emacs" ? "normal" : stored
+  const next = current == "vim" ? "normal" : "vim"
+  globalConfig.saveGlobalConfig("editorMode", next)
+  chat.vimmed(next == "vim")
+  const hint = next == "vim" ? "Escape toggles between insert and normal mode." : "Standard readline key bindings are in use."
+  return processSlashCommand.said("vim", args, `Editor mode set to ${next} \u{2014} saved for later boots. ${hint}`, false, chatting)
 }
