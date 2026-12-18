@@ -107,7 +107,7 @@ function touchedLines(given: Input, mode: fileFacts.EditMode, content: string): 
   return mode == "hunks" ? exactMatch.linesOfHunks(given.hunks) : null
 }
 
-function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, random fails Refusal {
+function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, random, network fails Refusal {
   const seat = use.seat
   const cwd = filesCwd.getCwd(seat)
   let given = raw
@@ -222,7 +222,7 @@ function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, rando
   }
   if (plan.rawUpdated == null ? plan.updatedFile == content : plan.rawUpdated == meta.rawContent) {
     const noChange = prompts.editNoChange(expandedPath)
-    return { text: throughText != "" ? `${noChange}\n\n${throughText}` : noChange, result: output(expandedPath, plan, content, given.replace_all, true) }
+    return { text: throughText != "" ? `${noChange}\n\n${throughText}` : noChange, result: output(expandedPath, plan, content, given.replace_all, true, null) }
   }
   const reconciled = plan.rawUpdated ?? (fileExists ? filesFile.preserveUntouchedLineEndings(meta.rawContent, plan.updatedFile, meta.lineEndings, plan.endingChanges) : plan.updatedFile)
   if (meta.encoding == "utf8" && !utf8.valid(reconciled)) {
@@ -251,7 +251,8 @@ function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, rando
   if (!target.isRemotePath(expandedPath)) {
     nestedInstructions.trigger(seat, expandedPath)
   }
-  return { text: answer(expandedPath, plan, content, built.editedLines), result: output(expandedPath, plan, content, given.replace_all, false) }
+  const parseError = parseCheck.checkIntroducedParseError(expandedPath, fileExists ? content : null, plan.updatedFile, !target.isRemotePath(expandedPath) && lspActor.wrote(expandedPath, fileExists ? content : null, plan.updatedFile, seat))
+  return { text: answer(expandedPath, plan, content, built.editedLines, parseError), result: output(expandedPath, plan, content, given.replace_all, false, parseError) }
 }
 
 function sameCallKnowledge(seat: string, given: Input, mode: fileFacts.EditMode, expandedPath: string, content: string): readKnowledge.Knowledge | null uses files, shell, clock, random fails Refusal {
@@ -330,8 +331,8 @@ function quoted(value: string): string {
   return json.stringify({ kind: "string", string: value })
 }
 
-function output(expandedPath: string, plan: Planned, original: string, replaceAll: bool, noChange: bool): json.Value {
-  const value = json.parse(`{"filePath":${quoted(expandedPath)},"oldString":${quoted(plan.reportedOldString)},"newString":${quoted(plan.reportedNewString)},"originalFile":${quoted(original)},"structuredPatch":${noChange ? "[]" : diff.hunksJson(plan.patch)},"userModified":false,"replaceAll":${replaceAll}${noChange ? ',"noChange":true' : ""}}`) catch {
+function output(expandedPath: string, plan: Planned, original: string, replaceAll: bool, noChange: bool, parseError: string | null): json.Value {
+  const value = json.parse(`{"filePath":${quoted(expandedPath)},"oldString":${quoted(plan.reportedOldString)},"newString":${quoted(plan.reportedNewString)},"originalFile":${quoted(original)},"structuredPatch":${noChange ? "[]" : diff.hunksJson(plan.patch)},"userModified":false,"replaceAll":${replaceAll}${noChange ? ',"noChange":true' : ""}${parseError == null ? "" : `,"parseError":${quoted(parseError)}`}}`) catch {
     return null
   }
   return value
@@ -422,7 +423,7 @@ function planEdit(given: Input, mode: fileFacts.EditMode, content: string, rawBe
   return out
 }
 
-function answer(expandedPath: string, plan: Planned, original: string, edited: editResult.EditedLines): string {
+function answer(expandedPath: string, plan: Planned, original: string, edited: editResult.EditedLines, parseError: string | null): string {
   let feedback = ""
   if (plan.reportedOldString != "" && !plan.reportedOldString.includes(fileFacts.HUNK_SPAN_ELISION)) {
     const match = editMatching.locateActualString(original, plan.reportedOldString)
@@ -437,10 +438,13 @@ function answer(expandedPath: string, plan: Planned, original: string, edited: e
   if (edited.readBack == "same") {
     parts.push(prompts.EDIT_RESULT_CLOSE)
   }
+  if (parseError != null) {
+    parts.push(parseError)
+  }
   return parts.join("\n")
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, network fails tools.Refused {
   try {
     const edited = edit(input(given), use)
     return { kind: "result", id: use.id, text: edited.text, failed: false, toolUseResult: edited.result }

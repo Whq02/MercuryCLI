@@ -381,7 +381,7 @@ function commitTargetsOf(changedTargets: changeSetContracts.ChangeSetTargetPlan[
   return out
 }
 
-function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, shell, clock, random {
+function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, shell, clock, random, network {
   const owner = use.seat
   let plan: changeSetContracts.ChangeSetPlan | null = null
   let bytes: Map<string, changeSetContracts.ChangeSetTargetBytes> = new Map()
@@ -454,6 +454,23 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
     return uncommittedAnswer(owner, plan, outcome)
   }
   let listed: string[] = []
+  let parseErrors: string[] = []
+  let syncFailures: string[] = []
+  let writes: afterWrite.Write[] = []
+  let closes: string[] = []
+  for (const t of changedTargets) {
+    const moved = t.newPath
+    if (t.fileOp == "delete" || t.fileOp == "move") {
+      closes.push(t.canonicalPath)
+    }
+    if (t.fileOp != "delete") {
+      const original = bytes.get(t.canonicalPath)
+      const before = t.fileOp == "move" || t.fileOp == "create" || original == null ? null : t.encoding == "utf16le" ? readFileInRange.decodeUtf16le(original.originalBytes) : original.originalBytes
+      writes.push({ absolutePath: t.fileOp == "move" && moved != null ? moved : t.canonicalPath, newText: t.plannedContent, before })
+    }
+  }
+  const servers = lspActor.landed(writes, closes, owner)
+  let written = 0
   for (const t of changedTargets) {
     const moved = t.newPath
     const landedPath = t.fileOp == "move" && moved != null ? moved : t.canonicalPath
@@ -475,6 +492,15 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
     fileStateCache.set(owner, landedPath, fileStateCache.held(t.plannedContent, modified, null, null, !(landed != null && landed.startsWith("fa:")) && t.plannedContent != "", false))
     if (!target.isRemotePath(landedPath)) {
       nestedInstructions.trigger(owner, landedPath)
+    }
+    const sync = written < servers.syncs.length ? servers.syncs[written] : null
+    if (sync != null && !sync.ok) {
+      syncFailures.push(`${displayPath(landedPath)}: ${sync.reason}`)
+    }
+    const problem = parseCheck.checkIntroducedParseError(landedPath, writes[written].before, t.plannedContent, written < servers.covered.length && servers.covered[written])
+    written += 1
+    if (problem != null) {
+      parseErrors.push(`${displayPath(landedPath)}: ${problem}`)
     }
     snapshotRing.rememberAnchoredSnapshot(owner, snapshotAnchor.mintFileAnchor(t.plannedContent), t.plannedContent, landedPath, clock.now())
     listed.push(`  ${targetLabel(t)}${landed != null ? ` (anchor: ${landed})` : ""}`)
@@ -506,7 +532,15 @@ function runApply(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpRes
   }
   const noteBlock = notes.length > 0 ? `\n${notes.join("\n")}` : ""
   const noChangeNote = plan.noChangePaths.length > 0 ? `\nalready satisfied (not written): ${displayPaths(plan.noChangePaths)}` : ""
-  return { op: "apply", result: `Applied plan ${plan.id} — ${changedTargets.length} file(s), ${plan.totalHunks} hunk(s), verified by reread:\n${listed.join("\n")}${noteBlock}${noChangeNote}`, failed: false }
+  const parseNote = parseErrors.length > 0 ? `\n${parseErrors.join("\n")}` : ""
+  if (syncFailures.length > 0) {
+    let rows: string[] = []
+    for (const f of syncFailures) {
+      rows.push(`  ${f}`)
+    }
+    return { op: "apply", result: `Applied plan ${plan.id} — ${changedTargets.length} file(s) written and verified by reread, but editor/language-server sync did not complete:\n${rows.join("\n")}\nThe files ARE written; the servers' view is unconfirmed. Verify with a real check.${noChangeNote}${parseNote}`, failed: false }
+  }
+  return { op: "apply", result: `Applied plan ${plan.id} — ${changedTargets.length} file(s), ${plan.totalHunks} hunk(s), verified by reread:\n${listed.join("\n")}${noteBlock}${noChangeNote}${parseNote}`, failed: false }
 }
 
 function runStatus(input: ChangeSetTool.Input, use: tool.Use, cwd: string): OpResult uses files, shell, clock {

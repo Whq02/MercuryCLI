@@ -68,7 +68,7 @@ function unreadRefusal(owner: string, expandedPath: string, filePath: string, ge
   fail Refusal { message: prompts.unreadBeforeReplacement(readThrough.spellLineRanges(ranges), one, unread.length == 1, json.stringify({ kind: "string", string: filePath }), first.start, first.end - first.start + 1) }
 }
 
-function write(filePath: string, given: string, use: tool.Use): Written uses files, shell, clock, random fails Refusal {
+function write(filePath: string, given: string, use: tool.Use): Written uses files, shell, clock, random, network fails Refusal {
   const seat = use.seat
   const cwd = filesCwd.getCwd(seat)
   const expandedPath = filesPath.expandPath(filePath, cwd)
@@ -101,7 +101,7 @@ function write(filePath: string, given: string, use: tool.Use): Written uses fil
     fail Refusal { message: prompts.NOT_UTF8_RESULT }
   }
   if (fileExists && meta.rawContent == producedContent) {
-    return { text: prompts.writeNoChange(expandedPath), result: output("no-change", expandedPath, given, "[]", quoted(meta.content)) }
+    return { text: prompts.writeNoChange(expandedPath), result: output("no-change", expandedPath, given, "[]", quoted(meta.content), null) }
   }
   if (fileExists) {
     const generation = seenLines.fileGeneration(expandedPath)
@@ -130,17 +130,18 @@ function write(filePath: string, given: string, use: tool.Use): Written uses fil
   if (!target.isRemotePath(expandedPath)) {
     nestedInstructions.trigger(seat, expandedPath)
   }
+  const parseError = parseCheck.checkIntroducedParseError(expandedPath, fileExists ? meta.content : null, writtenContent, !target.isRemotePath(expandedPath) && lspActor.wrote(expandedPath, fileExists ? meta.content : null, writtenContent, seat))
   const head = fileExists ? prompts.writeUpdated(expandedPath) : prompts.writeCreated(expandedPath)
-  const text = `${head}\n(anchor: ${snapshotAnchor.mintFileAnchor(writtenContent)})`
+  const text = `${head}\n(anchor: ${snapshotAnchor.mintFileAnchor(writtenContent)})${parseError == null ? "" : `\n${parseError}`}`
   if (!fileExists) {
-    return { text, result: output("create", expandedPath, writtenContent, "[]", "null") }
+    return { text, result: output("create", expandedPath, writtenContent, "[]", "null", parseError) }
   }
   const shownBefore = hadBom ? meta.content.slice(3) : meta.content
   const patch = diff.getPatchForDisplay(expandedPath, shownBefore, [{ old_string: shownBefore, new_string: writtenContent, replace_all: false }])
-  return { text, result: output("update", expandedPath, writtenContent, diff.hunksJson(patch), quoted(meta.content)) }
+  return { text, result: output("update", expandedPath, writtenContent, diff.hunksJson(patch), quoted(meta.content), parseError) }
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random, network fails tools.Refused {
   try {
     const written = write(text(given, "file_path"), text(given, "content"), use)
     return { kind: "result", id: use.id, text: written.text, failed: false, toolUseResult: written.result }
@@ -153,8 +154,8 @@ function quoted(value: string): string {
   return json.stringify({ kind: "string", string: value })
 }
 
-function output(kind: string, filePath: string, content: string, patch: string, original: string): json.Value {
-  const value = json.parse(`{"type":${quoted(kind)},"filePath":${quoted(filePath)},"content":${quoted(content)},"structuredPatch":${patch},"originalFile":${original}}`) catch {
+function output(kind: string, filePath: string, content: string, patch: string, original: string, parseError: string | null): json.Value {
+  const value = json.parse(`{"type":${quoted(kind)},"filePath":${quoted(filePath)},"content":${quoted(content)},"structuredPatch":${patch},"originalFile":${original}${parseError == null ? "" : `,"parseError":${quoted(parseError)}`}}`) catch {
     return null
   }
   return value
