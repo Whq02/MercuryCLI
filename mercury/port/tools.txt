@@ -27,7 +27,7 @@ src/tools/browser/ops/ops.ts -> mercury/tools/browser/ops/browserOps.qk
 src/tools/browser/ops/page.ts -> mercury/tools/browser/ops/page.qk
 src/tools/browser/ops/permissions.ts -> mercury/tools/browser/ops/opsPermissions.qk
 src/tools/browser/ops/pointerOps.ts -> mercury/tools/browser/ops/pointerOps.qk (NotYet inside)
-src/tools/browser/ops/readOps.ts -> mercury/tools/browser/ops/readOps.qk (NotYet inside)
+src/tools/browser/ops/readOps.ts -> mercury/tools/browser/ops/readOps.qk
 src/tools/browser/ops/schema.ts -> mercury/tools/browser/ops/opsSchema.qk
 src/tools/browser/ops/sessionOps.ts -> mercury/tools/browser/ops/sessionOps.qk
 src/tools/browser/ops/settle.ts -> mercury/tools/browser/ops/opsSettle.qk

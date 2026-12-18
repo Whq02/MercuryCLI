@@ -1,7 +1,3 @@
-const GENERIC_NATIVE_LONG_EDGE_PX = 1568
-const GENERIC_MAX_BASE64_BYTES = 5242880
-
-type Pixels = { width: int, height: int }
 
 function statusOp(mut w: sessionShapes.World, run: browserOps.OpRun): browserOps.OpDone uses files, network, shell, clock, random, secrets {
   return { result: page.statusReport(w, run.input), outcome: "no-change" }
@@ -123,18 +119,6 @@ function saveBase64(path: string, data: string) uses files fails failures.Failed
   files.write(path, parts.join(""))
 }
 
-function pixelsOf(path: string): Pixels | null uses files {
-  const head = files.read(path) catch {
-    return null
-  }
-  if (head.length < 24 || head.charCodeAt(0) != 137 || head.slice(1, 4) != "PNG") {
-    return null
-  }
-  const width = (head.charCodeAt(16) << 24) | (head.charCodeAt(17) << 16) | (head.charCodeAt(18) << 8) | head.charCodeAt(19)
-  const height = (head.charCodeAt(20) << 24) | (head.charCodeAt(21) << 16) | (head.charCodeAt(22) << 8) | head.charCodeAt(23)
-  return { width, height }
-}
-
 function precision6(x: float): float {
   if (x == 0.0) {
     return 0.0
@@ -160,7 +144,7 @@ function precision6(x: float): float {
   return shift >= 0 ? whole / scale : whole * scale
 }
 
-function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, file: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed | imageResizer.NotYet {
+function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun, file: string): browserOps.OpDone uses files, network, shell, clock, random, secrets fails cdp.Protocol | cdp.Halted | cdpPage.Detached | cdpPage.Thrown | failures.Failed {
   const input = run.input
   const selector = input.selector ?? ""
   const at = page.where(w, s)
@@ -175,16 +159,31 @@ function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun,
   }
   saveBase64(file, data)
   w.call.imagePath = file
-  const saved = pixelsOf(file)
-  const shown = saved
-  if (saved != null) {
-    const longEdge = saved.width > saved.height ? saved.width : saved.height
-    if (longEdge > GENERIC_NATIVE_LONG_EDGE_PX || data.length > GENERIC_MAX_BASE64_BYTES) {
-      try {
-        imageResizer.maybeResizeAndDownsampleImageBuffer(files.read(file), data.length / 4 * 3, "png", { model: null, imagesInRequest: 0, role: "tool-result" })
-      } catch (e: imageResizer.ImageResizeError) {
-        w.call.unread = e.message
+  let sizeNote = ""
+  const head = files.part(file, 0, 48) catch {
+    fail failures.Failed { message: prompts.browserShotUnreadable(file) }
+  }
+  const saved = imageProcessorJs.imageDimensionsFromHeader(head)
+  let shown = saved
+  if (factsCapabilities.modelReceivesImageBlocks(engineModel.getEngineModel())) {
+    try {
+      const img = readImage.readImageWithTokenBudget(file, readImage.IMAGE_TOKEN_BUDGET_DEFAULT, [], 1.0, "")
+      const inlined = img.output
+      if (inlined.type == "image") {
+        const inlineBytes = inlined.base64.length * 3 / 4
+        if (inlined.originalSize * 10 > inlineBytes * 12) {
+          const inlinePath = `${file}.inline`
+          files.write(inlinePath, img.bytes)
+          w.call.inlinePath = inlinePath
+          w.call.inlineMediaType = inlined.media
+          const disk: float = inlined.originalSize
+          const sent: float = inlineBytes
+          sizeNote = prompts.browserShotInlined(Math.round(disk / 1024.0), Math.round(sent / 1024.0))
+          shown = imageProcessorJs.imageDimensionsFromHeader(img.bytes) ?? shown
+        }
       }
+    } catch (e: textLane.Failed | files.NotFound | files.Denied) {
+      w.call.unread = e.message
     }
   }
   const now = page.where(w, s)
@@ -213,5 +212,5 @@ function screenshotOp(mut w: sessionShapes.World, s: int, run: browserOps.OpRun,
     }
   }
   const viewport = vp == null && owners.sessionAttached(w, s) ? prompts.BROWSER_WINDOW_OWN_SIZE : vp == null ? prompts.browserViewportFact(-1, -1) : prompts.browserViewportFact(vp.width, vp.height)
-  return { result: prompts.browserScreenshot(file, selector, page.pageWhere(w, s), viewport, "", scaleNote), outcome: "succeeded" }
+  return { result: prompts.browserScreenshot(file, selector, page.pageWhere(w, s), viewport, sizeNote, scaleNote), outcome: "succeeded" }
 }
