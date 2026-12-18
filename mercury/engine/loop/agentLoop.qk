@@ -58,7 +58,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
         if (part.kind == "call") {
           session.model += 1
           if (halted) {
-            results.push(dialog.result(part.id, prompts.STOPPED_BEFORE, true))
+            results.push(dialog.result(part.id, turnCut.turnCutResultText(turnCut.turnCutOf(null), ""), true))
           } else {
             crew.parked(session.crew, part.name)
             crew.running(session.crew, part)
@@ -130,15 +130,6 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       crew.spoken(session.crew, request.history)
       if (cut) {
         request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE)], at: clock.now() })
-        if (session.crew.name == crew.LEAD) {
-          let called: string[] = []
-          for (const part of reply.parts) {
-            if (part.kind == "call") {
-              called.push(part.name)
-            }
-          }
-          chat.warned(turnCut.interruptedToolsLine(called), request.history.length)
-        }
         return 130
       }
       makeRequest.afterTools(session)

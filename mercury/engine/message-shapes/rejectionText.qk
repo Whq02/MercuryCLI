@@ -1,3 +1,13 @@
+const DENIAL_SENTENCES_ON_DISK = [
+  "The user doesn't want to proceed with this tool use.",
+  "The user doesn't want to take this action right now.",
+  "Permission for this tool use was denied.",
+  "The agent proposed a plan that was rejected by the user.",
+  "The operator declined the proposed plan",
+]
+
+const WARD_BLOCKED = regex.compile("^Ward '[^']+' blocked this ", "")
+
 function endsSentence(text: string): bool {
   return text.endsWith(".") || text.endsWith("!") || text.endsWith("?")
 }
@@ -43,4 +53,35 @@ function denialLineOf(raw: string): string {
     }
   }
   return text
+}
+
+function standsAsInterrupt(text: string): bool {
+  const lines = text.split("\n").map(line => line.trim())
+  for (const marker of [prompts.INTERRUPT_MESSAGE, prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE]) {
+    if (text.startsWith(marker) || lines.includes(marker)) {
+      return true
+    }
+  }
+  return false
+}
+
+function isUserInterruptText(text: string): bool {
+  return standsAsInterrupt(text) || turnCut.isInterruptedResultText(text) || text == prompts.CANCEL_MESSAGE
+}
+
+function isUserInterruptResultText(raw: string): bool {
+  return isUserInterruptText(unwrapToolUseError(raw))
+}
+
+function isDenialResultText(raw: string): bool {
+  const text = unwrapToolUseError(raw)
+  return isUserInterruptText(text)
+    || turnCut.isCutResultText(text)
+    || text == prompts.REJECT_MESSAGE
+    || text.startsWith(prompts.REJECT_MESSAGE_WITH_REASON_PREFIX)
+    || text == prompts.CREWMATE_REJECT_MESSAGE
+    || text.startsWith(prompts.CREWMATE_REJECT_MESSAGE_WITH_REASON_PREFIX)
+    || DENIAL_SENTENCES_ON_DISK.some(sentence => text.startsWith(sentence))
+    || regex.test(WARD_BLOCKED, text)
+    || (text.includes(" has been denied") && text.includes(prompts.DENIAL_WORKAROUND_GUIDANCE))
 }

@@ -1,4 +1,3 @@
-const QUIET_WINDOW_MS = 2000
 const MAX_OUTPUT_BYTES = 67108864
 const COPY_PIECE_BYTES = 1048576
 
@@ -47,7 +46,7 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
   if (!windows) {
     const ready = shellExec.prepare(input.command, id, { cwd: input.cwd, preventCwdChanges: seat != "" || input.cwd != null, inheritSessionEnv: input.inherit_session_env, closing: null, output, onStdout: false, seat })
     if (ready.refused != "") {
-      return dialog.result(toolUseId, failure(1, ready.refused, false, ""), true)
+      return dialog.result(toolUseId, failure(1, ready.refused, false, "", false), true)
     }
     prepared = ready
     folder = ready.folder
@@ -127,10 +126,8 @@ function awaited(toolUseId: string, p: Plan): dialog.Part uses files, shell, clo
       if (shellTaskState.background(p.id, 0)) {
         return answered(toolUseId, moved(p, readOutputSoFar(p.output, p.budget.effective).stdout, false, true, 0), p)
       }
-    } else if (elapsed >= QUIET_WINDOW_MS && crew.halted(p.seat)) {
-      if (shellTaskState.background(p.id, 0)) {
-        return answered(toolUseId, moved(p, readOutputSoFar(p.output, p.budget.effective).stdout, false, false, 0), p)
-      }
+    } else if (crew.halted(p.seat)) {
+      shellTaskState.stopping(p.id, "interrupt")
     }
     clock.sleep(elapsed < 100 ? 1 : elapsed < 2000 ? 5 : 25)
   }
@@ -149,8 +146,10 @@ function readOutputSoFar(path: string, cap: int): Seen uses files, shell {
   }
 }
 
-function failure(code: int, text: string, windowed: bool, notice: string): string {
-  const combined = [prompts.shellCommandFailed(code), text, notice].filter(part => part != "").join("\n").trim()
+function failure(code: int, text: string, windowed: bool, notice: string, interrupted: bool): string {
+  const headline = prompts.shellCommandFailed(interrupted ? 0 : code)
+  const cut = interrupted ? turnCut.turnCutLine({ kind: "operator", detail: "" }, false) : ""
+  const combined = [headline, cut, text, notice].filter(part => part != "").join("\n").trim()
   if (combined.length <= cutOutput.ERROR_SPILL_THRESHOLD_CHARS || windowed) {
     return prompts.toolUseError(combined)
   }
@@ -201,7 +200,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
       shellExec.afterTheCommand(prepared, 1, true, false)
     }
     dropped(p.output)
-    return dialog.result(toolUseId, failure(1, prompts.NOT_STARTED, false, ""), true)
+    return dialog.result(toolUseId, failure(1, prompts.NOT_STARTED, false, "", false), true)
   }
   let code = task.code
   let own: string[] = []
@@ -245,9 +244,10 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
   if (task.killedBy == "timeout") {
     out += `${prompts.SLEEP_TIMEOUT_WHY}\n`
   }
+  const interrupted = task.killedBy == "interrupt"
   const read = commandSemantics.interpretCommandResult(p.command, code, p.windows)
   if (read.isError) {
-    out += `\n${commandSemantics.exitLine(code, own.length == 0, !p.windows)}`
+    out += `\n${commandSemantics.exitLine(code, own.length == 0 && !interrupted, !p.windows)}`
   }
   const windowed = !spilled
   const clause = shellOutput.outputBudgetClause(p.budget) ?? ""
@@ -280,7 +280,7 @@ function finished(toolUseId: string, p: Plan): dialog.Part uses files, shell, ra
       thrown = prompts.fullOutputSaved(persistedPath, cutOutput.readFileCall(persistedPath, { bytes: persistedSize }), cutOutput.cut(out, o).text)
     }
     const text = [thrown, clause, copyNotice].filter(part => part != "").join("\n")
-    return dialog.result(toolUseId, failure(code, text, p.budget.requested != null || persistedPath != "", notice), true)
+    return dialog.result(toolUseId, failure(code, text, p.budget.requested != null || persistedPath != "", notice, interrupted), true)
   }
   let result = BashTool.blank()
   result.stdout = shellOutput.formatOutput(shellOutput.stripEmptyLines(out), spilled, p.budget.effective)
