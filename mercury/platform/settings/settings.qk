@@ -414,11 +414,6 @@ function hasSkipSovereignConsentPrompt(): bool uses files, shell {
   return false
 }
 
-function getApolloPreflightQuestions(): int uses files, shell {
-  const value = wirecore.at(wirecore.at(getInitialSettings(), "apollo"), "preflightQuestions")
-  return value != null && value.kind == "int" ? value.int : 7
-}
-
 function applyWriteMerge(mut target: Map<string, json.Value>, partial: Map<string, json.Value>) {
   for (const [key, value] of partial) {
     if (value == null) {

@@ -295,7 +295,7 @@ function inQuotes(values: json.Value[]): string {
 function wordingOf(found: Issue, path: string): ValidationError {
   switch (found.code) {
     case "invalid_value": {
-      const list = inQuotes(found.values)
+      const list = inQuotes(path == "guardrails.mode" ? found.values.filter(value => value == null || value.kind != "string" || !permissionMode.isRemovedMode(value.string)) : found.values)
       return { path, message: `Invalid value; accepted values are: ${list}`, expected: list }
     }
     case "invalid_type": {
