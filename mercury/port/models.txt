@@ -801,3 +801,4 @@ src/models/hosting/boxRoad.ts -> mercury/models/hosting/boxRoad.qk (whole: the b
 src/models/agent-host/local/pullBack.ts -> mercury/models/agent-host/local/pullBack.qk (a stop function in place of the signal; the inspection reads git one call after another)
 src/models/local-setup/ggufRoad.ts -> mercury/models/local-setup/ggufRoad.qk (the checklist is run with an ask, an emit and a stopped check, as setupRoad's is, where today's yields its events and reads an abort signal)
 src/models/local-setup/index.ts -> not needed: re-exports
+src/models/sign-in/slot/keeper.ts -> mercury/models/sign-in/slot/slotKeeper.qk (a typed Keeper<T> per kind of value; daemon/phone-door holds the name keeper)
