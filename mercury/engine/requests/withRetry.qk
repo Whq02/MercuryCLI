@@ -59,6 +59,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (road.kind == "kimi") {
     target = moonshotAccounts.kimiTarget(target)
   }
+  if (road.kind == "nous") {
+    target = nousOauth.nousTarget(target)
+  }
   if (target.family == "openai") {
     const prepared = prepareTurn.prepareOpenaiTurn(target, request, road.kind == "chatgpt", typed != null, clock.now())
     if (prepared.refusal != "") {
@@ -111,7 +114,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     return reply
   }
   if (fault != null && compatChatCallModel.road(target.family) != null) {
-    reply.fault = compatChatCallModel.worded(target, fault)
+    reply.fault = compatChatCallModel.worded(target, fault, way?.authRemedy)
   } else if (target.family != "local" && target.family != "openai" && fault != null && fault.kind == "auth") {
     reply.fault = { kind: fault.kind, message: `${fault.message} Sign in again.`, retryMs: fault.retryMs }
   }

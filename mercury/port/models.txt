@@ -325,3 +325,9 @@ src/models/roads/moonshot/moonshotUsageState.ts -> mercury/models/roads/moonshot
 src/models/roads/provider-usage/moonshot.ts -> mercury/models/roads/provider-usage/providerUsageMoonshot.qk (the Kimi sign-in's view; the key's balance view stays in providerUsage.keyUsage)
 src/models/roads/account-slots/moonshot.ts -> mercury/signin.qk (slots) and mercury/models/roads/accountSlots.qk (folded)
 src/models/sign-in/flow-cards/KimiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the region leg and the device card; folded)
+src/models/roads/nous/nousOauth.ts -> mercury/models/roads/nous/nousOauth.qk (the tokens live in the secrets store; expiry, scope, the inference base, the account id and a refusal in nous-auth.json; a dead grant drops the refresh token)
+src/models/roads/nous/nousClientContract.ts -> mercury/models/roads/nous/nousClientContract.qk
+src/models/roads/nous/nousAccounts.ts -> mercury/models/roads/nous/nousOauth.qk (wins, nousApiBase, nousSigninIdentity) and nousUsageState.qk (nousPortalBase, nousAccountIdentity); NOUS key by providerKeyCommand waits
+src/models/roads/nous/nousLogin.ts -> mercury/models/roads/nous/nousLogin.qk
+src/models/roads/provider-usage/nous.ts -> mercury/models/roads/provider-usage/providerUsageNous.qk
+src/models/sign-in/flow-cards/NousConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (the device card; folded)

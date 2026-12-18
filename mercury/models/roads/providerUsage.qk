@@ -42,6 +42,8 @@ type SpendApart = { signIn?: ProviderSessionSpend, keys?: ProviderSessionSpend, 
 
 type UsageLimited = { resetsAtMs: int, claim?: string, windowName?: string }
 
+type UsageFigureView = { key: string, label: string, value: string, observedAtMs?: int, resetsAtMs?: int, source?: usageFreshness.UsageFeed, freshForMs?: int }
+
 type ActiveSourceUsage = {
   provider: string,
   sourceKind: SourceKind,
@@ -55,6 +57,8 @@ type ActiveSourceUsage = {
   carry?: UsageCarryView,
   spend: ProviderSessionSpend,
   limited?: UsageLimited,
+  figures?: UsageFigureView[],
+  tier?: string,
   readerNote?: string,
   readerNoteCompact?: string,
   absence?: string,
@@ -535,6 +539,9 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   if (provider == "moonshot" && moonshotAccounts.subscribed()) {
     return providerUsageMoonshot.kimiUsage()
   }
+  if (provider == "nous" && (nousOauth.wins() || keyed("nous"))) {
+    return providerUsageNous.nousUsageView()
+  }
   for (const row of route.accounts()) {
     if (row[1] == provider && keyed(row[0])) {
       return keyUsage(provider)
@@ -560,7 +567,7 @@ door function providerFamilyPresences(families: string[], model: string): Provid
     } else if (id == "moonshot" && moonshotAccounts.connected()) {
       subscription = moonshotAccounts.KIMI_SIGN_IN_LABEL
     }
-    const key: string | null = stored ? `${routeLaw.providerDisplayName(id)} API key` : null
+    const key: string | null = id == "nous" && nousOauth.wins() ? nousOauth.NOUS_SIGN_IN_LABEL : stored ? `${routeLaw.providerDisplayName(id)} API key` : null
     presences.push({ id, usage: usageForProvider(id, model), subscriptionLabel: subscription, keyLabel: key })
   }
   return presences
@@ -584,6 +591,9 @@ door function activeSourceUsage(model: string): ActiveSourceUsage uses files, sh
   if (provider == "moonshot" && moonshotAccounts.subscribed()) {
     return providerUsageMoonshot.kimiUsage()
   }
+  if (provider == "nous" && (nousOauth.wins() || keyed("nous"))) {
+    return providerUsageNous.nousUsageView()
+  }
   const account = route.account(target)
   if (account == null || !keyed(account)) {
     return absent(provider)
@@ -597,7 +607,8 @@ function refreshProviderUsage(model: string, reason: anthropicUsageState.Reason)
   const openai = (reason != "open" || family == "openai") && openaiUsageState.refreshOpenaiUsage(reason)
   const grok = (reason != "open" || family == "xai") && xaiUsageState.refreshXaiSubscriptionCredits(reason)
   const kimi = (reason != "open" || family == "moonshot") && moonshotUsageState.refreshKimiManagedUsage(reason != "open")
-  return anthropic || openai || grok || kimi
+  const nous = (reason != "open" || family == "nous") && nousUsageState.refreshNousAccount(reason != "open")
+  return anthropic || openai || grok || kimi || nous
 }
 
 function recordRateHeaders(road: string, headers: Map<string, string>, now: int): bool {

@@ -125,6 +125,7 @@ door function runKimiDeviceLogin(region: string): int uses files, screen, shell,
           case "unreachable":
             usageNote = `the usage endpoint did not answer (${probe.message}) \u{2014} the sign-in is stored unverified; the first turn proves it`
         }
+        compatRoadCatalogue.refresh("moonshot", true, clock.now())
         const keyShadow = signin.shadowOf(["MOONSHOT_API_KEY"]) != "" ? " (MOONSHOT_API_KEY is set in the environment and overrides this sign-in.)" : ""
         return SignInFlow.landed(`Kimi connected (device-code sign-in \u{b7} ${label}${tokens.refreshToken != "" ? " \u{b7} refresh token stored" : ""}) \u{b7} ${usageNote}. Turns ride ${moonshotAccounts.kimiCodingBase(region)} with the sign-in; the Kimi rows join /model; /accounts manages the sign-in.${keyShadow}`, true)
     }
