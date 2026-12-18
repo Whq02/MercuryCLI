@@ -31,7 +31,7 @@ src/sessions/mneme/mnemeSecretGuard.ts -> mercury/sessions/mneme/mnemeSecretGuar
 src/sessions/mneme/memoryPinIntent.ts -> mercury/sessions/mneme/memoryPinIntent.qk
 src/sessions/mneme/mnemeRetrieval.ts -> mercury/sessions/mneme/mnemeRetrieval.qk (the grep over pages and pending rows; the catalogue and recent rows come with consolidation)
 src/sessions/mneme/mnemeLookup.ts -> mercury/sessions/mneme/mnemeLookup.qk (word ranking: BM25 with recency, fused with the pattern hits; the semantic index and the learned signal ranking wait for the embedding pack)
-src/sessions/mneme/mnemeFootnotes.ts -> mercury/sessions/mneme/mnemeFootnotes.qk (session footnotes and ledger rendering; rulings come with the ledger's rulings)
+src/sessions/mneme/mnemeFootnotes.ts -> mercury/sessions/mneme/mnemeFootnotes.qk
 src/sessions/mneme/ledgerPointers.ts -> mercury/sessions/mneme/ledgerPointers.qk
 src/sessions/mneme/memoryVerbs.ts -> mercury/sessions/mneme/memoryVerbs.qk (retain, recall, read; correct and the judge come with Correct)
 src/sessions/mneme/mnemePointers.ts -> mercury/sessions/mneme/mnemePointers.qk (offered/opened signals come with mnemeSignal)
@@ -156,3 +156,4 @@ src/sessions/mneme/paths.ts -> mercury/sessions/mneme/mnemePaths.qk (paths is th
 src/sessions/mneme/types.ts -> mercury/sessions/mneme/ledger.qk (folded: Engine, Handoff and Entry; LiveSession has no reader)
 src/sessions/mneme/mnemeGates.ts -> mercury/sessions/mneme/mnemePaths.qk (folded: isMnemeEnabled and mnemeLibraryDir)
 src/sessions/mneme/mnemeStemmer.ts -> mercury/sessions/mneme/mnemeText.qk (folded)
+src/sessions/mneme/mnemeLinks.ts -> mercury/sessions/mneme/mnemeLinks.qk

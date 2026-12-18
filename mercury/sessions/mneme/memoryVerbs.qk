@@ -238,7 +238,13 @@ function recallQuery(query: string, limit: int, dirs: string[], now: int): Recal
       byId.set(hit.id, hit)
     }
     let ordered: RecallHit[] = []
-    for (const id of mnemeLookup.fuseRecallRankings(query, pool, hits.map(hit => hit.id), now, mnemePaths.mnemeLibraryDir() ?? "")) {
+    const own = mnemePaths.mnemeLibraryDir() ?? ""
+    let usage: Map<string, mnemeUsage.UsageRecord> = new Map()
+    if (own != "") {
+      usage = mnemeLinks.recallUsage(own)
+    }
+    const used = pool.map(c => ({ ...c, useCount: c.seq >= 0 && c.dir == own ? usage.get(`${c.seq}`)?.count ?? 0 : c.useCount }))
+    for (const id of mnemeLinks.liftRulingLinks(mnemeLookup.fuseRecallRankings(query, used, hits.map(hit => hit.id), now, own), used, own, mnemeFootnotes.currentLedger(), processState.getSessionId())) {
       const hit = byId.get(id)
       if (hit != null) {
         ordered.push(hit)
@@ -298,7 +304,7 @@ function notFound(id: string, note: string): MemoryReadResult {
   return { found: false, id, content: "", renderedContent: "", slug: "", note, footnotes: {} }
 }
 
-function readSeq(id: string, seq: int, dirs: string[], sessions: ledger.Entry[]): MemoryReadResult uses files {
+function readSeq(id: string, seq: int, dirs: string[], sessions: ledger.Entry[]): MemoryReadResult uses files, shell {
   for (const dir of dirs) {
     for (const doc of allDocs(dir)) {
       const slug = recallSlug(doc)
@@ -317,7 +323,7 @@ function readSeq(id: string, seq: int, dirs: string[], sessions: ledger.Entry[])
         continue
       }
       const row = mnemeTopicDocs.parseEntryLine(lines[at].trim())
-      const footnotes: mnemeFootnotes.Footnotes = row == null ? {} : mnemeFootnotes.footnotesOf(row, sessions)
+      const footnotes: mnemeFootnotes.Footnotes = row == null ? {} : mnemeFootnotes.footnotesOf(row, mnemeFootnotes.footnoteContext(mnemePaths.mnemeLibraryDir() ?? dir, sessions))
       const rowLine = lines[at]
       const grade = memoryEvidence.recordGrade(id, row == null ? "" : row.source, dir)
       let heading = doc.slug
@@ -410,7 +416,7 @@ function readPending(id: string, dirs: string[]): MemoryReadResult uses files {
   return notFound(id, "that pending row is gone (consolidated, struck or never existed) \u{2014} recall again")
 }
 
-function readMemoryRecord(id: string, dirs: string[], sessions: ledger.Entry[]): MemoryReadResult uses files {
+function readMemoryRecord(id: string, dirs: string[], sessions: ledger.Entry[]): MemoryReadResult uses files, shell {
   if (id.startsWith("seq:")) {
     const seq = int(id.slice(4))
     if (seq != null) {
