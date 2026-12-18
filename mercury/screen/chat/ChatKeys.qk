@@ -207,6 +207,14 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
         continue
       }
     }
+    if (!covered && s.state.messages.expanded) {
+      let looking = s.state
+      const took = useChatSearch.press(looking, key)
+      s.state = looking
+      if (took) {
+        continue
+      }
+    }
     const pressed = composer.press(s.state.composer, key, useComposerState.facts(s.state), s.columns, s.rows)
     s.state.composer = pressed.composer
     switch (pressed.act) {
@@ -239,6 +247,10 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
         s.completing = { input: pressed.text, at: s.state.composer.input.at }
       case "cycleMode":
         s.state.permissionMode = getNextPermissionMode.cyclePermissionMode(s.state.permissionMode, s.state.sovereignAvailable)
+      case "transcript":
+        let flipped = s.state
+        useChatSearch.toggle(flipped)
+        s.state = flipped
       case "other":
         let messages = s.state.messages
         if (Messages.press(messages, key, height)) {

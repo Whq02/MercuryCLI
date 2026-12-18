@@ -1,0 +1,67 @@
+type Transcript = { frozen: int, before: int }
+
+function start(): Transcript {
+  return { frozen: -1, before: 0 }
+}
+
+function enter(mut state: AppStateStore.AppState) {
+  state.transcript = { frozen: state.history.length, before: state.messages.scroll }
+  state.messages.expanded = true
+}
+
+function exit(mut state: AppStateStore.AppState) {
+  state.messages.expanded = false
+  state.messages.scroll = state.transcript.before
+  state.transcript = start()
+}
+
+function toggle(mut state: AppStateStore.AppState) {
+  if (state.messages.expanded) {
+    exit(state)
+  } else {
+    enter(state)
+  }
+}
+
+function press(mut state: AppStateStore.AppState, key: keys.Key): bool {
+  if (key.ctrl || key.alt) {
+    if (key.name == "text" && key.ctrl && !key.alt && key.text == "c") {
+      exit(state)
+      return true
+    }
+    return false
+  }
+  switch (key.name) {
+    case "escape":
+      exit(state)
+    case "up":
+      state.messages.scroll = min(Messages.TOP, state.messages.scroll + 1)
+    case "down":
+      state.messages.scroll = max(0, state.messages.scroll - 1)
+    case "pageup", "pagedown", "mouse", "focus", "blur":
+      return false
+    case "text":
+      if (key.text == "q") {
+        exit(state)
+      } else if (key.text == "g") {
+        state.messages.scroll = Messages.TOP
+      } else if (key.text == "G") {
+        state.messages.scroll = 0
+      }
+  }
+  return true
+}
+
+function TranscriptFooter(state: AppStateStore.AppState, columns: int): string[] {
+  const tok = useMercuryTokens.tokens()
+  const toggleChord = shortcutFormat.getShortcutDisplay("app:toggleTranscript", "Global", "ctrl+o", state.system)
+  const hints = ["detailed transcript", `${toggleChord} to toggle`, "q quits", "/ search", "g/G jump", "arrows scroll", "drag selects and copies"]
+  const left = geometry.packHints(hints, max(0, columns - 2), " \u{b7} ")
+  return [color.paint(repeat("\u{2500}", max(0, columns)).join(""), tok.borderSubtle), " " + color.paint(left, tok.textSecondary)]
+}
+
+function view(state: AppStateStore.AppState, columns: int): composer.View {
+  const facts = useComposerState.facts(state)
+  const lead: string[] = facts.compact ? [] : [SwitchboardTagBar.FocusedSessionStatusRow(facts, columns)]
+  return { rows: [...lead, ...TranscriptFooter(state, columns)], row: -1, column: 0, overlay: [], raised: null }
+}

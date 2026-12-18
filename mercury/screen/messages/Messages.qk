@@ -63,10 +63,6 @@ function press(mut s: State, key: keys.Key, height: int): bool {
     s.scroll = 0
     return true
   }
-  if (key.name == "text" && key.text == "o" && key.ctrl) {
-    s.expanded = !s.expanded
-    return true
-  }
   return false
 }
 
@@ -133,7 +129,8 @@ function holds(s: State): bool {
 
 function rows(state: AppStateStore.AppState): Row[] {
   const live = state.motion.reducedMotion ? { ...state.live, blocks: state.live.blocks.filter(block => block.kind != "text") } : state.live
-  let list = compose(state.history, live, state.notices, state.crewmatePlate == null ? state.boardLines : null, state.messages.expanded)
+  const history = state.transcript.frozen >= 0 ? state.history.slice(0, state.transcript.frozen) : state.history
+  let list = compose(history, live, state.notices, state.crewmatePlate == null ? state.boardLines : null, state.messages.expanded)
   const folding = state.folding
   if (folding != null && foldStatus.foldRowVisible(folding, state.live.view != "", state.now)) {
     list.push({ kind: "folding", status: folding })
@@ -277,7 +274,7 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
         w.anchored = true
       }
       for (const part of turn.parts) {
-        if (part.kind == "text" && part.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+        if (part.kind == "text" && (part.meta == true || part.text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE)) {
           continue
         }
         if (part.kind == "text") {
@@ -513,7 +510,7 @@ function isTurnBoundary(turn: dialog.Turn): bool {
     if (part.kind == "result") {
       return false
     }
-    if (part.kind == "text" && part.text.trim() != "" && part.text != prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
+    if (part.kind == "text" && part.meta != true && part.text.trim() != "" && part.text != prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
       said = true
     }
   }
