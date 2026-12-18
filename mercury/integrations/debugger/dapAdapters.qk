@@ -349,7 +349,7 @@ const BUILTIN_KEYS = ["python", "lldb", "codelldb", "go", "js", "dotnet", "ruby"
 function builtinKeys(cwd: string): string[] uses files, shell {
   let out: string[] = []
   for (const key of BUILTIN_KEYS) {
-    if (builtin(key, cwd) != null) {
+    if (key == "python" || key == "lldb" || builtin(key, cwd) != null) {
       out.push(key)
     }
   }
