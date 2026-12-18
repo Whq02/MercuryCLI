@@ -31,7 +31,9 @@ door function call(given: json.Value, use: tool.Use): dialog.Part uses files, sh
   }
   const allowed = toolExecution.liveAllowed(use.allowed, use.seat)
   const letter: debugCall.Letter = { input: given, owner: owner(use.seat), cwd, allowed, confined: toolExecution.confined() }
-  const reply = dapActor.ask(owner(use.seat), json.stringify(letter), use.seat)
+  const reply = dapActor.ask(owner(use.seat), json.stringify(letter), use.seat) catch (e: rpcMail.Fell) {
+    return tool.failed(use, prompts.toolUseError(`${e.what} at ${e.at}`))
+  }
   const answer = json.parse<debugCall.Answer>(reply) catch {
     return tool.answer(use, reply)
   }

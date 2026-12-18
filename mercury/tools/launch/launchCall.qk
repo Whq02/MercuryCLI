@@ -286,7 +286,9 @@ function debugRoute(route: Route, use: tool.Use, here: string): debugCall.Answer
   if (module != null) {
     letter.module = module
   }
-  const reply = dapActor.ask(owner(use.seat), json.stringify(letter), use.seat)
+  const reply = dapActor.ask(owner(use.seat), json.stringify(letter), use.seat) catch (e: rpcMail.Fell) {
+    return { result: `${e.what} at ${e.at}`, outcome: "failed", debuggee: "" }
+  }
   return json.parse<debugCall.Answer>(reply) catch {
     return { result: reply, outcome: "failed", debuggee: "" }
   }
