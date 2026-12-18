@@ -12,7 +12,7 @@ type Held =
   | { kind: "secure", tls: secureio.Connection, fd: int, limit: int, ended: bool }
   | { kind: "plain", loop: loophttp.Connection, fd: int, limit: int, ended: bool }
 
-type Target = { secure: bool, host: string, port: int, path: string }
+type Target = { secure: bool, host: string, port: int, path: string, bare: bool }
 
 type Parked = { cut: linecut.Cut, live: Held | null }
 
@@ -344,6 +344,10 @@ function dial(at: Target, r: Request, whole: bool): Held uses network fails Unre
   if (message == null) {
     fail Untrusted { host: at.host, reason: refusal(r.method, at.path) }
   }
+  if (at.bare) {
+    network.close(network.open(at.host, at.port, connect))
+    fail Untrusted { host: at.host, reason: `ERR_TLS_CERT_ALTNAME_INVALID: https needs a host name with a dot in it: a certificate is not checked against ${at.host}` }
+  }
   let c = secureio.connect(at.host, at.port, message, limit)
   c.raw = true
   c.http.bare = r.method == "HEAD"
@@ -438,13 +442,8 @@ function target(url: string): Target fails Unreachable | Untrusted {
   }
   const host = !secure && named == "localhost" ? "127.0.0.1" : named
   const canonical = secure ? certnames.host(host) : httpwire.address(host) < 0 ? null : host
-  if (canonical == null && secure && (httpwire.address(host) >= 0 || host.indexOf(".") < 0)) {
-    fail Untrusted { host: authority, reason: `https needs a host name with a dot in it: a certificate is not checked against ${host}` }
-  }
-  if (canonical == null) {
-    fail Unreachable { host: authority, code: "" }
-  }
-  if (canonical != host) {
+  const bare = canonical == null && secure && (httpwire.address(host) >= 0 || host.indexOf(".") < 0)
+  if (!bare && canonical != host) {
     fail Unreachable { host: authority, code: "" }
   }
   let path = url.slice(end, url.length)
@@ -455,7 +454,7 @@ function target(url: string): Target fails Unreachable | Untrusted {
   if (!path.startsWith("/")) {
     path = "/" + path
   }
-  return { secure, host, port, path }
+  return { secure, host, port, path, bare }
 }
 
 function refusal(method: string, path: string): string {

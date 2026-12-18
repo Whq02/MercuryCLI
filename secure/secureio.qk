@@ -203,7 +203,7 @@ function handshake(mut c: Connection, mut s: tlshandshake.State, message: int[],
       if (s.error == certchain.TIMEOUT) {
         stop(c, -1, "timeout", `${c.host} timed out during the TLS handshake`)
       } else if (failed) {
-        stop(c, -1, "untrusted", tlsrecord.size(wire) < 0 ? `EPROTO: ${c.host} answered without TLS` : `the TLS handshake with ${c.host} failed: ${s.error}`)
+        stop(c, -1, "untrusted", tlsrecord.size(wire) < 0 ? `EPROTO: ${c.host} answered without TLS` : `${certchain.code(s.error)}: the TLS handshake with ${c.host} failed: ${s.error}`)
       } else if (s.ready && !c.done) {
         emit(c, message, RECORD, deadline)
       }
@@ -423,17 +423,17 @@ function reveal(mut c: Connection, wire: int[], until: int): tlsrecord.Content |
   c.read = read
   if (content == null) {
     const code = tlsrecord.alert(c.read, wire)
-    quit(c, code, "untrusted", refusal(code), until - network.now())
+    quit(c, code, "untrusted", "EPROTO: " + refusal(code), until - network.now())
     return null
   }
   if (content.kind == 22) {
     const result = control(c, content.data)
     if (result.error != "") {
-      quit(c, result.alert, "untrusted", result.error, until - network.now())
+      quit(c, result.alert, "untrusted", "EPROTO: " + result.error, until - network.now())
     } else if (result.update) {
       const updated = tlsrecord.update(c.read)
       if (updated == null) {
-        quit(c, 80, "untrusted", "the TLS key update failed", until - network.now())
+        quit(c, 80, "untrusted", "EPROTO: the TLS key update failed", until - network.now())
       } else {
         c.read = updated
       }
@@ -441,7 +441,7 @@ function reveal(mut c: Connection, wire: int[], until: int): tlsrecord.Content |
     return null
   }
   if (c.partial.length > 0) {
-    quit(c, 10, "untrusted", "the server interleaved a TLS handshake message with other records", until - network.now())
+    quit(c, 10, "untrusted", "EPROTO: the server interleaved a TLS handshake message with other records", until - network.now())
     return null
   }
   if (content.kind == 21) {

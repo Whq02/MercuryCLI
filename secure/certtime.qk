@@ -1,4 +1,6 @@
 const DAYS_BEFORE_1970 = 719528
+const EARLY = "certificate not yet valid"
+const EXPIRED = "certificate expired"
 
 function check(notBefore: int[], notAfter: int[], nowMs: int): string {
   const start = instant(notBefore)
@@ -13,10 +15,10 @@ function check(notBefore: int[], notAfter: int[], nowMs: int): string {
     return "malformed certificate validity: notAfter precedes notBefore"
   }
   if (nowMs < start) {
-    return "certificate not yet valid"
+    return EARLY
   }
   if (nowMs > end) {
-    return "certificate expired"
+    return EXPIRED
   }
   return ""
 }
