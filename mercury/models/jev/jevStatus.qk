@@ -13,8 +13,18 @@ function jevSharedStatus(settings: jevSetting.JevSettings, key: jevKey.JevKeyPre
   return { kind: "ready", words: `ready \u{2014} ${jevContract.jevRoadWords(settings.road)} road` }
 }
 
-function resolveJevStatus(settings: jevSetting.JevSettings, key: jevKey.JevKeyPresence, ledger: jevLedger.JevLedgerSnapshot, now: int): jevContract.JevStatus uses files, shell {
-  if (!settings.enabled || !key.present) {
+function jevStatusIsFinalForSession(kind: jevContract.JevStatusKind): bool {
+  return kind == "off" || kind == "no-key" || kind == "invalid-key" || kind == "allowance-hit" || kind == "ceiling-hit" || kind == "subagent-budget-hit" || kind == "provider-credit" || kind == "key-limit" || kind == "model-not-served"
+}
+
+function resolveJevStatus(settings: jevSetting.JevSettings, key: jevKey.JevKeyPresence, ledger: jevLedger.JevLedgerSnapshot, now: int, agentId: string | null): jevContract.JevStatus uses files, shell {
+  if (!settings.enabled) {
+    return jevSharedStatus(settings, key)
+  }
+  if (agentId != null && !settings.subagents) {
+    return { kind: "off", words: "off \u{2014} JEV is not offered to crewmates; the Crewmates row in /jev is off by choice" }
+  }
+  if (!key.present) {
     return jevSharedStatus(settings, key)
   }
   const wire = ledger.lastWire
@@ -25,7 +35,7 @@ function resolveJevStatus(settings: jevSetting.JevSettings, key: jevKey.JevKeyPr
   if (wire != null && wire.kind == "model-not-served") {
     return { kind: "model-not-served", words: `model not served \u{2014} OpenRouter answered 404 (${quoted(wire.detail)}); no more attempts this session` }
   }
-  const admission = jevLedger.jevAdmission(settings, now, null)
+  const admission = jevLedger.jevAdmission(settings, now, agentId)
   if (!admission.ok) {
     return { kind: admission.kind, words: admission.words, retryInMs: admission.retryInMs }
   }
@@ -58,9 +68,9 @@ function resolveJevStatus(settings: jevSetting.JevSettings, key: jevKey.JevKeyPr
   return jevSharedStatus(settings, key)
 }
 
-function jevStatus(now: int): jevContract.JevStatus uses files, shell, secrets {
+function jevStatus(now: int, agentId: string | null): jevContract.JevStatus uses files, shell, secrets {
   const settings = jevSetting.readJevSettings()
-  return resolveJevStatus(settings, jevKey.jevKeyPresence(settings.road), jevLedger.jevLedgerSnapshot(now, settings.road), now)
+  return resolveJevStatus(settings, jevKey.jevKeyPresence(settings.road), jevLedger.jevLedgerSnapshot(now, settings.road), now, agentId)
 }
 
 function jevStatusLine(status: jevContract.JevStatus): string {

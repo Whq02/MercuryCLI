@@ -1,4 +1,10 @@
 const JEV_PACE_WINDOW_MS = 60000
+const JEV_COOL_DOWN_BASE_MS = 30000
+const JEV_COOL_DOWN_CAP_MS = 600000
+const JEV_COOL_DOWN_JITTER = 0.25
+const JEV_HOLD_CEILING_MS = 86400000
+const STREAK_DECAY_MS = 1200000
+const JEV_HOLD_FOREVER = 9007199254740991
 
 type JevLedgerSnapshot = {
   road: jevContract.JevRoad,
@@ -69,4 +75,85 @@ function noteJevKeyChanged(road: jevContract.JevRoad) {
   }
   state.notices = state.notices.filter(kind => kind != "invalid-key" && kind != "no-key" && kind != "provider-credit" && kind != "key-limit")
   jevLedgerState.keepState(road, state)
+}
+
+function jevCoolDownWindowMs(refusals: int): int uses random {
+  let nominal = JEV_COOL_DOWN_BASE_MS
+  for (let step = 1; step < max(1, refusals) && nominal < JEV_COOL_DOWN_CAP_MS; step += 1) {
+    nominal = nominal * 2
+  }
+  const capped: float = min(nominal, JEV_COOL_DOWN_CAP_MS)
+  const drawn = random.bytes(2)
+  const raw: float = drawn[0] * 256 + drawn[1]
+  const span: float = 65536
+  const unit = raw / span
+  return Math.round(capped * (1.0 + (unit * 2.0 - 1.0) * JEV_COOL_DOWN_JITTER))
+}
+
+function noteJevAttempt(now: int, agentId: string | null, road: jevContract.JevRoad) {
+  let state = pruned(jevLedgerState.stateOf(road), now)
+  state.attempts += 1
+  if (agentId == null) {
+    state.attemptTimes.push(now)
+  } else {
+    state.subagentAttemptTimes.push(now)
+    state.subagentAttempts.set(agentId, (state.subagentAttempts.get(agentId) ?? 0) + 1)
+  }
+  jevLedgerState.keepState(road, state)
+}
+
+function settleJevCall(usage: jevContract.JevUsage, model: string, now: int, road: jevContract.JevRoad, requestId: string | null): float {
+  let state = jevLedgerState.stateOf(road)
+  const stated = usage.cost
+  const cost = road == "openrouter" && stated != null && stated >= 0.0 ? stated : null
+  const charge = cost ?? jevContract.jevChargeUsd(usage.input_tokens)
+  state.spendUsd += charge
+  state.lastCostUsd = cost
+  state.lastRequestId = requestId
+  state.calls += 1
+  state.inputTokens += max(0, usage.input_tokens)
+  state.lastWire = null
+  state.holdUntil = 0
+  state.refusals = 0
+  state.lastAnsweredAt = now
+  state.lastModel = model
+  jevLedgerState.keepState(road, state)
+  return charge
+}
+
+function noteJevWireFailure(failure: jevContract.JevWireFailure, now: int, road: jevContract.JevRoad): int uses random {
+  let state = jevLedgerState.stateOf(road)
+  const wire: jevLedgerState.JevWireRecord = { kind: failure.kind, status: failure.status, detail: failure.detail, retryAfterMs: failure.retryAfterMs, requestId: failure.requestId, limitSource: failure.limitSource, providerCode: failure.providerCode, at: now }
+  state.lastWire = wire
+  if (failure.kind == "parse-failed" || failure.kind == "aborted") {
+    state.unconfirmedCharges += 1
+    state.spendUsd += jevContract.jevMaxCallUsd(road)
+  }
+  if (failure.kind == "invalid-key" || failure.kind == "bad-request" || failure.kind == "aborted") {
+    jevLedgerState.keepState(road, state)
+    return 0
+  }
+  if (jevCreditHold(wire, road) || failure.kind == "model-not-served") {
+    state.holdUntil = JEV_HOLD_FOREVER
+    jevLedgerState.keepState(road, state)
+    return JEV_HOLD_FOREVER
+  }
+  state.refusals = now - state.lastRefusalAt <= STREAK_DECAY_MS ? state.refusals + 1 : 1
+  state.lastRefusalAt = now
+  const ladder = jevCoolDownWindowMs(state.refusals)
+  const asked = failure.retryAfterMs
+  const window = min(JEV_HOLD_CEILING_MS, failure.kind == "in-flight-budget" ? asked ?? ladder : max(ladder, asked ?? 0))
+  state.holdUntil = now + window
+  jevLedgerState.keepState(road, state)
+  return window
+}
+
+function takeJevNotice(kind: jevContract.JevStatusKind, road: jevContract.JevRoad): bool {
+  let state = jevLedgerState.stateOf(road)
+  if (state.notices.includes(kind)) {
+    return false
+  }
+  state.notices.push(kind)
+  jevLedgerState.keepState(road, state)
+  return true
 }
