@@ -104,6 +104,7 @@ function closed(name: string, args: string, text: string, display: "user" | "sys
     if (chat.screened() && dismissal) {
       return "done"
     }
+    chat.sentCommand(typedLine(name, args))
     kept({ kind: "command", at: clock.now(), echo, echoed: "system", said: stdoutWrapped(text), answered: "system", caveat: false, asWritten: !markdown }, text, chatting)
     return "done"
   }
