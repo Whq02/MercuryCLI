@@ -148,6 +148,34 @@ function crewSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec 
   return { key: "crew", glyph: glyphs.GLYPH.fisheye, label: "crew", count: `${facts.crewEntries.length}`, open: "/crewmates", rows }
 }
 
+function recentLaneLabel(log: transcriptEntries.SessionListing): string {
+  let cleaned = ""
+  for (const ch of errorLog.getListingDisplayTitle(log, "untitled")) {
+    cleaned += ch.charCodeAt(0) < 0x20 ? " " : ch
+  }
+  const words = cleaned.split(" ").filter(word => word != "").join(" ")
+  return words != "" ? words : "untitled"
+}
+
+function recentSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec | null {
+  if (!facts.solo) {
+    return null
+  }
+  let rows: helmLanesModelTypes.LanesRowSpec[] = []
+  const recent = facts.input.recent
+  for (const log of recent ?? []) {
+    const label = recentLaneLabel(log)
+    rows.push({ kind: "rail", key: `recent:${log.value}`, glyph: glyphs.GLYPH.pending, glyphColor: facts.tok.textMuted, name: label, nameColor: facts.tok.textSecondary, row: { kind: "command", command: "/sessions", label: `recent:${label}` } })
+  }
+  if (recent == null) {
+    rows.push({ kind: "text", key: "recent:scanning", text: "  scanning\u{2026}", color: facts.tok.textMuted })
+  }
+  if (rows.length == 0) {
+    return null
+  }
+  return { key: "recent", glyph: glyphs.GLYPH.read, label: "recent", open: "/sessions", rows }
+}
+
 function workbenchSection(facts: SectionFacts): helmLanesModelTypes.LanesSectionSpec {
   const opens = commands.isBuilt("/workbench")
   return {

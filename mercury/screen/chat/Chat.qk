@@ -69,6 +69,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   follow()
   index()
   hint()
+  recents(focusedConnector.conversationIdHere())
   KeybindingProviderSetup.KeybindingSetup()
   chat.boarded(crew.boardLines())
   if (focusedConnector.hasFocusedSession()) useChatFocusedSeat.bind()
@@ -398,6 +399,34 @@ door function watch(): int uses files, shell, screen, network, clock, random, se
 
 door function follow(): int uses files, shell, screen, network, clock, secrets {
   return jobs.kept(spawn metering())
+}
+
+door function recents(here: string): int uses files, shell, screen, clock {
+  return jobs.kept(spawn recenting(here))
+}
+
+function recenting(here: string): int uses files, shell, screen, clock {
+  const now = clock.now()
+  const first = sessionListings.listSessionsAcrossProjectsProgressive(now)
+  let all = first.logs
+  let next = first.nextIndex
+  while (chat.alive() && next < first.allStatLogs.length) {
+    const batch = sessionListings.enrichSessionListings(first.allStatLogs, next, sessionPickerModel.ENRICH_BATCH, now)
+    next = batch.nextIndex
+    all = [...all, ...batch.logs]
+  }
+  const boardHomed = queries.boardHomedSessionIds()
+  const root = processState.getOriginalCwd()
+  let rows: transcriptEntries.SessionListing[] = []
+  for (const log of transcriptEntries.sortSessionListings(listedSessions.listedSessionsOf(all, here))) {
+    const id = sessionListings.sessionIdOfListing(log) ?? ""
+    if (rows.length < 3 && !boardHomed.includes(id) && sessionFilter.isProjectSession(log, root, now) && !clearedSessions.isSessionCleared(id)) {
+      rows.push(log)
+    }
+  }
+  chat.recented(rows)
+  chat.repaint(clock.now())
+  return 0
 }
 
 door function hint(): int uses shell, screen, clock {
