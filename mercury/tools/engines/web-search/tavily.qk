@@ -1,0 +1,126 @@
+const TAVILY_SEARCH_URL = "https://api.tavily.com/search"
+const REQUEST_TIMEOUT_MS = 15000
+const TAVILY_MAX_RESULTS = 20
+const TAVILY_STORED_KEY = "tavilyapikey"
+const TAVILY_PACING: searchPacing.SearchRatePolicy = { intervalMs: 600, windowMs: 60000, maxRequests: 100, why: "https://docs.tavily.com/documentation/rate-limits — development keys 100/minute, production 1,000/minute; use the lower rate and honour Retry-After, never infer a wait from message wording." }
+
+type TavilyBody = { query: string, max_results: int, search_depth: string, include_answer: bool, include_raw_content: bool, include_domains?: string[], exclude_domains?: string[] }
+
+function tavilySearchUrl(): string uses shell {
+  const given = flagRegistry.flagEnv("MERCURY_SEARCH_TAVILY_URL")
+  return given != null && given.trim() != "" ? given.trim() : TAVILY_SEARCH_URL
+}
+
+door function tavilyKeySource(): brave.SearchKeySource | null uses secrets {
+  if (secrets.env("TAVILY_API_KEY") != null) {
+    return "env"
+  }
+  const stored = secrets.get(TAVILY_STORED_KEY) catch {
+    return null
+  }
+  return stored != null ? "stored" : null
+}
+
+door function tavilyKey(): string | null uses secrets {
+  const env = secrets.env("TAVILY_API_KEY")
+  if (env != null) {
+    return env.trim()
+  }
+  const stored = secrets.get(TAVILY_STORED_KEY) catch {
+    return null
+  }
+  let key: string | null = null
+  if (stored != null) {
+    key = stored.trim()
+  }
+  return key
+}
+
+door function tavilyAnswered(url: string, agent: string, body: string): fetchDeadline.Answered uses network, secrets {
+  const key = tavilyKey()
+  if (key == null) {
+    return { status: -1, body: "", error: "", headers: new Map() }
+  }
+  return fetchDeadline.fetchWithProviderDeadline("Tavily", REQUEST_TIMEOUT_MS, "POST", url, { accept: "application/json", "content-type": "application/json", "user-agent": agent, authorization: `Bearer ${key}` }, body)
+}
+
+function resolveTavilyApiKey(): brave.SearchKeySource | null uses secrets {
+  return tavilyKeySource()
+}
+
+function decodeTavilySearch(body: json.Value): brave.Decoded {
+  if (body == null || body.kind != "map") {
+    return { hits: [], reason: "the body is not a JSON object" }
+  }
+  const results = wirecore.at(body, "results")
+  if (results == null || results.kind != "list") {
+    return { hits: [], reason: "no results array in the body" }
+  }
+  let hits: searchContract.SearchHit[] = []
+  for (const r of results.list) {
+    const url = wirecore.at(r, "url")
+    const title = wirecore.at(r, "title")
+    if (url == null || url.kind != "string" || title == null || title.kind != "string") {
+      continue
+    }
+    hits.push({ title: title.string, url: url.string, snippet: wirecore.text(r, "content"), source_type: "tavily" })
+  }
+  return { hits, reason: null }
+}
+
+function tavilyRequestBodyFor(request: searchContract.SearchRequest): string {
+  const allowed = searchContract.nonBlank(request.allowedDomains ?? [])
+  const blocked = searchContract.nonBlank(request.blockedDomains ?? [])
+  let body: TavilyBody = { query: request.query.trim(), max_results: math.min(TAVILY_MAX_RESULTS, math.max(1, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS)), search_depth: "basic", include_answer: false, include_raw_content: false }
+  if (allowed.length > 0) {
+    body = { ...body, include_domains: allowed }
+  }
+  if (blocked.length > 0) {
+    body = { ...body, exclude_domains: blocked }
+  }
+  return json.stringify(body)
+}
+
+function tavilySearch(request: searchContract.SearchRequest): searchContract.SearchOutcome uses shell, network, clock, random, secrets {
+  const wait = searchPacing.searchTurn("tavily", TAVILY_PACING)
+  if (wait > 0) {
+    return searchContract.searchFailure("rate-limited", "tavily", `wait ${searchPacing.secondsLeftLabel(wait)}; no request made`)
+  }
+  return requestTavilySearch(request)
+}
+
+function requestTavilySearch(request: searchContract.SearchRequest): searchContract.SearchOutcome uses shell, network, clock, random, secrets {
+  const response = tavilyAnswered(tavilySearchUrl(), searchContract.searchUserAgent(), tavilyRequestBodyFor(request))
+  if (response.status == -1) {
+    return searchContract.searchFailure("no-backend", "tavily", "no Tavily key (set TAVILY_API_KEY)")
+  }
+  if (response.status == 0) {
+    return searchContract.searchFailure("network", "tavily", response.error)
+  }
+  const wait = searchPacing.serverSearchWaitMs(response.headers, clock.now())
+  if (wait > 0 || [429, 432, 433].includes(response.status)) {
+    searchPacing.noteRateLimited("tavily", wait)
+  }
+  if (response.status == 401 || response.status == 403) {
+    return searchContract.searchFailure("key-refused", "tavily", `HTTP ${response.status} — check the key at app.tavily.com and set TAVILY_API_KEY again`)
+  }
+  if (response.status == 429 || response.status == 432 || response.status == 433) {
+    return searchContract.searchFailure("rate-limited", "tavily", `HTTP ${response.status} — the plan's rate or monthly credits are spent`)
+  }
+  if (response.status >= 500) {
+    return searchContract.searchFailure("network", "tavily", `HTTP ${response.status}`)
+  }
+  if (response.status != 200) {
+    return searchContract.searchFailure("provider-refused", "tavily", `HTTP ${response.status}`)
+  }
+  const body = wirecore.parse(response.body)
+  if (body == null) {
+    return searchContract.searchFailure("parse-failed", "tavily", "the body is not JSON")
+  }
+  const decoded = decodeTavilySearch(body)
+  const reason = decoded.reason
+  if (reason != null) {
+    return searchContract.searchFailure("parse-failed", "tavily", reason)
+  }
+  return searchContract.searchSuccess("tavily", "keyed", searchContract.normaliseHits(searchContract.filterHitsByDomain(decoded.hits, request.allowedDomains ?? [], request.blockedDomains ?? []), request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), null)
+}

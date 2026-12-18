@@ -1,0 +1,136 @@
+const BRAVE_WEB_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
+const REQUEST_TIMEOUT_MS = 15000
+const BRAVE_MAX_COUNT = 20
+const BRAVE_STORED_KEY = "bravesearchapikey"
+const BRAVE_PACING: searchPacing.SearchRatePolicy = { intervalMs: 1000, why: "https://api-dashboard.search.brave.com/documentation/guides/rate-limiting — plan-specific one-second sliding windows and parallel quota headers. Client courtesy: one request/second; exhausted-window resets are seconds, not timestamps." }
+
+type SearchKeySource = "env" | "stored"
+
+type Decoded = { hits: searchContract.SearchHit[], reason: string | null }
+
+function braveSearchUrl(): string uses shell {
+  const given = flagRegistry.flagEnv("MERCURY_SEARCH_BRAVE_URL")
+  return given != null && given.trim() != "" ? given.trim() : BRAVE_WEB_SEARCH_URL
+}
+
+door function braveKeySource(): SearchKeySource | null uses secrets {
+  if (secrets.env("BRAVE_API_KEY") != null) {
+    return "env"
+  }
+  const stored = secrets.get(BRAVE_STORED_KEY) catch {
+    return null
+  }
+  return stored != null ? "stored" : null
+}
+
+door function braveKey(): string | null uses secrets {
+  const env = secrets.env("BRAVE_API_KEY")
+  if (env != null) {
+    return env.trim()
+  }
+  const stored = secrets.get(BRAVE_STORED_KEY) catch {
+    return null
+  }
+  let key: string | null = null
+  if (stored != null) {
+    key = stored.trim()
+  }
+  return key
+}
+
+door function braveAnswered(url: string, agent: string): fetchDeadline.Answered uses network, secrets {
+  const key = braveKey()
+  if (key == null) {
+    return { status: -1, body: "", error: "", headers: new Map() }
+  }
+  return fetchDeadline.fetchWithProviderDeadline("Brave Search", REQUEST_TIMEOUT_MS, "GET", url, { accept: "application/json", "user-agent": agent, "x-subscription-token": key }, "")
+}
+
+function resolveBraveSearchApiKey(): SearchKeySource | null uses secrets {
+  return braveKeySource()
+}
+
+function decodeBraveWebSearch(body: json.Value): Decoded {
+  if (body == null || body.kind != "map") {
+    return { hits: [], reason: "the body is not a JSON object" }
+  }
+  const web = wirecore.at(body, "web")
+  const webIsMap = web != null && web.kind == "map"
+  const results = wirecore.at(web, "results")
+  if (!webIsMap || results == null || results.kind != "list") {
+    if (wirecore.text(body, "type") == "search" && !webIsMap) {
+      return { hits: [], reason: null }
+    }
+    return { hits: [], reason: "no web.results array in the body" }
+  }
+  let hits: searchContract.SearchHit[] = []
+  for (const r of results.list) {
+    const url = wirecore.at(r, "url")
+    const title = wirecore.at(r, "title")
+    if (url == null || url.kind != "string" || title == null || title.kind != "string") {
+      continue
+    }
+    hits.push({ title: htmlText.htmlToText(title.string), url: url.string, snippet: htmlText.htmlToText(wirecore.text(r, "description")), source_type: "brave" })
+  }
+  return { hits, reason: null }
+}
+
+function braveSearch(request: searchContract.SearchRequest): searchContract.SearchOutcome uses shell, network, clock, random, secrets {
+  const wait = searchPacing.searchTurn("brave", BRAVE_PACING)
+  if (wait > 0) {
+    return searchContract.searchFailure("rate-limited", "brave", `wait ${searchPacing.secondsLeftLabel(wait)}; no request made`)
+  }
+  return requestBraveSearch(request)
+}
+
+function requestBraveSearch(request: searchContract.SearchRequest): searchContract.SearchOutcome uses shell, network, clock, random, secrets {
+  const count = math.min(BRAVE_MAX_COUNT, math.max(1, request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS))
+  const url = searchContract.withQuery(braveSearchUrl(), [["q", searchContract.operatorSearchQuery(request)], ["count", `${count}`], ["text_decorations", "0"], ["safesearch", "moderate"]])
+  const response = braveAnswered(url, searchContract.searchUserAgent())
+  if (response.status == -1) {
+    return searchContract.searchFailure("no-backend", "brave", "no Brave Search key (set BRAVE_API_KEY)")
+  }
+  if (response.status == 0) {
+    return searchContract.searchFailure("network", "brave", response.error)
+  }
+  const remaining = (response.headers.get("x-ratelimit-remaining") ?? "").split(",")
+  const resets = (response.headers.get("x-ratelimit-reset") ?? "").split(",")
+  let resetWait = 0
+  for (let i = 0; i < remaining.length; i += 1) {
+    if (remaining[i].trim() == "0" && i < resets.length) {
+      const seconds = parseFloat(resets[i].trim())
+      if (!Number.isNaN(seconds) && !Number.isNaN(seconds - seconds) && seconds > 0.0) {
+        const ms: int = Math.round(seconds * 1000.0)
+        resetWait = math.max(resetWait, ms)
+      }
+    }
+  }
+  let retryOnly: Map<string, string> = new Map()
+  retryOnly.set("retry-after", response.headers.get("retry-after") ?? "0")
+  const wait = math.max(resetWait, searchPacing.serverSearchWaitMs(retryOnly, clock.now()))
+  if (wait > 0 || response.status == 429) {
+    searchPacing.noteRateLimited("brave", wait)
+  }
+  if (response.status == 401 || response.status == 403) {
+    return searchContract.searchFailure("key-refused", "brave", `HTTP ${response.status} — check the key at api-dashboard.search.brave.com and set BRAVE_API_KEY again`)
+  }
+  if (response.status == 429) {
+    return searchContract.searchFailure("rate-limited", "brave", "HTTP 429 — the plan's rate or monthly quota is spent")
+  }
+  if (response.status >= 500) {
+    return searchContract.searchFailure("network", "brave", `HTTP ${response.status}`)
+  }
+  if (response.status != 200) {
+    return searchContract.searchFailure("provider-refused", "brave", `HTTP ${response.status}`)
+  }
+  const body = wirecore.parse(response.body)
+  if (body == null) {
+    return searchContract.searchFailure("parse-failed", "brave", "the body is not JSON")
+  }
+  const decoded = decodeBraveWebSearch(body)
+  const reason = decoded.reason
+  if (reason != null) {
+    return searchContract.searchFailure("parse-failed", "brave", reason)
+  }
+  return searchContract.searchSuccess("brave", "keyed", searchContract.normaliseHits(searchContract.filterHitsByDomain(decoded.hits, request.allowedDomains ?? [], request.blockedDomains ?? []), request.maxResults ?? searchContract.DEFAULT_MAX_RESULTS), null)
+}
