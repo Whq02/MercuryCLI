@@ -17,7 +17,7 @@ src/commands/agents/agents.tsx -> mercury/commands/agents/agentsCommand.qk (NotY
 src/commands/agents/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/appearance/appearance.tsx -> mercury/commands/appearance/appearanceCommand.qk (NotYet inside)
 src/commands/appearance/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/audit/index.ts -> mercury/commands/audit/auditCommand.qk (NotYet inside)
+src/commands/audit/index.ts -> mercury/commands/audit/auditCommand.qk
 src/commands/bootmenu/bootmenu.ts -> mercury/commands/bootmenu/bootmenuCommand.qk
 src/commands/bootmenu/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/browse/browse.tsx -> mercury/commands/browse/browseCommand.qk
@@ -246,3 +246,7 @@ src/commands/restart/words.ts -> mercury/commands/restart/restartCommand.qk (fol
 src/commands/localsetup/LocalSetupDialog.tsx -> mercury/commands/localsetup/LocalSetupDialog.qk
 src/commands/verbs/signInAuth.ts -> mercury/signin.qk (folded: `auth login` asks on the terminal there; a provider's own road beside a key, today's slot fields, is asked for Anthropic, OpenAI, OpenRouter and xAI, and the others take a key)
 src/commands/verbs/extensionApi.ts -> mercury/commands/verbs/extensionApi.qk (a refused request and unreadable JSON are told in plain words, not zod's issue list or V8's parse message; redact hides the credential values of the environment, the stored sign-ins wait for platform/secrets/redactSecrets sessionSecretValues)
+src/commands/catalogue/command.ts -> mercury/commands/catalogue/commands.qk (folded: the Command type)
+src/commands/catalogue/createBuiltinPromptCommand.ts -> mercury/engine/user-input/processSlashCommand.qk (folded: prompted)
+src/commands/catalogue/immediateCommand.ts -> mercury/commands/catalogue/commandList.qk (folded: each command's immediate)
+src/commands/catalogue/useMergedCommands.ts -> not needed: the MCP prompts reach the list through commands.qk
