@@ -235,8 +235,19 @@ door function preparedCommandRoot(command: string): bashParser.TsNode | null {
   return preparedTrees.get(command)
 }
 
-door function forgetPreparedTrees() {
-  preparedTrees = new Map()
+let parseScopeDepth = 0
+
+door function openParseScope(): bool {
+  const outermost = parseScopeDepth == 0
+  if (outermost) {
+    preparedTrees = new Map()
+  }
+  parseScopeDepth += 1
+  return outermost
+}
+
+door function closeParseScope() {
+  parseScopeDepth -= 1
 }
 
 function rememberNodes(node: bashParser.TsNode) {

@@ -1,19 +1,178 @@
+const HOST_SPELLING = regex.compile("^(?:\\[[0-9a-f:.]+(?:%[\\w.-]+)?\\])?(?:[\\p{L}\\p{N}._:@%^-]|\\\$\\w+|\\\$\\{[^}]*\\}|\\{[^{},]*(?:,[^{},]*)+\\}|\\\$\\([^)]*\\))*", "iu")
+const PERCENT_CODE = regex.compile("%(?:2f|5c|3a|40|7c)", "gi")
+const QUOTE_MARK = regex.compile("[`'\"]", "g")
+const DRIVE_TOKEN = regex.compile("(^|[\\s=(,;])((?:file:[\\\\/]{2,}[A-Za-z][:|]|[A-Za-z]:)[^\\s|&;<>]*)", "gi")
+const FILE_SCHEME_SLASHES = regex.compile("^file:[\\\\/]{2,}", "i")
+const SLASH_RUN = regex.compile("[\\\\/]{2,}", "g")
+const NAMESPACE = regex.compile("\\/{1,2}(?:\\?\\?|[?.])\\/(?:UNC\\/|GLOBALROOT\\/Device\\/(?:Mup|LanmanRedirector)\\/)([^\\s/]+)", "i")
+const SHARE_PATH = regex.compile("(?:\\b(?:file|smb):)?\\/{2,}([^\\s/]+)", "gi")
+const FILE_SCHEME = regex.compile("^file:", "i")
+const SCHEME_HEAD = regex.compile("^(?:file|smb):", "i")
+const DRIVE_HOST = regex.compile("^[A-Za-z][:|]\$", "")
+const NAMED = regex.compile("[\\p{L}\\p{N}]", "u")
+const TRAIL_STOP = regex.compile("^[;|&<>)}\\],]", "")
+const CLOSING_TRAIL = regex.compile("^[)}\\],]", "")
+const DOTTED = regex.compile("[.:[\\]]", "")
+const WEBDAV_HINT = regex.compile("@|DavWWWRoot", "i")
+const SSL_MARKER = regex.compile("([^\\s/;|<>()]{0,255})(?:@SSL@\\d+|@\\d+@SSL)", "i")
+const DAV_ROOT = regex.compile("DavWWWRoot", "i")
+
 type UncPathRisk = { risky: bool, host: string, form: string, line?: string }
 
-failure NotYet { asked: string }
+type QuotedScript = { start: int, end: int }
 
-function uncPathRisk(input: string): UncPathRisk uses files {
+type UncOptions = { command: bool, powershell: bool, quotedScripts: QuotedScript[] }
+
+type Marked = { text: string, escapes: bool[] }
+
+const PLAIN: UncOptions = { command: false, powershell: false, quotedScripts: [] }
+
+function at(text: string, index: int): string {
+  return index >= 0 && index < text.length ? text[index] : ""
+}
+
+function escapesOf(input: string, scripts: QuotedScript[]): bool[] {
+  let escapes: bool[] = []
+  for (let i = 0; i < input.length; i += 1) {
+    escapes.push(false)
+  }
+  for (const script of scripts) {
+    for (let i = script.start; i < script.end - 1; i += 1) {
+      if (at(input, i) != "\\" || at(input, i - 1) == "\\" || at(input, i + 1) == "\\") {
+        continue
+      }
+      escapes[i] = true
+      if (at(input, i + 1) == "/") {
+        escapes[i + 1] = true
+      }
+    }
+  }
+  return escapes
+}
+
+function replaced(kind: string, text: string, found: regex.Match): string {
+  if (kind == "decode") {
+    const code = text.slice(found.start + 1, found.end)
+    return String.fromCharCode(hexDigit(code[0]) * 16 + hexDigit(code[1]))
+  }
+  if (kind == "unquote") {
+    return ""
+  }
+  const token = groupOf(text, found, 2)
+  const prefix = matchedText(FILE_SCHEME_SLASHES, token) ?? ""
+  return groupOf(text, found, 1) + prefix + collapsedSlashes(token.slice(prefix.length))
+}
+
+function rewritten(from: Marked, pattern: regex.Regex, kind: string): Marked {
+  let escapes: bool[] = []
+  let text = ""
+  let last = 0
+  for (const found of regex.all(pattern, from.text)) {
+    text += from.text.slice(last, found.start)
+    escapes = escapes.concat(from.escapes.slice(last, found.start))
+    const whole = from.text.slice(found.start, found.end)
+    const written = replaced(kind, from.text, found)
+    let cursor = 0
+    for (let i = 0; i < written.length; i += 1) {
+      const place = whole.indexOf(written[i], cursor)
+      escapes.push(place != -1 && from.escapes[found.start + place])
+      if (place != -1) {
+        cursor = place + 1
+      }
+    }
+    text += written
+    last = found.end
+  }
+  return { text: text + from.text.slice(last), escapes: escapes.concat(from.escapes.slice(last)) }
+}
+
+function groupOf(text: string, found: regex.Match, n: int): string {
+  return found.groups[2 * n] < 0 ? "" : text.slice(found.groups[2 * n], found.groups[2 * n + 1])
+}
+
+function hexDigit(c: string): int {
+  return "0123456789abcdef".indexOf(c.toLowerCase())
+}
+
+function lineAt(input: string, text: string, index: int): string {
+  const row = text.slice(0, index).split("\n").length - 1
+  const lines = input.split("\n")
+  return (row < lines.length ? lines[row] : input).trim()
+}
+
+function matchedText(re: regex.Regex, text: string): string | null {
+  const found = regex.find(re, text, 0)
+  return found == null ? null : text.slice(found.start, found.end)
+}
+
+function collapsedSlashes(body: string): string {
+  let out = ""
+  let last = 0
+  for (const run of regex.all(SLASH_RUN, body)) {
+    out += body.slice(last, run.start) + body[run.start]
+    last = run.end
+  }
+  return out + body.slice(last)
+}
+
+function uncPathRisk(input: string, opts: UncOptions): UncPathRisk uses files {
   if (files.system() != "windows") {
     return { risky: false, host: "", form: "" }
   }
-  const risk = windowsUncPathRisk(input) catch (e: NotYet) {
-    return { risky: true, host: "(unspecified)", form: "unc", line: `${input} (${e.asked})` }
+  const decoded = rewritten({ text: input, escapes: escapesOf(input, opts.quotedScripts) }, PERCENT_CODE, "decode")
+  const marked = rewritten(rewritten(decoded, QUOTE_MARK, "unquote"), DRIVE_TOKEN, "drive")
+  const spelling = marked.text
+  const text = spelling.split("\\").join("/")
+  const keepsHostSpelling = opts.command || opts.powershell
+  const extended = regex.find(NAMESPACE, text, 0)
+  if (extended != null) {
+    const raw = groupOf(text, extended, 1)
+    const spelled = keepsHostSpelling ? (matchedText(HOST_SPELLING, raw) ?? "") : ""
+    return { risky: true, host: spelled == "" ? raw : spelled, form: "namespace-unc", line: lineAt(input, text, extended.start) }
   }
-  return risk
-}
-
-function windowsUncPathRisk(input: string): UncPathRisk fails NotYet {
-  fail NotYet { asked: `reading a Windows UNC path waits for permissions/rules/uncPath (${input.length} characters)` }
+  for (const found of regex.all(SHARE_PATH, text)) {
+    const whole = text.slice(found.start, found.end)
+    const rawHost = groupOf(text, found, 1)
+    if (rawHost == "?" || rawHost == "." || rawHost == "??") {
+      continue
+    }
+    if (regex.test(FILE_SCHEME, whole) && regex.test(DRIVE_HOST, rawHost)) {
+      continue
+    }
+    if (text.slice(0, found.start).endsWith(":") && at(spelling, found.start) == "/" && at(spelling, found.start + 1) == "/") {
+      continue
+    }
+    let host = rawHost
+    if (keepsHostSpelling) {
+      const named = matchedText(HOST_SPELLING, rawHost) ?? ""
+      const trail = rawHost.slice(named.length)
+      if (!regex.test(NAMED, named) || (trail != "" && !regex.test(TRAIL_STOP, trail))) {
+        continue
+      }
+      const needsDot = opts.powershell ? regex.test(CLOSING_TRAIL, trail) : trail != "" || !text.slice(found.end).startsWith("/")
+      if (needsDot && !regex.test(DOTTED, named)) {
+        continue
+      }
+      host = named
+    }
+    const scheme = matchedText(SCHEME_HEAD, whole)
+    const run = found.start + (scheme == null ? 0 : scheme.length)
+    const unescaped = marked.escapes.slice(run, found.end - rawHost.length).filter(escape => !escape).length
+    if (unescaped < 2) {
+      continue
+    }
+    return { risky: true, host, form: regex.test(WEBDAV_HINT, whole + text.slice(found.end)) ? "webdav" : "unc", line: lineAt(input, text, found.start) }
+  }
+  const marker = regex.find(SSL_MARKER, text, 0)
+  if (marker != null) {
+    const named = groupOf(text, marker, 1)
+    return { risky: true, host: named == "" ? "(unspecified)" : named, form: "webdav-marker", line: lineAt(input, text, marker.start) }
+  }
+  const dav = regex.find(DAV_ROOT, text, 0)
+  if (dav != null) {
+    return { risky: true, host: "(unspecified)", form: "webdav-marker", line: lineAt(input, text, dav.start) }
+  }
+  return { risky: false, host: "", form: "" }
 }
 
 function uncPathMessage(input: string, risk: UncPathRisk): string {

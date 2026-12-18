@@ -89,5 +89,5 @@ function containsWindowsDevicePath(input: string): bool uses files {
 }
 
 function windowsPathNeedsPermission(input: string): bool uses files {
-  return uncPath.uncPathRisk(input).risky || containsWindowsDevicePath(input)
+  return uncPath.uncPathRisk(input, uncPath.PLAIN).risky || containsWindowsDevicePath(input)
 }

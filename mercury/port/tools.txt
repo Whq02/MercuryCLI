@@ -383,3 +383,6 @@ src/tools/schedule-wakeup/saturnExempt.ts -> mercury/tools/schedule-wakeup/satur
 src/tools/kit/names/askUserQuestion.ts -> mercury/tools/kit/names/namesAskUserQuestion.qk
 src/tools/mcp-auth/McpAuthTool.ts -> mercury/tools/mcp-auth/McpAuthTool.qk
 src/tools/kit/meta/mcpAuth.ts -> mercury/tools/mcp-auth/McpAuthTool.qk (folded)
+src/tools/shell/quotedScripts.ts -> mercury/platform/shell/bash/quotedScripts.qk (a re-export)
+src/tools/shell/pathValidation.ts -> mercury/platform/shell/bash/bashPathValidation.qk (a re-export)
+src/tools/shell/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (a re-export)

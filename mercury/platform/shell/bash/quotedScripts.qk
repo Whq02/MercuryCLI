@@ -1,0 +1,10 @@
+function scriptIndexes(argv: string[]): int[] {
+  if (argv.length == 0) {
+    return []
+  }
+  return bashPathValidation.scriptArgumentIndexes(argv[0], argv.slice(1)).map(index => index + 1)
+}
+
+function quotedScripts(command: string): uncPath.QuotedScript[] uses random {
+  return commandSpans.quotedArguments(command, scriptIndexes).map(quoted => ({ start: quoted.start, end: quoted.end }))
+}

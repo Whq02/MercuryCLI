@@ -527,7 +527,7 @@ function pathHasSegmentContainment(path: string, base: string): bool uses files 
 
 function checkPathSafetyForAutoEdit(path: string, precomputed: string[] | null, context: permissions.ToolPermissionContext | null): PathSafety uses files, shell {
   const remoteSafety = (candidate: string): PathSafety | null => {
-    const risk = uncPath.uncPathRisk(candidate)
+    const risk = uncPath.uncPathRisk(candidate, uncPath.PLAIN)
     if (!risk.risky) {
       return null
     }
@@ -1080,7 +1080,7 @@ function envFileReadAsk(path: string, context: permissions.ToolPermissionContext
 }
 
 function checkUncPathPermission(path: string, context: permissions.ToolPermissionContext, operation: string): permissions.PermissionResult | null uses files, shell {
-  const risk = uncPath.uncPathRisk(path)
+  const risk = uncPath.uncPathRisk(path, uncPath.PLAIN)
   if (!risk.risky) {
     return null
   }
@@ -1426,7 +1426,7 @@ function narrowedSkillGrant(pattern: string): permissions.PermissionUpdate {
 function getDirectoryForPath(path: string): string uses files, shell {
   const expanded = expand(path)
   const system = filesPath.style()
-  if (uncPath.uncPathRisk(path).risky || expanded.startsWith("\\\\") || expanded.startsWith("//")) {
+  if (uncPath.uncPathRisk(path, uncPath.PLAIN).risky || expanded.startsWith("\\\\") || expanded.startsWith("//")) {
     return paths.dirname(system, expanded)
   }
   const seen = files.stat(expanded) catch (e: NotFound | Denied) {

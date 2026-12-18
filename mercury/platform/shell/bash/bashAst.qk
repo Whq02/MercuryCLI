@@ -18,6 +18,16 @@ door function forgetPreparedCommands() {
   preparedSimpleCommands = new Map()
 }
 
+function openParseScope() {
+  if (parser.openParseScope()) {
+    forgetPreparedCommands()
+  }
+}
+
+function closeParseScope() {
+  parser.closeParseScope()
+}
+
 function rememberCommands(commands: reading.SimpleCommand[]) {
   for (const command of commands) {
     rememberCommandText(command.text, command)

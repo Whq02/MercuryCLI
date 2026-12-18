@@ -148,3 +148,111 @@ function foldCaseInsensitivePath(filePath: string): string uses files {
   const system = files.system()
   return system == "macos" || system == "windows" ? filePath.toLowerCase() : filePath
 }
+
+const WINDOWS_SEPARATORS = regex.compile("[/\\\\]", "g")
+const POSIX_SEPARATORS = regex.compile("\\/", "g")
+const CYGDRIVE = regex.compile("^\\/cygdrive\\/([A-Za-z])(\\/.*)?\$", "s")
+const MSYS_DRIVE = regex.compile("^\\/([A-Za-z])(\\/.*)?\$", "s")
+const WINDOWS_DRIVE = regex.compile("^([A-Za-z]):([\\\\/])(.*)\$", "s")
+const MSYS_DRIVE_HEAD = regex.compile("^\\/[A-Za-z]\\/", "")
+const MSYS_BARE_DRIVE_HEAD = regex.compile("^\\/[A-Za-z](?:\\/|\$)", "")
+const DRIVE_OPERAND = regex.compile("^[a-z]:[/\\\\]", "i")
+
+function windowsHost(): bool uses files {
+  return files.system() == "windows"
+}
+
+function foldPathCase(filePath: string): string uses files {
+  return windowsHost() ? filePath.toLowerCase() : filePath
+}
+
+function samePathCase(left: string, right: string): bool uses files {
+  return foldPathCase(left) == foldPathCase(right)
+}
+
+function pathSeparatorRegex(): regex.Regex uses files {
+  return windowsHost() ? WINDOWS_SEPARATORS : POSIX_SEPARATORS
+}
+
+function expandTildeWithHome(filePath: string, home: string): string uses files {
+  if (filePath == "~") {
+    return home
+  }
+  if (filePath.startsWith("~/") || (windowsHost() && filePath.startsWith("~\\"))) {
+    return home + filePath.slice(1)
+  }
+  return filePath
+}
+
+function preferredHomeEnv(env: Map<string, string>): string uses files {
+  const home = env.get("HOME") ?? ""
+  const profile = env.get("USERPROFILE") ?? ""
+  if (windowsHost()) {
+    return profile != "" ? profile : home
+  }
+  return home != "" ? home : profile
+}
+
+function joinPosixLexical(cwd: string, operand: string): string {
+  let segments: string[] = []
+  for (const segment of `${cwd}/${operand}`.split("/")) {
+    if (segment == "" || segment == ".") {
+      continue
+    }
+    if (segment == "..") {
+      segments = segments.slice(0, segments.length == 0 ? 0 : segments.length - 1)
+    } else {
+      segments.push(segment)
+    }
+  }
+  return "/" + segments.join("/")
+}
+
+function resolveLexicalOperandPath(cwd: string, operand: string): string uses files {
+  if (operand.startsWith("/") || (windowsHost() && regex.test(DRIVE_OPERAND, operand))) {
+    return operand
+  }
+  return windowsHost() ? paths.join("windows", cwd, operand) : joinPosixLexical(cwd, operand)
+}
+
+function groupText(text: string, found: regex.Match, n: int): string {
+  return found.groups[2 * n] < 0 ? "" : text.slice(found.groups[2 * n], found.groups[2 * n + 1])
+}
+
+function posixToWin32Path(posixPath: string): string {
+  if (posixPath.startsWith("//")) {
+    return `\\\\${posixPath.slice(2).split("/").join("\\")}`
+  }
+  const drive = regex.find(CYGDRIVE, posixPath, 0) ?? regex.find(MSYS_DRIVE, posixPath, 0)
+  if (drive != null) {
+    const rest = groupText(posixPath, drive, 2).split("/").join("\\")
+    return `${groupText(posixPath, drive, 1).toUpperCase()}:${rest == "" ? "\\" : rest}`
+  }
+  return posixPath.split("/").join("\\")
+}
+
+function win32ToPosixPath(windowsPath: string): string {
+  if (windowsPath.startsWith("\\\\")) {
+    return `//${windowsPath.slice(2).split("\\").join("/")}`
+  }
+  const drive = regex.find(WINDOWS_DRIVE, windowsPath, 0)
+  if (drive != null) {
+    return `/${groupText(windowsPath, drive, 1).toLowerCase()}/${groupText(windowsPath, drive, 3).split("\\").join("/")}`
+  }
+  return windowsPath.split("\\").join("/")
+}
+
+function shellPathToNative(filePath: string): string uses files {
+  return windowsHost() ? posixToWin32Path(filePath) : filePath
+}
+
+function nativePathToShell(filePath: string): string uses files {
+  return windowsHost() ? win32ToPosixPath(filePath) : filePath
+}
+
+function msysDrivePathToNative(filePath: string, allowBareDrive: bool): string uses files {
+  if (!windowsHost()) {
+    return filePath
+  }
+  return regex.test(allowBareDrive ? MSYS_BARE_DRIVE_HEAD : MSYS_DRIVE_HEAD, filePath) ? posixToWin32Path(filePath) : filePath
+}

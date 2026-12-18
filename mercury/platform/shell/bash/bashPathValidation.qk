@@ -1,0 +1,1335 @@
+const READ_COMMANDS = ["cd", "ls", "find", "cat", "head", "tail", "sort", "uniq", "wc", "cut", "paste", "column", "tr", "file", "stat", "diff", "awk", "strings", "hexdump", "od", "base64", "nl", "grep", "rg", "git", "jq", "sha256sum", "sha1sum", "md5sum", "xargs", "tree", "fd", "fdfind", "du", "realpath", "readlink", "comm", "cmp", "tac", "rev", "fold", "fmt", "pr", "expand", "unexpand", "tsort", "info", "man", "date", "pyright", "test"]
+const CREATE_COMMANDS = ["mkdir", "touch", "tee", "dd"]
+const WRITE_COMMANDS = ["rm", "rmdir", "mv", "cp", "sed"]
+const COMMAND_ACTIONS = ["cd", "enter the directory", "ls", "list", "find", "search", "mkdir", "create the directory", "touch", "create", "rm", "remove", "rmdir", "remove the directory", "mv", "move", "cp", "copy", "cat", "read", "head", "read the start of", "tail", "read the end of", "sort", "read", "uniq", "read", "wc", "count", "cut", "read fields of", "paste", "merge", "column", "format", "tr", "read", "file", "inspect", "stat", "inspect", "diff", "compare", "awk", "process", "strings", "read strings from", "hexdump", "dump", "od", "dump", "base64", "encode", "nl", "number lines of", "grep", "search", "rg", "search", "sed", "edit", "git", "run git on", "jq", "query", "sha256sum", "hash", "sha1sum", "hash", "md5sum", "hash", "tee", "write", "dd", "write", "xargs", "read", "tree", "list", "fd", "search", "fdfind", "search", "du", "inspect", "realpath", "inspect", "readlink", "inspect", "comm", "compare", "cmp", "compare", "tac", "read", "rev", "read", "fold", "read", "fmt", "read", "pr", "read", "expand", "read", "unexpand", "read", "tsort", "read", "info", "read", "man", "read", "date", "inspect", "pyright", "read", "test", "inspect"]
+const FIND_PATH_PREDICATES = ["-newer", "-anewer", "-cnewer", "-mnewer", "-samefile", "-path", "-wholename", "-ilname", "-lname", "-ipath", "-iwholename"]
+const FIND_GLOBAL_OPTIONS = ["-H", "-L", "-P"]
+const GREP_FILES = ["-f", "--file", "--exclude-from"]
+const RG_FILES = ["-f", "--file", "--ignore-file"]
+const PATTERN_FLAGS = ["-e", "--regexp", "-f", "--file"]
+const FILE_NAME_FILTERS = ["-g", "--glob", "--iglob", "--include"]
+const XARGS_FILES = ["-a", "--arg-file"]
+const TREE_FILES = ["--infofile", "--gitfile", "--hintro", "--houtro"]
+const FD_FILES = ["--search-path", "--base-directory", "--ignore-file"]
+const DU_FILES = ["-X", "--exclude-from", "--files0-from"]
+const DIFF_FILES = ["-X", "--exclude-from", "--from-file", "--to-file"]
+const INFO_FILES = ["-f", "--file", "-d", "--directory", "--init-file"]
+const MAN_FILES = ["-l", "--local-file", "-M", "--manpath", "-C", "--config-file"]
+const DATE_FILES = ["-r", "--reference", "-f", "--file"]
+const PYRIGHT_FILES = ["-p", "--project", "--typeshedpath", "--typeshed-path", "--venvpath", "--venv-path", "--pythonpath"]
+const JQ_FILES = ["-f", "--from-file", "-L", "--library-path", "--slurpfile", "--rawfile"]
+const TEST_FILE_UNARIES = regex.compile("^-[bcdefgGhkLNOprsSuwx]\$", "")
+const TEST_FILE_BINARIES = ["-nt", "-ot", "-ef"]
+const ENV_METADATA_COMMANDS = ["cd", "ls", "find", "file", "stat", "wc", "sha256sum", "sha1sum", "md5sum", "tree", "fd", "fdfind", "du", "realpath", "readlink", "date", "test"]
+const AWK_READ_OPTIONS = ["-f", "--file", "-E", "--exec", "-i", "--include", "-l", "--load"]
+const AWK_PROGRAM_OPTIONS = ["-f", "--file", "-E", "--exec", "-e", "--source"]
+const AWK_OPTIONS_END = ["-E", "--exec"]
+const AWK_SKIPPED_VALUE_OPTIONS = ["-v", "--assign", "-F", "--field-separator", "-e", "--source"]
+const AWK_FUSED = regex.compile("^-([fEilvF])(.+)\$", "")
+const AWK_LONG = regex.compile("^--(file|exec|include|load|assign|field-separator|source)=(.*)\$", "s")
+const ASSIGNMENT_WORD = regex.compile("^[A-Za-z_][A-Za-z0-9_]*=", "")
+const NEWER_PAIR = regex.compile("^-newer[acmtB][acmtB]\$", "")
+const SED_LONG_OPTIONS_BEFORE_THE_SCRIPT = ["--in-place", "--quiet", "--silent", "--regexp-extended", "--debug", "--follow-symlinks", "--separate", "--unbuffered", "--zero-terminated"]
+const SED_SCRIPT_LETTERS = regex.compile("[ef]", "")
+const GIT_PATCH_FLAGS = ["-p", "-u", "--patch", "--patch-with-stat", "--patch-with-raw", "--cc", "-c", "-m"]
+const GIT_DIFF_COMMANDS = ["diff", "diff-tree", "diff-index", "diff-files"]
+const GIT_LOG_COMMANDS = ["log", "whatchanged"]
+const GIT_GREP_VALUE_FLAGS = ["-A", "-B", "-C", "-m", "--max-count", "--max-depth", "--threads", "--open-files-in-pager", "-O", "--and", "--or", "--not"]
+const GIT_VALUE_FLAGS = ["-L", "-S", "-G", "-n", "--since", "--until", "--after", "--before", "--author", "--committer", "--grep", "--format", "--pretty", "--date", "--diff-filter", "--skip", "--max-count", "-O", "--contents", "--ignore-rev", "--ignore-revs-file"]
+const GIT_STAGE_PREFIX = regex.compile("^[0-3]:", "")
+const GIT_EXCLUDING_PATHSPEC = regex.compile("^:(?:[!^]|\\((?:[^)]*,)?exclude(?:,[^)]*)?\\))", "")
+const ARGV_WRAPPERS = ["time", "nohup", "timeout", "nice", "stdbuf", "env"]
+const TIMEOUT_VALUE = regex.compile("^[A-Za-z0-9_.+-]+\$", "")
+const DURATION = regex.compile("^\\d+(?:\\.\\d+)?[smhd]?\$", "")
+const TIMEOUT_VALUED_LONG = regex.compile("^(--kill-after|--signal)=(.*)\$", "")
+const TIMEOUT_FUSED_SHORT = regex.compile("^-([ks])(.+)\$", "")
+const SIGNED_DIGITS = regex.compile("^-?\\d+\$", "")
+const DASH_DIGITS = regex.compile("^-\\d+\$", "")
+const STDBUF_FUSED = regex.compile("^-[ioe].+\$", "")
+const STDBUF_LONG = regex.compile("^--(?:input|output|error)=", "")
+const DD_QUIET_TARGET = regex.compile("^of=\\/dev\\/(?:null|stdout|stderr|fd\\/[12])\$", "")
+const DIGITS = regex.compile("^\\d+\$", "")
+const QUOTE_HEAD = regex.compile("^['\"]", "")
+const QUOTE_TAIL = regex.compile("['\"]\$", "")
+const RG_HIDDEN_CLUSTER = regex.compile("^-[a-zA-Z]*u[a-zA-Z]*u", "")
+const GLOB_ESCAPED = regex.compile("[.+^\${}()|\\\\]", "g")
+const ENV_WALK_SKIPPED = [".git", "node_modules"]
+const APPROVE_WORDS = regex.compile("approve|approval", "i")
+
+type OptionGrammar = { letters: string, longs: string[], pairs: string[] }
+
+type OptionEvent = { flag: bool, name: string, values: string[], at: int }
+
+type ArgumentRead = { operands: string[], scripts: int[] }
+
+type GitPrinted = { paths: string[], whole: bool, recursive: bool, excludes: bool }
+
+type TreeFolder = { dir: string, root: string }
+
+type NameFilters = { includes: string[], excludes: string[] }
+
+const GREP_GRAMMAR: OptionGrammar = { letters: "efmABCdD", longs: ["--regexp", "--file", "--exclude", "--include", "--exclude-dir", "--include-dir", "--exclude-from", "--max-count", "--after-context", "--before-context", "--context", "--label", "--devices", "--directories", "--binary-files", "--group-separator"], pairs: [] }
+const RG_GRAMMAR: OptionGrammar = { letters: "efgtTmrABCEMjd", longs: ["--regexp", "--file", "--type", "--type-not", "--glob", "--iglob", "--max-count", "--max-depth", "--maxdepth", "--replace", "--after-context", "--before-context", "--context", "--encoding", "--max-columns", "--threads", "--color", "--colors", "--type-add", "--type-clear", "--pre", "--pre-glob", "--sort", "--sortr", "--max-filesize", "--dfa-size-limit", "--regex-size-limit", "--path-separator", "--field-context-separator", "--field-match-separator", "--context-separator", "--ignore-file", "--engine", "--hyperlink-format", "--generate"], pairs: [] }
+const JQ_GRAMMAR: OptionGrammar = { letters: "fL", longs: ["--from-file", "--library-path", "--indent"], pairs: ["--arg", "--argjson", "--slurpfile", "--rawfile"] }
+const XARGS_GRAMMAR: OptionGrammar = { letters: "adEIJLnPs", longs: ["--arg-file", "--delimiter", "--max-args", "--max-procs", "--max-chars", "--process-slot-var"], pairs: [] }
+const TREE_GRAMMAR: OptionGrammar = { letters: "LPIHTo", longs: ["--filelimit", "--charset", "--sort", "--timefmt", "--infofile", "--gitfile", "--hintro", "--houtro"], pairs: [] }
+const FD_GRAMMAR: OptionGrammar = { letters: "tedcExXjSo", longs: ["--type", "--extension", "--max-depth", "--maxdepth", "--min-depth", "--exact-depth", "--color", "--exclude", "--exec", "--exec-batch", "--threads", "--size", "--changed-within", "--changed-before", "--owner", "--max-results", "--path-separator", "--max-buffer-time", "--batch-size", "--search-path", "--base-directory", "--ignore-file", "--format", "--and"], pairs: [] }
+const DU_GRAMMAR: OptionGrammar = { letters: "dBtX", longs: ["--max-depth", "--block-size", "--threshold", "--time-style", "--exclude", "--exclude-from", "--files0-from"], pairs: [] }
+const DIFF_GRAMMAR: OptionGrammar = { letters: "CUWxXSIFDL", longs: ["--context", "--unified", "--width", "--exclude", "--exclude-from", "--starting-file", "--ignore-matching-lines", "--show-function-line", "--ifdef", "--label", "--from-file", "--to-file", "--tabsize", "--horizon-lines", "--line-format", "--old-line-format", "--new-line-format", "--unchanged-line-format", "--old-group-format", "--new-group-format", "--changed-group-format", "--unchanged-group-format", "--palette", "--color"], pairs: [] }
+const INFO_GRAMMAR: OptionGrammar = { letters: "fndok", longs: ["--file", "--node", "--directory", "--output", "--apropos", "--init-file", "--index-search", "--restore", "--dribble", "--variable"], pairs: [] }
+const MAN_GRAMMAR: OptionGrammar = { letters: "lMCSsLPpeRET", longs: ["--local-file", "--manpath", "--config-file", "--sections", "--locale", "--pager", "--preprocessor", "--extension", "--recode", "--encoding", "--troff-device", "--systems", "--html"], pairs: [] }
+const DATE_GRAMMAR: OptionGrammar = { letters: "rdsf", longs: ["--reference", "--date", "--set", "--file", "--rfc-3339", "--resolution"], pairs: [] }
+const PYRIGHT_GRAMMAR: OptionGrammar = { letters: "pt", longs: ["--project", "--typeshedpath", "--typeshed-path", "--venvpath", "--venv-path", "--pythonpath", "--pythonversion", "--pythonplatform", "--level", "--threads", "--verifytypes"], pairs: [] }
+const LS_GRAMMAR: OptionGrammar = { letters: "ITw", longs: ["--block-size", "--format", "--hide", "--ignore", "--indicator-style", "--quoting-style", "--sort", "--time", "--time-style", "--width", "--tabsize"], pairs: [] }
+
+function operationTypeOf(command: string): pathValidation.FileOperationType | null {
+  if (READ_COMMANDS.includes(command)) {
+    return "read"
+  }
+  if (CREATE_COMMANDS.includes(command)) {
+    return "create"
+  }
+  return WRITE_COMMANDS.includes(command) ? "write" : null
+}
+
+function isPathCommand(command: string): bool {
+  return operationTypeOf(command) != null
+}
+
+function actionOf(command: string): string {
+  for (let i = 0; i + 1 < COMMAND_ACTIONS.length; i += 2) {
+    if (COMMAND_ACTIONS[i] == command) {
+      return COMMAND_ACTIONS[i + 1]
+    }
+  }
+  return "use"
+}
+
+function home(): string uses files, shell {
+  const env = hostEnv.hostEnv()
+  const own = env.get("HOME") ?? ""
+  return own != "" ? own : (env.get("USERPROFILE") ?? "")
+}
+
+function walkOptions(args: string[], grammar: OptionGrammar): OptionEvent[] {
+  let events: OptionEvent[] = []
+  let optionsEnded = false
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (!optionsEnded && arg == "--") {
+      optionsEnded = true
+      i += 1
+      continue
+    }
+    if (optionsEnded || !arg.startsWith("-") || arg == "-") {
+      events.push({ flag: false, name: arg, values: [], at: i })
+      i += 1
+      continue
+    }
+    if (arg.startsWith("--")) {
+      const equals = arg.indexOf("=")
+      const name = equals == -1 ? arg : arg.slice(0, equals)
+      if (equals != -1) {
+        events.push({ flag: true, name, values: [arg.slice(equals + 1)], at: -1 })
+      } else if (grammar.pairs.includes(name)) {
+        const values = args.slice(i + 1, i + 3)
+        i += values.length
+        events.push({ flag: true, name, values, at: -1 })
+      } else if (grammar.longs.includes(name) && i + 1 < args.length) {
+        i += 1
+        events.push({ flag: true, name, values: [args[i]], at: i })
+      } else {
+        events.push({ flag: true, name, values: [], at: -1 })
+      }
+      i += 1
+      continue
+    }
+    for (let k = 1; k < arg.length; k += 1) {
+      const letter = arg[k]
+      if (!grammar.letters.includes(letter)) {
+        events.push({ flag: true, name: `-${letter}`, values: [], at: -1 })
+        continue
+      }
+      const attached = arg.slice(k + 1)
+      if (attached.length > 0) {
+        events.push({ flag: true, name: `-${letter}`, values: [attached], at: -1 })
+      } else if (i + 1 < args.length) {
+        i += 1
+        events.push({ flag: true, name: `-${letter}`, values: [args[i]], at: i })
+      } else {
+        events.push({ flag: true, name: `-${letter}`, values: [], at: -1 })
+      }
+      break
+    }
+    i += 1
+  }
+  return events
+}
+
+function flaggedFile(name: string, values: string[], fileFlags: string[], mut operands: string[]) {
+  if (!fileFlags.includes(name) || values.length == 0) {
+    return
+  }
+  const value = values[values.length - 1]
+  if (value != "-") {
+    operands.push(value)
+  }
+}
+
+function extractFlagged(args: string[], grammar: OptionGrammar, fileFlags: string[], positionals: string, fallback: string[]): string[] {
+  let operands: string[] = []
+  let seen = 0
+  for (const event of walkOptions(args, grammar)) {
+    if (event.flag) {
+      flaggedFile(event.name, event.values, fileFlags, operands)
+      continue
+    }
+    seen += 1
+    if (positionals == "all" || (positionals == "slash" && event.name.includes("/"))) {
+      operands.push(event.name)
+    }
+  }
+  return seen == 0 && positionals == "all" ? operands.concat(fallback) : operands
+}
+
+function extractFdOperands(args: string[]): string[] {
+  let operands: string[] = []
+  let found: string[] = []
+  let searchPaths = 0
+  let patternSeen = false
+  for (const event of walkOptions(args, FD_GRAMMAR)) {
+    if (event.flag) {
+      if (FD_FILES.includes(event.name)) {
+        searchPaths += 1
+      }
+      flaggedFile(event.name, event.values, FD_FILES, operands)
+    } else if (!patternSeen) {
+      patternSeen = true
+    } else {
+      found.push(event.name)
+    }
+  }
+  return found.length == 0 && searchPaths == 0 ? operands.concat(["."]) : operands.concat(found)
+}
+
+function extractTestOperands(args: string[]): string[] {
+  let operands: string[] = []
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (regex.test(TEST_FILE_UNARIES, arg)) {
+      if (i + 1 < args.length) {
+        operands.push(args[i + 1])
+        i += 1
+      }
+    } else if (TEST_FILE_BINARIES.includes(arg)) {
+      if (i > 0) {
+        operands.push(args[i - 1])
+      }
+      if (i + 1 < args.length) {
+        operands.push(args[i + 1])
+        i += 1
+      }
+    }
+    i += 1
+  }
+  return operands
+}
+
+function extractOperands(command: string, args: string[], seat: string): string[] uses files, shell {
+  switch (command) {
+    case "cd":
+      const named = args.filter(a => a != "--")
+      return named.length == 0 ? [home()] : [named.join(" ")]
+    case "ls":
+      const listed = ownGround.pathOperands(args)
+      return listed.length == 0 ? ["."] : listed
+    case "find":
+      return extractFindOperands(args)
+    case "tr":
+      const operands = ownGround.pathOperands(args)
+      const deleteStyle = args.some(a => a == "-d" || a == "--delete" || (a.startsWith("-") && a.includes("d")))
+      return operands.slice(deleteStyle ? 1 : 2)
+    case "grep":
+      return readGrepArguments(args).operands
+    case "rg":
+      return readRgArguments(args).operands
+    case "sed":
+      return readSedArguments(args).operands
+    case "jq":
+      return extractJqOperands(args)
+    case "git":
+      return extractGitOperands(args, seat)
+    case "tee":
+      return ownGround.pathOperands(args).filter(a => a != "/dev/null")
+    case "dd":
+      return args.filter(a => a.startsWith("of=") && !regex.test(DD_QUIET_TARGET, a)).map(a => a.slice(3))
+    case "awk":
+      return readAwkArguments(args).operands
+    case "xargs":
+      return extractFlagged(args, XARGS_GRAMMAR, XARGS_FILES, "none", [])
+    case "tree":
+      return extractFlagged(args, TREE_GRAMMAR, TREE_FILES, "all", ["."])
+    case "fd":
+      return extractFdOperands(args)
+    case "fdfind":
+      return extractFdOperands(args)
+    case "du":
+      return extractFlagged(args, DU_GRAMMAR, DU_FILES, "all", ["."])
+    case "diff":
+      return extractFlagged(args, DIFF_GRAMMAR, DIFF_FILES, "all", [])
+    case "info":
+      return extractFlagged(args, INFO_GRAMMAR, INFO_FILES, "slash", [])
+    case "man":
+      return extractFlagged(args, MAN_GRAMMAR, MAN_FILES, "slash", [])
+    case "date":
+      return extractFlagged(args, DATE_GRAMMAR, DATE_FILES, "none", [])
+    case "pyright":
+      return extractFlagged(args, PYRIGHT_GRAMMAR, PYRIGHT_FILES, "all", [])
+    case "test":
+      return extractTestOperands(args)
+  }
+  return ownGround.pathOperands(args)
+}
+
+function readAwkArguments(args: string[]): ArgumentRead {
+  let operands: string[] = []
+  let scripts: int[] = []
+  let programGiven = false
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (arg == "--") {
+      i += 1
+      break
+    }
+    if (!arg.startsWith("-") || arg == "-") {
+      break
+    }
+    const fused = regex.find(AWK_FUSED, arg, 0)
+    const long = fused == null ? regex.find(AWK_LONG, arg, 0) : null
+    let option = arg
+    let value: string | null = null
+    if (fused != null) {
+      option = `-${arg.slice(fused.groups[2], fused.groups[3])}`
+      value = arg.slice(fused.groups[4], fused.groups[5])
+    } else if (long != null) {
+      option = `--${arg.slice(long.groups[2], long.groups[3])}`
+      value = arg.slice(long.groups[4], long.groups[5])
+    }
+    if (AWK_PROGRAM_OPTIONS.includes(option)) {
+      programGiven = true
+    }
+    if (AWK_READ_OPTIONS.includes(option)) {
+      if (value != null) {
+        operands.push(value)
+      } else if (i + 1 < args.length) {
+        i += 1
+        operands.push(args[i])
+      }
+    } else if (AWK_SKIPPED_VALUE_OPTIONS.includes(option)) {
+      if (value == null && i + 1 < args.length) {
+        i += 1
+        if (option == "-e" || option == "--source") {
+          scripts.push(i)
+        }
+      }
+    }
+    if (AWK_OPTIONS_END.includes(option)) {
+      i += 1
+      break
+    }
+    i += 1
+  }
+  if (!programGiven && i < args.length) {
+    scripts.push(i)
+    i += 1
+  }
+  while (i < args.length) {
+    const arg = args[i]
+    if (arg != "-" && !regex.test(ASSIGNMENT_WORD, arg)) {
+      operands.push(arg)
+    }
+    i += 1
+  }
+  return { operands, scripts }
+}
+
+function extractFindOperands(args: string[]): string[] {
+  let operands: string[] = []
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (arg == "--") {
+      break
+    }
+    if (arg.startsWith("-")) {
+      if (!FIND_GLOBAL_OPTIONS.includes(arg)) {
+        break
+      }
+      i += 1
+      continue
+    }
+    operands.push(arg)
+    i += 1
+  }
+  while (i < args.length) {
+    const arg = args[i]
+    if (arg == "--") {
+      operands = operands.concat(args.slice(i + 1))
+      break
+    }
+    if ((FIND_PATH_PREDICATES.includes(arg) || regex.test(NEWER_PAIR, arg)) && i + 1 < args.length) {
+      operands.push(args[i + 1])
+      i += 1
+    }
+    i += 1
+  }
+  return operands.length == 0 ? ["."] : operands
+}
+
+function readPatternCommand(args: string[], grammar: OptionGrammar, fileFlags: string[], recursiveFlags: string[] | null): ArgumentRead {
+  let operands: string[] = []
+  let found: string[] = []
+  let scripts: int[] = []
+  let patternSeen = false
+  let recursive = recursiveFlags == null
+  for (const event of walkOptions(args, grammar)) {
+    if (!event.flag) {
+      if (!patternSeen) {
+        patternSeen = true
+        scripts.push(event.at)
+      } else {
+        found.push(event.name)
+      }
+      continue
+    }
+    const name = event.name
+    if (PATTERN_FLAGS.includes(name) || name == "--files") {
+      patternSeen = true
+    }
+    if ((name == "-e" || name == "--regexp") && event.at != -1) {
+      scripts.push(event.at)
+    }
+    if (recursiveFlags != null && recursiveFlags.includes(name)) {
+      recursive = true
+    }
+    if (FILE_NAME_FILTERS.includes(name) && event.values.length > 0) {
+      operands = operands.concat(filesystem.envFileTargetsInGlob(event.values[0]))
+    }
+    flaggedFile(name, event.values, fileFlags, operands)
+  }
+  if (found.length == 0 && recursive) {
+    found.push(".")
+  }
+  return { operands: operands.concat(found), scripts }
+}
+
+function readGrepArguments(args: string[]): ArgumentRead {
+  return readPatternCommand(args, GREP_GRAMMAR, GREP_FILES, ["-r", "-R", "--recursive", "--dereference-recursive"])
+}
+
+function readRgArguments(args: string[]): ArgumentRead {
+  return readPatternCommand(args, RG_GRAMMAR, RG_FILES, null)
+}
+
+function scriptArgumentIndexes(name: string, args: string[]): int[] {
+  switch (name) {
+    case "sed":
+      return readSedArguments(args).scripts
+    case "grep":
+      return readGrepArguments(args).scripts
+    case "rg":
+      return readRgArguments(args).scripts
+    case "awk":
+      return readAwkArguments(args).scripts
+  }
+  return []
+}
+
+function extractJqOperands(args: string[]): string[] {
+  let operands: string[] = []
+  let filterSeen = false
+  let argsMode = false
+  for (const event of walkOptions(args, JQ_GRAMMAR)) {
+    if (event.flag) {
+      if (event.name == "-f" || event.name == "--from-file") {
+        filterSeen = true
+      }
+      if (event.name == "--args" || event.name == "--jsonargs") {
+        argsMode = true
+      }
+      flaggedFile(event.name, event.values, JQ_FILES, operands)
+    } else if (!filterSeen) {
+      filterSeen = true
+    } else if (!argsMode) {
+      operands.push(event.name)
+    }
+  }
+  return operands
+}
+
+function readSedArguments(args: string[]): ArgumentRead {
+  let operands: string[] = []
+  let scripts: int[] = []
+  let scriptSeen = false
+  let optionsEnded = false
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (!optionsEnded && arg == "--") {
+      optionsEnded = true
+      i += 1
+      continue
+    }
+    if (!optionsEnded && arg.startsWith("-") && arg != "-") {
+      if (arg == "-f" || arg == "--file") {
+        scriptSeen = true
+        if (i + 1 < args.length) {
+          operands.push(args[i + 1])
+          i += 1
+        }
+      } else if (arg == "-e" || arg == "--expression") {
+        scriptSeen = true
+        if (i + 1 < args.length) {
+          i += 1
+          scripts.push(i)
+        }
+      } else if (!SED_LONG_OPTIONS_BEFORE_THE_SCRIPT.includes(arg) && !arg.startsWith("--in-place=") && regex.test(SED_SCRIPT_LETTERS, arg)) {
+        scriptSeen = true
+      }
+      i += 1
+      continue
+    }
+    if (!scriptSeen) {
+      scriptSeen = true
+      scripts.push(i)
+    } else if (arg != "-") {
+      operands.push(arg)
+    }
+    i += 1
+  }
+  return { operands, scripts }
+}
+
+function gitObjectPath(operand: string): string[] {
+  const colon = operand.indexOf(":")
+  if (colon == -1 || operand.startsWith(":/") || operand.startsWith(":(")) {
+    return []
+  }
+  const path = regex.replace(GIT_STAGE_PREFIX, operand.slice(colon + 1), "")
+  return path == "" ? [] : [path]
+}
+
+function gitOperands(before: string[], valued: string[]): string[] {
+  let out: string[] = []
+  for (let index = 0; index < before.length; index += 1) {
+    const previous = index > 0 ? before[index - 1] : ""
+    if (!before[index].startsWith("-") && !valued.includes(previous)) {
+      out.push(before[index])
+    }
+  }
+  return out
+}
+
+function gitNamed(words: string[]): string[] {
+  let out: string[] = []
+  for (const word of words) {
+    const inObject = gitObjectPath(word)
+    out = out.concat(inObject.length > 0 ? inObject : [word])
+  }
+  return out
+}
+
+function gitNarrowed(words: string[], after: string[], seat: string): bool uses files, shell {
+  if (after.length > 0) {
+    return true
+  }
+  const style = fsOperations.style()
+  const cwd = shellExec.getShellCwd(seat)
+  for (const word of words) {
+    try {
+      files.stat(paths.join(style, cwd, pathValidation.expandTilde(word)))
+      return true
+    } catch (e: NotFound | Denied) {
+    }
+  }
+  return false
+}
+
+function gitPrintedPaths(args: string[], seat: string): GitPrinted | null uses files, shell {
+  const at = spawnArgs.gitSubcommandIndex(args)
+  if (at < 0 || at >= args.length) {
+    return null
+  }
+  const subcommand = args[at]
+  const rest = args.slice(at + 1)
+  const separator = rest.indexOf("--")
+  const before = separator == -1 ? rest : rest.slice(0, separator)
+  const after = separator == -1 ? rest.slice(rest.length) : rest.slice(separator + 1)
+  const namedAfter = after.filter(word => !regex.test(GIT_EXCLUDING_PATHSPEC, word))
+  const excludes = namedAfter.length != after.length
+  if (subcommand == "show" || subcommand == "cat-file") {
+    let shown: string[] = []
+    for (const word of gitOperands(before, GIT_VALUE_FLAGS)) {
+      shown = shown.concat(gitObjectPath(word))
+    }
+    return { paths: shown.concat(namedAfter), whole: false, recursive: false, excludes: false }
+  }
+  if (subcommand == "blame" || subcommand == "annotate") {
+    return { paths: gitNamed(gitOperands(before, GIT_VALUE_FLAGS)).concat(after), whole: false, recursive: false, excludes: false }
+  }
+  if (GIT_DIFF_COMMANDS.includes(subcommand)) {
+    if (rest.includes("--no-index")) {
+      return { paths: ownGround.pathOperands(rest.filter(word => word != "--no-index")).slice(0, 2), whole: false, recursive: false, excludes: false }
+    }
+    return { paths: gitNamed(gitOperands(before, GIT_VALUE_FLAGS)).concat(namedAfter), whole: false, recursive: true, excludes }
+  }
+  if (GIT_LOG_COMMANDS.includes(subcommand)) {
+    if (!before.some(word => GIT_PATCH_FLAGS.includes(word))) {
+      return null
+    }
+    const words = gitOperands(before, GIT_VALUE_FLAGS)
+    return { paths: gitNamed(words).concat(after), whole: !gitNarrowed(words, after, seat), recursive: true, excludes: false }
+  }
+  if (subcommand == "grep") {
+    const patterned = before.some(word => word == "-e" || word == "-f" || word.startsWith("--regexp") || word.startsWith("--file"))
+    let all: string[] = []
+    for (let index = 0; index < before.length; index += 1) {
+      const previous = index > 0 ? before[index - 1] : ""
+      if (!before[index].startsWith("-") && !GIT_GREP_VALUE_FLAGS.includes(previous) && previous != "-e" && previous != "-f") {
+        all.push(before[index])
+      }
+    }
+    const words = patterned ? all : all.slice(1)
+    return { paths: gitNamed(words).concat(after), whole: !gitNarrowed(words, after, seat), recursive: true, excludes: false }
+  }
+  return null
+}
+
+function extractGitOperands(args: string[], seat: string): string[] uses files, shell {
+  const printed = gitPrintedPaths(args, seat)
+  if (printed == null) {
+    return []
+  }
+  return printed.whole ? printed.paths.concat(["."]) : printed.paths
+}
+
+function stripWrappersFromArgv(argv: string[]): string[] {
+  let current = argv
+  while (current.length > 0 && ARGV_WRAPPERS.includes(current[0])) {
+    const stripped = stripOneWrapper(current)
+    if (stripped == null) {
+      break
+    }
+    current = stripped
+  }
+  return current
+}
+
+function stripOneWrapper(argv: string[]): string[] | null {
+  const wrapper = argv[0]
+  let rest = argv.slice(1)
+  if (wrapper == "time" || wrapper == "nohup") {
+    return rest.length > 0 && rest[0] == "--" ? rest.slice(1) : rest
+  }
+  if (wrapper == "timeout") {
+    return stripTimeout(rest)
+  }
+  if (wrapper == "nice") {
+    return stripNice(rest)
+  }
+  if (wrapper == "stdbuf") {
+    return stripStdbuf(rest)
+  }
+  if (wrapper == "env") {
+    return stripEnv(rest)
+  }
+  return null
+}
+
+function stripTimeout(rest: string[]): string[] | null {
+  let i = 0
+  while (i < rest.length) {
+    const token = rest[i]
+    if (token == "--") {
+      i += 1
+      break
+    }
+    if (token == "--foreground" || token == "--preserve-status" || token == "--verbose" || token == "-v") {
+      i += 1
+      continue
+    }
+    const valuedLong = regex.find(TIMEOUT_VALUED_LONG, token, 0)
+    if (valuedLong != null) {
+      if (!regex.test(TIMEOUT_VALUE, token.slice(valuedLong.groups[4], valuedLong.groups[5]))) {
+        return null
+      }
+      i += 1
+      continue
+    }
+    if (token == "--kill-after" || token == "--signal" || token == "-k" || token == "-s") {
+      if (i + 1 >= rest.length || !regex.test(TIMEOUT_VALUE, rest[i + 1])) {
+        return null
+      }
+      i += 2
+      continue
+    }
+    const fusedShort = regex.find(TIMEOUT_FUSED_SHORT, token, 0)
+    if (fusedShort != null) {
+      if (!regex.test(TIMEOUT_VALUE, token.slice(fusedShort.groups[4], fusedShort.groups[5]))) {
+        return null
+      }
+      i += 1
+      continue
+    }
+    if (token.startsWith("-")) {
+      return null
+    }
+    break
+  }
+  if (i >= rest.length || !regex.test(DURATION, rest[i])) {
+    return null
+  }
+  return rest.slice(i + 1)
+}
+
+function withoutMarker(args: string[]): string[] {
+  return args.length > 0 && args[0] == "--" ? args.slice(1) : args
+}
+
+function stripNice(rest: string[]): string[] | null {
+  if (rest.length > 1 && rest[0] == "-n" && regex.test(SIGNED_DIGITS, rest[1])) {
+    return withoutMarker(rest.slice(2))
+  }
+  if (rest.length > 0 && regex.test(DASH_DIGITS, rest[0])) {
+    return withoutMarker(rest.slice(1))
+  }
+  return withoutMarker(rest)
+}
+
+function stripStdbuf(rest: string[]): string[] | null {
+  let i = 0
+  let consumed = 0
+  while (i < rest.length) {
+    const token = rest[i]
+    if (token == "-i" || token == "-o" || token == "-e") {
+      if (i + 1 >= rest.length) {
+        return null
+      }
+      i += 2
+      consumed += 1
+      continue
+    }
+    if (regex.test(STDBUF_FUSED, token) || regex.test(STDBUF_LONG, token)) {
+      i += 1
+      consumed += 1
+      continue
+    }
+    if (token.startsWith("-")) {
+      return null
+    }
+    break
+  }
+  if (consumed == 0 || i >= rest.length) {
+    return null
+  }
+  return rest.slice(i)
+}
+
+function stripEnv(rest: string[]): string[] | null {
+  let i = 0
+  while (i < rest.length) {
+    const token = rest[i]
+    if (!token.startsWith("-") && token.includes("=")) {
+      i += 1
+      continue
+    }
+    if (token == "-i" || token == "-0" || token == "-v") {
+      i += 1
+      continue
+    }
+    if (token == "-u") {
+      if (i + 1 >= rest.length) {
+        return null
+      }
+      i += 2
+      continue
+    }
+    if (token.startsWith("-")) {
+      return null
+    }
+    break
+  }
+  if (i >= rest.length) {
+    return null
+  }
+  return rest.slice(i)
+}
+
+function checkPathCommand(command: string, override: pathValidation.FileOperationType | null, args: string[], cwd: string, context: permissions.ToolPermissionContext, compoundHasCd: bool, seat: string): permissions.PermissionResult uses files, shell, random {
+  const result = runPathChecker(command, override, args, cwd, context, compoundHasCd, seat)
+  if (result.behavior == "deny") {
+    return result
+  }
+  if (command == "rm" || command == "rmdir") {
+    const dangerous = checkDangerousRemoval(command, args, cwd, seat)
+    if (dangerous.behavior != "passthrough") {
+      return dangerous
+    }
+  }
+  if (result.behavior == "passthrough") {
+    return result
+  }
+  return attachSuggestions(result, override ?? operationTypeOf(command) ?? "read")
+}
+
+function flagNames(args: string[], grammar: OptionGrammar): string[] {
+  let names: string[] = []
+  for (const event of walkOptions(args, grammar)) {
+    if (event.flag) {
+      names.push(event.name)
+    }
+  }
+  return names
+}
+
+function followsLinks(command: string, args: string[]): bool {
+  switch (command) {
+    case "grep":
+      const grepFlags = flagNames(args, GREP_GRAMMAR)
+      return grepFlags.includes("-R") || grepFlags.includes("--dereference-recursive")
+    case "rg":
+      const rgFlags = flagNames(args, RG_GRAMMAR)
+      return rgFlags.includes("-L") || rgFlags.includes("--follow")
+    case "find":
+      return args.includes("-L") || args.includes("-follow")
+    case "ls":
+      const lsFlags = flagNames(args, LS_GRAMMAR)
+      return (lsFlags.includes("-L") || lsFlags.includes("--dereference")) && (lsFlags.includes("-R") || lsFlags.includes("--recursive"))
+    case "du":
+      const duFlags = flagNames(args, DU_GRAMMAR)
+      return duFlags.includes("-L") || duFlags.includes("--dereference")
+    case "tree":
+      return flagNames(args, TREE_GRAMMAR).includes("-l")
+    case "fd":
+      const fdFlags = flagNames(args, FD_GRAMMAR)
+      return fdFlags.includes("-L") || fdFlags.includes("--follow")
+    case "fdfind":
+      const fdfindFlags = flagNames(args, FD_GRAMMAR)
+      return fdfindFlags.includes("-L") || fdfindFlags.includes("--follow")
+    case "diff":
+      const diffFlags = flagNames(args, DIFF_GRAMMAR)
+      return (diffFlags.includes("-r") || diffFlags.includes("--recursive")) && !diffFlags.includes("--no-dereference")
+  }
+  return false
+}
+
+function recursiveReader(command: string, args: string[], seat: string): bool uses files, shell {
+  switch (command) {
+    case "grep":
+      const grepFlags = flagNames(args, GREP_GRAMMAR)
+      return ["-r", "-R", "--recursive", "--dereference-recursive"].some(flag => grepFlags.includes(flag))
+    case "rg":
+      return true
+    case "diff":
+      const diffFlags = flagNames(args, DIFF_GRAMMAR)
+      return diffFlags.includes("-r") || diffFlags.includes("--recursive")
+    case "git":
+      const printed = gitPrintedPaths(args, seat)
+      return printed != null && printed.recursive && !printed.excludes
+  }
+  return false
+}
+
+function readsHiddenFiles(command: string, args: string[], seat: string): bool uses files, shell {
+  switch (command) {
+    case "grep":
+      return recursiveReader("grep", args, seat)
+    case "rg":
+      return args.some(arg => arg == "--hidden" || arg == "-." || regex.test(RG_HIDDEN_CLUSTER, arg) || arg == "--no-ignore-dot")
+    case "git":
+      const printed = gitPrintedPaths(args, seat)
+      return printed != null && printed.recursive
+  }
+  return false
+}
+
+function isAbsolutePosixMkdirP(command: string, args: string[]): bool uses files {
+  if (command != "mkdir" || files.system() == "windows") {
+    return false
+  }
+  const flags = args.filter(arg => arg.startsWith("-"))
+  const operands = ownGround.pathOperands(args)
+  return flags.length > 0 && flags.every(flag => flag == "-p" || flag == "--parents") && operands.length > 0 && operands.every(operand => operand.startsWith("/"))
+}
+
+function runPathChecker(command: string, override: pathValidation.FileOperationType | null, args: string[], cwd: string, context: permissions.ToolPermissionContext, compoundHasCd: bool, seat: string): permissions.PermissionResult uses files, shell, random {
+  if ((command == "mv" || command == "cp") && args.some(arg => arg.startsWith("-"))) {
+    return { behavior: "ask", message: `This ${command} command uses flags Mercury cannot validate automatically, so it needs manual approval.`, decisionReason: { type: "other", reason: `${command} with flags requires manual approval` } }
+  }
+  const operationType: pathValidation.FileOperationType = override ?? operationTypeOf(command) ?? "read"
+  if (operationType != "read" && compoundHasCd && !isAbsolutePosixMkdirP(command, args)) {
+    return { behavior: "ask", message: "Bash needs approval for a write combined with cd because relative paths can land in a different folder. Set cwd on a separate Bash call and use literal output paths.", decisionReason: { type: "other", reason: "A directory change combined with a write cannot be validated" } }
+  }
+  const operands = extractOperands(command, args, seat)
+  if (command == "mv" && operands.length >= 2) {
+    for (const source of operands.slice(0, operands.length - 1)) {
+      const sourceCheck = pathValidation.validatePath(source, cwd, context, "read")
+      const reason = sourceCheck.decisionReason
+      if (!sourceCheck.allowed && reason != null && reason.type == "rule") {
+        return operandRefusal(command, sourceCheck, context, "read", sourceCheck.resolvedPath)
+      }
+    }
+  }
+  let allowedPaths: string[] = []
+  let heldAsk: permissions.PermissionResult | null = null
+  const readsContent = (operationType == "read" && !ENV_METADATA_COMMANDS.includes(command)) || command == "cp" || command == "mv"
+  for (let index = 0; index < operands.length; index += 1) {
+    const copySource = command == "cp" && operands.length >= 2 && index < operands.length - 1
+    const operandType: pathValidation.FileOperationType = copySource ? "read" : operationType
+    const check = pathValidation.validatePath(operands[index], cwd, context, operandType)
+    if (!check.allowed) {
+      const reason = check.decisionReason
+      if (reason != null && reason.type == "rule") {
+        return operandRefusal(command, check, context, operandType, check.resolvedPath)
+      }
+      if (context.mode == "flow" && operandType == "read" && command != "cd" && reason == null) {
+        continue
+      }
+      heldAsk = heldOver(heldAsk, operandRefusal(command, check, context, operandType, check.resolvedPath))
+      continue
+    }
+    allowedPaths.push(check.resolvedPath)
+    if (readsContent) {
+      const envAsk = filesystem.envFileReadAsk(check.resolvedPath, context, filesystem.getResolvedWorkingDirPaths(check.resolvedPath))
+      if (envAsk != null) {
+        heldAsk = heldOver(heldAsk, { behavior: "ask", message: envAsk.message, decisionReason: envAsk.decisionReason })
+      }
+    }
+  }
+  if (heldAsk != null) {
+    return heldAsk
+  }
+  if (operationType == "read") {
+    const checkLinks = followsLinks(command, args) && context.mode != "flow"
+    const recursive = recursiveReader(command, args, seat)
+    const denied = recursive || checkLinks ? filesystem.ruleMatcherFor(context, "read", "deny", null) : null
+    if (checkLinks || denied != null) {
+      const refusal = treeRefusal(command, allowedPaths, cwd, context, operationType, checkLinks, denied)
+      if (refusal != null) {
+        return refusal
+      }
+    }
+    if (readsHiddenFiles(command, args, seat)) {
+      const envAsk = envFileBeneath(command, args, allowedPaths, context)
+      if (envAsk != null) {
+        return envAsk
+      }
+    }
+  }
+  return { behavior: "passthrough", message: `All ${command} operands are within the allowed directories.` }
+}
+
+function heldOver(held: permissions.PermissionResult | null, candidate: permissions.PermissionResult): permissions.PermissionResult {
+  if (held == null || (operatorSafetyAsk(candidate) && !operatorSafetyAsk(held))) {
+    return candidate
+  }
+  return held
+}
+
+function operatorSafetyAsk(result: permissions.PermissionResult): bool {
+  const reason = result.decisionReason
+  return result.behavior == "ask" && reason != null && reason.type == "safetyCheck" && reason.operatorOnly
+}
+
+function operandRefusal(command: string, check: pathValidation.ResolvedPathCheckResult, context: permissions.ToolPermissionContext, operationType: pathValidation.FileOperationType, spelled: string): permissions.PermissionResult uses files, shell {
+  const reason = check.decisionReason
+  if (reason != null && reason.type == "rule") {
+    return ruleDeny(denySubject(command, spelled), spelled, operationType == "read" ? "read" : "edit", context, reason.rule)
+  }
+  if (reason == null) {
+    return { behavior: "ask", message: composedMessage(command, check.resolvedPath, reason), blockedPath: check.resolvedPath }
+  }
+  return { behavior: "ask", message: composedMessage(command, check.resolvedPath, reason), blockedPath: check.resolvedPath, decisionReason: reason }
+}
+
+function namedBy(glob: string, name: string, unread: bool): bool {
+  const source = regex.replace(GLOB_ESCAPED, glob, "\\\$&").split("*").join(".*").split("?").join(".")
+  const made = regex.built(`^${source}\$`, "")
+  return made.kind == "made" ? regex.test(made.regex, name) : unread
+}
+
+function grepNameFilters(args: string[]): NameFilters {
+  let includes: string[] = []
+  let excludes: string[] = []
+  for (const event of walkOptions(args, GREP_GRAMMAR)) {
+    if (!event.flag || event.values.length == 0) {
+      continue
+    }
+    if (event.name == "--include") {
+      includes.push(event.values[0])
+    }
+    if (event.name == "--exclude") {
+      excludes.push(event.values[0])
+    }
+  }
+  return { includes, excludes }
+}
+
+function folderReading(path: string): bool uses files {
+  const seen = files.stat(path) catch (e: NotFound | Denied) {
+    return false
+  }
+  return seen.kind == "folder"
+}
+
+function envFileBeneath(command: string, args: string[], roots: string[], context: permissions.ToolPermissionContext): permissions.PermissionResult | null uses files, shell {
+  const filters: NameFilters = command == "grep" ? grepNameFilters(args) : { includes: [], excludes: [] }
+  const budget = scanCeiling.scanCeiling()
+  let queue: string[] = roots.filter(root => folderReading(root))
+  let seen: string[] = []
+  let visited = 0
+  const style = fsOperations.style()
+  while (queue.length > 0) {
+    const dir = queue[queue.length - 1]
+    queue = queue.slice(0, queue.length - 1)
+    if (seen.includes(dir)) {
+      continue
+    }
+    seen.push(dir)
+    const entries = files.list(dir) catch (e: NotFound | Denied) {
+      continue
+    }
+    for (const entry of entries) {
+      visited += 1
+      if (visited > budget) {
+        return null
+      }
+      const full = paths.join(style, dir, entry.name)
+      if (entry.kind == "folder") {
+        if (!ENV_WALK_SKIPPED.includes(entry.name)) {
+          queue.push(full)
+        }
+        continue
+      }
+      if (!filesystem.isProjectEnvFileName(entry.name)) {
+        continue
+      }
+      if ((filters.includes.length > 0 && !filters.includes.some(glob => namedBy(glob, entry.name, true))) || filters.excludes.some(glob => namedBy(glob, entry.name, false))) {
+        continue
+      }
+      const ask = filesystem.envFileReadAsk(full, context, filesystem.getResolvedWorkingDirPaths(full))
+      if (ask != null) {
+        return { behavior: "ask", message: ask.message, decisionReason: ask.decisionReason }
+      }
+    }
+  }
+  return null
+}
+
+function firstDenied(denied: filesystem.RuleMatcher | null, path: string): permissions.PermissionRule | null uses files, shell {
+  if (denied == null) {
+    return null
+  }
+  const found = filesystem.matchRules(denied, path, false)
+  return found.length == 0 ? null : found[0]
+}
+
+function treeRefusal(command: string, roots: string[], cwd: string, context: permissions.ToolPermissionContext, operationType: pathValidation.FileOperationType, follows: bool, denied: filesystem.RuleMatcher | null): permissions.PermissionResult | null uses files, shell, random {
+  const budget = scanCeiling.scanCeiling()
+  let seen: string[] = []
+  let queue: TreeFolder[] = []
+  for (const root of roots) {
+    if (folderReading(root)) {
+      queue.push({ dir: root, root })
+    }
+  }
+  let visited = 0
+  const style = fsOperations.style()
+  while (queue.length > 0) {
+    const next = queue[queue.length - 1]
+    queue = queue.slice(0, queue.length - 1)
+    const real = files.realpath(next.dir) catch (e: NotFound | Denied) {
+      continue
+    }
+    if (seen.includes(real)) {
+      continue
+    }
+    seen.push(real)
+    const entries = files.list(real) catch (e: NotFound | Denied) {
+      continue
+    }
+    for (const entry of entries) {
+      visited += 1
+      if (visited > budget) {
+        const message = `${command} ${follows ? "follows links" : "reads"} under ${next.root}, a tree of more than ${projectBoundary.grouped(budget)} entries; narrow the search, or approve`
+        return { behavior: "ask", message, decisionReason: { type: "other", reason: message } }
+      }
+      const full = paths.join(style, real, entry.name)
+      if (entry.kind == "link") {
+        if (!follows) {
+          continue
+        }
+        const linkRule = firstDenied(denied, full)
+        if (linkRule != null) {
+          return ruleDeny(denySubject(command, full), full, "read", context, linkRule)
+        }
+        const check = pathValidation.validatePath(full, cwd, context, operationType)
+        if (!check.allowed) {
+          return operandRefusal(command, check, context, operationType, full)
+        }
+        if (folderReading(check.resolvedPath)) {
+          queue.push({ dir: check.resolvedPath, root: next.root })
+        }
+        continue
+      }
+      const rule = firstDenied(denied, full)
+      if (rule != null) {
+        return ruleDeny(denySubject(command, full), full, "read", context, rule)
+      }
+      if (entry.kind == "folder") {
+        queue.push({ dir: full, root: next.root })
+      }
+    }
+  }
+  return null
+}
+
+function denySubject(command: string, path: string): string {
+  return `The ${command} of ${path}`
+}
+
+function ruleDeny(subject: string, path: string, toolType: string, context: permissions.ToolPermissionContext, rule: permissions.PermissionRule): permissions.PermissionResult uses files, shell {
+  const said = ruleReason.withRuleReason(context, rule, () => filesystem.matchingRulesForInput(path, context, toolType, "deny"))
+  return { behavior: "deny", message: ruleReason.refusalWithReason(ruleReason.ruleSentence(subject, "deny", said), said.ruleValue.reason), decisionReason: { type: "rule", rule: said } }
+}
+
+function outsideMessage(action: string, resolvedPath: string): string uses files, shell {
+  return `Mercury needs permission to ${action} ${resolvedPath}, outside the starting folder (${pathValidation.formatDirectoryList(filesystem.allWorkingDirectories())}).`
+}
+
+function composedMessage(command: string, resolvedPath: string, reason: permissions.PermissionDecisionReason | null): string uses files, shell {
+  if (reason != null && (reason.type == "other" || reason.type == "safetyCheck")) {
+    return reason.reason
+  }
+  const operation = operationTypeOf(command)
+  if (operation == "write" || operation == "create") {
+    return `For security: ${composeWriteRefusal(resolvedPath, actionOf(command))}`
+  }
+  return outsideMessage(actionOf(command), resolvedPath)
+}
+
+function checkDangerousRemoval(command: string, args: string[], cwd: string, seat: string): permissions.PermissionResult uses files, shell {
+  for (const raw of extractOperands(command, args, seat)) {
+    let operand = raw
+    if (regex.test(QUOTE_HEAD, operand)) {
+      operand = operand.slice(1)
+    }
+    if (regex.test(QUOTE_TAIL, operand)) {
+      operand = operand.slice(0, operand.length - 1)
+    }
+    operand = hostPaths.msysDrivePathToNative(pathValidation.expandTilde(operand), true)
+    const resolved = hostPaths.resolveLexicalOperandPath(cwd, operand)
+    if (pathValidation.isDangerousRemovalPath(resolved)) {
+      return { behavior: "ask", message: `The ${command} of ${resolved} would remove a critical system directory. This needs explicit approval and cannot be auto-allowed by permission rules.`, decisionReason: { type: "other", reason: `${command} of a critical path: ${resolved}` }, suggestions: [] }
+    }
+  }
+  return { behavior: "passthrough", message: "No dangerous removal." }
+}
+
+function suggestionsFor(blockedPath: string, operationType: pathValidation.FileOperationType): permissions.PermissionUpdate[] uses files, shell {
+  const dir = filesystem.getDirectoryForPath(blockedPath)
+  const suggestion = operationType == "read" ? permissionUpdate.createReadRuleSuggestion(dir, "session") : permissionUpdate.createEditRuleSuggestion(dir, "localSettings")
+  return suggestion == null ? [] : [suggestion]
+}
+
+function attachSuggestions(result: permissions.PermissionResult, operationType: pathValidation.FileOperationType): permissions.PermissionResult uses files, shell {
+  const blocked = result.blockedPath
+  if (result.behavior != "ask" || blocked == null || blocked == "" || result.suggestions != null) {
+    return result
+  }
+  return { ...result, suggestions: suggestionsFor(blocked, operationType) }
+}
+
+function checkShellCwd(cwd: string | null, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult | null uses files, shell, random {
+  if (cwd == null) {
+    return null
+  }
+  const result = checkPathCommand("cd", null, [`"${shellExec.resolveShellCwd(cwd, seat)}"`], shellExec.getShellCwd(seat), context, false, seat)
+  return result.behavior == "passthrough" ? null : result
+}
+
+function checkPathConstraints(command: string, cwd: string, context: permissions.ToolPermissionContext, compoundHasCd: bool, astRedirects: reading.Redirect[] | null, astCommands: reading.SimpleCommand[] | null, seat: string): permissions.PermissionResult uses files, shell, random {
+  let commands: reading.SimpleCommand[] = []
+  if (astCommands != null) {
+    commands = astCommands
+  } else {
+    const parsed = bashAst.preparedSecurityParse(command)
+    if (parsed.kind == "too-complex") {
+      const message = regex.test(APPROVE_WORDS, parsed.reason) ? parsed.reason : `${parsed.reason}; spell out the paths, or approve`
+      return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: false } }
+    }
+    if (parsed.kind != "simple") {
+      const message = "the shell parser has not produced paths to check; retry the command, or approve"
+      return { behavior: "ask", message, decisionReason: { type: "safetyCheck", reason: message, operatorOnly: false } }
+    }
+    commands = parsed.commands
+  }
+  let redirects: reading.Redirect[] = []
+  if (astRedirects != null) {
+    redirects = astRedirects
+  } else {
+    for (const simple of commands) {
+      redirects = redirects.concat(simple.redirects)
+    }
+  }
+  const outputResult = validateRedirections(convertAstRedirects(redirects), cwd, context, compoundHasCd)
+  if (outputResult.behavior != "passthrough") {
+    return outputResult
+  }
+  const inputResult = validateInputRedirections(convertAstInputRedirects(redirects), cwd, context, compoundHasCd)
+  if (inputResult.behavior != "passthrough") {
+    return inputResult
+  }
+  for (const simple of commands) {
+    const result = validateAstSimpleCommand(simple, cwd, context, compoundHasCd, seat)
+    if (result.behavior != "passthrough") {
+      return result
+    }
+  }
+  return { behavior: "passthrough", message: "Path validation found no concern." }
+}
+
+function convertAstRedirects(redirects: reading.Redirect[]): string[] {
+  let targets: string[] = []
+  for (const redirect of redirects) {
+    const op = redirect.op
+    if (op == ">" || op == ">|" || op == "&>" || op == ">>" || op == "&>>") {
+      targets.push(redirect.target)
+    } else if (op == ">&" && !regex.test(DIGITS, redirect.target)) {
+      targets.push(redirect.target)
+    }
+  }
+  return targets
+}
+
+function convertAstInputRedirects(redirects: reading.Redirect[]): string[] {
+  return redirects.filter(redirect => redirect.op == "<").map(redirect => redirect.target)
+}
+
+function readAskMessage(check: pathValidation.ResolvedPathCheckResult): string uses files, shell {
+  const reason = check.decisionReason
+  if (reason != null && (reason.type == "other" || reason.type == "safetyCheck")) {
+    return reason.reason
+  }
+  return outsideMessage("read", check.resolvedPath)
+}
+
+function blockedAsk(message: string, check: pathValidation.ResolvedPathCheckResult, suggestions: permissions.PermissionUpdate[]): permissions.PermissionResult {
+  const reason = check.decisionReason
+  if (reason == null) {
+    return { behavior: "ask", message, blockedPath: check.resolvedPath, suggestions }
+  }
+  return { behavior: "ask", message, blockedPath: check.resolvedPath, decisionReason: reason, suggestions }
+}
+
+function validateInputRedirections(targets: string[], cwd: string, context: permissions.ToolPermissionContext, compoundHasCd: bool): permissions.PermissionResult uses files, shell, random {
+  if (targets.length == 0) {
+    return { behavior: "passthrough", message: "No input redirections." }
+  }
+  if (compoundHasCd) {
+    return { behavior: "ask", message: "This command changes directory and also reads through an input redirect, so the file it reads cannot be determined safely. It needs explicit approval.", decisionReason: { type: "other", reason: "A directory change makes an input redirect target unresolvable" } }
+  }
+  for (const target of targets) {
+    if (target == "/dev/null") {
+      continue
+    }
+    const check = pathValidation.validatePath(target, cwd, context, "read")
+    if (!check.allowed) {
+      const reason = check.decisionReason
+      if (reason != null && reason.type == "rule") {
+        return ruleDeny(`The input redirect from ${check.resolvedPath}`, check.resolvedPath, "read", context, reason.rule)
+      }
+      return blockedAsk(readAskMessage(check), check, suggestionsFor(check.resolvedPath, "read"))
+    }
+    const envAsk = filesystem.envFileReadAsk(check.resolvedPath, context, filesystem.getResolvedWorkingDirPaths(check.resolvedPath))
+    if (envAsk != null) {
+      return { behavior: "ask", message: envAsk.message, decisionReason: envAsk.decisionReason }
+    }
+  }
+  return { behavior: "passthrough", message: "All input redirect targets are readable." }
+}
+
+function sourcedEnvFile(argv: string[], cwd: string, context: permissions.ToolPermissionContext): permissions.PermissionResult | null uses files, shell, random {
+  if (argv.length < 2 || (argv[0] != "source" && argv[0] != ".") || !filesystem.isProjectEnvFileName(argv[1])) {
+    return null
+  }
+  const check = pathValidation.validatePath(argv[1], cwd, context, "read")
+  if (check.allowed) {
+    return filesystem.envFileReadAsk(check.resolvedPath, context, filesystem.getResolvedWorkingDirPaths(check.resolvedPath))
+  }
+  const reason = check.decisionReason
+  if (reason != null && reason.type == "rule") {
+    return ruleDeny(`The ${argv[0]} of ${check.resolvedPath}`, check.resolvedPath, "read", context, reason.rule)
+  }
+  if (reason == null) {
+    return { behavior: "ask", message: readAskMessage(check) }
+  }
+  return { behavior: "ask", message: readAskMessage(check), decisionReason: reason }
+}
+
+function composeWriteRefusal(resolvedPath: string, action: string): string uses files, shell {
+  if (filesystem.pathInAllowedWorkingPath(resolvedPath, null)) {
+    return `Mercury needs approval to ${action} ${resolvedPath}: this permission mode does not ${action} files on its own and no allow rule covers it. Approve it on its permission card, add an allow rule, or start in a mode that allows writes.`
+  }
+  return `Mercury needs approval to ${action} ${resolvedPath}, outside the starting folder (${pathValidation.formatDirectoryList(filesystem.allWorkingDirectories())}). Approve it on its permission card or add an allow rule.`
+}
+
+function validateRedirections(targets: string[], cwd: string, context: permissions.ToolPermissionContext, compoundHasCd: bool): permissions.PermissionResult uses files, shell, random {
+  if (targets.length == 0) {
+    return { behavior: "passthrough", message: "No redirections." }
+  }
+  if (compoundHasCd) {
+    return { behavior: "ask", message: "This command changes directory and redirects output, so the target directory cannot be determined safely. It needs explicit approval.", decisionReason: { type: "other", reason: "A directory change makes a redirection target unresolvable" } }
+  }
+  for (const target of targets) {
+    if (target == "/dev/null") {
+      continue
+    }
+    const check = pathValidation.validatePath(target, cwd, context, "create")
+    if (!check.allowed) {
+      const reason = check.decisionReason
+      if (reason != null && reason.type == "rule") {
+        return ruleDeny(`The redirection to ${check.resolvedPath}`, check.resolvedPath, "edit", context, reason.rule)
+      }
+      const message = reason != null && (reason.type == "other" || reason.type == "safetyCheck") ? reason.reason : composeWriteRefusal(check.resolvedPath, "write")
+      return blockedAsk(message, check, suggestionsFor(check.resolvedPath, "create"))
+    }
+  }
+  return { behavior: "passthrough", message: "All redirection targets are allowed." }
+}
+
+function validateAstSimpleCommand(simple: reading.SimpleCommand, cwd: string, context: permissions.ToolPermissionContext, compoundHasCd: bool, seat: string): permissions.PermissionResult uses files, shell, random {
+  const argv = stripWrappersFromArgv(simple.argv)
+  if (argv.length == 0) {
+    return { behavior: "passthrough", message: "Empty command." }
+  }
+  const sourced = sourcedEnvFile(argv, cwd, context)
+  if (sourced != null) {
+    return sourced
+  }
+  const base = argv[0]
+  if (!isPathCommand(base)) {
+    return { behavior: "passthrough", message: "Not a path command." }
+  }
+  return checkPathCommand(base, sedReadOverride(base, simple.text), argv.slice(1), cwd, context, compoundHasCd, seat)
+}
+
+function sedReadOverride(command: string, sourceText: string): pathValidation.FileOperationType | null uses random {
+  if (command != "sed") {
+    return null
+  }
+  return sedValidation.sedCommandIsAllowedByAllowlist(safeWrappers.stripSafeWrappers(sourceText), false) ? "read" : null
+}
