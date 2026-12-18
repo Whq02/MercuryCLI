@@ -39,6 +39,8 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
   let turns = 0
   let ownLast = false
   let snapshots: Map<string, Map<string, json.Value>> = new Map()
+  let turnEnd: conversationRecovery.TurnEnded | null = null
+  let turnOpen = false
   for (const entry of transcriptDecode.decodeTranscriptBuffer(text).entries) {
     const kind = rowGraph.typeOf(entry)
     const fields = own(entry)
@@ -53,6 +55,15 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
         if (parent != "" && bridge.has(parent)) {
           const bridged = bridge.get(parent) ?? ""
           row = rowGraph.withParent(entry, bridged)
+        }
+        if (!rows.has(uuid) && !entryCodec.yes(entry.get("isSidechain"))) {
+          const ended = turnEnd
+          if (ended != null && kind == "attachment") {
+            turnEnd = { status: ended.status, trailing: ended.trailing.concat([uuid]) }
+          } else if (ended != null && (kind == "user" || (kind == "assistant" && !entryCodec.yes(entry.get("isApiErrorMessage"))))) {
+            turnEnd = null
+            turnOpen = true
+          }
         }
         if (!rows.has(uuid)) {
           order.push(uuid)
@@ -76,6 +87,7 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
       case "custom-title":
         past.title = rowGraph.str(entry.get("customTitle"))
       case "turn-start":
+        turnOpen = true
         turns = fields == null ? turns + 1 : number(fields.get("turn"))
         asking = { turn: turns, line: fields == null ? "" : rowGraph.str(fields.get("line")), own: fields != null }
         ownLast = fields != null
@@ -86,6 +98,8 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
         }
         if (kind == "turn-end") {
           ownLast = fields != null
+          turnEnd = { status: rowGraph.str(entry.get("status")), trailing: [] }
+          turnOpen = false
         }
       case "clear":
         past = { ...transcriptReader.empty(), began: number(entry.get("at")) }
@@ -111,7 +125,7 @@ function fold(text: string): Folded fails json.BadJson | json.Mismatch {
     chain = elected.rows
   }
   if (!ownLast) {
-    chain = conversationRecovery.deserializeMessages(chain)
+    chain = conversationRecovery.deserializeMessages(chain, turnEnd, turnOpen)
   }
   past.fileHistorySnapshots = fileHistorySnapshotChain(snapshots, chain)
   let history = transcriptMessages.turnsOfRows(chain)

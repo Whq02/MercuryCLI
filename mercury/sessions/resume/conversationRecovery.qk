@@ -190,49 +190,147 @@ function cutResult(row: Map<string, json.Value>): bool {
   return entryCodec.yes(b.get("is_error")) && (text.startsWith("Cut off: ") || text.startsWith("Cut off by "))
 }
 
-function stopEnds(row: Map<string, json.Value>, stops: Map<string, string>): bool {
-  const stop = stops.get(rowGraph.messageIdOf(row)) ?? rowGraph.str(rowGraph.messageOf(row).get("stop_reason"))
-  return stop == "end_turn" || stop == "stop_sequence" || stop == "refusal"
+type TurnEnded = { status: string, trailing: string[] }
+
+const TURN_ENDING_STOPS = ["end_turn", "stop_sequence", "refusal"]
+const RUN_ENDS_ITS_TURN = ["the turn ends here", "the reply stands"]
+
+function isSyntheticApiErrorAssistant(row: Map<string, json.Value>): bool {
+  return rowGraph.typeOf(row) == "assistant" && entryCodec.yes(row.get("isApiErrorMessage"))
 }
 
-function interrupted(rows: Map<string, json.Value>[]): bool {
+function asksNoReply(row: Map<string, json.Value>): bool {
+  const kind = rowGraph.typeOf(row)
+  if (kind == "attachment") {
+    return transcriptMessages.attachmentText(row) == null
+  }
+  return kind == "system" || kind == "progress" || isSyntheticApiErrorAssistant(row)
+}
+
+function outputCapIsAskedAgain(model: string): bool {
+  const target = route.pick(model)
+  return target == null || target.family == "anthropic"
+}
+
+function stopEndsTurn(stop: string, model: string): bool {
+  return TURN_ENDING_STOPS.includes(stop) || (stop == "max_tokens" && !outputCapIsAskedAgain(model))
+}
+
+function replyStops(rows: Map<string, json.Value>[]): Map<string, string> {
   let stops: Map<string, string> = new Map()
   for (const row of rows) {
-    const stop = rowGraph.str(rowGraph.messageOf(row).get("stop_reason"))
-    if (rowGraph.typeOf(row) == "assistant" && stop != "") {
+    const stop = rowGraph.messageOf(row).get("stop_reason")
+    if (rowGraph.typeOf(row) == "assistant" && stop != null && stop.kind == "string") {
       stops.set(rowGraph.messageIdOf(row), stop)
     }
   }
-  let last = rows.length - 1
-  while (last >= 0) {
-    const kind = rowGraph.typeOf(rows[last])
-    if (kind == "system" || kind == "progress" || kind == "attachment" || (kind == "assistant" && entryCodec.yes(rows[last].get("isApiErrorMessage")))) {
-      last -= 1
+  return stops
+}
+
+function saysRunEndedTurn(row: Map<string, json.Value>): bool {
+  if (isSyntheticApiErrorAssistant(row)) {
+    return true
+  }
+  const content = rowGraph.str(row.get("content"))
+  return rowGraph.typeOf(row) == "system" && rowGraph.subtypeOf(row) == "informational" && RUN_ENDS_ITS_TURN.some(words => content.includes(words))
+}
+
+function isLoopGuardStop(row: Map<string, json.Value>): bool {
+  return rowGraph.typeOf(row) == "attachment" && rowGraph.str(wirecore.at(row.get("attachment"), "type")) == "loop_stopped"
+}
+
+function turnOfLastReply(reply: Map<string, json.Value>, stops: Map<string, string>, ended: bool, trailed: bool): string {
+  if (ended) {
+    return "none"
+  }
+  const message = rowGraph.messageOf(reply)
+  const known = stops.get(rowGraph.messageIdOf(reply))
+  if (known == null && !message.has("stop_reason")) {
+    return trailed ? "interrupted_turn" : "none"
+  }
+  const stop = known ?? rowGraph.str(message.get("stop_reason"))
+  return stop != "" && stopEndsTurn(stop, rowGraph.str(message.get("model"))) ? "none" : "interrupted_turn"
+}
+
+function runEndedLastTurn(chain: Map<string, json.Value>[], turnEnd: TurnEnded | null): bool {
+  if (turnEnd == null || turnEnd.status == "interrupted") {
+    return false
+  }
+  return !chain.some(row => turnEnd.trailing.includes(rowGraph.uuidOf(row)) && !asksNoReply(row))
+}
+
+function detectInterruption(rows: Map<string, json.Value>[], stops: Map<string, string>, turnOpen: bool): string {
+  if (rows.length == 0) {
+    return "none"
+  }
+  let ended = false
+  let lastIndex = rows.length - 1
+  while (lastIndex >= 0) {
+    const row = rows[lastIndex]
+    if (saysRunEndedTurn(row)) {
+      ended = true
+    }
+    const kind = rowGraph.typeOf(row)
+    if (kind == "system" || kind == "progress" || isSyntheticApiErrorAssistant(row)) {
+      lastIndex -= 1
       continue
     }
     break
   }
-  if (last < 0) {
-    return false
+  if (lastIndex < 0) {
+    return "none"
   }
-  const row = rows[last]
-  if (rowGraph.typeOf(row) == "assistant") {
-    const stop = stops.get(rowGraph.messageIdOf(row)) ?? rowGraph.str(rowGraph.messageOf(row).get("stop_reason"))
-    return stop != "" && !stopEnds(row, stops)
+  const last = rows[lastIndex]
+  const kind = rowGraph.typeOf(last)
+  if (kind == "assistant") {
+    return turnOfLastReply(last, stops, ended, false)
   }
-  if (entryCodec.yes(row.get("isCompactSummary")) || entryCodec.yes(row.get("isMeta"))) {
-    return false
+  if (kind == "user") {
+    if (entryCodec.yes(last.get("isCompactSummary"))) {
+      return "none"
+    }
+    if (entryCodec.yes(last.get("isMeta"))) {
+      return turnOpen ? "interrupted_turn" : "none"
+    }
+    if (conversationEnd.isToolUseResultMessage(last)) {
+      return cutResult(last) ? "none" : "interrupted_turn"
+    }
+    return "interrupted_prompt"
   }
-  return conversationEnd.isToolUseResultMessage(row) && !cutResult(row)
+  if (kind == "attachment") {
+    for (let i = lastIndex; i >= 0; i -= 1) {
+      const row = rows[i]
+      if (isLoopGuardStop(row)) {
+        return "none"
+      }
+      if (saysRunEndedTurn(row)) {
+        ended = true
+      }
+      if (asksNoReply(row)) {
+        continue
+      }
+      if (rowGraph.typeOf(row) == "assistant") {
+        return turnOfLastReply(row, stops, ended, true)
+      }
+      if (rowGraph.typeOf(row) == "user" && cutResult(row)) {
+        return "none"
+      }
+      return "interrupted_turn"
+    }
+    return "interrupted_turn"
+  }
+  return "none"
 }
 
-function deserializeMessages(rows: Map<string, json.Value>[]): Map<string, json.Value>[] {
+function deserializeMessages(rows: Map<string, json.Value>[], turnEnd: TurnEnded | null, turnOpen: bool): Map<string, json.Value>[] {
+  const ended = runEndedLastTurn(rows, turnEnd)
+  const stops = replyStops(rows)
   let messages = filterWhitespaceOnlyAssistantMessages(filterOrphanedThinkingOnlyMessages(settleToolUsesOfEndedRun(rows)))
-  if (interrupted(messages)) {
+  if (!ended && detectInterruption(messages, stops, turnOpen) == "interrupted_turn") {
     messages.push(syntheticUser(prompts.RESUME_PROMPT, true, new Map()))
   }
   let last = messages.length - 1
-  while (last >= 0 && (rowGraph.typeOf(messages[last]) == "system" || rowGraph.typeOf(messages[last]) == "progress" || rowGraph.typeOf(messages[last]) == "attachment")) {
+  while (last >= 0 && (rowGraph.typeOf(messages[last]) == "system" || rowGraph.typeOf(messages[last]) == "progress")) {
     last -= 1
   }
   if (last >= 0 && rowGraph.typeOf(messages[last]) == "user") {
