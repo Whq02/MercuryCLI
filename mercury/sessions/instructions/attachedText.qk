@@ -18,7 +18,7 @@ function offeredRulesText(pointers: string[]): string {
   return `${prompts.OFFERED_RULES_HEAD}\n${pointers.join("\n")}`
 }
 
-function attachedInstructionText(entry: contracts.InstructionSourceEntry): string {
+function attachedInstructionText(entry: instructionContracts.InstructionSourceEntry): string {
   if (entry.offered != null) {
     return offeredRulesText([entry.content])
   }

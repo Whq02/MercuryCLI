@@ -48,7 +48,7 @@ function vendorPatterns(raw: json.Value): string[] {
   return out
 }
 
-function scopeOf(patterns: string[]): contracts.InstructionRuleReading {
+function scopeOf(patterns: string[]): instructionContracts.InstructionRuleReading {
   if (patterns.every(pattern => pattern == "**" || pattern == "**/*")) {
     return { kind: "always" }
   }
@@ -70,7 +70,7 @@ function spelledOf(value: json.Value): string {
   return json.stringify(value)
 }
 
-function threeFields(frontmatter: Map<string, json.Value>): contracts.InstructionRuleReading | null {
+function threeFields(frontmatter: Map<string, json.Value>): instructionContracts.InstructionRuleReading | null {
   const always = frontmatter.get("alwaysApply")
   if (always != null && always.kind == "bool" && always.bool) {
     return { kind: "always" }
@@ -86,7 +86,7 @@ function threeFields(frontmatter: Map<string, json.Value>): contracts.Instructio
   return { kind: "offered", description }
 }
 
-function triggered(frontmatter: Map<string, json.Value>): contracts.InstructionRuleReading | null {
+function triggered(frontmatter: Map<string, json.Value>): instructionContracts.InstructionRuleReading | null {
   const trigger = frontmatter.get("trigger")
   if (trigger == null) {
     return null
@@ -127,19 +127,19 @@ function acceptsInstructionsMd(name: string): bool {
   return name.endsWith(".instructions.md")
 }
 
-function always(): contracts.InstructionRuleReading {
+function always(): instructionContracts.InstructionRuleReading {
   return { kind: "always" }
 }
 
-function manual(): contracts.InstructionRuleReading {
+function manual(): instructionContracts.InstructionRuleReading {
   return { kind: "manual" }
 }
 
-function agentFoldersRead(frontmatter: Map<string, json.Value>, _alone: bool): contracts.InstructionRuleReading | null {
+function agentFoldersRead(frontmatter: Map<string, json.Value>, _alone: bool): instructionContracts.InstructionRuleReading | null {
   return triggered(frontmatter) ?? threeFields(frontmatter) ?? always()
 }
 
-function pathsRead(frontmatter: Map<string, json.Value>, emptyIsOff: bool): contracts.InstructionRuleReading {
+function pathsRead(frontmatter: Map<string, json.Value>, emptyIsOff: bool): instructionContracts.InstructionRuleReading {
   const listed = frontmatter.get("paths")
   if (listed == null) {
     return { kind: "always" }
@@ -154,15 +154,15 @@ function pathsRead(frontmatter: Map<string, json.Value>, emptyIsOff: bool): cont
   return { kind: "unsupported", detail: "paths holds no pattern: the rule is not loaded" }
 }
 
-function claudeRead(frontmatter: Map<string, json.Value>, _alone: bool): contracts.InstructionRuleReading | null {
+function claudeRead(frontmatter: Map<string, json.Value>, _alone: bool): instructionContracts.InstructionRuleReading | null {
   return pathsRead(frontmatter, false)
 }
 
-function clineRead(frontmatter: Map<string, json.Value>, _alone: bool): contracts.InstructionRuleReading | null {
+function clineRead(frontmatter: Map<string, json.Value>, _alone: bool): instructionContracts.InstructionRuleReading | null {
   return pathsRead(frontmatter, true)
 }
 
-function copilotRead(frontmatter: Map<string, json.Value>, _alone: bool): contracts.InstructionRuleReading | null {
+function copilotRead(frontmatter: Map<string, json.Value>, _alone: bool): instructionContracts.InstructionRuleReading | null {
   const applyTo = frontmatter.get("applyTo")
   const patterns = vendorPatterns(applyTo)
   if (patterns.length > 0) {
@@ -178,20 +178,20 @@ function copilotRead(frontmatter: Map<string, json.Value>, _alone: bool): contra
   return { kind: "offered", description }
 }
 
-function cursorRead(frontmatter: Map<string, json.Value>, alone: bool): contracts.InstructionRuleReading | null {
+function cursorRead(frontmatter: Map<string, json.Value>, alone: bool): instructionContracts.InstructionRuleReading | null {
   if (alone) {
     return { kind: "always" }
   }
   return threeFields(frontmatter) ?? manual()
 }
 
-function windsurfRead(frontmatter: Map<string, json.Value>, alone: bool): contracts.InstructionRuleReading | null {
+function windsurfRead(frontmatter: Map<string, json.Value>, alone: bool): instructionContracts.InstructionRuleReading | null {
   if (alone) {
     return { kind: "always" }
   }
   return triggered(frontmatter) ?? threeFields(frontmatter) ?? always()
 }
 
-function sharedFormat(id: string, label: string, guides: string[], locals: string[], ruleSources: string[], rules: contracts.InstructionRuleFormat | null, nearestOnly: bool): contracts.InstructionConvention {
+function sharedFormat(id: string, label: string, guides: string[], locals: string[], ruleSources: string[], rules: instructionContracts.InstructionRuleFormat | null, nearestOnly: bool): instructionContracts.InstructionConvention {
   return { id, family: "shared", fallback: true, label, belowHome: true, nearestOnly, guides, locals, ruleSources, instructionFileNames: [], rules }
 }

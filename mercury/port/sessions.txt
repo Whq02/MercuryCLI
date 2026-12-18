@@ -51,7 +51,7 @@ src/sessions/mneme/memorySwitch.ts -> mercury/sessions/mneme/memorySwitch.qk
 src/sessions/mneme/mnemeMaintenance.ts -> mercury/sessions/mneme/mnemeMaintenance.qk (NotYet inside)
 src/sessions/mneme/mnemeHandover.ts -> mercury/sessions/mneme/mnemeHandover.qk (reading; the intake comes with consolidation)
 src/sessions/mneme/memoryRefs.ts -> mercury/sessions/mneme/memoryRefs.qk
-src/sessions/instruction-contracts/contracts.ts -> mercury/sessions/instruction-contracts/contracts.qk
+src/sessions/instruction-contracts/contracts.ts -> mercury/sessions/instruction-contracts/instructionContracts.qk
 src/sessions/instruction-contracts/instructionFileType.ts -> mercury/sessions/instruction-contracts/instructionFileType.qk
 src/sessions/instructions/adapters/shared.ts -> mercury/sessions/instructions/adapters/sharedFormat.qk
 src/sessions/instructions/adapters/index.ts -> mercury/sessions/instructions/adapters/adaptersIndex.qk

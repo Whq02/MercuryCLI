@@ -8,12 +8,12 @@ type External = "yes" | "no" | "hold"
 
 type Walk = {
   processed: Map<string, bool>,
-  diagnostics: contracts.InstructionDiagnostic[],
+  diagnostics: instructionContracts.InstructionDiagnostic[],
   heldShares: HeldShare[],
 }
 
 type RulesDir = {
-  convention: contracts.InstructionConvention,
+  convention: instructionContracts.InstructionConvention,
   rulesDir: string,
   type: instructionFileType.InstructionFileType,
   external: External,
@@ -279,9 +279,9 @@ function withoutTrailingSeparators(path: string): string {
   return end == 0 ? path : path.slice(0, end)
 }
 
-function tryImportRecognizedRule(includePath: string, parentPath: string, external: External, fileType: instructionFileType.InstructionFileType, mut w: Walk): contracts.InstructionSourceEntry[] | null uses files, shell {
+function tryImportRecognizedRule(includePath: string, parentPath: string, external: External, fileType: instructionFileType.InstructionFileType, mut w: Walk): instructionContracts.InstructionSourceEntry[] | null uses files, shell {
   const cleanPath = withoutTrailingSeparators(includePath)
-  let matchedFormat: contracts.InstructionConvention | null = null
+  let matchedFormat: instructionContracts.InstructionConvention | null = null
   let matchedLoc: nativeSource.RulePlace | null = null
   for (const format of compositionOrder.sharedRuleFormats()) {
     const loc = nativeSource.ruleAt(format, cleanPath)
@@ -298,7 +298,7 @@ function tryImportRecognizedRule(includePath: string, parentPath: string, extern
   if (kind == "") {
     return null
   }
-  let rawEntries: contracts.InstructionSourceEntry[] = []
+  let rawEntries: instructionContracts.InstructionSourceEntry[] = []
   const fromFolder = kind == "folder"
   if (fromFolder) {
     if (!matchedLoc.source) {
@@ -309,13 +309,13 @@ function tryImportRecognizedRule(includePath: string, parentPath: string, extern
   } else {
     rawEntries = processRuleFile(matchedFormat, cleanPath, fileType, matchedLoc.source, external, w)
   }
-  let survivors: contracts.InstructionSourceEntry[] = []
+  let survivors: instructionContracts.InstructionSourceEntry[] = []
   for (const entry of rawEntries) {
     const dormant = entry.dormant
     if (fromFolder ? dormant != null : dormant != null && dormant != "manual") {
       continue
     }
-    let kept: contracts.InstructionSourceEntry = { ...entry, parent: parentPath, dormant: null }
+    let kept: instructionContracts.InstructionSourceEntry = { ...entry, parent: parentPath, dormant: null }
     if (kept.globs != null) {
       kept.anchor = importedRuleAnchorOf(matchedLoc.owner)
     }
@@ -324,7 +324,7 @@ function tryImportRecognizedRule(includePath: string, parentPath: string, extern
   return survivors
 }
 
-function processInstructionFile(convention: contracts.InstructionConvention, filePath: string, fileType: instructionFileType.InstructionFileType, external: External, depth: int, parent: string | null, ancestors: string[], mut w: Walk): contracts.InstructionSourceEntry[] uses files, shell {
+function processInstructionFile(convention: instructionContracts.InstructionConvention, filePath: string, fileType: instructionFileType.InstructionFileType, external: External, depth: int, parent: string | null, ancestors: string[], mut w: Walk): instructionContracts.InstructionSourceEntry[] uses files, shell {
   const normalizedPath = normalizePathForComparison(filePath)
   if (w.processed.has(normalizedPath) || depth >= MAX_INCLUDE_DEPTH || nativeSource.isProjectInstructionExcluded(filePath, fileType)) {
     return []
@@ -349,7 +349,7 @@ function processInstructionFile(convention: contracts.InstructionConvention, fil
     return []
   }
   hiddenCharacterFindings.recordHiddenCharacters("instruction", filePath, read.rawContent ?? read.content, null)
-  let info: contracts.InstructionSourceEntry = { ...read, convention: convention.id }
+  let info: instructionContracts.InstructionSourceEntry = { ...read, convention: convention.id }
   if (parent != null) {
     info.parent = parent
   }
@@ -423,7 +423,7 @@ function targetSpellingUnder(anchor: string, targetPath: string): string | null 
   return judgeable ? spelling : null
 }
 
-function importedRuleGoverns(entry: contracts.InstructionSourceEntry, targetPath: string): bool uses files {
+function importedRuleGoverns(entry: instructionContracts.InstructionSourceEntry, targetPath: string): bool uses files {
   const anchor = entry.anchor
   const globs = entry.globs
   if (anchor == null || globs == null) {
@@ -433,7 +433,7 @@ function importedRuleGoverns(entry: contracts.InstructionSourceEntry, targetPath
   return spelling != null && vendorGlobMatches(globs, spelling)
 }
 
-function processRuleFile(convention: contracts.InstructionConvention, filePath: string, fileType: instructionFileType.InstructionFileType, alone: bool, external: External, mut w: Walk): contracts.InstructionSourceEntry[] uses files, shell {
+function processRuleFile(convention: instructionContracts.InstructionConvention, filePath: string, fileType: instructionFileType.InstructionFileType, alone: bool, external: External, mut w: Walk): instructionContracts.InstructionSourceEntry[] uses files, shell {
   const format = convention.rules
   if (format == null) {
     return []
@@ -471,7 +471,7 @@ function processRuleFile(convention: contracts.InstructionConvention, filePath: 
   return [{ ...source.info, convention: convention.id }]
 }
 
-function matchesConditionSplit(entry: contracts.InstructionSourceEntry, conditionalRule: bool): bool {
+function matchesConditionSplit(entry: instructionContracts.InstructionSourceEntry, conditionalRule: bool): bool {
   const globs = entry.globs
   const hasGlobs = globs != null && globs.length > 0
   return conditionalRule ? hasGlobs : !hasGlobs
@@ -485,7 +485,7 @@ function listing(dir: string): files.Entry[] | null uses files {
   }
 }
 
-function processRulesDir(asked: RulesDir, mut visited: Map<string, bool>, mut w: Walk): contracts.InstructionSourceEntry[] uses files, shell {
+function processRulesDir(asked: RulesDir, mut visited: Map<string, bool>, mut w: Walk): instructionContracts.InstructionSourceEntry[] uses files, shell {
   const convention = asked.convention
   const rulesDir = asked.rulesDir
   const normalizedDir = normalizePathForComparison(rulesDir)
@@ -513,7 +513,7 @@ function processRulesDir(asked: RulesDir, mut visited: Map<string, bool>, mut w:
     }
     return []
   }
-  let results: contracts.InstructionSourceEntry[] = []
+  let results: instructionContracts.InstructionSourceEntry[] = []
   for (const dirent of entries) {
     const entryPath = nativeSource.join(rulesDir, [dirent.name])
     let isDir = dirent.kind == "folder"
@@ -548,7 +548,7 @@ function processRulesDir(asked: RulesDir, mut visited: Map<string, bool>, mut w:
   return results
 }
 
-function ruleAnchorOf(convention: contracts.InstructionConvention, fileType: instructionFileType.InstructionFileType, rulesDir: string): string uses files, shell {
+function ruleAnchorOf(convention: instructionContracts.InstructionConvention, fileType: instructionFileType.InstructionFileType, rulesDir: string): string uses files, shell {
   if (fileType != "Project") {
     return processState.getOriginalCwd()
   }
@@ -556,7 +556,7 @@ function ruleAnchorOf(convention: contracts.InstructionConvention, fileType: ins
   return nativeSource.ruleAnchor(convention, rulesDir) ?? paths.dirname(system, paths.dirname(system, rulesDir))
 }
 
-function ruleGoverns(convention: contracts.InstructionConvention, globs: string[] | null, spelling: string): bool uses files {
+function ruleGoverns(convention: instructionContracts.InstructionConvention, globs: string[] | null, spelling: string): bool uses files {
   if (globs == null || globs.length == 0) {
     return false
   }
@@ -566,7 +566,7 @@ function ruleGoverns(convention: contracts.InstructionConvention, globs: string[
   return vendorGlobMatches(globs, spelling)
 }
 
-function processConditionedRules(convention: contracts.InstructionConvention, targetPath: string, rulesDir: string, fileType: instructionFileType.InstructionFileType, external: External, mut w: Walk): contracts.InstructionSourceEntry[] uses files, shell {
+function processConditionedRules(convention: instructionContracts.InstructionConvention, targetPath: string, rulesDir: string, fileType: instructionFileType.InstructionFileType, external: External, mut w: Walk): instructionContracts.InstructionSourceEntry[] uses files, shell {
   let visited: Map<string, bool> = new Map()
   const entries = processRulesDir({ convention, rulesDir, type: fileType, external, conditionalRule: true, every: false }, visited, w)
   const spelling = targetSpellingUnder(ruleAnchorOf(convention, fileType, rulesDir), targetPath)

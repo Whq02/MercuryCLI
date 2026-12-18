@@ -18,9 +18,9 @@ const TEXT_FILE_EXTENSIONS = [
 
 type Mentions = { includePaths: string[], bareMentionPaths: string[] }
 
-type Parsed = { info: contracts.InstructionSourceEntry | null, includePaths: string[], bareMentionPaths: string[] }
+type Parsed = { info: instructionContracts.InstructionSourceEntry | null, includePaths: string[], bareMentionPaths: string[] }
 
-type RuleSource = { info: contracts.InstructionSourceEntry, unreadable: bool, reading: contracts.InstructionRuleReading | null }
+type RuleSource = { info: instructionContracts.InstructionSourceEntry, unreadable: bool, reading: instructionContracts.InstructionRuleReading | null }
 
 type Body = { content: string, texts: string[] }
 
@@ -352,7 +352,7 @@ function parseInstructionFileContent(rawContent: string, filePath: string, fileT
     }
   }
   const transformed = content != raw
-  let info: contracts.InstructionSourceEntry = { path: filePath, type: fileType, content, contentDiffersFromDisk: transformed }
+  let info: instructionContracts.InstructionSourceEntry = { path: filePath, type: fileType, content, contentDiffersFromDisk: transformed }
   if (globs.length > 0) {
     info.globs = globs
   }
@@ -379,11 +379,11 @@ function oneSpaced(text: string): string {
   return gap ? `${out} ` : out
 }
 
-function readRuleSource(rawContent: string, filePath: string, fileType: instructionFileType.InstructionFileType, format: contracts.InstructionRuleFormat, alone: bool): RuleSource {
+function readRuleSource(rawContent: string, filePath: string, fileType: instructionFileType.InstructionFileType, format: instructionContracts.InstructionRuleFormat, alone: bool): RuleSource {
   const raw = stripBOM(rawContent)
   const parsed = frontmatterParser.parseFrontmatter(raw)
   const unreadable = parsed.parseError != null
-  let reading: contracts.InstructionRuleReading | null = null
+  let reading: instructionContracts.InstructionRuleReading | null = null
   if (unreadable) {
     if (format.failsOpen) {
       reading = { kind: "always" }
@@ -392,7 +392,7 @@ function readRuleSource(rawContent: string, filePath: string, fileType: instruct
     reading = format.read(parsed.frontmatter, alone)
   }
   const content = unreadable && format.failsOpen ? raw : parsed.content
-  let info: contracts.InstructionSourceEntry = { path: filePath, type: fileType, content, contentDiffersFromDisk: content != raw }
+  let info: instructionContracts.InstructionSourceEntry = { path: filePath, type: fileType, content, contentDiffersFromDisk: content != raw }
   if (reading == null) {
     info.dormant = "unreadable"
   } else if (reading.kind == "scoped") {

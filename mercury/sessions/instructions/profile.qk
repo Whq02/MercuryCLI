@@ -1,20 +1,20 @@
-let sessionProfile: contracts.InstructionProfile | null = null
+let sessionProfile: instructionContracts.InstructionProfile | null = null
 
-type Requested = { profile: contracts.InstructionProfile, origin: contracts.InstructionProfileOrigin }
+type Requested = { profile: instructionContracts.InstructionProfile, origin: instructionContracts.InstructionProfileOrigin }
 
 function isInstructionProfile(value: string | null): bool {
-  return value != null && contracts.INSTRUCTION_PROFILES.includes(value)
+  return value != null && instructionContracts.INSTRUCTION_PROFILES.includes(value)
 }
 
-door function setSessionInstructionProfile(profile: contracts.InstructionProfile | null) {
+door function setSessionInstructionProfile(profile: instructionContracts.InstructionProfile | null) {
   sessionProfile = profile
 }
 
-door function sessionInstructionProfile(): contracts.InstructionProfile | null {
+door function sessionInstructionProfile(): instructionContracts.InstructionProfile | null {
   return sessionProfile
 }
 
-function profileOf(value: string): contracts.InstructionProfile {
+function profileOf(value: string): instructionContracts.InstructionProfile {
   return value == "native" ? "native" : "auto"
 }
 

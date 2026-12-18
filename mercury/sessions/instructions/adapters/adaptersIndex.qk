@@ -8,15 +8,15 @@ function resolvedSpelling(path: string): string uses files {
   return discovery.normalizePathForComparison(fsOperations.safeResolvePath(path).resolvedPath)
 }
 
-function isPersonalGuide(convention: contracts.InstructionConvention, path: string): bool uses files, shell {
+function isPersonalGuide(convention: instructionContracts.InstructionConvention, path: string): bool uses files, shell {
   return nativeSource.userFiles(convention).some(personal => resolvedSpelling(path) == resolvedSpelling(personal))
 }
 
-function projectGuidesAt(convention: contracts.InstructionConvention, dir: string): string[] uses files, shell {
+function projectGuidesAt(convention: instructionContracts.InstructionConvention, dir: string): string[] uses files, shell {
   return nativeSource.projectDirFiles(convention, dir).filter(path => isFile(path) && !isPersonalGuide(convention, path))
 }
 
-function hasPrimaryProjectFile(conventions: contracts.InstructionConvention[], dirs: string[]): bool uses files, shell {
+function hasPrimaryProjectFile(conventions: instructionContracts.InstructionConvention[], dirs: string[]): bool uses files, shell {
   return conventions.some(convention => !convention.fallback && dirs.some(dir => projectGuidesAt(convention, dir).length > 0))
 }
 
@@ -24,7 +24,7 @@ function folderSources(start: string): Own uses files, shell {
   return { start, home: fsOperations.safeResolvePath(filesPath.homedir()).resolvedPath }
 }
 
-function reachOf(own: Own, convention: contracts.InstructionConvention, dir: string): string uses files {
+function reachOf(own: Own, convention: instructionContracts.InstructionConvention, dir: string): string uses files {
   const names = nativeSource.entryNames(convention)
   if (names == null) {
     return "all"
@@ -38,7 +38,7 @@ function reachOf(own: Own, convention: contracts.InstructionConvention, dir: str
   return personal ? "own" : "all"
 }
 
-function kept(own: Own, convention: contracts.InstructionConvention, dir: string, found: string[]): string[] uses files {
+function kept(own: Own, convention: instructionContracts.InstructionConvention, dir: string, found: string[]): string[] uses files {
   const reaches = reachOf(own, convention, dir)
   if (reaches == "none") {
     return []
@@ -46,19 +46,19 @@ function kept(own: Own, convention: contracts.InstructionConvention, dir: string
   return reaches == "own" ? found.filter(path => paths.dirname(fsOperations.style(), path) == dir) : found
 }
 
-function reads(own: Own, convention: contracts.InstructionConvention, dir: string): bool uses files {
+function reads(own: Own, convention: instructionContracts.InstructionConvention, dir: string): bool uses files {
   return reachOf(own, convention, dir) != "none"
 }
 
-function guides(own: Own, convention: contracts.InstructionConvention, dir: string): string[] uses files {
+function guides(own: Own, convention: instructionContracts.InstructionConvention, dir: string): string[] uses files {
   return kept(own, convention, dir, nativeSource.projectDirFiles(convention, dir))
 }
 
-function rules(own: Own, convention: contracts.InstructionConvention, dir: string): string[] uses files {
+function rules(own: Own, convention: instructionContracts.InstructionConvention, dir: string): string[] uses files {
   return kept(own, convention, dir, nativeSource.projectRulesDirs(convention, dir))
 }
 
-function within(own: Own, convention: contracts.InstructionConvention, dir: string, found: string[]): string[] uses files {
+function within(own: Own, convention: instructionContracts.InstructionConvention, dir: string, found: string[]): string[] uses files {
   return kept(own, convention, dir, found)
 }
 

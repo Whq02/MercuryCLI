@@ -1,6 +1,6 @@
 const NATIVE_INSTRUCTION_FILE_NAMES = ["MERCURY.md", "MERCURY.local.md"]
 
-const NATIVE: contracts.InstructionConvention = { id: "mercury-native", family: "native", fallback: false, label: "", belowHome: false, nearestOnly: false, guides: [], locals: [], ruleSources: [], instructionFileNames: ["MERCURY.md", "MERCURY.local.md"], rules: null }
+const NATIVE: instructionContracts.InstructionConvention = { id: "mercury-native", family: "native", fallback: false, label: "", belowHome: false, nearestOnly: false, guides: [], locals: [], ruleSources: [], instructionFileNames: ["MERCURY.md", "MERCURY.local.md"], rules: null }
 
 function join(base: string, parts: string[]): string uses files {
   let out = base
@@ -39,14 +39,14 @@ function userHomes(): string[] uses files, shell {
   return homes.filter(home => home != "")
 }
 
-function projectDirFiles(convention: contracts.InstructionConvention, dir: string): string[] uses files {
+function projectDirFiles(convention: instructionContracts.InstructionConvention, dir: string): string[] uses files {
   if (convention.family == "native") {
     return [join(dir, ["MERCURY.md"]), ...projectConfigDirs(dir).map(home => join(home, ["MERCURY.md"]))]
   }
   return convention.guides.map(guide => under(dir, guide))
 }
 
-function projectRulesDirs(convention: contracts.InstructionConvention, dir: string): string[] uses files {
+function projectRulesDirs(convention: instructionContracts.InstructionConvention, dir: string): string[] uses files {
   if (convention.family == "native") {
     return projectConfigDirs(dir).map(home => join(home, ["rules"]))
   }
@@ -58,34 +58,34 @@ function projectRulesDirs(convention: contracts.InstructionConvention, dir: stri
   return sources
 }
 
-function localDirFiles(convention: contracts.InstructionConvention, dir: string): string[] uses files {
+function localDirFiles(convention: instructionContracts.InstructionConvention, dir: string): string[] uses files {
   if (convention.family == "native") {
     return [join(dir, ["MERCURY.local.md"]), ...projectConfigDirs(dir).map(home => join(home, ["MERCURY.local.md"]))]
   }
   return convention.locals.map(local => under(dir, local))
 }
 
-function userFiles(convention: contracts.InstructionConvention): string[] uses files, shell {
+function userFiles(convention: instructionContracts.InstructionConvention): string[] uses files, shell {
   return convention.family == "native" ? userHomes().map(home => join(home, ["MERCURY.md"])) : []
 }
 
-function userRulesDirs(convention: contracts.InstructionConvention): string[] uses files, shell {
+function userRulesDirs(convention: instructionContracts.InstructionConvention): string[] uses files, shell {
   return convention.family == "native" ? userHomes().map(home => join(home, ["rules"])) : []
 }
 
-function managedFile(convention: contracts.InstructionConvention): string | null uses files, shell {
+function managedFile(convention: instructionContracts.InstructionConvention): string | null uses files, shell {
   return convention.family == "native" ? join(managedPath.getManagedFilePath(), ["MERCURY.md"]) : null
 }
 
-function managedRulesDir(convention: contracts.InstructionConvention): string | null uses files, shell {
+function managedRulesDir(convention: instructionContracts.InstructionConvention): string | null uses files, shell {
   return convention.family == "native" ? join(managedPath.getManagedFilePath(), [projectConfig.MERCURY_PROJECT_DIR, "rules"]) : null
 }
 
-function rulesPathMarkers(convention: contracts.InstructionConvention): string[] uses files {
+function rulesPathMarkers(convention: instructionContracts.InstructionConvention): string[] uses files {
   return convention.family == "native" ? [`${sep()}${projectConfig.MERCURY_PROJECT_DIR}${sep()}rules${sep()}`] : []
 }
 
-function entryNames(convention: contracts.InstructionConvention): string[] | null {
+function entryNames(convention: instructionContracts.InstructionConvention): string[] | null {
   if (!convention.belowHome) {
     return null
   }
@@ -99,7 +99,7 @@ function entryNames(convention: contracts.InstructionConvention): string[] | nul
   return names
 }
 
-function named(convention: contracts.InstructionConvention): contracts.InstructionNamedFolders | null uses files, shell {
+function named(convention: instructionContracts.InstructionConvention): instructionContracts.InstructionNamedFolders | null uses files, shell {
   if (convention.id != "copilot") {
     return null
   }
@@ -131,7 +131,7 @@ function folderAbove(filePath: string, relative: string): string | null uses fil
   return at == -1 ? null : filePath.slice(0, at)
 }
 
-function ownerOf(convention: contracts.InstructionConvention, source: string): string | null uses files {
+function ownerOf(convention: instructionContracts.InstructionConvention, source: string): string | null uses files {
   for (const relative of convention.ruleSources) {
     const folder = folderHolding(source, relative)
     if (folder != null) {
@@ -143,7 +143,7 @@ function ownerOf(convention: contracts.InstructionConvention, source: string): s
 
 type RulePlace = { owner: string, source: bool }
 
-function ruleAt(convention: contracts.InstructionConvention, path: string): RulePlace | null uses files {
+function ruleAt(convention: instructionContracts.InstructionConvention, path: string): RulePlace | null uses files {
   if (!convention.belowHome) {
     return null
   }
@@ -164,14 +164,14 @@ function ruleAt(convention: contracts.InstructionConvention, path: string): Rule
   return null
 }
 
-function ruleAnchor(convention: contracts.InstructionConvention, source: string): string | null uses files {
+function ruleAnchor(convention: instructionContracts.InstructionConvention, source: string): string | null uses files {
   if (!convention.belowHome) {
     return null
   }
   return ownerOf(convention, source) ?? paths.dirname(fsOperations.style(), source)
 }
 
-function folderOf(convention: contracts.InstructionConvention, filePath: string): string | null uses files {
+function folderOf(convention: instructionContracts.InstructionConvention, filePath: string): string | null uses files {
   if (!convention.belowHome) {
     return null
   }
