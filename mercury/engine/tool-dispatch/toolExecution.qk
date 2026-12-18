@@ -183,7 +183,8 @@ function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permission
     waited(use.seat, clock.now() - began)
     return answer
   }
-  return decided
+  const settle = t.settleUnansweredAsk
+  return settle == null ? decided : settle(given, decided, use.seat) ?? decided
 }
 
 function reasonType(decided: permissions.PermissionResult): string {
