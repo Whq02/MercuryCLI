@@ -1,0 +1,7 @@
+const WORKER_MAX_SLEEP_SECONDS = 300
+
+const TOOL: tool.Tool = { name: namesSleep.SLEEP_TOOL_NAME, description: prompts.SLEEP_DESCRIPTION, schema: prompts.SLEEP_SCHEMA, prompt: sleepPrompt, deferred: true, searchHint: prompts.SLEEP_SEARCH_HINT, call: (given, use) => sleepCall.sleepCall(given, use) }
+
+function sleepPrompt(): string uses shell {
+  return flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1" ? `${prompts.SLEEP_DESCRIPTION}${prompts.sleepWorkerLimitNote(WORKER_MAX_SLEEP_SECONDS)}` : prompts.SLEEP_DESCRIPTION
+}

@@ -11,7 +11,7 @@ door function confined(): bool {
   return confining
 }
 
-function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allowed: bool, target: route.Target, model: string, seat: string): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[]): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   let names: string[] = []
   for (const tool of offered) {
     names.push(tool.name)
@@ -22,7 +22,7 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], source: string, allow
   }
   chat.told(seat, `> ${source}: ${part.name}`)
   try {
-    return tools.invoke(part, seat, allowed, target, model, names)
+    return tools.invoke(part, seat, allowed, target, model, names, history)
   } catch (e: Interrupted) {
     return dialog.result(part.id, prompts.interrupted(part.name), true)
   }

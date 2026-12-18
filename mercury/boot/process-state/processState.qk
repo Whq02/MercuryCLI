@@ -4,6 +4,7 @@ type SectionKeyed = { key: string, value: string | null }
 
 let sessionId = ""
 let isInteractive = false
+let runInputClosed = false
 let engineModelOverride: string | null = null
 let systemPromptSectionCache: SectionEntry[] = []
 
@@ -20,6 +21,14 @@ door function switchSession(id: string) {
 
 function sessionIdFor(transcript: string): string {
   return oauthLifecycle.uuid(shash256.digest(transcript.bytes()))
+}
+
+door function setRunInputClosed(closed: bool) {
+  runInputClosed = closed
+}
+
+door function isRunInputClosed(): bool {
+  return runInputClosed
 }
 
 door function getIsNonInteractiveSession(): bool {

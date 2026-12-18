@@ -1,0 +1,98 @@
+const TRACKED_SETTLE_POLL_MS = 250
+const TRACKED_ARM_GRACE_TICKS = 4
+const NAP_MS = 25
+
+function asked(given: json.Value): float fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const seconds = given.map.get("seconds")
+  if (seconds != null && seconds.kind == "int") {
+    return 0.0 + seconds.int
+  }
+  if (seconds != null && seconds.kind == "decimal") {
+    const parsed = parseNumber(seconds.literal)
+    if (parsed != null) {
+      return parsed
+    }
+  }
+  fail tools.Refused { why: prompts.FIELDS }
+}
+
+function countTrackedRunningTasks(seat: string): int {
+  let running = 0
+  for (const crewmate of crew.seated()) {
+    if (crewmate.name != seat && crewmate.state == "running") {
+      running += 1
+    }
+  }
+  if (seat != "" || processState.isRunInputClosed()) {
+    running += shellTaskState.owned(seat).length
+  }
+  return running
+}
+
+function sleepCall(given: json.Value, use: tool.Use): dialog.Part uses shell, clock fails tools.Refused {
+  const seconds = asked(given)
+  if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") == "1" && seconds > 0.0 + SleepTool.WORKER_MAX_SLEEP_SECONDS) {
+    fail tools.Refused { why: use.seat == "" ? prompts.SLEEP_WORKER_LEAD_REFUSAL : prompts.sleepWorkerCrewmateRefusal(SleepTool.WORKER_MAX_SLEEP_SECONDS) }
+  }
+  let wait = seconds
+  let clamped = ""
+  if (seconds > 0.0 + metaSleep.MAX_SLEEP_SECONDS) {
+    wait = 0.0 + metaSleep.MAX_SLEEP_SECONDS
+    clamped = waitCeiling.clampClause("seconds", metaSleep.MAX_SLEEP_SECONDS, "maximum", "s")
+  } else if (seconds < 0.0 + metaSleep.MIN_SLEEP_SECONDS) {
+    wait = 0.0 + metaSleep.MIN_SLEEP_SECONDS
+    clamped = waitCeiling.clampClause("seconds", metaSleep.MIN_SLEEP_SECONDS, "minimum", "s")
+  }
+  const ms = Math.round(wait * 1000.0)
+  const start = clock.now()
+  let interrupted = false
+  let newInput = false
+  let armed = countTrackedRunningTasks(use.seat) > 0
+  let polling = true
+  let tick = 0
+  let polled = start
+  while (clock.now() - start < ms) {
+    if (crew.halted(use.seat)) {
+      interrupted = true
+      break
+    }
+    if (newInputWatch.newInputForTurn(use.seat)) {
+      interrupted = true
+      newInput = true
+      break
+    }
+    if (polling && clock.now() - polled >= TRACKED_SETTLE_POLL_MS) {
+      polled = clock.now()
+      tick += 1
+      if (!armed) {
+        if (tick > TRACKED_ARM_GRACE_TICKS) {
+          polling = false
+        } else {
+          armed = countTrackedRunningTasks(use.seat) > 0
+        }
+      }
+      if (armed && polling && countTrackedRunningTasks(use.seat) == 0) {
+        break
+      }
+    }
+    const left = ms - (clock.now() - start)
+    if (left > 0) {
+      clock.sleep(min(NAP_MS, left))
+    }
+  }
+  const elapsed = clock.now() - start
+  const elapsedFloat: float = elapsed
+  const sleptSeconds = Math.round(elapsedFloat / 1000.0)
+  const settledEarly = armed && !interrupted && elapsed < ms - TRACKED_SETTLE_POLL_MS
+  let out: Map<string, json.Value> = new Map()
+  out.set("message", contextOnlyTool.words(interrupted ? newInput ? prompts.sleepInterruptedBy(sleptSeconds, prompts.SLEEP_NEW_INPUT_REASON) : prompts.sleepInterrupted(sleptSeconds) : settledEarly ? prompts.sleepSettledEarly(sleptSeconds) : prompts.sleptFor(sleptSeconds)))
+  out.set("slept_seconds", contextOnlyTool.whole(sleptSeconds))
+  out.set("interrupted", { kind: "bool", bool: interrupted })
+  if (clamped != "") {
+    out.set("clamped", contextOnlyTool.words(clamped))
+  }
+  return contextOnlyTool.confirmed(use, out)
+}

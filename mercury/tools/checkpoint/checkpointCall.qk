@@ -1,0 +1,16 @@
+function checkpointCall(given: json.Value, use: tool.Use): dialog.Part uses clock fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const goal = tools.field(given.map, "goal")
+  const active = checkpointRewind.findActiveCheckpoint(use.history)
+  if (active != null) {
+    fail tools.Refused { why: prompts.contextOnlyRefusal(prompts.checkpointNested(active.goal)) }
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("message", contextOnlyTool.words(prompts.checkpointTaken(use.history.length)))
+  out.set("goal", contextOnlyTool.words(goal))
+  out.set("messageCount", contextOnlyTool.whole(use.history.length))
+  out.set("takenAt", contextOnlyTool.words(dates.format(clock.now()) ?? ""))
+  return contextOnlyTool.confirmed(use, out)
+}

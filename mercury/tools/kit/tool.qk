@@ -1,4 +1,4 @@
-type Use = { id: string, seat: string, allowed: bool, target: route.Target, model: string, offered: string[] }
+type Use = { id: string, seat: string, allowed: bool, target: route.Target, model: string, offered: string[], history: dialog.Turn[] }
 
 type Tool = {
   name: string,
