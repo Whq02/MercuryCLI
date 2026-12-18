@@ -144,3 +144,179 @@ function withBundledApprovals(current: Map<string, Map<string, json.Value>>, bun
   }
   return next
 }
+
+type InstallOutcome = { ok: bool, id: string, record: Map<string, json.Value>, manifest: json.Value, root: string, alreadyInstalled: bool, reason: string }
+
+function refusedInstall(reason: string): InstallOutcome {
+  return { ok: false, id: "", record: new Map(), manifest: null, root: "", alreadyInstalled: false, reason }
+}
+
+function installFromSource(label: string, name: string, progress: (line: string) => void uses screen): InstallOutcome uses files, shell, network, clock, screen {
+  const source = extensionRecords.sourcesOrEmpty().get(label)
+  if (source == null) {
+    return refusedInstall(`no source named ${label}`)
+  }
+  const id = extensionManifest.extensionId(name, label)
+  const blocked = extensionBlocklist.matchBlock([id, label, extensionRecords.text(source, "where")])
+  if (blocked != null) {
+    return refusedInstall(extensionBlocklist.blockReason(blocked, "board"))
+  }
+  const read = extensionSources.readSourceCatalogue(label, source)
+  const catalogue = read.catalogue
+  if (!read.ok || catalogue == null) {
+    return refusedInstall(`${label}: ${read.error}`)
+  }
+  const entry = catalogue.extensions.find(e => e.name == name)
+  if (entry == null) {
+    return refusedInstall(`${name} is not offered by ${label}`)
+  }
+  const installedRead = extensionRecords.readInstalled()
+  if (!installedRead.ok) {
+    return refusedInstall(`installed.json is ${installedRead.error} \u{2014} fix or remove it first`)
+  }
+  const existing = installedRead.data.get(id)
+  if (existing != null && extensionRecords.textOr(existing, "version") == entry.version && extensionRoster.exists(extensionRecords.textOr(existing, "path"))) {
+    const manifest = extensionManifest.readManifest(extensionRecords.textOr(existing, "path"), false)
+    if (manifest.status == "ok") {
+      return { ok: true, id, record: existing, manifest: manifest.manifest, root: extensionRecords.textOr(existing, "path"), alreadyInstalled: true, reason: "" }
+    }
+  }
+  const destination = extensionPaths.getInstalledVersionDir(id, entry.version) catch (e) {
+    return refusedInstall(`${name}: version ${json.stringify({ kind: "string", string: entry.version })} cannot name an install folder \u{2014} refused`)
+  }
+  extensionRecords.makeFolder(extensionPaths.getInstalledDir())
+  const staging = extensionPaths.joined(extensionPaths.getInstalledDir(), `.installing-${extensionPaths.idFolderName(id)}-${shell.self()}-${clock.now()}`)
+  let commit: string | null = null
+  const git = entry.git
+  if (git != null) {
+    const entryBlocked = extensionBlocklist.matchBlock([git])
+    if (entryBlocked != null) {
+      return refusedInstall(extensionBlocklist.blockReason(entryBlocked, "board"))
+    }
+    progress(`cloning ${git}\u{2026}`)
+    const cloned = extensionSources.cloneRepository(git, entry.ref, staging)
+    if (!cloned.ok) {
+      bundledExtensions.removeTree(staging)
+      return refusedInstall(cloned.reason)
+    }
+    commit = cloned.commit
+  } else {
+    const dir = extensionCatalogue.entryDirectory(read.root, entry)
+    if (dir == null || !extensionRoster.exists(dir)) {
+      return refusedInstall(`${label}: ${entry.path ?? name} is missing from the source`)
+    }
+    progress("copying\u{2026}")
+    try {
+      extensionSources.copyTree(dir, staging)
+    } catch (e: files.NotFound | files.Denied) {
+      bundledExtensions.removeTree(staging)
+      return refusedInstall(`copy failed: EACCES: permission denied, copyfile '${e.path}'`)
+    }
+    commit = extensionRecords.text(source, "commit")
+  }
+  const manifest = extensionManifest.readManifest(staging, false)
+  if (manifest.status != "ok") {
+    bundledExtensions.removeTree(staging)
+    return refusedInstall(manifest.status == "missing" ? `${name}: no mercury-extension.json in the fetched copy` : `${name}: manifest invalid: ${manifest.errors.length > 0 ? manifest.errors[0] : "unknown"}`)
+  }
+  if (extensionManifest.textOf(manifest.manifest, "name") != entry.name) {
+    bundledExtensions.removeTree(staging)
+    return refusedInstall(`catalogue says ${entry.name}, manifest says ${extensionManifest.textOf(manifest.manifest, "name")}`)
+  }
+  if (extensionManifest.textOf(manifest.manifest, "version") != entry.version) {
+    bundledExtensions.removeTree(staging)
+    return refusedInstall(`catalogue says ${entry.version}, manifest says ${extensionManifest.textOf(manifest.manifest, "version")}`)
+  }
+  bundledExtensions.removeTree(destination)
+  extensionRecords.makeFolder(paths.dirname(filesPath.style(), destination))
+  try {
+    files.rename(staging, destination)
+  } catch (e: files.NotFound | files.Denied) {
+    return refusedInstall(`copy failed: could not move it into ${destination}`)
+  }
+  const hash = extensionManifest.contributionsHash(manifest.manifest, destination)
+  const now = nowIso()
+  let record: Map<string, json.Value> = new Map()
+  record.set("name", name)
+  record.set("label", label)
+  record.set("version", entry.version)
+  record.set("commit", extensionCatalogue.textValue(commit))
+  record.set("contentHash", extensionTree.hashTree(destination))
+  record.set("contributionsHash", hash)
+  record.set("installedAt", existing != null ? existing.get("installedAt") ?? now : now)
+  record.set("updatedAt", now)
+  record.set("path", destination)
+  record.set("previous", null)
+  const approval = existing != null ? extensionRecords.sub(existing, "approval") : null
+  record.set("approval", approval != null && extensionRecords.textOr(approval, "contributionsHash") == hash ? { kind: "map", map: approval } : null)
+  const switches = existing != null ? extensionRecords.sub(existing, "switches") : null
+  record.set("switches", { kind: "map", map: switches ?? extensionRecords.defaultSwitches() })
+  const error = extensionRecords.updateInstalled(current => {
+    let next = current
+    next.set(id, record)
+    return next
+  })
+  if (error != "") {
+    bundledExtensions.removeTree(destination)
+    return refusedInstall(error)
+  }
+  extensionRecords.logAct(`installed: ${id} ${entry.version} \u{2192} ${destination}`)
+  return { ok: true, id, record, manifest: manifest.manifest, root: destination, alreadyInstalled: false, reason: "" }
+}
+
+function approve(id: string, scope: "everywhere" | "project", given: string | null): string uses files, shell, clock, random {
+  const parsed = extensionManifest.parseExtensionId(id)
+  if (parsed == null) {
+    return `not an extension id: ${id}`
+  }
+  const blocked = extensionBlocklist.matchBlock([id, parsed.label])
+  if (blocked != null) {
+    return extensionBlocklist.blockReason(blocked, "board")
+  }
+  const existing = extensionRecords.installedOrEmpty().get(id)
+  const root = existing != null ? extensionRecords.textOr(existing, "path") : given
+  if (root == null) {
+    return `${id} is not installed`
+  }
+  const manifest = extensionManifest.readManifest(root, false)
+  if (manifest.status != "ok") {
+    return manifest.status == "missing" ? `${id}: manifest missing at ${root}` : `${id}: manifest invalid: ${manifest.errors.length > 0 ? manifest.errors[0] : ""}`
+  }
+  const hash = extensionManifest.contributionsHash(manifest.manifest, root)
+  const now = nowIso()
+  const version = extensionManifest.textOf(manifest.manifest, "version")
+  let approval: Map<string, json.Value> = new Map()
+  approval.set("version", version)
+  approval.set("contributionsHash", hash)
+  approval.set("at", now)
+  let record: Map<string, json.Value> = existing ?? new Map()
+  if (existing == null) {
+    record.set("name", extensionManifest.textOf(manifest.manifest, "name"))
+    record.set("label", parsed.label)
+    record.set("version", version)
+    record.set("commit", null)
+    record.set("contentHash", extensionTree.hashTree(root))
+    record.set("contributionsHash", hash)
+    record.set("installedAt", now)
+    record.set("updatedAt", now)
+    record.set("path", paths.normalize(filesPath.style(), root))
+    record.set("previous", null)
+    record.set("approval", { kind: "map", map: approval })
+    record.set("switches", { kind: "map", map: extensionRecords.defaultSwitches() })
+  } else {
+    record.set("contributionsHash", hash)
+    record.set("version", version)
+    record.set("approval", { kind: "map", map: approval })
+    record.set("updatedAt", now)
+  }
+  const error = extensionRecords.updateInstalled(current => {
+    let next = current
+    next.set(id, record)
+    return next
+  })
+  if (error != "") {
+    return error
+  }
+  extensionRecords.logAct(`approved: ${id} ${version} ${hash}`)
+  return setSwitch(id, true, scope, "board")
+}

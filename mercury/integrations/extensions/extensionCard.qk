@@ -1,0 +1,128 @@
+const ROOT_PLACEHOLDER = "<root>"
+
+type Line = { text: string, mark: string }
+
+function short(commandLine: string, root: string): string {
+  return commandLine.split(root).join(ROOT_PLACEHOLDER)
+}
+
+function plain(text: string): Line {
+  return { text, mark: "" }
+}
+
+function runsLines(manifest: json.Value, root: string, resolution: extensionContributions.Resolution): Line[] {
+  let lines: Line[] = []
+  const given = extensionManifest.contributes(manifest)
+  for (const [event, hooks] of extensionManifest.entries(given.get("hooks"))) {
+    if (hooks == null || hooks.kind != "list") {
+      continue
+    }
+    for (const raw of hooks.list) {
+      if (raw == null || raw.kind != "map") {
+        continue
+      }
+      const hook = raw.map
+      const resolved = resolution.hooks.find(h => h.event == event && h.hook == hook)
+      const command = resolved != null ? short(resolved.commandLine, root) : extensionRecords.textOr(hook, "run").split("${MERCURY_EXTENSION_ROOT}").join(ROOT_PLACEHOLDER)
+      const matcher = extensionRecords.textOr(hook, "match")
+      const timeout = hook.get("timeout")
+      lines.push(plain(`hook      ${event}${matcher != "" ? `  ${matcher}` : ""}  \u{2192}  ${command}${timeout != null ? `  (${json.stringify(timeout)}s)` : ""}`))
+    }
+  }
+  for (const [key, raw] of extensionManifest.entries(given.get("servers"))) {
+    if (raw == null || raw.kind != "map") {
+      continue
+    }
+    const server = raw.map
+    if (server.has("command")) {
+      const args = extensionManifest.strings(server.get("args")).join(" ")
+      lines.push(plain(`server    ${key}  \u{2192}  ${short(`${extensionRecords.textOr(server, "command")}${args != "" ? ` ${args}` : ""}`.split("${MERCURY_EXTENSION_ROOT}").join(ROOT_PLACEHOLDER), root)}`))
+    } else {
+      lines.push(plain(`server    ${key}  \u{2192}  ${extensionRecords.textOr(server, "type")} ${extensionRecords.textOr(server, "url")}`))
+    }
+  }
+  for (const [key, raw] of extensionManifest.entries(given.get("language"))) {
+    if (raw == null || raw.kind != "map") {
+      continue
+    }
+    const args = extensionManifest.strings(raw.map.get("args")).join(" ")
+    lines.push(plain(`language  ${key}  \u{2192}  ${extensionRecords.textOr(raw.map, "command")}${args != "" ? ` ${args}` : ""}  \u{b7}  ${extensionManifest.entries(raw.map.get("extensionToLanguage")).keys().join(" ")}`))
+  }
+  return lines
+}
+
+function reachLines(manifest: json.Value, resolution: extensionContributions.Resolution): Line[] {
+  let lines: Line[] = []
+  const given = extensionManifest.contributes(manifest)
+  const skills = resolution.skills.map(s => `/${s.name}`).concat(resolution.commands.map(c => `/${c.name}`))
+  if (skills.length > 0) {
+    lines.push(plain(`skills    ${skills.join(" \u{b7} ")}`))
+  }
+  if (resolution.agents.length > 0) {
+    lines.push(plain(`agents    ${resolution.agents.map(a => a.agentType).join(" \u{b7} ")}`))
+  }
+  for (const key of extensionManifest.entries(given.get("servers")).keys()) {
+    lines.push(plain(`tools     the ${key} server's tools, asking by your permission mode like any MCP tool`))
+  }
+  for (const [chord, target] of extensionManifest.entries(given.get("keybindings"))) {
+    lines.push(plain(`key       ${chord}  \u{2192}  ${target != null && target.kind == "string" ? target.string : ""} (only when the chord is free)`))
+  }
+  return lines
+}
+
+function needsLines(manifest: json.Value, id: string): Line[] uses files, shell {
+  let lines: Line[] = []
+  const wanted = extensionManifest.needsOf(manifest)
+  const binaries = extensionManifest.strings(wanted.get("binaries"))
+  if (binaries.length > 0) {
+    lines.push(plain(`binaries  ${binaries.map(b => `${b} ${extensionContributions.onPath(b) ? "\u{2713}" : "\u{2715} not on PATH"}`).join(" \u{b7} ")}`))
+  }
+  const env = extensionManifest.strings(wanted.get("env"))
+  if (env.length > 0) {
+    lines.push(plain(`env       ${env.map(e => `${e} ${extensionContributions.envSet(e) ? "\u{2713} set" : "\u{2715} unset"}`).join(" \u{b7} ")}`))
+  }
+  const network = extensionManifest.strings(wanted.get("network"))
+  if (network.length > 0) {
+    lines.push(plain(`network   ${network.join(" \u{b7} ")}`))
+  }
+  const options = extensionManifest.entries(wanted.get("options"))
+  for (const [key, raw] of options) {
+    const option = raw != null && raw.kind == "map" ? raw.map : new Map()
+    lines.push(plain(`option    ${key}${extensionRecords.flag(option, "sensitive") ? " (sensitive)" : ""}${extensionRecords.flag(option, "required") ? " required" : ""} ${extensionOptions.isOptionSet(id, options, key) ? "\u{2713} set" : "\u{b7} unset"}`))
+  }
+  return lines
+}
+
+function render(lines: Line[], indent: string): string[] {
+  return lines.map(l => `${indent}${l.mark != "" ? l.mark : " "} ${l.text}`)
+}
+
+function approvalCardLines(manifest: json.Value, root: string, kind: string, label: string, where: string | null, commit: string | null): string[] uses files, shell {
+  const name = extensionManifest.textOf(manifest, "name")
+  const version = extensionManifest.textOf(manifest, "version")
+  const id = `${name}@${label}`
+  const options = extensionManifest.entries(extensionManifest.needsOf(manifest).get("options"))
+  const resolution = extensionContributions.resolveContributions(manifest, root, id, options, null)
+  let out: string[] = [`approve ${name} ${version}  (${kind})`]
+  out.push(`from      ${label}${where != null ? ` \u{b7} ${where}` : ""}${commit != null ? ` \u{b7} commit ${commit.slice(0, 7)}` : ""}`)
+  const description = extensionManifest.textOf(manifest, "description")
+  if (description != "") {
+    out.push(`about     ${description}`)
+  }
+  const runs = runsLines(manifest, root, resolution)
+  const reach = reachLines(manifest, resolution)
+  const needed = needsLines(manifest, id)
+  out.push("")
+  out.push("runs on your machine")
+  out = out.concat(runs.length > 0 ? render(runs, "  ") : ["    nothing \u{2014} no hooks, servers or language servers"])
+  out.push("")
+  out.push("reaches the model")
+  out = out.concat(reach.length > 0 ? render(reach, "  ") : ["    nothing \u{2014} no skills, commands, agents or tools"])
+  out.push("")
+  out.push("needs")
+  out = out.concat(needed.length > 0 ? render(needed, "  ") : ["    nothing"])
+  out.push("")
+  out.push(`version   ${version} \u{b7} contributions ${extensionManifest.shortHash(extensionManifest.contributionsHash(manifest, root))}`)
+  out.push("nothing above runs until you approve")
+  return out
+}

@@ -219,3 +219,4 @@ src/integrations/acp/server/sessionRequests.ts -> mercury/integrations/acp/serve
 src/integrations/acp/server/mercuryRequests.ts -> mercury/integrations/acp/server/mercuryRequests.qk (NotYet inside)
 src/integrations/extensions/catalogue.ts -> mercury/integrations/extensions/extensionCatalogue.qk
 src/integrations/extensions/sources.ts -> mercury/integrations/extensions/extensionSources.qk (refreshSource and copyTree not ported yet)
+src/integrations/extensions/card.ts -> mercury/integrations/extensions/extensionCard.qk (the update card's diff not ported yet)

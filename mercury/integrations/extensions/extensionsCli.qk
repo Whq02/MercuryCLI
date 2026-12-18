@@ -1,6 +1,6 @@
-const WAITING = ["refresh", "install", "trust", "update", "uninstall", "inspect", "scaffold"]
+const WAITING = ["refresh", "update", "uninstall", "inspect", "scaffold"]
 
-type Parsed = { verb: string, words: string[], json: bool, project: bool, source: string, label: string | null, andExtensions: bool }
+type Parsed = { verb: string, words: string[], json: bool, project: bool, source: string, label: string | null, andExtensions: bool, yes: bool }
 
 function pad(text: string, width: int): string {
   let out = text
@@ -160,6 +160,7 @@ function parse(rest: string[]): Parsed {
   let source = ""
   let label: string | null = null
   let andExtensions = false
+  let yes = false
   for (let i = 1; i < rest.length; i += 1) {
     const word = rest[i]
     if (word == "--json") {
@@ -174,11 +175,13 @@ function parse(rest: string[]): Parsed {
       i += 1
     } else if (word == "--and-extensions") {
       andExtensions = true
+    } else if (word == "--yes") {
+      yes = true
     } else {
       words.push(word)
     }
   }
-  return { verb: rest.length > 0 ? rest[0] : "", words, json, project, source, label, andExtensions }
+  return { verb: rest.length > 0 ? rest[0] : "", words, json, project, source, label, andExtensions, yes }
 }
 
 function extensionsMain(rest: string[]): int uses files, shell, screen, network, clock, random {
@@ -206,6 +209,12 @@ function extensionsMain(rest: string[]): int uses files, shell, screen, network,
         return 1
       }
       return enableVerb(given.words[0], given.project, given.verb == "enable")
+    case "install", "trust":
+      if (given.words.length != 1) {
+        screen.error(given.verb == "install" ? "error: missing required argument 'target'" : "error: missing required argument 'id'")
+        return 1
+      }
+      return given.verb == "install" ? installVerb(given.words[0], given.yes, given.project) : approveVerb(given.words[0], given.yes, given.project)
     case "fence", "unfence":
       if (given.words.length != 1) {
         screen.error(`error: missing required argument 'entry'`)
@@ -295,5 +304,90 @@ function removeVerb(label: string, andExtensions: bool): int uses files, shell, 
     return 1
   }
   screen.print(`removed source ${label}`)
+  return 0
+}
+
+function consent(card: string[], yes: bool): bool uses screen {
+  for (const line of card) {
+    screen.print(line)
+  }
+  if (yes) {
+    return true
+  }
+  if (!screen.canAsk()) {
+    screen.error("no terminal to ask on \u{2014} re-run with --yes to approve from a script")
+    return false
+  }
+  screen.write("approve? [y/N] ")
+  const answer = (screen.readLine() ?? "").trim().toLowerCase()
+  return answer == "y" || answer == "yes"
+}
+
+function installVerb(target: string, yes: bool, project: bool): int uses files, shell, screen, network, clock, random {
+  const parsed = extensionManifest.parseExtensionId(target)
+  const name = parsed != null ? parsed.name : target
+  let label = parsed != null ? parsed.label : ""
+  if (label == "") {
+    const offering = extensionSources.listSources(clock.now()).filter(row => { const catalogue = row.catalogue; return catalogue != null && catalogue.extensions.some(e => e.name == name) })
+    if (offering.length == 0) {
+      screen.error(`no source offers ${name} \u{2014} mercury extensions sources lists what you have`)
+      return 1
+    }
+    if (offering.length > 1) {
+      screen.error(`${name} is offered by ${offering.map(o => o.label).join(", ")} \u{2014} say which: ${name}@<label>`)
+      return 1
+    }
+    label = offering[0].label
+  }
+  const installed = extensionInstall.installFromSource(label, name, told)
+  if (!installed.ok) {
+    screen.error(installed.reason)
+    return 1
+  }
+  const source = extensionRecords.sourcesOrEmpty().get(label)
+  const card = extensionCard.approvalCardLines(installed.manifest, installed.root, "install", label, source != null ? extensionRecords.text(source, "where") : null, null)
+  const version = extensionRecords.textOr(installed.record, "version")
+  if (!consent(card, yes)) {
+    screen.print(`${installed.id} ${version} installed, off \u{2014} mercury extensions trust ${installed.id} --yes approves`)
+    return yes ? 0 : 1
+  }
+  const error = extensionInstall.approve(installed.id, project ? "project" : "everywhere", null)
+  if (error != "") {
+    screen.error(error)
+    return 1
+  }
+  screen.print(`${installed.id} ${version} approved and on (${project ? "this project" : "everywhere"}) \u{2014} the running session picks it up on r`)
+  return 0
+}
+
+function approveVerb(target: string, yes: bool, project: bool): int uses files, shell, screen, clock, random {
+  const set = activeExtensions.computeActiveSet(filesCwd.getOriginalCwd())
+  const entry = extensionRoster.findEntry(set.roster.entries, target)
+  if (entry == null) {
+    screen.error(`${target} is not installed or found here`)
+    return 1
+  }
+  const proposal = entry.proposal
+  if (entry.home == "proposal") {
+    screen.error(`${entry.name} is a proposal from ${proposal != null ? proposal.source : ""} \u{2014} add that source and install it, then approve`)
+    return 1
+  }
+  const root = entry.root
+  const manifest = entry.manifest
+  if (root == null || manifest == null) {
+    screen.error(`${entry.id}: ${entry.manifestErrors.length > 0 ? entry.manifestErrors[0] : "nothing to approve"}`)
+    return 1
+  }
+  const source = entry.source
+  const card = extensionCard.approvalCardLines(manifest, root, entry.home == "project" ? "project folder" : "install", entry.label, source != null ? extensionRecords.text(source, "where") : root, null)
+  if (!consent(card, yes)) {
+    return 1
+  }
+  const error = extensionInstall.approve(entry.id, project ? "project" : "everywhere", root)
+  if (error != "") {
+    screen.error(error)
+    return 1
+  }
+  screen.print(`${entry.id} ${entry.version} approved and on (${project ? "this project" : "everywhere"}) \u{2014} r reloads`)
   return 0
 }

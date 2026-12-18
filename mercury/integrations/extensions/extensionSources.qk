@@ -502,3 +502,19 @@ function listSources(now: int): SourceRow[] uses files, shell {
   }
   return rows
 }
+
+function copyTree(from: string, to: string) uses files fails files.NotFound | files.Denied {
+  const stat = files.stat(from)
+  if (stat.kind == "folder") {
+    extensionRecords.makeFolder(to)
+    for (const entry of files.list(from)) {
+      if (entry.name != ".git") {
+        copyTree(extensionPaths.joined(from, entry.name), extensionPaths.joined(to, entry.name))
+      }
+    }
+    return
+  }
+  extensionRecords.makeFolder(paths.dirname(filesPath.style(), to))
+  files.write(to, files.read(from))
+  files.chmod(to, stat.mode & 0o777)
+}
