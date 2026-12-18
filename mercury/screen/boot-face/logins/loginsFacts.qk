@@ -1,0 +1,305 @@
+const DETAIL_W = 38
+
+const UNAVAILABLE_REASON_WORDS: string[][] = [
+  ["no-api-key:", "no key"],
+  ["no-account:", "not signed in"],
+  ["no-credential:", "not signed in"],
+  ["no-auth:", "not signed in"],
+  ["not-configured:", "not configured"],
+  ["no-server:", "no server discovered"],
+  ["discovery-pending:", "not probed yet"],
+  ["disabled:", "disabled"],
+  ["no-executable:", "unavailable"]
+]
+
+type LoginsGroup = { id: string, available: bool, reason: string, slots: accountSlots.AccountSlot[] }
+
+type LoginsScreenFacts = { groups: LoginsGroup[], usability: Map<string, providerUsability.ProviderUsability>, defaultFamily: string | null, refusals: Map<string, signInRefusal.SignInRefusal> }
+
+type LoginsArm = { row: loginFamilyRows.LoginFamilyRow, familyId: string }
+
+type LoginsRowState = { chip: string, loud: bool, signedIn: bool }
+
+type LoginsSummaryRow = { key: string, value: string, tone: string }
+
+function unavailableReasonWords(reason: string): string {
+  if (reason == "") {
+    return "unavailable"
+  }
+  for (const pair of UNAVAILABLE_REASON_WORDS) {
+    if (reason.startsWith(pair[0])) {
+      return pair[1]
+    }
+  }
+  const colon = reason.indexOf(":")
+  if (colon > 0 && reason[0] >= "a" && reason[0] <= "z" && reason.slice(0, colon).split("").every(c => (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "-")) {
+    return "unavailable"
+  }
+  return reason
+}
+
+function collectLoginsScreenFacts(now: int): LoginsScreenFacts uses files, shell, clock, secrets {
+  let usability = providerUsability.resolveProviderUsability(now)
+  let refusals: Map<string, signInRefusal.SignInRefusal> = new Map()
+  for (const family of [...usability.keys()]) {
+    const refusal = signInRefusal.readSignInRefusal(family)
+    const lane = usability.get(family)
+    if (refusal == null || lane == null) {
+      continue
+    }
+    refusals.set(family, refusal)
+    usability.set(family, { ...lane, usable: false, blockers: [signInRefusal.signInRefusalWords(refusal, family)] })
+  }
+  let groups: LoginsGroup[] = []
+  for (const row of modelRegistry.buildProviderSnapshot()) {
+    groups.push({ id: row.id, available: row.available, reason: row.reason ?? "", slots: accountSlots.familySlotGroup(row.id)?.slots ?? [] })
+  }
+  return { groups, usability, defaultFamily: computedDefault.mostRecentSignInFamily(), refusals }
+}
+
+function loginsCatalogue(): LoginsArm[] {
+  return loginFamilyRows.loginFamilyRows().map(row => ({ row, familyId: row.value.startsWith("compat/") || row.value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE ? "openai-compat" : row.value }))
+}
+
+function namesItself(row: loginFamilyRows.LoginFamilyRow): bool {
+  const section = loginFamilyRows.loginFamilySectionOf(row)
+  return section == "host" || section == "sign-in"
+}
+
+function groupOf(facts: LoginsScreenFacts, id: string): LoginsGroup | null {
+  return facts.groups.find(g => g.id == id)
+}
+
+function loginsArmSlots(arm: LoginsArm, group: LoginsGroup | null): accountSlots.AccountSlot[] {
+  const slots = group?.slots ?? []
+  if (arm.row.value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE) {
+    return []
+  }
+  if (arm.row.value.startsWith("compat/")) {
+    return slots.filter(slot => slot.id.startsWith(`openai-compat:${arm.row.value.slice(7)}:`))
+  }
+  return slots
+}
+
+function armSignedIn(arm: LoginsArm, facts: LoginsScreenFacts): bool {
+  return loginsArmSlots(arm, groupOf(facts, arm.familyId)).some(s => s.signedIn)
+}
+
+type FamilyCounts = { familyIds: string[], signed: int }
+
+function loginsFamilyCounts(facts: LoginsScreenFacts): FamilyCounts {
+  const arms = loginsCatalogue().filter(a => a.row.value != loginFamilyRows.ADD_ENDPOINT_ROW_VALUE && !namesItself(a.row))
+  let familyIds: string[] = []
+  for (const a of arms) {
+    if (!familyIds.includes(a.familyId)) {
+      familyIds.push(a.familyId)
+    }
+  }
+  const signed = familyIds.filter(id => arms.some(a => a.familyId == id && armSignedIn(a, facts))).length
+  return { familyIds, signed }
+}
+
+function loginsGlance(facts: LoginsScreenFacts): string {
+  for (const g of facts.groups) {
+    if (g.slots.some(s => s.expired == true && !s.signedIn)) {
+      return `${routeLaw.providerDisplayName(g.id)} sign-in expired \u{2014} sign in again`
+    }
+  }
+  const counts = loginsFamilyCounts(facts)
+  const others = loginsCatalogue().filter(a => namesItself(a.row) && armSignedIn(a, facts))
+  const named = others.length == 0 ? null : others.length == 1 ? loginFamilyRows.loginFamilyNameOf(others[0].row) : `${loginFamilyRows.loginFamilyNameOf(others[0].row)} and ${others.length - 1} more`
+  if (counts.signed == 0) {
+    return named == null ? "not signed in \u{2014} sign in to providers" : `${named} signed in`
+  }
+  return `${counts.signed} of ${counts.familyIds.length} signed in${named == null ? "" : ` \u{b7} ${named}`}`
+}
+
+function loginsSwitchableFamily(arm: LoginsArm, facts: LoginsScreenFacts): string | null {
+  if (arm.familyId != "anthropic" && arm.familyId != "openai") {
+    return null
+  }
+  const slots = groupOf(facts, arm.familyId)?.slots ?? []
+  const subscription = slots.some(s => s.kind != "api-key" && s.signedIn)
+  const key = slots.some(s => s.kind == "api-key" && s.signedIn)
+  return subscription && key ? arm.familyId : null
+}
+
+function loginsRowStateOf(arm: LoginsArm, facts: LoginsScreenFacts): LoginsRowState {
+  if (arm.row.value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE) {
+    return { chip: "", loud: false, signedIn: false }
+  }
+  const group = groupOf(facts, arm.familyId)
+  if (group == null) {
+    return { chip: "not in this build", loud: false, signedIn: false }
+  }
+  const slots = loginsArmSlots(arm, group)
+  if (slots.length == 0 && namesItself(arm.row)) {
+    return { chip: "not signed in", loud: false, signedIn: false }
+  }
+  const signedInSlots = slots.filter(s => s.signedIn)
+  const signedIn = signedInSlots.length > 0
+  const refusal = facts.refusals.get(arm.familyId)
+  if (refusal != null && slots.length > 0) {
+    return { chip: signInRefusal.signInRefusalWords(refusal, arm.familyId), loud: true, signedIn }
+  }
+  const expiredSlot = slots.find(s => s.expired == true)
+  const expired = expiredSlot != null
+  let chip = ""
+  if (!signedIn) {
+    chip = expiredSlot != null ? (expiredSlot.identity != "" ? expiredSlot.identity : expiredSlot.kindLabel) : !group.available ? unavailableReasonWords(group.reason) : "not signed in"
+  } else {
+    const first = signedInSlots[0]
+    chip = first.identity != "" ? first.identity : first.kindLabel
+    if (signedInSlots.length > 1) {
+      chip += ` +${signedInSlots.length - 1}`
+    }
+  }
+  let loud = false
+  if (expired) {
+    chip += " \u{b7} expired"
+    loud = true
+  }
+  const lane = facts.usability.get(arm.familyId)
+  if (signedIn && lane != null) {
+    if (lane.usable && lane.limit == "rejected") {
+      chip += " \u{b7} window reached"
+      loud = true
+    } else if (!lane.usable && !expired) {
+      chip += " \u{b7} not ready"
+      loud = true
+    }
+  }
+  return { chip, loud, signedIn }
+}
+
+const SECTION_ORDER = ["provider", "sign-in", "endpoint", "host"]
+
+function sectionTitle(section: string): string {
+  return match (section) {
+    "endpoint" => "your own endpoint",
+    "provider" => "providers",
+    "sign-in" => "sign-ins and accounts",
+    _ => "API-key hosts \u{b7} OpenAI-compatible"
+  }
+}
+
+function loginsSortedArms(facts: LoginsScreenFacts): LoginsArm[] {
+  const arms = loginsCatalogue()
+  let out = arms.filter(a => loginsRowStateOf(a, facts).signedIn)
+  const unsigned = arms.filter(a => !loginsRowStateOf(a, facts).signedIn)
+  for (const section of SECTION_ORDER) {
+    for (const a of unsigned) {
+      if (loginFamilyRows.loginFamilySectionOf(a.row) == section) {
+        out.push(a)
+      }
+    }
+  }
+  return out
+}
+
+function loginsEntryOf(arm: LoginsArm, facts: LoginsScreenFacts): splashCore.BootMenuEntry {
+  const state = loginsRowStateOf(arm, facts)
+  const klass = state.signedIn ? "signed in" : sectionTitle(loginFamilyRows.loginFamilySectionOf(arm.row))
+  return {
+    label: arm.row.label,
+    detailLabel: loginFamilyRows.loginFamilyNameOf(arm.row),
+    group: klass,
+    groupTitle: klass,
+    summary: `${namesItself(arm.row) ? loginFamilyRows.loginFamilyNameOf(arm.row) : slotSwitch.familyDisplayName(arm.familyId)} \u{b7} ${state.chip}`,
+    valueLabel: state.chip,
+    valueIsDefault: !state.loud,
+    pinnedVal: null,
+    detail: null,
+    detailExtra: [],
+    inert: false,
+    warn: null
+  }
+}
+
+function offeredSignIn(value: string): signInList.SignIn | null {
+  if (value.startsWith("sign-in/")) {
+    const kept = signInList.signInOf(value.slice(8))
+    return kept != null && kept.into != null ? kept : null
+  }
+  if (!value.startsWith("compat/")) {
+    return null
+  }
+  const signIn = signInList.signInOf(value.slice(7))
+  return signIn != null && loginFamilyRows.signInRows().some(row => row.value == value) ? signIn : null
+}
+
+function loginsDetailLines(arm: LoginsArm, facts: LoginsScreenFacts): string[] {
+  const group = groupOf(facts, arm.familyId)
+  const state = loginsRowStateOf(arm, facts)
+  const section = loginFamilyRows.loginFamilySectionOf(arm.row)
+  const host = section == "host" ? keyHost.keyHostById(arm.row.value.slice(7)) : null
+  const signIn = section == "sign-in" ? offeredSignIn(arm.row.value) : null
+  let lines: string[] = [host?.label ?? signIn?.label ?? slotSwitch.familyDisplayName(arm.familyId), ""]
+  lines = [...lines, ...BootHealthScreen.wrapPlain(arm.row.label, DETAIL_W)]
+  if (host != null) {
+    lines = [...lines, ...BootHealthScreen.wrapPlain(`key page: ${host.keyPage}`, DETAIL_W)]
+  }
+  const note = signIn?.note
+  if (signIn != null && note != null) {
+    lines = [...lines, ...BootHealthScreen.wrapPlain(`${signIn.label} \u{2014} ${note}`, DETAIL_W)]
+  }
+  lines.push("")
+  lines.push(`state: ${state.chip}`)
+  const slots = loginsArmSlots(arm, group)
+  if (slots.length == 0) {
+    lines.push("\u{b7} no sign-in on this arm yet")
+  } else {
+    for (const slot of slots) {
+      lines = [...lines, ...BootHealthScreen.wrapPlain(`\u{b7} ${slot.kindLabel} \u{2014} ${slot.identity != "" ? slot.identity : "present"}${slot.active ? " \u{b7} active" : ""}${slot.signedIn ? "" : " \u{b7} not signed in"}${slot.stateNote != null && slot.stateNote != "" ? ` \u{b7} ${slot.stateNote}` : ""}`, DETAIL_W)]
+    }
+  }
+  const lane = facts.usability.get(arm.familyId)
+  if (lane != null) {
+    lines.push("")
+    if (lane.usable) {
+      lines.push(`ready \u{b7} ${lane.credential}${lane.limit == "rejected" ? " \u{b7} window reached" : ""}`)
+    } else {
+      for (const blocker of lane.blockers.length > 0 ? lane.blockers : ["not ready"]) {
+        lines = [...lines, ...BootHealthScreen.wrapPlain(`\u{b7} ${blocker}`, DETAIL_W)]
+      }
+    }
+  }
+  if (loginsSwitchableFamily(arm, facts) != null) {
+    lines.push("")
+    lines = [...lines, ...BootHealthScreen.wrapPlain("both slots signed in \u{2014} s switches the active slot (the next turn rides it)", DETAIL_W)]
+  }
+  return lines
+}
+
+function lateSettleNotice(familyId: string): string {
+  return `${slotSwitch.familyDisplayName(familyId)} sign-in completed after cancel \u{2014} the approval landed while the flow was closing, so the account IS signed in. \u{232b} on its row (or /accounts) signs it out.`
+}
+
+function loginsSummaryRows(facts: LoginsScreenFacts, notice: string | null): splashCore.BootMenuSummaryRow[] {
+  const counts = loginsFamilyCounts(facts)
+  const ready = counts.familyIds.filter(id => facts.usability.get(id)?.usable == true).length
+  const recorded = loginFamilyRows.loginFamilyFocusFor(facts.defaultFamily ?? "")
+  let rows: splashCore.BootMenuSummaryRow[] = []
+  if (notice != null && notice != "") {
+    rows.push({ key: "Notice", value: notice, tone: "teal" })
+  }
+  rows.push({ key: "Families", value: `${counts.familyIds.length}`, tone: "" })
+  rows.push({ key: "Hosts", value: `${keyHost.keyHosts().length}`, tone: "" })
+  rows.push({ key: "Sign-ins", value: `${loginFamilyRows.signInRows().length}`, tone: "" })
+  rows.push({ key: "Signed in", value: `${counts.signed} of ${counts.familyIds.length}`, tone: counts.signed > 0 ? "teal" : "faint" })
+  rows.push({ key: "Ready", value: `${ready} lane${ready == 1 ? "" : "s"}`, tone: ready > 0 ? "teal" : "faint" })
+  if (recorded != "") {
+    rows.push({ key: "Default", value: slotSwitch.familyDisplayName(recorded), tone: "" })
+  }
+  return rows
+}
+
+function loginsStatusLine(facts: LoginsScreenFacts): string {
+  const counts = loginsFamilyCounts(facts)
+  const ready = counts.familyIds.filter(id => facts.usability.get(id)?.usable == true).length
+  return counts.signed == 0 ? `no family signed in yet \u{b7} ${ready} ready without one` : `${counts.signed} of ${counts.familyIds.length} families signed in \u{b7} ${ready} ready`
+}
+
+function loginsLegendOf(switchable: bool, search: loginsSearch.LoginsSearch, width: int | null): string {
+  return loginsSearch.loginsSearchLegend(search, { action: "\u{21b5} sign in", keys: switchable ? ["s switch slot"] : [], exit: "esc back", paged: true, width })
+}

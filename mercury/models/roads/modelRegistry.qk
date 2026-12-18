@@ -18,6 +18,15 @@ function accountOf(family: string, slot: accountSlots.AccountSlot | null): Provi
   return { kind: "api-key", label: route.lane(family) != null ? compatRoadAccounts.accountLabel(family) : `${routeLaw.providerDisplayName(family)} API key` }
 }
 
+function unavailableReason(id: string): string {
+  return match (id) {
+    "openai" | "gemini" | "devin" => `no-account:${id}`,
+    "moonshot" => "no-credential:moonshot",
+    "local" => "no-server:local",
+    _ => `no-api-key:${id}`
+  }
+}
+
 function buildProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
   accountSlots.readAccounts(anthropicUsageState.anthropicSubscriptionType(), anthropicUsageState.anthropicAccountEmail())
   let providers: ProviderRow[] = []
@@ -30,7 +39,7 @@ function buildProviderSnapshot(): ProviderRow[] uses files, shell, secrets {
     if (disabled) {
       row.reason = `disabled:${id}`
     } else if (!available) {
-      row.reason = `no-api-key:${id}`
+      row.reason = unavailableReason(id)
     }
     providers.push(row)
   }

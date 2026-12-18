@@ -1,0 +1,48 @@
+function loginsMenuModelOf(facts: loginsFacts.LoginsScreenFacts, selIdx: int, environment: splashCore.BootMenuEnvironment, glow: splashCore.Phase | null, notice: string | null, flow: loginsFlowLines.OpenFlow | null, pickSel: int, draftLen: int, shot: SignInFlow.Shot, copied: bool, search: loginsSearch.LoginsSearch, width: int | null): splashCore.BootMenuData uses shell {
+  const sorted = loginsFacts.loginsSortedArms(facts)
+  const arms = sorted.filter(arm => loginFamilyRows.loginRowMatches(arm.row, search.filter))
+  const count = loginsSearch.loginsSearchCount(search, arms.length, sorted.length)
+  const selected = selIdx >= 0 && selIdx < arms.length ? arms[selIdx] : null
+  let entries: splashCore.BootMenuEntry[] = []
+  if (flow != null && flow.kind == "pick") {
+    for (const option of loginsPickLines.loginsPickOptions(flow.pick)) {
+      entries.push({ label: option.label, detailLabel: null, group: "pick", groupTitle: loginsFlowLines.pickGroupTitle(flow.pick), summary: "", valueLabel: "", valueIsDefault: true, pinnedVal: null, detail: null, detailExtra: [], inert: false, warn: null })
+    }
+  } else {
+    entries = arms.map(a => loginsFacts.loginsEntryOf(a, facts))
+  }
+  let data: splashCore.BootMenuData = {
+    entries,
+    selIdx: flow != null && flow.kind == "pick" ? pickSel : selIdx,
+    summaryProfile: "",
+    summaryHarness: "",
+    environment,
+    statusRight: loginsFacts.loginsStatusLine(facts),
+    legend: loginsFacts.loginsLegendOf(selected != null && loginsFacts.loginsSwitchableFamily(selected, facts) != null, search, width),
+    legendClassic: null,
+    legendMicro: null,
+    asking: null,
+    detailOverride: selected != null ? loginsFacts.loginsDetailLines(selected, facts) : null,
+    detailOverrideConfirms: false,
+    detailOverrideWhole: null,
+    detailOverrideOverList: false,
+    glowWord: glow,
+    title: count == null ? "logins" : `logins \u{b7} ${count}`,
+    fitLabels: true,
+    summaryRows: loginsFacts.loginsSummaryRows(facts, notice),
+    noticeLine: notice,
+    moreHint: "\u{2026} (the trail continues \u{2014} taller terminal)",
+    search: flow == null ? { text: search.filter, placeholder: loginsSearch.loginsSearchPlaceholder(search.filterFocus), focused: search.filterFocus } : null,
+    pointer: "\u{276f}",
+    steadyLeft: true
+  }
+  if (flow != null) {
+    const whole = loginsFlowLines.loginsFlowNoticeOf(flow, draftLen, shot, copied)
+    data.detailOverride = loginsFlowLines.loginsFlowPaneLines(flow, draftLen, shot, copied)
+    data.detailOverrideConfirms = (flow.kind == "key" && (flow.leg == "xai" || flow.leg == "xai-management" || flow.leg == "mistral" || flow.leg == "mistral-admin")) || whole != null
+    data.detailOverrideWhole = whole
+    data.legend = loginsFlowLines.loginsFlowLegendOf(flow, draftLen)
+    data.statusRight = loginsFlowLines.loginsFlowStatusOf(flow)
+  }
+  return data
+}

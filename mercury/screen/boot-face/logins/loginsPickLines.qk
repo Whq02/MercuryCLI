@@ -1,0 +1,226 @@
+type PickOption = { label: string, value: string }
+
+const ANTHROPIC_ARM_PICK_ROWS: PickOption[] = [
+  { label: "Claude subscription \u{2014} browser sign-in", value: "claudeai" },
+  { label: "Anthropic API key \u{2014} usage-based billing", value: "key" }
+]
+
+const OPENAI_ARM_PICK_ROWS: PickOption[] = [
+  { label: "ChatGPT subscription \u{2014} browser sign-in", value: "subscription" },
+  { label: "OpenAI API key \u{2014} usage-based billing", value: "key" }
+]
+
+const DEVIN_ENV_KEY = "WINDSURF_API_KEY"
+
+const QWEN_KEY_KINDS_SHORT = "Model Studio, QwenCloud or Coding Plan (sk-sp-\u{2026}) key"
+
+const ANTHROPIC_WORKSPACE_PROMPT = "Enter your Anthropic workspace ID from Console \u{2192} Settings \u{2192} Workspaces."
+
+function cardPicks(family: string): PickOption[] {
+  return (loginFamilyRows.cardOf(family)?.picks ?? []).map(row => ({ label: row[0], value: row[1] }))
+}
+
+function familyPickOptions(pick: string): PickOption[] {
+  return match (pick) {
+    "anthropic" => ANTHROPIC_ARM_PICK_ROWS,
+    "openai" => OPENAI_ARM_PICK_ROWS,
+    "zai" => [
+      { label: "GLM Coding Plan key \u{2014} api.z.ai/api/coding/paas/v4", value: "coding" },
+      { label: "Z.AI API key (general, pay-as-you-go) \u{2014} api.z.ai/api/paas/v4", value: "general" }
+    ],
+    "moonshot" => [
+      { label: "Sign in with Kimi \u{2014} device code in your browser", value: "region" },
+      { label: "Paste a Moonshot API key (stored locally, mode 600)", value: "key" }
+    ],
+    "huggingface" => [
+      { label: "Sign in with Hugging Face \u{2014} device code in your browser", value: "device" },
+      { label: "Paste a token (Inference Providers permission; stored locally, mode 600)", value: "token" }
+    ],
+    "kimi-region" => [
+      { label: "Global \u{2014} kimi.ai (auth.kimi.ai \u{b7} api.kimi.ai/coding/v1)", value: "global" },
+      { label: "Mainland China \u{2014} kimi.com (auth.kimi.com \u{b7} api.kimi.com/coding/v1)", value: "mainland-cn" }
+    ],
+    "openrouter" => [
+      { label: "Sign in with the browser \u{2014} OAuth mints a scoped key", value: "browser" },
+      { label: "Headless \u{2014} OpenRouter shows a code you paste here", value: "headless" },
+      { label: "Paste an API key (stored locally, mode 600)", value: "key" }
+    ],
+    _ => cardPicks(pick)
+  }
+}
+
+function loginsPickOptions(pick: string): PickOption[] {
+  let out = familyPickOptions(pick)
+  for (const row of loginFamilyRows.signInRowsInto(pick)) {
+    out.push({ label: row.label, value: row.value })
+  }
+  return out
+}
+
+function pickBody(pick: string): string {
+  return match (pick) {
+    "xai" => "Sign in with your Grok account (SuperGrok / X Premium) or paste an API key. xAI decides subscription eligibility; consent may say Grok Build.",
+    "nous" => "Sign in with your Nous Portal account in the browser, or paste an API key. Either one bills the Portal credits or subscription behind it.",
+    "orcarouter" => "Sign in with your OrcaRouter account in the browser, or paste an API key. Requests bill OrcaRouter credits.",
+    "devin" => "Sign in with your Devin account in the browser, or paste an API key. Turns draw your Devin plan.",
+    "meta" => "Sign in with Meta for a Muse Code subscription (device code in your browser), or paste a pay-as-you-go Model API key.",
+    "anthropic" => "One Anthropic family, two credentials: the Claude subscription signs in with the browser; an API key bills usage-based.",
+    "openai" => "One OpenAI family, two credentials: the ChatGPT subscription signs in with the browser (d on the wait switches to a device code); an API key bills usage-based.",
+    "zai" => "Z.AI signs in with API keys only. Which key is this? A GLM Coding Plan key is valid on the Coding Plan base and refused on the general one, so the answer picks the base.",
+    "moonshot" => "A Kimi account signs in with a device code and runs on its plan; a Moonshot platform key bills usage-based. Either one lights the Kimi rows in /model.",
+    "huggingface" => "One Hub token reaches every open model on Inference Providers (monthly credits first, then pay-as-you-go at provider rates).",
+    "kimi-region" => "The choice picks the sign-in host and the base your turns ride; it is remembered with the login.",
+    "openrouter" => "One credential unlocks OpenRouter's whole multi-model catalogue (credits-billed).",
+    _ => loginFamilyRows.cardOf(pick)?.pickIntro ?? ""
+  }
+}
+
+function loginsPickPaneLines(pick: string): string[] {
+  const body = pickBody(pick)
+  let lines = body != "" ? BootHealthScreen.wrapPlain(body, loginsFacts.DETAIL_W) : []
+  if (pick != "kimi-region" && pick != "anthropic" && pick != "devin") {
+    lines = [...lines, ...loginsAnthropicLines.wrapClauses(loginFamilyRows.keyPageLine(pick), loginsFacts.DETAIL_W)]
+  }
+  lines.push("")
+  lines.push(pick == "kimi-region" ? "esc \u{2014} back to the Kimi choice" : "esc \u{2014} back to the roster")
+  return lines
+}
+
+function keyLegTitle(leg: string): string {
+  return match (leg) {
+    "anthropic-key" => "Anthropic API key",
+    "anthropic-workspace" => "Anthropic workspace ID",
+    "openai-key" => "OpenAI API key",
+    "zai-general" => zaiLogin.zaiPlanLabel("general"),
+    "zai-coding" => zaiLogin.zaiPlanLabel("coding"),
+    "meta" => "Meta Model API key",
+    "nous" => "Nous Portal API key",
+    "deepseek" => "DeepSeek API key",
+    "xai" => "xAI API key",
+    "xai-management" => "xAI management key (optional)",
+    "moonshot-key" => "Moonshot API key",
+    "hf-token" => "Hugging Face token",
+    "openrouter-key" => "OpenRouter API key",
+    "gemini-key" => "Gemini API key",
+    "mistral" => "Mistral API key",
+    "mistral-admin" => "Mistral Admin API key (optional)",
+    "groq" => "Groq API key",
+    "melious" => "Melious AI API key",
+    "orcarouter" => "OrcaRouter API key",
+    "cerebras" => "Cerebras API key",
+    "devin-key" => "Devin API key",
+    "bedrock" => "Amazon Bedrock API key",
+    "fireworks" => "Fireworks API key",
+    "qwen" => "QwenCloud or Model Studio API key",
+    "zen" => "OpenCode Zen API key",
+    "minimax" => "MiniMax API key",
+    "together" => "Together AI API key",
+    "cohere" => "Cohere API key",
+    _ => `${leg.slice(7)} endpoint API key`
+  }
+}
+
+function keyLegStoreLine(leg: string): string uses shell {
+  if (leg == "bedrock") {
+    return bedrockLogin.bedrockKeyStoreLine()
+  }
+  if (leg.startsWith("compat/")) {
+    const env = catch compatAccounts.compatKeyEnvName(leg.slice(7))
+    return `Stored for ${leg.slice(7)} only (auth-scoped, mode 600); ${env.ok ? env.value : ""} wins over the store.`
+  }
+  return match (leg) {
+    "anthropic-key" => "Paste your Anthropic API key",
+    "anthropic-workspace" => ANTHROPIC_WORKSPACE_PROMPT,
+    "openai-key" => "Stored auth-scoped (mode 600), never logged; OPENAI_API_KEY wins over the store.",
+    "zai-general" | "zai-coding" => "Stored auth-scoped (mode 600), never logged; ZAI_API_KEY wins over the store.",
+    "meta" => "Stored auth-scoped (mode 600); MODEL_API_KEY, then META_API_KEY, wins. Pay-as-you-go; Sign in with Meta connects a Muse Code plan.",
+    "nous" => "Stored auth-scoped (mode 600), never logged; NOUS_API_KEY wins over the store. Bills the Portal credits or subscription behind the key.",
+    "deepseek" => "Proven on the balance endpoint first; stored auth-scoped (mode 600); DEEPSEEK_API_KEY wins.",
+    "xai" => "Stored auth-scoped (mode 600); XAI_API_KEY wins. An optional management key follows for /usage.",
+    "xai-management" => "Stored auth-scoped (mode 600); XAI_MANAGEMENT_API_KEY wins.",
+    "moonshot-key" => "Proven on the balance endpoint first; stored auth-scoped (mode 600); MOONSHOT_API_KEY wins; a Kimi sign-in outranks it.",
+    "hf-token" => "Proven through whoami first; stored auth-scoped (mode 600); HF_TOKEN wins over the store.",
+    "openrouter-key" => "Stored auth-scoped (mode 600), never logged; OPENROUTER_API_KEY wins over the store.",
+    "gemini-key" => "Stored auth-scoped (mode 600), never logged; GOOGLE_API_KEY / GEMINI_API_KEY win over the store.",
+    "mistral" => "Proven on the model list first; stored auth-scoped (mode 600); MISTRAL_API_KEY wins. An optional Admin API key follows for /usage.",
+    "mistral-admin" => "Stored auth-scoped (mode 600); MISTRAL_ADMIN_API_KEY wins. Enterprise plans issue it at admin.mistral.ai.",
+    "groq" => "Checked on the model list first; stored auth-scoped (mode 600); GROQ_API_KEY wins. Text models only.",
+    "melious" => "MELIOUS_API_KEY wins over a stored key.",
+    "orcarouter" => "Requests bill OrcaRouter credits. ORCAROUTER_API_KEY wins over the stored key.",
+    "cerebras" => "Checked on the model list first; stored auth-scoped (mode 600); CEREBRAS_API_KEY wins. Text models only.",
+    "devin-key" => `Checked on the model list first; stored auth-scoped (mode 600); ${DEVIN_ENV_KEY} wins.`,
+    "fireworks" => "Checked on the model list first; stored auth-scoped (mode 600); FIREWORKS_API_KEY wins. Text models only.",
+    "qwen" => `${QWEN_KEY_KINDS_SHORT}, text models only, bound to its endpoint; stored auth-scoped (mode 600); DASHSCOPE_API_KEY wins.`,
+    "zen" => "Checked on the usage endpoint first; stored auth-scoped (mode 600); OPENCODE_API_KEY wins. One key, every model the gateway lists.",
+    "minimax" => "Proven on the model list first; stored auth-scoped (mode 600); MINIMAX_API_KEY wins. An M Plan key shows its windows in /usage.",
+    "together" => "Proven on the model list first; stored auth-scoped (mode 600); TOGETHER_API_KEY wins. One key, every chat model the gateway lists.",
+    _ => "Proven on the model list first; stored auth-scoped (mode 600); COHERE_API_KEY wins."
+  }
+}
+
+type GuardOpts = { stores: string, looksLike: string | null }
+
+function keyLegGuardOpts(leg: string): GuardOpts {
+  if (leg.startsWith("compat/")) {
+    return { stores: `the key for endpoint ${leg.slice(7)}`, looksLike: null }
+  }
+  return match (leg) {
+    "anthropic-key" => { stores: "an Anthropic API key", looksLike: null },
+    "anthropic-workspace" => { stores: "an Anthropic workspace ID", looksLike: null },
+    "openai-key" => { stores: "an OpenAI key. Anthropic usage-based billing signs in through the Anthropic row, under Usage-based billing, instead", looksLike: null },
+    "zai-general" => { stores: `a ${zaiLogin.zaiPlanLabel("general")}`, looksLike: null },
+    "zai-coding" => { stores: `a ${zaiLogin.zaiPlanLabel("coding")}`, looksLike: null },
+    "meta" => { stores: "a Meta Model API key", looksLike: null },
+    "nous" => { stores: "a Nous Portal API key", looksLike: null },
+    "deepseek" => { stores: "a DeepSeek API key", looksLike: null },
+    "xai" => { stores: "an xAI API key", looksLike: null },
+    "xai-management" => { stores: "an xAI management key", looksLike: null },
+    "moonshot-key" => { stores: "a Moonshot platform key", looksLike: null },
+    "hf-token" => { stores: "a Hugging Face token (hf_\u{2026})", looksLike: "a token" },
+    "openrouter-key" => { stores: "an OpenRouter key (sk-or-\u{2026})", looksLike: null },
+    "gemini-key" => { stores: "a Google Gemini key (AIza\u{2026})", looksLike: null },
+    "mistral" => { stores: "a Mistral API key", looksLike: null },
+    "mistral-admin" => { stores: "a Mistral Admin API key", looksLike: null },
+    "groq" => { stores: "a Groq API key", looksLike: null },
+    "melious" => { stores: "a Melious AI API key", looksLike: null },
+    "orcarouter" => { stores: "an OrcaRouter API key", looksLike: null },
+    "cerebras" => { stores: "a Cerebras API key", looksLike: null },
+    "devin-key" => { stores: "a Devin API key", looksLike: null },
+    "bedrock" => { stores: "an Amazon Bedrock API key", looksLike: null },
+    "fireworks" => { stores: "a Fireworks API key", looksLike: null },
+    "qwen" => { stores: "a QwenCloud or Model Studio API key", looksLike: null },
+    "zen" => { stores: "an OpenCode Zen API key (sk-\u{2026})", looksLike: null },
+    "minimax" => { stores: "a MiniMax API key", looksLike: null },
+    "together" => { stores: "a Together AI API key", looksLike: null },
+    _ => { stores: "a Cohere API key", looksLike: null }
+  }
+}
+
+function keyPageIdOfLeg(leg: string): string | null {
+  return match (leg) {
+    "openai-key" => "openai",
+    "zai-general" | "zai-coding" => "zai",
+    "moonshot-key" => "moonshot",
+    "hf-token" => "huggingface",
+    "openrouter-key" => "openrouter",
+    "deepseek" | "xai" | "xai-management" | "meta" | "mistral" | "mistral-admin" | "nous" | "zen" | "minimax" | "together" | "cohere" | "groq" | "melious" | "orcarouter" | "cerebras" | "fireworks" | "qwen" | "bedrock" => leg,
+    _ => null
+  }
+}
+
+function keyPromptPaneLines(leg: string, note: string | null, draftLen: int, storing: bool, page: string): string[] uses shell {
+  let lines: string[] = [keyLegTitle(leg)]
+  const pageId = keyPageIdOfLeg(leg)
+  if (pageId != null && page != "" && note == null) {
+    const kp = keyPage.keyPageOf(pageId)
+    lines = [...lines, ...loginsAnthropicLines.wrapClauses(page == "opened" ? kp.opened : kp.asked, loginsFacts.DETAIL_W)]
+  }
+  lines = [...lines, ...BootHealthScreen.wrapPlain(keyLegStoreLine(leg), loginsFacts.DETAIL_W)]
+  lines.push(loginsAnthropicLines.maskedDraftLine(draftLen).split("code:").join(leg == "anthropic-workspace" ? "workspace:" : "key:"))
+  if (note != null) {
+    lines.push("")
+    lines = [...lines, ...BootHealthScreen.wrapPlain(note, loginsFacts.DETAIL_W)]
+  }
+  lines.push(storing ? "checking the key\u{2026}" : leg == "xai-management" || leg == "mistral-admin" ? "\u{21b5} stores \u{b7} empty/esc skips; API key stays" : leg == "xai" ? "\u{21b5} stores \u{b7} empty keeps existing \u{b7} esc back" : "\u{21b5} stores it \u{b7} esc back")
+  return lines
+}

@@ -1,0 +1,39 @@
+function legFamily(leg: string): string {
+  return match (leg) {
+    "anthropic-key" | "anthropic-workspace" => "anthropic",
+    "openai-key" => "openai",
+    "zai-general" | "zai-coding" => "zai",
+    "moonshot-key" => "moonshot",
+    "hf-token" => "huggingface",
+    "openrouter-key" => "openrouter",
+    "gemini-key" => "gemini",
+    "devin-key" => "devin",
+    "xai-management" => "xai",
+    "mistral-admin" => "mistral",
+    _ => leg
+  }
+}
+
+function storeKey(leg: string, value: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const family = legFamily(leg)
+  const card = loginFamilyRows.cardOf(family)
+  const store = card?.store
+  const storePlan = card?.storePlan
+  if (store != null) {
+    const done = catch store(value)
+    return done.ok ? done.value : { ok: false, stored: false, receipt: "the key could not be checked here \u{2014} try again" }
+  }
+  if (storePlan != null) {
+    const done = catch storePlan(value, leg == "zai-coding" ? "coding" : "general")
+    return done.ok ? done.value : { ok: false, stored: false, receipt: "the key could not be checked here \u{2014} try again" }
+  }
+  const id = route.login(family) ?? family
+  SignInFlow.hostRun(id, family, "key")
+  const status = signin.keep(id, value)
+  const said = SignInFlow.shot().lines
+  SignInFlow.ended(status, loginCommand.states(), loginCommand.slots())
+  if (status != 0) {
+    return { ok: false, stored: false, receipt: said.length > 0 ? said[said.length - 1] : "the key was not stored" }
+  }
+  return { ok: true, stored: true, receipt: id == "openai" ? loginCommand.OPENAI_KEY_RECEIPT : loginCommand.loginSuccessReceipt("") }
+}

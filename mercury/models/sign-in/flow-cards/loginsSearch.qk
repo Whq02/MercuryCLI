@@ -1,0 +1,98 @@
+type LoginsSearch = { filter: string, filterFocus: bool, kept: string }
+
+type LegendPart = { text: string, show: bool, drop: int }
+
+type LegendFace = { action: string, keys: string[], exit: string, paged: bool, width: int | null }
+
+const LOGINS_PICK_HINT = "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} select \u{b7} esc back \u{b7} click outside closes"
+
+function idle(): LoginsSearch {
+  return { filter: "", filterFocus: false, kept: "" }
+}
+
+function loginsSearchPlaceholder(focused: bool): string {
+  return focused ? modelPickerGroups.MODEL_PICKER_SEARCH_PLACEHOLDER : modelPickerGroups.MODEL_PICKER_FILTER_PLACEHOLDER
+}
+
+function loginsSearchCount(search: LoginsSearch, shown: int, total: int): string | null {
+  return search.filter.trim() == "" ? null : modelPickerGroups.matchWords(shown, total)
+}
+
+function loginsSearchLegend(search: LoginsSearch, face: LegendFace): string {
+  const focused = search.filterFocus
+  let parts: LegendPart[] = [
+    { text: "pgup/pgdn page", show: face.paged, drop: 5 },
+    { text: modelPickerFooter.SEARCH_TYPING, show: focused, drop: 0 },
+    { text: face.action, show: true, drop: 1 }
+  ]
+  for (const text of face.keys) {
+    parts.push({ text, show: !focused, drop: 3 })
+  }
+  parts.push({ text: focused ? modelPickerFooter.SEARCH_TO_ROWS : modelPickerFooter.SEARCH_TO_SEARCH, show: true, drop: focused ? 2 : 4 })
+  const tail = search.filter.trim() == "" ? face.exit : modelPickerFooter.SEARCH_CLEARS
+  let shown = parts.filter(part => part.show)
+  const line = (kept: LegendPart[]): string => [modelPickerFooter.SEARCH_SELECT, ...kept.map(part => part.text), tail].join(" \u{b7} ")
+  const width = face.width
+  while (width != null && splashCore.jsLength(line(shown)) > width && shown.length > 0) {
+    let victim = 0
+    for (let k = 0; k < shown.length; k += 1) {
+      if (shown[k].drop > shown[victim].drop) {
+        victim = k
+      }
+    }
+    let kept: LegendPart[] = []
+    for (let k = 0; k < shown.length; k += 1) {
+      if (k != victim) {
+        kept.push(shown[k])
+      }
+    }
+    shown = kept
+  }
+  return line(shown)
+}
+
+function firstRunLoginsLegend(search: LoginsSearch): string {
+  return loginsSearchLegend(search, { action: "\u{21b5} choose", keys: ["s skip"], exit: "esc back", paged: false, width: null })
+}
+
+function setFilterText(mut search: LoginsSearch, text: string, focused: string) {
+  search.kept = focused
+  search.filter = text
+}
+
+function onKey(mut search: LoginsSearch, key: keys.Key, rowKey: bool, focused: string): bool {
+  const axis = navSemantics.decodeNavKey(key, { ...navSemantics.vertical(false), tabFocus: true })
+  if (axis == "cancel" && search.filter != "") {
+    setFilterText(search, "", focused)
+    return true
+  }
+  if (axis == "focusNext" || axis == "focusPrevious") {
+    search.filterFocus = !search.filterFocus
+    return true
+  }
+  if (rowKey && !search.filterFocus) {
+    return false
+  }
+  const input = key.name == "text" || key.name == "paste" ? key.text : ""
+  if (search.filterFocus) {
+    if (key.name == "backspace" || key.name == "delete") {
+      setFilterText(search, search.filter.slice(0, grapheme.previous(search.filter, search.filter.length)), focused)
+      return true
+    }
+    if (input.length > 0 && !key.ctrl && !key.alt) {
+      setFilterText(search, search.filter + input, focused)
+      return true
+    }
+    return false
+  }
+  if (input == "/" && !key.ctrl && !key.alt) {
+    search.filterFocus = true
+    return true
+  }
+  if (modelPickerGroups.isSearchCharacter(key)) {
+    search.filterFocus = true
+    setFilterText(search, search.filter + input, focused)
+    return true
+  }
+  return false
+}

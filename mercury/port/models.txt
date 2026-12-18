@@ -160,7 +160,7 @@ src/models/hosts/xiaomi-token-plan-sgp.ts -> mercury/models/hosts/keyHost.qk (fo
 src/models/hosts/zenmux.ts -> mercury/models/hosts/keyHost.qk (folded)
 src/models/hosts/zhipu-coding-plan.ts -> mercury/models/hosts/keyHost.qk (folded)
 src/models/sign-in/flow-cards/loginFamilyRows.ts -> mercury/models/sign-in/flow-cards/loginFamilyRows.qk
-src/models/sign-in/flow-cards/loginsSearch.ts -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded)
+src/models/sign-in/flow-cards/loginsSearch.ts -> mercury/models/sign-in/flow-cards/loginsSearch.qk (the chat card's own search stays folded in SignInFlow.qk)
 src/models/facts/loginWords.ts -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
 src/models/sign-in/slot/list.ts -> mercury/models/sign-in/slot/signInList.qk
 src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/signInList.qk (folded)
@@ -183,7 +183,7 @@ src/models/roads/cerebras/CerebrasConnect.tsx -> mercury/models/sign-in/flow-car
 src/models/roads/fireworks/FireworksConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
 src/models/sign-in/flow-cards/TogetherConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
 src/models/sign-in/flow-cards/CohereConnect.tsx -> mercury/models/sign-in/flow-cards/loginCards.qk (folded)
-src/models/sign-in/flow-cards/keyPage.ts -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded)
+src/models/sign-in/flow-cards/keyPage.ts -> mercury/models/sign-in/flow-cards/keyPage.qk (the chat card's key page stays folded in SignInFlow.qk)
 src/models/wallet/wallet.ts -> mercury/models/wallet/wallet.qk
 src/models/wallet/identityWords.ts -> mercury/models/wallet/identityWords.qk
 src/models/sign-in/accounts/sessionSignIn.ts -> mercury/models/sign-in/accounts/sessionSignIn.qk

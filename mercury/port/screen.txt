@@ -256,7 +256,6 @@ src/screen/settings/usage/lines.tsx -> mercury/screen/settings/usage/usageLines.
 src/screen/settings/usage/plan.ts -> mercury/screen/settings/usage/usagePlan.qk
 src/screen/settings/usage/sections.tsx -> mercury/screen/settings/usage/usageSections.qk
 src/screen/widgets/theme.ts -> mercury/screen/widgets/widgetsTheme.qk
-src/screen/widgets/faces/keyPasteGuards.ts -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded)
 src/screen/tool-views/read.tsx -> mercury/screen/tool-views/toolViewsRead.qk
 src/screen/tool-views/grep.tsx -> mercury/screen/tool-views/toolViewsGrep.qk
 src/screen/tool-views/glob.tsx -> mercury/screen/tool-views/toolViewsGlob.qk
@@ -607,3 +606,15 @@ src/screen/concourse/RowPickModal.tsx -> mercury/screen/concourse/RowPickModal.q
 src/screen/chat/useChatAsks.tsx -> mercury/screen/chat/useChatAsks.qk (the ask queue, its card in place of the composer, a local ask's wait and a daemon session's asks; the permission-focus refusal and the interview card not yet)
 src/screen/rewind-picker/preview.ts -> mercury/screen/rewind-picker/rewindPreview.qk
 src/screen/rewind-picker/stats.ts -> mercury/screen/rewind-picker/rewindStats.qk
+src/screen/boot-face/BootLoginsScreen.tsx -> mercury/screen/boot-face/BootLoginsScreen.qk (the roster, search, s switch slot, family picks, key legs and the sign-ins ours runs: Claude subscription, ChatGPT subscription, OpenRouter browser, Grok device; the rest name what they wait for on their row)
+src/screen/boot-face/logins/facts.ts -> mercury/screen/boot-face/logins/loginsFacts.qk (a family's presence is modelRegistry.buildProviderSnapshot's row; the Anthropic switch reads a signed-in subscription slot beside a key slot)
+src/screen/boot-face/logins/menuModel.ts -> mercury/screen/boot-face/logins/loginsMenuModel.qk (loginsFlowPaneOf folded into BootLoginsScreen)
+src/screen/boot-face/logins/pickLines.ts -> mercury/screen/boot-face/logins/loginsPickLines.qk (Gemini's and Meta's live connect rows wait for models/sign-in/gemini-connect/geminiConnectGuide.ts and models/roads/meta/metaLogin.ts; their card rows stand in the list meanwhile)
+src/screen/boot-face/logins/flowLines.ts -> mercury/screen/boot-face/logins/loginsFlowLines.qk (pick, key, receipt, and a run pane fed by SignInFlow's lines; the device, handles, OpenAI device, Gemini client, endpoint, host and slot-card panes wait for their runs)
+src/screen/boot-face/logins/anthropicLines.ts -> mercury/screen/boot-face/logins/loginsAnthropicLines.qk (the Anthropic sign-in model's pane waits for screen/widgets/faces/anthropicLoginModel.ts)
+src/screen/boot-face/logins/keyLegs.ts -> mercury/screen/boot-face/logins/loginsKeyLegs.qk (stores through the family card's store or signin.keep; the Anthropic workspace leg and the optional xAI management and Mistral Admin legs wait for their stores)
+src/screen/boot-face/logins/picks.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded)
+src/screen/boot-face/logins/context.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded: the Logins record)
+src/screen/boot-face/logins/flowKeys.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded: pick, key, run and receipt keys)
+src/screen/boot-face/logins/runs.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded: a run is loginCommand.begin hosted by SignInFlow; device and handles runs wait for their roads)
+src/screen/widgets/faces/keyPasteGuards.ts -> mercury/screen/widgets/faces/keyPasteGuards.qk (the chat card's guard stays folded in SignInFlow.qk)

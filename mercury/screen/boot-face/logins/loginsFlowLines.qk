@@ -1,0 +1,110 @@
+type OpenFlow = { kind: "pick" | "key" | "receipt" | "run", pick: string, leg: string, note: string | null, storing: bool, page: string, receipt: string, ok: bool, whole: bool, family: string }
+
+function blank(kind: "pick" | "key" | "receipt" | "run"): OpenFlow {
+  return { kind, pick: "", leg: "", note: null, storing: false, page: "", receipt: "", ok: false, whole: false, family: "" }
+}
+
+function pickFlow(pick: string): OpenFlow {
+  return { ...blank("pick"), pick }
+}
+
+function keyFlow(leg: string, note: string | null, storing: bool, page: string): OpenFlow {
+  return { ...blank("key"), leg, note, storing, page }
+}
+
+function receiptFlow(receipt: string, ok: bool, whole: bool): OpenFlow {
+  return { ...blank("receipt"), receipt, ok, whole }
+}
+
+function runFlow(family: string): OpenFlow {
+  return { ...blank("run"), family }
+}
+
+function runPaneLines(shot: SignInFlow.Shot, draftLen: int, copied: bool): string[] {
+  let lines: string[] = []
+  for (const line of shot.lines) {
+    lines = [...lines, ...(line.startsWith("https://") || line.startsWith("http://") ? loginsAnthropicLines.wrapHard(line, loginsFacts.DETAIL_W) : BootHealthScreen.wrapPlain(line, loginsFacts.DETAIL_W))]
+  }
+  if (draftLen > 0) {
+    lines.push(loginsAnthropicLines.maskedDraftLine(draftLen))
+  }
+  lines.push(copied ? "copied to clipboard" : runCopy() ? "c copies the URL \u{b7} esc cancels" : "esc cancels the wait")
+  return lines
+}
+
+function runCopy(): bool {
+  return SignInFlow.offered() != ""
+}
+
+function loginsFlowPaneLines(flow: OpenFlow, draftLen: int, shot: SignInFlow.Shot, copied: bool): string[] uses shell {
+  return match (flow.kind) {
+    "pick" => loginsPickLines.loginsPickPaneLines(flow.pick),
+    "key" => loginsPickLines.keyPromptPaneLines(flow.leg, flow.note, draftLen, flow.storing, flow.page),
+    "run" => runPaneLines(shot, draftLen, copied),
+    _ => loginsAnthropicLines.receiptPaneLines(flow.receipt, flow.ok, false, flow.whole)
+  }
+}
+
+function loginsFlowLegendOf(flow: OpenFlow, draftLen: int): string {
+  return match (flow.kind) {
+    "pick" => "\u{2191}\u{2193} move \u{b7} \u{21b5} pick \u{b7} esc back",
+    "key" => flow.storing ? "checking\u{2026}" : flow.leg == "xai-management" || flow.leg == "mistral-admin" ? "\u{21b5} store key \u{b7} empty/esc skip" : "\u{21b5} store key \u{b7} esc back",
+    "run" => draftLen > 0 ? "\u{21b5} submit code \u{b7} esc cancel" : runCopy() ? "\u{21b5} submit code \u{b7} c copy url \u{b7} esc cancel" : "esc cancel",
+    _ => "\u{21b5} done"
+  }
+}
+
+function pickStatus(pick: string): string {
+  return match (pick) {
+    "xai" => "xAI \u{2014} Grok subscription or API key",
+    "nous" => "Nous Portal \u{2014} account sign-in or API key",
+    "orcarouter" => "OrcaRouter \u{2014} device-code sign-in or API key",
+    "meta" => "Meta \u{2014} Muse Code sign-in or API key",
+    "anthropic" => "Anthropic \u{2014} subscription or usage-based billing",
+    "openai" => "OpenAI \u{2014} subscription or key",
+    "zai" => "which Z.AI key is this?",
+    "moonshot" => "Kimi \u{2014} sign in or paste a key",
+    "huggingface" => "Hugging Face \u{2014} sign in or paste a token",
+    "kimi-region" => "which deployment holds your account?",
+    "openrouter" => "OpenRouter \u{2014} three doors",
+    "gemini" => "Gemini \u{2014} an API key or a Google account",
+    _ => "Devin \u{2014} browser sign-in or API key"
+  }
+}
+
+function loginsFlowStatusOf(flow: OpenFlow): string {
+  return match (flow.kind) {
+    "pick" => pickStatus(flow.pick),
+    "key" => flow.storing ? "checking the key" : `paste ${loginsPickLines.keyLegTitle(flow.leg)}`,
+    "run" => `waiting on the ${slotSwitch.familyDisplayName(flow.family)} sign-in`,
+    _ => flow.ok ? `connected \u{2014} ${loginsAnthropicLines.signedInStatusWayOut(false)}` : "not connected \u{2014} \u{21b5} returns to the roster"
+  }
+}
+
+function loginsFlowNoticeOf(flow: OpenFlow, draftLen: int, shot: SignInFlow.Shot, copied: bool): string | null uses shell {
+  if (flow.kind == "receipt" && flow.whole) {
+    return flow.receipt
+  }
+  if (flow.kind == "pick") {
+    return null
+  }
+  return loginsFlowPaneLines(flow, draftLen, shot, copied).filter(line => line != "").join(" ")
+}
+
+function pickGroupTitle(pick: string): string {
+  return match (pick) {
+    "anthropic" => "Anthropic",
+    "openai" => "OpenAI",
+    "zai" => "which key is this?",
+    "moonshot" => "Kimi (Moonshot)",
+    "huggingface" => "Hugging Face",
+    "openrouter" => "OpenRouter",
+    "gemini" => "Google Gemini",
+    "xai" => "xAI (Grok)",
+    "nous" => "Nous Portal",
+    "orcarouter" => "OrcaRouter",
+    "meta" => "Meta (Muse)",
+    "devin" => "Devin",
+    _ => "which deployment?"
+  }
+}

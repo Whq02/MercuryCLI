@@ -1,0 +1,437 @@
+const TICK = 80
+
+const IDLE = 500
+
+const RUNNING = 250
+
+const HELD = 30
+
+const PASTE = 1048576
+
+type Logins = {
+  core: splashCore.Core,
+  facts: loginsFacts.LoginsScreenFacts,
+  search: loginsSearch.LoginsSearch,
+  sel: int,
+  flow: loginsFlowLines.OpenFlow | null,
+  pickSel: int,
+  draft: string,
+  copied: bool,
+  notice: string | null,
+  hover: int,
+  entryAt: Map<int, int>,
+  began: int,
+  motion: bool,
+  info: int,
+  mainModel: string,
+  dirTail: string,
+  reader: keys.Reader,
+  previous: compositor.Frame,
+  fed: int,
+  depth: style.Depth,
+  ground: style.Style,
+  done: bool
+}
+
+function arms(l: Logins): loginsFacts.LoginsArm[] {
+  return loginsFacts.loginsSortedArms(l.facts).filter(arm => loginFamilyRows.loginRowMatches(arm.row, l.search.filter))
+}
+
+function focusedValue(l: Logins): string {
+  const shown = arms(l)
+  return l.sel >= 0 && l.sel < shown.length ? shown[l.sel].row.value : ""
+}
+
+function refreshFacts(mut l: Logins, now: int) uses files, shell, clock, secrets {
+  const kept = focusedValue(l)
+  l.facts = loginsFacts.collectLoginsScreenFacts(now)
+  const shown = arms(l)
+  for (let i = 0; i < shown.length; i += 1) {
+    if (shown[i].row.value == kept) {
+      l.sel = i
+    }
+  }
+  l.sel = max(0, min(shown.length - 1, l.sel))
+}
+
+function closeFlow(mut l: Logins) {
+  const flow = l.flow
+  if (flow != null && flow.kind == "run") {
+    SignInFlow.cancelRun()
+  }
+  l.flow = null
+  l.draft = ""
+  l.copied = false
+}
+
+function openPick(mut l: Logins, pick: string, cursor: int) {
+  l.flow = loginsFlowLines.pickFlow(pick)
+  l.pickSel = cursor
+}
+
+function showKeyLeg(mut l: Logins, leg: string) uses files, shell {
+  const pageId = loginsPickLines.keyPageIdOfLeg(leg)
+  l.flow = loginsFlowLines.keyFlow(leg, null, false, pageId != null ? "asked" : "")
+  if (pageId != null && keyPage.askKeyPage(pageId)) {
+    l.flow = loginsFlowLines.keyFlow(leg, null, false, "opened")
+  }
+}
+
+function gap(mut l: Logins, family: string, way: string) {
+  const label = loginsPickLines.loginsPickOptions(family).find(o => o.value == way)?.label ?? way
+  l.flow = loginsFlowLines.receiptFlow(`${label} \u{2014} ${SignInFlow.ported(family, way)}`, false, false)
+}
+
+function startRun(mut l: Logins, family: string, way: string) uses files, shell, screen, network, random, clock, secrets {
+  const waits = SignInFlow.ported(family, way)
+  if (waits != "") {
+    gap(l, family, way)
+    return
+  }
+  const id = route.login(family) ?? family
+  SignInFlow.hostRun(id, family, way)
+  loginCommand.begin(id, family, way, "", "")
+  l.flow = loginsFlowLines.runFlow(family)
+  l.draft = ""
+  l.copied = false
+}
+
+function openFlow(mut l: Logins, arm: loginsFacts.LoginsArm) uses files, shell, screen, network, random, clock, secrets {
+  l.draft = ""
+  l.notice = null
+  const value = arm.row.value
+  if (value == loginFamilyRows.ADD_ENDPOINT_ROW_VALUE) {
+    l.flow = loginsFlowLines.receiptFlow(`${loginFamilyRows.ADD_ENDPOINT_TITLE} \u{2014} not built yet \u{2014} waits for models/sign-in/flow-cards/compatCardWords.ts`, false, false)
+    return
+  }
+  const signIn = loginsFacts.offeredSignIn(value)
+  if (signIn != null) {
+    l.flow = loginsFlowLines.receiptFlow(`${signIn.label} \u{2014} not built yet \u{2014} waits for models/sign-in/slot/card.ts`, false, false)
+    return
+  }
+  if (value.startsWith("compat/")) {
+    showKeyLeg(l, value)
+    return
+  }
+  match (value) {
+    "anthropic" | "zai" | "meta" | "nous" | "orcarouter" | "xai" | "moonshot" | "huggingface" | "openai" | "openrouter" | "devin" | "gemini" => openPick(l, value, 0),
+    _ => showKeyLeg(l, value)
+  }
+}
+
+function resolvePick(mut l: Logins, pick: string, value: string) uses files, shell, screen, network, random, clock, secrets {
+  l.draft = ""
+  if (loginsFacts.offeredSignIn(value) != null) {
+    l.flow = loginsFlowLines.receiptFlow(`${loginsFacts.offeredSignIn(value)?.label ?? value} \u{2014} not built yet \u{2014} waits for models/sign-in/slot/card.ts`, false, false)
+    return
+  }
+  if (pick == "zai") {
+    showKeyLeg(l, value == "coding" ? "zai-coding" : "zai-general")
+    return
+  }
+  if (pick == "moonshot" && value != "key") {
+    openPick(l, "kimi-region", 0)
+    return
+  }
+  if (pick == "kimi-region") {
+    startRun(l, "moonshot", "device")
+    return
+  }
+  const keyed = pick == "huggingface" ? value == "token" : value == "key"
+  if (!keyed) {
+    startRun(l, pick, value)
+    return
+  }
+  showKeyLeg(l, match (pick) {
+    "anthropic" => "anthropic-key",
+    "devin" => "devin-key",
+    "openai" => "openai-key",
+    "moonshot" => "moonshot-key",
+    "huggingface" => "hf-token",
+    "openrouter" => "openrouter-key",
+    "gemini" => "gemini-key",
+    _ => pick
+  })
+}
+
+function keyEscape(mut l: Logins, leg: string) {
+  l.draft = ""
+  match (leg) {
+    "anthropic-key" | "anthropic-workspace" => openPick(l, "anthropic", 0),
+    "openai-key" => openPick(l, "openai", 0),
+    "zai-general" | "zai-coding" => openPick(l, "zai", 0),
+    "moonshot-key" => openPick(l, "moonshot", 0),
+    "hf-token" => openPick(l, "huggingface", 0),
+    "openrouter-key" => openPick(l, "openrouter", 0),
+    "devin-key" => openPick(l, "devin", 0),
+    "gemini-key" => openPick(l, "gemini", 0),
+    "meta" => openPick(l, "meta", 0),
+    _ => closeFlow(l)
+  }
+}
+
+function submitKey(mut l: Logins, leg: string, now: int) uses files, shell, screen, network, random, clock, secrets {
+  const flow = l.flow
+  const value = l.draft.trim()
+  if (value == "" || flow == null) {
+    return
+  }
+  const guard = loginsPickLines.keyLegGuardOpts(leg)
+  const refusal = keyPasteGuards.keyPasteGuardNote(value, guard.stores, guard.looksLike)
+  if (refusal != null) {
+    l.flow = { ...flow, note: refusal, storing: false }
+    return
+  }
+  l.flow = { ...flow, note: null, storing: true }
+  paint(l, clock.now())
+  const outcome = loginsKeyLegs.storeKey(leg, value)
+  if (!outcome.stored) {
+    l.flow = { ...flow, note: outcome.receipt, storing: false }
+    return
+  }
+  l.draft = ""
+  l.flow = loginsFlowLines.receiptFlow(outcome.receipt, outcome.ok, false)
+  refreshFacts(l, now)
+}
+
+function settleRun(mut l: Logins, now: int) uses files, shell, clock, secrets {
+  const flow = l.flow
+  if (flow == null || flow.kind != "run") {
+    return
+  }
+  const shot = SignInFlow.shot()
+  if (shot.running) {
+    return
+  }
+  const said = shot.receipt != "" ? shot.receipt : shot.lines.length > 0 ? shot.lines[shot.lines.length - 1] : ""
+  l.flow = loginsFlowLines.receiptFlow(said, shot.status == 0, false)
+  l.draft = ""
+  refreshFacts(l, now)
+}
+
+function pressFlow(mut l: Logins, flow: loginsFlowLines.OpenFlow, key: keys.Key, now: int) uses files, shell, screen, network, random, clock, secrets {
+  const typed = (key.name == "text" || key.name == "paste") && !key.ctrl && !key.alt ? key.text : ""
+  switch (flow.kind) {
+    case "pick":
+      const options = loginsPickLines.loginsPickOptions(flow.pick)
+      const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+      if (action == "cancel") {
+        if (flow.pick == "kimi-region") {
+          openPick(l, "moonshot", 0)
+        } else {
+          closeFlow(l)
+        }
+      } else if (action == "activate") {
+        if (l.pickSel < options.length) {
+          resolvePick(l, flow.pick, options[l.pickSel].value)
+        }
+      } else if (action != null) {
+        const target = navSemantics.applyNavMotion(action, l.pickSel, options.length, 1, options.length)
+        if (target != null) {
+          l.pickSel = target
+        }
+      }
+    case "key":
+      if (flow.storing) {
+        return
+      }
+      if (key.name == "escape") {
+        keyEscape(l, flow.leg)
+      } else if (key.name == "enter") {
+        submitKey(l, flow.leg, now)
+      } else if (key.name == "backspace" || key.name == "delete") {
+        l.draft = l.draft.slice(0, grapheme.previous(l.draft, l.draft.length))
+      } else if (typed != "") {
+        l.draft += typed
+      }
+    case "run":
+      if (key.name == "escape") {
+        closeFlow(l)
+      } else if (key.name == "enter") {
+        if (l.draft.trim() != "") {
+          SignInFlow.pasteRun(l.draft.trim())
+          l.draft = ""
+        }
+      } else if (key.name == "backspace" || key.name == "delete") {
+        l.draft = l.draft.slice(0, grapheme.previous(l.draft, l.draft.length))
+      } else if (typed == "c" && l.draft == "" && SignInFlow.offered() != "") {
+        screen.write(osc.setClipboardWithReceipt(SignInFlow.offered(), files.system()).sequence)
+        l.copied = true
+      } else if (typed != "") {
+        l.draft += typed
+      }
+    case "receipt":
+      if (key.name == "enter" || key.name == "escape") {
+        closeFlow(l)
+        refreshFacts(l, now)
+      }
+  }
+}
+
+function press(mut l: Logins, key: keys.Key, now: int) uses files, shell, screen, network, random, clock, secrets {
+  const flow = l.flow
+  if (flow != null) {
+    if (key.mouse == null) {
+      pressFlow(l, flow, key, now)
+    } else if (flow.kind == "pick") {
+      const m = key.mouse
+      const index = m == null ? null : l.entryAt.get(m.row)
+      if (m != null && m.action == "press" && m.button == "left" && index != null) {
+        if (index == l.pickSel) {
+          pressFlow(l, flow, { name: "enter", text: "", ctrl: false, alt: false, shift: false }, now)
+        } else {
+          l.pickSel = index
+        }
+      }
+    }
+    return
+  }
+  const shown = arms(l)
+  const mouse = key.mouse
+  if (mouse != null) {
+    const index = l.entryAt.get(mouse.row)
+    l.hover = index ?? -1
+    if (mouse.action == "press" && mouse.button == "left" && index != null) {
+      if (index == l.sel && index < shown.length) {
+        openFlow(l, shown[index])
+      } else {
+        l.sel = index
+      }
+    }
+    return
+  }
+  const focused = l.sel >= 0 && l.sel < shown.length ? shown[l.sel] : null
+  const switchable = focused != null ? loginsFacts.loginsSwitchableFamily(focused, l.facts) : null
+  let search = l.search
+  const consumed = loginsSearch.onKey(search, key, key.name == "text" && key.text == "s" && switchable != null, focusedValue(l))
+  l.search = search
+  if (consumed) {
+    const after = arms(l)
+    l.sel = 0
+    for (let i = 0; i < after.length; i += 1) {
+      if (after[i].row.value == l.search.kept) {
+        l.sel = i
+      }
+    }
+    return
+  }
+  if (key.name == "text" && key.text == "s" && !key.ctrl && !key.alt && switchable != null) {
+    l.notice = slotSwitch.switchActiveSlot(switchable, null).receipt
+    refreshFacts(l, now)
+    return
+  }
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == "cancel") {
+    l.done = true
+  } else if (action == "activate") {
+    if (focused != null) {
+      openFlow(l, focused)
+    }
+  } else if (action != null) {
+    const target = navSemantics.applyNavMotion(action, l.sel, shown.length, 1, shown.length)
+    if (target != null) {
+      l.sel = target
+      l.notice = null
+    }
+  }
+}
+
+function paint(mut l: Logins, now: int) uses files, shell, screen {
+  const columns = screen.columns()
+  const rows = screen.rows()
+  if (columns < 1 || rows < 1) {
+    return
+  }
+  const glow = l.motion ? splashCore.glowPhaseAt(now - l.began, splashCore.WORD_W) : null
+  const environment = bootEnvironment.bootEnvironment(l.mainModel, processState.getOriginalCwd(), l.dirTail)
+  const data = loginsMenuModel.loginsMenuModelOf(l.facts, l.sel, environment, glow, l.notice, l.flow, l.pickSel, splashCore.jsLength(l.draft), SignInFlow.shot(), l.copied, l.search, columns - 4)
+  const menu = splashCore.composeBootMenu(l.core, columns, rows, data)
+  const placed = splashCore.placeBlock(menu.lines, rows)
+  let entryAt: Map<int, int> = new Map()
+  for (const e of menu.entryLines) {
+    entryAt.set(e.line + placed.top, e.entry)
+  }
+  l.entryAt = entryAt
+  let lines: string[] = []
+  for (let i = 0; i < rows; i += 1) {
+    lines.push(i < placed.placed.length ? placed.placed[i] : "")
+  }
+  const next = compositor.frame(lines, columns, rows, -1, 0, l.ground, l.depth)
+  const changed = compositor.draw(l.previous, next)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  l.previous = next
+}
+
+function BootLoginsScreen(core: splashCore.Core, motion: bool, family: string, dirTail: string): bool uses files, shell, screen, network, clock, random, secrets {
+  const now = clock.now()
+  const tokens = useMercuryTokens.tokens()
+  const depth = compositor.depth()
+  let l: Logins = {
+    core,
+    facts: loginsFacts.collectLoginsScreenFacts(now),
+    search: loginsSearch.idle(),
+    sel: 0,
+    flow: null,
+    pickSel: 0,
+    draft: "",
+    copied: false,
+    notice: null,
+    hover: -1,
+    entryAt: new Map(),
+    began: now,
+    motion,
+    info: tokens.info,
+    mainModel: engineModel.getEngineModel(),
+    dirTail,
+    reader: keys.start(PASTE),
+    previous: compositor.start(),
+    fed: now,
+    depth,
+    ground: mercuryTokens.estateGroundBg(tokens, depth),
+    done: false
+  }
+  const focus = loginFamilyRows.loginFamilyFocusFor(family != "" ? family : l.facts.defaultFamily ?? "")
+  const shown = arms(l)
+  for (let i = 0; i < shown.length; i += 1) {
+    if (focus != "" && shown[i].row.value == focus) {
+      l.sel = i
+    }
+  }
+  paint(l, clock.now())
+  let signedIn = false
+  while (!l.done) {
+    const running = l.flow?.kind == "run"
+    const shimmering = l.motion && !splashCore.glowSettled(clock.now() - l.began)
+    const bytes = screen.keys(l.reader.pending != "" ? HELD : shimmering ? TICK : running ? RUNNING : IDLE)
+    if (bytes == null) {
+      break
+    }
+    let reader = l.reader
+    let found: keys.Key[] = []
+    if (bytes != "") {
+      found = keys.feed(reader, bytes)
+      l.fed = clock.now()
+    } else if (clock.now() - l.fed >= HELD) {
+      found = keys.flush(reader)
+    }
+    l.reader = reader
+    for (const key of found) {
+      press(l, key, clock.now())
+      if (l.done) {
+        break
+      }
+    }
+    settleRun(l, clock.now())
+    const flow = l.flow
+    if (flow != null && flow.kind == "receipt" && flow.ok) {
+      signedIn = true
+    }
+    if (!l.done) {
+      paint(l, clock.now())
+    }
+  }
+  closeFlow(l)
+  return signedIn
+}

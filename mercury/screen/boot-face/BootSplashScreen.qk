@@ -32,6 +32,7 @@ type Face = {
   liveCount: int,
   concourse: bool,
   menu: bool,
+  logins: bool,
   overChat: bool,
   landing: Landing | null
 }
@@ -192,13 +193,6 @@ function select(mut f: Face, target: int) {
   f.note = ""
 }
 
-function doorNote(door: string): string {
-  return match (door) {
-    "logins" => "Logins/Keys is not built yet \u{2014} waits for screen/boot-face/BootLoginsScreen.tsx",
-    _ => "Profiles is not built yet \u{2014} waits for screen/boot-face/BootProfilesScreen.tsx"
-  }
-}
-
 function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, screen {
   const outcome = rowActions.runRowOf(f.facts, row)
   switch (outcome.kind) {
@@ -214,8 +208,10 @@ function run(mut f: Face, row: rowActions.BootRow | null) uses files, shell, scr
         f.concourse = true
       } else if (outcome.door == "menu") {
         f.menu = true
+      } else if (outcome.door == "logins") {
+        f.logins = true
       } else {
-        f.note = doorNote(outcome.door)
+        f.note = "Profiles is not built yet \u{2014} waits for screen/boot-face/BootProfilesScreen.tsx"
       }
     case "none":
   }
@@ -312,6 +308,16 @@ function grounded(mut f: Face, dir: string): bool uses files, shell, screen {
   return true
 }
 
+function visitLogins(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
+  f.logins = false
+  BootLoginsScreen.BootLoginsScreen(f.basic ?? f.core, f.motion, "", BootSettingsScreen.gitTail(processState.getOriginalCwd()))
+  f.previous = compositor.start()
+  f.reader = keys.start(PASTE)
+  f.facts = bootCardFacts.scanBootFaceFacts(processState.getOriginalCwd(), processState.getSessionId(), clock.now())
+  f.chips = chipsOf(processState.getOriginalCwd())
+  f.began = clock.now()
+}
+
 function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
   f.concourse = false
   const landing = ConcourseScreen.ConcourseScreen(f.overChat)
@@ -368,6 +374,7 @@ function start(now: int, overChat: bool): Face uses files, shell, random, secret
     liveCount: queries.countLiveConcourseWorkers(),
     concourse: false,
     menu: false,
+    logins: false,
     overChat,
     landing: null
   }
@@ -421,12 +428,15 @@ function faceLoop(mut f: Face): Landing uses files, shell, screen, network, cloc
     f.reader = reader
     for (const key of found) {
       press(f, key, clock.now())
-      if (f.landing != null || f.concourse || f.menu) {
+      if (f.landing != null || f.concourse || f.menu || f.logins) {
         break
       }
     }
     if (f.menu) {
       visitMenu(f)
+    }
+    if (f.logins) {
+      visitLogins(f)
     }
     if (f.concourse) {
       visitConcourse(f)

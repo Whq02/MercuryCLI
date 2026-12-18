@@ -138,6 +138,22 @@ door function opened(focus: string, states: Map<string, string>, slots: Map<stri
   flow = { ...flow, level: "idle", name: "", id: "", filter: "", cursor, offset: 0, leg: 0, field: "", line: "", pending: "", note: "", changed: "", states, slots, armed: "", regionLine }
 }
 
+door function hostRun(id: string, name: string, way: string) {
+  flow = { ...flow, id, name, way, running: true, cancel: false, lines: [], offered: "", receipt: "", status: -1, line: "", next: "", changed: "" }
+}
+
+door function cancelRun() {
+  if (flow.running) {
+    flow = { ...flow, cancel: true, next: "" }
+  }
+}
+
+door function pasteRun(line: string) {
+  if (flow.running) {
+    flow.line = line
+  }
+}
+
 door function inScreen(): bool {
   return flow.running
 }

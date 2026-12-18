@@ -1,0 +1,15 @@
+function keyPasteGuardNote(raw: string, stores: string, looksLike: string | null): string | null {
+  const value = raw.trim()
+  if (value == "") {
+    return null
+  }
+  if (value.toLowerCase().startsWith("sk-ant-")) {
+    return `That is an Anthropic API key (sk-ant-\u{2026}) \u{2014} this step stores ${stores}.`
+  }
+  for (const c of [" ", "\t", "\n", "\r", "\u{b}", "\u{c}"]) {
+    if (value.includes(c)) {
+      return `That does not look like ${looksLike ?? "an API key"} (it contains whitespace).`
+    }
+  }
+  return null
+}
