@@ -115,3 +115,47 @@ function sizeGgufModel(model: ggufModels.GgufModel, folder: string, engine: llam
 function projectedToday(sizing: Sizing, model: ggufModels.GgufModel, asks: bool): localEngineProjection.LlamaProjection | null uses files, shell, network, clock, random {
   return asks ? readable(sizing, model, null) : null
 }
+
+type Stub = { model: ggufModels.GgufModel, folder: string }
+
+const HOLE_PROBE_BYTES = 67108864
+const HOLE_SLACK_BYTES = 1048576
+
+function clearStub(folder: string) uses files {
+  folders.remove(folder) catch {}
+}
+
+function holed(path: string, head: string, bytes: int): bool uses files, shell fails files.NotFound, files.Denied {
+  folders.make(paths.dirname(filesPath.style(), path))
+  files.write(path, head)
+  files.truncate(path, max(bytes, head.length))
+  return files.stat(path).blocks * 512 <= head.length + HOLE_SLACK_BYTES
+}
+
+function stubGgufModel(model: ggufModels.GgufModel, repo: string, revision: string, options: ggufModels.HubOptions): Stub | null uses files, shell, network {
+  const style = filesPath.style()
+  const folder = paths.join(style, paths.join(style, paths.join(style, envUtils.getMercuryHome() ?? "", "local-setup"), "stubs"), model.recipe.id)
+  try {
+    if (!holed(paths.join(filesPath.style(), folder, "hole"), "\u{0}", HOLE_PROBE_BYTES)) {
+      clearStub(folder)
+      return null
+    }
+    let names = ggufModels.ggufShardPaths(model.recipe.weightFile ?? "")
+    const mmproj = model.recipe.mmproj
+    if (mmproj != null && mmproj != "") {
+      names.push(mmproj)
+    }
+    for (const name of names) {
+      const read = ggufHeader.readGgufHeader(ggufHeader.hubFileUrl(options.base ?? "https://huggingface.co", repo, revision, name), options.token)
+      const bytes = model.recipe.weightManifest?.files?.find(row => row.path == name)?.size ?? null
+      if (!read.ok || bytes == null || !holed(paths.join(filesPath.style(), folder, name), read.raw, bytes)) {
+        clearStub(folder)
+        return null
+      }
+    }
+    return { model: { ...model, folder }, folder }
+  } catch (e: files.NotFound | files.Denied) {
+    clearStub(folder)
+    return null
+  }
+}
