@@ -412,7 +412,19 @@ function qualify(mut t: schema.Tree, mut b: schema.Table, node: int, module: str
     diag.reject(t, b, node, `write a type here: ${qualified} is not one`)
     return 0
   }
-  const made = t.nodes[decl].target == ALIAS ? qualify(t, b, node, bindings.moduleOf(t, decl), t.nodes[t.nodes[t.nodes[ast.typeDeclArms(t, decl)[0]].kids[1]].kids[0]].text) : id(t, b, qualified)
+  let made = 0
+  if (t.nodes[decl].target == ALIAS) {
+    const named = t.nodes[t.nodes[ast.typeDeclArms(t, decl)[0]].kids[1]].kids[0]
+    if (t.nodes[named].ty == VOID) {
+      diag.reject(t, b, node, `give ${qualified} a type that does not name itself`)
+      return 0
+    }
+    t.nodes[named].ty = VOID
+    made = qualify(t, b, node, bindings.moduleOf(t, decl), t.nodes[named].text)
+    t.nodes[named].ty = 0
+  } else {
+    made = id(t, b, qualified)
+  }
   return ast.typeDeclNullable(t, decl) ? t.nulls[made] : made
 }
 

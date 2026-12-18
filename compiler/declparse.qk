@@ -228,11 +228,7 @@ function typeDecl(mut t: schema.Tree): int {
 
 function aliased(t: schema.Tree, arm: int): bool {
   const fields = t.nodes[arm].kids
-  if (t.nodes[arm].tag != tag.ARM || fields.length != 2 || t.nodes[fields[0]].tok != t.nodes[arm].tok) {
-    return false
-  }
-  const kind = t.nodes[fields[0]].kids[0]
-  return t.nodes[kind].tag == tag.KIND_TYPE && t.nodes[kind].text == syntax.FUNCTION
+  return t.nodes[arm].tag == tag.ARM && fields.length == 2 && t.nodes[fields[0]].tok == t.nodes[arm].tok && t.nodes[t.nodes[fields[0]].kids[0]].tag == tag.KIND_TYPE
 }
 
 function generics(mut t: schema.Tree): int[] {
