@@ -645,8 +645,12 @@ function bracket(mut p: Parser): int[] fails BadPattern {
       const known = posix(p)
       if (known.length > 0) {
         levels[top].fixed = join(levels[top].fixed, known)
-      } else {
+      } else if ((p.flags & GREP) != 0) {
         opening(p, levels)
+      } else {
+        levels[top].loose.push(91)
+        levels[top].loose.push(91)
+        p.at += 1
       }
     } else if (c == "]") {
       p.at += 1
@@ -654,7 +658,7 @@ function bracket(mut p: Parser): int[] fails BadPattern {
       levels.pop()
       if (top == 0) return set
       levels[top - 1].fixed = join(levels[top - 1].fixed, set)
-    } else if (pair && (c == "&" || c == "-" || c == "~")) {
+    } else if (pair && (p.flags & GREP) != 0 && (c == "&" || c == "-" || c == "~")) {
       p.at += 2
       const set = collect(p, levels[top])
       levels[top].left = levels[top].op == "" ? set : combine(levels[top].left, levels[top].op, set)
@@ -690,7 +694,7 @@ function opening(mut p: Parser, mut levels: Level[]) fails BadPattern {
     p.at += 1
     space(p)
   }
-  if (p.at == first && p.at < p.pattern.length && p.pattern[p.at] == "]") {
+  if (p.at == first && (p.flags & GREP) != 0 && p.at < p.pattern.length && p.pattern[p.at] == "]") {
     level.loose.push(93)
     level.loose.push(93)
     p.at += 1
