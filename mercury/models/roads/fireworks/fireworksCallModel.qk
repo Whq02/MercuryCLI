@@ -5,7 +5,7 @@ function buildFireworksExtras(args: compatWire.LaneExtrasArgs): Map<string, json
   if (asked != null) {
     requested = fireworksPins.fireworksWireEffort(args.wireModel, asked == "minimal" ? "low" : asked)
   }
-  const effort = !args.thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : requested != null && vocabulary.length > 0 ? modelEffort.nearestSupportedWireEffort(requested, vocabulary) : null
+  const effort = !args.thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : requested != null && vocabulary.length > 0 ? gptPins.nearestSupportedWireEffort(requested, vocabulary) : null
   let output: int | null = args.maxOutputTokensOverride
   if (output == null) {
     output = compatRoadCatalogue.outputMaxFor("fireworks", args.wireModel)

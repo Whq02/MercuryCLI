@@ -6,7 +6,7 @@ function buildMeliousExtras(args: compatWire.LaneExtrasArgs): Map<string, json.V
   if (!args.thinkingEnabled) {
     extras.set("reasoning_effort", "none")
   } else if (asked != null && vocabulary.length > 0) {
-    const effort = modelEffort.nearestSupportedWireEffort(asked, vocabulary)
+    const effort = gptPins.nearestSupportedWireEffort(asked, vocabulary)
     if (effort != null) {
       extras.set("reasoning_effort", effort)
     }

@@ -1,6 +1,6 @@
 function buildDeepseekExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
   const asked = args.effortValue
-  const effort = asked != null ? modelEffort.nearestSupportedWireEffort(asked, deepseekCatalogue.deepseekEfforts(args.wireModel)) : null
+  const effort = asked != null ? gptPins.nearestSupportedWireEffort(asked, deepseekCatalogue.deepseekEfforts(args.wireModel)) : null
   let thinking: Map<string, json.Value> = new Map()
   thinking.set("type", args.thinkingEnabled ? "enabled" : "disabled")
   let extras: Map<string, json.Value> = new Map()

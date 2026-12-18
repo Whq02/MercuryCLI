@@ -4,7 +4,7 @@ function buildZenExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value
   const asked = args.effortValue
   let effort: string | null = null
   if (vocabulary.length > 0) {
-    effort = !args.thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : asked != null ? modelEffort.nearestSupportedWireEffort(asked, vocabulary) : null
+    effort = !args.thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : asked != null ? gptPins.nearestSupportedWireEffort(asked, vocabulary) : null
   }
   let extras: Map<string, json.Value> = new Map()
   extras.set("stream_options", compatWire.includeUsage())

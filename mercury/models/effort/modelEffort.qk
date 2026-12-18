@@ -1,74 +1,90 @@
 const FIRST_PARTY_DEFAULT_LEVEL = "high"
+const EXTERNAL_DEFAULT_LABEL = "default"
 const NO_EFFORT_CONTROL_LABEL = "no effort control"
 const WIRE_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
-
-type EffortResolution = { supportsEffort: bool, selectable: string[], wire: string, label: string, adjustedFrom: string }
-
-function vocabulary(target: route.Target): string[] {
-  if (target.family == "local") {
-    return target.wire == "responses" ? effortLadder.EFFORT_LEVELS : []
-  }
-  const road = compatChatCallModel.road(target.family)
-  const efforts = road?.efforts
-  if (road != null) {
-    return efforts == null ? [] : efforts(target.model)
-  }
-  let words: string[] = []
-  for (const word of target.variant.split("+")) {
-    if (WIRE_EFFORTS.includes(word)) {
-      words.push(word)
-    }
-  }
-  return words
-}
-
-function selectableEffortLevels(target: route.Target): string[] {
-  const words = vocabulary(target)
-  return effortLadder.EFFORT_LEVELS.filter(level => words.includes(level))
-}
-
-function nearestSupportedWireEffort(requested: string, supported: string[]): string | null {
-  const want = WIRE_EFFORTS.indexOf(requested)
-  if (want < 0) {
-    return null
-  }
-  let best: string | null = null
-  let lowest: string | null = null
-  for (const level of WIRE_EFFORTS) {
-    if (supported.includes(level)) {
-      lowest = lowest ?? level
-      if (WIRE_EFFORTS.indexOf(level) <= want) {
-        best = level
-      }
-    }
-  }
-  return best ?? lowest
-}
-
-const LAUNCH_FAMILIES = [["opus-4-7", "xhigh"], ["opus-4-8", "high"], ["fable", "high"], ["mythos-5", "high"], ["sonnet-5", "high"], ["opus-5", "high"]]
 const GPT_MEDIUM = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]
 
-function getDefaultEffortForModel(target: route.Target): string {
-  const words = vocabulary(target)
-  if (words.length == 0) {
-    return ""
-  }
-  if (target.family == "openai") {
-    const stated = GPT_MEDIUM.includes(target.model) ? "medium" : target.model == "gpt-5.2" ? "none" : FIRST_PARTY_DEFAULT_LEVEL
-    return nearestSupportedWireEffort(stated, words) ?? ""
-  }
-  if (target.family != "anthropic") {
-    return ""
-  }
-  for (const family of LAUNCH_FAMILIES) {
-    if (target.model.includes(family[0])) {
-      return family[1]
-    }
-  }
-  return "medium"
+type EffortVocabularyView = { kind: "none" | "provider" | "ladder", vocabulary: string[], thinkingGated: bool, thinkingOffWire: string | null, steps: Map<string, string> }
+
+type EffortResolution = {
+  supportsEffort: bool,
+  selectable: string[],
+  requested: string,
+  requestedSource: "pinned" | "agent" | "env" | "env-suppressed" | "session" | "none",
+  wire: string,
+  label: string,
+  adjustedFrom: string,
+  suppressedBy?: "thinking-off",
+  flooredBy?: "thinking-off"
 }
 
+type EffortTruthContext = { thinkingEnabled?: bool, agent?: bool, pinned?: bool }
+
 type EffortEnvOverrideView = { state: "absent" | "deferred" | "level" | "ignored", raw: string, level: string, sentence: string }
+
+type WireRefused = { road: string, reprobeAfter: string }
+
+type FieldRejected = { server: string, field: string }
+
+type EffortAdjustedV1 = { model: string, name: string, asked: string, sent?: string, wireRefused?: WireRefused, fieldRejected?: FieldRejected }
+
+type SessionEffortFacts = { env: EffortEnvOverrideView, thinkingEnabled: bool, unpins: json.Value }
+
+type LaunchFamily = { substring: string, flag: string, launchDefault: string }
+
+type FamilyProbe = { display: string, probes: string[] }
+
+const LAUNCH_FAMILIES: LaunchFamily[] = [
+  { substring: "opus-4-7", flag: "opus47", launchDefault: "xhigh" },
+  { substring: "opus-4-8", flag: "opus48", launchDefault: "high" },
+  { substring: "fable-5-2", flag: "fable52", launchDefault: "high" },
+  { substring: "mythos-5-2", flag: "fable52", launchDefault: "high" },
+  { substring: "fable-5-1", flag: "fable51", launchDefault: "high" },
+  { substring: "mythos-5-1", flag: "fable51", launchDefault: "high" },
+  { substring: "fable", flag: "fable5", launchDefault: "high" },
+  { substring: "mythos-5", flag: "fable5", launchDefault: "high" },
+  { substring: "sonnet-5-5", flag: "sonnet55", launchDefault: "high" },
+  { substring: "sonnet-5", flag: "sonnet5", launchDefault: "high" },
+  { substring: "opus-5-5", flag: "opus55", launchDefault: "high" },
+  { substring: "opus-5", flag: "opus5", launchDefault: "high" }
+]
+
+const LAUNCH_FLAGS = ["opus47", "opus48", "fable5", "fable51", "fable52", "sonnet55", "sonnet5", "opus55", "opus5"]
+
+const FAMILY_PROBES: FamilyProbe[] = [
+  { display: "Opus 4.5+", probes: ["claude-opus-4-5"] },
+  { display: "Opus 4.7+", probes: ["claude-opus-4-7"] },
+  { display: "Sonnet 4.6+", probes: ["claude-sonnet-4-6"] },
+  { display: "Sonnet 5", probes: ["claude-sonnet-5"] },
+  { display: "Fable", probes: ["claude-fable-5", "claude-fable-5-1", "claude-fable-5-2"] },
+  { display: "GPT", probes: ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"] }
+]
+
+let noted: SessionEffortFacts | null = null
+
+door function sessionEffortFacts(): SessionEffortFacts {
+  return noted ?? { env: { state: "absent", raw: "", level: "", sentence: "" }, thinkingEnabled: true, unpins: null }
+}
+
+door function keepSessionEffortFacts(facts: SessionEffortFacts) {
+  noted = facts
+}
+
+function noteSessionEffortFacts() uses files, shell {
+  keepSessionEffortFacts({ env: describeEffortEnvOverride(), thinkingEnabled: thinking.sessionThinkingEnabled(), unpins: globalConfig.getGlobalConfig().launchEffortUnpins ?? null })
+}
+
+function toPersistableEffort(v: string): string {
+  return effortLadder.isEffortLevel(v) ? v : ""
+}
+
+function getInitialEffortSetting(): string uses files, shell {
+  return toPersistableEffort(wirecore.text(wirecore.at(settings.getInitialSettings(), "engine"), "effort"))
+}
+
+function resolvePickerEffortPersistence(picked: string, modelDefault: string, priorPersisted: string, toggledInPicker: bool): string {
+  return priorPersisted != "" || toggledInPicker || picked != modelDefault ? picked : ""
+}
 
 function describeEffortEnvOverride(): EffortEnvOverrideView uses shell {
   const raw = flagRegistry.flagEnv("MERCURY_EFFORT_LEVEL")
@@ -94,30 +110,305 @@ function sessionEffort(stored: string, view: EffortEnvOverrideView): string {
   return view.state == "level" ? view.level : view.state == "deferred" ? "" : stored
 }
 
-function resolveEffortTruth(target: route.Target, requested: string): EffortResolution {
-  const words = vocabulary(target)
-  const selectable = selectableEffortLevels(target)
-  if (words.length == 0) {
-    return { supportsEffort: false, selectable, wire: "", label: NO_EFFORT_CONTROL_LABEL, adjustedFrom: requested }
+function wireWords(variant: string): string[] {
+  let words: string[] = []
+  for (const word of variant.split("+")) {
+    if (WIRE_EFFORTS.includes(word)) {
+      words.push(word)
+    }
   }
-  const base = requested == "" ? getDefaultEffortForModel(target) : requested
-  if (base == "") {
-    return { supportsEffort: true, selectable, wire: "", label: "default", adjustedFrom: "" }
-  }
-  const wire = nearestSupportedWireEffort(base, words) ?? ""
-  return { supportsEffort: true, selectable, wire, label: wire == "" ? "default" : wire, adjustedFrom: requested != "" && wire != requested ? requested : "" }
+  return words
 }
 
-function effortAdjustedReceiptLine(asked: string, name: string, sent: string): string {
-  return sent != "" ? `effort ${asked} is not served on ${name} today \u{2014} sent ${sent}` : `effort ${asked} is not served on ${name} today \u{2014} no effort key was sent (the model default applies)`
+function unserved(): EffortVocabularyView {
+  return { kind: "none", vocabulary: [], thinkingGated: false, thinkingOffWire: null, steps: new Map() }
 }
 
-function getEffortSuffix(target: route.Target, requested: string): string {
-  if (requested == "") {
+function effortVocabularyFor(target: route.Target): EffortVocabularyView {
+  if (target.family == "local") {
+    return target.wire == "responses" ? { kind: "provider", vocabulary: effortLadder.EFFORT_LEVELS, thinkingGated: false, thinkingOffWire: null, steps: new Map() } : unserved()
+  }
+  const road = compatChatCallModel.road(target.family)
+  if (road != null) {
+    const efforts = road.efforts
+    const vocabulary: string[] = efforts == null ? [] : efforts(target.model)
+    if (vocabulary.length == 0) {
+      return unserved()
+    }
+    const steps = road.effortSteps
+    const off = road.effortOff
+    return { kind: "provider", vocabulary, thinkingGated: off != null, thinkingOffWire: off == "floor" ? compatWire.thinkingOffWireEffort(vocabulary) : null, steps: steps == null ? new Map() : steps(target.model) }
+  }
+  const vocabulary = wireWords(target.variant)
+  if (vocabulary.length == 0) {
+    return unserved()
+  }
+  if (target.family == "anthropic") {
+    return { kind: "ladder", vocabulary: effortLadder.EFFORT_LEVELS.filter(level => vocabulary.includes(level)), thinkingGated: false, thinkingOffWire: null, steps: new Map() }
+  }
+  return { kind: "provider", vocabulary, thinkingGated: false, thinkingOffWire: null, steps: new Map() }
+}
+
+function modelSupportsEffort(target: route.Target): bool {
+  return effortVocabularyFor(target).kind != "none"
+}
+
+function modelOffersEffortLevel(target: route.Target, level: string): bool {
+  return effortVocabularyFor(target).vocabulary.includes(level)
+}
+
+function modelSupportsXHighEffort(modelId: string): bool {
+  const target = route.pick(modelId)
+  return target != null && modelOffersEffortLevel(target, "xhigh")
+}
+
+function gptListDefault(model: string): string | null {
+  return GPT_MEDIUM.includes(model) ? "medium" : model == "gpt-5.2" ? "none" : null
+}
+
+function unpinned(unpins: json.Value, flag: string): bool {
+  const value = wirecore.at(unpins, flag)
+  return value != null && value.kind == "bool" && value.bool
+}
+
+function allLaunchEffortUnpinned(): bool {
+  const unpins = sessionEffortFacts().unpins
+  return LAUNCH_FAMILIES.every(family => unpinned(unpins, family.flag))
+}
+
+function digit(text: string, at: int): bool {
+  return at < text.length && text[at] >= "0" && text[at] <= "9"
+}
+
+function launchFamilySpelling(model: string): string {
+  const lowered = builtInModelTable.familyDefaultsModel(model).toLowerCase()
+  for (let at = 0; at + 9 <= lowered.length; at += 1) {
+    if (lowered[at] != "-") {
+      continue
+    }
+    let run = 0
+    while (run < 8 && digit(lowered, at + 1 + run)) {
+      run += 1
+    }
+    if (run == 8 && !digit(lowered, at + 9)) {
+      return lowered.slice(0, at) + lowered.slice(at + 9)
+    }
+  }
+  return lowered
+}
+
+function isLaunchEffortPinned(model: string): bool {
+  const lowered = launchFamilySpelling(model)
+  for (const family of LAUNCH_FAMILIES) {
+    if (lowered.includes(family.substring)) {
+      return !unpinned(sessionEffortFacts().unpins, family.flag)
+    }
+  }
+  return false
+}
+
+function unpinAllLaunchEffort() uses files, shell, clock {
+  if (allLaunchEffortUnpinned()) {
+    return
+  }
+  let unpins: Map<string, json.Value> = new Map()
+  for (const flag of LAUNCH_FLAGS) {
+    unpins.set(flag, { kind: "bool", bool: true })
+  }
+  globalConfig.saveGlobalConfig("launchEffortUnpins", { kind: "map", map: unpins })
+  noteSessionEffortFacts()
+}
+
+function getLaunchDefaultEffort(model: string): string {
+  const lowered = launchFamilySpelling(model)
+  for (const family of LAUNCH_FAMILIES) {
+    if (lowered.includes(family.substring)) {
+      return family.launchDefault
+    }
+  }
+  return "high"
+}
+
+function getDefaultEffortForModel(target: route.Target): string {
+  if (target.family == "openai") {
+    const listed = gptListDefault(target.model)
+    return listed != null && effortLadder.isEffortLevel(listed) ? listed : ""
+  }
+  if (glmPins.isGlmModelId(target.model)) {
     return ""
   }
-  const resolution = resolveEffortTruth(target, requested)
+  if (isLaunchEffortPinned(target.model)) {
+    return getLaunchDefaultEffort(target.model)
+  }
+  return modelSupportsEffort(target) ? "medium" : ""
+}
+
+function stepDown(view: EffortVocabularyView, value: string): string {
+  for (let at = effortLadder.EFFORT_LEVELS.indexOf(value); at >= 0; at -= 1) {
+    const level = effortLadder.EFFORT_LEVELS[at]
+    if (view.vocabulary.includes(level)) {
+      return level
+    }
+  }
+  return value
+}
+
+function convertEffortValueToLevel(v: string): string {
+  return effortLadder.isEffortLevel(v) ? v : FIRST_PARTY_DEFAULT_LEVEL
+}
+
+function resolveEffortTruthWithEnv(target: route.Target, sessionEffortValue: string, sessionEnvOverride: EffortEnvOverrideView | null, context: EffortTruthContext): EffortResolution {
+  const pinned = context.pinned == true
+  const agent = !pinned && context.agent == true
+  const deferred = !pinned && !agent && sessionEnvOverride != null && sessionEnvOverride.state == "deferred"
+  const envLevel = !pinned && !agent && sessionEnvOverride != null && sessionEnvOverride.state == "level" ? sessionEnvOverride.level : ""
+  const requestedSource: "pinned" | "agent" | "env" | "env-suppressed" | "session" | "none" = pinned ? "pinned" : agent ? "agent" : deferred ? "env-suppressed" : envLevel != "" ? "env" : sessionEffortValue != "" ? "session" : "none"
+  const rawRequest = deferred ? "" : envLevel != "" ? envLevel : sessionEffortValue
+  const stated = effortLadder.isEffortLevel(rawRequest) ? rawRequest : ""
+  if (target.family == "openai") {
+    const vocabulary = wireWords(target.variant)
+    if (vocabulary.length == 0) {
+      return { supportsEffort: false, selectable: [], requested: rawRequest, requestedSource, wire: "", label: NO_EFFORT_CONTROL_LABEL, adjustedFrom: stated }
+    }
+    const fallback = gptPins.wireEffortForListDefault(gptListDefault(target.model), vocabulary, false) ?? ""
+    const wire = rawRequest == "" ? fallback : gptPins.nearestSupportedWireEffort(rawRequest, vocabulary) ?? fallback
+    return { supportsEffort: true, selectable: effortLadder.EFFORT_LEVELS.filter(level => vocabulary.includes(level)), requested: rawRequest, requestedSource, wire, label: wire == "" ? EXTERNAL_DEFAULT_LABEL : wire, adjustedFrom: stated != wire ? stated : "" }
+  }
+  const view = effortVocabularyFor(target)
+  if (view.kind == "none") {
+    return { supportsEffort: false, selectable: [], requested: rawRequest, requestedSource, wire: "", label: NO_EFFORT_CONTROL_LABEL, adjustedFrom: "" }
+  }
+  if (view.kind == "provider") {
+    const vocabulary = view.vocabulary
+    const thinkingOff = view.thinkingGated && !(context.thinkingEnabled ?? sessionEffortFacts().thinkingEnabled)
+    const floor = thinkingOff ? view.thinkingOffWire : null
+    let wire = ""
+    if (thinkingOff) {
+      wire = floor ?? ""
+    } else if (rawRequest != "") {
+      const stepped = view.steps.get(rawRequest)
+      wire = vocabulary.includes(rawRequest) ? rawRequest : stepped != null && vocabulary.includes(stepped) ? stepped : gptPins.nearestSupportedWireEffort(rawRequest, vocabulary) ?? ""
+    }
+    let truth: EffortResolution = { supportsEffort: true, selectable: effortLadder.EFFORT_LEVELS.filter(level => vocabulary.includes(level)), requested: rawRequest, requestedSource, wire, label: wire == "" ? EXTERNAL_DEFAULT_LABEL : wire, adjustedFrom: !thinkingOff && stated != wire ? stated : "" }
+    if (thinkingOff && floor == null) {
+      truth.suppressedBy = "thinking-off"
+    }
+    if (thinkingOff && floor != null) {
+      truth.flooredBy = "thinking-off"
+    }
+    return truth
+  }
+  const selectable = view.vocabulary
+  if (deferred) {
+    return { supportsEffort: true, selectable, requested: "", requestedSource, wire: "", label: FIRST_PARTY_DEFAULT_LEVEL, adjustedFrom: "" }
+  }
+  const base = rawRequest != "" ? rawRequest : getDefaultEffortForModel(target)
+  if (base == "") {
+    return { supportsEffort: true, selectable, requested: rawRequest, requestedSource, wire: "", label: FIRST_PARTY_DEFAULT_LEVEL, adjustedFrom: "" }
+  }
+  const stepped = stepDown(view, base)
+  return { supportsEffort: true, selectable, requested: rawRequest, requestedSource, wire: stepped, label: convertEffortValueToLevel(stepped), adjustedFrom: effortLadder.isEffortLevel(base) && base != stepped ? base : "" }
+}
+
+function resolveEffortTruthIn(target: route.Target, appStateEffortValue: string, context: EffortTruthContext): EffortResolution {
+  return resolveEffortTruthWithEnv(target, appStateEffortValue, sessionEffortFacts().env, context)
+}
+
+function resolveEffortTruth(target: route.Target, appStateEffortValue: string): EffortResolution {
+  return resolveEffortTruthIn(target, appStateEffortValue, {})
+}
+
+function resolveStampedEffortTruth(target: route.Target, stamped: string, context: EffortTruthContext): EffortResolution {
+  return resolveEffortTruthWithEnv(target, stamped, null, context)
+}
+
+function effortAdjustedReceiptLine(adjusted: EffortAdjustedV1): string {
+  const rejected = adjusted.fieldRejected
+  if (rejected != null) {
+    return `effort ${adjusted.asked}: ${rejected.server} rejected ${rejected.field} for ${adjusted.name} \u{2014} retried once without it; the server default applies`
+  }
+  const refused = adjusted.wireRefused
+  const given = adjusted.sent
+  if (refused != null) {
+    const sent = given != null ? `sent ${given}, the nearest word it serves` : "no effort key was sent (the model default applies)"
+    return `effort ${adjusted.asked}: the wire refused it for ${adjusted.name} on the ${refused.road} road today \u{2014} ${sent}; Mercury asks the wire again after ${refused.reprobeAfter}`
+  }
+  return given != null ? `effort ${adjusted.asked} is not served on ${adjusted.name} today \u{2014} sent ${given}` : `effort ${adjusted.asked} is not served on ${adjusted.name} today \u{2014} no effort key was sent (the model default applies)`
+}
+
+function resolveAppliedEffort(target: route.Target, appStateEffortValue: string, context: EffortTruthContext): string {
+  const truth = resolveEffortTruthIn(target, appStateEffortValue, context)
+  return effortLadder.isEffortLevel(truth.wire) ? truth.wire : ""
+}
+
+function selectableEffortLevels(target: route.Target): string[] {
+  return resolveEffortTruth(target, "").selectable
+}
+
+function resolveWireRequestedEffort(target: route.Target, appStateEffortValue: string, context: EffortTruthContext): string {
+  return resolveEffortTruthIn(target, appStateEffortValue, context).requested
+}
+
+function getDisplayedEffortLevel(target: route.Target, appStateEffort: string): string {
+  return convertEffortValueToLevel(resolveEffortTruth(target, appStateEffort).wire)
+}
+
+function getDisplayedEffortLabel(target: route.Target, appStateEffort: string): string {
+  return resolveEffortTruth(target, appStateEffort).label
+}
+
+function getEffortSuffix(target: route.Target, effortValue: string): string {
+  if (effortValue == "") {
+    return ""
+  }
+  const resolution = resolveEffortTruth(target, effortValue)
   return resolution.wire == "" ? "" : ` with ${resolution.label} effort`
+}
+
+function cycleSelectableEffort(target: route.Target, current: string, direction: "left" | "right"): string {
+  const stops = selectableEffortLevels(target)
+  if (stops.length == 0) {
+    return current != "" ? current : FIRST_PARTY_DEFAULT_LEVEL
+  }
+  let index = current == "" ? -1 : stops.indexOf(current)
+  if (index < 0 && current != "") {
+    const rank = effortLadder.EFFORT_LEVELS.indexOf(current)
+    for (let at = 0; at < stops.length; at += 1) {
+      if (effortLadder.EFFORT_LEVELS.indexOf(stops[at]) <= rank) {
+        index = at
+      }
+    }
+  }
+  if (index < 0) {
+    index = Math.max(0, stops.indexOf(FIRST_PARTY_DEFAULT_LEVEL))
+  }
+  return stops[(index + (direction == "right" ? 1 : -1) + stops.length) % stops.length]
+}
+
+function effortFamiliesLabel(): string {
+  let names: string[] = []
+  for (const row of FAMILY_PROBES) {
+    if (row.probes.some(probe => modelSupportsXHighEffort(probe))) {
+      names.push(row.display)
+    }
+  }
+  return names.join(", ")
+}
+
+function getEffortLevelDescription(level: string): string {
+  switch (level) {
+    case "low": return "Fastest and lightest \u{2014} the smallest amount of work that answers"
+    case "medium": return "The middle road \u{2014} a normal implementation plus the tests that go with it"
+    case "high": return "Thorough \u{2014} implementation with substantial test coverage and written documentation"
+    case "xhigh": return `Extra depth of reasoning \u{2014} the right pick for difficult coding and long agentic runs \u{b7} ${effortFamiliesLabel()}`
+    case "max": return "The model's fullest capability and deepest reasoning"
+  }
+  return ""
+}
+
+function getEffortValueDescription(value: string, model: string): string {
+  const description = getEffortLevelDescription(value)
+  return value == "high" && model.toLowerCase().includes("opus") ? `${description}. This tier burns fastest; medium handles most tasks` : description
 }
 
 function isTurnOwningQuerySource(querySource: string | null): bool {

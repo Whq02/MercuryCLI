@@ -1,7 +1,7 @@
 function buildGroqExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
   const pin = groqPins.groqDisplayPin(args.wireModel)
   const vocabulary = groqPins.groqEffortVocabulary(args.wireModel)
-  const effort = !args.thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : args.effortValue != null && vocabulary.length > 0 ? modelEffort.nearestSupportedWireEffort(args.effortValue, vocabulary) : null
+  const effort = !args.thinkingEnabled ? compatWire.thinkingOffWireEffort(vocabulary) : args.effortValue != null && vocabulary.length > 0 ? gptPins.nearestSupportedWireEffort(args.effortValue, vocabulary) : null
   let output: int | null = args.maxOutputTokensOverride
   if (output == null) {
     output = compatRoadCatalogue.outputMaxFor("groq", args.wireModel)

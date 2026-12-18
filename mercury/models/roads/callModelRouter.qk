@@ -26,7 +26,7 @@ function resolve(model: string, effort: string): Opened fails Refused {
   if (effort.trim() != "") {
     level = effortLadder.normalizeEffortLevelString(effort) ?? fail Refused { kind: "effort", model: selector, effort, login: "" }
   }
-  const truth = modelEffort.resolveEffortTruth(target, level)
+  const truth = modelEffort.resolveEffortTruthIn(target, level, level == "" ? {} : { agent: true })
   return { target, selector: target.family == "local" ? target.model : selector, effort: truth.wire, label: truth.supportsEffort ? truth.label : "", adjustedFrom: truth.adjustedFrom }
 }
 

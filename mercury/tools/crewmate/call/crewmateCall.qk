@@ -156,7 +156,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
     boardSeam.notice(boardStore.LEAD, boardStore.LEAD, "launched", prompts.BOARD_SWARM_LAUNCHED, "", "")
   }
   crew.begin(name, input.prompt)
-  const stepped = on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.adjustedFrom, shown, on.effort)
+  const stepped = on.adjustedFrom == "" ? "" : modelEffort.effortAdjustedReceiptLine(on.effort == "" ? { model: on.selector, name: shown, asked: on.adjustedFrom } : { model: on.selector, name: shown, asked: on.adjustedFrom, sent: on.effort })
   const note = [asked == "" ? "" : prompts.crewmateEngineNote(routeLaw.providerDisplayName(on.target.family), on.selector), stepped].filter(line => line != "").join("\n")
   if (foreground) {
     return { text: note, failed: false, agentId, wait: true, prompt: input.prompt, output: null }

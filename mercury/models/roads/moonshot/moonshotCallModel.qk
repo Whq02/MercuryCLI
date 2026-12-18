@@ -4,7 +4,7 @@ function buildMoonshotExtras(args: compatWire.LaneExtrasArgs): Map<string, json.
   let extras: Map<string, json.Value> = new Map()
   extras.set("stream_options", compatWire.includeUsage())
   if (asked != null && vocabulary.length > 0) {
-    const effort = kimiPins.kimiWireEffort(args.wireModel, asked) ?? modelEffort.nearestSupportedWireEffort(asked, vocabulary)
+    const effort = kimiPins.kimiWireEffort(args.wireModel, asked) ?? gptPins.nearestSupportedWireEffort(asked, vocabulary)
     if (effort != null) {
       extras.set("reasoning_effort", effort)
     }
