@@ -186,3 +186,6 @@ src/tools/structured-output/call.ts -> mercury/tools/structured-output/structure
 src/tools/structured-output/crewmateOutcome.ts -> mercury/tools/crewmate/structuredResult.qk (folded)
 src/tools/kit/names/resumeCrewmate.ts -> mercury/crew.qk (folded)
 src/tools/engines/change-transaction/seenLines.ts -> mercury/tools/engines/change-transaction/seenLines.qk (remote and IDE generations join when platform/remote-file-target/target and integrations/acp/ideToolBridge land)
+src/tools/engines/web-search/htmlText.ts -> mercury/tools/engines/web-search/htmlText.qk
+src/tools/engines/web-search/searchPacing.ts -> mercury/tools/engines/web-search/searchPacing.qk (coolDownWindowMs; engines grows the rest)
+src/tools/web-fetch/webUserAgent.ts -> mercury/tools/web-fetch/webUserAgent.qk

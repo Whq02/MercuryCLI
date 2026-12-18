@@ -1,0 +1,13 @@
+const COOL_DOWN_BASE_MS = 30000
+const COOL_DOWN_CAP_MS = 600000
+const COOL_DOWN_JITTER = 0.25
+
+function coolDownWindowMs(refusals: int): int uses random {
+  const streak = refusals > 1 ? refusals : 1
+  const doubled = COOL_DOWN_BASE_MS * 2 ** (streak - 1)
+  const nominal: float = streak > 20 || doubled > COOL_DOWN_CAP_MS ? COOL_DOWN_CAP_MS : doubled
+  const bytes = random.bytes(4)
+  const unit: float = (bytes[0] << 24 | bytes[1] << 16 | bytes[2] << 8 | bytes[3]) & 0x7fffffff
+  const jitter = 1.0 + (unit / 2147483648.0 * 2.0 - 1.0) * COOL_DOWN_JITTER
+  return Math.round(nominal * jitter)
+}
