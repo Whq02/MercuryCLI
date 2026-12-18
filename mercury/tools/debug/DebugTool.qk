@@ -1,0 +1,62 @@
+const TOOL: tool.Tool = { name: namesDebug.DEBUG_TOOL_NAME, description: prompts.DEBUG_WIRE_DESCRIPTION, schema: prompts.DEBUG_SCHEMA, call, enabled, deferred: true, searchHint: prompts.DEBUG_SEARCH_HINT }
+
+function enabled(): bool uses files, shell {
+  return dapAdapters.isDapToolCatalogEnabled(filesCwd.getCwd(""))
+}
+
+function owner(seat: string): string {
+  return seat == "" ? "main" : seat
+}
+
+door function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random {
+  const input = debugSchema.read(given)
+  const refusal = debugCall.validateInput(input)
+  if (refusal != "") {
+    return tool.failed(use, prompts.toolUseError(refusal))
+  }
+  const cwd = filesCwd.getCwd(use.seat)
+  const allowed = toolExecution.liveAllowed(use.allowed, use.seat)
+  for (const ask of debugCall.asks(input, given, cwd)) {
+    const refused = toolExecution.approve(ask, allowed)
+    if (refused != "") {
+      return tool.failed(use, refused)
+    }
+  }
+  const letter: debugCall.Letter = { input: given, owner: owner(use.seat), cwd, allowed, confined: toolExecution.confined() }
+  const reply = dapActor.ask(owner(use.seat), json.stringify(letter), use.seat)
+  const answer = json.parse<debugCall.Answer>(reply) catch {
+    return tool.answer(use, reply)
+  }
+  let output: Map<string, json.Value> = new Map()
+  output.set("op", input.op)
+  output.set("result", answer.result)
+  output.set("outcome", answer.outcome)
+  if (answer.debuggee != "") {
+    output.set("debuggee", answer.debuggee)
+  }
+  return { kind: "result", id: use.id, text: answer.result, failed: false, toolUseResult: output }
+}
+
+function manualIn(history: dialog.Turn[], results: dialog.Part[]): bool {
+  for (const turn of history) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && part.text.startsWith(prompts.DEBUG_MANUAL_HEAD)) {
+        return true
+      }
+    }
+  }
+  for (const part of results) {
+    if (part.kind == "text" && part.text.startsWith(prompts.DEBUG_MANUAL_HEAD)) {
+      return true
+    }
+  }
+  return false
+}
+
+function manual(): dialog.Part uses shell {
+  return dialog.text(prompts.debugManual(flagRegistry.flagEnabled("MERCURY_GODOT")))
+}
+
+function asks(given: json.Value): bool uses files, shell {
+  return debugCall.asks(debugSchema.read(given), given, filesCwd.getCwd("")).length > 0
+}

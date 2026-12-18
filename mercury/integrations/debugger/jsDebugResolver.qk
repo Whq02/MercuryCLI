@@ -1,0 +1,25 @@
+type JsDebug = { path: string, source: string }
+
+function resolveJsDebugServer(): JsDebug | null uses files, shell {
+  const pinned = flagRegistry.flagEnv("MERCURY_JS_DEBUG_DAP")
+  if (pinned != null && pinned != "") {
+    try {
+      files.stat(pinned)
+      return { path: pinned, source: "env-override" }
+    } catch {
+      return null
+    }
+  }
+  const home = shell.env("HOME") ?? ""
+  const unpacked = `${home}/.js-debug/src/dapDebugServer.js`
+  try {
+    files.stat(unpacked)
+    return { path: unpacked, source: "user-dir" }
+  } catch {
+    return null
+  }
+}
+
+function jsDebugSourceLabel(source: string): string {
+  return source == "env-override" ? "MERCURY_JS_DEBUG_DAP" : prompts.DAP_JS_USER_DIR
+}

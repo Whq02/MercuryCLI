@@ -46,10 +46,6 @@ door function guarded(given: json.Value, use: tool.Use): dialog.Part uses files,
   }
 }
 
-door function debugging(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen {
-  return debug.invoke(use.id, given, liveAllowed(use.allowed, ""), confined(), acp.current())
-}
-
 function liveAllowed(allowed: bool, seat: string): bool {
   if (seat != "") {
     return allowed

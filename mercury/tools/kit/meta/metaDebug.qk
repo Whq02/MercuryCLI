@@ -1,0 +1,9 @@
+const DEBUG_INSPECT_OPS = ["threads", "stack", "scopes", "variables", "output", "status", "loadedSources", "modules", "source", "completions", "disassemble", "readMemory"]
+
+function userFacingName(): string {
+  return "Debug"
+}
+
+function isReadOnly(op: string): bool {
+  return DEBUG_INSPECT_OPS.includes(op)
+}

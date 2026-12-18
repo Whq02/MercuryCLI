@@ -1,0 +1,598 @@
+const CHILD_SESSION_MAX = 16
+const CHILD_SESSION_DEPTH_MAX = 4
+const CONNECT_DEADLINE_MS = 6000
+
+type Options = {
+  program: string,
+  args: string[],
+  cwd: string,
+  stopOnEntry: bool,
+  breakpoints: Map<string, dapClient.BreakSpec[]>,
+  mode: string,
+  pid: int,
+  port: int,
+  host: string,
+  noDebug: bool
+}
+
+function initArgs(adapterKey: string): string {
+  return `{"clientID":"mercury","linesStartAt1":true,"columnsStartAt1":true,"pathFormat":"path","supportsRunInTerminalRequest":true,"supportsStartDebuggingRequest":true,"adapterID":${json.stringify(adapterKey)}}`
+}
+
+function quoteCommand(command: string, args: string[], cwd: string): string uses files {
+  if (files.system() == "windows") {
+    let words: string[] = []
+    for (const word of [command, ...args]) {
+      words.push(`"${word}"`)
+    }
+    return `cd /d "${cwd}" && ${words.join(" ")}`
+  }
+  return `cd ${shellQuote.quote([cwd])} && PYTHONDONTWRITEBYTECODE=1 exec ${shellQuote.quote([command, ...args])}`
+}
+
+function freePort(): int uses network, random {
+  for (let tries = 0; tries < 64; tries += 1) {
+    const b = random.bytes(2)
+    const port = 49152 + ((b[0] << 8 | b[1]) % 16383)
+    try {
+      const listener = network.listen("127.0.0.1", port)
+      network.close(listener)
+      return port
+    } catch (e: network.Taken) {
+    } catch (e: network.Untrusted) {
+    } catch (e: network.Closed) {
+    }
+  }
+  return 0
+}
+
+function dialListener(host: string, port: int): int uses network fails dapClient.DapFailed {
+  try {
+    return network.open(host, port, dapClient.REQUEST_TIMEOUT_MS)
+  } catch (e: network.TimedOut) {
+    fail dapClient.DapFailed { message: prompts.dapNoAnswerFrom(host, port, dapClient.REQUEST_TIMEOUT_MS) }
+  } catch (e: network.Unreachable) {
+    fail dapClient.DapFailed { message: "ECONNREFUSED" }
+  } catch (e: network.Untrusted) {
+    fail dapClient.DapFailed { message: e.reason }
+  }
+}
+
+function connectTcp(mut w: dapClient.World, i: int, host: string, port: int) uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+  const serial = w.sessions[i].serial
+  const deadline = clock.now() + CONNECT_DEADLINE_MS
+  while (true) {
+    const k = dapClient.find(w, serial)
+    if (k < 0 || w.sessions[k].terminated) {
+      fail dapClient.DapFailed { message: k >= 0 && w.sessions[k].exitDetail != "" ? w.sessions[k].exitDetail : prompts.DAP_EXITED_BEFORE_PORT }
+    }
+    dapClient.check(w)
+    try {
+      w.sessions[k].channel.fd = network.open(host, port, 500)
+      return
+    } catch (e: network.Unreachable | network.TimedOut | network.Untrusted) {
+    }
+    if (clock.now() >= deadline) {
+      fail dapClient.DapFailed { message: prompts.dapNeverOpened(host, port, CONNECT_DEADLINE_MS) }
+    }
+    dapClient.step(w, 100)
+  }
+}
+
+function open(mut w: dapClient.World, i: int) uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+  const s = w.sessions[i]
+  if (s.listenerPort >= 0) {
+    if (w.sessions[i].channel.fd < 0) {
+      w.sessions[i].channel = rpcChild.closed("length")
+      w.sessions[i].channel.ended = false
+      w.sessions[i].channel.fd = dialListener(s.listenerHost, s.listenerPort)
+    }
+    return
+  }
+  if (s.parent != 0 && s.spec.connect == "tcp") {
+    w.sessions[i].channel = rpcChild.closed("length")
+    w.sessions[i].channel.ended = false
+    connectTcp(w, i, "127.0.0.1", s.tcpPort)
+    return
+  }
+  try {
+    w.sessions[i].channel = rpcChild.start(quoteCommand(s.spec.command, s.spec.args, s.cwd), "length", null, w.confined)
+  } catch (e: shell.NotStarted) {
+    w.sessions[i].terminated = true
+    w.sessions[i].exitDetail = prompts.dapAdapterFailedToStart(e.command)
+    fail dapClient.DapFailed { message: w.sessions[i].exitDetail }
+  }
+  if (s.spec.connect == "tcp") {
+    connectTcp(w, i, "127.0.0.1", s.tcpPort)
+  }
+}
+
+function create(mut w: dapClient.World, owner: string, id: string, adapterKey: string, opts: Options): int uses files, shell, network, clock, random fails dapClient.DapFailed | dapClient.DapCancelled {
+  dapClient.check(w)
+  const resolved = dapAdapters.resolveAdapter(adapterKey, opts.cwd)
+  if (resolved == null) {
+    fail dapClient.DapFailed { message: prompts.dapUnknownAdapter(dapAdapters.envAdapterTableError(), adapterKey, dapAdapters.knownAdapterKeys(opts.cwd).join(", "), dapAdapters.dormantBuiltinAdapterHints(opts.cwd).join(" · ")) }
+  }
+  const listening = opts.mode == "attach" && opts.port >= 0 && resolved.attachShape == "connect"
+  const host = opts.host != "" ? opts.host : "127.0.0.1"
+  let dialed = -1
+  if (listening) {
+    try {
+      dialed = dialListener(host, opts.port)
+    } catch (e: dapClient.DapFailed) {
+      fail dapClient.DapFailed { message: prompts.dapListenerRefused(host, opts.port, e.message, adapterKey) }
+    }
+  }
+  if (resolved.preflightError != "" && dialed < 0) {
+    fail dapClient.DapFailed { message: prompts.dapAdapterUnavailable(adapterKey, resolved.preflightError, resolved.installHint) }
+  }
+  const tcpPort = resolved.connect == "tcp" && dialed < 0 ? freePort() : -1
+  let spec = resolved
+  let args: string[] = []
+  for (const arg of resolved.args) {
+    if (arg == "${args}") {
+      for (const a of opts.args) {
+        args.push(a)
+      }
+    } else {
+      let out = arg
+      if (tcpPort >= 0) {
+        out = out.split("${port}").join(String(tcpPort))
+      }
+      args.push(out.split("${program}").join(opts.program))
+    }
+  }
+  spec.args = args
+  const existing = dapClient.named(w, owner, id)
+  if (existing >= 0) {
+    dapClient.remove(w, existing)
+  }
+  if (dapClient.halted(w)) {
+    if (dialed >= 0) {
+      try {
+        network.close(dialed)
+      } catch (e: network.Closed) {
+      }
+    }
+    fail dapClient.DapCancelled {}
+  }
+  let session = dapClient.fresh(w, owner, id, adapterKey, spec, opts.program, opts.cwd, id, 0, 0)
+  session.tcpPort = tcpPort
+  if (dialed >= 0) {
+    session.listenerHost = host
+    session.listenerPort = opts.port
+    session.channel.ended = false
+    session.channel.fd = dialed
+  }
+  w.sessions.push(session)
+  const serial = session.serial
+  try {
+    open(w, dapClient.find(w, serial))
+    launch(w, dapClient.find(w, serial), opts)
+  } catch (e: dapClient.DapFailed) {
+    const at = dapClient.find(w, serial)
+    let tail = ""
+    if (at >= 0) {
+      const lines = w.sessions[at].output
+      tail = lines.slice(lines.length > 6 ? lines.length - 6 : 0).join("\n")
+      dapClient.remove(w, at)
+    }
+    dapClient.check(w)
+    fail dapClient.DapFailed { message: prompts.dapLaunchFailed(e.message, spec.installHint, tail) }
+  } catch (e: dapClient.DapCancelled) {
+    const at = dapClient.find(w, serial)
+    if (at >= 0) {
+      dapClient.remove(w, at)
+    }
+    fail e
+  }
+  return dapClient.find(w, serial)
+}
+
+function startBody(spec: dapAdapters.Adapter, cwd: string, opts: Options, attach: bool): string {
+  let body: Map<string, json.Value> = new Map()
+  if (attach) {
+    const host = opts.host != "" ? opts.host : "127.0.0.1"
+    for (const [k, v] of spec.attachDefaults) {
+      body.set(k, v)
+    }
+    if (spec.attachShape == "connect" && opts.port >= 0) {
+      let connect: Map<string, json.Value> = new Map()
+      connect.set("host", host)
+      connect.set("port", opts.port)
+      body.set("connect", connect)
+    } else {
+      if (opts.pid >= 0) {
+        body.set("pid", opts.pid)
+      }
+      if (opts.port >= 0) {
+        body.set("port", opts.port)
+        body.set("host", host)
+      }
+      if (opts.program != "" && opts.pid < 0 && opts.port < 0) {
+        body.set("program", opts.program)
+      }
+    }
+    return json.stringify(body)
+  }
+  for (const [k, v] of spec.launchDefaults) {
+    body.set(k, v)
+  }
+  body.set("program", opts.program)
+  let args: json.Value[] = []
+  for (const a of opts.args) {
+    args.push(a)
+  }
+  body.set("args", args)
+  body.set("cwd", cwd)
+  body.set("stopOnEntry", opts.stopOnEntry)
+  body.set("noDebug", opts.noDebug)
+  body.set("console", "internalConsole")
+  return json.stringify(body)
+}
+
+function launch(mut w: dapClient.World, i: int, opts: Options) uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+  const serial = w.sessions[i].serial
+  w.sessions[i].requested = opts.breakpoints
+  const key = w.sessions[i].adapterKey
+  let caps: json.Value = null
+  try {
+    caps = dapClient.request(w, i, "initialize", initArgs(key), dapClient.REQUEST_TIMEOUT_MS)
+  } catch (e: dapClient.DapFailed) {
+    const k = dapClient.find(w, serial)
+    if (k >= 0 && w.sessions[k].listenerPort >= 0 && e.message.includes("timed out")) {
+      fail dapClient.DapFailed { message: prompts.dapListenerSilentInitialize(w.sessions[k].listenerHost, w.sessions[k].listenerPort, dapClient.REQUEST_TIMEOUT_MS) }
+    }
+    fail e
+  }
+  let k = dapClient.find(w, serial)
+  w.sessions[k].capabilities = caps != null && caps.kind == "map" ? caps : new Map()
+  const attach = opts.mode == "attach" || w.sessions[k].spec.startRequest == "attach"
+  w.sessions[k].startMode = attach ? "attach" : "launch"
+  const command = attach ? "attach" : "launch"
+  const started = dapClient.post(w, k, command, startBody(w.sessions[k].spec, w.sessions[k].cwd, opts, attach))
+  const startedAt = clock.now()
+  const saw = initialized(w, serial, opts.noDebug ? 2000 : 10000)
+  k = dapClient.find(w, serial)
+  if (!saw && !opts.noDebug) {
+    if (w.sessions[k].listenerPort >= 0) {
+      fail dapClient.DapFailed { message: prompts.dapListenerNeverInitialized(w.sessions[k].listenerHost, w.sessions[k].listenerPort) }
+    }
+    fail dapClient.DapFailed { message: dapAdapters.adapterSilenceMessage(prompts.DAP_NEVER_INITIALIZED, key) }
+  }
+  if (saw) {
+    if (!opts.noDebug) {
+      for (const [path, specs] of opts.breakpoints) {
+        try {
+          setBreakpoints(w, dapClient.find(w, serial), path, specs)
+        } catch (e: dapClient.DapFailed) {
+          unbound(w, dapClient.find(w, serial), path, specs, e.message)
+        }
+      }
+    }
+    try {
+      dapClient.request(w, dapClient.find(w, serial), "configurationDone", "{}", dapClient.REQUEST_TIMEOUT_MS)
+    } catch (e: dapClient.DapFailed) {
+    }
+  }
+  const left = dapClient.START_TIMEOUT_MS - (clock.now() - startedAt)
+  dapClient.answered(w, serial, started, command, left < 1 ? 1 : left)
+}
+
+function initialized(mut w: dapClient.World, serial: int, limitMs: int): bool uses files, shell, network, clock fails dapClient.DapCancelled {
+  const deadline = clock.now() + limitMs
+  while (true) {
+    dapClient.check(w)
+    const k = dapClient.find(w, serial)
+    if (k < 0) {
+      return false
+    }
+    if (w.sessions[k].initialized) {
+      return true
+    }
+    if (!dapClient.alive(w.sessions[k])) {
+      return false
+    }
+    const left = deadline - clock.now()
+    if (left <= 0) {
+      return false
+    }
+    dapClient.step(w, left < dapClient.STEP_MS ? left : dapClient.STEP_MS)
+  }
+  return false
+}
+
+function unbound(mut w: dapClient.World, i: int, path: string, specs: dapClient.BreakSpec[], reason: string) {
+  let rows: dapClient.Mark[] = []
+  for (const s of specs) {
+    rows.push({ line: s.line, verified: false, message: prompts.dapSetBreakpointsFailed(reason), id: -1, verifier: "" })
+  }
+  w.sessions[i].breakpoints.set(path, rows)
+  dapClient.pushOutput(w, i, prompts.dapBreakpointsUnbound(path, w.sessions[i].label, reason))
+}
+
+function specJson(s: dapClient.BreakSpec): string {
+  let parts = [`"line":${s.line}`]
+  if (s.condition != null) {
+    parts.push(`"condition":${json.stringify(s.condition)}`)
+  }
+  if (s.hitCondition != null) {
+    parts.push(`"hitCondition":${json.stringify(s.hitCondition)}`)
+  }
+  if (s.logMessage != null) {
+    parts.push(`"logMessage":${json.stringify(s.logMessage)}`)
+  }
+  return `{${parts.join(",")}}`
+}
+
+function setBreakpoints(mut w: dapClient.World, i: int, path: string, specs: dapClient.BreakSpec[]): dapClient.Mark[] uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+  const serial = w.sessions[i].serial
+  let rows: string[] = []
+  for (const s of specs) {
+    rows.push(specJson(s))
+  }
+  const body = dapClient.request(w, i, "setBreakpoints", `{"source":{"path":${json.stringify(path)}},"breakpoints":[${rows.join(",")}],"sourceModified":false}`, dapClient.BREAKPOINT_REQUEST_TIMEOUT_MS)
+  const reported = wirecore.list(body, "breakpoints")
+  let verified: dapClient.Mark[] = []
+  for (let n = 0; n < specs.length; n += 1) {
+    const r = n < reported.length ? reported[n] : null
+    const line = wirecore.at(r, "line")
+    const id = wirecore.at(r, "id")
+    const message = wirecore.at(r, "message")
+    verified.push({ line: line != null && line.kind == "int" ? line : specs[n].line, verified: dapClient.yes(wirecore.at(r, "verified")), message: message != null && message.kind == "string" ? message : "", id: id != null && id.kind == "int" ? id : -1, verifier: "" })
+  }
+  const k = dapClient.find(w, serial)
+  if (verified.length == 0) {
+    w.sessions[k].breakpoints.delete(path)
+  } else {
+    w.sessions[k].breakpoints.set(path, verified)
+  }
+  return verified
+}
+
+function verdicts(body: json.Value, count: int): dapClient.Verdict[] {
+  const reported = wirecore.list(body, "breakpoints")
+  let out: dapClient.Verdict[] = []
+  for (let n = 0; n < count; n += 1) {
+    const r = n < reported.length ? reported[n] : null
+    const id = wirecore.at(r, "id")
+    const message = wirecore.at(r, "message")
+    out.push({ verified: dapClient.yes(wirecore.at(r, "verified")), message: message != null && message.kind == "string" ? message : "", id: id != null && id.kind == "int" ? id : -1 })
+  }
+  return out
+}
+
+function conditions(condition: string | null, hitCondition: string | null): string {
+  let parts: string[] = []
+  if (condition != null) {
+    parts.push(`,"condition":${json.stringify(condition)}`)
+  }
+  if (hitCondition != null) {
+    parts.push(`,"hitCondition":${json.stringify(hitCondition)}`)
+  }
+  return parts.join("")
+}
+
+function setFunctionBreakpoints(mut w: dapClient.World, i: int, specs: dapClient.FunctionSpec[]): dapClient.Verdict[] uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+  const serial = w.sessions[i].serial
+  let rows: string[] = []
+  for (const s of specs) {
+    rows.push(`{"name":${json.stringify(s.name)}${conditions(s.condition, s.hitCondition)}}`)
+  }
+  const found = verdicts(dapClient.request(w, i, "setFunctionBreakpoints", `{"breakpoints":[${rows.join(",")}]}`, dapClient.BREAKPOINT_REQUEST_TIMEOUT_MS), specs.length)
+  let named: dapClient.Named[] = []
+  for (let n = 0; n < specs.length; n += 1) {
+    named.push({ name: specs[n].name, verified: found[n].verified, message: found[n].message, id: found[n].id, verifier: "" })
+  }
+  w.sessions[dapClient.find(w, serial)].functionBreakpoints = named
+  return found
+}
+
+function setBreakpointsTree(mut w: dapClient.World, i: int, path: string, specs: dapClient.BreakSpec[]): dapClient.Mark[] uses files, shell, network, clock fails dapClient.DapCancelled {
+  const root = dapClient.root(w, i)
+  const rootSerial = w.sessions[root].serial
+  if (specs.length == 0) {
+    w.sessions[root].requested.delete(path)
+  } else {
+    w.sessions[root].requested.set(path, specs)
+  }
+  let serials: int[] = []
+  for (const k of dapClient.tree(w, root)) {
+    serials.push(w.sessions[k].serial)
+  }
+  for (const serial of serials) {
+    const k = dapClient.find(w, serial)
+    if (k >= 0) {
+      if (!dapClient.alive(w.sessions[k])) {
+        w.sessions[k].breakpoints.delete(path)
+      } else {
+        try {
+          setBreakpoints(w, k, path, specs)
+        } catch (e: dapClient.DapFailed) {
+          const at = dapClient.find(w, serial)
+          dapClient.pushOutput(w, at, prompts.dapTreeBreakpointsFailed(path, w.sessions[at].label, e.message))
+        }
+      }
+    }
+  }
+  return dapClient.treeVerifiedBreakpoints(w, dapClient.find(w, rootSerial)).get(path) ?? []
+}
+
+function acceptsFunctionBreakpoints(s: dapClient.Session): bool {
+  const caps = s.capabilities
+  return caps == null || dapClient.yes(caps.get("supportsFunctionBreakpoints"))
+}
+
+function setFunctionBreakpointsTree(mut w: dapClient.World, i: int, specs: dapClient.FunctionSpec[]): dapClient.Named[] uses files, shell, network, clock fails dapClient.DapCancelled {
+  const root = dapClient.root(w, i)
+  const rootSerial = w.sessions[root].serial
+  w.sessions[root].requestedFunctions = specs.length > 0 ? specs : null
+  let serials: int[] = []
+  for (const k of dapClient.tree(w, root)) {
+    serials.push(w.sessions[k].serial)
+  }
+  for (const serial of serials) {
+    const k = dapClient.find(w, serial)
+    if (k >= 0) {
+      if (!dapClient.alive(w.sessions[k])) {
+        w.sessions[k].functionBreakpoints = []
+      } else if (acceptsFunctionBreakpoints(w.sessions[k])) {
+        try {
+          setFunctionBreakpoints(w, k, specs)
+        } catch (e: dapClient.DapFailed) {
+          const at = dapClient.find(w, serial)
+          dapClient.pushOutput(w, at, prompts.dapTreeFunctionBreakpointsFailed(w.sessions[at].label, e.message))
+        }
+      }
+    }
+  }
+  return dapClient.treeVerifiedFunctionBreakpoints(w, dapClient.find(w, rootSerial))
+}
+
+function breakpointEvent(mut w: dapClient.World, i: int, bp: json.Value) {
+  const id = wirecore.at(bp, "id")
+  const line = wirecore.at(bp, "line")
+  const message = wirecore.at(bp, "message")
+  const verified = dapClient.yes(wirecore.at(bp, "verified"))
+  let changed: Map<string, dapClient.Mark[]> = new Map()
+  for (const [path, rows] of w.sessions[i].breakpoints) {
+    let next = rows
+    for (let n = 0; n < next.length; n += 1) {
+      const idMatch = id != null && id.kind == "int" && next[n].id == id
+      const lineMatch = (id == null || id.kind != "int") && line != null && line.kind == "int" && next[n].line == line
+      if (idMatch || lineMatch) {
+        if (verified) {
+          next[n].verified = true
+        }
+        if (line != null && line.kind == "int") {
+          next[n].line = line
+        }
+        if (message != null && message.kind == "string") {
+          next[n].message = message
+        }
+      }
+    }
+    changed.set(path, next)
+  }
+  w.sessions[i].breakpoints = changed
+  for (let n = 0; n < w.sessions[i].functionBreakpoints.length; n += 1) {
+    if (id != null && id.kind == "int" && w.sessions[i].functionBreakpoints[n].id == id) {
+      if (verified) {
+        w.sessions[i].functionBreakpoints[n].verified = true
+      }
+      if (message != null && message.kind == "string") {
+        w.sessions[i].functionBreakpoints[n].message = message
+      }
+    }
+  }
+}
+
+function childBoundRefusal(w: dapClient.World, i: int): string {
+  const root = dapClient.root(w, i)
+  if (dapClient.tree(w, root).length - 1 >= CHILD_SESSION_MAX) {
+    return prompts.dapChildBound(CHILD_SESSION_MAX)
+  }
+  if (w.sessions[i].depth + 1 > CHILD_SESSION_DEPTH_MAX) {
+    return prompts.dapChildDepth(CHILD_SESSION_DEPTH_MAX)
+  }
+  return ""
+}
+
+function reverse(mut w: dapClient.World, i: int, m: json.Value) uses files, shell, network, clock {
+  const command = wirecore.text(m, "command")
+  if (command == "startDebugging") {
+    const args = wirecore.at(m, "arguments")
+    const configuration = wirecore.at(args, "configuration")
+    const requestKind = wirecore.text(args, "request") == "attach" ? "attach" : "launch"
+    const refusal = childBoundRefusal(w, i)
+    if (refusal != "") {
+      dapClient.respond(w, i, m, false, refusal, "{}")
+      dapClient.pushOutput(w, i, prompts.dapRefusedStartDebugging(refusal))
+      return
+    }
+    const parent = w.sessions[i]
+    const name = wirecore.text(configuration, "name")
+    const program = wirecore.text(configuration, "program")
+    const label = name != "" ? name : `child-${dapClient.tree(w, dapClient.root(w, i)).length}`
+    let child = dapClient.fresh(w, parent.owner, "", parent.adapterKey, parent.spec, program != "" ? program : parent.program, parent.cwd, label, parent.serial, parent.depth + 1)
+    child.tcpPort = parent.tcpPort
+    child.listenerHost = parent.listenerHost
+    child.listenerPort = parent.listenerPort
+    child.startMode = requestKind
+    child.configuration = json.stringify(configuration == null ? {} : configuration)
+    w.sessions.push(child)
+    w.sessions[i].children.push(child.serial)
+    dapClient.respond(w, i, m, true, "", "{}")
+    w.dances.push(child.serial)
+    return
+  }
+  if (command == "runInTerminal") {
+    dapTerminal.runInTerminal(w, i, m)
+    return
+  }
+  dapClient.respond(w, i, m, false, prompts.dapUnsupportedReverse(command), "{}")
+}
+
+function dance(mut w: dapClient.World, serial: int) uses files, shell, network, clock {
+  const k = dapClient.find(w, serial)
+  if (k < 0) {
+    return
+  }
+  const label = w.sessions[k].label
+  try {
+    open(w, k)
+    const at = dapClient.find(w, serial)
+    childDance(w, serial, w.sessions[at].startMode, w.sessions[at].configuration)
+  } catch (e: dapClient.DapFailed) {
+    const at = dapClient.find(w, serial)
+    if (at >= 0) {
+      dapClient.pushOutput(w, at, prompts.dapChildFailedToStart(label, e.message))
+      dapClient.kill(w, at)
+    }
+  } catch (e: dapClient.DapCancelled) {
+    const at = dapClient.find(w, serial)
+    if (at >= 0) {
+      dapClient.pushOutput(w, at, prompts.dapChildFailedToStart(label, prompts.DAP_CANCELLED))
+      dapClient.kill(w, at)
+    }
+  }
+}
+
+function childDance(mut w: dapClient.World, serial: int, requestKind: string, configuration: string) uses files, shell, network, clock fails dapClient.DapFailed | dapClient.DapCancelled {
+  let k = dapClient.find(w, serial)
+  const key = w.sessions[k].adapterKey
+  const caps = dapClient.request(w, k, "initialize", initArgs(key), dapClient.REQUEST_TIMEOUT_MS)
+  k = dapClient.find(w, serial)
+  w.sessions[k].capabilities = caps != null && caps.kind == "map" ? caps : new Map()
+  const started = dapClient.post(w, k, requestKind, configuration)
+  const startedAt = clock.now()
+  if (!initialized(w, serial, 10000)) {
+    fail dapClient.DapFailed { message: dapAdapters.adapterSilenceMessage(prompts.DAP_CHILD_NEVER_INITIALIZED, key) }
+  }
+  k = dapClient.find(w, serial)
+  const root = dapClient.root(w, k)
+  const requested = w.sessions[root].requested
+  const requestedFunctions = w.sessions[root].requestedFunctions
+  for (const [path, specs] of requested) {
+    try {
+      setBreakpoints(w, dapClient.find(w, serial), path, specs)
+    } catch (e: dapClient.DapFailed) {
+      const at = dapClient.find(w, serial)
+      dapClient.pushOutput(w, at, prompts.dapChildBreakpointsFailed(w.sessions[at].label, path, e.message))
+    }
+  }
+  if (requestedFunctions != null && acceptsFunctionBreakpoints(w.sessions[dapClient.find(w, serial)])) {
+    try {
+      setFunctionBreakpoints(w, dapClient.find(w, serial), requestedFunctions)
+    } catch (e: dapClient.DapFailed) {
+      const at = dapClient.find(w, serial)
+      dapClient.pushOutput(w, at, prompts.dapChildFunctionBreakpointsFailed(w.sessions[at].label, e.message))
+    }
+  }
+  try {
+    dapClient.request(w, dapClient.find(w, serial), "configurationDone", "{}", dapClient.REQUEST_TIMEOUT_MS)
+  } catch (e: dapClient.DapFailed) {
+  }
+  const left = dapClient.START_TIMEOUT_MS - (clock.now() - startedAt)
+  dapClient.answered(w, serial, started, requestKind, left < 1 ? 1 : left)
+}

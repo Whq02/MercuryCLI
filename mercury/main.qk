@@ -284,10 +284,10 @@ function converse(target: route.Target, selector: string, record: string, settin
       screen.planHidden(signin.notice())
     }
     const delivered = useChatSession.single(target, selector, !request.asking, message, record, setting)
-    debug.close("")
+    dapActor.reap()
     return delivered
   }
   const status = Chat.run(target, selector, !request.asking, record, setting)
-  debug.close("")
+  dapActor.reap()
   return status
 }
