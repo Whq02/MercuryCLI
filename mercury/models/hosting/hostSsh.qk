@@ -846,7 +846,7 @@ function enginePollCommand(dir: string): string {
   return "tail -n 8 " + quote(`${dir}/engine.log`) + "; tail -n 8 " + quote(`${dir}/launch.log`) + " 2>/dev/null; dead=; if ! kill -0 " + pid + " 2>/dev/null || ! ps -p " + pid + " -o args= | grep -F -- " + quote(`${dir}/engine.sh`) + " >/dev/null; then echo MERCURY_ENGINE_EXITED; dead=1; fi; if test -n \"$dead\" || tail -n 8 " + quote(`${dir}/engine.log`) + " 2>/dev/null | grep -i -E " + quote(ENGINE_CAUSE_GREP) + " | grep -q -v -E " + quote(ENGINE_WARNING_GREP) + "; then " + engineCauseCommand(`${dir}/engine.log`) + "; fi"
 }
 
-function engineDeathAfterReady(target: SshTarget, recipe: recipes.HostRecipe, onLog: (text: string) => void uses files, clock): HostEngineDeath | null uses files, shell, clock fails hostStore.HostFailed {
+function engineDeathAfterReady(target: SshTarget, recipe: recipes.HostRecipe, onLog: (text: string) => void uses files, shell, clock, random): HostEngineDeath | null uses files, shell, clock, random fails hostStore.HostFailed {
   const log = hostRun("ssh", [...sshArguments(target), enginePollCommand(`${HOST_ROOT}${recipe.id}`)], RUN_TIMEOUT_MS, null)
   onLog(log)
   if (!log.includes("MERCURY_ENGINE_EXITED")) {
@@ -860,7 +860,7 @@ function waitWords(ms: int): string {
   return ms >= 60000 ? `${Math.round(whole / 60000.0)} min` : `${max(1, Math.round(whole / 1000.0))} s`
 }
 
-function waitHostEngine(target: SshTarget, recipe: recipes.HostRecipe, pauseMs: int, timeoutMs: int, onLog: (text: string) => void uses files, clock, stopped: () => bool) uses files, shell, clock fails hostStore.HostFailed {
+function waitHostEngine(target: SshTarget, recipe: recipes.HostRecipe, pauseMs: int, timeoutMs: int, onLog: (text: string) => void uses files, shell, clock, random, stopped: () => bool) uses files, shell, clock, random fails hostStore.HostFailed {
   const started = clock.now()
   let last = ""
   let previous: string[] = []

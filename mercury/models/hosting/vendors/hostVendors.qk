@@ -462,3 +462,7 @@ function managedEndpoint(client: HostVendor, id: string): ManagedEndpoint uses c
   }
   fail hostStore.HostFailed { message: "The managed provider has no readiness reader." }
 }
+
+function attachSshKey(client: HostVendor, _id: string, _publicKey: string) fails VendorFailure {
+  fail notYet(client.vendor)
+}

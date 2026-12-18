@@ -571,7 +571,7 @@ src/models/hosting/keepSafe.ts -> mercury/models/hosting/keepSafe.qk (upload pre
 src/models/hosting/vastVolumes.ts -> mercury/models/hosting/vastVolumes.qk (NotYet inside: the boot estimate is here; Vast.ai volumes wait for vendors/vast.ts)
 src/models/hosting/privateRecipes.ts -> mercury/models/hosting/privateRecipes.qk
 src/models/hosting/fastLoad.ts -> mercury/models/hosting/fastLoad.qk (NotYet inside: the Bank's list and keys are here; the Bank door and its actions wait)
-src/models/hosting/jobs.ts -> mercury/models/hosting/hostJobs.qk (NotYet inside: the watch and bank lists, requireHostJobOwner, queueHostSetup, stopHostSetup, hostJobRunning, hostLogTail; queueHostWatch, sweepHostJobs and running jobs wait for worker.ts)
+src/models/hosting/jobs.ts -> mercury/models/hosting/hostJobs.qk (whole but queueHostWatch: the watch and bank lists, requireHostJobOwner, queueHostSetup, stopHostSetup, hostJobRunning, hostLogTail, watchRateWords, watchModel, sweepHostJobs and the daemon's sweep as a kept job that waits on files.watch of the pods folder)
 src/models/hosting/reliability.ts -> mercury/models/hosting/hostReliability.qk (a record that does not read is passed over without the debug log line)
 src/models/roads/anthropic/boundPrefixRecord.ts -> mercury/models/roads/anthropic/boundPrefixRecord.qk
 src/models/hosting/boxService.ts -> mercury/models/hosting/boxService.qk (NotYet inside: the service record and its notices are here; installing and steering the service wait for boxExecution.ts)
@@ -732,7 +732,7 @@ src/models/agent-host/local/relayedTools.ts -> not needed: the relay host sends 
 src/models/local-setup/ggufRecover.ts -> mercury/models/local-setup/ggufRecover.qk (a restart in flight is stopped through a stopAsked check where today's reads its abort signal)
 src/models/roads/openaicompat/compatRedirect.ts -> mercury/models/roads/openaicompat/compatRedirect.qk (the driver follows a guarded target's redirects)
 src/models/roads/openaicompat/compatRefusalText.ts -> mercury/models/roads/openaicompat/compatRefusalText.qk (the driver takes the sent key out of a guarded target's refusal)
-src/models/hosting/worker.ts -> mercury/models/hosting/worker.qk (part: the job's stop watch and log tail as kept jobs, its marks and log, the renting session's model switch and restore, the paused and failed words, serving with the reconnect loop; the job, setup, watch and bank runs are still to come)
+src/models/hosting/worker.ts -> mercury/models/hosting/worker.qk (whole: runHostJob for setup, watch and bank jobs, started as `quicksilver --mercury-host-job ID GENERATION`; the abort signal is the record watched by a kept job and asked between steps; Vast.ai's key attach goes through hostVendors.attachSshKey and Vast.ai renting waits for vendors/vast.ts; the bank job's pull waits for bankPull.ts, its verify runs)
 src/models/roads/account-slots/keyLane.ts -> mercury/models/roads/account-slots/accountSlotsKeyLane.qk (the lane's slot names and the usage-only keys, Mistral's Admin key; the env and stored key slots are accountSlots.keySlot over signin.slots, with the shadowed note)
 src/models/roads/account-slots/generic.ts -> mercury/models/roads/accountSlots.qk (folded: a family with no builder of its own is read from its store by slotsOfStore)
 src/models/roads/account-slots/openai.ts -> mercury/models/roads/account-slots/accountSlotsOpenai.qk (the subscription's credits ride the usage view, not the slot)
@@ -746,3 +746,4 @@ src/models/local-setup/setupList.ts -> mercury/models/local-setup/setupList.qk (
 src/models/facts/modelLookup.ts -> mercury/models/facts/modelLookup.qk (the pages are providerModelPage(provider))
 src/models/local-server/localServerApply.ts -> mercury/models/local-server/localServerApply.qk
 src/models/local-setup/ggufFound.ts -> mercury/models/local-setup/ggufFound.qk (adoptGgufOnDisk is stopped through a stopped check where today's reads its abort signal)
+src/models/hosting/idle.ts -> mercury/models/hosting/hostIdle.qk (whole: the 2-hour idle end of a paused or unused rental, read failures told once an episode, the media host's activity refreshed first)
