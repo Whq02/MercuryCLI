@@ -46,3 +46,7 @@ src/crew/fold/contracts.ts -> mercury/crew/fold/foldContracts.qk (the verdict wi
 src/crew/fold/git.ts -> mercury/crew/fold/foldGit.qk (whole; nothing calls it yet: the fold queue that drives it is not ported)
 src/crew/fold/store.ts -> mercury/crew/fold/foldStore.qk (the queue is one file of our own, mercury-fold/queue.json, changed under files.lock and written by rename, where today's is a sqlite table)
 src/crew/board/chat.ts -> mercury/crew/board/boardChat.qk
+src/crew/fold/capture.ts -> mercury/crew/fold/foldCapture.qk
+src/crew/fold/kept.ts -> mercury/crew/fold/foldKept.qk
+src/crew/fold/tokens.ts -> mercury/crew/fold/foldTokens.qk
+src/crew/fold/ladder.ts -> mercury/crew/fold/foldLadder.qk (the structural merge port has no caller in today's and is left out)
