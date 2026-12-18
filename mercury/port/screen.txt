@@ -966,3 +966,5 @@ src/screen/chat/useChatTitle.tsx -> mercury/screen/chat/useChatTitle.qk (the ren
 src/screen/chat/useFinishMarks.ts -> mercury/screen/chat/useFinishMarks.qk (the window's tick marks the focused session seen as it changes, and when the window ends)
 src/screen/chat/useSovereignKillswitch.ts -> mercury/screen/chat/Chat.qk (folded: shown runs the check once at start, not in remote mode)
 src/screen/chat/useSessionTitleMint.ts -> mercury/screen/chat/Chat.qk (waits for screen/concourse-model/sessionTitleMint.ts, whose watch the window starts at open)
+src/screen/concourse-model/sessionTitle.ts -> mercury/screen/concourse-model/sessionTitle.qk
+src/screen/concourse-model/closeChordSlot.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: the board reads its own ⌃x ⌃x, so no slot hands the chord to it)
