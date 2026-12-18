@@ -48,6 +48,7 @@ type AppState = {
   vitals: HelmVitalsRail.State,
   chrome: useLayoutTier.Latch,
   transcript: useChatSearch.Transcript,
+  homeFacts: MercuryHome.HomeFacts,
   motion: motionGovernor.Motion,
 }
 
@@ -102,6 +103,7 @@ function getDefaultAppState(): AppState {
     vitals: HelmVitalsRail.start(),
     chrome: useLayoutTier.start(),
     transcript: useChatSearch.start(),
+    homeFacts: MercuryHome.idle(),
     motion: { posture: "auto", glyphs: true, reducedMotion: false },
   }
 }

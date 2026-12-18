@@ -1,3 +1,24 @@
+type HomeFacts = { git: string, signIn: wallet.NotLoggedInGate, memory: string | null, signpost: bool }
+
+const MEMORY_OFF = "off (memory.enabled is false in settings)"
+
+function idle(): HomeFacts {
+  return { git: "\u{2026}", signIn: { state: "ok" }, memory: null, signpost: false }
+}
+
+function homeFacts(model: string, cwd: string): HomeFacts uses files, shell, secrets, clock, random, screen {
+  const snapshot = gitSnapshot.gitSnapshot(cwd, false).data.git
+  const git = snapshot == null ? "no git" : snapshot.isClean ? "clean" : "uncommitted"
+  let memory: string | null = MEMORY_OFF
+  if (mnemePaths.isMnemeEnabled()) {
+    entryKnapsack.memoryAtStartForSession("")
+    const status = entryKnapsack.memoryAtStartStatus()
+    memory = status == null ? null : entryKnapsack.memoryAtStartRowWords(status)
+  }
+  const signpost = gitRoot.findGitRoot(cwd) != null && !instructionFiles.getInstructionFiles().some(file => file.type == "Project" || file.type == "Local")
+  return { git, signIn: sessionSignIn.sessionSignInGate(model), memory, signpost }
+}
+
 function homeRow(text: string, width: int, command: string, tok: mercuryTokens.Tokens): string {
   const inner = max(1, width - 2)
   const spec: InteractiveRow.Spec = { ...InteractiveRow.row(false, false), directActivate: true }
@@ -14,10 +35,22 @@ function MercuryHome(state: AppStateStore.AppState, width: int, columns: int, ro
   } else {
     out.push(" " + color.paint(glyphs.GLYPH.spark, tok.accent) + " " + assets.Wordmark(""))
   }
+  const gate = state.homeFacts.signIn
+  if (gate.state != "ok") {
+    const missing = gate.state == "provider-missing" ? `no ${gate.missingProvider} account` : sessionSignIn.NOT_SIGNED_IN_WORDS
+    out.push(homeRow(color.paint(`\u{25cb} ${missing}`, tok.warning) + color.paint(" \u{b7} ", tok.textMuted) + color.paint(sessionSignIn.SIGN_IN_COMMAND, tok.info) + color.paint(" connects, or ", tok.textMuted) + color.paint("/", tok.info) + color.paint(" for commands", tok.textMuted), width, sessionSignIn.SIGN_IN_COMMAND, tok))
+  }
   out.push("")
   out.push(homeRow(color.paint("  model   ", tok.textMuted) + color.paint(engineModel.renderModelChip(state.model), tok.textPrimary) + color.paint("   /model", tok.textMuted), width, "/model", tok))
   const branch = state.branch == "" ? "" : color.paint(`   ${glyphs.branchChip("")}`, tok.textMuted) + color.paint(state.branch, tok.textPrimary)
-  out.push(" " + wrap.clip(color.paint("  dir     ", tok.textMuted) + color.paint(pathLabel.pathTailLabel(state.folder), tok.textPrimary) + branch, max(1, width - 2), "\u{2026}"))
+  out.push(" " + wrap.clip(color.paint("  dir     ", tok.textMuted) + color.paint(pathLabel.pathTailLabel(state.folder), tok.textPrimary) + branch + color.paint(` \u{b7} ${state.homeFacts.git}`, tok.textMuted), max(1, width - 2), "\u{2026}"))
+  const memory = state.homeFacts.memory
+  if (memory != null) {
+    out.push(homeRow(color.paint("  memory  ", tok.textMuted) + color.paint(memory, tok.textSecondary), width, "/memory", tok))
+  }
+  if (state.homeFacts.signpost) {
+    out.push(homeRow(color.paint("  no MERCURY.md here \u{b7} ", tok.textMuted) + color.paint("/orient", tok.info) + color.paint(" studies the repo and writes it", tok.textMuted), width, "/orient", tok))
+  }
   out.push("")
   out.push(" " + wrap.clip(color.paint(`  ${crewmateWords.CREW_VIEW_DOOR}  /schedule  /health  /trace`, tok.textMuted), max(1, width - 2), "\u{2026}"))
   return out
