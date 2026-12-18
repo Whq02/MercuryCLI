@@ -282,11 +282,11 @@ function press(c: useComposerState.Composer, key: keys.Key, facts: useComposerSt
     const edit = asked.edit
     return edit == null ? edited(asked.composer) : { composer: asked.composer, act: "externalEditor", text: edit }
   }
-  const open = c.surface
-  if (open != null && keyCapture.currentKeyCapture() != "") {
-    return surfaced(c, composerSurface.press(open, key, facts, rows))
+  const shown = c.modal
+  const atlasOpen = shown != null && shown.kind == "atlas"
+  if (atlasOpen && shown != null && keyCapture.currentKeyCapture() != "") {
+    return modaled(c, panes.press(shown, key, facts, columns, rows, max(0, rows - 1)))
   }
-  const atlasOpen = open != null && open.kind == "inputAtlas"
   const chord = KeybindingProviderSetup.ChordInterceptor(c.chords, key, atlasOpen ? ["Global", "Atlas"] : c.search.searching ? ["Global", "HistorySearch"] : ["Global", "Chat"], KeybindingProviderSetup.bindings(facts.system), facts.now)
   c = { ...c, chords: chord.chords }
   if (chord.kind == "consumed") {

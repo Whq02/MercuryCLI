@@ -2,9 +2,9 @@ function atlasViewOf(s: MercuryInputAtlas.State, found: MercuryInputAtlas.Listed
   const t = useMercuryTokens.tokens()
   const inner = isCompact ? max(1, columns) : max(1, columns - 4)
   const browsing = s.mode == "browse"
-  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, MercuryInputAtlas.QUERY_WIDTH, 1, MercuryInputAtlas.PLACEHOLDER, "", t.textPrimary, true, null, [], null)
+  const typed = BaseTextInput.BaseTextInput(s.query.text, s.query.at, MercuryInputAtlas.QUERY_WIDTH, 1, MercuryInputAtlas.PLACEHOLDER, "", -1, false, null, [], null)
   let body = ["", color.paint(`${glyphs.GLYPH.prompt} `, t.accent) + typed.rows[0]]
-  body.push(color.paint("  focus now: Global", t.textMuted))
+  body.push(color.paint(`  focus now: ${s.live ? "Atlas" : "Global"}`, t.textMuted))
   if (s.mode == "lookup" || s.report != null) {
     for (const line of MercuryInputAtlas.LookupView(s.report, s.pending, s.mode == "lookup", t)) {
       body.push(line)
@@ -25,7 +25,7 @@ function atlasViewOf(s: MercuryInputAtlas.State, found: MercuryInputAtlas.Listed
       const chord = color.paint(glyphs.padTo(row.chord == "" ? "\u{2014}" : row.chord, MercuryInputAtlas.CHORD_WIDTH), MercuryInputAtlas.stateTone(row, t))
       const name = color.paint(glyphs.padTo(glyphs.truncateToWidth(row.action ?? "(unbind)", MercuryInputAtlas.ACTION_WIDTH - 1), MercuryInputAtlas.ACTION_WIDTH), here ? t.textPrimary : t.textSecondary)
       const line = compositor.fit(wrap.clip(lead + chord + name + color.paint(row.description, t.textMuted), inner, "\u{2026}"), inner)
-      body.push(click.zone(here ? color.ground(line, t.selectionBand) : line, `surface ${abs}`))
+      body.push(click.zone(here ? color.ground(line, t.selectionBand) : line, `atlas ${abs}`))
     }
   }
   if (current != null) {
