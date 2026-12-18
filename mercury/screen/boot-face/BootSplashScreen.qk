@@ -282,7 +282,7 @@ function press(mut f: Face, key: keys.Key, now: int) uses files, shell {
   }
 }
 
-function visitConcourse(mut f: Face) uses files, shell, screen, clock, random, secrets {
+function visitConcourse(mut f: Face) uses files, shell, screen, network, clock, random, secrets {
   f.concourse = false
   const landing = ConcourseScreen.ConcourseScreen()
   f.previous = compositor.start()
@@ -345,7 +345,7 @@ function start(now: int): Face uses files, shell, random, secrets {
   }
 }
 
-function BootSplashScreen(): Landing uses files, shell, screen, clock, random, secrets {
+function BootSplashScreen(): Landing uses files, shell, screen, network, clock, random, secrets {
   if (!screen.isTerminal() || !screen.raw(keys.mouseOff() + paste.off() + compositor.leave())) {
     return { kind: "new", record: "" }
   }
