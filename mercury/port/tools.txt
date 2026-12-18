@@ -247,7 +247,7 @@ src/tools/kit/names/taskList.ts -> mercury/tools/kit/names/namesTaskList.qk
 src/tools/kit/names/taskUpdate.ts -> mercury/tools/kit/names/namesTaskUpdate.qk
 src/tools/lsp/lspTools.ts -> mercury/tools/lsp/lspTools.qk
 src/tools/lsp/schemas.ts -> mercury/tools/lsp/lspSchemas.qk
-src/tools/lsp/call.ts -> mercury/tools/lsp/lspCall.qk (NotYet inside: LspRead impact waits for tools/lsp/workspace/impact)
+src/tools/lsp/call.ts -> mercury/tools/lsp/lspCall.qk
 src/tools/lsp/formatters.ts -> mercury/tools/lsp/lspFormatters.qk
 src/tools/lsp/symbolAtPosition.ts -> mercury/tools/lsp/symbolAtPosition.qk
 src/tools/lsp/mercuryOps.ts -> mercury/tools/lsp/mercuryOps.qk
@@ -607,3 +607,9 @@ src/tools/copyedit/engines/table.ts -> mercury/tools/copyedit/engines/copyeditTa
 src/tools/copyedit/engines/local/recipes.ts -> mercury/tools/copyedit/engines/local/copyeditRecipes.qk
 src/tools/copyedit/engine.ts -> mercury/tools/copyedit/copyeditEngine.qk (the engine's rewrite and close are the local host's own functions)
 src/tools/computer/screenMap.ts -> mercury/tools/computer/screenMap.qk
+src/tools/lsp/workspace/imports.ts -> mercury/tools/lsp/workspace/importReach.qk
+src/tools/lsp/workspace/collection.ts -> mercury/tools/lsp/workspace/testCollection.qk
+src/tools/lsp/workspace/affected.ts -> mercury/tools/lsp/workspace/affected.qk
+src/tools/lsp/workspace/evidence.ts -> mercury/tools/lsp/workspace/impactEvidence.qk (what is kept lives in the language-server actor's world)
+src/tools/lsp/workspace/semantic.ts -> mercury/tools/lsp/workspace/semanticReach.qk (the dependent-program reads through mercury/projectUses wait on the built-in TypeScript server, held)
+src/tools/lsp/workspace/impact.ts -> mercury/tools/lsp/workspace/workspaceImpact.qk
