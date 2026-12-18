@@ -1,0 +1,438 @@
+type CommandConfig = { safeFlags: string[], allowAllFlags: bool, danger: "" | "argLeaks" | "rejectsPositional" | "routeRequiresPrint" }
+
+const WHITESPACE = regex.compile("\\s+", "")
+
+const PATHEXT = regex.compile("\\.(?:exe|cmd|bat|com)$", "i")
+
+const LEAK_METACHARS = regex.compile("[$(@{\\[]", "")
+
+const CWD_CHANGING_CMDLETS = ["set-location", "push-location", "pop-location", "new-psdrive"]
+
+const WINDOWS_CWD_ALIASES = ["ndr", "mount"]
+
+const PIPELINE_TAIL_CMDLETS = ["format-table", "format-list", "format-wide", "format-custom", "measure-object", "select-object", "sort-object", "group-object", "where-object", "out-string", "out-host"]
+
+const SAFE_EXTERNAL = ["where.exe"]
+
+const GIT_REJECT_GLOBAL = ["-c", "-C", "--exec-path", "--config-env", "--git-dir", "--work-tree", "--attr-source"]
+
+const GIT_VALUE_GLOBAL = ["-c", "-C", "--exec-path", "--config-env", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--shallow-file"]
+
+const DOTNET_READ_ONLY = ["--version", "--info", "--list-runtimes", "--list-sdks"]
+
+const UNSAFE_UNQUOTED_SYNTAX = regex.compile("[({#]|(?<![>&])&(?!&)", "")
+
+const QUOTED_OR_ESCAPED = regex.compile("`[\\s\\S]|'(?:''|[^'])*'|\"(?:`[\\s\\S]|\"\"|[^\"`])*\"", "")
+
+const SUBEXPRESSION = regex.compile("\\$\\(", "")
+
+const SPLAT = regex.compile("(?:^|[^\\w.])@\\w", "")
+
+const METHOD_CALL = regex.compile("\\.\\w+\\s*\\(", "")
+
+const ASSIGNMENT_ANYWHERE = regex.compile("[$]?\\w+\\s*[-+*/]?=", "")
+
+const ASSIGNMENT_AT_START = regex.compile("^\\s*\\$?\\w+\\s*[-+*/]?=", "")
+
+const UNC_OR_DOUBLE_SLASH = regex.compile("\\\\\\\\|(?<!:)//", "")
+
+const CMDLET_ALLOWLIST = allowlist()
+
+function flags(spec: string): string[] {
+  return regex.split(WHITESPACE, spec.trim()).map(f => f.toLowerCase())
+}
+
+function safe(spec: string): CommandConfig {
+  return { safeFlags: flags(spec), allowAllFlags: false, danger: "" }
+}
+
+function allowAll(): CommandConfig {
+  return { safeFlags: [], allowAllFlags: true, danger: "" }
+}
+
+function allowlist(): Map<string, CommandConfig> {
+  let table: Map<string, CommandConfig> = new Map()
+  table.set("get-childitem", safe("-Path -LiteralPath -Filter -Include -Exclude -Recurse -Depth -Name -Force -Attributes -Directory -File -Hidden -ReadOnly -System"))
+  table.set("get-content", safe("-Path -LiteralPath -TotalCount -Head -Tail -Raw -Encoding -Delimiter -ReadCount"))
+  table.set("get-item", safe("-Path -LiteralPath -Force -Stream"))
+  table.set("get-itemproperty", safe("-Path -LiteralPath -Name"))
+  table.set("test-path", safe("-Path -LiteralPath -PathType -Filter -Include -Exclude -IsValid -NewerThan -OlderThan"))
+  table.set("resolve-path", safe("-Path -LiteralPath -Relative"))
+  table.set("get-filehash", safe("-Path -LiteralPath -Algorithm -InputStream"))
+  table.set("get-acl", safe("-Path -LiteralPath -Audit -Filter -Include -Exclude"))
+  table.set("set-location", safe("-Path -LiteralPath -PassThru -StackName"))
+  table.set("push-location", safe("-Path -LiteralPath -PassThru -StackName"))
+  table.set("pop-location", safe("-PassThru -StackName"))
+  table.set("select-string", safe("-Path -LiteralPath -Pattern -InputObject -SimpleMatch -CaseSensitive -Quiet -List -NotMatch -AllMatches -Encoding -Context -Raw -NoEmphasis"))
+  table.set("convertto-json", safe("-InputObject -Depth -Compress -EnumsAsStrings -AsArray"))
+  table.set("convertfrom-json", safe("-InputObject -Depth -AsHashtable -NoEnumerate"))
+  table.set("convertto-csv", safe("-InputObject -Delimiter -NoTypeInformation -NoHeader -UseQuotes"))
+  table.set("convertfrom-csv", safe("-InputObject -Delimiter -Header -UseCulture"))
+  table.set("convertto-xml", safe("-InputObject -Depth -As -NoTypeInformation"))
+  table.set("convertto-html", safe("-InputObject -Property -Head -Title -Body -Pre -Post -As -Fragment"))
+  table.set("format-hex", safe("-Path -LiteralPath -InputObject -Encoding -Count -Offset"))
+  table.set("get-member", safe("-InputObject -MemberType -Name -Static -View -Force"))
+  table.set("get-unique", safe("-InputObject -AsString -CaseInsensitive -OnType"))
+  table.set("compare-object", safe("-ReferenceObject -DifferenceObject -Property -SyncWindow -CaseSensitive -Culture -ExcludeDifferent -IncludeEqual -PassThru"))
+  table.set("join-string", safe("-InputObject -Property -Separator -OutputPrefix -OutputSuffix -SingleQuote -DoubleQuote -FormatString"))
+  table.set("get-random", safe("-InputObject -Minimum -Maximum -Count -SetSeed -Shuffle"))
+  table.set("convert-path", safe("-Path -LiteralPath"))
+  table.set("join-path", safe("-Path -ChildPath -AdditionalChildPath"))
+  table.set("split-path", safe("-Path -LiteralPath -Qualifier -NoQualifier -Parent -Leaf -LeafBase -Extension -IsAbsolute"))
+  table.set("get-hotfix", safe("-Id -Description"))
+  table.set("get-itempropertyvalue", safe("-Path -LiteralPath -Name"))
+  table.set("get-psprovider", safe("-PSProvider"))
+  table.set("get-process", safe("-Name -Id -Module -FileVersionInfo -IncludeUserName"))
+  table.set("get-service", safe("-Name -DisplayName -DependentServices -RequiredServices -Include -Exclude"))
+  for (const name of ["get-computerinfo", "get-host", "get-culture", "get-uiculture", "get-uptime", "ver"]) {
+    table.set(name, allowAll())
+  }
+  table.set("get-date", safe("-Date -Format -UFormat -DisplayHint -AsUTC"))
+  table.set("get-location", safe("-PSProvider -PSDrive -Stack -StackName"))
+  table.set("get-psdrive", safe("-Name -PSProvider -Scope"))
+  table.set("get-module", safe("-Name -ListAvailable -All -FullyQualifiedName -PSEdition"))
+  table.set("get-alias", safe("-Name -Definition -Scope -Exclude"))
+  table.set("get-history", safe("-Id -Count"))
+  table.set("get-timezone", safe("-Name -Id -ListAvailable"))
+  table.set("write-output", { ...safe("-InputObject -NoEnumerate"), danger: "argLeaks" })
+  table.set("write-host", { ...safe("-Object -NoNewline -Separator -ForegroundColor -BackgroundColor"), danger: "argLeaks" })
+  table.set("start-sleep", { ...safe("-Seconds -Milliseconds -Duration"), danger: "argLeaks" })
+  table.set("get-netadapter", safe("-Name -InterfaceDescription -InterfaceIndex -Physical"))
+  table.set("get-netipaddress", safe("-InterfaceIndex -InterfaceAlias -AddressFamily -Type"))
+  table.set("get-netipconfiguration", safe("-InterfaceIndex -InterfaceAlias -Detailed -All"))
+  table.set("get-netroute", safe("-InterfaceIndex -InterfaceAlias -AddressFamily -DestinationPrefix"))
+  table.set("get-dnsclientcache", safe("-Entry -Name -Type -Status -Section -Data"))
+  table.set("get-dnsclient", safe("-InterfaceIndex -InterfaceAlias"))
+  table.set("get-eventlog", safe("-LogName -Newest -After -Before -EntryType -Index -InstanceId -Message -Source -UserName -AsBaseObject -List"))
+  table.set("get-winevent", safe("-LogName -ListLog -ListProvider -ProviderName -Path -MaxEvents -FilterXPath -Force -Oldest"))
+  table.set("get-cimclass", safe("-ClassName -Namespace -MethodName -PropertyName -QualifierName"))
+  table.set("ipconfig", { ...safe("/all /displaydns /allcompartments"), danger: "rejectsPositional" })
+  table.set("netstat", safe("-a -b -e -f -n -o -p -q -r -s -t -x -y"))
+  table.set("systeminfo", safe("/FO /NH"))
+  table.set("tasklist", safe("/M /SVC /V /FI /FO /NH"))
+  table.set("where.exe", allowAll())
+  table.set("hostname", { ...safe("-a -d -f -i -I -s -y -A"), danger: "rejectsPositional" })
+  table.set("whoami", safe("/user /groups /claims /priv /logonid /all /fo /nh"))
+  table.set("arp", safe("-a -g -v -N"))
+  table.set("route", { ...safe("print PRINT -4 -6"), danger: "routeRequiresPrint" })
+  table.set("getmac", safe("/FO /NH /V"))
+  table.set("tree", safe("/F /A /Q /L"))
+  table.set("findstr", safe("/B /E /L /R /S /I /X /V /N /M /O /P /C /G /D /A"))
+  table.set("file", safe("-b --brief -i --mime -L --dereference --mime-type --mime-encoding -z --uncompress -p --preserve-date -k --keep-going -r --raw -v --version -0 --print0 -s --special-files -l -F --separator -e -P -N --no-pad -E --extension"))
+  for (const name of ["git", "gh", "docker", "dotnet"]) {
+    table.set(name, { safeFlags: [], allowAllFlags: false, danger: "" })
+  }
+  for (const name of PIPELINE_TAIL_CMDLETS) {
+    table.set(name, { safeFlags: [], allowAllFlags: true, danger: "argLeaks" })
+  }
+  return table
+}
+
+function resolveToCanonical(name: string): string {
+  let lower = name.toLowerCase()
+  if (!lower.includes("/") && !lower.includes("\\")) {
+    lower = regex.replace(PATHEXT, lower, "")
+  }
+  const alias = powershellParser.COMMON_ALIASES.get(lower)
+  return alias != null ? alias.toLowerCase() : lower
+}
+
+function isCwdChangingCmdlet(name: string): bool uses files {
+  const canonical = resolveToCanonical(name)
+  if (CWD_CHANGING_CMDLETS.includes(canonical)) {
+    return true
+  }
+  return files.system() == "windows" && WINDOWS_CWD_ALIASES.includes(canonical)
+}
+
+function positional(arg: string): bool {
+  return !powershellParser.startsWithDash(arg) && !arg.startsWith("/")
+}
+
+function rejectsPositional(element: powershellParser.ParsedCommandElement): bool {
+  for (let i = 0; i < element.args.length; i += 1) {
+    if (positional(element.args[i])) {
+      if (powershellParser.argumentTypeAt(element, i) == "Parameter") {
+        continue
+      }
+      return true
+    }
+  }
+  return false
+}
+
+function routeRequiresPrint(element: powershellParser.ParsedCommandElement): bool {
+  for (const arg of element.args) {
+    if (positional(arg)) {
+      return arg.toLowerCase() != "print"
+    }
+  }
+  return true
+}
+
+function dangerOf(kind: string, command: string, element: powershellParser.ParsedCommandElement): bool {
+  switch (kind) {
+    case "argLeaks":
+      return argLeaksValue(command, element)
+    case "rejectsPositional":
+      return rejectsPositional(element)
+    case "routeRequiresPrint":
+      return routeRequiresPrint(element)
+    default:
+      return false
+  }
+}
+
+function isSafeOutputCommand(name: string): bool {
+  return resolveToCanonical(name) == "out-null"
+}
+
+function argLeaksValue(_command: string, element: powershellParser.ParsedCommandElement): bool {
+  if (element.elementTypes == null) {
+    return false
+  }
+  for (let i = 0; i < element.args.length; i += 1) {
+    if (argumentLeaks(element, i)) {
+      return true
+    }
+  }
+  return false
+}
+
+function colonAfterFirst(arg: string): int {
+  const at = arg.slice(1).indexOf(":")
+  return at == -1 ? -1 : at + 1
+}
+
+function argumentLeaks(element: powershellParser.ParsedCommandElement, i: int): bool {
+  const kind = powershellParser.argumentTypeAt(element, i)
+  if (kind == "StringConstant") {
+    return false
+  }
+  const arg = element.args.at(i) ?? ""
+  if (kind == "Parameter") {
+    const children = element.children
+    const noChildren: powershellParser.CommandElementChild[] = []
+    const child = children == null ? noChildren : children.at(i) ?? noChildren
+    if (child.some(one => one.type != "StringConstant")) {
+      return true
+    }
+    const colon = colonAfterFirst(arg)
+    return colon != -1 && regex.test(LEAK_METACHARS, arg.slice(colon + 1))
+  }
+  return regex.test(LEAK_METACHARS, arg)
+}
+
+function normaliseDash(arg: string): string {
+  const first = powershellParser.firstCharacter(arg)
+  return powershellParser.PS_TOKENIZER_DASH_CHARS.includes(first) ? `-${arg.slice(first.length)}` : arg
+}
+
+function isAllowlistedCommand(element: powershellParser.ParsedCommandElement, originalCommand: string): bool uses files, random {
+  const rawLower = element.name.toLowerCase()
+  if (element.nameType == "application" && !SAFE_EXTERNAL.includes(rawLower)) {
+    return false
+  }
+  const canonical = resolveToCanonical(element.name)
+  const config = CMDLET_ALLOWLIST.get(rawLower) ?? CMDLET_ALLOWLIST.get(canonical)
+  if (config == null) {
+    return false
+  }
+  if (config.danger != "" && dangerOf(config.danger, originalCommand, element)) {
+    return false
+  }
+  if (element.elementTypes == null) {
+    return false
+  }
+  for (let i = 0; i < element.args.length; i += 1) {
+    if (argumentLeaks(element, i)) {
+      return false
+    }
+  }
+  if (canonical == "git" || canonical == "gh" || canonical == "docker" || canonical == "dotnet") {
+    return isExternalReadOnly(canonical, element.args)
+  }
+  if (config.allowAllFlags) {
+    return true
+  }
+  const isCmdlet = canonical.includes("-")
+  const allowSlashFlags = !isCmdlet && files.system() == "windows"
+  for (let i = 0; i < element.args.length; i += 1) {
+    const arg = element.args[i]
+    const isParam = powershellParser.isPowerShellParameter(arg, powershellParser.argumentTypeAt(element, i)) || (allowSlashFlags && arg.startsWith("/"))
+    if (!isParam) {
+      continue
+    }
+    let flag = normaliseDash(arg).toLowerCase()
+    const colon = colonAfterFirst(flag)
+    if (colon != -1) {
+      flag = flag.slice(0, colon)
+    }
+    if (isCmdlet && commonParameters.COMMON_PARAMETERS.includes(flag)) {
+      continue
+    }
+    if (!config.safeFlags.includes(flag)) {
+      return false
+    }
+  }
+  return true
+}
+
+function isExternalReadOnly(canonical: string, args: string[]): bool uses random {
+  if (canonical == "git") {
+    return gitReadOnly(args)
+  }
+  if (canonical == "docker") {
+    return dockerReadOnly(args)
+  }
+  if (canonical == "dotnet") {
+    return args.length > 0 && args.every(a => DOTNET_READ_ONLY.includes(a.toLowerCase()))
+  }
+  return false
+}
+
+function gitReadOnly(args: string[]): bool uses random {
+  if (args.length == 0) {
+    return true
+  }
+  if (args.some(arg => arg.includes("$"))) {
+    return false
+  }
+  let i = 0
+  while (i < args.length) {
+    const arg = args[i]
+    if (!arg.startsWith("-")) {
+      break
+    }
+    const eq = arg.indexOf("=")
+    const flagName = eq != -1 ? arg.slice(0, eq) : arg
+    if (GIT_REJECT_GLOBAL.includes(flagName)) {
+      return false
+    }
+    if ((arg.startsWith("-c") || arg.startsWith("-C")) && arg.length > 2) {
+      return false
+    }
+    i += GIT_VALUE_GLOBAL.includes(flagName) && eq == -1 ? 2 : 1
+  }
+  if (i >= args.length) {
+    return true
+  }
+  const commands = readOnlyCommandValidation.GIT_READ_ONLY_COMMANDS
+  const sub1 = args[i].toLowerCase()
+  const sub2 = args.at(i + 1)
+  let key = ""
+  let flagStart = i + 1
+  if (sub2 != null && commands.has(`git ${sub1} ${sub2.toLowerCase()}`)) {
+    key = `git ${sub1} ${sub2.toLowerCase()}`
+    flagStart = i + 2
+  } else if (commands.has(`git ${sub1}`)) {
+    key = `git ${sub1}`
+  }
+  const config = commands.get(key)
+  if (key == "" || config == null) {
+    return false
+  }
+  if (!readOnlyCommandValidation.validateFlags(args, flagStart, config, "git")) {
+    return false
+  }
+  return config.readsOnly == "" || readOnlyCommandValidation.operandsRead(config.readsOnly, args.slice(flagStart), `git ${args.join(" ")}`)
+}
+
+function dockerReadOnly(args: string[]): bool uses random {
+  if (args.length == 0 || args.some(arg => arg.includes("$"))) {
+    return false
+  }
+  const config = readOnlyCommandValidation.DOCKER_READ_ONLY_COMMANDS.get(`docker ${args[0].toLowerCase()}`)
+  if (config == null || !readOnlyCommandValidation.validateFlags(args, 1, config, "docker")) {
+    return false
+  }
+  return config.readsOnly == "" || readOnlyCommandValidation.operandsRead(config.readsOnly, args.slice(1), `docker ${args.join(" ")}`)
+}
+
+function isAllowlistedPipelineTail(element: powershellParser.ParsedCommandElement, originalCommand: string): bool uses files, random {
+  return PIPELINE_TAIL_CMDLETS.includes(resolveToCanonical(element.name)) && isAllowlistedCommand(element, originalCommand)
+}
+
+function isProvablySafeStatement(statement: powershellParser.ParsedStatement): bool {
+  return (statement.statementType == "PipelineAst" || statement.statementType == "pipeline") && statement.commands.length > 0 && statement.nestedCommands.length == 0
+}
+
+function writesAFile(redirections: powershellParser.ParsedRedirection[]): bool {
+  return redirections.some(redir => !redir.isMerging && !powershellParser.isNullRedirectionTarget(redir.target))
+}
+
+function isReadOnlyCommand(command: string, parsed: powershellParser.ParsedPowerShellCommand | null): bool uses files, random {
+  const trimmed = command.trim()
+  if (trimmed == "" || parsed == null || !parsed.valid) {
+    return false
+  }
+  const flags = powershellParser.deriveSecurityFlags(parsed)
+  if (flags.hasScriptBlocks || flags.hasSubExpressions || flags.hasExpandableStrings || flags.hasMemberInvocations || flags.hasAssignments || flags.hasSplatting || flags.hasStopParsing) {
+    return false
+  }
+  const segments = powershellParser.getPipelineSegments(parsed)
+  if (segments.length == 0) {
+    return false
+  }
+  const isCompound = segments.length > 1 || segments.some(stmt => stmt.commands.length > 1)
+  for (const stmt of segments) {
+    if (!isProvablySafeStatement(stmt) || writesAFile(stmt.redirections)) {
+      return false
+    }
+    for (let i = 0; i < stmt.commands.length; i += 1) {
+      const cmd = stmt.commands[i]
+      if (isCompound && isCwdChangingCmdlet(cmd.name)) {
+        return false
+      }
+      if (writesAFile(cmd.redirections)) {
+        return false
+      }
+      const original = cmd.text != "" ? cmd.text : trimmed
+      if (i == 0) {
+        if (!isAllowlistedCommand(cmd, original)) {
+          return false
+        }
+        continue
+      }
+      if (cmd.nameType == "application") {
+        return false
+      }
+      if (isSafeOutputCommand(cmd.name) && cmd.args.length == 0) {
+        continue
+      }
+      if (!isAllowlistedCommand(cmd, original)) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function stripPowerShellQuotes(command: string): string {
+  let parts: string[] = []
+  let at = 0
+  for (const m of regex.all(QUOTED_OR_ESCAPED, command)) {
+    parts.push(command.slice(at, m.start))
+    parts.push(command[m.start] == "`" ? command.slice(m.start, m.end) : "_")
+    at = m.end
+  }
+  parts.push(command.slice(at))
+  return parts.join("")
+}
+
+function hasSyncSecurityConcerns(command: string): bool {
+  const trimmed = command.trim()
+  if (trimmed == "") {
+    return false
+  }
+  if (regex.test(SUBEXPRESSION, trimmed) || regex.test(SPLAT, trimmed) || regex.test(METHOD_CALL, trimmed)) {
+    return true
+  }
+  if (regex.test(ASSIGNMENT_ANYWHERE, trimmed) && regex.test(ASSIGNMENT_AT_START, trimmed)) {
+    return true
+  }
+  if (trimmed.includes("--%") || regex.test(UNC_OR_DOUBLE_SLASH, trimmed) || trimmed.includes("::")) {
+    return true
+  }
+  return regex.test(UNSAFE_UNQUOTED_SYNTAX, stripPowerShellQuotes(trimmed))
+}
