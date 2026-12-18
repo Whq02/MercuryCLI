@@ -1,6 +1,6 @@
 const FRAME_UNREAD = "the shell has not read this command\n"
 
-type ExecOptions = { cwd: string | null, preventCwdChanges: bool, inheritSessionEnv: bool, closing: bashProvider.ClosingPlace | null, output: string, onStdout: bool, seat: string }
+type ExecOptions = { cwd: string | null, preventCwdChanges: bool, inheritSessionEnv: bool, closing: bashProvider.ClosingPlace | null, output: string, onStdout: bool, seat: string, powershell: string | null }
 
 type Prepared = { refused: string, line: string, env: Map<string, string>, scrubbed: string[], folder: string, asked: string | null, notes: string[], built: bashProvider.Built, preventCwdChanges: bool, seat: string }
 
@@ -113,8 +113,15 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
       return refusedWith(askedFolderFails(asked, probe), options.seat)
     }
   }
-  const record = shellRecord.shellRecord() catch (e: shellRecord.NoShell) {
-    return refusedWith(e.message, options.seat)
+  const pwsh = options.powershell
+  let shellPath = pwsh ?? ""
+  let record: shellRecord.ShellRecord | null = null
+  if (pwsh == null) {
+    const found = shellRecord.shellRecord() catch (e: shellRecord.NoShell) {
+      return refusedWith(e.message, options.seat)
+    }
+    record = found
+    shellPath = found.path
   }
   let folder = asked ?? getShellCwd(options.seat)
   const probe = probeDirectory(folder)
@@ -133,14 +140,23 @@ function prepare(command: string, id: string, options: ExecOptions): Prepared us
     folder = original
   }
   const outputDir = diskOutput.getTaskOutputDir()
-  const built = bashProvider.buildExecCommand(record, command, id, options.closing, outputDir)
-  const starting = startingEnvironment.startingEnvironment(new Map(), record.path, options.inheritSessionEnv)
+  let built: bashProvider.Built = { commandString: "", cwdFilePath: "", closingMarks: null, pipelineStatusPath: null }
+  let overrides: Map<string, string> = new Map()
+  if (record != null) {
+    built = bashProvider.buildExecCommand(record, command, id, options.closing, outputDir)
+  } else {
+    const ps = powershellProvider.buildExecCommand(command, id)
+    built = { commandString: ps.commandString, cwdFilePath: ps.cwdFilePath, closingMarks: null, pipelineStatusPath: null }
+    overrides = powershellProvider.environmentOverrides()
+  }
+  const starting = startingEnvironment.startingEnvironment(overrides, shellPath, options.inheritSessionEnv)
   try {
     files.write(built.cwdFilePath, FRAME_UNREAD)
   } catch (e: NotFound | Denied) {
   }
   const streams = options.onStdout ? `2>>${q(options.output)}` : `>${q(options.output)} 2>&1`
-  const line = `exec </dev/null ${streams}; cd -- ${q(folder)} || exit; exec ${q(record.path)} -c ${q(built.commandString)}`
+  const run = record != null ? `${q(shellPath)} -c ${q(built.commandString)}` : shellQuote.quote([shellPath].concat(powershellProvider.buildPowerShellArgs(built.commandString)))
+  const line = `exec </dev/null ${streams}; cd -- ${q(folder)} || exit; exec ${run}`
   return { refused: "", line, env: starting.env, scrubbed: starting.scrubbed, folder, asked, notes, built, preventCwdChanges: options.preventCwdChanges, seat: options.seat }
 }
 
