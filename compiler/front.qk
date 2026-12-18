@@ -33,16 +33,19 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   let timing = meter
   let b = bindings.empty()
   tree.skimming = !tree.whole
-  for (let unit = 0; unit < tree.files.length && tree.error == ""; unit += 1) {
+  let led = false
+  for (let unit = 0; unit < tree.files.length && tree.error == "" && !led; unit += 1) {
+    const roots = tree.roots.length
     lexer.begin(tree, unit)
     if (tree.error == "") {
       declparse.file(tree, b, unit)
     }
     lexer.finish(tree)
+    led = !tree.whole && (tree.generic || leads(tree, roots))
     times.mark(timing, "read")
   }
   tree.skimming = false
-  if (!tree.whole && (tree.error != "" || tree.generic || leads(tree))) {
+  if (!tree.whole && (tree.error != "" || led)) {
     let next = t
     next.whole = true
     return again(next, timing)
@@ -194,8 +197,9 @@ function doors(t: schema.Tree, b: schema.Table): string[] {
   return required
 }
 
-function leads(t: schema.Tree): bool {
-  for (const root of t.roots) {
+function leads(t: schema.Tree, from: int): bool {
+  for (let k = from; k < t.roots.length; k += 1) {
+    const root = t.roots[k]
     if (t.nodes[root].tag == tag.MEMORY || t.nodes[root].tag == tag.FN && ast.isDoor(t, root) || t.nodes[root].tag == tag.GLOBAL && constants.computed(t, t.nodes[root].kids[1])) {
       return true
     }

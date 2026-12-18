@@ -38,6 +38,17 @@ function keep(t: schema.Tree, mut b: schema.Table) {
   }
 }
 
+function spread(mut t: schema.Tree, id: int, site: int) {
+  const parent = owner(t, id)
+  if (parent < 0 || t.nodes[parent].tag != tag.ASSIGN || t.nodes[parent].kids[1] != id) {
+    return
+  }
+  const decl = origin(t, t.nodes[parent].kids[0])
+  if (decl >= 0 && t.nodes[decl].tag == tag.LET_DECL && t.nodes[decl].tok == site && t.nodes[decl].ty == typekey.INT) {
+    t.nodes[decl].ty = typekey.FLOAT
+  }
+}
+
 function into(t: schema.Tree, id: int, expected: string, actual: string): int {
   const k = slot(expected, actual)
   const parent = k < 0 ? -1 : owner(t, id)
@@ -167,7 +178,9 @@ function bounded(text: string, i: int): bool {
 }
 
 function owner(t: schema.Tree, id: int): int {
-  for (let i = 0; i < t.nodes.length; i += 1) {
+  const count = t.nodes.length
+  for (let step = 1; step <= count; step += 1) {
+    const i = (id + step) % count
     for (const kid of t.nodes[i].kids) {
       if (kid == id) {
         return i

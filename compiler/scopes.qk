@@ -6,8 +6,8 @@ function begin(mut t: schema.Tree, mut b: schema.Table, id: int): schema.Scope {
   let s = empty(t, id, syntax.unit(t, t.nodes[id].tok))
   ast.locate(t, id, 0)
   if (ast.isDoor(t, id)) {
-    for (const root of t.roots) {
-      if (t.nodes[root].tag == tag.MEMORY && bindings.moduleOf(t, root) == s.module) {
+    for (const root of t.memories) {
+      if (bindings.moduleOf(t, root) == s.module) {
         add(t, s, ast.key(t, root), root)
       }
     }
