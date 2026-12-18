@@ -89,8 +89,19 @@ function modelOverrideView(s: AgentStudio.State, agent: agentDefinition.AgentDef
   return widgetsComponents.CommandCenter(center, body.map(row => wrap.clip(row, width, "\u{2026}")), columns, slotRows, isCompact, tok)
 }
 
+function studioEditorPane(s: AgentStudio.State, editor: studioEditorModel.Editor, columns: int, slotRows: int, isCompact: bool): string[] {
+  const tok = useMercuryTokens.tokens()
+  const width = isCompact ? max(1, columns) : max(1, columns - 4)
+  const body = StudioEditor.view(editor, AgentStudio.editorContext(s), width, tok)
+  const center: widgetsComponents.Center = { view: "agents", subtitle: editor.mode == "create" ? "agent studio \u{b7} create" : "agent studio \u{b7} edit", footer: "", footerWarning: "", captureInput: false, closeKeys: "esc", bodyScrolls: false }
+  return widgetsComponents.CommandCenter(center, body.map(row => wrap.clip(row, width, "\u{2026}")), columns, slotRows, isCompact, tok)
+}
+
 function AgentStudioView(s: AgentStudio.State, columns: int, slotRows: int, isCompact: bool): string[] {
   const mode = s.mode
+  if (mode.kind == "editor") {
+    return studioEditorPane(s, mode.editor, columns, slotRows, isCompact)
+  }
   if (mode.kind == "override-model") {
     return modelOverrideView(s, mode.agent, mode.focus, mode.notice, columns, slotRows, isCompact)
   }

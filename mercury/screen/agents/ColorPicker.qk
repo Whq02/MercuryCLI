@@ -1,0 +1,52 @@
+const AUTOMATIC = "automatic"
+
+type Picked = { kind: "move" | "cancel" | "done", focus: int, color: string | null }
+
+function options(): string[] {
+  return [AUTOMATIC, ...agentColors.AGENT_COLORS]
+}
+
+function initialFocus(currentColor: string | null): int {
+  const at = options().indexOf(currentColor ?? AUTOMATIC)
+  return at < 0 ? 0 : at
+}
+
+function press(focus: int, key: keys.Key): Picked {
+  const list = options()
+  switch (key.name) {
+    case "escape":
+      return { kind: "cancel", focus, color: null }
+    case "up":
+      return { kind: "move", focus: max(0, focus - 1), color: null }
+    case "down":
+      return { kind: "move", focus: min(list.length - 1, focus + 1), color: null }
+    case "pageup", "home":
+      return { kind: "move", focus: 0, color: null }
+    case "pagedown", "end":
+      return { kind: "move", focus: list.length - 1, color: null }
+    case "enter": {
+      const chosen = list[min(max(0, focus), list.length - 1)]
+      return { kind: "done", focus, color: chosen == AUTOMATIC ? null : chosen }
+    }
+  }
+  return { kind: "move", focus, color: null }
+}
+
+function ColorPicker(agentName: string, focus: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const list = options()
+  let out: string[] = []
+  for (let i = 0; i < list.length; i += 1) {
+    const option = list[i]
+    const focused = i == focus
+    const pointer = focused ? color.paint("\u{276f}", theme.suggestion) : " "
+    const swatch = agentColors.themeColorOf(theme, option)
+    const label = option == AUTOMATIC ? style.paint("automatic", { ...style.plain(), bold: true }) : `${swatch == null ? " " : celltint.paint(" ", 0, 1, celltint.ground(swatch), "49")} ${option.slice(0, 1).toUpperCase()}${option.slice(1)}`
+    out.push(`${pointer} ${focused && option != AUTOMATIC ? color.paint(label, theme.suggestion) : label}`)
+  }
+  const chosen = list[min(max(0, focus), list.length - 1)]
+  const ground = chosen == AUTOMATIC ? theme.suggestion : agentColors.themeColorOf(theme, chosen) ?? theme.suggestion
+  out.push("", `Preview: ${celltint.paint(color.bold(`@${agentName}`, theme.inverseText), 0, wrap.width(`@${agentName}`), celltint.ground(ground), "49")}`)
+  out.push(ThemedText.dimColor("\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} confirm \u{b7} esc back"))
+  return out
+}

@@ -4,9 +4,9 @@ const TRASH_ROWS = 10
 
 type Note = { text: string, kind: "ok" | "fail" | "warn" | "pending" }
 
-type Mode = { kind: "library" } | { kind: "inspect", row: studioData.StudioRow } | { kind: "delete-confirm", agent: agentDefinition.AgentDefinition } | { kind: "trash" } | { kind: "clone", agent: agentDefinition.AgentDefinition, buffer: string } | { kind: "testdrive", agent: agentDefinition.AgentDefinition, buffer: string } | { kind: "override-model", agent: agentDefinition.AgentDefinition, focus: int, notice: string }
+type Mode = { kind: "library" } | { kind: "inspect", row: studioData.StudioRow } | { kind: "delete-confirm", agent: agentDefinition.AgentDefinition } | { kind: "trash" } | { kind: "clone", agent: agentDefinition.AgentDefinition, buffer: string } | { kind: "testdrive", agent: agentDefinition.AgentDefinition, buffer: string } | { kind: "override-model", agent: agentDefinition.AgentDefinition, focus: int, notice: string } | { kind: "editor", editor: studioEditorModel.Editor }
 
-type Action = { kind: "none" } | { kind: "toggle", agent: agentDefinition.AgentDefinition, done: bool } | { kind: "delete", agent: agentDefinition.AgentDefinition } | { kind: "clone", agent: agentDefinition.AgentDefinition, name: string } | { kind: "restore", id: string, agentType: string } | { kind: "override", agent: agentDefinition.AgentDefinition, model: string } | { kind: "open", path: string, done: string } | { kind: "reload" }
+type Action = { kind: "none" } | { kind: "toggle", agent: agentDefinition.AgentDefinition, done: bool } | { kind: "delete", agent: agentDefinition.AgentDefinition } | { kind: "clone", agent: agentDefinition.AgentDefinition, name: string } | { kind: "restore", id: string, agentType: string } | { kind: "override", agent: agentDefinition.AgentDefinition, model: string } | { kind: "open", path: string, done: string } | { kind: "reload" } | { kind: "create" } | { kind: "edit", agent: agentDefinition.AgentDefinition } | { kind: "editor-io", io: string }
 
 type State = {
   cwd: string,
@@ -15,6 +15,7 @@ type State = {
   parentModel: string,
   sessionEffort: string,
   defaultModel: string | null,
+  sovereignConsent: bool,
   trash: agentStore.AgentTrashEntry[],
   mode: Mode,
   query: string,
@@ -30,8 +31,8 @@ type State = {
 
 type Pressed = { state: State | null, order: string, stage: string }
 
-function start(cwd: string, result: agentDefinition.AgentDefinitionsResult, tools: string[], parentModel: string, sessionEffort: string, defaultModel: string | null, trash: agentStore.AgentTrashEntry[]): State {
-  return { cwd, result, tools, parentModel, sessionEffort, defaultModel, trash, mode: { kind: "library" }, query: "", tab: "all", filter: "all", sel: 0, selKey: "", changes: [], note: null, trashSel: 0, pending: { kind: "none" } }
+function start(cwd: string, result: agentDefinition.AgentDefinitionsResult, tools: string[], parentModel: string, sessionEffort: string, defaultModel: string | null, sovereignConsent: bool, trash: agentStore.AgentTrashEntry[]): State {
+  return { cwd, result, tools, parentModel, sessionEffort, defaultModel, sovereignConsent, trash, mode: { kind: "library" }, query: "", tab: "all", filter: "all", sel: 0, selKey: "", changes: [], note: null, trashSel: 0, pending: { kind: "none" } }
 }
 
 function rowsOf(s: State): studioData.StudioEstate {
@@ -141,6 +142,9 @@ function libraryPress(s: State, key: keys.Key): Pressed {
     }
     return act(s, { kind: "toggle", agent, done: false })
   }
+  if (ch == "N") {
+    return act(s, { kind: "create" })
+  }
   if (ch == "R") {
     return act({ ...s, note: { text: "reloading definitions from disk \u{2026}", kind: "pending" } }, { kind: "reload" })
   }
@@ -171,6 +175,8 @@ function inspectPress(s: State, row: studioData.StudioRow, key: keys.Key): Press
   }
   const path = agent.filePath ?? ""
   switch (ch) {
+    case "e":
+      return studioData.isFileBacked(agent) ? act(s, { kind: "edit", agent }) : stay(s)
     case "d":
       return studioData.isFileBacked(agent) ? stay({ ...s, mode: { kind: "delete-confirm", agent } }) : stay(s)
     case "c":
@@ -202,9 +208,25 @@ function testDriveInput(s: State, agent: agentDefinition.AgentDefinition, prompt
   return `Test-drive the agent "${agent.agentType}" (definition revision ${agent.revision ?? "in-memory"}; effective model ${eff.model}, effort ${eff.effort.label}): spawn it with the Crewmate tool (crewmate_type: "${agent.agentType}", isolation: "worktree" so it works in a disposable copy) on this prompt, then report its result and whether it matched the definition's intent:\n\n${prompt}`
 }
 
+function editorContext(s: State): StudioEditor.Context {
+  return { tools: s.tools, existingAgents: s.result.allAgents, parentModel: s.parentModel, runtime: { parentModel: s.parentModel, sessionEffort: s.sessionEffort, tools: s.tools, defaultModel: s.defaultModel }, sovereignConsent: s.sovereignConsent }
+}
+
+function editorPress(s: State, editor: studioEditorModel.Editor, key: keys.Key): Pressed {
+  const pressed = StudioEditor.press(editor, key, editorContext(s))
+  const next = pressed.editor
+  if (next == null) {
+    return stay({ ...s, mode: { kind: "library" } })
+  }
+  const moved = { ...s, mode: { kind: "editor", editor: next } }
+  return pressed.io == "" ? stay(moved) : act(moved, { kind: "editor-io", io: pressed.io })
+}
+
 function press(s: State, key: keys.Key): Pressed {
   const mode = s.mode
   switch (mode.kind) {
+    case "editor":
+      return editorPress(s, mode.editor, key)
     case "library":
       return libraryPress(s, key)
     case "inspect":

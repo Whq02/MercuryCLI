@@ -1,0 +1,60 @@
+type GeneratedAgent = { identifier: string, whenToUse: string, systemPrompt: string, error: string }
+
+function draftingSystemPrompt(): string[] uses files, shell {
+  let sections = [prompts.AGENT_DRAFTING_DESIGN, prompts.AGENT_DRAFTING_OUTPUT, prompts.AGENT_DRAFTING_SPECIFIC]
+  if (mnemePaths.isMnemeEnabled()) {
+    sections.push(prompts.AGENT_DRAFTING_MEMORY)
+  }
+  return sections
+}
+
+function parsedObject(text: string): json.Value {
+  const whole = json.parse(text) catch (e: json.BadJson) {
+    const start = text.indexOf("{")
+    const end = text.lastIndexOf("}")
+    if (start < 0 || end < 0 || end < start) {
+      return null
+    }
+    const inner = json.parse(text.slice(start, end + 1)) catch (again: json.BadJson) {
+      return null
+    }
+    return inner
+  }
+  return whole
+}
+
+function generateAgent(target: route.Target, model: string, userPrompt: string, existingIdentifiers: string[]): GeneratedAgent uses files, shell, screen, network, clock, random, secrets {
+  let prompt = `Design an agent configuration for this request:\n\n${userPrompt}`
+  if (existingIdentifiers.length > 0) {
+    prompt += `\n\nThese identifiers are already taken and must not be reused: ${existingIdentifiers.join(", ")}`
+  }
+  prompt += "\n\nReturn the JSON object only."
+  const parts = [...userContext.getUserContextAttachment([], requestContext.getUserContext(), true), dialog.text(prompt)]
+  const request: dialog.Request = { model, systemPrompt: draftingSystemPrompt(), history: [{ role: "user", parts }], tools: [], maxOutput: 0, effort: "", thinking: "", querySource: "agent_creation", enablePromptCaching: false }
+  const answered = sideQuestion.ask(target, request, "", 1, "")
+  const fault = answered.reply.fault
+  if (fault != null) {
+    return { identifier: "", whenToUse: "", systemPrompt: "", error: fault.message }
+  }
+  const parsed = parsedObject(answered.text.trim())
+  if (parsed == null || parsed.kind != "map") {
+    return { identifier: "", whenToUse: "", systemPrompt: "", error: "No JSON object found in the model response" }
+  }
+  const identifier = wirecore.text(parsed, "identifier")
+  const whenToUse = wirecore.text(parsed, "whenToUse")
+  const systemPrompt = wirecore.text(parsed, "systemPrompt")
+  if (identifier == "" || whenToUse == "" || systemPrompt == "") {
+    return { identifier: "", whenToUse: "", systemPrompt: "", error: "The generated agent configuration is missing identifier, whenToUse or systemPrompt" }
+  }
+  return { identifier, whenToUse, systemPrompt, error: "" }
+}
+
+function generating(target: route.Target, model: string, userPrompt: string, existingIdentifiers: string[], generation: int): int uses files, shell, screen, network, clock, random, secrets {
+  chat.agentsGenerated(generation, generateAgent(target, model, userPrompt, existingIdentifiers))
+  chat.repaint(clock.now())
+  return 0
+}
+
+door function generate(target: route.Target, model: string, userPrompt: string, existingIdentifiers: string[], generation: int): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn generating(target, model, userPrompt, existingIdentifiers, generation))
+}

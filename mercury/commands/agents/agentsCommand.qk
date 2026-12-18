@@ -9,7 +9,7 @@ function sessionTools(): string[] {
 function call(command: commands.Command, chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock {
   const cwd = filesCwd.getCwd("")
   const empty: agentDefinition.AgentDefinitionsResult = { activeAgents: [], allAgents: [], failedFiles: [] }
-  const studio = AgentStudio.start(cwd, useAgentsChange.reloadAgentDefinitions(cwd, empty, false), sessionTools(), chatting.selector, chatting.effort, crewmateDefaults.defaultCrewmateModel(), agentStore.listAgentTrash())
+  const studio = AgentStudio.start(cwd, useAgentsChange.reloadAgentDefinitions(cwd, empty, false), sessionTools(), chatting.selector, chatting.effort, crewmateDefaults.defaultCrewmateModel(), chat.sovereignConsent(), agentStore.listAgentTrash())
   if (!chat.modal({ kind: "agents", agents: studio })) {
     chat.note(processSlashCommand.unavailableCommandLine(command))
   }
@@ -48,7 +48,118 @@ function cloned(s: AgentStudio.State, agent: agentDefinition.AgentDefinition, na
   return AgentStudio.done(s, `Cloned ${agent.agentType} \u{2192} ${name} at ${receipt.path}`)
 }
 
-function acted(s: AgentStudio.State) : AgentStudio.State uses files, shell, screen, clock, random {
+function places(cwd: string): studioEditorModel.Places uses files, shell {
+  const projectDir = agentStore.newAgentDirectory("project", cwd)
+  return { projectDir, userDir: agentStore.newAgentDirectory("user", cwd), separator: filesPath.style() == "windows" ? "\\" : "/" }
+}
+
+function opened(s: AgentStudio.State, agent: agentDefinition.AgentDefinition | null) : AgentStudio.State uses files, shell {
+  const drafts = agentStore.listAgentDraftsWithError()
+  if (agent == null) {
+    return { ...s, mode: { kind: "editor", editor: studioEditorModel.open("create", null, s.cwd, places(s.cwd), "", "", drafts) }, pending: { kind: "none" } }
+  }
+  const path = agent.filePath ?? ""
+  let readError = ""
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: NotFound | Denied) {
+    readError = `ENOENT: no such file or directory, open '${path}'`
+  }
+  const base: studioEditorModel.StudioDraftBase = { identity: { filePath: path, revision: agent.revision ?? "" }, agent }
+  return { ...s, mode: { kind: "editor", editor: studioEditorModel.open("edit", base, s.cwd, places(s.cwd), raw, readError, drafts) }, pending: { kind: "none" } }
+}
+
+function discardDraftFile(e: studioEditorModel.Editor): string uses files, shell {
+  const listing = agentStore.listAgentDraftsWithError()
+  if (listing.error != "") {
+    return `saved drafts could not be read (${listing.error})`
+  }
+  const base = e.base
+  for (const listed of listing.drafts) {
+    const known = listed.draft.baseIdentity
+    const fits = base != null ? known != null && known.filePath == base.identity.filePath : known == null
+    if (fits) {
+      const err = agentStore.discardAgentDraft(listed.path)
+      if (err != "") {
+        return `the draft at ${listed.path} could not be removed (${err}) \u{2014} it will be offered again`
+      }
+    }
+  }
+  return ""
+}
+
+function saved(s: AgentStudio.State, e: studioEditorModel.Editor): AgentStudio.State uses files, shell, clock, random {
+  const validation = studioEditorModel.computeStudioValidation(e.doc, s.result.allAgents, e.base, e.mode)
+  if (!validation.canSave) {
+    return withEditor(s, studioEditorModel.noted(e, "fix the errors above before saving", mercuryPalette.AMBER))
+  }
+  const base = e.base
+  const target: agentStore.AgentSaveTarget = base != null ? { kind: "existing", identity: { filePath: base.identity.filePath, revision: e.baseRevision != "" ? e.baseRevision : base.identity.revision } } : { kind: "new", scope: e.scope, cwd: s.cwd, slug: e.doc.fields.name }
+  const receipt = agentStore.saveAgentDocument(target, e.doc) catch (err: agentStore.AgentStoreError) {
+    if (err.code == "revision-conflict") {
+      let current = ""
+      try {
+        current = files.read(err.path)
+      } catch (gone: NotFound | Denied) {
+        current = ""
+      }
+      return withEditor(s, { ...e, conflict: current, note: { text: "the file changed outside this draft \u{2014} L loads theirs + re-applies your field edits \u{b7} esc keeps editing", tone: mercuryPalette.AMBER } })
+    }
+    return withEditor(s, studioEditorModel.noted(e, err.message, mercuryPalette.CRIMSON))
+  }
+  const draftWarn = discardDraftFile(e)
+  const savedLine = `${e.mode == "create" ? "Created" : "Updated"} agent ${e.doc.fields.name} \u{2192} ${receipt.path} (rev ${receipt.afterRevision}${receipt.semanticChanges.length > 0 ? `; changed: ${receipt.semanticChanges.join(", ")}` : ""})`
+  return AgentStudio.done(s, draftWarn != "" ? `${savedLine} \u{b7} ${draftWarn}` : savedLine)
+}
+
+function withEditor(s: AgentStudio.State, e: studioEditorModel.Editor): AgentStudio.State {
+  return { ...s, mode: { kind: "editor", editor: e }, pending: { kind: "none" } }
+}
+
+function drafted(s: AgentStudio.State, e: studioEditorModel.Editor): AgentStudio.State uses files, shell, clock, random {
+  const base = e.base
+  agentStore.saveAgentDraft(base == null ? null : base.identity, base == null ? e.scope : "", base == null ? s.cwd : "", e.doc.raw) catch (err: agentStore.AgentStoreError) {
+    return withEditor(s, studioEditorModel.noted(e, "draft not saved \u{2014} save the agent to keep these edits", mercuryPalette.AMBER))
+  }
+  return withEditor(s, e)
+}
+
+function editorActed(s: AgentStudio.State, e: studioEditorModel.Editor, io: string, chatting: chat.Chatting): AgentStudio.State uses files, shell, screen, network, clock, random, secrets {
+  switch (io) {
+    case "draft":
+      return drafted(s, e)
+    case "discard": {
+      const offer = e.recoverOffer
+      const err = offer == null ? "" : agentStore.discardAgentDraft(offer.path)
+      const next = { ...e, recoverOffer: null }
+      return withEditor(s, err != "" && offer != null ? studioEditorModel.noted(next, `the draft at ${offer.path} could not be removed (${err}) \u{2014} it will be offered again`, mercuryPalette.AMBER) : next)
+    }
+    case "save":
+      return saved(s, e)
+    case "raw-edit": {
+      const result = promptEditor.editPromptInEditor(e.doc.raw)
+      const content = result.content
+      return content == null ? withEditor(s, e) : drafted(s, studioEditorModel.loadRaw(e, content))
+    }
+    case "body-edit": {
+      const result = promptEditor.editPromptInEditor(e.doc.body)
+      const content = result.content
+      if (content == null || content == e.doc.body) {
+        return withEditor(s, e)
+      }
+      const done = studioEditorModel.commit(e, { set: [], remove: [], body: content })
+      return done.ok ? drafted(s, done.editor) : withEditor(s, done.editor)
+    }
+    case "generate": {
+      generateAgent.generate(chatting.target, s.parentModel, e.textBuffer.trim(), s.result.allAgents.map(agent => agent.agentType), e.generation)
+      return withEditor(s, e)
+    }
+  }
+  return withEditor(s, e)
+}
+
+function acted(s: AgentStudio.State, chatting: chat.Chatting) : AgentStudio.State uses files, shell, screen, network, clock, random, secrets {
   const action = s.pending
   switch (action.kind) {
     case "toggle": {
@@ -90,11 +201,19 @@ function acted(s: AgentStudio.State) : AgentStudio.State uses files, shell, scre
     }
     case "reload":
       return { ...s, note: { text: `${glyphs.GLYPH.check} reloaded`, kind: "ok" }, pending: { kind: "reload" } }
+    case "create":
+      return opened(s, null)
+    case "edit":
+      return opened(s, action.agent)
+    case "editor-io": {
+      const mode = s.mode
+      return mode.kind == "editor" ? editorActed(s, mode.editor, action.io, chatting) : { ...s, pending: { kind: "none" } }
+    }
   }
   return s
 }
 
-function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, clock, random {
+function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets {
   if (order.startsWith("close:")) {
     return processSlashCommand.said("agents", "", order.slice(6), false, chatting)
   }
@@ -105,7 +224,7 @@ function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.A
   if (studio == null) {
     return "done"
   }
-  const next = acted(studio)
+  const next = acted(studio, chatting)
   if (next.pending.kind == "reload") {
     chat.agentsSet(AgentStudio.reloaded(next, useAgentsChange.reloadAgentDefinitions(next.cwd, next.result, true), agentStore.listAgentTrash()))
   } else {

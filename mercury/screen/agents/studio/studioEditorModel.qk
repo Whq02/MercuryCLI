@@ -1,0 +1,383 @@
+const FIELD_IDS = ["name", "description", "body", "tools", "disallowedTools", "skills", "model", "effort", "permissionMode", "maxTurns", "memory", "background", "isolation", "initialPrompt", "instructionProfile", "color"]
+const FIELD_LABELS = ["identifier", "description", "system prompt", "tools", "disallowed tools", "skills", "model", "effort", "permission mode", "max turns", "memory", "background", "isolation", "initial prompt", "instruction profile", "color"]
+const TEXT_FIELDS = ["name", "description", "skills", "maxTurns", "initialPrompt"]
+
+type StudioDraftBase = { identity: agentContracts.AgentFileIdentity, agent: agentDefinition.AgentDefinition }
+
+type EditorView = { kind: "guided", step: string, history: string[] } | { kind: "advanced", cursor: int, editing: string } | { kind: "raw" } | { kind: "review" }
+
+type StudioNote = { text: string, tone: int }
+
+type StudioValidation = { errors: string[], warnings: string[], canSave: bool }
+
+type Recover = { path: string, raw: string }
+
+type ReviewFacts = { changed: string[], diffLines: string[] }
+
+type Editor = {
+  mode: "create" | "edit",
+  base: StudioDraftBase | null,
+  baseRaw: string,
+  cwd: string,
+  doc: agentContracts.AgentDocument,
+  baseDocument: agentContracts.AgentDocument,
+  baseRevision: string,
+  scope: "user" | "project",
+  view: EditorView,
+  note: StudioNote | null,
+  busy: bool,
+  generation: int,
+  conflict: string | null,
+  recoverOffer: Recover | null,
+  textBuffer: string,
+  focus: int,
+  picks: string[],
+  advancedTools: bool,
+  notice: string,
+  places: Places
+}
+
+function freshStudioDocument(): agentContracts.AgentDocument {
+  const raw = agentCodec.serializeAgentMarkdown({ name: "", description: "" }, "") catch (e: agentContracts.AgentCodecPatchError) {
+    return agentCodec.decodeAgentDocument("")
+  }
+  return agentCodec.decodeAgentDocument(raw)
+}
+
+function open(mode: "create" | "edit", base: StudioDraftBase | null, cwd: string, places: Places, baseRaw: string, baseReadError: string, drafts: agentStore.DraftListing): Editor {
+  const doc = base != null && baseReadError == "" ? agentCodec.decodeAgentDocument(baseRaw) : freshStudioDocument()
+  let match: Recover | null = null
+  for (const listed of drafts.drafts) {
+    const known = listed.draft.baseIdentity
+    const fits = base != null ? known != null && known.filePath == base.identity.filePath : known == null
+    if (fits && match == null) {
+      match = { path: listed.path, raw: listed.draft.raw }
+    }
+  }
+  const note: StudioNote | null = baseReadError != "" ? { text: `Could not read existing agent file \u{2014} check permissions before saving (${baseReadError}).`, tone: mercuryPalette.AMBER } : drafts.error != "" ? { text: `saved drafts could not be read (${drafts.error})`, tone: mercuryPalette.AMBER } : null
+  const view: EditorView = mode == "create" ? { kind: "guided", step: "destination", history: [] } : { kind: "advanced", cursor: 0, editing: "" }
+  return { mode, base, baseRaw, cwd, doc, baseDocument: doc, baseRevision: base != null ? agentContracts.revisionDigest(doc.raw) : "", scope: "project", view, note, busy: false, generation: 0, conflict: null, recoverOffer: match, textBuffer: "", focus: 0, picks: [], advancedTools: false, notice: "", places }
+}
+
+function labelOf(id: string): string {
+  const at = FIELD_IDS.indexOf(id)
+  return at < 0 ? id : FIELD_LABELS[at]
+}
+
+function fieldValueLabel(doc: agentContracts.AgentDocument, id: string): string {
+  const f = doc.fields
+  switch (id) {
+    case "name":
+      return f.name != "" ? f.name : "(required)"
+    case "description":
+      return f.description != "" ? glyphs.truncateToWidth(f.description.split("\n").join(" "), 40) : "(required)"
+    case "body": {
+      const body = doc.body.trim()
+      if (body == "") {
+        return "(required)"
+      }
+      const first = body.split("\n")[0]
+      return `${first.slice(0, utf8.start(first, 36))} \u{b7} ${body.length} chars`
+    }
+    case "tools": {
+      const tools = f.tools
+      return tools == null ? "all tools" : tools.length == 0 ? "none" : tools.join(", ")
+    }
+    case "disallowedTools": {
+      const tools = f.disallowedTools
+      return tools == null ? "(none)" : tools.join(", ")
+    }
+    case "skills": {
+      const skills = f.skills
+      return skills == null ? "(none)" : skills.join(", ")
+    }
+    case "model":
+      return f.model ?? "inherit"
+    case "effort":
+      return f.effort ?? "inherit session"
+    case "permissionMode":
+      return f.permissionMode ?? "(default)"
+    case "maxTurns": {
+      const turns = f.maxTurns
+      return turns == null ? "(unlimited)" : `${turns}`
+    }
+    case "memory":
+      return f.memory ?? "(off)"
+    case "background":
+      return f.background ?? false ? "always background" : "(model decides)"
+    case "isolation":
+      return f.isolation ?? "(shared cwd)"
+    case "initialPrompt": {
+      const initial = f.initialPrompt ?? ""
+      return initial != "" ? glyphs.truncateToWidth(initial, 40) : "(none)"
+    }
+    case "instructionProfile":
+      return f.instructionProfile ?? "(session default)"
+    case "color":
+      return f.color ?? "(automatic)"
+  }
+  return ""
+}
+
+function guidedNext(step: string): string {
+  switch (step) {
+    case "destination":
+      return "method"
+    case "method":
+      return "identity"
+    case "describe":
+      return "review"
+    case "identity":
+      return "prompt"
+    case "prompt":
+      return "description"
+    case "description":
+      return "tools"
+    case "tools":
+      return "model"
+  }
+  return "review"
+}
+
+function guidedSeedFor(doc: agentContracts.AgentDocument, step: string): string {
+  return step == "identity" ? doc.fields.name : step == "prompt" ? doc.body.trim() : step == "description" ? doc.fields.description : ""
+}
+
+function advancedFieldSeed(doc: agentContracts.AgentDocument, field: string): string {
+  if (field == "name") {
+    return doc.fields.name
+  }
+  if (field == "description") {
+    return doc.fields.description
+  }
+  if (field == "skills") {
+    return (doc.fields.skills ?? []).join(", ")
+  }
+  if (field == "maxTurns") {
+    const turns = doc.fields.maxTurns
+    return turns == null ? "" : `${turns}`
+  }
+  return doc.fields.initialPrompt ?? ""
+}
+
+function computeStudioValidation(doc: agentContracts.AgentDocument, existingAgents: agentDefinition.AgentDefinition[], base: StudioDraftBase | null, mode: string): StudioValidation {
+  let errors: string[] = []
+  let warnings: string[] = []
+  const idError = agentCodec.validateAgentIdentifier(doc.fields.name)
+  if (idError != null) {
+    errors.push(idError)
+  }
+  if (doc.fields.description == "") {
+    errors.push("Description is required")
+  } else if (doc.fields.description.length < 10) {
+    warnings.push("Description should say when to delegate (\u{2265}10 chars)")
+  }
+  if (doc.body.trim() == "") {
+    errors.push("System prompt (body) is required")
+  } else if (doc.body.trim().length < 20) {
+    errors.push("System prompt is too short (minimum 20 characters)")
+  }
+  for (const d of doc.diagnostics) {
+    if (d.severity == "error") {
+      errors.push(`${d.code}: ${d.message}`)
+    } else if (d.severity == "warning") {
+      warnings.push(d.message)
+    }
+  }
+  let dupe: agentDefinition.AgentDefinition | null = null
+  for (const agent of existingAgents) {
+    if (dupe == null && agent.agentType == doc.fields.name && (base == null || agent.filePath != base.identity.filePath)) {
+      dupe = agent
+    }
+  }
+  if (dupe != null) {
+    if (mode == "create" && base == null) {
+      errors.push(`"${doc.fields.name}" already exists (${dupe.source}) \u{2014} pick another identifier or edit that one`)
+    } else {
+      warnings.push(`"${doc.fields.name}" also exists in ${dupe.source} \u{2014} precedence decides the winner`)
+    }
+  }
+  return { errors, warnings, canSave: errors.length == 0 }
+}
+
+function effectiveStudioRuntime(e: Editor, ctx: agentResolver.RuntimeContext): agentResolver.EffectiveAgentRuntime {
+  const base = e.base
+  let synthetic: agentDefinition.AgentDefinition = { agentType: e.doc.fields.name != "" ? e.doc.fields.name : "draft", whenToUse: e.doc.fields.description, source: base != null ? base.agent.source : e.scope == "user" ? "userSettings" : "projectSettings", prompt: e.doc.body }
+  const tools = e.doc.fields.tools
+  if (tools != null) {
+    synthetic.tools = tools
+  }
+  const disallowed = e.doc.fields.disallowedTools
+  if (disallowed != null) {
+    synthetic.disallowedTools = disallowed
+  }
+  const model = e.doc.fields.model
+  if (model != null) {
+    synthetic.model = model
+  }
+  const effort = e.doc.fields.effort
+  if (effort != null) {
+    synthetic.effort = effort
+  }
+  return agentResolver.resolveEffectiveAgentRuntime(synthetic, ctx)
+}
+
+function buildReviewFacts(e: Editor): ReviewFacts {
+  const beforeRaw = e.base != null ? e.baseRaw : ""
+  const beforeFields: agentContracts.AgentSpecFields | null = e.base != null ? agentCodec.decodeAgentDocument(beforeRaw).fields : null
+  let changed: string[] = []
+  for (const key of agentContracts.KNOWN_AGENT_KEYS) {
+    const a = beforeFields == null ? null : agentCodec.fieldValue(beforeFields, key)
+    const b = agentCodec.fieldValue(e.doc.fields, key)
+    if ((a == null) != (b == null) || (a != null && json.stringify(a) != json.stringify(b))) {
+      changed.push(key)
+    }
+  }
+  let diffLines: string[] = []
+  for (const hunk of diff.hunksBetween("before", beforeRaw, e.doc.raw, 1)) {
+    diffLines = diffLines.concat(hunk.lines)
+  }
+  return { changed, diffLines: diffLines.slice(0, 10) }
+}
+
+function noted(e: Editor, text: string, tone: int): Editor {
+  return { ...e, note: { text, tone } }
+}
+
+type Committed = { editor: Editor, ok: bool }
+
+function commit(e: Editor, edit: agentContracts.AgentDocumentEdit): Committed {
+  const next = agentCodec.patchAgentDocument(e.doc, edit) catch (err: agentContracts.AgentCodecPatchError) {
+    return { editor: noted(e, `edit refused: ${err.message}`, mercuryPalette.CRIMSON), ok: false }
+  }
+  return { editor: { ...e, doc: next }, ok: true }
+}
+
+function setOne(field: string, value: json.Value): agentContracts.AgentDocumentEdit {
+  return { set: [{ field, value }], remove: [], body: null }
+}
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function strings(items: string[]): json.Value {
+  return { kind: "list", list: items.map(item => str(item)) }
+}
+
+function goStep(e: Editor, from: string, to: string): Editor {
+  const view = e.view
+  if (view.kind != "guided") {
+    return e
+  }
+  return { ...e, view: { kind: "guided", step: to, history: [...view.history, from] }, textBuffer: guidedSeedFor(e.doc, to), focus: 0 }
+}
+
+type Places = { projectDir: string, userDir: string, separator: string }
+
+function destinationPath(e: Editor): string {
+  const places = e.places
+  const base = e.base
+  if (base != null) {
+    return base.identity.filePath
+  }
+  return `${e.scope == "user" ? places.userDir : places.projectDir}${places.separator}${e.doc.fields.name != "" ? e.doc.fields.name : "<identifier>"}.md`
+}
+
+function textCommitted(e: Editor, field: string, raw: string): Editor {
+  const value = raw.trim()
+  let done: Committed = { editor: e, ok: false }
+  switch (field) {
+    case "name":
+      done = commit(e, setOne("name", str(value)))
+    case "description":
+      done = commit(e, setOne("description", str(value)))
+    case "skills":
+      done = commit(e, setOne("skills", value == "" ? null : strings(value.split(",").map(part => part.trim()).filter(part => part != ""))))
+    case "maxTurns": {
+      if (value == "") {
+        done = commit(e, setOne("maxTurns", null))
+      } else {
+        const n = int(value) ?? 0
+        if (n <= 0 || `${n}` != value) {
+          return noted(e, "max turns must be a positive integer (empty clears)", mercuryPalette.AMBER)
+        }
+        done = commit(e, setOne("maxTurns", { kind: "int", int: n }))
+      }
+    }
+    case "initialPrompt":
+      done = commit(e, setOne("initialPrompt", value == "" ? null : str(value)))
+  }
+  const view = done.editor.view
+  if (done.ok && view.kind == "advanced") {
+    return { ...done.editor, view: { ...view, editing: "" } }
+  }
+  return done.editor
+}
+
+function loadRaw(e: Editor, content: string): Editor {
+  if (content == e.doc.raw) {
+    return e
+  }
+  const next = agentCodec.decodeAgentDocument(content)
+  const errs = next.diagnostics.filter(d => d.severity == "error").length
+  return { ...e, doc: next, note: errs > 0 ? { text: `raw edit loaded with ${errs} error(s) \u{2014} fix before saving`, tone: mercuryPalette.AMBER } : { text: "raw edit loaded", tone: mercuryPalette.TEAL } }
+}
+
+function mergeOntoTheirs(e: Editor): Editor {
+  const raw = e.conflict
+  if (raw == null) {
+    return e
+  }
+  const theirs = agentCodec.decodeAgentDocument(raw)
+  let set: agentContracts.FieldEdit[] = []
+  for (const key of agentContracts.KNOWN_AGENT_KEYS) {
+    if (agentCodec.isNestedField(key)) {
+      continue
+    }
+    const mine = agentCodec.fieldValue(e.doc.fields, key)
+    const was = agentCodec.fieldValue(e.baseDocument.fields, key)
+    if (json.stringify(mine) != json.stringify(was)) {
+      set.push({ field: key, value: mine })
+    }
+  }
+  const merged = agentCodec.patchAgentDocument(theirs, { set, remove: [], body: e.doc.body != e.baseDocument.body ? e.doc.body : null }) catch (err: agentContracts.AgentCodecPatchError) {
+    return noted(e, `merge failed: ${err.message}`, mercuryPalette.CRIMSON)
+  }
+  return { ...e, doc: merged, baseDocument: theirs, baseRevision: agentContracts.revisionDigest(raw), conflict: null, note: { text: "their version loaded \u{2014} your field edits re-applied on top; review and save again", tone: mercuryPalette.TEAL } }
+}
+
+function acceptRecover(e: Editor): Editor {
+  const offer = e.recoverOffer
+  if (offer == null) {
+    return e
+  }
+  const recovered = agentCodec.decodeAgentDocument(offer.raw)
+  return { ...e, doc: recovered, note: { text: "draft recovered \u{2014} continuing where you left off", tone: mercuryPalette.TEAL }, view: e.mode == "create" ? { kind: "advanced", cursor: 0, editing: "" } : e.view, recoverOffer: null }
+}
+
+function guidedBack(e: Editor): Editor | null {
+  const view = e.view
+  if (view.kind != "guided") {
+    return e
+  }
+  if (view.history.length == 0) {
+    return null
+  }
+  const prev = view.history[view.history.length - 1]
+  return { ...e, view: { kind: "guided", step: prev, history: view.history.slice(0, view.history.length - 1) }, textBuffer: guidedSeedFor(e.doc, prev), focus: 0 }
+}
+
+function reviewEscape(e: Editor): Editor {
+  if (e.mode == "create") {
+    return { ...e, view: { kind: "guided", step: "model", history: ["destination", "method", "identity", "prompt", "description", "tools"] }, textBuffer: guidedSeedFor(e.doc, "model"), focus: ModelSelector.initialFocus(e.doc.fields.model ?? null), notice: "" }
+  }
+  return { ...e, view: { kind: "advanced", cursor: 0, editing: "" } }
+}
+
+function generated(e: Editor, identifier: string, whenToUse: string, systemPrompt: string): Editor {
+  const next = agentCodec.patchAgentDocument(e.doc, { set: [{ field: "name", value: str(identifier) }, { field: "description", value: str(whenToUse) }], remove: [], body: `${systemPrompt.trim()}\n` }) catch (err: agentContracts.AgentCodecPatchError) {
+    return { ...e, busy: false, note: { text: `generation failed: ${err.message} \u{2014} edit the description and \u{21b5} retries`, tone: mercuryPalette.CRIMSON } }
+  }
+  return { ...e, doc: next, busy: false, note: { text: `generated "${identifier}" \u{2014} review it below`, tone: mercuryPalette.TEAL }, view: { kind: "review" } }
+}

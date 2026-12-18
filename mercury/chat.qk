@@ -398,6 +398,24 @@ door function agentsSet(studio: AgentStudio.State) {
   }
 }
 
+door function sovereignConsent(): bool {
+  return app != null && permissionMode.modeBypassesPermissions(app.state.permissionMode)
+}
+
+door function agentsGenerated(generation: int, made: generateAgent.GeneratedAgent) {
+  const studio = agentsStudio()
+  if (studio == null) {
+    return
+  }
+  const mode = studio.mode
+  if (mode.kind != "editor" || !mode.editor.busy || mode.editor.generation != generation) {
+    return
+  }
+  const editor = mode.editor
+  const next = made.error != "" ? { ...editor, busy: false, note: { text: `generation failed: ${made.error} \u{2014} edit the description and \u{21b5} retries`, tone: mercuryPalette.CRIMSON } } : studioEditorModel.generated(editor, made.identifier, made.whenToUse, made.systemPrompt)
+  agentsSet({ ...studio, mode: { kind: "editor", editor: next } })
+}
+
 door function sessionsOpen(): bool {
   const open = app == null ? null : app.state.composer.modal
   return open != null && open.kind == "sessions"

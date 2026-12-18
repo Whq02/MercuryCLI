@@ -1,0 +1,462 @@
+const CLEAR = "__clear__"
+
+type Context = { tools: string[], existingAgents: agentDefinition.AgentDefinition[], parentModel: string, runtime: agentResolver.RuntimeContext, sovereignConsent: bool }
+
+type EditorPressed = { editor: studioEditorModel.Editor | null, io: string }
+
+function stay(e: studioEditorModel.Editor): EditorPressed {
+  return { editor: e, io: "" }
+}
+
+function committed(done: studioEditorModel.Committed): EditorPressed {
+  return { editor: done.editor, io: done.ok ? "draft" : "" }
+}
+
+function closeField(e: studioEditorModel.Editor): studioEditorModel.Editor {
+  const view = e.view
+  return view.kind == "advanced" ? { ...e, view: { ...view, editing: "" } } : e
+}
+
+function previewModel(e: studioEditorModel.Editor, parentModel: string): string {
+  const model = e.doc.fields.model ?? ""
+  return model != "" && model != "inherit" ? model : parentModel
+}
+
+function effortStops(e: studioEditorModel.Editor, parentModel: string): string[] {
+  const target = route.pick(previewModel(e, parentModel))
+  return target == null ? [] : modelEffort.resolveEffortTruth(target, "").selectable
+}
+
+function selectOptions(e: studioEditorModel.Editor, field: string, ctx: Context): string[] {
+  switch (field) {
+    case "effort":
+      return [...effortStops(e, ctx.parentModel), CLEAR]
+    case "permissionMode": {
+      let modes: string[] = []
+      for (const mode of permissions.PERMISSION_MODES) {
+        if (ctx.sovereignConsent || !permissionMode.modeBypassesPermissions(mode)) {
+          modes.push(mode)
+        }
+      }
+      return [...modes, CLEAR]
+    }
+    case "memory":
+      return ["user", "project", "local", CLEAR]
+    case "instructionProfile":
+      return ["auto", "native", CLEAR]
+  }
+  return []
+}
+
+function openFieldEditor(e: studioEditorModel.Editor, field: string, ctx: Context): studioEditorModel.Editor {
+  const view = e.view
+  if (view.kind != "advanced") {
+    return e
+  }
+  let next: studioEditorModel.Editor = { ...e, view: { ...view, editing: field }, focus: 0, notice: "" }
+  if (studioEditorModel.TEXT_FIELDS.includes(field)) {
+    next.textBuffer = studioEditorModel.advancedFieldSeed(e.doc, field)
+  } else if (field == "tools") {
+    next.picks = ToolSelector.initialPicks(ctx.tools, e.doc.fields.tools ?? null)
+    next.advancedTools = false
+  } else if (field == "disallowedTools") {
+    next.picks = ToolSelector.initialPicks(ctx.tools, e.doc.fields.disallowedTools ?? [])
+    next.advancedTools = false
+  } else if (field == "model") {
+    next.focus = ModelSelector.initialFocus(e.doc.fields.model ?? null)
+  } else if (field == "color") {
+    next.focus = ColorPicker.initialFocus(e.doc.fields.color ?? null)
+  }
+  return next
+}
+
+function choiceKey(key: keys.Key, focus: int, total: int): int {
+  if (key.name == "text" && !key.ctrl && key.text.length == 1 && key.text >= "1" && key.text <= "9") {
+    const at = (int(key.text) ?? 0) - 1
+    return at < total ? at : -1
+  }
+  return key.name == "enter" ? focus : -1
+}
+
+function choiceMoved(key: keys.Key, focus: int, total: int): int {
+  if (key.name == "up") {
+    return max(0, focus - 1)
+  }
+  if (key.name == "down") {
+    return min(max(0, total - 1), focus + 1)
+  }
+  return focus
+}
+
+function fieldPress(e: studioEditorModel.Editor, field: string, key: keys.Key, ctx: Context): EditorPressed {
+  if (studioEditorModel.TEXT_FIELDS.includes(field)) {
+    if (key.name == "escape") {
+      return stay(closeField(e))
+    }
+    if (key.name == "enter") {
+      const next = studioEditorModel.textCommitted(e, field, e.textBuffer)
+      return { editor: next, io: next.doc.raw != e.doc.raw ? "draft" : "" }
+    }
+    return stay({ ...e, textBuffer: AgentStudio.typed(e.textBuffer, key) })
+  }
+  if (field == "tools" || field == "disallowedTools") {
+    const picked = ToolSelector.press(ctx.tools, field == "disallowedTools", e.picks, e.advancedTools, e.focus, key)
+    if (picked.kind == "cancel") {
+      return stay(closeField(e))
+    }
+    if (picked.kind == "done") {
+      const tools = picked.tools
+      const value: json.Value = field == "tools" ? (tools == null ? null : studioEditorModel.strings(tools)) : (tools == null || tools.length == 0 ? null : studioEditorModel.strings(tools))
+      const done = studioEditorModel.commit(e, studioEditorModel.setOne(field, value))
+      return committed({ ...done, editor: done.ok ? closeField(done.editor) : done.editor })
+    }
+    return stay({ ...e, picks: picked.picks, advancedTools: picked.advanced, focus: picked.focus })
+  }
+  if (field == "model") {
+    const picked = ModelSelector.press(e.doc.fields.model ?? null, e.focus, key)
+    if (picked.kind == "cancel") {
+      return stay(closeField(e))
+    }
+    if (picked.kind == "notice") {
+      return stay({ ...e, notice: picked.text, focus: picked.focus })
+    }
+    if (picked.kind == "chosen") {
+      const done = studioEditorModel.commit(e, studioEditorModel.setOne("model", picked.text == "inherit" ? null : studioEditorModel.str(picked.text)))
+      return committed({ ...done, editor: done.ok ? closeField(done.editor) : done.editor })
+    }
+    return stay({ ...e, focus: picked.focus })
+  }
+  if (field == "color") {
+    const picked = ColorPicker.press(e.focus, key)
+    if (picked.kind == "cancel") {
+      return stay(closeField(e))
+    }
+    if (picked.kind == "done") {
+      const chosen = picked.color
+      const done = studioEditorModel.commit(e, studioEditorModel.setOne("color", chosen == null ? null : studioEditorModel.str(chosen)))
+      return committed({ ...done, editor: done.ok ? closeField(done.editor) : done.editor })
+    }
+    return stay({ ...e, focus: picked.focus })
+  }
+  const options = selectOptions(e, field, ctx)
+  if (key.name == "escape") {
+    return stay(closeField(e))
+  }
+  const chosen = choiceKey(key, e.focus, options.length)
+  if (chosen >= 0) {
+    const value = options[chosen]
+    const done = studioEditorModel.commit(e, studioEditorModel.setOne(field, value == CLEAR ? null : studioEditorModel.str(value)))
+    return committed({ ...done, editor: done.ok ? closeField(done.editor) : done.editor })
+  }
+  return stay({ ...e, focus: choiceMoved(key, e.focus, options.length) })
+}
+
+function advancedPress(e: studioEditorModel.Editor, cursor: int, key: keys.Key, ctx: Context): EditorPressed {
+  const rows = studioEditorModel.FIELD_IDS.length + 2
+  switch (key.name) {
+    case "up":
+      return stay({ ...e, view: { kind: "advanced", cursor: max(0, cursor - 1), editing: "" } })
+    case "down":
+      return stay({ ...e, view: { kind: "advanced", cursor: min(rows - 1, cursor + 1), editing: "" } })
+    case "escape":
+      return e.mode == "create" ? stay({ ...e, view: { kind: "review" } }) : { editor: null, io: "" }
+    case "enter": {
+      if (cursor == studioEditorModel.FIELD_IDS.length) {
+        return stay({ ...e, view: { kind: "raw" } })
+      }
+      if (cursor == studioEditorModel.FIELD_IDS.length + 1) {
+        return stay({ ...e, view: { kind: "review" } })
+      }
+      const field = studioEditorModel.FIELD_IDS[cursor]
+      if (field == "body") {
+        return { editor: e, io: "body-edit" }
+      }
+      if (field == "background") {
+        return committed(studioEditorModel.commit(e, studioEditorModel.setOne("background", e.doc.fields.background ?? false ? null : { kind: "bool", bool: true })))
+      }
+      if (field == "isolation") {
+        return committed(studioEditorModel.commit(e, studioEditorModel.setOne("isolation", e.doc.fields.isolation != null ? null : studioEditorModel.str("worktree"))))
+      }
+      return stay(openFieldEditor(e, field, ctx))
+    }
+  }
+  return stay(e)
+}
+
+function goNext(e: studioEditorModel.Editor, from: string): studioEditorModel.Editor {
+  return studioEditorModel.goStep(e, from, studioEditorModel.guidedNext(from))
+}
+
+function guidedPress(e: studioEditorModel.Editor, step: string, key: keys.Key, ctx: Context): EditorPressed {
+  if (key.name == "escape" && step != "tools" && step != "model") {
+    return { editor: studioEditorModel.guidedBack(e), io: "" }
+  }
+  switch (step) {
+    case "destination", "method": {
+      const chosen = choiceKey(key, e.focus, 2)
+      if (chosen < 0) {
+        return stay({ ...e, focus: choiceMoved(key, e.focus, 2) })
+      }
+      if (step == "destination") {
+        return stay(studioEditorModel.goStep({ ...e, scope: chosen == 0 ? "project" : "user" }, "destination", "method"))
+      }
+      return stay(studioEditorModel.goStep(e, "method", chosen == 0 ? "describe" : "identity"))
+    }
+    case "describe": {
+      if (key.name == "enter") {
+        return { editor: { ...e, busy: true, generation: e.generation + 1, note: { text: "generating agent from description \u{2026}", tone: mercuryPalette.SECOND } }, io: "generate" }
+      }
+      return stay({ ...e, textBuffer: AgentStudio.typed(e.textBuffer, key) })
+    }
+    case "identity": {
+      if (key.name != "enter") {
+        return stay({ ...e, textBuffer: AgentStudio.typed(e.textBuffer, key) })
+      }
+      const name = e.textBuffer.trim()
+      const err = agentCodec.validateAgentIdentifier(name)
+      if (err != null) {
+        return stay(studioEditorModel.noted(e, err, mercuryPalette.AMBER))
+      }
+      const done = studioEditorModel.commit(e, studioEditorModel.setOne("name", studioEditorModel.str(name)))
+      return committed({ ...done, editor: done.ok ? goNext(done.editor, "identity") : done.editor })
+    }
+    case "prompt": {
+      if (key.name != "enter") {
+        return stay({ ...e, textBuffer: AgentStudio.typed(e.textBuffer, key) })
+      }
+      if (e.textBuffer.trim().length < 20) {
+        return stay(studioEditorModel.noted(e, "system prompt is too short (minimum 20 characters)", mercuryPalette.AMBER))
+      }
+      const done = studioEditorModel.commit(e, { set: [], remove: [], body: `${e.textBuffer.trim()}\n` })
+      return committed({ ...done, editor: done.ok ? goNext(done.editor, "prompt") : done.editor })
+    }
+    case "description": {
+      if (key.name != "enter") {
+        return stay({ ...e, textBuffer: AgentStudio.typed(e.textBuffer, key) })
+      }
+      if (e.textBuffer.trim() == "") {
+        return stay(studioEditorModel.noted(e, "description is required \u{2014} it tells Mercury when to delegate", mercuryPalette.AMBER))
+      }
+      const done = studioEditorModel.commit(e, studioEditorModel.setOne("description", studioEditorModel.str(e.textBuffer.trim())))
+      return committed({ ...done, editor: done.ok ? { ...goNext(done.editor, "description"), picks: ToolSelector.initialPicks(ctx.tools, done.editor.doc.fields.tools ?? null), advancedTools: false } : done.editor })
+    }
+    case "tools": {
+      const picked = ToolSelector.press(ctx.tools, false, e.picks, e.advancedTools, e.focus, key)
+      if (picked.kind == "cancel") {
+        return { editor: studioEditorModel.guidedBack(e), io: "" }
+      }
+      if (picked.kind == "done") {
+        const tools = picked.tools
+        const done = studioEditorModel.commit(e, studioEditorModel.setOne("tools", tools == null ? null : studioEditorModel.strings(tools)))
+        return committed({ ...done, editor: done.ok ? { ...goNext(done.editor, "tools"), focus: ModelSelector.initialFocus(done.editor.doc.fields.model ?? null), notice: "" } : done.editor })
+      }
+      return stay({ ...e, picks: picked.picks, advancedTools: picked.advanced, focus: picked.focus })
+    }
+    case "model": {
+      const picked = ModelSelector.press(e.doc.fields.model ?? null, e.focus, key)
+      if (picked.kind == "cancel") {
+        return { editor: studioEditorModel.guidedBack(e), io: "" }
+      }
+      if (picked.kind == "notice") {
+        return stay({ ...e, notice: picked.text, focus: picked.focus })
+      }
+      if (picked.kind == "chosen") {
+        const done = studioEditorModel.commit(e, studioEditorModel.setOne("model", picked.text == "inherit" ? null : studioEditorModel.str(picked.text)))
+        return committed({ ...done, editor: done.ok ? { ...done.editor, view: { kind: "review" } } : done.editor })
+      }
+      return stay({ ...e, focus: picked.focus })
+    }
+  }
+  return stay(e)
+}
+
+function press(e: studioEditorModel.Editor, key: keys.Key, ctx: Context): EditorPressed {
+  if (e.busy) {
+    if (key.name == "escape") {
+      return stay({ ...e, busy: false, generation: e.generation + 1, note: { text: "generation cancelled", tone: mercuryPalette.AMBER } })
+    }
+    return stay(e)
+  }
+  const ch = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  if (e.recoverOffer != null) {
+    if (ch == "y" || key.name == "enter") {
+      return { editor: studioEditorModel.acceptRecover(e), io: "draft" }
+    }
+    if (ch == "n" || key.name == "escape") {
+      return { editor: e, io: "discard" }
+    }
+    return stay(e)
+  }
+  if (e.conflict != null) {
+    if (ch == "l" || ch == "L") {
+      return { editor: studioEditorModel.mergeOntoTheirs(e), io: "draft" }
+    }
+    if (key.name == "escape") {
+      return stay({ ...e, conflict: null })
+    }
+    return stay(e)
+  }
+  const view = e.view
+  switch (view.kind) {
+    case "review": {
+      if (ch == "s" || key.name == "enter") {
+        return { editor: e, io: "save" }
+      }
+      if (ch == "v") {
+        return stay({ ...e, view: { kind: "advanced", cursor: 0, editing: "" } })
+      }
+      if (ch == "r") {
+        return stay({ ...e, view: { kind: "raw" } })
+      }
+      return key.name == "escape" ? stay(studioEditorModel.reviewEscape(e)) : stay(e)
+    }
+    case "raw": {
+      if (ch == "e") {
+        return { editor: e, io: "raw-edit" }
+      }
+      if (ch == "v" || key.name == "escape") {
+        return stay({ ...e, view: { kind: "advanced", cursor: 0, editing: "" } })
+      }
+      return key.name == "enter" ? stay({ ...e, view: { kind: "review" } }) : stay(e)
+    }
+    case "advanced":
+      return view.editing == "" ? advancedPress(e, view.cursor, key, ctx) : fieldPress(e, view.editing, key, ctx)
+    case "guided":
+      return guidedPress(e, view.step, key, ctx)
+  }
+  return stay(e)
+}
+
+function choices(labels: string[], focus: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const width = `${labels.length}`.length + 2
+  let out: string[] = []
+  for (let i = 0; i < labels.length; i += 1) {
+    const focused = i == focus
+    const text = `${focused ? "\u{276f}" : " "} ${selectView.ordinalPrefix(i + 1, width)}${labels[i]}`
+    out.push(focused ? color.paint(text, theme.suggestion) : text)
+  }
+  return out
+}
+
+function header(e: studioEditorModel.Editor, tok: mercuryTokens.Tokens): string[] {
+  const base = e.base
+  const label = e.mode == "create" ? "create agent" : `edit ${e.doc.fields.name != "" ? e.doc.fields.name : base != null ? base.agent.agentType : ""}`
+  let out = [AgentStudio.StateBadge(tok, "live", label) + color.paint(`  \u{2192}  ${glyphs.truncateToWidth(studioEditorModel.destinationPath(e), 58)}`, mercuryPalette.FAINT)]
+  const note = e.note
+  if (note != null) {
+    out.push(color.paint(glyphs.truncateToWidth(note.text, 78), note.tone))
+  }
+  return out
+}
+
+function textStep(prompt: string, value: string, placeholder: string, columns: int, hint: string): string[] {
+  return ["", color.paint(prompt, mercuryPalette.FAINT), AgentStudio.TextInput(value, placeholder, columns), color.paint(hint, mercuryPalette.FAINT)]
+}
+
+function guidedView(e: studioEditorModel.Editor, step: string, ctx: Context, width: int): string[] {
+  switch (step) {
+    case "destination":
+      return ["", color.paint("where should this agent live?", mercuryPalette.FAINT)].concat(choices([`Project (${e.places.projectDir}${e.places.separator})`, `Personal (${e.places.userDir}${e.places.separator})`], e.focus))
+    case "method":
+      return ["", color.paint("how do you want to start?", mercuryPalette.FAINT)].concat(choices(["Generate with Mercury (describe it, review the result)", "Manual configuration"], e.focus))
+    case "describe":
+      return textStep("describe what this agent should do and when it should be used:", e.textBuffer, "e.g. review recently written code for security issues\u{2026}", 78, "\u{21b5} generate \u{b7} esc back")
+    case "identity":
+      return textStep("identifier (lowercase, hyphens \u{2014} how it is invoked):", e.textBuffer, "e.g. code-reviewer", 60, "\u{21b5} next \u{b7} esc back")
+    case "prompt":
+      return textStep("system prompt (the agent's complete operating instructions):", e.textBuffer, "You are \u{2026}", 78, "\u{21b5} next \u{b7} esc back (tip: refine long prompts later in the advanced/raw views)")
+    case "description":
+      return textStep("description \u{2014} tells Mercury WHEN to delegate to this agent:", e.textBuffer, "Use this agent when\u{2026}", 78, "\u{21b5} next \u{b7} esc back")
+    case "tools":
+      return [""].concat(ToolSelector.ToolSelector(ctx.tools, e.picks, e.advancedTools, e.focus, width))
+    case "model":
+      return [""].concat(ModelSelector.ModelSelector(e.doc.fields.model ?? null, e.focus, e.notice, width))
+  }
+  return []
+}
+
+function fieldView(e: studioEditorModel.Editor, field: string, ctx: Context, width: int): string[] {
+  if (studioEditorModel.TEXT_FIELDS.includes(field)) {
+    return textStep(`${field}:`, e.textBuffer, "", 78, "\u{21b5} apply \u{b7} esc cancel")
+  }
+  switch (field) {
+    case "tools", "disallowedTools":
+      return ToolSelector.ToolSelector(ctx.tools, e.picks, e.advancedTools, e.focus, width)
+    case "model":
+      return ModelSelector.ModelSelector(e.doc.fields.model ?? null, e.focus, e.notice, width)
+    case "color":
+      return ColorPicker.ColorPicker(e.doc.fields.name != "" ? e.doc.fields.name : "draft", e.focus)
+    case "effort": {
+      const preview = previewModel(e, ctx.parentModel)
+      const stops = effortStops(e, ctx.parentModel)
+      return ["", color.paint(stops.length > 0 ? `effort (stops offered for ${preview}):` : `${preview} takes no effort setting \u{2014} no stops to offer; the field stays 'inherit session'`, mercuryPalette.FAINT)].concat(choices(selectOptions(e, field, ctx).map(option => option == CLEAR ? "(clear \u{2014} use the default)" : option), e.focus))
+    }
+  }
+  return choices(selectOptions(e, field, ctx).map(option => option == CLEAR ? "(clear \u{2014} use the default)" : option), e.focus)
+}
+
+function view(e: studioEditorModel.Editor, ctx: Context, width: int, tok: mercuryTokens.Tokens): string[] {
+  const head = header(e, tok)
+  if (e.recoverOffer != null) {
+    return head.concat(["", color.paint("an unsaved draft from a previous session exists for this target.", mercuryPalette.AMBER), color.paint("y / \u{21b5} recover it \u{b7} n discard it", mercuryPalette.FAINT)])
+  }
+  if (e.busy) {
+    return head.concat(["", color.paint("\u{25d3} working \u{2026} (esc cancels generation)", mercuryPalette.SECOND)])
+  }
+  const conflict = e.conflict
+  if (conflict != null) {
+    const theirs = agentCodec.decodeAgentDocument(conflict)
+    return head.concat([widgetsComponents.SectionHeader("Revision conflict", -1, width, tok), color.paint("the file changed on disk while you edited.", mercuryPalette.AMBER), color.paint(`theirs now: ${glyphs.truncateToWidth(theirs.fields.description != "" ? theirs.fields.description : "(no description)", 60)}`, mercuryPalette.FAINT), color.paint("L load theirs + re-apply your edits \u{b7} esc keep editing (save will keep refusing)", mercuryPalette.FAINT)])
+  }
+  const v = e.view
+  switch (v.kind) {
+    case "guided":
+      return head.concat(guidedView(e, v.step, ctx, width))
+    case "raw": {
+      const lines = e.doc.raw.split("\n")
+      let out = head.concat([widgetsComponents.SectionHeader("Raw document (exact bytes)", -1, width, tok)])
+      for (const line of lines.slice(0, 18)) {
+        out.push(color.paint(glyphs.truncateToWidth(line == "" ? " " : line, 78), line.startsWith("---") ? mercuryPalette.FAINT : mercuryPalette.IVORY))
+      }
+      if (lines.length > 18) {
+        out.push(color.paint(`  +${lines.length - 18} more lines`, mercuryPalette.FAINT))
+      }
+      for (const d of e.doc.diagnostics.filter(d => d.severity == "error")) {
+        const at = d.line
+        out.push(color.paint(`  \u{2717} line ${at == null ? "?" : `${at}`}: ${d.message}`, mercuryPalette.CRIMSON))
+      }
+      out.push("", color.paint("e edit in $EDITOR (same codec + validation) \u{b7} v advanced view \u{b7} \u{21b5} review \u{b7} esc back", mercuryPalette.FAINT))
+      return out
+    }
+    case "review":
+      return studioEditorView.studioReviewView(e, head, studioEditorModel.effectiveStudioRuntime(e, ctx.runtime), studioEditorModel.computeStudioValidation(e.doc, ctx.existingAgents, e.base, e.mode), width, tok)
+    case "advanced": {
+      let out = head.concat([widgetsComponents.SectionHeader("All fields (one draft \u{2014} guided, advanced and raw share it)", -1, width, tok)])
+      if (v.editing != "") {
+        return out.concat(fieldView(e, v.editing, ctx, width))
+      }
+      const accent = sessionAccentState.getSessionAccent().accent
+      for (let i = 0; i < studioEditorModel.FIELD_IDS.length; i += 1) {
+        out.push(color.paint(i == v.cursor ? "\u{25b8} " : "  ", i == v.cursor ? accent : mercuryPalette.FAINT) + color.paint(glyphs.padTo(studioEditorModel.FIELD_LABELS[i], 20), mercuryPalette.FAINT) + color.paint(glyphs.truncateToWidth(studioEditorModel.fieldValueLabel(e.doc, studioEditorModel.FIELD_IDS[i]), 50), mercuryPalette.IVORY))
+      }
+      let preserved: string[] = []
+      if (e.doc.fields.mcpServers != null) {
+        preserved.push("mcpServers")
+      }
+      if (e.doc.fields.hooks != null) {
+        preserved.push("hooks")
+      }
+      preserved = preserved.concat(e.doc.unknownKeys)
+      if (preserved.length > 0) {
+        out.push(color.paint(`  (preserved as-is: ${preserved.join(", ")} \u{2014} edit in raw view)`, mercuryPalette.FAINT))
+      }
+      const fields = studioEditorModel.FIELD_IDS.length
+      out.push(color.paint(v.cursor == fields ? "\u{25b8} " : "  ", v.cursor == fields ? accent : mercuryPalette.FAINT) + color.paint("raw view (exact bytes)", mercuryPalette.SECOND))
+      out.push(color.paint(v.cursor == fields + 1 ? "\u{25b8} " : "  ", v.cursor == fields + 1 ? accent : mercuryPalette.FAINT) + color.paint("review & save", mercuryPalette.TEAL))
+      out.push("", color.paint(`\u{2191}\u{2193} field \u{b7} \u{21b5} edit \u{b7} esc ${e.mode == "create" ? "review" : "cancel"}`, mercuryPalette.FAINT))
+      return out
+    }
+  }
+  return head
+}

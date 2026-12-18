@@ -1,0 +1,30 @@
+function row(key: string, value: string, tone: int): string {
+  return color.paint(glyphs.padTo(key, 13), mercuryPalette.FAINT) + color.paint(value, tone)
+}
+
+function studioReviewView(e: studioEditorModel.Editor, header: string[], effective: agentResolver.EffectiveAgentRuntime, validation: studioEditorModel.StudioValidation, width: int, tok: mercuryTokens.Tokens): string[] {
+  const facts = studioEditorModel.buildReviewFacts(e)
+  const availability = agentModelPicker.agentModelAvailabilityNote(e.doc.fields.model ?? null)
+  let out = header.concat([widgetsComponents.SectionHeader("Review", -1, width, tok), row("destination", glyphs.truncateToWidth(studioEditorModel.destinationPath(e), 62), mercuryPalette.IVORY), row("fields", facts.changed.length > 0 ? facts.changed.join(", ") : "(no field changes)", facts.changed.length > 0 ? mercuryPalette.IVORY : mercuryPalette.FAINT), row("effective", `${effective.model} \u{b7} ${effective.effort.supportsEffort ? `effort ${effective.effort.label}` : effective.effort.label}${effective.effort.adjustedFrom != "" ? ` (requested ${effective.effort.adjustedFrom})` : ""}`, mercuryPalette.TEAL)])
+  if (availability != null) {
+    out.push(row("availability", glyphs.truncateToWidth(`${availability} \u{2014} /logins signs in`, 62), mercuryPalette.AMBER))
+  }
+  const tools = effective.tools
+  if (tools != null) {
+    out.push(row("tools", tools.readOnly ? scoutPolicy.SCOUT_TOOLS_DESCRIPTION : tools.hasWildcard ? "all tools" : `${tools.validTools.length} available${tools.invalidTools.length > 0 ? ` \u{b7} unknown: ${tools.invalidTools.join(", ")}` : ""}`, tools.invalidTools.length > 0 ? mercuryPalette.AMBER : mercuryPalette.IVORY))
+  }
+  if (facts.diffLines.length > 0) {
+    out.push("")
+    for (const line of facts.diffLines) {
+      out.push(color.paint(glyphs.truncateToWidth(`  ${line}`, 78), line.startsWith("+") ? mercuryPalette.TEAL : line.startsWith("-") ? mercuryPalette.CRIMSON : mercuryPalette.FAINT))
+    }
+  }
+  for (const error of validation.errors) {
+    out.push(color.paint(`  \u{2717} ${glyphs.truncateToWidth(error, 74)}`, mercuryPalette.CRIMSON))
+  }
+  for (const warning of validation.warnings) {
+    out.push(color.paint(`  \u{25b2} ${glyphs.truncateToWidth(warning, 74)}`, mercuryPalette.AMBER))
+  }
+  out.push("", color.paint(validation.canSave ? "s / \u{21b5} save \u{b7} v advanced \u{b7} r raw \u{b7} esc back" : "save disabled while errors exist \u{b7} v advanced \u{b7} r raw \u{b7} esc back", validation.canSave ? mercuryPalette.TEAL : mercuryPalette.FAINT))
+  return out
+}

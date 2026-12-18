@@ -1,0 +1,182 @@
+const READ_ONLY_BUCKET = ["Glob", "Grep", "Read", "WebFetch", "WebSearch", "ProviderSearch", "TaskStop", "ContextLeft", "ListMcpResources", "ReadMcpResource"]
+const EDIT_BUCKET = ["Edit", "Write", "NotebookEdit"]
+const EXECUTION_BUCKET = ["Bash"]
+const CHECKBOX_ON = "\u{2612}"
+const CHECKBOX_OFF = "\u{2610}"
+
+type Item = { kind: "continue" | "all" | "bucket" | "advanced-toggle" | "header" | "server" | "tool", label: string, members: string[] }
+
+type Picked = { kind: "move" | "cancel" | "done", picks: string[], advanced: bool, focus: int, tools: string[] | null }
+
+function candidatesOf(tools: string[]): string[] {
+  return tools.filter(name => !crewmateBarredTools.ALL_CREWMATE_DISALLOWED_TOOLS.includes(name) && name != crewmate.CREWMATE_TOOL_NAME)
+}
+
+function initialPicks(tools: string[], initialTools: string[] | null): string[] {
+  const candidates = candidatesOf(tools)
+  if (initialTools == null || initialTools.includes("*")) {
+    return candidates
+  }
+  return initialTools.filter(name => candidates.includes(name))
+}
+
+function formatToolLabel(name: string): string {
+  const info = mcpToolNames.mcpInfoFromString(name)
+  const tool = info == null ? null : info.toolName ?? null
+  return info != null && tool != null && tool != "" ? `${tool} (${info.serverName})` : name
+}
+
+function buildItems(candidates: string[], showAdvanced: bool): Item[] {
+  let readOnly: string[] = []
+  let edit: string[] = []
+  let execution: string[] = []
+  let mcp: string[] = []
+  let other: string[] = []
+  let servers: string[] = []
+  for (const name of candidates) {
+    if (READ_ONLY_BUCKET.includes(name)) {
+      readOnly.push(name)
+    } else if (EDIT_BUCKET.includes(name)) {
+      edit.push(name)
+    } else if (EXECUTION_BUCKET.includes(name)) {
+      execution.push(name)
+    } else if (name.startsWith("mcp__")) {
+      mcp.push(name)
+      const info = mcpToolNames.mcpInfoFromString(name)
+      const server = info == null ? "unknown" : info.serverName
+      if (!servers.includes(server)) {
+        servers.push(server)
+      }
+    } else {
+      other.push(name)
+    }
+  }
+  let items: Item[] = [{ kind: "continue", label: "", members: [] }, { kind: "all", label: "All tools", members: candidates }]
+  if (readOnly.length > 0) {
+    items.push({ kind: "bucket", label: "Read-only tools", members: readOnly })
+  }
+  if (edit.length > 0) {
+    items.push({ kind: "bucket", label: "Edit tools", members: edit })
+  }
+  if (execution.length > 0) {
+    items.push({ kind: "bucket", label: "Execution tools", members: execution })
+  }
+  if (mcp.length > 0) {
+    items.push({ kind: "bucket", label: "MCP tools", members: mcp })
+  }
+  if (other.length > 0) {
+    items.push({ kind: "bucket", label: "Other tools", members: other })
+  }
+  items.push({ kind: "advanced-toggle", label: "", members: [] })
+  if (showAdvanced) {
+    if (servers.length > 0) {
+      items.push({ kind: "header", label: "MCP servers", members: [] })
+      for (const server of servers.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0)) {
+        const members = mcp.filter(name => {
+          const info = mcpToolNames.mcpInfoFromString(name)
+          return info != null && info.serverName == server
+        })
+        items.push({ kind: "server", label: `${server} (${members.length} ${members.length == 1 ? "tool" : "tools"})`, members })
+      }
+    }
+    if (candidates.length > 0) {
+      items.push({ kind: "header", label: "Individual tools", members: [] })
+      for (const name of candidates) {
+        items.push({ kind: "tool", label: name, members: [name] })
+      }
+    }
+  }
+  return items
+}
+
+function allIn(members: string[], picks: string[]): bool {
+  return members.length > 0 && members.every(name => picks.includes(name))
+}
+
+function toggled(members: string[], picks: string[]): string[] {
+  if (allIn(members, picks)) {
+    return picks.filter(name => !members.includes(name))
+  }
+  let out = picks.slice(0)
+  for (const name of members) {
+    if (!out.includes(name)) {
+      out.push(name)
+    }
+  }
+  return out
+}
+
+function moved(items: Item[], focus: int, delta: int): int {
+  let next = focus + delta
+  while (next >= 0 && next < items.length) {
+    if (items[next].kind != "header") {
+      return next
+    }
+    next += delta
+  }
+  return focus
+}
+
+function press(tools: string[], explicitSelection: bool, picks: string[], advanced: bool, focus: int, key: keys.Key): Picked {
+  const candidates = candidatesOf(tools)
+  const items = buildItems(candidates, advanced)
+  if (key.name == "escape") {
+    return { kind: "cancel", picks, advanced, focus, tools: null }
+  }
+  if (key.name == "up" || key.name == "down") {
+    return { kind: "move", picks, advanced, focus: moved(items, focus, key.name == "up" ? -1 : 1), tools: null }
+  }
+  if (key.name != "enter" && !(key.name == "text" && key.text == " ")) {
+    return { kind: "move", picks, advanced, focus, tools: null }
+  }
+  const item = items[min(max(0, focus), items.length - 1)]
+  switch (item.kind) {
+    case "continue": {
+      const everything = candidates.every(name => picks.includes(name))
+      return { kind: "done", picks, advanced, focus, tools: everything && !explicitSelection ? null : picks }
+    }
+    case "all", "bucket", "server", "tool":
+      return { kind: "move", picks: toggled(item.members, picks), advanced, focus, tools: null }
+    case "advanced-toggle": {
+      if (advanced) {
+        let at = focus
+        for (let i = 0; i < items.length; i += 1) {
+          if (items[i].kind == "advanced-toggle" && focus > i) {
+            at = i
+          }
+        }
+        return { kind: "move", picks, advanced: false, focus: at, tools: null }
+      }
+      return { kind: "move", picks, advanced: true, focus, tools: null }
+    }
+  }
+  return { kind: "move", picks, advanced, focus, tools: null }
+}
+
+function ToolSelector(tools: string[], picks: string[], advanced: bool, focus: int, width: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const candidates = candidatesOf(tools)
+  const items = buildItems(candidates, advanced)
+  let out: string[] = []
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i]
+    const focused = i == focus
+    const pointer = focused ? "\u{276f} " : "  "
+    const ink = (text: string): string => focused ? color.bold(text, theme.suggestion) : text
+    switch (item.kind) {
+      case "continue":
+        out.push(ink(`${pointer}[ Continue ]`), ThemedText.dimColor(repeat("\u{2500}", max(1, width)).join("")))
+      case "all", "bucket", "server":
+        out.push(ink(`${pointer}${allIn(item.members, picks) ? CHECKBOX_ON : CHECKBOX_OFF} ${item.label}`))
+      case "advanced-toggle":
+        out.push("", ink(`${pointer}${advanced ? "Hide" : "Show"} advanced options`))
+      case "header":
+        out.push("", style.paint(item.label, { ...ThemedText.dim(), bold: true }))
+      case "tool":
+        out.push(ink(`${pointer}${picks.includes(item.label) ? CHECKBOX_ON : CHECKBOX_OFF} ${formatToolLabel(item.label)}`))
+    }
+  }
+  const everything = candidates.length > 0 && candidates.every(name => picks.includes(name))
+  out.push("", ThemedText.dimColor(everything ? "All tools selected" : `${picks.filter(name => candidates.includes(name)).length} of ${candidates.length} tools selected`))
+  return out
+}

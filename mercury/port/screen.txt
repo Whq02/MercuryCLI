@@ -633,3 +633,9 @@ src/screen/skills/SkillsMenu.tsx -> mercury/screen/skills/SkillsMenu.qk (extensi
 src/screen/skills/SessionSkillsDial.tsx -> mercury/screen/skills/SessionSkillsDial.qk
 src/screen/concourse/GitOfferCard.tsx -> mercury/screen/concourse/GitOfferCard.qk
 src/screen/concourse/route/useConcourseDraftDispatch.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: nothing in today's screen calls submitSessionDraft, so the dispatch has no road here either; the board's n starts a session through the face's New Session)
+src/screen/agents/studio/StudioEditor.tsx -> mercury/screen/agents/studio/StudioEditor.qk
+src/screen/agents/studio/studioEditorModel.ts -> mercury/screen/agents/studio/studioEditorModel.qk (the draft autosave runs on each applied edit)
+src/screen/agents/studio/studioEditorView.tsx -> mercury/screen/agents/studio/studioEditorView.qk
+src/screen/agents/ToolSelector.tsx -> mercury/screen/agents/ToolSelector.qk
+src/screen/agents/ColorPicker.tsx -> mercury/screen/agents/ColorPicker.qk
+src/screen/agents/generateAgent.ts -> mercury/screen/agents/generateAgent.qk (runs in a kept job; the answer lands through chat.agentsGenerated)
