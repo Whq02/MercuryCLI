@@ -1,0 +1,148 @@
+type ListAction<Row> = { key: string, hint: string, when: ((row: Row) => bool) | null }
+
+type ListSpec<Row> = { rows: Row[], rowId: (row: Row) => string, actions: ListAction<Row>[], unavailable: ((row: Row) => bool) | null, orientation: navSemantics.NavOrientation, pageSize: int }
+
+type ListState = { selKey: string | null, last: int, note: string, pending: bool }
+
+type ListPressed<Row> = { state: ListState, act: "none" | "close" | "run", action: string, row: Row | null }
+
+function isUnavailable<Row>(spec: ListSpec<Row>, i: int): bool {
+  const test = spec.unavailable
+  return test != null && i >= 0 && i < spec.rows.length && test(spec.rows[i])
+}
+
+function clampIndex<Row>(spec: ListSpec<Row>, i: int): int {
+  return min(max(0, i), max(0, spec.rows.length - 1))
+}
+
+function useInteractiveList<Row>(spec: ListSpec<Row>, initialId: string | null): ListState {
+  let idx = 0
+  for (let i = 0; i < spec.rows.length && initialId != null; i += 1) {
+    if (spec.rowId(spec.rows[i]) == initialId) {
+      idx = i
+    }
+  }
+  if (spec.rows.length > 0 && isUnavailable(spec, idx)) {
+    for (let i = spec.rows.length - 1; i >= 0; i -= 1) {
+      if (!isUnavailable(spec, i)) {
+        idx = i
+      }
+    }
+  }
+  return { selKey: spec.rows.length > 0 ? spec.rowId(spec.rows[idx]) : null, last: idx, note: "", pending: false }
+}
+
+function selectedIndex<Row>(spec: ListSpec<Row>, s: ListState): int {
+  const key = s.selKey
+  for (let i = 0; i < spec.rows.length && key != null; i += 1) {
+    if (spec.rowId(spec.rows[i]) == key) {
+      return i
+    }
+  }
+  return clampIndex(spec, s.last)
+}
+
+function selectedRow<Row>(spec: ListSpec<Row>, s: ListState): Row | null {
+  const i = selectedIndex(spec, s)
+  return i < spec.rows.length ? spec.rows[i] : null
+}
+
+function select<Row>(spec: ListSpec<Row>, s: ListState, i: int): ListState {
+  if (spec.rows.length == 0) {
+    return s
+  }
+  let idx = clampIndex(spec, i)
+  if (isUnavailable(spec, idx)) {
+    const healed = navSemantics.skipDisabled(selectedIndex(spec, s), idx, spec.rows.length, k => isUnavailable(spec, k))
+    if (healed == idx || isUnavailable(spec, healed)) {
+      return s
+    }
+    idx = healed
+  }
+  return { ...s, selKey: spec.rowId(spec.rows[idx]), last: idx, note: "" }
+}
+
+function noted(s: ListState, note: string, pending: bool): ListState {
+  return { ...s, note, pending }
+}
+
+function ran<Row>(spec: ListSpec<Row>, s: ListState, a: ListAction<Row>): ListPressed<Row> {
+  const nothing: Row | null = null
+  const row = selectedRow(spec, s)
+  const when = a.when
+  if ((row != null && isUnavailable(spec, selectedIndex(spec, s))) || (row != null && when != null && !when(row))) {
+    return { state: s, act: "none", action: "", row: nothing }
+  }
+  return { state: s, act: "run", action: a.key, row }
+}
+
+function runPrimary<Row>(spec: ListSpec<Row>, s: ListState): ListPressed<Row> {
+  const nothing: Row | null = null
+  const row = selectedRow(spec, s)
+  if (s.pending || (row != null && isUnavailable(spec, selectedIndex(spec, s)))) {
+    return { state: s, act: "none", action: "", row: nothing }
+  }
+  for (const a of spec.actions) {
+    const when = a.when
+    if (a.key == "return" && (row == null || when == null || when(row))) {
+      return { state: s, act: "run", action: a.key, row }
+    }
+  }
+  return { state: s, act: "none", action: "", row: nothing }
+}
+
+function press<Row>(spec: ListSpec<Row>, s: ListState, key: keys.Key): ListPressed<Row> {
+  const nothing: Row | null = null
+  const action = navSemantics.decodeNavKey(key, { orientation: spec.orientation, hierarchy: false, leftCloses: false, spaceToggles: false, pageKeys: true, tabFocus: false })
+  if (action == "cancel") {
+    return { state: s, act: "close", action: "", row: nothing }
+  }
+  if (action != null && action != "activate") {
+    const from = selectedIndex(spec, s)
+    const target = navSemantics.applyNavMotion(action, from, spec.rows.length, 1, max(1, spec.pageSize))
+    if (target != null) {
+      return { state: select(spec, s, navSemantics.skipDisabled(from, target, spec.rows.length, k => isUnavailable(spec, k))), act: "none", action: "", row: nothing }
+    }
+    return { state: s, act: "none", action: "", row: nothing }
+  }
+  if (action == "activate") {
+    return runPrimary(spec, s)
+  }
+  if (key.ctrl || key.alt) {
+    return { state: s, act: "none", action: "", row: nothing }
+  }
+  const typed = key.name == "text" ? key.text : ""
+  for (const a of spec.actions) {
+    if ((a.key == "backspace" && (key.name == "backspace" || key.name == "delete")) || (a.key.length == 1 && typed == a.key)) {
+      return ran(spec, s, a)
+    }
+  }
+  return { state: s, act: "none", action: "", row: nothing }
+}
+
+function clicked<Row>(spec: ListSpec<Row>, s: ListState, i: int): ListPressed<Row> {
+  if (i == selectedIndex(spec, s)) {
+    return runPrimary(spec, s)
+  }
+  const nothing: Row | null = null
+  return { state: select(spec, s, i), act: "none", action: "", row: nothing }
+}
+
+function hints<Row>(spec: ListSpec<Row>, s: ListState): string {
+  const row = selectedRow(spec, s)
+  let out: string[] = []
+  for (const a of spec.actions) {
+    const when = a.when
+    if (row == null || when == null || when(row)) {
+      out.push(`${a.key == "return" ? "\u{21b5}" : a.key == "backspace" ? "\u{232b}" : a.key} ${a.hint}`)
+    }
+  }
+  if (spec.actions.length > 0 && spec.rows.length > 1) {
+    out.push("pgup/pgdn page")
+  }
+  return out.join(" \u{b7} ")
+}
+
+function motionHint(orientation: navSemantics.NavOrientation): string {
+  return orientation == "vertical" ? "\u{2191}\u{2193}" : orientation == "horizontal" ? "\u{2190}\u{2192}" : "\u{2190}\u{2192} \u{2191}\u{2193}"
+}

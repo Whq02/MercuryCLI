@@ -795,3 +795,4 @@ src/screen/attention/actions.ts -> mercury/screen/attention/attentionActions.qk
 src/screen/attention/statusFeed.ts -> not needed: nothing in today's publishes on it
 src/screen/widgets/parity/DaemonView.tsx -> mercury/screen/widgets/parity/DaemonView.qk (the status is read as the view opens, so today's probing line never shows; the fire-outcome lines wait for daemon/control/status's fireOutcomes)
 src/screen/cockpit-gauges/daemonRows.ts -> mercury/screen/cockpit-gauges/daemonRows.qk (fireLine and recentLine wait for daemon/control/status's fireOutcomes)
+src/screen/widgets/useInteractiveList.ts -> mercury/screen/widgets/useInteractiveList.qk (an action's note, pending or final, is the host's: it runs the action press names and sets the note with noted)
