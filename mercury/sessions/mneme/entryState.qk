@@ -127,6 +127,15 @@ function readModifiedFiles(root: string): string[] uses files, shell {
   return parseStatusPaths(result.stdout)
 }
 
+function ledgerFilesOf(previous: ledger.Entry[]): string[] {
+  let out: string[] = []
+  const from = previous.length > 3 ? previous.length - 3 : 0
+  for (let i = previous.length - 1; i >= from; i -= 1) {
+    out = out.concat(previous[i].files)
+  }
+  return out
+}
+
 function readProjectState(previous: ledger.Entry[], root: string, now: int): ProjectState uses files, shell {
-  return { branch: readBranch(root), files: mnemeText.distinct(readModifiedFiles(root).filter(path => path != "")).slice(0, STATE_FILES_CAP), note: lastNoteOf(previous), at: now }
+  return { branch: readBranch(root), files: mnemeText.distinct(readModifiedFiles(root).concat(ledgerFilesOf(previous)).filter(path => path != "")).slice(0, STATE_FILES_CAP), note: lastNoteOf(previous), at: now }
 }

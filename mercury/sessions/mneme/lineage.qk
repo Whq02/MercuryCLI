@@ -68,3 +68,31 @@ door function noteGivenLine(now: int): string | null uses files, shell {
   const note = ledger.noteGivenBy(ledger.lastThatAsked(ledger.readLedger(kept), session))
   return note == null ? null : `Started from the note the last session left, written ${entryPage.stampToday(localtime.load(), entryPage.msOf(note.at) ?? now, now)} (${handoffCommand.inThousands(handoffCommand.characters(note.text))} characters).`
 }
+
+door function noteRetained(id: string, pinned: bool) uses files {
+  if (session == "") {
+    return
+  }
+  ledger.recordFact(kept, session, id, "retained")
+  if (pinned) {
+    ledger.recordRuling(kept, session, id)
+  }
+}
+
+door function noteCorrected(id: string) uses files {
+  if (session != "") {
+    ledger.recordFact(kept, session, id, "corrected")
+  }
+}
+
+door function noteFileTouched(path: string) uses files {
+  if (session != "") {
+    ledger.recordFile(kept, session, path)
+  }
+}
+
+door function noteSessionEngine(model: string, now: int) uses files {
+  if (session != "") {
+    ledger.recordEngine(kept, session, model, ledger.ledgerClock(now))
+  }
+}
