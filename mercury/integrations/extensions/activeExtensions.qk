@@ -59,16 +59,6 @@ door function publishActiveSet(next: ActiveSet | null) {
   current = next
 }
 
-function ensureExtensionsLoaded(): ActiveSet uses files, shell, clock, random {
-  const kept = held()
-  if (kept != null) {
-    return kept
-  }
-  const fresh = computeActiveSet(filesCwd.getOriginalCwd())
-  publishActiveSet(fresh)
-  return fresh
-}
-
 function activeFor(kind: string): ActiveExtension[] {
   const kept = held()
   return kept == null ? [] : kept.active.filter(ext => extensionRecords.flag(ext.switches, kind) && sessionKitPin.processKitExtensionOn(wirecore.text(ext.manifest, "name")))

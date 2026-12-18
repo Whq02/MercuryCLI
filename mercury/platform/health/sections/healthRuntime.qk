@@ -7,7 +7,7 @@ function runtimeChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("eval-kernels", "Eval languages", "tools/engines/eval-kernels/kernelHealth.ts"),
     { id: "color", label: "Terminal color", run: () => terminalColor() },
     healthReport.waitsFor("mcp", "MCP policy", "integrations/mcp/mcpPolicy.ts"),
-    healthReport.waitsFor("extensions", "Extensions", "integrations/extensions/extensionRoster.ts"),
+    { id: "extensions", label: "Extensions", run: () => extensionsCheck() },
     { id: "media", label: "Local media", run: () => localMedia() },
     healthReport.waitsFor("lsp", "IDE-hands (LspRead)", "integrations/lsp/lspManager.ts"),
     healthReport.waitsFor("editor-door", "Editor door", "integrations/ide/editorDoor.ts"),
@@ -16,6 +16,27 @@ function runtimeChecks(): healthReport.CheckSpec[] {
     { id: "box-lock", label: "Box lock", run: () => boxLockRow() },
     healthReport.waitsFor("session-kind", "Session kind", "engine/session/sessionKind.ts"),
   ]
+}
+
+function extensionsCheck(): healthReport.CheckResult uses files, shell, clock, random {
+  const row = extensionBoot.extensionsHealthRow()
+  const summary = row.summary
+  if (row.problems.length > 0) {
+    return { status: "fail", evidence: row.problems.join(" \u{b7} "), fix: "Fix or remove the record file named under <config home>/extensions; the roster reads empty until then." }
+  }
+  if (summary.status == "off") {
+    return { status: "off", evidence: "no extensions installed" }
+  }
+  if (summary.status == "fail") {
+    return { status: "fail", evidence: `${summary.evidence} \u{2014} broken: ${row.brokenReasons.map(b => `${b.id} (${b.reason})`).join(", ")}`, fix: "/extensions shows each reason; a copy whose folder is gone is removed with x." }
+  }
+  if (summary.status == "warn") {
+    if (row.onlyPlatformUnavailable) {
+      return { status: "info", evidence: `${summary.evidence} (bundled extensions with no release for this platform)` }
+    }
+    return { status: "warn", evidence: summary.evidence, fix: "/extensions shows each partial extension's reasons (a missing binary, an unset env var or option, a dead contribution)." }
+  }
+  return { status: "ok", evidence: summary.evidence }
 }
 
 function terminalColor(): healthReport.CheckResult uses shell {
