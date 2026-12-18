@@ -1,0 +1,26 @@
+const DEFAULT_INTERACTION_THRESHOLD_MS = 6000
+const PING_MESSAGE = "Mercury finished its turn and is waiting for you"
+
+function pingBytes(): string uses files, shell {
+  const view = wirecore.at(settings.getInitialSettings(), "view")
+  const ping = wirecore.at(view, "ping")
+  return ping != null && ping.kind == "bool" && !ping.bool ? "" : notifyPing.postTerminalNotification(PING_MESSAGE)
+}
+
+function due(s: chat.Screen, now: int): int {
+  return s.state.turnEndPing == "" ? 0 : s.focusSeen ? now : now + DEFAULT_INTERACTION_THRESHOLD_MS
+}
+
+function isUserAtScreen(s: chat.Screen, now: int): bool {
+  return s.focusSeen ? s.state.pointer.focused : now - s.interacted < DEFAULT_INTERACTION_THRESHOLD_MS
+}
+
+function fire(mut s: chat.Screen, now: int) uses screen {
+  if (s.pingAt == 0 || now < s.pingAt) {
+    return
+  }
+  s.pingAt = 0
+  if (!s.state.busy && !isUserAtScreen(s, now)) {
+    screen.write(s.state.turnEndPing)
+  }
+}

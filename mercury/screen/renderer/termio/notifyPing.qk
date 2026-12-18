@@ -1,0 +1,41 @@
+const MAX_PING_MESSAGE = 200
+const OSC_ITERM2 = 9
+const BEL = "\x07"
+const ESC = "\x1b"
+const ST = "\x1b\\"
+
+function sanitizePingMessage(message: string): string {
+  let out = ""
+  let gap = false
+  for (let i = 0; i < message.length; i += 1) {
+    const c = message.charCodeAt(i)
+    if (c < 32 || c == 127) {
+      gap = true
+      continue
+    }
+    if (gap) {
+      out += " "
+      gap = false
+    }
+    out += message[i]
+  }
+  return (gap ? out + " " : out).trim().slice(0, MAX_PING_MESSAGE)
+}
+
+function wrapForMultiplexer(sequence: string): string uses shell {
+  const env = hostEnv.hostEnv()
+  if ((env.get("TMUX") ?? "") != "") {
+    return `${ESC}Ptmux;${sequence.split(ESC).join(ESC + ESC)}${ST}`
+  }
+  if ((env.get("STY") ?? "") != "") {
+    return `${ESC}P${sequence}${ST}`
+  }
+  return sequence
+}
+
+function postTerminalNotification(message: string): string uses shell {
+  if (terminalDetection.isInITerm2()) {
+    return wrapForMultiplexer(`${ESC}]${OSC_ITERM2};\n\n${sanitizePingMessage(message)}${BEL}`)
+  }
+  return BEL
+}
