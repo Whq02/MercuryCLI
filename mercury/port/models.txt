@@ -452,3 +452,11 @@ src/models/roads/gemini/geminiRedirect.ts -> mercury/models/roads/gemini/geminiR
 src/models/sign-in/gemini-connect/geminiConnectGuide.ts -> mercury/models/sign-in/gemini-connect/geminiConnectGuide.qk (the AI Ultra rows wait with geminiAiPlan; the plan's active quota words wait for the plan's usage reader)
 src/models/sign-in/gemini-connect/clientSteps.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: step 5's client id and secret, the browser wait)
 src/models/sign-in/flow-cards/GeminiConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the rows, the plan's terms gate, the key leg, the six steps; the agy row waits for agyConnectRow)
+src/models/roads/openaicompat/compatCallModel.ts -> mercury/models/roads/openaicompat/compatCallModel.qk (the rented-machine branches, the llama.cpp slot a crewmate pins, the prefill speed and the self-hosted liveness wait wait on hosting and the stream's silence watch)
+src/models/roads/openaicompat/compatCatalogue.ts -> mercury/models/roads/openaicompat/compatCatalogue.qk (a rented machine's sleeping reading and the box notice wait on hosting)
+src/models/roads/openaicompat/compatProbe.ts -> mercury/models/roads/openaicompat/compatProbe.qk (readSelfHostedLiveness waits on the stream's silence watch)
+src/models/roads/openaicompat/compatEffort.ts -> mercury/models/roads/openaicompat/compatEffort.qk
+src/models/roads/openaicompat/hostRequest.ts -> mercury/models/roads/openaicompat/hostRequest.qk
+src/models/roads/openaicompat/kimiReplay.ts -> mercury/models/roads/openaicompat/kimiReplay.qk (isKimiK3WireModel; the Kimi K3 provider-turn replay waits for the message record to carry it)
+src/models/roads/openaicompat/compatRefusals.ts -> mercury/models/roads/openaicompat/compatRefusals.qk
+src/models/roads/openaicompat/compatToolSchemas.ts -> mercury/models/roads/openaicompat/compatToolSchemas.qk

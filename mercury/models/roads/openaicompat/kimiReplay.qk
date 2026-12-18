@@ -1,0 +1,4 @@
+function isKimiK3WireModel(model: string): bool {
+  const id = model.toLowerCase()
+  return kimiPins.KIMI_K3_MODELS.includes(id) || id == "moonshotai/kimi-k3" || id == "moonshotai/kimi-k3.1-pro"
+}

@@ -4,7 +4,10 @@ function road(lane: string): laneRoad.LaneRoad | null {
   return laneRoads.LANE_ROADS.find(each => each.lane == lane)
 }
 
-function admit(target: route.Target, request: dialog.Request, now: int): Admitted uses files, shell, network, clock, secrets {
+function admit(target: route.Target, request: dialog.Request, now: int): Admitted uses files, shell, network, clock, random, screen, secrets {
+  if (target.family == "openai-compat") {
+    return compatCallModel.admit(target, request, now)
+  }
   const line = route.lane(target.family)
   const lane = road(target.family)
   if (line == null || lane == null) {
@@ -88,7 +91,21 @@ function flags(lane: laneRoad.LaneRoad, id: string): string {
   return words.join("+")
 }
 
-function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, random {
+function cacheDomainKeyOf(target: route.Target, request: dialog.Request): string uses files, shell {
+  let tools: string[] = []
+  for (const tool of request.tools) {
+    if (tool.deferred != true) {
+      tools.push(`{"name":${wirecore.quote(tool.name)}${tool.description == "" ? "" : `,"description":${wirecore.quote(tool.description)}`},"input_schema":${tool.schema}}`)
+    }
+  }
+  const contract = behaviourContract.resolveBehaviourContract(request.systemPrompt.filter(segment => segment != ""))
+  return cacheDomain.mintCacheDomainKey({ providerScope: target.family, servedModel: target.model, projectPath: filesystem.getStartingCwd(), behaviorContractDigest: behaviourContract.stableBehaviourDigest(contract), toolSchemaDigest: cacheDomain.digest(`[${tools.join(",")}]`, 16), profileId: "" })
+}
+
+function prepared(target: route.Target, request: dialog.Request): dialog.Request uses files, shell, network, clock, random, screen, secrets {
+  if (target.family == "openai-compat") {
+    return compatCallModel.prepared(target, request)
+  }
   const lane = road(target.family)
   if (lane == null) {
     return request
@@ -96,13 +113,7 @@ function prepared(target: route.Target, request: dialog.Request): dialog.Request
   const owner = request.seat == null || request.seat == "" || request.seat == crew.LEAD ? "main" : request.seat
   const conversationKey = toolEconomy.conversationRosterKey(owner, request.history, target.model)
   const policy = lane.policy
-  let schemas: string[] = []
-  for (const tool of request.tools) {
-    if (tool.deferred != true) {
-      schemas.push(`${tool.name}\0${tool.description}\0${tool.schema}`)
-    }
-  }
-  const cacheDomainKey = cacheDomain.mintCacheDomainKey({ providerScope: target.family, servedModel: target.model, projectPath: shell.env("PWD") ?? "", behaviorContractDigest: cacheDomain.digest(dialog.instructions(request), 16), toolSchemaDigest: cacheDomain.digest(schemas.join("\0"), 16), profileId: "" })
+  const cacheDomainKey = cacheDomainKeyOf(target, request)
   const extras = lane.extras({ wireModel: target.model, effortValue: request.effort == "" || request.effort == "none" ? null : request.effort, thinkingEnabled: request.thinking != "" && thinking.sessionThinkingEnabled(), maxOutputTokensOverride: request.maxOutput > 0 ? request.maxOutput : null, conversationKey, session: processState.getSessionId(), owner, cacheDomainKey, policy: policy == null ? null : policy() })
   const headers = lane.headers
   if (cacheFieldRetry.fieldWasRefused(cacheFieldRetry.fieldKey(processState.getSessionId(), compatRoadAccounts.chatCompletionsUrl(target.family), "prompt_cache_key"))) {
@@ -154,13 +165,19 @@ function settled(target: route.Target) {
 
 type Remedy = { auth?: string, billing?: string }
 
-function remedyOf(target: route.Target, signInAuth: string | null): Remedy uses secrets {
+function remedyOf(target: route.Target, signInAuth: string | null): Remedy uses files, shell, secrets {
+  if (target.family == "openai-compat") {
+    return compatCallModel.remedy(target)
+  }
   const own = road(target.family)?.remedy
   const stated = own == null ? null : own()
   return stated ?? { auth: signInAuth }
 }
 
-function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dialog.Fault uses files, shell {
+function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dialog.Fault uses files, shell, secrets {
+  if (target.family == "openai-compat") {
+    return compatWorded(target, fault, remedy)
+  }
   const line = route.lane(target.family)
   const code = fault.code
   if (line == null || road(target.family) == null || code == null) {
@@ -180,6 +197,33 @@ function worded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dial
   }
   const note = road(target.family)?.policyFaultNote
   return { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${words}${note == null ? "" : note(fault)}` }
+}
+
+function compatWorded(target: route.Target, fault: dialog.Fault, remedy: Remedy): dialog.Fault uses files, shell, secrets {
+  const code = fault.code
+  if (code == null) {
+    return fault
+  }
+  const label = compatCallModel.label(target)
+  const dialect = compatCallModel.roadOf(target)?.dialect
+  const said = fault.said ?? ""
+  const detail = said != "" ? `${code}: ${said}` : code
+  let words = `${label} stream failed (${code}) \u{2014} ${said}`
+  if (fault.kind == "auth") {
+    const origin = compatRefusals.llamacppOriginRemedy(dialect, said, fault.status, `${target.plain ?? false ? "http" : "https"}://${target.host}:${target.port}${target.path}`)
+    words = origin != null ? `${label} refused the request (${detail}) \u{2014} ${origin}` : `${label} rejected the credential (${detail}) \u{2014} ${remedy.auth ?? compatCallModel.SLOT_HINT}`
+  } else if (fault.kind == "billing") {
+    words = `${label} reports the account out of credit (${detail}) \u{2014} ${remedy.billing ?? "top up the account at the provider, then retry; /model picks another model meanwhile."}`
+  } else if (fault.kind == "rate_limit") {
+    const head = `${label} is rate-limiting this account (${detail})`
+    words = fault.retryMs < 0 ? `${head} \u{2014} retry in a moment, or /model picks another model meanwhile.` : fault.retryMs < 60000 ? `${head} \u{2014} the provider asks for a ${waitWords(fault.retryMs)} wait \u{2014} retry in a moment, or /model picks another model meanwhile.` : `${head} \u{2014} the provider asks for a ${waitWords(fault.retryMs)} wait, or /model picks another model meanwhile.`
+  } else {
+    const engine = compatRefusals.compatEngineRefusalText(dialect, said, fault.status, null)
+    if (engine != null) {
+      words = engine
+    }
+  }
+  return { ...fault, message: `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: ${words}` }
 }
 
 function waitWords(ms: int): string {

@@ -26,7 +26,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   target = admitted.target
   const joining = show ? signin.claim() : ""
   let account = ""
-  if (target.family != "local") {
+  if (target.family != "local" && target.family != "openai-compat") {
     const id = route.account(target)
     if (id == null || (joining != "" && id != joining)) {
       return problem("bad_request", "No registered sign-in matches this provider and host.")
@@ -52,7 +52,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       return problem("auth", "No request sent.")
     }
   }
-  const road = target.family == "local" || typed != null ? anthropicClient.keyRoad() : signin.road(account, request.seat ?? "")
+  const road = target.family == "local" || target.family == "openai-compat" || typed != null ? anthropicClient.keyRoad() : signin.road(account, request.seat ?? "")
   const way = roadList.way(road.kind)
   if (way != null) {
     way.before(clock.now())

@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 type CompatKey = { key: string, source: "env" | "stored", envName?: string, signedIn?: string, since?: int }
 
 type CompatAccount = { kind: "api-key" | "keyless", label: string, keySource?: "env" | "stored" }
@@ -314,20 +312,17 @@ function compatRefusalEndpoint(model: string | null): string | null uses files, 
   return null
 }
 
-function compatSlotModelIds(): string[] uses files, shell, secrets fails compatEndpoints.CompatSettingsError | NotYet {
+function compatSlotModelIds(): string[] uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
   let ids: string[] = []
   for (const endpoint of configuredCompatEndpoints()) {
-    if (endpoint.models.length == 0) {
-      fail NotYet { asked: `roads/openaicompat/compatCatalogue.compatEndpointModelIds for ${endpoint.name}` }
-    }
-    for (const id of endpoint.models) {
+    for (const id of compatCatalogue.compatEndpointModelIds(endpoint)) {
       ids.push(`${idSpaces.COMPAT_MODEL_PREFIX}${endpoint.named ? `${endpoint.name}/` : ""}${id}`)
     }
   }
   return ids
 }
 
-function compatModelRefusal(model: string): string | null uses files, shell, secrets, clock fails compatEndpoints.CompatSettingsError | NotYet   {
+function compatModelRefusal(model: string): string | null uses files, shell, clock, random, screen, secrets fails compatEndpoints.CompatSettingsError {
   const resolved = compatModelEndpoint(model)
   if (resolved == null) {
     const inner = model.trim().toLowerCase().startsWith(idSpaces.COMPAT_MODEL_PREFIX) ? model.trim().slice(idSpaces.COMPAT_MODEL_PREFIX.length) : ""
@@ -349,11 +344,10 @@ function compatModelRefusal(model: string): string | null uses files, shell, sec
   if (!resolved.endpoint.named) {
     return null
   }
-  if (resolved.endpoint.models.length > 0 && !resolved.endpoint.models.includes(resolved.wireId)) {
+  const listed = compatCatalogue.compatEndpointModelIds(resolved.endpoint)
+  const held = compatCatalogue.cachedCompatCatalogue(resolved.endpoint)
+  if ((resolved.endpoint.models.length > 0 || (held != null && held.fetchedAtMs > 0)) && !listed.includes(resolved.wireId)) {
     return `Model '${model}' is not listed by endpoint '${resolved.endpoint.name}'; mercury://models lists the available endpoint models.`
-  }
-  if (resolved.endpoint.models.length == 0) {
-    fail NotYet { asked: `roads/openaicompat/compatCatalogue.cachedCompatCatalogue for ${resolved.endpoint.name}` }
   }
   return null
 }

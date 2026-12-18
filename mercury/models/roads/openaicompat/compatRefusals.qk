@@ -1,0 +1,85 @@
+const TOOL_REMEDY = "select a tool-capable model or enable the model\u{2019}s tool parser on this server, then retry"
+
+type Rule = { dialects?: string[], match: string, remedy: string }
+
+const REFUSALS: Rule[] = [
+  { dialects: ["llamacpp"], match: "(?:unsupported|unresolved|cannot resolve|not found).*\\$ref|\\$ref.*(?:not found|must be)", remedy: "update the named tool to a self-contained schema before retrying" },
+  { dialects: ["llamacpp"], match: "mmproj|vision projector", remedy: "start this model with its matching vision projector, or select a server that reports image support in /model" },
+  { dialects: ["vllm"], match: "enable.auto.tool.choice|tool.call.parser", remedy: "start vLLM with --enable-auto-tool-choice and the model\u{2019}s --tool-call-parser, then retry" },
+  { dialects: ["sglang"], match: "tool.call.parser|reasoning.parser", remedy: "configure SGLang with the model\u{2019}s matching tool or reasoning parser, then retry" },
+  { match: "tool_call_id", remedy: "include the matching tool_call_id from the assistant\u{2019}s tool call, then retry" },
+  { match: "tool_choice|tool choice", remedy: "send the matching tool declaration with the tool choice, then retry" },
+  { match: "reasoning_effort|reasoning effort|chat_template_kwargs|separate_reasoning|reasoning_format", remedy: "configure the server for the requested reasoning setting, then retry; the selected effort and thinking are unchanged, not retried without them" },
+  { dialects: ["ollama"], match: "image URLs are not currently supported", remedy: "send the image as a base64 data URI instead of an HTTP URL" },
+  { dialects: ["ollama"], match: "invalid image input", remedy: "send a valid base64 PNG, JPEG or WebP image" },
+  { match: "invalid tool call arguments|tool.*arguments.*(?:JSON|parse)", remedy: "send complete JSON arguments for the tool call before retrying" },
+  { match: "does not support tools|tools.*not supported", remedy: TOOL_REMEDY },
+  { match: "image.*(?:not supported|unsupported)|(?:not support|unsupported).*image", remedy: "select a server that reports image support in /model, then retry" },
+]
+
+function matches(pattern: string, text: string): bool {
+  try {
+    return regex.test(regex.compile(pattern, "i"), text)
+  } catch {
+    return false
+  }
+}
+
+function engineName(dialect: string): string | null {
+  switch (dialect) {
+    case "llamacpp":
+      return "llama.cpp"
+    case "vllm":
+      return "vLLM"
+    case "sglang":
+      return "SGLang"
+    case "ollama":
+      return "Ollama"
+    case "lmstudio":
+      return "LM Studio"
+    case "chat-completions":
+      return "OpenAI-compatible server"
+    case "responses":
+      return "Responses server"
+  }
+  return null
+}
+
+function compatEngineRefusalText(dialect: string | null, message: string, status: int | null, parameter: string | null): string | null {
+  const name = dialect == null ? null : engineName(dialect)
+  if (name == null || status == null || status < 400) {
+    return null
+  }
+  const said = message.trim() != "" ? message.trim() : "the server returned no error detail"
+  const detail = parameter != null && parameter != "" && !said.includes(parameter) ? `${said} (${parameter})` : said
+  const rule = REFUSALS.find(each => (each.dialects == null || (each.dialects ?? []).includes(dialect ?? "")) && matches(each.match, detail))
+  return `${name} refused the request: ${detail} \u{2014} ${rule?.remedy ?? "check this server\u{2019}s model and request settings, then retry; /llmhost checks the connection"}`
+}
+
+function llamacppOriginRefusal(dialect: string | null, message: string, status: int | null): bool {
+  return dialect == "llamacpp" && status == 403 && message.toLowerCase().includes("cross-origin request not allowed")
+}
+
+function loopbackHost(host: string): bool {
+  if (host == "localhost" || host == "0.0.0.0" || host == "[::1]" || host == "[::]") {
+    return true
+  }
+  const parts = host.split(".")
+  return parts.length == 4 && parts[0] == "127" && parts.every(part => part.length >= 1 && part.length <= 3 && part.split("").every(c => c >= "0" && c <= "9"))
+}
+
+function llamacppOriginRemedy(dialect: string | null, message: string, status: int | null, requestUrl: string | null): string | null {
+  if (!llamacppOriginRefusal(dialect, message, status)) {
+    return null
+  }
+  const at = requestUrl == null ? null : route.address(requestUrl)
+  if (at == null || loopbackHost(at.host)) {
+    return "a forwarder in front of this llama.cpp server sent it another Host: start the server with --cors-origins naming the address its log shows after \"host =\", or forward the Host unchanged"
+  }
+  const standard = (at.plain && at.port == 80) || (!at.plain && at.port == 443)
+  return `start this llama.cpp server with --cors-origins ${at.plain ? "http" : "https"}://${at.host}${standard ? "" : `:${at.port}`}, or reach it by a loopback address`
+}
+
+function compatToolSupportRefusal(dialect: string, model: string): string {
+  return `${engineName(dialect) ?? "This server"} reports no tool-call support for '${model}' \u{2014} ${TOOL_REMEDY}`
+}

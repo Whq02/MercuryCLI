@@ -1,0 +1,404 @@
+const PROBE_MS = 15000
+const SLOT_PROBE_MS = 5000
+const CEILING = 4194304
+const SGLANG_MODEL_INFO_PATH = "/model_info"
+const SGLANG_LEGACY_MODEL_INFO_PATH = "/get_model_info"
+
+type Caps = { images?: bool, tools?: bool, reasoning?: bool }
+
+const NONE: Caps = { images: null, tools: null, reasoning: null }
+
+type Reading = { models: string[], contextWindows: Map<string, int>, efforts: Map<string, string[]>, capabilities: Map<string, Caps>, dialect?: string }
+
+type ImageReading = { supported: bool, source: "projector" | "model" }
+
+type ServerImages = { projector?: bool, models: Map<string, Caps> }
+
+type Asked = { body: json.Value, status: int, error: string }
+
+failure ProbeFailed { message: string, status: int }
+
+let serverImages: Map<string, ServerImages> = new Map()
+let llamacppSlots: Map<string, int> = new Map()
+
+door function imagesAt(base: string): ServerImages | null {
+  return serverImages.get(base)
+}
+
+door function rememberImages(base: string, facts: ServerImages) {
+  serverImages.set(base, facts)
+}
+
+door function forgetImages(base: string) {
+  serverImages.delete(base)
+}
+
+door function slotsAt(key: string): int | null {
+  return llamacppSlots.get(key)
+}
+
+door function rememberSlots(key: string, slots: int) {
+  llamacppSlots.set(key, slots)
+}
+
+door function forgetSlots(prefix: string) {
+  for (const key of [...llamacppSlots.keys()]) {
+    if (key == prefix || key.startsWith(prefix + "?model=")) {
+      llamacppSlots.delete(key)
+    }
+  }
+}
+
+function windowTokens(value: json.Value): int | null {
+  return value != null && value.kind == "int" && value.int > 0 && value.int <= 9007199254740991 ? value.int : null
+}
+
+function compatServerBase(address: string): string fails compatEndpoints.CompatSettingsError {
+  let base = address.trim()
+  while (base.endsWith("/")) {
+    base = base.slice(0, base.length - 1)
+  }
+  const at = compatProvider.baseUrlFits(base) ? route.address(base) : null
+  if (at == null) {
+    fail compatEndpoints.CompatSettingsError { message: "Use an http(s) address without credentials, query or fragment." }
+  }
+  return at.path == "" || at.path == "/" ? `${base}/v1` : base
+}
+
+function rootOf(base: string): string {
+  return base.endsWith("/v1") ? base.slice(0, base.length - 3) : base
+}
+
+function llamacppPropsPath(model: string | null): string {
+  return model == null ? "/props" : `/props?model=${percent.encode(model)}`
+}
+
+function llamacppEndpointKey(endpoint: compatEndpoints.CompatEndpoint, base: string): string {
+  return `${endpoint.name}:${base}`
+}
+
+function headersOf(endpoint: compatEndpoints.CompatEndpoint, key: string | null, posting: bool): Map<string, string> uses shell {
+  let headers: Map<string, string> = new Map()
+  for (const [name, value] of endpoint.headers ?? new Map()) {
+    headers.set(name, value)
+  }
+  headers.set("accept", "application/json")
+  headers.set("user-agent", requestHeaders.getUserAgent(requestHeaders.getEntrypoint()))
+  if (posting) {
+    headers.set("content-type", "application/json")
+  }
+  if (key != null) {
+    headers.set("authorization", `Bearer ${key}`)
+  }
+  return headers
+}
+
+function ask(endpoint: compatEndpoints.CompatEndpoint, key: string | null, url: string, body: string | null, ms: int): Asked uses shell, network {
+  const got = fetchDeadline.fetchWithProviderDeadline(endpoint.label, ms, body == null ? "GET" : "POST", url, headersOf(endpoint, key, body != null), body ?? "")
+  if (got.status == 0) {
+    return { body: null, status: 0, error: got.error }
+  }
+  if (got.status < 200 || got.status > 299) {
+    return { body: null, status: got.status, error: `models endpoint returned HTTP ${got.status}` }
+  }
+  if (got.body.length > CEILING) {
+    return { body: null, status: got.status, error: `models response exceeds ${CEILING} bytes` }
+  }
+  const parsed = wirecore.parse(got.body)
+  return parsed == null ? { body: null, status: got.status, error: "models endpoint returned invalid JSON" } : { body: parsed, status: got.status, error: "" }
+}
+
+function optional(endpoint: compatEndpoints.CompatEndpoint, key: string | null, url: string, body: string | null): json.Value uses shell, network {
+  const got = ask(endpoint, key, url, body, PROBE_MS)
+  return got.body != null && got.body.kind == "map" ? got.body : null
+}
+
+function rememberProjector(base: string, body: json.Value, model: string | null): bool | null {
+  const vision = wirecore.at(wirecore.at(body, "modalities"), "vision")
+  const projector = vision != null && vision.kind == "bool" ? vision.bool : null
+  if (model == null) {
+    rememberImages(base, { projector, models: new Map() })
+    return projector
+  }
+  let current = imagesAt(base) ?? { models: new Map() }
+  let facts: Caps = { tools: current.models.get(model)?.tools, reasoning: current.models.get(model)?.reasoning }
+  if (projector != null) {
+    facts.images = projector
+  }
+  current.models.set(model, facts)
+  rememberImages(base, current)
+  return projector
+}
+
+function compatModelImageReading(model: string): ImageReading | null uses files, shell, secrets {
+  const resolved = compatAccounts.compatModelEndpoint(model) catch {
+    return null
+  }
+  if (resolved == null) {
+    return null
+  }
+  const base = compatServerBase(resolved.endpoint.baseUrl) catch {
+    return null
+  }
+  const reading = imagesAt(base)
+  if (resolved.endpoint.dialect == "llamacpp") {
+    const projector = reading?.projector ?? reading?.models.get(resolved.wireId)?.images
+    return projector == null ? null : { supported: projector, source: "projector" }
+  }
+  const supported = reading?.models.get(resolved.wireId)?.images
+  return supported == null ? null : { supported, source: "model" }
+}
+
+function compatImageRefusalWords(model: string, error: string): string | null uses files, shell, secrets {
+  const reading = compatModelImageReading(model)
+  const lowered = error.toLowerCase()
+  const resolved = compatAccounts.compatModelEndpoint(model) catch {
+    return null
+  }
+  const llamacpp = resolved?.endpoint.dialect == "llamacpp"
+  if ((reading?.source == "projector" && !reading.supported) || (llamacpp && (lowered.includes("mmproj") || lowered.includes("vision projector")))) {
+    return `this server runs ${model} without its vision projector \u{2014} rent it again with the recipe that carries one (/llmhost), or start the server with --mmproj`
+  }
+  return reading?.supported == false ? `this model receives text only on this server: ${model} \u{2014} /model picks one that receives images` : null
+}
+
+function invalidateLlamacppTotalSlots(endpoint: compatEndpoints.CompatEndpoint) {
+  const base = compatServerBase(endpoint.baseUrl) catch {
+    return
+  }
+  forgetImages(base)
+  forgetSlots(llamacppEndpointKey(endpoint, base))
+}
+
+function resolveLlamacppTotalSlots(endpoint: compatEndpoints.CompatEndpoint, key: string | null, model: string | null): int | null uses shell, network {
+  const base = compatServerBase(endpoint.baseUrl) catch {
+    return null
+  }
+  const cacheKey = llamacppEndpointKey(endpoint, base) + (model == null ? "" : `?model=${percent.encode(model)}`)
+  const cached = slotsAt(cacheKey)
+  if (cached != null) {
+    return cached
+  }
+  rememberProjector(base, null, model)
+  const got = ask(endpoint, key, `${rootOf(base)}${llamacppPropsPath(model)}`, null, SLOT_PROBE_MS)
+  if (got.body == null || got.body.kind != "map") {
+    return null
+  }
+  rememberProjector(base, got.body, model)
+  const total = windowTokens(wirecore.at(got.body, "total_slots"))
+  if (total != null) {
+    rememberSlots(cacheKey, total)
+  }
+  return total
+}
+
+function sglangModelInfo(endpoint: compatEndpoints.CompatEndpoint, key: string | null, root: string): json.Value uses shell, network {
+  return optional(endpoint, key, `${root}${SGLANG_MODEL_INFO_PATH}`, null) ?? optional(endpoint, key, `${root}${SGLANG_LEGACY_MODEL_INFO_PATH}`, null)
+}
+
+function levelOf(value: json.Value): string {
+  if (value != null && value.kind == "string") {
+    return value.string.trim()
+  }
+  for (const field of ["effort", "value", "level"]) {
+    const found = wirecore.at(value, field)
+    if (found != null && found.kind == "string") {
+      return found.string.trim()
+    }
+  }
+  return ""
+}
+
+function boolAt(value: json.Value, field: string): bool | null {
+  const found = wirecore.at(value, field)
+  return found != null && found.kind == "bool" ? found.bool : null
+}
+
+function inspectCompatServer(endpoint: compatEndpoints.CompatEndpoint, key: string | null, detect: bool): Reading uses shell, network fails ProbeFailed {
+  const base = compatServerBase(endpoint.baseUrl) catch (e: compatEndpoints.CompatSettingsError) {
+    fail ProbeFailed { message: e.message, status: 0 }
+  }
+  const root = rootOf(base)
+  const listed = ask(endpoint, key, `${base}/models`, null, PROBE_MS)
+  const redacted = (text: string) => key == null ? text : text.split(key).join("[redacted]")
+  if (listed.error != "") {
+    fail ProbeFailed { message: redacted(listed.error), status: listed.status }
+  }
+  const data = wirecore.at(listed.body, "data")
+  if (data == null || data.kind != "list") {
+    fail ProbeFailed { message: "models endpoint returned no data array", status: listed.status }
+  }
+  const rows = data.list
+  let models: string[] = []
+  for (const row of rows) {
+    const id = wirecore.at(row, "id")
+    if (row == null || row.kind != "map" || id == null || id.kind != "string" || id.string.trim() == "") {
+      fail ProbeFailed { message: "models endpoint returned a row without a model id", status: listed.status }
+    }
+    if (!models.includes(id.string.trim())) {
+      models.push(id.string.trim())
+    }
+  }
+  let contextWindows: Map<string, int> = new Map()
+  let efforts: Map<string, string[]> = new Map()
+  let capabilities: Map<string, Caps> = new Map()
+  let ownedSglang = false
+  let ownedVllm = false
+  for (const row of rows) {
+    const id = wirecore.text(row, "id").trim()
+    const tokens = windowTokens(wirecore.at(row, "max_model_len")) ?? windowTokens(wirecore.at(row, "context_length"))
+    if (tokens != null) {
+      contextWindows.set(id, tokens)
+    }
+    const owner = wirecore.text(row, "owned_by")
+    ownedSglang = ownedSglang || owner == "sglang"
+    ownedVllm = ownedVllm || owner == "vllm" || windowTokens(wirecore.at(row, "max_model_len")) != null
+    const modalities = wirecore.at(wirecore.at(row, "architecture"), "input_modalities") ?? wirecore.at(row, "input_modalities")
+    if (modalities != null && modalities.kind == "list" && modalities.list.length > 0 && modalities.list.every(each => each != null && each.kind == "string")) {
+      capabilities.set(id, { images: modalities.list.some(each => each != null && each.kind == "string" && each.string == "image") })
+    }
+    const metadata = wirecore.at(row, "metadata")
+    const levels = wirecore.at(row, "supported_reasoning_levels") ?? wirecore.at(metadata, "supported_reasoning_levels")
+    const defaultLevel = wirecore.at(row, "default_reasoning_level") ?? wirecore.at(metadata, "default_reasoning_level")
+    const values: json.Value[] | null = levels != null && levels.kind == "list" ? levels.list : defaultLevel != null && defaultLevel.kind == "string" ? [defaultLevel] : null
+    if (values != null) {
+      let found: string[] = []
+      for (const value of values) {
+        const level = levelOf(value)
+        if (level != "" && !found.includes(level)) {
+          found.push(level)
+        }
+      }
+      efforts.set(id, found)
+      if (found.length > 0) {
+        capabilities.set(id, { ...(capabilities.get(id) ?? NONE), reasoning: true })
+      }
+    }
+  }
+  const sglang = detect || endpoint.dialect == "sglang" ? sglangModelInfo(endpoint, key, root) : null
+  const llama = detect || endpoint.dialect == "llamacpp" ? optional(endpoint, key, `${root}/props`, null) : null
+  const ollama = detect || endpoint.dialect == "ollama" ? optional(endpoint, key, `${root}/api/tags`, null) : null
+  const sglangPath = wirecore.at(sglang, "model_path")
+  const generation = wirecore.at(llama, "default_generation_settings")
+  const detected: string | null = sglangPath != null && sglangPath.kind == "string" ? "sglang" : generation != null && generation.kind == "map" ? "llamacpp" : compatWire.ollamaTagRows(ollama) != null ? "ollama" : ownedSglang ? "sglang" : ownedVllm ? "vllm" : null
+  const dialect = endpoint.dialect ?? detected
+  if (dialect == "sglang") {
+    const served = wirecore.text(sglang, "served_model_name")
+    const path = wirecore.text(sglang, "model_path")
+    const tokens = windowTokens(wirecore.at(sglang, "context_length"))
+    for (const id of models) {
+      if (models.length != 1 && id != path && id != served) {
+        continue
+      }
+      if (tokens != null) {
+        contextWindows.set(id, tokens)
+      }
+      let facts = capabilities.get(id) ?? NONE
+      const images = boolAt(sglang, "has_image_understanding")
+      if (images != null) {
+        facts.images = images
+      }
+      const tools = wirecore.at(sglang, "tool_call_parser")
+      if (sglang != null && sglang.kind == "map" && sglang.map.has("tool_call_parser") && (tools == null || tools.kind == "string")) {
+        facts.tools = tools != null && tools.string != ""
+      }
+      const reasoning = wirecore.at(sglang, "reasoning_parser")
+      if (sglang != null && sglang.kind == "map" && sglang.map.has("reasoning_parser") && (reasoning == null || reasoning.kind == "string")) {
+        facts.reasoning = reasoning != null && reasoning.string != ""
+      }
+      if (facts.images != null || facts.tools != null || facts.reasoning != null) {
+        capabilities.set(id, facts)
+      }
+    }
+  }
+  if (dialect == "llamacpp") {
+    const vision = rememberProjector(base, llama, null)
+    const slots = windowTokens(wirecore.at(llama, "total_slots"))
+    if (slots != null) {
+      rememberSlots(llamacppEndpointKey(endpoint, base), slots)
+    }
+    const fill = (id: string, props: json.Value) => {
+      const visionOf = wirecore.at(wirecore.at(props, "modalities"), "vision")
+      const caps = wirecore.at(props, "chat_template_caps")
+      const supportsTools = boolAt(caps, "supports_tools")
+      const supportsCalls = boolAt(caps, "supports_tool_calls")
+      const tools: bool | null = supportsTools == false || supportsCalls == false ? false : supportsTools == true && supportsCalls == true ? true : null
+      const reasoning: bool | null = boolAt(caps, "supports_preserve_reasoning") == true || boolAt(caps, "supports_reasoning_effort") == true ? true : null
+      if ((visionOf != null && visionOf.kind == "bool") || tools != null || reasoning != null) {
+        let facts = capabilities.get(id) ?? NONE
+        if (visionOf != null && visionOf.kind == "bool") {
+          facts.images = visionOf.bool
+        }
+        if (tools != null) {
+          facts.tools = tools
+        }
+        if (reasoning != null) {
+          facts.reasoning = reasoning
+        }
+        capabilities.set(id, facts)
+      }
+      const tokens = windowTokens(wirecore.at(wirecore.at(props, "default_generation_settings"), "n_ctx"))
+      if (tokens != null) {
+        contextWindows.set(id, tokens)
+      }
+      const perModel = windowTokens(wirecore.at(props, "total_slots"))
+      if (perModel != null) {
+        rememberSlots(`${llamacppEndpointKey(endpoint, base)}?model=${percent.encode(id)}`, perModel)
+      }
+    }
+    if (models.length == 1 && (vision != null || slots != null)) {
+      fill(models[0], llama)
+    } else {
+      for (const id of models) {
+        const props = optional(endpoint, key, `${root}${llamacppPropsPath(id)}`, null)
+        rememberProjector(base, props, id)
+        fill(id, props)
+      }
+    }
+  }
+  if (dialect == "ollama") {
+    const ps = optional(endpoint, key, `${root}/api/ps`, null)
+    for (const id of models) {
+      let served: json.Value = null
+      for (const row of wirecore.list(ps, "models")) {
+        if (served == null && (wirecore.text(row, "name") == id || wirecore.text(row, "model") == id)) {
+          served = row
+        }
+      }
+      let asked: Map<string, json.Value> = new Map()
+      asked.set("model", id)
+      const info = optional(endpoint, key, `${root}/api/show`, json.stringify(asked))
+      const thinking = wirecore.at(wirecore.at(info, "thinking"), "values")
+      if (thinking != null && thinking.kind == "list") {
+        efforts.set(id, thinking.list.filter(value => value != null && value.kind == "string").map(value => value != null && value.kind == "string" ? value.string : ""))
+      } else if (!efforts.has(id)) {
+        efforts.set(id, [])
+      }
+      const named = wirecore.at(info, "capabilities")
+      if (named != null && named.kind == "list") {
+        const has = (word: string) => named.list.some(value => value != null && value.kind == "string" && value.string == word)
+        capabilities.set(id, { ...(capabilities.get(id) ?? NONE), images: has("vision"), tools: has("tools"), reasoning: has("thinking") })
+      }
+      let tokens = windowTokens(wirecore.at(served, "context_length"))
+      if (tokens == null) {
+        const parameters = wirecore.text(info, "parameters")
+        for (const line of parameters.split("\n")) {
+          const words = line.trim().split(" ").filter(word => word != "")
+          if (tokens == null && words.length >= 2 && words[0] == "num_ctx") {
+            const value = parseInt(words[words.length - 1])
+            tokens = value != null && value > 0 ? value : null
+          }
+        }
+      }
+      if (tokens != null) {
+        contextWindows.set(id, tokens)
+      }
+    }
+  }
+  rememberImages(base, { projector: dialect == "llamacpp" ? imagesAt(base)?.projector : null, models: capabilities })
+  let reading: Reading = { models, contextWindows, efforts, capabilities }
+  if (detected != null) {
+    reading.dialect = detected
+  }
+  return reading
+}

@@ -36,7 +36,7 @@ function resolve(model: string, effort: string): Opened fails Refused {
 }
 
 door function signedIn(target: route.Target): string uses secrets {
-  if (target.family == "local") {
+  if (target.family == "local" || target.family == "openai-compat") {
     return ""
   }
   const id = route.account(target)
@@ -105,7 +105,7 @@ function cacheKey(request: dialog.Request, road: anthropicClient.Road): string u
   })
 }
 
-door function routedCallModel(target: route.Target, request: dialog.Request, account: string, typed: string | null, road: anthropicClient.Road): driver.Stream uses files, shell, network, clock, random, secrets fails modelaccess.Unsigned {
+door function routedCallModel(target: route.Target, request: dialog.Request, account: string, typed: string | null, road: anthropicClient.Road): driver.Stream uses files, shell, screen, network, clock, random, secrets fails modelaccess.Unsigned {
   if (target.family == "local") {
     return driver.localWith(request, target, streamWindows(target, request))
   }
@@ -121,6 +121,11 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     }
     if (road.kind == "grok") {
       headers.set("x-grok-model-override", target.model)
+    }
+  } else if (target.family == "openai-compat") {
+    const key = typed ?? compatCallModel.credential(target)
+    if (key != null) {
+      headers.set("authorization", `Bearer ${key}`)
     }
   } else {
     const key = typed == null ? signin.credential(account) : typed

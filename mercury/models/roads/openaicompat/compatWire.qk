@@ -57,3 +57,139 @@ function openrouterExtras(args: LaneExtrasArgs, vocabulary: string[]): Map<strin
   }
   return extras
 }
+
+function buildCompatSlotExtras(args: LaneExtrasArgs): Map<string, json.Value> {
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", includeUsage())
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_tokens", output)
+  }
+  return extras
+}
+
+function localServerEfforts(server: string): string[] {
+  switch (server) {
+    case "ollama":
+      return ["none", "low", "medium", "high", "max"]
+    case "vllm", "sglang", "llamacpp":
+      return ["minimal", "low", "medium", "high", "xhigh", "max"]
+    case "mercury":
+      return ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+  }
+  return []
+}
+
+function localServerStatesThinking(server: string): bool {
+  return server == "ollama" || server == "lmstudio" || server == "llamacpp" || server == "mercury"
+}
+
+function localThinkingOff(server: string, acceptsEffort: bool, thinkingEnabled: bool): bool {
+  return !thinkingEnabled && acceptsEffort && localServerStatesThinking(server)
+}
+
+function localThinkingOffWireEffort(server: string): string | null {
+  if (!localServerStatesThinking(server)) {
+    return null
+  }
+  return server == "llamacpp" ? "none" : thinkingOffWireEffort(localServerEfforts(server))
+}
+
+const MERCURY_ENGINE_ANSWER_RESERVE = 2048
+
+function mercuryEngineThinkingBudget(asked: string, maxOutputTokens: int | null): int | null {
+  const budget = asked == "medium" ? 4096 : asked == "high" ? 16384 : asked == "xhigh" ? 32768 : asked == "max" ? 65536 : 0
+  if (budget == 0) {
+    return null
+  }
+  if (maxOutputTokens == null) {
+    return budget
+  }
+  const room = maxOutputTokens - MERCURY_ENGINE_ANSWER_RESERVE
+  return room > 0 ? Math.min(budget, room) : null
+}
+
+function mercuryEngineEffort(args: LaneExtrasArgs, mut extras: Map<string, json.Value>) {
+  if (!args.thinkingEnabled) {
+    extras.set("reasoning_effort", "none")
+    return
+  }
+  const asked = args.effortValue
+  if (asked == null) {
+    return
+  }
+  if (asked == "none" || asked == "minimal" || asked == "low") {
+    extras.set("reasoning_effort", "none")
+    return
+  }
+  const dial = localServerEfforts("mercury")
+  const wire = dial.includes(asked) ? asked : gptPins.nearestSupportedWireEffort(asked, dial)
+  if (wire == null) {
+    return
+  }
+  extras.set("reasoning_effort", wire)
+  const budget = mercuryEngineThinkingBudget(asked, args.maxOutputTokensOverride)
+  if (budget != null) {
+    extras.set("thinking_budget", budget)
+  }
+}
+
+function buildLocalExtras(args: LaneExtrasArgs, server: string, acceptsEffort: bool, idSlot: int | null, vocabulary: string[] | null): Map<string, json.Value> {
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", includeUsage())
+  if (server == "mercury") {
+    if (acceptsEffort) {
+      mercuryEngineEffort(args, extras)
+    }
+    const output = args.maxOutputTokensOverride
+    if (output != null) {
+      extras.set("max_tokens", output)
+    }
+    return extras
+  }
+  const levels = vocabulary ?? localServerEfforts(server)
+  const asked = args.effortValue
+  let effort: string | null = null
+  if (acceptsEffort && levels.length > 0) {
+    if (localThinkingOff(server, acceptsEffort, args.thinkingEnabled)) {
+      effort = localThinkingOffWireEffort(server)
+    } else if (asked != null) {
+      effort = levels.includes(asked) ? asked : gptPins.nearestSupportedWireEffort(asked, levels)
+    }
+  }
+  if (effort != null) {
+    extras.set("reasoning_effort", effort)
+  }
+  if (server == "sglang") {
+    let template: Map<string, json.Value> = new Map()
+    template.set("clear_thinking", false)
+    template.set("thinking", args.thinkingEnabled)
+    extras.set("chat_template_kwargs", template)
+  }
+  if (server == "llamacpp" && idSlot != null) {
+    extras.set("id_slot", idSlot)
+    extras.set("cache_prompt", true)
+  }
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_tokens", output)
+  }
+  return extras
+}
+
+function buildHostedExtras(args: LaneExtrasArgs, dialect: string, vocabulary: string[], idSlot: int | null): Map<string, json.Value> {
+  let base = dialect == "chat-completions" || dialect == "responses" ? buildCompatSlotExtras(args) : buildLocalExtras({ ...args, effortValue: null }, dialect, true, idSlot, vocabulary)
+  const asked = args.effortValue
+  const effort = !base.has("reasoning_effort") && asked != null && vocabulary.length > 0 ? gptPins.nearestSupportedWireEffort(asked, vocabulary) : null
+  if (effort == null) {
+    return base
+  }
+  if (dialect == "llamacpp") {
+    let template: Map<string, json.Value> = new Map()
+    template.set("reasoning_effort", effort)
+    base.set("chat_template_kwargs", template)
+  } else {
+    base.set("reasoning_effort", effort)
+  }
+  return base
+}

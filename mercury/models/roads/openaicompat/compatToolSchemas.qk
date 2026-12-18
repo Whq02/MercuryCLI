@@ -1,0 +1,63 @@
+function referenceFault(schema: json.Value, root: json.Value, depth: int): string | null {
+  if (schema == null || schema.kind != "map" || depth > 64) {
+    return null
+  }
+  if (schema.map.has("$ref")) {
+    const ref = schema.map.get("$ref") ?? null
+    if (ref == null || ref.kind != "string") {
+      return "$ref must be a string"
+    }
+    if (!ref.string.startsWith("#/")) {
+      return `unsupported $ref ${ref.string}; only references into the same schema are supported`
+    }
+    let target = root
+    for (const part of ref.string.slice(2).split("/")) {
+      const key = part.split("~1").join("/").split("~0").join("~")
+      if (target == null || target.kind != "map" || !target.map.has(key)) {
+        if (target != null && target.kind == "list") {
+          const index = parseInt(key)
+          if (index != null && index >= 0 && index < target.list.length) {
+            target = target.list[index]
+            continue
+          }
+        }
+        return `unresolved $ref ${ref.string}`
+      }
+      target = target.map.get(key) ?? null
+    }
+    return referenceFault(target, root, depth + 1)
+  }
+  const alternatives = wirecore.at(schema, "oneOf") ?? wirecore.at(schema, "anyOf")
+  let children: json.Value[] = []
+  if (alternatives != null && alternatives.kind == "list") {
+    children = alternatives.list
+  } else {
+    const properties = wirecore.at(schema, "properties")
+    if (properties != null && properties.kind == "map") {
+      for (const value of properties.map.values()) {
+        children.push(value)
+      }
+    }
+    children.push(wirecore.at(schema, "items"))
+    children.push(wirecore.at(schema, "additionalProperties"))
+    for (const each of wirecore.list(schema, "allOf")) {
+      children.push(each)
+    }
+  }
+  for (const child of children) {
+    const fault = referenceFault(child, root, depth + 1)
+    if (fault != null) {
+      return fault
+    }
+  }
+  return null
+}
+
+function compatToolSchemaRefusal(dialect: string | null, tool: dialog.Tool): string | null {
+  if (dialect != "llamacpp") {
+    return null
+  }
+  const schema = wirecore.parse(tool.schema)
+  const fault = referenceFault(schema, schema, 0)
+  return fault == null ? null : `llama.cpp cannot take the ${tool.name} tool\u{2019}s schema: ${fault} \u{2014} the request was not sent and no tools were removed; update its schema before retrying`
+}
