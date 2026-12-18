@@ -205,7 +205,7 @@ src/integrations/acp/server/modes.ts -> mercury/integrations/acp/server/modes.qk
 src/integrations/acp/server/prompt.ts -> mercury/integrations/acp/server/prompt.qk
 src/integrations/acp/server/state.ts -> mercury/integrations/acp/server/state.qk
 src/integrations/acp/server/sessionRequests.ts -> mercury/integrations/acp/server/sessionRequests.qk (a second session/load of a session still loading is not joined to the first)
-src/integrations/acp/server/mercuryRequests.ts -> mercury/integrations/acp/server/mercuryRequests.qk (NotYet inside)
+src/integrations/acp/server/mercuryRequests.ts -> mercury/integrations/acp/server/mercuryRequests.qk (_mercury/crew waits for crew/crewmates projection and graph)
 src/integrations/extensions/catalogue.ts -> mercury/integrations/extensions/extensionCatalogue.qk
 src/integrations/extensions/sources.ts -> mercury/integrations/extensions/extensionSources.qk
 src/integrations/extensions/card.ts -> mercury/integrations/extensions/extensionCard.qk
@@ -231,7 +231,7 @@ src/integrations/resources/adapters/owner.ts -> mercury/integrations/resources/a
 src/integrations/resources/adapters/project.ts -> mercury/integrations/resources/adapters/projectAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/receipt.ts -> mercury/integrations/resources/adapters/receiptAdapter.qk
 src/integrations/resources/adapters/repo.ts -> mercury/integrations/resources/adapters/repoAdapter.qk (stub: fails NotYet naming what it waits for)
-src/integrations/resources/adapters/run.ts -> mercury/integrations/resources/adapters/runAdapter.qk (stub: fails NotYet naming what it waits for)
+src/integrations/resources/adapters/run.ts -> mercury/integrations/resources/adapters/runAdapter.qk
 src/integrations/resources/adapters/seat.ts -> mercury/integrations/resources/adapters/seatAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/structure.ts -> mercury/integrations/resources/adapters/structureAdapter.qk
 src/integrations/resources/adapters/test.ts -> mercury/integrations/resources/adapters/testAdapter.qk (stub: fails NotYet naming what it waits for)
@@ -402,3 +402,4 @@ src/integrations/antigravity/agyPermission.ts -> mercury/integrations/antigravit
 src/integrations/extensions/bundled/paraphrase/runtime/split.ts -> mercury/integrations/extensions/bundled/paraphrase/runtime/paraphraseSplit.qk
 src/integrations/extensions/bundled/paraphrase/runtime/errors.ts -> mercury/integrations/extensions/bundled/paraphrase/runtime/paraphraseErrors.qk (no Node gate: ours drives the browser itself)
 src/integrations/extensions/bundled/paraphrase/runtime/check.ts -> mercury/integrations/extensions/bundled/paraphrase/runtime/paraphraseCheck.qk
+src/integrations/acp/server/attention.ts -> mercury/integrations/acp/server/attention.qk (the workbench publishes its own attention, so nothing registers a gatherer here)

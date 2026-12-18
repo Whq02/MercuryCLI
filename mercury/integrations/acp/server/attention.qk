@@ -1,0 +1,24 @@
+type AttentionWireItem = { subjectId: string, owner: string, sourceEventId: string, reasonCode: string, reasonLabel: string, sinceMs: int, atMs: int, urgency: int, title: string }
+
+type AttentionWireEdge = { kind: string, from: string, to: string, owner: string, sourceEventId: string }
+
+type AttentionWire = { v: int, version: int, atMs: int, needsYou: int, buckets: Map<string, AttentionWireItem[]>, edges: AttentionWireEdge[] }
+
+function attentionWireFromSnapshot(snap: workbenchContracts.WorkbenchSnapshot): AttentionWire {
+  const facts = attentionBridge.workbenchFactsOf(snap)
+  const attention = attentionContracts.foldAttention(attentionContracts.emptyAttentionState(), facts.attention)
+  const relations = attentionRelations.foldRelations(attentionRelations.emptyRelationState(), facts.relations)
+  let buckets: Map<string, AttentionWireItem[]> = new Map()
+  for (const bucket of attentionContracts.ATTENTION_BUCKETS) {
+    const items = attentionContracts.bucketItems(attention, bucket)
+    if (items.length == 0) {
+      continue
+    }
+    buckets.set(bucket, items.map(i => ({ subjectId: i.subjectId, owner: i.owner, sourceEventId: i.sourceEventId, reasonCode: i.reasonCode, reasonLabel: i.reasonLabel, sinceMs: i.sinceMs, atMs: i.atMs, urgency: i.urgency, title: i.title })))
+  }
+  let edges: AttentionWireEdge[] = []
+  for (const e of relations.edges.values()) {
+    edges.push({ kind: e.kind, from: e.from, to: e.to, owner: e.owner, sourceEventId: e.sourceEventId })
+  }
+  return { v: 1, version: snap.refreshedAt, atMs: snap.refreshedAt, needsYou: attentionContracts.bucketItems(attention, "needs-you").length, buckets, edges }
+}
