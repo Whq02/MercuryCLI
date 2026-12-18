@@ -434,3 +434,4 @@ src/models/sign-in/slot/google-vertex/signIn.ts -> mercury/models/sign-in/slot/g
 src/models/sign-in/slot/google-vertex/adc.ts -> mercury/models/sign-in/slot/google-vertex/googleVertexAdc.qk (a service account key waits for an RS256 signature by a private key in secure/)
 src/models/roads/faultUsageEstimate.ts -> mercury/models/roads/faultUsageEstimate.qk (withRetry.passed settles a faulted stream that streamed something and sent no usage frame at the character estimate)
 src/models/roads/limitWarning.ts -> mercury/models/roads/limitWarning.qk (the facts, the words a model and a chat get, the emission key and the once-per-tier take; preferSessionLimitWarning waits for anthropicLimits' withdrawn-warning reads, the header warning's observedAtMs for anthropicWindowFact)
+src/models/roads/openai/openaiWindowFact.ts -> mercury/models/roads/openai/openaiWindowFact.qk
