@@ -3,7 +3,7 @@ type Flows = {
   start?: ((run: slotSignIn.Run) => slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped | shell.NotStarted),
   refresh?: ((login: slotSignIn.Login, run: slotSignIn.Run) => slotSignIn.Login uses files, shell, network, clock, random fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped | shell.NotStarted),
   wire?: ((login: slotSignIn.Login) => slotSignIn.SignInWire),
-  list?: ((login: slotSignIn.Login, run: slotSignIn.Run) => slotSignIn.SignInModel[] uses files, network, clock, random fails slotSignIn.Failed | slotSignIn.Stopped),
+  list?: ((login: slotSignIn.Login, run: slotSignIn.Run) => slotSignIn.SignInModel[] uses files, shell, network, clock, random fails slotSignIn.Failed | slotSignIn.Stopped),
   ambient?: ((env: Map<string, string>) => slotStore.Ambient | null),
   paths?: ((env: Map<string, string>, home: string, windows: bool) => string[]),
   keep?: ((login: slotSignIn.Login) => string uses files, shell, clock, random, screen, secrets fails shell.NotStarted),
@@ -31,6 +31,8 @@ function flowsOf(id: string): Flows {
       return { hosts: githubCopilotSignIn.hosts, start: githubCopilotSignIn.start, wire: githubCopilotSignIn.wire, list: githubCopilotSignIn.list, route: githubCopilotSignIn.route, shape: githubCopilotSignIn.shape }
     case "gitlab-duo":
       return { hosts: gitlabDuoSignIn.hosts, start: gitlabDuoSignIn.start, refresh: gitlabDuoSignIn.refresh, wire: gitlabDuoSignIn.wire, route: gitlabDuoSignIn.route }
+    case "gitlab-duo-agent":
+      return { hosts: gitlabDuoAgentSignIn.hosts, start: gitlabDuoAgentSignIn.start, refresh: gitlabDuoAgentSignIn.refresh, wire: gitlabDuoAgentSignIn.wire, list: gitlabDuoAgentSignIn.list, shape: gitlabDuoAgentSignIn.shape }
     case "google-vertex":
       return { hosts: googleVertexSignIn.hosts, start: googleVertexSignIn.start, refresh: googleVertexSignIn.refresh, wire: googleVertexSignIn.wire, ambient: googleVertexSignIn.ambient, paths: googleVertexSignIn.adcPaths }
     case "kilo":
