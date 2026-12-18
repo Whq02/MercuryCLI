@@ -249,3 +249,4 @@ src/platform/settings/changeDetector.ts -> mercury/platform/settings/changeDetec
 src/platform/primitives/semver.ts -> mercury/platform/primitives/semver.qk (Bun.semver.order's rules: numbers, then a release above its prereleases, numeric identifiers below words)
 src/platform/host-os/vendors.ts -> mercury/platform/host-os/vendors.qk (chromeForTestingRelativePaths lives in integrations/browser/browserResolver)
 src/platform/shell/bashPack.ts -> mercury/platform/shell/bashPack.qk (the macOS arm64 pack, today's own bash 5.3.20 with its COPYING, SOURCE and manifest, is carried in the binary and laid out once under the home's vendor/bash; the other five packs are not carried yet: today's builds the Linux ones in docker and fetches the Windows ones from MSYS2, so those targets fall back to the system's bash as today's does without a pack)
+src/platform/shell/bash/sedEditParser.ts -> mercury/platform/shell/bash/sedEditParser.qk
