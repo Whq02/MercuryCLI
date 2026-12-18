@@ -58,25 +58,39 @@ function leasesAsked(input: json.Value): string[] | null {
   return asked
 }
 
-function restored(to: string, allowed: bool): string | null uses files, shell, screen, network, clock, random, secrets {
-  const record = crew.attached()
-  if (record == "") {
-    return null
+function recordedSeat(record: string, to: string): crew.SeatMeta | null uses files {
+  let found: crew.SeatMeta | null = null
+  for (const meta of crew.seatMetas(record)) {
+    if (meta.name == to || meta.agentId == to || meta.name.toLowerCase() == to.toLowerCase()) {
+      found = meta
+    }
+  }
+  if (found != null) {
+    return found
   }
   const launch = crewAddress.recordedLaunchNamed(record, to)
   if (launch == null) {
     return null
   }
-  const name = launch.name
-  const agentId = launch.agentId
-  const input = launch.input
+  const asked = wirecore.text(launch.input, "crewmate_type")
+  return { agentId: launch.agentId, name: launch.name, description: crew.brief(wirecore.text(launch.input, "description")), agentType: asked == "" ? crewmate.MERCURY_CREW_AGENT_TYPE : asked, selector: wirecore.text(launch.input, "model"), effort: wirecore.text(launch.input, "effort"), worktreePath: "", gitRoot: "", toolUseId: "", launchedAt: 0, running: false, status: "completed" }
+}
+
+function restored(to: string, allowed: bool): string | null uses files, shell, screen, network, clock, random, secrets {
+  const record = crew.attached()
+  if (record == "") {
+    return null
+  }
+  const meta = recordedSeat(record, to)
+  if (meta == null) {
+    return null
+  }
+  const name = meta.name
   const turns = crewmateTranscriptReader.readCrewmateTranscriptFile(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
   if (turns.length == 0) {
     return null
   }
-  const model = wirecore.text(input, "model")
-  const effort = wirecore.text(input, "effort")
-  const on = callModelRouter.open(model != "" ? model : crew.leadSelector(), effort) catch (e: callModelRouter.Refused) {
+  const on = callModelRouter.open(meta.selector != "" ? meta.selector : crew.leadSelector(), meta.effort) catch (e: callModelRouter.Refused) {
     return null
   }
   let report = ""
@@ -88,29 +102,25 @@ function restored(to: string, allowed: bool): string | null uses files, shell, s
       }
     }
   }
-  const asked = wirecore.text(input, "crewmate_type")
-  const kind = asked == "" ? crewmate.MERCURY_CREW_AGENT_TYPE : asked
-  const definition = CrewmateTool.offered().find(each => each.agentType == kind)
+  const definition = CrewmateTool.offered().find(each => each.agentType == meta.agentType)
   if (definition != null) {
     crew.defined(name, definition)
   }
-  let admitted: crew.Agent = {
-    id: agentId, name, description: crew.brief(wirecore.text(input, "description")), agentType: kind, outputSchema: "", schemaMode: wirecore.text(input, "schema_mode"), worktreePath: "", worktreeBranch: "", gitRoot: "",
-    background: true, toolUseId: "", began: clock.now(), turnBegan: 0, team: wirecore.text(input, "team"), captain: false, foreground: false, status: "completed", stopReason: ""
+  const status = meta.status == "running" ? "stopped" : meta.status
+  crew.admit({
+    id: meta.agentId, name, description: meta.description, agentType: meta.agentType, outputSchema: "", schemaMode: "", worktreePath: meta.worktreePath, worktreeBranch: "", gitRoot: meta.gitRoot,
+    background: true, toolUseId: "", began: clock.now(), turnBegan: 0, team: "", captain: false, foreground: false, status, stopReason: ""
+  })
+  crew.keep(name, on, meta.effort, allowed, turns)
+  if (meta.worktreePath != "") {
+    filesCwd.seatIn(name, meta.worktreePath)
+    filesCwd.seatIn(meta.agentId, meta.worktreePath)
   }
-  const leases = leasesAsked(input)
-  if (leases != null) {
-    admitted.leases = leases
-  }
-  const strict = wirecore.at(input, "strict_leases")
-  if (strict != null && strict.kind == "bool") {
-    admitted.strictLeases = strict.bool
-  }
-  crew.admit(admitted)
-  crew.keep(name, on, effort, allowed, turns)
-  crew.settled(agentId, { status: "completed", report, error: "", tokens: 0, context: 0, toolUses: 0, durationMs: 0, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" })
+  crew.penned(name, turns.length)
+  crew.linkOutput(name)
+  crew.settled(meta.agentId, { status: status == "failed" ? "failed" : status == "stopped" ? "stopped" : "completed", report, error: "", tokens: 0, context: 0, toolUses: 0, durationMs: 0, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" })
   chat.talked(name, turns)
-  chat.crewed(crew.enrol(name, crew.brief(engineModel.renderModelName(on.selector)), on.label, on.selector, crew.brief(wirecore.text(input, "description")), crew.brief(wirecore.text(input, "prompt")), clock.now()))
+  chat.crewed(crew.enrol(name, crew.brief(engineModel.renderModelName(on.selector)), on.label, on.selector, meta.description, "", clock.now()))
   return name
 }
 

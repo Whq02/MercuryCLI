@@ -352,5 +352,6 @@ function urgentSeats(p: boardStore.Principal, input: Input): string[] {
 
 function toolCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets {
   const answer = call(given, use.seat, use.id)
+  boardSeam.saved()
   return dialog.result(use.id, answer.text, answer.failed)
 }

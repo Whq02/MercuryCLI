@@ -46,13 +46,14 @@ type Wake = { agent: string, eventId: string, seq: int, version: int }
 type Notice = { id: string, recipient: string, text: string }
 type Chat = { on: bool, filter: string, team: string }
 type Boundary = { text: string, eventIds: string[], named: bool, lead: bool, from: string[] }
+type Captain = { team: string, agent: string }
 type Board = {
   sessionId: string,
   waveId: string,
   events: Event[],
   members: Member[],
   teams: Map<string, string>,
-  captains: [string, string][],
+  captains: Captain[],
   enrollments: Enrollment[],
   retirements: Map<string, string>,
   deliveries: Delivery[],
@@ -186,7 +187,7 @@ function captainOf(b: Board, team: string): string {
   if (team == "") {
     return ""
   }
-  for (const [label, agent] of b.captains) {
+  for (const { team: label, agent } of b.captains) {
     if (labelKey(label) == labelKey(team)) {
       return agent
     }
@@ -911,8 +912,8 @@ function appoint(mut b: Board, team: string, agent: string, id: string) {
   if (current == agent) {
     return
   }
-  b.captains = b.captains.filter(pair => labelKey(pair[0]) != labelKey(team))
-  b.captains.push([canonicalTeam(b, team), agent])
+  b.captains = b.captains.filter(pair => labelKey(pair.team) != labelKey(team))
+  b.captains.push({ team: canonicalTeam(b, team), agent })
   for (const seat of seatsOf(b)) {
     const wait = b.waits.get(seat.agent)
     if (wait != null && wait.standing && (!seat.captain || labelKey(seat.team) != labelKey(wait.predicate.team))) {
@@ -983,9 +984,9 @@ function enrolling(mut b: Board, agent: string, name: string, id: string) {
       b.claims.delete(retired)
       b.waits.delete(retired)
       for (const pair of b.captains) {
-        if (pair[1] == retired) {
-          b.captains = b.captains.filter(one => one[1] != retired)
-          if (team != "" && labelKey(pair[0]) == labelKey(team)) {
+        if (pair.agent == retired) {
+          b.captains = b.captains.filter(one => one.agent != retired)
+          if (team != "" && labelKey(pair.team) == labelKey(team)) {
             appoint(b, team, agent, id)
           }
         }
@@ -1009,6 +1010,23 @@ door function open(sessionId: string, waveId: string) {
 
 door function wave(): string {
   return board.waveId
+}
+
+door function snapshot(): string {
+  return json.stringify(board)
+}
+
+door function restore(text: string): bool {
+  const kept: Board = json.parse(text) catch {
+    return false
+  }
+  board = kept
+  for (let i = 0; i < board.wakeSeats.length; i += 1) {
+    if (board.wakeSeats[i].agent != LEAD && board.wakeSeats[i].state == "running") {
+      board.wakeSeats[i] = { ...board.wakeSeats[i], state: "parked", outcome: "stopped" }
+    }
+  }
+  return true
 }
 
 door function reserve(agent: string, name: string, team: string, captain: bool, sender: string, live: string[]) fails tools.Refused {

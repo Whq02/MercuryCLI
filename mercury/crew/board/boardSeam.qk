@@ -15,6 +15,32 @@ function uuid(): string uses random {
   return out
 }
 
+function boardFile(): string {
+  const record = crew.attached()
+  return record == "" ? "" : `${record}.board.json`
+}
+
+function saved() uses files {
+  const path = boardFile()
+  if (path == "" || boardStore.wave() == "") {
+    return
+  }
+  files.write(path, boardStore.snapshot()) catch {
+    return
+  }
+}
+
+function kept(): bool uses files {
+  const path = boardFile()
+  if (path == "" || boardStore.wave() != "") {
+    return false
+  }
+  const text = files.read(path) catch {
+    return false
+  }
+  return boardStore.restore(text)
+}
+
 function opened() uses random {
   if (boardStore.wave() == "") {
     boardStore.open(processState.getSessionId(), uuid())
