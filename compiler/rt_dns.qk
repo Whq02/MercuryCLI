@@ -222,9 +222,22 @@ function lookup(h: int, host: int, end: int, six: int): int {
   if (numeric >= 0) {
     return numeric
   }
-  const listed = rt_resolv.host(h, name, name + size)
-  if (listed >= 0) {
-    return listed
+  const spare = rt_heap.alloc(h, 16)
+  if (rt_network.address(name, size, spare) == 16) {
+    store(six, 1)
+    rt_bytes.copy(six + 8, spare, 16)
+    return rt_heap.freed(h, spare, NO_ADDRESS)
+  }
+  const listed = rt_resolv.host(h, name, name + size, six, spare)
+  rt_heap.free(h, spare)
+  if (listed >= 0 || load(six) != 0) {
+    return listed >= 0 ? listed : NO_ADDRESS
+  }
+  if (size == 9 && (load(name) | 0x2020202020202020) == 0x736f686c61636f6c && (load8(name + 8) | 32) == 116) {
+    store(six, 1)
+    store(six + 8, 0)
+    store(six + 16, 0x0100000000000000)
+    return 0x0100007f
   }
   const area = rt_heap.alloc(h, AREA)
   const length = question(name, size, area)

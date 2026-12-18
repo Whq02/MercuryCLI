@@ -31,7 +31,7 @@ function reach(host: string, port: int, method: string, path: string, headers: M
   const limit = limitMs == 0 ? IDLE : limitMs < LONGEST ? limitMs : LONGEST
   let c: Connection = {
     fd: -1,
-    host: `${host}:${port}`,
+    host: host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`,
     idle: limit,
     began: network.now(),
     heard: network.now(),
