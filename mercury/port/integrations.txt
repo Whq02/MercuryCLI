@@ -358,3 +358,4 @@ src/integrations/desktop/nativeDriver.ts -> mercury/integrations/desktop/nativeD
 src/integrations/desktop/companionWire.ts -> mercury/integrations/desktop/companionWire.qk (companionWire.json's version, limits and messages are written in it)
 src/integrations/desktop/companionData.ts -> mercury/integrations/desktop/companionData.qk
 src/integrations/desktop/companionScreen.ts -> mercury/integrations/desktop/companionScreen.qk
+src/integrations/voice/wav.ts -> mercury/integrations/voice/wav.qk (a take's PCM is a byte string)
