@@ -876,3 +876,5 @@ src/screen/cockpit/composerSeed.ts -> mercury/screen/cockpit/composerSeed.qk (th
 src/screen/cockpit/warmBackground.ts -> mercury/screen/cockpit/warmBackground.qk
 src/screen/cockpit/deviceHeadroom.ts -> mercury/screen/cockpit/deviceHeadroom.qk
 src/screen/cockpit/turnSignals.ts -> mercury/screen/cockpit-gauges/critterSleep.qk (folded: the turn's liveness reaches the critter as observe(active, now) from the chat's state each paint)
+src/screen/widgets/parity/AccountView.tsx -> mercury/screen/widgets/parity/AccountView.qk (hosted from commands/accounts: identities and the active families' usage settle in a kept job, ↵ that opens Logins closes the view and runs /logins, ⌫ and r go through the command's orders)
+src/screen/widgets/parity/accountRows.tsx -> mercury/screen/widgets/parity/accountRows.qk

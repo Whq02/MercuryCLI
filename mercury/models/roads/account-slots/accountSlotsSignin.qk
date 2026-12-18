@@ -63,7 +63,7 @@ function memory(recorded: string | null, own: string | null): string | null {
   return recorded != null && recorded != "" && recorded != own ? `snapshot ${recorded}` : null
 }
 
-function scopeSlotTail(state: SlotSigninState, read: SlotIdentityRead | null, slot: accountSlots.AccountSlot): string uses files, shell, secrets {
+function scopeSlotTail(state: SlotSigninState, read: SlotIdentityRead | null, slot: accountSlots.AccountSlot): string {
   const snapshot = slot.scope?.email
   const own = slot.signInEmail
   switch (state.basis) {
