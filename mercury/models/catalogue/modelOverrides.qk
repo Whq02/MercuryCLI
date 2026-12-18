@@ -1,0 +1,123 @@
+failure NotYet { asked: string }
+
+type OperatorPrices = { input?: float, output?: float, cacheRead?: float, cacheWrite?: float }
+
+type OperatorModelFacts = { contextWindow?: int, maxOutputTokens?: int, prices?: OperatorPrices, efforts?: string[], images?: bool, reasoning?: bool, thinkingBudget?: int }
+
+type Recorded = { route: string, has: (model: string) => bool }
+
+const RECORDED: Recorded[] = [
+  { route: "anthropic", has: firstPartyRecorded },
+  { route: "openai", has: model => gptPins.gptDisplayPin(model) != null },
+  { route: "zai", has: model => glmPins.glmDisplayPin(model) != null },
+  { route: "moonshot", has: model => kimiPins.kimiDisplayPin(model) != null },
+  { route: "deepseek", has: model => deepseekPins.deepseekDisplayPin(model) != null },
+  { route: "xai", has: model => xaiPins.xaiDisplayPin(model) != null },
+  { route: "meta", has: model => metaPins.metaDisplayPin(model) != null },
+  { route: "mistral", has: model => mistralPins.mistralDisplayPin(model) != null },
+  { route: "zen", has: model => zenPins.zenDisplayPin(model) != null },
+  { route: "minimax", has: model => minimaxPins.minimaxDisplayPin(model) != null },
+  { route: "together", has: model => togetherPins.togetherDisplayPin(model) != null },
+  { route: "cohere", has: model => coherePins.cohereDisplayPin(model) != null },
+  { route: "groq", has: model => groqPins.groqDisplayPin(model) != null },
+  { route: "melious", has: model => meliousCatalogue.meliousListedModel(model) != null },
+  { route: "cerebras", has: model => cerebrasPins.cerebrasDisplayPin(model) != null },
+  { route: "fireworks", has: model => fireworksPins.fireworksDisplayPin(model) != null },
+  { route: "bedrock", has: model => bedrockPins.bedrockDisplayPin(model) != null }
+]
+
+const AWAITED = [
+  ["gemini", "geminiPins.geminiPricePin"],
+  ["huggingface", "huggingfacePins.huggingfaceDisplayPin"],
+  ["qwen", "qwenPins.qwenDisplayPin"],
+  ["orcarouter", "orcarouterCatalogue.orcarouterListedModel"],
+  ["devin", "devinCatalogue.devinListedModel"]
+]
+
+function firstPartyRecorded(model: string): bool {
+  const canonical = factsCapabilities.getCanonicalName(model)
+  return builtInModelTable.familyHeadOf(model) == null && builtInModelTable.ALL_MODEL_CONFIGS.some(row => row.firstParty == canonical)
+}
+
+function modelHasRecordedFacts(model: string): bool fails NotYet {
+  const bare = bareFamilyWords.bareModelIdOf(model)
+  const route = routeLaw.declaredRouteOf(bare)
+  for (const row of RECORDED) {
+    if (row.route == route) {
+      return row.has(bare)
+    }
+  }
+  for (const row of AWAITED) {
+    if (row[0] == route) {
+      fail NotYet { asked: row[1] }
+    }
+  }
+  return false
+}
+
+function strings(value: json.Value): string[] | null {
+  if (value == null || value.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item != null && item.kind == "string") {
+      out.push(item.string)
+    }
+  }
+  return out
+}
+
+function pricesOf(value: json.Value): OperatorPrices | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  return { input: catalogueBody.amount(wirecore.at(value, "input")), output: catalogueBody.amount(wirecore.at(value, "output")), cacheRead: catalogueBody.amount(wirecore.at(value, "cacheRead")), cacheWrite: catalogueBody.amount(wirecore.at(value, "cacheWrite")) }
+}
+
+function factsOf(value: json.Value): OperatorModelFacts {
+  return { contextWindow: catalogueBody.whole(wirecore.at(value, "contextWindow")), maxOutputTokens: catalogueBody.whole(wirecore.at(value, "maxOutputTokens")), prices: pricesOf(wirecore.at(value, "prices")), efforts: strings(wirecore.at(value, "efforts")), images: catalogueBody.flag(value, "images"), reasoning: catalogueBody.flag(value, "reasoning"), thinkingBudget: catalogueBody.whole(wirecore.at(value, "thinkingBudget")) }
+}
+
+function operatorModelFacts(model: string, recorded: OperatorModelFacts): OperatorModelFacts | null uses files, shell fails NotYet {
+  const table = wirecore.at(settings.getInitialSettings(), "models")
+  if (table == null || table.kind != "map") {
+    return null
+  }
+  const bare = bareFamilyWords.bareModelIdOf(model)
+  let written: json.Value = null
+  for (const id of table.map.keys()) {
+    if (written == null && id != "_default" && id.toLowerCase() == bare) {
+      written = table.map.get(id)
+    }
+  }
+  const route = routeLaw.declaredRouteOf(model)
+  const fallback = wirecore.at(table, "_default")
+  const shared = fallback != null && route != null && !modelHasRecordedFacts(model) ? wirecore.at(fallback, route) : null
+  if (written == null && shared == null) {
+    return null
+  }
+  const explicit = factsOf(written)
+  const defaults = factsOf(shared)
+  const known = recorded.prices
+  const gaps = defaults.prices
+  const own = explicit.prices
+  const prices: OperatorPrices = {
+    input: own?.input ?? (known?.input != null ? null : gaps?.input),
+    output: own?.output ?? (known?.output != null ? null : gaps?.output),
+    cacheRead: own?.cacheRead ?? (known?.cacheRead != null ? null : gaps?.cacheRead),
+    cacheWrite: own?.cacheWrite ?? (known?.cacheWrite != null ? null : gaps?.cacheWrite)
+  }
+  const priced = prices.input != null || prices.output != null || prices.cacheRead != null || prices.cacheWrite != null
+  const facts: OperatorModelFacts = {
+    contextWindow: explicit.contextWindow ?? (recorded.contextWindow != null ? null : defaults.contextWindow),
+    maxOutputTokens: explicit.maxOutputTokens ?? (recorded.maxOutputTokens != null ? null : defaults.maxOutputTokens),
+    prices: priced ? prices : null,
+    efforts: explicit.efforts ?? (recorded.efforts != null ? null : defaults.efforts),
+    images: explicit.images ?? (recorded.images != null ? null : defaults.images),
+    reasoning: explicit.reasoning ?? (recorded.reasoning != null ? null : defaults.reasoning),
+    thinkingBudget: explicit.thinkingBudget ?? (recorded.thinkingBudget != null ? null : defaults.thinkingBudget)
+  }
+  const any = facts.contextWindow != null || facts.maxOutputTokens != null || priced || facts.efforts != null || facts.images != null || facts.reasoning != null || facts.thinkingBudget != null
+  return any ? facts : null
+}

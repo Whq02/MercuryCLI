@@ -75,3 +75,4 @@ src/engine/attachments/userContextReminder.ts -> mercury/engine/attachments/user
 src/engine/attachment-shapes/userContext.ts -> mercury/engine/attachment-shapes/userContext.qk
 src/engine/system-prompt/mercuryContract.ts -> mercury/engine/system-prompt/mercuryContract.qk
 src/engine/rows/read.ts -> mercury/engine/rows/read.qk
+src/engine/connector/modelSpendFacts.ts -> mercury/engine/connector/modelSpendFacts.qk

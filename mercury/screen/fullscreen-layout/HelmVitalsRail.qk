@@ -10,7 +10,7 @@ function sourceUsage(state: AppStateStore.AppState): providerUsage.ActiveSourceU
   if (read == null || read.provider != provider) {
     return providerUsage.absent(provider)
   }
-  return { ...read, spend: providerUsageSpend.spendForRoute(state.history) }
+  return { ...read, spend: providerUsageSpend.spendForRoute(provider) }
 }
 
 function otherWindowUsages(state: AppStateStore.AppState, primary: string): providerUsage.ActiveSourceUsage[] {

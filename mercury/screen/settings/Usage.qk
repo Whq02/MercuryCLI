@@ -1,10 +1,9 @@
 type Layout = { plan: usagePlan.UsageSection[], bands: usagePlan.UsageSection[][], cards: string[][][], heights: int[], columns: usageCompact.Columns, footerRows: int, capacity: int }
 
 function families(state: AppStateStore.AppState): providerUsage.ProviderFamilyPresence[] {
-  const sessionFamily = routeLaw.declaredRouteOf(state.model)
   let live: providerUsage.ProviderFamilyPresence[] = []
   for (const family of state.usageFamilies) {
-    const spend = family.id == sessionFamily ? providerUsageSpend.spendForRoute(state.history) : providerUsage.noSpend()
+    const spend = providerUsageSpend.spendForRoute(family.id)
     if (family.id == "anthropic" && family.usage.sourceKind == "subscription-oauth") {
       live.push({ ...family, usage: { ...providerUsage.anthropicSubscriptionUsage(state.model), spend, readerNote: anthropicUsageState.anthropicUsageReaderNote(state.now, false) } })
     } else {

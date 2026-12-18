@@ -1,0 +1,47 @@
+type ModelSpendRowV1 = { model: string, workload?: string, sentOn?: string, inputTokens: int, outputTokens: int, cacheReadInputTokens: int, cacheCreationInputTokens: int, costUSD: float, unpricedTurns: int, lastUsedAtMs?: int }
+
+function modelSpendRowsOf(usage: Map<string, processState.ModelUsage>, unpriced: Map<string, int>, workload: string | null, sentOn: string | null): ModelSpendRowV1[] {
+  let rows: ModelSpendRowV1[] = []
+  for (const model of usage.keys()) {
+    const record = usage.get(model)
+    if (record != null) {
+      rows.push({ model, workload, sentOn, inputTokens: record.inputTokens, outputTokens: record.outputTokens, cacheReadInputTokens: record.cacheReadInputTokens, cacheCreationInputTokens: record.cacheCreationInputTokens, costUSD: record.costUSD, unpricedTurns: unpriced.get(model) ?? 0, lastUsedAtMs: record.lastUsedAtMs })
+    }
+  }
+  for (const model of unpriced.keys()) {
+    const turns = unpriced.get(model) ?? 0
+    if (turns > 0 && !usage.has(model)) {
+      rows.push({ model, workload, sentOn, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.0, unpricedTurns: turns })
+    }
+  }
+  return rows
+}
+
+function names(a: string[], b: string[]): string[] {
+  let out = a
+  for (const name of b) {
+    if (!out.includes(name)) {
+      out.push(name)
+    }
+  }
+  return out
+}
+
+function sessionModelSpendRows(): ModelSpendRowV1[] {
+  let rows = modelSpendRowsOf(processState.getModelUsage(), processState.getUnpricedTurns(), null, null)
+  const usage = processState.getWorkloadUsage()
+  const unpriced = processState.getWorkloadUnpricedTurns()
+  for (const workload of names(usage.keys(), unpriced.keys())) {
+    rows = rows.concat(modelSpendRowsOf(usage.get(workload) ?? new Map(), unpriced.get(workload) ?? new Map(), workload, null))
+  }
+  const sent = processState.getCredentialUsage()
+  const sentUnpriced = processState.getCredentialUnpricedTurns()
+  for (const sentOn of names(sent.keys(), sentUnpriced.keys())) {
+    const byWorkload = sent.get(sentOn) ?? new Map()
+    const turnsByWorkload = sentUnpriced.get(sentOn) ?? new Map()
+    for (const workload of names(byWorkload.keys(), turnsByWorkload.keys())) {
+      rows = rows.concat(modelSpendRowsOf(byWorkload.get(workload) ?? new Map(), turnsByWorkload.get(workload) ?? new Map(), workload == processState.EVERY_WORKLOAD ? null : workload, sentOn))
+    }
+  }
+  return rows
+}

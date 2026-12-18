@@ -1,0 +1,40 @@
+const MAX_PULSES = 400
+const WINDOW_MS = 3600000
+const BINS = 12
+
+type UsagePulse = { atMs: int, costUSD: float }
+
+type Bins = { perBin: float[], pulses: int, totalUSD: float }
+
+let pulses: UsagePulse[] = []
+
+door function recordUsagePulse(costUSD: float) uses clock {
+  if (!(costUSD >= 0.0)) {
+    return
+  }
+  pulses.push({ atMs: clock.now(), costUSD })
+  if (pulses.length > MAX_PULSES) {
+    pulses = pulses.slice(pulses.length - MAX_PULSES, pulses.length)
+  }
+}
+
+door function usageActivityBins(nowMs: int): Bins {
+  let perBin: float[] = []
+  for (let i = 0; i < BINS; i += 1) {
+    perBin.push(0.0)
+  }
+  let count = 0
+  let total = 0.0
+  const binMs = WINDOW_MS / BINS
+  for (const p of pulses) {
+    const age = nowMs - p.atMs
+    if (age < 0 || age >= WINDOW_MS) {
+      continue
+    }
+    const bin = BINS - 1 - age / binMs
+    perBin[bin] += p.costUSD
+    count += 1
+    total += p.costUSD
+  }
+  return { perBin, pulses: count, totalUSD: total }
+}

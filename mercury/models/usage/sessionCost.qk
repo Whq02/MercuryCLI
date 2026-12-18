@@ -1,0 +1,176 @@
+failure NotYet { asked: string }
+
+const VALUE_COLUMN = 23
+const MODEL_NAME_COLUMN = 21
+
+type LedgerBasis = "wire-stated" | "same-attempt" | "recorded" | "floor" | "family-estimate" | "unpriced"
+
+type Grouped = { inputTokens: int, outputTokens: int, cacheReadInputTokens: int, cacheCreationInputTokens: int, webSearchRequests: int, costUSD: float, unpricedTurns: int }
+
+function addToTotalSessionCost(cost: float, usage: modelCost.UsageLike, model: string, basis: LedgerBasis | null, credential: string | null, workload: string | null): float uses files, shell, clock, secrets fails modelCost.NotYet | modelOverrides.NotYet {
+  const costInvalid = !modelCost.finite(cost) || cost < 0.0 || !modelCost.finite(processState.getTotalCostUSD() + cost)
+  const recordedCost = costInvalid ? 0.0 : cost
+  const inputTokens = modelCost.usageCount(usage.input_tokens)
+  const outputTokens = modelCost.usageCount(usage.output_tokens)
+  const cacheReadInputTokens = modelCost.usageCount(usage.cache_read_input_tokens)
+  const cacheCreationInputTokens = modelCost.usageCount(usage.cache_creation_input_tokens)
+  const webSearchRequests = modelCost.usageCount(usage.server_tool_use?.web_search_requests)
+  const existing = processState.getUsageForModel(model) ?? processState.noUsage()
+  const now = clock.now()
+  const updated: processState.ModelUsage = {
+    inputTokens: existing.inputTokens + inputTokens,
+    outputTokens: existing.outputTokens + outputTokens,
+    cacheReadInputTokens: existing.cacheReadInputTokens + cacheReadInputTokens,
+    cacheCreationInputTokens: existing.cacheCreationInputTokens + cacheCreationInputTokens,
+    webSearchRequests: existing.webSearchRequests + webSearchRequests,
+    costUSD: existing.costUSD + recordedCost,
+    contextWindow: factsCapabilities.getContextWindowForModel(model),
+    maxOutputTokens: factsCapabilities.getModelMaxOutputTokens(model).byDefault,
+    lastUsedAtMs: now
+  }
+  processState.addToTotalCostState(recordedCost, updated, model)
+  const standing = modelCost.modelPricingBasis(model)
+  processState.recordPricingBasis(model, standing)
+  const unpriced = costInvalid || (basis ?? standing) == "unpriced"
+  if (unpriced) {
+    processState.recordUnpricedTurn(model)
+    if (workload != null) {
+      processState.recordWorkloadUnpricedTurn(workload, model)
+    }
+    if (credential != null) {
+      processState.recordCredentialUnpricedTurn(credential, workload, model)
+    }
+  }
+  const spent: processState.ModelUsage = { inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, webSearchRequests, costUSD: recordedCost }
+  if (workload != null) {
+    processState.addToWorkloadUsageState(workload, spent, model)
+  }
+  if (credential != null) {
+    const started = modelCost.usageCount(usage.request_started_at_ms)
+    processState.addToCredentialUsageState(credential, workload, { ...spent, lastUsedAtMs: started > 0 ? started : now }, model)
+  }
+  usageActivity.recordUsagePulse(recordedCost)
+  return recordedCost
+}
+
+function pricingModel(requested: string, served: string | null): string uses files, shell, secrets {
+  if (served == null || served == "" || factsCapabilities.getCanonicalName(served) == factsCapabilities.getCanonicalName(requested)) {
+    return requested
+  }
+  const basis = catch modelCost.modelPricingBasis(served)
+  return basis.ok && basis.value == "recorded" ? served : requested
+}
+
+function recordReply(requested: string, reply: dialog.Reply, startedAtMs: int) uses files, shell, clock, secrets {
+  const told = reply.usage
+  const reads = max(told.cached, 0)
+  const writes = max(told.written, 0)
+  const usage: modelCost.UsageLike = {
+    input_tokens: max(told.input - reads - writes, 0),
+    output_tokens: max(told.output, 0),
+    request_started_at_ms: startedAtMs,
+    cache_read_input_tokens: reads,
+    cache_creation_input_tokens: writes,
+    cache_creation: { ephemeral_5m_input_tokens: told.written5m, ephemeral_1h_input_tokens: told.written1h }
+  }
+  if (usage.input_tokens + usage.output_tokens + reads + writes == 0) {
+    return
+  }
+  const model = pricingModel(requested, reply.served)
+  const sentOn = catch spendCredential.costCredential(model)
+  const credential = sentOn.ok ? sentOn.value : null
+  const price = catch modelCost.priceRequest(model, usage, null)
+  if (price.ok) {
+    const settled = catch addToTotalSessionCost(price.value.costUSD, usage, model, price.value.basis, credential, null)
+    if (settled.ok) {
+      return
+    }
+  }
+  const counted = catch addToTotalSessionCost(0.0, usage, model, "unpriced", credential, null)
+  if (!counted.ok) {
+    return
+  }
+}
+
+function sessionSawUsage(): bool {
+  return processState.getTotalCostUSD() > 0.0 || processState.getTotalAPIDuration() > 0 || processState.getTotalInputTokens() > 0 || processState.getTotalOutputTokens() > 0 || processState.getModelUsage().size > 0
+}
+
+function saveCurrentSessionCosts() fails NotYet {
+  if (!sessionSawUsage()) {
+    return
+  }
+  fail NotYet { asked: "config.saveCurrentProjectConfig" }
+}
+
+function restoreCostStateForSession(sessionId: string): bool fails NotYet {
+  fail NotYet { asked: `config.getCurrentProjectConfig and usageRollup.rollupSessionUsage for ${sessionId}` }
+}
+
+function labelled(label: string, value: string): string {
+  return `${label}${repeat(" ", max(VALUE_COLUMN - label.length, 0)).join("")}${value}`
+}
+
+function pluralizeLines(count: int): string {
+  return `${count} ${count == 1 ? "line" : "lines"}`
+}
+
+function usageRowName(model: string): string {
+  const canonical = factsCapabilities.getCanonicalName(model)
+  const parsed = builtInModelTable.parseFirstPartyGeneration(model)
+  return parsed != null && parsed.stem == canonical ? parsed.spelled : canonical
+}
+
+function formatTotalCost(): string uses clock {
+  const unknownNote = processState.hasUnknownModelCost() ? " (costs may be inaccurate due to usage of unknown models)" : ""
+  let lines: string[] = [
+    labelled("Total cost:", `${spendSpelling.formatSessionCost(processState.getTotalCostUSD(), processState.getTotalUnpricedTurns())}${unknownNote}`),
+    labelled("Total duration (API):", textFormat.formatDuration(processState.getTotalAPIDuration(), false)),
+    labelled("Total duration (wall):", textFormat.formatDuration(processState.getTotalDuration(), false)),
+    labelled("Total code changes:", `${pluralizeLines(processState.getTotalLinesAdded())} added, ${pluralizeLines(processState.getTotalLinesRemoved())} removed`)
+  ]
+  const modelUsage = processState.getModelUsage()
+  if (modelUsage.size == 0) {
+    lines.push(labelled("Tokens spent:", "0 input, 0 output, 0 cache read, 0 cache write"))
+    return ThemedText.dimColor(lines.join("\n"))
+  }
+  const unpricedTurns = processState.getUnpricedTurns()
+  let grouped: Map<string, Grouped> = new Map()
+  for (const model of modelUsage.keys()) {
+    const usage = modelUsage.get(model)
+    if (usage == null) {
+      continue
+    }
+    const name = usageRowName(model)
+    const current = grouped.get(name) ?? { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 0.0, unpricedTurns: 0 }
+    grouped.set(name, {
+      inputTokens: current.inputTokens + usage.inputTokens,
+      outputTokens: current.outputTokens + usage.outputTokens,
+      cacheReadInputTokens: current.cacheReadInputTokens + usage.cacheReadInputTokens,
+      cacheCreationInputTokens: current.cacheCreationInputTokens + usage.cacheCreationInputTokens,
+      webSearchRequests: current.webSearchRequests + usage.webSearchRequests,
+      costUSD: current.costUSD + usage.costUSD,
+      unpricedTurns: current.unpricedTurns + (unpricedTurns.get(model) ?? 0)
+    })
+  }
+  lines.push("Tokens spent by model:")
+  for (const name of grouped.keys()) {
+    const group = grouped.get(name)
+    if (group == null) {
+      continue
+    }
+    const label = `${name}:`
+    const nameColumn = `${repeat(" ", max(MODEL_NAME_COLUMN - label.length, 0)).join("")}${label}`
+    let counts = [
+      `${textFormat.formatNumber(group.inputTokens)} input`,
+      `${textFormat.formatNumber(group.outputTokens)} output`,
+      `${textFormat.formatNumber(group.cacheReadInputTokens)} cache read`,
+      `${textFormat.formatNumber(group.cacheCreationInputTokens)} cache write`
+    ]
+    if (group.webSearchRequests > 0) {
+      counts.push(`${textFormat.formatNumber(group.webSearchRequests)} web search`)
+    }
+    lines.push(`${nameColumn}  ${counts.join(", ")} (${spendSpelling.formatSessionCost(group.costUSD, group.unpricedTurns)})`)
+  }
+  return ThemedText.dimColor(lines.join("\n"))
+}

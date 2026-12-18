@@ -55,14 +55,18 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
 
 function passed(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, road: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   const sent = wireParams.wireParamsFor(target, request, road, true)
+  const started = clock.now()
   const reply = readStream.attempt(target, compatChatCallModel.prepared(target, sent.request), show, account, typed, road)
   streamEvents.observeStreamEnd(sent.cacheRequest, reply, sent.turnOwning, sent.prefixKey)
+  sessionCost.recordReply(request.model, reply, started)
   if (reply.parts.length > 0 || acp.stopped() || crew.halted(request.seat ?? "") || !thinkingDisplay.thinkingSummaryRefusedBy(sent.display, reply.fault)) {
     return reply
   }
   const again = wireParams.wireParamsFor(target, request, road, false)
+  const restarted = clock.now()
   const plain = readStream.attempt(target, again.request, show, account, typed, road)
   streamEvents.observeStreamEnd(again.cacheRequest, plain, again.turnOwning, again.prefixKey)
+  sessionCost.recordReply(request.model, plain, restarted)
   thinkingDisplay.noteThinkingSummariesRefused(road)
   return plain
 }

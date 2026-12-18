@@ -1,14 +1,191 @@
-function spendForRoute(history: dialog.Turn[]): providerUsage.ProviderSessionSpend {
-  let input = 0
-  let output = 0
-  let turns = 0
-  for (const turn of history) {
-    const usage = messageContextFill.getTokenUsage(turn)
-    if (usage != null) {
-      input += usage.input
-      output += max(0, usage.output)
-      turns += 1
+const ADVISOR_WORK_WORD = "advisor"
+const SCHEDULED_WORK_WORD = "scheduled"
+const WORKLOAD_CRON = "cron"
+const WORKLOAD_ADVISOR = "advisor"
+const COST_EPSILON_USD = 0.000000001
+
+type ModelSessionSpend = { model: string, spend: providerUsage.ProviderSessionSpend }
+
+function providerSessionSpend(route: string): providerUsage.ProviderSessionSpend {
+  return spendForRoute(route)
+}
+
+function sessionRows(): modelSpendFacts.ModelSpendRowV1[] {
+  return modelSpendFacts.sessionModelSpendRows()
+}
+
+function routeCredential(route: string): string | null fails spendCredential.NotYet {
+  if (route == "unrecognised") {
+    return null
+  }
+  fail spendCredential.NotYet { asked: "providerIdentityLine.familySpendCredential" }
+}
+
+function on(route: string, model: string): bool {
+  return (routeLaw.declaredRouteOf(model) ?? "unrecognised") == route
+}
+
+function laneSpend(rows: modelSpendFacts.ModelSpendRowV1[], route: string | null): providerUsage.ProviderSessionSpend {
+  let spend = spendOfRows(rows.filter(row => row.workload == null), route)
+  const scheduled = spendOfRows(rows.filter(row => row.workload == WORKLOAD_CRON), route)
+  if (scheduled.models > 0) {
+    spend.scheduled = scheduled
+  }
+  const advisor = spendOfRows(rows.filter(row => row.workload == WORKLOAD_ADVISOR), route)
+  if (advisor.models > 0) {
+    spend.advisor = advisor
+  }
+  return spend
+}
+
+function withoutRecorded(rows: modelSpendFacts.ModelSpendRowV1[]): modelSpendFacts.ModelSpendRowV1[] {
+  let left: Map<string, modelSpendFacts.ModelSpendRowV1> = new Map()
+  for (const row of rows) {
+    if (row.workload != null) {
+      continue
+    }
+    const entry = left.get(row.model) ?? { model: row.model, inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.0, unpricedTurns: 0 }
+    const sign = row.sentOn == null ? 1 : -1
+    const signed: float = sign
+    left.set(row.model, {
+      model: row.model,
+      inputTokens: entry.inputTokens + sign * row.inputTokens,
+      outputTokens: entry.outputTokens + sign * row.outputTokens,
+      cacheReadInputTokens: entry.cacheReadInputTokens + sign * row.cacheReadInputTokens,
+      cacheCreationInputTokens: entry.cacheCreationInputTokens + sign * row.cacheCreationInputTokens,
+      costUSD: entry.costUSD + signed * row.costUSD,
+      unpricedTurns: entry.unpricedTurns + sign * row.unpricedTurns
+    })
+  }
+  return left.values().filter(row => row.inputTokens + row.outputTokens + row.cacheReadInputTokens + row.cacheCreationInputTokens + row.unpricedTurns > 0 || row.costUSD > COST_EPSILON_USD)
+}
+
+function spendForRoute(route: string): providerUsage.ProviderSessionSpend {
+  const rows = sessionRows()
+  const read = catch routeCredential(route)
+  const credential = read.ok ? read.value : null
+  let spend = laneSpend(rows.filter(row => row.sentOn == credential), route)
+  if (credential == null) {
+    return spend
+  }
+  const onSignIn = credential == "sign-in"
+  const keys = spendOfRows(rows.filter(row => row.workload == null && row.sentOn != null && row.sentOn != "sign-in" && row.sentOn != credential), route)
+  const unrecorded = spendOfRows(withoutRecorded(rows), route)
+  let apart: providerUsage.SpendApart = {}
+  let any = false
+  if (!onSignIn) {
+    const signIn = spendOfRows(rows.filter(row => row.workload == null && row.sentOn == "sign-in"), route)
+    if (signIn.models > 0) {
+      apart.signIn = signIn
+      any = true
     }
   }
-  return { inputTokens: input, outputTokens: output, costUSD: 0.0, models: turns > 0 ? 1 : 0, pricing: { estimatedModels: 0, unpricedModels: turns > 0 ? 1 : 0, unpricedTurns: turns } }
+  if (keys.models > 0) {
+    if (onSignIn) {
+      apart.keys = keys
+    } else {
+      apart.otherKeys = keys
+    }
+    any = true
+  }
+  if (unrecorded.models > 0) {
+    apart.unrecorded = unrecorded
+    any = true
+  }
+  if (any) {
+    spend.apart = apart
+  }
+  return spend
+}
+
+function spendOfRows(rows: modelSpendFacts.ModelSpendRowV1[], route: string | null): providerUsage.ProviderSessionSpend {
+  let usage: Map<string, processState.ModelUsage> = new Map()
+  let unpriced: Map<string, int> = new Map()
+  for (const row of rows) {
+    const record = usage.get(row.model) ?? processState.noUsage()
+    usage.set(row.model, {
+      ...record,
+      inputTokens: record.inputTokens + row.inputTokens,
+      outputTokens: record.outputTokens + row.outputTokens,
+      cacheReadInputTokens: record.cacheReadInputTokens + row.cacheReadInputTokens,
+      cacheCreationInputTokens: record.cacheCreationInputTokens + row.cacheCreationInputTokens,
+      costUSD: record.costUSD + row.costUSD
+    })
+    if (row.unpricedTurns > 0) {
+      unpriced.set(row.model, (unpriced.get(row.model) ?? 0) + row.unpricedTurns)
+    }
+  }
+  return spendOf(usage, unpriced, route)
+}
+
+function sessionSpendByModel(modelSpend: modelSpendFacts.ModelSpendRowV1[] | null, route: string): ModelSessionSpend[] {
+  if (modelSpend == null) {
+    return []
+  }
+  const read = catch routeCredential(route)
+  const credential = read.ok ? read.value : null
+  const own = modelSpend.filter(row => row.workload == null && row.sentOn == credential && on(route, row.model))
+  let out: ModelSessionSpend[] = []
+  for (const row of own) {
+    if (out.some(entry => entry.model == row.model)) {
+      continue
+    }
+    out.push({ model: row.model, spend: spendOfRows(own.filter(r => r.model == row.model), null) })
+  }
+  return out
+}
+
+function scheduledSessionSpend(): providerUsage.ProviderSessionSpend {
+  return spendOfRows(sessionRows().filter(row => row.workload == WORKLOAD_CRON && row.sentOn == null), null)
+}
+
+function advisorSessionSpend(): providerUsage.ProviderSessionSpend {
+  return spendOfRows(sessionRows().filter(row => row.workload == WORKLOAD_ADVISOR && row.sentOn == null), null)
+}
+
+function advisorUsageLine(): string | null {
+  const spend = advisorSessionSpend()
+  if (spend.models == 0) {
+    return null
+  }
+  return `${ADVISOR_WORK_WORD} ${textFormat.formatTokens(spend.inputTokens + spend.outputTokens)} spent \u{b7} ${spendSpelling.formatLaneSpend(spend)}`
+}
+
+function scheduledUsageLine(): string | null {
+  const spend = scheduledSessionSpend()
+  if (spend.models == 0) {
+    return null
+  }
+  return `${SCHEDULED_WORK_WORD} ${textFormat.formatTokens(spend.inputTokens + spend.outputTokens)} spent \u{b7} ${spendSpelling.formatLaneSpend(spend)}`
+}
+
+function spendOf(usage: Map<string, processState.ModelUsage>, unpriced: Map<string, int>, route: string | null): providerUsage.ProviderSessionSpend {
+  let spend: providerUsage.ProviderSessionSpend = { inputTokens: 0, outputTokens: 0, costUSD: 0.0, models: 0 }
+  let estimatedModels = 0
+  let unpricedModels = 0
+  let unpricedTurns = 0
+  for (const model of usage.keys()) {
+    const record = usage.get(model)
+    if (record == null || (route != null && !on(route, model))) {
+      continue
+    }
+    spend.models += 1
+    spend.inputTokens += record.inputTokens + record.cacheReadInputTokens + record.cacheCreationInputTokens
+    spend.outputTokens += record.outputTokens
+    spend.costUSD += record.costUSD
+    const turns = unpriced.get(model) ?? 0
+    if (turns > 0) {
+      unpricedModels += 1
+      unpricedTurns += turns
+    } else {
+      const basis = processState.getPricingBasis(model)
+      if (basis == "floor" || basis == "family-estimate") {
+        estimatedModels += 1
+      }
+    }
+  }
+  if (estimatedModels > 0 || unpricedTurns > 0) {
+    spend.pricing = { estimatedModels, unpricedModels, unpricedTurns }
+  }
+  return spend
 }
