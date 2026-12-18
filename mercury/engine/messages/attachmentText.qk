@@ -68,6 +68,9 @@ function sectionsOf(value: json.Value): Section[] {
 }
 
 function attachmentPart(kind: string, fields: json.Value): string | null {
+  if (wirecore.text(fields, "capsuleReceipt") != "") {
+    return null
+  }
   switch (kind) {
     case "user_context":
       const body = wirecore.text(fields, "body")
