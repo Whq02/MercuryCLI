@@ -51,6 +51,9 @@ function iterate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
   const done = ilist.label(p)
   emitexpr.value(t, b, p, iterable)
   emitexpr.hold(t, p, iterable)
+  if (t.forms[ty] == typekey.MAP) {
+    ilist.call(p, "rt_map.settle", 1)
+  }
   ilist.save(p, list)
   if (text) {
     head(p, list, index, top, done)

@@ -21,7 +21,7 @@ function variable(h: int, name: int): int {
 }
 
 function environment(h: int, env: int): int {
-  const count = load(env + layout.LENGTH)
+  const count = load(rt_map.settle(env) + layout.LENGTH)
   const names = load(env + layout.DATA)
   const values = load(env + layout.VALUES)
   const vector = rt_heap.alloc(h, count * 8 + 56)
@@ -51,7 +51,7 @@ function environment(h: int, env: int): int {
 }
 
 function block(h: int, env: int, system: int, size: int, temp: int, given: int): int {
-  const count = load(env + layout.LENGTH)
+  const count = load(rt_map.settle(env) + layout.LENGTH)
   const names = load(env + layout.DATA)
   const values = load(env + layout.VALUES)
   let length = 0

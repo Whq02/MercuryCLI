@@ -479,7 +479,7 @@ function method(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id
       case "get":
       case "has":
       case "delete":
-        return apply(t, b, s, id, name, [keyType], "#" + name, name == "get" ? t.nulls[typekey.value(t, ty)] : name == "has" ? typekey.BOOL : typekey.VOID)
+        return apply(t, b, s, id, name, [keyType], "#" + name, name == "get" ? t.nulls[typekey.value(t, ty)] : typekey.BOOL)
       case "set":
         return apply(t, b, s, id, name, [keyType, typekey.value(t, ty)], builtin.SET, typekey.VOID)
       case "keys":

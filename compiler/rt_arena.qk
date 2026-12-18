@@ -287,10 +287,10 @@ function scan(h: int, s: int, chain: int, q: int): int {
     slots(h, s, chain, load(q + layout.DATA), load(q + layout.LENGTH))
   } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
     if (load(q + layout.STRING_KEYS) != 0) {
-      slots(h, s, chain, load(q + layout.DATA), load(q + layout.LENGTH))
+      slots(h, s, chain, load(q + layout.DATA), load(q + layout.LENGTH) + load(q + layout.HOLES))
     }
     if (kind == layout.MAP_REFS_TAG) {
-      slots(h, s, chain, load(q + layout.VALUES), load(q + layout.LENGTH))
+      slots(h, s, chain, load(q + layout.VALUES), load(q + layout.LENGTH) + load(q + layout.HOLES))
     }
   }
   return 0
@@ -308,11 +308,11 @@ function copied(h: int, s: int, v: int, shape: int, kind: int): int {
     store(q + layout.DATA, q + layout.DATA + 8)
     rt_bytes.copy(q + layout.DATA + 8, load(v + layout.DATA), length * 8)
   } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
-    q = rt_heap.alloc(h, layout.BUCKETS + 8)
-    rt_bytes.copy(q, v, layout.BUCKETS + 8)
+    q = rt_heap.alloc(h, layout.HOLES + 8)
+    rt_bytes.copy(q, v, layout.HOLES + 8)
     if (load(v + layout.DATA) != 0) {
       const capacity = load(v + layout.CAPACITY)
-      const length = load(v + layout.LENGTH)
+      const length = load(v + layout.LENGTH) + load(v + layout.HOLES)
       const block = rt_heap.alloc(h, capacity * 32)
       rt_bytes.copy(block, load(v + layout.DATA), length * 8)
       rt_bytes.copy(block + capacity * 8, load(v + layout.VALUES), length * 8)

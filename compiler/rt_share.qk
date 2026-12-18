@@ -79,7 +79,7 @@ function release(h: int, ptr: int): int {
     } else if (kind == layout.MAP_INTS_TAG || kind == layout.MAP_REFS_TAG) {
       const keys = load(block + layout.DATA)
       if (keys != 0) {
-        const count = load(block + layout.LENGTH)
+        const count = load(block + layout.LENGTH) + load(block + layout.HOLES)
         if (load(block + layout.STRING_KEYS) != 0) {
           todo = each(keys, count, todo)
         }
@@ -154,6 +154,9 @@ function same(a: int, b: int): int {
     return 0
   }
   const deep = shape == layout.REFS_TAG || shape == layout.MAP_REFS_TAG ? 1 : 0
+  if (!list) {
+    rt_map.settle(a)
+  }
   let i = 0
   while (i < size) {
     if (list) {

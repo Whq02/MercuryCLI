@@ -163,7 +163,7 @@ function watching(h: int, process: int): int {
 
 function named(vars: int): bool {
   let i = 0
-  while (vars != 0 && i < load(vars + layout.LENGTH)) {
+  while (vars != 0 && i < load(rt_map.settle(vars) + layout.LENGTH)) {
     const name = load(load(vars + layout.DATA) + i * 8)
     if (load(name + layout.LENGTH) == 0 || !clean(name, 61) || !clean(load(load(vars + layout.VALUES) + i * 8), 0)) {
       return false
