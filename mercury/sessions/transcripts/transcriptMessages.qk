@@ -207,6 +207,10 @@ function assistantEntry(mut chain: Chain, turn: dialog.Turn): Map<string, json.V
   if (turn.id == null) {
     qk.set("minted", true)
   }
+  const gauge = turn.contextGauge
+  if (gauge != null) {
+    extra.set("contextGauge", gauge)
+  }
   let entry = annotated(chain, turn.at ?? null, uuid, extra)
   entry.set("type", "assistant")
   entry.set("message", value(m))
@@ -664,6 +668,10 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
         }
         if (stop != null && stop != "") {
           turn.stop = stop
+        }
+        const gauge = row.get("contextGauge")
+        if (gauge != null) {
+          turn.contextGauge = gauge
         }
       }
       if (usage != null) {

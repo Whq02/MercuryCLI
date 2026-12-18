@@ -432,6 +432,11 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     if (stop != null) {
       text("stop", stop, out)
     }
+    const gauge = turns[i].contextGauge
+    if (gauge != null) {
+      out.push(",\"contextGauge\":")
+      out.push(json.stringify(gauge))
+    }
     const usage = turns[i].usage
     if (usage != null) {
       out.push(`,"usage":{"input":${usage.input},"output":${usage.output},"cached":${usage.cached},"reasoning":${usage.reasoning},"total":${usage.total},"written":${usage.written}`)
