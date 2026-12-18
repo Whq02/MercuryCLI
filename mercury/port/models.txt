@@ -545,7 +545,7 @@ src/models/local-fit/promptCache.ts -> mercury/models/local-fit/localFitPromptCa
 src/models/local-fit/index.ts -> not needed: each local-fit file is named where it is used
 src/models/local-engine/server/projection.ts -> mercury/models/local-engine/server/localEngineProjection.qk
 src/models/hosting/bankManifest.ts -> mercury/models/hosting/bankManifest.qk
-src/models/hosting/bank.ts -> mercury/models/hosting/hostBank.qk (NotYet inside: the free space waits for a free-space read in the files door; verifying, sealing and the download script wait for the Bank's actions in fastLoad.ts)
+src/models/hosting/bank.ts -> mercury/models/hosting/hostBank.qk (NotYet inside: verifying, sealing and the download script wait for the Bank's actions in fastLoad.ts)
 src/models/hosting/boxBank.ts -> mercury/models/hosting/boxBank.qk (NotYet inside: checking and sealing a bank on a box wait for boxExecution.ts)
 src/models/local-server/localServerTruth.ts -> mercury/models/local-server/localServerTruth.qk (a server on another host is read as discovery reads it, on loopback)
 src/models/local-server/localWindowFit.ts -> mercury/models/local-server/localWindowFit.qk
@@ -561,3 +561,4 @@ src/models/roads/anthropic/boundPrefixRecord.ts -> mercury/models/roads/anthropi
 src/models/hosting/boxService.ts -> mercury/models/hosting/boxService.qk (NotYet inside: the service record and its notices are here; installing and steering the service wait for boxExecution.ts)
 src/models/hosting/vendors/vast.ts -> mercury/models/hosting/vendors/vast.qk (NotYet inside: the GPU names are here; the Vast.ai client waits)
 src/models/hosting/hfRecipes.ts -> mercury/models/hosting/hfRecipes.qk (NotYet inside: the search and its rows are here; reading a repository and deriving its recipe wait for ggufHeader.ts; the key read reports ok or absent, since ours keeps keys in the secret store)
+src/models/hosting/doorList.ts -> mercury/models/hosting/hostDoorList.qk (a machine read carries its pod as a field beside its vendor and state words)

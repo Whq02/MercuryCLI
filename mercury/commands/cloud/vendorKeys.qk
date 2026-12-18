@@ -1,0 +1,97 @@
+type Checked = { client?: hostVendors.HostVendor, refusal?: string }
+
+type Entered = { key: string, client: hostVendors.HostVendor }
+
+function vendorKeyRows(): llmHost.LlmHostRow[] uses files, shell, secrets {
+  let rows: llmHost.LlmHostRow[] = []
+  for (const id of hostVendors.HOST_VENDORS) {
+    if (hostVendors.vendorKey(id) != null) {
+      rows.push({ value: `key:${id}`, label: `${hostVendors.vendorLabel(id)} \u{b7} ${hostVendor.vendorInfo(id).signIn?.keys ?? "Replace key / Remove key"}` })
+    }
+  }
+  return rows
+}
+
+function checkVendorKey(vendor: hostVendors.HostVendorId, key: string): Checked uses files, shell, clock, network, secrets {
+  const client = catch hostVendors.vendorClient(vendor, key, null)
+  if (!client.ok) {
+    return { refusal: hostVendors.failureWords(() => {
+      fail client.failure
+    }).split(key).join("[redacted]") }
+  }
+  const listed = catch hostVendors.pods(client.value)
+  if (!listed.ok) {
+    return { refusal: hostVendors.failureWords(() => {
+      fail listed.failure
+    }).split(key).join("[redacted]") }
+  }
+  return { client: client.value }
+}
+
+function askVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, replaces: bool, refused: string | null): Entered | null uses files, shell, clock, network, screen, secrets {
+  const info = hostVendor.vendorInfo(vendor)
+  const title = cloudWords.keyTitle(hostVendors.vendorLabel(vendor), info.keyWord, replaces)
+  const unsaved = replaces ? cloudWords.KEY_KEPT : cloudWords.KEY_UNSAVED
+  let found = refused == null ? info.keyHelp : refused + cloudWords.KEY_UNSAVED
+  let kept: string | null = null
+  while (true) {
+    const entered = ask({ step: `${vendor}-key`, title, found, willRun: replaces ? cloudWords.KEY_REPLACES : cloudWords.KEY_GOES, secret: true })
+    if (entered == null || (entered.trim() == "" && found == info.keyHelp)) {
+      return null
+    }
+    if (entered.trim() == "") {
+      continue
+    }
+    let key = entered.trim()
+    const joined = hostVendor.joinKey(vendor, key, kept)
+    if (joined != null) {
+      if (joined.key == "") {
+        kept = joined.kept
+        found = joined.words
+        continue
+      }
+      key = joined.key
+    }
+    kept = null
+    const checked = checkVendorKey(vendor, key)
+    const client = checked.client
+    if (client != null) {
+      return { key, client }
+    }
+    found = (checked.refusal ?? "") + unsaved
+  }
+  return null
+}
+
+function manageVendorKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): bool uses files, shell, clock, network, screen, secrets {
+  const signIn = hostVendor.vendorInfo(vendor).signIn
+  if (signIn != null) {
+    emit({ title: hostVendors.vendorLabel(vendor), words: signIn.manage })
+    return false
+  }
+  const title = `${hostVendors.vendorLabel(vendor)} ${hostVendor.vendorInfo(vendor).keyWord}`
+  const choice = ask({ step: "host-key-manage", title, found: "Manage the saved key. Removing it does not stop rented machines or their bills.", willRun: "", rows: [{ value: "replace", label: "Replace key" }, { value: "remove", label: "Remove key" }, { value: "cancel", label: "Cancel" }] })
+  if (choice == "remove") {
+    const confirm = ask({ step: "host-key-remove", title: `Remove key \u{2014} ${hostVendors.vendorLabel(vendor)}`, found: "Rented machines and disks keep billing. You can connect again to manage them.", willRun: "Only the saved key is removed; nothing is stopped or deleted at the provider.", rows: [{ value: "remove", label: "Remove key" }, { value: "cancel", label: "Cancel" }] })
+    if (confirm != "remove") {
+      return false
+    }
+    hostVendors.saveVendorKey(vendor, null) catch (e: hostStore.HostFailed) {
+      emit({ title, words: e.message })
+      return false
+    }
+    return true
+  }
+  if (choice != "replace") {
+    return false
+  }
+  const entered = askVendorKey(vendor, ask, true, null)
+  if (entered == null) {
+    return false
+  }
+  hostVendors.saveVendorKey(vendor, entered.key) catch (e: hostStore.HostFailed) {
+    emit({ title, words: e.message })
+    return false
+  }
+  return true
+}
