@@ -2,11 +2,11 @@ const HARD_CAP_MULTIPLIER = 10
 const SIZE_WATCHDOG_INTERVAL_MS = 5000
 const GLANCE = 1
 
-door function begin(id: string): int uses files, shell, clock {
+door function begin(id: string): int uses files, shell, clock, random, screen {
   return jobs.kept(spawn watched(id))
 }
 
-function watched(id: string): int uses files, shell, clock {
+function watched(id: string): int uses files, shell, clock, random, screen {
   const task = shellTaskState.look(id)
   if (task == null) {
     return 0

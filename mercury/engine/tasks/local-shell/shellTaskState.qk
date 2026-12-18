@@ -3,7 +3,8 @@ type LocalShellTaskState = {
   frame: string, env: Map<string, string> | null, confined: bool, pump: bool, outputFile: string, markFile: string,
   status: string, backgrounded: bool, notified: bool,
   startTime: int, endTime: int, code: int,
-  timeout: int, capAt: int, stop: string, killedBy: string, pid: int
+  timeout: int, capAt: int, stop: string, killedBy: string, pid: int,
+  verifyCwd: string, verificationStart: verificationState.VerificationStart | null
 }
 
 type Glance = { status: string, backgrounded: bool, code: int, killedBy: string, stop: string, capAt: int, notified: bool }

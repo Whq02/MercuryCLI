@@ -88,7 +88,8 @@ function monitorCall(given: json.Value, toolUseId: string, seat: string, route: 
     id, command, description, seat, toolUseId,
     frame, env, confined, pump: true, outputFile, markFile,
     status: "starting", backgrounded: true, notified: false, startTime: now, endTime: 0, code: 0,
-    timeout: 0, capAt: 0, stop: "", killedBy: "", pid: 0
+    timeout: 0, capAt: 0, stop: "", killedBy: "", pid: 0,
+    verifyCwd: "", verificationStart: null
   })
   begin({ id, description, outputFile, seat, toolUseId, route, timeoutMs: deadline.timeoutMs, persistent, began: now })
   return { taskId: id, timeoutMs: deadline.timeoutMs, shown: deadline.shown, persistent, clamped: deadline.clamped }

@@ -61,12 +61,15 @@ function flat(text: string): string {
   return words.join(" ")
 }
 
-function settleEndedShell(id: string) uses files {
+function settleEndedShell(id: string) uses files, shell, clock, random, screen {
   const task = shellTaskState.look(id)
   if (task == null || !shellTaskState.notify(id)) {
     return
   }
   const stopped = task.status == "killed"
+  if (!stopped && task.verifyCwd != "") {
+    verificationState.recordShellCommandOutcome(task.command, task.code, task.verifyCwd, resolveOwner.processOwnerForLane(task.seat), null, task.verificationStart)
+  }
   const status = stopped ? "stopped" : task.code == 0 ? "completed" : "failed"
   const command = cutOutput.cutLine(flat(task.command), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
   const label = task.description.trim() == "" || task.description.trim() == task.command.trim() ? "" : cutOutput.cutLine(flat(task.description), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text

@@ -29,7 +29,7 @@ function dropped(path: string) uses files {
   }
 }
 
-function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat: string, offered: string[]): dialog.Part uses files, shell, clock, random {
+function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat: string, offered: string[]): dialog.Part uses files, shell, clock, random, screen {
   const windows = files.system() == "windows"
   const cap = timeouts.getMaxBashTimeoutMs()
   const asked = input.timeout
@@ -66,7 +66,8 @@ function bashCall(toolUseId: string, input: BashTool.Input, confined: bool, seat
     id, command: input.command, description: input.description == "" ? input.command : input.description, seat, toolUseId,
     frame: line, env, confined, pump: windows, outputFile: output, markFile,
     status: "starting", backgrounded: false, notified: false, startTime: p.launched, endTime: 0, code: 0,
-    timeout: p.effective, capAt: 0, stop: "", killedBy: "", pid: 0
+    timeout: p.effective, capAt: 0, stop: "", killedBy: "", pid: 0,
+    verifyCwd: folder, verificationStart: verificationState.captureVerificationStart(input.command, folder, resolveOwner.processOwnerForLane(seat))
   })
   shellProcess.begin(id)
   if (input.run_in_background) {
