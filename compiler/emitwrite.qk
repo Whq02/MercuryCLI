@@ -209,6 +209,17 @@ function spot(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, tak
   }
 }
 
+function vacate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, slot: int) {
+  if (!direct(t, id, locate(t, b, p, id, -1))) {
+    ilist.call(p, access(t, id, "spot"), 2)
+  }
+  ilist.dup(p)
+  ilist.read(p)
+  holds.store(p, slot)
+  ilist.number(p, 0)
+  ilist.put(p)
+}
+
 function fetch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, taken: int): int {
   if (direct(t, id, locate(t, b, p, id, taken))) {
     ilist.dup(p)

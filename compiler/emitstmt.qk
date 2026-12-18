@@ -18,6 +18,10 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
         ilist.save(p, ast.home(t, id) + 1)
         return
       }
+      if (lends.takes(t, b, p, id)) {
+        emitwrite.vacate(t, b, p, t.nodes[id].kids[1], ast.home(t, id))
+        return
+      }
       emitexpr.value(t, b, p, t.nodes[id].kids[1])
       if (closures.shared(t, id)) {
         closures.cell(t, p, id)
@@ -44,6 +48,9 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       const call = t.nodes[id].kids[0]
       if (t.nodes[call].target == builtin.POP) {
         emitbuiltin.pop(t, b, p, call, false)
+        if (typekey.heap(typekey.element(t, emitbuiltin.held(t, call)))) {
+          holds.made(p)
+        }
       } else {
         emitexpr.value(t, b, p, call)
       }

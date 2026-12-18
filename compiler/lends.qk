@@ -30,6 +30,82 @@ function looks(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int): b
   return true
 }
 
+function takes(t: schema.Tree, b: schema.Table, p: schema.Piece, id: int): bool {
+  const block = t.nodes[id].ref
+  const value = t.nodes[id].kids[1]
+  if (t.nodes[id].tag != tag.LET_DECL || block < 0 || value < 0 || (t.nodes[id].m & 15) != 0 || t.nodes[block].tag != tag.BLOCK || !typekey.heap(t.nodes[id].ty) || closures.shared(t, id) || t.nodes[value].tag != tag.MEMBER || !place(t, value) || t.nodes[t.nodes[value].ref].ty != t.nodes[id].ty) {
+    return false
+  }
+  const root = emitcall.root(t, b, value)
+  const kind = t.nodes[root].tag
+  if ((t.nodes[root].m & 15) != 0 || closures.shared(t, root) || kind != tag.LET_DECL && kind != tag.CONST_DECL && kind != tag.PARAM && kind != tag.MUT_PARAM) {
+    return false
+  }
+  const items = t.nodes[block].kids
+  let at = 0
+  while (at < items.length && items[at] != id) {
+    at += 1
+  }
+  const leaves = p.handler >= 0 || kind == tag.MUT_PARAM
+  for (let k = at + 1; k < items.length; k += 1) {
+    const item = t.nodes[items[k]]
+    if (item.tag == tag.ASSIGN && item.text == "=" && same(t, item.kids[0], value) && t.nodes[item.kids[1]].tag == tag.NAME && t.nodes[item.kids[1]].ref == id && (t.nodes[item.kids[1]].m & 15) == 0) {
+      return true
+    }
+    if (crosses(t, items[k], root, leaves, 0)) {
+      return false
+    }
+  }
+  return false
+}
+
+function place(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  if ((node.m & 15) != 0 || node.target != "") {
+    return false
+  }
+  return node.tag == tag.NAME || node.tag == tag.MEMBER && node.ref >= 0 && t.nodes[node.ref].tag == tag.FIELD && place(t, node.kids[0])
+}
+
+function same(t: schema.Tree, a: int, b: int): bool {
+  const one = t.nodes[a]
+  const two = t.nodes[b]
+  if (one.tag != two.tag || one.ref != two.ref) {
+    return false
+  }
+  return one.tag == tag.NAME || one.tag == tag.MEMBER && one.text == two.text && same(t, one.kids[0], two.kids[0])
+}
+
+function crosses(t: schema.Tree, id: int, root: int, leaves: bool, loops: int): bool {
+  const node = t.nodes[id]
+  const kind = node.tag
+  if (kind == tag.NAME && node.ref == root || kind == tag.RETURN_STMT || kind == tag.FAIL_STMT || (kind == tag.BREAK_STMT || kind == tag.CONTINUE_STMT) && loops == 0 || leaves && failing(t, id)) {
+    return true
+  }
+  const inner = kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.FOR_OF ? loops + 1 : loops
+  for (const kid of node.kids) {
+    if (kid >= 0 && crosses(t, kid, root, leaves, inner)) {
+      return true
+    }
+  }
+  return false
+}
+
+function failing(t: schema.Tree, id: int): bool {
+  const node = t.nodes[id]
+  if (node.tag == tag.UNARY) {
+    return node.text == "await"
+  }
+  if (node.tag != tag.CALL) {
+    return false
+  }
+  const fn = node.ref
+  if (fn < 0) {
+    return !node.target.startsWith("#") || node.target == builtin.TO_NUMBER
+  }
+  return t.nodes[fn].tag != tag.FN || ast.isDoor(t, fn) || t.nodes[fn].kids.length > 4 || t.nodes[t.nodes[fn].kids[2]].kids.length > 0
+}
+
 function through(t: schema.Tree, id: int): int {
   const node = t.nodes[id]
   if ((node.m & 15) != 0 || node.target != "") {

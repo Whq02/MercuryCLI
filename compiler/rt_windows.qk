@@ -42,6 +42,7 @@ const FIND_NEXT_FILE = 65
 const FIND_CLOSE = 66
 const REMOVE_DIRECTORY = 67
 const VIRTUAL_ALLOC = 0
+const VIRTUAL_FREE = 10
 const EXIT_PROCESS = 1
 const GET_STD_HANDLE = 2
 const LREAD = 3
@@ -55,6 +56,10 @@ const BCRYPT_GEN_RANDOM = 13
 
 function reserve(size: int): int {
   return syscall(VIRTUAL_ALLOC, 0, size, 0x3000, 4, 0, 0)
+}
+
+function unreserve(base: int, size: int): int {
+  return syscall(VIRTUAL_FREE, base, 0, 0x8000, 0, 0, 0) != 0 ? 0 : -1
 }
 
 function asked(h: int): int {
