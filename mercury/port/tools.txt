@@ -386,3 +386,4 @@ src/tools/kit/meta/mcpAuth.ts -> mercury/tools/mcp-auth/McpAuthTool.qk (folded)
 src/tools/shell/quotedScripts.ts -> mercury/platform/shell/bash/quotedScripts.qk (a re-export)
 src/tools/shell/pathValidation.ts -> mercury/platform/shell/bash/bashPathValidation.qk (a re-export)
 src/tools/shell/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (a re-export)
+src/tools/read/outline.ts -> mercury/tools/read/outline.qk
