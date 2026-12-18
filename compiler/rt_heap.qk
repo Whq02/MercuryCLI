@@ -173,6 +173,30 @@ function file(h: int, ptr: int): int {
   return 0
 }
 
+function scratch(h: int, size: int): int {
+  const ptr = alloc(h, size)
+  let log = load(h + layout.SCRATCHED)
+  if (log == 0) {
+    log = rt_list.make(h, 0, 16)
+    store(h + layout.SCRATCHED, log)
+  }
+  rt_list.push(h, log, ptr)
+  return ptr
+}
+
+function drained(h: int, value: int): int {
+  const log = load(h + layout.SCRATCHED)
+  if (log != 0 && load(log + layout.LENGTH) != 0) {
+    const data = load(log + layout.DATA)
+    const end = data + load(log + layout.LENGTH) * 8
+    for (let at = data; at < end; at += 8) {
+      free(h, load(at))
+    }
+    store(log + layout.LENGTH, 0)
+  }
+  return value
+}
+
 function freed(h: int, ptr: int, value: int): int {
   free(h, ptr)
   return value

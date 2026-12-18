@@ -10,7 +10,7 @@ function fault(word: int, path: string): int fails NotFound | Denied {
 }
 
 function read(h: int, path: int): int {
-  const size = rt_heap.alloc(h, 8)
+  const size = rt_heap.scratch(h, 8)
   store(size, -1)
   const fd = rt_fileops.plain(path) ? rt_ospath.reading(h, path, size) : -2
   if (fd < 0) {
@@ -25,7 +25,7 @@ function part(h: int, path: int, at: int, most: int): int {
   if (at < 0 || most < 0) {
     return REFUSED
   }
-  const size = rt_heap.alloc(h, 8)
+  const size = rt_heap.scratch(h, 8)
   store(size, -1)
   const fd = rt_fileops.plain(path) ? rt_ospath.reading(h, path, size) : -2
   if (fd < 0) {
@@ -174,7 +174,7 @@ function words(h: int, path: int, list: int, size: int): int {
 }
 
 function laid(h: int, fd: int, list: int, size: int): int {
-  const buffer = rt_heap.spare(h, LAID)
+  const buffer = rt_heap.scratch(h, LAID)
   const words = load(list + layout.DATA)
   let failed = 0
   let done = 0
@@ -204,7 +204,7 @@ function publish(h: int, path: int, bits: int, from: int, size: int, form: int):
   while (cut > 0 && load8(raw + cut - 1) != 47 && load8(raw + cut - 1) != 92) {
     cut -= 1
   }
-  const temp = rt_heap.alloc(h, cut + 18)
+  const temp = rt_heap.scratch(h, cut + 18)
   rt_bytes.copy(temp, raw, cut)
   store8(temp + cut, 46)
   const drawn = rt_os.randomFill(temp + cut + 9, 8)
@@ -231,7 +231,7 @@ function publish(h: int, path: int, bits: int, from: int, size: int, form: int):
 }
 
 function pack(h: int, fd: int, words: int, count: int): int {
-  const buffer = rt_heap.alloc(h, CHUNK)
+  const buffer = rt_heap.scratch(h, CHUNK)
   let failed = 0
   let done = 0
   while (failed == 0 && done < count) {

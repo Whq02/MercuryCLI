@@ -35,6 +35,10 @@ function trio(h: int, first: int, second: int, third: int): int {
 }
 
 function perform(h: int, operation: int, a: int, b: int): int {
+  return rt_heap.drained(h, done(h, operation, a, b))
+}
+
+function done(h: int, operation: int, a: int, b: int): int {
   switch (operation & layout.OPERATION) {
     case 1:
       return rt_files.read(h, a)
