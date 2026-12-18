@@ -60,3 +60,38 @@ function extensionReadinessRows(): readiness.ReadinessRecord[] uses files, shell
   }
   return rows
 }
+
+const SWITCH_SOURCES: settingSources.SettingSource[] = ["userSettings", "localSettings", "projectSettings"]
+
+let pendingFlag = false
+
+let switchesSeen = ""
+
+function switchesSnapshot(): string uses files, shell {
+  let parts: string[] = []
+  for (const source of SWITCH_SOURCES) {
+    const held = extensionBlocklist.at(settings.getSettingsForSource(source), ["extensions"])
+    parts.push(held == null ? "{}" : json.stringify(held))
+  }
+  return parts.join("\n")
+}
+
+door function switchesMoved(snapshot: string): bool {
+  if (switchesSeen != "" && snapshot != switchesSeen) {
+    pendingFlag = true
+  }
+  switchesSeen = snapshot
+  return pendingFlag
+}
+
+door function setExtensionsPending(value: bool) {
+  pendingFlag = value
+}
+
+function isExtensionsPending(): bool uses files, shell {
+  return switchesMoved(switchesSnapshot())
+}
+
+function watchExtensionSwitches() uses files, shell {
+  switchesMoved(switchesSnapshot())
+}
