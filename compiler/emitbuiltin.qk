@@ -468,6 +468,9 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     fault(p, row.raiser, subject, last, handler)
   }
   if (row.then != "") {
+    if (row.then.startsWith("rt_fileops.")) {
+      holds.made(p)
+    }
     ilist.call(p, row.then, 1)
     if (row.name == "shell.run.partial") {
       hold(p, ast.home(t, t.nodes[id].kids[0]))

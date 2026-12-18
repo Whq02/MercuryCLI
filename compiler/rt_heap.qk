@@ -174,7 +174,10 @@ function file(h: int, ptr: int): int {
 }
 
 function scratch(h: int, size: int): int {
-  const ptr = alloc(h, size)
+  return noted(h, alloc(h, size))
+}
+
+function noted(h: int, ptr: int): int {
   let log = load(h + layout.SCRATCHED)
   if (log == 0) {
     log = rt_list.make(h, 0, 16)
