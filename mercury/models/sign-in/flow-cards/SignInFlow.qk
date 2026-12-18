@@ -236,7 +236,7 @@ door function wanted(): Wanted {
   }
   flow.pending = ""
   flow.field = ""
-  if (want.way == "key" || want.way == "browser" || want.way == "device" || want.way == "headless") {
+  if (want.way == "key" || want.way == "browser" || want.way == "device" || want.way == "headless" || want.way == "slot") {
     flow = { ...flow, running: true, cancel: false, lines: [], offered: "", receipt: "", status: -1, way: want.way, line: "", next: "" }
   }
   return want
@@ -257,6 +257,14 @@ function keyPageOf(name: string): string {
   }
   const page = name == "zai" || name == "gemini" ? "" : loginFamilyRows.cardOf(name)?.keyPage ?? ""
   return page == "" ? "" : `https://${page}`
+}
+
+function slotNamed(value: string): signInList.SignIn | null {
+  return value.startsWith("compat/") ? signInList.signInOf(value.slice(7)) : value.startsWith("sign-in/") ? signInList.signInOf(value.slice(8)) : null
+}
+
+function slotStarts(value: string): bool {
+  return slotNamed(value)?.start != null
 }
 
 function slotOf(value: string): string {
@@ -322,6 +330,23 @@ door function ended(status: int, states: Map<string, string>, slots: Map<string,
   return next
 }
 
+door function slotEnded(states: Map<string, string>, slots: Map<string, signin.Slot[]>): string {
+  const done = slotCard.current().done
+  flow = { ...flow, running: false, cancel: false, status: -1, states, slots, field: "", leg: 0 }
+  if (done == null || done.stopped) {
+    if (flow.level == "slot") {
+      flow.level = flow.name.startsWith("sign-in/") ? "legs" : "idle"
+    }
+    return ""
+  }
+  if (done.ok) {
+    flow = { ...flow, level: "receipt", receipt: done.receipt, changed: done.receipt }
+    return ""
+  }
+  flow.level = "idle"
+  return done.receipt
+}
+
 door function changed(): string {
   return flow.changed
 }
@@ -380,8 +405,9 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
         const held = flow.slots.get(row.id) ?? []
         const level = held.length > 0 ? "account" : armsOf(row.value).length > 0 ? "legs" : slotOf(row.value) != "" ? "slot" : "key"
         const page = level == "key" ? keyPageOf(row.value) : ""
-        flow = { ...flow, name: row.value, id: row.id, leg: 0, way: "", field: "", note: "", armed: "", level, page, opened: "" }
-        return pageRun(page)
+        const begins = level == "slot" && slotStarts(row.value)
+        flow = { ...flow, name: row.value, id: row.id, leg: 0, way: begins ? "slot" : "", field: "", note: "", armed: "", level, page, opened: "", pending: begins ? "slot" : flow.pending }
+        return begins ? { position: 0, run: START_LINE } : pageRun(page)
       }
       return { position: 0 }
     }
@@ -498,8 +524,44 @@ door function pressed(key: keys.Key, capacity: int, now: int): settingsPopup.Pre
     return { position: 0 }
   }
   if (flow.level == "slot") {
+    const live = slotCard.running()
+    const v = slotCard.current()
+    const asking = v.asking
     if (key.name == "escape") {
-      flow = { ...flow, level: flow.name.startsWith("sign-in/") ? "legs" : "idle", note: "" }
+      if (live) {
+        slotCard.stopNow()
+      }
+      flow = { ...flow, level: flow.name.startsWith("sign-in/") ? "legs" : "idle", note: "", field: "", leg: 0 }
+      return { position: 0 }
+    }
+    if (!live) {
+      return { position: 0 }
+    }
+    if (asking != null && asking.choices.length > 0) {
+      if (key.name == "enter") {
+        if (slotCard.answer(asking.choices[max(0, min(flow.leg, asking.choices.length - 1))][0])) {
+          flow.leg = 0
+        }
+        return { position: 0 }
+      }
+      flow.leg = stepped(flow.leg, asking.choices.length, key, asking.choices.length)
+      return { position: 0 }
+    }
+    const page = v.page
+    if (page != null && page.waits && flow.field == "" && typed == "c") {
+      flow.offered = page.url
+      return { position: 0, run: COPY_LINE }
+    }
+    if (asking != null) {
+      if (key.name == "enter") {
+        if (slotCard.answer(flow.field)) {
+          flow.field = ""
+        }
+        return { position: 0 }
+      }
+      if (erase || typed != "") {
+        flow.field = erase ? flow.field.slice(0, grapheme.previous(flow.field, flow.field.length)) : flow.field + typed
+      }
     }
     return { position: 0 }
   }
@@ -697,6 +759,81 @@ function keyCard(mut rows: string[], view: Shot, inner: int, tok: mercuryTokens.
   rows.push(pad + color.paint(view.name == "anthropic" ? "\u{21b5} save \u{b7} esc back" : "esc back", tok.textMuted))
 }
 
+function slotCardRows(mut rows: string[], geometry: settingsPopup.SettingsPopupGeometry, typed: string, leg: int, tok: mercuryTokens.Tokens) {
+  const v = slotCard.current()
+  const pad = geometry.compact ? "" : " "
+  const width = max(1, max(1, geometry.inner) - 2 * pad.length)
+  const asking = v.asking
+  const page = v.page
+  const waits = page != null && page.waits
+  const titled = !geometry.compact || v.note == ""
+  const whole = slotCard.lines(v, false)
+  const tall = (words: string): int => wrap.lines(words, width).length
+  let parts: int[] = titled ? [1] : []
+  for (const line of whole) {
+    parts.push(tall(line))
+  }
+  if (asking != null) {
+    parts.push(tall(asking.label))
+    parts.push(asking.choices.length > 0 ? asking.choices.length : 1)
+    if (asking.hint != "") {
+      parts.push(tall(asking.hint))
+    }
+  }
+  parts.push(1)
+  const packed = parts.reduce((total, part) => total + part, 0)
+  const room = geometry.rowBudget - rows.length
+  const brief = waits && (geometry.compact || packed + 1 > room)
+  const tight = geometry.compact || waits || packed + parts.length - 1 > room
+  let blocks: string[][] = []
+  if (titled) {
+    blocks.push([pad + color.bold(wrap.clip(v.title, width, "\u{2026}"), tok.accent)])
+  }
+  for (const line of brief ? slotCard.lines(v, true) : whole) {
+    let block: string[] = []
+    if (page != null && line == page.url) {
+      if (brief) {
+        block.push(pad + color.paint(wrap.clip(line, width, "\u{2026}"), tok.info))
+      } else {
+        wrapped(block, line, width, pad, tok.info)
+      }
+    } else {
+      plainWrapped(block, line, width, pad)
+    }
+    blocks.push(block)
+  }
+  if (asking != null) {
+    let label: string[] = []
+    plainWrapped(label, asking.label, width, pad)
+    blocks.push(label)
+    if (asking.choices.length > 0) {
+      let choices: string[] = []
+      for (let i = 0; i < asking.choices.length; i += 1) {
+        choices.push(pad + chosen(`${i + 1}. ${asking.choices[i][1]}`, i == leg, tok))
+      }
+      blocks.push(choices)
+    } else {
+      blocks.push([pad + keyField("", asking.masked ? repeat("*", typed.length).join("") : typed, width, true)])
+    }
+    if (asking.hint != "" && !geometry.compact) {
+      let hint: string[] = []
+      wrapped(hint, asking.hint, width, pad, tok.textMuted)
+      blocks.push(hint)
+    }
+  }
+  if (!geometry.compact || waits) {
+    blocks.push([pad + color.paint(slotCard.legend(v, typed.length), tok.textMuted)])
+  }
+  for (let i = 0; i < blocks.length; i += 1) {
+    if (i > 0 && !tight) {
+      rows.push("")
+    }
+    for (const row of blocks[i]) {
+      rows.push(row)
+    }
+  }
+}
+
 function listed(geometry: settingsPopup.SettingsPopupGeometry): int {
   return max(1, geometry.rowBudget - (geometry.compact ? 1 : LIST_CHROME))
 }
@@ -796,8 +933,12 @@ function body(geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body
     keyCard(rows, view, inner, tok)
     return { rows, line: "", hint: KEY_CARD_HINT }
   }
+  if (view.level == "slot" && slotStarts(view.name)) {
+    slotCardRows(rows, geometry, view.typed, view.leg, tok)
+    return { rows: rows.slice(max(0, rows.length - geometry.rowBudget)), line: "", hint: KEY_CARD_HINT }
+  }
   if (view.level == "slot") {
-    const signIn = view.name.startsWith("compat/") ? signInList.signInOf(view.name.slice(7)) : view.name.startsWith("sign-in/") ? signInList.signInOf(view.name.slice(8)) : null
+    const signIn = slotNamed(view.name)
     rows.push(" " + color.bold(wrap.clip(signIn == null ? loginFamilyRows.ADD_ENDPOINT_TITLE : `${signIn.label} \u{2014} ${signIn.how}`, inner - 2, "\u{2026}"), tok.accent))
     rows.push("")
     const note = signIn?.note

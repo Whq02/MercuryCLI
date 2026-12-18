@@ -48,7 +48,7 @@ function refuseReactivate(rec: concourseRecord.ConcourseWorkerRecordV1, code: st
   return { ok: false, code, error, moves }
 }
 
-function reactivateConcourseSession(rec: concourseRecord.ConcourseWorkerRecordV1, args: ReactivateArgs, live: concourseAdmission.WorkspaceClaim[]): admit.ConcourseAdmitResult uses files, shell, screen, network, clock, random, secrets fails providerUsage.NotYet {
+function reactivateConcourseSession(rec: concourseRecord.ConcourseWorkerRecordV1, args: ReactivateArgs, live: concourseAdmission.WorkspaceClaim[]): admit.ConcourseAdmitResult uses files, shell, screen, network, clock, random, secrets {
   const kind = args.kind ?? sessionKind.sessionKindOfAsker(args.by)
   const held = roster.list().some(r => r.short == rec.runnerId && r.outcome == null)
   if (workerIdentity.workerPidAlive(rec) || held || rec.attachedAt != null) {

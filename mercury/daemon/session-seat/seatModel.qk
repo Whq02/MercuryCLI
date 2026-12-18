@@ -23,11 +23,7 @@ function unparkModel(rec: concourseRecord.ConcourseWorkerRecordV1) uses files, s
 }
 
 function signOutsOf(model: string): int | null uses files, shell, secrets fails NotYet {
-  try {
-    return providerUsage.choiceSignOuts(model)
-  } catch (e: providerUsage.NotYet) {
-    fail NotYet { asked: e.asked }
-  }
+  return providerUsage.choiceSignOuts(model)
 }
 
 function stampOnRecord(rec: concourseRecord.ConcourseWorkerRecordV1, model: string, signOuts: int | null) uses files, shell, clock, screen fails storeLock.LockBusy | concourseStore.RecordsUnread {
@@ -112,11 +108,7 @@ function respawnOnModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: str
     return { outcome: "applied", detail: receipt, respawned: true }
   }
   let revived: revive.ConcourseReviveOutcome = { outcome: "refused", runnerId: "", pid: null, reason: "respawn-failed", detail: "" }
-  try {
-    revived = revive.reviveConcourseWorker(rec.sessionId, `operator:${sessionVerbs.daemonAction("setModel")}`, { ...revive.plainRevive(false), clearCrash: true, modelOverride: model })
-  } catch (e: providerUsage.NotYet) {
-    fail NotYet { asked: e.asked }
-  }
+  revived = revive.reviveConcourseWorker(rec.sessionId, `operator:${sessionVerbs.daemonAction("setModel")}`, { ...revive.plainRevive(false), clearCrash: true, modelOverride: model })
   if (revived.outcome == "noop") {
     const pid = rec.pid
     return { outcome: "refused", detail: `the runner's door is closed while its process (pid ${pid == null ? "?" : `${pid}`}) still stands \u{2014} retry in a moment`, respawned: false }

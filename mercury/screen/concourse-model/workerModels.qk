@@ -108,9 +108,6 @@ function compatRead(modelId: string | null): CompatRead uses files, shell, clock
   } catch (e: compatEndpoints.CompatSettingsError) {
     debugLog.logForDebugging(`[worker-models] compat credential read failed: ${e.message}`, "debug")
     return { ok: false, detail: e.message, credentialed: false, refusalEndpoint: null }
-  } catch (e: slotStore.NotYet) {
-    debugLog.logForDebugging(`[worker-models] compat credential read failed: ${e.asked}`, "debug")
-    return { ok: false, detail: e.asked, credentialed: false, refusalEndpoint: null }
   }
 }
 

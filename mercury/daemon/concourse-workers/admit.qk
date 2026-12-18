@@ -135,11 +135,7 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   }
   const modelKey = entry.modelId
   let modelSignOuts: int | null = null
-  try {
-    modelSignOuts = retained == null ? providerUsage.choiceSignOuts(modelKey) : providerUsage.carriedSignOuts(modelKey, retained.signOuts)
-  } catch (e: providerUsage.NotYet) {
-    fail NotYet { asked: e.asked }
-  }
+  modelSignOuts = retained == null ? providerUsage.choiceSignOuts(modelKey) : providerUsage.carriedSignOuts(modelKey, retained.signOuts)
   const keyless = admission.keyless == true
   let retainedNote = keyless ? admission.note ?? "" : ""
   try {
@@ -181,16 +177,12 @@ function admit(req: ConcourseAdmitRequest): ConcourseAdmitResult uses files, she
   const standing = resumeSessionId == null ? null : records.values().find(r => r.sessionId == resumeSessionId && r.endedAt == null)
   if (standing != null) {
     const others = liveWorkers.filter(r => r.runnerId != standing.runnerId).map(claimOf)
-    try {
-      const reactivated = reactivate.reactivateConcourseSession(standing, {
-        modelKey, modelSignOuts, modelDisplayName: entry.displayName, keyless, effort, permissionMode: req.permissionMode, permissionModeTyped: req.permissionModeTyped, runnerArgv: req.runnerArgv, bypassConsent: req.bypassConsent,
-        kit: carriedKit, preset: presetKit == null || presetName == null ? null : { name: presetName, kit: presetKit, note: presetNote == "" ? null : presetNote }, by: "operator", kind, restartReason: null, atRest: req.resumedAtRest
-      }, others)
-      const said = reactivated.note
-      return reactivated.ok && retainedNote != "" ? { ...reactivated, note: said == null ? retainedNote : `${retainedNote} \u{2014} ${said}` } : reactivated
-    } catch (e: providerUsage.NotYet) {
-      fail NotYet { asked: e.asked }
-    }
+    const reactivated = reactivate.reactivateConcourseSession(standing, {
+      modelKey, modelSignOuts, modelDisplayName: entry.displayName, keyless, effort, permissionMode: req.permissionMode, permissionModeTyped: req.permissionModeTyped, runnerArgv: req.runnerArgv, bypassConsent: req.bypassConsent,
+      kit: carriedKit, preset: presetKit == null || presetName == null ? null : { name: presetName, kit: presetKit, note: presetNote == "" ? null : presetNote }, by: "operator", kind, restartReason: null, atRest: req.resumedAtRest
+    }, others)
+    const said = reactivated.note
+    return reactivated.ok && retainedNote != "" ? { ...reactivated, note: said == null ? retainedNote : `${retainedNote} \u{2014} ${said}` } : reactivated
   }
   const vacating = req.vacatingSessionId
   const resolution = concourseAdmission.resolveDefaultedAdmission(liveWorkers.filter(r => vacating == null || r.sessionId != vacating).map(claimOf), { workspaceId, isolation: req.isolation }, concourseAdmission.effectiveSeatCeiling())

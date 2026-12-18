@@ -1,4 +1,16 @@
-failure NotYet { asked: string }
+const WHO_CEILING = 256
+
+type StoredFacts = { expiresAtMs?: int, who?: string, fields?: Map<string, string> }
+
+type StoredFile = { version: int, since?: int, login?: StoredFacts, borrowed?: bool }
+
+type Kept = { accessToken: string, refreshToken?: string, secrets?: Map<string, string> }
+
+type Stored = { login: slotSignIn.Login, borrowed: bool, since: int }
+
+type Standing = { state: "signed-in" | "ended" | "absent", source: "stored" | "env" | "none", login: slotSignIn.Login | null, borrowed: bool, since: int, envName: string, unusedEnv: string, unusedLacks: string }
+
+type Ambient = { login: slotSignIn.Login | null, envName: string, lacks: string }
 
 function signInStorePath(id: string): string uses files, shell {
   return paths.join(filesPath.style(), settings.home() ?? ".", signInList.signInStoreName(id))
@@ -19,49 +31,235 @@ function signInOn(signIn: signInList.SignIn): bool uses files, shell {
   return held != null && held.kind == "bool" && held.bool
 }
 
+function secretName(id: string): string {
+  return `sign-in-${id}`
+}
+
+door function keptText(id: string): string | null uses secrets {
+  try {
+    return secrets.get(secretName(id))
+  } catch {
+    return null
+  }
+}
+
+door function keep(id: string, text: string): string uses secrets {
+  try {
+    secrets.set(secretName(id), text)
+  } catch (e: secrets.Exposed) {
+    return "the sign-in store is not private"
+  } catch (e: secrets.Denied) {
+    return "the sign-in store cannot be updated"
+  }
+  return ""
+}
+
+door function dropKept(id: string): bool uses secrets {
+  try {
+    const had = secrets.get(secretName(id)) != null
+    secrets.remove(secretName(id))
+    return had
+  } catch {
+    return false
+  }
+}
+
+function nameOf(value: string | null): string | null {
+  const name = (value ?? "").trim()
+  if (name == "" || name.length >= WHO_CEILING) {
+    return null
+  }
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name.charCodeAt(i)
+    if (c < 32 || c == 127) {
+      return null
+    }
+  }
+  return name
+}
+
+function wordsOf(value: Map<string, string> | null): Map<string, string> | null {
+  return value == null || value.size == 0 ? null : value
+}
+
+function storedFile(id: string): StoredFile | null uses files, shell {
+  try {
+    const file: StoredFile = json.parse(files.read(signInStorePath(id)))
+    return file
+  } catch {
+    return null
+  }
+}
+
+function storedSignIn(id: string): Stored | null uses files, shell, secrets {
+  const file = storedFile(id)
+  const text = file == null ? null : keptText(id)
+  if (file == null || text == null) {
+    return null
+  }
+  let kept: Kept = { accessToken: "" }
+  try {
+    kept = json.parse(text)
+  } catch {
+    return null
+  }
+  if (kept.accessToken.trim() == "") {
+    return null
+  }
+  const facts = file.login
+  const expires = facts?.expiresAtMs ?? 0
+  return { login: { accessToken: kept.accessToken, refreshToken: kept.refreshToken, expiresAtMs: expires > 0 ? expires : null, who: nameOf(facts?.who), fields: wordsOf(facts?.fields), secrets: wordsOf(kept.secrets) }, borrowed: file.borrowed ?? false, since: file.since ?? 0 }
+}
+
+function writeSignIn(id: string, login: slotSignIn.Login, borrowed: bool | null): string uses files, shell, clock, secrets {
+  const before = storedFile(id)
+  const kept: Kept = { accessToken: login.accessToken, refreshToken: login.refreshToken, secrets: login.secrets }
+  const trouble = keep(id, json.stringify(kept))
+  if (trouble != "") {
+    return trouble
+  }
+  const lent = borrowed ?? before?.borrowed ?? false
+  const since = borrowed == null ? before?.since ?? clock.now() : clock.now()
+  const record: StoredFile = { version: 1, since, login: { expiresAtMs: login.expiresAtMs, who: login.who, fields: login.fields }, borrowed: lent ? true : null }
+  try {
+    signInLedger.publishSignInRecord(signInStorePath(id), `${json.stringify(record)}\n`)
+  } catch (e: Denied | NotFound) {
+    return `${signInStorePath(id)} could not be written`
+  }
+  signInLedger.noteCredentialChange()
+  catalogueEpoch.bumpCatalogueEpoch()
+  return ""
+}
+
+function forgetSignIn(id: string): bool uses files, shell, secrets fails slotSignIn.Failed {
+  const path = signInStorePath(id)
+  const there = catch files.stat(path)
+  const kept = dropKept(id)
+  if (!there.ok) {
+    return kept
+  }
+  try {
+    files.remove(path)
+  } catch {
+    fail slotSignIn.Failed { message: `${path} could not be removed; the sign-in is still stored there. Close what holds the file, then sign out again.` }
+  }
+  signInLedger.noteCredentialChange()
+  catalogueEpoch.bumpCatalogueEpoch()
+  return true
+}
+
+function declaredEnv(signIn: signInList.SignIn): Map<string, string> uses shell {
+  let declared: Map<string, string> = new Map()
+  for (const name of (signIn.env ?? []).concat(signIn.sharedEnv ?? []).concat(signIn.plainEnv ?? [])) {
+    const value = shell.env(name)
+    if (value != null) {
+      declared.set(name, value)
+    }
+  }
+  return declared
+}
+
 function tokenNamed(signIn: signInList.SignIn): bool uses shell {
   return (signIn.env ?? []).concat(signIn.sharedEnv ?? []).some(name => (shell.env(name) ?? "") != "")
 }
 
-function stored(id: string): bool uses files, shell {
-  const there = catch files.stat(signInStorePath(id))
-  return there.ok
-}
-
-function absent(signIn: signInList.SignIn): bool uses files, shell fails NotYet {
-  if (!signInOn(signIn) || (!stored(signIn.id) && !tokenNamed(signIn))) {
-    return true
+function ambientSignIn(signIn: signInList.SignIn): Ambient | null uses shell {
+  if (!tokenNamed(signIn)) {
+    return null
   }
-  fail NotYet { asked: `sign-in/slot/${signIn.id}/signIn: its stored or named login` }
-}
-
-function sharedVariableAlone(signIn: signInList.SignIn): string | null uses files, shell fails NotYet {
-  absent(signIn)
+  const declared = declaredEnv(signIn)
+  const own = signIn.ambient
+  if (own != null) {
+    return own(declared)
+  }
+  for (const envName of (signIn.env ?? []).concat(signIn.sharedEnv ?? [])) {
+    const accessToken = (declared.get(envName) ?? "").trim()
+    if (accessToken != "") {
+      return { login: { accessToken }, envName, lacks: "" }
+    }
+  }
   return null
 }
 
-function signInEndpoints(taken: (id: string) => bool): compatEndpoints.CompatEndpoint[] uses files, shell fails NotYet {
+function absentStanding(): Standing {
+  return { state: "absent", source: "none", login: null, borrowed: false, since: 0, envName: "", unusedEnv: "", unusedLacks: "" }
+}
+
+function storedStanding(signIn: signInList.SignIn): Standing uses files, shell, clock, secrets {
+  const stored = signInOn(signIn) ? storedSignIn(signIn.id) : null
+  if (stored == null) {
+    return absentStanding()
+  }
+  const login = stored.login
+  const lasts = login.expiresAtMs ?? 0
+  const spent = login.refreshToken == "" || (signIn.refresh == null && lasts > 0 && lasts <= clock.now())
+  return { state: spent ? "ended" : "signed-in", source: "stored", login, borrowed: stored.borrowed, since: stored.since, envName: "", unusedEnv: "", unusedLacks: "" }
+}
+
+function standingSignIn(signIn: signInList.SignIn): Standing uses files, shell, clock, secrets {
+  if (!signInOn(signIn)) {
+    return absentStanding()
+  }
+  const ambient = ambientSignIn(signIn)
+  const login = ambient?.login
+  if (ambient != null && login != null) {
+    return { state: "signed-in", source: "env", login, borrowed: false, since: 0, envName: ambient.envName, unusedEnv: "", unusedLacks: "" }
+  }
+  const stored = storedStanding(signIn)
+  return ambient == null ? stored : { ...stored, unusedEnv: ambient.envName, unusedLacks: ambient.lacks }
+}
+
+function sharedVariableAlone(signIn: signInList.SignIn): string | null uses files, shell, secrets {
+  if (!signInOn(signIn)) {
+    return null
+  }
+  const ambient = ambientSignIn(signIn)
+  return ambient != null && ambient.login != null && (signIn.sharedEnv ?? []).includes(ambient.envName) && storedSignIn(signIn.id) == null ? ambient.envName : null
+}
+
+function presentLogin(signIn: signInList.SignIn): slotSignIn.Login | null uses files, shell, secrets {
+  if (!signInOn(signIn)) {
+    return null
+  }
+  return ambientSignIn(signIn)?.login ?? storedSignIn(signIn.id)?.login
+}
+
+function signedInWords(signIn: signInList.SignIn, login: slotSignIn.Login, borrowed: bool): string {
+  if (borrowed) {
+    return `using ${signIn.borrows ?? "another tool"}'s login`
+  }
+  const who = login.who
+  return who == null ? "signed in" : `signed in as ${who}`
+}
+
+function wireOf(signIn: signInList.SignIn): slotSignIn.SignInWire | null uses files, shell, secrets {
+  const wire = signIn.wire
+  if (wire == null || signIn.into != null) {
+    return null
+  }
+  const login = presentLogin(signIn)
+  if (login == null) {
+    return null
+  }
+  const wired = wire(login)
+  return slotReach.addressRefusal(signIn, login.fields ?? new Map(), wired.baseUrl, "https:") == null ? wired : null
+}
+
+function standingWire(id: string): slotSignIn.SignInWire | null uses files, shell, secrets {
+  const signIn = signInList.signInOf(id)
+  return signIn == null ? null : wireOf(signIn)
+}
+
+function signInEndpoints(taken: (id: string) => bool): compatEndpoints.CompatEndpoint[] uses files, shell, secrets {
+  let endpoints: compatEndpoints.CompatEndpoint[] = []
   for (const signIn of signInList.signIns()) {
-    if ((stored(signIn.id) || tokenNamed(signIn)) && !taken(signIn.id)) {
-      absent(signIn)
+    if (storedFile(signIn.id) == null && !tokenNamed(signIn)) {
+      continue
+    }
+    const wire = taken(signIn.id) ? null : wireOf(signIn)
+    if (wire != null) {
+      endpoints.push({ name: signIn.id, named: true, builtIn: true, baseUrl: wire.baseUrl, label: signIn.label, models: [], dialect: wire.dialect, headers: wire.headers })
     }
   }
-  return []
-}
-
-function signInDoor(id: string): string {
-  return `/logins compat/${id}`
-}
-
-function offWords(signIn: signInList.SignIn): string uses files, shell {
-  const note = signIn.offNote
-  return `${signIn.label} is off.${note == null ? "" : ` ${note}`} To turn it on at your own risk, set ${signIn.offUnless ?? ""} to true in ${paths.join(filesPath.style(), settings.home() ?? ".", "settings.json")}.`
-}
-
-function neededWords(signIn: signInList.SignIn, model: string): string uses files, shell {
-  if (!signInOn(signIn)) {
-    return `Model '${model}' is ${signIn.label}'s. ${offWords(signIn)}`
-  }
-  const named = (signIn.env ?? []).at(0)
-  return `Model '${model}' needs a sign-in to ${signIn.label}: ${signInDoor(signIn.id)} signs in${named == null ? "" : `, or export ${named}`}.`
+  return endpoints
 }

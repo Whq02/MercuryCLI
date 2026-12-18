@@ -1,0 +1,43 @@
+const CLIENT = "f0304373b74a44d2b584a3fb70ca9e56"
+const OAUTH = "https://chat.qwen.ai/api/v1/oauth2"
+const PORTAL = "portal.qwen.ai"
+
+function apiHost(value: string | null): string | null {
+  const text = (value ?? "").trim().toLowerCase()
+  if (text == "") {
+    return null
+  }
+  const url = webUrl.parse(text.includes("://") ? text : `https://${text}`)
+  if (url == null) {
+    return null
+  }
+  const ours = url.hostname == "qwen.ai" || url.hostname.endsWith(".qwen.ai")
+  return url.protocol == "https:" && url.username == "" && url.password == "" && url.port == "" && ours ? url.hostname : null
+}
+
+function hosts(fields: Map<string, string>): string[] {
+  const host = apiHost(fields.get("host"))
+  return host != null && host != PORTAL && host != "chat.qwen.ai" ? ["chat.qwen.ai", PORTAL, host] : ["chat.qwen.ai", PORTAL]
+}
+
+function start(run: slotSignIn.Run): slotSignIn.Login uses files, shell, network, clock, random, screen, secrets fails slotSignIn.Failed | slotSignIn.Stopped {
+  const granted = slotFlows.device(run, { deviceUrl: `${OAUTH}/device/code`, tokenUrl: `${OAUTH}/token`, clientId: CLIENT, scope: "openid profile email model.completion", pkce: true, headers: { "x-request-id": uuid.randomUUID() } })
+  const resource = wirecore.at(granted.body, "resource_url")
+  return { ...granted.login, fields: { host: apiHost(resource != null && resource.kind == "string" ? resource.string : null) ?? PORTAL } }
+}
+
+function refresh(login: slotSignIn.Login, run: slotSignIn.Run): slotSignIn.Login uses clock, network fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
+  return slotRenewals.renew(run, { tokenUrl: `${OAUTH}/token`, clientId: CLIENT }, login)
+}
+
+function wire(login: slotSignIn.Login): slotSignIn.SignInWire {
+  return {
+    baseUrl: `https://${apiHost(login.fields?.get("host")) ?? PORTAL}/v1`,
+    dialect: "chat-completions",
+    models: [
+      { id: "coder-model", contextWindow: 128000, maxOutputTokens: 8192 },
+      { id: "vision-model", contextWindow: 128000, maxOutputTokens: 8192, images: true }
+    ],
+    liveList: false
+  }
+}

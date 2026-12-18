@@ -52,6 +52,17 @@ function storing(name: string, key: string, plan: string): int uses files, shell
 }
 
 function signingIn(id: string, name: string, first: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
+  if (first == "slot") {
+    const status = slotRun.cardRun(name.startsWith("compat/") ? name.slice(7) : name.startsWith("sign-in/") ? name.slice(8) : name)
+    const receipt = SignInFlow.slotEnded(states(), slots())
+    if (receipt != "") {
+      chat.unpop("logins")
+      chat.note(receipt)
+    }
+    legs()
+    chat.repaint(clock.now())
+    return status
+  }
   let way = first
   let status = 1
   while (way != "") {
