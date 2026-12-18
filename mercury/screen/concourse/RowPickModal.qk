@@ -1,4 +1,4 @@
-type RowPick = { kind: "effort", sessionId: string, title: string, at: int }
+type RowPick = { kind: "effort" | "model", sessionId: string, title: string, at: int }
 
 function options(): string[] {
   return effortLadder.EFFORT_LEVELS

@@ -312,7 +312,7 @@ src/screen/concourse/ConcourseStrips.tsx -> mercury/screen/concourse/ConcourseSt
 src/screen/concourse/SessionMirror.tsx -> mercury/screen/concourse/SessionMirror.qk
 src/screen/concourse/mirrorHeader.ts -> mercury/screen/concourse/SessionMirror.qk (folded)
 src/screen/concourse/session-mirror/sessionMirrorView.tsx -> mercury/screen/concourse/SessionMirror.qk (folded)
-src/screen/concourse-model/concourseSnapshot.ts -> mercury/screen/concourse-model/concourseSnapshot.qk (retained-fork rows wait for daemon/concourse-workers/collisions.ts, model labels for screen/concourse-model/workerModels.ts)
+src/screen/concourse-model/concourseSnapshot.ts -> mercury/screen/concourse-model/concourseSnapshot.qk (retained-fork rows wait for daemon/concourse-workers/collisions.ts)
 src/screen/concourse-model/olderChats.ts -> mercury/screen/concourse-model/olderChats.qk
 src/screen/concourse-model/projectActivity.ts -> mercury/screen/concourse-model/projectActivity.qk
 src/screen/concourse-model/sessionNaming.ts -> mercury/screen/concourse-model/sessionNaming.qk
@@ -329,7 +329,7 @@ src/screen/renderer/bindings/use-search-highlight.ts -> mercury/screen/chat/useC
 src/screen/composer/text-input/useSearchInput.ts -> mercury/screen/composer/text-input/useSearchInput.qk
 src/screen/fullscreen-layout/MercuryHome.tsx -> mercury/screen/fullscreen-layout/MercuryHome.qk
 src/screen/memory/memoryCentreLayout.ts -> mercury/screen/memory/memoryCentreLayout.qk
-src/screen/concourse/route/rowControls.ts -> mercury/screen/concourse/route/rowControls.qk (pause, resume, interrupt, redirect and set-effort over controlSocket.daemonControlRpc; set-model waits for commands/model/mercuryModel.tsx's session picker, the mirror's resident line for the redirect waits for screen/concourse/route/useConcourseSnapshot.ts)
+src/screen/concourse/route/rowControls.ts -> mercury/screen/concourse/route/rowControls.qk (pause, resume, interrupt, redirect, set-effort and set-model over controlSocket.daemonControlRpc; the resident reason it notes is drawn nowhere in today's screen, so it is not kept)
 src/screen/concourse/route/receipts.ts -> mercury/screen/concourse/route/rowControls.qk (folded)
 src/screen/concourse/screen/rowControls.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)
 src/screen/concourse/screen/useConcourseRowLine.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded)

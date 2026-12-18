@@ -520,6 +520,27 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
   for (const o of openObl) {
     needsYou.push(needsYouRowOf(o, allRecords, project, nowMs, project.name))
   }
+  const workerRegistry = workerModels.composeWorkerModelRegistry()
+  for (const group of groups) {
+    for (let i = 0; i < group.rows.length; i += 1) {
+      let row = group.rows[i]
+      const rec = allRecords.find(r => r.sessionId == row.sessionId)
+      const id = row.modelId
+      if (rec == null || id == null) {
+        continue
+      }
+      const canonical = workerModels.canonicalWorkerModelId(id)
+      const entry = workerRegistry.entries.find(e => e.modelId == canonical)
+      const effort = rec.effort ?? (entry?.effort != null ? `${entry.effort}` : null)
+      if (entry != null) {
+        row.modelLabel = olderChats.sanitizeLabel(entry.displayName)
+      }
+      if (effort != null && effort != "") {
+        row.effortLabel = effort
+      }
+      group.rows[i] = row
+    }
+  }
   let peek: contracts.PeekV1 | null = null
   if (peekRecord != null) {
     const base = paths.basename("posix", peekRecord.workspaceId)
@@ -529,7 +550,7 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
       state: live.states.get(peekRecord.sessionId) ?? "starting",
       projectLabel: olderChats.sanitizeLabel((base != "" ? base : peekRecord.workspaceId) + (peekRecord.workspaceKind == "plain-folder" ? " \u{b7} plain folder" : "")),
       agentLabel: olderChats.sanitizeLabel(peekRecord.agentName ?? "Mercury"),
-      modelLabel: peekRecord.modelKey,
+      modelLabel: workerRegistry.entries.find(e => e.modelId == workerModels.canonicalWorkerModelId(peekRecord.modelKey))?.displayName ?? peekRecord.modelKey,
       residentState: live.states.get(peekRecord.sessionId) == "starting" ? "molt" : "settled"
     }
   }
@@ -544,7 +565,7 @@ function buildConcourseSnapshot(peekSessionId: string, hostSessionId: string, zo
     sectionNotices,
     elsewhere,
     peek,
-    newSession: { draft: draftFile.draft, draftCaret: draftFile.draftCaret, door: doorOf() }
+    newSession: { draft: draftFile.draft, draftCaret: draftFile.draftCaret, modelOptions: workerRegistry.entries.filter(e => e.session.availability == "available").map(e => ({ modelId: e.modelId, displayName: e.displayName })), door: doorOf() }
   }
 }
 

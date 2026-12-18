@@ -75,6 +75,23 @@ function redirectSession(sessionId: string, instruction: string, clientMessageId
   }
 }
 
+function setSessionModel(sessionId: string, modelId: string, spoken: string, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock {
+  const reply = ask({ op: "concourseControl", action: "set-model", sessionId, by: "operator", model: modelId })
+  const outcome = field(reply, "outcome")
+  const detail = field(reply, "detail")
+  const now = clock.now()
+  if (reply.ok && outcome == "applied") {
+    return { state: "applied", reason: rowReceipt(`model \u{2192} ${spoken}`, zone, now) }
+  }
+  if (reply.ok && outcome == "queued") {
+    return { state: "held", reason: rowReceipt(detail ?? `${spoken} applies when this turn ends`, zone, now) }
+  }
+  if (reply.ok && outcome == "noop") {
+    return { state: "applied", reason: detail ?? `already on ${spoken}` }
+  }
+  return { state: lost(reply) ? "failed" : "refused", reason: (reply.ok ? detail : reply.error != "" ? reply.error : null) ?? "the model was not switched", next: "m retries" }
+}
+
 function setSessionEffort(sessionId: string, effort: string, zone: localtime.Zone): contracts.ControlNote uses files, shell, network, clock {
   const reply = ask({ op: "concourseControl", action: "set-effort", sessionId, by: "operator", effort })
   const outcome = field(reply, "outcome")

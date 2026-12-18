@@ -42,7 +42,9 @@ type PeekV1 = { sessionId: string, title: string, state: Lifecycle, projectLabel
 
 type DoorV1 = { modelLabel: string, effortLevel: string }
 
-type NewSessionV1 = { draft: string, draftCaret: int, door?: DoorV1 }
+type ModelOptionV1 = { modelId: string, displayName: string }
+
+type NewSessionV1 = { draft: string, draftCaret: int, modelOptions: ModelOptionV1[], door?: DoorV1 }
 
 type ConcourseSnapshotV1 = {
   revision: int,

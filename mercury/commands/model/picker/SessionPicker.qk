@@ -1,0 +1,58 @@
+type SessionPick = { pick: DefaultPicker.DefaultPick, chosen: string, chosenName: string, effort: string }
+
+function open(currentModel: string | null, currentEffort: string | null, slot: MercuryModelPicker.Slot): SessionPick uses files, shell, clock, random, screen, secrets {
+  mercuryModel.facts()
+  const model = currentModel ?? bootBirthFacts.nextBirthModel() ?? engineModel.getEngineModel()
+  return { pick: DefaultPicker.opened(model, DefaultPicker.effortsOf(model), currentEffort ?? "default", slot), chosen: "", chosenName: "", effort: "" }
+}
+
+function handleSelect(mut s: SessionPick, id: string, door: string | null, now: int) uses files, shell {
+  if (modelOptions.isCatalogueDoorRow(id)) {
+    return
+  }
+  let p = s.pick
+  if (modelOptions.isProviderActionRow(id)) {
+    p.signIn = modelOptions.signInFamilyOfRow(id)
+    p.signInAsked = true
+    p.done = true
+    s.pick = p
+    return
+  }
+  pickerRows.noteModelUse(id, door, now)
+  s.chosen = id
+  s.chosenName = p.props.models.find(m => m.id == id)?.name ?? id
+  p.done = true
+  s.pick = p
+}
+
+function settle(mut s: SessionPick, events: MercuryModelPicker.Event[], now: int) uses files, shell {
+  for (const event of events) {
+    switch (event.kind) {
+      case "close":
+        let p = s.pick
+        p.done = true
+        s.pick = p
+      case "effort":
+        s.effort = event.level
+      case "select":
+        handleSelect(s, event.id, event.door ?? null, now)
+      case "engine":
+      case "window":
+      case "truth":
+    }
+  }
+}
+
+function press(mut s: SessionPick, key: keys.Key, tokens: mercuryTokens.Tokens, now: int) uses files, shell, clock {
+  let p = s.pick
+  const events = DefaultPicker.keyEvents(p, key, tokens)
+  s.pick = p
+  settle(s, events, now)
+}
+
+function clicked(mut s: SessionPick, action: string, now: int) uses files, shell, clock {
+  let p = s.pick
+  const events = DefaultPicker.clickEvents(p, action)
+  s.pick = p
+  settle(s, events, now)
+}

@@ -4,18 +4,19 @@ function targetOf(model: string): route.Target | null {
   return route.pick(engineModel.parseUserSpecifiedModel(model))
 }
 
+function effortsOf(model: string): string[] {
+  const target = targetOf(model)
+  return target != null && modelEffort.modelSupportsEffort(target) ? modelEffort.selectableEffortLevels(target) : []
+}
+
 function open(slot: MercuryModelPicker.Slot): DefaultPick uses files, shell, clock, random, screen, secrets {
   mercuryModel.facts()
   const model = bootBirthFacts.nextBirthModel() ?? engineModel.getEngineModel()
   const target = targetOf(model)
-  let efforts: string[] = []
-  let effort = ""
-  if (target != null) {
-    if (modelEffort.modelSupportsEffort(target)) {
-      efforts = modelEffort.selectableEffortLevels(target)
-    }
-    effort = modelEffort.getDisplayedEffortLabel(target, modelEffort.getInitialEffortSetting())
-  }
+  return opened(model, effortsOf(model), target == null ? "" : modelEffort.getDisplayedEffortLabel(target, modelEffort.getInitialEffortSetting()), slot)
+}
+
+function opened(model: string, efforts: string[], effort: string, slot: MercuryModelPicker.Slot): DefaultPick uses files, shell, clock, random, screen, secrets {
   const known: mercuryModel.Facts = { served: model, seated: false, no1m: factsCapabilities.is1mContextDisabled(), identityShown: mercuryModel.identityShown(), ledger: modelUseLedger.readModelUseLedger() }
   const fresh = mercuryModel.listing(known)
   const props: MercuryModelPicker.Props = {
@@ -96,22 +97,32 @@ function settle(mut p: DefaultPick, events: MercuryModelPicker.Event[], now: int
   }
 }
 
-function press(mut p: DefaultPick, key: keys.Key, tokens: mercuryTokens.Tokens, now: int) uses files, shell, clock {
+function keyEvents(mut p: DefaultPick, key: keys.Key, tokens: mercuryTokens.Tokens): MercuryModelPicker.Event[] uses files, shell, clock {
   try {
     const out = MercuryModelPicker.press(p.props, p.state, key, false, p.slot, tokens)
     p.state = out.state
-    settle(p, out.events, now)
+    return out.events
   } catch (e: engineRows.NotYet | localWindow.NotYet) {
+    return []
   }
 }
 
-function clicked(mut p: DefaultPick, action: string, now: int) uses files, shell, clock {
+function clickEvents(mut p: DefaultPick, action: string): MercuryModelPicker.Event[] uses files, shell, clock {
   try {
     const out = MercuryModelPicker.clicked(p.props, p.state, action, p.slot)
     p.state = out.state
-    settle(p, out.events, now)
+    return out.events
   } catch (e: engineRows.NotYet) {
+    return []
   }
+}
+
+function press(mut p: DefaultPick, key: keys.Key, tokens: mercuryTokens.Tokens, now: int) uses files, shell, clock {
+  settle(p, keyEvents(p, key, tokens), now)
+}
+
+function clicked(mut p: DefaultPick, action: string, now: int) uses files, shell, clock {
+  settle(p, clickEvents(p, action), now)
 }
 
 function drawn(p: DefaultPick, tokens: mercuryTokens.Tokens): MercuryModelPicker.Drawn | null {

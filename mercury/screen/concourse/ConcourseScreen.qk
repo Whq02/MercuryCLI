@@ -59,6 +59,7 @@ type Board = {
   helpOpen: bool,
   rowPick: RowPickModal.RowPick | null,
   defaultPick: DefaultPicker.DefaultPick | null,
+  sessionPick: SessionPicker.SessionPick | null,
   gitPrompt: PermissionPrompt.State,
   broadcastArmed: bool,
   redirectIds: Map<string, string[]>,
@@ -629,6 +630,35 @@ function settleDefaultPick(mut b: Board, picker: DefaultPicker.DefaultPick, now:
   rebuild(b, now)
 }
 
+function settleSessionPick(mut b: Board, s: SessionPicker.SessionPick, target: RowPickModal.RowPick, now: int) uses files, shell, network, clock, random, screen, secrets {
+  let held = s
+  if (held.effort != "") {
+    noteControl(b, `board:row-control:${target.sessionId}`, rowControls.setSessionEffort(target.sessionId, held.effort, b.zone))
+    held.effort = ""
+  }
+  if (!held.pick.done) {
+    b.sessionPick = held
+    return
+  }
+  b.sessionPick = null
+  b.rowPick = null
+  if (held.pick.signInAsked) {
+    b.landing = { kind: "logins", record: "", dir: held.pick.signIn ?? "" }
+    return
+  }
+  if (held.chosen != "") {
+    noteControl(b, `board:row-control:${target.sessionId}`, { state: "pending", reason: `switching to ${held.chosenName}\u{2026}` })
+    noteControl(b, `board:row-control:${target.sessionId}`, rowControls.setSessionModel(target.sessionId, held.chosen, held.chosenName, b.zone))
+  }
+  rebuild(b, now)
+}
+
+function openSessionPick(mut b: Board, sel: contracts.ConcourseRowV1) uses files, shell, clock, random, screen, secrets {
+  const peek = b.snapshot.peek
+  b.rowPick = { kind: "model", sessionId: sel.sessionId, title: sel.title, at: 0 }
+  b.sessionPick = SessionPicker.open(sel.modelId ?? null, peek != null && peek.sessionId == sel.sessionId ? b.snapshot.effortLabel : null, defaultPickerSlot(b, screen.columns(), screen.rows()))
+}
+
 function withModals(b: Board, drawn: string[], cols: int, termRows: int): string[] uses files, shell, screen, clock {
   const t = useMercuryTokens.tokens()
   let lines = drawn
@@ -666,8 +696,19 @@ function withModals(b: Board, drawn: string[], cols: int, termRows: int): string
       lines = PopupGutter.PopupGutter(lines, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true))
     }
   }
+  const sessionPick = b.sessionPick
+  if (sessionPick != null && !compactNow(cols, termRows)) {
+    const rows = sessionRowsOf(boardGroups(b))
+    const geo = geometryOf(b, boardGroups(b), rows, cols, termRows)
+    const host = defaultPickerHost(geo, cols)
+    const width = geometry.panelWidth(cols, modelPickerGroups.MODEL_PICKER_PANEL_CAP, modelPickerGroups.MODEL_PICKER_PANEL_RESERVE, modelPickerGroups.MODEL_PICKER_PANEL_MIN)
+    const drawn = DefaultPicker.drawn({ ...sessionPick.pick, slot: { rows: max(0, host.rows - 2), columns: cols, width: PopupGutter.popupWidth(width, cols) } }, t)
+    if (drawn != null) {
+      lines = PopupGutter.PopupGutter(lines, drawn.rows, PopupGutter.popupGeometry(host, width, drawn.rows.length, geo.mainBand.from, true))
+    }
+  }
   const pick = b.rowPick
-  if (pick != null) {
+  if (pick != null && pick.kind == "effort") {
     const drawn = RowPickModal.RowPickModal(pick, cols, termRows, b.hover, t)
     const host: PopupGutter.PopupBounds = { left: 0, top: 0, columns: cols, rows: termRows }
     lines = PopupGutter.PopupGutter(lines, drawn, PopupGutter.popupGeometry(host, RowPickModal.width(cols), drawn.length, null, true))
@@ -1100,6 +1141,13 @@ function modalKeys(mut b: Board, owner: string, key: keys.Key, now: int) uses fi
     return
   }
   const pick = b.rowPick
+  const sessionPick = b.sessionPick
+  if (pick != null && pick.kind == "model" && sessionPick != null) {
+    let held = sessionPick
+    SessionPicker.press(held, key, useMercuryTokens.tokens(), now)
+    settleSessionPick(b, held, pick, now)
+    return
+  }
   if (pick != null) {
     const all = RowPickModal.options()
     if (key.name == "escape") {
@@ -1157,6 +1205,13 @@ function modalClick(mut b: Board, owner: string, action: string, now: int) uses 
     return
   }
   const pick = b.rowPick
+  const sessionPick = b.sessionPick
+  if (pick != null && pick.kind == "model" && sessionPick != null) {
+    let held = sessionPick
+    SessionPicker.clicked(held, action, now)
+    settleSessionPick(b, held, pick, now)
+    return
+  }
   if (pick != null) {
     if (action.startsWith("row-pick:")) {
       setEffort(b, pick, action.slice(9), now)
@@ -1345,7 +1400,14 @@ function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[],
       openQueuedRoom(b, rows, sel.sessionId, now)
       return true
     }
-    notBuilt(b, "a session's model", "commands/model/mercuryModel.tsx")
+    const refusal = rowControlRefusal(b, sel)
+    if (sel == null || refusal != "") {
+      noteControl(b, `board:row-control:${b.boardSel ?? "none"}`, { state: "refused", reason: refusal != "" ? refusal : "no session to switch" })
+    } else if (b.snapshot.newSession.modelOptions.length == 0) {
+      noteControl(b, `board:row-control:${b.boardSel ?? "none"}`, { state: "refused", reason: "no dispatchable models \u{2014} /logins connects a family" })
+    } else if (!compactNow(screen.columns(), screen.rows())) {
+      openSessionPick(b, sel)
+    }
     return true
   }
   return false
@@ -1786,6 +1848,7 @@ function start(now: int): Board uses files, shell, clock, random, secrets, scree
     helpOpen: false,
     rowPick: null,
     defaultPick: null,
+    sessionPick: null,
     gitPrompt: PermissionPrompt.start(),
     broadcastArmed: false,
     redirectIds: new Map(),
