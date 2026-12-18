@@ -658,6 +658,16 @@ function providerIdentityLineOf(row: modelRegistry.ProviderRow | null, group: ac
   return row.account.label
 }
 
+function anthropicKeySource(): string uses files, shell, secrets {
+  if (slotSwitch.anthropicEnvCredential() != null) {
+    return "ANTHROPIC_API_KEY"
+  }
+  if (providerKeyCommand.configuredProviderKeyCommand("anthropic") != null) {
+    return "credentials.keyCommand"
+  }
+  return slotSwitch.anthropicManagedKeyPresent() ? "/logins managed key" : ""
+}
+
 door function providerFamilyPresences(families: string[], model: string): ProviderFamilyPresence[] uses files, screen, shell, clock, random, secrets {
   let presences: ProviderFamilyPresence[] = []
   const rows = modelRegistry.buildProviderSnapshot()
@@ -708,6 +718,14 @@ door function providerFamilyPresences(families: string[], model: string): Provid
     }
     if (id == "gemini") {
       presence.keyLabel = geminiCatalogue.keyLabelNow()
+    }
+    if (id == "anthropic") {
+      const source = anthropicKeySource()
+      presence.keyLabel = source != "" && !oauthLifecycle.subscribed() ? `Anthropic API key (${source})` : null
+    }
+    if (id == "openai") {
+      const source = slotSwitch.openaiKeySource() ?? (providerKeyCommand.configuredProviderKeyCommand("openai") != null ? "stored" : null)
+      presence.keyLabel = source != null ? `OpenAI API key (${source})` : null
     }
     if (id == "openrouter") {
       const group = accountSlots.familySlotGroup(id)
