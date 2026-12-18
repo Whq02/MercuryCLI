@@ -15,6 +15,7 @@ const TOOLS: tool.Tool[] = [
   MemoryTools.RETAIN,
   MonitorTool.TOOL,
   ReadMcpResourceTool.TOOL,
+  RecordConventionTool.TOOL,
   ResumeCrewmateTool.TOOL,
   RewindTool.TOOL,
   SkillTool.TOOL,

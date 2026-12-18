@@ -1,0 +1,29 @@
+function pathOf(result: projectInstructionWriter.CaptureResult): string {
+  match (result) {
+    { action: "recorded", path } => return path
+    { action: "updated", path } => return path
+    { action: "already-recorded", path } => return path
+    { action: "replace-miss", path } => return path
+    { action: "invalid" } => return ""
+  }
+}
+
+function recordConventionCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell fails tools.Refused {
+  if (given == null || given.kind != "map") {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const rule = tools.field(given.map, "rule")
+  const replaces = given.map.get("replaces")
+  const result = projectInstructionWriter.captureProjectInstruction(filesCwd.getCwd(use.seat), rule, replaces != null && replaces.kind == "string" ? replaces.string : null) catch (e: NotFound | Denied) {
+    fail tools.Refused { why: prompts.cannotWrite(e.path) }
+  }
+  const detail = projectInstructionWriter.describeCaptureResult(result)
+  let out: Map<string, json.Value> = new Map()
+  out.set("action", tasks.words(result.action))
+  const path = pathOf(result)
+  if (path != "") {
+    out.set("path", tasks.words(path))
+  }
+  out.set("detail", tasks.words(detail))
+  return { kind: "result", id: use.id, text: detail, failed: false, toolUseResult: { kind: "map", map: out } }
+}

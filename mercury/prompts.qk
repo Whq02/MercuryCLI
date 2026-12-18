@@ -3311,3 +3311,9 @@ function gitCompareFiles(count: int, truncated: bool): string { return `files (t
 function gitOpFailed(op: string, message: string): string { return `${op} failed: ${message}` }
 
 function gitRepositoryBelow(root: string, folder: string): string { return `repository: ${root} \u{2014} the one git repository directly below ${folder}` }
+
+const RECORD_CONVENTION_DESCRIPTION = "Writes one user-stated project convention into MERCURY.md (created when absent) or its explicit @import guide, returning the written path. Exact restatements write nothing; replaces swaps a matching rule line in place across the estate."
+
+const RECORD_CONVENTION_SCHEMA = "{\"type\":\"object\",\"properties\":{\"rule\":{\"type\":\"string\",\"description\":\"Convention as one plain standing-order sentence\"},\"replaces\":{\"description\":\"Distinctive substring of the superseded rule line to swap in place\",\"type\":\"string\"}},\"required\":[\"rule\"],\"additionalProperties\":false}"
+
+const RECORD_CONVENTION_SEARCH_HINT = "record a user-stated durable project convention into MERCURY.md or its pointed guide"
