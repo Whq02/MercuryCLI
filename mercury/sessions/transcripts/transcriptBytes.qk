@@ -33,3 +33,32 @@ function transcriptLinesInReverse(path: string, start: int, end: int, maxBytes: 
   }
   return pending.length > 0 && floor == start && visit(pending)
 }
+
+const PIECE_BYTES = 262144
+
+function transcriptLineBytes(path: string, start: int, end: int, visit: (line: string) => bool): bool uses files fails files.NotFound | files.Denied {
+  let pending = ""
+  let from = start
+  while (from < end) {
+    const to = min(from + PIECE_BYTES, end)
+    const chunk = files.part(path, from, to - from)
+    if (chunk.length != to - from) {
+      fail files.Denied { path }
+    }
+    from = to
+    let at = 0
+    let nl = chunk.indexOf("\n")
+    while (nl >= 0) {
+      if (visit(pending + chunk.slice(at, nl + 1))) {
+        return true
+      }
+      pending = ""
+      at = nl + 1
+      nl = chunk.indexOf("\n", at)
+    }
+    if (at < chunk.length) {
+      pending += chunk.slice(at)
+    }
+  }
+  return pending.length > 0 && visit(pending)
+}

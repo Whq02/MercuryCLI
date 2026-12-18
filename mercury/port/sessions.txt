@@ -107,3 +107,13 @@ src/sessions/transcript-projector/registerTranscriptProjector.ts -> none (a seam
 src/sessions/transcripts/transcriptProjector.ts -> none (the same seam)
 src/sessions/artifacts/store.ts -> mercury/sessions/artifacts/artifactStore.qk (kept under the quicksilver home)
 src/sessions/mneme/sessionClose.ts -> mercury/sessions/mneme/sessionClose.qk (the journal's closer and ask are called by name, the only ones today's registers; lineage.close runs the closers, the handoff ask reads the asks and lets their tools run)
+src/sessions/transcripts/ids.ts -> mercury/sessions/transcripts/ids.qk (session and agent ids are plain strings here)
+src/sessions/transcripts/sessionHomePin.ts -> mercury/sessions/transcripts/sessionHomePin.qk
+src/sessions/transcripts/missingHistory.ts -> mercury/sessions/transcripts/missingHistory.qk (takes the record's path)
+src/sessions/transcripts/sessionWriter.ts -> mercury/sessions/transcripts/sessionWriter.qk (the writer lock is the system's file lock, given back when the process ends however it ends)
+src/sessions/transcripts/writer/storeHealth.ts -> mercury/sessions/transcripts/writer/storeHealth.qk (a reader asks transcriptStoreHealth when it draws)
+src/sessions/transcripts/materialize.ts -> mercury/sessions/transcripts/materialize.qk
+src/sessions/transcripts/historyParts.ts -> mercury/sessions/transcripts/historyParts.qk
+src/sessions/transcripts/transcriptBytes.ts -> mercury/sessions/transcripts/transcriptBytes.qk (transcriptFile, rangeFromFd and the reader's io are files.stat and files.part here)
+src/sessions/transcripts/sessionStorage.ts -> not needed: it only names again what lives in its own files here
+src/sessions/transcripts/settledSidechainMessages.ts -> not needed: a crewmate's turn is written whole when it ends, so no half-finished reply reaches its record

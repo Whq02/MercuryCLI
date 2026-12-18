@@ -1,0 +1,65 @@
+const RECOVERY_WAIT_MS = 5000
+const RECOVERY_STEP_MS = 25
+
+failure AlreadyOpen { words: string }
+
+let held: Map<string, int> = new Map()
+
+door function holding(path: string): bool {
+  return held.has(path)
+}
+
+door function hold(path: string, lock: int) {
+  held.set(path, lock)
+}
+
+function writerLock(transcriptPath: string): string uses files fails storeHealth.StoreUnwritable {
+  const style = filesPath.style()
+  const directory = paths.dirname(style, transcriptPath)
+  ledger.ensured(directory)
+  const real = files.realpath(directory) catch (e) {
+    fail storeHealth.StoreUnwritable { words: storeHealth.describeTranscriptStoreFailure(transcriptPath, `${e}`) }
+  }
+  return paths.join(style, real, `${paths.basename(style, transcriptPath)}.writer.lock`)
+}
+
+function tryRecoveryWriter(transcriptPath: string, act: () => bool uses files): bool uses files fails storeHealth.StoreUnwritable {
+  const path = writerLock(transcriptPath)
+  if (holding(path)) {
+    return act()
+  }
+  const marker = `${path}.recovering`
+  files.write(marker, "") catch (e) {
+    fail storeHealth.StoreUnwritable { words: storeHealth.describeTranscriptStoreFailure(transcriptPath, `${e}`) }
+  }
+  const lock = files.lock(path) catch {
+    files.remove(marker) catch {}
+    return false
+  }
+  const done = act()
+  files.unlock(lock)
+  files.remove(marker) catch {}
+  return done
+}
+
+function claimSessionWriter(transcriptPath: string): void uses files, clock fails storeHealth.StoreUnwritable | AlreadyOpen {
+  const path = writerLock(transcriptPath)
+  if (holding(path)) {
+    return
+  }
+  const until = clock.now() + RECOVERY_WAIT_MS
+  while (true) {
+    try {
+      hold(path, files.lock(path))
+      return
+    } catch (e: files.Locked) {
+      files.stat(`${path}.recovering`) catch {
+        fail AlreadyOpen { words: `Session ${transcriptsPaths.sessionIdOf(transcriptPath) ?? paths.basename(filesPath.style(), transcriptPath)} is already open in another process. Close it before resuming.` }
+      }
+      if (clock.now() >= until) {
+        fail AlreadyOpen { words: `Session ${transcriptsPaths.sessionIdOf(transcriptPath) ?? paths.basename(filesPath.style(), transcriptPath)} is already open in another process. Close it before resuming.` }
+      }
+      clock.sleep(RECOVERY_STEP_MS)
+    }
+  }
+}

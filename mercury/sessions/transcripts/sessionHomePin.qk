@@ -1,0 +1,8 @@
+function consumeSessionHomePin(): string | null uses shell {
+  const pin = flagRegistry.flagEnv("MERCURY_SESSION_HOME")
+  shell.setenv("MERCURY_SESSION_HOME", null)
+  if (pin == null || pin.trim() == "") {
+    return null
+  }
+  return pin
+}
