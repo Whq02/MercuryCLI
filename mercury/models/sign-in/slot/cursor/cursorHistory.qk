@@ -1,0 +1,350 @@
+const PROVIDER = "mercury"
+const NO_SYSTEM = "You are a helpful assistant."
+const RULE_FROM_USER = 2
+const REBUILT = [1, 2, 8]
+
+type Kept = { head: string, checkpoint: string, blobs: Map<string, string> }
+
+type Built = { request: string, context: string, blobs: Map<string, string>, head: string, resumed: bool }
+
+type Routed = { id: string, name: string, maxMode: bool, conversationId: string }
+
+type Image = { mime: string, data: string }
+
+type Call = { id: string, name: string, args: Map<string, json.Value> }
+
+type Item = { role: "user", text: string, images: Image[] } | { role: "assistant", text: string, calls: Call[] } | { role: "tool", id: string, text: string, error: bool }
+
+type Parts = { text: string, images: Image[] }
+
+failure Refused { message: string }
+
+function digest(data: string): string {
+  return String.fromCharCode(...shash256.digest(data.bytes()))
+}
+
+function hexOf(data: string): string {
+  return hash.hexOf(data.bytes())
+}
+
+function steadyUuid(seed: string): string {
+  const hex = hash.sha256Hex(seed)
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
+}
+
+function callId(id: string): string {
+  let out = ""
+  for (let i = 0; i < id.length && out.length < 64; i += 1) {
+    const c = id.charCodeAt(i)
+    if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c == 45) {
+      out += id[i]
+    } else if (c < 128 || c >= 192) {
+      out += "_"
+    }
+  }
+  return out
+}
+
+function objectOf(value: json.Value): Map<string, json.Value> | null {
+  return value != null && value.kind == "map" ? value.map : null
+}
+
+function argumentsOf(raw: string): Map<string, json.Value> {
+  const parsed = json.parse(raw.trim() == "" ? "{}" : raw) catch (e: json.BadJson) {
+    return new Map()
+  }
+  return objectOf(parsed) ?? new Map()
+}
+
+function dataAddress(url: string): Image fails Refused {
+  const marker = url.indexOf(";base64,")
+  const mime = marker < 5 ? "" : url.slice(5, marker)
+  if (!url.startsWith("data:") || mime == "" || mime.includes(";") || mime.includes(",")) {
+    fail Refused { message: "Cursor takes an image only as a data address, not as an address on the web" }
+  }
+  return { mime, data: url.slice(marker + 8) }
+}
+
+function partsOf(content: json.Value): Parts fails Refused {
+  if (content != null && content.kind == "string") {
+    return { text: content.string, images: [] }
+  }
+  if (content == null || content.kind != "list") {
+    return { text: "", images: [] }
+  }
+  let texts: string[] = []
+  let images: Image[] = []
+  for (const part of content.list) {
+    const kind = wirecore.text(part, "type")
+    const said = wirecore.at(part, "text")
+    if (kind == "text" && said != null && said.kind == "string") {
+      texts.push(said.string)
+    } else if (kind == "image_url") {
+      images.push(dataAddress(wirecore.text(wirecore.at(part, "image_url"), "url")))
+    }
+  }
+  return { text: texts.join("\n"), images }
+}
+
+function failedCalls(history: dialog.Turn[]): Set<string> {
+  let failed: Set<string> = new Set()
+  for (const turn of history) {
+    if (turn.role == "assistant") {
+      continue
+    }
+    for (const part of turn.parts) {
+      if (part.kind == "result" && part.failed) {
+        failed.add(callId(part.id))
+      }
+    }
+  }
+  return failed
+}
+
+type Sorted = { systems: string[], items: Item[] }
+
+function itemsOf(messages: json.Value[], failed: Set<string>): Sorted fails Refused {
+  let systems: string[] = []
+  let items: Item[] = []
+  for (const entry of messages) {
+    const fields = objectOf(entry)
+    if (fields == null || fields.has("tools")) {
+      continue
+    }
+    const role = wirecore.text(entry, "role")
+    const content = wirecore.at(entry, "content")
+    if (role == "system") {
+      const words = partsOf(content).text
+      if (words.trim() != "") {
+        systems.push(words)
+      }
+    } else if (role == "user") {
+      const parts = partsOf(content)
+      items.push({ role: "user", text: parts.text, images: parts.images })
+    } else if (role == "tool") {
+      const parts = partsOf(content)
+      const id = callId(wirecore.text(entry, "tool_call_id"))
+      items.push({ role: "tool", id, text: parts.text != "" ? parts.text : parts.images.length > 0 ? "(an image)" : "", error: failed.has(id) })
+    } else {
+      let calls: Call[] = []
+      for (const call of wirecore.list(entry, "tool_calls")) {
+        const fn = wirecore.at(call, "function")
+        calls.push({ id: callId(wirecore.text(call, "id")), name: wirecore.text(fn, "name"), args: argumentsOf(wirecore.text(fn, "arguments")) })
+      }
+      const words = partsOf(content).text
+      if (words != "" || calls.length > 0) {
+        items.push({ role: "assistant", text: words, calls })
+      }
+    }
+  }
+  return { systems, items }
+}
+
+function selected(images: Image[]): string uses random {
+  if (images.length == 0) {
+    return ""
+  }
+  let pictures: string[] = []
+  for (const image of images) {
+    const decoded = wirebase64.decode(image.data) ?? []
+    pictures.push(cursorProto.message(1, cursorProto.join([cursorProto.text(2, uuid.randomUUID()), cursorProto.text(7, image.mime), cursorProto.bytes(8, String.fromCharCode(...decoded))])))
+  }
+  return cursorProto.message(3, cursorProto.join(pictures))
+}
+
+function userMessage(text: string, images: Image[], messageId: string): string uses random {
+  return cursorProto.join([cursorProto.text(1, text), cursorProto.text(2, messageId), selected(images)])
+}
+
+type ToolResult = { text: string, error: bool }
+
+function toolStep(call: Call, result: ToolResult | null): string {
+  let args: string[] = []
+  for (const [name, value] of call.args) {
+    args.push(cursorProto.message(2, cursorProto.join([cursorProto.text(1, name), cursorProto.bytes(2, cursorProto.encodeValue(value))])))
+  }
+  const mcpArgs = cursorProto.join([cursorProto.text(1, call.name), ...args, cursorProto.text(3, call.id), cursorProto.text(4, PROVIDER), cursorProto.text(5, call.name)])
+  const outcome = result == null ? "" : cursorProto.message(2, result.error ? cursorProto.message(2, cursorProto.text(1, result.text)) : cursorProto.message(1, cursorProto.join([cursorProto.message(1, cursorProto.message(1, cursorProto.text(1, result.text))), cursorProto.flag(2, false)])))
+  return cursorProto.message(2, cursorProto.join([cursorProto.message(15, cursorProto.join([cursorProto.message(1, mcpArgs), outcome])), cursorProto.text(57, call.id)]))
+}
+
+function orphanText(text: string, error: bool): string {
+  return `${error ? "[Tool Error]" : "[Tool Result]"}\n${text != "" ? text : "(empty result)"}`
+}
+
+function entry(pairs: Map<string, json.Value>): json.Value {
+  return { kind: "map", map: pairs }
+}
+
+function textEntry(text: string): json.Value {
+  return entry({ type: "text", text })
+}
+
+function resultOf(history: Item[], results: Map<string, int>, id: string): ToolResult | null {
+  const at = results.get(id)
+  if (at == null) {
+    return null
+  }
+  const item = history[at]
+  return item.role == "tool" ? { text: item.text, error: item.error } : null
+}
+
+function rootEntries(history: Item[], results: Map<string, int>, issued: Set<string>): json.Value[] {
+  let entries: json.Value[] = []
+  let names: Map<string, string> = new Map()
+  for (let at = 0; at < history.length; at += 1) {
+    const item = history[at]
+    switch (item.role) {
+      case "user": {
+        let content: json.Value[] = []
+        if (item.text.trim() != "") {
+          content.push(textEntry(item.text.trim()))
+        }
+        for (const image of item.images) {
+          content.push(entry({ type: "image", image: `data:${image.mime};base64,${image.data}`, mediaType: image.mime }))
+        }
+        if (content.length > 0) {
+          entries.push(entry({ role: "user", content }))
+        }
+      }
+      case "assistant": {
+        let content: json.Value[] = []
+        if (item.text != "") {
+          content.push(textEntry(item.text))
+        }
+        for (const call of item.calls) {
+          names.set(call.id, call.name)
+          content.push(entry({ type: "tool-call", toolCallId: call.id, toolName: call.name, args: entry(call.args) }))
+        }
+        entries.push(entry({ role: "assistant", content }))
+      }
+      case "tool": {
+        if (!issued.has(item.id)) {
+          entries.push(entry({ role: "assistant", content: [textEntry(orphanText(item.text, item.error))] }))
+        } else if (results.get(item.id) == at) {
+          let result: Map<string, json.Value> = { type: "tool-result", toolName: names.get(item.id) ?? "", toolCallId: item.id, result: item.text }
+          if (item.error) {
+            result.set("isError", true)
+          }
+          entries.push(entry({ role: "tool", id: item.id, content: [entry(result)] }))
+        }
+      }
+    }
+  }
+  return entries
+}
+
+function store(mut blobs: Map<string, string>, data: string): string {
+  const id = digest(data)
+  blobs.set(hexOf(id), data)
+  return id
+}
+
+function turnsOf(history: Item[], results: Map<string, int>, issued: Set<string>, mut blobs: Map<string, string>): string[] uses random {
+  let turns: string[] = []
+  let at = 0
+  while (at < history.length) {
+    const opening = history[at]
+    at += 1
+    if (opening.role != "user" || (opening.text.trim() == "" && opening.images.length == 0)) {
+      continue
+    }
+    const userId = store(blobs, userMessage(opening.text, opening.images, steadyUuid(`u:${turns.length}:${opening.text}`)))
+    let steps: string[] = []
+    while (at < history.length && history[at].role != "user") {
+      const item = history[at]
+      at += 1
+      switch (item.role) {
+        case "tool":
+          if (!issued.has(item.id)) {
+            steps.push(store(blobs, cursorProto.message(1, cursorProto.text(1, orphanText(item.text, item.error)))))
+          }
+        case "assistant":
+          if (item.text != "") {
+            steps.push(store(blobs, cursorProto.message(1, cursorProto.text(1, item.text))))
+          }
+          for (const call of item.calls) {
+            steps.push(store(blobs, toolStep(call, resultOf(history, results, call.id))))
+          }
+      }
+    }
+    turns.push(store(blobs, cursorProto.message(1, cursorProto.join([cursorProto.bytes(1, userId), ...steps.map(step => cursorProto.bytes(2, step))]))))
+  }
+  return turns
+}
+
+function toolDefinition(tool: json.Value): string {
+  const fn = wirecore.at(tool, "function")
+  const schema = wirecore.at(fn, "parameters")
+  const shaped: json.Value = objectOf(schema) != null ? schema : entry({ type: "object", properties: entry(new Map()), required: [] })
+  const name = wirecore.text(fn, "name")
+  return cursorProto.join([cursorProto.text(1, name), cursorProto.text(2, wirecore.text(fn, "description")), cursorProto.bytes(3, cursorProto.encodeValue(shaped)), cursorProto.text(4, PROVIDER), cursorProto.text(5, name)])
+}
+
+function sideFields(checkpoint: string): string fails cursorProto.ProtoError {
+  return cursorProto.join(cursorProto.fields(checkpoint).filter(field => !REBUILT.includes(field.no)).map(field => cursorProto.raw(field)))
+}
+
+function runRequest(chat: json.Value, failed: Set<string>, routed: Routed, kept: Kept | null): Built uses random fails Refused | cursorProto.ProtoError {
+  const sorted = itemsOf(wirecore.list(chat, "messages"), failed)
+  const systems = sorted.systems
+  const items = sorted.items
+  let blobs: Map<string, string> = new Map()
+  const head = hexOf(digest(systems.join("\u{0}")))
+  const last = items.at(-1)
+  const active = last != null && last.role == "user" ? last : null
+  const history = active == null ? items : items.slice(0, items.length - 1)
+  let results: Map<string, int> = new Map()
+  let issued: Set<string> = new Set()
+  for (let at = 0; at < history.length; at += 1) {
+    const item = history[at]
+    switch (item.role) {
+      case "tool":
+        results.set(item.id, at)
+      case "assistant":
+        for (const call of item.calls) {
+          issued.add(call.id)
+        }
+    }
+  }
+  let root: string[] = []
+  for (const content of systems.length > 0 ? systems : [NO_SYSTEM]) {
+    root.push(store(blobs, json.stringify(entry({ role: "system", content }))))
+  }
+  let entries = rootEntries(history, results, issued)
+  if (entries.length > 0 && systems.length > 0) {
+    entries = [entry({ role: "user", content: `<rules>\n${systems.join("\n\n")}\n</rules>` }), ...entries]
+  }
+  for (const each of entries) {
+    root.push(store(blobs, json.stringify(each)))
+  }
+  const turns = turnsOf(history, results, issued, blobs)
+  const resumed = kept != null && kept.head == head
+  let side = ""
+  if (kept != null && resumed) {
+    for (const [id, data] of kept.blobs) {
+      if (!blobs.has(id)) {
+        blobs.set(id, data)
+      }
+    }
+    side = sideFields(kept.checkpoint)
+  }
+  const state = cursorProto.join([side, ...root.map(id => cursorProto.bytes(1, id)), ...turns.map(id => cursorProto.bytes(8, id))])
+  const action = active == null || active.role != "user" ? cursorProto.message(2, "") : cursorProto.message(1, cursorProto.message(1, userMessage(active.text, active.images, uuid.randomUUID())))
+  const details = cursorProto.join([cursorProto.text(1, routed.id), cursorProto.text(3, routed.id), cursorProto.text(4, routed.name), cursorProto.flag(7, routed.maxMode)])
+  const requested = cursorProto.join([cursorProto.text(1, routed.id), cursorProto.flag(2, routed.maxMode)])
+  const run = cursorProto.join([cursorProto.message(1, state), cursorProto.message(2, action), cursorProto.message(3, details), cursorProto.text(5, routed.conversationId), cursorProto.message(9, requested)])
+  let context: string[] = []
+  for (let index = 0; index < systems.length; index += 1) {
+    context.push(cursorProto.message(2, cursorProto.join([cursorProto.text(1, `/mercury/system-prompt/${index}.mdc`), cursorProto.text(2, systems[index]), cursorProto.message(3, cursorProto.message(1, "")), cursorProto.uint(4, RULE_FROM_USER)])))
+  }
+  for (const tool of wirecore.list(chat, "tools")) {
+    context.push(cursorProto.message(7, toolDefinition(tool)))
+  }
+  return { request: cursorProto.message(1, run), context: cursorProto.join(context), blobs, head, resumed }
+}
+
+function conversationKey(chat: json.Value, openingId: string): string {
+  const first = wirecore.list(chat, "messages").find(entry => objectOf(entry) != null && !(objectOf(entry)?.has("tools") ?? false) && wirecore.text(entry, "role") == "user")
+  return steadyUuid(`${openingId}\u{0}${first != null ? json.stringify(wirecore.at(first, "content")) : ""}`)
+}
