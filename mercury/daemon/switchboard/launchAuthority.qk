@@ -1,0 +1,36 @@
+type LaunchPosture = "attached-or-plain" | "focused" | "tagged-background" | "background-by-setting"
+
+type LaunchAuthority =
+  | { kind: "allowed", posture: LaunchPosture }
+  | { kind: "refused", reason: string, cause: "session-switch" | "backgrounded" }
+
+function evaluateLaunchAuthority(kind: spawnSwitches.SpawnSwitchKind): LaunchAuthority uses files, shell, random, clock, screen {
+  const sessionSwitch = spawnSwitches.spawnSwitch(kind)
+  if (!sessionSwitch.on) {
+    return { kind: "refused", reason: spawnSwitches.spawnSwitchOffReceipt(kind), cause: "session-switch" }
+  }
+  if (flagRegistry.flagEnv("MERCURY_CONCOURSE_WORKER") != "1") {
+    return { kind: "allowed", posture: "attached-or-plain" }
+  }
+  const sessionId = processState.getSessionId()
+  try {
+    for (const [_, rec] of concourseStore.readSessionWorkers()) {
+      if (rec.sessionId != sessionId || rec.endedAt != null) {
+        continue
+      }
+      if (concourseFocus.terminalsFocusing(rec).length > 0) {
+        return { kind: "allowed", posture: "focused" }
+      }
+      if (rec.workflowsAllowed == true) {
+        return { kind: "allowed", posture: "tagged-background" }
+      }
+      break
+    }
+  } catch (e: concourseStore.RecordsUnread) {
+    debugLog.logForDebugging(`[launch-authority] the session records could not be read: ${e.words}`, "debug")
+  }
+  if (backgroundLaunch.backgroundSessionsLaunchCrewmates()) {
+    return { kind: "allowed", posture: "background-by-setting" }
+  }
+  return { kind: "refused", reason: prompts.backgroundedLaunchRefusal(kind, backgroundLaunch.BACKGROUND_LAUNCH_LABEL), cause: "backgrounded" }
+}

@@ -1,0 +1,101 @@
+const RUNNER_ARGV_TOKEN_MAX = 8192
+
+const RUNNER_OPTION_ONE = ["--brief", "--brief-file", "--brief-add", "--brief-add-file", "--reasoning-mode", "--agent", "--agent-defs", "--config", "--config-layers", "--backup-model", "--extension", "--meter-tag", "--log-file"]
+
+const RUNNER_OPTION_NONE = ["--default-brief", "--only-mcp", "--lean", "--code-mode", "--no-commands"]
+
+const RUNNER_OPTION_MANY = ["--allowed-tools", "--block-tools", "--toolset", "--mcp", "--provider-preview"]
+
+function arityOf(flag: string): string | null {
+  if (RUNNER_OPTION_ONE.includes(flag)) {
+    return "1"
+  }
+  if (RUNNER_OPTION_NONE.includes(flag)) {
+    return "0"
+  }
+  if (RUNNER_OPTION_MANY.includes(flag)) {
+    return "many"
+  }
+  return null
+}
+
+function flagOf(token: string): string {
+  const eq = token.indexOf("=")
+  return eq == -1 ? token : token.slice(0, eq)
+}
+
+function runnerArgvFromBoot(argv: string[]): string[] {
+  let out: string[] = []
+  let i = 0
+  while (i < argv.length) {
+    const token = argv[i]
+    const arity = arityOf(flagOf(token))
+    if (arity == null) {
+      i += 1
+      continue
+    }
+    out.push(token)
+    if (token.indexOf("=") != -1 || arity == "0") {
+      i += 1
+      continue
+    }
+    if (arity == "1") {
+      if (i + 1 < argv.length) {
+        out.push(argv[i + 1])
+        i += 1
+      }
+      i += 1
+      continue
+    }
+    while (i + 1 < argv.length && !argv[i + 1].startsWith("-")) {
+      out.push(argv[i + 1])
+      i += 1
+    }
+    i += 1
+  }
+  return out
+}
+
+function refuseRunnerArgv(argv: json.Value): string | null {
+  if (argv == null || argv.kind != "list") {
+    return "runnerArgv must be a list of tokens"
+  }
+  if (argv.list.length > 64) {
+    return "runnerArgv carries more than 64 tokens"
+  }
+  let tokens: string[] = []
+  for (const token of argv.list) {
+    if (token == null || token.kind != "string" || token.string.length == 0) {
+      return "runnerArgv tokens must be non-empty strings"
+    }
+    if (token.string.length > RUNNER_ARGV_TOKEN_MAX) {
+      return `a runnerArgv token exceeds ${RUNNER_ARGV_TOKEN_MAX} characters`
+    }
+    tokens.push(token.string)
+  }
+  let i = 0
+  while (i < tokens.length) {
+    const token = tokens[i]
+    const flag = flagOf(token)
+    const arity = arityOf(flag)
+    if (arity == null) {
+      return `'${flag}' is not a runner option`
+    }
+    if (token.indexOf("=") != -1 || arity == "0") {
+      i += 1
+      continue
+    }
+    if (arity == "1") {
+      if (i + 1 >= tokens.length) {
+        return `'${flag}' needs a value`
+      }
+      i += 2
+      continue
+    }
+    while (i + 1 < tokens.length && !tokens[i + 1].startsWith("-")) {
+      i += 1
+    }
+    i += 1
+  }
+  return null
+}
