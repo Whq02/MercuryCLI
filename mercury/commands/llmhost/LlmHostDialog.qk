@@ -382,33 +382,112 @@ function hostMeter(host: llmHost.LlmHostHost, now: int): string {
   return `$${spendSpelling.fixed(host.price, 2)}/hr \u{b7} ${textFormat.formatDuration(elapsed, false)} elapsed \u{b7} ~$${spendSpelling.fixed(host.price * hours, 2)} so far + storage`
 }
 
-function rowWindow(total: int, cursor: int, room: int): int[] {
-  if (total <= room) {
-    return [0, total]
-  }
-  const start = max(0, min(cursor - room / 2, total - room))
-  return [start, start + room]
+type Layout = {
+  rows: llmHost.LlmHostRow[],
+  cursor: int | null,
+  rowLines: string[][],
+  dividers: (string | null)[],
+  details: int,
+  detailLines: string[],
+  detailMarker: bool,
+  detailOffset: int,
+  detailsFit: bool,
+  history: string[],
+  hostLines: string[],
+  window: paneWindow.PaneWindow,
+  choicesPage: bool,
+  scrollDetails: bool,
+  maxDetailOffset: int,
+  detailPage: int,
+  maxLogOffset: int,
+  historyBudget: int
 }
 
-function hintOf(view: DialogState, rows: llmHost.LlmHostRow[], paged: bool): string {
+function plainLines(text: string, width: int): string[] {
+  return BootHealthScreen.wrapPlain(text, width)
+}
+
+function rowText(text: string, width: int, wide: bool): string[] {
+  return wide ? wrapped(text, width) : plainLines(text, width)
+}
+
+function dividerOf(question: llmHost.LlmHostQuestion | null, row: llmHost.LlmHostRow): string | null {
+  return question != null && question.step.startsWith("door-") && row.label.startsWith("\u{2500}") ? row.label.split("\n")[0] : null
+}
+
+function layoutOf(view: DialogState, geometry: settingsPopup.SettingsPopupGeometry, now: int): Layout {
+  const width = max(1, geometry.inner)
+  const budget = max(1, geometry.rowBudget)
+  const question = view.question
+  const result = view.result
+  const full = question?.fullDetails ?? false
+  const compact = budget < 10 && !full
+  const rows = visibleRows(question, view.query)
+  const chosenAt = rows.findIndex(row => row.value == view.chosen)
+  const cursor = chosenAt < 0 ? null : chosenAt
+  const note = question?.search?.note ?? ""
+  const searchLines = question?.search != null ? 1 + (note != "" ? 1 : 0) : 0
+  const wide = question != null && (question.step.startsWith("door-") || question.step == "pod-logs")
+  const nothing: string[] = []
+  const baseDetails = question == null ? nothing : [...rowText(question.found, width, wide), ...rowText(question.willRun, width, wide)].filter(line => line != "")
+  const disclosure = question == null || question.step != "rent-confirm" ? nothing : (question.lines ?? []).flatMap(text => plainLines(text, width))
+  const host = view.host
+  const hostLines = host == null || compact || (result != null && host.status == "TERMINATED") ? nothing : [...plainLines(hostMeter(host, now), width), ...(host.step != null && host.status != "TERMINATED" ? plainLines(host.step ?? "", width) : nothing)].filter(line => line != "")
+  const sectioned = question?.search != null && view.query != ""
+  let dividers: (string | null)[] = []
+  let rowLines: string[][] = []
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i]
+    const labelDivider = dividerOf(question, row)
+    const section = row.section
+    const divider = sectioned && section != null && (i == 0 || rows[i - 1].section != section) ? section : labelDivider
+    dividers.push(divider)
+    const label = labelDivider != null && divider == labelDivider ? row.label.slice(labelDivider.length + 1) : row.label
+    const head = divider != null ? [divider] : nothing
+    rowLines.push([...head, ...(compact ? [wrap.clip(label, max(1, width - 3), "\u{2026}")] : rowText(label, max(1, width - 3), wide))])
+  }
+  const rowsHeight = rowLines.reduce((sum, lines) => sum + lines.length, 0)
+  const minimumChoices = question != null && question.rows != null ? min(8, min(rowsHeight, max(1, budget - hostLines.length - searchLines - (compact ? 1 : 3) - min(2, baseDetails.length)))) : question != null ? 1 : 3
+  const allDetails = question != null && question.step == "rent-confirm" ? [...rowText(question.found, width, wide), ...disclosure, ...rowText(question.willRun, width, wide)].filter(line => line != "") : baseDetails
+  const detailRoom = max(0, budget - hostLines.length - searchLines - (question != null && !compact ? 1 : 0) - minimumChoices - (compact ? 0 : 2))
+  const scrollDetails = !full && allDetails.length > detailRoom
+  const detailMarker = scrollDetails && detailRoom > 1
+  const detailPage = scrollDetails ? max(0, detailRoom - (detailMarker ? 1 : 0)) : allDetails.length
+  const maxDetailOffset = scrollDetails ? max(0, allDetails.length - detailPage) : 0
+  const detailOffset = question?.tail == true ? maxDetailOffset - min(view.logOffset, maxDetailOffset) : min(view.logOffset, maxDetailOffset)
+  const detailLines = scrollDetails ? allDetails.slice(detailOffset, detailOffset + detailPage) : allDetails
+  const fixed = detailLines.length + hostLines.length + searchLines + (question != null && !compact ? 1 : 0) + (detailMarker ? 1 : 0)
+  const detailsFit = !full || (!compact && budget >= fixed + rowsHeight)
+  const step = question?.step ?? ""
+  const allHistory = compact || scrollDetails || step == "rent-confirm" || step.startsWith("tune-") ? nothing : view.history.filter(row => result == null || row.words != result.words).flatMap(row => plainLines(row.words, width))
+  const historyBudget = max(0, budget - fixed - minimumChoices - 2)
+  const maxLogOffset = max(0, allHistory.length - historyBudget)
+  const logEnd = max(historyBudget, allHistory.length - min(view.logOffset, maxLogOffset))
+  const history = historyBudget > 0 ? allHistory.slice(max(0, logEnd - historyBudget), logEnd) : nothing
+  const choiceBudget = max(1, budget - fixed - history.length)
+  const window = paneWindow.fitMeasuredWindow(rows.length, choiceBudget, span => paneWindow.paneWindow(rows.length, cursor ?? 0, span), win => rowLines.slice(win.start, win.end).reduce((sum, lines) => sum + lines.length, 0))
+  const choicesPage = question != null && question.rows != null && detailsFit && !scrollDetails && window.end - window.start < rows.length
+  return { rows, cursor, rowLines, dividers, details: allDetails.length, detailLines, detailMarker, detailOffset, detailsFit, history, hostLines, window, choicesPage, scrollDetails, maxDetailOffset, detailPage, maxLogOffset, historyBudget }
+}
+
+function hintOf(view: DialogState, shape: Layout): string {
   const question = view.question
   const exit = exitWords(view.host)
-  if (question == null) {
-    return exit
-  }
-  if (question.list != null) {
+  if (question != null && question.list != null) {
     return view.legend
   }
-  const keyActions = question.search == null && rows.length > 0 ? question.keys ?? [] : []
-  const typedCard = question.rows == null
-  let hint = rows.length > 0 ? `\u{2191}\u{2193} choose \u{b7} ${paged ? "pgup/pgdn page \u{b7} " : ""}\u{21b5} continue \u{b7} ` : typedCard ? "\u{21b5} continue \u{b7} " : ""
+  const keyActions = question != null && question.rows != null && question.search == null ? question.keys ?? [] : []
+  const typedCard = question != null && question.rows == null && question.step != "huggingface-login"
+  const listed = (question?.rows ?? []).length > 0
+  let hint = listed ? `\u{2191}\u{2193} choose \u{b7} ${shape.choicesPage ? `${popupList.POPUP_PAGE_HINT} \u{b7} ` : ""}\u{21b5} continue \u{b7} ` : typedCard ? "\u{21b5} continue \u{b7} " : ""
   for (const action of keyActions) {
     hint += `${action.key} ${action.label ?? action.value} \u{b7} `
   }
-  if (question.search != null) {
+  if (question?.search != null) {
     hint += "type to search \u{b7} "
   }
-  return hint + (question.search != null && view.query != "" ? "esc clears the search" : exit)
+  hint += question?.search != null && view.query != "" ? "esc clears the search" : exit
+  return hint + (shape.scrollDetails ? " \u{b7} pgup/pgdn details" : !shape.choicesPage && shape.maxLogOffset > 0 && shape.historyBudget > 0 ? " \u{b7} pgup/pgdn log" : "")
 }
 
 function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settingsPopup.Body {
@@ -422,68 +501,65 @@ function body(geometry: settingsPopup.SettingsPopupGeometry, now: int): settings
   const budget = max(1, geometry.rowBudget)
   const question = view.question
   const result = view.result
-  const rows = visibleRows(question, view.query)
-  const chosenAt = rows.findIndex(row => row.value == view.chosen)
-  const cursor = chosenAt < 0 ? 0 : chosenAt
-  const compact = budget < 10 && !(question?.fullDetails ?? false)
-  const nothing: string[] = []
-  const details = question == null ? nothing : [...wrapped(question.found, width), ...wrapped(question.willRun, width)]
-  const host = view.host
-  const hostLines = host == null || compact || (result != null && host.status == "TERMINATED") ? nothing : [...wrapped(hostMeter(host, now), width), ...(host.step != null && host.status != "TERMINATED" ? wrapped(host.step ?? "", width) : [])]
-  const searchLines = question?.search != null ? 1 : 0
-  let rowLines: string[][] = []
-  for (let i = 0; i < rows.length; i += 1) {
-    const mark = i == cursor ? "\u{203a} " : "  "
-    const parts = compact ? [wrap.clip(rows[i].label, max(1, width - 3), "\u{2026}")] : wrapped(rows[i].label, max(1, width - 3))
-    rowLines.push(parts.map((part, index) => index == 0 ? mark + part : `  ${part}`))
-  }
-  const fixed = details.length + hostLines.length + searchLines + (question != null && !compact ? 1 : 0)
-  const minimumChoices = question != null && question.rows != null ? min(8, max(1, rows.length)) : question != null ? 1 : 3
-  const allHistory = compact ? nothing : view.history.filter(row => result == null || row.words != result.words).flatMap(row => wrapped(row.words, width))
-  const historyBudget = max(0, budget - fixed - minimumChoices - 2)
-  const maxLogOffset = max(0, allHistory.length - historyBudget)
-  const logEnd = max(historyBudget, allHistory.length - min(view.logOffset, maxLogOffset))
-  const shownHistory = historyBudget > 0 ? allHistory.slice(max(0, logEnd - historyBudget), logEnd) : nothing
-  const choiceBudget = max(1, budget - fixed - shownHistory.length)
-  const span = rowWindow(rows.length, cursor, choiceBudget)
+  const shape = layoutOf(view, geometry, now)
   let out: string[] = []
-  for (const line of shownHistory) {
+  for (const line of shape.history) {
     out.push(color.paint(line, tok.textMuted))
   }
   if (question != null) {
-    for (const line of details) {
+    for (const line of shape.detailLines) {
       out.push(color.paint(line, tok.textSecondary))
+    }
+    if (shape.detailMarker) {
+      out.push(color.paint(`Details ${shape.detailOffset + 1}\u{2013}${shape.detailOffset + shape.detailLines.length} of ${shape.details} \u{b7} pgup/pgdn`, tok.textMuted))
+    }
+    if (!shape.detailsFit) {
+      for (const line of wrapped("Enlarge the terminal to see the full setup plan before confirming \u{b7} esc closes", width)) {
+        out.push(color.paint(line, tok.warning))
+      }
     }
     if (question.search != null) {
       out.push(menuFold.MenuFilterLine(true, wrap.clip(view.query, max(1, width - 2), "\u{2026}"), question.search?.placeholder ?? "", tok.accent, tok.textMuted, tok.textPrimary, width, ""))
     }
-    if (question.rows != null) {
-      for (let i = span[0]; i < span[1]; i += 1) {
-        for (const line of rowLines[i]) {
-          out.push(i == cursor ? style.paint(color.paint(line, tok.textPrimary), { ...style.plain(), bold: true }) : color.paint(line, tok.textSecondary))
+    if (shape.detailsFit && question.rows != null) {
+      let lines: string[] = []
+      for (let at = shape.window.start; at < shape.window.end; at += 1) {
+        const first = shape.dividers[at] != null ? 1 : 0
+        const parts = shape.rowLines[at]
+        for (let part = 0; part < parts.length; part += 1) {
+          if (part < first) {
+            lines.push(color.paint(parts[part], shape.dividers[at] == shape.rows[at].section ? tok.textInstruction : tok.textMuted))
+            continue
+          }
+          const chosen = shape.cursor == at
+          const text = `${part == first && chosen ? "\u{203a} " : "  "}${parts[part]}`
+          lines.push(chosen ? style.paint(color.paint(text, tok.textPrimary), { ...style.plain(), bold: true }) : color.paint(text, tok.textSecondary))
         }
       }
-    } else {
+      for (const line of popupList.PopupListViewport(lines, width, shape.window.above, shape.window.below)) {
+        out.push(line)
+      }
+    } else if (shape.detailsFit) {
       const shown = question.secret == true ? repeat("*", view.value.length).join("") : view.value
       out.push(color.paint(wrap.clip(shown, max(1, width - 2), "\u{2026}"), tok.textPrimary) + style.paint(" ", { ...style.plain(), inverse: true }))
     }
     const note = question.search?.note ?? ""
-    if (note != "") {
+    if (note != "" && shape.detailsFit) {
       out.push(color.paint(wrap.clip(note, width, "\u{2026}"), tok.textInstruction))
     }
   } else if (result != null) {
-    const words = wrapped(result.words, width)
-    for (const line of words.slice(0, max(1, budget - shownHistory.length - hostLines.length - 1))) {
+    const words = plainLines(result.words, width)
+    for (const line of words.slice(0, max(1, budget - shape.history.length - shape.hostLines.length - 1))) {
       out.push(style.paint(color.paint(line, result.ok ? tok.success : tok.warning), { ...style.plain(), bold: true }))
     }
   } else {
     out.push(color.paint(view.history.length == 0 ? READING : llmhostWords.word("running"), tok.textMuted))
   }
-  for (const line of hostLines) {
+  for (const line of shape.hostLines) {
     out.push(color.paint(line, tok.warning))
   }
   const line = result != null ? llmhostWords.word("ended") : question?.title ?? (view.history.length == 0 ? READING : llmhostWords.word("running"))
-  return { rows: out, line, hint: hintOf(view, rows, span[1] - span[0] < rows.length) }
+  return { rows: out, line, hint: hintOf(view, shape) }
 }
 
 function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, now: int): settingsPopup.Pressed {
@@ -499,6 +575,10 @@ function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, now
   const typedText = (key.name == "text" && !key.ctrl && !key.alt) || key.name == "paste" ? key.text.split("\n")[0] : ""
   const erase = key.name == "backspace" || key.name == "delete"
   if (key.name == "escape") {
+    if (question?.step == "pod-logs") {
+      answer(null)
+      return { position: 0 }
+    }
     if (question?.search != null && view.query != "") {
       searched("")
       return { position: 0 }
@@ -509,34 +589,54 @@ function press(geometry: settingsPopup.SettingsPopupGeometry, key: keys.Key, now
   if (question == null) {
     return { position: 0 }
   }
-  const rows = visibleRows(question, view.query)
-  const chosenAt = rows.findIndex(row => row.value == view.chosen)
-  if (key.name == "pageup" || key.name == "pagedown") {
-    scrolled(view.logOffset + (key.name == "pageup" ? 1 : -1) * max(1, geometry.rowBudget / 2))
+  const shape = layoutOf(view, geometry, now)
+  const rows = shape.rows
+  const cursor = shape.cursor
+  const keyActions = question.rows != null && question.search == null ? question.keys ?? [] : []
+  const action = typedText.length == 1 ? keyActions.find(row => row.key == typedText) : null
+  if (action != null) {
+    const target = question.step == "door-model" ? rows.find(row => row.value == "bank") : cursor != null ? rows[cursor] : null
+    if (shape.detailsFit && target != null) {
+      answer(`${action.value}:${target.value}`)
+    }
     return { position: 0 }
   }
-  if (question.rows != null) {
-    const keyActions = question.search == null ? question.keys ?? [] : []
-    const action = typedText.length == 1 ? keyActions.find(row => row.key == typedText) : null
-    if (action != null) {
-      const target = question.step == "door-model" ? rows.find(row => row.value == "bank") : chosenAt < 0 ? null : rows[chosenAt]
-      if (target != null) {
-        answer(`${action.value}:${target.value}`)
-      }
+  const paging = key.name == "pageup" || key.name == "pagedown"
+  if (paging && shape.choicesPage) {
+    const target = popupList.popupListMotion(key, cursor ?? 0, rows.length, max(1, shape.window.end - shape.window.start))
+    if (target != null) {
+      choose(rows.at(target)?.value)
+    }
+    return { position: 0 }
+  }
+  if (paging) {
+    const down = key.name == "pagedown"
+    const tail = question.tail == true
+    scrolled(shape.scrollDetails ? max(0, min(shape.maxDetailOffset, view.logOffset + (down != tail ? 1 : -1) * shape.detailPage)) : max(0, min(shape.maxLogOffset, view.logOffset + (down ? -1 : 1) * max(1, shape.historyBudget))))
+    return { position: 0 }
+  }
+  if (question.search != null && question.rows != null) {
+    if (erase) {
+      searched(view.query.slice(0, max(0, view.query.length - 1)))
       return { position: 0 }
     }
-    if (question.search != null && (erase || (typedText != "" && key.name != "enter"))) {
-      searched(erase ? view.query.slice(0, max(0, view.query.length - 1)) : view.query + typedText)
+    if (typedText != "" && key.name != "enter") {
+      searched(view.query + typedText)
+      return { position: 0 }
+    }
+  }
+  if (question.rows != null) {
+    if (!shape.detailsFit) {
       return { position: 0 }
     }
     if (key.name == "up" || key.name == "down") {
       const down = key.name == "down"
-      const next = chosenAt < 0 ? (down ? 0 : rows.length - 1) : max(0, min(rows.length - 1, chosenAt + (down ? 1 : -1)))
+      const next = cursor == null ? (down ? 0 : rows.length - 1) : max(0, min(rows.length - 1, cursor + (down ? 1 : -1)))
       choose(rows.at(next)?.value)
       return { position: 0 }
     }
-    if (key.name == "enter" && chosenAt >= 0) {
-      answer(rows[chosenAt].value)
+    if (key.name == "enter" && cursor != null) {
+      answer(rows[cursor].value)
     }
     return { position: 0 }
   }
