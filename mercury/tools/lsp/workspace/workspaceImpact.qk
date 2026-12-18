@@ -1,0 +1,177 @@
+type Changes = { message: string, root: string, paths: string[], gaps: string[], checked: bool }
+
+type Impact = { result: string, outcome: string, resultCount: int, fileCount: int }
+
+function testLines(found: affected.Affected): string[] {
+  let lines: string[] = []
+  for (const basis of ["symbol", "changed", "imports", "declared", "package"]) {
+    let rows: string[] = []
+    for (const test of found.suggestions) {
+      if (test.basis == basis) {
+        rows.push(test.through.length > 0 ? `${test.path} (${basis == "declared" ? "for" : "through"} ${test.through.join(", ")})` : test.path)
+      }
+    }
+    if (rows.length > 0) {
+      lines.push(`${prompts.impactTestsLabel(basis, testMap.testMapPath())}: ${rows.join(", ")}`)
+    }
+  }
+  return lines
+}
+
+function runFrom(cwd: string, root: string, command: affected.TestCommand): string uses files {
+  const dir = workspaceFiles.relativeKey(cwd, paths.join(filesPath.style(), root, command.cwd))
+  const line = shellQuote.quote(command.argv)
+  return dir != "" ? `(cd -- ${shellQuote.quote([dir])} && ${line})` : line
+}
+
+function transactionChanges(cwd: string): Changes uses files, shell, clock, random, screen fails ideTransaction.TxFault {
+  if (!txAutoCapture.txAutoCaptureEnabled()) {
+    return { message: prompts.IMPACT_TX_DISABLED, root: "", paths: [], gaps: [], checked: false }
+  }
+  const record = txAutoCapture.currentTx(cwd)
+  if (record == null || record.verdict != "open") {
+    return { message: prompts.IMPACT_NO_OPEN_TX, root: "", paths: [], gaps: [], checked: false }
+  }
+  let last = -1
+  for (let i = 0; i < record.steps.length; i += 1) {
+    if (ideTransaction.isCheckStep(record.steps[i])) {
+      last = i
+    }
+  }
+  const changes = record.steps.slice(last + 1).filter(step => step.kind == "apply" && step.outcome == "ok")
+  let gaps: string[] = []
+  const elided = record.elided ?? 0
+  if (last < 0 && elided > 0) {
+    gaps.push(prompts.impactTxStepsDropped(elided))
+  }
+  const missing = changes.filter(step => (step.paths ?? []).length == 0).length
+  if (missing > 0) {
+    gaps.push(prompts.impactTxNoPaths(missing))
+  }
+  let found: string[] = []
+  for (const step of changes) {
+    found = found.concat(step.paths ?? [])
+  }
+  return { message: "", root: ideTransaction.resolveRoot(cwd), paths: importReach.unique(found), gaps, checked: last >= 0 }
+}
+
+function projectImpact(mut w: lspServerManager.World, input: lspSchemas.Input, explicit: string[], cwd: string, seat: string): Impact uses files, shell, network, clock, random, screen fails ideTransaction.TxFault {
+  const style = filesPath.style()
+  let scope = workspaceScope.scopeFor(seat, explicit)
+  let changes: Changes | null = null
+  if (explicit.length == 0) {
+    const recorded = transactionChanges(cwd)
+    if (recorded.message != "") {
+      return { result: prompts.impactNoChanges(recorded.message), outcome: "no-change", resultCount: 0, fileCount: 0 }
+    }
+    changes = recorded
+  }
+  const repo = changes != null ? changes.root : gitRoot.findGitRoot(cwd)
+  const root = repo != null && repo != "" && workspaceScope.allowed(scope, repo) ? repo : cwd
+  let investigated: string[] = []
+  if (changes != null) {
+    for (const path of changes.paths) {
+      if (path == "" || paths.isAbsolute(style, path) || filesPath.controlCharacterPathRefusal(path) != null) {
+        continue
+      }
+      const file = paths.join(style, changes.root, path)
+      if (workspaceFiles.inside(root, file) && workspaceScope.allowed(scope, file)) {
+        investigated.push(file)
+      }
+    }
+  } else {
+    investigated = explicit
+  }
+  const total = changes != null ? changes.paths.length : investigated.length
+  let gaps: string[] = changes != null ? changes.gaps.slice() : []
+  function addGap(line: string) {
+    if (!gaps.includes(line)) {
+      gaps.push(line)
+    }
+  }
+  if (total > investigated.length) {
+    addGap(prompts.impactRecordedOutside(total - investigated.length))
+  }
+  if (investigated.length == 0) {
+    const result = gaps.length > 0 ? prompts.impactPartialNoneRead(total, gaps.join("; ")) : changes != null && changes.checked ? prompts.IMPACT_NO_CHANGES_SINCE_CHECK : prompts.IMPACT_NO_CHANGES_RECORDED
+    return { result, outcome: gaps.length > 0 ? "indeterminate" : "no-change", resultCount: 0, fileCount: 0 }
+  }
+  const display = (file: string): string => {
+    const key = workspaceFiles.relativeKey(root, file)
+    return key != "" ? key : "."
+  }
+  const map = testMap.declaredTests(root, investigated, scope)
+  const graph = workspaceGraph.readGraph(root, investigated.concat(map.files.keys()), scope)
+  const line = input.line ?? 0
+  const character = input.character ?? 0
+  const position: semanticReach.Position | null = line != 0 && character != 0 ? { line: line - 1, character: character - 1 } : null
+  let semantic = semanticReach.semanticReach(w, graph, investigated, position, scope)
+  const uses = semantic.uses.values()
+  const used = importReach.unique(uses.map(row => row.file))
+  const found = affected.selectAffected(graph, investigated, used, scope, map)
+  let owners: int[] = []
+  for (const unit of workspaceGraph.ownersOfAll(graph, investigated)) {
+    if (!owners.includes(unit)) {
+      owners.push(unit)
+    }
+  }
+  const dependent = workspaceGraph.dependants(graph, owners).filter(unit => !owners.includes(unit))
+  const page = semanticReach.page(w, semantic, input.limit ?? 100)
+  for (const gap of page.gaps.concat(found.limitations)) {
+    addGap(gap)
+  }
+  const witnessed = workspaceGraph.ownersOfAll(graph, used)
+  const unread = dependent.filter(unit => !witnessed.includes(unit)).map(unit => graph.units[unit].name).sorted()
+  if (unread.length > 0) {
+    addGap(prompts.impactDependenciesOnly(unread.join(", ")))
+  }
+  if (repo != null && repo != "" && repo != root) {
+    addGap(prompts.IMPACT_REPOSITORY_OUTSIDE)
+  }
+  let byPackage: Map<string, string[]> = new Map()
+  for (const row of page.shown) {
+    const named = workspaceGraph.owners(graph, row.file).map(unit => graph.units[unit].name).join(", ")
+    const owner = named != "" ? named : prompts.IMPACT_OTHER_FILES
+    let rows = byPackage.get(owner) ?? []
+    const topLevel = row.caller != "" && row.caller.split("\\").join("/") == row.file.split("\\").join("/")
+    const caller = topLevel ? "top level" : row.caller
+    rows.push(`  ${caller != "" ? `caller ${caller}` : "use"} \u{2014} ${display(row.file)}:${row.line}:${row.character}`)
+    byPackage.set(owner, rows)
+  }
+  const chunks = semantic.chunks
+  const programs = page.projects.length > 0 ? prompts.impactProgramsRead(page.projects.length - semantic.unread, semantic.unread) : ""
+  const count = prompts.impactReportCount(semantic.checked, total, programs)
+  const planned = chunks.reused + chunks.read + chunks.left + chunks.earlier
+  let lines = [prompts.impactSummary(gaps.length > 0, count, semantic.symbols, uses.length, dependent.length, unread.length, found.tests.length)]
+  if (planned + chunks.capped > 0) {
+    lines.push(prompts.impactEvidenceLine(planned, chunks.reused, chunks.read, chunks.left, page.continuing, chunks.earlier, chunks.capped))
+  }
+  if (changes != null) {
+    lines.push(changes.checked ? prompts.IMPACT_TX_SINCE_CHECK : prompts.IMPACT_TX_BEFORE_CHECK)
+  }
+  const ownerNames = owners.map(unit => graph.units[unit].name).join(", ")
+  const dependentNames = dependent.map(unit => graph.units[unit].name).sorted().join(", ")
+  lines.push(`Sources: ${investigated.map(display).join(", ")}`)
+  lines.push(`Owners: ${ownerNames != "" ? ownerNames : "unknown"}`)
+  lines.push(`Dependent packages (transitive): ${dependentNames != "" ? dependentNames : "none found"}`)
+  for (const [name, rows] of byPackage) {
+    lines.push(`${name}:`)
+    lines = lines.concat(rows)
+  }
+  if (page.projects.length > 0) {
+    lines.push("Dependent programs:")
+    lines = lines.concat(page.projects.map(row => `  ${row}`))
+  }
+  lines = lines.concat(testLines(found))
+  if (found.commands.length > 0) {
+    lines.push(prompts.IMPACT_SUGGESTED_COMMANDS)
+    for (const command of found.commands) {
+      lines.push(`  ${runFrom(cwd, root, command)}`)
+    }
+  }
+  if (gaps.length > 0) {
+    lines.push("Limits:")
+    lines = lines.concat(gaps.map(gap => `  ${gap}`))
+  }
+  return { result: lines.join("\n"), resultCount: uses.length, fileCount: used.length, outcome: gaps.length > 0 ? "indeterminate" : "succeeded" }
+}

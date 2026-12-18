@@ -66,7 +66,12 @@ function serve(mut w: lspServerManager.World, owner: string, body: string): stri
   let ran = plain(new Map())
   let effectOperation = readOp
   if (letter.tool == "LspRead" && readOp == "impact") {
-    ran.output = failed(readOp, prompts.lspNotBuiltYet(readOp, "tools/lsp/workspace/impact"), own.filePath ?? "")
+    try {
+      const impact = workspaceImpact.projectImpact(w, own, lspTools.callTargets(own, letter.seat), letter.cwd, letter.seat)
+      ran.output = settled(readOp, impact.result, own.filePath ?? "", impact.outcome, impact.resultCount, impact.fileCount)
+    } catch (e: ideTransaction.TxFault) {
+      ran.output = failed(readOp, e.message, own.filePath ?? "")
+    }
   } else {
     const operation = metaLsp.lspEngineOperation(letter.tool, own.operation ?? "", own.paths, own.line, own.organizeImports)
     let engineInput = own

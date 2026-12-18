@@ -4259,3 +4259,23 @@ const IMPACT_REPEAT_MAY_NOT_ADVANCE = "a repeat may not advance; narrow the requ
 function impactChunksLeft(count: int, symbols: int, programs: int, next: string): string { return `${count} chunk(s) not read yet: one call reads up to ${symbols} symbols and ${programs} dependent programs in 20 s; ${next}` }
 function impactShownEarlier(count: int): string { return `${count} location(s) shown by an earlier call of this request are not repeated` }
 function impactMoreLocations(count: int, next: string): string { return `${count} more locations not shown; ${next}` }
+function impactTestsLabel(basis: string, map: string): string { return match (basis) { "symbol" => "Tests with symbol uses", "changed" => "Changed tests", "imports" => "Tests that import the change", "declared" => `Tests ${map} declares`, _ => "Tests selected by package" } }
+const IMPACT_TX_DISABLED = "Transaction recording is disabled."
+const IMPACT_NO_OPEN_TX = "No open transaction at this project root."
+function impactTxStepsDropped(count: int): string { return `${count} earlier transaction step(s) were dropped` }
+function impactTxNoPaths(count: int): string { return `${count} change(s) have no recorded paths` }
+function impactNoChanges(message: string): string { return `${message} Give filePath or paths to inspect specific files.` }
+function impactRecordedOutside(count: int): string { return `${count} recorded path(s) outside the readable workspace omitted` }
+function impactPartialNoneRead(total: int, gaps: string): string { return `Partial: 0 of ${total} recorded path(s) read. ${gaps}. Give explicit paths.` }
+const IMPACT_NO_CHANGES_SINCE_CHECK = "No changes recorded since the last check in the open transaction."
+const IMPACT_NO_CHANGES_RECORDED = "No changes recorded in the open transaction."
+function impactDependenciesOnly(list: string): string { return `Dependencies only (not read): ${list}` }
+const IMPACT_REPOSITORY_OUTSIDE = "the repository root is outside the readable workspace; only the current directory was searched"
+const IMPACT_OTHER_FILES = "other workspace files"
+function impactProgramsRead(read: int, unread: int): string { return `; ${read} dependent program(s) read, ${unread} not read in full` }
+function impactReportCount(checked: int, total: int, programs: string): string { return `${checked} of ${total} file(s) returned reference reports, ${total - checked} not answered${programs}` }
+function impactSummary(partial: bool, count: string, symbols: int, locations: int, dependents: int, unread: int, tests: int): string { return `${partial ? "Partial: " : ""}${count}; ${symbols} symbol(s), ${locations} location(s), ${dependents} dependent package(s), ${unread} not read, ${tests} test file(s).` }
+function impactEvidenceLine(planned: int, reused: int, read: int, left: int, continuing: bool, earlier: int, capped: int): string { return `Evidence: ${planned} chunk(s): ${reused} reused, ${read} read now${left > 0 ? `, ${left} ${continuing ? "left for a repeat" : "not read"}` : ""}${earlier > 0 ? `, ${earlier} shown by an earlier call` : ""}${capped > 0 ? `, ${capped} past the cap` : ""}.` }
+const IMPACT_TX_SINCE_CHECK = "Transaction changes since the last check:"
+const IMPACT_TX_BEFORE_CHECK = "Transaction changes before the first check:"
+const IMPACT_SUGGESTED_COMMANDS = "Suggested commands (not run; Cargo and Go select packages):"
