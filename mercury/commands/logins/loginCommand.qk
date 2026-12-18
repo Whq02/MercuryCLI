@@ -75,6 +75,24 @@ function storing(name: string, key: string, plan: string): int uses files, shell
   return outcome.ok ? 0 : 1
 }
 
+door function addingRun(next: string): int uses files, shell, screen, network, random, clock, secrets {
+  return jobs.kept(spawn adding(next))
+}
+
+function adding(first: string): int uses files, shell, screen, network, random, clock, secrets {
+  let next = first
+  let move = compatCardWords.addEndpointRun(SignInFlow.addShot(), next)
+  while (true) {
+    SignInFlow.addMoved(move)
+    chat.repaint(clock.now())
+    if (move.next == "") {
+      return move.done != "" && move.ok ? 0 : 1
+    }
+    next = move.next
+    move = compatCardWords.addEndpointRun(move.state, next)
+  }
+}
+
 function signingIn(id: string, name: string, first: string, plan: string): int uses files, shell, screen, network, random, clock, secrets {
   if (first == "slot") {
     const status = slotRun.cardRun(name.startsWith("compat/") ? name.slice(7) : name.startsWith("sign-in/") ? name.slice(8) : name)
@@ -121,6 +139,14 @@ function call(args: string, mut chatting: chat.Chatting, command: commands.Comma
       const status = signin.keep(want.id, want.key)
       SignInFlow.settled(status != 0 ? "" : want.id == "openai" ? OPENAI_KEY_RECEIPT : loginSuccessReceipt(""))
       SignInFlow.ended(status, states(), slots())
+    } else if (want.way == "add") {
+      const move = compatCardWords.addEndpointSubmit(SignInFlow.addShot(), want.key)
+      SignInFlow.addMoved(move)
+      if (move.next != "") {
+        addingRun(move.next)
+      }
+    } else if (want.way == "add-run") {
+      addingRun("write")
     } else if (want.way == "switch" && want.id == "gemini") {
       SignInFlow.stored(geminiLogin.activateGeminiSource(want.plan == "key" ? "api-key" : want.plan == "google" ? "oauth" : want.plan), states(), slots())
       legs()

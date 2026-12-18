@@ -495,3 +495,5 @@ src/models/sign-in/slot/kiro/addresses.ts -> mercury/models/sign-in/slot/kiro/ki
 src/models/sign-in/slot/kiro/identity.ts -> mercury/models/sign-in/slot/kiro/kiroIdentity.qk
 src/models/sign-in/slot/kiro/management.ts -> mercury/models/sign-in/slot/kiro/kiroManagement.qk
 src/models/sign-in/slot/all.ts -> mercury/models/sign-in/slot/slotRoster.qk (each sign-in's flows by id, apart from signInList's data so the families and wires that read the list carry no flow)
+src/models/sign-in/flow-cards/compatCardWords.ts -> mercury/models/sign-in/flow-cards/compatCardWords.qk (adding an endpoint; the key host card's address legs and the endpoint remove rows wait)
+src/models/sign-in/flow-cards/CompatAddConnect.tsx -> mercury/models/sign-in/flow-cards/SignInFlow.qk (folded: the add level; the first screen's Logins still names it waiting)
