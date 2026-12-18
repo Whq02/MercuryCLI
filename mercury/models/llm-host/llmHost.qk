@@ -12,7 +12,7 @@ type LlmHostKey = { key: string, value: string, label?: string }
 
 type LlmHostSearch = { placeholder: string, query: string, note?: string }
 
-type LlmHostQuestion = { step: string, title: string, found: string, willRun: string, lines?: string[], rows?: LlmHostRow[], keys?: LlmHostKey[], initial?: string, secret?: bool, fullDetails?: bool, tail?: bool, search?: LlmHostSearch, list?: LlmHostList }
+type LlmHostQuestion = { step: string, title: string, found: string, willRun: string, lines?: string[], rows?: LlmHostRow[], keys?: LlmHostKey[], initial?: string, secret?: bool, fullDetails?: bool, tail?: bool, search?: LlmHostSearch, list?: LlmHostList, wake?: int }
 
 type LlmHostHost = { id: string, price: float, startedAt: string, status: string, step?: string, canResume?: bool, resumeLabel?: string, canTune?: bool, managed?: bool, stateWords?: string }
 
@@ -27,6 +27,18 @@ type LlmHostEmit = (event: LlmHostEvent) => void uses clock, screen
 type LlmHostRoad = (ask: LlmHostAsk, emit: LlmHostEmit) => LlmHostResult uses files, shell, network, clock, random, screen, secrets
 
 failure HostRefused { message: string }
+
+const WOKEN = "\u{0}woken"
+
+let wakes = 0
+
+door function bump() {
+  wakes += 1
+}
+
+door function wakeCount(): int {
+  return wakes
+}
 
 function w(key: string): string {
   return llmhostWords.word(key)

@@ -1,0 +1,272 @@
+type ReadFailure = { credential: string, detail: string, parked: bool, status: int | null }
+
+type Picked = { title: string, words: string }
+
+let failures: Map<string, ReadFailure> = new Map()
+
+door function failureOf(key: string, credential: string): ReadFailure | null {
+  const held = failures.get(key)
+  return held != null && held.credential == credential ? held : null
+}
+
+door function noteFailure(key: string, failure: ReadFailure) {
+  failures.set(key, failure)
+}
+
+door function clearFailure(key: string, credential: string) {
+  const held = failures.get(key)
+  if (held != null && held.credential == credential) {
+    failures.delete(key)
+  }
+}
+
+function vendorOf(text: string): hostVendors.HostVendorId {
+  return hostVendors.HOST_VENDORS.find(id => id == text) ?? "runpod"
+}
+
+function waits(file: string): llmHost.LlmHostResult {
+  return { ok: false, words: `not built yet \u{2014} waits for src/models/hosting/${file}` }
+}
+
+function scrubbed(vendor: hostVendors.HostVendorId, text: string): string uses files, shell, secrets {
+  const key = hostVendors.vendorKey(vendor) ?? ""
+  return key == "" ? text : text.split(key).join("[redacted]")
+}
+
+function credentialOf(vendor: hostVendors.HostVendorId): string uses files, shell, secrets {
+  return hash.sha256Hex(hostVendors.vendorKey(vendor) ?? "")
+}
+
+function hasHttp(text: string): bool {
+  let at = text.indexOf("HTTP")
+  while (at >= 0) {
+    let end = at + 4
+    while (end < text.length && (text[end] == " " || text[end] == "\t")) {
+      end += 1
+    }
+    if (end > at + 4 && end + 3 <= text.length && text.slice(end, end + 3).split("").every(c => c >= "0" && c <= "9")) {
+      return true
+    }
+    at = text.indexOf("HTTP", at + 1)
+  }
+  return false
+}
+
+function failedRead(vendor: hostVendors.HostVendorId, operation: string, words: string, status: int | null) uses files, shell, secrets {
+  const text = scrubbed(vendor, words)
+  const detail = status != null && !hasHttp(text) ? `HTTP ${status} \u{b7} ${text}` : text
+  noteFailure(`${vendor}::${operation}`, { credential: credentialOf(vendor), detail, parked: status == 401 || status == 403, status })
+}
+
+function readVendor<T, D>(vendor: hostVendors.HostVendorId, operation: string, work: () => T uses D fails hostVendors.VendorFailure): T uses files, shell, clock, secrets, D fails hostVendors.VendorFailure {
+  const credential = credentialOf(vendor)
+  const key = `${vendor}::${operation}`
+  const parked = failureOf(key, credential)
+  if (parked != null && parked.parked) {
+    fail hostHttp.HostVendorHttpError { message: parked.detail, status: parked.status ?? 401 }
+  }
+  const got = catch hostRetry.hostScreenRead(work, () => false)
+  if (got.ok) {
+    clearFailure(key, credential)
+    return got.value
+  }
+  const status = hostVendors.failureStatus(() => {
+    fail got.failure
+  })
+  failedRead(vendor, operation, hostVendors.failureWords(() => {
+    fail got.failure
+  }), status)
+  const noted = failureOf(key, credential)
+  const detail = noted?.detail ?? ""
+  if (status != null) {
+    fail hostHttp.HostVendorHttpError { message: detail, status }
+  }
+  fail hostStore.HostFailed { message: detail }
+}
+
+function stockOf(vendor: hostVendors.HostVendorId): hostDoor.StockRead uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure {
+  const client = hostVendors.vendorClient(vendor, null, null)
+  const offers = readVendor(vendor, "stock", () => hostVendors.offers(client))
+  return { offers, shapes: hostVendors.shapes(client) }
+}
+
+function machinesOf(vendor: hostVendors.HostVendorId): hostDoor.MachinesRead uses files, shell, network, clock, random, screen, secrets fails hostVendors.VendorFailure {
+  const client = hostVendors.vendorClient(vendor, null, null)
+  const read = readVendor(vendor, "machines", () => hostCluster.listHostResources(client, true))
+  const incomplete = read.incomplete
+  if (incomplete != null) {
+    failedRead(vendor, "machines", incomplete, null)
+  }
+  return { pods: read.pods.map(pod => ({ pod, vendor })), complete: incomplete == null }
+}
+
+function recordOf(id: string): hostStore.HostRecord | null uses files, shell {
+  return hostStore.readHostRecord(id) catch {
+    return null
+  }
+}
+
+function recordsKeyed(): bool uses files, shell, secrets {
+  return hostJobs.recordsOrNone().every(row => hostVendors.vendorKey(row.vendor ?? "runpod") != null)
+}
+
+function removedProvider(name: string, mut lines: string[]) uses files, shell, secrets, clock, random, screen {
+  llmHost.removeLlmHostProvider(name) catch {
+  }
+  lines.push(`${name} is no longer in the account \u{2014} its model entry was removed`)
+}
+
+function forgetEndedPods(live: runpod.HostPod[]): string[] uses files, shell, secrets, clock, random, screen {
+  let lines: string[] = []
+  const listed = (id: string): bool => live.some(row => row.id == id || (row.nodes ?? []).some(node => node.id == id))
+  for (const record of hostJobs.recordsOrNone()) {
+    const creating = record.creating ?? ""
+    if (record.jobKind == "watch" || record.jobKind == "bank" || creating != "" || listed(record.id) || hostJobs.live(record)) {
+      continue
+    }
+    const provider = record.provider
+    if (provider != null) {
+      removedProvider(provider, lines)
+    }
+    hostStore.removeHostRecord(record.id) catch {
+    }
+    if (provider == null) {
+      lines.push(`${record.name} \u{b7} ${record.id} is no longer in the account`)
+    }
+  }
+  for (const endpoint of hostDoor.endpoints()) {
+    const pod = endpoint.hostPodId ?? ""
+    if (pod != "" && !listed(pod) && recordOf(pod) == null) {
+      removedProvider(endpoint.name, lines)
+    }
+  }
+  return lines
+}
+
+function boxes(): hostDoorList.DoorBox[] uses files, shell, clock, random, screen {
+  const listed = recipesFile.currentHostRecipes()
+  let models: string[] = []
+  for (const recipe of listed) {
+    const title = hostDoor.modelTitle(recipe)
+    if (!models.includes(title) && boxRecipes.BOX_RECIPES.some(row => hostDoor.sameModelTitle(row.label.split(" \u{b7} ")[0], title))) {
+      models.push(title)
+    }
+  }
+  return hostBoxes.listBoxes().map(box => ({ name: box.name, kind: box.kind, os: box.os, memoryGb: box.memoryGb, unifiedMemory: box.unifiedMemory, gpus: box.gpus, engines: box.engines, models }))
+}
+
+function connect(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): bool uses files, shell, network, clock, random, screen, secrets {
+  if (vendor == "huggingface") {
+    if (hostVendors.vendorKey(vendor) == null) {
+      const choice = ask({ step: "huggingface-signin", title: "Hugging Face sign-in", found: "Inference Endpoints permission and model access required.", willRun: "", rows: [{ value: "login", label: "Sign in" }, { value: "saved", label: "Use saved sign-in" }, { value: "cancel", label: llmhostWords.word("cancel") }] })
+      if (choice == "login") {
+        emit({ title: "Hugging Face sign-in", words: "not built yet \u{2014} waits for src/models/sign-in/flow-cards/HuggingfaceConnect.tsx in /llmhost; /logins huggingface signs in" })
+        return false
+      }
+      if (choice != "saved") {
+        return false
+      }
+    }
+    if (hostVendors.vendorKey(vendor) == null) {
+      emit({ title: "Hugging Face", words: "No Hugging Face sign-in is saved. Connect with /logins huggingface, then return to /llmhost." })
+      return false
+    }
+    const client = catch hostVendors.vendorClient(vendor, null, null)
+    if (!client.ok) {
+      return false
+    }
+    const listed = catch readVendor(vendor, "machines", () => hostVendors.pods(client.value))
+    return listed.ok
+  }
+  const saved = hostVendors.vendorKey(vendor)
+  const held = saved == null ? null : vendorKeys.checkVendorKey(vendor, saved)
+  if (held != null && held.client != null) {
+    return true
+  }
+  const entered = vendorKeys.askVendorKey(vendor, ask, false, held?.refusal)
+  if (entered == null) {
+    return saved != null
+  }
+  hostVendors.saveVendorKey(vendor, entered.key) catch (e: hostStore.HostFailed) {
+    emit({ title: hostVendors.vendorLabel(vendor), words: e.message })
+    return false
+  }
+  return true
+}
+
+function manageKey(vendor: hostVendors.HostVendorId, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): bool uses files, shell, network, clock, random, screen, secrets {
+  return vendorKeys.manageVendorKey(vendor, ask, emit)
+}
+
+function bank(_action: string, _recipe: recipes.HostRecipe, _ask: llmHost.LlmHostAsk, _emit: llmHost.LlmHostEmit): llmHost.LlmHostResult | null {
+  return waits("fastLoad.ts (the Bank)")
+}
+
+function startBox(_box: hostDoorList.DoorBox, _recipe: string, _ask: llmHost.LlmHostAsk, _emit: llmHost.LlmHostEmit): llmHost.LlmHostResult {
+  return waits("boxRoad.ts")
+}
+
+function watch(_recipe: recipes.HostRecipe, _ask: llmHost.LlmHostAsk, _emit: llmHost.LlmHostEmit): llmHost.LlmHostResult | null {
+  return waits("index.ts (the stock watch)")
+}
+
+function rent(_vendor: hostVendors.HostVendorId, _offer: runpod.HostOffer, _ask: llmHost.LlmHostAsk, _emit: llmHost.LlmHostEmit): llmHost.LlmHostResult {
+  return waits("index.ts (renting) and worker.ts")
+}
+
+function pickHuggingFace(model: hfRecipes.HfModel): Picked {
+  return { title: "", words: `${model.id} \u{b7} not built yet \u{2014} waits for src/models/hosting/hfRecipes.ts (reading a repository) and ggufHeader.ts` }
+}
+
+function switchRunning(record: hostStore.HostRecord, _recipe: recipes.HostRecipe, _ask: llmHost.LlmHostAsk): llmHost.LlmHostResult | null {
+  return { ok: false, words: `${record.id} \u{b7} not built yet \u{2014} waits for src/models/hosting/door.ts (switching to a running machine)` }
+}
+
+function enterAt(route: string, ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  return hostDoor.enterRoad(guardedRoad, ask, emit, route, null, null, null)
+}
+
+function guardedRoad(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  try {
+    return legacyRoad(ask, emit)
+  } catch (e) {
+    return { ok: false, words: `${e}` }
+  }
+}
+
+function legacyRoad(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  const watches = hostJobs.activeHostWatches()
+  let rows: llmHost.LlmHostRow[] = [{ value: "rent", label: llmhostWords.word("rent") }, { value: "ssh", label: llmhostWords.word("ssh") }, { value: "existing", label: llmhostWords.word("existing") }, { value: "boxes", label: "One of my computers" }, { value: "fast-load", label: hostBank.BANK_DOOR }, privateRecipes.privateRecipesRow(recipesFile.currentPrivateHostRecipes())]
+  for (const row of watches) {
+    rows.push({ value: `watch:${row.id}`, label: `${row.name} \u{b7} ${row.id} \u{b7} WATCHING \u{2264} ${hostDoor.hourly(row.maxPrice ?? row.price)} \u{b7} Cancel` })
+  }
+  const door = ask({ step: "where", title: llmhostWords.word("where"), found: "", willRun: "", rows })
+  if (door == null) {
+    return { ok: false, words: llmhostWords.word("stopped") }
+  }
+  if (door == "existing") {
+    return llmHost.runLlmHost(ask, emit)
+  }
+  if (door == "boxes") {
+    return waits("boxRoad.ts")
+  }
+  if (door == "fast-load") {
+    return waits("fastLoad.ts (the Bank)")
+  }
+  if (door == privateRecipes.PRIVATE_RECIPES_ROW) {
+    const loaded = privateRecipes.choosePrivateRecipesFile(ask)
+    if (loaded == null) {
+      return { ok: false, words: llmhostWords.word("stopped") }
+    }
+    emit({ title: "Private recipes", words: loaded })
+    return legacyRoad(ask, emit)
+  }
+  if (door == "ssh") {
+    return waits("index.ts (the SSH box)")
+  }
+  return waits("index.ts (renting and machines I\u{2019}m paying for) and worker.ts")
+}
+
+function runHostedModel(ask: llmHost.LlmHostAsk, emit: llmHost.LlmHostEmit): llmHost.LlmHostResult uses files, shell, network, clock, random, screen, secrets {
+  return hostDoor.runModelDoor(ask, emit, null)
+}
