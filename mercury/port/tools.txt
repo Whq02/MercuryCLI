@@ -26,3 +26,6 @@ src/tools/shell/BashTool.ts -> mercury/tools/shell/BashTool.qk
 src/tools/shell/commandSemantics.ts -> mercury/tools/shell/commandSemantics.qk
 src/tools/shell/resultBlock.ts -> mercury/tools/shell/resultBlock.qk
 src/tools/task-stop/TaskStopTool.ts -> mercury/tools/task-stop/TaskStopTool.qk
+src/tools/kit/toolErrors.ts -> mercury/tools/kit/toolErrors.qk (formatZodValidationError and the zod checks it reports, read from the tool's JSON schema)
+src/tools/kit/semanticNumber.ts -> mercury/tools/kit/toolErrors.qk (folded)
+src/tools/kit/semanticBoolean.ts -> mercury/tools/kit/toolErrors.qk (folded)

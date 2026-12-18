@@ -1,0 +1,441 @@
+const SEMANTIC = [
+  ["ChangeSet", "edits[].replace_all", "boolean"],
+  ["AskUserQuestion", "multiSelect", "boolean"],
+  ["AskUserQuestion", "preserveDraft", "boolean"],
+  ["Monitor", "timeout_ms", "number"],
+  ["Monitor", "persistent", "boolean"],
+  ["Test", "ports[]", "number"],
+  ["Sleep", "seconds", "number"],
+  ["Bash", "max_output_chars", "number"],
+  ["Bash", "timeout", "number"],
+  ["Bash", "run_in_background", "boolean"],
+  ["Bash", "inherit_session_env", "boolean"],
+  ["Launch", "ports[]", "number"],
+  ["AstSearch", "limit", "number"],
+  ["AstSearch", "offset", "number"],
+  ["Read", "ocr", "boolean"],
+  ["Read", "lossless", "boolean"],
+  ["Read", "offset", "number"],
+  ["Read", "limit", "number"],
+  ["Read", "scale", "number"],
+  ["Read", "crop[]", "number"],
+  ["Read", "outline", "boolean"],
+  ["Read", "line_anchors", "boolean"],
+  ["Grep", "-B", "number"],
+  ["Grep", "-A", "number"],
+  ["Grep", "-C", "number"],
+  ["Grep", "context", "number"],
+  ["Grep", "-n", "boolean"],
+  ["Grep", "-i", "boolean"],
+  ["Grep", "head_limit", "number"],
+  ["Grep", "offset", "number"],
+  ["Grep", "multiline", "boolean"],
+  ["Grep", "literal", "boolean"],
+  ["PowerShell", "timeout", "number"],
+  ["PowerShell", "run_in_background", "boolean"],
+  ["PowerShell", "inherit_session_env", "boolean"],
+  ["Edit", "replace_all", "boolean"],
+  ["Edit", "edits[].replace_all", "boolean"],
+  ["Crewmate", "run_in_background", "boolean"],
+  ["Crewmate", "merge_back", "boolean"],
+  ["Crewmate", "strict_leases", "boolean"],
+  ["Service", "timeoutMs", "number"],
+  ["Service", "cursor", "number"],
+  ["Service", "limitLines", "number"],
+  ["AstEdit", "apply", "boolean"],
+  ["Git", "pr", "number"],
+  ["Git", "limit", "number"],
+  ["Git", "page", "number"],
+  ["CronCreate", "delayMinutes", "number"],
+  ["CronCreate", "recurring", "boolean"],
+  ["Debug", "stopOnEntry", "boolean"],
+  ["Debug", "timeoutMs", "number"],
+  ["Debug", "lines[]", "number"],
+  ["Debug", "pid", "number"],
+  ["Debug", "port", "number"],
+  ["Debug", "count", "number"],
+  ["Debug", "offset", "number"],
+  ["Debug", "allowPartial", "boolean"],
+  ["Debug", "instructionCount", "number"],
+  ["Debug", "threadId", "number"],
+  ["Debug", "frameId", "number"],
+  ["Debug", "depth", "number"],
+  ["Debug", "variablesReference", "number"],
+  ["Debug", "sourceReference", "number"],
+]
+
+const STAND_INS = [
+  ["Grep", "-o", "output_mode \"content\" prints the matching lines"],
+  ["Grep", "-l", "output_mode \"files_with_matches\" lists the files that match"],
+  ["Grep", "-c", "output_mode \"count\" counts the matches"],
+  ["Grep", "-e", "pattern carries the expression"],
+  ["Grep", "-E", "pattern is a regex already"],
+  ["Grep", "-P", "pattern falls back to PCRE2 for lookaround and backreferences"],
+  ["Grep", "-F", "literal true matches the pattern as exact text"],
+  ["Grep", "-w", "a \\b boundary in pattern"],
+  ["Grep", "-r", "the search is recursive already; path narrows it"],
+  ["Grep", "-R", "the search is recursive already; path narrows it"],
+  ["Grep", "-m", "head_limit caps the lines"],
+  ["Grep", "-t", "type narrows by language"],
+  ["Grep", "--type", "type narrows by language"],
+  ["Grep", "--include", "glob narrows the files"],
+  ["Grep", "--glob", "glob narrows the files"],
+  ["Grep", "-g", "glob narrows the files"],
+  ["Grep", "--context", "context (or -C) sets the lines around each hit"],
+  ["Grep", "-U", "multiline lets the pattern span lines"],
+]
+
+type Walk = { tool: string, lines: string[], typed: string[] }
+
+type Checked = { problem: string, value: json.Value }
+
+function check(tool: string, schema: string, given: json.Value): string {
+  return checked(tool, schema, given).problem
+}
+
+function checked(tool: string, schema: string, given: json.Value): Checked {
+  let root: json.Value = null
+  try {
+    root = json.parse(schema)
+  } catch (e: json.BadJson) {
+    return { problem: "", value: given }
+  }
+  let w: Walk = { tool, lines: [], typed: [] }
+  const value = walk(w, root, given, "", "")
+  return { problem: issues(tool, w.lines), value }
+}
+
+function issues(tool: string, lines: string[]): string {
+  return lines.length == 0 ? "" : prompts.toolErrorIssues(tool, lines)
+}
+
+function node(schema: json.Value, key: string): json.Value {
+  if (schema == null || schema.kind != "map") {
+    return null
+  }
+  return schema.map.get(key)
+}
+
+function word(schema: json.Value, key: string): string {
+  const v = node(schema, key)
+  return v != null && v.kind == "string" ? v.string : ""
+}
+
+function received(v: json.Value): string {
+  if (v == null) {
+    return "null"
+  }
+  switch (v.kind) {
+    case "bool":
+      return "boolean"
+    case "int", "decimal":
+      return "number"
+    case "string":
+      return "string"
+    case "list":
+      return "array"
+  }
+  return "object"
+}
+
+function semanticKind(w: Walk, shape: string): string {
+  for (const entry of SEMANTIC) {
+    if (entry[0] == w.tool && entry[1] == shape) {
+      return entry[2]
+    }
+  }
+  return ""
+}
+
+function numeric(text: string): bool {
+  let i = text.startsWith("-") ? 1 : 0
+  const first = i
+  while (i < text.length && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) {
+    i += 1
+  }
+  if (i == first) {
+    return false
+  }
+  if (i < text.length && text[i] == ".") {
+    i += 1
+    const fraction = i
+    while (i < text.length && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) {
+      i += 1
+    }
+    if (i == fraction) {
+      return false
+    }
+  }
+  return i == text.length
+}
+
+function preprocess(w: Walk, shape: string, v: json.Value): json.Value {
+  const kind = semanticKind(w, shape)
+  if (v == null || v.kind != "string") {
+    return v
+  }
+  if (kind == "boolean" && (v.string == "true" || v.string == "false")) {
+    return v.string == "true"
+  }
+  if (kind == "number" && numeric(v.string)) {
+    try {
+      return json.parse(v.string)
+    } catch (e: json.BadJson) {
+      return v
+    }
+  }
+  return v
+}
+
+function typeIssue(mut w: Walk, path: string, expected: string, v: json.Value) {
+  w.typed.push(path)
+  w.lines.push(prompts.toolErrorExpectsType(path, expected, received(v)))
+}
+
+function bound(schema: json.Value, key: string): string {
+  const v = node(schema, key)
+  if (v == null) {
+    return ""
+  }
+  if (v.kind == "int") {
+    return `${v.int}`
+  }
+  if (v.kind == "decimal") {
+    return v.literal
+  }
+  return ""
+}
+
+function below(value: json.Value, limit: string, inclusive: bool): bool {
+  const have = number(value)
+  const edge = parseNumber(limit)
+  if (have == null || edge == null) {
+    return false
+  }
+  return inclusive ? have < edge : have <= edge
+}
+
+function above(value: json.Value, limit: string, inclusive: bool): bool {
+  const have = number(value)
+  const edge = parseNumber(limit)
+  if (have == null || edge == null) {
+    return false
+  }
+  return inclusive ? have > edge : have >= edge
+}
+
+function number(v: json.Value): float | null {
+  if (v != null && v.kind == "int") {
+    return 0.0 + v.int
+  }
+  if (v != null && v.kind == "decimal") {
+    return parseNumber(v.literal)
+  }
+  return null
+}
+
+function sizeBounds(mut w: Walk, schema: json.Value, path: string, size: int, noun: string) {
+  const least = bound(schema, noun == "character" ? "minLength" : "minItems")
+  const most = bound(schema, noun == "character" ? "maxLength" : "maxItems")
+  if (least != "" && size < Number(least)) {
+    w.lines.push(prompts.toolErrorBound(path, "have a minimum of", least, least == "1" ? noun : `${noun}s`))
+  }
+  if (most != "" && size > Number(most)) {
+    w.lines.push(prompts.toolErrorBound(path, "have a maximum of", most, most == "1" ? noun : `${noun}s`))
+  }
+}
+
+function numberBounds(mut w: Walk, schema: json.Value, path: string, v: json.Value) {
+  const exclusiveLeast = bound(schema, "exclusiveMinimum")
+  const least = bound(schema, "minimum")
+  if (exclusiveLeast != "" && below(v, exclusiveLeast, false)) {
+    w.lines.push(prompts.toolErrorBound(path, "be strictly greater than", exclusiveLeast, ""))
+  } else if (least != "" && below(v, least, true)) {
+    w.lines.push(prompts.toolErrorBound(path, "have a minimum of", least, ""))
+  }
+  const exclusiveMost = bound(schema, "exclusiveMaximum")
+  const most = bound(schema, "maximum")
+  if (exclusiveMost != "" && above(v, exclusiveMost, false)) {
+    w.lines.push(prompts.toolErrorBound(path, "be strictly less than", exclusiveMost, ""))
+  } else if (most != "" && above(v, most, true)) {
+    w.lines.push(prompts.toolErrorBound(path, "have a maximum of", most, ""))
+  }
+}
+
+function urlShaped(text: string): bool {
+  let i = 0
+  while (i < text.length) {
+    const c = text.charCodeAt(i)
+    const letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+    const tail = letter || (c >= 48 && c <= 57) || c == 43 || c == 45 || c == 46
+    if (!(i == 0 ? letter : tail)) {
+      break
+    }
+    i += 1
+  }
+  if (i == 0 || i >= text.length || text[i] != ":") {
+    return false
+  }
+  const scheme = text.slice(0, i).toLowerCase()
+  const rest = text.slice(i + 1)
+  if (["http", "https", "ws", "wss", "ftp"].includes(scheme)) {
+    let at = 0
+    while (at < rest.length && (rest[at] == "/" || rest[at] == "\\")) {
+      at += 1
+    }
+    const host = rest.slice(at).split("/")[0].split("?")[0].split("#")[0]
+    const name = host.includes("@") ? host.slice(host.lastIndexOf("@") + 1) : host
+    if (name == "" || name.startsWith(":") || name.includes(" ")) {
+      return false
+    }
+  }
+  return !text.includes(" ") || scheme != "http" && scheme != "https"
+}
+
+function walk(mut w: Walk, schema: json.Value, given: json.Value, path: string, shape: string): json.Value {
+  const v = preprocess(w, shape, given)
+  const options = node(schema, "anyOf")
+  if (options != null && options.kind == "list") {
+    for (const option of options.list) {
+      let trial: Walk = { tool: w.tool, lines: [], typed: [] }
+      const kept = walk(trial, option, v, path, shape)
+      if (trial.lines.length == 0) {
+        return kept
+      }
+    }
+    w.lines.push(prompts.toolErrorInvalid(path, "Invalid input"))
+    return v
+  }
+  const fixed = node(schema, "const")
+  if (fixed != null) {
+    if (v != fixed) {
+      w.lines.push(prompts.toolErrorOneOf(path, [json.stringify(fixed)]))
+    }
+    return v
+  }
+  const choices = node(schema, "enum")
+  if (choices != null && choices.kind == "list") {
+    let named: string[] = []
+    let found = false
+    for (const choice of choices.list) {
+      named.push(json.stringify(choice))
+      found = found || choice == v
+    }
+    if (!found) {
+      w.lines.push(prompts.toolErrorOneOf(path, named))
+    }
+    return v
+  }
+  switch (word(schema, "type")) {
+    case "string": {
+      if (v == null || v.kind != "string") {
+        typeIssue(w, path, "string", v)
+        return v
+      }
+      sizeBounds(w, schema, path, v.string.length, "character")
+      if (word(schema, "format") == "uri" && !urlShaped(v.string)) {
+        w.lines.push(prompts.toolErrorInvalid(path, "Invalid URL"))
+      }
+      return v
+    }
+    case "number", "integer": {
+      if (v == null || (v.kind != "int" && v.kind != "decimal")) {
+        typeIssue(w, path, "number", v)
+        return v
+      }
+      if (word(schema, "type") == "integer" && v.kind != "int") {
+        typeIssue(w, path, "int", v)
+        return v
+      }
+      numberBounds(w, schema, path, v)
+      return v
+    }
+    case "boolean": {
+      if (v == null || v.kind != "bool") {
+        typeIssue(w, path, "boolean", v)
+      }
+      return v
+    }
+    case "array": {
+      if (v == null || v.kind != "list") {
+        typeIssue(w, path, "array", v)
+        return v
+      }
+      sizeBounds(w, schema, path, v.list.length, "item")
+      const items = node(schema, "items")
+      let out: json.Value[] = []
+      for (let i = 0; i < v.list.length; i += 1) {
+        out.push(items == null ? v.list[i] : walk(w, items, v.list[i], `${path}[${i}]`, `${shape}[]`))
+      }
+      return out
+    }
+    case "object":
+      return object(w, schema, v, path, shape)
+  }
+  return v
+}
+
+function object(mut w: Walk, schema: json.Value, v: json.Value, path: string, shape: string): json.Value {
+  const properties = node(schema, "properties")
+  const extra = node(schema, "additionalProperties")
+  const record = properties == null && extra != null && extra.kind == "map"
+  if (v == null || v.kind != "map") {
+    typeIssue(w, path, record ? "record" : "object", v)
+    return v
+  }
+  let out: Map<string, json.Value> = new Map()
+  if (record) {
+    for (const [key, item] of v.map) {
+      out.set(key, walk(w, extra, item, joined(path, key), joined(shape, key)))
+    }
+    return out
+  }
+  let required: string[] = []
+  const listed = node(schema, "required")
+  if (listed != null && listed.kind == "list") {
+    for (const name of listed.list) {
+      if (name != null && name.kind == "string") {
+        required.push(name.string)
+      }
+    }
+  }
+  let known: string[] = []
+  if (properties != null && properties.kind == "map") {
+    for (const [key, field] of properties.map) {
+      known.push(key)
+      const item = v.map.get(key)
+      if (item == null) {
+        if (required.includes(key)) {
+          w.lines.push(prompts.toolErrorMissing(joined(path, key)))
+        }
+        continue
+      }
+      out.set(key, walk(w, field, item, joined(path, key), joined(shape, key)))
+    }
+  }
+  const closed = extra != null && extra.kind == "bool" && !extra.bool
+  for (const [key, item] of v.map) {
+    if (known.includes(key)) {
+      continue
+    }
+    if (closed) {
+      w.lines.push(prompts.toolErrorUnexpected(key, standIn(w.tool, key)))
+    } else if (item != null) {
+      out.set(key, item)
+    }
+  }
+  return out
+}
+
+function joined(path: string, key: string): string {
+  return path == "" ? key : `${path}.${key}`
+}
+
+function standIn(tool: string, key: string): string {
+  for (const entry of STAND_INS) {
+    if (entry[0] == tool && entry[1] == key) {
+      return entry[2]
+    }
+  }
+  return ""
+}
