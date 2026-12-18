@@ -5,7 +5,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("config-writes", "Config writes", "platform/storage/lockfile.ts"),
     { id: "config-fields", label: "Config fields", run: () => configFields() },
     healthReport.waitsFor("scratch-leases", "Scratch leases", "crew/leases/scratchLeases.ts"),
-    healthReport.waitsFor("session-scratch", "Session scratchpads", "platform/files/scratchpad.ts"),
+    { id: "session-scratch", label: "Session scratchpads", run: () => sessionScratch() },
     healthReport.waitsFor("isolation", "Store isolation", "platform/storage/foreignHarness.ts"),
     healthReport.waitsFor("daemon-sign-ins", "Daemon sign-in view", "daemon/control/controlSocket.ts"),
     healthReport.waitsFor("daemon-control-door", "Who may act for you through the daemon", "daemon/control/controlServer.ts"),
@@ -17,7 +17,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("cache-clock", "Usage metering", "platform/cache-clock/cacheClock.ts"),
     healthReport.waitsFor("pid-lock-release", "Lock releases", "platform/substrate/pidLock.ts"),
     healthReport.waitsFor("permission-posture", "Sovereign mode", "permissions/rules/permissionSetup.ts"),
-    healthReport.waitsFor("lifecycle-collection", "State cleanup", "platform/housekeeping/backgroundHousekeeping.ts"),
+    { id: "lifecycle-collection", label: "State cleanup", run: () => lifecycleCollection() },
     healthReport.waitsFor("image-decode", "Inline image decode", "platform/images/imageResizer.ts"),
     healthReport.waitsFor("agent-definitions", "Agent definitions", "crew/agents/loadAgentsDir.ts"),
     healthReport.waitsFor("seats", "Seats", "daemon/switchboard-capacity/seatCeiling.ts"),
@@ -75,4 +75,89 @@ function configFields(): healthReport.CheckResult uses files, shell {
     evidence: `${drops.length} field(s) ignored and read as their defaults: ${drops.map(d => `${d.field} expected ${globalConfig.shapeWords(d.expected)}, found ${d.found}`).join(" \u{b7} ")}`,
     fix: `Correct or remove the named field(s) in ${globalConfig.getGlobalMercuryFile()}.`,
   }
+}
+
+function sessionScratch(): healthReport.CheckResult uses files, shell, clock {
+  const nothing = "only running sessions hold scratch"
+  const idle = scratchpadRetention.idleScratchpads()
+  let bytes = 0
+  let unread = 0
+  for (const dir of idle) {
+    const seen = scratchpadRetention.scratchpadFootprint(dir, scratchpadRetention.SCRATCHPAD_WALK_ENTRIES, (_seen: scratchpadRetention.ScratchpadFootprint): bool => false)
+    bytes += seen.bytes
+    if (!seen.whole) {
+      unread += 1
+    }
+  }
+  if (bytes == 0 && unread == 0) {
+    return { status: "ok", evidence: nothing }
+  }
+  const one = idle.length == 1
+  const held = `${unread > 0 ? "at least " : ""}${textFormat.formatFileSize(bytes)}`
+  const aged = retentionSweep.retentionCutoffMs() == null || unread == idle.length ? "" : ` \u{b7} removed ${retentionSweep.retentionWindowDays()} days after ${one ? "its" : "their"} last write`
+  const large = unread == 0 ? "" : ` \u{b7} ${unread} too large to scan ${unread == 1 ? "stays" : "stay"} until removed here`
+  const evidence = `${one ? "1 session that is not running holds" : `${idle.length} sessions that are not running hold`} ${held} of scratch${aged}${large}`
+  if (bytes < 1073741824 && unread == 0) {
+    return { status: "info", evidence }
+  }
+  return {
+    status: "warn",
+    evidence,
+    fix: `Remove them (the chats stay resumable, their scratch files are deleted): press f here, or run \`${product.binaryName()} health --fix --only session-scratch --yes\`.`,
+    remedy: {
+      plan: `remove the ${one ? "scratchpad of 1 session that is" : `scratchpads of ${idle.length} sessions that are`} not running (${held}); ${one ? "its chat stays" : "their chats stay"} resumable`,
+      class: "destructive",
+      apply: () => sweptScratch(),
+      verify: () => leftScratch(nothing),
+    },
+  }
+}
+
+function sweptScratch(): healthCertCore.RemedyOutcome uses files, shell {
+  const receipt = scratchpadRetention.sweepIdleScratchpads()
+  return { ok: receipt.kept.length == 0, note: `removed ${receipt.swept.length} scratchpad${receipt.swept.length == 1 ? "" : "s"}${receipt.kept.length == 0 ? "" : ` \u{b7} ${receipt.kept.length} could not be removed`}` }
+}
+
+function leftScratch(nothing: string): healthCertCore.RemedyOutcome uses files, shell {
+  const left = scratchpadRetention.idleScratchpads().length
+  return { ok: left == 0, note: left == 0 ? nothing : `${left} still held` }
+}
+
+function lifecycleCollection(): healthReport.CheckResult uses files, shell, clock {
+  let sentinelAge = "no complete sweep recorded yet"
+  const home = settings.home()
+  if (home != null) {
+    try {
+      const mtime = files.stat(paths.join(filesPath.style(), home, ".last-cleanup")).modified / 1000000
+      const hours = (clock.now() - mtime) / 3600000
+      sentinelAge = hours < 48 ? `last complete sweep ${hours}h ago` : `last complete sweep ${hours / 24}d ago`
+    } catch (e: files.NotFound) {
+    } catch (e: files.Denied) {
+      sentinelAge = `last sweep unreadable (EACCES: permission denied)`
+    }
+  }
+  const history = retentionSweep.fileHistoryStorage()
+  sentinelAge += ` \u{b7} file history ${fixed1(history.bytes)} MB / ${history.limit / 1048576} MB`
+  if (history.bytes > history.limit) {
+    return { status: "warn", evidence: `${sentinelAge} \u{b7} cleanup pending` }
+  }
+  const pass = stateLifecycle.getLifecycleHealth()
+  if (pass != null && pass.cycleFailures > 0) {
+    let first = ""
+    for (const receipt of pass.receipts) {
+      for (const failure of receipt.failures) {
+        if (first == "") {
+          first = `${receipt.id}: ${failure.path}${failure.code != null && failure.code != "" ? ` (${failure.code})` : ""}`
+        }
+      }
+    }
+    return { status: "warn", evidence: `collection failing \u{2014} ${pass.cycleFailures} failure(s) this cycle${first != "" ? `; first: ${first}` : ""} \u{b7} ${sentinelAge}`, fix: "Check permissions/AV holds on the named path; the sentinel is withheld until a cycle completes clean, so the sweep keeps retrying on its cadence." }
+  }
+  const passNote = pass != null ? `last pass removed ${pass.removed}, ${pass.cycleComplete ? "cycle complete" : "cursor mid-cycle"}` : "no pass this session"
+  return { status: "ok", evidence: `${passNote} \u{b7} ${sentinelAge}` }
+}
+
+function fixed1(bytes: int): string {
+  const tenths = (bytes * 10 + 524288) / 1048576
+  return `${tenths / 10}.${tenths % 10}`
 }

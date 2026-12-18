@@ -13,8 +13,14 @@ function applyRemedy(check: healthCertCore.HealthCheck): AppliedFix uses files, 
   if (remedy == null) {
     return { id: check.id, label: check.label, plan: "(no remedy attached)", remedyClass: "safe", applied: { ok: false, note: "check carries no executable remedy" }, verified: null }
   }
-  const applied = remedy.apply()
-  const verified = applied.ok ? remedy.verify() : null
+  let applied: healthCertCore.RemedyOutcome = { ok: false, note: "" }
+  let verified: healthCertCore.RemedyOutcome | null = null
+  try {
+    applied = remedy.apply()
+    verified = applied.ok ? remedy.verify() : null
+  } catch (e: shell.NotStarted) {
+    applied = { ok: false, note: `the remedy could not start ${e.command}` }
+  }
   return { id: check.id, label: check.label, plan: remedy.plan, remedyClass: remedy.class, applied, verified }
 }
 

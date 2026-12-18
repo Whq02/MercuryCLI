@@ -4,7 +4,7 @@ type CertVerdict = "certified" | "caution" | "fault"
 
 type RemedyOutcome = { ok: bool, note: string }
 
-type HealthRemedy = { plan: string, class: "safe" | "destructive", apply: () => RemedyOutcome uses files, shell, clock, verify: (() => RemedyOutcome uses files, shell, clock) }
+type HealthRemedy = { plan: string, class: "safe" | "destructive", apply: () => RemedyOutcome uses files, shell, clock fails shell.NotStarted, verify: (() => RemedyOutcome uses files, shell, clock fails shell.NotStarted) }
 
 type HealthCheck = {
   id: string,
