@@ -11,7 +11,7 @@ function runtimeChecks(): healthReport.CheckSpec[] {
     { id: "media", label: "Local media", run: () => localMedia() },
     healthReport.waitsFor("lsp", "IDE-hands (LspRead)", "integrations/lsp/lspManager.ts"),
     healthReport.waitsFor("editor-door", "Editor door", "integrations/ide/editorDoor.ts"),
-    healthReport.waitsFor("substrate", "Substrate & trace", "platform/observability/invocationTrace.ts"),
+    healthReport.waitsFor("substrate", "Substrate & trace", "screen/cockpit-gauges/substrateSnapshot.ts"),
     { id: "resources", label: "Device headroom", run: () => resources() },
     { id: "box-lock", label: "Box lock", run: () => boxLockRow() },
     healthReport.waitsFor("session-kind", "Session kind", "engine/session/sessionKind.ts"),
