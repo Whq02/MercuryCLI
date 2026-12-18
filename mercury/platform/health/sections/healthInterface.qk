@@ -4,12 +4,18 @@ function interfaceChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("iface-tokens", "Theme tokens", "screen/theme/tokenAudit.ts"),
     healthReport.browserReadinessCheck(),
     healthReport.waitsFor("iface-voice", "Voice input", "integrations/voice/voiceReadiness.ts"),
-    healthReport.waitsFor("iface-computer-use", "Computer use", "integrations/computer-use/computerUseReadiness.ts"),
+    { id: "iface-computer-use", label: "Computer use", run: () => computerUseRow() },
     healthReport.waitsFor("iface-samples", "Samples", "integrations/samples/samplesState.ts"),
     { id: "iface-ocr", label: "OCR", depth: "fast", probe: "configuration", run: () => ocrReadiness() },
     { id: "iface-image-processor", label: "Image processor", run: () => ({ status: "ok", evidence: "native image processor \u{2014} in the binary: PNG, GIF, BMP and JPEG decoded, PNG and JPEG written; WebP not built yet" }) },
     healthReport.waitsFor("iface-shell-engine", "Shell engine", "platform/shell/engineSession.ts"),
   ]
+}
+
+function computerUseRow(): healthReport.CheckResult uses files, shell, clock, random, screen {
+  const facts = nativeDriver.describeDesktopDriver()
+  const fix = facts.fix
+  return fix == null ? { status: facts.ready ? "ok" : "info", evidence: facts.line, detail: facts.detail } : { status: facts.ready ? "ok" : "info", evidence: facts.line, detail: facts.detail, fix }
 }
 
 function ocrReadiness(): healthReport.CheckResult uses files, shell {
