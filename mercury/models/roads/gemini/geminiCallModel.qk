@@ -201,6 +201,9 @@ function preparedWith(target: route.Target, request: dialog.Request, plainTools:
   if (target.variant.startsWith("plan")) {
     return preparedPlan(target, request, wireEffort ?? "", plainTools)
   }
+  if (target.wire == "interactions") {
+    return { ...request, effort: wireEffort ?? "", maxOutput: geminiMaxOutput(target.model, request.maxOutput), extra: `{"promptTokens":${streamIdleBudget.estimateRequestTokens(request)}}` }
+  }
   const generation = generationConfig(target.model, request.maxOutput, wireEffort ?? "")
   return { ...request, effort: wireEffort ?? "", extra: generation == null ? "{}" : `{"generationConfig":${generation}}` }
 }

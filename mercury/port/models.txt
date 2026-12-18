@@ -620,3 +620,4 @@ src/models/hosting/vendors/digitalocean.ts -> mercury/models/hosting/vendors/dig
 src/models/sign-in/account-ledger/scopeScan.ts -> mercury/models/sign-in/account-ledger/scopeScan.qk
 src/models/sign-in/account-ledger/scopedCredentialRead.ts -> mercury/models/sign-in/account-ledger/scopedCredentialRead.qk (the secrets door holds the session home's store; another config dir's store is not read)
 src/models/sign-in/account-ledger/accountIdentity.ts -> mercury/models/sign-in/account-ledger/accountIdentity.qk
+src/models/roads/gemini/geminiInteractionsUsage.ts -> mercury/models/roads/gemini/geminiInteractionsUsage.qk (the context input reaches requestGauge as usage.context)
