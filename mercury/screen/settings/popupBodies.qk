@@ -16,6 +16,7 @@ function body(request: settingsPopup.SettingsPopupRequest, state: AppStateStore.
     case "caching": return caching.body(request, geometry)
     case "config": return Config.body(geometry, state.messages.expanded)
     case "memory": return MemoryCentreView.body(geometry)
+    case "memory-files": return InstructionFileSelector.body(geometry)
   }
   return { rows: [] }
 }
@@ -39,6 +40,7 @@ function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateS
     case "config": return Config.press(request, state, geometry, key, outside)
     case "files": return MercuryFilesMenu.press(request, state, key, outside)
     case "memory": return MemoryCentreView.press(request, state, key, outside)
+    case "memory-files": return InstructionFileSelector.press(request, state, key, outside)
   }
   return { position: request.position }
 }

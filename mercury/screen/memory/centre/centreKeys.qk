@@ -191,6 +191,9 @@ function primary(mut c: MemoryCentreView.Centre, row: centreRefs.CentreRow): Mem
   if (section.id == "intake" && section.action != null) {
     return asked(c, MemoryCentreView.want("intake"))
   }
+  if (section.id == "files") {
+    return asked(c, MemoryCentreView.want("files"))
+  }
   return stay()
 }
 

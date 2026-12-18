@@ -1049,3 +1049,4 @@ src/screen/diff/reviewLayer.ts -> mercury/screen/diff/reviewLayer.qk (the /diff 
 src/screen/copyedit/copyeditFacts.ts -> mercury/screen/copyedit/copyeditFacts.qk
 src/screen/copyedit/copyeditRows.ts -> mercury/screen/copyedit/copyeditRows.qk
 src/screen/chat/useChatCloudSeatAsk.tsx -> mercury/screen/chat/useChatCloudSeatAsk.qk (a kept job beside the chat reads ask mode, this process's asks and the daemon's projected asks every 250 ms and shows the head as a card)
+src/screen/memory/InstructionFileSelector.tsx -> mercury/screen/memory/InstructionFileSelector.qk (with memory.tsx's files route: /memory files, or the centre's instruction files row, opens a file in the editor)
