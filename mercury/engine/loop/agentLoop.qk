@@ -37,6 +37,13 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       const tailed = operatorRules.tailed({ ...request, history: planned }, session.rules)
       const override = state.maxOutputTokensOverride
       const asking = turnAttachments.withFirstTurnContext(override == null ? tailed : { ...tailed, maxOutput: override })
+      const oversized = imageValidation.validateImagesForAPI(asking.history, request.model)
+      if (oversized != null) {
+        request.history.push({ role: "assistant", parts: [dialog.text(oversized)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true })
+        crew.spoken(session.crew, request.history)
+        ended.reason = "image_error"
+        return 1
+      }
       const gauge = boundGauge(target, request)
       earlyStarts.openRound(request.seat ?? "", request.tools, allowed, target, request.model, request.history)
       const received = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)

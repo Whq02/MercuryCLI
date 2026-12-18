@@ -222,3 +222,4 @@ src/engine/requests/apiErrorDetails.ts -> mercury/engine/requests/apiErrorDetail
 src/engine/turn-entry/transitions.ts -> mercury/engine/loop/agentLoop.qk (folded: a turn's ending reason is a word on its outcome)
 src/engine/turn-entry/turnLoopDeps.ts -> not needed: the loop calls the road, the fold and the prune itself; nothing stands in for them
 src/engine/turn-entry/turnAnswerContext.ts -> mercury/engine/turn-entry/stopHooks.qk (folded: the answer's context is the request the turn ends on)
+src/engine/requests/imageValidation.ts -> mercury/engine/requests/imageValidation.qk (checked before each request; an image too big ends the turn with today's words and nothing is sent)
