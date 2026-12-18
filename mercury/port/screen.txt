@@ -1023,3 +1023,5 @@ src/screen/effects/useMinDisplayTime.ts -> mercury/screen/effects/useMinDisplayT
 src/screen/effects/useTypingPause.ts -> mercury/boot/process-state/typingActivity.qk (folded: isTypingActive is read into LiveGlyphs' typing at paint)
 
 src/screen/chat/chatStore.ts -> mercury/screen/chat/chatStore.qk (the store is door memory, one a process, as today's is one a chat; useChatAsks records the answered head and numbers the card from it)
+src/screen/messages/FoldSummary.tsx -> mercury/screen/messages/FoldSummary.qk
+src/screen/messages/MercuryFoldSummary.tsx -> mercury/screen/messages/MercuryFoldSummary.qk (what a typed /compact shows is kept on the fold's note as `live`, where today's keeps summarizeMetadata on the summary message)

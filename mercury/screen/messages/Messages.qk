@@ -887,7 +887,10 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
     case "cut":
       body = MessageResponse.MessageResponse(InterruptedByUser.InterruptedByUser(row.why), width, 1)
     case "fold":
-      body = FoldBoundaryMessage.FoldBoundaryMessage(row.text, state.fold, row.landing, state.messages.expanded, width)
+      body = FoldBoundaryMessage.FoldBoundaryMessage(state.fold, row.landing, width)
+      if (FoldSummary.shown(state.fold, state.messages.expanded)) {
+        body = [...body, "", ...FoldSummary.FoldSummary(tok, row.text, state.fold, state.messages.expanded, shortcutFormat.getShortcutDisplay("app:toggleTranscript", "Global", "ctrl+o", state.system), width)]
+      }
     case "thinking":
       if (row.redacted) {
         body = expanded ? AssistantRedactedThinkingMessage.AssistantRedactedThinkingMessage(theme) : []
