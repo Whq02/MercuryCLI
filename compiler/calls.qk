@@ -81,16 +81,7 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   }
   const list = t.nodes[decl].kids[0]
   const params = t.nodes[list].kids
-  for (let k = t.nodes[id].kids.length - 1; k < params.length; k += 1) {
-    const left = params[k]
-    if (t.nodes[left].kids.length > 1) {
-      t.nodes[id].kids.push(ast.copy(t, t.nodes[left].kids[1]))
-    } else if (t.nodes[left].target == typekey.OMITTED) {
-      t.nodes[id].kids.push(ast.add(t, tag.NONE_LIT, "", t.nodes[id].tok, t.emptyKids))
-    } else {
-      break
-    }
-  }
+  fill(t, id, params)
   const kids = t.nodes[id].kids
   if (kids.length - 1 != params.length) {
     const count = t.nodes[list].ref < 0 ? params.length : t.nodes[list].ref
@@ -116,6 +107,19 @@ function infer(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id:
   t.nodes[id].target = t.nodes[decl].target
   t.nodes[id].ref = decl
   return t.nodes[decl].ty
+}
+
+function fill(mut t: schema.Tree, id: int, params: int[]) {
+  for (let k = t.nodes[id].kids.length - 1; k < params.length; k += 1) {
+    const left = params[k]
+    if (t.nodes[left].kids.length > 1) {
+      t.nodes[id].kids.push(ast.copy(t, t.nodes[left].kids[1]))
+    } else if (t.nodes[left].target == typekey.OMITTED) {
+      t.nodes[id].kids.push(ast.add(t, tag.NONE_LIT, "", t.nodes[id].tok, t.emptyKids))
+    } else {
+      break
+    }
+  }
 }
 
 function quiet(target: string): bool {

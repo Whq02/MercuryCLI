@@ -71,6 +71,10 @@ function walk(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: 
           const given = consumer(t, b, s, items, i)
           declare(t, b, s, item, given)
         } else {
+          const before = i == 0 ? -1 : t.nodes[items[i - 1]].tag
+          if (b.error == "" && t.nodes[item].tag != tag.FN && (before == tag.RETURN_STMT || before == tag.FAIL_STMT || before == tag.BREAK_STMT || before == tag.CONTINUE_STMT)) {
+            diag.reject(t, b, item, `move this above the ${before == tag.RETURN_STMT ? "return" : before == tag.FAIL_STMT ? "fail" : before == tag.BREAK_STMT ? "break" : "continue"} on the line before it, or remove it: nothing after that in its block runs`)
+          }
           const next = walk(t, b, s, item)
           if ((out & 1) == 1) {
             out = (out & 2) | next
