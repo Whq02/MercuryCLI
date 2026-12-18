@@ -22,6 +22,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     processState.setIsInteractive(true)
     concurrentSessions.registerSession("interactive")
     windowLeaves.armWindowLeaves()
+    sessionScheduleBridge.registerLocalWakeSink()
     resumeFoldToasts(clock.now())
     ensureDaemon.ensureAtBoot()
     const status = shown(allowCommands, chatting, opening)
@@ -78,7 +79,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   let holding: streamToScreen.Live | null = null
   let awaitOperator = false
   while (true) {
-    const heard = await spawn asked(holding, awaitOperator)
+    const heard = await spawn asked(holding, awaitOperator, chatting.target.family)
     const act = heard.act
     holding = null
     awaitOperator = (awaitOperator || heard.released) && act.kind != "submit"
@@ -166,15 +167,30 @@ function waitingOn(turn: streamToScreen.Live): streamToScreen.Live | null {
   return turn
 }
 
-function asked(holding: streamToScreen.Live | null, awaitOperator: bool): Asked uses files, clock {
+function wokenLines(route: string, now: int) uses files, shell {
+  for (const wake of sessionScheduleBridge.takeDueLocalWakes(now)) {
+    const step = localWake.localWakeStep(laneWall.sessionLaneWall(route, now), now, transcriptMessages.iso(now), null, wake.facts)
+    if (step.step == "wait") {
+      sessionScheduleBridge.armLocalWake(max(1, (step.delayMs + 999) / 1000), wake.prompt, wake.facts, now)
+    } else {
+      commandQueue.enqueue({ value: wake.prompt, mode: "prompt", priority: "later", skipSlashCommands: true, origin: "saturn", workload: "cron" }, now)
+    }
+  }
+}
+
+function asked(holding: streamToScreen.Live | null, awaitOperator: bool, route: string): Asked uses files, shell, clock {
   let held = holding
   let released = false
   let waited = LISTEN
   let act = chat.taken()
   while (act.kind == "none") {
+    wokenLines(route, clock.now())
     const queued = commandQueue.dequeueOperatorLine(clock.now())
     if (queued != null) {
       chat.drained([], attachmentDrain.queuedTexts(), clock.now())
+      if (queued.origin == "saturn") {
+        return { act: { kind: "board", text: queued.value, parts: [queued.value] }, released }
+      }
       return { act: { kind: "submit", text: queued.value, pastedContents: queued.pastedContents ?? new Map() }, released }
     }
     const turn = held
