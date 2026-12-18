@@ -1,0 +1,225 @@
+const GLOBAL_CONFIG_NAMES = [".config.json", ".mercury.json"]
+
+const JETBRAINS_IDES = ["pycharm", "intellij", "webstorm", "phpstorm", "rubymine", "clion", "goland", "rider", "datagrip", "appcode", "dataspell", "aqua", "gateway", "fleet", "jetbrains", "androidstudio"]
+
+const WSL_INTEROP_MARKER = "/proc/sys/fs/binfmt_misc/WSLInterop"
+const DOCKER_MARKER = "/.dockerenv"
+const HYPERVISOR_UUID_FILE = "/sys/hypervisor/uuid"
+const DIGITALOCEAN_APP_DOMAIN = "ondigitalocean.app"
+
+function isGlobalConfigFile(file: string): bool uses files {
+  return GLOBAL_CONFIG_NAMES.includes(paths.basename(files.system() == "windows" ? "windows" : "posix", file))
+}
+
+function set(name: string): string uses shell {
+  return shell.env(name) ?? ""
+}
+
+function truthy(name: string): bool uses shell {
+  return envUtils.isEnvTruthy(shell.env(name))
+}
+
+function present(path: string): bool uses files {
+  files.stat(path) catch {
+    return false
+  }
+  return true
+}
+
+function readOrEmpty(path: string): string uses files {
+  return files.read(path) catch {
+    return ""
+  }
+}
+
+function isSshSession(): bool uses shell {
+  return set("SSH_CONNECTION") != "" || set("SSH_CLIENT") != "" || set("SSH_TTY") != ""
+}
+
+function terminalName(): string | null uses shell, screen {
+  if (set("CURSOR_TRACE_ID") != "") {
+    return "cursor"
+  }
+  const askpass = set("VSCODE_GIT_ASKPASS_MAIN")
+  if (askpass != "") {
+    const editor = ["cursor", "windsurf", "antigravity"].find(word => askpass.includes(word))
+    if (editor != null) {
+      return editor
+    }
+  }
+  const bundle = set("__CFBundleIdentifier").toLowerCase()
+  if (bundle != "") {
+    if (bundle.includes("vscodium")) {
+      return "codium"
+    }
+    if (bundle.includes("windsurf")) {
+      return "windsurf"
+    }
+    if (bundle.includes("com.google.android.studio")) {
+      return "androidstudio"
+    }
+    const ide = JETBRAINS_IDES.find(word => bundle.includes(word))
+    if (ide != null) {
+      return ide
+    }
+  }
+  if (set("VisualStudioVersion") != "") {
+    return "visualstudio"
+  }
+  if (set("TERMINAL_EMULATOR") == "JetBrains-JediTerm") {
+    return JETBRAINS_IDES[0]
+  }
+  const term = set("TERM")
+  if (term == "xterm-ghostty") {
+    return "ghostty"
+  }
+  if (term.includes("kitty")) {
+    return "kitty"
+  }
+  const program = set("TERM_PROGRAM")
+  if (program != "") {
+    return program
+  }
+  const named: string[][] = [["TMUX", "tmux"], ["STY", "screen"], ["KONSOLE_VERSION", "konsole"], ["GNOME_TERMINAL_SERVICE", "gnome-terminal"], ["XTERM_VERSION", "xterm"], ["VTE_VERSION", "vte-based"], ["TERMINATOR_UUID", "terminator"], ["KITTY_WINDOW_ID", "kitty"], ["ALACRITTY_LOG", "alacritty"], ["TILIX_ID", "tilix"], ["WT_SESSION", "windows-terminal"]]
+  for (const pair of named) {
+    if (set(pair[0]) != "") {
+      return pair[1]
+    }
+  }
+  if (set("SESSIONNAME") != "" && term == "cygwin") {
+    return "cygwin"
+  }
+  const msystem = set("MSYSTEM")
+  if (msystem != "") {
+    return msystem.toLowerCase()
+  }
+  if (set("ConEmuANSI") != "" || set("ConEmuPID") != "" || set("ConEmuTask") != "") {
+    return "conemu"
+  }
+  const distro = set("WSL_DISTRO_NAME")
+  if (distro != "") {
+    return `wsl-${distro}`
+  }
+  if (isSshSession()) {
+    return "ssh-session"
+  }
+  if (term != "") {
+    return ["alacritty", "rxvt", "termite"].find(word => term.includes(word)) ?? term
+  }
+  return screen.isTerminal() ? null : "non-interactive"
+}
+
+function detectDeploymentEnvironment(): string uses files, shell {
+  if (truthy("CODESPACES")) {
+    return "codespaces"
+  }
+  if (set("GITPOD_WORKSPACE_ID") != "") {
+    return "gitpod"
+  }
+  if (set("REPL_ID") != "" || set("REPL_SLUG") != "") {
+    return "replit"
+  }
+  if (set("PROJECT_DOMAIN") != "") {
+    return "glitch"
+  }
+  if (truthy("VERCEL")) {
+    return "vercel"
+  }
+  if (set("RAILWAY_ENVIRONMENT_NAME") != "" || set("RAILWAY_SERVICE_NAME") != "") {
+    return "railway"
+  }
+  if (truthy("RENDER")) {
+    return "render"
+  }
+  if (truthy("NETLIFY")) {
+    return "netlify"
+  }
+  if (set("DYNO") != "") {
+    return "heroku"
+  }
+  if (set("FLY_APP_NAME") != "" || set("FLY_MACHINE_ID") != "") {
+    return "fly.io"
+  }
+  if (truthy("CF_PAGES")) {
+    return "cloudflare-pages"
+  }
+  if (set("DENO_DEPLOYMENT_ID") != "") {
+    return "deno-deploy"
+  }
+  if (set("AWS_LAMBDA_FUNCTION_NAME") != "") {
+    return "aws-lambda"
+  }
+  if (set("AWS_EXECUTION_ENV") == "AWS_ECS_FARGATE") {
+    return "aws-fargate"
+  }
+  if (set("AWS_EXECUTION_ENV") == "AWS_ECS_EC2") {
+    return "aws-ecs"
+  }
+  if (readOrEmpty(HYPERVISOR_UUID_FILE).trim().toLowerCase().startsWith("ec2")) {
+    return "aws-ec2"
+  }
+  const named: string[][] = [["K_SERVICE", "gcp-cloud-run"], ["GOOGLE_CLOUD_PROJECT", "gcp"]]
+  for (const pair of named) {
+    if (set(pair[0]) != "") {
+      return pair[1]
+    }
+  }
+  if (set("WEBSITE_SITE_NAME") != "" || set("WEBSITE_SKU") != "") {
+    return "azure-app-service"
+  }
+  if (set("AZURE_FUNCTIONS_ENVIRONMENT") != "") {
+    return "azure-functions"
+  }
+  if (set("APP_URL").includes(DIGITALOCEAN_APP_DOMAIN)) {
+    return "digitalocean-app-platform"
+  }
+  if (set("SPACE_CREATOR_USER_ID") != "") {
+    return "huggingface-spaces"
+  }
+  if (truthy("GITHUB_ACTIONS")) {
+    return "github-actions"
+  }
+  if (truthy("GITLAB_CI")) {
+    return "gitlab-ci"
+  }
+  if (set("CIRCLECI") != "") {
+    return "circleci"
+  }
+  if (set("BUILDKITE") != "") {
+    return "buildkite"
+  }
+  if (truthy("CI")) {
+    return "ci"
+  }
+  if (set("KUBERNETES_SERVICE_HOST") != "") {
+    return "kubernetes"
+  }
+  if (present(DOCKER_MARKER)) {
+    return "docker"
+  }
+  const system = files.system()
+  return `unknown-${system == "windows" ? "win32" : system == "macos" ? "darwin" : "linux"}`
+}
+
+function isWslEnvironment(): bool uses files {
+  return present(WSL_INTEROP_MARKER)
+}
+
+function isCI(): bool uses shell {
+  return truthy("CI")
+}
+
+function getPackageManagers(): string[] uses files, shell {
+  return ["npm", "yarn", "pnpm"].filter(name => which.whichSync(name) != null)
+}
+
+function getRuntimes(): string[] uses files, shell {
+  return ["bun", "deno", "node"].filter(name => which.whichSync(name) != null)
+}
+
+function isNpmFromWindowsPath(): bool uses files, shell {
+  if (!isWslEnvironment()) {
+    return false
+  }
+  return (which.whichSync("npm") ?? "").startsWith("/mnt/c/")
+}

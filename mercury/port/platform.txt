@@ -364,3 +364,4 @@ src/platform/substrate/pidLock.ts -> mercury/platform/substrate/pidLock.qk (a lo
 src/platform/health/sections/crew/appends.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside)
 src/platform/substrate/bootBeacon.ts -> mercury/platform/substrate/bootBeacon.qk (the enter screen is the boot face the binary draws: an attempt is stamped when it hands over and cleared when the chat opens; the warning names no MERCURY_SPLASH=off, as no splash runs before the binary)
 src/platform/health/sections/crew/boot.ts -> mercury/platform/health/sections/healthCrew.qk (folded) (NotYet inside: invocation-trace waits for observability/invocationTrace)
+src/platform/environment/env.ts -> mercury/platform/environment/environmentEnv.qk (globalConfigFileIn and getGlobalMercuryFile folded into platform/config/globalConfig.qk; arch and nodeVersion name node's own process)
