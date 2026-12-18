@@ -43,6 +43,16 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
       lines.push(line)
     }
   }
+  const unseen = held == null ? 0 : useChatScroll.countUnseenAssistantTurns(Messages.rows(state), held.last + 1)
+  const anchor = held == null ? -1 : items.findIndex(item => item > held.last)
+  if (held != null && anchor >= 0) {
+    if (anchor >= rows.length - scroll) {
+      scroll += 1
+    }
+    rows = [...rows.slice(0, anchor), useChatScroll.dividerRow(state.columns, max(1, unseen)), ...rows.slice(anchor)]
+    items = [...items.slice(0, anchor), -1, ...items.slice(anchor)]
+    lines = [...lines.slice(0, anchor), 0, ...lines.slice(anchor)]
+  }
   if (rows.length == 0 && state.chrome.cockpit) {
     const home = MercuryHome.MercuryHome(state, width, state.columns, state.rows).slice(0, room)
     const quiet: Pane = { top: 0, left: 0, width, height, lead: band.length, items: [], lines: [], rows: home, scroll: 0, hold: null }
@@ -63,7 +73,7 @@ function draw(state: AppStateStore.AppState, width: int, whole: int): Drawn {
   if (pill) {
     const theme = useMercuryTokens.theme()
     const ground = state.pointer.hover == BOTTOM ? theme.infoShimmer : theme.info
-    const count = hold == null ? 0 : newest - hold.last
+    const count = hold == null ? 0 : unseen
     const words = count == 0 ? BACK : `[ ${count} new ${count == 1 ? "message" : "messages"} \u{b7} alt+\u{2193} ]`
     const label = click.bare(style.paint(words, { ...style.plain(), bg: { kind: "rgb", value: ground }, bold: true }), BOTTOM)
     shown = [...compositor.block(shown, width, room), compositor.fit("", max(0, (width - wrap.width(words)) / 2)) + label]
