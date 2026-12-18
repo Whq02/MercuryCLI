@@ -175,3 +175,53 @@ src/commands/verbs/editorBridge.ts -> mercury/commands/verbs/editorBridge.qk (no
 src/commands/verbs/editorExtensionPackage.ts -> mercury/commands/verbs/editorExtensionPackage.qk
 src/commands/verbs/usage.ts -> mercury/commands/verbs/usage.qk (the line is the /usage screen's own, Usage.line)
 src/commands/verbs/usageHistory.ts -> mercury/commands/verbs/usage.qk (folded: models/usage/usageHistory.qk holds the name)
+src/commands/caching/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/clear/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/compact/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/config/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/context/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/copy/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/crewmates/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/effort/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/export/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/handoff/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/help/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/keybindings/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/keys/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/logins/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/logout/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/model/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/mouse/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/palette/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/permissions/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/title/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/usage/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/zen/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
+src/commands/clear/clear.ts -> mercury/commands/clear/clearCommand.qk
+src/commands/compact/compact.ts -> mercury/commands/compact/compactCommand.qk
+src/commands/config/config.tsx -> mercury/commands/config/configCommand.qk
+src/commands/copy/copy.ts -> mercury/commands/copy/copyCommand.qk
+src/commands/effort/effort.tsx -> mercury/commands/effort/effortCommand.qk (the pop-up is EffortPopup.qk)
+src/commands/handoff/handoff.ts -> mercury/commands/handoff/handoffCommand.qk
+src/commands/keybindings/keybindings.ts -> mercury/commands/keybindings/keybindingsCommand.qk
+src/commands/keys/keys.tsx -> mercury/commands/keys/keysCommand.qk
+src/commands/logins/login.tsx -> mercury/commands/logins/loginCommand.qk
+src/commands/logout/logout.tsx -> mercury/commands/logout/logoutCommand.qk
+src/commands/title/title.ts -> mercury/commands/title/titleCommand.qk
+src/commands/usage/usage.tsx -> mercury/commands/usage/usageCommand.qk
+src/commands/zen/zen.tsx -> mercury/commands/zen/zenCommand.qk
+src/commands/model/model.tsx -> mercury/commands/model/modelCommand.qk
+src/commands/crewmates/crewmates.tsx -> mercury/commands/crewmates/crewmatesCommand.qk
+src/commands/context/context.tsx -> mercury/commands/context/contextCommand.qk
+src/commands/context/ContextVisualization.tsx -> mercury/commands/context/contextCommand.qk (folded)
+src/commands/export/export.tsx -> mercury/commands/export/exportCommand.qk
+src/commands/export/transcript.ts -> mercury/commands/export/exportCommand.qk (folded: transcriptExportText)
+src/commands/mouse/mouse.ts -> mercury/engine/user-input/processSlashCommand.qk (folded: captured)
+src/commands/model/picker/apply.ts -> mercury/commands/model/picker/pickerApply.qk (renamed: apply is too wide a namespace)
+src/commands/model/picker/headings.ts -> mercury/commands/model/picker/pickerHeadings.qk (renamed)
+src/commands/model/picker/roads.ts -> mercury/commands/model/picker/pickerRoads.qk (renamed)
+src/commands/model/picker/rows.ts -> mercury/commands/model/picker/pickerRows.qk (renamed)
+src/commands/model/picker/select.ts -> mercury/commands/model/picker/pickerSelect.qk (renamed)
+src/commands/catalogue/builtInCommandNames.ts -> mercury/commands/catalogue/commands.qk (folded)
+src/commands/catalogue/enablement.ts -> mercury/engine/user-input/processSlashCommand.qk (folded: a needsConcourse command in a chat-only boot answers with today's words)
+src/commands/localsetup/words.ts -> mercury/commands/localsetup/localsetupWords.qk (renamed)
