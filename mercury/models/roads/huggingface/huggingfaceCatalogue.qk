@@ -1,21 +1,166 @@
 const HUGGINGFACE_MODEL_GROUP = "Mercury \u{2014} Hugging Face models"
 const HUGGINGFACE_CONNECT_OPTION_VALUE = "__mercury_huggingface_connect__"
-
-failure NotYet { asked: string }
+const HUGGINGFACE_EXPAND_OPTION_VALUE = "__mercury_huggingface_expand__"
+const PICKER_ROW_BOUND = 24
 
 function signedOutReason(): string {
   return `${catalogueGate.connectToBrowseReason("huggingface")} \u{2014} /logins connects (or HF_TOKEN)`
 }
 
-function getHuggingfaceModelOptions(credentialed: bool): modelOptions.ModelOption[] fails NotYet {
-  if (credentialed) {
-    fail NotYet { asked: "the live model list of a connected Hugging Face account" }
+function strings(value: json.Value): string[] | null {
+  if (value == null || value.kind != "list") {
+    return null
   }
-  return [{
-    value: HUGGINGFACE_CONNECT_OPTION_VALUE,
-    label: "Hugging Face \u{2014} sign in",
-    description: `${catalogueGate.connectToBrowseReason("huggingface")} \u{2014} \u{21b5} runs /logins (HF_TOKEN works too)`,
-    descriptionForModel: "The Hugging Face group is not connected \u{2014} no catalogue is fetched while signed out; the operator signs in with /logins (device-code OAuth or a pasted token) and the rows then derive live from the router catalogue.",
-    group: HUGGINGFACE_MODEL_GROUP
-  }]
+  let out: string[] = []
+  for (const item of value.list) {
+    if (item == null || item.kind != "string") {
+      return null
+    }
+    out.push(item.string)
+  }
+  return out
+}
+
+function decodeHuggingfaceModel(raw: json.Value): compatRoadCatalogue.Live | null {
+  const id = catalogueBody.str(wirecore.at(raw, "id"))
+  if (raw == null || raw.kind != "map" || id == null) {
+    return null
+  }
+  let providers: compatRoadCatalogue.Provider[] = []
+  for (const row of wirecore.list(raw, "providers")) {
+    const provider = catalogueBody.str(wirecore.at(row, "provider"))
+    if (provider != null) {
+      providers.push({ provider, status: catalogueBody.str(wirecore.at(row, "status")) ?? "unknown", contextLength: catalogueBody.positive(row, "context_length"), supportsTools: catalogueBody.flag(row, "supports_tools") })
+    }
+  }
+  return { id, created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), inputModalities: strings(wirecore.at(wirecore.at(raw, "architecture"), "input_modalities")), providers }
+}
+
+function huggingfaceList(): compatRoadCatalogue.Listed uses files, shell, network, secrets {
+  const got = compatRoadCatalogue.fetchRoadModelsBody("huggingface", "huggingface", `${compatRoadAccounts.apiBase("huggingface")}/models`)
+  if (got.error != "") {
+    return { models: [], tally: 0, error: got.error, status: got.status }
+  }
+  const data = wirecore.at(got.parsed, "data")
+  let models: compatRoadCatalogue.Live[] = []
+  for (const raw of wirecore.list(got.parsed, "data")) {
+    const model = decodeHuggingfaceModel(raw)
+    if (model != null) {
+      models.push(model)
+    }
+  }
+  return { models, tally: 0, error: catalogueBody.checkCatalogueRows("Hugging Face", data != null && data.kind == "list", wirecore.list(got.parsed, "data").length, models.length), status: got.status }
+}
+
+function huggingfaceRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  return { id: `${huggingfacePins.HUGGINGFACE_MODEL_PREFIX}${model.id}`, displayName: huggingfacePins.huggingfaceSlugModelName(model.id), observedAt: compatRoadCatalogue.day(fetchedAtMs), contextWindow: smallestWindow(live(model)), listedLive: true }
+}
+
+function huggingfacePin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = huggingfacePins.huggingfaceDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow }
+}
+
+function huggingfaceLiveModel(wireSlug: string): compatRoadCatalogue.Live | null {
+  const snapshot = compatRoadCatalogue.held("huggingface")
+  const hub = huggingfacePins.splitHuggingfaceSlug(wireSlug).hubId.toLowerCase()
+  return snapshot == null ? null : snapshot.models.find(model => model.id.toLowerCase() == hub)
+}
+
+function live(model: compatRoadCatalogue.Live): compatRoadCatalogue.Provider[] {
+  return (model.providers ?? []).filter(row => row.status == "live")
+}
+
+function reachable(model: compatRoadCatalogue.Live, suffix: string | null): compatRoadCatalogue.Provider[] {
+  const serving = live(model)
+  if (suffix == null || huggingfacePins.HUGGINGFACE_POLICY_SUFFIXES.includes(suffix.toLowerCase())) {
+    return serving
+  }
+  return serving.filter(row => row.provider.toLowerCase() == suffix.toLowerCase())
+}
+
+function smallestWindow(providers: compatRoadCatalogue.Provider[]): int | null {
+  let least: int | null = null
+  for (const row of providers) {
+    const length = row.contextLength
+    if (length != null && (least == null || length < least)) {
+      least = length
+    }
+  }
+  return least
+}
+
+function huggingfaceLiveContextWindow(wireSlug: string): int | null {
+  const model = huggingfaceLiveModel(wireSlug)
+  return model == null ? null : smallestWindow(reachable(model, huggingfacePins.splitHuggingfaceSlug(wireSlug).suffix))
+}
+
+function huggingfaceLiveSupportsTools(wireSlug: string): bool | null {
+  const model = huggingfaceLiveModel(wireSlug)
+  if (model == null) {
+    return null
+  }
+  let stated: bool[] = []
+  for (const row of reachable(model, huggingfacePins.splitHuggingfaceSlug(wireSlug).suffix)) {
+    const tools = row.supportsTools
+    if (tools != null) {
+      stated.push(tools)
+    }
+  }
+  return stated.length == 0 ? null : stated.includes(true)
+}
+
+function huggingfaceImages(wireSlug: string): bool {
+  const modalities = huggingfaceLiveModel(wireSlug)?.inputModalities
+  return modalities == null || modalities.includes("image")
+}
+
+function catalogueRows(models: compatRoadCatalogue.Live[], source: string, bound: int): modelOptions.ModelOption[] {
+  let rows: modelOptions.ModelOption[] = []
+  for (const model of models.slice(0, bound)) {
+    const verdict = routeLaw.canonicalWireModelId(`${huggingfacePins.HUGGINGFACE_MODEL_PREFIX}${model.id}`)
+    rows.push({ value: `${huggingfacePins.HUGGINGFACE_MODEL_PREFIX}${model.id}`, label: huggingfacePins.huggingfaceSlugModelName(model.id), description: "", descriptionForModel: `${model.id} \u{2014} served through the Hugging Face router (${source}), live-listed in the router's own order; persisted as ${huggingfacePins.HUGGINGFACE_MODEL_PREFIX}${model.id}; append :<provider> or :cheapest/:preferred to steer the backend.`, group: HUGGINGFACE_MODEL_GROUP, unavailable: verdict.ok && !verdict.healed ? null : "not a dispatchable id \u{2014} the row carries display words, not a catalogue id", statedContextWindow: smallestWindow(live(model)) })
+  }
+  return rows
+}
+
+function source(): string {
+  const slot = accountSlots.activeSlot("huggingface")
+  return slot != null && slot.envPinned ? slot.identity : route.lane("huggingface")?.storedLabel ?? ""
+}
+
+function getHuggingfaceFullModelOptions(credentialed: bool): modelOptions.ModelOption[] {
+  const snapshot = compatRoadCatalogue.getCached("huggingface")
+  if (!credentialed || snapshot == null || compatChatCallModel.empty(snapshot)) {
+    return []
+  }
+  return catalogueRows(snapshot.models, source(), snapshot.models.length)
+}
+
+function getHuggingfaceModelOptions(credentialed: bool): modelOptions.ModelOption[] {
+  if (!credentialed) {
+    return [{ value: HUGGINGFACE_CONNECT_OPTION_VALUE, label: "Hugging Face \u{2014} sign in", description: `${catalogueGate.connectToBrowseReason("huggingface")} \u{2014} \u{21b5} runs /logins (HF_TOKEN works too)`, descriptionForModel: "The Hugging Face group is not connected \u{2014} no catalogue is fetched while signed out; the operator signs in with /logins (device-code OAuth or a pasted token) and the rows then derive live from the router catalogue.", group: HUGGINGFACE_MODEL_GROUP }]
+  }
+  const snapshot = compatRoadCatalogue.getCached("huggingface")
+  if (compatChatCallModel.empty(snapshot)) {
+    return [{ value: HUGGINGFACE_CONNECT_OPTION_VALUE, group: HUGGINGFACE_MODEL_GROUP, label: "Hugging Face \u{2014} no models listed", description: catalogueBody.EMPTY_CATALOGUE, descriptionForModel: catalogueBody.EMPTY_CATALOGUE }]
+  }
+  const failed = snapshot?.lastError ?? ""
+  if (snapshot != null && failed.includes("refused the credential") && snapshot.models.length == 0) {
+    return [{ value: HUGGINGFACE_CONNECT_OPTION_VALUE, label: "Hugging Face \u{2014} sign in", description: `${catalogueGate.connectToBrowseReason("huggingface")} \u{2014} \u{21b5} runs /logins (HF_TOKEN works too)`, descriptionForModel: "The Hugging Face group is not connected \u{2014} no catalogue is fetched while signed out; the operator signs in with /logins (device-code OAuth or a pasted token) and the rows then derive live from the router catalogue.", group: HUGGINGFACE_MODEL_GROUP }]
+  }
+  const models = snapshot?.models ?? []
+  if (models.length > 0) {
+    let rows = catalogueRows(models, source(), PICKER_ROW_BOUND)
+    if (models.length > PICKER_ROW_BOUND) {
+      rows.push({ value: HUGGINGFACE_EXPAND_OPTION_VALUE, label: `Hugging Face \u{2014} ${models.length} models live`, description: `\u{21b5} expand \u{b7} ${models.length} live \u{b7} type to filter`, descriptionForModel: `The Hugging Face router lists ${models.length} live chat models; the picker renders the first ${PICKER_ROW_BOUND} in the router's order, and this row expands the group to the full list behind a filter \u{2014} any listed id also dispatches when typed as huggingface/<org>/<model>.`, group: HUGGINGFACE_MODEL_GROUP, catalogueDoor: { family: "Hugging Face", total: models.length } })
+    }
+    return rows
+  }
+  const note = snapshot == null ? "live catalogue not fetched yet \u{2014} the dated pins stand in" : `live catalogue unavailable${failed != "" ? ` (${failed})` : ""} \u{2014} the dated pins stand in`
+  let rows: modelOptions.ModelOption[] = [{ value: HUGGINGFACE_CONNECT_OPTION_VALUE, label: "Hugging Face \u{2014} catalogue pending", description: `${note} \u{2014} \u{21b5} retries now`, descriptionForModel: `The Hugging Face live catalogue is not available (${note}); the dated pins below dispatch directly and the router answers for itself.`, group: HUGGINGFACE_MODEL_GROUP }]
+  for (const pin of huggingfacePins.HUGGINGFACE_DISPLAY_PINS) {
+    rows.push({ value: `${huggingfacePins.HUGGINGFACE_MODEL_PREFIX}${pin.id}`, label: pin.displayName, description: "", descriptionForModel: `${pin.displayName} (${pin.id}) \u{2014} Hugging Face router model as observed ${pin.observedAt} (the live catalogue is unavailable right now); dispatches through ${source()}.`, group: HUGGINGFACE_MODEL_GROUP, statedContextWindow: pin.contextWindow })
+  }
+  return rows
 }

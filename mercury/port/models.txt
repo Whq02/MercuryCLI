@@ -64,7 +64,6 @@ src/models/roads/gemini/geminiCatalogue.ts -> mercury/models/roads/gemini/gemini
 src/models/roads/groq/groqAccounts.ts -> mercury/models/roads/laneList.qk (folded: its line)
 src/models/roads/groq/groqCatalogue.ts -> mercury/models/roads/groq/groqCatalogue.qk
 src/models/roads/openaicompat/compatRoadAccounts.ts -> mercury/models/roads/openaicompat/compatRoadAccounts.qk
-src/models/roads/huggingface/huggingfaceCatalogue.ts -> mercury/models/roads/huggingface/huggingfaceCatalogue.qk (NotYet inside)
 src/models/roads/idSpaces.ts -> mercury/models/roads/idSpaces.qk
 src/models/roads/local/helperModel.ts -> mercury/models/roads/local/helperModel.qk (NotYet inside)
 src/models/roads/local/localCatalogue.ts -> mercury/models/roads/local/localCatalogue.qk
@@ -257,3 +256,6 @@ src/models/roads/nous/nousUsageState.ts -> mercury/models/roads/nous/nousUsageSt
 src/models/roads/nous/nousCatalogue.ts -> mercury/models/roads/nous/nousCatalogue.qk
 src/models/roads/nous/nousCallModel.ts -> mercury/models/roads/nous/nousCallModel.qk
 src/models/roads/nous/nousAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)
+src/models/roads/huggingface/huggingfaceCatalogue.ts -> mercury/models/roads/huggingface/huggingfaceCatalogue.qk
+src/models/roads/huggingface/huggingfaceCallModel.ts -> mercury/models/roads/huggingface/huggingfaceCallModel.qk
+src/models/roads/huggingface/huggingfaceAdapter.ts -> mercury/models/roads/laneRoads.qk (folded: its line)

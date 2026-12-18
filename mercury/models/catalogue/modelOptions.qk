@@ -625,11 +625,8 @@ function getModelOptions(): ModelOption[] {
     }
   } catch (e: geminiCatalogue.NotYet) {
   }
-  try {
-    for (const row of huggingfaceCatalogue.getHuggingfaceModelOptions(accountSlots.credentialed("huggingface"))) {
-      pushIfAbsent(options, row)
-    }
-  } catch (e: huggingfaceCatalogue.NotYet) {
+  for (const row of huggingfaceCatalogue.getHuggingfaceModelOptions(accountSlots.credentialed("huggingface"))) {
+    pushIfAbsent(options, row)
   }
   for (const row of keyLaneProviderRows()) {
     pushIfAbsent(options, row)
