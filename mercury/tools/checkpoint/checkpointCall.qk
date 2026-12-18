@@ -8,9 +8,10 @@ function checkpointCall(given: json.Value, use: tool.Use): dialog.Part uses cloc
     fail tools.Refused { why: prompts.contextOnlyRefusal(prompts.checkpointNested(active.goal)) }
   }
   let out: Map<string, json.Value> = new Map()
-  out.set("message", contextOnlyTool.words(prompts.checkpointTaken(use.history.length)))
+  const count = contextOnlyTool.messageUnits(use.history)
+  out.set("message", contextOnlyTool.words(prompts.checkpointTaken(count)))
   out.set("goal", contextOnlyTool.words(goal))
-  out.set("messageCount", contextOnlyTool.whole(use.history.length))
+  out.set("messageCount", contextOnlyTool.whole(count))
   out.set("takenAt", contextOnlyTool.words(dates.format(clock.now()) ?? ""))
   return contextOnlyTool.confirmed(use, out)
 }

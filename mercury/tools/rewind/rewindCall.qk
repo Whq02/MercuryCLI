@@ -9,7 +9,7 @@ function rewindCall(given: json.Value, use: tool.Use): dialog.Part fails tools.R
   if (active == null) {
     fail tools.Refused { why: prompts.contextOnlyRefusal(prompts.REWIND_NO_CHECKPOINT) }
   }
-  const abandoned = max(0, use.history.length - (active.boundaryIndex + 1))
+  const abandoned = max(0, contextOnlyTool.messageUnits(use.history) - contextOnlyTool.unitsThrough(use.history, active.boundaryIndex, active.id))
   let out: Map<string, json.Value> = new Map()
   out.set("message", contextOnlyTool.words(prompts.rewindAccepted(abandoned)))
   out.set("goal", contextOnlyTool.words(active.goal))
