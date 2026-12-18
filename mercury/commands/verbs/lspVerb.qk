@@ -1,0 +1,162 @@
+const GROUP: subcommands.Group = {
+  name: "lsp",
+  words: "Language servers: list the ones Mercury knows (the catalogue), install one",
+  options: [],
+  subs: [
+    { name: "list", args: "", words: "List the language servers Mercury knows: each one installed (with its binary) or absent (with its install remedy); Mercury never installs one on its own", options: [], run: listAction },
+    { name: "install", args: "<server>", words: "Install one language server Mercury knows by running its install remedy, shown first and run after a question; reports where the binary landed; an unknown server is refused with the list of known ones", options: [{ flags: "--yes", words: "Run the remedy without the question (for scripts)" }], run: installAction },
+  ],
+}
+
+type InstallCommand = { argv: string[], words: string }
+
+const INSTALL_TOOLS = ["rustup", "go", "brew", "dotnet", "gem", "npm", "ghcup", "opam", "cs", "nix", "winget", "scoop"]
+const TRAILING_NOTE = regex.compile("\\s+\\((?:[^()]|\\([^()]*\\))*\\)\\s*$", "")
+
+function blank(c: string): bool {
+  return c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\u{0b}"
+}
+
+function quotedWords(text: string): string[] | null {
+  let words: string[] = []
+  let word = ""
+  let begun = false
+  let quote = ""
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (quote != "") {
+      if (c == quote) {
+        quote = ""
+      } else {
+        word += c
+      }
+    } else if (c == "\"" || c == "'") {
+      quote = c
+      begun = true
+    } else if (blank(c)) {
+      if (begun) {
+        words.push(word)
+      }
+      word = ""
+      begun = false
+    } else {
+      word += c
+      begun = true
+    }
+  }
+  if (quote != "") {
+    return null
+  }
+  if (begun) {
+    words.push(word)
+  }
+  return words
+}
+
+function installCommandOf(remedy: string): InstallCommand {
+  const argv = quotedWords(regex.replace(TRAILING_NOTE, remedy, "").trim())
+  if (argv == null || argv.length < 2 || !INSTALL_TOOLS.includes(argv[0])) {
+    return { argv: [], words: remedy }
+  }
+  return { argv, words: "" }
+}
+
+function catalogueRowNamed(name: string): serverCatalogue.CatalogueEntry | null {
+  const wanted = name.trim().toLowerCase()
+  if (wanted == "") {
+    return null
+  }
+  for (const entry of serverCatalogue.SERVER_CATALOGUE) {
+    if (entry.id.toLowerCase() == wanted) {
+      return entry
+    }
+  }
+  for (const entry of serverCatalogue.SERVER_CATALOGUE) {
+    if (entry.binaries.some(bin => bin.toLowerCase() == wanted)) {
+      return entry
+    }
+  }
+  return null
+}
+
+function probe(entry: serverCatalogue.CatalogueEntry, cwd: string): serverCatalogue.CatalogueProbe uses files, shell {
+  return serverCatalogue.probeCatalogueEntry(entry, cwd, serverCatalogue.listCwdEntries(cwd), false)
+}
+
+function where(found: serverCatalogue.CatalogueProbe): string {
+  return `${found.binaryPath}${found.binarySource == "project-local" ? " (project-local)" : ""}`
+}
+
+function listAction(_operands: string[], _given: Map<string, string[]>): int uses files, shell, screen {
+  const cwd = filesCwd.getOriginalCwd()
+  const rows = serverCatalogue.SERVER_CATALOGUE.map(entry => probe(entry, cwd))
+  let width = 0
+  for (const row of rows) {
+    width = math.max(width, row.entry.id.length)
+  }
+  let installed = 0
+  for (const row of rows) {
+    const state = row.binaryPath != "" ? `installed  ${where(row)}` : `absent     ${serverCatalogue.remedyFor(row.entry)}`
+    screen.print(`${row.entry.id.padEnd(width)}  ${state}  [${row.entry.languages.join(", ")}]`)
+    if (row.binaryPath != "") {
+      installed += 1
+    }
+  }
+  screen.print("")
+  screen.print(`${installed} of ${rows.length} installed \u{b7} install one with: ${product.binaryName()} lsp install <server> \u{b7} a server is never installed on its own`)
+  return 0
+}
+
+function installAction(operands: string[], given: Map<string, string[]>): int uses files, shell, screen {
+  const server = operands[0]
+  const entry = catalogueRowNamed(server)
+  if (entry == null) {
+    screen.error(`No language server named "${server}" in the catalogue. Known servers: ${serverCatalogue.SERVER_CATALOGUE.map(each => each.id).join(", ")}`)
+    return 2
+  }
+  const cwd = filesCwd.getOriginalCwd()
+  const present = probe(entry, cwd)
+  if (present.binaryPath != "") {
+    screen.print(`${entry.label} is already installed: ${where(present)} \u{2014} nothing to run`)
+    return 0
+  }
+  const remedy = serverCatalogue.remedyFor(entry)
+  const command = installCommandOf(remedy)
+  if (command.argv.length == 0) {
+    screen.error(`${entry.label} has no install command to run: ${command.words}`)
+    return 2
+  }
+  const plan = spawnPlan.spawnPlanOf(command.argv)
+  if (plan.missing != "") {
+    screen.error(`The install remedy for ${entry.label} needs ${plan.missing}, which is not on PATH: ${remedy}`)
+    return 2
+  }
+  screen.print(`Install ${entry.label} (${entry.languages.join(", ")}) by running:`)
+  screen.print(`  ${command.argv.join(" ")}`)
+  if (!commandLine.on(given, "yes")) {
+    if (!(screen.isTerminal("in") && screen.isTerminal("out"))) {
+      screen.error("Not a terminal: pass --yes to run the install command without the question")
+      return 2
+    }
+    if (!subcommands.askYes("Run it?")) {
+      screen.print("Nothing run.")
+      return 1
+    }
+  }
+  if (plan.refused != "") {
+    screen.error(`The install command could not be started: ${command.argv.join(" ")} \u{2014} ${plan.refused}`)
+    return 1
+  }
+  const code = spawnPlan.runShown(plan)
+  if (code != 0) {
+    screen.error(code == null ? `The install command could not be started: ${command.argv.join(" ")}` : `The install command exited ${code}; ${entry.label} was not installed`)
+    return 1
+  }
+  const landed = probe(entry, cwd)
+  if (landed.binaryPath == "") {
+    screen.error(`The install command finished, but no ${entry.binaries.join(" or ")} is on PATH yet \u{2014} open a new shell, or read the installer's output for where it put the binary`)
+    return 1
+  }
+  screen.print(`Installed ${entry.label}: ${where(landed)} \u{2014} Mercury offers it in projects that carry ${entry.rootMarkers.length > 0 ? entry.rootMarkers.join(" or ") : "its files"}`)
+  return 0
+}

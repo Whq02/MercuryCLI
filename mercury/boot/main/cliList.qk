@@ -6,6 +6,7 @@ function run(command: string, rest: string[], given: Map<string, string[]>): int
     case "chat": return main.ended(main.talk(["chat"].concat(rest), true, main.launch(given)))
     case "health": return verbActions.healthAction(rest)
     case "help": return commandHelp.showCommandHelp(rest)
+    case "lsp": return subcommands.runGroup(lspVerb.GROUP, rest)
     case "mcp": return subcommands.runGroup(mcp.GROUP, rest)
     case "local": return main.ended(main.talk(["local"].concat(rest), false, main.launch(given)))
     case "login": return main.signIn(["login"].concat(rest))
@@ -18,7 +19,7 @@ function run(command: string, rest: string[], given: Map<string, string[]>): int
     case "schedule": return main.scheduled(rest, given)
     case "sessions": return subcommands.runGroup(sessionsVerb.GROUP, rest)
     case "trust": return trustVerb.trustAction(rest)
-    case "version": return main.version()
+    case "version": return subcommands.runAlone(subcommands.VERSION, rest)
   }
   return main.invalid()
 }

@@ -11,7 +11,7 @@ const COMMANDS: commandLine.Term[] = [
   { term: "host [subcommand]", words: "Run a model on one of your computers: start | status | stop | restart | logs | uninstall | add | remove | recipes", waits: "commands/host" },
   { term: "image [options] <image>", words: "Render an image to the terminal", waits: "commands/verbs (image)" },
   { term: "install [options]", words: "Install the release archive this command runs from, for your user only (a stable `quicksilver` command and its managed launcher shims); a build tree is refused", waits: "platform/update" },
-  { term: "lsp", words: "Language servers: list the ones Mercury knows (the catalogue), install one", waits: "integrations/lsp" },
+  { term: "lsp", words: "Language servers: list the ones Mercury knows (the catalogue), install one", page: lspPage },
   { term: "mcp", words: "Manage MCP servers", page: mcpPage },
   { term: "mcp-server [options]", words: "Serve Mercury tools over MCP (stdio or authenticated HTTP)", waits: "integrations/mcp" },
   { term: "models [options]", words: "Print the models the signed-in accounts reach (the mercury://models reference)", waits: "models/catalogue" },
@@ -43,4 +43,8 @@ function sessionsPage(): commandLine.Page {
 
 function rosterPage(): commandLine.Page {
   return subcommands.alonePage(agents.ROSTER)
+}
+
+function lspPage(): commandLine.Page {
+  return subcommands.groupPage(lspVerb.GROUP)
 }

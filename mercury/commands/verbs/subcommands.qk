@@ -128,6 +128,18 @@ function runGroup(group: Group, rest: string[]): int uses files, shell, screen, 
   return own(parsed.operands, parsed.given)
 }
 
+function askYes(question: string): bool uses screen {
+  screen.write(`${question} [y/N] `)
+  const answer = (screen.readLine() ?? "").trim().toLowerCase()
+  return answer == "y" || answer == "yes"
+}
+
+const VERSION: Sub = { name: "version", args: "", words: "Print the version (the same line as --version)", options: [], run: versionAction }
+
+function versionAction(_operands: string[], _given: Map<string, string[]>): int uses screen {
+  return main.version()
+}
+
 const ALONE: Group = { name: "", words: "", options: [], subs: [] }
 
 function alonePage(sub: Sub): commandLine.Page {
@@ -156,4 +168,4 @@ function helpOf(words: string[]): int uses screen {
   return helpWords(group, words.slice(1))
 }
 
-const GROUPS: Group[] = [mcp.GROUP, sessionsVerb.GROUP]
+const GROUPS: Group[] = [mcp.GROUP, sessionsVerb.GROUP, lspVerb.GROUP]

@@ -170,3 +170,4 @@ src/commands/mcp/addCommand.ts -> mercury/commands/mcp/addCommand.qk
 src/commands/mcp/addAction.ts -> mercury/commands/mcp/addCommand.qk (folded)
 src/commands/mcp/redactHeaders.ts -> mercury/commands/mcp/redactHeaders.qk
 src/commands/verbs/agents.ts -> mercury/commands/verbs/agents.qk
+src/commands/verbs/lspVerb.ts -> mercury/commands/verbs/lspVerb.qk (the install command's output is shown as it runs; it reads no keys from the terminal)

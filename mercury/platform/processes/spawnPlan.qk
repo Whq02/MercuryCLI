@@ -1,0 +1,63 @@
+type SpawnPlan = { line: string, refused: string, missing: string }
+
+const LINE_BREAK = regex.compile("[\\r\\n\\x00]", "")
+
+function spawnPlanOf(argv: string[]): SpawnPlan uses files, shell {
+  const tool = argv.at(0) ?? ""
+  if (tool == "") {
+    return { line: "", refused: "no program named", missing: "" }
+  }
+  const world = which.hostLookupWorld()
+  const resolved = which.resolveExecutable(tool, world)
+  if (resolved == null) {
+    return { line: "", refused: `${tool} is not on PATH`, missing: tool }
+  }
+  const words = [resolved].concat(argv.slice(1))
+  if (world.platform != "windows") {
+    return { line: shellQuote.quote(words), refused: "", missing: "" }
+  }
+  let unsafe: string | null = null
+  for (const word of words) {
+    if (unsafe == null && (regex.test(LINE_BREAK, word) || windowsBatchLine.windowsBatchTail([word]) == null)) {
+      unsafe = word
+    }
+  }
+  const line = unsafe == null ? windowsBatchLine.windowsBatchTail(words) : null
+  if (line == null) {
+    return { line: "", refused: `${resolved} is a batch file and the word ${json.stringify(unsafe ?? resolved)} carries a character cmd.exe would rewrite (a quote, a line break, or a percent pattern it could expand) \u{2014} run the command by hand`, missing: "" }
+  }
+  return { line, refused: "", missing: "" }
+}
+
+function runShown(plan: SpawnPlan): int | null uses screen, shell {
+  let child = -1
+  try {
+    child = shell.start(plan.line)
+  } catch (e: shell.NotStarted) {
+    return null
+  }
+  let pending = ""
+  let code = -1
+  while (code == -1) {
+    try {
+      const piece = shell.read(child)
+      if (piece.stdout != "") {
+        screen.write(piece.stdout)
+      }
+      pending += piece.stderr
+      let cut = pending.indexOf("\n")
+      while (cut >= 0) {
+        screen.error(pending.slice(0, cut))
+        pending = pending.slice(cut + 1)
+        cut = pending.indexOf("\n")
+      }
+      code = piece.code
+    } catch (e: shell.Closed) {
+      code = 1
+    }
+  }
+  if (pending != "") {
+    screen.error(pending)
+  }
+  return code
+}
