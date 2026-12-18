@@ -39,10 +39,10 @@ src/tools/browser/ops/viewportOps.ts -> mercury/tools/browser/ops/viewportOps.qk
 src/tools/kit/names/browser.ts -> mercury/tools/kit/names/namesBrowser.qk
 src/tools/engines/project-services/contracts.ts -> mercury/tools/engines/project-services/serviceContracts.qk
 src/tools/engines/project-services/serviceManager.ts -> mercury/tools/engines/project-services/serviceManager.qk
-src/tools/engines/project-services/ptyHost.ts -> mercury/tools/engines/project-services/ptyHost.qk
+src/tools/engines/project-services/ptyHost.ts -> mercury/tools/engines/project-services/serviceManager.qk (folded: the shell door's pseudo-terminal holds the service, 120 by 40, with no Python host; a project-lifecycle service on a pseudo-terminal waits for a detached one in the shell door, and Linux and Windows for the door's pseudo-terminal there)
 src/tools/engines/project-services/terminalText.ts -> mercury/tools/engines/project-services/terminalText.qk
-src/tools/engines/eval-kernels/runnerCache.ts -> mercury/tools/engines/eval-kernels/runnerCache.qk
-src/tools/engines/eval-kernels/interpreters.ts -> mercury/tools/engines/eval-kernels/interpreters.qk
+src/tools/engines/eval-kernels/runnerCache.ts -> not needed: no runner is written out, there is no Eval on python3 or node
+src/tools/engines/eval-kernels/interpreters.ts -> not needed: no interpreter is looked for, there is no Eval on python3 or node
 src/tools/service/ServiceTool.ts -> mercury/tools/service/ServiceTool.qk
 src/tools/service/call.ts -> mercury/tools/service/serviceCall.qk
 src/tools/kit/names/service.ts -> mercury/tools/kit/names/namesService.qk
