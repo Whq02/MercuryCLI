@@ -1,0 +1,69 @@
+type McpPromptCommand = { name: string, description: string, hasUserSpecifiedDescription: bool, argNames: string[], userFacingName: string, server: string, prompt: string }
+
+function sanitized(value: json.Value): json.Value {
+  return unicodeSanitization.recursivelySanitizeUnicode(value) catch {
+    return value
+  }
+}
+
+function fetchCommandsForClient(server: string): McpPromptCommand[] uses files, network, shell, clock, random, secrets {
+  const conn = mcpClient.connection(server)
+  if (conn == null || conn.type != "connected" || !mcpClient.capable(conn, "prompts")) {
+    return []
+  }
+  let commands: McpPromptCommand[] = []
+  for (const raw of mcpClient.promptsOf(server)) {
+    const prompt = sanitized(raw)
+    const promptName = wirecore.text(prompt, "name")
+    let argNames: string[] = []
+    for (const arg of wirecore.list(prompt, "arguments")) {
+      argNames.push(wirecore.text(arg, "name"))
+    }
+    const described = wirecore.at(prompt, "description")
+    commands.push({
+      name: `mcp__${normalization.normalizeNameForMCP(server)}__${normalization.normalizeNameForMCP(promptName)}`,
+      description: described != null && described.kind == "string" ? described.string : "",
+      hasUserSpecifiedDescription: described != null && described.kind == "string",
+      argNames,
+      userFacingName: `${server}:${promptName} (MCP)`,
+      server,
+      prompt: promptName
+    })
+  }
+  return commands
+}
+
+function mcpPromptCommands(): McpPromptCommand[] uses files, network, shell, clock, random, secrets {
+  let all: McpPromptCommand[] = []
+  for (const conn of mcpClient.connections()) {
+    all = all.concat(fetchCommandsForClient(conn.name))
+  }
+  return all
+}
+
+function getPromptForCommand(command: McpPromptCommand, args: string): dialog.Block[] uses files, network, shell, clock, random, secrets fails mcpClient.Failed {
+  const values = args.split(" ")
+  let named: Map<string, json.Value> = new Map()
+  for (let i = 0; i < command.argNames.length && i < values.length; i += 1) {
+    named.set(command.argNames[i], values[i])
+  }
+  const config = mcpClient.configOf(command.server)
+  if (config == null) {
+    fail mcpClient.Failed { message: prompts.mcpNotConnected(command.server) }
+  }
+  mcpClient.ensureConnectedClient(command.server, config)
+  let params: Map<string, json.Value> = new Map()
+  params.set("name", command.prompt)
+  params.set("arguments", { kind: "map", map: named })
+  const response = mcpClient.request(command.server, "prompts/get", { kind: "map", map: params }, mcpLimits.toolTimeoutMs(), "")
+  let blocks: dialog.Block[] = []
+  for (const message of wirecore.list(response, "messages")) {
+    const content = wirecore.at(message, "content")
+    if (content == null) {
+      continue
+    }
+    const items: json.Value[] = content.kind == "list" ? content.list : [content]
+    blocks = blocks.concat(mcpResults.transformResultContent(items, command.server))
+  }
+  return blocks
+}
