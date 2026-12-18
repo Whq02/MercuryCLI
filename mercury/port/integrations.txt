@@ -288,3 +288,4 @@ src/integrations/ide/launchTasks.ts -> mercury/integrations/ide/launchTasks.qk (
 src/integrations/ide/cppProjectProfile.ts -> mercury/integrations/ide/cppProjectProfile.qk
 src/integrations/unity-protocol/unityProject.ts -> mercury/integrations/unity-protocol/unityProject.qk
 src/integrations/blender-protocol/blenderProject.ts -> mercury/integrations/blender-protocol/blenderProject.qk
+src/integrations/mcp/client/transports.ts -> mercury/integrations/mcp/client/mcpSse.qk (sseTransportFor and the SDK's SSE client: a kept reader job per stream, replies routed by id; the standalone GET stream streamable HTTP opens after initialized lives here too; buildStdioTransport is mcpClient.stdioLine, httpTransportFor mcpHttp; wsTransportFor and proxyTransportFor wait in mcpHttp.connect)

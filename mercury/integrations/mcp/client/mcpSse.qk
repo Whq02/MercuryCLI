@@ -1,0 +1,416 @@
+const STREAM_IDLE_MS = 2147483647
+const REPLY_POLL_MS = 2
+
+type Link = { url: string, endpoint: string, opened: bool, ended: bool, auth: bool, why: string, lines: network.Lines | null }
+
+let links: Map<string, Link> = new Map()
+let replies: Map<string, json.Value> = new Map()
+let listening: Map<string, network.Lines> = new Map()
+
+door function listened(name: string, lines: network.Lines | null) {
+  if (lines == null) {
+    listening.delete(name)
+  } else {
+    listening.set(name, lines)
+  }
+}
+
+door function listenedLines(name: string): network.Lines | null {
+  return listening.get(name)
+}
+
+door function listen(name: string, url: string, headers: Map<string, string>): int uses files, shell, network, clock, random, secrets {
+  return jobs.kept(spawn standalone(name, url, headers))
+}
+
+door function linkOf(name: string): Link | null {
+  return links.get(name)
+}
+
+door function setLink(name: string, link: Link) {
+  links.set(name, link)
+}
+
+door function keepReply(key: string, frame: json.Value) {
+  replies.set(key, frame)
+}
+
+door function takeReply(key: string): json.Value {
+  const frame = replies.get(key)
+  replies.delete(key)
+  return frame
+}
+
+door function waiting(key: string): bool {
+  return replies.has(key)
+}
+
+door function launch(name: string, url: string, headers: Map<string, string>): int uses files, shell, network, clock, random, secrets {
+  return jobs.kept(spawn reader(name, url, headers))
+}
+
+door function signedHeaders(name: string, config: mcpServerRecords.ServerConfig, base: Map<string, string>): Map<string, string> uses files, shell, network, clock, random, secrets {
+  let headers = base
+  const bearer = mcpOAuth.authorization(name, config)
+  if (bearer != "") {
+    headers.set("Authorization", bearer)
+  }
+  return headers
+}
+
+function ended(name: string, why: string, auth: bool) {
+  const held = linkOf(name)
+  if (held == null) {
+    return
+  }
+  let link = held
+  link.ended = true
+  link.auth = link.auth || auth
+  if (link.why == "") {
+    link.why = why
+  }
+  setLink(name, link)
+}
+
+function origin(url: string): string {
+  const scheme = url.indexOf("://")
+  if (scheme < 0) {
+    return ""
+  }
+  const slash = url.indexOf("/", scheme + 3)
+  return slash < 0 ? url : url.slice(0, slash)
+}
+
+function resolved(base: string, given: string): string {
+  if (given.includes("://")) {
+    return given
+  }
+  if (given.startsWith("//")) {
+    return `${base.slice(0, base.indexOf("://") + 1)}${given}`
+  }
+  if (given.startsWith("/")) {
+    return `${origin(base)}${given}`
+  }
+  const query = base.indexOf("?")
+  const path = query < 0 ? base : base.slice(0, query)
+  return `${path.slice(0, path.lastIndexOf("/") + 1)}${given}`
+}
+
+function dispatch(name: string, url: string, event: string, data: string) uses files, shell, network, clock, random, secrets {
+  if (event == "endpoint") {
+    const endpoint = resolved(url, data.trim())
+    const held = linkOf(name)
+    if (held == null) {
+      return
+    }
+    let link = held
+    if (origin(endpoint) != origin(url)) {
+      link.why = `Endpoint origin does not match connection origin: ${origin(endpoint)}`
+      link.ended = true
+    } else {
+      link.endpoint = endpoint
+    }
+    setLink(name, link)
+    return
+  }
+  if (event != "message") {
+    return
+  }
+  const message = wirecore.parse(data)
+  if (message == null || message.kind != "map") {
+    return
+  }
+  const method = wirecore.text(message, "method")
+  const id = message.map.get("id")
+  if (method == "") {
+    if (id != null) {
+      keepReply(`${name}\t${json.stringify(id)}`, message)
+    }
+    return
+  }
+  if (id == null) {
+    mcpActor.notice({ server: name, kind: method, params: wirecore.at(message, "params") })
+    return
+  }
+  const conn = mcpClient.connection(name)
+  if (conn != null) {
+    exchange(conn, protocolClient.answerServerRequest(method, json.stringify(id)), "", 30000, "")
+  }
+}
+
+function reader(name: string, url: string, headers: Map<string, string>): int uses files, shell, network, clock, random, secrets {
+  try {
+    const s = network.stream({ method: "GET", url, headers, timeoutMs: STREAM_IDLE_MS })
+    if (s.status == 401) {
+      let lines = s.lines
+      network.stop(lines)
+      ended(name, "Unauthorized", true)
+      return 0
+    }
+    if (s.status < 200 || s.status >= 300) {
+      let lines = s.lines
+      network.stop(lines)
+      ended(name, `SSE error: Non-200 status code (${s.status})`, false)
+      return 0
+    }
+    const held = linkOf(name)
+    if (held != null) {
+      let link = held
+      link.opened = true
+      link.lines = s.lines
+      setLink(name, link)
+    }
+    let lines = s.lines
+    events(lines, name, url, false)
+    ended(name, "SSE stream closed", false)
+  } catch (e: network.Unreachable) {
+    ended(name, `SSE error: fetch failed: connection refused (${e.host})`, false)
+  } catch (e: network.TimedOut) {
+    ended(name, "SSE error: ETIMEDOUT", false)
+  } catch (e: network.Untrusted) {
+    ended(name, `SSE error: certificate: ${e.reason}`, false)
+  } catch (e: network.Closed) {
+    ended(name, "SSE stream closed", false)
+  }
+  return 0
+}
+
+function baseHeaders(conn: mcpClient.Conn): Map<string, string> uses files, shell fails mcpClient.Failed {
+  let headers: Map<string, string> = new Map()
+  headers.set("User-Agent", mcpHttp.getMCPUserAgent())
+  for (const [key, value] of mcpHttp.serverHeaders(conn.name, conn.config)) {
+    headers.set(key, value)
+  }
+  if (conn.type == "connected" && conn.version != "") {
+    headers.set("mcp-protocol-version", conn.version)
+  }
+  return headers
+}
+
+function headersOf(conn: mcpClient.Conn, base: Map<string, string>): Map<string, string> uses files, shell, network, clock, random, secrets {
+  return mcpOAuth.stored(conn.name, conn.config) ? signedHeaders(conn.name, conn.config, base) : base
+}
+
+function exchange(conn: mcpClient.Conn, message: string, id: string, limitMs: int, seat: string): mcpClient.Answer uses files, shell, network, clock, random, secrets {
+  const link = linkOf(conn.name)
+  if (link == null || link.ended || link.endpoint == "") {
+    return { kind: "ended", frame: null, code: -1, oversized: 0, status: 0 }
+  }
+  const deadline = clock.now() + limitMs
+  try {
+    let headers = headersOf(conn, baseHeaders(conn))
+    headers.set("content-type", "application/json")
+    const sent = network.request({ method: "POST", url: link.endpoint, headers, body: message, timeoutMs: limitMs })
+    if (sent.status == 401) {
+      return { kind: "auth", frame: null, code: 401, oversized: 0, status: 401 }
+    }
+    if (sent.status < 200 || sent.status >= 300) {
+      return { kind: "http", frame: { kind: "string", string: `Error POSTing to endpoint (HTTP ${sent.status}): ${sent.body}` }, code: sent.status, oversized: 0, status: sent.status }
+    }
+  } catch (e: mcpClient.Failed) {
+    return { kind: "http", frame: { kind: "string", string: e.message }, code: 0, oversized: 0, status: 0 }
+  } catch (e: network.Unreachable) {
+    return { kind: "http", frame: { kind: "string", string: `fetch failed: connection refused (${e.host})` }, code: 0, oversized: 0, status: 0 }
+  } catch (e: network.TimedOut) {
+    return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
+  } catch (e: network.Untrusted) {
+    return { kind: "http", frame: { kind: "string", string: `certificate: ${e.reason}` }, code: 0, oversized: 0, status: 0 }
+  } catch (e: network.Closed) {
+    return { kind: "ended", frame: null, code: -1, oversized: 0, status: 0 }
+  }
+  if (id == "") {
+    return { kind: "sent", frame: null, code: 0, oversized: 0, status: 202 }
+  }
+  const key = `${conn.name}\t${id}`
+  while (true) {
+    if (waiting(key)) {
+      return { kind: "frame", frame: takeReply(key), code: 0, oversized: 0, status: 200 }
+    }
+    if (seat != "" && crew.halted(seat)) {
+      return { kind: "interrupted", frame: null, code: -1, oversized: 0, status: 0 }
+    }
+    const now = linkOf(conn.name)
+    if (now == null || now.ended) {
+      return { kind: "ended", frame: null, code: -1, oversized: 0, status: 0 }
+    }
+    if (clock.now() >= deadline) {
+      return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
+    }
+    clock.sleep(REPLY_POLL_MS)
+  }
+  return { kind: "timeout", frame: null, code: -1, oversized: 0, status: 0 }
+}
+
+function close(name: string) uses network {
+  const held = linkOf(name)
+  if (held == null) {
+    return
+  }
+  let link = held
+  let lines = link.lines
+  if (lines != null) {
+    network.stop(lines)
+  }
+  link.ended = true
+  link.lines = null
+  setLink(name, link)
+}
+
+function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets {
+  close(name)
+  const timeoutMs = mcpLimits.connectTimeoutMs()
+  const deadline = clock.now() + timeoutMs
+  let conn = mcpClient.fresh(name, config, "pending")
+  mcpClient.keep(conn)
+  const url = config.url ?? ""
+  setLink(name, { url, endpoint: "", opened: false, ended: false, auth: false, why: "", lines: null })
+  try {
+    let headers = headersOf(conn, baseHeaders(conn))
+    headers.set("Accept", "text/event-stream")
+    launch(name, url, headers)
+  } catch (e: mcpClient.Failed) {
+    mcpClient.keep(mcpClient.failedConn(name, config, mcpUtils.describeMcpConnectFailure(e.message, "sse", "", url, "")))
+    return
+  }
+  while (true) {
+    const link = linkOf(name)
+    if (link != null && link.auth) {
+      mcpClient.keep(mcpAuth.needsAuth(name, config))
+      return
+    }
+    if (link != null && link.ended) {
+      mcpClient.keep(mcpClient.failedConn(name, config, mcpUtils.describeMcpConnectFailure(link.why, "sse", "", url, "")))
+      return
+    }
+    if (link != null && link.endpoint != "") {
+      break
+    }
+    if (clock.now() >= deadline) {
+      close(name)
+      mcpClient.keep(mcpClient.failedConn(name, config, mcpClient.connectTimeoutMessage(name, config, "sse", timeoutMs, null)))
+      return
+    }
+    clock.sleep(10)
+  }
+  const probe = exchange(conn, protocolClient.probeRequest(mcpClient.PROBE_ID, protocolClient.MODERN_PROTOCOL_VERSION), json.stringify({ kind: "string", string: mcpClient.PROBE_ID }), timeoutMs + 1000, "")
+  if (probe.kind == "auth") {
+    close(name)
+    mcpClient.keep(mcpAuth.needsAuth(name, config))
+    return
+  }
+  if (probe.kind == "frame" && mcpClient.modernResult(wirecore.at(probe.frame, "result"))) {
+    conn.era = "modern"
+    conn.version = protocolClient.MODERN_PROTOCOL_VERSION
+    mcpClient.settle(conn, wirecore.at(probe.frame, "result"))
+    mcpClient.keep(conn)
+    return
+  }
+  try {
+    mcpClient.handshake(conn, deadline)
+  } catch (e: mcpClient.Failed) {
+    const latest = mcpClient.connection(name)
+    if (latest != null && latest.type == "needs-auth") {
+      return
+    }
+    close(name)
+    mcpClient.keep(mcpClient.failedConn(name, config, mcpUtils.describeMcpConnectFailure(e.message, "sse", "", url, "")))
+  }
+}
+
+function events(mut lines: network.Lines, name: string, url: string, standaloneStream: bool) uses files, shell, network, clock, random, secrets fails network.TimedOut | network.Closed {
+  let event = ""
+  let data: string[] = []
+  while (true) {
+    const raw = network.next(lines)
+    if (raw == null) {
+      return
+    }
+    const line = raw.endsWith("\r\n") ? raw.slice(0, raw.length - 2) : raw.endsWith("\n") || raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    if (line == "") {
+      if (data.length > 0) {
+        if (standaloneStream) {
+          served(name, data.join("\n"))
+        } else {
+          dispatch(name, url, event != "" ? event : "message", data.join("\n"))
+        }
+      }
+      event = ""
+      data = []
+    } else if (!line.startsWith(":")) {
+      const colon = line.indexOf(":")
+      const field = colon < 0 ? line : line.slice(0, colon)
+      const value = colon < 0 ? "" : line.slice(colon + 1).startsWith(" ") ? line.slice(colon + 2) : line.slice(colon + 1)
+      if (field == "event") {
+        event = value
+      } else if (field == "data") {
+        data.push(value)
+      }
+    }
+  }
+}
+
+function served(name: string, data: string) uses files, shell, network, clock, random, secrets {
+  const message = wirecore.parse(data)
+  if (message == null || message.kind != "map") {
+    return
+  }
+  const method = wirecore.text(message, "method")
+  const id = message.map.get("id")
+  if (method == "") {
+    return
+  }
+  if (id == null) {
+    mcpActor.notice({ server: name, kind: method, params: wirecore.at(message, "params") })
+    return
+  }
+  const conn = mcpClient.connection(name)
+  if (conn != null) {
+    mcpHttp.exchange(conn, protocolClient.answerServerRequest(method, json.stringify(id)), "", 30000, "")
+  }
+}
+
+function standalone(name: string, url: string, headers: Map<string, string>): int uses files, shell, network, clock, random, secrets {
+  try {
+    const s = network.stream({ method: "GET", url, headers, timeoutMs: STREAM_IDLE_MS })
+    let lines = s.lines
+    if (s.status < 200 || s.status >= 300) {
+      network.stop(lines)
+      return 0
+    }
+    listened(name, lines)
+    events(lines, name, url, true)
+  } catch (e: network.Unreachable) {
+  } catch (e: network.TimedOut) {
+  } catch (e: network.Untrusted) {
+  } catch (e: network.Closed) {
+  }
+  listened(name, null)
+  return 0
+}
+
+function listenHttp(conn: mcpClient.Conn) uses files, shell, network, clock, random, secrets {
+  try {
+    let headers: Map<string, string> = new Map()
+    headers.set("User-Agent", mcpHttp.getMCPUserAgent())
+    for (const [key, value] of mcpHttp.serverHeaders(conn.name, conn.config)) {
+      headers.set(key, value)
+    }
+    if (conn.session != "") {
+      headers.set("mcp-session-id", conn.session)
+    }
+    if (conn.era == "legacy") {
+      headers.set("mcp-protocol-version", conn.version)
+    }
+    headers.set("accept", "text/event-stream")
+    listen(conn.name, conn.config.url ?? "", headersOf(conn, headers))
+  } catch (e: mcpClient.Failed) {
+  }
+}
+
+function unlisten(name: string) uses network {
+  let lines = listenedLines(name)
+  if (lines != null) {
+    network.stop(lines)
+    listened(name, null)
+  }
+}
