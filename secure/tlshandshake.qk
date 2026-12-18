@@ -1,6 +1,8 @@
 type State = {
   hello: int[],
   error: string,
+  protocol: string,
+  agreed: bool,
   asked: bool,
   context: int[],
   ready: bool,
@@ -29,6 +31,10 @@ const MAX_MESSAGE = 65_536
 const MAX_CERTIFICATE = 263_168
 
 function start(host: string, randomBytes: int[], entropy: int[]): State | null {
+  return begin(host, randomBytes, entropy, tlshello.PROTOCOL)
+}
+
+function begin(host: string, randomBytes: int[], entropy: int[], protocol: string): State | null {
   const name = certnames.host(host)
   if (name == null || entropy.length != 160 || !octets(entropy)) {
     return null
@@ -43,7 +49,7 @@ function start(host: string, randomBytes: int[], entropy: int[]): State | null {
   for (const b of classic) {
     hybridShare.push(b)
   }
-  const message = tlshello.client(name, randomBytes, hybridShare, classic)
+  const message = tlshello.client(name, randomBytes, hybridShare, classic, protocol)
   if (message == null) {
     return null
   }
@@ -54,6 +60,8 @@ function start(host: string, randomBytes: int[], entropy: int[]): State | null {
   return {
     hello,
     error: "",
+    protocol,
+    agreed: false,
     asked: false,
     context: [],
     ready: false,
@@ -217,7 +225,7 @@ function retried(mut s: State, message: int[], hrr: tlshello.Retry): int[] {
   if (pShare == null) {
     return abort(s, 80, "P-256 key generation failed")
   }
-  const again = tlshello.second(s.host, s.random, pShare, hrr.cookie)
+  const again = tlshello.second(s.host, s.random, pShare, hrr.cookie, s.protocol)
   if (again == null) {
     return abort(s, 80, "second ClientHello could not be built")
   }
@@ -308,9 +316,10 @@ function shown(mut s: State, bits: int): int[][] | null uses network {
 }
 
 function encrypted(mut s: State, message: int[]): int[] {
-  if (!tlshello.extensions(message)) {
+  if (!tlshello.extensions(message, s.protocol)) {
     return abort(s, 110, "unacceptable EncryptedExtensions")
   }
+  s.agreed = tlshello.chose(message, s.protocol)
   append(s, message)
   s.expect = 11
   return []

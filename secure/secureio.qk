@@ -21,7 +21,8 @@ type Connection = {
   done: bool,
   fault: string,
   error: string,
-  code: string
+  code: string,
+  protocol: string
 }
 
 type Control = { update: bool, alert: int, error: string }
@@ -112,6 +113,10 @@ function connect(host: string, port: int, message: int[], limitMs: int): Connect
 }
 
 function connectBytes(host: string, port: int, message: int[], limitMs: int): Connection uses network {
+  return connectAs(host, port, message, limitMs, tlshello.PROTOCOL)
+}
+
+function connectAs(host: string, port: int, message: int[], limitMs: int, protocol: string): Connection uses network {
   let c: Connection = {
     fd: -1,
     host: "",
@@ -135,7 +140,8 @@ function connectBytes(host: string, port: int, message: int[], limitMs: int): Co
     done: false,
     fault: "",
     error: "",
-    code: ""
+    code: "",
+    protocol: ""
   }
   const name = certnames.host(host)
   if (limitMs < 0) {
@@ -163,7 +169,7 @@ function connectBytes(host: string, port: int, message: int[], limitMs: int): Co
   if (tunnel.way(name, port) == null) {
     network.beginDial(name, port, budget)
   }
-  const started = tlshandshake.start(name, fresh.slice(0, 32), fresh.slice(32, 192))
+  const started = tlshandshake.begin(name, fresh.slice(0, 32), fresh.slice(32, 192), protocol)
   if (started == null) {
     network.cancelDial()
     stop(c, -1, "unreachable", `the TLS handshake with ${name} could not start`)
@@ -196,6 +202,7 @@ function handshake(mut c: Connection, mut s: tlshandshake.State, message: int[],
       let flight = tlshandshake.receive(s, wire, network.now(), deadline)
       const failed = s.error != "" || tlsrecord.size(wire) != wire.length
       if (s.ready && !failed) {
+        c.protocol = s.agreed ? s.protocol : ""
         c.read = s.read
         c.write = s.write
         c.group = s.group
