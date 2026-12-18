@@ -1,0 +1,50 @@
+const INPUT_WRAP_COLUMNS = 80
+const INPUT_ROWS = 1000
+
+function inputColumns(termCols: int): int {
+  return max(20, min(INPUT_WRAP_COLUMNS, termCols - 6))
+}
+
+function placeholderOf(option: optionMap.SelectOption): string {
+  return option.placeholder != "" ? option.placeholder : option.label
+}
+
+function field(text: string): input.Input {
+  return input.insert(input.create(history.create(0)), text)
+}
+
+function edited(held: input.Input, option: optionMap.SelectOption, key: keys.Key, termCols: int): input.Input {
+  return input.apply(held, key, inputColumns(termCols), BaseTextInput.look(placeholderOf(option), "", INPUT_ROWS, useMercuryTokens.theme().text)).input
+}
+
+function banded(row: string, width: int): string {
+  return celltint.paint(compositor.fit(row, width), 0, width, celltint.ground(useMercuryTokens.tokens().selectionBand), "49")
+}
+
+function SelectInputOption(option: optionMap.SelectOption, held: input.Input, isFocused: bool, isSelected: bool, reservedIndexWidth: int, index1: int, layout: string, checkbox: string, termCols: int, width: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const number = optionMap.ordinalPrefix(option.indexLabel, index1, reservedIndexWidth + 2)
+  const indent = reservedIndexWidth + (layout == "expanded" ? 3 : 4)
+  const columns = inputColumns(termCols)
+  const shown = isFocused
+    ? BaseTextInput.BaseTextInput(held.text, held.at, columns, INPUT_ROWS, placeholderOf(option), "", theme.text, true, null, [], null).rows
+    : held.text != "" ? wrap.lines(held.text, columns) : [color.paint(placeholderOf(option), theme.inactive)]
+  const boxed = checkbox == "" ? "" : `${checkbox} `
+  const lead = `${isFocused ? color.paint("\u{276f}", theme.suggestion) : " "} ${ThemedText.dimColor(number)}${boxed}`
+  const hang = compositor.spaces(2 + wrap.width(number) + wrap.width(wrap.plain(boxed)))
+  let rows: string[] = []
+  for (let i = 0; i < max(1, shown.length); i += 1) {
+    const text = i < shown.length ? shown[i] : ""
+    const row = i == 0 ? `${lead}${text}${isSelected ? ` ${color.paint(glyphs.GLYPH.check, theme.success)}` : ""}` : `${hang}${text}`
+    rows.push(isFocused ? banded(row, width) : row)
+  }
+  if (option.description != "") {
+    for (const line of wrap.lines(option.description, max(1, width - indent))) {
+      rows.push(compositor.spaces(indent) + ThemedText.dimColor(line))
+    }
+  }
+  if (layout == "expanded") {
+    rows.push("")
+  }
+  return rows
+}

@@ -1,0 +1,281 @@
+type Layout = "compact" | "compact-vertical" | "expanded"
+
+type Props = { options: optionMap.SelectOption[], layout: Layout, visibleOptionCount: int, hideIndexes: bool, isDisabled: bool, downFromLast: bool, upFromFirst: bool, emptyInputSubmits: bool, scrollMovesFocus: bool }
+
+type State = { nav: useSelectNavigation.NavigationState, value: string | null, inputs: Map<string, input.Input> }
+
+type Event = "" | "change" | "cancel" | "downFromLast" | "upFromFirst" | "emptyInputSubmit" | "typed"
+
+type Pressed = { state: State, event: Event, value: string }
+
+function props(options: optionMap.SelectOption[]): Props {
+  return { options, layout: "compact", visibleOptionCount: 5, hideIndexes: false, isDisabled: false, downFromLast: false, upFromFirst: false, emptyInputSubmits: false, scrollMovesFocus: true }
+}
+
+function start(options: optionMap.SelectOption[], visibleOptionCount: int, defaultValue: string | null, focusValue: string | null): State {
+  let inputs: Map<string, input.Input> = new Map()
+  for (const option of options) {
+    if (option.kind == "input" && option.initialValue != "") {
+      inputs.set(option.value, SelectInputOption.field(option.initialValue))
+    }
+  }
+  const focus = focusValue == null ? -1 : optionMap.indexOf(options, focusValue)
+  return { nav: useSelectNavigation.createNavigationState(optionMap.navOptions(options), visibleOptionCount, focus), value: defaultValue, inputs }
+}
+
+function focusedOption(s: State, options: optionMap.SelectOption[]): optionMap.SelectOption | null {
+  return s.nav.focused >= 0 && s.nav.focused < options.length ? options[s.nav.focused] : null
+}
+
+function focusedValue(s: State, options: optionMap.SelectOption[]): string {
+  const option = focusedOption(s, options)
+  return option == null ? "" : option.value
+}
+
+function isInInput(s: State, options: optionMap.SelectOption[]): bool {
+  const option = focusedOption(s, options)
+  return option != null && option.kind == "input"
+}
+
+function textOf(s: State, value: string): string {
+  const held = s.inputs.get(value)
+  return held == null ? "" : held.text
+}
+
+function told(s: State, event: Event, value: string): Pressed {
+  return { state: s, event, value }
+}
+
+function moved(s: State, nav: useSelectNavigation.NavigationState): Pressed {
+  return told({ ...s, nav }, "", "")
+}
+
+function focusValue(s: State, p: Props, value: string): State {
+  return { ...s, nav: useSelectNavigation.focusIndex(s.nav, optionMap.navOptions(p.options), p.visibleOptionCount, optionMap.indexOf(p.options, value)) }
+}
+
+function moveNext(s: State, p: Props): Pressed {
+  const listed = optionMap.navOptions(p.options)
+  const last = useSelectNavigation.lastEnabled(listed)
+  if (p.downFromLast && last >= 0 && s.nav.focused == last) {
+    return told(s, "downFromLast", "")
+  }
+  return moved(s, useSelectNavigation.focusNextOption(s.nav, listed, p.visibleOptionCount))
+}
+
+function movePrevious(s: State, p: Props): Pressed {
+  const listed = optionMap.navOptions(p.options)
+  const first = useSelectNavigation.firstEnabled(listed)
+  if (p.upFromFirst && first >= 0 && s.nav.focused == first && s.nav.visibleFromIndex == 0) {
+    return told(s, "upFromFirst", "")
+  }
+  return moved(s, useSelectNavigation.focusPreviousOption(s.nav, listed, p.visibleOptionCount))
+}
+
+function submitInput(s: State, p: Props, option: optionMap.SelectOption): Pressed {
+  if (textOf(s, option.value).trim() != "" || option.allowEmptySubmitToCancel) {
+    return told(s, "change", option.value)
+  }
+  return told(s, p.emptyInputSubmits ? "emptyInputSubmit" : "cancel", option.value)
+}
+
+function activateOrdinal(s: State, p: Props, target: optionMap.SelectOption): Pressed {
+  if (target.disabled) {
+    return told(s, "", "")
+  }
+  if (target.kind == "input") {
+    return textOf(s, target.value).trim() != "" || target.allowEmptySubmitToCancel ? submitInput(s, p, target) : told(focusValue(s, p, target.value), "", "")
+  }
+  return told(s, "change", target.value)
+}
+
+function wheel(key: keys.Key): string {
+  const mouse = key.mouse
+  if (key.name != "mouse" || mouse == null) {
+    return ""
+  }
+  return mouse.action == "wheelup" ? "wheelup" : mouse.action == "wheeldown" ? "wheeldown" : ""
+}
+
+function press(s: State, p: Props, key: keys.Key, termCols: int): Pressed {
+  if (p.isDisabled) {
+    return told(s, "", "")
+  }
+  const rolled = wheel(key)
+  if (!p.scrollMovesFocus && (rolled != "" || key.name == "pageup" || key.name == "pagedown")) {
+    return told(s, "", "")
+  }
+  if (key.name == "escape") {
+    return told(s, "cancel", "")
+  }
+  const listed = optionMap.navOptions(p.options)
+  if (key.name == "pageup") {
+    return moved(s, useSelectNavigation.focusPreviousPage(s.nav, listed, p.visibleOptionCount))
+  }
+  if (key.name == "pagedown") {
+    return moved(s, useSelectNavigation.focusNextPage(s.nav, listed, p.visibleOptionCount))
+  }
+  const focused = focusedOption(s, p.options)
+  const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  const control = key.name == "text" && key.ctrl ? key.text : ""
+  if (focused != null && focused.kind == "input") {
+    if (key.name == "down" || control == "n") {
+      return moveNext(s, p)
+    }
+    if (key.name == "up" || control == "p") {
+      return movePrevious(s, p)
+    }
+    if (key.name == "enter" && !key.shift && !key.alt) {
+      return submitInput(s, p, focused)
+    }
+    const held = s.inputs.get(focused.value) ?? SelectInputOption.field("")
+    const next = SelectInputOption.edited(held, focused, key, termCols)
+    let inputs = s.inputs
+    inputs.set(focused.value, next)
+    return told({ ...s, inputs }, next.text == held.text ? "" : "typed", focused.value)
+  }
+  if (key.name == "up" || typed == "k" || control == "p" || rolled == "wheelup") {
+    return movePrevious(s, p)
+  }
+  if (key.name == "down" || typed == "j" || control == "n" || rolled == "wheeldown") {
+    return moveNext(s, p)
+  }
+  if (key.name == "home") {
+    return moved(s, useSelectNavigation.focusFirstOption(s.nav, listed, p.visibleOptionCount))
+  }
+  if (key.name == "end") {
+    return moved(s, useSelectNavigation.focusLastOption(s.nav, listed, p.visibleOptionCount))
+  }
+  if (key.name == "enter") {
+    if (focused == null || focused.disabled) {
+      return told(s, "", "")
+    }
+    return told({ ...s, value: focused.value }, "change", focused.value)
+  }
+  if (typed != "" && !p.hideIndexes) {
+    const target = optionMap.ordinalTarget(p.options, typed)
+    if (target >= 0) {
+      return activateOrdinal(s, p, p.options[target])
+    }
+  }
+  return told(s, "", "")
+}
+
+function stateInk(isFocused: bool, isSelected: bool, disabled: bool): int | null {
+  const theme = useMercuryTokens.theme()
+  if (disabled) {
+    return null
+  }
+  if (isSelected) {
+    return theme.success
+  }
+  return isFocused ? theme.suggestion : null
+}
+
+function inked(text: string, ink: int | null, disabled: bool): string {
+  if (disabled) {
+    return ThemedText.dimColor(text)
+  }
+  return ink == null ? text : color.paint(text, ink)
+}
+
+function described(text: string, ink: int | null, dim: bool): string {
+  return dim ? ThemedText.dimColor(text) : (ink == null ? text : color.paint(text, ink))
+}
+
+function twoColumn(s: State, p: Props, room: int): string[] {
+  const options = p.options
+  const indexWidth = p.hideIndexes ? 0 : `${options.length}`.length + 2
+  let labelColumnWidth = 0
+  for (const option of options) {
+    if (option.kind != "input") {
+      labelColumnWidth = max(labelColumnWidth, 2 + indexWidth + wrap.width(option.label) + (s.value != null && option.value == s.value ? 2 : 0))
+    }
+  }
+  let rows: string[] = []
+  for (let i = s.nav.visibleFromIndex; i < min(s.nav.visibleToIndex, options.length); i += 1) {
+    const option = options[i]
+    const isFocused = !p.isDisabled && s.nav.focused == i
+    const isSelected = s.value != null && s.value == option.value
+    const ink = stateInk(isFocused, isSelected, option.disabled)
+    const prefix = p.hideIndexes ? "" : optionMap.ordinalPrefix(option.indexLabel, i + 1, indexWidth)
+    const raw = `${prefix}${option.label}${isSelected ? ` ${glyphs.GLYPH.check}` : ""}`
+    const cell = `${isFocused ? "\u{276f}" : " "} ${raw}${compositor.spaces(max(0, labelColumnWidth - 2 - wrap.width(raw)))}`
+    const left = inked(cell, ink, option.disabled)
+    const lead = wrap.width(cell) + 2
+    const lines = option.description == "" ? [" "] : wrap.lines(option.description, max(1, room - lead))
+    for (let k = 0; k < lines.length; k += 1) {
+      rows.push(`${k == 0 ? left : compositor.spaces(wrap.width(cell))}  ${described(lines[k], ink, option.dimDescription)}`)
+    }
+  }
+  return rows
+}
+
+function textRows(s: State, p: Props, i: int, room: int): string[] {
+  const theme = useMercuryTokens.theme()
+  const option = p.options[i]
+  const isFocused = !p.isDisabled && s.nav.focused == i
+  const isSelected = s.value != null && s.value == option.value
+  const ink = stateInk(isFocused, isSelected, option.disabled)
+  const digits = `${p.options.length}`.length
+  const textRowReserved = p.hideIndexes ? 0 : digits + (p.layout == "compact-vertical" ? 1 : 2)
+  const prefix = p.layout == "expanded" || p.hideIndexes ? "" : optionMap.ordinalPrefix(option.indexLabel, i + 1, textRowReserved)
+  const indicator = option.disabled ? " " : isFocused ? color.paint("\u{276f}", theme.suggestion) : " "
+  const check = isSelected && !option.disabled ? ` ${color.paint(glyphs.GLYPH.check, theme.success)}` : ""
+  const label = inked(`${prefix}${option.label}`, ink, option.disabled)
+  let rows: string[] = []
+  if (p.layout == "compact" && option.description != "") {
+    rows.push(`${indicator} ${label}  ${described(option.description, ink, option.dimDescription)}${check}`)
+  } else {
+    rows.push(`${indicator} ${label}${check}`)
+  }
+  if (isFocused && !option.disabled) {
+    rows[0] = SelectInputOption.banded(rows[0], room)
+  }
+  if (option.description != "" && p.layout == "compact-vertical") {
+    const indent = p.hideIndexes ? 4 : textRowReserved + 4
+    for (const line of wrap.lines(option.description, max(1, room - indent))) {
+      rows.push(compositor.spaces(indent) + described(line, ink, option.dimDescription))
+    }
+  }
+  if (option.description != "" && p.layout == "expanded") {
+    for (const line of wrap.lines(option.description, max(1, room - 2))) {
+      rows.push("  " + color.paint(line, theme.inactive))
+    }
+  }
+  if (p.layout == "expanded") {
+    rows.push("")
+  }
+  return rows
+}
+
+function view(s: State, p: Props, termCols: int, width: int): string[] {
+  const options = p.options
+  const from = s.nav.visibleFromIndex
+  const to = min(s.nav.visibleToIndex, options.length)
+  const above = from
+  const below = options.length - to
+  const room = above > 0 || below > 0 ? max(1, width - 1) : width
+  const shown = options.slice(from, to)
+  if (p.layout == "compact" && !shown.some(option => option.kind == "input") && shown.some(option => option.description != "")) {
+    return popupList.PopupListViewport(twoColumn(s, p, room), width, above, below)
+  }
+  const digits = `${options.length}`.length
+  let rows: string[] = []
+  for (let i = from; i < to; i += 1) {
+    const option = options[i]
+    if (option.kind == "input") {
+      const held = s.inputs.get(option.value) ?? SelectInputOption.field("")
+      const isFocused = !p.isDisabled && s.nav.focused == i
+      const isSelected = s.value != null && s.value == option.value
+      for (const row of SelectInputOption.SelectInputOption(option, held, isFocused, isSelected, p.hideIndexes ? 0 : digits, i + 1, p.layout, "", termCols, room)) {
+        rows.push(row)
+      }
+    } else {
+      for (const row of textRows(s, p, i, room)) {
+        rows.push(row)
+      }
+    }
+  }
+  return popupList.PopupListViewport(rows, width, above, below)
+}

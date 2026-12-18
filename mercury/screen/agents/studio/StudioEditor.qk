@@ -333,7 +333,7 @@ function choices(labels: string[], focus: int): string[] {
   let out: string[] = []
   for (let i = 0; i < labels.length; i += 1) {
     const focused = i == focus
-    const text = `${focused ? "\u{276f}" : " "} ${selectView.ordinalPrefix(i + 1, width)}${labels[i]}`
+    const text = `${focused ? "\u{276f}" : " "} ${optionMap.ordinalPrefix("", i + 1, width)}${labels[i]}`
     out.push(focused ? color.paint(text, theme.suggestion) : text)
   }
   return out
