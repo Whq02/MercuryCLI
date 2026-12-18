@@ -1016,3 +1016,8 @@ src/screen/messages/StatusNotices.tsx -> mercury/screen/messages/StatusNotices.q
 src/screen/prompt-suggestion/promptSuggestion.ts -> not needed: today's launch sets promptSuggestionEnabled false and nothing sets it true, so no suggestion is ever made
 src/screen/prompt-suggestion/speculation.ts -> not needed: today's isSpeculationEnabled is false, so no speculation ever starts and nothing is ever active to abort or accept
 src/screen/tree-select/TreeSelect.tsx -> mercury/screen/session-chooser/SessionBrowser.qk (folded: its one user, the session list, flattens the tree with its markers and takes → and ← there)
+src/screen/effects/effects.ts -> not needed: React's effect lifecycle under named wrappers; a timer here is a kept job or the chat loop's wait, a subscription a door read at paint
+src/screen/effects/useElapsedTime.ts -> mercury/screen/tasks/ShellDetailDialog.qk (folded: each caller formats the time since the start, to the end once there is one, at paint; ours keeps no paused time)
+src/screen/effects/useIdleMotion.ts -> mercury/screen/cockpit/motionGovernor.qk (folded: idleMotionLevel and governedMotionLevel are read at paint)
+src/screen/effects/useMinDisplayTime.ts -> mercury/screen/effects/useMinDisplayTime.qk (held by key; the frame after the minimum shows the new value, where today's set a timer)
+src/screen/effects/useTypingPause.ts -> mercury/boot/process-state/typingActivity.qk (folded: isTypingActive is read into LiveGlyphs' typing at paint)

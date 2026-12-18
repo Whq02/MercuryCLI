@@ -1,3 +1,5 @@
+const HINT_MIN_DISPLAY_MS = 700
+
 type Fragment = { verb: string, rest: string }
 
 function emphasis(text: string, ink: int | null): string {
@@ -131,5 +133,6 @@ function CollapsedReadSearchContent(tok: mercuryTokens.Tokens, theme: themeTheme
       hint = `"${group.searchArgs[group.searchArgs.length - 1]}"`
     }
   }
-  return collapsedReadSearchViews.collapsedGroupView(tok, group, plate, active, active ? sentence : color.paint(sentence, theme.subtle), tail, hint, width)
+  const key = group.members.length > 0 ? group.members[0].call.id : ""
+  return collapsedReadSearchViews.collapsedGroupView(tok, group, plate, active, active ? sentence : color.paint(sentence, theme.subtle), tail, key == "" ? hint : useMinDisplayTime.useMinDisplayTime(key, hint, HINT_MIN_DISPLAY_MS, now), width)
 }
