@@ -139,7 +139,7 @@ function removeIdleScratchpad(dir: string): bool uses files, shell {
   if (!scratchpad.isSessionScratchpad(dir)) {
     return false
   }
-  scratchpad.removeTree(dir)
+  folders.remove(dir) catch {}
   files.lstat(dir) catch {
     scratchpad.forgetSweptScratchpad(dir)
     return true

@@ -189,7 +189,7 @@ function scanEnv(rec: TreeScanRecord): Map<string, string> uses files, shell {
 }
 
 function prepareStore(rec: TreeScanRecord) uses files, clock {
-  scratchpad.makeFolders(rec.objectsDir)
+  folders.make(rec.objectsDir) catch {}
   const lock = `${rec.indexFile}.lock`
   const held = files.stat(lock) catch {
     return
@@ -226,7 +226,7 @@ function scanTree(cwd: string, mut rec: TreeScanRecord): string | null uses file
   }
   stage(cwd, env, rec)
   const tree = gitText(cwd, env, ["write-tree", "--missing-ok", ...(rec.prefix != "" ? [`--prefix=${rec.prefix}`] : [])]).trim()
-  scratchpad.removeTree(rec.objectsDir)
+  folders.remove(rec.objectsDir) catch {}
   return tree == "" ? null : tree
 }
 

@@ -136,14 +136,14 @@ function acquireAndActivate(roots: installLayout.LayoutRoots, progress: Progress
   }
   const staging = paths.join(filesPath.style(), roots.versionsDir, `.download-${shell.self()}`)
   const outcome = activate(roots, progress, check, allowUnsigned, staging)
-  scratchpad.removeTree(staging)
+  folders.remove(staging) catch {}
   installLayout.releaseUpdateLock(lock.lock)
   return outcome
 }
 
 function activate(roots: installLayout.LayoutRoots, progress: Progress, check: CheckOutcome, allowUnsigned: bool, staging: string): UpdateOutcome uses files, shell, network, clock, random, screen {
-  scratchpad.removeTree(staging)
-  bashPack.made(staging)
+  folders.remove(staging) catch {}
+  folders.make(staging) catch {}
   let assets: channelTransport.ChannelAsset[] = [{ name: check.assetName, url: check.assetUrl, maxBytes: ARCHIVE_MAX_BYTES }, { name: channelCore.CHECKSUM_MANIFEST_NAME, url: check.checksumUrl, maxBytes: CHECKSUM_MAX_BYTES }]
   const signature = check.archiveSignature
   if (signature != null && signature.state == "listed") {
@@ -235,7 +235,7 @@ function writeUpdateReceipt(roots: installLayout.LayoutRoots, startedAt: string,
     receipt.set("activeVersion", outcome.activeVersion)
   }
   try {
-    bashPack.made(roots.versionsDir)
+    folders.make(roots.versionsDir) catch {}
     files.write(path, `${slowOperations.jsonStringify(receipt, 1)}\n`)
   } catch {
     return null

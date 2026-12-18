@@ -156,7 +156,7 @@ function changed(s: GoSnapshot): string | null uses files {
 }
 
 function dispose(s: GoSnapshot): string | null uses files {
-  scratchpad.removeTree(s.folder)
+  folders.remove(s.folder) catch {}
   return filesFile.pathExists(s.folder) ? prompts.goCopyNotRemoved(s.folder, "EBUSY: resource busy or locked") : null
 }
 
@@ -272,7 +272,7 @@ function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths
       contents.push(content)
     }
     for (let i = 0; i < writes.length; i += 1) {
-      durablePublish.makeFolders(paths.dirname(style(), writes[i].copy))
+      folders.make(paths.dirname(style(), writes[i].copy)) catch {}
       if (filesFile.pathExists(writes[i].copy)) {
         fail SnapshotFailed { message: `EEXIST: file already exists, open '${writes[i].copy}'` }
       }
@@ -284,10 +284,10 @@ function copySnapshot(sourcePath: string, sourceText: string, unreadable: (paths
     env.set("GOWORK", workspace.work != "" ? paths.join(style(), root, paths.relative(style(), real, workspace.work) ?? "") : "off")
     return { real, root, scratch, env, folder, copied }
   } catch (e: SnapshotFailed) {
-    scratchpad.removeTree(folder)
+    folders.remove(folder) catch {}
     fail SnapshotFailed { message: filesFile.pathExists(folder) ? `${e.message}; ${prompts.goCopyNotRemoved(folder, "EBUSY: resource busy or locked")}` : e.message }
   } catch (e: files.NotFound | files.Denied) {
-    scratchpad.removeTree(folder)
+    folders.remove(folder) catch {}
     fail SnapshotFailed { message: `ENOENT: no such file or directory, open '${folder}'` }
   }
 }

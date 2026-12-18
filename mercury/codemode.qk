@@ -223,7 +223,7 @@ function spilled(id: string, out: outputSink.Sink, err: outputSink.Sink, mut not
   const outCapture = outputSink.rawCapture(out)
   const errCapture = outputSink.rawCapture(err)
   try {
-    scratchpad.makeFolders(dir)
+    folders.make(dir) catch {}
     files.write(stdoutPath, outCapture.text)
     if (errCapture.text.length > 0) {
       files.write(`${base}.stderr.txt`, errCapture.text)

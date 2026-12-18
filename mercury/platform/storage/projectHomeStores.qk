@@ -53,7 +53,7 @@ function exists(path: string): bool uses files {
 function copied(from: string, to: string) uses files fails files.NotFound | files.Denied {
   const stat = files.stat(from)
   if (stat.kind == "folder") {
-    durablePublish.makeFolders(to)
+    folders.make(to) catch {}
     for (const entry of files.list(from)) {
       copied(paths.join(filesPath.style(), from, entry.name), paths.join(filesPath.style(), to, entry.name))
     }

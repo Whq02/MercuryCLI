@@ -435,7 +435,7 @@ function flushProjectConsent() uses files, shell, clock, random, screen {
     holdRecord(path, record)
     takeUnwritten()
     try {
-      durablePublish.makeFolders(consentFolder())
+      folders.make(consentFolder()) catch {}
       try {
         files.chmod(consentFolder(), 0o700)
       } catch (e: NotFound | Denied) {

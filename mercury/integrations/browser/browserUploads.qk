@@ -174,14 +174,14 @@ function tempDir(root: string): string uses files, random fails failures.Failed 
 }
 
 function stageUploads(sources: UploadSource[], root: string): StagedUpload uses files, shell, random fails failures.Failed {
-  browserTransfers.makeFolders(root)
+  folders.make(root) catch {}
   const dir = tempDir(root)
   let staged: StagedUpload = { dir, paths: [], files: 0, bytes: 0 }
   try {
     for (let index = 0; index < sources.length; index += 1) {
       const source = sources[index]
       const top = paths.join(style(), paths.join(style(), dir, `${index + 1}`), paths.basename(style(), source.path))
-      browserTransfers.makeFolders(paths.dirname(style(), top))
+      folders.make(paths.dirname(style(), top)) catch {}
       for (const member of source.members) {
         let to = top
         if (source.folder) {
@@ -189,7 +189,7 @@ function stageUploads(sources: UploadSource[], root: string): StagedUpload uses 
           for (const part of member.parts) {
             to = paths.join(style(), to, part)
           }
-          browserTransfers.makeFolders(paths.dirname(style(), to))
+          folders.make(paths.dirname(style(), to)) catch {}
         }
         copyVerified(member, to)
         staged.files += 1
@@ -205,5 +205,5 @@ function stageUploads(sources: UploadSource[], root: string): StagedUpload uses 
 }
 
 function dropStagedUpload(dir: string) uses files, shell {
-  owners.removeTree(dir)
+  folders.remove(dir) catch {}
 }

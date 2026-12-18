@@ -93,18 +93,6 @@ function kindOf(path: string): string uses files {
   return facts.kind
 }
 
-function removeTree(path: string) uses files {
-  if (kindOf(path) == "folder") {
-    const entries = files.list(path) catch {
-      return
-    }
-    for (const entry of entries) {
-      removeTree(`${path}/${entry.name}`)
-    }
-  }
-  files.remove(path) catch { }
-}
-
 function sideFileBytes(path: string): int uses files {
   const facts = files.stat(path) catch {
     return -1
@@ -144,7 +132,7 @@ function pruneOne(candidate: PruneCandidate, mut receipt: PruneReceipt) uses fil
     const subagentsDir = `${sessionDir}/subagents`
     if (kindOf(subagentsDir) == "folder") {
       const subagentsBytes = folderBytes(subagentsDir)
-      removeTree(subagentsDir)
+      folders.remove(subagentsDir) catch {}
       receipt.bytesFreed += subagentsBytes
       files.remove(sessionDir) catch { }
     }

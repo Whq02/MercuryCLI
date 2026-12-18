@@ -62,7 +62,7 @@ function recordCreatedPaths(created: string[], cwd: string) uses files, shell, r
   }
   const file = ledgerPath()
   keepLedger(file, store)
-  made(paths.dirname(filesPath.style(), file))
+  folders.make(paths.dirname(filesPath.style(), file)) catch {}
   try {
     files.append(file, added.map(path => `${path}\n`).join(""))
   } catch (e: NotFound | Denied) {
@@ -135,21 +135,6 @@ function beginCreation(filePath: string): string | null uses files {
 function settleCreation(created: string | null) uses files, shell, random {
   if (created != null && fsOperations.exists(created)) {
     recordCreatedPaths([created], filesCwd.getOriginalCwd())
-  }
-}
-
-function made(folder: string) uses files {
-  if (fsOperations.exists(folder)) {
-    return
-  }
-  const parent = paths.dirname(filesPath.style(), folder)
-  if (parent != folder && parent != "") {
-    made(parent)
-  }
-  try {
-    files.mkdir(folder)
-  } catch (e: NotFound | Denied) {
-    return
   }
 }
 

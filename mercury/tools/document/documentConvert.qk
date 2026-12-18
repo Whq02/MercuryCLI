@@ -157,7 +157,7 @@ function externalConvert(input: documentSchema.Input, bytes: string, io: documen
   const scratch = filesystem.getScratchpadDir(null)
   const dir = paths.join(filesPath.style(), scratch, `document-${oauthLifecycle.uuid(random.bytes(16)).slice(0, 6)}`)
   try {
-    documentFiles.makeFolders(dir)
+    folders.make(dir)
     const staged = paths.join(filesPath.style(), dir, `input${from}`)
     const output = paths.join(filesPath.style(), dir, `input.${to}`)
     files.write(staged, bytes)
@@ -176,40 +176,19 @@ function externalConvert(input: documentSchema.Input, bytes: string, io: documen
     }
     const home = shellQuote.quoteOne(dir)
     const result = shell.run(`cd ${home} && HOME=${home} USERPROFILE=${home} XDG_CONFIG_HOME=${home} ${shellQuote.quote(args)}`, { timeout: 120000 }) catch {
-      removeTree(dir)
+      folders.remove(dir) catch {}
       fail documentSchema.DocumentError { message: prompts.documentConverterExit(office ? "LibreOffice" : "pandoc", "null", prompts.DOCUMENT_CONVERTER_TIMEOUT) }
     }
     if (result.code != 0) {
-      removeTree(dir)
+      folders.remove(dir) catch {}
       fail documentSchema.DocumentError { message: prompts.documentConverterExit(office ? "LibreOffice" : "pandoc", `${result.code}`, result.stderr) }
     }
     const written = files.read(output)
-    removeTree(dir)
+    folders.remove(dir) catch {}
     return { road: office ? "LibreOffice" : "pandoc", files: [{ path: documentFiles.documentPath(input.output ?? "", io.cwd), bytes: written }], detail: null }
   } catch (e: files.NotFound | files.Denied) {
-    removeTree(dir)
+    folders.remove(dir) catch {}
     fail documentSchema.DocumentError { message: prompts.lspNoSuchFile("open", e.path) }
-  }
-}
-
-function removeTree(dir: string) uses files {
-  const entries = files.list(dir) catch {
-    return
-  }
-  for (const entry of entries) {
-    const path = `${dir}/${entry.name}`
-    if (entry.kind == "folder") {
-      removeTree(path)
-    } else {
-      try {
-        files.remove(path)
-      } catch (e: files.NotFound | files.Denied) {
-      }
-    }
-  }
-  try {
-    files.remove(dir)
-  } catch (e: files.NotFound | files.Denied) {
   }
 }
 

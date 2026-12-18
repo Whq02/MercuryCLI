@@ -148,7 +148,7 @@ function installPlanPath(): string uses files, shell {
 }
 
 function persistInstallPlan(buildId: string) uses files, shell, clock fails files.NotFound | files.Denied {
-  browserTransfers.makeFolders(browserResolver.browserPlanDir())
+  folders.make(browserResolver.browserPlanDir()) catch {}
   files.write(installPlanPath(), `{"buildId":${cdp.quote(buildId)},"plannedAt":${clock.now()}}`)
 }
 
@@ -202,7 +202,7 @@ function download(url: string, archivePath: string) uses files, shell fails fail
 }
 
 function unpackArchive(archivePath: string, folderPath: string) uses files, shell fails failures.Failed {
-  browserTransfers.makeFolders(folderPath)
+  folders.make(folderPath) catch {}
   const archive = owners.shellQuoted(archivePath)
   const into = owners.shellQuoted(folderPath)
   if (files.system() != "windows") {
@@ -248,7 +248,7 @@ function install(platform: string, buildId: string, cacheDir: string, buildDir: 
   const browserRoot = `${cacheDir}${sep}chrome`
   const url = downloadUrl(platform, buildId)
   const archivePath = `${browserRoot}${sep}${buildId}-${url.slice(url.lastIndexOf("/") + 1)}`
-  browserTransfers.makeFolders(browserRoot)
+  folders.make(browserRoot) catch {}
   try {
     if (browserResolver.exists(buildDir)) {
       if (!browserResolver.exists(executablePath)) {

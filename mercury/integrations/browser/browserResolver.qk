@@ -213,7 +213,7 @@ function removeManagedBrowser(buildId: string): bool uses files, shell {
   }
   for (const entry of entries) {
     if (entry.kind == "folder" && entry.name.endsWith(`-${buildId}`)) {
-      owners.removeTree(`${root}${sep}${entry.name}`)
+      folders.remove(`${root}${sep}${entry.name}`) catch {}
       return true
     }
   }

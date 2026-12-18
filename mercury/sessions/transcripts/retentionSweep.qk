@@ -44,19 +44,6 @@ function removeEmpty(path: string) uses files {
   files.remove(path) catch {}
 }
 
-function removeTree(path: string) uses files {
-  try {
-    if (files.lstat(path).kind == "folder") {
-      for (const entry of files.list(path)) {
-        removeTree(join(path, entry.name))
-      }
-    }
-    files.remove(path)
-  } catch (e: files.NotFound) {
-    return
-  }
-}
-
 function unlinkIfOld(path: string, cutoffMs: int, mut result: SweepResult) uses files, shell, clock, random, screen {
   try {
     if (files.stat(path).modified / 1000000 < cutoffMs) {
@@ -202,7 +189,7 @@ function sweepAgedDirectories(root: string, cutoffMs: int): SweepResult uses fil
     }
     const path = join(root, entry.name)
     if (olderThan(path, cutoffMs)) {
-      removeTree(path)
+      folders.remove(path)
       result.messages += 1
     }
   }
@@ -275,7 +262,7 @@ function sweepOldFileHistoryBackups(home: string, cutoffMs: int): SweepResult us
     if (totalBytes <= FILE_HISTORY_MAX_BYTES) {
       break
     }
-    removeTree(dir.path)
+    folders.remove(dir.path)
     totalBytes -= dir.bytes
     result.messages += 1
   }

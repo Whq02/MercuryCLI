@@ -630,21 +630,6 @@ function modeOf(ours: Side, base: Side | null, theirs: Side): string {
   return base != null && ours.mode == base.mode ? theirs.mode : ours.mode
 }
 
-function removeTree(path: string) uses files {
-  const entries = files.list(path) catch {
-    return
-  }
-  for (const entry of entries) {
-    const inner = join(path, entry.name)
-    if (entry.kind == "folder") {
-      removeTree(inner)
-    } else {
-      removed(inner)
-    }
-  }
-  removed(path)
-}
-
 function mergeByFile(cwd: string, commonDir: string, index: string, staged: Sides[], labels: string[]): ByFile uses files, shell, random fails foldContracts.Stopped {
   const scratch = join(filesPath.tmpdir(), `mercury-fold-${uuid.randomUUID()}`)
   files.mkdir(scratch) catch {
@@ -652,10 +637,10 @@ function mergeByFile(cwd: string, commonDir: string, index: string, staged: Side
   }
   try {
     const made = mergeByFileIn(cwd, commonDir, index, staged, labels, scratch)
-    removeTree(scratch)
+    folders.remove(scratch) catch {}
     return made
   } catch (e: foldContracts.Stopped) {
-    removeTree(scratch)
+    folders.remove(scratch) catch {}
     fail e
   }
 }
@@ -762,11 +747,11 @@ function attributed(cwd: string, commonDir: string, ours: string, paths: string[
   try {
     const found = attributedIn(cwd, commonDir, ours, paths, index, empty)
     removed(index)
-    removeTree(empty)
+    folders.remove(empty) catch {}
     return found
   } catch (e: foldContracts.Stopped) {
     removed(index)
-    removeTree(empty)
+    folders.remove(empty) catch {}
     fail e
   }
 }

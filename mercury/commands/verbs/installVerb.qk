@@ -80,7 +80,7 @@ function installTransaction(roots: installLayout.LayoutRoots, progress: updateSe
     progress("staging", version)
     const copy = paths.join(filesPath.style(), roots.versionsDir, `.install-${shell.self()}`)
     try {
-      bashPack.made(roots.versionsDir)
+      folders.make(roots.versionsDir) catch {}
       if (filesFile.pathExists(copy)) {
         files.remove(copy)
       }

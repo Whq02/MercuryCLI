@@ -76,7 +76,7 @@ function browserProfileDirForOrigin(w: sessionShapes.World, urlOrOrigin: string)
 function readyProfileDir(w: sessionShapes.World, profileDir: string, downloads: bool) uses files, shell {
   const sep = files.system() == "windows" ? "\\" : "/"
   const root = profileDir.slice(0, profileDir.lastIndexOf(sep))
-  browserTransfers.makeFolders(profileDir)
+  folders.make(profileDir) catch {}
   if (files.system() != "windows") {
     shell.run(`chmod 700 ${owners.shellQuoted(root)} ${owners.shellQuoted(profileDir)}`)
   }
@@ -93,7 +93,7 @@ function readyProfileDir(w: sessionShapes.World, profileDir: string, downloads: 
     }
   }
   for (const name of earlier) {
-    owners.removeTree(`${profileDir}${sep}Default${sep}${name}`)
+    folders.remove(`${profileDir}${sep}Default${sep}${name}`) catch {}
   }
 }
 

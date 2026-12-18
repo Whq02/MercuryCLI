@@ -201,7 +201,7 @@ function finish(mut w: lspServerManager.World, name: string, index: bool, cache:
   }
   for (const folder of [cache, filter]) {
     if (folder != "") {
-      owners.removeTree(folder)
+      folders.remove(folder) catch {}
     }
   }
 }

@@ -28,25 +28,8 @@ door function noteRecorded(dir: string) {
   ownerRecordedFor = dir
 }
 
-function makeFolders(path: string) uses files {
-  const style: paths.Style = files.system() == "windows" ? "windows" : "posix"
-  const parent = paths.dirname(style, path)
-  if (parent != path && parent != "") {
-    try {
-      files.stat(parent)
-    } catch (e: NotFound) {
-      makeFolders(parent)
-    } catch (e: Denied) {
-    }
-  }
-  try {
-    files.mkdir(path)
-  } catch (e: NotFound | Denied) {
-  }
-}
-
 function writeOwnerRecord(scratchpadDir: string) uses files, shell {
-  makeFolders(scratchpadOwnersDir())
+  folders.make(scratchpadOwnersDir()) catch {}
   const procStart = ownerWatch.getProcessStartInstant(shell.self()) ?? ""
   const owner: ScratchpadOwner = procStart == "" ? { home: settings.home() ?? "", dir: scratchpadDir, pid: shell.self() } : { home: settings.home() ?? "", dir: scratchpadDir, pid: shell.self(), procStart }
   try {
@@ -57,7 +40,7 @@ function writeOwnerRecord(scratchpadDir: string) uses files, shell {
 
 function ensureScratchpadDir(agentId: string | null): string uses files, shell, random {
   const dir = filesystem.getScratchpadDir(agentId)
-  makeFolders(dir)
+  folders.make(dir) catch {}
   const session = filesystem.getScratchpadDir(null)
   if (recorded() != session) {
     noteRecorded(session)
@@ -126,19 +109,6 @@ function forgetSweptScratchpad(dir: string) uses files, shell {
 
 type ScratchpadSweep = { swept: bool, dir: string, refusal: string }
 
-function removeTree(path: string) uses files {
-  try {
-    if (files.lstat(path).kind == "folder") {
-      for (const entry of files.list(path)) {
-        removeTree(`${path}/${entry.name}`)
-      }
-    }
-    files.remove(path)
-  } catch (e: NotFound | Denied) {
-    return
-  }
-}
-
 function sweepScratchpadDir(dir: string): ScratchpadSweep uses files, shell {
   const root = mercuryTempDir.getMercuryTempDir()
   if (!dir.startsWith(root) || dir.length <= root.length) {
@@ -147,6 +117,6 @@ function sweepScratchpadDir(dir: string): ScratchpadSweep uses files, shell {
   if (!dir.endsWith("/scratchpad")) {
     return { swept: false, dir, refusal: `${dir} is not a scratchpad directory \u{2014} nothing swept` }
   }
-  removeTree(dir)
+  folders.remove(dir) catch {}
   return { swept: true, dir, refusal: "" }
 }

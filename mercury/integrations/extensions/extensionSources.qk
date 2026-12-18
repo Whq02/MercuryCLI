@@ -182,7 +182,7 @@ function cloneGit(url: string, ref: string | null, into: string): Materialised u
   const branch = ref != null ? ` --branch ${quoted(ref)}` : ""
   const cloned = catch shell.run({ command: `git clone --depth 1 --quiet${branch} -- ${quoted(url)} ${quoted(into)} </dev/null`, timeout: SOURCE_FETCH_TIMEOUT_MS, env: gitEnv() })
   if (!cloned.ok || cloned.value.code != 0) {
-    bundledExtensions.removeTree(into)
+    folders.remove(into) catch {}
     if (!cloned.ok) {
       return { ok: false, root: "", commit: null, step: "clone", reason: `the clone timed out after ${SOURCE_FETCH_TIMEOUT_MS / 1000}s \u{2014} check the network and retry` }
     }
@@ -195,7 +195,7 @@ function cloneGit(url: string, ref: string | null, into: string): Materialised u
 function cloneRepository(url: string, ref: string | null, into: string): Materialised uses files, shell {
   const made = cloneGit(url, ref, into)
   if (made.ok) {
-    bundledExtensions.removeTree(extensionPaths.joined(into, ".git"))
+    folders.remove(extensionPaths.joined(into, ".git")) catch {}
   }
   return made
 }
@@ -269,7 +269,7 @@ function extractArchive(where: string, remote: bool, format: string, into: strin
     try {
       unzipInto(bytes, into)
     } catch (e) {
-      bundledExtensions.removeTree(into)
+      folders.remove(into) catch {}
       return { ok: false, root: "", commit: null, step: "extract", reason: `could not extract ${scrubCredentials(where)}: invalid zip data` }
     }
   } else {
@@ -277,9 +277,9 @@ function extractArchive(where: string, remote: bool, format: string, into: strin
     const archivePath = paths.join(style, paths.dirname(style, into), `${paths.basename(style, into)}.tgz`)
     files.write(archivePath, bytes)
     const untar = catch shell.run({ command: `cd ${quoted(paths.dirname(style, into))} && tar -xzf ${quoted(paths.basename(style, archivePath))} -C ${quoted(paths.basename(style, into))}`, timeout: SOURCE_FETCH_TIMEOUT_MS })
-    bundledExtensions.removeTree(archivePath)
+    folders.remove(archivePath) catch {}
     if (!untar.ok || untar.value.code != 0) {
-      bundledExtensions.removeTree(into)
+      folders.remove(into) catch {}
       const said = untar.ok ? untar.value.stderr.trim() : ""
       return { ok: false, root: "", commit: null, step: "extract", reason: `could not extract ${scrubCredentials(where)}: ${said != "" ? said : "tar failed"}` }
     }
@@ -309,7 +309,7 @@ function hoist(root: string, into: string) uses files {
   const staging = `${into}.hoist`
   try {
     files.rename(root, staging)
-    bundledExtensions.removeTree(into)
+    folders.remove(into) catch {}
     files.rename(staging, into)
   } catch (e: files.NotFound | files.Denied) {
   }
@@ -373,7 +373,7 @@ function addSource(raw: string, label: string | null, progress: (line: string) =
   progress(input.kind == "git" ? "cloning\u{2026}" : input.kind == "archive" ? (input.remote ? "downloading\u{2026}" : "extracting\u{2026}") : "reading\u{2026}")
   const made = materialise(input, staging)
   if (!made.ok) {
-    bundledExtensions.removeTree(staging)
+    folders.remove(staging) catch {}
     return failed(made.step, made.reason)
   }
   progress("validating catalogue\u{2026}")
@@ -381,7 +381,7 @@ function addSource(raw: string, label: string | null, progress: (line: string) =
   const catalogue = read.catalogue
   if (catalogue == null) {
     if (input.kind != "folder") {
-      bundledExtensions.removeTree(staging)
+      folders.remove(staging) catch {}
     }
     return failed("catalogue", read.status == "none" ? read.reason : `catalogue invalid: ${read.errors.length > 0 ? read.errors[0] : "unknown"}`)
   }
@@ -389,19 +389,19 @@ function addSource(raw: string, label: string | null, progress: (line: string) =
   const blockedLabel = extensionBlocklist.matchBlock([chosen, catalogue.name])
   if (blockedLabel != null) {
     if (input.kind != "folder") {
-      bundledExtensions.removeTree(staging)
+      folders.remove(staging) catch {}
     }
     return failed("blocklist", extensionBlocklist.blockReason(blockedLabel, "board"))
   }
   if (sourcesRead.data.has(chosen)) {
     if (input.kind != "folder") {
-      bundledExtensions.removeTree(staging)
+      folders.remove(staging) catch {}
     }
     return failed("label", `label "${chosen}" is taken \u{2014} add with --label <another>`)
   }
   if (input.kind != "folder") {
     const cache = extensionPaths.getSourceCacheDir(chosen)
-    bundledExtensions.removeTree(cache)
+    folders.remove(cache) catch {}
     try {
       files.rename(staging, cache)
     } catch (e: files.NotFound | files.Denied) {
@@ -424,7 +424,7 @@ function addSource(raw: string, label: string | null, progress: (line: string) =
   })
   if (error != "") {
     if (input.kind != "folder") {
-      bundledExtensions.removeTree(extensionPaths.getSourceCacheDir(chosen))
+      folders.remove(extensionPaths.getSourceCacheDir(chosen)) catch {}
     }
     return failed("records", error)
   }
@@ -467,7 +467,7 @@ function removeSource(label: string): string uses files, shell, clock {
     return `no source named ${label}`
   }
   if (extensionRecords.textOr(record, "kind") != "folder") {
-    bundledExtensions.removeTree(extensionPaths.getSourceCacheDir(label))
+    folders.remove(extensionPaths.getSourceCacheDir(label)) catch {}
   }
   const error = extensionRecords.updateSources(current => {
     let next: Map<string, Map<string, json.Value>> = new Map()
@@ -557,18 +557,18 @@ function refreshSource(label: string, progress: (line: string) => void uses scre
     progress(kind == "git" ? "fetching\u{2026}" : "downloading\u{2026}")
     const made = materialise(input, staging)
     if (!made.ok) {
-      bundledExtensions.removeTree(staging)
+      folders.remove(staging) catch {}
       return refreshFailed(label, record, made.reason)
     }
     progress("validating catalogue\u{2026}")
     const fresh = extensionCatalogue.readSourceRoot(made.root, false)
     if (fresh.catalogue == null) {
-      bundledExtensions.removeTree(staging)
+      folders.remove(staging) catch {}
       return refreshFailed(label, record, fresh.status == "none" ? fresh.reason : `catalogue invalid: ${fresh.errors.length > 0 ? fresh.errors[0] : "unknown"}`)
     }
     const cache = extensionPaths.getSourceCacheDir(label)
     const old = `${cache}.previous`
-    bundledExtensions.removeTree(old)
+    folders.remove(old) catch {}
     try {
       if (exists(cache)) {
         files.rename(cache, old)
@@ -577,7 +577,7 @@ function refreshSource(label: string, progress: (line: string) => void uses scre
     } catch (e: files.NotFound | files.Denied) {
       return refreshFailed(label, record, `could not keep the source under ${cache}`)
     }
-    bundledExtensions.removeTree(old)
+    folders.remove(old) catch {}
     root = cache
     commit = made.commit
   }

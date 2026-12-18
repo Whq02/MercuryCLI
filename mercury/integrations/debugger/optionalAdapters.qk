@@ -255,7 +255,7 @@ function extractZip(bytes: string, destination: string) uses files fails Adapter
   for (const entry of zipEntries(bytes)) {
     const path = paths.join(style, destination, entry.path)
     if (entry.directory) {
-      durablePublish.makeFolders(path)
+      folders.make(path) catch {}
       continue
     }
     let data = entry.compressed
@@ -267,7 +267,7 @@ function extractZip(bytes: string, destination: string) uses files fails Adapter
     if (data.length != entry.size) {
       fail AdapterInstall { message: prompts.adapterZipSize(entry.path) }
     }
-    durablePublish.makeFolders(paths.dirname(style, path))
+    folders.make(paths.dirname(style, path)) catch {}
     if (filesFile.pathExists(path)) {
       fail AdapterInstall { message: prompts.adapterZipSize(entry.path) }
     }
@@ -335,9 +335,9 @@ function extractTarGz(bytes: string, destination: string, strip: int) uses files
     if (kept != "" && kept != "/") {
       const target = paths.join(style, destination, kept)
       if (type == 53) {
-        durablePublish.makeFolders(target)
+        folders.make(target) catch {}
       } else {
-        durablePublish.makeFolders(paths.dirname(style, target))
+        folders.make(paths.dirname(style, target)) catch {}
         if (filesFile.pathExists(target)) {
           fail AdapterInstall { message: prompts.adapterTarUnsafe(path) }
         }
@@ -443,7 +443,7 @@ function installOptionalAdapter(plan: OptionalAdapterPlan, authorize: (plan: Opt
   }
   realDirectory(paths.dirname(style, parent))
   realDirectory(parent)
-  durablePublish.makeFolders(parent)
+  folders.make(parent) catch {}
   files.chmod(parent, 0o700)
   realDirectory(parent)
   const lockPath = paths.join(style, parent, ".install-lock")
@@ -490,15 +490,15 @@ function installOptionalAdapter(plan: OptionalAdapterPlan, authorize: (plan: Opt
     const manifest: VendorManifest = { version: plan.version, sha256: plan.sha256, treeDigest: tree.treeDigest, fileCount: tree.fileCount }
     files.write(paths.join(style, unpack, MANIFEST), `${json.stringify(manifest)}\n`)
     files.rename(unpack, plan.destination)
-    scratchpad.removeTree(stage)
+    folders.remove(stage) catch {}
     files.remove(lockPath)
     return paths.join(style, plan.destination, plan.entry)
   } catch (e: AdapterInstall) {
-    scratchpad.removeTree(stage)
+    folders.remove(stage) catch {}
     files.remove(lockPath) catch {}
     fail AdapterInstall { message: e.message }
   } catch (e: files.NotFound | files.Denied) {
-    scratchpad.removeTree(stage)
+    folders.remove(stage) catch {}
     files.remove(lockPath) catch {}
     fail AdapterInstall { message: prompts.adapterUnreadableTree(stage) }
   }

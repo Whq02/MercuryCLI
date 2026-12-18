@@ -17,7 +17,7 @@ function storeCopy(cwd: string, folder: string, path: string, text: string, mut 
   const name = modulePath(cwd, path)
   const style = filesPath.style()
   const copy = paths.join(style, folder, name)
-  durablePublish.makeFolders(paths.dirname(style, copy))
+  folders.make(paths.dirname(style, copy)) catch {}
   if (filesFile.pathExists(copy)) {
     fail PythonRefused { message: `EEXIST: file already exists, open '${copy}'` }
   }
@@ -126,7 +126,7 @@ function preparePython(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
       if (!create) {
         fail PythonRefused { message: prompts.PYTHON_DESTINATION_EXISTS }
       }
-      durablePublish.makeFolders(paths.dirname(style, paths.join(style, folder, destination)))
+      folders.make(paths.dirname(style, paths.join(style, folder, destination))) catch {}
     }
     const changes = ropeLane.ropeChanges(env.cwd, folder, { operation, file, target: destination != "" ? destination : null, range, name: env.input.newName, value: env.input.value })
     let edits: Map<string, json.Value> = new Map()
@@ -159,16 +159,16 @@ function preparePython(mut w: lspServerManager.World, env: opsTypes.OpEnv, sourc
     }
     const req: opsPrepare.EditRequest = { kind: "planned", server: "", method: "", params: "", uri: "", title: "Rope", actionKind: "", command: "", edit: { kind: "map", map: edit }, shas }
     const prepared = opsPrepare.prepareApply(w, env, req, create, source)
-    scratchpad.removeTree(folder)
+    folders.remove(folder) catch {}
     return prepared
   } catch (e: PythonRefused) {
-    scratchpad.removeTree(folder)
+    folders.remove(folder) catch {}
     return opsPrepare.refusedPrepare(e.message)
   } catch (e: ropeLane.RopeFailed) {
-    scratchpad.removeTree(folder)
+    folders.remove(folder) catch {}
     return opsPrepare.refusedPrepare(e.message)
   } catch (e: files.NotFound | files.Denied) {
-    scratchpad.removeTree(folder)
+    folders.remove(folder) catch {}
     return opsPrepare.refusedPrepare(prompts.PYTHON_SELECT_REGULAR)
   }
 }

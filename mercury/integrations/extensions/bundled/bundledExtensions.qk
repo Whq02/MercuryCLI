@@ -133,13 +133,13 @@ function materialize(def: BundledExtension): string uses files, shell, random {
     extensionRecords.makeFolder(paths.dirname(filesPath.style(), def.root))
     files.rename(stage, def.root)
   } catch (e: files.NotFound | files.Denied) {
-    removeTree(stage)
+    folders.remove(stage) catch {}
     const landed = catch files.stat(def.root)
     if (!landed.ok) {
       return `${def.name}: its files could not be written under ${e.path}`
     }
   }
-  removeTree(stage)
+  folders.remove(stage) catch {}
   return verify(def.name, def.root, shipped)
 }
 
@@ -153,23 +153,4 @@ function verify(name: string, root: string, shipped: [string, string][]): string
     }
   }
   return ""
-}
-
-function removeTree(path: string) uses files {
-  const stat = catch files.lstat(path)
-  if (!stat.ok) {
-    return
-  }
-  if (stat.value.kind == "folder") {
-    const listed = catch files.list(path)
-    if (listed.ok) {
-      for (const entry of listed.value) {
-        removeTree(extensionPaths.joined(path, entry.name))
-      }
-    }
-  }
-  try {
-    files.remove(path)
-  } catch (e: files.NotFound | files.Denied) {
-  }
 }

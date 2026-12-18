@@ -145,7 +145,7 @@ function laidOut(platform: string): BrushPackResolution uses files, shell {
     return unavailable(`no shell-engine pack for ${platform}: the carried engine does not unpack`)
   }
   try {
-    bashPack.made(dir)
+    folders.make(dir) catch {}
     files.write(`${dir}/LICENSE`, CARRIED_LICENSE ?? "")
     files.write(`${dir}/THIRD_PARTY_LICENSES.html`, CARRIED_THIRD_PARTY ?? "")
     files.writeProgram(`${dir}/${manifest.binary}`, binary.bytes())

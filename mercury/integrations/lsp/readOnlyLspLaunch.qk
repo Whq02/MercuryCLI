@@ -193,7 +193,7 @@ function startReadOnly(mut w: lspServerManager.World, i: int, cwd: string, cache
     files.write(argsPath, `${environment.join("\u{0}")}\u{0}`)
     files.chmod(argsPath, 0o600)
   } catch (e: FileError) {
-    owners.removeTree(dir)
+    folders.remove(dir) catch {}
     const fault = lspServerManager.failure(`${e}`)
     fail fault
   }

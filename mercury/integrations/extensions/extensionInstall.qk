@@ -196,7 +196,7 @@ function installFromSource(label: string, name: string, progress: (line: string)
     progress(`cloning ${git}\u{2026}`)
     const cloned = extensionSources.cloneRepository(git, entry.ref, staging)
     if (!cloned.ok) {
-      bundledExtensions.removeTree(staging)
+      folders.remove(staging) catch {}
       return refusedInstall(cloned.reason)
     }
     commit = cloned.commit
@@ -209,25 +209,25 @@ function installFromSource(label: string, name: string, progress: (line: string)
     try {
       extensionSources.copyTree(dir, staging)
     } catch (e: files.NotFound | files.Denied) {
-      bundledExtensions.removeTree(staging)
+      folders.remove(staging) catch {}
       return refusedInstall(`copy failed: EACCES: permission denied, copyfile '${e.path}'`)
     }
     commit = extensionRecords.text(source, "commit")
   }
   const manifest = extensionManifest.readManifest(staging, false)
   if (manifest.status != "ok") {
-    bundledExtensions.removeTree(staging)
+    folders.remove(staging) catch {}
     return refusedInstall(manifest.status == "missing" ? `${name}: no mercury-extension.json in the fetched copy` : `${name}: manifest invalid: ${manifest.errors.length > 0 ? manifest.errors[0] : "unknown"}`)
   }
   if (extensionManifest.textOf(manifest.manifest, "name") != entry.name) {
-    bundledExtensions.removeTree(staging)
+    folders.remove(staging) catch {}
     return refusedInstall(`catalogue says ${entry.name}, manifest says ${extensionManifest.textOf(manifest.manifest, "name")}`)
   }
   if (extensionManifest.textOf(manifest.manifest, "version") != entry.version) {
-    bundledExtensions.removeTree(staging)
+    folders.remove(staging) catch {}
     return refusedInstall(`catalogue says ${entry.version}, manifest says ${extensionManifest.textOf(manifest.manifest, "version")}`)
   }
-  bundledExtensions.removeTree(destination)
+  folders.remove(destination) catch {}
   extensionRecords.makeFolder(paths.dirname(filesPath.style(), destination))
   try {
     files.rename(staging, destination)
@@ -257,7 +257,7 @@ function installFromSource(label: string, name: string, progress: (line: string)
     return next
   })
   if (error != "") {
-    bundledExtensions.removeTree(destination)
+    folders.remove(destination) catch {}
     return refusedInstall(error)
   }
   extensionRecords.logAct(`installed: ${id} ${entry.version} \u{2192} ${destination}`)
@@ -460,7 +460,7 @@ function uninstall(id: string, keepData: bool): Uninstalled uses files, shell, c
   steps.push("options and secrets removed")
   pruneEmptySettings(written)
   if (!inPlace) {
-    bundledExtensions.removeTree(extensionPaths.getInstalledIdDir(id))
+    folders.remove(extensionPaths.getInstalledIdDir(id)) catch {}
     steps.push(`version folder${extensionRecords.sub(record, "previous") != null ? "s" : ""} deleted`)
   } else {
     steps.push("the project folder stays in the repository")
@@ -468,7 +468,7 @@ function uninstall(id: string, keepData: bool): Uninstalled uses files, shell, c
   if (keepData) {
     steps.push("data folder kept")
   } else {
-    bundledExtensions.removeTree(extensionPaths.getExtensionDataDir(id))
+    folders.remove(extensionPaths.getExtensionDataDir(id)) catch {}
     steps.push("data folder deleted")
   }
   extensionRecords.logAct(`uninstalled: ${id} (${steps.join("; ")})`)
@@ -578,7 +578,7 @@ function update(id: string, progress: (line: string) => void uses screen): Updat
     progress(`cloning ${git}\u{2026}`)
     const cloned = extensionSources.cloneRepository(git, entry.ref, staging)
     if (!cloned.ok) {
-      bundledExtensions.removeTree(staging)
+      folders.remove(staging) catch {}
       return refusedUpdate(cloned.reason)
     }
     commit = cloned.commit
@@ -591,32 +591,32 @@ function update(id: string, progress: (line: string) => void uses screen): Updat
     try {
       extensionSources.copyTree(dir, staging)
     } catch (e: files.NotFound | files.Denied) {
-      bundledExtensions.removeTree(staging)
+      folders.remove(staging) catch {}
       return refusedUpdate(`EACCES: permission denied, copyfile '${e.path}'`)
     }
     commit = extensionRecords.text(source, "commit")
   }
   const manifest = extensionManifest.readManifest(staging, false)
   if (manifest.status != "ok") {
-    bundledExtensions.removeTree(staging)
+    folders.remove(staging) catch {}
     return refusedUpdate(manifest.status == "missing" ? "no mercury-extension.json in the fetched copy" : `manifest invalid: ${manifest.errors.length > 0 ? manifest.errors[0] : ""}`)
   }
   const fetchedName = extensionManifest.textOf(manifest.manifest, "name")
   const fetchedVersion = extensionManifest.textOf(manifest.manifest, "version")
   if (fetchedName != entry.name || fetchedVersion != entry.version) {
-    bundledExtensions.removeTree(staging)
+    folders.remove(staging) catch {}
     return refusedUpdate(fetchedName != entry.name ? `catalogue says ${entry.name}, manifest says ${fetchedName}` : `catalogue says ${entry.version}, manifest says ${fetchedVersion}`)
   }
   const currentPath = extensionRecords.textOr(record, "path")
   try {
     if (sameFolder(destination, currentPath)) {
       const previous = `${destination}.previous`
-      bundledExtensions.removeTree(previous)
+      folders.remove(previous) catch {}
       files.rename(currentPath, previous)
       files.rename(staging, destination)
-      bundledExtensions.removeTree(previous)
+      folders.remove(previous) catch {}
     } else {
-      bundledExtensions.removeTree(destination)
+      folders.remove(destination) catch {}
       files.rename(staging, destination)
     }
   } catch (e: files.NotFound | files.Denied) {
@@ -692,7 +692,7 @@ function discardUpdate(id: string): string uses files, shell, clock {
   }
   const pendingPath = extensionRecords.textOr(pending, "path")
   if (!sameFolder(pendingPath, extensionRecords.textOr(record, "path"))) {
-    bundledExtensions.removeTree(pendingPath)
+    folders.remove(pendingPath) catch {}
   }
   let next: Map<string, json.Value> = new Map()
   for (const [key, value] of record) {
@@ -759,7 +759,7 @@ function settleFirstLoad(id: string, broken: bool) uses files, shell, clock {
   }
   const previous = extensionRecords.sub(record, "previous")
   if (previous != null && !sameFolder(extensionRecords.textOr(previous, "path"), extensionRecords.textOr(record, "path"))) {
-    bundledExtensions.removeTree(extensionRecords.textOr(previous, "path"))
+    folders.remove(extensionRecords.textOr(previous, "path")) catch {}
   }
   let next: Map<string, json.Value> = new Map()
   for (const [key, value] of record) {

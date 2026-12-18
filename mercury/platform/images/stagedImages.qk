@@ -48,7 +48,7 @@ function stageImage(home: string, line: string, image: StagedImage): Staged uses
     }
   } catch {
   }
-  imageStore.made(folder)
+  folders.make(folder) catch {}
   files.chmod(folder, 0o700)
   const part = `${path}.${uuid.randomUUID()}.part`
   try {

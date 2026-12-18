@@ -194,20 +194,6 @@ function makeLink(target: string, at: string): bool uses files, shell {
   return made.code == 0
 }
 
-function makeFolders(path: string) uses files {
-  if (pathPresent(path)) {
-    return
-  }
-  const parent = dirname(path)
-  if (parent != path) {
-    makeFolders(parent)
-  }
-  try {
-    files.mkdir(path)
-  } catch (e: NotFound | Denied) {
-  }
-}
-
 function admitPair(pair: ClonePair, index: int, checkout: string, road: string, stage: string, held: HeldBack | null): Admission uses files, shell {
   const source = files.realpath(pair.source) catch {
     return { pair: null, outcome: "missing" }
@@ -233,7 +219,7 @@ function admitPair(pair: ClonePair, index: int, checkout: string, road: string, 
   if (pathPresent(pair.target)) {
     return { pair: null, outcome: "present" }
   }
-  makeFolders(dirname(pair.target))
+  folders.make(dirname(pair.target)) catch {}
   const parent = files.realpath(dirname(pair.target)) catch {
     return { pair: null, outcome: "failed" }
   }
@@ -785,7 +771,7 @@ function carryEntries(relPaths: string[], checkoutRoot: string, worktreeRoot: st
   const plain = git.resolved(checkoutRoot, ".")
   const scope: CloneScope = { spellings: checkout == plain ? [checkout] : [checkout, plain], worktree }
   const held = heldUnder == null ? null : heldUnder(checkout)
-  let folders: string[] = []
+  let folderRels: string[] = []
   let fileRels: string[] = []
   let links: string[] = []
   for (const listed of relPaths) {
@@ -800,16 +786,16 @@ function carryEntries(relPaths: string[], checkoutRoot: string, worktreeRoot: st
     if (entry.kind == "link") {
       links.push(rel)
     } else if (entry.kind == "folder") {
-      folders.push(rel)
+      folderRels.push(rel)
     } else if (entry.kind == "file") {
       fileRels.push(rel)
     }
   }
-  const outcomes = cloneIntoWorktree(folders.map(rel => ClonePair { source: join(checkout, rel), target: join(worktree, rel), leaveOut: true }), checkoutRoot, worktreeRoot, heldUnder, null)
+  const outcomes = cloneIntoWorktree(folderRels.map(rel => ClonePair { source: join(checkout, rel), target: join(worktree, rel), leaveOut: true }), checkoutRoot, worktreeRoot, heldUnder, null)
   let carried: string[] = []
-  for (let index = 0; index < folders.length; index += 1) {
+  for (let index = 0; index < folderRels.length; index += 1) {
     if (outcomes[index] == "cloned") {
-      carried.push(folders[index])
+      carried.push(folderRels[index])
     }
   }
   if (cloneRefusedBetween(checkout, worktree)) {
@@ -817,7 +803,7 @@ function carryEntries(relPaths: string[], checkoutRoot: string, worktreeRoot: st
   }
   for (const rel of links) {
     const target = join(worktree, rel)
-    makeFolders(dirname(target))
+    folders.make(dirname(target)) catch {}
     const raw = files.readlink(join(checkout, rel)) catch {
       continue
     }
@@ -833,7 +819,7 @@ function carryEntries(relPaths: string[], checkoutRoot: string, worktreeRoot: st
     const parent = dirname(join(worktree, rel))
     if (!parents.includes(parent)) {
       parents.push(parent)
-      makeFolders(parent)
+      folders.make(parent) catch {}
     }
   }
   if (road == "clonefile") {

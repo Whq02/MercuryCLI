@@ -423,25 +423,9 @@ function unlockCopy(path: string) uses files {
   }
 }
 
-function removeTree(path: string) uses files {
-  const at = files.lstat(path) catch {
-    return
-  }
-  if (at.kind == "folder") {
-    for (const entry of listed(path)) {
-      removeTree(joined(path, entry.name))
-    }
-  }
-  try {
-    files.remove(path)
-  } catch (e: NotFound | Denied) {
-    return
-  }
-}
-
 function removeCopy(dir: string) uses files {
   unlockCopy(dir)
-  removeTree(dir)
+  folders.remove(dir) catch {}
 }
 
 function takeApp(folder: string, from: string): AppTake uses files fails Unfit {

@@ -198,7 +198,7 @@ function runAndRecordHealthReport(depth: string, report: bool): healthCertCore.H
     }
   }
   body.set("_v", 1)
-  settings.made(paths.dirname(filesPath.style(), path))
+  folders.make(paths.dirname(filesPath.style(), path)) catch {}
   try {
     files.write(path, slowOperations.jsonStringify({ kind: "map", map: body }, 2))
   } catch {

@@ -56,22 +56,6 @@ function cacheImagePath(content: configSchema.PastedContent): string | null uses
   return path
 }
 
-function made(folder: string) uses files {
-  try {
-    files.stat(folder)
-    return
-  } catch {
-  }
-  const parent = paths.dirname(filesPath.style(), folder)
-  if (parent != folder && parent != "") {
-    made(parent)
-  }
-  try {
-    files.mkdir(folder)
-  } catch {
-  }
-}
-
 function storeImage(content: configSchema.PastedContent): string | null uses files, shell, random, clock, screen {
   if (content.type != "image") {
     return null
@@ -80,7 +64,7 @@ function storeImage(content: configSchema.PastedContent): string | null uses fil
   const path = imagePathFor(content, dir)
   const bytes = wirebase64.decode(content.content) ?? []
   try {
-    made(dir)
+    folders.make(dir) catch {}
     files.write(path, String.fromCharCode(...bytes))
     files.chmod(path, 0o600)
   } catch (e: files.NotFound | files.Denied) {
@@ -236,24 +220,6 @@ function newestModified(dir: string): int uses files {
   return newest
 }
 
-function removeTree(path: string) uses files {
-  const kind = files.lstat(path) catch {
-    return
-  }
-  if (kind.kind == "folder") {
-    const entries = files.list(path) catch {
-      return
-    }
-    for (const entry of entries) {
-      removeTree(paths.join(filesPath.style(), path, entry.name))
-    }
-  }
-  try {
-    files.remove(path)
-  } catch {
-  }
-}
-
 function cleanupOldImageCaches(cutoffMs: int) uses files, shell, random, clock, screen {
   const base = imageCacheDir(cacheHome())
   const current = processState.getSessionId()
@@ -269,7 +235,7 @@ function cleanupOldImageCaches(cutoffMs: int) uses files, shell, random, clock, 
     if (newest < 0 || newest / 1000000 >= cutoffMs) {
       continue
     }
-    removeTree(target)
+    folders.remove(target) catch {}
     debugLog.logForDebugging(`imageStore: removed old image cache ${target}`, "debug")
   }
   const remaining = files.list(base) catch {

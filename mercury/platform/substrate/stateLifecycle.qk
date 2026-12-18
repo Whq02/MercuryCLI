@@ -115,7 +115,7 @@ function removePath(guardRoot: string, p: string, isDir: bool, mut receipt: Life
   }
   try {
     if (isDir) {
-      scratchpad.removeTree(p)
+      folders.remove(p) catch {}
     } else {
       files.remove(p)
     }

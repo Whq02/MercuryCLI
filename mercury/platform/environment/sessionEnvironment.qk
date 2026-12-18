@@ -66,24 +66,8 @@ function sessionEnvDirPath(): string uses files, shell, random {
 
 function getHookEnvFilePath(hookEvent: string, hookIndex: int): string uses files, shell, random {
   const dir = sessionEnvDirPath()
-  made(dir)
+  folders.make(dir) catch {}
   return `${dir}/${fragmentFamily(hookEvent)}-hook-${hookIndex}.sh`
-}
-
-function made(dir: string) uses files {
-  const cut = dir.lastIndexOf("/")
-  if (cut > 0) {
-    try {
-      files.stat(dir.slice(0, cut))
-    } catch (e: NotFound) {
-      made(dir.slice(0, cut))
-    } catch (e: Denied) {
-    }
-  }
-  try {
-    files.mkdir(dir)
-  } catch (e: NotFound | Denied) {
-  }
 }
 
 function resolveSessionEnvFile(): string | null uses files, shell {
