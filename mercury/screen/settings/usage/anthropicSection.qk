@@ -44,7 +44,7 @@ function subscription(family: providerUsage.ProviderFamilyPresence, loading: boo
 function AnthropicUsageSection(family: providerUsage.ProviderFamilyPresence, loading: bool, wait: bool, look: usageLines.Look): string[] {
   const usage = family.usage
   const subscriber = usage.sourceKind == "subscription-oauth"
-  let rows = [style.paint("Anthropic usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, look), "", usageLines.SlotHeading("Subscription", look.tok)]
+  let rows = [style.paint("Anthropic usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), "", usageLines.SlotHeading("Subscription", look.tok)]
   for (const row of subscription(family, loading, wait, look)) {
     rows.push(row)
   }

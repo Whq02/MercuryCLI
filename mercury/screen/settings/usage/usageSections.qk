@@ -1,7 +1,7 @@
 function OpenaiUsageSection(family: providerUsage.ProviderFamilyPresence, look: usageLines.Look): string[] {
   const usage = family.usage
   const sub = family.subscriptionLabel
-  let rows = [style.paint("OpenAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, look), "", usageLines.SlotHeading("Subscription", look.tok)]
+  let rows = [style.paint("OpenAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), "", usageLines.SlotHeading("Subscription", look.tok)]
   if (sub == null) {
     for (const row of usageLines.dim(usageLines.absentSlotLine("/logins openai adds a ChatGPT account"), look)) {
       rows.push(row)
@@ -52,7 +52,7 @@ function XaiUsageSection(section: usagePlan.UsageSection, look: usageLines.Look)
   const usage = family.usage
   const subscription = usage.sourceKind == "subscription-oauth"
   const connected = usagePlan.credentialed(section)
-  let rows = [style.paint("xAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, look), "", usageLines.SlotHeading("Grok subscription", look.tok)]
+  let rows = [style.paint("xAI usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), "", usageLines.SlotHeading("Grok subscription", look.tok)]
   if (subscription) {
     for (const row of usageLines.dim(family.subscriptionLabel ?? usage.label, look)) {
       rows.push(row)
@@ -113,7 +113,7 @@ function MetaUsageSection(section: usagePlan.UsageSection, look: usageLines.Look
   const usage = family.usage
   const subscription = usage.sourceKind == "subscription-oauth"
   const plan = family.plan
-  let rows = [style.paint("Meta usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, look), "", usageLines.SlotHeading("Muse Code subscription", look.tok)]
+  let rows = [style.paint("Meta usage", { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, family.identityLine, look), "", usageLines.SlotHeading("Muse Code subscription", look.tok)]
   if (plan != null) {
     const readAt = family.planReadAtMs ?? 0
     const tier = family.planTier ?? "Muse Code"
@@ -186,7 +186,7 @@ function EngineUsageSection(section: usagePlan.UsageSection, look: usageLines.Lo
   if (section.id == "openai" && usagePlan.credentialed(section)) {
     return OpenaiUsageSection(section.family, look)
   }
-  let rows = [style.paint(section.title, { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, look)]
+  let rows = [style.paint(section.title, { ...style.plain(), bold: true }), ...usageLines.IdentityLine(usage, section.family.identityLine, look)]
   if (!usagePlan.credentialed(section)) {
     for (const row of usageLines.dim(`not connected \u{2014} ${section.connect}.`, look)) {
       rows.push(row)

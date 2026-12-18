@@ -80,8 +80,8 @@ function usageCreditsLine(credits: providerUsage.UsageCreditsView | null, now: i
   return `credits: ${credits.display ?? ""}${words != null ? ` \u{b7} ${words}` : ""}`
 }
 
-function IdentityLine(usage: providerUsage.ActiveSourceUsage, look: Look): string[] {
-  let rows = [style.paint(wrap.clip(providerIdentitySentence(usage), look.colW, "\u{2026}"), ThemedText.dim())]
+function IdentityLine(usage: providerUsage.ActiveSourceUsage, line: string | null, look: Look): string[] {
+  let rows = [style.paint(wrap.clip(line ?? providerIdentitySentence(usage), look.colW, "\u{2026}"), ThemedText.dim())]
   const credits = usageCreditsLine(usage.credits, look.now)
   if (credits != null) {
     for (const row of dim(credits, look)) {

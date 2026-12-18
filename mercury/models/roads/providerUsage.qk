@@ -65,7 +65,7 @@ type ActiveSourceUsage = {
   whyNot?: string
 }
 
-type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string }
+type ProviderFamilyPresence = { id: string, usage: ActiveSourceUsage, identityLine?: string, subscriptionLabel?: string, keyLabel?: string, plan?: ActiveSourceUsage, planIdentity?: string, planTier?: string, planReadAtMs?: int, storedNote?: string }
 
 const NO_ACCOUNT_WORDS = "no account"
 
@@ -559,8 +559,43 @@ door function usageForProvider(provider: string, model: string): ActiveSourceUsa
   return absent(provider)
 }
 
+function keyTailOf(identity: string): string {
+  const at = identity.lastIndexOf("\u{2026}")
+  return at < 0 || identity.slice(at).includes(" ") ? "" : identity.slice(at)
+}
+
+function doorWordOf(slot: accountSlots.AccountSlot): string {
+  let bare = slot.kindLabel
+  for (const tail of [" \u{b7} env", " \u{b7} helper"]) {
+    if (bare.endsWith(tail)) {
+      bare = bare.slice(0, bare.length - tail.length)
+    }
+  }
+  return bare == "OAuth-minted key" ? "OAuth key" : bare
+}
+
+function providerIdentityLineOf(row: modelRegistry.ProviderRow | null, group: accountSlots.FamilySlotGroup | null, shown: bool): string {
+  if (row == null || row.account.kind == "none") {
+    return NO_ACCOUNT_WORDS
+  }
+  const identity = (row.identity ?? "").trim()
+  if (identity != "") {
+    return shown ? `Signed in as ${identity}` : identityWords.familyAccountWord(row.id) ?? "signed in"
+  }
+  const active = accountSlots.sendingSlot(group?.slots ?? [])
+  if (active != null && (active.kind == "api-key" || active.kindLabel == "OAuth-minted key")) {
+    const tail = keyTailOf(active.identity)
+    if (tail != "") {
+      return shown ? `${doorWordOf(active)} \u{b7} ${tail}` : doorWordOf(active)
+    }
+  }
+  return row.account.label
+}
+
 door function providerFamilyPresences(families: string[], model: string): ProviderFamilyPresence[] uses files, shell, secrets {
   let presences: ProviderFamilyPresence[] = []
+  const rows = modelRegistry.buildProviderSnapshot()
+  const shown = identityWords.accountIdentityShown()
   for (const id of families) {
     let stored = false
     for (const row of route.accounts()) {
@@ -582,7 +617,9 @@ door function providerFamilyPresences(families: string[], model: string): Provid
       subscription = `Muse Code (${facts?.tierName ?? facts?.tierId ?? "subscription"})`
     }
     const key: string | null = id == "nous" && nousOauth.wins() ? nousOauth.NOUS_SIGN_IN_LABEL : stored ? `${routeLaw.providerDisplayName(id)} API key` : null
-    let presence: ProviderFamilyPresence = { id, usage: usageForProvider(id, model), subscriptionLabel: subscription, keyLabel: key }
+    const row = rows.find(each => each.id == id)
+    const lane = route.lane(id) != null && stored ? compatRoadAccounts.accountLabel(id) : null
+    let presence: ProviderFamilyPresence = { id, usage: usageForProvider(id, model), identityLine: row == null ? null : providerIdentityLineOf(row, accountSlots.familySlotGroup(id), shown), subscriptionLabel: subscription, keyLabel: lane ?? key }
     if (id == "meta") {
       const facts = metaLogin.liveMetaConnectFacts()
       const email = facts.museCodeEmail
