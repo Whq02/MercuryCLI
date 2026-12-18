@@ -679,3 +679,5 @@ src/screen/boot-face/agents/useAgentFormState.ts -> mercury/screen/boot-face/Boo
 src/screen/boot-face/useBootComposition.ts -> mercury/screen/boot-face/BootAgentsScreen.qk (folded: composeBootMenu and placeBlock in paint)
 src/screen/tool-views/memory.tsx -> mercury/screen/tool-views/toolViewsMemory.qk (the call rows; the result rows wait for Retain, Recall, Reflect and Correct to hand the screen their structured output)
 src/screen/tool-views/memory.tsx -> held: the memory tools are held with the memory system
+src/screen/tool-views/powershell.tsx -> mercury/screen/tool-views/toolViewsPowerShell.qk (a running call reads running…, as today's does before the first progress; the live output rows wait for PowerShell's progress)
+src/screen/tool-views/kit/primitives.ts -> not needed: it re-exports the renderer's Box, Text, Ansi and NoSelect for React

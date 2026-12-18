@@ -1,0 +1,34 @@
+function renderToolUseMessage(input: json.Value, verbose: bool): string | null {
+  const command = wrap.plain(wirecore.text(input, "command"))
+  if (command == "") {
+    return null
+  }
+  return verbose ? command : toolViewsRegistry.oneLineCommandDisplay(command)
+}
+
+function renderToolResultMessage(theme: themeTheme.Theme, output: json.Value, verbose: bool, width: int): string[] {
+  const faint = (text: string) => ThemedText.dimColor(color.paint(text, mercuryPalette.FAINT))
+  if (toolResultSummary.truthy(output, "isImage")) {
+    return [faint("[image data detected and sent to Mercury]")]
+  }
+  const stdout = wirecore.text(output, "stdout")
+  const stderr = wirecore.text(output, "stderr")
+  let out: string[] = []
+  if (stdout.trim() != "") {
+    out = out.concat(OutputLine.OutputLine(stdout, verbose, -1, width))
+  }
+  if (stderr.trim() != "") {
+    out = out.concat(OutputLine.OutputLine(stderr, verbose, theme.error, width))
+  }
+  if (out.length > 0) {
+    return out
+  }
+  if (wirecore.text(output, "backgroundTaskId") != "") {
+    return MessageResponse.MessageResponse(faint("Running in the background"), width, 1)
+  }
+  if (toolResultSummary.truthy(output, "interrupted")) {
+    return MessageResponse.MessageResponse(faint("Interrupted"), width, 1)
+  }
+  const note = wirecore.text(output, "returnCodeInterpretation")
+  return MessageResponse.MessageResponse(faint(note != "" ? note : "(No output)"), width, 1)
+}

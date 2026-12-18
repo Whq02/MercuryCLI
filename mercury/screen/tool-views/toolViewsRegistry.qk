@@ -76,6 +76,8 @@ function oneLineCommandDisplay(command: string): string {
 
 function renderToolUseMessage(name: string, input: json.Value, verbose: bool): string | null {
   switch (name) {
+    case "PowerShell":
+      return toolViewsPowerShell.renderToolUseMessage(input, verbose)
     case "ApolloReview":
       return null
     case "Bash": {
@@ -183,7 +185,7 @@ function updatedHead(verb: string, output: json.Value): SettledHead | null {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "ApolloReview", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval":
+    case "Bash", "PowerShell", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "AskUserQuestion", "ApolloReview", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit", "CronCreate", "CronDelete", "CronList", "ListMcpResources", "ReadMcpResource", "Launch", "Journey", "Test", "Git", "Transaction", "Structure", "AstSearch", "AstEdit", "Eval":
       return true
   }
   return false
@@ -193,6 +195,8 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   switch (name) {
     case "Bash":
       return BashToolResultMessage.BashToolResultMessage(theme, BashToolResultMessage.contentOf(output), verbose, width)
+    case "PowerShell":
+      return toolViewsPowerShell.renderToolResultMessage(theme, output, verbose, width)
     case "Read":
       return toolViewsRead.renderToolResultMessage(tok, theme, output, width)
     case "Grep":
