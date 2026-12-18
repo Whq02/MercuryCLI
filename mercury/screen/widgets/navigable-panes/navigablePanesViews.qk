@@ -1,0 +1,181 @@
+type Layout = "wide" | "mid" | "fold" | "inline"
+
+type ComposerSlot = { active: bool, node: string[], rows: int | null, paints: int | null }
+
+type NavigablePanesProps<Row> = {
+  view: string,
+  subtitle: string,
+  headerLine: string[],
+  headerRight: string,
+  sections: NavigablePanes.SectionDef<Row>[],
+  columns: NavigablePanes.ColumnDef<Row>[],
+  rowKey: (row: Row) => string,
+  renderDetail: (row: Row, width: int) => string[],
+  detailTitle: ((row: Row) => string) | null,
+  sideInfo: ((row: Row, width: int) => string[]) | null,
+  sideInfoLack: ((row: Row, width: int, rows: int) => int) | null,
+  activates: bool,
+  rowActions: NavigablePanes.RowAction<Row>[],
+  footerHints: string,
+  detailFooterHints: string,
+  closeHint: string,
+  maxContentWidth: int | null,
+  composerSlot: ComposerSlot | null,
+  borderColor: int | null
+}
+
+function laid(lines: string[], width: int, most: int): string[] {
+  let out: string[] = []
+  for (const line of lines) {
+    for (const piece of wrap.lines(line, max(1, width))) {
+      if (out.length < most) {
+        out.push(piece)
+      }
+    }
+  }
+  return out
+}
+
+function titleOf<Row>(p: NavigablePanesProps<Row>, row: Row): string {
+  const title = p.detailTitle
+  const words = title == null ? "" : title(row).trim()
+  return words == "" ? "detail" : words
+}
+
+function boxed(lines: string[], width: int, height: int, tokens: mercuryTokens.Tokens): string[] {
+  return compositor.box(lines, width, height, color.ink(tokens.borderSubtle), 1)
+}
+
+function mainListOf<Row>(p: NavigablePanesProps<Row>, s: NavigablePanes.State, geo: NavigablePanes.Geometry, g: LiveGlyphs.Glyphs, tokens: mercuryTokens.Tokens): string[] {
+  const section = s.nav.section < p.sections.length ? p.sections[s.nav.section] : null
+  const rows = NavigablePanes.sectionRows(p, s.nav.section)
+  const totalWidth = p.maxContentWidth != null ? min(geo.mainWidth, p.maxContentWidth) : geo.mainWidth
+  const split = geo.layout == "fold" || geo.layout == "inline"
+  let out: string[] = []
+  if ((split || (geo.layout == "mid" && geo.infoVisible)) && geo.showNav) {
+    out.push(NavigablePanes.TabStrip(p.sections, s.nav.section, geo.mainWidth, tokens))
+  }
+  if (split && !geo.showNav) {
+    out.push(color.bold(section?.label ?? p.view, tokens.accent) + color.paint(` (${section == null ? 0 : NavigablePanes.sectionCount(section)})`, tokens.textMuted))
+  }
+  out.push("  " + NavigablePanes.ColumnHeader(p.columns, totalWidth - 2, tokens))
+  if (rows.length == 0) {
+    const hint = section?.emptyHint ?? ""
+    out.push("", color.paint(hint != "" ? hint : "nothing here", tokens.textMuted))
+    return out
+  }
+  const n = rows.length
+  const top = min(max(0, s.top), max(0, n - geo.listHeight))
+  const scrolls = n > geo.listHeight
+  let lines: string[] = []
+  for (let i = top; i < min(n, top + geo.listHeight); i += 1) {
+    lines.push(NavigablePanes.PaneRow(rows[i], i, p.columns, i == s.nav.sel, max(1, totalWidth - (scrolls ? 1 : 0)), s.landedAt, g, tokens))
+  }
+  while (lines.length < geo.listHeight) {
+    lines.push("")
+  }
+  for (const line of popupList.PopupListViewport(lines, geo.mainWidth, top, n - top - geo.listHeight)) {
+    out.push(line)
+  }
+  return out
+}
+
+function panesBodyOf<Row>(p: NavigablePanesProps<Row>, s: NavigablePanes.State, geo: NavigablePanes.Geometry, g: LiveGlyphs.Glyphs, tokens: mercuryTokens.Tokens): string[] {
+  const accent = tokens.accent
+  const mainList = mainListOf(p, s, geo, g, tokens)
+  const row = NavigablePanes.selectedRow(p, s)
+  if (geo.layout == "wide" || geo.layout == "mid") {
+    const nav = geo.showNav && (geo.layout == "wide" || (!geo.detailVisible && !geo.infoVisible)) ? NavigablePanes.SectionNav(p.sections, s.nav.section, NavigablePanes.NAV_WIDTH, tokens) : []
+    let side: string[] = []
+    let sideRows = 0
+    if (geo.detailVisible && row != null) {
+      const inner = geo.detailWidth - 4
+      const room = max(1, geo.viewportBudget - 3)
+      side = [color.bold(wrap.clip(titleOf(p, row), inner, "\u{2026}"), accent), ...laid(p.renderDetail(row, inner), inner, room)]
+      sideRows = room + 3
+    } else if (geo.infoVisible && row != null) {
+      const info = p.sideInfo
+      const room = max(1, geo.viewportBudget - 2)
+      side = info == null ? [] : laid(info(row, geo.detailWidth - 4), geo.detailWidth - 4, room)
+      sideRows = room + 2
+    }
+    const height = max(max(mainList.length, nav.length), sideRows)
+    let columns: string[][] = []
+    if (nav.length > 0) {
+      columns.push(compositor.block(nav, NavigablePanes.NAV_WIDTH + 2, height))
+    }
+    columns.push(compositor.block(mainList, geo.mainWidth, height))
+    if (sideRows > 0) {
+      columns.push(compositor.block([], 2, height), boxed(side, geo.detailWidth, height, tokens))
+    }
+    return ["", ...compositor.beside(columns)]
+  }
+  let out = ["", ...mainList]
+  if (geo.detailVisible && row != null) {
+    const expanded = s.nav.detailRows > useNavigablePanes.DETAIL_FLOOR ? color.paint(" (expanded)", tokens.textMuted) : ""
+    out.push("", wrap.clip(color.bold(titleOf(p, row), accent) + expanded, geo.innerWidth, "\u{2026}"))
+    const detail = laid(p.renderDetail(row, geo.innerWidth), geo.innerWidth, geo.splitDetailHeight)
+    for (let i = 0; i < geo.splitDetailHeight; i += 1) {
+      out.push(i < detail.length ? detail[i] : "")
+    }
+  } else if (geo.idleSlack >= 6 && row != null) {
+    const info = p.sideInfo
+    if (info != null) {
+      out.push("", ...boxed(laid(info(row, geo.innerWidth - 4), geo.innerWidth - 4, geo.idleSlack - 2), geo.innerWidth, geo.idleSlack, tokens))
+    }
+  }
+  return out
+}
+
+function headerOf<Row>(p: NavigablePanesProps<Row>, inner: int, compact: bool, tokens: mercuryTokens.Tokens): string {
+  const lockup = widgetsComponents.ProductLockup(p.view, p.subtitle, " \u{2014} ", compact, tokens)
+  if (p.headerRight == "") {
+    return lockup
+  }
+  const room = max(0, inner - wrap.width(p.headerRight) - 2)
+  const left = wrap.lines(lockup, max(1, room))[0] ?? ""
+  return compositor.fit(left, room) + "  " + p.headerRight
+}
+
+function footerOf<Row>(p: NavigablePanesProps<Row>, s: NavigablePanes.State, geo: NavigablePanes.Geometry, cols: int, tokens: mercuryTokens.Tokens): string[] {
+  const slot = p.composerSlot
+  const row = NavigablePanes.selectedRow(p, s)
+  let hints: int[] = []
+  let hintsWidth = 0
+  if (s.nav.level != "detail" && p.sections.length > 0 && !(slot != null && slot.active) && row != null) {
+    for (let i = 0; i < p.rowActions.length; i += 1) {
+      if (p.rowActions[i].when(row)) {
+        hints.push(i)
+        hintsWidth += wrap.width(NavigablePanes.hintOf(p.rowActions[i])) + 3
+      }
+    }
+  }
+  const head = geo.footerHeadText
+  const clickable = hints.length > 0 && wrap.width(head) + 3 + hintsWidth + wrap.width(geo.footerTailText) <= max(0, cols - 4)
+  if (!clickable) {
+    let out = wrap.lines(color.paint(geo.footerText, tokens.textMuted), max(1, geo.innerWidth)).slice(0, geo.footerRows)
+    while (out.length < geo.footerRows) {
+      out.push("")
+    }
+    return out
+  }
+  let line = head == "" ? "" : color.paint(`${head}${NavigablePanes.SEP}`, tokens.textMuted)
+  for (const i of hints) {
+    line += click.zone(color.paint(NavigablePanes.hintOf(p.rowActions[i]), tokens.textMuted), `paneshint ${i}`) + color.paint(NavigablePanes.SEP, tokens.textMuted)
+  }
+  return [line + color.paint(geo.footerTailText, tokens.textMuted)]
+}
+
+function panesFrameOf<Row>(p: NavigablePanesProps<Row>, s: NavigablePanes.State, geo: NavigablePanes.Geometry, body: string[], cols: int, termRows: int, compact: bool, tokens: mercuryTokens.Tokens): string[] {
+  const slot = p.composerSlot
+  const composer = slot != null ? slot.node : []
+  const footer = footerOf(p, s, geo, cols, tokens)
+  const content = [headerOf(p, geo.innerWidth, compact, tokens), ...p.headerLine.slice(0, 2), ...body]
+  const spare = max(0, termRows - 3 - content.length - composer.length - 1 - footer.length)
+  let rows = content
+  for (let i = 0; i < spare; i += 1) {
+    rows.push("")
+  }
+  rows.push(...composer, "", ...footer)
+  return compositor.box(rows, cols, rows.length + 2, color.ink(p.borderColor ?? tokens.accent), 1)
+}
