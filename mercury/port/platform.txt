@@ -66,3 +66,6 @@ src/platform/text/editMatching.ts -> mercury/platform/text/editMatching.qk
 src/platform/text/curlyQuotes.ts -> mercury/platform/text/curlyQuotes.qk
 src/platform/text/typography.ts -> mercury/platform/text/typography.qk
 src/platform/text/diff.ts -> mercury/platform/text/diff.qk
+src/platform/storage/yaml.ts -> mercury/platform/storage/yaml.qk
+src/platform/text/frontmatterParser.ts -> mercury/platform/text/frontmatterParser.qk
+src/platform/settings/markdownConfigLoader.ts -> mercury/platform/settings/markdownConfigLoader.qk (NotYet inside)
