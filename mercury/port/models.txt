@@ -580,3 +580,4 @@ src/models/hosting/vendors/vm.ts -> mercury/models/hosting/vendors/vm.qk (whole;
 src/models/hosting/vendors/digitalocean.ts -> mercury/models/hosting/vendors/digitalocean.qk (whole; image slugs gpu-h100x1-base and gpu-h100x8-base as the live images table gives them)
 src/models/hosting/vendors/hyperstack.ts -> mercury/models/hosting/vendors/hyperstack.qk (whole; base URL and the api_key header as the live API reference gives them)
 src/models/hosting/vendors/verda.ts -> mercury/models/hosting/vendors/verda.qk (whole; the client-credentials token as the live API docs give it, refreshed before expiry)
+src/models/hosting/vendors/huggingface.ts -> mercury/models/hosting/vendors/huggingface.qk (whole but one piece: a 401 marks the sign-in for /logins huggingface again, where today's first asks hostHuggingfaceDispatchCredential to refresh it; the endpoint's own key and answer check (endpointKey, endpointAnswers) wait for worker.ts)
