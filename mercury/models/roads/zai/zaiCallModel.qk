@@ -6,7 +6,7 @@ function buildZaiExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value
   let extras: Map<string, json.Value> = new Map()
   extras.set("max_tokens", Math.min(args.maxOutputTokensOverride ?? ZAI_MAX_OUTPUT_TOKENS, ZAI_MAX_OUTPUT_TOKENS))
   if (asked != null && vocabulary != null) {
-    const effort = glmPins.glmAcceptsEffort(args.wireModel, asked) ? asked : modelEffort.nearestSupportedWireEffort(asked, vocabulary)
+    const effort = glmPins.glmAcceptsEffort(args.wireModel, asked) ? asked : gptPins.nearestSupportedWireEffort(asked, vocabulary)
     if (effort != null) {
       extras.set("reasoning_effort", effort)
     }
