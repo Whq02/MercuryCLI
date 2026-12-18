@@ -1,0 +1,571 @@
+failure ProcessorFault { message: string }
+
+type Pixels = { width: int, height: int, rgba: int[] }
+
+type Taps = { first: int[], weights: float[][] }
+
+function decodeImage(bytes: string): Pixels fails ProcessorFault {
+  const header = imageProcessorJs.imageDimensionsFromHeader(bytes)
+  if (header == null) {
+    fail ProcessorFault { message: "Input buffer contains unsupported image format" }
+  }
+  const format = header.format
+  if (format == "png") {
+    const image = png.decode(bytes) catch (e: png.BadImage) {
+      fail ProcessorFault { message: `PNG image data is not decodable: ${e.reason}` }
+    }
+    return { width: image.width, height: image.height, rgba: image.rgba.bytes() }
+  }
+  if (format == "bmp") {
+    return decodeBmp(bytes)
+  }
+  if (format == "gif") {
+    return decodeGif(bytes)
+  }
+  if (format == "jpeg") {
+    fail ProcessorFault { message: prompts.notBuiltYet("decoding a JPEG image (the language's jpeg library)") }
+  }
+  fail ProcessorFault { message: prompts.notBuiltYet("decoding a WebP image") }
+}
+
+function u16le(b: string, at: int): int {
+  return b.charCodeAt(at) | (b.charCodeAt(at + 1) << 8)
+}
+
+function i32le(b: string, at: int): int {
+  const v = u16le(b, at) | (u16le(b, at + 2) << 16)
+  return v >= 2147483648 ? v - 4294967296 : v
+}
+
+function decodeBmp(b: string): Pixels fails ProcessorFault {
+  if (b.length < 54 || b.charCodeAt(0) != 0x42 || b.charCodeAt(1) != 0x4d) {
+    fail ProcessorFault { message: "not a BMP" }
+  }
+  const pixelOffset = i32le(b, 10)
+  const width = i32le(b, 18)
+  const rawHeight = i32le(b, 22)
+  const height = rawHeight < 0 ? 0 - rawHeight : rawHeight
+  const bottomUp = rawHeight > 0
+  const bits = u16le(b, 28)
+  const compression = i32le(b, 30)
+  if (!(bits == 16 || bits == 24 || bits == 32) || (compression != 0 && compression != 3)) {
+    fail ProcessorFault { message: `BMP ${bits}-bit compression ${compression} is not decodable` }
+  }
+  const rowBytes = (bits * width + 31) / 32 * 4
+  if (width <= 0 || pixelOffset + rowBytes * height > b.length) {
+    fail ProcessorFault { message: "BMP pixel data runs past the end" }
+  }
+  let data: int[] = []
+  for (let y = 0; y < height; y += 1) {
+    const srcRow = pixelOffset + (bottomUp ? height - 1 - y : y) * rowBytes
+    for (let x = 0; x < width; x += 1) {
+      if (bits == 32) {
+        const p = srcRow + x * 4
+        data.push(b.charCodeAt(p + 2), b.charCodeAt(p + 1), b.charCodeAt(p), 255)
+      } else if (bits == 24) {
+        const p = srcRow + x * 3
+        data.push(b.charCodeAt(p + 2), b.charCodeAt(p + 1), b.charCodeAt(p), 255)
+      } else {
+        const v = u16le(b, srcRow + x * 2)
+        data.push(((v >> 10) & 0x1f) * 255 / 31, ((v >> 5) & 0x1f) * 255 / 31, (v & 0x1f) * 255 / 31, 255)
+      }
+    }
+  }
+  return { width, height, rgba: data }
+}
+
+function decodeGif(b: string): Pixels fails ProcessorFault {
+  if (b.length < 13 || !b.startsWith("GIF")) {
+    fail ProcessorFault { message: "not a GIF" }
+  }
+  const width = u16le(b, 6)
+  const height = u16le(b, 8)
+  const flags = b.charCodeAt(10)
+  const background = b.charCodeAt(11)
+  let at = 13
+  let globalTable = ""
+  if ((flags & 0x80) != 0) {
+    const size = 3 * (1 << ((flags & 7) + 1))
+    globalTable = b.slice(at, at + size)
+    at += size
+  }
+  let transparent = -1
+  while (at < b.length) {
+    const mark = b.charCodeAt(at)
+    if (mark == 0x21) {
+      const label = b.charCodeAt(at + 1)
+      at += 2
+      if (label == 0xf9 && b.charCodeAt(at) >= 4 && (b.charCodeAt(at + 1) & 1) != 0) {
+        transparent = b.charCodeAt(at + 4)
+      }
+      while (at < b.length && b.charCodeAt(at) != 0) {
+        at += b.charCodeAt(at) + 1
+      }
+      at += 1
+      continue
+    }
+    if (mark != 0x2c) {
+      break
+    }
+    const left = u16le(b, at + 1)
+    const top = u16le(b, at + 3)
+    const frameWidth = u16le(b, at + 5)
+    const frameHeight = u16le(b, at + 7)
+    const frameFlags = b.charCodeAt(at + 9)
+    at += 10
+    let table = globalTable
+    if ((frameFlags & 0x80) != 0) {
+      const size = 3 * (1 << ((frameFlags & 7) + 1))
+      table = b.slice(at, at + size)
+      at += size
+    }
+    const minimum = b.charCodeAt(at)
+    at += 1
+    let packed: int[] = []
+    while (at < b.length && b.charCodeAt(at) != 0) {
+      const size = b.charCodeAt(at)
+      for (let i = at + 1; i <= at + size && i < b.length; i += 1) {
+        packed.push(b.charCodeAt(i))
+      }
+      at += size + 1
+    }
+    const indices = lzw(packed, minimum, frameWidth * frameHeight)
+    let canvas: int[] = []
+    const fill = transparent == background || globalTable == "" ? [0, 0, 0, 0] : [globalTable.charCodeAt(background * 3), globalTable.charCodeAt(background * 3 + 1), globalTable.charCodeAt(background * 3 + 2), 255]
+    for (let i = 0; i < width * height; i += 1) {
+      canvas.push(fill[0], fill[1], fill[2], fill[3])
+    }
+    const rows = (frameFlags & 0x40) != 0 ? interlacedRows(frameHeight) : straightRows(frameHeight)
+    for (let r = 0; r < frameHeight; r += 1) {
+      const y = top + rows[r]
+      for (let x = 0; x < frameWidth; x += 1) {
+        const n = r * frameWidth + x
+        if (n >= indices.length || y >= height || left + x >= width) {
+          continue
+        }
+        const index = indices[n]
+        if (index == transparent || index * 3 + 2 >= table.length) {
+          continue
+        }
+        const o = (y * width + left + x) * 4
+        canvas[o] = table.charCodeAt(index * 3)
+        canvas[o + 1] = table.charCodeAt(index * 3 + 1)
+        canvas[o + 2] = table.charCodeAt(index * 3 + 2)
+        canvas[o + 3] = 255
+      }
+    }
+    return { width, height, rgba: canvas }
+  }
+  fail ProcessorFault { message: "GIF holds no image" }
+}
+
+function straightRows(height: int): int[] {
+  let rows: int[] = []
+  for (let y = 0; y < height; y += 1) {
+    rows.push(y)
+  }
+  return rows
+}
+
+function interlacedRows(height: int): int[] {
+  let rows: int[] = []
+  for (const pass of [[0, 8], [4, 8], [2, 4], [1, 2]]) {
+    for (let y = pass[0]; y < height; y += pass[1]) {
+      rows.push(y)
+    }
+  }
+  return rows
+}
+
+function lzw(data: int[], minimum: int, most: int): int[] {
+  const clear = 1 << minimum
+  const end = clear + 1
+  let prefix: int[] = []
+  let suffix: int[] = []
+  let lengths: int[] = []
+  for (let i = 0; i < 4096; i += 1) {
+    prefix.push(-1)
+    suffix.push(i < clear ? i : 0)
+    lengths.push(i < clear ? 1 : 0)
+  }
+  let out: int[] = []
+  let size = minimum + 1
+  let next = clear + 2
+  let previous = -1
+  let bits = 0
+  let count = 0
+  let at = 0
+  let stack: int[] = []
+  while (out.length < most) {
+    while (count < size && at < data.length) {
+      bits |= data[at] << count
+      count += 8
+      at += 1
+    }
+    if (count < size) {
+      break
+    }
+    const code = bits & ((1 << size) - 1)
+    bits = bits >> size
+    count -= size
+    if (code == clear) {
+      size = minimum + 1
+      next = clear + 2
+      previous = -1
+      continue
+    }
+    if (code == end) {
+      break
+    }
+    let walk = code
+    let first = 0
+    if (code >= next && previous >= 0) {
+      walk = previous
+    } else if (code >= next) {
+      break
+    }
+    stack = []
+    while (walk >= 0) {
+      stack.push(suffix[walk])
+      walk = walk >= clear ? prefix[walk] : -1
+    }
+    first = stack[stack.length - 1]
+    for (let i = stack.length - 1; i >= 0; i -= 1) {
+      out.push(stack[i])
+    }
+    if (code >= next) {
+      out.push(first)
+    }
+    if (previous >= 0 && next < 4096) {
+      prefix[next] = previous
+      suffix[next] = first
+      next += 1
+      if (next == (1 << size) && size < 12) {
+        size += 1
+      }
+    }
+    previous = code
+  }
+  return out
+}
+
+function insideSize(width: int, height: int, boxWidth: int, boxHeight: int): { width: int, height: int } | null {
+  const w: float = width
+  const h: float = height
+  const scale = Math.min(boxWidth / w, boxHeight / h)
+  if (scale >= 1.0) {
+    return null
+  }
+  return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) }
+}
+
+function hasAlpha(p: Pixels): bool {
+  for (let i = 3; i < p.rgba.length; i += 4) {
+    if (p.rgba[i] != 255) {
+      return true
+    }
+  }
+  return false
+}
+
+function boxShrink(p: Pixels, kx: int, ky: int): Pixels {
+  const width = Math.max(1, p.width / kx)
+  const height = Math.max(1, p.height / ky)
+  let out: int[] = []
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let sums = [0, 0, 0, 0]
+      let n = 0
+      for (let yy = y * ky; yy < y * ky + ky && yy < p.height; yy += 1) {
+        for (let xx = x * kx; xx < x * kx + kx && xx < p.width; xx += 1) {
+          const o = (yy * p.width + xx) * 4
+          const a = p.rgba[o + 3]
+          sums[0] += p.rgba[o] * a
+          sums[1] += p.rgba[o + 1] * a
+          sums[2] += p.rgba[o + 2] * a
+          sums[3] += a
+          n += 1
+        }
+      }
+      if (sums[3] == 0) {
+        out.push(0, 0, 0, 0)
+      } else {
+        out.push((sums[0] + sums[3] / 2) / sums[3], (sums[1] + sums[3] / 2) / sums[3], (sums[2] + sums[3] / 2) / sums[3], (sums[3] + n / 2) / n)
+      }
+    }
+  }
+  return { width, height, rgba: out }
+}
+
+function lanczos(x: float): float {
+  if (x == 0.0) {
+    return 1.0
+  }
+  if (x <= -3.0 || x >= 3.0) {
+    return 0.0
+  }
+  const px = Math.PI * x
+  return 3.0 * Math.sin(px) * Math.sin(px / 3.0) / (px * px)
+}
+
+function taps(from: int, to: int): Taps {
+  const f: float = from
+  const t: float = to
+  const scale = t / f
+  const stretch = scale < 1.0 ? 1.0 / scale : 1.0
+  const support = 3.0 * stretch
+  let first: int[] = []
+  let weights: float[][] = []
+  for (let i = 0; i < to; i += 1) {
+    const center = (i + 0.5) / scale - 0.5
+    const lo = Math.max(0, Math.floor(center - support) + 1)
+    const hi = Math.min(from - 1, Math.floor(center + support))
+    let row: float[] = []
+    let total = 0.0
+    for (let j = lo; j <= hi; j += 1) {
+      const w = lanczos((j - center) / stretch)
+      row.push(w)
+      total += w
+    }
+    if (total != 0.0) {
+      for (let k = 0; k < row.length; k += 1) {
+        row[k] = row[k] / total
+      }
+    }
+    first.push(lo)
+    weights.push(row)
+  }
+  return { first, weights }
+}
+
+function clampByte(v: float): int {
+  const r = Math.round(v)
+  return r < 0 ? 0 : r > 255 ? 255 : r
+}
+
+function lanczosResize(p: Pixels, width: int, height: int): Pixels {
+  const across = taps(p.width, width)
+  const down = taps(p.height, height)
+  let premultiplied: float[] = []
+  for (let i = 0; i < p.rgba.length; i += 4) {
+    const a: float = p.rgba[i + 3]
+    const f = a / 255.0
+    premultiplied.push(p.rgba[i] * f, p.rgba[i + 1] * f, p.rgba[i + 2] * f, a)
+  }
+  let wide: float[] = []
+  for (let y = 0; y < p.height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let r = 0.0
+      let g = 0.0
+      let b = 0.0
+      let a = 0.0
+      const row = across.weights[x]
+      const start = (y * p.width + across.first[x]) * 4
+      for (let k = 0; k < row.length; k += 1) {
+        const o = start + k * 4
+        const w = row[k]
+        r += premultiplied[o] * w
+        g += premultiplied[o + 1] * w
+        b += premultiplied[o + 2] * w
+        a += premultiplied[o + 3] * w
+      }
+      wide.push(r, g, b, a)
+    }
+  }
+  let out: int[] = []
+  for (let y = 0; y < height; y += 1) {
+    const row = down.weights[y]
+    const start = down.first[y]
+    for (let x = 0; x < width; x += 1) {
+      let r = 0.0
+      let g = 0.0
+      let b = 0.0
+      let a = 0.0
+      for (let k = 0; k < row.length; k += 1) {
+        const o = ((start + k) * width + x) * 4
+        const w = row[k]
+        r += wide[o] * w
+        g += wide[o + 1] * w
+        b += wide[o + 2] * w
+        a += wide[o + 3] * w
+      }
+      const alpha = clampByte(a)
+      if (alpha == 0) {
+        out.push(0, 0, 0, 0)
+      } else {
+        const f: float = alpha
+        const back = 255.0 / f
+        out.push(clampByte(r * back), clampByte(g * back), clampByte(b * back), alpha)
+      }
+    }
+  }
+  return { width, height, rgba: out }
+}
+
+function resizeInside(p: Pixels, boxWidth: int, boxHeight: int): Pixels {
+  const size = insideSize(p.width, p.height, boxWidth, boxHeight)
+  if (size == null) {
+    return p
+  }
+  const kx = p.width / size.width / 2
+  const ky = p.height / size.height / 2
+  const shrunk = kx >= 2 || ky >= 2 ? boxShrink(p, Math.max(1, kx), Math.max(1, ky)) : p
+  return lanczosResize(shrunk, size.width, size.height)
+}
+
+function rgbaText(p: Pixels): string {
+  return String.fromCharCode(...p.rgba)
+}
+
+function encodePng(p: Pixels, palette: bool): string {
+  if (palette) {
+    return encodePalettePng(p)
+  }
+  return png.encode(p.width, p.height, rgbaText(p))
+}
+
+function encodeJpeg(p: Pixels, quality: int): string fails ProcessorFault {
+  fail ProcessorFault { message: prompts.notBuiltYet(`encoding a ${p.width}x${p.height} JPEG at quality ${quality} (the language's jpeg library)`) }
+}
+
+function encodeWebp(p: Pixels, quality: int): string fails ProcessorFault {
+  fail ProcessorFault { message: prompts.notBuiltYet(`encoding a ${p.width}x${p.height} WebP at quality ${quality}`) }
+}
+
+type Box = { colours: int[], counts: int[] }
+
+function channel(colour: int, c: int): int {
+  return (colour >> (24 - c * 8)) & 255
+}
+
+function spread(box: Box): int[] {
+  let best = 0
+  let widest = -1
+  for (let c = 0; c < 4; c += 1) {
+    let lo = 255
+    let hi = 0
+    for (const colour of box.colours) {
+      const v = channel(colour, c)
+      lo = v < lo ? v : lo
+      hi = v > hi ? v : hi
+    }
+    if (hi - lo > widest) {
+      widest = hi - lo
+      best = c
+    }
+  }
+  return [best, widest]
+}
+
+function quantize(p: Pixels): { palette: int[], index: Map<int, int> } {
+  let tally: Map<int, int> = new Map()
+  for (let i = 0; i < p.rgba.length; i += 4) {
+    const colour = (p.rgba[i] << 24) | (p.rgba[i + 1] << 16) | (p.rgba[i + 2] << 8) | p.rgba[i + 3]
+    tally.set(colour, (tally.get(colour) ?? 0) + 1)
+  }
+  let boxes: Box[] = [{ colours: [...tally.keys()], counts: [...tally.values()] }]
+  while (boxes.length < 256) {
+    let pick = -1
+    let widest = 0
+    for (let i = 0; i < boxes.length; i += 1) {
+      if (boxes[i].colours.length > 1) {
+        const s = spread(boxes[i])
+        if (s[1] > widest) {
+          widest = s[1]
+          pick = i
+        }
+      }
+    }
+    if (pick == -1) {
+      break
+    }
+    const box = boxes[pick]
+    const c = spread(box)[0]
+    let order: int[] = []
+    for (let i = 0; i < box.colours.length; i += 1) {
+      order.push(i)
+    }
+    order.sort((x, y) => channel(box.colours[x], c) - channel(box.colours[y], c))
+    let total = 0
+    for (const n of box.counts) {
+      total += n
+    }
+    let half = 0
+    let cut = 1
+    for (let i = 0; i < order.length - 1; i += 1) {
+      half += box.counts[order[i]]
+      cut = i + 1
+      if (half * 2 >= total) {
+        break
+      }
+    }
+    let low: Box = { colours: [], counts: [] }
+    let high: Box = { colours: [], counts: [] }
+    for (let i = 0; i < order.length; i += 1) {
+      if (i < cut) {
+        low.colours.push(box.colours[order[i]])
+        low.counts.push(box.counts[order[i]])
+      } else {
+        high.colours.push(box.colours[order[i]])
+        high.counts.push(box.counts[order[i]])
+      }
+    }
+    boxes[pick] = low
+    boxes.push(high)
+  }
+  let palette: int[] = []
+  let index: Map<int, int> = new Map()
+  for (let b = 0; b < boxes.length; b += 1) {
+    let sums = [0, 0, 0, 0]
+    let n = 0
+    for (let i = 0; i < boxes[b].colours.length; i += 1) {
+      const colour = boxes[b].colours[i]
+      const k = boxes[b].counts[i]
+      for (let c = 0; c < 4; c += 1) {
+        sums[c] += channel(colour, c) * k
+      }
+      n += k
+      index.set(colour, b)
+    }
+    for (let c = 0; c < 4; c += 1) {
+      palette.push((sums[c] + n / 2) / n)
+    }
+  }
+  return { palette, index }
+}
+
+function chunk(name: string, body: string): string {
+  let head: int[] = []
+  zlib.four(head, body.length, true)
+  let sum: int[] = []
+  zlib.four(sum, zlib.crc32(name + body), true)
+  return String.fromCharCode(...head) + name + body + String.fromCharCode(...sum)
+}
+
+function encodePalettePng(p: Pixels): string {
+  const q = quantize(p)
+  const count = q.palette.length / 4
+  let rgb: int[] = []
+  let alpha: int[] = []
+  let translucent = false
+  for (let i = 0; i < count; i += 1) {
+    rgb.push(q.palette[i * 4], q.palette[i * 4 + 1], q.palette[i * 4 + 2])
+    alpha.push(q.palette[i * 4 + 3])
+    translucent = translucent || q.palette[i * 4 + 3] != 255
+  }
+  let raw: int[] = []
+  for (let y = 0; y < p.height; y += 1) {
+    raw.push(0)
+    for (let x = 0; x < p.width; x += 1) {
+      const o = (y * p.width + x) * 4
+      const colour = (p.rgba[o] << 24) | (p.rgba[o + 1] << 16) | (p.rgba[o + 2] << 8) | p.rgba[o + 3]
+      raw.push(q.index.get(colour) ?? 0)
+    }
+  }
+  let head: int[] = []
+  zlib.four(head, p.width, true)
+  zlib.four(head, p.height, true)
+  head.push(8, 3, 0, 0, 0)
+  const clear = translucent ? chunk("tRNS", String.fromCharCode(...alpha)) : ""
+  return "\x89PNG\r\n\x1a\n" + chunk("IHDR", String.fromCharCode(...head)) + chunk("PLTE", String.fromCharCode(...rgb)) + clear + chunk("IDAT", zlib.deflate(String.fromCharCode(...raw))) + chunk("IEND", "")
+}
