@@ -445,3 +445,4 @@ src/platform/environment/user.ts -> not needed: its one reader of the git email,
 src/platform/environment/envProbes.ts -> not needed: its reader, the bug report, takes only env.terminal, which environmentEnv gives; its Docker and musl probes have no reader
 src/platform/host-os/host.ts -> not needed: files.system() is the system the binary was built for, which rememberedPlatform spells in node's words
 src/platform/host-os/publishTemp.ts -> missing: on Windows a 0o600 file is not made owner-only (today's ownerFileCreate); files.writeNew(path, text, 0o600) does it on macOS and Linux, and m-library has the Windows half
+src/platform/settings/readOnce.ts -> missing: withFrozenSettings holds one read of every settings source and the environment for a cloud command's whole run; it comes with commands/cloud, its one caller
