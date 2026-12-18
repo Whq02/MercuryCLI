@@ -54,7 +54,7 @@ const OPTIONS: commandLine.Option[] = [
   { flags: "--extension <path>", words: "An extension folder approved for this session only (repeatable)", initial: "[]", repeats: true },
   { flags: "--no-commands", words: "Disable all slash commands", waits: "commands/catalogue" },
   { flags: "-v, --version", words: "Print the version" },
-  { flags: "-w, --worktree [name]", words: "Run inside a managed worktree", waits: "platform/git/worktree" },
-  { flags: "--multiplex", words: "Create a tmux session for the worktree", waits: "platform/git/worktree" },
+  { flags: "-w, --worktree [name]", words: "Run inside a managed worktree" },
+  { flags: "--multiplex", words: "Create a tmux session for the worktree" },
   { flags: "-V", words: "Print the version", hidden: true },
 ]
