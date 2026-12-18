@@ -844,3 +844,4 @@ src/screen/renderer/root/stop-continue.ts -> mercury/screen/renderer/root/rootSt
 src/screen/renderer/instance/stop-continue.ts -> mercury/screen/renderer/instance/instanceStopContinue.qk (ctrl+z gives the terminal back and stops; fg takes it again and paints whole; a TSTP, TTIN or TTOU sent from outside waits on the language hearing them)
 src/screen/tool-views/computer.tsx -> mercury/screen/tool-views/toolViewsComputer.qk
 src/permissions/cards/computer/ComputerPermissionRequest.tsx -> mercury/permissions/cards/computer/ComputerPermissionRequest.qk (the grant a choice writes is applied where the answer is taken, useChatAsks.wait)
+src/screen/composer/useCrewBanner.ts -> mercury/screen/composer/useCrewBanner.qk (a /rename'd session's name is hidden under the cockpit and a compact frame draws no banner, so the standalone branch never shows in the fullscreen frame; the main-thread agent's banner shows once --agent sets processState's agent type)

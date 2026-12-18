@@ -1,0 +1,14 @@
+type CrewBanner = { text: string, bg: int }
+
+function useCrewBanner(state: AppStateStore.AppState): CrewBanner | null {
+  const theme = useMercuryTokens.theme()
+  const viewed = useCrewmateView.useViewedCrewmate(state)
+  if (viewed != null && viewed.name != "") {
+    return { text: `@${viewed.name}`, bg: theme.suggestion }
+  }
+  const agentType = processState.getMainThreadAgentType()
+  if (agentType != null && agentType != "") {
+    return { text: agentType, bg: agentColors.getAgentColor(theme, agentType) ?? theme.promptBorder }
+  }
+  return null
+}
