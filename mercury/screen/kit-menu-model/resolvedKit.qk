@@ -1,0 +1,47 @@
+type KitCarryReceipt = { carried: bool, reason: string }
+
+function resolvedKitOf(rows: kitTypes.KitRow[], states: Map<string, string>): sessionKit.SessionKitV1 {
+  let kit: sessionKit.SessionKitV1 = { schema: 1, mcp: [], skills: [], invocable: [], mcpKnown: [] }
+  let known: string[] = []
+  let extensions: Map<string, string> = new Map()
+  for (const row of rows) {
+    if (row.kind == "mcp") {
+      if (!known.includes(row.name)) {
+        known.push(row.name)
+      }
+      if (kitTypes.kitRowView(row, states).effective == "on" && !kit.mcp.includes(row.name)) {
+        kit.mcp.push(row.name)
+      }
+    } else if (row.kind == "skill") {
+      const effective = kitTypes.kitRowView(row, states).effective
+      if (effective == "on" && !kit.skills.includes(row.name)) {
+        kit.skills.push(row.name)
+      } else if (effective == "invocable" && !kit.invocable.includes(row.name)) {
+        kit.invocable.push(row.name)
+      }
+    } else if (row.kind == "extension") {
+      extensions.set(row.name, kitTypes.kitRowView(row, states).own == "off" ? "off" : "on")
+    }
+  }
+  kit.mcpKnown = known
+  if (extensions.size > 0) {
+    kit.extensions = extensions
+  }
+  return kit
+}
+
+function validated(kit: sessionKit.SessionKitV1): sessionKit.KitValidation {
+  const raw = json.parse(json.stringify(kit)) catch {
+    return { ok: false, kit, reason: "the kit could not be written down" }
+  }
+  return sessionKit.validateSessionKit(raw)
+}
+
+function carryNextSessionKit(rows: kitTypes.KitRow[], states: Map<string, string>): KitCarryReceipt {
+  const validation = validated(resolvedKitOf(rows, states))
+  if (!validation.ok) {
+    return { carried: false, reason: validation.reason }
+  }
+  bootBirthFacts.setBootBirthFacts({ ...bootBirthFacts.bootBirthFacts(), kit: validation.kit })
+  return { carried: true, reason: "" }
+}

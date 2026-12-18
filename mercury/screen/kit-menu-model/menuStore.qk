@@ -1,0 +1,78 @@
+type KitWriteReceipt = { ok: bool, receipt: string, reason: string }
+
+function statesFromDeltas(deltas: kitStore.KitDeltasV1): Map<string, string> {
+  let states: Map<string, string> = new Map()
+  for (const name of deltas.mcpOff) {
+    states.set(`mcp:${name}`, "off")
+  }
+  for (const [name, state] of deltas.skillStates) {
+    states.set(`skill:${name}`, state)
+  }
+  for (const name of deltas.extensionsOff) {
+    states.set(`extension:${name}`, "off")
+  }
+  return states
+}
+
+function deltasFromStates(states: Map<string, string>): kitStore.KitDeltasV1 {
+  let out: kitStore.KitDeltasV1 = { mcpOff: [], skillStates: new Map(), extensionsOff: [] }
+  for (const [key, state] of states) {
+    if (key.startsWith("mcp:")) {
+      if (state == "off") {
+        out.mcpOff.push(key.slice(4))
+      }
+    } else if (key.startsWith("skill:")) {
+      if (state == "off" || state == "invocable") {
+        out.skillStates.set(key.slice(6), state)
+      }
+    } else if (key.startsWith("extension:") && state == "off") {
+      out.extensionsOff.push(key.slice(10))
+    }
+  }
+  return out
+}
+
+function rowLabelOf(row: kitTypes.KitRow): string {
+  return match (row.kind) {
+    "mcp" | "skill" => row.name,
+    "extension" => `${row.name} (extension)`,
+    _ => row.text
+  }
+}
+
+function standingStateOf(states: Map<string, string>, row: kitTypes.KitRow): string {
+  const key = kitTypes.kitStateKey(row)
+  return key == null ? "on" : states.get(key) ?? "on"
+}
+
+function read(workspaceDir: string): Map<string, string> uses files, shell {
+  return statesFromDeltas(kitStore.kitDeltasForWorkspace(workspaceDir))
+}
+
+function writeRow(workspaceDir: string, row: kitTypes.KitRow, next: string) uses files, shell, clock {
+  match (row.kind) {
+    "mcp" => kitStore.setMcpServerEnabledForWorkspace(workspaceDir, row.name, next != "off"),
+    "skill" => kitStore.setSkillStateForWorkspace(workspaceDir, row.name, next),
+    "extension" => kitStore.setExtensionStateForWorkspace(workspaceDir, row.name, next != "off"),
+    _ => {}
+  }
+}
+
+function write(workspaceDir: string, row: kitTypes.KitRow, next: string): KitWriteReceipt uses files, shell, clock {
+  if (kitTypes.kitStateKey(row) == null) {
+    return { ok: false, receipt: "", reason: "not a toggle" }
+  }
+  const changed = standingStateOf(read(workspaceDir), row) != next
+  try {
+    writeRow(workspaceDir, row, next)
+  } catch (e: FileError) {
+    return { ok: false, receipt: "", reason: e.path }
+  } catch (e: shell.NotStarted) {
+    return { ok: false, receipt: "", reason: `${e.command} did not start` }
+  }
+  const after = standingStateOf(read(workspaceDir), row)
+  if (after != next) {
+    return { ok: false, receipt: "", reason: `the record still reads ${after}` }
+  }
+  return { ok: true, receipt: changed ? `${rowLabelOf(row)} \u{2192} ${next}` : `${rowLabelOf(row)} already ${next}`, reason: "" }
+}

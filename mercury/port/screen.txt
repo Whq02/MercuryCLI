@@ -541,7 +541,7 @@ src/screen/diff/useTurnDiffs.ts -> mercury/screen/diff/useTurnDiffs.qk
 src/screen/diff/DiffFileList.tsx -> mercury/screen/diff/DiffFileList.qk
 src/screen/diff/DiffDetailView.tsx -> mercury/screen/diff/DiffDetailView.qk
 src/screen/diff/useDiffData.ts -> mercury/screen/diff/useDiffData.qk
-src/screen/boot-face/BootSettingsScreen.tsx -> mercury/screen/boot-face/BootSettingsScreen.qk (the MCPs & Skills and Agents rows wait for screen/boot-face/KitMenuScreen.tsx and BootAgentsScreen.tsx)
+src/screen/boot-face/BootSettingsScreen.tsx -> mercury/screen/boot-face/BootSettingsScreen.qk (the Agents row waits for screen/boot-face/BootAgentsScreen.tsx)
 src/screen/boot-face/settings/context.ts -> mercury/screen/boot-face/settings/settingsContext.qk
 src/screen/boot-face/settings/commits.ts -> mercury/screen/boot-face/settings/settingsCommits.qk (the focused session's spawn switch waits for engine/connector/focusedConnector.ts)
 src/screen/boot-face/settings/menuModel.ts -> mercury/screen/boot-face/settings/settingsMenuModel.qk
@@ -646,3 +646,11 @@ src/screen/messages/groupToolUses.ts -> mercury/screen/messages/Messages.qk (gro
 src/screen/tool-views/kit/CrewmateProgressLine.tsx -> mercury/screen/tool-views/kit/CrewmateProgressLine.qk
 src/screen/messages/MessageModel.tsx -> mercury/screen/messages/MessageModel.qk (transcriptHeader is Message.tsx's right-aligned header row)
 src/screen/messages/MessageTimestamp.tsx -> mercury/screen/messages/MessageTimestamp.qk
+src/screen/boot-face/KitMenuScreen.tsx -> mercury/screen/boot-face/KitMenuScreen.qk (re-reading the catalogue when a skill changes on disk waits for integrations/skill-watch/skillChangeDetector.ts)
+src/screen/kit-menu/kitMenuView.tsx -> mercury/screen/boot-face/KitMenuScreen.qk (folded: paint)
+src/screen/kit-menu-model/kitTypes.ts -> mercury/screen/kit-menu-model/kitTypes.qk
+src/screen/kit-menu-model/kitCatalogue.ts -> mercury/screen/kit-menu-model/kitCatalogue.qk (extension servers come from the active set beside getAllMcpConfigs; the extension-command and Anthropic-connector caches it clears are not kept in ours)
+src/screen/kit-menu-model/menuStore.ts -> mercury/screen/kit-menu-model/menuStore.qk
+src/screen/kit-menu-model/presetHook.ts -> mercury/screen/boot-face/KitMenuScreen.qk (folded: the hook is presetStore.saveKitPreset)
+src/screen/kit-menu-model/presetWear.ts -> mercury/screen/kit-menu-model/presetWear.qk
+src/screen/kit-menu-model/resolvedKit.ts -> mercury/screen/kit-menu-model/resolvedKit.qk

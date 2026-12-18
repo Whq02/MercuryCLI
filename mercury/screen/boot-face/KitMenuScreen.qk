@@ -1,0 +1,447 @@
+const TICK = 80
+
+const IDLE = 500
+
+const HELD = 30
+
+const PASTE = 1048576
+
+const KIT_LEGEND_PRESET = "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} change (saved) \u{b7} \u{232b} default \u{b7} p save as preset\u{2026} \u{b7} w presets\u{2026} \u{b7} esc back"
+
+const KIT_LEGEND_PROMPT = "type a name \u{b7} \u{21b5} save \u{b7} esc cancel"
+
+const KIT_LEGEND_PRESETS = "\u{2191}\u{2193} move \u{b7} pgup/pgdn page \u{b7} \u{21b5} wear next session \u{b7} \u{232b} delete \u{b7} esc back"
+
+const PRESET_LAYER_EMPTY = "no presets saved \u{2014} 'p' on the menu saves the current record under a name"
+
+type PresetRowFact = { name: string, count: int | null }
+
+type Prompt = { open: bool, name: string, note: string | null }
+
+type Kit = {
+  core: splashCore.Core,
+  workspaceDir: string,
+  rows: kitTypes.KitRow[],
+  states: Map<string, string>,
+  sel: int,
+  note: string | null,
+  lastReceipt: string | null,
+  prompt: Prompt,
+  layerOpen: bool,
+  facts: PresetRowFact[],
+  layerSel: int,
+  layerNote: string | null,
+  liveCount: int,
+  hover: int,
+  entryAt: Map<int, int>,
+  pageRows: int,
+  began: int,
+  motion: bool,
+  info: int,
+  mainModel: string,
+  reader: keys.Reader,
+  previous: compositor.Frame,
+  fed: int,
+  depth: style.Depth,
+  ground: style.Style,
+  done: bool
+}
+
+function presetPromptLines(name: string, note: string | null): string[] {
+  return ["save as preset", "", `name: ${name}\u{258c}`, "", "a preset is this record under a name \u{2014}", "the next session can start from it.", "", note ?? "\u{21b5} save \u{b7} esc cancel"]
+}
+
+function kitStatusLine(changed: int): string {
+  return changed > 0 ? `${changed} choice${changed == 1 ? "" : "s"} saved \u{2014} applies to the next session` : "everything on; changes apply to new sessions only"
+}
+
+function entry(label: string, group: string, summary: string, valueLabel: string, valueIsDefault: bool, detailExtra: string[], inert: bool): splashCore.BootMenuEntry {
+  return { label, detailLabel: null, group, groupTitle: group, summary, valueLabel, valueIsDefault, pinnedVal: null, detail: null, detailExtra, inert, warn: null }
+}
+
+function presetLayerEntryOf(fact: PresetRowFact, armed: string | null): splashCore.BootMenuEntry {
+  const count = fact.count
+  const summary = count == null ? "damaged in the config \u{2014} \u{21b5} says the reason; save it again from the menu" : `${count} delta${count == 1 ? "" : "s"} from all-on \u{b7} \u{21b5} wears it for the NEXT session (one-shot: the menu's default resumes after) \u{b7} \u{232b} deletes it`
+  const extra: string[] = count == null ? [] : ["\u{21b5} \u{2014} the next session wears it, one-shot", armed == fact.name ? "\u{21b5} again \u{2014} disarm (the menu\u{2019}s default stands)" : "\u{232b} \u{2014} delete the preset"]
+  return entry(fact.name, "saved presets", summary, armed == fact.name ? "armed" : "\u{2014}", armed != fact.name, extra, false)
+}
+
+function presetLayerSummaryRows(saved: int, armed: string | null): splashCore.BootMenuSummaryRow[] {
+  return [
+    { key: "Saved", value: `${saved} preset${saved == 1 ? "" : "s"}`, tone: "" },
+    armed != null ? { key: "Armed", value: `\u{25cf} '${armed}' \u{2014} one session`, tone: "teal" } : { key: "Armed", value: "\u{2014} the menu\u{2019}s default", tone: "" },
+    { key: "Applies", value: "\u{25cf} the next session", tone: "teal" }
+  ]
+}
+
+function unreadableKitCatalogue(): kitTypes.KitCatalogue {
+  return { rows: [kitTypes.textRow("empty", "mcp", "the MCP configs could not be read \u{2014} /health names the fault"), kitTypes.textRow("empty", "skill", "the skills could not be read \u{2014} /health names the fault")] }
+}
+
+function kitValueLabel(row: kitTypes.KitRow, view: kitTypes.KitRowView): string {
+  if (row.kind == "note") {
+    return ""
+  }
+  if (!kitTypes.isKitMember(row)) {
+    return "\u{2014}"
+  }
+  return view.masterOff ? "off (extension)" : view.own
+}
+
+function kitSummaryRows(counts: kitTypes.KitCounts): splashCore.BootMenuSummaryRow[] {
+  return [
+    { key: "MCPs", value: `${counts.mcp.on} on \u{b7} ${counts.mcp.off} off`, tone: "" },
+    { key: "Skills", value: `${counts.skill.on} on \u{b7} ${counts.skill.invocable} invocable \u{b7} ${counts.skill.off} off`, tone: "" },
+    { key: "Applies", value: "\u{25cf} the next session", tone: "teal" }
+  ]
+}
+
+function kitEntryOf(row: kitTypes.KitRow, view: kitTypes.KitRowView): splashCore.BootMenuEntry {
+  const group = kitTypes.kitSectionTitle(row.section)
+  const valueLabel = kitValueLabel(row, view)
+  const valueIsDefault = kitTypes.isKitMember(row) && !view.masterOff && view.own == "on"
+  return match (row.kind) {
+    "mcp" => entry(row.name, group, `MCP server \u{b7} ${row.scope} scope${row.extension != null ? ` \u{b7} from the ${row.extension} extension` : ""} \u{2014} on connects it for the next session; off leaves it out of that session's process entirely.`, valueLabel, valueIsDefault, ["on \u{2014} connected for the next session", "off \u{2014} absent from that session's process", ...(view.masterOff ? [`${row.extension ?? ""} (extension) is off \u{2014} this server follows it`] : [])], false),
+    "skill" => entry(row.name, group, `skill \u{b7} ${row.source} \u{2014} on is ambient (the agent can reach for it); invocable is listed but loads only when you /${row.name}; off is absent from the next session.`, valueLabel, valueIsDefault, ["on \u{2014} ambient: the agent can reach for it", `invocable \u{2014} listed; loads only when you /${row.name}`, "off \u{2014} absent from the next session", ...(view.masterOff ? [`${row.extension ?? ""} (extension) is off \u{2014} this skill follows it`] : [])], false),
+    "extension" => entry(`${row.name} (extension)`, group, `the ${row.name} extension \u{2014} off turns off EVERYTHING it contributes for the next session: ${row.contributes}.`, valueLabel, valueIsDefault, ["off turns off everything it contributes:", row.contributes], false),
+    _ => entry(row.text, group, "", valueLabel, true, [], true)
+  }
+}
+
+function selected(k: Kit): kitTypes.KitRow | null {
+  return k.sel >= 0 && k.sel < k.rows.length ? k.rows[k.sel] : null
+}
+
+function firstAvailable(rows: kitTypes.KitRow[]): int {
+  for (let i = 0; i < rows.length; i += 1) {
+    if (kitTypes.isKitMember(rows[i])) {
+      return i
+    }
+  }
+  return 0
+}
+
+function readPresetFacts(): PresetRowFact[] uses files, shell {
+  return presetStore.listKitPresets().map(name => {
+    const resolved = presetStore.kitPresetDeltas(name)
+    return { name, count: resolved.ok ? presetStore.presetDeltaCount(resolved.deltas) : null }
+  })
+}
+
+function commitRow(mut k: Kit, row: kitTypes.KitRow, next: string): string uses files, shell, clock {
+  if (kitTypes.kitStateKey(row) == null) {
+    return ""
+  }
+  const res = menuStore.write(k.workspaceDir, row, next)
+  if (!res.ok) {
+    return `save refused \u{2014} ${res.reason}`
+  }
+  k.states = menuStore.read(k.workspaceDir)
+  const carry = resolvedKit.carryNextSessionKit(k.rows, k.states)
+  if (!carry.carried) {
+    const note = `${res.receipt} \u{b7} not carried (${carry.reason}) \u{2014} the birth derives from the record`
+    k.lastReceipt = note
+    return note
+  }
+  k.lastReceipt = res.receipt
+  return res.receipt
+}
+
+function cycleRow(mut k: Kit, direction: int): string | null uses files, shell, clock {
+  const row = selected(k)
+  if (row == null || !kitTypes.isKitMember(row)) {
+    return null
+  }
+  const view = kitTypes.kitRowView(row, k.states)
+  if (view.masterOff && (row.kind == "mcp" || row.kind == "skill")) {
+    return `${row.extension ?? ""} (extension) is off \u{2014} its servers and skills follow it; turn the extension on first`
+  }
+  return commitRow(k, row, kitTypes.cycleState(row, view.own, direction))
+}
+
+function resetRow(mut k: Kit): string | null uses files, shell, clock {
+  const row = selected(k)
+  return row == null || !kitTypes.isKitMember(row) ? null : commitRow(k, row, "on")
+}
+
+function wearOrDisarm(k: Kit, name: string): string uses files, shell {
+  const worn = bootBirthFacts.peekWornPresetKit()
+  if (worn != null && worn.name == name) {
+    const res = presetWear.disarmWornPreset()
+    return res.ok ? res.receipt : res.reason
+  }
+  const res = presetWear.wearPresetForNextSession(name, k.rows)
+  return res.ok ? res.receipt : res.reason
+}
+
+function pressPrompt(mut k: Kit, key: keys.Key) uses files, shell, clock {
+  if (key.name == "escape") {
+    k.prompt = { open: false, name: "", note: null }
+    return
+  }
+  if (key.name == "enter") {
+    const problem = presetStore.presetNameProblem(k.prompt.name)
+    if (problem != null) {
+      k.prompt = { ...k.prompt, note: problem }
+      return
+    }
+    const res = presetStore.saveKitPreset(k.prompt.name.trim(), menuStore.deltasFromStates(k.states))
+    k.prompt = { ...k.prompt, note: res.ok ? res.receipt : res.reason }
+    return
+  }
+  const name = typedName.typedName(k.prompt.name, key, presetStore.PRESET_NAME_MAX)
+  if (name != null) {
+    k.prompt = { ...k.prompt, name, note: null }
+  }
+}
+
+function pressLayer(mut k: Kit, key: keys.Key) uses files, shell, clock {
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == "cancel") {
+    k.layerOpen = false
+    k.facts = []
+    k.layerNote = null
+    return
+  }
+  if (action != null && action != "activate") {
+    const target = navSemantics.applyNavMotion(action, k.layerSel, k.facts.length, 1, max(1, k.pageRows))
+    if (target != null && k.facts.length > 0) {
+      k.layerSel = max(0, min(k.facts.length - 1, target))
+      k.layerNote = null
+    }
+    return
+  }
+  const fact = k.layerSel < k.facts.length ? k.facts[k.layerSel] : null
+  if (fact == null) {
+    return
+  }
+  if (action == "activate" || (key.name == "text" && key.text == " " && !key.ctrl && !key.alt)) {
+    k.layerNote = wearOrDisarm(k, fact.name)
+  } else if (key.name == "backspace" || key.name == "delete") {
+    const res = presetStore.deleteKitPreset(fact.name)
+    k.facts = readPresetFacts()
+    k.layerSel = max(0, min(k.facts.length - 1, k.layerSel))
+    k.layerNote = res.ok ? res.receipt : res.reason
+  }
+}
+
+function select(mut k: Kit, to: int) {
+  const idx = max(0, min(k.rows.length - 1, to))
+  if (!kitTypes.isKitMember(k.rows[idx])) {
+    const healed = navSemantics.skipDisabled(k.sel, idx, k.rows.length, (i: int): bool => !kitTypes.isKitMember(k.rows[i]))
+    if (healed == idx || !kitTypes.isKitMember(k.rows[healed])) {
+      return
+    }
+    k.sel = healed
+  } else {
+    k.sel = idx
+  }
+  k.note = null
+}
+
+function press(mut k: Kit, key: keys.Key) uses files, shell, clock {
+  if (k.prompt.open) {
+    pressPrompt(k, key)
+    return
+  }
+  if (k.layerOpen) {
+    pressLayer(k, key)
+    return
+  }
+  const mouse = key.mouse
+  if (mouse != null) {
+    const index = k.entryAt.get(mouse.row)
+    k.hover = index ?? -1
+    if (mouse.action == "press" && mouse.button == "left" && index != null && index < k.rows.length) {
+      if (index == k.sel) {
+        k.note = cycleRow(k, 1)
+      } else {
+        select(k, index)
+      }
+    }
+    return
+  }
+  const row = selected(k)
+  if ((key.name == "left" || key.name == "right") && row != null) {
+    k.note = cycleRow(k, key.name == "left" ? -1 : 1)
+    return
+  }
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == "cancel") {
+    k.done = true
+    return
+  }
+  if (action != null && action != "activate") {
+    const target = navSemantics.applyNavMotion(action, k.sel, k.rows.length, 1, max(1, k.pageRows))
+    if (target != null) {
+      select(k, navSemantics.skipDisabled(k.sel, target, k.rows.length, (i: int): bool => !kitTypes.isKitMember(k.rows[i])))
+    }
+    return
+  }
+  if (key.ctrl || key.alt || (row != null && !kitTypes.isKitMember(row))) {
+    return
+  }
+  const typed = key.name == "text" ? key.text : ""
+  if (action == "activate" || typed == " ") {
+    k.note = cycleRow(k, 1)
+  } else if (key.name == "backspace" || key.name == "delete") {
+    k.note = resetRow(k)
+  } else if (typed == "p") {
+    k.prompt = { open: true, name: "", note: null }
+    k.note = null
+  } else if (typed == "w") {
+    k.layerOpen = true
+    k.facts = readPresetFacts()
+    k.layerSel = 0
+    k.layerNote = null
+    k.note = null
+  }
+}
+
+function liveTail(k: Kit): string {
+  return `  \u{b7}  ${k.liveCount} established session${k.liveCount == 1 ? "" : "s"} unchanged`
+}
+
+function menuOf(k: Kit, glow: splashCore.Phase | null): splashCore.BootMenuData uses files, shell {
+  const environment = bootEnvironment.bootEnvironment(k.mainModel, processState.getOriginalCwd(), "")
+  let data = splashCore.bootMenuData([], -1, environment, "", "")
+  if (k.layerOpen) {
+    const worn = bootBirthFacts.peekWornPresetKit()
+    const armed = worn == null ? null : worn.name
+    const empty = k.facts.length == 0
+    return {
+      ...data,
+      entries: empty ? [entry(PRESET_LAYER_EMPTY, "saved presets", "", "\u{2014}", true, [], true)] : k.facts.map(f => presetLayerEntryOf(f, armed)),
+      selIdx: empty ? -1 : k.layerSel,
+      title: "presets",
+      summaryRows: presetLayerSummaryRows(k.facts.length, armed),
+      statusRight: (k.layerNote ?? (armed != null ? `preset '${armed}' armed \u{2014} the next session wears it, then the menu's default resumes` : kitStatusLine(k.states.size))) + liveTail(k),
+      glowWord: glow,
+      legend: KIT_LEGEND_PRESETS
+    }
+  }
+  const row = selected(k)
+  const selectable = row != null && kitTypes.isKitMember(row)
+  return {
+    ...data,
+    entries: k.rows.map(r => kitEntryOf(r, kitTypes.kitRowView(r, k.states))),
+    selIdx: selectable ? k.sel : -1,
+    title: "mcps & skills",
+    summaryRows: kitSummaryRows(kitTypes.kitCounts(k.rows, k.states)),
+    moreHint: "\u{2026} (the trail continues \u{2014} taller terminal)",
+    statusRight: (k.note ?? k.lastReceipt ?? kitStatusLine(k.states.size)) + liveTail(k),
+    glowWord: glow,
+    legend: k.prompt.open ? KIT_LEGEND_PROMPT : KIT_LEGEND_PRESET,
+    detailOverride: k.prompt.open ? presetPromptLines(k.prompt.name, k.prompt.note) : selectable ? null : ["nothing to toggle yet for this project", "", "MCP servers and skills you add appear here,", "on by default \u{2014} the next session starts with", "everything that is on."]
+  }
+}
+
+function hoverLabel(k: Kit, index: int): string | null {
+  if (k.layerOpen) {
+    return index < k.facts.length ? k.facts[index].name : null
+  }
+  return index < k.rows.length && kitTypes.isKitMember(k.rows[index]) ? kitEntryOf(k.rows[index], kitTypes.kitRowView(k.rows[index], k.states)).label : null
+}
+
+function paint(mut k: Kit, now: int) uses files, shell, screen {
+  const columns = screen.columns()
+  const rows = screen.rows()
+  if (columns < 1 || rows < 1) {
+    return
+  }
+  const glow = k.motion ? splashCore.glowPhaseAt(now - k.began, splashCore.WORD_W) : null
+  const menu = splashCore.composeBootMenu(k.core, columns, rows, menuOf(k, glow))
+  const placed = splashCore.placeBlock(menu.lines, rows)
+  let entryAt: Map<int, int> = new Map()
+  for (const e of menu.entryLines) {
+    entryAt.set(e.line + placed.top, e.entry)
+  }
+  k.entryAt = entryAt
+  k.pageRows = max(1, menu.entryLines.length)
+  let lines: string[] = []
+  for (let i = 0; i < rows; i += 1) {
+    const line = i < placed.placed.length ? placed.placed[i] : ""
+    const at = entryAt.get(i)
+    const current = k.layerOpen ? k.layerSel : k.sel
+    const label = at != null && at == k.hover && at != current ? hoverLabel(k, at) : null
+    lines.push(label != null ? BootSettingsScreen.settingsRowLine(k.core, line, label, true, k.info) : line)
+  }
+  const next = compositor.frame(lines, columns, rows, -1, 0, k.ground, k.depth)
+  const changed = compositor.draw(k.previous, next)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  k.previous = next
+}
+
+function catalogueOf(cwd: string): kitTypes.KitCatalogue uses files, shell, clock, random {
+  try {
+    return kitCatalogue.enumerateKitCatalogueFresh(cwd)
+  } catch (e: FileError | JsonError | shell.NotStarted) {
+    return unreadableKitCatalogue()
+  }
+}
+
+function KitMenuScreen(core: splashCore.Core, motion: bool) uses files, shell, screen, clock, random, secrets {
+  const now = clock.now()
+  const tokens = useMercuryTokens.tokens()
+  const depth = compositor.depth()
+  const workspaceDir = processState.getOriginalCwd()
+  let k: Kit = {
+    core,
+    workspaceDir,
+    rows: kitTypes.sectionRows(kitTypes.loadingKitCatalogue()),
+    states: menuStore.read(workspaceDir),
+    sel: 0,
+    note: null,
+    lastReceipt: null,
+    prompt: { open: false, name: "", note: null },
+    layerOpen: false,
+    facts: [],
+    layerSel: 0,
+    layerNote: null,
+    liveCount: queries.countLiveConcourseWorkers(),
+    hover: -1,
+    entryAt: new Map(),
+    pageRows: 1,
+    began: now,
+    motion,
+    info: tokens.info,
+    mainModel: engineModel.getEngineModel(),
+    reader: keys.start(PASTE),
+    previous: compositor.start(),
+    fed: now,
+    depth,
+    ground: mercuryTokens.estateGroundBg(tokens, depth),
+    done: false
+  }
+  paint(k, clock.now())
+  k.rows = kitTypes.sectionRows(catalogueOf(workspaceDir))
+  k.sel = firstAvailable(k.rows)
+  paint(k, clock.now())
+  while (!k.done) {
+    const shimmering = k.motion && !splashCore.glowSettled(clock.now() - k.began)
+    const bytes = screen.keys(k.reader.pending != "" ? HELD : shimmering ? TICK : IDLE)
+    if (bytes == null) {
+      break
+    }
+    let reader = k.reader
+    let found: keys.Key[] = []
+    if (bytes != "") {
+      found = keys.feed(reader, bytes)
+      k.fed = clock.now()
+    } else if (clock.now() - k.fed >= HELD) {
+      found = keys.flush(reader)
+    }
+    k.reader = reader
+    for (const key of found) {
+      press(k, key)
+      if (k.done) {
+        break
+      }
+    }
+    if (!k.done) {
+      paint(k, clock.now())
+    }
+  }
+}

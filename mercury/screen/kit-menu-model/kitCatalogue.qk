@@ -1,0 +1,145 @@
+const MCP_SKILLS_NOTE = "skills from MCP servers appear once a session connects them"
+
+type Shadow = { winner: string, losers: string[] }
+
+function refusedSkillNote(refusal: loadSkillsDir.SkillLoadRefusal, cwd: string): string {
+  let file = refusal.path
+  if (refusal.path.startsWith(cwd)) {
+    file = refusal.path.slice(cwd.length)
+    if (file.startsWith("/") || file.startsWith("\\")) {
+      file = file.slice(1)
+    }
+  }
+  const reason = refusal.error.split("\n")[0].trim()
+  return `refused: ${file} (${refusal.source}) \u{2014} ${reason}`
+}
+
+function shadowedSkillNote(name: string, winner: string, shadowed: string[]): string {
+  const losers = shadowed.map(copy => `the ${copy}`)
+  const list = losers.length == 1 ? losers[0] : `${losers.slice(0, losers.length - 1).join(", ")} and ${losers[losers.length - 1]}`
+  return `shadowed: ${name} \u{2014} the ${winner} loads; ${list} ${losers.length == 1 ? "stays" : "stay"} on disk unused (rename one)`
+}
+
+function skillSourceWords(skill: loadSkillsDir.Skill): string {
+  const source = skill.source
+  if (source is settingSources.SettingSource) {
+    return `${settingSources.getSettingSourceName(source)} settings`
+  }
+  return source
+}
+
+function skillCopyWords(skill: loadSkillsDir.Skill): string {
+  return `${skillSourceWords(skill)} skill${skill.skillRoot == "" ? "" : ` at ${FilePathLink.getDisplayPath(skill.skillRoot)}`}`
+}
+
+function counted(counts: Map<string, int>, kind: string, one: string, many: string): string | null {
+  const count = counts.get(kind) ?? 0
+  return count == 0 ? null : `${count} ${count == 1 ? one : many}`
+}
+
+function contributesWords(manifest: json.Value): string {
+  const c = extensionManifest.contributionCounts(manifest)
+  let parts: string[] = []
+  for (const part of [counted(c, "skills", "skill", "skills"), counted(c, "servers", "server", "servers"), counted(c, "commands", "command", "commands"), counted(c, "agents", "agent", "agents"), c.has("hooks") ? "hooks" : null, counted(c, "language", "language server", "language servers"), c.has("keybindings") ? "keybindings" : null]) {
+    if (part != null) {
+      parts.push(part)
+    }
+  }
+  return parts.length > 0 ? parts.join(" \u{b7} ") : "nothing yet"
+}
+
+function manifestName(manifest: json.Value): string {
+  const name = wirecore.at(manifest, "name")
+  return name != null && name.kind == "string" ? name.string : ""
+}
+
+function enumerateKitCatalogueFresh(cwd: string): kitTypes.KitCatalogue uses files, shell, clock, random {
+  loadSkillsDir.clearSkillCaches()
+  activeExtensions.publishActiveSet(null)
+  return enumerateKitCatalogue(cwd)
+}
+
+function enumerateKitCatalogue(cwd: string): kitTypes.KitCatalogue uses files, shell, clock, random {
+  const activeSet = activeExtensions.ensureExtensionsLoaded()
+  let servers = serverConfigs.getAllMcpConfigs().servers
+  for (const [name, config] of activeSet.servers.servers) {
+    if (!servers.has(name)) {
+      servers.set(name, config)
+    }
+  }
+  const dirSkills = loadSkillsDir.getSkillDirCommands(cwd)
+  const extensions = activeSet.active
+  let nameById: Map<string, string> = new Map()
+  for (const ext of extensions) {
+    nameById.set(ext.entry.id, manifestName(ext.manifest))
+  }
+  const extensionSkills = extensionCommands.getExtensionSkills()
+  let mcpPlain: kitTypes.KitRow[] = []
+  let mcpByExtension: Map<string, kitTypes.KitRow[]> = new Map()
+  for (const [name, config] of servers) {
+    const owner = config.extensionSource != null ? extensionManifest.parseServerRuntimeName(name)?.name : null
+    const row = kitTypes.mcpRow(name, config.scope, owner)
+    if (owner == null) {
+      mcpPlain.push(row)
+    } else {
+      mcpByExtension.set(owner, [...(mcpByExtension.get(owner) ?? []), row])
+    }
+  }
+  let skillPlain: kitTypes.KitRow[] = []
+  let shadowed: Map<string, Shadow> = new Map()
+  for (const skill of dirSkills.filter(s => s.loadedFrom == "skills")) {
+    const seen = shadowed.get(skill.name)
+    if (seen != null) {
+      shadowed.set(skill.name, { winner: seen.winner, losers: [...seen.losers, skillCopyWords(skill)] })
+      continue
+    }
+    shadowed.set(skill.name, { winner: skillCopyWords(skill), losers: [] })
+    skillPlain.push(kitTypes.skillRow(skill.name, skillSourceWords(skill), null))
+  }
+  let skillNotes: kitTypes.KitRow[] = []
+  for (const [name, shadow] of shadowed) {
+    if (shadow.losers.length > 0) {
+      skillNotes.push(kitTypes.textRow("note", "skill", shadowedSkillNote(name, shadow.winner, shadow.losers)))
+    }
+  }
+  for (const refusal of loadSkillsDir.getSkillLoadRefusals()) {
+    skillNotes.push(kitTypes.textRow("note", "skill", refusedSkillNote(refusal, cwd)))
+  }
+  let skillByExtension: Map<string, kitTypes.KitRow[]> = new Map()
+  for (const skill of extensionSkills) {
+    const owner = nameById.get(skill.extensionName)
+    if (skill.loadedFrom != "extension" || owner == null) {
+      continue
+    }
+    skillByExtension.set(owner, [...(skillByExtension.get(owner) ?? []), kitTypes.skillRow(skill.name, `${owner} extension`, owner)])
+  }
+  let rows: kitTypes.KitRow[] = [...mcpPlain]
+  let skillRows: kitTypes.KitRow[] = [...skillPlain]
+  let names: string[] = []
+  for (const ext of extensions) {
+    const name = manifestName(ext.manifest)
+    names.push(name)
+    const contributes = contributesWords(ext.manifest)
+    const itsServers = mcpByExtension.get(name) ?? []
+    const itsSkills = skillByExtension.get(name) ?? []
+    if (itsServers.length > 0) {
+      rows = [...rows, kitTypes.extensionRow("mcp", name, contributes), ...itsServers]
+    }
+    if (itsSkills.length > 0 || itsServers.length == 0) {
+      skillRows = [...skillRows, kitTypes.extensionRow("skill", name, contributes), ...itsSkills]
+    }
+  }
+  for (const [owner, list] of mcpByExtension) {
+    if (!names.includes(owner)) {
+      rows = [...rows, ...list]
+    }
+  }
+  for (const [owner, list] of skillByExtension) {
+    if (!names.includes(owner)) {
+      skillRows = [...skillRows, ...list]
+    }
+  }
+  rows = [...rows, ...skillRows, ...skillNotes]
+  rows.push(kitTypes.textRow("note", "skill", skillRows.length == 0 ? "bundled skills load in sessions; MCP skills on connection" : MCP_SKILLS_NOTE))
+  return { rows }
+}

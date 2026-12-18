@@ -1,0 +1,118 @@
+const MCP_STATES = ["on", "off"]
+
+const SKILL_STATES = ["on", "invocable", "off"]
+
+const KIT_SECTIONS = ["mcp", "skill"]
+
+type KitRow = { kind: "mcp" | "skill" | "extension" | "empty" | "note", section: string, name: string, scope: string, source: string, extension: string | null, contributes: string, text: string }
+
+type KitCatalogue = { rows: KitRow[] }
+
+type KitRowView = { own: string, effective: string, masterOff: bool }
+
+type McpCounts = { on: int, off: int }
+
+type SkillCounts = { on: int, invocable: int, off: int }
+
+type KitCounts = { mcp: McpCounts, skill: SkillCounts }
+
+function kitSectionTitle(section: string): string {
+  return section == "mcp" ? "MCPs" : "Skills"
+}
+
+function mcpRow(name: string, scope: string, extension: string | null): KitRow {
+  return { kind: "mcp", section: "mcp", name, scope, source: "", extension, contributes: "", text: "" }
+}
+
+function skillRow(name: string, source: string, extension: string | null): KitRow {
+  return { kind: "skill", section: "skill", name, scope: "", source, extension, contributes: "" , text: "" }
+}
+
+function extensionRow(section: string, name: string, contributes: string): KitRow {
+  return { kind: "extension", section, name, scope: "", source: "", extension: null, contributes, text: "" }
+}
+
+function textRow(kind: "empty" | "note", section: string, text: string): KitRow {
+  return { kind, section, name: "", scope: "", source: "", extension: null, contributes: "", text }
+}
+
+function loadingKitCatalogue(): KitCatalogue {
+  return { rows: [textRow("empty", "mcp", "reading the MCP configs\u{2026}"), textRow("empty", "skill", "reading the skills\u{2026}")] }
+}
+
+function isKitMember(row: KitRow): bool {
+  return row.kind == "mcp" || row.kind == "skill" || row.kind == "extension"
+}
+
+function emptySectionText(section: string): string {
+  return section == "mcp" ? "no added MCPs (/mcp add); mercury / ide not listed" : "no added skills \u{2014} create one under .mercury/skills/"
+}
+
+function kitRowId(row: KitRow): string {
+  return match (row.kind) {
+    "mcp" => `mcp:${row.name}`,
+    "skill" => `skill:${row.name}`,
+    "extension" => `extension:${row.section}:${row.name}`,
+    "empty" => `empty:${row.section}`,
+    "note" => `note:${row.section}:${row.text}`
+  }
+}
+
+function sectionRows(catalogue: KitCatalogue): KitRow[] {
+  let out: KitRow[] = []
+  for (const section of KIT_SECTIONS) {
+    const rows = catalogue.rows.filter(r => r.section == section)
+    if (!rows.some(isKitMember) && !rows.some(r => r.kind == "empty")) {
+      out.push(textRow("empty", section, emptySectionText(section)))
+    }
+    out = [...out, ...rows.filter(r => r.kind != "note"), ...rows.filter(r => r.kind == "note")]
+  }
+  return out
+}
+
+function kitStateKey(row: KitRow): string | null {
+  return match (row.kind) {
+    "mcp" => `mcp:${row.name}`,
+    "skill" => `skill:${row.name}`,
+    "extension" => `extension:${row.name}`,
+    _ => null
+  }
+}
+
+function cycleState(row: KitRow, current: string, direction: int): string {
+  const ring = row.kind == "skill" ? SKILL_STATES : MCP_STATES
+  const idx = max(0, ring.indexOf(current))
+  return ring[(idx + direction + ring.length) % ring.length]
+}
+
+function kitRowView(row: KitRow, states: Map<string, string>): KitRowView {
+  const key = kitStateKey(row)
+  const own = key == null ? "on" : states.get(key) ?? "on"
+  const ext = row.kind == "mcp" || row.kind == "skill" ? row.extension : null
+  const masterOff = ext != null && (states.get(`extension:${ext}`) ?? "on") == "off"
+  return { own, effective: masterOff ? "off" : own, masterOff }
+}
+
+function kitCounts(rows: KitRow[], states: Map<string, string>): KitCounts {
+  let counts: KitCounts = { mcp: { on: 0, off: 0 }, skill: { on: 0, invocable: 0, off: 0 } }
+  for (const row of rows) {
+    if (row.kind != "mcp" && row.kind != "skill") {
+      continue
+    }
+    const effective = kitRowView(row, states).effective
+    if (row.kind == "mcp") {
+      if (effective == "off") {
+        counts.mcp.off += 1
+      } else {
+        counts.mcp.on += 1
+      }
+    } else if (effective == "off") {
+      counts.skill.off += 1
+    } else if (effective == "invocable") {
+      counts.skill.invocable += 1
+    } else {
+      counts.skill.on += 1
+    }
+  }
+  return counts
+}

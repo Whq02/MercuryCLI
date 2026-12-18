@@ -123,18 +123,23 @@ function selectedMenuRow(m: Menu): startupMenu.MenuRow | null {
   return m.sel >= 0 && m.sel < m.rows.length ? m.rows[m.sel].menu : null
 }
 
-function editorNote(editor: string): string {
-  return editor == "kit" ? "MCPs & Skills is not built yet \u{2014} waits for screen/boot-face/KitMenuScreen.tsx" : "Agents is not built yet \u{2014} waits for screen/boot-face/BootAgentsScreen.tsx"
-}
+const AGENTS_NOT_YET = "Agents is not built yet \u{2014} waits for screen/boot-face/BootAgentsScreen.tsx"
 
-function activate(mut m: Menu, direction: int, now: int) uses files, shell, clock, secrets, random {
+function activate(mut m: Menu, direction: int, now: int) uses files, shell, clock, secrets, random, screen {
   if (m.sel < 0 || m.sel >= m.rows.length) {
     return
   }
   const row = m.rows[m.sel]
   const menu = row.menu
+  if (menu == null && row.editor == "kit") {
+    KitMenuScreen.KitMenuScreen(m.core, m.motion)
+    m.previous = compositor.start()
+    m.reader = keys.start(PASTE)
+    refresh(m, clock.now())
+    return
+  }
   if (menu == null) {
-    m.note = editorNote(row.editor)
+    m.note = AGENTS_NOT_YET
     return
   }
   let ctx = m.ctx
@@ -209,7 +214,7 @@ function select(mut m: Menu, index: int) {
   m.sel = max(0, min(m.rows.length - 1, index))
 }
 
-function press(mut m: Menu, key: keys.Key, now: int) uses files, shell, network, clock, secrets, random {
+function press(mut m: Menu, key: keys.Key, now: int) uses files, shell, network, clock, secrets, random, screen {
   const mouse = key.mouse
   if (mouse != null) {
     const index = m.entryAt.get(mouse.row)

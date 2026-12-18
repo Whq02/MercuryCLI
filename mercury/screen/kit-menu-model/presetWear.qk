@@ -1,0 +1,87 @@
+type PresetWearResolution = { ok: bool, kit: sessionKit.SessionKitV1, unmatched: string[], keptOff: string[], reason: string }
+
+type PresetWearReceipt = { ok: bool, receipt: string, reason: string }
+
+function unmatchedWordOf(stateKey: string): string {
+  if (stateKey.startsWith("mcp:")) {
+    return `${stateKey.slice(4)} (MCP)`
+  }
+  if (stateKey.startsWith("skill:")) {
+    return `${stateKey.slice(6)} (skill)`
+  }
+  if (stateKey.startsWith("extension:")) {
+    return `${stateKey.slice(10)} (extension)`
+  }
+  return stateKey
+}
+
+function resolvePresetWear(rows: kitTypes.KitRow[], deltas: kitStore.KitDeltasV1): PresetWearResolution {
+  const states = menuStore.statesFromDeltas(deltas)
+  let known: string[] = []
+  for (const row of rows) {
+    const key = kitTypes.kitStateKey(row)
+    if (key != null) {
+      known.push(key)
+    }
+  }
+  let kit = resolvedKit.resolvedKitOf(rows, states)
+  let unmatched: string[] = []
+  let keptOff: string[] = []
+  let carrySkillsOff: string[] = []
+  let carryExtensionsOff: string[] = []
+  for (const key of states.keys()) {
+    if (known.includes(key)) {
+      continue
+    }
+    const state = states.get(key)
+    if (key.startsWith("skill:") && state == "off" && sessionKit.isKitSkillName(key.slice(6))) {
+      carrySkillsOff.push(key.slice(6))
+      keptOff.push(unmatchedWordOf(key))
+    } else if (key.startsWith("extension:") && state == "off" && sessionKit.isKitExtensionName(key.slice(10))) {
+      carryExtensionsOff.push(key.slice(10))
+      keptOff.push(unmatchedWordOf(key))
+    } else {
+      unmatched.push(unmatchedWordOf(key))
+    }
+  }
+  if (carrySkillsOff.length > 0) {
+    kit.skillsOff = [...(kit.skillsOff ?? []), ...carrySkillsOff]
+  }
+  if (carryExtensionsOff.length > 0) {
+    let extensions: Map<string, string> = kit.extensions ?? new Map()
+    for (const name of carryExtensionsOff) {
+      extensions.set(name, "off")
+    }
+    kit.extensions = extensions
+  }
+  const verdict = resolvedKit.validated(kit)
+  if (!verdict.ok) {
+    return { ok: false, kit, unmatched, keptOff, reason: verdict.reason }
+  }
+  return { ok: true, kit: verdict.kit, unmatched, keptOff, reason: "" }
+}
+
+function wearPresetForNextSession(name: string, rows: kitTypes.KitRow[]): PresetWearReceipt uses files, shell {
+  const resolved = presetStore.kitPresetDeltas(name)
+  if (!resolved.ok) {
+    return { ok: false, receipt: "", reason: resolved.reason }
+  }
+  const wear = resolvePresetWear(rows, resolved.deltas)
+  if (!wear.ok) {
+    return { ok: false, receipt: "", reason: `preset '${name}' not worn \u{2014} ${wear.reason}` }
+  }
+  bootBirthFacts.setBootBirthFacts({ ...bootBirthFacts.bootBirthFacts(), presetKit: { name, kit: wear.kit } })
+  const count = presetStore.presetDeltaCount(resolved.deltas)
+  const kept = wear.keptOff.length > 0 ? ` \u{b7} ${wear.keptOff.length} off delta${wear.keptOff.length == 1 ? "" : "s"} name${wear.keptOff.length == 1 ? "s" : ""} members this repo lacks (${wear.keptOff.join(", ")}) \u{2014} kept off by name` : ""
+  const bite = wear.unmatched.length > 0 ? ` \u{b7} ${wear.unmatched.length} of its ${count} delta${count == 1 ? "" : "s"} name${wear.unmatched.length == 1 ? "s" : ""} members this repo lacks (${wear.unmatched.join(", ")}) \u{2014} they don't bite` : ""
+  return { ok: true, receipt: `next session wears preset '${name}' \u{2014} one-shot: the menu's default resumes after${kept}${bite}`, reason: "" }
+}
+
+function disarmWornPreset(): PresetWearReceipt {
+  const worn = bootBirthFacts.peekWornPresetKit()
+  if (worn == null) {
+    return { ok: false, receipt: "", reason: "no preset is armed \u{2014} the menu's default stands" }
+  }
+  bootBirthFacts.setBootBirthFacts({ ...bootBirthFacts.bootBirthFacts(), presetKit: null })
+  return { ok: true, receipt: `preset '${worn.name}' disarmed \u{2014} the menu's default stands`, reason: "" }
+}
