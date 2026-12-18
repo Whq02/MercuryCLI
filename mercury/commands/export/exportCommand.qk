@@ -291,7 +291,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
       return "done"
     }
     const stats = `${text == "" ? 0 : text.split("\n").length} lines \u{b7} ${formatByteSize(text.length)}`
-    if (!chat.popup(ExportDialog.request(stats, shell.env("PWD") ?? ".", suggested))) {
+    if (!chat.modal({ kind: "export", export: ExportDialog.open(stats, shell.env("PWD") ?? ".", suggested) })) {
       chat.note(processSlashCommand.unavailableCommandLine(command))
     }
     return "done"

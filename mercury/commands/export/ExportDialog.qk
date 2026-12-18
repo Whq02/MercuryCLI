@@ -1,28 +1,16 @@
-const VIEW = "export"
-const WIDTH = 78
-const ROWS = 11
 const ORDER = "export "
 const CANCELLED = "cancel"
 const CLIPBOARD = "clipboard"
 const FILE = "file "
 const METHOD_OPTIONS = ["Copy to clipboard", "Save to file"]
+const FILENAME_LABEL = "Filename: "
 
-type Held = { step: string, cursor: int, stats: string, cwd: string, filename: string }
+type Held = { step: "method" | "filename", position: int, field: input.Input, stats: string, cwd: string }
 
-function kept(h: Held): string {
-  return [h.step, `${h.cursor}`, h.stats, h.cwd, h.filename].join("\n")
-}
+type Pressed = { held: Held | null, order: string }
 
-function held(note: string): Held {
-  const parts = note.split("\n")
-  if (parts.length < 5) {
-    return { step: "method", cursor: 0, stats: "", cwd: ".", filename: "" }
-  }
-  return { step: parts[0], cursor: parseInt(parts[1]) ?? 0, stats: parts[2], cwd: parts[3], filename: parts.slice(4).join("\n") }
-}
-
-function request(stats: string, cwd: string, defaultFilename: string): settingsPopup.SettingsPopupRequest {
-  return { ...settingsPopup.request(VIEW, "", "", WIDTH, ROWS), bodyOwnsEscape: true, bodyOwnsFrame: true, note: kept({ step: "method", cursor: defaultFilename.length, stats, cwd, filename: defaultFilename }) }
+function open(stats: string, cwd: string, defaultFilename: string): Held {
+  return { step: "method", position: 0, field: input.insert(input.create(history.create(0)), defaultFilename), stats, cwd }
 }
 
 function normalizeTxtFilename(filename: string): string {
@@ -34,91 +22,68 @@ function normalizeTxtFilename(filename: string): string {
   return dot > slash && dot < filename.length - 1 ? `${filename.slice(0, dot)}.txt` : `${filename}.txt`
 }
 
-function field(h: Held): string {
-  const at = min(max(0, h.cursor), h.filename.length)
-  const end = at < h.filename.length ? utf8.next(h.filename, at) : at
-  const under = at < h.filename.length ? h.filename.slice(at, end) : " "
-  return h.filename.slice(0, at) + style.paint(under, { ...style.plain(), inverse: true }) + h.filename.slice(end)
-}
-
-function body(request: settingsPopup.SettingsPopupRequest, geometry: settingsPopup.SettingsPopupGeometry): settingsPopup.Body {
+function ExportDialog(h: Held, columns: int): composerSurface.Surface {
   const tok = useMercuryTokens.tokens()
   const theme = useMercuryTokens.theme()
   const dim = ThemedText.dim()
-  const h = held(request.note)
+  const inner = max(1, columns - 4)
   let lines = [style.paint("Export conversation", { ...style.plain(), bold: true }), "", style.paint(h.stats, dim), ""]
+  let row = 0
+  let column = 2
   if (h.step == "method") {
     for (let i = 0; i < METHOD_OPTIONS.length; i += 1) {
       const label = `${i + 1}. ${METHOD_OPTIONS[i]}`
-      lines.push(i == request.position ? color.paint(`\u{276f} ${label}`, theme.suggestion) : `  ${label}`)
+      lines.push(i == h.position ? color.paint(`\u{276f} ${label}`, theme.suggestion) : `  ${label}`)
     }
+    row = 1 + 4 + h.position
     lines.push("")
     lines.push(style.paint("\u{2191}\u{2193} move \u{b7} \u{21b5} select \u{b7} esc cancel", dim))
   } else {
+    const drawn = BaseTextInput.BaseTextInput(h.field.text, h.field.at, max(1, inner - FILENAME_LABEL.length), 1, "", "", -1, true, null, [], null)
     const cwd = h.cwd.endsWith("/") ? h.cwd.slice(0, h.cwd.length - 1) : h.cwd
-    lines.push(`Filename: ${field(h)}`)
+    lines.push(FILENAME_LABEL + (drawn.rows.length > 0 ? drawn.rows[0] : ""))
+    row = 1 + 4
+    column = 2 + FILENAME_LABEL.length + max(0, drawn.column)
     lines.push("")
-    lines.push(style.paint(wrap.clip(`Will write to: ${cwd}/${normalizeTxtFilename(h.filename)}`, max(1, geometry.inner - 2), "\u{2026}"), dim))
+    lines.push(style.paint(wrap.clip(`Will write to: ${cwd}/${normalizeTxtFilename(h.field.text)}`, inner, "\u{2026}"), dim))
     lines.push("")
     lines.push(style.paint("enter to save \u{b7} esc back", dim))
   }
-  return { rows: compositor.box(lines, geometry.width, lines.length + 2, color.ink(tok.borderSubtle), 1) }
+  return { rows: compositor.box(lines, columns, lines.length + 2, color.ink(tok.borderSubtle), 1), row, column }
 }
 
-function chosen(mut state: AppStateStore.AppState, h: Held, option: int): settingsPopup.Pressed {
+function chosen(h: Held, option: int): Pressed {
   if (option == 0) {
-    state.order = `${ORDER}${CLIPBOARD}`
-    return { position: 0, close: true }
+    return { held: null, order: `${ORDER}${CLIPBOARD}` }
   }
-  return { position: 1, note: kept({ ...h, step: "filename", cursor: h.filename.length }) }
+  return { held: { ...h, step: "filename", position: 1, field: input.end(h.field) }, order: "" }
 }
 
-function press(request: settingsPopup.SettingsPopupRequest, mut state: AppStateStore.AppState, key: keys.Key): settingsPopup.Pressed {
-  const h = held(request.note)
-  const at = request.position
+function press(h: Held, key: keys.Key): Pressed {
   if (h.step == "method") {
     if (key.name == "escape") {
-      state.order = `${ORDER}${CANCELLED}`
-      return { position: at, close: true }
+      return { held: null, order: `${ORDER}${CANCELLED}` }
     }
     if (key.name == "up" || key.name == "down") {
-      return { position: (at + 1) % METHOD_OPTIONS.length }
+      return { held: { ...h, position: (h.position + 1) % METHOD_OPTIONS.length }, order: "" }
     }
     if (key.name == "enter") {
-      return chosen(state, h, at)
+      return chosen(h, h.position)
     }
     if (key.name == "text" && !key.ctrl && !key.alt && (key.text == "1" || key.text == "2")) {
-      return chosen(state, h, key.text == "1" ? 0 : 1)
+      return chosen(h, key.text == "1" ? 0 : 1)
     }
-    return { position: at }
+    return { held: h, order: "" }
   }
-  const cursor = min(max(0, h.cursor), h.filename.length)
   if (key.name == "escape") {
-    return { position: at, note: kept({ ...h, step: "method" }) }
+    return { held: { ...h, step: "method" }, order: "" }
   }
   if (key.name == "enter") {
-    state.order = `${ORDER}${FILE}${h.filename}`
-    return { position: at, close: true }
+    return { held: null, order: `${ORDER}${FILE}${h.field.text}` }
   }
-  if (key.name == "left") {
-    return { position: at, note: kept({ ...h, cursor: cursor > 0 ? utf8.previous(h.filename, cursor) : 0 }) }
+  if (key.name == "up" || key.name == "down") {
+    return { held: h, order: "" }
   }
-  if (key.name == "right") {
-    return { position: at, note: kept({ ...h, cursor: cursor < h.filename.length ? utf8.next(h.filename, cursor) : cursor }) }
-  }
-  if (key.name == "home" || key.name == "end") {
-    return { position: at, note: kept({ ...h, cursor: key.name == "home" ? 0 : h.filename.length }) }
-  }
-  if (key.name == "backspace" && cursor > 0) {
-    const from = utf8.previous(h.filename, cursor)
-    return { position: at, note: kept({ ...h, filename: h.filename.slice(0, from) + h.filename.slice(cursor), cursor: from }) }
-  }
-  if (key.name == "delete" && cursor < h.filename.length) {
-    return { position: at, note: kept({ ...h, filename: h.filename.slice(0, cursor) + h.filename.slice(utf8.next(h.filename, cursor)) }) }
-  }
-  if ((key.name == "text" || key.name == "paste") && !key.ctrl && !key.alt && key.text != "") {
-    const typed = key.text.split("\n").join(" ")
-    return { position: at, note: kept({ ...h, filename: h.filename.slice(0, cursor) + typed + h.filename.slice(cursor), cursor: cursor + typed.length }) }
-  }
-  return { position: at }
+  const typed: keys.Key = key.name == "paste" ? { ...key, text: key.text.split("\n").join(" ") } : key
+  return { held: { ...h, field: input.apply(h.field, typed, 1 << 20, BaseTextInput.look("", "", 1, -1)).input }, order: "" }
 }
