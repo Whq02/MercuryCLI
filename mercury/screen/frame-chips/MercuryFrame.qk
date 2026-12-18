@@ -1,7 +1,4 @@
 function modeBand(mode: permissionMode.PermissionMode, width: int): string[] {
-  if (permissionMode.isDefaultMode(mode)) {
-    return []
-  }
   const tok = useMercuryTokens.tokens()
   const words = `${permissionMode.permissionModeSymbol(mode)} ${permissionMode.permissionModeName(mode).toLowerCase()} on`
   const line = mode == "sovereign"
