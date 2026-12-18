@@ -635,3 +635,4 @@ src/models/roads/gemini/geminiInteractionsClient.ts -> mercury/wires/interaction
 src/models/roads/gemini/geminiCodec.ts -> mercury/models/roads/gemini/geminiCodec.qk (the generateContent body itself is mercury/wires/generatecontent.qk)
 src/models/roads/gemini/geminiCallModel.ts -> mercury/models/roads/gemini/geminiCallModel.qk (the key, OAuth and plan roads; the AI plan road waits on geminiAiPlan)
 src/models/roads/gemini/geminiClient.ts -> mercury/wires/generatecontent.qk (the stream read) and mercury/transport/driver.qk (the request, plan failover, windows); MALFORMED_FUNCTION_CALL as a refused call waits on a refused call in the engine's turn
+src/models/hosting/vendors/verda.ts -> mercury/models/hosting/vendors/verda.qk (whole; the client-credentials token as the live API docs give it, refreshed before expiry)
