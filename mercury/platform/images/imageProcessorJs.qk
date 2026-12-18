@@ -1,5 +1,3 @@
-failure NotYet { asked: string }
-
 type HeaderDimensions = { width: int, height: int, format: "png" | "jpeg" | "gif" | "webp" | "bmp" }
 
 function u16be(b: string, at: int): int {
@@ -80,8 +78,4 @@ function imageDimensionsFromHeader(b: string): HeaderDimensions | null {
     return null
   }
   return null
-}
-
-function decodeToRgba(bytes: int) fails NotYet {
-  fail NotYet { asked: `the image processor's own decoding of ${bytes} bytes (PNG and JPEG to pixels, inflate, resize, encode)` }
 }

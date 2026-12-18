@@ -10,8 +10,8 @@ src/platform/health/healthCertCore.ts -> mercury/platform/health/healthCertCore.
 src/platform/health/healthCertSnapshot.ts -> mercury/platform/health/healthCertSnapshot.qk (NotYet inside)
 src/platform/host-os/programs.ts -> mercury/platform/host-os/programs.qk
 src/platform/images/imagePath.ts -> mercury/platform/images/imagePath.qk
-src/platform/images/imageProcessorJs.ts -> mercury/platform/images/imageProcessorJs.qk (NotYet inside)
-src/platform/images/imageResizer.ts -> mercury/platform/images/imageResizer.qk (sizing, compression and captions; re-encoding waits on the image processor; the request-wide fit, fitImagesToRequestCap and clampToolResultImageBlocks, not ported yet)
+src/platform/images/imageProcessorJs.ts -> mercury/platform/images/imageProcessorJs.qk (the header read; its JavaScript road of decode, downscale and encode is imageProcessor.qk here)
+src/platform/images/imageResizer.ts -> mercury/platform/images/imageResizer.qk (sizing, re-encoding, compression and captions; the request-wide fit, fitImagesToRequestCap and clampToolResultImageBlocks, not ported yet)
 src/platform/images/imageStore.ts -> mercury/platform/images/imageStore.qk (the stored-image blocks for a request: readStoredImageRefsInBlocks; the walk over messages is the request's)
 src/platform/logs/debugLog.ts -> mercury/platform/logs/debugLog.qk
 src/platform/logs/debugFilter.ts -> mercury/platform/logs/debugFilter.qk
