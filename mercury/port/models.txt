@@ -466,8 +466,8 @@ src/models/roads/devin/DevinConnect.tsx -> mercury/models/sign-in/flow-cards/Sig
 src/models/hosting/store.ts -> mercury/models/hosting/hostStore.qk (the records, their folder and known-hosts files; watching the folder waits for the /llmhost dialog, which polls hostRecordsSnapshot)
 src/models/hosting/costs.ts -> mercury/models/hosting/hostCosts.qk
 src/models/hosting/jobCredentials.ts -> mercury/models/hosting/jobCredentials.qk (the dispatch credential's refresh waits for the worker)
-src/models/hosting/vendors/vendor.ts -> mercury/models/hosting/vendors/hostVendor.qk (the vendor info and Modal's token join; the HostVendor driver type comes with runpod)
-src/models/hosting/vendors/client.ts -> mercury/models/hosting/vendors/hostVendors.qk (the vendor ids; the clients come with each vendor)
+src/models/hosting/vendors/vendor.ts -> mercury/models/hosting/vendors/hostVendor.qk (the vendor info and Modal's token join; the HostVendor driver is hostVendors.HostVendor)
+src/models/hosting/vendors/client.ts -> mercury/models/hosting/vendors/hostVendors.qk (a vendor's client is a record and its calls go by its vendor; a vendor not built yet fails NotYet naming its file; the keys live in the secret store)
 src/models/hosting/ssh.ts -> mercury/models/hosting/hostSsh.qk (SshTarget; the runner, tunnels and engine start wait)
 src/models/hosting/tune.ts -> mercury/models/hosting/hostTune.qk (the preference shapes; the Tune screen waits)
 src/models/hosting/weightsSource.ts -> mercury/models/hosting/weightsSource.qk (the source shape; choosing it waits)
@@ -532,5 +532,6 @@ src/models/roads/provider-usage/local.ts -> mercury/models/roads/provider-usage/
 src/models/roads/openrouter/openrouterReasoningDetails.ts -> mercury/wires/completions.qk (join, keep, detailJson: the details joined as today's and replayed on the assistant message; bound to the model, the endpoint and the key's fingerprint through the driver's binding, where today's also signs the content with an HMAC; not yet seen on a stand-in: the OpenRouter models tried take the responses road on both sides)
 src/models/roads/local/toolCallMarkup.ts -> mercury/models/roads/local/toolCallMarkup.qk
 src/models/roads/local/schemaTyping.ts -> mercury/models/roads/local/schemaTyping.qk
-src/models/hosting/runpod.ts -> mercury/models/hosting/runpod.qk (a client is a record and its shapes, policy and cluster failure are door memory by client; the recipes refresh runs as a job; a reply that is not the shape read is HostVendorShapeError's words where today's shows zod's; a log read takes its 3 s deadline whole)
+src/models/hosting/runpod.ts -> mercury/models/hosting/runpod.qk (a client is a record and its shapes, policy and cluster failure are door memory by client; the recipes refresh runs as a job; a reply that is not the shape read is HostVendorShapeError's words where today's shows zod's; a log read takes its 3 s deadline whole; Runpod's live API v2 docs answer 404 and 409 to a create that made nothing, so both are refusals here where today's reads them as maybe created)
 src/models/hosting/retry.ts -> mercury/models/hosting/hostRetry.qk (a read is not cut at the budget's end but the next try is not made; the dialog's stop is a function the reads ask; an exhausted read's counts are found by its message)
+src/models/hosting/vendors/runpodOnly.ts -> mercury/models/hosting/vendors/runpodOnly.qk
