@@ -289,3 +289,117 @@ src/screen/renderer/matchPositions.ts -> mercury/screen/renderer/matchPositions.
 src/screen/renderer/bindings/use-search-highlight.ts -> mercury/screen/chat/useChatSearch.qk (folded)
 src/screen/composer/text-input/useSearchInput.ts -> mercury/screen/composer/text-input/useSearchInput.qk
 src/screen/fullscreen-layout/MercuryHome.tsx -> mercury/screen/fullscreen-layout/MercuryHome.qk
+src/screen/renderer/reconciler.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/dom.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/jsx-intrinsics.d.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/squash-text-nodes.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/node-cache.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/measure-element.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/get-max-width.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/instances.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/root.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/staticRender.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/focus.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/AppContext.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/ClockContext.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/CursorDeclarationContext.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/MotionParkContext.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/ScreenInstanceContext.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/StdinContext.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/TerminalFocusContext.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/TerminalSizeContext.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/Box.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/Text.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/RawAnsi.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/Ansi.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/elements/ErrorOverview.tsx -> not needed: no React; a view returns its rows
+src/screen/renderer/events/dispatcher.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/events/emitter.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/events/event-handlers.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/events/event.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/bindings/use-app.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/bindings/use-stdin.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/bindings/use-terminal-viewport.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/instance/record.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/instance/layout.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/warn.ts -> not needed: no React; a view returns its rows
+src/screen/renderer/styles.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/engine.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/geometry.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/node.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/cellLayout.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/cell-layout/box.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/cell-layout/flex.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/cell-layout/rounding.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/cell-layout/sizing.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/layout/cell-layout/values.ts -> not needed: no layout engine; a view lays out its rows (library/compositor.qk block, beside, box)
+src/screen/renderer/measure-text.ts -> library/wrap.qk (width)
+src/screen/renderer/widest-line.ts -> library/wrap.qk (width)
+src/screen/renderer/stringWidth.ts -> library/wrap.qk (width)
+src/screen/renderer/line-width-cache.ts -> not needed: a cache of React render widths
+src/screen/renderer/recent-cache.ts -> not needed: a cache of React render widths
+src/screen/renderer/cell-grid.ts -> library/compositor.qk
+src/screen/renderer/compose-buffer.ts -> library/compositor.qk
+src/screen/renderer/compose-walk.ts -> library/compositor.qk
+src/screen/renderer/frame.ts -> library/compositor.qk
+src/screen/renderer/frame-writer.ts -> library/compositor.qk
+src/screen/renderer/patch-stream.ts -> library/compositor.qk
+src/screen/renderer/render-border.ts -> library/compositor.qk
+src/screen/renderer/elements/AlternateScreen.tsx -> library/compositor.qk
+src/screen/renderer/instance/alt-screen.ts -> library/compositor.qk
+src/screen/renderer/root/cursor-park.ts -> library/compositor.qk
+src/screen/renderer/bindings/use-declared-cursor.ts -> library/compositor.qk
+src/screen/renderer/colorize.ts -> library/style.qk (depth) + library/compositor.qk (depth from NO_COLOR, TERM, COLORTERM)
+src/screen/renderer/wrap-text.ts -> mercury/screen/renderer/wrapText.qk
+src/screen/renderer/wrapAnsi.ts -> mercury/screen/renderer/wrapText.qk
+src/screen/renderer/input/byte-decoder.ts -> library/keys.qk (folded)
+src/screen/renderer/input/input-decoder.ts -> library/keys.qk (folded)
+src/screen/renderer/input/interpreter.ts -> library/keys.qk (folded)
+src/screen/renderer/input/scanner.ts -> library/keys.qk (folded)
+src/screen/renderer/events/input-event.ts -> library/keys.qk (folded)
+src/screen/renderer/events/keyboard-event.ts -> library/keys.qk (folded)
+src/screen/renderer/events/paste-event.d.ts -> library/keys.qk (folded)
+src/screen/renderer/events/resize-event.d.ts -> library/keys.qk (folded)
+src/screen/renderer/events/terminal-event.ts -> library/keys.qk (folded)
+src/screen/renderer/events/focus-event.ts -> library/keys.qk (folded)
+src/screen/renderer/events/terminal-focus-event.ts -> library/keys.qk (folded)
+src/screen/renderer/events/click-event.ts -> library/keys.qk (folded)
+src/screen/renderer/renderer.ts -> mercury/screen/renderer/renderer.qk
+src/screen/renderer/screenInstance.tsx -> mercury/screen/renderer/renderer.qk (folded)
+src/screen/renderer/instance/frame-loop.ts -> mercury/screen/renderer/renderer.qk (folded)
+src/screen/renderer/instance/frames.ts -> mercury/screen/renderer/renderer.qk (folded)
+src/screen/renderer/instance/resize.ts -> mercury/screen/renderer/renderer.qk (folded)
+src/screen/renderer/elements/App.tsx -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/elements/AppInputLoop.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/bindings/use-input.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/bindings/use-animation-frame.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/bindings/use-animation-value.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/bindings/use-interval.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/root/render-scheduler.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/constants.ts -> mercury/screen/chat/ChatKeys.qk (folded)
+src/screen/renderer/elements/Link.tsx -> mercury/screen/mouse/links.qk
+src/screen/renderer/geometry/urlAtCell.ts -> mercury/screen/mouse/links.qk
+src/screen/renderer/elements/NoSelect.tsx -> mercury/screen/mouse/click.qk (unselectable)
+src/screen/renderer/geometry/hitTest.ts -> mercury/screen/mouse/click.qk
+src/screen/renderer/geometry/rect-index.ts -> mercury/screen/mouse/click.qk (zones)
+src/screen/renderer/elements/ScrollBox.tsx -> mercury/screen/mouse/pane.qk
+src/screen/renderer/geometry/selectedText.ts -> mercury/screen/mouse/pane.qk (text)
+src/screen/renderer/geometry/selectionOverlay.ts -> mercury/screen/mouse/pane.qk (marked)
+src/screen/renderer/geometry/wordLineSelection.ts -> mercury/screen/mouse/pane.qk (word)
+src/screen/renderer/geometry/selection-model.ts -> mercury/screen/mouse/selection.qk
+src/screen/renderer/geometry/selection.ts -> mercury/screen/mouse/selection.qk
+src/screen/renderer/bindings/use-selection.ts -> mercury/screen/mouse/selection.qk
+src/screen/renderer/geometry/selectionShift.ts -> not needed: a selection holds its item and line, so scrolling never moves it
+src/screen/renderer/geometry/offscreen-ledger.ts -> not needed: a selection holds its item and line, so scrolling never moves it
+src/screen/renderer/instance/pointer.ts -> mercury/screen/mouse/pointer.qk (folded)
+src/screen/renderer/instance/selection.ts -> mercury/screen/mouse/pointer.qk (folded)
+src/screen/renderer/events/text-gesture.ts -> mercury/screen/mouse/pointer.qk (folded)
+src/screen/renderer/bindings/use-terminal-focus.ts -> mercury/screen/mouse/pointer.qk (folded)
+src/screen/renderer/instance/search.ts -> mercury/screen/chat/useChatSearch.qk (folded)
+src/screen/renderer/root/overlay-pass.ts -> mercury/screen/fullscreen-layout/frame.qk (folded)
+src/screen/renderer/termio/alternateScrollPolicy.ts -> mercury/screen/scroll-keys/ScrollKeybindingHandler.qk (isPlainArrow)
+src/screen/renderer/bindings/use-terminal-title.ts -> mercury/screen/renderer/renderer.qk (title)
+src/screen/renderer/instance/console-patch.ts -> not needed: nothing writes to the console under the screen
+src/screen/virtual-message-list/VirtualMessageList.tsx -> mercury/screen/mouse/pane.qk (folded: the pane draws only the pieces that show)
+src/screen/virtual-message-list/useVirtualScroll.ts -> mercury/screen/mouse/pane.qk (folded)
+src/screen/virtual-message-list/virtualListKeys.ts -> not needed: no React keys; an item is its row in Messages.rows
