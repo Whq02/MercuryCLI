@@ -124,6 +124,7 @@ function processSlashCommand(input: string, mut chatting: chat.Chatting): Answer
     if (!looksLikeCommand(parsed.commandName) || isExistingPath(parsed.commandName)) {
       return "raw"
     }
+    chatting.status = 1
     return failed(parsed.commandName, parsed.args, unknownCommandLine(parsed.commandName, list), chatting)
   }
   return call(command, parsed.args, chatting)

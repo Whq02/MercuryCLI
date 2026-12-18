@@ -123,7 +123,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
   return [...session.fold.notes, transcriptsWriter.ended(note.turn, status, request.history.slice(session.fold.recorded), session.user, session.model)].join("\n")
 }
 
-function single(target: route.Target, selector: string, allowCommands: bool, text: string, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets {
+function single(target: route.Target, selector: string, allowCommands: bool, text: string, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   runtimePosture.markSessionNonInteractive("run", "")
   const opened = conversationRecovery.open(target, selector, allowCommands, record, setting)
   if (opened == null) {
@@ -138,8 +138,16 @@ function single(target: route.Target, selector: string, allowCommands: bool, tex
   joined(record, selector)
   sessionStart.runSessionStartHooks(transcriptReader.past(record).history.length > 0 ? "resumed" : "new", processState.getSessionId(), selector)
   const hooked = sessionStart.takeFirstPrompt()
+  let chatting: chat.Chatting = { target, selector, allowed: allowCommands, kept: opened, status: 0, pending: null, effort: effortCommand.session(), prompted: [] }
+  if (submitLine.commanded(chatting, text) != "raw") {
+    crew.close()
+    left(record, chatting.status)
+    sessionStart.runSessionEndHooks("quit", processState.getSessionId())
+    return chatting.status
+  }
   lineage.asked(text, clock.now())
-  const kept = startTurn.run(target, selector, allowCommands, opened, text, [...(hooked == null ? [] : [dialog.text(hooked)]), dialog.text(text)], "")
+  const asked = chatting.prompted.length > 0 ? processSlashCommand.promptParts(chatting.prompted, []) : [dialog.text(text)]
+  const kept = startTurn.run(target, selector, allowCommands, chatting.kept, text, [...(hooked == null ? [] : [dialog.text(hooked)]), ...asked], "")
   crew.close()
   left(record, kept == null ? 70 : kept.status)
   sessionStart.runSessionEndHooks("quit", processState.getSessionId())

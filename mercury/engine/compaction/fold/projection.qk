@@ -45,6 +45,20 @@ function standInEntry(): string {
   return words.join(" ")
 }
 
+const ANNOUNCED_AGAIN = ["deferred_tools_delta", "mcp_instructions_delta", "context_capsule", "skill_listing", "user_context", "harness_map_delta"]
+
+function announcedAgain(folded: dialog.Turn[]): dialog.Turn[] {
+  let parts: dialog.Part[] = []
+  for (const turn of folded) {
+    for (const part of turn.parts) {
+      if (part.kind == "text" && ANNOUNCED_AGAIN.includes(part.attachment ?? "")) {
+        parts.push(part)
+      }
+    }
+  }
+  return parts.length == 0 ? [] : [{ role: "user", parts }]
+}
+
 function projectManualFold(history: dialog.Turn[], meter: foldMeasure.FoldMeter, entries: foldEntries.Entry[], now: string, tail: foldTail.Needs): ManualFoldProjection | null {
   if (history.length == 0) {
     return null
@@ -63,7 +77,7 @@ function projectManualFold(history: dialog.Turn[], meter: foldMeasure.FoldMeter,
   return {
     context: meter.context,
     before: meter.before,
-    after: wants.base + verbatimTail.askTokens(tail.ask, from) + keptTokens,
+    after: wants.base + verbatimTail.askTokens(tail.ask, from) + keptTokens + roughTokenEstimation.roughTokenCountEstimationForMessages(announcedAgain(history.slice(0, from))),
     kept,
     keptTokens,
     recent: tail.keepTail ? { tokens: verbatimTail.workingRoundsTokens(history), keptWholeUpTo: tail.tokenBudget } : null,
