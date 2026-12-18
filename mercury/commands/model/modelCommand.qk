@@ -143,6 +143,8 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
       refusal = `Model ${trimmed} not found.`
     } else if (!modelAllowlist.isModelAllowed(asked)) {
       refusal = `${trimmed} isn't available: your organization restricts model selection.`
+    } else if ((lowered.includes("opus") && lowered.includes("[1m]") && !check1mAccess.checkOpus1mAccess()) || ((lowered.includes("sonnet[1m]") || lowered.includes("sonnet-4-6[1m]")) && !check1mAccess.checkSonnet1mAccess())) {
+      refusal = `The 1M-context ${engineModel.renderModelName(asked)} model isn't available for this account. Run /model to pick a different model.`
     } else if (!modelAliases.isModelAlias(asked.toLowerCase())) {
       const verdict = validateModel.validateModel(asked)
       refusal = verdict.valid ? "" : verdict.error != "" ? verdict.error : `Model ${trimmed} not found.`
