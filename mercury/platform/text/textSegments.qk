@@ -1,63 +1,225 @@
 type Segment = { index: int, isWordLike: bool }
 
-function wordClass(c: int): string {
-  switch (c) {
-    case 95:
-      return "extend"
-    case 58, 183, 65306:
-      return "midLetter"
-    case 39, 46, 8216, 8217, 8228, 65106, 65287, 65294:
-      return "midNumLet"
-    case 44, 59, 65040, 65044, 65104, 65108, 65292, 65307:
-      return "midNum"
-  }
-  if (c >= 48 && c <= 57) {
-    return "number"
-  }
-  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 192 && c != 215 && c != 247 && (c < 8192 || c > 8303) && (c < 12288 || c > 12291)) ? "letter" : "other"
+type WordBoundary = { start: int, end: int, isWordLike: bool }
+
+const OTHER = 0
+const LETTER = 1
+const NUMERIC = 2
+const MID_LETTER = 3
+const MID_NUM_LET = 4
+const MID_NUM = 5
+const EXTEND_NUM_LET = 6
+const KATAKANA = 7
+const EXTEND = 8
+const IDEOGRAPH = 9
+const HIRAGANA = 10
+const NEWLINE = 11
+const SPACE = 12
+const REGIONAL = 13
+
+const ALPHABETIC = ranges("alphabetic")
+const DIGITS = ranges("nd")
+const MARKS = ranges("m")
+const FORMATS = ranges("cf")
+const CONNECTORS = ranges("pc")
+const KATAKANA_LETTERS = ranges("katakana")
+const HIRAGANA_LETTERS = ranges("hiragana")
+const IDEOGRAPHS = ranges("ideographic")
+
+function ranges(name: string): int[] {
+  return regexunicode.named(name) ?? []
 }
 
-function joined(text: string, at: int): bool {
-  const before = wordClass(text.charCodeAt(at - 1))
-  const here = wordClass(text.charCodeAt(at))
-  const twoBack = at >= 2 ? wordClass(text.charCodeAt(at - 2)) : "other"
-  const ahead = at + 1 < text.length ? wordClass(text.charCodeAt(at + 1)) : "other"
-  const word = before == "letter" || before == "number" || before == "extend"
-  if ((before == "letter" || before == "number") && (here == "letter" || here == "number")) {
+function within(set: int[], c: int): bool {
+  let lo = 0
+  let hi = set.length / 2
+  while (lo < hi) {
+    const mid = (lo + hi) / 2
+    if (c < set[mid * 2]) {
+      hi = mid
+    } else if (c > set[mid * 2 + 1]) {
+      lo = mid + 1
+    } else {
+      return true
+    }
+  }
+  return false
+}
+
+function wordClass(c: int): int {
+  if (c < 128) {
+    if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90)) {
+      return LETTER
+    }
+    if (c >= 48 && c <= 57) {
+      return NUMERIC
+    }
+    switch (c) {
+      case 95:
+        return EXTEND_NUM_LET
+      case 58:
+        return MID_LETTER
+      case 39, 46:
+        return MID_NUM_LET
+      case 44, 59:
+        return MID_NUM
+      case 10, 11, 12, 13:
+        return NEWLINE
+      case 32:
+        return SPACE
+    }
+    return OTHER
+  }
+  switch (c) {
+    case 133, 8232, 8233:
+      return NEWLINE
+    case 183, 903, 1375, 1524, 8231, 65043, 65109, 65306:
+      return MID_LETTER
+    case 8216, 8217, 8228, 65106, 65287, 65294:
+      return MID_NUM_LET
+    case 894, 1417, 1548, 1549, 1644, 2040, 8260, 65040, 65044, 65104, 65108, 65292, 65307:
+      return MID_NUM
+    case 8205:
+      return EXTEND
+    case 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8200, 8201, 8202, 8287, 12288:
+      return SPACE
+    case 12540:
+      return KATAKANA
+  }
+  if (c >= 0x1f1e6 && c <= 0x1f1ff) {
+    return REGIONAL
+  }
+  if (within(MARKS, c) || within(FORMATS, c)) {
+    return EXTEND
+  }
+  if (within(KATAKANA_LETTERS, c)) {
+    return KATAKANA
+  }
+  if (within(HIRAGANA_LETTERS, c)) {
+    return HIRAGANA
+  }
+  if (within(IDEOGRAPHS, c)) {
+    return IDEOGRAPH
+  }
+  if (within(DIGITS, c)) {
+    return NUMERIC
+  }
+  if (within(ALPHABETIC, c)) {
+    return LETTER
+  }
+  return within(CONNECTORS, c) ? EXTEND_NUM_LET : OTHER
+}
+
+function midLetter(k: int): bool {
+  return k == MID_LETTER || k == MID_NUM_LET
+}
+
+function midNum(k: int): bool {
+  return k == MID_NUM || k == MID_NUM_LET
+}
+
+function significant(kinds: int[], from: int, step: int): int {
+  let i = from
+  while (i >= 0 && i < kinds.length && kinds[i] == EXTEND) {
+    i += step
+  }
+  return i >= 0 && i < kinds.length ? kinds[i] : OTHER
+}
+
+function before(kinds: int[], i: int): int {
+  let k = i - 1
+  while (k >= 0 && kinds[k] == EXTEND) {
+    k -= 1
+  }
+  return k
+}
+
+function joined(text: string, starts: int[], kinds: int[], i: int): bool {
+  const prev = kinds[i - 1]
+  const here = kinds[i]
+  if (prev == NEWLINE || here == NEWLINE) {
+    return text[starts[i - 1]] == "\r" && text[starts[i]] == "\n"
+  }
+  if (prev == SPACE && here == SPACE) {
     return true
   }
-  if (before == "letter" && (here == "midLetter" || here == "midNumLet") && ahead == "letter") {
+  if (here == EXTEND) {
     return true
   }
-  if (twoBack == "letter" && (before == "midLetter" || before == "midNumLet") && here == "letter") {
+  const at = before(kinds, i)
+  const left = at < 0 ? OTHER : kinds[at]
+  const farther = at < 0 ? -1 : before(kinds, at)
+  const leftmost = farther < 0 ? OTHER : kinds[farther]
+  const right = significant(kinds, i + 1, 1)
+  if (left == LETTER && here == LETTER) {
     return true
   }
-  if (twoBack == "number" && (before == "midNum" || before == "midNumLet") && here == "number") {
+  if (left == LETTER && midLetter(here) && right == LETTER) {
     return true
   }
-  if (before == "number" && (here == "midNum" || here == "midNumLet") && ahead == "number") {
+  if (leftmost == LETTER && midLetter(left) && here == LETTER) {
     return true
   }
-  return (word && here == "extend") || (before == "extend" && (here == "letter" || here == "number"))
+  if ((left == NUMERIC || left == LETTER) && here == NUMERIC || left == NUMERIC && here == LETTER) {
+    return true
+  }
+  if (leftmost == NUMERIC && midNum(left) && here == NUMERIC) {
+    return true
+  }
+  if (left == NUMERIC && midNum(here) && right == NUMERIC) {
+    return true
+  }
+  if (left == KATAKANA && here == KATAKANA || left == IDEOGRAPH && here == IDEOGRAPH || left == HIRAGANA && here == HIRAGANA) {
+    return true
+  }
+  if ((left == LETTER || left == NUMERIC || left == KATAKANA || left == EXTEND_NUM_LET) && here == EXTEND_NUM_LET) {
+    return true
+  }
+  if (left == EXTEND_NUM_LET && (here == LETTER || here == NUMERIC || here == KATAKANA)) {
+    return true
+  }
+  if (left == REGIONAL && here == REGIONAL) {
+    let run = 0
+    let k = at
+    while (k >= 0 && kinds[k] == REGIONAL) {
+      run += 1
+      k = before(kinds, k)
+    }
+    return run % 2 == 1
+  }
+  return false
+}
+
+function wordBoundaries(text: string): WordBoundary[] {
+  let starts: int[] = []
+  let kinds: int[] = []
+  let at = 0
+  while (at < text.length) {
+    starts.push(at)
+    kinds.push(wordClass(utf8.point(text, at)))
+    at = utf8.next(text, at)
+  }
+  let out: WordBoundary[] = []
+  let first = 0
+  for (let i = 1; i <= kinds.length; i += 1) {
+    if (i < kinds.length && joined(text, starts, kinds, i)) {
+      continue
+    }
+    let wordLike = false
+    let connectors = 0
+    for (let k = first; k < i; k += 1) {
+      const kind = kinds[k]
+      wordLike = wordLike || kind == LETTER || kind == NUMERIC || kind == KATAKANA || kind == IDEOGRAPH || kind == HIRAGANA
+      connectors += kind == EXTEND_NUM_LET ? 1 : 0
+    }
+    out.push({ start: starts[first], end: i < kinds.length ? starts[i] : text.length, isWordLike: wordLike || connectors > 1 })
+    first = i
+  }
+  return out
 }
 
 function wordSegments(text: string): Segment[] {
-  let out: Segment[] = []
-  let start = 0
-  let wordLike = false
-  for (let at = 0; at < text.length; at += 1) {
-    if (at > 0 && !joined(text, at)) {
-      out.push({ index: start, isWordLike: wordLike })
-      start = at
-      wordLike = false
-    }
-    const kind = wordClass(text.charCodeAt(at))
-    wordLike = wordLike || kind == "letter" || kind == "number"
-  }
-  if (text.length > 0) {
-    out.push({ index: start, isWordLike: wordLike })
-  }
-  return out
+  return wordBoundaries(text).map(w => ({ index: w.start, isWordLike: w.isWordLike }))
 }
 
 function wordStartBefore(text: string, at: int): int {
