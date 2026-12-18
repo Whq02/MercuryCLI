@@ -62,6 +62,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   if (road.kind == "nous") {
     target = nousOauth.nousTarget(target)
   }
+  let noted = admitted.notes ?? []
   if (target.family == "openai") {
     const prepared = prepareTurn.prepareOpenaiTurn(target, request, road.kind == "chatgpt", typed != null, clock.now())
     if (prepared.refusal != "") {
@@ -69,12 +70,16 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
     }
     target = prepared.target
     request = prepared.request
+    if (prepared.note != "") {
+      noted.push(prepared.note)
+    }
+    noted = noted.concat(bridgeMessages.bridgeNotes(request.history, request.model, request.seat ?? null))
   }
   const laned = target.family == "openai" || compatChatCallModel.road(target.family) != null || target.wire == "anthropic"
   const signInAsked = laned ? signInRefusal.captureSignInRequest(target.family, null) : null
   const refusalAsked = target.wire == "anthropic" ? modelRefusal.captureModelRefusalRequest(request.model) : null
   if (show) {
-    for (const note of admitted.notes ?? []) {
+    for (const note of noted) {
       const event: dialog.Event = { kind: "text", index: -1, id: "", name: "", text: `${note}\n\n`, usage: null, fault: null }
       if (!runnerRows.relay(event, clock.now())) {
         chat.relay(event)
@@ -107,7 +112,6 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       geminiUsageState.recordGeminiRateHeaders(fault.headers ?? reply.headers ?? new Map(), clock.now())
     }
   }
-  const noted = admitted.notes ?? []
   if (noted.length > 0) {
     reply.notes = noted
   }
