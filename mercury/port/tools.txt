@@ -388,3 +388,7 @@ src/tools/shell/pathValidation.ts -> mercury/platform/shell/bash/bashPathValidat
 src/tools/shell/readOnlyValidation.ts -> mercury/platform/shell/bash/readOnlyValidation.qk (a re-export)
 src/tools/read/outline.ts -> mercury/tools/read/outline.qk
 src/tools/read/call/resourceTarget.ts -> mercury/tools/read/call/resourceTarget.qk
+src/tools/ask-question/AskUserQuestionTool.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk (NotYet inside: the ask waits for permissions/cards/ask-user-question)
+src/tools/ask-question/call.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk (folded)
+src/tools/ask-question/prompt.ts -> mercury/prompts.qk (folded)
+src/tools/kit/meta/askUserQuestion.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk (folded)

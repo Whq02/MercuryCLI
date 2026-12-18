@@ -1,0 +1,119 @@
+const ASK_USER_QUESTION_TOOL_NAME = "AskUserQuestion"
+const FULL_HTML_DOC_RE = regex.compile("<\\s*(?:html|body)[\\s>]|<!doctype", "i")
+const SCRIPT_OR_STYLE_RE = regex.compile("<\\s*(?:script|style)[\\s>]", "i")
+const HTML_ELEMENT_RE = regex.compile("<[a-zA-Z][^>]*>", "")
+
+type Input = { questions: interviewController.AskedQuestion[] }
+
+const TOOL: tool.Tool = { name: ASK_USER_QUESTION_TOOL_NAME, description: prompts.ASK_USER_QUESTION_DESCRIPTION, schema: prompts.ASK_USER_QUESTION_SCHEMA, call, deferred: true, searchHint: prompts.ASK_USER_QUESTION_SEARCH_HINT, searchKeywords: ["ask", "multiple-choice"], isReadOnly: _ => true }
+
+function description(format: string): string {
+  if (format == "markdown") {
+    return `${prompts.ASK_USER_QUESTION_DESCRIPTION}\n\n${prompts.ASK_USER_QUESTION_PREVIEW_MARKDOWN}`
+  }
+  if (format == "html") {
+    return `${prompts.ASK_USER_QUESTION_DESCRIPTION}\n\n${prompts.ASK_USER_QUESTION_PREVIEW_HTML}`
+  }
+  return prompts.ASK_USER_QUESTION_DESCRIPTION
+}
+
+function validateInput(input: Input, format: string): string {
+  let seenQuestions: string[] = []
+  for (const q of input.questions) {
+    if (seenQuestions.includes(q.question)) {
+      return prompts.ASK_USER_QUESTION_UNIQUE
+    }
+    seenQuestions.push(q.question)
+    let seenLabels: string[] = []
+    for (const option of q.options) {
+      if (seenLabels.includes(option.label)) {
+        return prompts.ASK_USER_QUESTION_UNIQUE
+      }
+      seenLabels.push(option.label)
+    }
+  }
+  if (format != "html") {
+    return ""
+  }
+  for (const q of input.questions) {
+    for (const option of q.options) {
+      const preview = option.preview
+      if (preview == null || preview == "") {
+        continue
+      }
+      const where = `option "${option.label}" of question "${q.question}"`
+      if (regex.test(FULL_HTML_DOC_RE, preview)) {
+        return prompts.askPreviewFullDocument(where)
+      }
+      if (regex.test(SCRIPT_OR_STYLE_RE, preview)) {
+        return prompts.askPreviewScriptOrStyle(where)
+      }
+      if (!regex.test(HTML_ELEMENT_RE, preview)) {
+        return prompts.askPreviewNoElement(where)
+      }
+    }
+  }
+  return ""
+}
+
+function answersSoFarBlock(output: interviewController.UpdatedInput): string {
+  let lines: string[] = []
+  for (const [key, value] of output.answers) {
+    lines.push(`- ${json.stringify(key)} -> ${json.stringify(value)}`)
+  }
+  return lines.length == 0 ? "" : `\nAnswers so far:\n${lines.join("\n")}`
+}
+
+function resultText(output: interviewController.UpdatedInput): string {
+  const outcome = output.outcome
+  if (outcome.kind == "discussion-requested") {
+    const asked = outcome.questionId ?? ""
+    let label = asked
+    for (const q of output.questions) {
+      if (q.id == asked || q.question == asked) {
+        label = q.question
+        break
+      }
+    }
+    return prompts.askDiscuss(json.stringify(label), answersSoFarBlock(output))
+  }
+  if (outcome.kind == "cancelled") {
+    return prompts.askCancelled(outcome.preserveDraft == true, answersSoFarBlock(output))
+  }
+  let lines = [prompts.ASK_ANSWERED_HEAD]
+  for (let i = 0; i < output.questions.length; i += 1) {
+    const q = output.questions[i]
+    const id = q.id != "" ? q.id : `q${i + 1}`
+    const answer = q.id != "" && output.answers.has(q.id) ? output.answers.get(q.id) : output.answers.get(q.question)
+    let line = `- [${id}] ${json.stringify(q.question)} -> ${answer == null ? "(unanswered)" : json.stringify(answer)}`
+    const annotations = output.annotations
+    const annotation = annotations == null ? null : q.id != "" && annotations.has(q.id) ? annotations.get(q.id) : annotations.get(q.question)
+    const notes = annotation?.notes
+    if (notes != null && notes != "") {
+      line += `\n  notes: ${json.stringify(notes)}`
+    }
+    const preview = annotation?.preview
+    if (preview != null && preview != "") {
+      line += `\n  selected preview:\n${preview}`
+    }
+    lines.push(line)
+  }
+  lines.push(prompts.ASK_ANSWERED_FOOT)
+  return lines.join("\n")
+}
+
+function answered(use: tool.Use, output: interviewController.UpdatedInput): dialog.Part {
+  const shaped = wirecore.parse(json.stringify(output))
+  return { ...tool.answer(use, resultText(output)), toolUseResult: shaped }
+}
+
+function call(given: json.Value, _use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused | FileError | ShellError | NetError {
+  const input = json.parse<Input>(json.stringify(given)) catch {
+    fail tools.Refused { why: prompts.FIELDS }
+  }
+  const invalid = validateInput(input, "")
+  if (invalid != "") {
+    fail tools.Refused { why: invalid }
+  }
+  fail tools.Refused { why: prompts.browserNotYet("AskUserQuestion's card (permissions/cards/ask-user-question); the answers come back through AskUserQuestionTool.answered") }
+}
