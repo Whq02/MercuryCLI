@@ -261,3 +261,32 @@ src/platform/shell/windowsBatchInvocation.ts -> not needed yet: today's road kee
 src/platform/shell/outputFilter.ts -> mercury/platform/shell/outputFilter.qk
 src/platform/shell/terminalHandback.ts -> mercury/platform/shell/terminalHandback.qk (today's road without the native tty pack: a killed editor or panel shell leaves a job-control stop and fg resumes; quicksilver has no tcsetpgrp to reclaim the foreground group with)
 src/platform/shell/parentGuard.ts -> not needed: the shell door's warden ends each command's process group once the program is gone, however it ends, which is the job today's --tool-shell-parent guard does
+src/platform/project-local/paths.ts -> mercury/platform/project-local/projectLocalPaths.qk (the project folder made is .quicksilver, the first of the folders ours reads)
+src/platform/async/abortController.ts -> not needed: a Quicksilver job is stopped through its handle or Interrupted, with no AbortController to raise listener limits on
+src/platform/async/combinedAbortSignal.ts -> not needed: no AbortSignal; a call's limit is the door's own timeout and a job's stop is its handle's
+src/platform/async/cadence.ts -> not needed: the screen's frame loop paces its own redraws; there are no setInterval buckets to share
+src/platform/async/concurrency.ts -> not needed: spawn and await run work side by side, as many jobs as the caller starts
+src/platform/async/generators.ts -> not needed: Quicksilver iterators are next/stop functions, with no async generators to drain
+src/platform/async/memoize.ts -> not needed: a memo is door memory, as each module that memoizes keeps it
+src/platform/async/scrollActivity.ts -> not needed: the screen's own loop knows when it scrolls; no timer marks it
+src/platform/async/signal.ts -> not needed: listeners are kept in door memory by the module that tells them (changeDetector's, for one)
+src/platform/async/sleep.ts -> not needed: clock.sleep
+src/platform/async/stream.ts -> not needed: a job's results are awaited, and streamed bytes are read from the shell or network door a piece at a time
+src/platform/async/timers.ts -> not needed: a job waits with clock.sleep; there are no setTimeout handles to unref or clamp
+src/platform/errors/errors.ts -> not needed: a failure is a named record each module declares and a catch takes by name; no Error classes or errno codes
+src/platform/errors/passedOver.ts -> not needed: a catch that takes a failure and goes on says so where it stands
+src/platform/errors/passedOverSink.ts -> not needed: as passedOver
+src/platform/primitives/array.ts -> not needed: the one helper, intersperse, is a loop where it is used
+src/platform/primitives/crypto.ts -> mercury/platform/primitives/uuid.qk (folded: randomUUID)
+src/platform/primitives/entriesOf.ts -> not needed: Object.keys and for-of over a map's entries type their keys already
+src/platform/primitives/isOneOf.ts -> not needed: `x is Label` and list includes
+src/platform/primitives/isRecord.ts -> not needed: a json.Value says its own kind
+src/platform/primitives/lazySchema.ts -> not needed: a top-level const made by a call is built once, when first read
+src/platform/primitives/localIsoDate.ts -> mercury/engine/requestContext.qk (folded: localIsoDate)
+src/platform/primitives/store.ts -> not needed: state lives in door memory or in the screen's own state record
+src/platform/primitives/zodToJsonSchema.ts -> not needed: schemas are JSON text here, written once, never converted from zod
+src/platform/node-runtime/compileCachePath.ts -> not needed: no Node compile cache; the program is one compiled binary
+src/platform/node-runtime/compileCachePrune.ts -> not needed: as compileCachePath
+src/platform/node-runtime/win32Console.ts -> not needed: the shell door sets the command's own console to UTF-8 (chcp 65001) on Windows
+src/platform/product/bundledAsset.ts -> not needed: an asset is carried in the binary and read with carried(...)
+src/platform/product/legalNotice.ts -> not needed: nothing reads it, today's included
