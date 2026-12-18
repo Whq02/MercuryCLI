@@ -89,6 +89,11 @@ door function reviewOf(seat: string): Review | null {
   return agent == null || receipt == null ? null : { receipt, worktree: agent.worktreePath }
 }
 
+door function seatHolder(seat: string): string {
+  const agent = agents.get(seat)
+  return agent == null ? "" : agent.description != "" ? agent.description : agent.agentType
+}
+
 door function isScout(seat: string): bool {
   const agent = agents.get(seat)
   return agent != null && agent.agentType == crewmate.MERCURY_SCOUT_AGENT_TYPE

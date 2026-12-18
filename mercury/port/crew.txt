@@ -65,3 +65,6 @@ src/crew/agent-results/observedLedger.ts -> mercury/crew/agent-results/observedL
 src/crew/agent-results/observe.ts -> mercury/crew/agent-results/agentResultsObserve.qk
 src/crew/agent-results/citations.ts -> mercury/crew/agent-results/citations.qk (the citing agent's own Read is asked of the session's rules)
 src/tools/crewmate/reviewerPolicy.ts -> mercury/tools/crewmate/reviewerPolicy.qk (a receipt that is not canonical refuses the launch with today's sentence, where today's fails the run; restrictReviewerTools' call wrapper is reviewerPolicy.call, reached from tools.called)
+src/crew/capacity/governor.ts -> mercury/crew/capacity/governor.qk (a waiting call asks again every 40 ms where today's is woken; the foreground goes first among the waiting, as today's)
+src/crew/capacity/seatWords.ts -> mercury/crew/capacity/seatWords.qk
+src/crew/capacity/composeCeilings.ts -> mercury/crew/capacity/composeCeilings.qk
