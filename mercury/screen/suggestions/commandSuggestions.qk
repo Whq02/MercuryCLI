@@ -1,4 +1,4 @@
-type CommandSuggestionItem = { id: string, commandInput: string, displayText: string, description: string, name: string, command: commands.Command }
+type CommandSuggestionItem = { id: string, commandInput: string, displayText: string, description: string, name: string, command: commands.Command, value: string }
 
 type Ranked = { command: commands.Command, tier: int, tieBreak: int, score: float, order: int }
 
@@ -48,7 +48,7 @@ function toSuggestionItem(command: commands.Command, typedQuery: string, command
   }
   const argNames = command.argNames ?? []
   const description = commands.formatDescriptionWithSource(command) + (command.type == "prompt" && argNames.length > 0 ? ` (arguments: ${argNames.join(", ")})` : "")
-  return { id: suggestionIdentifier(command), commandInput, displayText: `/${name}${aliasSuffix}`, description, name, command }
+  return { id: suggestionIdentifier(command), commandInput, displayText: `/${name}${aliasSuffix}`, description, name, command, value: "" }
 }
 
 function ratio(a: int, b: int): float {

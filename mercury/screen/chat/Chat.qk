@@ -129,6 +129,7 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       return chatting.status
     }
     if (ran == "done") {
+      chat.adviseShown(adviseWords())
       chat.unstashed()
       chat.repaint(clock.now())
       continue
@@ -426,6 +427,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.terminal = shell.env("TERM_PROGRAM") == "vscode" ? "vscode" : ""
   state.shiftEnter = composerConfig.supportsShiftEnter()
   state.commands = commands.getCommands(filesCwd.getOriginalCwd())
+  state.advise = adviseWords()
   state.depth = compositor.depth()
   messagesMarkdown.detect()
   SystemAPIErrorMessage.detect()
@@ -588,4 +590,13 @@ function typed(): string | null uses screen, clock {
 function nap(): int uses clock {
   clock.sleep(NAP)
   return 0
+}
+
+function adviseWords(): string uses files, shell {
+  const words = advisorSettings.advisorChipWords(advisorSettings.advisorFacts())
+  if (words == null) {
+    return "off"
+  }
+  const prefix = "advisor \u{b7} "
+  return words.startsWith(prefix) ? words.slice(prefix.length) : words
 }
