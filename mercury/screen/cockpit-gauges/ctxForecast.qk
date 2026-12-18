@@ -1,3 +1,7 @@
+function ctxForecastEnabled(): bool uses shell {
+  return flagRegistry.flagEnabled("MERCURY_CTX_FORECAST")
+}
+
 type ForecastState = { deltas: float[], lastPct: int | null, turnAnchorPct: int | null }
 
 function start(): ForecastState {
