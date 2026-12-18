@@ -24,11 +24,29 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
   json.quote(r.model, out)
   out.push(",\"messages\":[")
   let gap = ""
-  if (dialog.instructions(r) != "") {
+  const chat = r.chatSystem
+  const system = chat == null ? dialog.instructions(r) : chat.system
+  if (system != "") {
     out.push("{\"role\":\"system\",\"content\":")
-    json.quote(dialog.instructions(r), out)
+    json.quote(system, out)
     out.push("}")
     gap = ","
+  }
+  let reminder = ""
+  if (chat != null && chat.session != "") {
+    if (chat.sessionAs == "system") {
+      out.push(`${gap}{"role":"system","content":`)
+      json.quote(chat.session, out)
+      out.push("}")
+      gap = ","
+    } else if (spoken(r.history)) {
+      reminder = chat.session
+    } else {
+      out.push(`${gap}{"role":"user","content":`)
+      json.quote(chat.session, out)
+      out.push("}")
+      gap = ","
+    }
   }
   const pictured = !has(variant, "noimage")
   for (const turn of r.history) {
@@ -124,12 +142,18 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
       out.push(`${gap}{"role":"user","content":`)
       gap = ","
       if (shown.length == 0) {
-        json.quote(said.join("\n"), out)
+        json.quote(reminder == "" ? said.join("\n") : `${reminder}\n\n${said.join("\n")}`, out)
       } else {
         out.push("[")
         let next = ""
-        if (said.length > 0) {
+        if (reminder != "") {
           out.push("{\"type\":\"text\",\"text\":")
+          json.quote(reminder, out)
+          out.push("}")
+          next = ","
+        }
+        if (said.length > 0) {
+          out.push(`${next}{"type":"text","text":`)
           json.quote(said.join("\n"), out)
           out.push("}")
           next = ","
@@ -143,13 +167,20 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
         out.push("]")
       }
       out.push("}")
+      reminder = ""
     }
     for (const text of apart) {
       out.push(`${gap}{"role":"user","content":`)
-      json.quote(text, out)
+      json.quote(reminder == "" ? text : `${reminder}\n\n${text}`, out)
       out.push("}")
       gap = ","
+      reminder = ""
     }
+  }
+  if (chat != null && chat.turn != "") {
+    out.push(`${gap}{"role":"user","content":`)
+    json.quote(chat.turn, out)
+    out.push("}")
   }
   out.push("]")
   for (let i = 0; i < r.tools.length; i += 1) {
@@ -199,6 +230,15 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
   }
   out.push(',"stream":true}')
   return out.join("")
+}
+
+function spoken(history: dialog.Turn[]): bool {
+  for (const turn of history) {
+    if (turn.role != "assistant" && turn.parts.some(part => part.kind == "text" || part.kind == "image")) {
+      return true
+    }
+  }
+  return false
 }
 
 function thinking(enabled: bool, mut out: string[]) {
