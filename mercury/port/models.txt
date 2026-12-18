@@ -643,3 +643,4 @@ src/models/roads/gemini/geminiAiPlanRefusals.ts -> mercury/models/roads/gemini/g
 src/models/roads/gemini/geminiPlanQuota.ts -> mercury/models/roads/gemini/geminiPlanQuota.qk (watchGeminiPlanQuotaThroughTurns, the usage panel's re-read after a turn, waits on the panel's turn subscription)
 src/models/roads/documentCount.ts -> mercury/models/roads/documentCount.qk (the Anthropic and OpenAI counters wait on their roads' documentCount; the caller's asking() and abort signal belong to the relay that calls it)
 src/models/roads/gemini/documentCount.ts -> mercury/models/roads/gemini/geminiDocumentCount.qk
+src/models/roads/workloadContext.ts -> mercury/models/roads/workloadContext.qk (getWorkload and runWithWorkload: the workload rides on dialog.Request.workload, which each caller sets, where today's carries it in the owner context)

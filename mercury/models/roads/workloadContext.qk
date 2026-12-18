@@ -1,0 +1,4 @@
+type Workload = "cron" | "advisor"
+
+const WORKLOAD_CRON: Workload = "cron"
+const WORKLOAD_ADVISOR: Workload = "advisor"
