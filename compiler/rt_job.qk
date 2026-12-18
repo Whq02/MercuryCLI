@@ -630,6 +630,10 @@ function parks(h: int, operation: int, a: int, b: int): bool {
       const native = rt_network.listener(h, a)
       return native >= 0 && load(b) > 0 && park(h, state, SOCKET, native, load(b), operation, a, b)
     }
+    case 96: {
+      const native = rt_fileops.watching(h, a)
+      return native >= 0 && load(b) > 0 && park(h, state, SOCKET, native, load(b), operation, a, b)
+    }
     case 13, 48:
       return load(b) > 0 && park(h, state, PROCESS, rt_heldprocess.launch(h, a, load(b + 16), load(b + 8)), load(b), operation, a, b)
     case 38: {
@@ -727,7 +731,7 @@ function resumed(h: int, record: int): int {
       return rt_door.spent(h, word, b, 0)
     case 13, 48:
       return rt_door.spent(h, word, b, rt_heldprocess.conclude(h, load(record + HANDLE), limit, operation == 48))
-    case 37, 38, 45:
+    case 37, 38, 45, 96:
       store(b, limit)
     case 56:
       return rt_door.spent(h, word, b, rt_door.perform(h, operation, limit, b))
@@ -879,7 +883,7 @@ function door(h: int, operation: int, a: int, b: int): int fails Interrupted {
   const task = load(state + CURRENT)
   const call = operation & layout.OPERATION
   let result = 0
-  if (call == 9 || call == 12 || call == 13 || call == 37 || call == 38 || call == 45 || call == 48 || call == LINE && load(load(task + GROUP) + MEMBERS) > 1) {
+  if (call == 9 || call == 12 || call == 13 || call == 37 || call == 38 || call == 45 || call == 48 || call == 96 || call == LINE && load(load(task + GROUP) + MEMBERS) > 1) {
     const found = rt_journal.ask(h, load(task + ID), operation, a, b)
     if (found > 0) {
       result = rt_journal.replayed(h, found + 16, rt_journal.edge(found), operation)

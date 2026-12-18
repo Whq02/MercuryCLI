@@ -28,6 +28,9 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
   if (settingsFaultsAtLaunch() == "exit") {
     return "stopped-quiet"
   }
+  if (settings.getSettingsWithErrors().errors.length == 0) {
+    mcpServerApproval.handleProjectMcpServerApprovals()
+  }
   return launchCards(allowSovereign)
 }
 

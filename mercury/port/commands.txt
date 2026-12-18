@@ -111,7 +111,7 @@ src/commands/verify/index.ts -> mercury/commands/verify/verifyCommand.qk
 src/commands/vim/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/vim/vim.ts -> mercury/commands/vim/vimCommand.qk
 src/commands/voice/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/voice/voice.ts -> mercury/commands/voice/voiceCommand.qk (NotYet inside)
+src/commands/voice/voice.ts -> mercury/commands/voice/voiceCommand.qk (/voice on waits in the window while the model downloads)
 src/commands/workbench/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/workbench/workbench.tsx -> mercury/commands/workbench/workbenchCommand.qk (NotYet inside)
 src/engine/message-shapes/messageTags.ts -> mercury/engine/message-shapes/messageTags.qk
@@ -245,3 +245,4 @@ src/commands/submodels/SubModelPicker.tsx -> mercury/commands/submodels/SubModel
 src/commands/restart/words.ts -> mercury/commands/restart/restartCommand.qk (folded)
 src/commands/localsetup/LocalSetupDialog.tsx -> mercury/commands/localsetup/LocalSetupDialog.qk
 src/commands/verbs/signInAuth.ts -> mercury/signin.qk (folded: `auth login` asks on the terminal there; a provider's own road beside a key, today's slot fields, is asked for Anthropic, OpenAI, OpenRouter and xAI, and the others take a key)
+src/commands/verbs/extensionApi.ts -> mercury/commands/verbs/extensionApi.qk (a refused request and unreadable JSON are told in plain words, not zod's issue list or V8's parse message; redact hides the credential values of the environment, the stored sign-ins wait for platform/secrets/redactSecrets sessionSecretValues)

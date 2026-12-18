@@ -1,4 +1,4 @@
-function foldBeforeHooks(trigger: string, instructions: string, tokens: int, seat: string): hookFire.HookFireResult uses files, shell, clock, random, screen {
+function foldBeforeHooks(trigger: string, instructions: string, tokens: int, seat: string): hookFire.HookFireResult uses files, shell, clock, random, screen, network, secrets {
   let fields: Map<string, json.Value> = new Map()
   fields.set("trigger", trigger)
   if (instructions != "") {
@@ -18,7 +18,7 @@ function mergeHookInstructions(userInstructions: string, hookInstructions: strin
   return user != "" ? user : hook
 }
 
-function foldAfterHooks(method: string, trigger: string, tokensBefore: int, tokensAfter: int, summary: string, seat: string): dialog.Part[] uses files, shell, clock, random, screen {
+function foldAfterHooks(method: string, trigger: string, tokensBefore: int, tokensAfter: int, summary: string, seat: string): dialog.Part[] uses files, shell, clock, random, screen, network, secrets {
   let fields: Map<string, json.Value> = new Map()
   fields.set("method", method)
   fields.set("trigger", trigger)

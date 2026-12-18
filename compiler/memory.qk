@@ -4,6 +4,9 @@ function outside(t: schema.Tree, decl: int, s: schema.Scope): string {
   const home = bindings.moduleOf(t, decl)
   const name = t.nodes[decl].text
   const fn = t.nodes[s.fn].text
+  if (s.module == home && t.nodes[s.fn].tag == tag.ARROW) {
+    return `read ${name} into a const before the arrow and use that inside it: an arrow kept for later runs after the door function has returned, and only one handed straight to a list's method, as in xs.map(x => x + ${name}), reads door memory`
+  }
   if (s.module == home && t.nodes[s.fn].tag == tag.FN && !ast.isDoor(t, s.fn) && fn != "main" && fn.indexOf("[") < 0) {
     return `write door function ${fn} to name ${name} there: a top-level let is ${home}.qk's door memory, which only its door functions name`
   }

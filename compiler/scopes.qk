@@ -146,9 +146,23 @@ function branch(mut t: schema.Tree, b: schema.Table, mut s: schema.Scope, condit
       either(t, b, s, one, other)
     } else if (text == "==" || text == "!=") {
       const equal = (text == "==") == positive
-      if (equal && t.nodes[condition].target == builtin.SHAPED) {
-        const timed = typekey.id(t, b, "faults.TimedOut")
-        s.narrow.set(t.nodes[t.nodes[left].kids[0]].ref, timed)
+      if (t.nodes[condition].target == builtin.SHAPED) {
+        const decl = t.nodes[t.nodes[left].kids[0]].ref
+        const one = t.nodes[t.nodes[condition].ref].ty
+        if (equal) {
+          s.narrow.set(decl, one)
+        } else {
+          const now = s.narrow.get(decl)
+          let rest: string[] = []
+          for (const key of syntax.members(t.types[now == null ? t.nodes[decl].ty : now])) {
+            if (key != t.types[one]) {
+              rest.push(key)
+            }
+          }
+          if (rest.length > 0) {
+            s.narrow.set(decl, typekey.id(t, b, rest.join(" or ")))
+          }
+        }
       }
       if (t.nodes[right].tag == tag.STRING_LIT) {
         spelled(t, b, s, left, right, equal)

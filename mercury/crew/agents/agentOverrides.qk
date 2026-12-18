@@ -15,7 +15,7 @@ function empty(): AgentOverridesFile {
 }
 
 function userOverridesPath(): string uses files, shell {
-  return paths.join(filesPath.style(), envUtils.getMercuryHome() ?? envUtils.defaultMercuryHome(), AGENT_OVERRIDES_BASENAME)
+  return paths.join(filesPath.style(), envUtils.getMercuryHome() ?? "", AGENT_OVERRIDES_BASENAME)
 }
 
 function projectOverridesPath(cwd: string): string uses files {

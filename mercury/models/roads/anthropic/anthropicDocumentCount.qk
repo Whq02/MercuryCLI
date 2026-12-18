@@ -1,0 +1,35 @@
+function countAnthropicDocuments(model: string, documents: dialog.Part[]): documentCount.DocumentCount uses files, shell, network, clock, random, secrets fails documentCount.CountAnswered {
+  const road = signin.road("anthropic", "")
+  const requested = betas.getModelBetas(model, road.kind == "claude")
+  let headers = anthropicClientFactory.defaultHeaders(road, requested.join(","))
+  const way = roadList.way(road.kind)
+  if (way != null) {
+    const signed = way.sign() catch {
+      fail documentCount.CountAnswered { status: 0 }
+    }
+    for (const [name, value] of signed) {
+      headers.set(name, value)
+    }
+  } else {
+    const key = signin.credential("anthropic") catch {
+      fail documentCount.CountAnswered { status: 0 }
+    }
+    for (const [name, value] of credentialsAuth.anthropicApiKeyHeaders(key)) {
+      headers.set(name, value)
+    }
+  }
+  headers.set("anthropic-version", driver.VERSION)
+  headers.set("content-type", "application/json")
+  let blocks: string[] = []
+  for (const part of documents) {
+    let out: string[] = []
+    anthropic.wire(part, "user", true, "", "", out)
+    blocks.push(out.join(""))
+  }
+  const at = route.endpoint("api.anthropic.com", anthropicClient.path("/v1/messages/count_tokens"), route.bases())
+  const answer = fetchDeadline.fetchWithProviderDeadline("anthropic", documentCount.COUNT_TIMEOUT_MS, "POST", `${at.plain ? "http" : "https"}://${at.host}:${at.port}${at.path}`, headers, `{"model":${json.stringify(engineModel.normalizeModelStringForAPI(model))},"messages":[{"role":"user","content":[${blocks.join(",")}]}]}`)
+  if (answer.status < 200 || answer.status > 299) {
+    fail documentCount.CountAnswered { status: answer.status }
+  }
+  return documentCount.counted(wirecore.number(wirecore.parse(answer.body), "input_tokens"))
+}

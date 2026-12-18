@@ -1,0 +1,67 @@
+type ProsePart = { text: string, gap: string }
+
+const ABBREVIATION = regex.compile("(?:^|[\\s(])(?:e\\.g|i\\.e|etc|vs|cf|Mr|Mrs|Ms|Dr|Prof|St|No|Inc|Ltd|Co|Jr|Sr|[A-Z])\\.$", "")
+const SENTENCE_END = regex.compile("[.!?\u{2026}]+[\"'\u{201d}\u{2019})\\]]*(\\s+)(?=[^\\sa-z])|[\u{3002}\u{ff01}\u{ff1f}]+[\"'\u{201d}\u{2019}\u{300d}\u{300f})\\]]*(\\s*)(?=\\S)", "")
+const PARAGRAPH_BREAK = regex.compile("(\\s*\\n\\s*)", "")
+
+function sentencesOf(paragraph: string): ProsePart[] {
+  let parts: ProsePart[] = []
+  let from = 0
+  for (const m of regex.all(SENTENCE_END, paragraph)) {
+    const gap = regex.group(m, paragraph, 1) ?? regex.group(m, paragraph, 2) ?? ""
+    const end = m.end - gap.length
+    if (regex.test(ABBREVIATION, paragraph.slice(from, end))) {
+      continue
+    }
+    parts.push({ text: paragraph.slice(from, end), gap })
+    from = end + gap.length
+  }
+  if (from < paragraph.length) {
+    parts.push({ text: paragraph.slice(from), gap: "" })
+  }
+  return parts
+}
+
+function paragraphsOf(text: string): string[] {
+  let out: string[] = []
+  let from = 0
+  for (const m of regex.all(PARAGRAPH_BREAK, text)) {
+    out.push(text.slice(from, m.start))
+    out.push(text.slice(m.start, m.end))
+    from = m.end
+  }
+  out.push(text.slice(from))
+  return out
+}
+
+function proseParts(text: string, fits: (candidate: string) => bool): ProsePart[] {
+  let parts: ProsePart[] = []
+  const paragraphs = paragraphsOf(text)
+  for (let index = 0; index < paragraphs.length; index += 2) {
+    const paragraph = paragraphs[index]
+    const breakAfter = paragraphs.at(index + 1) ?? ""
+    if (paragraph == "") {
+      if (parts.length > 0) {
+        parts[parts.length - 1].gap += breakAfter
+      }
+      continue
+    }
+    let held: ProsePart | null = null
+    for (const sentence of sentencesOf(paragraph)) {
+      const before = held
+      if (before != null && fits(before.text + before.gap + sentence.text)) {
+        held = { text: before.text + before.gap + sentence.text, gap: sentence.gap }
+        continue
+      }
+      if (before != null) {
+        parts.push(before)
+      }
+      held = sentence
+    }
+    const last = held
+    if (last != null) {
+      parts.push({ text: last.text, gap: last.gap + breakAfter })
+    }
+  }
+  return parts
+}

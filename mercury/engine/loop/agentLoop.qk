@@ -73,42 +73,22 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       }
       const gauge = boundGauge(target, request)
       earlyStarts.openRound(request.seat ?? "", request.tools, allowed, target, request.model, request.history)
-      const seated = request.seat ?? ""
-      const permitKey = governor.callKey(seated)
-      composeCeilings.refreshGovernorCeilings()
-      if (governor.acquireModelPermit({ lane: session.crew.name == crew.LEAD ? "foreground" : "background-session", callId: permitKey, holder: crew.seatHolder(seated) }, seated, seated == "" ? null : words => foldDoor.seatWaits(seated, words ?? "")) == null) {
+      const permit = modelSeat.take(request, session)
+      if (permit == null) {
         request.history.push({ role: "user", parts: [dialog.text(prompts.INTERRUPT_MESSAGE)], at: clock.now() })
         crew.spoken(session.crew, request.history)
         return 130
       }
-      const owner = resolveOwner.processOwnerForLane(request.seat ?? null)
-      const receipt = thinkingBinding.modelSwitchReceipt(owner, request.history, request.model)
-      if (receipt != null && thinkingBinding.firstReceipt(receipt.key)) {
-        debugLog.logForDebugging(`preserved thinking: ${receipt.text}`, "debug")
-        chat.noticed("suggestion", receipt.text)
-      }
+      thinkingRound.opening(request)
       const received = session.crew.name == crew.LEAD ? withRetry.ask(target, asking) : withRetry.receive(target, asking, false)
-      if (target.wire == "anthropic") {
-        thinkingBinding.settleDroppedThinking(owner, owner, modelEffort.isTurnOwningQuerySource(request.querySource ?? null), request.history, received, request.model, thinkingBinding.spellOperatorSettings(permissionDoor.toolPermissionContext().mode, codeMode.codeModeInPrompt(request.systemPrompt), globalConfig.getGlobalConfig().responseProfile ?? "balanced"))
-      }
-      governor.releaseModelPermitByCall(permitKey)
+      thinkingRound.settled(target, request, received)
+      modelSeat.giveBack(permit)
       const fault = received.fault
       if (fault != null) {
-        const backup = received.parts.length == 0 ? backupEngines.next(backups, request.model) : null
-        const cause = backup == null ? null : backupEngines.failoverCauseOf(fault)
-        if (backup != null && cause != null && backupEngines.take(backups, backup)) {
-          const opened = catch callModelRouter.resolve(backup, request.effort)
-          if (opened.ok) {
-            const line = backupEngines.backupEngineNoticeLine(request.model, backup, cause)
-            target = opened.value.target
-            request.model = opened.value.selector
-            if (session.crew.name == crew.LEAD) {
-              chat.noticed("warning", line)
-            } else {
-              chat.told(session.crew.name, line)
-            }
-            continue
-          }
+        const backup = failover.taken(received, fault, backups, request, session)
+        if (backup != null) {
+          target = backup
+          continue
         }
         const recovery = received.parts.length == 0 ? makeRequest.overflowed(target, request, session, fault) : "go"
         if (recovery == "again") {
@@ -181,85 +161,10 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
         budgetGuard.reach(over.status, over.sentence)
         return 1
       }
-      let results: dialog.Part[] = []
-      if (!halted) {
-        crew.launching(reply.parts, session.crew)
-      }
       const seat = request.seat ?? ""
       rounds += 1
       const roundID = `${turnId}:${rounds}`
-      resultRoom.openResultRoomForRound(seat, request.model, request.history)
-      const offeredNames = request.tools.map(t => t.name)
-      let claimed: toolOrchestration.ClaimedCall[] = []
-      for (const part of reply.parts) {
-        if (part.kind == "call") {
-          claimed.push({ part, ordinal: claimed.length, claim: halted ? { kind: "exclusive" } : toolBatching.batchClaimOf(part, offeredNames, seat) })
-        }
-      }
-      for (const batch of toolOrchestration.batchesOf(claimed)) {
-        let landed: dialog.Part[] = []
-        if (halted) {
-          for (const call of batch.calls) {
-            session.model += 1
-            landed.push(dialog.result(call.part.id, turnCut.turnCutResultText(turnCut.turnCutOf(null), ""), true))
-          }
-        } else if (batch.calls.length == 1) {
-          const part = batch.calls[0].part
-          session.model += 1
-          crew.parked(session.crew, part.name)
-          crew.running(session.crew, part)
-          crew.rowed(seat, part, clock.now())
-          const early = earlyStarts.wasStarted(seat, part.id) ? earlyStarts.take(seat, part.id) : null
-          if (early == null) {
-            runnerRows.running(crew.parentCall(seat), part, clock.now())
-          }
-          const result = early ?? toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history)
-          crew.finished(session.crew, result)
-          runnerRows.finished(crew.parentCall(seat), result, clock.now())
-          landed.push(result)
-        } else {
-          let jobs: Job<dialog.Part fails Closed | files.Denied | files.Exists | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
-          for (const call of batch.calls) {
-            session.model += 1
-            crew.parked(session.crew, call.part.name)
-            crew.running(session.crew, call.part)
-            crew.rowed(seat, call.part, clock.now())
-            const early = earlyStarts.wasStarted(seat, call.part.id)
-            if (!early) {
-              runnerRows.running(crew.parentCall(seat), call.part, clock.now())
-            }
-            jobs.push(spawn settled(call.part, request.tools, allowed, target, request.model, seat, request.history, session.crew, early))
-          }
-          for (let i = 0; i < batch.calls.length; i += 1) {
-            const part = batch.calls[i].part
-            let result = dialog.result(part.id, prompts.interrupted(part.name), true)
-            try {
-              result = await jobs[i]
-            } catch {
-              crew.finished(session.crew, result)
-              runnerRows.finished(crew.parentCall(seat), result, clock.now())
-            }
-            landed.push(result)
-          }
-        }
-        for (let i = 0; i < batch.calls.length; i += 1) {
-          const call = batch.calls[i]
-          let result = landed[i]
-          if (!halted) {
-            const args = wirecore.parse(call.part.text)
-            const pointer = loopGuard.repeatedResultPointer(seat, turnId, roundID, call.part.name, call.part.id, args, result)
-            if (pointer != null && result.kind == "result") {
-              const kept = toolResultStorage.persistToolResult(result.text, false, call.part.id)
-              result = { ...result, text: kept.kind == "saved" ? `${pointer.words}${prompts.repeatedResultKeptAt(kept.saved.filepath)}` : pointer.words }
-            }
-            loopGuard.recordToolCall(seat, turnId, roundID, call.ordinal, call.part.name, call.part.id, args, result)
-          }
-          landed[i] = result
-        }
-        results = results.concat(toolOrchestration.inEndOrder(landed, toolOrchestration.ended(seat)))
-      }
-      earlyStarts.closeRound(seat)
-      resultRoom.bindResultRoomRound(seat, null)
+      let results = runToolCalls.runToolCalls(reply, request, session, allowed, target, halted, turnId, roundID)
       results = results.concat(toolExecution.takenMessages(request.seat ?? ""))
       const guarded = loopGuard.closeRound(seat, roundID, seat != "" || noToolReply.runLeftAlone(""), loopGuard.isLoopGuardStopEnabled())
       if (results.length == 0) {
@@ -292,17 +197,7 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       }
       const cut = halted || crew.halted(request.seat ?? "")
       if (!cut) {
-        const drained = attachmentDrain.drainQueuedCommands(request.seat ?? "", reply.parts.some(part => part.kind == "call" && part.name == "Sleep"))
-        for (const part of drained) {
-          const mark = attachmentDrain.replyMarkOf(part, clock.now())
-          if (mark != null) {
-            awaitingReply.push(mark)
-          }
-        }
-        results = results.concat(drained)
-        if (seat == "") {
-          results = results.concat(attachmentDrain.modeNoticeParts())
-        }
+        results = results.concat(attachmentDrain.atToolBoundary(seat, reply.parts.some(part => part.kind == "call" && part.name == "Sleep"), awaitingReply))
       }
       if (seat == "") {
         request.tools = refreshedTools(request)
@@ -357,18 +252,11 @@ function answered(given: route.Target, mut request: dialog.Request, mut session:
       turnCount += 1
       makeRequest.afterTools(session)
     } catch (e: Interrupted) {
+      modelSeat.dropped(request)
       chat.note(`${e.door}.${e.call} was interrupted. Its outcome is unknown; the request was not repeated.`)
       return 1
     }
   }
-}
-
-function settled(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[], who: crew.Crew, early: bool): dialog.Part uses files, shell, screen, network, clock, random, secrets {
-  const result = (early ? earlyStarts.take(seat, part.id) : null) ?? toolExecution.invoke(part, offered, allowed, target, model, seat, history)
-  crew.finished(who, result)
-  runnerRows.finished(crew.parentCall(seat), result, clock.now())
-  toolOrchestration.end(seat, part.id)
-  return result
 }
 
 function refreshedTools(request: dialog.Request): dialog.Tool[] uses files, shell, clock, secrets {

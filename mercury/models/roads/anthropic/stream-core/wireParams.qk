@@ -75,6 +75,9 @@ function wireParamsFor(target: route.Target, given: dialog.Request, road: anthro
     marker: cacheAndUsage.addCacheBreakpoints(planned.messagesForAPI, enablePromptCaching, request.skipCacheWrite ?? false, cacheControl, outsideMarkedPrefix(planned.messagesForAPI))
   }
   let requested = betas.getMergedBetas(request.model, road.kind == "claude", betas.isAgenticQuery(request.querySource ?? ""))
+  if ((request.outputFormat ?? "") != "" && factsCapabilities.modelSupportsStructuredOutputs(target.model)) {
+    betas.added(requested, betaHeaders.STRUCTURED_OUTPUTS_BETA_HEADER)
+  }
   if (plan.form == "block") {
     betas.added(requested, betaHeaders.TOOL_SEARCH_BETA_HEADER_1P)
   }

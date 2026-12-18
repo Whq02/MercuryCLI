@@ -185,7 +185,7 @@ door function settled(read: anthropicUsageFetch.Fetched, now: int) {
   retryAtMs = now + (read.retryAfterMs ?? FAILURE_BACKOFF_CADENCES * usageFreshness.USAGE_POLL_TTL_MS)
 }
 
-function refreshAnthropicUsage(reason: Reason): bool uses network, secrets, clock {
+function refreshAnthropicUsage(reason: Reason): bool uses network, secrets, clock, files, shell {
   if (reason == "sign-in") {
     forgetAnthropicUsageRead()
   }

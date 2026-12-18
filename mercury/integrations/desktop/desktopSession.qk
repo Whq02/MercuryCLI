@@ -216,7 +216,7 @@ function rekeyScreenshot(owner: string, from: string, to: string): bool {
 }
 
 function desktopShotsDir(): string uses files, shell {
-  return paths.join(filesPath.style(), envUtils.getMercuryHome() ?? envUtils.defaultMercuryHome(), DESKTOP_SHOTS_DIR)
+  return paths.join(filesPath.style(), envUtils.getMercuryHome() ?? "", DESKTOP_SHOTS_DIR)
 }
 
 function shotStem(name: string): string {

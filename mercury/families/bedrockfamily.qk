@@ -1,9 +1,7 @@
 function choose(model: string): route.Target | null {
-  const id = model.toLowerCase()
-  switch (id) {
-    case "global.amazon.ergo-1.0":
-    case "us.amazon.ergo-1.0":
-      return { family: "bedrock", wire: "completions", host: "bedrock-runtime.us-west-2.amazonaws.com", port: 443, path: "/openai/v1/chat/completions", model: id, auth: "bearer", variant: "noimage+low+medium+high+xhigh+max" }
+  const id = model.trim().toLowerCase()
+  if (id == "") {
+    return null
   }
-  return null
+  return { family: "bedrock", wire: "completions", host: "bedrock-runtime.us-west-2.amazonaws.com", port: 443, path: "/openai/v1/chat/completions", model: id, auth: "bearer", variant: "noimage+low+medium+high+xhigh+max" }
 }

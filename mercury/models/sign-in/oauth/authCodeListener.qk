@@ -1,5 +1,5 @@
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-const MANUAL_CODE_ERROR = "That is not the full code: copy the complete authorization code (it contains a # separator)."
+const MANUAL_CODE_ERROR = anthropicLoginModel.MANUAL_CODE_ERROR
 
 type Listener = { fd: int, port: int }
 

@@ -1,0 +1,96 @@
+const MAX_DETAIL = 24
+const WAITING_VERB = "Waiting"
+const SPACE_RUN = regex.compile("\\s+", "")
+
+type ToolKind = "reading" | "editing" | "shell" | "web" | "crew"
+
+function clip(s: string): string {
+  const flat = regex.replace(SPACE_RUN, s.trim(), " ")
+  return utf8.count(flat) > MAX_DETAIL ? `${utf8.slice(flat, 0, MAX_DETAIL - 1)}\u{2026}` : flat
+}
+
+function host(url: string): string {
+  const parsed = webUrl.parse(url)
+  return parsed == null ? clip(url) : parsed.hostname
+}
+
+function toolVerbFor(toolName: string, input: json.Value): string {
+  switch (toolName) {
+    case "Bash": {
+      const cmd = wirecore.text(input, "command")
+      return cmd != "" ? `Running ${clip(cmd)}` : "Running a command"
+    }
+    case "Read": {
+      const p = wirecore.text(input, "file_path")
+      return p != "" ? `Reading ${clip(pathLabel.pathTailLabel(p))}` : "Reading"
+    }
+    case "Grep": {
+      const pat = wirecore.text(input, "pattern")
+      return pat != "" ? `Searching ${clip(pat)}` : "Searching"
+    }
+    case "Glob": {
+      const pat = wirecore.text(input, "pattern")
+      return pat != "" ? `Globbing ${clip(pat)}` : "Globbing"
+    }
+    case "Edit": {
+      const p = wirecore.text(input, "file_path")
+      return p != "" ? `Editing ${clip(pathLabel.pathTailLabel(p))}` : "Editing"
+    }
+    case "Write": {
+      const p = wirecore.text(input, "file_path")
+      return p != "" ? `Writing ${clip(pathLabel.pathTailLabel(p))}` : "Writing"
+    }
+    case "NotebookEdit": {
+      const p = wirecore.text(input, "notebook_path")
+      return p != "" ? `Editing ${clip(pathLabel.pathTailLabel(p))}` : "Editing"
+    }
+    case "WebFetch": {
+      const u = wirecore.text(input, "url")
+      return u != "" ? `Fetching ${host(u)}` : "Fetching"
+    }
+    case "WebSearch", "ProviderSearch":
+      return "Searching the web"
+    case "Crewmate":
+      return WAITING_VERB
+  }
+  return ""
+}
+
+function activeToolVerb(l: streamToScreen.Live): string {
+  if (l.running.length == 0) {
+    return ""
+  }
+  for (let i = l.blocks.length - 1; i >= 0; i -= 1) {
+    const block = l.blocks[i]
+    if (block.kind == "call" && block.name != "" && l.running.includes(block.id)) {
+      return toolVerbFor(block.name, wirecore.parse(block.text))
+    }
+  }
+  return ""
+}
+
+function toolKindOf(toolName: string): ToolKind | null {
+  switch (toolName) {
+    case "Read", "Grep", "Glob", "AstSearch", "LspRead":
+      return "reading"
+    case "Edit", "Write", "ChangeSet", "AstEdit", "NotebookEdit", "LspRename", "LspMoveFile", "LspMoveSymbol", "LspCodeAction", "LspFormat":
+      return "editing"
+    case "Bash", "PowerShell", "Test":
+      return "shell"
+    case "WebFetch", "WebSearch", "ProviderSearch", "Browser":
+      return "web"
+    case "Crewmate", "ResumeCrewmate", "CrewBoard":
+      return "crew"
+  }
+  return null
+}
+
+function lastToolKind(l: streamToScreen.Live): ToolKind | null {
+  for (let i = l.blocks.length - 1; i >= 0; i -= 1) {
+    const block = l.blocks[i]
+    if (block.kind == "call" && block.name != "") {
+      return toolKindOf(block.name)
+    }
+  }
+  return null
+}

@@ -5,11 +5,13 @@ const CREW = 80
 const ESCAPE: keys.Key = { name: "escape", text: "", ctrl: false, alt: false, shift: false }
 const SUSPEND_NOTICE = "\nMercury suspended \u{2014} `fg` brings it back (ctrl+z suspends, ctrl+_ undoes input)\n"
 
-function advance(mut s: chat.Screen, bytes: string, now: int): int uses screen, clock {
+function advance(mut s: chat.Screen, bytes: string, now: int): int uses files, shell, screen, clock {
   press(s, bytes, now)
+  terminalQuerier.settleTerminalProbe(s, now)
   useTurnEndPing.fire(s, now)
   renderer.paint(s, now)
-  return min(useBlink.wait(now), s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : composer.breathing(s.state.composer, useComposerState.facts(s.state)) ? liveGlyphs.READY_TICK_MS : IDLE)
+  const pasteWait = usePasteHandler.pendingFor(s.state.composer, now)
+  return min(min(useBlink.wait(now), pasteWait < 0 ? IDLE : pasteWait), s.reader.pending != "" ? HELD : s.state.busy || s.lines.length > 0 || s.opening != "" || pointer.drifting(s.state.pointer, s.pane) != 0 ? TICK : s.state.crewOrders.length > 0 ? TICK : s.state.crew.some(seat => seat.state == "running") ? CREW : composer.breathing(s.state.composer, useComposerState.facts(s.state)) ? liveGlyphs.READY_TICK_MS : IDLE)
 }
 
 function queued(mut s: chat.Screen, line: string, fromKeybinding: bool) {
@@ -45,7 +47,7 @@ function heard(mut s: chat.Screen, event: dialog.Event, now: int) uses screen, c
   }
 }
 
-function press(mut s: chat.Screen, bytes: string, now: int) {
+function press(mut s: chat.Screen, bytes: string, now: int) uses files, shell {
   s.state.now = now
   let reader = s.reader
   let found: keys.Key[] = []
@@ -63,12 +65,19 @@ function press(mut s: chat.Screen, bytes: string, now: int) {
     }
   }
   s.reader = reader
+  const wrapped = usePasteHandler.wrappedOnInput(s.state.composer, found, s.system == "windows", now)
+  s.state.composer = useComposerVoice.heldEdits(wrapped.composer)
+  found = useComposerVoice.useComposerHoldToTalk(wrapped.keys, s.state.composer.mode, now)
   const height = s.pane.height
   let notches = 0
   let dragged = 0
   let rolled = 0
   let scrolled = false
   for (const heard of found) {
+    if (heard.name == "reply") {
+      terminalQuerier.terminalReply(heard.text, now)
+      continue
+    }
     if (heard.name == "mouse") {
       s.moused = now
     }

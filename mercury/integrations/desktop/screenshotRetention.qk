@@ -1,4 +1,14 @@
-failure NotYet { waits: string }
+type LiveShot = { index: int, toolUseId: string, bytes: int }
+
+const SCREENSHOT_KEEP_RECENT = 3
+const SCREENSHOT_WIRE_HIGH_WATER = 12
+const SCREENSHOT_WIRE_CEILING = 96
+const SCREENSHOT_BYTES_HIGH_WATER = 0.75
+const SCREENSHOT_BYTES_LOW_WATER = 0.5
+
+const UNPAIRED: string[] = []
+
+let retiredByConversation: Map<string, string[]> = new Map()
 
 const SCREENSHOT_LINE = regex.compile("screenshot: (.+?) \u{2014} display \\d", "")
 const STUB_HEAD = "[screenshot not kept in the conversation file \u{2014} the image is at "
@@ -187,6 +197,150 @@ function screenshotVisibleInContext(turns: dialog.Turn[], toolUseId: string): bo
   return false
 }
 
-function retireOlderScreenshots(_turns: dialog.Turn[], _owner: string, _maxRequestBytes: int | null): dialog.Turn[] fails NotYet {
-  fail NotYet { waits: "retiring older screenshots from the wire waits for engine/message-shapes/wireEdits (conversationEditKey, settleWireEdits) and platform/cache-clock" }
+function partBytes(part: dialog.Part): int {
+  switch (part.kind) {
+    case "text": return part.text.length
+    case "thinking": return part.text.length + part.binding.length
+    case "call": return part.text.length + part.name.length + part.id.length
+    case "server": return part.block.length
+    case "image": return part.data.length + part.media.length
+    case "document": return part.data.length + part.media.length
+    case "result": {
+      let bytes = part.text.length + part.id.length
+      for (const image of part.images ?? []) {
+        bytes += image.data.length + image.media.length
+      }
+      for (const block of part.blocks ?? []) {
+        bytes += block.kind == "text" ? block.text.length : block.data.length + block.media.length
+      }
+      return bytes
+    }
+  }
+}
+
+function imageBytes(part: dialog.Part): int {
+  if (part.kind != "result") {
+    return 0
+  }
+  let bytes = 0
+  for (const image of part.images ?? []) {
+    bytes += image.data.length
+  }
+  for (const block of part.blocks ?? []) {
+    if (block.kind == "image") {
+      bytes += block.data.length
+    }
+  }
+  return bytes
+}
+
+function batchFrees(sent: int, freed: int, ceiling: int): bool {
+  const high: float = ceiling * SCREENSHOT_BYTES_HIGH_WATER
+  const low: float = ceiling * SCREENSHOT_BYTES_LOW_WATER
+  return sent > high && sent - freed <= low
+}
+
+function lastAssistantAt(turns: dialog.Turn[]): int | null {
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    if (turns[index].role == "assistant") {
+      return turns[index].at ?? null
+    }
+  }
+  return null
+}
+
+function prefixIsCold(turns: dialog.Turn[]): bool uses shell, clock {
+  const completed = processState.getLastApiCompletionTimestamp()
+  const answered = lastAssistantAt(turns)
+  if (completed == null && answered == null) {
+    return true
+  }
+  const last = max(completed ?? answered ?? 0, answered ?? completed ?? 0)
+  const ttl = cacheClock.cacheClockSnapshot().ttl ?? "5m"
+  return clock.now() - last > cacheClockCore.ttlMs(ttl)
+}
+
+door function retiredIn(conversation: string): string[] {
+  return retiredByConversation.get(conversation) ?? []
+}
+
+door function keepRetired(conversation: string, ids: string[]) {
+  retiredByConversation.set(conversation, ids)
+}
+
+function retireOlderScreenshots(turns: dialog.Turn[], owner: string | null, maxRequestBytes: int | null): wireEdits.SettledWireEdits uses shell, clock {
+  let live: LiveShot[] = []
+  for (let index = 0; index < turns.length; index += 1) {
+    if (turns[index].role != "user") {
+      continue
+    }
+    for (const part of turns[index].parts) {
+      if (isScreenshotResult(part, UNPAIRED)) {
+        live.push({ index, toolUseId: part.id, bytes: imageBytes(part) })
+      }
+    }
+  }
+  const conversation = owner == null ? null : wireEdits.conversationEditKey(owner, turns)
+  const remembered: string[] = conversation == null ? [] : retiredIn(conversation)
+  const liveIds = live.map(entry => entry.toolUseId)
+  const held = remembered.filter(id => liveIds.includes(id))
+  const unretired = live.filter(entry => !held.includes(entry.toolUseId))
+  const cold = prefixIsCold(turns)
+  const ceilingReached = unretired.length > SCREENSHOT_WIRE_CEILING
+  const batch = live.slice(0, max(0, live.length - SCREENSHOT_KEEP_RECENT)).filter(entry => !held.includes(entry.toolUseId) && !desktopSession.screenshotInUse(entry.toolUseId))
+  let bytesReached = false
+  if (maxRequestBytes != null && batch.length > 0) {
+    let sent = 0
+    for (const turn of turns) {
+      if (turn.role == "user" || turn.role == "assistant") {
+        for (const part of turn.parts) {
+          sent += partBytes(part)
+        }
+      }
+    }
+    for (const entry of live) {
+      if (held.includes(entry.toolUseId)) {
+        sent -= entry.bytes
+      }
+    }
+    let freed = 0
+    for (const entry of batch) {
+      freed += entry.bytes
+    }
+    bytesReached = batchFrees(sent, freed, maxRequestBytes)
+  }
+  let retiring = held
+  if ((live.length > SCREENSHOT_WIRE_HIGH_WATER && (cold || ceilingReached)) || bytesReached) {
+    for (const entry of batch) {
+      if (!retiring.includes(entry.toolUseId)) {
+        retiring.push(entry.toolUseId)
+      }
+    }
+  }
+  if (conversation != null && retiring.length > 0) {
+    keepRetired(conversation, retiring)
+  }
+  if (!live.some(entry => retiring.includes(entry.toolUseId))) {
+    return { turns, firstEdited: -1 }
+  }
+  let edits: wireEdits.WireEdit[] = []
+  let projected: dialog.Turn[] = []
+  for (let index = 0; index < turns.length; index += 1) {
+    const turn = turns[index]
+    if (turn.role != "user" || !live.some(entry => entry.index == index && retiring.includes(entry.toolUseId))) {
+      projected.push(turn)
+      continue
+    }
+    let parts: dialog.Part[] = []
+    for (const part of turn.parts) {
+      if (!isScreenshotResult(part, UNPAIRED) || !retiring.includes(part.id)) {
+        parts.push(part)
+        continue
+      }
+      edits.push({ index, key: `retired:${part.id}` })
+      parts.push(withImagesReplaced(part, earlierScreenshotText(desktopSession.screenshotPathForToolUse(part.id) ?? "")))
+    }
+    projected.push({ ...turn, parts })
+  }
+  return wireEdits.settleWireEdits(owner, projected, edits)
 }

@@ -44,9 +44,11 @@ function padding(m: int[], width: int, tail: int): bool {
   return true
 }
 
-function sign(pkcs8: int[], digest: int[]): int[] | null {
+type Parts = { modulus: int[], exponent: int[] }
+
+function parts(pkcs8: int[]): Parts | null {
   const outer = der.read(pkcs8, 0, pkcs8.length)
-  if (outer == null || outer.tag != 0x30 || outer.end != pkcs8.length || digest.length != 32) {
+  if (outer == null || outer.tag != 0x30 || outer.end != pkcs8.length) {
     return null
   }
   const version = der.read(pkcs8, outer.start, outer.end)
@@ -72,9 +74,16 @@ function sign(pkcs8: int[], digest: int[]): int[] | null {
   }
   const modulus = der.uint(pkcs8, first)
   const exponent = der.uint(pkcs8, third)
-  if (modulus == null || exponent == null) {
+  return modulus == null || exponent == null ? null : { modulus, exponent }
+}
+
+function sign(pkcs8: int[], digest: int[]): int[] | null {
+  const key = parts(pkcs8)
+  if (key == null || digest.length != 32) {
     return null
   }
+  const modulus = key.modulus
+  const exponent = key.exponent
   const t = [0x00, 0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20]
   const fill = modulus.length - t.length - digest.length - 2
   if (fill < 8) {

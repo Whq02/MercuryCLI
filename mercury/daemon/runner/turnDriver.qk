@@ -8,6 +8,7 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
       return signalled
     }
     const next = nextUp()
+    queueRows()
     if (next == null) {
       const live = runnerPorts.state()
       if (live.exitCode >= 0) {
@@ -43,6 +44,15 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
   return 0
 }
 
+function queueRows() uses files, shell, screen, clock, random {
+  const record = runnerPorts.state().record
+  for (const queueOp of commandQueue.takeQueueOperations()) {
+    if (record != "") {
+      transcriptsWriter.recordQueueOperation(record, queueOp)
+    }
+  }
+}
+
 function nextUp(): runnerPorts.Queued | null uses clock {
   const words = commandQueue.queuedOperatorLines()
   const waiting = runnerPorts.state().queue
@@ -75,6 +85,7 @@ function noticed(): string[] uses files {
 function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, clock, random, secrets, memory {
   const turnId = oauthLifecycle.uuid(random.bytes(16))
   runnerPorts.flying(turnId)
+  memorySwitchTurn.declareMemorySwitchMove()
   const live = runnerPorts.state()
   const target = live.target
   if (!live.awaitingClaim && target != null && live.sessionRowFor != live.sessionId) {

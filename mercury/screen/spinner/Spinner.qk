@@ -70,36 +70,6 @@ function shimmer(message: string, base: int, accent: int, centre: int): string {
   return out
 }
 
-function activeTool(l: streamToScreen.Live): streamToScreen.Block | null {
-  for (let i = l.blocks.length - 1; i >= 0; i -= 1) {
-    const block = l.blocks[i]
-    if (block.kind == "call" && l.running.includes(block.id)) {
-      return block
-    }
-  }
-  return null
-}
-
-function lastToolKind(l: streamToScreen.Live): string {
-  for (let i = l.blocks.length - 1; i >= 0; i -= 1) {
-    const block = l.blocks[i]
-    if (block.kind == "call") {
-      switch (block.name) {
-        case "Read", "Grep", "Glob":
-          return "reading"
-        case "Write", "Edit":
-          return "editing"
-        case "Bash", "quick", "debug":
-          return "shell"
-        case "Crewmate", "CrewBoard", "ResumeCrewmate":
-          return "crew"
-      }
-      return ""
-    }
-  }
-  return ""
-}
-
 function attentionIntensity(l: streamToScreen.Live, now: int, reduced: bool): int {
   if (l.mode != "responding" || l.grewAt == 0 || now - l.grewAt < MID_STREAM_STILL_WAITING_MS) {
     return 0
@@ -128,12 +98,8 @@ door function noteStacked(epoch: int, stacked: bool) {
 
 function SpinnerWithVerb(l: streamToScreen.Live, theme: themeTheme.Theme, now: int, columns: int, inWorkCapsule: bool, reduced: bool): string[] {
   const elapsedMs = l.began == 0 ? 0 : max(0, now - l.began)
-  const active = activeTool(l)
-  let label = l.label
-  if (label == "" && active != null) {
-    label = toolViewsRegistry.toolVerbFor(active.name, toolViewsRegistry.parsed(active.text))
-  }
-  const rawMessage = label != "" ? label : spinnerVerbs.sampleSpinnerVerb(spinnerVerbs.spinnerVerbTags(l.mode, elapsedMs, lastToolKind(l)), l.began + elapsedMs / WHIMSY_ROTATE_MS)
+  const label = l.label != "" ? l.label : toolVerb.activeToolVerb(l)
+  const rawMessage = label != "" ? label : spinnerVerbs.sampleSpinnerVerb(spinnerVerbs.spinnerVerbTags(l.mode, elapsedMs, toolVerb.lastToolKind(l)), l.began + elapsedMs / WHIMSY_ROTATE_MS)
   const message = rawMessage.endsWith("\u{2026}") ? rawMessage : `${rawMessage}\u{2026}`
   const isWorkMode = l.mode != "requesting"
   const messageColor = isWorkMode ? theme.brand : theme.info

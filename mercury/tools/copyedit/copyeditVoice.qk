@@ -1,1 +1,70 @@
 type CopyeditVoicePair = { bland: string, words: string }
+
+type CopyeditVoice = { path: string, pairs: CopyeditVoicePair[], error: string }
+
+const COPYEDIT_VOICE_SHAPE = "A voice file is JSON with a \"pairs\" list, each pair holding \"bland\", a plain version of a paragraph, and one more field with your own words for it."
+
+function refused(error: string): CopyeditVoice {
+  return { path: "", pairs: [], error }
+}
+
+function readCopyeditVoice(path: string): CopyeditVoice uses files, shell {
+  const shown = filesPath.toTildePath(path)
+  let text = ""
+  try {
+    text = files.read(path)
+  } catch (e: files.NotFound) {
+    return refused(`${shown} does not exist`)
+  } catch (e: files.Denied) {
+    return refused(`${shown} cannot be read (EACCES)`)
+  }
+  let raw: json.Value = null
+  try {
+    raw = json.parse(text)
+  } catch (e: json.BadJson) {
+    const before = text.slice(0, e.at).split("\n")
+    return refused(`${shown} is not valid JSON at line ${before.length}, column ${utf8.count(before[before.length - 1]) + 1}`)
+  }
+  const pairs = wirecore.at(raw, "pairs")
+  if (pairs == null || pairs.kind != "list" || pairs.list.length == 0) {
+    return refused(`${shown} has no "pairs" list`)
+  }
+  let read: CopyeditVoicePair[] = []
+  for (let at = 0; at < pairs.list.length; at += 1) {
+    const pair = pairs.list[at]
+    let bland: string | null = null
+    let own: string[] = []
+    if (pair != null && pair.kind == "map") {
+      for (const [key, value] of pair.map) {
+        if (value == null || value.kind != "string" || value.string.trim() == "") {
+          continue
+        }
+        if (key == "bland") {
+          bland = value.string
+        } else {
+          own.push(value.string)
+        }
+      }
+    }
+    if (bland == null || own.length != 1) {
+      return refused(`pair ${at + 1} of ${shown} does not hold "bland" and one more field with your own words`)
+    }
+    read.push({ bland: (bland ?? "").trim(), words: own[0].trim() })
+  }
+  return { path, pairs: read, error: "" }
+}
+
+function copyeditVoiceOfUser(): CopyeditVoice | null uses files, shell {
+  const path = globalConfig.getGlobalConfig().copyeditVoice
+  return path == null || path == "" ? null : readCopyeditVoice(path)
+}
+
+function copyeditVoiceWords(voice: CopyeditVoice | null): string | null uses files, shell {
+  if (voice == null) {
+    return null
+  }
+  if (voice.error != "") {
+    return `The voice cannot be read: ${voice.error}. /copyedit voice <file> sets another, and /copyedit voice off clears it.`
+  }
+  return `Voice: ${filesPath.toTildePath(voice.path)}, ${voice.pairs.length} example${voice.pairs.length == 1 ? "" : "s"}.`
+}

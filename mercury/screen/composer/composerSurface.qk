@@ -1,6 +1,6 @@
 type Surface = { rows: string[], row: int, column: int }
 
-type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "rewind", rewind: RewindPicker.State } | { kind: "costThreshold", costThreshold: Select.State, cost: float } | { kind: "thinkingToggle", toggle: ThinkingToggle.State }
+type Open = { kind: "commandPalette", palette: MercuryCommandPalette.State } | { kind: "fileOpen", fileOpen: MercuryFileOpen.State } | { kind: "contentSearch", contentSearch: MercuryContentSearch.State } | { kind: "rewind", rewind: RewindPicker.State } | { kind: "costThreshold", costThreshold: Select.State, cost: float } | { kind: "thinkingToggle", toggle: ThinkingToggle.State } | { kind: "capOffer", capOffer: CapOfferCard.State } | { kind: "slotOffer", slotOffer: SlotOfferCard.State }
 
 type Pressed = { surface: Open | null, act: "none" | "insert" | "run" | "action" | "order" | "thinking", text: string }
 
@@ -82,6 +82,16 @@ function press(open: Open, key: keys.Key, facts: useComposerState.Facts, rows: i
       const state = pressed[0]
       return { surface: state == null ? null : { ...open, costThreshold: state }, act: pressed[1] == "" ? "none" : "order", text: pressed[1] }
     }
+    case "capOffer": {
+      const pressed = CapOfferCard.press(open.capOffer, key, facts.now)
+      const state = pressed.state
+      return { surface: state == null ? null : { kind: "capOffer", capOffer: state }, act: pressed.order == "" ? "none" : "order", text: pressed.order }
+    }
+    case "slotOffer": {
+      const pressed = SlotOfferCard.press(open.slotOffer, key, facts.now)
+      const state = pressed.state
+      return { surface: state == null ? null : { kind: "slotOffer", slotOffer: state }, act: pressed.order == "" ? "none" : "order", text: pressed.order }
+    }
     case "thinkingToggle": {
       const pressed = ThinkingToggle.press(open.toggle, key, facts.thinkingEnabled, facts.midConversation, rows)
       const state = pressed.state
@@ -110,7 +120,7 @@ function clicked(open: Open, index: int, facts: useComposerState.Facts): Pressed
       return inserted(MercuryFileOpen.picked(open.fileOpen, files(open.fileOpen.query.text, facts), index))
     case "contentSearch":
       return grepped(MercuryContentSearch.picked(open.contentSearch, MercuryContentSearch.held(open.contentSearch).matches, index))
-    case "rewind", "costThreshold", "thinkingToggle":
+    case "rewind", "costThreshold", "thinkingToggle", "capOffer", "slotOffer":
       return { surface: open, act: "none", text: "" }
   }
 }
@@ -146,6 +156,10 @@ function composerSurface(c: useComposerState.Composer, facts: useComposerState.F
       return RewindPicker.RewindPicker(open.rewind, columns, facts.now)
     case "costThreshold":
       return { rows: CostThresholdDialog.CostThresholdDialog(open.costThreshold, open.cost, columns, rows, facts.compact), row: -1, column: 0 }
+    case "capOffer":
+      return { rows: CapOfferCard.CapOfferCard(open.capOffer, facts.system, columns, composer.exitNotice(c, facts.now)), row: -1, column: 0 }
+    case "slotOffer":
+      return { rows: SlotOfferCard.SlotOfferCard(open.slotOffer, facts.system, columns, composer.exitNotice(c, facts.now)), row: -1, column: 0 }
     case "thinkingToggle":
       return { rows: ThinkingToggle.ThinkingToggle(open.toggle, composer.exitNotice(c, facts.now) == "" ? "" : c.exit.key, facts.system, columns), row: -1, column: 0 }
   }

@@ -1,18 +1,23 @@
 type SshTarget = { host: string, user?: string, key?: string, port?: int, pinnedHostsFile?: string, extraKnownHostsFile?: string, strictHostKey?: bool }
 
-failure NotYet { asked: string }
-
 const BOX_INSPECTION_SCRIPT = "set -eu\nexport PATH=$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.lmstudio/bin:/Applications/Ollama.app/Contents/Resources\nprintf 'OS '; uname -s\nprintf 'ARCH '; uname -m\nprintf 'HOME %s\\n' \"$HOME\"\nprintf 'UID '; id -u\ncase \"$(uname -s)\" in\nDarwin) printf 'MEMORY '; sysctl -n hw.memsize; printf 'DISPLAYS '; system_profiler SPDisplaysDataType -json | tr '\\n' ' '; printf '\\n' ;;\nLinux) awk '/MemTotal:/ {printf \"MEMORY %.0f\\n\", $2 * 1024}' /proc/meminfo ;;\nesac\nif command -v nvidia-smi >/dev/null; then nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits | sed 's/^/GPU /'; fi\nif command -v docker >/dev/null && docker info >/dev/null 2>&1; then echo DOCKER_ENGINE_PRESENT; fi\nfor pair in ollama:ollama:11434 llamacpp:llama-server:30000 lmstudio:lms:1234 vllm:vllm:8000 sglang:sglang:30000; do\nkind=$(printf %s \"$pair\" | cut -d: -f1); bin=$(printf %s \"$pair\" | cut -d: -f2); port=$(printf %s \"$pair\" | cut -d: -f3)\npath=$(command -v \"$bin\" || true)\nif test -n \"$path\"; then out=$(\"$path\" --version 2>&1 || true); version=$(printf '%s\\n' \"$out\" | grep -i -m 1 'version' || printf '%s\\n' \"$out\" | head -n 1); printf 'ENGINE %s|%s|%s|%s\\n' \"$kind\" \"$path\" \"$(printf %s \"$version\" | tr '|' '/')\" \"$port\"; fi\ndone\nfor bank in \"$HOME/mercury-model-bank\" \"$HOME/models\" /Volumes/*/mercury-model-bank /mnt/*/mercury-model-bank; do\nif test -d \"$bank\"; then printf 'BANK %s\\n' \"$bank\"; fi\ndone"
 
 const WINDOWS_BOX_INSPECTION_SCRIPT = "$ErrorActionPreference = 'Stop'\n'OS windows'\n'ARCH ' + $env:PROCESSOR_ARCHITECTURE\n'HOME ' + $HOME\n'MEMORY ' + (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory\nif (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { & nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits | ForEach-Object { 'GPU ' + $_ } } else { Get-CimInstance Win32_VideoController | ForEach-Object { 'GPU ' + $_.Name + ', ' + ([double]$_.AdapterRAM / 1MB) } }\nforeach ($row in @(@('ollama','ollama',11434),@('llamacpp','llama-server',30000),@('lmstudio','lms',1234),@('vllm','vllm',8000),@('sglang','sglang',30000))) {\n$cmd = Get-Command $row[1] -ErrorAction SilentlyContinue\nif ($cmd) { $ErrorActionPreference = 'Continue'; $lines = @(& $cmd.Source --version 2>&1 | ForEach-Object { \"$_\" }); $ErrorActionPreference = 'Stop'; $version = @(@($lines | Where-Object { $_ -match 'version' }) + $lines) | Select-Object -First 1; 'ENGINE ' + $row[0] + '|' + $cmd.Source + '|' + (\"$version\" -replace '\\\\|','/') + '|' + $row[2] }\n}\nforeach ($path in @((Join-Path $HOME 'mercury-model-bank'),(Join-Path $HOME 'models'))) { if (Test-Path -LiteralPath $path -PathType Container) { 'BANK ' + $path } }"
 
 type BoxInspected = { ok: bool, text: string, said: string }
 
-function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInspected uses files, shell fails NotYet {
+function inspectBoxMachine(target: SshTarget | null, os: string | null): BoxInspected uses files, shell {
+  const windows = os == "windows" || (target == null && files.system() == "windows")
   if (target != null) {
-    fail NotYet { asked: `the ssh arguments for ${target.host} (hosting/ssh sshArguments)` }
+    const args = sshArguments(target) catch (e: hostStore.HostFailed) {
+      return { ok: false, text: "", said: e.message }
+    }
+    const remote = windows ? `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${installPath.encodedPowerShell(WINDOWS_BOX_INSPECTION_SCRIPT)}` : `/bin/sh -c ${boxExecution.shQuote(BOX_INSPECTION_SCRIPT)}`
+    const said = hostRun("ssh", [...args, remote], 60000, null) catch (e: hostStore.HostFailed) {
+      return { ok: false, text: "", said: e.message }
+    }
+    return { ok: true, text: said, said: "" }
   }
-  const windows = os == "windows" || files.system() == "windows"
   let env = subprocessEnv.subprocessEnv(false)
   let line = ""
   if (windows) {
@@ -76,4 +81,327 @@ function ensureHostKey(): HostKey uses files, shell fails hostStore.HostFailed {
     fail hostStore.HostFailed { message: "Could not read the host SSH public key." }
   }
   return { path, publicKey }
+}
+
+const SSH_SAID_NOTHING = "the connection to the machine was lost, and ssh gave no reason"
+const NO_WINDOWS_OPENSSH = "Mercury runs Windows' own OpenSSH Client for this, and this computer has none: add the OpenSSH Client under Optional features in Settings, or in an administrator PowerShell with Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0, then start again."
+const OPENSSH_PROGRAMS = ["ssh", "ssh-keygen", "scp"]
+const RUN_TIMEOUT_MS = 30000
+const OUTPUT_CHARS = 12000
+const SSH_HOST = regex.compile("^[a-zA-Z0-9][a-zA-Z0-9.:%_-]*$", "")
+const SSH_USER = regex.compile("^[a-zA-Z0-9_][a-zA-Z0-9_-]*$", "")
+const SSH_ALIAS = regex.compile("^[a-zA-Z0-9][a-zA-Z0-9._-]*$", "")
+const SSH_CONFIG_HOST = regex.compile("^\\s*Host\\s+([^#\\n]+)", "i")
+
+type SshGpu = { name: string, memory: int }
+
+type SshHardware = { gpus: SshGpu[], docker: bool, facts: string | null }
+
+let openSshFolders: Map<string, string> = new Map()
+
+door function openSshFolderOf(key: string): string | null {
+  return openSshFolders.get(key)
+}
+
+door function keepOpenSshFolder(key: string, folder: string) {
+  openSshFolders.set(key, folder)
+}
+
+function windowsOpenSshFolder(): string | null uses files, shell {
+  const root = (shell.env("SystemRoot") ?? "").trim()
+  const path = shell.env("PATH") ?? ""
+  const key = `${root}\u{0}${path}`
+  const known = openSshFolderOf(key)
+  if (known != null) {
+    return known == "" ? null : known
+  }
+  let folders: string[] = root == "" ? [] : [paths.join("windows", paths.join("windows", root, "System32"), "OpenSSH")]
+  for (const part of path.split(";")) {
+    if (part != "") {
+      folders.push(part)
+    }
+  }
+  for (const folder of folders) {
+    const ssh = paths.join("windows", folder, "ssh.exe")
+    files.stat(ssh) catch {
+      continue
+    }
+    const said = shell.run([ssh, "-V"], { timeout: 10000 }) catch {
+      continue
+    }
+    if (`${said.stderr}${said.stdout}`.includes("OpenSSH_for_Windows")) {
+      keepOpenSshFolder(key, folder)
+      return folder
+    }
+  }
+  keepOpenSshFolder(key, "")
+  return null
+}
+
+function sshProgram(name: string): string uses files, shell fails hostStore.HostFailed {
+  if (files.system() != "windows" || !OPENSSH_PROGRAMS.includes(name)) {
+    return name
+  }
+  const folder = windowsOpenSshFolder()
+  if (folder == null) {
+    fail hostStore.HostFailed { message: NO_WINDOWS_OPENSSH }
+  }
+  return paths.join("windows", folder, `${name}.exe`)
+}
+
+function sshSaidNothing(command: string, code: int, said: string): bool {
+  return command == "ssh" && code == 255 && said.trim() == ""
+}
+
+function xmlText(text: string): string {
+  let out = text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", "\"").replaceAll("&apos;", "'").replaceAll("&amp;", "&")
+  let at = out.indexOf("_x")
+  while (at >= 0 && at + 7 <= out.length) {
+    const hex = out.slice(at + 2, at + 6)
+    const code = out[at + 6] == "_" && hex.split("").every(c => (c >= "0" && c <= "9") || (c >= "a" && c <= "f") || (c >= "A" && c <= "F")) ? int(`0x${hex}`) : null
+    if (code != null) {
+      out = `${out.slice(0, at)}${String.fromCharCode(code)}${out.slice(at + 7)}`
+    }
+    at = out.indexOf("_x", at + 1)
+  }
+  return out
+}
+
+function errorRecords(objs: string): string {
+  let lines: string[] = []
+  let at = objs.indexOf("<S S=\"Error\">")
+  while (at >= 0) {
+    const start = at + 13
+    const end = objs.indexOf("</S>", start)
+    if (end < 0) {
+      break
+    }
+    let line = xmlText(objs.slice(start, end))
+    if (line.endsWith("\n")) {
+      line = line.slice(0, line.length - 1)
+    }
+    if (line.endsWith("\r")) {
+      line = line.slice(0, line.length - 1)
+    }
+    lines.push(line)
+    at = objs.indexOf("<S S=\"Error\">", end)
+  }
+  let said: string[] = []
+  let record = ""
+  for (const line of [...lines, ""]) {
+    if (line.trim() == "") {
+      if (record.trim() != "") {
+        said.push(record.trim())
+      }
+      record = ""
+    } else if (!(line.startsWith(" ") || line.startsWith("\t") || line.startsWith("+") || (line.startsWith("At ") && line.includes(" char:")))) {
+      record += line
+    }
+  }
+  return said.length > 0 ? `\n${said.join("\n")}` : ""
+}
+
+function powershellErrorWords(output: string): string {
+  let out = output
+  let at = out.indexOf("#< CLIXML")
+  while (at >= 0) {
+    const open = out.indexOf("<Objs", at)
+    const close = open < 0 ? -1 : out.indexOf("</Objs>", open)
+    if (close < 0) {
+      break
+    }
+    const words = errorRecords(out.slice(open, close + 7))
+    out = `${out.slice(0, at)}${words}${out.slice(close + 7)}`
+    at = out.indexOf("#< CLIXML", at + words.length)
+  }
+  return out
+}
+
+function tail(text: string, chars: int): string {
+  return text.length > chars ? text.slice(text.length - chars) : text
+}
+
+function childEnv(command: string, given: Map<string, string> | null): Map<string, string> uses files, shell {
+  let env = subprocessEnv.subprocessEnv(false)
+  if (given != null) {
+    for (const key of given.keys()) {
+      env.set(key, given.get(key) ?? "")
+    }
+  }
+  if (command == "powershell.exe") {
+    for (const key of env.keys()) {
+      if (key.toUpperCase() == "PSMODULEPATH") {
+        env.delete(key)
+      }
+    }
+  }
+  return env
+}
+
+function exited(command: string, code: int, stdout: string, stderr: string, outputChars: int): string fails hostStore.HostFailed {
+  if (code != 0) {
+    const output = tail(`${stdout}${stderr}`, outputChars)
+    fail hostStore.HostFailed { message: `${command} exited ${code}. ${sshSaidNothing(command, code, output) ? SSH_SAID_NOTHING : tail(powershellErrorWords(output), 2000)}` }
+  }
+  return tail(stdout, outputChars)
+}
+
+function hostRun(command: string, args: string[], timeoutMs: int, env: Map<string, string> | null): string uses files, shell fails hostStore.HostFailed {
+  const program = sshProgram(command)
+  const ran = shell.run([program, ...args], { timeout: timeoutMs, env: childEnv(command, env) }) catch {
+    shell.NotStarted => fail hostStore.HostFailed { message: `${command} could not start.` }
+    e => fail hostStore.HostFailed { message: `${command} timed out. ` }
+  }
+  return exited(command, ran.code, ran.stdout, ran.stderr, OUTPUT_CHARS)
+}
+
+function hostStart(command: string, args: string[], env: Map<string, string> | null): int uses files, shell fails hostStore.HostFailed {
+  const program = sshProgram(command)
+  const child = shell.start([program, ...args], { env: childEnv(command, env) }) catch {
+    fail hostStore.HostFailed { message: `${command} could not start.` }
+  }
+  return child
+}
+
+function hostWrite(child: int, text: string): bool uses shell {
+  shell.write(child, text) catch {
+    return false
+  }
+  return true
+}
+
+function hostFinish(command: string, child: int, timeoutMs: int, outputChars: int): string uses shell fails hostStore.HostFailed {
+  const done = shell.wait(child, timeoutMs) catch {
+    fail hostStore.HostFailed { message: `${command} lost its output.` }
+  }
+  if (done == null) {
+    shell.stop(child)
+    fail hostStore.HostFailed { message: `${command} timed out. ` }
+  }
+  return exited(command, done.code, done.stdout, done.stderr, outputChars)
+}
+
+function hostRunInput(command: string, args: string[], input: string, timeoutMs: int, outputChars: int): string uses files, shell fails hostStore.HostFailed {
+  const child = hostStart(command, args, null)
+  hostWrite(child, input)
+  return hostFinish(command, child, timeoutMs, outputChars)
+}
+
+function quoteSshPath(value: string): string {
+  return value.includes(" ") || value.includes("\t") || value.includes("\"") || value.includes("'") ? `"${value.replaceAll("\\", "\\\\").replaceAll("\"", "\\\"")}"` : value
+}
+
+function sshArguments(target: SshTarget): string[] uses files, shell fails hostStore.HostFailed {
+  const user = target.user ?? ""
+  if (!regex.test(SSH_HOST, target.host) || (user != "" && !regex.test(SSH_USER, user))) {
+    fail hostStore.HostFailed { message: "Give a host or SSH config alias, and a separate user; not a command or URL." }
+  }
+  const port = target.port
+  if (port != null && (port < 1 || port > 65535)) {
+    fail hostStore.HostFailed { message: "SSH port must be 1\u{2013}65535." }
+  }
+  const pinned = target.pinnedHostsFile
+  const knownHosts = pinned ?? hostStore.joined(hostStore.hostDirectory(), "known_hosts")
+  const userKnownHosts = pinned != null ? quoteSshPath(knownHosts) : `${quoteSshPath(knownHosts)} ${quoteSshPath(target.extraKnownHostsFile ?? "~/.ssh/known_hosts")}`
+  let args = ["-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=10", "-o", `StrictHostKeyChecking=${pinned != null || target.strictHostKey == true ? "yes" : "accept-new"}`, "-o", `UserKnownHostsFile=${userKnownHosts}`]
+  const key = target.key
+  if (key != null && key != "") {
+    args = [...args, "-i", key]
+  }
+  if (port != null) {
+    args = [...args, "-p", `${port}`]
+  }
+  if (user != "") {
+    args = [...args, "-l", user]
+  }
+  return [...args, target.host]
+}
+
+function scpArguments(target: SshTarget): string[] uses files, shell fails hostStore.HostFailed {
+  const args = sshArguments({ ...target, user: null })
+  return args.slice(0, args.length - 1).map(arg => arg == "-p" ? "-P" : arg)
+}
+
+function pinPodSshTarget(id: string, target: SshTarget, command: string) : SshTarget uses files, shell fails hostStore.HostFailed {
+  const pinnedHostsFile = target.pinnedHostsFile ?? hostStore.podKnownHostsFile(id)
+  const held = files.read(pinnedHostsFile) catch {
+    ""
+  }
+  if (held == "") {
+    files.write(pinnedHostsFile, "") catch {
+    }
+    files.chmod(pinnedHostsFile, 0o600) catch {
+    }
+  }
+  const pinned: SshTarget = { ...target, pinnedHostsFile }
+  const args = sshArguments(pinned).map(arg => held == "" && arg == "StrictHostKeyChecking=yes" ? "StrictHostKeyChecking=accept-new" : arg)
+  hostRun("ssh", [...args, command], RUN_TIMEOUT_MS, null)
+  return pinned
+}
+
+function sshAliases(): string[] uses files, shell {
+  const config = files.read(paths.join(filesPath.style(), paths.join(filesPath.style(), filesPath.homedir(), ".ssh"), "config")) catch {
+    return []
+  }
+  let names: string[] = []
+  for (const line of config.split("\n")) {
+    const found = regex.find(SSH_CONFIG_HOST, line, 0)
+    if (found == null) {
+      continue
+    }
+    for (const name of (regex.group(found, line, 1) ?? "").trim().split(" ")) {
+      if (name != "" && regex.test(SSH_ALIAS, name)) {
+        names.push(name)
+      }
+    }
+  }
+  return names
+}
+
+function localKeyPath(value: string): string | null uses files, shell fails hostStore.HostFailed {
+  if (value.trim() == "") {
+    return null
+  }
+  const path = value.startsWith("~/") || value.startsWith("~\\") ? paths.join(filesPath.style(), filesPath.homedir(), value.slice(2)) : paths.isAbsolute(filesPath.style(), value) ? value : paths.join(filesPath.style(), processState.getOriginalCwd(), value)
+  files.stat(path) catch {
+    fail hostStore.HostFailed { message: `SSH key not found: ${path}` }
+  }
+  return path
+}
+
+function gpuLines(output: string, prefix: string): SshGpu[] {
+  let gpus: SshGpu[] = []
+  for (const raw of output.split("\n")) {
+    const line = prefix == "" ? raw : raw.startsWith(prefix) ? raw.slice(prefix.length) : ""
+    const comma = line.lastIndexOf(",")
+    if (comma <= 0) {
+      continue
+    }
+    const memory = float(line.slice(comma + 1).trim())
+    const name = line.slice(0, comma).trim()
+    if (memory != null && name != "" && line.slice(comma + 1).trim().split("").every(c => (c >= "0" && c <= "9") || c == ".")) {
+      gpus.push({ name, memory: Math.ceil(memory / 1024.0) })
+    }
+  }
+  return gpus
+}
+
+function inspectSsh(target: SshTarget, boxOs: string | null): SshHardware uses files, shell fails hostStore.HostFailed {
+  if (boxOs != null) {
+    const inspected = inspectBoxMachine(target, boxOs)
+    if (!inspected.ok) {
+      fail hostStore.HostFailed { message: inspected.said }
+    }
+    return { facts: inspected.text, gpus: gpuLines(inspected.text, "GPU "), docker: inspected.text.includes("DOCKER_ENGINE_PRESENT") }
+  }
+  const output = hostRun("ssh", [...sshArguments(target), "nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits && if command -v docker >/dev/null && docker info >/dev/null 2>&1; then echo DOCKER_ENGINE_PRESENT; fi"], RUN_TIMEOUT_MS, null)
+  const gpus = gpuLines(output, "")
+  if (gpus.length == 0) {
+    fail hostStore.HostFailed { message: "nvidia-smi did not report a GPU. Check the SSH user and NVIDIA driver." }
+  }
+  return { gpus, docker: output.includes("DOCKER_ENGINE_PRESENT"), facts: null }
+}
+
+function fitsSsh(recipe: recipes.HostRecipe, gpus: SshGpu[]): bool {
+  return gpus.filter(gpu => recipes.recipeFits(recipe, gpu.name, gpu.memory * 1.0, recipe.count, 1)).length >= recipe.count
 }

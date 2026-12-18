@@ -1318,14 +1318,40 @@ function answered(ok: int): int {
   return (ok & 0xffffffff) == 0 ? linux(syscall(GET_LAST_ERROR, 0, 0, 0, 0, 0, 0) & 0xffffffff) : 0
 }
 
-function openNew(h: int, path: int): int {
+function openNew(h: int, path: int, bits: int): int {
   const name = widen(h, path)
-  const fd = name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 0x40000000, 0, 0, 1, 0x80))
+  const guard = (bits & 0x3f) == 0 ? owned(h) : 0
+  if ((bits & 0x3f) == 0 && guard == 0) {
+    return -13
+  }
+  const fd = name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 0x40000000, 0, guard, 1, 0x80))
+  if (guard != 0) {
+    rt_heap.free(h, guard)
+  }
   return fd == -80 || fd == -183 ? -17 : fd
 }
 
+function owned(h: int): int {
+  const cell = rt_heap.alloc(h, 232)
+  if ((syscall(QUERY_TOKEN, -4, 1, cell + 128, 96, cell + 224, 0) & 0xffffffff) != 0) {
+    return rt_heap.freed(h, cell, 0)
+  }
+  const sid = load(cell + 128)
+  const size = 8 + 4 * load8(sid + 1)
+  store(cell, 24)
+  store(cell + 8, cell + 24)
+  store(cell + 16, 0)
+  store(cell + 24, 0x90040001)
+  store(cell + 32, 0)
+  store(cell + 40, 20 | 2 << 32 | (16 + size) << 48)
+  store(cell + 48, 1 | (8 + size) << 48)
+  store(cell + 56, 0x1f01ff)
+  rt_bytes.copy(cell + 60, sid, size)
+  return cell
+}
+
 function fresh(h: int): int {
-  return 0
+  return 0x1b6
 }
 
 function spare(h: int, path: int): int {
@@ -1378,10 +1404,10 @@ function permission(h: int, path: int): int {
   }
   const fd = moved(syscall(CREATE_WIDE_FILE, name, 2, 7, 0, 3, 0x80))
   if (fd < 0) {
-    return fd == -2 ? 0 : fd
+    return fd == -2 ? fresh(h) : fd
   }
   close(fd)
-  return 0
+  return fresh(h)
 }
 
 function stat(h: int, path: int): int {
@@ -1737,9 +1763,14 @@ function guardian(h: int, told: int) {
   syscall(EXIT_PROCESS, 0, 0, 0, 0, 0, 0)
 }
 
+const EVENT = 1 << 40
+
 function arrived(h: int, cell: int, fd: int, ms: int): int {
   if (fd == 0) {
     return awaited(h, ms)
+  }
+  if ((fd & EVENT) != 0) {
+    return (syscall(WAIT, fd - EVENT, ms, 0, 0, 0, 0) & 0xffffffff) == 0 ? 1 : 0
   }
   store(cell, 1)
   store(cell + 8, fd)
@@ -2186,6 +2217,10 @@ function watchRead(h: int, state: int, limit: int): int {
   const packed = rt_text.from(h, load(state + 72), load(state + 80))
   store(state + 80, 0)
   return packed
+}
+
+function watchWait(state: int): int {
+  return load(state + 80) != 0 || load(state + 64) == 0 ? -1 : load(state + 16) | EVENT
 }
 
 function watchClose(h: int, state: int): int {

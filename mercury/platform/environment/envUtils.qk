@@ -15,20 +15,16 @@ function isEnvDefinedFalsy(v: string | null): bool {
 }
 
 function getMercuryHome(): string | null uses files, shell {
-  const named = flagRegistry.flagEnv("MERCURY_CONFIG_DIR") ?? ""
-  const home = flagRegistry.flagEnv("MERCURY_HOME") ?? ""
-  if (named != "") {
-    return named
-  }
-  if (home != "") {
-    return home
-  }
-  const user = filesPath.homedir()
-  return user == "" ? null : paths.join(gitRoot.style(), user, ".mercury")
+  return settings.home()
 }
 
-function defaultMercuryHome(): string uses files, shell {
-  return paths.join(filesPath.style(), filesPath.homedir(), ".mercury")
+function homesGuarded(): string[] uses files, shell {
+  const user = filesPath.homedir()
+  return [settings.home() ?? "", user == "" ? "" : paths.join(filesPath.style(), user, ".mercury")].filter(home => home != "")
+}
+
+function guardedHomeNames(): string[] uses files, shell {
+  return homesGuarded().map(home => paths.basename("posix", home.split("\\").join("/")))
 }
 
 let authScope = ""

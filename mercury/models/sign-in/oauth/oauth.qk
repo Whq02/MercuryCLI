@@ -14,6 +14,8 @@ type AnthropicClientContract = { presented: string, asOf: string, source: client
 const SUBSCRIPTION_OAUTH_SCOPES = ["user:profile", "user:inference", "user:sessions:claude_code", "user:mcp_servers", "user:file_upload"]
 
 const INFERENCE_SCOPE = "user:inference"
+const PROFILE_SCOPE = "user:profile"
+const ROLES_URL = "https://api.anthropic.com/api/oauth/claude_cli/roles"
 const OAUTH_BETA_HEADER = "oauth-2025-04-20"
 
 function describeAnthropicClientContract(): AnthropicClientContract uses files, shell {

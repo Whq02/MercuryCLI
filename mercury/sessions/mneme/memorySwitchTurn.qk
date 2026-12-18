@@ -1,0 +1,14 @@
+let lastTurnOn: bool | null = null
+
+door function switched(on: bool): bool {
+  const moved = lastTurnOn != null && lastTurnOn != on
+  lastTurnOn = on
+  return moved
+}
+
+function declareMemorySwitchMove() uses files, shell, clock, random, screen {
+  const on = mnemePaths.isMnemeEnabled()
+  if (switched(on)) {
+    toolEconomy.declareRosterChange(resolveOwner.processMainOwner(), `memory was turned ${on ? "on" : "off"}`)
+  }
+}

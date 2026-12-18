@@ -344,6 +344,7 @@ src/integrations/media/catalogue.ts -> mercury/integrations/media/mediaCatalogue
 src/integrations/media/generation.ts -> mercury/integrations/media/mediaGeneration.qk (NotYet inside: generateMediaTestImage waits for the media engine; no Workflow line, comfyui is not in this port)
 src/integrations/media/pipeline.ts -> mercury/integrations/media/mediaPipeline.qk (pipeline_import_workflow and pipeline_export_workflow are comfyui and not in this port)
 src/integrations/media/host.ts -> mercury/integrations/media/mediaHost.qk (NotYet inside: the host's snapshot, defaults, setup and activity wait for the media engine's own remote server in Quicksilver)
+src/integrations/media/setup.ts -> mercury/integrations/media/mediaSetup.qk (runs quicksilver media-setup, the engine's setup in Quicksilver, where today's runs node setup.js; a stop is a flag the caller sets, where today's takes an AbortSignal)
 src/integrations/antigravity/agyBinary.ts -> mercury/integrations/antigravity/agyBinary.qk
 src/integrations/antigravity/agyFailures.ts -> mercury/integrations/antigravity/agyFailures.qk (liftAgySuspensionAtStart takes whether this process wrote MERCURY_ENTRYPOINT itself; the suspension record lives under ~/.quicksilver)
 src/integrations/antigravity/agyFailures.ts -> mercury/integrations/antigravity/agyFailures.qk (NotYet inside: noteAgyFailure waits for platform/substrate/pidLock; liftAgySuspensionAtStart takes whether this process wrote MERCURY_ENTRYPOINT itself; the suspension record lives under ~/.quicksilver)
@@ -351,7 +352,7 @@ src/integrations/desktop/desktopClaim.ts -> mercury/integrations/desktop/desktop
 src/integrations/extensions/boot.ts -> mercury/integrations/extensions/extensionBoot.qk (no retired plugins folder to remove: ours never kept one; the pending flag waits for its reader, screen/extensions; the keybinding layer is read where bindings are assembled)
 src/integrations/extensions/reload.ts -> mercury/integrations/extensions/extensionReload.qk (commands, skills, hooks and language servers are read from the published set, so no cache is cleared for them; a reload asked while another runs is not queued behind it)
 src/integrations/extensions/load/optionSchema.ts -> mercury/integrations/extensions/extensionOptions.qk (folded)
-src/integrations/desktop/screenshotRetention.ts -> mercury/integrations/desktop/screenshotRetention.qk (NotYet inside: retiring older screenshots waits for engine/message-shapes/wireEdits and the cache clock)
+src/integrations/desktop/screenshotRetention.ts -> mercury/integrations/desktop/screenshotRetention.qk
 src/integrations/skills/kitGovernance.ts -> mercury/integrations/skills/kitGovernance.qk
 src/integrations/mcp/kitDial.ts -> mercury/integrations/mcp/kitDial.qk (dropMcpServerFromAppState is mcpClient's: a server dialled off is kept as disabled and its tools, prompts and resources go with it)
 src/integrations/mcp/kitCompletion.ts -> mercury/integrations/mcp/kitCompletion.qk
@@ -363,7 +364,23 @@ src/integrations/mcp/client/fetch.ts -> mercury/integrations/mcp/mcpHttp.qk (fol
 src/integrations/acp/server/replay.ts -> mercury/integrations/acp/server/replay.qk (the transcript is read and its line elected here, as loadTranscriptFile and sessionLineOf)
 src/integrations/acp/acpLoginScreen.tsx -> mercury/integrations/acp/acpLoginScreen.qk (the sign-in is the logins screen the first run shows, closed at the first sign-in)
 src/integrations/desktop/nativeDriver.ts -> mercury/integrations/desktop/nativeDriver.qk (the native pack is Quicksilver itself: each driver call runs `quicksilver desktop-host` once, as today's capture and tree children do, with macOS through the system door and Linux speaking X11 itself; the Windows driver is not built yet, so Computer stays off there)
+src/integrations/desktop/nativeDriver.ts -> mercury/integrations/desktop/nativeDriver.qk (the native pack is Quicksilver itself: each driver call runs `quicksilver desktop-host` once, as today's capture and tree children do, with macOS through the system door, Linux speaking X11 itself, and Windows through the system door (user32, gdi32 and UI Automation), written from the docs and built, never run)
 src/integrations/desktop/companionWire.ts -> mercury/integrations/desktop/companionWire.qk (companionWire.json's version, limits and messages are written in it)
 src/integrations/desktop/companionData.ts -> mercury/integrations/desktop/companionData.qk
 src/integrations/desktop/companionScreen.ts -> mercury/integrations/desktop/companionScreen.qk
 src/integrations/desktop/companionHost.ts -> mercury/integrations/desktop/companionHost.qk (the chat pumps it between frames: companionPump reads the bar's lines and settles the receipts; the bar itself, today's native/companion, is not drawn yet, so the driver offers no companion and the host is never started)
+src/integrations/voice/wav.ts -> mercury/integrations/voice/wav.qk (a take's PCM is a byte string)
+src/integrations/voice/whisperModels.ts -> mercury/integrations/voice/whisperModels.qk (vendor/whisper-models.lock.json's rows folded in as a typed list; models go under ~/.quicksilver/models/whisper)
+src/integrations/voice/transcriberEngine.ts -> mercury/integrations/voice/transcriberEngine.qk (NotYet inside: the on-device speech engine; today's runs whisper.cpp from its native pack, ours has none, so the transcriber reads as absent with today's no-pack words)
+src/integrations/voice/transcribe.ts -> mercury/integrations/voice/transcribe.qk (a phrase stream keeps the take's PCM and decodes it at its end; the models' unload at exit comes with the engine)
+src/integrations/voice/clip.ts -> mercury/integrations/voice/clip.qk (a phone's clip is decoded in this process, in a job of its own, where today's starts a node worker; VOICE_CLIP_BYTES written out, 44 + 120 s of 16 kHz 16-bit)
+src/integrations/extension-services/bank.ts -> mercury/integrations/extension-services/bank.qk (bank.register stops before the folder's check with a NotYet naming models/hosting/bank.ts verifyBank; a refused request is told in plain words, not zod's issue list)
+src/integrations/extension-services/complete.ts -> mercury/integrations/extension-services/complete.qk
+src/integrations/extension-services/compute.ts -> mercury/integrations/extension-services/compute.qk (vast's client is the hosting vendors' NotYet)
+src/integrations/voice/capture.ts -> mercury/integrations/voice/capture.qk (sox, arecord and ffmpeg on PATH on all three systems; the vendored backend, today's voice pack, is absent from this build, as a release without the pack, so its stream-error counts read clean; the five-minute bound is read by the take's own watch)
+src/integrations/voice/voiceSession.ts -> mercury/integrations/voice/voiceSession.qk (the snapshot is read by the screen as it paints, where today's publishes to listeners; a transcript lands through takeLanded/landedWords for the composer to append, today's pendingInput.append)
+src/integrations/voice/holdToTalk.ts -> mercury/integrations/voice/holdToTalk.qk (the timers are deadlines read by tick(now) from the window's loop; the editor's splices are edits the composer takes with takeEdits)
+src/integrations/voice/fileTranscript.ts -> mercury/integrations/voice/fileTranscript.qk (ffmpeg started as a list, its PCM read in 30 s windows as it comes; ffmpeg.ts's spawnFfmpeg and ffmpegInstallCommand folded here)
+src/integrations/event-hooks/runnerRegistry.ts -> mercury/integrations/event-hooks/runnerRegistry.qk (the run and end shapes; the register seam is not needed: hookFire calls the runners)
+src/integrations/event-hook-runners/registerRunners.ts -> not needed: a seam that breaks a JavaScript import cycle
+src/integrations/event-hook-runners/questionRunner.ts -> mercury/integrations/event-hook-runners/questionRunner.qk (a reply that is not JSON is told in ours' words, not V8's parse message; the call runs as a kept job its deadline leaves behind)

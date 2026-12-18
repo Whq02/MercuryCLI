@@ -1,6 +1,6 @@
 type Intent = { kind: "update", labels: string[] | null, text: string | null } | { kind: "answer", labels: string[], multi: bool, text: string | null, advance: bool } | { kind: "tabNext" } | { kind: "tabPrevious" } | { kind: "cancel" } | { kind: "discuss" } | { kind: "textFocus", on: bool } | { kind: "editor", text: string }
 
-type Ctx = { question: interviewContracts.InterviewQuestion, questions: interviewContracts.InterviewQuestion[], index: int, answers: Map<string, string>, state: questionState.QuestionState, hideSubmitTab: bool, contentHeight: int, contentWidth: int, apollo: bool, inTextInput: bool, editor: string, columns: int, rows: int }
+type Ctx = { question: interviewContracts.InterviewQuestion, questions: interviewContracts.InterviewQuestion[], index: int, answers: Map<string, string>, state: questionState.QuestionState, hideSubmitTab: bool, contentHeight: int, contentWidth: int, inTextInput: bool, editor: string, columns: int, rows: int }
 
 type State = { key: string, footer: bool, other: bool, submitFocused: bool, emptyOtherHint: bool, wasSubmitFocused: bool, single: Select.State, multi: SelectMulti.State, preview: PreviewQuestionView.State }
 

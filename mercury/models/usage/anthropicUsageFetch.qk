@@ -20,7 +20,7 @@ function ask(path: string, token: string): fetchDeadline.Answered uses network {
   }, "")
 }
 
-door function signed(path: string, now: int): Fetched uses network, secrets {
+door function signed(path: string, now: int): Fetched uses network, secrets, files, shell, clock {
   const token = oauthLifecycle.accessToken() catch {
     return { kind: "token", status: 0, body: "", detail: "sign-in token missing", refresh: "refused" }
   }
@@ -48,10 +48,10 @@ door function signed(path: string, now: int): Fetched uses network, secrets {
   return { kind: "network", status: 0, body: "", detail: answered.error, refresh }
 }
 
-function fetchUtilization(now: int): Fetched uses network, secrets {
+function fetchUtilization(now: int): Fetched uses network, secrets, files, shell, clock {
   return signed("/api/oauth/usage", now)
 }
 
-function fetchProfile(now: int): Fetched uses network, secrets {
+function fetchProfile(now: int): Fetched uses network, secrets, files, shell, clock {
   return signed("/api/oauth/profile", now)
 }

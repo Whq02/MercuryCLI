@@ -20,7 +20,7 @@ function sourceOf(subscription: bool, typed: bool): openaiCatalogue.OpenaiAccoun
   return { kind: "api-key", label: `OpenAI API key (${!typed && keyInEnvironment() ? "env" : "stored"})` }
 }
 
-function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscription: bool, typed: bool, now: int): PreparedOpenaiTurn uses files, shell, network, secrets {
+function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscription: bool, typed: bool, now: int): PreparedOpenaiTurn uses files, shell, network, secrets, clock, random {
   const account = sourceOf(subscription, typed)
   qualificationStore.load(now)
   const qualification = qualify.qualifyRequestedModel(target.model, account, now)
@@ -32,10 +32,12 @@ function prepareOpenaiTurn(target: route.Target, request: dialog.Request, subscr
     return { refusal: "", target: { ...target, variant: "" }, request: { ...request, effort: "" }, note: qualification.note }
   }
   const profile = openaiCatalogue.resolveGptReasoningProfile(request.effort, candidate.live)
+  const retired = screenshotRetention.retireOlderScreenshots(request.history, resolveOwner.processOwnerForLane(request.seat ?? null), null)
+  const history = retired.firstEdited == -1 ? retired.turns : thinkingBinding.stripThinkingFromIndex(retired.turns, retired.firstEdited)
   return {
     refusal: "",
     target: { ...target, model: qualification.modelId, variant: servedWords(candidate.live) },
-    request: { ...request, model: qualification.modelId, effort: profile.wireEffort ?? "", effortAsked: request.effort },
+    request: { ...request, history, model: qualification.modelId, effort: profile.wireEffort ?? "", effortAsked: request.effort },
     note: ""
   }
 }

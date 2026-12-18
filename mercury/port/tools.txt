@@ -648,6 +648,10 @@ src/tools/write/rowRewind.ts -> mercury/tools/write/rowRewind.qk
 src/tools/glob/call.ts -> mercury/tools/glob/globCall.qk
 src/tools/glob/glob.ts -> mercury/tools/glob/globSearch.qk
 src/tools/grep/call.ts -> mercury/tools/grep/grepCall.qk (output_mode "ranked" waits on rankedSearch.qk, NotYet inside)
+src/tools/copyedit/prompt.ts -> mercury/tools/copyedit/copyeditPrompt.qk
+src/tools/copyedit/prose.ts -> mercury/tools/copyedit/copyeditProse.qk
+src/tools/copyedit/check.ts -> mercury/tools/copyedit/copyeditCheck.qk
+src/tools/copyedit/voice.ts -> mercury/tools/copyedit/copyeditVoice.qk
 src/tools/tool-search/call.ts -> mercury/tools/tool-search/toolSearchCall.qk
 src/tools/tool-search/cooccurPrior.ts -> mercury/tools/tool-search/cooccurPrior.qk
 src/tools/read/readViewPage.ts -> mercury/tools/read/readViewPage.qk

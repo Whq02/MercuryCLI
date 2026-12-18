@@ -2601,6 +2601,36 @@ function mediaInvalidArguments(tool: string, issues: string): string { return `M
 function mediaToolMissing(tool: string): string { return `MCP error -32602: Tool ${tool} not found` }
 const MEDIA_UNKNOWN_DEFAULT = "Unknown model for this kind. Choose one from media_models."
 const MEDIA_GIVE_PROMPT = "Give a prompt."
+function mediaMinimaxLicense(license: string): string { return `${license} \u{b7} Separate licence required in the US, EU, UK and South Korea. Commercial use in applicable territories requires MiniMax H3 attribution; above US$20 million yearly revenue requires written authorisation. https://platform.minimax.io/h3-license` }
+const MEDIA_CHOOSE_CATALOGUE = "Choose a model from the catalogue."
+const MEDIA_ADD_LOCAL_FILES = "Add local model files to the models folder, then reopen /imagesetup."
+const MEDIA_SETUP_UNREADABLE = "Media setup returned an unreadable response."
+const MEDIA_DOWNLOAD_FAILED = "Media download failed."
+const MEDIA_NO_PAUSE_RESULT = "Download did not return a pause result. Reopen /imagesetup."
+const MEDIA_SETUP_ABORTED = "This operation was aborted"
+function mediaSetupExited(code: int): string { return code < 0 ? "Media setup exited without a result." : `Media setup exited ${code}.` }
+const MEDIA_NAME_SOURCE = "Name a local checkpoint or a model download link."
+const MEDIA_SETUP_COMMANDS = "Use pull-runtime, pull-model <model>, verify, or status."
+const MEDIA_DOWNLOAD_RUNNING = "A media download is already running. Let it finish before starting another."
+const MEDIA_SETUP_UNKNOWN_MODEL = "Unknown model. Choose an ID from media_models."
+const MEDIA_COMPONENT_MISSING = "This model has a component missing from the catalogue."
+const MEDIA_NO_VERIFIED_SOURCE = "This local model has no verified download source. Install its files yourself."
+const MEDIA_ENGINE_RUNNING = "A media engine is running. Wait for it to unload before replacing the runtime."
+function mediaNoRuntimeBinary(binary: string): string { return `The runtime archive has no ${binary} binary.` }
+const MEDIA_VARIANT_NAME = "--variant needs a runtime variant name from the catalogue."
+function mediaJoinedBytes(id: string, bytes: int, expected: int): string { return `The joined ${id} checkpoint is ${bytes} bytes; the catalogue expects ${expected}. Report this catalogue entry.` }
+function mediaSpawnFailed(command: string): string { return `spawn ${command} ENOENT` }
+function mediaBuildExited(command: string, code: int, log: string): string { return `${command} exited ${code}; ${log}` }
+function mediaUnknownControlTensor(name: string): string { return `Unknown ControlNet tensor ${name}.` }
+function mediaControlTensorTwice(name: string): string { return `Two ControlNet tensors map to ${name}.` }
+const MEDIA_CONTROL_LAYOUT = "The ControlNet layout needs the control_net component."
+function mediaUnknownLayout(layout: string): string { return `Unknown checkpoint layout ${layout}.` }
+function mediaSdxlNeeds(slot: string): string { return `The sdxl layout needs the ${slot} component.` }
+function mediaTensorTwice(name: string): string { return `Two components place a tensor at ${name}.` }
+function mediaClipGProjections(layer: string, kind: string): string { return `clip_g ${layer} lacks matching q, k and v ${kind} projections.` }
+function mediaTensorShape(name: string): string { return `Tensor ${name} does not fit its shape.` }
+function mediaComponentEnded(path: string, name: string): string { return `${path} ended before tensor ${name}.` }
+function mediaJoinPlanned(written: int, planned: int): string { return `The joined checkpoint is ${written} bytes; ${planned} were planned.` }
 function mediaSavesConfigured(tool: string, folder: string): string { return `${tool} saves into ${folder}, the outputs folder of the media configuration.` }
 function mediaSavesProject(tool: string, project: string): string { return `${tool} saves into the media folder of its cwd argument, here ${project}.` }
 const MEDIA_PIPELINE_PATH = "Use an absolute pipeline path, or supply cwd."

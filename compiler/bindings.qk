@@ -1,7 +1,7 @@
 const SPAN = 16777216
 
 function empty(): schema.Table {
-  return { symbols: new Map(), signatures: [], functions: [], initializers: [], mains: [], globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], wrote: 0, locals: [], idle: new Map(), divided: -1, escaping: new Map(), needed: [], callbacks: new Map(), forwards: new Map(), collected: new Map(), effectError: "", effectLacks: "", owed: new Map(), owedAt: new Map(), inferred: new Map(), deferred: -1, empties: [], pending: [], misfit: -1, wanted: 0, open: -1, wide: -1, floating: new Map(), kept: [], spans: [], closing: false, rescued: new Map(), lacks: "", claims: false, error: "" }
+  return { symbols: new Map(), signatures: [], functions: [], initializers: [], mains: [], globals: new Map(), fields: new Map(), reads: new Map(), labels: new Map(), spots: [], wrote: 0, locals: [], idle: new Map(), divided: -1, escaping: new Map(), needed: [], callbacks: new Map(), forwards: new Map(), collected: new Map(), effectError: "", effectLacks: "", owed: new Map(), owedAt: new Map(), gives: 0, giver: -1, inferred: new Map(), deferred: -1, empties: [], pending: [], misfit: -1, wanted: 0, open: -1, wide: -1, floating: new Map(), kept: [], spans: [], closing: false, rescued: new Map(), lacks: "", claims: false, error: "" }
 }
 
 function root(mut t: schema.Tree, mut b: schema.Table, root: int, file: int) {
@@ -185,6 +185,14 @@ function meant(t: schema.Tree, id: int): int {
   const text = t.nodes[id].text
   const folded = unit(t, text)
   return folded >= 0 && !t.spaces.has(text) && t.shadows.has(String(syntax.unit(t, t.nodes[id].tok)) + ":" + text) ? -1 : folded
+}
+
+function hidden(t: schema.Tree, receiver: int, name: string): string {
+  if (t.nodes[receiver].tag != tag.NAME || unit(t, t.nodes[receiver].text) < 0) {
+    return ""
+  }
+  const word = t.nodes[receiver].text
+  return `rename the local ${word}: it hides the file ${t.files[unit(t, word)].name}.qk here, so ${word}.${name} is read as part of the local`
 }
 
 function namespace(t: schema.Tree, word: string): string {

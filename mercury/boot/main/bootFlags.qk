@@ -11,10 +11,7 @@ function refuseResumeClashes(opts: Map<string, string[]>, runMode: bool): string
   return ""
 }
 
-function refuseModeAndBriefClashes(opts: Map<string, string[]>, runMode: bool): string {
-  if (runMode && commandLine.text(opts, "mode") == "apollo") {
-    return `${product.binaryName()} run: apollo needs a host that answers its asks \u{2014} serve the session to one over ${product.binaryName()} runner (${product.binaryName()} runner --help), or run apollo in the cockpit`
-  }
+function refuseModelAndBriefClashes(opts: Map<string, string[]>): string {
   const backup = commandLine.text(opts, "backupModel")
   if (backup != null && backup != "" && backup == commandLine.text(opts, "model")) {
     return "--backup-model cannot equal --model"

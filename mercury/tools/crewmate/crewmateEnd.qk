@@ -1,5 +1,5 @@
 function usageOfRun(history: dialog.Turn[], began: int): dialog.Usage {
-  let usage: dialog.Usage = { input: 0, output: 0, cached: 0, reasoning: 0, total: 0, written: 0 }
+  let usage = emptyUsage.EMPTY_USAGE
   for (const turn of history) {
     const spent = turn.usage
     if (turn.role == "assistant" && spent != null && (turn.at ?? 0) >= began) {
@@ -13,7 +13,7 @@ function stepsOfRun(history: dialog.Turn[], began: int): int {
   return history.filter(turn => turn.role == "assistant" && (turn.at ?? 0) >= began).length
 }
 
-function fireCrewmateEnd(name: string, agent: crew.Agent, outcome: crew.Outcome, history: dialog.Turn[], began: int, now: int) uses files, shell, clock, random, screen {
+function fireCrewmateEnd(name: string, agent: crew.Agent, outcome: crew.Outcome, history: dialog.Turn[], began: int, now: int) uses files, shell, clock, random, screen, network, secrets {
   const usage = vocabulary.usageOf(usageOfRun(history, began))
   const answer = outcome.status == "completed" ? outcome.report : ""
   const interrupted = outcome.status == "stopped"

@@ -68,6 +68,15 @@ function readToState(event: string, name: string, read: hookAnswer.ReadAnswer, b
   return hookAnswer.failedState(failedLine("answer", 0, read.text, name, event, blocks))
 }
 
+function modelEndToState(event: string, name: string, end: runnerRegistry.ModelHookEnd, timeoutMs: int, blocks: bool): hookAnswer.HookState {
+  switch (end.kind) {
+    case "answered": return readToState(event, name, hookAnswer.readAnswerObject(event, end.answer), blocks)
+    case "timed_out": return hookAnswer.failedState(failedLine("timed_out", 1, textFormat.formatTimeLimit(timeoutMs), name, event, blocks))
+    case "cancelled": return hookAnswer.failedState(failedLine("cancelled", 1, "", name, event, blocks))
+    case "failed": return hookAnswer.failedState(failedLine("spawn", 1, end.detail, name, event, blocks))
+  }
+}
+
 function prepareHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions): PreparedHooks uses files, shell, clock, random, screen {
   if (envUtils.isEnvTruthy(shell.env("MERCURY_BARE"))) {
     return { event, names: [], timeoutsS: [], matched: [], payloadJson: "", options }
@@ -118,7 +127,7 @@ function endedState(event: string, name: string, end: commandRunner.CommandHookE
   return hookAnswer.failedState(failedLine("exit", end.code, end.stderr.trim(), name, event, blocks))
 }
 
-function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell, clock, random, screen {
+function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell, clock, random, screen, network, secrets {
   const event = prepared.event
   if (prepared.matched.length == 0) {
     return nothingFired(event)
@@ -141,6 +150,11 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
       done = null
     } else if (!contract.hookKindsOf(event).includes(kind)) {
       done = outcomeOf(match, hookId, name, event, 0, hookAnswer.failedState(failedLine("spawn", 1, `${event} runs ${contract.hookKindsOf(event).join(" and ")} hooks only`, name, event, blocks)), blocks)
+    } else if (kind == "question") {
+      const timeoutMs = clockOf(match.entry, prepared.options.budgetMs)
+      const run: runnerRegistry.ModelHookRun = { text: match.entry.question ?? "", name, event, payloadJson: prepared.payloadJson, answerSchema: contract.hookAnswerJsonSchema(event), model: match.entry.model, timeoutMs, seat: prepared.options.scope.crewmateId }
+      const end = questionRunner.runQuestionHook(run)
+      done = outcomeOf(match, hookId, name, event, end.durationMs, modelEndToState(event, name, end, timeoutMs, blocks), blocks)
     } else if (kind != "run") {
       done = outcomeOf(match, hookId, name, event, 0, hookAnswer.failedState(failedLine("spawn", 1, `${kind} hooks are not built yet \u{2014} waits for integrations/event-hook-runners/${kind}Runner`, name, event, blocks)), blocks)
     } else {
@@ -171,6 +185,6 @@ function runPrepared(prepared: PreparedHooks): HookFireResult uses files, shell,
   return { event, answer: hookAnswer.foldAnswers(event, outcomes), outcomes }
 }
 
-function fireHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions): HookFireResult uses files, shell, clock, random, screen {
+function fireHooks(event: string, fields: Map<string, json.Value>, options: HookFireOptions): HookFireResult uses files, shell, clock, random, screen, network, secrets {
   return runPrepared(prepareHooks(event, fields, options))
 }

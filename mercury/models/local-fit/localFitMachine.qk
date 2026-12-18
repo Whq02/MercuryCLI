@@ -109,26 +109,22 @@ function parseRocmVramBytes(text: string | null): Card | null {
 }
 
 function probeWindowsAdapters(): WindowsAdapterProbe uses files, shell, clock {
-  try {
-    const inspected = hostSsh.inspectBoxMachine(null, "windows")
+  const inspected = hostSsh.inspectBoxMachine(null, "windows")
     if (!inspected.ok) {
-      return { state: "unreadable", name: "", totalBytes: 0 }
-    }
-    const box = hostBoxes.boxFacts({ name: "this-computer", kind: "this-computer" }, inspected.text, clock.now())
-    let best: WindowsAdapterProbe = { state: "none", name: "", totalBytes: 0 }
-    for (const gpu of box.gpus) {
-      const bytes = Math.round(gpu.memory * GIB)
-      if (!gpu.name.toLowerCase().includes("nvidia") && bytes >= ADAPTER_RAM_CEILING) {
-        return { state: "unreadable", name: "", totalBytes: 0 }
-      }
-      if (bytes > best.totalBytes) {
-        best = { state: "present", name: gpu.name, totalBytes: bytes }
-      }
-    }
-    return best
-  } catch (e: hostSsh.NotYet) {
     return { state: "unreadable", name: "", totalBytes: 0 }
   }
+  const box = hostBoxes.boxFacts({ name: "this-computer", kind: "this-computer" }, inspected.text, clock.now())
+  let best: WindowsAdapterProbe = { state: "none", name: "", totalBytes: 0 }
+  for (const gpu of box.gpus) {
+    const bytes = Math.round(gpu.memory * GIB)
+    if (!gpu.name.toLowerCase().includes("nvidia") && bytes >= ADAPTER_RAM_CEILING) {
+      return { state: "unreadable", name: "", totalBytes: 0 }
+    }
+    if (bytes > best.totalBytes) {
+      best = { state: "present", name: gpu.name, totalBytes: bytes }
+    }
+  }
+  return best
 }
 
 function discreteGpuRoomBytes(totalBytes: int, freeBytes: int, contextAllowanceBytes: int): int {

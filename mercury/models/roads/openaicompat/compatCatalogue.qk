@@ -142,7 +142,7 @@ function skipped(sources: string[], id: string): bool {
   return false
 }
 
-function readEndpoint(endpoint: compatEndpoints.CompatEndpoint, key: string | null): compatProbe.Reading uses files, shell, network, clock, random, secrets fails compatProbe.ProbeFailed {
+function readEndpoint(endpoint: compatEndpoints.CompatEndpoint, key: string | null): compatProbe.Reading uses files, shell, network, clock, random, secrets, screen fails compatProbe.ProbeFailed {
   const host = keyHostOf(endpoint)
   const signIn = host == null && (endpoint.builtIn ?? false) ? slotRoad.wiredSignIn(endpoint.name) : null
   if (signIn != null) {

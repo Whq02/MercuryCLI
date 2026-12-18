@@ -1,0 +1,52 @@
+type Headline = { words: string, warns: bool }
+
+type Waiting = { since: int, browserOpened: int }
+
+const NO_CODE_DELAY_MS = 30000
+
+const BROWSER_OPENED_WORDS = "A browser window has been opened \u{2014} finish signing in there."
+
+const BROWSER_DID_NOT_OPEN_WORDS = "The browser did not open. Press c to copy the sign-in URL and open it yourself; the code goes in the field below."
+
+const NO_CODE_ARRIVED_WORDS = "No code arrived from the browser yet. If no window opened, press c to copy the sign-in URL and open it yourself; the code goes in the field below."
+
+const MANUAL_CODE_ERROR = "That is not the full code \u{2014} copy the complete authorization code (it contains a # separator)."
+
+const EXCHANGE_RETRY_ERROR = "The token exchange failed \u{2014} try again."
+
+const SSL_HINT = "The token exchange failed on a TLS/SSL error \u{2014} a corporate proxy or TLS interception layer is likely rewriting certificates. Configure NODE_EXTRA_CA_CERTS with your organisation root certificate and retry."
+
+const TLS_WORDS = ["ssl", "certificate", "cert", "tls", "self-signed", "self signed"]
+
+let waiting: Waiting = { since: 0, browserOpened: -1 }
+
+door function waitingFrom(now: int) {
+  waiting = { since: now, browserOpened: -1 }
+}
+
+door function browserOpened(opened: bool) {
+  waiting = { ...waiting, browserOpened: opened ? 1 : 0 }
+}
+
+door function waitingNow(now: int): Headline {
+  return waitingHeadline(waiting.since > 0 && now - waiting.since >= NO_CODE_DELAY_MS, waiting.browserOpened)
+}
+
+function waitingHeadline(noCodeYet: bool, opened: int): Headline {
+  if (opened == 0) {
+    return { words: BROWSER_DID_NOT_OPEN_WORDS, warns: true }
+  }
+  if (noCodeYet) {
+    return { words: NO_CODE_ARRIVED_WORDS, warns: true }
+  }
+  return { words: BROWSER_OPENED_WORDS, warns: false }
+}
+
+function sslHint(error: string): string | null {
+  const lowered = error.toLowerCase()
+  return TLS_WORDS.some(word => lowered.includes(word)) ? SSL_HINT : null
+}
+
+function exchangeFailureMessage(error: string): string {
+  return sslHint(error) ?? (error.toLowerCase().includes("exchange") ? EXCHANGE_RETRY_ERROR : error)
+}

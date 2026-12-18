@@ -6,7 +6,7 @@ function signInSlots(signIn: signInList.SignIn, now: int | null): accountSlots.A
   const pinned = ambient != null && ambient.login != null ? ambient.envName : null
   let slots: accountSlots.AccountSlot[] = []
   if (pinned != null) {
-    slots.push({ family: "openai-compat", id: `openai-compat:${signIn.id}:env-token`, name: signIn.id, kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(shell.env(pinned)), kindLabel: `${signIn.label} \u{b7} token \u{b7} env`, identity: `${pinned} (env)`, active: true, envPinned: true, signedIn: true })
+    slots.push({ family: "openai-compat", id: `openai-compat:${signIn.id}:env-token`, name: signIn.id, kind: "api-key", keyFingerprint: credentialIdentity.credentialFingerprint(shell.env(pinned)), kindLabel: `${signIn.label} \u{b7} token \u{b7} env`, identity: `${pinned} (env)`, active: true, envPinned: true, signedIn: true, removal: { kind: "env", envVar: pinned } })
   }
   const login = stored.login
   if (stored.state != "absent" && login != null) {
@@ -22,7 +22,8 @@ function signInSlots(signIn: signInList.SignIn, now: int | null): accountSlots.A
       envPinned: false,
       signedIn: !ended,
       expired: ended ? true : null,
-      stateNote: ended ? "ended, sign in again" : pinned != null ? "shadowed \u{2014} the environment variable wins" : null
+      stateNote: ended ? "ended, sign in again" : pinned != null ? "shadowed \u{2014} the environment variable wins" : null,
+      removal: { kind: "sign-in", id: signIn.id }
     })
   }
   return slots

@@ -1,0 +1,44 @@
+type UnreachableRule = { rule: permissions.PermissionRule, shadowedBy: permissions.PermissionRule, reason: string, fix: string, shadowType: "ask" | "deny" }
+
+function isToolWide(rule: permissions.PermissionRule): bool {
+  return (rule.ruleValue.ruleContent ?? "") == ""
+}
+
+function detectUnreachableRules(context: permissions.ToolPermissionContext): UnreachableRule[] {
+  let toolWideDenyByTool: Map<string, permissions.PermissionRule> = new Map()
+  for (const rule of rules.getDenyRules(context)) {
+    if (isToolWide(rule) && !toolWideDenyByTool.has(rule.ruleValue.toolName)) {
+      toolWideDenyByTool.set(rule.ruleValue.toolName, rule)
+    }
+  }
+  let toolWideAskByTool: Map<string, permissions.PermissionRule> = new Map()
+  for (const rule of rules.getAskRules(context)) {
+    if (isToolWide(rule) && !toolWideAskByTool.has(rule.ruleValue.toolName)) {
+      toolWideAskByTool.set(rule.ruleValue.toolName, rule)
+    }
+  }
+  let findings: UnreachableRule[] = []
+  for (const rule of rules.getAllowRules(context)) {
+    if (isToolWide(rule)) {
+      continue
+    }
+    const toolName = rule.ruleValue.toolName
+    const denyShadow = toolWideDenyByTool.get(toolName)
+    const shadowedBy = denyShadow ?? toolWideAskByTool.get(toolName)
+    if (shadowedBy == null) {
+      continue
+    }
+    const shadowType: "ask" | "deny" = denyShadow != null ? "deny" : "ask"
+    const shadowingSource = rules.permissionRuleSourceDisplayString(shadowedBy.source)
+    const shadowedSource = rules.permissionRuleSourceDisplayString(rule.source)
+    const outcome = shadowType == "deny" ? "denied" : "asked about first"
+    findings.push({
+      rule,
+      shadowedBy,
+      reason: `${toolName} is always ${outcome} by a tool-wide ${shadowType} rule from ${shadowingSource}, so this allow rule can never take effect.`,
+      fix: `Remove the tool-wide ${shadowType} rule for ${toolName} from ${shadowingSource}, or remove this specific allow rule from ${shadowedSource}.`,
+      shadowType
+    })
+  }
+  return findings
+}

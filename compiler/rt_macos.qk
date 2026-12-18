@@ -77,8 +77,8 @@ function openRead(path: int): int {
   return linux(retry(5, path, 0x1000000, 0))
 }
 
-function openNew(h: int, path: int): int {
-  return linux(retry(5, path, 0x1000a01, 0x180))
+function openNew(h: int, path: int, bits: int): int {
+  return linux(retry(5, path, 0x1000a01, bits & 0x180))
 }
 
 function fresh(h: int): int {
@@ -2083,6 +2083,10 @@ function watchRead(h: int, state: int, limit: int): int {
   const packed = rt_text.from(h, load(state + 40), load(state + 48))
   store(state + 48, 0)
   return packed
+}
+
+function watchWait(state: int): int {
+  return load(state + 48) != 0 ? -1 : load(state)
 }
 
 function watchClose(h: int, state: int): int {

@@ -54,6 +54,8 @@ function produce(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     case tag.BINARY:
     case tag.TERNARY:
       emitop.value(t, b, p, id)
+    case tag.TRY_STMT:
+      emitstmt.rescued(t, b, p, id)
     case tag.INTEGER:
     case tag.BOOL_LIT:
     case tag.NONE_LIT:

@@ -769,6 +769,9 @@ function missing(t: schema.Tree, receiver: int, name: string, ty: int): string {
   const r = t.nodes[receiver].tag == tag.NAME ? t.nodes[receiver].text : form == typekey.STRING ? "s" : form == typekey.LIST ? "xs" : form == typekey.MAP ? "m" : "x"
   const instead = form == typekey.STRING ? texts(r, name) : form == typekey.LIST ? items(t, r, name, ty) : form == typekey.MAP ? keyed(r, name) : name == "toString" ? "${" + r + "}" : ""
   const head = `${t.types[ty]} has no ${name}`
+  if (bindings.hidden(t, receiver, name) != "") {
+    return `${bindings.hidden(t, receiver, name)}: ${head}`
+  }
   if (instead != "") {
     return `${head}: write ${instead}`
   }

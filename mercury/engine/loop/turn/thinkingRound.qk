@@ -1,0 +1,16 @@
+function opening(request: dialog.Request) uses files, shell, screen, network, clock, random, secrets {
+  const owner = resolveOwner.processOwnerForLane(request.seat ?? null)
+  const receipt = thinkingBinding.modelSwitchReceipt(owner, request.history, request.model)
+  if (receipt != null && thinkingBinding.firstReceipt(receipt.key)) {
+    debugLog.logForDebugging(`preserved thinking: ${receipt.text}`, "debug")
+    chat.noticed("suggestion", receipt.text)
+  }
+}
+
+function settled(target: route.Target, request: dialog.Request, received: dialog.Reply) uses files, shell, screen, network, clock, random, secrets {
+  if (target.wire != "anthropic") {
+    return
+  }
+  const owner = resolveOwner.processOwnerForLane(request.seat ?? null)
+  thinkingBinding.settleDroppedThinking(owner, owner, modelEffort.isTurnOwningQuerySource(request.querySource ?? null), request.history, received, request.model, thinkingBinding.spellOperatorSettings(permissionDoor.toolPermissionContext().mode, codeMode.codeModeInPrompt(request.systemPrompt), globalConfig.getGlobalConfig().responseProfile ?? "balanced"))
+}

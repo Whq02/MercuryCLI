@@ -53,6 +53,10 @@ function expr(mut t: schema.Tree, floor: int): int {
       const given = expr(t, 0)
       syntax.want(t, lex.RP)
       left = ast.put(t, tag.CALL, "", -1, site, [ast.at(t, tag.MEMBER, "gathered", start, [ast.at(t, tag.NAME, "spelt", start, t.emptyKids)]), given])
+    } else if (!set && !syntax.sees(t, lex.RP)) {
+      const given = expr(t, 0)
+      syntax.want(t, lex.RP)
+      left = ast.put(t, tag.CALL, "", -1, site, [ast.at(t, tag.MEMBER, "mapped", start, [ast.at(t, tag.NAME, "spelt", start, t.emptyKids)]), given])
     } else {
       syntax.want(t, lex.RP)
       left = ast.at(t, tag.MAP_LIT, spelled, start, t.emptyKids)

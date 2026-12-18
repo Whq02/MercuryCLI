@@ -260,7 +260,7 @@ function close(name: string) uses network {
   setLink(name, link)
 }
 
-function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets {
+function connect(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets, screen {
   close(name)
   const timeoutMs = mcpLimits.connectTimeoutMs()
   const deadline = clock.now() + timeoutMs

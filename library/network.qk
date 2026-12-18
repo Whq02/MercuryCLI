@@ -28,10 +28,11 @@ let born = 0
 let made = 0
 
 door function request(r: Request): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
-  let h = dial(target(r.url), r, true)
+  const at = target(r.url)
+  let h = dial(at, r, true)
   let parts: string[] = []
   while (!h.ended) {
-    const got = pull(h)
+    const got = head(h, at.host)
     if (got.length > 0) {
       parts.push(String.fromCharCode(...got))
     }
@@ -47,11 +48,12 @@ function download(url: string, path: string, deadlineMs: int, maxBytes: int): Do
     if (left <= 0) {
       fail TimedOut { ms: deadlineMs }
     }
-    let h = dial(target(from), { method: "GET", url: from, timeoutMs: left }, true)
+    const at = target(from)
+    let h = dial(at, { method: "GET", url: from, timeoutMs: left }, true)
     files.write(path, "")
     let bytes = 0
     while (!h.ended && bytes <= maxBytes && (code(h) == 0 || code(h) >= 200 && code(h) < 300)) {
-      const got = pull(h)
+      const got = head(h, at.host)
       if (got.length > 0 && code(h) >= 200 && code(h) < 300) {
         bytes += got.length
         if (bytes <= maxBytes) {
@@ -105,6 +107,10 @@ function toward(from: string, next: string): string {
   return base + kept.join("/") + tail
 }
 
+function identity(certPem: string, keyPem: string): string {
+  return clientcert.set(certPem, keyPem)
+}
+
 function get(url: string): Response uses network fails Unreachable | TimedOut | Untrusted | Closed {
   return request({ method: "GET", url })
 }
@@ -114,10 +120,11 @@ function send(r: Request): Response uses network fails Unreachable | TimedOut | 
 }
 
 door function stream(r: Request): Stream uses network fails Unreachable | TimedOut | Untrusted | Closed {
-  let h = dial(target(r.url), r, false)
+  const at = target(r.url)
+  let h = dial(at, r, false)
   let cut = linecut.start()
   while (!h.ended && code(h) == 0) {
-    const got = pull(h)
+    const got = head(h, at.host)
     if (got.length > 0) {
       linecut.add(cut, got)
     }
@@ -431,28 +438,47 @@ function site(at: Target): string {
 }
 
 function pull(mut h: Held): int[] uses network fails TimedOut | Closed {
+  const got = step(h)
+  settle(h)
+  return got
+}
+
+function head(mut h: Held, host: string): int[] uses network fails TimedOut | Untrusted | Closed {
+  const got = step(h)
+  if (fault(h) == "untrusted" && code(h) == 0) {
+    fail Untrusted { host, reason: h.kind == "plain" ? h.loop.error : h.tls.error }
+  }
+  settle(h)
+  return got
+}
+
+function step(mut h: Held): int[] uses network {
   let got: int[] = []
-  let fault = ""
   if (h.kind == "plain") {
     let c = h.loop
     got = loophttp.next(c)
     h.loop = c
     h.ended = c.done
-    fault = c.fault
   } else {
     let c = h.tls
     got = secureio.next(c)
     h.tls = c
     h.ended = c.done
-    fault = c.fault
-  }
-  if (fault == "timeout") {
-    fail TimedOut { ms: h.limit }
-  }
-  if (fault != "") {
-    fail Closed { fd: h.fd }
   }
   return got
+}
+
+function fault(h: Held): string {
+  return h.kind == "plain" ? h.loop.fault : h.tls.fault
+}
+
+function settle(h: Held) fails TimedOut | Closed {
+  if (fault(h) == "timeout") {
+    fail TimedOut { ms: h.limit }
+  }
+  if (fault(h) != "") {
+    fail Closed { fd: h.fd }
+  }
 }
 
 function wire(h: Held): int {

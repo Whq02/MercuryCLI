@@ -4,7 +4,7 @@ const MOMENT_DRAWS_IN_THREE = 2
 
 type SpinnerVerbTag = "thinking" | "responding" | "preparing" | "after-reading" | "after-editing" | "after-shell" | "after-web" | "crew" | "long"
 
-function spinnerVerbTags(mode: streamToScreen.SpinnerMode, elapsedMs: int, lastTool: string): SpinnerVerbTag[] {
+function spinnerVerbTags(mode: streamToScreen.SpinnerMode, elapsedMs: int, lastTool: toolVerb.ToolKind | null): SpinnerVerbTag[] {
   let tags: SpinnerVerbTag[] = []
   if (elapsedMs >= LONG_TURN_MS) {
     tags.push("long")

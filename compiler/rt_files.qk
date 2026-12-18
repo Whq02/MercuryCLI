@@ -221,7 +221,7 @@ function publish(h: int, path: int, bits: int, from: int, size: int, form: int):
     const digit = (load8(temp + cut + 9 + (i >> 1)) >> (4 - 4 * (i & 1))) & 15
     store8(temp + cut + 1 + i, digit < 10 ? 48 + digit : 87 + digit)
   }
-  const fd = rt_os.openNew(h, temp)
+  const fd = rt_os.openNew(h, temp, bits)
   if (fd < 0) {
     return fd
   }

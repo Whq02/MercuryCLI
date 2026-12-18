@@ -1,0 +1,481 @@
+const VERDA_API = "https://api.verda.com/v1"
+const VERDA_IMAGE = "ubuntu-24.04-cuda-13.0-open-docker"
+const VERDA_STORAGE_NOTICE = "Root disk: $0.20/GiB-month; Terminate deletes it. Other volumes keep billing. Compute prepays ten-minute increments; unused time is refunded. Shutdown keeps compute billing. Egress price unavailable."
+const VERDA_KEY_NOTICE = "Adds an SSH key and startup script to your Verda account. Remove them in the console when finished."
+const VERDA_STARTUP_SCRIPT = "#!/bin/bash\nset -e\nmkdir -p /workspace\nif ! command -v curl >/dev/null || ! command -v setsid >/dev/null; then apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y curl util-linux; fi\ndocker info >/dev/null\ntouch /workspace/.mercury-vm-ready\n"
+const RTX_PRO = regex.compile("RTX\\s+PRO\\s*6000", "i")
+const PRICE = regex.compile("^\\d+(?:\\.\\d+)?$", "")
+
+type VerdaClient = { id: int, api: hostHttp.VendorApi, auth: hostHttp.VendorApi, clientId: string, clientSecret: string }
+
+type VerdaType = { instance_type: string, gpu: string, count: int, memory: float, price: float, currency: string, os: string[] | null }
+
+type VerdaRegion = { location_code: string, availabilities: string[] }
+
+type VerdaInstance = { id: string, hostname: string, status: string, ip: string | null, created_at: string, price: float, root: string | null }
+
+type VerdaKey = { id: string, name: string, key: string }
+
+type VerdaScript = { id: string, name: string, script: string }
+
+type VerdaImage = { image_type: string }
+
+type VerdaId = { id: string }
+
+type VerdaToken = { token: string, expires: int }
+
+type VerdaPlacement = { type: string, region: string, disk: int }
+
+type VerdaPrepared = { key: string, script: string }
+
+type VerdaSearch = { offers: runpod.HostOffer[], shapes: runpod.HostOffer[] }
+
+let clients = 0
+let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+let placements: Map<string, VerdaPlacement> = new Map()
+let roots: Map<string, string> = new Map()
+let tokens: Map<int, VerdaToken> = new Map()
+
+door function nextClient(): int {
+  clients += 1
+  return clients
+}
+
+door function keepShapes(client: int, shapes: runpod.HostOffer[]) {
+  lastShapes.set(client, shapes)
+}
+
+door function shapes(client: VerdaClient): runpod.HostOffer[] {
+  return lastShapes.get(client.id) ?? []
+}
+
+door function place(offer: runpod.HostOffer, placement: VerdaPlacement) {
+  placements.set(vm.placementKey(offer), placement)
+}
+
+door function placementOf(offer: runpod.HostOffer): VerdaPlacement | null {
+  return placements.get(vm.placementKey(offer))
+}
+
+door function keepRoot(id: string, root: string) {
+  roots.set(id, root)
+}
+
+door function rootOf(id: string): string | null {
+  return roots.get(id)
+}
+
+door function tokenOf(client: int): VerdaToken | null {
+  return tokens.get(client)
+}
+
+door function keepToken(client: int, token: VerdaToken) {
+  tokens.set(client, token)
+}
+
+function verdaClient(key: string, base: string | null): VerdaClient fails hostStore.HostFailed {
+  const colon = key.indexOf(":")
+  if (colon <= 0 || colon == key.length - 1) {
+    fail hostStore.HostFailed { message: "Verda needs Client ID:Client Secret from Cloud API Credentials, not an inference key." }
+  }
+  const clientId = key.slice(0, colon)
+  const clientSecret = key.slice(colon + 1)
+  const at = base ?? VERDA_API
+  const bare: Map<string, string> = new Map()
+  return { id: nextClient(), api: hostHttp.vendorApi("Verda", key, at, [VERDA_API], [400, 401, 403, 404, 422, 429], false, bare, [clientId, clientSecret], true), auth: hostHttp.vendorApi("Verda", key, at, [VERDA_API], [], false, bare, [clientId, clientSecret], false), clientId, clientSecret }
+}
+
+function rateLimitPolicy(client: VerdaClient): string {
+  return hostHttp.policy(client.api) ?? "Verda read failures use bounded backoff. Creates are never retried; access tokens refresh before expiry."
+}
+
+function offersNote(_client: VerdaClient): string {
+  return "Prices are fixed on-demand compute in USD; root disk is extra. B300 advertised at 268 GB does not fit recipes requiring 288 GB per GPU. Network egress price is not published."
+}
+
+function anyJson(text: string): json.Value | null {
+  return wirecore.parse(text)
+}
+
+function tokenRead(text: string): VerdaToken | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  const token = hostHttp.str(value, "access_token") ?? ""
+  const life = hostHttp.numberOf(wirecore.at(value, "expires_in"))
+  const kind = (hostHttp.str(value, "token_type") ?? "").toLowerCase()
+  if (token == "" || life == null || life <= 0.0 || kind != "bearer") {
+    return null
+  }
+  return { token, expires: Math.round(max(0.0, life - 30.0) * 1000.0) }
+}
+
+function authorized(client: VerdaClient): hostHttp.VendorApi uses clock, network fails hostVendors.VendorFailure {
+  let held = tokenOf(client.id)
+  if (held == null || clock.now() >= held.expires) {
+    let body: Map<string, json.Value> = new Map()
+    body.set("grant_type", "client_credentials")
+    body.set("client_id", client.clientId)
+    body.set("client_secret", client.clientSecret)
+    const answer = hostHttp.request(client.auth, "/oauth2/token", "POST", body, false, tokenRead)
+    held = { token: answer.token, expires: clock.now() + answer.expires }
+    keepToken(client.id, held)
+  }
+  let headers: Map<string, string> = new Map()
+  headers.set("Authorization", `Bearer ${held.token}`)
+  return { ...client.api, headers, secrets: [client.clientId, client.clientSecret, held.token] }
+}
+
+function call<T>(client: VerdaClient, path: string, method: string, body: json.Value, paid: bool, decode: (text: string) => T | null fails json.BadJson | json.Mismatch): T uses clock, network fails hostVendors.VendorFailure {
+  return hostHttp.request(authorized(client), path, method, body, paid, decode)
+}
+
+function money(value: json.Value): float | null {
+  if (value != null && value.kind == "string") {
+    return regex.test(PRICE, value) ? float(value) : null
+  }
+  const number = hostHttp.numberOf(value)
+  return number != null && number >= 0.0 ? number : null
+}
+
+function typeOf(value: json.Value): VerdaType | null {
+  const name = hostHttp.str(value, "instance_type") ?? ""
+  const gpu = wirecore.at(value, "gpu")
+  const description = hostHttp.str(gpu, "description")
+  const count = hostHttp.whole(gpu, "number_of_gpus")
+  const memory = hostHttp.num(wirecore.at(value, "gpu_memory"), "size_in_gigabytes")
+  const price = money(wirecore.at(value, "price_per_hour"))
+  const currency = hostHttp.str(value, "currency")
+  if (name == "" || hostHttp.str(value, "model") == null || description == null || count == null || count < 0 || memory == null || memory < 0.0 || price == null || currency == null) {
+    return null
+  }
+  const listed = hostHttp.items(value, "supported_os")
+  let os: string[] | null = null
+  if (listed != null) {
+    let names: string[] = []
+    for (const row of listed) {
+      if (row != null && row.kind == "string") {
+        names.push(row)
+      }
+    }
+    os = names
+  }
+  return { instance_type: name, gpu: description, count, memory, price, currency, os }
+}
+
+function typesRead(text: string): VerdaType[] | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  if (value == null || value.kind != "list") {
+    return null
+  }
+  let out: VerdaType[] = []
+  for (const row of value) {
+    const type = typeOf(row)
+    if (type == null) {
+      return null
+    }
+    out.push(type)
+  }
+  return out
+}
+
+function typeRead(text: string): VerdaType | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  return value == null ? null : typeOf(value)
+}
+
+function regionsRead(text: string): VerdaRegion[] | null fails json.BadJson | json.Mismatch {
+  const read: VerdaRegion[] = json.parse(text)
+  return read.every(row => row.location_code != "") ? read : null
+}
+
+function gpuName(description: string): string {
+  return regex.test(RTX_PRO, description) ? "NVIDIA RTX PRO 6000 Blackwell" : description
+}
+
+function search(client: VerdaClient, listed: recipes.HostRecipe[]): VerdaSearch uses clock, network fails hostVendors.VendorFailure {
+  const types = call(client, "/instance-types?currency=USD", "GET", null, false, typesRead)
+  const stock = call(client, "/instance-availability?is_spot=false", "GET", null, false, regionsRead)
+  let offers: runpod.HostOffer[] = []
+  let found: runpod.HostOffer[] = []
+  for (const type of types) {
+    const count = type.count
+    const os = type.os
+    if (count == 0 || type.currency != "USD" || type.price == 0.0 || (os != null && !os.includes(VERDA_IMAGE))) {
+      continue
+    }
+    const gpuId = gpuName(type.gpu)
+    const many: float = count
+    const fits = listed.filter(recipe => count == recipe.count && (float(recipe.cuda) ?? 0.0) <= 13.0 && recipes.recipeFits(recipe, gpuId, type.memory / many, count, 1))
+    if (fits.length == 0) {
+      continue
+    }
+    const regions = stock.filter(region => region.availabilities.includes(type.instance_type))
+    if (regions.length == 0) {
+      for (const recipe of fits) {
+        found.push({ recipe, gpuId, price: type.price, availability: "NONE" })
+      }
+    }
+    for (const region of regions) {
+      const regional = call(client, `/instance-types/${webUrl.encodeURIComponent(type.instance_type)}?is_spot=false&currency=USD&location_code=${webUrl.encodeURIComponent(region.location_code)}`, "GET", null, false, typeRead)
+      if (regional.instance_type != type.instance_type || regional.currency != "USD" || regional.price == 0.0) {
+        continue
+      }
+      for (const recipe of fits) {
+        if (regional.count != count || !recipes.recipeFits(recipe, regex.replace(RTX_PRO, regional.gpu, "RTX PRO 6000 Blackwell"), regional.memory / many, count, 1)) {
+          continue
+        }
+        const offer: runpod.HostOffer = { recipe, gpuId, price: regional.price, dataCenter: region.location_code, availability: "HIGH" }
+        place(offer, { type: type.instance_type, region: region.location_code, disk: recipe.diskGb })
+        found.push(offer)
+        offers.push(offer)
+      }
+    }
+  }
+  return { offers: offers.sort(vm.sortVmOffers), shapes: found.sort(vm.sortVmOffers) }
+}
+
+function offers(client: VerdaClient): runpod.HostOffer[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  keepShapes(client.id, [])
+  const read = search(client, recipesFile.currentHostRecipes())
+  keepShapes(client.id, read.shapes)
+  return read.offers
+}
+
+function watchOffer(client: VerdaClient, recipe: recipes.HostRecipe, maxPrice: float): runpod.HostOffer | null uses clock, network fails hostVendors.VendorFailure {
+  return search(client, [recipe]).offers.find(row => row.price <= maxPrice)
+}
+
+function instanceOf(value: json.Value): VerdaInstance | null {
+  const id = hostHttp.str(value, "id") ?? ""
+  const hostname = hostHttp.str(value, "hostname")
+  const status = hostHttp.str(value, "status")
+  const created = hostHttp.str(value, "created_at")
+  const price = money(wirecore.at(value, "price_per_hour"))
+  const root = hostHttp.str(value, "os_volume_id")
+  if (!runpod.idFits(id) || hostname == null || status == null || created == null || price == null || (root != null && !runpod.idFits(root))) {
+    return null
+  }
+  return { id, hostname, status, ip: hostHttp.str(value, "ip"), created_at: created, price, root }
+}
+
+function instancesRead(text: string): VerdaInstance[] | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  if (value == null || value.kind != "list") {
+    return null
+  }
+  let out: VerdaInstance[] = []
+  for (const row of value) {
+    const one = instanceOf(row)
+    if (one == null) {
+      return null
+    }
+    out.push(one)
+  }
+  return out
+}
+
+function instanceRead(text: string): VerdaInstance | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  return value == null ? null : instanceOf(value)
+}
+
+function podOf(client: VerdaClient, row: VerdaInstance): runpod.HostPod {
+  const root = row.root
+  if (root != null) {
+    keepRoot(row.id, root)
+  }
+  const running = row.status == "running"
+  const ip = row.ip ?? ""
+  return { id: row.id, name: hostHttp.redact(client.api, row.hostname), status: running ? "RUNNING" : row.status == "error" || row.status == "no_capacity" ? "ERROR" : row.status.toUpperCase(), cost: row.price, createdAt: row.created_at, startedAt: row.created_at, ssh: running && lambda.ipv4(ip) ? { direct: { host: ip, port: 22, username: "root" } } : {} }
+}
+
+function pods(client: VerdaClient): runpod.HostPod[] uses clock, network fails hostVendors.VendorFailure {
+  return call(client, "/instances", "GET", null, false, instancesRead).map(row => podOf(client, row))
+}
+
+function get(client: VerdaClient, id: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  if (!runpod.idFits(id)) {
+    fail hostStore.HostFailed { message: "Verda requires a valid instance ID." }
+  }
+  const row = call(client, `/instances/${webUrl.encodeURIComponent(id)}`, "GET", null, false, instanceRead)
+  if (row.id != id) {
+    fail hostStore.HostFailed { message: "Verda returned a different instance ID." }
+  }
+  return podOf(client, row)
+}
+
+function keysRead(text: string): VerdaKey[] | null fails json.BadJson | json.Mismatch {
+  const read: VerdaKey[] = json.parse(text)
+  return read.every(row => runpod.idFits(row.id)) ? read : null
+}
+
+function scriptsRead(text: string): VerdaScript[] | null fails json.BadJson | json.Mismatch {
+  const read: VerdaScript[] = json.parse(text)
+  return read.every(row => runpod.idFits(row.id)) ? read : null
+}
+
+function createdRead(text: string): string | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  if (value != null && value.kind == "string") {
+    return runpod.idFits(value) ? value : null
+  }
+  const id = hostHttp.str(value, "id")
+  if (id != null) {
+    return runpod.idFits(id) ? id : null
+  }
+  const plain = text.trim()
+  return runpod.idFits(plain) ? plain : null
+}
+
+function keyHeld(client: VerdaClient, name: string, material: string): VerdaKey | null uses clock, network fails hostVendors.VendorFailure {
+  return call(client, "/ssh-keys", "GET", null, false, keysRead).find(row => row.name == name && hostHttp.keyMaterial(row.key) == material)
+}
+
+function scriptHeld(client: VerdaClient, name: string): VerdaScript | null uses clock, network fails hostVendors.VendorFailure {
+  return call(client, "/scripts", "GET", null, false, scriptsRead).find(row => row.name == name && row.script == VERDA_STARTUP_SCRIPT)
+}
+
+function prepareOnce(client: VerdaClient, publicKey: string): VerdaPrepared uses clock, network fails hostVendors.VendorFailure {
+  const material = hostHttp.keyMaterial(publicKey)
+  const name = vm.vmKeyName(publicKey)
+  let existing = call(client, "/ssh-keys", "GET", null, false, keysRead).find(row => row.name == name)
+  if (existing != null && hostHttp.keyMaterial(existing.key) != material) {
+    fail hostStore.HostFailed { message: "Verda has a different public key with Mercury\u{2019}s key name; no instance was created." }
+  }
+  if (existing == null) {
+    let body: Map<string, json.Value> = new Map()
+    body.set("name", name)
+    body.set("key", publicKey.trim())
+    const added = catch call(client, "/ssh-keys", "POST", body, false, createdRead)
+    if (!added.ok && keyHeld(client, name, material) == null) {
+      fail added.failure
+    }
+    existing = keyHeld(client, name, material)
+  }
+  const key = existing
+  if (key == null) {
+    fail hostStore.HostFailed { message: "Verda did not confirm Mercury\u{2019}s SSH public key; no instance was created." }
+  }
+  const scriptName = `mercury-host-${hash.sha256Hex(VERDA_STARTUP_SCRIPT).slice(0, 16)}`
+  let script = call(client, "/scripts", "GET", null, false, scriptsRead).find(row => row.name == scriptName)
+  if (script != null && script.script != VERDA_STARTUP_SCRIPT) {
+    fail hostStore.HostFailed { message: "Verda has a different startup script with Mercury\u{2019}s script name; no instance was created." }
+  }
+  if (script == null) {
+    let body: Map<string, json.Value> = new Map()
+    body.set("name", scriptName)
+    body.set("script", VERDA_STARTUP_SCRIPT)
+    const added = catch call(client, "/scripts", "POST", body, false, createdRead)
+    if (!added.ok && scriptHeld(client, scriptName) == null) {
+      fail added.failure
+    }
+    script = scriptHeld(client, scriptName)
+  }
+  const held = script
+  if (held == null) {
+    fail hostStore.HostFailed { message: "Verda did not confirm the startup script; no instance was created." }
+  }
+  return { key: key.id, script: held.id }
+}
+
+function prepare(client: VerdaClient, publicKey: string): VerdaPrepared uses clock, network fails hostVendors.VendorFailure {
+  return hostHttp.serial(client.api, () => prepareOnce(client, publicKey))
+}
+
+function imagesRead(text: string): VerdaImage[] | null fails json.BadJson | json.Mismatch {
+  return json.parse<VerdaImage[]>(text)
+}
+
+function create(client: VerdaClient, offer: runpod.HostOffer, publicKey: string, name: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  const placement = placementOf(offer)
+  if (placement == null) {
+    fail hostStore.HostFailed { message: vm.UNCHANGED_OFFER }
+  }
+  vm.validateVmCreate(publicKey, name, 63)
+  hostHttp.reconcile(client.api, pods(client), clock.now())
+  const images = call(client, `/images?instance_type=${webUrl.encodeURIComponent(placement.type)}`, "GET", null, false, imagesRead)
+  if (!images.some(row => row.image_type == VERDA_IMAGE)) {
+    fail hostStore.HostFailed { message: "Verda does not list the required CUDA 13 Docker image for this instance; nothing was rented." }
+  }
+  const prepared = prepare(client, publicKey)
+  let volume: Map<string, json.Value> = new Map()
+  volume.set("name", `${name}-root`)
+  volume.set("size", placement.disk)
+  let body: Map<string, json.Value> = new Map()
+  body.set("instance_type", placement.type)
+  body.set("location_code", placement.region)
+  body.set("image", VERDA_IMAGE)
+  body.set("hostname", name)
+  body.set("description", name)
+  body.set("contract", "PAY_AS_YOU_GO")
+  body.set("pricing", "FIXED_PRICE")
+  body.set("is_spot", false)
+  body.set("ssh_key_ids", [prepared.key])
+  body.set("startup_script_id", prepared.script)
+  body.set("os_volume", volume)
+  const sent = catch call(client, "/instances", "POST", body, true, createdRead)
+  if (!sent.ok) {
+    if (lambda.ambiguous(() => {
+      fail sent.failure
+    })) {
+      hostHttp.remember(client.api, name, clock.now())
+    }
+    fail sent.failure
+  }
+  const id = sent.value
+  return hostHttp.readBack(client.api, id, () => get(client, id))
+}
+
+function stop(_client: VerdaClient, _id: string): runpod.HostPod fails hostStore.HostFailed {
+  fail hostStore.HostFailed { message: "Verda shutdown keeps compute billing. Use terminate to delete the instance and its root disk." }
+}
+
+function idsRead(text: string): VerdaId[] | null fails json.BadJson | json.Mismatch {
+  const read: VerdaId[] = json.parse(text)
+  return read.every(row => runpod.idFits(row.id)) ? read : null
+}
+
+function storageGone(client: VerdaClient, root: string): bool uses clock, network fails hostVendors.VendorFailure {
+  for (const path of ["/volumes", "/volumes/trash"]) {
+    if (call(client, path, "GET", null, false, idsRead).some(row => row.id == root)) {
+      return false
+    }
+  }
+  return true
+}
+
+function readInstance(client: VerdaClient, id: string, readOnly: hostRetry.HostReadOnly | null): runpod.HostPod uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  return readOnly == null ? get(client, id) : hostRetry.hostJobReadOnly(readOnly, "instance", () => get(client, id))
+}
+
+function anything(_text: string): bool {
+  return true
+}
+
+function terminate(client: VerdaClient, id: string, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  if (!runpod.idFits(id)) {
+    fail hostStore.HostFailed { message: "Verda requires a valid instance ID." }
+  }
+  const read = catch readInstance(client, id, readOnly)
+  if (!read.ok && !digitalocean.missing(() => {
+    fail read.failure
+  })) {
+    fail read.failure
+  }
+  const root = rootOf(id)
+  if (root == null) {
+    fail hostStore.HostFailed { message: "Verda root disk could not be identified; termination and storage deletion are not verified. Check the instance and volumes in the console." }
+  }
+  if (read.ok) {
+    let body: Map<string, json.Value> = new Map()
+    body.set("action", "delete")
+    body.set("id", [id])
+    body.set("volume_ids", [root])
+    body.set("delete_permanently", true)
+    call(client, "/instances", "PUT", body, false, anything)
+  }
+  vm.verifyVmAbsent("Verda", id, () => pods(client), readOnly, () => storageGone(client, root))
+}
+
+function logs(_client: VerdaClient, _id: string): string {
+  return "Verda has no instance log-read API here. Use SSH to read the startup output and /workspace/mercury-host."
+}

@@ -607,7 +607,7 @@ src/screen/boot-face/logins/facts.ts -> mercury/screen/boot-face/logins/loginsFa
 src/screen/boot-face/logins/menuModel.ts -> mercury/screen/boot-face/logins/loginsMenuModel.qk (loginsFlowPaneOf folded into BootLoginsScreen)
 src/screen/boot-face/logins/pickLines.ts -> mercury/screen/boot-face/logins/loginsPickLines.qk (Gemini's and Meta's live connect rows wait for models/sign-in/gemini-connect/geminiConnectGuide.ts and models/roads/meta/metaLogin.ts; their card rows stand in the list meanwhile)
 src/screen/boot-face/logins/flowLines.ts -> mercury/screen/boot-face/logins/loginsFlowLines.qk (pick, key, receipt, and today's Anthropic, device and handles panes fed by SignInFlow.runWait; the OpenAI device, Gemini client, endpoint, host and slot-card panes wait for their runs)
-src/screen/boot-face/logins/anthropicLines.ts -> mercury/screen/boot-face/logins/loginsAnthropicLines.qk (the Anthropic sign-in model's pane waits for screen/widgets/faces/anthropicLoginModel.ts)
+src/screen/boot-face/logins/anthropicLines.ts -> mercury/screen/boot-face/logins/loginsAnthropicLines.qk (the waiting pane is loginsFlowLines.anthropicRunLines on anthropicLoginModel's headline)
 src/screen/boot-face/logins/keyLegs.ts -> mercury/screen/boot-face/logins/loginsKeyLegs.qk (stores through the family card's store or signin.keep; the Anthropic key and its workspace leg, and the optional xAI management and Mistral Admin legs, in BootLoginsScreen.submitKey)
 src/screen/boot-face/logins/picks.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded)
 src/screen/boot-face/logins/context.ts -> mercury/screen/boot-face/BootLoginsScreen.qk (folded: the Logins record)
@@ -619,7 +619,7 @@ src/screen/rewind-picker/views.tsx -> mercury/screen/rewind-picker/RewindPicker.
 src/screen/chat/useChatRewindPicker.tsx -> mercury/commands/rewind/rewindCommand.qk (folded: the restore goes to the focused session's rewind, a chat with no daemon session is refused by noSessionConnector; message actions not here)
 src/screen/agents/utils.ts -> mercury/screen/agents/agentsUtils.qk (renamed: utils is too wide a namespace)
 src/screen/agents/ModelSelector.tsx -> mercury/screen/agents/ModelSelector.qk
-src/screen/agents/useAgentsChange.ts -> mercury/screen/agents/useAgentsChange.qk (reloadAgentDefinitions; the watch on agent files waits on crew/agents/watch)
+src/screen/agents/useAgentsChange.ts -> mercury/screen/agents/useAgentsChange.qk (reloadAgentDefinitions; the chat starts the watch and an open /agents reloads on a change)
 src/screen/agents/studio/AgentStudio.tsx -> mercury/screen/agents/studio/AgentStudio.qk
 src/screen/agents/studio/agentStudioParts.tsx -> mercury/screen/agents/studio/agentStudioParts.qk (keys folded into AgentStudio.qk)
 src/screen/agents/studio/studioData.ts -> mercury/screen/agents/studio/studioData.qk
@@ -662,7 +662,7 @@ src/screen/select/SelectInputOption.tsx -> mercury/screen/select/SelectInputOpti
 src/screen/select/optionMap.ts -> mercury/screen/select/optionMap.qk
 src/screen/tool-views/askUserQuestion.tsx -> mercury/screen/tool-views/toolViewsAskUserQuestion.qk
 src/screen/tool-views/kit/EditDiff.tsx -> mercury/screen/tool-views/kit/EditDiff.qk (the diff of one edit is taken from the whole file up to 10 MB rather than from a scan around the edit; the hunks are the same)
-src/screen/tool-views/apolloReview.tsx -> mercury/screen/tool-views/toolViewsApolloReview.qk
+src/screen/tool-views/apolloReview.tsx -> not in this port: the mode was removed by the user
 src/screen/cockpit/realConversation.ts -> mercury/screen/cockpit/realConversation.qk
 src/screen/image-display/imageDisplay.ts -> mercury/screen/image-display/imageDisplay.qk (decoded and resized by platform/images/imageProcessor in place of sharp; the cells tier paints at the terminal's own depth)
 src/screen/image-display/spriteToAnsi.ts -> mercury/screen/image-display/imageDisplay.qk (folded: groundRgb)
@@ -859,3 +859,60 @@ src/screen/composer/typeahead/fileSuggestion.ts -> mercury/screen/composer/typea
 src/screen/slack-suggestions/slackChannelSuggestions.ts -> mercury/screen/slack-suggestions/slackChannelSuggestions.qk (the MCP search runs in the chat's suggesting job; the call takes the server's own timeout)
 src/screen/composer/typeahead/ladder.ts -> mercury/screen/composer/typeahead/typeaheadLadder.qk (/sessions titles and Slack channels are asked of the suggesting job and show when it answers)
 src/screen/composer/typeahead/accept.ts -> mercury/screen/composer/typeahead/useTypeahead.qk (folded: accept* beside the ladder; composer.completed picks by the suggestion's id)
+src/screen/composer/usePasteHandler.ts -> mercury/screen/composer/usePasteHandler.qk (bracketed pastes come whole from keys.feed; an unbracketed burst over 800 characters or naming an image path joins a buffer flushed after 100 ms of quiet; the image reads stay in Chat.pastedImages)
+src/screen/cockpit/toolVerb.ts -> mercury/screen/cockpit/toolVerb.qk
+src/screen/cockpit/branchHeadSync.ts -> mercury/screen/cockpit/branchHeadSync.qk
+src/screen/cockpit/cockpitActivity.ts -> mercury/screen/cockpit/cockpitActivity.qk (read from the state where the lanes are drawn, so useChatTitle's publish is not needed)
+src/screen/cockpit/greetingShimmer.ts -> mercury/screen/cockpit/greetingShimmer.qk
+src/screen/cockpit/types.ts -> mercury/screen/cockpit/cockpitTypes.qk
+src/screen/cockpit/cockpitActiveContext.tsx -> mercury/screen/fullscreen-layout/frame.qk (folded: cockpit is frame's argument, handed to what it draws)
+src/screen/cockpit/popupOwnsKeys.ts -> mercury/screen/composer/composer.qk (folded: covered(), where the settings popup, the files menu and the crew view are composer.popup)
+src/screen/cockpit/modelPickerPopup.ts -> mercury/screen/composer/useComposerState.qk (folded: the claim is Composer.model)
+src/screen/cockpit/hoverOwner.ts -> mercury/screen/mouse/pointer.qk (folded: Pointer.hover, cleared while a button is down)
+src/screen/cockpit/inputSelectionBridge.ts -> mercury/screen/composer/composerSelection.qk (folded: the input's selection is Composer.selection)
+src/screen/cockpit/pointerShape.ts -> mercury/screen/mouse/pointer.qk (folded: pointerShapeSeq and POINTER_SHAPE_RESET; the renderer writes a changed shape only under MERCURY_POINTER_SHAPE)
+src/screen/composer/input-core/messageQueueTypes.ts -> mercury/screen/composer/input-core/messageQueueTypes.qk (commandQueue logs each operation; the chat loop and the runner's turn driver write them as queue-operation rows through transcriptsWriter.recordQueueOperation)
+src/screen/cockpit/composerSeed.ts -> mercury/screen/cockpit/composerSeed.qk (the seeder, trimmer, arming and decline-row report are folded: the card hands its seed and trim to the composer's own text in useChatAsks.pressed and reads its decline row itself)
+src/screen/cockpit/warmBackground.ts -> mercury/screen/cockpit/warmBackground.qk
+src/screen/cockpit/deviceHeadroom.ts -> mercury/screen/cockpit/deviceHeadroom.qk
+src/screen/cockpit/turnSignals.ts -> mercury/screen/cockpit-gauges/critterSleep.qk (folded: the turn's liveness reaches the critter as observe(active, now) from the chat's state each paint)
+src/screen/cockpit-gauges/agentStateSnapshot.ts -> mercury/screen/cockpit-gauges/agentStateSnapshot.qk
+src/screen/cockpit-gauges/permissionsSnapshot.ts -> mercury/screen/cockpit-gauges/permissionsSnapshot.qk
+src/screen/cockpit-gauges/fleetGauge.ts -> mercury/screen/cockpit-gauges/fleetGauge.qk
+src/screen/cockpit-gauges/daemonRosterSnapshot.ts -> mercury/screen/cockpit-gauges/daemonRosterSnapshot.qk (the roster is asked when the verdict is older than its 30 s, in the call)
+src/screen/cockpit-gauges/mcpGauge.ts -> mercury/screen/cockpit-gauges/mcpGauge.qk (publishMcpConnections is not needed: the gauge reads mcpClient.connections() when it is drawn)
+src/screen/cockpit-gauges/substrateSnapshot.ts -> mercury/screen/cockpit-gauges/substrateSnapshot.qk
+src/screen/cockpit-gauges/harnessMap.ts -> mercury/screen/cockpit-gauges/harnessMap.qk
+src/screen/cockpit-gauges/index.ts -> not needed: a barrel; each gauge is named by its own module
+src/screen/composer/useComposerModelDoors.tsx -> mercury/screen/composer/useComposerModelDoors.qk (the slot and cap watch runs in the chat's own job once a second; picking a model and its transition preview are mercuryModel's, reached through mercuryModel.select)
+src/screen/composer/composerModelDoorsParts.tsx -> mercury/screen/composer/composerModelDoorsParts.qk (the cards' answers come back as orders)
+src/screen/composer/CapOfferCard.tsx -> mercury/screen/composer/CapOfferCard.qk
+src/screen/composer/SlotOfferCard.tsx -> mercury/screen/composer/SlotOfferCard.qk
+src/screen/cockpit/traceSnapshot.ts -> mercury/screen/cockpit/traceSnapshot.qk
+src/screen/cockpit/awaySummary.ts -> mercury/screen/cockpit/awaySummary.qk (collectAwayWork is engine/compaction/foldEntries.qk foldedWorkOf; the fold's prior work is handed in)
+src/screen/composer/useComposerVoice.ts -> mercury/screen/composer/useComposerVoice.qk (the hold-to-talk filter runs on the keys ChatKeys.press reads; holdToTalk's edits and a take's landed words are taken there; tick and the receipt run in the window's loop)
+src/screen/widgets/parity/AccountView.tsx -> mercury/screen/widgets/parity/AccountView.qk (hosted from commands/accounts: identities and the active families' usage settle in a kept job, ↵ that opens Logins closes the view and runs /logins, ⌫ and r go through the command's orders)
+src/screen/widgets/parity/accountRows.tsx -> mercury/screen/widgets/parity/accountRows.qk
+src/screen/overlays/overlayStack.ts -> mercury/screen/composer/composer.qk (folded: the open overlays are Composer's popup, modal, picker, surface, permission, model and command; covered() is anyOverlayActive)
+src/screen/overlays/overlayHooks.tsx -> mercury/screen/composer/composer.qk (folded: an overlay is open while its Composer field is set)
+src/screen/overlays/modalContext.tsx -> mercury/screen/settings/popupBodies.qk (folded: a popup body is handed its geometry)
+src/screen/overlays/popupFormContext.ts -> mercury/screen/cockpit/settingsPopup.qk (folded: settingsPopupCompact and settingsPopupMarker)
+src/screen/overlays/PopupForm.tsx -> mercury/screen/cockpit/settingsPopup.qk (folded: a body draws its rows in the popup's height and pages them through settingsPopupWindow)
+src/screen/overlays/PopupHost.tsx -> mercury/screen/fullscreen-layout/frame.qk (folded: the popup's host bounds come from the frame's own layout, nothing is measured)
+src/screen/overlays/promptOverlay.tsx -> mercury/screen/composer/ComposerFooterSuggestions.qk (folded: the suggestions are the typeahead state the composer draws)
+src/screen/focused-session/useSeatReceipts.ts -> mercury/screen/focused-session/useSeatReceipts.qk (a receipt is a notice row of the window)
+src/screen/focused-session/useCwdState.ts -> mercury/platform/files/filesCwd.qk (folded: getCwd is read where it is drawn)
+src/screen/focused-session/useFocusedWorkspaceCwd.ts -> mercury/platform/files/filesCwd.qk (folded: getCwd and getOriginalCwd are read where they are drawn)
+src/screen/focused-session/useFocusedWorkspaceBranch.ts -> mercury/screen/chat/Chat.qk (folded: AppState's folder and branch, read from .git/HEAD by branch())
+src/screen/focused-session/useFocusedTranscript.ts -> mercury/screen/app-state/AppStateStore.qk (folded: the transcript is AppState.history)
+src/screen/focused-session/useSessionConnector.ts -> mercury/screen/app-state/AppStateStore.qk (folded: the window draws the session it runs, from its AppState)
+src/screen/focused-session/useSessionSignInGate.ts -> mercury/screen/fullscreen-layout/MercuryHome.qk (folded: sessionSignIn.sessionSignInGate is read where the home facts are made)
+src/screen/renderer/terminal-session/terminalQuerier.ts -> mercury/screen/renderer/terminal-session/terminalQuerier.qk (with the probe App.tsx sends when the chat opens: XTVERSION, DECRQM 2026, the kitty flags, OSC 11 under MERCURY_WARM_BG and the width probe in one batch ended by DA1; the answers arrive as keys.feed's reply keys)
+src/screen/renderer/terminal-session/widthProbe.ts -> mercury/screen/renderer/terminal-session/widthProbe.qk
+src/screen/renderer/width-probe-table.ts -> library/compositor.qk (folded: widthMayDisagree is read where a row is written; an East Asian ambiguous character is never two columns here, so that class never decides)
+src/screen/mcp/mcpServerApproval.tsx -> mercury/screen/mcp/mcpServerApproval.qk (asked at launch after the settings check, as today's setupScreens)
+src/screen/mcp/MCPServerApprovalDialog.tsx -> mercury/screen/mcp/MCPServerApprovalDialog.qk
+src/screen/mcp/MCPServerMultiselectDialog.tsx -> mercury/screen/mcp/MCPServerMultiselectDialog.qk
+src/screen/mcp/MCPSettings.tsx -> mercury/commands/mcp/McpPopup.qk (folded: /mcp opens McpPopup itself)
+src/screen/mcp/MCPReconnect.tsx -> mercury/commands/mcp/mcpCommand.qk (folded: /mcp reconnect acts in the call and notes mcpActionLine)
+src/screen/widgets/faces/anthropicLoginModel.ts -> mercury/screen/widgets/faces/anthropicLoginModel.qk (the waiting headline after 30 s or a browser that did not open, the manual code, exchange and TLS words; models/sign-in/oauth/oauthIndex.signIn runs the flow, records the sign-in and fetches the roles in the background; the setup-token mode waits on oauthIndex's inference-only flow for auth mint, the forced-organisation check on oauthLifecycle.validateForceLoginOrg)

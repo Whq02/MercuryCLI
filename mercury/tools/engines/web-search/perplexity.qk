@@ -319,7 +319,7 @@ function askSignedIn(request: searchContract.SearchRequest, feed: slotFeed.Feed)
   return answer == "" || success == null ? found : { ...found, success: { ...success, commentary: [slotScrub.clean(answer)] } }
 }
 
-function perplexitySearch(request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, shell, network, clock, random, secrets {
+function perplexitySearch(request: searchContract.SearchRequest): searchContract.SearchOutcome uses files, shell, network, clock, random, secrets, screen {
   const wait = searchPacing.searchTurn("perplexity", PACING)
   if (wait > 0) {
     return searchContract.searchFailure("rate-limited", "perplexity", `wait ${searchPacing.secondsLeftLabel(wait)}; no request made`)

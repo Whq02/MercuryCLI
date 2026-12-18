@@ -432,21 +432,17 @@ function statedChargeUSD(value: float | null): float | null {
   return value != null && finite(value) && value >= 0.0 ? value : null
 }
 
-function usageCount(value: int | null): int {
-  return value != null && value >= 0 ? value : 0
-}
-
 function priceRequest(resolvedModel: string, usage: UsageLike, stated: float | null): Priced uses files, shell, screen, clock, random, secrets fails NotYet | modelOverrides.NotYet {
   const charge = statedChargeUSD(stated)
   if (charge != null) {
     return { costUSD: charge, basis: "wire-stated" }
   }
-  const input = usageCount(usage.input_tokens)
-  const output = usageCount(usage.output_tokens)
-  const reads = usageCount(usage.cache_read_input_tokens)
-  const writes = usageCount(usage.cache_creation_input_tokens)
-  const longWrites = min(writes, usageCount(usage.cache_creation?.ephemeral_1h_input_tokens))
-  const searches = usageCount(usage.server_tool_use?.web_search_requests)
+  const input = emptyUsage.usageCount(usage.input_tokens)
+  const output = emptyUsage.usageCount(usage.output_tokens)
+  const reads = emptyUsage.usageCount(usage.cache_read_input_tokens)
+  const writes = emptyUsage.usageCount(usage.cache_creation_input_tokens)
+  const longWrites = min(writes, emptyUsage.usageCount(usage.cache_creation?.ephemeral_1h_input_tokens))
+  const searches = emptyUsage.usageCount(usage.server_tool_use?.web_search_requests)
   const pricing = resolveModelPricing(resolvedModel, input + reads + writes, usage.request_started_at_ms)
   const costs = pricing.costs
   const missing = pricing.missingCache

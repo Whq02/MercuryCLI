@@ -59,6 +59,9 @@ door function credential(id: string): string uses secrets fails modelaccess.Unsi
       return muse
     }
   }
+  if (id == "anthropic" && selected != id && !credentialsAuth.environmentApiKeyHonoured()) {
+    return modelaccess.credential(id, true)
+  }
   return modelaccess.credential(id, selected == id)
 }
 

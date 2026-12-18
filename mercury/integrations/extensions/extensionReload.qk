@@ -26,7 +26,7 @@ function sameServer(a: mcpServerRecords.ServerConfig, b: mcpServerRecords.Server
   return json.stringify(mcpServerRecords.configJson(a)) == json.stringify(mcpServerRecords.configJson(b))
 }
 
-function reconnectServers(before: Map<string, mcpServerRecords.ServerConfig>, after: Map<string, mcpServerRecords.ServerConfig>) uses files, network, shell, clock, random, secrets {
+function reconnectServers(before: Map<string, mcpServerRecords.ServerConfig>, after: Map<string, mcpServerRecords.ServerConfig>) uses files, network, shell, clock, random, secrets, screen {
   for (const [name, config] of before) {
     const next = after.get(name)
     if (next == null || !sameServer(config, next)) {

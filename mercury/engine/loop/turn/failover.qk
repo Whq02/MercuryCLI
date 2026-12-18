@@ -1,0 +1,19 @@
+function taken(received: dialog.Reply, fault: dialog.Fault, mut backups: backupEngines.EngineLadder, mut request: dialog.Request, session: chat.Session): route.Target | null uses files, shell, screen, network, clock, random, secrets {
+  const backup = received.parts.length == 0 ? backupEngines.next(backups, request.model) : null
+  const cause = backup == null ? null : backupEngines.failoverCauseOf(fault)
+  if (backup == null || cause == null || !backupEngines.take(backups, backup)) {
+    return null
+  }
+  const opened = catch callModelRouter.resolve(backup, request.effort)
+  if (!opened.ok) {
+    return null
+  }
+  const line = backupEngines.backupEngineNoticeLine(request.model, backup, cause)
+  request.model = opened.value.selector
+  if (session.crew.name == crew.LEAD) {
+    chat.noticed("warning", line)
+  } else {
+    chat.told(session.crew.name, line)
+  }
+  return opened.value.target
+}

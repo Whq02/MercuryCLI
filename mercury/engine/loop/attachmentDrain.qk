@@ -114,6 +114,17 @@ function isReplyText(parts: dialog.Part[]): bool {
   return parts.some(part => part.kind == "text" && part.text.trim() != "" && part.text != prompts.NO_CONTENT_MESSAGE)
 }
 
+function atToolBoundary(seat: string, sleepRan: bool, mut awaitingReply: json.Value[]): dialog.Part[] uses files, shell, clock, random {
+  const drained = drainQueuedCommands(seat, sleepRan)
+  for (const part of drained) {
+    const mark = replyMarkOf(part, clock.now())
+    if (mark != null) {
+      awaitingReply.push(mark)
+    }
+  }
+  return seat == "" ? drained.concat(modeNoticeParts()) : drained
+}
+
 function modeNoticeParts(): dialog.Part[] {
   const reminder = runtimePosture.takeModeNotice()
   if (reminder == null) {

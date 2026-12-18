@@ -179,8 +179,8 @@ function openRead(path: int): int {
   return retrying(OPEN, HERE, path, PRIVATE, 0)
 }
 
-function openNew(h: int, path: int): int {
-  return retrying(OPEN, HERE, path, FRESH, 0x180)
+function openNew(h: int, path: int, bits: int): int {
+  return retrying(OPEN, HERE, path, FRESH, bits & 0x180)
 }
 
 function fresh(h: int): int {
@@ -1929,6 +1929,10 @@ function watchMoved(h: int, state: int, lead: int, name: int, part: int) {
       syscall(WATCH_REMOVE, load(state), watch, 0, 0, 0, 0)
     }
   }
+}
+
+function watchWait(state: int): int {
+  return load(state + 48) != 0 ? -1 : load(state)
 }
 
 function watchClose(h: int, state: int): int {

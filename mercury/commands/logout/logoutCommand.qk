@@ -1,22 +1,19 @@
-const REVOKE_TIMEOUT_MS = 5000
 const DONE = "Logged out of all your accounts."
 
 let leaving = false
 
-door function revokeOAuthToken() uses network, secrets {
-  try {
-    const token = secrets.get(oauthLifecycle.REFRESH)
-    if (token != null) {
-      fetchDeadline.fetchWithProviderDeadline("anthropic", REVOKE_TIMEOUT_MS, "POST", `${oauth.TOKEN_URL}/revoke`, { "content-type": "application/json" }, `{"token":"${token}","token_type_hint":"refresh_token","client_id":"${oauth.CLIENT_ID}"}`)
-    }
-  } catch {
-    return
+door function heldRefreshToken(): string | null uses secrets {
+  return secrets.get(oauthLifecycle.REFRESH) catch {
+    return null
   }
 }
 
-door function performLogout(): string[] uses files, shell, network, secrets {
+door function performLogout(): string[] uses files, shell, network, secrets, clock, random, screen {
   let refused: string[] = []
-  revokeOAuthToken()
+  const refreshToken = heldRefreshToken()
+  if (refreshToken != null) {
+    oauthClient.revokeOAuthToken(refreshToken, null)
+  }
   for (const row of route.logins()) {
     try {
       if (secrets.get(row[0]) != null) {
@@ -50,7 +47,7 @@ door function said(lines: string[]) uses screen {
   }
 }
 
-function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, secrets {
+function call(mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, secrets, clock, random {
   const refused = performLogout()
   chatting.status = refused.length > 0 ? 1 : 0
   said(refused.length > 0 ? refused : [DONE])

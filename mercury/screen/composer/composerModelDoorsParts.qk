@@ -1,0 +1,42 @@
+const FIELD = "\u{1f}"
+const DOOR_NOTICE_MS = 8000
+
+function slotSwitched(outcome: slotSwitch.SlotSwitchOutcome, now: int) uses screen, clock {
+  slotSwitchReceipt.paintSlotSwitchReceipt(outcome)
+  chat.toast({ key: "slot-failover", text: slotSwitch.slotSwitchTransient(outcome.receipt), priority: "high", timeoutMs: DOOR_NOTICE_MS }, now)
+}
+
+function obey(order: string, mut chatting: chat.Chatting): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
+  const parts = order.split(FIELD)
+  const verb = parts[0]
+  if (verb == "slot-dismiss" && parts.length >= 2) {
+    capFailover.noteOfferDismissal(parts[1])
+    return "done"
+  }
+  if (verb == "slot-accept" && parts.length >= 2) {
+    slotSwitched(slotSwitch.switchActiveSlot(parts[1], null), clock.now())
+    return "done"
+  }
+  if (verb == "cap-dismiss" && parts.length >= 3) {
+    capFailover.noteCapOfferAnswered(parts[1] == "return" ? "return" : "handoff", parts[2])
+    return "done"
+  }
+  if (verb == "cap-accept" && parts.length >= 4) {
+    const direction: "handoff" | "return" = parts[1] == "return" ? "return" : "handoff"
+    capFailover.noteCapOfferAnswered(direction, parts[2])
+    if (direction == "handoff") {
+      const facts = focusedConnector.modelFacts()
+      capFailover.noteCapHandoff(focusedConnector.hasFocusedSession() ? (facts.sessionPin ?? facts.setting ?? facts.effective) : chatting.selector, parts[2])
+    }
+    return mercuryModel.select(chatting, parts[3])
+  }
+  if (verb == "handoff" && parts.length >= 4) {
+    capFailover.noteCapHandoff(parts[2] == "" ? null : parts[2], parts[1])
+    return mercuryModel.select(chatting, parts[3])
+  }
+  if (verb == "return") {
+    const home = parts[1]
+    return mercuryModel.select(chatting, home == "" ? engineModel.getEngineModel() : home)
+  }
+  return "done"
+}

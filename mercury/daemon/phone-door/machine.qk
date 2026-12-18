@@ -3,7 +3,6 @@ const UNREADABLE = 1003
 const NOT_THIS_PHONE = 1008
 const FAILED = 1011
 const REASON_BYTES = 123
-const NO_VOICE_PART = "This computer takes no recordings from the phone."
 
 type Greeted = { device: string, life: string }
 
@@ -273,6 +272,7 @@ function firstDirectory() uses files, shell {
 }
 
 function leave(id: int) uses files, shell, clock, random, network {
+  phoneVoice.left(id)
   if (ungreet(id) == null) {
     return
   }
@@ -285,11 +285,15 @@ function drop(id: int) uses files, shell, clock, random, network {
   leave(id)
 }
 
-function features(paired: string | null): json.Value {
+function features(paired: string | null): json.Value uses files, shell {
   let m: Map<string, json.Value> = new Map()
   m.set("archive", { kind: "bool", bool: true })
   m.set("mute", { kind: "bool", bool: paired != null })
   m.set("images", { kind: "map", map: { count: { kind: "int", int: phoneImages.PHONE_IMAGES.count }, bytes: { kind: "int", int: phoneImages.PHONE_IMAGES.bytes }, side: { kind: "int", int: phoneImages.PHONE_IMAGES.side }, types: { kind: "list", list: phoneImages.PHONE_IMAGES.types.map(type => str(type)) } } })
+  const voice = phoneVoice.offer()
+  if (voice != null) {
+    m.set("voice", voice)
+  }
   return { kind: "map", map: m }
 }
 
@@ -384,11 +388,10 @@ function heard(id: int, data: string) uses files, shell, screen, network, clock,
   }
 }
 
-function unheard(conn: Conn, kind: string, got: json.Value) uses files, shell {
+function unheard(conn: Conn, kind: string, got: json.Value) uses files, shell, clock {
   if (kind == "watch" || kind == "earlier") {
     tell(conn.id, frame({ kind: str("gone"), chat: wirecore.at(got, "chat") }))
-  } else if (kind == "transcribe" || kind == "cancel") {
-    receipt(conn.id, wirecore.text(got, "op"), frame({ to: str("not_transcribed"), why: str(kind == "cancel" ? "cancelled" : "unsupported"), words: str(NO_VOICE_PART) }))
+  } else if (phoneVoice.heard(conn, kind, got)) {
   } else if (kind != "unwatch") {
     receipt(conn.id, wirecore.text(got, "op"), frame({ to: str("refused"), why: str(kind == "start" ? "no_such_folder" : "no_such_chat") }))
   }

@@ -263,8 +263,8 @@ function scanFile(file: TranscriptFile): CachedFile uses files, shell, screen, c
       const price = catch modelCost.priceRequest(counted.model, usage, counted.stated)
       const cost = price.ok ? price.value.costUSD : 0.0
       const unpriced = !price.ok || price.value.basis == "unpriced"
-      const reads = modelCost.usageCount(usage.cache_read_input_tokens)
-      const writes = modelCost.usageCount(usage.cache_creation_input_tokens)
+      const reads = emptyUsage.usageCount(usage.cache_read_input_tokens)
+      const writes = emptyUsage.usageCount(usage.cache_creation_input_tokens)
       const cwd = entryCodec.str(entry.get("cwd"))
       byUuid.set(uuid, { sequence, response: counted.key, row: { hour: hourOf(started), model: counted.model, project: cwd != "" ? cwd : file.project, turns: 1, inputTokens: usage.input_tokens + reads + writes, outputTokens: usage.output_tokens, cacheReadTokens: reads, cacheWriteTokens: writes, costUSD: cost, unpricedTurns: unpriced ? 1 : 0 } })
     }

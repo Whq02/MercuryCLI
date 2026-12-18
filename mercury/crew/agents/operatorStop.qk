@@ -1,0 +1,97 @@
+const CREWMATE_STOP_SETTLE_MS = 3000
+const SETTLE_TICK_MS = 50
+const CREWMATE_STOP_BY_OPERATOR = "crew-stop"
+const CREWMATE_INTERRUPT_BY_OPERATOR = "operator-interrupt"
+
+type OperatorStopReceipt = { outcome: "applied" | "refused", kind: "agent" | "task", status: string, reason: string }
+
+function applied(kind: "agent" | "task", status: string): OperatorStopReceipt {
+  return { outcome: "applied", kind, status, reason: "" }
+}
+
+function refused(reason: string): OperatorStopReceipt {
+  return { outcome: "refused", kind: "agent", status: "", reason }
+}
+
+function statusOf(agent: crew.Agent): string {
+  return agent.status == "stopped" ? "killed" : agent.status
+}
+
+function notRunningWords(name: string, status: string): string {
+  return `${name} is not running (status: ${status}) \u{2014} nothing to stop`
+}
+
+function unsettledWords(name: string, settleMs: int): string {
+  return `the stop reached ${name} but it has not ended within ${(settleMs + 500) / 1000} s \u{2014} its tool may be ignoring the stop; the row follows when it ends`
+}
+
+function signalled(taskId: string, reason: string): OperatorStopReceipt | null uses files, shell, clock {
+  const name = crew.addressed(taskId)
+  const agent = name == "" ? null : crew.agentNamed(name)
+  if (agent == null) {
+    const task = shellTaskState.look(taskId)
+    if (task == null) {
+      return refused(stopTask.bareMissWords(taskId))
+    }
+    if (task.status != "running") {
+      return refused(notRunningWords(task.description != "" ? task.description : task.id, task.status))
+    }
+    killShellTasks.killTask(taskId, "operator")
+    const after = shellTaskState.look(taskId)
+    return applied("task", after == null ? "killed" : after.status)
+  }
+  const shown = agent.description != "" ? agent.description : agent.id
+  if (!crew.held(name)) {
+    return refused(notRunningWords(shown, statusOf(agent)))
+  }
+  if (reason == CREWMATE_INTERRUPT_BY_OPERATOR) {
+    crew.cut(name)
+  } else {
+    crew.stopping(name, reason == CREWMATE_STOP_BY_OPERATOR ? crewFacts.CREW_STOPPED_FROM_VIEW_WORDS : reason)
+    crew.halt(name)
+  }
+  return null
+}
+
+function settled(taskId: string): OperatorStopReceipt uses clock {
+  const name = crew.addressed(taskId)
+  const until = clock.now() + CREWMATE_STOP_SETTLE_MS
+  while (true) {
+    const now = name == "" ? null : crew.agentNamed(name)
+    if (now == null) {
+      return applied("agent", "gone")
+    }
+    if (!crew.held(name)) {
+      return applied("agent", statusOf(now))
+    }
+    if (clock.now() >= until) {
+      return refused(unsettledWords(now.description != "" ? now.description : now.id, CREWMATE_STOP_SETTLE_MS))
+    }
+    clock.sleep(SETTLE_TICK_MS)
+  }
+}
+
+function stopCrewmateByOperator(taskId: string, reason: string): OperatorStopReceipt uses files, shell, clock {
+  return signalled(taskId, reason) ?? settled(taskId)
+}
+
+function refusalToView(taskId: string): int uses clock {
+  const receipt = settled(taskId)
+  if (receipt.outcome == "refused") {
+    chat.stopRefused(taskId, receipt.reason)
+  }
+  return 0
+}
+
+door function watched(taskId: string): int uses clock {
+  return jobs.kept(spawn refusalToView(taskId))
+}
+
+function stopFromView(taskId: string) uses files, shell, clock {
+  const receipt = signalled(taskId, CREWMATE_STOP_BY_OPERATOR)
+  if (receipt == null) {
+    watched(taskId)
+  } else if (receipt.outcome == "refused") {
+    chat.stopRefused(taskId, receipt.reason)
+  }
+}

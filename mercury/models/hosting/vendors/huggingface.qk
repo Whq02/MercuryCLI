@@ -1,0 +1,563 @@
+const HF_ENDPOINTS_API = "https://api.endpoints.huggingface.cloud/v2"
+const HF_ENDPOINTS_LOGS = "https://api.endpoints.huggingface.cloud/v3"
+const HF_HUB_API = "https://huggingface.co/api"
+const HF_ENDPOINTS_STORAGE_NOTICE = "One replica \u{b7} billed by the minute during setup and use. Pause ends compute billing. No SSH or weights disk."
+const HF_ENDPOINTS_KEY_NOTICE = "Uses your Hugging Face sign-in (/logins huggingface)"
+const SIGN_IN_AGAIN = "Hugging Face: sign in again with /logins huggingface"
+const OTHER_NAMESPACE = "This HF endpoint belongs to a different namespace. Nothing was changed."
+const ENDPOINT_NAME = regex.compile("^[a-z0-9][a-z0-9-]{0,31}$", "")
+const NAMESPACE = regex.compile("^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "")
+
+type HfClient = { id: int, key: string, api: hostHttp.VendorApi, hub: hostHttp.VendorApi, logsApi: hostHttp.VendorApi }
+
+type HfQuota = { maxAccelerators: int, usedAccelerators: int }
+
+type HfCompute = { id: string, accelerator: string, numAccelerators: int, gpuMemoryGb?: float, instanceType: string, instanceSize: string, architecture: string, status: string, pricePerHour: float, quota: HfQuota }
+
+type HfRegion = { name: string, computes: HfCompute[] }
+
+type HfVendor = { name: string, regions: HfRegion[] }
+
+type HfCatalogue = { vendors: HfVendor[] }
+
+type HfHardware = { compute: HfCompute, vendor: string, region: string }
+
+type HfProvider = { vendor: string, region: string }
+
+type HfEndpointCompute = { instanceType: string, instanceSize: string }
+
+type HfStatus = { state: string, createdAt: string, url?: string, readyReplica: int, targetReplica: int }
+
+type HfEndpoint = { name: string, provider: HfProvider, compute: HfEndpointCompute, status: HfStatus }
+
+type HfList = { items: HfEndpoint[], totalItems: int, nextCursor?: string, prevCursor?: string }
+
+type HfWhoami = { type: string, name: string }
+
+type HfLog = { timestamp: string, line: string, stream: string, replica_id: string }
+
+type HfParts = { namespace: string, name: string }
+
+type HfState = { state: string, words: string }
+
+type HfManaged = { pod: runpod.HostPod, baseUrl: string | null }
+
+type HfSearch = { offers: runpod.HostOffer[], shapes: runpod.HostOffer[] }
+
+let clients = 0
+let lastShapes: Map<int, runpod.HostOffer[]> = new Map()
+let namespaces: Map<int, string> = new Map()
+let catalogues: Map<int, HfHardware[]> = new Map()
+let placements: Map<string, HfHardware> = new Map()
+let rejected: string[] = []
+
+door function nextClient(): int {
+  clients += 1
+  return clients
+}
+
+door function keepShapes(client: int, shapes: runpod.HostOffer[]) {
+  lastShapes.set(client, shapes)
+}
+
+door function shapes(client: HfClient): runpod.HostOffer[] {
+  return lastShapes.get(client.id) ?? []
+}
+
+door function namespaceOf(client: int): string | null {
+  return namespaces.get(client)
+}
+
+door function keepNamespace(client: int, name: string) {
+  namespaces.set(client, name)
+}
+
+door function hardwareOf(client: int): HfHardware[] | null {
+  return catalogues.get(client)
+}
+
+door function keepHardware(client: int, rows: HfHardware[]) {
+  catalogues.set(client, rows)
+}
+
+door function place(offer: runpod.HostOffer, hardware: HfHardware) {
+  placements.set(vm.placementKey(offer), hardware)
+}
+
+door function placementOf(offer: runpod.HostOffer): HfHardware | null {
+  return placements.get(vm.placementKey(offer))
+}
+
+door function reject(credential: string) {
+  if (!rejected.includes(credential)) {
+    rejected.push(credential)
+  }
+}
+
+door function isRejected(credential: string): bool {
+  return rejected.includes(credential)
+}
+
+function huggingfaceClient(key: string, base: string | null): HfClient fails hostStore.HostFailed {
+  const at = base ?? HF_ENDPOINTS_API
+  const url = webUrl.parse(at)
+  const fixture = url != null && url.protocol == "http:"
+  const origin = url == null ? "" : webUrl.origin(url)
+  return {
+    id: nextClient(),
+    key,
+    api: hostHttp.vendorApi("Hugging Face", key, at, [HF_ENDPOINTS_API], [400, 401, 403, 404, 409, 422, 429], false, null, [], false),
+    hub: hostHttp.vendorApi("Hugging Face", key, fixture ? `${origin}/api` : HF_HUB_API, [HF_HUB_API], [], false, null, [], false),
+    logsApi: hostHttp.vendorApi("Hugging Face", key, `${origin}/v3`, [HF_ENDPOINTS_LOGS], [], false, null, [], false)
+  }
+}
+
+function rateLimitPolicy(client: HfClient): string {
+  return hostHttp.policy(client.api) ?? "HF does not publish a fixed endpoint API quota here. Reads honor Retry-After; creates are never retried."
+}
+
+function offersNote(_client: HfClient): string {
+  return ""
+}
+
+function identity(namespace: string, name: string): string {
+  return `hf-${wirebase64.url(`${namespace}/${name}`.bytes())}`
+}
+
+function parts(id: string): HfParts fails hostStore.HostFailed {
+  const raw = id.startsWith("hf-") ? wirebase64.fromUrl(id.slice(3)) : null
+  let pieces: string[] = []
+  if (raw != null) {
+    pieces = String.fromCharCode(...raw).split("/")
+  }
+  if (pieces.length != 2 || !regex.test(NAMESPACE, pieces[0]) || !regex.test(ENDPOINT_NAME, pieces[1]) || identity(pieces[0], pieces[1]) != id) {
+    fail hostStore.HostFailed { message: "Hugging Face requires a valid endpoint ID." }
+  }
+  return { namespace: pieces[0], name: pieces[1] }
+}
+
+function endpointRecipeReason(recipe: recipes.HostRecipe): string | null {
+  if ((recipe.nodes ?? 1) != 1) {
+    return "cluster"
+  }
+  if ((recipe.files ?? new Map()).size > 0 || recipe.flags.some(value => value.includes("/workspace/"))) {
+    return "files"
+  }
+  if (recipe.engine == "llamacpp" && recipe.weightFile == null) {
+    return "GGUF"
+  }
+  return null
+}
+
+function signInRequired(): hostHttp.HostVendorHttpError {
+  return { message: SIGN_IN_AGAIN, status: 401 }
+}
+
+function whoami(text: string): HfWhoami | null fails json.BadJson | json.Mismatch {
+  const read: HfWhoami = json.parse(text)
+  return read.type == "user" && regex.test(NAMESPACE, read.name) ? read : null
+}
+
+function refused(failed: () => void fails hostVendors.VendorFailure): bool {
+  try {
+    failed()
+  } catch (e: hostHttp.HostVendorHttpError) {
+    return e.status == 401 || e.status == 403
+  } catch {
+  }
+  return false
+}
+
+function account(client: HfClient): string uses clock, network fails hostVendors.VendorFailure {
+  const credential = hash.sha256Hex(client.key)
+  if (isRejected(credential)) {
+    fail signInRequired()
+  }
+  const held = namespaceOf(client.id)
+  if (held != null) {
+    return held
+  }
+  const read = catch hostHttp.request(client.hub, "/whoami-v2", "GET", null, false, whoami)
+  if (!read.ok) {
+    if (refused(() => {
+      fail read.failure
+    })) {
+      reject(credential)
+      fail signInRequired()
+    }
+    fail read.failure
+  }
+  keepNamespace(client.id, read.value.name)
+  return read.value.name
+}
+
+function catalogueRead(text: string): HfCatalogue | null fails json.BadJson | json.Mismatch {
+  return json.parse<HfCatalogue>(text)
+}
+
+function catalogue(client: HfClient): HfHardware[] uses clock, network fails hostVendors.VendorFailure {
+  const namespace = account(client)
+  const page = hostHttp.request(client.api, `/provider/${namespace}`, "GET", null, false, catalogueRead)
+  let rows: HfHardware[] = []
+  for (const vendor of page.vendors) {
+    for (const region of vendor.regions) {
+      for (const compute of region.computes) {
+        rows.push({ compute, vendor: vendor.name, region: region.name })
+      }
+    }
+  }
+  keepHardware(client.id, rows)
+  return rows
+}
+
+function sortOffers(a: runpod.HostOffer, b: runpod.HostOffer): int {
+  if (a.price != b.price) {
+    return a.price < b.price ? -1 : 1
+  }
+  const ids = vm.order(a.recipe.id, b.recipe.id)
+  return ids != 0 ? ids : vm.order(a.dataCenter ?? "", b.dataCenter ?? "")
+}
+
+function search(client: HfClient, listed: recipes.HostRecipe[]): HfSearch uses clock, network fails hostVendors.VendorFailure {
+  let offers: runpod.HostOffer[] = []
+  let found: runpod.HostOffer[] = []
+  for (const hardware of catalogue(client)) {
+    const compute = hardware.compute
+    const memory = compute.gpuMemoryGb ?? 0.0
+    if (compute.accelerator != "gpu" || memory <= 0.0 || compute.pricePerHour <= 0.0 || compute.status == "deprecated") {
+      continue
+    }
+    const count = compute.numAccelerators
+    const many: float = count
+    for (const recipe of listed) {
+      if (endpointRecipeReason(recipe) != null || count != recipe.count || !recipes.recipeFits(recipe, compute.architecture, memory / many, count, 1)) {
+        continue
+      }
+      const available = (compute.status == "available" || compute.status == "low_availability") && compute.quota.maxAccelerators - compute.quota.usedAccelerators >= count
+      const offer: runpod.HostOffer = { recipe, gpuId: compute.architecture, price: compute.pricePerHour, dataCenter: `${hardware.vendor}/${hardware.region}`, availability: available ? compute.status == "low_availability" ? "LOW" : "HIGH" : "NONE" }
+      found.push(offer)
+      if (available) {
+        place(offer, hardware)
+        offers.push(offer)
+      }
+    }
+  }
+  return { offers: offers.sort(sortOffers), shapes: found.sort(sortOffers) }
+}
+
+function offers(client: HfClient): runpod.HostOffer[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  keepShapes(client.id, [])
+  const read = search(client, recipesFile.currentHostRecipes())
+  keepShapes(client.id, read.shapes)
+  return read.offers
+}
+
+function watchOffer(client: HfClient, recipe: recipes.HostRecipe, maxPrice: float): runpod.HostOffer | null uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  const siblings = [recipe, ...recipesFile.currentHostRecipes().filter(row => row.id != recipe.id && row.label == recipe.label && row.count == recipe.count)]
+  return search(client, siblings).offers.find(row => row.price <= maxPrice)
+}
+
+function podOf(client: HfClient, row: HfEndpoint, namespace: string): runpod.HostPod fails hostStore.HostFailed {
+  const hardware = (hardwareOf(client.id) ?? []).find(hw => hw.vendor == row.provider.vendor && hw.region == row.provider.region && hw.compute.instanceType == row.compute.instanceType && hw.compute.instanceSize == row.compute.instanceSize)
+  if (hardware == null) {
+    fail hostStore.HostFailed { message: "HF endpoint hardware price is absent from the catalogue; billing is unknown. Check the HF console." }
+  }
+  const state = row.status.state
+  const status = state == "running" ? "RUNNING" : state == "failed" || state == "updateFailed" ? "ERROR" : state == "paused" || state == "scaledToZero" ? "EXITED" : "PROVISIONING"
+  const replicas: float = max(1, max(row.status.readyReplica, row.status.targetReplica))
+  return { id: identity(namespace, row.name), name: row.name, status, cost: status == "EXITED" ? 0.0 : hardware.compute.pricePerHour * replicas, createdAt: row.status.createdAt, startedAt: row.status.createdAt, ssh: {} }
+}
+
+function listRead(text: string): HfList | null fails json.BadJson | json.Mismatch {
+  const read: HfList = json.parse(text)
+  return read.items.every(row => regex.test(ENDPOINT_NAME, row.name)) ? read : null
+}
+
+function pods(client: HfClient): runpod.HostPod[] uses clock, network fails hostVendors.VendorFailure {
+  const namespace = account(client)
+  if (hardwareOf(client.id) == null) {
+    catalogue(client)
+  }
+  let pending = [""]
+  let visited: string[] = []
+  let names: string[] = []
+  let rows: HfEndpoint[] = []
+  let total = -1
+  while (pending.length > 0) {
+    const cursor = pending[0]
+    pending = pending.slice(1)
+    if (visited.includes(cursor)) {
+      continue
+    }
+    visited.push(cursor)
+    const page = hostHttp.request(client.api, `/endpoint/${namespace}?limit=100${cursor != "" ? `&cursor=${webUrl.encodeURIComponent(cursor)}` : ""}`, "GET", null, false, listRead)
+    if (total >= 0 && page.totalItems != total) {
+      fail hostStore.HostFailed { message: "HF endpoint list changed while reading; refresh before declaring termination complete." }
+    }
+    total = page.totalItems
+    for (const row of page.items) {
+      const at = names.indexOf(row.name)
+      if (at >= 0) {
+        rows[at] = row
+      } else {
+        names.push(row.name)
+        rows.push(row)
+      }
+    }
+    for (const next of [page.prevCursor ?? "", page.nextCursor ?? ""]) {
+      if (next != "" && !visited.includes(next)) {
+        pending.push(next)
+      }
+    }
+  }
+  if (rows.length != total) {
+    fail hostStore.HostFailed { message: "HF returned an incomplete endpoint list; termination is not verified." }
+  }
+  let out: runpod.HostPod[] = []
+  for (const row of rows) {
+    out.push(podOf(client, row, namespace))
+  }
+  return out
+}
+
+function endpointRead(text: string): HfEndpoint | null fails json.BadJson | json.Mismatch {
+  const read: HfEndpoint = json.parse(text)
+  return regex.test(ENDPOINT_NAME, read.name) ? read : null
+}
+
+function row(client: HfClient, id: string): HfEndpoint uses clock, network fails hostVendors.VendorFailure {
+  const named = parts(id)
+  if (named.namespace != account(client)) {
+    fail hostStore.HostFailed { message: OTHER_NAMESPACE }
+  }
+  const read = hostHttp.request(client.api, `/endpoint/${named.namespace}/${named.name}`, "GET", null, false, endpointRead)
+  if (read.name != named.name) {
+    fail hostStore.HostFailed { message: "HF returned a different endpoint name." }
+  }
+  if (hardwareOf(client.id) == null) {
+    catalogue(client)
+  }
+  return read
+}
+
+function get(client: HfClient, id: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  return podOf(client, row(client, id), parts(id).namespace)
+}
+
+function managedEndpoint(client: HfClient, id: string): HfManaged uses clock, network fails hostVendors.VendorFailure {
+  const read = row(client, id)
+  const pod = podOf(client, read, parts(id).namespace)
+  const address = read.status.url ?? ""
+  if (pod.status != "RUNNING" || address == "") {
+    return { pod, baseUrl: null }
+  }
+  const url = webUrl.parse(address)
+  if (url == null) {
+    fail hostStore.HostFailed { message: "HF endpoint URL is invalid; no token was sent." }
+  }
+  const fixture = webUrl.parse(client.api.base)
+  const official = url.protocol == "https:" && url.port == "" && url.hostname.endsWith(".endpoints.huggingface.cloud")
+  const local = fixture != null && fixture.protocol == "http:" && webUrl.origin(url) == webUrl.origin(fixture)
+  if (url.username != "" || url.password != "" || url.search != "" || url.hash != "" || url.pathname != "/" || !(official || local)) {
+    fail hostStore.HostFailed { message: "HF endpoint URL is not an HF-managed address; no token was sent." }
+  }
+  return { pod, baseUrl: `${webUrl.origin(url)}/v1` }
+}
+
+function stateWords(status: string, cost: float): HfState {
+  if (status == "TERMINATED") {
+    return { state: "terminated", words: "HF endpoint terminated" }
+  }
+  if (status == "EXITED") {
+    return { state: "paused", words: "HF endpoint \u{b7} paused \u{b7} no compute bills" }
+  }
+  return { state: status == "RUNNING" ? "running" : status == "ERROR" ? "failed" : "starting", words: `HF endpoint \u{b7} $${spendSpelling.fixed(cost, 2)}/hr until Pause or Terminate` }
+}
+
+function paidRow(pod: runpod.HostPod, now: int): string {
+  const started = catch dates.parse(pod.createdAt)
+  const minutes = started.ok ? max(0, (now - started.value) / 60000) : 0
+  return `${hostVendor.resourceWord("huggingface")} ${pod.id} \u{b7} ${pod.name} \u{b7} ${pod.status == "PROVISIONING" ? `starting \u{b7} ${minutes} min` : pod.status} \u{b7} $${spendSpelling.fixed(pod.cost, 2)}/hr`
+}
+
+function keptWords(pod: runpod.HostPod): string {
+  return `${hostVendor.resourceWord("huggingface")} \u{b7} ${pod.status == "EXITED" ? "Paused \u{b7} no compute bills" : pod.status == "RUNNING" ? `running \u{b7} $${spendSpelling.fixed(pod.cost, 2)}/hr until Pause or Terminate` : `${pod.status} \u{b7} may still bill`}`
+}
+
+function hasFlag(flags: string[], name: string): bool {
+  return flags.some(flag => flag == name || flag.startsWith(`${name}=`))
+}
+
+function imageOf(recipe: recipes.HostRecipe, engine: string): Map<string, json.Value> {
+  let image: Map<string, json.Value> = new Map()
+  image.set("url", recipe.image)
+  if (engine == "llamacpp") {
+    image.set("modelPath", recipe.weightFile ?? "")
+    const projector = recipe.mmproj
+    if (projector != null) {
+      image.set("mmprojModelPath", projector)
+    }
+  } else {
+    image.set("tensorParallelSize", recipe.count)
+    if (engine == "vLLM") {
+      image.set("dataParallelSize", 1)
+    }
+  }
+  return image
+}
+
+function tuned(original: recipes.HostRecipe, now: int): recipes.HostRecipe uses files, shell fails hostVendors.VendorFailure {
+  const saved = hostTune.readTunePreferences(hostTune.titleOf(original))
+  const prefs = saved != null && saved.quality == original.id ? saved : hostTune.defaultTune(original, now)
+  return hostTune.tunedRecipe(original, prefs) catch (e: hostTune.TuneRefused) {
+    fail hostStore.HostFailed { message: e.message }
+  }
+}
+
+function created(text: string): HfEndpoint | null fails json.BadJson | json.Mismatch {
+  return endpointRead(text)
+}
+
+function create(client: HfClient, offer: runpod.HostOffer, name: string): runpod.HostPod uses files, shell, clock, network fails hostVendors.VendorFailure {
+  const hardware = placementOf(offer)
+  if (hardware == null) {
+    fail hostStore.HostFailed { message: "Choose an unchanged offer returned by this Hugging Face client before renting." }
+  }
+  if (!regex.test(ENDPOINT_NAME, name)) {
+    fail hostStore.HostFailed { message: "HF endpoint names need 1\u{2013}32 lowercase letters, digits or hyphens; no create was sent." }
+  }
+  const namespace = account(client)
+  hostHttp.reconcile(client.api, pods(client), clock.now())
+  const recipe = tuned(offer.recipe, clock.now())
+  if (endpointRecipeReason(recipe) != null) {
+    fail hostStore.HostFailed { message: "This recipe needs files or a cluster unavailable on Hugging Face Inference Endpoints; nothing was rented." }
+  }
+  const engine = recipe.engine == "vllm" ? "vLLM" : recipe.engine == "llamacpp" ? "llamacpp" : "sGLang"
+  let flags = [...recipe.flags]
+  const context = recipe.context
+  if (context != null && engine == "sGLang" && !hasFlag(flags, "--context-length")) {
+    flags = [...flags, "--context-length", `${context}`]
+  }
+  if (context != null && engine == "vLLM" && !hasFlag(flags, "--max-model-len")) {
+    flags = [...flags, "--max-model-len", `${context}`]
+  }
+  let scaling: Map<string, json.Value> = new Map()
+  scaling.set("minReplica", 1)
+  scaling.set("maxReplica", 1)
+  scaling.set("scaleToZeroTimeout", null)
+  let compute: Map<string, json.Value> = new Map()
+  compute.set("accelerator", "gpu")
+  compute.set("instanceType", hardware.compute.instanceType)
+  compute.set("instanceSize", hardware.compute.instanceSize)
+  compute.set("scaling", scaling)
+  let images: Map<string, json.Value> = new Map()
+  images.set(engine, imageOf(recipe, engine))
+  let model: Map<string, json.Value> = new Map()
+  model.set("repository", recipe.model)
+  model.set("framework", engine == "llamacpp" ? "llamacpp" : "custom")
+  model.set("task", "text-generation")
+  model.set("image", images)
+  let args: json.Value[] = []
+  for (const flag of flags) {
+    args.push(flag)
+  }
+  model.set("args", args)
+  const environment = recipe.environment
+  if (environment != null) {
+    let env: Map<string, json.Value> = new Map()
+    for (const key of environment.keys()) {
+      env.set(key, environment.get(key) ?? "")
+    }
+    model.set("env", env)
+  }
+  let provider: Map<string, json.Value> = new Map()
+  provider.set("vendor", hardware.vendor)
+  provider.set("region", hardware.region)
+  let body: Map<string, json.Value> = new Map()
+  body.set("name", name)
+  body.set("type", "private")
+  body.set("provider", provider)
+  body.set("compute", compute)
+  body.set("model", model)
+  const sent = catch hostHttp.request(client.api, `/endpoint/${namespace}`, "POST", body, true, created)
+  if (!sent.ok) {
+    if (lambda.ambiguous(() => {
+      fail sent.failure
+    })) {
+      hostHttp.remember(client.api, name, clock.now())
+    }
+    fail sent.failure
+  }
+  if (sent.value.name != name) {
+    hostHttp.remember(client.api, name, clock.now())
+    fail hostHttp.ambiguous(client.api, null)
+  }
+  const id = identity(namespace, name)
+  return hostHttp.readBack(client.api, id, () => get(client, id))
+}
+
+function operation(client: HfClient, id: string, action: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  const named = parts(id)
+  if (named.namespace != account(client)) {
+    fail hostStore.HostFailed { message: OTHER_NAMESPACE }
+  }
+  hostHttp.request(client.api, `/endpoint/${named.namespace}/${named.name}/${action}`, "POST", null, false, endpointRead)
+  return get(client, id)
+}
+
+function stop(client: HfClient, id: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  return operation(client, id, "pause")
+}
+
+function resume(client: HfClient, id: string): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+  return operation(client, id, "resume")
+}
+
+function emptyRead(text: string): json.Value | null fails json.BadJson | json.Mismatch {
+  const value = wirecore.parse(text)
+  return value != null && hostHttp.isMap(value) ? value : null
+}
+
+function listedPods(client: HfClient, readOnly: hostRetry.HostReadOnly | null): runpod.HostPod[] uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure {
+  return readOnly == null ? pods(client) : hostRetry.hostJobReadOnly(readOnly, "pod listing", () => pods(client))
+}
+
+function terminate(client: HfClient, id: string, readOnly: hostRetry.HostReadOnly | null) uses files, shell, clock, network, random, screen fails hostVendors.VendorFailure | hostRetry.HostTerminationUnconfirmed {
+  const named = parts(id)
+  if (named.namespace != account(client)) {
+    fail hostStore.HostFailed { message: OTHER_NAMESPACE }
+  }
+  hostHttp.request(client.api, `/endpoint/${named.namespace}/${named.name}`, "DELETE", null, false, emptyRead)
+  const until = clock.now() + 120000
+  while (true) {
+    const read = catch listedPods(client, readOnly)
+    if (!read.ok) {
+      fail hostRetry.terminationUnconfirmed("Hugging Face", hostVendors.failureWords(() => {
+        fail read.failure
+      }), hostVendors.failureStatus(() => {
+        fail read.failure
+      }))
+    }
+    if (!read.value.some(pod => pod.id == id)) {
+      return
+    }
+    if (clock.now() >= until) {
+      fail hostStore.HostFailed { message: "HF termination is not verified; the endpoint may still bill. Check the HF console." }
+    }
+    clock.sleep(1000)
+  }
+}
+
+function logsRead(text: string): HfLog[] | null fails json.BadJson | json.Mismatch {
+  return json.parse<HfLog[]>(text)
+}
+
+function logs(client: HfClient, id: string): string uses clock, network fails hostVendors.VendorFailure {
+  const named = parts(id)
+  if (named.namespace != account(client)) {
+    fail hostStore.HostFailed { message: "This HF endpoint belongs to a different namespace." }
+  }
+  const rows = hostHttp.request(client.logsApi, `/endpoint/${named.namespace}/${named.name}/logs?limit=100&order=desc`, "GET", null, false, logsRead)
+  const text = hostHttp.redact(client.api, rows.map(row => `${row.timestamp} ${row.line}`).join("\n"))
+  return text != "" ? text : "HF returned no endpoint logs."
+}

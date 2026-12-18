@@ -253,8 +253,8 @@ src/daemon/runner/boot/kickHeldNotices.ts -> missing: held notices starting a tu
 src/daemon/runner/boot/bindNotificationFrames.ts -> missing: task_notification frames on the wire
 src/daemon/runner/boot/watchDrainedFrames.ts -> missing: task_notification frames for notices drained into a turn
 src/daemon/runner/boot/armLocalWake.ts -> missing: the runner's local wake sink (sessionScheduleBridge.registerLocalWakeSink is on main, the window registers it)
-src/daemon/runner/boot/armAgentFreshness.ts -> missing: waits for crew/agents/watch
-src/daemon/runner/agentFreshness.ts -> missing: waits for crew/agents/watch
+src/daemon/runner/boot/armAgentFreshness.ts -> mercury/daemon/runner/boot/armAgentFreshness.qk (the watch is armed a second and a half after boot)
+src/daemon/runner/agentFreshness.ts -> mercury/daemon/runner/boot/armAgentFreshness.qk (folded: a change clears the definitions cache, which every Crewmate call reads; no roster copy to refresh)
 src/daemon/runner/boot/bindAdvisor.ts -> missing: the runner's advisor road and the spawn switch landing
 src/daemon/runner/spawnSwitchLanding.ts -> missing: the runner's spawn switch landing (setSpawnSwitch with the roster transition row)
 src/daemon/runner/boot/bindIdleAndPark.ts -> mercury/daemon/runner-link/runnerQuiescence.qk (folded: quiescence and the park refusal; missing: background shells stopped when the input closes)
@@ -287,6 +287,6 @@ src/daemon/roster/dispatch.ts -> mercury/daemon/roster/roster.qk (folded: a disp
 src/daemon/concourse-workers/workerParentWatch.ts -> mercury/daemon/control/hostedCaller.qk (folded: parseWorkerParentPid; missing: the worker ending itself when its parent goes)
 src/daemon/session-seat/signInView.ts -> missing: the daemon's sign-in view and its refresh
 src/daemon/control/otherBuilds.ts -> missing: another build alive read from the process table (the sealed store's start asks it)
-src/daemon/phone-door/voice.ts -> missing: waits for integrations/voice's clip transcription; a phone's transcribe and cancel are answered as not heard
+src/daemon/phone-door/voice.ts -> mercury/daemon/phone-door/phoneVoice.qk (the phone's transcribe and cancel on integrations/voice/clip.qk; the welcome offers voice only when the transcriber is ready)
 src/daemon/phone-door/keeperDispatch.ts -> missing: held for the user: one home's door, or a door shared by a family of profiles
 src/daemon/phone-door/keeperInstallation.ts -> missing: held for the user: one home's door, or a door shared by a family of profiles

@@ -6,7 +6,7 @@ type Session = { user: int, model: int, crew: crew.Crew, rules: string, fold: ma
 
 type Chatting = { target: route.Target, selector: string, allowed: bool, kept: transcriptsWriter.Kept, status: int, pending: dialog.Part | null, effort: string, prompted: dialog.Part[], sendId?: string }
 
-type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string }
+type Screen = { state: AppStateStore.AppState, previous: compositor.Frame, reader: keys.Reader, lines: useComposerSubmit.Line[], closing: bool, stopping: bool, sendingNow: bool, backgrounding: bool, suspending: bool, continued: bool, columns: int, rows: int, painted: int, fed: int, capture: bool, pointerShape: bool, keyboard: capabilities.KeyboardModes, noted: string, zones: click.Zone[], pane: pane.Pane, copying: string, opening: string, opens: int, popup: PopupGutter.PopupGeometry | null, slot: PopupGutter.PopupGeometry | null, boarded: int, title: string, mark: string, turns: int, shape: string, moused: int, rearmed: int, system: string, accel: ScrollKeybindingHandler.WheelAccelState, away: bool, editing: string | null, used: string[], imaging: Imaging | null, clipboardHint: useClipboardImageHint.Hint, draft: Drafted, completing: Completing | null, interacted: int, focusSeen: bool, pingAt: int, routing: string }
 
 type Completing = { input: string, at: int }
 
@@ -26,12 +26,12 @@ function entered(keyboard: capabilities.KeyboardModes, capture: bool, system: st
   return compositor.enter() + paste.on() + keys.focusOn() + keyboard.on + mouseCapture.armScrollInput(capture, system)
 }
 
-door function begin(capture: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): bool uses screen {
+door function begin(capture: bool, pointerShape: bool, system: string, xtermJs: bool, keyboard: capabilities.KeyboardModes): bool uses screen {
   if (!screen.isTerminal() || !screen.raw(pointer.POINTER_SHAPE_RESET + keyboard.off + shutdownRestoration.cleanupTerminalModes() + terminalWrite.tabRingLeave() + (terminalExperience.titles() ? osc.CLEAR_TERMINAL_TITLE : ""))) {
     return false
   }
   screen.write(entered(keyboard, capture, system))
-  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null, used: [], imaging: null, clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "" }
+  app = { state: AppStateStore.getDefaultAppState(), previous: compositor.start(), reader: keys.start(PASTE), lines: [], closing: false, stopping: false, sendingNow: false, backgrounding: false, suspending: false, continued: false, columns: 0, rows: 0, painted: 0, fed: 0, capture, pointerShape, keyboard, noted: "", zones: [], pane: pane.idle(), copying: "", opening: "", opens: 0, popup: null, slot: null, boarded: 0, title: "", mark: "", turns: 0, shape: "", moused: 0, rearmed: 0, system, accel: ScrollKeybindingHandler.initWheelAccel(xtermJs), away: false, editing: null, used: [], imaging: null, clipboardHint: useClipboardImageHint.idle(), draft: { seen: "", changedAt: 0, saved: "" }, completing: null, interacted: 0, focusSeen: false, pingAt: 0, routing: "" }
   return true
 }
 
@@ -240,6 +240,34 @@ door function flagsUsed(): string[] {
   return used
 }
 
+door function modelDoorsSeen(): useComposerModelDoors.Seen | null {
+  if (app == null) {
+    return null
+  }
+  const c = app.state.composer
+  return { model: app.state.model, busy: app.state.busy, covered: c.surface != null || c.modal != null || c.popup != null || c.permission != null }
+}
+
+door function modelDoorOffered(open: composerSurface.Open) {
+  if (app != null && app.state.composer.surface == null) {
+    app.state.composer.surface = open
+  }
+}
+
+door function modelDoorOrdered(order: string) {
+  if (app != null) {
+    app.state.order = order
+  }
+}
+
+door function capLaneShown(line: string | null): bool {
+  if (app == null || app.state.capLaneLine == line) {
+    return false
+  }
+  app.state.capLaneLine = line
+  return true
+}
+
 door function prSeen(status: ghPrStatus.PrStatus | null) {
   if (app != null) {
     app.state.prStatus = status
@@ -368,7 +396,7 @@ door function transcriptEntered() {
 
 door function asked(ask: PermissionRequest.Ask) {
   if (app != null) {
-    app.state.composer = useChatAsks.queued(app.state.composer, ask)
+    app.state.composer = useChatAsks.queued(app.state.composer, ask, app.state.now)
   }
 }
 
@@ -442,7 +470,7 @@ door function answerOf(id: string): PermissionRequest.Answer | null {
 
 door function sessionAsks(asks: PermissionRequest.Ask[]) {
   if (app != null) {
-    app.state.composer = useChatAsks.synced(app.state.composer, asks)
+    app.state.composer = useChatAsks.synced(app.state.composer, asks, app.state.now)
   }
 }
 
@@ -655,7 +683,7 @@ door function metered(usage: providerUsage.ActiveSourceUsage | null, families: p
   return app.state.model
 }
 
-door function pass(bytes: string | null, now: int): int uses screen, clock {
+door function pass(bytes: string | null, now: int): int uses files, shell, screen, clock {
   if (app == null) {
     return -1
   }
@@ -1014,6 +1042,14 @@ door function delivered(name: string, text: string, told: crew.Told) {
   if (app != null) {
     let state = app.state
     useComposerSubmit.delivered(state, name, text, told.outcome, told.detail)
+    app.state = state
+  }
+}
+
+door function stopRefused(name: string, why: string) {
+  if (app != null) {
+    let state = app.state
+    CrewView.stopRefused(state, name, why)
     app.state = state
   }
 }

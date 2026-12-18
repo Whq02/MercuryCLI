@@ -68,6 +68,7 @@ type Turn = {
   row?: string,
   inReplyTo?: json.Value,
   thinkingPrefix?: string,
+  mediaRefusal?: mediaRefusal.MediaRefusal,
 }
 
 type CacheControl = { type: string, ttl?: string }
@@ -95,6 +96,7 @@ type Request = {
   systemText?: SystemText,
   chatSystem?: ChatSystem,
   strictTool?: StrictAsk,
+  outputFormat?: string,
   toolChoice?: string,
   nativeWebSearch?: NativeWebSearch,
   toolChoiceWire?: string,
@@ -146,9 +148,10 @@ type Fault = {
   inStream?: bool,
   body?: string,
   failover?: string,
+  forensics?: string,
 }
 
-type Ending = { reason: string, detail: string, refused: bool, unknown: string[], said: bool }
+type Ending = { reason: string, detail: string, refused: bool, unknown: string[], said: bool, settled: bool }
 
 type InputTransformation = { type: string, path: string, reason: string }
 

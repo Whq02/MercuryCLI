@@ -42,7 +42,7 @@ function recordCluster(id: string): bool uses files, shell {
   return record?.cluster != null
 }
 
-function createHostResource(client: hostVendors.HostVendor, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null): runpod.HostPod uses clock, network fails hostVendors.VendorFailure {
+function createHostResource(client: hostVendors.HostVendor, offer: runpod.HostOffer, publicKey: string, name: string, volume: runpod.HostVolumeMount | null): runpod.HostPod uses files, shell, clock, network fails hostVendors.VendorFailure {
   if (volume != null && volume.kind != "vast") {
     runpodOnly.runpodOnly(client, "Network and global volumes")
   }

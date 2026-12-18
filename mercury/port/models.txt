@@ -436,7 +436,7 @@ src/models/roads/faultUsageEstimate.ts -> mercury/models/roads/faultUsageEstimat
 src/models/roads/limitWarning.ts -> mercury/models/roads/limitWarning.qk (the facts, the words a model and a chat get, the emission key and the once-per-tier take; preferSessionLimitWarning waits for anthropicLimits' withdrawn-warning reads, the header warning's observedAtMs for anthropicWindowFact)
 src/models/roads/openai/openaiWindowFact.ts -> mercury/models/roads/openai/openaiWindowFact.qk
 src/models/roads/gemini/geminiUsageState.ts -> mercury/models/roads/gemini/geminiUsageState.qk (recorded and cleared by withRetry after a Gemini answer)
-src/models/roads/provider-usage/gemini.ts -> mercury/models/roads/provider-usage/providerUsageGemini.qk (the key view; the Google sign-in, plan and AI plan views wait for geminiAccounts)
+src/models/roads/provider-usage/gemini.ts -> mercury/models/roads/provider-usage/providerUsageGemini.qk
 src/models/roads/bedrock/bedrockUsageState.ts -> mercury/models/roads/bedrock/bedrockUsageState.qk
 src/models/roads/inlineSchemaRefs.ts -> mercury/models/roads/inlineSchemaRefs.qk
 src/models/hosting/recipes.ts -> mercury/models/hosting/recipes.qk (the hardware lists are written out recipe by recipe; LLAMACPP_ENGINE_SHA stands here until local-engine's identity carries LLAMACPP_RELEASE)
@@ -468,7 +468,7 @@ src/models/hosting/costs.ts -> mercury/models/hosting/hostCosts.qk
 src/models/hosting/jobCredentials.ts -> mercury/models/hosting/jobCredentials.qk (the dispatch credential's refresh waits for the worker)
 src/models/hosting/vendors/vendor.ts -> mercury/models/hosting/vendors/hostVendor.qk (the vendor info and Modal's token join; the HostVendor driver is hostVendors.HostVendor)
 src/models/hosting/vendors/client.ts -> mercury/models/hosting/vendors/hostVendors.qk (a vendor's client is a record and its calls go by its vendor; a vendor not built yet fails NotYet naming its file; the keys live in the secret store)
-src/models/hosting/ssh.ts -> mercury/models/hosting/hostSsh.qk (SshTarget, the box inspection and ensureHostKey; the runner, tunnels, closeHostTunnel and engine start wait)
+src/models/hosting/ssh.ts -> mercury/models/hosting/hostSsh.qk (SshTarget, the box inspection over ssh or here, ensureHostKey, the runner with Windows OpenSSH lookup and PowerShell error words, sshArguments, scpArguments, pinPodSshTarget, sshAliases, localKeyPath, inspectSsh, fitsSsh; the tunnels, closeHostTunnel, engine start, wait and death, restartHostScript and readHostEngine are still to come)
 src/models/hosting/tune.ts -> mercury/models/hosting/hostTune.qk (preferences, defaultTune, tuneBudget, tunedRecipe, the Tune screen and confirmTunedRental; reload in place, reconcileHostTune and the claim set wait for ssh.ts)
 src/models/hosting/weightsSource.ts -> mercury/models/hosting/weightsSource.qk (NotYet inside: the default source and its words are here; choosing a source and fetching a private repository wait for the rental)
 src/commands/llmhost/words.ts -> mercury/commands/llmhost/llmhostWords.qk
@@ -635,3 +635,46 @@ src/models/roads/gemini/geminiInteractionsClient.ts -> mercury/wires/interaction
 src/models/roads/gemini/geminiCodec.ts -> mercury/models/roads/gemini/geminiCodec.qk (the generateContent body itself is mercury/wires/generatecontent.qk)
 src/models/roads/gemini/geminiCallModel.ts -> mercury/models/roads/gemini/geminiCallModel.qk (the key, OAuth and plan roads; the AI plan road waits on geminiAiPlan)
 src/models/roads/gemini/geminiClient.ts -> mercury/wires/generatecontent.qk (the stream read) and mercury/transport/driver.qk (the request, plan failover, windows); MALFORMED_FUNCTION_CALL as a refused call waits on a refused call in the engine's turn
+src/models/hosting/vendors/verda.ts -> mercury/models/hosting/vendors/verda.qk (whole; the client-credentials token as the live API docs give it, refreshed before expiry)
+src/models/roads/gemini/geminiAiPlanModels.ts -> mercury/models/roads/gemini/geminiAiPlanModels.qk
+src/models/roads/gemini/geminiAiPlanDpop.ts -> mercury/models/roads/gemini/geminiAiPlanDpop.qk (ES256 through secure/p256sign)
+src/models/sign-in/oauth/client.ts -> mercury/models/sign-in/oauth/oauthClient.qk (refreshSignInGrant is the refresh's own: oauthRefresh.refreshOAuthToken)
+src/models/sign-in/oauth/refresh.ts -> mercury/models/sign-in/oauth/oauthRefresh.qk (NotYet inside: the background daemon's restart after a fresh sign-in waits for daemon/control/ownedDaemon's restartOwnedDaemonForFreshSignin; readStoredCredential is oauthLifecycle's secrets)
+src/models/sign-in/oauth/index.ts -> mercury/models/sign-in/oauth/oauthIndex.qk
+src/models/roads/bedrock/bedrockCallModel.ts -> mercury/models/roads/bedrock/bedrockCallModel.qk (its admission, the pin's extras, the stream_options field dropped once refused, and today's refusal classes with their remedies and notes; a refused key is not renewed from credentials.keyCommands.bedrock and sent again)
+src/models/roads/bedrock/bedrockAdapter.ts -> mercury/models/catalogue/modelOptions.qk (folded: the Amazon Bedrock rows are bedrockCatalogue.bedrockCatalogueRows there and in modelOverrides.qk; its status is providerUsability.qk's)
+src/models/hosting/vendors/huggingface.ts -> mercury/models/hosting/vendors/huggingface.qk (whole but one piece: a 401 marks the sign-in for /logins huggingface again, where today's first asks hostHuggingfaceDispatchCredential to refresh it; the endpoint's own key and answer check (endpointKey, endpointAnswers) wait for worker.ts)
+src/models/roads/gemini/geminiAiPlan.ts -> mercury/models/roads/gemini/geminiAiPlan.qk (the token road, the authorize address, the ID token check and the revoke; the sign-in that calls them waits in geminiAccounts' AI plan leg)
+src/models/roads/gemini/geminiAiPlanRefusals.ts -> mercury/models/roads/gemini/geminiAiPlanRefusals.qk
+src/models/roads/account-slots/shapes.ts -> mercury/models/roads/account-slots/accountSlotsShapes.qk (each slot's removal; AccountSlot itself is mercury/models/roads/accountSlots.qk's, with its scope and removal; the Gemini AI plan's route comes with that plan's slot)
+src/models/roads/account-slots/signin.ts -> mercury/models/roads/account-slots/accountSlotsSignin.qk
+src/models/roads/account-slots/mainLoopIdentity.ts -> mercury/models/roads/account-slots/mainLoopIdentity.qk
+src/models/roads/account-slots/anthropic.ts -> mercury/models/roads/account-slots/accountSlotsAnthropic.qk (the time-bound expiry of a sign-in without a refresh token is read where a clock is held: the accounts view)
+src/models/roads/account-slots/removal.ts -> mercury/models/roads/account-slots/accountSlotsRemoval.qk (executeSlotRemoval; the global sign-out and the account-file reads stay in commands/verbs/auth's logout)
+src/models/hosting/download.ts -> mercury/models/hosting/download.qk (whole: the remote download watch script and the failure words)
+src/models/roads/openai/openaiWire.ts -> mercury/wires/responses.qk (folded: the request is the body encode writes, the stream fold is feedFor, conclude and ended with the bare stream error and the cache-write usage, mapOpenaiHttpFailure is transport/wirefault.qk's with the usage-limit words of usageLimit, stripNullArgs' work is the tools' own reading of a null as absent; the input_transformations debug line and the rejected request's capture file wait)
+src/models/roads/openai/responsesBridge.ts -> mercury/wires/responses.qk (folded: encode maps the history, the strict tool forms, the web search tool and the developer prefix; a turn record is the reply's thinking parts bound to the model; the structured-output text.format waits for a request that asks it)
+src/models/hosting/wake.ts -> mercury/models/hosting/wake.qk (whole: sleepingHostReading, hostWaking gives the wait and its late words, hostAwake polls the waking server; compatCallModel and compatCatalogue call them)
+src/models/roads/gemini/geminiPlanQuota.ts -> mercury/models/roads/gemini/geminiPlanQuota.qk (watchGeminiPlanQuotaThroughTurns, the usage panel's re-read after a turn, waits on the panel's turn subscription)
+src/models/roads/documentCount.ts -> mercury/models/roads/documentCount.qk (the Anthropic and OpenAI counters wait on their roads' documentCount; the caller's asking() and abort signal belong to the relay that calls it)
+src/models/roads/gemini/documentCount.ts -> mercury/models/roads/gemini/geminiDocumentCount.qk
+src/models/local-engine/server/llama.ts -> mercury/models/local-engine/server/localEngineLlama.qk (the download's byte count is read from the part file as it grows)
+src/models/roads/workloadContext.ts -> mercury/models/roads/workloadContext.qk (getWorkload and runWithWorkload: the workload rides on dialog.Request.workload, which each caller sets, where today's carries it in the owner context)
+src/models/roads/openai/streamCutForensics.ts -> mercury/models/roads/openai/streamCutForensics.qk (the tally is transport/driver.qk's; the line is logged by attemptSettle.settledCut, and the detail waits for a fault row that carries error details)
+src/models/roads/slotSwitchReceipt.ts -> mercury/screen/composer/composerModelDoorsParts.qk (folded: paintSlotSwitchReceipt)
+src/models/roads/slotSwitchReceipt.ts -> mercury/models/roads/slotSwitchReceipt.qk (the receipt rides the seat receipts the focused chat draws)
+src/models/catalogue/utilityModel.ts -> mercury/models/catalogue/utilityModel.qk (labelCallFor's pick on a road waits for providerFrontier labelModelOnRoute)
+src/models/roads/anthropic/documentCount.ts -> mercury/models/roads/anthropic/anthropicDocumentCount.qk (named apart from models/roads/documentCount.qk)
+src/models/roads/openai/documentCount.ts -> mercury/models/roads/openai/openaiDocumentCount.qk (named apart from models/roads/documentCount.qk)
+src/models/sign-in/credentials/authPortable.ts -> mercury/models/sign-in/credentials/authPortable.qk (the async and sync removals are one function here)
+src/models/roads/primaryBackend.ts -> mercury/models/roads/primaryBackend.qk (a backend's readiness is primaryBackendReadiness(backend), read from modelRegistry's provider rows with today's words)
+src/models/roads/registerCapabilities.ts -> not needed: the capability facts call the roads by name, so nothing is registered to break an import cycle
+src/models/roads/gemini/geminiAdapter.ts -> mercury/models/roads/modelRegistry.qk (folded: Gemini's provider row, its account and no-account reason, as providerAdapter's 26 adapters are)
+src/models/roads/patience.ts -> mercury/models/roads/patience.qk
+src/models/sign-in/accounts/signInFreshness.ts -> mercury/models/sign-in/accounts/signInFreshness.qk
+src/models/local-engine/remembered.ts -> mercury/models/local-engine/localEngineRemembered.qk
+src/models/local-engine/refusal.ts -> mercury/models/local-engine/localEngineRefusal.qk
+src/models/hosting/boxExecution.ts -> mercury/models/hosting/boxExecution.qk (whole: shQuote, psQuote, boxJoin takes the os and two parts, boxAbsolutePath, runBoxScript, writeBoxFile)
+src/models/hosting/sshSend.ts -> mercury/models/hosting/sshSend.qk (whole: collectLocalBankFiles, sendSecretOverSsh, sendFilesOverSsh with the size probe, resume, printf batch for small files, streamed large files read a piece at a time, SHA256SUMS check and one resend; the abort signal is a stopped() asked between pieces)
+src/models/local-engine/server/pull.ts -> mercury/models/local-engine/server/localEnginePull.qk
+src/models/sign-in/lifecycle/lockedRefresh.ts -> mercury/models/sign-in/lifecycle/lockedRefresh.qk (the folder lock is the files door's own lock, released by the system when its holder dies, so it has no staleness of its own; one renewal at a time in a process waits on the lock instead of joining a promise)

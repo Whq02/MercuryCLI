@@ -1,6 +1,6 @@
 const POLL_MS = 25
 
-function head(c: useComposerState.Composer): useComposerState.Composer {
+function head(c: useComposerState.Composer, now: int): useComposerState.Composer {
   const asking = c.permission
   if (c.asks.length == 0) {
     return asking == null ? c : { ...c, permission: null }
@@ -8,17 +8,17 @@ function head(c: useComposerState.Composer): useComposerState.Composer {
   if (asking != null && asking.ask.id == c.asks[0].id) {
     return c
   }
-  return { ...c, permission: PermissionRequest.start(c.asks[0]) }
+  return { ...c, permission: PermissionRequest.start(c.asks[0], now) }
 }
 
-function queued(c: useComposerState.Composer, ask: PermissionRequest.Ask): useComposerState.Composer {
+function queued(c: useComposerState.Composer, ask: PermissionRequest.Ask, now: int): useComposerState.Composer {
   if (c.asks.some(held => held.id == ask.id)) {
     return c
   }
-  return head({ ...c, asks: [...c.asks, ask] })
+  return head({ ...c, asks: [...c.asks, ask] }, now)
 }
 
-function synced(c: useComposerState.Composer, session: PermissionRequest.Ask[]): useComposerState.Composer {
+function synced(c: useComposerState.Composer, session: PermissionRequest.Ask[], now: int): useComposerState.Composer {
   const waiting = c.answered.map(done => done.id)
   const local = c.asks.filter(held => held.source == "local")
   const kept = c.asks.filter(held => held.source == "session" && session.some(ask => ask.id == held.id))
@@ -26,28 +26,31 @@ function synced(c: useComposerState.Composer, session: PermissionRequest.Ask[]):
   if (fresh.length == 0 && local.length + kept.length == c.asks.length) {
     return c
   }
-  return head({ ...c, asks: [...c.asks.filter(held => local.some(ask => ask.id == held.id) || kept.some(ask => ask.id == held.id)), ...fresh] })
+  return head({ ...c, asks: [...c.asks.filter(held => local.some(ask => ask.id == held.id) || kept.some(ask => ask.id == held.id)), ...fresh] }, now)
 }
 
-function answeredWith(c: useComposerState.Composer, answer: PermissionRequest.Answer): useComposerState.Composer {
+function answeredWith(c: useComposerState.Composer, answer: PermissionRequest.Answer, now: int): useComposerState.Composer {
   if (c.asks.length == 0) {
     return c
   }
   const ask = c.asks[0]
-  return head({ ...c, asks: c.asks.slice(1), answered: [...c.answered, { id: ask.id, source: ask.source, answer }] })
+  return head({ ...c, asks: c.asks.slice(1), answered: [...c.answered, { id: ask.id, source: ask.source, answer }] }, now)
 }
 
 type Asked = { composer: useComposerState.Composer, edit: string | null }
 
-function pressed(c: useComposerState.Composer, key: keys.Key, columns: int, mode: string): Asked {
+function pressed(c: useComposerState.Composer, key: keys.Key, columns: int, now: int): Asked {
   const asking = c.permission
   if (asking == null) {
     return { composer: c, edit: null }
   }
-  const out = PermissionRequest.press(asking, key, columns, mode)
+  const out = PermissionRequest.press(asking, key, columns, now, c.input.text)
   const answer = out.answer
   const wanted = out.explain == true ? asking.ask.id : c.explainWanted
-  return { composer: answer == null ? { ...c, permission: out.state, explainWanted: wanted } : answeredWith(c, answer), edit: out.edit ?? null }
+  const seed = out.seed ?? ""
+  const words = out.trim == true ? c.input.text.slice(0, max(0, c.input.text.length - 1)) : c.input.text + seed
+  const seeded = words == c.input.text ? c : { ...c, input: { ...c.input, text: words, at: words.length, goal: -1 } }
+  return { composer: answer == null ? { ...seeded, permission: out.state, explainWanted: wanted } : answeredWith(seeded, answer, now), edit: out.edit ?? null }
 }
 
 function edited(c: useComposerState.Composer, content: string): useComposerState.Composer {
@@ -65,7 +68,8 @@ function queueOf(c: useComposerState.Composer): [int, int] | null {
 }
 
 function view(c: useComposerState.Composer, asking: PermissionRequest.State, facts: useComposerState.Facts, columns: int, termRows: int): string[] {
-  return PermissionRequest.PermissionRequest(asking, permissionMode.permissionModeFromString(facts.permissionMode), queueOf(c), facts.editor, columns, termRows, facts.now)
+  const card = PermissionRequest.PermissionRequest(asking, permissionMode.permissionModeFromString(facts.permissionMode), queueOf(c), facts.editor, columns, termRows, facts.now)
+  return asking.question != null ? card : [...card, ...CardQueuedWords.CardQueuedWords(c.input.text, PermissionRequest.declineRow(asking), columns)]
 }
 
 function explaining(id: string, seed: permissionExplainer.ExplainSeed | null): int uses files, shell, screen, network, clock, random, secrets {
@@ -118,7 +122,8 @@ function ofSession(ask: connectorTypes.SessionAskV1): PermissionRequest.Ask uses
     description: shell ? projected.description ?? PermissionRequest.shellDescription(ask.toolName, projected.input) : "",
     folder: projected.cwd ?? "",
     crewmate: "",
-    reason: projected.decisionReason ?? "",
+    decided: { behavior: "ask", message: `${ask.toolName} asks to run`, suggestions: projected.suggestions ?? [], blockedPath: projected.blockedPath, decisionReason: decisionReasonWire.decodeDecisionReasonFromWire(projected.decisionReasonDetail) ?? (projected.decisionReason != null ? { type: "other", reason: projected.decisionReason ?? "" } : null) },
+    debugHint: debugLog.isDebugMode(),
     input: projected.input,
     shell: shell ? { ...PermissionRequest.shellFacts(ask.toolName, command, projected.suggestions ?? [], wirecore.text(projected.decisionReasonDetail, "type"), filesCwd.getOriginalCwd()), explain: explainSeed(ask.toolName, projected.input, projected.description ?? PermissionRequest.shellDescription(ask.toolName, projected.input)) } : null,
     file,

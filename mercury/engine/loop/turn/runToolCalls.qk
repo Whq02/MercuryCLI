@@ -1,0 +1,88 @@
+function runToolCalls(reply: dialog.Reply, mut request: dialog.Request, mut session: chat.Session, allowed: bool, target: route.Target, halted: bool, turnId: string, roundID: string): dialog.Part[] uses files, shell, screen, network, clock, random, secrets {
+  let results: dialog.Part[] = []
+  if (!halted) {
+    crew.launching(reply.parts, session.crew)
+  }
+  const seat = request.seat ?? ""
+  resultRoom.openResultRoomForRound(seat, request.model, request.history)
+  const offeredNames = request.tools.map(t => t.name)
+  let claimed: toolOrchestration.ClaimedCall[] = []
+  for (const part of reply.parts) {
+    if (part.kind == "call") {
+      claimed.push({ part, ordinal: claimed.length, claim: halted ? { kind: "exclusive" } : toolBatching.batchClaimOf(part, offeredNames, seat) })
+    }
+  }
+  for (const batch of toolOrchestration.batchesOf(claimed)) {
+    let landed: dialog.Part[] = []
+    if (halted) {
+      for (const call of batch.calls) {
+        session.model += 1
+        landed.push(dialog.result(call.part.id, turnCut.turnCutResultText(turnCut.turnCutOf(null), ""), true))
+      }
+    } else if (batch.calls.length == 1) {
+      const part = batch.calls[0].part
+      session.model += 1
+      crew.parked(session.crew, part.name)
+      crew.running(session.crew, part)
+      crew.rowed(seat, part, clock.now())
+      const early = earlyStarts.wasStarted(seat, part.id) ? earlyStarts.take(seat, part.id) : null
+      if (early == null) {
+        runnerRows.running(crew.parentCall(seat), part, clock.now())
+      }
+      const result = early ?? toolExecution.invoke(part, request.tools, allowed, target, request.model, seat, request.history)
+      crew.finished(session.crew, result)
+      runnerRows.finished(crew.parentCall(seat), result, clock.now())
+      landed.push(result)
+    } else {
+      let jobs: Job<dialog.Part fails Closed | files.Denied | files.Exists | files.Locked | files.NotFound | network.Status | network.Taken | TimedOut | network.Unreachable | network.Untrusted | shell.NotStarted>[] = []
+      for (const call of batch.calls) {
+        session.model += 1
+        crew.parked(session.crew, call.part.name)
+        crew.running(session.crew, call.part)
+        crew.rowed(seat, call.part, clock.now())
+        const early = earlyStarts.wasStarted(seat, call.part.id)
+        if (!early) {
+          runnerRows.running(crew.parentCall(seat), call.part, clock.now())
+        }
+        jobs.push(spawn settled(call.part, request.tools, allowed, target, request.model, seat, request.history, session.crew, early))
+      }
+      for (let i = 0; i < batch.calls.length; i += 1) {
+        const part = batch.calls[i].part
+        let result = dialog.result(part.id, prompts.interrupted(part.name), true)
+        try {
+          result = await jobs[i]
+        } catch {
+          crew.finished(session.crew, result)
+          runnerRows.finished(crew.parentCall(seat), result, clock.now())
+        }
+        landed.push(result)
+      }
+    }
+    for (let i = 0; i < batch.calls.length; i += 1) {
+      const call = batch.calls[i]
+      let result = landed[i]
+      if (!halted) {
+        const args = wirecore.parse(call.part.text)
+        const pointer = loopGuard.repeatedResultPointer(seat, turnId, roundID, call.part.name, call.part.id, args, result)
+        if (pointer != null && result.kind == "result") {
+          const kept = toolResultStorage.persistToolResult(result.text, false, call.part.id)
+          result = { ...result, text: kept.kind == "saved" ? `${pointer.words}${prompts.repeatedResultKeptAt(kept.saved.filepath)}` : pointer.words }
+        }
+        loopGuard.recordToolCall(seat, turnId, roundID, call.ordinal, call.part.name, call.part.id, args, result)
+      }
+      landed[i] = result
+    }
+    results = results.concat(toolOrchestration.inEndOrder(landed, toolOrchestration.ended(seat)))
+  }
+  earlyStarts.closeRound(seat)
+  resultRoom.bindResultRoomRound(seat, null)
+  return results
+}
+
+function settled(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target: route.Target, model: string, seat: string, history: dialog.Turn[], who: crew.Crew, early: bool): dialog.Part uses files, shell, screen, network, clock, random, secrets {
+  const result = (early ? earlyStarts.take(seat, part.id) : null) ?? toolExecution.invoke(part, offered, allowed, target, model, seat, history)
+  crew.finished(who, result)
+  runnerRows.finished(crew.parentCall(seat), result, clock.now())
+  toolOrchestration.end(seat, part.id)
+  return result
+}

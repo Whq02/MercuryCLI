@@ -1,3 +1,7 @@
 type SnapshotState = "live" | "ready" | "starting" | "configured" | "degraded" | "stale" | "off" | "disabled" | "gated" | "unavailable" | "blocked" | "failed" | "excluded" | "planned"
 
 type Snapshot<T> = { state: SnapshotState, reason?: string, source?: string, data: T }
+
+function withState<T>(state: SnapshotState, data: T, reason: string, source: string): Snapshot<T> {
+  return { state, reason, source, data }
+}

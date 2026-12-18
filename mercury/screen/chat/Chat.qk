@@ -1,10 +1,10 @@
+const MODEL_DOORS_TICK_MS = 1000
 const PR_STATUS_POLL_MS = 60000
 const PR_STATUS_IDLE_MS = 1000
 const NAP = 20
 const LISTEN = 500
 const METER = 250
 const INDEX = 100
-const WAITING_VERB = "Waiting"
 
 type Asked = { act: chat.Act, released: bool }
 
@@ -29,14 +29,17 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   const opening = first != "" ? first : sessionStart.takeFirstPrompt() ?? ""
   terminalExperience.armTitles(terminalExperience.resolveTerminalExperience().terminalTitle.effective)
   terminalWrite.armTabRing(globalConfig.getGlobalConfig().terminalProgressBarEnabled && capabilities.isProgressReportingAvailable(), terminalWrite.multiplexer())
-  if (chat.begin(mouseCapture.isMouseCaptureEnabled(), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())) {
+  terminalQuerier.armTerminalProbe(terminalQuerier.planTerminalProbe())
+  if (chat.begin(mouseCapture.isMouseCaptureEnabled(), flagRegistry.flagEnabled("MERCURY_POINTER_SHAPE"), files.system(), shell.env("TERM_PROGRAM") == "vscode", capabilities.keyboardModes())) {
     processState.setIsInteractive(true)
     concurrentSessions.registerSession("interactive")
     windowLeaves.armWindowLeaves()
     sessionScheduleBridge.registerLocalWakeSink()
     resumeFoldToasts(clock.now())
     ensureDaemon.ensureAtBoot()
+    const receipts = useSeatReceipts.useSeatReceipts()
     const status = shown(allowCommands, chatting, opening)
+    seatReceipts.unsubscribeSeatReceipts(receipts)
     useChatSession.left(record, chatting.kept.status)
     crew.leave()
     if (!hosted) {
@@ -85,9 +88,11 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   follow()
   index()
   pullRequests()
+  modelDoors()
   suggest()
   hint()
   quietUpdateNotice.scheduleQuietUpdateNotice()
+  agentWatch.startAgentWatch(filesCwd.getOriginalCwd())
   recents(focusedConnector.conversationIdHere())
   KeybindingProviderSetup.KeybindingSetup()
   chat.boarded(crew.boardLines())
@@ -97,6 +102,9 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
   while (true) {
     chat.targeted(chatting.target)
     const heard = await spawn asked(holding, awaitOperator, chatting.target)
+    for (const queueOp of commandQueue.takeQueueOperations()) {
+      transcriptsWriter.recordQueueOperation(chatting.kept.record, queueOp)
+    }
     const chosenEffort = useSettingsChange.takeEffortChosen()
     if (chosenEffort != null) {
       chatting.effort = chosenEffort
@@ -192,7 +200,7 @@ function waitingOn(turn: streamToScreen.Live): streamToScreen.Live | null {
     return null
   }
   const words = crewFacts.crewWaitingWords(running) ?? ""
-  chat.setAppState(state => ({ ...state, busy: true, status: words, live: { ...streamToScreen.start(turn.began), label: WAITING_VERB, received: turn.received, outputTokens: turn.outputTokens, spentTokens: turn.outputTokens } }))
+  chat.setAppState(state => ({ ...state, busy: true, status: words, live: { ...streamToScreen.start(turn.began), label: toolVerb.WAITING_VERB, received: turn.received, outputTokens: turn.outputTokens, spentTokens: turn.outputTokens } }))
   return turn
 }
 
@@ -259,6 +267,10 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       continue
     }
     wait = chat.pass(screen.keys(wait), clock.now())
+    terminalQuerier.applyGroundReply()
+    holdToTalk.tick(clock.now())
+    useComposerVoice.useComposerVoiceReceipt(clock.now())
+    wait = useComposerVoice.holdWait(wait)
     toolExecution.followShownMode()
     for (const flag of chat.flagsUsed()) {
       globalConfig.saveGlobalConfig(flag, true)
@@ -274,6 +286,7 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       instanceStopContinue.stopChatForSuspend()
     }
     daemonCommand.tick(clock.now())
+    accountsCommand.tick(clock.now())
     if (chat.backgroundAsked()) {
       const receipt = focusedConnector.backgroundShell()
       if (receipt.outcome != "applied") {
@@ -315,6 +328,9 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
       chat.repaint(clock.now())
     }
     if (BackgroundTasksDialog.refresh()) {
+      chat.repaint(clock.now())
+    }
+    if (agentWatch.changedFor("screen") && agentsCommand.refreshed()) {
       chat.repaint(clock.now())
     }
     const order = chat.ordered()
@@ -577,6 +593,20 @@ function suggesting(): int uses files, shell, screen, clock, random, network, se
       chat.repaint(clock.now())
     }
     clock.sleep(INDEX)
+  }
+  return 0
+}
+
+door function modelDoors(): int uses files, shell, screen, clock, random, secrets {
+  return jobs.kept(spawn watchingModelDoors())
+}
+
+function watchingModelDoors(): int uses files, shell, screen, clock, random, secrets {
+  while (chat.alive()) {
+    if (useComposerModelDoors.watchModelDoors(clock.now())) {
+      chat.repaint(clock.now())
+    }
+    clock.sleep(MODEL_DOORS_TICK_MS)
   }
   return 0
 }

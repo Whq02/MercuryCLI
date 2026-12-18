@@ -47,7 +47,7 @@ function written(config: mcpServerRecords.ServerConfig): string {
   return json.stringify(mcpServerRecords.configJson(config))
 }
 
-function refresh() uses files, network, shell, clock, random, secrets {
+function refresh() uses files, network, shell, clock, random, secrets, screen {
   if (mcpConfigs.onlyMcp()) {
     return
   }
@@ -110,7 +110,7 @@ function refresh() uses files, network, shell, clock, random, secrets {
   keepPrevious(next)
 }
 
-function reconcile(next: Map<string, mcpServerRecords.ServerConfig>, before: Map<string, mcpServerRecords.ServerConfig>) uses files, network, shell, clock, random, secrets {
+function reconcile(next: Map<string, mcpServerRecords.ServerConfig>, before: Map<string, mcpServerRecords.ServerConfig>) uses files, network, shell, clock, random, secrets, screen {
   for (const row of mcpClient.connections()) {
     const configured = CONFIGURED_SCOPES.includes(row.config.scope) || before.has(row.name)
     if (!configured || next.has(row.name)) {
@@ -138,7 +138,7 @@ function fingerprint(): string uses files, shell {
   return `${changeDetector.currentGeneration()}\t${globalConfig.stampOf(globalConfig.getGlobalMercuryFile())}`
 }
 
-function watch(): int uses files, network, shell, clock, random, secrets {
+function watch(): int uses files, network, shell, clock, random, secrets, screen {
   let seen = fingerprint()
   refresh()
   while (true) {
@@ -152,7 +152,7 @@ function watch(): int uses files, network, shell, clock, random, secrets {
   return 0
 }
 
-door function watchLiveMcpConfig(initial: Map<string, mcpServerRecords.ServerConfig>) uses files, network, shell, clock, random, secrets {
+door function watchLiveMcpConfig(initial: Map<string, mcpServerRecords.ServerConfig>) uses files, network, shell, clock, random, secrets, screen {
   if (begin(initial)) {
     jobs.kept(spawn watch())
   }

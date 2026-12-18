@@ -192,7 +192,7 @@ function historyStarts(dir: string, slug: string): int uses files {
   return mnemeRetrieval.historyStartLine(raw.split("\n"))
 }
 
-function recallQuery(query: string, limit: int, dirs: string[], now: int): RecallResult uses files {
+function recallQuery(query: string, limit: int, dirs: string[], now: int): RecallResult uses files, shell, clock, random {
   const cap = limit < 1 ? 1 : limit > 50 ? 50 : limit
   let hits: RecallHit[] = []
   let starts: Map<string, int> = new Map()
@@ -238,7 +238,7 @@ function recallQuery(query: string, limit: int, dirs: string[], now: int): Recal
       byId.set(hit.id, hit)
     }
     let ordered: RecallHit[] = []
-    for (const id of mnemeLookup.fuseRecallRankings(query, pool, hits.map(hit => hit.id), now)) {
+    for (const id of mnemeLookup.fuseRecallRankings(query, pool, hits.map(hit => hit.id), now, mnemePaths.mnemeLibraryDir() ?? "")) {
       const hit = byId.get(id)
       if (hit != null) {
         ordered.push(hit)

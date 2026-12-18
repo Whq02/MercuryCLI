@@ -449,7 +449,8 @@ function reveal(mut c: Connection, wire: int[], until: int): tlsrecord.Content |
   if (content.kind == 21) {
     const reason = tlsalerts.reason(content.data)
     if (reason != "close_notify") {
-      quit(c, content.data[1] == 90 ? 0 : -1, "closed", reason, until - network.now())
+      const code = tlsalerts.refused(content.data)
+      quit(c, content.data[1] == 90 ? 0 : -1, code == "" ? "closed" : "untrusted", code == "" ? reason : `${code}: ${reason}`, until - network.now())
       return null
     }
   }

@@ -46,6 +46,11 @@ function walk(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
       leave(t, p)
     case tag.CALL_STMT:
       const call = t.nodes[id].kids[0]
+      if (t.nodes[id].text == stmtparse.GIVE) {
+        emitexpr.value(t, b, p, call)
+        emitop.settle(t, p, t.nodes[id].ref, call)
+        return
+      }
       if (t.nodes[call].target == builtin.POP) {
         emitbuiltin.pop(t, b, p, call, false)
         if (typekey.heap(typekey.element(t, emitbuiltin.held(t, call)))) {
@@ -348,6 +353,50 @@ function attempt(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) 
     holds.store(p, ast.home(t, clause))
     walk(t, b, p, ast.catchBody(t, clause))
     ilist.jump(p, done)
+    ilist.here(p, next)
+  }
+  forward(p)
+  ilist.here(p, done)
+}
+
+function rescued(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
+  const handler = ilist.label(p)
+  const done = ilist.label(p)
+  const shape = ilist.temp(p)
+  const outer = p.handler
+  const from = p.ops.length
+  p.handler = handler
+  emitexpr.value(t, b, p, t.nodes[id].kids[0])
+  emitop.settle(t, p, id, t.nodes[id].kids[0])
+  p.handler = outer
+  if (!reached(p, handler, from)) {
+    return
+  }
+  ilist.jump(p, done)
+  ilist.here(p, handler)
+  ilist.dup(p)
+  ilist.read(p)
+  ilist.save(p, shape)
+  for (const clause of ast.tail(t, id, 1)) {
+    const next = ilist.label(p)
+    ilist.number(p, 0)
+    for (const key of syntax.members(t.types[t.nodes[clause].ty])) {
+      const decl = b.symbols.get(key)
+      if (decl != null) {
+        for (const arm of ast.typeDeclArms(t, decl)) {
+          ilist.load(p, shape)
+          ilist.shape(p, arm)
+          ilist.binary(p, "==")
+          ilist.binary(p, "|")
+        }
+      }
+    }
+    ilist.zero(p, next)
+    holds.store(p, ast.home(t, clause))
+    walk(t, b, p, ast.catchBody(t, clause))
+    if (stmtparse.gave(t, clause)) {
+      ilist.jump(p, done)
+    }
     ilist.here(p, next)
   }
   forward(p)

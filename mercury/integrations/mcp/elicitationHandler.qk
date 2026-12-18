@@ -86,7 +86,7 @@ function answered(serverName: string, method: string, requestId: string, params:
   return protocolClient.answerServerRequest(method, requestId)
 }
 
-function respond(key: string, action: string, content: json.Value) uses files, network, shell, clock, random, secrets {
+function respond(key: string, action: string, content: json.Value) uses files, network, shell, clock, random, secrets, screen {
   const asked = taken(key)
   if (asked == null) {
     return

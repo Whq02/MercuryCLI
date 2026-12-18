@@ -6,7 +6,7 @@ function contentBucketKey(behavior: permissions.PermissionBehavior, toolName: st
   return `${behavior}\0${toolName}`
 }
 
-function permissionRuleSourceDisplayString(source: permissions.PermissionRuleSource): string uses files, shell {
+function permissionRuleSourceDisplayString(source: permissions.PermissionRuleSource): string {
   return settingSources.getSettingSourceDisplayNameLowercase(source)
 }
 
