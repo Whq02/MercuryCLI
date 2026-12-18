@@ -151,11 +151,12 @@ function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: rout
             return dialog.result(part.id, cut(prompts.toolUseError(invalid)), true)
           }
         }
-        const refused = guardRefusal(part, checked.value, seat, offered, history)
+        const seen = observable(t.name, checked.value, seat)
+        const refused = guardRefusal(part, seen, seat, offered, history)
         if (refused != null) {
           return refused
         }
-        return toolHooks.around(part, checked.value, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, checked.value, given, { id: part.id, seat, allowed, target, model, offered, history }, keeps, changed))
+        return toolHooks.around(part, seen, seat, permissionDoor.toolPermissionContext().mode, given => offeredCall(t, part, seen, given, { id: part.id, seat, allowed, target, model, offered, history }, keeps, changed))
       } catch (e: json.BadJson) {
         return dialog.result(part.id, prompts.unreadable(e.at), true)
       }
@@ -165,6 +166,9 @@ function invokeWith(part: dialog.Part, seat: string, allowed: bool, target: rout
 }
 
 function observable(name: string, input: json.Value, seat: string): json.Value uses files, shell {
+  if (name == "Read") {
+    return readValidate.observableInput(input, filesCwd.getCwd(seat))
+  }
   if ((name != "Write" && name != "Edit") || input == null || input.kind != "map") {
     return input
   }

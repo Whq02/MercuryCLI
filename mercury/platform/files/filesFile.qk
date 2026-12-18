@@ -439,3 +439,10 @@ function writeFileAndFlushAtomically(filePath: string, content: string, mode: in
   }
   debugLog.logForDebugging(`atomic write: published ${target}`, "debug")
 }
+
+const ADDRESS_START = regex.compile("#read\\?|(?<=\\.(?:tar\\.gz|zip|tar|tgz|sqlite3|sqlite|db))(?:::|!/|!|:)(?=[\\s\\S])", "i")
+
+function splitAddressedTarget(target: string): { container: string, address: string } {
+  const found = regex.find(ADDRESS_START, target, 0)
+  return found == null || found.start == 0 ? { container: target, address: "" } : { container: target.slice(0, found.start), address: target.slice(found.start) }
+}

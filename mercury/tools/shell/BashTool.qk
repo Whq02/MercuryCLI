@@ -160,6 +160,10 @@ function failedValue(code: int, stderr: string, interrupted: bool): json.Value {
 }
 
 function commandReadsOnly(given: json.Value, seat: string): bool uses files, shell, clock, random, screen {
+  const command = wirecore.at(given, "command")
+  if (command == null || command.kind != "string") {
+    return false
+  }
   const cwd = wirecore.text(given, "cwd")
   return readOnlyValidation.preparedBashReadsOnly(wirecore.text(given, "command"), cwd == "" ? null : cwd, seat)
 }
