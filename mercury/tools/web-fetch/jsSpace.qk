@@ -1,0 +1,93 @@
+function ascii(c: int): bool {
+  return c == 32 || c >= 9 && c <= 13
+}
+
+function point(cp: int): bool {
+  return ascii(cp) || cp == 0xa0 || cp == 0x1680 || cp >= 0x2000 && cp <= 0x200a || cp == 0x2028 || cp == 0x2029 || cp == 0x202f || cp == 0x205f || cp == 0x3000 || cp == 0xfeff
+}
+
+function width(text: string, at: int): int {
+  const c = text.charCodeAt(at)
+  return c < 0x80 ? 1 : c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : c >= 0xc0 ? 2 : 1
+}
+
+function spaceAt(text: string, at: int): int {
+  const c = text.charCodeAt(at)
+  if (c < 0x80) {
+    return ascii(c) ? 1 : 0
+  }
+  const w = width(text, at)
+  return at + w <= text.length && point(text.codePointAt(at)) ? w : 0
+}
+
+function spaceBefore(text: string, end: int): int {
+  if (end <= 0) {
+    return 0
+  }
+  let start = end - 1
+  while (start > 0 && end - start < 4 && text.charCodeAt(start) >= 0x80 && text.charCodeAt(start) < 0xc0) {
+    start -= 1
+  }
+  const w = spaceAt(text, start)
+  return w > 0 && start + w == end ? w : 0
+}
+
+function leading(text: string): int {
+  let at = 0
+  while (at < text.length) {
+    const w = spaceAt(text, at)
+    if (w == 0) {
+      break
+    }
+    at += w
+  }
+  return at
+}
+
+function trailing(text: string): int {
+  let end = text.length
+  while (end > 0) {
+    const w = spaceBefore(text, end)
+    if (w == 0) {
+      break
+    }
+    end -= w
+  }
+  return end
+}
+
+function trim(text: string): string {
+  const start = leading(text)
+  if (start == text.length) {
+    return ""
+  }
+  return text.slice(start, trailing(text))
+}
+
+function blank(text: string): bool {
+  return leading(text) == text.length
+}
+
+function collapse(text: string): string {
+  let out = ""
+  let at = 0
+  let from = 0
+  while (at < text.length) {
+    const w = spaceAt(text, at)
+    if (w == 0) {
+      at += width(text, at)
+      continue
+    }
+    out += text.slice(from, at)
+    out += " "
+    while (at < text.length) {
+      const more = spaceAt(text, at)
+      if (more == 0) {
+        break
+      }
+      at += more
+    }
+    from = at
+  }
+  return out + text.slice(from)
+}
