@@ -131,6 +131,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       return reply
     }
   }
+  if (target.family == "openai" && target.wire == "responses" && fault != null && fault.kind == "cut_off" && reply.parts.some(part => part.kind == "text" && part.text != "")) {
+    return attemptSettle.settledCut(reply, prepareTurn.sourceOf(road.kind == "chatgpt", typed != null).label)
+  }
   if (target.wire == "anthropic" && fault != null && fault.kind == "cut_off" && reply.parts.length > 0) {
     const cut = fault.cut
     if (cut != null && silentEnd(fault)) {
