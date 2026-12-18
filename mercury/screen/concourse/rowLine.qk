@@ -1,0 +1,55 @@
+const ROW_LINE_INSET = 6
+
+const ROW_LINE_GLYPH_CELLS = 2
+
+type ListColumns = { colProject: int, colAge: int, nowWidth: int }
+
+function rowLineLines(words: string, cellWidth: int): string[] {
+  const width = max(1, cellWidth - ROW_LINE_GLYPH_CELLS)
+  if (wrap.width(words) <= width) {
+    return [words]
+  }
+  let lines: string[] = []
+  let line = ""
+  const clauses = words.split(" \u{b7} ")
+  for (let at = 0; at < clauses.length; at += 1) {
+    const piece = at < clauses.length - 1 ? `${clauses[at]} \u{b7}` : clauses[at]
+    const joined = line == "" ? piece : `${line} ${piece}`
+    if (wrap.width(joined) <= width) {
+      line = joined
+      continue
+    }
+    if (wrap.width(piece) <= width) {
+      lines.push(line)
+      line = piece
+      continue
+    }
+    let wrapped: string[] = []
+    for (const part of wrap.lines(joined, width)) {
+      if (part.trim() != "") {
+        wrapped.push(part.trim())
+      }
+    }
+    for (const w of wrapped.slice(0, max(0, wrapped.length - 1))) {
+      lines.push(w)
+    }
+    line = wrapped.length > 0 ? wrapped[wrapped.length - 1] : ""
+  }
+  if (line != "") {
+    lines.push(line)
+  }
+  return lines
+}
+
+function rowLineRows(words: string, cellWidth: int): int {
+  return max(1, rowLineLines(words, cellWidth).length)
+}
+
+function listColumns(listInner: int): ListColumns {
+  return { colProject: listInner >= 66 ? 12 : 9, colAge: 9, nowWidth: listInner >= 72 ? max(12, listInner * 3 / 10) : 0 }
+}
+
+function rowNowCellWidth(listInner: int): int {
+  const c = listColumns(listInner)
+  return c.nowWidth > 0 ? c.nowWidth - 1 : c.colProject + c.colAge
+}

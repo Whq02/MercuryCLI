@@ -63,3 +63,17 @@ function turnCutOfText(text: string): TurnCut | null {
 function isTurnCutText(text: string): bool {
   return turnCutOfText(text) != null
 }
+
+type HolderThatLeft = { words: string, stopped: string }
+
+const WINDOW_CLOSED: HolderThatLeft = { words: "the window closed", stopped: "stopped: window closed" }
+
+const PHONE_DOOR_CLOSED: HolderThatLeft = { words: "the phone\u{2019}s door closed", stopped: "stopped: phone\u{2019}s door closed" }
+
+const PHONE_UNPAIRED: HolderThatLeft = { words: "the phone was unpaired", stopped: "stopped: phone unpaired" }
+
+const HOLDERS_THAT_LEFT: HolderThatLeft[] = [WINDOW_CLOSED, PHONE_DOOR_CLOSED, PHONE_UNPAIRED]
+
+function holderStoppedAs(label: string | null): HolderThatLeft | null {
+  return HOLDERS_THAT_LEFT.find(left => left.stopped == label)
+}

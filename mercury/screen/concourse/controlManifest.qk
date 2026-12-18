@@ -1,0 +1,299 @@
+type Key = { keys: string, label: string }
+
+type BoardSelectionClass = "live" | "paused" | "attached" | "queued" | "parked" | "stopped" | "door" | "none"
+
+type CloseChordRung = "withdraw" | "stop" | "resend-stop" | "archive" | "arm-delete" | "delete" | "none"
+
+type RegionOpts = { newSession: bool, selection: BoardSelectionClass | null, parkedAs: string | null, chatSession: bool, landing: bool, olderBrowse: bool, armed: bool, liveDraftHeld: bool, chordStaged: bool, modelDefault: bool, newlineShift: bool }
+
+const CLOSE_CHORD_STAGE_WINDOW_MS = 5000
+
+const CONCOURSE_BROWSE_KEYS: Key[] = [
+  { keys: "\u{2191}\u{2193}", label: "browse" },
+  { keys: "tab", label: "panes" },
+  { keys: "\u{2303}g", label: "ground" },
+  { keys: "esc", label: "focused chat" }
+]
+
+const RAIL_KEYS: Key[] = [
+  { keys: "\u{21b5}", label: "answer" },
+  { keys: "o", label: "open session" },
+  { keys: "w", label: "withdraw" }
+]
+
+const LIST_KEYS: Key[] = [
+  { keys: "\u{21b5}\u{21b5}", label: "enter session" },
+  { keys: "n", label: "new session" },
+  { keys: "r", label: "rename" },
+  { keys: "\u{2192}", label: "peek" },
+  { keys: "/", label: "filter" },
+  { keys: "\u{2303}x \u{2303}x", label: "stop \u{b7} archive \u{b7} delete" },
+  { keys: "m", label: "message queued" },
+  { keys: "space", label: "mark" },
+  { keys: "s", label: "split" }
+]
+
+const LIVE_KEYS: Key[] = [
+  { keys: "\u{21e7}\u{21b5}/\u{2303}j", label: "newline" },
+  { keys: "pgup/pgdn", label: "scroll" }
+]
+
+const CHAT_KEYS: Key[] = [
+  { keys: "\u{21b5}", label: "full chat" },
+  { keys: "s", label: "full board" },
+  { keys: "[ ]", label: "divider" },
+  { keys: "pgup/pgdn", label: "scroll" }
+]
+
+const CONCOURSE_HELP_KEY: Key = { keys: "?", label: "keys" }
+
+const MANAGER_PANE_KEYS: Key[] = [
+  { keys: "\u{2191}\u{2193}", label: "choose" },
+  { keys: "\u{21b5}", label: "enter" },
+  { keys: "n", label: "new" },
+  { keys: "p", label: "pause" },
+  { keys: "x", label: "stop" },
+  { keys: "a", label: "archive" },
+  { keys: "pgup/pgdn", label: "scroll" }
+]
+
+const MANAGER_PANE_TWINS = ["\u{2191}\u{2193}", "\u{21b5}\u{21b5}", "n", "p", "x", "a", "pgup/pgdn"]
+
+function regionKeysOf(region: string): Key[] {
+  return match (region) {
+    "rail" => RAIL_KEYS,
+    "list" => LIST_KEYS,
+    "live" => LIVE_KEYS,
+    _ => CHAT_KEYS
+  }
+}
+
+function managerPaneKeysFor(newSession: bool, paused: bool): Key[] {
+  let out: Key[] = []
+  for (const k of MANAGER_PANE_KEYS) {
+    if (!newSession && k.keys == "n") {
+      continue
+    }
+    out.push(k.keys == "p" && paused ? { keys: "p", label: "resume" } : k)
+  }
+  return out
+}
+
+function withoutManagerPaneKeys(rows: Key[]): Key[] {
+  return rows.filter(k => !MANAGER_PANE_TWINS.includes(k.keys) && !(k.keys == "\u{21b5}" && k.label == "enter session"))
+}
+
+function browseKeysFor(chatPresent: bool, region: string | null): Key[] {
+  let out: Key[] = []
+  for (const k of CONCOURSE_BROWSE_KEYS) {
+    if (k.keys == "esc") {
+      out.push({ keys: "esc", label: chatPresent ? "focused chat" : "boot face" })
+    } else if (k.keys == "\u{2191}\u{2193}" && region == null) {
+      out.push({ keys: "\u{2191}\u{2193}", label: "browse (list \u{b7} live \u{b7} split)" })
+    } else {
+      out.push(k)
+    }
+  }
+  return out
+}
+
+function boardSelectionClassOf(row: contracts.ConcourseRowV1 | null): BoardSelectionClass {
+  if (row == null) {
+    return "none"
+  }
+  if (row.door != null || row.sessionId.startsWith("older:") || row.state == "elsewhere") {
+    return "door"
+  }
+  if (row.sessionId.startsWith("dispatch:") || row.state == "queued") {
+    return "queued"
+  }
+  return match (row.state) {
+    "parked" => "parked",
+    "attached" => "attached",
+    "stopped" => "stopped",
+    "paused" => "paused",
+    _ => "live"
+  }
+}
+
+function closeChordRungOf(selection: BoardSelectionClass, staged: bool): CloseChordRung {
+  return match (selection) {
+    "door" | "none" => "none",
+    "queued" => "withdraw",
+    "stopped" => "archive",
+    "parked" => staged ? "delete" : "arm-delete",
+    _ => staged ? "resend-stop" : "stop"
+  }
+}
+
+function closeChordHintOf(rung: CloseChordRung, newborn: bool): string | null {
+  return match (rung) {
+    "none" => null,
+    "withdraw" => "\u{2303}x again withdraws the queued request",
+    "stop" => "\u{2303}x again stops \u{2014} esc keeps it",
+    "resend-stop" => "\u{2303}x again re-sends the stop (the row reads stopped once its runner is gone)",
+    "archive" => newborn ? "\u{2303}x again removes it (the chat held no message)" : "\u{2303}x again archives it (the chat stands parked)",
+    "arm-delete" => `\u{2303}x again arms the delete \u{b7} \u{2303}x \u{2303}x in ${CLOSE_CHORD_STAGE_WINDOW_MS / 1000} s ends it`,
+    _ => "\u{2303}x again deletes it (the record ends)"
+  }
+}
+
+function closeChordLegendOf(rung: CloseChordRung): string | null {
+  return match (rung) {
+    "none" => null,
+    "withdraw" => "withdraw",
+    "stop" | "resend-stop" => "stop \u{b7} archive \u{b7} delete",
+    "archive" => "archive \u{b7} delete",
+    "arm-delete" => "arm \u{b7} delete",
+    _ => "delete"
+  }
+}
+
+function closeChordReceiptOf(rung: CloseChordRung): string | null {
+  return match (rung) {
+    "arm-delete" => `armed \u{2014} \u{2303}x \u{2303}x again deletes (${CLOSE_CHORD_STAGE_WINDOW_MS / 1000} s)`,
+    "resend-stop" => "stop is on its way \u{2014} the row reads stopped once its runner is gone; \u{2303}x \u{2303}x then archives it",
+    _ => null
+  }
+}
+
+function stageFilter(rows: Key[], newSession: bool): Key[] {
+  if (newSession) {
+    return rows
+  }
+  let out: Key[] = []
+  for (const k of rows) {
+    if (k.keys == "n" || k.keys == "r" || k.keys == "s" || k.keys == "space" || k.keys == "\u{21e7}\u{21b5}/\u{2303}j") {
+      continue
+    }
+    out.push(k.keys == "\u{21b5}\u{21b5}" ? { keys: "\u{21b5}", label: k.label } : k)
+  }
+  return out
+}
+
+function keep(names: string[]): Key[] {
+  let out: Key[] = []
+  for (const name of names) {
+    const found = LIST_KEYS.find(k => k.keys == name)
+    if (found != null) {
+      out.push(found)
+    }
+  }
+  return out
+}
+
+function chordRow(selection: BoardSelectionClass, staged: bool): Key[] {
+  const label = closeChordLegendOf(closeChordRungOf(selection, staged))
+  return label == null ? [] : [{ keys: "\u{2303}x \u{2303}x", label }]
+}
+
+function withEnterTruth(rows: Key[], o: RegionOpts): Key[] {
+  let out: Key[] = []
+  for (const k of rows) {
+    if (k.keys == "\u{21b5}\u{21b5}" && o.liveDraftHeld) {
+      out.push({ keys: "\u{21b5}", label: "send" })
+    } else if (k.keys == "\u{21b5}\u{21b5}" && o.armed) {
+      out.push({ keys: "\u{21b5}", label: "enters (armed)" })
+    } else if (k.keys == "\u{2192}" && o.armed) {
+      out.push({ keys: "\u{2192}", label: "enter" })
+    } else {
+      out.push(k)
+    }
+  }
+  return out
+}
+
+function listRowsFor(selection: BoardSelectionClass, o: RegionOpts): Key[] {
+  const staged = o.chordStaged
+  return match (selection) {
+    "live" | "paused" => stageFilter([...keep(["\u{21b5}\u{21b5}"]), { keys: "i", label: "interrupt" }, { keys: "p", label: selection == "paused" ? "resume" : "pause" }, { keys: "m", label: "model" }, { keys: "e", label: "effort" }, ...keep(["r", "\u{2192}", "/"]), ...chordRow(selection, staged), ...keep(["n", "space", "s"])], o.newSession),
+    "attached" => stageFilter([...keep(["\u{21b5}\u{21b5}", "n", "r", "\u{2192}", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),
+    "queued" => stageFilter([...keep(["n", "m", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),
+    "parked" => stageFilter([{ keys: o.parkedAs ?? "parked", label: "\u{b7} \u{21b5} brings it back" }, ...keep(["n", "r", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),
+    "stopped" => stageFilter([...keep(["n", "/"]), ...chordRow(selection, staged), ...keep(["space", "s"])], o.newSession),
+    "door" => stageFilter([{ keys: "\u{21b5}", label: "open" }, ...keep(["n", "/", "space", "s"])], o.newSession),
+    _ => stageFilter([...keep(["n"]), ...(o.modelDefault ? [{ keys: "m", label: sessionDefaultsKey.SESSION_DEFAULTS_KEY_HINT }] : []), ...keep(["/", "s"])], o.newSession)
+  }
+}
+
+function regionKeysFor(region: string, o: RegionOpts): Key[] {
+  if (o.olderBrowse) {
+    return [{ keys: "\u{21b5}", label: "bring it back" }]
+  }
+  if (region == "chat") {
+    if (o.landing) {
+      return CHAT_KEYS.filter(k => k.keys != "\u{21b5}")
+    }
+    let out: Key[] = []
+    for (const k of CHAT_KEYS) {
+      out.push(k.keys == "\u{21b5}" && !o.chatSession ? { keys: "\u{21b5}", label: "new session" } : k)
+    }
+    return out
+  }
+  if (region != "list") {
+    const rows = stageFilter(regionKeysOf(region), o.newSession)
+    if (region == "live" && !o.newlineShift) {
+      let out: Key[] = []
+      for (const k of rows) {
+        out.push(k.keys == "\u{21e7}\u{21b5}/\u{2303}j" ? { keys: "\u{2303}j", label: k.label } : k)
+      }
+      return out
+    }
+    return rows
+  }
+  const selection = o.selection
+  if (selection == null) {
+    return withEnterTruth(stageFilter(LIST_KEYS, o.newSession), o)
+  }
+  return withEnterTruth(listRowsFor(selection, o), o)
+}
+
+function withSplitViewTruth(rows: Key[], splitOn: bool): Key[] {
+  if (!splitOn) {
+    return rows
+  }
+  let out: Key[] = []
+  let dividerShown = rows.some(k => k.keys == "[ ]")
+  for (const k of rows) {
+    if (k.keys == "s") {
+      out.push({ keys: "s", label: "full board" })
+      if (!dividerShown) {
+        out.push({ keys: "[ ]", label: "divider" })
+        dividerShown = true
+      }
+    } else {
+      out.push(k)
+    }
+  }
+  return out
+}
+
+function legendPriorityOf(keys: string, splitOn: bool): int {
+  if (keys == "esc") {
+    return 40
+  }
+  if (keys == "s" && splitOn) {
+    return 37
+  }
+  if (keys == "?") {
+    return 35
+  }
+  if (keys == "\u{2191}\u{2193}") {
+    return 20
+  }
+  if (keys == "tab") {
+    return 19
+  }
+  if (keys == "\u{2303}g") {
+    return 10
+  }
+  return 30
+}
+
+function newSessionTabLabel(region: string, filtering: bool): string {
+  return region == "list" && !filtering ? "+ new \u{b7} n" : "+ new"
+}
+
+function helpKeyFiresFor(region: string, focusedComposerEmpty: bool): bool {
+  return region != "live" || focusedComposerEmpty
+}

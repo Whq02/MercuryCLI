@@ -1,0 +1,1119 @@
+const TICK = 80
+
+const IDLE = 500
+
+const HELD = 30
+
+const PASTE = 1048576
+
+const SNAPSHOT_EVERY_MS = 15000
+
+const STAMP_EVERY_MS = 1000
+
+type OlderList = { entries: olderChats.OlderChatFact[], total: int, at: int }
+
+type ComposeContext = { kind: "chat" | "answer" | "rename", obligationId: string, sessionId: string, title: string }
+
+type Landing = { kind: "face" | "open" | "new" | "quit", record: string, dir: string }
+
+type Board = {
+  snapshot: contracts.ConcourseSnapshotV1,
+  builtAt: int,
+  stamp: string,
+  stampAt: int,
+  failing: bool,
+  peek: string,
+  region: string,
+  boardSel: string | null,
+  lastIdx: int,
+  railSel: string | null,
+  railLastIdx: int,
+  filtering: bool,
+  filter: lineDraft.LineDraft,
+  liveDraft: lineDraft.LineDraft,
+  liveUndo: lineDraft.DraftUndo,
+  boardScroll: int | null,
+  rowPeekOpen: bool,
+  olderList: OlderList | null,
+  armed: string | null,
+  markedIds: string[],
+  note: ConcourseStrips.Note | null,
+  liveNote: ConcourseStrips.Note | null,
+  composeContext: ComposeContext,
+  controlNotes: Map<string, contracts.ControlNote>,
+  hover: string,
+  zones: click.Zone[],
+  fold: SessionMirror.Fold | null,
+  mirrorScroll: int,
+  mirrorSeen: int,
+  exitUntil: int,
+  reader: keys.Reader,
+  previous: compositor.Frame,
+  fed: int,
+  depth: style.Depth,
+  ground: style.Style,
+  system: string,
+  zone: localtime.Zone,
+  user: string,
+  motion: motionGovernor.Motion,
+  hostSessionId: string,
+  seatCeiling: int,
+  newlineShift: bool,
+  landing: Landing | null
+}
+
+function stampOf(): string uses files, shell {
+  let parts: string[] = []
+  const home = concourseStore.daemonHome()
+  let watched = [obligations.storePath("switchboard"), concourseSnapshot.draftPath() ?? ""]
+  if (home != null) {
+    watched.push(concourseStore.concourseWorkersPath(home))
+  }
+  const store = sessionStoragePortable.getProjectDir(filesCwd.getCwd(""))
+  if (store != null) {
+    watched.push(store)
+  }
+  for (const path of watched) {
+    const st = catch files.stat(path)
+    parts.push(st.ok ? `${st.value.modified}:${st.value.size}` : "-")
+  }
+  return parts.join("|")
+}
+
+function rebuild(mut b: Board, now: int) uses files, shell {
+  b.snapshot = concourseSnapshot.buildConcourseSnapshot(b.peek, b.hostSessionId, b.zone, b.system, now)
+  b.builtAt = now
+  b.failing = false
+}
+
+function boardGroups(b: Board): contracts.GroupV1[] {
+  const q = b.filter.text.trim().toLowerCase()
+  if (q.length == 0) {
+    return b.snapshot.groups
+  }
+  let out: contracts.GroupV1[] = []
+  for (const g of b.snapshot.groups) {
+    const rows = g.rows.filter(r => r.title.toLowerCase().includes(q) || r.projectLabel.toLowerCase().includes(q))
+    if (rows.length > 0) {
+      out.push({ id: g.id, label: g.label, rows })
+    }
+  }
+  return out
+}
+
+function sessionRowsOf(groups: contracts.GroupV1[]): contracts.ConcourseRowV1[] {
+  let out: contracts.ConcourseRowV1[] = []
+  for (const g of groups) {
+    for (const r of g.rows) {
+      out.push(r)
+    }
+  }
+  return out
+}
+
+function newSessionLineNow(b: Board, rows: contracts.ConcourseRowV1[]): bool {
+  return ConcourseLayout.newSessionLineShown(true, rows.length, b.filter.text)
+}
+
+function settleSelection(mut b: Board, rows: contracts.ConcourseRowV1[]) {
+  if (newSessionLineNow(b, rows) && b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID) {
+    b.lastIdx = 0
+    return
+  }
+  let ids: string[] = []
+  for (const r of rows) {
+    ids.push(r.sessionId)
+  }
+  const fb = contracts.stableSelectionFallback(ids, b.boardSel, b.lastIdx)
+  b.boardSel = fb.sessionId
+  b.lastIdx = fb.index
+  let railIds: string[] = []
+  for (const o of b.snapshot.needsYou) {
+    railIds.push(o.obligationId)
+  }
+  const rail = contracts.stableSelectionFallback(railIds, b.railSel, b.railLastIdx)
+  b.railSel = rail.sessionId
+  b.railLastIdx = rail.index
+  if (b.region == "rail" && b.snapshot.needsYou.length == 0) {
+    b.region = "list"
+  }
+}
+
+function railIndex(b: Board): int {
+  for (let i = 0; i < b.snapshot.needsYou.length; i += 1) {
+    if (b.snapshot.needsYou[i].obligationId == b.railSel) {
+      return i
+    }
+  }
+  return 0
+}
+
+function selectedRow(b: Board, rows: contracts.ConcourseRowV1[]): contracts.ConcourseRowV1 | null {
+  return rows.find(r => r.sessionId == b.boardSel)
+}
+
+function liveComposerGate(b: Board, sel: contracts.ConcourseRowV1 | null): string {
+  if (sel == null) {
+    return "no session selected \u{2014} n starts one"
+  }
+  if (sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+    return b.region == "list" || b.region == "live" ? "older chats \u{2014} \u{21b5} unfolds the list" : "older chats \u{2014} tab to the list, \u{21b5} unfolds it"
+  }
+  if (sel.door != null) {
+    return "a door \u{2014} \u{21b5} opens it; nothing to message"
+  }
+  if (sel.sessionId.startsWith("dispatch:") || sel.state == "queued") {
+    return "queued \u{2014} m stacks a message for its start"
+  }
+  if (sel.state == "parked") {
+    return "parked \u{2014} \u{21b5} brings it back; a sleeping chat takes no queue"
+  }
+  if (sel.state == "attached") {
+    return "with you \u{2014} type in its own chat"
+  }
+  if (sel.state == "stopped") {
+    return `stopped \u{2014} nothing listens; ${keyHintLabel.keyHintLabel("\u{2303}x \u{2303}x", b.system)} archives it`
+  }
+  if (sel.state == "needs-you" || b.snapshot.needsYou.some(o => o.sessionId == sel.sessionId)) {
+    return "needs you \u{b7} \u{21b5}\u{21b5} to answer"
+  }
+  return ""
+}
+
+function geometryOf(b: Board, groups: contracts.GroupV1[], rows: contracts.ConcourseRowV1[], cols: int, termRows: int): ConcourseLayout.Geometry {
+  const lineShown = newSessionLineNow(b, rows)
+  let groupCount = 0
+  for (const g of groups) {
+    if (g.rows.length > 0) {
+      groupCount += 1
+    }
+  }
+  const older = b.olderList
+  const olderRows = older != null ? max(2, min(ConcourseLayout.ROW_PEEK_DESIRED_ROWS, older.entries.length + 1)) : 0
+  const draftRows = lineDraft.draftWindow(b.liveDraft, 3).bandRows
+  return ConcourseLayout.switchboardGeometry(cols, termRows, b.snapshot.needsYou.length, rows.length + (lineShown ? 1 : 0), groupCount, draftRows, b.rowPeekOpen ? ConcourseLayout.ROW_PEEK_DESIRED_ROWS : olderRows, b.region, 0)
+}
+
+function appStateOf(b: Board, now: int): AppStateStore.AppState {
+  let state = AppStateStore.getDefaultAppState()
+  state.zone = b.zone
+  state.user = b.user
+  state.depth = b.depth
+  state.now = now
+  state.system = b.system
+  state.motion = b.motion
+  return state
+}
+
+function glyphsOf(b: Board, now: int): LiveGlyphs.Glyphs {
+  return { level: motionGovernor.idleMotionLevel(b.motion, "glyphs", true), reducedMotion: b.motion.reducedMotion, typing: false, now }
+}
+
+function mirrorRows(mut b: Board, sel: contracts.ConcourseRowV1 | null, rows: contracts.ConcourseRowV1[], paneRows: int, paneWidth: int, now: int, t: mercuryTokens.Tokens): string[] uses files, shell, clock, random, screen {
+  const anySessions = rows.length > 0 || b.snapshot.counts.live > 0
+  if (!anySessions) {
+    let art: string[] = []
+    if (paneRows >= 8 && paneWidth >= 20) {
+      const accent = sessionAccentState.getSessionAccent()
+      const def = { ...critterData.critterDefForKey(accent.key), hue: accent.accent, hueDeep: accent.accentDeep }
+      const ground = oasisBg.terminalGround()
+      let look: AnimatedCritterArt.Look = { ...AnimatedCritterArt.plain(), square: true, specimen: true }
+      if (ground.state == "painted") {
+        look = { ...look, ground: ground.color }
+      }
+      art = AnimatedCritterArt.AnimatedCritterArt(def, look, b.motion, now)
+    }
+    const words = color.paint("no sessions running", t.textMuted)
+    const block = [...art, words]
+    const top = max(0, (paneRows - block.length) / 2)
+    let out: string[] = []
+    for (let i = 0; i < paneRows; i += 1) {
+      const at = i - top
+      if (at >= 0 && at < block.length) {
+        const w = wrap.width(block[at])
+        const lead = at < art.length ? (paneWidth - w + 1) / 2 : (paneWidth - w) / 2
+        out.push(repeat(" ", max(0, lead)).join("") + block[at])
+      } else {
+        out.push("")
+      }
+    }
+    return out
+  }
+  const workspace = sel?.workspaceDir ?? ""
+  if (sel == null || sel.sessionId.startsWith("dispatch:") || workspace == "") {
+    const openNote = b.controlNotes.get("board:open")
+    let lines: string[] = []
+    if (openNote != null) {
+      lines.push(color.paint(SessionMirror.noteText(openNote), SessionMirror.noteInk(openNote, t)))
+    }
+    lines.push(color.paint(mirrorPrompt(b, sel), t.textInstruction))
+    const top = max(0, (paneRows - lines.length) / 2)
+    let out: string[] = []
+    for (let i = 0; i < paneRows; i += 1) {
+      const at = i - top
+      out.push(at >= 0 && at < lines.length ? glyphs.truncateToWidth(lines[at], paneWidth) : "")
+    }
+    return out
+  }
+  const fold = SessionMirror.readFold(sel.sessionId, workspace, b.fold)
+  b.fold = fold
+  const store = sessionStoragePortable.getProjectDir(workspace)
+  let receipts: sessionReceipts.SessionReceiptEntry[] = []
+  if (store != null) {
+    receipts = sessionReceipts.readSessionReceipts(store, sel.sessionId).reverse()
+  }
+  const peek = b.snapshot.peek
+  const peekFacts = peek != null && peek.sessionId == sel.sessionId ? peek : null
+  const modelLabel = sel.modelLabel ?? (peekFacts == null ? null : peekFacts.modelLabel)
+  const effortLabel = sel.effortLabel ?? (peekFacts == null ? null : b.snapshot.effortLabel)
+  let facts = [sel.projectLabel]
+  for (const f of [modelLabel, effortLabel]) {
+    if (f != null && f.length > 0) {
+      facts.push(f)
+    }
+  }
+  const mirror: SessionMirror.Mirror = {
+    sessionId: sel.sessionId,
+    workspaceId: workspace,
+    title: sel.title,
+    titleFacts: facts.filter(f => f.length > 0),
+    accent: sessionAccentState.getSessionAccent().accent,
+    paneRows,
+    paneWidth,
+    focused: b.region == "live",
+    hover: b.hover == "mirror-enter",
+    hintVisible: true,
+    note: b.controlNotes.get("board:open"),
+    state: sel.state,
+    nowLabel: sel.nowLabel,
+    nowLive: sel.nowLive == true,
+    bare: false,
+    liveTailLine: null,
+    scroll: b.mirrorScroll,
+    newSince: b.mirrorScroll > 0 ? max(0, fold.history.length - b.mirrorSeen) : 0
+  }
+  return SessionMirror.SessionMirror(mirror, fold, receipts, appStateOf(b, now), glyphsOf(b, now), t)
+}
+
+function mirrorPrompt(b: Board, sel: contracts.ConcourseRowV1 | null): string {
+  if (sel == null) {
+    return "select a session to mirror its chat \u{b7} \u{2191}\u{2193}"
+  }
+  if (sel.sessionId.startsWith("dispatch:")) {
+    return match (sel.waitReason ?? "") {
+      "repo-held" => `repo held by ${sel.waitDetail ?? "a live session"} \u{2014} free the checkout to start this one`,
+      "unblocked" => `${contracts.concourseWaitCopy(sel.waitReason, sel.waitDetail)} \u{b7} m queues a message`,
+      "no-repository" | "unborn-head" => "needs git \u{2014} say yes to the offer and it starts on its own",
+      _ => `${contracts.concourseWaitCopy(sel.waitReason, sel.waitDetail)} \u{2014} it starts when one frees \u{b7} m queues a message`
+    }
+  }
+  if (sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+    return b.region == "list" || b.region == "live" ? "the project's older chats \u{2014} \u{21b5} unfolds them on the board; a pick brings one back" : "the project's older chats \u{2014} tab to the list, \u{21b5} unfolds them; a pick brings one back"
+  }
+  const door = sel.door
+  if (door != null) {
+    return door.kind == "switch-project" ? `${sel.title} \u{2014} \u{21b5} switches the board to ${sel.projectLabel}; they keep running either way` : `${sel.title} \u{2014} \u{21b5} opens the repo picker`
+  }
+  return sel.state == "parked" ? "parked \u{2014} \u{21b5} brings it back" : "select a session to mirror its chat \u{b7} \u{2191}\u{2193}"
+}
+
+function olderPeekRows(older: OlderList, rows: int, width: int, now: int, t: mercuryTokens.Tokens): string[] {
+  const span = max(1, rows - 1)
+  const win = paneWindow.paneWindow(older.entries.length, older.at, span)
+  let out: string[] = []
+  for (let i = win.start; i < win.end; i += 1) {
+    const e = older.entries[i]
+    const isAt = i == older.at
+    const text = color.paint(isAt ? "\u{25b8} " : "  ", isAt ? t.info : t.textMuted) + (isAt ? color.bold(e.title, t.textPrimary) : color.paint(e.title, t.textSecondary))
+    const age = glyphs.padStartTo(color.paint(concourseSnapshot.ageLabelOf(now, now - e.ageMs), t.textInstruction), 7)
+    const line = glyphs.padTo(glyphs.truncateToWidth(text, max(0, width - 7)), max(0, width - 7)) + age
+    out.push(InteractiveRow.InteractiveRow([line], width, InteractiveRow.row(isAt, false), `older:${i}`, t)[0])
+  }
+  const beyond = older.total - older.entries.length
+  let tail: string[] = []
+  if (win.above > 0) {
+    tail.push(`\u{2191} ${win.above}`)
+  }
+  if (win.below > 0) {
+    tail.push(`\u{2193} ${win.below}`)
+  }
+  if (beyond > 0) {
+    tail.push(`+${beyond} more \u{2014} /sessions lists everything`)
+  }
+  tail.push("\u{21b5} brings it back")
+  tail.push("esc folds")
+  out.push(glyphs.truncateToWidth(color.paint(tail.join(" \u{b7} "), t.textInstruction), width))
+  return out
+}
+
+function peekRows(b: Board, sel: contracts.ConcourseRowV1 | null, rows: int, width: int, now: int, t: mercuryTokens.Tokens): string[] {
+  if (sel == null || rows <= 0) {
+    return []
+  }
+  const older = b.olderList
+  if (sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX) && older != null) {
+    return olderPeekRows(older, rows, width, now, t)
+  }
+  if (!b.rowPeekOpen) {
+    return []
+  }
+  if (sel.sessionId.startsWith("dispatch:") || sel.workspaceDir == null) {
+    const door = sel.door
+    const words = sel.state == "queued" ? `${contracts.concourseWaitCopy(sel.waitReason, sel.waitDetail)} \u{2014} no live view until it starts` : sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX) ? "older chats \u{2014} \u{21b5} unfolds the list right here" : door != null ? (door.kind == "switch-project" ? `\u{21b5} switches the board to ${sel.projectLabel} \u{2014} its sessions show as live rows there` : "\u{21b5} opens the repo picker") : sel.state == "parked" ? "parked \u{2014} \u{21b5} brings it back" : "no live view for this row yet"
+    return [glyphs.truncateToWidth(color.paint(words, t.textMuted), width)]
+  }
+  return []
+}
+
+function liveComposerRows(b: Board, sel: contracts.ConcourseRowV1 | null, geo: ConcourseLayout.Geometry, termRows: int, now: int, t: mercuryTokens.Tokens, theme: themeTheme.Theme): string[] {
+  if (geo.liveComposerRows <= 0) {
+    return []
+  }
+  const width = geo.constrained ? geo.interior : ConcourseLayout.liveWidthOf(geo) - 4
+  const gate = liveComposerGate(b, sel)
+  const ctx = b.composeContext
+  let contextLine: ConcourseStrips.ContextLine | null = null
+  if (ctx.kind == "answer") {
+    contextLine = { tone: "warning", text: `answer \u{b7} ${ctx.title} \u{b7} \u{21b5} delivers & resumes \u{b7} esc cancels` }
+  } else if (ctx.kind == "rename") {
+    contextLine = { tone: "info", text: `rename \u{b7} ${ctx.title} \u{b7} type the new title \u{b7} \u{21b5} saves \u{b7} esc cancels` }
+  } else if (b.markedIds.length >= 2) {
+    contextLine = { tone: "warning", text: `broadcast \u{b7} sends to ${b.markedIds.length} sessions \u{b7} \u{21b5} again sends \u{b7} esc cancels` }
+  }
+  const broadcast = b.markedIds.length >= 2
+  let note = b.liveNote ?? b.note
+  let restHint = ""
+  if (broadcast) {
+    restHint = `message ${b.markedIds.length} sessions \u{b7} \u{21b5}\u{21b5} sends to all marked`
+  } else if (gate == "") {
+    restHint = `message ${sel == null ? "" : sel.title}`
+  } else if (note == null) {
+    note = { tone: "muted", text: gate }
+  }
+  const keysHint = b.liveDraft.text.length == 0 ? "\u{21b5}\u{21b5} enter session \u{b7} tab panes" : ConcourseStrips.composerSendKeysHint(contracts.sessionDraftQueues(sel), b.newlineShift)
+  const composer: ConcourseStrips.Composer = {
+    width: geo.constrained ? geo.interior : width,
+    bandRows: geo.constrained ? geo.liveComposerRows : max(1, geo.liveComposerRows - 3),
+    focused: b.region == "live",
+    draft: b.liveDraft,
+    pending: false,
+    note,
+    restHint,
+    contextLine,
+    composerNote: b.controlNotes.get("strip:composer"),
+    keysHint,
+    minimal: geo.constrained,
+    foot: true,
+    termRows,
+    caretOn: ((now / 530) % 2) == 0
+  }
+  return ConcourseStrips.ConcourseComposer(composer, glyphsOf(b, now), b.system, t, theme)
+}
+
+function paint(mut b: Board, now: int) uses files, shell, screen, clock, random {
+  const cols = screen.columns()
+  const termRows = screen.rows()
+  if (cols < 1 || termRows < 1) {
+    return
+  }
+  const t = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const groups = boardGroups(b)
+  const rows = sessionRowsOf(groups)
+  settleSelection(b, rows)
+  const geo = geometryOf(b, groups, rows, cols, termRows)
+  if (b.olderList != null && geo.peekRows < 2) {
+    b.olderList = null
+    b.note = { tone: "muted", text: "older chats folded \u{2014} no room at this height" }
+  }
+  const sel = selectedRow(b, rows)
+  const mirrorWidth = geo.constrained ? geo.interior : ConcourseLayout.liveWidthOf(geo) - 4
+  const mirrorHeight = geo.constrained ? ConcourseLayout.bandRows(geo.mirrorBand) : ConcourseLayout.mirrorInnerOf(geo)
+  const drawn = catch mirrorRows(b, sel, rows, mirrorHeight, mirrorWidth, now, t)
+  const mirror = drawn.ok ? drawn.value : [color.paint("Could not read receipts \u{2014} check permissions.", t.failureText)]
+  const view: ConcourseLayout.View = {
+    snapshot: b.snapshot,
+    groups,
+    sessionRows: rows,
+    region: b.region,
+    boardSel: b.boardSel,
+    railIndex: railIndex(b),
+    filtering: b.filtering,
+    filter: b.filter,
+    liveDraftEmpty: b.liveDraft.text.length == 0,
+    newSession: true,
+    rowPeekOpen: b.rowPeekOpen,
+    olderRows: b.olderList == null ? 0 : geo.peekRows,
+    armed: b.armed != null,
+    chordStaged: false,
+    markedIds: b.markedIds,
+    newSessionNote: b.controlNotes.get("board:new-session"),
+    degraded: b.failing,
+    seatCeiling: b.seatCeiling,
+    chat: false,
+    splitOn: false,
+    system: b.system,
+    boardScroll: b.boardScroll,
+    groundPickerOpen: false,
+    newlineShift: b.newlineShift,
+    hover: b.hover,
+    glyphs: glyphsOf(b, now),
+    geo,
+    mirror,
+    composer: liveComposerRows(b, sel, geo, termRows, now, t, theme),
+    peek: peekRows(b, sel, geo.peekRows, max(16, ConcourseLayout.rightWidthOf(geo) - 7), now, t),
+    third: []
+  }
+  let lines = ConcourseLayout.ConcourseLayout(view, cols, termRows, now, t)
+  if (b.exitUntil > now && termRows > 0) {
+    lines[termRows - 1] = "  " + ExitChordNotice.ExitChordNotice("Ctrl-C")
+  }
+  const read = click.read(lines)
+  b.zones = read.zones
+  const next = compositor.frame(read.rows, cols, termRows, -1, 0, b.ground, b.depth)
+  const changed = compositor.draw(b.previous, next)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  b.previous = next
+}
+
+function selectSession(mut b: Board, sessionId: string, now: int) uses files, shell {
+  if (sessionId == b.boardSel) {
+    return
+  }
+  b.boardSel = sessionId
+  b.boardScroll = null
+  b.mirrorScroll = 0
+  b.fold = null
+  if (sessionId != ConcourseLayout.NEW_SESSION_ROW_ID) {
+    b.peek = sessionId
+    rebuild(b, now)
+  }
+}
+
+function moveBoardSelection(mut b: Board, rows: contracts.ConcourseRowV1[], dir: int, now: int) uses files, shell {
+  if (rows.length == 0) {
+    return
+  }
+  const lineShown = newSessionLineNow(b, rows)
+  if (lineShown && b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID) {
+    if (dir == 1) {
+      selectSession(b, rows[0].sessionId, now)
+    }
+    return
+  }
+  let at = 0
+  for (let i = 0; i < rows.length; i += 1) {
+    if (rows[i].sessionId == b.boardSel) {
+      at = i
+    }
+  }
+  if (lineShown && at == 0 && dir == -1) {
+    selectSession(b, ConcourseLayout.NEW_SESSION_ROW_ID, now)
+    return
+  }
+  const next = min(rows.length - 1, max(0, at + dir))
+  if (rows[next].sessionId != b.boardSel) {
+    selectSession(b, rows[next].sessionId, now)
+  }
+}
+
+function noteControl(mut b: Board, control: string, note: contracts.ControlNote) {
+  b.controlNotes.set(control, note)
+}
+
+function openRecord(mut b: Board, record: string, dir: string) {
+  b.landing = { kind: "open", record, dir }
+}
+
+function unfoldOlderList(mut b: Board, row: contracts.ConcourseRowV1, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen {
+  const projectDir = row.sessionId.slice(concourseSnapshot.OLDER_CHATS_ROW_PREFIX.length)
+  let excluded: string[] = []
+  for (const g of b.snapshot.groups) {
+    for (const r of g.rows) {
+      if (r.door == null && !r.sessionId.startsWith("dispatch:") && !r.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+        excluded.push(r.sessionId)
+      }
+    }
+  }
+  const census = olderChats.olderChatsCensus(projectDir, excluded, now, "", bootCardFacts.PARKED_CAP, null)
+  const readError = census.readError
+  if (readError != null) {
+    b.note = { tone: "warning", text: `Older chats could not be read (${readError}) \u{2014} check transcript folder permissions.` }
+    return
+  }
+  const wouldAsk = max(2, min(ConcourseLayout.ROW_PEEK_DESIRED_ROWS, census.entries.length + 1))
+  let groupCount = 0
+  for (const g of boardGroups(b)) {
+    if (g.rows.length > 0) {
+      groupCount += 1
+    }
+  }
+  const wouldGrant = ConcourseLayout.switchboardGeometry(screen.columns(), screen.rows(), b.snapshot.needsYou.length, rows.length + (newSessionLineNow(b, rows) ? 1 : 0), groupCount, lineDraft.draftWindow(b.liveDraft, 3).bandRows, wouldAsk, b.region, 0).peekRows
+  if (wouldGrant < 2) {
+    b.note = { tone: "muted", text: `no room to unfold the older chats \u{2014} this height gives the list ${wouldGrant} row${wouldGrant == 1 ? "" : "s"}, it needs 2` }
+    return
+  }
+  b.rowPeekOpen = false
+  b.olderList = { entries: census.entries, total: census.total, at: 0 }
+}
+
+function enterSession(mut b: Board, rows: contracts.ConcourseRowV1[], sessionId: string, pointer: bool, now: int) uses files, shell, screen {
+  const row = rows.find(r => r.sessionId == sessionId)
+  if (sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+    const open = b.olderList
+    if (open == null) {
+      if (row != null) {
+        unfoldOlderList(b, row, rows, now)
+      }
+      return
+    }
+    if (open.entries.length == 0) {
+      b.olderList = null
+      return
+    }
+    const pick = open.entries[max(0, min(open.entries.length - 1, open.at))]
+    b.olderList = null
+    openRecord(b, pick.transcriptPath, sessionId.slice(concourseSnapshot.OLDER_CHATS_ROW_PREFIX.length))
+    return
+  }
+  if (sessionId.startsWith("dispatch:")) {
+    const line = row == null || row.waitReason == null || row.waitReason == "seat" ? `queued \u{b7} ${b.snapshot.counts.live}/${b.seatCeiling} busy` : `queued \u{2014} ${contracts.concourseWaitCopy(row.waitReason, row.waitDetail)}`
+    b.note = { tone: "muted", text: `${line} \u{b7} m queues a message` }
+    return
+  }
+  const door = row?.door
+  if (door != null) {
+    b.note = { tone: "muted", text: door.kind == "switch-project" ? "switching the board's ground is not built yet \u{2014} waits for screen/concourse/screen/useConcourseAsks.ts" : "the repo picker is not built yet \u{2014} waits for screen/concourse/GroundPicker.tsx" }
+    return
+  }
+  const parked = row != null && row.state == "parked"
+  if (!parked && !pointer && b.armed != sessionId) {
+    b.armed = sessionId
+    return
+  }
+  b.armed = null
+  if (row != null && parked) {
+    const record = row.transcriptPath
+    if (record != null) {
+      openRecord(b, record, row.workspaceDir ?? "")
+      return
+    }
+  }
+  noteControl(b, "board:open", { state: "failed", reason: "entering a live session is not built yet", next: "waits for engine/connector/focusedConnector.ts" })
+}
+
+function notBuilt(mut b: Board, what: string, waits: string) {
+  b.note = { tone: "muted", text: `${what} is not built yet \u{2014} waits for ${waits}` }
+}
+
+function compactSteerOrEnter(mut b: Board, rows: contracts.ConcourseRowV1[], sel: contracts.ConcourseRowV1, now: int) uses files, shell, screen {
+  enterSession(b, rows, sel.sessionId, false, now)
+}
+
+function escape(mut b: Board) {
+  if (b.composeContext.kind != "chat") {
+    b.composeContext = { kind: "chat", obligationId: "", sessionId: "", title: "" }
+    return
+  }
+  if (b.olderList != null) {
+    b.olderList = null
+    return
+  }
+  if (b.armed != null) {
+    b.armed = null
+    return
+  }
+  if (b.rowPeekOpen) {
+    b.rowPeekOpen = false
+    return
+  }
+  if (b.filter.text != "") {
+    b.filter = { text: "", caret: 0 }
+    return
+  }
+  if (b.markedIds.length > 0) {
+    b.markedIds = []
+    return
+  }
+  b.landing = { kind: "face", record: "", dir: "" }
+}
+
+function regionsInOrder(b: Board): string[] {
+  let ring = ["live", "list"]
+  if (b.snapshot.needsYou.length > 0) {
+    ring.push("rail")
+  }
+  return ring
+}
+
+function filterKeys(mut b: Board, key: keys.Key): bool {
+  if (key.name == "tab" && !b.filtering) {
+    const ring = regionsInOrder(b)
+    const at = max(0, ring.indexOf(b.region))
+    const dir = key.shift ? ring.length - 1 : 1
+    b.region = ring[(at + dir) % ring.length]
+    return true
+  }
+  if (!b.filtering) {
+    return false
+  }
+  if (key.name == "escape") {
+    b.filtering = false
+    b.filter = { text: "", caret: 0 }
+  } else if (key.name == "enter" || key.name == "tab") {
+    b.filtering = false
+  } else if (key.name == "backspace") {
+    b.filter = lineDraft.backspaceAt(b.filter)
+  } else if (key.name == "delete") {
+    b.filter = lineDraft.deleteAt(b.filter)
+  } else if (lineDraft.editorMotion(b.filter, key.name) != null) {
+    b.filter = lineDraft.editorMotion(b.filter, key.name) ?? b.filter
+  } else if ((key.name == "text" || key.name == "paste") && !key.ctrl && !key.alt) {
+    b.filter = lineDraft.insertAt(b.filter, lineDraft.singleLine(key.text))
+  }
+  return true
+}
+
+function plainText(key: keys.Key, text: string): bool {
+  return key.name == "text" && key.text == text && !key.ctrl && !key.alt
+}
+
+function listKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[], now: int): bool uses files, shell, screen {
+  if (b.region != "list") {
+    return false
+  }
+  const sel = selectedRow(b, rows)
+  if (plainText(key, "/")) {
+    b.filtering = true
+    b.filter = { text: b.filter.text, caret: b.filter.text.length }
+    return true
+  }
+  if (key.name == "up" || key.name == "down") {
+    const open = b.olderList
+    if (open != null) {
+      b.olderList = { ...open, at: min(open.entries.length - 1, max(0, open.at + (key.name == "down" ? 1 : -1))) }
+      return true
+    }
+    moveBoardSelection(b, rows, key.name == "down" ? 1 : -1, now)
+    return true
+  }
+  if (key.name == "enter") {
+    if (b.liveDraft.text.trim().length > 0) {
+      notBuilt(b, "sending to a session", "screen/concourse/screen/useConcourseDraft.ts")
+      return true
+    }
+    if (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows)) {
+      b.landing = { kind: "new", record: "", dir: "" }
+      return true
+    }
+    if (sel != null) {
+      compactSteerOrEnter(b, rows, sel, now)
+    }
+    return true
+  }
+  if (key.name == "right" && !key.ctrl && !key.alt) {
+    if (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows)) {
+      return true
+    }
+    if (sel != null && sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+      if (b.olderList != null) {
+        b.olderList = null
+      } else {
+        unfoldOlderList(b, sel, rows, now)
+      }
+      return true
+    }
+    if (sel != null && b.armed == sel.sessionId) {
+      enterSession(b, rows, sel.sessionId, false, now)
+      return true
+    }
+    b.rowPeekOpen = !b.rowPeekOpen
+    return true
+  }
+  if ((key.name == "pageup" || key.name == "pagedown") && !key.ctrl && !key.alt) {
+    if (rows.length == 0) {
+      return true
+    }
+    let selIdx = 0
+    for (let i = 0; i < rows.length; i += 1) {
+      if (rows[i].sessionId == b.boardSel) {
+        selIdx = i
+      }
+    }
+    const geo = geometryOf(b, boardGroups(b), rows, screen.columns(), screen.rows())
+    const page = max(1, geo.listContentRows - 1)
+    const base = b.boardScroll ?? max(0, selIdx - 1)
+    b.boardScroll = max(0, min(max(0, rows.length - 1), base + (key.name == "pagedown" ? page : 0 - page)))
+    return true
+  }
+  if (plainText(key, "n")) {
+    b.landing = { kind: "new", record: "", dir: "" }
+    return true
+  }
+  if (plainText(key, " ")) {
+    if (sel != null) {
+      b.markedIds = b.markedIds.includes(sel.sessionId) ? b.markedIds.filter(id => id != sel.sessionId) : [...b.markedIds, sel.sessionId]
+    }
+    return true
+  }
+  for (const [letter, what, waits] of [["x", "stopping a session", "screen/concourse/route/sessionControls.ts"], ["a", "archiving a session", "screen/concourse/route/sessionControls.ts"], ["p", "pausing a session", "screen/concourse/route/rowControls.ts"], ["i", "interrupting a session", "screen/concourse/route/rowControls.ts"], ["e", "a session's effort", "screen/concourse/route/rowControls.ts"], ["r", "renaming a session", "screen/concourse/route/sessionControls.ts"], ["s", "the split view", "screen/concourse/splitView.ts"]]) {
+    if (plainText(key, letter)) {
+      notBuilt(b, what, waits)
+      return true
+    }
+  }
+  if (plainText(key, "m")) {
+    if (rows.length == 0 || (b.boardSel == ConcourseLayout.NEW_SESSION_ROW_ID && newSessionLineNow(b, rows))) {
+      return false
+    }
+    notBuilt(b, "a session's model", "screen/concourse/route/rowControls.ts")
+    return true
+  }
+  return false
+}
+
+function liveKeys(mut b: Board, key: keys.Key, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen {
+  const sel = selectedRow(b, rows)
+  if ((key.name == "up" || key.name == "down") && !b.liveDraft.text.includes("\n")) {
+    const open = b.olderList
+    if (open != null) {
+      b.olderList = { ...open, at: min(open.entries.length - 1, max(0, open.at + (key.name == "down" ? 1 : -1))) }
+      return
+    }
+    moveBoardSelection(b, rows, key.name == "down" ? 1 : -1, now)
+    return
+  }
+  if (plainText(key, "?") && b.liveDraft.text.length == 0) {
+    notBuilt(b, "the key atlas", "screen/concourse/screen/modals.tsx")
+    return
+  }
+  const gate = b.markedIds.length >= 2 || b.composeContext.kind != "chat" ? "" : liveComposerGate(b, sel)
+  if ((key.name == "enter" && (key.shift || key.alt)) || (key.name == "text" && key.ctrl && key.text == "j")) {
+    if (gate != "") {
+      b.liveNote = { tone: "muted", text: gate }
+      return
+    }
+    b.liveUndo = lineDraft.recordDraftEdit(b.liveUndo, b.liveDraft, "type")
+    b.liveDraft = lineDraft.insertAt(b.liveDraft, "\n")
+    return
+  }
+  if (key.name == "enter") {
+    if (b.liveDraft.text.trim().length == 0) {
+      if (sel != null) {
+        enterSession(b, rows, sel.sessionId, false, now)
+      }
+      return
+    }
+    notBuilt(b, "sending to a session", "screen/concourse/screen/useConcourseDraft.ts")
+    return
+  }
+  if (key.name == "text" && key.ctrl && key.text == "c" && b.liveDraft.text.length > 0) {
+    b.liveUndo = lineDraft.recordDraftEdit(b.liveUndo, b.liveDraft, "clear")
+    b.liveDraft = { text: "", caret: 0 }
+    return
+  }
+  if (key.name == "text" && key.ctrl && key.text == "_") {
+    const prev = lineDraft.undoDraft(b.liveUndo)
+    b.liveUndo = lineDraft.undoneDraft(b.liveUndo)
+    if (prev != null) {
+      b.liveDraft = prev
+    }
+    return
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    b.liveUndo = lineDraft.recordDraftEdit(b.liveUndo, b.liveDraft, "delete")
+    b.liveDraft = key.name == "backspace" ? lineDraft.backspaceAt(b.liveDraft) : lineDraft.deleteAt(b.liveDraft)
+    return
+  }
+  if (key.name == "right" && !key.ctrl && !key.alt && b.liveDraft.text.length == 0) {
+    if (sel != null && sel.sessionId.startsWith(concourseSnapshot.OLDER_CHATS_ROW_PREFIX)) {
+      if (b.olderList != null) {
+        b.olderList = null
+      } else {
+        unfoldOlderList(b, sel, rows, now)
+      }
+      return
+    }
+    if (sel != null && b.armed == sel.sessionId) {
+      enterSession(b, rows, sel.sessionId, false, now)
+      return
+    }
+    b.rowPeekOpen = !b.rowPeekOpen
+    return
+  }
+  const motion = lineDraft.editorMotion(b.liveDraft, key.name)
+  if (motion != null) {
+    b.liveDraft = motion
+    return
+  }
+  if ((key.name == "text" || key.name == "paste") && !key.ctrl && !key.alt) {
+    if (gate != "") {
+      b.liveNote = { tone: "muted", text: gate }
+      return
+    }
+    if (b.armed == null && b.markedIds.length < 2 && b.boardSel != null) {
+      b.armed = b.boardSel
+    }
+    const payload = lineDraft.editorText(key.text)
+    b.liveUndo = lineDraft.recordDraftEdit(b.liveUndo, b.liveDraft, payload.length > 1 ? "paste" : "type")
+    b.liveDraft = lineDraft.insertAt(b.liveDraft, payload)
+  }
+}
+
+function railKeys(mut b: Board, key: keys.Key): bool {
+  if (b.region != "rail") {
+    return false
+  }
+  const n = b.snapshot.needsYou.length
+  if (key.name == "up" || key.name == "down") {
+    if (n > 0) {
+      const next = min(n - 1, max(0, railIndex(b) + (key.name == "down" ? 1 : -1)))
+      b.railSel = b.snapshot.needsYou[next].obligationId
+    }
+    return true
+  }
+  if (key.name == "enter" || plainText(key, "o") || plainText(key, "w")) {
+    notBuilt(b, "answering from the board", "screen/concourse/route/obligationControls.ts")
+    return true
+  }
+  return false
+}
+
+function wheel(mut b: Board, m: keys.Mouse, rows: contracts.ConcourseRowV1[]) uses screen {
+  const geo = geometryOf(b, boardGroups(b), rows, screen.columns(), screen.rows())
+  const y = m.row + 1
+  const x = m.column + 1
+  const listFrom = geo.profile == "wide" ? geo.rightCols.from : 3
+  const listTo = geo.profile == "wide" ? geo.rightCols.to : 2 + geo.interior
+  const dir = m.action == "wheeldown" ? 1 : -1
+  if (y >= geo.listBand.from && y <= geo.listBand.to && x >= listFrom && x <= listTo) {
+    if (rows.length == 0) {
+      return
+    }
+    let selIdx = 0
+    for (let i = 0; i < rows.length; i += 1) {
+      if (rows[i].sessionId == b.boardSel) {
+        selIdx = i
+      }
+    }
+    const base = b.boardScroll ?? max(0, selIdx - 1)
+    b.boardScroll = max(0, min(max(0, rows.length - 1), base + dir * 3))
+    return
+  }
+  const liveTo = geo.profile == "wide" ? geo.liveCols.to : 2 + geo.interior
+  if (y > geo.mirrorBand.from && y < geo.mirrorBand.to && x >= 3 && x <= liveTo) {
+    const fold = b.fold
+    if (dir < 0 && b.mirrorScroll == 0 && fold != null) {
+      b.mirrorSeen = fold.history.length
+    }
+    b.mirrorScroll = max(0, b.mirrorScroll - dir * composerFloor.WHEEL_ROWS_PER_NOTCH)
+  }
+}
+
+function clicked(mut b: Board, action: string, rows: contracts.ConcourseRowV1[], now: int) uses files, shell, screen {
+  if (action.startsWith("row:")) {
+    const id = action.slice(4)
+    b.region = "list"
+    if (b.boardSel == id) {
+      enterSession(b, rows, id, true, now)
+    } else {
+      selectSession(b, id, now)
+    }
+    return
+  }
+  if (action.startsWith("older:")) {
+    const open = b.olderList
+    const at = int(action.slice(6)) ?? 0
+    if (open != null) {
+      if (open.at == at) {
+        enterSession(b, rows, b.boardSel ?? "", true, now)
+      } else {
+        b.olderList = { ...open, at }
+      }
+    }
+    return
+  }
+  if (action.startsWith("rail:")) {
+    b.region = "rail"
+    b.railSel = action.slice(5)
+    return
+  }
+  if (action.startsWith("rail-")) {
+    notBuilt(b, "answering from the board", "screen/concourse/route/obligationControls.ts")
+    return
+  }
+  match (action) {
+    "new" | "new-tab" => b.landing = { kind: "new", record: "", dir: "" },
+    "focus-list" => b.region = "list",
+    "ground" => notBuilt(b, "the repo picker", "screen/concourse/GroundPicker.tsx"),
+    "mirror-enter" => enterSession(b, rows, b.boardSel ?? "", true, now),
+    "mirror-newest" => b.mirrorScroll = 0,
+    "retry" => rebuild(b, now),
+    _ => {}
+  }
+}
+
+function press(mut b: Board, key: keys.Key, now: int) uses files, shell, screen {
+  const rows = sessionRowsOf(boardGroups(b))
+  if (key.name == "text" && key.ctrl && key.text == "c" && !key.alt && !(b.region == "live" && b.liveDraft.text.length > 0)) {
+    if (b.exitUntil > now) {
+      b.landing = { kind: "quit", record: "", dir: "" }
+      return
+    }
+    b.exitUntil = now + useDoublePress.EXIT_CHORD_WINDOW_MS
+    return
+  }
+  const m = key.mouse
+  if (m != null) {
+    b.hover = click.hit(b.zones, m.row, m.column)
+    if (m.action == "wheelup" || m.action == "wheeldown") {
+      wheel(b, m, rows)
+    } else if (m.action == "press" && m.button == "left" && b.hover != "") {
+      clicked(b, b.hover, rows, now)
+    }
+    return
+  }
+  b.note = null
+  b.liveNote = null
+  if (filterKeys(b, key)) {
+    return
+  }
+  if (key.name == "text" && key.ctrl && key.text == "g") {
+    notBuilt(b, "the repo picker", "screen/concourse/GroundPicker.tsx")
+    return
+  }
+  if (key.name == "escape") {
+    escape(b)
+    return
+  }
+  if (key.name == "left" && key.shift && !key.ctrl && !key.alt) {
+    b.landing = { kind: "face", record: "", dir: "" }
+    return
+  }
+  if (b.failing && key.name == "text" && key.ctrl && key.text == "r") {
+    rebuild(b, now)
+    return
+  }
+  if (railKeys(b, key)) {
+    return
+  }
+  if (listKeys(b, key, rows, now)) {
+    return
+  }
+  if (plainText(key, "?")) {
+    if (b.region != "live") {
+      notBuilt(b, "the key atlas", "screen/concourse/screen/modals.tsx")
+    }
+    if (b.region != "live") {
+      return
+    }
+  }
+  if (b.region == "live") {
+    liveKeys(b, key, rows, now)
+  }
+}
+
+function start(now: int): Board uses files, shell, clock, random, secrets {
+  const zone = localtime.load()
+  const system = files.system()
+  const depth = compositor.depth()
+  const hostSessionId = processState.getSessionId()
+  const snapshot = concourseSnapshot.buildConcourseSnapshot("", hostSessionId, zone, system, now)
+  let first: string | null = null
+  for (const g of snapshot.groups) {
+    for (const r of g.rows) {
+      if (first == null) {
+        first = r.sessionId
+      }
+    }
+  }
+  return {
+    snapshot,
+    builtAt: now,
+    stamp: stampOf(),
+    stampAt: now,
+    failing: false,
+    peek: "",
+    region: "list",
+    boardSel: first,
+    lastIdx: 0,
+    railSel: snapshot.needsYou.length > 0 ? snapshot.needsYou[0].obligationId : null,
+    railLastIdx: 0,
+    filtering: false,
+    filter: { text: "", caret: 0 },
+    liveDraft: { text: "", caret: 0 },
+    liveUndo: lineDraft.newDraftUndo(),
+    boardScroll: null,
+    rowPeekOpen: false,
+    olderList: null,
+    armed: null,
+    markedIds: [],
+    note: null,
+    liveNote: null,
+    composeContext: { kind: "chat", obligationId: "", sessionId: "", title: "" },
+    controlNotes: new Map(),
+    hover: "",
+    zones: [],
+    fold: null,
+    mirrorScroll: 0,
+    mirrorSeen: 0,
+    exitUntil: 0,
+    reader: keys.start(PASTE),
+    previous: compositor.start(),
+    fed: now,
+    depth,
+    ground: mercuryTokens.estateGroundBg(useMercuryTokens.tokens(), depth),
+    system,
+    zone,
+    user: shell.env("USER") ?? "",
+    motion: motionGovernor.readMotion(),
+    hostSessionId,
+    seatCeiling: capacityCheck.resolveSeatCeiling(),
+    newlineShift: globalConfig.getGlobalConfig().shiftEnterKeyBindingInstalled == true,
+    landing: null
+  }
+}
+
+function ConcourseScreen(): Landing uses files, shell, screen, clock, random, secrets {
+  let b = start(clock.now())
+  paint(b, clock.now())
+  while (b.landing == null) {
+    const now = clock.now()
+    const wait = b.reader.pending != "" ? HELD : b.exitUntil > now ? min(IDLE, b.exitUntil - now + 1) : TICK * 6
+    const bytes = screen.keys(wait)
+    if (bytes == null) {
+      b.landing = { kind: "quit", record: "", dir: "" }
+      break
+    }
+    let reader = b.reader
+    let found: keys.Key[] = []
+    if (bytes != "") {
+      found = keys.feed(reader, bytes)
+      b.fed = clock.now()
+    } else if (clock.now() - b.fed >= HELD) {
+      found = keys.flush(reader)
+    }
+    b.reader = reader
+    for (const key of found) {
+      press(b, key, clock.now())
+      if (b.landing != null) {
+        break
+      }
+    }
+    const after = clock.now()
+    if (after - b.stampAt >= STAMP_EVERY_MS) {
+      const stamp = stampOf()
+      b.stampAt = after
+      if (stamp != b.stamp || after - b.builtAt >= SNAPSHOT_EVERY_MS) {
+        b.stamp = stamp
+        rebuild(b, after)
+      }
+    }
+    if (b.landing == null) {
+      paint(b, clock.now())
+    }
+  }
+  return b.landing ?? { kind: "quit", record: "", dir: "" }
+}

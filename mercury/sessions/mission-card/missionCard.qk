@@ -82,3 +82,10 @@ function inspectMissionCard(sessionId: string): MissionCardRead uses files, shel
 function readMissionCard(sessionId: string): MissionCard | null uses files, shell {
   return inspectMissionCard(sessionId).card
 }
+
+function missionGoalBeside(transcriptPath: string): string | null uses files {
+  const name = paths.basename("posix", transcriptPath)
+  const read = inspectCard(missionCardPath(name.endsWith(".jsonl") ? name.slice(0, name.length - 6) : name, paths.dirname("posix", transcriptPath)))
+  const card = read.card
+  return read.state == "ok" && card != null && (missionCardStands(card.state) || card.state == "met") ? card.goal : null
+}

@@ -1,0 +1,303 @@
+const OBLIGATION_STATUSES = ["open", "answered", "resolved", "withdrawn", "superseded"]
+
+const MAX_SETTLED_RETAINED = 200
+
+const MAX_SETTLEMENT_ATTEMPTS = 8
+
+type ObligationStatus = "open" | "answered" | "resolved" | "withdrawn" | "superseded"
+
+type ObligationSettlementKind = "answered" | "resolved" | "withdrawn" | "superseded"
+
+type ObligationNotificationStateV1 = { emittedRevision: int, emittedAtMs: int, acknowledgedRevision?: int, acknowledgedAtMs?: int }
+
+type ObligationSettlementAttemptV1 = { kind: ObligationSettlementKind, by?: string, atMs: int, applied: bool }
+
+type Settlement = { kind: ObligationSettlementKind, by?: string, answerRef?: string, resumptionRef?: string, supersededBy?: string }
+
+type ObligationV1 = {
+  schema: int,
+  obligationId: string,
+  ref: string,
+  sessionId: string,
+  conversationId?: string,
+  sourceEventRef?: string,
+  question: string,
+  answerShape?: string,
+  principals: string[],
+  owner: string,
+  status: ObligationStatus,
+  createdOrdinal: int,
+  revision: int,
+  createdAtMs: int,
+  updatedAtMs: int,
+  settledAtMs?: int,
+  settlement?: Settlement,
+  settlementAttempts: ObligationSettlementAttemptV1[],
+  notifications: Map<string, ObligationNotificationStateV1>,
+  urgency?: "normal" | "high",
+  expiresAtMs?: int
+}
+
+type ObligationFileV1 = { obligations: Map<string, ObligationV1>, lastOrdinal: int }
+
+type UpsertObligationArgs = { ref: string, sessionId: string, question: string, owner: string, principals?: string[], conversationId?: string, sourceEventRef?: string, answerShape?: string, urgency?: "normal" | "high", expiresAtMs?: int, scope?: string }
+
+type Upserted = { obligationId: string, revision: int, reraised: bool }
+
+type Recorded = { obligationId: string, revision: int, minted: bool }
+
+type ResolveObligationOutcome = { kind: ObligationSettlementKind, by?: string, answerRef?: string, resumptionRef?: string, supersededBy?: string, scope?: string }
+
+type Resolved = { settled: bool, status: string }
+
+type Redirected = { redirected: bool, status: string }
+
+type Stored = { file: ObligationFileV1 }
+
+function crewStoreRoot(): string uses files, shell {
+  return paths.join("posix", settings.home() ?? "", "crew")
+}
+
+function projectKey(): string uses files, shell {
+  return hex(shash256.digest(filesCwd.getCwd("").bytes())).slice(0, 16)
+}
+
+function storePath(scope: string | null): string uses files, shell {
+  return paths.join("posix", crewStoreRoot(), scope == "switchboard" ? "obligations-switchboard.json" : `obligations-${projectKey()}.json`)
+}
+
+function decode(text: string): ObligationFileV1 {
+  let out: ObligationFileV1 = { obligations: new Map(), lastOrdinal: 0 }
+  const raw = wirecore.parse(text)
+  if (raw == null || raw.kind != "map") {
+    return out
+  }
+  const rows = wirecore.at(raw, "obligations")
+  if (rows != null && rows.kind == "map") {
+    for (const [id, o] of rows.map) {
+      if ((o == null || o.kind != "map") || !wirecore.isKind(wirecore.at(o, "ref"), "string")) {
+        continue
+      }
+      const row: ObligationV1 = json.parse(json.stringify(o)) catch {
+        continue
+      }
+      out.obligations.set(id, row)
+    }
+  }
+  const last = wirecore.at(raw, "lastOrdinal")
+  if (last != null && last.kind == "int") {
+    out.lastOrdinal = last.int
+  }
+  return out
+}
+
+function readStore(scope: string | null): ObligationFileV1 uses files, shell {
+  const text = files.read(storePath(scope)) catch {
+    return { obligations: new Map(), lastOrdinal: 0 }
+  }
+  return decode(text)
+}
+
+function writeStore(scope: string | null, file: ObligationFileV1) uses files, shell {
+  ledger.ensured(crewStoreRoot())
+  files.write(storePath(scope), json.stringify({ obligations: file.obligations, lastOrdinal: file.lastOrdinal, _v: 1 }))
+}
+
+function retainBounded(obligations: Map<string, ObligationV1>): Map<string, ObligationV1> {
+  let settled: ObligationV1[] = []
+  for (const o of obligations.values()) {
+    if (o.status != "open") {
+      settled.push(o)
+    }
+  }
+  if (settled.length <= MAX_SETTLED_RETAINED) {
+    return obligations
+  }
+  settled.sort((a, b) => (a.settledAtMs ?? 0) - (b.settledAtMs ?? 0))
+  let drop: string[] = []
+  for (const o of settled.slice(0, settled.length - MAX_SETTLED_RETAINED)) {
+    drop.push(o.obligationId)
+  }
+  let kept: Map<string, ObligationV1> = new Map()
+  for (const [id, o] of obligations) {
+    if (!drop.includes(id)) {
+      kept.set(id, o)
+    }
+  }
+  return kept
+}
+
+function openRowOf(file: ObligationFileV1, ref: string): ObligationV1 | null {
+  for (const o of file.obligations.values()) {
+    if (o.ref == ref && o.status == "open") {
+      return o
+    }
+  }
+  return null
+}
+
+function hex(bytes: int[]): string {
+  const digits = "0123456789abcdef"
+  let out = ""
+  for (const b of bytes) {
+    out += digits[(b >> 4) & 15] + digits[b & 15]
+  }
+  return out
+}
+
+function mintRow(args: UpsertObligationArgs, ordinal: int, now: int, id: string): ObligationV1 {
+  return {
+    schema: 1,
+    obligationId: id,
+    ref: args.ref,
+    sessionId: args.sessionId,
+    conversationId: args.conversationId,
+    sourceEventRef: args.sourceEventRef,
+    question: args.question,
+    answerShape: args.answerShape,
+    principals: args.principals ?? [],
+    owner: args.owner,
+    status: "open",
+    createdOrdinal: ordinal,
+    revision: 1,
+    createdAtMs: now,
+    updatedAtMs: now,
+    settlementAttempts: [],
+    notifications: new Map(),
+    urgency: args.urgency,
+    expiresAtMs: args.expiresAtMs
+  }
+}
+
+function underLock<T>(scope: string | null, run: () => T uses files, shell, clock, random): T uses files, shell, clock, random fails storeLock.LockBusy {
+  return storeLock.withDaemonStoreLock("the crew obligations", storePath(scope), run)
+}
+
+function upsertObligationLocked(args: UpsertObligationArgs): Upserted uses files, shell, clock, random {
+  let current = readStore(args.scope)
+  const now = clock.now()
+  const existing = openRowOf(current, args.ref)
+  if (existing != null) {
+    const changed = existing.question != args.question || existing.owner != args.owner || (args.urgency != null && existing.urgency != args.urgency)
+    if (!changed) {
+      return { obligationId: existing.obligationId, revision: existing.revision, reraised: true }
+    }
+    const updated: ObligationV1 = { ...existing, question: args.question, owner: args.owner, urgency: args.urgency ?? existing.urgency, revision: existing.revision + 1, updatedAtMs: now }
+    current.obligations.set(existing.obligationId, updated)
+    writeStore(args.scope, current)
+    return { obligationId: updated.obligationId, revision: updated.revision, reraised: true }
+  }
+  const ordinal = current.lastOrdinal + 1
+  const row = mintRow(args, ordinal, now, `obl-${hex(random.bytes(6))}`)
+  current.obligations.set(row.obligationId, row)
+  writeStore(args.scope, { obligations: retainBounded(current.obligations), lastOrdinal: ordinal })
+  return { obligationId: row.obligationId, revision: 1, reraised: false }
+}
+
+function upsertObligation(args: UpsertObligationArgs): Upserted uses files, shell, clock, random fails storeLock.LockBusy {
+  return underLock(args.scope, () => upsertObligationLocked(args))
+}
+
+function recordSettledObligationLocked(args: UpsertObligationArgs, kind: ObligationSettlementKind, by: string | null): Recorded uses files, shell, clock, random {
+  let current = readStore(args.scope)
+  const now = clock.now()
+  const attempt: ObligationSettlementAttemptV1 = { kind, by, atMs: now, applied: true }
+  const settlement: Settlement = { kind, by }
+  const existing = openRowOf(current, args.ref)
+  if (existing != null) {
+    const updated: ObligationV1 = { ...existing, status: kind, settledAtMs: now, updatedAtMs: now, revision: existing.revision + 1, settlement, settlementAttempts: [...existing.settlementAttempts, attempt].slice(0 - MAX_SETTLEMENT_ATTEMPTS) }
+    current.obligations.set(existing.obligationId, updated)
+    writeStore(args.scope, { obligations: retainBounded(current.obligations), lastOrdinal: current.lastOrdinal })
+    return { obligationId: existing.obligationId, revision: updated.revision, minted: false }
+  }
+  const ordinal = current.lastOrdinal + 1
+  const row: ObligationV1 = { ...mintRow(args, ordinal, now, `obl-${hex(random.bytes(6))}`), status: kind, settledAtMs: now, settlement, settlementAttempts: [attempt] }
+  current.obligations.set(row.obligationId, row)
+  writeStore(args.scope, { obligations: retainBounded(current.obligations), lastOrdinal: ordinal })
+  return { obligationId: row.obligationId, revision: 1, minted: true }
+}
+
+function recordSettledObligation(args: UpsertObligationArgs, kind: ObligationSettlementKind, by: string | null): Recorded uses files, shell, clock, random fails storeLock.LockBusy {
+  return underLock(args.scope, () => recordSettledObligationLocked(args, kind, by))
+}
+
+function openObligations(scope: string | null, sessionId: string | null, owner: string | null, principal: string | null): ObligationV1[] uses files, shell {
+  let out: ObligationV1[] = []
+  for (const o of readStore(scope).obligations.values()) {
+    if (o.status != "open" || (sessionId != null && o.sessionId != sessionId) || (owner != null && o.owner != owner)) {
+      continue
+    }
+    if (principal != null && o.principals.length > 0 && !o.principals.includes(principal)) {
+      continue
+    }
+    out.push(o)
+  }
+  return out.sort((a, b) => a.createdOrdinal - b.createdOrdinal)
+}
+
+function obligationOf(obligationId: string, scope: string | null): ObligationV1 | null uses files, shell {
+  return readStore(scope).obligations.get(obligationId)
+}
+
+function resolveObligationLocked(obligationId: string, outcome: ResolveObligationOutcome, stillDue: (() => bool) | null): Resolved uses files, shell, clock, random {
+  let current = readStore(outcome.scope)
+  const row = current.obligations.get(obligationId)
+  if (row == null) {
+    return { settled: false, status: "unknown" }
+  }
+  if (stillDue != null && !stillDue()) {
+    return { settled: false, status: row.status }
+  }
+  const now = clock.now()
+  const attempt: ObligationSettlementAttemptV1 = { kind: outcome.kind, by: outcome.by, atMs: now, applied: row.status == "open" }
+  const attempts = [...row.settlementAttempts, attempt].slice(0 - MAX_SETTLEMENT_ATTEMPTS)
+  if (row.status != "open") {
+    current.obligations.set(obligationId, { ...row, settlementAttempts: attempts })
+    writeStore(outcome.scope, current)
+    return { settled: false, status: row.status }
+  }
+  const updated: ObligationV1 = { ...row, status: outcome.kind, settledAtMs: now, updatedAtMs: now, revision: row.revision + 1, settlement: { kind: outcome.kind, by: outcome.by, answerRef: outcome.answerRef, resumptionRef: outcome.resumptionRef, supersededBy: outcome.supersededBy }, settlementAttempts: attempts }
+  current.obligations.set(obligationId, updated)
+  writeStore(outcome.scope, { obligations: retainBounded(current.obligations), lastOrdinal: current.lastOrdinal })
+  return { settled: true, status: outcome.kind }
+}
+
+function resolveObligation(obligationId: string, outcome: ResolveObligationOutcome, stillDue: (() => bool) | null): Resolved uses files, shell, clock, random fails storeLock.LockBusy {
+  return underLock(outcome.scope, () => resolveObligationLocked(obligationId, outcome, stillDue))
+}
+
+function resolveObligationByRef(ref: string, outcome: ResolveObligationOutcome): Resolved uses files, shell, clock, random fails storeLock.LockBusy {
+  const open = openRowOf(readStore(outcome.scope), ref)
+  if (open == null) {
+    return { settled: false, status: "unknown" }
+  }
+  return resolveObligation(open.obligationId, outcome, null)
+}
+
+function redirectObligationLocked(obligationId: string, toOwner: string, scope: string | null): Redirected uses files, shell, clock, random {
+  let current = readStore(scope)
+  const row = current.obligations.get(obligationId)
+  if (row == null) {
+    return { redirected: false, status: "unknown" }
+  }
+  if (row.status != "open") {
+    return { redirected: false, status: row.status }
+  }
+  current.obligations.set(obligationId, { ...row, owner: toOwner, revision: row.revision + 1, updatedAtMs: clock.now() })
+  writeStore(scope, current)
+  return { redirected: true, status: "open" }
+}
+
+function redirectObligation(obligationId: string, toOwner: string, scope: string | null): Redirected uses files, shell, clock, random fails storeLock.LockBusy {
+  return underLock(scope, () => redirectObligationLocked(obligationId, toOwner, scope))
+}
+
+function foldLegacyObligationsIntoSwitchboardScope(): int uses files, shell, clock, random fails storeLock.LockBusy {
+  let moved = 0
+  for (const row of openObligations(null, null, null, null)) {
+    upsertObligation({ ref: row.ref, sessionId: row.sessionId, question: row.question, owner: row.owner, principals: row.principals.length > 0 ? row.principals : null, urgency: row.urgency, expiresAtMs: row.expiresAtMs, scope: "switchboard" })
+    resolveObligation(row.obligationId, { kind: "superseded", by: "switchboard-scope-fold" }, null)
+    moved += 1
+  }
+  return moved
+}

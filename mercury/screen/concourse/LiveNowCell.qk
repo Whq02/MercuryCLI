@@ -1,0 +1,34 @@
+const ASK_TILE_WAIT_WORDS = "waiting for your answer"
+
+function askTileCopy(title: string, question: string): string {
+  const lead = `"${title}" asks to `
+  return question.startsWith(lead) ? question.slice(lead.length) : question
+}
+
+function leads(row: contracts.ConcourseRowV1, brief: bool, trail: bool, now: int, t: mercuryTokens.Tokens): string {
+  const hasWorkflows = row.workflowsAllowed == true && !brief
+  const next = row.scheduleNextFireMs
+  const hasNextFire = next != null && !brief
+  let out = ""
+  if (row.kind == "headless") {
+    out += color.paint(`headless${trail || hasWorkflows || hasNextFire ? " \u{b7} " : ""}`, t.textSecondary)
+  }
+  if (hasWorkflows) {
+    out += color.paint(`crewmates allowed${trail || hasNextFire ? " \u{b7} " : ""}`, t.textSecondary)
+  }
+  if (hasNextFire) {
+    out += color.paint(`next fire ${saturn.fireDeltaWords(next, now)}${trail ? " \u{b7} " : ""}`, t.textSecondary)
+  }
+  return out
+}
+
+function LiveNowCell(row: contracts.ConcourseRowV1, ask: string | null, brief: bool, now: int, t: mercuryTokens.Tokens): string {
+  if (row.state == "queued") {
+    return leads(row, brief, true, now, t) + color.paint(contracts.concourseWaitCopy(row.waitReason, row.waitDetail), t.textMuted)
+  }
+  if (ask != null && ask.length > 0) {
+    return leads(row, brief, true, now, t) + color.paint(`${ASK_TILE_WAIT_WORDS} \u{b7} ${askTileCopy(row.title, ask)}`, t.warning)
+  }
+  const label = row.nowLabel ?? ""
+  return leads(row, brief, label != "", now, t) + color.paint(label, row.state == "needs-you" ? t.warning : t.textMuted)
+}

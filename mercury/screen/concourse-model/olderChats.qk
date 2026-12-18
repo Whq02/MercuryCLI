@@ -1,0 +1,206 @@
+type OlderChatFact = { sessionId: string, transcriptPath: string, ageMs: int, title: string }
+
+type OlderChatsCensusV1 = { total: int, entries: OlderChatFact[], readError: string | null }
+
+type OlderFact = { mtimeMs: int, size: int, husk: bool, title: string | null }
+
+type Candidate = { sessionId: string, file: string, mtimeMs: int, size: int, ageMs: int }
+
+type Ranked = { entry: OlderChatFact, mtimeMs: int, lastUsedMs: int | null }
+
+type FactRead = { husk: bool, title: string | null, lastUsedMs: int | null }
+
+type TitleAndTail = { title: string | null, tailRaw: string | null }
+
+const OLDER_FACT_CACHE_CAP = 2048
+
+let olderFactCache: Map<string, OlderFact> = new Map()
+
+function units16(code: int): int {
+  return code >= 0x10000 ? 2 : 1
+}
+
+function sanitizeLabel(raw: string): string {
+  let out = ""
+  let length = 0
+  for (const ch of wrap.plain(raw)) {
+    const code = ch.codePointAt(0)
+    if (code < 0x20 || code == 0x7f || (code >= 0x80 && code <= 0x9f)) {
+      continue
+    }
+    out += ch
+    length += units16(code)
+    if (length >= 160) {
+      break
+    }
+  }
+  return out
+}
+
+function collapseSpace(text: string): string {
+  let out = ""
+  let gap = false
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i]
+    if (c == " " || c == "\t" || c == "\n" || c == "\r" || c == "\f" || c == "\x0b") {
+      gap = true
+      continue
+    }
+    if (gap) {
+      out += " "
+      gap = false
+    }
+    out += c
+  }
+  return gap ? out + " " : out
+}
+
+function transcriptWindowLines(sessionId: string, workspaceId: string, span: int, fromHead: bool): string[] | null uses files, shell {
+  const extent = historyParts.historyHead(workerTranscript.workerTranscriptPath(sessionId, workspaceId))
+  const size = extent.before + extent.end - extent.start
+  if (size == 0) {
+    return null
+  }
+  const take = min(size, span)
+  const buf = fromHead ? historyParts.historyRange(extent, 0, take) : historyParts.historyRange(extent, size - take, size)
+  return utf8.repair(buf).split("\n")
+}
+
+function headBriefLabel(sessionId: string, workspaceId: string, maxChars: int, promptsOnly: bool): string | null uses files, shell {
+  const lines = transcriptWindowLines(sessionId, workspaceId, sessionStoragePortable.LITE_READ_BUF_SIZE, true)
+  if (lines == null) {
+    return null
+  }
+  const goal = missionCard.missionGoalBeside(workerTranscript.workerTranscriptPath(sessionId, workspaceId))
+  const raw = goal ?? sessionStoragePortable.extractFirstPromptFromHead(lines.join("\n"), promptsOnly)
+  const flat = collapseSpace(raw).trim()
+  if (flat.length == 0) {
+    return null
+  }
+  return sanitizeLabel(flat.length > maxChars ? `${flat.slice(0, maxChars)}\u{2026}` : flat)
+}
+
+function readTitleAndTail(sessionId: string, workspaceId: string): TitleAndTail uses files, shell {
+  let custom: string | null = null
+  const tailLines = transcriptWindowLines(sessionId, workspaceId, sessionStoragePortable.LITE_READ_BUF_SIZE, false)
+  let tailRaw: string | null = null
+  let tailHit = ""
+  if (tailLines != null) {
+    const joined = tailLines.join("\n")
+    tailRaw = joined
+    tailHit = (sessionStoragePortable.extractLastJsonStringField(joined, "customTitle") ?? "").trim()
+  }
+  if (tailHit.length > 0) {
+    custom = tailHit
+  } else {
+    const headLines = transcriptWindowLines(sessionId, workspaceId, sessionStoragePortable.LITE_READ_BUF_SIZE, true)
+    const headHit = headLines == null ? "" : (sessionStoragePortable.extractLastJsonStringField(headLines.join("\n"), "customTitle") ?? "").trim()
+    if (headHit.length > 0) {
+      custom = headHit
+    }
+  }
+  const brief = headBriefLabel(sessionId, workspaceId, 48, true)
+  if (brief == null && custom == null) {
+    return { title: null, tailRaw }
+  }
+  return { title: sanitizeLabel(sessionNaming.sessionTitleOf(custom, workspaceId, brief)), tailRaw }
+}
+
+function transcriptTitleOf(sessionId: string, workspaceId: string): string | null uses files, shell {
+  return readTitleAndTail(sessionId, workspaceId).title
+}
+
+door function heldFact(file: string): OlderFact | null {
+  return olderFactCache.get(file)
+}
+
+door function keepFact(file: string, fact: OlderFact) {
+  if (olderFactCache.size >= OLDER_FACT_CACHE_CAP) {
+    olderFactCache = new Map()
+  }
+  olderFactCache.set(file, fact)
+}
+
+function olderFactOf(projectDir: string, file: string, mtimeMs: int, size: int, nowMs: int): FactRead uses files, shell {
+  const held = heldFact(file)
+  if (held != null && held.mtimeMs == mtimeMs && held.size == size) {
+    let lastUsedMs: int | null = null
+    if (!held.husk && held.title != null) {
+      lastUsedMs = sessionIndex.readSessionLastUsedMsCachedSync(file, mtimeMs, size, null, nowMs)
+    }
+    return { husk: held.husk, title: held.title, lastUsedMs }
+  }
+  const husk = bootCardFacts.isAuthFailureHusk(file, size)
+  let title: string | null = null
+  let lastUsedMs: int | null = null
+  if (!husk) {
+    const read = readTitleAndTail(bootCardFacts.sessionIdOf(file), projectDir)
+    title = read.title
+    if (title != null) {
+      lastUsedMs = sessionIndex.readSessionLastUsedMsCachedSync(file, mtimeMs, size, read.tailRaw, nowMs)
+    }
+  }
+  keepFact(file, { mtimeMs, size, husk, title })
+  return { husk, title, lastUsedMs }
+}
+
+function olderChatsCensus(projectDir: string, excludedSessionIds: string[], nowMs: int, excludeSessionId: string, entryCap: int, sessions: bootCardFacts.ParkedSessionFact[] | null): OlderChatsCensusV1 uses files, shell {
+  const cap = max(0, entryCap)
+  const skip = excludeSessionId != "" ? `${excludeSessionId}.jsonl` : ""
+  let candidates: Candidate[] = []
+  if (sessions != null) {
+    for (const s of sessions) {
+      const st = files.stat(s.transcriptPath) catch {
+        continue
+      }
+      candidates.push({ sessionId: s.sessionId, file: s.transcriptPath, mtimeMs: st.modified / 1000000, size: st.size, ageMs: s.ageMs })
+    }
+  } else {
+    const home = sessionStoragePortable.getProjectDir(projectDir)
+    if (home == null) {
+      return { total: 0, entries: [], readError: null }
+    }
+    const listed = files.list(home) catch {
+      NotFound => return { total: 0, entries: [], readError: null }
+      e => return { total: 0, entries: [], readError: `EACCES: permission denied, scandir '${home}'` }
+    }
+    for (const f of listed) {
+      if (!bootCardFacts.isSessionFileName(f.name) || f.name == skip) {
+        continue
+      }
+      const path = paths.join("posix", home, f.name)
+      const st = files.stat(path) catch {
+        continue
+      }
+      if (st.size == 0) {
+        continue
+      }
+      const mtimeMs = st.modified / 1000000
+      candidates.push({ sessionId: f.name.slice(0, f.name.length - 6), file: path, mtimeMs, size: st.size, ageMs: max(0, nowMs - mtimeMs) })
+    }
+  }
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs)
+  let total = 0
+  let ranked: Ranked[] = []
+  for (const c of candidates) {
+    if (excludedSessionIds.includes(c.sessionId)) {
+      continue
+    }
+    const fact = olderFactOf(projectDir, c.file, c.mtimeMs, c.size, nowMs)
+    const title = fact.title
+    if (fact.husk || title == null) {
+      continue
+    }
+    total += 1
+    if (cap > 0) {
+      const ageMs = sessions != null ? c.ageMs : max(0, nowMs - (fact.lastUsedMs ?? c.mtimeMs))
+      ranked.push({ entry: { sessionId: c.sessionId, transcriptPath: c.file, ageMs, title }, mtimeMs: c.mtimeMs, lastUsedMs: fact.lastUsedMs })
+    }
+  }
+  ranked.sort((a, b) => sessionIndex.compareSessionRecency({ lastUsedMs: a.lastUsedMs, mtimeMs: a.mtimeMs, createdMs: 0, sessionId: a.entry.sessionId }, { lastUsedMs: b.lastUsedMs, mtimeMs: b.mtimeMs, createdMs: 0, sessionId: b.entry.sessionId }))
+  let entries: OlderChatFact[] = []
+  for (let i = 0; i < ranked.length && i < cap; i += 1) {
+    entries.push(ranked[i].entry)
+  }
+  return { total, entries, readError: null }
+}

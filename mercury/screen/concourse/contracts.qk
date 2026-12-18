@@ -1,0 +1,104 @@
+type Lifecycle = "draft" | "queued" | "starting" | "working" | "needs-you" | "stalled" | "ready-to-review" | "paused" | "attached" | "stopped" | "completed" | "failed" | "cancelled" | "parked" | "elsewhere"
+
+type ConcourseElsewhereV1 = { dir: string, key: string, name: string, running: int, needsYou: int, finished: int }
+
+type RowDoor = { kind: "switch-project" | "pick-project", dir: string, running: int, needsYou: int, finished: int, more: int }
+
+type ConcourseRowV1 = {
+  sessionId: string,
+  title: string,
+  state: Lifecycle,
+  projectLabel: string,
+  ownerLabel: string | null,
+  ageLabel: string | null,
+  modelId?: string,
+  modelLabel?: string,
+  effortLabel?: string,
+  nowLabel?: string,
+  nowLive?: bool,
+  finishedUnseen?: bool,
+  workflowsAllowed?: bool,
+  kind?: sessionKind.SessionKind,
+  scheduleNextFireMs?: int,
+  workspaceDir?: string,
+  worktreeBranch?: string,
+  waitReason?: string,
+  waitDetail?: string,
+  newborn?: bool,
+  transcriptPath?: string,
+  foreignProject?: string,
+  door?: RowDoor
+}
+
+type ForeignProject = { dir: string, name: string }
+
+type NeedsYouRowV1 = { obligationId: string, sessionId: string, title: string, question: string, projectLabel: string, agentLabel: string, ageLabel: string, ref?: string, foreignProject?: ForeignProject }
+
+type GroupV1 = { id: string, label: string, rows: ConcourseRowV1[] }
+
+type CountsV1 = { live: int, needsYou: int, working: int, queued: int, seatsDenominator: int }
+
+type PeekV1 = { sessionId: string, title: string, state: Lifecycle, projectLabel: string, agentLabel: string, modelLabel: string, residentState: string }
+
+type DoorV1 = { modelLabel: string, effortLevel: string }
+
+type NewSessionV1 = { draft: string, draftCaret: int, door?: DoorV1 }
+
+type ConcourseSnapshotV1 = {
+  revision: int,
+  clock: string,
+  projectLabel: string,
+  effortLabel?: string,
+  counts: CountsV1,
+  needsYou: NeedsYouRowV1[],
+  groups: GroupV1[],
+  sectionNotices: string[],
+  elsewhere: ConcourseElsewhereV1[],
+  peek: PeekV1 | null,
+  newSession: NewSessionV1
+}
+
+type ControlNote = { state: "pending" | "applied" | "held" | "refused" | "failed", reason?: string, next?: string }
+
+type Selection = { sessionId: string | null, index: int }
+
+const CONTROL_NOTE_REFUSED_MS = 10000
+
+const CONTROL_NOTE_SETTLED_MS = 4000
+
+function sessionDraftQueues(row: ConcourseRowV1 | null): bool {
+  return row != null && row.state == "working"
+}
+
+function concourseWaitCopy(reason: string | null, byTitle: string | null): string {
+  return match (reason ?? "") {
+    "repo-held" => `repo held by ${byTitle ?? "a live session"}`,
+    "unblocked" => "unblocked \u{2014} replay starts it",
+    "session-paused" => "held \u{2014} the target is paused",
+    "session-retiring" => "held \u{2014} the target is parking",
+    "no-repository" | "unborn-head" => "needs git \u{2014} say yes to the offer",
+    "git-unavailable" => "needs git installed",
+    _ => "waits for a seat"
+  }
+}
+
+function stableSelectionFallback(ids: string[], sel: string | null, lastIdx: int): Selection {
+  const at = sel == null ? -1 : ids.indexOf(sel)
+  if (at >= 0) {
+    return { sessionId: sel, index: at }
+  }
+  if (ids.length == 0) {
+    return { sessionId: null, index: 0 }
+  }
+  const index = max(0, min(lastIdx, ids.length - 1))
+  return { sessionId: ids[index], index }
+}
+
+function localeCompare(a: string, b: string): int {
+  const la = a.toLowerCase()
+  const lb = b.toLowerCase()
+  if (la != lb) {
+    return la < lb ? -1 : 1
+  }
+  return a == b ? 0 : a > b ? -1 : 1
+}

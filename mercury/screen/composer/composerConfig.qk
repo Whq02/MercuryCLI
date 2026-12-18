@@ -1,3 +1,7 @@
 function getNewlineInstructions(): string {
   return "backslash (\\) + \u{21b5} for a new line"
 }
+
+function getShortNewlineInstructions(): string uses files, shell {
+  return globalConfig.getGlobalConfig().shiftEnterKeyBindingInstalled == true ? "shift+\u{21b5} new line" : "\\ \u{21b5} new line"
+}
