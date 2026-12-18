@@ -1,3 +1,3 @@
 const WEB_FETCH_TOOL_NAME = "WebFetch"
 
-const TOOL: tool.Tool = { name: WEB_FETCH_TOOL_NAME, description: prompts.WEB_FETCH_DESCRIPTION, schema: prompts.WEB_FETCH_SCHEMA, call: webFetchCall.webFetchCall, deferred: true, searchHint: prompts.WEB_FETCH_SEARCH_HINT, searchKeywords: ["fetches", "extracts", "content", "URL"] }
+const TOOL: tool.Tool = { name: WEB_FETCH_TOOL_NAME, maxResultSizeChars: 140000, description: prompts.WEB_FETCH_DESCRIPTION, schema: prompts.WEB_FETCH_SCHEMA, call: webFetchCall.webFetchCall, deferred: true, searchHint: prompts.WEB_FETCH_SEARCH_HINT, searchKeywords: ["fetches", "extracts", "content", "URL"] }

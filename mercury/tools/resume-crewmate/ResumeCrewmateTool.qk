@@ -1,1 +1,1 @@
-const TOOL: tool.Tool = { name: resumeCrewmate.RESUME_CREWMATE_TOOL_NAME, description: prompts.RESUME_CREWMATE_PROMPT, schema: prompts.RESUME_CREWMATE_SCHEMA, call: resumeCrewmateCall.call, deferred: true, searchHint: prompts.RESUME_CREWMATE_SEARCH_HINT }
+const TOOL: tool.Tool = { name: resumeCrewmate.RESUME_CREWMATE_TOOL_NAME, maxResultSizeChars: 100000, description: prompts.RESUME_CREWMATE_PROMPT, schema: prompts.RESUME_CREWMATE_SCHEMA, call: resumeCrewmateCall.call, deferred: true, searchHint: prompts.RESUME_CREWMATE_SEARCH_HINT }
