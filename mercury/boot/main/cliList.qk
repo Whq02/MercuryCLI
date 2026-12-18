@@ -16,6 +16,7 @@ function run(command: string, rest: string[], given: Map<string, string[]>): int
     case "run": return sessionDoors.run(rest, given)
     case "runner": return runLaunch.runner(rest, given)
     case "schedule": return main.scheduled(rest, given)
+    case "trust": return trustVerb.trustAction(rest)
     case "version": return main.version()
   }
   return main.invalid()

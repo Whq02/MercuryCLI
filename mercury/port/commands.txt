@@ -160,3 +160,4 @@ src/commands/model/picker/SessionPicker.tsx -> mercury/commands/model/picker/Ses
 src/commands/mcp/McpPopup.tsx -> mercury/commands/mcp/McpPopup.qk
 src/commands/update-notes/changelog.ts -> mercury/commands/update-notes/changelog.qk (the changelog today's builder makes from docs/releases and its archive, carried packed in vendor/changelog/changelog.md.zst)
 src/commands/update-notes/changelogArchive.ts -> mercury/commands/update-notes/changelog.qk (folded: its early releases are in the carried changelog)
+src/commands/verbs/trustVerb.ts -> mercury/commands/verbs/trustVerb.qk
