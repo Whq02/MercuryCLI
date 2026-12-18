@@ -2166,9 +2166,9 @@ const STRUCTURED_REPORT_STANDS = "Your report stands as written; do not repeat i
 
 const STRUCTURED_SUMMARY_IS_REPORT = "No report stands; the summary you give is the report."
 
-function structuredRepair(tool: string, turn: int, total: int, fault: string, ask: string, report: string, last: bool): string { return `${tool} repair ${turn} of ${total}: ${fault}. ${ask}. ${report}${last ? " This is the last turn." : ""}` }
+function structuredRepair(tool: string, turn: int, total: int, fault: string, ask: string, stakes: string, report: string, last: bool): string { return `${tool} repair ${turn} of ${total}: ${fault}. ${ask}${stakes}. ${report}${last ? " This is the last turn." : ""}` }
 
-function structuredContractBuiltIn(tool: string): string { return `When the work is done, write your report, then call ${tool} once as your last step: say whether you finished, summarise in one paragraph, and list the findings, what is unresolved, the checks you ran and the next step. The caller reads the report as prose and the call as data.` }
+function structuredContractBuiltIn(tool: string, stakes: string): string { return `When the work is done, write your report, then call ${tool} once as your last step: say whether you finished, summarise in one paragraph, and list the findings, what is unresolved, the checks you ran and the next step${stakes}. The caller reads the report as prose and the call as data.` }
 
 const RESUME_TO_EMPTY = "Recipient (\"to\") must not be empty."
 
@@ -2522,3 +2522,27 @@ function scoutPrompt(guidance: string): string { return `You are Mercury's repos
 function scoutToolRefusal(scout: string, toolName: string): string { return `${scout} is read-only: ${toolName} would write or change state here, so the call is refused.` }
 
 const SCOUT_SHELL_NOT_YET = "a read-only shell for mercury-scout is not built yet \u{2014} waits for platform/shell/bash/readOnlyValidation.describeBashNotReadOnly"
+
+const STRUCTURED_NO_REPORT = "No report stands."
+
+const STRUCTURED_STRICT_STAKES = "; the launch fails without a conforming call"
+
+const STRUCTURED_PROSE_ACCEPTED = "; prose alone is accepted, but the caller then gets no checked data"
+
+function structuredContractDispatch(tool: string, stakes: string): string { return `When the task is complete, write your report, then call ${tool} once as your last step with data matching its schema${stakes}. The caller reads the report as prose and the call as data.` }
+
+function noStructuredYield(tool: string): string { return `no structured yield: the crewmate never called ${tool} with a conforming payload` }
+
+function failedStructuredYield(tool: string): string { return `the last ${tool} call failed schema validation` }
+
+function structuredMissingStrict(tool: string): string { return `The crewmate never called ${tool}, and schema_mode \"strict\" fails the call without a payload. Launch the crewmate again and require the answer through ${tool}, or pass schema_mode \"permissive\" to accept its prose.` }
+
+function structuredMissingPermissive(tool: string): string { return `The crewmate never called ${tool}, so nothing below was checked against your schema. Check any value you take from its prose before relying on it, or launch the crewmate again and require the answer through ${tool}.` }
+
+function structuredFailedYour(tool: string, issues: string): string { return issues == "" ? `The crewmate's last ${tool} call failed your schema` : `The crewmate's last ${tool} call failed your schema (${issues})` }
+
+function structuredFailedStrict(failed: string, issues: string): string { return `${failed}, and schema_mode \"strict\" fails the call without a valid payload. Launch the crewmate again ${issues == "" ? "with your schema's rules stated in its prompt" : "with that rule stated in its prompt"}, or pass schema_mode \"permissive\" to accept its prose.` }
+
+function structuredFailedPermissive(failed: string, issues: string): string { return `${failed}, so nothing below was checked against it. Check any value you take from its prose before relying on it, or launch the crewmate again ${issues == "" ? "with your schema's rules stated in its prompt" : "with that rule stated in its prompt"}.` }
+
+function outputSchemaInvalid(error: string): string { return `output_schema is not a valid JSON Schema: ${error}` }

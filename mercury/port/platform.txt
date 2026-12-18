@@ -154,3 +154,4 @@ src/platform/git/spawnArgs.ts -> mercury/platform/git/spawnArgs.qk
 src/platform/git/worktrees.ts -> mercury/platform/git/worktrees.qk
 src/platform/git/detectRepository.ts -> mercury/platform/git/detectRepository.qk
 src/platform/git/ghPrStatus.ts -> mercury/platform/git/ghPrStatus.qk
+src/platform/json-schema/jsonSchemaEngine.ts -> mercury/platform/json-schema/jsonSchemaEngine.qk

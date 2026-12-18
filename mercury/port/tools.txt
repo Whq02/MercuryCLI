@@ -227,3 +227,6 @@ src/tools/web-fetch/tableRule.ts -> mercury/tools/web-fetch/turndown.qk (folded,
 src/tools/crewmate/scoutPolicy.ts -> mercury/tools/crewmate/scoutPolicy.qk (NotYet inside)
 src/tools/crewmate/builtInAgents.ts -> mercury/tools/crewmate/builtInAgents.qk
 src/tools/crewmate/built-in/mercuryScoutAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded)
+src/tools/structured-output/contract.ts -> mercury/tools/structured-output/structuredOutputContract.qk
+src/tools/structured-output/enumCase.ts -> mercury/tools/structured-output/enumCase.qk
+src/tools/structured-output/schemaBound.ts -> mercury/tools/structured-output/structuredOutputCall.qk (folded)

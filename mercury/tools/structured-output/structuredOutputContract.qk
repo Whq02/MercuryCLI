@@ -1,0 +1,8 @@
+type StructuredContract = { schema: string, mode: string, source: string }
+
+function resolveStructuredContract(outputSchema: string, schemaMode: string): StructuredContract {
+  if (outputSchema != "") {
+    return { schema: outputSchema, mode: schemaMode == "" ? "strict" : schemaMode, source: "dispatch" }
+  }
+  return { schema: prompts.STRUCTURED_OUTPUT_SCHEMA, mode: schemaMode == "" ? "permissive" : schemaMode, source: "built-in" }
+}

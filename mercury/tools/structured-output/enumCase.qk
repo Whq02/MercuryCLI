@@ -1,0 +1,44 @@
+function memberOf(members: json.Value[], value: string): string {
+  if (members.some(member => member != null && member.kind == "string" && member.string == value)) {
+    return value
+  }
+  const folded = value.toLowerCase()
+  let alike: string[] = []
+  for (const member of members) {
+    if (member != null && member.kind == "string" && member.string.toLowerCase() == folded) {
+      alike.push(member.string)
+    }
+  }
+  return alike.length == 1 ? alike[0] : value
+}
+
+function conformEnumCase(schema: json.Value, value: json.Value): json.Value {
+  if (schema == null || schema.kind != "map") {
+    return value
+  }
+  if (value != null && value.kind == "string") {
+    const choices = schema.map.get("enum")
+    if (choices != null && choices.kind == "list") {
+      return { kind: "string", string: memberOf(choices.list, value.string) }
+    }
+    const constant = schema.map.get("const")
+    return constant != null && constant.kind == "string" ? { kind: "string", string: memberOf([constant], value.string) } : value
+  }
+  if (value != null && value.kind == "list") {
+    const items = schema.map.get("items")
+    if (items == null || items.kind != "map") {
+      return value
+    }
+    return { kind: "list", list: value.list.map(item => conformEnumCase(items, item)) }
+  }
+  const properties = schema.map.get("properties")
+  if (value == null || value.kind != "map" || properties == null || properties.kind != "map") {
+    return value
+  }
+  let conformed: Map<string, json.Value> = new Map()
+  for (const [key, member] of value.map) {
+    const child = properties.map.get(key)
+    conformed.set(key, child == null ? member : conformEnumCase(child, member))
+  }
+  return { kind: "map", map: conformed }
+}

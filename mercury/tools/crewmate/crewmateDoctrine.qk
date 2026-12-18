@@ -15,5 +15,5 @@ function buildCrewmateMercurySections(): string[] {
 
 function systemPrompt(agentId: string, name: string, agentType: string, model: string, toolNames: string[]): string[] uses files, shell, clock, random {
   const prompt = defaultSystemPrompt.enhanceSystemPromptWithEnvDetails(buildCrewmateMercurySections().concat([builtInAgents.ownPrompt(agentType)]), model, toolNames, agentId)
-  return prompt.concat([structuredResult.contractLine(), boardSeam.brief(agentId, name)])
+  return prompt.concat([structuredResult.contractLine(crew.contractOf(name)), boardSeam.brief(agentId, name)])
 }

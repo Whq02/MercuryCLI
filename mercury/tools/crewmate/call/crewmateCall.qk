@@ -61,9 +61,6 @@ function notYet(input: Input): string {
   if (input.review_receipt != null) {
     return "review_receipt"
   }
-  if (input.output_schema != null || input.schema_mode != null) {
-    return "output_schema"
-  }
   return ""
 }
 
@@ -78,6 +75,13 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   const kind = input.crewmate_type ?? crewmate.MERCURY_CREW_AGENT_TYPE
   if (kind != crewmate.MERCURY_CREW_AGENT_TYPE && kind != crewmate.MERCURY_SCOUT_AGENT_TYPE) {
     fail tools.Refused { why: prompts.crewmateNoType(kind, `${crewmate.MERCURY_CREW_AGENT_TYPE}, ${crewmate.MERCURY_SCOUT_AGENT_TYPE}`) }
+  }
+  const outputSchema = input.output_schema == null ? "" : json.stringify(input.output_schema)
+  if (outputSchema != "") {
+    const compiled = jsonSchemaEngine.compileJsonSchema(input.output_schema)
+    if (!compiled.ok) {
+      fail tools.Refused { why: prompts.outputSchemaInvalid(compiled.error) }
+    }
   }
   const named = input.name ?? ""
   if (named.includes("@") || named == "*") {
@@ -98,7 +102,7 @@ function launch(callId: string, given: json.Value, target: route.Target, allowed
   const first = boardStore.seats().length <= 1
   boardStore.reserve(agentId, name, input.team ?? "", input.captain == true, boardStore.LEAD, crew.liveAgents())
   const foreground = input.run_in_background != true
-  crew.admit({ id: agentId, name, description: crew.brief(input.description), agentType: kind, background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" })
+  crew.admit({ id: agentId, name, description: crew.brief(input.description), agentType: kind, outputSchema, schemaMode: input.schema_mode ?? "", background: !foreground, toolUseId: callId, began: clock.now(), turnBegan: 0, team: input.team ?? "", captain: input.captain == true, foreground, status: "running", stopReason: "" })
   const shown = crew.brief(engineModel.renderModelName(on.selector))
   crew.keep(name, on, input.effort ?? "", allowed, [])
   filesCwd.seatIn(name, folder)
@@ -123,7 +127,7 @@ function waited(callId: string, done: crew.Launch): dialog.Part uses files, shel
     const outcome = crew.outcomeOf(done.agentId)
     if (outcome != null) {
       const agent = crew.agentNamed(crew.seatOf(done.agentId))
-      return crewmateResultBlock.finishedPart(callId, { status: outcome.status == "completed" ? "completed" : "failed", oneShot: agent != null && crewmate.ONE_SHOT_BUILTIN_AGENT_TYPES.includes(agent.agentType), agentId: done.agentId, prompt: done.prompt, content: outcome.report, error: outcome.status == "stopped" ? (outcome.stopReason == "" ? prompts.STOPPED_WORD : outcome.stopReason) : outcome.error, totalTokens: outcome.tokens, toolUses: outcome.toolUses, durationMs: outcome.durationMs, envelope: outcome.envelope, envelopeWhole: outcome.envelopeWhole, lastCalls: outcome.lastCalls })
+      return crewmateResultBlock.finishedPart(callId, { status: outcome.status == "completed" ? "completed" : "failed", oneShot: agent != null && crewmate.ONE_SHOT_BUILTIN_AGENT_TYPES.includes(agent.agentType), agentId: done.agentId, prompt: done.prompt, content: outcome.report, error: outcome.status == "stopped" ? (outcome.stopReason == "" ? prompts.STOPPED_WORD : outcome.stopReason) : outcome.error, totalTokens: outcome.tokens, toolUses: outcome.toolUses, durationMs: outcome.durationMs, envelope: outcome.envelope, envelopeWhole: outcome.envelopeWhole, structuredBlock: outcome.structuredBlock, lastCalls: outcome.lastCalls })
     }
     if (chat.stopped() && crew.background(done.agentId)) {
       const name = crew.seatOf(done.agentId)
