@@ -18,27 +18,12 @@ let publicKey = ""
 let tokens: Token[] = []
 let loadedFrom = ""
 
-function base64url(bytes: int[]): string {
-  return pairing.base64url(bytes)
-}
-
-function fromBase64url(text: string): int[] | null {
-  let standard = ""
-  for (const c of text) {
-    standard += c == "-" ? "+" : c == "_" ? "/" : c
-  }
-  while (standard.length % 4 != 0) {
-    standard += "="
-  }
-  return wirebase64.decode(standard)
-}
-
 function keyBytes(value: json.Value, length: int): int[] | null {
   if (value == null || value.kind != "string") {
     return null
   }
-  const raw = fromBase64url(value.string)
-  return raw != null && raw.length == length && base64url(raw) == value.string ? raw : null
+  const raw = wirebase64.fromUrl(value.string)
+  return raw != null && raw.length == length && wirebase64.url(raw) == value.string ? raw : null
 }
 
 function endpointFits(endpoint: string): bool {
@@ -156,7 +141,7 @@ function ensure(folder: string) uses files, shell, random {
     d = made
   }
   const key = d ?? []
-  loaded(folder, key, base64url(p256.publicKey(key) ?? []))
+  loaded(folder, key, wirebase64.url(p256.publicKey(key) ?? []))
 }
 
 function publicKeyIn(folder: string): string uses files, shell, random {
@@ -226,11 +211,11 @@ function authorization(aud: string, now: int): string uses random {
   }
   const key = keyOf()
   const exp = now / 1000 + TOKEN_HOURS * 3600
-  const header = base64url(json.stringify({ kind: "map", map: { typ: { kind: "string", string: "JWT" }, alg: { kind: "string", string: "ES256" } } }).bytes())
-  const claims = base64url(json.stringify({ kind: "map", map: { aud: { kind: "string", string: aud }, exp: { kind: "int", int: exp }, sub: { kind: "string", string: SUBJECT } } }).bytes())
+  const header = wirebase64.url(json.stringify({ kind: "map", map: { typ: { kind: "string", string: "JWT" }, alg: { kind: "string", string: "ES256" } } }).bytes())
+  const claims = wirebase64.url(json.stringify({ kind: "map", map: { aud: { kind: "string", string: aud }, exp: { kind: "int", int: exp }, sub: { kind: "string", string: SUBJECT } } }).bytes())
   const jwt = `${header}.${claims}`
   const signature = signDigest(key.secret, shash256.digest(jwt.bytes()))
-  const said = `vapid t=${jwt}.${base64url(signature)}, k=${key.publicKey}`
+  const said = `vapid t=${jwt}.${wirebase64.url(signature)}, k=${key.publicKey}`
   keepToken({ aud, authorization: said, exp })
   return said
 }
@@ -280,7 +265,7 @@ function send(folder: string, to: Subscription, notice: Notice): string uses fil
   if (body == null || body.length > 4096) {
     return "failed"
   }
-  const topic = base64url(shmac.mac(256, to.auth, notice.chat.bytes())).slice(0, 32)
+  const topic = wirebase64.url(shmac.mac(256, to.auth, notice.chat.bytes())).slice(0, 32)
   try {
     const response = network.request({ method: "POST", url: to.endpoint, headers: { Authorization: authorization(originOf(to.endpoint), now), "Content-Type": "application/octet-stream", "Content-Encoding": "aes128gcm", TTL: String(ttl), Urgency: "high", Topic: topic }, body: String.fromCharCode(...body), timeoutMs: SEND_WITHIN_MS })
     if (response.status == 410 || response.status == 404) {

@@ -52,14 +52,6 @@ function sameText(one: string, other: string): bool {
   return diff == 0
 }
 
-function base64url(bytes: int[]): string {
-  let out = ""
-  for (const c of wirebase64.encode(bytes)) {
-    out += c == "+" ? "-" : c == "/" ? "_" : c == "=" ? "" : c
-  }
-  return out
-}
-
 function str(text: string): json.Value {
   return { kind: "string", string: text }
 }
@@ -317,7 +309,7 @@ function setUpFragment(): string | null uses files, shell, clock, random, networ
     code += ALPHABET[b & 31]
   }
   const expires = clock.now() + INVITATION_MS
-  const setup = base64url(random.bytes(24))
+  const setup = wirebase64.url(random.bytes(24))
   invite({ expires, setup: hash(setup), paired: false, digest: hash(code), wrong: 0, device: "" })
   let fragment = `pair=${searchParam(code)}&expires=${searchParam(iso(expires))}`
   if (serve != null) {
@@ -465,7 +457,7 @@ function pairRoute(asked: requests.Asked, body: string): listener.Answer uses fi
     return requests.bare(204)
   }
   const paired = saved().some(phone => phone.device == requested) ? oauthLifecycle.uuid(random.bytes(16)) : requested
-  const secret = base64url(random.bytes(32))
+  const secret = wirebase64.url(random.bytes(32))
   const node = who.node
   const pairedAt = noEarlierThan(node == null ? null : siblingPairing.unpairedAt(folder, node.id), 1, clock.now())
   const phone: Phone = { device: paired, pairedAt, origin: who.origin, login: who.login, node: who.node, digest: hash(secret), push: null, muted: [], muteRequests: null, held: null }

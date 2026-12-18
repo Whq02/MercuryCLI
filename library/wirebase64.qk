@@ -78,3 +78,32 @@ function decode(data: string): int[] | null {
   }
   return out
 }
+
+function url(data: int[]): string {
+  const plain = encode(data)
+  let codes: int[] = []
+  for (let i = 0; i < plain.length; i += 1) {
+    const c = plain.charCodeAt(i)
+    if (c != 61) {
+      codes.push(c == 43 ? 45 : c == 47 ? 95 : c)
+    }
+  }
+  return String.fromCharCode(...codes)
+}
+
+function fromUrl(text: string): int[] | null {
+  let codes: int[] = []
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c != 61) {
+      codes.push(c == 45 ? 43 : c == 95 ? 47 : c)
+    }
+  }
+  if (codes.length % 4 == 1) {
+    return null
+  }
+  while (codes.length % 4 != 0) {
+    codes.push(61)
+  }
+  return decode(String.fromCharCode(...codes))
+}

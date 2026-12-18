@@ -70,12 +70,12 @@ function assertion(email: string, pem: string, keyId: string | null, nowMs: int,
   const now = nowMs / 1000
   const header = keyId == null ? "{\"alg\":\"RS256\",\"typ\":\"JWT\"}" : `{"alg":"RS256","typ":"JWT","kid":${wirecore.quote(keyId ?? "")}}`
   const claims = `{"iss":${wirecore.quote(email)},"scope":${wirecore.quote(SCOPE)},"aud":${wirecore.quote(TOKEN_URL)},"iat":${now},"exp":${now + 3600}}`
-  const signed = `${crypto.base64url(header.bytes())}.${crypto.base64url(claims.bytes())}`
+  const signed = `${wirebase64.url(header.bytes())}.${wirebase64.url(claims.bytes())}`
   const signature = rsapkcs.sign(derOf(pem), shash256.digest(signed.bytes()))
   if (signature == null) {
     fail slotSignIn.Failed { message: `${path} holds a private key Mercury cannot read: make a new key for the service account, then sign in again.` }
   }
-  return `${signed}.${crypto.base64url(signature ?? [])}`
+  return `${signed}.${wirebase64.url(signature ?? [])}`
 }
 
 function userOrServiceAccount(file: json.Value, run: slotSignIn.Run, path: string): json.Value uses network, clock fails slotSignIn.Failed | slotSignIn.Ended | slotSignIn.Stopped {
