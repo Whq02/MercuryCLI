@@ -1,0 +1,52 @@
+const PARENT_CHECKOUT_NOTE = " NOTE: its worktree is gone (already folded or cleaned) \u{2014} the revived crewmate runs in the PARENT checkout; anything it edits lands in the real tree."
+
+type ContinuationDirectoryFacts = { cwdFallback: "" | "parent-checkout" | "parent-directory", recordedCwd: string }
+
+function continuationDirectoryNote(resumed: ContinuationDirectoryFacts, sessionDirectory: string): string {
+  if (resumed.cwdFallback == "parent-checkout") {
+    return PARENT_CHECKOUT_NOTE
+  }
+  if (resumed.cwdFallback == "parent-directory") {
+    const recorded = resumed.recordedCwd == "" ? "its recorded directory" : `its recorded directory ${resumed.recordedCwd}`
+    return ` NOTE: ${recorded} is gone \u{2014} the continued crewmate runs in the session's own directory, ${sessionDirectory}; anything it edits lands there.`
+  }
+  return ""
+}
+
+function existingDirectory(path: string, kind: "worktree" | "directory"): bool uses files, shell, clock, random, screen {
+  if (path == "") {
+    return false
+  }
+  const prefix = kind == "worktree" ? "resumeAgent: recorded worktree" : "resumeAgent: recorded directory"
+  const facts = files.stat(path) catch {
+    debugLog.logForDebugging(`${prefix} ${path} is gone \u{2014} resuming in the parent cwd`, "debug")
+    return false
+  }
+  if (facts.kind == "folder") {
+    return true
+  }
+  debugLog.logForDebugging(`${prefix} ${path} is not a directory \u{2014} resuming in the parent cwd`, "debug")
+  return false
+}
+
+function directoryFactsOf(name: string, agent: crew.Agent): ContinuationDirectoryFacts uses files, shell, clock, random, screen {
+  if (agent.worktreePath != "") {
+    if (existingDirectory(agent.worktreePath, "worktree")) {
+      const now = clock.now() * 1000000
+      files.setTimes(agent.worktreePath, now, now) catch {
+        return { cwdFallback: "", recordedCwd: "" }
+      }
+      return { cwdFallback: "", recordedCwd: "" }
+    }
+    filesCwd.seatIn(name, "")
+    filesCwd.seatIn(agent.id, "")
+    return { cwdFallback: "parent-checkout", recordedCwd: agent.worktreePath }
+  }
+  const recorded = filesCwd.seatFolder(name)
+  if (recorded != "" && !existingDirectory(recorded, "directory")) {
+    filesCwd.seatIn(name, "")
+    filesCwd.seatIn(agent.id, "")
+    return { cwdFallback: "parent-directory", recordedCwd: recorded }
+  }
+  return { cwdFallback: "", recordedCwd: "" }
+}
