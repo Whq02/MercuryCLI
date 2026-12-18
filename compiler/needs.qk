@@ -1,16 +1,13 @@
 const ALL = "*"
 const FAULT = "rt_job.Fault"
 const THROWN = "rt_job.Error"
+const LISTED = 12
+const RIPPLED = 200
 
 function settle(mut t: schema.Tree, mut b: schema.Table, fn: int) {
   const sound = b.error == ""
-  if (sound && b.effectError == "") {
-    const lacks = b.lacks
+  if (sound) {
     scan(t, b, fn, permits(own(t, fn), entry.isMain(t, fn) ? [] : failures(t, fn)), 0, b.needed.length, false)
-    b.effectError = b.error
-    b.effectLacks = b.lacks
-    b.error = ""
-    b.lacks = lacks
   }
   if (sound && t.whole) {
     b.spans.push(fn)
@@ -235,11 +232,124 @@ function excuse(t: schema.Tree, mut b: schema.Table, start: int) {
   b.needed = kept
 }
 
+function refuse(mut t: schema.Tree, mut b: schema.Table, id: int, fix: string) {
+  if (b.error != "") {
+    return
+  }
+  const text = diag.at(t, t.nodes[id].tok, fix)
+  if (b.effectError == "") {
+    b.effectError = text
+    b.effectLacks = b.lacks
+  } else if (b.effectError.split("\n").length < LISTED && `\n${b.effectError}\n`.indexOf(`\n${text}\n`) < 0) {
+    b.effectError = `${b.effectError}\n${text}`
+  }
+}
+
+function owe(mut b: schema.Table, fn: int, id: int, doors: string[]) {
+  const held = b.owed.get(fn)
+  let all: string[] = []
+  if (held != null) {
+    all = held.split(", ")
+  }
+  for (const door of doors) {
+    if (all.indexOf(door) < 0) {
+      all.push(door)
+    }
+  }
+  b.owed.set(fn, all.join(", "))
+  if (held == null) {
+    b.owedAt.set(fn, id)
+  }
+}
+
+function due(t: schema.Tree, b: schema.Table, fn: int): string[] {
+  let doors = uses(t, fn)
+  const held = b.owed.get(fn)
+  if (held != null) {
+    for (const door of held.split(", ")) {
+      if (doors.indexOf(door) < 0) {
+        doors.push(door)
+      }
+    }
+  }
+  return doors
+}
+
+function ripple(mut t: schema.Tree, mut b: schema.Table) {
+  let head: Map<int, int> = new Map()
+  let link: int[] = []
+  let from: int[] = []
+  for (let k = 0; k < b.spans.length; k += 3) {
+    let i = b.spans[k + 1]
+    const limit = b.spans[k + 2]
+    while (i < limit) {
+      const id = b.kept[i]
+      const kind = t.nodes[id].tag
+      i += 1
+      if (kind == tag.TRY_STMT || kind == tag.ARROW || kind == tag.UNARY && t.nodes[id].text == "catch") {
+        i += 1
+      } else if (kind == tag.CALL || kind == tag.FOR_OF) {
+        depend(head, link, from, source(t, id), k)
+      }
+    }
+  }
+  const error = b.error
+  b.error = ALL
+  b.needed = b.kept
+  let fresh = b.owed.keys()
+  while (fresh.length > 0) {
+    const held = b.owed
+    let turn: Map<int, bool> = new Map()
+    for (const fn of fresh) {
+      const first = head.get(t.nodes[fn].tok)
+      let edge = first == null ? -1 : first
+      while (edge >= 0) {
+        turn.set(from[edge], true)
+        edge = link[edge]
+      }
+    }
+    for (const k of turn.keys()) {
+      const fn = b.spans[k]
+      scan(t, b, fn, permits(own(t, fn), entry.isMain(t, fn) ? [] : failures(t, fn)), b.spans[k + 1], b.spans[k + 2], false)
+    }
+    fresh = []
+    for (const fn of b.owed.keys()) {
+      if (held.get(fn) != b.owed.get(fn)) {
+        fresh.push(fn)
+      }
+    }
+  }
+  b.needed = []
+  b.error = error
+}
+
 function publish(mut t: schema.Tree, mut b: schema.Table) {
+  if (b.owed.size > 0) {
+    ripple(t, b)
+    let found: string[] = []
+    if (b.effectError != "") {
+      found = b.effectError.split("\n")
+    }
+    const fns = b.owed.keys()
+    for (let i = 0; i < fns.length && i < RIPPLED; i += 1) {
+      const site = b.owedAt.get(fns[i])
+      const doors = b.owed.get(fns[i])
+      if (site != null && doors != null) {
+        found.push(diag.at(t, t.nodes[site].tok, remedy(t, fns[i], "uses", doors)))
+      }
+    }
+    if (fns.length > RIPPLED) {
+      found.push(`and ${fns.length - RIPPLED} more functions that call these`)
+    }
+    if (b.effectError == "") {
+      b.effectLacks = b.lacks
+    }
+    b.effectError = found.join("\n")
+  }
   if (b.effectError != "") {
-    b.error = b.effectError
-    b.lacks = b.effectLacks
-  } else if (b.deferred >= 0 && b.inferred.size == 0) {
+    b.error = b.error == "" ? b.effectError : `${b.error}\n${b.effectError}`
+    b.lacks = b.lacks == "" ? b.effectLacks : b.lacks
+  } else if (b.error == "" && b.deferred >= 0 && b.inferred.size == 0) {
     let found: string[] = []
     for (const id of b.empties) {
       b.error = ""
@@ -358,7 +468,7 @@ function escape(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<s
     }
   }
   if (all != "") {
-    diag.reject(t, b, id, `catch ${all} or ${remedy(t, fn, "fails", all)}`)
+    refuse(t, b, id, `catch ${all} or ${remedy(t, fn, "fails", all)}`)
   }
 }
 
@@ -427,12 +537,12 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   if (fn >= 0) {
     const held = called.name.startsWith("secrets.") ? "secrets" : called.name.startsWith("system.") ? "system" : called.call == "rt_random.secret" || called.call == "rt_os.generated" || called.call.startsWith("rt_handles.") ? called.name : ""
     if (direct && callee >= 0 && runtime(t, callee) && !runtime(t, fn)) {
-      diag.reject(t, b, id, `call ${t.nodes[callee].target} only from rt_ files`)
+      refuse(t, b, id, `call ${t.nodes[callee].target} only from rt_ files`)
     } else if (held != "" && !ast.isDoor(t, fn)) {
       const name = t.nodes[fn].tag == tag.FN ? t.nodes[fn].text : ""
-      diag.reject(t, b, id, name != "" && name != "main" && name.indexOf("[") < 0 ? `write door function ${name} to call ${held} there: ${held} is reached only inside a door function` : `call ${held} only inside a door function, as in door function key(): string uses secrets { return secrets.env("KEY") ?? "" }`)
+      refuse(t, b, id, name != "" && name != "main" && name.indexOf("[") < 0 ? `write door function ${name} to call ${held} there: ${held} is reached only inside a door function` : `call ${held} only inside a door function, as in door function key(): string uses secrets { return secrets.env("KEY") ?? "" }`)
     } else if (called.fixed && !pinned(t, ast.tail(t, id, 1)[0])) {
-      diag.reject(t, b, ast.tail(t, id, 1)[0], `write a literal here: ${called.name} takes only a value fixed in the source`)
+      refuse(t, b, ast.tail(t, id, 1)[0], `write a literal here: ${called.name} takes only a value fixed in the source`)
 
     }
   }
@@ -443,7 +553,7 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
     opened = sig.doors
     raised = learned(b, typekey.texts(t, sig.failures), source(t, id))
   } else if (callee >= 0) {
-    opened = uses(t, callee)
+    opened = due(t, b, callee)
   } else {
     opened = opens(t, target)
   }
@@ -458,9 +568,9 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   if (missing != "") {
     let all = missing.split(", ")
     if (t.nodes[fn].tag == tag.FN) {
-      lacking(t, t.nodes[fn].kids[3], allowed, all)
+      lacking(t, b, t.nodes[fn].kids[3], allowed, all)
     }
-    diag.reject(t, b, id, remedy(t, fn, "uses", all.join(", ")))
+    owe(b, fn, id, all)
   }
   if (!raises) { return }
   if (callee >= 0 && direct) {
@@ -483,13 +593,13 @@ function inspect(mut t: schema.Tree, mut b: schema.Table, fn: int, allowed: Map<
   escape(t, b, fn, allowed, id, raised)
 }
 
-function lacking(t: schema.Tree, id: int, allowed: Map<string, bool>, mut all: string[]) {
+function lacking(t: schema.Tree, b: schema.Table, id: int, allowed: Map<string, bool>, mut all: string[]) {
   if (id < 0 || t.nodes[id].tag == tag.ARROW) {
     return
   }
   if (t.nodes[id].tag == tag.CALL) {
     const decl = t.nodes[id].ref
-    const doors = decl >= 0 && t.nodes[decl].tag == tag.FN ? uses(t, decl) : opens(t, t.nodes[id].target)
+    const doors = decl >= 0 && t.nodes[decl].tag == tag.FN ? due(t, b, decl) : opens(t, t.nodes[id].target)
     for (const door of doors) {
       if (door != "" && !allowed.has(door) && all.indexOf(door) < 0) {
         all.push(door)
@@ -497,7 +607,7 @@ function lacking(t: schema.Tree, id: int, allowed: Map<string, bool>, mut all: s
     }
   }
   for (const kid of t.nodes[id].kids) {
-    lacking(t, kid, allowed, all)
+    lacking(t, b, kid, allowed, all)
   }
 }
 

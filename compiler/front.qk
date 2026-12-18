@@ -43,7 +43,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
   let b = bindings.empty()
   tree.skimming = !tree.whole
   let led = false
-  for (let unit = 0; unit < tree.files.length && tree.error == "" && !led; unit += 1) {
+  for (let unit = 0; unit < tree.files.length && tree.error == "" && tree.slips.length < 12 && !led; unit += 1) {
     const roots = tree.roots.length
     lexer.begin(tree, unit)
     if (tree.error == "") {
@@ -54,6 +54,12 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     times.mark(timing, "read")
   }
   tree.skimming = false
+  if (tree.slips.length > 0) {
+    if (tree.error != "" && tree.slips.indexOf(tree.error) < 0) {
+      tree.slips.push(tree.error)
+    }
+    tree.error = tree.slips.join("\n")
+  }
   if (tree.lexed == 0) {
     tree.readWords = tree.words
     tree.readSlots = tree.slots
@@ -146,7 +152,7 @@ function pass(t: schema.Tree, check: bool, counting: bool, meter: times.Meter, a
     memory.check(tree, b)
     times.mark(timing, "check")
   }
-  if (!moved && b.error == "") {
+  if (!moved) {
     needs.publish(tree, b)
   }
   if (moved || b.error == "" && b.inferred.size > 0) {
@@ -240,7 +246,7 @@ function unit(t: schema.Tree, b: schema.Table, from: int, to: int, first: int, l
   for (let i = from; i < to && tree.error == "" && table.error == ""; i += 1) {
     statements.judge(tree, table, table.functions[i])
   }
-  if (tree.error != "" || table.error != "" || table.misfit >= 0 || table.floating.size > 0 || table.effectError != "" || table.inferred.size > 0 || table.deferred >= 0 || table.divided >= 0 || table.locals.length > 0 || tree.spawning || tree.generic || tree.arms.length > arms || tree.arrows.length > arrows || tree.roots.length > roots || tree.fieldIds.size > fields || tree.failures.length > failures || tree.changing.size > changing || tree.waits.size > waits || tree.shared.size + tree.changed.size > shared) {
+  if (tree.error != "" || table.error != "" || table.misfit >= 0 || table.floating.size > 0 || table.effectError != "" || table.owed.size > 0 || table.inferred.size > 0 || table.deferred >= 0 || table.divided >= 0 || table.locals.length > 0 || tree.spawning || tree.generic || tree.arms.length > arms || tree.arrows.length > arrows || tree.roots.length > roots || tree.fieldIds.size > fields || tree.failures.length > failures || tree.changing.size > changing || tree.waits.size > waits || tree.shared.size + tree.changed.size > shared) {
     return { pieces: pieces, whole: true, claims: false }
   }
   arenas.verify(tree, table)
