@@ -143,12 +143,10 @@ function history(record: string): dialog.Turn[] uses files {
 }
 
 function sent(record: string): string[] uses files {
-  const text = files.notes(record) catch {
-    return []
-  }
+  const head = historyParts.historyHead(record)
   let lines: string[] = []
   let waiting = false
-  for (const entry of transcriptDecode.decodeTranscriptBuffer(text ?? "").entries) {
+  for (const entry of transcriptDecode.decodeTranscriptBuffer(historyParts.historyRange(head, 0, head.before + head.end - head.start)).entries) {
     const kind = rowGraph.typeOf(entry)
     if (kind == "turn-start") {
       const own = transcriptsFold.own(entry)

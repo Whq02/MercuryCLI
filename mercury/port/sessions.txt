@@ -117,3 +117,9 @@ src/sessions/transcripts/historyParts.ts -> mercury/sessions/transcripts/history
 src/sessions/transcripts/transcriptBytes.ts -> mercury/sessions/transcripts/transcriptBytes.qk (transcriptFile, rangeFromFd and the reader's io are files.stat and files.part here)
 src/sessions/transcripts/sessionStorage.ts -> not needed: it only names again what lives in its own files here
 src/sessions/transcripts/settledSidechainMessages.ts -> not needed: a crewmate's turn is written whole when it ends, so no half-finished reply reaches its record
+src/sessions/transcripts/writer/sealPart.ts -> mercury/sessions/transcripts/writer/sealPart.qk (the record is copied into history/ where today's links it first; ours' last turn-start and turn-end ride with the carried rows, since ours numbers its turns from the record)
+src/sessions/transcripts/writer.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (folded: a turn's rows are written whole when it ends, synced, while the running turn lives in its job record; a store that cannot be written says today's sentence)
+src/sessions/transcripts/writer/queue.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (folded: every note is appended and synced at once, so there is no queue to drain; a fold's boundary seals the history first, as today's drain does)
+src/sessions/transcripts/writer/settle.ts -> not needed: a reply is written once, whole, when its turn ends, so nothing is settled after it was written
+src/sessions/transcripts/writer/chainLinks.ts -> mercury/sessions/transcripts/transcriptMessages.qk (folded: the parent chain is laid as a turn's rows are made)
+src/sessions/transcripts/writer/files.ts -> mercury/sessions/transcripts/transcriptsWriter.qk (folded: a chat writes the record it was opened on)
