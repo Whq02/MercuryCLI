@@ -1263,7 +1263,7 @@ function cancelWatch(watchId: string, ask: llmHost.LlmHostAsk, emit: llmHost.Llm
   return { ok: creating == null, words: ended }
 }
 
-function markWatch(current: hostStore.HostRecord, emit: llmHost.LlmHostEmit) uses clock, screen {
+function markWatch(current: hostStore.HostRecord, emit: llmHost.LlmHostEmit) uses clock, screen, files, shell {
   const ceiling = current.maxPrice ?? current.price
   emit({ title: llmhostWords.word("manage"), words: current.step ?? `watching for stock \u{2264} ${price(ceiling)}`, host: { id: current.id, price: ceiling, startedAt: current.startedAt, status: "WATCHING", step: current.step ?? "" } })
 }
