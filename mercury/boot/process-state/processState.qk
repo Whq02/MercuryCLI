@@ -446,3 +446,15 @@ function runStepsHeldForTrust() uses files, shell, clock, random, screen {
     step()
   }
 }
+
+type ModelChoice = { model: string, signOuts: int | null }
+
+let modelChoice: ModelChoice | null = null
+
+door function getModelChoice(): ModelChoice | null {
+  return modelChoice
+}
+
+door function setModelChoice(model: string, signOuts: int | null) {
+  modelChoice = { model, signOuts }
+}
