@@ -326,6 +326,7 @@ function fresh(chatting: chat.Chatting, allowCommands: bool): AppStateStore.AppS
   state.system = files.system()
   state.depth = compositor.depth()
   messagesMarkdown.detect()
+  SystemAPIErrorMessage.detect()
   state.zone = localtime.load()
   state.user = shell.env("USER") ?? ""
   state.home = shell.env(state.system == "windows" ? "USERPROFILE" : "HOME") ?? ""

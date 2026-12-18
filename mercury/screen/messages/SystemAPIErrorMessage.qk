@@ -1,0 +1,54 @@
+const MAX_ERROR_LENGTH = 1000
+
+let timeoutEnv: string | null = null
+
+door function settle(raw: string | null) {
+  timeoutEnv = raw
+}
+
+door function timeoutEnvRaw(): string | null {
+  return timeoutEnv
+}
+
+function detect() uses shell {
+  settle(flagRegistry.flagEnv("MERCURY_API_TIMEOUT_MS"))
+}
+
+function apiTimeoutMsOverride(raw: string): int | null {
+  const trimmed = raw.trim()
+  if (trimmed == "" || !trimmed.split("").every(c => c >= "0" && c <= "9")) {
+    return null
+  }
+  const value = int(trimmed)
+  return value > 0 ? value : null
+}
+
+function SystemAPIErrorMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, retry: streamToScreen.Retrying, now: int, verbose: bool, width: int): string[] {
+  const countdownMs = min(max(0, (now - retry.at) / 1000 * 1000), max(0, ((retry.waitMs + 999) / 1000) * 1000))
+  const remainingSeconds = max(0, (retry.waitMs - countdownMs + 500) / 1000)
+  const rawBody = wrap.plain(retry.message)
+  const truncated = !verbose && rawBody.length > MAX_ERROR_LENGTH
+  const body = truncated ? `${rawBody.slice(0, utf8.start(rawBody, MAX_ERROR_LENGTH))}\u{2026}` : rawBody
+  const raw = timeoutEnvRaw() ?? ""
+  const parsedTimeoutMs = apiTimeoutMsOverride(raw)
+  const lower = rawBody.toLowerCase()
+  const looksLikeTimeout = lower.includes("timeout") || lower.includes("timed out") || lower.includes("time out") || lower.includes("timedout")
+  let timeoutHint = ""
+  if (raw.trim() != "") {
+    timeoutHint = parsedTimeoutMs == null
+      ? ` \u{b7} MERCURY_API_TIMEOUT_MS=${raw} is not a whole number of milliseconds \u{2014} unset it or set e.g. 120000`
+      : ` \u{b7} MERCURY_API_TIMEOUT_MS=${parsedTimeoutMs}ms, try increasing it`
+  } else if (looksLikeTimeout) {
+    timeoutHint = " \u{b7} slow link? set MERCURY_API_TIMEOUT_MS (current budget 600000ms)"
+  }
+  const statusLine = remainingSeconds == 0
+    ? `Retrying now\u{2026} (attempt ${retry.attempt}/${retry.total})`
+    : `Retrying in ${remainingSeconds} ${remainingSeconds == 1 ? "second" : "seconds"}\u{2026} (attempt ${retry.attempt}/${retry.total})`
+  let lines = [color.paint(`${glyphs.GLYPH.failed} ${body}`, tok.failure)]
+  if (truncated) {
+    lines.push(CtrlOToExpand.CtrlOToExpand(false, false))
+  }
+  lines.push(color.paint(`${statusLine}${timeoutHint}`, theme.subtle))
+  lines.push(ThemedText.dimColor("Reporting this? /export <name> writes the whole conversation to a file."))
+  return MessageResponse.MessageResponse(lines.join("\n"), width, 0)
+}

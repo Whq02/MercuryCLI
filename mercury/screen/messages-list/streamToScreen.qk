@@ -5,6 +5,8 @@ type SpinnerMode = "requesting" | "thinking" | "responding" | "tool-input" | "to
 
 type Block = { kind: "thinking" | "text" | "call" | "queued", round: int, index: int, id: string, name: string, text: string, at?: int }
 
+type Retrying = { message: string, attempt: int, total: int, waitMs: int, at: int }
+
 type Live = {
   busy: bool,
   began: int,
@@ -25,11 +27,12 @@ type Live = {
   asked: dialog.Turn | null,
   running: string[],
   starts: int[],
-  results: dialog.Part[]
+  results: dialog.Part[],
+  retry: Retrying | null
 }
 
 function idle(): Live {
-  return { busy: false, began: 0, mode: "requesting", received: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [] }
+  return { busy: false, began: 0, mode: "requesting", received: 0, first: 0, outputTokens: 0, spentTokens: 0, rate: 0, sampledAt: 0, sampled: 0, round: 0, blocks: [], output: "", view: "", fault: "", label: "", asked: null, running: [], starts: [], results: [], retry: null }
 }
 
 function start(at: int): Live {
@@ -94,7 +97,17 @@ function handle(mut l: Live, e: dialog.Event, now: int) {
     l.sampledAt = now
     l.sampled = l.received
   }
+  if (e.kind == "thinking" || e.kind == "text" || e.kind == "call_start") {
+    l.retry = null
+  }
   switch (e.kind) {
+    case "retry": {
+      const fault = e.fault
+      const retry = e.retry
+      if (fault != null && retry != null) {
+        l.retry = { message: fault.message, attempt: retry.attempt, total: retry.total, waitMs: retry.waitMs, at: now }
+      }
+    }
     case "thinking":
       grow(l, "thinking", e.index, e.text)
       l.mode = "thinking"

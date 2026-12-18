@@ -18,6 +18,7 @@ type Row =
   | { kind: "output", text: string }
   | { kind: "view", text: string }
   | { kind: "fault", text: string }
+  | { kind: "retry", retry: streamToScreen.Retrying }
   | { kind: "notice", level: "info" | "warning" | "error" | "suggestion", text: string }
   | { kind: "folding", status: foldStatus.FoldStatus }
   | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool }
@@ -361,6 +362,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       }
     }
   }
+  const retry = live.retry
+  if (retry != null) {
+    w.rows.push({ kind: "retry", retry })
+  }
   for (let rest = noticed; rest < notices.length; rest += 1) {
     w.rows.push({ kind: "notice", level: notices[rest].level, text: notices[rest].text })
   }
@@ -605,7 +610,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const verbose = state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
-  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && !(userSide(row) && userSide(list[index - 1]))
+  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "retry" && !(userSide(row) && userSide(list[index - 1]))
   const continuation = isAssistantContinuationRow(list, index)
   let body: string[] = []
   let under: string[] = []
@@ -669,6 +674,8 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       body = row.text.startsWith(overflowRecovery.PROMPT_TOO_LONG_ERROR_MESSAGE)
         ? AssistantTextMessage.AssistantTextMessage(theme, row.text, TranscriptNameplate.TranscriptNameplate(tok, zone, { at: null, agent: true, queued: false }, user, state.crewmatePlate), width)
         : AssistantTextMessage.ErrorCard(tok, `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: ${row.text}`, expanded, width)
+    case "retry":
+      body = SystemAPIErrorMessage.SystemAPIErrorMessage(tok, theme, row.retry, now, verbose, width)
     case "notice":
       body = SystemTextMessage.renderFallbackSystemRow(tok, row.level, row.text, state.messages.expanded, width)
     case "folding":
