@@ -43,18 +43,19 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
   if (fn >= 0) {
     const parameters = t.nodes[t.nodes[fn].kids[0]].kids
     const written = ((t.nodes[id].m & 16) != 0)
-    for (let i = 1; i < kids.length; i += 1) {
-      if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM) {
-        emitwrite.address(t, p, kids[i])
-      } else {
-        emitexpr.value(t, b, p, kids[i])
-        if (written && writes(t, b, id, root(t, b, kids[i]))) {
-          emitexpr.hold(t, p, kids[i])
+    if (parts(t, parameters, kids)) {
+      lend(t, b, p, id, parameters, written)
+    } else {
+      for (let i = 1; i < kids.length; i += 1) {
+        if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM) {
+          emitwrite.address(t, p, kids[i])
+        } else {
+          given(t, b, p, id, kids[i], written)
         }
       }
+      ilist.call(p, t.nodes[id].target, kids.length - 1)
+      check(t, p, fn, p.handler)
     }
-    ilist.call(p, t.nodes[id].target, kids.length - 1)
-    check(t, p, fn, p.handler)
     return
   }
   const target = t.nodes[id].target
@@ -71,6 +72,69 @@ function value(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int) {
     ilist.intr(p, target.slice(1, target.length), kids.length - 1)
   } else {
     emitbuiltin.value(t, b, p, id)
+  }
+}
+
+function given(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, arg: int, written: bool) {
+  emitexpr.value(t, b, p, arg)
+  if (written && writes(t, b, id, root(t, b, arg))) {
+    emitexpr.hold(t, p, arg)
+  }
+}
+
+function parts(t: schema.Tree, parameters: int[], kids: int[]): bool {
+  for (let i = 1; i < kids.length; i += 1) {
+    if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM && t.nodes[kids[i]].tag != tag.NAME) {
+      return true
+    }
+  }
+  return false
+}
+
+function lend(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, parameters: int[], written: bool) {
+  const kids = t.nodes[id].kids
+  let homes: int[] = [-1]
+  for (let i = 1; i < kids.length; i += 1) {
+    if (t.nodes[parameters[i - 1]].tag != tag.MUT_PARAM) {
+      given(t, b, p, id, kids[i], written)
+      homes.push(ilist.temp(p))
+      ilist.save(p, homes[i])
+    } else {
+      homes.push(t.nodes[kids[i]].tag == tag.NAME ? -1 : emitwrite.first(t, b, p, kids[i]))
+    }
+  }
+  let owners: int[] = [-1]
+  for (let i = 1; i < kids.length; i += 1) {
+    owners.push(-1)
+    if (t.nodes[parameters[i - 1]].tag == tag.MUT_PARAM && t.nodes[kids[i]].tag != tag.NAME) {
+      emitwrite.mutable(t, b, p, t.nodes[kids[i]].kids[0], homes[i])
+      owners[i] = ilist.temp(p)
+      ilist.save(p, owners[i])
+    }
+  }
+  let kept = 0
+  for (let i = 1; i < kids.length && !t.spawning; i += 1) {
+    if (owners[i] >= 0) {
+      ilist.load(p, owners[i])
+      holds.held(p)
+      kept += 1
+    }
+  }
+  for (let i = 1; i < kids.length; i += 1) {
+    if (t.nodes[parameters[i - 1]].tag != tag.MUT_PARAM) {
+      ilist.load(p, homes[i])
+    } else if (owners[i] < 0) {
+      emitwrite.address(t, p, kids[i])
+    } else {
+      ilist.load(p, owners[i])
+      emitwrite.spot(t, b, p, kids[i], homes[i])
+    }
+  }
+  ilist.call(p, t.nodes[id].target, kids.length - 1)
+  check(t, p, t.nodes[id].ref, p.handler)
+  for (let k = 0; k < kept; k += 1) {
+    ilist.swap(p)
+    ilist.drop(p)
   }
 }
 

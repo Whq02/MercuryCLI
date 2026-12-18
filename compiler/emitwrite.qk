@@ -203,6 +203,12 @@ function address(t: schema.Tree, mut p: schema.Piece, id: int) {
   }
 }
 
+function spot(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, taken: int) {
+  if (!direct(t, id, inside(t, b, p, id, taken))) {
+    ilist.call(p, access(t, id, "spot"), 2)
+  }
+}
+
 function fetch(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, taken: int): int {
   if (direct(t, id, locate(t, b, p, id, taken))) {
     ilist.dup(p)
@@ -241,8 +247,15 @@ function direct(t: schema.Tree, id: int, at: int): bool {
 }
 
 function locate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, taken: int): int {
+  if (keyed(t, id)) {
+    ilist.heap(p)
+  }
+  mutable(t, b, p, t.nodes[id].kids[0], taken)
+  return inside(t, b, p, id, taken)
+}
+
+function inside(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, taken: int): int {
   if (t.nodes[id].tag == tag.MEMBER) {
-    mutable(t, b, p, t.nodes[id].kids[0], taken)
     const at = settled(t, b, id)
     if (at >= 0) {
       ilist.number(p, layout.FIELDS + at * 8)
@@ -255,10 +268,6 @@ function locate(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, t
     }
     return at
   }
-  if (keyed(t, id)) {
-    ilist.heap(p)
-  }
-  mutable(t, b, p, t.nodes[id].kids[0], taken)
   if (taken < 0) {
     emitexpr.value(t, b, p, t.nodes[id].kids[1])
   } else {

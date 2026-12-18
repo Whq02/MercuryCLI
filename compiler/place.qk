@@ -1,8 +1,42 @@
 function writable(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, bare: bool): int {
-  if (bare && t.nodes[id].tag != tag.NAME) {
-    return refuse(t, b, id, "pass a let name or a mut parameter here")
+  const kind = t.nodes[id].tag
+  if (bare && kind != tag.NAME && kind != tag.MEMBER && kind != tag.INDEX) {
+    return refuse(t, b, id, "pass a let name, a mut parameter, or a field or element of one here")
   }
   return reach(t, b, s, id, true, "")
+}
+
+function overlaps(t: schema.Tree, b: schema.Table, one: int, other: int): bool {
+  const from = emitcall.root(t, b, one)
+  if (from < 0 || from != emitcall.root(t, b, other)) {
+    return false
+  }
+  const left = steps(t, one)
+  const right = steps(t, other)
+  let i = left.length - 1
+  let j = right.length - 1
+  let indexed = false
+  while (i >= 0 && j >= 0) {
+    const mine = t.nodes[left[i]]
+    const theirs = t.nodes[right[j]]
+    if (mine.tag == tag.MEMBER && theirs.tag == tag.MEMBER && mine.text != theirs.text) {
+      return false
+    }
+    indexed = indexed || mine.tag == tag.INDEX || theirs.tag == tag.INDEX
+    i -= 1
+    j -= 1
+  }
+  return i >= 0 || j >= 0 || !indexed
+}
+
+function steps(t: schema.Tree, id: int): int[] {
+  let found: int[] = []
+  let step = id
+  while (t.nodes[step].tag == tag.MEMBER || t.nodes[step].tag == tag.INDEX) {
+    found.push(step)
+    step = t.nodes[step].kids[0]
+  }
+  return found
 }
 
 function reach(mut t: schema.Tree, mut b: schema.Table, mut s: schema.Scope, id: int, whole: bool, op: string): int {
