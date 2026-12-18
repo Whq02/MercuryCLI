@@ -173,11 +173,11 @@ src/integrations/extensions/manifest.ts -> mercury/integrations/extensions/exten
 src/integrations/extensions/records.ts -> mercury/integrations/extensions/extensionRecords.qk
 src/integrations/extensions/tree.ts -> mercury/integrations/extensions/extensionTree.qk
 src/integrations/extensions/blocklist.ts -> mercury/integrations/extensions/extensionBlocklist.qk
-src/integrations/extensions/options.ts -> mercury/integrations/extensions/extensionOptions.qk (sensitive options kept in the secrets door's extensionsecrets; reading them and saveOptionValues not ported yet)
+src/integrations/extensions/options.ts -> mercury/integrations/extensions/extensionOptions.qk (sensitive options kept in the secrets door's extensionsecrets; reading them back in loadOptionValues not ported yet)
 src/integrations/extensions/health.ts -> mercury/integrations/extensions/extensionHealth.qk (runtime server and language facts not ported yet)
-src/integrations/extensions/roster.ts -> mercury/integrations/extensions/extensionRoster.qk (catalogue updates wait on sources.ts; rosterSummary not ported yet)
+src/integrations/extensions/roster.ts -> mercury/integrations/extensions/extensionRoster.qk (catalogue updates wait on sources.ts)
 src/integrations/extensions/active.ts -> mercury/integrations/extensions/activeExtensions.qk
-src/integrations/extensions/install.ts -> mercury/integrations/extensions/extensionInstall.qk (setKindSwitch not ported yet)
+src/integrations/extensions/install.ts -> mercury/integrations/extensions/extensionInstall.qk
 src/integrations/extensions/load/contributions.ts -> mercury/integrations/extensions/load/extensionContributions.qk
 src/integrations/extensions/load/commands.ts -> mercury/integrations/extensions/load/extensionCommands.qk
 src/integrations/extensions/load/hooks.ts -> mercury/integrations/extensions/load/extensionHooks.qk

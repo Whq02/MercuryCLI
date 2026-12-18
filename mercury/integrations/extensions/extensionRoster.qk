@@ -406,3 +406,34 @@ function sourceWhere(entry: RosterEntry): string | null {
   const source = entry.source
   return source == null ? null : extensionRecords.text(source, "where")
 }
+
+type RosterSummary = { total: int, on: int, partial: int, broken: int, off: int, pending: int, found: int, blocked: int, updates: int, sources: int }
+
+function rosterSummary(entries: RosterEntry[], healthOutcomes: Map<string, string>, sources: int): RosterSummary {
+  let summary: RosterSummary = { total: entries.length, on: 0, partial: 0, broken: 0, off: 0, pending: 0, found: 0, blocked: 0, updates: 0, sources }
+  for (const entry of entries) {
+    const state = trustStateOf(entry)
+    if (entry.availableVersion != null) {
+      summary.updates += 1
+    }
+    if (state == "on") {
+      const outcome = healthOutcomes.get(entry.id) ?? "loads"
+      if (outcome == "loads") {
+        summary.on += 1
+      } else if (outcome == "partial") {
+        summary.partial += 1
+      } else {
+        summary.broken += 1
+      }
+    } else if (state == "pending") {
+      summary.pending += 1
+    } else if (state == "off") {
+      summary.off += 1
+    } else if (state == "found") {
+      summary.found += 1
+    } else if (state == "blocked") {
+      summary.blocked += 1
+    }
+  }
+  return summary
+}

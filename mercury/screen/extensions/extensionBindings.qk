@@ -1,0 +1,117 @@
+const DEFAULT_CHARS: string[][] = [["extensions:toggle", " "], ["extensions:install", "i"], ["extensions:update", "U"], ["extensions:remove", "x"], ["extensions:block", "b"], ["extensions:options", "o"], ["extensions:add-source", "a"], ["extensions:refresh", "u"], ["extensions:reload", "r"], ["extensions:filter", "f"], ["extensions:previous", "P"]]
+
+type ExtensionsBindings = { chars: Map<string, string>, declined: string[] }
+
+type Stored = { pattern: string, chord: keysTypes.ParsedKeystroke[], action: string | null }
+
+function charWord(char: string): string {
+  return char == " " ? "space" : char
+}
+
+function plainCharOf(pattern: string, ks: keysTypes.ParsedKeystroke): string | null {
+  if (ks.ctrl || ks.alt || ks.meta || ks.super) {
+    return null
+  }
+  if (ks.key == "space" || ks.key == " ") {
+    return " "
+  }
+  if (pattern.length == 1) {
+    return pattern
+  }
+  if (ks.key.length != 1) {
+    return null
+  }
+  return ks.shift ? ks.key.toUpperCase() : ks.key
+}
+
+function storedIn(path: string, mut stored: Stored[], mut declined: string[]) uses files, shell {
+  let text = ""
+  try {
+    text = files.read(path)
+  } catch (e: NotFound) {
+    return
+  } catch {
+    declined.push(`${paths.basename(filesPath.style(), path)} could not be read \u{2014} fix it in ${paths.dirname(filesPath.style(), path)} to restore your keys`)
+    return
+  }
+  const parsed = wirecore.parse(text)
+  if (parsed == null) {
+    declined.push(`${paths.basename(filesPath.style(), path)} could not be read (not valid JSON) \u{2014} fix it in ${paths.dirname(filesPath.style(), path)} to restore your keys`)
+    return
+  }
+  for (const block of wirecore.list(parsed, "bindings")) {
+    if (wirecore.text(block, "context") != "Extensions") {
+      continue
+    }
+    const bindings = wirecore.at(block, "bindings")
+    if (bindings == null || bindings.kind != "map") {
+      continue
+    }
+    for (const [pattern, action] of bindings.map) {
+      stored.push({ pattern, chord: keysParser.parseChord(pattern), action: action != null && action.kind == "string" ? action.string : null })
+    }
+  }
+}
+
+function resolveExtensionsBindings(): ExtensionsBindings uses files, shell {
+  let chars: Map<string, string> = new Map()
+  for (const pair of DEFAULT_CHARS) {
+    chars.set(pair[0], pair[1])
+  }
+  let declined: string[] = []
+  const file = loadUserBindings.getKeybindingsPath() ?? ""
+  const limit = `the extensions board arms single keys \u{2014} rebind it in ${paths.basename(filesPath.style(), file)} under ${paths.dirname(filesPath.style(), file)}`
+  let stored: Stored[] = []
+  for (const path of [file, loadUserBindings.getProjectKeybindingsPath()]) {
+    if (path != "") {
+      storedIn(path, stored, declined)
+    }
+  }
+  for (const binding of stored) {
+    const action = binding.action
+    const chord = binding.chord
+    if (action == null) {
+      const char = chord.length == 1 ? plainCharOf(binding.pattern, chord[0]) : null
+      if (char != null) {
+        for (const held of [...chars.keys()]) {
+          if (chars.get(held) == char) {
+            chars.delete(held)
+            declined.push(`${held} was unbound (${keysParser.chordToString(chord)} \u{2192} null) \u{2014} bind a single key in ${file} to use it here`)
+          }
+        }
+      }
+      continue
+    }
+    if (!action.startsWith("extensions:")) {
+      continue
+    }
+    const char = chord.length == 1 ? plainCharOf(binding.pattern, chord[0]) : null
+    if (char == null) {
+      chars.delete(action)
+      declined.push(`${action} is bound to '${keysParser.chordToString(chord)}' \u{2014} ${limit}`)
+      continue
+    }
+    for (const held of [...chars.keys()]) {
+      if (held != action && chars.get(held) == char) {
+        chars.delete(held)
+        declined.push(`${held} lost '${charWord(char)}' to ${action} \u{2014} ${limit}`)
+      }
+    }
+    chars.set(action, char)
+  }
+  return { chars, declined }
+}
+
+function declinedByDefaultChar(kb: ExtensionsBindings): Map<string, string> {
+  let map: Map<string, string> = new Map()
+  for (const pair of DEFAULT_CHARS) {
+    if (kb.chars.has(pair[0])) {
+      continue
+    }
+    const line = kb.declined.find(l => l.startsWith(pair[0]))
+    if (line != null) {
+      map.set(pair[1], line)
+    }
+  }
+  return map
+}

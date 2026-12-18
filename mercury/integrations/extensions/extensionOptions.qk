@@ -150,3 +150,66 @@ function optionSchemaFor(id: string): Map<string, json.Value> uses files, shell 
   const read = extensionManifest.readManifest(extensionRecords.textOr(record, "path"), false)
   return read.status == "ok" ? extensionManifest.entries(extensionManifest.needsOf(read.manifest).get("options")) : new Map()
 }
+
+function saveOptionValues(id: string, schema: Map<string, json.Value>, values: Map<string, json.Value>): string uses files, shell, secrets {
+  let plain: Map<string, json.Value> = new Map()
+  let sensitive: Map<string, json.Value> = new Map()
+  for (const [key, value] of values) {
+    const declared = schema.get(key)
+    const isSensitive = declared != null && declared.kind == "map" && extensionRecords.flag(declared.map, "sensitive")
+    if (isSensitive) {
+      sensitive.set(key, valueText(value))
+    } else {
+      plain.set(key, value)
+    }
+  }
+  if (sensitive.size > 0 && !keepExtensionSecrets(id, sensitive)) {
+    return `secure store write failed for ${id}`
+  }
+  if (plain.size > 0) {
+    let merged: Map<string, json.Value> = new Map()
+    const existing = extensionBlocklist.at(settings.getInitialSettings(), ["extensions", "options", id])
+    if (existing != null && existing.kind == "map") {
+      for (const [key, value] of existing.map) {
+        merged.set(key, value)
+      }
+    }
+    for (const [key, value] of plain) {
+      merged.set(key, value)
+    }
+    const error = settings.updateSettingsForSource("userSettings", settings.patchAt(["extensions", "options", id], { kind: "map", map: merged }))
+    if (error != "") {
+      return `settings write failed for ${id}: ${error}`
+    }
+  }
+  return ""
+}
+
+door function keepExtensionSecrets(id: string, sensitive: Map<string, json.Value>): bool uses secrets {
+  let blob: Map<string, json.Value> = new Map()
+  try {
+    const stored = secrets.get(EXTENSION_SECRETS)
+    if (stored != null) {
+      const parsed = json.parse(stored)
+      if (parsed != null && parsed.kind == "map") {
+        blob = parsed.map
+      }
+    }
+  } catch {
+  }
+  let mine: Map<string, json.Value> = new Map()
+  const held = blob.get(id)
+  if (held != null && held.kind == "map") {
+    mine = held.map
+  }
+  for (const [key, value] of sensitive) {
+    mine.set(key, value)
+  }
+  blob.set(id, { kind: "map", map: mine })
+  try {
+    secrets.set(EXTENSION_SECRETS, json.stringify({ kind: "map", map: blob }))
+    return true
+  } catch {
+    return false
+  }
+}
