@@ -1,9 +1,26 @@
-failure NotYet { asked: string }
-
-function foldBeforeHooks(trigger: string, instructions: string, tokens: int): string fails NotYet {
-  fail NotYet { asked: `the hooks that run before a ${trigger} compaction of ${tokens} tokens${instructions == "" ? "" : " with instructions"}` }
+function foldBeforeHooks(trigger: string, instructions: string, tokens: int, seat: string): hookFire.HookFireResult uses files, shell, clock, random {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("trigger", trigger)
+  if (instructions != "") {
+    fields.set("instructions", instructions)
+  }
+  fields.set("tokens", tokens)
+  return hookFire.fireHooks("compaction.before", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: "", crewmateType: "" })
 }
 
-function foldAfterHooks(method: string, trigger: string, tokensBefore: int, tokensAfter: int): string fails NotYet {
-  fail NotYet { asked: `the hooks that run after a ${trigger} compaction by ${method} (${tokensBefore} to ${tokensAfter} tokens)` }
+function foldAfterHooks(method: string, trigger: string, tokensBefore: int, tokensAfter: int, summary: string, seat: string): dialog.Part[] uses files, shell, clock, random {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("method", method)
+  fields.set("trigger", trigger)
+  fields.set("tokens_before", tokensBefore)
+  fields.set("tokens_after", tokensAfter)
+  if (summary != "") {
+    fields.set("summary", summary)
+  }
+  const result = hookFire.fireHooks("compaction.after", fields, { scope: hookFire.scopeOf(seat), budgetMs: 0, permissionMode: "", crewmateType: "" })
+  let parts = toolHooks.hookContexts(result)
+  for (const words of result.answer.contexts) {
+    parts.push(dialog.text(prompts.systemReminder(words)))
+  }
+  return parts
 }
