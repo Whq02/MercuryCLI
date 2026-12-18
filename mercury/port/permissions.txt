@@ -80,10 +80,10 @@ src/permissions/rules/shell-protected-paths/inlineScripts.ts -> mercury/permissi
 src/permissions/cards/PermissionDialog.tsx -> mercury/permissions/cards/PermissionDialog.qk
 src/permissions/cards/PermissionRequestTitle.tsx -> mercury/permissions/cards/PermissionDialog.qk (folded)
 src/permissions/cards/PermissionPrompt.tsx -> mercury/permissions/cards/PermissionPrompt.qk
-src/permissions/cards/FallbackPermissionRequest.tsx -> mercury/permissions/cards/PermissionRequest.qk (the body is the tool's name and input; each tool's own use message waits on its view)
+src/permissions/cards/FallbackPermissionRequest.tsx -> mercury/permissions/cards/PermissionRequest.qk (fallbackCard; a tool's card description is its fixed description, or the search words for WebSearch and ProviderSearch, where today's asks the tool for it)
 src/permissions/cards/bash/ShellPermissionRequest.tsx -> mercury/permissions/cards/PermissionRequest.qk (ctrl+e explain, the ctrl+d decision view and the sed-edit card wait)
 src/permissions/cards/bash/shellAskOptions.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded)
-src/permissions/cards/ConsentBodyText.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded; ctrl+f expand not wired)
+src/permissions/cards/ConsentBodyText.tsx -> mercury/permissions/cards/PermissionRequest.qk (folded)
 src/permissions/rules/shell-protected-paths/credentialWrite.ts -> mercury/permissions/rules/shell-protected-paths/credentialWrite.qk
 src/permissions/rules/shell-protected-paths/secretReach.ts -> mercury/permissions/rules/shell-protected-paths/secretReach.qk
 src/permissions/rules/shell-protected-paths/selfProtection.ts -> mercury/permissions/rules/shell-protected-paths/selfProtection.qk
@@ -114,3 +114,6 @@ src/permissions/cards/file-write/WriteDiff.tsx -> mercury/permissions/cards/file
 src/permissions/cards/file-edit/FileEditPermissionRequest.tsx -> mercury/permissions/cards/file-edit/FileEditPermissionRequest.qk (a remote file's preview from its last read waits)
 src/permissions/cards/ConsentFileEditDiff.tsx -> mercury/permissions/cards/file-dialog/FilePermissionDialog.qk (folded)
 src/permissions/cards/filesystem/FilesystemPermissionRequest.tsx -> mercury/permissions/cards/filesystem/FilesystemPermissionRequest.qk
+src/permissions/cards/web-fetch/WebFetchPermissionRequest.tsx -> mercury/permissions/cards/web-fetch/WebFetchPermissionRequest.qk
+src/permissions/cards/skill/SkillPermissionRequest.tsx -> mercury/permissions/cards/skill/SkillPermissionRequest.qk (the skill's description is read from the skill list, where today's carries it on the ask)
+src/permissions/cards/git/GitPermissionRequest.tsx -> mercury/permissions/cards/git/GitPermissionRequest.qk
