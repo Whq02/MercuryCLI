@@ -36,7 +36,7 @@ function lockView(dir: string): LockView uses files, shell, clock {
   }
   const pid = parseInt(raw.trim())
   if (pid != null && pid > 0) {
-    holderAlive = workerIdentity.processAlive(pid)
+    holderAlive = ownerWatch.isProcessAlive(pid)
   }
   return { present: true, holderAlive, ageMs: clock.now() - st.modified / 1000000 }
 }

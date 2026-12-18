@@ -46,7 +46,7 @@ function retirementFenced(runnerId: string): bool {
   return runnerQuiescence.fenced(runnerId)
 }
 
-function retirementRefusal(rec: concourseRecord.ConcourseWorkerRecordV1): string | null uses shell {
+function retirementRefusal(rec: concourseRecord.ConcourseWorkerRecordV1): string | null uses shell, files {
   if (rec.endedAt != null) {
     return "the session already ended"
   }
