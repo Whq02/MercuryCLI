@@ -83,7 +83,7 @@ src/commands/rename/index.ts -> mercury/commands/catalogue/commandList.qk (folde
 src/commands/rename/rename.ts -> mercury/commands/rename/renameCommand.qk (NotYet inside)
 src/commands/restart/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/restart/restart.ts -> mercury/commands/restart/restartCommand.qk (NotYet inside)
-src/commands/review/index.ts -> mercury/commands/review/reviewCommand.qk (NotYet inside)
+src/commands/review/index.ts -> mercury/commands/review/reviewCommand.qk
 src/commands/rewind/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/rewind/rewind.ts -> mercury/commands/rewind/rewindCommand.qk (NotYet inside)
 src/commands/run/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -111,7 +111,7 @@ src/commands/trace/index.ts -> mercury/commands/catalogue/commandList.qk (folded
 src/commands/trace/trace.tsx -> mercury/commands/trace/traceCommand.qk (NotYet inside)
 src/commands/update-notes/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/update-notes/update-notes.ts -> mercury/commands/update-notes/updateNotesCommand.qk (NotYet inside)
-src/commands/verify/index.ts -> mercury/commands/verify/verifyCommand.qk (NotYet inside)
+src/commands/verify/index.ts -> mercury/commands/verify/verifyCommand.qk
 src/commands/vim/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/vim/vim.ts -> mercury/commands/vim/vimCommand.qk (NotYet inside)
 src/commands/voice/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
@@ -119,3 +119,5 @@ src/commands/voice/voice.ts -> mercury/commands/voice/voiceCommand.qk (NotYet in
 src/commands/whisper/index.ts -> mercury/commands/whisper/whisperCommand.qk (NotYet inside)
 src/commands/workbench/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/workbench/workbench.tsx -> mercury/commands/workbench/workbenchCommand.qk (NotYet inside)
+src/engine/message-shapes/messageTags.ts -> mercury/engine/message-shapes/messageTags.qk
+src/screen/messages/UserCommandMessage.tsx -> mercury/screen/messages/UserCommandMessage.qk

@@ -9,7 +9,7 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
     return 70
   }
   runtimePosture.markSessionNonInteractive("oculus", "")
-  let chatting: chat.Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.session() }
+  let chatting: chat.Chatting = { target, selector, allowed: allowCommands, kept: opened, status: opened.status, pending: null, effort: effortCommand.session(), prompted: [] }
   crew.attach(record)
   useChatSession.joined(record, selector)
   if (chat.begin(mouseCapture.isMouseCaptureEnabled(), files.system(), shell.env("TERM_PROGRAM") == "vscode")) {
