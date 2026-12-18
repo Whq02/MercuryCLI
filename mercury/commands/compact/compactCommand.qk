@@ -1,4 +1,4 @@
-function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int, check: string): string {
+function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int): string {
   let facts: string[] = []
   if (folded > 0) {
     facts.push(`folded ${folded} message${folded == 1 ? "" : "s"} into the summary`)
@@ -9,8 +9,7 @@ function manualFoldDisplayText(folded: int, pre: int, post: int, kept: int, chec
   if (kept > 0) {
     facts.push(`last ${kept} message${kept == 1 ? "" : "s"} kept verbatim`)
   }
-  facts.push(check)
-  const head = `Compacted \u{2014} ${facts.join(" \u{b7} ")}`
+  const head = facts.length > 0 ? `Compacted \u{2014} ${facts.join(" \u{b7} ")}` : "Compacted"
   return `${ThemedText.dimColor(head)}\n${ThemedText.dimColor("(ctrl+o reads the full summary \u{2014} what the agent retains)")}\n`
 }
 
@@ -99,6 +98,6 @@ function call(args: string, mut chatting: chat.Chatting): processSlashCommand.An
   foldWarningSuppression.suppressFoldWarning()
   foldStatusAndRestore.ended("", "landed", clock.now(), "")
   chat.renewed(transcriptReader.past(chatting.kept.record), providerUsage.activeSourceUsage(chatting.selector), now)
-  chat.view(manualFoldDisplayText(result.folded, result.preFoldTokenCount, result.facts.after, result.kept, result.check))
+  chat.view(manualFoldDisplayText(result.folded, result.preFoldTokenCount, result.facts.after, result.kept))
   return "done"
 }

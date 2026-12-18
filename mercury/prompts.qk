@@ -1275,7 +1275,6 @@ const EXTRA_INSTRUCTIONS_NOTE = "Follow any summarisation instructions present i
 
 function sectionBrief(): string { let asked: string[] = []; let shape: string[] = []; for (let i = 0; i < SUMMARY_TITLES.length; i += 1) { asked.push(`${i + 1}. ${SUMMARY_TITLES[i]}: ${SUMMARY_HOLDS[i]}`); shape.push(`${i + 1}. ${SUMMARY_TITLES[i]}:\n   [...]`) }; return `Your summary holds these ${SUMMARY_TITLES.length} numbered sections:\n${asked.join("\n")}\n\n${SUMMARY_RULES}\n\nOutput format:\n<summary>\n${shape.join("\n")}\n</summary>` }
 
-const FOLD_CHECK = "Check the summary you just wrote against the conversation. For every bullet, read the turn or turns it names. List each bullet those turns do not support, one a line, copied exactly as you wrote it. If every bullet is supported, reply with the single word NONE. Write nothing else."
 
 function turnLine(turn: int, stamp: string, words: string): string { return `turn ${turn} (${stamp}): ${words}` }
 

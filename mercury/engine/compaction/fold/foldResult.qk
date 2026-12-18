@@ -13,7 +13,6 @@ type FoldResult = {
   ask: dialog.Part[],
   results: pruneToolResults.Replacement[],
   rules: operatorRules.Rule[] | null,
-  check: string,
   entries: foldEntries.Entry[],
   now: string,
   history: dialog.Turn[],

@@ -1,4 +1,3 @@
-const NOT_CHECKED = "not checked: the checking request failed"
 
 type FoldInput = {
   target: route.Target,
@@ -19,36 +18,8 @@ type FoldInput = {
   zone: localtime.Zone
 }
 
-type Checked = { text: string, dropped: int }
-
 function obligationsOverThresholdMessage(estimate: int, threshold: int): string {
   return `${foldLimits.ERROR_MESSAGE_POST_FOLD_OVER_THRESHOLD}: the fixed material (${estimate} tokens: the system prompt, the tool definitions and the entries of earlier folds) exceeds the window's ceiling (${threshold} tokens) \u{2014} compaction cannot run here, so no summary was requested and the original context is kept whole; nothing moved. Start a fresh conversation with /clear, or switch to a model with a larger window.`
-}
-
-function bullet(line: string): string {
-  const text = line.trim()
-  return text.startsWith("- ") ? operatorRules.normal(text.slice(2)) : operatorRules.normal(text)
-}
-
-function without(answer: string, listed: string): Checked {
-  let named: Map<string, bool> = new Map()
-  for (const line of listed.split("\n")) {
-    if (bullet(line) != "") {
-      named.set(bullet(line), true)
-    }
-  }
-  const rules = answer.indexOf("<rules>")
-  const summary = rules < 0 ? answer : answer.slice(0, rules)
-  let kept: string[] = []
-  let dropped = 0
-  for (const line of summary.split("\n")) {
-    if (line.trim().startsWith("- ") && named.has(bullet(line))) {
-      dropped += 1
-    } else {
-      kept.push(line)
-    }
-  }
-  return { text: `${kept.join("\n")}${rules < 0 ? "" : answer.slice(rules)}`, dropped }
 }
 
 function turnsListed(asked: transcriptReader.Asked[], from: int, zone: localtime.Zone): string[] {
@@ -81,23 +52,6 @@ function recapTurn(entries: foldEntries.Entry[], now: string, closes: string, as
 
 function firstWorking(history: dialog.Turn[]): int {
   return history.length > 0 && ladder.isFoldCapsule(history[0]) ? 1 : 0
-}
-
-function checkedAnswer(s: summarise.Summariser, summarised: foldSummary.Summarised, promptText: string): Checked | null uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
-  const asked: dialog.Turn[] = [ladder.userTurn(promptText), { role: "assistant", parts: summarised.response.parts }, ladder.userTurn(prompts.FOLD_CHECK)]
-  const again = summarise.runSummarization(s, summarised.input, asked, pruneToolResults.estimateContextTokens(summarised.input)) catch (e: foldLimits.Failed) {
-    if (e.cause == "abort") {
-      fail foldLimits.Failed { message: e.message, cause: e.cause }
-    }
-    return null
-  }
-  const listed = summaryCheck.answerText(again).trim()
-  if (again.fault != null || listed == "") {
-    return null
-  }
-  const supported = listed.toUpperCase() == "NONE" || listed.toUpperCase() == "NONE."
-  const checked = without(summarised.rawSummary, supported ? "" : listed)
-  return supported || checked.dropped > 0 ? checked : null
 }
 
 function foldConversation(input: FoldInput): foldResult.FoldResult uses files, shell, screen, network, clock, random, secrets fails foldLimits.Failed {
@@ -153,13 +107,7 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     tail: { keepTail, tokenBudget, ask, selectTail, fitsUnder, base: priorBase, landing, ceiling, wall },
     instructed
   })
-  let answer = summarised.rawSummary
-  let check = NOT_CHECKED
-  const checked = checkedAnswer(s, summarised, promptText)
-  if (checked != null) {
-    check = checked.dropped == 0 ? "every line checked against its turns" : `${checked.dropped} line${checked.dropped == 1 ? "" : "s"} dropped by the check`
-    answer = checked.text
-  }
+  const answer = summarised.rawSummary
   if (overflow != null && overflow.source == "provider") {
     const providerLimit = overflow.limitTokens
     if (providerLimit != null) {
@@ -222,7 +170,6 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
     ask: carriedAsk,
     results: landed.results,
     rules: offered == null ? null : operatorRules.checked(offered, input.rules, history, cut),
-    check,
     entries,
     now,
     history: [recapTurn(entries, now, foldEntries.closing(landed.keep > 0, newestMessageFollows, input.auto || overflow != null), carriedAsk, clock.now()), ...tail],
