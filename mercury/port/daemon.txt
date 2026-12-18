@@ -106,12 +106,12 @@ src/daemon/control/haltDecide.ts -> mercury/daemon/control/haltDecide.qk
 src/daemon/control/haltAll.ts -> mercury/daemon/control/haltAll.qk (the daemon's half; stopping in-process tasks is its caller's)
 src/daemon/control/reconcileRecords.ts -> mercury/daemon/control/reconcileRecords.qk
 src/daemon/control/idleRetirement.ts -> mercury/daemon/control/idleRetirement.qk (missing: a session's pending dispatches, waits for concourseDispatch)
-src/daemon/run/roster.ts -> mercury/daemon/run/daemonRoster.qk (missing: the applied and schedule-edit hooks)
+src/daemon/run/roster.ts -> mercury/daemon/run/daemonRoster.qk (missing: the schedule-edit hook)
 src/daemon/session-seat/facts.ts -> mercury/daemon/session-seat/seatFacts.qk
 src/daemon/switchboard/hopIntoSession.ts -> mercury/daemon/switchboard/hopIntoSession.qk (NotYet inside: bringing back a session no runner holds; missing: launch words on a hop, the resume recap, /clear into a fresh session)
 src/daemon/session-seat/stream.ts -> mercury/daemon/session-seat/seatStream.qk
 src/daemon/session-seat/rows.ts -> mercury/daemon/session-seat/seatRows.qk
-src/daemon/session-seat/lifecycle.ts -> mercury/daemon/session-seat/seatRows.qk (folded; missing: the kit and spawn-switch drains, a restarted runner's asks retired)
+src/daemon/session-seat/lifecycle.ts -> mercury/daemon/session-seat/seatRows.qk (folded)
 src/daemon/concourse-workers/concourseDispatch.ts -> mercury/daemon/concourse-workers/concourseDispatch.qk (NotYet inside: staged and stored pictures; missing: revive on delivery, the control-ops ledger, preflight)
 src/daemon/concourse-workers/spec.ts -> mercury/daemon/concourse-workers/spec.qk
 src/daemon/concourse-workers/admit.ts -> mercury/daemon/concourse-workers/admit.qk (NotYet inside: bringing a session back by resumeSessionId; missing: the warm claim, a vacated session's model and code mode carried, a local model not served admitted for the screen)
@@ -125,3 +125,4 @@ src/daemon/session-seat/effort.ts -> mercury/daemon/session-seat/seatEffort.qk
 src/daemon/session-seat/kit.ts -> mercury/daemon/session-seat/seatKit.qk
 src/daemon/session-seat/sessionKitOp.ts -> mercury/daemon/session-seat/seatKit.qk (folded)
 src/daemon/session-seat/spawnSwitch.ts -> mercury/daemon/session-seat/seatSpawnSwitch.qk
+src/daemon/session-seat/edges.ts -> mercury/daemon/session-seat/seatEdges.qk

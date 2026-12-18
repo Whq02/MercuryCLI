@@ -1,0 +1,106 @@
+door function forwardModelLater(rec: concourseRecord.ConcourseWorkerRecordV1, model: string): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn forwardParkedModel(rec, model))
+}
+
+function forwardParkedModel(rec: concourseRecord.ConcourseWorkerRecordV1, model: string): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    seatModel.forwardModel(rec, model, true, true, null, null)
+  } catch (e: seatModel.NotYet) {
+    daemonLogStamp.say(`[daemon] ${rec.runnerId}: the parked model ${model} was not applied: ${e.asked} is not built yet`)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${rec.runnerId}: the parked model ${model} was not applied: ${e.words}`)
+  }
+  return 0
+}
+
+door function forwardEffortLater(rec: concourseRecord.ConcourseWorkerRecordV1, effort: string): int uses files, shell, screen, network, clock, random, secrets {
+  return jobs.kept(spawn forwardParkedEffort(rec, effort))
+}
+
+function forwardParkedEffort(rec: concourseRecord.ConcourseWorkerRecordV1, effort: string): int uses files, shell, screen, network, clock, random, secrets {
+  try {
+    seatEffort.forwardEffort(rec, effort, true)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${rec.runnerId}: the parked effort ${effort} was not applied: ${e.words}`)
+  }
+  return 0
+}
+
+function onSeatIdle(short: string) uses files, shell, screen, network, clock, random, secrets fails storeLock.LockBusy | concourseStore.RecordsUnread {
+  const rec = seatState.liveRecordByShort(short)
+  if (rec == null) {
+    return
+  }
+  const seat = seatState.seatOf(short)
+  const parkedModel = seat.heldModel == null ? rec.pendingModelKey : null
+  const parkedEffort = seat.heldEffort == null ? rec.pendingEffort : null
+  daemonLogStamp.say(`[daemon] seat idle edge: ${short}${parkedModel == null ? "" : ` \u{2014} applying the parked model ${parkedModel}`}${parkedEffort == null ? "" : ` \u{2014} applying the parked effort ${parkedEffort}`}`)
+  if (parkedModel != null) {
+    forwardModelLater(rec, parkedModel)
+  }
+  if (parkedEffort != null) {
+    forwardEffortLater(rec, parkedEffort)
+  }
+  seatKit.drainPendingKitDials(short)
+  seatSpawnSwitch.drainPendingSpawnSwitches(short)
+  seatFacts.publishSeatFacts(short)
+  seatFacts.requestSessionFacts(short, true)
+}
+
+function onSeatVerbApplied(short: string, frame: json.Value) uses files, shell, screen, network, clock, random, secrets fails seatModel.NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  const rec = seatState.liveRecordByShort(short)
+  if (rec == null) {
+    return
+  }
+  let seat = seatState.seatOf(short)
+  const verb = wirecore.text(frame, "verb")
+  const requestId = wirecore.number(frame, "request_id")
+  if (verb == "set_model") {
+    const heldModel = seat.heldModel
+    const held = heldModel != null && heldModel.requestId == requestId ? heldModel : null
+    const said = wirecore.text(frame, "model")
+    const model = held != null ? held.value : said != "" && rec.pendingModelKey == said ? said : null
+    if (model == null) {
+      return
+    }
+    if (held != null) {
+      seat.heldModel = null
+      seatState.putSeat(seat)
+    }
+    seatModel.landModel(rec, model, rec.pendingModelKey == model, said == "" ? null : said)
+    return
+  }
+  if (verb == "set_spawn_switch") {
+    const on = wirecore.at(frame, "on")
+    if (wirecore.text(frame, "switch") != "subagents" || on == null || on.kind != "bool") {
+      return
+    }
+    const heldToggle = seat.heldSpawnSwitches.get("subagents")
+    const known = heldToggle != null ? heldToggle.requestId == requestId : (rec.pendingSpawnSwitches ?? []).some(p => p.kind == "subagents" && p.on == on.bool)
+    if (!known) {
+      return
+    }
+    if (heldToggle != null) {
+      seatSpawnSwitch.dropHeldSpawnSwitch(short, "subagents", heldToggle.requestId)
+    }
+    seatSpawnSwitch.landSpawnSwitchOnRecord(rec, "subagents", on.bool, true)
+    return
+  }
+  const heldEffort = seat.heldEffort
+  const held = heldEffort != null && heldEffort.requestId == requestId ? heldEffort : null
+  const said = wirecore.text(frame, "effort")
+  const effort = held != null ? held.value : said != "" && rec.pendingEffort == said ? said : null
+  if (effort == null) {
+    return
+  }
+  if (held != null) {
+    seat.heldEffort = null
+    seatState.putSeat(seat)
+  }
+  seatEffort.landEffort(rec, effort)
+}
+
+function onSeatApplied(short: string, params: json.Value) uses files, shell, screen, network, clock, random, secrets fails seatModel.NotYet | storeLock.LockBusy | concourseStore.RecordsUnread {
+  onSeatVerbApplied(short, params)
+  seatFacts.requestSessionFacts(short, true)
+}

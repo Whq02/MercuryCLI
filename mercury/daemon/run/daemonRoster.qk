@@ -25,6 +25,24 @@ function idle(short: string) uses files, shell, screen, network, clock, random, 
   } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
     daemonLogStamp.say(`[daemon] ${short}: the requested park was not completed: ${e.words}`)
   }
+  try {
+    seatEdges.onSeatIdle(short)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${short}: what was parked for its turn's end was not applied: ${e.words}`)
+  }
+}
+
+function applied(short: string, params: json.Value) uses files, shell, screen, network, clock, random, secrets {
+  if (!concourse(short)) {
+    return
+  }
+  try {
+    seatEdges.onSeatApplied(short, params)
+  } catch (e: seatModel.NotYet) {
+    daemonLogStamp.say(`[daemon] ${short}: what its runner applied was not landed: ${e.asked} is not built yet`)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${short}: what its runner applied was not landed: ${e.words}`)
+  }
 }
 
 function makeDaemonRoster(dir: string, maxInflight: int) {
@@ -53,7 +71,15 @@ function makeDaemonRoster(dir: string, maxInflight: int) {
       } catch (e: shell.NotStarted | FileError | JsonError) {
         daemonLogStamp.say(`[daemon] ${short}: a row was not taken: ${e}`)
       }
-    }, onApplied: null, onChildRelaunched: (short, pid) => {
+    },
+    onApplied: (short, params) => {
+      try {
+        applied(short, params)
+      } catch (e: shell.NotStarted | FileError | JsonError) {
+        daemonLogStamp.say(`[daemon] ${short}: what its runner applied was not landed: ${e}`)
+      }
+    },
+    onChildRelaunched: (short, pid) => {
       if (!concourse(short)) {
         return
       }

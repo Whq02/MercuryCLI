@@ -286,6 +286,13 @@ function onSeatSpawned(short: string) uses files, shell, screen, network, clock,
   seatStream.clearSeatProgress(seat, now)
   seatState.putSeat(seat)
   seatState.setGeneration(short, seat.generation)
+  try {
+    seatKit.drainPendingKitDials(short)
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    daemonLogStamp.say(`[daemon] ${short}: its parked kit dials were not applied: ${e.words}`)
+  }
+  seatSpawnSwitch.forwardRecordSpawnSwitches(short)
+  seatSpawnSwitch.drainPendingSpawnSwitches(short)
   seatFacts.pushScheduleRoster(short)
   seatFacts.publishSeatFacts(short)
   seatFacts.requestSessionFacts(short, true)
