@@ -21,7 +21,7 @@ type PermissionUpdate =
 
 type BypassedAskRoad = "toolAskRule" | "contentAskRule" | "orgAskCeiling" | "safetyCheckAsk"
 
-type LeaseRefusal = { kind: "held" | "unowned" | "outside_workspace" | "leases_lost" | "store_busy" | "store_unreadable", target: string, leasedPath?: string, holder?: string, remedy: string, message: string }
+type LeaseRefusal = { kind: "held" | "unowned" | "outside_workspace" | "leases_lost" | "store_busy" | "store_unreadable", target: string, leasedPath?: string, holder?: string, holderSeat?: string, remedy: string, message: string }
 
 type PermissionDecisionReason =
   | { type: "rule", rule: PermissionRule }

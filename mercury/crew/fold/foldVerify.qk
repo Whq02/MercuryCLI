@@ -1,0 +1,74 @@
+const OUTPUT_TAIL_BYTES = 4000
+const GLANCE_MS = 200
+const STOPPED_BEFORE = "the session stopped the fold before its verify command started"
+const STOPPED_WHILE = "the session stopped the fold while its verify command ran"
+
+function tailOf(path: string): string uses files fails foldContracts.Stopped {
+  try {
+    const size = files.stat(path).size
+    const length = min(size, OUTPUT_TAIL_BYTES)
+    return files.part(path, size - length, length).trimEnd()
+  } catch (e: files.NotFound) {
+    return ""
+  } catch (e: files.Denied) {
+    fail foldContracts.Stopped { words: `${path} could not be read` }
+  }
+}
+
+function intoLog(command: string, logPath: string): string uses files {
+  return `{\n${command}\n} > '${hostPaths.nativePathToShell(logPath).split("'").join("'\\''")}' 2>&1`
+}
+
+function begun(worktreePath: string, command: string, limitMs: int, logPath: string, seat: string | null): commandRunner.Started uses files, shell, clock, random, screen fails foldContracts.Stopped {
+  foldStore.folderMade(paths.dirname(gitRoot.style(), logPath))
+  foldGit.removed(logPath)
+  if (seat != null && crew.halted(seat)) {
+    fail foldContracts.Stopped { words: STOPPED_BEFORE }
+  }
+  return commandRunner.startCommandHook({ command: intoLog(command, logPath), shell: "bash", name: "fold.verifyCmd", event: "fold.verifyCmd", index: 0, payloadJson: "", timeoutMs: limitMs, source: { kind: "settings", layer: "", name: "", id: "", root: "" }, cwd: worktreePath }, processState.getSessionId(), clock.now())
+}
+
+function ended(started: commandRunner.Started, command: string, logPath: string, seat: string | null): foldContracts.FoldVerification uses files, shell, clock, screen fails foldContracts.Stopped {
+  const end = waited(started, seat)
+  const said = [tailOf(logPath), end.stderr.trimEnd()].filter(part => part != "").join("\n")
+  if (end.kind == "ended") {
+    const detail = end.ending.detail
+    const how = `the command ${end.ending.class.split("_").join(" ")}${detail != null && detail != "" ? `: ${detail}` : ""}`
+    const tail = [said, how].filter(part => part != "").join("\n")
+    return end.ending.class == "timed_out"
+      ? { state: "timed_out", command, durationMs: end.durationMs, outputTail: tail }
+      : { state: "failed", command, durationMs: end.durationMs, exitCode: end.ending.exit_code, outputTail: tail }
+  }
+  return { state: end.code == 0 ? "verified" : "failed", command, durationMs: end.durationMs, exitCode: end.code, outputTail: said != "" ? said : null }
+}
+
+function waited(started: commandRunner.Started, seat: string | null): commandRunner.CommandHookEnd uses shell, clock, screen fails foldContracts.Stopped {
+  const early = started.end
+  if (early != null) {
+    return early
+  }
+  const child = started.child
+  if (child < 0) {
+    return commandRunner.failedEnd("spawn", 1, null, started.startedAt, clock.now())
+  }
+  while (true) {
+    const now = clock.now()
+    if (seat != null && crew.halted(seat)) {
+      shell.stop(child)
+      fail foldContracts.Stopped { words: STOPPED_WHILE }
+    }
+    if (now >= started.deadline) {
+      shell.stop(child)
+      return { kind: "ended", code: 143, stdout: "", stderr: "", durationMs: now - started.startedAt, ending: { status: "failed", class: "timed_out", exit_code: 143, detail: textFormat.formatTimeLimit(started.timeoutMs) } }
+    }
+    try {
+      const out = shell.wait(child, min(GLANCE_MS, started.deadline - now))
+      if (out != null) {
+        return { kind: "exited", code: out.code, stdout: commandRunner.bounded(out.stdout), stderr: commandRunner.bounded(out.stderr), durationMs: clock.now() - started.startedAt, ending: { status: "ok", class: "", exit_code: out.code, detail: null } }
+      }
+    } catch (e: shell.Closed) {
+      return commandRunner.failedEnd("spawn", 1, null, started.startedAt, clock.now())
+    }
+  }
+  return commandRunner.failedEnd("spawn", 1, null, started.startedAt, clock.now())
+}

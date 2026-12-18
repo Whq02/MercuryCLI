@@ -112,7 +112,7 @@ function heldRefusal(target: leaseRoutes.LeaseTarget, lease: leaseDb.ProjectLeas
   const remedy = remedyFor(lease.holder, acting)
   const shown = target.rel == leaseKeys.WHOLE_TREE ? target.route.top : target.rel
   return {
-    kind: "held", target: target.rel, leasedPath: lease.path, holder: leaseHolders.holderName(lease.holder), remedy,
+    kind: "held", target: target.rel, leasedPath: lease.path, holder: leaseHolders.holderName(lease.holder), holderSeat: lease.holder.seat ?? lease.holder.agentId, remedy,
     message: `${refusedWords(reach, shown)} ${where} leased by ${leaseHolders.holderName(lease.holder)} (session ${lease.holder.sessionId}, pid ${lease.holder.pid}). ${remedy}${reach == "named" ? READ_INSTEAD : ""}`
   }
 }
@@ -121,7 +121,7 @@ function storeRefusal(target: leaseRoutes.LeaseTarget, lease: leaseDb.ProjectLea
   const remedy = "Only the lease tools write it: lease_release gives up a lease of your own, and lease_list shows every holder."
   const holds = lease == null ? "" : `, and it holds ${lease.path} for ${leaseHolders.holderName(lease.holder)} (session ${lease.holder.sessionId}, pid ${lease.holder.pid})`
   const message = `${refusedWords(reach, target.rel)} it ${target.storage == "home" ? "holds" : "is"} the lease store of this repository${holds}. ${remedy}`
-  return lease == null ? { kind: "unowned", target: target.rel, remedy, message } : { kind: "held", target: target.rel, leasedPath: lease.path, holder: leaseHolders.holderName(lease.holder), remedy, message }
+  return lease == null ? { kind: "unowned", target: target.rel, remedy, message } : { kind: "held", target: target.rel, leasedPath: lease.path, holder: leaseHolders.holderName(lease.holder), holderSeat: lease.holder.seat ?? lease.holder.agentId, remedy, message }
 }
 
 function unownedRefusal(store: leaseDb.Store | null, target: leaseRoutes.LeaseTarget, acting: leaseHolders.LeaseHolder, reach: Reach): permissions.LeaseRefusal {
