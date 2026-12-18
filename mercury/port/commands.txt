@@ -239,6 +239,7 @@ src/commands/verbs/mcpServer.ts -> mercury/commands/verbs/mcpServerVerb.qk
 src/commands/verbs/installVerb.ts -> mercury/commands/verbs/installVerb.qk (a release binary is installed whole into the versions folder; --uninstall removes the launcher and leaves the versions; the profile commands and the Homebrew/npm road are not built yet)
 src/commands/cloud/words.ts -> mercury/commands/cloud/cloudWords.qk
 src/commands/cloud/vendorKeys.ts -> mercury/commands/cloud/vendorKeys.qk (no vendor needs a tool of its own installed here, Modal included, so there is no setup step before the key)
+src/commands/cloud/seatAsk.ts -> mercury/commands/cloud/seatAsk.qk (a screen in this process takes its asks from pendingLocalCloudSeatAsks and answers with answerLocalCloudSeatAsk; the asker waits on that answer)
 src/commands/model/picker/ChoicePicker.tsx -> mercury/commands/model/picker/ChoicePicker.qk (a named compat row's retry waits with DefaultPicker's)
 src/commands/llmhost/LlmHostDialog.tsx -> mercury/commands/llmhost/LlmHostDialog.qk (a list question draws the framed model picker; the road asks by polling the dialog's answer and answers WOKEN when its reads change; the Hugging Face sign-in card waits for models/sign-in/flow-cards/HuggingfaceConnect)
 src/commands/submodels/SubModelPicker.tsx -> mercury/commands/submodels/SubModelPicker.qk
