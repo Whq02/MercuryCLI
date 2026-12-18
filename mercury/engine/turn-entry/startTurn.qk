@@ -1,4 +1,6 @@
-function run(target: route.Target, selector: string, allowed: bool, mut kept: transcriptEntries.Kept, line: string, given: dialog.Part[]): transcriptEntries.Kept | null uses files, shell, screen, network, clock, random, secrets {
+type Begin = { turn: int, line: string, parts: dialog.Part[], effort?: string }
+
+function run(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, line: string, given: dialog.Part[]): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   const found = transcriptReader.read(kept.record)
   if (found == null) {
     return null
@@ -26,7 +28,7 @@ function run(target: route.Target, selector: string, allowed: bool, mut kept: tr
   return pick(target, selector, allowed, kept, found.text, begun, turn, line)
 }
 
-function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptEntries.Kept, before: string, begun: string, turn: int, line: string): transcriptEntries.Kept | null uses files, shell, screen, network, clock, random, secrets {
+function pick(target: route.Target, selector: string, allowed: bool, mut kept: transcriptsWriter.Kept, before: string, begun: string, turn: int, line: string): transcriptsWriter.Kept | null uses files, shell, screen, network, clock, random, secrets {
   try {
     const job = spawn useChatSession.turn(target, selector, allowed, before, begun) record `${kept.record}.turn`
     const ended = await job

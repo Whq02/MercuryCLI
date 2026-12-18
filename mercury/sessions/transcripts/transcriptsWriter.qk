@@ -1,3 +1,11 @@
+type Kept = {
+  record: string,
+  setting: string,
+  status: int,
+  last: string,
+  effort: string,
+}
+
 function keep(record: string, line: string): bool uses files, screen {
   files.note(record, line) catch (e) {
     chat.say("cannot write the record")
@@ -18,7 +26,7 @@ function clear(record: string): bool uses files, screen {
   return true
 }
 
-function lose(mut kept: transcriptEntries.Kept, turn: int, line: string, why: string): transcriptEntries.Kept | null uses files, screen {
+function lose(mut kept: Kept, turn: int, line: string, why: string): Kept | null uses files, screen {
   let out: string[] = [`{"kind":"lost","turn":${turn}`]
   text("line", line, out)
   out.push("}")
@@ -31,11 +39,11 @@ function lose(mut kept: transcriptEntries.Kept, turn: int, line: string, why: st
   return kept
 }
 
-function cleared(kept: transcriptEntries.Kept, at: int): bool uses files, screen {
+function cleared(kept: Kept, at: int): bool uses files, screen {
   return keep(kept.record, `{"kind":"clear","at":${at}}`)
 }
 
-function titled(kept: transcriptEntries.Kept, at: int, title: string): bool uses files, screen {
+function titled(kept: Kept, at: int, title: string): bool uses files, screen {
   let out: string[] = [`{"kind":"title","at":${at}`]
   text("title", title, out)
   out.push("}")

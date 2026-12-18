@@ -10,7 +10,7 @@ type FoldInput = {
   entries: foldEntries.Entry[],
   now: string,
   rules: operatorRules.Rule[],
-  asked: transcriptEntries.Asked[],
+  asked: transcriptReader.Asked[],
   openerAt: int,
   instructions: string,
   auto: bool,
@@ -51,7 +51,7 @@ function without(answer: string, listed: string): Checked {
   return { text: `${kept.join("\n")}${rules < 0 ? "" : answer.slice(rules)}`, dropped }
 }
 
-function turnsListed(asked: transcriptEntries.Asked[], from: int, zone: localtime.Zone): string[] {
+function turnsListed(asked: transcriptReader.Asked[], from: int, zone: localtime.Zone): string[] {
   let lines: string[] = []
   for (const each of asked) {
     if (each.at >= from) {
