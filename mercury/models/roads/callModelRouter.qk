@@ -134,6 +134,10 @@ door function routedCallModel(target: route.Target, request: dialog.Request, acc
     } else if (target.auth == "basic") {
       sender = connectwire.client(files.target(), key, random.bytes(16))
       headers.set("authorization", `Basic ${key}-${key}`)
+    } else if (target.family == "anthropic" && target.auth == "x-api-key") {
+      for (const [name, value] of credentialsAuth.anthropicApiKeyHeaders(key)) {
+        headers.set(name, value)
+      }
     } else {
       headers.set(target.auth, key)
     }

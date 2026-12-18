@@ -41,7 +41,7 @@ function common(): Map<string, string> {
   return { accept: "application/json", "anthropic-version": ANTHROPIC_VERSION, "user-agent": requestHeaders.getMercuryUserAgent() }
 }
 
-door function page(door: AnthropicDoor, after: string, now: int): fetchDeadline.Answered uses network, secrets {
+door function page(door: AnthropicDoor, after: string, now: int): fetchDeadline.Answered uses files, shell, network, secrets {
   let headers = common()
   if (door == "subscription") {
     const token = oauthLifecycle.accessToken() catch {
@@ -62,11 +62,13 @@ door function page(door: AnthropicDoor, after: string, now: int): fetchDeadline.
   const key = signin.credential("anthropic") catch {
     return { status: 0, body: "", error: "no Anthropic API key", headers: new Map() }
   }
-  headers.set("x-api-key", key)
+  for (const [name, value] of credentialsAuth.anthropicApiKeyHeaders(key)) {
+    headers.set(name, value)
+  }
   return ask(after, headers)
 }
 
-function fetchAnthropicLiveModels(door: AnthropicDoor, now: int): Listed uses network, secrets {
+function fetchAnthropicLiveModels(door: AnthropicDoor, now: int): Listed uses files, shell, network, secrets{
   let models: AnthropicLiveModel[] = []
   let after = ""
   for (const _ of range(ANTHROPIC_MAX_PAGES)) {
@@ -143,7 +145,7 @@ function anthropicDoors(): AnthropicDoor[] {
   return ANTHROPIC_DOORS.filter(door => doors.includes(door))
 }
 
-function refreshAnthropicCatalogue(door: AnthropicDoor, force: bool, now: int): bool uses network, secrets {
+function refreshAnthropicCatalogue(door: AnthropicDoor, force: bool, now: int): bool uses files, shell, network, secrets{
   if (!due(door, force, now)) {
     return false
   }
