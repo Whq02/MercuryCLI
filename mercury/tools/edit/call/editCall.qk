@@ -132,7 +132,8 @@ function authoredLinesOf(hunks: diff.StructuredPatchHunk[]): readThrough.LineRan
   return ranges
 }
 
-function edit(raw: Input, seat: string): Edited uses files, shell fails Refusal {
+function edit(raw: Input, use: tool.Use): Edited uses files, shell, clock, random fails Refusal {
+  const seat = use.seat
   const cwd = filesCwd.getCwd(seat)
   let given = raw
   const pathRefusal = filesPath.controlCharacterPathRefusal(given.file_path)
@@ -223,6 +224,7 @@ function edit(raw: Input, seat: string): Edited uses files, shell fails Refusal 
     }
   }
   tools.parents(paths.dirname(filesPath.style(), expandedPath))
+  fileHistory.fileHistoryTrackEdit(expandedPath, use.id)
   const plan = planEdit(given, mode, content, meta.rawContent, expandedPath, fileExists)
   const before = knowledgeOf(seat, expandedPath, given, content, fileExists)
   if (plan.rawUpdated == null ? plan.updatedFile == content : plan.rawUpdated == meta.rawContent) {
@@ -370,9 +372,9 @@ function answer(expandedPath: string, plan: Planned, original: string, edited: e
   return parts.join("\n")
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
   try {
-    const edited = edit(input(given), use.seat)
+    const edited = edit(input(given), use)
     return { kind: "result", id: use.id, text: edited.text, failed: false, toolUseResult: edited.result }
   } catch (e: Refusal) {
     fail tools.Refused { why: e.message }

@@ -22,5 +22,6 @@ const TOOLS: tool.Tool[] = [
   ReadTool.TOOL,
   EditTool.TOOL,
   WriteTool.TOOL,
+  NotebookEditTool.TOOL,
   video.TOOL,
 ]

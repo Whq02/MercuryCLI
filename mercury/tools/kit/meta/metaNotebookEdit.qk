@@ -1,0 +1,12 @@
+function parseCellId(cellId: string): int | null {
+  if (!cellId.startsWith("cell-") || cellId.length == 5) {
+    return null
+  }
+  const digits = cellId.slice(5)
+  for (let i = 0; i < digits.length; i += 1) {
+    if (digits.charCodeAt(i) < 48 || digits.charCodeAt(i) > 57) {
+      return null
+    }
+  }
+  return int(digits)
+}

@@ -2,12 +2,20 @@ function jsonStringify(value: json.Value, space: int): string {
   if (space <= 0) {
     return json.stringify(value)
   }
+  return jsonStringifyIndented(value, repeat(" ", math.min(space, 10)).join(""))
+}
+
+function jsonStringifyIndented(value: json.Value, unit: string): string {
+  const step = unit.slice(0, math.min(unit.length, 10))
+  if (step == "") {
+    return json.stringify(value)
+  }
   let out: string[] = []
-  written(value, space, "", out)
+  written(value, step, "", out)
   return out.join("")
 }
 
-function written(value: json.Value, space: int, indent: string, mut out: string[]) {
+function written(value: json.Value, step: string, indent: string, mut out: string[]) {
   if (value == null) {
     out.push("null")
     return
@@ -17,12 +25,12 @@ function written(value: json.Value, space: int, indent: string, mut out: string[
       out.push("[]")
       return
     }
-    const inner = indent + repeat(" ", space).join("")
+    const inner = indent + step
     out.push("[")
     for (let i = 0; i < value.list.length; i += 1) {
       out.push(i == 0 ? "\n" : ",\n")
       out.push(inner)
-      written(value.list[i], space, inner, out)
+      written(value.list[i], step, inner, out)
     }
     out.push(`\n${indent}]`)
     return
@@ -32,7 +40,7 @@ function written(value: json.Value, space: int, indent: string, mut out: string[
       out.push("{}")
       return
     }
-    const inner = indent + repeat(" ", space).join("")
+    const inner = indent + step
     out.push("{")
     let first = true
     for (const [key, item] of value.map) {
@@ -41,7 +49,7 @@ function written(value: json.Value, space: int, indent: string, mut out: string[
       out.push(inner)
       out.push(json.stringify(key))
       out.push(": ")
-      written(item, space, inner, out)
+      written(item, step, inner, out)
     }
     out.push(`\n${indent}}`)
     return

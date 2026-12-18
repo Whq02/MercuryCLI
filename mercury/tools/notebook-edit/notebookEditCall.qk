@@ -1,0 +1,336 @@
+const DEFAULT_LANGUAGE = "python"
+
+const ID_DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+type Input = { notebook_path: string, cell_id: string | null, new_source: string, cell_type: string | null, edit_mode: string | null }
+
+type Refusal = { message: string }
+
+type Output = { text: string, failed: bool, result: json.Value }
+
+function text(args: Map<string, json.Value>, name: string): string | null {
+  const v = args.get(name)
+  if (v == null || v.kind != "string") {
+    return null
+  }
+  return v.string
+}
+
+function input(given: json.Value): Input {
+  let args: Map<string, json.Value> = new Map()
+  if (given != null && given.kind == "map") {
+    args = given.map
+  }
+  return { notebook_path: text(args, "notebook_path") ?? "", cell_id: text(args, "cell_id"), new_source: text(args, "new_source") ?? "", cell_type: text(args, "cell_type"), edit_mode: text(args, "edit_mode") }
+}
+
+function resolveNotebookPath(notebookPath: string, seat: string): string uses files, shell {
+  const style = filesPath.style()
+  return paths.isAbsolute(style, notebookPath) ? notebookPath : paths.join(style, filesCwd.getCwd(seat), notebookPath)
+}
+
+function isUncShaped(resolvedPath: string): bool {
+  return resolvedPath.startsWith("\\\\") || resolvedPath.startsWith("//")
+}
+
+function field(value: json.Value, key: string): json.Value {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  return entry(value.map, key)
+}
+
+function entry(map: Map<string, json.Value>, key: string): json.Value {
+  const found = map.get(key)
+  if (found == null) {
+    return null
+  }
+  return found
+}
+
+function cellsOf(notebook: json.Value): json.Value[] {
+  const cells = field(notebook, "cells")
+  if (cells == null || cells.kind != "list") {
+    return []
+  }
+  return cells.list
+}
+
+function cellIdOf(cell: json.Value): string | null {
+  const id = field(cell, "id")
+  if (id == null || id.kind != "string") {
+    return null
+  }
+  return id.string
+}
+
+function cellRefusal(cells: json.Value[], cellId: string | null, editMode: string | null): string {
+  if (cellId == null || cellId == "") {
+    return editMode == "insert" ? "" : prompts.NOTEBOOK_CELL_ID_REQUIRED
+  }
+  for (const cell of cells) {
+    if (cellIdOf(cell) == cellId) {
+      return ""
+    }
+  }
+  const index = metaNotebookEdit.parseCellId(cellId)
+  if (index == null) {
+    return prompts.notebookEditCellNotFound(cellId)
+  }
+  return index < 0 || index >= cells.length ? prompts.notebookCellOutOfRange(index) : ""
+}
+
+function readNotebookContent(content: string): json.Value {
+  const parsed = json.parse(content) catch {
+    return null
+  }
+  return parsed != null && parsed.kind == "map" ? parsed : null
+}
+
+function supportsCellIds(notebook: json.Value): bool {
+  const major = whole(field(notebook, "nbformat"))
+  const minor = whole(field(notebook, "nbformat_minor"))
+  return major > 4 || (major == 4 && minor >= 5)
+}
+
+function whole(value: json.Value): int {
+  return value != null && value.kind == "int" ? value.int : 0
+}
+
+function notebookLanguage(notebook: json.Value): string {
+  const name = field(field(field(notebook, "metadata"), "language_info"), "name")
+  return name != null && name.kind == "string" ? name.string : DEFAULT_LANGUAGE
+}
+
+function checkedModificationTime(path: string): int uses files fails Refusal {
+  try {
+    return files.stat(path).modified / 1000000
+  } catch (e: files.NotFound) {
+    return 0
+  } catch (e: files.Denied) {
+    fail Refusal { message: prompts.uncheckedSinceRead(path) }
+  }
+}
+
+function validateInput(given: Input, seat: string) uses files, shell fails Refusal {
+  const control = filesPath.controlCharacterPathRefusal(given.notebook_path)
+  if (control != null) {
+    fail Refusal { message: control }
+  }
+  const resolvedPath = resolveNotebookPath(given.notebook_path, seat)
+  if (isUncShaped(resolvedPath)) {
+    return
+  }
+  if (paths.extname(filesPath.style(), resolvedPath) != ".ipynb") {
+    fail Refusal { message: prompts.notebookOnly(namesEdit.EDIT_TOOL_NAME) }
+  }
+  const mode = given.edit_mode
+  if (mode != null && mode != "replace" && mode != "insert" && mode != "delete") {
+    fail Refusal { message: prompts.NOTEBOOK_EDIT_MODE_INVALID }
+  }
+  if (mode == "insert" && (given.cell_type ?? "") == "") {
+    fail Refusal { message: prompts.NOTEBOOK_INSERT_NEEDS_TYPE }
+  }
+  const readState = fileStateCache.get(seat, resolvedPath)
+  if (readState == null) {
+    fail Refusal { message: prompts.NOTEBOOK_NOT_READ }
+  }
+  if (checkedModificationTime(resolvedPath) > readState.timestamp) {
+    fail Refusal { message: prompts.NOTEBOOK_MODIFIED_SINCE_READ }
+  }
+  let content = ""
+  try {
+    content = syncFileRead.readFileSyncWithMetadata(resolvedPath).content
+  } catch (e: files.NotFound) {
+    fail Refusal { message: prompts.NOTEBOOK_MISSING }
+  } catch (e: syncFileRead.NotARegularFile) {
+    fail Refusal { message: prompts.notRegularFile(e.path, e.kind) }
+  }
+  const notebook = readNotebookContent(content)
+  if (notebook == null) {
+    fail Refusal { message: prompts.NOTEBOOK_NOT_JSON }
+  }
+  const refusal = cellRefusal(cellsOf(notebook), given.cell_id, mode)
+  if (refusal != "") {
+    fail Refusal { message: refusal }
+  }
+}
+
+function randomCellId(): string uses random {
+  let out = ""
+  for (const byte of random.bytes(11)) {
+    out += ID_DIGITS[byte % 36]
+  }
+  return out
+}
+
+function quoted(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function output(given: Input, cellId: string | null, language: string, editMode: string, error: string, resolvedPath: string, original: string, updated: string): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("new_source", quoted(given.new_source))
+  if (cellId != null) {
+    out.set("cell_id", quoted(cellId))
+  }
+  out.set("cell_type", quoted(given.cell_type ?? "code"))
+  out.set("language", quoted(language))
+  out.set("edit_mode", quoted(editMode))
+  out.set("error", quoted(error))
+  out.set("notebook_path", quoted(resolvedPath))
+  out.set("original_file", quoted(original))
+  out.set("updated_file", quoted(updated))
+  return { kind: "map", map: out }
+}
+
+function failedCall(given: Input, resolvedPath: string, error: string): Output {
+  return { text: error, failed: true, result: output(given, given.cell_id, DEFAULT_LANGUAGE, "replace", error, resolvedPath, "", "") }
+}
+
+function primitiveRefusal(target: json.Value): string {
+  if (target == null) {
+    return prompts.cannotSetOnNull("source")
+  }
+  switch (target.kind) {
+    case "string":
+      return prompts.cannotCreateProperty("source", "string", target.string)
+    case "bool":
+      return prompts.cannotCreateProperty("source", "boolean", target.bool ? "true" : "false")
+    case "int":
+      return prompts.cannotCreateProperty("source", "number", `${target.int}`)
+    case "decimal":
+      return prompts.cannotCreateProperty("source", "number", target.literal)
+  }
+  return ""
+}
+
+function replaced(target: Map<string, json.Value>, given: Input): Map<string, json.Value> {
+  let cell = target
+  cell.set("source", notebookText.sourceInCellShape(given.new_source, entry(target, "source")))
+  const cellType = given.cell_type
+  if (cellType != null) {
+    cell.set("cell_type", quoted(cellType))
+  }
+  const kind = entry(cell, "cell_type")
+  if (kind != null && kind.kind == "string" && kind.string == "code") {
+    cell.set("execution_count", null)
+    cell.set("outputs", { kind: "list", list: [] })
+  } else if (kind != null && kind.kind == "string" && kind.string == "markdown") {
+    cell.delete("execution_count")
+    cell.delete("outputs")
+  }
+  return cell
+}
+
+function notebookEdit(given: Input, use: tool.Use): Output uses files, shell, clock, random {
+  const resolvedPath = resolveNotebookPath(given.notebook_path, use.seat)
+  fileHistory.fileHistoryTrackEdit(resolvedPath, use.id)
+  let meta: syncFileRead.FileWithMetadata = { content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }
+  try {
+    meta = syncFileRead.readFileSyncWithMetadata(resolvedPath)
+  } catch (e: files.NotFound) {
+    return failedCall(given, resolvedPath, prompts.noSuchFileOpen(resolvedPath))
+  } catch (e: syncFileRead.NotARegularFile) {
+    return failedCall(given, resolvedPath, prompts.notRegularFile(e.path, e.kind))
+  }
+  const content = meta.content
+  const parsed = readNotebookContent(content)
+  if (parsed == null || parsed.kind != "map") {
+    return failedCall(given, resolvedPath, prompts.NOTEBOOK_NOT_JSON)
+  }
+  let notebook = parsed.map
+  let cells = cellsOf(parsed)
+  const editMode = given.edit_mode ?? "replace"
+  const refusal = cellRefusal(cells, given.cell_id, editMode)
+  if (refusal != "") {
+    return failedCall(given, resolvedPath, refusal)
+  }
+  const language = notebookLanguage(parsed)
+  const cellId = given.cell_id ?? ""
+  let cellIndex = 0
+  if (cellId != "") {
+    cellIndex = -1
+    for (let i = 0; i < cells.length && cellIndex == -1; i += 1) {
+      if (cellIdOf(cells[i]) == cellId) {
+        cellIndex = i
+      }
+    }
+    if (cellIndex == -1) {
+      cellIndex = metaNotebookEdit.parseCellId(cellId) ?? 0
+    }
+    if (editMode == "insert") {
+      cellIndex += 1
+    }
+  }
+  let effectiveMode = editMode
+  if (effectiveMode == "replace" && cellIndex == cells.length) {
+    effectiveMode = "insert"
+  }
+  const hasCellIds = supportsCellIds(parsed)
+  let resultCellId: string | null = null
+  if (hasCellIds) {
+    if (effectiveMode == "insert") {
+      resultCellId = randomCellId()
+    } else if (cellId != "") {
+      resultCellId = cellId
+    }
+  }
+  if (effectiveMode == "delete") {
+    cells = cells.slice(0, cellIndex).concat(cells.slice(cellIndex + 1))
+  } else if (effectiveMode == "insert") {
+    const near = cellIndex > 0 ? cellIndex - 1 : 0
+    let shape: json.Value = { kind: "string", string: "" }
+    if (near < cells.length) {
+      shape = field(cells[near], "source")
+    }
+    const cellType = given.cell_type ?? "code"
+    let cell: Map<string, json.Value> = new Map()
+    cell.set("cell_type", quoted(cellType))
+    if (resultCellId != null) {
+      cell.set("id", quoted(resultCellId))
+    }
+    cell.set("source", notebookText.sourceInCellShape(given.new_source, shape))
+    cell.set("metadata", { kind: "map", map: new Map() })
+    if (cellType == "code") {
+      cell.set("execution_count", null)
+      cell.set("outputs", { kind: "list", list: [] })
+    }
+    const at = math.min(cellIndex, cells.length)
+    cells = cells.slice(0, at).concat([{ kind: "map", map: cell }]).concat(cells.slice(at))
+  } else {
+    const target = cells[cellIndex]
+    if (target == null || target.kind != "map") {
+      const why = primitiveRefusal(target)
+      if (why != "") {
+        return failedCall(given, resolvedPath, why)
+      }
+    } else {
+      cells[cellIndex] = { kind: "map", map: replaced(target.map, given) }
+    }
+  }
+  notebook.set("cells", { kind: "list", list: cells })
+  const edited: json.Value = { kind: "map", map: notebook }
+  const plan: notebookText.NotebookEditPlan = { mode: effectiveMode == "delete" ? "delete" : effectiveMode == "insert" ? "insert" : "replace", index: cellIndex }
+  const updatedFile = notebookText.notebookTextAfterEdit(content, edited, plan)
+  filesFile.writeTextContent(resolvedPath, updatedFile, meta.encoding, meta.lineEndings, false)
+  fileStateCache.set(use.seat, resolvedPath, fileStateCache.held(updatedFile, files.stat(resolvedPath).modified / 1000000, null, null, false, false))
+  const shownId = resultCellId ?? "undefined"
+  const answer = effectiveMode == "replace" ? prompts.notebookCellUpdated(shownId, given.new_source) : effectiveMode == "insert" ? prompts.notebookCellInserted(shownId, given.new_source) : prompts.notebookCellDeleted(shownId)
+  return { text: answer, failed: false, result: output(given, resultCellId, language, effectiveMode, "", resolvedPath, content, updatedFile) }
+}
+
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
+  const read = input(given)
+  try {
+    validateInput(read, use.seat)
+  } catch (e: Refusal) {
+    fail tools.Refused { why: e.message }
+  }
+  const denied = ruleBook.judge("write", resolveNotebookPath(read.notebook_path, use.seat))
+  if (denied != "") {
+    fail tools.Refused { why: denied }
+  }
+  const done = notebookEdit(read, use)
+  return { kind: "result", id: use.id, text: done.text, failed: done.failed, toolUseResult: done.result }
+}

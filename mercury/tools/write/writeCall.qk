@@ -62,11 +62,13 @@ function unreadRefusal(filePath: string, entry: fileStateCache.FileState | null,
   fail Refusal { message: prompts.unreadBeforeReplacement(readThrough.spellLineRanges(unread), one, unread.length == 1, json.stringify({ kind: "string", string: filePath }), first.start, first.end - first.start + 1) }
 }
 
-function write(filePath: string, given: string, seat: string): Written uses files, shell fails Refusal {
+function write(filePath: string, given: string, use: tool.Use): Written uses files, shell, clock, random fails Refusal {
+  const seat = use.seat
   const cwd = filesCwd.getCwd(seat)
   const expandedPath = filesPath.expandPath(filePath, cwd)
   validateInput(filePath, expandedPath)
   tools.parents(paths.dirname(filesPath.style(), expandedPath))
+  fileHistory.fileHistoryTrackEdit(expandedPath, use.id)
   let fileExists = true
   let meta: syncFileRead.FileWithMetadata = { content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }
   try {
@@ -119,9 +121,9 @@ function write(filePath: string, given: string, seat: string): Written uses file
   return { text, result: output("update", expandedPath, writtenContent, diff.hunksJson(patch), quoted(meta.content)) }
 }
 
-function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell fails tools.Refused {
+function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
   try {
-    const written = write(text(given, "file_path"), text(given, "content"), use.seat)
+    const written = write(text(given, "file_path"), text(given, "content"), use)
     return { kind: "result", id: use.id, text: written.text, failed: false, toolUseResult: written.result }
   } catch (e: Refusal) {
     fail tools.Refused { why: e.message }

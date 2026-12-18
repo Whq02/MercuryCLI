@@ -1,0 +1,361 @@
+type Span = { start: int, end: int, items?: Span[], props?: Map<string, Prop> }
+
+type Prop = { key: Span, value: Span }
+
+type Unparsed = { at: int }
+
+type NotebookEditPlan = { mode: "replace" | "insert" | "delete", index: int }
+
+type Edit = { start: int, end: int, text: string }
+
+function str(text: string): json.Value {
+  return { kind: "string", string: text }
+}
+
+function sourceInCellShape(text: string, shape: json.Value): json.Value {
+  if (shape == null || shape.kind != "list") {
+    return str(text)
+  }
+  let lines: json.Value[] = []
+  let at = 0
+  while (at < text.length) {
+    const nl = text.indexOf("\n", at)
+    if (nl == -1) {
+      lines.push(str(text.slice(at)))
+      break
+    }
+    lines.push(str(text.slice(at, nl + 1)))
+    at = nl + 1
+  }
+  return { kind: "list", list: lines }
+}
+
+function blank(c: int): bool {
+  return c == 32 || c == 9 || c == 10 || c == 13
+}
+
+function code(text: string, at: int): int {
+  return at < text.length ? text.charCodeAt(at) : -1
+}
+
+function skipWs(text: string, from: int): int {
+  let i = from
+  while (i < text.length && blank(text.charCodeAt(i))) {
+    i += 1
+  }
+  return i
+}
+
+function spanAt(text: string, start: int): Span fails Unparsed {
+  if (start >= text.length) {
+    fail Unparsed { at: start }
+  }
+  const c = text.charCodeAt(start)
+  if (c == 123) {
+    let props: Map<string, Prop> = new Map()
+    let i = skipWs(text, start + 1)
+    while (code(text, i) != 125) {
+      const key = spanAt(text, i)
+      const value = spanAt(text, skipWs(text, skipWs(text, key.end) + 1))
+      const name = json.parse(text.slice(key.start, key.end)) catch {
+        fail Unparsed { at: key.start }
+      }
+      props.set(name != null && name.kind == "string" ? name.string : text.slice(key.start, key.end), { key, value })
+      i = skipWs(text, value.end)
+      if (code(text, i) == 44) {
+        i = skipWs(text, i + 1)
+      }
+      if (i >= text.length) {
+        fail Unparsed { at: i }
+      }
+    }
+    return { start, end: i + 1, props }
+  }
+  if (c == 91) {
+    let items: Span[] = []
+    let i = skipWs(text, start + 1)
+    while (code(text, i) != 93) {
+      const item = spanAt(text, i)
+      items.push(item)
+      i = skipWs(text, item.end)
+      if (code(text, i) == 44) {
+        i = skipWs(text, i + 1)
+      }
+      if (i >= text.length) {
+        fail Unparsed { at: i }
+      }
+    }
+    return { start, end: i + 1, items }
+  }
+  if (c == 34) {
+    let i = start + 1
+    while (i < text.length && text.charCodeAt(i) != 34) {
+      i += text.charCodeAt(i) == 92 ? 2 : 1
+    }
+    return { start, end: i + 1 }
+  }
+  let i = start
+  while (i < text.length && !blank(text.charCodeAt(i)) && text.charCodeAt(i) != 44 && text.charCodeAt(i) != 125 && text.charCodeAt(i) != 93) {
+    i += 1
+  }
+  if (i == start) {
+    fail Unparsed { at: start }
+  }
+  return { start, end: i }
+}
+
+function indentBefore(text: string, at: int): string {
+  let lineStart = 0
+  for (let k = math.min(math.max(at - 1, 0), text.length - 1); k >= 0; k -= 1) {
+    if (text.charCodeAt(k) == 10) {
+      lineStart = k + 1
+      break
+    }
+  }
+  if (lineStart >= at) {
+    return ""
+  }
+  const ws = text.slice(lineStart, at)
+  for (let k = 0; k < ws.length; k += 1) {
+    if (ws.charCodeAt(k) != 32 && ws.charCodeAt(k) != 9) {
+      return ""
+    }
+  }
+  return ws
+}
+
+function firstKeyOf(span: Span): Span | null {
+  const props = span.props
+  if (props == null) {
+    return null
+  }
+  for (const prop of props.values()) {
+    return prop.key
+  }
+  return null
+}
+
+function keyValueSpace(text: string, span: Span): bool {
+  const key = firstKeyOf(span)
+  return key != null && code(text, key.end) == 58 && code(text, key.end + 1) == 32
+}
+
+function compact(value: json.Value, kv: string, sep: string): string {
+  if (value != null && value.kind == "list") {
+    let parts: string[] = []
+    for (const item of value.list) {
+      parts.push(compact(item, kv, sep))
+    }
+    return `[${parts.join(sep)}]`
+  }
+  if (value != null && value.kind == "map") {
+    let parts: string[] = []
+    for (const [key, item] of value.map) {
+      parts.push(`${json.stringify(str(key))}${kv}${compact(item, kv, sep)}`)
+    }
+    return `{${parts.join(sep)}}`
+  }
+  return json.stringify(value)
+}
+
+function listText(lines: json.Value[], text: string, span: Span, spaced: bool): string {
+  if (lines.length == 0) {
+    return "[]"
+  }
+  const items = span.items ?? []
+  let quoted: string[] = []
+  for (const line of lines) {
+    quoted.push(json.stringify(line))
+  }
+  if (text.slice(span.start, span.end).includes("\n")) {
+    const closeIndent = indentBefore(text, span.end - 1)
+    const itemIndent = items.length > 0 ? indentBefore(text, items[0].start) : `${closeIndent} `
+    let rows: string[] = []
+    for (const line of quoted) {
+      rows.push(itemIndent + line)
+    }
+    return `[\n${rows.join(",\n")}\n${closeIndent}]`
+  }
+  const sep = items.length >= 2 ? text.slice(items[0].end, items[1].start) : spaced ? ", " : ","
+  return `[${quoted.join(sep)}]`
+}
+
+function cellsOf(root: Span): Span[] | null {
+  const props = root.props
+  if (props == null) {
+    return null
+  }
+  const cells = props.get("cells")
+  return cells == null ? null : cells.value.items
+}
+
+function field(cell: json.Value, key: string): json.Value | null {
+  if (cell == null || cell.kind != "map" || !cell.map.has(key)) {
+    return null
+  }
+  return cell.map.get(key)
+}
+
+function spliceReplace(text: string, root: Span, index: int, cell: json.Value): string | null fails Unparsed {
+  const items = cellsOf(root)
+  if (items == null || index >= items.length) {
+    return null
+  }
+  const span = items[index]
+  const props = span.props
+  if (props == null) {
+    return null
+  }
+  const spaced = keyValueSpace(text, span)
+  let keys = ["source", "cell_type"]
+  const kind = field(cell, "cell_type")
+  if (kind != null && kind.kind == "string" && kind.string == "code") {
+    keys.push("execution_count")
+    keys.push("outputs")
+  }
+  let edits: Edit[] = []
+  for (const key of keys) {
+    const prop = props.get(key)
+    if (prop == null || cell == null || cell.kind != "map" || !cell.map.has(key)) {
+      return null
+    }
+    const value = cell.map.get(key)
+    const old = json.parse(text.slice(prop.value.start, prop.value.end)) catch {
+      fail Unparsed { at: prop.value.start }
+    }
+    if (json.stringify(old) == json.stringify(value)) {
+      continue
+    }
+    const next = key == "source" && value != null && value.kind == "list" ? listText(value.list, text, prop.value, spaced) : json.stringify(value)
+    edits.push({ start: prop.value.start, end: prop.value.end, text: next })
+  }
+  edits.sort((a, b) => b.start - a.start)
+  let out = text
+  for (const edit of edits) {
+    out = out.slice(0, edit.start) + edit.text + out.slice(edit.end)
+  }
+  return out
+}
+
+function spliceInsert(text: string, root: Span, index: int, cell: json.Value): string | null {
+  const items = cellsOf(root)
+  if (items == null || items.length == 0 || index > items.length) {
+    return null
+  }
+  const sibling = items[math.max(0, index - 1)]
+  const siblingText = text.slice(sibling.start, sibling.end)
+  const elementIndent = indentBefore(text, sibling.start)
+  const spaced = keyValueSpace(text, sibling)
+  let serialized = ""
+  if (siblingText.includes("\n")) {
+    const key = firstKeyOf(sibling)
+    const propIndent = key != null ? indentBefore(text, key.start) : `${elementIndent} `
+    const unit = propIndent.startsWith(elementIndent) && propIndent.length > elementIndent.length ? propIndent.slice(elementIndent.length) : " "
+    let lines: string[] = []
+    let k = 0
+    for (const line of slowOperations.jsonStringifyIndented(cell, unit).split("\n")) {
+      lines.push(k == 0 ? line : elementIndent + line)
+      k += 1
+    }
+    serialized = lines.join("\n")
+  } else {
+    serialized = compact(cell, spaced ? ": " : ":", spaced ? ", " : ",")
+  }
+  const glue = items.length >= 2 ? text.slice(items[0].end, items[1].start) : siblingText.includes("\n") || elementIndent != "" ? `,\n${elementIndent}` : spaced ? ", " : ","
+  if (index == 0) {
+    return text.slice(0, sibling.start) + serialized + glue + text.slice(sibling.start)
+  }
+  return text.slice(0, sibling.end) + glue + serialized + text.slice(sibling.end)
+}
+
+function spliceDelete(text: string, root: Span, index: int): string | null {
+  const props = root.props
+  if (props == null) {
+    return null
+  }
+  const cells = props.get("cells")
+  if (cells == null) {
+    return null
+  }
+  const items = cells.value.items
+  if (items == null || index >= items.length) {
+    return null
+  }
+  const array = cells.value
+  if (items.length == 1) {
+    return text.slice(0, array.start + 1) + text.slice(array.end - 1)
+  }
+  if (index == 0) {
+    return text.slice(0, items[0].start) + text.slice(items[1].start)
+  }
+  return text.slice(0, items[index - 1].end) + text.slice(items[index].end)
+}
+
+function cellAt(notebook: json.Value, index: int): json.Value | null {
+  const cells = field(notebook, "cells")
+  if (cells == null || cells.kind != "list" || index < 0 || index >= cells.list.length) {
+    return null
+  }
+  return cells.list[index]
+}
+
+function spliced(original: string, notebook: json.Value, plan: NotebookEditPlan): string | null {
+  try {
+    const root = spanAt(original, skipWs(original, 0))
+    if (root.props == null) {
+      return null
+    }
+    if (plan.mode == "delete") {
+      return spliceDelete(original, root, plan.index)
+    }
+    const cell = cellAt(notebook, plan.index)
+    if (cell == null) {
+      return null
+    }
+    return plan.mode == "replace" ? spliceReplace(original, root, plan.index, cell) : spliceInsert(original, root, plan.index, cell)
+  } catch (e: Unparsed) {
+    return null
+  }
+}
+
+function jsSpace(text: string, at: int): bool {
+  const c = text.charCodeAt(at)
+  return c == 32 || (c >= 9 && c <= 13) || (c >= 128 && editMatching.unicodeSpace(utf8.point(text, at)))
+}
+
+function wholeText(notebook: json.Value, original: string): string {
+  let i = original.startsWith("\u{feff}") ? 3 : 0
+  while (i < original.length && jsSpace(original, i)) {
+    i = utf8.next(original, i)
+  }
+  let unit = " "
+  if (code(original, i) == 123) {
+    if (code(original, i + 1) == 10) {
+      let j = i + 2
+      while (code(original, j) == 32 || code(original, j) == 9) {
+        j += 1
+      }
+      const ws = original.slice(i + 2, j)
+      unit = ws == "" ? " " : ws.includes("\t") ? "\t" : repeat(" ", math.min(ws.length, 10)).join("")
+    } else {
+      unit = ""
+    }
+  }
+  const body = slowOperations.jsonStringifyIndented(notebook, unit)
+  return original.endsWith("\n") ? `${body}\n` : body
+}
+
+function notebookTextAfterEdit(original: string, notebook: json.Value, plan: NotebookEditPlan): string {
+  const candidate = spliced(original, notebook, plan)
+  if (candidate != null && parsesTo(candidate, notebook)) {
+    return candidate
+  }
+  return wholeText(notebook, original)
+}
+
+function parsesTo(text: string, notebook: json.Value): bool {
+  const parsed = json.parse(text) catch {
+    return false
+  }
+  return json.stringify(parsed) == json.stringify(notebook)
+}

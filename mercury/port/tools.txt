@@ -182,3 +182,10 @@ src/tools/engines/web-search/htmlText.ts -> mercury/tools/engines/web-search/htm
 src/tools/engines/web-search/searchPacing.ts -> mercury/tools/engines/web-search/searchPacing.qk (coolDownWindowMs; engines grows the rest)
 src/tools/web-fetch/webUserAgent.ts -> mercury/tools/web-fetch/webUserAgent.qk
 src/tools/kit/toolErrorReason.ts -> mercury/screen/tool-views/kit/toolErrorReason.qk
+src/tools/notebook-edit/NotebookEditTool.ts -> mercury/tools/notebook-edit/NotebookEditTool.qk
+src/tools/notebook-edit/prompt.ts -> mercury/tools/notebook-edit/NotebookEditTool.qk (folded)
+src/tools/notebook-edit/constants.ts -> mercury/tools/notebook-edit/NotebookEditTool.qk (folded)
+src/tools/notebook-edit/call.ts -> mercury/tools/notebook-edit/notebookEditCall.qk
+src/tools/notebook-edit/notebookText.ts -> mercury/tools/notebook-edit/notebookText.qk
+src/tools/kit/meta/notebookEdit.ts -> mercury/tools/kit/meta/metaNotebookEdit.qk
+src/tools/kit/names/notebookEdit.ts -> mercury/tools/kit/names/namesNotebookEdit.qk
