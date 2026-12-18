@@ -177,26 +177,6 @@ function mcpVariableCarriesCode(name: string): bool {
   return true
 }
 
-function sortKeysDeep(value: json.Value): json.Value {
-  if (value != null && value.kind == "list") {
-    let out: json.Value[] = []
-    for (const item of value.list) {
-      out.push(sortKeysDeep(item))
-    }
-    return { kind: "list", list: out }
-  }
-  if (value != null && value.kind == "map") {
-    let keys = value.map.keys()
-    keys.sort()
-    let out: Map<string, json.Value> = new Map()
-    for (const key of keys) {
-      out.set(key, sortKeysDeep(value.map.get(key)))
-    }
-    return { kind: "map", map: out }
-  }
-  return value
-}
-
 function text(value: string): json.Value {
   return { kind: "string", string: value }
 }
@@ -250,7 +230,7 @@ function projectMcpServerDefinitionDigest(config: mcpServerRecords.ServerConfig)
   if (transport == "stdio") {
     definition.set("cwd", text(filesCwd.getOriginalCwd()))
   }
-  return hash.sha256Hex(json.stringify(sortKeysDeep({ kind: "map", map: definition }))).slice(0, 16)
+  return hash.sha256Hex(json.stringify(hash.sortKeysDeep({ kind: "map", map: definition }))).slice(0, 16)
 }
 
 function approvalEntryParts(entry: string): string[] {

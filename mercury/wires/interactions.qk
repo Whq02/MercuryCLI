@@ -3,13 +3,30 @@ type Step = { kind: string, id: string, name: string, seal: string, pieces: stri
 type Stream = { steps: Step[], status: string, done: bool, usage: dialog.Usage, fault: dialog.Fault | null }
 
 function body(r: dialog.Request): string {
+  const native = (r.deferral ?? "") == "gemini-native"
+  let deferredNames: string[] = []
+  for (const tool of r.tools) {
+    if (native && tool.deferred == true) {
+      deferredNames.push(tool.name)
+    }
+  }
   let out: string[] = ["{\"model\":"]
   json.quote(r.model, out)
   out.push(",\"input\":[")
   let names: Map<string, string> = new Map()
   let gap = ""
+  let open = ""
+  const note = native ? foldReloadNote(r.foldReloadNames ?? [], deferredNames) : null
+  if (note != null) {
+    enter(out, open, gap, "user_input")
+    out.push("{\"type\":\"text\",\"text\":")
+    json.quote(note, out)
+    out.push("}")
+  }
+  const chat = r.chatSystem
+  let reminder = chat == null || chat.sessionAs != "reminder" ? "" : chat.session
   for (const turn of r.history) {
-    let open = false
+    const own = turn.role == "assistant" ? "model_output" : "user_input"
     let shadow = ""
     for (const part of turn.parts) {
       const shadowed = shadow
@@ -17,14 +34,24 @@ function body(r: dialog.Request): string {
       switch (part.kind) {
         case "text":
           if (part.text != "") {
-            enter(out, open, gap, turn.role)
+            enter(out, open, gap, own)
             out.push("{\"type\":\"text\",\"text\":")
-            json.quote(part.text, out)
+            json.quote(own == "user_input" && reminder != "" ? `${reminder}\n\n${part.text}` : part.text, out)
             out.push("}")
+            if (own == "user_input") {
+              reminder = ""
+            }
           }
         case "image":
-          enter(out, open, gap, turn.role)
-          out.push("{\"type\":\"image\",\"mime_type\":")
+          enter(out, open, gap, "user_input")
+          out.push(part.media.startsWith("image/") ? "{\"type\":\"image\",\"mime_type\":" : "{\"type\":\"document\",\"mime_type\":")
+          json.quote(part.media, out)
+          out.push(",\"data\":")
+          json.quote(part.data, out)
+          out.push("}")
+        case "document":
+          enter(out, open, gap, "user_input")
+          out.push("{\"type\":\"document\",\"mime_type\":")
           json.quote(part.media, out)
           out.push(",\"data\":")
           json.quote(part.data, out)
@@ -37,7 +64,7 @@ function body(r: dialog.Request): string {
           names.set(part.id, part.name)
           if (shadowed == "" || shadowed != part.id) {
             place(out, open, gap)
-            call(part.id, part.name, part.text, "", out)
+            call(part.id, part.name, geminiImplicitCache.geminiInteractionsReplayArguments(r.model, part.text), geminiCodec.GEMINI_SKIP_SIGNATURE_VALIDATION, out)
           }
         case "result":
           place(out, open, gap)
@@ -53,55 +80,111 @@ function body(r: dialog.Request): string {
           out.push(part.failed ? ",\"is_error\":true}" : "}")
       }
     }
-    if (open) {
-      out.push("]}")
-    }
+  }
+  if (open != "") {
+    out.push("]}")
   }
   out.push("],\"stream\":true,\"store\":false")
-  if (dialog.instructions(r) != "") {
+  const system = chat == null ? dialog.instructions(r) : chat.system
+  if (system != "") {
     out.push(",\"system_instruction\":")
-    json.quote(dialog.instructions(r), out)
+    json.quote(system, out)
   }
-  for (let i = 0; i < r.tools.length; i += 1) {
-    out.push(i == 0 ? ",\"tools\":[{\"type\":\"function\",\"name\":" : ",{\"type\":\"function\",\"name\":")
-    json.quote(r.tools[i].name, out)
-    out.push(",\"description\":")
-    json.quote(r.tools[i].description, out)
-    out.push(",\"parameters\":")
-    out.push(r.tools[i].schema)
-    out.push(i + 1 == r.tools.length ? "}]" : "}")
+  if (r.tools.length > 0) {
+    let tools: string[] = []
+    if (native) {
+      tools.push("{\"type\":\"tool_search\"}")
+      for (const name of [...deferredNames].sorted()) {
+        const tool = r.tools.find(each => each.name == name)
+        if (tool != null) {
+          const hint = searchHint(tool.searchHint ?? "")
+          tools.push(`${declared(tool)},"defer_loading":true${hint == "" ? "" : `,"short_description":${json.stringify(hint)}`}}`)
+        }
+      }
+    }
+    for (const tool of r.tools) {
+      if (!deferredNames.includes(tool.name)) {
+        tools.push(`${declared(tool)}}`)
+      }
+    }
+    out.push(`,"tools":[${tools.join(",")}]`)
+  }
+  let config: string[] = []
+  if (r.maxOutput > 0) {
+    config.push(`"max_output_tokens":${r.maxOutput}`)
+  }
+  if (r.effort != "") {
+    config.push(`"thinking_level":${json.stringify(r.effort)}`)
+  }
+  if (wirecore.text(wirecore.parse(r.extra ?? ""), "thinking_summaries") == "auto") {
+    config.push("\"thinking_summaries\":\"auto\"")
   }
   const forced = r.toolChoiceWire ?? ""
   if (forced != "" && r.tools.length > 0) {
-    out.push(`,"tool_choice":${forced}`)
+    config.push(`"tool_choice":${forced}`)
   }
-  out.push(",\"generation_config\":{\"thinking_summaries\":\"auto\"")
-  if (r.maxOutput > 0) {
-    out.push(`,"max_output_tokens":${r.maxOutput}`)
-  }
-  if (r.effort != "") {
-    out.push(",\"thinking_level\":")
-    json.quote(r.effort, out)
-  }
-  out.push("}}")
+  out.push(`,"generation_config":{${config.join(",")}}}`)
   return out.join("")
 }
 
-function enter(mut out: string[], mut open: bool, mut gap: string, role: string) {
-  if (open) {
-    out.push(",")
-  } else {
-    out.push(gap)
-    out.push(role == "assistant" ? "{\"type\":\"model_output\",\"content\":[" : "{\"type\":\"user_input\",\"content\":[")
-    gap = ","
-    open = true
-  }
+function declared(tool: dialog.Tool): string {
+  const parameters = geminiCodec.codeAssistSchema(wirecore.parse(tool.schema == "" ? "{}" : tool.schema), geminiCodec.GEMINI_SCHEMA_GRAMMAR)
+  return `{"type":"function","name":${json.stringify(tool.name)}${tool.description == "" ? "" : `,"description":${json.stringify(tool.description)}`},"parameters":${json.stringify(parameters)}`
 }
 
-function place(mut out: string[], mut open: bool, mut gap: string) {
-  if (open) {
+function searchHint(text: string): string {
+  let words: string[] = []
+  let word = ""
+  for (const c of text.split("")) {
+    if (c == " " || c == "\n" || c == "\t" || c == "\r" || c == "\f" || c == "\v") {
+      if (word != "") {
+        words.push(word)
+      }
+      word = ""
+    } else {
+      word += c
+    }
+  }
+  if (word != "") {
+    words.push(word)
+  }
+  return words.join(" ")
+}
+
+function foldReloadNote(reloaded: string[], deferredNames: string[]): string | null {
+  if (deferredNames.length == 0 || reloaded.length == 0) {
+    return null
+  }
+  let names: string[] = []
+  for (const name of reloaded) {
+    if (deferredNames.includes(name) && !names.includes(name)) {
+      names.push(name)
+    }
+  }
+  if (names.length == 0) {
+    return null
+  }
+  return `Tools loaded before the fold (${names.sorted().join(", ")}) are deferred again after compaction; search for each before calling it.`
+}
+
+function enter(mut out: string[], mut open: string, mut gap: string, kind: string) {
+  if (open == kind) {
+    out.push(",")
+    return
+  }
+  if (open != "") {
     out.push("]}")
-    open = false
+  }
+  out.push(gap)
+  out.push(`{"type":"${kind}","content":[`)
+  gap = ","
+  open = kind
+}
+
+function place(mut out: string[], mut open: string, mut gap: string) {
+  if (open != "") {
+    out.push("]}")
+    open = ""
   }
   out.push(gap)
   gap = ","
@@ -282,11 +365,9 @@ function finish(state: Stream): dialog.Reply {
     } else if (sound && step.kind == "thought" && (step.seal != "" || whole != "")) {
       reply.parts.push(dialog.thinking("", thought(step)))
     } else if (sound && step.kind == "function_call" && state.status == "requires_action") {
-      if (step.seal != "") {
-        let replay: string[] = []
-        call(step.id, step.name, whole, step.seal, replay)
-        reply.parts.push(dialog.thinking(step.id, replay.join("")))
-      }
+      let replay: string[] = []
+      call(step.id, step.name, object(whole), step.seal, replay)
+      reply.parts.push(dialog.thinking(step.id, replay.join("")))
       reply.parts.push(dialog.call(step.id, step.name, object(whole)))
     }
   }
@@ -295,12 +376,12 @@ function finish(state: Stream): dialog.Reply {
 
 function thought(step: Step): string {
   let out: string[] = ["{\"type\":\"thought\""]
-  sign(step.seal, out)
   for (let i = 0; i < step.pieces.length; i += 1) {
     out.push(i == 0 ? ",\"summary\":[{\"type\":\"text\",\"text\":" : ",{\"type\":\"text\",\"text\":")
     json.quote(step.pieces[i], out)
     out.push(i + 1 == step.pieces.length ? "}]" : "}")
   }
+  sign(step.seal, out)
   out.push("}")
   return out.join("")
 }

@@ -611,3 +611,5 @@ src/models/sign-in/signInCopy.ts -> mercury/models/sign-in/signInCopy.qk
 src/models/sign-in/oauth-shapes/scopes.ts -> mercury/models/sign-in/oauth-shapes/oauthShapesScopes.qk
 src/models/sign-in/oauth-shapes/types.ts -> mercury/models/sign-in/oauth-shapes/oauthShapesTypes.qk
 src/models/sign-in/oauth/auth-code-listener.ts -> mercury/models/sign-in/oauth/authCodeListener.qk
+src/models/roads/gemini/geminiImplicitCache.ts -> mercury/models/roads/gemini/geminiImplicitCache.qk
+src/models/roads/gemini/geminiInteractionsCodec.ts -> mercury/wires/interactions.qk (the request: one user step for the rows between model steps, the session reminder in the first user text, tool_search with the deferred tools sorted and marked, codeAssistSchema parameters, the fold's reload note, tool_choice and the thinking level in generation_config, a call from another model under the skip signature; result media nested into function_result waits)
