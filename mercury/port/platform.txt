@@ -235,3 +235,4 @@ src/platform/git-graph/plan.ts -> mercury/platform/git-graph/gitPlan.qk
 src/platform/git-graph/conflictRegions.ts -> mercury/platform/git-graph/conflictRegions.qk
 src/platform/verification/checkCoverage.ts -> mercury/platform/verification/checkCoverage.qk
 src/platform/storage/projectHomeStores.ts -> mercury/platform/storage/projectHomeStores.qk
+src/platform/profiles/profiles.ts -> mercury/platform/profiles/profiles.qk (list and rename; a new profile and removal wait: a profile home pinned by its own command (settings.home() honouring the config dir) and that command written beside quicksilver on the PATH)

@@ -1,0 +1,292 @@
+const PROFILE_NAME_MAX = 24
+
+const TICK = 80
+
+const IDLE = 500
+
+const HELD = 30
+
+const PASTE = 1048576
+
+type Face = { kind: "list" | "rename" | "remove", profile: profiles.ProfileRow | null, name: string }
+
+type Said = { where: "status" | "pane", text: string }
+
+type Profiles = {
+  core: splashCore.Core,
+  read: profiles.Listed,
+  sel: int,
+  face: Face,
+  said: Said | null,
+  saidId: int,
+  hover: int,
+  entryAt: Map<int, int>,
+  began: int,
+  motion: bool,
+  info: int,
+  mainModel: string,
+  reader: keys.Reader,
+  previous: compositor.Frame,
+  fed: int,
+  depth: style.Depth,
+  ground: style.Style,
+  done: bool
+}
+
+function removable(profile: profiles.ProfileRow): bool {
+  return profile.id != 1 && !profile.current
+}
+
+function commandWords(profile: profiles.ProfileRow): string {
+  const command = profile.command
+  return command == null ? "its command is missing" : `${profile.offPath ?? command} starts it`
+}
+
+function startWords(profile: profiles.ProfileRow): string {
+  if (!profile.current) {
+    return commandWords(profile)
+  }
+  return profile.unlisted ? "this session runs in it; it is not in the list: n puts it back" : "this session runs in it"
+}
+
+function askingOf(face: Face): string | null {
+  const profile = face.profile
+  if (face.kind == "rename") {
+    return `name: ${face.name}\u{258c} \u{21b5} \u{b7} esc`
+  }
+  return face.kind == "remove" && profile != null ? `remove ${profile.name}? y \u{21b5} \u{b7} n esc` : null
+}
+
+function detailLinesOf(face: Face, selected: profiles.ProfileRow | null, said: Said | null): string[] {
+  const profile = face.profile
+  if (face.kind == "rename") {
+    return [`name: ${face.name}\u{258c}`, "", "an empty name puts the default back"]
+  }
+  if (face.kind == "remove" && profile != null) {
+    return [`remove ${profile.name}?`, "", "its command is removed,", `its folder and logins stay at ${profile.home}`]
+  }
+  if (said != null && said.where == "pane") {
+    return said.text.split("\n")
+  }
+  return selected == null ? [] : [selected.home, "", startWords(selected)]
+}
+
+function listed(p: Profiles): profiles.ProfileRow[] {
+  return p.read.ok ? p.read.profiles : []
+}
+
+function selectedOf(p: Profiles): profiles.ProfileRow | null {
+  const rows = listed(p)
+  return p.sel >= 0 && p.sel < rows.length ? rows[p.sel] : null
+}
+
+function asks(face: Face): bool uses screen {
+  return splashCore.bootMenuAsks(screen.columns(), screen.rows(), askingOf(face) ?? "")
+}
+
+function settle(mut p: Profiles, next: Said | null) uses files, shell, clock, random {
+  p.face = { kind: "list", profile: null, name: "" }
+  p.said = next
+  p.saidId = selectedOf(p)?.id ?? -1
+  p.read = profiles.listProfiles()
+  p.sel = max(0, min(listed(p).length - 1, p.sel))
+}
+
+function open(mut p: Profiles, next: Face) uses screen {
+  if (!asks(next)) {
+    return
+  }
+  p.said = null
+  p.face = next
+}
+
+function press(mut p: Profiles, key: keys.Key) uses files, shell, screen, clock, random {
+  const face = p.face
+  const profile = face.profile
+  if (face.kind == "rename" && profile != null) {
+    if (key.name == "escape") {
+      p.face = { kind: "list", profile: null, name: "" }
+      return
+    }
+    if (!asks(face)) {
+      return
+    }
+    if (key.name == "enter") {
+      const refused = profiles.renameProfile(profile.id, face.name)
+      settle(p, refused == "" ? null : { where: "pane", text: refused })
+      return
+    }
+    const name = typedName.typedName(face.name, key, PROFILE_NAME_MAX)
+    if (name != null && asks({ ...face, name })) {
+      p.face = { ...face, name }
+    }
+    return
+  }
+  if (face.kind == "remove" && profile != null) {
+    const plain = key.name == "text" && !key.ctrl && !key.alt
+    if (key.name == "escape" || (plain && key.text == "n")) {
+      p.face = { kind: "list", profile: null, name: "" }
+    } else if (asks(face) && ((plain && key.text == "y") || key.name == "enter")) {
+      settle(p, { where: "pane", text: profiles.removeProfile() })
+    }
+    return
+  }
+  const rows = listed(p)
+  const selected = selectedOf(p)
+  const mouse = key.mouse
+  if (mouse != null) {
+    const index = p.entryAt.get(mouse.row)
+    p.hover = index ?? -1
+    if (mouse.action == "press" && mouse.button == "left" && index != null) {
+      p.sel = index
+    }
+    return
+  }
+  const action = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (action == "cancel") {
+    p.done = true
+    return
+  }
+  if (action != null && action != "activate") {
+    const target = navSemantics.applyNavMotion(action, p.sel, rows.length, 1, rows.length)
+    if (target != null) {
+      p.sel = target
+    }
+    return
+  }
+  if (!p.read.ok) {
+    return
+  }
+  const plain = key.name == "text" && !key.ctrl && !key.alt
+  if (plain && key.text == "n" && !splashCore.bootMenuMicro(screen.columns(), screen.rows())) {
+    settle(p, { where: "pane", text: profiles.createProfile() })
+  } else if (plain && key.text == "r" && selected != null) {
+    open(p, { kind: "rename", profile: selected, name: "" })
+  } else if ((key.name == "backspace" || key.name == "delete") && selected != null && removable(selected) && asks({ kind: "remove", profile: selected, name: "" })) {
+    open(p, { kind: "remove", profile: selected, name: "" })
+  }
+}
+
+function menuOf(p: Profiles, columns: int, rows: int, glow: splashCore.Phase | null): splashCore.BootMenuData uses files, shell {
+  const read = p.read
+  const all = listed(p)
+  const selected = selectedOf(p)
+  const said = p.said
+  const face = p.face
+  let entries: splashCore.BootMenuEntry[] = []
+  for (const profile of all) {
+    entries.push({ label: `${profile.id} \u{b7} ${profile.name}`, detailLabel: null, group: "profiles", groupTitle: null, summary: startWords(profile), valueLabel: [profile.command ?? "\u{2014}", ...(profile.current ? ["this one"] : [])].join(" \u{b7} "), valueIsDefault: !profile.current, pinnedVal: null, detail: null, detailExtra: [], inert: false, warn: null })
+  }
+  const status = said != null && said.where == "status" ? said.text : null
+  const canRemove = selected != null && removable(selected)
+  return {
+    entries,
+    selIdx: p.sel,
+    summaryProfile: "",
+    summaryHarness: "",
+    environment: bootEnvironment.bootEnvironment(p.mainModel, processState.getOriginalCwd(), ""),
+    statusRight: !read.ok ? "the profiles cannot be listed" : status ?? `${all.length} profile${all.length == 1 ? "" : "s"}`,
+    legend: !read.ok ? "esc back" : face.kind == "rename" ? "type a name \u{b7} \u{21b5} save \u{b7} esc cancel" : face.kind == "remove" ? "y / \u{21b5} remove \u{b7} n / esc cancel" : `\u{2191}\u{2193} move \u{b7} n new \u{b7} r rename${canRemove ? " \u{b7} \u{232b} remove" : ""} \u{b7} esc back`,
+    legendClassic: null,
+    legendMicro: read.ok ? `\u{2191}\u{2193} \u{b7} r rename${canRemove && selected != null && splashCore.bootMenuAsks(columns, rows, askingOf({ kind: "remove", profile: selected, name: "" }) ?? "") ? " \u{b7} \u{232b} remove" : ""} \u{b7} esc back` : "esc back",
+    asking: askingOf(face),
+    detailOverride: read.ok ? detailLinesOf(face, selected, said) : [read.reason],
+    detailOverrideConfirms: !read.ok || face.kind != "list" || (said != null && said.where == "pane"),
+    detailOverrideWhole: null,
+    detailOverrideOverList: false,
+    glowWord: glow,
+    title: "profiles",
+    fitLabels: false,
+    summaryRows: all.filter(profile => profile.current).map(profile => ({ key: "This one", value: profile.name, tone: "" })),
+    noticeLine: status,
+    moreHint: null,
+    search: null,
+    pointer: null,
+    steadyLeft: false
+  }
+}
+
+function paint(mut p: Profiles, now: int) uses files, shell, screen {
+  const columns = screen.columns()
+  const rows = screen.rows()
+  if (columns < 1 || rows < 1) {
+    return
+  }
+  const glow = p.motion ? splashCore.glowPhaseAt(now - p.began, splashCore.WORD_W) : null
+  const menu = splashCore.composeBootMenu(p.core, columns, rows, menuOf(p, columns, rows, glow))
+  const placed = splashCore.placeBlock(menu.lines, rows)
+  let entryAt: Map<int, int> = new Map()
+  for (const e of menu.entryLines) {
+    entryAt.set(e.line + placed.top, e.entry)
+  }
+  p.entryAt = entryAt
+  let lines: string[] = []
+  for (let i = 0; i < rows; i += 1) {
+    const line = i < placed.placed.length ? placed.placed[i] : ""
+    const entry = entryAt.get(i)
+    const all = listed(p)
+    const hover = entry != null && entry == p.hover && entry != p.sel && entry < all.length
+    lines.push(hover && entry != null ? BootSettingsScreen.settingsRowLine(p.core, line, `${all[entry].id} \u{b7} ${all[entry].name}`, true, p.info) : line)
+  }
+  const next = compositor.frame(lines, columns, rows, -1, 0, p.ground, p.depth)
+  const changed = compositor.draw(p.previous, next)
+  if (changed != "") {
+    screen.write(changed)
+  }
+  p.previous = next
+}
+
+function BootProfilesScreen(core: splashCore.Core, motion: bool) uses files, shell, screen, clock, random, secrets {
+  const now = clock.now()
+  const tokens = useMercuryTokens.tokens()
+  const depth = compositor.depth()
+  let p: Profiles = {
+    core,
+    read: profiles.listProfiles(),
+    sel: 0,
+    face: { kind: "list", profile: null, name: "" },
+    said: null,
+    saidId: -1,
+    hover: -1,
+    entryAt: new Map(),
+    began: now,
+    motion,
+    info: tokens.info,
+    mainModel: engineModel.getEngineModel(),
+    reader: keys.start(PASTE),
+    previous: compositor.start(),
+    fed: now,
+    depth,
+    ground: mercuryTokens.estateGroundBg(tokens, depth),
+    done: false
+  }
+  paint(p, clock.now())
+  while (!p.done) {
+    const shimmering = p.motion && !splashCore.glowSettled(clock.now() - p.began)
+    const bytes = screen.keys(p.reader.pending != "" ? HELD : shimmering ? TICK : IDLE)
+    if (bytes == null) {
+      break
+    }
+    let reader = p.reader
+    let found: keys.Key[] = []
+    if (bytes != "") {
+      found = keys.feed(reader, bytes)
+      p.fed = clock.now()
+    } else if (clock.now() - p.fed >= HELD) {
+      found = keys.flush(reader)
+    }
+    p.reader = reader
+    for (const key of found) {
+      press(p, key)
+      if (p.said != null && p.saidId != (selectedOf(p)?.id ?? -1)) {
+        p.said = null
+      }
+      if (p.done) {
+        break
+      }
+    }
+    if (!p.done) {
+      paint(p, clock.now())
+    }
+  }
+}

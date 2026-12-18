@@ -627,3 +627,5 @@ src/screen/agents/useAgentsChange.ts -> mercury/screen/agents/useAgentsChange.qk
 src/screen/agents/studio/AgentStudio.tsx -> mercury/screen/agents/studio/AgentStudio.qk
 src/screen/agents/studio/agentStudioParts.tsx -> mercury/screen/agents/studio/agentStudioParts.qk (keys folded into AgentStudio.qk)
 src/screen/agents/studio/studioData.ts -> mercury/screen/agents/studio/studioData.qk
+src/screen/boot-face/BootProfilesScreen.tsx -> mercury/screen/boot-face/BootProfilesScreen.qk (copying skills into a new profile waits with createProfile)
+src/screen/boot-face/typedName.ts -> mercury/screen/boot-face/typedName.qk
