@@ -1,0 +1,77 @@
+type BootAttemptResidue = { count: int, lastTs: int }
+
+type BootAttemptsFile = { version?: int, attempts?: (int | string | bool | null | json.Value[] | Map<string, json.Value>)[] }
+
+function bootAttemptsPath(home: string): string uses files {
+  return paths.join(filesPath.style(), home, "boot-attempts.json")
+}
+
+function recorded(home: string): int[] uses files {
+  const raw = files.read(bootAttemptsPath(home)) catch {
+    return []
+  }
+  const o = json.parse<BootAttemptsFile>(raw) catch {
+    return []
+  }
+  const attempts = o.attempts
+  if (o.version != 1 || attempts == null) {
+    return []
+  }
+  let ts: int[] = []
+  for (const t of attempts) {
+    if (typeof t == "number") {
+      ts.push(t)
+    }
+  }
+  return ts
+}
+
+function readBootAttemptResidue(): BootAttemptResidue | null uses files, shell {
+  const home = settings.home()
+  if (home == null) {
+    return null
+  }
+  const ts = recorded(home)
+  if (ts.length == 0) {
+    return null
+  }
+  return { count: ts.length, lastTs: Math.max(...ts) }
+}
+
+function stampBootAttempt() uses files, shell, clock {
+  const home = settings.home()
+  if (home == null) {
+    return
+  }
+  let attempts = recorded(home)
+  attempts.push(clock.now())
+  if (attempts.length > 20) {
+    attempts = attempts.slice(attempts.length - 20, attempts.length)
+  }
+  files.write(bootAttemptsPath(home), `${json.stringify({ version: 1, attempts })}\n`) catch {
+    return
+  }
+}
+
+function clearBootAttempts() uses files, shell, clock, random, screen {
+  const home = settings.home()
+  if (home == null) {
+    return
+  }
+  const p = bootAttemptsPath(home)
+  try {
+    files.remove(p)
+  } catch (e: files.NotFound) {
+    return
+  } catch (rmError) {
+    files.write(p, `${json.stringify({ version: 1, attempts: [] })}\n`) catch (writeError) {
+      debugLog.logForDebugging(`[boot-beacon] could not clear ${p}: rm=${rmError} write=${writeError}`, "warn")
+    }
+  }
+}
+
+function formatBootResidueWarning(residue: BootAttemptResidue): string {
+  const when = dates.format(residue.lastTs) ?? `${residue.lastTs}`
+  const name = product.binaryName()
+  return `${residue.count} interactive boot attempt(s) reached the enter screen but no session completed startup (last ${when}). If \`${name}\` seems stuck on the launch screen, the installed version may be unbootable \u{2014} \`${name} update --rollback\` returns to the previous version.`
+}

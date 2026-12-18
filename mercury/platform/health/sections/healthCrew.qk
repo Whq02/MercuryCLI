@@ -12,7 +12,7 @@ function crewChecks(): healthReport.CheckSpec[] {
     healthReport.waitsFor("daemon", "Scheduler daemon", "daemon/control/controlSocket.ts"),
     healthReport.waitsFor("mercury-processes", "Mercury processes", "commands/verbs/healthProcesses.ts"),
     healthReport.waitsFor("history", "Prompt history appends", "sessions/promptHistory.ts"),
-    healthReport.waitsFor("boot-beacon", "Boots complete", "platform/substrate/bootBeacon.ts"),
+    { id: "boot-beacon", label: "Boots complete", run: () => bootBeaconCheck() },
     healthReport.waitsFor("invocation-trace", "Trace appends", "platform/observability/invocationTrace.ts"),
     healthReport.waitsFor("cache-clock", "Usage metering", "platform/cache-clock/cacheClock.ts"),
     { id: "pid-lock-release", label: "Lock releases", run: () => pidLockRelease() },
@@ -25,6 +25,19 @@ function crewChecks(): healthReport.CheckSpec[] {
     { id: "file-leases", label: "File leases", run: () => fileLeases() },
     healthReport.waitsFor("spawn-switches", "Crewmates", "tools/crewmate/spawnSwitches.ts"),
   ]
+}
+
+function bootBeaconCheck(): healthReport.CheckResult uses files, shell, clock {
+  const residue = bootBeacon.readBootAttemptResidue()
+  if (residue != null && residue.count >= 3) {
+    const name = product.binaryName()
+    return {
+      status: "warn",
+      evidence: `${residue.count} enter-screen handoff(s) since the last completed boot \u{2014} latest ${healthCertCore.formatAge(clock.now() - residue.lastTs)}`,
+      fix: `\`${name} update --rollback\` returns to the previous version. Include \`${name} health --json\` when reporting.`
+    }
+  }
+  return { status: "ok", evidence: residue != null ? `${residue.count} pending attempt(s) (a boot may be in flight or was cancelled mid-handoff)` : "no pending attempts" }
 }
 
 function pidLockRelease(): healthReport.CheckResult {
