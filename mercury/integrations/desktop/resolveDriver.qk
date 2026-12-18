@@ -11,7 +11,7 @@ door function keepResolution(resolution: DesktopDriverResolution) {
   resolved = resolution
 }
 
-function resolveDesktopDriver(): DesktopDriverResolution {
+function resolveDesktopDriver(): DesktopDriverResolution uses files {
   const held = heldResolution()
   if (held != null) {
     return held

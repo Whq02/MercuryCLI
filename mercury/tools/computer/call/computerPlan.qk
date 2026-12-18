@@ -32,7 +32,7 @@ const UNSCROLLED = "the pane has no scroll action and the wheel moved nothing"
 const SCROLL_TAIL = " \u{2014} scroll it into view first"
 const EDGE_REACH_PT = 2.0
 
-function backFromOwnTerminal(driver: desktopDriver.DesktopDriver, judged: desktopSession.DesktopJudgedApp, front: desktopDriver.DesktopApplication): desktopDriver.DesktopApplication | null uses files, shell, clock, screen {
+function backFromOwnTerminal(driver: desktopDriver.DesktopDriver, judged: desktopSession.DesktopJudgedApp, front: desktopDriver.DesktopApplication): desktopDriver.DesktopApplication | null uses files, shell, clock, screen, random {
   const find = driver.findApplication
   const activate = driver.activateApplication
   if (find == null || activate == null) {
@@ -54,7 +54,7 @@ function backFromOwnTerminal(driver: desktopDriver.DesktopDriver, judged: deskto
   return after.state == "ok" && after.value.identity == judged.identity ? after.value : null
 }
 
-function frontAfterCard(driver: desktopDriver.DesktopDriver, checked: desktopSession.DesktopCheckedAct | null, front: desktopDriver.DesktopApplication): FrontBack | null uses files, shell, clock, screen {
+function frontAfterCard(driver: desktopDriver.DesktopDriver, checked: desktopSession.DesktopCheckedAct | null, front: desktopDriver.DesktopApplication): FrontBack | null uses files, shell, clock, screen, random {
   if (checked == null || !checked.asked || checked.app.identity == front.identity) {
     return null
   }
@@ -504,7 +504,7 @@ function switchChordWords(): string uses files {
   return `${chord.modifiers.map(modifier => modifier == "super" ? "cmd" : `${modifier}`).join("+")}+${chord.key}`
 }
 
-function ownTerminalRefusal(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, front: desktopDriver.DesktopApplication, plan: ActPlan): string | null uses files, shell, clock, screen {
+function ownTerminalRefusal(driver: desktopDriver.DesktopDriver, input: computerSchema.ComputerInput, front: desktopDriver.DesktopApplication, plan: ActPlan): string | null uses files, shell, clock, screen, random {
   const own = driver.ownTerminalApplication(front)
   const action = input.action
   if (own.state != "ok" || own.value == null) {
