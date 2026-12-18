@@ -1,6 +1,5 @@
 const SLOW_BOOT_FIRST_MARK_MS = 10000
-const READ_GLANCE = 1
-const PUMP_NAP_MOST = 20
+const WRITER_NAP = 2
 
 type RunnerHooks = {
   onRow: ((short: string, row: json.Value) => void uses files, shell, screen, network, clock, random, secrets),
@@ -14,7 +13,9 @@ type RunnerHooks = {
   log: ((short: string, line: string) => void uses files, shell, screen, network, clock, random, secrets),
 }
 
-type Connection = { short: string, peer: int, child: int, startedAt: int, initialized: json.Value, initState: "waiting" | "done" | "failed", loaded: "unknown" | "waiting" | "yes" | "no", loadStartedAt: int, exited: int, closed: bool }
+type BootMark = { since: int, wait: string, marks: int }
+
+type Connection = { short: string, peer: int, child: int, startedAt: int, initialized: json.Value, initState: "waiting" | "done" | "failed", loaded: "unknown" | "waiting" | "yes" | "no", loadStartedAt: int, exited: int, closed: bool, mark: BootMark | null }
 
 type QueueAck = { accepted: bool, reason: string, pending: bool }
 
@@ -64,36 +65,67 @@ door function forget(short: string) {
   connections.delete(short)
 }
 
-function slowBootLine(elapsedMs: int, wait: string): string {
-  return `the runner has not ${wait} after ${elapsedMs / 1000} s — waiting while it lives`
+door function markBoot(short: string, since: int, wait: string) {
+  const found = connections.get(short)
+  if (found != null) {
+    let c: Connection = found
+    c.mark = { since, wait, marks: 0 }
+    connections.set(short, c)
+  }
 }
 
-function pump(short: string, p: int, child: int, hooks: RunnerHooks): int uses files, shell, screen, network, clock, random, secrets {
-  let nap = 1
-  let mark = SLOW_BOOT_FIRST_MARK_MS
-  const started = clock.now()
+door function clearBootMark(short: string) {
+  const found = connections.get(short)
+  if (found != null) {
+    let c: Connection = found
+    c.mark = null
+    connections.set(short, c)
+  }
+}
+
+door function dueMark(short: string, now: int): string | null {
+  const found = connections.get(short)
+  if (found == null || found.closed) {
+    return null
+  }
+  let c: Connection = found
+  const m = c.mark
+  if (m == null || now < m.since + slowBootMarkMs(m.marks)) {
+    return null
+  }
+  c.mark = { since: m.since, wait: m.wait, marks: m.marks + 1 }
+  connections.set(short, c)
+  return slowBootLine(now - m.since, m.wait)
+}
+
+function slowBootMarkMs(marks: int): int {
+  let ms = SLOW_BOOT_FIRST_MARK_MS
+  for (let i = 0; i < marks; i += 1) {
+    ms = ms * 2
+  }
+  return ms
+}
+
+function slowBootLine(elapsedMs: int, wait: string): string {
+  return `the runner has not ${wait} after ${(elapsedMs + 500) / 1000} s — waiting while it lives`
+}
+
+function reader(short: string, p: int, child: int, hooks: RunnerHooks): int uses files, shell, screen, network, clock, random, secrets {
   while (true) {
-    let moved = false
-    for (const line of peer.takeOut(p)) {
-      shell.write(child, `${line}\n`) catch {
-        peer.close(p, "the runner's input closed")
-        break
-      }
-      moved = true
-    }
     let seen: shell.Output = { code: -1, stdout: "", stderr: "" }
     try {
-      seen = shell.read(child, READ_GLANCE)
-    } catch (e: shell.TimedOut) {
-      seen = { code: -1, stdout: "", stderr: "" }
+      seen = shell.read(child)
+    } catch (e: shell.Closed) {
+      peer.deliver(p, peer.finish(p, "the runner's output closed"))
+      exitedAs(short, -1)
+      hooks.onExit(short, -1)
+      return -1
     }
     if (seen.stdout != "") {
       peer.deliver(p, peer.feed(p, seen.stdout))
-      moved = true
     }
     if (seen.stderr != "") {
       hooks.onStderr(short, seen.stderr)
-      moved = true
     }
     for (const line of peer.takeLog(p)) {
       hooks.log(short, line)
@@ -108,17 +140,27 @@ function pump(short: string, p: int, child: int, hooks: RunnerHooks): int uses f
       hooks.onExit(short, seen.code)
       return seen.code
     }
+  }
+  return 0
+}
+
+function writer(short: string, p: int, child: int, hooks: RunnerHooks): int uses files, shell, screen, network, clock, random, secrets {
+  while (true) {
+    for (const line of peer.takeOut(p)) {
+      shell.write(child, `${line}\n`) catch {
+        peer.close(p, "the runner's input closed")
+        return 0
+      }
+    }
     const c = connectionOf(short)
-    if (c != null && c.initState == "waiting" && clock.now() - started >= mark) {
-      hooks.log(short, slowBootLine(clock.now() - started, "answered initialize"))
-      mark = mark * 2
+    if (c == null || c.closed) {
+      return 0
     }
-    if (moved) {
-      nap = 1
-    } else {
-      clock.sleep(nap)
-      nap = nap * 2 > PUMP_NAP_MOST ? PUMP_NAP_MOST : nap * 2
+    const due = dueMark(short, clock.now())
+    if (due != null) {
+      hooks.log(short, due)
     }
+    clock.sleep(WRITER_NAP)
   }
   return 0
 }
@@ -130,22 +172,27 @@ function initialize(short: string, p: int, capabilities: wireMethods.Capabilitie
   params.set("capabilities", capabilitiesValue(capabilities))
   try {
     const result = peer.request(p, "initialize", { kind: "map", map: params }, peer.deadlineFor("initialize"))
+    clearBootMark(short)
     initializedAs(short, result, true)
   } catch (e: peer.PeerClosed) {
     hooks.log(short, `the runner did not answer initialize: ${e.method}: the peer closed (${e.reason})`)
+    clearBootMark(short)
     initializedAs(short, null, false)
   } catch (e: peer.PeerDeadline) {
     hooks.log(short, `the runner did not answer initialize: ${e.method}: no answer within ${e.deadlineMs} ms`)
+    clearBootMark(short)
     initializedAs(short, null, false)
   } catch (e: wireErrors.RpcError) {
     hooks.log(short, `the runner did not answer initialize: ${e.message}`)
+    clearBootMark(short)
     initializedAs(short, null, false)
   }
   return 0
 }
 
 door function start(short: string, p: int, child: int, capabilities: wireMethods.Capabilities, hooks: RunnerHooks): int uses files, shell, screen, network, clock, random, secrets {
-  jobs.kept(spawn pump(short, p, child, hooks))
+  jobs.kept(spawn reader(short, p, child, hooks))
+  jobs.kept(spawn writer(short, p, child, hooks))
   return jobs.kept(spawn initialize(short, p, capabilities, hooks))
 }
 
@@ -162,7 +209,7 @@ function connect(short: string, child: int, capabilities: wireMethods.Capabiliti
   if (cloudSeatAsk != null) {
     peer.onRequest(p, "cloud_seat/ask", asked => cloudSeatAsk(short, asked.params, asked.id))
   }
-  track({ short, peer: p, child, startedAt: now, initialized: null, initState: "waiting", loaded: "unknown", loadStartedAt: 0, exited: -1, closed: false })
+  track({ short, peer: p, child, startedAt: now, initialized: null, initState: "waiting", loaded: "unknown", loadStartedAt: 0, exited: -1, closed: false, mark: { since: now, wait: "answered initialize", marks: 0 } })
   start(short, p, child, capabilities, hooks)
   return p
 }
@@ -181,20 +228,37 @@ function initialized(short: string): json.Value uses clock {
   return null
 }
 
-function sessionLoaded(short: string): bool uses clock {
+function sessionLoaded(short: string, hooks: RunnerHooks): bool uses files, shell, screen, network, clock, random, secrets {
   const c = connectionOf(short)
   if (c == null) {
     return false
   }
-  loadedAs(short, "waiting", clock.now())
+  const since = clock.now()
+  loadedAs(short, "waiting", since)
+  markBoot(short, since, "loaded its claimed session")
+  let failed = ""
   try {
     peer.request(c.peer, "session/facts", { kind: "map", map: new Map() }, 120000)
-    loadedAs(short, "yes", clock.now())
-    return true
-  } catch (e: peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError) {
+  } catch (e: peer.PeerClosed) {
+    failed = `${e.method}: the peer closed (${e.reason})`
+  } catch (e: peer.PeerDeadline) {
+    failed = `${e.method}: no answer within ${e.deadlineMs} ms`
+  } catch (e: wireErrors.RpcError) {
+    failed = e.message
+  }
+  clearBootMark(short)
+  if (failed != "") {
+    hooks.log(short, `the runner did not load its claimed session: ${failed}`)
     loadedAs(short, "no", clock.now())
     return false
   }
+  loadedAs(short, "yes", clock.now())
+  return true
+}
+
+function loadMs(short: string, now: int): int {
+  const c = connectionOf(short)
+  return c == null || c.loadStartedAt == 0 ? 0 : now - c.loadStartedAt
 }
 
 function request(short: string, method: string, params: json.Value, deadlineMs: int | null): json.Value uses clock fails peer.PeerClosed | peer.PeerDeadline | wireErrors.RpcError {
