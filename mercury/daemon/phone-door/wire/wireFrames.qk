@@ -1,0 +1,23 @@
+const WIRE = 1
+
+function phoneFrame(): wireShape.Shape {
+  const chat = wireShape.field("chat", wireShape.id())
+  const op = wireShape.field("op", wireShape.text())
+  return wireShape.variants("kind", [
+    wireShape.arm("hello", [wireShape.field("wire", wireShape.count()), wireShape.field("device", wireShape.id()), wireShape.field("life", wireShape.text())]),
+    wireShape.arm("ping", [wireShape.field("n", wireShape.count())]),
+    wireShape.arm("watch", [chat, wireShape.field("after", wireShape.count()), wireShape.field("least", wireShape.maybe(wireShape.count()))]),
+    wireShape.arm("earlier", [chat, wireShape.field("before", wireShape.count()), wireShape.field("least", wireShape.count())]),
+    wireShape.arm("unwatch", []),
+    wireShape.arm("start", [op, wireShape.field("profile", wireShape.id()), wireShape.field("folder", wireShape.id()), wireShape.field("prompt", wireSession.sentPrompt())]),
+    wireShape.arm("say", [op, chat, wireShape.field("prompt", wireSession.sentPrompt())]),
+    wireShape.arm("withdraw", [op, chat, wireShape.field("id", wireShape.text())]),
+    wireShape.arm("interrupt", [op, chat, wireShape.field("turn", wireShape.text())]),
+    wireShape.arm("answer", [op, chat, wireShape.field("ask", wireShape.id()), wireShape.field("answer", wireSession.permissionAnswer())]),
+    wireShape.arm("archive", [op, chat]),
+    wireShape.arm("set_mute", [op, chat, wireShape.field("muted", wireShape.flag())]),
+    wireShape.arm("set_model", [op, chat, wireShape.field("model", wireShape.text())]),
+    wireShape.arm("transcribe", [op, wireShape.field("audio", wireShape.record([wireShape.field("media_type", wireShape.text()), wireShape.field("data", wireShape.text())]))]),
+    wireShape.arm("cancel", [op]),
+  ])
+}

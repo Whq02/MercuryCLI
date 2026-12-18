@@ -1,0 +1,265 @@
+const REFUSED_LINGER_MS = 2000
+const HEAD_CAP_BYTES = 16384
+const KEEP_ALIVE_MS = 5000
+const RECEIVE_BYTES = 65536
+const SEND_WITHIN_MS = 30000
+
+type Wire = { fd: int, held: int[], ended: bool }
+
+type Request = {
+  method: string,
+  target: string,
+  names: string[],
+  values: string[],
+  body: string,
+  oversize: bool,
+  close: bool,
+}
+
+type Read = { kind: "request", request: Request } | { kind: "ended" } | { kind: "bad", status: int }
+
+type Answer = { status: int, headers: [string, string][], body: string, close: bool }
+
+const STATUS_WORDS: Map<string, string> = {
+  "101": "Switching Protocols",
+  "200": "OK",
+  "204": "No Content",
+  "206": "Partial Content",
+  "304": "Not Modified",
+  "400": "Bad Request",
+  "401": "Unauthorized",
+  "403": "Forbidden",
+  "404": "Not Found",
+  "405": "Method Not Allowed",
+  "413": "Payload Too Large",
+  "415": "Unsupported Media Type",
+  "416": "Range Not Satisfiable",
+  "426": "Upgrade Required",
+  "431": "Request Header Fields Too Large",
+  "500": "Internal Server Error",
+  "503": "Service Unavailable",
+}
+
+function wire(fd: int): Wire {
+  return { fd, held: [], ended: false }
+}
+
+function statusLine(status: int): string {
+  return `HTTP/1.1 ${status} ${STATUS_WORDS.get(String(status)) ?? ""}`
+}
+
+function refusalBytes(status: string, words: string): string {
+  if (status == "503 Service Unavailable") {
+    return `HTTP/1.1 ${status}\r\nRetry-After: 1\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n`
+  }
+  const body = `${words}\n`
+  return `HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${body.length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n${body}`
+}
+
+function refuse(fd: int, status: string, words: string, port: int) uses files, shell, random, screen, network, clock {
+  debugLog.logForDebugging(`[phone-door] refused a connection from port ${port}: ${words}`, "debug")
+  try {
+    network.send(fd, refusalBytes(status, words).bytes(), REFUSED_LINGER_MS)
+    const until = clock.now() + REFUSED_LINGER_MS
+    while (clock.now() < until) {
+      const heard = network.receive(fd, RECEIVE_BYTES, until - clock.now())
+      if (heard.length == 0) {
+        break
+      }
+    }
+  } catch (e: Closed | TimedOut) {
+  }
+  network.close(fd)
+}
+
+function headEnd(bytes: int[]): int {
+  for (let i = 3; i < bytes.length; i += 1) {
+    if (bytes[i] == 10 && bytes[i - 1] == 13 && bytes[i - 2] == 10 && bytes[i - 3] == 13) {
+      return i + 1
+    }
+  }
+  return -1
+}
+
+function more(mut w: Wire, limitMs: int): bool uses network {
+  if (w.ended) {
+    return false
+  }
+  try {
+    const heard = network.receive(w.fd, RECEIVE_BYTES, limitMs)
+    if (heard.length == 0) {
+      w.ended = true
+      return false
+    }
+    for (const b of heard) w.held.push(b)
+    return true
+  } catch (e: Closed | TimedOut) {
+    w.ended = true
+    return false
+  }
+}
+
+function one(r: Request, name: string): string | null {
+  let found: string | null = null
+  let count = 0
+  for (let i = 0; i < r.names.length; i += 1) {
+    if (r.names[i] == name) {
+      found = r.values[i]
+      count += 1
+    }
+  }
+  return count == 1 ? found : null
+}
+
+function present(r: Request, name: string): bool {
+  return r.names.includes(name)
+}
+
+function all(r: Request, name: string): string[] {
+  let found: string[] = []
+  for (let i = 0; i < r.names.length; i += 1) {
+    if (r.names[i] == name) {
+      found.push(r.values[i])
+    }
+  }
+  return found
+}
+
+function readRequest(mut w: Wire, idleMs: int, bodyCap: int): Read uses network, clock {
+  let end = headEnd(w.held)
+  const until = clock.now() + idleMs
+  while (end < 0) {
+    if (w.held.length > HEAD_CAP_BYTES) {
+      return { kind: "bad", status: 431 }
+    }
+    if (clock.now() >= until || !more(w, until - clock.now())) {
+      return { kind: "ended" }
+    }
+    end = headEnd(w.held)
+  }
+  const head = String.fromCharCode(...w.held.slice(0, end - 4))
+  w.held = w.held.slice(end)
+  const lines = head.split("\r\n")
+  const first = lines[0].split(" ")
+  if (first.length != 3 || !first[2].startsWith("HTTP/1.")) {
+    return { kind: "bad", status: 400 }
+  }
+  let r: Request = { method: first[0], target: first[1], names: [], values: [], body: "", oversize: false, close: first[2] == "HTTP/1.0" }
+  for (const line of lines.slice(1)) {
+    const colon = line.indexOf(":")
+    if (colon <= 0) {
+      return { kind: "bad", status: 400 }
+    }
+    r.names.push(line.slice(0, colon).trim().toLowerCase())
+    r.values.push(line.slice(colon + 1).trim())
+  }
+  const connection = (one(r, "connection") ?? "").toLowerCase()
+  if (connection.split(",").some(word => word.trim() == "close")) {
+    r.close = true
+  } else if (connection.split(",").some(word => word.trim() == "keep-alive")) {
+    r.close = false
+  }
+  const chunked = (one(r, "transfer-encoding") ?? "").toLowerCase().includes("chunked")
+  const length = chunked ? 0 : int(one(r, "content-length") ?? "0") ?? -1
+  if (length < 0) {
+    return { kind: "bad", status: 400 }
+  }
+  let body: int[] = []
+  if (chunked) {
+    while (true) {
+      let line = lineEnd(w.held)
+      while (line < 0) {
+        if (!more(w, idleMs)) return { kind: "ended" }
+        line = lineEnd(w.held)
+      }
+      const size = int(String.fromCharCode(...w.held.slice(0, line - 2)).split(";")[0].trim(), 16) ?? -1
+      if (size < 0) {
+        return { kind: "bad", status: 400 }
+      }
+      w.held = w.held.slice(line)
+      while (w.held.length < size + 2) {
+        if (!more(w, idleMs)) return { kind: "ended" }
+      }
+      if (body.length + size <= bodyCap) {
+        for (const b of w.held.slice(0, size)) body.push(b)
+      } else {
+        r.oversize = true
+      }
+      w.held = w.held.slice(size + 2)
+      if (size == 0) {
+        break
+      }
+    }
+  } else {
+    while (w.held.length < length) {
+      if (!more(w, idleMs)) return { kind: "ended" }
+      if (w.held.length > bodyCap && w.held.length < length) {
+        r.oversize = true
+        w.held = []
+        return { kind: "request", request: r }
+      }
+    }
+    if (length > bodyCap) {
+      r.oversize = true
+    } else {
+      body = w.held.slice(0, length)
+    }
+    w.held = w.held.slice(length)
+  }
+  r.body = String.fromCharCode(...body)
+  return { kind: "request", request: r }
+}
+
+function lineEnd(bytes: int[]): int {
+  for (let i = 1; i < bytes.length; i += 1) {
+    if (bytes[i] == 10 && bytes[i - 1] == 13) {
+      return i + 1
+    }
+  }
+  return -1
+}
+
+function pathOf(target: string): string {
+  const query = target.indexOf("?")
+  const hash = target.indexOf("#")
+  let end = target.length
+  if (query >= 0) end = query
+  if (hash >= 0 && hash < end) end = hash
+  const path = target.slice(0, end)
+  if (path.startsWith("http://") || path.startsWith("https://")) {
+    const slash = path.indexOf("/", path.indexOf("//") + 2)
+    return slash < 0 ? "/" : path.slice(slash)
+  }
+  return path == "" ? "/" : path
+}
+
+function headOf(status: int, headers: [string, string][]): string {
+  let out = `${statusLine(status)}\r\n`
+  for (const [name, value] of headers) {
+    out += `${name}: ${value}\r\n`
+  }
+  return `${out}\r\n`
+}
+
+function written(fd: int, a: Answer, method: string, now: int): bool uses network {
+  let headers: [string, string][] = a.headers
+  if (!headers.some(pair => pair[0].toLowerCase() == "date")) {
+    headers.push(["Date", webdate.format(now) ?? ""])
+  }
+  if (!headers.some(pair => pair[0].toLowerCase() == "connection")) {
+    headers.push(["Connection", a.close ? "close" : "keep-alive"])
+    if (!a.close) {
+      headers.push(["Keep-Alive", `timeout=${KEEP_ALIVE_MS / 1000}`])
+    }
+  }
+  if (!headers.some(pair => pair[0].toLowerCase() == "content-length") && a.status != 204 && a.status != 304 && a.status != 101) {
+    headers.push(["Content-Length", String(a.body.length)])
+  }
+  const head = headOf(a.status, headers)
+  try {
+    network.send(fd, (method == "HEAD" || a.status == 204 || a.status == 304 ? head : head + a.body).bytes(), SEND_WITHIN_MS)
+    return true
+  } catch (e: Closed | TimedOut) {
+    return false
+  }
+}

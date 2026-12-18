@@ -1,0 +1,253 @@
+type Shape =
+  | { kind: "text" }
+  | { kind: "flag" }
+  | { kind: "count" }
+  | { kind: "amount" }
+  | { kind: "instant" }
+  | { kind: "id" }
+  | { kind: "oneOf", members: string[] }
+  | { kind: "listOf", item: Shape }
+  | { kind: "orNull", inner: Shape }
+  | { kind: "maybe", inner: Shape }
+  | { kind: "record", fields: Field[] }
+  | { kind: "variants", key: string, cases: Case[] }
+  | { kind: "foreign", expected: string, test: string }
+
+type Field = { name: string, shape: Shape }
+
+type Case = { tag: string, fields: Field[] }
+
+type Fault = { at: string, expected: string, found: string }
+
+type Read = { ok: bool, value: json.Value, fault: Fault | null }
+
+const ISO_TIME = regex.compile("^([+-]\\d{6}|\\d{4})(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\\d|3[01]))?)?(T(([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d(\\.\\d+)?)?|24:00(:00(\\.0+)?)?)(Z|[+-]([01]\\d|2[0-3]):?[0-5]\\d)?)?$", "")
+const UUID = regex.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "i")
+
+function text(): Shape {
+  return { kind: "text" }
+}
+
+function flag(): Shape {
+  return { kind: "flag" }
+}
+
+function count(): Shape {
+  return { kind: "count" }
+}
+
+function amount(): Shape {
+  return { kind: "amount" }
+}
+
+function instant(): Shape {
+  return { kind: "instant" }
+}
+
+function id(): Shape {
+  return { kind: "id" }
+}
+
+function oneOf(members: string[]): Shape {
+  return { kind: "oneOf", members }
+}
+
+function listOf(item: Shape): Shape {
+  return { kind: "listOf", item }
+}
+
+function orNull(inner: Shape): Shape {
+  return { kind: "orNull", inner }
+}
+
+function maybe(inner: Shape): Shape {
+  return { kind: "maybe", inner }
+}
+
+function record(fields: Field[]): Shape {
+  return { kind: "record", fields }
+}
+
+function field(name: string, shape: Shape): Field {
+  return { name, shape }
+}
+
+function variants(key: string, cases: Case[]): Shape {
+  return { kind: "variants", key, cases }
+}
+
+function arm(tag: string, fields: Field[]): Case {
+  return { tag, fields }
+}
+
+function foreign(expected: string, test: string): Shape {
+  return { kind: "foreign", expected, test }
+}
+
+function isInstant(value: json.Value): bool {
+  if (value == null || value.kind != "string") {
+    return false
+  }
+  const m = regex.find(ISO_TIME, value.string, 0)
+  if (m == null || value.string.startsWith("-000000")) {
+    return false
+  }
+  const year = regex.group(m, value.string, 1) ?? ""
+  const month = regex.group(m, value.string, 3)
+  const day = regex.group(m, value.string, 5)
+  if (year.length != 4 || month == null || day == null) {
+    return true
+  }
+  return dates.instant({ year: int(year) ?? 0, month: int(month) ?? 0, day: int(day) ?? 0, hour: 0, minute: 0, second: 0, milli: 0 }) != null
+}
+
+function isInstantText(value: string): bool {
+  return isInstant({ kind: "string", string: value })
+}
+
+function isUuid(value: json.Value): bool {
+  return value != null && value.kind == "string" && regex.test(UUID, value.string)
+}
+
+function foundOf(value: json.Value, there: bool): string {
+  if (!there) {
+    return "nothing"
+  }
+  if (value == null) {
+    return "null"
+  }
+  if (value.kind == "list") {
+    return "a list"
+  }
+  if (value.kind == "string") {
+    return json.stringify({ kind: "string", string: value.string.length > 40 ? `${value.string.slice(0, 40)}\u{2026}` : value.string })
+  }
+  if (value.kind == "map") {
+    return "an object"
+  }
+  return json.stringify(value)
+}
+
+function faulted(at: string, expected: string, value: json.Value, there: bool): Read {
+  return { ok: false, value: null, fault: { at, expected, found: foundOf(value, there) } }
+}
+
+function fine(value: json.Value): Read {
+  return { ok: true, value, fault: null }
+}
+
+function holds(test: string, m: Map<string, json.Value>): bool {
+  const type = m.get("type") ?? null
+  const typed = type != null && type.kind == "string" ? type.string : ""
+  switch (test) {
+    case "sentPrompt": {
+      const content = m.get("content") ?? null
+      return typed == "prompt" && isUuid(m.get("id") ?? null) && isInstant(m.get("sent_at") ?? null) && content != null && (content.kind == "string" || content.kind == "list")
+    }
+    case "permissionAnswer": {
+      const outcome = m.get("outcome") ?? null
+      return outcome != null && outcome.kind == "string" && (outcome.string == "allow" || outcome.string == "deny")
+    }
+    case "permissionAsk": {
+      const kind = m.get("kind") ?? null
+      const callId = m.get("tool_use_id") ?? null
+      const name = m.get("tool_name") ?? null
+      const input = m.get("input") ?? null
+      return kind != null && kind.kind == "string" && kind.string == "tool" && callId != null && callId.kind == "string" && name != null && name.kind == "string" && input != null && input.kind == "map"
+    }
+    case "wholeRow":
+      return enveloped(m) && !wireSession.PARTIAL_TYPES.includes(typed)
+    case "partialRow":
+      return enveloped(m) && wireSession.PARTIAL_TYPES.includes(typed)
+  }
+  return false
+}
+
+function enveloped(m: Map<string, json.Value>): bool {
+  const type = m.get("type") ?? null
+  const seq = m.get("seq") ?? null
+  const session = m.get("session_id") ?? null
+  const stamp = m.get("timestamp") ?? null
+  return type != null && type.kind == "string" && seq != null && (seq.kind == "int" || seq.kind == "decimal") && session != null && session.kind == "string" && stamp != null && stamp.kind == "string"
+}
+
+function readValue(shape: Shape, value: json.Value, there: bool, at: string): Read {
+  switch (shape.kind) {
+    case "text":
+      return value != null && value.kind == "string" ? fine(value) : faulted(at, "text", value, there)
+    case "flag":
+      return value != null && value.kind == "bool" ? fine(value) : faulted(at, "true or false", value, there)
+    case "count":
+      return value != null && value.kind == "int" && value.int >= 0 ? fine(value) : faulted(at, "a whole number from zero up", value, there)
+    case "amount": {
+      if (value != null && value.kind == "int" && value.int >= 0) return fine(value)
+      if (value != null && value.kind == "decimal" && !value.literal.startsWith("-")) return fine(value)
+      return faulted(at, "a number from zero up", value, there)
+    }
+    case "instant":
+      return isInstant(value) ? fine(value) : faulted(at, "a time in ISO form", value, there)
+    case "id":
+      return value != null && value.kind == "string" && value.string.length > 0 ? fine(value) : faulted(at, "a non-empty id", value, there)
+    case "oneOf":
+      return value != null && value.kind == "string" && shape.members.includes(value.string) ? fine(value) : faulted(at, `one of ${shape.members.join(", ")}`, value, there)
+    case "listOf": {
+      if (value == null || value.kind != "list") return faulted(at, "a list", value, there)
+      let out: json.Value[] = []
+      for (let i = 0; i < value.list.length; i += 1) {
+        const read = readValue(shape.item, value.list[i], true, `${at}[${i}]`)
+        if (!read.ok) return read
+        out.push(read.value)
+      }
+      return fine({ kind: "list", list: out })
+    }
+    case "orNull":
+      return there && value == null ? fine(null) : readValue(shape.inner, value, there, at)
+    case "maybe":
+      return !there ? fine(null) : readValue(shape.inner, value, there, at)
+    case "record":
+      return recordOf(shape.fields, value, there, at)
+    case "variants": {
+      if (value == null || value.kind != "map") return faulted(at, "an object", value, there)
+      const tag = value.map.get(shape.key) ?? null
+      let tags: string[] = []
+      for (const one of shape.cases) tags.push(one.tag)
+      const chosen = tag != null && tag.kind == "string" ? shape.cases.find(one => one.tag == tag.string) : null
+      if (chosen == null) return faulted(`${at}.${shape.key}`, `one of ${tags.join(", ")}`, tag, value.map.has(shape.key))
+      const read = recordOf(chosen.fields, value, there, at)
+      if (!read.ok || read.value == null || read.value.kind != "map") return read
+      let out = read.value.map
+      out.set(shape.key, { kind: "string", string: chosen.tag })
+      return fine({ kind: "map", map: out })
+    }
+    case "foreign":
+      return value != null && value.kind == "map" && holds(shape.test, value.map) ? fine(value) : faulted(at, shape.expected, value, there)
+  }
+  return faulted(at, "a value", value, there)
+}
+
+function recordOf(fields: Field[], value: json.Value, there: bool, at: string): Read {
+  if (value == null || value.kind != "map") {
+    return faulted(at, "an object", value, there)
+  }
+  let out: Map<string, json.Value> = new Map()
+  for (const one of fields) {
+    const has = value.map.has(one.name)
+    const read = readValue(one.shape, value.map.get(one.name) ?? null, has, `${at}.${one.name}`)
+    if (!read.ok) return read
+    if (has || one.shape.kind != "maybe") {
+      out.set(one.name, read.value)
+    }
+  }
+  return fine({ kind: "map", map: out })
+}
+
+function readJson(shape: Shape, data: string, at: string): Read {
+  const value = json.parse(data) catch {
+    return { ok: false, value: null, fault: { at, expected: "JSON", found: "text that does not parse" } }
+  }
+  return readValue(shape, value, true, at)
+}
+
+function faultText(fault: Fault): string {
+  return `${fault.at}: expected ${fault.expected}, found ${fault.found}`
+}

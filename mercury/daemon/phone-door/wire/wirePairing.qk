@@ -1,0 +1,5 @@
+const PAIRING_PATH = "/phone/pairing"
+
+function pairByCode(): wireShape.Shape {
+  return wireShape.record([wireShape.field("device", wireShape.id()), wireShape.field("code", wireShape.text())])
+}
