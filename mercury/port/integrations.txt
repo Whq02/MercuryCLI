@@ -293,3 +293,7 @@ src/integrations/ide/cppProject.ts -> mercury/integrations/ide/cppBuild.qk (fold
 src/integrations/mcp/client/transports.ts -> mercury/integrations/mcp/client/mcpSse.qk (sseTransportFor and the SDK's SSE client: a kept reader job per stream, replies routed by id; the standalone GET stream streamable HTTP opens after initialized lives here too; buildStdioTransport is mcpClient.stdioLine, httpTransportFor mcpHttp; wsTransportFor and proxyTransportFor wait in mcpHttp.connect)
 src/integrations/lsp/godotLane.ts -> mercury/integrations/lsp/godotLane.qk (the bridge is this program's own hidden tcp-bridge verb)
 src/integrations/lsp/respawnEntry.ts -> mercury/integrations/lsp/godotLane.qk (folded: a bridge runs this program itself, so there is no entry script to find)
+src/integrations/ide/godotSession.ts -> mercury/integrations/ide/godotSession.qk (NotYet inside: with MERCURY_GODOT_TOOLS on inside a project, the editor's presence, its current scene and its errors wait for integrations/vulcan addonInstaller, editorPresence, instances and vulcanClient; classCache's SKIP_DIRS lives here)
+src/integrations/ide/blenderDebug.ts -> mercury/integrations/ide/blenderDebug.qk
+src/integrations/vulcan/godotConfigSection.ts -> mercury/integrations/vulcan/godotConfigSection.qk
+src/integrations/vulcan/vulcanGates.ts -> mercury/integrations/vulcan/vulcanGates.qk (NotYet inside: vulcanToolCatalogEnabled and godotToolWithholding, with MERCURY_GODOT_TOOLS on, wait for integrations/vulcan/portabilityHealth godotExecutablePresence)

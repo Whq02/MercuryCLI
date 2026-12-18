@@ -1,0 +1,243 @@
+const GODOT_SCENE_PROFILE_CAP = 50
+const DIR_VISIT_CAP = 4000
+const SKIP_DIRS = [".godot", ".git", ".import", "node_modules"]
+const PROJECT_NAME = regex.compile("^config/name=\"((?:[^\"\\\\]|\\\\.)*)\"$", "m")
+const MAIN_SCENE = regex.compile("^run/main_scene=\"((?:[^\"\\\\]|\\\\.)*)\"$", "m")
+const GODOT_ESCAPE = regex.compile("\\\\(.)", "g")
+const VULCAN_WAITS = "integrations/vulcan (addonInstaller, editorPresence, instances, vulcanClient)"
+
+type NotYet = { waits: string }
+
+type GodotLaneArming = { state: "armed" } | { state: "disarmed", armSurface: string }
+
+type GodotProjectResult = { state: "ok", root: string, name?: string, mainScene?: string, mainScenePath?: string } | { state: "absent", detail: string }
+
+type GodotLspState = { registered: bool, port: int, detail: string, live?: lspActor.LiveServer }
+
+type GodotStop = { reason: string, threadId?: int, description?: string }
+
+type GodotDapSessionRow = { id: string, alive: bool, program: string, lastStopped: GodotStop | null, exitDetail?: string }
+
+type GodotDapState = { adapterRegistered: bool, port: int, detail: string, sessions: GodotDapSessionRow[] }
+
+type GodotVulcanState = { state: "disarmed", port: int, detail: string } | { state: "no-project", port: int, detail: string }
+
+type GodotEditorTruth = { state: "unavailable", detail: string }
+
+type GodotIdeSession = { project: GodotProjectResult, godotLane: GodotLaneArming, vulcanLane: GodotLaneArming, lsp: GodotLspState, dap: GodotDapState, vulcan: GodotVulcanState, editor: GodotEditorTruth, collectedAt: int }
+
+type GodotLaunchProfile = { kind: "main" | "current" | "scene", scene: string, path?: string, label: string }
+
+type GodotLaunchDiscovery = { profiles: GodotLaunchProfile[], sceneCount: int, truncatedScenes: int, instanceError?: string }
+
+type ParsedProjectGodot = { name?: string, mainScene?: string }
+
+type ProjectParse = { file: string, modified: int, parsed: ParsedProjectGodot }
+
+type CurrentScene = { scene?: string, error?: string }
+
+type SceneWalk = { scenes: string[], total: int, visited: int }
+
+let parseCache: ProjectParse | null = null
+
+door function cachedParse(file: string, modified: int): ParsedProjectGodot | null {
+  const held = parseCache
+  return held != null && held.file == file && held.modified == modified ? held.parsed : null
+}
+
+door function keepParse(entry: ProjectParse) {
+  parseCache = entry
+}
+
+function unescapeGodotString(raw: string): string {
+  return regex.replace(GODOT_ESCAPE, raw, "$1")
+}
+
+function quotedSetting(re: regex.Regex, section: string): string | null {
+  const m = regex.find(re, section, 0)
+  if (m == null) {
+    return null
+  }
+  const value = regex.group(m, section, 1)
+  return value != null ? unescapeGodotString(value) : null
+}
+
+function parseGodotProjectFile(root: string): ParsedProjectGodot uses files {
+  const file = paths.join(filesPath.style(), root, "project.godot")
+  const seen = files.stat(file) catch {
+    NotFound => {
+      return {}
+    }
+  }
+  const held = cachedParse(file, seen.modified)
+  if (held != null) {
+    return held
+  }
+  const text = files.read(file) catch {
+    NotFound => {
+      return {}
+    }
+  }
+  let parsed: ParsedProjectGodot = {}
+  const span = godotConfigSection.sectionSpan(text, "application")
+  if (span != null) {
+    const section = text.slice(span.start, span.end)
+    parsed.name = quotedSetting(PROJECT_NAME, section)
+    parsed.mainScene = quotedSetting(MAIN_SCENE, section)
+  }
+  keepParse({ file, modified: seen.modified, parsed })
+  return parsed
+}
+
+function resolveResPath(root: string, scene: string): string | null uses files {
+  if (!scene.startsWith("res://")) {
+    return null
+  }
+  const abs = paths.join(filesPath.style(), root, scene.slice(6))
+  return filesFile.pathExists(abs) ? abs : null
+}
+
+function laneArming(armed: bool, armSurface: string): GodotLaneArming {
+  return armed ? { state: "armed" } : { state: "disarmed", armSurface }
+}
+
+function collectLspState(): GodotLspState uses files, shell, network, clock, random {
+  const port = godotLane.godotLspPort()
+  if (!mercuryLsp.mercuryLspEnabled()) {
+    return { registered: false, port, detail: prompts.GODOT_LSP_BRIDGE_OFF }
+  }
+  if (!godotLane.mercuryGodotEnabled()) {
+    return { registered: false, port, detail: prompts.godotDisarmed(prompts.GODOT_LANES_ARM_SURFACE) }
+  }
+  const configs = godotLane.builtinGodotServer()
+  if (configs.length == 0) {
+    return { registered: false, port, detail: godotLane.probeGodotLane().reason ?? prompts.GODOT_LANE_NOTHING }
+  }
+  const workspace = configs[0].config.workspaceFolder
+  return { registered: true, port, detail: prompts.godotLspRegisters(workspace != "" ? workspace : "unset", port), live: lspActor.liveServer(godotLane.MERCURY_GODOT_SERVER_NAME) }
+}
+
+function sessionRow(row: dapActor.SessionRow): GodotDapSessionRow {
+  const stop = row.lastStopped
+  return {
+    id: row.id,
+    alive: row.alive,
+    program: row.program,
+    lastStopped: stop != null ? { reason: stop.reason, threadId: stop.threadId >= 0 ? stop.threadId : null, description: stop.description != "" ? stop.description : null } : null,
+    exitDetail: row.terminated && row.exitDetail != "" ? row.exitDetail : null
+  }
+}
+
+function collectDapState(owner: string, seat: string): GodotDapState uses files, network, clock, shell, screen, random {
+  const port = godotLane.godotDapPort()
+  let sessions: GodotDapSessionRow[] = []
+  for (const row of dapActor.listSessions(owner, seat)) {
+    if (row.adapterKey == godotLane.GODOT_DAP_ADAPTER_KEY) {
+      sessions.push(sessionRow(row))
+    }
+  }
+  if (!dapAdapters.mercuryDapEnabled()) {
+    return { adapterRegistered: false, port, detail: prompts.GODOT_DAP_OFF, sessions }
+  }
+  if (!godotLane.mercuryGodotEnabled()) {
+    return { adapterRegistered: false, port, detail: prompts.godotDisarmed(prompts.GODOT_LANES_ARM_SURFACE), sessions }
+  }
+  if (dapAdapters.resolveAdapter(godotLane.GODOT_DAP_ADAPTER_KEY, filesCwd.getCwd(seat)) != null) {
+    return { adapterRegistered: true, port, detail: prompts.godotDapDials(port), sessions }
+  }
+  return { adapterRegistered: false, port, detail: prompts.GODOT_DAP_UNRESOLVABLE, sessions }
+}
+
+function probeVulcanState(root: string | null): GodotVulcanState uses shell fails NotYet {
+  if (!vulcanGates.vulcanEnabled()) {
+    return { state: "disarmed", port: 0, detail: prompts.godotDisarmed(prompts.VULCAN_ARM_SURFACE) }
+  }
+  if (root == null) {
+    return { state: "no-project", port: 0, detail: prompts.VULCAN_NO_PROJECT }
+  }
+  fail NotYet { waits: VULCAN_WAITS }
+}
+
+function collectEditorTruth(vulcan: GodotVulcanState): GodotEditorTruth {
+  return { state: "unavailable", detail: prompts.godotEditorUnavailable(vulcan.state == "disarmed" ? "VULCAN disarmed" : "VULCAN armed, no project", vulcan.detail) }
+}
+
+function buildGodotIdeSession(owner: string, from: string, seat: string): GodotIdeSession uses files, network, clock, shell, screen, random fails NotYet {
+  const root = godotLane.findGodotProjectRoot(from)
+  let project: GodotProjectResult = { state: "absent", detail: prompts.godotNoProjectWalk(filesPath.expandPath(from, filesCwd.getCwd(seat))) }
+  if (root != null) {
+    try {
+      const parsed = parseGodotProjectFile(root)
+      const mainScene = parsed.mainScene
+      project = { state: "ok", root, name: parsed.name != "" ? parsed.name : null, mainScene: mainScene != "" ? mainScene : null, mainScenePath: mainScene != null && mainScene != "" ? resolveResPath(root, mainScene) : null }
+    } catch (e: files.Denied) {
+      project = { state: "absent", detail: prompts.godotProjectUnreadable(`EACCES: permission denied, open '${paths.join(filesPath.style(), root, "project.godot")}'`) }
+    }
+  }
+  const vulcan = probeVulcanState(root)
+  return {
+    project,
+    godotLane: laneArming(godotLane.mercuryGodotEnabled(), prompts.GODOT_LANES_ARM_SURFACE),
+    vulcanLane: laneArming(vulcanGates.vulcanEnabled(), prompts.VULCAN_ARM_SURFACE),
+    lsp: collectLspState(),
+    dap: collectDapState(owner, seat),
+    vulcan,
+    editor: collectEditorTruth(vulcan),
+    collectedAt: clock.now()
+  }
+}
+
+function walkInto(dir: string, rel: string, mut walk: SceneWalk) uses files {
+  if (walk.visited >= DIR_VISIT_CAP) {
+    return
+  }
+  walk.visited += 1
+  const entries = files.list(dir) catch {
+    return
+  }
+  for (const e of entries) {
+    if (e.kind == "folder") {
+      if (SKIP_DIRS.includes(e.name) || e.name.startsWith(".")) {
+        continue
+      }
+      walkInto(paths.join(filesPath.style(), dir, e.name), rel != "" ? `${rel}/${e.name}` : e.name, walk)
+    } else if (e.kind == "file" && e.name.endsWith(".tscn")) {
+      walk.total += 1
+      if (walk.scenes.length < GODOT_SCENE_PROFILE_CAP) {
+        walk.scenes.push(`res://${rel != "" ? `${rel}/` : ""}${e.name}`)
+      }
+    }
+  }
+}
+
+function walkScenes(root: string): SceneWalk uses files, shell {
+  let walk: SceneWalk = { scenes: [], total: 0, visited: 0 }
+  walkInto(filesPath.expandPath(root, filesCwd.getCwd("")), "", walk)
+  return walk
+}
+
+function vulcanCurrentScene(root: string): CurrentScene uses shell fails NotYet {
+  if (!vulcanGates.vulcanEnabled() || root == "") {
+    return {}
+  }
+  fail NotYet { waits: VULCAN_WAITS }
+}
+
+function discoverGodotLaunchProfiles(root: string): GodotLaunchDiscovery uses files, shell fails NotYet {
+  let profiles: GodotLaunchProfile[] = []
+  const parsed = parseGodotProjectFile(root)
+  const mainScene = parsed.mainScene
+  if (mainScene != null && mainScene != "") {
+    profiles.push({ kind: "main", scene: mainScene, path: resolveResPath(root, mainScene), label: prompts.GODOT_MAIN_SCENE_LABEL })
+  }
+  const current = vulcanCurrentScene(root)
+  const currentScene = current.scene
+  if (currentScene != null && currentScene != "") {
+    profiles.push({ kind: "current", scene: currentScene, path: resolveResPath(root, currentScene), label: prompts.GODOT_CURRENT_SCENE_LABEL })
+  }
+  const walk = walkScenes(root)
+  for (const scene of walk.scenes) {
+    profiles.push({ kind: "scene", scene, path: resolveResPath(root, scene), label: paths.basename(filesPath.style(), scene) })
+  }
+  return { profiles, sceneCount: walk.total, truncatedScenes: math.max(0, walk.total - walk.scenes.length), instanceError: current.error }
+}

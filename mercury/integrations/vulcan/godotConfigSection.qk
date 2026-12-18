@@ -1,0 +1,14 @@
+const NEXT_SECTION = regex.compile("\\n\\[[^\\]]+\\]", "")
+
+type Span = { start: int, end: int }
+
+function sectionSpan(text: string, section: string): Span | null {
+  const head = `[${section}]`
+  const at = text.indexOf(head)
+  if (at < 0) {
+    return null
+  }
+  const start = at + head.length
+  const next = regex.find(NEXT_SECTION, text, start)
+  return { start, end: next == null ? text.length : next.start }
+}
