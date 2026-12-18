@@ -75,3 +75,30 @@ function tmpdir(): string uses files, shell {
   }
   return named.length > 1 && named.endsWith("/") ? named.slice(0, named.length - 1) : named
 }
+
+function getDirectoryForPath(path: string, baseDir: string): string uses files, shell {
+  const expanded = expandPath(path, baseDir)
+  const style = style()
+  if (uncPath.uncPathRisk(path, { command: false, powershell: false, quotedScripts: [] }).risky || expanded.startsWith("\\\\") || expanded.startsWith("//")) {
+    return paths.dirname(style, expanded)
+  }
+  try {
+    if (files.stat(expanded).kind == "folder") {
+      return expanded
+    }
+  } catch {
+  }
+  return paths.dirname(style, expanded)
+}
+
+function containsPathTraversal(path: string): bool {
+  return path.split("\\").join("/").split("/").includes("..")
+}
+
+function normalizePathForConfigKey(path: string): string uses files {
+  const normalized = paths.normalize(style(), path).split("\\").join("/")
+  if (normalized.length >= 3 && normalized[1] == ":" && normalized[2] == "/" && normalized[0] >= "a" && normalized[0] <= "z") {
+    return normalized[0].toUpperCase() + normalized.slice(1)
+  }
+  return normalized
+}
