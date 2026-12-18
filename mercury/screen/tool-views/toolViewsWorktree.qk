@@ -1,0 +1,15 @@
+function enterResult(output: json.Value): string[] {
+  const path = wrap.plain(wirecore.text(output, "worktreePath"))
+  const branch = wrap.plain(wirecore.text(output, "worktreeBranch"))
+  return [`Entered worktree ${style.paint(branch != "" ? branch : path, { ...style.plain(), bold: true })}`, ThemedText.dimColor(path)]
+}
+
+function exitResult(theme: themeTheme.Theme, output: json.Value): string[] {
+  const action = wirecore.text(output, "action")
+  const verdict = wirecore.text(wirecore.at(output, "verdict"), "status")
+  const head = action == "keep" ? "Kept worktree" : action == "remove" ? "Removed worktree" : verdict == "landed" ? "Folded worktree" : verdict == "merge_blocked" ? "Fold blocked" : "Fold set aside"
+  const branch = wrap.plain(wirecore.text(output, "worktreeBranch"))
+  const kept = wirecore.at(output, "worktreeKept")
+  const stayed = action == "merge" && (verdict != "landed" || kept != null && kept.kind == "bool" && kept.bool)
+  return [`${head}${branch != "" ? ` (branch ${color.bold(branch, theme.text)})` : ""}`, ThemedText.dimColor(stayed ? `Still in ${wrap.plain(wirecore.text(output, "worktreePath"))}` : `Returned to ${wrap.plain(wirecore.text(output, "originalCwd"))}`)]
+}

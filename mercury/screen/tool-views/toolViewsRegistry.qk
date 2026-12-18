@@ -36,8 +36,23 @@ function userFacingName(name: string, input: json.Value): string {
       return metaWebSearch.providerSearchUserFacingName()
     case "NotebookEdit":
       return "Edit Notebook"
+    case "EnterWorktree":
+      return "Creating worktree"
+    case "ExitWorktree":
+      return "exiting worktree"
+    case "AstSearch":
+      return "Structural search"
+    case "AstEdit":
+      return "Structural edit"
+    case "ApolloReview", "AskUserQuestion":
+      return ""
+    case "ReadMcpResource":
+      return "readMcpResource"
+    case "ListMcpResources":
+      return "listMcpResources"
   }
-  return name
+  const mcp = toolViewsMcp.mcpNameOf(name)
+  return mcp == null ? name : toolViewsMcp.userFacingName(mcp)
 }
 
 function renderToolUseTag(name: string, input: json.Value, sessionModel: string): string {
@@ -105,15 +120,13 @@ function renderToolUseMessage(name: string, input: json.Value, verbose: bool): s
       return null
     case "Sleep":
       return toolViewsSleep.paintedSleepWait(input) ?? ""
+    case "Unity", "Godot", "Blender":
+      return bridgeToolRows.renderBridgeToolUseMessage(input, verbose)
+    case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
+      return toolViewsSmall.renderToolUseMessage(name, input)
   }
-  if (input == null || input.kind != "map") {
-    return ""
-  }
-  let entries: string[] = []
-  for (const [key, value] of input.map) {
-    entries.push(`${key}: ${wrap.plain(json.stringify(value))}`)
-  }
-  return entries.join(", ")
+  const mcp = toolViewsMcp.mcpNameOf(name)
+  return toolViewsMcp.renderToolUseMessage(mcp ?? { server: "", tool: "" }, input)
 }
 
 function lineCount(text: string): int {
@@ -152,7 +165,7 @@ function updatedHead(verb: string, output: json.Value): SettledHead | null {
 
 function hasResultView(name: string): bool {
   switch (name) {
-    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep":
+    case "Bash", "Read", "Edit", "Write", "Grep", "Glob", "TaskStop", "Crewmate", "Monitor", "Skill", "Service", "Debug", "ToolSearch", "Browser", "WebFetch", "WebSearch", "ProviderSearch", "ChangeSet", "NotebookEdit", "StructuredOutput", "CrewBoard", "ResumeCrewmate", "Sleep", "Unity", "Godot", "Blender", "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect", "Copyedit":
       return true
   }
   return false
@@ -196,6 +209,10 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
       return toolViewsCrewBoard.renderToolResultMessage(output)
     case "Sleep":
       return toolViewsSleep.renderToolResultMessage(tok, output)
+    case "Unity", "Godot", "Blender":
+      return bridgeToolRows.renderBridgeToolResultMessage(output, verbose, width)
+    case "Checkpoint", "Rewind", "JevEval", "AskAdvisor", "ContextLeft", "EnterWorktree", "ExitWorktree", "Journal", "ScheduleWakeup", "RecordConvention", "Video", "Inspect":
+      return toolViewsSmall.renderToolResultMessage(tok, theme, name, output, verbose, width)
   }
   return []
 }

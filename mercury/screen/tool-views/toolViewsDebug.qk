@@ -68,5 +68,5 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, 
   const tone = toolCardGrammar.cardToneOf(tok, outcome)
   const debuggee = wirecore.text(output, "debuggee")
   const head = color.paint(`${tone.glyph} `, tone.tone) + color.paint(wirecore.text(output, "op"), mercuryPalette.FAINT) + color.paint(` ${outcome}`, tone.tone) + (debuggee != "" ? color.paint(` \u{b7} debuggee ${debuggee}`, mercuryPalette.IVORY) : "")
-  return [head].concat(toolViewsService.resultLines(wirecore.text(output, "result"), verbose, "", width, tok.textMuted))
+  return [head].concat(toolViewsService.resultLines(wirecore.text(output, "result"), verbose, "", width, -1))
 }

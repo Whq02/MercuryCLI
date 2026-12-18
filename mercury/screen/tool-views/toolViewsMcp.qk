@@ -1,0 +1,147 @@
+const LARGE_RESPONSE_TOKEN_THRESHOLD = 10000
+const DEFAULT_BYTES_PER_TOKEN = 4
+const IMAGE_TOKEN_ESTIMATE = 1600
+
+type McpName = { server: string, tool: string }
+
+function mcpNameOf(name: string): McpName | null {
+  if (!name.startsWith("mcp__")) {
+    return null
+  }
+  const rest = name.slice("mcp__".length)
+  const cut = rest.indexOf("__")
+  return cut <= 0 ? null : { server: rest.slice(0, cut), tool: rest.slice(cut + 2) }
+}
+
+function userFacingName(found: McpName): string {
+  return found.tool == "authenticate" ? `${found.server} authenticate (MCP)` : `${found.server} - ${found.tool} (MCP)`
+}
+
+function renderToolUseMessage(found: McpName, input: json.Value): string {
+  if (found.tool == "authenticate") {
+    return `authenticate the ${found.server} MCP server`
+  }
+  if (input == null || input.kind != "map") {
+    return ""
+  }
+  let entries: string[] = []
+  for (const [key, value] of input.map) {
+    entries.push(`${key}: ${wrap.plain(json.stringify(value))}`)
+  }
+  return entries.join(", ")
+}
+
+function candidateText(output: json.Value, text: string, blocks: dialog.Block[]): string | null {
+  if (output != null && output.kind == "string") {
+    return output.string
+  }
+  for (const block of blocks) {
+    if (block.kind == "text") {
+      return block.text
+    }
+  }
+  return blocks.length == 0 ? text : null
+}
+
+function tryCraftStatusCompact(raw: string | null, count: int): string | null {
+  if (raw == null || count > 1) {
+    return null
+  }
+  const status = wirecore.parse(raw)
+  if (status == null || status.kind != "map") {
+    return null
+  }
+  const app = wirecore.text(status, "app")
+  const version = wirecore.at(status, "version")
+  const destination = wirecore.at(status, "destination")
+  const bytes = wirecore.at(status, "bytes")
+  if (!["FilmCraft", "PhotoCraft", "LightCraft"].includes(app) || version == null || version.kind != "string" || destination == null || destination.kind != "string" || bytes == null || bytes.kind != "int" && bytes.kind != "decimal") {
+    return null
+  }
+  for (const key of status.map.keys()) {
+    if (!["app", "version", "state", "destination", "bytes", "attached", "reason"].includes(key)) {
+      return null
+    }
+  }
+  const name = `${app} ${wirecore.text(status, "version")}`
+  const state = wirecore.text(status, "state")
+  const reason = wirecore.at(status, "reason")
+  if (state == "invalid") {
+    return reason != null && reason.kind == "string" ? `${name} \u{2014} installation invalid. ${reason.string}` : null
+  }
+  if (reason != null) {
+    return null
+  }
+  const attached = wirecore.at(status, "attached")
+  if (state == "absent" && !status.map.has("attached")) {
+    return `${name} is not installed. Use craft_install.`
+  }
+  if (state != "installed") {
+    return null
+  }
+  if (!status.map.has("attached")) {
+    return `${name} is installed. Use craft_connect to attach or launch.`
+  }
+  if (attached == null || attached.kind != "map") {
+    return null
+  }
+  const project = wirecore.at(attached, "project")
+  if (project == null || project.kind != "string") {
+    return null
+  }
+  const headless = wirecore.at(attached, "headless")
+  return `${name} \u{2014} ${headless != null && headless.kind == "bool" && headless.bool ? "headless session" : "attached"}: ${project.string}`
+}
+
+function trySlackSendCompact(raw: string | null, count: int, input: json.Value): string | null {
+  if (raw == null || count > 1 || raw.length > 2000 || !raw.includes("\"message_link\"")) {
+    return null
+  }
+  const value = wirecore.parse(raw)
+  if (value == null || value.kind != "map" || value.map.size > 6) {
+    return null
+  }
+  const link = wirecore.text(value, "message_link")
+  const match = regex.find(SLACK_PERMALINK, link, 0)
+  if (match == null) {
+    return null
+  }
+  const channelId = wirecore.text(input, "channel_id").trim()
+  const channelName = wirecore.text(input, "channel").trim()
+  const raw2 = channelId != "" ? channelId : channelName != "" ? channelName : regex.group(match, link, 1) ?? "slack"
+  const channel = raw2.startsWith("#") ? raw2.slice(1) : raw2
+  return `Message sent to ${style.link(`#${channel}`, link)}`
+}
+
+const SLACK_PERMALINK = regex.compile("^https://[a-z0-9-]+\\.slack\\.com/archives/([A-Z0-9]+)/p\\d+$", "")
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, output: json.Value, text: string, blocks: dialog.Block[], input: json.Value, verbose: bool, width: int): string[] {
+  const raw = candidateText(output, text, blocks)
+  if (!verbose) {
+    const compact = tryCraftStatusCompact(raw, blocks.length) ?? trySlackSendCompact(raw, blocks.length, input)
+    if (compact != null) {
+      return MessageResponse.MessageResponse(compact, width, 0)
+    }
+  }
+  let estimated = 0
+  if (blocks.length == 0) {
+    estimated = (text.length + DEFAULT_BYTES_PER_TOKEN / 2) / DEFAULT_BYTES_PER_TOKEN
+  }
+  for (const block of blocks) {
+    estimated += block.kind == "text" ? (block.text.length + DEFAULT_BYTES_PER_TOKEN / 2) / DEFAULT_BYTES_PER_TOKEN : IMAGE_TOKEN_ESTIMATE
+  }
+  let rows: string[] = []
+  if (estimated > LARGE_RESPONSE_TOKEN_THRESHOLD) {
+    rows = MessageResponse.MessageResponse(color.paint(`${glyphs.GLYPH.warn} Large MCP response (~${textFormat.formatNumber(estimated)} tokens)`, tok.warning), width, 0)
+  }
+  if (blocks.length > 0) {
+    for (const block of blocks) {
+      rows = rows.concat(block.kind == "image" ? MessageResponse.MessageResponse("[Image]", width, 1) : OutputLine.OutputLine(block.text, verbose, -1, width))
+    }
+  } else if (text != "") {
+    rows = rows.concat(OutputLine.OutputLine(text, verbose, -1, width))
+  } else {
+    rows = rows.concat(MessageResponse.MessageResponse(ThemedText.dimColor("(No content)"), width, 1))
+  }
+  return rows
+}

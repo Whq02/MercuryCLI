@@ -1,0 +1,109 @@
+const REWIND_HEADER_CHARS = 80
+
+function renderToolUseMessage(name: string, input: json.Value): string | null {
+  switch (name) {
+    case "Checkpoint":
+      return wrap.plain(wirecore.text(input, "goal"))
+    case "Rewind": {
+      const report = wirecore.text(input, "report")
+      return wrap.plain(report.length > REWIND_HEADER_CHARS ? `${report.slice(0, utf8.start(report, REWIND_HEADER_CHARS - 3))}\u{2026}` : report)
+    }
+    case "JevEval":
+      return wrap.plain(wirecore.text(input, "goal"))
+    case "AskAdvisor":
+      return wrap.plain(wirecore.text(input, "question"))
+    case "ContextLeft", "TaskUpdate", "TaskList", "TaskGet", "TaskCreate", "Document":
+      return null
+    case "EnterWorktree":
+      return ThemedText.dimColor("Creating worktree\u{2026}")
+    case "ExitWorktree":
+      return "Exiting worktree\u{2026}"
+    case "Journal": {
+      const entry = wirecore.at(input, "entry")
+      return entry != null && entry.kind == "string" ? `${entry.string.trim().length} characters` : ""
+    }
+    case "ScheduleWakeup": {
+      const delay = wirecore.at(input, "delaySeconds")
+      const prompt = wirecore.text(input, "prompt")
+      return `${delay != null && delay.kind == "int" ? `${delay.int}s` : ""}${prompt != "" ? `: ${wrap.plain(truncate.truncate(prompt, 60, true))}` : ""}`
+    }
+    case "RecordConvention":
+      return wrap.plain(truncate.truncate(wirecore.text(input, "rule"), 72, true))
+    case "Video": {
+      const prompt = wirecore.text(input, "prompt")
+      return prompt == "" ? "Generate video" : wrap.plain(prompt)
+    }
+    case "Inspect": {
+      const ref = wirecore.text(input, "ref")
+      return ref == "" ? null : wrap.plain(ref)
+    }
+  }
+  return ""
+}
+
+function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, name: string, output: json.Value, verbose: bool, width: int): string[] {
+  switch (name) {
+    case "Checkpoint", "Rewind":
+      return [ThemedText.dimColor(wrap.plain(wirecore.text(output, "message")))]
+    case "JevEval", "ContextLeft", "AskAdvisor": {
+      const text = wrap.plain(wirecore.text(output, "text"))
+      return text == "" ? [] : wrap.flowed(text, max(1, width))
+    }
+    case "EnterWorktree":
+      return output == null ? [] : toolViewsWorktree.enterResult(output)
+    case "ExitWorktree":
+      return toolViewsWorktree.exitResult(theme, output)
+    case "Journal": {
+      if (output == null) {
+        return []
+      }
+      const staged = wirecore.at(output, "staged")
+      if (staged != null && staged.kind == "bool" && staged.bool) {
+        const replaced = wirecore.at(output, "replaced")
+        return MessageResponse.MessageResponse(color.paint(`entry ${replaced != null && replaced.kind == "bool" && replaced.bool ? "replaced" : "staged"} \u{b7} written to the journal at session end`, tok.success), width, 0)
+      }
+      return MessageResponse.MessageResponse(color.paint(`refused \u{2014} ${wrap.plain(wirecore.text(output, "reason"))}`, tok.warning), width, 0)
+    }
+    case "ScheduleWakeup":
+      return MessageResponse.MessageResponse(`Waking in ${style.paint(`${wirecore.number(output, "delaySeconds")}s`, { ...style.plain(), bold: true })} ${ThemedText.dimColor(`(${wrap.plain(wirecore.text(output, "humanSchedule"))})`)}`, width, 0)
+    case "RecordConvention": {
+      const action = wirecore.text(output, "action")
+      if (action == "recorded" || action == "updated") {
+        const path = wirecore.text(output, "path")
+        const file = path == "" ? "the estate" : path.slice(max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1)
+        return MessageResponse.MessageResponse(`${action == "recorded" ? "Recorded" : "Merged"} into ${style.paint(wrap.plain(file), { ...style.plain(), bold: true })}${ThemedText.dimColor(" \u{b7} /memory finds it by its words")}`, width, 0)
+      }
+      return MessageResponse.MessageResponse(ThemedText.dimColor(wrap.plain(wirecore.text(output, "detail"))), width, 0)
+    }
+    case "Video": {
+      const tone = toolCardGrammar.cardToneOf(tok, wirecore.text(output, "outcome"))
+      let rows = [color.paint(`${tone.glyph} Video`, tone.tone)]
+      for (const line of wrap.plain(wirecore.text(output, "result")).split("\n")) {
+        rows.push(color.paint(`  ${line}`, mercuryPalette.FAINT))
+      }
+      const frame = wirecore.text(output, "framePath")
+      if (frame != "") {
+        rows.push(`  ${style.link("Open frame at 1s", `file://${frame}`)}`)
+      }
+      return rows
+    }
+    case "Inspect": {
+      const state = wirecore.text(output, "state")
+      const tone = toolCardGrammar.cardToneOf(tok, state)
+      const title = wirecore.text(output, "title")
+      const head = color.paint(`${tone.glyph} `, tone.tone) + color.paint(wrap.plain(state == "ok" ? (title != "" ? title : wirecore.text(output, "ref")) : state), mercuryPalette.FAINT)
+      return [head].concat(inspectLines(wirecore.text(output, "result"), verbose, width))
+    }
+  }
+  return []
+}
+
+function inspectLines(result: string, verbose: bool, width: int): string[] {
+  const lines = wrap.plain(result).split("\n")
+  const shown = verbose ? lines : lines.slice(0, 10)
+  let rows = shown.map(line => wrap.clip(`  ${line}`, max(1, width), "\u{2026}"))
+  if (!verbose && lines.length > shown.length) {
+    rows.push(color.paint(`  \u{2026} +${lines.length - shown.length} lines (ctrl+o expands)`, mercuryPalette.FAINT))
+  }
+  return rows
+}

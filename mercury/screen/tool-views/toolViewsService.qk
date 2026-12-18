@@ -39,7 +39,8 @@ function resultLines(result: string, verbose: bool, indent: string, width: int, 
     rows.push(wrap.clip(indent + (line == "" && indent == "" ? " " : line), max(1, width), "\u{2026}"))
   }
   if (!verbose && lines.length > shown.length) {
-    rows.push(color.paint(`${indent}\u{2026} +${lines.length - shown.length} lines (ctrl+o expands)`, faint))
+    const more = `${indent}\u{2026} +${lines.length - shown.length} lines (ctrl+o expands)`
+    rows.push(faint < 0 ? ThemedText.dimColor(more) : color.paint(more, faint))
   }
   return rows
 }

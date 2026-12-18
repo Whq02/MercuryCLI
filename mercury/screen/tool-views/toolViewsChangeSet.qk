@@ -74,5 +74,5 @@ function renderToolResultMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Th
   const outcome = wirecore.text(output, "outcome")
   const tone = toolCardGrammar.cardToneOf(tok, outcome)
   const head = color.paint(`${tone.glyph} `, tone.tone) + color.paint(`changeset ${wirecore.text(output, "op")}`, mercuryPalette.FAINT) + color.paint(` ${outcome}`, tone.tone)
-  return [head].concat(toolViewsService.resultLines(wirecore.text(output, "result"), verbose, "", width, tok.textMuted))
+  return [head].concat(toolViewsService.resultLines(wirecore.text(output, "result"), verbose, "", width, -1))
 }

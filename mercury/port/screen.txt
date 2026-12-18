@@ -494,3 +494,27 @@ src/screen/messages/user-tool-result/UserToolRejectMessage.tsx -> mercury/screen
 src/screen/messages/user-tool-result/RejectedToolUseMessage.tsx -> mercury/screen/messages/user-tool-result/RejectedToolUseMessage.qk
 src/screen/messages-list/chatRowOrder.ts -> mercury/screen/messages/Messages.qk (folded: hook rows under their call, one retry row)
 src/screen/concourse-model/workerModels.ts -> mercury/screen/concourse-model/workerModels.qk (a box endpoint's notice waits on hosting/boxService; Gemini's own availability words wait on roads/gemini)
+src/screen/tool-views/checkpoint.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/rewind.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/jevEval.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/askAdvisor.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/contextLeft.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/taskUpdate.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/taskList.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/taskGet.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/taskCreate.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/document.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/journal.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/scheduleWakeup.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/recordConvention.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/video.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/inspect.tsx -> mercury/screen/tool-views/toolViewsSmall.qk (folded)
+src/screen/tool-views/enterWorktree.tsx -> mercury/screen/tool-views/toolViewsWorktree.qk
+src/screen/tool-views/exitWorktree.tsx -> mercury/screen/tool-views/toolViewsWorktree.qk
+src/screen/tool-views/mcp.tsx -> mercury/screen/tool-views/toolViewsMcp.qk
+src/screen/tool-views/mcpAuth.tsx -> mercury/screen/tool-views/toolViewsMcp.qk (folded)
+src/screen/tool-views/copyedit.tsx -> mercury/screen/tool-views/toolViewsMcp.qk (folded: copyedit draws as mcp)
+src/screen/tool-views/kit/bridgeToolRows.tsx -> mercury/screen/tool-views/kit/bridgeToolRows.qk
+src/screen/tool-views/unity.tsx -> mercury/screen/tool-views/kit/bridgeToolRows.qk (folded)
+src/screen/tool-views/godot.tsx -> mercury/screen/tool-views/kit/bridgeToolRows.qk (folded)
+src/screen/tool-views/blender.tsx -> mercury/screen/tool-views/kit/bridgeToolRows.qk (folded)
