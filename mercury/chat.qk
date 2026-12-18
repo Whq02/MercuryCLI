@@ -240,6 +240,34 @@ door function flagsUsed(): string[] {
   return used
 }
 
+door function modelDoorsSeen(): useComposerModelDoors.Seen | null {
+  if (app == null) {
+    return null
+  }
+  const c = app.state.composer
+  return { model: app.state.model, busy: app.state.busy, covered: c.surface != null || c.modal != null || c.popup != null || c.permission != null }
+}
+
+door function modelDoorOffered(open: composerSurface.Open) {
+  if (app != null && app.state.composer.surface == null) {
+    app.state.composer.surface = open
+  }
+}
+
+door function modelDoorOrdered(order: string) {
+  if (app != null) {
+    app.state.order = order
+  }
+}
+
+door function capLaneShown(line: string | null): bool {
+  if (app == null || app.state.capLaneLine == line) {
+    return false
+  }
+  app.state.capLaneLine = line
+  return true
+}
+
 door function prSeen(status: ghPrStatus.PrStatus | null) {
   if (app != null) {
     app.state.prStatus = status
