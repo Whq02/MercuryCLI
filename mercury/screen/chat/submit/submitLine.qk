@@ -1,12 +1,33 @@
-const SESSION_COMMANDS = ["compact", "clear", "codemode", "rewind", "handoff", "advise", "kill", "unkill", "crew", "team"]
+const BLANK = regex.compile("\\s", "")
 
-function runsInSession(line: string): bool {
-  if (!line.startsWith("/")) {
+function slashName(text: string): string {
+  const trimmed = text.trimStart()
+  if (!trimmed.startsWith("/")) {
+    return ""
+  }
+  const space = regex.find(BLANK, trimmed, 0)
+  return (space == null ? trimmed.slice(1) : trimmed.slice(1, space.start)).trim()
+}
+
+function commandOffInPlainWorld(command: commands.Command): bool uses files, shell {
+  return (command.needsConcourse ?? false) && surfaceRoute.chatOnlyBoot()
+}
+
+function resolveSlashCommand(text: string, list: commands.Command[]): commands.Command | null uses files, shell {
+  const name = slashName(text)
+  if (name == "") {
+    return null
+  }
+  const command = list.find(each => each.name == name || each.aliases.includes(name) || commands.getCommandName(each) == name)
+  return command != null && !commandOffInPlainWorld(command) ? command : null
+}
+
+function runsInSession(text: string): bool uses files, shell {
+  const command = resolveSlashCommand(text, chat.readAppState(state => state.commands) ?? commands.builtinCommands())
+  if (command == null) {
     return false
   }
-  const space = line.indexOf(" ")
-  const command = commands.findCommand(space < 0 ? line.slice(1) : line.slice(1, space), commands.builtinCommands())
-  return command != null && SESSION_COMMANDS.includes(command.name)
+  return commands.runsPromptWithArgs(command, slashCommandParsing.parseSlashCommand(text)?.args ?? "") || commands.commandSeat(command) == "session"
 }
 
 function commanded(mut chatting: chat.Chatting, line: string): processSlashCommand.Answer uses files, shell, screen, network, clock, random, secrets, memory {
