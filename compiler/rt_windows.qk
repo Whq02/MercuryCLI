@@ -768,7 +768,8 @@ const GET_ATTRIBUTES = 56
 const LOW = 0x1000
 const MEDIUM = 0x2000
 
-function start(h: int, command: int, env: int, confined: int): int {
+function start(h: int, command: int, env: int, boxed: int): int {
+  const confined = boxed & 1
   const shielded = shield(h)
   if (shielded < 0) {
     return shielded
@@ -1746,5 +1747,13 @@ function setenv(h: int, name: int, value: int): int {
   if (wide != 0) {
     syscall(SET_ENVIRONMENT_VARIABLE, wide, text, 0, 0, 0, 0)
   }
+  return 0
+}
+
+function died(process: int): int {
+  return 0
+}
+
+function netPeer(h: int, fd: int, out: int): int {
   return 0
 }

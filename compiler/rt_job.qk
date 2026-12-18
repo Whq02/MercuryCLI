@@ -57,6 +57,7 @@ const SOCKET = 1
 const TIMER = 2
 const INPUT = 3
 const PROCESS = 4
+const OUTPUT = 5
 const SLICE = 10
 const LONGEST = 0x7fffffff
 const NEVER = 0x7fffffffffffffff
@@ -457,6 +458,8 @@ function check(h: int, record: int, wait: int): bool {
     ready = rt_os.arrived(h, record + SCRATCH, handle, wait) != 0
   } else if (kind == PROCESS) {
     ready = handle < 0 || rt_heldprocess.progress(h, handle, wait) != 0
+  } else if (kind == OUTPUT) {
+    ready = rt_heldprocess.readable(h, handle, wait)
   } else if (wait > 0) {
     rt_os.pause(h, wait)
   }
@@ -485,6 +488,10 @@ function parks(h: int, operation: int, a: int, b: int): bool {
       const child = rt_heldprocess.held(h, a)
       return child >= 0 && load(b) > 0 && rt_heldprocess.hush(load(child)) == 0 && park(h, state, PROCESS, child, load(b), operation, a, b)
     }
+    case 37: {
+      const child = rt_heldprocess.held(h, a)
+      return child >= 0 && load(b) > 0 && park(h, state, OUTPUT, child, load(b), operation, a, b)
+    }
     case 24:
       return !rt_screen.held(rt_screen.state(h)) && park(h, state, INPUT, 0, LONGEST, operation, a, b)
     case 56:
@@ -506,7 +513,7 @@ function park(h: int, state: int, kind: int, handle: int, limit: int, operation:
   store(record + CALL, operation)
   store(record + FIRST, a)
   store(record + SECOND, b)
-  if ((kind == SOCKET || kind == INPUT) && check(h, record, 0)) {
+  if ((kind == SOCKET || kind == INPUT || kind == OUTPUT) && check(h, record, 0)) {
     store(record + KIND, 0)
     return false
   }
@@ -532,7 +539,7 @@ function settled(h: int, value: int): int {
       return 0
     case 13, 48:
       return rt_heldprocess.conclude(h, load(record + HANDLE), limit, operation == 48)
-    case 38, 45:
+    case 37, 38, 45:
       store(b, limit)
     case 56:
       return rt_door.perform(h, operation, limit, b)

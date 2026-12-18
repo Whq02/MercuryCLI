@@ -302,3 +302,25 @@ function detach(h: int, command: int, options: int): int {
   }
   return rt_os.detach(h, command + layout.TEXT, vars)
 }
+
+function apart(confined: int, session: int): int {
+  return confined | session << 1
+}
+
+function died(h: int, id: int): int {
+  const child = held(h, id)
+  const number = child < 0 ? 0 : rt_os.died(load(child))
+  if (number == 0) {
+    return 0
+  }
+  const names = literal("HUP INT QUITILL TRAPABRTBUS FPE KILLUSR1SEGVUSR2PIPEALRMTERM")
+  if (number > 15) {
+    return number == 18 ? literal("CONT") : number == 19 ? literal("STOP") : rt_num.text(h, number)
+  }
+  const at = names + layout.TEXT + number * 4 - 4
+  return rt_text.from(h, at, load8(at + 3) == 32 ? 3 : 4)
+}
+
+function readable(h: int, child: int, wait: int): bool {
+  return load(child + 24) != LIVE || waiting(child) || progress(h, child, wait) != 0 || waiting(child)
+}

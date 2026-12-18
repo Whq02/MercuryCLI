@@ -545,7 +545,7 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
   if (guard < 0) {
     return guard
   }
-  const profile = confined == 0 ? 0 : confine(h)
+  const profile = (confined & 1) == 0 ? 0 : confine(h)
   if (profile < 0) {
     return profile
   }
@@ -588,7 +588,7 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
     if (profile != 0) {
       syscall(92, keep >> 32, 2, 0, 0, 0, 0)
     }
-    syscall(82, 0, 0, 0, 0, 0, 0)
+    syscall((confined & 2) == 0 ? 82 : 147, 0, 0, 0, 0, 0, 0)
     unheed(h)
     store(cell + 160, enroll(guard, cell + 168))
     if (load(cell + 160) == 0) {
@@ -622,7 +622,8 @@ function launch(h: int, command: int, env: int, confined: int, direct: bool): in
     close(err & 0xffffffff)
     return failed
   }
-  const process = rt_heap.alloc(h, 48)
+  const process = rt_heap.alloc(h, 56)
+  store(process + 48, 0)
   store(process, out & 0xffffffff)
   store(process + 8, err & 0xffffffff)
   store(process + 16, pid)
@@ -885,6 +886,7 @@ function finish(h: int, process: int): int {
   }
   const signal = load(cell) & 0x7f
   const status = reaped < 0 ? reaped : signal == 0 ? load(cell) >> 8 & 0xff : 128 + signal
+  store(process + 48, reaped < 0 ? 0 : signal == 30 ? 10 : signal == 31 ? 12 : signal == 10 ? 7 : signal == 17 ? 19 : signal == 19 ? 18 : signal)
   store(process + 16, 0)
   store(process + 24, status)
   return status
@@ -1335,4 +1337,22 @@ function environ(h: int): int {
 
 function setenv(h: int, name: int, value: int): int {
   return rt_posixstore.set(h, name, value)
+}
+
+function died(process: int): int {
+  return load(process + 48)
+}
+
+function netPeer(h: int, fd: int, out: int): int {
+  const cell = rt_heap.alloc(h, 96)
+  store(cell, 0)
+  store(cell + 8, 4)
+  if (syscall(118, fd, 0, 2, cell, cell + 8, 0) == 0) {
+    store(out, load(cell) & 0xffffffff)
+  }
+  store(cell + 8, 76)
+  if (syscall(118, fd, 0, 1, cell + 16, cell + 8, 0) == 0) {
+    store(out + 8, load(cell + 16) >> 32 & 0xffffffff)
+  }
+  return 0
 }

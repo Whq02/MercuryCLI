@@ -182,6 +182,8 @@ function direct(): string[] {
     "0 shell.pid(int): int call rt_heldprocess.pid",
     "0 shell.alive(int): bool call rt_os.alive",
     "0 shell.signal(int, string): bool call rt_heldprocess.signal",
+    "0 shell.signal.timed(int): string|null call rt_heldprocess.died",
+    "0 network.peer(int): rt_network.Peer call rt_network.peer then rt_network.who",
     "0 shell.asked(): string|null call rt_heldprocess.asked",
     "0 shell.detach(string): int raise rt_shellfail.starting call rt_heldprocess.detach pair env",
     "0 shell.environ(): Map<string,string> call rt_os.environ then rt_args.variables",

@@ -398,10 +398,15 @@ function door(t: schema.Tree, b: schema.Table, mut p: schema.Piece, id: int, row
     }
     hold(p, last)
     const boxed = row.env && args.length > 1 ? methods.entry(t, args[1], " confine ") : -1
+    const apart = row.env && args.length > 1 ? methods.entry(t, args[1], " session ") : -1
     if (boxed >= 0) {
       emitexpr.value(t, b, p, boxed)
     } else if (args.length < 3) {
       ilist.number(p, 0)
+    }
+    if (apart >= 0) {
+      emitexpr.value(t, b, p, apart)
+      ilist.call(p, "rt_heldprocess.apart", 2)
     }
     if (row.env) {
       if (kept >= 0) {

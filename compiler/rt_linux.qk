@@ -598,9 +598,10 @@ function start(h: int, command: int, env: int, confined: int): int {
   if (guard < 0) {
     return guard
   }
-  const process = rt_heap.alloc(h, 56)
+  const process = rt_heap.alloc(h, 64)
   store(process + 48, -1)
-  const plan = confined == 0 ? 0 : confine(h, process + 48)
+  store(process + 56, 0)
+  const plan = (confined & 1) == 0 ? 0 : confine(h, process + 48)
   if (plan < 0) {
     return plan
   }
@@ -621,7 +622,7 @@ function start(h: int, command: int, env: int, confined: int): int {
     syscall(MOVE, feed, 0, 0, 0, 0, 0)
     syscall(MOVE, out, 1, 0, 0, 0, 0)
     syscall(MOVE, err, 2, 0, 0, 0, 0)
-    syscall(GROUP, 0, 0, 0, 0, 0, 0)
+    syscall((confined & 2) == 0 ? GROUP : SESSION, 0, 0, 0, 0, 0, 0)
     store(words + 64, tether(parent))
     if (load(words + 64) == 0) {
       store(words + 64, enroll(guard, words + 72))
@@ -1050,6 +1051,7 @@ function finish(h: int, process: int): int {
       store(process + 40, -1)
     }
     const word = load(status)
+    store(process + 56, word & 0x7f)
     store(process + 16, 0)
     store(process + 24, (word & 0x7f) == 0 ? word >> 8 & 0xff : 128 + (word & 0x7f))
   }
@@ -1435,4 +1437,18 @@ function environ(h: int): int {
 
 function setenv(h: int, name: int, value: int): int {
   return rt_posixstore.set(h, name, value)
+}
+
+function died(process: int): int {
+  return load(process + 56)
+}
+
+function netPeer(h: int, fd: int, out: int): int {
+  const cell = rt_heap.alloc(h, 24)
+  store(cell + 16, 12)
+  if (syscall(GET_OPTION, fd, SOCKET_LEVEL, 17, cell, cell + 16, 0) == 0) {
+    store(out, load(cell) & 0xffffffff)
+    store(out + 8, load(cell) >> 32 & 0xffffffff)
+  }
+  return 0
 }

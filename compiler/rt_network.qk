@@ -1,3 +1,5 @@
+type Peer = { pid: int, uid: int }
+
 const CHUNK = 65536
 const LONGEST = 0x7fffffff
 const NEVER = 0x7fffffffffffffff
@@ -296,4 +298,19 @@ function reach(h: int, path: int, limit: int): int {
   }
   const fd = rt_os.netReach(h, path, limit < LONGEST ? limit : LONGEST)
   return fd < 0 ? fd : rt_handles.open(h, fd)
+}
+
+function peer(h: int, fd: int): int {
+  const native = connection(h, fd)
+  const packed = rt_text.make(h, 16)
+  store(packed + layout.TEXT, 0)
+  store(packed + layout.TEXT + 8, -1)
+  if (native >= 0) {
+    rt_os.netPeer(h, native, packed + layout.TEXT)
+  }
+  return packed
+}
+
+function who(packed: string): Peer {
+  return { pid: rt_fileops.word(packed, 0), uid: rt_fileops.word(packed, 8) }
 }
