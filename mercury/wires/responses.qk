@@ -44,6 +44,7 @@ function strict(schema: string): bool {
 
 function encode(r: dialog.Request, variant: string, family: string): string | null {
   const first = family == "openai"
+  const system = first ? r.systemText : null
   const router = family == "openrouter"
   const search = router && completions.has(variant, "toolsearch")
   const proxy = family == "zen" || family == "openai-compat"
@@ -69,11 +70,22 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
   }
   let out: string[] = []
   put(out, "{\"model\":", r.model)
-  if (dialog.instructions(r) != "") {
-    put(out, ",\"instructions\":", dialog.instructions(r))
+  const instructions = system == null ? dialog.instructions(r) : system.instructions
+  if (instructions != "") {
+    put(out, ",\"instructions\":", instructions)
   }
   out.push(",\"input\":[")
   let gap = ""
+  if (system != null && system.developer.trim() != "") {
+    put(out, "{\"type\":\"message\",\"role\":\"developer\",\"content\":[{\"type\":\"input_text\",\"text\":", system.developer)
+    out.push(system.developerCacheBreakpoint ? ",\"prompt_cache_breakpoint\":{\"mode\":\"explicit\"}}]}" : "}]}")
+    gap = ","
+  }
+  if (system != null && system.sessionText.trim() != "") {
+    put(out, `${gap}{"type":"message","role":"${system.sessionRole}","content":[{"type":"input_text","text":`, system.sessionText)
+    out.push("}]}")
+    gap = ","
+  }
   let carrier: string[] = []
   for (const turn of r.history) {
     let phase = ""

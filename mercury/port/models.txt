@@ -306,3 +306,6 @@ src/models/sign-in/flow-cards/XaiConnect.tsx -> mercury/models/sign-in/flow-card
 src/models/roads/xai/xaiUsageState.ts -> mercury/models/roads/xai/xaiUsageState.qk (the Grok subscription's pool; the management key's team usage waits)
 src/models/roads/provider-usage/xai.ts -> mercury/models/roads/provider-usage/providerUsageXai.qk (the subscription's view; the API key's figures wait with the management key)
 src/models/roads/anthropic/toolIds.ts -> mercury/wires/anthropic.qk (normalizeAnthropicToolIds)
+src/models/roads/openai/openaiSystemText.ts -> mercury/models/roads/openai/openaiSystemText.qk (the 12h cache time from routing.openai.promptCacheTtl waits)
+src/models/roads/openai/openaiHost.ts -> mercury/models/roads/openai/openaiHost.qk
+src/models/roads/openai/openaiCacheBreakpoint.ts -> mercury/models/roads/openai/openaiCacheBreakpoint.qk

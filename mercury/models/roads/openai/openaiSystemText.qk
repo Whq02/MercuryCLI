@@ -1,0 +1,19 @@
+function openaiSystemText(contract: behaviourContract.BehaviourContract, model: string, subscription: bool, native: bool, breakpointRefused: bool): dialog.SystemText {
+  const split = behaviourContract.renderOpenaiSystemText(contract)
+  const sessionRole: "developer" | "user" = subscription ? "user" : "developer"
+  if (split.shared == "") {
+    if (native && !subscription && gptPins.gptDisplayPin(model)?.promptCache?.instructions == "after-input") {
+      return { instructions: split.turn, developer: split.session, developerCacheBreakpoint: false, sessionText: "", sessionRole }
+    }
+    return { instructions: behaviourContract.renderOpenaiInstructions(contract), developer: "", developerCacheBreakpoint: false, sessionText: "", sessionRole }
+  }
+  const identity = gptPins.parseGptModelId(model)
+  const marksSharedPrefix = !subscription && native && identity != null && (identity.major > 5 || (identity.major == 5 && identity.minor >= 6))
+  const turnInInstructions = marksSharedPrefix && identity != null && (identity.major > 6 || (identity.major == 6 && identity.minor >= 2))
+  const said = [split.session, turnInInstructions ? "" : split.turn].filter(part => part != "").join("\n\n")
+  const sessionText = subscription && said.trim() != "" ? text.wrapInSystemReminder(said) : said
+  if (!marksSharedPrefix) {
+    return { instructions: split.shared, developer: "", developerCacheBreakpoint: false, sessionText, sessionRole }
+  }
+  return { instructions: turnInInstructions ? split.turn : "", developer: split.shared, developerCacheBreakpoint: !breakpointRefused, sessionText, sessionRole }
+}
