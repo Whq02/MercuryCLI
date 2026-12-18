@@ -2,11 +2,55 @@ function authChecks(): healthReport.CheckSpec[] {
   return [
     healthReport.waitsFor("auth-sign-in", "Sign-in", "models/sign-in/signInState.ts"),
     healthReport.waitsFor("local-engine", "Mercury's engine", "models/roads/local/helperModel.ts"),
-    healthReport.waitsFor("provider-slots", "Provider slots", "models/roads/account-slots/providerSlots.ts"),
+    { id: "provider-slots", label: "Provider slots", run: () => providerSlots() },
     { id: "model-lists", label: "Model lists", run: () => modelLists() },
     { id: "web-search-door", label: "Web search", run: () => webSearchDoor() },
     { id: "extra-ca-certs", label: "Extra CA bundle", run: () => extraCaCerts() },
   ]
+}
+
+const ENGINE_UNAVAILABLE_CODES = ["discovery-pending:", "no-executable:", "no-auth:", "no-api-key:", "no-account:", "not-configured:", "no-server:", "no-credential:", "disabled:"]
+
+function providerSlots(): healthReport.CheckResult uses files, shell, network, clock, secrets {
+  for (const id of ["openai", "zai", "local"]) {
+    providerDiscovery.refreshProviderDiscovery(id, false)
+  }
+  const providers = modelRegistry.buildProviderSnapshot()
+  const anthropic = providers.find(p => p.id == "anthropic")
+  const classes = ["opus", "sonnet", "fable"].map(c => modelRegistry.resolveProviderModel(providers, c))
+  const engines = providers.filter(p => p.id != "anthropic")
+  const enginesHonest = engines.every(p => p.available || ENGINE_UNAVAILABLE_CODES.some(code => (p.reason ?? "").startsWith(code)))
+  const gptRef = modelRegistry.resolveProviderModel(providers, "gpt")
+  const glmRef = modelRegistry.resolveProviderModel(providers, "glm")
+  const seatLawHolds = (gptRef == null || (gptRef.provider == "openai" && gptRef.modelClass == "gpt")) && (glmRef == null || (glmRef.provider == "zai" && glmRef.modelClass == "glm"))
+  const ok = anthropic != null && anthropic.available && classes.every(c => c != null) && enginesHonest && seatLawHolds
+  let words: string[] = []
+  let idsOf: Map<string, string[]> = new Map()
+  for (const p of engines) {
+    const word = p.available ? "configured" : p.reason ?? "unavailable"
+    const colon = word.indexOf(":")
+    const key = colon >= 0 && word.slice(colon + 1) == p.id ? word.slice(0, colon + 1) : word
+    const held = idsOf.get(key)
+    if (held == null) {
+      words.push(key)
+      idsOf.set(key, [p.id])
+    } else {
+      idsOf.set(key, [...held, p.id])
+    }
+  }
+  const engineLine = words.map(word => `${word} ${(idsOf.get(word) ?? []).join(", ")}`).join(" \u{b7} ")
+  const seats: string[] = []
+  if (gptRef != null) {
+    seats.push(`gpt\u{2192}${gptRef.model}`)
+  }
+  if (glmRef != null) {
+    seats.push(`glm\u{2192}${glmRef.model}`)
+  }
+  const seatLine = seats.length > 0 ? `engine seats: ${seats.join(" \u{b7} ")} (explicit slots only)` : "engine seats unresolved (no qualified candidate) \u{2014} defaults stay Anthropic"
+  if (ok) {
+    return { status: "ok", evidence: `anthropic configured (${classes.map(c => c?.model ?? "").join(" \u{b7} ")}) \u{b7} engines: ${engineLine} \u{b7} ${seatLine}` }
+  }
+  return { status: "fail", evidence: `provider honesty broke: anthropic=${anthropic == null ? "undefined" : `${anthropic.available}`} classes=[${classes.map(c => c?.model ?? "null").join(",")}] engines-honest=${enginesHonest} seat-law=${seatLawHolds} (${engineLine})`, fix: "Provider resolution broke an invariant \u{2014} report this." }
 }
 
 function modelLists(): healthReport.CheckResult uses files, shell, clock, secrets {
