@@ -1,0 +1,322 @@
+const STABILITY_MS = 1000
+
+const POLL_MS = 500
+
+const INTERNAL_WRITE_WINDOW_MS = 5000
+
+const MDM_POLL_MS = 1800000
+
+const DELETION_HOLD_MS = 1750
+
+const CHANGES_KEPT = 64
+
+type Watched = { path: string, source: settingSources.SettingSource }
+
+type Held = { path: string, seen: string, since: int }
+
+type Change = { generation: int, source: settingSources.SettingSource }
+
+type Listener = (source: settingSources.SettingSource) => void uses files, shell
+
+let initialized = false
+let disposed = false
+let loop = 0
+let generation = 0
+let changes: Change[] = []
+let watched: Watched[] = []
+let dropInDir: string | null = null
+let committed: Map<string, string> = new Map()
+let held: Map<string, Held> = new Map()
+let listeners: Map<int, Listener> = new Map()
+let nextListener = 0
+let mdmSnapshot = ""
+let mdmPolledAt = 0
+
+function stamp(path: string): string uses files {
+  try {
+    const seen = files.stat(path)
+    return seen.kind == "file" ? `${seen.modified}:${seen.size}` : ""
+  } catch {
+    return ""
+  }
+}
+
+function dropInFiles(dir: string | null): string[] uses files {
+  if (dir == null) {
+    return []
+  }
+  const listed = files.list(dir) catch {
+    return []
+  }
+  return listed.filter(entry => entry.kind != "folder" && entry.name.endsWith(".json")).map(entry => paths.join(filesPath.style(), dir, entry.name))
+}
+
+function sourceForPath(path: string, known: Watched[], dir: string | null): settingSources.SettingSource | null uses files {
+  for (const w of known) {
+    if (w.path == path) {
+      return w.source
+    }
+  }
+  if (dir != null && paths.dirname(filesPath.style(), path) == dir && path.endsWith(".json")) {
+    return "policySettings"
+  }
+  return null
+}
+
+function projectWatchRoots(cwd: string): string[] uses files {
+  let roots = [cwd]
+  const top = gitRoot.findGitRoot(cwd)
+  if (top != null && top != cwd) {
+    roots.push(top)
+  }
+  return roots
+}
+
+door function begin(targets: Watched[], dir: string | null, stamps: Map<string, string>, mdm: string, now: int): int {
+  initialized = true
+  loop += 1
+  watched = targets
+  dropInDir = dir
+  committed = stamps
+  held = new Map()
+  mdmSnapshot = mdm
+  mdmPolledAt = now
+  return loop
+}
+
+door function running(id: int): bool {
+  return !disposed && initialized && loop == id
+}
+
+door function watchedNow(): Watched[] {
+  return watched
+}
+
+door function dropInNow(): string | null {
+  return dropInDir
+}
+
+door function committedStamp(path: string): string | null {
+  return committed.get(path)
+}
+
+door function commit(path: string, seen: string) {
+  committed.set(path, seen)
+  held.delete(path)
+}
+
+door function hold(path: string, seen: string, now: int): Held {
+  const had = held.get(path)
+  if (had != null && had.seen == seen) {
+    return had
+  }
+  const fresh: Held = { path, seen, since: now }
+  held.set(path, fresh)
+  return fresh
+}
+
+door function release(path: string) {
+  held.delete(path)
+}
+
+door function mdmDue(now: int): bool {
+  if (now - mdmPolledAt < MDM_POLL_MS) {
+    return false
+  }
+  mdmPolledAt = now
+  return true
+}
+
+door function mdmMoved(next: string): bool {
+  if (next == mdmSnapshot) {
+    return false
+  }
+  mdmSnapshot = next
+  return true
+}
+
+door function recordChange(source: settingSources.SettingSource): Listener[] {
+  generation += 1
+  changes.push({ generation, source })
+  if (changes.length > CHANGES_KEPT) {
+    changes = changes.slice(changes.length - CHANGES_KEPT)
+  }
+  return listeners.values()
+}
+
+function fanOut(source: settingSources.SettingSource) uses files, shell {
+  settings.resetSettingsCache()
+  for (const listener of recordChange(source)) {
+    listener(source)
+  }
+}
+
+function handleChange(path: string, source: settingSources.SettingSource) uses files, shell, clock {
+  if (internalWrites.consumeInternalWrite(path, INTERNAL_WRITE_WINDOW_MS)) {
+    return
+  }
+  fanOut(source)
+}
+
+function mdmReading(): string uses files, shell {
+  const tiers = mdmSettings.refreshMdmSettings()
+  return json.stringify({ mdm: tiers.mdm.settings, hkcu: tiers.hkcu.settings })
+}
+
+function sweep() uses files, shell, clock {
+  const dir = dropInNow()
+  const known = watchedNow()
+  let targets = known.map(w => w.path)
+  for (const path of dropInFiles(dir)) {
+    if (!targets.includes(path)) {
+      targets.push(path)
+    }
+  }
+  const now = clock.now()
+  for (const path of targets) {
+    const source = sourceForPath(path, known, dir)
+    if (source == null) {
+      continue
+    }
+    const seen = stamp(path)
+    const before = committedStamp(path) ?? ""
+    if (seen == before) {
+      release(path)
+      continue
+    }
+    const waiting = hold(path, seen, now)
+    if (seen == "") {
+      if (now - waiting.since >= DELETION_HOLD_MS) {
+        commit(path, seen)
+        fanOut(source)
+      }
+    } else if (now - waiting.since >= STABILITY_MS) {
+      commit(path, seen)
+      handleChange(path, source)
+    }
+  }
+  if (mdmDue(now) && mdmMoved(mdmReading())) {
+    fanOut("policySettings")
+  }
+}
+
+function watchLoop(id: int) uses files, shell, clock {
+  while (running(id)) {
+    clock.sleep(POLL_MS)
+    if (!running(id)) {
+      return
+    }
+    sweep()
+  }
+}
+
+door function keepWatch(id: int): int uses files, shell, clock {
+  return jobs.kept(spawn watchLoop(id))
+}
+
+door function startable(): bool {
+  return !initialized && !disposed
+}
+
+function initialize() uses files, shell, clock {
+  if (processState.getIsRemoteMode() || !startable()) {
+    return
+  }
+  let targets: Watched[] = []
+  for (const root of projectWatchRoots(filesCwd.getCwd(""))) {
+    for (const configDir of projectConfig.projectConfigDirs(root)) {
+      targets.push({ path: paths.join(filesPath.style(), configDir, "mcp.json"), source: "projectSettings" })
+    }
+  }
+  for (const source of settingSources.SETTING_SOURCES) {
+    if (source == "flagSettings") {
+      continue
+    }
+    const path = settings.getSettingsFilePathForSource(source)
+    if (path != null && path != "") {
+      targets.push({ path, source })
+    }
+  }
+  const candidate = managedPath.getManagedSettingsDropInDir()
+  let dir: string | null = null
+  try {
+    if (files.stat(candidate).kind == "folder") {
+      dir = candidate
+    }
+  } catch {
+    dir = null
+  }
+  let stamps: Map<string, string> = new Map()
+  for (const target of targets) {
+    stamps.set(target.path, stamp(target.path))
+  }
+  for (const path of dropInFiles(dir)) {
+    stamps.set(path, stamp(path))
+  }
+  const mdm = json.stringify({ mdm: mdmSettings.getMdmSettings().settings, hkcu: mdmSettings.getHkcuSettings().settings })
+  const id = begin(targets, dir, stamps, mdm, clock.now())
+  settings.resetSettingsCache()
+  keepWatch(id)
+}
+
+door function addListener(listener: Listener): int {
+  nextListener += 1
+  listeners.set(nextListener, listener)
+  return nextListener
+}
+
+door function unsubscribe(token: int) {
+  listeners.delete(token)
+}
+
+function subscribe(listener: Listener): int {
+  return addListener(listener)
+}
+
+door function currentGeneration(): int {
+  return generation
+}
+
+door function changedSince(seen: int): settingSources.SettingSource[] {
+  let out: settingSources.SettingSource[] = []
+  for (const change of changes) {
+    if (change.generation > seen && !out.includes(change.source)) {
+      out.push(change.source)
+    }
+  }
+  return out
+}
+
+function notifyChange(source: settingSources.SettingSource) uses files, shell {
+  fanOut(source)
+}
+
+door function stopAll() {
+  disposed = true
+  loop += 1
+  held = new Map()
+  mdmSnapshot = ""
+  listeners = new Map()
+}
+
+function dispose() {
+  stopAll()
+  internalWrites.clearInternalWrites()
+}
+
+door function stopForReground(): bool {
+  if (!initialized || disposed) {
+    return false
+  }
+  loop += 1
+  initialized = false
+  held = new Map()
+  mdmSnapshot = ""
+  return true
+}
+
+function reground() uses files, shell, clock {
+  if (stopForReground()) {
+    initialize()
+  }
+}
