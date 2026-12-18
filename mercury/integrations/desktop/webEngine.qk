@@ -1,0 +1,53 @@
+const ENGINE_LIBRARIES = ["xul", "xul.dll", "libxul.so", "webview2loader.dll", "microsoft.web.webview2.core.dll"]
+const VERSION_FOLDER = regex.compile("^\\d+(?:\\.\\d+)+$", "")
+
+let read: Map<string, bool> = new Map()
+
+door function heldEngine(bundlePath: string): bool | null {
+  return read.get(bundlePath)
+}
+
+door function keepEngine(bundlePath: string, engine: bool) {
+  read.set(bundlePath, engine)
+}
+
+function namesWithin(folder: string): string[] uses files {
+  const entries = files.list(folder) catch {
+    return []
+  }
+  return entries.map(entry => entry.name)
+}
+
+function holdsEngine(names: string[]): bool {
+  const lower = names.map(name => name.toLowerCase())
+  return lower.some(name => ENGINE_LIBRARIES.includes(name)) || (lower.includes("icudtl.dat") && lower.some(name => name.endsWith(".pak")))
+}
+
+function joined(base: string, name: string): string uses files {
+  return paths.join(filesPath.style(), base, name)
+}
+
+function engineIn(bundlePath: string): bool uses files fails files.NotFound | files.Denied {
+  const names = files.list(bundlePath).map(entry => entry.name)
+  if (!names.includes("Contents")) {
+    return holdsEngine(names) || names.filter(name => regex.test(VERSION_FOLDER, name)).some(name => holdsEngine(namesWithin(joined(bundlePath, name))))
+  }
+  const contents = joined(bundlePath, "Contents")
+  if (holdsEngine(namesWithin(joined(contents, "MacOS")))) {
+    return true
+  }
+  const frameworks = joined(contents, "Frameworks")
+  return namesWithin(frameworks).some(name => name.endsWith(".framework") && holdsEngine(namesWithin(joined(joined(frameworks, name), "Resources"))))
+}
+
+function bundleWebEngine(bundlePath: string): bool | null uses files {
+  const known = heldEngine(bundlePath)
+  if (known != null) {
+    return known
+  }
+  const engine = engineIn(bundlePath) catch {
+    return null
+  }
+  keepEngine(bundlePath, engine)
+  return engine
+}
