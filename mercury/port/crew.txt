@@ -63,7 +63,7 @@ src/crew/agent-results/symbols.ts -> mercury/crew/agent-results/symbols.qk (Type
 src/tools/crewmate/laneSettle.ts -> mercury/tools/crewmate/laneSettle.qk (laneAskOf is crew.Agent's own fields; takeLaunchLeases is leaseDoor's)
 src/crew/agent-results/observedLedger.ts -> mercury/crew/agent-results/observedLedger.qk (a first-write copy is taken in integrations/lsp/lspActor.wrote, where today's subscribes to the diagnostic registry)
 src/crew/agent-results/observe.ts -> mercury/crew/agent-results/agentResultsObserve.qk
-src/crew/agent-results/citations.ts -> mercury/crew/agent-results/citations.qk (the citing agent's own Read is asked of the session's rules)
+src/crew/agent-results/citations.ts -> mercury/crew/agent-results/citations.qk
 src/tools/crewmate/reviewerPolicy.ts -> mercury/tools/crewmate/reviewerPolicy.qk (a receipt that is not canonical refuses the launch with today's sentence, where today's fails the run; restrictReviewerTools' call wrapper is reviewerPolicy.call, reached from tools.called)
 src/crew/capacity/governor.ts -> mercury/crew/capacity/governor.qk (a waiting call asks again every 40 ms where today's is woken; the foreground goes first among the waiting, as today's)
 src/crew/capacity/seatWords.ts -> mercury/crew/capacity/seatWords.qk
@@ -75,3 +75,7 @@ src/tools/crewmate/run/crewmateEnd.ts -> mercury/tools/crewmate/crewmateEnd.qk (
 src/tools/crewmate/run/prepare.ts -> mercury/tools/crewmate/crewmateStart.qk (the crewmate.start hooks with their context rows, a type's own hooks, its skills preloaded; the system prompt is tools/crewmate/crewmateDoctrine.qk, the tools crew.kit, the record crew.writeSeatMeta; missing: a type's own MCP servers, instruction profiles, omitProjectInstructions)
 src/tools/crewmate/continuationNote.ts -> mercury/tools/crewmate/continuationNote.qk (with resumeCrewmate.ts's existingDirectory and directory facts: a revived crewmate whose worktree or folder is gone runs in the session's, and both it and the lead are told)
 src/tools/crewmate/liveCrewmateOwner.ts -> mercury/tools/resume-crewmate/resumeCrewmateCall.qk (folded: crew.busy is the test; its sentence waits for the callers that say it, the board's own resume and the resume after an account change)
+src/tools/crewmate/run/repair.ts -> mercury/tools/crewmate/structuredResult.qk, mercury/tools/crewmate/resultFile.qk (folded: repairOwed, the repair row, publishCrewmateResult, the citing agent's own rules; missing: the one retry after a refused image, which needs a reply's media refusal stamp, and the final repair turn's forced tool choice with the strict ledger)
+src/tools/crewmate/refusalRetry.ts -> mercury/tools/crewmate/runCrewmate.qk (missing: a reply carries no media refusal stamp here yet, so no retry row is made)
+src/tools/crewmate/run/setup.ts -> mercury/tools/crewmate/crewmatePermissionPosture.qk, mercury/crew.qk (folded: crewmatePostureOf is contextFor, crewmateToolsOf is crew.kit, childContextOf is the seat, runStartRecordOf is crew.writeSeatMeta)
+src/tools/crewmate/run/worktreeReadiness.ts -> mercury/tools/crewmate/call/crewmateCall.qk (no hold: the worktree is made before the crewmate's first turn starts)
