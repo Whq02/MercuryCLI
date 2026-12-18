@@ -56,7 +56,7 @@ function view(c: useComposerState.Composer, facts: useComposerState.Facts, width
   const shown = suggested(c, facts)
   const body = composerView.composerView(c, facts, width, height, shown.argumentHint, shown.ghost)
   const overlay = shown.files.length > 0 ? ComposerFooterSuggestions.UnifiedSuggestions(shown.files, useTypeahead.selectedOf(c.typeahead, shown.files.length), width) : ComposerFooterSuggestions.ComposerFooterSuggestions(shown.suggestions, useTypeahead.selectedOf(c.typeahead, shown.suggestions.length), width)
-  return { rows: [...lead, ...body.rows], row: covered(c) || c.search.searching || c.input.text == "" ? -1 : lead.length + body.row, column: body.column, overlay, raised: null }
+  return { rows: [...lead, ...body.rows], row: covered(c) || c.search.searching ? -1 : lead.length + body.row, column: body.column, overlay, raised: null }
 }
 
 function opened(c: useComposerState.Composer, p: picker.Picker): useComposerState.Composer {
