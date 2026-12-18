@@ -100,7 +100,9 @@ function encode(r: dialog.Request, variant: string, family: string, extra: strin
             said.push("[image]")
           }
         case "result":
-          let answer = part.text
+          const references = part.references ?? []
+          const deferral = r.deferral ?? ""
+          let answer = references.length == 0 ? part.text : deferral == "" ? prompts.STRIPPED_ADMISSION_RECORD_TEXT : prompts.admissionRecordText(references, deferral == "text-append")
           for (const picture of part.images ?? []) {
             if (pictured && known(MEDIA, picture.media) && picture.data != "") {
               shown.push(`data:${picture.media};base64,${picture.data}`)
