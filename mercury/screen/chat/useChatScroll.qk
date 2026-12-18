@@ -1,0 +1,40 @@
+let followedLength = -1
+
+function humanTurn(turn: dialog.Turn): bool {
+  return turn.role == "user" && !turn.parts.some(part => part.kind == "result") && turn.parts.some(part => part.kind == "text" && part.meta != true)
+}
+
+door function followed(length: int, last: dialog.Turn | null): bool {
+  if (length == followedLength) {
+    return false
+  }
+  followedLength = length
+  return last != null && humanTurn(last)
+}
+
+function countUnseenAssistantTurns(list: Messages.Row[], from: int): int {
+  let turns = 0
+  let previousWasAssistant = false
+  for (let i = max(0, from); i < list.length; i += 1) {
+    const row = list[i]
+    switch (row.kind) {
+      case "reply":
+        if (row.text != "") {
+          if (!previousWasAssistant) {
+            turns += 1
+          }
+          previousWasAssistant = true
+        }
+      case "thinking":
+        continue
+      default:
+        previousWasAssistant = false
+    }
+  }
+  return turns
+}
+
+function dividerRow(columns: int, count: int): string {
+  const bar = repeat("\u{2500}", max(4, columns / 3)).join("")
+  return ThemedText.dimColor(`${bar} ${count} new ${bar}`)
+}
