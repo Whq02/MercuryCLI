@@ -1666,6 +1666,60 @@ function lspNoServerCovers(extension: string): string { return `No built-in or c
 function lspNoSuchFile(syscall: string, path: string): string { return `ENOENT: no such file or directory, ${syscall} '${path}'` }
 function lspNoSymbolsFor(query: string): string { return `No symbols found for "${query}" (the server returned no result).` }
 function lspNotBuiltYet(operation: string, waits: string): string { return `${operation} is not built yet — waits for ${waits}` }
+const LSP_ACTION_NEITHER = "the selected action has neither an edit nor a server command"
+const LSP_CAPTURE_REASON = "Captured for transactional preview"
+const LSP_CODE_ACTION_RERUN_HINT = "Re-run with apply: true and actionId to apply one (actionIndex is the positional selector from this listing)."
+const LSP_CONFINED_CLANGD_FILES = "clangd did not move between the requested files; target the matching declaration or source file"
+const LSP_CONFINED_COMMAND_CHANGED = "the selected command changed in the confined session"
+const LSP_CONFINED_NOT_OFFERED = "the selected action is no longer offered unambiguously in the confined session"
+const LSP_CONFINED_VERSION = "command edit refers to a different document version"
+const LSP_CONFINEMENT_ARCH = "write confinement unavailable on this architecture"
+const LSP_FORMAT_RANGE_FIELDS = "formatRange failed: line, character, endLine and endCharacter are all required."
+const LSP_NO_READ_ONLY_SANDBOX = "no supported read-only language-server sandbox"
+const LSP_NOT_AWAITING = "No selected command is awaiting an edit"
+const LSP_PURPOSE_SAME_REFACTOR = "to apply the same refactor"
+const LSP_REFACTOR_CLANGD_LIMITS = "clangd offers function and variable extraction and moves a function body, not call inlining or signature changes; use ChangeSet"
+const LSP_REFACTOR_CLANGD_NO_TWEAK = "clangd did not offer this tweak; check compile_commands.json and select complete statements, an expression or a definition with its matching declaration"
+const LSP_REFACTOR_CLANGD_TARGET = "clangd did not choose the requested target; use the matching source or header"
+const LSP_REFACTOR_GO_ADD_PARAMETER = "gopls supports moving and removing parameters, not adding them; use ChangeSet"
+const LSP_REFACTOR_IDENTIFIER = "choose a non-empty identifier for newName"
+const LSP_REFACTOR_MANY_MATCH = "more than one action matches; narrow the selection"
+const LSP_REFACTOR_NEEDS_NAMED = "give a named refactor with newName or value"
+const LSP_REFACTOR_NEW_NAME_ONLY = "newName is only for extraction or Python addParameter; omit value"
+const LSP_REFACTOR_NO_MATCH = "no matching action; select a whole expression, statements or an inlineable symbol, or use ChangeSet"
+const LSP_REFACTOR_NOT_HERE = "named refactors are not available here; omit refactor to list native actions"
+const LSP_REFACTOR_OR_SELECTOR = "choose refactor or an action selector, not both"
+const LSP_REFACTOR_PYTHON_ADD_PARAMETER = "Python addParameter needs newName and a value for existing calls"
+const LSP_REFACTOR_RUST_SIGNATURE = "rust-analyzer has no general change signature action; omit refactor to see any unused parameter assist, or use ChangeSet"
+const LSP_REFACTOR_USE_MOVE_SYMBOL = "use LspMoveSymbol with a targetPath"
+function lspActionAmbiguous(title: string, count: int): string { return `the action "${title}" appears ${count} times in the refreshed list — ambiguous` }
+function lspActionHeading(title: string, id: string): string { return `"${title}" (${id})` }
+function lspActionIdAmbiguous(id: string, count: int): string { return `Apply refused: actionId ${id} matches ${count} identical actions — the selection is ambiguous. Narrow the range and re-list.` }
+function lspActionIdVanished(id: string, rows: string): string { return `Apply refused: actionId ${id} is not in the current list — the offered actions changed since the listing. Current list:\n${rows}` }
+function lspActionNeedsSelector(last: int, kind: string, count: int, rows: string): string { return `apply: true requires actionId (preferred) or actionIndex in [0, ${last}]${kind != "" ? ` — or a kind that leaves exactly one action (${count} match ${kind})` : ""}. Current list:\n${rows}` }
+function lspActionPrepareFailed(apply: bool, title: string, reason: string): string { return `${apply ? "Apply" : "Preview"} failed for "${title}": ${reason}` }
+function lspActionResolveFailed(title: string, failure: string): string { return `Apply refused: resolving the edit for "${title}" failed: ${failure}. Re-list and retry.` }
+function lspActionSelectorsDisagree(id: string, index: int): string { return `Apply refused: actionId ${id} and actionIndex ${index} name different actions in the current list. Re-list and pass ONE selector.` }
+function lspAlreadyFormatted(owner: string, display: string): string { return `Already formatted (${owner} returned no edits) — ${display} is unchanged.` }
+function lspCodeActionsListed(count: int, where: string, rows: string): string { return `${count} code action(s) at ${where}:\n${rows}\n${LSP_CODE_ACTION_RERUN_HINT}` }
+function lspConfinedMultipleEdits(command: string): string { return `command ${command} emitted multiple workspace edits; nothing was written` }
+function lspConfinedNoEdit(command: string): string { return `command ${command} emitted no workspace edit` }
+function lspConfinedNotAdvertised(command: string): string { return `the confined server does not advertise command ${command}` }
+function lspConfinedReadNotGranted(path: string): string { return `permission to read ${path} was not granted` }
+function lspConfinedTimedOut(what: string, ms: int): string { return `confined ${what} timed out after ${ms} ms` }
+function lspConfinementUnavailable(detail: string): string { return `write confinement unavailable: ${detail}` }
+function lspFormatCapabilityName(want: string): string { return want == "formatDocument" ? "documentFormatting" : want == "formatRange" ? "documentRangeFormatting" : "source.organizeImports code actions" }
+function lspFormatClaimantDidNotStart(name: string, message: string): string { return `${name}: failed to start (${message})` }
+function lspFormatClaimantLacks(name: string, capability: string): string { return `${name}: does not advertise ${capability}` }
+function lspFormatFailed(reason: string): string { return `LspFormat failed: ${reason}` }
+function lspFormattingOwner(owner: string): string { return `to write (${owner} is the formatting owner)` }
+function lspImportsAlreadyOrganized(owner: string, display: string): string { return `Imports already organized (${owner} returned no edits) — ${display} is unchanged.` }
+function lspNoCodeActions(where: string): string { return `No code actions offered at ${where}.` }
+function lspNoFormatClaimant(want: string, rows: string, python: bool): string { return `No claimant can ${want} this file:\n${rows}${python ? "\nFor Python, install ruff (the mercury-ruff companion advertises formatting and import organisation once the binary is in the project's environment or on PATH)." : ""}` }
+function lspNoServerClaims(display: string): string { return `No language server claims ${display}.` }
+function lspPurposeActionId(id: string): string { return `and actionId: "${id}" to apply it` }
+function lspRefactorRefused(reason: string): string { return `Refactor refused: ${reason}. Nothing was written.` }
+function lspTempFolderFailed(root: string): string { return `could not make a private folder in ${root}` }
 function lspNotChecked(display: string, what: string, remedy: string): string { return `${display} was not checked: ${what}.${remedy != "" ? ` What helps: ${remedy}.` : ""}` }
 function lspNotCheckedPushOnly(display: string, names: string, one: bool): string { return `${display} was not checked: ${names} publish${one ? "es" : ""} diagnostics instead of answering requests, and no report for this file arrived within 5 s. Their reports reach the conversation on their own when they publish.` }
 function lspNotCheckedUnclaimed(display: string, extension: string, remedy: string): string { return `${display} was not checked: no language server claims '${extension}' files in this session — ${remedy}` }

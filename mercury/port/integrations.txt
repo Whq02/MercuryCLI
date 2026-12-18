@@ -250,3 +250,5 @@ src/integrations/resources/adapters/transaction.ts -> mercury/integrations/resou
 src/integrations/resources/adapters/transcript.ts -> mercury/integrations/resources/adapters/transcriptAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/workbench.ts -> mercury/integrations/resources/adapters/workbenchAdapter.qk (stub: fails NotYet naming what it waits for)
 src/integrations/resources/adapters/service.ts -> mercury/integrations/resources/adapters/serviceAdapter.qk
+src/integrations/lsp/confinedCodeAction.ts -> mercury/integrations/lsp/confinedCodeAction.qk (NotYet inside: withSnapshotCommand waits for integrations/lsp/goSnapshot)
+src/integrations/lsp/readOnlyLspLaunch.ts -> mercury/integrations/lsp/readOnlyLspLaunch.qk (NotYet inside: startOnSnapshot waits for integrations/lsp/goSnapshot)

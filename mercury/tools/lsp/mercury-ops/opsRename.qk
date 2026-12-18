@@ -10,7 +10,7 @@ function opRename(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: str
   opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
   const uri = hostPaths.documentUri(env.absolutePath)
   const params = `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${env.line - 1},"character":${env.character - 1}},"newName":${json.stringify(newName)}}`
-  const prepared = opsPrepare.prepareApply(w, env, "textDocument/rename", params, false)
+  const prepared = opsPrepare.prepareApply(w, env, opsPrepare.managerRequest("textDocument/rename", params), false, "")
   if (!prepared.ok) {
     let failed = opsTypes.out(prompts.lspRenameFailed(prepared.reason), 0, 0, "failed")
     failed.applied = 0

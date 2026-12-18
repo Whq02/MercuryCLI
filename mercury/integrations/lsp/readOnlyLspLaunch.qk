@@ -1,0 +1,181 @@
+const SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+const BWRAP = "/usr/bin/bwrap"
+const READ_ONLY_PROFILE = "(version 1)(deny default)(allow file-read* process-exec process-fork sysctl-read)"
+const PROBE_MS = 5000
+const NAME_LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+function tempFolder(prefix: string): string uses files, shell, random fails lspServerManager.LspError {
+  const base = shell.env("TMPDIR") ?? "/tmp"
+  const root = base.endsWith("/") && base.length > 1 ? base.slice(0, base.length - 1) : base
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    let suffix = ""
+    for (const b of random.bytes(6)) {
+      suffix += NAME_LETTERS[b % NAME_LETTERS.length]
+    }
+    const path = paths.join(filesPath.style(), root, `${prefix}${suffix}`)
+    if (filesFile.pathExists(path)) {
+      continue
+    }
+    try {
+      files.mkdir(path)
+      files.chmod(path, 0o700)
+      return files.realpath(path)
+    } catch (e: FileError) {
+      const fault = lspServerManager.failure(`${e}`)
+      fail fault
+    }
+  }
+  const fault = lspServerManager.failure(prompts.lspTempFolderFailed(root))
+  fail fault
+}
+
+function readOnlySandbox(): string uses files {
+  if (files.system() == "macos" && filesFile.pathExists(SANDBOX_EXEC)) {
+    return SANDBOX_EXEC
+  }
+  if (files.system() == "linux" && filesFile.pathExists(BWRAP)) {
+    return BWRAP
+  }
+  return ""
+}
+
+function serverEnvironment(config: lspTypes.ServerConfig, cache: string): Map<string, string> uses files, shell {
+  let env = subprocessEnv.languageServerEnv()
+  for (const [name, value] of config.env) {
+    env.set(name, value)
+  }
+  if (cache != "") {
+    for (const name of ["GOPLSCACHE", "GOCACHE", "GOTMPDIR", "TMPDIR"]) {
+      env.set(name, cache)
+    }
+  }
+  return env
+}
+
+function le16(n: int): int[] {
+  return [n % 256, n / 256 % 256]
+}
+
+function le32(n: int): int[] {
+  return [n % 256, n / 256 % 256, n / 65536 % 256, n / 16777216 % 256]
+}
+
+function linuxSocketFilter(arch: string): string fails lspServerManager.LspError {
+  const x64 = arch == "x86_64"
+  if (!x64 && arch != "aarch64" && arch != "arm64") {
+    const fault = lspServerManager.failure(prompts.LSP_CONFINEMENT_ARCH)
+    fail fault
+  }
+  const auditArch = x64 ? 0xc000003e : 0xc00000b7
+  const socket = x64 ? 41 : 198
+  const connect = x64 ? 42 : 203
+  const ioUringSetup = 425
+  let instructions: int[][] = [[0x20, 0, 0, 4], [0x15, 1, 0, auditArch], [6, 0, 0, 0], [0x20, 0, 0, 0], [0x35, 0, 1, 0x40000000], [6, 0, 0, 0]]
+  for (const n of [socket, connect, ioUringSetup]) {
+    instructions.push([0x15, 0, 1, n])
+    instructions.push([6, 0, 0, 0x50001])
+  }
+  instructions.push([6, 0, 0, 0x7fff0000])
+  let bytes: int[] = []
+  for (const row of instructions) {
+    for (const b of le16(row[0])) {
+      bytes.push(b)
+    }
+    bytes.push(row[1])
+    bytes.push(row[2])
+    for (const b of le32(row[3])) {
+      bytes.push(b)
+    }
+  }
+  return fromCharCode(...bytes)
+}
+
+function bwrapSupportsDisableUserns(): bool uses shell {
+  const probed = shell.run(`${BWRAP} --help </dev/null`, PROBE_MS)
+  return probed.code == 0 && `${probed.stdout}${probed.stderr}`.includes("--disable-userns")
+}
+
+function isolation(supportsDisableUserns: bool): string[] {
+  return supportsDisableUserns ? ["--unshare-all", "--unshare-user", "--disable-userns"] : ["--unshare-all"]
+}
+
+function ensureBwrapUsable(supportsDisableUserns: bool) uses files, shell fails lspServerManager.LspError {
+  const probeCmd = filesFile.pathExists("/bin/true") ? ["/bin/true"] : filesFile.pathExists("/usr/bin/true") ? ["/usr/bin/true"] : ["/bin/sh", "-c", ""]
+  const words = [BWRAP, ...isolation(supportsDisableUserns), "--die-with-parent", "--new-session", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--cap-drop", "ALL", "--", ...probeCmd]
+  const probed = shell.run(`${shellQuote.quote(words)} </dev/null`, PROBE_MS)
+  if (probed.code == 0) {
+    return
+  }
+  const said = `${probed.stderr}${probed.stdout}`.trim()
+  const firstLine = said.split("\n")[0].trimEnd()
+  const fault = lspServerManager.failure(prompts.lspConfinementUnavailable(firstLine != "" ? firstLine : `exit ${probed.code}`))
+  fail fault
+}
+
+function classifyBwrapStartFailure(message: string): string {
+  const lower = message.toLowerCase()
+  const at = lower.indexOf("server said:")
+  if (at < 0) {
+    return ""
+  }
+  const rest = message.slice(at + 12).trimStart()
+  if (!rest.toLowerCase().startsWith("bwrap:")) {
+    return ""
+  }
+  let end = rest.length
+  for (const stop of ["\r", "\n"]) {
+    const k = rest.indexOf(stop)
+    if (k >= 0 && k < end) {
+      end = k
+    }
+  }
+  return prompts.lspConfinementUnavailable(rest.slice(0, end).trim())
+}
+
+function bwrapReadOnlyArgs(command: string, args: string[], supportsDisableUserns: bool, cache: string): string[] {
+  let out = [...isolation(supportsDisableUserns), "--die-with-parent", "--new-session", "--ro-bind", "/", "/"]
+  if (cache != "") {
+    out = [...out, "--tmpfs", cache, "--chmod", "0700", cache]
+  }
+  return [...out, "--dev", "/dev", "--proc", "/proc", "--cap-drop", "ALL", "--seccomp", "3", "--args", "4", "--", command, ...args]
+}
+
+function startReadOnly(mut w: lspServerManager.World, i: int, cwd: string, cache: string): string uses files, shell, network, random fails lspServerManager.LspError {
+  const config = w.servers[i].config
+  const childEnv = serverEnvironment(config, cache)
+  const sandbox = readOnlySandbox()
+  if (sandbox == SANDBOX_EXEC) {
+    const profile = cache != "" ? `${READ_ONLY_PROFILE}(allow file-write* (subpath (param "CACHE")))` : READ_ONLY_PROFILE
+    const defined = cache != "" ? ["-D", `CACHE=${cache}`] : []
+    lspClient.startClient(w, i, SANDBOX_EXEC, [...defined, "-p", profile, config.command, ...config.args], childEnv, cwd, [])
+    return ""
+  }
+  if (sandbox == "") {
+    const fault = lspServerManager.failure(prompts.lspConfinementUnavailable(prompts.LSP_NO_READ_ONLY_SANDBOX))
+    fail fault
+  }
+  const supportsDisableUserns = bwrapSupportsDisableUserns()
+  ensureBwrapUsable(supportsDisableUserns)
+  const dir = tempFolder("lsp-filter-")
+  const system = filesPath.style()
+  const filterPath = paths.join(system, dir, "filter")
+  const argsPath = paths.join(system, dir, "environment")
+  let environment: string[] = []
+  for (const [key, value] of childEnv) {
+    environment.push("--setenv")
+    environment.push(key)
+    environment.push(value)
+  }
+  try {
+    files.write(filterPath, linuxSocketFilter(shell.run("uname -m </dev/null", PROBE_MS).stdout.trim()))
+    files.chmod(filterPath, 0o600)
+    files.write(argsPath, `${environment.join("\u{0}")}\u{0}`)
+    files.chmod(argsPath, 0o600)
+  } catch (e: FileError) {
+    owners.removeTree(dir)
+    const fault = lspServerManager.failure(`${e}`)
+    fail fault
+  }
+  lspClient.startClient(w, i, BWRAP, bwrapReadOnlyArgs(config.command, config.args, supportsDisableUserns, cache), new Map(), cwd, [filterPath, argsPath])
+  return dir
+}

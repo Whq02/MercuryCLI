@@ -24,7 +24,7 @@ function runMercuryLspOp(mut w: lspServerManager.World, env: opsTypes.OpEnv, use
     fail NotYet { operation: op, waits: "tools/lsp/mercury-ops/workspaceDiagnostics" }
   }
   if (op == "codeActions") {
-    fail NotYet { operation: op, waits: "tools/lsp/mercury-ops/codeActions" }
+    return opsCodeActions.opCodeActions(w, env, "", useId)
   }
   if (op == "pathRename") {
     fail NotYet { operation: op, waits: "tools/lsp/mercury-ops/pathRename" }
@@ -32,5 +32,5 @@ function runMercuryLspOp(mut w: lspServerManager.World, env: opsTypes.OpEnv, use
   if (op == "moveSymbol") {
     fail NotYet { operation: op, waits: "tools/lsp/mercury-ops/moveSymbol" }
   }
-  fail NotYet { operation: op, waits: "tools/lsp/mercury-ops/format" }
+  return opsFormat.opFormatFamily(w, env, op, useId)
 }

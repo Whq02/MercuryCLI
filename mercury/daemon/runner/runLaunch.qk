@@ -40,7 +40,10 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   }
   runnerMethods.bindRunnerMethods(p)
   structuredIO.open(p)
-  return turnDriver.drive(p)
+  const status = turnDriver.drive(p)
+  dapActor.reap()
+  lspActor.reap()
+  return status
 }
 
 function runnerOptions(): commandLine.Option[] {

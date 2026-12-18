@@ -55,7 +55,7 @@ function start(mut w: lspServerManager.World, i: int) uses files, shell, network
   let spawned = false
   try {
     const folder = config.workspaceFolder != "" ? config.workspaceFolder : w.cwd
-    lspClient.startClient(w, i, config.command, config.args, serverEnv(config), folder)
+    lspClient.startClient(w, i, config.command, config.args, serverEnv(config), folder, [])
     spawned = true
     initialize(w, lspServerManager.find(w, name), initializeParams.buildInitializeParams(folder, config.initializationOptions, w.servers[i].rust), config.startupTimeout)
   } catch (e: lspServerManager.LspError) {
