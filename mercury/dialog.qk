@@ -1,9 +1,10 @@
 type Tool = { name: string, description: string, schema: string }
+type Picture = { media: string, data: string }
 type Part =
   | { kind: "text", id: string, text: string }
   | { kind: "thinking", id: string, binding: string, text: string }
   | { kind: "call", id: string, name: string, text: string }
-  | { kind: "result", id: string, text: string, failed: bool }
+  | { kind: "result", id: string, text: string, failed: bool, images?: Picture[] }
   | { kind: "image", media: string, data: string }
 type Turn = { role: string, parts: Part[], at?: int, usage?: Usage }
 type CacheControl = { type: string, ttl?: string }

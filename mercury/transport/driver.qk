@@ -71,6 +71,10 @@ function begin(r: dialog.Request, target: route.Target, headers: Map<string, str
     for (const part of turn.parts) {
       if (part.kind == "image") {
         pictured = pictured && turn.role == "user" && part.data != "" && accepts(target.wire, part.media) && wirebase64.valid(part.data)
+      } else if (part.kind == "result") {
+        for (const image of part.images ?? []) {
+          pictured = pictured && image.data != "" && accepts(target.wire, image.media) && wirebase64.valid(image.data)
+        }
       }
     }
   }

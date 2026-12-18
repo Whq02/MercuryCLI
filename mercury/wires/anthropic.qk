@@ -130,7 +130,23 @@ function wire(part: dialog.Part, role: string, leading: bool, mark: string, mut 
       }
       out.push("{\"type\":\"tool_result\",\"tool_use_id\":")
       json.quote(part.id, out)
-      if (part.text != "") {
+      const images = part.images ?? []
+      if (images.length > 0) {
+        out.push(",\"content\":[")
+        if (part.text != "") {
+          out.push("{\"type\":\"text\",\"text\":")
+          json.quote(part.text, out)
+          out.push("},")
+        }
+        for (let i = 0; i < images.length; i += 1) {
+          out.push(i == 0 ? "{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":" : ",{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":")
+          json.quote(images[i].media, out)
+          out.push(",\"data\":")
+          json.quote(images[i].data, out)
+          out.push("}}")
+        }
+        out.push("]")
+      } else if (part.text != "") {
         out.push(",\"content\":")
         json.quote(part.text, out)
       }

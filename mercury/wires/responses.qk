@@ -120,7 +120,21 @@ function encode(r: dialog.Request, variant: string, family: string): string | nu
           gap = ","
         case "result":
           put(out, `${held > 0 ? "]}," : gap}{"type":"function_call_output","call_id":`, part.id)
-          put(out, ",\"output\":", part.text)
+          const images = part.images ?? []
+          if (images.length == 0) {
+            put(out, ",\"output\":", part.text)
+          } else {
+            if (blind) {
+              return null
+            }
+            put(out, ",\"output\":[{\"type\":\"input_text\",\"text\":", part.text)
+            out.push("}")
+            for (const image of images) {
+              put(out, ",{\"type\":\"input_image\",\"image_url\":", `data:${image.media};base64,${image.data}`)
+              out.push("}")
+            }
+            out.push("]")
+          }
           out.push("}")
           held = 0
           gap = ","
