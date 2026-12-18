@@ -416,7 +416,16 @@ function turned(turns: dialog.Turn[], mut out: string[]) {
     }
     const usage = turns[i].usage
     if (usage != null) {
-      out.push(`,"usage":{"input":${usage.input},"output":${usage.output},"cached":${usage.cached},"reasoning":${usage.reasoning},"total":${usage.total},"written":${usage.written}}`)
+      out.push(`,"usage":{"input":${usage.input},"output":${usage.output},"cached":${usage.cached},"reasoning":${usage.reasoning},"total":${usage.total},"written":${usage.written}`)
+      const five = usage.written5m
+      if (five != null) {
+        out.push(`,"written5m":${five}`)
+      }
+      const hour = usage.written1h
+      if (hour != null) {
+        out.push(`,"written1h":${hour}`)
+      }
+      out.push("}")
     }
     out.push("}")
   }
