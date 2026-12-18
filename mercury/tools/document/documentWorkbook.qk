@@ -212,6 +212,29 @@ function readBook(bytes: string, filePath: string): Book fails documentSchema.Do
         }
         data.rowCount = math.max(data.rowCount, rowNumber)
       }
+      for (const merge of officeText.all(sheet, 0, "mergeCell")) {
+        const range = (officeText.attr(sheet, merge, "ref") ?? "").split(":")
+        if (range.length != 2) {
+          continue
+        }
+        const from = regex.find(CELL_REF, range[0], 0)
+        const to = regex.find(CELL_REF, range[1], 0)
+        if (from == null || to == null) {
+          continue
+        }
+        const top = int(range[0].slice(from.groups[4], from.groups[5])) ?? 0
+        const left = columnNumber(range[0].slice(from.groups[2], from.groups[3]))
+        const bottom = int(range[1].slice(to.groups[4], to.groups[5])) ?? 0
+        const right = columnNumber(range[1].slice(to.groups[2], to.groups[3]))
+        const master = cellText(data, top, left)
+        for (let r = top; r <= bottom; r += 1) {
+          for (let c = left; c <= right; c += 1) {
+            if ((r != top || c != left) && master != "") {
+              data.cells.push({ row: r, col: c, text: master })
+            }
+          }
+        }
+      }
       data.tables = officeText.all(sheet, 0, "tablePart").length
       const relsPath = `${path.slice(0, path.lastIndexOf("/"))}/_rels/${path.slice(path.lastIndexOf("/") + 1)}.rels`
       if (documentArchive.has(archive, relsPath)) {
@@ -232,7 +255,8 @@ function readBook(bytes: string, filePath: string): Book fails documentSchema.Do
 }
 
 function cellText(sheet: SheetData, row: int, col: int): string {
-  for (const cell of sheet.cells) {
+  for (let i = sheet.cells.length - 1; i >= 0; i -= 1) {
+    const cell = sheet.cells[i]
     if (cell.row == row && cell.col == col) {
       return cell.text
     }
