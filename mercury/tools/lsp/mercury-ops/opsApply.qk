@@ -174,13 +174,13 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
       syncFailures.push(`${opsShared.displayPathFor(env.cwd, planned[i].abs)}: ${syncs[i].reason}`)
     }
   }
+  let written: string[] = []
+  for (const p of planned) {
+    written.push(p.abs)
+  }
   let lead = prefix
   let note = ""
   if (refactor) {
-    let written: string[] = []
-    for (const p of planned) {
-      written.push(p.abs)
-    }
     const summary = refactorFeedback.feedbackSummary(env.cwd, baseline, refactorFeedback.collectFeedback(w, written, true))
     lead = `${summary.lead}${prefix}`
     note = summary.text
@@ -199,6 +199,7 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
     out.edits = rows.edits
     out.omittedEdits = rows.omitted
     out.plan = token
+    out.written = written
     return out
   }
   let fileLines: string[] = []
@@ -211,5 +212,6 @@ function applyPrepared(mut w: lspServerManager.World, env: opsTypes.OpEnv, opera
   out.edits = rows.edits
   out.omittedEdits = rows.omitted
   out.plan = token
+  out.written = written
   return out
 }

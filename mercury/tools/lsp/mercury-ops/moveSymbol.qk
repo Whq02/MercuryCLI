@@ -1,0 +1,50 @@
+function failedMove(result: string): opsTypes.OpOutput {
+  let out = opsTypes.out(result, 0, 0, "failed")
+  out.applied = 0
+  return out
+}
+
+function opMoveSymbol(mut w: lspServerManager.World, env: opsTypes.OpEnv, useId: string): opsTypes.OpOutput uses files, shell, network, clock, random fails lspServerManager.LspError | mercuryOps.NotYet {
+  const input = env.input
+  const display = opsShared.displayPathFor(env.cwd, env.absolutePath)
+  const rawTarget = (input.targetPath ?? "").trim()
+  if (rawTarget == "") {
+    return failedMove(prompts.LSP_MOVE_NEEDS_TARGET)
+  }
+  const target = filesPath.expandPath(rawTarget, env.cwd)
+  if (target == env.absolutePath) {
+    return failedMove(prompts.lspMoveIntoItself(display))
+  }
+  const claimant = lspServerManager.getServerForFile(w, env.absolutePath)
+  const extension = lspServerManager.extensionOf(env.absolutePath)
+  if (claimant < 0) {
+    return opsTypes.out(prompts.lspMoveUnclaimed(display, extension, opsPull.remedyForUnclaimedExtension(extension, env.cwd)), 0, 0, "no-change")
+  }
+  const claimantName = w.servers[claimant].name
+  let language = ""
+  for (const [key, value] of w.servers[claimant].config.extensionToLanguage) {
+    if (key == extension) {
+      language = value
+    }
+  }
+  if (["go", "cpp", "c", "python"].includes(language)) {
+    return opsCodeActions.opCodeActions(w, env, target, useId)
+  }
+  opsShared.syncFileFromDisk(w, env.absolutePath, env.seat)
+  if (language == "rust") {
+    fail mercuryOps.NotYet { operation: "Rust moveSymbol", waits: "tools/lsp/mercury-ops/rustModule" }
+  }
+  const uri = hostPaths.pathToFileURL(env.absolutePath)
+  const params = `{"textDocument":{"uri":${json.stringify(uri)}},"position":{"line":${(input.line ?? 1) - 1},"character":${(input.character ?? 1) - 1}},"targetUri":${json.stringify(hostPaths.pathToFileURL(target))}}`
+  const prepared = opsPrepare.prepareApply(w, env, opsPrepare.managerRequest("mercury/moveToFile", params), true, "")
+  if (!prepared.ok) {
+    if (opsShared.isMethodNotFoundError(prepared.reason)) {
+      return opsTypes.out(prompts.lspNoSymbolMove(claimantName), 0, 0, "no-change")
+    }
+    return failedMove(prompts.lspMoveFailed(prepared.reason))
+  }
+  if (input.apply != true) {
+    return opsPreview.previewOf(env, "moveSymbol", prepared.files, prepared.snapshots, prompts.lspMovePurpose(opsShared.displayPathFor(env.cwd, target)))
+  }
+  return opsApply.applyPrepared(w, env, "moveSymbol", prepared.files, prepared.snapshots, "", useId)
+}

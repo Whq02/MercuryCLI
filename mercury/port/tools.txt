@@ -249,7 +249,7 @@ src/tools/lsp/schemas.ts -> mercury/tools/lsp/lspSchemas.qk
 src/tools/lsp/call.ts -> mercury/tools/lsp/lspCall.qk (NotYet inside: LspRead check and impact wait for tools/lsp/workspace)
 src/tools/lsp/formatters.ts -> mercury/tools/lsp/lspFormatters.qk
 src/tools/lsp/symbolAtPosition.ts -> mercury/tools/lsp/symbolAtPosition.qk
-src/tools/lsp/mercuryOps.ts -> mercury/tools/lsp/mercuryOps.qk (NotYet inside: pathRename and moveSymbol wait for their mercury-ops files)
+src/tools/lsp/mercuryOps.ts -> mercury/tools/lsp/mercuryOps.qk
 src/tools/lsp/mercury-ops/types.ts -> mercury/tools/lsp/mercury-ops/opsTypes.qk
 src/tools/lsp/mercury-ops/shared.ts -> mercury/tools/lsp/mercury-ops/opsShared.qk
 src/tools/lsp/mercury-ops/serverStatus.ts -> mercury/tools/lsp/mercury-ops/serverStatus.qk
@@ -339,3 +339,6 @@ src/tools/record-convention/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/engines/change-transaction/anchorPatchLower.ts -> mercury/tools/engines/change-transaction/anchorPatchLower.qk
 src/tools/engines/change-transaction/patchRegisters.ts -> mercury/tools/engines/change-transaction/patchRegisters.qk
 src/tools/engines/change-transaction/blockAnchors.ts -> mercury/tools/engines/change-transaction/blockAnchors.qk (NotYet inside: waits for tools/engines/structure/tsFacility)
+src/tools/lsp/mercury-ops/moveSymbol.ts -> mercury/tools/lsp/mercury-ops/moveSymbol.qk (NotYet inside: a Rust move waits for tools/lsp/mercury-ops/rustModule)
+src/tools/lsp/mercury-ops/pathRename.ts -> mercury/tools/lsp/mercury-ops/pathRename.qk
+src/tools/lsp/mercury-ops/pathRenameFanOut.ts -> mercury/tools/lsp/mercury-ops/pathRenameFanOut.qk
