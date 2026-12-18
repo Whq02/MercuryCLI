@@ -239,7 +239,7 @@ function projectForFamily(history: dialog.Turn[]): dialog.Turn[] {
       out.push({ ...turn, parts: kept })
     }
     for (const part of turn.parts) {
-      if ((rowKind(part) == "attachment" || rowKind(part) == "rules") && !capsuleReceipt(part)) {
+      if ((rowKind(part) == "attachment" || rowKind(part) == "rules") && !capsuleReceipt(part) && (part.kind != "text" || part.text != "")) {
         out.push({ role: "user", parts: [part] })
       }
     }
