@@ -2,7 +2,7 @@ const IDLE_NAP = 10
 
 function drive(p: int): int uses files, shell, screen, network, clock, random, secrets, memory {
   while (true) {
-    const next = runnerPorts.dequeue()
+    const next = nextUp()
     if (next == null) {
       const live = runnerPorts.state()
       if (live.exitCode >= 0) {
@@ -16,7 +16,7 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
       }
       if (lines.length > 0) {
         runnerRows.agentsWaiting(0, crew.working() == 0, clock.now())
-        runTurn({ id: "", kind: "notification", text: lines.join("\n"), parts: seamed(lines), priority: "" })
+        runTurn({ id: "", kind: "notification", text: lines.join("\n"), parts: seamed(lines), priority: "", at: clock.now() })
         structuredIO.flush(p)
         continue
       }
@@ -35,6 +35,18 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
     structuredIO.flush(p)
   }
   return 0
+}
+
+function nextUp(): runnerPorts.Queued | null uses clock {
+  const words = commandQueue.queuedOperatorLines()
+  const waiting = runnerPorts.state().queue
+  if (words.length > 0 && (waiting.length == 0 || (words[0].sentAt ?? 0) <= waiting[0].at)) {
+    const line = commandQueue.dequeueOperatorLine(clock.now())
+    if (line != null) {
+      return inputDoor.queuedWords(line)
+    }
+  }
+  return runnerPorts.dequeue()
 }
 
 function seamed(lines: string[]): dialog.Part[] {
@@ -116,6 +128,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
       runnerRows.settled(chatting.status == 0 ? "completed" : "failed", chatting.status == 0 ? null : project.outcomeError(said, "command"), clock.now(), crew.working())
       runnerPorts.landed()
       runnerModel.applyHeld()
+      commandQueue.holdQueuedWordsForTurnEnd(false)
       return
     }
     kept = chatting.kept
@@ -138,6 +151,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   tellMcpNotices.tellFailedMcpServers(live.wire)
   runnerPorts.landed()
   runnerModel.applyHeld()
+  commandQueue.holdQueuedWordsForTurnEnd(false)
 }
 
 function sessionRow(live: runnerPorts.Live) uses files, shell, clock, secrets {

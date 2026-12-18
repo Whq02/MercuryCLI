@@ -130,7 +130,9 @@ function shown(allowCommands: bool, mut chatting: chat.Chatting, first: string):
       chat.repaint(clock.now())
       continue
     }
-    chat.began(words, act.kind == "submit", clock.now())
+    if (!(focusedConnector.hasFocusedSession() && focusedConnector.turnActive())) {
+      chat.began(words, act.kind == "submit", clock.now())
+    }
     if (focusedConnector.hasFocusedSession()) {
       useChatFocusedSeat.send(act.text, pastes ?? new Map())
       continue
@@ -250,6 +252,19 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     toolExecution.followShownMode()
     if (chat.stashUsed()) {
       globalConfig.saveGlobalConfig("hasUsedStash", true)
+    }
+    if (chat.sendNowAsked()) {
+      const receipt = focusedConnector.sendNow()
+      if (receipt.outcome == "refused") {
+        const words = notificationQueue.splitWayOut(receipt.detail ?? "no reason given")
+        chat.toast({ key: "send-now", text: words.text, wayOut: words.wayOut, priority: "immediate" }, clock.now())
+      }
+    }
+    if (chat.backgroundAsked()) {
+      const receipt = focusedConnector.backgroundShell()
+      if (receipt.outcome != "applied") {
+        chat.toast({ key: "background-shell", text: receipt.detail ?? "no reason given", priority: "immediate" }, clock.now())
+      }
     }
     if (chat.clipboardHintDue(clock.now()) && imagePaste.hasImageInClipboard()) {
       chat.clipboardHinted(clock.now())

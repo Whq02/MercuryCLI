@@ -1196,6 +1196,19 @@ door function askPending(id: string, askId: string): bool {
   return seat != null && daemonAsks.has(seat.asks, askId)
 }
 
+function sendNow(id: string): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  return controlCarrier.sendEmptyDetailControl(id, "sendNow")
+}
+
+function backgroundShell(id: string): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  return controlCarrier.sendEmptyDetailControl(id, "backgroundShell")
+}
+
+function queuedWords(id: string): string[] {
+  const seat = seatOf(id)
+  return seat == null ? [] : sends.queuedWords(seat.sends)
+}
+
 function interrupt(id: string, now: int): bool uses files, shell, network, clock, random, screen {
   const pressed = interruptPressed(id, now)
   if (!pressed.sent) {

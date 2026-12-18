@@ -233,3 +233,4 @@ src/engine/compaction/manualReceipt.ts -> mercury/commands/compact/compactComman
 src/engine/rows/turn/settle.ts -> mercury/engine/loop/agentLoop.qk (folded: a run blocked on an ask nobody answered; the rest of the settle is the loop's and daemon/runner/turnDriver.qk's)
 src/engine/user-input/processUserInput.ts -> mercury/engine/user-input/processUserInput.qk (the turn.start hooks; the warning rows before a turn are screen/chat/useChatSession.qk warnedBeforeTurn)
 src/engine/message-shapes/outsideReport.ts -> mercury/engine/message-shapes/outsideReport.qk
+src/engine/connector/sendNowLive.ts -> mercury/engine/connector/focusedConnector.qk (folded: sendNow; the live fact is useComposerState.facts.sendNow)

@@ -49,7 +49,11 @@ function queueAdd(params: json.Value): json.Value uses files, shell, screen, net
 function queueWithdraw(params: json.Value): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
   const popped = runnerPorts.withdraw(wirecore.text(params, "id"))
   if (popped == null) {
-    return { kind: "map", map: { withdrawn: flag(false), reason: str("unknown") } }
+    const riding = commandQueue.popById(wirecore.text(params, "id"), clock.now())
+    if (riding.popped) {
+      return { kind: "map", map: { withdrawn: flag(true), text: str(riding.text) } }
+    }
+    return { kind: "map", map: { withdrawn: flag(false), reason: str(riding.reason == "taken" ? "taken" : "unknown") } }
   }
   return { kind: "map", map: { withdrawn: flag(true), text: str(popped.text) } }
 }
@@ -96,6 +100,7 @@ function setModel(params: json.Value): json.Value uses files, shell, screen, net
   }
   if (runnerPorts.state().inFlight) {
     runnerPorts.holdModel(opened.selector)
+    commandQueue.holdQueuedWordsForTurnEnd(true)
     return { kind: "map", map: { model: str(opened.selector), at: str(seatVerbAt(true)) } }
   }
   runnerModel.applySeatModel(opened.selector)
@@ -110,6 +115,7 @@ function setEffort(params: json.Value): json.Value uses files, shell, screen, ne
   }
   if (runnerPorts.state().inFlight) {
     runnerPorts.holdEffort(requested)
+    commandQueue.holdQueuedWordsForTurnEnd(true)
     return { kind: "map", map: { effort: str(requested), at: str(seatVerbAt(true)) } }
   }
   runnerModel.applySeatEffort(requested)
@@ -128,6 +134,24 @@ function setMode(params: json.Value): json.Value uses files, shell, screen, netw
   runtimePosture.noteOperatorMode(mode)
   runnerPorts.chose(live.target, live.selector, live.effort, mode, mode == "sovereign" || mode == "dontAsk")
   return { kind: "map", map: { mode: str(mode) } }
+}
+
+function count(n: int): json.Value {
+  return { kind: "int", int: n }
+}
+
+function backgroundShell(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const taken = backgroundRequest.requestShellBackground()
+  if (taken > 0) {
+    return { kind: "map", map: { taken: count(taken) } }
+  }
+  const refusal = wireErrors.refused("no shell command is running in the main conversation", "no-shell", new Map())
+  fail refusal
+}
+
+function sendNowArm(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const receipt = runnerPorts.state().inFlight ? sendNow.sendQueuedWordsNow() : sendNow.SEND_NOW_NOTHING_QUEUED
+  return { kind: "map", map: { queued: count(receipt.queued), released: count(receipt.released), crewmates: count(receipt.crewmates), shells: count(receipt.shells) } }
 }
 
 function leave(): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
@@ -163,6 +187,8 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "session/set_model": return setModel(asked.params)
     case "session/set_effort": return setEffort(asked.params)
     case "session/set_mode": return setMode(asked.params)
+    case "shell/background": return backgroundShell()
+    case "session/send_now": return sendNowArm()
     case "session/leave": return leave()
     case "session/quiesce": return quiesce(asked.params)
     case "session/rewind": return controlHandlers.handleRewindSession(asked.params)
@@ -173,4 +199,4 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "shell/background", "session/send_now", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query"]

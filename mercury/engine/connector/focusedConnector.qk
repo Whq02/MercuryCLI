@@ -79,6 +79,16 @@ function interrupt(now: int): bool uses files, shell, network, clock, random, sc
   return id != "" && daemonConnector.interrupt(id, now)
 }
 
+function sendNow(): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.controlRefused() : daemonConnector.sendNow(id)
+}
+
+function backgroundShell(): connectorTypes.CrewmateControlReceiptV1 uses files, shell, network, clock {
+  const id = focusedSessionId()
+  return id == "" ? noSessionConnector.controlRefused() : daemonConnector.backgroundShell(id)
+}
+
 function answerAsk(askId: string, answer: connectorTypes.AskAnswerV1, now: int): connectorTypes.AskReceiptV1 uses files, shell, network, clock, random, screen, secrets {
   const id = focusedSessionId()
   return id == "" ? noSessionConnector.answerAsk() : daemonConnector.answerAsk(id, askId, answer, now)
