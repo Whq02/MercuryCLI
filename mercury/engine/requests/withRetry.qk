@@ -109,6 +109,7 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
   }
   if (refusalAsked != null && fault == null) {
     modelRefusal.clearModelRefusal(refusalAsked.id, refusalAsked.door)
+    processState.setLastApiCompletionTimestamp(clock.now())
   }
   if (way != null && fault != null && fault.kind == "auth" && reply.parts.length == 0) {
     const why = way.refused(clock.now())
@@ -419,7 +420,7 @@ function paused(waitMs: int, request: dialog.Request): bool uses screen, clock {
 
 function retried(target: route.Target, request: dialog.Request, show: bool, account: string, typed: string | null, given: anthropicClient.Road): dialog.Reply uses files, shell, screen, network, clock, random, secrets {
   let road = given
-  const maxRetries = getDefaultMaxRetries()
+  const maxRetries = request.maxRetries ?? getDefaultMaxRetries()
   if (maxRetries < 0) {
     return problem("bad_request", prompts.maxRetriesUnreadable(flagRegistry.flagEnv("MERCURY_MAX_RETRIES") ?? ""))
   }

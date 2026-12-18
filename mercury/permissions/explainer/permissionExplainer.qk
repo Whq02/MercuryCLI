@@ -54,7 +54,7 @@ function generatePermissionExplanation(seed: ExplainSeed): PermissionExplanation
     sections.push(`Recent conversation context:\n${seed.context}`)
   }
   sections.push("Explain this command in context.")
-  const request: dialog.Request = { model: seed.model, systemPrompt: [EXPLAINER_SYSTEM_PROMPT], history: [{ role: "user", parts: [dialog.text(sections.join("\n\n"))] }], tools: [{ name: EXPLAIN_COMMAND_TOOL_NAME, description: "Reports an explanation of a shell command.", schema: EXPLAIN_COMMAND_SCHEMA }], maxOutput: 0, effort: "", thinking: "", querySource: "permission_explainer", toolChoice: EXPLAIN_COMMAND_TOOL_NAME, enablePromptCaching: false }
+  const request: dialog.Request = { model: seed.model, systemPrompt: [EXPLAINER_SYSTEM_PROMPT], history: [{ role: "user", parts: [dialog.text(sections.join("\n\n"))] }], tools: [{ name: EXPLAIN_COMMAND_TOOL_NAME, description: "Reports an explanation of a shell command.", schema: EXPLAIN_COMMAND_SCHEMA }], maxOutput: 1024, effort: "", thinking: "", querySource: "permission_explainer", maxRetries: 2, toolChoice: EXPLAIN_COMMAND_TOOL_NAME, enablePromptCaching: false }
   const reply = sideQuestion.sent(seed.target, request)
   if (reply.fault != null) {
     return null
