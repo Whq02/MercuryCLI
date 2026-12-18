@@ -96,3 +96,7 @@ door function noteSessionEngine(model: string, now: int) uses files {
     ledger.recordEngine(kept, session, model, ledger.ledgerClock(now))
   }
 }
+
+door function sessionHere(): string {
+  return session
+}

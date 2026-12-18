@@ -1,0 +1,249 @@
+type Drawn = { rows: string[], footer: string }
+
+function stateColor(state: string, tok: mercuryTokens.Tokens): int {
+  if (centreRefs.WARNING_STATES.includes(state)) {
+    return tok.warning
+  }
+  return centreRefs.QUIET_STATES.includes(state) ? tok.textMuted : tok.textSecondary
+}
+
+function lead(active: bool, accent: int, tok: mercuryTokens.Tokens): string {
+  return color.paint(active ? `${glyphs.GLYPH.prompt} ` : "  ", active ? accent : tok.textMuted)
+}
+
+function tableRow(row: centreRefs.CentreRow, active: bool, widths: int[], accent: int, tok: mercuryTokens.Tokens): string {
+  const cells = row.cells ?? []
+  let head: string[] = []
+  for (let i = 0; i < cells.length - 1; i += 1) {
+    head.push(glyphs.padTo(cells[i], i < widths.length ? widths[i] : 0))
+  }
+  const last = cells.length > 0 ? cells[cells.length - 1] : ""
+  const lastWidth = cells.length > 0 && cells.length - 1 < widths.length ? widths[cells.length - 1] : 0
+  const headText = head.join(" ")
+  return lead(active, accent, tok) + (active ? color.bold(headText, tok.textPrimary) : color.paint(headText, tok.textSecondary)) + " " + color.paint(glyphs.truncateToWidth(last, lastWidth), active ? tok.textPrimary : stateColor(last, tok))
+}
+
+function listRow(row: centreRefs.CentreRow, active: bool, inner: int, accent: int, tok: mercuryTokens.Tokens): string {
+  const ref = row.ref
+  let tone: centreRefs.Tone | null = null
+  if (ref != null && (row.kind == "ref" || row.kind == "pin")) {
+    tone = centreRefs.statusTone(ref.status)
+  } else if (row.kind == "convention") {
+    tone = { glyph: "\u{a7}", color: tok.textInstruction }
+  }
+  const label = glyphs.truncateToWidth(row.label, inner - (tone != null ? 4 : 2))
+  return lead(active, accent, tok) + (tone != null ? color.paint(`${tone.glyph} `, tone.color) : "") + (active ? color.bold(label, tok.textPrimary) : color.paint(label, tok.textSecondary))
+}
+
+function pageLine(line: memoryCentreLayout.PageLine, textWidth: int, accent: int, tok: mercuryTokens.Tokens): string {
+  const marked = line.marked ?? false
+  const ink = line.kind == "heading" ? tok.textPrimary : line.kind == "meta" ? tok.textMuted : marked ? tok.textPrimary : tok.textSecondary
+  const text = glyphs.truncateToWidth(line.text, textWidth)
+  return color.paint(marked ? `${glyphs.GLYPH.prompt} ` : "  ", marked ? accent : tok.textMuted) + (line.kind == "heading" || marked ? color.bold(text, ink) : color.paint(text, ink))
+}
+
+function windowed(out: string[], lines: memoryCentreLayout.PageLine[], win: memoryCentreLayout.PageWindow, textWidth: int, accent: int, tok: mercuryTokens.Tokens): string[] {
+  let rows = out
+  if (win.above > 0) {
+    rows.push(color.paint(`  +${win.above} above`, tok.textMuted))
+  }
+  for (let i = win.start; i < win.end; i += 1) {
+    rows.push(pageLine(lines[i], textWidth, accent, tok))
+  }
+  if (win.below > 0) {
+    rows.push(color.paint(`  +${win.below} more below`, tok.textMuted))
+  }
+  return rows
+}
+
+function legendLines(text: string, inner: int, detailLines: int): string[] {
+  if (detailLines == 2) {
+    return memoryCentreLayout.wrapText(text, inner - 2).slice(0, 2)
+  }
+  return [glyphs.truncateToWidth(text, inner - 2)]
+}
+
+function subHeading(c: MemoryCentreView.Centre, count: int): string {
+  switch (c.view) {
+    case "facts": return `${memoryCentreLayout.plurals(count, "fact")}, newest first \u{b7} \u{21b5} opens one with its keys`
+    case "pinned", "lineage": return c.heading
+    case "topics": return memoryCentreLayout.topicsHeading(count)
+    case "journal": return memoryCentreLayout.journalHeading(count)
+  }
+  return ""
+}
+
+function selectedWhy(c: MemoryCentreView.Centre): string {
+  const row = MemoryCentreView.selectedOf(c)
+  if (row == null) {
+    return memoryCentreLayout.MEMORY_SEARCH_READS
+  }
+  const hit = row.convention
+  if (row.kind == "convention" && hit != null) {
+    return `instruction file \u{b7} line ${hit.line} \u{b7} loads every session \u{b7} \u{21b5} opens it there \u{b7} ${hit.path}`
+  }
+  const ref = row.ref
+  if (ref != null) {
+    return `${centreRefs.refWhyLine(ref, c.pins, c.zone)} \u{b7} ${centreRefs.statusWordsOf(ref)}`
+  }
+  return memoryCentreLayout.MEMORY_SEARCH_READS
+}
+
+function footerOf(c: MemoryCentreView.Centre, pageRows: int): string {
+  const rows = c.rows ?? []
+  const detail = c.detail
+  const page = c.page
+  if (c.correcting != null) {
+    return memoryCentreLayout.memoryFooter(memoryCentreLayout.footerState("correcting"))
+  }
+  if (detail != null) {
+    let verbs: string | null = null
+    if (detail.acts) {
+      if (detail.pendingTs != null) {
+        verbs = ["c correct", "x retire", detail.pendingPinned ? "" : "p pin"].filter(v => v != "").join(" \u{b7} ")
+      } else {
+        verbs = [detail.live ? "c correct" : "", detail.live ? "x retire" : "", detail.pinned ? "u unpin" : detail.live ? "p pin" : ""].filter(v => v != "").join(" \u{b7} ")
+      }
+    }
+    return memoryCentreLayout.memoryFooter({ ...memoryCentreLayout.footerState("fact"), verbs })
+  }
+  if (page != null) {
+    return memoryCentreLayout.memoryFooter({ ...memoryCentreLayout.footerState("page"), scrolls: page.lines.length > pageRows, editable: page.kind == "file" })
+  }
+  if (c.view == "overview" && c.query.trim().length > 0) {
+    return memoryCentreLayout.memoryFooter({ ...memoryCentreLayout.footerState("search"), empty: rows.length == 0 && c.rows != null })
+  }
+  const selected = MemoryCentreView.selectedOf(c)
+  if (c.view != "overview") {
+    let open: string | null = "open"
+    if (selected != null && selected.kind == "session") {
+      const session = selected.session
+      open = session != null && session.entry.handoff != null ? "read the note" : null
+    } else if (selected != null && selected.kind == "journal") {
+      open = "read the entry"
+    } else if (selected != null && selected.kind == "topic") {
+      open = "open the page"
+    }
+    return memoryCentreLayout.memoryFooter({ ...memoryCentreLayout.footerState("list"), empty: rows.length == 0 && c.rows != null, open })
+  }
+  const overview = selected?.overview
+  return memoryCentreLayout.memoryFooter({ ...memoryCentreLayout.footerState("overview"), action: overview?.action ?? null })
+}
+
+function centreView(c: MemoryCentreView.Centre, width: int): Drawn {
+  const tok = useMercuryTokens.tokens()
+  const accent = sessionAccentState.getSessionAccent().accent
+  const inner = max(20, width)
+  const textWidth = max(8, inner - 2)
+  const spacing = memoryCentreLayout.memoryBodySpacing(c.rowBudget)
+  const roomy = spacing.roomy
+  const searching = c.view == "overview" && c.query.trim().length > 0
+  const list = c.rows ?? []
+  const maxRows = MemoryCentreView.maxRowsOf(c)
+  const absSel = min(max(0, c.sel), max(0, list.length - 1))
+  const win = paneWindow.paneWindow(list.length, absSel, maxRows)
+  const note = MemoryCentreView.activeNote(c)
+  const pageRows = MemoryCentreView.pageRowsOf(c)
+  const openLines = MemoryCentreView.openLinesOf(c)
+  const pageWin = memoryCentreLayout.pageWindow(openLines.length, c.pageOffset, pageRows)
+  const detail = c.detail
+  const page = c.page
+  const correcting = c.correcting
+  const where: "overview" | "list" | "open" = detail != null || page != null || correcting != null ? "open" : c.view == "overview" ? "overview" : "list"
+  let out: string[] = [menuFold.MenuFilterLine(c.query != "" || c.searchFocus, c.query, memoryCentreLayout.searchPlaceholder(where), accent, tok.textMuted, tok.textPrimary, inner, "")]
+  if (roomy) {
+    out.push("")
+  }
+  if (correcting != null && detail != null) {
+    out.push(color.paint(glyphs.truncateToWidth(correcting.seq == null ? "correcting the pending fact \u{2014} retype it; the wording below is struck:" : `correcting seq ${correcting.seq} \u{2014} retype it; the wording below goes to history:`, inner), mercuryPalette.AMBER))
+    if (detail.pinned) {
+      out.push(color.paint("the pin and its asked-for mark follow the new wording", mercuryPalette.AMBER))
+    }
+    const lines = memoryCentreLayout.wrapText(detail.correctText, max(8, textWidth - 5))
+    for (let i = 0; i < lines.length; i += 1) {
+      out.push(color.paint(glyphs.truncateToWidth(`${i == 0 ? "now: " : "     "}${lines[i]}`, inner), tok.textSecondary))
+    }
+    out.push(color.paint(`> ${correcting.buffer}`, tok.textPrimary) + color.paint("\u{2581}", accent))
+  } else if (detail != null) {
+    const badge = widgetsTheme.stateStyleOf(tok, detail.ref.status == "current" ? "live" : "gated")
+    out.push(color.paint(badge.glyph, badge.color) + color.paint(` ${centreRefs.statusWordsOf(detail.ref)}`, badge.color) + color.paint(`  ${centreRefs.refHeader(detail.ref, detail.pinned, detail.asked)}`, tok.textMuted))
+    out.push(color.paint(glyphs.truncateToWidth(centreRefs.refWhyLine(detail.ref, c.pins, c.zone), inner), tok.textInstruction))
+    if (roomy) {
+      out.push("")
+    }
+    out = windowed(out, openLines, pageWin, textWidth, accent, tok)
+  } else if (page != null) {
+    out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} ${page.crumb}`, inner), tok.textMuted))
+    out.push(color.bold(glyphs.truncateToWidth(page.title, inner), tok.textPrimary))
+    out.push(color.paint(glyphs.truncateToWidth(page.meta, inner), tok.textInstruction))
+    if (roomy) {
+      out.push("")
+    }
+    out = windowed(out, openLines, pageWin, textWidth, accent, tok)
+  } else if (c.rows == null) {
+    out.push(color.paint("\u{25d3} reading memory stores \u{2026}", tok.textMuted))
+  } else if (c.loadError != null) {
+    out.push(color.paint(`\u{25b2} memory unreadable \u{2014} ${glyphs.truncateToWidth(c.loadError, inner - 22)}`, mercuryPalette.AMBER))
+    out.push(color.paint("the stores are unknown, not empty \u{b7} r retries", tok.textMuted))
+  } else {
+    const widths = c.view == "lineage" ? memoryCentreLayout.lineageWidths(inner) : memoryCentreLayout.overviewWidths(inner)
+    const columns = c.view == "lineage" ? memoryCentreLayout.LINEAGE_COLUMNS : memoryCentreLayout.OVERVIEW_COLUMNS
+    if (c.view == "overview" && !searching) {
+      out.push(color.paint(glyphs.truncateToWidth(`  ${memoryCentreLayout.tableLine(columns, widths)}`, inner), tok.textInstruction))
+    } else if (c.view == "lineage") {
+      out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} ${centreRefs.viewWords("lineage")} \u{b7} ${subHeading(c, list.length)}`, inner), tok.textMuted))
+      out.push(color.paint(glyphs.truncateToWidth(`  ${memoryCentreLayout.tableLine(columns, widths)}`, inner), tok.textInstruction))
+    } else if (searching) {
+      out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} matches for \u{201c}${c.query}\u{201d} \u{b7} ${memoryCentreLayout.plural(list.length, "match", "matches")}`, inner), tok.textMuted))
+    } else {
+      out.push(color.paint(glyphs.truncateToWidth(`memory \u{203a} ${centreRefs.viewWords(c.view)} \u{b7} ${subHeading(c, list.length)}`, inner), tok.textMuted))
+    }
+    if (list.length == 0) {
+      out.push("")
+      const filtering = searching || c.query != ""
+      out.push(color.paint("\u{25cb} ", tok.textMuted) + color.paint(filtering ? "nothing matches" : "nothing here yet", tok.textSecondary))
+      const hint = filtering ? "different words, or esc to clear the search" : c.view == "overview" ? "" : centreRefs.emptyWords(c.view)
+      if (hint != "") {
+        out.push(color.paint(hint, tok.textMuted))
+      }
+    }
+    if (win.above > 0) {
+      out.push(color.paint(`  +${win.above} above`, tok.textMuted))
+    }
+    for (let i = win.start; i < win.end; i += 1) {
+      const row = list[i]
+      const active = i == absSel
+      out.push(row.cells != null ? tableRow(row, active, widths, accent, tok) : listRow(row, active, inner, accent, tok))
+    }
+    if (win.below > 0) {
+      out.push(color.paint(`  +${win.below} more below`, tok.textMuted))
+    }
+    if (roomy) {
+      out.push("")
+    }
+    const selected = MemoryCentreView.selectedOf(c)
+    const overview = selected?.overview
+    if (note != null) {
+      for (const line of legendLines(note.text, inner, spacing.detailLines)) {
+        out.push(color.paint(`  ${line}`, centreRefs.noteColor(note.kind)))
+      }
+    } else if (overview != null) {
+      for (const line of legendLines(overview.detail, inner, spacing.detailLines)) {
+        out.push(color.paint(`  ${line}`, tok.textInstruction))
+      }
+    } else if (searching) {
+      for (const line of legendLines(selectedWhy(c), inner, spacing.detailLines)) {
+        out.push(color.paint(`  ${line}`, tok.textInstruction))
+      }
+    } else if (c.view != "overview" && c.view != "facts") {
+      for (const line of legendLines(memoryCentreLayout.viewLegend(c.view), inner, spacing.detailLines)) {
+        out.push(color.paint(`  ${line}`, tok.textInstruction))
+      }
+    }
+  }
+  if (note != null && (detail != null || page != null || correcting != null || c.rows == null || c.loadError != null)) {
+    out.push("")
+    out.push(color.paint(glyphs.truncateToWidth(note.text, inner), centreRefs.noteColor(note.kind)))
+  }
+  return { rows: out, footer: footerOf(c, pageRows) }
+}
