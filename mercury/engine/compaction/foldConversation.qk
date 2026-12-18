@@ -58,7 +58,8 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   const owner = resolveOwner.processOwnerForLane(input.seat == "" ? null : input.seat)
   const boundary = transcriptMessages.mint()
   const handedIn = foldLedger.rowsOf(history)
-  const ledger = foldLedger.buildFoldLedger(handedIn, input.ledger, owner, contextEpochs.getContextEpoch(owner).epoch + 1, boundary)
+  const priorLedger = input.ledger
+  const ledger = foldLedger.buildFoldLedger(handedIn, priorLedger, owner, max(contextEpochs.getContextEpoch(owner).epoch, priorLedger == null ? 0 : priorLedger.epoch) + 1, boundary)
   const seated = autoFoldWindow.seated(input.selector)
   const fixed = summariserFit.fixedRequestTokens(history, input.request)
   const meter = foldMeasure.createFoldMeter(history, input.carry, fixed)
@@ -167,6 +168,8 @@ function foldConversation(input: FoldInput): foldResult.FoldResult uses files, s
   foldAttachments.pruneReadFileState(input.seat, attached, tail)
   const kept = foldLedger.withKeptLedgerRows(ledger, foldLedger.rowsOf(tail))
   const tokensAfter = mustShrink ? foldMeasure.afterFold(meter, landed.truePostFoldTokenCount) : landed.truePostFoldTokenCount
+  const byItself = input.auto || overflow != null
+  contextEpochs.advanceContextEpoch(owner, { kind: byItself ? "auto-compact" : "manual-compact", reason: byItself ? "auto-compact threshold" : "operator /compact", at: clock.now(), tokensBefore: preFoldTokenCount, tokensAfter, preservedTailCount: landed.keep }, answer.trim().length < foldLimits.DEGRADED_SUMMARY_LENGTH ? { version: 1, state: "degraded", reason: `semantic summary under ${foldLimits.DEGRADED_SUMMARY_LENGTH} chars` } : { version: 1, state: "none", reason: "no substantive run" })
   return {
     summary: answer,
     folded: cut,

@@ -2592,7 +2592,7 @@ const CREWMATE_FINISHED_EMPTY = "The crewmate finished without producing any out
 
 function crewmateEngineNote(provider: string, model: string): string { return `engine: ${provider} (${model}) via the native in-process transport` }
 
-function crewmateTypeNotYet(kind: string, field: string): string { return `crewmate type '${kind}' declares ${field}: not built yet \u{2014} waits for ${field == "hooks" ? "tools/crewmate/run/prepare registerAgentHooks" : field == "mcpServers" ? "tools/crewmate/run/prepare agent MCP servers" : field == "skills" ? "tools/crewmate/runCrewmate skill preload" : "tools/crewmate/run/setup standingRule"}` }
+function crewmateTypeNotYet(kind: string, field: string): string { return `crewmate type '${kind}' declares ${field}: not built yet \u{2014} waits for ${field == "hooks" ? "tools/crewmate/run/prepare registerAgentHooks" : field == "mcpServers" ? "tools/crewmate/run/prepare agent MCP servers" : "tools/crewmate/runCrewmate skill preload"}` }
 function crewmateNoType(kind: string, offered: string): string { return `No crewmate type named '${kind}'; this session offers: ${offered}` }
 
 const CREWMATE_NAME_ADDRESSABLE = "A crewmate name must be addressable on the crew board and by ResumeCrewmate: it cannot contain \"@\" or be \"*\"."
@@ -3532,6 +3532,7 @@ function cronListEmpty(pushed: string, hidden: string): string { return `No sche
 function cronListRow(id: string, title: string, when: string, kind: string, next: string): string { return `${id}${title == "" ? "" : ` \u{b7} ${title}`}: ${when} (${kind}) \u{2014} ${next}` }
 function mercuryRan(tool: string, input: string): string { return `Mercury ran ${tool} with ${input}` }
 function toolReturned(tool: string, payload: string): string { return `${tool} returned:\n${payload}` }
+function toolSchemaDelta(lines: string[]): string { return `These tools take different input now than the definition in your tool list shows. Call each with the parameters below; the tool list keeps the earlier definition for the life of this conversation.\n${lines.join("\n")}` }
 function compactFileReference(filename: string, read: string): string { return `${filename} was read before the conversation was summarized, and its contents are too large to carry across. Re-read it with ${read} when you need it.` }
 const INVOKED_SKILLS_HEAD = "These skills were invoked earlier in the session and still bind \u{2014} keep following them:\n\n"
 function invokedSkill(name: string, path: string, content: string): string { return `### ${name} (${path})\n\n${content}` }

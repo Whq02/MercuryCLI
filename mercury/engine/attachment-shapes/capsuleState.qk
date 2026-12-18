@@ -1,4 +1,4 @@
-type CapsuleState = { generation: string, sentSkillNames: string[], suppressNextSkills: bool, lastDate: string, turnedOver: bool }
+type CapsuleState = { generation: string, sentSkillNames: string[], suppressNextSkills: bool, lastDate: string }
 
 let states: Map<string, CapsuleState> = new Map()
 
@@ -12,7 +12,7 @@ door function capsuleStateFor(owner: string, generation: string): CapsuleState {
   if (known != null && known.generation == generation) {
     return known
   }
-  const fresh: CapsuleState = { generation, sentSkillNames: [], suppressNextSkills: false, lastDate: "", turnedOver: known != null }
+  const fresh: CapsuleState = { generation, sentSkillNames: [], suppressNextSkills: false, lastDate: "" }
   states.set(owner, fresh)
   return fresh
 }

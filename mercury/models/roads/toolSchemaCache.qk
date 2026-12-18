@@ -1,0 +1,27 @@
+let conversationSchemas: Map<string, Map<string, string>> = new Map()
+
+door function getConversationToolSchemas(key: string): Map<string, string> {
+  return conversationSchemas.get(key) ?? new Map()
+}
+
+door function restoreConversationToolSchema(key: string, name: string, definition: string) {
+  let schemas = conversationSchemas.get(key) ?? new Map()
+  schemas.set(name, definition)
+  conversationSchemas.set(key, schemas)
+}
+
+door function resetConversationToolSchemas(key: string) {
+  conversationSchemas.delete(key)
+}
+
+door function clearConversationToolSchemas(prefix: string | null) {
+  if (prefix == null) {
+    conversationSchemas = new Map()
+    return
+  }
+  for (const key of [...conversationSchemas.keys()]) {
+    if (key.startsWith(`${prefix}|`)) {
+      conversationSchemas.delete(key)
+    }
+  }
+}

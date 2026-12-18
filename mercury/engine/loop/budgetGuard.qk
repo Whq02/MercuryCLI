@@ -1,6 +1,6 @@
 type RunLimits = { maxTurns: int | null, maxBudgetUsd: string | null, maxTimeMs: int | null, deadline: int | null }
 
-type LimitStatus = "turn_limit" | "budget_limit" | "time_limit"
+type LimitStatus = "turn_limit" | "budget_limit" | "time_limit" | "blocked"
 
 type Reached = { status: LimitStatus, sentence: string }
 

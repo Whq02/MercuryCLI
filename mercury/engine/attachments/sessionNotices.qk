@@ -44,3 +44,27 @@ function getUsageLimitNoticeAttachment(model: string, history: dialog.Turn[]): c
   fields.set("text", { kind: "string", string: facts.view.text })
   return [{ type: "usage_limit_notice", text: attachmentText.reminder(limitWarning.usageWarningNoticeText(facts.view.text, facts.pct)), fields: { kind: "map", map: fields } }]
 }
+
+function awarenessAlreadyEmittedThisTurn(history: dialog.Turn[], content: string): bool {
+  for (let at = history.length - 1; at >= 0; at -= 1) {
+    const parts = history[at].parts
+    for (let i = parts.length - 1; i >= 0; i -= 1) {
+      const part = parts[i]
+      if (part.kind == "text" && part.attachment == "critical_system_reminder" && wirecore.text(part.fields ?? null, "content") == content) {
+        return true
+      }
+      if (history[at].role == "user" && part.kind == "text" && part.meta != true && (part.attachment ?? "") == "") {
+        return false
+      }
+    }
+  }
+  return false
+}
+
+function getCriticalSystemReminderAttachment(seat: string, history: dialog.Turn[]): contextCapsule.Raw[] {
+  const rule = seat == "" ? "" : crew.definitionOf(seat)?.standingRule ?? ""
+  if (rule == "" || awarenessAlreadyEmittedThisTurn(history, rule)) {
+    return []
+  }
+  return [{ type: "critical_system_reminder", text: attachmentText.reminder(rule), fields: { kind: "map", map: { content: { kind: "string", string: rule } } } }]
+}

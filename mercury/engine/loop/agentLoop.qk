@@ -10,7 +10,24 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
     advisorRoads.advisorMainTurnOpened()
   }
   let ended: Ended = { reason: "completed" }
-  const status = answered(target, request, session, allowed, ended)
+  if (seat == "") {
+    toolExecution.beginUnansweredAsks()
+  }
+  let status = answered(target, request, session, allowed, ended)
+  const unanswered = seat == "" && status == 0 && processState.getSessionKind() != "oculus" ? toolExecution.unansweredAsksOfTurn() : []
+  if (unanswered.length > 0 && !toolExecution.recoveredFromUnansweredAsk()) {
+    budgetGuard.reach("blocked", unansweredAsk.unansweredAsksBlocker(unanswered).message)
+    ended.reason = "blocked"
+    status = 1
+  } else if (unanswered.length > 0) {
+    let names: string[] = []
+    for (const ask of unanswered) {
+      if (!names.includes(ask.tool)) {
+        names.push(ask.tool)
+      }
+    }
+    chat.noticed("warning", `${names.join(", ")} was not approved; the run continued with other tools.`)
+  }
   runTurnObserver.observeTurnEnd(request.querySource ?? null, seat, ended.reason, status == 130)
   if (seat == "") {
     advisorRoads.advisorMainTurnSettled(request.history, true)
@@ -42,7 +59,8 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       const planned = requestContextPlan.plannedHistory(request.seat ?? "", request.history, request.tools.map(t => t.name), request.model, pruning)
       const tailed = operatorRules.tailed({ ...request, history: planned }, session.rules)
       const override = state.maxOutputTokensOverride
-      const asking = turnAttachments.withFirstTurnContext(override == null ? tailed : { ...tailed, maxOutput: override })
+      const bound = { ...tailed, tools: toolSchemaDelta.asFirstSent(request) }
+      const asking = turnAttachments.withFirstTurnContext(override == null ? bound : { ...bound, maxOutput: override })
       const oversized = imageValidation.validateImagesForAPI(asking.history, request.model)
       if (oversized != null) {
         request.history.push({ role: "assistant", parts: [dialog.text(oversized)], at: clock.now(), model: factories.SYNTHETIC_MODEL, apiError: true })
@@ -97,8 +115,10 @@ function answered(target: route.Target, mut request: dialog.Request, mut session
       if (summaries != null) {
         chat.warned(summaries, request.history.length)
       }
-      request.history.push({ role: "assistant", parts: reply.parts, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply) })
-      runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, reply.parts, reply.usage, reply.stop, clock.now())
+      const noted: dialog.Part[] = (received.notes ?? []).map(note => ({ kind: "text", id: "", text: note, roadNote: true }))
+      const said = noted.length == 0 ? reply.parts : [...noted, ...reply.parts]
+      request.history.push({ role: "assistant", parts: said, at: clock.now(), usage: reply.usage, id: reply.id ?? runnerRows.messageId(), model: reply.served ?? request.model, stop: reply.stop, contextGauge: requestGauge.settleRequestGauge(gauge, reply) })
+      runnerRows.replied(crew.parentCall(request.seat ?? ""), reply.id ?? "", reply.served ?? request.model, said, reply.usage, reply.stop, clock.now())
       crew.replied(session.crew, reply.usage)
       crew.spoken(session.crew, request.history)
       const halted = crew.halted(request.seat ?? "")

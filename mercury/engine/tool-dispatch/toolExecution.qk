@@ -5,6 +5,35 @@ type Messages = { seat: string, parts: dialog.Part[] }
 let confining = false
 let messages: Messages[] = []
 let askWaits: Map<string, int> = new Map()
+let unansweredAsks: unansweredAsk.UnansweredAsk[] = []
+let unansweredCalls: string[] = []
+let recoveredUnansweredAsk = false
+
+door function beginUnansweredAsks() {
+  unansweredAsks = []
+  unansweredCalls = []
+  recoveredUnansweredAsk = false
+}
+
+door function noteUnansweredAsk(callId: string, ask: unansweredAsk.UnansweredAsk) {
+  unansweredAsks.push(ask)
+  unansweredCalls.push(callId)
+  recoveredUnansweredAsk = false
+}
+
+door function noteCallSettled(callId: string, toolName: string, ok: bool) {
+  if (ok && toolName != "ToolSearch" && !unansweredCalls.includes(callId)) {
+    recoveredUnansweredAsk = true
+  }
+}
+
+door function unansweredAsksOfTurn(): unansweredAsk.UnansweredAsk[] {
+  return unansweredAsks
+}
+
+door function recoveredFromUnansweredAsk(): bool {
+  return recoveredUnansweredAsk
+}
 
 door function newMessages(seat: string, parts: dialog.Part[]) {
   let kept: Messages[] = []
@@ -110,6 +139,9 @@ function invoke(part: dialog.Part, offered: dialog.Tool[], allowed: bool, target
     terminal.lifecycle = "launch"
   }
   effectObserver.observeToolTerminal(terminal)
+  if (seat == "") {
+    noteCallSettled(part.id, named.name, result.kind == "result" && !result.failed)
+  }
   return result
 }
 
@@ -141,9 +173,13 @@ function followShownMode() uses files, shell, clock, random, screen {
 }
 
 function canUseTool(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {
-  return decidedCall(t, given, use) catch {
+  const decided = decidedCall(t, given, use) catch {
     return { behavior: "deny", message: "Tool permission request failed: the permission check could not run", decisionReason: { type: "other", reason: "permission request failed" } }
   }
+  if (use.seat == "" && unansweredAsk.askNobodyAnswered(decided)) {
+    noteUnansweredAsk(use.id, { tool: t.name, input: given })
+  }
+  return decided
 }
 
 function decidedCall(t: tool.Tool, given: json.Value, use: tool.Use): permissions.PermissionResult uses files, shell, screen, clock, random, secrets, network {

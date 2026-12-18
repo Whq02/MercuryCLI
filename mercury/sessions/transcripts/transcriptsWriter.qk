@@ -636,6 +636,9 @@ function parts(given: dialog.Part[], mut out: string[]) {
         if (row != null) {
           text("row", row, out)
         }
+        if (p.roadNote == true) {
+          out.push(",\"roadNote\":true")
+        }
       case "thinking":
         text("id", p.id, out)
         text("binding", p.binding, out)

@@ -27,6 +27,7 @@ type Part =
     fields?: json.Value,
     asWritten?: bool,
     row?: string,
+    roadNote?: bool,
   }
   | { kind: "thinking", id: string, binding: string, text: string }
   | { kind: "call", id: string, name: string, text: string }
