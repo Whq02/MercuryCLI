@@ -40,6 +40,12 @@ function env(h: int, name: int): int {
   return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
 }
 
+function handed(h: int, name: int): int {
+  const size = load(name + layout.LENGTH)
+  const entry = lookup(h, name + layout.TEXT, size, true)
+  return entry == 0 ? 0 : rt_text.from(h, entry + size + 1, rt_bytes.strlen(entry + size + 1))
+}
+
 function variable(h: int, name: int): int {
   const size = load(name + layout.LENGTH)
   const entry = current(h, name + layout.TEXT, size, false)

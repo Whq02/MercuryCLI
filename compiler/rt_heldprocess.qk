@@ -231,7 +231,8 @@ function named(vars: int): bool {
   let i = 0
   while (vars != 0 && i < load(rt_map.settle(vars) + layout.LENGTH)) {
     const name = load(load(vars + layout.DATA) + i * 8)
-    if (load(name + layout.LENGTH) == 0 || !clean(name, 61) || !clean(load(load(vars + layout.VALUES) + i * 8), 0)) {
+    const value = load(load(vars + layout.VALUES) + i * 8)
+    if (load(name + layout.LENGTH) == 0 || !clean(name, 61) || !clean(value, 0) && rt_bytes.strlen(value + layout.TEXT + 1) + 1 != load(value + layout.LENGTH)) {
       return false
     }
     i += 1
