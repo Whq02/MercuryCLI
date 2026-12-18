@@ -28,6 +28,8 @@ function booted(given: Map<string, string[]>): int uses files, shell, screen, ne
     return 2
   }
   runtimePosture.markSessionPosture(sessionKind.parseSessionKind(flagRegistry.flagEnv("MERCURY_SESSION_KIND")) == "oculus" ? "oculus" : "host")
+  receipts.installChangeReceiptObserver()
+  txAutoCapture.installTxAutoCapture()
   concurrentSessions.registerSession("headless")
   runnerPorts.chose(target, selector, effortWord, mode, allowed)
   runnerPorts.booted(commandLine.text(given, "model") != null, sovereign)

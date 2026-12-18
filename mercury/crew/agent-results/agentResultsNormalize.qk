@@ -28,52 +28,26 @@ function saidList(items: string[], maxChars: int): string[] {
   return kept
 }
 
-function changedPaths(history: dialog.Turn[]): string[] {
-  let asked: Map<string, string[]> = new Map()
-  let changed: string[] = []
-  for (const turn of history) {
-    for (const part of turn.parts) {
-      if (part.kind == "call" && WRITERS.includes(part.name)) {
-        const given = json.parse(part.text) catch {
-          continue
-        }
-        if (given != null && given.kind == "map") {
-          for (const key of ["file_path", "notebook_path", "path"]) {
-            const path = given.map.get(key)
-            if (path != null && path.kind == "string") {
-              asked.set(part.id, [path.string])
-              break
-            }
-          }
-        }
-      } else if (part.kind == "call" && part.name == "ChangeSet") {
-        const given = json.parse(part.text) catch {
-          continue
-        }
-        let paths: string[] = []
-        const changes = given != null && given.kind == "map" ? given.map.get("changes") : null
-        if (changes != null && changes.kind == "list") {
-          for (const change of changes.list) {
-            const path = change != null && change.kind == "map" ? change.map.get("file_path") : null
-            if (path != null && path.kind == "string") {
-              paths.push(path.string)
-            }
-          }
-        }
-        asked.set(part.id, paths)
-      } else if (part.kind == "result" && !part.failed) {
-        for (const path of asked.get(part.id) ?? []) {
-          if (!changed.includes(path)) {
-            changed.push(path)
-          }
+type Observed = { changedPaths: string[], failedAttempts: int }
+
+function observedOf(seat: string): Observed uses files, shell, random {
+  let changedPaths: string[] = []
+  let failedAttempts = 0
+  for (const receipt of receipts.receiptsFor(resolveOwner.processOwnerForLane(seat))) {
+    if (receipt.effect.outcome == "succeeded") {
+      for (const path of receipt.effect.changedPaths) {
+        if (!changedPaths.includes(path)) {
+          changedPaths.push(path)
         }
       }
+    } else if (receipt.effect.outcome == "failed" || receipt.effect.outcome == "indeterminate") {
+      failedAttempts += 1
     }
   }
-  return changed
+  return { changedPaths, failedAttempts }
 }
 
-function envelopeBlock(agentId: string, outcome: crew.Outcome, history: dialog.Turn[], declared: structuredResult.Outcome | null, resultWhole: bool): string {
+function envelopeBlock(agentId: string, outcome: crew.Outcome, observed: Observed, declared: structuredResult.Outcome | null, resultWhole: bool): string {
   const summary = declared == null ? "" : said(declared.summary, ENVELOPE_SUMMARY_CAP_CHARS)
   const prose = said(outcome.report, ENVELOPE_PROSE_SUMMARY_CAP_CHARS)
   let lines = [`<envelope v="${ENVELOPE_VERSION}" status="${outcome.status}">`]
@@ -84,13 +58,16 @@ function envelopeBlock(agentId: string, outcome: crew.Outcome, history: dialog.T
       lines.push(crewFrames.proseForCaller(`findings: ${findings.map(f => `\u{b7} ${f}`).join(" ")}`))
     }
   }
-  const paths = changedPaths(history)
+  const paths = observed.changedPaths
   if (paths.length == 0) {
     lines.push("changed (observed): none")
   } else {
     const shown = paths.slice(0, 20).join(", ")
     const more = paths.length > 20 ? ` ${cutOutput.formatCutMarker(`${paths.length - 20} paths`, "20", `${paths.length}`, "", "", "")}` : ""
     lines.push(crewFrames.proseForCaller(`changed (observed): ${shown}${more}`))
+  }
+  if (observed.failedAttempts > 0) {
+    lines.push(`failed/indeterminate attempts (observed): ${observed.failedAttempts}`)
   }
   const checks = saidList(declared == null ? [] : declared.checks, ENVELOPE_CHECK_CAP_CHARS)
   if (checks.length > 0) {
