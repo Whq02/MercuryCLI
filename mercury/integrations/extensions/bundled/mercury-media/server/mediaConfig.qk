@@ -1,6 +1,8 @@
 const LOCK_NAME = regex.compile("\\A[a-z-]+\\z", "")
 const SLOT_LIMIT = 2147483
 
+type Lease = { path: string, token: string }
+
 type MediaPorts = { image: int, video: int }
 
 type MediaConfig = { imageModel: string, videoModel: string, outputs?: string, logs: string, jobCap: int, deadlines: Map<string, int>, ports: MediaPorts, nice: int }
@@ -31,24 +33,60 @@ function writeJson(path: string, value: json.Value) uses files, shell, clock, ra
   }
 }
 
-function takeLease(root: string, name: string, wait: bool): int | null uses files, clock fails mediaSettings.MediaFailed {
+function heldBy(path: string): json.Value uses files fails mediaSettings.MediaFailed {
+  return readJson(path)
+}
+
+function takeLease(root: string, name: string, wait: bool): Lease | null uses files, shell, clock, random fails mediaSettings.MediaFailed {
   if (!regex.test(LOCK_NAME, name)) {
     fail mediaSettings.MediaFailed { message: "Invalid media lock name." }
   }
-  const run = joined(root, "run")
-  folders.make(run) catch {}
-  const path = joined(run, `${name}.lock`)
+  const folder = joined(root, "run")
+  folders.make(folder) catch {
+    e => fail mediaSettings.MediaFailed { message: `EACCES: permission denied, mkdir '${folder}'` }
+  }
+  const path = joined(folder, `${name}.lock`)
+  const token = uuid.randomUUID()
+  let owner: Map<string, json.Value> = new Map()
+  owner.set("ownerPid", shell.self())
+  owner.set("token", token)
+  const candidate = `${path}.${token}`
+  files.writeNew(candidate, json.stringify({ kind: "map", map: owner }), 384) catch {
+    e => fail mediaSettings.MediaFailed { message: `EACCES: permission denied, open '${candidate}'` }
+  }
+  const outcome = catch leased(path, candidate, wait)
+  files.remove(candidate) catch {}
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return outcome.value == null ? null : { path, token }
+}
+
+function leased(path: string, candidate: string, wait: bool): bool | null uses files, shell, clock fails mediaSettings.MediaFailed {
   while (true) {
-    try {
-      return files.lock(path)
-    } catch (e: files.Locked) {
-      if (!wait) {
-        return null
-      }
-      clock.sleep(100)
-    } catch (e: files.NotFound | files.Denied) {
-      fail mediaSettings.MediaFailed { message: `EACCES: permission denied, open '${path}'` }
+    const linked = catch files.link(candidate, path)
+    if (linked.ok) {
+      return true
     }
+    const held = heldBy(path)
+    const heldToken = wirecore.at(held, "token")
+    if (held != null && !alive(pidOf(held, "ownerPid"))) {
+      const tombstone = `${path}.reap-${heldToken != null && heldToken.kind == "string" ? heldToken.string : ""}`
+      const reaping = catch files.link(path, tombstone)
+      if (reaping.ok) {
+        const again = catch heldBy(path)
+        if (again.ok && json.stringify(wirecore.at(again.value, "token")) == json.stringify(heldToken)) {
+          files.remove(path) catch {}
+        }
+        files.remove(tombstone) catch {}
+      }
+      clock.sleep(20)
+      continue
+    }
+    if (!wait) {
+      return null
+    }
+    clock.sleep(100)
   }
   return null
 }
@@ -191,9 +229,7 @@ function readMediaConfig(root: string): MediaConfig uses files, shell fails medi
 function writeMediaConfig(root: string, patch: Map<string, json.Value>): Map<string, json.Value> uses files, shell, clock, random fails mediaSettings.MediaFailed {
   const lease = takeLease(root, "config", true)
   const outcome = catch mergedConfig(root, patch)
-  if (lease != null) {
-    files.unlock(lease)
-  }
+  releaseLease(lease)
   if (!outcome.ok) {
     fail outcome.failure
   }
@@ -252,9 +288,13 @@ function engineRecord(root: string, kind: string): json.Value uses files, shell 
   return engineRecords(root).get(kind)
 }
 
-function releaseLease(lease: int | null) uses files {
-  if (lease != null) {
-    files.unlock(lease)
+function releaseLease(lease: Lease | null) uses files {
+  if (lease == null) {
+    return
+  }
+  const held = catch readJson(lease.path)
+  if (held.ok && wirecore.at(held.value, "token")?.string == lease.token) {
+    files.remove(lease.path) catch {}
   }
 }
 

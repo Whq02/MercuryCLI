@@ -33,6 +33,7 @@ const COMMANDS: commandLine.Term[] = [
   { term: "pty-host", words: "", hidden: true },
   { term: "desktop-host", words: "", hidden: true },
   { term: "media-engine-host", words: "", hidden: true },
+  { term: "media-setup", words: "", hidden: true },
 ]
 
 function mcpPage(): commandLine.Page {

@@ -1,0 +1,670 @@
+failure DiskSpace { needBytes: int, freeBytes: int }
+
+const JOIN_MARGIN = 1073741824
+const VARIANT_NAME = regex.compile("\\A[a-z0-9]+\\z", "")
+const SD_REPO = "https://github.com/leejet/stable-diffusion.cpp.git"
+
+type Options = { variant: string | null }
+
+type Arguments = { command: string, modelId: string | null, options: Options }
+
+type Wanted = { path: string, bytes: int | null, sha256: string | null, checkpoint: bool }
+
+type Built = { binary: string, binarySha256: string, sourceRevision: string, buildLog: string }
+
+function failed(message: string): mediaSettings.MediaFailed {
+  return { message }
+}
+
+function joined(base: string, name: string): string uses files {
+  return paths.join(filesPath.style(), base, name)
+}
+
+function map(entries: Map<string, json.Value>): json.Value {
+  return { kind: "map", map: entries }
+}
+
+function text(row: json.Value, key: string): string | null {
+  const value = wirecore.at(row, key)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function intAt(row: json.Value, key: string): int | null {
+  const value = wirecore.at(row, key)
+  return value != null && value.kind == "int" ? value : null
+}
+
+function event(name: string, command: string): Map<string, json.Value> {
+  let out: Map<string, json.Value> = new Map()
+  out.set("event", name)
+  out.set("command", command)
+  return out
+}
+
+function sizeOf(path: string): int uses files {
+  const found = catch files.stat(path)
+  return found.ok && found.value.kind == "file" ? found.value.size : -1
+}
+
+function freeDisk(root: string): int uses files fails mediaSettings.MediaFailed {
+  return files.free(root) catch {
+    e => fail failed(prompts.mediaNoSuchFile("statfs", root))
+  }
+}
+
+function readSums(root: string): Map<string, string> uses files {
+  let out: Map<string, string> = new Map()
+  const body = catch files.read(joined(joined(root, "models"), "SHA256SUMS"))
+  if (!body.ok) {
+    return out
+  }
+  for (const line of body.value.trim().split("\n")) {
+    if (line != "") {
+      out.set(line.slice(66), line.slice(0, 64))
+    }
+  }
+  return out
+}
+
+function writeSums(root: string, sums: Map<string, string>) uses files fails mediaSettings.MediaFailed {
+  const models = joined(root, "models")
+  folders.make(models) catch {
+    e => fail failed(prompts.mediaDenied("mkdir", models))
+  }
+  let lines: string[] = []
+  for (const [path, hash] of sums) {
+    lines.push(`${hash}  ${path}`)
+  }
+  const path = joined(models, "SHA256SUMS")
+  files.write(path, `${lines.join("\n")}\n`) catch {
+    e => fail failed(prompts.mediaDenied("open", path))
+  }
+  files.chmod(path, 384) catch {}
+}
+
+function joinModel(root: string, model: mediaCatalogue.MediaModel, data: mediaCatalogue.MediaCatalogue, emit: mediaWeights.Progress) uses files, shell, clock, random, screen fails mediaSettings.MediaFailed | DiskSpace {
+  const checkpoint = mediaStorage.modelJoined(model, data)
+  if (checkpoint == null) {
+    return
+  }
+  const output = joined(joined(root, "models"), mediaStorage.checkpointPath(model))
+  let componentBytes = 0
+  for (const path of model.slots.values()) {
+    componentBytes += data.files.find(file => file.path == path)?.bytes ?? 0
+  }
+  const need = (model.checkpoint?.bytes ?? componentBytes) + JOIN_MARGIN
+  const free = freeDisk(root)
+  if (free < need) {
+    fail DiskSpace { needBytes: need, freeBytes: free }
+  }
+  let components: Map<string, string> = new Map()
+  let metadata: Map<string, string> = new Map()
+  for (const [slot, path] of model.slots) {
+    components.set(slot, joined(joined(root, "models"), path))
+    metadata.set(`mercury.${slot}`, data.files.find(file => file.path == path)?.sha256 ?? "")
+  }
+  const made = mediaJoin.joinCheckpoint(checkpoint.layout, components, output, metadata, emit)
+  const expected = model.checkpoint?.bytes
+  if (expected != null && made.bytes != expected) {
+    fail failed(prompts.mediaJoinedBytes(model.id, made.bytes, expected ?? 0))
+  }
+  let sums = readSums(root)
+  sums.set(mediaStorage.checkpointPath(model), made.sha256)
+  for (const path of model.slots.values()) {
+    sums.delete(path)
+  }
+  writeSums(root, sums)
+  for (const path of model.slots.values()) {
+    files.remove(joined(joined(root, "models"), path)) catch {}
+  }
+}
+
+function lastLine(tail: string): string {
+  const lines = tail.split("\n").map(line => line.trim()).filter(line => line != "")
+  return lines.length > 0 ? lines[lines.length - 1] : ""
+}
+
+function ran(command: string[], env: Map<string, string> | null) uses files, shell, screen fails mediaSettings.MediaFailed {
+  const done = shell.run(command, { env: env ?? subprocessEnv.subprocessEnv(false) }) catch {
+    e => fail failed(prompts.mediaSpawnFailed(command[0]))
+  }
+  if (done.stderr != "") {
+    screen.error(done.stderr)
+  }
+  if (done.code != 0) {
+    const last = lastLine(done.stderr.slice(math.max(0, done.stderr.length - 4096)))
+    fail failed(`${paths.basename(filesPath.style(), command[0])} exited ${done.code}${last != "" ? `: ${last}` : ""}`)
+  }
+}
+
+function windowsTar(): string | null uses files, shell {
+  let folders: string[] = []
+  const system = shell.env("SystemRoot") ?? shell.env("windir")
+  if (system != null) {
+    folders.push(joined(system ?? "", "System32"))
+  }
+  for (const folder of (shell.env("PATH") ?? "").split(";")) {
+    if (folder != "") {
+      folders.push(folder)
+    }
+  }
+  for (const folder of folders) {
+    const candidate = joined(folder, "tar.exe")
+    if (sizeOf(candidate) >= 0) {
+      return candidate
+    }
+  }
+  return null
+}
+
+function psQuote(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`
+}
+
+function utf16Base64(value: string): string {
+  let bytes: int[] = []
+  for (let i = 0; i < value.length; i += 1) {
+    const unit = value.charCodeAt(i)
+    bytes.push(unit & 255)
+    bytes.push(unit >> 8)
+  }
+  return mediaBytes.base64Of(String.fromCharCode(...bytes))
+}
+
+function unpack(archive: string, dir: string) uses files, shell, screen fails mediaSettings.MediaFailed {
+  if (files.system() != "windows") {
+    ran(["unzip", "-q", "-o", archive, "-d", dir], null)
+    return
+  }
+  const tar = windowsTar()
+  if (tar != null) {
+    ran([tar ?? "", "-xf", archive, "-C", dir], null)
+    return
+  }
+  const script = `$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\ntry { Expand-Archive -LiteralPath ${psQuote(archive)} -DestinationPath ${psQuote(dir)} -Force } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }\n`
+  let env: Map<string, string> = new Map()
+  for (const [key, value] of subprocessEnv.subprocessEnv(false)) {
+    if (key.toLowerCase() != "psmodulepath") {
+      env.set(key, value)
+    }
+  }
+  ran(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", utf16Base64(script)], env)
+}
+
+function runBuild(command: string[], cwd: string, log: string) uses files, shell fails mediaSettings.MediaFailed {
+  let head: Map<string, json.Value> = new Map()
+  head.set("command", command[0])
+  let args: json.Value[] = []
+  for (let i = 1; i < command.length; i += 1) {
+    args.push(command[i])
+  }
+  head.set("args", { kind: "list", list: args })
+  files.append(log, `${json.stringify(map(head))}\n`) catch {
+    e => fail failed(prompts.mediaDenied("open", log))
+  }
+  files.chmod(log, 384) catch {}
+  let env = subprocessEnv.subprocessEnv(false)
+  env.set("PATH", `/usr/local/cuda/bin:${shell.env("PATH") ?? ""}`)
+  const done = shell.run(command, { cwd, env }) catch {
+    e => fail failed(prompts.mediaBuildExited(command[0], -2, log))
+  }
+  files.append(log, `${done.stdout}${done.stderr}`) catch {}
+  if (done.code != 0) {
+    fail failed(prompts.mediaBuildExited(command[0], done.code, log))
+  }
+}
+
+function sourceRuntime(root: string, variant: mediaCatalogue.RuntimeVariant) : Built uses files, shell fails mediaSettings.MediaFailed {
+  const revision = variant.source?.revision ?? ""
+  const dir = joined(joined(root, "runtime"), revision)
+  const checkout = joined(dir, "source")
+  const build = joined(dir, "build")
+  const log = joined(dir, "build.log")
+  folders.make(dir) catch {
+    e => fail failed(prompts.mediaDenied("mkdir", dir))
+  }
+  const git = catch files.stat(joined(checkout, ".git"))
+  if (!git.ok) {
+    runBuild(["git", "clone", "--no-checkout", SD_REPO, checkout], dir, log)
+  }
+  runBuild(["git", "checkout", "--detach", revision], checkout, log)
+  runBuild(["git", "submodule", "update", "--init", "--recursive"], checkout, log)
+  runBuild(["cmake", "-S", checkout, "-B", build, "-DSD_CUDA=ON", "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=OFF"], dir, log)
+  runBuild(["cmake", "--build", build, "--config", "Release", "--parallel", "--target", "sd-server"], dir, log)
+  const binary = joined(joined(build, "bin"), "sd-server")
+  runBuild([binary, "--help"], dir, log)
+  return { binary, binarySha256: mediaWeights.sha256Of(binary), sourceRevision: revision, buildLog: log }
+}
+
+function installedVariant(data: mediaCatalogue.MediaCatalogue, installed: json.Value, options: Options): mediaCatalogue.RuntimeVariant | null uses files {
+  const variants = mediaStorage.runtimeVariants(data.runtime)
+  const name = text(installed, "variant") ?? options.variant
+  return variants.find(each => each.variant == name) ?? (variants.length > 0 ? variants[0] : null)
+}
+
+function binaryPresent(installed: json.Value): bool uses files {
+  const binary = text(installed, "binary")
+  if (binary == null) {
+    return false
+  }
+  const present = catch files.stat(binary ?? "")
+  return present.ok
+}
+
+function digestOrNull(path: string | null): string | null uses files {
+  if (path == null) {
+    return null
+  }
+  const digest = catch files.digest(path ?? "")
+  return digest.ok ? digest.value : null
+}
+
+function statusOf(command: string, root: string, data: mediaCatalogue.MediaCatalogue, emit: mediaWeights.Progress, options: Options): json.Value uses files, shell, clock, random, screen fails mediaSettings.MediaFailed {
+  const sums = readSums(root)
+  let rows: json.Value[] = []
+  let allVerified = true
+  let wanted: Wanted[] = []
+  for (const file of data.files) {
+    wanted.push({ path: file.path, bytes: file.bytes, sha256: file.sha256, checkpoint: false })
+  }
+  for (const model of data.models) {
+    if (mediaStorage.hasCheckpoint(model, data)) {
+      const path = mediaStorage.checkpointPath(model)
+      wanted.push({ path, bytes: model.checkpoint?.bytes, sha256: sums.get(path), checkpoint: true })
+    }
+  }
+  for (const file of wanted) {
+    const path = joined(joined(root, "models"), file.path)
+    const info = catch files.stat(path)
+    const size = info.ok ? info.value.size : 0
+    const installed = info.ok && info.value.kind == "file" && (file.bytes == null ? size > 0 : size == file.bytes)
+    let row: Map<string, json.Value> = new Map()
+    row.set("file", file.path)
+    row.set("bytes", size)
+    row.set("total", file.bytes ?? size)
+    row.set("installed", installed)
+    if (command == "verify") {
+      const verified = file.sha256 != null && installed && mediaWeights.valid(path, size, file.sha256 ?? "")
+      row.set("verified", verified)
+      if (!verified && !(file.checkpoint && !installed)) {
+        allVerified = false
+      }
+    }
+    if (file.checkpoint) {
+      row.set("checkpoint", true)
+    }
+    rows.push(map(row))
+  }
+  const record = mediaConfig.readJson(joined(root, "runtime.json"))
+  const variant = installedVariant(data, record, options)
+  let verified = variant != null
+  if (command == "verify" && variant != null) {
+    const source = variant.source
+    if (source != null) {
+      verified = text(record, "sourceRevision") == source.revision && text(record, "binarySha256") != null && text(record, "binarySha256") == digestOrNull(text(record, "binary"))
+    }
+    for (const file of variant.files) {
+      verified = verified && mediaWeights.valid(joined(joined(root, "runtime"), file.asset), file.bytes, file.sha256)
+    }
+  }
+  let runtime: Map<string, json.Value> = new Map()
+  const runtimeInstalled = variant != null && text(record, "tag") == data.runtime.tag && (text(record, "variant") ?? variant.variant) == variant.variant && binaryPresent(record)
+  runtime.set("installed", runtimeInstalled)
+  runtime.set("tag", data.runtime.tag)
+  runtime.set("variant", variant == null ? null : variant.variant)
+  if (command == "verify") {
+    runtime.set("verified", verified)
+  }
+  let out = event("done", command)
+  out.set("runtime", map(runtime))
+  out.set("files", { kind: "list", list: rows })
+  out.set("ok", command == "status" || (runtimeInstalled && verified && allVerified))
+  emit(map(out))
+  return map(out)
+}
+
+function setup(command: string, modelId: string | null, root: string, emit: mediaWeights.Progress, options: Options): bool uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed | DiskSpace {
+  if (command == "inspect-model" || command == "add-model") {
+    if (modelId == null || modelId?.trim() == "") {
+      fail failed(prompts.MEDIA_NAME_SOURCE)
+    }
+    const model = command == "inspect-model" ? inspected(mediaWeights.inspectSource(modelId ?? "", false)) : mediaWeights.registerModel(root, modelId ?? "", emit, false)
+    let out = event("done", command)
+    out.set("model", model)
+    emit(map(out))
+    return true
+  }
+  if (!["pull-runtime", "pull-model", "verify", "status"].includes(command)) {
+    fail failed(prompts.MEDIA_SETUP_COMMANDS)
+  }
+  const data = mediaStorage.loadCatalog(root)
+  if (command == "status" || command == "verify") {
+    return wirecore.at(statusOf(command, root, data, emit, options), "ok")?.bool ?? false
+  }
+  const lease = mediaConfig.takeLease(root, "setup", false)
+  if (lease == null) {
+    fail failed(prompts.MEDIA_DOWNLOAD_RUNNING)
+  }
+  const outcome = catch pulled(command, modelId, root, emit, options, data)
+  mediaConfig.releaseLease(lease)
+  if (!outcome.ok) {
+    fail outcome.failure
+  }
+  return true
+}
+
+function inspected(info: mediaWeights.Inspected): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("family", info.family)
+  out.set("recipe", info.recipe)
+  out.set("width", info.width)
+  out.set("cfg", mediaWeights.decimal(info.cfg))
+  out.set("referenceImages", info.referenceImages)
+  out.set("source", info.source)
+  out.set("remote", info.remote)
+  out.set("name", info.name)
+  out.set("bytes", info.bytes)
+  out.set("format", info.format)
+  return map(out)
+}
+
+function done(emit: mediaWeights.Progress, command: string, fields: Map<string, json.Value>) uses files, shell, clock, random, screen {
+  let out = event("done", command)
+  for (const [key, value] of fields) {
+    out.set(key, value)
+  }
+  emit(map(out))
+}
+
+function pulled(command: string, modelId: string | null, root: string, emit: mediaWeights.Progress, options: Options, data: mediaCatalogue.MediaCatalogue) uses files, shell, network, clock, random, screen fails mediaSettings.MediaFailed | DiskSpace {
+  folders.make(root) catch {
+    e => fail failed(prompts.mediaDenied("mkdir", root))
+  }
+  if (command == "pull-model") {
+    const model = data.models.find(row => row.id == modelId)
+    if (model == null) {
+      fail failed(prompts.MEDIA_SETUP_UNKNOWN_MODEL)
+    }
+    if (!mediaStorage.modelSupported(model, data)) {
+      fail failed(mediaStorage.unsupportedWords(model, data))
+    }
+    let announced: Map<string, json.Value> = new Map()
+    announced.set("event", "model")
+    announced.set("model", model.id)
+    announced.set("license", model.license)
+    emit(map(announced))
+    let named: Map<string, json.Value> = new Map()
+    named.set("model", model.id)
+    const isJoined = mediaStorage.modelJoined(model, data) != null
+    if (mediaStorage.hasCheckpoint(model, data) && mediaStorage.checkpointPresent(root, model)) {
+      done(emit, command, named)
+      return
+    }
+    let slotPaths: string[] = []
+    for (const path of model.slots.values()) {
+      if (!slotPaths.includes(path)) {
+        slotPaths.push(path)
+      }
+    }
+    const wanted = data.files.filter(file => slotPaths.includes(file.path))
+    if (wanted.length != slotPaths.length) {
+      fail failed(prompts.MEDIA_COMPONENT_MISSING)
+    }
+    let componentBytes = 0
+    for (const file of wanted) {
+      componentBytes += file.bytes
+    }
+    let missing = isJoined ? (model.checkpoint?.bytes ?? componentBytes) + JOIN_MARGIN : 0
+    for (const file of wanted) {
+      const path = joined(joined(root, "models"), file.path)
+      if (file.sha256 == null || (file.url == null && (file.repo == null || file.source == null))) {
+        fail failed(prompts.MEDIA_NO_VERIFIED_SOURCE)
+      }
+      const present = catch files.stat(path)
+      if (!present.ok) {
+        missing += math.max(0, file.bytes - math.max(0, sizeOf(`${path}.part`)))
+      }
+    }
+    const free = freeDisk(root)
+    if (free < missing) {
+      fail DiskSpace { needBytes: missing, freeBytes: free }
+    }
+    for (const file of wanted) {
+      const url = file.url ?? `https://huggingface.co/${file.repo ?? ""}/resolve/${file.revision ?? "main"}/${file.source ?? ""}?download=true`
+      mediaWeights.download(url, joined(joined(root, "models"), file.path), file.bytes, file.sha256 ?? "", emit, false)
+    }
+    let sums = readSums(root)
+    for (const file of wanted) {
+      sums.set(file.path, file.sha256 ?? "")
+    }
+    writeSums(root, sums)
+    if (isJoined) {
+      joinModel(root, model, data, emit)
+    }
+    done(emit, command, named)
+    return
+  }
+  const runtime = data.runtime
+  let variant = mediaStorage.chooseRuntimeVariant(runtime, options.variant)
+  let buildFailure = ""
+  let tagged: Map<string, json.Value> = new Map()
+  tagged.set("tag", runtime.tag)
+  const source = variant.source
+  if (source != null) {
+    const record = mediaConfig.readJson(joined(root, "runtime.json"))
+    if (text(record, "tag") == runtime.tag && text(record, "variant") == variant.variant && text(record, "sourceRevision") == source.revision && text(record, "binarySha256") != null && text(record, "binarySha256") == digestOrNull(text(record, "binary"))) {
+      tagged.set("variant", variant.variant)
+      done(emit, command, tagged)
+      return
+    }
+    if (mediaConfig.engineRecords(root).size > 0) {
+      fail failed(prompts.MEDIA_ENGINE_RUNNING)
+    }
+    const built = catch sourceRuntime(root, variant)
+    if (built.ok) {
+      let fields: Map<string, json.Value> = new Map()
+      fields.set("tag", runtime.tag)
+      fields.set("variant", variant.variant)
+      fields.set("binary", built.value.binary)
+      fields.set("binarySha256", built.value.binarySha256)
+      fields.set("sourceRevision", built.value.sourceRevision)
+      fields.set("buildLog", built.value.buildLog)
+      mediaConfig.writeJson(joined(root, "runtime.json"), map(fields))
+      tagged.set("variant", variant.variant)
+      done(emit, command, tagged)
+      return
+    }
+    buildFailure = `Error: ${built.failure.message}`
+    variant = mediaStorage.chooseRuntimeVariant(runtime, source.fallback)
+  }
+  let archives: string[] = []
+  for (const file of variant.files) {
+    const archive = joined(joined(root, "runtime"), file.asset)
+    archives.push(archive)
+    mediaWeights.download(`https://github.com/leejet/stable-diffusion.cpp/releases/download/${runtime.tag}/${file.asset}`, archive, file.bytes, file.sha256, emit, false)
+  }
+  tagged.set("variant", variant.variant)
+  const record = mediaConfig.readJson(joined(root, "runtime.json"))
+  const first = mediaStorage.runtimeVariants(runtime)
+  const installedName = text(record, "variant") ?? (first.length > 0 ? first[0].variant : "")
+  if (text(record, "tag") == runtime.tag && installedName == variant.variant && binaryPresent(record)) {
+    done(emit, command, tagged)
+    return
+  }
+  const legacy = mediaConfig.readJson(joined(root, ".runtime.lock"))
+  const shared = mediaConfig.readJson(joined(joined(root, "run"), "engine.json"))
+  if (mediaConfig.engineRecords(root).size > 0 || mediaConfig.alive(intAt(legacy, "pid")) || mediaConfig.alive(intAt(legacy, "ownerPid")) || mediaConfig.alive(intAt(shared, "pid")) || mediaConfig.alive(intAt(shared, "ownerPid"))) {
+    fail failed(prompts.MEDIA_ENGINE_RUNNING)
+  }
+  const runtimeDir = joined(joined(joined(root, "runtime"), runtime.tag), variant.variant)
+  folders.make(runtimeDir) catch {
+    e => fail failed(prompts.mediaDenied("mkdir", runtimeDir))
+  }
+  for (const archive of archives) {
+    unpack(archive, runtimeDir)
+  }
+  const binary = found(runtimeDir, variant.binary)
+  if (binary == null) {
+    fail failed(prompts.mediaNoRuntimeBinary(variant.binary))
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("tag", runtime.tag)
+  fields.set("variant", variant.variant)
+  fields.set("binary", binary ?? "")
+  fields.set("archiveSha256", variant.files.length > 0 ? variant.files[0].sha256 : "")
+  let assets: json.Value[] = []
+  for (const file of variant.files) {
+    assets.push(file.asset)
+  }
+  fields.set("archives", { kind: "list", list: assets })
+  if (buildFailure != "") {
+    fields.set("buildFailure", buildFailure)
+    fields.set("requestedVariant", options.variant == null ? null : options.variant ?? "")
+  }
+  mediaConfig.writeJson(joined(root, "runtime.json"), map(fields))
+  done(emit, command, tagged)
+}
+
+function found(dir: string, name: string): string | null uses files {
+  const entries = catch files.list(dir)
+  if (!entries.ok) {
+    return null
+  }
+  for (const entry of entries.value) {
+    const path = joined(dir, entry.name)
+    if (entry.name == name && entry.kind != "folder") {
+      return path
+    }
+  }
+  for (const entry of entries.value) {
+    if (entry.kind == "folder") {
+      const inner = found(joined(dir, entry.name), name)
+      if (inner != null) {
+        return inner
+      }
+    }
+  }
+  return null
+}
+
+function setupArguments(argv: string[]): Arguments fails mediaSettings.MediaFailed {
+  let variant: string | null = null
+  let positional: string[] = []
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] == "--variant") {
+      i += 1
+      variant = argv[i] ?? ""
+      continue
+    }
+    if (argv[i].startsWith("--variant=")) {
+      variant = argv[i].slice(10)
+      continue
+    }
+    positional.push(argv[i])
+  }
+  if (variant != null && !regex.test(VARIANT_NAME, variant ?? "")) {
+    fail failed(prompts.MEDIA_VARIANT_NAME)
+  }
+  return { command: positional[0] ?? "", modelId: positional[1] ?? null, options: { variant } }
+}
+
+door function noteFile(file: string) {
+  lastFile = file
+}
+
+door function noted(): string {
+  return lastFile
+}
+
+let lastFile = ""
+
+function printed(value: json.Value) uses screen {
+  const file = text(value, "file")
+  if (file != null) {
+    noteFile(file ?? "")
+  }
+  screen.print(json.stringify(value))
+}
+
+function errorLine(message: string, need: int | null, free: int | null) uses screen {
+  let out: Map<string, json.Value> = new Map()
+  out.set("event", "error")
+  out.set("message", message)
+  if (need != null && free != null) {
+    out.set("needBytes", need ?? 0)
+    out.set("freeBytes", free ?? 0)
+  }
+  screen.print(json.stringify(map(out)))
+}
+
+function cli(argv: string[]): int uses files, shell, network, clock, random, screen {
+  const parsed = catch setupArguments(argv)
+  if (!parsed.ok) {
+    errorLine(parsed.failure.message, null, null)
+    return 1
+  }
+  const settings = mediaSettings.readMediaSettings()
+  const configured = catch mediaSettings.mediaRoot(settings)
+  const root = shell.env("MEDIA_ROOT") ?? (configured.ok ? configured.value : "")
+  const args = parsed.value
+  try {
+    if (args.command == "all") {
+      const data = mediaStorage.loadCatalog(root)
+      setup("pull-runtime", null, root, printed, args.options)
+      let supported: json.Value[] = []
+      for (const model of data.models) {
+        if (mediaStorage.modelSupported(model, data)) {
+          setup("pull-model", model.id, root, printed, args.options)
+          supported.push(model.id)
+        }
+      }
+      let installation: Map<string, json.Value> = new Map()
+      installation.set("verifiedAt", dates.iso(clock.now()))
+      installation.set("runtimeTag", data.runtime.tag)
+      installation.set("models", { kind: "list", list: supported })
+      mediaConfig.writeJson(joined(root, "installation.json"), map(installation))
+      return 0
+    }
+    return setup(args.command, args.modelId, root, printed, args.options) ? 0 : 1
+  } catch (e: DiskSpace) {
+    errorLine(prompts.MEDIA_DISK_SPACE, e.needBytes, e.freeBytes)
+    return 1
+  } catch (e: mediaSettings.MediaFailed) {
+    errorLine(e.message, null, null)
+    return 1
+  }
+}
+
+door function begin(argv: string[]): int uses files, shell, network, clock, random, screen {
+  return jobs.kept(spawn cli(argv))
+}
+
+door function ended(token: int): bool {
+  return jobs.ended(token)
+}
+
+door function result(token: int): int uses files, shell, network, clock, random, screen {
+  const job: Job<int> | null = jobs.taken(token)
+  if (job == null) {
+    return 1
+  }
+  return await job
+}
+
+function mediaSetupMain(argv: string[]): int uses files, shell, network, clock, random, screen {
+  shell.asked()
+  const token = begin(argv)
+  while (!ended(token)) {
+    const asked = shell.asked()
+    if (asked != null) {
+      let out: Map<string, json.Value> = new Map()
+      out.set("event", "cancelled")
+      const file = noted()
+      out.set("file", file == "" ? null : file)
+      screen.print(json.stringify(map(out)))
+      return asked == "INT" ? 130 : 143
+    }
+    clock.sleep(100)
+  }
+  return result(token)
+}
