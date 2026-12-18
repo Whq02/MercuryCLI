@@ -1,0 +1,10 @@
+function ClickableImageRef(imageId: int, backgroundColor: style.Color | null, isSelected: bool): string uses files, shell, random {
+  const label = promptHistory.formatImageRef(imageId)
+  const stored = imageStore.storedImageState(imageId)
+  const storedPath = stored != null && stored.present ? stored.path : null
+  const ground: style.Color = backgroundColor ?? style.plain().bg
+  if (storedPath != null && capabilities.supportsHyperlinks()) {
+    return style.paint(style.link(label, hostPaths.pathToFileURL(storedPath)), { ...style.plain(), bg: ground, inverse: isSelected, bold: isSelected })
+  }
+  return style.paint(label, { ...style.plain(), bg: ground, inverse: isSelected, dim: true })
+}
