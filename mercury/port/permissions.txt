@@ -21,7 +21,7 @@ src/permissions/rules/flowAsk.ts -> mercury/permissions/rules/flowAsk.qk
 src/permissions/rules/flowPolicy.ts -> mercury/permissions/rules/flowPolicy.qk
 src/permissions/rules/flowLaw.ts -> mercury/permissions/rules/flowLaw.qk
 src/permissions/rules/decision/requestMessage.ts -> mercury/permissions/rules/decision/requestMessage.qk (a Bash part's redirections come off with platform/shell/bash/commands)
-src/permissions/rules/decision/engine.ts -> mercury/permissions/rules/decision/engine.qk (the composed instruction imports wait for filesystem's instruction estate)
+src/permissions/rules/decision/engine.ts -> mercury/permissions/rules/decision/engine.qk
 src/permissions/rules/decision/wrapper.ts -> mercury/permissions/rules/decision/wrapper.qk
 src/permissions/rules/decision/decisionDoor.ts -> mercury/permissions/rules/decision/decisionDoor.qk
 src/permissions/capability/contract.ts -> mercury/permissions/capability/capabilityContract.qk
@@ -139,3 +139,9 @@ src/permissions/cards/cardArrival.ts -> mercury/permissions/cards/cardArrival.qk
 src/permissions/cards/RemotePathSubtitle.tsx -> mercury/permissions/cards/RemotePathSubtitle.qk
 src/permissions/cards/externalSeatAsk.ts -> mercury/permissions/cards/externalSeatAsk.qk (the ask carries no onSelect or onCancel: its answer goes back by its askId; the kind guard reads a string into the kind)
 src/permissions/cards/file-write/SqliteDeletePermissionRequest.tsx -> waits: the Write tool deleting a SQLite row waits for a SQLite writer (sqliteTargetPreview's line); until then no ask reaches this card
+src/permissions/rules/rootNotice.ts -> mercury/permissions/rules/rootNotice.qk
+src/permissions/rules/sovereignKillswitch.ts -> mercury/permissions/rules/sovereignKillswitch.qk (the check gives the notice back; the window shows it, the runner applies it at launch)
+src/permissions/guards/structuredOutput.ts -> mercury/permissions/guards/structuredOutput.qk (its caller, the crewmate hook runner, is not ported)
+src/permissions/rules/decision/loadedInstructionsPeek.ts -> mercury/permissions/rules/decision/engine.qk (folded: composedInstructionImportsRead reads instructionFiles.cachedFiles by name)
+src/permissions/rules/permissionModeListener.ts -> mercury/daemon/runner/runnerRows.qk (folded: moded is called where the runner sets a mode; the root notice is permissionSetup's)
+src/permissions/rules/permissionFocus.ts -> missing: a rail gesture made while a permission card is open is not refused with `… waits — answer the open question first (esc dismisses it)`
