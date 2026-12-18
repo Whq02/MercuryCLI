@@ -62,7 +62,7 @@ src/boot/first-run/Onboarding.tsx -> mercury/boot/first-run/Onboarding.qk (theme
 src/boot/first-run/MercurySetupFrame.tsx -> mercury/boot/first-run/MercurySetupFrame.qk (the boot notes disclosure folds with the fold glyphs the rest of ours draws; a click on its row opens it)
 src/boot/first-run/SovereignModeDialog.tsx -> mercury/boot/setupScreens.qk (folded)
 src/boot/first-run/logoDisplayData.ts -> not needed: the boot face reads recent activity from its own facts (screen/boot-face/bootCardFacts)
-src/boot/setupScreens.tsx -> mercury/boot/setupScreens.qk (onboarding and the trust card before the first screen; the project-settings and MCP approvals are the trust verb's and the boot face's)
+src/boot/setupScreens.tsx -> mercury/boot/setupScreens.qk (onboarding and the trust card before the first screen, then the changed project settings' card and the MCP approvals)
 src/boot/main/interactiveLaunch.ts -> mercury/boot/main/defaultAction.qk (folded: session() runs the setup screens, then the first screen or the chat)
 src/boot/projectOnboarding.ts -> not needed: its steps fed the welcome card that the first screen replaced
 src/boot/first-run/InvalidSettingsDialog.tsx -> mercury/boot/first-run/InvalidSettingsDialog.qk (shown at launch after the setup screens, as interactiveLaunch did)

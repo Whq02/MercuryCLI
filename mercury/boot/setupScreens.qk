@@ -33,6 +33,24 @@ function showSetupScreens(allowSovereign: bool): string uses files, shell, scree
       return ending
     }
   }
+  if (trust.isPathTrusted(cwd)) {
+    projectConsent.sealProjectSettings(cwd)
+    const changes = projectConsent.pendingProjectChanges(cwd)
+    const inside = operatorCaller.callerInsideMercury() catch {
+      null
+    }
+    if (changes.length > 0 && inside == null && screen.raw(shutdownRestoration.cleanupTerminalModes())) {
+      screen.write(enterSetup())
+      const approved = projectSettingsCard(cwd, changes)
+      screen.write(leaveSetup())
+      screen.cooked()
+      if (approved && projectConsent.approveProjectChanges(changes).length > 0) {
+        settings.resetSettingsCache()
+        hooksConfigSnapshot.refreshHooksSnapshot()
+        permissionDoor.setToolPermissionContext(permissionDoor.syncPermissionRulesFromDisk(permissionDoor.toolPermissionContext(), permissionsLoader.loadAllPermissionRulesFromDisk()))
+      }
+    }
+  }
   if (settingsFaultsAtLaunch() == "exit") {
     return "stopped-quiet"
   }
@@ -143,6 +161,30 @@ function keyApprovalCard(tail: string): bool uses files, shell, screen, clock {
     previous = paintCard(Onboarding.apiKeyCard(select, tail, screen.columns(), screen.columns()), previous)
   }
   return true
+}
+
+function projectSettingsCard(folder: string, changes: projectConsent.ConsentChange[]): bool uses files, shell, screen, clock {
+  let cursor = ProjectSettingsChangedDialog.start()
+  let reader = keys.start(1048576)
+  let previous = paintCard(ProjectSettingsChangedDialog.ProjectSettingsChangedDialog(folder, changes, cursor, screen.rows(), screen.columns()), compositor.start())
+  while (true) {
+    const found = nextKeys(reader)
+    if (found != null && instanceStopContinue.suspended(found, enterSetup())) {
+      previous = compositor.start()
+    }
+    if (found == null) {
+      return false
+    }
+    for (const key of found) {
+      const pressed = ProjectSettingsChangedDialog.press(changes, cursor, key, screen.rows())
+      cursor = pressed.cursor
+      if (pressed.done) {
+        return pressed.approved
+      }
+    }
+    previous = paintCard(ProjectSettingsChangedDialog.ProjectSettingsChangedDialog(folder, changes, cursor, screen.rows(), screen.columns()), previous)
+  }
+  return false
 }
 
 function sovereignConsentCard(): string uses files, shell, screen, clock {
