@@ -135,19 +135,19 @@ function idValue(id: int): json.Value {
 }
 
 function requestLine(id: int, method: string, params: json.Value): string {
-  return json.stringify({ kind: "map", map: { jsonrpc: str("2.0"), id: num(id), method: str(method), params } })
+  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: str("2.0"), id: num(id), method: str(method), params } })
 }
 
 function notificationLine(method: string, params: json.Value): string {
-  return json.stringify({ kind: "map", map: { jsonrpc: str("2.0"), method: str(method), params } })
+  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: str("2.0"), method: str(method), params } })
 }
 
 function resultLine(id: int, result: json.Value): string {
-  return json.stringify({ kind: "map", map: { jsonrpc: str("2.0"), id: idValue(id), result: result == null ? { kind: "map", map: new Map() } : result } })
+  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: str("2.0"), id: idValue(id), result: result == null ? { kind: "map", map: new Map() } : result } })
 }
 
 function errorLine(id: int, error: wireErrors.RpcErrorShape): string {
-  return json.stringify({ kind: "map", map: { jsonrpc: str("2.0"), id: idValue(id), error: wireErrors.written(error) } })
+  return ndjsonSafeStringify.ndjsonSafeStringify({ kind: "map", map: { jsonrpc: str("2.0"), id: idValue(id), error: wireErrors.written(error) } })
 }
 
 function plainError(id: int, code: int, message: string): string {
