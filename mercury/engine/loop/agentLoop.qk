@@ -42,7 +42,7 @@ function answer(target: route.Target, mut request: dialog.Request, mut session: 
       if (summaries != null) {
         chat.warned(summaries, request.history.length)
       }
-      request.history.push({ role: "assistant", parts: reply.parts, at: clock.now(), usage: reply.usage, id: reply.id })
+      request.history.push({ role: "assistant", parts: reply.parts, at: clock.now(), usage: reply.usage, id: reply.id, model: reply.served ?? request.model })
       crew.replied(session.crew, reply.usage)
       crew.spoken(session.crew, request.history)
       const halted = crew.halted(request.seat ?? "")

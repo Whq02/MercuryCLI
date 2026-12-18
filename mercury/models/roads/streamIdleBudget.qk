@@ -1,15 +1,142 @@
-failure NotYet { asked: string }
-
+const STREAM_IDLE_DEFAULT_MS = 120000
+const STREAM_IDLE_FLOOR_MS = 1000
+const STREAM_IDLE_WARNING_FLOOR_MS = 300000
 const COLD_INGEST_MS_PER_1K_TOKENS = 1200
+const FIRST_BYTE_BUDGET_CEILING_MS = 300000
+const FIRST_BYTE_BUDGET_CEILING_FACTOR = 2
+const SILENT_AFTER_HEADERS_DEFAULT_MS = 30000
+const SILENT_AFTER_HEADERS_FLOOR_MS = 100
+const SILENT_AFTER_HEADERS_CODE = "silent-after-headers"
+const SELF_HOSTED_COMPAT_DIALECTS = ["llamacpp", "vllm", "sglang", "ollama", "lmstudio"]
+const STREAM_IDLE_ROUTES = ["anthropic", "zai", "openai-compat", "deepseek", "openrouter"]
+const QUIET_STREAM_IDLE_ROUTES = ["openai", "local", "moonshot", "xai", "meta", "gemini", "huggingface", "mistral", "nous", "zen", "minimax", "together", "cohere", "groq", "melious", "orcarouter", "cerebras", "fireworks", "qwen", "devin", "bedrock"]
 
-function streamIdleTimeoutMsForRoute(route: string): int fails NotYet {
-  fail NotYet { asked: `the stream idle timeout of the ${route} route` }
+function pinnedMs(name: string, floor: int): int | null uses shell {
+  const raw = name == "MERCURY_STREAM_IDLE_TIMEOUT_MS" ? flagRegistry.flagEnv("MERCURY_STREAM_IDLE_TIMEOUT_MS") : flagRegistry.flagEnv("MERCURY_SILENT_AFTER_HEADERS_MS")
+  if (raw == null || raw == "") {
+    return null
+  }
+  const parsed = int.parse(leadingDigits(raw))
+  return parsed != null && parsed >= floor ? parsed : null
 }
 
-function firstByteBudgetMs(cold: bool, promptTokens: int, idleMs: int): int fails NotYet {
-  fail NotYet { asked: `the first-byte budget of a ${cold ? "cold" : "warm"} request of ${promptTokens} tokens with an idle limit of ${idleMs} ms` }
+function leadingDigits(raw: string): string {
+  let at = 0
+  const trimmed = raw.trimStart()
+  if (at < trimmed.length && (trimmed[at] == "-" || trimmed[at] == "+")) {
+    at += 1
+  }
+  while (at < trimmed.length && trimmed[at] >= "0" && trimmed[at] <= "9") {
+    at += 1
+  }
+  return trimmed.slice(0, at)
 }
 
-function coldPrefixOf(history: dialog.Turn[], model: string): bool fails NotYet {
-  fail NotYet { asked: `whether ${model} holds a cached prefix of these ${history.length} turns` }
+function pinnedStreamIdleTimeoutMs(): int | null uses shell {
+  return pinnedMs("MERCURY_STREAM_IDLE_TIMEOUT_MS", STREAM_IDLE_FLOOR_MS)
+}
+
+function streamIdleTimeoutMs(): int uses shell {
+  return pinnedStreamIdleTimeoutMs() ?? STREAM_IDLE_DEFAULT_MS
+}
+
+function streamIdleWarningMsOf(timeoutMs: int): int {
+  return min(timeoutMs, max(STREAM_IDLE_WARNING_FLOOR_MS, timeoutMs / 2))
+}
+
+function isSelfHostedCompatDialect(dialect: string | null): bool {
+  return dialect != null && SELF_HOSTED_COMPAT_DIALECTS.includes(dialect)
+}
+
+function streamIdleSettingForRoute(route: string | null): string {
+  if (route == null) {
+    return ""
+  }
+  return STREAM_IDLE_ROUTES.includes(route) ? "streamIdleMs" : QUIET_STREAM_IDLE_ROUTES.includes(route) ? "quietStreamIdleMs" : ""
+}
+
+function settingMs(numbers: patience.PatienceNumbers, setting: string): int {
+  return setting == "streamIdleMs" ? numbers.streamIdleMs : numbers.quietStreamIdleMs
+}
+
+function streamIdleTimeoutMsForRoute(route: string | null, dialect: string | null): int uses files, shell {
+  const pinned = pinnedStreamIdleTimeoutMs()
+  if (pinned != null) {
+    return pinned
+  }
+  const numbers = patience.currentPatience().numbers
+  if (isSelfHostedCompatDialect(dialect) || isSelfHostedCompatDialect(route)) {
+    return max(numbers.streamIdleMs, numbers.quietStreamIdleMs)
+  }
+  const setting = streamIdleSettingForRoute(route)
+  return setting == "" ? STREAM_IDLE_DEFAULT_MS : settingMs(numbers, setting)
+}
+
+function firstByteBudgetMs(cold: bool, promptTokens: int, idleMs: int | null, prefillMs: int | null): int uses shell {
+  const idle = idleMs ?? streamIdleTimeoutMs()
+  if (prefillMs != null && prefillMs > 0 && pinnedStreamIdleTimeoutMs() == null) {
+    return idle + prefillMs
+  }
+  if (!cold) {
+    return idle
+  }
+  const tokens = max(0, promptTokens)
+  const allowance = (tokens * COLD_INGEST_MS_PER_1K_TOKENS + 500) / 1000
+  const ceiling = max(FIRST_BYTE_BUDGET_CEILING_MS, idle * FIRST_BYTE_BUDGET_CEILING_FACTOR)
+  return min(ceiling, max(idle, idle + allowance))
+}
+
+function coldPrefixOf(history: dialog.Turn[], model: string): bool {
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    for (const part of history[index].parts) {
+      if (part.kind == "text" && part.attachment == "compact_boundary") {
+        return true
+      }
+    }
+    if (history[index].role == "assistant") {
+      const stamped = history[index].model ?? ""
+      if (stamped != "" && stamped != "<synthetic>") {
+        return stamped != model
+      }
+    }
+  }
+  return true
+}
+
+function silentAfterHeadersMsForRoute(route: string | null, dialect: string | null): int | null uses files, shell {
+  if (isSelfHostedCompatDialect(dialect) || isSelfHostedCompatDialect(route)) {
+    return null
+  }
+  const setting = streamIdleSettingForRoute(route)
+  if (setting == "" || route == "local") {
+    return null
+  }
+  const pinned = pinnedMs("MERCURY_SILENT_AFTER_HEADERS_MS", SILENT_AFTER_HEADERS_FLOOR_MS)
+  if (pinned != null) {
+    return pinned
+  }
+  const scaled = (SILENT_AFTER_HEADERS_DEFAULT_MS * settingMs(patience.currentPatience().numbers, setting) * 2 + settingMs(patience.PATIENCE_NORMAL, setting)) / (2 * settingMs(patience.PATIENCE_NORMAL, setting))
+  return max(SILENT_AFTER_HEADERS_DEFAULT_MS, scaled)
+}
+
+function measuredPrefillMs(promptTokens: int, prefillTokensPerSecond: int | null): int | null {
+  if (promptTokens <= 0 || prefillTokensPerSecond == null || prefillTokensPerSecond <= 0) {
+    return null
+  }
+  return (promptTokens * 1000 + prefillTokensPerSecond - 1) / prefillTokensPerSecond
+}
+
+function silentAfterHeadersWindowMs(route: string | null, dialect: string | null, cold: bool, promptTokens: int, idleMs: int, prefillTokensPerSecond: int | null): int | null uses files, shell {
+  if (isSelfHostedCompatDialect(dialect) || isSelfHostedCompatDialect(route)) {
+    const prefill = measuredPrefillMs(promptTokens, prefillTokensPerSecond)
+    return prefill == null || pinnedStreamIdleTimeoutMs() != null ? null : idleMs + prefill
+  }
+  const base = silentAfterHeadersMsForRoute(route, dialect)
+  if (base == null) {
+    return null
+  }
+  const tokens = max(0, promptTokens)
+  const allowance = cold && pinnedMs("MERCURY_SILENT_AFTER_HEADERS_MS", SILENT_AFTER_HEADERS_FLOOR_MS) == null ? (tokens * COLD_INGEST_MS_PER_1K_TOKENS + 500) / 1000 : 0
+  const window = base + allowance
+  return window < idleMs ? window : null
 }

@@ -1,0 +1,54 @@
+const STREAM_IDLE_FLOOR_SECONDS = 1
+
+type PatienceMode = "normal" | "patient" | "custom"
+
+type PatienceNumbers = { streamIdleMs: int, quietStreamIdleMs: int, fallbackCeilingMs: int, recoveryBudgetMinutes: int }
+
+type Patience = { mode: PatienceMode, numbers: PatienceNumbers }
+
+const PATIENCE_NORMAL: PatienceNumbers = { streamIdleMs: 360000, quietStreamIdleMs: 900000, fallbackCeilingMs: 900000, recoveryBudgetMinutes: 20 }
+const PATIENCE_PATIENT: PatienceNumbers = { streamIdleMs: 720000, quietStreamIdleMs: 1800000, fallbackCeilingMs: 1800000, recoveryBudgetMinutes: 40 }
+
+function positiveMs(value: json.Value): int | null {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "int") {
+    return value > 0 ? value * 1000 : null
+  }
+  if (value.kind == "decimal") {
+    const seconds = parseFloat(value.literal)
+    return seconds > 0.0 ? Math.round(seconds * 1000.0) : null
+  }
+  return null
+}
+
+function patienceOf(setting: json.Value): Patience {
+  if (setting != null && setting.kind == "string" && setting == "patient") {
+    return { mode: "patient", numbers: PATIENCE_PATIENT }
+  }
+  if (setting == null || setting.kind != "map") {
+    return { mode: "normal", numbers: PATIENCE_NORMAL }
+  }
+  const idle = positiveMs(wirecore.at(setting, "streamIdleSeconds"))
+  const quiet = positiveMs(wirecore.at(setting, "quietStreamIdleSeconds"))
+  const ceiling = positiveMs(wirecore.at(setting, "fallbackCeilingSeconds"))
+  const budget = wirecore.at(setting, "recoveryBudgetMinutes")
+  return {
+    mode: "custom",
+    numbers: {
+      streamIdleMs: idle != null && idle >= STREAM_IDLE_FLOOR_SECONDS * 1000 ? idle : PATIENCE_NORMAL.streamIdleMs,
+      quietStreamIdleMs: quiet != null && quiet >= STREAM_IDLE_FLOOR_SECONDS * 1000 ? quiet : PATIENCE_NORMAL.quietStreamIdleMs,
+      fallbackCeilingMs: ceiling ?? PATIENCE_NORMAL.fallbackCeilingMs,
+      recoveryBudgetMinutes: budget != null && budget.kind == "int" && budget >= 0 ? budget : PATIENCE_NORMAL.recoveryBudgetMinutes
+    }
+  }
+}
+
+function currentPatience(): Patience uses files, shell {
+  return patienceOf(wirecore.at(settings.getInitialSettings(), "patience"))
+}
+
+function recoveryBudgetMinutesSetting(): int uses files, shell {
+  return currentPatience().numbers.recoveryBudgetMinutes
+}

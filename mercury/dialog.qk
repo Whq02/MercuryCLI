@@ -40,6 +40,7 @@ type Turn = {
   role: string,
   parts: Part[],
   id?: string,
+  model?: string,
   at?: int,
   usage?: Usage,
 }

@@ -5,24 +5,18 @@ type FoldBound = { firstByteMs: int, stallMs: int, lastAt: int, contentSeen: boo
 
 let bounds: Map<string, FoldBound> = new Map()
 
-function foldStallMsFor(route: string): int {
-  const idle = streamIdleBudget.streamIdleTimeoutMsForRoute(route) catch (e: streamIdleBudget.NotYet) {
-    return FOLD_STALL_MS
-  }
-  return max(FOLD_STALL_MS, idle)
+function foldStallMsFor(route: string): int uses files, shell {
+  return max(FOLD_STALL_MS, streamIdleBudget.streamIdleTimeoutMsForRoute(route, null))
 }
 
 function foldFirstByteAllowanceMs(estTokens: int): int {
   return FOLD_STALL_MS + (max(0, estTokens) * streamIdleBudget.COLD_INGEST_MS_PER_1K_TOKENS + 500) / 1000
 }
 
-function firstByteMsFor(route: string, estTokens: int): int {
+function firstByteMsFor(route: string, estTokens: int): int uses files, shell {
   const stallMs = foldStallMsFor(route)
   const allowance = max(stallMs, foldFirstByteAllowanceMs(estTokens))
-  const transport = streamIdleBudget.firstByteBudgetMs(false, estTokens, stallMs) catch (e: streamIdleBudget.NotYet) {
-    return allowance
-  }
-  return max(allowance, transport)
+  return max(allowance, streamIdleBudget.firstByteBudgetMs(false, estTokens, stallMs, null))
 }
 
 function heard(batch: dialog.Event[]): int {
@@ -35,7 +29,7 @@ function heard(batch: dialog.Event[]): int {
   return chars
 }
 
-door function armFoldBound(seat: string, route: string, estTokens: int, now: int) {
+door function armFoldBound(seat: string, route: string, estTokens: int, now: int) uses files, shell {
   bounds.set(seat, { firstByteMs: firstByteMsFor(route, estTokens), stallMs: foldStallMsFor(route), lastAt: now, contentSeen: false, timedOut: false, chars: 0 })
 }
 
