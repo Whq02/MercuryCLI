@@ -1462,3 +1462,13 @@ function sync(h: int, path: int): int {
   close(fd)
   return done
 }
+
+function unwatch(h: int) {
+  if (load(h + layout.ASKED) != 0) {
+    const cell = rt_heap.alloc(h, 8)
+    store(cell, 0x4003)
+    close(load(h + layout.ASKED) - 1)
+    store(h + layout.ASKED, 0)
+    syscall(SIGNAL_MASK, 1, cell, 0, 8, 0, 0)
+  }
+}
