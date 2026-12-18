@@ -233,7 +233,7 @@ function applyEvent(mut w: sessionShapes.World, h: int, p: int, method: string, 
       const entry: sessionShapes.Request = {
         id, frame: cdp.text(params, "frameId"), loader: cdp.text(params, "loaderId"), url: cdp.text(request, "url"), method: cdp.text(request, "method"),
         type: kind, navigation: id == cdp.text(params, "loaderId") && kind == "Document", status: 0, statusText: "", fromCache: false, contentType: null, done: false, failure: "",
-        base: 0, baseText: "", wantsExtra: false, extras: [], extraHops: 0
+        base: 0, baseText: "", wantsExtra: false, extras: [], extraHops: 0, postData: cdp.text(request, "postData")
       }
       const at = requestAt(w, h, p, id)
       if (at >= 0) {

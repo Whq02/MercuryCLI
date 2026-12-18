@@ -88,6 +88,9 @@ function imageResultBlock(out: opsSchema.Output, id: string): dialog.Part uses f
 }
 
 function serve(mut w: sessionShapes.World, body: string): string uses files, network, shell, clock, random, secrets {
+  if (paraphraseEngine.isParaphraseLetter(body)) {
+    return paraphraseEngine.serveParaphrase(w, body)
+  }
   const letter = json.parse<Letter>(body) catch {
     return browserCall.output("status", prompts.browserNoOp("?"), "failed")
   }

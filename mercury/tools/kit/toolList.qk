@@ -68,4 +68,6 @@ const TOOLS: tool.Tool[] = [
   ScheduleWakeupTool.TOOL,
   TransactionTool.TOOL,
   AskUserQuestionTool.TOOL,
+  paraphraseTools.PARAPHRASE_TOOL,
+  paraphraseTools.PARAPHRASE_STATUS_TOOL,
 ]
