@@ -1,0 +1,209 @@
+const LINE_ANCHOR_HEX = 4
+const NEIGHBORHOOD_CONTEXT_LINES = 2
+const NEIGHBORHOOD_ROW_CAP = 30
+const RELOCATION_SEARCH_RADIUS = 40
+const RELOCATION_CANDIDATE_CAP = 3
+
+type LineRef = { line: int, hash: string }
+
+type HashedLinesParse = { ok: bool, start: LineRef, end: LineRef, message: string }
+
+type LineRefCheck = { ok: bool, line: int, expectedHash: string, currentHash: string | null }
+
+function changeTransactionEnabled(): bool uses shell {
+  return !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_CHANGE_RECEIPTS"))
+}
+
+function lineAnchorsEnabled(): bool uses shell {
+  return changeTransactionEnabled() && !envUtils.isEnvDefinedFalsy(flagRegistry.flagEnv("MERCURY_LINE_ANCHORS"))
+}
+
+function mintLineHash(lineText: string): string {
+  return hash.sha256Hex(lineText).slice(0, LINE_ANCHOR_HEX)
+}
+
+function anchorDomainLines(content: string): string[] {
+  const normalized = snapshotAnchor.normalizeForAnchor(content)
+  if (normalized == "") {
+    return []
+  }
+  let lines = normalized.split("\n")
+  if (normalized.endsWith("\n")) {
+    lines.pop()
+  }
+  return lines
+}
+
+function formatLineAnchor(lineNumber: int, lineText: string): string {
+  return `${lineNumber}#${mintLineHash(lineText)}`
+}
+
+function addAnchoredLineNumbers(content: string, startLine: int): string {
+  if (content == "") {
+    return ""
+  }
+  const unmarked = startLine == 1 && content.startsWith("\u{feff}") ? content.slice(3) : content
+  let rows: string[] = []
+  let index = 0
+  for (const raw of unmarked.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    rows.push(`${startLine + index}#${mintLineHash(line)}\t${line}`)
+    index += 1
+  }
+  return rows.join("\n")
+}
+
+function parseLineRef(spelling: string): LineRef | null {
+  const mark = spelling.indexOf("#")
+  if (mark < 1) {
+    return null
+  }
+  const digits = spelling.slice(0, mark)
+  const tag = spelling.slice(mark + 1)
+  for (let i = 0; i < digits.length; i += 1) {
+    if (digits[i] < "0" || digits[i] > "9") {
+      return null
+    }
+  }
+  if (tag.length != LINE_ANCHOR_HEX || !snapshotAnchor.hexDigits(tag)) {
+    return null
+  }
+  const line = int(digits)
+  if (line == null || line < 1) {
+    return null
+  }
+  return { line, hash: tag }
+}
+
+function refused(message: string): HashedLinesParse {
+  return { ok: false, start: { line: 0, hash: "" }, end: { line: 0, hash: "" }, message }
+}
+
+function parseHashedLinesSpelling(spelling: string): HashedLinesParse | null {
+  const trimmed = spelling.trim()
+  if (!trimmed.includes("#")) {
+    return null
+  }
+  const parts = trimmed.split("-")
+  if (parts.length > 2) {
+    return refused(`'${spelling}' does not parse — a hash-qualified range is "N#hhhh-M#gggg" (one dash)`)
+  }
+  const start = parseLineRef(parts[0])
+  if (start == null) {
+    return refused(`'${spelling}' does not parse — a hash-qualified line is "N#hhhh" (${LINE_ANCHOR_HEX} lowercase hex from the anchored read)`)
+  }
+  if (parts.length == 1) {
+    return { ok: true, start, end: start, message: "" }
+  }
+  const end = parseLineRef(parts[1])
+  if (end == null) {
+    return refused(`'${spelling}' half-qualifies its range — carry BOTH endpoint anchors ("N#hhhh-M#gggg"), exactly as the anchored read presented them`)
+  }
+  if (end.line < start.line) {
+    return refused(`'${spelling}' ends before it starts`)
+  }
+  return { ok: true, start, end, message: "" }
+}
+
+function verifyLineRef(domainLines: string[], ref: LineRef): LineRefCheck {
+  if (ref.line < 1 || ref.line > domainLines.length) {
+    return { ok: false, line: ref.line, expectedHash: ref.hash, currentHash: null }
+  }
+  const current = mintLineHash(domainLines[ref.line - 1])
+  if (current != ref.hash) {
+    return { ok: false, line: ref.line, expectedHash: ref.hash, currentHash: current }
+  }
+  return { ok: true, line: ref.line, expectedHash: ref.hash, currentHash: current }
+}
+
+function neighborhoodRows(domainLines: string[], spanStart: int, spanEnd: int): string[] {
+  if (domainLines.length == 0) {
+    return []
+  }
+  const from = max(1, min(spanStart, spanEnd) - NEIGHBORHOOD_CONTEXT_LINES)
+  const to = min(domainLines.length, max(spanStart, spanEnd) + NEIGHBORHOOD_CONTEXT_LINES)
+  const row = (n: int): string => `${formatLineAnchor(n, domainLines[n - 1])}\t${domainLines[n - 1]}`
+  const total = to - from + 1
+  let rows: string[] = []
+  if (total <= NEIGHBORHOOD_ROW_CAP) {
+    for (let n = from; n <= to; n += 1) {
+      rows.push(row(n))
+    }
+    return rows
+  }
+  const head = (NEIGHBORHOOD_ROW_CAP - 1 + 1) / 2
+  const tail = NEIGHBORHOOD_ROW_CAP - 1 - head
+  for (let n = from; n < from + head; n += 1) {
+    rows.push(row(n))
+  }
+  rows.push(`… ${total - head - tail} more line(s) — re-read for the full window …`)
+  for (let n = to - tail + 1; n <= to; n += 1) {
+    rows.push(row(n))
+  }
+  return rows
+}
+
+function formatStaleLineAnchorRefusal(hunkIndex: int, spelling: string, failure: LineRefCheck, domainLines: string[]): string {
+  let out: string[] = []
+  if (failure.currentHash == null) {
+    out.push(`hunk ${hunkIndex}: stale line anchor — '${spelling}' addresses line ${failure.line}, but the file has ${domainLines.length} line(s).`)
+  } else {
+    out.push(`hunk ${hunkIndex}: stale line anchor — line ${failure.line} no longer carries #${failure.expectedHash} (current: ${failure.line}#${failure.currentHash}).`)
+  }
+  const candidates = findRelocationCandidates(domainLines, failure.expectedHash, failure.line)
+  if (candidates.length > 0) {
+    let moved: string[] = []
+    for (const n of candidates) {
+      moved.push(formatLineAnchor(n, domainLines[n - 1]))
+    }
+    out.push(`moved_to: ${moved.join("  ")}`)
+  }
+  if (domainLines.length > 0) {
+    const center = min(max(1, failure.line), domainLines.length)
+    const from = max(1, center - NEIGHBORHOOD_CONTEXT_LINES)
+    const to = min(domainLines.length, center + NEIGHBORHOOD_CONTEXT_LINES)
+    out.push(`current anchors (lines ${from}-${to}):`)
+    out.push(...neighborhoodRows(domainLines, center, center))
+  }
+  out.push("Re-aim at the anchors above (or re-read the file if the drift is wider).")
+  return out.join("\n")
+}
+
+type Region = { start: int, lineCount: int }
+
+function formatFreshAnchorBlocks(domainLines: string[], regions: Region[]): string {
+  if (domainLines.length == 0 || regions.length == 0) {
+    return ""
+  }
+  let out = ["fresh anchors:"]
+  for (const region of regions) {
+    if (region.lineCount == 0) {
+      const seamStart = max(1, min(region.start - 1, domainLines.length))
+      const seamEnd = min(domainLines.length, max(seamStart, region.start))
+      out.push(`lines ${seamStart}-${seamEnd} (around the removal) now:`)
+      out.push(...neighborhoodRows(domainLines, seamStart, seamEnd))
+    } else {
+      const end = min(domainLines.length, region.start + region.lineCount - 1)
+      out.push(`lines ${region.start}-${end} now:`)
+      out.push(...neighborhoodRows(domainLines, region.start, end))
+    }
+  }
+  return out.join("\n")
+}
+
+function findRelocationCandidates(domainLines: string[], expectedHash: string, aim: int): int[] {
+  const from = max(1, aim - RELOCATION_SEARCH_RADIUS)
+  const to = min(domainLines.length, aim + RELOCATION_SEARCH_RADIUS)
+  let hits: int[] = []
+  for (let n = from; n <= to; n += 1) {
+    if (mintLineHash(domainLines[n - 1]) == expectedHash) {
+      hits.push(n)
+    }
+  }
+  hits.sort((a, b) => {
+    const da = a > aim ? a - aim : aim - a
+    const db = b > aim ? b - aim : aim - b
+    return da != db ? da - db : a - b
+  })
+  return hits.slice(0, RELOCATION_CANDIDATE_CAP)
+}
