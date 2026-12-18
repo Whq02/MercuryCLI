@@ -277,6 +277,19 @@ function seatVerb(action: string, sessionId: string) uses files, shell, network,
   }
 }
 
+function setPermissionMode(sessionId: string, mode: permissionMode.PermissionMode) uses files, shell, network, clock, random, screen {
+  let frame: Map<string, json.Value> = new Map()
+  frame.set("op", sessionVerbs.daemonOp("sessionControl"))
+  frame.set("action", sessionVerbs.daemonAction("setPermissionMode"))
+  frame.set("sessionId", sessionId)
+  frame.set("by", `operator:${shell.self()}`)
+  frame.set("mode", mode)
+  const reply = controlCarrier.carrierRpc(frame, controlCarrier.RPC_TIMEOUT_MS)
+  if (!reply.ok) {
+    debugLog.logForDebugging(`[engine-connector] mode ${mode} for ${sessionId} not applied: ${controlCarrier.errorOr(reply, "no reply")}`, "debug")
+  }
+}
+
 function attach(sessionId: string, now: int) uses files, shell, network, clock, random, screen {
   if (!markAttached(sessionId, true, now)) {
     return

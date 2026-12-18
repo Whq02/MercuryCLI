@@ -102,6 +102,7 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
 
 function turn(target: route.Target, selector: string, allowed: bool, before: string, begun: string): string uses files, shell, screen, network, clock, random, secrets fails json.BadJson | json.Mismatch {
   const note: startTurn.Begin = json.parse(begun)
+  const modeNotice = attachmentDrain.modeNoticeParts()
   let request = briefed(selector, note.line)
   const past = transcriptsFold.recall(before)
   let session: chat.Session = { user: past.user, model: past.model, crew: crew.lead(target, selector, allowed), rules: operatorRules.block(past.rules), fold: makeRequest.recalled(past, note.turn) }
@@ -126,6 +127,9 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
     }
     for (const raw of ended) {
       parts.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw), meta: true, attachment: "queued_command" })
+    }
+    for (const part of modeNotice) {
+      parts.push(part.kind == "text" ? { ...part, meta: true, attachment: "queued_command" } : part)
     }
     request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request, "", note.line), ...started, ...note.parts], at: clock.now(), id: note.id })
     makeRequest.opened(session, request.history)

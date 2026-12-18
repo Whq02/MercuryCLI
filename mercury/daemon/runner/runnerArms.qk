@@ -125,6 +125,7 @@ function setMode(params: json.Value): json.Value uses files, shell, screen, netw
     fail refusal
   }
   permissionSetup.setPermissionModeWithGuards(permissionMode.permissionModeFromString(mode), "control-door")
+  runtimePosture.noteOperatorMode(mode)
   runnerPorts.chose(live.target, live.selector, live.effort, mode, mode == "sovereign" || mode == "dontAsk")
   return { kind: "map", map: { mode: str(mode) } }
 }

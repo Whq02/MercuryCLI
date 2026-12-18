@@ -154,6 +154,7 @@ function followShownMode() uses files, shell, clock, random, screen {
   const shown = chat.shownPermissionMode()
   if (shown != null && shown != permissionDoor.toolPermissionContext().mode) {
     permissionSetup.setPermissionModeWithGuards(shown, "carousel")
+    runtimePosture.noteOperatorMode(shown)
   }
 }
 

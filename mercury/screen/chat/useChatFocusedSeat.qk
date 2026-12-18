@@ -13,12 +13,20 @@ function mirroring(): int uses files, shell, network, clock, random, screen, sec
   let beatAt = 0
   let shown = -1
   let presented: string[] = []
+  let chosen = chat.shownPermissionMode()
   while (chat.alive()) {
     const id = focusedConnector.focusedSessionId()
     if (id == "") {
       return 0
     }
     const now = clock.now()
+    const wanted = chat.shownPermissionMode()
+    if (wanted != null && wanted != chosen) {
+      chosen = wanted
+      if (wanted != daemonConnector.permissionMode(id)) {
+        daemonConnector.setPermissionMode(id, wanted)
+      }
+    }
     if (now - beatAt >= projectionFeed.HEARTBEAT_MS) {
       beatAt = now
       daemonConnector.beat(id, now)

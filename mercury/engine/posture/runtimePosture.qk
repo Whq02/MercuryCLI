@@ -8,6 +8,7 @@ let bootPermissionMode = ""
 let bootRules: permissions.ToolPermissionContext | null = null
 let memo: string | null = null
 let memoed = false
+let standing = ""
 
 door function markSessionNonInteractive(kind: SessionKind, permissionMode: string) {
   nonInteractive = true
@@ -27,17 +28,20 @@ function markSessionPosture(kind: SessionKind) {
   markSessionBootRules(context)
 }
 
-door function markSessionPermissionMode(permissionMode: string): string | null {
-  if (permissionMode == "" || permissionMode == bootPermissionMode) {
+door function noteOperatorMode(mode: string) {
+  standing = mode
+}
+
+door function takeModeNotice(): string | null {
+  const mode = standing
+  standing = ""
+  if (mode == "" || mode == bootPermissionMode) {
     return null
   }
   const previous = bootPermissionMode
-  bootPermissionMode = permissionMode
-  if (!memoed) {
-    return null
-  }
-  const said = memo
-  return said != null && said.includes(prompts.MODE_LINE) ? prompts.permissionModeChangedReminder(permissionMode, previous) : null
+  bootPermissionMode = mode
+  const told = memo
+  return memoed && told != null && told.includes(prompts.MODE_LINE) ? prompts.permissionModeChangedReminder(mode, previous) : null
 }
 
 door function markSessionPermissionModeAtClaim(permissionMode: string) {
