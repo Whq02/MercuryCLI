@@ -15,9 +15,12 @@ function CreateResult(tok: mercuryTokens.Tokens, filePath: string, content: stri
       all.pop()
     }
     const shown = verbose ? all : all.slice(0, MAX_LINES_TO_RENDER)
-    for (const line of shown) {
-      for (const row of wrap.flowed(line == "" ? " " : line, max(1, width - 4))) {
-        body.push(row)
+    const digits = `${shown.length}`.length
+    const room = max(1, max(20, width + 2 - 6) - digits - 2)
+    for (let i = 0; i < shown.length; i += 1) {
+      const rows = wrap.flowed(shown[i] == "" ? " " : shown[i], room)
+      for (let k = 0; k < rows.length; k += 1) {
+        body.push(click.unselectable(ThemedText.dimColor(k == 0 ? `${glyphs.padStartTo(`${i + 1}`, digits)}  ` : glyphs.padTo("", digits + 2))) + rows[k])
       }
     }
     const hiddenLines = max(0, lines - MAX_LINES_TO_RENDER)

@@ -298,10 +298,10 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           } else if (part.text.trim() != "") {
             w.rows.push({ kind: "prompt", at: turn.at, text: part.text })
           }
-        } else if (part.kind == "result" && !part.failed) {
+        } else if (part.kind == "result") {
           const call = calls.get(part.id)
-          if (call != null && call.kind == "call" && (call.name == "write" || call.name == "replace")) {
-            turnReceipt.countEdit(tally, call)
+          if (call != null) {
+            turnReceipt.countResult(tally, call, part)
           }
         }
       }
@@ -324,17 +324,14 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           }
         } else if (part.kind == "call") {
           calls.set(part.id, part)
-          turnReceipt.countToolUse(tally, part.name)
+          turnReceipt.countToolUse(tally, part.id, part.name)
           const result = results.get(part.id)
           if (verbose || board == null || !launching(part.name, result)) {
             w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id), started: streamToScreen.since(live, part.id), withheld: false })
             w.work = w.rows.length - 1
           }
-          if (part.name == "launch" && result != null && result.kind == "result") {
-            turnReceipt.countDelegatedResult(tally, part.name, result.failed)
-            if (board != null && !result.failed) {
-              enlisted(w, part.text, resultAt.get(part.id) ?? turn.at)
-            }
+          if (part.name == "launch" && result != null && result.kind == "result" && board != null && !result.failed) {
+            enlisted(w, part.text, resultAt.get(part.id) ?? turn.at)
           }
         }
       }
@@ -521,6 +518,7 @@ function isTurnBoundary(turn: dialog.Turn): bool {
 }
 
 function settle(mut w: Walk, mut tally: turnReceipt.TurnReceiptCounts) {
+  turnReceipt.settleTally(tally)
   let delta: int | null = null
   if (w.turnPrompt >= 0) {
     if (!(w.baselineUnknown && w.previousPrompt < 0)) {
