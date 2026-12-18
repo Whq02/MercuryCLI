@@ -247,7 +247,7 @@ function spelled(t: schema.Tree, id: int): string {
 function entry(mut t: schema.Tree): int {
   const label = syntax.text(t)
   const quoted = syntax.kind(t) == tokenkind.STRING
-  const at = quoted ? syntax.take(t) : syntax.name(t)
+  const at = quoted ? syntax.take(t) : (t.tokens[t.cursor + 1] & 16777215) == lex.COLON ? syntax.field(t) : syntax.name(t)
   if (quoted) {
     syntax.want(t, lex.COLON)
   }

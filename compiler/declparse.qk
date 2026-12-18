@@ -122,7 +122,7 @@ function fields(mut t: schema.Tree, params: bool): int {
     } else if (params && (syntax.sees(t, lex.LB) || syntax.sees(t, lex.LC))) {
       diag.bad(t, t.cursor, `take one named parameter and take it apart in the body, as in const ${syntax.sees(t, lex.LB) ? "[a, b]" : "{ x, y }"} = p`)
     }
-    const at = syntax.name(t)
+    const at = params ? syntax.name(t) : syntax.kind(t) == tokenkind.STRING && syntax.plain(syntax.text(t)) ? syntax.take(t) : syntax.field(t)
     const absent = !params && syntax.eat(t, lex.QUESTION)
     if (params && syntax.sees(t, lex.QUESTION)) {
       const mark = t.cursor
