@@ -45,6 +45,93 @@ function unknown(to: string): string {
   return prompts.resumeNoneNamed(to, running.join(", "), finished.join(", "))
 }
 
+function launchedId(part: dialog.Part): string {
+  if (part.kind != "result") {
+    return ""
+  }
+  const shaped = part.toolUseResult
+  const told = shaped == null ? "" : wirecore.text(shaped, "agentId")
+  if (told != "") {
+    return told
+  }
+  const at = part.text.indexOf("mercury://agent/")
+  if (at < 0) {
+    return ""
+  }
+  let id = ""
+  for (const c of part.text.slice(at + 16)) {
+    if (!((c >= "a" && c <= "z") || (c >= "0" && c <= "9") || (c >= "A" && c <= "Z") || c == "-" || c == "_")) {
+      break
+    }
+    id += c
+  }
+  return id
+}
+
+function restored(to: string, allowed: bool): string | null uses files, shell, screen, network, clock, random, secrets {
+  const record = crew.attached()
+  if (record == "") {
+    return null
+  }
+  let calls: Map<string, json.Value> = new Map()
+  let name = ""
+  let agentId = ""
+  let input: json.Value = null
+  for (const turn of transcriptReader.history(record)) {
+    for (const part of turn.parts) {
+      if (part.kind == "call" && part.name == CrewmateTool.TOOL.name) {
+        calls.set(part.id, wirecore.parse(part.text))
+      }
+      if (part.kind != "result") {
+        continue
+      }
+      const asked = calls.get(part.id)
+      const id = launchedId(part)
+      if (asked == null || id == "") {
+        continue
+      }
+      const given = wirecore.text(asked, "name")
+      const launchedAs = given != "" ? given : crew.brief(wirecore.text(asked, "description"))
+      if (launchedAs == to || id == to || launchedAs.toLowerCase() == to.toLowerCase()) {
+        name = launchedAs
+        agentId = id
+        input = asked
+      }
+    }
+  }
+  if (name == "") {
+    return null
+  }
+  const turns = crewmateTranscriptReader.readCrewmateTranscriptFile(crewmateTranscriptReader.crewmateTranscriptFileIn(record, name))
+  if (turns.length == 0) {
+    return null
+  }
+  const model = wirecore.text(input, "model")
+  const effort = wirecore.text(input, "effort")
+  const on = callModelRouter.open(model != "" ? model : crew.leadSelector(), effort) catch (e: callModelRouter.Refused) {
+    return null
+  }
+  let report = ""
+  for (const turn of turns) {
+    if (turn.role == "assistant") {
+      const said = turn.parts.filter(part => part.kind == "text").map(part => part.text).join("")
+      if (said != "") {
+        report = said
+      }
+    }
+  }
+  const kind = wirecore.text(input, "agent_type")
+  crew.admit({
+    id: agentId, name, description: crew.brief(wirecore.text(input, "description")), agentType: kind, outputSchema: "", schemaMode: wirecore.text(input, "schema_mode"), worktreePath: "", worktreeBranch: "", gitRoot: "",
+    background: true, toolUseId: "", began: clock.now(), turnBegan: 0, team: wirecore.text(input, "team"), captain: false, foreground: false, status: "completed", stopReason: ""
+  })
+  crew.keep(name, on, effort, allowed, turns)
+  crew.settled(agentId, { status: "completed", report, error: "", tokens: 0, toolUses: 0, durationMs: 0, lastCalls: [], envelope: "", envelopeWhole: "", structuredBlock: "", statusWord: "", stopReason: "" })
+  chat.talked(name, turns)
+  chat.crewed(crew.enrol(name, crew.brief(engineModel.renderModelName(on.selector)), on.label, on.selector, crew.brief(wirecore.text(input, "description")), crew.brief(wirecore.text(input, "prompt")), clock.now()))
+  return name
+}
+
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
   const input = json.parse<Input>(json.stringify(given)) catch {
     fail tools.Refused { why: prompts.FIELDS }
@@ -66,7 +153,8 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
   if (to.toLowerCase() == boardStore.LEAD) {
     return answer(use, false, prompts.RESUME_MAIN)
   }
-  const name = crew.addressed(to)
+  const known = crew.addressed(to)
+  const name = crew.agentNamed(known) != null ? known : restored(to, use.allowed) ?? known
   const agent = crew.agentNamed(name)
   if (agent == null) {
     return answer(use, false, unknown(to))
