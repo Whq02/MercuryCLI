@@ -1,0 +1,87 @@
+type ScratchLease = {
+  leaseId: string,
+  owner: { kind: "session" | "agent" | "task", id: string },
+  root: string,
+  createdAt: int,
+  lastUsedAt: int,
+  cleanupPolicy: "on-complete" | "preserve",
+  recovery: string
+}
+
+type RegistryFile = { v: int, leases: ScratchLease[] }
+
+type ScratchLeftover = { lease: ScratchLease, sizeBytes: int }
+
+const SCRATCH_LEASE_REGISTRY_VERSION = 1
+
+function registryPath(): string uses files, shell {
+  return paths.join(filesPath.style(), filesystem.getProjectTempDir(), "scratch-leases.json")
+}
+
+function refuse(message: string) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(message, "error")
+  throw new Error(message)
+}
+
+function loadRegistry(): ScratchLease[] uses files, shell, clock, random, screen {
+  const path = registryPath()
+  let raw = ""
+  try {
+    raw = files.read(path)
+  } catch (e: files.NotFound) {
+    return []
+  } catch (e: files.Denied) {
+    refuse(`scratch lease registry ${path} could not be read: ${e}`)
+  }
+  let parsed: RegistryFile = { v: 0, leases: [] }
+  try {
+    parsed = json.parse<RegistryFile>(raw)
+  } catch (e: json.BadJson) {
+    refuse(`scratch lease registry ${path} could not be read: it is not valid JSON`)
+  } catch (e: json.Mismatch) {
+    refuse(`scratch lease registry ${path} could not be read: invalid registry shape`)
+  }
+  if (parsed.v != SCRATCH_LEASE_REGISTRY_VERSION) {
+    refuse(`scratch lease registry ${path} could not be read: invalid registry shape`)
+  }
+  return parsed.leases
+}
+
+function dirSizeBytes(root: string): int uses files {
+  const budget = 20000
+  let total = 0
+  let visited = 0
+  let stack = [root]
+  while (stack.length > 0 && visited < budget) {
+    const dir = stack.pop() ?? ""
+    const entries = files.list(dir) catch {
+      continue
+    }
+    for (const e of entries) {
+      if (visited >= budget) {
+        break
+      }
+      visited += 1
+      const p = paths.join(filesPath.style(), dir, e.name)
+      const st = files.stat(p) catch {
+        continue
+      }
+      if (st.kind == "folder") {
+        stack.push(p)
+      } else {
+        total += st.size
+      }
+    }
+  }
+  return total
+}
+
+function listScratchLeftovers(): ScratchLeftover[] uses files, shell, clock, random, screen {
+  let out: ScratchLeftover[] = []
+  for (const lease of loadRegistry()) {
+    if (fsOperations.exists(lease.root)) {
+      out.push({ lease, sizeBytes: dirSizeBytes(lease.root) })
+    }
+  }
+  return out
+}

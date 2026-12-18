@@ -404,3 +404,5 @@ src/platform/update-channel/payloadDigest.ts -> not needed: a release of ours is
 src/platform/update-channel/provenanceNotice.ts -> not needed: its once-a-version notice reads today's payload manifest verdict at boot, and the managed install of ours keeps its verdict in the install health rows
 src/platform/substrate/sourceState.ts -> mercury/platform/substrate/sourceState.qk (a read failure is classified from its error code and words, which the caller hands over)
 src/platform/substrate/splashHandover.ts -> not needed: the splash's receipt (splash-action.json, its truecolor answer and its door) is the splash process's, and no splash runs before the binary; the face doors a sessions board or a sign-in card opens are those screens' own landings (screen/routes/SurfaceRouter.qk)
+src/platform/files/scratchLeases.ts -> mercury/platform/files/scratchLeases.qk
+src/platform/files/hexTokenFile.ts -> not needed: its only readers were bridges to apps that are not part of this port
