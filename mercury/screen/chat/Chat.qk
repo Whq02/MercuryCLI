@@ -333,6 +333,7 @@ function looking(): int uses files, shell, screen, network, clock, random, secre
     if (agentWatch.changedFor("screen") && agentsCommand.refreshed()) {
       chat.repaint(clock.now())
     }
+    obligationsBridge.publishObligationsAttention(clock.now())
     const order = chat.ordered()
     if (order != "") {
       crew.obey(order)

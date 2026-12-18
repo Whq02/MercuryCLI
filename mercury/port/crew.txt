@@ -94,3 +94,8 @@ src/crew/crewmates/capabilities.ts -> mercury/crew/crewmates/crewCapabilities.qk
 src/crew/crewmates/activity.ts -> mercury/crew/crewmates/activity.qk (the classifiers are one ordered list in classifiers(): a new one, the board control's, is a line there; a reader asks activityFeedVersion instead of subscribing)
 src/crew/crewmates/seatBridge.ts -> mercury/crew/crewmates/seatBridge.qk (a transport is a record of functions; what it hears it hands in by seatEvent, seatLifecycle, seatSessionIdentity, seatTurnSettled and postAsk, where today's gave it listeners; a reader asks externalSeatAsksVersion instead of subscribing)
 src/crew/crewmates/dispatch.ts -> mercury/crew/crewmates/dispatch.qk (a second dispatch of an id in flight waits for the first and reads its receipt)
+src/crew/crewmates/inbox.ts -> mercury/crew/crewmates/inbox.qk
+src/crew/crewmates/obligationsBridge.ts -> mercury/crew/crewmates/obligationsBridge.qk (it publishes its facts to the attention store when the obligations file has changed, asked once a second from the chat's loop, where today's registered a gatherer)
+src/crew/crewmates/crewAccountChange.ts -> mercury/crew/crewmates/crewAccountChange.qk (a counter a waiting resume reads, where today's kept listeners; the resume note is engine/tasks/local-agent/crewmatePause's, which is not ported)
+src/crew/crewmates/mailbox.ts -> not needed: today's makes one mailbox in a provider and nothing reads it
+src/crew/crewmates/crewmateRecord.ts -> mercury/crew.qk (folded: writeSeatMeta writes the model and effort the seat holds, which a change from the crew view sets on the seat itself, so no second copy is reconciled)

@@ -1,0 +1,57 @@
+const INBOX_BUCKET_ORDER = ["needs-you", "stalled", "ready-to-review", "working", "completed"]
+const NEVER = 9007199254740991
+
+type InboxBucket = "needs-you" | "stalled" | "ready-to-review" | "working" | "completed"
+
+type InboxRowV1 = { conversationId: string, bucket: InboxBucket, title: string, kind: conversations.ConversationKind, unreadCount: int, resumeSeq: int | null, unresolvedSinceMs: int | null, priority?: int, updatedAt: int }
+
+function deriveInboxRow(conversation: conversations.ConversationV1, cursorSeq: int): InboxRowV1 {
+  const unresolved = conversation.events.filter(e => e.requiresResolution == true && e.resolvedAtMs == null)
+  const hasCompletion = conversation.events.some(e => e.kind == "completion")
+  const bucket: InboxBucket = unresolved.some(e => e.kind == "question" || e.kind == "decision") ? "needs-you" : unresolved.some(e => e.kind == "failure") ? "stalled" : unresolved.some(e => e.kind == "review-request") ? "ready-to-review" : hasCompletion && unresolved.length == 0 ? "completed" : "working"
+  let oldestUnresolved: conversations.ConversationEventV1 | null = null
+  for (const e of unresolved) {
+    if (oldestUnresolved == null || e.seq < oldestUnresolved.seq) {
+      oldestUnresolved = e
+    }
+  }
+  let oldestUnread: conversations.ConversationEventV1 | null = null
+  for (const e of conversation.events) {
+    if (e.seq > cursorSeq && (oldestUnread == null || e.seq < oldestUnread.seq)) {
+      oldestUnread = e
+    }
+  }
+  const resumeSeq: int | null = oldestUnresolved != null && oldestUnread != null ? min(oldestUnresolved.seq, oldestUnread.seq) : oldestUnresolved != null ? oldestUnresolved.seq : oldestUnread != null ? oldestUnread.seq : null
+  let row: InboxRowV1 = { conversationId: conversation.conversationId, bucket, title: conversation.title, kind: conversation.kind, unreadCount: max(0, conversation.lastEventSeq - cursorSeq), resumeSeq, unresolvedSinceMs: oldestUnresolved == null ? null : oldestUnresolved.atMs, updatedAt: conversation.updatedAt }
+  const priority = conversation.priority
+  if (priority != null) {
+    row.priority = priority
+  }
+  return row
+}
+
+function compareInboxRows(a: InboxRowV1, b: InboxRowV1): int {
+  const ba = INBOX_BUCKET_ORDER.indexOf(a.bucket)
+  const bb = INBOX_BUCKET_ORDER.indexOf(b.bucket)
+  if (ba != bb) {
+    return ba - bb
+  }
+  const pa = a.priority ?? 0
+  const pb = b.priority ?? 0
+  if (pa != pb) {
+    return pb - pa
+  }
+  const ua = a.unresolvedSinceMs ?? NEVER
+  const ub = b.unresolvedSinceMs ?? NEVER
+  if (ua != ub) {
+    return ua < ub ? -1 : 1
+  }
+  if (a.updatedAt != b.updatedAt) {
+    return b.updatedAt - a.updatedAt
+  }
+  return a.conversationId < b.conversationId ? -1 : a.conversationId > b.conversationId ? 1 : 0
+}
+
+function deriveInbox(all: conversations.ConversationV1[], cursors: Map<string, int>, relevant: ((c: conversations.ConversationV1) => bool) | null): InboxRowV1[] {
+  return all.filter(c => relevant == null || relevant(c)).map(c => deriveInboxRow(c, cursors.get(c.conversationId) ?? 0)).sorted(compareInboxRows)
+}
