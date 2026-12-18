@@ -9,7 +9,8 @@ const INDEX = 100
 type Asked = { act: chat.Act, released: bool }
 
 function run(target: route.Target, selector: string, allowCommands: bool, record: string, setting: string, first: string): int uses files, shell, screen, network, clock, random, secrets, memory {
-  const opened = conversationRecovery.open(target, selector, allowCommands, record, setting)
+  const hosted = focusedConnector.hasFocusedSession()
+  const opened = hosted ? joinedRecord(record, setting) : conversationRecovery.open(target, selector, allowCommands, record, setting)
   if (opened == null) {
     return 70
   }
@@ -22,7 +23,6 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   }
   runCoordinator.foldResumedRunForBoot(resolveOwner.processMainOwner())
   resumeHydration.hydrateResumedRun(record, transcriptReader.past(record).history)
-  const hosted = focusedConnector.hasFocusedSession()
   if (!hosted) {
     sessionStart.runSessionStartHooks(transcriptReader.past(record).history.length > 0 ? "resumed" : "new", processState.getSessionId(), selector)
   }
@@ -52,6 +52,11 @@ function run(target: route.Target, selector: string, allowCommands: bool, record
   useChatSession.left(record, chatting.kept.status)
   sessionStart.runSessionEndHooks("quit", processState.getSessionId())
   return status
+}
+
+function joinedRecord(record: string, setting: string): transcriptsWriter.Kept | null uses files, shell, screen, clock, random {
+  const found = transcriptReader.read(record)
+  return found == null ? null : { record, setting, status: found.status, last: found.last, effort: "" }
 }
 
 function lined(allowCommands: bool, mut chatting: chat.Chatting): int uses files, shell, screen, network, clock, random, secrets, memory {
