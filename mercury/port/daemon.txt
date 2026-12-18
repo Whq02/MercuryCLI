@@ -131,3 +131,4 @@ src/daemon/switchboard/bornSession.ts -> mercury/daemon/switchboard/bornSession.
 src/daemon/switchboard/harnessGround.ts -> mercury/daemon/switchboard/harnessGround.qk (the caches today's clears that ours keeps: settings, instruction files, request context; the rest hold none here)
 src/daemon/process-sweep/processSweep.ts -> mercury/daemon/process-sweep/processSweep.qk (parseProcessStartToken and tokenBinding; the Mercury process census waits for its readers)
 src/daemon/runner/resumeHydration.ts -> mercury/daemon/runner/resumeHydration.qk (the background tasks' reconcile, run when a chat opens once its session is joined, with no restart reason since no runner restarts here; the run's resume is runCoordinator.foldResumedRunForBoot; boot recovery, standing asks, the restart carry, background crewmate launches and paused crewmates wait for their files)
+src/daemon/runner/mcpArms.ts -> mercury/daemon/runner/mcpArms.qk

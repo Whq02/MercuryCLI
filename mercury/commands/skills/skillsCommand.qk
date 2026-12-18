@@ -19,6 +19,6 @@ function obey(order: string): processSlashCommand.Answer uses files, shell, netw
     return "done"
   }
   const receipt = dials.setKit(session, { kind: "map", map: { skills: { kind: "list", list: [edit] } } })
-  chat.skillsNoted(SessionSkillsDial.kitDialLine(receipt, `Skill "${wirecore.text(edit, "name")}" ${wirecore.text(edit, "state")}`))
+  chat.skillsNoted(mcpRoute.kitDialLine(receipt, `Skill "${wirecore.text(edit, "name")}" ${wirecore.text(edit, "state")}`))
   return "done"
 }

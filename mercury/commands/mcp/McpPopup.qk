@@ -1,0 +1,505 @@
+const VIEW = "mcp"
+const ORDER = "mcp:"
+const CLOSE = "mcp:close"
+const WIDTH = 78
+const MCP_POPUP_HINT = "\u{2191}\u{2193} move \u{b7} \u{21b5} act \u{b7} / filter \u{b7} esc or click outside closes"
+const MCP_TOOLS_HINT = "\u{2191}\u{2193} move \u{b7} \u{21b5} detail \u{b7} / filter \u{b7} esc back to servers"
+const MCP_DETAIL_HINT = "\u{2191}\u{2193} scroll \u{b7} pgup/pgdn page \u{b7} esc back to tools"
+const SCHEMA_DEPTH_SHOWN = 8
+const MCP_POPUP_CHROME_ROWS = 9
+const MCP_POPUP_UNFOLD_ROWS = 3
+const MCP_DETAIL_CHROME_ROWS = 6
+const MCP_TOOLS_ROWS = 26
+const ADDED_JUST_NOW_MS = 60000
+
+type SchemaPropertyLine = { indent: string, name: string, required: bool, type: string, description: string }
+
+type Row = { server: connectorTypes.McpRosterEntryV1, action: string }
+
+type ToolView = { server: string, tools: connectorTypes.McpToolEntryV1[], omitted: int, reason: string | null, tool: connectorTypes.McpToolEntryV1 | null }
+
+type Held = {
+  token: int,
+  session: string,
+  organ: bool,
+  cursor: int,
+  filter: string,
+  filterFocus: bool,
+  expanded: string,
+  busy: string,
+  listing: string,
+  signingIn: string,
+  message: string,
+  view: ToolView | null,
+  toolCursor: int,
+  toolFilter: string,
+  toolFilterFocus: bool,
+  detailScroll: int
+}
+
+let held: Held | null = null
+
+door function keep(next: Held | null) {
+  held = next
+}
+
+door function kept(): Held | null {
+  return held
+}
+
+function opened(token: int, session: string, organ: bool): Held {
+  return { token, session, organ, cursor: 0, filter: "", filterFocus: false, expanded: "", busy: "", listing: "", signingIn: "", message: "", view: null, toolCursor: 0, toolFilter: "", toolFilterFocus: false, detailScroll: 0 }
+}
+
+function mcpPopupShapeFor(serverCount: int): commandPopup.CommandPopupShape {
+  return { view: VIEW, cap: WIDTH, reserve: 2, least: 24, rows: MCP_POPUP_CHROME_ROWS + max(1, serverCount) + MCP_POPUP_UNFOLD_ROWS }
+}
+
+function loadingWords(loading: string): string {
+  if (loading == "deferred") {
+    return "deferred \u{b7} schema loads on demand"
+  }
+  return loading == "listed" ? "always loaded" : "held \u{b7} joins the tool list at the next compaction or /clear"
+}
+
+function inert(text: string): string {
+  return strings.stripTerminalControls(text)
+}
+
+function inertLine(text: string): string {
+  return strings.collapseWhitespace(strings.stripTerminalControls(text)).trim()
+}
+
+function kilobytes(bytes: int): string {
+  return `${prompts.grouped(max(1, (bytes + 512) / 1024))} KB`
+}
+
+function spoken(value: json.Value): string {
+  return value != null && value.kind == "string" ? value.string : json.stringify(value)
+}
+
+function collectSchemaProperties(node: json.Value, prefix: string, depth: int): SchemaPropertyLine[] {
+  const fields = wirecore.at(node, "properties")
+  let out: SchemaPropertyLine[] = []
+  if (fields == null || fields.kind != "map") {
+    return out
+  }
+  let required: string[] = []
+  const named = wirecore.at(node, "required")
+  if (named != null && named.kind == "list") {
+    for (const name of named.list) {
+      if (name != null && name.kind == "string") {
+        required.push(name.string)
+      }
+    }
+  }
+  for (const [name, entry] of fields.map) {
+    const prop: json.Value = entry != null && entry.kind == "map" ? entry : null
+    const key = prefix != "" ? `${prefix}.${name}` : name
+    const kind = wirecore.at(prop, "type")
+    const items = wirecore.at(prop, "items")
+    const itemsType = wirecore.at(items, "type")
+    const choices = wirecore.at(prop, "enum")
+    const own = wirecore.at(prop, "properties")
+    let typeLabel = "unknown"
+    if (kind != null && kind.kind == "list") {
+      typeLabel = kind.list.map(spoken).join(" | ")
+    } else if (kind != null && kind.kind == "string" && kind.string == "array" && itemsType != null && itemsType.kind == "string") {
+      typeLabel = `${itemsType.string}[]`
+    } else if (kind != null && kind.kind == "string") {
+      typeLabel = kind.string
+    } else if (choices != null && choices.kind == "list") {
+      typeLabel = `enum(${choices.list.map(spoken).join(" | ")})`
+    } else if (own != null) {
+      typeLabel = "object"
+    }
+    out.push({ indent: repeat("  ", depth + 1).join(""), name, required: required.includes(name), type: typeLabel, description: wirecore.text(prop, "description") })
+    const nested: json.Value = own != null ? prop : wirecore.at(items, "properties") != null ? items : null
+    if (nested != null && depth + 1 >= SCHEMA_DEPTH_SHOWN) {
+      out.push({ indent: repeat("  ", depth + 2).join(""), name: "\u{2026}", required: false, type: "deeper fields not shown", description: "" })
+    } else if (nested != null) {
+      for (const line of collectSchemaProperties(nested, own != null ? key : `${key}[]`, depth + 1)) {
+        out.push(line)
+      }
+    }
+  }
+  return out
+}
+
+function prose(text: string, width: int, ink: int): string[] {
+  return wrapPlain.wrapPlain(text, width).map(line => color.paint(line == "" ? " " : line, ink))
+}
+
+function mcpToolDetailLines(tool: connectorTypes.McpToolEntryV1, width: int, t: mercuryTokens.Tokens): string[] {
+  const described = inert(tool.description).trim()
+  let lines = prose(described != "" ? described : "No description.", width, t.textPrimary)
+  if (tool.descriptionCut == true) {
+    for (const line of prose(`(the description is cut at ${prompts.grouped(toolsAnswer.MCP_TOOL_DESCRIPTION_CHARS)} characters)`, width, t.textMuted)) {
+      lines.push(line)
+    }
+  }
+  const withheld = tool.schemaWithheldBytes
+  if (withheld != null) {
+    lines.push(" ")
+    for (const line of prose(`The input schema (${kilobytes(withheld)}) did not fit this view's ${kilobytes(toolsAnswer.MCP_TOOLS_ANSWER_BYTES)} read of the server, so its parameters are not listed here.`, width, t.warning)) {
+      lines.push(line)
+    }
+    return lines
+  }
+  const props = collectSchemaProperties({ kind: "map", map: tool.inputSchema }, "", 0)
+  if (props.length == 0) {
+    return lines
+  }
+  lines.push(" ")
+  lines.push(color.paint("Parameters", t.textMuted))
+  for (const prop of props) {
+    const described = prop.description != "" ? color.paint(` \u{2014} ${inertLine(prop.description)}`, t.textMuted) : ""
+    lines.push(color.paint(prop.indent, t.textMuted) + color.bold(inertLine(prop.name), t.textPrimary) + (prop.required ? color.paint("*", t.warning) : "") + color.paint(` ${inertLine(prop.type)}`, t.textMuted) + described)
+  }
+  return lines
+}
+
+function mcpToolsFailureWords(server: string, detail: string): string {
+  const low = detail.toLowerCase()
+  if (low.includes("older") || low.includes("too old")) {
+    return "This Mercury background process is too old to list tools. Update Mercury. Run /restart, then open /mcp again."
+  }
+  if (low.includes("not connected")) {
+    return `The MCP server '${inertLine(server)}' is not connected. Reconnect it from the servers list, then open tools again.`
+  }
+  if (low.includes("no chat is open")) {
+    return "No chat is open. Choose New Session from the boot menu, then open /mcp."
+  }
+  const text = inert(detail).trim()
+  if (text == "") {
+    return "The tool list is unavailable. Return to the servers list and reconnect."
+  }
+  const last = text.slice(text.length - 1)
+  return text.slice(0, 1).toUpperCase() + text.slice(1) + (last == "." || last == "!" || last == "?" ? "" : ".")
+}
+
+function mcpServerState(server: connectorTypes.McpRosterEntryV1): string {
+  if (server.signingIn == true) {
+    return "signing in\u{2026} (browser)"
+  }
+  if (server.type == "needs-auth") {
+    return "needs sign-in"
+  }
+  if (server.type == "disabled") {
+    return "off"
+  }
+  if (server.type == "failed") {
+    return `failed: ${server.error ?? "connection failed"}`
+  }
+  return server.type == "pending" ? "connecting\u{2026}" : server.type
+}
+
+function stateOf(h: Held, server: connectorTypes.McpRosterEntryV1): string {
+  if (server.signingIn == true || h.signingIn == server.name) {
+    return "signing in\u{2026} (browser)"
+  }
+  if (h.listing == server.name) {
+    return "listing tools\u{2026}"
+  }
+  return h.busy == server.name ? "connecting\u{2026}" : mcpServerState(server)
+}
+
+function rowsOf(h: Held, servers: connectorTypes.McpRosterEntryV1[]): Row[] {
+  const needle = h.filter.toLowerCase()
+  let rows: Row[] = []
+  for (const server of servers) {
+    if (!server.name.toLowerCase().includes(needle)) {
+      continue
+    }
+    rows.push({ server, action: "" })
+    if (h.expanded == server.name) {
+      if (server.type == "connected") {
+        rows.push({ server, action: "tools" })
+      }
+      if (!(h.organ && server.name == membership.MERCURY_ORGAN_NAME)) {
+        rows.push({ server, action: server.type == "disabled" ? "enable" : "disable" })
+      }
+      rows.push({ server, action: "reconnect" })
+    }
+  }
+  return rows
+}
+
+function filteredTools(view: ToolView, filter: string): connectorTypes.McpToolEntryV1[] {
+  const needle = filter.toLowerCase()
+  return view.tools.filter(tool => inertLine(tool.name).toLowerCase().includes(needle) || inertLine(tool.description).toLowerCase().includes(needle))
+}
+
+function listRow(label: string, selected: bool, inner: int, t: mercuryTokens.Tokens): string {
+  const text = color.paint((selected ? "\u{203a} " : "  ") + menuFold.cutToWidth(label, max(1, inner - 2)), selected ? t.accent : t.textPrimary)
+  return InteractiveRow.InteractiveRow([text], inner, InteractiveRow.row(selected, false), "", t)[0]
+}
+
+function moreLine(win: paneWindow.PaneWindow, t: mercuryTokens.Tokens): string {
+  return color.paint([win.above > 0 ? `\u{2191} ${win.above} more` : "", win.below > 0 ? `\u{2193} ${win.below} more` : ""].filter(part => part != "").join(" \u{b7} "), t.textMuted)
+}
+
+function stacked(top: string[], bottom: string[], interior: int): string[] {
+  let lines = top.slice(0, max(0, interior - bottom.length))
+  while (lines.length + bottom.length < interior) {
+    lines.push("")
+  }
+  for (const line of bottom) {
+    lines.push(line)
+  }
+  return lines
+}
+
+function spanOf(total: int, rows: int): int {
+  return total > rows ? max(1, rows - 1) : rows
+}
+
+function detailView(view: ToolView, tool: connectorTypes.McpToolEntryV1, h: Held, inner: int, height: int, plain: bool, t: mercuryTokens.Tokens): string[] {
+  const detailLines = mcpToolDetailLines(tool, inner, t)
+  const span = spanOf(detailLines.length, max(1, height - MCP_DETAIL_CHROME_ROWS))
+  const win = paneWindow.scrolledWindow(detailLines.length, h.detailScroll, span)
+  let top = [
+    widgetsComponents.ProductLockup(VIEW, `${inertLine(view.server)} \u{b7} ${inertLine(tool.name)}`, " \u{b7} ", plain, t),
+    color.paint(wrap.clip(`${inertLine(tool.registeredAs)} \u{b7} ${loadingWords(tool.loading)}`, inner, "\u{2026}"), t.textMuted),
+    ""
+  ]
+  for (const line of detailLines.slice(win.start, win.end)) {
+    top.push(wrap.clip(line, inner, "\u{2026}"))
+  }
+  if (detailLines.length > span) {
+    top.push(moreLine(win, t))
+  }
+  return stacked(top, [color.paint(menuFold.cutToWidth(MCP_DETAIL_HINT, inner), t.textMuted)], height - 2)
+}
+
+function toolsView(view: ToolView, h: Held, inner: int, height: int, plain: bool, t: mercuryTokens.Tokens): string[] {
+  const filtered = filteredTools(view, h.toolFilter)
+  const at = min(h.toolCursor, max(0, filtered.length - 1))
+  const rows = max(1, height - MCP_POPUP_CHROME_ROWS)
+  const win = paneWindow.paneWindow(filtered.length, at, rows)
+  const total = view.tools.length + view.omitted
+  const reason = view.reason
+  const counted = `${total} ${total == 1 ? "tool" : "tools"} \u{b7} this session${view.omitted > 0 ? ` \u{b7} ${view.tools.length} shown, the rest past the ${kilobytes(toolsAnswer.MCP_TOOLS_ANSWER_BYTES)} read` : ""}`
+  let top = [widgetsComponents.ProductLockup(VIEW, inertLine(view.server), " \u{b7} ", plain, t), color.paint(wrap.clip(reason != null ? "tools not listed" : counted, inner, "\u{2026}"), t.textMuted), ""]
+  if (reason != null) {
+    const reasonLines = wrapPlain.wrapPlain(inert(reason), inner)
+    const span = spanOf(reasonLines.length, rows)
+    const reasonWin = paneWindow.scrolledWindow(reasonLines.length, h.detailScroll, span)
+    for (const line of reasonLines.slice(reasonWin.start, reasonWin.end)) {
+      top.push(color.paint(line == "" ? " " : line, t.warning))
+    }
+    if (reasonLines.length > span) {
+      top.push(moreLine(reasonWin, t))
+    }
+  } else if (filtered.length == 0) {
+    top.push(color.paint(h.toolFilter != "" ? "No matching tools" : "This server exposes no tools.", t.textMuted))
+  } else {
+    let list: string[] = []
+    for (let i = win.start; i < win.end; i += 1) {
+      const oneLine = inertLine(filtered[i].description)
+      list.push(listRow(oneLine != "" ? `${inertLine(filtered[i].name)} \u{b7} ${oneLine}` : inertLine(filtered[i].name), i == at, inner, t))
+    }
+    for (const line of popupList.PopupListViewport(list, inner, win.above, win.below)) {
+      top.push(line)
+    }
+  }
+  const bottom = [
+    color.paint(reason == null && at < filtered.length ? loadingWords(filtered[at].loading) : "", t.textMuted),
+    menuFold.MenuFilterLine(h.toolFilterFocus, h.toolFilter, "filter tools", t.accent, t.textMuted, t.textPrimary, inner, ""),
+    color.paint(menuFold.cutToWidth(MCP_TOOLS_HINT, inner), t.textMuted),
+    color.paint(popupList.POPUP_PAGE_HINT, t.textMuted)
+  ]
+  return stacked(top, bottom, height - 2)
+}
+
+function actionWords(action: string): string {
+  if (action == "disable") {
+    return "disable for this session"
+  }
+  return action == "enable" ? "enable for this session" : action
+}
+
+function serversView(h: Held, now: int, inner: int, height: int, plain: bool, t: mercuryTokens.Tokens): string[] {
+  const servers = mcpRoute.mcpRosterRowsFailedFirst(mcpRoute.rosterOf(h.session))
+  const rows = rowsOf(h, servers)
+  const at = min(h.cursor, max(0, rows.length - 1))
+  const win = paneWindow.paneWindow(rows.length, at, max(1, height - MCP_POPUP_CHROME_ROWS))
+  let top = [widgetsComponents.ProductLockup(VIEW, "", " \u{b7} ", plain, t), color.paint(`${servers.length} servers \u{b7} this session`, t.textMuted), ""]
+  if (rows.length == 0) {
+    top.push(color.paint(h.filter != "" ? "No matching servers" : "No MCP servers \u{b7} mercury mcp add to add one", t.textMuted))
+  }
+  let list: string[] = []
+  for (let i = win.start; i < win.end; i += 1) {
+    const server = rows[i].server
+    const added = server.addedAt
+    const label = rows[i].action != ""
+      ? `  ${actionWords(rows[i].action)}`
+      : `${server.name} \u{b7} ${stateOf(h, server)}${added != null && added > 0 && now - added < ADDED_JUST_NOW_MS ? " \u{b7} added just now" : ""}${h.expanded == server.name && server.type == "connected" ? ` \u{b7} ${server.toolCount ?? 0} tools` : ""}`
+    list.push(listRow(label, i == at, inner, t))
+  }
+  for (const line of popupList.PopupListViewport(list, inner, win.above, win.below)) {
+    top.push(line)
+  }
+  const detail = h.message != "" ? h.message : at < rows.length && rows[at].server.type == "failed" ? (rows[at].server.error ?? "connection failed") : ""
+  let bottom = detail == "" ? [""] : wrapPlain.wrapPlain(detail, inner).map(line => color.paint(line, t.warning))
+  bottom.push(menuFold.MenuFilterLine(h.filterFocus, h.filter, "filter by name", t.accent, t.textMuted, t.textPrimary, inner, ""))
+  bottom.push(color.paint(menuFold.cutToWidth(MCP_POPUP_HINT, inner), t.textMuted))
+  bottom.push(color.paint(popupList.POPUP_PAGE_HINT, t.textMuted))
+  return stacked(top, bottom, height - 2)
+}
+
+function drawn(width: int, height: int, now: int, plain: bool, t: mercuryTokens.Tokens): string[] {
+  const h = kept()
+  if (h == null) {
+    return []
+  }
+  const inner = max(1, width - 4)
+  const view = h.view
+  const tool = view?.tool
+  const lines = view == null ? serversView(h, now, inner, height, plain, t) : tool == null ? toolsView(view, h, inner, height, plain, t) : detailView(view, tool, h, inner, height, plain, t)
+  return compositor.box(lines, width, height, color.ink(t.borderStrong), 1)
+}
+
+function clamped(to: int, total: int, span: int): int {
+  return max(0, min(max(0, total - span), to))
+}
+
+function shortened(text: string): string {
+  return text == "" ? "" : text.slice(0, utf8.previous(text, text.length))
+}
+
+function ran(h: Held, row: Row): string {
+  if (h.busy != "") {
+    return ""
+  }
+  const server = row.server
+  if (row.action == "" && (server.type == "connected" || server.type == "disabled")) {
+    keep({ ...h, expanded: h.expanded == server.name ? "" : server.name })
+    return ""
+  }
+  if (row.action == "tools") {
+    keep({ ...h, message: "", busy: server.name, listing: server.name })
+    return `${ORDER}tools ${server.name}`
+  }
+  const auth = row.action == "" && server.type == "needs-auth"
+  const connects = row.action != "disable" && row.action != "enable"
+  keep({ ...h, message: "", busy: server.name, signingIn: auth ? server.name : "" })
+  return `${ORDER}${connects ? (auth ? "authenticate" : "reconnect") : row.action} ${server.name}`
+}
+
+function pressedDetail(h: Held, view: ToolView, tool: connectorTypes.McpToolEntryV1, key: keys.Key, inner: int, height: int) {
+  if (key.name == "escape") {
+    keep({ ...h, view: { ...view, tool: null } })
+    return
+  }
+  const total = mcpToolDetailLines(tool, inner, useMercuryTokens.tokens()).length
+  const span = spanOf(total, max(1, height - MCP_DETAIL_CHROME_ROWS))
+  const start = paneWindow.scrolledWindow(total, h.detailScroll, span).start
+  const nav = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+  if (nav == "movePrevious" || nav == "moveNext") {
+    keep({ ...h, detailScroll: clamped(start + (nav == "moveNext" ? 1 : -1), total, span) })
+  } else if (nav == "pagePrevious" || nav == "pageNext") {
+    keep({ ...h, detailScroll: clamped(start + (nav == "pageNext" ? span : -span), total, span) })
+  } else if (nav == "first" || nav == "last") {
+    keep({ ...h, detailScroll: clamped(nav == "first" ? 0 : total, total, span) })
+  }
+}
+
+function pressedTools(h: Held, view: ToolView, key: keys.Key, typed: string, inner: int, height: int) {
+  if (key.name == "escape") {
+    keep({ ...h, view: null, toolFilter: "", toolFilterFocus: false, toolCursor: 0 })
+    return
+  }
+  const rows = max(1, height - MCP_POPUP_CHROME_ROWS)
+  const reason = view.reason
+  if (reason != null) {
+    const total = wrapPlain.wrapPlain(inert(reason), inner).length
+    const span = spanOf(total, rows)
+    const start = paneWindow.scrolledWindow(total, h.detailScroll, span).start
+    const nav = navSemantics.decodeNavKey(key, navSemantics.vertical(true))
+    if (nav == "movePrevious" || nav == "moveNext") {
+      keep({ ...h, detailScroll: clamped(start + (nav == "moveNext" ? 1 : -1), total, span) })
+    } else if (nav == "pagePrevious" || nav == "pageNext") {
+      keep({ ...h, detailScroll: clamped(start + (nav == "pageNext" ? span : -span), total, span) })
+    }
+    return
+  }
+  const filtered = filteredTools(view, h.toolFilter)
+  const at = min(h.toolCursor, max(0, filtered.length - 1))
+  const paged = popupList.usePopupListPaging(key, at, filtered.length, rows)
+  if (paged != null) {
+    keep({ ...h, toolCursor: paged })
+    return
+  }
+  if (key.name == "up" || key.name == "down") {
+    keep({ ...h, toolCursor: max(0, min(filtered.length - 1, at + (key.name == "down" ? 1 : -1))) })
+    return
+  }
+  if (key.name == "enter") {
+    if (at < filtered.length) {
+      keep({ ...h, detailScroll: 0, view: { ...view, tool: filtered[at] } })
+    }
+    return
+  }
+  if (h.toolFilterFocus) {
+    if (key.name == "backspace" || key.name == "delete") {
+      keep({ ...h, toolFilter: shortened(h.toolFilter), toolCursor: 0 })
+    } else if (typed != "") {
+      keep({ ...h, toolFilter: h.toolFilter + typed, toolCursor: 0 })
+    }
+    return
+  }
+  if (typed.startsWith("/")) {
+    keep({ ...h, toolFilterFocus: true, toolFilter: h.toolFilter + typed.slice(1), toolCursor: typed.length > 1 ? 0 : h.toolCursor })
+    return
+  }
+  if (key.name == "home" || key.name == "end") {
+    keep({ ...h, toolCursor: key.name == "home" ? 0 : max(0, filtered.length - 1) })
+  }
+}
+
+function pressed(key: keys.Key, width: int, height: int, outside: bool): string {
+  const h = kept()
+  if (h == null) {
+    return ""
+  }
+  if (outside) {
+    return CLOSE
+  }
+  const inner = max(1, width - 4)
+  const typed = (key.name == "text" || key.name == "paste") && !key.ctrl && !key.alt ? key.text : ""
+  const view = h.view
+  if (view != null) {
+    const tool = view.tool
+    if (tool != null) {
+      pressedDetail(h, view, tool, key, inner, height)
+    } else {
+      pressedTools(h, view, key, typed, inner, height)
+    }
+    return ""
+  }
+  if (key.name == "escape") {
+    return CLOSE
+  }
+  const rows = rowsOf(h, mcpRoute.mcpRosterRowsFailedFirst(mcpRoute.rosterOf(h.session)))
+  const at = min(h.cursor, max(0, rows.length - 1))
+  const paged = popupList.usePopupListPaging(key, at, rows.length, height - MCP_POPUP_CHROME_ROWS)
+  if (paged != null) {
+    keep({ ...h, cursor: paged })
+  } else if (key.name == "up" || key.name == "down") {
+    keep({ ...h, cursor: max(0, min(rows.length - 1, at + (key.name == "down" ? 1 : -1))) })
+  } else if (key.name == "enter") {
+    return at < rows.length ? ran(h, rows[at]) : ""
+  } else if (h.filterFocus) {
+    if (key.name == "backspace" || key.name == "delete") {
+      keep({ ...h, filter: shortened(h.filter), cursor: 0 })
+    } else if (typed != "") {
+      keep({ ...h, filter: h.filter + typed, cursor: 0 })
+    }
+  } else if (typed.startsWith("/")) {
+    keep({ ...h, filterFocus: true, filter: h.filter + typed.slice(1), cursor: typed.length > 1 ? 0 : h.cursor })
+  } else if (key.name == "home" || key.name == "end") {
+    keep({ ...h, cursor: key.name == "home" ? 0 : max(0, rows.length - 1) })
+  }
+  return ""
+}

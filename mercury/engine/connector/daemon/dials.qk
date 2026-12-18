@@ -115,10 +115,7 @@ function mcpTools(id: string, serverName: string): connectorTypes.McpToolsV1 use
   if (listed == null) {
     return unread
   }
-  const read = json.parse<connectorTypes.McpToolsV1>(json.stringify(listed)) catch {
-    return unread
-  }
-  return read
+  return toolsAnswer.mcpToolsOfReply(listed) ?? unread
 }
 
 function setKit(id: string, edit: json.Value): connectorTypes.KitDialReceiptV1 uses files, shell, network, clock, random, screen {

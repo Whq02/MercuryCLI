@@ -1,0 +1,134 @@
+const MCP_TOOLS_ANSWER_BYTES = 524288
+const MCP_TOOL_DESCRIPTION_CHARS = 8192
+const WITHHELD_MARK_BYTES = 41
+const STATES = ["connected", "needs-auth", "failed", "disabled", "pending", "absent", "unavailable"]
+const LOADINGS = ["deferred", "listed", "held"]
+
+type McpToolFacts = { name: string, registeredAs: string, description: string, inputSchema: Map<string, json.Value>, loading: "deferred" | "listed" | "held" }
+
+type Unlisted = { type: string, error: string | null }
+
+function scalars(text: string): int[] {
+  const points = utf8.decode(utf8.repair(text)) catch {
+    return []
+  }
+  return points
+}
+
+function cutDescription(chars: int[]): string {
+  const kept = utf8.encode(chars.slice(0, MCP_TOOL_DESCRIPTION_CHARS)) catch {
+    return ""
+  }
+  return `${kept}\u{2026}`
+}
+
+function mcpToolsAnswerOf(server: string, tools: McpToolFacts[]): wireMethods.McpToolsResult {
+  let entries: wireMethods.McpToolEntry[] = []
+  const bare: wireMethods.McpToolsResult = { server, state: "connected", tools: [], omitted: tools.length }
+  let used = json.stringify(bare).length
+  for (const tool of tools) {
+    const chars = scalars(tool.description)
+    const cut = chars.length > MCP_TOOL_DESCRIPTION_CHARS
+    const entry: wireMethods.McpToolEntry = {
+      name: tool.name,
+      registered_as: tool.registeredAs,
+      description: cut ? cutDescription(chars) : tool.description,
+      description_cut: cut ? true : null,
+      input_schema: new Map(),
+      loading: tool.loading
+    }
+    const size = json.stringify(entry).length + 1 + WITHHELD_MARK_BYTES
+    if (used + size > MCP_TOOLS_ANSWER_BYTES) {
+      break
+    }
+    used += size
+    entries.push(entry)
+  }
+  let schemaBytes: int[] = []
+  let order: int[] = []
+  for (let i = 0; i < entries.length; i += 1) {
+    schemaBytes.push(json.stringify(tools[i].inputSchema).length)
+    order.push(i)
+  }
+  const smallestFirst = order.sorted((a, b) => schemaBytes[a] != schemaBytes[b] ? schemaBytes[a] - schemaBytes[b] : a - b)
+  for (const index of smallestFirst) {
+    const grows = schemaBytes[index] - 2 - WITHHELD_MARK_BYTES
+    if (used + grows <= MCP_TOOLS_ANSWER_BYTES) {
+      entries[index] = { ...entries[index], input_schema: tools[index].inputSchema }
+      used += grows
+    } else {
+      entries[index] = { ...entries[index], schema_withheld_bytes: schemaBytes[index] }
+    }
+  }
+  return { server, state: "connected", tools: entries, omitted: tools.length - entries.length }
+}
+
+function mcpToolsUnlistedAnswer(server: string, client: Unlisted | null): wireMethods.McpToolsResult {
+  if (client == null) {
+    return { server, state: "absent", tools: [], omitted: 0, detail: `this session has no MCP server named ${server}` }
+  }
+  if (client.type == "needs-auth") {
+    return { server, state: "needs-auth", tools: [], omitted: 0, detail: `${server} needs sign-in before its tools can be listed \u{2014} \u{21b5} on its row signs in` }
+  }
+  if (client.type == "failed") {
+    const error = client.error ?? ""
+    return { server, state: "failed", tools: [], omitted: 0, detail: `${server} failed: ${error != "" ? error : "connection failed"}` }
+  }
+  if (client.type == "disabled") {
+    return { server, state: "disabled", tools: [], omitted: 0, detail: `${server} is off for this session \u{2014} its tools are not in the session` }
+  }
+  return { server, state: "pending", tools: [], omitted: 0, detail: `${server} is still connecting \u{2014} its tools are listed once it connects` }
+}
+
+function mcpToolsFromWire(answer: wireMethods.McpToolsResult): connectorTypes.McpToolsV1 {
+  let tools: connectorTypes.McpToolEntryV1[] = []
+  for (const tool of answer.tools) {
+    tools.push({ name: tool.name, registeredAs: tool.registered_as, description: tool.description, descriptionCut: tool.description_cut == true ? true : null, inputSchema: tool.input_schema, schemaWithheldBytes: tool.schema_withheld_bytes, loading: tool.loading })
+  }
+  return { server: answer.server, state: answer.state, tools, omitted: answer.omitted, detail: answer.detail }
+}
+
+function entryOfReply(row: json.Value): connectorTypes.McpToolEntryV1 | null {
+  const name = wirecore.at(row, "name")
+  const registeredAs = wirecore.at(row, "registeredAs")
+  const description = wirecore.at(row, "description")
+  const inputSchema = wirecore.at(row, "inputSchema")
+  const loading = wirecore.text(row, "loading")
+  if (name == null || name.kind != "string" || registeredAs == null || registeredAs.kind != "string" || description == null || description.kind != "string") {
+    return null
+  }
+  if (inputSchema == null || inputSchema.kind != "map" || !LOADINGS.includes(loading)) {
+    return null
+  }
+  const cut = wirecore.at(row, "descriptionCut")
+  const withheld = wirecore.at(row, "schemaWithheldBytes")
+  return {
+    name: name.string,
+    registeredAs: registeredAs.string,
+    description: description.string,
+    descriptionCut: cut != null && cut.kind == "bool" && cut.bool ? true : null,
+    inputSchema: inputSchema.map,
+    schemaWithheldBytes: withheld != null && withheld.kind == "int" ? withheld.int : null,
+    loading
+  }
+}
+
+function mcpToolsOfReply(answer: json.Value): connectorTypes.McpToolsV1 | null {
+  const server = wirecore.at(answer, "server")
+  const state = wirecore.text(answer, "state")
+  const listed = wirecore.at(answer, "tools")
+  if (server == null || server.kind != "string" || !STATES.includes(state) || listed == null || listed.kind != "list") {
+    return null
+  }
+  let tools: connectorTypes.McpToolEntryV1[] = []
+  for (const row of listed.list) {
+    const entry = entryOfReply(row)
+    if (entry == null) {
+      return null
+    }
+    tools.push(entry)
+  }
+  const omitted = wirecore.at(answer, "omitted")
+  const detail = wirecore.text(answer, "detail")
+  return { server: server.string, state, tools, omitted: omitted != null && omitted.kind == "int" && omitted.int >= 0 ? omitted.int : 0, detail: detail != "" ? detail : null }
+}
