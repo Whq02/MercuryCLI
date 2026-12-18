@@ -1,13 +1,33 @@
 failure NotYet { asked: string }
 
-type Applied = { ok: bool, op: string, outcome: string }
+function controlled(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  const action = protocol.text(raw, "action")
+  const sessionId = protocol.text(raw, "sessionId")
+  const by = protocol.text(raw, "by")
+  if (!concourseControl.isSessionControlAction(action) || sessionId == "" || by == "") {
+    return protocol.refusal("EUNKNOWN", concourseControl.unknownControlActionError())
+  }
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("ok", { kind: "bool", bool: true })
+  fields.set("op", { kind: "string", string: protocol.text(raw, "op") == "concourseControl" ? "concourseControl" : "sessionControl" })
+  try {
+    const result = concourseControl.concourseControl(action, sessionId, by, raw)
+    fields.set("outcome", { kind: "string", string: result.outcome })
+    if (result.detail != "") {
+      fields.set("detail", { kind: "string", string: result.detail })
+    }
+  } catch (e: concourseControl.NotYet) {
+    fail NotYet { asked: e.asked }
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    fields.set("outcome", { kind: "string", string: "refused" })
+    fields.set("detail", { kind: "string", string: e.words })
+  }
+  return json.stringify({ kind: "map", map: fields })
+}
 
 function answer(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
-  const action = protocol.text(raw, "action")
-  if (op == "sessionControl" && action == "window-leaves") {
-    owner.windowLeaves(protocol.text(raw, "by"))
-    const applied: Applied = { ok: true, op, outcome: "applied" }
-    return json.stringify(applied)
+  if (op == "sessionControl") {
+    return controlled(raw)
   }
-  fail NotYet { asked: `the daemon's ${op}${action == "" ? "" : ` ${action}`}` }
+  fail NotYet { asked: `the daemon's ${op}` }
 }
