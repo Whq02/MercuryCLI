@@ -86,6 +86,68 @@ function validateInput(input: Input, cwd: string) uses files, shell fails tools.
   }
 }
 
+function validated(given: json.Value, use: tool.Use): string uses files, shell {
+  try {
+    validateInput(read(given), filesCwd.getCwd(use.seat))
+  } catch (e: tools.Refused) {
+    return e.why
+  }
+  return ""
+}
+
+function checkPermissions(given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const cwd = filesCwd.getCwd(seat)
+  const named = wirecore.text(given, "path")
+  const applies = wirecore.at(given, "apply")
+  if (applies == null || applies.kind != "bool" || !applies.bool) {
+    return filesystem.checkReadPermissionForTool({ name: namesAstEdit.AST_EDIT_TOOL_NAME, path: named == "" ? cwd : filesystem.seatPath(named, seat), seat }, given, context)
+  }
+  let planned: Planned | null = null
+  try {
+    planned = planFor(read(given), cwd)
+  } catch (e: tools.Refused) {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  const plan = planned.plan
+  const targets = plan.files
+  if (targets.length == 0 || wirecore.text(given, "plan").trim() != plan.token) {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  let needsAsk = false
+  let safetyAsk: permissions.PermissionResult | null = null
+  for (const f of targets) {
+    let fileInput: Map<string, json.Value> = new Map()
+    fileInput.set("file_path", { kind: "string", string: f.abs })
+    const decision = filesystem.checkWritePermissionForTool({ name: namesAstEdit.AST_EDIT_TOOL_NAME, path: f.abs, seat }, { kind: "map", map: fileInput }, context, null)
+    const reason = decision.decisionReason
+    if (decision.behavior == "deny") {
+      if (reason != null && reason.type == "rule") {
+        return { ...decision, message: ruleReason.refusalWithReason(prompts.astEditDeniedByRule(f.rel, ruleReason.ruleWords(reason.rule)), ruleReason.reasonForRule(context, reason.rule)) }
+      }
+      return { ...decision, message: `${decision.message} ${prompts.AST_EDIT_DENIED_ZERO_WRITES}` }
+    }
+    if (decision.behavior != "allow") {
+      needsAsk = true
+    }
+    if (decision.behavior == "ask" && reason != null && reason.type == "safetyCheck" && safetyAsk == null) {
+      safetyAsk = decision
+    }
+  }
+  if (!needsAsk) {
+    return { behavior: "allow", message: "", updatedInput: given }
+  }
+  let shownFiles: string[] = []
+  for (const f of targets.slice(0, 3)) {
+    shownFiles.push(f.rel)
+  }
+  const more = targets.length > 3 ? ` and ${targets.length - 3} more` : ""
+  const rules = wirecore.list(given, "rules")
+  const safetyWords = safetyAsk != null ? ` ${safetyAsk.message}` : ""
+  const message = rules.length > 0 ? prompts.astEditAskRules(plan.matchCount, rules.length, targets.length, `${shownFiles.join(", ")}${more}`, safetyWords) : prompts.astEditAskPattern(plan.matchCount, json.stringify({ kind: "string", string: wirecore.text(given, "pattern") }), targets.length, `${shownFiles.join(", ")}${more}`, safetyWords)
+  const safetyReason = safetyAsk?.decisionReason
+  return safetyReason != null ? { behavior: "ask", message, decisionReason: safetyReason } : { behavior: "ask", message }
+}
+
 function planFor(input: Input, cwd: string): Planned uses files, shell, random fails tools.Refused {
   const context = permissionDoor.toolPermissionContext()
   const path = input.path
@@ -260,7 +322,6 @@ function astEditCall(given: json.Value, use: tool.Use): dialog.Part uses files, 
   const startedAt = clock.now()
   const input = read(given)
   const cwd = filesCwd.getCwd(use.seat)
-  validateInput(input, cwd)
   const planned = planFor(input, cwd)
   const scope = planned.scope
   const plan = planned.plan

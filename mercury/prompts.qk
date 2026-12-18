@@ -3890,6 +3890,12 @@ function astOverlappingRewrites(rel: string, ruleA: int, patA: string, lineA: in
 function astOverlapNote(line: int, col: int, a: int, b: int): string { return `${line}:${col} rule ${a} and rule ${b} touch the same source span with different replacements` }
 const AST_EDIT_EXCLUSIVE_FORMS = "Pass either pattern and rewrite for one rule, or a non-empty rules array of { pattern, rewrite } pairs, never both."
 function astRulePatternEmpty(i: int): string { return `Rule ${i}: pattern is empty \u{2014} give a structural pattern such as "oldName($$$ARGS)".` }
+function astEditDeniedByRule(rel: string, words: string): string { return `Editing ${rel} is denied by ${words} \u{2014} a denied file refuses the whole structural edit (zero writes).` }
+const AST_EDIT_DENIED_ZERO_WRITES = "A denied file refuses the whole structural edit (zero writes)."
+function astEditMatches(count: int): string { return count == 1 ? "match" : "matches" }
+function astEditFiles(count: int): string { return count == 1 ? "file" : "files" }
+function astEditAskRules(matches: int, rules: int, fileCount: int, shown: string, safety: string): string { return `Rewrite ${matches} ${astEditMatches(matches)} across ${rules} ${rules == 1 ? "rule" : "rules"} in ${fileCount} ${astEditFiles(fileCount)} (${shown})? One decision covers every file; a denied file means zero writes.${safety}` }
+function astEditAskPattern(matches: int, pattern: string, fileCount: int, shown: string, safety: string): string { return `Rewrite ${matches} ${astEditMatches(matches)} of ${pattern} in ${fileCount} ${astEditFiles(fileCount)} (${shown})? One decision covers every file; a denied file means zero writes.${safety}` }
 const AST_EDIT_PATTERN_EMPTY = "pattern is empty \u{2014} give a structural pattern such as \"oldName($$$ARGS)\"."
 const AST_EDIT_APPLY_NEEDS_PLAN = "apply: true needs plan \u{2014} run the dry run first (the same call without apply), read the diff, then use the plan token it returned as plan."
 const AST_EDIT_PLAN_WITHOUT_APPLY = "plan accompanies apply: true \u{2014} omit it for a dry run, or use apply: true to write that plan."
