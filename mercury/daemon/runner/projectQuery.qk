@@ -1,0 +1,235 @@
+const DAEMON_REFUSALS = ["EREFUSED", "EOPERATOR"]
+const DAEMON_REFUSED_THE_SIZE = "ETOOLARGE"
+const SEND_DEADLINE_MS = 15000
+
+function str(value: string): json.Value {
+  return { kind: "string", string: value }
+}
+
+function badParameter(message: string, at: string[]): wireErrors.RpcError {
+  let issues: json.Value[] = []
+  for (const path of at) {
+    let issue: Map<string, json.Value> = new Map()
+    issue.set("path", str(path))
+    issue.set("message", str(message))
+    issues.push({ kind: "map", map: issue })
+  }
+  return wireErrors.invalidParams("project/query", { kind: "list", list: issues })
+}
+
+function uuidShaped(id: string): bool {
+  const shape = regex.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", "i") catch {
+    return false
+  }
+  return regex.test(shape, id)
+}
+
+function projectSession(id: string, parameter: string): string uses files, shell fails wireErrors.RpcError {
+  if (id == "" || !uuidShaped(id)) {
+    fail badParameter("A session_id UUID is required", [parameter])
+  }
+  const dir = sessionStoragePortable.getProjectDir(processState.getOriginalCwd()) ?? ""
+  const file = paths.join(gitRoot.style(), dir, `${id}.jsonl`)
+  const there = catch files.stat(file)
+  if (dir == "" || !there.ok) {
+    fail wireErrors.refused(`No saved session ${id} in this project`, "project", new Map())
+  }
+  return file
+}
+
+function resolvedPath(path: string): string uses files {
+  return files.realpath(path) catch {
+    return path
+  }
+}
+
+function sessions(cwd: string): json.Value uses files, shell {
+  const dir = sessionStoragePortable.getProjectDir(cwd)
+  let workers: concourseRecord.ConcourseWorkerRecordV1[] = []
+  for (const row of concourseStore.readSessionWorkers().values()) {
+    if (resolvedPath(row.workspaceId) == resolvedPath(cwd)) {
+      workers.push(row)
+    }
+  }
+  let out: json.Value[] = []
+  const listings: transcriptEntries.SessionListing[] = dir == null ? [] : sessionListings.sessionFilesLite(dir, cwd)
+  for (const listing of listings) {
+    const id = listing.sessionId ?? paths.basename(gitRoot.style(), listing.fullPath).replace(".jsonl", "")
+    let row: Map<string, json.Value> = new Map()
+    row.set("session_id", str(id))
+    row.set("modified", str(transcriptMessages.iso(listing.modified)))
+    row.set("title", str(listing.customTitle ?? listing.summary ?? listing.firstPrompt))
+    let live = false
+    let mode: string | null = null
+    for (const worker of workers) {
+      if (worker.sessionId == id) {
+        live = live || queries.sessionOwnedByLiveWorker(id) != null
+        if (mode == null) {
+          mode = worker.permissionMode
+        }
+      }
+    }
+    row.set("live", { kind: "bool", bool: live })
+    if (mode != null) {
+      row.set("mode", str(mode))
+    }
+    out.push({ kind: "map", map: row })
+  }
+  let result: Map<string, json.Value> = new Map()
+  result.set("sessions", { kind: "list", list: out })
+  return { kind: "map", map: result }
+}
+
+function sent(cwd: string, params: json.Value): json.Value uses files, shell, network, clock, random fails wireErrors.RpcError {
+  const id = wirecore.text(params, "session_id")
+  projectSession(id, "session_id")
+  const sender = wirecore.text(params, "sender")
+  const message = wirecore.text(params, "message")
+  if (sender.trim() == "" || message.trim() == "") {
+    let missing: string[] = []
+    if (sender.trim() == "") {
+      missing.push("sender")
+    }
+    if (message.trim() == "") {
+      missing.push("message")
+    }
+    fail badParameter("sender and message are required", missing)
+  }
+  const owner = queries.sessionOwnedByLiveWorker(id)
+  let record: concourseRecord.ConcourseWorkerRecordV1 | null = null
+  for (const row of concourseStore.readSessionWorkers().values()) {
+    if (row.sessionId == id && row.endedAt == null) {
+      record = row
+    }
+  }
+  if (owner == null || record == null) {
+    fail wireErrors.refused(`Session ${id} is not live`, "project", new Map())
+  }
+  if (resolvedPath(record.workspaceId) != resolvedPath(cwd)) {
+    fail wireErrors.refused("The session belongs to another project", "project", new Map())
+  }
+  let origin: Map<string, json.Value> = new Map()
+  origin.set("kind", str("outside-report"))
+  origin.set("sender", str(sender))
+  origin.set("via", str("mcp-server"))
+  let asked: Map<string, json.Value> = new Map()
+  asked.set("op", str(sessionVerbs.daemonOp("sendWords")))
+  asked.set("proto", { kind: "int", int: protocol.MERCURY_DAEMON_PROTO })
+  const given = wirecore.text(params, "message_id")
+  asked.set("clientMessageId", str(given != "" ? given : boardSeam.uuid()))
+  asked.set("targetSessionId", str(id))
+  asked.set("workspaceDir", str(cwd))
+  asked.set("prompt", str(message))
+  asked.set("origin", { kind: "map", map: origin })
+  asked.set("by", str(`mcp:${sender}`))
+  asked.set("sentAt", str(transcriptMessages.iso(clock.now())))
+  const reply = controlSocket.daemonControlRpc(asked, { timeoutMs: SEND_DEADLINE_MS })
+  if (!reply.ok) {
+    const words = reply.error != "" ? reply.error : "The session did not take the message"
+    if (reply.code == DAEMON_REFUSED_THE_SIZE) {
+      fail badParameter(words, ["message"])
+    }
+    if (DAEMON_REFUSALS.includes(reply.code)) {
+      fail wireErrors.refused(words, "project", new Map())
+    }
+    fail wireErrors.internal(words)
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("ok", { kind: "bool", bool: true })
+  for (const [key, value] of reply.fields) {
+    out.set(key, value)
+  }
+  return { kind: "map", map: out }
+}
+
+function recalled(params: json.Value): json.Value uses files, shell, clock fails wireErrors.RpcError {
+  const query = wirecore.text(params, "query")
+  if (query.trim() == "") {
+    fail badParameter("query is required", ["query"])
+  }
+  const off = memorySwitch.memoryOffRefusal()
+  if (off != null) {
+    fail wireErrors.refused(off, "project", new Map())
+  }
+  const limit = wirecore.at(params, "limit")
+  const found = mnemePointers.searchPointers(query, limit != null && limit.kind == "int" ? limit.int : mnemePointers.POINTER_DEFAULT_LIMIT, mnemePaths.libraryDirs(), mnemeFootnotes.currentLedger(), clock.now())
+  return wirecore.parse(json.stringify(found))
+}
+
+function resources(): json.Value {
+  let rows: json.Value[] = []
+  for (const line of resourceRegistry.resourceAdapterKinds()) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("uri", str(`mercury://${line.kind}`))
+    row.set("name", str(line.kind))
+    row.set("description", str(line.describe))
+    row.set("mimeType", str("application/json"))
+    rows.push({ kind: "map", map: row })
+  }
+  let out: Map<string, json.Value> = new Map()
+  out.set("resources", { kind: "list", list: rows })
+  return { kind: "map", map: out }
+}
+
+function outside(root: string, target: string): bool uses files {
+  const local = paths.relative(gitRoot.style(), root, target)
+  return local == null || local == ".." || local.startsWith("../") || local.startsWith("..\\") || paths.isAbsolute(gitRoot.style(), local)
+}
+
+function resource(cwd: string, params: json.Value, context: permissions.ToolPermissionContext): json.Value uses files, shell, clock, random, screen fails wireErrors.RpcError {
+  const raw = wirecore.text(params, "ref")
+  const parsed = resourceContracts.parseMercuryRef(raw)
+  if (parsed == null) {
+    fail badParameter("A mercury:// reference is required", ["ref"])
+  }
+  if (parsed.kind == "file" && parsed.id != "") {
+    const target = paths.isAbsolute(gitRoot.style(), parsed.id) ? paths.normalize(gitRoot.style(), parsed.id) : paths.join(gitRoot.style(), cwd, parsed.id)
+    let input: Map<string, json.Value> = new Map()
+    input.set("ref", str(raw))
+    const decision = filesystem.checkReadPermissionForTool({ name: "Inspect", path: target }, { kind: "map", map: input }, context)
+    if (decision.behavior != "allow") {
+      fail wireErrors.refused(decision.message, "project", new Map())
+    }
+    if (outside(resolvedPath(cwd), resolvedPath(target))) {
+      fail wireErrors.refused("File resources must stay inside this project", "project", new Map())
+    }
+  }
+  if (parsed.kind == "transcript") {
+    const id = parsed.id.split("/").at(1) ?? ""
+    if (id != "") {
+      projectSession(id, "ref")
+    }
+  }
+  const resolved = resourceRegistry.resolveResource(raw, { owner: resolveOwner.processMainOwner(), cwd, engineModel: null, seat: "" })
+  let out: Map<string, json.Value> = new Map()
+  out.set("state", str(resolved.result.state))
+  const found = resolved.result.resource
+  if (found != null) {
+    out.set("resource", wirecore.parse(json.stringify(found)))
+  } else {
+    out.set("note", str(resolved.result.note))
+  }
+  if (resolved.parsed != null) {
+    out.set("parsed", wirecore.parse(json.stringify(resolved.parsed)))
+  }
+  return { kind: "map", map: out }
+}
+
+function projectQuery(params: json.Value, context: permissions.ToolPermissionContext): json.Value uses files, shell, screen, network, clock, random, secrets fails wireErrors.RpcError {
+  const cwd = processState.getOriginalCwd()
+  if (!trust.isPathTrusted(cwd)) {
+    fail wireErrors.refused("Trust this folder in Mercury before serving its project", "trust", new Map())
+  }
+  switch (wirecore.text(params, "op")) {
+    case "sessions": return sessions(cwd)
+    case "rows": {
+      projectSession(wirecore.text(params, "session_id"), "session_id")
+      fail wireErrors.internal("not built yet: a saved session's rows wait for sessions/transcripts/transcriptReader (readTranscriptChainSince)")
+    }
+    case "send": return sent(cwd, params)
+    case "recall": return recalled(params)
+    case "resources": return resources()
+    case "resource": return resource(cwd, params, context)
+  }
+  fail badParameter("Invalid option", ["op"])
+}

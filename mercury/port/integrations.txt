@@ -306,3 +306,6 @@ src/integrations/desktop/driver.ts -> mercury/integrations/desktop/desktopDriver
 src/integrations/desktop/resolveDriver.ts -> mercury/integrations/desktop/resolveDriver.qk
 src/integrations/desktop/computerAccess.ts -> mercury/integrations/desktop/computerAccess.qk
 src/integrations/desktop/computerGrant.ts -> mercury/integrations/desktop/computerGrant.qk
+src/integrations/mcp/automationAccess.ts -> mercury/integrations/mcp/automationAccess.qk (the launching session is looked up only when a client sends to lead; on Windows it waits for platform/processes/sessionJob)
+src/integrations/mcp/automationBridge.ts -> mercury/integrations/mcp/automationBridge.qk (the SDK runner session it stands on is written here on runner-wire/peer; a cancelled MCP request does not interrupt the client's turn yet)
+src/integrations/mcp/automationServer.ts -> mercury/integrations/mcp/automationServer.qk (the SDK's tool list, input checks, resource template and both protocol eras written out)

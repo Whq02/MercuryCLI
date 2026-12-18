@@ -167,9 +167,10 @@ function arm(method: string, asked: peer.Asked): json.Value uses files, shell, s
     case "session/quiesce": return quiesce(asked.params)
     case "session/rewind": return controlHandlers.handleRewindSession(asked.params)
     case "session/file_restore": return controlHandlers.handleFileRestoreSession(asked.params)
+    case "project/query": return projectQuery.projectQuery(asked.params, permissionDoor.toolPermissionContext())
   }
   const refusal = wireErrors.methodNotFound(method)
   fail refusal
 }
 
-const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/leave", "session/quiesce", "session/rewind", "session/file_restore"]
+const ARMED = ["initialize", "session/claim", "queue/add", "queue/withdraw", "turn/interrupt", "session/facts", "schedule/roster", "session/set_model", "session/set_effort", "session/set_mode", "session/leave", "session/quiesce", "session/rewind", "session/file_restore", "project/query"]
