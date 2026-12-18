@@ -466,3 +466,8 @@ src/screen/theme/StatusIcon.tsx -> mercury/screen/theme/StatusIcon.qk
 src/screen/theme/ListItem.tsx -> mercury/screen/theme/ListItem.qk
 src/screen/theme/ThemedBox.tsx -> not needed: a view hands its token's colour to library/compositor.qk box
 src/screen/theme/ThemeProvider.tsx -> mercury/screen/widgets/useMercuryTokens.qk (folded)
+src/screen/fullscreen-layout/layoutChromeContext.tsx -> mercury/screen/fullscreen-layout/useLayoutTier.qk (folded: state.chrome holds the latched chrome)
+src/screen/fullscreen-layout/useTerminalSize.ts -> mercury/screen/renderer/renderer.qk (folded: paint reads the size each frame into state.columns and state.rows)
+src/screen/app-state/AppState.tsx -> mercury/screen/app-state/AppStateStore.qk (folded)
+src/screen/app-state/appStoreContext.ts -> not needed: no React context; the chat screen holds its AppState
+src/screen/app-state/mailbox.tsx -> not needed: no React context
