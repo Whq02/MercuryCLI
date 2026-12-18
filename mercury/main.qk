@@ -1,6 +1,6 @@
 type Launch = {
   given: Map<string, string[]>, confining: bool, account: string | null, message: string | null,
-  starting: bool, scheduling: bool, at: int, fixed: bool
+  starting: bool, scheduling: bool, at: int, fixed: bool, opening?: string
 }
 
 function usage(): string {
@@ -271,7 +271,7 @@ function converse(target: route.Target, selector: string, record: string, settin
   }
   let at = record
   while (true) {
-    const status = Chat.run(target, selector, processState.getSessionSovereign(), at, setting, "")
+    const status = Chat.run(target, selector, processState.getSessionSovereign(), at, setting, at == record ? request.opening ?? "" : "")
     const next = chat.takeHop()
     if (next == "") {
       dapActor.reap()
