@@ -24,7 +24,32 @@ function getMergedBetas(model: string, subscriber: bool, isAgenticQuery: bool): 
   if (isAgenticQuery && subscriber && !merged.includes(betaHeaders.CODING_20250219_BETA_HEADER)) {
     merged.push(betaHeaders.CODING_20250219_BETA_HEADER)
   }
+  for (const header of processState.getSdkBetas() ?? []) {
+    added(merged, header)
+  }
   return merged
+}
+
+type VettedBetas = { kept: string[], warnings: string[] }
+
+const ALLOWED_SDK_BETAS = [betaHeaders.CONTEXT_1M_BETA_HEADER]
+
+function vetSdkBetas(betas: string[], subscriber: bool): VettedBetas {
+  if (subscriber) {
+    return { kept: [], warnings: ["--provider-preview headers ride only on an API key; a subscription sign-in sends none of them."] }
+  }
+  return { kept: betas.filter(beta => ALLOWED_SDK_BETAS.includes(beta)), warnings: betas.filter(beta => !ALLOWED_SDK_BETAS.includes(beta)).map(beta => `--provider-preview ${beta} is not a header Mercury sends; the ones it does: ${ALLOWED_SDK_BETAS.join(", ")}`) }
+}
+
+function filterAllowedSdkBetas(betas: string[]): string[] | null uses screen, secrets {
+  if (betas.length == 0) {
+    return null
+  }
+  const vetted = vetSdkBetas(betas, oauthLifecycle.subscribed())
+  for (const warning of vetted.warnings) {
+    screen.error(warning)
+  }
+  return vetted.kept.length > 0 ? vetted.kept : null
 }
 
 function isAgenticQuery(querySource: string): bool {

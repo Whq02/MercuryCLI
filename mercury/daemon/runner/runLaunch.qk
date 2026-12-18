@@ -29,6 +29,10 @@ function booted(given: Map<string, string[]>): int uses files, shell, screen, ne
     screen.error(briefRefusal)
     return 2
   }
+  const preview = commandLine.list(given, "providerPreview")
+  if (preview.length > 0) {
+    processState.setSdkBetas(betas.filterAllowedSdkBetas(preview))
+  }
   runtimePosture.markSessionPosture(sessionKind.consumeSessionKindPin().kind == "oculus" ? "oculus" : "host")
   ownSignals.ownSignals()
   armAgentFreshness.armAgentFreshness()

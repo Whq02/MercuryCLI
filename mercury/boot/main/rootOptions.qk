@@ -39,7 +39,7 @@ const OPTIONS: commandLine.Option[] = [
   { flags: "--code-mode", words: "Starts a session in Code mode to group tool calls in one Eval program. Requires Flow or Sovereign mode (--mode flow or --sovereign). In chat, /codemode turns Code mode on or off between turns. Resuming keeps the last choice." },
   { flags: "--effort <level>", words: "Reasoning effort level (low, medium, high, xhigh, max)", invalid: cli.effortInvalid },
   { flags: "--agent <agent>", words: "The agent to run as", waits: "tools/crewmate/loadAgentsDir" },
-  { flags: "--provider-preview <betas...>", words: "Provider beta headers", waits: "models/roads/betas" },
+  { flags: "--provider-preview <betas...>", words: "Provider beta headers" },
   { flags: "--backup-model <model>", words: "Fallback model when the primary is overloaded" },
   { flags: "--meter-tag <tag>", words: "Workload tag", hidden: true, waits: "models/roads/workloadContext" },
   { flags: "--project <directory>", words: "Start in this folder. Pass it before the command word (quicksilver --project <dir> run \u{2026}); later positions are refused", invalid: cli.projectInvalid },
