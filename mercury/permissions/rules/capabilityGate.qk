@@ -1,0 +1,334 @@
+const ALL_AGENTS = "*"
+const ALL_TOOLS = "*"
+const MCP_PREFIX = "mcp__"
+const VALID_CATS = ["read", "edit", "exec", "net", "coord", "mcp", "other"]
+
+type CapabilityKillReason = { kind: "capability-gate", killPattern: string }
+
+type AgentCapRule = { maxRisk: toolPolicy.McpRisk | null, denyCat: string[] }
+
+type AgentCapPolicy = { policy: Map<string, AgentCapRule>, rejects: string[] }
+
+let killStore: Map<string, string[]> = new Map()
+let seeded = false
+
+door function seedOnce(entries: string[]) {
+  if (seeded) {
+    return
+  }
+  seeded = true
+  for (const entry of entries) {
+    const sep = entry.indexOf(":")
+    if (sep == -1) {
+      add(killStore, ALL_AGENTS, entry)
+    } else {
+      const agentType = entry.slice(0, sep).trim()
+      const toolName = entry.slice(sep + 1).trim()
+      if (toolName != "") {
+        add(killStore, agentType == "" ? ALL_AGENTS : agentType, toolName)
+      }
+    }
+  }
+}
+
+function add(mut store: Map<string, string[]>, key: string, tool: string) {
+  let set = store.get(key) ?? []
+  if (!set.includes(tool)) {
+    set.push(tool)
+  }
+  store.set(key, set)
+}
+
+function stripQuotes(text: string): string {
+  let s = text.trim()
+  while (s.startsWith("\"") || s.startsWith("'")) {
+    s = s.slice(1)
+  }
+  while (s.endsWith("\"") || s.endsWith("'")) {
+    s = s.slice(0, s.length - 1)
+  }
+  return s.trim()
+}
+
+function seedFromEnv() uses shell {
+  const raw = flagRegistry.flagEnv("MERCURY_KILL") ?? ""
+  let entries: string[] = []
+  for (const piece of raw.split(";")) {
+    for (const entry of piece.split(",")) {
+      const trimmed = stripQuotes(entry)
+      if (trimmed != "") {
+        entries.push(trimmed)
+      }
+    }
+  }
+  seedOnce(entries)
+}
+
+door function killCapability(agentType: string | null, toolName: string) {
+  const tool = toolName.trim()
+  if (tool == "") {
+    return
+  }
+  add(killStore, agentType ?? "", tool)
+}
+
+door function restoreCapability(agentType: string | null, toolName: string) {
+  const key = agentType ?? ""
+  const set = killStore.get(key)
+  if (set == null) {
+    return
+  }
+  const kept = set.filter(entry => entry != toolName)
+  if (kept.length == 0) {
+    killStore.delete(key)
+  } else {
+    killStore.set(key, kept)
+  }
+}
+
+door function killsOf(key: string): string[] {
+  return killStore.get(key) ?? []
+}
+
+door function listCapabilityKills(): Map<string, string[]> {
+  return killStore
+}
+
+function mcpServerOfTool(toolName: string): string | null {
+  if (!toolName.startsWith(MCP_PREFIX)) {
+    return null
+  }
+  const rest = toolName.slice(MCP_PREFIX.length)
+  const sep = rest.indexOf("__")
+  const server = sep == -1 ? rest : rest.slice(0, sep)
+  return server == "" ? null : server
+}
+
+function agentKey(agentType: string | null): string uses shell {
+  return agentType ?? processState.getMainThreadAgentType() ?? ""
+}
+
+function setKillsTool(set: string[], toolName: string): bool {
+  if (set.length == 0) {
+    return false
+  }
+  if (set.includes(ALL_TOOLS) || set.includes(toolName) || set.some(selector => toolFamily.lspFamilyMatches(selector.toUpperCase(), toolName))) {
+    return true
+  }
+  const server = mcpServerOfTool(toolName)
+  if (server != null && (set.includes(server) || set.includes(MCP_PREFIX + server))) {
+    return true
+  }
+  if (!toolName.startsWith(MCP_PREFIX)) {
+    const folded = toolName.toLowerCase()
+    return set.some(entry => !entry.startsWith(MCP_PREFIX) && entry.toLowerCase() == folded)
+  }
+  return false
+}
+
+function isCapabilityKilled(toolName: string, agentType: string | null): bool uses shell {
+  if (toolName == "") {
+    return false
+  }
+  seedFromEnv()
+  return setKillsTool(killsOf(agentKey(agentType)), toolName) || setKillsTool(killsOf(ALL_AGENTS), toolName)
+}
+
+function capabilityKillReason(toolName: string, agentType: string | null): CapabilityKillReason | null uses shell {
+  if (toolName == "") {
+    return null
+  }
+  seedFromEnv()
+  const key = agentKey(agentType)
+  const server = mcpServerOfTool(toolName)
+  for (const probeKey of [key, ALL_AGENTS]) {
+    const set = killsOf(probeKey)
+    if (set.length == 0) {
+      continue
+    }
+    const agentTok = probeKey == "" ? ALL_AGENTS : probeKey
+    let matched: string | null = null
+    if (set.includes(toolName)) {
+      matched = toolName
+    } else if (set.includes(ALL_TOOLS)) {
+      matched = ALL_TOOLS
+    } else {
+      for (const selector of set) {
+        if (matched == null && toolFamily.lspFamilyMatches(selector.toUpperCase(), toolName)) {
+          matched = selector
+        }
+      }
+      if (matched == null && server != null && set.includes(server)) {
+        matched = server
+      } else if (matched == null && server != null && set.includes(MCP_PREFIX + server)) {
+        matched = MCP_PREFIX + server
+      } else if (matched == null && !toolName.startsWith(MCP_PREFIX)) {
+        const folded = toolName.toLowerCase()
+        for (const entry of set) {
+          if (matched == null && !entry.startsWith(MCP_PREFIX) && entry.toLowerCase() == folded) {
+            matched = entry
+          }
+        }
+      }
+    }
+    if (matched != null) {
+      return { kind: "capability-gate", killPattern: `${agentTok}:${matched}` }
+    }
+  }
+  return null
+}
+
+function riskRank(risk: toolPolicy.McpRisk): int {
+  return risk == "low" ? 0 : risk == "medium" ? 1 : 2
+}
+
+function clampedAgent(mut out: Map<string, AgentCapRule>, mut clamped: string[], mut rejects: string[], agent: string, offending: string) {
+  rejects.push(offending)
+  if (!clamped.includes(agent)) {
+    clamped.push(agent)
+  }
+  let existing = out.get(agent) ?? { maxRisk: null, denyCat: [] }
+  existing.maxRisk = "low"
+  out.set(agent, existing)
+}
+
+function parseAgentCapPolicyWithRejects(): AgentCapPolicy uses shell {
+  let out: Map<string, AgentCapRule> = new Map()
+  let rejects: string[] = []
+  let clamped: string[] = []
+  const raw = stripQuotes(flagRegistry.flagEnv("MERCURY_AGENT_CAP") ?? "")
+  if (raw == "") {
+    return { policy: out, rejects }
+  }
+  let segments = raw.split(";")
+  for (let i = 0; i < segments.length; i += 1) {
+    const part = stripQuotes(segments[i])
+    if (part == "") {
+      continue
+    }
+    const colon = part.indexOf(":")
+    if (colon == -1) {
+      rejects.push(part)
+      continue
+    }
+    const agentRaw = part.slice(0, colon).trim()
+    const agent = agentRaw == "" ? ALL_AGENTS : agentRaw
+    const rule = part.slice(colon + 1).trim()
+    const eq = rule.indexOf("=")
+    if (eq == -1) {
+      clampedAgent(out, clamped, rejects, agent, part)
+      continue
+    }
+    const lhs = rule.slice(0, eq).trim().toLowerCase()
+    const rhs = rule.slice(eq + 1).trim()
+    let existing = out.get(agent) ?? { maxRisk: null, denyCat: [] }
+    if (lhs == "max-risk") {
+      const tokens = rhs.split(",")
+      for (const tail of tokens.slice(1)) {
+        const t = tail.trim()
+        if (t == "") {
+          continue
+        }
+        if (t.includes(":") && t.includes("=")) {
+          segments.push(t)
+        } else {
+          rejects.push(t)
+        }
+      }
+      const r = tokens[0].trim().toLowerCase()
+      if (r == "low" || r == "medium" || r == "high") {
+        if (!clamped.includes(agent)) {
+          existing.maxRisk = r
+        }
+        out.set(agent, existing)
+      } else {
+        clampedAgent(out, clamped, rejects, agent, part)
+      }
+    } else if (lhs == "deny-cat") {
+      let anyValid = false
+      for (const c of rhs.split(",")) {
+        const cc = c.trim().toLowerCase()
+        if (cc == "") {
+          continue
+        }
+        if (VALID_CATS.includes(cc)) {
+          if (!existing.denyCat.includes(cc)) {
+            existing.denyCat.push(cc)
+          }
+          anyValid = true
+        } else {
+          rejects.push(cc)
+        }
+      }
+      if (anyValid) {
+        out.set(agent, existing)
+      } else {
+        clampedAgent(out, clamped, rejects, agent, part)
+      }
+    } else {
+      clampedAgent(out, clamped, rejects, agent, part)
+    }
+  }
+  if (out.size == 0 && rejects.length > 0) {
+    out.set(ALL_AGENTS, { maxRisk: "low", denyCat: [] })
+  }
+  return { policy: out, rejects }
+}
+
+function getAgentCapParseRejects(): string[] uses shell {
+  return parseAgentCapPolicyWithRejects().rejects
+}
+
+function agentPolicyReason(tool: permissions.PermissionTool, agentType: string | null): CapabilityKillReason | null uses shell {
+  if ((flagRegistry.flagEnv("MERCURY_AGENT_CAP") ?? "") == "") {
+    return null
+  }
+  const policy = parseAgentCapPolicyWithRejects().policy
+  if (policy.size == 0) {
+    return null
+  }
+  const key = agentKey(agentType)
+  const risk = manifest.deriveRisk(tool.capability)
+  const cat = manifest.deriveCategory(tool.capability)
+  for (const probeKey of [key, ALL_AGENTS]) {
+    const rule = policy.get(probeKey)
+    if (rule == null) {
+      continue
+    }
+    const agentTok = probeKey == "" ? ALL_AGENTS : probeKey
+    const maxRisk = rule.maxRisk
+    if (maxRisk != null && riskRank(risk) > riskRank(maxRisk)) {
+      return { kind: "capability-gate", killPattern: `${agentTok}:max-risk=${maxRisk}` }
+    }
+    if (rule.denyCat.includes(cat)) {
+      return { kind: "capability-gate", killPattern: `${agentTok}:deny-cat=${cat}` }
+    }
+  }
+  return null
+}
+
+function isToolKilled(tool: permissions.PermissionTool, agentType: string | null): bool uses shell {
+  if (isCapabilityKilled(tool.name, agentType)) {
+    return true
+  }
+  for (const alias of tool.aliases) {
+    if (isCapabilityKilled(alias, agentType)) {
+      return true
+    }
+  }
+  return agentPolicyReason(tool, agentType) != null
+}
+
+function toolKillReason(tool: permissions.PermissionTool, agentType: string | null): CapabilityKillReason | null uses shell {
+  const primary = capabilityKillReason(tool.name, agentType)
+  if (primary != null) {
+    return primary
+  }
+  for (const alias of tool.aliases) {
+    const r = capabilityKillReason(alias, agentType)
+    if (r != null) {
+      return r
+    }
+  }
+  return agentPolicyReason(tool, agentType)
+}

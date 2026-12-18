@@ -4,7 +4,7 @@ const WORD_LISTS = ["command", "declaration_command", "unset_command"]
 
 const STATEMENT_STARTS = ["if", "while", "until", "for", "select", "case", "function"]
 
-const DECLARATIONS = ["declare", "typeset", "export", "readonly", "local"]
+const DECLARATION_WORDS = ["declare", "typeset", "export", "readonly", "local"]
 
 type Heredoc = { delimiter: string, quoted: bool, strip: bool }
 
@@ -416,7 +416,7 @@ function bodyOf(mut p: P, stops: string[]): bashParser.TsNode | null {
   if (word == "function") {
     return functionDefinition(p, true)
   }
-  if (DECLARATIONS.includes(word)) {
+  if (DECLARATION_WORDS.includes(word)) {
     return declaration(p, "declaration_command")
   }
   if (word == "unset" || word == "unsetenv") {

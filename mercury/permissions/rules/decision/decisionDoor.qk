@@ -1,0 +1,9 @@
+function hasPermissionsToUseTool(call: wrapper.Call, read: engine.ContextRead): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const outcome = wrapper.decideToolPermissionWithModes(call, read)
+  debugLog.logForDebugging(`permission decision for ${call.tool.name}: ${outcome.decision.behavior} \u{2014} ${json.stringify({ engine: outcome.engineTrace, wrapper: outcome.wrapper })}`, "debug")
+  return outcome.decision
+}
+
+function checkRuleBasedPermissions(tool: permissions.PermissionTool, input: json.Value, read: engine.ContextRead, agentType: string | null): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+  return engine.decideRuleBasedPermissions(tool, input, read, agentType).decision
+}

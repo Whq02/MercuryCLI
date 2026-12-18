@@ -14,10 +14,10 @@ type PermissionRuleValue = { toolName: string, ruleContent?: string, reason?: st
 type PermissionRule = { source: PermissionRuleSource, ruleBehavior: PermissionBehavior, ruleValue: PermissionRuleValue }
 
 type PermissionUpdate =
-  | { type: "addRules", rules: PermissionRuleValue[], behavior: PermissionBehavior, destination: PermissionUpdateDestination }
-  | { type: "replaceRules", rules: PermissionRuleValue[], behavior: PermissionBehavior, destination: PermissionUpdateDestination }
-  | { type: "removeRules", rules: PermissionRuleValue[], behavior: PermissionBehavior, destination: PermissionUpdateDestination }
-  | { type: "setMode", mode: ExternalPermissionMode, destination: PermissionUpdateDestination }
+  | { type: "addRules", rules: PermissionRuleValue[], behavior: PermissionBehavior, destination: PermissionRuleSource }
+  | { type: "replaceRules", rules: PermissionRuleValue[], behavior: PermissionBehavior, destination: PermissionRuleSource }
+  | { type: "removeRules", rules: PermissionRuleValue[], behavior: PermissionBehavior, destination: PermissionRuleSource }
+  | { type: "setMode", mode: ExternalPermissionMode, destination: PermissionRuleSource }
 
 type BypassedAskRoad = "toolAskRule" | "contentAskRule" | "orgAskCeiling" | "safetyCheckAsk"
 
@@ -72,10 +72,10 @@ type PermissionTool = {
   name: string,
   aliases: string[],
   mcpInfo?: McpInfo,
-  checkPermissions?: ((given: json.Value, context: ToolPermissionContext) => PermissionResult uses files, shell, clock),
+  capability: manifest.CapabilityTool,
+  checkPermissions?: ((given: json.Value, context: ToolPermissionContext) => PermissionResult uses files, shell, clock, random, screen),
   requiresUserInteraction?: ((given: json.Value) => bool),
-  shellCommandOf?: ((given: json.Value) => string),
-  inputValid: bool
+  shellCommandOf?: ((given: json.Value) => string | null),
 }
 
 type DecisionEntry = "full" | "ruleSubset"

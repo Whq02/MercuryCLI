@@ -1,0 +1,178 @@
+type FullDecisionOutcome = { decision: permissions.PermissionResult, engineTrace: permissions.DecisionTrace, wrapper: permissions.WrapperTrace }
+
+type Granted = { decision: permissions.PermissionResult, rules: permissions.ToolPermissionContext }
+
+type Call = { tool: permissions.PermissionTool, input: json.Value, toolUseID: string, seat: string, agentType: string | null }
+
+function guardHookUpdatedInput(rechecked: permissions.PermissionResult | null, toolName: string): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+  if (rechecked != null && (rechecked.behavior == "deny" || rechecked.behavior == "ask")) {
+    debugLog.logForDebugging(`PermissionRequest hook allowed ${toolName} with updatedInput, but a ${rechecked.behavior} rule overrides: ${rechecked.message}`, "error")
+    return rechecked
+  }
+  return null
+}
+
+function hookFields(call: Call, suggestions: permissions.PermissionUpdate[] | null): Map<string, json.Value> {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("tool", call.tool.name)
+  fields.set("input", call.input)
+  fields.set("call_id", call.toolUseID)
+  if (suggestions != null) {
+    fields.set("suggestions", { kind: "list", list: suggestions.map(permissionUpdateSchema.permissionUpdateJson) })
+  }
+  return fields
+}
+
+function consultHeadlessPermissionHooks(call: Call, read: engine.ContextRead, permissionMode: string, suggestions: permissions.PermissionUpdate[] | null): permissions.PermissionResult | null uses files, shell, clock, random, screen {
+  const fired = hookFire.fireHooks("permission.ask", hookFields(call, suggestions), { scope: hookFire.scopeOf(call.seat), budgetMs: 0, permissionMode, crewmateType: "" })
+  const names = fired.outcomes.map(outcome => outcome.name).join(", ")
+  const answer = fired.answer
+  const stop = answer.stop
+  if (stop != null) {
+    debugLog.logForDebugging(`a permission.ask hook (${names}) ended the turn: ${stop}`, "debug")
+    return { behavior: "deny", message: stop, decisionReason: { type: "hook", hookName: names, reason: stop } }
+  }
+  const block = answer.block
+  if (block != null) {
+    return { behavior: "deny", message: block, decisionReason: { type: "hook", hookName: names, reason: block } }
+  }
+  if (answer.permission != "allow") {
+    return null
+  }
+  let finalInput = call.input
+  const rewritten = answer.input
+  if (rewritten != null) {
+    finalInput = { kind: "map", map: rewritten }
+    const rechecked = engine.decideRuleBasedPermissions(call.tool, finalInput, read, call.agentType).decision
+    const overridden = guardHookUpdatedInput(rechecked, call.tool.name)
+    if (overridden != null) {
+      if (overridden.behavior == "deny") {
+        return overridden
+      }
+      return { behavior: "deny", message: overridden.message, decisionReason: overridden.decisionReason ?? { type: "other", reason: "ask rule on hook-rewritten input" } }
+    }
+  }
+  const updates = permissionUpdateSchema.permissionUpdatesOf(answer.rules ?? [])
+  if (updates.length > 0) {
+    permissionUpdate.persistPermissionUpdates(updates)
+    permissionDoor.setToolPermissionContext(permissionUpdate.applyPermissionUpdates(permissionDoor.toolPermissionContext(), updates, "permission-answer"))
+  }
+  return { behavior: "allow", message: "", updatedInput: finalInput, decisionReason: { type: "hook", hookName: names, reason: "" } }
+}
+
+function underStandingAllowRules(read: engine.ContextRead): engine.ContextRead {
+  return () => {
+    const state = read()
+    return state.mode == "flow" ? lateAllowRules.allowRulesThatPreAuthorise(state) : state
+  }
+}
+
+function decisionOnceGranted(call: Call, held: permissions.ToolPermissionContext, grant: permissions.PermissionUpdate[]): Granted | null uses files, shell, clock, random, screen {
+  if (grant.length == 0) {
+    return null
+  }
+  const granted = permissionUpdate.applyPermissionUpdates(held, grant, "permission-answer")
+  const decided = engine.decideToolPermission(call.tool, call.input, () => granted, call.agentType).decision
+  if (decided == null) {
+    return null
+  }
+  return { decision: decided, rules: granted }
+}
+
+function askWithCoveringGrant(call: Call, held: permissions.ToolPermissionContext, asked: permissions.PermissionResult): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const suggestions = asked.suggestions ?? []
+  if (call.tool.shellCommandOf == null || suggestions.length == 0) {
+    return asked
+  }
+  const ruled = suggestions.filter(update => update.type != "setMode")
+  const granted = decisionOnceGranted(call, held, ruled)
+  if (granted != null && granted.decision.behavior == "allow") {
+    return ruled.length == suggestions.length ? asked : { ...asked, suggestions: ruled }
+  }
+  let bare = asked
+  bare.suggestions = null
+  return bare
+}
+
+function suggestionsAllowCall(call: Call, held: permissions.ToolPermissionContext, suggestions: permissions.PermissionUpdate[]): bool uses files, shell, clock, random, screen {
+  if (suggestions.some(update => update.type == "setMode")) {
+    return false
+  }
+  const trial = decisionOnceGranted(call, held, suggestions)
+  if (trial == null) {
+    return false
+  }
+  if (trial.decision.behavior == "allow") {
+    return true
+  }
+  if (trial.decision.behavior != "ask") {
+    return false
+  }
+  return flowPolicy.decideUnderFlow(call.tool, call.input, trial.decision, trial.rules).stage == "flowAllow"
+}
+
+function recordStage(mut stages: permissions.WrapperStageRecord[], stage: permissions.WrapperStageId, outcome: "pass" | "decided", note: string | null) {
+  stages.push(note == null ? { stage, outcome } : { stage, outcome, note })
+}
+
+function decideToolPermissionWithModes(call: Call, read: engine.ContextRead): FullDecisionOutcome uses files, shell, clock, random, screen {
+  const decided = engine.decideToolPermission(call.tool, call.input, underStandingAllowRules(read), call.agentType)
+  const engineTrace = decided.trace
+  const engineDecision = decided.decision ?? { behavior: "ask", message: requestMessage.createPermissionRequestMessage(call.tool.name, null) }
+  let stages: permissions.WrapperStageRecord[] = []
+  if (engineDecision.behavior != "ask") {
+    return { decision: engineDecision, engineTrace, wrapper: { stages, decidedBy: "engine" } }
+  }
+  const held = read()
+  if (held.mode == "dontAsk") {
+    recordStage(stages, "dontAskConversion", "decided", null)
+    return { decision: { behavior: "deny", message: rejectionText.DONT_ASK_REJECT_MESSAGE(call.tool.name), decisionReason: { type: "mode", mode: "dontAsk" } }, engineTrace, wrapper: { stages, decidedBy: "dontAskConversion" } }
+  }
+  let pendingAsk = engineDecision
+  if (held.mode == "flow") {
+    let flowVerdict = flowPolicy.decideUnderFlow(call.tool, call.input, engineDecision, held)
+    const offered = flowVerdict.decision.suggestions ?? []
+    if (flowVerdict.stage == "flowLaw" && offered.length > 0 && !suggestionsAllowCall(call, held, offered)) {
+      flowVerdict.decision.suggestions = null
+    }
+    if (flowVerdict.stage == "flowAllow") {
+      recordStage(stages, "flowFloors", "pass", null)
+      recordStage(stages, "flowLaw", "pass", null)
+      debugLog.logForDebugging(`Flow allows ${call.tool.name}: none of the five`, "debug")
+      recordStage(stages, "flowAllow", "decided", null)
+      return { decision: flowVerdict.decision, engineTrace, wrapper: { stages, decidedBy: "flowAllow" } }
+    }
+    if (flowVerdict.stage == "flowLaw") {
+      recordStage(stages, "flowFloors", "pass", null)
+    }
+    const flowAskHeld = flowVerdict.ask
+    const floor = flowVerdict.floor
+    let note = `item ${flowAskHeld == null ? 0 : flowAskHeld.item}`
+    if (flowVerdict.stage == "flowFloors" && floor != null) {
+      note = floor
+    }
+    const stage: permissions.WrapperStageId = flowVerdict.stage == "flowFloors" ? "flowFloors" : "flowLaw"
+    if (held.shouldAvoidPermissionPrompts == true) {
+      recordStage(stages, stage, "pass", note)
+      pendingAsk = flowVerdict.decision
+    } else {
+      recordStage(stages, stage, "decided", note)
+      const decision = flowVerdict.stage == "flowFloors" ? askWithCoveringGrant(call, held, flowVerdict.decision) : flowVerdict.decision
+      return { decision, engineTrace, wrapper: { stages, decidedBy: stage } }
+    }
+  }
+  if (held.shouldAvoidPermissionPrompts == true) {
+    const hookDecision = consultHeadlessPermissionHooks(call, read, held.mode, pendingAsk.suggestions)
+    if (hookDecision != null) {
+      recordStage(stages, "headlessHooks", "decided", null)
+      return { decision: hookDecision, engineTrace, wrapper: { stages, decidedBy: "headlessHooks" } }
+    }
+    recordStage(stages, "headlessHooks", "pass", null)
+    recordStage(stages, "headlessAutoDeny", "decided", null)
+    const unchecked = permissionResult.uncheckedReason(pendingAsk)
+    const autoReject = unchecked == null ? rejectionText.AUTO_REJECT_MESSAGE(call.tool.name) : rejectionText.UNCHECKED_REJECT_MESSAGE(call.tool.name, unchecked)
+    const message = pendingAsk.message == engineDecision.message && pendingAsk.decisionReason == engineDecision.decisionReason ? autoReject : `${pendingAsk.message} ${autoReject}`
+    return { decision: { behavior: "deny", message, decisionReason: { type: "asyncAgent", reason: "This session cannot present a permission prompt" } }, engineTrace, wrapper: { stages, decidedBy: "headlessAutoDeny" } }
+  }
+  return { decision: askWithCoveringGrant(call, held, pendingAsk), engineTrace, wrapper: { stages, decidedBy: "engine" } }
+}

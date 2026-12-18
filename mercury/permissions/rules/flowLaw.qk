@@ -1,0 +1,5 @@
+failure NotYet { asked: string }
+
+function flowAskFor(tool: permissions.PermissionTool, _input: json.Value, _context: permissions.ToolPermissionContext): flowAsk.FlowAsk | null fails NotYet {
+  fail NotYet { asked: `flow's law for ${tool.name} \u{2014} waits for permissions/rules/flowLaw` }
+}

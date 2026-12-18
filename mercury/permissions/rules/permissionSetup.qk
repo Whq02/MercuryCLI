@@ -1,3 +1,250 @@
+type DangerousPermissionInfo = { ruleValue: permissions.PermissionRuleValue, source: permissions.PermissionRuleSource, ruleDisplay: string, sourceDisplay: string }
+
+type SetPermissionModeResult = { ok: bool, mode: permissionMode.PermissionMode, error: string }
+
+type SessionPermissionModeSource = "launch-flag" | "mode-argument" | "saved-settings" | "session-birth" | "session-choice" | "default"
+
+type SessionPermissionModeResolution = { mode: permissionMode.PermissionMode, source: SessionPermissionModeSource, notification?: string }
+
+type ModeCandidate = { mode: permissionMode.PermissionMode, source: SessionPermissionModeSource }
+
+type ResolvedMode = { mode: permissionMode.PermissionMode, notification: string | null }
+
+type PermissionInit = { toolPermissionContext: permissions.ToolPermissionContext, warnings: string[], dangerousPermissions: DangerousPermissionInfo[] }
+
+const PROGRAM_STARTING_TOOLS = ["Monitor", "Service", "Journey", "Debug", "Eval", "Launch", "Test"]
+
+const POWERSHELL_DANGEROUS_NAMES = ["python", "python3", "python2", "node", "deno", "tsx", "ruby", "perl", "php", "lua", "npx", "bunx", "npm run", "yarn run", "pnpm run", "bun run", "bash", "sh", "ssh", "pwsh", "powershell", "cmd", "wsl", "iex", "invoke-expression", "icm", "invoke-command", "start-process", "saps", "start", "start-job", "sajb", "start-threadjob", "register-objectevent", "register-engineevent", "register-wmievent", "register-scheduledjob", "new-pssession", "nsn", "enter-pssession", "etsn", "add-type", "new-object"]
+
+const VALID_DESTINATIONS = ["userSettings", "projectSettings", "localSettings", "cliArg", "session"]
+
+const POWERSHELL_TOOL_NAME = "PowerShell"
+
+failure FlowUnavailable { message: string }
+
+function contentMatchesDangerousPattern(content: string | null, patterns: string[]): bool {
+  if (content == null || content.trim() == "" || content.trim() == "*") {
+    return true
+  }
+  const c = content.trim().toLowerCase()
+  return patterns.some(p => {
+    const pl = p.toLowerCase()
+    return c == pl || c == `${pl}*` || c == `${pl} *` || (c.startsWith(`${pl} -`) && c.endsWith("*"))
+  })
+}
+
+function isDangerousBashPermission(toolName: string, ruleContent: string | null): bool {
+  if (toolName != bash.BASH_TOOL_NAME) {
+    return false
+  }
+  return contentMatchesDangerousPattern(ruleContent, dangerousPatterns.DANGEROUS_BASH_PATTERNS) || runsAnotherProgram(ruleContent)
+}
+
+function runsAnotherProgram(ruleContent: string | null): bool {
+  const content = (ruleContent ?? "").trim().toLowerCase()
+  return dangerousPatterns.PROGRAM_WRAPPERS.some(wrapper => content == wrapper || content == `${wrapper}*` || (content.startsWith(`${wrapper} `) && content.endsWith("*")))
+}
+
+function startsProgramsUnread(toolName: string, ruleContent: string | null): bool {
+  if (!PROGRAM_STARTING_TOOLS.includes(toolName)) {
+    return false
+  }
+  if (ruleContent == null || ruleContent.trim() == "" || ruleContent.trim() == "*") {
+    return true
+  }
+  return toolName == "Monitor" && isDangerousBashPermission(bash.BASH_TOOL_NAME, ruleContent)
+}
+
+function withExe(name: string): string {
+  const parts = name.split(" ")
+  return [`${parts[0]}.exe`].concat(parts.slice(1)).join(" ")
+}
+
+function isDangerousPowerShellPermission(toolName: string, ruleContent: string | null): bool {
+  if (toolName != POWERSHELL_TOOL_NAME) {
+    return false
+  }
+  if (contentMatchesDangerousPattern(ruleContent, POWERSHELL_DANGEROUS_NAMES)) {
+    return true
+  }
+  return contentMatchesDangerousPattern(ruleContent, POWERSHELL_DANGEROUS_NAMES.map(withExe))
+}
+
+function isDangerousTaskPermission(toolName: string): bool {
+  return toolName == crewmate.CREWMATE_TOOL_NAME
+}
+
+function ruleDisplay(value: permissions.PermissionRuleValue): string {
+  const content = value.ruleContent
+  return content != null && content != "" ? `${value.toolName}(${content})` : `${value.toolName}(*)`
+}
+
+function isDangerousRule(toolName: string, ruleContent: string | null): bool {
+  return isDangerousBashPermission(toolName, ruleContent) || isDangerousPowerShellPermission(toolName, ruleContent) || isDangerousTaskPermission(toolName) || startsProgramsUnread(toolName, ruleContent)
+}
+
+function cliSpec(spec: string): permissions.PermissionRuleValue | null {
+  const trimmed = spec.trim()
+  const open = trimmed.indexOf("(")
+  if (open == -1) {
+    return trimmed == "" ? null : { toolName: trimmed }
+  }
+  if (open == 0 || !trimmed.endsWith(")") || trimmed.indexOf(")") != trimmed.length - 1) {
+    return null
+  }
+  const toolName = trimmed.slice(0, open).trim()
+  if (toolName == "") {
+    return null
+  }
+  const raw = trimmed.slice(open + 1, trimmed.length - 1).trim()
+  return raw == "" ? { toolName } : { toolName, ruleContent: raw }
+}
+
+function findDangerousPermissions(rules: permissions.PermissionRule[], cliAllowedTools: string[]): DangerousPermissionInfo[] {
+  let dangerous: DangerousPermissionInfo[] = []
+  for (const rule of rules) {
+    if (rule.ruleBehavior != "allow" || !isDangerousRule(rule.ruleValue.toolName, rule.ruleValue.ruleContent)) {
+      continue
+    }
+    dangerous.push({ ruleValue: rule.ruleValue, source: rule.source, ruleDisplay: ruleDisplay(rule.ruleValue), sourceDisplay: rule.source })
+  }
+  for (const spec of cliAllowedTools) {
+    const ruleValue = cliSpec(spec)
+    if (ruleValue == null || !isDangerousRule(ruleValue.toolName, ruleValue.ruleContent)) {
+      continue
+    }
+    dangerous.push({ ruleValue, source: "cliArg", ruleDisplay: ruleDisplay(ruleValue), sourceDisplay: "--allowed-tools" })
+  }
+  return dangerous
+}
+
+function stripDangerousPermissionsForFlow(context: permissions.ToolPermissionContext): permissions.ToolPermissionContext uses files, shell, clock, random, screen {
+  const dangerous = findDangerousPermissions(getAllowRulesFromContext(context), [])
+  let next = context
+  if (dangerous.length == 0) {
+    if (next.strippedDangerousRules == null) {
+      next.strippedDangerousRules = new Map()
+    }
+    return next
+  }
+  let stash: Map<string, string[]> = next.strippedDangerousRules ?? new Map()
+  let rules = next.alwaysAllowRules
+  for (const perm of dangerous) {
+    if (!VALID_DESTINATIONS.includes(perm.source)) {
+      continue
+    }
+    debugLog.logForDebugging(`flow: setting aside ${perm.ruleDisplay} from ${perm.sourceDisplay} (a dangerous allow rule never applies in flow)`, "debug")
+    const serialized = permissionRuleParser.permissionRuleValueToString(perm.ruleValue)
+    rules.set(perm.source, (rules.get(perm.source) ?? []).filter(entry => permissionRuleParser.permissionRuleValueToString(permissionRuleParser.permissionRuleValueFromString(entry)) != serialized))
+    let aside = stash.get(perm.source) ?? []
+    if (!aside.includes(serialized)) {
+      aside.push(serialized)
+    }
+    stash.set(perm.source, aside)
+  }
+  next.alwaysAllowRules = rules
+  next.strippedDangerousRules = stash
+  return next
+}
+
+function restoreDangerousPermissions(context: permissions.ToolPermissionContext): permissions.ToolPermissionContext {
+  const stripped = context.strippedDangerousRules
+  if (stripped == null) {
+    return context
+  }
+  let next = context
+  let rules = next.alwaysAllowRules
+  for (const [source, entries] of stripped) {
+    if (entries.length > 0) {
+      rules.set(source, (rules.get(source) ?? []).concat(entries))
+    }
+  }
+  next.alwaysAllowRules = rules
+  next.strippedDangerousRules = new Map()
+  return next
+}
+
+function transitionPermissionMode(fromMode: permissionMode.PermissionMode, toMode: permissionMode.PermissionMode, context: permissions.ToolPermissionContext): permissions.ToolPermissionContext uses files, shell, clock, random, screen fails FlowUnavailable {
+  if (fromMode == toMode) {
+    return context
+  }
+  if (toMode == "flow") {
+    if (!isFlowGateEnabled()) {
+      fail FlowUnavailable { message: "Flow is not available." }
+    }
+    return stripDangerousPermissionsForFlow(context)
+  }
+  if (fromMode == "flow") {
+    return restoreDangerousPermissions(context)
+  }
+  return context
+}
+
+function setPermissionModeWithGuards(mode: permissionMode.PermissionMode, road: modeTransitions.ModeTransitionRoad): SetPermissionModeResult uses files, shell, clock, random, screen {
+  const context = permissionDoor.toolPermissionContext()
+  const validation = validateModeEntry(mode, context)
+  if (!validation.ok) {
+    if (context.mode != mode) {
+      modeTransitions.holdModeTransition(context.mode, mode, road, validation.error)
+    }
+    return validation
+  }
+  if (context.mode == mode) {
+    return validation
+  }
+  let transitioned = context
+  try {
+    transitioned = transitionPermissionMode(context.mode, mode, context)
+  } catch (e: FlowUnavailable) {
+    return { ok: false, mode, error: e.message }
+  }
+  modeTransitions.recordModeTransition(context.mode, mode, road, null)
+  permissionDoor.setToolPermissionContext({ ...transitioned, mode })
+  return validation
+}
+
+function validateModeEntry(mode: permissionMode.PermissionMode, context: permissions.ToolPermissionContext): SetPermissionModeResult uses files, shell {
+  if (mode == "sovereign") {
+    if (isSovereignDisabled()) {
+      return { ok: false, mode, error: "Sovereign Mode is disabled by settings or organisation policy." }
+    }
+    if (!context.isBypassPermissionsModeAvailable) {
+      return { ok: false, mode, error: "Sovereign Mode requires launching with --sovereign." }
+    }
+  }
+  if (mode == "flow" && !isFlowGateEnabled()) {
+    return { ok: false, mode, error: isFlowDisabledBySettings() ? "Flow is not available. Flow is closed by your settings." : "Flow is not available." }
+  }
+  return { ok: true, mode, error: "" }
+}
+
+function guardrailsFlag(name: string): bool uses files, shell {
+  const guardrails = settings.getInitialSettings().guardrails
+  return guardrails != null && guardrails[name] == true
+}
+
+function isFlowDisabledBySettings(): bool uses files, shell {
+  return guardrailsFlag("disableFlowMode")
+}
+
+function isFlowGateEnabled(): bool uses files, shell {
+  return !isFlowDisabledBySettings()
+}
+
+function isSovereignDisabled(): bool uses files, shell {
+  return guardrailsFlag("disableSovereignMode")
+}
+
+function createSovereignDisabledContext(currentContext: permissions.ToolPermissionContext): permissions.ToolPermissionContext uses files, shell, clock, random, screen {
+  let next = currentContext
+  if (permissionMode.modeBypassesPermissions(currentContext.mode)) {
+    modeTransitions.recordModeTransition(currentContext.mode, "default", "bypass-disabled", null)
+    next.mode = "default"
+  }
+  next.isBypassPermissionsModeAvailable = false
+  return next
+}
+
 function parseToolListFromCLI(tools: string[]): string[] {
   const joined = tools.join(",")
   let out: string[] = []
@@ -22,4 +269,183 @@ function parseToolListFromCLI(tools: string[]): string[] {
     out.push(tail)
   }
   return out
+}
+
+function initialPermissionModeFromCLI(permissionModeCli: string | null, dangerouslySkipPermissions: bool): ResolvedMode uses files, shell {
+  const resolution = resolveSessionPermissionMode(permissionModeCli, dangerouslySkipPermissions, flagRegistry.flagEnabled("MERCURY_SKIP_PERMISSIONS"))
+  processState.setSessionPermissionModeResolution(resolution)
+  return { mode: resolution.mode, notification: resolution.notification ?? null }
+}
+
+function sessionPermissionModeSourceWords(source: SessionPermissionModeSource): string {
+  switch (source) {
+    case "launch-flag":
+      return "the launch flag"
+    case "mode-argument":
+      return "the mode argument"
+    case "saved-settings":
+      return "your settings"
+    case "session-birth":
+      return "the session's birth"
+    case "session-choice":
+      return "the session's own choice"
+    case "default":
+      return "the default"
+  }
+}
+
+function describeSessionPermissionMode(mode: permissionMode.PermissionMode, source: SessionPermissionModeSource): string {
+  return `${permissionMode.permissionModeTitle(mode)} \u{b7} from ${sessionPermissionModeSourceWords(source)}`
+}
+
+function resolveSessionPermissionMode(permissionModeCli: string | null, dangerouslySkipPermissions: bool, envSovereignArmed: bool): SessionPermissionModeResolution uses files, shell {
+  let requested: permissionMode.PermissionMode | null = null
+  if (permissionModeCli != null && permissionModeCli != "") {
+    requested = permissionMode.permissionModeFromString(permissionModeCli)
+  }
+  const typedPosture = requested != null && !permissionMode.modeBypassesPermissions(requested)
+  let candidates: ModeCandidate[] = []
+  if (dangerouslySkipPermissions && !typedPosture) {
+    candidates.push({ mode: "sovereign", source: envSovereignArmed ? "session-birth" : "launch-flag" })
+  }
+  if (requested != null) {
+    candidates.push({ mode: requested, source: "mode-argument" })
+  }
+  const settingsMode = savedPermissionModeCandidate()
+  if (settingsMode != null) {
+    candidates.push({ mode: settingsMode, source: "saved-settings" })
+  }
+  const result = resolvePermissionModeCandidates(candidates.map(c => c.mode), dangerouslySkipPermissions && !typedPosture)
+  let source: SessionPermissionModeSource = "default"
+  for (const c of candidates) {
+    if (c.mode == result.mode) {
+      source = c.source
+      break
+    }
+  }
+  const notification = result.notification
+  return notification == null ? { mode: result.mode, source } : { mode: result.mode, source, notification }
+}
+
+function resolvePermissionModeCandidates(candidates: permissionMode.PermissionMode[], dangerouslySkipPermissions: bool): ResolvedMode uses files, shell {
+  const sovereignDisabled = isSovereignDisabled()
+  let notification: string | null = null
+  let resolvedMode: permissionMode.PermissionMode = "default"
+  for (const candidate of candidates) {
+    if (candidate == "sovereign") {
+      if (sovereignDisabled) {
+        notification = "Sovereign Mode has been disabled by your settings."
+        continue
+      }
+      if (!dangerouslySkipPermissions) {
+        notification = "Sovereign Mode requires launching with --sovereign because it is a bypass-posture mode."
+        continue
+      }
+    }
+    resolvedMode = candidate
+    break
+  }
+  return { mode: resolvedMode, notification }
+}
+
+function savedPermissionModeCandidate(): permissionMode.PermissionMode | null uses files, shell {
+  const read = settings.getSettingsWithErrors()
+  const raw = read.settings.guardrails.mode
+  if (raw == null || raw.kind != "string" || raw.string == "") {
+    let wrong = false
+    for (const error of read.errors) {
+      if (error.path == "guardrails.mode") {
+        wrong = true
+      }
+    }
+    return wrong ? "default" : null
+  }
+  return permissionMode.permissionModeFromString(raw.string)
+}
+
+function resolveSavedPermissionMode(): ResolvedMode | null uses files, shell {
+  const saved = savedPermissionModeCandidate()
+  if (saved == null) {
+    return null
+  }
+  return resolvePermissionModeCandidates([saved], false)
+}
+
+function initializeToolPermissionContext(allowedToolsCli: string[], disallowedToolsCli: string[], baseToolsCli: string[] | null, mode: permissionMode.PermissionMode, allowDangerouslySkipPermissions: bool): PermissionInit uses files, shell, clock, random, screen {
+  const allowedTools = parseToolListFromCLI(allowedToolsCli).map(normalizeRuleString)
+  const disallowedTools = parseToolListFromCLI(disallowedToolsCli)
+  const diskRules = permissionsLoader.loadAllPermissionRulesFromDisk()
+  const isBypassPermissionsModeAvailable = (permissionMode.modeBypassesPermissions(mode) || allowDangerouslySkipPermissions) && !isSovereignDisabled()
+  const dangerousPermissions = mode == "flow" ? findDangerousPermissions(diskRules, allowedTools) : []
+  let notes: string[] = []
+  if (allowedTools.includes("LSP")) {
+    notes.push(toolFamily.lspCliNote("--allowed-tools"))
+  }
+  if (disallowedTools.includes("LSP")) {
+    notes.push(toolFamily.lspCliNote("--block-tools"))
+  }
+  for (const rule of diskRules) {
+    if (rule.ruleValue.toolName == "LSP" && rule.ruleValue.ruleContent == null) {
+      notes.push(toolFamily.lspPermissionNote(rule.source))
+    }
+  }
+  for (const source of settingSources.getEnabledSettingSources()) {
+    const hooks = settings.getSettingsForSource(source).events.hooks
+    if (hooks == null || hooks.kind != "map") {
+      continue
+    }
+    for (const [event, entries] of hooks.map) {
+      if (entries == null || entries.kind != "list") {
+        continue
+      }
+      for (const entry of entries.list) {
+        const match = entry.match
+        notes.push(toolFamily.lspHookNote(event, match != null && match.kind == "string" ? match.string : "", source))
+      }
+    }
+  }
+  let warnings: string[] = []
+  for (const note of notes) {
+    if (note != "" && !warnings.includes(note)) {
+      warnings.push(note)
+    }
+  }
+  let allow: Map<string, string[]> = new Map()
+  allow.set("cliArg", allowedTools)
+  let deny: Map<string, string[]> = new Map()
+  deny.set("cliArg", disallowedTools)
+  let initialContext: permissions.ToolPermissionContext = { mode, alwaysAllowRules: allow, alwaysDenyRules: deny, alwaysAskRules: new Map(), isBypassPermissionsModeAvailable, isFlowAvailable: isFlowGateEnabled() }
+  if (baseToolsCli != null) {
+    initialContext.baseTools = parseToolListFromCLI(baseToolsCli)
+  }
+  const toolPermissionContext = permissionDoor.applyPermissionRulesToPermissionContext(initialContext, diskRules)
+  lateAllowRules.forgetLateAllowRules()
+  modeTransitions.recordModeTransition(null, mode, "boot", null)
+  return { toolPermissionContext, warnings, dangerousPermissions }
+}
+
+function normalizeRuleString(rule: string): string {
+  const value = permissionRuleParser.permissionRuleValueFromString(rule)
+  const content = value.ruleContent
+  return content != null && content != "" ? `${value.toolName}(${content})` : value.toolName
+}
+
+function exactOperatorAllows(context: permissions.ToolPermissionContext): string[] {
+  if (context.mode == "apollo") {
+    return []
+  }
+  return (context.alwaysAllowRules.get("userSettings") ?? []).filter(rule => !rule.includes("*") && !rule.includes("?"))
+}
+
+function getAllowRulesFromContext(context: permissions.ToolPermissionContext): permissions.PermissionRule[] {
+  let rules: permissions.PermissionRule[] = []
+  for (const [source, entries] of context.alwaysAllowRules) {
+    if (!permissions.isRuleSource(source)) {
+      continue
+    }
+    for (const entry of entries) {
+      rules.push({ source, ruleBehavior: "allow", ruleValue: permissionRuleParser.permissionRuleValueFromString(entry) })
+    }
+  }
+  return rules
 }

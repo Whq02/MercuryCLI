@@ -2522,3 +2522,14 @@ function scoutPrompt(guidance: string): string { return `You are Mercury's repos
 function scoutToolRefusal(scout: string, toolName: string): string { return `${scout} is read-only: ${toolName} would write or change state here, so the call is refused.` }
 
 const SCOUT_SHELL_NOT_YET = "a read-only shell for mercury-scout is not built yet \u{2014} waits for platform/shell/bash/readOnlyValidation.describeBashNotReadOnly"
+const ORG_ASK_REASON = "Your organization requires approval for this tool"
+function ungrantedLine(toolName: string): string { return `Mercury requested permissions to use ${toolName}, but you haven't granted it yet.` }
+function modeApprovalLine(toolName: string, title: string): string { return `Current permission mode (${title}) requires approval for this ${toolName} command` }
+function partsNeedApproval(toolName: string, parts: string[]): string { if (parts.length == 0) { return `Several parts of this ${toolName} command need approval` }; return `${parts.length == 1 ? "One part" : "Several parts"} of this ${toolName} command ${parts.length == 1 ? "needs" : "need"} approval: ${parts.join(", ")}` }
+function promptToolApprovalLine(promptToolName: string, toolName: string): string { return `Tool '${promptToolName}' requires approval for this ${toolName} command` }
+function hookBlockedLine(hookName: string, reason: string): string { return `Hook '${hookName}' blocked this action: ${reason}` }
+function hookApprovalLine(hookName: string, toolName: string): string { return `Hook '${hookName}' requires approval for this ${toolName} command` }
+function killedToolLine(toolName: string): string { return `Permission to use ${toolName} has been denied: capability switched off by operator.` }
+function killedToolReason(toolName: string): string { return `Capability '${toolName}' has been switched off for this agent by the operator.` }
+function uncheckedToolLine(toolName: string, error: string): string { return `The permission check for ${toolName} could not run, so this call could not be checked: ${error}` }
+function flowAskSentence(subject: string, why: string): string { return `Flow asks before ${subject}: ${why}.` }

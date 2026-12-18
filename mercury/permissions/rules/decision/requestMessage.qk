@@ -1,0 +1,43 @@
+function reasonLine(toolName: string, reason: permissions.PermissionDecisionReason): string uses files, shell {
+  switch (reason.type) {
+    case "rule":
+      return ruleReason.ruleSentence(`This ${toolName} call`, "ask", reason.rule)
+    case "mode":
+      return prompts.modeApprovalLine(toolName, permissionMode.permissionModeTitle(reason.mode))
+    case "subcommandResults": {
+      let parts: string[] = []
+      for (const [command, result] of reason.reasons) {
+        if (result.behavior != "ask" && result.behavior != "passthrough") {
+          continue
+        }
+        parts.push(command)
+      }
+      return prompts.partsNeedApproval(toolName, parts)
+    }
+    case "permissionPromptTool":
+      return prompts.promptToolApprovalLine(reason.permissionPromptToolName ?? "", toolName)
+    case "hook":
+      return reason.reason != "" ? prompts.hookBlockedLine(reason.hookName, reason.reason) : prompts.hookApprovalLine(reason.hookName, toolName)
+    case "guard":
+      return reason.reason
+    case "asyncAgent":
+      return reason.reason
+    case "workingDir":
+      return reason.reason
+    case "safetyCheck":
+      return reason.reason
+    case "lease":
+      return reason.reason
+    case "other":
+      return reason.reason
+    case "bypassedAsk":
+      return createPermissionRequestMessage(toolName, reason.cause)
+  }
+}
+
+function createPermissionRequestMessage(toolName: string, decisionReason: permissions.PermissionDecisionReason | null): string uses files, shell {
+  if (decisionReason == null) {
+    return prompts.ungrantedLine(toolName)
+  }
+  return reasonLine(toolName, decisionReason)
+}

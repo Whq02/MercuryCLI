@@ -134,3 +134,4 @@ src/integrations/skills/bundled/mercuryDocsPages.ts -> mercury/integrations/skil
 src/integrations/skills/bundled/packedDocPage.ts -> mercury/integrations/skills/bundled/mercuryDocsPages.qk (folded)
 src/integrations/skills/bundled/loop.ts -> mercury/integrations/skills/bundled/loop.qk
 src/integrations/skills/bundled/schedule.ts -> mercury/integrations/skills/bundled/scheduleSkill.qk (the daemon line waits on daemon/control/status)
+src/integrations/lsp-family/toolFamily.ts -> mercury/integrations/lsp-family/toolFamily.qk

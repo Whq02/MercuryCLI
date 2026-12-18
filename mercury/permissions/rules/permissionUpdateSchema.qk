@@ -1,0 +1,106 @@
+const DESTINATIONS = ["userSettings", "projectSettings", "localSettings", "session", "cliArg"]
+
+function ruleValueOf(value: json.Value): permissions.PermissionRuleValue | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  const toolName = value.map.get("toolName")
+  if (toolName == null || toolName.kind != "string") {
+    return null
+  }
+  const content = value.map.get("ruleContent")
+  if (content == null) {
+    return { toolName: toolName.string }
+  }
+  if (content.kind != "string") {
+    return null
+  }
+  return { toolName: toolName.string, ruleContent: content.string }
+}
+
+function permissionUpdateOf(value: json.Value): permissions.PermissionUpdate | null {
+  if (value == null || value.kind != "map") {
+    return null
+  }
+  const kind = value.map.get("type")
+  const destination = value.map.get("destination")
+  if (kind == null || kind.kind != "string" || destination == null || destination.kind != "string" || !DESTINATIONS.includes(destination.string)) {
+    return null
+  }
+  const where = destination.string
+  if (!permissions.isRuleSource(where)) {
+    return null
+  }
+  if (kind.string == "setMode") {
+    const mode = value.map.get("mode")
+    if (mode == null || mode.kind != "string") {
+      return null
+    }
+    const named = mode.string
+    if (!(named is permissions.ExternalPermissionMode)) {
+      return null
+    }
+    return { type: "setMode", mode: named, destination: where }
+  }
+  const behavior = value.map.get("behavior")
+  const listed = value.map.get("rules")
+  if (behavior == null || behavior.kind != "string" || listed == null || listed.kind != "list") {
+    return null
+  }
+  const verdict = behavior.string
+  if (!(verdict is permissions.PermissionBehavior)) {
+    return null
+  }
+  let rules: permissions.PermissionRuleValue[] = []
+  for (const item of listed.list) {
+    const rule = ruleValueOf(item)
+    if (rule == null) {
+      return null
+    }
+    rules.push(rule)
+  }
+  switch (kind.string) {
+    case "addRules":
+      return { type: "addRules", rules, behavior: verdict, destination: where }
+    case "replaceRules":
+      return { type: "replaceRules", rules, behavior: verdict, destination: where }
+    case "removeRules":
+      return { type: "removeRules", rules, behavior: verdict, destination: where }
+  }
+  return null
+}
+
+function permissionUpdatesOf(values: json.Value[]): permissions.PermissionUpdate[] {
+  let updates: permissions.PermissionUpdate[] = []
+  for (const value of values) {
+    const update = permissionUpdateOf(value)
+    if (update != null) {
+      updates.push(update)
+    }
+  }
+  return updates
+}
+
+function ruleValueJson(rule: permissions.PermissionRuleValue): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("toolName", rule.toolName)
+  const content = rule.ruleContent
+  if (content != null) {
+    out.set("ruleContent", content)
+  }
+  return { kind: "map", map: out }
+}
+
+function permissionUpdateJson(update: permissions.PermissionUpdate): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("type", update.type)
+  switch (update.type) {
+    case "setMode":
+      out.set("mode", update.mode)
+    case "addRules", "replaceRules", "removeRules":
+      out.set("rules", { kind: "list", list: update.rules.map(ruleValueJson) })
+      out.set("behavior", update.behavior)
+  }
+  out.set("destination", update.destination)
+  return { kind: "map", map: out }
+}

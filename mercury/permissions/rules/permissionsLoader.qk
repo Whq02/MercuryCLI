@@ -1,0 +1,96 @@
+const BEHAVIORS: permissions.PermissionBehavior[] = ["allow", "deny", "ask"]
+
+function shouldAllowManagedPermissionRulesOnly(): bool uses files, shell {
+  const guardrails = settings.getSettingsForSource("policySettings").guardrails
+  return guardrails != null && guardrails.managedOnly == true
+}
+
+function shouldShowAlwaysAllowOptions(): bool uses files, shell {
+  return !shouldAllowManagedPermissionRulesOnly()
+}
+
+function getPermissionRulesForSource(source: settingSources.SettingSource): permissions.PermissionRule[] uses files, shell {
+  const guardrails = settings.getSettingsForSource(source).guardrails
+  const reasonsRaw = guardrails.reasons
+  if (guardrails == null || guardrails.kind != "map") {
+    return []
+  }
+  const held = settingSources.isCheckoutSourceHeldForTrust(source)
+  const reasons: Map<string, string> = held ? new Map() : ruleReason.normaliseRuleReasons(reasonsRaw)
+  let rules: permissions.PermissionRule[] = []
+  for (const behavior of BEHAVIORS) {
+    if (held && behavior == "allow") {
+      continue
+    }
+    const entries = guardrails.map.get(behavior)
+    if (entries == null || entries.kind != "list") {
+      continue
+    }
+    for (const entry of entries.list) {
+      if (entry == null || entry.kind != "string") {
+        continue
+      }
+      let parsed = permissionRuleParser.permissionRuleValueFromString(entry.string)
+      const reason = reasons.get(ruleReason.ruleSpelling(parsed))
+      if (reason != null) {
+        parsed.reason = reason
+      }
+      rules.push({ source, ruleBehavior: behavior, ruleValue: parsed })
+    }
+  }
+  return rules
+}
+
+function loadAllPermissionRulesFromDisk(): permissions.PermissionRule[] uses files, shell {
+  const sources: settingSources.SettingSource[] = shouldAllowManagedPermissionRulesOnly() ? ["policySettings"] : settingSources.getLaunchSettingSources()
+  let rules: permissions.PermissionRule[] = []
+  for (const source of sources) {
+    rules = rules.concat(getPermissionRulesForSource(source))
+  }
+  return rules
+}
+
+function editableSourceOf(source: permissions.PermissionRuleSource): settingSources.EditableSettingSource | null {
+  switch (source) {
+    case "userSettings", "projectSettings", "localSettings":
+      return source
+    case "flagSettings", "policySettings", "cliArg", "command", "session", "toolsNarrowing", "mcpServerPolicy":
+      return null
+  }
+}
+
+function deletePermissionRuleFromSettings(rule: permissions.PermissionRule): bool uses files, shell, clock, random, screen {
+  const source = editableSourceOf(rule.source)
+  if (source == null) {
+    return false
+  }
+  const guardrails = settings.getSettingsForSource(source).guardrails
+  if (guardrails == null || guardrails.kind != "map") {
+    return false
+  }
+  const existing = guardrails.map.get(rule.ruleBehavior)
+  if (existing == null || existing.kind != "list") {
+    return false
+  }
+  const target = ruleReason.ruleSpelling(permissionRuleParser.permissionRuleValueFromString(ruleReason.ruleSpelling(rule.ruleValue)))
+  let updated: json.Value[] = []
+  for (const entry of existing.list) {
+    if (entry != null && entry.kind == "string" && ruleReason.ruleSpelling(permissionRuleParser.permissionRuleValueFromString(entry.string)) == target) {
+      continue
+    }
+    updated.push(entry)
+  }
+  if (updated.length == existing.list.length) {
+    return false
+  }
+  let nextGuardrails = guardrails.map
+  nextGuardrails.set(rule.ruleBehavior, { kind: "list", list: updated })
+  let patch: Map<string, json.Value> = new Map()
+  patch.set("guardrails", { kind: "map", map: nextGuardrails })
+  const error = settings.updateSettingsForSource(source, patch)
+  if (error != "") {
+    debugLog.logForDebugging(error, "error")
+    return false
+  }
+  return true
+}

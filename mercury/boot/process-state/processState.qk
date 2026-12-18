@@ -391,3 +391,31 @@ door function recordPricingBasis(modelName: string, basis: string) {
 door function getPricingBasis(modelName: string): string | null {
   return pricingBases.get(modelName)
 }
+
+let sessionSovereign = false
+let sessionPermissionModeResolution: permissionSetup.SessionPermissionModeResolution | null = null
+let mainThreadAgentType: string | null = null
+
+door function setSessionSovereign(value: bool) {
+  sessionSovereign = value
+}
+
+door function getSessionSovereign(): bool {
+  return sessionSovereign
+}
+
+door function getSessionPermissionModeResolution(): permissionSetup.SessionPermissionModeResolution | null {
+  return sessionPermissionModeResolution
+}
+
+door function setSessionPermissionModeResolution(resolution: permissionSetup.SessionPermissionModeResolution) {
+  sessionPermissionModeResolution = resolution
+}
+
+door function getMainThreadAgentType(): string | null {
+  return mainThreadAgentType
+}
+
+door function setMainThreadAgentType(agentType: string | null) {
+  mainThreadAgentType = agentType
+}

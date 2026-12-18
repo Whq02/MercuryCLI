@@ -8,3 +8,22 @@ src/permissions/rules/ruleBraces.ts -> mercury/permissions/rules/ruleBraces.qk
 src/permissions/rules/ruleReason.ts -> mercury/permissions/rules/ruleReason.qk
 src/permissions/rules/decision/rules.ts -> mercury/permissions/rules/decision/rules.qk
 src/permissions/rules/decision/command-analysis/wrappers.ts -> mercury/permissions/rules/decision/command-analysis/wrappers.qk
+src/permissions/rules/modeTransitions.ts -> mercury/permissions/rules/modeTransitions.qk
+src/permissions/rules/lateAllowRules.ts -> mercury/permissions/rules/lateAllowRules.qk
+src/permissions/rules/permissionUpdate.ts -> mercury/permissions/rules/permissionUpdate.qk
+src/permissions/rules/PermissionUpdateSchema.ts -> mercury/permissions/rules/permissionUpdateSchema.qk
+src/permissions/rules/permissionsLoader.ts -> mercury/permissions/rules/permissionsLoader.qk
+src/permissions/rules/permissionDoor.ts -> mercury/permissions/rules/permissionDoor.qk (the session's ToolPermissionContext is held here, today's AppState.toolPermissionContext)
+src/permissions/rules/dangerousPatterns.ts -> mercury/permissions/rules/dangerousPatterns.qk
+src/permissions/rules/permissionSetup.ts -> mercury/permissions/rules/permissionSetup.qk
+src/permissions/rules/capabilityGate.ts -> mercury/permissions/rules/capabilityGate.qk
+src/permissions/rules/flowAsk.ts -> mercury/permissions/rules/flowAsk.qk
+src/permissions/rules/flowPolicy.ts -> mercury/permissions/rules/flowPolicy.qk
+src/permissions/rules/flowLaw.ts -> mercury/permissions/rules/flowLaw.qk (not ported yet: fails NotYet)
+src/permissions/rules/decision/requestMessage.ts -> mercury/permissions/rules/decision/requestMessage.qk (a Bash part's redirections come off with platform/shell/bash/commands)
+src/permissions/rules/decision/engine.ts -> mercury/permissions/rules/decision/engine.qk (the composed instruction imports wait for filesystem's instruction estate)
+src/permissions/rules/decision/wrapper.ts -> mercury/permissions/rules/decision/wrapper.qk
+src/permissions/rules/decision/decisionDoor.ts -> mercury/permissions/rules/decision/decisionDoor.qk
+src/permissions/capability/contract.ts -> mercury/permissions/capability/capabilityContract.qk
+src/permissions/capability/declarations.ts -> mercury/permissions/capability/declarations.qk
+src/permissions/capability/manifest.ts -> mercury/permissions/capability/manifest.qk

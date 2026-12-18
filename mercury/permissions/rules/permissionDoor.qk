@@ -1,0 +1,114 @@
+const DISK_RULE_SOURCES: permissions.PermissionRuleSource[] = ["userSettings", "projectSettings", "localSettings"]
+
+let held: permissions.ToolPermissionContext = { mode: "default", alwaysAllowRules: new Map(), alwaysDenyRules: new Map(), alwaysAskRules: new Map(), isBypassPermissionsModeAvailable: false }
+
+door function toolPermissionContext(): permissions.ToolPermissionContext {
+  return held
+}
+
+door function setToolPermissionContext(next: permissions.ToolPermissionContext) {
+  held = next
+}
+
+function deletionPolicy(source: permissions.PermissionRuleSource): string {
+  switch (source) {
+    case "userSettings", "projectSettings", "localSettings":
+      return "disk"
+    case "policySettings", "flagSettings", "command":
+      return "locked"
+    case "cliArg", "session", "toolsNarrowing", "mcpServerPolicy":
+      return ""
+  }
+}
+
+function collectRuleChanges(rules: permissions.PermissionRule[], kind: string): permissions.PermissionUpdate[] {
+  let order: string[] = []
+  let groups: Map<string, permissions.PermissionRule[]> = new Map()
+  for (const rule of rules) {
+    const key = `${rule.source}:${rule.ruleBehavior}`
+    let group = groups.get(key)
+    if (group == null) {
+      order.push(key)
+      groups.set(key, [rule])
+    } else {
+      group.push(rule)
+      groups.set(key, group)
+    }
+  }
+  let updates: permissions.PermissionUpdate[] = []
+  for (const key of order) {
+    const group = groups.get(key) ?? []
+    if (group.length == 0) {
+      continue
+    }
+    const values = group.map(rule => rule.ruleValue)
+    const first = group[0]
+    if (kind == "addRules") {
+      updates.push({ type: "addRules", rules: values, behavior: first.ruleBehavior, destination: first.source })
+    } else {
+      updates.push({ type: "replaceRules", rules: values, behavior: first.ruleBehavior, destination: first.source })
+    }
+  }
+  return updates
+}
+
+function emptyRuleSources(sources: permissions.PermissionRuleSource[]): permissions.PermissionUpdate[] {
+  let updates: permissions.PermissionUpdate[] = []
+  const behaviors: permissions.PermissionBehavior[] = ["allow", "deny", "ask"]
+  for (const destination of sources) {
+    for (const behavior of behaviors) {
+      updates.push({ type: "replaceRules", rules: [], behavior, destination })
+    }
+  }
+  return updates
+}
+
+function applyPermissionRulesToPermissionContext(context: permissions.ToolPermissionContext, rules: permissions.PermissionRule[]): permissions.ToolPermissionContext uses files, shell, clock, random, screen {
+  return permissionUpdate.applyPermissionUpdates(context, collectRuleChanges(rules, "addRules"), "permission-answer")
+}
+
+function withoutRulesSetAsideFrom(context: permissions.ToolPermissionContext, sources: permissions.PermissionRuleSource[]): permissions.ToolPermissionContext {
+  const aside = context.strippedDangerousRules
+  if (aside == null) {
+    return context
+  }
+  let touched = false
+  for (const source of sources) {
+    if (aside.has(source)) {
+      touched = true
+    }
+  }
+  if (!touched) {
+    return context
+  }
+  let kept: Map<string, string[]> = new Map()
+  for (const [source, rules] of aside) {
+    if (!(permissions.isRuleSource(source) && sources.includes(source))) {
+      kept.set(source, rules)
+    }
+  }
+  return { ...context, strippedDangerousRules: kept }
+}
+
+function syncPermissionRulesFromDisk(context: permissions.ToolPermissionContext, rules: permissions.PermissionRule[]): permissions.ToolPermissionContext uses files, shell, clock, random, screen {
+  const sources: permissions.PermissionRuleSource[] = permissionsLoader.shouldAllowManagedPermissionRulesOnly() ? DISK_RULE_SOURCES.concat(["cliArg", "session"], DISK_RULE_SOURCES) : DISK_RULE_SOURCES
+  const base = withoutRulesSetAsideFrom(context, sources)
+  const next = permissionUpdate.applyPermissionUpdates(base, emptyRuleSources(sources).concat(collectRuleChanges(rules, "replaceRules")), "permission-answer")
+  lateAllowRules.noteAllowRulesOfSettingsChange(context, next)
+  return next
+}
+
+failure LockedRule { message: string }
+
+function deletePermissionRule(rule: permissions.PermissionRule, initialContext: permissions.ToolPermissionContext): permissions.ToolPermissionContext uses files, shell, clock, random, screen fails LockedRule {
+  const policy = deletionPolicy(rule.source)
+  if (policy == "locked") {
+    fail LockedRule { message: "Rules from read-only settings cannot be deleted." }
+  }
+  const next = permissionUpdate.applyPermissionUpdate(initialContext, { type: "removeRules", rules: [rule.ruleValue], behavior: rule.ruleBehavior, destination: rule.source }, "permission-answer")
+  if (policy == "disk") {
+    permissionsLoader.deletePermissionRuleFromSettings(rule)
+  }
+  setToolPermissionContext(next)
+  return next
+}

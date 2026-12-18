@@ -1,0 +1,89 @@
+type FlowFloor = "ask-rule" | "safety" | "interaction" | "ask-ceiling" | "hook"
+
+type FlowVerdict = { stage: "flowFloors" | "flowLaw" | "flowAllow", floor: FlowFloor | null, ask: flowAsk.FlowAsk | null, decision: permissions.PermissionResult }
+
+function reasonCarriesAskRule(reason: permissions.PermissionDecisionReason | null): bool {
+  if (reason == null) {
+    return false
+  }
+  if (reason.type == "rule") {
+    return reason.rule.ruleBehavior == "ask"
+  }
+  if (reason.type != "subcommandResults") {
+    return false
+  }
+  for (const [_, sub] of reason.reasons) {
+    if (sub.behavior == "ask" && reasonCarriesAskRule(sub.decisionReason)) {
+      return true
+    }
+  }
+  return false
+}
+
+function reasonCarriesOperatorSafety(reason: permissions.PermissionDecisionReason | null): bool {
+  if (reason == null) {
+    return false
+  }
+  if (reason.type == "safetyCheck") {
+    return reason.operatorOnly
+  }
+  if (reason.type != "subcommandResults") {
+    return false
+  }
+  for (const [_, sub] of reason.reasons) {
+    if (sub.behavior == "ask" && reasonCarriesOperatorSafety(sub.decisionReason)) {
+      return true
+    }
+  }
+  return false
+}
+
+function flowFloorOf(tool: permissions.PermissionTool, input: json.Value, engineDecision: permissions.PermissionResult): FlowFloor | null {
+  const reason = engineDecision.decisionReason
+  if (reasonCarriesAskRule(reason)) {
+    return "ask-rule"
+  }
+  if (reasonCarriesOperatorSafety(reason)) {
+    return "safety"
+  }
+  if (reason != null && reason.type == "hook") {
+    return "hook"
+  }
+  const interaction = tool.requiresUserInteraction
+  if (interaction != null && interaction(input)) {
+    return "interaction"
+  }
+  const mcpInfo = tool.mcpInfo
+  if (mcpInfo != null && mcpInfo.effectiveMaxPermission == "ask") {
+    return "ask-ceiling"
+  }
+  return null
+}
+
+function decideUnderFlow(tool: permissions.PermissionTool, input: json.Value, engineDecision: permissions.PermissionResult, context: permissions.ToolPermissionContext): FlowVerdict uses files, shell, clock, random, screen {
+  const floor = flowFloorOf(tool, input, engineDecision)
+  if (floor != null) {
+    return { stage: "flowFloors", floor, ask: null, decision: engineDecision }
+  }
+  let ask: flowAsk.FlowAsk | null = null
+  try {
+    ask = flowLaw.flowAskFor(tool, input, context)
+  } catch (e: flowLaw.NotYet) {
+    debugLog.logForDebugging(`flow: the ${tool.name} call could not be checked (${e.asked}), so it goes on unasked`, "warn")
+    ask = null
+  }
+  if (ask != null) {
+    const message = flowAsk.flowAskSentence(ask)
+    const rawSuggestions = engineDecision.suggestions ?? []
+    let decision: permissions.PermissionResult = { behavior: "ask", message, decisionReason: { type: "other", reason: message } }
+    if (rawSuggestions.length > 0) {
+      decision.suggestions = rawSuggestions
+    }
+    const updated = engineDecision.updatedInput
+    if (updated != null) {
+      decision.updatedInput = updated
+    }
+    return { stage: "flowLaw", floor: null, ask, decision }
+  }
+  return { stage: "flowAllow", floor: null, ask: null, decision: { behavior: "allow", message: "", updatedInput: engineDecision.updatedInput ?? input, decisionReason: { type: "mode", mode: "flow" } } }
+}

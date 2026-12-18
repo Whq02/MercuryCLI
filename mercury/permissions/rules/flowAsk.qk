@@ -1,0 +1,5 @@
+type FlowAsk = { item: int, subject: string, why: string }
+
+function flowAskSentence(ask: FlowAsk): string {
+  return prompts.flowAskSentence(ask.subject, ask.why)
+}

@@ -2,8 +2,6 @@ type RuleTable = { allow: permissions.PermissionRule[], deny: permissions.Permis
 
 type ServerTarget = { name: string, mcpInfo: permissions.McpInfo }
 
-const LSP_TOOL_NAMES = ["LspRead", "LspRename", "LspMoveSymbol", "LspMoveFile", "LspCodeAction", "LspFormat", "LspRequest"]
-
 function contentBucketKey(behavior: permissions.PermissionBehavior, toolName: string): string {
   return `${behavior}\0${toolName}`
 }
@@ -90,10 +88,6 @@ function runsItsCommandAsBash(toolName: string): bool {
   return toolName == "Monitor"
 }
 
-function lspFamilyMatches(selector: string, name: string): bool {
-  return selector == "LSP" && LSP_TOOL_NAMES.includes(name)
-}
-
 function matchesWholeTool(rule: permissions.PermissionRule, name: string, mcpInfo: permissions.McpInfo | null, toolName: string): bool {
   if (rule.ruleValue.ruleContent != null) {
     return false
@@ -105,7 +99,7 @@ function matchesWholeTool(rule: permissions.PermissionRule, name: string, mcpInf
   if (ruleToolName == "Bash" && runsItsCommandAsBash(toolName)) {
     return true
   }
-  if (lspFamilyMatches(ruleToolName, toolName)) {
+  if (toolFamily.lspFamilyMatches(ruleToolName, toolName)) {
     return true
   }
   return namesWholeServerOfTool(ruleToolName, name, mcpInfo)

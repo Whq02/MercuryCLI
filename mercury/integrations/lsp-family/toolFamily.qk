@@ -1,0 +1,38 @@
+const SUCCESSORS = "LspRead, LspRename, LspMoveSymbol, LspMoveFile, LspCodeAction, LspFormat and LspRequest"
+
+function lspFamilyMatches(selector: string, name: string): bool {
+  return selector == "LSP" && lsp.LSP_TOOL_NAMES.includes(name)
+}
+
+function expandLspFamily(selector: string): string[] {
+  return selector == "LSP" ? lsp.LSP_TOOL_NAMES : [selector]
+}
+
+function lspPermissionNote(source: string): string {
+  return `The permission rule \`LSP\` in ${source} covers ${SUCCESSORS}; write those names to narrow it.`
+}
+
+function lspCliNote(flag: string): string {
+  return `${flag} LSP covers ${SUCCESSORS}.`
+}
+
+function lspHookNote(event: string, matcher: string, source: string): string {
+  const shape = matcherGrammar.matcherShape(matcher)
+  if (shape == "names" && matcher.split("|").map(name => name.trim()).includes("LSP")) {
+    return `The ${event} hook match \`LSP\` in ${source} fires for ${SUCCESSORS}; only LspRead's input has an operation field.`
+  }
+  if (shape != "names" && shape != "everything") {
+    try {
+      const pattern = regex.compile(matcher, "")
+      if (regex.test(pattern, "LSP") && !lsp.LSP_TOOL_NAMES.some(name => regex.test(pattern, name))) {
+        return `The ${event} hook match \`${matcher}\` in ${source} matches \`LSP\` but none of ${SUCCESSORS} \u{2014} add their names to keep it.`
+      }
+    } catch (e: regexparse.BadPattern | regexprog.TooBig) {
+    }
+  }
+  return ""
+}
+
+function lspAgentNote(kind: string, disallowed: bool): string {
+  return disallowed ? `The agent ${kind} lists \`LSP\` in its disallowedTools; that excludes ${SUCCESSORS}.` : `The agent ${kind} lists \`LSP\` in its tools; that gives it ${SUCCESSORS}.`
+}

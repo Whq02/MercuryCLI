@@ -1,0 +1,175 @@
+type DecisionOutcome = { decision: permissions.PermissionResult | null, trace: permissions.DecisionTrace }
+
+type ContextRead = (() => permissions.ToolPermissionContext)
+
+type Chain = { entry: permissions.DecisionEntry, tool: permissions.PermissionTool, mode: string, stages: permissions.DecisionStageRecord[] }
+
+function recordPass(mut chain: Chain, stage: permissions.DecisionStageId, note: string | null) {
+  chain.stages.push(note == null ? { stage, outcome: "pass" } : { stage, outcome: "pass", note })
+}
+
+function decideAt(mut chain: Chain, stage: permissions.DecisionStageId, decision: permissions.PermissionResult, note: string | null): DecisionOutcome {
+  chain.stages.push(note == null ? { stage, outcome: "decided" } : { stage, outcome: "decided", note })
+  return { decision, trace: { entry: chain.entry, toolName: chain.tool.name, mode: chain.mode, stages: chain.stages, decidedBy: stage } }
+}
+
+function decideToolPermission(tool: permissions.PermissionTool, input: json.Value, read: ContextRead, agentType: string | null): DecisionOutcome uses files, shell, clock, random, screen {
+  return runDecisionChain("full", tool, input, read, agentType)
+}
+
+function decideRuleBasedPermissions(tool: permissions.PermissionTool, input: json.Value, read: ContextRead, agentType: string | null): DecisionOutcome uses files, shell, clock, random, screen {
+  return runDecisionChain("ruleSubset", tool, input, read, agentType)
+}
+
+function asksThePostureAnswers(verdict: permissions.PermissionResult): bool {
+  const reason = verdict.decisionReason
+  if (reason == null) {
+    return false
+  }
+  if (reason.type == "safetyCheck") {
+    return true
+  }
+  return reason.type == "rule" && reason.rule.ruleBehavior == "ask"
+}
+
+function updatedInputOr(result: permissions.PermissionResult, fallback: json.Value): json.Value {
+  return result.updatedInput ?? fallback
+}
+
+function standDown(mut chain: Chain, stage: permissions.DecisionStageId, road: permissions.BypassedAskRoad, reason: permissions.PermissionDecisionReason, result: permissions.PermissionResult, input: json.Value, mode: permissionMode.PermissionMode): DecisionOutcome | null {
+  const note = `mode: ${mode} \u{2014} the ask stands down`
+  if (chain.entry == "full") {
+    return decideAt(chain, stage, { behavior: "allow", message: "", updatedInput: updatedInputOr(result, input), decisionReason: { type: "bypassedAsk", mode, road, cause: reason } }, note)
+  }
+  recordPass(chain, stage, note)
+  return null
+}
+
+function runDecisionChain(entry: permissions.DecisionEntry, tool: permissions.PermissionTool, input: json.Value, read: ContextRead, agentType: string | null): DecisionOutcome uses files, shell, clock, random, screen {
+  const initialPermissionContext = read()
+  const initialMode = initialPermissionContext.mode
+  let chain: Chain = { entry, tool, mode: initialMode, stages: [] }
+
+  if (entry == "full") {
+    if (capabilityGate.isToolKilled(tool, agentType)) {
+      return decideAt(chain, "killSwitch", { behavior: "deny", message: prompts.killedToolLine(tool.name), decisionReason: { type: "other", reason: prompts.killedToolReason(tool.name) } }, null)
+    }
+    recordPass(chain, "killSwitch", null)
+  }
+
+  const denyRule = rules.getDenyRuleForTool(initialPermissionContext, tool.name, tool.mcpInfo)
+  if (denyRule != null) {
+    const said = ruleReason.withRuleReason(initialPermissionContext, denyRule, () => ruleReason.wholeToolDenyRulesCovering(initialPermissionContext, tool.name, tool.mcpInfo))
+    return decideAt(chain, "toolDenyRule", { behavior: "deny", decisionReason: { type: "rule", rule: said }, message: ruleReason.refusalWithReason(ruleReason.ruleSentence(`Using ${tool.name}`, "deny", said), said.ruleValue.reason) }, null)
+  }
+  recordPass(chain, "toolDenyRule", null)
+
+  const askRule = rules.getAskRuleForTool(initialPermissionContext, tool.name, tool.mcpInfo)
+  recordPass(chain, "toolAskRule", askRule != null ? `mode: ${initialMode} \u{2014} carried past the tool verdict` : null)
+
+  let verdict: permissions.PermissionResult = { behavior: "allow", message: "", updatedInput: input }
+  const check = tool.checkPermissions
+  if (check != null) {
+    verdict = check(input, initialPermissionContext)
+  }
+  recordPass(chain, "toolVerdict", `verdict: ${verdict.behavior}`)
+
+  if (verdict.behavior == "deny") {
+    return decideAt(chain, "toolVerdictDeny", verdict, null)
+  }
+  recordPass(chain, "toolVerdictDeny", null)
+
+  if (verdict.behavior == "ask" && permissionResult.uncheckedReason(verdict) != null) {
+    return decideAt(chain, "uncheckedAsk", verdict, null)
+  }
+  recordPass(chain, "uncheckedAsk", null)
+
+  const freshPermissionContext = read()
+  const freshMode = freshPermissionContext.mode
+  const postureBypasses = permissionMode.modeBypassesPermissions(freshMode)
+
+  if (entry == "full") {
+    const interaction = tool.requiresUserInteraction
+    if (interaction != null && interaction(input) && verdict.behavior == "ask" && !(postureBypasses && asksThePostureAnswers(verdict))) {
+      return decideAt(chain, "userInteractionAsk", verdict, null)
+    }
+    recordPass(chain, "userInteractionAsk", null)
+  }
+
+  if (askRule != null) {
+    const reason: permissions.PermissionDecisionReason = { type: "rule", rule: askRule }
+    if (!postureBypasses) {
+      return decideAt(chain, "toolAskRuleCarried", { behavior: "ask", decisionReason: reason, message: ruleReason.ruleSentence(`Using ${tool.name}`, "ask", askRule) }, null)
+    }
+    const stood = standDown(chain, "toolAskRuleCarried", "toolAskRule", reason, verdict, input, freshMode)
+    if (stood != null) {
+      return stood
+    }
+  } else {
+    recordPass(chain, "toolAskRuleCarried", null)
+  }
+
+  const verdictReason = verdict.decisionReason
+  if (verdict.behavior == "ask" && verdictReason != null && verdictReason.type == "rule" && verdictReason.rule.ruleBehavior == "ask") {
+    if (!postureBypasses) {
+      return decideAt(chain, "contentAskRule", verdict, null)
+    }
+    const stood = standDown(chain, "contentAskRule", "contentAskRule", verdictReason, verdict, input, freshMode)
+    if (stood != null) {
+      return stood
+    }
+  } else {
+    recordPass(chain, "contentAskRule", null)
+  }
+
+  const mcpInfo = tool.mcpInfo
+  if (mcpInfo != null && mcpInfo.effectiveMaxPermission == "ask") {
+    const reason: permissions.PermissionDecisionReason = { type: "other", reason: prompts.ORG_ASK_REASON }
+    if (!postureBypasses) {
+      return decideAt(chain, "orgAskCeiling", { behavior: "ask", decisionReason: reason, message: requestMessage.createPermissionRequestMessage(tool.name, reason) }, null)
+    }
+    const stood = standDown(chain, "orgAskCeiling", "orgAskCeiling", reason, verdict, input, freshMode)
+    if (stood != null) {
+      return stood
+    }
+  } else {
+    recordPass(chain, "orgAskCeiling", null)
+  }
+
+  if (verdict.behavior == "ask" && verdictReason != null && verdictReason.type == "safetyCheck") {
+    if (!postureBypasses) {
+      return decideAt(chain, "safetyCheckAsk", verdict, null)
+    }
+    const stood = standDown(chain, "safetyCheckAsk", "safetyCheckAsk", verdictReason, verdict, input, freshMode)
+    if (stood != null) {
+      return stood
+    }
+  } else {
+    recordPass(chain, "safetyCheckAsk", null)
+  }
+
+  if (entry == "ruleSubset") {
+    return { decision: null, trace: { entry, toolName: tool.name, mode: initialMode, stages: chain.stages, decidedBy: "none" } }
+  }
+
+  if (postureBypasses) {
+    return decideAt(chain, "bypassPosture", { behavior: "allow", message: "", updatedInput: updatedInputOr(verdict, input), decisionReason: { type: "mode", mode: freshMode } }, `mode: ${freshMode}`)
+  }
+  recordPass(chain, "bypassPosture", null)
+
+  const allowRule = rules.toolAlwaysAllowedRule(freshPermissionContext, tool.name, tool.mcpInfo)
+  if (allowRule != null) {
+    return decideAt(chain, "toolAllowRule", { behavior: "allow", message: "", updatedInput: updatedInputOr(verdict, input), decisionReason: { type: "rule", rule: allowRule } }, null)
+  }
+  recordPass(chain, "toolAllowRule", null)
+
+  let finalDecision = verdict
+  if (verdict.behavior == "passthrough") {
+    finalDecision = { ...verdict, behavior: "ask", message: requestMessage.createPermissionRequestMessage(tool.name, verdict.decisionReason) }
+  }
+  const suggestions = finalDecision.suggestions ?? []
+  if (finalDecision.behavior == "ask" && suggestions.length > 0) {
+    debugLog.logForDebugging(`Permission suggestions for ${tool.name}: ${json.stringify(suggestions)}`, "debug")
+  }
+  return decideAt(chain, "resolution", finalDecision, `verdict: ${verdict.behavior}`)
+}

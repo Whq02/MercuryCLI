@@ -227,3 +227,4 @@ src/tools/web-fetch/tableRule.ts -> mercury/tools/web-fetch/turndown.qk (folded,
 src/tools/crewmate/scoutPolicy.ts -> mercury/tools/crewmate/scoutPolicy.qk (NotYet inside)
 src/tools/crewmate/builtInAgents.ts -> mercury/tools/crewmate/builtInAgents.qk
 src/tools/crewmate/built-in/mercuryScoutAgent.ts -> mercury/tools/crewmate/builtInAgents.qk (folded)
+src/tools/kit/names/lsp.ts -> mercury/tools/kit/names/lsp.qk (LSP_TOOL_NAMES; the search hints and descriptions come with the Lsp tools)

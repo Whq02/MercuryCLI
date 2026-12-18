@@ -1,0 +1,263 @@
+function ruleString(value: permissions.PermissionRuleValue): string {
+  return permissionRuleParser.permissionRuleValueToString(value)
+}
+
+function ruleMapOf(context: permissions.ToolPermissionContext, behavior: permissions.PermissionBehavior): Map<string, string[]> {
+  return permissions.rulesOf(context, behavior)
+}
+
+function withRuleMap(context: permissions.ToolPermissionContext, behavior: permissions.PermissionBehavior, map: Map<string, string[]>): permissions.ToolPermissionContext {
+  switch (behavior) {
+    case "allow":
+      return { ...context, alwaysAllowRules: map }
+    case "deny":
+      return { ...context, alwaysDenyRules: map }
+    case "ask":
+      return { ...context, alwaysAskRules: map }
+  }
+}
+
+function stampReasons(mut next: permissions.ToolPermissionContext, destination: string, rules: permissions.PermissionRuleValue[]) {
+  for (const rule of rules) {
+    const reason = rule.reason
+    if (reason == null) {
+      continue
+    }
+    let reasons = next.ruleReasons ?? new Map()
+    let forSource = reasons.get(destination) ?? new Map()
+    forSource.set(ruleString(rule), reason)
+    reasons.set(destination, forSource)
+    next.ruleReasons = reasons
+  }
+}
+
+function dropReasons(mut next: permissions.ToolPermissionContext, destination: string, spellings: string[]) {
+  const reasons = next.ruleReasons
+  if (reasons == null) {
+    return
+  }
+  const held = reasons.get(destination)
+  if (held == null) {
+    return
+  }
+  let forSource = held
+  for (const spelling of spellings) {
+    forSource.delete(spelling)
+  }
+  let kept = reasons
+  if (forSource.size == 0) {
+    kept.delete(destination)
+  } else {
+    kept.set(destination, forSource)
+  }
+  next.ruleReasons = kept.size == 0 ? null : kept
+}
+
+function applyPermissionUpdate(context: permissions.ToolPermissionContext, update: permissions.PermissionUpdate, road: modeTransitions.ModeTransitionRoad): permissions.ToolPermissionContext uses files, shell, clock, random, screen {
+  switch (update.type) {
+    case "addRules": {
+      let map = ruleMapOf(context, update.behavior)
+      const serialized = update.rules.map(ruleString)
+      map.set(update.destination, (map.get(update.destination) ?? []).concat(serialized))
+      let next = withRuleMap(context, update.behavior, map)
+      stampReasons(next, update.destination, update.rules)
+      logUpdate(update.type, update.destination, update.behavior, serialized)
+      return next
+    }
+    case "replaceRules": {
+      let map = ruleMapOf(context, update.behavior)
+      const previous = map.get(update.destination) ?? []
+      const serialized = update.rules.map(ruleString)
+      map.set(update.destination, serialized)
+      let next = withRuleMap(context, update.behavior, map)
+      dropReasons(next, update.destination, previous)
+      stampReasons(next, update.destination, update.rules)
+      logUpdate(update.type, update.destination, update.behavior, serialized)
+      return next
+    }
+    case "removeRules": {
+      let map = ruleMapOf(context, update.behavior)
+      const serialized = update.rules.map(ruleString)
+      map.set(update.destination, (map.get(update.destination) ?? []).filter(entry => !serialized.includes(entry)))
+      let next = withRuleMap(context, update.behavior, map)
+      dropReasons(next, update.destination, serialized)
+      logUpdate(update.type, update.destination, update.behavior, serialized)
+      return next
+    }
+    case "setMode": {
+      if (context.mode == "apollo") {
+        modeTransitions.holdModeTransition(context.mode, update.mode, road, `setMode at the ${update.destination} scope \u{2014} Apollo Mode leaves only through the review card or the operator's own mode change`)
+        return context
+      }
+      if (context.mode != update.mode) {
+        modeTransitions.recordModeTransition(context.mode, update.mode, road, `setMode at the ${update.destination} scope`)
+      }
+      debugLog.logForDebugging(`permission update setMode \u{2192} ${update.mode} (${update.destination})`, "debug")
+      return { ...context, mode: update.mode }
+    }
+  }
+}
+
+function applyPermissionUpdates(context: permissions.ToolPermissionContext, updates: permissions.PermissionUpdate[], road: modeTransitions.ModeTransitionRoad): permissions.ToolPermissionContext uses files, shell, clock, random, screen {
+  let current = context
+  for (const update of updates) {
+    current = applyPermissionUpdate(current, update, road)
+  }
+  return current
+}
+
+function rawPermissionArray(base: Map<string, json.Value>, key: string): string[] {
+  const guardrails = base.get("guardrails")
+  if (guardrails == null || guardrails.kind != "map") {
+    return []
+  }
+  const raw = guardrails.map.get(key)
+  if (raw == null || raw.kind != "list") {
+    return []
+  }
+  let out: string[] = []
+  for (const entry of raw.list) {
+    if (entry != null && entry.kind == "string") {
+      out.push(entry.string)
+    }
+  }
+  return out
+}
+
+function rawBaseOf(source: settingSources.EditableSettingSource): Map<string, json.Value> uses files, shell {
+  const path = settings.getSettingsWriteFilePathForSource(source)
+  if (path == null) {
+    return new Map()
+  }
+  let text: string | null = null
+  try {
+    text = files.read(path)
+  } catch (e: NotFound | Denied) {
+    text = null
+  }
+  return settings.settingsWriteBase(text) ?? new Map()
+}
+
+function editableDestination(destination: permissions.PermissionRuleSource): settingSources.EditableSettingSource | null {
+  switch (destination) {
+    case "userSettings", "projectSettings", "localSettings":
+      return destination
+    case "flagSettings", "policySettings", "cliArg", "command", "session", "toolsNarrowing", "mcpServerPolicy":
+      return null
+  }
+}
+
+function guardrailsPatch(key: string, rules: string[]): Map<string, json.Value> {
+  let list: json.Value[] = []
+  for (const rule of rules) {
+    list.push(rule)
+  }
+  let guardrails: Map<string, json.Value> = new Map()
+  guardrails.set(key, { kind: "list", list })
+  let patch: Map<string, json.Value> = new Map()
+  patch.set("guardrails", { kind: "map", map: guardrails })
+  return patch
+}
+
+function writePartial(source: settingSources.EditableSettingSource, patch: Map<string, json.Value>): string uses files, shell, clock, random, screen {
+  const error = settings.updateSettingsForSource(source, patch)
+  if (error != "") {
+    debugLog.logForDebugging(`permission update not saved to ${source}: ${error} \u{2014} it applies for this session only`, "error")
+  }
+  return error
+}
+
+function persistPermissionUpdate(update: permissions.PermissionUpdate): string uses files, shell, clock, random, screen {
+  const source = editableDestination(update.destination)
+  if (source == null) {
+    return ""
+  }
+  switch (update.type) {
+    case "addRules": {
+      const serialized = update.rules.map(ruleString)
+      if (update.behavior == "allow") {
+        lateAllowRules.noteAllowRulesGranted(source, serialized)
+      }
+      let merged = rawPermissionArray(rawBaseOf(source), update.behavior)
+      for (const rule of serialized) {
+        if (!merged.includes(rule)) {
+          merged.push(rule)
+        }
+      }
+      return writePartial(source, guardrailsPatch(update.behavior, merged))
+    }
+    case "replaceRules": {
+      const serialized = update.rules.map(ruleString)
+      if (update.behavior == "allow") {
+        lateAllowRules.noteAllowRulesGranted(source, serialized)
+      }
+      return writePartial(source, guardrailsPatch(update.behavior, serialized))
+    }
+    case "removeRules": {
+      const toRemove = update.rules.map(ruleString)
+      const remaining = rawPermissionArray(rawBaseOf(source), update.behavior).filter(entry => !toRemove.includes(ruleString(permissionRuleParser.permissionRuleValueFromString(entry))))
+      return writePartial(source, guardrailsPatch(update.behavior, remaining))
+    }
+    case "setMode": {
+      let guardrails: Map<string, json.Value> = new Map()
+      guardrails.set("mode", update.mode)
+      let patch: Map<string, json.Value> = new Map()
+      patch.set("guardrails", { kind: "map", map: guardrails })
+      return writePartial(source, patch)
+    }
+  }
+}
+
+function persistPermissionUpdates(updates: permissions.PermissionUpdate[]): string uses files, shell, clock, random, screen {
+  let firstError = ""
+  for (const update of updates) {
+    const error = persistPermissionUpdate(update)
+    if (firstError == "" && error != "") {
+      firstError = error
+    }
+  }
+  return firstError
+}
+
+function directoryRulePattern(dirPath: string): string | null {
+  const normalized = dirPath.split("\\").join("/")
+  if (normalized == "/") {
+    return null
+  }
+  if (normalized.length >= 3 && normalized[1] == ":" && normalized[2] == "/" && asciiLetter(normalized[0])) {
+    let rest = normalized.slice(3)
+    while (rest.endsWith("/")) {
+      rest = rest.slice(0, rest.length - 1)
+    }
+    if (rest == "") {
+      return null
+    }
+    return `//${normalized[0].toUpperCase()}/${rest}/**`
+  }
+  const prefixed = normalized.startsWith("/") ? `/${normalized}` : normalized
+  return `${prefixed}/**`
+}
+
+function asciiLetter(c: string): bool {
+  return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
+}
+
+function createReadRuleSuggestion(dirPath: string, destination: permissions.PermissionRuleSource): permissions.PermissionUpdate | null {
+  const pattern = directoryRulePattern(dirPath)
+  if (pattern == null) {
+    return null
+  }
+  return { type: "addRules", rules: [{ toolName: "Read", ruleContent: pattern }], behavior: "allow", destination }
+}
+
+function createEditRuleSuggestion(dirPath: string, destination: permissions.PermissionRuleSource): permissions.PermissionUpdate | null {
+  const pattern = directoryRulePattern(dirPath)
+  if (pattern == null) {
+    return null
+  }
+  return { type: "addRules", rules: [{ toolName: "Edit", ruleContent: pattern }], behavior: "allow", destination }
+}
+
+function logUpdate(kind: string, destination: string, behavior: string, rules: string[]) uses files, shell, clock, random, screen {
+  debugLog.logForDebugging(`permission update ${kind} \u{b7} ${destination} \u{b7} ${behavior} \u{b7} ${rules.length} rule(s): ${rules.join(", ")}`, "debug")
+}
