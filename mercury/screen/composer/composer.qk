@@ -1,3 +1,5 @@
+const CREWMATE_THINKING_KEY_MS = 8000
+const THINKING_TOGGLED_MS = 3000
 const ESCAPE_CLEAR_NOTIFICATION = "Press escape again to clear the input"
 const ESCAPE_CLEAR_NOTIFICATION_KEY = "escape-again-to-clear"
 const CLEARED_NOTIFICATION = "draft cleared \u{2014} \u{2191} brings it back"
@@ -9,7 +11,7 @@ type Raised = { top: int, rows: int }
 
 type View = { rows: string[], row: int, column: int, overlay: string[], raised: Raised | null }
 
-type Act = "edit" | "order" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "used" | "sendNow" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript" | "route"
+type Act = "edit" | "order" | "thinking" | "submit" | "close" | "interrupt" | "other" | "popup" | "model" | "command" | "redraw" | "cycleMode" | "externalEditor" | "used" | "sendNow" | "clipboardImage" | "clipboardPaste" | "imagePaths" | "shellComplete" | "transcript" | "route"
 
 type Pressed = { composer: useComposerState.Composer, act: Act, text: string, pastedContents?: Map<int, configSchema.PastedContent> }
 
@@ -152,6 +154,9 @@ function surfaced(c: useComposerState.Composer, pressed: composerSurface.Pressed
   if (pressed.act == "action") {
     return invokeAction(next, pressed.text) ?? edited({ ...next, surface: composerSurface.unreachable(next.surface, pressed.text) })
   }
+  if (pressed.act == "thinking") {
+    return { composer: next, act: "thinking", text: pressed.text }
+  }
   if (pressed.act == "order") {
     return { composer: next, act: "order", text: pressed.text }
   }
@@ -172,6 +177,9 @@ function owned(c: useComposerState.Composer, action: string, facts: useComposerS
   }
   if (action == "chat:modelPicker") {
     return { composer: c, act: "submit", text: "/model" }
+  }
+  if (action == "chat:thinkingToggle") {
+    return thinkingToggled({ ...c, help: false }, facts)
   }
   if (action.startsWith("command:")) {
     return { composer: c, act: "submit", text: `/${action.slice(8)}` }
@@ -575,4 +583,16 @@ function recalled(c: useComposerState.Composer, step: useArrowKeyHistory.Step, f
   }
   const notifications = step.searchHint ? notificationQueue.enqueueNotification(c.notifications, { key: "history-search-hint", text: KeyboardShortcutHint.KeyboardShortcutHint(shortcutFormat.getShortcutDisplay("history:search", "Global", "ctrl+r", facts.system), "searches history", false), priority: "immediate", timeoutMs: Notifications.FOOTER_TEMPORARY_STATUS_TIMEOUT }, facts.now) : c.notifications
   return { ...c, recall: step.history, notifications, mode: entry.mode, help: false, pastedContents: entry.pastedContents, input: { ...c.input, text: entry.value, at: entry.cursor, goal: -1 } }
+}
+
+function thinkingToggled(c: useComposerState.Composer, facts: useComposerState.Facts): Pressed {
+  if (facts.commandCrewmateName != "") {
+    const key = shortcutFormat.getShortcutDisplay("chat:thinkingToggle", "Chat", "meta+t", facts.system)
+    return edited({ ...c, notifications: notificationQueue.enqueueNotification(c.notifications, { key: "crewmate-thinking-key", text: crewmateWords.crewmateThinkingKeyWords(facts.commandCrewmateName, key), priority: "medium", timeoutMs: CREWMATE_THINKING_KEY_MS }, facts.now) })
+  }
+  const open = c.surface
+  if (open != null && open.kind == "thinkingToggle") {
+    return edited({ ...c, surface: null })
+  }
+  return edited({ ...c, surface: { kind: "thinkingToggle", toggle: ThinkingToggle.start(facts.thinkingEnabled) } })
 }

@@ -1,0 +1,55 @@
+const ENABLED = "true"
+const DISABLED = "false"
+
+type State = { select: Select.State, pending: string }
+
+type Pressed = { state: State | null, chosen: string }
+
+function options(): optionMap.SelectOption[] {
+  return [optionMap.textOption(ENABLED, "Enabled", "Think before responding"), optionMap.textOption(DISABLED, "Disabled", "Respond without extended thinking")]
+}
+
+function start(currentValue: bool): State {
+  const initial = currentValue ? ENABLED : DISABLED
+  return { select: Select.start(options(), 2, initial, initial), pending: "" }
+}
+
+function press(s: State, key: keys.Key, currentValue: bool, isMidConversation: bool, columns: int): Pressed {
+  const typed = key.name == "text" && !key.ctrl && !key.alt ? key.text : ""
+  if (s.pending != "") {
+    if (key.name == "enter" || typed == "y") {
+      return { state: null, chosen: s.pending }
+    }
+    if (key.name == "escape" || typed == "n") {
+      return { state: { ...s, pending: "" }, chosen: "" }
+    }
+    return { state: s, chosen: "" }
+  }
+  const pressed = Select.press(s.select, Select.props(options()), key, columns)
+  if (pressed.event == "cancel") {
+    return { state: null, chosen: "" }
+  }
+  if (pressed.event == "change") {
+    const nextValue = pressed.value == ENABLED
+    if (isMidConversation && nextValue != currentValue) {
+      return { state: { select: pressed.state, pending: pressed.value }, chosen: "" }
+    }
+    return { state: null, chosen: pressed.value }
+  }
+  return { state: { ...s, select: pressed.state }, chosen: "" }
+}
+
+function ThinkingToggle(s: State, exitKey: string, system: string, columns: int): string[] {
+  const t = useMercuryTokens.tokens()
+  const theme = useMercuryTokens.theme()
+  const width = max(1, columns - 4)
+  const cancelKey = shortcutFormat.getShortcutDisplay("confirm:no", "Confirmation", "esc", system)
+  let body = [color.bold("Extended thinking", theme.remember), ThemedText.dimColor("Toggle extended thinking for this session."), ""]
+  if (s.pending != "") {
+    body = [...body, ...wrap.lines(color.paint("Changing extended thinking mid-conversation adds latency and can reduce answer quality \u{2014} the start of a session is the moment to set it.", theme.warning), width), color.paint("Proceed with the change?", theme.warning)]
+  } else {
+    body = [...body, ...Select.view(s.select, Select.props(options()), columns, width)]
+  }
+  const footer = exitKey != "" ? ExitChordNotice.exitChordNoticeText(exitKey) : Byline.Byline(["enter to confirm", `${cancelKey} to ${s.pending != "" ? "cancel" : "exit"}`])
+  return Pane.Pane([...body, "", ThemedText.dimColor(footer)], columns, false, theme.permission, t)
+}
