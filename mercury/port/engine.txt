@@ -184,3 +184,5 @@ src/engine/loop/attachment-drain.ts -> mercury/engine/loop/attachmentDrain.qk
 src/engine/loop/turn/readStream.ts -> mercury/engine/loop/readStream.qk
 src/engine/tool-dispatch/toolExecution.ts -> mercury/engine/tool-dispatch/toolExecution.qk (a result's share of the round's result room waits for engine/run/resultRoom)
 src/engine/turn-entry/startTurn.ts -> mercury/engine/turn-entry/startTurn.qk
+src/engine/runtime-kernel/transaction.ts -> mercury/engine/runtime-kernel/transaction.qk
+src/engine/runtime-kernel/transactionPlane.ts -> mercury/engine/runtime-kernel/transactionPlane.qk

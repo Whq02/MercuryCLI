@@ -1,0 +1,101 @@
+const RING_CAP = 256
+const OWNER_CAP = 64
+
+type ReceiptRing = { receipts: changeContracts.ChangeReceipt[], nextSeq: int }
+
+type ReceiptSubscriber = (receipt: changeContracts.ChangeReceipt) => void uses clock, random
+
+let rings: Map<string, ReceiptRing> = new Map()
+let receiptSubscribers: ReceiptSubscriber[] = []
+let installed = false
+
+door function peek(owner: string): ReceiptRing | null {
+  return rings.get(owner)
+}
+
+door function put(owner: string, ring: ReceiptRing) {
+  rings.delete(owner)
+  rings.set(owner, ring)
+  while (rings.size > OWNER_CAP) {
+    rings.delete(rings.keys()[0])
+  }
+}
+
+door function subscribeChangeReceipts(cb: ReceiptSubscriber) {
+  receiptSubscribers.push(cb)
+}
+
+door function subscribers(): ReceiptSubscriber[] {
+  return receiptSubscribers
+}
+
+function intentFrom(event: effectObserver.ToolTerminalEvent): changeContracts.ChangeIntent {
+  let targetPaths: string[] = []
+  for (const key of ["file_path", "notebook_path", "path"]) {
+    const v = wirecore.text(event.input, key)
+    if (v != "") {
+      targetPaths.push(v)
+    }
+  }
+  const effect = event.effect
+  if (targetPaths.length == 0 && effect != null) {
+    targetPaths = effect.changedPaths.slice(0, 16)
+  }
+  let intent: changeContracts.ChangeIntent = { source: `tool:${event.toolName}`, operation: effect?.operation ?? event.toolName, targetPaths }
+  const anchor = wirecore.at(event.input, "expected_anchor")
+  if (anchor != null && anchor.kind == "string") {
+    intent.expectedAnchor = anchor.string
+  }
+  return intent
+}
+
+function observed(event: effectObserver.ToolTerminalEvent) uses clock, random {
+  const effect = event.effect
+  if (effect == null || !changeContracts.isReceiptShaped(effect)) {
+    return
+  }
+  let ring = peek(event.owner) ?? { receipts: [], nextSeq: 1 }
+  const receipt: changeContracts.ChangeReceipt = { version: changeContracts.CHANGE_CONTRACT_VERSION, seq: ring.nextSeq, id: `rcpt-${transactionPlane.hex(random.bytes(6))}`, owner: event.owner, toolName: event.toolName, toolUseId: event.toolUseId, startedAt: effect.startedAt, completedAt: effect.completedAt, intent: intentFrom(event), effect }
+  ring.nextSeq += 1
+  ring.receipts.push(receipt)
+  if (ring.receipts.length > RING_CAP) {
+    ring.receipts = ring.receipts.slice(ring.receipts.length - RING_CAP)
+  }
+  put(event.owner, ring)
+  for (const cb of subscribers()) {
+    cb(receipt)
+  }
+}
+
+door function claimInstall(): bool {
+  if (installed) {
+    return false
+  }
+  installed = true
+  return true
+}
+
+function installChangeReceiptObserver() uses shell {
+  if (lineAnchors.changeTransactionEnabled() && claimInstall()) {
+    effectObserver.subscribeToolTerminal(observed)
+    transactionPlane.installTransactionIngestion()
+  }
+}
+
+function receiptsFor(owner: string): changeContracts.ChangeReceipt[] {
+  return peek(owner)?.receipts ?? []
+}
+
+function receiptCursor(owner: string): int {
+  const ring = peek(owner)
+  return ring == null ? 0 : ring.nextSeq - 1
+}
+
+function receiptById(owner: string, id: string): changeContracts.ChangeReceipt | null {
+  for (const r of receiptsFor(owner)) {
+    if (r.id == id) {
+      return r
+    }
+  }
+  return null
+}

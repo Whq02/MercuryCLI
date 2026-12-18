@@ -1,0 +1,134 @@
+const RING_CAP = 128
+const OWNER_CAP = 64
+
+type OwnerTransactions = { records: Map<string, transaction.TransactionRecord>, order: string[] }
+
+type BeginTransactionInput = { owner: string, kind: string, inputRefs?: string[], expectedVersions?: string[], executionRef?: string, id?: string }
+
+type TransactionTransitionOptions = { effectRef?: string, evidenceRefs?: string[], resultRefs?: string[], failure?: transaction.TransactionFailure }
+
+let owners: Map<string, OwnerTransactions> = new Map()
+let installed = false
+
+door function peek(owner: string): OwnerTransactions | null {
+  return owners.get(owner)
+}
+
+door function put(owner: string, owned: OwnerTransactions) {
+  owners.delete(owner)
+  owners.set(owner, owned)
+  while (owners.size > OWNER_CAP) {
+    owners.delete(owners.keys()[0])
+  }
+}
+
+function hex(bytes: int[]): string {
+  let out = ""
+  for (const b of bytes) {
+    out += "0123456789abcdef"[b / 16] + "0123456789abcdef"[b % 16]
+  }
+  return out
+}
+
+function beginTransaction(input: BeginTransactionInput): transaction.TransactionRecord uses clock, random {
+  let owned = peek(input.owner) ?? { records: new Map(), order: [] }
+  const now = clock.now()
+  let record: transaction.TransactionRecord = { version: transaction.TRANSACTION_CONTRACT_VERSION, id: input.id ?? `txn-${hex(random.bytes(6))}`, owner: input.owner, kind: input.kind, state: "created", createdAt: now, updatedAt: now, inputRefs: input.inputRefs ?? [], expectedVersions: input.expectedVersions ?? [], evidenceRefs: [], resultRefs: [] }
+  const execution = input.executionRef
+  if (execution != null) {
+    record.executionRef = execution
+  }
+  owned.records.set(record.id, record)
+  owned.order.push(record.id)
+  while (owned.order.length > RING_CAP) {
+    owned.records.delete(owned.order[0])
+    owned.order = owned.order.slice(1)
+  }
+  put(input.owner, owned)
+  return record
+}
+
+function transitionTransaction(owner: string, id: string, to: transaction.TransactionState, opts: TransactionTransitionOptions): transaction.TransactionRecord | null uses clock {
+  let owned = peek(owner)
+  if (owned == null) {
+    return null
+  }
+  const record = owned.records.get(id)
+  if (record == null) {
+    return null
+  }
+  if (record.state == to && transaction.isTerminalTransactionState(to)) {
+    return record
+  }
+  let next: transaction.TransactionRecord = { ...record, state: to, updatedAt: clock.now(), evidenceRefs: record.evidenceRefs.concat(opts.evidenceRefs ?? []), resultRefs: record.resultRefs.concat(opts.resultRefs ?? []) }
+  const effectRef = opts.effectRef ?? record.effectRef
+  if (effectRef != null) {
+    next.effectRef = effectRef
+  }
+  const failure = opts.failure
+  if (failure != null) {
+    next.failure = failure
+  }
+  owned.records.set(id, next)
+  put(owner, owned)
+  return next
+}
+
+function fileRef(path: string): string {
+  return `mercury://file/${path.startsWith("/") ? path.slice(1) : path}`
+}
+
+function ingestReceipt(receipt: changeContracts.ChangeReceipt) uses clock, random {
+  const versions = receipt.intent.targetVersions
+  const anchor = receipt.intent.expectedAnchor
+  let begin: BeginTransactionInput = { owner: receipt.owner, kind: receipt.effect.operation, id: `txn-${receipt.id}`, inputRefs: receipt.intent.targetPaths.map(fileRef) }
+  if (versions != null) {
+    begin.expectedVersions = versions.map(v => `${v.path}@${v.version}`)
+  } else if (anchor != null) {
+    begin.expectedVersions = [anchor]
+  }
+  const record = beginTransaction(begin)
+  const effectRef = `mercury://receipt/${receipt.id}`
+  const resultRefs = receipt.effect.changedPaths.map(fileRef)
+  transitionTransaction(receipt.owner, record.id, "applying", {})
+  if (receipt.effect.outcome == "succeeded" || receipt.effect.outcome == "no-change") {
+    transitionTransaction(receipt.owner, record.id, "applied", { effectRef, resultRefs })
+    transitionTransaction(receipt.owner, record.id, "settled", {})
+    return
+  }
+  transitionTransaction(receipt.owner, record.id, "failed", { effectRef, resultRefs, failure: { code: receipt.effect.outcome == "failed" ? "effect-failed" : "indeterminate", message: receipt.effect.evidence.slice(0, 300), recoverable: true } })
+}
+
+door function claimInstall(): bool {
+  if (installed) {
+    return false
+  }
+  installed = true
+  return true
+}
+
+function installTransactionIngestion() {
+  if (claimInstall()) {
+    receipts.subscribeChangeReceipts(ingestReceipt)
+  }
+}
+
+function transactionsFor(owner: string): transaction.TransactionRecord[] {
+  const owned = peek(owner)
+  let out: transaction.TransactionRecord[] = []
+  if (owned == null) {
+    return out
+  }
+  for (const id of owned.order) {
+    const record = owned.records.get(id)
+    if (record != null) {
+      out.push(record)
+    }
+  }
+  return out
+}
+
+function transactionById(owner: string, id: string): transaction.TransactionRecord | null {
+  const owned = peek(owner)
+  return owned == null ? null : owned.records.get(id)
+}

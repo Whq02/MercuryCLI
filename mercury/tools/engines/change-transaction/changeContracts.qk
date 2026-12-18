@@ -1,0 +1,21 @@
+const CHANGE_CONTRACT_VERSION = 1
+const MUTATION_OPERATION_PREFIXES = ["file.", "notebook.", "lsp.rename", "lsp.codeAction", "lsp.pathRename", "lsp.moveSymbol", "lsp.fixDiagnostic", "lsp.formatDocument", "lsp.formatRange", "lsp.organizeImports", "structure.apply", "git.commit", "git.stage", "git.restore", "git.resolve"]
+
+type TargetVersion = { path: string, version: string }
+
+type ChangeIntent = { source: string, operation: string, targetPaths: string[], expectedAnchor?: string, targetVersions?: TargetVersion[] }
+
+type ChangeReceipt = { version: int, seq: int, id: string, owner: string, toolName: string, toolUseId: string | null, startedAt: int, completedAt: int, intent: ChangeIntent, effect: dialog.ToolEffect }
+
+function isMutationOperation(operation: string): bool {
+  for (const prefix of MUTATION_OPERATION_PREFIXES) {
+    if (operation.startsWith(prefix)) {
+      return true
+    }
+  }
+  return false
+}
+
+function isReceiptShaped(effect: dialog.ToolEffect): bool {
+  return effect.changedPaths.length > 0 || isMutationOperation(effect.operation)
+}

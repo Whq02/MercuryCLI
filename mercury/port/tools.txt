@@ -392,3 +392,5 @@ src/tools/ask-question/AskUserQuestionTool.ts -> mercury/tools/ask-question/AskU
 src/tools/ask-question/call.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk (folded)
 src/tools/ask-question/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/kit/meta/askUserQuestion.ts -> mercury/tools/ask-question/AskUserQuestionTool.qk (folded)
+src/tools/engines/change-transaction/contracts.ts -> mercury/tools/engines/change-transaction/changeContracts.qk
+src/tools/engines/change-transaction/receipts.ts -> mercury/tools/engines/change-transaction/receipts.qk
