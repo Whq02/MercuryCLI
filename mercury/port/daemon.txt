@@ -287,3 +287,6 @@ src/daemon/roster/dispatch.ts -> mercury/daemon/roster/roster.qk (folded: a disp
 src/daemon/concourse-workers/workerParentWatch.ts -> mercury/daemon/control/hostedCaller.qk (folded: parseWorkerParentPid; missing: the worker ending itself when its parent goes)
 src/daemon/session-seat/signInView.ts -> missing: the daemon's sign-in view and its refresh
 src/daemon/control/otherBuilds.ts -> missing: another build alive read from the process table (the sealed store's start asks it)
+src/daemon/phone-door/voice.ts -> missing: waits for integrations/voice's clip transcription; a phone's transcribe and cancel are answered as not heard
+src/daemon/phone-door/keeperDispatch.ts -> missing: held for the user: one home's door, or a door shared by a family of profiles
+src/daemon/phone-door/keeperInstallation.ts -> missing: held for the user: one home's door, or a door shared by a family of profiles
