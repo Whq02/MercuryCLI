@@ -193,9 +193,19 @@ function realpathOr(path: string): string uses files {
   }
 }
 
-function listReviewArtifactHeads(filter: HeadFilter): reviewContracts.ReviewArtifactHead[] uses files, shell {
-  const entries = files.list(reviewArtifactsRoot()) catch {
-    return []
+function listReviewArtifactHeads(filter: HeadFilter): reviewContracts.ReviewArtifactHead[] uses files, shell, clock {
+  return sourceState.valueOr(listReviewArtifactHeadsSource(filter), [])
+}
+
+function listReviewArtifactHeadsSource(filter: HeadFilter): sourceState.SourceState<reviewContracts.ReviewArtifactHead[]> uses files, shell, clock {
+  const root = reviewArtifactsRoot()
+  const entries = files.list(root) catch {
+    NotFound => {
+      return unread(sourceState.sourceEmpty())
+    }
+    e => {
+      return unread(sourceState.classifyReadFailure("EACCES", `EACCES: permission denied, scandir '${root}'`))
+    }
   }
   let heads: reviewContracts.ReviewArtifactHead[] = []
   for (const entry of entries) {
@@ -218,7 +228,15 @@ function listReviewArtifactHeads(filter: HeadFilter): reviewContracts.ReviewArti
     }
     heads.push({ id: state.id, kind: state.kind, title: state.title, latestVersion: state.latestVersion, status: state.statuses.get(state.latestVersion) ?? "draft", treeDigest: latest.workspace.treeDigest, producerSessionId: latest.producer.sessionId, openComments: state.comments.filter(c => c.state == "open").length, updatedAt: state.updatedAt })
   }
-  return heads.sort((a, b) => b.updatedAt - a.updatedAt)
+  const sorted = heads.sort((a, b) => b.updatedAt - a.updatedAt)
+  return sorted.length == 0 ? unread(sourceState.sourceEmpty()) : sourceState.sourceReady(sorted)
+}
+
+function unread(failure: sourceState.ReadFailure): sourceState.SourceState<reviewContracts.ReviewArtifactHead[]> {
+  switch (failure.state) {
+    case "empty": return { state: "empty", generation: failure.generation, observedAt: failure.observedAt }
+    case "unavailable": return { state: "unavailable", generation: failure.generation, observedAt: failure.observedAt, reason: failure.reason, retryable: failure.retryable }
+  }
 }
 
 function bodyOversize(body: reviewContracts.ReviewArtifactBody): bool {
