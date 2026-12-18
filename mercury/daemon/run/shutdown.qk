@@ -16,7 +16,7 @@ function stopVerb(reapWorkers: bool): Stopped uses files, shell, screen, network
   return { reaped: workers.length, workers }
 }
 
-function shutdownDaemon(lock: int | null, signal: string, workspace: string) uses files, shell, screen, network, clock, random, secrets {
+function shutdownDaemon(signal: string, workspace: string) uses files, shell, screen, network, clock, random, secrets {
   if (!daemonRunState.beginShutdown()) {
     return
   }
@@ -34,6 +34,7 @@ function shutdownDaemon(lock: int | null, signal: string, workspace: string) use
   controlServer.unpublishOwnPlane()
   controlSocket.clearControlKey()
   controlSocket.clearDaemonState()
+  const lock = daemonRunState.lockHeld()
   if (lock != null) {
     files.unlock(lock)
     daemonHome.removed(controlSocket.daemonLockPath())
