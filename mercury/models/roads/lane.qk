@@ -6,6 +6,7 @@ type Lane = {
   label?: string,
   envKeys?: string[],
   storedLabel?: string,
+  named?: bool,
   credentialHint?: string,
   authRemedy?: string,
   billingRemedy?: string,

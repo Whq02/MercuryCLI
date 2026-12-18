@@ -12,8 +12,8 @@ function decodeFireworksModel(raw: json.Value): compatRoadCatalogue.Live | null 
   return { id: fireworksPins.fireworksWireId(id), created: catalogueBody.since(raw, "created"), contextWindow: catalogueBody.positive(raw, "context_length"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")) }
 }
 
-function fireworksRank(id: string): int {
-  const wanted = id.toLowerCase()
+function fireworksRank(model: compatRoadCatalogue.Live): int {
+  const wanted = model.id.toLowerCase()
   for (let index = 0; index < fireworksPins.FIREWORKS_DISPLAY_PINS.length; index += 1) {
     if (fireworksPins.FIREWORKS_DISPLAY_PINS[index].id == wanted) {
       return index

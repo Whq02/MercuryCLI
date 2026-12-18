@@ -1,5 +1,0 @@
-const MISTRAL_API_BASE = "https://api.mistral.ai/v1"
-
-function mistralApiBase(): string {
-  return MISTRAL_API_BASE
-}

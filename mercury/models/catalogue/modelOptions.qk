@@ -504,10 +504,6 @@ function keyLaneRead(provider: string, credentialed: bool): KeyLaneRead fails or
       const meta = metaCatalogue.metaCatalogueRows()
       const metaRead = metaCatalogue.getCachedMetaCatalogue()
       return { pins: meta.rows.map(row => pinOf(row, metaPins.metaDisplayPin(row.id) == null)), state: listStateOf(meta.source, metaRead?.lastError) }
-    case "mistral":
-      const mistral = mistralCatalogue.mistralCatalogueRows()
-      const mistralRead = mistralCatalogue.getCachedMistralCatalogue()
-      return { pins: mistral.rows.map(row => pinOf(row, mistralPins.mistralDisplayPin(row.id) == null)), state: listStateOf(mistral.source, mistralRead?.lastError) }
     case "zen":
       const zen = zenCatalogue.zenCatalogueRows()
       const zenRead = zenCatalogue.getCachedZenCatalogue()

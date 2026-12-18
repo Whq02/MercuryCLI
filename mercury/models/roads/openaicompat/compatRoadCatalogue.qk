@@ -92,7 +92,7 @@ function ordered(a: string, b: string): int {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int, displayName?: string, free?: bool, other?: bool }
+type Live = { id: string, created: int, ownedBy?: string, contextWindow?: int, outputMax?: int, displayName?: string, free?: bool, other?: bool, aliases?: string[], deprecation?: string, reasoning?: bool, vision?: bool, tools?: bool }
 
 type Pin = { id: string, contextWindow?: int, outputMax?: int }
 
@@ -146,7 +146,7 @@ function fetchLive(lane: string): Listed uses files, shell, network, secrets {
     read.push(model)
   }
   const sorted = read.sorted((a, b) => {
-    const ahead = road.rank(a.id) - road.rank(b.id)
+    const ahead = road.rank(a) - road.rank(b)
     return ahead != 0 ? ahead : a.created != b.created ? b.created - a.created : ordered(a.id, b.id)
   })
   return { models: sorted, tally: road.tally ? tally : 0, error: catalogueBody.checkCatalogueRows(lane, true, data.list.length, read.length), status: got.status }
@@ -203,7 +203,7 @@ function listedModel(lane: string, snapshot: Snapshot | null, id: string): Live 
   }
   const road = compatChatCallModel.road(lane)
   const wanted = (road == null ? id.trim() : road.wireId(id)).toLowerCase()
-  return snapshot.models.find(row => row.id.toLowerCase() == wanted)
+  return snapshot.models.find(row => row.id.toLowerCase() == wanted || (row.aliases ?? []).some(alias => alias.toLowerCase() == wanted))
 }
 
 function pinOf(lane: string, id: string): Pin | null {
@@ -224,8 +224,9 @@ function rows(lane: string): Rows {
   if (road == null) {
     return { rows: [], source: unread() }
   }
+  const pinned = road.pinRows
   if (state == "pins") {
-    return { rows: road.pinRows(), source: pins() }
+    return pinned == null ? { rows: [], source: unread() } : { rows: pinned(), source: pins() }
   }
   let out: Row[] = []
   for (const model of snapshot.models) {
@@ -256,4 +257,19 @@ function contextWindowFor(lane: string, model: string): int | null {
 
 function outputMaxFor(lane: string, model: string): int | null {
   return listedModel(lane, held(lane), model)?.outputMax ?? pinOf(lane, model)?.outputMax
+}
+
+function newest(lane: string): string | null {
+  const snapshot = held(lane)
+  const road = compatChatCallModel.road(lane)
+  if (snapshot == null || road == null) {
+    return null
+  }
+  const state = catalogueBody.catalogueState(snapshot.fetchedAtMs, snapshot.models.length, snapshot.lastError)
+  const pinned = road.pinRows
+  if (state == "pins" && pinned != null) {
+    const rows = pinned()
+    return rows.length > 0 ? rows[0].id : null
+  }
+  return state == "live" && snapshot.models.length > 0 ? road.row(snapshot.models[0], snapshot.fetchedAtMs).id : null
 }

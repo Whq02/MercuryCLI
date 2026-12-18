@@ -19,8 +19,8 @@ function minimaxRefusedBody(parsed: json.Value): int {
   return MINIMAX_AUTH_CODES.includes(code) ? 401 : 502
 }
 
-function minimaxRank(id: string): int {
-  const wanted = id.toLowerCase()
+function minimaxRank(model: compatRoadCatalogue.Live): int {
+  const wanted = model.id.toLowerCase()
   for (let index = 0; index < minimaxPins.MINIMAX_DISPLAY_PINS.length; index += 1) {
     if (minimaxPins.MINIMAX_DISPLAY_PINS[index].id == wanted) {
       return index
@@ -41,11 +41,6 @@ function minimaxRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRo
 function minimaxPin(id: string): compatRoadCatalogue.Pin | null {
   const pin = minimaxPins.minimaxDisplayPin(id)
   return pin == null ? null : { id: pin.wireId, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
-}
-
-function newestMinimaxModel(): string | null {
-  const rows = compatRoadCatalogue.rows("minimax").rows
-  return rows.length > 0 ? rows[0].id : null
 }
 
 function minimaxLookupId(model: string): string {

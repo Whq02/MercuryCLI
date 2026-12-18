@@ -1,0 +1,40 @@
+function buildMistralExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  const facts = mistralCatalogue.mistralModelFacts(args.wireModel)
+  const asked = args.effortValue ?? "high"
+  const levels = facts.efforts.filter(level => level != "none")
+  const effort = args.thinkingEnabled ? (levels.includes(asked) ? asked : modelEffort.nearestSupportedWireEffort(asked, levels) ?? asked) : facts.efforts.includes("none") ? "none" : facts.efforts.length > 0 ? facts.efforts[0] : ""
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("prompt_cache_key", cacheDomain.digest(args.conversationKey, 64))
+  if ((facts.reasoning ?? false) && facts.efforts.length > 0) {
+    extras.set("reasoning_effort", effort)
+  }
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_tokens", output)
+  }
+  return extras
+}
+
+function mistralToolRefusal(model: string): string {
+  return mistralCatalogue.mistralModelFacts(model).tools == false ? `Mistral model '${model}' does not support tool calls.` : ""
+}
+
+function mistralAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string): compatChatCallModel.Verdict {
+  const model = asked.trim().toLowerCase() == "mistral" ? compatRoadCatalogue.newest("mistral") : compatRoadCatalogue.listedModel("mistral", snapshot, asked)?.id ?? asked
+  const lastError = snapshot?.lastError ?? ""
+  const refused = lastError.includes("refused the credential")
+  const kind = refused ? "auth" : "bad_request"
+  if (refused) {
+    return { refusal: `${lastError} \u{2014} /logins mistral replaces the key.`, kind, model: asked }
+  }
+  if (model == null) {
+    return { refusal: "Mistral cannot resolve 'mistral' until the account's live list serves a chat model; /model refreshes the list.", kind, model: asked }
+  }
+  if (!mistralPins.isMistralChatModelId(model)) {
+    return { refusal: `Mistral model '${model}' is not on the chat-completions road; embedding, OCR, moderation and audio endpoints are not supported here.`, kind, model }
+  }
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && compatRoadCatalogue.listedModel("mistral", snapshot, model) == null) {
+    return { refusal: catalogueAdmission.modelNotOfferedByCatalogue(model, account, snapshot.models.map(row => row.id)), kind, model }
+  }
+  return { refusal: "", kind: "", model }
+}

@@ -32,7 +32,7 @@ function minimaxToolRefusal(model: string): string {
 }
 
 function minimaxAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string): compatChatCallModel.Verdict {
-  const model = asked.trim().toLowerCase() == "minimax" ? minimaxCatalogue.newestMinimaxModel() : compatRoadCatalogue.listedModel("minimax", snapshot, asked)?.id ?? minimaxCatalogue.minimaxWireId(asked)
+  const model = asked.trim().toLowerCase() == "minimax" ? compatRoadCatalogue.newest("minimax") : compatRoadCatalogue.listedModel("minimax", snapshot, asked)?.id ?? minimaxCatalogue.minimaxWireId(asked)
   const lastError = snapshot?.lastError ?? ""
   const refused = lastError.includes("refused the credential")
   const kind = refused ? "auth" : "bad_request"

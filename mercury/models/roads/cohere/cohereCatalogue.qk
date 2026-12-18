@@ -8,8 +8,8 @@ function decodeCohereModel(raw: json.Value): compatRoadCatalogue.Live | null {
   return { id: id.trim(), created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")) }
 }
 
-function cohereRank(id: string): int {
-  const wanted = id.toLowerCase()
+function cohereRank(model: compatRoadCatalogue.Live): int {
+  const wanted = model.id.toLowerCase()
   for (let index = 0; index < coherePins.COHERE_DISPLAY_PINS.length; index += 1) {
     if (coherePins.COHERE_DISPLAY_PINS[index].id == wanted) {
       return index
@@ -30,11 +30,6 @@ function cohereRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoa
 function coherePin(id: string): compatRoadCatalogue.Pin | null {
   const pin = coherePins.cohereDisplayPin(id)
   return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow, outputMax: pin.outputMax }
-}
-
-function newestCohereModel(): string | null {
-  const rows = compatRoadCatalogue.rows("cohere").rows
-  return rows.length > 0 ? rows[0].id : null
 }
 
 function cohereModelFacts(id: string): CohereModelFacts {

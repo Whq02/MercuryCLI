@@ -7,8 +7,8 @@ function decodeCerebrasModel(raw: json.Value): compatRoadCatalogue.Live | null {
   return { id: id.trim(), created: catalogueBody.since(raw, "created"), ownedBy: catalogueBody.str(wirecore.at(raw, "owned_by")), contextWindow: catalogueBody.positive(limits, "max_context_length"), outputMax: catalogueBody.positive(limits, "max_completion_tokens") }
 }
 
-function cerebrasRank(id: string): int {
-  const wanted = id.toLowerCase()
+function cerebrasRank(model: compatRoadCatalogue.Live): int {
+  const wanted = model.id.toLowerCase()
   for (let index = 0; index < cerebrasPins.CEREBRAS_DISPLAY_PINS.length; index += 1) {
     if (cerebrasPins.CEREBRAS_DISPLAY_PINS[index].id == wanted) {
       return index

@@ -1,14 +1,6 @@
-type MistralLiveModel = { id: string, created: int, aliases: string[], contextWindow?: int, reasoning?: bool, vision?: bool, tools?: bool, deprecation?: string }
-
 type MistralModelFacts = { contextWindow?: int, reasoning?: bool, images?: bool, tools?: bool, efforts: string[] }
 
-type MistralCatalogueSnapshot = { models: MistralLiveModel[], fetchedAtMs: int, lastAttemptAtMs?: int, lastError?: string }
-
-type Listed = { models: MistralLiveModel[], error: string, status: int }
-
-let models: MistralLiveModel[] = []
-
-function decodeMistralModel(raw: json.Value): MistralLiveModel | null {
+function decodeMistralModel(raw: json.Value): compatRoadCatalogue.Live | null {
   const id = wirecore.text(raw, "id")
   if (!mistralPins.isMistralChatModelId(id)) {
     return null
@@ -24,136 +16,39 @@ function decodeMistralModel(raw: json.Value): MistralLiveModel | null {
       aliases.push(name)
     }
   }
-  return {
-    id: id.trim(),
-    created: catalogueBody.since(raw, "created"),
-    aliases,
-    contextWindow: catalogueBody.positive(raw, "max_context_length"),
-    reasoning: catalogueBody.flag(capabilities, "reasoning"),
-    vision: catalogueBody.flag(capabilities, "vision"),
-    tools: catalogueBody.flag(capabilities, "function_calling"),
-    deprecation: catalogueBody.str(wirecore.at(raw, "deprecation"))
-  }
+  return { id: id.trim(), created: catalogueBody.since(raw, "created"), aliases, contextWindow: catalogueBody.positive(raw, "max_context_length"), reasoning: catalogueBody.flag(capabilities, "reasoning"), vision: catalogueBody.flag(capabilities, "vision"), tools: catalogueBody.flag(capabilities, "function_calling"), deprecation: catalogueBody.str(wirecore.at(raw, "deprecation")) }
 }
 
-function pinRank(id: string): int {
-  const wanted = id.toLowerCase()
+function mistralRank(model: compatRoadCatalogue.Live): int {
+  const wanted = model.id.toLowerCase()
+  let rank = mistralPins.MISTRAL_DISPLAY_PINS.length
   for (let index = 0; index < mistralPins.MISTRAL_DISPLAY_PINS.length; index += 1) {
     if (mistralPins.MISTRAL_DISPLAY_PINS[index].id == wanted || mistralPins.MISTRAL_DISPLAY_PINS[index].aliases.includes(wanted)) {
-      return index
+      rank = index
+      break
     }
   }
-  return mistralPins.MISTRAL_DISPLAY_PINS.length
+  const retiring = model.deprecation != null || mistralPins.mistralDisplayPin(model.id)?.retirement != null ? 1 : 0
+  return rank * 2 + retiring
 }
 
-function deprecated(model: MistralLiveModel): int {
-  return model.deprecation != null || mistralPins.mistralDisplayPin(model.id)?.retirement != null ? 1 : 0
+function mistralRow(model: compatRoadCatalogue.Live, fetchedAtMs: int): compatRoadCatalogue.Row {
+  const pin = mistralPins.mistralDisplayPin(model.id)
+  return { id: model.id, displayName: mistralPins.mistralDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true }
 }
 
-function order(a: MistralLiveModel, b: MistralLiveModel): int {
-  const retiring = deprecated(a) - deprecated(b)
-  if (retiring != 0) {
-    return retiring
-  }
-  const rank = pinRank(a.id) - pinRank(b.id)
-  if (rank != 0) {
-    return rank
-  }
-  return a.created != b.created ? b.created - a.created : compatRoadCatalogue.ordered(a.id, b.id)
+function mistralPin(id: string): compatRoadCatalogue.Pin | null {
+  const pin = mistralPins.mistralDisplayPin(id)
+  return pin == null ? null : { id: pin.id, contextWindow: pin.contextWindow }
 }
 
-function fetchMistralLiveModels(): Listed uses files, shell, network, secrets {
-  const got = compatRoadCatalogue.fetchRoadModelsBody("mistral", "Mistral", `${mistralAccounts.mistralApiBase()}/models`)
-  if (got.error != "") {
-    return { models: [], error: got.error, status: got.status }
-  }
-  const data = wirecore.at(got.parsed, "data")
-  if (data == null || data.kind != "list") {
-    return { models: [], error: "Mistral models endpoint returned no data array", status: got.status }
-  }
-  let seen: string[] = []
-  let read: MistralLiveModel[] = []
-  for (const raw of data.list) {
-    const model = decodeMistralModel(raw)
-    if (model == null) {
-      continue
-    }
-    if (seen.includes(model.id.toLowerCase())) {
-      continue
-    }
-    seen.push(model.id.toLowerCase())
-    read.push(model)
-  }
-  return { models: read.sorted((a, b) => order(a, b)), error: "", status: got.status }
-}
-
-door function kept(): MistralLiveModel[] {
-  return models
-}
-
-door function keep(next: MistralLiveModel[]): bool {
-  const changed = models != next
-  models = next
-  return changed
-}
-
-function getCachedMistralCatalogue(): MistralCatalogueSnapshot | null {
-  const reading = compatRoadCatalogue.reading("mistral")
-  if (reading == null || !accountSlots.credentialed("mistral")) {
-    return null
-  }
-  return { models: kept(), fetchedAtMs: reading.fetchedAtMs, lastAttemptAtMs: reading.lastAttemptAtMs, lastError: reading.lastError }
-}
-
-function refreshMistralCatalogue(force: bool, now: int): compatRoadCatalogue.Refreshed uses files, shell, network, secrets {
-  if (!accountSlots.credentialed("mistral") || !compatRoadCatalogue.due("mistral", force, now)) {
-    return "idle"
-  }
-  const before = compatRoadCatalogue.reading("mistral")
-  const listed = fetchMistralLiveModels()
-  let changed = false
-  if (listed.error == "") {
-    changed = keep(listed.models) && before != null && before.fetchedAtMs > 0
-    compatRoadCatalogue.landed("mistral", 0, now)
-  } else if (compatRoadCatalogue.failed("mistral", listed.error, listed.status, now)) {
-    keep([])
-  }
-  catalogueEpoch.bumpCatalogueEpoch()
-  return changed ? "changed" : "read"
-}
-
-function mistralListedModel(snapshot: MistralCatalogueSnapshot | null, id: string): MistralLiveModel | null {
-  if (snapshot == null) {
-    return null
-  }
-  const wanted = id.trim().toLowerCase()
-  return snapshot.models.find(row => row.id.toLowerCase() == wanted || row.aliases.some(alias => alias.toLowerCase() == wanted))
-}
-
-function mistralCatalogueRows(): compatRoadCatalogue.Rows {
-  const snapshot = getCachedMistralCatalogue()
-  if (snapshot == null) {
-    return { rows: [], source: compatRoadCatalogue.unread() }
-  }
-  if (snapshot.fetchedAtMs == 0) {
-    return { rows: [], source: compatRoadCatalogue.unread() }
-  }
-  let rows: compatRoadCatalogue.Row[] = []
-  for (const model of snapshot.models) {
-    const pin = mistralPins.mistralDisplayPin(model.id)
-    rows.push({ id: model.id, displayName: mistralPins.mistralDisplayName(model.id), observedAt: pin?.observedAt ?? compatRoadCatalogue.day(snapshot.fetchedAtMs), contextWindow: model.contextWindow ?? pin?.contextWindow, listedLive: true })
-  }
-  return { rows, source: compatRoadCatalogue.live(rows.length, 0, snapshot.fetchedAtMs) }
-}
-
-function newestMistralModel(): string | null {
-  const rows = mistralCatalogueRows().rows
-  return rows.length > 0 ? rows[0].id : null
+function mistralWireId(model: string): string {
+  return model.trim()
 }
 
 function mistralModelFacts(id: string): MistralModelFacts {
   const pin = mistralPins.mistralDisplayPin(id)
-  const live = mistralListedModel(getCachedMistralCatalogue(), id)
+  const live = compatRoadCatalogue.listedModel("mistral", compatRoadCatalogue.held("mistral"), id)
   let facts: MistralModelFacts = { contextWindow: pin?.contextWindow, reasoning: pin?.reasoning, images: pin?.images, tools: pin?.tools, efforts: [] }
   if (live != null) {
     facts = { contextWindow: live.contextWindow ?? facts.contextWindow, reasoning: live.reasoning ?? facts.reasoning, images: live.vision ?? facts.images, tools: live.tools ?? facts.tools, efforts: [] }
@@ -162,4 +57,16 @@ function mistralModelFacts(id: string): MistralModelFacts {
     facts.efforts = pin?.efforts ?? ["none", "high"]
   }
   return facts
+}
+
+function mistralEfforts(id: string): string[] {
+  return mistralModelFacts(id).efforts
+}
+
+function mistralImages(id: string): bool {
+  return mistralModelFacts(id).images ?? true
+}
+
+function mistralReplays(id: string): bool {
+  return mistralModelFacts(id).reasoning ?? false
 }
