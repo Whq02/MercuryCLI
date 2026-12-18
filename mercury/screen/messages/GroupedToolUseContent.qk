@@ -1,0 +1,15 @@
+function GroupedToolUseContent(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, members: toolViewsCrewmate.GroupedMember[], plate: string, now: int, width: int): string[] {
+  const anyErrored = members.some(member => member.result.kind == "result" && (member.result.failed || wirecore.text(member.result.toolUseResult ?? null, "status") == "failed"))
+  const lead = ToolRowLead.ToolRowLead(tok, ToolRowLead.toolRowStateOf(true, anyErrored, false))
+  const room = max(1, width - wrap.width(lead + plate))
+  const content = toolViewsCrewmate.renderGroupedCrewmateToolUse(theme, members, now, room)
+  if (content.length == 0) {
+    return []
+  }
+  const indent = repeat(" ", wrap.width(lead + plate)).join("")
+  let rows = [lead + plate + content[0]]
+  for (const line of content.slice(1)) {
+    rows.push(indent + line)
+  }
+  return rows
+}

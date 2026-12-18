@@ -32,6 +32,11 @@ type Row =
   | { kind: "folding", status: foldStatus.FoldStatus }
   | { kind: "crew", at: int | null, name: string, slot: int | null, words: string, seat: string, blocker: bool }
   | { kind: "task", at: int | null, delivered: int | null, block: noticeRows.TaskNotice }
+  | { kind: "crewgroup", at: int | null, members: CrewCall[], withheld: bool }
+
+type CrewCall = { call: dialog.Part, result: dialog.Part }
+
+type Enlist = { text: string, at: int | null, launching: bool }
 
 type Piece = { index: int, rows: string[] }
 
@@ -123,6 +128,8 @@ function keyOf(list: Row[], index: int): string {
       const first = row.group.members[0].call
       return first.kind == "call" ? `group:${first.id}` : ""
     }
+    case "crewgroup":
+      return `crewgroup:${row.members[0].call.id}`
     case "thinking":
       return row.seq < 0 ? "" : `thinking:${row.seq}`
     case "prompt", "reply":
@@ -276,16 +283,11 @@ function landing(history: dialog.Turn[]): int {
 
 function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Notice[], board: crew.Line[] | null, verbose: bool): Row[] {
   let results: Map<string, dialog.Part> = new Map()
-  let resultAt: Map<string, int> = new Map()
   for (const turn of history) {
     if (turn.role == "user") {
-      const at = turn.at
       for (const part of turn.parts) {
         if (part.kind == "result") {
           results.set(part.id, part)
-          if (at != null) {
-            resultAt.set(part.id, at)
-          }
         }
       }
     }
@@ -360,6 +362,8 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           called.push(part.name)
         }
       }
+      const grouped: CrewCall[] = verbose ? [] : groupedCrewCalls(turn.parts.filter(part => part.kind == "call"), results)
+      let enlists: Enlist[] = []
       for (const part of turn.parts) {
         if (part.kind == "thinking") {
           thought(w, wirethought.read(part))
@@ -376,12 +380,20 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
           calls.set(part.id, part)
           turnReceipt.countToolUse(tally, part.id, part.name)
           const result = results.get(part.id)
-          w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id), started: streamToScreen.since(live, part.id), withheld: false })
-          w.work = w.rows.length - 1
+          if (grouped.length == 0 || !grouped.some(member => member.call.id == part.id)) {
+            w.rows.push({ kind: "call", at: turn.at, call: part, result, running: live.running.includes(part.id), started: streamToScreen.since(live, part.id), withheld: false })
+            w.work = w.rows.length - 1
+          } else if (grouped[0].call.id == part.id) {
+            w.rows.push({ kind: "crewgroup", at: turn.at, members: grouped, withheld: false })
+            w.work = w.rows.length - 1
+          }
           if (part.name == "Crewmate" && result != null && result.kind == "result" && board != null && !result.failed) {
-            enlisted(w, part.text, resultAt.get(part.id) ?? turn.at, false)
+            enlists.push({ text: part.text, at: turn.at, launching: false })
           }
         }
+      }
+      for (const enlist of enlists) {
+        enlisted(w, enlist.text, enlist.at, enlist.launching)
       }
     }
   }
@@ -389,7 +401,22 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
   if (live.prompt >= 0) {
     w.turnPrompt = live.prompt
   }
+  let liveCalls: dialog.Part[] = []
   for (const block of live.blocks) {
+    if (block.kind == "call") {
+      liveCalls.push(dialog.call(block.id, block.name, block.text))
+    }
+  }
+  let liveEnlists: Enlist[] = []
+  let enlistRound = -1
+  for (const block of live.blocks) {
+    if (block.round != enlistRound) {
+      for (const enlist of liveEnlists) {
+        enlisted(w, enlist.text, enlist.at, enlist.launching)
+      }
+      liveEnlists = []
+      enlistRound = block.round
+    }
     while (noticed < notices.length && notices[noticed].at <= history.length + 2 * block.round) {
       w.rows.push({ kind: "notice", level: notices[noticed].level, text: notices[noticed].text })
       noticed += 1
@@ -407,11 +434,19 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
       if (result != null) {
         turnReceipt.countResult(tally, called, result)
       }
-      w.rows.push({ kind: "call", at: liveAt, call: called, result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
+      const grouped: CrewCall[] = verbose ? [] : groupedCrewCalls(liveCalls.filter(call => live.blocks.some(other => other.kind == "call" && other.id == call.id && other.round == block.round)), results)
+      if (grouped.length == 0 || !grouped.some(member => member.call.id == block.id)) {
+        w.rows.push({ kind: "call", at: liveAt, call: called, result, running: result == null && live.running.includes(block.id), started: streamToScreen.since(live, block.id), withheld: false })
+      } else if (grouped[0].call.id == block.id) {
+        w.rows.push({ kind: "crewgroup", at: liveAt, members: grouped, withheld: false })
+      }
       if (board != null && block.name == "Crewmate" && (result == null ? live.running.includes(block.id) : result.kind == "result" && !result.failed)) {
-        enlisted(w, block.text, result == null ? liveAt : null, result == null)
+        liveEnlists.push({ text: block.text, at: result == null ? liveAt : null, launching: result == null })
       }
     }
+  }
+  for (const enlist of liveEnlists) {
+    enlisted(w, enlist.text, enlist.at, enlist.launching)
   }
   const retry = live.retry
   if (retry != null) {
@@ -446,6 +481,11 @@ function compose(history: dialog.Turn[], live: streamToScreen.Live, notices: Not
     settle(w, tally)
   }
   return collapseReadSearch.collapseReadSearchGroups(verbose ? w.rows : foldShellNotices(w.rows))
+}
+
+function crewmateNamed(call: dialog.Part): bool {
+  const given = toolViewsRegistry.parsed(call.text)
+  return toolViewsRegistry.field(given, "name") != "" || toolViewsRegistry.field(given, "description") != ""
 }
 
 function crewmateOfCall(state: AppStateStore.AppState, callId: string): crewFacts.CrewmateFacts | null {
@@ -525,6 +565,20 @@ function userText(mut w: Walk, board: crew.Line[] | null, said: string, asWritte
     w.rows.push({ kind: "prompt", at, text: said })
   }
   return false
+}
+
+function groupedCrewCalls(calls: dialog.Part[], results: Map<string, dialog.Part>): CrewCall[] {
+  let members: CrewCall[] = []
+  for (const call of calls) {
+    if (call.name != "Crewmate") {
+      continue
+    }
+    const result = results.get(call.id)
+    if (result != null && result.kind == "result" && !result.failed && wirecore.text(result.toolUseResult ?? null, "agentId") != "") {
+      members.push({ call, result })
+    }
+  }
+  return members.length >= 2 ? members : []
 }
 
 function enlisted(mut w: Walk, input: string, at: int | null, launching: bool) {
@@ -623,6 +677,8 @@ function disclose(mut w: Walk, target: int) {
       w.rows[target] = { kind: "reply", at: row.at, text: row.text, live: row.live, withheld: true }
     case "call":
       w.rows[target] = { kind: "call", at: row.at, call: row.call, result: row.result, running: row.running, started: row.started, withheld: true }
+    case "crewgroup":
+      w.rows[target] = { kind: "crewgroup", at: row.at, members: row.members, withheld: true }
     case "receipt":
       w.rows[target] = { kind: "receipt", counts: row.counts, delta: row.delta, withheld: true }
     default:
@@ -692,11 +748,11 @@ function userSide(row: Row): bool {
 }
 
 function agentSide(row: Row): bool {
-  return row.kind == "reply" || row.kind == "thinking" || row.kind == "call" || row.kind == "group" || row.kind == "fault"
+  return row.kind == "reply" || row.kind == "thinking" || row.kind == "call" || row.kind == "group" || row.kind == "crewgroup" || row.kind == "fault"
 }
 
 function stamps(row: Row): bool {
-  return row.kind == "reply" || row.kind == "group"
+  return row.kind == "reply" || row.kind == "group" || row.kind == "crewgroup"
 }
 
 function isAssistantContinuationRow(list: Row[], index: int): bool {
@@ -789,6 +845,10 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
         underClickable = !verbose && UserToolResultMessage.isResultTruncated(row.call, result) && (opened || UserToolResultMessage.UserToolResultMessage(tok, theme, row.call, result, true, verbose, max(1, width - 2)).map(line => `  ${line}`) != under)
       }
     }
+    case "crewgroup": {
+      const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
+      body = GroupedToolUseContent.GroupedToolUseContent(tok, theme, row.members.map(member => ({ call: member.call, result: member.result, facts: crewmateOfCall(state, member.call.id), enlisted: state.crewmatePlate == null && crewmateNamed(member.call) })), plate, now, width)
+    }
     case "group": {
       const plate = continuation ? "" : TranscriptNameplate.TranscriptNameplate(tok, zone, { at: row.at, agent: true, queued: false }, user, state.crewmatePlate)
       body = CollapsedReadSearchContent.CollapsedReadSearchContent(tok, theme, row.group, plate, expanded, true, now, width)
@@ -842,7 +902,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
       clickable = !verbose && row.block.lines.length > 0
       skip = max(0, wrap.width(body[0]) - 1)
   }
-  const withheld = (row.kind == "reply" || row.kind == "call" || row.kind == "group" || row.kind == "receipt") && row.withheld
+  const withheld = (row.kind == "reply" || row.kind == "call" || row.kind == "group" || row.kind == "crewgroup" || row.kind == "receipt") && row.withheld
   const disclosure = withheld ? AssistantThinkingMessage.AssistantThinkingMessage(theme, "", true, expanded, false, width) : []
   if (withheld && !verbose) {
     clickable = true

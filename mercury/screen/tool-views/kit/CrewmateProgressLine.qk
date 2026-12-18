@@ -1,0 +1,58 @@
+type CrewmateProgressLineProps = {
+  agentType: string,
+  name: string | null,
+  description: string | null,
+  color: int | null,
+  hideType: bool,
+  model: string | null,
+  timeWords: string | null,
+  tokensLabel: string | null,
+  statusLine: string | null,
+  lastToolInfo: string | null,
+  isLast: bool,
+  isResolved: bool,
+  isAsync: bool
+}
+
+function CrewmateProgressLine(p: CrewmateProgressLineProps, width: int): string[] {
+  const connector = p.isLast ? "\u{2514}\u{2500} " : "\u{251c}\u{2500} "
+  const trunk = p.isLast ? "   " : "\u{2502}  "
+  const dim = !p.isResolved
+  const backgrounded = p.isAsync && p.isResolved
+  const description = p.description
+  const status: string | null = backgrounded ? (description != null ? `${description} continues in the background` : "continues in the background") : p.timeWords != null ? p.statusLine : p.statusLine ?? (p.isResolved ? "done" : p.lastToolInfo ?? "initialising\u{2026}")
+  const model = p.model ?? ""
+  const time = p.timeWords ?? ""
+  const modelPart = model != "" ? ` \u{b7} ${model}` : ""
+  const timePart = time != "" ? ` \u{b7} ${time}` : ""
+  let first = ThemedText.dimColor(connector)
+  if (p.hideType) {
+    first += style.paint(p.name ?? description ?? p.agentType, { ...style.plain(), bold: true, dim })
+    if (p.name != null && description != null) {
+      first += ThemedText.dimColor(` (${description})`)
+    }
+  } else {
+    const ink = p.color
+    const chip: style.Style = { ...(ink == null ? style.plain() : color.ink(ink)), inverse: true, dim }
+    first += style.paint(` ${p.agentType} `, chip)
+    if (description != null) {
+      first += style.paint(` (${description}) `, chip)
+    }
+  }
+  if (!backgrounded && (modelPart != "" || timePart != "")) {
+    first += ThemedText.dimColor(`${modelPart}${timePart}`)
+  }
+  let rows = [wrap.clip(first, max(1, width), "\u{2026}")]
+  if (!backgrounded) {
+    let parts: string[] = []
+    const tokens = p.tokensLabel ?? ""
+    if (tokens != "") {
+      parts.push(tokens)
+    }
+    if (status != null && status != "") {
+      parts.push(status)
+    }
+    rows.push(wrap.clip(ThemedText.dimColor(`${trunk}${parts.join(" \u{b7} ")}`), max(1, width), "\u{2026}"))
+  }
+  return rows
+}

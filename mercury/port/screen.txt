@@ -641,3 +641,6 @@ src/screen/agents/ColorPicker.tsx -> mercury/screen/agents/ColorPicker.qk
 src/screen/agents/generateAgent.ts -> mercury/screen/agents/generateAgent.qk (runs in a kept job; the answer lands through chat.agentsGenerated)
 src/screen/concourse/SessionWaitingRoom.tsx -> mercury/screen/concourse/SessionWaitingRoom.qk
 src/screen/concourse/SplitChatPane.tsx -> mercury/screen/concourse/SplitChatPane.qk
+src/screen/messages/GroupedToolUseContent.tsx -> mercury/screen/messages/GroupedToolUseContent.qk
+src/screen/messages/groupToolUses.ts -> mercury/screen/messages/Messages.qk (groupedCrewCalls: the walk groups a turn's finished Crewmate calls as applyGrouping does)
+src/screen/tool-views/kit/CrewmateProgressLine.tsx -> mercury/screen/tool-views/kit/CrewmateProgressLine.qk
