@@ -513,7 +513,7 @@ src/models/advisor/advisorQuiet.ts -> mercury/models/advisor/advisorQuiet.qk (th
 src/models/advisor/advisorRoads.ts -> mercury/models/advisor/advisorRoads.qk (a due note is written by a kept job; notes reach the main chat with the turn's attachments)
 src/models/advisor/advisorSummarizer.ts -> mercury/models/advisor/advisorSummarizer.qk (no 60 s wall: a model request here carries no deadline)
 src/models/advisor/askAdvisor.ts -> mercury/models/advisor/askAdvisor.qk
-src/models/sign-in/slot/cursor/signIn.ts -> mercury/models/sign-in/slot/cursor/cursorSignIn.qk (the browser sign-in, renewal and the account's email; the usable models list and Cursor's own turn wait for cursor/models.ts, turn.ts, dispatch.ts, frames.ts, history.ts and proto.ts)
+src/models/sign-in/slot/cursor/signIn.ts -> mercury/models/sign-in/slot/cursor/cursorSignIn.qk (Cursor's own turn waits for cursor/turn.ts, dispatch.ts and history.ts)
 src/models/sign-in/slot/cursor/identity.ts -> mercury/models/sign-in/slot/cursor/cursorIdentity.qk
 src/models/roads/qwen/qwenLogin.ts -> mercury/models/roads/qwen/qwenLogin.qk
 src/models/roads/qwen/qwenUsageState.ts -> mercury/models/roads/qwen/qwenUsageState.qk (the key command is not run for the view; a key it gives shows when a turn has bound it)
@@ -574,3 +574,9 @@ src/models/roads/openaicompat/compatPrefixCache.ts -> mercury/models/roads/opena
 src/models/sign-in/slot/road.ts -> mercury/models/sign-in/slot/slotRoad.qk (the turn's wire headers, per-model route and request shape ride driver.Shaping; Kiro's, Cursor's, Vertex's and Factory's Gemini turns of their own wait for kiro/turn.ts, cursor/turn.ts and the Gemini stream)
 src/models/sign-in/slot/factory-droid/turn.ts -> mercury/models/sign-in/slot/factory-droid/factoryDroidTurn.qk
 src/models/sign-in/slot/feed.ts -> mercury/models/sign-in/slot/slotFeed.qk
+src/models/sign-in/slot/cursor/proto.ts -> mercury/models/sign-in/slot/cursor/cursorProto.qk
+src/models/sign-in/slot/cursor/frames.ts -> mercury/models/sign-in/slot/cursor/cursorFrames.qk
+src/models/sign-in/slot/cursor/models.ts -> mercury/models/sign-in/slot/cursor/cursorModels.qk
+src/models/sign-in/slot/gitlab-duo-agent/signIn.ts -> mercury/models/sign-in/slot/gitlab-duo-agent/gitlabDuoAgentSignIn.qk (the turn waits for workflow.ts's workflow socket)
+src/models/sign-in/slot/gitlab-duo-agent/workflow.ts -> mercury/models/sign-in/slot/gitlab-duo-agent/gitlabDuoAgentWorkflow.qk (NotYet inside: the group, project and model list are read as today's; the workflow socket a turn takes is not built)
+src/models/roads/account-slots/compat.ts -> mercury/models/roads/account-slots/accountSlotsCompat.qk
