@@ -1,0 +1,258 @@
+type View = "overview" | "facts" | "pinned" | "topics" | "lineage" | "journal"
+
+type NoteKind = "ok" | "warn" | "fail" | "pending"
+
+type Note = { text: string, kind: NoteKind }
+
+type Tone = { glyph: string, color: int }
+
+type CentreRowKind = "overview" | "ref" | "pin" | "missing-pin" | "topic" | "session" | "journal" | "convention"
+
+type CentreRow = {
+  id: string,
+  kind: CentreRowKind,
+  label: string,
+  cells?: string[],
+  overview?: memoryCentreLayout.OverviewRow,
+  ref?: memoryRefs.MemoryRef,
+  session?: memoryCentreLayout.LineageTableRow,
+  entry?: journal.JournalEntry,
+  convention?: memoryCentreLayout.ConventionHit
+}
+
+type PageKind = "topic" | "note" | "journal" | "file"
+
+type Page = { kind: PageKind, crumb: string, title: string, meta: string, lines: memoryCentreLayout.PageLine[], path?: string, focus?: int }
+
+type CentreCorrecting = { seq: int | null, ts: string | null, buffer: string }
+
+type FactList = { id: string, label: string, ref: memoryRefs.MemoryRef }
+
+type PinnedRule = { label: string, ref: memoryRefs.MemoryRef }
+
+const WARNING_STATES = ["off", "over", "due", "degraded", "no note", "unclosed"]
+
+const QUIET_STATES = ["none", "first", "\u{2014}"]
+
+const NEXT_SESSION_WORDS = "this chat keeps what it loaded; new sessions get this"
+
+const SOVEREIGN_SOURCE_MARK = " (sovereign)"
+
+const SEQ_REF = regex.compile("^mneme:(\\d+)$", "")
+
+function noteColor(kind: NoteKind): int {
+  switch (kind) {
+    case "ok": return mercuryPalette.TEAL
+    case "warn": return mercuryPalette.SECOND
+    case "fail": return mercuryPalette.CRIMSON
+    case "pending": return mercuryPalette.FAINT
+  }
+  return mercuryPalette.FAINT
+}
+
+function statusTone(status: memoryRefs.MemoryStatus): Tone {
+  switch (status) {
+    case "current": return { glyph: "\u{25cf}", color: mercuryPalette.TEAL }
+    case "unconsolidated": return { glyph: "\u{25cc}", color: mercuryPalette.SECOND }
+    case "needs-review": return { glyph: "\u{25b2}", color: mercuryPalette.AMBER }
+    case "stale": return { glyph: "\u{25cc}", color: mercuryPalette.SECOND }
+  }
+  return { glyph: "\u{25cf}", color: mercuryPalette.TEAL }
+}
+
+function viewWords(view: View): string {
+  switch (view) {
+    case "facts": return "facts and decisions"
+    case "pinned": return "pinned rules"
+    case "topics": return "topics"
+    case "lineage": return "lineage"
+    case "journal": return "journal"
+  }
+  return ""
+}
+
+function emptyWords(view: View): string {
+  switch (view) {
+    case "facts": return "the first fact Mercury saves lands here"
+    case "pinned": return "open a fact and press p to pin it as said"
+    case "topics": return "the first fact Mercury saves opens a page"
+    case "lineage": return "the ledger starts with this session"
+    case "journal": return "the model writes an entry, in its own words, when a session ends"
+  }
+  return ""
+}
+
+function seqOf(ref: memoryRefs.MemoryRef): int | null {
+  const m = regex.find(SEQ_REF, ref.refId, 0)
+  if (m == null) {
+    return null
+  }
+  return Number(regex.group(m, ref.refId, 1) ?? "0")
+}
+
+function sourceWords(source: string, text: string): string {
+  if (source == "") {
+    return ""
+  }
+  const sovereign = source.endsWith(SOVEREIGN_SOURCE_MARK) ? " under sovereign" : ""
+  if (source == "operator") {
+    return "from /memory"
+  }
+  if (source.startsWith("tool:Retain")) {
+    return sovereign != "" ? `replaced from the chat${sovereign}` : "from the chat"
+  }
+  if (source.startsWith("tool:Correct")) {
+    return sovereign != "" && text.startsWith("retired: ") ? `unpinned and struck from the chat${sovereign}` : `corrected from the chat${sovereign}`
+  }
+  if (source.startsWith("handover:")) {
+    return `taken in from ${source.slice("handover:".length)}`
+  }
+  return source
+}
+
+function fileWords(path: string): string uses files, shell {
+  const relative = filesPath.toRelativePath(path, filesCwd.getCwd(""))
+  return relative == path ? filesPath.toTildePath(path) : `./${relative}`
+}
+
+function journalEntryRows(entries: journal.JournalEntry[]): journal.JournalEntry[] {
+  let out = entries.slice()
+  out.sort((a, b) => a.at == b.at ? 0 : a.at > b.at ? -1 : 1)
+  return out
+}
+
+function journalRowLabel(entry: journal.JournalEntry, zone: localtime.Zone): string {
+  return `${memoryCentreLayout.humanStamp(zone, entry.at)}  ${entry.text.split("\n")[0]}`
+}
+
+function topicRef(row: mnemeFrontPage.IndexLine): memoryRefs.MemoryRef {
+  const slug = row.slugs.length > 0 ? row.slugs[0] : row.key
+  return {
+    refId: `mneme-topic:${slug}`,
+    kind: "mneme-topic",
+    store: "mneme",
+    scope: "project",
+    status: "current",
+    summary: row.line.slice(2),
+    why: `${row.facts} fact${row.facts == 1 ? "" : "s"} on ${row.slugs.length} page${row.slugs.length == 1 ? "" : "s"}`,
+    deref: `Recall read:"doc:${slug}"`,
+    tier: 1
+  }
+}
+
+function factRef(entry: mnemeTopicDocs.MnemeEntry, slug: string, state: memoryRefs.FactState, zone: localtime.Zone): memoryRefs.MemoryRef {
+  return {
+    refId: `mneme:${entry.seq}`,
+    kind: "mneme-fact",
+    store: "mneme",
+    scope: "project",
+    status: state.status,
+    confidence: state.confidence,
+    confirmedAt: state.confirmedAt,
+    missingPaths: state.missingPaths,
+    summary: entry.text.length > 140 ? `${entry.text.slice(0, utf8.start(entry.text, 139))}\u{2026}` : entry.text,
+    source: entry.source,
+    capturedAt: entry.time,
+    why: `saved ${memoryCentreLayout.humanStamp(zone, entry.time)} ${sourceWords(entry.source, "")}`,
+    deref: `Recall read:"doc:${slug}"`,
+    tier: 2
+  }
+}
+
+function pinnedRuleRow(row: mnemeFrontPage.Loaded, state: memoryRefs.FactState, zone: localtime.Zone): PinnedRule {
+  const size = mnemeFrontPage.pinnedLine(row.entry, row.pin).length + 1
+  const asked = row.pin.asked ?? false
+  return {
+    label: `${mnemeUsage.formatTextSize(size)} chars \u{b7} ${asked ? "asked for by you" : "pinned by Mercury"} \u{b7} ${row.entry.text}`,
+    ref: { ...factRef(row.entry, row.slug, state, zone), why: `pinned ${memoryCentreLayout.humanStamp(zone, row.pin.at)}${asked ? " \u{b7} asked for by you" : " \u{b7} by Mercury"}`, tier: 1 }
+  }
+}
+
+function factListRows(docs: mnemeTopicDocs.MnemeTopicDoc[], pins: int[], usage: Map<string, mnemeUsage.UsageRecord>, now: int, zone: localtime.Zone): FactList[] uses files {
+  let live: mnemeFrontPage.Loaded[] = []
+  for (const doc of docs) {
+    for (const section of doc.sections) {
+      for (const entry of section.entries) {
+        live.push({ pin: { seq: entry.seq, at: "" }, entry, slug: doc.slug })
+      }
+    }
+  }
+  live.sort((a, b) => a.entry.time == b.entry.time ? b.entry.seq - a.entry.seq : a.entry.time > b.entry.time ? -1 : 1)
+  const records: mnemeUsage.PinRecord[] = pins.map(seq => ({ seq, at: "" }))
+  return live.map(row => {
+    const ref = factRef(row.entry, row.slug, memoryRefs.factMemoryState(row.entry, records, usage, now, null), zone)
+    return {
+      id: `fact-${row.entry.seq}`,
+      label: `${memoryCentreLayout.humanStamp(zone, row.entry.time)}  ${pins.includes(row.entry.seq) ? "pinned \u{b7} " : ref.status == "stale" ? "stale \u{b7} " : ""}${row.entry.text}`,
+      ref
+    }
+  })
+}
+
+function pendingRef(row: mnemeBuffer.MnemeObservation, index: int, zone: localtime.Zone): memoryRefs.MemoryRef {
+  return {
+    refId: `mneme-pending:${index + 1}`,
+    kind: "mneme-pending",
+    store: "mneme",
+    scope: "project",
+    status: "unconsolidated",
+    summary: row.text.length > 140 ? `${row.text.slice(0, utf8.start(row.text, 139))}\u{2026}` : row.text,
+    source: row.source,
+    capturedAt: row.ts,
+    why: `saved ${memoryCentreLayout.humanStamp(zone, row.ts)} ${sourceWords(row.source, "")} \u{b7} consolidates at the next maintenance pass`,
+    deref: "Recall",
+    tier: 2
+  }
+}
+
+function refHeader(ref: memoryRefs.MemoryRef, pinned: bool, asked: bool): string {
+  const seq = seqOf(ref)
+  const id = seq != null ? `seq ${seq}` : ref.kind == "mneme-pending" ? "recent" : ref.kind == "mneme-topic" ? "topic" : ""
+  return [id, pinned ? "pinned" : "", asked ? "asked for by you" : ""].filter(part => part != "").join(" \u{b7} ")
+}
+
+function refWhyLine(ref: memoryRefs.MemoryRef, pins: mnemeUsage.PinRecord[], zone: localtime.Zone): string {
+  const seq = seqOf(ref)
+  const pin = seq == null ? null : pins.find(p => p.seq == seq)
+  let parts: string[] = []
+  if (pin != null) {
+    parts.push(`pinned ${memoryCentreLayout.humanStamp(zone, pin.at)}`)
+  }
+  const captured = ref.capturedAt ?? ""
+  if (captured != "") {
+    const source = ref.source ?? ""
+    parts.push(`saved ${memoryCentreLayout.humanStamp(zone, captured)}${source != "" ? ` ${sourceWords(source, "")}` : ""}`)
+  }
+  let why = ref.why
+  if (why.startsWith("content matches")) {
+    why = `matches${why.slice("content matches".length)}`
+  }
+  if (why.endsWith(" \u{b7} asked for by you")) {
+    why = why.slice(0, why.length - " \u{b7} asked for by you".length)
+  } else if (why.endsWith(" \u{b7} by Mercury")) {
+    why = why.slice(0, why.length - " \u{b7} by Mercury".length)
+  }
+  if (!why.startsWith("pinned ") && !why.startsWith("saved ")) {
+    parts.push(why)
+  }
+  return parts.join(" \u{b7} ")
+}
+
+function statusWordsOf(ref: memoryRefs.MemoryRef): string {
+  return memoryRefs.memoryStatusWords(ref.status, ref.confirmedAt ?? null, ref.missingPaths ?? [])
+}
+
+function matches(query: string, text: string): bool {
+  const needle = query.trim().toLowerCase()
+  return needle == "" || text.toLowerCase().includes(needle)
+}
+
+function printable(input: string): string {
+  let out = ""
+  for (const ch of input) {
+    if (ch >= " " && ch != "\u{7f}") {
+      out += ch
+    }
+  }
+  return out
+}

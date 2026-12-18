@@ -68,3 +68,7 @@ door function noteGivenLine(now: int): string | null uses files, shell {
   const note = ledger.noteGivenBy(ledger.lastThatAsked(ledger.readLedger(kept), session))
   return note == null ? null : `Started from the note the last session left, written ${entryPage.stampToday(localtime.load(), note.at, now)} (${handoffCommand.inThousands(handoffCommand.characters(note.text))} characters).`
 }
+
+door function sessionHere(): string {
+  return session
+}

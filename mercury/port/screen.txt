@@ -449,3 +449,9 @@ src/screen/virtual-message-list/VirtualMessageList.tsx -> mercury/screen/mouse/p
 src/screen/virtual-message-list/useVirtualScroll.ts -> mercury/screen/mouse/pane.qk (folded)
 src/screen/virtual-message-list/virtualListKeys.ts -> not needed: no React keys; an item is its row in Messages.rows
 src/screen/messages/UserLocalCommandOutputMessage.tsx -> mercury/screen/messages/UserLocalCommandOutputMessage.qk
+src/screen/memory/MemoryCentreView.tsx -> mercury/screen/memory/MemoryCentreView.qk
+src/screen/memory/centre/refs.ts -> mercury/screen/memory/centre/centreRefs.qk
+src/screen/memory/centre/rows.ts -> mercury/screen/memory/centre/centreRows.qk
+src/screen/memory/centre/keys.ts -> mercury/screen/memory/centre/centreKeys.qk
+src/screen/memory/centre/actions.ts -> mercury/screen/memory/centre/centreActions.qk (NotYet inside: pin, correct and retire wait for sessions' mnemeUsage writes and mnemeCorrect, maintenance and intake for mnemeConsolidate)
+src/screen/memory/centre/views.tsx -> mercury/screen/memory/centre/centreViews.qk

@@ -1,0 +1,159 @@
+type Libraries = { dirs: string[], docs: mnemeTopicDocs.MnemeTopicDoc[], archives: mnemeTopicDocs.MnemeTopicDoc[], pins: mnemeUsage.PinRecord[], usage: Map<string, mnemeUsage.UsageRecord>, pending: mnemeBuffer.MnemeObservation[] }
+
+function libraries(): Libraries uses files, shell {
+  const dirs = mnemePaths.libraryDirs()
+  let out: Libraries = { dirs, docs: [], archives: [], pins: [], usage: new Map(), pending: [] }
+  for (const dir of dirs) {
+    out.docs = out.docs.concat(mnemeLibrary.listTopicDocs(dir))
+    out.archives = out.archives.concat(mnemeLibrary.listArchiveDocs(dir))
+    out.pins = out.pins.concat(mnemeUsage.readPins(dir))
+    for (const [key, value] of mnemeUsage.readUsage(dir)) {
+      out.usage.set(key, value)
+    }
+    out.pending = out.pending.concat(mnemeBuffer.pendingRows(dir))
+  }
+  return out
+}
+
+function ledgerHere(): ledger.Entry[] uses files, shell {
+  const key = mnemePaths.mnemeProjectKey()
+  const path = key == null ? null : mnemePaths.lineagePath(key)
+  return path == null ? [] : ledger.readLedger(path)
+}
+
+function pinnedStatusHere(): memoryCentreLayout.PinnedStatus | null uses files, shell {
+  const dir = mnemePaths.mnemeLibraryDir()
+  if (dir == null) {
+    return null
+  }
+  const status = mnemeFrontPage.readPinnedStatus(dir)
+  return status == null ? null : { pinned: status.pinned, used: status.used, limit: status.limit, over: status.over }
+}
+
+function buildCentreRows(view: centreRefs.View, query: string, zone: localtime.Zone, sessionId: string): centreRefs.CentreRow[] uses files, shell, clock {
+  const lib = libraries()
+  const pinSeqs = lib.pins.map(p => p.seq)
+  if (view == "overview" && query.trim().length > 0) {
+    let rows: centreRefs.CentreRow[] = []
+    for (const dir of lib.dirs) {
+      for (const r of memoryRefs.collectMemoryRefs(query, 12, dir, null, [])) {
+        if (rows.length >= 12) {
+          break
+        }
+        const seq = centreRefs.seqOf(r)
+        rows.push({ id: r.refId, kind: "ref", label: `${seq != null && pinSeqs.includes(seq) ? "pinned \u{b7} " : r.status == "stale" ? "stale \u{b7} " : ""}${r.summary}`, ref: r })
+      }
+    }
+    for (const hit of memoryCentreLayout.conventionHits(query, MemoryCentreView.instructionTexts())) {
+      rows.push({ id: `convention-${hit.path}:${hit.line}`, kind: "convention", label: memoryCentreLayout.conventionRowLabel(hit), convention: hit })
+    }
+    return rows
+  }
+  if (view == "facts") {
+    let rows: centreRefs.CentreRow[] = []
+    for (const row of centreRefs.factListRows(lib.docs, pinSeqs, lib.usage, clock.now(), zone)) {
+      if (centreRefs.matches(query, row.label)) {
+        rows.push({ id: row.id, kind: "ref", label: row.label, ref: row.ref })
+      }
+    }
+    for (let i = 0; i < lib.pending.length; i += 1) {
+      const row = lib.pending[i]
+      const label = `${memoryCentreLayout.humanStamp(zone, row.ts)}  recent \u{b7} ${row.text}`
+      if (centreRefs.matches(query, label)) {
+        const first: centreRefs.CentreRow = { id: `pending-${i}`, kind: "ref", label, ref: centreRefs.pendingRef(row, i, zone) }
+        rows = [first].concat(rows)
+      }
+    }
+    return rows
+  }
+  if (view == "pinned") {
+    const live = mnemeFrontPage.liveEntryIndex(lib.docs)
+    let rows: centreRefs.CentreRow[] = []
+    for (const row of mnemeFrontPage.pinnedView(lib.pins, live)) {
+      const built = centreRefs.pinnedRuleRow(row, memoryRefs.factMemoryState(row.entry, [row.pin], lib.usage, clock.now(), null), zone)
+      if (centreRefs.matches(query, built.label)) {
+        rows.push({ id: `pin-${row.entry.seq}`, kind: "pin", label: built.label, ref: built.ref })
+      }
+    }
+    for (const pin of lib.pins) {
+      if (live.has(pin.seq)) {
+        continue
+      }
+      const label = `seq ${pin.seq} \u{2014} pinned, but no page holds it any more; \u{21b5} opens it, u unpins`
+      if (centreRefs.matches(query, label)) {
+        rows.push({ id: `pin-${pin.seq}`, kind: "missing-pin", label })
+      }
+    }
+    return rows
+  }
+  if (view == "topics") {
+    let rows: centreRefs.CentreRow[] = []
+    for (const row of mnemeFrontPage.indexLines(lib.docs)) {
+      if (centreRefs.matches(query, row.line)) {
+        rows.push({ id: `topic-${row.key}`, kind: "topic", label: row.line.slice(2), ref: centreRefs.topicRef(row) })
+      }
+    }
+    return rows
+  }
+  if (view == "lineage") {
+    let rows: centreRefs.CentreRow[] = []
+    for (const row of memoryCentreLayout.lineageRows(ledgerHere(), sessionId, zone)) {
+      if (centreRefs.matches(query, row.cells.join(" "))) {
+        rows.push({ id: row.id, kind: "session", label: row.cells.join(" "), cells: row.cells, session: row })
+      }
+    }
+    return rows
+  }
+  if (view == "journal") {
+    let rows: centreRefs.CentreRow[] = []
+    const entries = centreRefs.journalEntryRows(journal.readJournal(null))
+    for (let i = 0; i < entries.length; i += 1) {
+      const label = centreRefs.journalRowLabel(entries[i], zone)
+      if (centreRefs.matches(query, label)) {
+        rows.push({ id: `journal-${i}`, kind: "journal", label, entry: entries[i] })
+      }
+    }
+    return rows
+  }
+  const st = mnemeMaintenance.mnemeStatus()
+  const docs = st.enabled ? lib.docs : []
+  const pins = st.enabled ? lib.pins : []
+  const own = mnemePaths.mnemeLibraryDir()
+  const home = mnemePaths.getMnemeHome()
+  const receipt = st.enabled && own != null ? mnemeHandover.readHandoverReceipt(own) : null
+  let newestFacts: string[] = []
+  for (const d of docs) {
+    for (const s of d.sections) {
+      for (const e of s.entries) {
+        newestFacts.push(e.time)
+      }
+    }
+  }
+  let intake: memoryCentreLayout.Intake | null = null
+  if (receipt != null) {
+    intake = { kind: "done", receipt }
+  } else if (st.enabled && home != null && mnemeHandover.handoverDue(home)) {
+    intake = { kind: "due", receipt: null }
+  }
+  const receipts = st.enabled ? mnemeMaintenance.readMaintenanceReceipts(50).reverse() : []
+  const rows = memoryCentreLayout.overviewRows({
+    enabled: st.enabled,
+    offStep: memorySwitch.memoryOffStep(),
+    entryCount: st.entryCount,
+    recent: st.buffered + st.pendingConsuming,
+    historyCount: st.historyCount,
+    topicCount: st.topicCount,
+    newestFact: memoryCentreLayout.newestOf(newestFacts),
+    pinned: st.enabled ? pinnedStatusHere() : null,
+    pinnedLimit: mnemeUsage.pinnedTextLimit(),
+    newestPin: memoryCentreLayout.newestOf(pins.map(p => p.at)),
+    newestTopic: memoryCentreLayout.newestOf(docs.map(d => d.updated)),
+    ledger: st.enabled ? ledgerHere() : [],
+    sessionId,
+    journal: st.enabled && journal.journalEnabled() ? { enabled: true, entries: journal.readJournal(null) } : { enabled: false, entries: [] },
+    intake,
+    maintenance: { due: st.due, dueReason: st.dueReason, running: st.running, degraded: st.degraded, lastConsolidatedAt: st.lastConsolidatedAt, receipts },
+    files: MemoryCentreView.instructionFileFacts()
+  }, zone)
+  return rows.map(row => ({ id: row.id, kind: "overview", label: row.section, cells: memoryCentreLayout.overviewCells(row), overview: row }))
+}

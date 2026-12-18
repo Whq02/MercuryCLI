@@ -1,0 +1,263 @@
+const NAV: navSemantics.NavDecodeOptions = { orientation: "vertical", hierarchy: false, leftCloses: true, spaceToggles: false, pageKeys: true, tabFocus: false }
+
+function typedOf(key: keys.Key): string {
+  return key.name == "text" && !key.ctrl && !key.alt ? key.text : key.name == "paste" ? key.text : ""
+}
+
+function asked(mut c: MemoryCentreView.Centre, w: MemoryCentreView.Want): MemoryCentreView.Done {
+  c.wants.push(w)
+  return { close: false, load: true }
+}
+
+function stay(): MemoryCentreView.Done {
+  return { close: false, load: false }
+}
+
+function viewChanged(mut c: MemoryCentreView.Centre): MemoryCentreView.Done {
+  c.note = null
+  if (c.view == "overview" && c.cameFrom != null) {
+    c.at = c.cameFrom
+    c.cameFrom = null
+  } else {
+    c.top = true
+  }
+  return asked(c, MemoryCentreView.want("reload"))
+}
+
+function correctingKeys(mut c: MemoryCentreView.Centre, key: keys.Key): MemoryCentreView.Done | null {
+  const correcting = c.correcting
+  if (correcting == null) {
+    return null
+  }
+  if (key.name == "escape") {
+    c.correcting = null
+    return stay()
+  }
+  if (key.name == "enter") {
+    return centreActions.commitCorrectionOf(c)
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    const buffer = correcting.buffer
+    c.correcting = { ...correcting, buffer: buffer.slice(0, utf8.previous(buffer, buffer.length)) }
+    return stay()
+  }
+  const typed = typedOf(key)
+  if (typed != "") {
+    c.correcting = { ...correcting, buffer: correcting.buffer + typed }
+  }
+  return stay()
+}
+
+function openKeys(mut c: MemoryCentreView.Centre, key: keys.Key): MemoryCentreView.Done | null {
+  const page = c.page
+  const detail = c.detail
+  if (page == null && detail == null) {
+    return null
+  }
+  if (key.name == "escape" || key.name == "left") {
+    if (c.armed != "") {
+      c.armed = ""
+      c.note = null
+      return stay()
+    }
+    if (page != null) {
+      c.page = null
+    } else {
+      c.detail = null
+    }
+    c.pageOffset = 0
+    return asked(c, MemoryCentreView.want("reload"))
+  }
+  const wheel = key.mouse?.action
+  const up = key.name == "up" || wheel == "wheelup"
+  const down = key.name == "down" || wheel == "wheeldown"
+  if (up || down || key.name == "pageup" || key.name == "pagedown") {
+    const rows = MemoryCentreView.pageRowsOf(c)
+    const total = MemoryCentreView.openLinesOf(c).length
+    const step = key.name == "pageup" || key.name == "pagedown" ? max(1, rows - 1) : 1
+    const direction = up || key.name == "pageup" ? -1 : 1
+    c.pageOffset = max(0, min(max(0, total - rows), c.pageOffset + direction * step))
+    return stay()
+  }
+  const typed = key.name == "text" ? key.text : ""
+  if (page != null) {
+    const path = page.path ?? ""
+    if (typed == "e" && !key.ctrl && !key.alt && page.kind == "file" && path != "") {
+      c.editPath = path
+      return { close: true, load: false }
+    }
+    return stay()
+  }
+  if (detail == null || key.ctrl || key.alt || !detail.acts) {
+    return stay()
+  }
+  const seq = centreRefs.seqOf(detail.ref)
+  if (seq == null) {
+    const ts = detail.pendingTs
+    if (ts == null) {
+      return stay()
+    }
+    if (c.armed != "") {
+      if (typed == "x" && c.armed == ts) {
+        c.armed = ""
+        return asked(c, { ...MemoryCentreView.want("retire-pending"), ts })
+      }
+      if (typed != "") {
+        c.armed = ""
+        c.note = { text: "kept the pending fact \u{2014} nothing changed", kind: "warn" }
+      }
+      return stay()
+    }
+    if (typed == "c") {
+      c.correcting = { seq: null, ts, buffer: "" }
+    } else if (typed == "x") {
+      c.armed = ts
+      c.note = { text: "retire this pending fact? x again strikes it before it consolidates \u{b7} any other key keeps it", kind: "warn" }
+    } else if (typed == "p" && !detail.pendingPinned) {
+      return asked(c, { ...MemoryCentreView.want("pin-pending"), ts })
+    }
+    return stay()
+  }
+  if (c.armed != "") {
+    if (typed == "x" && c.armed == String(seq)) {
+      c.armed = ""
+      return asked(c, { ...MemoryCentreView.want("retire"), seq })
+    }
+    if (typed != "") {
+      c.armed = ""
+      c.note = { text: `kept seq ${seq} \u{2014} nothing changed`, kind: "warn" }
+    }
+    return stay()
+  }
+  if (typed == "c" && detail.live) {
+    c.correcting = { seq, ts: null, buffer: "" }
+  } else if (typed == "x" && detail.live) {
+    c.armed = String(seq)
+    c.note = { text: `retire seq ${seq}? x again retires it (kept in history) \u{b7} any other key keeps it`, kind: "warn" }
+  } else if (typed == "p" && !detail.pinned && detail.live) {
+    return asked(c, { ...MemoryCentreView.want("pin"), seq })
+  } else if (typed == "u" && detail.pinned) {
+    return asked(c, { ...MemoryCentreView.want("unpin"), seq })
+  }
+  return stay()
+}
+
+function closeList(mut c: MemoryCentreView.Centre): MemoryCentreView.Done {
+  if (c.query != "") {
+    c.query = ""
+    c.searchFocus = false
+    return viewChanged(c)
+  }
+  if (c.searchFocus) {
+    c.searchFocus = false
+    return stay()
+  }
+  if (c.view != "overview") {
+    c.note = null
+    c.view = "overview"
+    return viewChanged(c)
+  }
+  c.closed = true
+  return { close: true, load: false }
+}
+
+function primary(mut c: MemoryCentreView.Centre, row: centreRefs.CentreRow): MemoryCentreView.Done {
+  switch (row.kind) {
+    case "ref", "pin", "missing-pin", "convention", "topic", "journal":
+      return asked(c, { ...MemoryCentreView.want("open"), rowId: row.id })
+    case "session": {
+      const session = row.session
+      if (session != null && session.entry.handoff != null) {
+        return asked(c, { ...MemoryCentreView.want("open"), rowId: row.id })
+      }
+      return stay()
+    }
+  }
+  const section = row.overview
+  if (section == null) {
+    return stay()
+  }
+  const target = sectionView(section.id)
+  if (target != null && section.action != null) {
+    c.cameFrom = section.id
+    c.note = null
+    c.view = target
+    c.top = true
+    return asked(c, MemoryCentreView.want("reload"))
+  }
+  if (section.id == "maintenance") {
+    return asked(c, MemoryCentreView.want("maintenance"))
+  }
+  if (section.id == "intake" && section.action != null) {
+    return asked(c, MemoryCentreView.want("intake"))
+  }
+  return stay()
+}
+
+function sectionView(id: string): centreRefs.View | null {
+  switch (id) {
+    case "facts": return "facts"
+    case "pinned": return "pinned"
+    case "topics": return "topics"
+    case "lineage": return "lineage"
+    case "journal": return "journal"
+  }
+  return null
+}
+
+function listKeys(mut c: MemoryCentreView.Centre, key: keys.Key): MemoryCentreView.Done {
+  const action = navSemantics.decodeNavKey(key, NAV)
+  if (action == "cancel") {
+    return closeList(c)
+  }
+  const rows = c.rows ?? []
+  if (action != null && action != "activate") {
+    const target = navSemantics.applyNavMotion(action, c.sel, rows.length, 1, MemoryCentreView.maxRowsOf(c))
+    if (target != null) {
+      c.sel = target
+      c.selKey = rows.length > 0 ? rows[target].id : null
+      c.note = null
+    }
+    return stay()
+  }
+  if (action == "activate") {
+    const row = MemoryCentreView.selectedOf(c)
+    return row == null ? stay() : primary(c, row)
+  }
+  if (key.ctrl || key.alt) {
+    return stay()
+  }
+  const typed = typedOf(key)
+  if (c.loadError != null && typed == "r") {
+    return asked(c, MemoryCentreView.want("reload"))
+  }
+  if (key.name == "backspace" || key.name == "delete") {
+    if (c.query.length > 0) {
+      c.query = c.query.slice(0, utf8.previous(c.query, c.query.length))
+      return viewChanged(c)
+    }
+    return stay()
+  }
+  if (typed == "/" && c.query == "") {
+    c.searchFocus = true
+    return stay()
+  }
+  const kept = centreRefs.printable(typed)
+  if (kept != "") {
+    c.query = c.query + kept
+    return viewChanged(c)
+  }
+  return stay()
+}
+
+function press(mut c: MemoryCentreView.Centre, key: keys.Key): MemoryCentreView.Done {
+  const correcting = correctingKeys(c, key)
+  if (correcting != null) {
+    return correcting
+  }
+  const open = openKeys(c, key)
+  if (open != null) {
+    return open
+  }
+  return listKeys(c, key)
+}

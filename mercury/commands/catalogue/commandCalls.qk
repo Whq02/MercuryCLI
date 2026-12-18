@@ -56,7 +56,7 @@ function call(command: commands.Command, args: string, mut chatting: chat.Chatti
     case "localsetup": return localsetupCommand.call()
     case "lsp": return lspCommand.call()
     case "mcp": return mcpCommand.call()
-    case "memory": return memoryCommand.call()
+    case "memory": return memoryCommand.call(args, chatting)
     case "orient": return orientCommand.call()
     case "phone": return phoneCommand.call()
     case "rename": return renameCommand.call()
