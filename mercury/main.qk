@@ -312,6 +312,7 @@ function converse(target: route.Target, selector: string, record: string, settin
   if (message == null) {
     mcpClient.startConnecting()
     deferredPrefetches.startDeferredPrefetches()
+    processSweepRun.startCockpitRegistry()
     startupProfiler.profileCheckpoint("before_chat_opens")
     startupProfiler.profileReport()
   }
@@ -331,6 +332,7 @@ function converse(target: route.Target, selector: string, record: string, settin
     const status = Chat.run(target, selector, processState.getSessionSovereign(), at, setting, at == record ? request.opening ?? "" : "")
     const next = chat.takeHop()
     if (next == "") {
+      processSweepRun.stopCockpitRegistry()
       dapActor.reap()
       lspActor.reap()
       return status

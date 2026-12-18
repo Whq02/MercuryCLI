@@ -1,6 +1,6 @@
 const HEALTH_OPTIONS: commandLine.Option[] = [
   { flags: "--deep", words: "Run the slower, deeper checks too" },
-  { flags: "--end-stale", words: "With `health processes`: end the stale processes the listing names \u{2014} first by asking the background process that runs them (the daemon), then a termination signal, then a kill", waits: "daemon/process-sweep/processSweepRun" },
+  { flags: "--end-stale", words: "With `health processes`: end the stale processes the listing names \u{2014} first by asking the background process that runs them (the daemon), then a termination signal, then a kill" },
   { flags: "--fix", words: "Run the guided fix flow" },
   { flags: "--json", words: "The full health report as JSON (the certificate)" },
   { flags: "--only <id>", words: "Limit to one check" },
@@ -11,7 +11,7 @@ function healthPage(): commandLine.Page {
   return { usage: `${product.binaryName()} health [options] [topic]`, words: "Check the installation health: configured MCP servers are validated WITHOUT starting them; `health processes` lists Mercury's own processes as JSON", arguments: [], options: HEALTH_OPTIONS, commands: [] }
 }
 
-function healthAction(rest: string[]): int uses files, clock, shell, screen, random, secrets {
+function healthAction(rest: string[]): int uses files, clock, shell, screen, random, secrets, network {
   const parsed = commandLine.parse(HEALTH_OPTIONS, [], rest)
   if (parsed.fault != "") {
     screen.error(parsed.fault)
@@ -34,8 +34,7 @@ function healthAction(rest: string[]): int uses files, clock, shell, screen, ran
       screen.error(`unknown health topic: ${parsed.operands[0]} (the one topic is "processes")`)
       return 2
     }
-    screen.error(cli.notBuilt(`${product.binaryName()} health processes`, "daemon/process-sweep/processSweepRun"))
-    return 1
+    return healthProcesses.runHealthProcessesCli(commandLine.on(parsed.given, "endStale"))
   }
   if (commandLine.on(parsed.given, "fix")) {
     return healthFixAction(commandLine.text(parsed.given, "only"), commandLine.on(parsed.given, "yes"))

@@ -184,6 +184,45 @@ function waitFirstByteRow(scope: RowScope, cold: bool, promptTokens: int, model:
   return scoped(scope, fields)
 }
 
+function compactionRow(scope: RowScope, fold: foldStatus.FoldStatus): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", str("compaction"))
+  fields.set("state", str(fold.exit != null ? "ended" : fold.stage == null ? "started" : "progress"))
+  fields.set("trigger", str(fold.trigger))
+  fields.set("stages", texts(fold.stages))
+  const stage = fold.stage
+  fields.set("stage", stage == null ? null : str(stage))
+  const fill = fold.fill
+  fields.set("fill", fill == null ? null : { kind: "decimal", literal: `${fill}` })
+  fields.set("summary_tokens", int(fold.summaryTokens))
+  fields.set("summary_cap_tokens", int(fold.summaryCapTokens))
+  fields.set("attempt", int(fold.attempt))
+  const exit = fold.exit
+  if (exit != null) {
+    fields.set("exit", str(exit))
+    if (fold.reason != "") {
+      fields.set("reason", str(fold.reason))
+    }
+  }
+  return scoped(scope, fields)
+}
+
+function compactionEndedRow(scope: RowScope, trigger: foldStatus.FoldTrigger, tokensBefore: int | null): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("type", str("compaction"))
+  fields.set("state", str("ended"))
+  fields.set("trigger", str(trigger))
+  fields.set("exit", str("landed"))
+  if (tokensBefore != null) {
+    fields.set("tokens_before", int(tokensBefore))
+  }
+  return scoped(scope, fields)
+}
+
+function compactionClearedRow(scope: RowScope, trigger: foldStatus.FoldTrigger): json.Value {
+  return scoped(scope, { type: str("compaction"), state: str("ended"), trigger: str(trigger) })
+}
+
 function heartbeatRow(scope: RowScope): json.Value {
   return scoped(scope, { type: str("heartbeat") })
 }

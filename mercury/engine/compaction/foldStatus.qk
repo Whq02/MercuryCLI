@@ -1,6 +1,7 @@
 const FOLD_ROW_HEAD = "compacting context"
 const FOLD_BAR_CELLS_PER_STAGE = 3
 const FOLD_EXIT_LINGER_MS = 5000
+const FOLD_STAMP_THROTTLE_MS = 250
 
 type FoldStage = "session-memory" | "micro-compaction" | "summarising" | "restoring"
 

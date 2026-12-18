@@ -22,6 +22,7 @@ function drive(p: int): int uses files, shell, screen, network, clock, random, s
       }
       const agents = crew.working()
       runnerRows.agentsWaiting(agents, agents == 0, clock.now())
+      nudgeWhenIdle.nudgeWhenIdle()
       if (live.inputClosed && live.queue.length == 0 && crew.names().length == 0) {
         structuredIO.flush(p)
         return 0
@@ -62,7 +63,14 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
     runnerPorts.sessionRowSent(live.sessionId)
     sessionRow(live)
   }
+  tellMcpNotices.tellSkippedProjectMcpServers(live.wire)
+  tellMcpNotices.tellFailedMcpServers(live.wire)
   runnerRows.began(turnId, live.selector, [item.kind == "prompt" && item.id != "" ? item.id : `${turnId}.m1`], clock.now())
+  if (!live.wire) {
+    for (const line of [...hiddenCharacterFindings.untoldHiddenCharacterLines(), ...discovery.untoldHeldInstructionLinkLines(), ...projectConsent.projectChangeNotices(true).lines, ...missingHistory.untoldMissingHistoryLines(live.record)]) {
+      warnAtBoot.warn(line)
+    }
+  }
   for (const poster of crew.messagers()) {
     const agent = crew.agentNamed(crew.addressed(poster))
     if (agent != null) {
@@ -127,6 +135,7 @@ function runTurn(item: runnerPorts.Queued) uses files, shell, screen, network, c
   } else {
     runnerRows.settled("failed", project.outcomeError(ran == null ? "the turn could not be recorded" : "the turn failed", "model"), clock.now(), crew.working())
   }
+  tellMcpNotices.tellFailedMcpServers(live.wire)
   runnerPorts.landed()
   runnerModel.applyHeld()
 }

@@ -26,6 +26,7 @@ type Live = {
   resumeOf: string,
   sessionRowFor: string,
   exitCode: int,
+  wire: bool,
 }
 
 let live: Live = {
@@ -54,6 +55,7 @@ let live: Live = {
   resumeOf: "",
   sessionRowFor: "",
   exitCode: -1,
+  wire: false,
 }
 
 door function state(): Live {
@@ -62,6 +64,10 @@ door function state(): Live {
 
 door function opened(peer: int) {
   live.peer = peer
+}
+
+door function onWire() {
+  live.wire = true
 }
 
 door function chose(target: route.Target | null, selector: string, effort: string, mode: string, allowed: bool) {
@@ -129,6 +135,10 @@ door function withdraw(id: string): Queued | null {
     }
   }
   return null
+}
+
+door function dropNotificationsCarrying(words: string[]) {
+  live.queue = live.queue.filter(item => item.kind != "notification" || !words.some(said => item.text.includes(said)))
 }
 
 door function dequeue(): Queued | null {

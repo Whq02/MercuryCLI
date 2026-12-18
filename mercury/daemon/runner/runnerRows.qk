@@ -11,6 +11,10 @@ let held: json.Value[] = []
 let ended: json.Value[] = []
 let announced = 0
 let lastTurnId = ""
+let fold: foldStatus.FoldStatus | null = null
+let foldOpen = ""
+let foldTrigger: foldStatus.FoldTrigger = "auto"
+let foldStampedAt = 0
 
 door function arm(sessionId: string, partialRows: bool) {
   armed = true
@@ -334,4 +338,77 @@ door function opened(sessionId: string, facts: project.SessionFacts, now: int) {
 
 door function resumedAt(priorTurns: int) {
   turns = priorTurns
+}
+
+function liveScope(id: string, f: Flight | null): project.RowScope {
+  return scopeOf(id, f == null ? 0 : f.turn)
+}
+
+function foldRow(scope: project.RowScope, open: string, status: foldStatus.FoldStatus, mut out: json.Value[], now: int): string {
+  if (status.exit != null) {
+    if (status.exit == "landed") {
+      return "landing"
+    }
+    out.push(project.stamp(project.compactionRow(scope, status), now))
+    return ""
+  }
+  if (open != "") {
+    if (status.stage != null) {
+      out.push(project.stamp(project.compactionRow(scope, status), now))
+    }
+    return open
+  }
+  out.push(project.stamp(project.compactionRow(scope, status), now))
+  return "open"
+}
+
+door function foldBegan(trigger: foldStatus.FoldTrigger, now: int) {
+  const status = foldStatus.beginFoldStatus(trigger, now, false, false)
+  fold = status
+  foldStampedAt = now
+  if (armed) {
+    if (foldOpen == "") {
+      foldTrigger = trigger
+    }
+    foldOpen = foldRow(liveScope(session, flight), foldOpen, status, rows, now)
+  }
+}
+
+door function foldProgressed(event: foldStatus.FoldProgressEvent, now: int) {
+  const held = fold
+  if (held == null) {
+    return
+  }
+  const status = foldStatus.foldStatusOnEvent(held, event)
+  fold = status
+  if (armed && (event.kind != "summary_progress" || now - foldStampedAt >= foldStatus.FOLD_STAMP_THROTTLE_MS)) {
+    foldStampedAt = now
+    foldOpen = foldRow(liveScope(session, flight), foldOpen, status, rows, now)
+  }
+}
+
+door function foldEnded(exit: foldStatus.FoldExit, now: int, reason: string, tokensBefore: int | null) {
+  const held = fold
+  fold = null
+  if (held == null) {
+    return
+  }
+  const status = foldStatus.foldStatusExit(held, exit, now, reason)
+  if (!armed) {
+    foldOpen = ""
+    return
+  }
+  const scope = liveScope(session, flight)
+  if (foldLimits.isNothingToFoldMessage(reason)) {
+    if (foldOpen == "open") {
+      rows.push(project.stamp(project.compactionClearedRow(scope, foldTrigger), now))
+    }
+    foldOpen = ""
+    return
+  }
+  foldOpen = foldRow(scope, foldOpen, status, rows, now)
+  if (exit == "landed") {
+    foldOpen = ""
+    rows.push(project.stamp(project.compactionEndedRow(scope, status.trigger, tokensBefore), now))
+  }
 }

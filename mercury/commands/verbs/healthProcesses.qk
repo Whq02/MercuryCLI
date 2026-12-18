@@ -1,0 +1,54 @@
+function countsValue(counts: processSweep.ProcessSweepCounts): json.Value {
+  let fields: Map<string, json.Value> = new Map()
+  fields.set("running", { kind: "int", int: counts.running })
+  fields.set("stale", { kind: "int", int: counts.stale })
+  fields.set("cannot-end", { kind: "int", int: counts.cannotEnd })
+  fields.set("not-ours", { kind: "int", int: counts.notOurs })
+  return { kind: "map", map: fields }
+}
+
+function valueOf(text: string): json.Value {
+  return json.parse(text) catch {
+    return null
+  }
+}
+
+function lineList(lines: string[]): json.Value {
+  return { kind: "list", list: lines.map(line => ({ kind: "string", string: line })) }
+}
+
+function healthProcessesReport(census: processSweep.ProcessSweepCensus, ended: bool): Map<string, json.Value> {
+  const counts = processSweep.processSweepCounts(census.entries)
+  const listed = census.entries.filter(entry => entry.classification == "stale" || entry.classification == "cannot-end")
+  let report: Map<string, json.Value> = new Map()
+  report.set("row", { kind: "string", string: processSweep.PROCESS_SWEEP_ROW })
+  report.set("readAt", { kind: "int", int: census.readAt })
+  report.set("complete", { kind: "bool", bool: census.complete })
+  const error = census.error
+  if (error != null) {
+    report.set("error", { kind: "string", string: error })
+  }
+  report.set("counts", countsValue(counts))
+  report.set("summary", { kind: "string", string: processSweep.countsWords(counts) })
+  report.set("lines", lineList(listed.map(entry => processSweep.processSweepLine(entry, census.readAt))))
+  report.set("entries", valueOf(json.stringify(census.entries)))
+  report.set("endings", valueOf(json.stringify(census.endings)))
+  if (ended) {
+    report.set("result", { kind: "string", string: processSweepRun.processSweepOutcomeLine(census) })
+  }
+  return report
+}
+
+function runHealthProcessesCli(endStale: bool): int uses files, shell, screen, network, clock, random {
+  const listing = processSweepRun.readMercuryProcesses()
+  if (!endStale) {
+    screen.print(machineJson.machineJsonFromText(slowOperations.jsonStringify({ kind: "map", map: healthProcessesReport(listing, false) }, 2)))
+    return listing.complete ? 0 : 1
+  }
+  const reviewed = listing.entries.filter(entry => entry.classification == "stale")
+  const after = processSweepRun.endStaleProcesses(reviewed)
+  let report = healthProcessesReport(after, true)
+  report.set("reviewed", lineList(reviewed.map(entry => processSweep.processSweepLine(entry, listing.readAt))))
+  screen.print(machineJson.machineJsonFromText(slowOperations.jsonStringify({ kind: "map", map: report }, 2)))
+  return after.endings.every(ending => ending.outcome == "ended") && after.complete ? 0 : 2
+}

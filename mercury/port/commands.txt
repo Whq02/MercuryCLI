@@ -229,3 +229,4 @@ src/commands/model/picker/select.ts -> mercury/commands/model/picker/pickerSelec
 src/commands/catalogue/builtInCommandNames.ts -> mercury/commands/catalogue/commands.qk (folded)
 src/commands/catalogue/enablement.ts -> mercury/engine/user-input/processSlashCommand.qk (folded: a needsConcourse command in a chat-only boot answers with today's words)
 src/commands/localsetup/words.ts -> mercury/commands/localsetup/localsetupWords.qk (renamed)
+src/commands/verbs/healthProcesses.ts -> mercury/commands/verbs/healthProcesses.qk

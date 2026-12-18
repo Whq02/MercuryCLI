@@ -180,7 +180,7 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
     if (sessionNotesFold.shouldUseSessionNotesFold()) {
       const fromNotes = notesFold(a, refold.autoFoldThreshold)
       if (fromNotes != null) {
-        foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "")
+        foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "", fromNotes.preFoldTokenCount)
         return { result: fromNotes, consecutiveFailures: priorFailures, consecutiveRapidRefills, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: null, paused: false }
       }
     }
@@ -203,10 +203,10 @@ function autoFoldIfNeeded(a: Asking, tracking: AutoFoldTrackingState | null, sni
       overflow,
       zone: a.zone
     })
-    foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "")
+    foldStatusAndRestore.ended(a.seat, "landed", clock.now(), "", result.preFoldTokenCount)
     return { result, consecutiveFailures: 0, consecutiveRapidRefills, rapidRefillBreakerTripped, measuredRawTokenCount, refusal: null, paused: false }
   } catch (e: foldLimits.Failed) {
-    foldStatusAndRestore.ended(a.seat, e.cause == "abort" ? "cancelled" : "failed", clock.now(), e.message)
+    foldStatusAndRestore.ended(a.seat, e.cause == "abort" ? "cancelled" : "failed", clock.now(), e.message, null)
     if (e.cause == "abort") {
       return notFolded(priorFailures, measuredRawTokenCount, forced ? foldLimits.ERROR_MESSAGE_USER_ABORT : null)
     }

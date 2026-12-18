@@ -49,13 +49,19 @@ function rows(given: Map<string, string[]>, prompt: string | null, record: strin
   }
   ledger.ensured(paths.dirname(gitRoot.style(), record))
   processState.switchSession(sid)
+  warnAtBoot.warnAtBoot(false)
+  runnerRows.arm(sid, commandLine.on(given, "partial"))
   if (resumedRun) {
+    const history = transcriptReader.past(record).history
     runnerPorts.resumed(sid)
-    runnerRows.resumedAt(claimSession.priorTurnCount(transcriptReader.past(record).history))
+    runnerRows.resumedAt(claimSession.priorTurnCount(history))
+    const unusable = restoreRecordedModel.restoreRecordedModel(history, false)
+    if (unusable != 0) {
+      return unusable
+    }
   }
   sessionStart.runSessionStartHooks(resumedRun ? "resumed" : "new", sid, runnerPorts.state().selector)
   runnerPorts.seated(sid, record, (commandLine.text(given, "title") ?? "").trim())
-  runnerRows.arm(sid, commandLine.on(given, "partial"))
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
   runnerPorts.opened(p)
   const input = commandLine.text(given, "input") == "rows"
@@ -77,6 +83,8 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
   if (refused != 0) {
     return refused
   }
+  runnerPorts.onWire()
+  warnAtBoot.warnAtBoot(true)
   let pinned = commandLine.text(given, "sessionId")
   if (pinned == null) {
     pinned = commandLine.text(given, "resume")
@@ -90,7 +98,11 @@ function runLaunch(given: Map<string, string[]>): int uses files, shell, screen,
     ledger.ensured(paths.dirname(gitRoot.style(), record))
     processState.switchSession(pinned)
     runnerPorts.seated(pinned, record, commandLine.text(given, "title") ?? "")
-    sessionStart.runSessionStartHooks(transcriptReader.past(record).history.length > 0 ? "resumed" : "new", pinned, runnerPorts.state().selector)
+    const history = transcriptReader.past(record).history
+    if (commandLine.text(given, "resume") != null) {
+      restoreRecordedModel.restoreRecordedModel(history, true)
+    }
+    sessionStart.runSessionStartHooks(history.length > 0 ? "resumed" : "new", pinned, runnerPorts.state().selector)
   }
   const p = peer.open("runner", wireErrors.MAX_LINE_BYTES, wireErrors.BAD_LINE_LIMIT)
   runnerPorts.opened(p)
