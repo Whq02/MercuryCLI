@@ -104,3 +104,38 @@ function processQueryTool(): ProcessQueryTool uses files {
 function processUserSource(): ProcessUserSource uses files {
   return windows() ? "table" : "uid"
 }
+
+function logicalCores(): int uses files, shell {
+  const system = files.system()
+  const command = system == "macos" ? "sysctl -n hw.ncpu" : system == "linux" ? "getconf _NPROCESSORS_ONLN" : ""
+  if (command == "") {
+    return int(shell.env("NUMBER_OF_PROCESSORS") ?? "") ?? 1
+  }
+  try {
+    const answer = shell.run(command, 2000)
+    return answer.code == 0 ? int(answer.stdout.trim()) ?? 1 : 1
+  } catch (e: shell.NotStarted | shell.TimedOut) {
+    return 1
+  }
+}
+
+function loadAverageOne(): float | null uses files, shell {
+  let text = ""
+  if (files.system() == "linux") {
+    text = files.read("/proc/loadavg") catch {
+      return null
+    }
+  } else {
+    try {
+      const answer = shell.run("sysctl -n vm.loadavg", 2000)
+      if (answer.code != 0) {
+        return null
+      }
+      text = answer.stdout
+    } catch (e: shell.NotStarted | shell.TimedOut) {
+      return null
+    }
+  }
+  const first = text.split(" ").filter(part => part != "" && part != "{" && part != "}").at(0)
+  return first == null ? null : float(first.trim())
+}

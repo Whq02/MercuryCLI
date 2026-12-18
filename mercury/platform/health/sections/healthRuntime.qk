@@ -14,7 +14,7 @@ function runtimeChecks(): healthReport.CheckSpec[] {
     { id: "vulcan", label: "Godot control (VULCAN)", run: () => vulcan() },
     healthReport.waitsFor("substrate", "Substrate & trace", "platform/observability/invocationTrace.ts"),
     { id: "resources", label: "Device headroom", run: () => resources() },
-    { id: "box-lock", label: "Box lock", run: () => boxLock() },
+    { id: "box-lock", label: "Box lock", run: () => boxLockRow() },
     healthReport.waitsFor("session-kind", "Session kind", "engine/session/sessionKind.ts"),
   ]
 }
@@ -83,10 +83,14 @@ function resources(): healthReport.CheckResult uses files, shell {
   return { status: "ok", evidence: `${available} \u{b7} ${loadText} (${cores} cores) (vm_stat)` }
 }
 
-function boxLock(): healthReport.CheckResult uses shell {
-  const named = shell.env("MERCURY_BOX_LOCK_DIR") ?? ""
-  if (named == "") {
+function boxLockRow(): healthReport.CheckResult uses files, shell, clock fails files.Denied {
+  const dir = boxLock.boxLockDir()
+  if (dir == null) {
     return { status: "info", evidence: "no box lock directory is named (MERCURY_BOX_LOCK_DIR) \u{2014} the box row carries the load and memory only" }
   }
-  return { status: "info", evidence: `box lock directory ${named}` }
+  const state = boxLock.readBoxLockState(dir, clock.now())
+  if (state == null) {
+    return { status: "warn", evidence: `MERCURY_BOX_LOCK_DIR names ${dir}, which is not there`, fix: "Point MERCURY_BOX_LOCK_DIR at the coordination directory with-box-lock.sh uses (its BASE= line), or unset it." }
+  }
+  return { status: "ok", evidence: `${dir}: ${boxLock.boxLockStateWords(state)}` }
 }
