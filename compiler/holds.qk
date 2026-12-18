@@ -90,7 +90,63 @@ function lower(mut functions: schema.Piece[]): string {
     if (issue != "") {
       return issue
     }
+    const uneven = level(p)
+    if (uneven != "") {
+      return uneven
+    }
     functions[i] = p.name == "main.main" ? counting(p) : p
+  }
+  return ""
+}
+
+function level(p: schema.Piece): string {
+  let known: Map<int, int> = new Map()
+  let passed: Map<int, bool> = new Map()
+  let depth = 0
+  let live = true
+  for (const word of p.ops) {
+    const code = word & 127
+    if (code == opcode.HOLD || code == opcode.LINE) {
+      continue
+    }
+    const n = ilist.value(p, word)
+    if (code == opcode.LABEL) {
+      passed.set(n, true)
+      const joined = known.get(n)
+      if (joined == null) {
+        if (live) {
+          known.set(n, depth)
+        }
+      } else if (live && joined != depth) {
+        return `holds: ${p.name}: the stack is ${depth} deep where it falls into a label and ${joined} where it jumps there`
+      } else {
+        depth = joined
+        live = true
+      }
+      continue
+    }
+    if (!live) {
+      continue
+    }
+    depth += jobs.shift(word)
+    if (depth < 0) {
+      return `holds: ${p.name}: the stack runs out`
+    }
+    if (code == opcode.JUMP || code == opcode.ZERO || code == opcode.CHECK && n >= 0) {
+      const there = code == opcode.CHECK ? 1 : depth
+      const joined = known.get(n)
+      if (joined == null) {
+        known.set(n, there)
+        if (passed.has(n)) {
+          return `holds: ${p.name}: a label is reached only by a jump back to it`
+        }
+      } else if (joined != there) {
+        return `holds: ${p.name}: the stack is ${there} deep on one way to a label and ${joined} on another`
+      }
+    }
+    if (code == opcode.JUMP || code == opcode.RETURN || code == opcode.RAISE) {
+      live = false
+    }
   }
   return ""
 }
@@ -260,8 +316,12 @@ function crossing(mut w: Walk, checked: bool) {
 
 function land(mut w: Walk, label: int, own: int[][], der: int[][], pending: int[]) {
   const had = w.saved.get(label)
-  if (had == null || had.own.length != own.length) {
+  if (had == null) {
     w.saved.set(label, { own: own, der: der, pending: pending })
+    return
+  }
+  if (had.own.length != own.length) {
+    w.error = `holds: ${w.name}: the stack is ${own.length} deep on one way to a label and ${had.own.length} on another`
     return
   }
   let both: State = { own: [], der: [], pending: join(had.pending, pending) }
@@ -433,18 +493,16 @@ function walk(p: schema.Piece): Walk {
           push(w, [], from)
         }
       case opcode.LABEL:
-        const state = w.saved.get(n)
-        if (state != null) {
-          if (open && state.own.length == w.own.length) {
-            land(w, n, w.own, w.der, w.pending)
-          }
-          const joined = w.saved.get(n)
-          if (joined != null) {
-            w.own = joined.own
-            w.der = joined.der
-            w.pending = joined.pending
-          }
+        if (open) {
+          land(w, n, w.own, w.der, w.pending)
         }
+        const joined = w.saved.get(n)
+        if (joined == null) {
+          continue
+        }
+        w.own = joined.own
+        w.der = joined.der
+        w.pending = joined.pending
         open = true
         crossing(w, false)
         if (w.handlers.has(n)) {
