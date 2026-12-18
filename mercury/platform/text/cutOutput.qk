@@ -8,7 +8,7 @@ const PERSISTED_PREVIEW_LINE_CAP_CHARS = 400
 const ERROR_SPILL_THRESHOLD_CHARS = 10000
 const READ_SAFE_WHOLE_BYTES = 262144
 
-type Options = { maxChars: int, headShare: int, maxLineChars: int, noun: string, path: string, note: string, totalBytes: int }
+type Options = { maxChars: int, headShare: int, maxLineChars: int, noun: string, path: string, road: string, note: string, totalBytes: int }
 
 type Cut = { text: string, head: string, tail: string, cut: bool, headEndIndex: int, tailStartIndex: int, shownChars: int, omittedChars: int, omittedLines: int, totalChars: int, totalLines: int, marker: string }
 
@@ -17,11 +17,35 @@ type Clamped = { text: string, omittedChars: int, firstClampedLine: int }
 type FenceState = { open: bool, char: string, length: int, openedLineStart: int }
 
 function options(maxChars: int, headShare: int): Options {
-  return { maxChars, headShare, maxLineChars: 0, noun: "", path: "", note: "", totalBytes: -1 }
+  return { maxChars, headShare, maxLineChars: 0, noun: "", path: "", road: "", note: "", totalBytes: -1 }
 }
 
-function readFileCall(filePath: string): string {
-  return prompts.readFileCall(json.stringify({ kind: "string", string: filePath }))
+const READ_SLICE_LIMIT = 200
+
+type ReadCall = { bytes?: int, offset?: int, limit?: int, lossless?: bool }
+
+function readFileCall(filePath: string, opts: ReadCall): string {
+  const quoted = json.stringify({ kind: "string", string: filePath })
+  if (opts.lossless == true) {
+    return prompts.readFileCall(quoted, opts.offset ?? 1, opts.limit ?? 1, true, true)
+  }
+  const bytes = opts.bytes
+  const slice = opts.offset != null || opts.limit != null || bytes == null || bytes > READ_SAFE_WHOLE_BYTES
+  return prompts.readFileCall(quoted, opts.offset ?? 1, opts.limit ?? READ_SLICE_LIMIT, false, slice)
+}
+
+function cutLinesForModel(lines: string[], maxChars: int, roads: string[]): string[] {
+  let out: string[] = []
+  for (let index = 0; index < lines.length; index += 1) {
+    const source = lines[index]
+    if (source.length <= maxChars) {
+      out.push(source)
+    } else {
+      const o = options(maxChars, 0)
+      out.push(lineModeCut(source, { ...o, noun: "line", road: roads[index] }).text)
+    }
+  }
+  return out
 }
 
 function formatCutMarker(omitted: string, shown: string, total: string, noun: string, road: string, note: string): string {
@@ -228,7 +252,7 @@ function clampLinesInBlock(text: string, maxLineChars: int): Clamped {
 }
 
 function road(o: Options): string {
-  return o.path == "" ? "" : readFileCall(o.path)
+  return o.road != "" ? o.road : o.path == "" ? "" : readFileCall(o.path, {})
 }
 
 function lineModeCut(text: string, o: Options): Cut {
@@ -311,7 +335,7 @@ function fileWindow(headChunk: string, tailChunk: string, o: Options, room: int)
 }
 
 function cutForModel(text: string, maxChars: int, headShare: float, note: string): string {
-  return cut(text, { maxChars, headShare: Math.round(headShare * 100), maxLineChars: 0, noun: "", path: "", note, totalBytes: -1 }).text
+  return cut(text, { maxChars, headShare: Math.round(headShare * 100), maxLineChars: 0, noun: "", path: "", road: "", note, totalBytes: -1 }).text
 }
 
 function cut(text: string, o: Options): Cut {

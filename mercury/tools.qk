@@ -8,9 +8,7 @@ type Order = { command: string, limit: int }
 
 type Reach = { path: string, shown: string, bound: string | null, linked: bool }
 
-type Native = "read" | "write" | "replace" | "copy" | "changes" | "apply" | "schedule"
-
-const READ: tool.Tool = { name: "read", description: prompts.READ_DESCRIPTION, schema: prompts.READ_SCHEMA, call: (given, use) => native("read", given, use) }
+type Native = "write" | "replace" | "copy" | "changes" | "apply" | "schedule"
 
 const WRITE: tool.Tool = { name: "write", description: prompts.WRITE_DESCRIPTION, schema: prompts.WRITE_SCHEMA, call: (given, use) => native("write", given, use) }
 
@@ -83,8 +81,6 @@ door function fileCall(name: Native, given: json.Value, seat: string): string us
 
 function run(name: Native, given: json.Value, seat: string): string uses files, shell, clock fails Refused {
   switch (name) {
-    case "read":
-      return text(judged("read", reach(field(only(given, 1), "path"), seat)))
     case "write":
       return write(only(given, 2), seat)
     case "replace":

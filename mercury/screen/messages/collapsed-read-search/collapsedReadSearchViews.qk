@@ -69,7 +69,7 @@ function memberResult(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, call: 
   if (call.kind != "call" || result.kind != "result") {
     return []
   }
-  if (call.name == "read") {
+  if (call.name == "Read") {
     return MessageResponse.MessageResponse(toolViewsRegistry.summarizeToolResult(call.name, result.text), width, 1)
   }
   return UserToolResultMessage.UserToolResultMessage(tok, theme, call, result, true, verbose, width)

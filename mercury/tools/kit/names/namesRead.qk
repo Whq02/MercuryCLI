@@ -1,0 +1,3 @@
+const READ_TOOL_NAME = "Read"
+const MAX_LINES_TO_READ = 2000
+const MAX_PDF_PAGES_PER_REQUEST = 20

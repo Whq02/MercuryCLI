@@ -1,0 +1,98 @@
+function readMultiRangeTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+  if (readSource.utf16be(resolvedPath)) {
+    fail textLane.Failed { message: prompts.UTF16_BE_REFUSAL }
+  }
+  const stats = files.stat(resolvedPath)
+  const head = files.part(resolvedPath, 0, 2)
+  const wide = head.length == 2 && head.charCodeAt(0) == 255 && head.charCodeAt(1) == 254
+  let allTails = true
+  for (const r of parsedRanges) {
+    if (r.kind != "tail") {
+      allTails = false
+    }
+  }
+  const useFastReverse = stats.size > 2097152 && allTails && !wide
+  const wholeLines = stats.size <= declared.maxSizeBytes ? -1 : 0
+  const mtimeMs = stats.modified / 1000000
+  let counted: readFileInRange.ReadFileRangeResult | null = null
+  try {
+    if (!useFastReverse) {
+      counted = readFileInRange.readFileInRange(resolvedPath, 0, wholeLines, -1)
+    }
+  } catch (e: readFileInRange.FileTooLarge) {
+    fail textLane.Failed { message: readFileInRange.formatFileTooLargeMessage(e) }
+  }
+  let lines: string[] | null = null
+  if (counted != null && wholeLines < 0) {
+    lines = counted.content.split("\n")
+  }
+  let totalLines = counted != null ? readSource.realLineTotal(counted) : 0
+  const anchor = counted != null && wholeLines < 0 && lineAnchors.changeTransactionEnabled() ? snapshotAnchor.mintFileAnchor(counted.content) : ""
+  const anchored = lineAnchors.lineAnchorsEnabled() && input.line_anchors
+  let blocks: string[] = []
+  let rawPieces: string[] = []
+  let totalShownLines = 0
+  let firstStartLine = 1
+  for (let i = 0; i < parsedRanges.length; i += 1) {
+    const sel = parsedRanges[i]
+    let slice: readFileInRange.ReadFileRangeResult = { content: "", lineCount: 0, totalLines: 0, totalBytes: 0, readBytes: 0, mtimeMs, endsWithNewline: false }
+    let lineOffset = 0
+    if (sel.kind == "tail" && useFastReverse) {
+      slice = readSource.readTailLinesReverse(resolvedPath, sel.count, sel.count)
+      totalLines = readSource.realLineTotal(slice)
+      lineOffset = math.max(0, totalLines - sel.count)
+    } else {
+      lineOffset = sel.kind == "tail" ? math.max(0, totalLines - sel.count) : math.max(0, sel.start - 1)
+      const maxLines = sel.kind == "tail" ? sel.count : sel.limit >= 0 ? sel.limit : namesRead.MAX_LINES_TO_READ
+      if (lines != null && counted != null) {
+        const content = lines.slice(lineOffset, lineOffset + maxLines).join("\n")
+        slice = { ...counted, content, lineCount: math.max(0, math.min(lines.length, lineOffset + maxLines) - lineOffset), readBytes: content.length }
+      } else {
+        try {
+          slice = readFileInRange.readFileInRange(resolvedPath, lineOffset, maxLines, -1)
+        } catch (e: readFileInRange.FileTooLarge) {
+          fail textLane.Failed { message: readFileInRange.formatFileTooLargeMessage(e) }
+        }
+      }
+    }
+    const shown = readSource.shownWindow(slice, lineOffset)
+    const startLine = lineOffset + 1
+    if (i == 0) {
+      firstStartLine = startLine
+    }
+    totalShownLines += shown.count
+    rawPieces.push(shown.content)
+    let sliceFile = readSchema.textFile(resolvedPath, slice.content, shown.count, startLine, totalLines)
+    sliceFile.lossless = input.lossless
+    if (slice.content == "" && (totalLines == 0 || shown.count == 0)) {
+      blocks.push(totalLines > 0 && startLine > totalLines ? prompts.shorterThanOffset(startLine, totalLines) : prompts.EMPTY_FILE_REMINDER)
+    } else {
+      const numbered = windowText.numberedWindow(sliceFile, anchored)
+      const mark = startLine <= 1 && startLine + shown.count - 1 >= totalLines && parsedRanges.length > 1 ? prompts.cutMarkEnd(windowText.windowSpan(sliceFile), totalLines) : windowText.cutMark(sliceFile, false)
+      blocks.push(`${numbered}${mark}`)
+    }
+  }
+  const joinedContent = rawPieces.join("\n")
+  let overCap: readSchema.OverCapNote | null = null
+  let combinedRendered = blocks.join("\n\n")
+  const tokens = readWindow.tokensOverCap(combinedRendered, ext, declared.maxTokens)
+  if (tokens >= 0) {
+    if (input.lossless) {
+      fail textLane.Failed { message: prompts.losslessOverBudget(declared.maxTokens) }
+    }
+    const synth: readFileInRange.ReadFileRangeResult = { content: joinedContent, lineCount: totalShownLines, totalLines, totalBytes: stats.size, readBytes: joinedContent.length, mtimeMs, endsWithNewline: false }
+    const window = readWindow.firstWindowUnderCap(synth, totalShownLines, totalLines, combinedRendered, firstStartLine - 1, resolvedPath, ext, declared, tokens)
+    if (window == null) {
+      fail textLane.Failed { message: prompts.maxTokensExceeded(tokens, declared.maxTokens, prompts.noLinesReturned(totalLines, prompts.overCapNextWords(false, firstStartLine, 1), false)) }
+    }
+    overCap = window.note
+    let capped = readSchema.textFile(resolvedPath, window.shown.content, window.shown.lineCount, firstStartLine, totalLines)
+    combinedRendered = `${windowText.overCapWords(capped, window.note, false)}\n${windowText.numberedReadContent(window.shown.content, firstStartLine, anchored, input.lossless, "")}`
+    totalShownLines = window.shown.lineCount
+  }
+  fileStateCache.set(seat, keyPath, fileStateCache.held(joinedContent, mtimeMs, firstStartLine, totalShownLines, parsedRanges.length > 1, anchored))
+  let file = readSchema.textFile(resolvedPath, joinedContent != "" ? joinedContent : blocks.join("\n"), totalShownLines, firstStartLine, totalLines)
+  file.anchor = anchor
+  file.overCap = overCap
+  return { type: "text", file, shown: { ...readSchema.plain(), lineAnchors: anchored && totalShownLines > 0, preRendered: combinedRendered } }
+}

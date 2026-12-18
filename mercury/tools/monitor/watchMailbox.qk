@@ -52,7 +52,7 @@ function listLines(lines: string[], dropped: int, outputPath: string): string {
   if (rest <= 0) {
     return kept.join("\n")
   }
-  const marker = cutOutput.formatCutMarker(`${prompts.grouped(rest)} ${rest == 1 ? "line" : "lines"}`, prompts.grouped(kept.length), prompts.grouped(totalInBatch), "watch log", outputPath == "" ? "" : cutOutput.readFileCall(outputPath), "")
+  const marker = cutOutput.formatCutMarker(`${prompts.grouped(rest)} ${rest == 1 ? "line" : "lines"}`, prompts.grouped(kept.length), prompts.grouped(totalInBatch), "watch log", outputPath == "" ? "" : cutOutput.readFileCall(outputPath, {}), "")
   return `${kept.join("\n")}\n${marker}`
 }
 

@@ -1,0 +1,35 @@
+type MaxFileReadTokenExceeded = { tokenCount: int, maxTokens: int, words: string }
+
+type UnderCap = { shown: readFileInRange.ReadFileRangeResult, note: readSchema.OverCapNote }
+
+function message(e: MaxFileReadTokenExceeded): string {
+  return prompts.maxTokensExceeded(e.tokenCount, e.maxTokens, e.words)
+}
+
+function firstWindowUnderCap(whole: readFileInRange.ReadFileRangeResult, shownCount: int, totalLines: int, rendered: string, lineOffset: int, resolvedPath: string, ext: string, limits: fileReadLimits.FileReadingLimits, tokenCount: int): UnderCap | null {
+  const rough = roughTokenEstimation.roughTokenCountEstimationForFileType(rendered, ext)
+  const density: float = rough > 0 ? math.max(1, tokenCount / rough) : 1
+  const allowance = math.max(1, Math.floor(limits.maxTokens / density))
+  const startLine = lineOffset + 1
+  const plan = readThrough.planReadThrough(rendered, [{ start: startLine, end: lineOffset + shownCount }], resolvedPath, { maxLines: namesRead.MAX_LINES_TO_READ, maxTokens: allowance, maxRenderedChars: -1 }, startLine)
+  if (plan.windows.length == 0 || plan.windows[0].start != startLine) {
+    return null
+  }
+  const count = plan.windows[0].end - plan.windows[0].start + 1
+  if (count >= shownCount) {
+    return null
+  }
+  const content = whole.content.split("\n").slice(0, count).join("\n")
+  const shown = { ...whole, content, lineCount: count, readBytes: content.length }
+  const last = lineOffset + count
+  const remaining = math.max(1, totalLines - last)
+  return { shown, note: { tokens: tokenCount, maxTokens: limits.maxTokens, nextOffset: last + 1, nextLimit: math.min(count, remaining), room: limits.room } }
+}
+
+function tokensOverCap(content: string, ext: string, maxTokens: int): int {
+  const estimate = roughTokenEstimation.roughTokenCountEstimationForFileType(content, ext)
+  if (estimate == 0 || estimate <= maxTokens / 4) {
+    return -1
+  }
+  return estimate > maxTokens ? estimate : -1
+}

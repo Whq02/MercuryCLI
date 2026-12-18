@@ -305,7 +305,7 @@ function finish(ref: string, session: Session, done: dialog.Part, change: string
 
 function kind(name: string): string {
   switch (name) {
-    case "read":
+    case "Read":
       return "read"
     case "write":
     case "replace":

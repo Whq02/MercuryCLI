@@ -89,7 +89,7 @@ function promptTokensOf(usage: dialog.Usage | null): int {
 
 function countToolUse(mut c: TurnReceiptCounts, name: string) {
   switch (name) {
-    case "read":
+    case "Read":
       c.reads += 1
     case "Grep", "Glob":
       c.searches += 1

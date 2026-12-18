@@ -81,7 +81,7 @@ function lastToolKind(l: streamToScreen.Live): string {
     const block = l.blocks[i]
     if (block.kind == "call") {
       switch (block.name) {
-        case "read", "Grep", "Glob":
+        case "Read", "Grep", "Glob":
           return "reading"
         case "write", "replace", "apply":
           return "editing"

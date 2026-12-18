@@ -1,0 +1,87 @@
+function realLineTotal(range: readFileInRange.ReadFileRangeResult): int {
+  if (range.endsWithNewline) {
+    return range.totalLines - 1
+  }
+  return range.totalBytes == 0 ? 0 : range.totalLines
+}
+
+type Window = { content: string, count: int }
+
+function shownWindow(range: readFileInRange.ReadFileRangeResult, lineOffset: int): Window {
+  if (!(range.endsWithNewline && range.lineCount > 0 && lineOffset + range.lineCount == range.totalLines)) {
+    return { content: range.content, count: range.lineCount }
+  }
+  return { content: range.content.slice(0, range.content.length - 1), count: range.lineCount - 1 }
+}
+
+function countedSizeRefusal(refusal: readFileInRange.FileTooLarge, resolvedPath: string): readFileInRange.FileTooLarge uses files {
+  try {
+    const counted = readFileInRange.readFileInRange(resolvedPath, 0, 0, -1)
+    return { ...refusal, lineCount: realLineTotal(counted) }
+  } catch {
+    return refusal
+  }
+}
+
+function utf16be(path: string): bool uses files {
+  try {
+    const head = files.part(path, 0, 2)
+    return head.length == 2 && head.charCodeAt(0) == 254 && head.charCodeAt(1) == 255
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function readTailLinesReverse(resolvedPath: string, tailCount: int, maxLines: int): readFileInRange.ReadFileRangeResult uses files {
+  const stats = files.stat(resolvedPath)
+  const totalBytes = stats.size
+  const mtimeMs = stats.modified / 1000000
+  if (totalBytes == 0) {
+    return { content: "", lineCount: 1, totalLines: 1, totalBytes: 0, readBytes: 0, mtimeMs, endsWithNewline: false }
+  }
+  const chunkSize = 65536
+  let chunks: string[] = []
+  let pos = totalBytes
+  let newlinesSeen = 0
+  const neededNewlines = tailCount + 1
+  const maxBackwardBytes = math.min(totalBytes, math.max(262144, tailCount * 4096))
+  const minPos = totalBytes - maxBackwardBytes
+  while (pos > minPos && newlinesSeen <= neededNewlines) {
+    const readLen = math.min(chunkSize, pos - minPos)
+    pos -= readLen
+    const piece = files.part(resolvedPath, pos, readLen)
+    for (let i = piece.length - 1; i >= 0; i -= 1) {
+      if (piece.charCodeAt(i) == 10) {
+        newlinesSeen += 1
+      }
+    }
+    chunks.push(piece)
+  }
+  const tailBuf = chunks.reverse().join("")
+  let text = utf8.repair(tailBuf)
+  if (pos == 0) {
+    text = readFileInRange.stripBom(text)
+  }
+  const endsWithNewline = text.endsWith("\n")
+  let rawLines: string[] = []
+  for (const line of text.split("\n")) {
+    rawLines.push(line.endsWith("\r") ? line.slice(0, line.length - 1) : line)
+  }
+  const completeLines = pos > 0 ? rawLines.slice(1) : rawLines
+  const realLines = endsWithNewline ? completeLines.slice(0, completeLines.length - 1) : completeLines
+  let totalRealLines = realLines.length
+  if (pos > 0) {
+    const avgLineBytes = math.max(1, tailBuf.length / math.max(1, realLines.length))
+    const prior: float = pos
+    const average: float = avgLineBytes
+    const estimatedPrior = math.max(1, Math.round(prior / average))
+    totalRealLines = estimatedPrior + realLines.length
+  }
+  const startIdx = math.max(0, realLines.length - tailCount)
+  const count = maxLines >= 0 ? math.min(maxLines, tailCount) : tailCount
+  const selected = realLines.slice(startIdx, startIdx + count)
+  const content = selected.join("\n")
+  const totalLines = endsWithNewline ? totalRealLines + 1 : math.max(1, totalRealLines)
+  const takesToEnd = startIdx + selected.length >= realLines.length
+  return { content: takesToEnd && endsWithNewline ? `${content}\n` : content, lineCount: takesToEnd && endsWithNewline ? selected.length + 1 : selected.length, totalLines, totalBytes, readBytes: content.length, mtimeMs, endsWithNewline }
+}

@@ -13,7 +13,7 @@ const TOOLS: tool.Tool[] = [
   tools.APPLY,
   tools.CHANGES,
   tools.COPY,
-  tools.READ,
+  ReadTool.TOOL,
   tools.REPLACE,
   tools.WRITE,
   video.TOOL,

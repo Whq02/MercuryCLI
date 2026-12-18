@@ -1,0 +1,86 @@
+type Refusal = { message: string }
+
+type PageRange = { firstPage: int, lastPage: int }
+
+function leadingInt(component: string): int | null {
+  let i = 0
+  let negative = false
+  if (component.startsWith("+") || component.startsWith("-")) {
+    negative = component.startsWith("-")
+    i = 1
+  }
+  const from = i
+  while (i < component.length && component.charCodeAt(i) >= 48 && component.charCodeAt(i) <= 57) {
+    i += 1
+  }
+  if (i == from) {
+    return null
+  }
+  const value = readCallTarget.number(component.slice(from, i))
+  return negative ? 0 - value : value
+}
+
+function parsePDFPageRange(pages: string): PageRange | null {
+  const trimmed = pages.trim()
+  if (trimmed == "") {
+    return null
+  }
+  const parts = trimmed.split("-")
+  if (parts.length == 1) {
+    const page = leadingInt(parts[0])
+    return page == null || page < 1 ? null : { firstPage: page, lastPage: page }
+  }
+  if (parts.length != 2) {
+    return null
+  }
+  const firstPage = leadingInt(parts[0])
+  if (firstPage == null || firstPage < 1) {
+    return null
+  }
+  if (parts[1] == "") {
+    return { firstPage, lastPage: 4611686018427387903 }
+  }
+  const lastPage = leadingInt(parts[1])
+  return lastPage == null || lastPage < firstPage ? null : { firstPage, lastPage }
+}
+
+function validateReadInput(input: readSchema.Input, cwd: string) uses files, shell fails Refusal {
+  if (input.scale != null && readSchema.selectedCrop(input.crop).length == 0) {
+    fail Refusal { message: prompts.SCALE_REQUIRES_CROP }
+  }
+  if (input.lossless && (input.outline || (input.ranges.length == 0 && (input.offset == null || input.limit == null)))) {
+    fail Refusal { message: prompts.LOSSLESS_REQUIRES }
+  }
+  const pathRefusal = filesPath.controlCharacterPathRefusal(input.file_path)
+  if (pathRefusal != null) {
+    fail Refusal { message: pathRefusal }
+  }
+  const pages = readSchema.selectedPages(input.pages)
+  if (pages != "") {
+    const parsed = parsePDFPageRange(pages)
+    if (parsed == null) {
+      fail Refusal { message: prompts.invalidPages(input.pages) }
+    }
+    if (parsed.lastPage - parsed.firstPage + 1 > namesRead.MAX_PDF_PAGES_PER_REQUEST) {
+      fail Refusal { message: prompts.pagesTooWide(namesRead.MAX_PDF_PAGES_PER_REQUEST) }
+    }
+  }
+  if (input.ranges.length > 0) {
+    const parsed = readCallTarget.parseLineRangesList(input.ranges)
+    if (parsed.invalid != "") {
+      fail Refusal { message: parsed.tooMany ? prompts.tooManyRanges(readSchema.MAX_RANGES_PER_READ) : prompts.invalidLineRange(parsed.invalid) }
+    }
+  }
+  const kind = readTarget.classifyReadTarget(input.file_path)
+  if (readTarget.readTargetsEnabled() && (kind == "resource" || kind == "url")) {
+    return
+  }
+  const split = readCallTarget.splitPathRangeSelector(input.file_path, filesPath.expandPath(input.file_path, cwd), cwd)
+  const refusal = ruleBook.judge("read", split.expandedPath)
+  if (refusal != "") {
+    fail Refusal { message: refusal }
+  }
+  if (readCallTarget.isBlockingDevicePath(split.expandedPath)) {
+    fail Refusal { message: prompts.deviceRefusal(split.rawPath) }
+  }
+}

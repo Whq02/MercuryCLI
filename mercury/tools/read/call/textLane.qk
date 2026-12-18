@@ -1,0 +1,76 @@
+type Failed = { message: string }
+
+function readTextLane(resolvedPath: string, keyPath: string, input: readSchema.Input, ext: string, seat: string, declared: fileReadLimits.FileReadingLimits): readSchema.Output uses files, shell fails Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+  const rawOffset = input.offset
+  let lineOffset = rawOffset != null && rawOffset > 0 ? rawOffset - 1 : 0
+  let maxLines = input.limit ?? namesRead.MAX_LINES_TO_READ
+  const maxBytes = input.limit == null ? declared.maxSizeBytes : -1
+  if (readSource.utf16be(resolvedPath)) {
+    fail Failed { message: prompts.UTF16_BE_REFUSAL }
+  }
+  let range: readFileInRange.ReadFileRangeResult = { content: "", lineCount: 0, totalLines: 0, totalBytes: 0, readBytes: 0, mtimeMs: 0, endsWithNewline: false }
+  try {
+    if (rawOffset != null && rawOffset < 0) {
+      const tailCount = 0 - rawOffset
+      const stats = files.stat(resolvedPath)
+      const head = files.part(resolvedPath, 0, 2)
+      const wide = head.length == 2 && head.charCodeAt(0) == 255 && head.charCodeAt(1) == 254
+      if (stats.size > 2097152 && !wide) {
+        range = readSource.readTailLinesReverse(resolvedPath, tailCount, input.limit ?? -1)
+        lineOffset = math.max(0, readSource.realLineTotal(range) - tailCount)
+      } else {
+        const counted = readFileInRange.readFileInRange(resolvedPath, 0, 0, -1)
+        lineOffset = math.max(0, readSource.realLineTotal(counted) - tailCount)
+        maxLines = input.limit != null ? math.min(input.limit ?? 0, tailCount) : tailCount
+        range = readFileInRange.readFileInRange(resolvedPath, lineOffset, maxLines, -1)
+      }
+    } else {
+      range = readFileInRange.readFileInRange(resolvedPath, lineOffset, maxLines, maxBytes)
+    }
+  } catch (e: readFileInRange.FileTooLarge) {
+    if (input.limit != null) {
+      fail Failed { message: readFileInRange.formatFileTooLargeMessage(e) }
+    }
+    fail Failed { message: readFileInRange.formatFileTooLargeMessage(readSource.countedSizeRefusal(e, resolvedPath)) }
+  }
+  const limits = declared
+  let overCap: readSchema.OverCapNote | null = null
+  const totalLines = readSource.realLineTotal(range)
+  let shown = readSource.shownWindow(range, lineOffset)
+  const anchored = lineAnchors.lineAnchorsEnabled() && input.line_anchors
+  const rendered = windowText.numberedReadContent(shown.content, lineOffset + 1, anchored, input.lossless, resolvedPath)
+  const tokens = readWindow.tokensOverCap(rendered, ext, limits.maxTokens)
+  if (tokens >= 0) {
+    if (input.lossless) {
+      fail Failed { message: prompts.losslessOverBudget(limits.maxTokens) }
+    }
+    const window = readWindow.firstWindowUnderCap(range, shown.count, totalLines, rendered, lineOffset, resolvedPath, ext, limits, tokens)
+    if (window == null) {
+      const next = prompts.overCapNextWords(false, lineOffset + 1, 1)
+      fail Failed { message: prompts.maxTokensExceeded(tokens, limits.maxTokens, prompts.noLinesReturned(totalLines, next, true)) }
+    }
+    range = window.shown
+    shown = { content: range.content, count: range.lineCount }
+    overCap = window.note
+  }
+  const widest = input.lossless ? -1 : windowText.MAX_DISPLAY_LINE_CHARS
+  const rows = shown.content.split("\n").slice(0, shown.count)
+  let narrow = true
+  for (const row of rows) {
+    if (widest >= 0 && row.length > widest) {
+      narrow = false
+    }
+  }
+  const coveredWholeFile = overCap == null && lineOffset == 0 && shown.count >= totalLines && narrow
+  const readContent = coveredWholeFile && range.endsWithNewline ? `${shown.content}\n` : range.content
+  fileStateCache.set(seat, keyPath, fileStateCache.held(readContent, range.mtimeMs, coveredWholeFile ? 0 : lineOffset + 1, coveredWholeFile ? null : shown.count, false, anchored))
+  let anchor = ""
+  if (lineAnchors.changeTransactionEnabled() && (coveredWholeFile || (range.content.length > 0 && shown.count > 0))) {
+    anchor = coveredWholeFile ? snapshotAnchor.mintFileAnchor(readContent) : snapshotAnchor.mintRangeAnchor(shown.content, lineOffset + 1, shown.count)
+  }
+  let file = readSchema.textFile(resolvedPath, range.content, shown.count, lineOffset + 1, totalLines)
+  file.anchor = anchor
+  file.lossless = input.lossless
+  file.overCap = overCap
+  return { type: "text", file, shown: { ...readSchema.plain(), lineAnchors: anchored && shown.count > 0 } }
+}

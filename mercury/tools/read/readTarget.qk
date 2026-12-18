@@ -1,0 +1,62 @@
+const DIRECTORY_ENTRY_CAP = 200
+
+type ReadTargetKind = "file" | "directory" | "resource" | "url"
+
+type RenderedTarget = { content: string, numLines: int }
+
+function readTargetsEnabled(): bool uses shell {
+  return !envUtils.isEnvDefinedFalsy(shell.env("MERCURY_READ_TARGETS"))
+}
+
+function classifyReadTarget(raw: string): ReadTargetKind {
+  const s = raw.trim()
+  if (s.startsWith("mercury://")) {
+    return "resource"
+  }
+  const lower = s.slice(0, 8).toLowerCase()
+  if (lower.startsWith("http://") || lower.startsWith("https://")) {
+    return "url"
+  }
+  return "file"
+}
+
+function isDirectoryTarget(fullPath: string): bool uses files {
+  try {
+    return files.stat(fullPath).kind == "folder"
+  } catch (e: NotFound | Denied) {
+    return false
+  }
+}
+
+function renderDirectoryTarget(fullPath: string): RenderedTarget uses files {
+  let names: string[] = []
+  try {
+    for (const entry of files.list(fullPath)) {
+      names.push(entry.kind == "folder" ? `${entry.name}/` : entry.name)
+    }
+  } catch (e: NotFound) {
+    return renderDirectoryUnavailable(paths.basename(filesPath.style(), fullPath), prompts.noSuchDirectory(e.path))
+  } catch (e: Denied) {
+    return renderDirectoryUnavailable(paths.basename(filesPath.style(), fullPath), prompts.directoryDenied(e.path))
+  }
+  return renderDirectoryNames(fullPath, names.sorted())
+}
+
+function renderDirectoryUnavailable(name: string, msg: string): RenderedTarget {
+  return { content: prompts.directoryUnavailable(name, msg), numLines: 2 }
+}
+
+function renderDirectoryNames(fullPath: string, names: string[]): RenderedTarget {
+  const shown = names.slice(0, DIRECTORY_ENTRY_CAP)
+  const omitted = names.length - shown.length
+  let lines = [prompts.directoryHead(shown.length, names.length)].concat(shown)
+  if (omitted > 0) {
+    lines.push(prompts.directoryOmitted(omitted, fullPath))
+  }
+  return { content: lines.join("\n"), numLines: lines.length }
+}
+
+function renderUrlDelegation(url: string): RenderedTarget {
+  const lines = prompts.urlDelegation(url.trim())
+  return { content: lines.join("\n"), numLines: lines.length }
+}

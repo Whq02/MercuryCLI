@@ -224,5 +224,5 @@ function ended(id: string) {
   const command = cutOutput.cutLine(shellTask.flat(task.command), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
   const label = task.description.trim() == "" || task.description.trim() == task.command.trim() ? "" : cutOutput.cutLine(shellTask.flat(task.description), cutOutput.BG_SHELL_COMMAND_CAP_CHARS).text
   const summary = prompts.backgroundSummary(label, status, task.code)
-  shellTaskState.queue(task.seat, prompts.taskNotification(id, task.toolUseId, command, task.outputFile, cutOutput.readFileCall(task.outputFile), status, task.code, summary, ""))
+  shellTaskState.queue(task.seat, prompts.taskNotification(id, task.toolUseId, command, task.outputFile, cutOutput.readFileCall(task.outputFile, {}), status, task.code, summary, ""))
 }
