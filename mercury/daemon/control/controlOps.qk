@@ -75,7 +75,96 @@ function released(raw: Map<string, json.Value>): string uses files, shell, scree
   return json.stringify(done)
 }
 
+type Withdrawn = { ok: bool, op: string, withdrawn: bool }
+
+function refusedDispatch(code: string, error: string): string {
+  return protocol.refusal(code, error)
+}
+
+function dispatched(raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  const clientMessageId = protocol.text(raw, "clientMessageId")
+  const prompt = protocol.text(raw, "prompt")
+  const workspaceDir = protocol.text(raw, "workspaceDir")
+  const target = protocol.text(raw, "targetSessionId")
+  const origin = raw.get("origin")
+  const screenCommand = origin != null && origin.kind == "map" && protocol.text(origin.map, "kind") == "screen-command"
+  const report = origin != null && origin.kind == "map" && origin.map.has("sender")
+  if (origin != null && screenCommand && target == "") {
+    return refusedDispatch("EREFUSED", "A screen command's meta row requires an existing target session")
+  }
+  if (origin != null && !screenCommand && (!report || target == "")) {
+    return refusedDispatch("EREFUSED", "An outside report requires a sender and an existing target session")
+  }
+  if (clientMessageId == "" || prompt == "" || (workspaceDir == "" && target == "")) {
+    return refusedDispatch("EREFUSED", "sessionDispatch requires { clientMessageId, prompt, workspaceDir } (workspaceDir optional with targetSessionId)")
+  }
+  const mode = protocol.text(raw, "mode")
+  const priority = protocol.text(raw, "priority")
+  const content = raw.get("content")
+  let envelope: json.Value[] = []
+  for (const key of ["prompt", "workspaceDir", "targetSessionId", "isolation", "model", "modelKey", "effort", "title", "agentName", "seatsMax", "resumeSessionId", "mode", "agentId", "priority", "content", "permissionMode", "runnerArgv", "kit", "kitPreset", "birthKey", "bornBlank", "restartReason", "sentAt", "origin"]) {
+    envelope.push(raw.get(key))
+  }
+  const request: concourseDispatch.ConcourseDispatchRequest = {
+    clientMessageId, prompt, workspaceDir,
+    targetSessionId: target == "" ? null : target,
+    by: protocol.text(raw, "by") == "" ? null : protocol.text(raw, "by"),
+    title: protocol.text(raw, "title") == "" ? null : protocol.text(raw, "title"),
+    mode: mode == "bash" || mode == "prompt" || mode == "task-notification" ? mode : null,
+    agentId: mode == "task-notification" && protocol.text(raw, "agentId") != "" ? protocol.text(raw, "agentId") : null,
+    priority: priority == "now" || priority == "next" || priority == "later" ? priority : null,
+    content: content != null && content.kind == "list" && content.list.length > 0 ? content.list : null,
+    sentAt: protocol.text(raw, "sentAt") == "" ? null : protocol.text(raw, "sentAt"),
+    origin: report || screenCommand ? origin : null,
+    envelope: json.stringify({ kind: "list", list: envelope })
+  }
+  let fields: Map<string, json.Value> = new Map()
+  try {
+    const r = concourseDispatch.dispatch(request)
+    const value = json.parse(json.stringify(r))
+    if (value.kind == "map") {
+      fields = value.map
+    }
+    if (!r.ok) {
+      fields.set("code", { kind: "string", string: r.unconfirmed == true ? "EUNCONFIRMED" : "EREFUSED" })
+      fields.set("error", { kind: "string", string: r.error ?? "dispatch refused" })
+      const replay = r.replay
+      if (replay != null) {
+        fields.set("refusal", { kind: "string", string: replay })
+      }
+      return json.stringify({ kind: "map", map: fields })
+    }
+    fields.set("op", { kind: "string", string: protocol.text(raw, "op") == "concourseDispatch" ? "concourseDispatch" : "sessionDispatch" })
+    const runnerId = r.runnerId
+    if (runnerId != null) {
+      fields.set("workerId", { kind: "string", string: runnerId })
+    }
+    return json.stringify({ kind: "map", map: fields })
+  } catch (e: concourseDispatch.NotYet) {
+    fail NotYet { asked: e.asked }
+  } catch (e: storeLock.LockBusy | concourseStore.RecordsUnread) {
+    return refusedDispatch("EREFUSED", e.words)
+  } catch (e: JsonError) {
+    return refusedDispatch("EUNKNOWN", "daemon error \u{2014} the dispatch answer could not be written")
+  }
+}
+
 function answer(op: string, raw: Map<string, json.Value>): string uses files, shell, screen, network, clock, random, secrets fails NotYet {
+  if (op == "sessionDispatch") {
+    return dispatched(raw)
+  }
+  if (op == "concourseWithdraw") {
+    const clientMessageId = protocol.text(raw, "clientMessageId")
+    if (clientMessageId == "") {
+      return protocol.refusal("EUNKNOWN", "concourseWithdraw requires { clientMessageId }")
+    }
+    try {
+      const withdrawn: Withdrawn = { ok: true, op, withdrawn: concourseDispatch.withdrawConcourseDispatch(clientMessageId) }
+      return json.stringify(withdrawn)
+    } catch (e: storeLock.LockBusy) {
+      return protocol.refusal("EUNKNOWN", `daemon error \u{2014} ${e.words}`)
+    }
+  }
   if (op == "sessionControl") {
     return controlled(raw)
   }

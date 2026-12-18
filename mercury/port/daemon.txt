@@ -112,3 +112,4 @@ src/daemon/switchboard/hopIntoSession.ts -> mercury/daemon/switchboard/hopIntoSe
 src/daemon/session-seat/stream.ts -> mercury/daemon/session-seat/seatStream.qk
 src/daemon/session-seat/rows.ts -> mercury/daemon/session-seat/seatRows.qk
 src/daemon/session-seat/lifecycle.ts -> mercury/daemon/session-seat/seatRows.qk (folded; missing: the kit and spawn-switch drains, a restarted runner's asks retired)
+src/daemon/concourse-workers/concourseDispatch.ts -> mercury/daemon/concourse-workers/concourseDispatch.qk (NotYet inside: starting a session from a message, staged and stored pictures; missing: revive on delivery, the replays of held launches, the control-ops ledger, preflight)
