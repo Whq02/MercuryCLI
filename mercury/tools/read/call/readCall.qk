@@ -112,11 +112,13 @@ function readCall(given: json.Value, seat: string, model: string): readSchema.Ou
   }
   const rawExpanded = filesPath.expandPath(request.file_path, cwd)
   const split = readCallTarget.splitPathRangeSelector(request.file_path, rawExpanded, cwd)
-  const fullFilePath = split.expandedPath
+  const richTarget = sqliteTargetPreview.parseRichFormatTarget(split.rawPath)
+  const effectiveRawPath = richTarget != null ? richTarget.containerPath : split.rawPath
+  const fullFilePath = richTarget != null ? filesPath.expandPath(richTarget.containerPath, cwd) : split.expandedPath
   if (split.ranges.length > 0 && request.ranges.length == 0) {
-    request = { ...request, file_path: split.rawPath, ranges: split.ranges }
+    request = { ...request, file_path: effectiveRawPath, ranges: split.ranges }
   }
-  const ext = readCallTarget.extensionOf(split.rawPath)
+  const ext = readCallTarget.extensionOf(effectiveRawPath)
   if (readTarget.readTargetsEnabled() && readTarget.isDirectoryTarget(fullFilePath)) {
     const target = readTarget.renderDirectoryTarget(fullFilePath)
     return settle(rendered(request.file_path, target.content, target.numLines), seat, model)
@@ -143,7 +145,7 @@ function readCall(given: json.Value, seat: string, model: string): readSchema.Ou
   }
   const declared = fileReadLimits.getDefaultFileReadingLimits()
   try {
-    return settle(dispatch(fullFilePath, split.rawPath, request, parsedRanges, ext, seat, declared, model), seat, model)
+    return settle(dispatch(fullFilePath, split.rawPath, request, parsedRanges, ext, seat, declared, model, richTarget), seat, model)
   } catch (e: files.NotFound) {
     let alternate = readCallTarget.resolveCanonicalNearMissPath(fullFilePath)
     if (alternate == "") {
@@ -151,7 +153,7 @@ function readCall(given: json.Value, seat: string, model: string): readSchema.Ou
     }
     if (alternate != "") {
       try {
-        let lane = dispatch(alternate, split.rawPath, request, parsedRanges, ext, seat, declared, model)
+        let lane = dispatch(alternate, split.rawPath, request, parsedRanges, ext, seat, declared, model, richTarget)
         if (alternate != fullFilePath && lane.type == "text") {
           lane = { type: "text", file: lane.file, shown: { ...lane.shown, resolvedName: paths.basename(filesPath.style(), alternate) } }
         }
@@ -163,10 +165,10 @@ function readCall(given: json.Value, seat: string, model: string): readSchema.Ou
   }
 }
 
-function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, model: string): readSchema.Output uses files, shell, clock, random fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
+function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Input, parsedRanges: readCallTarget.ParsedLineRange[], ext: string, seat: string, declared: fileReadLimits.FileReadingLimits, model: string, richTarget: sqliteTargetPreview.ParsedRichTarget | null): readSchema.Output uses files, shell, clock, random fails textLane.Failed | readFileInRange.IsDirectory | regularFile.NotARegularFile {
   files.stat(resolvedPath)
   const image = readCallTarget.IMAGE_EXTENSIONS.includes(ext) || (ext == "" && readCallTarget.hasImageSignature(resolvedPath))
-  if (ext != "" && binaryExtensions.hasBinaryExtension(rawPath) && ext != "pdf" && !image) {
+  if (ext != "" && binaryExtensions.hasBinaryExtension(richTarget != null ? richTarget.containerPath : rawPath) && ext != "pdf" && !image && sqliteTargetPreview.parseRichFormatTarget(rawPath) == null) {
     fail textLane.Failed { message: prompts.binaryRefusal(ext) }
   }
   if (ext == "ipynb") {
@@ -189,6 +191,9 @@ function dispatch(resolvedPath: string, rawPath: string, request: readSchema.Inp
   }
   if (ext == "pdf") {
     fail textLane.Failed { message: prompts.browserNotYet("a PDF read (tools/read/call/pdfLane)") }
+  }
+  if (richTarget != null) {
+    return richFormatLane.readRichFormatLane(resolvedPath, richTarget.subtarget, request, parsedRanges, seat, declared, richFormatLane.renderTarget(resolvedPath, richTarget))
   }
   if (request.outline) {
     fail textLane.Failed { message: prompts.browserNotYet("an outline read (tools/read/outline, platform/grammars)") }

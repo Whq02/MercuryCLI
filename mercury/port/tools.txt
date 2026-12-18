@@ -301,3 +301,6 @@ src/tools/web-search/searchOutput.ts -> mercury/tools/web-search/searchOutput.qk
 src/tools/web-search/prompt.ts -> mercury/prompts.qk (folded)
 src/tools/web-search/ProviderSearchTool.ts -> mercury/tools/web-search/ProviderSearchTool.qk
 src/tools/web-search/providerSearchCall.ts -> mercury/tools/web-search/providerSearchCall.qk
+src/tools/read/readRichFormats.ts -> mercury/tools/read/readRichFormats.qk (archives and documents; the SQLite readers wait on a SQLite engine)
+src/tools/read/officeText.ts -> mercury/tools/read/officeText.qk
+src/tools/kit/documentText.ts -> mercury/tools/kit/documentText.qk (PDF text waits on kit/pdfText)

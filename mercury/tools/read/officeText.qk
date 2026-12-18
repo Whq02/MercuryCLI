@@ -1,0 +1,538 @@
+type XNode = { name: string, attrs: Map<string, string>, kids: int[], text: string, isText: bool }
+
+type Doc = { nodes: XNode[] }
+
+type SheetName = { name: string, id: string }
+
+const TOKEN = regex.compile("<!--[\\s\\S]*?-->|<!\\[CDATA\\[[\\s\\S]*?\\]\\]>|<(?:(?:\"[^\"]*\"|'[^']*'|[^'\">])*)>|[^<]+", "")
+const ENTITY = regex.compile("&(#x[0-9a-fA-F]+|#[0-9]+|lt|gt|amp|quot|apos);", "i")
+const TAG_NAME = regex.compile("^<([^\\s/>]+)", "")
+const ATTR = regex.compile("([\\w:.-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", "")
+const HEADING = regex.compile("heading\\s*([1-6])", "i")
+const MANY_NEWLINES = regex.compile("\\n{3,}", "")
+const AROUND_NEWLINE = regex.compile("\\s*\\n\\s*", "")
+const CELL_REFERENCE = regex.compile("^([A-Z]+)[0-9]+$", "")
+const FORMULA_PREFIX = regex.compile("^\\w+:=", "")
+
+function decode(text: string): string {
+  let out = ""
+  let at = 0
+  for (const m of regex.all(ENTITY, text)) {
+    out += text.slice(at, m.start)
+    const code = regex.group(m, text, 1) ?? ""
+    const whole = text.slice(m.start, m.end)
+    if (code.startsWith("#")) {
+      const n = code.length > 1 && (code[1] == "x" || code[1] == "X") ? int(code.slice(2), 16) ?? 0 : int(code.slice(1)) ?? 0
+      out += n > 0 && n <= 1114111 ? String.fromCodePoint(n) : whole
+    } else {
+      switch (code.toLowerCase()) {
+        case "lt":
+          out += "<"
+        case "gt":
+          out += ">"
+        case "amp":
+          out += "&"
+        case "quot":
+          out += "\""
+        case "apos":
+          out += "'"
+        default:
+          out += whole
+      }
+    }
+    at = m.end
+  }
+  return out + text.slice(at)
+}
+
+function localName(name: string): string {
+  const parts = name.split(":")
+  return parts[parts.length - 1]
+}
+
+function parse(xml: string): Doc {
+  let doc: Doc = { nodes: [{ name: "", attrs: new Map(), kids: [], text: "", isText: false }] }
+  let stack: int[] = [0]
+  for (const token of regex.all(TOKEN, xml)) {
+    const value = xml.slice(token.start, token.end)
+    const parent = stack[stack.length - 1]
+    if (value.startsWith("<![CDATA[")) {
+      doc.nodes.push({ name: "", attrs: new Map(), kids: [], text: value.slice(9, value.length - 3), isText: true })
+      doc.nodes[parent].kids.push(doc.nodes.length - 1)
+      continue
+    }
+    if (value.startsWith("<?") || value.startsWith("<!")) {
+      continue
+    }
+    if (value.startsWith("</")) {
+      if (stack.length > 1) {
+        stack.pop()
+      }
+      continue
+    }
+    if (!value.startsWith("<")) {
+      doc.nodes.push({ name: "", attrs: new Map(), kids: [], text: decode(value), isText: true })
+      doc.nodes[parent].kids.push(doc.nodes.length - 1)
+      continue
+    }
+    const named = regex.find(TAG_NAME, value, 0)
+    if (named == null) {
+      continue
+    }
+    let attrs: Map<string, string> = new Map()
+    for (const attr of regex.all(ATTR, value)) {
+      const key = localName(regex.group(attr, value, 1) ?? "")
+      attrs.set(key, decode(regex.group(attr, value, 2) ?? regex.group(attr, value, 3) ?? ""))
+    }
+    doc.nodes.push({ name: localName(regex.group(named, value, 1) ?? ""), attrs, kids: [], text: "", isText: false })
+    const index = doc.nodes.length - 1
+    doc.nodes[parent].kids.push(index)
+    if (!value.endsWith("/>")) {
+      stack.push(index)
+    }
+  }
+  return doc
+}
+
+function nodes(doc: Doc, i: int): int[] {
+  let out: int[] = []
+  for (const k of doc.nodes[i].kids) {
+    if (!doc.nodes[k].isText) {
+      out.push(k)
+    }
+  }
+  return out
+}
+
+function named(doc: Doc, i: int, name: string): int[] {
+  let out: int[] = []
+  for (const k of nodes(doc, i)) {
+    if (doc.nodes[k].name == name) {
+      out.push(k)
+    }
+  }
+  return out
+}
+
+function all(doc: Doc, i: int, name: string): int[] {
+  let result: int[] = []
+  let pending = [i]
+  while (pending.length > 0) {
+    const current = pending.pop() ?? 0
+    if (doc.nodes[current].name == name && !doc.nodes[current].isText) {
+      result.push(current)
+    }
+    const children = nodes(doc, current)
+    for (let k = children.length - 1; k >= 0; k -= 1) {
+      pending.push(children[k])
+    }
+  }
+  return result
+}
+
+function first(doc: Doc, i: int, name: string): int {
+  const found = all(doc, i, name)
+  return found.length > 0 ? found[0] : -1
+}
+
+function attr(doc: Doc, i: int, key: string): string | null {
+  if (i < 0) {
+    return null
+  }
+  return doc.nodes[i].attrs.get(key)
+}
+
+function text(doc: Doc, i: int): string {
+  if (doc.nodes[i].isText) {
+    return doc.nodes[i].text
+  }
+  let out = ""
+  for (const k of doc.nodes[i].kids) {
+    out += text(doc, k)
+  }
+  return out
+}
+
+function joined(doc: Doc, list: int[], each: (doc: Doc, i: int) => string, sep: string, dropEmpty: bool): string {
+  let parts: string[] = []
+  for (const k of list) {
+    const part = each(doc, k)
+    if (!dropEmpty || part != "") {
+      parts.push(part)
+    }
+  }
+  return parts.join(sep)
+}
+
+function numberOr(value: string | null, fallback: int): int {
+  if (value == null) {
+    return fallback
+  }
+  const n = int(value.trim())
+  return n == null || n == 0 ? fallback : n
+}
+
+function runs(doc: Doc, i: int): string {
+  const node = doc.nodes[i]
+  if (node.name == "t" || node.name == "delText") {
+    return text(doc, i)
+  }
+  if (node.name == "ins" || node.name == "del") {
+    return `[${node.name == "ins" ? "inserted" : "deleted"}: ${joined(doc, nodes(doc, i), runs, "", false)}]`
+  }
+  if (node.name == "tab") {
+    return "\t"
+  }
+  if (node.name == "br" || node.name == "cr") {
+    return "\n"
+  }
+  if (node.name == "footnoteReference" || node.name == "endnoteReference") {
+    return `[^${node.attrs.get("id") ?? "undefined"}]`
+  }
+  if (node.name == "commentReference") {
+    return `[comment ${node.attrs.get("id") ?? "undefined"}]`
+  }
+  return joined(doc, nodes(doc, i), runs, "", false)
+}
+
+function clean(s: string): string {
+  return regex.replace(MANY_NEWLINES, s, "\n\n").trim()
+}
+
+function cell(s: string): string {
+  return regex.replace(AROUND_NEWLINE, s, " ").split("|").join("\\|").trim()
+}
+
+type Word = { doc: Doc, styles: Doc, styleMap: Map<string, int> }
+
+function headingLevel(text: string): int {
+  const m = regex.find(HEADING, text, 0)
+  return m == null ? 0 : int(regex.group(m, text, 1) ?? "0") ?? 0
+}
+
+function wordParagraph(w: Word, p: int): string {
+  const doc = w.doc
+  const id = attr(doc, first(doc, p, "pStyle"), "val") ?? ""
+  const styleAt = w.styleMap.get(id) ?? -1
+  let outline = attr(doc, first(doc, p, "outlineLvl"), "val")
+  if (outline == null && styleAt >= 0) {
+    outline = attr(w.styles, first(w.styles, styleAt, "outlineLvl"), "val")
+  }
+  let level = headingLevel(id)
+  if (level == 0 && styleAt >= 0) {
+    level = headingLevel(attr(w.styles, first(w.styles, styleAt, "name"), "val") ?? "")
+  }
+  if (level == 0 && outline != null) {
+    const o = int(outline.trim())
+    if (o != null && o < 6) {
+      level = o + 1
+    }
+  }
+  const list = first(doc, p, "numPr")
+  const indent = list >= 0 ? repeat("  ", math.min(8, numberOr(attr(doc, first(doc, list, "ilvl"), "val"), 0))).join("") : ""
+  const lead = level > 0 ? `${repeat("#", level).join("")} ` : list >= 0 ? `${indent}- ` : ""
+  return `${lead}${runs(doc, p).trim()}`
+}
+
+function wordCell(w: Word, node: int): string {
+  const doc = w.doc
+  const span = numberOr(attr(doc, first(doc, node, "gridSpan"), "val"), 1)
+  const merge = first(doc, node, "vMerge")
+  let dimensions: string[] = []
+  if (span > 1) {
+    dimensions.push(`colspan ${span}`)
+  }
+  if (merge >= 0) {
+    dimensions.push(attr(doc, merge, "val") == "restart" ? "row merge start" : "row merge continuation")
+  }
+  return `${cell(wordWalk(w, node))}${dimensions.length > 0 ? ` [${dimensions.join("; ")}]` : ""}`
+}
+
+function wordWalk(w: Word, i: int): string {
+  const doc = w.doc
+  const node = doc.nodes[i]
+  if (node.name == "tbl") {
+    let rows: string[] = []
+    for (const row of named(doc, i, "tr")) {
+      let cells: string[] = []
+      for (const c of named(doc, row, "tc")) {
+        cells.push(wordCell(w, c))
+      }
+      rows.push(`| ${cells.join(" | ")} |`)
+    }
+    return rows.join("\n")
+  }
+  if (node.name == "p") {
+    return wordParagraph(w, i)
+  }
+  if (node.name == "footnote" || node.name == "endnote" || node.name == "comment") {
+    const id = node.attrs.get("id") ?? ""
+    const n = int(id.trim())
+    const kind = node.attrs.get("type") ?? ""
+    if ((n != null && n < 0) || kind == "separator" || kind == "continuationSeparator") {
+      return ""
+    }
+    let parts: string[] = []
+    for (const k of nodes(doc, i)) {
+      const part = wordWalk(w, k)
+      if (part != "") {
+        parts.push(part)
+      }
+    }
+    const body = parts.join("\n")
+    const author = node.attrs.get("author") ?? ""
+    return node.name == "comment" ? `[comment ${id}${author != "" ? `, ${author}` : ""}] ${body}` : `[^${id}]: ${body}`
+  }
+  let parts: string[] = []
+  for (const k of nodes(doc, i)) {
+    const part = wordWalk(w, k)
+    if (part != "") {
+      parts.push(part)
+    }
+  }
+  return parts.join("\n")
+}
+
+function officeWord(xml: string, styles: string): string {
+  const styleDoc = parse(styles)
+  let styleMap: Map<string, int> = new Map()
+  for (const s of all(styleDoc, 0, "style")) {
+    styleMap.set(styleDoc.nodes[s].attrs.get("styleId") ?? "undefined", s)
+  }
+  const w: Word = { doc: parse(xml), styles: styleDoc, styleMap }
+  return clean(wordWalk(w, 0))
+}
+
+function slidesWalk(doc: Doc, i: int): string {
+  const node = doc.nodes[i]
+  if (node.name == "sp") {
+    const kind = attr(doc, first(doc, i, "ph"), "type") ?? ""
+    const body = joined(doc, nodes(doc, i), slidesWalk, "\n", true)
+    return kind == "title" || kind == "ctrTitle" ? `### ${body}` : body
+  }
+  if (node.name == "tbl") {
+    let rows: string[] = []
+    for (const row of named(doc, i, "tr")) {
+      let cells: string[] = []
+      for (const c of named(doc, row, "tc")) {
+        cells.push(cell(slidesWalk(doc, c)))
+      }
+      rows.push(`| ${cells.join(" | ")} |`)
+    }
+    return rows.join("\n")
+  }
+  if (node.name == "p") {
+    const props = first(doc, i, "pPr")
+    const bullet = props >= 0 && (first(doc, props, "buChar") >= 0 || first(doc, props, "buAutoNum") >= 0)
+    return `${bullet ? `${repeat("  ", math.min(8, numberOr(attr(doc, props, "lvl"), 0))).join("")}- ` : ""}${runs(doc, i)}`
+  }
+  return joined(doc, nodes(doc, i), slidesWalk, "\n", true)
+}
+
+function officeSlides(xml: string): string {
+  return clean(slidesWalk(parse(xml), 0))
+}
+
+function odfInline(doc: Doc, i: int): string fails OfficeRefusal {
+  let out = ""
+  for (const k of doc.nodes[i].kids) {
+    const c = doc.nodes[k]
+    if (c.isText) {
+      out += c.text
+    } else if (c.name == "s") {
+      out += repeat(" ", math.min(1000, numberOr(c.attrs.get("c"), 1))).join("")
+    } else if (c.name == "tab") {
+      out += "\t"
+    } else if (c.name == "line-break") {
+      out += "\n"
+    } else if (c.name == "note" || c.name == "annotation") {
+      out += odfWalk(doc, k)
+    } else {
+      out += odfInline(doc, k)
+    }
+  }
+  return out
+}
+
+function odfWalk(doc: Doc, i: int): string fails OfficeRefusal {
+  const node = doc.nodes[i]
+  switch (node.name) {
+    case "h":
+      return `${repeat("#", math.max(1, math.min(6, numberOr(node.attrs.get("outline-level"), 1)))).join("")} ${odfInline(doc, i)}`
+    case "p":
+      return odfInline(doc, i)
+    case "list-item": {
+      let parts: string[] = []
+      for (const k of nodes(doc, i)) {
+        const part = odfWalk(doc, k)
+        if (part != "") {
+          parts.push(part)
+        }
+      }
+      return `- ${parts.join("\n  ")}`
+    }
+    case "note": {
+      const citation = first(doc, i, "note-citation")
+      const body = first(doc, i, "note-body")
+      return `[^${text(doc, citation >= 0 ? citation : i)}]: ${body >= 0 ? odfWalk(doc, body) : ""}`
+    }
+    case "annotation": {
+      const creator = first(doc, i, "creator")
+      let parts: string[] = []
+      for (const k of named(doc, i, "p")) {
+        parts.push(odfWalk(doc, k))
+      }
+      return `[comment${creator >= 0 ? `, ${text(doc, creator)}` : ""}] ${parts.join(" ")}`
+    }
+    case "table":
+      return `## ${node.attrs.get("name") ?? "Table"}\n${odfChildren(doc, i)}`
+    case "table-row": {
+      let cells: string[] = []
+      for (const c of nodes(doc, i)) {
+        const cn = doc.nodes[c]
+        if (cn.name != "table-cell" && cn.name != "covered-table-cell") {
+          continue
+        }
+        let inner: string[] = []
+        for (const k of nodes(doc, c)) {
+          inner.push(odfWalk(doc, k))
+        }
+        let value = clean(inner.join(" "))
+        for (const key of ["string-value", "value", "date-value", "boolean-value"]) {
+          if (value == "") {
+            value = cn.attrs.get(key) ?? ""
+          }
+        }
+        const formula = cn.attrs.get("formula") ?? ""
+        const rendered = `${cell(value)}${formula != "" ? ` [=${regex.replace(FORMULA_PREFIX, formula, "")}]` : ""}`
+        const count = numberOr(cn.attrs.get("number-columns-repeated"), 1)
+        if (count > 16384) {
+          fail OfficeRefusal { message: prompts.SPREADSHEET_TOO_WIDE }
+        }
+        for (let k = 0; k < count; k += 1) {
+          cells.push(rendered)
+        }
+      }
+      const row = cells.join("\t")
+      const count = numberOr(node.attrs.get("number-rows-repeated"), 1)
+      if (count > 1) {
+        return row.trim() != "" ? `${row}\n[row repeated ${count} times]` : ""
+      }
+      return row
+    }
+    case "page":
+      return `## Slide ${node.attrs.get("name") ?? ""}\n${odfChildren(doc, i)}`
+  }
+  return odfChildren(doc, i)
+}
+
+function odfChildren(doc: Doc, i: int): string fails OfficeRefusal {
+  let parts: string[] = []
+  for (const k of nodes(doc, i)) {
+    const part = odfWalk(doc, k)
+    if (part != "") {
+      parts.push(part)
+    }
+  }
+  return parts.join("\n")
+}
+
+type OfficeRefusal = { message: string }
+
+function officeOdf(xml: string): string fails OfficeRefusal {
+  return clean(odfWalk(parse(xml), 0))
+}
+
+function columnIndex(reference: string): int {
+  let n = 0
+  for (let k = 0; k < reference.length; k += 1) {
+    n = n * 26 + reference.charCodeAt(k) - 64
+  }
+  return n - 1
+}
+
+function officeSpreadsheet(xml: string, shared: string[]): string fails OfficeRefusal {
+  const doc = parse(xml)
+  let rows: string[] = []
+  for (const row of all(doc, 0, "row")) {
+    let cells: string[] = []
+    for (const c of named(doc, row, "c")) {
+      const r = doc.nodes[c].attrs.get("r") ?? ""
+      const m = regex.find(CELL_REFERENCE, r, 0)
+      const index = m != null ? columnIndex(regex.group(m, r, 1) ?? "") : cells.length
+      if (index > 16383) {
+        fail OfficeRefusal { message: prompts.SPREADSHEET_TOO_WIDE }
+      }
+      while (cells.length < index) {
+        cells.push("")
+      }
+      const v = first(doc, c, "v")
+      const raw = v >= 0 ? text(doc, v) : ""
+      const kind = doc.nodes[c].attrs.get("t") ?? ""
+      let value = raw
+      if (kind == "s") {
+        const n = int(raw.trim())
+        value = n != null && n >= 0 && n < shared.length ? shared[n] : raw
+      } else if (kind == "inlineStr") {
+        value = ""
+        for (const t of all(doc, c, "t")) {
+          value += text(doc, t)
+        }
+      }
+      const formula = first(doc, c, "f")
+      const rendered = `${cell(value)}${formula >= 0 ? ` [=${text(doc, formula)}]` : ""}`
+      if (index < cells.length) {
+        cells[index] = rendered
+      } else {
+        cells.push(rendered)
+      }
+    }
+    rows.push(cells.join("\t"))
+  }
+  let merges: string[] = []
+  for (const m of all(doc, 0, "mergeCell")) {
+    const ref = doc.nodes[m].attrs.get("ref") ?? ""
+    if (ref != "") {
+      merges.push(ref)
+    }
+  }
+  return rows.join("\n") + (merges.length > 0 ? `\n[Merged cells: ${merges.join(", ")}]` : "")
+}
+
+function officeRelationships(xml: string): Map<string, string> {
+  const doc = parse(xml)
+  let out: Map<string, string> = new Map()
+  for (const n of all(doc, 0, "Relationship")) {
+    out.set(doc.nodes[n].attrs.get("Id") ?? "", doc.nodes[n].attrs.get("Target") ?? "")
+  }
+  return out
+}
+
+function officeSheetNames(xml: string): SheetName[] {
+  const doc = parse(xml)
+  let out: SheetName[] = []
+  for (const s of all(doc, 0, "sheet")) {
+    out.push({ name: doc.nodes[s].attrs.get("name") ?? "", id: doc.nodes[s].attrs.get("id") ?? "" })
+  }
+  return out
+}
+
+function officeComments(xml: string): string {
+  const doc = parse(xml)
+  let out: string[] = []
+  for (const c of all(doc, 0, "cm")) {
+    const t = first(doc, c, "text")
+    const author = doc.nodes[c].attrs.get("authorId") ?? ""
+    out.push(`[comment ${doc.nodes[c].attrs.get("idx") ?? ""}${author != "" ? `, author ${author}` : ""}] ${text(doc, t >= 0 ? t : c)}`)
+  }
+  return out.join("\n")
+}
+
+function officeSlideIds(xml: string): string[] {
+  const doc = parse(xml)
+  let out: string[] = []
+  for (const s of all(doc, 0, "sldId")) {
+    out.push(doc.nodes[s].attrs.get("id") ?? "")
+  }
+  return out
+}

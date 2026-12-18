@@ -157,7 +157,7 @@ function mapGrepResultToBlock(output: Output): string {
   return text
 }
 
-function grepAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock fails tools.Refused {
+function grepAnswer(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
   const output = grepCall.grepCall(read(given), use.seat)
   return { kind: "result", id: use.id, text: tools.cut(mapGrepResultToBlock(output)), failed: false, toolUseResult: toolUseResultOf(output) }
 }

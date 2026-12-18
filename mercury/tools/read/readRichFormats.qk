@@ -1,0 +1,853 @@
+type RichRefusal = { message: string }
+
+type ArchiveEntryMeta = { name: string, uncompressedSize: int, compressedSize: int, isDirectory: bool, method: int, localHeaderOffset: int, data: string | null }
+
+type Special = { kind: "nested-archive" | "binary", ext: string }
+
+const DOCX_PART = regex.compile("^word\\/(?:document|styles|footnotes|endnotes|comments|header\\d*|footer\\d*)\\.xml$", "")
+const DOCX_HEADER = regex.compile("^word\\/header\\d*\\.xml$", "")
+const DOCX_FOOTER = regex.compile("^word\\/footer\\d*\\.xml$", "")
+const XLSX_SHEET = regex.compile("^xl\\/worksheets\\/[^/]+\\.xml$", "")
+const SHARED_STRING = regex.compile("<si\\b[^>]*>([\\s\\S]*?)<\\/si>", "")
+const SHARED_TEXT = regex.compile("<t(?:\\s[^>]*)?>([\\s\\S]*?)<\\/t>", "")
+const PPTX_PART = regex.compile("^ppt\\/(?:slides|notesSlides|comments)\\/(?:_rels\\/)?[^/]+\\.(?:xml|rels)$", "")
+const PPTX_SLIDE = regex.compile("^ppt\\/slides\\/slide\\d+\\.xml$", "")
+const XML_ENTITY = regex.compile("&(#x[0-9a-fA-F]+|#\\d+|lt|gt|amp|quot|apos|nbsp);", "")
+const HTML_DROPPED = regex.compile("<(?:script|style|head)\\b[^>]*>[\\s\\S]*?<\\/(?:script|style|head)>", "i")
+const HTML_BREAK = regex.compile("<br\\b[^>]*\\/?>", "i")
+const HTML_BLOCK_END = regex.compile("<\\/(?:p|div|h[1-6]|li|tr|blockquote|section|article)>", "i")
+const HTML_CELL_END = regex.compile("<\\/td>", "i")
+const HTML_TAG = regex.compile("<[^>]+>", "")
+const SPACE_BEFORE_NEWLINE = regex.compile("[ \\t]+\\n", "")
+const MANY_NEWLINES = regex.compile("\\n{3,}", "")
+const FULL_PATH = regex.compile("full-path=\"([^\"]+)\"", "")
+const OPF_ITEM = regex.compile("<item\\b([^>]+)>", "")
+const OPF_ID = regex.compile("\\bid=\"([^\"]+)\"", "")
+const OPF_HREF = regex.compile("\\bhref=\"([^\"]+)\"", "")
+const OPF_ITEMREF = regex.compile("<itemref\\b[^>]*\\bidref=\"([^\"]+)\"[^>]*>", "")
+const HTML_DOC = regex.compile("\\.(?:xhtml|html|htm)$", "i")
+const RTF_WORD = regex.compile("^([a-zA-Z]+)(-?\\d+)? ?", "")
+const OFFICE_MEDIA = regex.compile("^(?:word|xl|ppt)\\/media\\/", "")
+const OFFICE_IMAGE = regex.compile("\\.(?:png|jpe?g|gif|svg|webp|bmp|tiff?|emf|wmf)$", "i")
+const PAX_PATH = regex.compile("(?:^|\\n)\\d+ path=([^\\n]+)\\n", "")
+const RTF_SKIP = ["fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "fldinst", "themedata", "colorschememapping", "latentstyles", "datastore"]
+
+function u16(b: string, at: int): int {
+  return b.charCodeAt(at) | (b.charCodeAt(at + 1) << 8)
+}
+
+function u32(b: string, at: int): int {
+  return u16(b, at) | (u16(b, at + 2) << 16)
+}
+
+function findEocdOffset(buf: string): int {
+  const minOffset = math.max(0, buf.length - 65557)
+  for (let i = buf.length - 22; i >= minOffset; i -= 1) {
+    if (buf.charCodeAt(i) == 0x50 && buf.charCodeAt(i + 1) == 0x4b && buf.charCodeAt(i + 2) == 0x05 && buf.charCodeAt(i + 3) == 0x06) {
+      return i
+    }
+  }
+  return -1
+}
+
+function readZipEntries(buf: string, filePath: string): ArchiveEntryMeta[] fails RichRefusal {
+  const eocd = findEocdOffset(buf)
+  let entries: ArchiveEntryMeta[] = []
+  if (eocd != -1) {
+    const totalEntries = u16(buf, eocd + 10)
+    const cdSize = u32(buf, eocd + 12)
+    const cdOffset = u32(buf, eocd + 16)
+    const corrupt = prompts.zipCorrupt(filePath)
+    const end = cdOffset + cdSize
+    if (end > eocd || eocd + 22 + u16(buf, eocd + 20) > buf.length || u16(buf, eocd + 8) != totalEntries) {
+      fail RichRefusal { message: corrupt }
+    }
+    let pos = cdOffset
+    for (let i = 0; i < totalEntries; i += 1) {
+      if (pos + 46 > end || u32(buf, pos) != 0x02014b50) {
+        fail RichRefusal { message: corrupt }
+      }
+      const method = u16(buf, pos + 10)
+      const compressedSize = u32(buf, pos + 20)
+      const uncompressedSize = u32(buf, pos + 24)
+      const nameLen = u16(buf, pos + 28)
+      const extraLen = u16(buf, pos + 30)
+      const commentLen = u16(buf, pos + 32)
+      const localHeaderOffset = u32(buf, pos + 42)
+      const name = utf8.repair(buf.slice(pos + 46, pos + 46 + nameLen))
+      const length = 46 + nameLen + extraLen + commentLen
+      if (pos + length > end || localHeaderOffset + 30 > cdOffset) {
+        fail RichRefusal { message: corrupt }
+      }
+      entries.push({ name, uncompressedSize, compressedSize, isDirectory: name.endsWith("/"), method, localHeaderOffset, data: null })
+      pos += length
+    }
+    if (pos != end) {
+      fail RichRefusal { message: corrupt }
+    }
+    return entries
+  }
+  let pos = 0
+  while (pos + 30 <= buf.length && u32(buf, pos) == 0x04034b50) {
+    const method = u16(buf, pos + 8)
+    const compressedSize = u32(buf, pos + 18)
+    const uncompressedSize = u32(buf, pos + 22)
+    const nameLen = u16(buf, pos + 26)
+    const extraLen = u16(buf, pos + 28)
+    const name = utf8.repair(buf.slice(pos + 30, pos + 30 + nameLen))
+    entries.push({ name, uncompressedSize, compressedSize, isDirectory: name.endsWith("/"), method, localHeaderOffset: pos, data: null })
+    pos += 30 + nameLen + extraLen + compressedSize
+  }
+  if (entries.length == 0) {
+    fail RichRefusal { message: prompts.zipMissingDirectory(filePath) }
+  }
+  return entries
+}
+
+function entryTooLarge(name: string, size: int): string {
+  return prompts.archiveEntryTooLarge(name, textFormat.formatFileSize(size), textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES))
+}
+
+function extractZipEntryBuffer(buf: string, entry: ArchiveEntryMeta): string fails RichRefusal {
+  if (entry.uncompressedSize > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
+    fail RichRefusal { message: prompts.archiveEntryTooLargeUncompressed(entry.name, textFormat.formatFileSize(entry.uncompressedSize), textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES)) }
+  }
+  const pos = entry.localHeaderOffset
+  if (pos + 30 > buf.length || u32(buf, pos) != 0x04034b50) {
+    fail RichRefusal { message: prompts.zipBadLocalHeader(entry.name) }
+  }
+  const dataStart = pos + 30 + u16(buf, pos + 26) + u16(buf, pos + 28)
+  const dataEnd = dataStart + entry.compressedSize
+  if (dataEnd > buf.length) {
+    fail RichRefusal { message: prompts.zipTruncatedEntry(entry.name) }
+  }
+  const raw = buf.slice(dataStart, dataEnd)
+  if (entry.method == 0) {
+    if (raw.length > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
+      fail RichRefusal { message: entryTooLarge(entry.name, raw.length) }
+    }
+    if (raw.length != entry.uncompressedSize) {
+      fail RichRefusal { message: prompts.zipSizeMismatch(entry.name) }
+    }
+    return raw
+  }
+  if (entry.method == 8) {
+    const data = zlib.inflateRaw(raw) catch {
+      fail RichRefusal { message: prompts.zipBadDeflate(entry.name) }
+    }
+    if (data.length > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
+      fail RichRefusal { message: prompts.archiveEntryInflatedPast(entry.name, textFormat.formatFileSize(sqliteTargetPreview.RICH_ENTRY_MAX_BYTES)) }
+    }
+    if (data.length != entry.uncompressedSize) {
+      fail RichRefusal { message: prompts.zipSizeMismatch(entry.name) }
+    }
+    return data
+  }
+  fail RichRefusal { message: prompts.zipMethodUnsupported(entry.method, entry.name) }
+}
+
+function cString(buf: string, offset: int, length: int): string {
+  const sub = buf.slice(offset, math.min(offset + length, buf.length))
+  const nul = sub.indexOf("\u{0}")
+  return utf8.repair(nul == -1 ? sub : sub.slice(0, nul))
+}
+
+function octalText(buf: string, offset: int, length: int): string {
+  const raw = buf.slice(offset, offset + length)
+  const nul = raw.indexOf("\u{0}")
+  return (nul == -1 ? raw : raw.slice(0, nul)).trim()
+}
+
+function parseOctal(buf: string, offset: int, length: int): int {
+  const raw = octalText(buf, offset, length)
+  if (raw == "") {
+    return 0
+  }
+  let n = 0
+  for (let i = 0; i < raw.length; i += 1) {
+    const c = raw.charCodeAt(i)
+    if (c < 48 || c > 55) {
+      return i == 0 ? 0 : n
+    }
+    n = n * 8 + (c - 48)
+  }
+  return n
+}
+
+function verifyTarHeaderChecksum(header: string): bool {
+  const raw = octalText(header, 148, 8)
+  if (raw == "") {
+    return false
+  }
+  for (let i = 0; i < raw.length; i += 1) {
+    if (raw.charCodeAt(i) < 48 || raw.charCodeAt(i) > 55) {
+      return false
+    }
+  }
+  const expected = parseOctal(header, 148, 8)
+  let unsignedSum = 0
+  let signedSum = 0
+  for (let i = 0; i < 512; i += 1) {
+    const b = i >= 148 && i < 156 ? 32 : header.charCodeAt(i)
+    unsignedSum += b
+    signedSum += b > 127 ? b - 256 : b
+  }
+  return expected == unsignedSum || expected == signedSum
+}
+
+function trimSlashes(name: string): string {
+  let i = 0
+  while (i < name.length && name.charCodeAt(i) == 47) {
+    i += 1
+  }
+  return name.slice(i)
+}
+
+function readTarEntries(bytes: string, filePath: string, wantedSubtarget: string): ArchiveEntryMeta[] fails RichRefusal {
+  const normalizedWanted = trimSlashes(wantedSubtarget)
+  let entries: ArchiveEntryMeta[] = []
+  let pos = 0
+  let pendingLongName: string | null = null
+  while (pos < bytes.length) {
+    if (pos + 512 > bytes.length) {
+      fail RichRefusal { message: prompts.tarTruncatedHeader(pos, filePath) }
+    }
+    const header = bytes.slice(pos, pos + 512)
+    let allZero = true
+    for (let i = 0; i < 512; i += 1) {
+      if (header.charCodeAt(i) != 0) {
+        allZero = false
+        break
+      }
+    }
+    if (allZero) {
+      break
+    }
+    if (!verifyTarHeaderChecksum(header)) {
+      fail RichRefusal { message: prompts.tarBadChecksum(pos, filePath) }
+    }
+    const namePart = cString(header, 0, 100)
+    const size = parseOctal(header, 124, 12)
+    const typeFlag = header.charCodeAt(156)
+    const magic = cString(header, 257, 6)
+    const prefix = magic.startsWith("ustar") ? cString(header, 345, 155) : ""
+    const dataStart = pos + 512
+    const paddedSize = (size + 511) / 512 * 512
+    if (typeFlag == 0x4c) {
+      pendingLongName = cString(bytes, dataStart, math.min(size, 65536))
+      pos = dataStart + paddedSize
+      continue
+    }
+    if (typeFlag == 0x78 || typeFlag == 0x67) {
+      const pax = utf8.repair(bytes.slice(dataStart, dataStart + math.min(size, 65536)))
+      const m = regex.find(PAX_PATH, pax, 0)
+      if (m != null && typeFlag == 0x78) {
+        pendingLongName = regex.group(m, pax, 1)
+      }
+      pos = dataStart + paddedSize
+      continue
+    }
+    const fullName = pendingLongName ?? (prefix != "" ? `${prefix}/${namePart}` : namePart)
+    pendingLongName = null
+    const isDir = typeFlag == 0x35 || fullName.endsWith("/")
+    const matchesTarget = wantedSubtarget != "" && (fullName == wantedSubtarget || trimSlashes(fullName) == normalizedWanted)
+    let data: string | null = null
+    if (matchesTarget && !isDir) {
+      if (size > sqliteTargetPreview.RICH_ENTRY_MAX_BYTES) {
+        fail RichRefusal { message: entryTooLarge(fullName, size) }
+      }
+      if (dataStart + size > bytes.length) {
+        fail RichRefusal { message: prompts.tarTruncatedEntry(fullName, filePath) }
+      }
+      data = bytes.slice(dataStart, dataStart + size)
+    }
+    entries.push({ name: fullName, uncompressedSize: size, compressedSize: size, isDirectory: isDir, method: 0, localHeaderOffset: dataStart, data })
+    pos = dataStart + paddedSize
+  }
+  return entries
+}
+
+function isNestedArchiveOrBinaryEntry(entryName: string): Special | null {
+  const lower = entryName.toLowerCase()
+  if (lower.endsWith(".tar.gz")) {
+    return { kind: "nested-archive", ext: "tar.gz" }
+  }
+  const dot = lower.lastIndexOf(".")
+  if (dot == -1) {
+    return null
+  }
+  const ext = lower.slice(dot + 1)
+  if (["zip", "tar", "tgz"].includes(ext)) {
+    return { kind: "nested-archive", ext }
+  }
+  if (binaryExtensions.hasBinaryExtension(entryName)) {
+    return { kind: "binary", ext }
+  }
+  return null
+}
+
+function hasNonTextBytes(buf: string): bool {
+  const checkLen = math.min(buf.length, 4096)
+  for (let i = 0; i < checkLen; i += 1) {
+    if (buf.charCodeAt(i) == 0) {
+      return true
+    }
+  }
+  return false
+}
+
+function renderArchiveTarget(containerPath: string, ext: string, subtarget: string): richFormatLane.RichRender uses files fails RichRefusal {
+  try {
+    sqliteTargetPreview.statBoundedContainer(containerPath, sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES)
+  } catch (e: sqliteTargetPreview.ContainerRefusal) {
+    fail RichRefusal { message: e.message }
+  }
+  const isTgz = ext == "tar.gz" || ext == "tgz"
+  const isTar = ext == "tar" || isTgz
+  const raw = files.read(containerPath) catch {
+    fail RichRefusal { message: prompts.notRegularFileAt(containerPath) }
+  }
+  let zipBuf = ""
+  let entries: ArchiveEntryMeta[] = []
+  if (isTgz) {
+    const unpacked = zlib.gunzip(raw) catch {
+      fail RichRefusal { message: prompts.NOT_GZIP }
+    }
+    entries = readTarEntries(unpacked, containerPath, subtarget)
+  } else if (ext == "tar") {
+    entries = readTarEntries(raw, containerPath, subtarget)
+  } else {
+    zipBuf = raw
+    entries = readZipEntries(zipBuf, containerPath)
+  }
+  if (subtarget != "") {
+    const normalizedWanted = trimSlashes(subtarget)
+    let found = -1
+    for (let i = 0; i < entries.length && found == -1; i += 1) {
+      if (entries[i].name == subtarget) {
+        found = i
+      }
+    }
+    for (let i = 0; i < entries.length && found == -1; i += 1) {
+      if (trimSlashes(entries[i].name) == normalizedWanted) {
+        found = i
+      }
+    }
+    if (found == -1) {
+      let names: string[] = []
+      for (const e of entries.slice(0, 20)) {
+        names.push(e.name)
+      }
+      fail RichRefusal { message: prompts.archiveEntryNotFound(subtarget, containerPath, entries.length, names.join(", ")) }
+    }
+    const entry = entries[found]
+    if (entry.isDirectory) {
+      const under = normalizedWanted.endsWith("/") ? normalizedWanted : `${normalizedWanted}/`
+      let children: string[] = []
+      for (let i = 0; i < entries.length; i += 1) {
+        if (i != found && trimSlashes(entries[i].name).startsWith(under)) {
+          children.push(`${entries[i].name}\t(${entries[i].uncompressedSize} B)`)
+        }
+      }
+      return { text: [prompts.archiveDirectoryHead(ext, entry.name, children.length)].concat(children).join("\n"), ownBytes: false }
+    }
+    const special = isNestedArchiveOrBinaryEntry(entry.name)
+    if (special != null) {
+      return { text: prompts.archiveSpecialEntry(ext, entry.name, special.kind == "nested-archive" ? prompts.nestedArchiveWords(special.ext) : prompts.binaryFileWords(special.ext), entry.uncompressedSize), ownBytes: false }
+    }
+    const data = isTar ? entry.data ?? "" : extractZipEntryBuffer(zipBuf, entry)
+    if (hasNonTextBytes(data)) {
+      return { text: prompts.archiveBinaryEntry(ext, entry.name, data.length), ownBytes: false }
+    }
+    return { text: utf8.repair(data), ownBytes: true }
+  }
+  let lines = [prompts.archiveListingHead(ext, entries.length, containerPath)]
+  for (const e of entries) {
+    lines.push(e.isDirectory ? `${e.name}\t(dir)` : `${e.name}\t(${e.uncompressedSize} B)`)
+  }
+  return { text: lines.join("\n"), ownBytes: false }
+}
+
+function decodeXmlEntities(text: string): string {
+  let out = ""
+  let at = 0
+  for (const m of regex.all(XML_ENTITY, text)) {
+    out += text.slice(at, m.start)
+    const entity = regex.group(m, text, 1) ?? ""
+    const full = text.slice(m.start, m.end)
+    switch (entity) {
+      case "lt":
+        out += "<"
+      case "gt":
+        out += ">"
+      case "amp":
+        out += "&"
+      case "quot":
+        out += "\""
+      case "apos":
+        out += "'"
+      case "nbsp":
+        out += " "
+      default: {
+        const code = entity.startsWith("#x") ? int(entity.slice(2), 16) ?? 0 : int(entity.slice(1)) ?? 0
+        out += code > 0 && code <= 1114111 ? String.fromCodePoint(code) : full
+      }
+    }
+    at = m.end
+  }
+  return out + text.slice(at)
+}
+
+function readSelectedZipEntries(buf: string, filePath: string, wanted: regex.Regex | null, names: string[]): Map<string, string> fails RichRefusal {
+  let map: Map<string, string> = new Map()
+  let total = 0
+  for (const entry of readZipEntries(buf, filePath)) {
+    if (entry.isDirectory) {
+      continue
+    }
+    const hit = names.includes(entry.name) || (wanted != null && regex.test(wanted, entry.name))
+    if (!hit) {
+      continue
+    }
+    const data = extractZipEntryBuffer(buf, entry)
+    total += data.length
+    if (total > sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES) {
+      fail RichRefusal { message: prompts.documentOverLimit(filePath) }
+    }
+    map.set(entry.name, data)
+  }
+  return map
+}
+
+function text(map: Map<string, string>, key: string): string {
+  return utf8.repair(map.get(key) ?? "")
+}
+
+function numericCompare(a: string, b: string): int {
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    const ca = a.charCodeAt(i)
+    const cb = b.charCodeAt(j)
+    const da = ca >= 48 && ca <= 57
+    const db = cb >= 48 && cb <= 57
+    if (da && db) {
+      let ei = i
+      while (ei < a.length && a.charCodeAt(ei) >= 48 && a.charCodeAt(ei) <= 57) {
+        ei += 1
+      }
+      let ej = j
+      while (ej < b.length && b.charCodeAt(ej) >= 48 && b.charCodeAt(ej) <= 57) {
+        ej += 1
+      }
+      const na = int(a.slice(i, ei)) ?? 0
+      const nb = int(b.slice(j, ej)) ?? 0
+      if (na != nb) {
+        return na - nb
+      }
+      i = ei
+      j = ej
+      continue
+    }
+    if (ca != cb) {
+      return ca - cb
+    }
+    i += 1
+    j += 1
+  }
+  return (a.length - i) - (b.length - j)
+}
+
+function sortedKeys(map: Map<string, string>, pattern: regex.Regex, numeric: bool): string[] {
+  let keys: string[] = []
+  for (const k of map.keys()) {
+    if (regex.test(pattern, k)) {
+      keys.push(k)
+    }
+  }
+  return numeric ? keys.sorted(numericCompare) : keys.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0)
+}
+
+function extractDocxText(buf: string, filePath: string): string fails RichRefusal {
+  const entries = readSelectedZipEntries(buf, filePath, DOCX_PART, [])
+  const order = sortedKeys(entries, DOCX_HEADER, false).concat(["word/document.xml", "word/footnotes.xml", "word/endnotes.xml", "word/comments.xml"]).concat(sortedKeys(entries, DOCX_FOOTER, false))
+  const styles = text(entries, "word/styles.xml")
+  let parts: string[] = []
+  for (const key of order) {
+    if (entries.has(key)) {
+      const part = officeText.officeWord(text(entries, key), styles)
+      if (part != "") {
+        parts.push(part)
+      }
+    }
+  }
+  return parts.join("\n\n")
+}
+
+function officeTarget(base: string, target: string): string {
+  return paths.normalize("posix", target.startsWith("/") ? target.slice(1) : paths.join("posix", base, target))
+}
+
+function extractXlsxText(buf: string, filePath: string): string fails RichRefusal {
+  const entries = readSelectedZipEntries(buf, filePath, XLSX_SHEET, ["xl/sharedStrings.xml", "xl/workbook.xml", "xl/_rels/workbook.xml.rels"])
+  const sharedXml = text(entries, "xl/sharedStrings.xml")
+  let sharedStrings: string[] = []
+  for (const si of regex.all(SHARED_STRING, sharedXml)) {
+    const inner = regex.group(si, sharedXml, 1) ?? ""
+    let joined = ""
+    for (const t of regex.all(SHARED_TEXT, inner)) {
+      joined += decodeXmlEntities(regex.group(t, inner, 1) ?? "")
+    }
+    sharedStrings.push(joined)
+  }
+  const names = officeText.officeSheetNames(text(entries, "xl/workbook.xml"))
+  const rels = officeText.officeRelationships(text(entries, "xl/_rels/workbook.xml.rels"))
+  const keys = sortedKeys(entries, XLSX_SHEET, true)
+  let parts: string[] = []
+  if (names.length > 0) {
+    for (let i = 0; i < names.length; i += 1) {
+      const target = rels.get(names[i].id)
+      const key = target != null ? officeTarget("xl", target) : i < keys.length ? keys[i] : ""
+      if (key != "" && entries.has(key)) {
+        parts.push(`## ${names[i].name}\n${officeSheet(text(entries, key), sharedStrings)}`)
+      }
+    }
+  } else {
+    for (let i = 0; i < keys.length; i += 1) {
+      parts.push(`## Sheet${i + 1}\n${officeSheet(text(entries, keys[i]), sharedStrings)}`)
+    }
+  }
+  return parts.join("\n\n")
+}
+
+function officeSheet(xml: string, shared: string[]): string fails RichRefusal {
+  try {
+    return officeText.officeSpreadsheet(xml, shared)
+  } catch (e: officeText.OfficeRefusal) {
+    fail RichRefusal { message: e.message }
+  }
+}
+
+function extractPptxText(buf: string, filePath: string): string fails RichRefusal {
+  const entries = readSelectedZipEntries(buf, filePath, PPTX_PART, ["ppt/presentation.xml", "ppt/_rels/presentation.xml.rels"])
+  const presentationRels = officeText.officeRelationships(text(entries, "ppt/_rels/presentation.xml.rels"))
+  const ids = officeText.officeSlideIds(text(entries, "ppt/presentation.xml"))
+  let keys: string[] = []
+  if (ids.length > 0) {
+    for (const id of ids) {
+      const key = officeTarget("ppt", presentationRels.get(id) ?? "")
+      if (entries.has(key)) {
+        keys.push(key)
+      }
+    }
+  } else {
+    keys = sortedKeys(entries, PPTX_SLIDE, true)
+  }
+  let slides: string[] = []
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]
+    const rels = officeText.officeRelationships(text(entries, `ppt/slides/_rels/${paths.basename("posix", key)}.rels`))
+    let parts = [`## Slide ${i + 1}`, officeText.officeSlides(text(entries, key))]
+    for (const target of rels.values()) {
+      const path = officeTarget("ppt/slides", target)
+      const content = text(entries, path)
+      if (content == "") {
+        continue
+      }
+      if (path.startsWith("ppt/notesSlides/")) {
+        parts.push(`### Notes\n${officeText.officeSlides(content)}`)
+      }
+      if (path.startsWith("ppt/comments/")) {
+        parts.push(`### Comments\n${officeText.officeComments(content)}`)
+      }
+    }
+    let kept: string[] = []
+    for (const part of parts) {
+      if (part != "") {
+        kept.push(part)
+      }
+    }
+    slides.push(kept.join("\n"))
+  }
+  return slides.join("\n\n")
+}
+
+function extractOdfText(buf: string, filePath: string): string fails RichRefusal {
+  const entries = readSelectedZipEntries(buf, filePath, null, ["content.xml"])
+  if (!entries.has("content.xml")) {
+    return ""
+  }
+  try {
+    return officeText.officeOdf(text(entries, "content.xml"))
+  } catch (e: officeText.OfficeRefusal) {
+    fail RichRefusal { message: e.message }
+  }
+}
+
+function tidy(text: string): string {
+  return regex.replace(MANY_NEWLINES, regex.replace(SPACE_BEFORE_NEWLINE, text, "\n"), "\n\n").trim()
+}
+
+function stripHtmlToText(html: string): string {
+  let cleaned = regex.replace(HTML_DROPPED, html, "")
+  cleaned = regex.replace(HTML_BREAK, cleaned, "\n")
+  cleaned = regex.replace(HTML_BLOCK_END, cleaned, "\n")
+  cleaned = regex.replace(HTML_CELL_END, cleaned, "\t")
+  cleaned = regex.replace(HTML_TAG, cleaned, "")
+  return tidy(decodeXmlEntities(cleaned))
+}
+
+function extractEpubText(buf: string, filePath: string): string fails RichRefusal {
+  let byName: Map<string, ArchiveEntryMeta> = new Map()
+  for (const e of readZipEntries(buf, filePath)) {
+    if (!e.isDirectory) {
+      byName.set(e.name, e)
+    }
+  }
+  const container = byName.get("META-INF/container.xml")
+  if (container == null) {
+    fail RichRefusal { message: prompts.epubNoContainer(filePath) }
+  }
+  const containerXml = utf8.repair(extractZipEntryBuffer(buf, container))
+  const fullPath = regex.find(FULL_PATH, containerXml, 0)
+  const opfPath = fullPath == null ? "" : regex.group(fullPath, containerXml, 1) ?? ""
+  const opf = byName.get(opfPath)
+  if (opfPath == "" || opf == null) {
+    fail RichRefusal { message: prompts.epubNoPackage(filePath) }
+  }
+  let orderedDocs: string[] = []
+  const opfDir = opfPath.includes("/") ? opfPath.slice(0, opfPath.lastIndexOf("/") + 1) : ""
+  const opfXml = utf8.repair(extractZipEntryBuffer(buf, opf))
+  let manifest: Map<string, string> = new Map()
+  for (const im of regex.all(OPF_ITEM, opfXml)) {
+    const attrs = regex.group(im, opfXml, 1) ?? ""
+    const id = regex.find(OPF_ID, attrs, 0)
+    const href = regex.find(OPF_HREF, attrs, 0)
+    if (id != null && href != null) {
+      manifest.set(regex.group(id, attrs, 1) ?? "", `${opfDir}${regex.group(href, attrs, 1) ?? ""}`)
+    }
+  }
+  for (const irm of regex.all(OPF_ITEMREF, opfXml)) {
+    const p = manifest.get(regex.group(irm, opfXml, 1) ?? "")
+    if (p != null && byName.has(p)) {
+      orderedDocs.push(p)
+    }
+  }
+  if (orderedDocs.length == 0) {
+    for (const k of byName.keys()) {
+      if (regex.test(HTML_DOC, k)) {
+        orderedDocs.push(k)
+      }
+    }
+    orderedDocs = orderedDocs.sorted((a, b) => a < b ? -1 : a > b ? 1 : 0)
+  }
+  let parts: string[] = []
+  let total = 0
+  for (const docKey of orderedDocs.slice(0, 200)) {
+    const meta = byName.get(docKey)
+    if (meta == null) {
+      continue
+    }
+    const raw = extractZipEntryBuffer(buf, meta)
+    total += raw.length
+    if (total > sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES) {
+      fail RichRefusal { message: prompts.epubOverLimit(filePath) }
+    }
+    const body = stripHtmlToText(utf8.repair(raw))
+    if (body != "") {
+      parts.push(body)
+    }
+  }
+  if (orderedDocs.length > 200) {
+    parts.push(prompts.epubSectionsShown(orderedDocs.length))
+  }
+  return parts.join("\n\n")
+}
+
+function hexByte(text: string): int {
+  if (text.length != 2) {
+    return -1
+  }
+  return int(text, 16) ?? -1
+}
+
+function extractRtfText(rtf: string, filePath: string): string fails RichRefusal {
+  let out = ""
+  let stack: bool[] = []
+  let skip = false
+  let i = 0
+  const len = rtf.length
+  while (i < len) {
+    const ch = rtf[i]
+    if (ch == "{") {
+      stack.push(skip)
+      i += 1
+      if (i + 1 < len && rtf[i] == "\\" && rtf[i + 1] == "*") {
+        skip = true
+        i += 2
+      }
+      continue
+    }
+    if (ch == "}") {
+      if (stack.length == 0) {
+        fail RichRefusal { message: prompts.rtfUnbalanced(filePath) }
+      }
+      skip = stack.pop() ?? false
+      i += 1
+      continue
+    }
+    if (ch == "\r" || ch == "\n") {
+      i += 1
+      continue
+    }
+    if (ch == "\\") {
+      i += 1
+      if (i >= len) {
+        break
+      }
+      const next = rtf[i]
+      if (next == "\\" || next == "{" || next == "}") {
+        if (!skip) {
+          out += next
+        }
+        i += 1
+        continue
+      }
+      if (next == "~") {
+        if (!skip) {
+          out += " "
+        }
+        i += 1
+        continue
+      }
+      if (next == "-") {
+        i += 1
+        continue
+      }
+      if (next == "_") {
+        if (!skip) {
+          out += "-"
+        }
+        i += 1
+        continue
+      }
+      if (next == "'") {
+        const code = hexByte(rtf.slice(i + 1, i + 3))
+        if (code >= 0 && !skip) {
+          out += String.fromCodePoint(code)
+        }
+        i += 3
+        continue
+      }
+      if (next == "\r" || next == "\n") {
+        if (!skip) {
+          out += "\n"
+        }
+        i += 1
+        continue
+      }
+      const wordMatch = regex.find(RTF_WORD, rtf.slice(i, math.min(len, i + 64)), 0)
+      if (wordMatch != null) {
+        const piece = rtf.slice(i, math.min(len, i + 64))
+        const word = (regex.group(wordMatch, piece, 1) ?? "").toLowerCase()
+        const param = regex.group(wordMatch, piece, 2)
+        i += wordMatch.end
+        if (word == "bin" && param != null) {
+          const count = int(param) ?? 0
+          if (count < 0 || i + count > len) {
+            fail RichRefusal { message: prompts.rtfTruncatedBinary(filePath) }
+          }
+          i += count
+          continue
+        }
+        if (RTF_SKIP.includes(word)) {
+          skip = true
+          continue
+        }
+        if (!skip) {
+          switch (word) {
+            case "par", "line", "row", "sect", "page":
+              out += "\n"
+            case "tab", "cell":
+              out += "\t"
+            case "emdash":
+              out += "\u{2014}"
+            case "endash":
+              out += "\u{2013}"
+            case "lquote":
+              out += "\u{2018}"
+            case "rquote":
+              out += "\u{2019}"
+            case "ldblquote":
+              out += "\u{201c}"
+            case "rdblquote":
+              out += "\u{201d}"
+            case "bullet":
+              out += "\u{2022}"
+            case "u": {
+              if (param != null) {
+                let code = int(param) ?? 0
+                if (code < 0) {
+                  code += 65536
+                }
+                if (code > 0 && code <= 1114111) {
+                  out += String.fromCodePoint(code)
+                }
+                if (i < len && rtf[i] == "?") {
+                  i += 1
+                }
+              }
+            }
+          }
+        }
+        continue
+      }
+      i += 1
+      continue
+    }
+    if (!skip) {
+      out += String.fromCodePoint(rtf.charCodeAt(i))
+    }
+    i += 1
+  }
+  if (stack.length > 0) {
+    fail RichRefusal { message: prompts.rtfUnbalanced(filePath) }
+  }
+  return tidy(out)
+}
+
+function renderDocumentBytes(buf: string, ext: string, filePath: string): string fails RichRefusal {
+  if (buf.length > sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES) {
+    fail RichRefusal { message: prompts.containerTooLarge(textFormat.formatFileSize(buf.length), textFormat.formatFileSize(sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES), filePath) }
+  }
+  if (ext != "rtf" && findEocdOffset(buf) == -1) {
+    fail RichRefusal { message: prompts.zipTruncatedDirectory(filePath) }
+  }
+  let body = ""
+  switch (ext) {
+    case "docx":
+      body = extractDocxText(buf, filePath)
+    case "xlsx":
+      body = extractXlsxText(buf, filePath)
+    case "pptx":
+      body = extractPptxText(buf, filePath)
+    case "odt", "ods", "odp":
+      body = extractOdfText(buf, filePath)
+    case "epub":
+      body = extractEpubText(buf, filePath)
+    case "rtf":
+      body = extractRtfText(buf, filePath)
+  }
+  if (ext == "docx" || ext == "xlsx" || ext == "pptx") {
+    let images: string[] = []
+    for (const entry of readZipEntries(buf, filePath)) {
+      if (!entry.isDirectory && regex.test(OFFICE_MEDIA, entry.name) && regex.test(OFFICE_IMAGE, entry.name)) {
+        images.push(`[Image: ${entry.name.split("\r").join(" ").split("\n").join(" ").split("\t").join(" ")}]`)
+      }
+    }
+    if (images.length > 0) {
+      body += `\n\n${images.join("\n")}`
+    }
+  }
+  return `(document: ${ext})\n${body}`.trimEnd()
+}

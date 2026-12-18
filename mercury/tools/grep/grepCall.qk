@@ -409,7 +409,7 @@ function validateGrepInput(input: GrepTool.Input, seat: string): string uses fil
   return expanded
 }
 
-function grepCall(input: GrepTool.Input, seat: string): GrepTool.Output uses files, shell, clock fails tools.Refused {
+function grepCall(input: GrepTool.Input, seat: string): GrepTool.Output uses files, shell, clock, random fails tools.Refused {
   const searchRoot = validateGrepInput(input, seat)
   tools.searchable(searchRoot, seat)
   const base = filesCwd.getCwd(seat)

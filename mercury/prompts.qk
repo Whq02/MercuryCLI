@@ -2903,3 +2903,37 @@ const WEBSEARCH_DESCRIPTION = "Searches the web on any model and returns JSON hi
 const WEBSEARCH_SCHEMA = "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"minLength\":2,\"description\":\"Search words. Error messages route to Stack Exchange; npm/PyPI/crates + package to that registry; GitHub to public code; news to Hacker News; concepts to Wikipedia; else general search.\"},\"allowed_domains\":{\"description\":\"Restrict results to these domains\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"blocked_domains\":{\"description\":\"Exclude these domains\",\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"query\"],\"additionalProperties\":false}"
 const PROVIDERSEARCH_DESCRIPTION = "Searches through the session provider's own search, on this session's provider account, with no other source tried, returning JSON hits {title, url, snippet, source_type: provider} with notes (≤~2,000 tokens at chars/4; withheld hits counted; provider answer attached as a labelled unverified note). Hits are unverified.\n\nEnd answers with \"Sources:\" linking relevant hits as [Title](URL)."
 const PROVIDERSEARCH_SCHEMA = "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"minLength\":2,\"description\":\"Search words\"},\"allowed_domains\":{\"description\":\"Restrict results to these domains\",\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"blocked_domains\":{\"description\":\"Exclude these domains\",\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"query\"],\"additionalProperties\":false}"
+const SPREADSHEET_TOO_WIDE = "The spreadsheet row exceeds 16384 columns."
+function notRegularFileAt(path: string): string { return `Not a regular file: ${path}` }
+function containerTooLarge(size: string, most: string, path: string): string { return `Container file (${size}) exceeds the maximum allowed container size (${most}): ${path}` }
+function zipCorrupt(path: string): string { return `${path}: corrupt ZIP central directory.` }
+function zipMissingDirectory(path: string): string { return `Invalid or corrupt zip archive (missing central directory and local file headers): ${path}` }
+function archiveEntryTooLargeUncompressed(name: string, size: string, most: string): string { return `Archive entry "${name}" (${size} uncompressed) exceeds the maximum allowed entry size (${most}).` }
+function archiveEntryTooLarge(name: string, size: string, most: string): string { return `Archive entry "${name}" (${size}) exceeds the maximum allowed entry size (${most}).` }
+function zipBadLocalHeader(name: string): string { return `Invalid local file header for zip entry "${name}".` }
+function zipTruncatedEntry(name: string): string { return `Truncated zip entry "${name}".` }
+function zipSizeMismatch(name: string): string { return `Corrupt zip entry "${name}": uncompressed size does not match.` }
+function zipBadDeflate(name: string): string { return `Corrupt zip entry "${name}": invalid deflate data.` }
+function archiveEntryInflatedPast(name: string, most: string): string { return `Archive entry "${name}" inflated past the maximum allowed entry size (${most}).` }
+function zipMethodUnsupported(method: int, name: string): string { return `Unsupported zip compression method ${method} for entry "${name}".` }
+function tarTruncatedHeader(at: int, path: string): string { return `Not a valid tar archive (truncated header at byte offset ${at}): ${path}` }
+function tarBadChecksum(at: int, path: string): string { return `Not a tar archive (header checksum failed at byte offset ${at}): ${path}` }
+function tarTruncatedEntry(name: string, path: string): string { return `Truncated tar entry "${name}" in ${path}.` }
+const NOT_GZIP = "incorrect header check"
+function archiveEntryNotFound(entry: string, path: string, count: int, names: string): string { return `Archive entry "${entry}" not found in ${path}. Available entries (${count}): ${names}` }
+function archiveDirectoryHead(ext: string, name: string, count: int): string { return `(archive: ${ext} \u{b7} entry: ${name} \u{b7} directory \u{b7} ${count} children)` }
+function nestedArchiveWords(ext: string): string { return `nested archive (.${ext})` }
+function binaryFileWords(ext: string): string { return `binary file (.${ext})` }
+function archiveSpecialEntry(ext: string, name: string, kind: string, size: int): string { return `(archive: ${ext} \u{b7} entry: ${name} \u{b7} ${kind} \u{b7} ${size} B \u{2014} binary/nested archive entry is not decoded as text)` }
+function archiveBinaryEntry(ext: string, name: string, size: int): string { return `(archive: ${ext} \u{b7} entry: ${name} \u{b7} binary entry \u{b7} ${size} B \u{2014} binary content is not decoded as text)` }
+function archiveListingHead(ext: string, count: int, path: string): string { return `(archive: ${ext} \u{b7} entries: ${count} \u{b7} pass file_path "${path}:<entry>" to read one entry)` }
+function documentOverLimit(path: string): string { return `${path}: document contents exceed the 16 MiB extraction limit. Split the document and read one part at a time.` }
+function epubNoContainer(path: string): string { return `${path}: EPUB is missing META-INF/container.xml.` }
+function epubNoPackage(path: string): string { return `${path}: EPUB container.xml names no readable package.` }
+function epubOverLimit(path: string): string { return `${path}: EPUB contents exceed the 16 MiB extraction limit. Split the book and read one part at a time.` }
+function epubSectionsShown(count: int): string { return `[Showing 200 of ${count} EPUB sections. Split the book to read the remaining sections.]` }
+function rtfUnbalanced(path: string): string { return `${path}: RTF has unbalanced groups.` }
+function rtfTruncatedBinary(path: string): string { return `${path}: truncated RTF binary data.` }
+function zipTruncatedDirectory(path: string): string { return `${path}: truncated ZIP; central directory is missing.` }
+function documentNotRegular(path: string): string { return `${path}: not a regular file.` }
+function documentOverContainerLimit(path: string): string { return `${path}: document exceeds the 16 MiB container limit. Split the document and read one part at a time.` }

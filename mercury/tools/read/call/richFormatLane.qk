@@ -92,3 +92,23 @@ function readRichFormatLane(resolvedContainerPath: string, subtarget: string, in
   }
   return { type: "text", file, shown: { ...readSchema.plain(), lineAnchors: anchored && range.content.length > 0 } }
 }
+
+function renderTarget(resolvedContainerPath: string, rich: sqliteTargetPreview.ParsedRichTarget): RichRender uses files, shell, random fails textLane.Failed {
+  if (rich.kind == "archive") {
+    try {
+      return readRichFormats.renderArchiveTarget(resolvedContainerPath, rich.ext, rich.subtarget)
+    } catch (e: readRichFormats.RichRefusal) {
+      fail textLane.Failed { message: e.message }
+    }
+  }
+  if (rich.kind == "sqlite") {
+    fail textLane.Failed { message: prompts.notBuiltYet("reading a SQLite database (tools/read/sqliteQueryProcess, a SQLite engine)") }
+  }
+  try {
+    return { text: documentText.extractDocumentText(resolvedContainerPath), ownBytes: false }
+  } catch (e: documentText.DocumentRefusal) {
+    fail textLane.Failed { message: e.message }
+  } catch (e: documentText.NotYet) {
+    fail textLane.Failed { message: prompts.notBuiltYet(e.asked) }
+  }
+}

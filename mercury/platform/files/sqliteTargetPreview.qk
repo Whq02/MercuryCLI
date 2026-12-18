@@ -1,0 +1,71 @@
+const RICH_CONTAINER_MAX_BYTES = 16777216
+const RICH_ENTRY_MAX_BYTES = 4194304
+
+const CONTAINER_SUBTARGET = regex.compile("^(.+?\\.(?:tar\\.gz|zip|tar|tgz|sqlite3|sqlite|db))(?:::|!\\/|!|:)([\\s\\S]+)$", "i")
+
+type RichFormatKind = "archive" | "sqlite" | "document"
+
+type ParsedRichTarget = { kind: RichFormatKind, containerPath: string, ext: string, subtarget: string }
+
+type Classified = { kind: RichFormatKind, ext: string }
+
+type ContainerRefusal = { message: string }
+
+function lowerName(filePath: string): string {
+  const parts = filePath.split("\\").join("/").split("/")
+  return parts[parts.length - 1].toLowerCase()
+}
+
+function classifyRichFormatExtension(filePath: string): Classified | null {
+  const name = lowerName(filePath)
+  if (name.endsWith(".tar.gz")) {
+    return { kind: "archive", ext: "tar.gz" }
+  }
+  const dot = name.lastIndexOf(".")
+  if (dot == -1) {
+    return null
+  }
+  const ext = name.slice(dot + 1)
+  if (["zip", "tar", "tgz"].includes(ext)) {
+    return { kind: "archive", ext }
+  }
+  if (["sqlite", "sqlite3", "db"].includes(ext)) {
+    return { kind: "sqlite", ext }
+  }
+  if (["docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "rtf"].includes(ext)) {
+    return { kind: "document", ext }
+  }
+  return null
+}
+
+function parseRichFormatTarget(filePath: string): ParsedRichTarget | null {
+  const m = regex.find(CONTAINER_SUBTARGET, filePath, 0)
+  if (m != null) {
+    const containerPath = regex.group(m, filePath, 1) ?? ""
+    const subtarget = (regex.group(m, filePath, 2) ?? "").trim()
+    if (subtarget != "") {
+      const container = classifyRichFormatExtension(containerPath)
+      if (container != null && (container.kind == "archive" || container.kind == "sqlite")) {
+        return { kind: container.kind, containerPath, ext: container.ext, subtarget }
+      }
+    }
+  }
+  const direct = classifyRichFormatExtension(filePath)
+  if (direct != null) {
+    return { kind: direct.kind, containerPath: filePath, ext: direct.ext, subtarget: "" }
+  }
+  return null
+}
+
+function statBoundedContainer(filePath: string, maximum: int): int uses files fails ContainerRefusal {
+  const st = files.stat(filePath) catch {
+    fail ContainerRefusal { message: prompts.notRegularFileAt(filePath) }
+  }
+  if (st.kind != "file") {
+    fail ContainerRefusal { message: prompts.notRegularFileAt(filePath) }
+  }
+  if (st.size > maximum) {
+    fail ContainerRefusal { message: prompts.containerTooLarge(textFormat.formatFileSize(st.size), textFormat.formatFileSize(maximum), filePath) }
+  }
+  return st.size
+}

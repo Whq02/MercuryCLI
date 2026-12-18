@@ -11,6 +11,57 @@ function isSearchableDocument(path: string): bool {
   return SEARCHABLE_DOCUMENT_EXTENSIONS.includes(path.slice(dot + 1).toLowerCase())
 }
 
-function extractDocumentText(path: string): string fails NotYet {
-  fail NotYet { asked: `the text of the document ${path}` }
+type DocumentRefusal = { message: string }
+
+function extensionOf(path: string): string {
+  const dot = path.lastIndexOf(".")
+  const slash = math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+  return dot <= slash + 1 ? "" : path.slice(dot + 1).toLowerCase()
+}
+
+function extractDocumentText(path: string): string uses files, shell, random fails NotYet | DocumentRefusal {
+  const ext = extensionOf(path)
+  if (ext == "pdf") {
+    fail NotYet { asked: `the text of the PDF ${path} (tools/kit/pdfText)` }
+  }
+  const info = files.stat(path) catch {
+    fail DocumentRefusal { message: prompts.documentNotRegular(path) }
+  }
+  if (info.kind != "file") {
+    fail DocumentRefusal { message: prompts.documentNotRegular(path) }
+  }
+  if (info.size > sqliteTargetPreview.RICH_CONTAINER_MAX_BYTES) {
+    fail DocumentRefusal { message: prompts.documentOverContainerLimit(path) }
+  }
+  const bytes = files.read(path) catch {
+    fail DocumentRefusal { message: prompts.documentNotRegular(path) }
+  }
+  const dir = toolResultStorage.getToolResultsDir()
+  const cached = dir == null ? "" : paths.join(filesPath.style(), dir, `document-text-v4-${hash.sha256Hex(`${bytes}${ext}`)}.txt`)
+  if (cached != "") {
+    try {
+      return files.read(cached)
+    } catch (e: files.NotFound | files.Denied) {
+    }
+  }
+  let text = ""
+  try {
+    text = readRichFormats.renderDocumentBytes(bytes, ext, path)
+  } catch (e: readRichFormats.RichRefusal) {
+    fail DocumentRefusal { message: e.message }
+  }
+  if (cached != "") {
+    toolResultStorage.ensureToolResultsDir()
+    const stage = `${cached}.${oauthLifecycle.uuid(random.bytes(16))}`
+    files.write(stage, text) catch {
+      return text
+    }
+    files.chmod(stage, 0o600) catch {
+      return text
+    }
+    files.rename(stage, cached) catch {
+      return text
+    }
+  }
+  return text
 }
