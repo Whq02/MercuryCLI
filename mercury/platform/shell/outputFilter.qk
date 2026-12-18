@@ -1,0 +1,142 @@
+const SHELL_OUTPUT_FILTER_SETTING = "shell.filterOutput"
+
+const REPEAT_RUN_FLOOR = 3
+
+const PROGRESS_LINE = regex.compile("\\b\\d{1,3}(?:\\.\\d+)?%|\\[[=#>\\-. ]{4,}\\]|[\u{2501}\u{2588}\u{2593}\u{2592}\u{2591}]{4,}|\\bETA\\b|[\u{280b}\u{2819}\u{2839}\u{2838}\u{283c}\u{2834}\u{2826}\u{2827}\u{2807}\u{280f}]|\\|[/\\-\\\\|]\\s*$", "u")
+
+const KEEP_LINE = regex.compile("\\b(?:ERR!|ERROR|error|Error|fatal|FATAL|Traceback|failed|FAILED|exception|Exception|panic)\\b|^Exited with code", "")
+
+const NOISE_LINES = [
+  regex.compile("^npm (?:WARN|warn|notice)\\b", ""),
+  regex.compile("^(?:added|removed|changed|audited|up to date, audited) \\d+ packages?", ""),
+  regex.compile("^found \\d+ (?:\\w+ )?vulnerabilit", ""),
+  regex.compile("^\\d+ packages? (?:are|is) looking for funding", ""),
+  regex.compile("^\\s+run `npm fund` for details", ""),
+  regex.compile("^(?:warning|info) .*\\b(?:deprecated|peer dependenc|incorrect peer)", ""),
+  regex.compile("^Progress: resolved \\d+", ""),
+  regex.compile("^Packages: [+-]\\d+", ""),
+  regex.compile("^(?:Collecting|Requirement already satisfied|Installing collected packages|Attempting uninstall|Successfully uninstalled|Preparing metadata|Building wheels? for|Created wheel for|Stored in directory|Running setup\\.py)\\b", ""),
+  regex.compile("^\\s*(?:Downloading|Using cached) \\S+\\.(?:whl|tar\\.gz|zip|egg)\\b", ""),
+  regex.compile("^\\s+(?:Downloading|Using cached|Preparing metadata) ", ""),
+  regex.compile("^\\[notice\\] ", ""),
+  regex.compile("^\\s*(?:Compiling|Downloaded|Downloading|Updating|Fresh|Checking|Documenting|Blocking|Locking|Adding|Removing) \\S+ (?:v\\d|crates|packages|index|\\d+ packages)", ""),
+  regex.compile("^(?:Get|Hit|Ign):\\d+ ", ""),
+  regex.compile("^(?:Reading package lists|Building dependency tree|Reading state information|Fetched \\d|Selecting previously unselected|Preparing to unpack|Unpacking |Setting up |Processing triggers for )", ""),
+  regex.compile("^[0-9a-f]{12}: (?:Pulling fs layer|Waiting|Downloading|Verifying Checksum|Download complete|Extracting|Pull complete|Already exists)", ""),
+  regex.compile("^(?:Digest: sha256:|Status: Downloaded newer image|Status: Image is up to date)", ""),
+  regex.compile("^remote: (?:Counting|Compressing|Enumerating|Total) ", ""),
+  regex.compile("^(?:Receiving|Resolving) (?:objects|deltas):", ""),
+  regex.compile("^(?:Unpacking objects|Updating files|Filtering content):", ""),
+  regex.compile("^==> (?:Downloading|Fetching|Pouring|Already downloaded)", ""),
+  regex.compile("^#{5,}", ""),
+  regex.compile("^go: (?:downloading|finding|extracting) ", ""),
+  regex.compile("^Download(?:ing|ed) from \\S+: ", ""),
+  regex.compile("^\\[INFO\\] Download(?:ing|ed) from ", ""),
+]
+
+type OutputFilterLeftOut = { progress: int, noise: int, repeats: int }
+
+type FilteredShellOutput = { text: string, leftOut: OutputFilterLeftOut, changed: bool }
+
+function isShellOutputFilterOn(): bool uses files, shell {
+  const on = settings.getInitialSettings().shell["filterOutput"]
+  return on != null && on.kind == "bool" && on.bool
+}
+
+function isProgressLine(line: string): bool {
+  return regex.test(PROGRESS_LINE, line) && !regex.test(KEEP_LINE, line)
+}
+
+function isNoiseLine(line: string): bool {
+  return !regex.test(KEEP_LINE, line) && NOISE_LINES.some(pattern => regex.test(pattern, line))
+}
+
+function filterShellOutput(text: string): FilteredShellOutput {
+  let leftOut: OutputFilterLeftOut = { progress: 0, noise: 0, repeats: 0 }
+  const lines = text.split("\r\n").join("\n").split("\r").join("\n").split("\n")
+  let collapsed: string[] = []
+  let run: string | null = null
+  for (const line of lines) {
+    if (isProgressLine(line)) {
+      if (run != null) {
+        leftOut.progress += 1
+      }
+      run = line
+      continue
+    }
+    if (run != null) {
+      collapsed.push(run)
+      run = null
+    }
+    collapsed.push(line)
+  }
+  if (run != null) {
+    collapsed.push(run)
+  }
+  let quiet: string[] = []
+  for (const line of collapsed) {
+    if (isNoiseLine(line)) {
+      leftOut.noise += 1
+    } else {
+      quiet.push(line)
+    }
+  }
+  let folded: string[] = []
+  let index = 0
+  while (index < quiet.length) {
+    const line = quiet[index]
+    let end = index + 1
+    while (end < quiet.length && quiet[end] == line) {
+      end += 1
+    }
+    const count = end - index
+    if (count >= REPEAT_RUN_FLOOR && line.trim() != "") {
+      folded.push(`${line}  [repeated ${count} times]`)
+      leftOut.repeats += 1
+    } else {
+      for (let i = index; i < end; i += 1) {
+        folded.push(line)
+      }
+    }
+    index = end
+  }
+  const changed = leftOut.progress + leftOut.noise + leftOut.repeats > 0
+  return { text: changed ? folded.join("\n") : text, leftOut, changed }
+}
+
+function outputFilterFooter(leftOut: OutputFilterLeftOut, rawPath: string | null): string {
+  let parts: string[] = []
+  if (leftOut.progress > 0) {
+    parts.push(`${leftOut.progress} progress ${leftOut.progress == 1 ? "redraw" : "redraws"}`)
+  }
+  if (leftOut.noise > 0) {
+    parts.push(`${leftOut.noise} install ${leftOut.noise == 1 ? "line" : "lines"}`)
+  }
+  if (leftOut.repeats > 0) {
+    parts.push(`${leftOut.repeats} ${leftOut.repeats == 1 ? "run" : "runs"} of repeated lines`)
+  }
+  const what = parts.length <= 1 ? parts.join("") : `${parts.slice(0, parts.length - 1).join(", ")} and ${parts[parts.length - 1]}`
+  const where = rawPath == null ? "" : `; the raw output is kept at ${rawPath}`
+  return `[${SHELL_OUTPUT_FILTER_SETTING}: ${what} left out${where}]`
+}
+
+function applyShellOutputFilter(out: string, taskId: string, spilledPath: string | null): string uses files, shell, random {
+  if (!isShellOutputFilterOn() || shellOutput.isImageOutput(out)) {
+    return out
+  }
+  const filtered = filterShellOutput(out)
+  if (!filtered.changed) {
+    return out
+  }
+  let rawPath = spilledPath
+  if (rawPath == null) {
+    const destination = paths.join(filesPath.style(), filesystem.getScratchpadDir(null), `${taskId}.output`)
+    try {
+      files.write(destination, out)
+      rawPath = destination
+    } catch {
+      rawPath = null
+    }
+  }
+  return `${filtered.text}\n${outputFilterFooter(filtered.leftOut, rawPath)}`
+}

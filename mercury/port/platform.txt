@@ -258,3 +258,4 @@ src/platform/shell/windowsBatchLine.ts -> mercury/platform/shell/windowsBatchLin
 src/platform/shell/powershellDetection.ts -> mercury/platform/shell/powershellDetection.qk
 src/platform/shell/powershellProvider.ts -> mercury/platform/shell/powershellProvider.qk (the command, its preludes and trailer, the arguments and the environment; the PowerShell tool that runs it is tools/powershell, not on main)
 src/platform/shell/windowsBatchInvocation.ts -> not needed yet: today's road keeps MSYS bash from mangling a .cmd or .bat call; ours runs a Windows command under cmd, which starts one itself (windowsBatchLine.qk holds the line it would build)
+src/platform/shell/outputFilter.ts -> mercury/platform/shell/outputFilter.qk
