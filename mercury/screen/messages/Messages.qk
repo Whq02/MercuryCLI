@@ -832,7 +832,7 @@ function draw(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, state: AppStat
   const verbose = state.messages.expanded
   const opened = key != "" && pointer.open(state.pointer, key)
   const expanded = verbose || opened
-  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" || !(userSide(row) && userSide(list[index - 1])))
+  const addMargin = index > 0 && row.kind != "crew" && row.kind != "group" && row.kind != "crewgroup" && row.kind != "retry" && row.kind != "attachment" && row.kind != "command" && (row.kind == "echo" || !(userSide(row) && userSide(list[index - 1])))
   const continuation = isAssistantContinuationRow(list, index)
   let body: string[] = []
   let under: string[] = []
