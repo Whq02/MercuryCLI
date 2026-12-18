@@ -306,7 +306,7 @@ src/platform/shell/powershell/commonParameters.ts -> mercury/platform/shell/powe
 src/platform/shell/powershell/dangerousCmdlets.ts -> mercury/platform/shell/powershell/dangerousCmdlets.qk
 src/platform/host-os/browser.ts -> mercury/platform/host-os/hostBrowser.qk (named hostBrowser: mercury/browser.qk holds the name browser; a failed open gives false and no words)
 src/platform/host-os/desktop.ts -> mercury/platform/host-os/hostBrowser.qk (folded: desktopOpenPathCommand, desktopOpenUrlCommand)
-src/platform/housekeeping/backgroundHousekeeping.ts -> mercury/platform/housekeeping/backgroundHousekeeping.qk (started with the deferred prefetches; the lifecycle pass waits for platform/substrate/stateLifecycle, so the sentinel is withheld and the retention sweep runs each start and day; magic docs wait for sessions/auto-docs; mneme maintenance starts with the chat)
+src/platform/housekeeping/backgroundHousekeeping.ts -> mercury/platform/housekeeping/backgroundHousekeeping.qk (started with the deferred prefetches; magic docs wait for sessions/auto-docs; mneme maintenance starts with the chat)
 src/platform/settings-faults/allErrors.ts -> mercury/platform/settings-faults/allErrors.qk
 src/platform/settings-faults/faultNotices.ts -> mercury/platform/settings-faults/faultNotices.qk
 src/platform/shell/brushPack.ts -> mercury/platform/shell/brushPack.qk (the engine is carried in the binary for macos-arm64, linux-arm64 and linux-x86-64, upstream's release archives, and laid out under the home's vendor/brush on first use; upstream publishes no Windows build, so a Windows binary carries none)
