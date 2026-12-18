@@ -349,8 +349,12 @@ function entriesOfTurn(mut chain: Chain, turn: dialog.Turn): Map<string, json.Va
       if (chain.source != "") {
         extra.set("sourceToolAssistantUUID", chain.source)
       }
+      const hooks = part.hooks ?? []
+      for (const hook of hooks.filter(each => each.event != "tool.after")) {
+        out.push(hookEntry(chain, at, part.id, hook))
+      }
       out.push(userEntry(chain, at, entryCodec.list([resultBlock(part)]), extra))
-      for (const hook of part.hooks ?? []) {
+      for (const hook of hooks.filter(each => each.event == "tool.after")) {
         out.push(hookEntry(chain, at, part.id, hook))
       }
     }
@@ -375,6 +379,12 @@ function hookEntry(mut chain: Chain, at: int | null, callId: string, hook: dialo
   let entry = annotated(chain, at, mint(), new Map())
   entry.set("type", "attachment")
   entry.set("attachment", value(attachment))
+  const notice = hook.notice
+  if (notice != null) {
+    let own: Map<string, json.Value> = new Map()
+    own.set("text", notice)
+    entry.set("quicksilver", value(own))
+  }
   return entry
 }
 
@@ -614,10 +624,17 @@ function attachmentText(row: Map<string, json.Value>): dialog.Part | null {
 
 function hookOf(row: Map<string, json.Value>): dialog.HookRow {
   const attachment = row.get("attachment")
-  return { outcome: wirecore.text(attachment, "outcome"), event: wirecore.text(attachment, "event"), name: wirecore.text(attachment, "name"), words: wirecore.text(attachment, "words") }
+  const own = entryCodec.object(row.get("quicksilver"))
+  const kept: string | null = own == null ? null : entryCodec.string(own.get("text"))
+  const notice = kept ?? attachmentText.attachmentPart("hook", attachment)
+  let hook: dialog.HookRow = { outcome: wirecore.text(attachment, "outcome"), event: wirecore.text(attachment, "event"), name: wirecore.text(attachment, "name"), words: wirecore.text(attachment, "words") }
+  if (notice != null) {
+    hook.notice = notice
+  }
+  return hook
 }
 
-function hooked(mut turns: dialog.Turn[], row: Map<string, json.Value>) {
+function hooked(mut turns: dialog.Turn[], row: Map<string, json.Value>): bool {
   const callId = wirecore.text(row.get("attachment"), "callId")
   for (let t = turns.length - 1; t >= 0; t -= 1) {
     for (let i = turns[t].parts.length - 1; i >= 0; i -= 1) {
@@ -627,10 +644,27 @@ function hooked(mut turns: dialog.Turn[], row: Map<string, json.Value>) {
         hooks.push(hookOf(row))
         part.hooks = hooks
         turns[t].parts[i] = part
-        return
+        return true
       }
     }
   }
+  return false
+}
+
+function withEarlyHooks(parts: dialog.Part[], mut early: Map<string, dialog.HookRow[]>): dialog.Part[] {
+  let out: dialog.Part[] = []
+  for (const part of parts) {
+    let each = part
+    if (each.kind == "result") {
+      const rows = early.get(each.id)
+      if (rows != null) {
+        each.hooks = rows.concat(each.hooks ?? [])
+        early.delete(each.id)
+      }
+    }
+    out.push(each)
+  }
+  return out
 }
 
 function marked(parts: dialog.Part[], row: Map<string, json.Value>): dialog.Part[] {
@@ -660,10 +694,14 @@ function marked(parts: dialog.Part[], row: Map<string, json.Value>): dialog.Part
 function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
   let turns: dialog.Turn[] = []
   let lastId = ""
+  let early: Map<string, dialog.HookRow[]> = new Map()
   for (const row of reordered(rows)) {
     const kind = rowGraph.typeOf(row)
-    if (kind == "attachment" && rowGraph.str(wirecore.at(row.get("attachment"), "type")) == "hook") {
-      hooked(turns, row)
+    const callId = kind == "attachment" && rowGraph.str(wirecore.at(row.get("attachment"), "type")) == "hook" ? wirecore.text(row.get("attachment"), "callId") : ""
+    if (callId != "") {
+      if (!hooked(turns, row)) {
+        early.set(callId, (early.get(callId) ?? []).concat([hookOf(row)]))
+      }
       continue
     }
     const command = kind == "system" && rowGraph.subtypeOf(row) == "local_command"
@@ -682,7 +720,7 @@ function turnsOfRows(rows: Map<string, json.Value>[]): dialog.Turn[] {
     } else if (command) {
       parts.push({ kind: "text", id: "", text: rowGraph.str(row.get("content")), asWritten: entryCodec.yes(row.get("asWritten")) })
     } else {
-      parts = marked(partsOf(row), row)
+      parts = withEarlyHooks(marked(partsOf(row), row), early)
     }
     if (parts.length == 0) {
       continue

@@ -34,7 +34,7 @@ function runSessionStartHooks(reason: "new" | "resumed", sessionId: string, mode
   fields.set("model", model)
   const result = hookFire.fireHooks("session.start", fields, { scope: { sessionId, crewmateId: "", cwd: "" }, budgetMs: 0, permissionMode: "", crewmateType: "" })
   toolHooks.shown("", { ...result, outcomes: result.outcomes.filter(outcome => outcome.state.kind != "text") })
-  const parts = toolHooks.hookContexts(result).map(part => part.kind == "text" ? { ...part, meta: true, attachment: "hook" } : part)
+  const parts = toolHooks.hookContexts(result)
   keepStart(reason == "new" ? result.answer.prompt : null, parts)
 }
 

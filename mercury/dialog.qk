@@ -8,7 +8,7 @@ type Tool = {
 
 type Picture = { media: string, data: string }
 
-type HookRow = { outcome: string, event: string, name: string, words: string }
+type HookRow = { outcome: string, event: string, name: string, words: string, notice?: string }
 
 type Block = { kind: "text", text: string } | { kind: "image", media: string, data: string }
 

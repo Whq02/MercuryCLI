@@ -102,14 +102,14 @@ door function takeBackgroundHookOutcomes(): hookAnswer.HookOutcome[] {
   return taken
 }
 
-function getBackgroundHookAttachments(): dialog.Part[] uses screen {
+function getBackgroundHookAttachments(): dialog.Part[] uses screen, files, shell, random {
   const outcomes = takeBackgroundHookOutcomes()
   if (outcomes.length == 0) {
     return []
   }
   const result: hookFire.HookFireResult = { event: "", answer: hookAnswer.nothing(), outcomes }
   toolHooks.shown("", result)
-  return toolHooks.hookContexts(result).map(part => part.kind == "text" ? { ...part, meta: true, attachment: "hook" } : part)
+  return toolHooks.hookContexts(result)
 }
 
 door function endAsked(): int {

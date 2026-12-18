@@ -61,7 +61,7 @@ function promptHooks(prompt: dialog.Part[], turnId: string): dialog.Part[] | nul
   if (started.stopped) {
     return null
   }
-  return started.contexts.map(part => part.kind == "text" ? { ...part, meta: true, attachment: "hook" } : part)
+  return started.contexts
 }
 
 function once(target: route.Target, selector: string, allowCommands: bool, text: string): int uses files, shell, screen, network, clock, random, secrets {
@@ -78,7 +78,7 @@ function once(target: route.Target, selector: string, allowCommands: bool, text:
     sessionStart.runSessionEndHooks("quit", processState.getSessionId())
     return 0
   }
-  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request, "", text), ...prompt, ...started] })
+  request.history.push({ role: "user", parts: [...turnAttachments.getAttachmentParts(request, "", text), ...started, ...prompt] })
   makeRequest.opened(session, request.history)
   const status = agentLoop.answer(target, request, session, allowCommands)
   crew.close()
@@ -110,7 +110,7 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
     for (const raw of ended) {
       parts.push({ kind: "text", id: "", text: prompts.backgroundFinished(raw), meta: true, attachment: "queued_command" })
     }
-    request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request, "", note.line), ...note.parts, ...started], at: clock.now(), id: note.id })
+    request.history.push({ role: "user", parts: [...parts, ...turnAttachments.getAttachmentParts(request, "", note.line), ...started, ...note.parts], at: clock.now(), id: note.id })
     makeRequest.opened(session, request.history)
     status = agentLoop.answer(target, request, session, allowed)
     if (status != 0 && request.history.length == session.fold.recorded + 1 && session.fold.openerAt == session.fold.recorded) {
