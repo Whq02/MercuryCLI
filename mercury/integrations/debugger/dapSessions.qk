@@ -1,0 +1,80 @@
+type SessionSpec = { owner: string, id: string, adapterKey: string, program: string, args: string[], runtimeArgs?: string[], launchExtras?: Map<string, json.Value>, env?: Map<string, string>, module?: string, cwd: string, stopOnEntry: bool, breakpoints: Map<string, dapClient.BreakSpec[]>, noDebug: bool }
+
+type Created = { ok: bool, label: string, error: string }
+
+type StopAsk = { owner: string, id: string, timeoutMs: int }
+
+type StopOutcome = { state: string, reason: string, threadId: int, label: string, ended: string, output: string[] }
+
+function created(mut w: dapClient.World, body: string): string uses files, network, clock, shell, screen, random {
+  const spec = json.parse<SessionSpec>(body) catch {
+    return json.stringify({ ok: false, label: "", error: "unreadable session spec" })
+  }
+  const opts: dapLaunch.Options = { program: spec.program, args: spec.args, cwd: spec.cwd, stopOnEntry: spec.stopOnEntry, breakpoints: spec.breakpoints, mode: "launch", pid: -1, port: -1, host: "", noDebug: spec.noDebug, runtimeArgs: spec.runtimeArgs, launchExtras: spec.launchExtras, env: spec.env, module: spec.module }
+  try {
+    const i = dapLaunch.create(w, spec.owner, spec.id, spec.adapterKey, opts)
+    const made: Created = { ok: true, label: w.sessions[i].label, error: "" }
+    return json.stringify(made)
+  } catch (e: dapClient.DapFailed) {
+    const failed: Created = { ok: false, label: "", error: e.message }
+    return json.stringify(failed)
+  } catch (e: dapClient.DapCancelled) {
+    const failed: Created = { ok: false, label: "", error: "cancelled" }
+    return json.stringify(failed)
+  }
+}
+
+function stopped(mut w: dapClient.World, body: string): string uses files, network, clock, shell, screen, random {
+  let outcome: StopOutcome = { state: "gone", reason: "", threadId: -1, label: "", ended: "", output: [] }
+  const asked = json.parse<StopAsk>(body) catch {
+    return json.stringify(outcome)
+  }
+  const i = dapClient.named(w, asked.owner, asked.id)
+  if (i < 0) {
+    return json.stringify(outcome)
+  }
+  const serial = w.sessions[i].serial
+  try {
+    const state = dapClient.waitForStop(w, i, asked.timeoutMs, 0)
+    let r = dapClient.find(w, serial)
+    if (state == "terminated") {
+      outcome.state = "terminated"
+      if (r >= 0) {
+        dapClient.drainOutput(w, r, 200, 1000)
+        r = dapClient.find(w, serial)
+      }
+      if (r >= 0) {
+        outcome.ended = dapClient.debuggeeEndDetail(w, r)
+        outcome.output = w.sessions[r].output
+        outcome.label = w.sessions[r].label
+      }
+      return json.stringify(outcome)
+    }
+    if (state == "timeout" || r < 0) {
+      outcome.state = "running"
+      return json.stringify(outcome)
+    }
+    const at = dapClient.treeStopped(w, r, 0)
+    const last = at >= 0 ? w.sessions[at].lastStopped : null
+    if (last == null) {
+      outcome.state = "running"
+      return json.stringify(outcome)
+    }
+    outcome.state = "stopped"
+    outcome.reason = last.reason
+    outcome.threadId = last.threadId
+    outcome.label = w.sessions[at].label
+    return json.stringify(outcome)
+  } catch (e: dapClient.DapCancelled) {
+    outcome.state = "cancelled"
+    return json.stringify(outcome)
+  }
+}
+
+function removed(mut w: dapClient.World, body: string): string uses files, network, clock, shell, screen, random {
+  const asked = json.parse<StopAsk>(body) catch {
+    return ""
+  }
+  dapClient.remove(w, dapClient.named(w, asked.owner, asked.id))
+  return ""
+}
