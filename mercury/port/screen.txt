@@ -688,3 +688,5 @@ src/screen/boot-face/saturn/actions.ts -> mercury/commands/saturn/saturnCommand.
 src/screen/boot-face/saturn/menu.tsx -> mercury/commands/saturn/saturnCommand.qk (folded: the popup's menu; the face's rows view is not needed)
 src/screen/boot-face/BootResumeScreen.tsx -> not needed: no row or key of today's opens the face's resume door (only a splash receipt nothing writes); quicksilver --resume is the session chooser
 src/screen/boot-face/resume/resumeView.tsx -> not needed: drawn only by BootResumeScreen
+src/screen/messages/inVirtualListContext.ts -> not needed: the screen library draws this (CtrlOToExpand takes inVirtualList as an argument)
+src/screen/messages/ctrlOToExpandHint.ts -> mercury/screen/messages/CtrlOToExpand.qk (folded)
