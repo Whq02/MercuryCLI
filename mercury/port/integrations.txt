@@ -31,3 +31,5 @@ src/integrations/event-hooks/fire.ts -> mercury/integrations/event-hooks/hookFir
 src/integrations/event-hooks/sessionHooks.ts -> mercury/integrations/event-hooks/sessionHooks.qk
 src/integrations/event-hooks/registerFrontmatterHooks.ts -> mercury/integrations/event-hooks/sessionHooks.qk (folded)
 src/integrations/event-hook-schemas/hooks.ts -> mercury/integrations/event-hook-schemas/hookSchema.qk
+src/integrations/skills/baseDirLine.ts -> mercury/prompts.qk (folded)
+src/integrations/extensions/load/argumentSubstitution.ts -> mercury/integrations/extensions/load/argumentSubstitution.qk

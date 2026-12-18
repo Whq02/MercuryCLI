@@ -1,0 +1,1 @@
+const TOOL: tool.Tool = { name: "Skill", description: prompts.SKILL_DESCRIPTION, schema: prompts.SKILL_SCHEMA, call: skillCall.skillCall, deferred: true, searchHint: prompts.SKILL_SEARCH_HINT }

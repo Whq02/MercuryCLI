@@ -1,0 +1,110 @@
+function normalizeSkillName(raw: string): string {
+  const trimmed = raw.trim()
+  return trimmed.startsWith("/") ? trimmed.slice(1) : trimmed
+}
+
+function editDistance(a: string, b: string): int {
+  const m = a.length
+  const n = b.length
+  if (m == 0) {
+    return n
+  }
+  if (n == 0) {
+    return m
+  }
+  let prev: int[] = []
+  for (let i = 0; i <= n; i += 1) {
+    prev.push(i)
+  }
+  for (let i = 1; i <= m; i += 1) {
+    let curr: int[] = [i]
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] == b[j - 1] ? 0 : 1
+      curr.push(math.min(math.min(prev[j] + 1, curr[j - 1] + 1), prev[j - 1] + cost))
+    }
+    prev = curr
+  }
+  return prev[n]
+}
+
+type Scored = { candidate: string, affix: bool, distance: int }
+
+function nearestSkillNames(name: string, skills: loadSkillsDir.Skill[]): string[] {
+  const target = name.toLowerCase()
+  let scored: Scored[] = []
+  for (const skill of skills) {
+    if (skill.disableModelInvocation) {
+      continue
+    }
+    const candidate = loadSkillsDir.userFacingName(skill)
+    const lower = candidate.toLowerCase()
+    const affix = lower.startsWith(target) || target.startsWith(lower) || lower.includes(target) || target.includes(lower)
+    const distance = editDistance(target, lower)
+    const threshold = math.max(2, math.max(lower.length, target.length) / 3)
+    if (affix || distance <= threshold) {
+      scored.push({ candidate, affix, distance })
+    }
+  }
+  const sorted = scored.sorted((a, b) => a.affix != b.affix ? (a.affix ? -1 : 1) : a.distance - b.distance)
+  return sorted.slice(0, 5).map(entry => entry.candidate)
+}
+
+function unknownSkillMessage(name: string, skills: loadSkillsDir.Skill[]): string {
+  const total = skills.filter(skill => !skill.disableModelInvocation).length
+  return prompts.unknownSkill(name, nearestSkillNames(name, skills), total)
+}
+
+function findCommand(name: string, skills: loadSkillsDir.Skill[]): loadSkillsDir.Skill | null {
+  for (const skill of skills) {
+    if (skill.name == name || loadSkillsDir.userFacingName(skill) == name) {
+      return skill
+    }
+  }
+  return null
+}
+
+function skillCall(given: json.Value, use: tool.Use): dialog.Part uses files, shell, screen, network, clock, random, secrets fails tools.Refused {
+  let raw = ""
+  let args = ""
+  if (given != null && given.kind == "map") {
+    const skill = given.map.get("skill")
+    if (skill != null && skill.kind == "string") {
+      raw = skill.string
+    }
+    const more = given.map.get("args")
+    if (more != null && more.kind == "string") {
+      args = more.string
+    }
+  }
+  const name = normalizeSkillName(raw)
+  if (name == "") {
+    fail tools.Refused { why: prompts.skillNameRequired(raw) }
+  }
+  const skills = loadSkillsDir.getSkillToolCommands(filesCwd.getOriginalCwd())
+  const command = findCommand(name, skills)
+  if (command == null) {
+    fail tools.Refused { why: unknownSkillMessage(name, skills) }
+  }
+  if (command.disableModelInvocation) {
+    fail tools.Refused { why: prompts.skillNoModelInvocation(name) }
+  }
+  if (use.seat != "" && command.context == "fork") {
+    fail tools.Refused { why: prompts.FORK_CONTEXT_REFUSAL }
+  }
+  const commandName = loadSkillsDir.userFacingName(command)
+  if (command.context == "fork") {
+    fail tools.Refused { why: prompts.skillFailed(name, "forked skills are not built yet \u{2014} waits for tools/crewmate/runCrewmate") }
+  }
+  try {
+    const expansion = loadSkillsDir.getPromptForCommand(command, args, use)
+    if (command.hooks != null && command.skillRoot != "") {
+      sessionHooks.registerSkillHooks(hookFire.scopeOf(use.seat), command.hooks, command.name, command.skillRoot)
+    }
+    toolHooks.pend(use.seat, [dialog.text(expansion)])
+    return tool.answer(use, prompts.skillLaunching(commandName))
+  } catch (e: promptShellExecution.MalformedCommand) {
+    fail tools.Refused { why: prompts.skillFailed(name, e.message) }
+  } catch (e: Interrupted) {
+    fail tools.Refused { why: prompts.skillInterrupted(name) }
+  }
+}

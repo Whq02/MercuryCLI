@@ -681,3 +681,39 @@ function activateConditionalSkillsForPaths(filePaths: string[], cwd: string): st
   }
   return activated
 }
+
+function userFacingName(skill: Skill): string {
+  const shown = skill.displayName
+  return shown != null && shown != "" ? shown : skill.name
+}
+
+function getPromptForCommand(skill: Skill, args: string, use: tool.Use): string uses files, shell, screen, network, clock, random, secrets fails promptShellExecution.MalformedCommand {
+  let content = skill.skillRoot != "" ? prompts.baseDirLine(skill.skillRoot) + skill.markdown : skill.markdown
+  content = argumentSubstitution.substituteArguments(content, args, true, skill.argNames)
+  if (skill.skillRoot != "") {
+    content = content.split("${MERCURY_SKILL_DIR}").join(skill.skillRoot.split("\\").join("/"))
+  }
+  content = content.split("${MERCURY_SESSION_ID}").join(processState.getSessionId())
+  if (skill.loadedFrom != "mcp") {
+    content = promptShellExecution.executeShellCommandsInPrompt(content, use)
+  }
+  return content
+}
+
+function getSkillToolCommands(cwd: string): Skill[] uses files, shell {
+  let out: Skill[] = []
+  let names: string[] = []
+  for (const skill of getSkillDirCommands(cwd).concat(getDynamicSkills())) {
+    if (names.includes(skill.name)) {
+      continue
+    }
+    if (skill.disableModelInvocation) {
+      continue
+    }
+    if (skill.loadedFrom == "bundled" || skill.loadedFrom == "skills" || skill.hasUserSpecifiedDescription || skill.whenToUse != null) {
+      names.push(skill.name)
+      out.push(skill)
+    }
+  }
+  return out
+}

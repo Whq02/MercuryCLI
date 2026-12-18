@@ -1,0 +1,104 @@
+failure MalformedCommand { message: string }
+
+type Output = { text: string, ran: bool }
+
+type ShellMatch = { fullMatch: string, command: string, at: int }
+
+function findShellMatches(text: string): ShellMatch[] {
+  let matches: ShellMatch[] = []
+  let fenced: [int, int][] = []
+  let at = 0
+  while (true) {
+    const open = text.indexOf("```!", at)
+    if (open < 0) {
+      break
+    }
+    let start = open + 4
+    while (start < text.length && (text[start] == " " || text[start] == "\t")) {
+      start += 1
+    }
+    if (start < text.length && text[start] == "\r") {
+      start += 1
+    }
+    if (start < text.length && text[start] == "\n") {
+      start += 1
+    }
+    const close = text.indexOf("```", start)
+    if (close < 0) {
+      break
+    }
+    let end = close
+    if (end > start && text[end - 1] == "\n") {
+      end -= 1
+      if (end > start && text[end - 1] == "\r") {
+        end -= 1
+      }
+    }
+    const fullMatch = text.slice(open, close + 3)
+    fenced.push([open, close + 3])
+    matches.push({ fullMatch, command: text.slice(start, end), at: open })
+    at = close + 3
+  }
+  at = 0
+  while (true) {
+    const found = text.indexOf("!`", at)
+    if (found < 0) {
+      break
+    }
+    at = found + 2
+    if (found > 0 && !" \t\n\r\x0b\x0c".includes(text[found - 1])) {
+      continue
+    }
+    const close = text.indexOf("`", found + 2)
+    if (close < 0 || close == found + 2) {
+      continue
+    }
+    if (fenced.some(range => found >= range[0] && found < range[1])) {
+      continue
+    }
+    matches.push({ fullMatch: text.slice(found, close + 1), command: text.slice(found + 2, close), at: found })
+    at = close + 1
+  }
+  return matches
+}
+
+function runPromptShellCommand(command: string, use: tool.Use, n: int): string | null uses files, shell, screen, network, clock, random, secrets fails MalformedCommand {
+  const trimmed = command.trim()
+  if (trimmed == "") {
+    return null
+  }
+  let input: Map<string, json.Value> = new Map()
+  input.set("command", trimmed)
+  const result = toolExecution.guarded({ kind: "map", map: input }, { ...use, id: `${use.id}-${n}` })
+  if (result.kind != "result") {
+    return null
+  }
+  if (result.failed) {
+    fail MalformedCommand { message: prompts.promptShellFailed(trimmed, result.text) }
+  }
+  return result.text
+}
+
+function executeShellCommandsInPrompt(text: string, use: tool.Use): string uses files, shell, screen, network, clock, random, secrets fails MalformedCommand {
+  const matches = findShellMatches(text)
+  if (matches.length == 0) {
+    return text
+  }
+  let outputs: Output[] = []
+  let n = 0
+  for (const match of matches) {
+    const ran = runPromptShellCommand(match.command, use, n)
+    outputs.push({ text: ran ?? "", ran: ran != null })
+    n += 1
+  }
+  let result = text
+  for (let i = 0; i < matches.length; i += 1) {
+    if (outputs[i].ran) {
+      const at = result.indexOf(matches[i].fullMatch)
+      if (at >= 0) {
+        result = result.slice(0, at) + outputs[i].text + result.slice(at + matches[i].fullMatch.length)
+      }
+    }
+  }
+  return result
+}

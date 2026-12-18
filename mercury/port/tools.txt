@@ -60,3 +60,6 @@ src/tools/monitor/MonitorTool.ts -> mercury/tools/monitor/MonitorTool.qk
 src/tools/monitor/call.ts -> mercury/tools/monitor/monitorCall.qk
 src/tools/monitor/watchMailbox.ts -> mercury/tools/monitor/watchMailbox.qk
 src/tools/monitor/laneWall.ts -> mercury/tools/monitor/laneWall.qk (the Anthropic window; no other road here says when its window closes)
+src/tools/skill/SkillTool.ts -> mercury/tools/skill/SkillTool.qk
+src/tools/skill/call.ts -> mercury/tools/skill/skillCall.qk
+src/tools/skill/prompt.ts -> mercury/prompts.qk (folded)

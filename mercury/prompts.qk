@@ -1615,3 +1615,21 @@ function hookObjected(name: string, event: string, words: string): string { retu
 function hookStoppedTool(stop: string): string { return `Tool execution was stopped by a pre-tool hook${stop == "" ? "" : `: ${stop}`}` }
 function hookAskedPermission(names: string, tool: string): string { return `A hook (${names}) requires approval for this ${tool} call` }
 function hooksUnreadable(tool: string, why: string): string { return `the hooks could not be read, so the ${tool} call is refused: ${why}` }
+const SKILL_DESCRIPTION = "Runs a skill by name, with optional arguments \u{2014} inline in this conversation, or in a forked crewmate when the skill declares one. The skills on offer ride in system-reminder messages in this conversation; a user's \"slash command\" or \"/something\" means a skill."
+const SKILL_SCHEMA = '{"type":"object","properties":{"skill":{"type":"string","description":"The skill\'s name, or \\"<extension>:<skill>\\" for an extension skill"},"args":{"description":"Optional arguments passed to the skill","type":"string"}},"required":["skill"]}'
+const SKILL_SEARCH_HINT = "invoke a slash-command skill by name"
+const FORK_CONTEXT_REFUSAL = "Fork-context skills run only in the main session. Report what you checked to the session that launched you; it runs any independent verification."
+function skillLaunching(name: string): string { return `Launching skill: ${name}` }
+function skillAlreadyLoaded(name: string): string { return `Skill "${name}" is already loaded in this conversation; follow the instructions it gave above.` }
+function skillForked(name: string, result: string): string { return `Skill "${name}" completed as a forked execution.\n\n${result}` }
+function skillNameRequired(given: string): string { return `Skill name is required (got "${given}").` }
+function unknownSkill(name: string, nearest: string[], total: int): string { if (nearest.length > 0) { return `Unknown skill: ${name}. Did you mean: ${nearest.join(", ")}? The available skills ride in system-reminder messages in this conversation.` }; return `Unknown skill: ${name}. No skill by that name is available${total > 0 ? ` (${total} skill${total == 1 ? "" : "s"} exist \u{2014} they ride in system-reminder messages in this conversation)` : ""}.` }
+function skillNoModelInvocation(name: string): string { return `Skill "${name}" cannot be invoked through Skill: it sets disable-model-invocation in its frontmatter.` }
+function skillInterrupted(name: string): string { return `Skill /${name} was interrupted before it finished.` }
+function skillFailed(name: string, reason: string): string { return reason == "" ? `Skill /${name} did not run (the processor answered nothing to query and gave no reason).` : `Skill /${name} failed: ${reason}` }
+function baseDirLine(baseDir: string): string { return `Base directory for this skill: ${baseDir} (read or grep files under it for the skill's own references)\n\n` }
+const ARGUMENTS_LABEL = "ARGUMENTS: "
+function promptShellPermission(command: string, reason: string): string { return `Permission check failed for the matched pattern "${command}": ${reason}` }
+function promptShellFailed(command: string, output: string): string { return `The command failed for the matched pattern "${command}":\n${output}` }
+function promptShellInterrupted(command: string): string { return `The command was interrupted for the matched pattern "${command}"` }
+function skillListing(content: string, nameOnly: int, withheld: int, removed: string[]): string { let parts: string[] = []; if (content != "") { parts.push(`The skills this session offers, run by name through the Skill tool:\n\n${content}`) }; let losses: string[] = []; if (nameOnly > 0) { losses.push(`${nameOnly} of the entries above list name-only (the catalogue budget was reached); each skill's full description is available on invocation`) }; if (withheld > 0) { losses.push(`${withheld} further skill name(s) were withheld entirely`) }; if (losses.length > 0) { parts.push(`Note: ${losses.join("; ")}.`) }; if (removed.length > 0) { parts.push(`The following skills are no longer available (dialled off or removed). Do not invoke them \u{2014} the Skill tool will refuse:\n${removed.join("\n")}`) }; return parts.join("\n\n") }
