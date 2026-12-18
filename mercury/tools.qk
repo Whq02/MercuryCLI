@@ -2,10 +2,54 @@ const LIMIT = 100000
 
 type Refused = { why: string }
 
+type Withheld = { tool: string, rule: permissions.PermissionRule }
+
+const BARE_TOOLS = ["Bash", "Read", "Edit", "Write"]
+const SPECIAL_TOOL_NAMES = ["ListMcpResources", "ReadMcpResource", "StructuredOutput"]
+
+function wholeToolDenyRuleFor(t: tool.Tool, context: permissions.ToolPermissionContext): permissions.PermissionRule | null {
+  const rule = rules.getDenyRuleForTool(context, t.name, t.mcpInfo ?? null)
+  if (rule == null) {
+    return null
+  }
+  const content = rule.ruleValue.ruleContent
+  return content != null ? null : rule
+}
+
+function toolsWithheldByDeny(context: permissions.ToolPermissionContext): Withheld[] {
+  let out: Withheld[] = []
+  for (const t of all()) {
+    const rule = wholeToolDenyRuleFor(t, context)
+    if (rule != null) {
+      out.push({ tool: t.name, rule })
+    }
+  }
+  return out
+}
+
+function settled(t: tool.Tool, context: permissions.ToolPermissionContext, bare: bool): bool {
+  const selected = context.baseTools
+  if (t.mcpInfo != null) {
+    return wholeToolDenyRuleFor(t, context) == null && t.mcpInfo?.effectiveMaxPermission != "blocked"
+  }
+  if (selected == null && bare && !BARE_TOOLS.includes(t.name)) {
+    return false
+  }
+  if (selected != null && !SPECIAL_TOOL_NAMES.includes(t.name) && !selected.includes(t.name)) {
+    return false
+  }
+  return wholeToolDenyRuleFor(t, context) == null
+}
+
 function catalogue(model: string, seat: string): dialog.Tool[] uses files, shell, clock {
   let pool: tool.Tool[] = []
+  const context = permissionDoor.toolPermissionContext()
+  const bare = envUtils.isEnvTruthy(flagRegistry.flagEnv("MERCURY_BARE"))
   for (const t of all()) {
     if (seat != "" && crewmateBarredTools.ALL_CREWMATE_DISALLOWED_TOOLS.includes(t.name)) {
+      continue
+    }
+    if (!settled(t, context, bare)) {
       continue
     }
     const enabled = tool.on(t, model) catch {

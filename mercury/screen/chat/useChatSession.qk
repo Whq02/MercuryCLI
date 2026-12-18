@@ -146,6 +146,9 @@ function turn(target: route.Target, selector: string, allowed: bool, before: str
 
 function single(target: route.Target, selector: string, allowCommands: bool, text: string, record: string, setting: string): int uses files, shell, screen, network, clock, random, secrets, memory {
   runtimePosture.markSessionPosture("run")
+  for (const withheld of tools.toolsWithheldByDeny(permissionDoor.toolPermissionContext())) {
+    screen.error(`${glyphs.GLYPH.warn} ${ruleReason.withheldByRuleWords(withheld.tool, withheld.rule)}`)
+  }
   const opened = conversationRecovery.open(target, selector, allowCommands, record, setting)
   if (opened == null) {
     return 70
