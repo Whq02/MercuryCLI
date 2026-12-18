@@ -636,3 +636,4 @@ src/tools/computer/roads/act.ts -> mercury/tools/computer/call/computerCall.qk (
 src/tools/computer/roads/sequence.ts -> mercury/tools/computer/call/computerCall.qk (folded)
 src/tools/kit/meta/computer.ts -> mercury/tools/kit/meta/metaComputer.qk
 src/tools/lsp/mercury-ops/rustModule.ts -> mercury/tools/lsp/mercury-ops/rustModule.qk
+src/tools/engines/web-search/perplexity.ts -> mercury/tools/engines/web-search/perplexity.qk
