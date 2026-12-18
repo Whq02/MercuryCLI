@@ -1,0 +1,80 @@
+const PROBE_TIMEOUT_MS = 10000
+
+type DeepseekBalanceInfo = { currency: string, totalBalance: string, grantedBalance?: string, toppedUpBalance?: string }
+
+type DeepseekObservedBalance = { observedAtMs: int, isAvailable: bool, balances: DeepseekBalanceInfo[] }
+
+type DeepseekKeyProbe = { state: "confirmed", balance: DeepseekObservedBalance } | { state: "refused", status: int } | { state: "unreachable", message: string }
+
+let observed: DeepseekObservedBalance | null = null
+let observedIdentity = "none"
+
+function activeIdentity(): string uses secrets {
+  return credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("deepseek")?.key)
+}
+
+door function held(identity: string): DeepseekObservedBalance | null {
+  if (observedIdentity != identity) {
+    observed = null
+    observedIdentity = "none"
+  }
+  return observed
+}
+
+door function keep(balance: DeepseekObservedBalance, identity: string) {
+  observed = balance
+  observedIdentity = identity
+}
+
+function deepseekObservedBalance(): DeepseekObservedBalance | null uses secrets {
+  return held(activeIdentity())
+}
+
+function decodeDeepseekBalance(body: json.Value, nowMs: int): DeepseekObservedBalance | null {
+  const infos = wirecore.at(body, "balance_infos")
+  if (infos == null || infos.kind != "list") {
+    return null
+  }
+  let balances: DeepseekBalanceInfo[] = []
+  for (const raw of infos.list) {
+    const currency = wirecore.at(raw, "currency")
+    const total = wirecore.at(raw, "total_balance")
+    if (currency == null || currency.kind != "string" || total == null || total.kind != "string") {
+      continue
+    }
+    const granted = wirecore.at(raw, "granted_balance")
+    const toppedUp = wirecore.at(raw, "topped_up_balance")
+    balances.push({ currency: currency.string, totalBalance: total.string, grantedBalance: granted != null && granted.kind == "string" ? granted.string : null, toppedUpBalance: toppedUp != null && toppedUp.kind == "string" ? toppedUp.string : null })
+  }
+  const available = wirecore.at(body, "is_available")
+  return { observedAtMs: nowMs, isAvailable: available != null && available.kind == "bool" && available.bool, balances }
+}
+
+function fetchDeepseekBalance(key: string): DeepseekKeyProbe uses shell, network, clock {
+  const got = fetchDeadline.fetchWithProviderDeadline("deepseek", PROBE_TIMEOUT_MS, "GET", `${compatRoadAccounts.apiBase("deepseek")}/user/balance`, { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getUserAgent(requestHeaders.getEntrypoint()) }, "")
+  if (got.status == 0) {
+    return { state: "unreachable", message: got.error }
+  }
+  if (got.status < 200 || got.status > 299) {
+    return { state: "refused", status: got.status }
+  }
+  const decoded = decodeDeepseekBalance(wirecore.parse(got.body), clock.now())
+  if (decoded == null) {
+    return { state: "refused", status: got.status }
+  }
+  keep(decoded, credentialIdentity.credentialFingerprint(key))
+  return { state: "confirmed", balance: decoded }
+}
+
+function refreshDeepseekBalance(force: bool): DeepseekObservedBalance | null uses shell, network, clock, secrets {
+  const now = clock.now()
+  const seen = deepseekObservedBalance()
+  if (!force && seen != null && now - seen.observedAtMs < usageFreshness.USAGE_POLL_TTL_MS) {
+    return seen
+  }
+  const key = compatRoadAccounts.resolveApiKey("deepseek")
+  if (key != null) {
+    fetchDeepseekBalance(key.key)
+  }
+  return deepseekObservedBalance()
+}

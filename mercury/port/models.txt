@@ -228,3 +228,7 @@ src/models/roads/mistral/mistralLogin.ts -> mercury/models/roads/mistral/mistral
 src/models/roads/mistral/mistralUsageState.ts -> mercury/models/roads/mistral/mistralUsageState.qk
 src/models/sign-in/account-ledger/signInLedger.ts -> mercury/models/sign-in/account-ledger/signInLedger.qk
 src/models/sign-in/account-ledger/credentialIdentity.ts -> mercury/models/sign-in/account-ledger/credentialIdentity.qk
+src/models/roads/deepseek/deepseekLogin.ts -> mercury/models/roads/deepseek/deepseekLogin.qk
+src/models/roads/deepseek/deepseekUsageState.ts -> mercury/models/roads/deepseek/deepseekUsageState.qk
+src/models/roads/zen/zenLogin.ts -> mercury/models/roads/zen/zenLogin.qk
+src/models/roads/zen/zenUsageState.ts -> mercury/models/roads/zen/zenUsageState.qk

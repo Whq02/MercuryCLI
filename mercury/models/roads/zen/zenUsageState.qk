@@ -1,0 +1,158 @@
+const ZEN_BALANCE_NOTE = "the pay-as-you-go balance is shown in the OpenCode console (opencode.ai/auth \u{2192} Billing); the gateway states no balance to clients"
+const ZEN_GO_ABSENT_NOTE = "no OpenCode Go plan on this key \u{2014} turns draw the pay-as-you-go balance"
+const PROBE_TIMEOUT_MS = 10000
+const WINDOW_KEYS = [["rolling", "5 hour"], ["weekly", "weekly"], ["monthly", "monthly"]]
+
+type ZenGoWindow = { name: string, status: "ok" | "rate-limited", usedPercent: float, resetsAtMs?: int }
+
+type ZenGoUsage = { observedAtMs: int, windows: ZenGoWindow[] }
+
+type ZenGoProbe = { state: "confirmed", usage: ZenGoUsage } | { state: "no-plan" } | { state: "refused", status: int, detail?: string } | { state: "invalid" } | { state: "unreachable", message: string }
+
+type ZenGoFailure = { atMs: int, kind: "refused" | "unreachable" | "invalid", status?: int }
+
+type ZenGoObservation = { usage: ZenGoUsage | null, plan: "go" | "none" | "unknown", failure: ZenGoFailure | null }
+
+let observation: ZenGoObservation = { usage: null, plan: "unknown", failure: null }
+let observedIdentity = "none"
+let lastAttemptAtMs = 0
+
+function activeIdentity(): string uses secrets {
+  return credentialIdentity.credentialFingerprint(compatRoadAccounts.resolveApiKey("zen")?.key)
+}
+
+door function held(identity: string): ZenGoObservation {
+  if (observedIdentity != identity) {
+    observation = { usage: null, plan: "unknown", failure: null }
+    observedIdentity = "none"
+  }
+  return observation
+}
+
+door function noted(probe: ZenGoProbe, identity: string, nowMs: int) {
+  observedIdentity = identity
+  switch (probe.state) {
+    case "confirmed":
+      observation = { usage: probe.usage, plan: "go", failure: null }
+    case "no-plan":
+      observation = { usage: null, plan: "none", failure: null }
+    case "refused":
+      observation = { usage: null, plan: observation.plan, failure: { atMs: nowMs, kind: "refused", status: probe.status } }
+    case "invalid":
+      observation = { usage: null, plan: observation.plan, failure: { atMs: nowMs, kind: "invalid" } }
+    case "unreachable":
+      observation = { usage: observation.usage, plan: observation.plan, failure: { atMs: nowMs, kind: "unreachable" } }
+  }
+}
+
+door function attempted(now: int) {
+  lastAttemptAtMs = now
+}
+
+door function lastAttempt(): int {
+  return lastAttemptAtMs
+}
+
+function zenObservedGoUsage(): ZenGoObservation uses secrets {
+  return held(activeIdentity())
+}
+
+function resetsAtOf(text: string): int | null {
+  if (text == "") {
+    return null
+  }
+  const at = dates.parse(text) catch {
+    return null
+  }
+  return at
+}
+
+function decodeZenGoUsage(body: json.Value, nowMs: int): ZenGoUsage | null {
+  const usage = wirecore.at(body, "usage")
+  if (usage == null || usage.kind != "map") {
+    return null
+  }
+  let windows: ZenGoWindow[] = []
+  for (const pair of WINDOW_KEYS) {
+    const row = wirecore.at(usage, pair[0])
+    if (row == null || row.kind != "map") {
+      continue
+    }
+    const percent = catalogueBody.amount(wirecore.at(row, "percent"))
+    if (percent == null) {
+      return null
+    }
+    const said = wirecore.text(row, "status")
+    if (said != "ok" && said != "rate-limited") {
+      return null
+    }
+    const resets = resetsAtOf(wirecore.text(row, "resetsAt"))
+    windows.push({ name: pair[1], status: said == "rate-limited" ? "rate-limited" : "ok", usedPercent: percent < 0.0 ? 0.0 : percent, resetsAtMs: resets })
+  }
+  return windows.length == 0 ? null : { observedAtMs: nowMs, windows }
+}
+
+function fetchZenGoUsage(key: string): ZenGoProbe uses shell, network, clock {
+  const nowMs = clock.now()
+  const url = zenAccounts.zenGoUsageUrl()
+  let got = fetchDeadline.fetchWithProviderDeadline("zen", PROBE_TIMEOUT_MS, "GET", url, { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getMercuryUserAgent() }, "")
+  const base = zenAccounts.zenGoApiBase()
+  const fallback = zenAccounts.zenFallbackBase(base)
+  if ((got.status == 404 || got.status == 410) && fallback != null) {
+    const moved = fetchDeadline.fetchWithProviderDeadline("zen", PROBE_TIMEOUT_MS, "GET", `${fallback}/usage`, { accept: "application/json", authorization: `Bearer ${key}`, "user-agent": requestHeaders.getMercuryUserAgent() }, "")
+    if (moved.status != 404 && moved.status != 410) {
+      zenAccounts.moved(base)
+      got = moved
+    }
+  }
+  let probe: ZenGoProbe = { state: "invalid" }
+  if (got.status == 0) {
+    probe = { state: "unreachable", message: got.error }
+  } else {
+    const body = wirecore.parse(got.body)
+    const error = wirecore.at(body, "error")
+    const message = wirecore.text(error, "message")
+    if (got.status == 403 && wirecore.text(error, "type") == "EntitlementError") {
+      probe = { state: "no-plan" }
+    } else if (got.status < 200 || got.status > 299) {
+      probe = { state: "refused", status: got.status, detail: message != "" ? message : null }
+    } else {
+      const decoded = decodeZenGoUsage(body, nowMs)
+      probe = decoded != null ? { state: "confirmed", usage: decoded } : { state: "invalid" }
+    }
+  }
+  noted(probe, credentialIdentity.credentialFingerprint(key), nowMs)
+  return probe
+}
+
+function zenGoFailureWords(failure: ZenGoFailure): string {
+  if (failure.kind == "refused") {
+    return `OpenCode Zen refused the key on the usage read${failure.status != null ? ` (HTTP ${failure.status})` : ""} \u{2014} /logins zen replaces it`
+  }
+  if (failure.kind == "invalid") {
+    return "OpenCode Zen usage read returned an unrecognised response \u{2014} no new usage recorded"
+  }
+  return "OpenCode Zen usage read unavailable \u{2014} retry /usage"
+}
+
+function zenGoWindowLine(window: ZenGoWindow, zone: localtime.Zone): string {
+  const reset = window.resetsAtMs != null ? ` \u{b7} resets ${usageLines.localeString(window.resetsAtMs, zone)}` : ""
+  return `Go ${window.name} ${Math.round(window.usedPercent)}%${window.status == "rate-limited" ? " (limit reached)" : ""}${reset}`
+}
+
+function refreshZenGoUsage(force: bool): ZenGoObservation uses shell, network, clock, secrets {
+  const now = clock.now()
+  const seen = zenObservedGoUsage()
+  const usage = seen.usage
+  const fresh = usage != null ? now - usage.observedAtMs < usageFreshness.USAGE_POLL_TTL_MS : seen.plan == "none" && now - lastAttempt() < usageFreshness.USAGE_POLL_TTL_MS
+  if (!force && fresh) {
+    return seen
+  }
+  const key = compatRoadAccounts.resolveApiKey("zen")
+  if (key == null) {
+    return seen
+  }
+  attempted(now)
+  fetchZenGoUsage(key.key)
+  return zenObservedGoUsage()
+}

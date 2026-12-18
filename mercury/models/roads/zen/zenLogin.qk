@@ -1,0 +1,32 @@
+const ZEN_KEY_RECEIPT_TAIL = "Requests use opencode.ai/zen at the vendor's pay-as-you-go prices; the balance and auto-reload live in the console."
+
+function storeZenApiKeyLogin(typed: string): compatRoadLogin.Stored uses files, shell, network, secrets, clock, random, screen {
+  const key = typed.trim()
+  if (key == "") {
+    return { ok: false, stored: false, receipt: "Paste a non-empty OpenCode Zen API key." }
+  }
+  const probe = zenUsageState.fetchZenGoUsage(key)
+  let note = ""
+  switch (probe.state) {
+    case "refused":
+      if (probe.status == 401) {
+        return { ok: false, stored: false, receipt: `OpenCode Zen refused this key (HTTP 401${probe.detail != null ? `, ${probe.detail}` : ""}) \u{2014} nothing stored; create a key at opencode.ai/auth and paste again.` }
+      }
+      note = `UNVERIFIED \u{2014} the usage read answered HTTP ${probe.status}; the first turn proves the key`
+    case "no-plan":
+      note = "key accepted \u{b7} no OpenCode Go plan \u{2014} turns draw the pay-as-you-go balance"
+    case "confirmed":
+      const zone = localtime.load()
+      note = `key accepted \u{b7} OpenCode Go plan \u{b7} ${probe.usage.windows.map(window => zenUsageState.zenGoWindowLine(window, zone)).join(" \u{b7} ")}`
+    case "invalid":
+      note = "key accepted \u{b7} the usage read returned an unrecognised response"
+    case "unreachable":
+      note = `UNVERIFIED \u{2014} the usage read could not confirm the key (${probe.message.split(key).join("[redacted]")}); the first turn proves it`
+  }
+  const trouble = signin.kept("zen", key)
+  if (trouble != "") {
+    return { ok: false, stored: false, receipt: `Could not store the key: ${trouble}` }
+  }
+  const shadow = signin.shadowOf([zenAccounts.ZEN_ENV_KEY]) != "" ? ` NOTE: ${zenAccounts.ZEN_ENV_KEY} is set and wins over this stored key.` : ""
+  return { ok: true, stored: true, receipt: `OpenCode Zen API key stored (auth-scoped, mode 600) \u{b7} ${note}. ${ZEN_KEY_RECEIPT_TAIL}${shadow}` }
+}
