@@ -54,7 +54,18 @@ function healthAction(rest: string[]): int uses files, clock, shell, screen, ran
     shown = filtered
   }
   if (asJson) {
-    screen.print(slowOperations.jsonStringify(healthCertCore.certJson(shown), 2))
+    let body: Map<string, json.Value> = new Map()
+    body.set("certSchema", 2)
+    const cert = healthCertCore.certJson(shown)
+    if (cert != null && cert.kind == "map") {
+      for (const [key, value] of cert.map) {
+        body.set(key, value)
+      }
+    }
+    if (only == null) {
+      body.set("readiness", { kind: "list", list: readiness.collectReadiness(false).records.map(r => readiness.recordJson(r)) })
+    }
+    screen.print(slowOperations.jsonStringify({ kind: "map", map: body }, 2))
     return shown.verdict == "fault" ? 3 : 0
   }
   screen.write(healthPresentation.renderPlainCertificate(shown))

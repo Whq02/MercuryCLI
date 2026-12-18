@@ -138,3 +138,25 @@ function catalogueServerConfigs(cwd: string): builtinServers.Named[] uses files,
   }
   return out
 }
+
+function serverCatalogueRecords(): readiness.ReadinessRecord[] uses files, shell, clock {
+  if (!mercuryLsp.mercuryLspEnabled()) {
+    return []
+  }
+  const at = clock.now()
+  const cwd = filesCwd.getCwd("")
+  const cwdEntries = listCwdEntries(cwd)
+  let out: readiness.ReadinessRecord[] = []
+  for (const entry of SERVER_CATALOGUE) {
+    const probe = probeCatalogueEntry(entry, cwd, cwdEntries, false)
+    const id = `catalogue:lsp:${entry.id}`
+    if (probe.binaryPath != "" && probe.rootMatched) {
+      out.push({ id, kind: "lane", label: `${entry.label} (offered)`, state: "configured", detail: `binary present (${probe.binaryPath}, ${probe.binarySource}) and a root marker matches \u{2014} offered to the manager; spawns lazily on first ${[...entry.extensionToLanguage.keys()].join("/")} operation`, source: "serverCatalogue probe", lastCheckedAt: at })
+    } else if (probe.binaryPath != "") {
+      out.push({ id, kind: "lane", label: `${entry.label} (detected)`, state: "configured", detail: `binary present (${probe.binaryPath}) but no root marker (${entry.rootMarkers.join(", ")}) in ${cwd} \u{2014} not offered here; wire it via MERCURY_LSP_SERVERS (or an extension) to force it`, source: "serverCatalogue probe", lastCheckedAt: at })
+    } else {
+      out.push({ id, kind: "lane", label: entry.label, state: "unavailable", detail: `no ${entry.binaries.join("/")} on PATH (${entry.languages.join(", ")})`, remedy: remedyFor(entry), source: "serverCatalogue probe", lastCheckedAt: at })
+    }
+  }
+  return out
+}
