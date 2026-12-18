@@ -771,3 +771,4 @@ src/models/hosting/compute/firstContact.ts -> mercury/models/hosting/compute/fir
 src/models/effort/effortStamp.ts -> mercury/models/effort/effortStamp.qk
 src/models/usage/billing.ts -> mercury/models/usage/billing.qk
 src/models/jev/jevSessionFacts.ts -> mercury/models/jev/jevSessionFacts.qk (an unknown status kind from the session reads as unreported)
+src/models/hosting/compute/runtime.ts -> mercury/models/hosting/compute/computeRuntime.qk
