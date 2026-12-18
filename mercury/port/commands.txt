@@ -15,7 +15,7 @@ src/commands/advise/advise.ts -> mercury/commands/advise/adviseCommand.qk
 src/commands/advise/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/agents/agents.tsx -> mercury/commands/agents/agentsCommand.qk (NotYet inside)
 src/commands/agents/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/appearance/appearance.tsx -> mercury/commands/appearance/appearanceCommand.qk (NotYet inside)
+src/commands/appearance/appearance.tsx -> mercury/commands/appearance/appearanceCommand.qk
 src/commands/appearance/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/audit/index.ts -> mercury/commands/audit/auditCommand.qk
 src/commands/bootmenu/bootmenu.ts -> mercury/commands/bootmenu/bootmenuCommand.qk
@@ -104,7 +104,7 @@ src/commands/swarm/swarm.ts -> mercury/commands/swarm/swarmCommand.qk (NotYet in
 src/commands/swarmchat/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/swarmchat/swarmchat.ts -> mercury/commands/swarmchat/swarmchatCommand.qk
 src/commands/trace/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
-src/commands/trace/trace.tsx -> mercury/commands/trace/traceCommand.qk (NotYet inside)
+src/commands/trace/trace.tsx -> mercury/commands/trace/traceCommand.qk
 src/commands/update-notes/index.ts -> mercury/commands/catalogue/commandList.qk (folded)
 src/commands/update-notes/update-notes.ts -> mercury/commands/update-notes/updateNotesCommand.qk
 src/commands/verify/index.ts -> mercury/commands/verify/verifyCommand.qk
@@ -266,3 +266,6 @@ src/commands/feedback/healthSection.ts -> mercury/commands/feedback/healthSectio
 src/commands/localsetup/SetupList.tsx -> mercury/commands/localsetup/SetupList.qk
 src/commands/localsetup/SetupInput.tsx -> mercury/commands/localsetup/SetupInput.qk
 src/commands/localsetup/SetupChecklist.tsx -> mercury/commands/localsetup/SetupChecklist.qk
+src/commands/appearance/ThemePicker.tsx -> mercury/commands/appearance/ThemePicker.qk
+src/commands/trace/TraceView.tsx -> mercury/commands/trace/TraceView.qk (read when opened and on r, where today's vitals bus refreshes it)
+src/commands/model/engine/facts.ts -> mercury/commands/model/engine/engineFacts.qk (renamed: facts is too wide a namespace)
