@@ -428,6 +428,30 @@ function later(seen: int, was: int): int {
   return seen < 0 ? was : seen
 }
 
+function stands(mut state: Stream, ended: string): bool {
+  if (state.done || state.fault != null || state.id == "" || !["", "read-failed", "idle-timeout", "silent-after-headers"].includes(ended)) {
+    return false
+  }
+  if (ended == "" && state.stop != "") {
+    state.done = true
+    return true
+  }
+  const settled = state.open ? state.blocks.length - 1 : state.blocks.length
+  let called = false
+  for (let i = 0; i < settled; i += 1) {
+    called = called || state.blocks[i].kind == "tool_use"
+  }
+  const said = ended != "read-failed" && !state.open && settled > 0 && state.stop == "" && state.blocks[settled - 1].kind == "text"
+  if (!called && !said) {
+    return false
+  }
+  state.blocks = state.blocks.slice(0, settled)
+  state.open = false
+  state.stop = called ? "tool_use" : "end_turn"
+  state.done = true
+  return true
+}
+
 function finish(state: Stream): dialog.Reply {
   let reply: dialog.Reply = { parts: [], stop: state.stop, usage: state.usage, fault: state.fault }
   if (state.served != "") {
@@ -437,7 +461,7 @@ function finish(state: Stream): dialog.Reply {
     reply.id = state.id
   }
   if (reply.fault == null && !state.done) {
-    reply.fault = { kind: "cut_off", message: "the reply ended before the provider finished it", retryMs: -1 }
+    reply.fault = { kind: "cut_off", message: "the reply ended before the provider finished it", retryMs: -1, cut: { events: 0, blocks: state.blocks.length, silentMs: 0, words: "" } }
   }
   const sound = reply.fault == null
   for (const block of state.blocks) {

@@ -223,3 +223,4 @@ src/platform/shell/bash/treeSitterAnalysis.ts -> mercury/permissions/rules/decis
 src/platform/grammars/grammarRegistry.ts -> mercury/platform/grammars/grammarRegistry.qk
 src/platform/grammars/grammarFacility.ts -> mercury/platform/grammars/grammarFacility.qk
 src/platform/grammars/wasmTiering.ts -> not needed: the grammars run in library/wasm.qk, which has no optimising tier to hold
+src/platform/environment/envValidation.ts -> mercury/platform/environment/envValidation.qk

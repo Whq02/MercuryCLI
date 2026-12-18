@@ -94,12 +94,15 @@ type Usage = {
   written1h?: int,
 }
 
+type StreamCut = { events: int, blocks: int, silentMs: int, words: string }
+
 type Fault = {
   kind: string,
   message: string,
   retryMs: int,
   status?: int,
   code?: string,
+  cut?: StreamCut,
   said?: string,
   wire?: string,
   headers?: Map<string, string>,

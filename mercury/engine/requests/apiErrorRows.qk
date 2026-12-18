@@ -101,11 +101,12 @@ function streamFaultFactsOf(text: string): StreamFaultFacts | null {
     return null
   }
   const rest = text.slice(at + marker.length)
-  const close = rest.indexOf(") \u{2014} ")
+  const dash = ") \u{2014} "
+  const close = rest.indexOf(dash)
   if (close < 0) {
     return null
   }
-  return { provider: text.slice(PREFIX.length + 2, at), code: rest.slice(0, close), message: rest.slice(close + 5) }
+  return { provider: text.slice(PREFIX.length + 2, at), code: rest.slice(0, close), message: rest.slice(close + dash.length) }
 }
 
 function streamFaultNoticeLine(text: string | null, action: string): string {

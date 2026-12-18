@@ -14,15 +14,6 @@ function detect() uses shell {
   settle(flagRegistry.flagEnv("MERCURY_API_TIMEOUT_MS"))
 }
 
-function apiTimeoutMsOverride(raw: string): int | null {
-  const trimmed = raw.trim()
-  if (trimmed == "" || !trimmed.split("").every(c => c >= "0" && c <= "9")) {
-    return null
-  }
-  const value = int(trimmed)
-  return value > 0 ? value : null
-}
-
 function SystemAPIErrorMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, retry: streamToScreen.Retrying, now: int, verbose: bool, width: int): string[] {
   const countdownMs = min(max(0, (now - retry.at) / 1000 * 1000), max(0, ((retry.waitMs + 999) / 1000) * 1000))
   const remainingSeconds = max(0, (retry.waitMs - countdownMs + 500) / 1000)
@@ -30,7 +21,7 @@ function SystemAPIErrorMessage(tok: mercuryTokens.Tokens, theme: themeTheme.Them
   const truncated = !verbose && rawBody.length > MAX_ERROR_LENGTH
   const body = truncated ? `${rawBody.slice(0, utf8.start(rawBody, MAX_ERROR_LENGTH))}\u{2026}` : rawBody
   const raw = timeoutEnvRaw() ?? ""
-  const parsedTimeoutMs = apiTimeoutMsOverride(raw)
+  const parsedTimeoutMs = envValidation.apiTimeoutMsOverride(raw)
   const lower = rawBody.toLowerCase()
   const looksLikeTimeout = lower.includes("timeout") || lower.includes("timed out") || lower.includes("time out") || lower.includes("timedout")
   let timeoutHint = ""
