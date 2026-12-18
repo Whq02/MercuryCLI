@@ -1039,3 +1039,12 @@ src/screen/tasks/renderToolActivity.tsx -> mercury/screen/tasks/renderToolActivi
 src/screen/tasks/useCrewLedger.ts -> mercury/screen/app-state/crewLedger.qk (folded: the session's crew is state.crew, whose roster keeps each crewmate until it is cleared, so no ledger is kept beside it)
 src/screen/tasks/background-tasks/overview.tsx -> mercury/screen/tasks/background-tasks/overview.qk (Enter on the compact work summary opens /runs with it on top; the repository line is read when it opens, and the session snapshot line reads unavailable: no daemon sessions list reaches the chat)
 src/screen/tasks/TaskList.tsx -> mercury/screen/tasks/TaskList.qk (under the spinner: ctrl+t shows the session's task list, saved as expandedView, and otherwise the next pending task reads next: …; the chat reloads the list whenever the task store says it changed)
+src/screen/model-picker/useDisplayedSessionModel.ts -> mercury/screen/model-picker/useDisplayedSessionModel.qk (the frame, the tag bar and the effort chip still read the window's own model and effort: the queued switch, the plan ride and the seat's sent effort show once they read these)
+src/screen/highlighted-code/cliHighlight.ts -> mercury/screen/highlighted-code/cliHighlight.qk (NotYet inside: the colours wait for highlight.js's engine and grammars in the library; code shows plain meanwhile, as today's does while cli-highlight loads)
+src/screen/highlighted-code/CliHighlightedCode.tsx -> mercury/screen/highlighted-code/CliHighlightedCode.qk
+src/screen/highlighted-code/HighlightedCode.tsx -> mercury/screen/highlighted-code/HighlightedCode.qk (the window is always the fullscreen layout, so it draws numbered lines)
+src/screen/structured-diff/StructuredDiff.tsx -> mercury/screen/structured-diff/StructuredDiff.qk (a hunk's lines are bounded and their tabs expanded, then drawn as ColorDiff draws them; the syntax colours wait for highlighted-code/cliHighlight.qk)
+src/screen/structured-diff/colorDiff.ts -> mercury/screen/structured-diff/StructuredDiff.qk (folded: ColorDiff is ours, structuredDiffFallback.qk; getSyntaxTheme waits for highlighted-code/cliHighlight.qk)
+src/screen/diff/reviewLayer.ts -> mercury/screen/diff/reviewLayer.qk (the /diff dialog's review keys, comment, resolve and send, are not drawn by screen/diff/DiffDialog.qk yet)
+src/screen/copyedit/copyeditFacts.ts -> mercury/screen/copyedit/copyeditFacts.qk
+src/screen/copyedit/copyeditRows.ts -> mercury/screen/copyedit/copyeditRows.qk

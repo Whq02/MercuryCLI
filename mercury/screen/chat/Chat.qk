@@ -499,6 +499,7 @@ function fresh(chatting: chat.Chatting): AppStateStore.AppState uses files, shel
   state.advise = adviseWords()
   state.depth = compositor.depth()
   messagesMarkdown.detect()
+  CliHighlightedCode.detect()
   SystemAPIErrorMessage.detect()
   state.zone = localtime.load()
   state.user = TranscriptNameplate.operatorName()

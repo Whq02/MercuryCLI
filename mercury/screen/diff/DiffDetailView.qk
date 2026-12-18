@@ -33,7 +33,7 @@ function DiffDetailView(tok: mercuryTokens.Tokens, theme: themeTheme.Theme, file
   if (hunks.length == 0) {
     rows.push(ThemedText.dimColor("No diff content"))
   } else {
-    rows = rows.concat(structuredDiffFallback.StructuredDiffFallback(theme, hunks[min(hunkIndex, hunks.length - 1)], false, max(1, columns - 4)))
+    rows = rows.concat(StructuredDiff.StructuredDiff(theme, hunks[min(hunkIndex, hunks.length - 1)], false, max(1, columns - 4)))
   }
   if (file.isTruncated) {
     rows.push(style.paint("\u{2026} diff truncated (exceeded 400 line limit)", { ...style.plain(), dim: true, italic: true }))
