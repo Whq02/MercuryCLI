@@ -266,3 +266,6 @@ src/integrations/ide/txAutoCapture.ts -> mercury/integrations/ide/txAutoCapture.
 src/integrations/ide/pythonProject.ts -> mercury/integrations/ide/pythonProject.qk (findPythonProjectRoot only; the interpreter probe, test files and the profile are not ported yet)
 src/integrations/mcp/membership.ts -> mercury/integrations/mcp/membership.qk
 src/integrations/mcp/toolsAnswer.ts -> mercury/integrations/mcp/toolsAnswer.qk
+src/integrations/mcp/mercuryServerConfig.ts -> mercury/integrations/mcp/mercuryServerConfig.qk
+src/integrations/mcp/mercuryServer.ts -> mercury/integrations/mcp/mercuryServer.qk (served in the process by a direct call from mcpClient, with the acting agent taken from the call's seat; its tool list and words are in prompts.qk)
+src/integrations/mcp/renderTuiTool.ts -> mercury/integrations/mcp/mercuryServer.qk (NotYet inside: render_tui is listed and answers unavailable until a terminal screen is drawn to pixels in Quicksilver)

@@ -1,0 +1,333 @@
+failure ServerError { words: string }
+
+const SESSION_DIRECTOR = "main"
+
+function listed(): json.Value[] {
+  return wirecore.list(wirecore.parse(`{"tools":${prompts.MERCURY_SERVER_TOOLS}}`), "tools")
+}
+
+function served(name: string, config: mcpServerRecords.ServerConfig): mcpClient.Conn {
+  let capabilities: Map<string, json.Value> = new Map()
+  capabilities.set("tools", { kind: "map", map: new Map() })
+  let info: Map<string, json.Value> = new Map()
+  info.set("name", name)
+  info.set("title", "Mercury")
+  info.set("version", "0")
+  return { name, type: "connected", config, key: mcpServerRecords.cacheKey(name, config), capabilities: { kind: "map", map: capabilities }, serverInfo: { kind: "map", map: info }, instructions: prompts.MERCURY_SERVER_INSTRUCTIONS, error: null, era: "legacy", version: protocolClient.LATEST_PROTOCOL_VERSION, session: "", nextId: 0 }
+}
+
+function received(value: json.Value): string {
+  if (value == null) {
+    return "undefined"
+  }
+  return value.kind == "string" ? "string" : value.kind == "int" || value.kind == "decimal" ? "number" : value.kind == "bool" ? "boolean" : value.kind == "list" ? "array" : "object"
+}
+
+function matches(pattern: string, value: string): bool {
+  const compiled = regex.compile(pattern, "") catch {
+    return true
+  }
+  return regex.test(compiled, value)
+}
+
+function issuesOf(path: string, value: json.Value, schema: json.Value, required: bool): string[] {
+  const any = wirecore.list(schema, "anyOf")
+  const shape = any.length > 0 ? any[0] : schema
+  const types = wirecore.list(shape, "type")
+  const first = types.length > 0 ? types[0] : null
+  const wanted = first != null && first.kind == "string" ? first.string : wirecore.text(shape, "type")
+  if (value == null) {
+    return required ? [`${path}: Invalid input: expected ${wanted}, received undefined`] : []
+  }
+  if (received(value) != wanted) {
+    return [`${path}: Invalid input: expected ${wanted}, received ${received(value)}`]
+  }
+  let issues: string[] = []
+  if (value.kind == "list") {
+    const least = wirecore.number(shape, "minItems")
+    if (value.list.length < least) {
+      issues.push(`${path}: Too small: expected array to have >=${least} items`)
+    }
+    let index = 0
+    for (const item of value.list) {
+      issues = issues.concat(issuesOf(`${path}.${index}`, item, wirecore.at(shape, "items"), true))
+      index += 1
+    }
+  }
+  if (value.kind == "string") {
+    const least = wirecore.number(shape, "minLength")
+    if (value.string.length < least) {
+      issues.push(`${path}: Too small: expected string to have >=${least} characters`)
+    }
+    const pattern = wirecore.text(shape, "pattern")
+    if (pattern != "" && !matches(pattern, value.string)) {
+      issues.push(`${path}: Invalid string: must match pattern /${pattern}/`)
+    }
+  }
+  return issues
+}
+
+function checked(tool: string, given: json.Value) fails ServerError {
+  for (const each of listed()) {
+    if (wirecore.text(each, "name") != tool) {
+      continue
+    }
+    const schema = wirecore.at(each, "inputSchema")
+    const properties = wirecore.at(schema, "properties")
+    let required: string[] = []
+    for (const name of wirecore.list(schema, "required")) {
+      if (name.kind == "string") {
+        required.push(name.string)
+      }
+    }
+    let issues: string[] = []
+    if (properties != null && properties.kind == "map") {
+      for (const [name, shape] of properties.map) {
+        issues = issues.concat(issuesOf(name, wirecore.at(given, name), shape, required.includes(name)))
+      }
+    }
+    if (issues.length > 0) {
+      fail ServerError { words: prompts.mercuryInvalidArguments(tool, issues.join(", ")) }
+    }
+    return
+  }
+  fail ServerError { words: `Tool ${tool} not found` }
+}
+
+function stringsAt(given: json.Value, name: string): string[] | null {
+  const value = wirecore.at(given, name)
+  if (value == null || value.kind != "list") {
+    return null
+  }
+  let out: string[] = []
+  for (const each of value.list) {
+    if (each.kind == "string") {
+      out.push(each.string)
+    }
+  }
+  return out
+}
+
+function stringAt(given: json.Value, name: string): string | null {
+  const value = wirecore.at(given, name)
+  return value != null && value.kind == "string" ? value.string : null
+}
+
+function holderJson(holder: leaseHolders.LeaseHolder): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("sessionId", holder.sessionId)
+  out.set("agentId", holder.agentId)
+  out.set("pid", holder.pid)
+  const procStart = holder.procStart
+  if (procStart != null) {
+    out.set("procStart", procStart)
+  }
+  const seat = holder.seat
+  if (seat != null) {
+    out.set("seat", seat)
+  }
+  return { kind: "map", map: out }
+}
+
+function leaseJson(lease: leaseDb.ProjectLease): json.Value {
+  let out: Map<string, json.Value> = new Map()
+  out.set("path", lease.path)
+  out.set("holder", holderJson(lease.holder))
+  out.set("acquiredAt", lease.acquiredAt)
+  const epoch = lease.epoch
+  if (epoch != null) {
+    out.set("epoch", epoch)
+  }
+  return { kind: "map", map: out }
+}
+
+function leasesJson(leases: leaseDb.ProjectLease[]): json.Value {
+  let out: json.Value[] = []
+  for (const lease of leases) {
+    out.push(leaseJson(lease))
+  }
+  return out
+}
+
+function stringsJson(words: string[]): json.Value {
+  let out: json.Value[] = []
+  for (const word of words) {
+    out.push(word)
+  }
+  return out
+}
+
+function textResult(text: string): json.Value {
+  let block: Map<string, json.Value> = new Map()
+  block.set("type", "text")
+  block.set("text", text)
+  let content: json.Value[] = []
+  content.push({ kind: "map", map: block })
+  let out: Map<string, json.Value> = new Map()
+  out.set("content", content)
+  return { kind: "map", map: out }
+}
+
+function jsonResult(value: Map<string, json.Value>): json.Value {
+  return textResult(json.stringify({ kind: "map", map: value }, null, 2))
+}
+
+function structuredResult(text: string, value: Map<string, json.Value>): json.Value {
+  const result = textResult(text)
+  if (result != null && result.kind == "map") {
+    result.map.set("structuredContent", { kind: "map", map: value })
+  }
+  return result
+}
+
+function structuredJsonResult(value: Map<string, json.Value>): json.Value {
+  return structuredResult(json.stringify({ kind: "map", map: value }, null, 2), value)
+}
+
+function boardSeatOf(agentOrName: string): boardStore.Seat | null {
+  for (const seat of boardStore.seats()) {
+    if (seat.agent != boardStore.LEAD && (seat.agent == agentOrName || seat.name == agentOrName)) {
+      return seat
+    }
+  }
+  return null
+}
+
+function seated(holder: leaseHolders.LeaseHolder): leaseHolders.LeaseHolder {
+  if (holder.seat != null) {
+    return holder
+  }
+  const seat = boardSeatOf(holder.agentId)
+  return seat == null ? holder : { ...holder, seat: seat.name }
+}
+
+function projectRootOf(acting: leaseHolders.Acting): string uses files, shell, clock {
+  return leaseRoutes.workspaceViewOf(processState.getOriginalCwd(), acting.directory)
+}
+
+function noticed(mut value: Map<string, json.Value>, root: string, holder: leaseHolders.LeaseHolder) uses files {
+  const notice = leaseGate.leaseNoticeFor(root, holder)
+  if (notice != null) {
+    value.set("notice", notice)
+  }
+}
+
+function leaseTake(given: json.Value, acting: leaseHolders.Acting): json.Value uses files, shell, clock, random, screen fails leaseStore.LeaseError {
+  const root = projectRootOf(acting)
+  const taken = leaseStore.takeProjectLeases(root, stringsAt(given, "paths") ?? [], seated(acting.holder))
+  let value: Map<string, json.Value> = new Map()
+  value.set("ok", taken.ok)
+  if (taken.ok) {
+    value.set("held", taken.held)
+    value.set("under", taken.under)
+    value.set("leases", leasesJson(taken.leases))
+    value.set("generation", taken.generation)
+  } else {
+    const conflict = taken.conflict
+    if (conflict != null) {
+      value.set("conflict", leaseJson(conflict))
+    }
+    value.set("message", taken.message)
+  }
+  noticed(value, root, acting.holder)
+  return jsonResult(value)
+}
+
+function leaseRelease(given: json.Value, acting: leaseHolders.Acting): json.Value uses files, shell, clock, random, screen fails leaseStore.LeaseError {
+  const holder = acting.holder
+  const root = projectRootOf(acting)
+  const agentId = stringAt(given, "agentId")
+  const asked = wirecore.at(given, "all")
+  const all = asked != null && asked.kind == "bool" && asked.bool
+  const released = leaseStore.releaseProjectLeases(root, holder, stringsAt(given, "paths"), agentId, all)
+  let value: Map<string, json.Value> = new Map()
+  value.set("ok", true)
+  if (!all) {
+    value.set("agentId", agentId ?? holder.agentId)
+  }
+  value.set("released", released.released > 0)
+  noticed(value, root, holder)
+  return structuredJsonResult(value)
+}
+
+function receivingHolder(root: string, to: string, sessionId: string | null, actor: leaseHolders.LeaseHolder): leaseHolders.LeaseHolder uses files, shell, clock, random, screen fails leaseStore.LeaseError {
+  if (sessionId != null && sessionId != actor.sessionId) {
+    const known = leaseStore.listProjectLeases(root, sessionId, to).at(0)
+    if (known == null) {
+      fail leaseStore.LeaseError { words: prompts.leaseReceiverUnknown(to, sessionId) }
+    }
+    return known.holder
+  }
+  const seat = boardSeatOf(to)
+  const holder = leaseHolders.projectLeaseHolder(seat == null ? to : seat.agent)
+  return seat == null ? holder : { ...holder, seat: seat.name }
+}
+
+function leaseTransfer(given: json.Value, acting: leaseHolders.Acting): json.Value uses files, shell, clock, random, screen fails leaseStore.LeaseError {
+  const actor = acting.holder
+  const fromAgentId = stringAt(given, "fromAgentId")
+  if (fromAgentId != null && fromAgentId != actor.agentId && actor.agentId != SESSION_DIRECTOR) {
+    fail leaseStore.LeaseError { words: prompts.LEASE_TRANSFER_DIRECTOR_ONLY }
+  }
+  const root = projectRootOf(acting)
+  const giver = fromAgentId == null ? null : boardSeatOf(fromAgentId)
+  const from = fromAgentId == null || fromAgentId == actor.agentId ? actor : leaseHolders.projectLeaseHolder(giver == null ? fromAgentId : giver.agent)
+  const to = receivingHolder(root, stringAt(given, "toAgentId") ?? "", stringAt(given, "toSessionId"), actor)
+  const moved = leaseStore.transferProjectLeases(root, stringsAt(given, "paths") ?? [], from, to)
+  if (!moved.ok) {
+    fail leaseStore.LeaseError { words: moved.message }
+  }
+  const payloads = observedPayloads.observedLeaseHandoffs({ record: `lease generation ${moved.generation}`, paths: moved.paths, fromAgent: from.agentId, toAgent: moved.to.agentId, commitSha: stringAt(given, "commitSha") })
+  const receiver = moved.to.seat ?? moved.to.agentId
+  let receiverTold = false
+  if (moved.to.sessionId == actor.sessionId && moved.to.pid == actor.pid) {
+    const giverSeat = boardSeatOf(from.agentId)
+    receiverTold = announce.announceObservedPayloads(from.agentId, moved.to.agentId, actor.agentId, prompts.leaseHandoffText(giverSeat == null ? from.agentId : giverSeat.name, receiver, moved.paths.join(", ")), payloads)
+  }
+  let value: Map<string, json.Value> = new Map()
+  value.set("ok", true)
+  value.set("paths", stringsJson(moved.paths))
+  value.set("fromAgent", from.agentId)
+  value.set("toAgent", moved.to.agentId)
+  value.set("generation", moved.generation)
+  value.set("receiverTold", receiverTold)
+  const shown = json.stringify({ kind: "map", map: value }, null, 2)
+  value.set("payloads", wirecore.parse(json.stringify(payloads)) ?? [])
+  return structuredResult(`${shown}\n${crewPayloads.renderCrewPayloads(payloads)}${receiverTold ? "" : prompts.leaseReceiverNotTold(receiver)}`, value)
+}
+
+function leaseList(given: json.Value, acting: leaseHolders.Acting): json.Value uses files, shell, clock, random, screen fails leaseStore.LeaseError {
+  const root = projectRootOf(acting)
+  const listing = leaseStore.describeProjectLeases(root, stringAt(given, "sessionId"), stringAt(given, "agentId"))
+  let holders: json.Value[] = []
+  for (const each of listing.holders) {
+    let row: Map<string, json.Value> = new Map()
+    row.set("holder", holderJson(each.holder))
+    row.set("count", each.count)
+    row.set("under", each.under)
+    holders.push({ kind: "map", map: row })
+  }
+  let value: Map<string, json.Value> = new Map()
+  value.set("ok", true)
+  value.set("total", listing.total)
+  value.set("holders", holders)
+  const leases = listing.leases
+  if (leases != null) {
+    value.set("leases", leasesJson(leases))
+  }
+  noticed(value, root, acting.holder)
+  return structuredJsonResult(value)
+}
+
+function call(tool: string, given: json.Value, seat: string): json.Value uses files, shell, clock, random, screen fails ServerError {
+  checked(tool, given)
+  if (tool == "render_tui") {
+    fail ServerError { words: prompts.renderTuiUnavailable("the capture of this screen as a PNG is not built yet: it waits for a terminal screen drawn to pixels in Quicksilver") }
+  }
+  const acting = leaseHolders.acting(seat)
+  try {
+    return tool == "lease_take" ? leaseTake(given, acting) : tool == "lease_release" ? leaseRelease(given, acting) : tool == "lease_transfer" ? leaseTransfer(given, acting) : leaseList(given, acting)
+  } catch (e: leaseStore.LeaseError) {
+    fail ServerError { words: prompts.mercuryToolFailed(tool, e.words) }
+  }
+}

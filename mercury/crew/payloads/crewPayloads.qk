@@ -1,0 +1,79 @@
+type LeaseHandoff = { schema: int, kind: "lease_handoff", paths: string[], fromAgent: string, toAgent: string, commitSha: string | null, origin: "observed", source: string[], agent?: string }
+
+type CrewPayload = LeaseHandoff
+
+const CREW_PAYLOAD_SCHEMA = 1
+const COUNT_LIMIT = 8
+const PAYLOAD_BYTES = 8192
+const TOTAL_BYTES = 24576
+const PATHS_BOUND = 64
+const SOURCES_BOUND = 8
+const LINE_BREAKS = regex.compile("\\s*[\\r\\n\\u{b}\\f\\u{85}\\u{2028}\\u{2029}]+\\s*", "g")
+
+function crewPayloadGroups(payloads: CrewPayload[]): CrewPayload[][] {
+  let groups: CrewPayload[][] = []
+  let open: CrewPayload[] = []
+  let bytes = 0
+  for (const payload of payloads) {
+    const size = json.stringify(payload).length
+    if (open.length > 0 && open.length < COUNT_LIMIT && bytes + size <= TOTAL_BYTES) {
+      open.push(payload)
+      bytes += size
+      continue
+    }
+    if (open.length > 0) {
+      groups.push(open)
+    }
+    open = [payload]
+    bytes = size
+  }
+  if (open.length > 0) {
+    groups.push(open)
+  }
+  return groups
+}
+
+function short(hex: string): string {
+  return hex.slice(0, 10)
+}
+
+function onOneRow(written: string): string {
+  return crewFrames.proseForCaller(regex.replace(LINE_BREAKS, written, " "))
+}
+
+function headOf(payload: CrewPayload): string {
+  const sha = payload.commitSha
+  return `${payload.fromAgent} -> ${payload.toAgent}${sha == null ? "" : ` at ${short(sha)}`}: ${payload.paths.join(", ")}`
+}
+
+function renderCrewPayload(payload: CrewPayload): string {
+  const last = payload.source.length == 0 ? "" : payload.source[payload.source.length - 1]
+  const stamp = `observed ${regex.replace(LINE_BREAKS, last, " ")}${payload.source.length > 1 ? ` +${payload.source.length - 1}` : ""}`
+  const head = headOf(payload)
+  return `[${payload.kind} ${stamp}]${head == "" ? "" : ` ${onOneRow(head)}`}`
+}
+
+function renderCrewPayloads(payloads: CrewPayload[]): string {
+  let lines: string[] = []
+  const own = payloads.filter(payload => payload.agent == null)
+  if (own.length > 0) {
+    lines.push(prompts.CREW_PAYLOADS_OBSERVED_LEGEND)
+    for (const payload of own) {
+      lines.push(renderCrewPayload(payload))
+    }
+  }
+  let agents: string[] = []
+  for (const payload of payloads) {
+    const agent = payload.agent
+    if (agent != null && !agents.includes(agent)) {
+      agents.push(agent)
+    }
+  }
+  for (const agent of agents) {
+    lines.push(prompts.crewPayloadsObservedOf(agent))
+    for (const payload of payloads.filter(each => each.agent == agent)) {
+      lines.push(renderCrewPayload(payload))
+    }
+  }
+  return lines.join("\n")
+}

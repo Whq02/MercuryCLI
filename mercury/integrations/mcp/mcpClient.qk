@@ -394,6 +394,10 @@ function deadlineLabel(ms: int): string {
 }
 
 function connectToServer(name: string, config: mcpServerRecords.ServerConfig) uses files, network, shell, clock, random, secrets {
+  if (mercuryServerConfig.isMercuryServer(name) && mercuryServerConfig.isMercuryServerEnabled()) {
+    keep(mercuryServer.served(name, config))
+    return
+  }
   const transport = mcpServerRecords.transportOf(config)
   if (transport == "stdio") {
     const refusal = stdioCommandSafety.mcpStdioCommandRefusal(name, config)
@@ -546,7 +550,7 @@ function fetchList(conn: Conn, method: string, field: string): json.Value[] uses
 function fetchToolsForClient(conn: Conn): ToolDef[] uses files, network, shell, clock, random, secrets {
   let raw: json.Value[] = []
   try {
-    raw = mcpToolList.listAllTools(conn.name)
+    raw = served(conn.name) ? mercuryServer.listed() : mcpToolList.listAllTools(conn.name)
   } catch (e: Failed) {
     return []
   }
@@ -623,7 +627,23 @@ function connectConfigured() uses files, network, shell, clock, random, secrets 
       discover(name)
     }
   }
+  if (mercuryServerConfig.isMercuryServerEnabled()) {
+    connectToServer(mercuryServerConfig.MERCURY_SERVER_NAME, mercuryServerConfig.mercuryServerConfig())
+    discover(mercuryServerConfig.MERCURY_SERVER_NAME)
+  }
   settleLaunch()
+}
+
+function served(name: string): bool uses shell {
+  return mercuryServerConfig.isMercuryServer(name) && mercuryServerConfig.isMercuryServerEnabled()
+}
+
+function callServed(tool: string, args: json.Value, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed {
+  try {
+    return mcpResults.processMCPResult(mercuryServer.call(tool, nullOptionals.withoutNullOptionals(args, inputSchema), seat), tool, mercuryServerConfig.MERCURY_SERVER_NAME)
+  } catch (e: mercuryServer.ServerError) {
+    fail Failed { message: prompts.mcpToolFailed(tool, mercuryServerConfig.MERCURY_SERVER_NAME, e.words) }
+  }
 }
 
 function connectedInBackground(): int uses files, network, shell, clock, random, secrets {
@@ -701,10 +721,13 @@ function callToolOnce(conn: Conn, tool: string, args: json.Value, toolUseId: str
 
 failure McpSessionExpired { serverName: string }
 
-function callTool(server: string, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets fails Failed {
+function callTool(server: string, tool: string, args: json.Value, toolUseId: string, inputSchema: json.Value, seat: string): mcpContentSize.McpResult uses files, network, shell, clock, random, secrets, screen fails Failed {
   const config = configOf(server)
   if (config == null) {
     fail Failed { message: prompts.mcpNotConnected(server) }
+  }
+  if (served(server)) {
+    return callServed(tool, args, inputSchema, seat)
   }
   let retried = false
   while (true) {
