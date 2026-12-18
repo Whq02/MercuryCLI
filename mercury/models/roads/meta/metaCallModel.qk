@@ -1,0 +1,48 @@
+function buildMetaExtras(args: compatWire.LaneExtrasArgs): Map<string, json.Value> {
+  const vocabulary = metaCatalogue.metaEfforts(args.wireModel)
+  const asked = args.effortValue
+  let extras: Map<string, json.Value> = new Map()
+  extras.set("stream_options", compatWire.includeUsage())
+  if (vocabulary.length > 0 && asked != null) {
+    const effort = modelEffort.nearestSupportedWireEffort(asked, vocabulary)
+    if (effort != null) {
+      extras.set("reasoning_effort", effort)
+    }
+  }
+  const output = args.maxOutputTokensOverride
+  if (output != null) {
+    extras.set("max_completion_tokens", output)
+  }
+  return extras
+}
+
+function metaAdmit(asked: string, snapshot: compatRoadCatalogue.Snapshot | null, account: string): compatChatCallModel.Verdict {
+  let models: compatRoadCatalogue.Live[] = []
+  if (snapshot != null) {
+    models = snapshot.models
+  }
+  let model: string | null = models.find(row => row.id.toLowerCase() == asked.toLowerCase())?.id ?? asked
+  if (asked.trim().toLowerCase() == "muse") {
+    model = null
+    if (snapshot != null && snapshot.fetchedAtMs > 0) {
+      model = snapshot.models.find(row => !metaPins.isMetaContributorModel(row.id))?.id
+    }
+  }
+  const lastError = snapshot?.lastError ?? ""
+  const refused = lastError.includes("refused the credential")
+  const kind = refused ? "auth" : "bad_request"
+  if (refused) {
+    return { refusal: `${lastError} \u{2014} /logins meta replaces the key.`, kind, model: asked }
+  }
+  if (model == null) {
+    return { refusal: "Meta cannot resolve 'muse' until the account's live list serves a Standard Muse Spark model; Contributor models permit training on your data and must be selected explicitly. /model refreshes the list.", kind, model: asked }
+  }
+  if (!metaPins.isMetaChatModelId(model)) {
+    return { refusal: `Meta model '${model}' is not a Muse Spark chat model; image generation, transcription and segmentation endpoints are not supported here.`, kind, model }
+  }
+  const wanted = model.toLowerCase()
+  if (snapshot != null && snapshot.fetchedAtMs > 0 && !snapshot.models.some(row => row.id.toLowerCase() == wanted)) {
+    return { refusal: catalogueAdmission.modelNotOfferedByCatalogue(model, account, snapshot.models.map(row => row.id)), kind, model }
+  }
+  return { refusal: "", kind: "", model }
+}

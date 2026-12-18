@@ -146,7 +146,8 @@ function fetchLive(lane: string): Listed uses files, shell, network, secrets {
     read.push(model)
   }
   const sorted = read.sorted((a, b) => {
-    const ahead = road.rank(a) - road.rank(b)
+    const rank = road.rank
+    const ahead = rank == null ? 0 : rank(a) - rank(b)
     return ahead != 0 ? ahead : a.created != b.created ? b.created - a.created : ordered(a.id, b.id)
   })
   return { models: sorted, tally: road.tally ? tally : 0, error: catalogueBody.checkCatalogueRows(lane, true, data.list.length, read.length), status: got.status }
