@@ -6,7 +6,7 @@ type Input = { notebook_path: string, cell_id: string | null, new_source: string
 
 type Refusal = { message: string }
 
-type Output = { text: string, failed: bool, result: json.Value }
+type Output = { text: string, failed: bool, result: json.Value, effect: dialog.ToolEffect }
 
 function text(args: Map<string, json.Value>, name: string): string | null {
   const v = args.get(name)
@@ -184,8 +184,12 @@ function output(given: Input, cellId: string | null, language: string, editMode:
   return { kind: "map", map: out }
 }
 
-function failedCall(given: Input, resolvedPath: string, error: string): Output {
-  return { text: error, failed: true, result: output(given, given.cell_id, DEFAULT_LANGUAGE, "replace", error, resolvedPath, "", "") }
+function effectFor(outcome: dialog.ToolEffectOutcome, startedAt: int, changedPaths: string[], evidence: string): dialog.ToolEffect uses clock {
+  return { outcome, operation: "notebook.edit", changedPaths, evidence, startedAt, completedAt: clock.now() }
+}
+
+function failedCall(given: Input, resolvedPath: string, startedAt: int, error: string, evidence: string | null): Output uses clock {
+  return { text: error, failed: true, result: output(given, given.cell_id, DEFAULT_LANGUAGE, "replace", error, resolvedPath, "", ""), effect: effectFor("failed", startedAt, [], evidence ?? error) }
 }
 
 function primitiveRefusal(target: json.Value): string {
@@ -224,27 +228,28 @@ function replaced(target: Map<string, json.Value>, given: Input): Map<string, js
 }
 
 function notebookEdit(given: Input, use: tool.Use): Output uses files, shell, clock, random {
+  const startedAt = clock.now()
   const resolvedPath = resolveNotebookPath(given.notebook_path, use.seat)
   fileHistory.fileHistoryTrackEdit(resolvedPath, use.id)
   let meta: syncFileRead.FileWithMetadata = { content: "", rawContent: "", encoding: "utf8", lineEndings: "LF", losslessDecode: true }
   try {
     meta = syncFileRead.readFileSyncWithMetadata(resolvedPath)
   } catch (e: files.NotFound) {
-    return failedCall(given, resolvedPath, prompts.noSuchFileOpen(resolvedPath))
+    return failedCall(given, resolvedPath, startedAt, prompts.noSuchFileOpen(resolvedPath), null)
   } catch (e: syncFileRead.NotARegularFile) {
-    return failedCall(given, resolvedPath, prompts.notRegularFile(e.path, e.kind))
+    return failedCall(given, resolvedPath, startedAt, prompts.notRegularFile(e.path, e.kind), null)
   }
   const content = meta.content
   const parsed = readNotebookContent(content)
   if (parsed == null || parsed.kind != "map") {
-    return failedCall(given, resolvedPath, prompts.NOTEBOOK_NOT_JSON)
+    return failedCall(given, resolvedPath, startedAt, prompts.NOTEBOOK_NOT_JSON, "notebook is not valid JSON")
   }
   let notebook = parsed.map
   let cells = cellsOf(parsed)
   const editMode = given.edit_mode ?? "replace"
   const refusal = cellRefusal(cells, given.cell_id, editMode)
   if (refusal != "") {
-    return failedCall(given, resolvedPath, refusal)
+    return failedCall(given, resolvedPath, startedAt, refusal, null)
   }
   const language = notebookLanguage(parsed)
   const cellId = given.cell_id ?? ""
@@ -303,7 +308,7 @@ function notebookEdit(given: Input, use: tool.Use): Output uses files, shell, cl
     if (target == null || target.kind != "map") {
       const why = primitiveRefusal(target)
       if (why != "") {
-        return failedCall(given, resolvedPath, why)
+        return failedCall(given, resolvedPath, startedAt, why, null)
       }
     } else {
       cells[cellIndex] = { kind: "map", map: replaced(target.map, given) }
@@ -317,7 +322,7 @@ function notebookEdit(given: Input, use: tool.Use): Output uses files, shell, cl
   fileStateCache.set(use.seat, resolvedPath, fileStateCache.held(updatedFile, files.stat(resolvedPath).modified / 1000000, null, null, false, false))
   const shownId = resultCellId ?? "undefined"
   const answer = effectiveMode == "replace" ? prompts.notebookCellUpdated(shownId, given.new_source) : effectiveMode == "insert" ? prompts.notebookCellInserted(shownId, given.new_source) : prompts.notebookCellDeleted(shownId)
-  return { text: answer, failed: false, result: output(given, resultCellId, language, effectiveMode, "", resolvedPath, content, updatedFile) }
+  return { text: answer, failed: false, result: output(given, resultCellId, language, effectiveMode, "", resolvedPath, content, updatedFile), effect: effectFor("succeeded", startedAt, [resolvedPath], `${effectiveMode} cell in ${given.notebook_path}`) }
 }
 
 function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, clock, random fails tools.Refused {
@@ -332,5 +337,5 @@ function call(given: json.Value, use: tool.Use): dialog.Part uses files, shell, 
     fail tools.Refused { why: denied }
   }
   const done = notebookEdit(read, use)
-  return { kind: "result", id: use.id, text: done.text, failed: done.failed, toolUseResult: done.result }
+  return { kind: "result", id: use.id, text: done.text, failed: done.failed, toolUseResult: done.result, effect: done.effect }
 }
