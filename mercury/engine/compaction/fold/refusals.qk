@@ -19,7 +19,7 @@ function isOverflowAnswer(fault: dialog.Fault, family: string): bool {
 }
 
 function providerSentenceOf(text: string): Sentence {
-  const prefix = `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: `
+  const prefix = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: `
   let words = text.startsWith(prefix) ? text.slice(prefix.length) : text
   let status: int | null = null
   const spelled = overflowSignal.found("^(\\d{3})\\s+", words)

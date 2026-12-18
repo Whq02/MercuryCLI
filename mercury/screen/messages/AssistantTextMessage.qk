@@ -1,16 +1,114 @@
 const NO_RESPONSE_REQUESTED = "No response requested."
+const DEFAULT_API_TIMEOUT_MS = 600000
+const ANTHROPIC_BILLING_PAGE = "platform.claude.com/settings/billing"
 
-function AssistantTextMessage(theme: themeTheme.Theme, text: string, leadingPlate: string, width: int): string[] {
+type Facts = { otherProviders: string[], switchTarget: string, timeoutConfigured: string | null, timeoutParsed: int | null }
+
+function idleFacts(): Facts {
+  return { otherProviders: [], switchTarget: "their models", timeoutConfigured: null, timeoutParsed: null }
+}
+
+function readFacts(): Facts uses files, shell, secrets {
+  let otherProviders: string[] = []
+  for (const entry of wallet.walletEntries()) {
+    const display = routeLaw.providerDisplayName(entry.provider)
+    if (entry.provider != "anthropic" && !otherProviders.includes(display)) {
+      otherProviders.push(display)
+    }
+  }
+  let switchTarget = "their models"
+  if (otherProviders.length > 0) {
+    const decision = computedDefault.computedDefault()
+    const provider = decision.provider
+    if (provider != null && provider != "anthropic" && decision.row != "") {
+      switchTarget = decision.row
+    }
+  }
+  const configured = flagRegistry.flagEnv("MERCURY_API_TIMEOUT_MS")
+  return { otherProviders, switchTarget, timeoutConfigured: configured == "" ? null : configured, timeoutParsed: envValidation.apiTimeoutMsOverride(configured) }
+}
+
+function errored(theme: themeTheme.Theme, text: string, width: int): string[] {
+  return wrap.flowed(color.paint(text, theme.error), width)
+}
+
+function dimmed(text: string, width: int): string[] {
+  return wrap.flowed(ThemedText.dimColor(text), width)
+}
+
+function upgradeTip(model: string): string | null {
+  const tip = contextWindowUpgradeCheck.getUpgradeMessage(model) catch {
+    return null
+  }
+  return tip
+}
+
+function AssistantTextMessage(theme: themeTheme.Theme, tok: mercuryTokens.Tokens, text: string, leadingPlate: string, facts: Facts, mainModel: string, verbose: bool, crewmate: bool, width: int): string[] {
   if (text.trim() == "" || text == NO_RESPONSE_REQUESTED) {
     return []
+  }
+  if (rateLimitMessages.isRateLimitErrorMessage(text)) {
+    return RateLimitMessage.RateLimitMessage(theme, text, width)
+  }
+  if (text == apiErrorRows.PROMPT_TOO_LONG_ERROR_MESSAGE) {
+    const tip = upgradeTip(mainModel)
+    return [...errored(theme, "Context limit reached. Run /compact to continue with a summarized history, or /clear to start fresh.", width), ...(tip == null ? [] : dimmed(tip, width))]
+  }
+  if (text == apiErrorRows.CREDIT_BALANCE_TOO_LOW_ERROR_MESSAGE) {
+    return errored(theme, `Anthropic says this account's credit balance is too low \u{b7} Add funds at https://${ANTHROPIC_BILLING_PAGE}`, width)
+  }
+  if (text == apiErrorRows.INVALID_API_KEY_ERROR_MESSAGE) {
+    if (facts.otherProviders.length == 0) {
+      return errored(theme, "Not logged in \u{b7} Run /logins", width)
+    }
+    const key = credentialEnvSpellings.PROVIDER_CREDENTIAL_ENV_VARS["anthropic"][0]
+    return [
+      ...errored(theme, `No ${routeLaw.providerDisplayName("anthropic")} account for this model`, width),
+      ...dimmed(`${facts.otherProviders.join(" \u{b7} ")} ${facts.otherProviders.length > 1 ? "are" : "is"} connected \u{2014} /model switches to ${facts.switchTarget}, or /logins anthropic or ${key} adds one.`, width)
+    ]
+  }
+  if (apiErrorRows.isInvalidCredentialWords(text) || text == chooseAModel.CHOOSE_A_MODEL_DOOR) {
+    return errored(theme, text, width)
+  }
+  if (text == apiErrorRows.API_TIMEOUT_ERROR_MESSAGE) {
+    const configured = facts.timeoutConfigured
+    const hint = configured != null
+      ? (facts.timeoutParsed == null
+        ? `MERCURY_API_TIMEOUT_MS is set to ${configured}, which is not a whole number of milliseconds \u{2014} the default applied; unset it or set e.g. 120000.`
+        : `MERCURY_API_TIMEOUT_MS is set to ${configured} \u{2014} increase it to allow slower responses.`)
+      : `Set the MERCURY_API_TIMEOUT_MS environment variable to raise the request budget (current default: ${DEFAULT_API_TIMEOUT_MS} ms).`
+    return [...errored(theme, text, width), ...dimmed(hint, width)]
+  }
+  if (text == apiErrorRows.CUSTOM_OFF_SWITCH_MESSAGE) {
+    return wrap.flowed(color.paint(text, theme.warning), width)
   }
   if (text == prompts.INTERRUPT_MESSAGE || text == prompts.INTERRUPT_MESSAGE_FOR_TOOL_USE) {
     return [InterruptedByUser.InterruptedByUser("")]
   }
-  return messagesMarkdown.Markdown(theme, text, leadingPlate, theme.text, width)
+  if (apiErrorPrefix.startsWithApiErrorPrefix(text)) {
+    return ErrorCard(tok, text, verbose, width)
+  }
+  let proseText = text
+  let note: string | null = null
+  if (crewmate && savedCloseNote.holdsSavedCloseNote(text)) {
+    const parsed = savedCloseNote.savedCloseNoteIn(text)
+    proseText = parsed.prose
+    const declared = parsed.declared
+    const raw = parsed.malformedRaw
+    if (declared != null) {
+      note = closeNote.crewmateCloseNoteOf(declared)
+    } else if (raw != null) {
+      note = `close note (unreadable) \u{2014} ${raw}`
+    }
+  }
+  const cleanProse = sentinel.withoutMissionMetSentinel(proseText)
+  const hasProse = cleanProse.trim() != ""
+  if (!hasProse) {
+    return note == null ? [] : wrap.flowed(leadingPlate + ThemedText.dimColor(note), width)
+  }
+  return [...messagesMarkdown.Markdown(theme, cleanProse, leadingPlate, theme.text, width), ...(note == null ? [] : dimmed(note, width))]
 }
 
-const API_ERROR_MESSAGE_PREFIX = "API Error"
 const ERROR_CARD_TRUNCATE = 1000
 const DECODED_DIAGNOSIS_CAP = 240
 
@@ -86,8 +184,8 @@ function ErrorCard(tok: mercuryTokens.Tokens, text: string, verbose: bool, width
     body = `${body.slice(0, utf8.start(body, ERROR_CARD_TRUNCATE))}\u{2026}`
     truncated = true
   }
-  if (body.trim() == API_ERROR_MESSAGE_PREFIX) {
-    body = `${API_ERROR_MESSAGE_PREFIX}: wait a moment, then try again.`
+  if (body.trim() == apiErrorPrefix.API_ERROR_MESSAGE_PREFIX) {
+    body = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: wait a moment, then try again.`
   }
   const split = splitErrorBody(body)
   const folded: Split = verbose ? { head: split.rest, rest: "" } : foldJsonBlobs(split.rest, split.head)

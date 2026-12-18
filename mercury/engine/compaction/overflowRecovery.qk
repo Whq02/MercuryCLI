@@ -56,7 +56,7 @@ function plainDetail(detail: string | null): string {
   if (detail == null) {
     return ""
   }
-  const prefix = `${AssistantTextMessage.API_ERROR_MESSAGE_PREFIX}: `
+  const prefix = `${apiErrorPrefix.API_ERROR_MESSAGE_PREFIX}: `
   return (detail.startsWith(prefix) ? detail.slice(prefix.length) : detail).trim()
 }
 

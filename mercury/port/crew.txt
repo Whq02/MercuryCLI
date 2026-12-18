@@ -29,3 +29,4 @@ src/crew/agents/resolver.ts -> mercury/crew/agents/agentResolver.qk (renamed)
 src/crew/agents/store.ts -> mercury/crew/agents/agentStore.qk (renamed)
 src/crew/agents/crewmateDefaults.ts -> mercury/crew/agents/crewmateDefaults.qk
 src/crew/crewmates/crewmateLaunchPlan.ts -> mercury/tools/crewmate/call/crewmateCall.qk (folded: the type's choice, its deny rule, model, effort, background and isolation; a type that declares hooks, mcpServers, skills or standingRule is refused NotYet)
+src/crew/agent-results/closeNote.ts -> mercury/crew/agent-results/closeNote.qk
