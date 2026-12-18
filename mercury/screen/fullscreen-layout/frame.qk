@@ -55,7 +55,15 @@ function fullscreenFrame(a: Args): Shown {
   let seen: PopupGutter.PopupGeometry | null = null
   let crewSlot: PopupGutter.PopupGeometry | null = null
   let caret: settingsPopup.Spot | null = null
-  if (crewView.isCrewViewOpen(a.state)) {
+  const doorModal = a.state.composer.modal
+  const door = doorModal != null && doorModal.kind == "workbench" && !a.isCompact ? doorModal.workbench : null
+  if (door != null) {
+    const slot = CrewViewSlot.crewPopupGeometry(host, a.rows, CrewViewSlot.CREW_POPUP_WIDE)
+    const f = useComposerState.facts(a.state)
+    const drawn = PromptsPanel.PromptsPanel(door, slot.width, slot.rows, false, { level: f.motion, reducedMotion: f.motionState.reducedMotionSetting, typing: false, now: f.now }).slice(0, slot.rows)
+    raised = { ...slot, rows: drawn.length }
+    rows = PopupGutter.PopupGutter(rows, drawn, { ...slot, rows: drawn.length })
+  } else if (crewView.isCrewViewOpen(a.state)) {
     const slot = CrewViewSlot.CrewViewSlot(rows, a.state, host, a.rows)
     rows = slot.rows
     raised = slot.popup
@@ -93,7 +101,7 @@ function fullscreenFrame(a: Args): Shown {
   }
   const tokens = useMercuryTokens.tokens()
   const target = recessBackdrop.recessTargetFor(tokens, a.state.depth)
-  const modal = a.state.composer.modal
+  const modal = door == null ? a.state.composer.modal : null
   const card = request != null && request.atInput ? popupBodies.body(request, a.state, { width: a.columns, inner: max(1, a.columns - 4), rowBudget: a.rows, compact: false }).rows : null
   if (modal != null || card != null) {
     const view = modal != null ? panes.ModalPaneBody(modal, useComposerState.facts(a.state), a.columns, a.rows, max(0, a.rows - 1), composer.exitNotice(a.state.composer, a.state.now)) : { rows: card ?? [], row: -1, column: 0 }

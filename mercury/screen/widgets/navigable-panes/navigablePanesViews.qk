@@ -27,7 +27,8 @@ type NavigablePanesProps<Row> = {
 function laid(lines: string[], width: int, most: int): string[] {
   let out: string[] = []
   for (const line of lines) {
-    for (const piece of wrap.lines(line, max(1, width))) {
+    const pieces = wrap.lines(line, max(1, width))
+    for (const piece of pieces.length == 0 ? [""] : pieces) {
       if (out.length < most) {
         out.push(piece)
       }

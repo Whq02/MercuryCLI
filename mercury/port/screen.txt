@@ -933,3 +933,8 @@ src/screen/concourse/screen/useConcourseMarks.ts -> mercury/screen/concourse/Con
 src/screen/concourse/screen/keys/chordKeys.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: chatKeys and liveKeys)
 src/screen/concourse/route/useConcourseControlNotes.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: noteControl and settleControlNotes)
 src/screen/concourse/route/useConcourseSnapshot.ts -> mercury/screen/concourse/ConcourseScreen.qk (folded: rebuild on the watched stamp, the focused session among it, or every fifteen seconds; the snapshot is built before the first paint, so no last coherent one is kept)
+src/screen/prompts-panel/rows.ts -> mercury/screen/prompts-panel/promptsPanelRows.qk (the record's turns are split back into their rows by each part's row; the window's own queued words are the queued rows; a fold is AppState.fold)
+src/screen/prompts-panel/panelParts.tsx -> mercury/screen/prompts-panel/panelParts.qk
+src/screen/prompts-panel/PromptsPanel.tsx -> mercury/screen/prompts-panel/PromptsPanel.qk
+src/screen/prompts-panel/CrewChatPanel.tsx -> mercury/screen/prompts-panel/CrewChatPanel.qk (the board view is crew/board's, on the board rows the window holds; the lead's own traffic is not merged into it)
+src/screen/prompts-panel/composerLayout.ts -> mercury/screen/prompts-panel/composerLayout.qk
