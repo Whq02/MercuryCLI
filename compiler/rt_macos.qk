@@ -1827,3 +1827,252 @@ function room(h: int, process: int, ms: int): int {
   }
   return rt_heap.freed(h, cell, (load(cell) >> 48 != 0 ? 1 : 0) | ((load(cell + 8) >> 48 | load(cell + 16) >> 48) != 0 ? 2 : 0))
 }
+
+function watchOpen(h: int, path: int, recursive: int): int {
+  const cell = rt_heap.alloc(h, 16)
+  if (syscall(194, 8, cell, 0, 0, 0, 0) == 0 && load(cell) < 10240) {
+    store(cell, load(cell + 8) < 10240 ? load(cell + 8) : 10240)
+    syscall(195, 8, cell, 0, 0, 0, 0)
+  }
+  rt_heap.free(h, cell)
+  const root = lift(retry(5, path, 0x1108000, 0))
+  if (root < 0) {
+    return linux(root)
+  }
+  const queue = lift(syscall(362, 0, 0, 0, 0, 0, 0))
+  if (queue < 0) {
+    close(root)
+    return queue
+  }
+  const state = rt_heap.alloc(h, 64)
+  const room = root + 64
+  const table = rt_heap.alloc(h, room * 8)
+  for (let at = 0; at < room * 8; at += 8) {
+    store(table + at, 0)
+  }
+  store(state, queue)
+  store(state + 8, recursive)
+  store(state + 16, table)
+  store(state + 24, room)
+  store(state + 32, root)
+  store(state + 40, rt_heap.alloc(h, 1024))
+  store(state + 48, 0)
+  store(state + 56, 1024)
+  const entry = rt_heap.alloc(h, 48)
+  store(entry, -1)
+  store(entry + 8, 1)
+  store(entry + 16, 0)
+  store(entry + 24, 0)
+  store(entry + 32, 0)
+  store8(entry + 40, 0)
+  store(table + root * 8, entry)
+  watchArm(h, queue, root, 0x6f)
+  watchScan(h, state, root, true)
+  return state
+}
+
+function watchArm(h: int, queue: int, fd: int, notes: int) {
+  const change = rt_heap.alloc(h, 32)
+  store(change, fd)
+  store(change + 8, 0xfffc | 0x21 << 16 | notes << 32)
+  store(change + 16, 0)
+  store(change + 24, 0)
+  syscall(363, queue, change, 1, 0, 0, 0)
+  rt_heap.free(h, change)
+}
+
+function watchAdd(h: int, state: int, parent: int, name: int, size: int, inode: int, kind: int): int {
+  const above = load(load(state + 16) + parent * 8)
+  const base = load(above + 24)
+  const length = base == 0 ? size : base + 1 + size
+  const entry = rt_heap.alloc(h, 48 + length)
+  if (base > 0) {
+    rt_bytes.copy(entry + 40, above + 40, base)
+    store8(entry + 40 + base, 47)
+  }
+  rt_bytes.copy(entry + 40 + length - size, name, size)
+  store8(entry + 40 + length, 0)
+  const fd = lift(syscall(463, load(state + 32), entry + 40, 0x1208000, 0, 0, 0))
+  if (fd < 0) {
+    return rt_heap.freed(h, entry, fd)
+  }
+  const room = load(state + 24)
+  if (fd >= room) {
+    const wider = rt_heap.alloc(h, (fd + 64) * 16)
+    rt_bytes.copy(wider, load(state + 16), room * 8)
+    for (let at = room * 8; at < (fd + 64) * 16; at += 8) {
+      store(wider + at, 0)
+    }
+    rt_heap.free(h, load(state + 16))
+    store(state + 16, wider)
+    store(state + 24, (fd + 64) * 2)
+  }
+  store(entry, parent)
+  store(entry + 8, kind)
+  store(entry + 16, inode)
+  store(entry + 24, length)
+  store(entry + 32, 0)
+  store(load(state + 16) + fd * 8, entry)
+  watchArm(h, load(state), fd, kind == 2 ? 0x61 : 0x6f)
+  return fd
+}
+
+function watchScan(h: int, state: int, dir: int, silent: bool) {
+  const room = load(state + 24)
+  let children = 0
+  for (let fd = 0; fd < room; fd += 1) {
+    const entry = load(load(state + 16) + fd * 8)
+    children += entry != 0 && load(entry) == dir ? 1 : 0
+  }
+  let slots = 16
+  while (slots < children * 2 + 2) {
+    slots = slots * 2
+  }
+  const seen = rt_heap.alloc(h, slots * 8)
+  for (let at = 0; at < slots * 8; at += 8) {
+    store(seen + at, 0)
+  }
+  for (let fd = 0; fd < room; fd += 1) {
+    const entry = load(load(state + 16) + fd * 8)
+    if (entry != 0 && load(entry) == dir) {
+      store(seen + watchSlot(seen, slots, load(entry + 16)) * 8, load(entry + 16))
+    }
+  }
+  const own = load(load(state + 16) + dir * 8)
+  const here = rt_heap.alloc(h, 8208)
+  store(here, 46)
+  const reader = lift(syscall(463, load(state + 32), load(own + 24) == 0 ? here : own + 40, 0x1100000, 0, 0, 0))
+  let got = reader < 0 ? 0 : syscall(344, reader, here, 8192, here + 8192, 0, 0)
+  while (got > 0) {
+    let at = 0
+    while (at < got) {
+      const record = here + at
+      const inode = load(record)
+      const size = load(record + 18) & 0xffff
+      const dots = size == 1 && load8(record + 21) == 46 || size == 2 && load8(record + 21) == 46 && load8(record + 22) == 46
+      at += load(record + 16) & 0xffff
+      if (inode != 0 && !dots && load(seen + watchSlot(seen, slots, inode) * 8) == 0) {
+        const kind = load8(record + 20) != 4 ? 0 : load(state + 8) != 0 ? 1 : 2
+        const fd = watchAdd(h, state, dir, record + 21, size, inode, kind)
+        if (fd >= 0 && !silent) {
+          watchNote(h, state, 114, fd)
+        }
+        if (fd >= 0 && kind == 1) {
+          watchScan(h, state, fd, silent)
+        }
+      }
+    }
+    got = syscall(344, reader, here, 8192, here + 8192, 0, 0)
+  }
+  if (reader >= 0) {
+    close(reader)
+  }
+  rt_heap.free(h, here)
+  rt_heap.free(h, seen)
+}
+
+function watchSlot(seen: int, slots: int, inode: int): int {
+  let slot = (inode ^ inode >> 17) * 0x9e3779b97f4a7c1 >> 36 & slots - 1
+  while (load(seen + slot * 8) != 0 && load(seen + slot * 8) != inode) {
+    slot = slot + 1 & slots - 1
+  }
+  return slot
+}
+
+function watchNote(h: int, state: int, kind: int, fd: int) {
+  const entry = load(load(state + 16) + fd * 8)
+  const length = load(entry + 24)
+  const size = load(state + 48)
+  if (size + length + 2 > load(state + 56)) {
+    const wider = rt_heap.alloc(h, (size + length + 2) * 2)
+    rt_bytes.copy(wider, load(state + 40), size)
+    rt_heap.free(h, load(state + 40))
+    store(state + 40, wider)
+    store(state + 56, (size + length + 2) * 2)
+  }
+  const out = load(state + 40) + size
+  store8(out, kind)
+  rt_bytes.copy(out + 1, entry + 40, length + 1)
+  store(state + 48, size + length + 2)
+}
+
+function watchDrop(h: int, state: int, fd: int) {
+  const table = load(state + 16)
+  const entry = load(table + fd * 8)
+  if (load(entry + 8) == 1) {
+    for (let other = 0; other < load(state + 24); other += 1) {
+      const below = load(table + other * 8)
+      if (below != 0 && load(below) == fd) {
+        watchDrop(h, state, other)
+      }
+    }
+  }
+  close(fd)
+  store(table + fd * 8, 0)
+  rt_heap.free(h, entry)
+}
+
+function watchRead(h: int, state: int, limit: int): int {
+  if (load(state + 48) == 0) {
+    const events = rt_heap.alloc(h, 2064)
+    store(events + 2048, limit / 1000)
+    store(events + 2056, limit % 1000 * 1000000)
+    let got = syscall(363, load(state), 0, 0, events, 64, events + 2048)
+    while (got > 0) {
+      for (let i = 0; i < got; i += 1) {
+        const fd = load(events + i * 32)
+        const notes = load(events + i * 32 + 8) >> 32
+        const entry = fd < load(state + 24) ? load(load(state + 16) + fd * 8) : 0
+        if (entry != 0 && (notes & 0x61) != 0) {
+          watchNote(h, state, 114, fd)
+          store(entry + 32, 2)
+        } else if (entry != 0 && load(entry + 8) == 1 && (notes & 2) != 0) {
+          store(entry + 32, 1)
+        } else if (entry != 0) {
+          watchNote(h, state, 99, fd)
+        }
+      }
+      for (let i = 0; i < got; i += 1) {
+        const fd = load(events + i * 32)
+        const entry = fd < load(state + 24) ? load(load(state + 16) + fd * 8) : 0
+        if (entry != 0 && load(entry + 32) == 2) {
+          const parent = load(entry)
+          watchDrop(h, state, fd)
+          if (parent >= 0 && load(load(state + 16) + parent * 8) != 0 && load(load(load(state + 16) + parent * 8) + 32) == 0) {
+            store(load(load(state + 16) + parent * 8) + 32, 1)
+          }
+        }
+      }
+      for (let fd = 0; fd < load(state + 24); fd += 1) {
+        const entry = load(load(state + 16) + fd * 8)
+        if (entry != 0 && load(entry + 32) == 1) {
+          store(entry + 32, 0)
+          watchScan(h, state, fd, false)
+        }
+      }
+      store(events + 2048, 0)
+      store(events + 2056, 0)
+      got = syscall(363, load(state), 0, 0, events, 64, events + 2048)
+    }
+    rt_heap.free(h, events)
+  }
+  const packed = rt_text.from(h, load(state + 40), load(state + 48))
+  store(state + 48, 0)
+  return packed
+}
+
+function watchClose(h: int, state: int): int {
+  const table = load(state + 16)
+  for (let fd = 0; fd < load(state + 24); fd += 1) {
+    const entry = load(table + fd * 8)
+    if (entry != 0) {
+      close(fd)
+      rt_heap.free(h, entry)
+    }
+  }
+  close(load(state))
+  rt_heap.free(h, table)
+  rt_heap.free(h, load(state + 40))
+  rt_heap.free(h, state)
+  return 0
+}

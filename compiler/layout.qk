@@ -165,6 +165,9 @@ function doors(): string[] {
     "92 shell.usage(int): rt_heldprocess.Usage|null then rt_heldprocess.measured word quiet",
     "93 memory.free(): int scalar quiet",
     "94 files.release(): string quiet",
+    "95 files.watch(string, bool): int raise rt_files.fault pair scalar issues",
+    "96 files.changes(int, int): rt_fileops.Change[] raise rt_files.unwatched then rt_fileops.changed word pair link",
+    "97 files.unwatch(int): void word scalar link",
     "11 network.now(): int scalar quiet own",
     "1 network.anchors(string): string raise rt_files.fault quiet own fixed",
     "34 network.judged(int[][]): int[][]|null quiet own"

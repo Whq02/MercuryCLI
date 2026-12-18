@@ -1,4 +1,7 @@
 type Entry = { name: string, kind: string }
+type Change = { event: string, name: string }
+
+const WATCHER = 0x2000000000000000
 type Stat = { kind: string, size: int, modified: int, mode: int, accessed: int, changed: int, created: int, device: int, inode: int, links: int, owner: int }
 
 const STATE = 8192
@@ -52,6 +55,42 @@ function entries(packed: string): Entry[] {
     at = end + 1
   }
   return found
+}
+
+function changed(packed: string): Change[] {
+  let found: Change[] = []
+  let at = 0
+  while (at < packed.length) {
+    const end = packed.indexOf("\0", at)
+    found.push({ event: packed.charCodeAt(at) == 114 ? "rename" : "change", name: packed.slice(at + 1, end) })
+    at = end + 1
+  }
+  return found
+}
+
+function watch(h: int, path: int, recursive: int): int {
+  if (!plain(path)) {
+    return -2
+  }
+  if (!rt_ospath.abroad(h, path, false)) {
+    return rt_files.REFUSED
+  }
+  const state = rt_os.watchOpen(h, path + layout.TEXT, recursive)
+  return state < 0 ? state : rt_handles.open(h, state + WATCHER)
+}
+
+function changes(h: int, id: int, limit: int): int {
+  const native = rt_handles.held(h, id)
+  return native < WATCHER || native >= rt_network.LISTENER ? -9 : rt_os.watchRead(h, native - WATCHER, limit < 0 ? 0 : limit < rt_network.LONGEST ? limit : rt_network.LONGEST)
+}
+
+function unwatch(h: int, id: int): int {
+  const native = rt_handles.held(h, id)
+  if (native < WATCHER || native >= rt_network.LISTENER) {
+    return 0
+  }
+  rt_handles.release(h, id)
+  return rt_os.watchClose(h, native - WATCHER)
 }
 
 function stat(h: int, path: int): int {

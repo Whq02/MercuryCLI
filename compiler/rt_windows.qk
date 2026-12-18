@@ -2058,3 +2058,88 @@ function unwatch(h: int) {
 function room(h: int, process: int, ms: int): int {
   return 0
 }
+
+const READ_CHANGES = 142
+const OVERLAPPED_RESULT = 143
+const CANCEL_IO = 144
+
+function watchOpen(h: int, path: int, recursive: int): int {
+  const name = widen(h, path)
+  const dir = name == 0 ? -2 : moved(syscall(CREATE_WIDE_FILE, name, 1, 7, 0, 3, 0x42000000, 0))
+  if (dir < 0) {
+    return dir
+  }
+  const event = syscall(CREATE_EVENT, 0, 1, 0, 0, 0, 0)
+  if (event == 0) {
+    close(dir)
+    return failure()
+  }
+  const state = rt_heap.alloc(h, 104)
+  store(state, dir)
+  store(state + 8, recursive)
+  store(state + 16, event)
+  store(state + 24, rt_heap.alloc(h, 65536))
+  store(state + 64, 0)
+  store(state + 72, rt_heap.alloc(h, 1024))
+  store(state + 80, 0)
+  store(state + 88, 1024)
+  watchArm(state)
+  return state
+}
+
+function watchArm(state: int) {
+  store(state + 32, 0)
+  store(state + 40, 0)
+  store(state + 48, 0)
+  store(state + 56, load(state + 16))
+  store(state + 64, syscall(READ_CHANGES, load(state), load(state + 24), 65536, load(state + 8), 0x17f, 0, state + 32, 0) & 0xffffffff)
+}
+
+function watchRead(h: int, state: int, limit: int): int {
+  if (load(state + 64) == 0) {
+    watchArm(state)
+  }
+  if (load(state + 80) == 0 && load(state + 64) != 0 && (syscall(WAIT, load(state + 16), limit, 0, 0, 0, 0) & 0xffffffff) == 0) {
+    store(state + 96, 0)
+    const read = syscall(OVERLAPPED_RESULT, load(state), state + 32, state + 96, 0, 0, 0) & 0xffffffff
+    const size = read == 0 ? 0 : load(state + 96) & 0xffffffff
+    let at = 0
+    while (at + 12 <= size) {
+      const record = load(state + 24) + at
+      const next = load(record) & 0xffffffff
+      const units = (load(record + 8) & 0xffffffff) / 2
+      const length = syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, record + 12, units, 0, 0, 0, 0) & 0xffffffff
+      const used = load(state + 80)
+      if (used + length + 2 > load(state + 88)) {
+        const wider = rt_heap.alloc(h, (used + length + 2) * 2)
+        rt_bytes.copy(wider, load(state + 72), used)
+        rt_heap.free(h, load(state + 72))
+        store(state + 72, wider)
+        store(state + 88, (used + length + 2) * 2)
+      }
+      const out = load(state + 72) + used
+      store8(out, (load(record) >> 32 & 0xffffffff) == 3 ? 99 : 114)
+      syscall(WIDE_CHAR_TO_MULTI_BYTE, 65001, 0, record + 12, units, out + 1, length, 0, 0)
+      store8(out + 1 + length, 0)
+      store(state + 80, used + length + 2)
+      at = next == 0 ? size : at + next
+    }
+    watchArm(state)
+  }
+  const packed = rt_text.from(h, load(state + 72), load(state + 80))
+  store(state + 80, 0)
+  return packed
+}
+
+function watchClose(h: int, state: int): int {
+  if (load(state + 64) != 0) {
+    syscall(CANCEL_IO, load(state), state + 32, 0, 0, 0, 0)
+    syscall(OVERLAPPED_RESULT, load(state), state + 32, state + 96, 1, 0, 0)
+  }
+  close(load(state))
+  close(load(state + 16))
+  rt_heap.free(h, load(state + 24))
+  rt_heap.free(h, load(state + 72))
+  rt_heap.free(h, state)
+  return 0
+}
