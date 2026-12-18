@@ -62,8 +62,13 @@ function expr(mut t: schema.Tree, floor: int): int {
   } else if ((t.tokens[start + 1] & 16777215) == lex.ARROW) {
     left = atoms.lambda(t)
   } else {
-    syntax.advance(t, 1)
     const word = t.words[code]
+    if (code >= lex.IF && code <= lex.FUNCTION && start > 0 && syntax.fresh(t)) {
+      diag.bad(t, start, `finish the line above: it ends in ${syntax.at(t, start - 1)}, and ${word} begins a new statement`)
+    } else if (code == lex.RETURN || code == lex.BREAK || code == lex.CONTINUE || code == lex.CONST || code == lex.LET || code == lex.WHILE || code == lex.FOR) {
+      diag.bad(t, start, `write a value here, not ${word}: ${word} begins a statement`)
+    }
+    syntax.advance(t, 1)
     left = ast.put(t, tag.NAME, word, code, site, t.emptyKids)
     if (code > lex.MATCH && word == "typeof" && t.error == "" && syntax.kind(t) <= tokenkind.STRING && !syntax.sees(t, lex.IN) && (syntax.kind(t) != tokenkind.ID || syntax.text(t) != "is") && !syntax.fresh(t)) {
       left = ast.at(t, tag.UNARY, "typeof", start, [expr(t, 12)])

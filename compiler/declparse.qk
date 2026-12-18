@@ -1,5 +1,9 @@
+const SLIPS = 12
+
 function file(mut t: schema.Tree, mut b: schema.Table, unit: int) {
-  while (t.error == "" && syntax.kind(t) != tokenkind.EOF) {
+  let from = -1
+  while ((t.error == "" || t.whole && resumed(t, from)) && syntax.kind(t) != tokenkind.EOF) {
+    from = t.cursor
     const id = declaration(t)
     syntax.end(t)
     if (t.error == "") {
@@ -7,6 +11,27 @@ function file(mut t: schema.Tree, mut b: schema.Table, unit: int) {
     }
   }
   t.cursor += 1
+}
+
+function resumed(mut t: schema.Tree, from: int): bool {
+  t.slips.push(t.error)
+  if (t.slips.length >= SLIPS) {
+    return false
+  }
+  t.error = ""
+  if (t.cursor == from && syntax.kind(t) != tokenkind.EOF) {
+    syntax.advance(t, 1)
+  }
+  let going = true
+  while (going && t.error == "") {
+    const site = t.tokens[t.cursor] >> 24
+    const at = (site >> 3) - t.start
+    going = (site & 7) != tokenkind.EOF && ((site & 7) != tokenkind.ID || at > 0 && t.src.charCodeAt(at - 1) != 10)
+    if (going) {
+      syntax.advance(t, 1)
+    }
+  }
+  return t.error == ""
 }
 
 function typeName(mut t: schema.Tree): int {
