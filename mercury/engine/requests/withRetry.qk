@@ -53,7 +53,9 @@ door function receive(target: route.Target, request: dialog.Request, show: bool)
       return reply
     }
   }
-  if (target.family != "local" && fault != null && fault.kind == "auth") {
+  if (fault != null && compatChatCallModel.road(target.family) != null) {
+    reply.fault = compatChatCallModel.worded(target, fault)
+  } else if (target.family != "local" && fault != null && fault.kind == "auth") {
     reply.fault = { kind: fault.kind, message: `${fault.message} Sign in again.`, retryMs: fault.retryMs }
   }
   if (typed != null && fault == null && signin.store(joining, typed) != 0) {

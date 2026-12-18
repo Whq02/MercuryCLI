@@ -273,8 +273,10 @@ function refusal(mut s: Stream, first: Pull, fault: dialog.Fault): dialog.Fault 
     size += p.body.length
     done = p.done
   }
-  const said = wirefault.said(parts.join(""))
-  return said == "" ? fault : { kind: fault.kind, message: `${fault.message} ${said}`, retryMs: fault.retryMs, status: fault.status }
+  const body = parts.join("")
+  const said = wirefault.said(body)
+  const worded = said == "" ? fault : { kind: fault.kind, message: `${fault.message} ${said}`, retryMs: fault.retryMs, status: fault.status }
+  return s.target.wire == "completions" ? wirefault.compat(worded, body) : worded
 }
 
 function listen(mut s: Stream, opened: websocket.Socket): dialog.Event[] uses clock, network, random {

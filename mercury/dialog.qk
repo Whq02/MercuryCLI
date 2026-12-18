@@ -90,6 +90,8 @@ type Fault = {
   message: string,
   retryMs: int,
   status?: int,
+  code?: string,
+  said?: string,
 }
 
 type Retry = { attempt: int, total: int, waitMs: int }

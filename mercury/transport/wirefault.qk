@@ -180,3 +180,35 @@ function yearOf(days: int): int {
   const day = cycle - (365 * years + years / 4 - years / 100)
   return era * 400 + years + ((5 * day + 2) / 153 >= 10 ? 1 : 0)
 }
+
+function compat(fault: dialog.Fault, body: string): dialog.Fault {
+  const parsed = wirecore.parse(body)
+  const envelope = parsed != null && parsed.kind == "list" ? parsed.list.find(item => wirecore.at(item, "error") != null) : parsed
+  const error = wirecore.at(envelope, "error")
+  const status = fault.status ?? 0
+  const message = error != null && error.kind == "map" && wirecore.text(error, "message") != "" ? wirecore.text(error, "message") : error != null && error.kind == "string" && error.string.trim() != "" ? error.string : wirecore.text(envelope, "message") != "" ? wirecore.text(envelope, "message") : `HTTP ${status}`
+  const word = vendorWord(error)
+  const billing = status == 402 || BILLING.includes(word.toLowerCase()) || BILLING.includes(wirecore.text(error, "type").toLowerCase())
+  return { kind: billing ? "billing" : fault.kind, message: fault.message, retryMs: billing ? -1 : fault.retryMs, status: fault.status, code: word != "" ? `api-${word}` : `http-${status}`, said: message }
+}
+
+const BILLING = ["insufficient_quota", "exceeded_current_quota_error", "billing_hard_limit_reached", "billing_error", "payment_required", "insufficient_credit", "insufficient_credits", "insufficient_balance", "insufficient_funds"]
+
+function vendorWord(error: json.Value): string {
+  if (error == null || error.kind != "map") {
+    return ""
+  }
+  for (const detail of wirecore.list(error, "details")) {
+    const reason = wirecore.text(detail, "reason")
+    if (reason != "") {
+      return reason
+    }
+  }
+  for (const key of ["code", "status", "type"]) {
+    const found = wirecore.at(error, key)
+    if (found != null && found.kind == "string" && found.string != "") {
+      return found.string
+    }
+  }
+  return ""
+}
