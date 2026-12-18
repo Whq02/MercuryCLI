@@ -57,7 +57,7 @@ function scanForGitBash(pathList: string): bool uses files, shell {
   const dirs = pathList.split(";").filter(dir => dir != "")
   const candidates = dirs.map(dir => paths.join("windows", dir, "git.exe")).concat(["C:\\Program Files\\Git\\cmd\\git.exe", "C:\\Program Files (x86)\\Git\\cmd\\git.exe"])
   for (const gitExe of candidates) {
-    if (fsOperations.exists(gitExe) && fsOperations.exists(paths.join("windows", regex.replace(GIT_CMD_TAIL, gitExe, ""), "bin", "bash.exe"))) {
+    if (fsOperations.exists(gitExe) && fsOperations.exists(paths.join("windows", paths.join("windows", regex.replace(GIT_CMD_TAIL, gitExe, ""), "bin"), "bash.exe"))) {
       return true
     }
   }

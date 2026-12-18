@@ -1,6 +1,6 @@
 const TOOL: tool.Tool = { name: "PowerShell", maxResultSizeChars: 30000, description: "", schema: "", prompt: description, inputSchema: () => prompts.powershellSchema(timeouts.getDefaultBashTimeoutMs(), timeouts.getMaxBashTimeoutMs(), outputLimits.getMaxOutputLength(), outputLimits.getMinOutputLength()), searchHint: prompts.POWERSHELL_SEARCH_HINT, enabled: shellTools.isPowerShellToolEnabled, shellCommandOf: commandOf, isReadOnly: (given, _seat) => metaPowerShell.isReadOnly(given), isConcurrencySafe: (given, _seat) => metaPowerShell.isReadOnly(given), validateInput: powershellCall.validateInput, checkPermissions: powershellPermissions.powershellToolHasPermission, call: powershellCall.call }
 
-function description(): string {
+function description(): string uses shell {
   return prompts.powershellDescription(outputLimits.getMaxOutputLength(), toolResultStorage.PREVIEW_SIZE_CHARS)
 }
 
