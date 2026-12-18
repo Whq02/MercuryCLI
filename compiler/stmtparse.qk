@@ -1,4 +1,5 @@
 const GIVE = "give"
+const FINALLY = "finally"
 const LAST = 1
 const EACH = 2
 const WHOLE = 3
@@ -270,9 +271,16 @@ function caught(mut t: schema.Tree, at: int, body: int, many: bool): int {
   const kind = t.nodes[body].tag
   const valued = kind == tag.CONST_DECL || kind == tag.LET_DECL || kind == tag.ASSIGN
   let children = [body]
-  handlers(t, children, valued)
+  const bare = many && syntax.text(t) == FINALLY
+  if (!bare) {
+    handlers(t, children, valued)
+  }
   while (many && t.error == "" && syntax.text(t) == "catch") {
     handlers(t, children, false)
+  }
+  if (many && t.error == "" && syntax.text(t) == FINALLY) {
+    const site = syntax.take(t)
+    return finished(t, site, bare ? body : ast.branch(t, tag.TRY_STMT, at, children), block(t))
   }
   let gives = false
   for (let i = 1; t.error == "" && i < children.length; i += 1) {
@@ -284,6 +292,54 @@ function caught(mut t: schema.Tree, at: int, body: int, many: bool): int {
   children[0] = t.nodes[body].kids[1]
   t.nodes[body].kids[1] = ast.branch(t, tag.TRY_STMT, at, children)
   return body
+}
+
+function finished(mut t: schema.Tree, at: int, inner: int, last: int): int {
+  if (t.error != "") {
+    return inner
+  }
+  leaving(t, inner, last, at, 0, 0)
+  const name = `[${FINALLY} ${at}]`
+  let again = t.nodes[ast.copy(t, last)].kids
+  again.push(ast.branch(t, tag.FAIL_STMT, at, [ast.leaf(t, tag.TYPE_NAME, name, at), ast.branch(t, tag.RECORD_LIT, at, []), ast.leaf(t, tag.NAME, name, at)]))
+  const handler = ast.makeCatch(t, at, name, [], ast.branch(t, tag.BLOCK, at, again))
+  const whole = ast.branch(t, tag.TRY_STMT, at, [ast.branch(t, tag.BLOCK, at, [inner]), handler])
+  return ast.branch(t, tag.BLOCK, at, [whole, last])
+}
+
+function leaving(mut t: schema.Tree, id: int, last: int, at: int, loops: int, switches: int) {
+  if (id < 0) {
+    return
+  }
+  const kind = t.nodes[id].tag
+  if (kind == tag.FN || kind == tag.ARROW) {
+    return
+  }
+  const jump = kind == tag.BREAK_STMT || kind == tag.CONTINUE_STMT
+  if (kind == tag.RETURN_STMT || jump && (t.nodes[id].text != "" || loops == 0 && (kind == tag.CONTINUE_STMT || switches == 0))) {
+    const value = jump ? -1 : t.nodes[id].kids[0]
+    const name = `[${FINALLY} ${at} ${id}]`
+    let items: int[] = []
+    if (value >= 0) {
+      items.push(ast.at(t, tag.CONST_DECL, name, at, [-1, value]))
+    }
+    for (const item of t.nodes[ast.copy(t, last)].kids) {
+      items.push(item)
+    }
+    let moved = t.emptyKids
+    if (!jump) {
+      moved = [value < 0 ? -1 : ast.leaf(t, tag.NAME, name, at)]
+    }
+    items.push(ast.twin(t, id, moved))
+    t.nodes[id].tag = tag.BLOCK
+    t.nodes[id].text = ""
+    t.nodes[id].kids = items
+    return
+  }
+  const inside = kind == tag.WHILE_STMT || kind == tag.FOR_STMT || kind == tag.FOR_OF ? 1 : 0
+  for (const kid of t.nodes[id].kids) {
+    leaving(t, kid, last, at, loops + inside, switches + (kind == tag.SWITCH_STMT ? 1 : 0))
+  }
 }
 
 function handlers(mut t: schema.Tree, mut found: int[], valued: bool) {
