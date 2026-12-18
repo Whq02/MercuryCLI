@@ -18,7 +18,7 @@ function keyRoadRefreshed(lane: string, now: int): compatRoadCatalogue.Refreshed
   return "idle"
 }
 
-function refreshing(announce: bool): int uses files, shell, screen, network, clock, secrets {
+function refreshing(announce: bool): int uses files, shell, screen, network, clock, secrets, random {
   for (const door of anthropicCatalogue.anthropicDoors()) {
     const before = anthropicCatalogue.getCachedAnthropicDoorCatalogue(door)
     if (!anthropicCatalogue.refreshAnthropicCatalogue(door, true, clock.now())) {
@@ -44,6 +44,12 @@ function refreshing(announce: bool): int uses files, shell, screen, network, clo
   const read = geminiCatalogue.refreshGeminiCatalogue(true, clock.now())
   if (read != null && (google == null || google.models != read.models || google.lastError != read.lastError)) {
     mercuryModel.refit(google != null && google.models.length > 0 && read.lastError == null && google.models != read.models ? "Gemini \u{2014} the live list changed; rows updated" : null)
+    chat.repaint(clock.now())
+  }
+  const slot = catch compatAccounts.resolveCompatSlotConfig("default")
+  const slotKey = catch compatAccounts.resolveCompatApiKey("default")
+  if (modelOptions.holdCompat(compatCatalogue.namedCompatModelOptions(clock.now()), slot.ok ? slot.value : null, slotKey.ok && slotKey.value != null)) {
+    mercuryModel.refit(null)
     chat.repaint(clock.now())
   }
   const router = openrouterAccounts.resolveOpenrouterAccount()

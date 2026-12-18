@@ -258,11 +258,11 @@ function built(chatting: chat.Chatting, seat: crewmateCommands.CrewmatePickerSea
   return { props, state, slot, events: [], options: fresh.options, facts: known, centred: centredSetting(), seat: seat?.id ?? "", address: chat.addressed(), served, answer: "" }
 }
 
-door function refresh(announce: bool): int uses files, shell, screen, network, clock, secrets {
+door function refresh(announce: bool): int uses files, shell, screen, network, clock, secrets, random {
   return jobs.kept(spawn pickerRoads.refreshing(announce))
 }
 
-function call(chatting: chat.Chatting, ask: Ask | null): bool uses files, shell, screen, network, clock, secrets {
+function call(chatting: chat.Chatting, ask: Ask | null): bool uses files, shell, screen, network, clock, secrets, random {
   if (!chat.screened()) {
     return false
   }
