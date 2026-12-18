@@ -85,8 +85,8 @@ function isVoiceWavShape(header: WavHeader): bool {
 }
 
 function pcmDurationMs(pcm: string, sampleRate: int = 16000, channels: int = 1): int {
-  const samples = pcm.length / 2
-  return Math.round(samples * 1000.0 / (channels * sampleRate))
+  const samples: float = pcm.length / 2
+  return Math.round(samples * 1000 / (channels * sampleRate))
 }
 
 function pcmIsSilent(pcm: string, peak: int = 8): bool {

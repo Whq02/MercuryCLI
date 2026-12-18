@@ -368,3 +368,4 @@ src/integrations/desktop/companionData.ts -> mercury/integrations/desktop/compan
 src/integrations/desktop/companionScreen.ts -> mercury/integrations/desktop/companionScreen.qk
 src/integrations/desktop/companionHost.ts -> mercury/integrations/desktop/companionHost.qk (the chat pumps it between frames: companionPump reads the bar's lines and settles the receipts; the bar itself, today's native/companion, is not drawn yet, so the driver offers no companion and the host is never started)
 src/integrations/voice/wav.ts -> mercury/integrations/voice/wav.qk (a take's PCM is a byte string)
+src/integrations/voice/whisperModels.ts -> mercury/integrations/voice/whisperModels.qk (vendor/whisper-models.lock.json's rows folded in as a typed list; models go under ~/.quicksilver/models/whisper)
