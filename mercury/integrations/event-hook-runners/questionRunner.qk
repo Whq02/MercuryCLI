@@ -89,9 +89,9 @@ function runQuestionHook(run: runnerRegistry.ModelHookRun): runnerRegistry.Model
     return ended("failed", null, text != "" ? text : fault.message != "" ? fault.message : "the model call failed", durationMs)
   }
   const parsed = json.parse(text) catch {
-    return ended("failed", null, `the model answered with something other than a JSON object: ${utf8.slice(text, 0, 200)}`, durationMs)
+    return ended("failed", null, jsonfault.message(text) ?? `the model answered with something other than a JSON object: ${utf8.slice(text, 0, 200)}`, durationMs)
   }
-  if (parsed == null || parsed.kind != "map") {
+  if (parsed == null || (parsed.kind != "map" && parsed.kind != "list")) {
     return ended("failed", null, `the model answered with something other than a JSON object: ${utf8.slice(text, 0, 200)}`, durationMs)
   }
   return ended("answered", structuredOutputDialect.stripExplicitNulls(parsed), "", durationMs)
