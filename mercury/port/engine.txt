@@ -246,3 +246,54 @@ src/engine/requests/backupEngines.ts -> mercury/engine/requests/backupEngines.qk
 src/engine/compaction/foldReceipt.ts -> mercury/screen/messages/FoldBoundaryMessage.qk (folded: roundWords, foldReceiptWords; missing: `no summary taken`; the memory words are held with the memory system)
 src/engine/compaction/foldTransaction.ts -> mercury/engine/compaction/fold/foldAttachments.qk (folded: heldReads and restoreReadState put the read state and the nested instructions back when a fold fails)
 src/engine/compaction/fold/summariserInput.ts -> mercury/engine/compaction/fold/hooks.qk (folded: mergeHookInstructions; the rest is fold/summariserFit.qk and fold/ladder.qk)
+src/engine/rows/child.ts -> mercury/daemon/runner/runnerRows.qk (folded: a crewmate's message and result rows under its parent call, in replied, running and finished with crewScope)
+src/engine/rows/content.ts -> not needed: a dialog.Part is already the row's item (text, thinking, call, result, image); project.itemRowsOf reads it
+src/engine/rows/request.ts -> not needed: the roads build their wire from dialog.Turn directly
+src/engine/rows/storage.ts -> mercury/sessions/transcripts/transcriptEntries.qk (folded: the stored row kinds are Note's arms and the entries transcriptsWriter writes; the ask row's fields are Note's ask arm)
+src/engine/rows/turn.ts -> mercury/daemon/runner/turnDriver.qk (folded: the conversation a runner drives is turnDriver over engine/loop/agentLoop, its rows runnerRows')
+src/engine/rows/turn/answer.ts -> mercury/daemon/runner/runnerRows.qk (folded: the outcome's answer is the last reply's text, kept in replied)
+src/engine/rows/turn/asks.ts -> mercury/engine/tool-dispatch/toolExecution.qk (folded: denials and unanswered asks are noted where the decision is made; the outcome's denials are runnerRows')
+src/engine/rows/turn/close.ts -> mercury/daemon/runner/runnerRows.qk (folded: cost unknown when a turn ran unpriced, in settled)
+src/engine/rows/turn/command.ts -> mercury/daemon/runner/runnerRows.qk (folded: a slash command's output row is commanded; the command runs through engine/user-input/processSlashCommand)
+src/engine/rows/turn/context.ts -> mercury/daemon/runner/turnDriver.qk (folded: the turn's tools, model and options are the runner's seat)
+src/engine/rows/turn/cut.ts -> mercury/engine/loop/agentLoop.qk (folded: open calls a limit cuts get turnCut's result text)
+src/engine/rows/turn/end.ts -> mercury/daemon/runner/runnerRows.qk (folded: settled writes the outcome, held while crewmates still run)
+src/engine/rows/turn/guards.ts -> mercury/engine/loop/agentLoop.qk (folded: the run-stop guard is armed per turn; the wards guard is permissions/guards/wardsGuard's; missing: the structured-output guard and the worker parent watch)
+src/engine/rows/turn/ledgerMark.ts -> mercury/daemon/runner/runnerRows.qk (folded: cost and unpriced turns since the turn began, in settled; missing: per-model usage when a turn changed engine)
+src/engine/rows/turn/messageRows.ts -> mercury/engine/rows/project.qk (folded: itemRowsOf, fed by runnerRows.replied)
+src/engine/rows/turn/modelRows.ts -> mercury/daemon/runner/runnerRows.qk (folded: the stream's block starts and deltas in relay, the step row in replied; missing: partial-block rows beyond text, reasoning and tool input)
+src/engine/rows/turn/outcome.ts -> mercury/daemon/runner/runnerRows.qk (folded: settled builds the outcome's facts; missing: api_ms and recoveries)
+src/engine/rows/turn/state.ts -> mercury/daemon/runner/runnerRows.qk (folded: the Flight a turn keeps in door memory)
+src/engine/rows/turn/steps.ts -> mercury/daemon/runner/runnerRows.qk (folded: a step row per reply, counted in the Flight)
+src/engine/rows/turn/turnRows.ts -> mercury/daemon/runner/runnerRows.qk (folded: began, relay, replied, running, finished, settled are the turn's rows in order)
+src/engine/message-shapes/batchedContent.ts -> not needed: a turn's parts are a list; engine/messages/apiPlan.joined puts rows together
+src/engine/message-shapes/deepImmutable.ts -> not needed: a TypeScript type; quicksilver values are not changed through another holder
+src/engine/message-shapes/factories.ts -> mercury/engine/message-shapes/factories.qk (folded: a message is a dialog.Turn written where it is made; SYNTHETIC_MODEL and formatCommandInputTags live here; the model-switch breadcrumbs wait on daemon/runner/boot/bindSeatVerbs)
+src/engine/message-shapes/identity.ts -> missing: deriveUUID, with the transcript rows that derive their ids from it (screen/messages-list, crew/crewmates/crewmateTranscriptReader)
+src/engine/message-shapes/message.ts -> mercury/dialog.qk (folded: Turn, Part, Fault and Reply are the message shapes)
+src/engine/message-shapes/messagePredicates.ts -> missing: isHumanTurn, with its readers (screen/chat/useChatScroll, computerPilot, integrations/desktop/desktopSession)
+src/engine/message-shapes/noContentMessage.ts -> mercury/prompts.qk (folded: NO_CONTENT_MESSAGE)
+src/engine/message-shapes/normalize.ts -> not needed: a dialog.Turn's parts are already one block each; isToolUseResultMessage is sessions/transcripts/conversationEnd's
+src/engine/message-shapes/openToolUses.ts -> missing: the open tool-use fold, with sessions/resume/conversationRecovery's interrupted-turn read and engine/messages/lookups
+src/engine/message-shapes/replyAddress.ts -> missing: replyAddressLine ("answering your HH:MM:SS message"), with its readers (screen/messages TranscriptNameplate, the transcript resource); formatClock is the screen's own
+src/engine/message-shapes/streamingTailStore.ts -> mercury/engine/connector/daemon/daemonTail.qk (folded: the streaming tail's Store and State)
+src/engine/message-shapes/structuredOutputDialect.ts -> missing: toOpenaiStrictSchema and stripExplicitNulls, with their readers (models/roads/openai/responsesBridge's structured output, integrations/event-hook-runners)
+src/engine/message-shapes/tailRetirement.ts -> mercury/engine/connector/daemon/daemonTail.qk (folded: computeTailRelease)
+src/engine/message-shapes/text.ts -> mercury/engine/message-shapes/text.qk (extractTag, wrapInSystemReminder, wrapCommandText and the notice heads; missing: stripPromptXMLTags, textForResubmit and the message-text readers, with their screen readers)
+src/engine/message-shapes/thinkingBlock.ts -> not needed: a thinking part is kind "thinking"
+src/engine/message-shapes/wire.ts -> mercury/dialog.qk (folded: the wire shapes are each road's own in mercury/wires)
+src/engine/message-shapes/authWallHold.ts -> missing: promptBehindAuthWall, with screen/chat/useAuthWallHold (the prompt a sign-in wall held, sent again after sign-in)
+src/engine/connector/focusedCall.ts -> not needed: the screen reads a call's start and its ask from the focused seat's live state each frame
+src/engine/connector/localCommandRows.ts -> missing: a local command's echo and output placed by their time among the hosted transcript's rows
+src/engine/connector/midTurnText.ts -> mercury/engine/connector/daemon/daemonTail.qk (folded: textRowLanded and the committed text row; missing: withoutRetractedReplies)
+src/engine/connector/recordIdentity.ts -> not needed: the hosted transcript is read afresh from its record, no React identity to keep
+src/engine/connector/sessionFlip.ts -> missing: the session flip ring (the composer's flip to the last session of this project), with screen/composer/useComposerRawKeys
+src/engine/connector/shellRunning.ts -> mercury/screen/chat/interruptKeys.qk (folded: shellRunning; missing: the "run in background" hint after 100 s, and a hosted window's running call)
+src/engine/connector/turnEnd.ts -> missing: waitForTurnEnd, with the rewind picker's wait on a running turn
+src/engine/connector/types.ts -> mercury/engine/connector/connectorTypes.qk
+src/engine/tasks/mainSessionTask.ts -> mercury/engine/connector/workRoster.qk (folded: the main-session agent type is left out of the roster)
+src/engine/tasks/taskState.ts -> not needed: a shell task is shellTaskState's and a crewmate's lives in crew.qk; isBackgroundTask comes with its readers (screen/tasks/taskStatus.isManageableTask, task-framework/taskRegistry)
+src/engine/tasks/tasks.ts -> mercury/engine/tasks/stopTask.qk (folded: a stop picks the shell or the crewmate by the task's kind)
+src/engine/tasks/local-agent/crewmateOverload.ts -> missing: the overload episode of a crewmate (probe, pause, notice), with tools/crewmate's lifecycle
+src/engine/tasks/local-agent/crewmatePause.ts -> missing: a crewmate's pause words and record, with tools/crewmate's lifecycle and the status row
+src/engine/tasks/local-agent/pauseCarry.ts -> missing: paused crewmates carried across a resume, with tools/crewmate's lifecycle and daemon/runner/resumeHydration
