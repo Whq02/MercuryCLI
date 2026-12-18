@@ -1,0 +1,65 @@
+const RECORD_DEBOUNCE_MS = 60000
+const HALF_LIFE_MS = 604800000
+const RECENCY_FACTOR_FLOOR = 0.1
+
+type Recorded = { name: string, at: int }
+
+let lastRecordedAt: Recorded[] = []
+
+door function due(skillName: string, now: int): bool {
+  for (const seen of lastRecordedAt) {
+    if (seen.name == skillName && now - seen.at < RECORD_DEBOUNCE_MS) {
+      return false
+    }
+  }
+  lastRecordedAt = [...lastRecordedAt.filter(seen => seen.name != skillName), { name: skillName, at: now }]
+  return true
+}
+
+function recordSkillUsage(skillName: string) uses files, shell, clock {
+  const now = clock.now()
+  if (!due(skillName, now)) {
+    return
+  }
+  globalConfig.updateGlobalConfig(current => {
+    let next = current
+    const usage = next.get("skillUsage")
+    let existing: Map<string, json.Value> = usage != null && usage.kind == "map" ? usage.map : new Map()
+    const prev = existing.get(skillName)
+    let count = 0
+    if (prev != null && prev.kind == "map") {
+      const had = prev.map.get("usageCount")
+      if (had != null && had.kind == "int") {
+        count = had.int
+      }
+    }
+    let entry: Map<string, json.Value> = new Map()
+    entry.set("usageCount", count + 1)
+    entry.set("lastUsedAt", now)
+    existing.set(skillName, { kind: "map", map: entry })
+    next.set("skillUsage", { kind: "map", map: existing })
+    return next
+  })
+}
+
+function getSkillUsageScore(skillName: string): float uses files, shell, clock {
+  const usage = globalConfig.getGlobalConfigRaw().get("skillUsage")
+  const entry = usage != null && usage.kind == "map" ? usage.map.get(skillName) : null
+  if (entry == null || entry.kind != "map") {
+    return 0.0
+  }
+  const count = entry.map.get("usageCount")
+  const last = entry.map.get("lastUsedAt")
+  let total: float = 0.0
+  if (count != null && count.kind == "int") {
+    total = total + count.int
+  }
+  let lastAt = 0
+  if (last != null && last.kind == "int") {
+    lastAt = last.int
+  }
+  const ageMs = math.max(0, clock.now() - lastAt)
+  let age: float = 0.0
+  age = age + ageMs
+  return total * Math.max(RECENCY_FACTOR_FLOOR, Math.pow(0.5, age / 604800000.0))
+}
