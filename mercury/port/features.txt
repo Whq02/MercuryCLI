@@ -202,3 +202,4 @@ Use the user's own words for the name where there are some. Add a line when a pi
 - a crewmate's worktree folded back onto the branch it was cut from when it finishes · Crewmate with isolation "worktree" and merge_back true, or fold.auto in settings · crew/fold/foldQueue.qk, tools/crewmate/laneSettle.qk · equal for a fast-forward and a disjoint merge beside today's (the commits, the checkout synced); differs: the notice lacks the merge_verdict record
 - the session's own worktree folded back · ExitWorktree action "merge" · tools/exit-worktree/ExitWorktreeTool.qk, crew/fold/foldDoor.qk · not seen
 - a running crewmate's row says where its request stands · any crewmate running in the window · engine/tasks/local-agent/crewmateWait.qk · equal (f64211e9)
+- run a model on a rented machine: the model door · /llmhost · models/hosting/hostDoor · equal on its first screen, no keys (010a4b78); the model screen, keys, reads and renting not seen
