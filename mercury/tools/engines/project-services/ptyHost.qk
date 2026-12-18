@@ -1,0 +1,173 @@
+const PTY_HOST_COLS = 120
+const PTY_HOST_ROWS = 40
+const GLANCE_MS = 250
+const END_WAIT_MS = 2000
+const SIGNALS = ["", "HUP", "INT", "QUIT", "ILL", "TRAP", "ABRT", "EMT", "FPE", "KILL", "BUS", "SEGV", "SYS", "PIPE", "ALRM", "TERM"]
+
+type Frame = { t: string, text?: string, cols?: int, rows?: int }
+
+function encodePtyFrame(frame: Frame): string {
+  return `${json.stringify(frame)}\n`
+}
+
+function hostCommand(spec: serviceContracts.ServiceSpec, logFile: string, inputFile: string, exitFile: string): string uses shell {
+  return shellQuote.quote([shell.program(), "pty-host", "--cols", `${PTY_HOST_COLS}`, "--rows", `${PTY_HOST_ROWS}`, "--log", logFile, "--input", inputFile, "--exit", exitFile, "--", spec.command, ...spec.args])
+}
+
+function bytesOf(frame: Frame): string | null {
+  switch (frame.t) {
+    case "write":
+      return frame.text ?? ""
+    case "submit":
+      return `${frame.text ?? ""}\r`
+    case "eof":
+      return "\u{4}"
+    default:
+      return null
+  }
+}
+
+function feed(child: int, inputFile: string, from: int): int uses files, shell {
+  let given = ""
+  try {
+    given = files.read(inputFile)
+  } catch (e: files.NotFound | files.Denied) {
+    return from
+  }
+  const end = given.lastIndexOf("\n") + 1
+  if (end <= from) {
+    return from
+  }
+  for (const line of given.slice(from, end).split("\n")) {
+    if (line == "") {
+      continue
+    }
+    const frame = json.parse<Frame>(line) catch {
+      continue
+    }
+    if (frame.t == "resize") {
+      shell.resize(child, frame.cols ?? PTY_HOST_COLS, frame.rows ?? PTY_HOST_ROWS)
+      continue
+    }
+    const bytes = bytesOf(frame)
+    if (bytes != null) {
+      try {
+        shell.write(child, bytes)
+      } catch (e: shell.Closed) {
+        return end
+      }
+    }
+  }
+  return end
+}
+
+function endedWith(child: int, code: int): int uses shell {
+  const signal = shell.signal(child)
+  if (signal == null) {
+    return code
+  }
+  const at = SIGNALS.indexOf(signal)
+  return at > 0 ? 256 - at : 1
+}
+
+function ended(child: int, logFile: string): int uses files, shell, clock {
+  const pid = shell.pid(child)
+  if (pid > 0) {
+    shell.signal(pid, "TERM")
+  }
+  const until = clock.now() + END_WAIT_MS
+  while (clock.now() < until) {
+    try {
+      const seen = shell.read(child, GLANCE_MS)
+      if (seen.stdout != "") {
+        try {
+          files.append(logFile, seen.stdout)
+        } catch (e: files.NotFound | files.Denied) {
+        }
+      }
+      if (seen.code != -1) {
+        return endedWith(child, seen.code)
+      }
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      break
+    }
+  }
+  shell.stop(child)
+  return endedWith(child, 1)
+}
+
+function ptyHostMain(rest: string[]): int uses files, shell, clock, screen {
+  let cols = PTY_HOST_COLS
+  let rows = PTY_HOST_ROWS
+  let logFile = ""
+  let inputFile = ""
+  let exitFile = ""
+  let i = 0
+  while (i + 1 < rest.length && rest[i] != "--") {
+    const value = rest[i + 1]
+    if (rest[i] == "--cols") {
+      cols = parseInt(value) ?? cols
+    } else if (rest[i] == "--rows") {
+      rows = parseInt(value) ?? rows
+    } else if (rest[i] == "--log") {
+      logFile = value
+    } else if (rest[i] == "--input") {
+      inputFile = value
+    } else if (rest[i] == "--exit") {
+      exitFile = value
+    }
+    i += 2
+  }
+  const argv = i < rest.length && rest[i] == "--" ? rest.slice(i + 1, rest.length) : []
+  if (argv.length == 0 || logFile == "") {
+    screen.error(prompts.PTY_HOST_NO_COMMAND)
+    return 2
+  }
+  const code = hosted(argv, cols, rows, logFile, inputFile)
+  if (exitFile != "") {
+    try {
+      files.write(exitFile, `${code}`)
+    } catch (e: files.NotFound | files.Denied) {
+    }
+  }
+  return code
+}
+
+function hosted(argv: string[], cols: int, rows: int, logFile: string, inputFile: string): int uses files, shell, clock {
+  let child = -1
+  try {
+    child = shell.start(`exec ${shellQuote.quote(argv)}`, { pty: { cols, rows } })
+  } catch (e: shell.NotStarted) {
+    try {
+      files.append(logFile, prompts.ptyHostCannotStart(argv[0]))
+    } catch (e: files.NotFound | files.Denied) {
+    }
+    return 127
+  }
+  shell.asked()
+  let offset = 0
+  while (true) {
+    if (shell.asked() != null) {
+      return ended(child, logFile)
+    }
+    if (inputFile != "") {
+      offset = feed(child, inputFile, offset)
+    }
+    try {
+      const seen = shell.read(child, GLANCE_MS)
+      if (seen.stdout != "") {
+        try {
+          files.append(logFile, seen.stdout)
+        } catch (e: files.NotFound | files.Denied) {
+        }
+      }
+      if (seen.code != -1) {
+        return endedWith(child, seen.code)
+      }
+    } catch (e: shell.TimedOut) {
+    } catch (e: shell.Closed) {
+      return endedWith(child, 1)
+    }
+  }
+}

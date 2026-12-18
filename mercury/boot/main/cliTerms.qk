@@ -31,4 +31,5 @@ const COMMANDS: commandLine.Term[] = [
   { term: "logout", words: "", hidden: true },
   { term: "prompt", words: "", hidden: true },
   { term: "schedule", words: "", hidden: true },
+  { term: "pty-host", words: "", hidden: true },
 ]
