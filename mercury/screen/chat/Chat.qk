@@ -316,7 +316,7 @@ function imageParts(pastes: Map<int, configSchema.PastedContent>): dialog.Part[]
   return parts
 }
 
-function fresh(chatting: chat.Chatting, allowCommands: bool): AppStateStore.AppState uses files, shell, secrets {
+function fresh(chatting: chat.Chatting, allowCommands: bool): AppStateStore.AppState uses files, shell, secrets, clock, random, screen {
   const selector = chatting.selector
   const record = chatting.kept.record
   const truth = modelEffort.resolveEffortTruth(chatting.target, chatting.effort)
@@ -332,6 +332,7 @@ function fresh(chatting: chat.Chatting, allowCommands: bool): AppStateStore.AppS
   state.home = shell.env(state.system == "windows" ? "USERPROFILE" : "HOME") ?? ""
   state.folder = paths.basename(state.system == "windows" ? "windows" : "posix", shell.env("PWD") ?? "")
   state.branch = branch()
+  state.homeFacts = MercuryHome.homeFacts(selector, shell.env("PWD") ?? "")
   state.permissionMode = allowCommands ? "sovereign" : "default"
   state.sovereignAvailable = allowCommands
   const past = transcriptReader.past(record)
