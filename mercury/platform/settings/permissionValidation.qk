@@ -1,0 +1,235 @@
+type PermissionRuleValidation = { valid: bool, error?: string, suggestion?: string, advisory?: bool, readAs?: string, examples?: string[] }
+
+type Filtered = { cleaned: json.Value, errors: validation.ValidationError[] }
+
+function findUnescaped(rule: string, char: string, from: int): int {
+  for (let index = from; index < rule.length; index += 1) {
+    if (rule[index] != char) {
+      continue
+    }
+    let backslashes = 0
+    let scan = index - 1
+    while (scan >= 0 && rule[scan] == "\\") {
+      backslashes += 1
+      scan -= 1
+    }
+    if (backslashes % 2 == 0) {
+      return index
+    }
+  }
+  return -1
+}
+
+function countUnescaped(rule: string, char: string): int {
+  let count = 0
+  let index = findUnescaped(rule, char, 0)
+  while (index != -1) {
+    count += 1
+    index = findUnescaped(rule, char, index + 1)
+  }
+  return count
+}
+
+function hasSuspiciousWildcardPlacement(content: string): bool {
+  if (content.includes("**")) {
+    return false
+  }
+  for (let index = 0; index < content.length; index += 1) {
+    if (content[index] != "*") {
+      continue
+    }
+    const atStart = index == 0
+    const atEnd = index == content.length - 1
+    const afterSlash = index > 0 && content[index - 1] == "/"
+    const beforeDot = content.charAt(index + 1) == "."
+    const beforeCloseParen = content.charAt(index + 1) == ")"
+    if (!atStart && !atEnd && !afterSlash && !beforeDot && !beforeCloseParen) {
+      return true
+    }
+  }
+  return false
+}
+
+function validatePermissionRule(rule: string): PermissionRuleValidation {
+  if (rule.trim() == "") {
+    return { valid: false, error: "A permission rule may not be empty" }
+  }
+  if (countUnescaped(rule, "(") != countUnescaped(rule, ")")) {
+    return { valid: false, error: `Rule "${rule}" has mismatched parentheses`, suggestion: "Make sure every opening parenthesis has a matching closing one" }
+  }
+  const openIndex = findUnescaped(rule, "(", 0)
+  const hasParens = openIndex != -1
+  const toolName = (hasParens ? rule.slice(0, openIndex) : rule).trim()
+  if (hasParens && rule.charAt(openIndex + 1) == ")") {
+    if (toolName == "") {
+      return { valid: false, error: "The parentheses are empty and no tool was named", suggestion: "Name a tool, e.g. Bash or Read" }
+    }
+    return { valid: true }
+  }
+  let ruleContent: string | null = null
+  if (hasParens) {
+    const closeIndex = rule.lastIndexOf(")")
+    if (closeIndex > openIndex) {
+      const inner = rule.slice(openIndex + 1, closeIndex)
+      ruleContent = inner == "*" ? null : inner
+    }
+  }
+  if (toolName.startsWith("mcp__")) {
+    const rest = toolName.slice(5)
+    const sepIndex = rest.indexOf("__")
+    const server = sepIndex == -1 ? rest : rest.slice(0, sepIndex)
+    const mcpTool: string | null = sepIndex == -1 ? null : rest.slice(sepIndex + 2)
+    if (hasParens) {
+      const exampleServer = server == "" ? "server" : server
+      let examples = [`mcp__${exampleServer}`, `mcp__${exampleServer}__*`]
+      if (mcpTool != null && mcpTool != "" && mcpTool != "*") {
+        examples.push(`mcp__${exampleServer}__${mcpTool}`)
+      }
+      return { valid: false, error: "MCP rules do not support patterns in parentheses", suggestion: "Use the bare form (mcp__server) or the wildcard form (mcp__server__*)", examples }
+    }
+    if (server == "") {
+      return { valid: false, error: "MCP rule is missing a server name" }
+    }
+    if (mcpTool != null && mcpTool == "") {
+      return { valid: false, error: "MCP rule is missing a tool name after the separator" }
+    }
+    return { valid: true }
+  }
+  if (toolName == "") {
+    return { valid: false, error: "The tool name may not be empty" }
+  }
+  const first = toolName.charCodeAt(0)
+  if (first >= 97 && first <= 122) {
+    const capitalized = toolName.slice(0, 1).toUpperCase() + toolName.slice(1)
+    const suggested = ruleContent != null ? `${capitalized}(${ruleContent})` : capitalized
+    return { valid: false, error: `Tool names are capitalized: "${toolName}"`, suggestion: `Did you mean ${suggested}?` }
+  }
+  if (ruleContent != null) {
+    if (toolValidationConfig.hasCustomValidation(toolName)) {
+      const custom = toolValidationConfig.customValidation(toolName, ruleContent)
+      if (!custom.valid) {
+        return { valid: false, error: custom.error, suggestion: custom.suggestion, examples: custom.examples }
+      }
+    }
+    if (toolValidationConfig.isBashPrefixTool(toolName)) {
+      if (ruleContent.endsWith(":*")) {
+        const prefix = ruleContent.slice(0, ruleContent.length - 2).trim()
+        const suggestedPrefix = prefix == "" ? "npm run" : prefix
+        return { valid: false, error: "A command rule that ends in a colon before the star is a spelling Mercury does not read", suggestion: `Write a space before the star: ${toolName}(${suggestedPrefix} *)` }
+      }
+      return { valid: true }
+    }
+    if (toolValidationConfig.isFilePatternTool(toolName)) {
+      if (ruleBraces.ruleBracesPastBound(ruleContent)) {
+        return { valid: false, advisory: true, readAs: ruleBraces.starredBraces(ruleContent), error: `The braces in "${ruleContent}" expand to more than ${ruleBraces.RULE_BRACE_BOUND} patterns`, suggestion: "Write fewer alternatives, or more than one rule" }
+      }
+      if (ruleBraces.expandRuleBraces(ruleContent, false).some(pattern => hasSuspiciousWildcardPlacement(pattern))) {
+        return { valid: false, advisory: true, error: `The wildcard placement in "${ruleContent}" may be wrong`, suggestion: "Wildcards belong at path boundaries", examples: [`${toolName}(*.ts)`, `${toolName}(src/*)`, `${toolName}(src/**)`] }
+      }
+    }
+  }
+  return { valid: true }
+}
+
+function permissionRuleRoot(settingsPath: string): string uses files, shell {
+  const style = filesPath.style()
+  const folder = paths.dirname(style, settingsPath)
+  const home = settings.home() ?? ""
+  return paths.basename(style, folder).toLowerCase() == projectConfig.MERCURY_PROJECT_DIR && folder != home ? paths.dirname(style, folder) : folder
+}
+
+function exists(path: string): bool uses files {
+  try {
+    files.stat(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function absolutePathWrittenAsRooted(rule: string, settingsPath: string): string | null uses files, shell {
+  const open = rule.indexOf("(")
+  if (open <= 0 || !rule.endsWith(")")) {
+    return null
+  }
+  const tool = rule.slice(0, open)
+  const inner = rule.slice(open + 1, rule.length - 1)
+  if (tool.includes(")") || !inner.startsWith("/") || inner.startsWith("//") || !toolValidationConfig.isFilePatternTool(tool.trim())) {
+    return null
+  }
+  const parts = inner.split("/")
+  const first = parts[1]
+  for (const special of ["*", "?", "[", "]", "{", "}"]) {
+    if (first.includes(special)) {
+      return null
+    }
+  }
+  const root = permissionRuleRoot(settingsPath)
+  if (exists(paths.join(filesPath.style(), root, first))) {
+    return null
+  }
+  const windows = files.system() == "windows"
+  const letter = first.length == 1 && ((first.charCodeAt(0) | 32) >= 97 && (first.charCodeAt(0) | 32) <= 122)
+  const drive: string | null = windows && letter && parts.length > 2 ? `${first.toUpperCase()}:/${parts.slice(2).join("/")}` : null
+  if (!exists(drive == null ? `/${first}` : `${first}:/${parts[2]}`)) {
+    return null
+  }
+  const absolute = drive ?? inner
+  return `Permission rule "${rule}" reads its path from ${root}, which holds nothing named ${first}. For the absolute path ${absolute}, write ${tool.trim()}(/${drive == null ? absolute : `/${drive}`})`
+}
+
+function ruleRemark(rule: string, verdict: PermissionRuleValidation, stays: bool): string {
+  const said = verdict.error ?? ""
+  const opening = stays ? `Permission rule "${rule}"${said != "" ? `: ${said}` : ""}` : `Skipped invalid permission rule "${rule}"${said != "" ? `: ${said}` : ""}`
+  if (stays && verdict.readAs != null) {
+    return `${opening}: read as ${verdict.readAs}`
+  }
+  const suggestion = verdict.suggestion ?? ""
+  return suggestion != "" ? `${opening}. ${suggestion}` : opening
+}
+
+function filterInvalidPermissionRules(data: json.Value, filePath: string): Filtered uses files, shell {
+  if (data == null || data.kind != "map") {
+    return { cleaned: data, errors: [] }
+  }
+  const guardrails = data.map.get("guardrails")
+  if (guardrails == null || guardrails.kind != "map") {
+    return { cleaned: data, errors: [] }
+  }
+  let lists = guardrails.map
+  let found: validation.ValidationError[] = []
+  for (const name of ["allow", "deny", "ask"]) {
+    const rules = lists.get(name)
+    if (rules == null || rules.kind != "list") {
+      continue
+    }
+    const path = `guardrails.${name}`
+    let kept: json.Value[] = []
+    for (const rule of rules.list) {
+      if (rule == null || rule.kind != "string") {
+        found.push({ file: filePath, path, message: `Removed a non-string value from guardrails.${name}`, invalidValue: rule, severity: "warning" })
+        continue
+      }
+      const verdict = validatePermissionRule(rule.string)
+      if (verdict.valid) {
+        const misread = absolutePathWrittenAsRooted(rule.string, filePath)
+        if (misread != null) {
+          found.push({ file: filePath, path, message: misread, invalidValue: rule, severity: "warning", kept: true })
+        }
+        kept.push(rule)
+        continue
+      }
+      const stays = name != "allow" && verdict.advisory == true
+      if (stays) {
+        found.push({ file: filePath, path, message: ruleRemark(rule.string, verdict, stays), invalidValue: rule, severity: "warning", kept: true })
+        kept.push(rule)
+      } else {
+        found.push({ file: filePath, path, message: ruleRemark(rule.string, verdict, stays), invalidValue: rule, severity: name == "allow" ? "warning" : "error" })
+      }
+    }
+    lists.set(name, { kind: "list", list: kept })
+  }
+  let cleaned = data.map
+  cleaned.set("guardrails", { kind: "map", map: lists })
+  return { cleaned: { kind: "map", map: cleaned }, errors: found }
+}

@@ -1,0 +1,40 @@
+function settingsSchemaLocalPath(): string | null uses files, shell {
+  const home = settings.home()
+  if (home == null) {
+    return null
+  }
+  const sep = files.system() == "windows" ? "\\" : "/"
+  return `${home}${sep}schema${sep}settings.schema.json`
+}
+
+function ensureLocalSettingsSchema(): string | null uses files, shell {
+  const path = settingsSchemaLocalPath()
+  const home = settings.home()
+  if (path == null || home == null) {
+    return null
+  }
+  const generated = `${schemaOutput.generateSettingsJSONSchema()}\n`
+  let existing = ""
+  try {
+    existing = files.read(path)
+  } catch {
+    existing = ""
+  }
+  if (existing == generated) {
+    return path
+  }
+  try {
+    files.mkdir(home)
+  } catch {
+  }
+  try {
+    files.mkdir(paths.dirname(files.system() == "windows" ? "windows" : "posix", path))
+  } catch {
+  }
+  try {
+    files.write(path, generated)
+    return path
+  } catch {
+    return null
+  }
+}

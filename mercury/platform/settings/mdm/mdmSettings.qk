@@ -1,0 +1,169 @@
+type MdmTierResult = { settings: json.Value, errors: validation.ValidationError[] }
+
+type Tiers = { mdm: MdmTierResult, hkcu: MdmTierResult }
+
+let tiersCache: Tiers | null = null
+
+function emptyTier(): MdmTierResult {
+  return { settings: { kind: "map", map: new Map() }, errors: [] }
+}
+
+function registryValueOf(stdout: string): string | null {
+  for (const raw of stdout.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, raw.length - 1) : raw
+    if (!line.startsWith(" ") && !line.startsWith("\t")) {
+      continue
+    }
+    const words = line.trim()
+    const name = mdmSources.WINDOWS_REGISTRY_VALUE_NAME
+    if (words.length <= name.length || words.slice(0, name.length).toLowerCase() != name.toLowerCase()) {
+      continue
+    }
+    const rest = words.slice(name.length).trimStart()
+    const upper = rest.toUpperCase()
+    const kind = upper.startsWith("REG_EXPAND_SZ") ? "REG_EXPAND_SZ" : upper.startsWith("REG_SZ") ? "REG_SZ" : ""
+    if (kind == "" || rest.length == kind.length || (rest[kind.length] != " " && rest[kind.length] != "\t")) {
+      continue
+    }
+    const payload = rest.slice(kind.length).trimStart().trimEnd()
+    if (payload != "") {
+      return payload
+    }
+  }
+  return null
+}
+
+function parseCommandOutputAsSettings(stdout: string, sourcePath: string): MdmTierResult uses files, shell {
+  const parsed = json.parse(stdout) catch {
+    return emptyTier()
+  }
+  if (parsed == null || parsed.kind != "map") {
+    return emptyTier()
+  }
+  const checked = validation.checkSettingsStrictly(parsed, sourcePath)
+  return { settings: checked.settings ?? { kind: "map", map: new Map() }, errors: checked.errors }
+}
+
+function keyCount(tier: MdmTierResult): int {
+  return tier.settings != null && tier.settings.kind == "map" ? tier.settings.map.size : 0
+}
+
+function managedFileSettingsExist(): bool uses files, shell {
+  let candidates: string[] = [paths.join(filesPath.style(), managedPath.getManagedFilePath(), "managed-settings.json")]
+  const dropIns = managedPath.getManagedSettingsDropInDir()
+  try {
+    for (const entry of files.list(dropIns)) {
+      if (entry.name.endsWith(".json") && !entry.name.startsWith(".")) {
+        candidates.push(paths.join(filesPath.style(), dropIns, entry.name))
+      }
+    }
+  } catch {
+  }
+  for (const candidate of candidates) {
+    try {
+      const parsed = json.parse(files.read(candidate))
+      if (parsed != null && parsed.kind == "map" && parsed.map.size > 0) {
+        return true
+      }
+    } catch {
+    }
+  }
+  return false
+}
+
+function quoted(text: string): string {
+  return `'${text.split("'").join("'\\''")}'`
+}
+
+function plistStdout(path: string): string | null uses shell {
+  try {
+    const out = shell.run(`${mdmSources.PLUTIL_PATH} -convert json -o - -- ${quoted(path)}`, { timeout: mdmSources.MDM_SUBPROCESS_TIMEOUT_MS })
+    return out.code == 0 ? out.stdout : null
+  } catch {
+    return null
+  }
+}
+
+function registryStdout(key: string): string | null uses shell {
+  try {
+    const out = shell.run(`reg query "${key}" /v ${mdmSources.WINDOWS_REGISTRY_VALUE_NAME}`, { timeout: mdmSources.MDM_SUBPROCESS_TIMEOUT_MS })
+    return out.code == 0 ? out.stdout : null
+  } catch {
+    return null
+  }
+}
+
+function readTiers(): Tiers uses files, shell {
+  const system = files.system()
+  if (system == "macos") {
+    for (const candidate of mdmSources.getMacOSPlistPaths()) {
+      try {
+        files.stat(candidate.path)
+      } catch {
+        continue
+      }
+      const stdout = plistStdout(candidate.path)
+      if (stdout == null || stdout.trim() == "") {
+        continue
+      }
+      const tier = parseCommandOutputAsSettings(stdout, candidate.label)
+      if (keyCount(tier) > 0) {
+        return { mdm: tier, hkcu: emptyTier() }
+      }
+      return { mdm: emptyTier(), hkcu: emptyTier() }
+    }
+    return { mdm: emptyTier(), hkcu: emptyTier() }
+  }
+  if (system != "windows") {
+    return { mdm: emptyTier(), hkcu: emptyTier() }
+  }
+  const machine = registryStdout(mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKLM)
+  const machineValue = registryValueOf(machine ?? "")
+  if (machineValue != null) {
+    const tier = parseCommandOutputAsSettings(machineValue, `${mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKLM}\\${mdmSources.WINDOWS_REGISTRY_VALUE_NAME}`)
+    if (keyCount(tier) > 0) {
+      return { mdm: tier, hkcu: emptyTier() }
+    }
+  }
+  if (managedFileSettingsExist()) {
+    return { mdm: emptyTier(), hkcu: emptyTier() }
+  }
+  const user = registryStdout(mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKCU)
+  const userValue = registryValueOf(user ?? "")
+  if (userValue == null) {
+    return { mdm: emptyTier(), hkcu: emptyTier() }
+  }
+  return { mdm: emptyTier(), hkcu: parseCommandOutputAsSettings(userValue, `${mdmSources.WINDOWS_REGISTRY_KEY_PATH_HKCU}\\${mdmSources.WINDOWS_REGISTRY_VALUE_NAME}`) }
+}
+
+door function cachedTiers(): Tiers | null {
+  return tiersCache
+}
+
+door function keepTiers(tiers: Tiers) {
+  tiersCache = tiers
+}
+
+function ensureMdmSettingsLoaded(): Tiers uses files, shell {
+  const cached = cachedTiers()
+  if (cached != null) {
+    return cached
+  }
+  const tiers = readTiers()
+  keepTiers(tiers)
+  return tiers
+}
+
+function getMdmSettings(): MdmTierResult uses files, shell {
+  return ensureMdmSettingsLoaded().mdm
+}
+
+function getHkcuSettings(): MdmTierResult uses files, shell {
+  return ensureMdmSettingsLoaded().hkcu
+}
+
+function refreshMdmSettings(): Tiers uses files, shell {
+  const tiers = readTiers()
+  keepTiers(tiers)
+  return tiers
+}

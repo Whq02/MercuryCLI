@@ -1,0 +1,129 @@
+let trustAccepted = false
+
+door function trustAcceptedSoFar(): bool {
+  return trustAccepted
+}
+
+door function noteTrustAccepted() {
+  trustAccepted = true
+}
+
+function isHomeDirectory(dir: string): bool uses files, shell {
+  const style = filesPath.style()
+  return configProjectConfig.normalizePathForConfigKey(paths.normalize(style, dir)) == configProjectConfig.normalizePathForConfigKey(filesPath.homedir())
+}
+
+function ancestorKeys(start: string): string[] uses files {
+  let out: string[] = []
+  let key = configProjectConfig.normalizePathForConfigKey(start)
+  while (true) {
+    out.push(key)
+    const parent = configProjectConfig.normalizePathForConfigKey(paths.dirname(filesPath.style(), key))
+    if (parent == key || parent == "") {
+      return out
+    }
+    key = parent
+  }
+  return out
+}
+
+function grantedUnder(config: Map<string, json.Value>, keys: string[]): bool {
+  const projects = config.get("projects")
+  if (projects == null || projects.kind != "map") {
+    return false
+  }
+  for (const key of keys) {
+    const accepted = wirecore.at(projects.map.get(key), "hasTrustDialogAccepted")
+    if (accepted != null && accepted.kind == "bool" && accepted.bool) {
+      return true
+    }
+  }
+  return false
+}
+
+function homeAccepted(config: Map<string, json.Value>): bool {
+  const accepted = config.get("hasHomeTrustDialogAccepted")
+  return accepted != null && accepted.kind == "bool" && accepted.bool
+}
+
+function trustDialogAnswer(): bool uses files, shell {
+  if (processState.getSessionTrustAccepted()) {
+    return true
+  }
+  const config = globalConfig.getGlobalConfigRaw()
+  const cwd = filesCwd.getCwd("")
+  if (isHomeDirectory(cwd) && homeAccepted(config)) {
+    return true
+  }
+  return grantedUnder(config, [configProjectConfig.getProjectPathForConfig()]) || grantedUnder(config, ancestorKeys(cwd))
+}
+
+function checkHasTrustDialogAccepted(): bool uses files, shell {
+  if (trustAcceptedSoFar()) {
+    return true
+  }
+  const answer = trustDialogAnswer()
+  if (answer) {
+    noteTrustAccepted()
+  }
+  return answer
+}
+
+function untrustedWorkspaceHeadless(): bool uses files, shell {
+  return processState.getIsNonInteractiveSession() && !checkHasTrustDialogAccepted()
+}
+
+function isPathTrusted(dir: string): bool uses files, shell {
+  const config = globalConfig.getGlobalConfigRaw()
+  const resolved = paths.normalize(filesPath.style(), dir)
+  if (isHomeDirectory(resolved) && homeAccepted(config)) {
+    return true
+  }
+  return grantedUnder(config, ancestorKeys(resolved))
+}
+
+function setPathTrusted(dir: string): string uses files, shell, clock {
+  const key = configProjectConfig.normalizePathForConfigKey(paths.normalize(filesPath.style(), dir))
+  if (isHomeDirectory(dir)) {
+    processState.setSessionTrustAccepted(true)
+    return globalConfig.updateGlobalConfig(config => {
+      if (homeAccepted(config)) {
+        return config
+      }
+      let next = config
+      next.set("hasHomeTrustDialogAccepted", true)
+      return next
+    })
+  }
+  return globalConfig.updateGlobalConfig(config => {
+    if (grantedUnder(config, [key])) {
+      return config
+    }
+    let record = configProjectConfig.recordOf(config, key)
+    record.set("hasTrustDialogAccepted", true)
+    return configProjectConfig.withRecordReplaced(config, key, record)
+  })
+}
+
+function recordPermissionPosture(bypassArmed: bool, envArmed: bool, flagArmed: bool, dialogSuppressed: bool, now: int) uses files, shell, clock {
+  let record: Map<string, json.Value> = new Map()
+  record.set("mode", bypassArmed ? "bypass" : "standard")
+  if (bypassArmed) {
+    record.set("armedBy", envArmed ? "env-standing-consent" : flagArmed ? "cli-flag" : "session-choice")
+    record.set("consentDialog", dialogSuppressed ? "suppressed-by-standing-consent" : "shown-accepted")
+  } else {
+    record.set("consentDialog", "not-required")
+  }
+  record.set("trustDialogAccepted", checkHasTrustDialogAccepted())
+  record.set("recordedAtMs", now)
+  configProjectConfig.saveCurrentProjectConfig(current => {
+    const prev = current.get("permissionPosture")
+    const same = ["mode", "armedBy", "consentDialog", "trustDialogAccepted"].every(key => wirecore.at(prev, key) == record.get(key))
+    if (prev != null && same) {
+      return current
+    }
+    let next = current
+    next.set("permissionPosture", { kind: "map", map: record })
+    return next
+  })
+}

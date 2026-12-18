@@ -7,14 +7,14 @@ type PersistedModelChoice = { outcome: ModelChoiceOutcome, sentence: string, rep
 type PersistedEffortChoice = { outcome: "saved" | "refused", sentence: string }
 
 function persistEffortChoice(level: string): PersistedEffortChoice uses files, shell {
-  if (settings.updateSettingsForSource("engine", "effort", { kind: "string", string: level }) != "") {
+  if (settings.updateSettingsAt(["engine", "effort"], { kind: "string", string: level }) != "") {
     return { outcome: "refused", sentence: NOT_SAVED }
   }
   return { outcome: "saved", sentence: " \u{b7} saved as your default for future sessions" }
 }
 
 function written(setting: string | null): bool uses files, shell {
-  return settings.updateSettingsForSource("engine", "model", setting == null ? null : { kind: "string", string: setting }) == ""
+  return settings.updateSettingsAt(["engine", "model"], setting == null ? null : { kind: "string", string: setting }) == ""
 }
 
 function persistModelChoice(setting: string | null): PersistedModelChoice uses files, shell {

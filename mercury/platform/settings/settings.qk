@@ -1,5 +1,14 @@
 const FILE = "settings.json"
 
+type Parsed = { settings: json.Value, errors: validation.ValidationError[] }
+
+type SourceSettings = { source: settingSources.SettingSource, settings: json.Value }
+
+type Stamp = { path: string, seen: string }
+
+let mergedCache: Parsed | null = null
+let mergedStamps: Stamp[] = []
+
 function home(): string | null uses files, shell {
   if (files.system() == "windows") {
     const local = shell.env("LOCALAPPDATA")
@@ -10,65 +19,524 @@ function home(): string | null uses files, shell {
 }
 
 function settingsPath(): string | null uses files, shell {
-  const folder = home()
-  if (folder == null) {
+  return getSettingsFilePathForSource("userSettings")
+}
+
+function joined(base: string, name: string): string uses files {
+  return paths.join(filesPath.style(), base, name)
+}
+
+function projectFile(name: string): string uses files, shell {
+  return joined(joined(processState.getOriginalCwd(), projectConfig.MERCURY_PROJECT_DIR), name)
+}
+
+function getSettingsFilePathForSource(source: settingSources.SettingSource): string | null uses files, shell {
+  switch (source) {
+    case "userSettings": {
+      const folder = home()
+      return folder == null ? null : joined(folder, FILE)
+    }
+    case "projectSettings":
+      return projectFile("settings.json")
+    case "localSettings":
+      return projectFile("settings.local.json")
+    case "policySettings":
+      return joined(managedPath.getManagedFilePath(), "managed-settings.json")
+    case "flagSettings":
+      return processState.getFlagSettingsPath()
+  }
+  return null
+}
+
+function getRelativeSettingsFilePathForSource(source: settingSources.EditableSettingSource): string uses files, shell {
+  const absolute = getSettingsFilePathForSource(source) ?? ""
+  return paths.relative(filesPath.style(), processState.getOriginalCwd(), absolute) ?? absolute
+}
+
+function getSettingsWriteFilePathForSource(source: settingSources.SettingSource): string | null uses files, shell {
+  return getSettingsFilePathForSource(source)
+}
+
+function stripBOM(text: string): string {
+  return text.startsWith("\u{feff}") ? text.slice(3) : text
+}
+
+function emptyMap(): json.Value {
+  return { kind: "map", map: new Map() }
+}
+
+function hasKeys(value: json.Value): bool {
+  return value != null && value.kind == "map" && value.map.size > 0
+}
+
+function readSettingsFileUncached(filePath: string): Parsed uses files, shell {
+  let raw = ""
+  try {
+    raw = files.read(filePath)
+  } catch (e: NotFound) {
+    return { settings: null, errors: [] }
+  } catch (e: Denied) {
+    return { settings: null, errors: [validation.fault(filePath, "", `settings file unreadable: EACCES: permission denied, open '${filePath}'`)] }
+  }
+  return settingsFromText(filePath, raw)
+}
+
+function settingsFromText(filePath: string, raw: string): Parsed uses files, shell {
+  if (raw.trim() == "") {
+    return { settings: emptyMap(), errors: [] }
+  }
+  let parsed: json.Value = null
+  try {
+    parsed = json.parse(stripBOM(raw))
+  } catch {
+    parsed = null
+  }
+  return validation.checkSettings(parsed, filePath)
+}
+
+function parseSettingsFile(filePath: string): Parsed uses files, shell {
+  return readSettingsFileUncached(filePath)
+}
+
+function settingsMerge(mut target: Map<string, json.Value>, source: Map<string, json.Value>) {
+  for (const [key, value] of source) {
+    const had = target.get(key)
+    if (value != null && value.kind == "list" && had != null && had.kind == "list") {
+      let union: json.Value[] = had.list
+      for (const item of value.list) {
+        if (!union.some(kept => kept == item)) {
+          union.push(item)
+        }
+      }
+      target.set(key, { kind: "list", list: union })
+    } else if (value != null && value.kind == "map") {
+      let inner: Map<string, json.Value> = new Map()
+      if (had != null && had.kind == "map") {
+        inner = had.map
+      }
+      settingsMerge(inner, value.map)
+      target.set(key, { kind: "map", map: inner })
+    } else {
+      target.set(key, value)
+    }
+  }
+}
+
+function mergedInto(base: json.Value, more: json.Value): json.Value {
+  let target: Map<string, json.Value> = new Map()
+  if (base != null && base.kind == "map") {
+    target = base.map
+  }
+  if (more != null && more.kind == "map") {
+    settingsMerge(target, more.map)
+  }
+  return { kind: "map", map: target }
+}
+
+function loadManagedFileSettings(): Parsed uses files, shell {
+  let errors: validation.ValidationError[] = []
+  let merged: json.Value = null
+  const base = parseSettingsFile(joined(managedPath.getManagedFilePath(), "managed-settings.json"))
+  errors = errors.concat(base.errors)
+  if (hasKeys(base.settings)) {
+    merged = base.settings
+  }
+  const dropIns = managedPath.getManagedSettingsDropInDir()
+  let names: string[] = []
+  try {
+    for (const entry of files.list(dropIns)) {
+      if ((entry.kind == "file" || entry.kind == "link") && entry.name.endsWith(".json") && !entry.name.startsWith(".")) {
+        names.push(entry.name)
+      }
+    }
+  } catch (e: NotFound) {
+  } catch (e: Denied) {
+    errors.push(validation.fault(dropIns, "", `settings file unreadable: EACCES: permission denied, scandir '${dropIns}'`))
+  }
+  for (const name of names.sorted()) {
+    const dropIn = parseSettingsFile(joined(dropIns, name))
+    errors = errors.concat(dropIn.errors)
+    if (hasKeys(dropIn.settings)) {
+      merged = merged == null ? dropIn.settings : mergedInto(merged, dropIn.settings)
+    }
+  }
+  return { settings: merged, errors }
+}
+
+function selectPolicySettings(): Parsed uses files, shell {
+  let errors: validation.ValidationError[] = []
+  const device = mdmSettings.getMdmSettings()
+  errors = errors.concat(device.errors)
+  if (hasKeys(device.settings)) {
+    return { settings: device.settings, errors }
+  }
+  const file = loadManagedFileSettings()
+  errors = errors.concat(file.errors)
+  if (file.settings != null) {
+    return { settings: file.settings, errors }
+  }
+  const hkcu = mdmSettings.getHkcuSettings()
+  errors = errors.concat(hkcu.errors)
+  if (hasKeys(hkcu.settings)) {
+    return { settings: hkcu.settings, errors }
+  }
+  return { settings: null, errors }
+}
+
+function validInlineFlagSettings(): json.Value uses files, shell {
+  const inline = processState.getFlagSettingsInline()
+  if (inline == null) {
     return null
   }
-  return files.system() == "windows" ? `${folder}\\${FILE}` : `${folder}/${FILE}`
+  const checked = validation.checkSettings(inline, "")
+  if (checked.errors.some(error => error.severity != "warning")) {
+    return null
+  }
+  return checked.settings
+}
+
+function getSettingsForSource(source: settingSources.SettingSource): json.Value uses files, shell {
+  if (source == "policySettings") {
+    return selectPolicySettings().settings
+  }
+  const path = getSettingsFilePathForSource(source)
+  let fromFile: json.Value = null
+  if (path != null) {
+    fromFile = parseSettingsFile(path).settings
+  }
+  if (source != "flagSettings") {
+    return fromFile
+  }
+  const inline = validInlineFlagSettings()
+  if (inline == null) {
+    return fromFile
+  }
+  if (path == null) {
+    return inline
+  }
+  return mergedInto(fromFile ?? emptyMap(), inline)
+}
+
+function getEnabledSettingsForSource(source: settingSources.SettingSource): json.Value uses files, shell {
+  return settingSources.getEnabledSettingSources().includes(source) ? getSettingsForSource(source) : null
+}
+
+function stampOf(path: string): Stamp uses files {
+  try {
+    const seen = files.stat(path)
+    return { path, seen: `${seen.modified}:${seen.size}` }
+  } catch {
+    return { path, seen: "" }
+  }
+}
+
+function freshStamps(): Stamp[] uses files, shell {
+  let out: Stamp[] = []
+  for (const source of settingSources.SETTING_SOURCES) {
+    const path = getSettingsFilePathForSource(source)
+    if (path != null) {
+      out.push(stampOf(path))
+    }
+  }
+  out.push(stampOf(managedPath.getManagedSettingsDropInDir()))
+  out.push({ path: "sources", seen: settingSources.getEnabledSettingSources().join(",") })
+  return out
+}
+
+door function cachedMerged(stamps: Stamp[]): Parsed | null {
+  return mergedCache != null && stamps == mergedStamps ? mergedCache : null
+}
+
+door function keepMerged(stamps: Stamp[], merged: Parsed) {
+  mergedCache = merged
+  mergedStamps = stamps
+}
+
+door function resetSettingsCache() {
+  mergedCache = null
+  mergedStamps = []
+}
+
+function getSettingsWithErrors(): Parsed uses files, shell {
+  const stamps = freshStamps()
+  const cached = cachedMerged(stamps)
+  if (cached != null) {
+    return cached
+  }
+  let settings = emptyMap()
+  let errors: validation.ValidationError[] = []
+  let asked: string[] = []
+  for (const source of settingSources.getEnabledSettingSources()) {
+    if (source == "policySettings") {
+      const policy = selectPolicySettings()
+      errors = errors.concat(policy.errors)
+      if (policy.settings != null) {
+        settings = mergedInto(settings, policy.settings)
+      }
+      continue
+    }
+    const path = getSettingsFilePathForSource(source)
+    if (path != null) {
+      const parsed = parseSettingsFile(path)
+      const key = paths.normalize(filesPath.style(), path).toLowerCase()
+      if (!asked.includes(key)) {
+        asked.push(key)
+        errors = errors.concat(parsed.errors)
+      }
+      if (hasKeys(parsed.settings)) {
+        settings = mergedInto(settings, parsed.settings)
+      }
+    }
+    if (source != "flagSettings") {
+      continue
+    }
+    const inline = validInlineFlagSettings()
+    if (inline != null) {
+      settings = mergedInto(settings, inline)
+    }
+  }
+  const merged = { settings, errors }
+  keepMerged(stamps, merged)
+  return merged
 }
 
 function getInitialSettings(): json.Value uses files, shell {
-  const path = settingsPath()
-  if (path == null) {
+  return getSettingsWithErrors().settings
+}
+
+function getSettingsWithSources(): { effective: json.Value, sources: SourceSettings[] } uses files, shell {
+  resetSettingsCache()
+  const effective = getInitialSettings()
+  let sources: SourceSettings[] = []
+  for (const source of settingSources.getEnabledSettingSources()) {
+    const found = getSettingsForSource(source)
+    if (hasKeys(found)) {
+      sources.push({ source, settings: found })
+    }
+  }
+  return { effective, sources }
+}
+
+function holdsOwnKeyChain(value: json.Value, names: string[]): bool {
+  let node = value
+  for (const name of names) {
+    if (node == null || node.kind != "map" || !node.map.has(name)) {
+      return false
+    }
+    node = node.map.get(name)
+  }
+  return true
+}
+
+function rawSettingsContainsKey(key: string): bool uses files, shell {
+  const names = key.split(".")
+  for (const source of settingSources.getEnabledSettingSources()) {
+    if (source == "policySettings") {
+      if (holdsOwnKeyChain(getSettingsForSource("policySettings"), names)) {
+        return true
+      }
+      continue
+    }
+    const path = getSettingsFilePathForSource(source)
+    if (path == null) {
+      continue
+    }
+    let raw = ""
+    try {
+      raw = files.read(path)
+    } catch (e: NotFound) {
+      continue
+    } catch (e: Denied) {
+      return true
+    }
+    if (raw.trim() == "") {
+      continue
+    }
+    const parsed = json.parse(stripBOM(raw)) catch {
+      return true
+    }
+    if (parsed == null || parsed.kind != "map") {
+      return true
+    }
+    if (holdsOwnKeyChain(parsed, names)) {
+      return true
+    }
+  }
+  return false
+}
+
+const OUTSIDE_CHECKOUT_SOURCES: settingSources.SettingSource[] = ["userSettings", "flagSettings", "policySettings"]
+
+function getApiKeyHelperFromOutsideCheckoutSources(): string | null uses files, shell {
+  let helper: string | null = null
+  for (const source of settingSources.getEnabledSettingSources()) {
+    if (!OUTSIDE_CHECKOUT_SOURCES.includes(source)) {
+      continue
+    }
+    const credentials = wirecore.at(getSettingsForSource(source), "credentials")
+    let value = wirecore.text(credentials, "keyCommand")
+    if (value == "") {
+      value = wirecore.text(wirecore.at(credentials, "keyCommands"), "anthropic")
+    }
+    if (value != "") {
+      helper = value
+    }
+  }
+  return helper
+}
+
+function hasSkipSovereignConsentPrompt(): bool uses files, shell {
+  for (const source of OUTSIDE_CHECKOUT_SOURCES) {
+    const seen = wirecore.at(wirecore.at(getSettingsForSource(source), "guardrails"), "sovereignConsentSeen")
+    if (seen != null && seen.kind == "bool" && seen.bool) {
+      return true
+    }
+  }
+  return false
+}
+
+function getApolloPreflightQuestions(): int uses files, shell {
+  const value = wirecore.at(wirecore.at(getInitialSettings(), "apollo"), "preflightQuestions")
+  return value != null && value.kind == "int" ? value.int : 7
+}
+
+function applyWriteMerge(mut target: Map<string, json.Value>, partial: Map<string, json.Value>) {
+  for (const [key, value] of partial) {
+    if (value == null) {
+      target.delete(key)
+      continue
+    }
+    if (value.kind == "map") {
+      let nested: Map<string, json.Value> = new Map()
+      const existing = target.get(key)
+      if (existing != null && existing.kind == "map") {
+        nested = existing.map
+      }
+      applyWriteMerge(nested, value.map)
+      if (nested.size > 0 || value.map.size == 0) {
+        target.set(key, { kind: "map", map: nested })
+      } else {
+        target.delete(key)
+      }
+      continue
+    }
+    target.set(key, value)
+  }
+}
+
+function settingsWriteBase(text: string | null): Map<string, json.Value> | null {
+  if (text == null || text.trim() == "") {
+    return new Map()
+  }
+  const parsed = json.parse(stripBOM(text)) catch {
     return null
+  }
+  return parsed != null && parsed.kind == "map" ? parsed.map : null
+}
+
+function made(folder: string) uses files {
+  try {
+    files.stat(folder)
+    return
+  } catch {
+  }
+  const parent = paths.dirname(filesPath.style(), folder)
+  if (parent != folder && parent != "") {
+    made(parent)
   }
   try {
-    const value = json.parse(files.read(path))
-    return value != null && value.kind == "map" ? value : null
+    files.mkdir(folder)
   } catch {
-    return null
   }
+}
+
+function updateSettingsForSource(source: settingSources.EditableSettingSource, patch: Map<string, json.Value>): string uses files, shell {
+  const writePath = getSettingsWriteFilePathForSource(source)
+  if (writePath == null) {
+    return ""
+  }
+  made(paths.dirname(filesPath.style(), writePath))
+  let before: string | null = null
+  try {
+    before = files.read(writePath)
+  } catch (e: NotFound) {
+    before = null
+  } catch (e: Denied) {
+    return `Failed to update settings file ${writePath}: EACCES: permission denied, open '${writePath}'`
+  }
+  let base = settingsWriteBase(before)
+  if (base == null) {
+    return `Invalid JSON in ${writePath} \u{2014} refusing to overwrite a file mid-edit`
+  }
+  applyWriteMerge(base, patch)
+  const schemaPath = source == "userSettings" ? localSchema.ensureLocalSettingsSchema() : null
+  let stored: Map<string, json.Value> = new Map()
+  if (schemaPath != null) {
+    base.delete("\$schema")
+    stored.set("\$schema", schemaPath)
+  }
+  for (const [key, value] of base) {
+    stored.set(key, value)
+  }
+  const text = `${slowOperations.jsonStringify({ kind: "map", map: stored }, 2)}\n`
+  try {
+    files.write(writePath, text)
+  } catch (e: Denied | NotFound) {
+    return `Could not save settings: ${writePath} could not be written (EACCES); nothing was written. Close what holds the file, then try again.`
+  }
+  resetSettingsCache()
+  if (source == "localSettings") {
+    gitignore.addFileGlobRuleToGitignore(getRelativeSettingsFilePathForSource("localSettings"))
+  }
+  return ""
+}
+
+function removeSettingsFileIfEmpty(source: settingSources.EditableSettingSource) uses files, shell {
+  const writePath = getSettingsWriteFilePathForSource(source)
+  if (writePath == null) {
+    return
+  }
+  let raw = ""
+  try {
+    raw = files.read(writePath)
+  } catch {
+    return
+  }
+  const parsed = json.parse(stripBOM(raw)) catch {
+    return
+  }
+  if (parsed == null || parsed.kind != "map") {
+    return
+  }
+  for (const key of parsed.map.keys()) {
+    if (key != "\$schema") {
+      return
+    }
+  }
+  try {
+    files.remove(writePath)
+  } catch {
+    return
+  }
+  resetSettingsCache()
 }
 
 function text(section: string, key: string): string uses files, shell {
   return wirecore.text(wirecore.at(getInitialSettings(), section), key)
 }
 
-function updateSettingsForSource(section: string, key: string, value: json.Value): string uses files, shell {
-  const folder = home()
-  const path = settingsPath()
-  if (folder == null || path == null) {
-    return "no home folder is set"
+function patchAt(path: string[], value: json.Value): Map<string, json.Value> {
+  let patch: Map<string, json.Value> = new Map()
+  if (path.length == 1) {
+    patch.set(path[0], value)
+  } else if (path.length > 1) {
+    patch.set(path[0], { kind: "map", map: patchAt(path.slice(1), value) })
   }
-  let whole: Map<string, json.Value> = new Map()
-  const kept = getInitialSettings()
-  if (kept != null && kept.kind == "map") {
-    whole = kept.map
-  }
-  let part: Map<string, json.Value> = new Map()
-  const had = whole.get(section)
-  if (had != null && had.kind == "map") {
-    part = had.map
-  }
-  if (value == null) {
-    part.delete(key)
-  } else {
-    part.set(key, value)
-  }
-  whole.set(section, { kind: "map", map: part })
-  const body = `${json.stringify({ kind: "map", map: whole })}\n`
-  try {
-    files.write(path, body)
-    return ""
-  } catch (e: Denied | NotFound) {
-  }
-  try {
-    files.mkdir(folder)
-    files.write(path, body)
-  } catch (e: Denied | NotFound) {
-    return `cannot write ${path}`
-  }
-  return ""
+  return patch
+}
+
+function updateSettingsAt(path: string[], value: json.Value): string uses files, shell {
+  return updateSettingsForSource("userSettings", patchAt(path, value))
 }
 
 function setAt(mut m: Map<string, json.Value>, path: string[], value: json.Value, prune: bool) {
@@ -105,31 +573,4 @@ function valueAt(m: Map<string, json.Value>, path: string[]): json.Value {
     here = here.map.get(key)
   }
   return here
-}
-
-function updateSettingsAt(path: string[], value: json.Value, prune: bool): string uses files, shell {
-  const folder = home()
-  const path0 = settingsPath()
-  if (folder == null || path0 == null) {
-    return "no home folder is set"
-  }
-  let whole: Map<string, json.Value> = new Map()
-  const kept = getInitialSettings()
-  if (kept != null && kept.kind == "map") {
-    whole = kept.map
-  }
-  setAt(whole, path, value, prune)
-  const body = `${json.stringify({ kind: "map", map: whole })}\n`
-  try {
-    files.write(path0, body)
-    return ""
-  } catch (e: Denied | NotFound) {
-  }
-  try {
-    files.mkdir(folder)
-    files.write(path0, body)
-  } catch (e: Denied | NotFound) {
-    return `cannot write ${path0}`
-  }
-  return ""
 }

@@ -18,10 +18,9 @@ function switchScrollInput(mouseTracking: bool, system: string): string {
 }
 
 function isMouseCaptureEnabled(): bool uses files, shell {
-  const held = wirecore.at(wirecore.at(settings.getInitialSettings(), "view"), "mouseCapture")
-  return !(held != null && held.kind == "bool" && !held.bool)
+  return globalConfig.getGlobalConfig().mouseCapture != false
 }
 
-function saveMouseCapture(on: bool): string uses files, shell {
-  return settings.updateSettingsForSource("view", "mouseCapture", { kind: "bool", bool: on })
+function saveMouseCapture(on: bool): string uses files, shell, clock {
+  return globalConfig.saveGlobalConfig("mouseCapture", { kind: "bool", bool: on })
 }

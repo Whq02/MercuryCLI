@@ -1,0 +1,54 @@
+function jsonStringify(value: json.Value, space: int): string {
+  if (space <= 0) {
+    return json.stringify(value)
+  }
+  let out: string[] = []
+  written(value, space, "", out)
+  return out.join("")
+}
+
+function written(value: json.Value, space: int, indent: string, mut out: string[]) {
+  if (value == null) {
+    out.push("null")
+    return
+  }
+  if (value.kind == "list") {
+    if (value.list.length == 0) {
+      out.push("[]")
+      return
+    }
+    const inner = indent + repeat(" ", space).join("")
+    out.push("[")
+    for (let i = 0; i < value.list.length; i += 1) {
+      out.push(i == 0 ? "\n" : ",\n")
+      out.push(inner)
+      written(value.list[i], space, inner, out)
+    }
+    out.push(`\n${indent}]`)
+    return
+  }
+  if (value.kind == "map") {
+    if (value.map.size == 0) {
+      out.push("{}")
+      return
+    }
+    const inner = indent + repeat(" ", space).join("")
+    out.push("{")
+    let first = true
+    for (const [key, item] of value.map) {
+      out.push(first ? "\n" : ",\n")
+      first = false
+      out.push(inner)
+      out.push(json.stringify(key))
+      out.push(": ")
+      written(item, space, inner, out)
+    }
+    out.push(`\n${indent}}`)
+    return
+  }
+  out.push(json.stringify(value))
+}
+
+function jsonParse(text: string): json.Value fails json.BadJson {
+  return json.parse(text)
+}

@@ -1,0 +1,103 @@
+const DEFAULT_PROJECT_CONFIG = "{\"allowedTools\":[],\"mcpServers\":{},\"hasTrustDialogAccepted\":false,\"projectOnboardingSeenCount\":0,\"hasExternalIncludesApproved\":false,\"hasExternalIncludesWarningShown\":false}"
+
+function defaultProjectConfig(): Map<string, json.Value> {
+  const parsed = json.parse(DEFAULT_PROJECT_CONFIG) catch {
+    return new Map()
+  }
+  return parsed != null && parsed.kind == "map" ? parsed.map : new Map()
+}
+
+function normalizePathForConfigKey(path: string): string uses files {
+  const normalized = paths.normalize(filesPath.style(), path).split("\\").join("/")
+  if (normalized.length >= 3 && normalized[1] == ":" && normalized[2] == "/") {
+    const drive = normalized.charCodeAt(0)
+    if (drive >= 97 && drive <= 122) {
+      return normalized.slice(0, 1).toUpperCase() + normalized.slice(1)
+    }
+  }
+  return normalized
+}
+
+function projectConfigKeyOf(dir: string): string uses files {
+  return normalizePathForConfigKey(git.findCanonicalGitRoot(dir) ?? paths.normalize(filesPath.style(), dir))
+}
+
+function getProjectPathForConfig(): string uses files, shell {
+  return projectConfigKeyOf(processState.getOriginalCwd())
+}
+
+function unseenProjectConfig(config: Map<string, json.Value>): Map<string, json.Value> {
+  let record = defaultProjectConfig()
+  const names = config.get("inheritedSkillsOff")
+  if (names == null || names.kind != "list") {
+    return record
+  }
+  let states: Map<string, json.Value> = new Map()
+  for (const name of names.list) {
+    if (name != null && name.kind == "string") {
+      states.set(name.string, "off")
+    }
+  }
+  record.set("skillStates", { kind: "map", map: states })
+  return record
+}
+
+function recordOf(config: Map<string, json.Value>, key: string): Map<string, json.Value> {
+  const projects = config.get("projects")
+  if (projects != null && projects.kind == "map") {
+    const record = projects.map.get(key)
+    if (record != null && record.kind == "map") {
+      return record.map
+    }
+  }
+  return unseenProjectConfig(config)
+}
+
+function withRecordReplaced(config: Map<string, json.Value>, key: string, record: Map<string, json.Value>): Map<string, json.Value> {
+  let next = config
+  let projects: Map<string, json.Value> = new Map()
+  const had = config.get("projects")
+  if (had != null && had.kind == "map") {
+    projects = had.map
+  }
+  projects.set(key, { kind: "map", map: record })
+  next.set("projects", { kind: "map", map: projects })
+  return next
+}
+
+function readProjectRecord(key: string): Map<string, json.Value> uses files, shell {
+  let record = recordOf(globalConfig.getGlobalConfigRaw(), key)
+  const tools = record.get("allowedTools")
+  if (tools != null && tools.kind == "string") {
+    const parsed = json.parse(tools.string) catch {
+      record.set("allowedTools", { kind: "list", list: [] })
+      return record
+    }
+    record.set("allowedTools", parsed ?? { kind: "list", list: [] })
+  }
+  return record
+}
+
+function getCurrentProjectConfig(): Map<string, json.Value> uses files, shell {
+  return readProjectRecord(getProjectPathForConfig())
+}
+
+function getProjectConfigForWorkspace(workspaceDir: string): Map<string, json.Value> uses files, shell {
+  return readProjectRecord(projectConfigKeyOf(workspaceDir))
+}
+
+function writeProjectSlice(key: string, updater: (record: Map<string, json.Value>) => Map<string, json.Value>): string uses files, shell, clock {
+  return globalConfig.updateGlobalConfig(config => {
+    const before = recordOf(config, key)
+    const after = updater(before)
+    return after == before ? config : withRecordReplaced(config, key, after)
+  })
+}
+
+function saveCurrentProjectConfig(updater: (record: Map<string, json.Value>) => Map<string, json.Value>): string uses files, shell, clock {
+  return writeProjectSlice(getProjectPathForConfig(), updater)
+}
+
+function saveProjectConfigForWorkspace(workspaceDir: string, updater: (record: Map<string, json.Value>) => Map<string, json.Value>): string uses files, shell, clock {
+  return writeProjectSlice(projectConfigKeyOf(workspaceDir), updater)
+}

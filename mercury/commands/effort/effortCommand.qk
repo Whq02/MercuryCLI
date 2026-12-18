@@ -126,7 +126,7 @@ function opened(chatting: chat.Chatting): bool uses files, shell, screen, secret
 function settle(args: string, mut chatting: chat.Chatting): string uses files, shell, screen, secrets {
   const want = wanted(args)
   const model = engineModel.renderModelName(chatting.selector)
-  const trouble = want == null ? "" : settings.updateSettingsForSource("engine", "effort", want == "" ? null : { kind: "string", string: want })
+  const trouble = want == null ? "" : settings.updateSettingsAt(["engine", "effort"], want == "" ? null : { kind: "string", string: want })
   const result = executeEffort(args, chatting.effort, chatting.target, model, trouble, modelEffort.describeEffortEnvOverride())
   if (result.changed) {
     chatting.effort = result.value

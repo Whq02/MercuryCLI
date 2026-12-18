@@ -1,0 +1,72 @@
+type SettingKey = { path: string, shape: string }
+
+function shapeOf(key: SettingKey): Map<string, json.Value> {
+  const parsed = json.parse(key.shape) catch {
+    return new Map()
+  }
+  return parsed != null && parsed.kind == "map" ? parsed.map : new Map()
+}
+
+function settingsSchemaTree(): json.Value {
+  let nodes: Map<string, Map<string, json.Value>> = new Map()
+  let order: string[] = []
+  for (const key of settingsSchema.SETTINGS) {
+    nodes.set(key.path, shapeOf(key))
+    order.push(key.path)
+  }
+  for (let i = order.length - 1; i >= 0; i -= 1) {
+    const path = order[i]
+    if (path == "") {
+      continue
+    }
+    const cut = path.lastIndexOf(".")
+    const parent = cut < 0 ? "" : path.slice(0, cut)
+    const name = cut < 0 ? path : path.slice(cut + 1)
+    let holder = nodes.get(parent)
+    const node = nodes.get(path)
+    if (holder == null || node == null) {
+      continue
+    }
+    let properties: Map<string, json.Value> = new Map()
+    const had = holder.get("properties")
+    if (had != null && had.kind == "map") {
+      properties = had.map
+    }
+    let fresh: Map<string, json.Value> = new Map()
+    fresh.set(name, { kind: "map", map: node })
+    for (const [k, v] of properties) {
+      fresh.set(k, v)
+    }
+    holder.set("properties", { kind: "map", map: fresh })
+    nodes.set(parent, holder)
+  }
+  const root = nodes.get("") ?? new Map()
+  return stripped({ kind: "map", map: root })
+}
+
+function stripped(value: json.Value): json.Value {
+  if (value == null) {
+    return null
+  }
+  if (value.kind == "map") {
+    let out: Map<string, json.Value> = new Map()
+    for (const [k, v] of value.map) {
+      if (!k.startsWith("x-")) {
+        out.set(k, stripped(v))
+      }
+    }
+    return { kind: "map", map: out }
+  }
+  if (value.kind == "list") {
+    let out: json.Value[] = []
+    for (const item of value.list) {
+      out.push(stripped(item))
+    }
+    return { kind: "list", list: out }
+  }
+  return value
+}
+
+function generateSettingsJSONSchema(): string {
+  return slowOperations.jsonStringify(settingsSchemaTree(), 2)
+}

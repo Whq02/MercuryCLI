@@ -1,0 +1,27 @@
+function managedRootCandidates(): string[] uses files, shell {
+  const system = files.system()
+  if (system == "macos") {
+    return ["/Library/Application Support/Mercury"]
+  }
+  if (system == "windows") {
+    const programData = shell.env("ProgramData") ?? "C:\\ProgramData"
+    return [`${programData}\\Mercury`]
+  }
+  return ["/etc/mercury"]
+}
+
+function getManagedFilePath(): string uses files, shell {
+  const candidates = managedRootCandidates()
+  for (const candidate of candidates) {
+    try {
+      files.stat(candidate)
+      return candidate
+    } catch {
+    }
+  }
+  return candidates[0]
+}
+
+function getManagedSettingsDropInDir(): string uses files, shell {
+  return paths.join(filesPath.style(), getManagedFilePath(), "managed-settings.d")
+}

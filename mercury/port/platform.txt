@@ -91,3 +91,24 @@ src/platform/host-os/spawn.ts -> mercury/platform/host-os/hostSpawn.qk
 src/platform/host-os/preventSleep.ts -> mercury/platform/host-os/preventSleep.qk
 src/platform/substrate/envStamps.ts -> mercury/platform/substrate/envStamps.qk
 src/platform/node-runtime/nodeLibraries.ts -> mercury/platform/node-runtime/nodeLibraries.qk (node's own library path is not needed: only what a command must not inherit)
+src/platform/settings/settingsSchema.ts -> mercury/platform/settings/settingsSchema.qk
+src/platform/settings/schemaOutput.ts -> mercury/platform/settings/schemaOutput.qk
+src/platform/settings/localSchema.ts -> mercury/platform/settings/localSchema.qk
+src/platform/settings/settingSources.ts -> mercury/platform/settings/settingSources.qk
+src/platform/settings/settingsCache.ts -> mercury/platform/settings/settings.qk (folded)
+src/platform/settings/managedPath.ts -> mercury/platform/settings/managedPath.qk
+src/platform/settings/validation.ts -> mercury/platform/settings/validation.qk
+src/platform/settings/validationTips.ts -> mercury/platform/settings/validationTips.qk
+src/platform/settings/toolValidationConfig.ts -> mercury/platform/settings/toolValidationConfig.qk
+src/platform/settings/permissionValidation.ts -> mercury/platform/settings/permissionValidation.qk
+src/platform/settings/config.ts -> not needed: it only re-exports platform/config
+src/platform/settings/mdm/mdmSources.ts -> mercury/platform/settings/mdm/mdmSources.qk
+src/platform/settings/mdm/settings.ts -> mercury/platform/settings/mdm/mdmSettings.qk
+src/platform/settings/mdm/rawRead.ts -> mercury/platform/settings/mdm/mdmSettings.qk (folded)
+src/platform/config/globalConfig.ts -> mercury/platform/config/globalConfig.qk
+src/platform/config/schema.ts -> mercury/platform/config/configSchema.qk
+src/platform/config/projectConfig.ts -> mercury/platform/config/configProjectConfig.qk
+src/platform/config/trust.ts -> mercury/platform/config/trust.qk
+src/platform/git/gitignore.ts -> mercury/platform/git/gitignore.qk
+src/platform/git/gitExe.ts -> mercury/platform/git/gitExe.qk
+src/platform/logs/slowOperations.ts -> mercury/platform/logs/slowOperations.qk

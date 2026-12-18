@@ -235,7 +235,7 @@ function clicked(mut state: AppStateStore.AppState, rest: string) {
   }
 }
 
-function settled(found: Drained) uses files, shell, screen, memory {
+function settled(found: Drained) uses files, shell, screen, memory, clock {
   const failure = useConfigWrites.applied(found.writes)
   if (failure != "") {
     chat.note(failure)
@@ -251,7 +251,7 @@ function settled(found: Drained) uses files, shell, screen, memory {
   }
 }
 
-function obey(): processSlashCommand.Answer uses files, shell, screen, memory {
+function obey(): processSlashCommand.Answer uses files, shell, screen, memory, clock {
   settled(drained())
   return "done"
 }

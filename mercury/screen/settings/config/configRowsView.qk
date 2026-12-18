@@ -98,7 +98,7 @@ function configSessionRows(kit: configItems.ConfigRowKit): configItems.SettingsI
   let items: configItems.SettingsItem[] = []
   const copyOff = configItems.isFalse(kit.config, ["copyOnSelect"])
   items.push({ ...configItems.item("copyOnSelect", "Copy on select", "", "boolean", configItems.boolValue(!copyOff, tokens)), setByYou: copyOff })
-  const captureOff = configItems.isFalse(kit.config, ["view", "mouseCapture"])
+  const captureOff = configItems.isFalse(kit.config, ["mouseCapture"])
   items.push({ ...configItems.item("mouseCapture", "Mouse capture", "", "boolean", configItems.boolValue(!captureOff, tokens)), setByYou: captureOff })
   return items
 }
@@ -111,8 +111,8 @@ function changeSession(id: string, mut s: Config.ConfigState): bool {
       useConfigWrites.recordToggle(s, "copyOnSelect", `set copy-on-select to ${copy ? "on" : "off"}`)
       return true
     case "mouseCapture":
-      const next = configItems.isFalse(s.config, ["view", "mouseCapture"])
-      useConfigWrites.writeSource(s, "userSettings", ["view", "mouseCapture"], next)
+      const next = configItems.isFalse(s.config, ["mouseCapture"])
+      useConfigWrites.writeGlobal(s, "mouseCapture", next)
       useConfigWrites.recordToggle(s, "mouseCapture", `set mouse capture to ${next ? "on" : "off"}`)
       return true
   }
