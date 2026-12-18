@@ -1,14 +1,66 @@
-const LSP_READ: tool.Tool = { name: "LspRead", maxResultSizeChars: 100000, description: prompts.LSP_READ_DESCRIPTION, schema: prompts.LSP_READ_SCHEMA, call: callRead, enabled, deferred: true, searchHint: prompts.LSP_READ_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspRead", given), isConcurrencySafe: (given, _seat) => readsOnly("LspRead", given) }
-const LSP_RENAME: tool.Tool = { name: "LspRename", maxResultSizeChars: 100000, description: prompts.LSP_RENAME_DESCRIPTION, schema: prompts.LSP_RENAME_SCHEMA, call: callRename, enabled, deferred: true, searchHint: prompts.LSP_RENAME_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspRename", given), isConcurrencySafe: (given, _seat) => readsOnly("LspRename", given) }
-const LSP_MOVE_SYMBOL: tool.Tool = { name: "LspMoveSymbol", maxResultSizeChars: 100000, description: prompts.LSP_MOVE_SYMBOL_DESCRIPTION, schema: prompts.LSP_MOVE_SYMBOL_SCHEMA, call: callMoveSymbol, enabled, deferred: true, searchHint: prompts.LSP_MOVE_SYMBOL_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspMoveSymbol", given), isConcurrencySafe: (given, _seat) => readsOnly("LspMoveSymbol", given) }
-const LSP_MOVE_FILE: tool.Tool = { name: "LspMoveFile", maxResultSizeChars: 100000, description: prompts.LSP_MOVE_FILE_DESCRIPTION, schema: prompts.LSP_MOVE_FILE_SCHEMA, call: callMoveFile, enabled, deferred: true, searchHint: prompts.LSP_MOVE_FILE_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspMoveFile", given), isConcurrencySafe: (given, _seat) => readsOnly("LspMoveFile", given) }
-const LSP_CODE_ACTION: tool.Tool = { name: "LspCodeAction", maxResultSizeChars: 100000, description: prompts.LSP_CODE_ACTION_DESCRIPTION, schema: prompts.LSP_CODE_ACTION_SCHEMA, call: callCodeAction, enabled, deferred: true, searchHint: prompts.LSP_CODE_ACTION_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspCodeAction", given), isConcurrencySafe: (given, _seat) => readsOnly("LspCodeAction", given) }
-const LSP_FORMAT: tool.Tool = { name: "LspFormat", maxResultSizeChars: 100000, description: prompts.LSP_FORMAT_DESCRIPTION, schema: prompts.LSP_FORMAT_SCHEMA, call: callFormat, enabled, deferred: true, searchHint: prompts.LSP_FORMAT_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspFormat", given), isConcurrencySafe: (given, _seat) => readsOnly("LspFormat", given) }
-const LSP_REQUEST: tool.Tool = { name: "LspRequest", maxResultSizeChars: 100000, description: prompts.LSP_REQUEST_DESCRIPTION, schema: prompts.LSP_REQUEST_SCHEMA, call: callRequest, enabled, deferred: true, searchHint: prompts.LSP_REQUEST_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspRequest", given), isConcurrencySafe: (given, _seat) => readsOnly("LspRequest", given) }
+const LSP_READ: tool.Tool = { name: "LspRead", maxResultSizeChars: 100000, description: prompts.LSP_READ_DESCRIPTION, schema: prompts.LSP_READ_SCHEMA, call: callRead, enabled, deferred: true, searchHint: prompts.LSP_READ_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspRead", given), isConcurrencySafe: (given, _seat) => readsOnly("LspRead", given), validateInput: (given, use) => validated("LspRead", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspRead", given, context, seat) }
+const LSP_RENAME: tool.Tool = { name: "LspRename", maxResultSizeChars: 100000, description: prompts.LSP_RENAME_DESCRIPTION, schema: prompts.LSP_RENAME_SCHEMA, call: callRename, enabled, deferred: true, searchHint: prompts.LSP_RENAME_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspRename", given), isConcurrencySafe: (given, _seat) => readsOnly("LspRename", given), validateInput: (given, use) => validated("LspRename", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspRename", given, context, seat) }
+const LSP_MOVE_SYMBOL: tool.Tool = { name: "LspMoveSymbol", maxResultSizeChars: 100000, description: prompts.LSP_MOVE_SYMBOL_DESCRIPTION, schema: prompts.LSP_MOVE_SYMBOL_SCHEMA, call: callMoveSymbol, enabled, deferred: true, searchHint: prompts.LSP_MOVE_SYMBOL_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspMoveSymbol", given), isConcurrencySafe: (given, _seat) => readsOnly("LspMoveSymbol", given), validateInput: (given, use) => validated("LspMoveSymbol", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspMoveSymbol", given, context, seat) }
+const LSP_MOVE_FILE: tool.Tool = { name: "LspMoveFile", maxResultSizeChars: 100000, description: prompts.LSP_MOVE_FILE_DESCRIPTION, schema: prompts.LSP_MOVE_FILE_SCHEMA, call: callMoveFile, enabled, deferred: true, searchHint: prompts.LSP_MOVE_FILE_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspMoveFile", given), isConcurrencySafe: (given, _seat) => readsOnly("LspMoveFile", given), validateInput: (given, use) => validated("LspMoveFile", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspMoveFile", given, context, seat) }
+const LSP_CODE_ACTION: tool.Tool = { name: "LspCodeAction", maxResultSizeChars: 100000, description: prompts.LSP_CODE_ACTION_DESCRIPTION, schema: prompts.LSP_CODE_ACTION_SCHEMA, call: callCodeAction, enabled, deferred: true, searchHint: prompts.LSP_CODE_ACTION_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspCodeAction", given), isConcurrencySafe: (given, _seat) => readsOnly("LspCodeAction", given), validateInput: (given, use) => validated("LspCodeAction", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspCodeAction", given, context, seat) }
+const LSP_FORMAT: tool.Tool = { name: "LspFormat", maxResultSizeChars: 100000, description: prompts.LSP_FORMAT_DESCRIPTION, schema: prompts.LSP_FORMAT_SCHEMA, call: callFormat, enabled, deferred: true, searchHint: prompts.LSP_FORMAT_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspFormat", given), isConcurrencySafe: (given, _seat) => readsOnly("LspFormat", given), validateInput: (given, use) => validated("LspFormat", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspFormat", given, context, seat) }
+const LSP_REQUEST: tool.Tool = { name: "LspRequest", maxResultSizeChars: 100000, description: prompts.LSP_REQUEST_DESCRIPTION, schema: prompts.LSP_REQUEST_SCHEMA, call: callRequest, enabled, deferred: true, searchHint: prompts.LSP_REQUEST_SEARCH_HINT, isReadOnly: (given, _seat) => readsOnly("LspRequest", given), isConcurrencySafe: (given, _seat) => readsOnly("LspRequest", given), validateInput: (given, use) => validated("LspRequest", given, use), checkPermissions: (given, context, seat) => checkPermissions("LspRequest", given, context, seat) }
 
 function readsOnly(name: string, given: json.Value): bool {
   const input = lspSchemas.read(given)
   return metaLsp.isReadOnly(name, input.operation ?? "", input.apply)
+}
+
+function validated(name: string, given: json.Value, use: tool.Use): string uses files, shell {
+  return lspSchemas.validateInput(name, lspSchemas.read(given), filesCwd.getCwd(use.seat))
+}
+
+function callTargets(input: lspSchemas.Input, seat: string): string[] uses files, shell {
+  let targets: string[] = []
+  for (const path of [input.filePath ?? ""].concat(input.paths ?? []).concat([input.targetPath ?? "", input.newPath ?? ""])) {
+    const expanded = path == "" ? "" : filesystem.seatPath(path, seat)
+    if (expanded != "" && !targets.includes(expanded)) {
+      targets.push(expanded)
+    }
+  }
+  return targets
+}
+
+function checkPermissions(name: string, given: json.Value, context: permissions.ToolPermissionContext, seat: string): permissions.PermissionResult uses files, shell, clock, random, screen {
+  const input = lspSchemas.scoped(name, lspSchemas.read(given))
+  const cwd = filesCwd.getCwd(seat)
+  const filePath = input.filePath ?? ""
+  if (metaLsp.lspWrites(name, input.apply)) {
+    if (!mercuryLsp.mercuryLspWriteOpsEnabled()) {
+      return { behavior: "deny", message: prompts.lspWritesDisabled(name), decisionReason: { type: "other", reason: "Language-service writes disabled by configuration" } }
+    }
+    return filesystem.leaseDenialForWrite(callTargets(input, seat), seat) ?? filesystem.checkWritePermissionForTool({ name, path: filePath == "" ? cwd : filesystem.seatPath(filePath, seat), seat }, given, context, null)
+  }
+  let paths: string[] = []
+  for (const path of name == "LspRead" ? [filePath].concat(input.paths ?? []) : [filePath == "" ? cwd : filePath]) {
+    if (path != "" && !paths.includes(path)) {
+      paths.push(path)
+    }
+  }
+  if (paths.length == 0) {
+    paths.push(cwd)
+  }
+  let asks: permissions.PermissionResult[] = []
+  for (const path of paths) {
+    let named: Map<string, json.Value> = new Map()
+    named.set("filePath", { kind: "string", string: path })
+    const check = filesystem.checkReadPermissionForTool({ name, path: filesystem.seatPath(path, seat), seat }, { kind: "map", map: named }, context)
+    if (check.behavior == "deny") {
+      return check
+    }
+    if (check.behavior == "ask") {
+      asks.push(check)
+    }
+  }
+  if (asks.length > 0) {
+    return { ...asks[0], message: asks.map(check => check.message).join("\n") }
+  }
+  return { behavior: "allow", message: "", updatedInput: given }
 }
 
 function enabled(): bool uses files, shell {
@@ -45,14 +97,6 @@ door function callRequest(given: json.Value, use: tool.Use): dialog.Part uses fi
 
 function invoke(name: string, given: json.Value, use: tool.Use): dialog.Part uses files, network, clock, shell, screen, random {
   const cwd = filesCwd.getCwd(use.seat)
-  const input = lspSchemas.read(given)
-  const refusal = lspSchemas.validateInput(name, input, cwd)
-  if (refusal != "") {
-    return tool.failed(use, prompts.toolUseError(refusal))
-  }
-  if (metaLsp.lspWrites(name, input.apply) && !mercuryLsp.mercuryLspWriteOpsEnabled()) {
-    return tool.failed(use, prompts.lspWritesDisabled(name))
-  }
   const startedAt = clock.now()
   const letter: lspCall.Letter = { tool: name, input: given, seat: use.seat, cwd, id: use.id }
   const owner = use.seat == "" ? "main" : use.seat
